@@ -32,9 +32,10 @@ Gates:
 
 Run:  python3 -B tests/test_registry_ll_register.py [--only NAME]
 Env:  E2E_REGISTERED_REGISTRY, E2E_REPAIRED_REGISTRY (part 1), E2E_SWITCH_CHECK_PATH, E2E_CODE_COMMIT,
-      E2E_MANIFEST_FRAGMENTS, E2E_OWNER_COMMANDS, E2E_WATCHER_PATH (a copy of agents/watcher_agent.py
-      to load instead, for mutants), E2E_SELFTEST_DIR (scratch, under the repository's data/).
-No git commit is made: git is used only for `git show`.
+      E2E_PART3_COMMIT, E2E_W3_COMMIT (pinned ancestry revisions for A-LL-ARGV), E2E_MANIFEST_FRAGMENTS,
+      E2E_OWNER_COMMANDS, E2E_WATCHER_PATH (a copy of agents/watcher_agent.py to load instead, for
+      mutants), E2E_SELFTEST_DIR (scratch, under the repository's data/).
+No git commit is made: git is used only for `git show` and `git merge-base --is-ancestor`.
 """
 import ast
 import importlib.machinery
@@ -268,7 +269,45 @@ def test_ll_unique():
 # The manifests BEFORE part 3: the base commit the request was reviewed on (main before the owner
 # commands). Pinned, so the gate stays meaningful after part 3 lands (then HEAD must equal "after").
 MANIFEST_BASE = os.environ.get("E2E_MANIFEST_BASE", "579dbb7")
+# W3 (2b03fe8, owner patch docs/drafts/unit_w/W3_OWNER_LAND.patch hunk 1, READY_W3 item 1; closing note
+# docs/exchange/to_beta/X-W3-BINDING_R2_ALPHA_CLOSING_NOTE.md:9) added two binding defaults to
+# reinforcement.json after the LL owner commands. A-LL-ARGV expects exactly the owner output plus this edit;
+# any other drift still fails.
+W3_MANIFEST_ADDITIONS = {
+    "agent_manifests/reinforcement.json": (
+        '    "allow_target_columns_as_features": false\n  },\n',
+        '    "allow_target_columns_as_features": false,\n    "binding_run_id": null,\n'
+        '    "binding_run_started_at": null\n  },\n'),
+}
 STEP_MANIFEST = {5: "agent_manifests/reinforcement.json", 6: "agent_manifests/prediction.json"}
+# H6 (Beta X-SELFPLAY-NN R3 Q4): the expected form of the manifest at the code commit is chosen by git
+# ancestry against pinned revisions, never by the keys present in the bytes under test. A descendant of
+# PART3_COMMIT (registry repair part 3, the owner commands landed) must equal the owner output; a
+# descendant of W3_COMMIT must also carry both W3 binding keys. A commit before W3 (e.g. 3216bc4) keeps
+# the plain owner-output form.
+PART3_COMMIT = os.environ.get("E2E_PART3_COMMIT", "3216bc4")
+W3_COMMIT = os.environ.get("E2E_W3_COMMIT", "2b03fe8")
+
+
+def _descends(rev, commit):
+    """True when rev is an ancestor of (or equal to) commit. Unknown revision or a git error fails the gate."""
+    p = subprocess.run(["git", "-C", str(REPO), "merge-base", "--is-ancestor", rev, commit],
+                       capture_output=True, text=True)
+    check(p.returncode in (0, 1), "A-LL-ARGV", f"git merge-base --is-ancestor {rev} {commit}: rc={p.returncode} "
+          f"{p.stderr.strip()[-200:]} (a pinned revision must resolve; fail closed)")
+    return p.returncode == 0
+
+
+def _check_head_manifest(man, owner_out, head_text, w3_desc):
+    """The code commit's manifest bytes must equal the owner command's output, plus the W3 additions when the
+    code commit descends from W3_COMMIT. The expected form does not depend on head_text."""
+    want, w3 = owner_out, W3_MANIFEST_ADDITIONS.get(man)
+    if w3 and w3_desc:
+        check(want.count(w3[0]) == 1, "A-LL-ARGV", f"{man}: W3 anchor not found once in the owner output")
+        want = want.replace(w3[0], w3[1])
+    check(want == head_text, "A-LL-ARGV",
+          f"{man} at {CODE_COMMIT} differs from the owner command's output"
+          + (f" plus the W3 ({W3_COMMIT}) additions (the code commit descends from W3)" if w3 and w3_desc else ""))
 
 
 def _owner_commands():
@@ -370,11 +409,33 @@ def test_ll_argv_behaviour():
             check(added == frag[man]["default_params"] and {k: a[k] for k in b if k != "default_params"}
                   == {k: b[k] for k in b if k != "default_params"}, "A-LL-ARGV",
                   f"{man}: the owner command added {added}, the fragment says {frag[man]['default_params']}")
-            # after part 3 lands, HEAD's manifest must be exactly the "after" file
-            head = json.loads(show(CODE_COMMIT, man))
-            if any(k in head.get("default_params", {}) for k in added):
-                check((after / man).read_text() == show(CODE_COMMIT, man), "A-LL-ARGV",
-                      f"{man} at {CODE_COMMIT} declares the keys but differs from the owner command's output")
+            # after part 3 lands, HEAD's manifest must be exactly the "after" file (plus W3, by ancestry)
+            head_text = show(CODE_COMMIT, man)
+            head = json.loads(head_text)
+            p3_desc, w3_desc = _descends(PART3_COMMIT, CODE_COMMIT), _descends(W3_COMMIT, CODE_COMMIT)
+            check(p3_desc or not w3_desc, "A-LL-ARGV", f"{CODE_COMMIT} descends from W3 {W3_COMMIT} but not part 3 "
+                  f"{PART3_COMMIT}: the pins are inconsistent")
+            if p3_desc or any(k in head.get("default_params", {}) for k in added):
+                owner_out = (after / man).read_text()
+                _check_head_manifest(man, owner_out, head_text, w3_desc)
+                w3 = W3_MANIFEST_ADDITIONS.get(man)
+                if w3 and w3_desc:
+                    # built-in negative control (no file written): the same bytes with one or both W3 keys
+                    # removed must fail, so a W3 descendant cannot pass without both keys
+                    ctl = {"one_removed_run_id": head_text.replace('    "binding_run_id": null,\n', "", 1),
+                           "one_removed_started_at": head_text.replace(',\n    "binding_run_started_at": null\n',
+                                                                       "\n", 1),
+                           "both_removed": head_text.replace(w3[1], w3[0], 1)}
+                    for name, txt in ctl.items():
+                        check(txt != head_text, "A-LL-ARGV", f"{man}: control {name} did not change the bytes")
+                        try:
+                            _check_head_manifest(man, owner_out, txt, w3_desc)
+                            caught = False
+                        except AssertionError:
+                            caught = True
+                        check(caught, "A-LL-ARGV", f"{man}: control {name} passed the byte comparison")
+                    print(f"  A-LL-ARGV {man}: {CODE_COMMIT} descends from W3 {W3_COMMIT}; current bytes pass; "
+                          f"controls caught {sorted(ctl)}", flush=True)
         for step, man in STEP_MANIFEST.items():
             a0, a1 = _build_argv(W, step, {}, before / "agent_manifests"), _build_argv(W, step, {}, after / "agent_manifests")
             check(a0 == a1, "A-LL-ARGV", f"step {step} default argv changed: {a0} -> {a1}")

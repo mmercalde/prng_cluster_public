@@ -494,7 +494,8 @@ def train_neural_net(X_train, y_train, X_val, y_val, params: dict, save_path: st
                      enable_diagnostics: bool = False, normalize_features: bool = False,
                      use_leaky_relu: bool = False, dropout_override: float = None,
                      batch_mode: str = 'auto', diagnostics_options: dict = None,
-                     binding: dict = None) -> dict:
+                     binding: dict = None, scale_guard: str = None,
+                     near_constant_rel_spread: float = None) -> dict:
     """
     Train PyTorch Neural Net with GPU (CUDA).
     
@@ -506,6 +507,13 @@ def train_neural_net(X_train, y_train, X_val, y_val, params: dict, save_path: st
       - use_leaky_relu: LeakyReLU(0.01) instead of ReLU
       - dropout_override: CLI value takes precedence over params/Optuna
       - batch_mode: 'auto'|'mini'|'full' [S96A] controls DataLoader vs full-batch
+      - scale_guard: [selfplay NN, 2026-11-27, lead decision D2 = Beta X-SELFPLAY-NN R1 Q2 option A]
+        None (omitted) resolves to 'legacy_zero_std': the original Category B lines run and the return
+        dict and checkpoint key set are exactly as before this change. 'value_constant' uses
+        utils/nn_feature_scaler.py (constant-by-value columns stored as mean=value, scale=1.0, Step 6
+        float32 arithmetic). Only when a guard is REQUESTED (not None) do the scale-guard record fields
+        and the train/val input hashes appear in the return dict and checkpoint.
+      - near_constant_rel_spread: value_constant mode only; None (default) = OFF.
     """
     import torch
     import torch.nn as nn
@@ -527,7 +535,31 @@ def train_neural_net(X_train, y_train, X_val, y_val, params: dict, save_path: st
     # Team Beta Decision: store mean/scale arrays, NOT pickled sklearn
     scaler_mean = None
     scaler_scale = None
-    if normalize_features:
+    # [selfplay NN, D2] guard requested only when the caller passed one; omitted = legacy, no new fields.
+    _sg_requested = scale_guard is not None
+    scaler_record = None
+    if _sg_requested:
+        from utils.nn_feature_scaler import (validate_scale_guard, validate_near_constant,
+                                             fit_feature_scaler, transform as _scaler_transform)
+        scale_guard = validate_scale_guard(scale_guard)
+        near_constant_rel_spread = validate_near_constant(near_constant_rel_spread)
+    else:
+        if near_constant_rel_spread is not None:
+            raise ValueError("near_constant_rel_spread needs scale_guard='value_constant'")
+        scale_guard = 'legacy_zero_std'
+    if normalize_features and scale_guard == 'value_constant':
+        # Shared helper: constant by value, Step 6 arithmetic (utils/nn_feature_scaler.py).
+        scaler_mean, scaler_scale, scaler_record = fit_feature_scaler(
+            X_train, near_constant_rel_spread=near_constant_rel_spread)
+        X_train = _scaler_transform(X_train, scaler_mean, scaler_scale)
+        X_val = _scaler_transform(X_val, scaler_mean, scaler_scale)
+        print(f"[CAT-B] Input normalization applied (value_constant): {X_train.shape[1]} features, "
+              f"{scaler_record['n_constant_columns']} constant by value -> 0, "
+              f"{scaler_record['n_near_constant_columns']} near-constant, "
+              f"scale range [{scaler_scale.min():.4f}, {scaler_scale.max():.4f}]",
+              file=sys.stderr)
+    elif normalize_features:
+        # legacy_zero_std: original Category B lines, unchanged.
         scaler_mean = X_train.mean(axis=0).astype(np.float32)
         scaler_scale = X_train.std(axis=0).astype(np.float32)
         # Guard: replace zero scale with 1.0 (Team Beta safety requirement)
@@ -554,6 +586,13 @@ def train_neural_net(X_train, y_train, X_val, y_val, params: dict, save_path: st
     print(f"[S121] Y normalization: mean={y_mean:.6f} std={y_std:.6f} "
           f"range=[{y_train_norm.min():.3f}, {y_train_norm.max():.3f}]",
           file=sys.stderr)
+
+    # [selfplay NN, D2] Record exactly what the net is fed (float32, as FloatTensor makes it); requested guard only.
+    train_input_sha256 = val_input_sha256 = None
+    if _sg_requested:
+        from utils.nn_feature_scaler import array_sha256 as _sg_sha
+        train_input_sha256 = _sg_sha(X_train)
+        val_input_sha256 = _sg_sha(X_val)
 
     # Convert to tensors
     X_train_t = torch.FloatTensor(X_train).to(device)
@@ -768,6 +807,10 @@ def train_neural_net(X_train, y_train, X_val, y_val, params: dict, save_path: st
             'y_mean': y_mean,
             'y_std': y_std,
         }
+        if _sg_requested:
+            # [selfplay NN, D2] input scale guard; absent (omitted guard) = legacy_zero_std, key set as before
+            checkpoint_data['scale_guard'] = scale_guard
+            checkpoint_data['scaler_record'] = scaler_record
         # Team Beta Decision: store mean/scale as arrays, NOT pickled sklearn
         if scaler_mean is not None:
             checkpoint_data['scaler_mean'] = scaler_mean  # numpy array
@@ -840,7 +883,7 @@ def train_neural_net(X_train, y_train, X_val, y_val, params: dict, save_path: st
     elif enable_diagnostics:
         _emit_nn_diagnostics(model, r2, locals().get('val_mse', locals().get('mse', None)), enable_diagnostics)
 
-    return {
+    _nn_result = {
         'model_type': 'neural_net',
         'device': device_used,
         'train_mse': train_mse,
@@ -862,6 +905,20 @@ def train_neural_net(X_train, y_train, X_val, y_val, params: dict, save_path: st
         'y_mean': y_mean,
         'y_std': y_std,
     }
+    if _sg_requested:
+        # [selfplay NN, D2] input scale guard and what the net was fed (requested guard only)
+        _nn_result.update({
+            'scale_guard': scale_guard if normalize_features else None,
+            'near_constant_rel_spread': near_constant_rel_spread,
+            'scaler_record': scaler_record,
+            'train_input_sha256': train_input_sha256,
+            'val_input_sha256': val_input_sha256,
+            # per-row original-scale predictions of the trainer's own forward pass, for the selfplay
+            # NN-VERIFY row parity check (D4); the selfplay worker moves them out of its JSON record
+            'train_preds_original_scale': np.asarray(train_preds, dtype=np.float64).tolist(),
+            'val_preds_original_scale': np.asarray(val_preds, dtype=np.float64).tolist(),
+        })
+    return _nn_result
 
 
 
@@ -983,6 +1040,15 @@ def main():
                         help='[CH14-DIAG CD-08] NN column unused below this mean |input gradient|')
     parser.add_argument('--feature-manifest', type=str, default=None,
                         help='[CH14-DIAG TODO-CH14-4] feature manifest naming the run-level columns')
+    # [selfplay NN 2026-11-27, D2] NN input scale guard (utils/nn_feature_scaler.py). Omitted = legacy_zero_std
+    # with today's output exactly (no new record fields); the selfplay fold worker passes value_constant.
+    parser.add_argument('--scale-guard', type=str, default=None,
+                        choices=['value_constant', 'legacy_zero_std'],
+                        help='NN input scale guard. Omitted: legacy_zero_std (== 0 rule), output as before. '
+                             'value_constant: constant-by-value columns map to 0 (selfplay path)')
+    parser.add_argument('--near-constant-rel-spread', type=float, default=None,
+                        help='value_constant only: treat (max-min) <= t*max|x| as constant '
+                             '(scale 1.0). Default OFF')
     
     args = parser.parse_args()
     
@@ -1081,6 +1147,12 @@ def main():
         elif args.model_type == 'catboost':
             result = train_catboost(X_train, y_train, X_val, y_val, params, save_path, getattr(args, 'enable_diagnostics', False), diagnostics_options=_diag_opts)
         elif args.model_type == 'neural_net':
+            # [selfplay NN, D2] flags omitted -> the keywords are omitted, so the call is exactly 33f21ea's
+            _sg_kw = {}
+            if getattr(args, 'scale_guard', None) is not None:
+                _sg_kw['scale_guard'] = args.scale_guard
+            if getattr(args, 'near_constant_rel_spread', None) is not None:
+                _sg_kw['near_constant_rel_spread'] = args.near_constant_rel_spread
             result = train_neural_net(
                 X_train, y_train, X_val, y_val, params, save_path,
                 getattr(args, 'enable_diagnostics', False),
@@ -1089,6 +1161,7 @@ def main():
                 dropout_override=getattr(args, 'dropout', None),
                 batch_mode=getattr(args, 'batch_mode', 'auto'),  # [S96A]
                 diagnostics_options=_diag_opts,  # [CH14-DIAG wave 1]
+                **_sg_kw,  # [selfplay NN, D2] only when --scale-guard / --near-constant-rel-spread given
                 **_w3_kw,
             )
         elif args.model_type == 'random_forest':

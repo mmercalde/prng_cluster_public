@@ -150,6 +150,14 @@ class InnerEpisodeRecord:
     survivor_count: int = 0
     feature_count: int = 0
     policy_id: Optional[str] = None
+    # Selfplay lane 1, fix F1 (2026-11-27): set only off the trees-only default; None values are
+    # dropped by to_dict(), so the default entry keeps its keys exactly.
+    nn_arm: Optional[Dict[str, Any]] = None
+    run_storage_id: Optional[str] = None
+    episode_record_path: Optional[str] = None
+    # Selfplay lane 1, fix G1 (2026-11-27): 'no_winner' marks an episode in which no model
+    # returned metrics; None otherwise (dropped by to_dict()).
+    status: Optional[str] = None
     
     def to_dict(self) -> Dict[str, Any]:
         return {k: v for k, v in asdict(self).items() if v is not None}
@@ -281,6 +289,14 @@ class LearningTelemetry:
         
         # Policy tracking for entropy calculation
         self._policy_selections: deque = deque(maxlen=rolling_window)
+
+        # H6/H7: log events of this process by (type, policy_id) (see _append_to_log):
+        # key -> [state, offset]; state 'started' (the write began) or 'finished' (the line is
+        # written); offset = log size when the write began.
+        self._logged_events: Dict[Tuple[str, str], List[Any]] = {}
+        # H7: (type, policy_id) whose counters and buffers were updated, so they are updated at
+        # most once, whichever path (first call or the interruption recovery) writes the line.
+        self._counted_events: set = set()
         
         # Load existing state if available
         self._load_state()
@@ -307,7 +323,11 @@ class LearningTelemetry:
         fold_std: Optional[float] = None,
         train_val_gap: Optional[float] = None,
         feature_count: int = 0,
-        policy_id: Optional[str] = None
+        policy_id: Optional[str] = None,
+        nn_arm: Optional[Dict[str, Any]] = None,
+        run_storage_id: Optional[str] = None,
+        episode_record_path: Optional[str] = None,
+        status: Optional[str] = None
     ) -> InnerEpisodeRecord:
         """
         Record an inner episode (ML training run).
@@ -346,31 +366,54 @@ class LearningTelemetry:
             train_val_gap=train_val_gap,
             survivor_count=survivor_count,
             feature_count=feature_count,
-            policy_id=policy_id
+            policy_id=policy_id,
+            nn_arm=nn_arm,
+            run_storage_id=run_storage_id,
+            episode_record_path=episode_record_path,
+            status=status
         )
         
         with self._lock:
-            # Update buffers
-            self._episode_buffer.append(record)
-            self._fitness_buffer.append(fitness)
-            self._timing_buffer.append(training_time_ms)
-            self._episode_timestamps.append(now)
-            self._models_trained_total += 1
-            
-            if policy_id:
-                self._policy_selections.append(policy_id)
-            
-            # Track best
-            if fitness > self._current_best_fitness:
-                self._current_best_fitness = fitness
-                self._current_best_policy = policy_id
-            
-            # Append to log (append-only!)
-            self._append_to_log("inner_episode", record.to_dict())
-            
-            # Update latest snapshot
-            self._update_snapshot()
-        
+            if status == "no_winner":
+                # G1: logged with its NN evidence, but no model trained, so its placeholder
+                # fitness and time stay out of the health buffers and the snapshot metrics.
+                self._append_to_log("inner_episode", record.to_dict())
+                return record
+            # H7 (attack 4 B3): the counters and buffers are updated at most once for an event,
+            # whichever call writes its line (see _count_once).
+            do_count = self._count_once("inner_episode", policy_id)
+            try:
+                if do_count:
+                    # Update buffers
+                    self._episode_buffer.append(record)
+                    self._fitness_buffer.append(fitness)
+                    self._timing_buffer.append(training_time_ms)
+                    self._episode_timestamps.append(now)
+                    self._models_trained_total += 1
+
+                    if policy_id:
+                        self._policy_selections.append(policy_id)
+
+                    # Track best
+                    if fitness > self._current_best_fitness:
+                        self._current_best_fitness = fitness
+                        self._current_best_policy = policy_id
+
+                # Append to log (append-only!)
+                self._append_to_log("inner_episode", record.to_dict())
+
+                # Update latest snapshot
+                # H5 (B3-2): the entry is already logged, so a failed snapshot write must not fail
+                # the episode (that would log it a second time).
+                try:
+                    self._update_snapshot()
+                except Exception as snap_exc:
+                    print(f"   telemetry: snapshot update failed ({snap_exc}); log entry kept")
+            except Exception:
+                self._count_done("inner_episode", policy_id)
+                raise
+            self._count_done("inner_episode", policy_id)
+
         return record
     
     def record_policy_emission(
@@ -410,11 +453,19 @@ class LearningTelemetry:
         )
         
         with self._lock:
-            self._policies_emitted_total += 1
-            
-            self._append_to_log("policy_emission", record.to_dict())
-            self._update_snapshot()
-        
+            # H7 (attack 4 B3): the counter at most once for this event (see _count_once).
+            do_count = self._count_once("policy_emission", policy_id)
+            try:
+                if do_count:
+                    self._policies_emitted_total += 1
+
+                self._append_to_log("policy_emission", record.to_dict())
+                self._update_snapshot()
+            except Exception:
+                self._count_done("policy_emission", policy_id)
+                raise
+            self._count_done("policy_emission", policy_id)
+
         return record
     
     def record_promotion(self, policy_id: str, fitness: Optional[float] = None) -> None:
@@ -591,8 +642,110 @@ class LearningTelemetry:
             "pid": self.pid,
             "data": data
         }
-        with open(self.health_log_path, 'a') as f:
-            f.write(json.dumps(record) + '\n')
+        # H6/H7: (type, policy_id) is marked 'started' (with the log size) before the write and
+        # 'finished' after it. An interruption in between leaves 'started'; has_logged then reads
+        # the log itself. An ordinary failure unmarks it, because then nothing was written.
+        key = (record_type, data.get('policy_id')) if data.get('policy_id') else None
+        lead = ''
+        if key is not None:
+            prior = self._logged_events.get(key)
+            if prior is not None and prior[0] == 'started':
+                # H7: a rewrite after an interrupted write: start from the earlier offset, and
+                # close a partial line that write may have left, so this line stands alone.
+                offset = prior[1]
+                if not self._log_ends_with_newline():
+                    lead = '\n'
+            else:
+                offset = self._log_size()
+            self._logged_events[key] = ['started', offset]
+        try:
+            with open(self.health_log_path, 'a') as f:
+                f.write(lead + json.dumps(record) + '\n')
+        except Exception:
+            if key is not None:
+                self._logged_events.pop(key, None)
+            raise
+        if key is not None:
+            self._logged_events[key] = ['finished', offset]
+
+    def has_logged(self, record_type: str, policy_id: Optional[str]) -> bool:
+        """H6/H7: True when the (record_type, policy_id) log event of this process is really in
+        the log. A write that finished is True; a write that started but did not finish (an
+        interruption) is decided from the log file: a complete line of this type and policy id,
+        from this process (pid and run_id), at or after the offset where that write began."""
+        if not policy_id:
+            return False
+        state = self._logged_events.get((record_type, policy_id))
+        if state is None:
+            return False
+        if state[0] == 'finished':
+            return True
+        if self._line_in_log(record_type, policy_id, state[1]):
+            state[0] = 'finished'
+            return True
+        return False
+
+    def _log_size(self) -> int:
+        """H7: the health log size now (0 when it does not exist or cannot be read)."""
+        try:
+            return os.path.getsize(self.health_log_path)
+        except OSError:
+            return 0
+
+    def _log_ends_with_newline(self) -> bool:
+        """H7: True when the health log is absent, empty or ends with a complete line."""
+        try:
+            with open(self.health_log_path, 'rb') as f:
+                f.seek(0, os.SEEK_END)
+                if f.tell() == 0:
+                    return True
+                f.seek(-1, os.SEEK_END)
+                return f.read(1) == b'\n'
+        except FileNotFoundError:
+            return True
+
+    def _line_in_log(self, record_type: str, policy_id: str, offset: int) -> bool:
+        """H7: a complete line (newline-ended, valid JSON) of this type and policy id from this
+        process at or after offset. A partial line does not count."""
+        try:
+            f = open(self.health_log_path, 'rb')
+        except FileNotFoundError:
+            return False
+        with f:
+            f.seek(offset)
+            for raw in f:
+                if not raw.endswith(b'\n'):
+                    continue
+                try:
+                    rec = json.loads(raw)
+                except ValueError:
+                    continue
+                if (isinstance(rec, dict) and rec.get('type') == record_type
+                        and rec.get('pid') == self.pid and rec.get('run_id') == self.run_id
+                        and isinstance(rec.get('data'), dict)
+                        and rec['data'].get('policy_id') == policy_id):
+                    return True
+        return False
+
+    def _count_once(self, record_type: str, policy_id: Optional[str]) -> bool:
+        """H7 (attack 4 B3): True when the caller should update the counters for this event now.
+        False when an earlier call for the same (type, policy_id) already updated them and was
+        interrupted before it ended (the key is still pending); the recovery then writes the log
+        line only. The key is pending from here until _count_done; a call that ends normally or
+        by an ordinary Exception clears it, so a policy id that repeats is counted each time."""
+        if not policy_id:
+            return True
+        key = (record_type, policy_id)
+        if key in self._counted_events:
+            return False
+        self._counted_events.add(key)
+        return True
+
+    def _count_done(self, record_type: str, policy_id: Optional[str]) -> None:
+        """H7: the recorder call for (type, policy_id) ended (normally or by an ordinary
+        Exception); its counters can no longer be applied twice by a recovery."""
+        if policy_id:
+            self._counted_events.discard((record_type, policy_id))
     
     def _update_snapshot(self) -> None:
         """

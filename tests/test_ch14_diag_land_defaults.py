@@ -39,7 +39,7 @@ S03 legacy health rules silently fixed; S04 the NN child gets an extra flag at l
 No test here runs `git commit` (owner ruling 2026-11-25 19:26).
 
 CPU only: CUDA_VISIBLE_DEVICES="", S88_FORCE_LGBM_CPU=1, --device cpu.
-    taskset -c 3-5 nice -n 10 env PYTHONDONTWRITEBYTECODE=1 python3 -u -B tests/test_ch14_diag_land_defaults.py \
+    env PYTHONDONTWRITEBYTECODE=1 python3 -u -B tests/test_ch14_diag_land_defaults.py \
         --out data/ch14_land/defaults_<ts>
 """
 import argparse
@@ -442,6 +442,33 @@ def structure(run, rels):
     return res
 
 
+# The one recorded call child_calls() drops: joblib/loky's core-count probe
+# (joblib/externals/loky/backend/context.py:114-124,267-274 in ~/venvs/torch, per Beta X-SELFPLAY-NN R2 Q4).
+# Exact argv, argv[0] reduced to its basename; any other lscpu call is still counted (lead ruling G4, 2026-11-27).
+LOKY_PROBE_ARGV = ["lscpu", "--parse=core"]
+
+
+def is_loky_probe(argv):
+    return (isinstance(argv, list) and len(argv) == len(LOKY_PROBE_ARGV)
+            and [str(argv[0]).rsplit("/", 1)[-1]] + [str(x) for x in argv[1:]] == LOKY_PROBE_ARGV)
+
+
+def probe_filter_selfcheck(out: Path):
+    """G4: child_calls() skips only the exact loky probe; other lscpu calls and ordinary children are counted."""
+    d = out / "probe_filter_selfcheck"
+    (d / "shim").mkdir(parents=True, exist_ok=True)
+    calls = [["/usr/bin/lscpu", "--parse=core"], ["lscpu", "--parse=core"],          # skipped (the probe)
+             ["lscpu", "-e"], ["/usr/bin/lscpu"], ["lscpu", "--parse=core", "-a"],    # counted (other lscpu)
+             ["lscpu", "--parse=cpu"], ["/usr/bin/python3", "-u", "x.py"]]             # counted
+    (d / "shim" / "calls.jsonl").write_text("".join(json.dumps({"argv": c}) + "\n" for c in calls))
+    got = child_calls({"dir": d})
+    want = [["lscpu", "-e"], ["/usr/bin/lscpu"], ["lscpu", "--parse=core", "-a"], ["lscpu", "--parse=cpu"],
+            ["/usr/bin/python3", "-u", "x.py"]]
+    gate("LAND.child_calls_probe_filter_exact", got == want,
+         f"kept {len(got)}/{len(calls)} (want 5): only argv == {LOKY_PROBE_ARGV} (basename of argv[0]) skipped; "
+         f"got {got}")
+
+
 def child_calls(run):
     """The child processes Step 5 started (argv as main's shim records them in calls.jsonl), with the
     run dir, the per-export mkdtemp name and the NPZ content-hash suffix normalised."""
@@ -451,6 +478,8 @@ def child_calls(run):
         return out
     for line in f.read_text().splitlines():
         argv = json.loads(line).get("argv") or []
+        if is_loky_probe(argv):
+            continue  # joblib/loky core-count probe, not a child Step 5 started (lead G4 2026-11-27)
         norm = []
         for x in (argv if isinstance(argv, list) else [argv]):
             x = str(x).replace(str(run["dir"]), "<RUN>")
@@ -1070,6 +1099,7 @@ def main():
     changed = [f for f in CODE_FILES if base_src[f] != new_src[f]]
     gate("LAND.trees_differ_only_in_code_files", len(changed) == len(CODE_FILES), f"{len(changed)}/{len(CODE_FILES)} differ")
 
+    probe_filter_selfcheck(out)      # G4: before any Step 5 run, so a too-wide filter fails first
     s5, lot = make_fixture(out)
     srcs = {"base": base_src, "new": new_src}
     if a.part == "compare":

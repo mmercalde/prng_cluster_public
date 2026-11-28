@@ -945,7 +945,27 @@ def main():
     if not mutant_run and want("LL8.nothing_imports_attribution_cycle"):
         g = subprocess.run(["git", "-C", str(REPO), "grep", "-lE", r"(import|from)\s+.*attribution_cycle|attribution_cycle\.py",
                             "--", "*.py"], capture_output=True, text=True).stdout.split()
-        g = [x for x in g if x not in (AC_REL, "tests/test_ll8_attribution_cycle.py")]
+        # W1 (689bc2b, Unit W part 1; not W3): the why-report runner runs LL-8 on purpose as a CHILD process
+        # (689bc2b:scripts/diagnostics/why_report_runner.py:32-35, :82; now :33-35, :92), and its test names it
+        # (689bc2b:tests/test_why_report_runner.py:366, :530). Exactly these two tracked files are allowed by
+        # path; any other tracked .py naming it still fails this gate.
+        w1_allowed = ("scripts/diagnostics/why_report_runner.py", "tests/test_why_report_runner.py")
+        # H3 (lead 2026-11-28, attack2 B-3): the path allowance covers naming the file only. An import of
+        # attribution_cycle (import or from ... import, anywhere in the file, in-process) fails in every tracked .py,
+        # the two allowed files included.
+        named_any = subprocess.run(["git", "-C", str(REPO), "grep", "-lF", "attribution_cycle", "--", "*.py"],
+                                   capture_output=True, text=True).stdout.split()
+        imp = [x for x in named_any if x not in (AC_REL, "tests/test_ll8_attribution_cycle.py")
+               and ac_imports(x, (REPO / x).read_text(errors="ignore"))]
+        g = [x for x in g if x not in (AC_REL, "tests/test_ll8_attribution_cycle.py") + w1_allowed] + imp
+        # negative control, built in: the runner's own text with an in-process import added inside a function
+        # must be caught, and its text as it is must not be (no file is written)
+        rt = (REPO / w1_allowed[0]).read_text(errors="ignore")
+        neg = ac_imports(w1_allowed[0], rt + "\n\ndef _h3_probe():\n    import attribution_cycle as _ac_inproc\n")
+        neg_from = ac_imports(w1_allowed[0], rt + "\nfrom scripts.diagnostics.attribution_cycle import main as _m\n")
+        # H6 (Beta R3 Q4): every in-process loader form ac_imports claims, positional and keyword, must be caught
+        neg_dyn = {k: ac_imports(w1_allowed[0], rt + "\n\ndef _h6_probe():\n    " + v + "\n") for k, v in AC_LOADER_PROBES}
+        ctl_clean = not ac_imports(w1_allowed[0], rt)
         unt = [x for x in subprocess.run(["git", "-C", str(REPO), "ls-files", "--others", "--exclude-standard", "--", "*.py"],
                                          capture_output=True, text=True).stdout.split()
                if not x.startswith("data/") and x not in (AC_REL, "tests/test_ll8_attribution_cycle.py")
@@ -955,8 +975,13 @@ def main():
         p = subprocess.run([sys.executable, "-B", "-c", probe, str(REPO)], capture_output=True, text=True, cwd=str(w),
                            env=dict(os.environ, CUDA_VISIBLE_DEVICES="", PYTHONDONTWRITEBYTECODE="1"))
         got = (p.stdout.strip().splitlines() or ["null"])[-1]
-        gate("LL8.nothing_imports_attribution_cycle", not g and not unt and got == "[]",
-             f"tracked .py naming it: {g}; untracked .py (outside data/) naming it: {unt}; Step 6 import probe: {got}")
+        missed = [k for k, v in neg_dyn.items() if not v]
+        gate("LL8.nothing_imports_attribution_cycle",
+             not g and not unt and got == "[]" and neg and neg_from and not missed and ctl_clean,
+             f"tracked .py naming it (or, for the W1-allowed files, importing it): {g}; importing it: {imp}; untracked "
+             f".py (outside data/) naming it: {unt}; Step 6 import probe: {got}; H3/H6 negative control (runner text + "
+             f"in-process import caught {neg}, + from-import caught {neg_from}, + loader forms caught "
+             f"{len(neg_dyn) - len(missed)}/{len(neg_dyn)} missed {missed}, as-is clean {ctl_clean})")
 
     # ---- mutants -------------------------------------------------------------------------------
     mutants = []
@@ -1003,6 +1028,75 @@ def main():
              f"sibling sentinel seen: {caught[:2]}; after removal clean: {not cleared}")
     RUN_INFO["fixture_seconds"] = round(t_fix, 1)
     return finish(out, t0, mutants, guard_before, boundary, a)
+
+
+# H6 (Beta R3 Q4): in-process loaders ac_imports recognises, with the parameter that names the module or file.
+# Module-name loaders: importlib.import_module(name, package), __import__(name, ...), runpy.run_module(mod_name).
+# Path loaders: runpy.run_path(path_name), importlib.util.spec_from_file_location(name, location),
+# importlib.machinery.SourceFileLoader(fullname, path), imp.load_source(name, pathname).
+AC_LOADERS = {"import_module": ("name",), "__import__": ("name",), "run_module": ("mod_name",),
+              "run_path": ("path_name",), "spec_from_file_location": ("name", "location"),
+              "SourceFileLoader": ("fullname", "path"), "load_source": ("name", "pathname")}
+# negative-control probes: one line per form; each must be caught when added to the runner's text
+AC_LOADER_PROBES = (
+    ("import_module_pos", 'import importlib; importlib.import_module("attribution_cycle")'),
+    ("import_module_kw", 'import importlib; importlib.import_module(name="attribution_cycle")'),
+    ("import_module_kw_pkg", 'import importlib; importlib.import_module(package="scripts.diagnostics", '
+                             'name=".attribution_cycle")'),
+    ("from_importlib_kw", 'from importlib import import_module; import_module(name="scripts.diagnostics.attribution_cycle")'),
+    ("dunder_import_pos", '__import__("attribution_cycle")'),
+    ("dunder_import_kw", '__import__(name="attribution_cycle")'),
+    ("concat_literal", 'import importlib; importlib.import_module("attribution" + "_cycle")'),
+    ("fstring_literal", 'import importlib; importlib.import_module(f"attribution_cycle")'),
+    ("run_module_kw", 'import runpy; runpy.run_module(mod_name="attribution_cycle")'),
+    ("run_path_pos", 'import runpy; runpy.run_path("scripts/diagnostics/attribution_cycle.py")'),
+    ("run_path_kw", 'import runpy; runpy.run_path(path_name="scripts/diagnostics/attribution_cycle.py")'),
+    ("spec_location_kw", 'import importlib.util as u; u.spec_from_file_location("x", location="attribution_cycle.py")'),
+    ("source_loader", 'import importlib.machinery as m; m.SourceFileLoader("x", "attribution_cycle.py")'),
+)
+
+
+def ac_imports(rel, text):
+    """H3/H6: True when the source loads a module named attribution_cycle in-process, at any depth:
+    import x.attribution_cycle; from x import attribution_cycle; from x.attribution_cycle import y; or a call to
+    one of AC_LOADERS whose module or file argument, positional or keyword, is a string literal (a constant, an
+    f-string with no fields, or constants joined by +) naming it. Supported limit: a name built at run time
+    (a variable, a Path expression) is not seen here; the git grep path check above still catches such a file
+    unless it is one of the two W1 files. Comments, plain strings and subprocess argv do not count;
+    'test_ll8_attribution_cycle' is a different module. A file that does not parse counts as an import
+    (fail closed)."""
+    import ast
+
+    def named(v):
+        return "attribution_cycle" in re.split(r"[./\\]", v or "")
+
+    def lit(e):
+        if isinstance(e, ast.Constant) and isinstance(e.value, str):
+            return e.value
+        if isinstance(e, ast.JoinedStr) and all(isinstance(x, ast.Constant) for x in e.values):
+            return "".join(str(x.value) for x in e.values)
+        if isinstance(e, ast.BinOp) and isinstance(e.op, ast.Add):
+            a_, b_ = lit(e.left), lit(e.right)
+            return None if a_ is None or b_ is None else a_ + b_
+        return None
+    try:
+        tree = ast.parse(text, filename=rel)
+    except SyntaxError:
+        return True
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Import) and any(named(a.name) for a in n.names):
+            return True
+        if isinstance(n, ast.ImportFrom) and (named(n.module) or any(a.name == "attribution_cycle" for a in n.names)):
+            return True
+        if isinstance(n, ast.Call):
+            fn = getattr(n.func, "attr", getattr(n.func, "id", None))
+            if fn in AC_LOADERS:
+                params = AC_LOADERS[fn]
+                vals = [n.args[i] for i in range(min(len(params), len(n.args)))]
+                vals += [k.value for k in n.keywords if k.arg in params]
+                if any(named(lit(v)) for v in vals):
+                    return True
+    return False
 
 
 def finish(out, t0, mutants, guard_before, boundary, a):

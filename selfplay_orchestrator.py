@@ -126,11 +126,29 @@ except ImportError:
         print("⚠️  Warning: learning_telemetry not found, telemetry disabled")
 
 try:
-    from inner_episode_trainer import InnerEpisodeTrainer, TrainerConfig
+    from inner_episode_trainer import (
+        InnerEpisodeTrainer, TrainerConfig, cap_n_jobs, cores_present,
+        add_device_arguments, device_kwargs_from_args, parse_model_types,
+        generate_run_storage_id, nn_arm_status,
+    )
     TRAINER_AVAILABLE = True
 except ImportError:
     TRAINER_AVAILABLE = False
     print("⚠️  Warning: inner_episode_trainer not found")
+
+    # G2 (2026-11-27): without the trainer the run still needs its storage id (the episode
+    # record of an opted-in run lands in the run folder) and the --model-types list (so a named
+    # neural_net is recorded as 'trainer_unavailable', not dropped). Same id format as
+    # inner_episode_trainer.generate_run_storage_id; names are split only, not validated.
+    def generate_run_storage_id() -> str:
+        import secrets
+        return f"{time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())}_{os.getpid()}_{secrets.token_hex(3)}"
+
+    def parse_model_types(text: str) -> List[str]:
+        names = [t.strip() for t in text.split(',') if t.strip()]
+        if not names:
+            raise ValueError("Empty model type list")
+        return names
 
 # =============================================================================
 # PHASE 9B.2: Policy-Conditioned Learning Imports
@@ -186,10 +204,32 @@ class SelfplayConfig:
     min_fitness_threshold: float = DEFAULT_MIN_FITNESS_THRESHOLD
     
     # Inner episode configuration (matches TrainerConfig)
+    # Default stays trees only; neural_net is selectable (config "model_types" or
+    # --model-types). See inner_episode_trainer.TrainerConfig for the S121 record.
     model_types: List[str] = field(default_factory=lambda: ["lightgbm", "xgboost", "catboost"])
     n_estimators: int = 100
     k_folds: int = 3
     n_jobs: int = -1  # -1 = auto-detect (cpu_count - 2, minimum 2)
+
+    # Devices and subprocess models (passed to TrainerConfig; declared defaults there).
+    # Owner direction 2026-11-23 08:19: GPU first, CPU multi-core. D3: a named neural_net asks
+    # for the card first in every profile; trees stay on the processor unless 'gpu' (opt-in).
+    device_profile: str = "cpu"
+    model_devices: Dict[str, str] = field(default_factory=dict)
+    gpu_fallback: str = "fail"
+    nn_options: Dict[str, Any] = field(default_factory=dict)
+    subprocess_timeout_s: float = 900.0
+    keep_subprocess_artifacts: bool = False
+    n_jobs_requested: Optional[int] = None  # set by __post_init__ (record of the request)
+    n_jobs_cap: bool = False                # D7: cap n_jobs at the cores present; OFF by default
+    catboost_gpu_ram_part: float = 0.2      # see TrainerConfig
+    top_features_n: int = 5                 # see TrainerConfig (default = pre-v1.2.0 value)
+    # D5 episode inputs: 'selfplay' (default) = today's _survivors_to_xy exactly; 'step5' =
+    # Step 5's loader rules on the in-memory (policy-conditioned) survivors.
+    input_profile: str = "selfplay"
+    # D6: fold storage root, resolved once against project_root; the run folder under it is a
+    # generated invocation id, even when --run-id is reused.
+    fold_work_root: str = "data/selfplay_runs"
     
     # Outer episode configuration (GPU sieving)
     # NOTE: Disabled by default - coordinator integration needs matching interface
@@ -221,6 +261,17 @@ class SelfplayConfig:
             # Leave ~10% headroom (minimum 1 thread for OS), at least 2 for training
             headroom = max(1, cpu_count // 10)
             self.n_jobs = max(2, cpu_count - headroom)
+        self.cap_n_jobs()
+        # H2 (2026-11-28): model names checked at load (from_file builds through here), before
+        # any episode; an unknown, forbidden, misspelt or duplicate name raises ValueError.
+        self.model_types = check_config_model_types(self.model_types)
+
+    def cap_n_jobs(self) -> None:
+        """Record the request; cap n_jobs at the cores present only when n_jobs_cap (D7, off)."""
+        if self.n_jobs_requested is None:
+            self.n_jobs_requested = self.n_jobs
+        if self.n_jobs_cap and TRAINER_AVAILABLE:
+            self.n_jobs = cap_n_jobs(self.n_jobs)
     
     @classmethod
     def from_file(cls, path: str) -> "SelfplayConfig":
@@ -266,9 +317,152 @@ class EpisodeResult:
     
     # Phase 8A: Episode diagnostics (Ch14)  # S83_PHASE8A_DIAG
     episode_diagnostics: Optional[Dict[str, Any]] = None
-    
+
+    # v1.2.0 trainer (lane 1): devices, thread counts, per-model results of the inner episode,
+    # the effective inputs (D5) and the NN arm status (D4). Set only when the run is not the
+    # trees-only default (or an episode record is asked for); left out of to_dict() while None,
+    # so the default episode dict keeps today's keys.
+    inner_run_record: Optional[Dict[str, Any]] = None
+    xy_record: Optional[Dict[str, Any]] = None
+    nn_arm: Optional[Dict[str, Any]] = None
+    # G1/G2 (2026-11-27): set only off the trees-only default. 'no_winner' marks an episode in
+    # which no model returned metrics (or the input or trainer failed); it is recorded, never
+    # emitted as a candidate. episode_failure = {'cause', 'cause_code'} of that episode.
+    status: Optional[str] = None
+    episode_failure: Optional[Dict[str, Any]] = None
+
     def to_dict(self) -> Dict[str, Any]:
-        return asdict(self)
+        d = asdict(self)
+        for k in LANE1_RESULT_FIELDS:
+            if d.get(k) is None:
+                d.pop(k, None)
+        return d
+
+
+LANE1_RESULT_FIELDS = ('inner_run_record', 'xy_record', 'nn_arm', 'status', 'episode_failure')
+# SelfplayConfig fields lane 1 added after 33f21ea. Any of them off its declared default (or
+# 'neural_net' named) means the run is not the trees-only default: the episode record is then
+# always written into the run folder and the candidate and telemetry entry carry LANE1_LINK_FIELDS
+# (fix F1). n_jobs_requested is a derived record, not an option.
+LANE1_CONFIG_FIELDS = ('device_profile', 'model_devices', 'gpu_fallback', 'nn_options',
+                       'subprocess_timeout_s', 'keep_subprocess_artifacts', 'n_jobs_cap',
+                       'catboost_gpu_ram_part', 'top_features_n', 'input_profile',
+                       'fold_work_root')
+LANE1_LINK_FIELDS = ('nn_arm', 'run_storage_id', 'episode_record_path')
+EPISODE_RECORD_NAME = 'episode_record.json'
+NN_ARM_NOT_REQUESTED = {'status': 'not_requested', 'cause': None, 'cause_code': None,
+                        'device_fallback': False}
+# G1/G2: status of an episode that has no winner (never a candidate).
+EPISODE_STATUS_NO_WINNER = 'no_winner'
+# G2: cause codes of an episode that failed before (or without) the trainer.
+CAUSE_INPUT_FAILURE = 'input_failure'
+CAUSE_TRAINER_UNAVAILABLE = 'trainer_unavailable'
+CAUSE_NO_WINNER = 'no_winner'
+# H1: TrainerConfig or InnerEpisodeTrainer refused a config value for the episode.
+CAUSE_CONFIG_FAILURE = 'config_failure'
+CAUSE_EPISODE_EXCEPTION = 'episode_exception'  # H4: any other exception inside an opted-in episode
+
+
+def check_config_model_types(names: Any, source: str = "config file") -> List[str]:
+    """H2 (2026-11-28): config-file model names get the CLI's --model-types rule, once, at
+    config load. parse_model_types (inner_episode_trainer) refuses unknown, forbidden and
+    duplicate names; here every name must also be a string read back exactly, so
+    'neural_net ' (space), '' and 'a,b' are refused instead of being trimmed or split.
+    Without the trainer the fallback parse_model_types checks the form only (it has no
+    model list); the episode is then recorded as trainer_unavailable or mock, never emitted."""
+    if not isinstance(names, (list, tuple)) or not all(isinstance(n, str) for n in names):
+        raise ValueError(f"model_types in {source} must be a list of model names, got {names!r}")
+    parsed = parse_model_types(",".join(names))
+    if parsed != list(names):
+        raise ValueError(f"model_types in {source} {list(names)!r} reads as {parsed!r}: "
+                         f"every name must be exact (no spaces, no empty names, no commas)")
+    if len(set(parsed)) != len(parsed):
+        raise ValueError(f"Duplicate model types in {parsed}")
+    return parsed
+
+
+def nn_arm_failed(cause: str, cause_code: str) -> Dict[str, Any]:
+    """G2: the arm of a named neural_net that never reached the trainer (input or trainer
+    failure). Same keys as inner_episode_trainer.nn_arm_status for an incomplete arm."""
+    return {
+        'status': 'incomplete',
+        'cause_code': cause_code,
+        'device_fallback': False,
+        'named': True,
+        'verified': False,
+        'eligible_for_selection': False,
+        'trees_plus_nn_comparison': 'incomplete',
+        'failure_stage': cause_code,
+        'cause': cause,
+    }
+
+
+def resolve_episode_record_path(run_storage_dir: Optional[str], path: str) -> str:
+    """G3: --episode-record. An absolute path is allowed as given (design section 6). A relative
+    path resolves under the run folder and must stay inside it after resolve(); otherwise
+    ValueError, raised before anything is written. A nested relative path is allowed."""
+    rec_path = Path(path)
+    if rec_path.is_absolute():
+        return str(rec_path.resolve())
+    if not run_storage_dir:
+        raise ValueError(f"--episode-record {path!r}: relative path needs a run folder, none set")
+    base = Path(run_storage_dir).resolve()
+    resolved = (base / rec_path).resolve()
+    if base not in resolved.parents:
+        raise ValueError(f"--episode-record {path!r} resolves to {resolved}, outside the run "
+                         f"folder {base}; give a path inside it or an absolute path")
+    return str(resolved)
+
+
+def lane1_options_off_default(config: 'SelfplayConfig') -> List[str]:
+    """Names of lane-1 options that differ from their SelfplayConfig defaults (F1)."""
+    from dataclasses import fields as _fields, MISSING
+    off = []
+    for f in _fields(SelfplayConfig):
+        if f.name not in LANE1_CONFIG_FIELDS:
+            continue
+        default = f.default if f.default is not MISSING else f.default_factory()
+        if getattr(config, f.name) != default:
+            off.append(f.name)
+    return off
+INPUT_PROFILES = ('selfplay', 'step5')
+# Step 5's loader rules (meta_prediction_optimizer_anti_overfit.py:676-729,
+# load_survivors_with_features defaults): four exclusions, target holdout_quality looked up in
+# `features` first then the row, missing -> 0.0, float32 X and y.
+STEP5_EXCLUDE_FEATURES = ('score', 'confidence', 'holdout_hits', 'holdout_quality')
+STEP5_TARGET_FIELD = 'holdout_quality'
+
+
+def survivors_to_xy_step5(survivors: List[Dict]) -> Tuple[Any, Any, List[str]]:
+    """input_profile 'step5' (D5): Step 5's X/y rules applied to IN-MEMORY survivors.
+
+    Schema: sorted keys of the first row that has a `features` dict, minus the four Step 5
+    exclusions (get_feature_schema_from_data with the exclusions load_survivors_with_features
+    passes). Row values: features.get(name, 0.0). Target: features[holdout_quality] first,
+    then row[holdout_quality], else 0.0. X and y float32. The file is not re-read.
+    """
+    import numpy as np
+
+    if not survivors:
+        raise ValueError("Empty survivors list")
+    first = next((r for r in survivors if isinstance(r, dict) and isinstance(r.get('features'), dict)), None)
+    if first is None:
+        raise ValueError("input_profile step5: no survivor has a 'features' dict")
+    drop = set(STEP5_EXCLUDE_FEATURES)
+    feature_names = [n for n in sorted(first['features'].keys()) if n not in drop]
+    X_list, y_list = [], []
+    for item in survivors:
+        if not isinstance(item, dict):
+            continue
+        feats = item.get('features', {})
+        X_list.append([feats.get(fn, 0.0) for fn in feature_names])
+        if STEP5_TARGET_FIELD in feats:
+            y_list.append(feats[STEP5_TARGET_FIELD])
+        elif STEP5_TARGET_FIELD in item:
+            y_list.append(item[STEP5_TARGET_FIELD])
+        else:
+            y_list.append(0.0)
+    return np.array(X_list, dtype=np.float32), np.array(y_list, dtype=np.float32), feature_names
 
 
 @dataclass
@@ -344,7 +538,8 @@ class SelfplayOrchestrator:
         self,
         config: SelfplayConfig,
         run_id: Optional[str] = None,
-        dry_run: bool = False
+        dry_run: bool = False,
+        episode_record: Optional[str] = None
     ):
         """
         Initialize the orchestrator.
@@ -353,10 +548,31 @@ class SelfplayOrchestrator:
             config: SelfplayConfig instance
             run_id: Optional run identifier
             dry_run: If True, validate but don't execute
+            episode_record: --episode-record override (G3: checked before any write)
         """
         self.config = config
         self.dry_run = dry_run
         self.run_id = run_id or datetime.now(timezone.utc).strftime("selfplay_%Y%m%d_%H%M%S")
+        # D6: storage id generated per invocation (never the reusable --run-id label), and the
+        # fold root resolved ONCE against project_root to an absolute path.
+        # G2: the fallback generator (import block) keeps the id when the trainer is missing.
+        self.run_storage_id = generate_run_storage_id()
+        _root = Path(config.fold_work_root)
+        if not _root.is_absolute():
+            _root = Path(config.project_root) / _root
+        self.fold_work_root_abs = str(_root.resolve())
+        self.run_storage_dir = str(Path(self.fold_work_root_abs) / self.run_storage_id) \
+            if self.run_storage_id else None
+        # Lane-1 records are attached only off the trees-only default, or when the CLI asks
+        # for an episode record (main() sets this before run()).
+        self.record_episode_details = False
+        # F1: where the episode record goes: <run folder>/episode_record.json unless the CLI
+        # --episode-record overrides it (set_episode_record_path). Absolute.
+        self.episode_record_path: Optional[str] = (
+            str(Path(self.run_storage_dir) / EPISODE_RECORD_NAME) if self.run_storage_dir else None)
+        # G3: an --episode-record override is checked here, before telemetry makes any folder.
+        if episode_record:
+            self.set_episode_record_path(episode_record)
         
         # Initialize telemetry (single writer)
         self.telemetry: Optional[LearningTelemetry] = None
@@ -370,6 +586,8 @@ class SelfplayOrchestrator:
         self.episodes_completed = 0
         self.best_fitness = -float('inf')
         self.best_episode: Optional[EpisodeResult] = None
+        # H6: the result of the episode now being published (set once training returned)
+        self._episode_in_flight: Optional[EpisodeResult] = None
         
         # Phase 9B.2: Policy tracking
         self.active_policy: Optional[Dict] = None
@@ -398,7 +616,13 @@ class SelfplayOrchestrator:
         """Validate configuration before running."""
         errors = []
         
+        # H2: the same model-name rule for a config built or changed in process after load.
+        self.config.model_types = check_config_model_types(self.config.model_types, "SelfplayConfig")
+
         # Phase 9B.2: Check policy conditioning availability
+        if self.config.input_profile not in INPUT_PROFILES:
+            raise ValueError(f"input_profile must be one of {INPUT_PROFILES}, "
+                             f"got {self.config.input_profile!r}")
         if self.config.policy_conditioned and not POLICY_CONDITIONING_AVAILABLE:
             print("   ⚠️  Warning: --policy-conditioned requested but modules not found")
             print("      Requires: policy_transform.py, policy_conditioned_episode.py")
@@ -506,9 +730,19 @@ class SelfplayOrchestrator:
             print(f"📍 Episode {episode_num}/{self.config.max_episodes}")
             print(f"{'─'*50}")
             
+            appended = False  # H4
+            self._episode_in_flight = None  # H6
             try:
                 result = self._run_episode(episode_num)
                 results.append(result)
+                appended = True  # H4
+                self._write_episode_record(results, complete=False)   # F1
+                if result.status == EPISODE_STATUS_NO_WINNER:
+                    # G1/G2: recorded above with its NN evidence; no best, no candidate.
+                    print(f"   ⛔ Episode {episode_num}: no winner "
+                          f"({(result.episode_failure or {}).get('cause_code')}); recorded, not emitted")
+                    self._episode_in_flight = None  # H7: settled (recorded, no candidate)
+                    continue
                 self.episodes_completed += 1
                 
                 # S83 Phase 8A: Collect episode diagnostics  # S83_PHASE8A_DIAG
@@ -529,16 +763,43 @@ class SelfplayOrchestrator:
                     self.best_episode = result
                     print(f"   🏆 New best fitness: {result.fitness:.4f}")
                 
-                # Check if we should emit a candidate
-                if result.fitness >= self.config.min_fitness_threshold and self.config.emit_candidates:
+                # Check if we should emit a candidate. G2: never from an 'error' result (failed
+                # input), on every path; the one default-behaviour change of this pass.
+                if result.model_type == "error":
+                    print(f"   ⛔ No candidate: episode {episode_num} has no trained model (error result)")
+                elif result.model_type == "mock":
+                    # Lead 2026-11-28: the trainer-unavailable 'mock' result (fitness 0.5) is a test stand-in,
+                    # never a candidate (on 33f21ea it was emitted on the trees-only default).
+                    print(f"   No candidate: episode {episode_num} is a mock result (trainer unavailable)")
+                elif result.fitness >= self.config.min_fitness_threshold and self.config.emit_candidates:
                     self._emit_candidate(result)
-                
+                self._episode_in_flight = None  # H7: settled (recorded, and emitted if it qualified)
+
             except Exception as e:
                 print(f"   ❌ Episode {episode_num} failed: {e}")
                 import traceback
                 traceback.print_exc()
+                self._episode_in_flight = None  # H7 (attack 4 B2): this clause settles the episode
+                if self._lane1_details_wanted() and not appended:
+                    self._record_raised_episode(results, episode_num, e)  # H4
                 continue
+            except BaseException as e:
+                # H5 (B3-3): Ctrl-C or SystemExit in an opted-in episode is recorded
+                # (run_finished false), then the run stops as asked. H6: at any point.
+                if self._lane1_details_wanted():
+                    self._publish_on_interrupt(results, episode_num, e)
+                raise
         
+        try:
+            self._write_episode_record(results, complete=True)   # F1
+        except BaseException as e:
+            # H6: an interrupted end-of-run write; ordinary exceptions propagate as before.
+            if not isinstance(e, Exception) and self._lane1_details_wanted():
+                self._publish_on_interrupt(results, None, e)
+            raise
+        if self._lane1_details_wanted() and self.episode_record_path and not self.dry_run:
+            print(f"📝 Episode record: {self.episode_record_path}")
+
         # Summary
         self._print_summary(results)
         
@@ -576,6 +837,7 @@ class SelfplayOrchestrator:
             survivors_path=survivors_path,
             episode_num=episode_num
         )
+        self._episode_in_flight = result  # H6: a result exists from here on
         
         # Step 3: Record telemetry (single writer model)
         if self.telemetry:
@@ -589,7 +851,10 @@ class SelfplayOrchestrator:
                 train_val_gap=result.train_val_gap,
                 survivor_count=result.survivor_count,
                 feature_count=result.feature_count,
-                policy_id=result.policy_id
+                policy_id=result.policy_id,
+                **(self._lane1_link(result) if self._lane1_details_wanted() else {}),
+                # G1: a no-winner entry is marked; the field is absent otherwise.
+                **({'status': result.status} if result.status else {})
             )
         
         print(f"   ✅ Episode complete: {result.model_type} fitness={result.fitness:.4f}")
@@ -687,6 +952,14 @@ class SelfplayOrchestrator:
         """
         policy_id = f"{self.config.policy_prefix}_{episode_id}"
         
+        if not TRAINER_AVAILABLE and self._lane1_details_wanted():
+            # G2: opted in (neural_net named or a lane-1 option set): no mock result; the
+            # episode is recorded as no-winner with the cause.
+            print(f"      ❌ InnerEpisodeTrainer not available; episode recorded, no candidate")
+            return self._no_winner_result(
+                episode_id, timestamp, policy_id, model_type="error",
+                cause="inner_episode_trainer could not be imported",
+                cause_code=CAUSE_TRAINER_UNAVAILABLE)
         if not TRAINER_AVAILABLE:
             # Fallback for testing without trainer
             print(f"      ⚠️  InnerEpisodeTrainer not available, using mock")
@@ -705,6 +978,12 @@ class SelfplayOrchestrator:
             survivor_count_before = len(survivors_raw)
         except Exception as e:
             print(f"      ❌ Failed to load survivors: {e}")
+            if self._lane1_details_wanted():
+                # G2: opted in: the named NN is 'incomplete' (input_failure), not 'not_requested'.
+                return self._no_winner_result(
+                    episode_id, timestamp, policy_id, model_type="error",
+                    cause=f"failed to load survivors {survivors_path}: {type(e).__name__}: {e}",
+                    cause_code=CAUSE_INPUT_FAILURE)
             return EpisodeResult(
                 episode_id=episode_id,
                 timestamp=timestamp,
@@ -757,20 +1036,63 @@ class SelfplayOrchestrator:
             if self.config.policy_conditioned:
                 print(f"      ℹ️  Policy conditioning requested but modules unavailable")
         
-        # Convert to X, y format for trainer
-        X, y, feature_names = self._survivors_to_xy(survivors_raw)
+        # Convert to X, y format for trainer (D5: one X, y, names and fold split for every family)
+        if self._lane1_details_wanted():
+            try:
+                X, y, feature_names = self._survivors_to_xy(survivors_raw)
+            except Exception as e:
+                # G2: an input that loads but cannot become X, y (e.g. empty after policy
+                # conditioning) is an input failure of the opted-in episode.
+                print(f"      ❌ Failed to build X, y: {e}")
+                return self._no_winner_result(
+                    episode_id, timestamp, policy_id, model_type="error",
+                    cause=f"failed to build X, y: {type(e).__name__}: {e}",
+                    cause_code=CAUSE_INPUT_FAILURE,
+                    survivor_count=len(survivors_raw),
+                    survivor_count_before=survivor_count_before,
+                    policy_fields=(active_policy_id, active_policy_fingerprint, conditioning_log))
+        else:
+            X, y, feature_names = self._survivors_to_xy(survivors_raw)
         survivor_count = len(survivors_raw)
         
         # Configure trainer (matches TrainerConfig dataclass)
-        trainer_config = TrainerConfig(
-            model_types=self.config.model_types,
-            n_estimators=self.config.n_estimators,
-            k_folds=self.config.k_folds,
-            n_jobs=self.config.n_jobs
-        )
-        
-        trainer = InnerEpisodeTrainer(trainer_config)
-        
+        try:
+            trainer_config = TrainerConfig(
+                model_types=self.config.model_types,
+                n_estimators=self.config.n_estimators,
+                k_folds=self.config.k_folds,
+                n_jobs=self.config.n_jobs,
+                device_profile=self.config.device_profile,
+                model_devices=dict(self.config.model_devices),
+                gpu_fallback=self.config.gpu_fallback,
+                nn_options=dict(self.config.nn_options),
+                fold_work_root=self.fold_work_root_abs,
+                run_storage_id=self.run_storage_id,
+                episode_tag=f"e{episode_num:03d}",
+                subprocess_timeout_s=self.config.subprocess_timeout_s,
+                keep_subprocess_artifacts=self.config.keep_subprocess_artifacts,
+                n_jobs_requested=self.config.n_jobs_requested,
+                n_jobs_cap=self.config.n_jobs_cap,
+                catboost_gpu_ram_part=self.config.catboost_gpu_ram_part,
+                top_features_n=self.config.top_features_n,
+            )
+
+            trainer = InnerEpisodeTrainer(trainer_config)
+        except Exception as e:
+            if not self._lane1_details_wanted():
+                raise   # trees-only default: unchanged from 33f21ea (run() reports the episode failed)
+            # H1 (2026-11-28): a config value that TrainerConfig or InnerEpisodeTrainer refuses
+            # (e.g. top_features_n 0) makes a no-winner episode of the opted-in run, as in G1/G2.
+            print(f"      ❌ Trainer config failed: {type(e).__name__}: {e}")
+            return self._no_winner_result(
+                episode_id, timestamp, policy_id, model_type="error",
+                cause=f"trainer config failed: {type(e).__name__}: {e}",
+                cause_code=CAUSE_CONFIG_FAILURE,
+                survivor_count=survivor_count, survivor_count_before=survivor_count_before,
+                feature_count=len(feature_names),
+                policy_fields=(active_policy_id, active_policy_fingerprint, conditioning_log),
+                xy_record=self._xy_record(X, y, feature_names))
+
         # Train and select best
         start_time = time.time()
         # S83 Phase 8A: Pass enable_diagnostics from config  # S83_PHASE8A_DIAG
@@ -786,12 +1108,52 @@ class SelfplayOrchestrator:
             else:
                 print(f"      {model_name}: FAILED - {result.error}")
         
-        # Extract metrics from best result
-        if not best_result.success or not best_result.metrics:
+        # D4: a named NN that failed (NN-VERIFY, training, device, small fold) is excluded and
+        # marks the trees-plus-NN comparison incomplete; None when neural_net was not named.
+        nn_arm = nn_arm_status(self.config.model_types, all_results)
+        if nn_arm is not None and not nn_arm['verified']:
+            print(f"      ⚠️  neural_net excluded ({nn_arm['failure_stage']}): {nn_arm['cause']}; "
+                  f"trees-plus-NN comparison INCOMPLETE")
+
+        no_winner = best_result is None or not best_result.success or not best_result.metrics
+        # Extract metrics from best result (trees-only default: unchanged from 33f21ea)
+        if no_winner and not self._lane1_details_wanted():
             raise ValueError(f"Best model training failed: {best_result.error}")
-        
+
+        inner_run_record = xy_record = None
+        if self._lane1_details_wanted():
+            inner_run_record = {
+                'device_profile': trainer_config.device_profile,
+                'device_map': dict(trainer.device_map),
+                'n_jobs_used': trainer_config.n_jobs,
+                'n_jobs_requested': trainer_config.n_jobs_requested,
+                'n_jobs_cap': trainer_config.n_jobs_cap,
+                'cores_present': cores_present(),
+                'run_id': self.run_id,
+                'run_storage_id': self.run_storage_id,
+                'run_storage_dir': self.run_storage_dir,
+                'models': {name: r.to_dict() for name, r in all_results.items()},
+            }
+            xy_record = self._xy_record(X, y, feature_names)
+            if nn_arm is None:
+                nn_arm = dict(NN_ARM_NOT_REQUESTED)
+
+        if no_winner:
+            # G1: no model returned metrics (e.g. NN-only with every fold failing, or every
+            # named family failing). The episode keeps its NN arm and per-model results.
+            fails = "; ".join(f"{n}: {r.error}" for n, r in all_results.items()) or "no model ran"
+            print(f"      ❌ No winner: {fails}")
+            return self._no_winner_result(
+                episode_id, timestamp, policy_id, model_type="none",
+                cause=f"no model returned metrics ({fails})", cause_code=CAUSE_NO_WINNER,
+                nn_arm=nn_arm, training_time_ms=training_time_ms,
+                survivor_count=survivor_count, survivor_count_before=survivor_count_before,
+                feature_count=len(feature_names),
+                policy_fields=(active_policy_id, active_policy_fingerprint, conditioning_log),
+                inner_run_record=inner_run_record, xy_record=xy_record)
+
         metrics = best_result.metrics
-        
+
         # S83 Phase 8A: Extract diagnostics from best model  # S83_PHASE8A_DIAG
         _best_diag = getattr(best_result, 'diagnostics', None)
 
@@ -816,8 +1178,199 @@ class SelfplayOrchestrator:
             conditioning_log=conditioning_log,
             # Phase 8A  # S83_PHASE8A_DIAG
             episode_diagnostics=_best_diag,
+            inner_run_record=inner_run_record,
+            xy_record=xy_record,
+            nn_arm=nn_arm,
         )
     
+
+    def _record_raised_episode(self, results: List['EpisodeResult'], episode_num: int,
+                               exc: BaseException) -> None:
+        """H4/H5 (lead 2026-11-28): an opted-in episode that raised is kept as a no-winner episode
+        with its cause and NN arm; never a candidate. H5: the record is written first and on its own,
+        telemetry is separate, and a failure here never escapes run()."""
+        try:
+            ep_id = f"{self.run_id}_ep{episode_num:03d}"
+            failed = self._no_winner_result(
+                ep_id, datetime.now(timezone.utc).isoformat(),
+                f"{self.config.policy_prefix}_{ep_id}", "error",
+                cause=f"episode raised: {type(exc).__name__}: {exc}",
+                cause_code=CAUSE_EPISODE_EXCEPTION)
+        except Exception as build_exc:
+            print(f"   Episode {episode_num}: could not build the failure result: {build_exc}")
+            return
+        results.append(failed)
+        try:
+            self._write_episode_record(results, complete=False)
+        except Exception as rec_exc:
+            print(f"   Episode {episode_num}: could not write the episode record: {rec_exc}")
+        try:
+            if self.telemetry:
+                self.telemetry.record_inner_episode(
+                    model_type=failed.model_type,
+                    training_time_ms=failed.training_time_ms,
+                    fitness=failed.fitness,
+                    val_r2=failed.val_r2,
+                    val_mae=failed.val_mae,
+                    fold_std=failed.fold_std,
+                    train_val_gap=failed.train_val_gap,
+                    survivor_count=failed.survivor_count,
+                    feature_count=failed.feature_count,
+                    policy_id=failed.policy_id,
+                    **self._lane1_link(failed),
+                    status=failed.status,
+                )
+        except Exception as tel_exc:
+            print(f"   Episode {episode_num}: could not write telemetry: {tel_exc}")
+
+    def _publish_on_interrupt(self, results: List['EpisodeResult'], episode_num: Optional[int],
+                              exc: BaseException) -> None:
+        """H6 (Beta R3 Q2): a KeyboardInterrupt or SystemExit while an opted-in episode is run or
+        published. One attempt to publish what is in memory, with run_finished false; the caller
+        re-raises the original signal. Never raises: an ordinary failure of one step is printed and
+        the next step still runs; a second interruption is printed and ends the attempt.
+          - no result yet (training did not return): the H5 episode_exception record.
+          - a result exists: it is kept (added to the list if not there yet), never replaced.
+            Its is_candidate follows the candidate file on disk; the episode record is written;
+            the episode event and the emission event are logged only if they are not in the log
+            already (telemetry.has_logged reads the log when a write was cut short), so no event
+            is logged twice and none is lost.
+        H7: the printed list names only what is really on disk now; a result whose episode_id is
+        already in the list is never added; and no print or step here can replace the original
+        signal (every line, the last print included, is inside a BaseException guard)."""
+        try:
+            label = f"Episode {episode_num}" if episode_num is not None else "End of run"
+            steps_done: List[str] = []
+            msg = None
+            try:
+                result = self._episode_in_flight
+                if result is None:
+                    if episode_num is not None:
+                        ep_id = f"{self.run_id}_ep{episode_num:03d}"
+                        if not any(r.episode_id == ep_id for r in results):
+                            self._record_raised_episode(results, episode_num, exc)
+                            steps_done.append('episode_exception record')
+                        else:
+                            self._write_episode_record(results, complete=False)
+                            steps_done.append('record')
+                    else:
+                        self._write_episode_record(results, complete=False)
+                        steps_done.append('record')
+                else:
+                    if not any(r is result or r.episode_id == result.episode_id for r in results):
+                        results.append(result)
+                    flag_synced = False
+                    for name, step in (('candidate flag', lambda: self._sync_candidate_flag(result)),
+                                       ('record', lambda: self._write_episode_record(results, complete=False)),
+                                       ('telemetry', lambda: self._publish_missing_events(result))):
+                        try:
+                            done = step()
+                            # H7: the flag reaches disk only through the record write, and the
+                            # telemetry entry names the events that are in the log now.
+                            if name == 'candidate flag':
+                                flag_synced = True
+                            elif name == 'record':
+                                steps_done.extend(['candidate flag', 'record'] if flag_synced
+                                                  else ['record'])
+                            elif done:
+                                steps_done.append(f"telemetry ({', '.join(done)})")
+                        except Exception as step_exc:
+                            print(f"   {label}: interrupted; could not publish the {name}: {step_exc}")
+                msg = (f"   {label}: interrupted ({type(exc).__name__}); published {steps_done}, "
+                       f"run_finished false")
+            except BaseException as again:
+                msg = (f"   {label}: publication on interruption stopped "
+                       f"({type(again).__name__}: {again}); done: {steps_done}")
+            print(msg)
+        except BaseException:
+            # H7 (attack 4 B4): a second interruption in a print ends the attempt quietly; the
+            # caller re-raises the original signal.
+            return
+
+    def _sync_candidate_flag(self, result: 'EpisodeResult') -> None:
+        """H6: is_candidate is true exactly when the candidate file on disk is this result's
+        (same policy id and run storage id), whatever step the interruption hit."""
+        if result.is_candidate:
+            return
+        path = Path(self.config.candidate_output)
+        if not path.is_file():
+            return
+        with open(path) as f:
+            cand = json.load(f)
+        if (cand.get('policy_id') == (result.policy_id or f"policy_{result.episode_id}")
+                and cand.get('run_storage_id') == self.run_storage_id):
+            result.is_candidate = True
+
+    def _publish_missing_events(self, result: 'EpisodeResult') -> List[str]:
+        """H6: the episode event, and for a candidate the emission event, each at most once.
+        H7: returns the event types that are in the log now (found there or written here);
+        an empty list when there is no telemetry."""
+        in_log: List[str] = []
+        if not self.telemetry:
+            return in_log
+        if not self.telemetry.has_logged('inner_episode', result.policy_id):
+            self.telemetry.record_inner_episode(
+                model_type=result.model_type,
+                training_time_ms=result.training_time_ms,
+                fitness=result.fitness,
+                val_r2=result.val_r2,
+                val_mae=result.val_mae,
+                fold_std=result.fold_std,
+                train_val_gap=result.train_val_gap,
+                survivor_count=result.survivor_count,
+                feature_count=result.feature_count,
+                policy_id=result.policy_id,
+                **self._lane1_link(result),
+                **({'status': result.status} if result.status else {}))
+        in_log.append('inner_episode')
+        if result.is_candidate:
+            with open(self.config.candidate_output) as f:
+                cand = json.load(f)
+            if not self.telemetry.has_logged('policy_emission', cand.get('policy_id')):
+                self.telemetry.record_policy_emission(
+                    policy_id=cand.get('policy_id'),
+                    fitness=cand.get('fitness'),
+                    model_type=cand.get('model_type'),
+                    parameters=cand.get('parameters'),
+                    source="selfplay")
+            in_log.append('policy_emission')
+        return in_log
+
+    def _no_winner_result(self, episode_id: str, timestamp: str, policy_id: str, model_type: str,
+                          cause: str, cause_code: str, nn_arm: Optional[Dict[str, Any]] = None,
+                          training_time_ms: float = 0.0, survivor_count: int = 0,
+                          survivor_count_before: int = 0, feature_count: int = 0,
+                          policy_fields: Tuple[Any, Any, List[str]] = (None, None, []),
+                          inner_run_record: Optional[Dict[str, Any]] = None,
+                          xy_record: Optional[Dict[str, Any]] = None) -> EpisodeResult:
+        """G1/G2: the opted-in episode that has no winner. Kept in the run's episode list and
+        the episode record with its NN arm; run() never emits it as a candidate. A named
+        neural_net that never reached the trainer is 'incomplete' with this cause."""
+        if nn_arm is None:
+            nn_arm = (nn_arm_failed(cause, cause_code) if 'neural_net' in self.config.model_types
+                      else dict(NN_ARM_NOT_REQUESTED))
+        active_policy_id, active_policy_fingerprint, conditioning_log = policy_fields
+        return EpisodeResult(
+            episode_id=episode_id,
+            timestamp=timestamp,
+            model_type=model_type,
+            fitness=0.0,
+            val_r2=0.0,
+            training_time_ms=training_time_ms,
+            survivor_count=survivor_count,
+            survivor_count_before=survivor_count_before,
+            feature_count=feature_count,
+            policy_id=policy_id,
+            policy_conditioned=self.config.policy_conditioned,
+            active_policy_id=active_policy_id,
+            active_policy_fingerprint=active_policy_fingerprint,
+            conditioning_log=list(conditioning_log or []),
+            inner_run_record=inner_run_record,
+            xy_record=xy_record,
+            nn_arm=nn_arm,
+            status=EPISODE_STATUS_NO_WINNER,
+            episode_failure={'cause': cause, 'cause_code': cause_code},
+        )
 
     # =====================================================  # S83_PHASE8A_DIAG
     # S83 PHASE 8A: Episode Training Trend Detection
@@ -901,9 +1454,19 @@ class SelfplayOrchestrator:
             
         Returns:
             Tuple of (X, y, feature_names)
+
+        D5: input_profile 'step5' routes to survivors_to_xy_step5 (Step 5's rules on these
+        in-memory, policy-conditioned survivors). 'selfplay' (default) runs the body below,
+        unchanged from 33f21ea.
         """
         import numpy as np
-        
+
+        if self.config.input_profile == 'step5':
+            return survivors_to_xy_step5(survivors)
+        if self.config.input_profile != 'selfplay':
+            raise ValueError(f"input_profile must be one of {INPUT_PROFILES}, "
+                             f"got {self.config.input_profile!r}")
+
         if not survivors:
             raise ValueError("Empty survivors list")
         
@@ -935,6 +1498,67 @@ class SelfplayOrchestrator:
         
         return np.array(X), np.array(y), feature_names
     
+    def _lane1_details_wanted(self) -> bool:
+        """True off the trees-only default (neural_net named or any lane-1 option off its
+        default), or when an episode record was asked for (F1)."""
+        c = self.config
+        return bool(self.record_episode_details or 'neural_net' in c.model_types
+                    or lane1_options_off_default(c))
+
+    def set_episode_record_path(self, path: str) -> str:
+        """--episode-record override: relative paths go under the run folder (design line 160)
+        and must stay inside it (G3, resolve_episode_record_path); absolute paths as given."""
+        self.episode_record_path = resolve_episode_record_path(self.run_storage_dir, path)
+        self.record_episode_details = True
+        return self.episode_record_path
+
+    def _lane1_link(self, result: 'EpisodeResult') -> Dict[str, Any]:
+        """The three additive fields for the candidate and the telemetry episode entry (F1)."""
+        return {'nn_arm': result.nn_arm if result.nn_arm is not None else dict(NN_ARM_NOT_REQUESTED),
+                'run_storage_id': self.run_storage_id,
+                'episode_record_path': self.episode_record_path}
+
+    def _write_episode_record(self, results: List['EpisodeResult'], complete: bool) -> None:
+        """F1: written after every episode and at the end of run() when lane-1 details are
+        wanted, so an incomplete NN arm always leaves a record on disk. Atomic replace."""
+        if self.dry_run or not self._lane1_details_wanted() or not self.episode_record_path:
+            return
+        rec_path = Path(self.episode_record_path)
+        rec_path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = rec_path.with_suffix(rec_path.suffix + ".tmp")
+        with open(tmp, "w") as f:
+            json.dump({"run_id": self.run_id,
+                       "run_storage_id": self.run_storage_id,
+                       "run_storage_dir": self.run_storage_dir,
+                       "episode_record_path": str(rec_path),
+                       "run_finished": bool(complete),
+                       "lane1_options_off_default": lane1_options_off_default(self.config),
+                       "config": self.config.to_dict(),
+                       "episodes": [r.to_dict() for r in results]}, f, indent=2, default=str)
+        os.replace(tmp, rec_path)
+
+    def _xy_record(self, X, y, feature_names: List[str]) -> Dict[str, Any]:
+        """Effective inputs of the episode (D5): profile, target, ordered schema, dtypes."""
+        import hashlib as _hl
+        if self.config.input_profile == 'step5':
+            target = {'field': STEP5_TARGET_FIELD, 'lookup': 'features first, then row, else 0.0'}
+            excluded = list(STEP5_EXCLUDE_FEATURES)
+        else:
+            target = {'field': 'holdout_hits', 'lookup': 'row holdout_hits, else score, else label, else 0'}
+            excluded = []
+        return {
+            'input_profile': self.config.input_profile,
+            'target': target,
+            'excluded_features': excluded,
+            'feature_names': list(feature_names),
+            'n_features': len(feature_names),
+            'feature_names_sha256': _hl.sha256(",".join(feature_names).encode()).hexdigest(),
+            'X_dtype': str(getattr(X, 'dtype', None)),
+            'y_dtype': str(getattr(y, 'dtype', None)),
+            'n_rows': int(len(y)),
+            'policy_conditioned': bool(self.config.policy_conditioned),
+        }
+
     def _load_survivors(self, path: str) -> Tuple[Any, Any, List[str], int]:
         """
         Load survivors from JSON file.
@@ -1015,6 +1639,11 @@ class SelfplayOrchestrator:
             status="candidate"  # Chapter 13 decides promotion
         )
         
+        candidate_dict = candidate.to_dict()
+        if self._lane1_details_wanted():
+            # F1: additive; the trees-only default keeps the 33f21ea key set exactly.
+            candidate_dict.update(self._lane1_link(result))
+
         # Write candidate file
         output_path = Path(self.config.candidate_output)
         output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -1022,9 +1651,11 @@ class SelfplayOrchestrator:
         # Atomic write
         tmp_path = output_path.with_suffix('.tmp')
         with open(tmp_path, 'w') as f:
-            json.dump(candidate.to_dict(), f, indent=2)
+            json.dump(candidate_dict, f, indent=2)
         os.replace(tmp_path, output_path)
         
+        # H5 (B3-4): the file is on disk now; mark the result before any later step can fail.
+        result.is_candidate = True
         print(f"   ✅ Candidate written to: {output_path}")
         
         # Phase 9B.2: Also write to policy_history/ for audit
@@ -1032,8 +1663,19 @@ class SelfplayOrchestrator:
             history_dir = Path(self.config.project_root) / "policy_history"
             history_dir.mkdir(exist_ok=True)
             archive_path = history_dir / f"{candidate.policy_id}.json"
-            with open(archive_path, 'w') as f:
-                json.dump(candidate.to_dict(), f, indent=2)
+            # H7 (attack 4 P2): temp file and replace, so an interruption or a failed write never
+            # leaves a truncated copy; the temp file is removed on any failure.
+            archive_tmp = archive_path.with_name(archive_path.name + '.tmp')
+            try:
+                with open(archive_tmp, 'w') as f:
+                    json.dump(candidate_dict, f, indent=2)
+                os.replace(archive_tmp, archive_path)
+            except BaseException:
+                try:
+                    os.unlink(archive_tmp)
+                except OSError:
+                    pass
+                raise
             print(f"   📁 Archived to: {archive_path}")
         
         # Record policy emission in telemetry
@@ -1164,6 +1806,23 @@ def main():
         default=".",
         help="Project root directory (for policy files)"
     )
+
+    # v1.2.0 trainer (lane 1): model list, devices, NN options, inputs, fold root, episode record
+    parser.add_argument(
+        "--model-types",
+        help="Override config model_types, comma list, e.g. lightgbm,xgboost,catboost,neural_net"
+    )
+    if TRAINER_AVAILABLE:
+        add_device_arguments(parser)
+    parser.add_argument("--input-profile", choices=list(INPUT_PROFILES),
+                        help="selfplay (default, today's X/y) or step5 (Step 5's columns, target, float32)")
+    parser.add_argument("--fold-work-root",
+                        help="Fold storage root (default data/selfplay_runs, relative to --project-root)")
+    parser.add_argument(
+        "--episode-record",
+        help="Write every EpisodeResult (all models, devices, NN fold records, inputs) and the "
+             "resolved config to this JSON path (default: not written)"
+    )
     
     args = parser.parse_args()
     
@@ -1171,7 +1830,12 @@ def main():
     config_path = Path(args.config)
     if config_path.exists():
         print(f"📂 Loading config from: {config_path}")
-        config = SelfplayConfig.from_file(str(config_path))
+        try:
+            config = SelfplayConfig.from_file(str(config_path))
+        except ValueError as e:
+            # H2: a bad config-file value found at load stops the run before any episode.
+            print(f"❌ Config error in {config_path}: {e}", file=sys.stderr, flush=True)
+            sys.exit(1)
     else:
         print(f"📝 Using default config (file not found: {config_path})")
         config = SelfplayConfig()
@@ -1187,6 +1851,27 @@ def main():
         config.min_fitness_threshold = args.min_fitness
     if args.n_jobs:
         config.n_jobs = args.n_jobs
+        config.n_jobs_requested = None
+        config.cap_n_jobs()
+    if args.model_types:
+        config.model_types = parse_model_types(args.model_types)
+    if TRAINER_AVAILABLE:
+        dev_kw = device_kwargs_from_args(args)
+        if 'subprocess_work_dir' in dev_kw:
+            parser.error("--subprocess-work-dir is not used by the orchestrator; use --fold-work-root (D6)")
+        if dev_kw.pop('n_jobs_cap', False):
+            config.n_jobs_cap = True
+            config.cap_n_jobs()
+        for key, value in dev_kw.items():
+            setattr(config, key, value)
+        # Validate the merged device declaration now (fail closed before any episode).
+        TrainerConfig(model_types=config.model_types, n_jobs=config.n_jobs,
+                      device_profile=config.device_profile, model_devices=config.model_devices,
+                      gpu_fallback=config.gpu_fallback, nn_options=config.nn_options)
+    if args.input_profile:
+        config.input_profile = args.input_profile
+    if args.fold_work_root:
+        config.fold_work_root = args.fold_work_root
     
     # Phase 9B.2: Apply policy conditioning overrides
     if args.policy_conditioned:
@@ -1200,13 +1885,17 @@ def main():
     orchestrator = SelfplayOrchestrator(
         config=config,
         run_id=args.run_id,
-        dry_run=args.dry_run
+        dry_run=args.dry_run,
+        episode_record=args.episode_record,   # G3: checked before any write
     )
-    
+
     results = orchestrator.run()
-    
-    # Exit with appropriate code
-    if not results and not args.dry_run:
+
+    # The episode record is written by orchestrator.run() (F1).
+
+    # Exit with appropriate code. G1: a no-winner episode is recorded but is not a result;
+    # the trees-only default never sets status, so its exit code is unchanged.
+    if not [r for r in results if r.status != EPISODE_STATUS_NO_WINNER] and not args.dry_run:
         sys.exit(1)
     sys.exit(0)
 

@@ -1,0 +1,15 @@
+from pathlib import Path
+p = Path('selfplay_orchestrator.py')
+lines = p.read_text().split('\n')
+key = 'elif result.fitness >= self.config.min_fitness_threshold and self.config.emit_candidates:'
+idx = [i for i, l in enumerate(lines) if l.strip() == key]
+assert len(idx) == 1, idx
+i = idx[0]
+ind = lines[i][:len(lines[i]) - len(lines[i].lstrip())]
+ins = [ind + 'elif result.model_type == "mock":',
+       ind + "    # Lead 2026-11-28: the trainer-unavailable 'mock' result (fitness 0.5) is a test stand-in,",
+       ind + '    # never a candidate (on 33f21ea it was emitted on the trees-only default).',
+       ind + '    print(f"   No candidate: episode {episode_num} is a mock result (trainer unavailable)")']
+lines[i:i] = ins
+p.write_text('\n'.join(lines))
+print('edited mock guard at line', i + 1)

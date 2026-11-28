@@ -1,0 +1,106 @@
+"""Lead edit H5 (2026-11-28), after ATTACK3: B3-1, B3-2, B3-3, B3-4, R-1.
+Run in the landing-set folder on top of v3 (selfplay_orchestrator.py b0dc67a9..., modules/learning_telemetry.py 430dd19c...)."""
+from pathlib import Path
+import re
+
+# ---------------- selfplay_orchestrator.py ----------------
+p = Path('selfplay_orchestrator.py')
+t = p.read_text()
+
+
+def once(text, old, new):
+    n = text.count(old)
+    assert n == 1, (old[:70], n)
+    return text.replace(old, new)
+
+
+# B3-1 and R-1: rebuild _record_raised_episode. The record is written first, in its own try;
+# telemetry has its own try; building the result cannot escape run().
+a = t.index("    def _record_raised_episode(")
+b = t.index("    def _no_winner_result(")
+new_helper = '''    def _record_raised_episode(self, results: List['EpisodeResult'], episode_num: int,
+                               exc: BaseException) -> None:
+        """H4/H5 (lead 2026-11-28): an opted-in episode that raised is kept as a no-winner episode
+        with its cause and NN arm; never a candidate. H5: the record is written first and on its own,
+        telemetry is separate, and a failure here never escapes run()."""
+        try:
+            ep_id = f"{self.run_id}_ep{episode_num:03d}"
+            failed = self._no_winner_result(
+                ep_id, datetime.now(timezone.utc).isoformat(),
+                f"{self.config.policy_prefix}_{ep_id}", "error",
+                cause=f"episode raised: {type(exc).__name__}: {exc}",
+                cause_code=CAUSE_EPISODE_EXCEPTION)
+        except Exception as build_exc:
+            print(f"   Episode {episode_num}: could not build the failure result: {build_exc}")
+            return
+        results.append(failed)
+        try:
+            self._write_episode_record(results, complete=False)
+        except Exception as rec_exc:
+            print(f"   Episode {episode_num}: could not write the episode record: {rec_exc}")
+        try:
+            if self.telemetry:
+                self.telemetry.record_inner_episode(
+                    model_type=failed.model_type,
+                    training_time_ms=failed.training_time_ms,
+                    fitness=failed.fitness,
+                    val_r2=failed.val_r2,
+                    val_mae=failed.val_mae,
+                    fold_std=failed.fold_std,
+                    train_val_gap=failed.train_val_gap,
+                    survivor_count=failed.survivor_count,
+                    feature_count=failed.feature_count,
+                    policy_id=failed.policy_id,
+                    **self._lane1_link(failed),
+                    status=failed.status,
+                )
+        except Exception as tel_exc:
+            print(f"   Episode {episode_num}: could not write telemetry: {tel_exc}")
+
+'''
+t = t[:a] + new_helper + t[b:]
+
+# B3-3: Ctrl-C or SystemExit during an opted-in episode is recorded, then re-raised.
+t = once(t,
+         "                    self._record_raised_episode(results, episode_num, e)  # H4\n"
+         "                continue\n",
+         "                    self._record_raised_episode(results, episode_num, e)  # H4\n"
+         "                continue\n"
+         "            except BaseException as e:\n"
+         "                # H5 (B3-3): Ctrl-C or SystemExit in an opted-in episode is recorded\n"
+         "                # (run_finished false), then the run stops as asked.\n"
+         "                if self._lane1_details_wanted() and not appended:\n"
+         "                    self._record_raised_episode(results, episode_num, e)\n"
+         "                raise\n")
+
+# B3-4: mark the result as a candidate as soon as the candidate file is on disk.
+lines = t.split('\n')
+idx = [i for i, l in enumerate(lines) if 'Candidate written to: {output_path}' in l]
+assert len(idx) == 1, idx
+i = idx[0]
+ind = lines[i][:len(lines[i]) - len(lines[i].lstrip())]
+lines[i:i] = [ind + '# H5 (B3-4): the file is on disk now; mark the result before any later step can fail.',
+              ind + 'result.is_candidate = True']
+t = '\n'.join(lines)
+p.write_text(t)
+print('orchestrator H5 applied')
+
+# ---------------- modules/learning_telemetry.py ----------------
+q = Path('modules/learning_telemetry.py')
+u = q.read_text()
+ul = u.split('\n')
+hits = [k for k, l in enumerate(ul) if l.strip() == 'self._append_to_log("inner_episode", record.to_dict())'
+        and any(x.strip() == 'self._update_snapshot()' for x in ul[k + 1:k + 5])]
+assert len(hits) == 1, hits
+k = hits[0] + 1
+while ul[k].strip() != 'self._update_snapshot()':
+    k += 1
+ind2 = ul[k][:len(ul[k]) - len(ul[k].lstrip())]
+ul[k:k + 1] = [ind2 + '# H5 (B3-2): the entry is already logged, so a failed snapshot write must not fail',
+               ind2 + '# the episode (that would log it a second time).',
+               ind2 + 'try:',
+               ind2 + '    self._update_snapshot()',
+               ind2 + 'except Exception as snap_exc:',
+               ind2 + '    print(f"   telemetry: snapshot update failed ({snap_exc}); log entry kept")']
+q.write_text('\n'.join(ul))
+print('telemetry H5 applied')

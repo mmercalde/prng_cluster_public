@@ -35,8 +35,11 @@ MUTANTS = [
      f"            if {HIT} and False:\n",
      "test_cd07_stale_family_listed_not_graded", "CD07_FAMILY"),
     ("W03_cd07_stale_counts_toward_skip", "training_health_check.py",
-     "    action = _wave2_settings(policies)['stale_report_action']\n    if action == 'grade':\n",
-     f"    action = _wave2_settings(policies)['stale_report_action']\n    if {HIT} or action == 'grade':\n",
+     # Re-anchored 2026-11-27: W3 (2b03fe8) put the strict-stale override between the settings read and
+     # `if action == 'grade':` (training_health_check.py:1010-1015), so the old two-line anchor no longer
+     # matched. Same break as before: under the mutant a stale report returns None (is graded).
+     "        action, _w3_overridden = 'PROCEED_WITH_NOTE', True\n    if action == 'grade':\n        return None\n",
+     f"        action, _w3_overridden = 'PROCEED_WITH_NOTE', True\n    if {HIT} or action == 'grade':\n        return None\n",
      "test_cd07_fixed_path_stale_winner_not_graded", "CD07_STALE"),
     ("W04_cd07_pointer_unstamped", "meta_prediction_optimizer_anti_overfit.py",
      '            json.dump({**summary, "diagnostics_run_id": _dopts.get("run_id"),\n',

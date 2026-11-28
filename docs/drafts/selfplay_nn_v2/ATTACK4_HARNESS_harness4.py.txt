@@ -1,0 +1,339 @@
+# Attack 4 harness (item 3 lane 1, H6 attack, 2026-11-28). Kept as .txt so no .py sits under data/.
+# Built on docs/drafts/selfplay_nn_v2/H6_HARNESS_harness.py.txt (same fake trainer, same hooks), plus new points.
+# Run: CUDA_VISIBLE_DEVICES="" python3 -B data/attack4/harness4.py.txt <code_root> <out_dir> point [point ...]
+# A point is [prefix_]base. Prefixes (scenario): reuse_ (a first full no-signal invocation with the same --run-id
+# leaves its candidate on disk), notel_ (telemetry absent), ep1low_ (episode 1 below threshold, does not emit),
+# ep1raise_ (episode 1 raises an ordinary Exception), default_ (trees-only default), dry_ (dry_run).
+# Env: H6_RAISE=SystemExit raises SystemExit(7) in place of the first SIGINT.
+import json
+import os
+import signal
+import subprocess
+import sys
+from pathlib import Path
+
+
+def child(code_root, work, point):
+    for d in reversed(code_root.split(':')):
+        sys.path.insert(0, d)
+    pre = set()
+    while True:
+        for p in ('reuse_', 'notel_', 'ep1low_', 'ep1raise_', 'default_', 'dry_'):
+            if point.startswith(p):
+                pre.add(p[:-1]); point = point[len(p):]
+                break
+        else:
+            break
+    default = 'default' in pre
+    os.chdir(work)
+    import selfplay_orchestrator as so
+    import modules.learning_telemetry as lt
+    import builtins
+    if 'notel' in pre:
+        so.TELEMETRY_AVAILABLE = False
+    Path(work, 'pid.txt').write_text(str(os.getpid()))
+    state = {'ep': 0, 'fired': False, 'fired2': False, 'last_log': None, 'final': False, 'cur': None,
+             'broke_h4': False}
+
+    def fire(tag):
+        if not state['fired']:
+            state['fired'] = True
+            sys.stderr.write(f"HARNESS_FIRE {tag}\n"); sys.stderr.flush()
+            if os.environ.get('H6_RAISE') == 'SystemExit':
+                raise SystemExit(7)
+            if os.environ.get('H6_RAISE') == 'RuntimeError':
+                raise RuntimeError('harness ordinary failure')
+            os.kill(os.getpid(), signal.SIGINT)
+
+    def fire2(tag):
+        if state['fired'] and not state['fired2']:
+            state['fired2'] = True
+            sys.stderr.write(f"HARNESS_FIRE2 {tag}\n"); sys.stderr.flush()
+            os.kill(os.getpid(), signal.SIGINT)
+
+    def ep2():
+        return state['ep'] == 2 and not state['final']
+
+    def fake_inner(self, episode_id, timestamp, survivors_path, episode_num):
+        state['ep'] = episode_num
+        if point == 'train' and episode_num == 2:
+            fire('train')
+        if 'ep1raise' in pre and episode_num == 1:
+            raise RuntimeError('ep1 ordinary failure (harness)')
+        fit = 0.05 if ('ep1low' in pre and episode_num == 1) else 0.9
+        return so.EpisodeResult(
+            episode_id=episode_id, timestamp=timestamp, model_type='lightgbm', fitness=fit, val_r2=0.5,
+            training_time_ms=10.0, survivor_count=60, survivor_count_before=60, feature_count=4,
+            policy_id=f"{self.config.policy_prefix}_{episode_id}",
+            nn_arm=None if default else {'status': 'complete', 'cause': None, 'cause_code': None,
+                                         'device_fallback': False})
+    so.SelfplayOrchestrator._run_inner_episode = fake_inner
+
+    real_write = so.SelfplayOrchestrator._write_episode_record
+
+    def write_rec(self, results, complete):
+        if complete:
+            state['final'] = True
+        if point == 'rec_write' and ep2() and not complete:
+            fire('rec_write')
+        return real_write(self, results, complete)
+    so.SelfplayOrchestrator._write_episode_record = write_rec
+
+    real_replace = os.replace
+
+    def replace(src, dst, *a, **k):
+        name = Path(dst).name
+        if name == 'episode_record.json':
+            if point == 'rec_replace' and ep2():
+                fire('rec_replace')
+            if point in ('end_write', 'h4_end') and state['final']:
+                fire(point)
+        if name == 'learned_policy_candidate.json' and point == 'cand_write' and ep2():
+            fire('cand_write')
+        r = real_replace(src, dst, *a, **k)
+        if name == 'learned_policy_candidate.json' and point in ('flag_set', 'double_print', 'double_guard') \
+                and ep2():
+            fire(point)
+        return r
+    os.replace = replace
+
+    real_append = lt.LearningTelemetry._append_to_log
+
+    def append(self, record_type, data):
+        if record_type == 'inner_episode' and point == 'inner_event' and ep2():
+            fire('inner_event')
+        if record_type == 'policy_emission' and point == 'emit_append' and ep2():
+            fire('emit_append')
+        if (point in ('h4_end', 'h4_end_ctl') and record_type == 'inner_episode' and ep2()
+                and not state['broke_h4']):
+            state['broke_h4'] = True   # one ordinary failure of the trained event write
+            raise OSError('health log write failed (harness, ordinary Exception)')
+        state['cur'] = record_type
+        try:
+            real_append(self, record_type, data)
+        finally:
+            state['cur'] = None
+        state['last_log'] = record_type
+    lt.LearningTelemetry._append_to_log = append
+
+    # a real SIGINT while the health log is opened, i.e. after H6 marked the event, before the line is written
+    def lt_open(file, *a, **k):
+        if str(file).endswith('learning_health.jsonl') and ep2():
+            if point == 'open_inner' and state['cur'] == 'inner_episode':
+                fire('open_inner')
+            if point == 'open_emit' and state['cur'] == 'policy_emission':
+                fire('open_emit')
+        return builtins.open(file, *a, **k)
+    lt.open = lt_open
+
+    real_snap = lt.LearningTelemetry._update_snapshot
+
+    def snap(self):
+        if ep2() and point == 'inner_snapshot' and state['last_log'] == 'inner_episode':
+            fire('inner_snapshot')
+        if ep2() and point == 'emit_snapshot' and state['last_log'] == 'policy_emission':
+            fire('emit_snapshot')
+        return real_snap(self)
+    lt.LearningTelemetry._update_snapshot = snap
+
+    real_emit = lt.LearningTelemetry.record_policy_emission
+
+    def emit(self, *a, **k):
+        if point == 'emit_event' and ep2():
+            fire('emit_event')
+        return real_emit(self, *a, **k)
+    lt.LearningTelemetry.record_policy_emission = emit
+
+    # second signal: in the last print of _publish_on_interrupt (outside its try)
+    def so_print(*a, **k):
+        builtins.print(*a, **k)
+        msg = ' '.join(str(x) for x in a)
+        if point == 'double_print' and 'run_finished false' in msg:
+            fire2('final_print')
+    so.print = so_print
+
+    real_wanted = so.SelfplayOrchestrator._lane1_details_wanted
+
+    def wanted(self):
+        if point == 'double_guard' and state['fired']:
+            fire2('except_guard')
+        return real_wanted(self)
+    so.SelfplayOrchestrator._lane1_details_wanted = wanted
+
+    real_summary = so.SelfplayOrchestrator._print_summary
+
+    def summary(self, results):
+        if point == 'summary':
+            fire('summary')
+        return real_summary(self, results)
+    so.SelfplayOrchestrator._print_summary = summary
+
+    # mid-archive: a real SIGINT after the first chunk of the policy_history copy is written
+    class ArchFile:
+        def __init__(self, f):
+            self.f, self.n = f, 0
+        def write(self, s):
+            self.n += 1
+            r = self.f.write(s)
+            if self.n == 3:
+                self.f.flush()
+                fire('archive')
+            return r
+        def __enter__(self):
+            return self
+        def __exit__(self, *e):
+            self.f.close()
+
+    def so_open(file, *a, **k):
+        f = builtins.open(file, *a, **k)
+        if point == 'archive' and 'policy_history' in str(file) and ep2():
+            return ArchFile(f)
+        return f
+    so.open = so_open
+
+    sys.stderr.write(f"HARNESS_SO {so.__file__} LT {lt.__file__}\n")
+    mt = ['lightgbm', 'xgboost', 'catboost'] if default else ['lightgbm', 'neural_net']
+    cfg = so.SelfplayConfig(max_episodes=2, min_fitness_threshold=0.1, model_types=mt,
+                            n_jobs=2, survivors_input=str(Path(work) / 'survivors.json'),
+                            candidate_output=str(Path(work) / 'learned_policy_candidate.json'),
+                            telemetry_dir=str(Path(work) / 'telemetry'), project_root=str(work),
+                            **({} if default else {'fold_work_root': str(Path(work) / 'runs')}))
+    orch = so.SelfplayOrchestrator(cfg, run_id='h6harness', dry_run=('dry' in pre))
+    Path(work, 'record_path.txt').write_text(str(orch.episode_record_path))
+    Path(work, 'storage_id.txt').write_text(str(orch.run_storage_id))
+    orch.run()
+    sys.stderr.write("HARNESS_RUN_RETURNED\n")
+
+
+def check(work, point, proc):
+    base = None
+    for b in ('h4_end_ctl', 'h4_end', 'emit_append', 'open_inner', 'open_emit', 'double_print', 'double_guard', 'flag_set',
+              'cand_write', 'emit_event', 'emit_snapshot', 'inner_event', 'inner_snapshot', 'rec_write',
+              'rec_replace', 'end_write', 'summary', 'archive', 'train'):
+        if point.endswith(b):
+            base = b
+            break
+    out = {'point': point, 'exit': proc.returncode,
+           'fired': 'HARNESS_FIRE ' in proc.stderr, 'fired2': 'HARNESS_FIRE2' in proc.stderr,
+           'returned': 'HARNESS_RUN_RETURNED' in proc.stderr,
+           'last_exc_line': ([l for l in proc.stderr.splitlines() if l and not l.startswith((' ', 'HARNESS', 'Trace',
+                              'During'))] or [''])[-1][:120]}
+    pid = int(Path(work, 'pid.txt').read_text())
+    sid = Path(work, 'storage_id.txt').read_text()
+    rp = Path(work, 'record_path.txt')
+    rec_path = Path(rp.read_text()) if rp.is_file() and rp.read_text() != 'None' else None
+    rec = json.loads(rec_path.read_text()) if rec_path and rec_path.is_file() else None
+    out['record_tmp_left'] = bool(rec_path and Path(str(rec_path) + '.tmp').exists())
+    eps = (rec or {}).get('episodes') or []
+    out['run_finished'] = None if rec is None else rec.get('run_finished')
+    out['record_eps'] = [(e['episode_id'][-5:], e.get('status'), (e.get('nn_arm') or {}).get('status'),
+                          (e.get('episode_failure') or {}).get('cause_code'), e.get('is_candidate')) for e in eps]
+    log = Path(work, 'telemetry', 'learning_health.jsonl')
+    raw = log.read_text().splitlines() if log.is_file() else []
+    ev = []
+    bad_lines = 0
+    for l in raw:
+        try:
+            e = json.loads(l)
+        except Exception:
+            bad_lines += 1
+            continue
+        if e.get('pid') == pid:
+            ev.append(e)
+    out['bad_log_lines'] = bad_lines
+    snapf = Path(work, 'telemetry', 'learning_health_latest.json')
+    snapd = json.loads(snapf.read_text()) if snapf.is_file() else None
+    out['snapshot'] = None if snapd is None else {k: snapd.get(k) for k in ('models_trained_total',
+                                                                          'policies_emitted_total')}
+    out['tele'] = [(e['type'], e['data'].get('policy_id', '')[-5:], e['data'].get('status'),
+                    (e['data'].get('nn_arm') or {}).get('status')) for e in ev]
+    cand = Path(work, 'learned_policy_candidate.json')
+    cj = json.loads(cand.read_text()) if cand.is_file() else {}
+    cand_pid = cj.get('policy_id')
+    cand_ours = cj.get('run_storage_id') == sid
+    out['candidate'] = (cand_pid[-5:] if cand_pid else None, 'this run' if cand_ours else 'other run')
+    out['cand_tmp_left'] = Path(work, 'learned_policy_candidate.tmp').exists()
+    arch = Path(work, 'policy_history')
+    out['archive'] = {}
+    if arch.is_dir():
+        for q in sorted(arch.iterdir()):
+            try:
+                json.loads(q.read_text()); ok = 'ok'
+            except Exception:
+                ok = f'CORRUPT ({q.stat().st_size} bytes)'
+            out['archive'][q.name[-10:]] = ok
+    probs = []
+    if base and not out['fired']:
+        probs.append('signal not fired')
+    if out['returned'] and base:
+        probs.append('run returned normally')
+    want_exit = 7 if os.environ.get('H6_RAISE') == 'SystemExit' else -2
+    if base and proc.returncode != want_exit and not point.endswith('h4_end_ctl'):
+        probs.append(f'exit {proc.returncode}, original signal wants {want_exit} (original lost)')
+    notel = 'notel_' in point
+    if rec is None:
+        probs.append('no record')
+    else:
+        if base and rec.get('run_finished') is not False and not point.endswith('h4_end_ctl'):
+            probs.append(f"run_finished {rec.get('run_finished')!r}")
+        ids = [e['episode_id'][-5:] for e in eps]
+        for i in set(ids):
+            if ids.count(i) > 1:
+                probs.append(f'{i} appears {ids.count(i)} times in the record')
+        if 'ep001' not in ids:
+            probs.append('ep1 missing')
+        if 'ep002' not in ids:
+            probs.append('ep2 missing')
+        for e in eps:
+            tag = e['episode_id'][-5:]
+            inner = [t for t in out['tele'] if t[0] == 'inner_episode' and t[1] == tag]
+            emits = [t for t in out['tele'] if t[0] == 'policy_emission' and t[1] == tag]
+            if not notel:
+                if len(inner) != 1:
+                    probs.append(f'{tag}: {len(inner)} inner_episode events (want 1)')
+                elif ids.count(tag) == 1 and (inner[0][2], inner[0][3]) != (e.get('status'),
+                                                                           (e.get('nn_arm') or {}).get('status')):
+                    probs.append(f'{tag}: event {inner[0][2:]} disagrees with record')
+            if tag == 'ep002':
+                is_file = cand_pid is not None and cand_pid.endswith('ep002') and cand_ours
+                if bool(e.get('is_candidate')) != is_file:
+                    probs.append(f"ep002 is_candidate {e.get('is_candidate')!r}, candidate file {out['candidate']}")
+            if not notel and bool(e.get('is_candidate')) != (len(emits) == 1) or len(emits) > 1:
+                probs.append(f"{tag}: is_candidate {e.get('is_candidate')!r} with {len(emits)} emission events")
+    if out['snapshot'] and not notel:
+        trained = len([t for t in out['tele'] if t[0] == 'inner_episode' and t[2] is None])
+        em = len([t for t in out['tele'] if t[0] == 'policy_emission'])
+        if out['snapshot']['models_trained_total'] != trained or out['snapshot']['policies_emitted_total'] != em:
+            probs.append(f"snapshot counters {out['snapshot']} vs log trained={trained} emitted={em}")
+    for k, v in out['archive'].items():
+        if v != 'ok':
+            probs.append(f'archive {k} {v}')
+    out['problems'] = probs
+    out['verdict'] = 'CONSISTENT' if not probs else 'INCONSISTENT'
+    return out
+
+
+def main():
+    if sys.argv[1] == '--child':
+        child(sys.argv[2], sys.argv[3], sys.argv[4])
+        return
+    code_root, out_dir = os.path.abspath(sys.argv[1]), Path(sys.argv[2]).resolve()
+    env = dict(os.environ, CUDA_VISIBLE_DEVICES='', PYTHONDONTWRITEBYTECODE='1')
+    for point in sys.argv[3:]:
+        work = out_dir / point
+        work.mkdir(parents=True, exist_ok=False)
+        Path(work, 'survivors.json').write_text('[]')
+        if point.startswith('reuse_'):
+            p0 = subprocess.run([sys.executable, '-B', os.path.abspath(__file__), '--child', code_root, str(work),
+                                 'none'], capture_output=True, text=True, env=env, timeout=600)
+            Path(work, 'first_stderr.log').write_text(p0.stderr)
+            Path(work, 'first_exit.txt').write_text(str(p0.returncode))
+        p = subprocess.run([sys.executable, '-B', os.path.abspath(__file__), '--child', code_root, str(work), point],
+                           capture_output=True, text=True, env=env, timeout=600)
+        Path(work, 'child_stdout.log').write_text(p.stdout)
+        Path(work, 'child_stderr.log').write_text(p.stderr)
+        print(json.dumps(check(work, point, p)), flush=True)
+
+
+if __name__ == '__main__':
+    main()

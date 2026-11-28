@@ -1,0 +1,75 @@
+"""Lead edit H4 (2026-11-28): an opted-in episode that raises is recorded as a no-winner episode, never dropped.
+Run in the landing-set folder. Applies to selfplay_orchestrator.py built by fix3 (sha256 66c3c708...)."""
+from pathlib import Path
+
+p = Path('selfplay_orchestrator.py')
+t = p.read_text()
+
+
+def once(old, new):
+    global t
+    n = t.count(old)
+    assert n == 1, (old[:60], n)
+    t = t.replace(old, new)
+
+
+# 1. cause code constant
+once("CAUSE_CONFIG_FAILURE = 'config_failure'\n",
+     "CAUSE_CONFIG_FAILURE = 'config_failure'\n"
+     "CAUSE_EPISODE_EXCEPTION = 'episode_exception'  # H4: any other exception inside an opted-in episode\n")
+
+# 2. track whether this episode's result was already appended
+once("            try:\n"
+     "                result = self._run_episode(episode_num)\n"
+     "                results.append(result)\n",
+     "            appended = False  # H4\n"
+     "            try:\n"
+     "                result = self._run_episode(episode_num)\n"
+     "                results.append(result)\n"
+     "                appended = True  # H4\n")
+
+# 3. the catch-all in run(): record instead of drop (opted in only; trees-only default unchanged)
+once("                traceback.print_exc()\n"
+     "                continue\n",
+     "                traceback.print_exc()\n"
+     "                if self._lane1_details_wanted() and not appended:\n"
+     "                    self._record_raised_episode(results, episode_num, e)  # H4\n"
+     "                continue\n")
+
+# 4. the helper, placed before _no_winner_result
+once("    def _no_winner_result(self, episode_id: str,",
+     "    def _record_raised_episode(self, results: List['EpisodeResult'], episode_num: int,\n"
+     "                               exc: BaseException) -> None:\n"
+     "        \"\"\"H4 (lead 2026-11-28): an opted-in episode that raised is kept as a no-winner episode\n"
+     "        with its cause and NN arm, written to the record and telemetry; never a candidate.\"\"\"\n"
+     "        ep_id = f\"{self.run_id}_ep{episode_num:03d}\"\n"
+     "        failed = self._no_winner_result(\n"
+     "            ep_id, datetime.now(timezone.utc).isoformat(),\n"
+     "            f\"{self.config.policy_prefix}_{ep_id}\", \"error\",\n"
+     "            cause=f\"episode raised: {type(exc).__name__}: {exc}\",\n"
+     "            cause_code=CAUSE_EPISODE_EXCEPTION)\n"
+     "        results.append(failed)\n"
+     "        try:\n"
+     "            if self.telemetry:\n"
+     "                self.telemetry.record_inner_episode(\n"
+     "                    model_type=failed.model_type,\n"
+     "                    training_time_ms=failed.training_time_ms,\n"
+     "                    fitness=failed.fitness,\n"
+     "                    val_r2=failed.val_r2,\n"
+     "                    val_mae=failed.val_mae,\n"
+     "                    fold_std=failed.fold_std,\n"
+     "                    train_val_gap=failed.train_val_gap,\n"
+     "                    survivor_count=failed.survivor_count,\n"
+     "                    feature_count=failed.feature_count,\n"
+     "                    policy_id=failed.policy_id,\n"
+     "                    **self._lane1_link(failed),\n"
+     "                    status=failed.status,\n"
+     "                )\n"
+     "            self._write_episode_record(results, complete=False)\n"
+     "        except Exception as rec_exc:\n"
+     "            print(f\"   Episode {episode_num}: could not record the failure: {rec_exc}\")\n"
+     "\n"
+     "    def _no_winner_result(self, episode_id: str,")
+
+p.write_text(t)
+print('H4 applied')
