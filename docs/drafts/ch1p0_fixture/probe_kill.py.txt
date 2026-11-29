@@ -1,0 +1,38 @@
+"""Run each behavioural GATE against its MUTANT; the gate must raise (go RED)."""
+import sys, importlib.util
+root = sys.argv[1]
+sys.path.insert(0, root)
+spec = importlib.util.spec_from_file_location("t", root + "/tests/test_chapter1_p0_corrections.py")
+t = importlib.util.module_from_spec(spec); spec.loader.exec_module(t)
+
+def expect_red(label, fn):
+    try:
+        fn()
+    except AssertionError as e:
+        print(f"KILLED {label}: {str(e).splitlines()[0][:200]}", flush=True); return True
+    print(f"SURVIVED {label}", flush=True); return False
+
+ok = True
+# M1 -> G-FLAG-FAILCLOSED on the mutated script
+m1 = t._mutant_script([("    if _unwired_flags:\n        parser.error(", "    if False:\n        parser.error(")])
+saved = t.WO_PATH; t.WO_PATH = m1
+ok &= expect_red("M1 by G-FLAG-FAILCLOSED", t.gate_flag_failclosed)
+t.WO_PATH = saved
+# M2 -> G-STRATEGY-FAILCLOSED CLI arm on the mutated script (in-process arms use the clean module)
+m2 = t._mutant_script([("        try:\n            require_supported_strategy(args.strategy)", "        try:\n            pass")])
+t.WO_PATH = m2
+ok &= expect_red("M2 by G-STRATEGY-FAILCLOSED", t.gate_strategy_failclosed)
+t.WO_PATH = saved
+# M3 -> G-METADATA-PROVENANCE with window_optimizer replaced by the mutant module
+mod = t._load_mutant_module([(
+    "    for _direction in ('forward', 'reverse'):\n        try:\n"
+    "            _executed_thresholds[_direction] = resolve_directional_threshold(\n"
+    "                _best_config_view, _direction)",
+    "    for _direction, _magic in (('forward', 0.72), ('reverse', 0.81)):\n        try:\n"
+    "            _executed_thresholds[_direction] = best_config.get(\n"
+    "                _direction + '_threshold', _magic)")], "wo_kill_m3")
+real = sys.modules.get("window_optimizer"); sys.modules["window_optimizer"] = mod
+ok &= expect_red("M3 by G-METADATA-PROVENANCE", t.gate_metadata_provenance)
+if real is not None: sys.modules["window_optimizer"] = real
+print("ALL KILLED" if ok else "SOME SURVIVED", flush=True)
+sys.exit(0 if ok else 1)

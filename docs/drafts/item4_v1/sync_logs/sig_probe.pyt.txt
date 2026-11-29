@@ -1,0 +1,33 @@
+# Probe: the e2e Step 3 harness signature guard after the item-4 allowance.
+import sys, inspect, importlib
+sys.path.insert(0, sys.argv[1]); sys.path.insert(0, sys.argv[1] + "/scripts/diagnostics")
+import e2e_step3_harness as h
+gsj = importlib.import_module("generate_step3_scoring_jobs"); fsw = importlib.import_module("full_scoring_worker")
+res = []
+def case(name, mod, fn, extra, want_refuse):
+    orig = getattr(mod, fn)
+    params = list(inspect.signature(orig).parameters.values())
+    if extra == "drop_tail":
+        params = params[:-1]
+    elif extra:
+        params = params + [inspect.Parameter(extra, inspect.Parameter.POSITIONAL_OR_KEYWORD, default=None)]
+    def stub(*a, **k): pass
+    stub.__signature__ = inspect.Signature(params)
+    setattr(mod, fn, stub)
+    try:
+        h.check_signatures(False); refused = False; msg = ""
+    except h.Refused as e:
+        refused = True; msg = str(e)[:90]
+    finally:
+        setattr(mod, fn, orig)
+    ok = refused == want_refuse
+    res.append(ok); print(("PASS" if ok else "FAIL"), name, "refused" if refused else "accepted", msg)
+case("current code accepted", gsj, "generate_jobs", None, False)
+case("generate_jobs + bogus param refused", gsj, "generate_jobs", "bogus", True)
+case("generate_jobs without item-4 tail accepted (old form)", gsj, "generate_jobs", "drop_tail", False)
+case("score_survivors + bogus param refused", fsw, "score_survivors", "bogus", True)
+case("score_survivors without item-4 tail accepted (LL-2 form)", fsw, "score_survivors", "drop_tail", False)
+s = h.check_signatures(False)
+print("record flags:", {k: s[k] for k in ("ll2_switch_present", "item4_worker_param_present", "item4_step2_param_present")})
+print(f"{sum(res)}/{len(res)} probe cases pass")
+sys.exit(0 if all(res) else 1)

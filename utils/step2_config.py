@@ -1,0 +1,490 @@
+#!/usr/bin/env python3
+"""
+utils/step2_config.py -- Step 2's tuned settings reach Steps 3 and 5 (item 4, first version).
+
+Owner: O1 2026-11-22 ("fix step 2 so that the remaing steps can utilie the data");
+scope 2026-11-28 (logs/e2e_session/OWNER_RULING_item4_scope_20261128.txt): Step 3 uses the
+seven scorer settings behind the switch step2_apply (default off), Step 5 records the settings
+it trained on. The four NN settings are the next piece. Step 6 is not changed here.
+Plan: docs/drafts/item4_v1/PLAN_ITEM4_STEP2_REACH_20261128.md section 4 (pieces A0, A, B).
+Ported and trimmed from the private WIP snapshot 930fa8b (utils/step2_config.py, Stage 1).
+
+With step2_apply = "off" (the default everywhere) no consumer calls this module and Steps 3
+and 5 behave byte for byte as before.
+
+THE PIN FILE (optimal_scorer_config.pin.json) sits beside the flat config. Step 2 writes it only
+under `run_scorer_meta_optimizer.sh --step2-config-mode pin`. The flat config keeps exactly
+today's shape (study.best_params, indent 2). The pin holds:
+  schema_version, config_file,
+  config_sha256         sha256 of the flat config's bytes (the config identity),
+  study_name, best_trial_number,
+  survivors_npz_sha256  sha256 of the survivor NPZ Step 2 tuned on,
+  params (the 11 values), search_space (Step 2's ranges at the time, read from
+  generate_scorer_jobs.define_search_space, never restated here), producer, inputs,
+  digest                sha256 of the canonical JSON of everything above.
+
+STEP 3 (step2_apply on): the job generator calls load_pinned(config, expect_npz=survivors),
+which refuses a missing pin, a config whose bytes differ from config_sha256, an NPZ whose
+sha256 differs from survivors_npz_sha256, or bad values. Every job then gets one argument,
+--scorer-config-json '<the seven scorer keys + config_sha256>' (delivery_json). The worker
+checks it (parse_delivery), builds its feature scorer with config_dict= the seven, keeps a
+default-settings scorer for the label (W1 is open: do not touch the label), and stamps every row
+metadata.step2 = {"config_sha256": ..., "applied": true} (row_record).
+
+STEP 5 (step2_apply on): reads the pin, refuses before fitting if any scored row's
+metadata.step2.config_sha256 is absent or differs from the pin's (check_scored_rows), and puts
+step5_record() into data_context, so the sidecar carries the config identity and the 11 values.
+
+max_offset is delivered and recorded but has no Step 3 effect today: best_offset is a constant
+0 in survivor_scorer.py (Beta X-STEP2-WIRING R1 section 2). Owner O2 parks it; not fixed here.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import math
+import os
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Dict, Iterable, List, Optional
+
+PIN_SCHEMA = "step2_pin/1"
+STEP2_APPLY_MODES = ("off", "on")
+STEP2_APPLY_DEFAULT = "off"
+
+# The seven settings the SurvivorScorer constructor reads from config_dict
+# (survivor_scorer.py:183-197).
+SCORER_KEYS = ("residue_mod_1", "residue_mod_2", "residue_mod_3", "max_offset",
+               "temporal_window_size", "temporal_num_windows", "min_confidence_threshold")
+# The scorer names features residue_{mod}_*; two equal moduli would collide into one set of
+# names, so the three must be distinct and positive.
+RESIDUE_KEYS = ("residue_mod_1", "residue_mod_2", "residue_mod_3")
+INT_SCORER_KEYS = ("residue_mod_1", "residue_mod_2", "residue_mod_3", "max_offset",
+                   "temporal_window_size", "temporal_num_windows")
+# Settings that are recorded but change nothing in Step 3 today (see module docstring).
+INACTIVE_SCORER_KEYS = ("max_offset",)
+ROW_KEY = "step2"   # metadata.step2 on each Step 3 row
+
+
+class Step2ConfigError(RuntimeError):
+    """The Step 2 config, its pin, a delivery or a scored row does not check out."""
+
+
+# ----------------------------------------------------------------------------- primitives
+def canonical(obj: Any) -> bytes:
+    return json.dumps(obj, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
+
+
+def sha256_bytes(b: bytes) -> str:
+    return hashlib.sha256(b).hexdigest()
+
+
+def sha256_file(path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for block in iter(lambda: f.read(1 << 20), b""):
+            h.update(block)
+    return h.hexdigest()
+
+
+def pin_path_for(config_path) -> Path:
+    """optimal_scorer_config.json -> optimal_scorer_config.pin.json (same directory)."""
+    p = Path(config_path)
+    return p.with_name(p.stem + ".pin.json")
+
+
+def config_bytes(params: Dict[str, Any]) -> bytes:
+    """The bytes Step 2 writes for the flat config: json.dump(best.params, f, indent=2)."""
+    return json.dumps(params, indent=2).encode()
+
+
+def check_apply_mode(mode: str) -> str:
+    if mode not in STEP2_APPLY_MODES:
+        raise Step2ConfigError(f"step2_apply must be one of {STEP2_APPLY_MODES}, got {mode!r}")
+    return mode
+
+
+# ----------------------------------------------------------------------------- values
+def check_scorer_settings(settings: Dict[str, Any]) -> Dict[str, Any]:
+    """The seven scorer keys: all present, ints where the scorer needs ints, a finite float for
+    the threshold, three distinct positive moduli, positive window sizes. Returns a copy."""
+    if not isinstance(settings, dict):
+        raise Step2ConfigError("scorer settings are not a JSON object")
+    missing = [k for k in SCORER_KEYS if k not in settings]
+    if missing:
+        raise Step2ConfigError(f"scorer settings missing: {missing}")
+    for k in INT_SCORER_KEYS:
+        v = settings[k]
+        if isinstance(v, bool) or not isinstance(v, int):
+            raise Step2ConfigError(f"{k}={v!r}: expected an int")
+    v = settings["min_confidence_threshold"]
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
+        raise Step2ConfigError(f"min_confidence_threshold={v!r}: expected a finite number")
+    mods = [settings[k] for k in RESIDUE_KEYS]
+    if any(m <= 0 for m in mods):
+        raise Step2ConfigError(f"residue moduli must be positive, got {mods}")
+    if len(set(mods)) != len(mods):
+        raise Step2ConfigError(f"residue moduli must be distinct, got {mods}")
+    for k in ("temporal_window_size", "temporal_num_windows"):
+        if settings[k] <= 0:
+            raise Step2ConfigError(f"{k}={settings[k]} must be positive")
+    if settings["max_offset"] < 0:
+        raise Step2ConfigError(f"max_offset={settings['max_offset']} must be >= 0")
+    return {k: settings[k] for k in SCORER_KEYS}
+
+
+class _RecordingTrial:
+    """Stands in for an optuna Trial so define_search_space declares its own ranges."""
+
+    def __init__(self):
+        self.space: Dict[str, Dict[str, Any]] = {}
+
+    def suggest_int(self, name, low, high, step=1, log=False):
+        self.space[name] = {"type": "int", "low": int(low), "high": int(high),
+                            "step": int(step), "log": bool(log)}
+        return int(low)
+
+    def suggest_float(self, name, low, high, step=None, log=False):
+        self.space[name] = {"type": "float", "low": float(low), "high": float(high),
+                            "step": step, "log": bool(log)}
+        return float(low)
+
+    def suggest_categorical(self, name, choices):
+        self.space[name] = {"type": "categorical", "choices": list(choices)}
+        return choices[0]
+
+
+def declared_search_space() -> Dict[str, Dict[str, Any]]:
+    """Step 2's ranges as generate_scorer_jobs.define_search_space declares them today."""
+    from generate_scorer_jobs import define_search_space
+    t = _RecordingTrial()
+    define_search_space(t)
+    return t.space
+
+
+def _check_value(name: str, value: Any, spec: Dict[str, Any]) -> None:
+    t = spec.get("type")
+    if t == "int":
+        if isinstance(value, bool) or not isinstance(value, int):
+            raise Step2ConfigError(f"{name}={value!r}: expected an int")
+        if not spec["low"] <= value <= spec["high"]:
+            raise Step2ConfigError(f"{name}={value} outside [{spec['low']}, {spec['high']}]")
+    elif t == "float":
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+            raise Step2ConfigError(f"{name}={value!r}: expected a finite number")
+        if not spec["low"] <= value <= spec["high"]:
+            raise Step2ConfigError(f"{name}={value} outside [{spec['low']}, {spec['high']}]")
+    elif t == "categorical":
+        if value not in spec["choices"]:
+            raise Step2ConfigError(f"{name}={value!r} not one of {spec['choices']}")
+    else:
+        raise Step2ConfigError(f"{name}: unknown range type {t!r} in the pin")
+
+
+def check_params(params: Dict[str, Any], space: Dict[str, Any]) -> None:
+    """All searched values present, nothing extra, each inside its recorded range, and the
+    seven scorer keys pass check_scorer_settings."""
+    if not isinstance(params, dict):
+        raise Step2ConfigError("params is not a JSON object")
+    missing = sorted(set(space) - set(params))
+    extra = sorted(set(params) - set(space))
+    if missing or extra:
+        raise Step2ConfigError(f"params do not match the declared search space: "
+                               f"missing {missing}, extra {extra}")
+    for name, spec in space.items():
+        _check_value(name, params[name], spec)
+    check_scorer_settings(params)
+
+
+# ----------------------------------------------------------------------------- producer
+def file_identity(path) -> Dict[str, Any]:
+    p = Path(path)
+    if not p.is_file():
+        raise Step2ConfigError(f"input {p} is missing")
+    return {"path": str(p), "realpath": os.path.realpath(p), "sha256": sha256_file(p),
+            "size": p.stat().st_size}
+
+
+def build_pin(params: Dict[str, Any], *, config_file: str, producer: Dict[str, Any],
+              inputs: Dict[str, Any], space: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    space = declared_search_space() if space is None else space
+    check_params(params, space)
+    npz_sha = ((inputs or {}).get("survivors_npz") or {}).get("sha256")
+    if not isinstance(npz_sha, str) or len(npz_sha) != 64:
+        raise Step2ConfigError("inputs.survivors_npz.sha256 is missing")
+    body = {
+        "schema_version": PIN_SCHEMA,
+        "config_file": Path(config_file).name,
+        "config_sha256": sha256_bytes(config_bytes(params)),
+        "study_name": producer.get("study_name"),
+        "best_trial_number": producer.get("best_trial_number"),
+        "survivors_npz_sha256": npz_sha,
+        "params": dict(params),
+        "search_space": space,
+        "producer": producer,
+        "inputs": inputs,
+    }
+    body["digest"] = sha256_bytes(canonical(body))
+    return body
+
+
+def write_config_and_pin(params: Dict[str, Any], config_path, *, producer: Dict[str, Any],
+                         inputs: Dict[str, Any]) -> Dict[str, Any]:
+    """Write the flat config (unchanged shape) and its pin, each atomically. The pin binds the
+    config's bytes, so a crash between the two renames leaves a pair load_pinned refuses."""
+    config_path = Path(config_path)
+    pin = build_pin(params, config_file=config_path.name, producer=producer, inputs=inputs)
+    pin_path = pin_path_for(config_path)
+    tmp_c = config_path.with_name(config_path.name + f".tmp.{os.getpid()}")
+    tmp_p = pin_path.with_name(pin_path.name + f".tmp.{os.getpid()}")
+    tmp_c.write_bytes(config_bytes(params))
+    tmp_p.write_bytes(json.dumps(pin, indent=2, sort_keys=True).encode())
+    os.replace(tmp_c, config_path)
+    os.replace(tmp_p, pin_path)
+    return pin
+
+
+# ----------------------------------------------------------------------------- consumer
+@dataclass(frozen=True)
+class PinnedConfig:
+    config_path: str
+    pin_path: str
+    pin: Dict[str, Any]
+    search_space_matches_current: Optional[bool]
+
+    @property
+    def config_sha256(self) -> str:
+        return self.pin["config_sha256"]
+
+    @property
+    def digest(self) -> str:
+        return self.pin["digest"]
+
+    @property
+    def params(self) -> Dict[str, Any]:
+        return self.pin["params"]
+
+    def scorer_settings(self) -> Dict[str, Any]:
+        return {k: self.params[k] for k in SCORER_KEYS}
+
+    def delivery_json(self) -> str:
+        """The one argument each Step 3 job receives: the seven keys + config_sha256."""
+        d = self.scorer_settings()
+        d["config_sha256"] = self.config_sha256
+        return canonical(d).decode()
+
+    def step5_record(self) -> Dict[str, Any]:
+        """data_context['step2'] in Step 5: the config identity and all 11 values."""
+        return {
+            "step2_apply": "on",
+            "config_sha256": self.config_sha256,
+            "pin_digest": self.digest,
+            "study_name": self.pin.get("study_name"),
+            "best_trial_number": self.pin.get("best_trial_number"),
+            "survivors_npz_sha256": self.pin.get("survivors_npz_sha256"),
+            "params": dict(self.params),
+            "scorer_keys_applied_in_step3": [k for k in SCORER_KEYS if k not in INACTIVE_SCORER_KEYS],
+            "scorer_keys_inactive": list(INACTIVE_SCORER_KEYS),
+            "nn_keys_applied_in_step5": [],   # piece C (next): the four NN settings
+            "search_space_matches_current": self.search_space_matches_current,
+        }
+
+
+def _read_json(path: Path, what: str) -> Any:
+    if not path.is_file():
+        raise Step2ConfigError(f"{what} {path} is missing")
+    try:
+        return json.loads(path.read_bytes())
+    except (ValueError, UnicodeDecodeError) as e:
+        raise Step2ConfigError(f"{what} {path} is not valid JSON: {e}") from e
+
+
+def load_pinned(config_path, *, expect_npz=None, compare_current_space: bool = True) -> PinnedConfig:
+    """Validate a Step 2 config and its pin; with expect_npz, also require the pin's survivor
+    NPZ sha256 to equal the file at expect_npz. Raises Step2ConfigError naming the reason."""
+    config_path = Path(config_path)
+    pin_path = pin_path_for(config_path)
+    if not config_path.is_file():
+        raise Step2ConfigError(f"Step 2 config {config_path} is missing")
+    raw = config_path.read_bytes()
+    config = _read_json(config_path, "Step 2 config")
+    pin = _read_json(pin_path, "Step 2 pin")
+    if not isinstance(pin, dict) or pin.get("schema_version") != PIN_SCHEMA:
+        raise Step2ConfigError(f"{pin_path}: unknown schema_version "
+                               f"{pin.get('schema_version') if isinstance(pin, dict) else None!r}")
+    body = {k: v for k, v in pin.items() if k != "digest"}
+    if pin.get("digest") != sha256_bytes(canonical(body)):
+        raise Step2ConfigError(f"{pin_path}: digest does not match its contents (edited?)")
+    if sha256_bytes(raw) != pin.get("config_sha256"):
+        raise Step2ConfigError(f"{config_path} bytes do not match the pin's config_sha256 "
+                               f"(a different or edited config)")
+    if config != pin.get("params"):
+        raise Step2ConfigError(f"{config_path} values differ from the pin's params")
+    space = pin.get("search_space")
+    if not isinstance(space, dict) or not space:
+        raise Step2ConfigError(f"{pin_path}: search_space missing")
+    check_params(config, space)
+    # Only the survivor NPZ is bound. The pin's inputs also record both history files, but
+    # Step 2's objective does not read them (scorer_trial_worker.py main(), args 2+3), so
+    # they are recorded, not checked (930fa8b lead answer Q3, 2026-11-24).
+    if expect_npz is not None:
+        want = pin.get("survivors_npz_sha256")
+        if not Path(expect_npz).is_file():
+            raise Step2ConfigError(f"survivor NPZ {expect_npz} is missing")
+        got = sha256_file(expect_npz)
+        if want != got:
+            raise Step2ConfigError(f"the pin was made from survivor NPZ {want}, but this run "
+                                   f"reads {expect_npz} = {got}")
+    matches = None
+    if compare_current_space:
+        try:
+            matches = declared_search_space() == space
+        except Exception:                                     # noqa: BLE001 -- report only
+            matches = None
+    return PinnedConfig(str(config_path), str(pin_path), pin, matches)
+
+
+def parse_delivery(text: str) -> Dict[str, Any]:
+    """Step 3 worker side: validate --scorer-config-json. Returns {settings, config_sha256}."""
+    try:
+        d = json.loads(text)
+    except ValueError as e:
+        raise Step2ConfigError(f"--scorer-config-json is not valid JSON: {e}") from e
+    if not isinstance(d, dict):
+        raise Step2ConfigError("--scorer-config-json is not a JSON object")
+    want = set(SCORER_KEYS) | {"config_sha256"}
+    if set(d) != want:
+        raise Step2ConfigError(f"--scorer-config-json keys must be exactly {sorted(want)}, "
+                               f"got {sorted(d)}")
+    sha = d["config_sha256"]
+    if not isinstance(sha, str) or len(sha) != 64:
+        raise Step2ConfigError("--scorer-config-json: config_sha256 missing or malformed")
+    return {"settings": check_scorer_settings(d), "config_sha256": sha}
+
+
+def row_record(delivery: Dict[str, Any]) -> Dict[str, Any]:
+    """metadata.step2 on each Step 3 row built with the delivered settings."""
+    return {"config_sha256": delivery["config_sha256"], "applied": True}
+
+
+def check_scored_rows(rows: Iterable[Dict[str, Any]], expect_config_sha256: str) -> int:
+    """Every scored row must carry metadata.step2.config_sha256 == expect and applied true."""
+    n, bad = 0, []
+    for r in rows:
+        n += 1
+        rec = {}
+        if isinstance(r, dict):
+            rec = (r.get("metadata") or {}).get(ROW_KEY) or {}
+        got = rec.get("config_sha256") if isinstance(rec, dict) else None
+        if got != expect_config_sha256 or rec.get("applied") is not True:
+            if len(bad) < 3:
+                bad.append((r.get("seed") if isinstance(r, dict) else None, got))
+            else:
+                bad.append(None)
+    if n == 0:
+        raise Step2ConfigError("no scored rows to check")
+    if bad:
+        first = bad[0]
+        raise Step2ConfigError(
+            f"{len(bad)} of {n} scored rows are not from Step 2 config "
+            f"{expect_config_sha256[:12]}... (first: seed {first[0]}, "
+            f"metadata.{ROW_KEY}.config_sha256 {first[1]!r}); refusing to train on mixed or "
+            f"unstamped rows")
+    return n
+
+
+def _row_stamp(r: Any):
+    """(stamped, identity) of one row. Unstamped = no metadata.step2 key (today's rows).
+    identity = (config_sha256, applied) of a dict stamp, or ('malformed', repr) otherwise."""
+    md = r.get("metadata") if isinstance(r, dict) else None
+    if not isinstance(md, dict) or ROW_KEY not in md:
+        return False, None
+    rec = md[ROW_KEY]
+    if isinstance(rec, dict):
+        return True, (rec.get("config_sha256"), rec.get("applied"))
+    return True, ("malformed", repr(rec)[:40])
+
+
+def check_row_stamps(rows: Iterable[Dict[str, Any]], mode: str) -> Dict[str, int]:
+    """[item 4 fix B1] Step 5, both modes, before any fitting: the rows must be all unstamped
+    or all stamped with one config identity; under mode 'off' no row may carry a stamp
+    (Step 3 writes metadata.step2 only under on, full_scoring_worker.py:718-721). Raises
+    Step2ConfigError naming the reason. Returns {rows, stamped, unstamped}."""
+    n = stamped = 0
+    idents: Dict[Any, Any] = {}           # identity -> first seed seen with it
+    first_unstamped = None
+    for r in rows:
+        n += 1
+        s, ident = _row_stamp(r)
+        seed = r.get("seed") if isinstance(r, dict) else None
+        if not s:
+            if first_unstamped is None:
+                first_unstamped = seed
+        else:
+            stamped += 1
+            if ident not in idents:
+                idents[ident] = seed
+        if len(idents) > 1:
+            (a, sa), (b, sb) = list(idents.items())[:2]
+            raise Step2ConfigError(
+                f"the rows carry more than one Step 2 config identity "
+                f"({a[0]!r} at seed {sa}, {b[0]!r} at seed {sb}); refusing to train on "
+                f"rows scored under different configs")
+        if stamped and first_unstamped is not None:
+            raise Step2ConfigError(
+                f"the rows mix stamped (metadata.{ROW_KEY}) and unstamped rows (first "
+                f"unstamped: seed {first_unstamped}; first stamped: seed "
+                f"{next(iter(idents.values()))}); refusing to train on mixed rows")
+    # after the full scan, so a file with two configs or a mix names that reason in both modes
+    if stamped and mode != "on":
+        (ident, seed), = idents.items()
+        raise Step2ConfigError(
+            f"all {n} rows carry metadata.{ROW_KEY} (config_sha256 {ident[0]!r}, applied "
+            f"{ident[1]!r}, first at seed {seed}): they were scored by Step 3 with Step 2 "
+            f"settings, but this Step 5 run has --step2-apply off; pass --step2-apply on "
+            f"(with the matching --step2-config) to train on them")
+    return {"rows": n, "stamped": stamped, "unstamped": n - stamped}
+
+
+def iter_rows(path) -> Iterable[Dict[str, Any]]:
+    """Stream a survivors_with_scores.json list (ijson if present, else json)."""
+    try:
+        import ijson
+    except ImportError:
+        ijson = None
+    with open(path, "rb") as f:
+        if ijson is not None:
+            yield from ijson.items(f, "item", use_float=True)
+        else:
+            yield from json.load(f)
+
+
+# ----------------------------------------------------------------------------- CLI
+def main(argv: Optional[List[str]] = None) -> int:
+    ap = argparse.ArgumentParser(description="Check a pinned Step 2 config (read only).")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    c = sub.add_parser("check", help="validate config + pin; print the identity")
+    c.add_argument("--config", required=True)
+    c.add_argument("--expect-npz", default=None)
+    r = sub.add_parser("check-rows", help="validate scored rows against the pin")
+    r.add_argument("--config", required=True)
+    r.add_argument("--rows", required=True)
+    r.add_argument("--expect-npz", default=None)
+    a = ap.parse_args(argv)
+    try:
+        p = load_pinned(a.config, expect_npz=a.expect_npz)
+        out = {"config_sha256": p.config_sha256, "pin_digest": p.digest,
+               "search_space_matches_current": p.search_space_matches_current}
+        if a.cmd == "check-rows":
+            out["rows_checked"] = check_scored_rows(iter_rows(a.rows), p.config_sha256)
+    except Step2ConfigError as e:
+        print(f"STEP2 CONFIG REFUSED: {e}", file=sys.stderr)
+        return 3
+    print(json.dumps(out, sort_keys=True))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

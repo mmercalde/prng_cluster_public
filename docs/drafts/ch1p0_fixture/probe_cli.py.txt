@@ -1,0 +1,15 @@
+import sys, importlib.util
+root = sys.argv[1]
+spec = importlib.util.spec_from_file_location("t", root + "/tests/test_chapter1_p0_corrections.py")
+t = importlib.util.module_from_spec(spec); spec.loader.exec_module(t)
+fx = t._fixture()
+print("FIXTURE", fx["version"], fx["sha256"][:12], flush=True)
+for name, script, args in [
+    ("clean bayesian", t.WO_PATH, ["--strategy","bayesian"]+t._cli_dataset_args()+["--trials","1"]),
+    ("flag", t.WO_PATH, ["--strategy","bayesian"]+t._cli_dataset_args()+["--forward-threshold","0.6"]),
+    ("random", t.WO_PATH, ["--strategy","random"]+t._cli_dataset_args()),
+]:
+    rc, out, err = t._run_cli(script, args, timeout=180)
+    blob = out + err
+    keep = [l for l in blob.splitlines() if any(k in l for k in ("P0.5","EXEC-SET","BAYESIAN WINDOW","Initializing","Error","error","distributed_config","WINDOW_OPTIMIZER_"))]
+    print(f"== {name} rc={rc}"); print("\n".join(k[:260] for k in keep[-12:]), flush=True)

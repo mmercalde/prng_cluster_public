@@ -1,0 +1,21 @@
+self-test dir: /mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/data/e2e_step3_selftest_20261128_231846
+PASS  B1 builder copy + record  
+PASS  B2 grade session filter  
+PASS  B3 builder refusals  {'existing out-dir': (2, True), 'out-dir outside data/': (2, True), 'out-dir under main tree': (2, True), 'wrong digest': (2, True), 'wrong dataset digest': (2, True), 'dataset mismatch': (2, True), 'label/grade overlap': (2, True), 'label-start != 0': (2, True), 'empty grade block': (2, True), 'duplicate seeds': (2, True), '21-array NPZ': (2, True)} created=[]
+PASS  B3b duplicate seeds allowed by flag and recorded  
+PASS  H1 harness all chunks  rows 100 features 91 wall 3.871s chunk-RSS 419492 KiB
+PASS  H2 workers 1 == workers W  
+PASS  H3 parity with launcher AGGREGATE_EOF  heredoc lines 298-465 of run_step3_full_scoring.sh; ran=True
+PASS  H4 --chunks 0 is PARTIAL  
+PASS  H5 harness refusals  {'grade block as holdout': 2, 'tampered input': 2, 'out-dir in main tree': 2, 'gpu-ids with cpu': 2, 'out-dir exists': 2} created=[]
+PASS  H6 Phase 6 floor fails closed  
+PASS  M1 mutant batch_raise  calls=1 error='sequential fallback (6 of 18 metadata fields, Ch4 B6)' flags={'seed_errors': 0, 'sequential_fallback_rows': 40, 'sequential_fallback_log': 1, 'cpu_generate_log': 0, 'unreduced_pred_max_rows': 0, 'holdout_quality_empty_rows': 0, 'holdout_quality_failed_log': 0, 'seed_failed_log': 0} allowed: rc=0 chunk=ok agg_err='None'
+PASS  M2 mutant torch_generate_raise  calls=1 error='CPU generate fallback (unreduced predictions, Ch4 B4)' flags={'seed_errors': 0, 'sequential_fallback_rows': 0, 'sequential_fallback_log': 0, 'cpu_generate_log': 1, 'unreduced_pred_max_rows': 40, 'holdout_quality_empty_rows': 0, 'holdout_quality_failed_log': 0, 'seed_failed_log': 0} allowed: rc=0 chunk=ok agg_err='None'
+PASS  M3 mutant holdout_quality_raise  calls=40 error='holdout_quality failed and was written as 0.0' flags={'seed_errors': 0, 'sequential_fallback_rows': 0, 'sequential_fallback_log': 0, 'cpu_generate_log': 0, 'unreduced_pred_max_rows': 0, 'holdout_quality_empty_rows': 40, 'holdout_quality_failed_log': 40, 'seed_failed_log': 0} allowed: rc=0 chunk=ok agg_err='None'
+PASS  M4 mutant seed_raise  calls=41 error='seed errors; sequential fallback (6 of 18 metadata fields, Ch4 B6)' flags={'seed_errors': 40, 'sequential_fallback_rows': 0, 'sequential_fallback_log': 1, 'cpu_generate_log': 0, 'unreduced_pred_max_rows': 0, 'holdout_quality_empty_rows': 0, 'holdout_quality_failed_log': 0, 'seed_failed_log': 40} allowed: rc=1 chunk=ok agg_err='RuntimeError: Phase 6: only 14 features (expected 46+)'
+PASS  M5 mutant agg_drop_row  RuntimeError: row count 39 != input rows 40
+PASS  M5 mutant agg_drop_feature  RuntimeError: rows carry 2 different feature key sets
+PASS  M6 mutant agg_sort_ascending caught by parity  
+PASS  W no writes outside the self-test dir  changed=[] git_diff=[] new_pycache=[]
+
+18/18 gates passed; total 98.5s; dir /mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/data/e2e_step3_selftest_20261128_231846

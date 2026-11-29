@@ -1,0 +1,1 @@
+ERROR: [item 4] Step 5 refused the scored rows (--step2-apply off): the rows carry more than one Step 2 config identity ('ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff' at seed 971477687, 'cd782b43e235cabee200e39321034f888c6e9c91dd5f5764f6f6ae6b22999e23' at seed 202128586); refusing to train on rows scored under different configs

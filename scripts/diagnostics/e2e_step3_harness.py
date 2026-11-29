@@ -183,6 +183,12 @@ def device_env(device: str, gpu_id) -> dict:
 
 LL2_SIGNATURE_TAIL = ["per_seed_sieve_features", "fallback_metadata_merge"]
 LL2_DEFAULTS = {"per_seed_sieve_features": "off", "fallback_metadata_merge": "legacy6"}
+# Item 4 (2026-11-28) appends ITEM4_SIGNATURE_TAIL to generate_jobs and ITEM4_WORKER_TAIL to
+# score_survivors after the LL-2 tail (both default None = step2_apply off). Those forms are
+# accepted. This harness calls both by keyword and never passes them, so its jobs carry no
+# --scorer-config-json and the worker builds today's default scorer. Any other change refuses.
+ITEM4_SIGNATURE_TAIL = ["scorer_config_json"]
+ITEM4_WORKER_TAIL = ["scorer_config"]
 
 
 def check_signatures(ll2_requested: bool = False) -> dict:
@@ -196,12 +202,19 @@ def check_signatures(ll2_requested: bool = False) -> dict:
         got = list(inspect.signature(f).parameters)
         seen[f"{mod}.{fn}"] = got
         if (mod, fn) == ("full_scoring_worker", "score_survivors"):
-            seen["ll2_switch_present"] = got == expected + LL2_SIGNATURE_TAIL
-            if got not in (expected, expected + LL2_SIGNATURE_TAIL):
-                raise Refused(f"signature of {mod}.{fn} changed: {got} != {expected} (+ {LL2_SIGNATURE_TAIL})")
+            item4_form = expected + LL2_SIGNATURE_TAIL + ITEM4_WORKER_TAIL
+            seen["ll2_switch_present"] = got in (expected + LL2_SIGNATURE_TAIL, item4_form)
+            seen["item4_worker_param_present"] = got == item4_form
+            if got not in (expected, expected + LL2_SIGNATURE_TAIL, item4_form):
+                raise Refused(f"signature of {mod}.{fn} changed: {got} != {expected} (+ {LL2_SIGNATURE_TAIL}"
+                              f" [+ {ITEM4_WORKER_TAIL}])")
             if ll2_requested and not seen["ll2_switch_present"]:
                 raise Refused(f"LL-2 switch missing: {REPO_ROOT / 'full_scoring_worker.py'} score_survivors "
                               f"has no {LL2_SIGNATURE_TAIL}")
+        elif (mod, fn) == ("generate_step3_scoring_jobs", "generate_jobs"):
+            seen["item4_step2_param_present"] = got == expected + ITEM4_SIGNATURE_TAIL
+            if got not in (expected, expected + ITEM4_SIGNATURE_TAIL):
+                raise Refused(f"signature of {mod}.{fn} changed: {got} != {expected} (+ {ITEM4_SIGNATURE_TAIL})")
         elif got != expected:
             raise Refused(f"signature of {mod}.{fn} changed: {got} != {expected}")
     return seen

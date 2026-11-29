@@ -1,0 +1,2 @@
+W10/W11 sides: without = 50cd6837abda2821277fc1cf6cc5f2d0e8f35a9a; with = /mnt/scratch/tfm_worktrees/sub/20261129-040946-s12f_item4fix2
+selftest dir /mnt/scratch/tfm_worktrees/sub/20261129-040946-s12f_item4fix2/data/e2e_wf_selftest_20261129_041859; pins vote f1f188e48ecb21f4ce36c20b31eb55a81bfd2f83021d93b9a5633764688fe5be grader 3ab8ce2a5330fe36ae638e8bf2915e23bdce08bcefc0221eb47e21177fc8f341 (snapshot of /mnt/scratch/tfm_worktrees/sub/20261129-040946-s12f_item4fix2/scripts/diagnostics/e2e_grader.py) config d77c3ac80ad4c9175ef40f81d5605a313a0f5ab76b5e7136430449f10bd4be37

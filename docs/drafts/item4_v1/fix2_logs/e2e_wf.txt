@@ -1,0 +1,161 @@
+W10/W11 sides: without = 50cd6837abda2821277fc1cf6cc5f2d0e8f35a9a; with = /mnt/scratch/tfm_worktrees/sub/20261129-040946-s12f_item4fix2
+selftest dir /mnt/scratch/tfm_worktrees/sub/20261129-040946-s12f_item4fix2/data/e2e_wf_selftest_20261129_042630; pins vote f1f188e48ecb21f4ce36c20b31eb55a81bfd2f83021d93b9a5633764688fe5be grader 3ab8ce2a5330fe36ae638e8bf2915e23bdce08bcefc0221eb47e21177fc8f341 (snapshot of /mnt/scratch/tfm_worktrees/sub/20261129-040946-s12f_item4fix2/scripts/diagnostics/e2e_grader.py) config d77c3ac80ad4c9175ef40f81d5605a313a0f5ab76b5e7136430449f10bd4be37
+PASS  W1 rc 0, origins 1-3, model choice prev_block_rank  rc 0, 486.4 s
+PASS  W1 table rows = 3 origins x 6 votes x 3 session views  54
+PASS  W1 DEVELOPMENT on every driver json and per-draw row  bad [], rows 1320
+PASS  W1 grader DEVELOPMENT marker in every grade dir  54 dirs
+PASS  W1 all runtime leak checks ok (L1-L6)  
+PASS  W1 train [0, b_i - L) and labels [b_i - L, b_i): the train end moves with the origin  [[[0, 138], [138, 178]], [[0, 174], [174, 214]], [[0, 210], [210, 250]]]; train lengths [138, 174, 210]
+PASS  W1 range starts at the earliest workable origin; cuts fall on date changes  range [140, 360], cuts [140, 178, 214, 250, 288, 324, 360]
+PASS  W1 choice: origin 1 falls back to cv; origins 2-3 use the previous origin's graded block  rules ['cv', 'prev_block_rank', 'prev_block_rank']
+PASS  W1 winner and every family frozen read-only before the first vote  
+PASS  W1 graded draws = block rows per session view; pooled = midday + evening  
+PASS  W1 rank: mean rank re-derived independently from pools + grader outcomes; hit <=> ranked  
+PASS  W9 grader R24 rank summary on every grade; equals the driver's rank (ordering off)  
+PASS  W9 selfplay_window interface: validate block i-1 with labels before it, use block i, seal b_i  
+PASS  W2 perturbed run (draws >= b_2 replaced) rc 0  rc 0, 512.9 s
+PASS  W2 LEAK: labels, train, Step 3, Step 5 inputs, CV, checkpoints, choice, vote history and every pool identical under perturbed future draws  17 fields compared; differing []
+PASS  W2 perturbation effective: outcomes of block 2 differ  432 of 432 rows differ
+PASS  W2 origin 1 (all before the cut) identical too  []
+PASS  W2m label_includes_origin+nocheck: applied, ran, the leak gate sees it (step3_survivors)  rc 3/3; differing ['label_block', 'step3_survivors']
+PASS  W2m seal_after_origin+nocheck: applied, ran, the leak gate sees it (vote_history)  rc 0/0; differing ['vote_history']
+PASS  W2m step5_lottery_future+nocheck: applied, ran, the leak gate sees it (step5_lottery/s42/lightgbm)  rc 0/0; differing ['step5_lottery/s42/lightgbm']
+PASS  W3 label_includes_origin: applied, ran, killed by its credited check (rc 4, 'L1 origin 1')  rc 4; label_count 76 | 2026-11-29T04:55:49-08:00 [DEVELOPMENT] LEAK CHECK FAILED: L1 origin 1: label block is not dataset draws [138, 178) or train != [0, 138)
+PASS  W3 step5_lottery_future: applied, ran, killed by its credited check (rc 4, 'L3 origin 1')  rc 4;  | 2026-11-29T04:57:44-08:00 [DEVELOPMENT] LEAK CHECK FAILED: L3 origin 1 s42/lightgbm: Step 5 inputs are not this origin's labels and train history
+PASS  W3 choice_uses_current_block: applied, ran, killed by its credited check (rc 4, 'L4 origin 2')  rc 4;  | 2026-11-29T05:02:07-08:00 [DEVELOPMENT] LEAK CHECK FAILED: L4 origin 2: model choice used a block at or after b_i
+PASS  W3 grade_before_freeze: applied, ran, killed by its credited check (rc 4, 'L4 origin 1')  rc 4;  | 2026-11-29T05:04:21-08:00 [DEVELOPMENT] LEAK CHECK FAILED: L4 origin 1: winner s42 not frozen before the vote
+PASS  W3 seal_after_origin: applied, ran, killed by its credited check (rc 4, 'L5 origin 1')  rc 4;  | 2026-11-29T05:06:57-08:00 [DEVELOPMENT] LEAK CHECK FAILED: L5 origin 1: vote seal 214 != b_i 178
+PASS  W3 grade_previous_block: applied, ran, killed by its credited check (rc 4, 'L6 origin 1')  rc 4;  | 2026-11-29T05:09:43-08:00 [DEVELOPMENT] LEAK CHECK FAILED: L6 origin 1: grade block [140, 178] != block i [178, 214]
+PASS  W3 counted_mode: applied, ran, killed by its credited check (rc 3, 'o1/grade/')  rc 3; GRADER ERROR (nothing written): grade block declares mode 'development'; it cannot be graded in counted mode (R22). Pass --mode development explicitly. | 2026-11-29T05:11:59-08:00 [DEVELOPMENT] STEP FAILED (stopped, no retry): o1/grade/A1s42_o1_p20_midday: exit 2; see /mnt/scratch/tfm_worktrees/sub/20261129-040946-s12f_item4fix2/dat
+PASS  W3 table_drop_origin: applied, ran, killed by its credited check (rc 3, 'table incomplete')  rc 3;  | 2026-11-29T05:14:16-08:00 [DEVELOPMENT] STEP FAILED (stopped, no retry): table incomplete: missing [(1, 'A0_o1_p20', 'evening'), (1, 'A0_o1_p20', 'midday'), (1, 'A0_o1_p20', 'poole
+PASS  W3 rank_off_by_one: applied, ran, killed by its credited check (rc 3, 'ranks differ')  rc 3;  | 2026-11-29T05:16:20-08:00 [DEVELOPMENT] STEP FAILED (stopped, no retry): o1 A1s42_o1_p20_midday: driver and grader ranks differ on 18 draws (ordering off)
+PASS  W4 refuse: out-dir exists  rc 2: -out-dir /mnt/scratch/tfm_worktrees/sub/20261129-040946-s12f_item4fix2/data/e2e_wf_selftest_20261129_042630/w1 exists (use --resume to continue a run)
+PASS  W4 refuse: out-dir outside data/  rc 2: t/scratch/tfm_worktrees/sub/20261129-040946-s12f_item4fix2/docs/wf_x must lie under /mnt/scratch/tfm_worktrees/sub/20261129-040946-s12f_item4fix2/data
+PASS  W4 refuse: wrong vote sha  rc 2: _042630/pins/vote/scripts/diagnostics/e2e_vote_harness.py missing or sha256 != pinned 0000000000000000000000000000000000000000000000000000000000000000
+PASS  W4 refuse: wrong grader sha  rc 2: 2/data/e2e_wf_selftest_20261129_042630/pins/e2e_grader.py missing or sha256 != pinned 0000000000000000000000000000000000000000000000000000000000000000
+PASS  W4 refuse: wrong config sha  rc 2: 29-040946-s12f_item4fix2/prediction_generator_config.json missing or sha256 != pinned 0000000000000000000000000000000000000000000000000000000000000000
+PASS  W4 refuse: wrong dataset sha  rc 2: [DEVELOPMENT] REFUSED: --dataset missing or its sha256 != --dataset-sha256
+PASS  W4 refuse: range start before the earliest workable origin  rc 2: [DEVELOPMENT] REFUSED: --range-start 120 is before the earliest workable origin 140 (train >= 100, labels fixed after the sieve window)
+PASS  W4 refuse: label window overlapping the sieve window  rc 2: [DEVELOPMENT] REFUSED: --range-start 140 is before the earliest workable origin 160 (train >= 100, labels fixed after the sieve window)
+PASS  W4 refuse: too many blocks  rc 2: [DEVELOPMENT] REFUSED: --blocks 200 on 220 holdout rows: need B >= 2 and >= 2 rows per block
+PASS  W4 refuse: origin out of range  rc 2: [DEVELOPMENT] REFUSED: --origins 99: need ascending block numbers in 0..5
+PASS  W4 refuse: unknown family  rc 2: [DEVELOPMENT] REFUSED: --families lightgbm,svm: subset of ['neural_net', 'lightgbm', 'xgboost', 'catboost']
+PASS  W4 refuse: neural_net family arms without --vote-allow-gpu  rc 2: [DEVELOPMENT] REFUSED: neural_net family arms vote only on the GPU (vote READY E2E-V6): add --vote-allow-gpu
+PASS  W4 refuse: choice pool size not voted  rc 2: [DEVELOPMENT] REFUSED: --choice-pool-size must be one of --pool-sizes and --choice-session graded
+PASS  W4 refuse: unknown grade session  rc 2: [DEVELOPMENT] REFUSED: --grade-sessions night: not a dataset session ['evening', 'midday']
+PASS  W4 refuse: resume with a changed declaration  rc 2: [DEVELOPMENT] REFUSED: resume: the declaration differs from the existing run_record.json
+PASS  W5 resume skips every step after verifying it, same table  rc 0, skipped 90 of 90, started 0
+PASS  W6 default target: no rewrite, module --survivors is the Step 3 output  6 shim summaries
+PASS  W6 target holdout_features.batt_ac_decay_rate: sidecar target statistics are that field's; rows otherwise unchanged  rc 0; sidecar mean -0.001734 vs -0.001734, unique 80 vs 80
+PASS  W6 mutant target_not_passed: applied, ran, caught by the statistics check  sidecar mean 0.122687
+PASS  W6 shim refuses ref1 (not allowed)  [E2E-SHIM] refuse: --target-field 'features.score' not allowed (holdout_quality, holdout_hits, holdout_features.<name>)
+PASS  W6 shim refuses ref2 (row 3 holdout_hits)  [E2E-SHIM] refuse: row 3 holdout_hits = None (missing / non-numeric / non-finite; the module would silently use 0.0, :658-660)
+PASS  W6 shim refuses ref3 (exactly one '--survivors)  [E2E-SHIM] refuse: a non-default --target-field needs exactly one '--survivors PATH' in the module arguments
+PASS  W8 vote oracle (vote harness, file_order, k = N on the label block) ran  
+2026-11-29 05:20:02,259 - models.model_factory - INFO - Loading model: xgboost from /mnt/scratch/tfm_worktrees/sub/20261129-040946-s12f_item4fix2/data/e2e_wf_selftest_20261129_042630/w8/ok_xgb_rank_ndcg/best_model.json
+2026-11-29 05:20:02,282 - models.wrappers.xgboost_wrapper - INFO - XGBoost initialized: use_gpu=True, device_id=0
+2026-11-29 05:20:02,300 - models.wrappers.xgboost_wrapper - INFO - XGBoost model loaded from /mnt/scratch/tfm_worktrees/sub/20261129-040946-s12f_item4fix2/data/e2e_wf_selftest_20261129_042630/w8/ok_xgb_rank_ndcg/best_model.json
+PASS  W8 xgb_rank_ndcg: groups exact (votes = the vote harness's own pool at every label draw), planted good survivors ranked on top  rc 0; good in top 20: 20; groups 48+12, rows 2880, valid NDCG 0.25945469943823507
+2026-11-29 05:20:16,430 - models.model_factory - INFO - Loading model: xgboost from /mnt/scratch/tfm_worktrees/sub/20261129-040946-s12f_item4fix2/data/e2e_wf_selftest_20261129_042630/w8/ok_xgb_rank_pairwise/best_model.json
+2026-11-29 05:20:16,430 - models.wrappers.xgboost_wrapper - INFO - XGBoost initialized: use_gpu=True, device_id=0
+2026-11-29 05:20:16,447 - models.wrappers.xgboost_wrapper - INFO - XGBoost model loaded from /mnt/scratch/tfm_worktrees/sub/20261129-040946-s12f_item4fix2/data/e2e_wf_selftest_20261129_042630/w8/ok_xgb_rank_pairwise/best_model.json
+PASS  W8 xgb_rank_pairwise: groups exact (votes = the vote harness's own pool at every label draw), planted good survivors ranked on top  rc 0; good in top 20: 20; groups 48+12, rows 2880, valid NDCG 0.2612537761102192
+2026-11-29 05:20:33,224 - models.model_factory - INFO - Loading model: lightgbm from /mnt/scratch/tfm_worktrees/sub/20261129-040946-s12f_item4fix2/data/e2e_wf_selftest_20261129_042630/w8/ok_lgbm_lambdarank/best_model.txt
+2026-11-29 05:20:33,311 - matplotlib - DEBUG - matplotlib data path: /home/michael/venvs/torch/lib/python3.10/site-packages/matplotlib/mpl-data
+2026-11-29 05:20:33,318 - matplotlib - DEBUG - CONFIGDIR=/home/michael/.config/matplotlib
+2026-11-29 05:20:33,319 - matplotlib - DEBUG - interactive is False
+2026-11-29 05:20:33,320 - matplotlib - DEBUG - platform is linux
+2026-11-29 05:20:33,335 - graphviz._tools - DEBUG - deprecate positional args: graphviz.backend.piping.pipe(['renderer', 'formatter', 'neato_no_op', 'quiet'])
+2026-11-29 05:20:33,336 - graphviz._tools - DEBUG - deprecate positional args: graphviz.backend.rendering.render(['renderer', 'formatter', 'neato_no_op', 'quiet'])
+2026-11-29 05:20:33,336 - graphviz._tools - DEBUG - deprecate positional args: graphviz.backend.unflattening.unflatten(['stagger', 'fanout', 'chain', 'encoding'])
+2026-11-29 05:20:33,337 - graphviz._tools - DEBUG - deprecate positional args: graphviz.backend.viewing.view(['quiet'])
+2026-11-29 05:20:33,340 - graphviz._tools - DEBUG - deprecate positional args: graphviz.quoting.quote(['is_html_string', 'is_valid_id', 'dot_keywords', 'endswith_odd_number_of_backslashes', 'escape_unescaped_quotes'])
+2026-11-29 05:20:33,340 - graphviz._tools - DEBUG - deprecate positional args: graphviz.quoting.a_list(['kwargs', 'attributes'])
+2026-11-29 05:20:33,340 - graphviz._tools - DEBUG - deprecate positional args: graphviz.quoting.attr_list(['kwargs', 'attributes'])
+2026-11-29 05:20:33,340 - graphviz._tools - DEBUG - deprecate positional args: graphviz.dot.Dot.clear(['self', 'keep_attrs'])
+2026-11-29 05:20:33,340 - graphviz._tools - DEBUG - deprecate positional args: graphviz.dot.Dot.__iter__(['self', 'subgraph'])
+2026-11-29 05:20:33,340 - graphviz._tools - DEBUG - deprecate positional args: graphviz.dot.Dot.node(['label', '_attributes'])
+2026-11-29 05:20:33,341 - graphviz._tools - DEBUG - deprecate positional args: graphviz.dot.Dot.edge(['label', '_attributes'])
+2026-11-29 05:20:33,341 - graphviz._tools - DEBUG - deprecate positional args: graphviz.dot.Dot.attr(['kw', '_attributes'])
+2026-11-29 05:20:33,341 - graphviz._tools - DEBUG - deprecate positional args: graphviz.dot.Dot.subgraph(['graph', 'name', 'comment', 'graph_attr', 'node_attr', 'edge_attr', 'body'])
+2026-11-29 05:20:33,341 - graphviz._tools - DEBUG - deprecate positional args: graphviz.piping.Pipe._pipe_legacy(['format', 'renderer', 'formatter', 'neato_no_op', 'quiet'])
+2026-11-29 05:20:33,342 - graphviz._tools - DEBUG - deprecate positional args: graphviz.saving.Save.save(['filename', 'directory'])
+2026-11-29 05:20:33,342 - graphviz._tools - DEBUG - deprecate positional args: graphviz.rendering.Render.render(['filename', 'directory', 'view', 'cleanup', 'format', 'renderer', 'formatter', 'neato_no_op', 'quiet', 'quiet_view'])
+2026-11-29 05:20:33,343 - graphviz._tools - DEBUG - deprecate positional args: graphviz.rendering.Render.view(['filename', 'directory', 'cleanup', 'quiet', 'quiet_view'])
+2026-11-29 05:20:33,343 - graphviz._tools - DEBUG - deprecate positional args: graphviz.unflattening.Unflatten.unflatten(['self', 'stagger', 'fanout', 'chain'])
+2026-11-29 05:20:33,343 - graphviz._tools - DEBUG - deprecate positional args: graphviz.graphs.BaseGraph.__init__(['name', 'comment', 'filename', 'directory', 'format', 'engine', 'encoding', 'graph_attr', 'node_attr', 'edge_attr', 'body', 'strict'])
+2026-11-29 05:20:33,344 - graphviz._tools - DEBUG - deprecate positional args: graphviz.sources.Source.from_file(['filename', 'directory', 'format', 'engine', 'encoding', 'renderer', 'formatter'])
+2026-11-29 05:20:33,344 - graphviz._tools - DEBUG - deprecate positional args: graphviz.sources.Source.__init__(['source', 'filename', 'directory', 'format', 'engine', 'encoding'])
+2026-11-29 05:20:33,344 - graphviz._tools - DEBUG - deprecate positional args: graphviz.sources.Source.save(['filename', 'directory'])
+2026-11-29 05:20:34,070 - models.wrappers.lightgbm_wrapper - WARNING - No GPU backend available for LightGBM, using CPU
+2026-11-29 05:20:34,070 - models.wrappers.lightgbm_wrapper - INFO - LightGBM initialized with backend: cpu, device_id: 1
+2026-11-29 05:20:34,089 - models.wrappers.lightgbm_wrapper - INFO - LightGBM model loaded from /mnt/scratch/tfm_worktrees/sub/20261129-040946-s12f_item4fix2/data/e2e_wf_selftest_20261129_042630/w8/ok_lgbm_lambdarank/best_model.txt
+PASS  W8 lgbm_lambdarank: groups exact (votes = the vote harness's own pool at every label draw), planted good survivors ranked on top  rc 0; good in top 20: 19; groups 48+12, rows 2880, valid NDCG 0.22803582156115412
+2026-11-29 05:20:38,481 - models.model_factory - INFO - Loading model: catboost from /mnt/scratch/tfm_worktrees/sub/20261129-040946-s12f_item4fix2/data/e2e_wf_selftest_20261129_042630/w8/ok_catboost_yetirank/best_model.cbm
+2026-11-29 05:20:38,693 - models.wrappers.catboost_wrapper - INFO - CatBoost initialized: use_gpu=True, devices=0:1
+2026-11-29 05:20:38,694 - models.wrappers.catboost_wrapper - INFO - CatBoost model loaded from /mnt/scratch/tfm_worktrees/sub/20261129-040946-s12f_item4fix2/data/e2e_wf_selftest_20261129_042630/w8/ok_catboost_yetirank/best_model.cbm
+PASS  W8 catboost_yetirank: groups exact (votes = the vote harness's own pool at every label draw), planted good survivors ranked on top  rc 0; good in top 20: 20; groups 48+12, rows 2880, valid NDCG 0.24588366116951454
+PASS  W8 mutant relevance_shift: applied, ran, caught by the vote-equality gate  rc 0
+PASS  W8 bounded size: --groups 30 --negatives-per-group 5 -> 30 groups (train+valid), rows = positives + 5 per train group  rc 0; 24+6 groups, rows 145, positives 25
+PASS  W8 ranker refuses a label file whose sha256 is not the declared one  
+PASS  W8 driver --ranker-arms: each ranker trained on [T, b_i) (L7), frozen read-only, voted and graded as its own arm  rc 0: 2026-11-29T05:24:09-08:00 [DEVELOPMENT] done: 1 origins, 4 table rows; /mnt/scratch/tfm_worktrees/sub/20261129-040946-s12f_item4fix2/data/e2e_wf_selftest_20261129_042630/w8_driver/TABLE.md
+PASS  W8 mutant ranker_label_shift: applied, ran, killed by L7 (rc 4)  2026-11-29T05:26:09-08:00 [DEVELOPMENT] LEAK CHECK FAILED: L7 origin 1 s42/lgbm_lambdarank: ranker inputs are not this origin's labels [138, 178)
+PASS  W9 --vote-value-ordering full_vote: every pool record carries 1000 value scores; the grader ranks in them  rc 0; 36 pool records with value_scores; grader mean ranks [482.3, 481.8], driver censored [482.8, 482.7] 
+PASS  W10 precondition: 50cd6837abda lacks LL-1 and /mnt/scratch/tfm_worktrees/sub/20261129-040946-s12f_item4fix2 has it  without lacks ['/mnt/scratch/tfm_worktrees/sub/20261129-040946-s12f_item4fix2/data/e2e_wf_selftest_20261129_042630/w10_without/prediction_generator.py: PredictionConfig has no schema_check field']; with has it: True
+PASS  W10 LL-1 missing: the check refuses, naming the switch and the file  LL-1 switch needed by {'schema_check': 'fail'} is missing: /mnt/scratch/tfm_worktrees/sub/20261129-040946-s12f_item4fix2/data/e2e_wf_selftest_20261129_042630/w1
+PASS  W10 LL-1 non-vacuity: the same request passes on 20261129-040946-s12f_item4fix2's files and is recorded applied  applied {'schema_check': 'fail'}
+PASS  W10 LL-1 present in this tree: the driver plans it and records it applied  rc 0: {'requested': {'schema_check': 'fail'}, 'pipeline_has_switch': True, 'files_checked': ['/mnt/scratch/tfm_worktrees/sub/20261129-040946-s12f_item4fix2/data/e2e_wf_selftest_20261129_042630/pins/vote/prediction_generator.py', '/mnt/scratch/tfm_worktrees/sub/20261129-040946-s12f_item4fix2/data/e2e_wf_selftest_20261129_042630/pins/vote/models/feature_manifest.py'], 'applied': {'schema_check': 'fail'}}
+PASS  W10 precondition: 50cd6837abda lacks LL-2 and /mnt/scratch/tfm_worktrees/sub/20261129-040946-s12f_item4fix2 has it  without lacks ['/mnt/scratch/tfm_worktrees/sub/20261129-040946-s12f_item4fix2/data/e2e_wf_selftest_20261129_042630/w10_without/full_scoring_worker.py: score_survivors has no parameter per_seed_sieve_features']; with has it: True
+PASS  W10 LL-2 missing: the check refuses, naming the switch and the file  LL-2 switch needed by {'--per-seed-sieve-features': 'on'} is missing: /mnt/scratch/tfm_worktrees/sub/20261129-040946-s12f_item4fix2/data/e2e_wf_selftest_2026112
+PASS  W10 LL-2 non-vacuity: the same request passes on 20261129-040946-s12f_item4fix2's files and is recorded applied  applied {'--per-seed-sieve-features': 'on'}
+PASS  W10 LL-2 present in this tree: the driver plans it and records it applied  rc 0: {'requested': {'--per-seed-sieve-features': 'on'}, 'pipeline_has_switch': True, 'files_checked': ['/mnt/scratch/tfm_worktrees/sub/20261129-040946-s12f_item4fix2/full_scoring_worker.py', '/mnt/scratch/tfm_worktrees/sub/20261129-040946-s12f_item4fix2/survivor_scorer.py'], 'applied': {'--per-seed-sieve-features': 'on'}}
+PASS  W10 precondition: 50cd6837abda lacks LL-3 and /mnt/scratch/tfm_worktrees/sub/20261129-040946-s12f_item4fix2 has it  without lacks ['/mnt/scratch/tfm_worktrees/sub/20261129-040946-s12f_item4fix2/data/e2e_wf_selftest_20261129_042630/w10_without/meta_prediction_optimizer_anti_overfit.py: no --exclude-features option']; with has it: True
+PASS  W10 LL-3 missing: the check refuses, naming the switch and the file  LL-3 switch needed by {'--exclude-feature-groups': 'dead'} is missing: /mnt/scratch/tfm_worktrees/sub/20261129-040946-s12f_item4fix2/data/e2e_wf_selftest_202611
+PASS  W10 LL-3 non-vacuity: the same request passes on 20261129-040946-s12f_item4fix2's files and is recorded applied  applied {'--exclude-feature-groups': 'dead'}
+PASS  W10 LL-3 present in this tree: the driver plans it and records it applied  rc 0: {'requested': {'step5_extra_args (every family)': {'--exclude-feature-groups': 'dead'}, 'nn_args (neural_net only)': {}, 'per_family': {'lightgbm': {'--exclude-feature-groups': 'dead'}}}, 'pipeline_has_switch': True, 'files_checked': ['/mnt/scratch/tfm_worktrees/sub/20261129-040946-s12f_item4fix2/meta_prediction_optimizer_anti_overfit.py', '/mnt/scratch/tfm_worktrees/sub/20261129-040946-s12f_item4fix2/models/feature_manifest.py'], 'applied': {'step5_extra_args (every family)': {'--exclude-feature-groups': 'dead'}, 'nn_args (neural_net only)': {}, 'per_family': {'lightgbm': {'--exclude-feature-groups': 'dead'}}}}
+INFO  W10 this tree has LL-2: the direct-harness refusal case does not apply
+PASS  W11 precondition: the without-tree lacks LL-2 and the with-tree has it  without = 50cd6837abda, with = /mnt/scratch/tfm_worktrees/sub/20261129-040946-s12f_item4fix2
+PASS  W11 01_sieve_on without LL-2: non-zero exit; no log, no .time, no out-dir, no logs/, no launch  rc 2 {'log': False, 'logs_dir': False, 'time': False, 'out_dir': False, 'launched': False} :: ees/sub/20261129-040946-s12f_item4fix2/data/e2e_wf_selftest_20261129_042630/w11_without/survivor_scorer.py: no metadata_merge_fields
+PREFLIGHT REFUSED (exit 2): nothing launched; no log, no .time file, no out-dir written
+PASS  W11 non-vacuity: 01_sieve_on with LL-2 passes the same preflight and reaches the launch  rc 0 {'log': True, 'logs_dir': True, 'time': False, 'out_dir': False, 'launched': True} :: ult (switch not used)', 'LL-2': {'--per-seed-sieve-features': 'on'}, 'LL-3': 'default (switch not used)'}; nothing written
+started 750836 -> data/e2e_runH_wf_01_sieve_on_smoke (log logs/e2e_runH_wf_01_sieve_on_smoke.log)
+PASS  W11 00_base on the files without LL-2: preflight passes, launch reached  rc 0 {'log': True, 'logs_dir': True, 'time': False, 'out_dir': False, 'launched': True} :: (switch not used)', 'LL-2': 'default (switch not used)', 'LL-3': 'default (switch not used)'}; nothing written
+started 750888 -> data/e2e_runH_wf_00_base_smoke (log logs/e2e_runH_wf_00_base_smoke.log)
+PASS  W11 02_target_hits on the files without LL-2: preflight passes, launch reached  rc 0 {'log': True, 'logs_dir': True, 'time': False, 'out_dir': False, 'launched': True} :: ed)', 'LL-2': 'default (switch not used)', 'LL-3': 'default (switch not used)'}; nothing written
+started 750934 -> data/e2e_runH_wf_02_target_hits_smoke (log logs/e2e_runH_wf_02_target_hits_smoke.log)
+PASS  W11 03_rankers on the files without LL-2: preflight passes, launch reached  rc 0 {'log': True, 'logs_dir': True, 'time': False, 'out_dir': False, 'launched': True} :: h not used)', 'LL-2': 'default (switch not used)', 'LL-3': 'default (switch not used)'}; nothing written
+started 750978 -> data/e2e_runH_wf_03_rankers_smoke (log logs/e2e_runH_wf_03_rankers_smoke.log)
+PASS  W12 driver refuses '--per-seed-sieve-f on' before any write (exit 2, names it)  rc 2: EFUSED: passthrough refused: --step3-extra-args: '--per-seed-sieve-f' is an abbreviation of ['--per-seed-sieve-features']; give the full option name; refused, nothing run
+PASS  W12 mutant passthrough_abbrev_allowed: applied, ran, the refusal gate catches it (not refused under the mutant)  rc 0: ne switches {'LL-1': 'default (switch not used)', 'LL-2': 'default (switch not used)', 'LL-3': 'default (switch not used)'}; nothing written
+PASS  W12 driver refuses '--enable-diagnostics --survivors=/nonexistent/x.json' before any write (exit 2, names it)  rc 2: DEVELOPMENT] REFUSED: passthrough refused: --step5-extra-args: '--survivors=/nonexistent/x.json' sets --survivors, which the driver/shim sets itself; refused, nothing run
+PASS  W12 mutant passthrough_eq_form_ignored: applied, ran, the refusal gate catches it (not refused under the mutant)  rc 0: ne switches {'LL-1': 'default (switch not used)', 'LL-2': 'default (switch not used)', 'LL-3': 'default (switch not used)'}; nothing written
+PASS  W12 driver refuses '--enable-diagnostics --k-folds 2' before any write (exit 2, names it)  rc 2: [DEVELOPMENT] REFUSED: passthrough refused: --step5-extra-args: '--k-folds' sets --k-folds, which the driver/shim sets itself; refused, nothing run
+PASS  W12 mutant passthrough_driver_set_ignored: applied, ran, the refusal gate catches it (not refused under the mutant)  rc 0: ne switches {'LL-1': 'default (switch not used)', 'LL-2': 'default (switch not used)', 'LL-3': 'default (switch not used)'}; nothing written
+PASS  W12 driver refuses '--enable-diagnostics --k-folds=2' before any write (exit 2, names it)  rc 2: [DEVELOPMENT] REFUSED: passthrough refused: --step5-extra-args: '--k-folds=2' sets --k-folds, which the driver/shim sets itself; refused, nothing run
+PASS  W12 driver refuses '--normalize-features --trials=3' before any write (exit 2, names it)  rc 2: [DEVELOPMENT] REFUSED: passthrough refused: --nn-args: '--trials=3' sets --trials, which the driver/shim sets itself; refused, nothing run
+PASS  W12 driver refuses '--out-dir data/elsewhere' before any write (exit 2, names it)  rc 2: [DEVELOPMENT] REFUSED: passthrough refused: --step3-extra-args: '--out-dir' sets --out-dir, which the driver/shim sets itself; refused, nothing run
+PASS  W12 driver refuses '--enable-diagnostics --no-such-option' before any write (exit 2, names it)  rc 2: [DEVELOPMENT] REFUSED: passthrough refused: --step5-extra-args: '--no-such-option' is not an option of the receiving parser; refused, nothing run
+PASS  W12 non-vacuity: default passthroughs pass --check-only, which writes nothing  rc 0: en; pipeline switches {'LL-1': 'default (switch not used)', 'LL-2': 'default (switch not used)', 'LL-3': 'default (switch not used)'}; nothing written
+PASS  W12 the Step 3 harness parser rejects --per-seed-sieve-f (allow_abbrev=False), nothing created  rc 2:  [--fallback-metadata-merge {legacy6,shared}]
+e2e_step3_harness.py: error: unrecognized arguments: --per-seed-sieve-f on
+PASS  W12 the shim parser rejects --target (abbreviation of --target-field), nothing created  rc 2:    [--target-field TARGET_FIELD]
+                         ...
+e2e_step5_shim.py: error: unrecognized arguments: --target
+PASS  W12 regression: a holdout_hits run makes the optimizer read the derived file (target 2, not 0.045) with the declared 3 folds  rc 0; parsed {'survivors': '/mnt/scratch/tfm_worktrees/sub/20261129-040946-s12f_item4fix2/data/e2e_wf_selftest_20261129_042630/w12_regress/cap_plain/survivors_target_holdout_hits.json', 'k_folds': 3} read [2] 
+PASS  W12 regression: a trailing --survivors=SRC is refused by the shim before the optimizer runs  rc 1: ivors_src.json'] names the survivors file in a form the module would take but the shim and the driver do not check; use one literal '--survivors PATH'
+PASS  W12 mutant survivors_eq_allowed: applied, ran, killed (the optimizer reads the source file, target 0.045)  rc 0; read [0.045]
+PASS  W13 LL-3 per family: dead via --step5-extra-args for lightgbm, global via --nn-args for neural_net  rc 0: {'step5_extra_args (every family)': {'--exclude-feature-groups': 'dead'}, 'nn_args (neural_net only)': {'--exclude-feature-groups': 'global'}, 'per_family': {'neural_net': {'--exclude-feature-groups': 'global'}, 'lightgbm': {'--exclude-feature-groups': 'dead'}}} 
+PASS  W13 MUTANT ll3_flat_record (the old last-value record) killed  rc 0: recorded {'step5_extra_args (every family)': {'--exclude-feature-groups': 'global'}, 'nn_args (neural_net only)': {}, 'per_family': {'neural_net': {'--exclude-feature-groups': 'global'}, 'lightgbm': {'--exclude-feature-groups': 'global'}}}
+PASS  W13 empty LL-3 value refused before any write (include_blank: exit 2, no out-dir)  rc 2:  REFUSED: pipeline switch request refused, nothing run: LL-3 --include-feature-groups was given an empty value ''; omit it for the default; refused, nothing run
+PASS  W13 MUTANT ll3_empty_ignored killed (include_blank)  rc 0; out-dir exists True
+PASS  W13 empty LL-3 value refused before any write (exclude_groups_comma: exit 2, no out-dir)  rc 2: REFUSED: pipeline switch request refused, nothing run: LL-3 --exclude-feature-groups was given an empty value ','; omit it for the default; refused, nothing run
+PASS  W13 MUTANT ll3_empty_ignored killed (exclude_groups_comma)  rc 0; out-dir exists True
+PASS  W13 W1 (no LL-3): every trained family's sidecar checked, no feature selection, all ok  6 family sidecars checked in 3 origins
+PASS  W13 LL-3 dead, real run: the trained sidecar holds the recorded selection (checked after training)  rc 0: {'ok': True, 'expected': {'exclude_features': None, 'include_groups': None, 'exclude_groups': ['dead'], 'allow_target_columns_as_features': False}, 'found': {'exclude_features': None, 'include_groups': None, 'exclude_groups': ['dead'], 'allow_target_columns_as_features': False}, 'trained_feature_count': 84} 
+PASS  W13 a sidecar that differs from the record fails the run (exit 6, SWITCH CHECK FAILED, family named)  rc 6: ad'], 'allow_target_columns_as_features': False} is not the recorded request {'exclude_features': None, 'include_groups': None, 'exclude_groups': ['global'], 'allow_target_columns_as_features': False}
+PASS  W13 MUTANT ll3_sidecar_differs+nocheck (check off) killed: the run then exits 0  rc 0
+PASS  W7 main tree git status unchanged; no new __pycache__ in the main tree, vote or grader worktree  sibling git status changed (other agents, not gated): []
+PASS  W7 pinned snapshots unchanged (vote harness, grader, config)  sources in their worktrees: vote unchanged, grader unchanged
+
+108 of 108 gates pass; 4045.0 s; /mnt/scratch/tfm_worktrees/sub/20261129-040946-s12f_item4fix2/data/e2e_wf_selftest_20261129_042630/selftest_summary.json
+rc 0

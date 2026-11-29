@@ -1,0 +1,18 @@
+import hashlib, json, os, random, sys
+root = sys.argv[1]
+rs = random.Random(7)
+recs = [{"date": f"2002-01-{1 + i // 2:02d}", "session": "midday" if i % 2 == 0 else "evening",
+         "draw": rs.randrange(1000)} for i in range(40)]
+body = json.dumps(recs).encode(); sha = hashlib.sha256(body).hexdigest()
+fn = f"daily3-20261129T111111111111Z-{sha[:12]}.json"
+open(os.path.join(root, fn), "wb").write(body); open(os.path.join(root, "daily3.json"), "wb").write(body)
+json.dump({"manifest_schema_version": 1, "version_id": fn[:-5], "filename": fn, "sha256": sha,
+           "size_bytes": len(body), "record_count": len(recs),
+           "first_draw": {"date": recs[0]["date"], "session": recs[0]["session"]},
+           "last_draw": {"date": recs[-1]["date"], "session": recs[-1]["session"]},
+           "published_utc": "2026-11-29T11:11:11.111111Z", "dataset_lineage_id": "decoy-L001",
+           "predecessor_sha256": None, "notes": {"decoy": "synthetic root publication"}},
+          open(os.path.join(root, "daily3_current.json"), "w"))
+open(os.path.join(root, "train_history.json"), "w").write("[\"sentinel-train\"]")
+open(os.path.join(root, "holdout_history.json"), "w").write("[\"sentinel-holdout\"]")
+print("decoy", fn)

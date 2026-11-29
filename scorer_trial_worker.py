@@ -1,7 +1,21 @@
 #!/usr/bin/env python3
 """
-scorer_trial_worker.py (v4.2 - Subset-Selection, bidirectional_count signal, TB S107)
+scorer_trial_worker.py (v4.3 - Subset-Selection, skip_mode enrichment objective, TB S107)
 ==================================================
+2026-11-22 (Step 2 repair C2; objective unchanged):
+- FIX (Ch3 audit F5 / N1): run_trial assigned sm_arr only when sampling, so
+  every trial raised UnboundLocalError when rows <= sample_size.
+- FIX (Ch3 audit F14): load_data calls the loader with allow_fallback=False
+  and refuses any format other than npz.
+- DOCSTRINGS (Ch3 audit F3): run_trial now documents the v4.3 objective as
+  implemented. The v4.2 formula is retained beside it as a labelled
+  historical record. The run_trial locals the v4.3 objective does not read
+  (bc_arr, ir_arr, fwd_arr, rev_arr, tw_size, LAMBDA_SIZE, IR_WEIGHT) are
+  KEPT on the owner word 2026-11-22. No parameter is removed from the
+  search space and no value changes.
+
+v4.3 (2026-02-22, S107): enrichment objective on skip_mode (see run_trial).
+
 v4.0 (2026-02-21):
 - ARCHITECTURE: Remove draw history from Step 2 (TB ruling S102/S103)
 - NEW OBJECTIVE: WSI bounded [-1,1]; all 5 Optuna params active
@@ -163,7 +177,17 @@ def load_data(survivors_file: str,
             survivors_file = os.path.expanduser(survivors_file)
 
             # survivor_loader.data is plain Dict[str, np.ndarray] (no structured array)
-            survivor_result = load_survivors(survivors_file, return_format='array')
+            # Step 2 reads the NPZ only (Ch3 audit F14): no NPZ->JSON fallback,
+            # and anything the loader did not read as NPZ is refused before the
+            # global cache is set.
+            survivor_result = load_survivors(
+                survivors_file, allow_fallback=False, return_format='array'
+            )
+            if survivor_result.format != 'npz':
+                raise ValueError(
+                    f'Step 2 reads survivor NPZ only; loader returned format '
+                    f'{survivor_result.format!r} from {survivor_result.source_path}'
+                )
             survivors = survivor_result.data
             logger.info(
                 f'Loaded {survivor_result.count:,} survivors from '
@@ -295,6 +319,38 @@ def run_trial(seeds_to_score,
               trial=None,
               use_legacy_scoring=False):
     """
+    v4.3: Subset-Selection Objective -- skip_mode enrichment (TB ruling S107).
+    Last modified : 2026-11-22 (Step 2 repair C2: F5 fix; the objective is
+                    unchanged from S107 v4.3)
+
+    Reads params: residue_mod_1/2/3, max_offset, optuna_trial_number,
+    sample_size. The other sampled parameters pass through untouched in
+    params (Ch3 audit F6); they are not read here.
+
+    Reads arrays: seeds_to_score, npz_trial_number, and the module global
+    npz_skip_mode (set by load_data). npz_forward_matches,
+    npz_reverse_matches, npz_bidirectional_count and npz_intersection_ratio
+    are sliced into bc_arr, ir_arr, fwd_arr and rev_arr (and
+    temporal_window_size is read into tw_size), but the v4.3 objective does
+    not read them. They are kept on the owner word 2026-11-22; see
+    HISTORICAL v4.2 below for how they were meant to feed the objective.
+
+    TB FORMULA (v4.3, as implemented below):
+        sample   = sample_size rows drawn with random.seed(optuna_trial_number)
+                   when rows > sample_size, else all rows
+        mask     = vote_count >= 2  (k-of-3 residue filter over the sample)
+        reject   = -1.0 if subset_n < 10, keep < 0.01 or keep > 0.40
+        p_global = mean(skip_mode[sample] == 1) + 1e-6
+        p_sub    = mean(skip_mode[sample][mask] == 1) + 1e-6
+        enrich   = ln(p_sub / p_global)
+        coverage = unique(trial_number[mask]) / unique(trial_number[sample])
+        size_pen = min(|ln((keep + 1e-9)/0.10)|, 5.0)
+        objective= clip(0.70*tanh(enrich) + 0.20*coverage - 0.10*size_pen, -1, 1)
+
+    HISTORICAL v4.2 (S107, superseded by TB ruling; retained on the owner word
+    2026-11-22 as the record of how bc, ir, fwd, rev and temporal_window_size
+    were meant to feed the objective). Verbatim from the v4.2 docstring:
+
     v4.2: Subset-Selection Objective -- bidirectional_count primary signal.
     Last modified : 2026-02-22
     Session       : S107
@@ -336,14 +392,17 @@ def run_trial(seeds_to_score,
     MIN_KEEP_FRAC  = 0.01
     MAX_KEEP_FRAC  = 0.40
     MIN_KEEP_COUNT = 10
+    # kept on the owner word 2026-11-22; unused by the v4.3 objective; see the v4.2 note in the docstring
     LAMBDA_SIZE    = 0.30
     SIZE_PEN_CAP   = 5.0
+    # kept on the owner word 2026-11-22; unused by the v4.3 objective; see the v4.2 note in the docstring
     IR_WEIGHT      = 0.10
 
     rm1         = int(params.get('residue_mod_1',   10))
     rm2         = int(params.get('residue_mod_2',  100))
     rm3         = int(params.get('residue_mod_3', 1000))
     max_offset  = int(params.get('max_offset',       5))
+    # kept on the owner word 2026-11-22; unused by the v4.3 objective; see the v4.2 note in the docstring
     tw_size     = int(params.get('temporal_window_size', 100))
     trial_num   = int(params.get('optuna_trial_number',   0))
     sample_size = int(params.get('sample_size', 50000))
@@ -357,22 +416,24 @@ def run_trial(seeds_to_score,
             random.sample(range(n_seeds), sample_size), dtype=np.int64
         )
         seeds_arr = np.array(seeds_to_score, dtype=np.int64)[sample_idx]
+        # kept on the owner word 2026-11-22; unused by the v4.3 objective; see the v4.2 note in the docstring
         bc_arr    = npz_bidirectional_count[sample_idx]
         ir_arr    = npz_intersection_ratio[sample_idx]
         fwd_arr   = npz_forward_matches[sample_idx]
         rev_arr   = npz_reverse_matches[sample_idx]
         tn_arr    = npz_trial_number[sample_idx]
         sm_arr    = npz_skip_mode[sample_idx]
-        sm_arr    = npz_skip_mode[sample_idx]
         logger.info(f'Sampled {sample_size:,} / {n_seeds:,} seeds (rng_seed={trial_num})')
     else:
         sample_idx = None
         seeds_arr  = np.array(seeds_to_score, dtype=np.int64)
+        # kept on the owner word 2026-11-22; unused by the v4.3 objective; see the v4.2 note in the docstring
         bc_arr     = npz_bidirectional_count
         ir_arr     = npz_intersection_ratio
         fwd_arr    = npz_forward_matches
         rev_arr    = npz_reverse_matches
         tn_arr     = npz_trial_number
+        sm_arr     = npz_skip_mode   # Ch3 audit F5 / N1: was unassigned here
 
     N = len(seeds_arr)
 
@@ -472,7 +533,7 @@ def _log_trial_metrics(trial_num, params, subset_n, keep,
                        size_penalty=None, objective=None, reason='ok'):
     """
     Per-trial diagnostic metrics (TB S107 requirement).
-    v4.2: sel_* replaced with bc_* and ir_*.
+    v4.3: logs enrich, p_global, p_sub, coverage and size_penalty.
     Key signal: enrich must vary across trials for real landscape (v4.3).
     Session: S107  Expected lines: ~25
     """

@@ -1,0 +1,23 @@
+self-test dir: /mnt/scratch/tfm_worktrees/sub/20261128-194801-s12c_item4sync_r2/data/e2e_step3_selftest_20261128_204715
+PASS  B1 builder copy + record  
+PASS  B2 grade session filter  
+PASS  B3 builder refusals  {'existing out-dir': (2, True), 'out-dir outside data/': (2, True), 'out-dir under main tree': (2, True), 'wrong digest': (2, True), 'wrong dataset digest': (2, True), 'dataset mismatch': (2, True), 'label/grade overlap': (2, True), 'label-start != 0': (2, True), 'empty grade block': (2, True), 'duplicate seeds': (2, True), '21-array NPZ': (2, True)} created=[]
+PASS  B3b duplicate seeds allowed by flag and recorded  
+FAIL  H1 harness all chunks  NOSTIC] REFUSED: signature of generate_step3_scoring_jobs.generate_jobs changed: ['survivors_file', 'train_history_file', 'holdout_history_file', 'config_file', 'chunk_size', 'prng_type', 'mod', 'remote_base_path', 'timeout', 'forward_survivors_file', 'reverse_survivors_file', 'scorer_config_json'] != ['survivors_file', 'train_history_file', 'holdout_history_file', 'config_file', 'chunk_size', 'prng_type', 'mod', 'remote_base_path', 'timeout', 'forward_survivors_file', 'reverse_survivors_file']
+
+FAIL  H2 workers 1 == workers W  
+FAIL  H3 parity with launcher AGGREGATE_EOF  H1 failed
+FAIL  H4 --chunks 0 is PARTIAL  
+PASS  H5 harness refusals  {'grade block as holdout': 2, 'tampered input': 2, 'out-dir in main tree': 2, 'gpu-ids with cpu': 2, 'out-dir exists': 2} created=[]
+FAIL  H6 Phase 6 floor fails closed  
+FAIL  M1 mutant batch_raise  calls=None error='None' flags=None allowed: rc=2 chunk=None agg_err='None'
+FAIL  M2 mutant torch_generate_raise  calls=None error='None' flags=None allowed: rc=2 chunk=None agg_err='None'
+FAIL  M3 mutant holdout_quality_raise  calls=None error='None' flags=None allowed: rc=2 chunk=None agg_err='None'
+FAIL  M4 mutant seed_raise  calls=None error='None' flags=None allowed: rc=2 chunk=None agg_err='None'
+FAIL  M5 mutant agg_drop_row  None
+FAIL  M5 mutant agg_drop_feature  None
+FAIL  M6 mutant agg_sort_ascending caught by parity  te_base_path', 'timeout', 'forward_survivors_file', 'reverse_survivors_file', 'scorer_config_json'] != ['survivors_file', 'train_history_file', 'holdout_history_file', 'config_file', 'chunk_size', 'prng_type', 'mod', 'remote_base_path', 'timeout', 'forward_survivors_file', 'reverse_survivors_file']
+
+PASS  W no writes outside the self-test dir  changed=[] git_diff=[] new_pycache=[]
+
+6/18 gates passed; total 6.1s; dir /mnt/scratch/tfm_worktrees/sub/20261128-194801-s12c_item4sync_r2/data/e2e_step3_selftest_20261128_204715

@@ -1,0 +1,4 @@
+before s5in_on rc=0 models=best_model.meta.json best_model.txt  optuna.db=no | 
+before s5in_mixed rc=0 models=best_model.meta.json best_model.txt  optuna.db=no | 
+after s5in_on rc=1 models=none optuna.db=no | ERROR: [item 4] Step 5 refused the scored rows (--step2-apply off): all 40 rows carry metadata.step2 (config_sha256 'cd782b43e235cabee200e39321034f888
+after s5in_mixed rc=1 models=none optuna.db=no | ERROR: [item 4] Step 5 refused the scored rows (--step2-apply off): the rows carry more than one Step 2 config identity ('ffffffffffffffffffffffffffff

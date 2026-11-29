@@ -1,0 +1,279 @@
+[PASS] LL8.baseline_precondition 087bc366fb19 is a commit; scripts/diagnostics/attribution_cycle.py absent there: True; control 000000000000 does not resolve to a commit -> passes: False; this tree has LL-7's signed functions: True
+[PASS] LL8.miss_report_default_is_this_tree default /mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/scripts/diagnostics/e2e_miss_report.py relative to the script's tree: scripts/diagnostics/e2e_miss_report.py; sha256 equals the pin: True
+/mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/models/wrappers/neural_net_wrapper.py:402: FutureWarning: You are using `torch.load` with `weights_only=False` (the current default value), which uses the default pickle module implicitly. It is possible to construct malicious pickle data which will execute arbitrary code during unpickling (See https://github.com/pytorch/pytorch/blob/main/SECURITY.md#untrusted-models for more details). In a future release, the default value for `weights_only` will be flipped to `True`. This limits the functions that could be executed during unpickling. Arbitrary objects will no longer be allowed to be loaded via this mode unless they are explicitly allowlisted by the user via `torch.serialization.add_safe_globals`. We recommend you start setting `weights_only=True` for any use case where you don't have full control of the loaded file. Please open an issue on GitHub for any issues related to this experimental feature.
+  checkpoint = torch.load(path, map_location='cpu')
+/mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/models/inference_bundle.py:104: FutureWarning: You are using `torch.load` with `weights_only=False` (the current default value), which uses the default pickle module implicitly. It is possible to construct malicious pickle data which will execute arbitrary code during unpickling (See https://github.com/pytorch/pytorch/blob/main/SECURITY.md#untrusted-models for more details). In a future release, the default value for `weights_only` will be flipped to `True`. This limits the functions that could be executed during unpickling. Arbitrary objects will no longer be allowed to be loaded via this mode unless they are explicitly allowlisted by the user via `torch.serialization.add_safe_globals`. We recommend you start setting `weights_only=True` for any use case where you don't have full control of the loaded file. Please open an issue on GitHub for any issues related to this experimental feature.
+  checkpoint = torch.load(checkpoint_path, map_location='cpu')
+/mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/models/wrappers/neural_net_wrapper.py:402: FutureWarning: You are using `torch.load` with `weights_only=False` (the current default value), which uses the default pickle module implicitly. It is possible to construct malicious pickle data which will execute arbitrary code during unpickling (See https://github.com/pytorch/pytorch/blob/main/SECURITY.md#untrusted-models for more details). In a future release, the default value for `weights_only` will be flipped to `True`. This limits the functions that could be executed during unpickling. Arbitrary objects will no longer be allowed to be loaded via this mode unless they are explicitly allowlisted by the user via `torch.serialization.add_safe_globals`. We recommend you start setting `weights_only=True` for any use case where you don't have full control of the loaded file. Please open an issue on GitHub for any issues related to this experimental feature.
+  checkpoint = torch.load(path, map_location='cpu')
+/mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/models/inference_bundle.py:104: FutureWarning: You are using `torch.load` with `weights_only=False` (the current default value), which uses the default pickle module implicitly. It is possible to construct malicious pickle data which will execute arbitrary code during unpickling (See https://github.com/pytorch/pytorch/blob/main/SECURITY.md#untrusted-models for more details). In a future release, the default value for `weights_only` will be flipped to `True`. This limits the functions that could be executed during unpickling. Arbitrary objects will no longer be allowed to be loaded via this mode unless they are explicitly allowlisted by the user via `torch.serialization.add_safe_globals`. We recommend you start setting `weights_only=True` for any use case where you don't have full control of the loaded file. Please open an issue on GitHub for any issues related to this experimental feature.
+  checkpoint = torch.load(checkpoint_path, map_location='cpu')
+[LL-8] 600 survivors attributed (lightgbm), 6 draw sets, 29 recurring contrasts; 0.92 s, 602.6 MiB
+[PASS] LL8.runs_and_A-NORM_inside status ok None; a_norm {'a_norm_max_abs_diff': 0.0, 'a_norm_atol': 1e-05, 'a_norm_rtol': 1e-05, 'a_norm_score_scale': 0.3398082092435408, 'a_norm_allowed': 1.3398082092435408e-05}; result.json outputs sha match files: True
+[PASS] LL8.planted_per_seed_signal_ranks_first top group per_seed_sieve; forward_matches recurring in draw sets ['A/evening', 'A/midday', 'B/evening', 'B/midday']
+[PASS] LL8.per_run_columns_are_context_only 14 global_ columns, 26 per-run columns, none in contrasts; context groups ['dead', 'global']
+[PASS] LL8.sparse_cohort_abstains sparse/midday draws=3
+[PASS] LL8.bands_disjoint ['1-20', '21-100', '101-300', '301-600'] [20, 80, 200, 300]
+[PASS] LL8.priorities_carry_advisory_and_LL3_variants ADVISORY / DEVELOPMENT. A pointer, not a
+[PASS] LL8.run_record_binds_model model_binding {'checkpoint_path': '/mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/data/ll78_build/ll8_20261128_222250/models_planted_lgbm/models/reinforcement/best_model.txt', 'checkpoint_sha256': 'bee2eceec9d0c5922cd29f441179e735100a39da87fee3e546b4d799b7338bbd', 'expect_checkpoint_sha256': 'bee2eceec9d0c5922cd29f441179e735100a39da87fee3e546b4d799b7338bbd', 'sidecar_written_checkpoi
+[LL-8] FAIL-CLOSED: votes sha256 differs from the spec
+[LL-8] FAIL-CLOSED: miss report /mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/scripts/diagnostics/e2e_miss_report.py sha256 ec7c7ad16b25362e1800258c7a3667e1f8150b73739e08b43b5522f028116d76 != pinned 0000000000000000000000000000000000000000000000000000000000000000
+[LL-8] FAIL-CLOSED: --out-dir must lie under <worktree>/data/
+[LL-8] FAIL-CLOSED: --out-dir /mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/data/ll78_build/ll8_20261128_222250/work/cyc_exists exists
+[PASS] LL8.refusals_inputs ["votes_sha: refused votes sha256 differs from the spec files=['result.json']", "miss_sha: refused miss report /mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/scripts/diagnostics/e2e_miss_report.py sha256 e files=['result.json']", 'outside data: --out-dir must lie under <worktree>/data/', 'exists: --out-dir /mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/data/ll78_build/l
+[LL-8] FAIL-CLOSED: expect_checkpoint_sha256 is required (64 lower-case hex; owner decision D3, 2026-11-26); got None
+[LL-8] FAIL-CLOSED: expect_checkpoint_sha256 is required (64 lower-case hex; owner decision D3, 2026-11-26); got 'bee2eceec9d0'
+[PASS] LL8.refuses_missing_checkpoint_pin ["nopin: refused expect_checkpoint_sha256 is required (64 lower-case hex; owner decision D3, 2026-11-26); got None files=['result.json']", "shortpin: refused expect_checkpoint_sha256 is required (64 lower-case hex; owner decision D3, 2026-11-26); got 'bee2eceec9d0' files=['result.json']"]
+[LL-8] FAIL-CLOSED: checkpoint sha256 5ad6e3ae5175d7f62b703dc32fe4469d2f5c6d773bef6ee3fd5008e39cb26891 != declared 605d9d58693f310fad4ab9635885143dfd66b821d6e9c9bcfafe179e0a3ab5d2
+[LL-8] 200 survivors attributed (neural_net), 6 draw sets, 0 recurring contrasts; 4.22 s, 613.8 MiB
+[PASS] LL8.refuses_wrong_checkpoint_same_family wrongck: refused checkpoint sha256 5ad6e3ae5175d7f62b703dc32fe4469d2f5c6d773bef6ee3fd5008e39cb26891 != declared 605d9d58693f310fad4ab9635 files=['result.json']; non-vacuity: same family and names, different checkpoint: True; control (right pin) -> ok None
+2026-11-28 22:54:07,783 - models.model_factory - INFO - Loading model: neural_net from /mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/data/ll78_build/ll8_20261128_222250/models_neural_net/models/reinforcement/best_model.pth
+2026-11-28 22:54:07,786 - models.wrappers.neural_net_wrapper - INFO - NeuralNetWrapper initialized on cpu
+2026-11-28 22:54:07,790 - models.wrappers.neural_net_wrapper - INFO - Y normalization loaded: mean=0.121850 std=0.008424
+2026-11-28 22:54:07,790 - models.wrappers.neural_net_wrapper - INFO - Neural network loaded from /mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/data/ll78_build/ll8_20261128_222250/models_neural_net/models/reinforcement/best_model.pth (features: 89)
+2026-11-28 22:54:07,790 - models.model_factory - INFO - Loaded neural_net from /mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/data/ll78_build/ll8_20261128_222250/models_neural_net/models/reinforcement/best_model.pth
+2026-11-28 22:54:07,825 - models.model_factory - INFO - Loading model: neural_net from /mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/data/ll78_build/ll8_20261128_222250/models_nn_relocated/best_model.pth
+2026-11-28 22:54:07,827 - models.wrappers.neural_net_wrapper - INFO - NeuralNetWrapper initialized on cpu
+2026-11-28 22:54:07,831 - models.wrappers.neural_net_wrapper - INFO - Y normalization loaded: mean=0.121850 std=0.008424
+2026-11-28 22:54:07,831 - models.wrappers.neural_net_wrapper - INFO - Neural network loaded from /mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/data/ll78_build/ll8_20261128_222250/models_nn_relocated/best_model.pth (features: 89)
+2026-11-28 22:54:07,831 - models.model_factory - INFO - Loaded neural_net from /mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/data/ll78_build/ll8_20261128_222250/models_nn_relocated/best_model.pth
+2026-11-28 22:54:07,833 - inference_bundle - INFO - [CAT-B] NN scaler loaded: 89 features
+2026-11-28 22:54:07,833 - inference_bundle - INFO - [CAT-B]   scale range: [0.0000, 2711.4839]
+2026-11-28 22:54:07,833 - inference_bundle - INFO - [CAT-B]   use_leaky_relu: True
+2026-11-28 22:54:07,835 - models.model_factory - INFO - Loading model: neural_net from /mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/data/ll78_build/ll8_20261128_222250/models_nn_relocated/best_model.pth
+2026-11-28 22:54:07,836 - models.wrappers.neural_net_wrapper - INFO - NeuralNetWrapper initialized on cpu
+2026-11-28 22:54:07,840 - models.wrappers.neural_net_wrapper - INFO - Y normalization loaded: mean=0.121850 std=0.008424
+2026-11-28 22:54:07,840 - models.wrappers.neural_net_wrapper - INFO - Neural network loaded from /mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/data/ll78_build/ll8_20261128_222250/models_nn_relocated/best_model.pth (features: 89)
+2026-11-28 22:54:07,840 - models.model_factory - INFO - Loaded neural_net from /mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/data/ll78_build/ll8_20261128_222250/models_nn_relocated/best_model.pth
+2026-11-28 22:54:07,842 - inference_bundle - INFO - [CAT-B] NN scaler loaded: 89 features
+2026-11-28 22:54:07,842 - inference_bundle - INFO - [CAT-B]   scale range: [0.0000, 2711.4839]
+2026-11-28 22:54:07,842 - inference_bundle - INFO - [CAT-B]   use_leaky_relu: True
+2026-11-28 22:54:07,844 - models.model_factory - INFO - Loading model: neural_net from /mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/data/ll78_build/ll8_20261128_222250/models_nn_relocated/best_model.pth
+2026-11-28 22:54:07,845 - models.wrappers.neural_net_wrapper - INFO - NeuralNetWrapper initialized on cpu
+2026-11-28 22:54:07,849 - models.wrappers.neural_net_wrapper - INFO - Y normalization loaded: mean=0.121850 std=0.008424
+2026-11-28 22:54:07,849 - models.wrappers.neural_net_wrapper - INFO - Neural network loaded from /mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/data/ll78_build/ll8_20261128_222250/models_nn_relocated/best_model.pth (features: 89)
+2026-11-28 22:54:07,849 - models.model_factory - INFO - Loaded neural_net from /mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/data/ll78_build/ll8_20261128_222250/models_nn_relocated/best_model.pth
+2026-11-28 22:54:07,849 - inference_bundle - WARNING - [CAT-B] NN checkpoint not found: /mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/data/ll78_build/ll8_20261128_222250/moved_away/best_model.pth
+2026-11-28 22:54:07,849 - inference_bundle - WARNING - [CAT-B] Proceeding without scaler (best-effort)
+2026-11-28 22:54:07,873 - models.model_factory - INFO - Loading model: neural_net from /mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/data/ll78_build/ll8_20261128_222250/models_nn_relocated/best_model.pth
+/mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/models/wrappers/neural_net_wrapper.py:402: FutureWarning: You are using `torch.load` with `weights_only=False` (the current default value), which uses the default pickle module implicitly. It is possible to construct malicious pickle data which will execute arbitrary code during unpickling (See https://github.com/pytorch/pytorch/blob/main/SECURITY.md#untrusted-models for more details). In a future release, the default value for `weights_only` will be flipped to `True`. This limits the functions that could be executed during unpickling. Arbitrary objects will no longer be allowed to be loaded via this mode unless they are explicitly allowlisted by the user via `torch.serialization.add_safe_globals`. We recommend you start setting `weights_only=True` for any use case where you don't have full control of the loaded file. Please open an issue on GitHub for any issues related to this experimental feature.
+  checkpoint = torch.load(path, map_location='cpu')
+2026-11-28 22:54:07,875 - models.wrappers.neural_net_wrapper - INFO - NeuralNetWrapper initialized on cpu
+2026-11-28 22:54:07,879 - models.wrappers.neural_net_wrapper - INFO - Y normalization loaded: mean=0.121850 std=0.008424
+2026-11-28 22:54:07,879 - models.wrappers.neural_net_wrapper - INFO - Neural network loaded from /mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/data/ll78_build/ll8_20261128_222250/models_nn_relocated/best_model.pth (features: 89)
+2026-11-28 22:54:07,879 - models.model_factory - INFO - Loaded neural_net from /mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/data/ll78_build/ll8_20261128_222250/models_nn_relocated/best_model.pth
+2026-11-28 22:54:07,909 - models.model_factory - INFO - Loading model: neural_net from /mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/data/ll78_build/ll8_20261128_222250/models_nn_relocated/best_model.pth
+2026-11-28 22:54:07,911 - models.wrappers.neural_net_wrapper - INFO - NeuralNetWrapper initialized on cpu
+2026-11-28 22:54:07,914 - models.wrappers.neural_net_wrapper - INFO - Y normalization loaded: mean=0.121850 std=0.008424
+2026-11-28 22:54:07,915 - models.wrappers.neural_net_wrapper - INFO - Neural network loaded from /mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/data/ll78_build/ll8_20261128_222250/models_nn_relocated/best_model.pth (features: 89)
+2026-11-28 22:54:07,915 - models.model_factory - INFO - Loaded neural_net from /mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/data/ll78_build/ll8_20261128_222250/models_nn_relocated/best_model.pth
+/mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/models/inference_bundle.py:104: FutureWarning: You are using `torch.load` with `weights_only=False` (the current default value), which uses the default pickle module implicitly. It is possible to construct malicious pickle data which will execute arbitrary code during unpickling (See https://github.com/pytorch/pytorch/blob/main/SECURITY.md#untrusted-models for more details). In a future release, the default value for `weights_only` will be flipped to `True`. This limits the functions that could be executed during unpickling. Arbitrary objects will no longer be allowed to be loaded via this mode unless they are explicitly allowlisted by the user via `torch.serialization.add_safe_globals`. We recommend you start setting `weights_only=True` for any use case where you don't have full control of the loaded file. Please open an issue on GitHub for any issues related to this experimental feature.
+  checkpoint = torch.load(checkpoint_path, map_location='cpu')
+2026-11-28 22:54:11,918 - models.model_factory - INFO - Loading model: neural_net from /mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/data/ll78_build/ll8_20261128_222250/models_nn_relocated/best_model.pth
+2026-11-28 22:54:11,920 - models.wrappers.neural_net_wrapper - INFO - NeuralNetWrapper initialized on cpu
+2026-11-28 22:54:11,924 - models.wrappers.neural_net_wrapper - INFO - Y normalization loaded: mean=0.121850 std=0.008424
+2026-11-28 22:54:11,924 - models.wrappers.neural_net_wrapper - INFO - Neural network loaded from /mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/data/ll78_build/ll8_20261128_222250/models_nn_relocated/best_model.pth (features: 89)
+2026-11-28 22:54:11,924 - models.model_factory - INFO - Loaded neural_net from /mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/data/ll78_build/ll8_20261128_222250/models_nn_relocated/best_model.pth
+2026-11-28 22:54:11,926 - inference_bundle - INFO - [CAT-B] NN scaler loaded: 89 features
+2026-11-28 22:54:11,926 - inference_bundle - INFO - [CAT-B]   scale range: [0.0000, 2711.4839]
+2026-11-28 22:54:11,926 - inference_bundle - INFO - [CAT-B]   use_leaky_relu: True
+[LL-8] FAIL-CLOSED: G-Q4-SCALER: neural_net sidecar's written checkpoint_path /mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/data/ll78_build/ll8_20261128_222250/moved_away/best_model.pth does not exist, so whether Step 6 scored with its scaler is unknown (Beta X-LL6-BUNDLE R1 Q4 (docs/exchange/from_beta/X-LL6-BUNDLE_R1_BETA_REVIEW.md); Beta X-LL7-LL8 R1 Q3). Name step6_evidence (saved Step 6 scores or score hash, and scaler_applied).
+2026-11-28 22:54:11,953 - models.model_factory - INFO - Loading model: neural_net from /mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/data/ll78_build/ll8_20261128_222250/models_nn_relocated/best_model.pth
+2026-11-28 22:54:11,955 - models.wrappers.neural_net_wrapper - INFO - NeuralNetWrapper initialized on cpu
+2026-11-28 22:54:11,959 - models.wrappers.neural_net_wrapper - INFO - Y normalization loaded: mean=0.121850 std=0.008424
+2026-11-28 22:54:11,959 - models.wrappers.neural_net_wrapper - INFO - Neural network loaded from /mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/data/ll78_build/ll8_20261128_222250/models_nn_relocated/best_model.pth (features: 89)
+2026-11-28 22:54:11,959 - models.model_factory - INFO - Loaded neural_net from /mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/data/ll78_build/ll8_20261128_222250/models_nn_relocated/best_model.pth
+2026-11-28 22:54:11,961 - inference_bundle - INFO - [CAT-B] NN scaler loaded: 89 features
+2026-11-28 22:54:11,961 - inference_bundle - INFO - [CAT-B]   scale range: [0.0000, 2711.4839]
+2026-11-28 22:54:11,961 - inference_bundle - INFO - [CAT-B]   use_leaky_relu: True
+[LL-8] FAIL-CLOSED: G-Q4-SCALER: neural_net sidecar's written checkpoint_path /mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/data/ll78_build/ll8_20261128_222250/moved_away/best_model.pth does not exist, so whether Step 6 scored with its scaler is unknown (Beta X-LL6-BUNDLE R1 Q4 (docs/exchange/from_beta/X-LL6-BUNDLE_R1_BETA_REVIEW.md); Beta X-LL7-LL8 R1 Q3). Name step6_evidence (saved Step 6 scores or score hash, and scaler_applied).
+[PASS] LL8.g_q4_scaler_refuses_relocated_nn q4_default: refused G-Q4-SCALER: neural_net sidecar's written checkpoint_path /mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/d files=['result.json']; q4_resolved: refused G-Q4-SCALER: neural_net sidecar's written checkpoint_path /mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/d files=['result.json']; non-vacuity: the pre-1b Step 6 on the relocated dir differs from the re
+2026-11-28 22:54:11,988 - models.model_factory - INFO - Loading model: neural_net from /mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/data/ll78_build/ll8_20261128_222250/models_nn_relocated/best_model.pth
+2026-11-28 22:54:11,990 - models.wrappers.neural_net_wrapper - INFO - NeuralNetWrapper initialized on cpu
+2026-11-28 22:54:11,993 - models.wrappers.neural_net_wrapper - INFO - Y normalization loaded: mean=0.121850 std=0.008424
+2026-11-28 22:54:11,994 - models.wrappers.neural_net_wrapper - INFO - Neural network loaded from /mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/data/ll78_build/ll8_20261128_222250/models_nn_relocated/best_model.pth (features: 89)
+2026-11-28 22:54:11,994 - models.model_factory - INFO - Loaded neural_net from /mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/data/ll78_build/ll8_20261128_222250/models_nn_relocated/best_model.pth
+2026-11-28 22:54:11,994 - inference_bundle - WARNING - [CAT-B] NN checkpoint not found: /mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/data/ll78_build/ll8_20261128_222250/moved_away/best_model.pth
+2026-11-28 22:54:11,994 - inference_bundle - WARNING - [CAT-B] Proceeding without scaler (best-effort)
+[LL-8] 200 survivors attributed (neural_net), 6 draw sets, 0 recurring contrasts; 4.13 s, 613.8 MiB
+[PASS] LL8.g_q4_as_written_runs_and_labels status ok None; step6_match {'checked': True, 'source': 'Step 6 run after relocation (fixture)', 'items': [{'scaler_applied': False}, {'scores_sha256': '506a6084e15817e7afdaaedf90af2a142e9da4dd206f45b22a8cd6750044bfe3'}, {'scores_path': '/mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/data/ll78_build/ll8_20261128_222250/work/step6_scores_after.npz', 'scores_sha256_file': '2cb14972351c
+2026-11-28 22:54:16,128 - models.model_factory - INFO - Loading model: neural_net from /mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/data/ll78_build/ll8_20261128_222250/models_nn_relocated/best_model.pth
+2026-11-28 22:54:16,130 - models.wrappers.neural_net_wrapper - INFO - NeuralNetWrapper initialized on cpu
+2026-11-28 22:54:16,134 - models.wrappers.neural_net_wrapper - INFO - Y normalization loaded: mean=0.121850 std=0.008424
+2026-11-28 22:54:16,134 - models.wrappers.neural_net_wrapper - INFO - Neural network loaded from /mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/data/ll78_build/ll8_20261128_222250/models_nn_relocated/best_model.pth (features: 89)
+2026-11-28 22:54:16,134 - models.model_factory - INFO - Loaded neural_net from /mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/data/ll78_build/ll8_20261128_222250/models_nn_relocated/best_model.pth
+2026-11-28 22:54:16,134 - inference_bundle - WARNING - [CAT-B] NN checkpoint not found: /mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/data/ll78_build/ll8_20261128_222250/moved_away/best_model.pth
+2026-11-28 22:54:16,135 - inference_bundle - WARNING - [CAT-B] Proceeding without scaler (best-effort)
+[LL-8] FAIL-CLOSED: Step 6 evidence: this run's forward differs from the saved Step 6 scores by 1.1607266142964363 > allowed 1.1225362420082092e-05 (atol 1e-05 + rtol 1e-05 x max|Step 6 score| 0.12253624200820923); the report would explain a ranking Step 6 did not make (Beta X-LL7-LL8 R1 Q3)
+2026-11-28 22:54:16,200 - models.model_factory - INFO - Loading model: neural_net from /mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/data/ll78_build/ll8_20261128_222250/models_nn_relocated/best_model.pth
+2026-11-28 22:54:16,203 - models.wrappers.neural_net_wrapper - INFO - NeuralNetWrapper initialized on cpu
+2026-11-28 22:54:16,206 - models.wrappers.neural_net_wrapper - INFO - Y normalization loaded: mean=0.121850 std=0.008424
+2026-11-28 22:54:16,206 - models.wrappers.neural_net_wrapper - INFO - Neural network loaded from /mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/data/ll78_build/ll8_20261128_222250/models_nn_relocated/best_model.pth (features: 89)
+2026-11-28 22:54:16,206 - models.model_factory - INFO - Loaded neural_net from /mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/data/ll78_build/ll8_20261128_222250/models_nn_relocated/best_model.pth
+2026-11-28 22:54:16,207 - inference_bundle - WARNING - [CAT-B] NN checkpoint not found: /mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/data/ll78_build/ll8_20261128_222250/moved_away/best_model.pth
+2026-11-28 22:54:16,207 - inference_bundle - WARNING - [CAT-B] Proceeding without scaler (best-effort)
+[LL-8] FAIL-CLOSED: Step 6 evidence: scores_sha256 of this run's forward 506a6084e15817e7afdaaedf90af2a142e9da4dd206f45b22a8cd6750044bfe3 != saved dfcdcec3c954c1b07063befbbe5dd89c47e08be70bfef5fb61176a25a40963af (Beta X-LL7-LL8 R1 Q3)
+2026-11-28 22:54:16,270 - models.model_factory - INFO - Loading model: neural_net from /mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/data/ll78_build/ll8_20261128_222250/models_nn_relocated/best_model.pth
+2026-11-28 22:54:16,272 - models.wrappers.neural_net_wrapper - INFO - NeuralNetWrapper initialized on cpu
+2026-11-28 22:54:16,276 - models.wrappers.neural_net_wrapper - INFO - Y normalization loaded: mean=0.121850 std=0.008424
+2026-11-28 22:54:16,276 - models.wrappers.neural_net_wrapper - INFO - Neural network loaded from /mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/data/ll78_build/ll8_20261128_222250/models_nn_relocated/best_model.pth (features: 89)
+2026-11-28 22:54:16,276 - models.model_factory - INFO - Loaded neural_net from /mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/data/ll78_build/ll8_20261128_222250/models_nn_relocated/best_model.pth
+2026-11-28 22:54:16,278 - inference_bundle - INFO - [CAT-B] NN scaler loaded: 89 features
+2026-11-28 22:54:16,278 - inference_bundle - INFO - [CAT-B]   scale range: [0.0000, 2711.4839]
+2026-11-28 22:54:16,278 - inference_bundle - INFO - [CAT-B]   use_leaky_relu: True
+[LL-8] FAIL-CLOSED: Step 6 evidence: this run's forward differs from the saved Step 6 scores by 1.1607266142964363 > allowed 2.0385050773620607e-05 (atol 1e-05 + rtol 1e-05 x max|Step 6 score| 1.0385050773620605); the report would explain a ranking Step 6 did not make (Beta X-LL7-LL8 R1 Q3)
+[PASS] LL8.q3_wrong_historical_transform_refused ["q3_aw_scores: refused Step 6 evidence: this run's forward differs from the saved Step 6 scores by 1.1607266142964363 > allowed 1.1225362420082 files=['result.json']", "q3_aw_hash: refused Step 6 evidence: scores_sha256 of this run's forward 506a6084e15817e7afdaaedf90af2a142e9da4dd206f45b22a8cd6750044bfe3 != files=['result.json']", "q3_res_wrong: refused Step 6 evidence: this run's forward differ
+2026-11-28 22:54:16,342 - models.model_factory - INFO - Loading model: neural_net from /mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/data/ll78_build/ll8_20261128_222250/models_nn_relocated/best_model.pth
+2026-11-28 22:54:16,344 - models.wrappers.neural_net_wrapper - INFO - NeuralNetWrapper initialized on cpu
+2026-11-28 22:54:16,347 - models.wrappers.neural_net_wrapper - INFO - Y normalization loaded: mean=0.121850 std=0.008424
+2026-11-28 22:54:16,348 - models.wrappers.neural_net_wrapper - INFO - Neural network loaded from /mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/data/ll78_build/ll8_20261128_222250/models_nn_relocated/best_model.pth (features: 89)
+2026-11-28 22:54:16,348 - models.model_factory - INFO - Loaded neural_net from /mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/data/ll78_build/ll8_20261128_222250/models_nn_relocated/best_model.pth
+2026-11-28 22:54:16,350 - inference_bundle - INFO - [CAT-B] NN scaler loaded: 89 features
+2026-11-28 22:54:16,350 - inference_bundle - INFO - [CAT-B]   scale range: [0.0000, 2711.4839]
+2026-11-28 22:54:16,350 - inference_bundle - INFO - [CAT-B]   use_leaky_relu: True
+[LL-8] FAIL-CLOSED: Step 6 evidence: Step 6 scaler_applied=False but this run's transform applies the scaler: True; the report would explain a ranking Step 6 did not make (Beta X-LL7-LL8 R1 Q3)
+[PASS] LL8.q3_scaler_state_mismatch_refused q3_state: refused Step 6 evidence: Step 6 scaler_applied=False but this run's transform applies the scaler: True; the report would explain files=['result.json']; non-vacuity: the scores alone match (0.0e+00), only the scaler state differs
+[LL-8] FAIL-CLOSED: scaler_source "as_written" needs step6_evidence (saved Step 6 scores or score hash, and the scaler state the vote harness recorded): nothing shows that Step 6 scored without its scaler (Beta X-LL7-LL8 R1 Q3)
+[PASS] LL8.q3_as_written_needs_evidence q3_aw_none: refused scaler_source "as_written" needs step6_evidence (saved Step 6 scores or score hash, and the scaler state the vote harnes files=['result.json']; non-vacuity: this as_written run WOULD match the unscaled Step 6 (0.0e+00) but nothing shows it
+2026-11-28 22:54:16,439 - models.model_factory - INFO - Loading model: neural_net from /mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/data/ll78_build/ll8_20261128_222250/models_nn_relocated/best_model.pth
+2026-11-28 22:54:16,441 - models.wrappers.neural_net_wrapper - INFO - NeuralNetWrapper initialized on cpu
+2026-11-28 22:54:16,444 - models.wrappers.neural_net_wrapper - INFO - Y normalization loaded: mean=0.121850 std=0.008424
+2026-11-28 22:54:16,444 - models.wrappers.neural_net_wrapper - INFO - Neural network loaded from /mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/data/ll78_build/ll8_20261128_222250/models_nn_relocated/best_model.pth (features: 89)
+2026-11-28 22:54:16,444 - models.model_factory - INFO - Loaded neural_net from /mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/data/ll78_build/ll8_20261128_222250/models_nn_relocated/best_model.pth
+2026-11-28 22:54:16,446 - inference_bundle - INFO - [CAT-B] NN scaler loaded: 89 features
+2026-11-28 22:54:16,446 - inference_bundle - INFO - [CAT-B]   scale range: [0.0000, 2711.4839]
+2026-11-28 22:54:16,446 - inference_bundle - INFO - [CAT-B]   use_leaky_relu: True
+[LL-8] 200 survivors attributed (neural_net), 6 draw sets, 0 recurring contrasts; 4.08 s, 613.8 MiB
+[PASS] LL8.q3_resolved_matches_step6_evidence status ok None; step6_match {'checked': True, 'source': 'Step 6 before relocation (fixture)', 'items': [{'scaler_applied': True}, {'scores_sha256': 'dfcdcec3c954c1b07063befbbe5dd89c47e08be70bfef5fb61176a25a40963af'}, {'scores_path': '/mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/data/ll78_build/ll8_20261128_222250/work/step6_scores_first.npz', 'scores_sha256_file': 'e14721a70bf2d609
+2026-11-28 22:54:20,536 - models.model_factory - INFO - Loading model: neural_net from /mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/data/ll78_build/ll8_20261128_222250/models_nn_relocated/best_model.pth
+2026-11-28 22:54:20,541 - models.wrappers.neural_net_wrapper - INFO - NeuralNetWrapper initialized on cpu
+2026-11-28 22:54:20,545 - models.wrappers.neural_net_wrapper - INFO - Y normalization loaded: mean=0.121850 std=0.008424
+2026-11-28 22:54:20,545 - models.wrappers.neural_net_wrapper - INFO - Neural network loaded from /mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/data/ll78_build/ll8_20261128_222250/models_nn_relocated/best_model.pth (features: 89)
+2026-11-28 22:54:20,545 - models.model_factory - INFO - Loaded neural_net from /mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/data/ll78_build/ll8_20261128_222250/models_nn_relocated/best_model.pth
+2026-11-28 22:54:20,547 - inference_bundle - INFO - [CAT-B] NN scaler loaded: 89 features
+2026-11-28 22:54:20,547 - inference_bundle - INFO - [CAT-B]   scale range: [0.0000, 2711.4839]
+2026-11-28 22:54:20,547 - inference_bundle - INFO - [CAT-B]   use_leaky_relu: True
+[LL-8] 200 survivors attributed (neural_net), 6 draw sets, 0 recurring contrasts; 4.13 s, 613.8 MiB
+2026-11-28 22:54:24,679 - models.model_factory - INFO - Loading model: neural_net from /mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/data/ll78_build/ll8_20261128_222250/models_nn_relocated/best_model.pth
+2026-11-28 22:54:24,681 - models.wrappers.neural_net_wrapper - INFO - NeuralNetWrapper initialized on cpu
+2026-11-28 22:54:24,685 - models.wrappers.neural_net_wrapper - INFO - Y normalization loaded: mean=0.121850 std=0.008424
+2026-11-28 22:54:24,686 - models.wrappers.neural_net_wrapper - INFO - Neural network loaded from /mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/data/ll78_build/ll8_20261128_222250/models_nn_relocated/best_model.pth (features: 89)
+2026-11-28 22:54:24,686 - models.model_factory - INFO - Loaded neural_net from /mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/data/ll78_build/ll8_20261128_222250/models_nn_relocated/best_model.pth
+2026-11-28 22:54:24,688 - inference_bundle - INFO - [CAT-B] NN scaler loaded: 89 features
+2026-11-28 22:54:24,688 - inference_bundle - INFO - [CAT-B]   scale range: [0.0000, 2711.4839]
+2026-11-28 22:54:24,688 - inference_bundle - INFO - [CAT-B]   use_leaky_relu: True
+[LL-8] FAIL-CLOSED: Step 6 evidence: this run's forward differs from the saved Step 6 scores by 0.0024707248401641957 > allowed 0.0012600696684837342 (atol 1e-05 + rtol 0.01 x max|Step 6 score| 0.12500696684837342); the report would explain a ranking Step 6 did not make (Beta X-LL7-LL8 R1 Q3)
+[PASS] LL8.q3_evidence_tolerance_scales_with_scores ["offset 6.227e-04 (> atol 1e-05) inside atol + 0.01 x 1.225e-01: ok None item [{'scores_path': '/mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/data/ll78_build/ll8_20261128_222250/work/step6_scores_offset_in.npz', 'scores_sha256_file': 'be5d44c59288afa4f1a732c30e1a28ccbac8385aaffb08855ca97090d426dc61', 'max_abs_diff': 0.00062268121004104, 'atol': 1e-05, 'rtol': 0.01, 'score_scale': 0
+2026-11-28 22:54:24,754 - models.model_factory - INFO - Loading model: neural_net from /mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/data/ll78_build/ll8_20261128_222250/models_neural_net/models/reinforcement/best_model.pth
+2026-11-28 22:54:24,756 - models.wrappers.neural_net_wrapper - INFO - NeuralNetWrapper initialized on cpu
+2026-11-28 22:54:24,760 - models.wrappers.neural_net_wrapper - INFO - Y normalization loaded: mean=0.121850 std=0.008424
+2026-11-28 22:54:24,760 - models.wrappers.neural_net_wrapper - INFO - Neural network loaded from /mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/data/ll78_build/ll8_20261128_222250/models_neural_net/models/reinforcement/best_model.pth (features: 89)
+2026-11-28 22:54:24,760 - models.model_factory - INFO - Loaded neural_net from /mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/data/ll78_build/ll8_20261128_222250/models_neural_net/models/reinforcement/best_model.pth
+2026-11-28 22:54:24,762 - inference_bundle - INFO - [CAT-B] NN scaler loaded: 89 features
+2026-11-28 22:54:24,762 - inference_bundle - INFO - [CAT-B]   scale range: [0.0000, 2711.4839]
+2026-11-28 22:54:24,762 - inference_bundle - INFO - [CAT-B]   use_leaky_relu: True
+[LL-8] 200 survivors attributed (neural_net), 6 draw sets, 0 recurring contrasts; 4.09 s, 613.8 MiB
+2026-11-28 22:54:28,870 - models.model_factory - INFO - Loading model: neural_net from /mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/data/ll78_build/ll8_20261128_222250/models_neural_net/models/reinforcement/best_model.pth
+2026-11-28 22:54:28,872 - models.wrappers.neural_net_wrapper - INFO - NeuralNetWrapper initialized on cpu
+2026-11-28 22:54:28,876 - models.wrappers.neural_net_wrapper - INFO - Y normalization loaded: mean=0.121850 std=0.008424
+2026-11-28 22:54:28,876 - models.wrappers.neural_net_wrapper - INFO - Neural network loaded from /mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/data/ll78_build/ll8_20261128_222250/models_neural_net/models/reinforcement/best_model.pth (features: 89)
+2026-11-28 22:54:28,876 - models.model_factory - INFO - Loaded neural_net from /mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/data/ll78_build/ll8_20261128_222250/models_neural_net/models/reinforcement/best_model.pth
+2026-11-28 22:54:28,878 - inference_bundle - INFO - [CAT-B] NN scaler loaded: 89 features
+2026-11-28 22:54:28,878 - inference_bundle - INFO - [CAT-B]   scale range: [0.0000, 2711.4839]
+2026-11-28 22:54:28,878 - inference_bundle - INFO - [CAT-B]   use_leaky_relu: True
+[LL-8] FAIL-CLOSED: A-NORM: attribution forward differs from Step 6 prediction by 0.0024707248401641957 > allowed 0.0012353624200820924 (atol 1e-05 + rtol 0.01 x max|score| 0.12253624200820923)
+[PASS] LL8.anorm_tolerance_scales_with_scores ["inside: ok None {'a_norm_max_abs_diff': 0.00062268121004104, 'a_norm_atol': 1e-05, 'a_norm_rtol': 0.01, 'a_norm_score_scale': 0.12253624200820923, 'a_norm_allowed': 0.0012353624200820924}", "twice allowed: anorm_tol_out: refused A-NORM: attribution forward differs from Step 6 prediction by 0.0024707248401641957 > allowed 0.0012353624200820924 (ato files=['result.json']", 'injected [0.00062268121
+2026-11-28 22:54:32,836 - models.model_factory - INFO - Loading model: neural_net from /mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/data/ll78_build/ll8_20261128_222250/models_neural_net/models/reinforcement/best_model.pth
+2026-11-28 22:54:32,838 - models.wrappers.neural_net_wrapper - INFO - NeuralNetWrapper initialized on cpu
+2026-11-28 22:54:32,841 - models.wrappers.neural_net_wrapper - INFO - Y normalization loaded: mean=0.121850 std=0.008424
+2026-11-28 22:54:32,842 - models.wrappers.neural_net_wrapper - INFO - Neural network loaded from /mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/data/ll78_build/ll8_20261128_222250/models_neural_net/models/reinforcement/best_model.pth (features: 89)
+2026-11-28 22:54:32,842 - models.model_factory - INFO - Loaded neural_net from /mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/data/ll78_build/ll8_20261128_222250/models_neural_net/models/reinforcement/best_model.pth
+2026-11-28 22:54:32,843 - inference_bundle - INFO - [CAT-B] NN scaler loaded: 89 features
+2026-11-28 22:54:32,844 - inference_bundle - INFO - [CAT-B]   scale range: [0.0000, 2711.4839]
+2026-11-28 22:54:32,844 - inference_bundle - INFO - [CAT-B]   use_leaky_relu: True
+[LL-8] FAIL-CLOSED: A-NORM: attribution forward differs from Step 6 prediction by 0.0010000000000000009 > allowed 1.1225362420082092e-05 (atol 1e-05 + rtol 1e-05 x max|score| 0.12253624200820923)
+[PASS] LL8.anorm_refuses_mismatched_forward anorm: refused A-NORM: attribution forward differs from Step 6 prediction by 0.0010000000000000009 > allowed 1.1225362420082092e-05 (at files=['result.json']; injected calls 1
+2026-11-28 22:54:36,816 - models.model_factory - INFO - Loading model: neural_net from /mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/data/ll78_build/ll8_20261128_222250/models_neural_net/models/reinforcement/best_model.pth
+2026-11-28 22:54:36,818 - models.wrappers.neural_net_wrapper - INFO - NeuralNetWrapper initialized on cpu
+2026-11-28 22:54:36,821 - models.wrappers.neural_net_wrapper - INFO - Y normalization loaded: mean=0.121850 std=0.008424
+2026-11-28 22:54:36,821 - models.wrappers.neural_net_wrapper - INFO - Neural network loaded from /mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/data/ll78_build/ll8_20261128_222250/models_neural_net/models/reinforcement/best_model.pth (features: 89)
+2026-11-28 22:54:36,821 - models.model_factory - INFO - Loaded neural_net from /mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/data/ll78_build/ll8_20261128_222250/models_neural_net/models/reinforcement/best_model.pth
+2026-11-28 22:54:36,822 - inference_bundle - INFO - [CAT-B] NN scaler loaded: 89 features
+2026-11-28 22:54:36,822 - inference_bundle - INFO - [CAT-B]   scale range: [0.0000, 2711.4839]
+2026-11-28 22:54:36,822 - inference_bundle - INFO - [CAT-B]   use_leaky_relu: True
+[LL-8] FAIL-CLOSED: model family 'neural_net' loaded from /mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/data/ll78_build/ll8_20261128_222250/models_neural_net/models/reinforcement != the family this run is for, 'lightgbm'
+[LL-8] FAIL-CLOSED: flag_id 'neural_net' is not '<model_type>@<anchor>' (training_health_check.why_flag_id)
+[LL-8] FAIL-CLOSED: flag_id 'neural_net@2026 x' is not '<model_type>@<anchor>' (training_health_check.why_flag_id)
+[LL-8] FAIL-CLOSED: --model-family 'neural_net' differs from the flag's family 'lightgbm'
+2026-11-28 22:54:36,849 - models.model_factory - INFO - Loading model: neural_net from /mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/data/ll78_build/ll8_20261128_222250/models_neural_net/models/reinforcement/best_model.pth
+2026-11-28 22:54:36,851 - models.wrappers.neural_net_wrapper - INFO - NeuralNetWrapper initialized on cpu
+2026-11-28 22:54:36,855 - models.wrappers.neural_net_wrapper - INFO - Y normalization loaded: mean=0.121850 std=0.008424
+2026-11-28 22:54:36,855 - models.wrappers.neural_net_wrapper - INFO - Neural network loaded from /mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/data/ll78_build/ll8_20261128_222250/models_neural_net/models/reinforcement/best_model.pth (features: 89)
+2026-11-28 22:54:36,855 - models.model_factory - INFO - Loaded neural_net from /mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/data/ll78_build/ll8_20261128_222250/models_neural_net/models/reinforcement/best_model.pth
+2026-11-28 22:54:36,857 - inference_bundle - INFO - [CAT-B] NN scaler loaded: 89 features
+2026-11-28 22:54:36,857 - inference_bundle - INFO - [CAT-B]   scale range: [0.0000, 2711.4839]
+2026-11-28 22:54:36,857 - inference_bundle - INFO - [CAT-B]   use_leaky_relu: True
+[LL-8] FAIL-CLOSED: model family 'neural_net' loaded from /mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/data/ll78_build/ll8_20261128_222250/models_neural_net/models/reinforcement != the family this run is for, 'xgboost'
+2026-11-28 22:54:36,882 - models.model_factory - INFO - Loading model: neural_net from /mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/data/ll78_build/ll8_20261128_222250/models_neural_net/models/reinforcement/best_model.pth
+2026-11-28 22:54:36,884 - models.wrappers.neural_net_wrapper - INFO - NeuralNetWrapper initialized on cpu
+2026-11-28 22:54:36,888 - models.wrappers.neural_net_wrapper - INFO - Y normalization loaded: mean=0.121850 std=0.008424
+2026-11-28 22:54:36,888 - models.wrappers.neural_net_wrapper - INFO - Neural network loaded from /mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/data/ll78_build/ll8_20261128_222250/models_neural_net/models/reinforcement/best_model.pth (features: 89)
+2026-11-28 22:54:36,888 - models.model_factory - INFO - Loaded neural_net from /mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/data/ll78_build/ll8_20261128_222250/models_neural_net/models/reinforcement/best_model.pth
+2026-11-28 22:54:36,890 - inference_bundle - INFO - [CAT-B] NN scaler loaded: 89 features
+2026-11-28 22:54:36,890 - inference_bundle - INFO - [CAT-B]   scale range: [0.0000, 2711.4839]
+2026-11-28 22:54:36,890 - inference_bundle - INFO - [CAT-B]   use_leaky_relu: True
+[LL-8] 200 survivors attributed (neural_net), 6 draw sets, 0 recurring contrasts; 4.03 s, 613.8 MiB
+[PASS] LL8.family_and_flag_checks ["fam_wrong: refused model family 'neural_net' loaded from /mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/data/ll78_build/ll8_2 files=['result.json']", "flag_malformed: refused flag_id 'neural_net' is not '<model_type>@<anchor>' (training_health_check.why_flag_id) files=['result.json']", "flag_space: refused flag_id 'neural_net@2026 x' is not '<model_type>@<anchor>' (training_health_
+[LL-8] FAIL-CLOSED: --result-file /mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/data/ll78_build/ll8_20261128_222250/work/q5_alias_0/attribution_cycle.json is a cycle output (attribution_cycle.json)
+[LL-8] FAIL-CLOSED: --result-file /mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/data/ll78_build/ll8_20261128_222250/work/q5_alias_1/extraction_priorities.json is a cycle output (extraction_priorities.json)
+[LL-8] FAIL-CLOSED: --result-file /mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/data/ll78_build/ll8_20261128_222250/work/q5_alias_2/signed_attribution.npz is a cycle output (signed_attribution.npz)
+[LL-8] FAIL-CLOSED: --result-file /mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/data/ll78_build/ll8_20261128_222250/work/q5_alias_3/run_record.json is a cycle output (run_record.json)
+[LL-8] FAIL-CLOSED: --result-file /mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/data/ll78_build/ll8_20261128_222250/work/q5_alias_4/_env/x.json lies inside <out-dir>/_env
+[LL-8] FAIL-CLOSED: --result-file /mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/data/ll78_build/ll8_20261128_222250/work/q5_alias_5/_env lies inside <out-dir>/_env
+[LL-8] FAIL-CLOSED: --result-file /mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/data/ll78_build/ll8_20261128_222250/work/q5_alias_6 is --out-dir or one of its parents
+[LL-8] FAIL-CLOSED: --result-file /mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/data/ll78_build/ll8_20261128_222250/work/q5_parent is --out-dir or one of its parents
+[LL-8] FAIL-CLOSED: expect_checkpoint_sha256 is required (64 lower-case hex; owner decision D3, 2026-11-26); got None
+[LL-8] ERROR: result not published to /mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/data/ll78_build/ll8_20261128_222250/work/q5_race.result.json: FileExistsError: [Errno 17] File exists: '/mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/data/ll78_build/ll8_20261128_222250/work/q5_race.result.json'; the run itself was refused: expect_checkpoint_sha256 is required (64 lower-case hex; owner decision D3, 2026-11-26); got None
+[LL-8] FAIL-CLOSED: expect_checkpoint_sha256 is required (64 lower-case hex; owner decision D3, 2026-11-26); got None
+[LL-8] ERROR: result not published to /mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/data/ll78_build/ll8_20261128_222250/work/q5_plainfile/r.json: FileExistsError: [Errno 17] File exists: '/mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/data/ll78_build/ll8_20261128_222250/work/q5_plainfile'; the run itself was refused: expect_checkpoint_sha256 is required (64 lower-case hex; owner decision D3, 2026-11-26); got None
+[LL-8] ERROR: ValueError: embedded null byte
+[PASS] LL8.result_file_distinct_and_never_overwritten ['alias attribution_cycle.json: refused --result-file /mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item', 'alias extraction_priorities.json: refused --result-file /mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item', 'alias signed_attribution.npz: refused --result-file /mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item', 'alias run_record.json: refused --result-file /mnt/scratch/
+[PASS] LL8.caller_state_restored rc 0; changed by import: {}; ok: ok changed {}; refused: refused changed {}; setup_failure: error changed {}; CUDA_VISIBLE_DEVICES inside the cycle: ['', '']
+[PASS] LL8.cli_exit_codes_and_result_file ok rc 0 ok outputs verified after publication True; refused rc 2 refused model family 'lightgbm' loaded from /mnt/scratch/tfm_worktre; error rc 3 error KeyError; alias rc 2; publication failure rc 3 stderr "rktrees/sub/20261128-221342-s12e_item4fix/data/ll78_build/ll8_20261128_222250/models_planted_lgbm/models/reinforcement != the family this run is for, 'catboost'"
+[PASS] LL8.writes_only_under_out_dir outside each --out-dir (git status, data/, /tmp/matplotlib-*, user matplotlib dirs): ok [], refused [], error []; MPLCONFIGDIR under --out-dir: True
+[PASS] LL8.settings_files_unchanged 8 files (watcher_policies.json, agent_manifests/*.json) sha256 identical after the CLI runs
+[PASS] LL8.nothing_imports_attribution_cycle tracked .py naming it (or, for the W1-allowed files, importing it): []; importing it: []; untracked .py (outside data/) naming it: []; Step 6 import probe: []; H3/H6 negative control (runner text + in-process import caught True, + from-import caught True, + loader forms caught 13/13 missed [], as-is clean True)
+[PASS] MUTANT LL8.pin_optional killed=True red=['LL8.refuses_missing_checkpoint_pin'] marker=hit sha bc68c86b4cf1 -> a85cc4e4f68b
+[PASS] MUTANT LL8.wrong_pin_ignored killed=True red=['LL8.refuses_wrong_checkpoint_same_family'] marker=hit sha bc68c86b4cf1 -> 78bed6270ec0
+[PASS] MUTANT LL8.q4_gate_removed killed=True red=['LL8.g_q4_scaler_refuses_relocated_nn'] marker=hit sha bc68c86b4cf1 -> dff65099e539
+[PASS] MUTANT LL8.as_written_without_evidence_allowed killed=True red=['LL8.q3_as_written_needs_evidence'] marker=hit sha bc68c86b4cf1 -> bdc2ffce744f
+[PASS] MUTANT LL8.evidence_scores_unchecked killed=True red=['LL8.q3_wrong_historical_transform_refused'] marker=hit sha bc68c86b4cf1 -> 26af8024b6f0
+[PASS] MUTANT LL8.evidence_hash_unchecked killed=True red=['LL8.q3_wrong_historical_transform_refused'] marker=hit sha bc68c86b4cf1 -> 3fbfb1b5b917
+[PASS] MUTANT LL8.evidence_scaler_state_unchecked killed=True red=['LL8.q3_scaler_state_mismatch_refused'] marker=hit sha bc68c86b4cf1 -> b1752c3a5c6a
+[PASS] MUTANT LL8.result_alias_allowed killed=True red=['LL8.result_file_distinct_and_never_overwritten'] marker=hit sha bc68c86b4cf1 -> 5669a14cbc49
+[PASS] MUTANT LL8.result_overwrites killed=True red=['LL8.result_file_distinct_and_never_overwritten'] marker=hit sha bc68c86b4cf1 -> 0443048d0133
+[PASS] MUTANT LL8.publish_error_uncaught killed=True red=['LL8.result_file_distinct_and_never_overwritten'] marker=hit sha bc68c86b4cf1 -> 83db3e65558f
+[PASS] MUTANT LL8.cuda_hidden_at_import killed=True red=['LL8.caller_state_restored'] marker=hit sha bc68c86b4cf1 -> 93eeed5cde23
+[PASS] MUTANT LL8.cuda_not_restored killed=True red=['LL8.caller_state_restored'] marker=hit sha bc68c86b4cf1 -> f663ab59b905
+[PASS] MUTANT LL8.sys_path_left killed=True red=['LL8.caller_state_restored'] marker=hit sha bc68c86b4cf1 -> fbeff89d15e8
+[PASS] MUTANT LL8.root_logging_left killed=True red=['LL8.caller_state_restored'] marker=hit sha bc68c86b4cf1 -> 8a97e60a4248
+[PASS] MUTANT LL8.torch_rng_left killed=True red=['LL8.caller_state_restored'] marker=hit sha bc68c86b4cf1 -> ff79ee4dd43e
+[PASS] MUTANT LL8.setup_failure_leaks_env killed=True red=['LL8.caller_state_restored'] marker=hit sha bc68c86b4cf1 -> 35807cc69912
+[PASS] MUTANT LL8.default_path_other_worktree killed=True red=['LL8.miss_report_default_is_this_tree'] marker=n/a sha bc68c86b4cf1 -> b0c883181380
+[PASS] MUTANT LL8.anorm_skipped killed=True red=['LL8.anorm_refuses_mismatched_forward'] marker=hit sha bc68c86b4cf1 -> f40fef04368d
+[PASS] MUTANT LL8.tolerance_unscaled killed=True red=['LL8.anorm_tolerance_scales_with_scores', 'LL8.q3_evidence_tolerance_scales_with_scores'] marker=hit sha bc68c86b4cf1 -> f3d5cc1a7a6b
+[PASS] MUTANT LL8.nested_bands killed=True red=['LL8.bands_disjoint'] marker=hit sha bc68c86b4cf1 -> e8c3f064687c
+[PASS] MUTANT LL8.global_counted_as_seed_evidence killed=True red=['LL8.per_run_columns_are_context_only'] marker=n/a sha bc68c86b4cf1 -> 411d43dde5ef
+[PASS] MUTANT LL8.family_check_skipped killed=True red=['LL8.family_and_flag_checks'] marker=hit sha bc68c86b4cf1 -> cbfbdcba82dd
+2026-11-28 22:58:59,577 - models.model_factory - INFO - Loading model: lightgbm from /mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/data/ll78_build/ll8_20261128_222250/models_planted_lgbm/models/reinforcement/best_model.txt
+2026-11-28 22:58:59,577 - models.wrappers.lightgbm_wrapper - INFO - LightGBM initialized with backend: cpu, device_id: 1
+2026-11-28 22:58:59,583 - models.wrappers.lightgbm_wrapper - INFO - LightGBM model loaded from /mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/data/ll78_build/ll8_20261128_222250/models_planted_lgbm/models/reinforcement/best_model.txt
+2026-11-28 22:58:59,583 - models.model_factory - INFO - Loaded lightgbm from /mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/data/ll78_build/ll8_20261128_222250/models_planted_lgbm/models/reinforcement/best_model.txt
+/home/michael/venvs/torch/lib/python3.10/site-packages/numpy/lib/nanfunctions.py:1584: RuntimeWarning: All-NaN slice encountered
+  result = np.apply_along_axis(_nanquantile_1d, axis, a, q,
+[LL-8] 600 survivors attributed (lightgbm), 6 draw sets, 21 recurring contrasts; 1.53 s, 670.3 MiB
+[PASS] MUTANT LL8.abstention_ignored killed=True calls=60
+[PASS] LL8.no_write_gate_catches_sibling_write sibling sentinel seen: ['data: data/ll8_nowrite_control_184336_1795935543052227390/sentinel.txt new']; after removal clean: True
+[PASS] LL8.no_write_outside_out changes outside /mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/data/ll78_build/ll8_20261128_222250: []
+
+LL-8 self-test: 30/30 gates, 23/23 mutants killed, 420.3 s, RSS 716 MB (largest child 698 MB) -> PASS

@@ -1,0 +1,13 @@
+{
+  "residue_mod_1": 7,
+  "residue_mod_2": 97,
+  "residue_mod_3": 997,
+  "max_offset": 3,
+  "temporal_window_size": 60,
+  "temporal_num_windows": 4,
+  "min_confidence_threshold": 0.15,
+  "hidden_layers": "512_256_128",
+  "dropout": 0.3,
+  "learning_rate": 0.001,
+  "batch_size": 64
+}

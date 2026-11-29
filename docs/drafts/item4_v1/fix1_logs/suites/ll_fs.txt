@@ -1,0 +1,116 @@
+[PASS] LL.baseline_precondition baseline 50cd6837abda must be pre-LL (no LL-2/LL-3 switch); if this fails the revision has the switches and every *_identical_to_HEAD gate would compare the new code with itself
+[PASS] LL2.loaded_paths baseline ran HEAD copies, new ran the worktree
+[PASS] LL2.default_bit_identical_to_HEAD b00c34c139e1 vs b00c34c139e1
+[PASS] LL2.explicit_defaults_identical b00c34c139e1 vs b00c34c139e1
+[PASS] LL2.on_adds_two_npz_values 40 rows, 2 added names equal NPZ values, 91 others unchanged
+[PASS] LL2.leak.sieve_features_ignore_holdout holdout changed (labels moved=True); sieve features unchanged=True
+[PASS] LL2.leak.runH_window_inside_train window W12 anchor 25 ['midday'] -> combined indices 1089..1111; train = first 14454 draws (fixture); index map == load_residue_window: True
+[PASS] LL2.leak.check_catches_crossing a window at midday anchor 40 reaches combined index 99 (>= 60: caught)
+[PASS] LL2.fallback_default_bit_identical_to_HEAD 4970ec9dd60b vs 4970ec9dd60b
+[PASS] LL2.legacy6_fallback_zeroes_the_seven (today's defect, kept as default) differing metadata fields ['bidirectional_selectivity', 'forward_only_count', 'intersection_count', 'intersection_ratio', 'intersection_weight', 'reverse_only_count', 'survivor_overlap_ratio']; all zero in fallback=True
+[PASS] LL2.F-PARITY shared+on: batch == fallback names equal; 20 metadata-backed fields exactly equal; computed features: 18 values differ by >1e-6, max |diff| 0.000944 (measured, see note)
+[PASS] LL2.on_fails_closed_on_missing_value ValueError: per_seed_sieve_features='on' but 1 seed/field values are missing or non-finite; first: [(3058492450, 'forwar
+[PASS] LL2.off_unaffected_by_missing_value None
+[PASS] MUTANT MUT_fallback_omits_sieve killed calls={'batch_forced_raise': 1, 'mutant_calls': 1}, target gate -> name sets differ: only batch ['forward_matches', 'reverse_matches'], only fallback []
+[PASS] MUTANT MUT_fwd_rev_swapped killed calls={'batch_forced_raise': 0, 'mutant_calls': 40}, target gate -> sieve values != NPZ metadata for seed 1823296038
+[PASS] MUTANT MUT_off_leaks_sieve killed calls={'batch_forced_raise': 0, 'mutant_calls': 2}, target gate -> b00c34c139e1 vs f81da2b2162d
+[PASS] MUTANT MUT_no_fail_closed killed calls={'batch_forced_raise': 0, 'mutant_calls': 1}, target gate -> 
+[PASS] MUTANT MUT_batch_list_drops_one killed calls={'batch_forced_raise': 0, 'mutant_calls': 1}, target gate -> b00c34c139e1 vs 96cb79a0d9cb
+[PASS] LL1.manifest_loads_groups_disjoint feature_manifest.json
+[PASS] LL1.manifest_rebuilds_from_live_names rebuilt from 91 run H names (fixture) vs feature_manifest.json
+[PASS] LL1.manifest_v1_equals_runH_sidecar v1 91/89 hash 7733d30a913545ca vs sidecar 7733d30a913545ca
+[PASS] LL1.manifest_agrees_with_code_constants {'battery': 23, 'dead': 5, 'excluded': 2, 'global': 14, 'npz_metadata': 13, 'per_seed_sieve': 2, 'seed_history': 34}
+2026-11-28 22:25:33,481 - models.feature_manifest - WARNING - [LL-1 schema-check] 1 of 3 rows lack sidecar features (would be zero-filled); most missing: [('c', 1)]
+2026-11-28 22:25:33,481 - models.feature_manifest - WARNING - [LL-1 schema-check] 1 of 3 rows lack sidecar features (would be zero-filled); most missing: [('c', 1)]
+2026-11-28 22:25:33,481 - models.feature_manifest - WARNING - [LL-1 schema-check] 1 of 1 rows lack sidecar features (would be zero-filled); most missing: [('c', 1)]
+2026-11-28 22:25:33,482 - models.feature_manifest - WARNING - [LL-1 schema-check] sidecar names hash to 205830ca5b23bbe3, sidecar states 0000000000000000
+[PASS] LL1.schema_check_modes off: rows untouched; warn: reports; fail: refuses missing, renamed, bad hash
+2026-11-28 22:25:33,866 - stub - WARNING - [LL-1 schema-check] 1 of 1 rows lack sidecar features (would be zero-filled); most missing: [('b', 1)]
+2026-11-28 22:25:33,866 - stub - DEBUG - Feature matrix shape: (1, 2)
+2026-11-28 22:25:33,866 - stub - WARNING - No model loaded - using mean fallback
+[PASS] LL1.step6_wiring fail refuses before X; off skips; default config dict unchanged
+[PASS] LL1.step3_on_output_is_manifest_v2 on -> v2
+[PASS] MUTANT LL1.drop_name killed rebuild differs and load refuses
+[PASS] MUTANT LL1.swap_namespace_of_a_global killed rebuild and code gates fail
+2026-11-28 22:25:33,870 - stub - DEBUG - Feature matrix shape: (1, 2)
+2026-11-28 22:25:33,870 - stub - WARNING - No model loaded - using mean fallback
+[PASS] MUTANT LL1.schema_check_noop killed calls=4: warn report wrong {'mode': 'warn', 'rows': 0, 'rows_missing': 0, 'missing_names': {}, 'problems': []}
+[PASS] LL3.resolve_default_is_today ['score', 'confidence', 'holdout_hits', 'holdout_quality']
+2026-11-28 22:25:34,296 - ll3 - INFO - Loading survivors with features...
+2026-11-28 22:25:34,312 - ll3 - INFO - Loaded 40 survivors with 89 features
+2026-11-28 22:25:34,312 - ll3 - INFO - Feature schema hash: 7733d30a913545ca
+2026-11-28 22:25:34,312 - ll3 - INFO - Signal quality: weak (confidence=0.40)
+2026-11-28 22:25:34,313 - ll3 - INFO - Data context fingerprint: 7ae9dbfc
+2026-11-28 22:25:34,313 - ll3 - INFO - Loading survivors with features...
+2026-11-28 22:25:34,331 - ll3 - INFO - Loaded 40 survivors with 89 features
+2026-11-28 22:25:34,331 - ll3 - INFO - Feature schema hash: 7733d30a913545ca
+2026-11-28 22:25:34,331 - ll3 - INFO - Signal quality: weak (confidence=0.40)
+2026-11-28 22:25:34,331 - ll3 - INFO - Data context fingerprint: 7ae9dbfc
+2026-11-28 22:25:34,331 - ll3 - INFO - Loading survivors with features...
+2026-11-28 22:25:34,350 - ll3 - INFO - Loaded 40 survivors with 89 features
+2026-11-28 22:25:34,350 - ll3 - INFO - Feature schema hash: 7733d30a913545ca
+2026-11-28 22:25:34,350 - ll3 - INFO - Signal quality: weak (confidence=0.40)
+2026-11-28 22:25:34,350 - ll3 - INFO - Data context fingerprint: 7ae9dbfc
+[PASS] LL3.step5_default_identical_to_HEAD X (40, 89), schema hash 7733d30a913545ca vs base 7733d30a913545ca
+2026-11-28 22:25:34,351 - ll3 - INFO - Loading survivors with features...
+2026-11-28 22:25:34,371 - ll3 - INFO - [LL-3] feature selection: {'exclude_features': ['score', 'confidence', 'holdout_hits', 'holdout_quality'], 'include_groups': None, 'exclude_groups': ['global'], 'manifest': {'path': '/mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/models/feature_manifest.json', 'sha256': 'b2fabc87eb629ab654a73fd8f713fd2b2eb9827bf3f425b6e16b4139d6b0860f', 'data_version': 'v1'}, 'dropped_by_groups': ['global_frequency_bias_ratio', 'global_high_variance_count', 'global_marker_390_variance', 'global_marker_575_variance', 'global_marker_804_variance', 'global_power_of_two_bias', 'global_regime_age', 'global_regime_change_detected', 'global_reseed_probability', 'global_residue_1000_entropy', 'global_residue_125_entropy', 'global_residue_8_entropy', 'global_suspicious_gap_percentage', 'global_temporal_stability'], 'allow_target_columns_as_features': False, 'requested': {'exclude_features': None, 'include_groups': None, 'exclude_groups': ['global'], 'allow_target_columns_as_features': False}}
+2026-11-28 22:25:34,371 - ll3 - INFO - Loaded 40 survivors with 75 features
+2026-11-28 22:25:34,371 - ll3 - INFO - Feature schema hash: 7732219d9f25f38f
+2026-11-28 22:25:34,371 - ll3 - INFO - Signal quality: weak (confidence=0.40)
+2026-11-28 22:25:34,371 - ll3 - INFO - Data context fingerprint: 7ae9dbfc
+[PASS] LL3.exclude_group_global kept 75 (want 75), dropped 14 (want 14)
+2026-11-28 22:25:34,371 - ll3 - INFO - Loading survivors with features...
+2026-11-28 22:25:34,391 - ll3 - INFO - [LL-3] feature selection: {'exclude_features': ['score', 'confidence', 'holdout_hits', 'holdout_quality'], 'include_groups': ['battery', 'npz_metadata', 'per_seed_sieve', 'seed_history'], 'exclude_groups': [], 'manifest': {'path': '/mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/models/feature_manifest.json', 'sha256': 'b2fabc87eb629ab654a73fd8f713fd2b2eb9827bf3f425b6e16b4139d6b0860f', 'data_version': 'v1'}, 'dropped_by_groups': ['global_frequency_bias_ratio', 'global_high_variance_count', 'global_marker_390_variance', 'global_marker_575_variance', 'global_marker_804_variance', 'global_power_of_two_bias', 'global_regime_age', 'global_regime_change_detected', 'global_reseed_probability', 'global_residue_1000_entropy', 'global_residue_125_entropy', 'global_residue_8_entropy', 'global_suspicious_gap_percentage', 'global_temporal_stability', 'skip_entropy', 'skip_mean', 'skip_std', 'survivor_velocity', 'velocity_acceleration'], 'allow_target_columns_as_features': False, 'requested': {'exclude_features': None, 'include_groups': ['survivor_local'], 'exclude_groups': None, 'allow_target_columns_as_features': False}}
+2026-11-28 22:25:34,391 - ll3 - INFO - Loaded 40 survivors with 70 features
+2026-11-28 22:25:34,391 - ll3 - INFO - Feature schema hash: faf5dad0ee86137e
+2026-11-28 22:25:34,391 - ll3 - INFO - Signal quality: weak (confidence=0.40)
+2026-11-28 22:25:34,392 - ll3 - INFO - Data context fingerprint: 7ae9dbfc
+[PASS] LL3.include_alias_survivor_local kept 70 (want 70), dropped 19 (want 19)
+[PASS] LL3.refusals all four refused
+2026-11-28 22:25:34,405 - ll3 - INFO - Loading survivors with features...
+2026-11-28 22:25:34,424 - ll3 - INFO - [LL-3] feature selection: {'exclude_features': ['score', 'confidence', 'holdout_hits', 'holdout_quality'], 'include_groups': None, 'exclude_groups': ['per_seed_sieve'], 'manifest': {'path': '/mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/models/feature_manifest.json', 'sha256': 'b2fabc87eb629ab654a73fd8f713fd2b2eb9827bf3f425b6e16b4139d6b0860f', 'data_version': 'v2'}, 'dropped_by_groups': ['forward_matches', 'reverse_matches'], 'allow_target_columns_as_features': False, 'requested': {'exclude_features': None, 'include_groups': None, 'exclude_groups': ['per_seed_sieve'], 'allow_target_columns_as_features': False}}
+2026-11-28 22:25:34,424 - ll3 - INFO - Loaded 40 survivors with 89 features
+2026-11-28 22:25:34,424 - ll3 - INFO - Feature schema hash: 7733d30a913545ca
+2026-11-28 22:25:34,424 - ll3 - INFO - Signal quality: weak (confidence=0.40)
+2026-11-28 22:25:34,425 - ll3 - INFO - Data context fingerprint: 575c680a
+2026-11-28 22:25:34,425 - ll3 - INFO - Loading survivors with features...
+2026-11-28 22:25:34,444 - ll3 - INFO - Loaded 40 survivors with 91 features
+2026-11-28 22:25:34,444 - ll3 - INFO - Feature schema hash: 92bc58a65ea76724
+2026-11-28 22:25:34,444 - ll3 - INFO - Signal quality: weak (confidence=0.40)
+2026-11-28 22:25:34,444 - ll3 - INFO - Data context fingerprint: 575c680a
+[PASS] LL3.v2_data: default trains 91, dropping per_seed_sieve gives the v1 89 91 / 89
+[PASS] MUTANT LL3.default_drifts killed resolve-default gate fails
+2026-11-28 22:25:34,444 - ll3 - INFO - Loading survivors with features...
+2026-11-28 22:25:34,461 - ll3 - INFO - [LL-3] feature selection: {'exclude_features': ['score', 'confidence', 'holdout_hits', 'holdout_quality'], 'include_groups': ['npz_metadata', 'per_seed_sieve', 'seed_history'], 'exclude_groups': [], 'manifest': {'path': '/mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/models/feature_manifest.json', 'sha256': 'b2fabc87eb629ab654a73fd8f713fd2b2eb9827bf3f425b6e16b4139d6b0860f', 'data_version': 'v1'}, 'dropped_by_groups': ['batt_ac_decay_rate', 'batt_ac_lag_01', 'batt_ac_lag_02', 'batt_ac_lag_03', 'batt_ac_lag_04', 'batt_ac_lag_05', 'batt_ac_lag_06', 'batt_ac_lag_07', 'batt_ac_lag_08', 'batt_ac_lag_09', 'batt_ac_lag_10', 'batt_ac_sig_lag_count', 'batt_bf_hamming_mean', 'batt_bf_hamming_std', 'batt_bf_popcount_bias', 'batt_cs_max_excursion', 'batt_cs_mean_excursion', 'batt_cs_zero_crossings', 'batt_fft_diff_conc', 'batt_fft_diff_peak', 'batt_fft_peak_mag', 'batt_fft_secondary_peak', 'batt_fft_spectral_conc', 'global_frequency_bias_ratio', 'global_high_variance_count', 'global_marker_390_variance', 'global_marker_575_variance', 'global_marker_804_variance', 'global_power_of_two_bias', 'global_regime_age', 'global_regime_change_detected', 'global_reseed_probability', 'global_residue_1000_entropy', 'global_residue_125_entropy', 'global_residue_8_entropy', 'global_suspicious_gap_percentage', 'global_temporal_stability', 'skip_entropy', 'skip_mean', 'skip_std', 'survivor_velocity', 'velocity_acceleration'], 'allow_target_columns_as_features': False, 'requested': {'exclude_features': None, 'include_groups': ['survivor_local'], 'exclude_groups': None, 'allow_target_columns_as_features': False}}
+2026-11-28 22:25:34,462 - ll3 - INFO - Loaded 40 survivors with 47 features
+2026-11-28 22:25:34,462 - ll3 - INFO - Feature schema hash: 75c900f0624ffa2c
+2026-11-28 22:25:34,462 - ll3 - INFO - Signal quality: weak (confidence=0.40)
+2026-11-28 22:25:34,462 - ll3 - INFO - Data context fingerprint: 7ae9dbfc
+[PASS] MUTANT LL3.group_resolves_wrong killed calls=1: kept 47 (want 70), dropped 42 (want 19)
+[PASS] LL3.cli_refuses include_groups_blank rc 2; model dir absent; study db absent; [LL-3] REFUSED: --include-feature-groups was given an empty value ([]); omit the flag for the default; refused, nothing trained
+[PASS] LL3.cli_refuses exclude_groups_comma rc 2; model dir absent; study db absent; [LL-3] REFUSED: --exclude-feature-groups was given an empty value ([]); omit the flag for the default; refused, nothing trained
+[PASS] LL3.cli_refuses exclude_features_blank rc 2; model dir absent; study db absent; [LL-3] REFUSED: --exclude-features was given an empty value ([]); omit the flag for the default; refused, nothing trained
+[PASS] LL3.cli_refuses exclude_confidnce rc 2; model dir absent; study db absent; [LL-3] REFUSED: --exclude-features names not among the survivors file's features: ['confidnce']; refused, nothing trained
+[PASS] LL3.cli_refuses exclude_4_plus_confidnce rc 2; model dir absent; study db absent; [LL-3] REFUSED: --exclude-features names not among the survivors file's features: ['confidnce']; refused, nothing trained
+[PASS] LL3.cli_refuses exclude_all_91 rc 2; model dir absent; study db absent; [LL-3] REFUSED: --exclude-features ['actual_mean', 'actual_std', 'batt_ac_decay_rate', 'batt_ac_lag_01', 'batt_ac_lag_02', 'batt_ac_lag_03', 'batt_ac_lag_04', 'batt_ac_lag_05', 'ba
+[PASS] LL3.cli_refuses exclude_three_of_four rc 2; model dir absent; study db absent; [LL-3] REFUSED: --exclude-features ['score', 'confidence', 'holdout_hits'] omits the default exclusion(s) ['holdout_quality'], which would train as features; list them, or pass --a
+[PASS] LL3.cli_refuses exclude_all_91_and_4 rc 2; model dir absent; study db absent; [LL-3] REFUSED: --exclude-features leaves no feature to train on; refused, nothing trained
+[PASS] LL3.cli_refuses allow_flag_alone rc 2; model dir absent; study db absent; [LL-3] REFUSED: --allow-target-columns-as-features has no effect without --exclude-features; refused, nothing trained
+[PASS] LL3.cli_allow_target_columns: trains on score and confidence, flag and request in the sidecar rc 0; features 91; selection.requested {'exclude_features': ['holdout_hits', 'holdout_quality'], 'include_groups': None, 'exclude_groups': None, 'allow_target_columns_as_features': True}
+[PASS] MUTANT LL3.cli empty_value_accepted (c) killed under the mutant include_groups_blank: rc 0; model dir CREATED; study db absent;  7ae9dbfc
+2026-11-28 22:26:14,635 - __main__ - INFO -   Schema hash: 7733d30a913545ca
+2026-11-28 22:26:14,635 - __main__ - INFO - ==================================================
+[PASS] MUTANT LL3.cli unknown_name_accepted (a) killed under the mutant exclude_4_plus_confidnce: rc 0; model dir CREATED; study db absent;  7ae9dbfc
+2026-11-28 22:26:20,028 - __main__ - INFO -   Schema hash: 7733d30a913545ca
+2026-11-28 22:26:20,028 - __main__ - INFO - ==================================================
+[PASS] MUTANT LL3.cli default_exclusion_dropped (b) killed under the mutant exclude_three_of_four: rc 0; model dir CREATED; study db absent;  7ae9dbfc
+2026-11-28 22:26:25,432 - __main__ - INFO -   Schema hash: 7733d30a913545ca
+2026-11-28 22:26:25,432 - __main__ - INFO - ==================================================
+[PASS] MUTANT LL3.cli nothing_left_accepted (d) killed under the mutant exclude_all_91_and_4: rc 1; model dir absent; study db absent; site-packages/sklearn/utils/validation.py", line 1137, in check_array
+    raise ValueError(
+ValueError: Found array with 0 feature(s) (shape=(26, 0)) while a minimum of 1 is requir
+[PASS] MUTANT LL3.cli allow_alone_accepted killed under the mutant allow_flag_alone: rc 0; model dir CREATED; study db absent;  7ae9dbfc
+2026-11-28 22:26:35,099 - __main__ - INFO -   Schema hash: 7733d30a913545ca
+2026-11-28 22:26:35,099 - __main__ - INFO - ==================================================
+
+51/51 gates pass; mutants killed 15/15; wall 78.6 s; parent RSS 470.6 MB, child max 409.3 MB

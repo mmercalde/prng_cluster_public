@@ -305,6 +305,10 @@ def _s88_run_compare_models(args_dict):
         if m == "lightgbm":
             env["S88_FORCE_LGBM_CPU"] = "1"
 
+        # [item 4] step2_apply on: each child re-checks the rows and records the pin itself
+        if args_dict.get("step2_apply") == "on":
+            cmd.extend(["--step2-apply", "on", "--step2-config", str(args_dict.get("step2_config"))])
+
         # [W3] binding request: each child stages its own pair under diagnostics_outputs/<run id>/cmp-<family>/
         _w3_rid = args_dict.get("binding_run_id")
         if _w3_rid:
@@ -3273,6 +3277,42 @@ def _w3_publish_final(optimizer, model_type: str):
                              expect=_w3_acc)
 
 
+def _item4_row_stamp_check(mode, survivors_path):
+    """[item 4 fix B1] Step 5 refuses (exit 1, nothing written) rows that carry more than one
+    Step 2 config identity, a mix of stamped and unstamped rows, or, under step2_apply off,
+    any stamp (utils/step2_config.check_row_stamps). A file that does not read or parse
+    here is left to the code after it, so such a file fails exactly as before."""
+    from utils.step2_config import Step2ConfigError, check_row_stamps, iter_rows
+    try:
+        check_row_stamps(iter_rows(survivors_path), mode)
+    except Step2ConfigError as e:
+        print(f"ERROR: [item 4] Step 5 refused the scored rows (--step2-apply {mode}): {e}",
+              file=sys.stderr, flush=True)
+        sys.exit(1)
+    except Exception:                                         # noqa: BLE001
+        # a file that cannot be read or parsed here: under off today's loader reads (or fails
+        # on) it as before; under on _item4_step2_check reports it as before (N2 carried)
+        return
+
+
+def _item4_step2_check(config_path, survivors_path):
+    """[item 4] step2_apply on: load the Step 2 pin and require every scored row to carry
+    metadata.step2.config_sha256 equal to it. Returns the data_context record; on any
+    refusal prints the reason and exits 1 before any fitting (utils/step2_config.py)."""
+    from utils.step2_config import (Step2ConfigError, check_scored_rows, iter_rows,
+                                    load_pinned)
+    try:
+        pinned = load_pinned(config_path)
+        n = check_scored_rows(iter_rows(survivors_path), pinned.config_sha256)
+    except (Step2ConfigError, OSError, ValueError) as e:
+        print(f"ERROR: [item 4] Step 2 config refused (--step2-apply on): {e}",
+              file=sys.stderr, flush=True)
+        sys.exit(1)
+    print(f"[item 4] step2_apply on: {n} rows scored under Step 2 config "
+          f"{pinned.config_sha256} (pin digest {pinned.digest})", flush=True)
+    return pinned.step5_record()
+
+
 def main():
     parser = argparse.ArgumentParser(
         description='Anti-Overfit Meta-Prediction Optimizer v3.3'
@@ -3390,6 +3430,15 @@ def main():
                              "holdout_hits or holdout_quality (default off: refused); recorded in the sidecar")
     parser.add_argument('--allow-inline-nn-fallback', action='store_true',
                        help='If NN subprocess fails, fall back to inline trainer (default: OFF)')
+    # [item 4] Step 2 tuned settings reach Step 5 (owner 2026-11-28): off (default) = today.
+    # on = refuse, before any fitting, rows not all scored under the pinned Step 2 config,
+    # and record the config identity and its 11 values in data_context (hence the sidecar).
+    parser.add_argument('--step2-apply', choices=['off', 'on'], default='off',
+                        help="[item 4] off (default, today's behaviour) or on: check every row's "
+                             "metadata.step2.config_sha256 against the Step 2 pin and record it")
+    parser.add_argument('--step2-config', type=str, default='optimal_scorer_config.json',
+                        help="[item 4] the Step 2 config whose pin (<name>.pin.json) step2_apply on "
+                             "checks against (default: optimal_scorer_config.json)")
     
     args = parser.parse_args()
 
@@ -3398,6 +3447,16 @@ def main():
     if getattr(args, 'persistent_workers', False):
         print(f"ERROR: {S96B_OLD_PATH_DISABLED_REASON}", file=sys.stderr, flush=True)
         sys.exit(1)
+
+    # [item 4 fix B1] both modes, before any fitting: refuse rows with more than one Step 2
+    # config identity or a stamped/unstamped mix; under off, refuse any stamped row. Rows with
+    # no stamp (today's rows) pass silently under off, so off outputs are unchanged.
+    _item4_row_stamp_check(getattr(args, 'step2_apply', 'off'), args.survivors)
+
+    # [item 4] step2_apply on: refuse before any fitting (exit 1, as the guard above)
+    _step2_record = None
+    if getattr(args, 'step2_apply', 'off') == 'on':
+        _step2_record = _item4_step2_check(args.step2_config, args.survivors)
 
     # [W3] binding request: the report run id follows it when none was given (absent: nothing changes)
     import training_diagnostics as _td
@@ -3442,6 +3501,10 @@ def main():
             'binding_run_id': _td.w3_safe_id(getattr(args, 'binding_run_id', None)),  # [W3] None = off
 
             'binding_run_started_at': getattr(args, 'binding_run_started_at', None),
+
+            'step2_apply': getattr(args, 'step2_apply', 'off'),  # [item 4] off = no child flag
+
+            'step2_config': getattr(args, 'step2_config', None),
     
         })
     # Conditional CUDA initialization (Team Beta design invariant)
@@ -3504,6 +3567,11 @@ def main():
         print(f"[LL-3] REFUSED: {e}", file=sys.stderr, flush=True)
         sys.exit(2)
     
+    # [item 4] the sidecar's data_context carries the Step 2 config identity + 11 values
+    # (added after the fingerprint is computed, so fingerprint_hash is unchanged)
+    if _step2_record is not None:
+        optimizer.data_context['step2'] = _step2_record
+
     # Category B Phase 2.1: Thread CLI flags into optimizer (Team Beta Mod D)
     optimizer._cli_dropout = getattr(args, 'dropout', None)
     optimizer._cli_normalize = getattr(args, 'normalize_features', False)

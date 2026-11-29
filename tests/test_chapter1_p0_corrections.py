@@ -126,11 +126,127 @@ def _load_mutant_module(replacements, name):
     return mod
 
 
+# ---------------------------------------------------------------------------
+# synthetic dataset fixture (2026-11-29) — the harness never reads the real data
+# ---------------------------------------------------------------------------
+# Before this fixture the CLI runs passed the bare `daily3.json` with cwd=_ROOT,
+# and the metadata runs opened `daily3.json` relative to the caller's cwd. So the
+# result depended on the tree and on the fleet:
+#   * a fresh clone has no daily3.json and no daily3_current.json, so P0.5
+#     refused every dispatching run (DATASET_AUTHORITY_P0_5) and the metadata
+#     runs raised FileNotFoundError — 6/12;
+#   * the live tree resolved the REAL pointer and ran the P0.5 fleet preflight
+#     over ssh to every rig; one rig down -> refused -> 8/12, all rigs up ->
+#     the clean controls passed the gate and built the real coordinator -> 10/12.
+# Now every run uses a synthetic publication in a temp folder, built the way
+# tests/test_s172_phase6_p05_dataset_authority.py:make_publication and
+# tests/test_step0_trse_repair.py:make_pub build theirs, and accepted only if
+# the repo's own schema verifier (scripts/verify_dataset_publication.py) says
+# PASS and the production resolver resolves the alias through the pointer.
+#   * CLI runs: `--lottery-file <fixture>/daily3.json` (the alias, so the real
+#     pointer path of P0.5 is exercised), `--execution-set-nodes localhost`
+#     (the set is one local node: no ssh, no rig), and cwd = an empty temp
+#     folder with no distributed_config.json, so a run that gets past dispatch
+#     dies inside MultiGPUCoordinator(config_file="distributed_config.json")
+#     — after DISPATCH_MARKER and COORDINATOR_MARKER, before any sieve.
+#   * metadata runs: the resolved immutable version path, with cwd = a temp
+#     folder so train/holdout_history.json and prng_analysis.db land there.
+
+_FIXTURE = {}
+
+
+def _fixture():
+    """Build (once) and return the synthetic publication. Read-only afterwards."""
+    if _FIXTURE:
+        return _FIXTURE
+    import hashlib
+    import random
+    import datetime
+
+    root = tempfile.mkdtemp(prefix="ch1_p0_fixture_")
+    pub = os.path.join(root, "pub")
+    work = os.path.join(root, "work")
+    os.makedirs(pub)
+    os.makedirs(work)
+
+    rs = random.Random(20261129)
+    d0 = datetime.date(2001, 1, 1)
+    records = [{"date": (d0 + datetime.timedelta(days=i // 2)).isoformat(),
+                "session": "midday" if i % 2 == 0 else "evening",
+                "draw": rs.randrange(1000)} for i in range(200)]
+    body = json.dumps(records).encode("utf-8")
+    sha = hashlib.sha256(body).hexdigest()
+    filename = f"daily3-20261129T000000000000Z-{sha[:12]}.json"
+    version = os.path.join(pub, filename)
+    with open(version, "wb") as f:
+        f.write(body)
+    alias = os.path.join(pub, "daily3.json")
+    with open(alias, "wb") as f:          # byte-identical, as publish-in-place leaves it
+        f.write(body)
+    pointer = os.path.join(pub, "daily3_current.json")
+    with open(pointer, "w", encoding="utf-8") as f:
+        json.dump({
+            "manifest_schema_version": 1,
+            "version_id": filename[:-len(".json")],
+            "filename": filename,
+            "sha256": sha,
+            "size_bytes": len(body),
+            "record_count": len(records),
+            "first_draw": {"date": records[0]["date"], "session": records[0]["session"]},
+            "last_draw": {"date": records[-1]["date"], "session": records[-1]["session"]},
+            "published_utc": "2026-11-29T00:00:00.000000Z",
+            "dataset_lineage_id": "daily3-ch1p0-fixture-L001",
+            "predecessor_sha256": None,
+            "notes": {"fixture": "synthetic draws for test_chapter1_p0_corrections.py; "
+                                 "not real data"},
+        }, f, indent=2)
+
+    # ACCEPTANCE 1 — the repo's own publication verifier (schema v1) says PASS
+    vpath = os.path.join(_ROOT, "scripts", "verify_dataset_publication.py")
+    spec = importlib.util.spec_from_file_location("_ch1p0_verify_pub", vpath)
+    vmod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(vmod)
+    state, rep = vmod.verify(pointer, alias, quiet=True)
+    if state != "PASS":
+        raise AssertionError(
+            f"synthetic publication rejected by {os.path.relpath(vpath, _ROOT)}: "
+            f"{state} {[r[:2] for r in rep.failed]}")
+
+    # ACCEPTANCE 2 — the production resolver resolves the alias THROUGH the pointer
+    from miner import dataset_authority as _da
+    frozen = _da.resolve_dataset_path(alias)
+    if frozen.resolution_source != "pointer" or frozen.path != version \
+            or frozen.sha256 != sha:
+        raise AssertionError(
+            f"resolver did not resolve the fixture alias through its pointer: "
+            f"{frozen.describe()} (source={frozen.resolution_source})")
+
+    # the empty run folder must stay empty of a coordinator config, or a run
+    # that passes dispatch would construct a real coordinator
+    if os.path.exists(os.path.join(work, "distributed_config.json")):
+        raise AssertionError("fixture work folder holds a distributed_config.json")
+
+    _FIXTURE.update(root=root, pub=pub, work=work, alias=alias, version=version,
+                    pointer=pointer, sha256=sha)
+    return _FIXTURE
+
+
+def _cli_dataset_args():
+    """The dataset + execution-set arguments every CLI run in this harness gets."""
+    fx = _fixture()
+    return ["--lottery-file", fx["alias"], "--execution-set-nodes", "localhost"]
+
+
 def _run_cli(script, args, timeout=120):
-    """Run a window_optimizer script and return (rc, stdout, stderr)."""
+    """Run a window_optimizer script and return (rc, stdout, stderr).
+
+    cwd is the fixture's empty work folder (see the fixture note above); no GPU.
+    """
+    fx = _fixture()
     env = dict(os.environ)
     env["PYTHONPATH"] = _ROOT + os.pathsep + env.get("PYTHONPATH", "")
-    proc = subprocess.run([sys.executable, script] + args, cwd=_ROOT, env=env,
+    env["CUDA_VISIBLE_DEVICES"] = ""
+    proc = subprocess.run([sys.executable, script] + args, cwd=fx["work"], env=env,
                           capture_output=True, text=True, timeout=timeout)
     return proc.returncode, proc.stdout, proc.stderr
 
@@ -138,9 +254,23 @@ def _run_cli(script, args, timeout=120):
 # A sentinel that makes the CLI dispatch observable without building a
 # coordinator: --strategy bayesian would otherwise spin 26 GPUs. We instead
 # assert the run got PAST argument validation by observing that it reached the
-# coordinator-construction banner, then killed itself on a bogus config path.
+# coordinator-construction banner, then killed itself on a bogus config path
+# (the fixture work folder has no distributed_config.json).
 DISPATCH_MARKER = "BAYESIAN WINDOW OPTIMIZATION WITH REAL SIEVES"
 COORDINATOR_MARKER = "Initializing 26-GPU coordinator"
+
+
+def _assert_dispatched_on_fixture(rc, blob, what):
+    """A run that reached dispatch did so on the FIXTURE, and stopped at the
+    coordinator. Additive evidence only; each caller keeps its own assertions."""
+    fx = _fixture()
+    assert f"at {fx['version']}" in blob, \
+        (f"{what}: P0.5 did not freeze the synthetic fixture version "
+         f"{fx['version']}:\n" + blob[-800:])
+    assert COORDINATOR_MARKER in blob and rc != 0, \
+        (f"{what}: the run did not stop at coordinator construction (rc={rc}); "
+         f"it must die on the absent distributed_config.json, before any sieve:\n"
+         + blob[-800:])
 
 
 # ===========================================================================
@@ -156,8 +286,8 @@ def gate_flag_failclosed():
                         ("--reverse-threshold", "0.0"),   # 0.0 must also abort
                         ("--forward-threshold", "0.31")):
         rc, out, err = _run_cli(WO_PATH,
-                                ["--strategy", "bayesian", "--lottery-file",
-                                 "daily3.json", flag, value])
+                                ["--strategy", "bayesian"] + _cli_dataset_args()
+                                + [flag, value])
         blob = out + err
         assert rc != 0, f"{flag} {value} exited 0 — the silent no-op is back"
         assert "WINDOW_OPTIMIZER_THRESHOLD_OVERRIDE_UNWIRED" in blob, \
@@ -171,9 +301,8 @@ def gate_flag_failclosed():
 
     # CLEAN CONTROL — flag absent: the same invocation must NOT produce the
     # diagnostic and must proceed into run_bayesian_optimization.
-    rc, out, err = _run_cli(WO_PATH, ["--strategy", "bayesian",
-                                      "--lottery-file", "daily3.json",
-                                      "--trials", "1"], timeout=180)
+    rc, out, err = _run_cli(WO_PATH, ["--strategy", "bayesian"]
+                            + _cli_dataset_args() + ["--trials", "1"], timeout=180)
     blob = out + err
     assert "WINDOW_OPTIMIZER_THRESHOLD_OVERRIDE_UNWIRED" not in blob, \
         "clean control: the gate fires when no override flag was passed"
@@ -181,6 +310,7 @@ def gate_flag_failclosed():
         ("clean control: flag-absent run never reached run_bayesian_optimization, "
          "so the gate's 'before coordinator' assertion proves nothing:\n"
          + blob[-800:])
+    _assert_dispatched_on_fixture(rc, blob, "G-FLAG clean control")
 
 
 def mutant_flag_silent_noop():
@@ -189,15 +319,15 @@ def mutant_flag_silent_noop():
         "    if _unwired_flags:\n        parser.error(",
         "    if False:\n        parser.error(",
     )])
-    rc, out, err = _run_cli(mutant, ["--strategy", "bayesian", "--lottery-file",
-                                     "daily3.json", "--forward-threshold", "0.6"],
-                            timeout=180)
+    rc, out, err = _run_cli(mutant, ["--strategy", "bayesian"] + _cli_dataset_args()
+                            + ["--forward-threshold", "0.6"], timeout=180)
     blob = out + err
     assert "WINDOW_OPTIMIZER_THRESHOLD_OVERRIDE_UNWIRED" not in blob, \
         "mutant still emitted the diagnostic — the mutation did not take"
     assert DISPATCH_MARKER in blob, \
         ("mutant did not reach run_bayesian_optimization, so it does not "
-         "reproduce the silent no-op the gate detects")
+         "reproduce the silent no-op the gate detects:\n" + blob[-800:])
+    _assert_dispatched_on_fixture(rc, blob, "M1 mutant")
 
 
 # ===========================================================================
@@ -244,8 +374,8 @@ def gate_strategy_failclosed():
 
     # CLI: the three broken strategies abort before the coordinator
     for broken in ("random", "grid", "evolutionary"):
-        rc, out, err = _run_cli(WO_PATH, ["--strategy", broken,
-                                          "--lottery-file", "daily3.json"])
+        rc, out, err = _run_cli(WO_PATH, ["--strategy", broken]
+                                + _cli_dataset_args())
         blob = out + err
         assert rc != 0, f"--strategy {broken} exited 0"
         assert "WINDOW_OPTIMIZER_STRATEGY_UNSUPPORTED" in blob, \
@@ -266,13 +396,14 @@ def gate_strategy_failclosed():
         raise AssertionError("unknown strategy name did not fail closed")
 
     # CLEAN CONTROL — bayesian still runs
-    rc, out, err = _run_cli(WO_PATH, ["--strategy", "bayesian", "--lottery-file",
-                                      "daily3.json", "--trials", "1"], timeout=180)
+    rc, out, err = _run_cli(WO_PATH, ["--strategy", "bayesian"] + _cli_dataset_args()
+                            + ["--trials", "1"], timeout=180)
     blob = out + err
     assert "WINDOW_OPTIMIZER_STRATEGY_UNSUPPORTED" not in blob, \
         "clean control: bayesian was gated"
     assert DISPATCH_MARKER in blob, \
         "clean control: bayesian did not reach run_bayesian_optimization:\n" + blob[-800:]
+    _assert_dispatched_on_fixture(rc, blob, "G-STRATEGY clean control")
 
 
 def mutant_strategy_random_permitted():
@@ -281,13 +412,14 @@ def mutant_strategy_random_permitted():
         "        try:\n            require_supported_strategy(args.strategy)",
         "        try:\n            pass",
     )])
-    rc, out, err = _run_cli(mutant, ["--strategy", "random", "--lottery-file",
-                                     "daily3.json", "--trials", "1"], timeout=180)
+    rc, out, err = _run_cli(mutant, ["--strategy", "random"] + _cli_dataset_args()
+                            + ["--trials", "1"], timeout=180)
     blob = out + err
     assert "WINDOW_OPTIMIZER_STRATEGY_UNSUPPORTED" not in blob, \
         "mutant still gated random — the mutation did not take"
     assert DISPATCH_MARKER in blob, \
-        "mutant did not reach dispatch, so it does not reproduce the defect"
+        "mutant did not reach dispatch, so it does not reproduce the defect:\n" + blob[-800:]
+    _assert_dispatched_on_fixture(rc, blob, "M2 mutant")
 
 
 # ===========================================================================
@@ -421,18 +553,40 @@ def _run_metadata_block(module, best_config, out_path):
     # split files are saved and restored byte-for-byte.
     absent_trse = os.path.join(tempfile.mkdtemp(prefix="ch1_p0_notrse_"),
                                "no_such_trse_context.json")
+    #
+    # [fixture 2026-11-29] The dataset is the synthetic fixture's immutable
+    # version (what P0.5 dispatches after resolving the alias), never a
+    # cwd-relative daily3.json; and the call runs with cwd = a fresh temp folder,
+    # so the cwd-relative writes (train/holdout_history.json, the coverage row
+    # in prng_analysis.db) land there and not in whatever folder launched the
+    # harness. The repo-root save/restore below is kept as a second guard.
+    fx = _fixture()
+    run_cwd = tempfile.mkdtemp(prefix="ch1_p0_metacwd_")
     split_files = ("train_history.json", "holdout_history.json")
     saved_bytes = {}
     for name in split_files:
         p = os.path.join(_ROOT, name)
         saved_bytes[name] = open(p, "rb").read() if os.path.exists(p) else None
+    prev_cwd = os.getcwd()
     try:
+        os.chdir(run_cwd)
         module.run_bayesian_optimization(
-            lottery_file="daily3.json", trials=1, output_config=out_path,
+            lottery_file=fx["version"], trials=1, output_config=out_path,
             seed_count=1000, prng_type="java_lcg",
             trse_context_file=absent_trse,
         )
+        # EVIDENCE the live function ran to its end on the fixture: the 80/20
+        # split of the fixture's records was written in the temp cwd.
+        n = json.load(open(fx["version"], "r", encoding="utf-8"))
+        with open(os.path.join(run_cwd, "train_history.json"), "r") as f:
+            n_train = len(json.load(f))
+        with open(os.path.join(run_cwd, "holdout_history.json"), "r") as f:
+            n_hold = len(json.load(f))
+        _sp = module.step1_holdout_split_point(len(n))
+        assert (n_train, n_hold) == (_sp, len(n) - _sp), \
+            f"split did not come from the fixture: {n_train}/{n_hold} of {len(n)}"
     finally:
+        os.chdir(prev_cwd)
         module.MultiGPUCoordinator = saved_coord
         WOIF.add_window_optimizer_to_coordinator = saved_add
         for name, blob in saved_bytes.items():

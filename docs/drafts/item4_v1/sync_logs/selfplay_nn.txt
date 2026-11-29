@@ -1,0 +1,107 @@
+self-test dir: /mnt/scratch/tfm_worktrees/sub/20261128-194801-s12c_item4sync_r2/data/selfplay_nn_v2_tests/run_20261128_203449  root=/mnt/scratch/tfm_worktrees/sub/20261128-194801-s12c_item4sync_r2  parallel=2
+GATE_PASS G-NN-VERIFY-SCALER                                                                                                                              14.2s
+GATE_PASS G-NN-ARM-RECORD                                                                                                                                  8.7s
+GATE_PASS G-MASK-PARSE                                                                                                                                     2.4s
+GATE_PASS G-SAFE-ID                                                                                                                                        2.4s
+GATE_PASS G-NAMED-CARD                                                                                                                                    18.9s
+GATE_PASS G-CUDA-CACHE                                                                                                                                     2.4s
+GATE_PASS G-FOLD-CLEANUP                                                                                                                                  24.6s
+GATE_PASS G-NO-WINNER                                                                                                                                      4.7s
+GATE_PASS G-NO-WINNER-ALL                                                                                                                                  5.0s
+GATE_PASS G-INPUT-FAIL                                                                                                                                    10.2s
+GATE_PASS G-TRAINER-UNAVAIL                                                                                                                                3.1s
+GATE_PASS G-RECORD-PATH                                                                                                                                   10.9s
+GATE_PASS G-EPISODE-RAISE                                                                                                                                 23.7s
+GATE_PASS G-TELEMETRY-DOWN                                                                                                                                 4.9s
+GATE_PASS G-INTERRUPT                                                                                                                                     18.1s
+GATE_PASS G-EMIT-FLAG                                                                                                                                     18.3s
+GATE_PASS G-SIGINT-RECORD                                                                                                                                 31.3s
+GATE_PASS G-SIGINT-SNAPSHOT                                                                                                                               18.0s
+GATE_PASS G-SIGINT-EMIT                                                                                                                                   33.5s
+GATE_PASS G-SIGINT-LOGWRITE                                                                                                                               33.4s
+GATE_PASS G-SIGINT-STALE                                                                                                                                  29.2s
+GATE_PASS G-SIGINT-COUNTERS                                                                                                                               31.2s
+GATE_PASS G-CONFIG-FAIL                                                                                                                                    7.0s
+GATE_PASS G-CONFIG-NAMES                                                                                                                                  13.6s
+GATE_PASS G-DEFAULT                                                                                                                                        9.8s
+GATE_PASS G-TREE-IDENTITY                                                                                                                                  5.9s
+GATE_PASS G-XY-DEFAULT                                                                                                                                     2.4s
+GATE_PASS G-XY-STEP5                                                                                                                                       2.4s
+GATE_PASS G-TST-DEFAULT                                                                                                                                   21.2s
+GATE_PASS G-STEP6-SAME                                                                                                                                    31.2s
+GATE_PASS G-NO-SIDE-WRITES                                                                                                                                17.6s
+GATE_PASS G-NN-NORM                                                                                                                                       27.0s
+GATE_PASS G-NN-VERIFY                                                                                                                                     17.1s
+GATE_PASS G-NN-VERIFY-NEG                                                                                                                                 29.8s
+GATE_PASS G-NN-R2-EDGE                                                                                                                                    14.2s
+GATE_PASS G-ORIG-SCALE                                                                                                                                    14.7s
+GATE_PASS G-ZERO-SCALE                                                                                                                                    26.8s
+GATE_PASS G-ISOLATION                                                                                                                                     16.5s
+GATE_PASS G-SELECTABLE                                                                                                                                    17.6s
+GATE_PASS G-SCALE-CONST                                                                                                                                    3.2s
+GATE_PASS G-SCALE-IDENT                                                                                                                                    4.6s
+GATE_PASS G-SCALE-VERIFY                                                                                                                                  14.9s
+GATE_PASS G-SCALE-LEGACY                                                                                                                                  22.5s
+GATE_PASS G-DEVICE-NN                                                                                                                                     19.2s
+GATE_PASS G-SIG                                                                                                                                           14.3s
+GATE_PASS G-PATHS                                                                                                                                         56.9s
+KILLED                                   M-IDENTITY-HEAD        G-TREE-IDENTITY   credited TREE-REF-PIN       failed_at=TREE-REF-PIN applied=True ran=True origin=False 0.1s
+KILLED                                   M-TREE-LR              G-TREE-IDENTITY   credited TREE-IDENT         failed_at=TREE-IDENT applied=True ran=True origin=True 2.8s
+KILLED                                   M-DEFAULT-NN           G-DEFAULT         credited DEF-TRAINER        failed_at=DEF-TRAINER applied=True ran=True origin=True 2.9s
+KILLED                                   M-DEFAULT-CONFIG       G-DEFAULT         credited DEF-CONFIG         failed_at=DEF-CONFIG applied=True ran=True origin=None 2.7s
+KILLED                                   M-NJOBS-CAP-ON         G-DEFAULT         credited DEF-NJOBS          failed_at=DEF-NJOBS applied=True ran=True origin=None 2.7s
+KILLED                                   M-XY-DEFAULT-FLIP      G-XY-DEFAULT      credited XY-DEFAULT         failed_at=XY-DEFAULT applied=True ran=True origin=None 2.9s
+KILLED                                   M-TST-DEFAULT-FLIP     G-TST-DEFAULT     credited TST-DIRECT         failed_at=TST-DIRECT applied=True ran=True origin=None 5.2s
+KILLED                                   M-NO-XGUARD-LEGACY     G-TST-DEFAULT     credited TST-DIRECT         failed_at=TST-DIRECT applied=True ran=True origin=True 4.9s
+KILLED                                   M-NO-YNORM             G-TST-DEFAULT     credited TST-DIRECT         failed_at=TST-DIRECT applied=True ran=True origin=True 5.2s
+KILLED                                   M-NO-YNORM             G-NN-NORM         credited NORM-SCALE         failed_at=NORM-SCALE applied=True ran=True origin=True 16.5s
+KILLED                                   M-NO-INVERSE-TST       G-TST-DEFAULT     credited TST-DIRECT         failed_at=TST-DIRECT applied=True ran=True origin=True 5.1s
+KILLED                                   M-NO-INVERSE-TST       G-ORIG-SCALE      credited ORIG-RECOMPUTE     failed_at=ORIG-RECOMPUTE applied=True ran=True origin=True 16.4s
+KILLED                                   M-NO-YGUARD            G-TST-DEFAULT     credited TST-DIRECT         failed_at=TST-DIRECT applied=True ran=True origin=True 5.8s
+KILLED                                   M-NO-YGUARD            G-ZERO-SCALE      credited ZERO-YGUARD        failed_at=ZERO-YGUARD applied=True ran=True origin=True 20.7s
+KILLED                                   M-NO-INVERSE-WRAPPER   G-STEP6-SAME      credited S6-GOOD            failed_at=S6-GOOD applied=True ran=True origin=True 21.8s
+KILLED                                   M-NO-INVERSE-WRAPPER   G-ORIG-SCALE      credited ORIG-MAGNITUDE     failed_at=ORIG-MAGNITUDE applied=True ran=True origin=True 16.1s
+KILLED                                   M-PARENT-TORCH         G-ISOLATION       credited ISO-NO-TORCH       failed_at=ISO-NO-TORCH applied=True ran=True origin=True 21.7s
+KILLED                                   M-GUARD                G-SELECTABLE      credited SEL-RC             failed_at=SEL-RC applied=True ran=True origin=True 2.5s
+KILLED                                   M-RF-ALLOWED           G-SELECTABLE      credited SEL-RF             failed_at=SEL-RF applied=True ran=True origin=True 2.3s
+KILLED                                   M-NO-CLAMP-ZERO        G-NN-VERIFY-NEG   credited VNEG-CLAMP         failed_at=VNEG-CLAMP applied=True ran=True origin=True 31.7s
+KILLED                                   M-DIAG-ON              G-NO-SIDE-WRITES  credited NSW-NO-DIAG        failed_at=NSW-NO-DIAG applied=True ran=True origin=True 17.9s
+KILLED                                   M-NN-CPU-WITH-CARD     G-DEVICE-NN       credited DEVN-CPU-REFUSE    failed_at=DEVN-CPU-REFUSE applied=True ran=True origin=True 19.3s
+KILLED                                   M-MASK-OVERWRITE       G-DEVICE-NN       credited DEVN-NO-OVERWRITE  failed_at=DEVN-NO-OVERWRITE applied=True ran=True origin=None 2.4s
+KILLED                                   M-FIXED-PATH           G-PATHS           credited PATHS-ROOT         failed_at=PATHS-ROOT applied=True ran=True origin=True 30.8s
+KILLED                                   M-WORKER-NO-SCALER     G-NN-VERIFY       credited VFY-SUCCESS        failed_at=VFY-SUCCESS applied=True ran=True origin=True 6.4s
+KILLED                                   M-SCALER-TRAINVAL      G-NN-VERIFY-SCALER credited VSC-CATCH          failed_at=VSC-CATCH applied=True ran=True origin=True 6.3s
+KILLED                                   M-SCALER-SHIFT         G-NN-VERIFY-SCALER credited VSC-CATCH          failed_at=VSC-CATCH applied=True ran=True origin=True 6.3s
+KILLED                                   M-SCALER-OFF           G-NN-VERIFY-SCALER credited VSC-CATCH          failed_at=VSC-CATCH applied=True ran=True origin=True 6.4s
+KILLED                                   M-DEFAULT-EXTRA-KEY    G-DEFAULT         credited DEF-KEYS           failed_at=DEF-KEYS applied=True ran=True origin=True 9.5s
+KILLED                                   M-ARM-COMPLETE         G-NN-ARM-RECORD   credited ARM-RECORD         failed_at=ARM-RECORD applied=True ran=True origin=True 8.8s
+KILLED                                   M-MASK-NAIVE           G-MASK-PARSE      credited MASK-PARSE         failed_at=MASK-PARSE applied=True ran=True origin=None 2.4s
+KILLED                                   M-SAFE-ID-OFF          G-SAFE-ID         credited SAFE-ID            failed_at=SAFE-ID applied=True ran=True origin=None 2.3s
+KILLED                                   M-NAMED-CARD-OFF       G-NAMED-CARD      credited NAMED-FAIL         failed_at=NAMED-FAIL applied=True ran=True origin=True 14.2s
+KILLED                                   M-FOLDS-LEFT           G-FOLD-CLEANUP    credited F7-NO-EMPTY-FOLDS  failed_at=F7-NO-EMPTY-FOLDS applied=True ran=True origin=True 24.4s
+KILLED                                   M-CUDA-CACHE-OFF       G-CUDA-CACHE      credited CACHE-IN-FOLD      failed_at=CACHE-IN-FOLD applied=True ran=True origin=True 2.4s
+KILLED                                   M-KEEP-FAILED-ON       G-FOLD-CLEANUP    credited F7-FAILED-CLEAN    failed_at=F7-FAILED-CLEAN applied=True ran=True origin=None 2.4s
+KILLED                                   M-NO-WINNER-STATUS     G-NO-WINNER       credited NOWIN-EPISODE      failed_at=NOWIN-EPISODE applied=True ran=True origin=True 4.6s
+KILLED                                   M-NO-WINNER-STATUS     G-NO-WINNER-ALL   credited NOWALL-EPISODE     failed_at=NOWALL-EPISODE applied=True ran=True origin=True 4.6s
+KILLED                                   M-INPUT-FAIL-CODE      G-INPUT-FAIL      credited INFAIL-EPISODE     failed_at=INFAIL-EPISODE applied=True ran=True origin=True 4.6s
+KILLED                                   M-TRAINER-UNAVAIL-CODE G-TRAINER-UNAVAIL credited TRUN-EPISODE       failed_at=TRUN-EPISODE applied=True ran=True origin=True 2.5s
+KILLED                                   M-ERROR-EMITS          G-INPUT-FAIL      credited INFAIL-DEFAULT-NO-CAND failed_at=INFAIL-DEFAULT-NO-CAND applied=True ran=True origin=True 9.2s
+KILLED                                   M-MOCK-EMITS           G-TRAINER-UNAVAIL credited TRUN-DEFAULT-NO-CAND failed_at=TRUN-DEFAULT-NO-CAND applied=True ran=True origin=True 2.6s
+KILLED                                   M-NO-WINNER-EMITS      G-NO-WINNER       credited NOWIN-NO-CAND      failed_at=NOWIN-NO-CAND applied=True ran=True origin=True 4.7s
+KILLED                                   M-RECPATH-OPEN         G-RECORD-PATH     credited RECPATH-ESCAPE     failed_at=RECPATH-ESCAPE applied=True ran=True origin=True 2.6s
+KILLED                                   M-CONFIG-FAIL-CODE     G-CONFIG-FAIL     credited CFGFAIL-EPISODE    failed_at=CFGFAIL-EPISODE applied=True ran=True origin=True 4.6s
+KILLED                                   M-CONFIG-FAIL-RAISE    G-CONFIG-FAIL     credited CFGFAIL-EPISODE    failed_at=CFGFAIL-EPISODE applied=True ran=True origin=True 4.6s
+KILLED                                   M-CONFIG-FAIL-DEFAULT  G-CONFIG-FAIL     credited CFGFAIL-DEFAULT-SAME failed_at=CFGFAIL-DEFAULT-SAME applied=True ran=True origin=True 7.0s
+KILLED                                   M-CONFIG-NAMES-OFF     G-CONFIG-NAMES    credited CFGNAMES-BEFORE    failed_at=CFGNAMES-BEFORE applied=True ran=True origin=True 2.5s
+KILLED                                   M-H4-OFF               G-EPISODE-RAISE   credited EPRAISE-EPISODE    failed_at=EPRAISE-EPISODE applied=True ran=True origin=True 4.6s
+KILLED                                   M-H4-DOUBLE            G-EPISODE-RAISE   credited EPRAISE-ONCE       failed_at=EPRAISE-ONCE applied=True ran=True origin=True 21.1s
+KILLED                                   M-H5-RECORD-AFTER-TELE G-TELEMETRY-DOWN  credited TELEDOWN-RECORD    failed_at=TELEDOWN-RECORD applied=True ran=True origin=True 4.3s
+KILLED                                   M-H5-NO-BASEEXC        G-INTERRUPT       credited INTERRUPT-EPISODES failed_at=INTERRUPT-EPISODES applied=True ran=True origin=False 16.5s
+KILLED                                   M-H6-NO-INTERRUPT-RECORD G-SIGINT-RECORD   credited SIGREC-EPISODES    failed_at=SIGREC-EPISODES applied=True ran=True origin=False 28.7s
+KILLED                                   M-H6-NO-EVENT-GUARD    G-SIGINT-SNAPSHOT credited SIGSNAP-ONE-EVENT  failed_at=SIGSNAP-ONE-EVENT applied=True ran=True origin=False 16.5s
+KILLED                                   M-H6-NO-FLAG-SYNC      G-SIGINT-EMIT     credited SIGEMIT-SYNC       failed_at=SIGEMIT-SYNC applied=True ran=True origin=False 31.2s
+KILLED                                   M-H5-NO-EARLY-FLAG     G-EMIT-FLAG       credited EMITFLAG-FLAG      failed_at=EMITFLAG-FLAG applied=True ran=True origin=True 16.9s
+KILLED                                   M-H7-STARTED-TRUSTED   G-SIGINT-LOGWRITE credited SIGLOG-ONE-EVENT   failed_at=SIGLOG-ONE-EVENT applied=True ran=True origin=True 31.8s
+KILLED                                   M-H7-STALE-APPEND      G-SIGINT-STALE    credited STALE-ONCE         failed_at=STALE-ONCE applied=True ran=True origin=False 29.2s
+KILLED                                   M-H7-COUNT-ALWAYS      G-SIGINT-COUNTERS credited CNT-TRAINED        failed_at=CNT-TRAINED applied=True ran=True origin=True 33.7s
+RESULT gates 46 passed, 0 failed, 0 skipped of 46 (skipped: none); mutants 59 killed, 0 not killed, 0 skipped of 59; wall 746s; summary /mnt/scratch/tfm_worktrees/sub/20261128-194801-s12c_item4sync_r2/data/selfplay_nn_v2_tests/run_20261128_203449/summary.json

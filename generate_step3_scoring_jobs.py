@@ -155,7 +155,8 @@ def generate_jobs(
     remote_base_path: str = '/home/michael/distributed_prng_analysis',
     timeout: int = 7200,
     forward_survivors_file: Optional[str] = None,
-    reverse_survivors_file: Optional[str] = None
+    reverse_survivors_file: Optional[str] = None,
+    scorer_config_json: Optional[str] = None
 ) -> List[Dict[str, Any]]:
     """
     Generate job specifications for distributed full scoring.
@@ -171,6 +172,9 @@ def generate_jobs(
         timeout: Job timeout in seconds
         forward_survivors_file: Optional path to forward survivors
         reverse_survivors_file: Optional path to reverse survivors
+        scorer_config_json: item 4 (step2_apply on only): the checked Step 2 delivery
+            (utils.step2_config.PinnedConfig.delivery_json), passed to every job as
+            --scorer-config-json. None (the default, step2_apply off) adds nothing.
     
     Returns:
         List of job specifications for coordinator
@@ -255,6 +259,11 @@ def generate_jobs(
         if reverse_survivors_file:
             args.extend(["--reverse-survivors",
                         f"{remote_base_path}/{Path(reverse_survivors_file).name}"])
+
+        # [item 4] step2_apply on: one checked JSON argument (the seven scorer settings +
+        # config_sha256). Off adds nothing, so today's jobs are unchanged.
+        if scorer_config_json is not None:
+            args.extend(["--scorer-config-json", scorer_config_json])
         
         # Create job specification
         job = {
@@ -324,6 +333,11 @@ Example:
                        help='Reverse sieve survivors for dual-sieve scoring')
     parser.add_argument('--holdout-history', default='holdout_history.json',
                        help='Holdout history for computing holdout_hits y-label')
+    # [item 4] Step 2 tuned scorer settings reach Step 3 (owner 2026-11-28). off (default) =
+    # today's jobs byte for byte. on = refuse a Step 2 config not pinned to --survivors
+    # (utils/step2_config.py) and give every job the seven scorer settings.
+    parser.add_argument('--step2-apply', choices=['off', 'on'], default='off',
+                       help="Step 2 scorer settings: off (default, today's behaviour) or on")
     
     args = parser.parse_args()
     
@@ -349,6 +363,25 @@ Example:
         print(f"ERROR: Training history file not found: {args.train_history}")
         sys.exit(1)
     
+    # [item 4] step2_apply on: check the pin before any chunk is written; refuse, never
+    # fall back to defaults.
+    scorer_config_json = None
+    if args.step2_apply == 'on':
+        from utils.step2_config import Step2ConfigError, load_pinned
+        if not args.config:
+            print("ERROR: --step2-apply on needs --config (the Step 2 config)")
+            sys.exit(1)
+        try:
+            pinned = load_pinned(args.config, expect_npz=args.survivors)
+        except Step2ConfigError as e:
+            print(f"ERROR: Step 2 config refused (--step2-apply on): {e}")
+            sys.exit(1)
+        scorer_config_json = pinned.delivery_json()
+        print(f"  Step 2 config pinned: config_sha256 {pinned.config_sha256} "
+              f"(study {pinned.pin.get('study_name')}, trial {pinned.pin.get('best_trial_number')}; "
+              f"search space matches current: {pinned.search_space_matches_current}); "
+              f"delivering 7 scorer settings to every job")
+
     if args.config and not os.path.exists(args.config):
         print(f"WARNING: Config file not found: {args.config} - using defaults")
         args.config = None
@@ -382,7 +415,8 @@ Example:
             remote_base_path=args.remote_base_path,
             timeout=args.timeout,
             forward_survivors_file=args.forward_survivors,
-            reverse_survivors_file=args.reverse_survivors
+            reverse_survivors_file=args.reverse_survivors,
+            **({'scorer_config_json': scorer_config_json} if scorer_config_json is not None else {})
         )
     except Exception as e:
         print(f"ERROR: Failed to generate jobs: {e}")

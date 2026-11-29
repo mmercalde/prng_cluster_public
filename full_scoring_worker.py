@@ -322,6 +322,7 @@ def score_survivors(
     holdout_history: Optional[List[int]] = None,  # v2.0: For computing holdout_hits (y-label)
     per_seed_sieve_features: str = 'off',  # [LL-2] 'off' = unchanged | 'on'
     fallback_metadata_merge: str = 'legacy6',  # [LL-2] 'legacy6' = unchanged | 'shared'
+    scorer_config: Optional[Dict[str, Any]] = None,  # [item 4] None = today (default scorer)
 ) -> List[Dict[str, Any]]:
     """
     Score all seeds with full 50-feature extraction.
@@ -355,8 +356,18 @@ def score_survivors(
         logger.info(f"[LL-2] fallback_metadata_merge={fallback_metadata_merge}")
     
     # Initialize scorer
-    scorer = scorer_class(prng_type=prng_type, mod=mod)
-    logger.info(f"Initialized SurvivorScorer with prng_type={prng_type}, mod={mod}")
+    if scorer_config is None:
+        scorer = scorer_class(prng_type=prng_type, mod=mod)
+        logger.info(f"Initialized SurvivorScorer with prng_type={prng_type}, mod={mod}")
+        label_scorer = scorer
+    else:
+        # [item 4] step2_apply on: the training features use Step 2's seven settings; the
+        # label (holdout_features, holdout_quality) keeps a default-settings scorer, so it is
+        # exactly today's label (W1, the label recipe, is open and not touched here).
+        scorer = scorer_class(prng_type=prng_type, mod=mod, config_dict=dict(scorer_config))
+        label_scorer = scorer_class(prng_type=prng_type, mod=mod)
+        logger.info(f"Initialized SurvivorScorer with prng_type={prng_type}, mod={mod}, "
+                    f"Step 2 settings {scorer_config}; label scorer: default settings")
     
     # Initialize GlobalStateTracker for global features (14 features)
     global_tracker = GlobalStateTracker(train_history, {"mod": mod})
@@ -426,7 +437,7 @@ def score_survivors(
                     meta = survivor_metadata.get(seed, {}) if survivor_metadata else {}
                     skip_val = get_survivor_skip(meta)
                     holdout_feats = _s111_extract_features_with_optional_skip(
-                        scorer,
+                        label_scorer,
                         seed=seed,
                         lottery_history=holdout_history,
                         skip_val=skip_val,
@@ -484,7 +495,7 @@ def score_survivors(
                         meta = survivor_metadata.get(seed, {}) if survivor_metadata else {}
                         skip_val = get_survivor_skip(meta)
                         holdout_feats = _s111_extract_features_with_optional_skip(
-                            scorer,
+                            label_scorer,
                             seed=seed,
                             lottery_history=holdout_history,
                             skip_val=skip_val,
@@ -573,11 +584,28 @@ Example:
     parser.add_argument('--fallback-metadata-merge', choices=['legacy6', 'shared'], default='legacy6',
                        help="[LL-2] sequential-fallback merge list: 'legacy6' (default, unchanged) "
                             "or 'shared' (the batch path's 18 names; F-PARITY).")
+    # [item 4] Step 2 tuned scorer settings (the generator passes this only under
+    # --step2-apply on). Absent (the default) = today's behaviour exactly.
+    parser.add_argument('--scorer-config-json', default=None,
+                       help="[item 4] the seven Step 2 scorer settings + config_sha256 "
+                            "(utils/step2_config.py); builds the feature scorer with them. "
+                            "The label keeps default settings.")
     # Verbose mode
     parser.add_argument('--verbose', '-v', action='store_true',
                        help='Enable verbose logging')
     
     args = parser.parse_args()
+
+    # [item 4] check the delivery before any work, so a bad one fails the chunk up front
+    step2_delivery = None
+    if args.scorer_config_json is not None:
+        from utils.step2_config import Step2ConfigError, parse_delivery
+        try:
+            step2_delivery = parse_delivery(args.scorer_config_json)
+        except Step2ConfigError as e:
+            print(json.dumps({"status": "error", "error": f"Step 2 delivery refused: {e}",
+                              "hostname": HOST}))
+            sys.exit(1)
     
     # Configure logging level
     if args.verbose:
@@ -680,10 +708,17 @@ Example:
             holdout_history=holdout_history,  # v2.0: for computing y-label
             per_seed_sieve_features=args.per_seed_sieve_features,  # [LL-2]
             fallback_metadata_merge=args.fallback_metadata_merge,  # [LL-2]
+            **({'scorer_config': step2_delivery['settings']} if step2_delivery is not None else {}),
         )
         
         elapsed = time.time() - start_time
         logger.info(f"Scoring complete: {len(results)} survivors in {elapsed:.1f}s")
+
+        # [item 4] every row (error rows too) records the config it was scored under
+        if step2_delivery is not None:
+            from utils.step2_config import ROW_KEY, row_record
+            for r in results:
+                r.setdefault('metadata', {})[ROW_KEY] = row_record(step2_delivery)
         
     except Exception as e:
         error_msg = f"Scoring failed: {e}"

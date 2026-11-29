@@ -1,0 +1,20 @@
+.....................................                                    [100%]
+=============================== warnings summary ===============================
+tests/test_ch14_diag_wave2.py::test_cd11_advisor_gate
+  /mnt/scratch/tfm_worktrees/sub/20261128-194801-s12c_item4sync_r2/agents/history/analysis_history.py:182: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.12/migration/
+    class AnalysisHistory(BaseModel):
+
+tests/test_ch14_diag_wave2.py::test_cd11_advisor_gate
+  /mnt/scratch/tfm_worktrees/sub/20261128-194801-s12c_item4sync_r2/agents/contexts/base_agent_context.py:43: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.12/migration/
+    class BaseAgentContext(BaseModel, ABC):
+
+tests/test_ch14_diag_wave2.py::test_cd11_advisor_gate
+  /mnt/scratch/tfm_worktrees/sub/20261128-194801-s12c_item4sync_r2/agents/contexts/window_optimizer_context.py:27: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.12/migration/
+    class WindowOptimizerContext(BaseAgentContext):
+
+tests/test_ch14_diag_wave2.py::test_cd11_advisor_gate
+  /mnt/scratch/tfm_worktrees/sub/20261128-194801-s12c_item4sync_r2/agents/full_agent_context.py:26: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.12/migration/
+    class FullAgentContext(BaseModel):
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+37 passed, 4 warnings in 20.25s

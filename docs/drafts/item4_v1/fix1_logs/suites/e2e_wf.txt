@@ -1,0 +1,30 @@
+W10/W11 sides: without = 50cd6837abda2821277fc1cf6cc5f2d0e8f35a9a; with = /mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix
+selftest dir /mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/data/e2e_wf_selftest_20261128_232026; pins vote f1f188e48ecb21f4ce36c20b31eb55a81bfd2f83021d93b9a5633764688fe5be grader 3ab8ce2a5330fe36ae638e8bf2915e23bdce08bcefc0221eb47e21177fc8f341 (snapshot of /mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/scripts/diagnostics/e2e_grader.py) config d77c3ac80ad4c9175ef40f81d5605a313a0f5ab76b5e7136430449f10bd4be37
+PASS  W1 rc 0, origins 1-3, model choice prev_block_rank  rc 0, 715.8 s
+PASS  W1 table rows = 3 origins x 6 votes x 3 session views  54
+PASS  W1 DEVELOPMENT on every driver json and per-draw row  bad [], rows 1320
+PASS  W1 grader DEVELOPMENT marker in every grade dir  54 dirs
+PASS  W1 all runtime leak checks ok (L1-L6)  
+PASS  W1 train [0, b_i - L) and labels [b_i - L, b_i): the train end moves with the origin  [[[0, 138], [138, 178]], [[0, 174], [174, 214]], [[0, 210], [210, 250]]]; train lengths [138, 174, 210]
+PASS  W1 range starts at the earliest workable origin; cuts fall on date changes  range [140, 360], cuts [140, 178, 214, 250, 288, 324, 360]
+PASS  W1 choice: origin 1 falls back to cv; origins 2-3 use the previous origin's graded block  rules ['cv', 'prev_block_rank', 'prev_block_rank']
+PASS  W1 winner and every family frozen read-only before the first vote  
+PASS  W1 graded draws = block rows per session view; pooled = midday + evening  
+PASS  W1 rank: mean rank re-derived independently from pools + grader outcomes; hit <=> ranked  
+PASS  W9 grader R24 rank summary on every grade; equals the driver's rank (ordering off)  
+PASS  W9 selfplay_window interface: validate block i-1 with labels before it, use block i, seal b_i  
+PASS  W2 perturbed run (draws >= b_2 replaced) rc 0  rc 0, 491.9 s
+PASS  W2 LEAK: labels, train, Step 3, Step 5 inputs, CV, checkpoints, choice, vote history and every pool identical under perturbed future draws  17 fields compared; differing []
+PASS  W2 perturbation effective: outcomes of block 2 differ  432 of 432 rows differ
+PASS  W2 origin 1 (all before the cut) identical too  []
+PASS  W2m label_includes_origin+nocheck: applied, ran, the leak gate sees it (step3_survivors)  rc 3/3; differing ['label_block', 'step3_survivors']
+PASS  W2m seal_after_origin+nocheck: applied, ran, the leak gate sees it (vote_history)  rc 0/0; differing ['vote_history']
+PASS  W2m step5_lottery_future+nocheck: applied, ran, the leak gate sees it (step5_lottery/s42/lightgbm)  rc 0/0; differing ['step5_lottery/s42/lightgbm']
+PASS  W3 label_includes_origin: applied, ran, killed by its credited check (rc 4, 'L1 origin 1')  rc 4; label_count 76 | 2026-11-28T23:48:54-08:00 [DEVELOPMENT] LEAK CHECK FAILED: L1 origin 1: label block is not dataset draws [138, 178) or train != [0, 138)
+PASS  W3 step5_lottery_future: applied, ran, killed by its credited check (rc 4, 'L3 origin 1')  rc 4;  | 2026-11-28T23:50:07-08:00 [DEVELOPMENT] LEAK CHECK FAILED: L3 origin 1 s42/lightgbm: Step 5 inputs are not this origin's labels and train history
+PASS  W3 choice_uses_current_block: applied, ran, killed by its credited check (rc 4, 'L4 origin 2')  rc 4;  | 2026-11-28T23:52:58-08:00 [DEVELOPMENT] LEAK CHECK FAILED: L4 origin 2: model choice used a block at or after b_i
+PASS  W3 grade_before_freeze: applied, ran, killed by its credited check (rc 4, 'L4 origin 1')  rc 4;  | 2026-11-28T23:54:14-08:00 [DEVELOPMENT] LEAK CHECK FAILED: L4 origin 1: winner s42 not frozen before the vote
+PASS  W3 seal_after_origin: applied, ran, killed by its credited check (rc 4, 'L5 origin 1')  rc 4;  | 2026-11-28T23:55:28-08:00 [DEVELOPMENT] LEAK CHECK FAILED: L5 origin 1: vote seal 214 != b_i 178
+PASS  W3 grade_previous_block: applied, ran, killed by its credited check (rc 4, 'L6 origin 1')  rc 4;  | 2026-11-28T23:56:45-08:00 [DEVELOPMENT] LEAK CHECK FAILED: L6 origin 1: grade block [140, 178] != block i [178, 214]
+PASS  W3 counted_mode: applied, ran, killed by its credited check (rc 3, 'o1/grade/')  rc 3; GRADER ERROR (nothing written): grade block declares mode 'development'; it cannot be graded in counted mode (R22). Pass --mode development explicitly. | 2026-11-28T23:58:11-08:00 [DEVELOPMENT] STEP FAILED (stopped, no retry): o1/grade/A1s42_o1_p20_midday: exit 2; see /mnt/scratch/tfm_worktrees/sub/20261128-221342-s12e_item4fix/data
+PASS  W3 table_drop_origin: applied, ran, killed by its credited check (rc 3, 'table incomplete')  rc 3;  | 2026-11-28T23:59:34-08:00 [DEVELOPMENT] STEP FAILED (stopped, no retry): table incomplete: missing [(1, 'A0_o1_p20', 'evening'), (1, 'A0_o1_p20', 'midday'), (1, 'A0_o1_p20', 'poole

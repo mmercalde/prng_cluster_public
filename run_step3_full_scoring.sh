@@ -22,6 +22,13 @@
 #   --forward-survivors FILE  Forward sieve survivors for metadata merge
 #   --reverse-survivors FILE  Reverse sieve survivors for metadata merge
 #   --dry-run             Generate jobs only, don't execute
+#   --step2-apply off|on  [item 4] Step 2 tuned scorer settings reach Step 3 (owner
+#                         2026-11-28). off (default) = today's behaviour exactly. on = the
+#                         generator refuses a config not pinned to --survivors
+#                         (optimal_scorer_config.pin.json, utils/step2_config.py) and every
+#                         worker builds its feature scorer with the seven settings; the label
+#                         keeps default settings. Runs with on should also set Step 6
+#                         schema_check fail until W2 lands (plan item 4, section 4).
 #
 # ============================================================================
 
@@ -71,6 +78,7 @@ CHUNK_SIZE=1000
 FORWARD_SURVIVORS=""
 REVERSE_SURVIVORS=""
 DRY_RUN=false
+STEP2_APPLY="off"
 REMOTE_NODES=$("$PYTHON_LOCAL" -c "
 import json
 with open('distributed_config.json') as f:
@@ -117,6 +125,10 @@ while [[ $# -gt 0 ]]; do
             DRY_RUN=true
             shift
             ;;
+        --step2-apply)
+            STEP2_APPLY="$2"
+            shift 2
+            ;;
         *)
             echo "Note: Ignoring unknown option: $1"
             shift
@@ -132,7 +144,15 @@ echo "  Train History: $TRAIN_HISTORY"
 echo "  Config: $CONFIG_FILE"
 echo "  Chunk Size: $CHUNK_SIZE"
 echo "  Dry Run: $DRY_RUN"
+if [[ "$STEP2_APPLY" != "off" ]]; then
+    echo "  Step 2 apply: $STEP2_APPLY"
+fi
 echo "============================================================"
+
+if [[ "$STEP2_APPLY" != "off" && "$STEP2_APPLY" != "on" ]]; then
+    echo "ERROR: --step2-apply must be off or on, got '$STEP2_APPLY'"
+    exit 2
+fi
 
 # Validate input files
 if [[ ! -f "$SURVIVORS_FILE" ]]; then
@@ -164,7 +184,10 @@ GEN_CMD=""$PYTHON_LOCAL" generate_step3_scoring_jobs.py \
     --chunk-size $CHUNK_SIZE \
     --output-file scoring_jobs.json"
 
-if [[ -f "$CONFIG_FILE" ]]; then
+if [[ "$STEP2_APPLY" == "on" ]]; then
+    # on: always pass the config, so a missing one is refused by the generator (no defaults)
+    GEN_CMD="$GEN_CMD --config $CONFIG_FILE --step2-apply on"
+elif [[ -f "$CONFIG_FILE" ]]; then
     GEN_CMD="$GEN_CMD --config $CONFIG_FILE"
 fi
 if [[ -n "$FORWARD_SURVIVORS" ]]; then

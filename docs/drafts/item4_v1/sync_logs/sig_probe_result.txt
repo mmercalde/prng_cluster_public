@@ -1,0 +1,7 @@
+PASS current code accepted accepted 
+PASS generate_jobs + bogus param refused refused signature of generate_step3_scoring_jobs.generate_jobs changed: ['survivors_file', 'train_
+PASS generate_jobs without item-4 tail accepted (old form) accepted 
+PASS score_survivors + bogus param refused refused signature of full_scoring_worker.score_survivors changed: ['seeds', 'train_history', 'prng
+PASS score_survivors without item-4 tail accepted (LL-2 form) accepted 
+record flags: {'ll2_switch_present': True, 'item4_worker_param_present': True, 'item4_step2_param_present': True}
+5/5 probe cases pass

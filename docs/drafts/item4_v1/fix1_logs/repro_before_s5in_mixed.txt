@@ -1,0 +1,54 @@
+2026-11-28 22:22:18,495 - __main__ - INFO - Loading survivors with features...
+2026-11-28 22:22:18,518 - __main__ - INFO - Loaded 40 survivors with 89 features
+2026-11-28 22:22:18,518 - __main__ - INFO - Feature schema hash: 5053411ab741ba18
+2026-11-28 22:22:18,518 - __main__ - INFO - Signal quality: weak (confidence=0.40)
+2026-11-28 22:22:18,518 - __main__ - INFO - Data context fingerprint: c3fbc160
+2026-11-28 22:22:18,518 - __main__ - INFO - ======================================================================
+2026-11-28 22:22:18,518 - __main__ - INFO - DATA SPLITS (Anti-Overfitting)
+2026-11-28 22:22:18,518 - __main__ - INFO - ======================================================================
+2026-11-28 22:22:18,519 - __main__ - INFO - Train+Val: 32 survivors
+2026-11-28 22:22:18,519 - __main__ - INFO - Test (HOLDOUT): 8 survivors
+2026-11-28 22:22:18,519 - __main__ - INFO - K-Fold CV: 2 folds
+2026-11-28 22:22:18,519 - __main__ - INFO - ======================================================================
+2026-11-28 22:22:18,519 - __main__ - INFO - MODE: SINGLE-SHOT (No Optimization)
+2026-11-28 22:22:18,519 - __main__ - INFO - ======================================================================
+2026-11-28 22:22:18,519 - __main__ - INFO - SINGLE MODEL: lightgbm
+2026-11-28 22:22:18,519 - __main__ - INFO - ======================================================================
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+2026-11-28 22:22:20,373 - __main__ - INFO - 
+Training complete: R²=-1.7189
+2026-11-28 22:22:20,376 - __main__ - INFO - Model saved: models/best_model.txt
+2026-11-28 22:22:20,376 - __main__ - INFO - Sidecar saved: models/best_model.meta.json
+2026-11-28 22:22:20,377 - __main__ - INFO - 
+======================================================================
+2026-11-28 22:22:20,377 - __main__ - INFO - MODEL SAVED WITH SIDECAR
+2026-11-28 22:22:20,377 - __main__ - INFO - ======================================================================
+2026-11-28 22:22:20,377 - __main__ - INFO -   Model type: lightgbm
+2026-11-28 22:22:20,377 - __main__ - INFO -   R² score: -1.7189
+2026-11-28 22:22:20,377 - __main__ - INFO -   Signal status: weak
+2026-11-28 22:22:20,377 - __main__ - INFO -   Data fingerprint: c3fbc160
+2026-11-28 22:22:20,377 - __main__ - INFO -   Schema hash: 5053411ab741ba18
+2026-11-28 22:22:20,377 - __main__ - INFO - ======================================================================
+⚡ Mode: Single Model (lightgbm)
+======================================================================
+ANTI-OVERFIT META-PREDICTION OPTIMIZER v3.3
+======================================================================
+✅ CUDA initialized: False
+✅ Model type: lightgbm
+✅ Compare models: False
+======================================================================
+
+======================================================================
+FINAL RESULTS
+======================================================================
+Best Model Type: lightgbm
+R² Score: -1.7189
+
+✅ Model generalizes well to test set!
+
+Signal Quality: weak
+Data Fingerprint: c3fbc160
+======================================================================

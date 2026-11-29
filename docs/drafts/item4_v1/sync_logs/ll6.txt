@@ -1,0 +1,194 @@
+[PASS] LL6.baseline_precondition baseline 7f4505aacceb must lack LL-6 (no inference_bundle, no c13_model_loader) and the tree under test must have it; otherwise every *_identical_to_base gate compares the new code with itself
+/mnt/scratch/tfm_worktrees/sub/20261128-194801-s12c_item4sync_r2/models/inference_bundle.py:104: FutureWarning: You are using `torch.load` with `weights_only=False` (the current default value), which uses the default pickle module implicitly. It is possible to construct malicious pickle data which will execute arbitrary code during unpickling (See https://github.com/pytorch/pytorch/blob/main/SECURITY.md#untrusted-models for more details). In a future release, the default value for `weights_only` will be flipped to `True`. This limits the functions that could be executed during unpickling. Arbitrary objects will no longer be allowed to be loaded via this mode unless they are explicitly allowlisted by the user via `torch.serialization.add_safe_globals`. We recommend you start setting `weights_only=True` for any use case where you don't have full control of the loaded file. Please open an issue on GitHub for any issues related to this experimental feature.
+  checkpoint = torch.load(checkpoint_path, map_location='cpu')
+/mnt/scratch/tfm_worktrees/sub/20261128-194801-s12c_item4sync_r2/data/ll6_selftest_20261128_200556/base/pg_base.py:415: FutureWarning: You are using `torch.load` with `weights_only=False` (the current default value), which uses the default pickle module implicitly. It is possible to construct malicious pickle data which will execute arbitrary code during unpickling (See https://github.com/pytorch/pytorch/blob/main/SECURITY.md#untrusted-models for more details). In a future release, the default value for `weights_only` will be flipped to `True`. This limits the functions that could be executed during unpickling. Arbitrary objects will no longer be allowed to be loaded via this mode unless they are explicitly allowlisted by the user via `torch.serialization.add_safe_globals`. We recommend you start setting `weights_only=True` for any use case where you don't have full control of the loaded file. Please open an issue on GitHub for any issues related to this experimental feature.
+  checkpoint = torch.load(checkpoint_path, map_location='cpu')
+[PASS] LL6.step6_scaler_identical_to_base normalize True/True; mean/scale arrays equal True/True; 3 vs 3 log lines, equal True
+[PASS] LL6.step6_cli_default_output_identical_to_base {'neural_net': {'ok': True, 'keys_compared': 35, 'differ': [], 'volatile_in_control': ['/agent_metadata/timestamp_injected', '/metadata/timestamp'], 'log_lines_compared': 42, 'volatile_log_lines': 0, 'volatile_not_clock_like': [], 'log_lines_equal': True, 'stdio_lines': 5, 'stdio_equal': True, 'stdio_first_diff': None, 'predictions': 10}, 'xgboost': {'ok': True, 'keys_compared': 35, 'differ': [], 
+2026-11-28 20:21:33 [INFO] Loading model: neural_net from /mnt/scratch/tfm_worktrees/sub/20261128-194801-s12c_item4sync_r2/data/ll6_selftest_20261128_200556/models_neural_net/models/reinforcement/best_model.pth
+/mnt/scratch/tfm_worktrees/sub/20261128-194801-s12c_item4sync_r2/models/wrappers/neural_net_wrapper.py:402: FutureWarning: You are using `torch.load` with `weights_only=False` (the current default value), which uses the default pickle module implicitly. It is possible to construct malicious pickle data which will execute arbitrary code during unpickling (See https://github.com/pytorch/pytorch/blob/main/SECURITY.md#untrusted-models for more details). In a future release, the default value for `weights_only` will be flipped to `True`. This limits the functions that could be executed during unpickling. Arbitrary objects will no longer be allowed to be loaded via this mode unless they are explicitly allowlisted by the user via `torch.serialization.add_safe_globals`. We recommend you start setting `weights_only=True` for any use case where you don't have full control of the loaded file. Please open an issue on GitHub for any issues related to this experimental feature.
+  checkpoint = torch.load(path, map_location='cpu')
+2026-11-28 20:21:33 [INFO] NeuralNetWrapper initialized on cpu
+2026-11-28 20:21:33 [INFO] Y normalization loaded: mean=0.121695 std=0.008442
+2026-11-28 20:21:33 [INFO] Neural network loaded from /mnt/scratch/tfm_worktrees/sub/20261128-194801-s12c_item4sync_r2/data/ll6_selftest_20261128_200556/models_neural_net/models/reinforcement/best_model.pth (features: 89)
+2026-11-28 20:21:33 [INFO] Loaded neural_net from /mnt/scratch/tfm_worktrees/sub/20261128-194801-s12c_item4sync_r2/data/ll6_selftest_20261128_200556/models_neural_net/models/reinforcement/best_model.pth
+2026-11-28 20:21:33 [INFO] [CAT-B] NN scaler loaded: 89 features
+2026-11-28 20:21:33 [INFO] [CAT-B]   scale range: [0.0000, 2605.7791]
+2026-11-28 20:21:33 [INFO] [CAT-B]   use_leaky_relu: True
+2026-11-28 20:21:33 [INFO] Loading model: xgboost from /mnt/scratch/tfm_worktrees/sub/20261128-194801-s12c_item4sync_r2/data/ll6_selftest_20261128_200556/models_xgboost/models/reinforcement/best_model.json
+2026-11-28 20:21:34 [INFO] XGBoost initialized: use_gpu=False, device_id=0
+2026-11-28 20:21:34 [INFO] XGBoost model loaded from /mnt/scratch/tfm_worktrees/sub/20261128-194801-s12c_item4sync_r2/data/ll6_selftest_20261128_200556/models_xgboost/models/reinforcement/best_model.json
+2026-11-28 20:21:34 [INFO] Loaded xgboost from /mnt/scratch/tfm_worktrees/sub/20261128-194801-s12c_item4sync_r2/data/ll6_selftest_20261128_200556/models_xgboost/models/reinforcement/best_model.json
+2026-11-28 20:21:34 [INFO] Loading model: lightgbm from /mnt/scratch/tfm_worktrees/sub/20261128-194801-s12c_item4sync_r2/data/ll6_selftest_20261128_200556/models_lightgbm/models/reinforcement/best_model.txt
+2026-11-28 20:21:34 [INFO] LightGBM initialized with backend: cpu, device_id: 1
+2026-11-28 20:21:34 [INFO] LightGBM model loaded from /mnt/scratch/tfm_worktrees/sub/20261128-194801-s12c_item4sync_r2/data/ll6_selftest_20261128_200556/models_lightgbm/models/reinforcement/best_model.txt
+2026-11-28 20:21:34 [INFO] Loaded lightgbm from /mnt/scratch/tfm_worktrees/sub/20261128-194801-s12c_item4sync_r2/data/ll6_selftest_20261128_200556/models_lightgbm/models/reinforcement/best_model.txt
+2026-11-28 20:21:34 [INFO] Loading model: catboost from /mnt/scratch/tfm_worktrees/sub/20261128-194801-s12c_item4sync_r2/data/ll6_selftest_20261128_200556/models_catboost/models/reinforcement/best_model.cbm
+2026-11-28 20:21:35 [INFO] CatBoost initialized: use_gpu=False, devices=None
+2026-11-28 20:21:35 [INFO] CatBoost model loaded from /mnt/scratch/tfm_worktrees/sub/20261128-194801-s12c_item4sync_r2/data/ll6_selftest_20261128_200556/models_catboost/models/reinforcement/best_model.cbm
+2026-11-28 20:21:35 [INFO] Loaded catboost from /mnt/scratch/tfm_worktrees/sub/20261128-194801-s12c_item4sync_r2/data/ll6_selftest_20261128_200556/models_catboost/models/reinforcement/best_model.cbm
+2026-11-28 20:21:35 [INFO] Loading model: neural_net from /mnt/scratch/tfm_worktrees/sub/20261128-194801-s12c_item4sync_r2/data/ll6_selftest_20261128_200556/models_neural_net/models/reinforcement/best_model.pth
+/mnt/scratch/tfm_worktrees/sub/20261128-194801-s12c_item4sync_r2/models/wrappers/neural_net_wrapper.py:402: FutureWarning: You are using `torch.load` with `weights_only=False` (the current default value), which uses the default pickle module implicitly. It is possible to construct malicious pickle data which will execute arbitrary code during unpickling (See https://github.com/pytorch/pytorch/blob/main/SECURITY.md#untrusted-models for more details). In a future release, the default value for `weights_only` will be flipped to `True`. This limits the functions that could be executed during unpickling. Arbitrary objects will no longer be allowed to be loaded via this mode unless they are explicitly allowlisted by the user via `torch.serialization.add_safe_globals`. We recommend you start setting `weights_only=True` for any use case where you don't have full control of the loaded file. Please open an issue on GitHub for any issues related to this experimental feature.
+  checkpoint = torch.load(path, map_location='cpu')
+2026-11-28 20:21:35 [INFO] NeuralNetWrapper initialized on cpu
+2026-11-28 20:21:35 [INFO] Y normalization loaded: mean=0.121695 std=0.008442
+2026-11-28 20:21:35 [INFO] Neural network loaded from /mnt/scratch/tfm_worktrees/sub/20261128-194801-s12c_item4sync_r2/data/ll6_selftest_20261128_200556/models_neural_net/models/reinforcement/best_model.pth (features: 89)
+2026-11-28 20:21:35 [INFO] Loaded neural_net from /mnt/scratch/tfm_worktrees/sub/20261128-194801-s12c_item4sync_r2/data/ll6_selftest_20261128_200556/models_neural_net/models/reinforcement/best_model.pth
+/mnt/scratch/tfm_worktrees/sub/20261128-194801-s12c_item4sync_r2/models/inference_bundle.py:104: FutureWarning: You are using `torch.load` with `weights_only=False` (the current default value), which uses the default pickle module implicitly. It is possible to construct malicious pickle data which will execute arbitrary code during unpickling (See https://github.com/pytorch/pytorch/blob/main/SECURITY.md#untrusted-models for more details). In a future release, the default value for `weights_only` will be flipped to `True`. This limits the functions that could be executed during unpickling. Arbitrary objects will no longer be allowed to be loaded via this mode unless they are explicitly allowlisted by the user via `torch.serialization.add_safe_globals`. We recommend you start setting `weights_only=True` for any use case where you don't have full control of the loaded file. Please open an issue on GitHub for any issues related to this experimental feature.
+  checkpoint = torch.load(checkpoint_path, map_location='cpu')
+2026-11-28 20:21:35 [INFO] Loading model: xgboost from /mnt/scratch/tfm_worktrees/sub/20261128-194801-s12c_item4sync_r2/data/ll6_selftest_20261128_200556/models_xgboost/models/reinforcement/best_model.json
+2026-11-28 20:21:35 [INFO] XGBoost initialized: use_gpu=False, device_id=0
+2026-11-28 20:21:35 [INFO] XGBoost model loaded from /mnt/scratch/tfm_worktrees/sub/20261128-194801-s12c_item4sync_r2/data/ll6_selftest_20261128_200556/models_xgboost/models/reinforcement/best_model.json
+2026-11-28 20:21:35 [INFO] Loaded xgboost from /mnt/scratch/tfm_worktrees/sub/20261128-194801-s12c_item4sync_r2/data/ll6_selftest_20261128_200556/models_xgboost/models/reinforcement/best_model.json
+2026-11-28 20:21:35 [INFO] Loading model: lightgbm from /mnt/scratch/tfm_worktrees/sub/20261128-194801-s12c_item4sync_r2/data/ll6_selftest_20261128_200556/models_lightgbm/models/reinforcement/best_model.txt
+2026-11-28 20:21:35 [INFO] LightGBM initialized with backend: cpu, device_id: 1
+2026-11-28 20:21:35 [INFO] LightGBM model loaded from /mnt/scratch/tfm_worktrees/sub/20261128-194801-s12c_item4sync_r2/data/ll6_selftest_20261128_200556/models_lightgbm/models/reinforcement/best_model.txt
+2026-11-28 20:21:35 [INFO] Loaded lightgbm from /mnt/scratch/tfm_worktrees/sub/20261128-194801-s12c_item4sync_r2/data/ll6_selftest_20261128_200556/models_lightgbm/models/reinforcement/best_model.txt
+2026-11-28 20:21:35 [INFO] Loading model: catboost from /mnt/scratch/tfm_worktrees/sub/20261128-194801-s12c_item4sync_r2/data/ll6_selftest_20261128_200556/models_catboost/models/reinforcement/best_model.cbm
+2026-11-28 20:21:35 [INFO] CatBoost initialized: use_gpu=False, devices=None
+2026-11-28 20:21:35 [INFO] CatBoost model loaded from /mnt/scratch/tfm_worktrees/sub/20261128-194801-s12c_item4sync_r2/data/ll6_selftest_20261128_200556/models_catboost/models/reinforcement/best_model.cbm
+2026-11-28 20:21:35 [INFO] Loaded catboost from /mnt/scratch/tfm_worktrees/sub/20261128-194801-s12c_item4sync_r2/data/ll6_selftest_20261128_200556/models_catboost/models/reinforcement/best_model.cbm
+[PASS] LL6.A-NORM_all_four_families {'neural_net': '7.15e-09', 'xgboost': '0.00e+00', 'lightgbm': '0.00e+00', 'catboost': '0.00e+00', 'atol': 1e-05}
+2026-11-28 20:21:35 [INFO] Loading model: neural_net from /mnt/scratch/tfm_worktrees/sub/20261128-194801-s12c_item4sync_r2/data/ll6_selftest_20261128_200556/relocated_nn/best_model.pth
+2026-11-28 20:21:35 [INFO] NeuralNetWrapper initialized on cpu
+2026-11-28 20:21:35 [INFO] Y normalization loaded: mean=0.121695 std=0.008442
+2026-11-28 20:21:35 [INFO] Neural network loaded from /mnt/scratch/tfm_worktrees/sub/20261128-194801-s12c_item4sync_r2/data/ll6_selftest_20261128_200556/relocated_nn/best_model.pth (features: 89)
+2026-11-28 20:21:35 [INFO] Loaded neural_net from /mnt/scratch/tfm_worktrees/sub/20261128-194801-s12c_item4sync_r2/data/ll6_selftest_20261128_200556/relocated_nn/best_model.pth
+2026-11-28 20:21:35 [INFO] Loading model: neural_net from /mnt/scratch/tfm_worktrees/sub/20261128-194801-s12c_item4sync_r2/data/ll6_selftest_20261128_200556/relocated_nn/best_model.pth
+2026-11-28 20:21:35 [INFO] NeuralNetWrapper initialized on cpu
+2026-11-28 20:21:35 [INFO] Y normalization loaded: mean=0.121695 std=0.008442
+2026-11-28 20:21:35 [INFO] Neural network loaded from /mnt/scratch/tfm_worktrees/sub/20261128-194801-s12c_item4sync_r2/data/ll6_selftest_20261128_200556/relocated_nn/best_model.pth (features: 89)
+2026-11-28 20:21:35 [INFO] Loaded neural_net from /mnt/scratch/tfm_worktrees/sub/20261128-194801-s12c_item4sync_r2/data/ll6_selftest_20261128_200556/relocated_nn/best_model.pth
+2026-11-28 20:21:35 [INFO] [CAT-B] NN scaler loaded: 89 features
+2026-11-28 20:21:35 [INFO] [CAT-B]   scale range: [0.0000, 2605.7791]
+2026-11-28 20:21:35 [INFO] [CAT-B]   use_leaky_relu: True
+2026-11-28 20:21:35 [INFO] Loading model: neural_net from /mnt/scratch/tfm_worktrees/sub/20261128-194801-s12c_item4sync_r2/data/ll6_selftest_20261128_200556/relocated_nn/best_model.pth
+2026-11-28 20:21:35 [INFO] NeuralNetWrapper initialized on cpu
+2026-11-28 20:21:35 [INFO] Y normalization loaded: mean=0.121695 std=0.008442
+2026-11-28 20:21:35 [INFO] Neural network loaded from /mnt/scratch/tfm_worktrees/sub/20261128-194801-s12c_item4sync_r2/data/ll6_selftest_20261128_200556/relocated_nn/best_model.pth (features: 89)
+2026-11-28 20:21:35 [INFO] Loaded neural_net from /mnt/scratch/tfm_worktrees/sub/20261128-194801-s12c_item4sync_r2/data/ll6_selftest_20261128_200556/relocated_nn/best_model.pth
+2026-11-28 20:21:35 [WARNING] [CAT-B] NN checkpoint not found: /nonexistent_moved_dir/best_model.pth
+2026-11-28 20:21:35 [WARNING] [CAT-B] Proceeding without scaler (best-effort)
+[PASS] LL6.relocated_dir_bundle_keeps_scaler Step 6 normalize=True (scaler read from the resolved file); default bundle scaler_source=resolved normalize=True; Step 6 vs bundle(default) max |diff| 0.00e+00; vs bundle(as_written, unscaled) 6.71
+2026-11-28 20:21:35 [WARNING] Failed to load model for root cause: 'dict' object has no attribute 'eval'
+2026-11-28 20:21:35 [INFO] Loaded xgboost model for root cause attribution
+2026-11-28 20:21:35 [INFO] Extracted 89 feature names from model object
+2026-11-28 20:21:35 [INFO] Loaded lightgbm model for root cause attribution
+2026-11-28 20:21:35 [INFO] Loaded catboost model for root cause attribution
+2026-11-28 20:21:35 [WARNING] Failed to load model for root cause: 'dict' object has no attribute 'eval'
+2026-11-28 20:21:35 [INFO] Loaded xgboost model for root cause attribution
+2026-11-28 20:21:35 [INFO] Extracted 89 feature names from model object
+2026-11-28 20:21:35 [INFO] Loaded lightgbm model for root cause attribution
+2026-11-28 20:21:35 [INFO] Loaded catboost model for root cause attribution
+[PASS] LL6.c13_legacy_loader_identical_to_base {'neural_net': None, 'xgboost': ('Booster', True), 'lightgbm': ('Booster', False), 'catboost': ('CatBoostRegressor', True)}
+2026-11-28 20:21:35 [WARNING] Failed to load model for root cause: 'dict' object has no attribute 'eval'
+2026-11-28 20:21:35 [INFO] Loaded xgboost model for root cause attribution
+2026-11-28 20:21:35 [INFO] Extracted 89 feature names from model object
+2026-11-28 20:21:35 [INFO] Loaded lightgbm model for root cause attribution
+2026-11-28 20:21:35 [INFO] Loaded catboost model for root cause attribution
+[PASS] LL6.c13_default_construction_loads_as_base the loader a caller gets by passing nothing loads exactly what the baseline loads
+[PASS] LL6.c13_default_is_legacy constructor default 'legacy'; CLI default 'legacy'; choices ('legacy', 'canonical')
+2026-11-28 20:21:35 [INFO] Loading model: neural_net from /mnt/scratch/tfm_worktrees/sub/20261128-194801-s12c_item4sync_r2/data/ll6_selftest_20261128_200556/models_neural_net/models/reinforcement/best_model.pth
+2026-11-28 20:21:35 [INFO] NeuralNetWrapper initialized on cpu
+2026-11-28 20:21:35 [INFO] Y normalization loaded: mean=0.121695 std=0.008442
+2026-11-28 20:21:35 [INFO] Neural network loaded from /mnt/scratch/tfm_worktrees/sub/20261128-194801-s12c_item4sync_r2/data/ll6_selftest_20261128_200556/models_neural_net/models/reinforcement/best_model.pth (features: 89)
+2026-11-28 20:21:35 [INFO] Loaded neural_net from /mnt/scratch/tfm_worktrees/sub/20261128-194801-s12c_item4sync_r2/data/ll6_selftest_20261128_200556/models_neural_net/models/reinforcement/best_model.pth
+2026-11-28 20:21:35 [INFO] [CAT-B] NN scaler loaded: 89 features
+2026-11-28 20:21:35 [INFO] [CAT-B]   scale range: [0.0000, 2605.7791]
+2026-11-28 20:21:35 [INFO] [CAT-B]   use_leaky_relu: True
+2026-11-28 20:21:35 [INFO] Loaded neural_net model for root cause attribution (canonical bundle, 89 features)
+2026-11-28 20:21:35 [INFO] Loading model: xgboost from /mnt/scratch/tfm_worktrees/sub/20261128-194801-s12c_item4sync_r2/data/ll6_selftest_20261128_200556/models_xgboost/models/reinforcement/best_model.json
+2026-11-28 20:21:35 [INFO] XGBoost initialized: use_gpu=False, device_id=0
+2026-11-28 20:21:35 [INFO] XGBoost model loaded from /mnt/scratch/tfm_worktrees/sub/20261128-194801-s12c_item4sync_r2/data/ll6_selftest_20261128_200556/models_xgboost/models/reinforcement/best_model.json
+2026-11-28 20:21:35 [INFO] Loaded xgboost from /mnt/scratch/tfm_worktrees/sub/20261128-194801-s12c_item4sync_r2/data/ll6_selftest_20261128_200556/models_xgboost/models/reinforcement/best_model.json
+2026-11-28 20:21:35 [INFO] Loaded xgboost model for root cause attribution (canonical bundle, 89 features)
+2026-11-28 20:21:35 [INFO] Loading model: lightgbm from /mnt/scratch/tfm_worktrees/sub/20261128-194801-s12c_item4sync_r2/data/ll6_selftest_20261128_200556/models_lightgbm/models/reinforcement/best_model.txt
+2026-11-28 20:21:35 [INFO] LightGBM initialized with backend: cpu, device_id: 1
+2026-11-28 20:21:35 [INFO] LightGBM model loaded from /mnt/scratch/tfm_worktrees/sub/20261128-194801-s12c_item4sync_r2/data/ll6_selftest_20261128_200556/models_lightgbm/models/reinforcement/best_model.txt
+2026-11-28 20:21:35 [INFO] Loaded lightgbm from /mnt/scratch/tfm_worktrees/sub/20261128-194801-s12c_item4sync_r2/data/ll6_selftest_20261128_200556/models_lightgbm/models/reinforcement/best_model.txt
+2026-11-28 20:21:35 [INFO] Loaded lightgbm model for root cause attribution (canonical bundle, 89 features)
+2026-11-28 20:21:35 [INFO] Loading model: catboost from /mnt/scratch/tfm_worktrees/sub/20261128-194801-s12c_item4sync_r2/data/ll6_selftest_20261128_200556/models_catboost/models/reinforcement/best_model.cbm
+2026-11-28 20:21:35 [INFO] CatBoost initialized: use_gpu=False, devices=None
+2026-11-28 20:21:35 [INFO] CatBoost model loaded from /mnt/scratch/tfm_worktrees/sub/20261128-194801-s12c_item4sync_r2/data/ll6_selftest_20261128_200556/models_catboost/models/reinforcement/best_model.cbm
+2026-11-28 20:21:35 [INFO] Loaded catboost from /mnt/scratch/tfm_worktrees/sub/20261128-194801-s12c_item4sync_r2/data/ll6_selftest_20261128_200556/models_catboost/models/reinforcement/best_model.cbm
+2026-11-28 20:21:35 [INFO] Loaded catboost model for root cause attribution (canonical bundle, 89 features)
+[PASS] LL6.c13_canonical_loader_all_four canonical: {'neural_net': 'SurvivorQualityNet', 'xgboost': 'Booster', 'lightgbm': 'Booster', 'catboost': 'CatBoostRegressor'}; non-vacuity: canonical differs from the baseline's loader for ['neural_net', 'xgboost', 'lightgbm', 'catboost'] (legacy NN = None)
+2026-11-28 20:21:35 [INFO] Extracted 89 feature names from model object
+2026-11-28 20:21:35 [INFO] Loaded lightgbm model for root cause attribution
+2026-11-28 20:21:35 [INFO] Post-draw root cause: divergence=0.54 diagnosis=regime_shift missed=18/18 hit=2/2
+2026-11-28 20:21:35 [WARNING] REGIME SHIFT detected — feature divergence 0.54
+2026-11-28 20:21:35 [INFO] Computed attribution for top_20 (20 survivors)
+2026-11-28 20:21:35 [WARNING] Tier 'top_100' requested 100 survivors but only 20 available
+2026-11-28 20:21:35 [INFO] Computed attribution for top_100 (20 survivors)
+2026-11-28 20:21:35 [WARNING] Tier 'top_300' requested 300 survivors but only 20 available
+2026-11-28 20:21:35 [INFO] Computed attribution for top_300 (20 survivors)
+2026-11-28 20:21:35 [INFO] Root cause analysis archived: diagnostics_outputs/history/root_cause_20261129_042135.json
+2026-11-28 20:21:35 [INFO] Post-draw root cause: divergence=0.54 diagnosis=regime_shift missed=18/18 hit=2/2
+2026-11-28 20:21:35 [WARNING] REGIME SHIFT detected — feature divergence 0.54
+2026-11-28 20:21:35 [INFO] Computed attribution for top_20 (20 survivors)
+2026-11-28 20:21:35 [WARNING] Tier 'top_100' requested 100 survivors but only 20 available
+2026-11-28 20:21:35 [INFO] Computed attribution for top_100 (20 survivors)
+2026-11-28 20:21:35 [WARNING] Tier 'top_300' requested 300 survivors but only 20 available
+2026-11-28 20:21:36 [INFO] Computed attribution for top_300 (20 survivors)
+2026-11-28 20:21:36 [INFO] Root cause analysis archived: diagnostics_outputs/history/root_cause_20261129_042136.json
+[PASS] LL6.c13_root_cause_legacy_identical_to_base bundle=None (legacy): result equal to the baseline apart from timestamp: True; diagnosis regime_shift; archives under --out: 2
+2026-11-28 20:21:36 [INFO] Post-draw root cause: divergence=0.92 diagnosis=regime_shift missed=18/18 hit=2/2
+2026-11-28 20:21:36 [WARNING] REGIME SHIFT detected — feature divergence 0.92
+2026-11-28 20:21:36 [INFO] Computed attribution for top_20 (20 survivors)
+2026-11-28 20:21:36 [WARNING] Tier 'top_100' requested 100 survivors but only 20 available
+2026-11-28 20:21:37 [INFO] Computed attribution for top_100 (20 survivors)
+2026-11-28 20:21:37 [WARNING] Tier 'top_300' requested 300 survivors but only 20 available
+2026-11-28 20:21:37 [INFO] Computed attribution for top_300 (20 survivors)
+2026-11-28 20:21:37 [INFO] Root cause analysis archived: diagnostics_outputs/history/root_cause_20261129_042137.json
+[PASS] LL6.c13_root_cause_canonical_uses_scaled_named_input 20 attributions on bundle.transform(bundle.vector(features)); diagnosis regime_shift (observe-only, rule unchanged)
+2026-11-28 20:21:37 [INFO] Loading model: neural_net from /mnt/scratch/tfm_worktrees/sub/20261128-194801-s12c_item4sync_r2/data/ll6_selftest_20261128_200556/models_neural_net/models/reinforcement/best_model.pth
+2026-11-28 20:21:37 [INFO] NeuralNetWrapper initialized on cpu
+2026-11-28 20:21:37 [INFO] Y normalization loaded: mean=0.121695 std=0.008442
+2026-11-28 20:21:37 [INFO] Neural network loaded from /mnt/scratch/tfm_worktrees/sub/20261128-194801-s12c_item4sync_r2/data/ll6_selftest_20261128_200556/models_neural_net/models/reinforcement/best_model.pth (features: 89)
+2026-11-28 20:21:37 [INFO] Loaded neural_net from /mnt/scratch/tfm_worktrees/sub/20261128-194801-s12c_item4sync_r2/data/ll6_selftest_20261128_200556/models_neural_net/models/reinforcement/best_model.pth
+2026-11-28 20:21:37 [INFO] [CAT-B] NN scaler loaded: 89 features
+2026-11-28 20:21:37 [INFO] [CAT-B]   scale range: [0.0000, 2605.7791]
+2026-11-28 20:21:37 [INFO] [CAT-B]   use_leaky_relu: True
+2026-11-28 20:21:37 [INFO] 
+============================================================
+2026-11-28 20:21:37 [INFO] CHAPTER 13 CYCLE â€” cycle_20261129_042137
+2026-11-28 20:21:37 [INFO] ============================================================
+2026-11-28 20:21:37 [INFO] 
+ðŸ“Š Step 1: Generating diagnostics...
+2026-11-28 20:21:37 [WARNING] [S140b] downstream write-back failed (non-fatal): ll6 test: no database
+2026-11-28 20:21:37 [INFO] 
+🔬 Step 1b: Hit regression detected — running root cause analysis...
+2026-11-28 20:21:37 [INFO] Loading model: neural_net from /mnt/scratch/tfm_worktrees/sub/20261128-194801-s12c_item4sync_r2/data/ll6_selftest_20261128_200556/models_neural_net/models/reinforcement/best_model.pth
+2026-11-28 20:21:37 [INFO] NeuralNetWrapper initialized on cpu
+2026-11-28 20:21:37 [INFO] Y normalization loaded: mean=0.121695 std=0.008442
+2026-11-28 20:21:37 [INFO] Neural network loaded from /mnt/scratch/tfm_worktrees/sub/20261128-194801-s12c_item4sync_r2/data/ll6_selftest_20261128_200556/models_neural_net/models/reinforcement/best_model.pth (features: 89)
+2026-11-28 20:21:37 [INFO] Loaded neural_net from /mnt/scratch/tfm_worktrees/sub/20261128-194801-s12c_item4sync_r2/data/ll6_selftest_20261128_200556/models_neural_net/models/reinforcement/best_model.pth
+2026-11-28 20:21:37 [INFO] [CAT-B] NN scaler loaded: 89 features
+2026-11-28 20:21:37 [INFO] [CAT-B]   scale range: [0.0000, 2605.7791]
+2026-11-28 20:21:37 [INFO] [CAT-B]   use_leaky_relu: True
+2026-11-28 20:21:37 [INFO] Loaded neural_net model for root cause attribution (canonical bundle, 89 features)
+2026-11-28 20:21:37 [INFO] Post-draw root cause: divergence=0.92 diagnosis=regime_shift missed=18/18 hit=2/2
+2026-11-28 20:21:37 [WARNING] REGIME SHIFT detected — feature divergence 0.92
+2026-11-28 20:21:38 [INFO] Computed attribution for top_20 (20 survivors)
+2026-11-28 20:21:38 [WARNING] Tier 'top_100' requested 100 survivors but only 20 available
+2026-11-28 20:21:38 [INFO] Computed attribution for top_100 (20 survivors)
+2026-11-28 20:21:38 [WARNING] Tier 'top_300' requested 300 survivors but only 20 available
+2026-11-28 20:21:38 [INFO] Computed attribution for top_300 (20 survivors)
+2026-11-28 20:21:38 [INFO] Root cause analysis archived: diagnostics_outputs/history/root_cause_20261129_042138.json
+[PASS] LL6.c13_run_cycle_hands_bundle_to_root_cause run_cycle reached root cause: True; bundle handed over: True (checkpoint 8fa5b713d776); 20 attribution inputs equal bundle.transform(bundle.vector(features)): True; result {'missed': 18, 'hit': 2}
+[PASS] MUTANT LL6.scaler_log_changed killed=True unmutated={'LL6.step6_scaler_identical_to_base': True, 'LL6.step6_cli_default_output_identical_to_base': True} red=['LL6.step6_scaler_identical_to_base', 'LL6.step6_cli_default_output_identical_to_base'] marker=hit sha 5c6989b8c2ab -> 287686821e37
+[PASS] MUTANT LL6.scaler_flag_dropped killed=True unmutated={'LL6.step6_scaler_identical_to_base': True, 'LL6.step6_cli_default_output_identical_to_base': True} red=['LL6.step6_scaler_identical_to_base', 'LL6.step6_cli_default_output_identical_to_base'] marker=hit sha 5c6989b8c2ab -> 0a7a505ceb42
+[PASS] MUTANT LL6.clamp_threshold_changed killed=True unmutated={'LL6.step6_scaler_identical_to_base': True, 'LL6.step6_cli_default_output_identical_to_base': True} red=['LL6.step6_scaler_identical_to_base', 'LL6.step6_cli_default_output_identical_to_base'] marker=hit sha 5c6989b8c2ab -> a0c0556c7f88
+[PASS] MUTANT LL6.bundle_transform_skips_scaler killed=True unmutated={'LL6.A-NORM_all_four_families': True} red=['LL6.A-NORM_all_four_families'] marker=hit sha 5c6989b8c2ab -> 61f2552c73f3
+[PASS] MUTANT LL6.bundle_names_reversed killed=True unmutated={'LL6.A-NORM_all_four_families': True, 'LL6.c13_canonical_loader_all_four': True} red=['LL6.A-NORM_all_four_families', 'LL6.c13_canonical_loader_all_four'] marker=hit sha 5c6989b8c2ab -> 2b6a7562b8b7
+[PASS] MUTANT LL6.scaler_source_default_as_written killed=True unmutated={'LL6.relocated_dir_bundle_keeps_scaler': True} red=['LL6.relocated_dir_bundle_keeps_scaler'] marker=n/a (no statement position) sha 5c6989b8c2ab -> cfcffe0a1f0c
+[PASS] MUTANT LL6.step6_flag_not_set killed=True unmutated={'LL6.step6_scaler_identical_to_base': True, 'LL6.step6_cli_default_output_identical_to_base': True} red=['LL6.step6_scaler_identical_to_base', 'LL6.step6_cli_default_output_identical_to_base'] marker=hit sha 7696445c7bcf -> 6ba3849f0030
+[PASS] MUTANT LL6.c13_default_canonical killed=True unmutated={'LL6.c13_default_is_legacy': True, 'LL6.c13_default_construction_loads_as_base': True} red=['LL6.c13_default_is_legacy', 'LL6.c13_default_construction_loads_as_base'] marker=n/a (no statement position) sha a2ff232c39bd -> c6b0e22158ad
+[PASS] MUTANT LL6.c13_input_unscaled killed=True unmutated={'LL6.c13_root_cause_canonical_uses_scaled_named_input': True} red=['LL6.c13_root_cause_canonical_uses_scaled_named_input'] marker=hit sha a2ff232c39bd -> 41dd6b272d4e
+[PASS] MUTANT LL6.c13_canonical_names_dropped killed=True unmutated={'LL6.c13_canonical_loader_all_four': True} red=['LL6.c13_canonical_loader_all_four'] marker=n/a (no statement position) sha a2ff232c39bd -> 9540e688f0bc
+[PASS] MUTANT LL6.c13_legacy_input_rerouted killed=True unmutated={'LL6.c13_root_cause_legacy_identical_to_base': True} red=['LL6.c13_root_cause_legacy_identical_to_base'] marker=n/a (no statement position) sha a2ff232c39bd -> b75918fb491b
+[PASS] MUTANT LL6.handoff_bundle_dropped killed=True unmutated={'LL6.c13_run_cycle_hands_bundle_to_root_cause': True} red=['LL6.c13_run_cycle_hands_bundle_to_root_cause'] marker=n/a (no statement position) sha a2ff232c39bd -> d17a6a12510c
+[PASS] MUTANT LL6.wrong_checkpoint_same_family killed=True unmutated={'LL6.A-NORM_all_four_families': True} red=['LL6.A-NORM_all_four_families'] marker=hit sha 5c6989b8c2ab -> 3f95c21958d4
+[PASS] LL6.no_write_gate_catches_sibling_write sibling sentinel data/ll6_nowrite_control_55479_1795926218093315287 seen: ['data: data/ll6_nowrite_control_55479_1795926218093315287/sentinel.txt new']; after removal clean: True; a new /tmp/matplotlib-* entry (synthetic listing) seen: ['/tmp: matplotlib-ll6probe']
+[PASS] LL6.no_write_outside_out outside data/ll6_selftest_20261128_200556: git status (1786 lines), 36605 paths under data/, /tmp/matplotlib-*, user matplotlib dirs unchanged; changes: []
+14/14 gates pass; mutants killed 13/13; wall 243.8 s; RSS self 629 MB, largest child 618 MB

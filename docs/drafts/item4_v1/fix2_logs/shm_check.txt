@@ -1,0 +1,25 @@
+# /dev/shm/prng listings (find -printf '%y %p %s %T@'), read only
+## before (04:12, before the reach suite)
+d /dev/shm/prng 60 1795924141.1994509330
+d /dev/shm/prng/step3 40 1795954186.4944902730
+## after (05:34, after all suites)
+d /dev/shm/prng 60 1795924141.1994509330
+d /dev/shm/prng/step3 140 1795956232.2130148070
+f /dev/shm/prng/step3/.ready 0 1795956232.2130148070
+f /dev/shm/prng/step3/holdout_history.json 582 1795956232.2120148100
+f /dev/shm/prng/step3/train_history.json 3926 1795956232.2110148120
+f /dev/shm/prng/step3/optimal_scorer_config.json 283 1795956232.2090148180
+f /dev/shm/prng/step3/bidirectional_survivors_binary.npz 11458 1795956232.2050148290
+## sha256 of the files found after
+00991883d2b51c02c8a724f8f0934e399d24c59ee6daf537e14cf5899e007715  /dev/shm/prng/step3/bidirectional_survivors_binary.npz
+524f9835f5971e5eaa1241d378b0f83b688ad0a996f1303464a5f1c0b82a1c6f  /dev/shm/prng/step3/holdout_history.json
+cd782b43e235cabee200e39321034f888c6e9c91dd5f5764f6f6ae6b22999e23  /dev/shm/prng/step3/optimal_scorer_config.json
+21744bcd5902ff3c77fc6fe4165f9b1b10265cbc7b14c531aa86471030f6b130  /dev/shm/prng/step3/train_history.json
+## reach fixture in this worktree (deterministic synthetic)
+00991883d2b51c02c8a724f8f0934e399d24c59ee6daf537e14cf5899e007715  logs/test_item4_step2_reach/run/fx/bidirectional_survivors_binary.npz
+524f9835f5971e5eaa1241d378b0f83b688ad0a996f1303464a5f1c0b82a1c6f  logs/test_item4_step2_reach/run/fx/holdout_history.json
+c67a3556d456a3386f68372ae38b2a8bf4e4e0eaf612acf8349385107d8dd58a  logs/test_item4_step2_reach/run/fx/other_survivors.npz
+21744bcd5902ff3c77fc6fe4165f9b1b10265cbc7b14c531aa86471030f6b130  logs/test_item4_step2_reach/run/fx/train_history.json
+## other reach runs on this host 2026-11-29 (dir mtimes, results.json)
+20261129-041051-s12g_item4b fx=2026-11-29 04:35:24.412529675 -0800 results=2026-11-29 04:39:21.877794955 -0800 gates 74 failed 0 seconds 238.4 fix2_in_suite=0
+20261129-041025-s11i_gradefix4 fx=2026-11-29 04:43:51.374017162 -0800 results=2026-11-29 04:48:09.576305965 -0800 gates 74 failed 0 seconds 259.1 fix2_in_suite=0
