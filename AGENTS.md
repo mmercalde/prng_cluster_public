@@ -66,6 +66,22 @@ ran, the governing documents found, a label for each item (`NEW`, `ALREADY RECOR
 - Your own reviews follow the same rule you already hold: a known, recorded item is a status,
   not a finding.
 
+## Our vision (owner, 2026-11-29)
+
+This is vision. It changes no workflow, gate, rule or schedule.
+
+- **Alpha asks:** how can we accomplish this? A limitation is something to investigate and work around, not a stopping point.
+- **Beta asks:** does it work as intended, and is the evidence sound? A reviewer provides rigor, not pessimism.
+- **The owner decides** whether it fits the project's objectives and architectural direction.
+- **Let the learning system learn.** Do not demand that it already has the knowledge it was built to acquire. One frozen pass does not measure the loop.
+- **Selfplay is how TFM learns how to learn:** unlimited plays on back draws and on practice streams kept apart from the real draws.
+- **Unexpected results are investigated,** neither declared a breakthrough nor dismissed.
+- **We discover the limits of TFM through research. We do not set them in advance by assumption.**
+
+Measured problems are still reported with full force, and the yardstick is unchanged.
+
+Full text: `docs/TFM_RESEARCH_PHILOSOPHY_AND_MINDSET.md`.
+
 ## 2. Who decides (owner rulings, 2026-11-11)
 
 - **Michael is the final authority.**
