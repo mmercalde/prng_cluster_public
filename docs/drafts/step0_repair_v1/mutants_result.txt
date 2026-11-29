@@ -1,0 +1,49 @@
+CAUGHT  M1 manifest keeps stride  gates=['G1', 'G3']
+        [FAIL ] G1 WATCHER builds an accepted Step 0 command  — argv ['--lottery-data', '/tmp/step0_trse_repair_horvm49f/data/daily3-20261128T000000000000Z-d2d7428e7069.json', '--output', 'trse_context.json', '--stride', '50', '--k-clusters', '5', '--recommended-windo
+        [FAIL ] G3 trse.json: exactly three keys removed  — default_params {'lottery_data': 'daily3.json', 'output': 'trse_context.json', 'stride': 50, 'k_clusters': 5, 'recommended_window_size': 8} != BASE minus ['stride', 'trse_context', 'window_size'] {'lottery_dat
+CAUGHT  M2 write-back also still rewrites the context  gates=['G4']
+        [FAIL ] G4 Step 1 write-back leaves the context untouched  — Step 1 write-back rewrote trse_context.json (F2: it refreshes Step 0's artifact)
+CAUGHT  M3 write-back rewrites the context then restores mtime  gates=['G4']
+        [FAIL ] G4 Step 1 write-back leaves the context untouched  — Step 1 write-back rewrote trse_context.json (F2: it refreshes Step 0's artifact)
+CAUGHT  M4 identity function added but run_step still on mtime  gates=['G5']
+        [FAIL ] G5 WATCHER freshness by identity (run_step)  — (e0) a context with no identity block and a new mtime was treated as fresh by mtime: {'success': True, 'skipped': True, 'reason': 'Fresh: /tmp/step0_trse_repair_nhdbvf7f/01_watcher_root/trse_context.json (
+CAUGHT  M5 context_matches ignores params  gates=['G5', 'G5-script', 'G5-unit']
+        [FAIL ] G5 WATCHER freshness by identity (run_step)  — (c) manifest param change should run: {'success': True, 'skipped': True, 'reason': 'Fresh by identity: /tmp/step0_trse_repair_dgg_qj3y/04_watcher_root/trse_context.json'}
+        [FAIL ] G5-script trse_step0 freshness by identity  — (i) param change did not recompute
+        [FAIL ] G5-unit context_matches reasons  — (True, 'MATCH')
+CAUGHT  M6 WATCHER ignores caller override  gates=['G5']
+        [FAIL ] G5 WATCHER freshness by identity (run_step)  — (d) caller k_clusters override should run: {'success': True, 'skipped': True, 'reason': 'Fresh by identity: /tmp/step0_trse_repair_kf9gt2zd/05_watcher_root/trse_context.json'}
+CAUGHT  M7 carry without the legacy tag  gates=['G6']
+        [FAIL ] G6 history survives a refresh  — 0 of 20 carried
+CAUGHT  M8 carry keyed only on timestamps present in history  gates=['G6-evict']
+        [FAIL ] G6-evict carry stays a no-op after cap eviction  — carry re-added evicted legacy entries and pushed Step 1 entries out: first entry now 2026-12-01T00:00:20
+CAUGHT  M9 loader compares record_count only (owner Q1 weak option)  gates=['G8-bayes', 'G8-part', 'G5-unit']
+        [FAIL ] G5-unit context_matches reasons  — (True, 'MATCH')
+        [FAIL ] G8-bayes refused context -> default bounds  — bayesian Rule A applied a context built on another dataset: bounds [6,32]
+        [FAIL ] G8-part refused context -> default bounds (fork child)  — partition bounds 6,32 with a refused context
+CAUGHT  M10 partition keeps its own inline loader  gates=['G8-part', 'G9-loader', 'G9-diff']
+        [FAIL ] G8-part refused context -> default bounds (fork child)  — partition Rule A applied a context with no identity under a frozen run: bounds [6,32]
+        [FAIL ] G9-loader both paths use the shared loader  — partition path does not call trse_context_io.load_accepted_context
+CAUGHT  M11 sha of re-serialised JSON, not file bytes  gates=['G7']
+        [ERROR] G7 identity is right  — unavailable: G2 produced no context
+CAUGHT  M12 history has no cap  gates=['G4-cap']
+        [FAIL ] G4-cap history keeps the last 50  — cap broken: 51 entries
+CAUGHT  M13 logger defined via logging, message off stdout  gates=['G10']
+        [FAIL ] G10 failed write-back is non-fatal (logger)  — []
+CAUGHT  M14 Rule A cap changed in bayesian path  gates=['G9-bayes', 'G9-diff']
+        [FAIL ] G9-bayes parity vs BASE  — match_ruleA_true: bounds {'min': 6, 'max': 33, 'lines': ['[TRSE] Context loaded — regime=2 stable=True type=short_persistence type_conf=0.830 w3_w8_ratio=1.1', '[TRSE] Rule A ACTIVE: short_persistence (conf=0.830) → window_si
+        [FAIL ] G9-diff Rule A text byte-identical  — bayesian Rule A / B / C block is not byte-identical to BASE
+CAUGHT  M15 Rule A message reworded in partition path  gates=['G9-part', 'G9-diff']
+        [FAIL ] G9-part parity vs BASE (fork child)  — match_ruleA_true: Rule A lines differ
+        [FAIL ] G9-diff Rule A text byte-identical  — partition Rule A block is not byte-identical to BASE (after dedent)
+CAUGHT  M16 Step 0 stamps identity of the alias path name, version_id guessed  gates=['G7']
+        [ERROR] G7 identity is right  — unavailable: G2 produced no context
+CAUGHT  M17 Step 0 drops carry before save  gates=['G6']
+        [FAIL ] G6 history survives a refresh  — no history file after refresh; the refreshed context holds 0 of the 20 confirmed_windows (F3: erased)
+CAUGHT  M18 loader accepts when no identity block (no freeze check)  gates=['G8-bayes', 'G8-part']
+        [FAIL ] G8-bayes refused context -> default bounds  — ['[TRSE] Context loaded — regime=2 stable=True type=short_persistence type_conf=0.830 w3_w8_ratio=1.1', '[TRSE] Rule A ACTIVE: short_persistence (conf=0.830) → window_size ceiling 50 → 32', '[TRSE] Rule B (
+        [FAIL ] G8-part refused context -> default bounds (fork child)  — partition Rule A applied a context with no identity under a frozen run: bounds [6,32]
+CAUGHT  M11 sha of re-serialised JSON, not file bytes  gates=['G7']
+        [FAIL ] G7 identity is right  — dataset.sha256 != sha256 of the file bytes
+CAUGHT  M16 Step 0 stamps identity of the alias path name, version_id guessed  gates=['G7']
+        [FAIL ] G7 identity is right  — alias got a guessed version_id daily3

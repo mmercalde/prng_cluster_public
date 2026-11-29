@@ -1,0 +1,33 @@
+# r1_step0_one_read.pyt <code_dir> <scratch>: a publish lands right after Step 0 first opens
+# the dataset (the open file keeps the old bytes; any later open sees the new file).
+# Synthetic data (A = 1200 records, B = 1300), never printed.
+import sys, os, json, random, datetime, shutil, builtins
+CODE, S = sys.argv[1], sys.argv[2]
+sys.path.insert(0, CODE); os.makedirs(S, exist_ok=True)
+def make(seed, n):
+    rs = random.Random(seed); d0 = datetime.date(2001, 1, 1)
+    return [{"date": (d0 + datetime.timedelta(days=i // 2)).isoformat(),
+             "session": "midday" if i % 2 == 0 else "evening", "draw": rs.randrange(1000)} for i in range(n)]
+alias = os.path.join(S, "daily3.json"); b_src = os.path.join(S, "B.json")
+json.dump(make(7, 1200), open(alias, "w")); json.dump(make(8, 1300), open(b_src, "w"))
+import trse_step0, trse_context_io as t
+_open = builtins.open; fired = []
+def open_then_publish(file, *a, **k):
+    f = _open(file, *a, **k)
+    if not fired and os.path.abspath(str(file)) == os.path.abspath(alias):
+        fired.append(1)
+        shutil.copy(b_src, alias + ".new"); os.replace(alias + ".new", alias)   # publish
+    return f
+builtins.open = open_then_publish
+ctx_p = os.path.join(S, "trse_context.json")
+rc = trse_step0.main(["--lottery-data", alias, "--output", ctx_p, "--k-clusters", "5",
+                      "--recommended-window-size", "8", "--force", "--quiet"])
+builtins.open = _open
+ctx = json.load(open(ctx_p)); B = t.dataset_identity(alias)
+ok = ctx["n_draws"] == ctx["context_identity"]["dataset"]["record_count"]
+print("step0 rc", rc, "| publish fired:", bool(fired))
+print("context n_draws:", ctx["n_draws"], "| identity record_count:",
+      ctx["context_identity"]["dataset"]["record_count"],
+      "| identity sha256 == B's:", ctx["context_identity"]["dataset"]["sha256"] == B["sha256"])
+print("context_matches(ctx, identity of B):", t.context_matches(ctx, B, params={"k_clusters": 5, "recommended_window_size": 8}))
+print("VERDICT:", "PASS stamp describes the draws used" if ok else "FAIL stamp names other draws")

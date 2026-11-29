@@ -1,0 +1,48 @@
+Step 0 TRSE repair suite — ROOT=/mnt/scratch/tfm_worktrees/sub/20261128-152946-s6i_step0fix3 BASE=5c0e8d2 TMP=/tmp/step0_trse_repair_gx51o1id
+  [PASS ] H0 control is BASE and reproduces today's faults  — BASE: F1 exit 2 reproduced; Rule A applies to any v1.15 context in both paths
+  [PASS ] G1 WATCHER builds an accepted Step 0 command  — argv exact; parse_args OK; dataset rewritten to the frozen version path
+2026-11-28 16:07:04 [INFO] Dispatch methods bound to WatcherAgent: dispatch_selfplay, dispatch_learning_loop, process_chapter_13_request, _scan_watcher_requests, _validate_selfplay_request, _evaluate_step_via_bundle, _archive_request, _log_dispatch_decision
+  [PASS ] G2 Step 0 writes the artifact with context_identity  — exit 0, file valid, context_identity present
+  [PASS ] G3 trse.json: exactly three keys removed  — three keys removed, rest equal to BASE, Step 1 manifest unchanged
+  [PASS ] G4 Step 1 write-back leaves the context untouched  — context sha+mtime unchanged; 1 entry; ten fields == BASE; refusal recorded; trigger unchanged
+  [PASS ] G4-cap history keeps the last 50  — 50 kept, oldest dropped, order kept, new entry last
+  [PASS ] G5 WATCHER freshness by identity (run_step)  — rows e0,a,b,c,d,e,f as designed
+  [PASS ] G5-script trse_step0 freshness by identity  — script: fresh by identity (old mtime), stale on sha, stale on params
+  [PASS ] G5-unit context_matches reasons  — match, NO_IDENTITY, DATASET_SHA_MISMATCH, CUTOFF_MISMATCH, count, PARAMS_MISMATCH
+  [PASS ] G6 history survives a refresh  — 20 carried, tagged, identity null; refreshed context clean; 2nd refresh adds none
+  [PASS ] G6-idem carry is idempotent  — carry x2 == carry x1; write-back carries once and appends; context untouched
+  [PASS ] G6-evict carry stays a no-op after cap eviction  — carry stays a no-op after cap eviction
+  [PASS ] G7 identity is right  — sha=file bytes, count, size, cutoff=last record, generated_utc=timestamp, alias==version
+  [PASS ] G8 Step 0 failure takes the skip path  — runner rc=1 -> proceed/skip_on_fail; real script exit 1 on unreadable data, context kept
+  [PASS ] G8-bayes refused context -> default bounds  — B-context and no-identity refused, bounds [6,50]; absent -> today's message
+  [PASS ] G8-part refused context -> default bounds (fork child)  — fork child sees the freeze; refused; bounds [6,50]
+  [PASS ] G9-bayes parity vs BASE  — absent:50 v1.14:50 match_ruleA_true:32 match_ruleA_false:50 match_unstable:50 empty:50; no-freeze matches + one identity note
+  [PASS ] G9-part parity vs BASE (fork child)  — absent:50 v1.14:50 match_ruleA_true:32 match_ruleA_false:50 match_unstable:50; empty-path fallback kept
+  [PASS ] G9-loader both paths use the shared loader  — both Rule A paths go through load_accepted_context
+  [PASS ] G9-step0 regime fields equal BASE  — 23 fields equal to BASE; only context_identity added
+  [PASS ] G9-diff Rule A text byte-identical  — Rule A text byte-identical in both paths (partition raw, no dedent); inline loader removed; shared loader gates; version guard kept as BASE, behind loader
+  [PASS ] G10 failed write-back is non-fatal (logger)  — failure printed, non-fatal, split written; no undefined logger
+  [PASS ] G8-gap8 WATCHER child freeze (last_draw None): same file accepted, other refused  — WATCHER pointer freeze: fresh on A, stale on B; child freeze explicit_version with last_draw None: A accepted, Rule A on [6,32] (both paths), B refused [6,50]; cut-off compared only when both sides have it
+  [PASS ] L1 landing script stops before the swap; good run swaps and carries all  — landing script: good, conf, ndraws_type, rtype, carry_fail, carry_wrong, hist_exists (stops exit 1, live byte-identical)
+  [PASS ] F1-dedup carry dedups on the whole entry  — 6 of 6 carried (shared timestamp, no timestamp, exact twins); second carry adds 0; later carry adds exactly the 3 new entries
+  [PASS ] F1-tag carry tags under carried_from, own keys kept  — own keys kept; tag under carried_from_1; non-object kept as carried_value
+  [PASS ] F1-cap carry return value = entries kept after the cap  — return value = carried entries left after the cap; newer:0 kept, older:20 kept
+  [PASS ] F1-lock concurrent writers keep every entry  — 6 appenders x 5 + 3 concurrent carries: 30 appends + 20 legacy, none lost or doubled
+  [PASS ] F1-params param compare is exact  — 5 matches; 5.9, 5.0, '5', True -> PARAMS_MISMATCH; WATCHER runs Step 0 for 5.0
+  [PASS ] K1-oneread Step 0 stamps the draws it read (one read)  — publish after the first open: n_draws = stamped record_count = 1200, sha256 = A's; refused for B
+  [PASS ] K5-carryfail Step 0 keeps the context when its carry fails  — carry fails -> exit 1, context byte-identical, message printed
+  [PASS ] K4-busy landing sees pipeline processes started outside the tree  — cwd in tree and from ~: cwd in tree (-m agents.watcher_agent), argv trse_step0, argv watcher_agent, open live context, open file in tree -> stop; another tree's process -> no stop
+  [PASS ] K5-guards landing guards each trip their own stop  — each guard trips its own STOP: cand_sha, cand_count, cand_cutoff, cand_params, live_change, loader_refuses
+  [PASS ] K2-interrupt landing Ctrl-C / SIGTERM: undo, STOPPED, rerun ok  — ctrlc, sigterm: exit 1, RESULT: STOPPED, history to evidence, lock kept, rerun exit 0
+  [PASS ] K3-xdev landing evidence on another filesystem  — evidence on tmpfs: stop exit 1, history moved across filesystems, rerun exit 0
+  [PASS ] Na-lock landing stop path keeps every entry, never removes the lock  — A and B entries both kept, 20 legacy kept, lock file never removed
+  [PASS ] K5-atomic write_json_atomic never writes in place  — new inode per write; an open reader keeps the old whole file
+  [PASS ] G5-override WATCHER: dataset and output overrides, one resolved invocation  — o1 B-on-A dispatched; o2 B-on-B skipped; o3 missing-output dispatched; o4 override read; o5 forced argv absolute
+  [PASS ] G5-pointer WATCHER: missing / malformed pointer, no prefreeze -> clean P0.5 block  — P0.5 block, no dispatch: missing, missing/F, notjson, notjson/F, nofields, nofields/F, novfile, novfile/F, ok skipped; generic get_step_io_from_manifest on a bad pointer (base, unchanged): {'missing': 'PointerResolutionError', 'notjson': 'PointerResolutionError', 'nofields': 'PointerResolutionError', 'novfile': 'PointerResolutionError'}
+  [PASS ] L-ptr landing: pointer move before the swap stops; after the swap exit 3  — before the swap: exit 1, live identical, 20 to evidence; after the swap: exit 3, 20 kept
+  [PASS ] L-lock landing: carry/undo/replace ordering under the context lock  — outside Step 0 waited on the context lock through the landing's undo, then carried: tree history 20, evidence 20
+  [PASS ] L-span Step 0 holds the context lock from its carry through its replace  — context lock held at the carry and at the replace, free after; 3 entries carried
+  [PASS ] L-kill landing: interrupted run (SIGKILL, exit 3) message and --undo-interrupted  — SIGKILL: rerun names the killed run, --undo-interrupted undoes it (refuses a finished run and a replaced context), rerun lands 20; exit 3: rerun says done-not-verified and stops
+  [PASS ] HYGIENE repo and main tree unchanged  — git status --ignored equal; main tree equal
+44/44 passed
+COMPLETION SENTINEL: PASS

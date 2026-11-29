@@ -996,8 +996,143 @@ def check_output_freshness(step: int) -> tuple:
         if input_mtime > output_mtime:
             input_time_str = _datetime_module.fromtimestamp(input_mtime).strftime("%Y-%m-%d %H:%M:%S")
             return False, f"STALE: {primary_output} ({output_time_str}) older than {inp} ({input_time_str})", False
-    
+
     return True, f"Fresh: {primary_output} ({output_time_str})", False
+
+
+STEP0_IDENTITY_PARAM_KEYS = ("k_clusters", "recommended_window_size")
+
+
+class Step0InvocationError(Exception):
+    """[fix pass 3] Step 0's invocation could not be resolved. `p05` is True when the
+    dataset authority refused (pointer missing or malformed, freeze refused): run_step
+    then returns the P0.5 block. Otherwise the manifest is unusable (a hard failure)."""
+
+    def __init__(self, msg: str, p05: bool = False):
+        super().__init__(msg)
+        self.p05 = p05
+
+
+def resolve_step0_invocation(params: Optional[Dict[str, Any]] = None,
+                             manifest_path: Optional[str] = None) -> Dict[str, Any]:
+    """[fix pass 3, Beta R2 findings 2 and 3] Step 0's effective invocation, resolved ONCE.
+
+    Both the Step 0 freshness check and the Step 0 command take their dataset, output
+    and analysis params from this one result, so WATCHER never judges one file and
+    dispatches another (Beta R2 finding 2: an explicit dataset B with an A context
+    skipped; an output override to a missing file skipped).
+
+    Order, as `run_step` merges: manifest `default_params`, then caller params for
+    declared keys only, then `output_file` dropped. Then the P0.5 freeze (pointer
+    resolved once, before any freshness decision) and the P0.5 rewrite of every dataset
+    key from the bare alias to the frozen absolute version path. Relative dataset and
+    output paths are resolved against REPO_ROOT, so the child gets the same absolute
+    files the check read, whatever its working directory (the P0.5 section 4 point).
+
+    Raises Step0InvocationError (p05=True for any dataset-authority failure, including
+    a missing or malformed pointer; never a traceback out of run_step)."""
+    import json
+    if manifest_path is None:
+        manifest_path = _os_module.path.join(REPO_ROOT, "agent_manifests", STEP_MANIFESTS[0])
+    manifest_name = _os_module.path.basename(manifest_path)
+    if not _os_module.path.exists(manifest_path):
+        raise Step0InvocationError(f"Manifest not found: {manifest_path}")
+    try:
+        with open(manifest_path) as f:
+            manifest = json.load(f)
+    except Exception as e:
+        raise Step0InvocationError(f"could not read {manifest_path}: {e}")
+    required_inputs = manifest.get("required_inputs")
+    primary_output = manifest.get("primary_output")
+    if not required_inputs:
+        raise Step0InvocationError(f"Manifest {manifest_name} missing 'required_inputs'")
+    if not primary_output:
+        raise Step0InvocationError(f"Manifest {manifest_name} missing 'primary_output'")
+    default_params = manifest.get("default_params", {}) or {}
+
+    final = dict(default_params)
+    for key, value in (params or {}).items():
+        if key in default_params:
+            final[key] = value
+    final.pop("output_file", None)
+
+    try:
+        frozen = p05_freeze_dataset(run_label="watcher_step0")
+        for key in _P05_DATASET_PARAM_KEYS:
+            if key in final:
+                final[key] = p05_resolve_dataset_path(resolve_repo_path(str(final[key])))
+        required = [p05_resolve_dataset_path(resolve_repo_path(p)) for p in required_inputs]
+    except Exception as e:                       # every dataset-authority failure, P0.5
+        raise Step0InvocationError(f"{type(e).__name__}: {e}", p05=True)
+
+    if "output" in final and final["output"] not in (None, ""):
+        final["output"] = resolve_repo_path(str(final["output"]))
+        output = final["output"]
+    else:
+        output = resolve_repo_path(primary_output)
+    dataset = final.get("lottery_data") or required[0]
+    return {
+        "final_params": final,
+        "dataset": dataset,
+        "output": output,
+        "step0_params": {k: final.get(k) for k in STEP0_IDENTITY_PARAM_KEYS},
+        "required_inputs": required,
+        "frozen": frozen,
+        "manifest_path": manifest_path,
+    }
+
+
+def check_step0_context_identity(params: Optional[Dict[str, Any]] = None,
+                                 invocation: Optional[Dict[str, Any]] = None) -> tuple:
+    """[Step 0 repair 2026-11-28, F2] Step 0 freshness by input identity, not mtime.
+
+    Fresh means the context at the output Step 0 would write names the dataset Step 0
+    would read (sha256, record count, cut-off) and the Step 0 params that would be
+    passed. [fix pass 3] All three come from `resolve_step0_invocation` - the same
+    result run_step builds the command from (pass it as `invocation`). Same
+    (is_fresh, reason, is_hard_failure) triple as `check_output_freshness`. A dataset
+    authority refusal comes back as a hard failure whose reason starts
+    `HARD: DATASET_AUTHORITY_P0_5:` (run_step itself returns the P0.5 block first).
+    """
+    import json
+    try:
+        inv = invocation if invocation is not None else resolve_step0_invocation(params)
+    except Step0InvocationError as e:
+        return False, f"HARD: {'DATASET_AUTHORITY_P0_5: ' if e.p05 else ''}{e}", True
+
+    for inp in list(inv["required_inputs"]) + [inv["dataset"]]:
+        if not _os_module.path.exists(inp):
+            return False, f"HARD: Primary input missing: {inp}", True
+
+    output, dataset = inv["output"], inv["dataset"]
+    step0_params = inv["step0_params"]
+    if not _os_module.path.exists(output):
+        return False, f"Output missing: {output}", False
+
+    try:
+        with open(output) as f:
+            ctx = json.load(f)
+    except Exception as e:
+        return False, f"STALE: {output} unreadable ({e})", False
+
+    from trse_context_io import context_matches, dataset_identity, frozen_dataset_identity
+    frozen = inv["frozen"]
+    try:
+        if frozen is not None and _os_module.path.abspath(dataset) == frozen.path:
+            want = frozen_dataset_identity(frozen)
+        else:                                    # an explicit dataset the caller named
+            want = dataset_identity(dataset)
+    except Exception as e:
+        return False, f"STALE: dataset {dataset} unreadable ({e})", False
+    ok, why = context_matches(ctx, want, params=step0_params)
+    _cut = want.get("last_draw") or {}
+    if ok:
+        return (True, f"Fresh: {output} (context identity matches dataset "
+                      f"{str(want.get('sha256'))[:12]} cut-off {_cut.get('date')} "
+                      f"{_cut.get('session')}, params {step0_params}, input {dataset})", False)
+    return (False, f"STALE: {output} context identity {why} against dataset "
+                   f"{str(want.get('sha256'))[:12]} cut-off {_cut.get('date')} "
+                   f"{_cut.get('session')}, params {step0_params}, input {dataset}", False)
 
 
 # ════════════════════════════════════════════════════════════════════════════════
@@ -1978,6 +2113,27 @@ class WatcherAgent:
                 logger.warning(f"Step {step} SOFT preflight failure (continuing): {preflight_msg}")
                 print(f"⚠️ SOFT FAILURE: {preflight_msg} - continuing anyway")
 
+        # [Step 0 fix pass 3, Beta R2 findings 2 and 3] Step 0's dataset, output and params
+        # are resolved ONCE, here, with the P0.5 freeze first. The freshness check below
+        # and the command built further down both use this one result. A missing or
+        # malformed pointer is the clean P0.5 block, before any freshness skip or dispatch.
+        _step0_inv = None
+        if step == 0:
+            try:
+                _step0_inv = resolve_step0_invocation(
+                    params, manifest_path=os.path.join(self.config.manifests_dir,
+                                                       STEP_MANIFESTS[0]))
+            except Step0InvocationError as _s0e:
+                if _s0e.p05:
+                    _msg = f"DATASET_AUTHORITY_P0_5: {_s0e}"
+                    logger.error("Step %d blocked before dispatch: %s", step, _msg)
+                    print(f"❌ {_msg}")
+                    return {"success": False, "error": _msg,
+                            "blocked_by": "dataset_authority_p0_5"}
+                logger.error(f"Step {step} blocked by hard failure: HARD: {_s0e}")
+                return {"success": False, "error": f"HARD: {_s0e}",
+                        "blocked_by": "freshness_hard_failure"}
+
         # FRESHNESS CHECK (Phase 1 Patch v1.1.2)
         # [S152] --force-step bypass: treat output as stale for forced steps
         _force_steps = getattr(self.config, 'force_steps', None) or set()
@@ -1985,7 +2141,10 @@ class WatcherAgent:
             print(f"[FORCE-STEP] Bypassing freshness check for step {step} (--force-step)")
             is_fresh, freshness_msg, is_hard_freshness = False, f"FORCE-STEP: step {step} forced", False
         else:
-            is_fresh, freshness_msg, is_hard_freshness = check_output_freshness(step)
+            # [Step 0 repair 2026-11-28, F2] Step 0 alone: freshness by context identity
+            is_fresh, freshness_msg, is_hard_freshness = (
+                check_step0_context_identity(params, invocation=_step0_inv) if step == 0
+                else check_output_freshness(step))
         
         if is_hard_freshness:
             logger.error(f"Step {step} blocked by hard failure: {freshness_msg}")
@@ -2074,6 +2233,12 @@ class WatcherAgent:
 
         # Remove output_file if present (use script default)
         final_params.pop("output_file", None)
+
+        # [Step 0 fix pass 3] Step 0 dispatches exactly what its freshness check judged:
+        # the same merge, with the dataset already the frozen absolute path and the
+        # output absolute (resolve_step0_invocation above).
+        if _step0_inv is not None:
+            final_params = dict(_step0_inv["final_params"])
 
         # ====================================================================
         # [S172 Phase 6-P0.5] DATASET AUTHORITY — resolve, freeze, verify, then

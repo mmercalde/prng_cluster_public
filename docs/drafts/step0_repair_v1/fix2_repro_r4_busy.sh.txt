@@ -1,0 +1,27 @@
+#!/bin/bash
+# r4_busy.sh <before|after>: fake pipeline processes started from ~ (working directory outside the tree)
+set -u
+W=/mnt/scratch/tfm_worktrees/sub/20261128-134933-s6g_step0fix2; S=/mnt/scratch/tfm_worktrees/sub/20261128-124331-s6e_step0sync
+SIDE=$1; [ "$SIDE" = before ] && C=$S || C=$W
+R=$W/data/fix2/repro; PYV=~/venvs/torch/bin/python3; X="env CUDA_VISIBLE_DEVICES= PYTHONDONTWRITEBYTECODE=1"
+SLEEP='import sys, time; f = open(sys.argv[2]) if len(sys.argv) > 2 else None; time.sleep(120)'
+t=$R/t_${SIDE}_busy; (cd /tmp && $X $PYV -I $R/mktree.pyt $C $t >/dev/null)
+OTHER=$R/t_${SIDE}_other_tree; mkdir -p $OTHER; touch $OTHER/x
+i=0
+for case in "argv:$t/trse_step0.py" "argv:$t/agents/watcher_agent.py" "fd:$t/trse_context.json" "fdname:$OTHER/window_optimizer.py:$t/daily3.json" "control_other_tree:$OTHER/trse_step0.py"; do
+  i=$((i+1)); kind=${case%%:*}; rest=${case#*:}
+  rm -rf $R/ev_${SIDE}_busy$i
+  case $kind in
+    argv) (cd ~ && exec $PYV -c "$SLEEP" "$rest") & ;;
+    fd) (cd ~ && exec $PYV -c "$SLEEP" "plain_sleeper" "$rest") & ;;
+    fdname) a=${rest%%:*}; b=${rest#*:}; (cd ~ && F=$b exec $PYV -c 'import os, time; f = open(os.environ["F"]); time.sleep(120)' "$a") & ;;
+    control_other_tree) (cd ~ && exec $PYV -c "$SLEEP" "$rest") & ;;
+  esac
+  pid=$!; sleep 1
+  echo "== $SIDE case $i $kind (pid cwd $(readlink /proc/$pid/cwd))"
+  (cd /tmp && $X $PYV -I $R/r_land.pyt $t $R/ev_${SIDE}_busy$i plain > $R/busy_${SIDE}_$i.log 2>&1)
+  grep -E "running:|no watcher_agent|^MAIN" $R/busy_${SIDE}_$i.log | sed 's/^/  /'
+  kill $pid; wait $pid 2>/dev/null
+  # rebuild the tree if the run swapped
+  [ -e $t/trse_context_confirmed_windows.json ] && (cd /tmp && $X $PYV -I $R/mktree.pyt $C $t >/dev/null)
+done

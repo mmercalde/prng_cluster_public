@@ -772,6 +772,13 @@ def load_draws(lottery_file: str) -> np.ndarray:
         raise FileNotFoundError(f"Lottery data not found: {lottery_file}")
     with open(path) as f:
         data = json.load(f)
+    return draws_from_records(data, lottery_file)
+
+
+def draws_from_records(data, lottery_file: str) -> np.ndarray:
+    """The draw array from parsed dataset records (the body of load_draws, unchanged).
+    [fix pass 2, item 1] main() parses the bytes it hashed and calls this, so the draws
+    and the identity come from one read."""
     if not isinstance(data, list) or len(data) == 0:
         raise ValueError(f"Expected non-empty list in {lottery_file}")
     if isinstance(data[0], dict):
@@ -793,10 +800,11 @@ def load_context(context_file: str) -> Optional[dict]:
 
 
 def save_context(context: dict, output_file: str) -> None:
+    # [Step 0 repair 2026-11-28] atomic write (temp file + os.replace), same JSON and line
+    from trse_context_io import write_json_atomic
     path = Path(output_file)
     path.parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "w") as f:
-        json.dump(context, f, indent=2)
+    write_json_atomic(str(path), context)
     print(f"[TRSE] Context saved → {output_file}")
 
 
@@ -821,14 +829,22 @@ def main(argv=None):
     args    = parse_args(argv)
     verbose = not args.quiet
 
-    # Freshness check
+    from trse_context_io import (
+        build_context_identity, carry_legacy_windows, context_matches,
+        dataset_identity, dataset_identity_from_bytes, history_path_for,
+    )
+    _params = {"k_clusters": args.k_clusters,
+               "recommended_window_size": args.recommended_window_size}
+
+    # Freshness check — [Step 0 repair 2026-11-28, F2] by input identity (dataset
+    # sha256, record count, cut-off, params), not by file mtime.
     if not args.force:
         existing = load_context(args.output)
         if existing is not None:
             try:
-                lottery_mtime = Path(args.lottery_data).stat().st_mtime
-                output_mtime  = Path(args.output).stat().st_mtime
-                if output_mtime > lottery_mtime:
+                _fresh, _why = context_matches(
+                    existing, dataset_identity(args.lottery_data), params=_params)
+                if _fresh:
                     ver = existing.get("trse_version", "?")
                     if verbose:
                         print(f"[TRSE] Context is fresh (v{ver}) — use --force to re-run")
@@ -843,8 +859,19 @@ def main(argv=None):
             except Exception:
                 pass
 
+    # [fix pass 2, item 1] one read: the identity is the sha256 of these bytes and the
+    # draws are parsed from these same bytes, so the stamp always describes the draws
+    # used (attack 2 K1: a publish between two reads stamped file B on draws of file A).
     try:
-        draws = load_draws(args.lottery_data)
+        if not Path(args.lottery_data).exists():
+            raise FileNotFoundError(f"Lottery data not found: {args.lottery_data}")
+        with open(args.lottery_data, "rb") as f:
+            _raw = f.read()
+        _ident = dataset_identity_from_bytes(_raw, args.lottery_data)
+        draws = draws_from_records(json.loads(_raw.decode("utf-8")), args.lottery_data)
+        if len(draws) != _ident["record_count"]:
+            raise ValueError(f"{len(draws)} draws parsed but the identity counts "
+                             f"{_ident['record_count']} records")
     except Exception as e:
         print(f"[TRSE] ERROR loading draws: {e}", file=sys.stderr)
         return 1
@@ -865,7 +892,31 @@ def main(argv=None):
         traceback.print_exc()
         return 1
 
-    save_context(context, args.output)
+    # [Step 0 repair 2026-11-28] identity block: which draws, which cut-off, which params.
+    # No existing key is changed or removed.
+    context["context_identity"] = build_context_identity(
+        _ident, args.k_clusters, args.recommended_window_size,
+        context["trse_version"], context["timestamp"])
+
+    # [Step 0 repair 2026-11-28, F3] carry any confirmed_windows from the old context
+    # into the history file BEFORE the context is replaced. If that fails, the old
+    # context is not overwritten (its history would be lost).
+    # [fix pass 3, Beta R2 finding 4] the carry and the replace run under one context
+    # lock, the same lock the landing refresh holds from its carry through its undo.
+    from trse_context_io import context_write_lock
+    with context_write_lock(args.output):
+        try:
+            _carried = carry_legacy_windows(args.output, history_path_for(args.output))
+            if _carried.added:
+                # [fix pass 1, B2] kept and trimmed counts, as the cap left them
+                print(f"[TRSE] Carried {_carried.summary()} → {history_path_for(args.output)}")
+        except Exception as e:
+            print(f"[TRSE] ERROR carrying confirmed_windows to "
+                  f"{history_path_for(args.output)}: {e} — context NOT overwritten",
+                  file=sys.stderr)
+            return 1
+
+        save_context(context, args.output)
     return 0
 
 

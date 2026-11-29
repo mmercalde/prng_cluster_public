@@ -1,0 +1,90 @@
+# fix pass 3 mutant runner. Run:  python3 -I fix3_mutant_runner.py.txt <clone> <result file>
+# Optional third argument: a comma list of mutant ids (e.g. L1,L1b,L2) to run only those.
+# Each mutant is a weaker version of one fix-pass-3 change. It is applied to the clone (exact
+# text, must match once), only the named gates run, the file is restored byte for byte, and
+# the mutant is KILLED if any named gate is not PASS. The clone's sha256 are checked at the end.
+import hashlib, os, re, subprocess, sys
+clone, out = sys.argv[1], sys.argv[2]
+PY = os.path.expanduser("~/venvs/torch/bin/python3")
+WA, ST, LS, IO = "agents/watcher_agent.py", "trse_step0.py", "scripts/step0_landing_refresh.py", "trse_context_io.py"
+M = [
+ ("W1 freshness ignores the caller's dataset (uses the manifest input)", WA,
+  'dataset = final.get("lottery_data") or required[0]', 'dataset = required[0]', ["G5-override"]),
+ ("W2 command not built from the resolved invocation", WA,
+  'final_params = dict(_step0_inv["final_params"])', 'pass', ["G1", "G5-override"]),
+ ("W3 freshness reads the manifest output, not the effective one", WA,
+  '        output = final["output"]\n', '        output = resolve_repo_path(primary_output)\n', ["G5-override"]),
+ ("W4 an explicit dataset is judged by the frozen identity", WA,
+  'if frozen is not None and _os_module.path.abspath(dataset) == frozen.path:', 'if frozen is not None:', ["G5-override"]),
+ ("W5 resolver catches only ValueError on the freeze", WA,
+  'except Exception as e:                       # every dataset-authority failure, P0.5', 'except ValueError as e:', ["G5-pointer"]),
+ ("W6 a P0.5 failure is returned as a freshness hard failure", WA,
+  '                if _s0e.p05:\n', '                if False:\n', ["G5-pointer"]),
+ ("W7 invocation resolved only when Step 0 is not forced", WA,
+  "        if step == 0:\n            try:\n                _step0_inv",
+  "        if step == 0 and step not in (getattr(self.config, 'force_steps', None) or set()):\n            try:\n                _step0_inv",
+  ["G5-override", "G5-pointer"]),
+ ("W8 output not made absolute", WA,
+  'final["output"] = resolve_repo_path(str(final["output"]))', 'final["output"] = str(final["output"])', ["G1", "G5-override"]),
+ ("W9 freshness dataset not P0.5-rewritten (bare alias)", WA,
+  'final[key] = p05_resolve_dataset_path(resolve_repo_path(str(final[key])))', 'final[key] = resolve_repo_path(str(final[key]))', ["G1", "G5-override"]),
+ ("L1 Step 0 takes no context lock", ST,
+  '    with context_write_lock(args.output):\n', '    if True:\n', ["L-lock", "L-span"]),
+ ("L1b Step 0 replaces the context after releasing the lock", ST,
+  '        save_context(context, args.output)\n    return 0', '    save_context(context, args.output)\n    return 0', ["L-lock", "L-span"]),
+ ("L2 landing opens the context lock but never locks it", LS,
+  'ctx_lock_fd = take_context_lock(ctx_lock, args.lock_timeout)', 'ctx_lock_fd = os.open(ctx_lock, os.O_RDWR | os.O_CREAT)', ["L-lock"]),
+ ("L3 landing releases the context lock right after the carry", LS,
+  '        r = tcio.carry_legacy_windows(live, hist)\n', '        r = tcio.carry_legacy_windows(live, hist)\n        os.close(ctx_lock_fd); ctx_lock_fd = None\n', ["L-lock"]),
+ ("L4 no pointer recheck before the swap", LS,
+  'check(pointer_now == pointer_id0,', 'check(True or pointer_now == pointer_id0,', ["L-ptr"]),
+ ("L5 pointer recheck reuses the first read (no fresh read)", LS,
+  'pointer_now = pointer_identity(root)', 'pointer_now = dict(pointer_id0)', ["L-ptr"]),
+ ("L6 rerun does not say what the last landing run left", LS,
+  '_ev_last, _why = last_landing_state(root)', '_ev_last, _why = None, ""', ["L-kill"]),
+ ("L7 --undo-interrupted skips the live == before check", LS,
+  'if before is None or now != before:', 'if before is None:', ["L-kill"]),
+ ("L8 --undo-interrupted skips the RESULT-line check", LS,
+  'if any(ln.startswith("RESULT:") for ln in text.splitlines()):', 'if False:', ["L-kill"]),
+ ("L9 rerun after exit 3 not named as done-not-verified", LS,
+  'if "(exit 3;" in res[-1]:', 'if False:', ["L-kill"]),
+ ("L10 context lock path is the history lock path (one file, two flocks)", IO,
+  '    return context_path + ".lock"\n', '    return history_lock_path(history_path_for(context_path))\n', ["L-lock", "L1"]),
+]
+
+
+def sha(p):
+    return hashlib.sha256(open(p, "rb").read()).hexdigest()
+
+
+files = sorted({m[1] for m in M})
+sha0 = {f: sha(os.path.join(clone, f)) for f in files}
+rows = []
+only = set(sys.argv[3].split(",")) if len(sys.argv) > 3 else None
+for name, rel, old, new, gates in M:
+    if only and name.split()[0] not in only:
+        continue
+    p = os.path.join(clone, rel)
+    orig = open(p, "rb").read()
+    text = orig.decode()
+    n = text.count(old)
+    if n != 1:
+        rows.append(f"{name} | NOT APPLIED (text found {n} times) | {' '.join(gates)}")
+        continue
+    open(p, "w").write(text.replace(old, new))
+    try:
+        r = subprocess.run([PY, "-u", "tests/test_step0_trse_repair.py"] + gates, cwd=clone,
+                           capture_output=True, text=True, timeout=2400,
+                           env=dict(os.environ, CUDA_VISIBLE_DEVICES=""))
+        ver = re.findall(r"^\s+\[(PASS|FAIL|ERROR)\s*\] (\S+)", r.stdout, re.M)
+        ver = [(v, g) for v, g in ver if g != "HYGIENE"]
+        bad = [f"{g}:{v}" for v, g in ver if v != "PASS"]
+        res = "KILLED" if bad else ("SURVIVED" if ver else f"NO VERDICT rc={r.returncode}")
+        rows.append(f"{name} | {res} | {' '.join(bad) if bad else ' '.join(g + ':' + v for v, g in ver)}")
+    finally:
+        open(p, "wb").write(orig)
+    print(rows[-1], flush=True)
+ok = all(sha(os.path.join(clone, f)) == sha0[f] for f in files)
+rows.append(f"clone restored byte for byte: {ok}")
+open(out, "w").write("\n".join(rows) + "\n")
+print(rows[-1])

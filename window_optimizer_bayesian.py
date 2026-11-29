@@ -37,25 +37,17 @@ def _load_trse_context(context_file: str = 'trse_context.json') -> Optional[dict
     """
     Load trse_context.json if present. Returns None silently if absent or invalid.
     Step 1 runs normally with full default bounds when context is absent.
+
+    [Step 0 repair 2026-11-28, F2] A thin call to the one shared loader
+    (trse_context_io.load_accepted_context): same order, same messages, and it also
+    refuses a context whose identity does not name the run's frozen dataset.
     """
-    if not context_file:
-        return None
     try:
-        import os
-        if not os.path.exists(context_file):
-            return None
-        with open(context_file) as f:
-            ctx = json.load(f)
-        # Version guard — require v1.15+ for regime_type field
-        version = ctx.get('trse_version', '0.0.0')
-        major, minor = int(version.split('.')[0]), int(version.split('.')[1])
-        if (major, minor) < (1, 15):
-            print(f"[TRSE] Context version {version} < 1.15 — skipping bounds narrowing")
-            return None
-        return ctx
+        from trse_context_io import load_accepted_context
     except Exception as e:
         print(f"[TRSE] Could not load context: {e} — running with default bounds")
         return None
+    return load_accepted_context(context_file)
 
 # Try importing Optuna (preferred)
 try:

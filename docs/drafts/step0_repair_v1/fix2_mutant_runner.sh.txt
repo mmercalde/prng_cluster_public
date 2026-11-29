@@ -1,0 +1,74 @@
+#!/bin/bash
+# mutants.sh: each mutant applied in the clone, named gates run, file restored and sha-checked.
+# Attack 2's 13 mutants (M10 inverted: the fix keeps the lock file) + fix pass 2 mutants.
+C=/mnt/scratch/tfm_worktrees/sub/s6g_scratch/clone
+R=/mnt/scratch/tfm_worktrees/sub/20261128-134933-s6g_step0fix2/data/fix2/repro
+PYV=~/venvs/torch/bin/python3
+OUT=$R/mutants_fix2.txt; : > $OUT
+mkdir -p $R/mtmp
+m() {  # id file gates old new
+  local id=$1 f=$2 gates=$3 old=$4 new=$5
+  cp -p $C/$f $R/mtmp/orig
+  if ! $PYV -I $R/apply_mutant.pyt $C/$f "$old" "$new" >> $OUT 2>&1; then echo "$id NOT-APPLIED" >> $OUT; return; fi
+  (cd $C && CUDA_VISIBLE_DEVICES="" PYTHONDONTWRITEBYTECODE=1 $PYV tests/test_step0_trse_repair.py $gates) > $R/mtmp/$id.log 2>&1
+  cp -p $R/mtmp/orig $C/$f
+  local res; res=$(grep -E "^  \[(FAIL|ERROR)" $R/mtmp/$id.log | grep -v HYGIENE | sed 's/  — .*//' | tr '\n' ';')
+  local tot; tot=$(grep -E "passed$" $R/mtmp/$id.log)
+  if [ -n "$res" ]; then echo "$id CAUGHT by: $res ($tot)" >> $OUT; else echo "$id SURVIVED ($tot) gates=$gates" >> $OUT; fi
+}
+L=scripts/step0_landing_refresh.py; T=trse_context_io.py; S=trse_step0.py
+LG="L1 K4-busy K5-guards K2-interrupt K3-xdev Na-lock"
+m M1-busy-check-off $L "$LG" 'hits = []
+    me = os.getpid()' 'return []
+    hits = []
+    me = os.getpid()'
+m M2-live-unchanged-checks-off $L "$LG" 'check(sha256_file(live) == live_sha0, "live context still unchanged just before the swap")' 'pass'
+m M3-candidate-identity-checks-off $L "$LG" 'check(ds.get("sha256") == pointer.get("sha256"), "candidate identity sha256 = pointer sha256")' 'pass'
+m M4-candidate-cutoff-check-off $L "$LG" 'check((cut.get("date"), cut.get("session")) == (plast.get("date"), plast.get("session")),' 'check(True or (cut.get("date"), cut.get("session")) == (plast.get("date"), plast.get("session")),'
+m M5-nonatomic-write $T "F1-lock K5-atomic" 'fd, tmp = tempfile.mkstemp(prefix="." + os.path.basename(path) + ".", suffix=".tmp", dir=parent)
+    try:' 'with open(path, "w") as f:
+        json.dump(obj, f, indent=2)
+    return
+    fd, tmp = tempfile.mkstemp(prefix="." + os.path.basename(path) + ".", suffix=".tmp", dir=parent)
+    try:'
+m M6-shared-lock $T "F1-lock" 'fcntl.flock(fd, fcntl.LOCK_EX)' 'fcntl.flock(fd, fcntl.LOCK_SH)'
+m M7-step0-carry-failure-swallowed $S "G6 G8 K5-carryfail" '        return 1
+
+    save_context(context, args.output)' '
+    save_context(context, args.output)'
+m M8-no-record-count $T "G5-unit G8-gap8" 'if ds.get("record_count") != dataset_identity.get("record_count"):' 'if False:'
+m M9-after-check-loader-off $L "$LG" 'check(c is not None, f"Step 1 loader accepts it with the frozen dataset {frz.version_id}")' 'pass'
+m M10r-stop-path-unlinks-lock $L "$LG" '    lock_path = tcio.history_lock_path(hist)
+    with _try_history_lock' '    lock_path = tcio.history_lock_path(hist)
+    if os.path.isfile(lock_path):
+        os.unlink(lock_path)
+    with _try_history_lock'
+m M10s-unlink-lock-after-move $L "$LG" '    if os.path.lexists(lock_path):
+        out.append(' '    if os.path.lexists(lock_path):
+        os.unlink(lock_path)
+        out.append('
+m M11-watcher-ignores-params agents/watcher_agent.py "G5 F1-params" 'ok, why = context_matches(ctx, want, params=step0_params)' 'ok, why = context_matches(ctx, want, params=None)'
+m M12-writeback-accepted-always-true window_optimizer.py "G4" '"context_accepted":       _ok,' '"context_accepted":       True,'
+m M13-step0-own-check-ignores-params trse_step0.py "G5-script" 'existing, dataset_identity(args.lottery_data), params=_params)' 'existing, dataset_identity(args.lottery_data), params=None)'
+# fix pass 2 mutants
+m M14-step0-two-reads $S "K1-oneread G2 G7" '_ident = dataset_identity_from_bytes(_raw, args.lottery_data)' '_ident = dataset_identity(args.lottery_data)'
+m M14b-two-reads-no-count-check $S "K1-oneread G2 G7" '        _ident = dataset_identity_from_bytes(_raw, args.lottery_data)
+        draws = draws_from_records(json.loads(_raw.decode("utf-8")), args.lottery_data)
+        if len(draws) != _ident["record_count"]:' '        draws = load_draws(args.lottery_data)
+        _ident = dataset_identity(args.lottery_data)
+        if False:'
+m M15a-busy-argv-off $L "K4-busy" '            if why is None:
+                for a in argv:' '            if False:
+                for a in argv:'
+m M15b-busy-open-in-tree-off $L "K4-busy" 'inside = [p for p in files if _under(p, root)]' 'inside = []'
+m M15c-busy-watched-off $L "K4-busy" 'held = sorted(p for p in files if p in watched)' 'held = []'
+m M15d-busy-cwd-off $L "K4-busy L1" '            if cwd and _under(cwd, root):' '            if False:'
+m M16-no-baseexception-catch $L "K2-interrupt" 'except BaseException as e:                   # [fix pass 2, item 2]' 'except ZeroDivisionError as e:               # [fix pass 2, item 2]'
+m M17-no-sigterm-handler $L "K2-interrupt" 'old_handlers[sig] = signal.signal(sig, _raise_interrupted)' 'pass'
+m M18-move-is-os-replace $L "K3-xdev" '        move_file(hist, dst)' '        os.replace(hist, dst)'
+m M19-undo-skipped $L "$LG" 'for line in undo_this_run(tcio, hist, ev):' 'for line in []:'
+m M20-undo-moves-foreign-entries $L "Na-lock" '        if not ours:' '        if False:'
+m M21-undo-no-lock-taken $L "Na-lock K2-interrupt" '    with _try_history_lock(lock_path, lock_timeout) as held:
+        if not held and os.path.isfile(lock_path):' '    with contextlib.nullcontext(True) as held:
+        if not held and os.path.isfile(lock_path):'
+echo DONE >> $OUT

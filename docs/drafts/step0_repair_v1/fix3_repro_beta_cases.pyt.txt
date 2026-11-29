@@ -1,0 +1,53 @@
+# fix pass 3 repro: Beta R2 findings 2-5 and attack 3 N3, on any tree.
+# Run:  CUDA_VISIBLE_DEVICES="" python3 -I fix3_repro_beta_cases.pyt.txt <tree>
+# It imports <tree>/tests/test_step0_trse_repair.py (its fixtures and child harnesses; every
+# dataset synthetic, every file under one temp dir) and prints one line per case. No draw
+# values are printed.
+import json, os, sys
+tree = os.path.abspath(sys.argv[1])
+sys.path.insert(0, os.path.join(tree, "tests"))
+import test_step0_trse_repair as T
+T.ROOT = tree
+
+
+def watch(label, t, **kw):
+    try:
+        r = T.run_watch(t, **kw)
+        res = r["result"]
+        argv = r["calls"][0][2:] if r["calls"] else None
+        print(f"{label}: dispatches={len(r['calls'])} skipped={res.get('skipped')} "
+              f"blocked_by={res.get('blocked_by')} argv_dataset={argv[1] if argv else None} "
+              f"argv_output={argv[3] if argv else None}", flush=True)
+    except AssertionError as e:
+        print(f"{label}: RAISED {str(e)[:200]}", flush=True)
+
+
+A, B = T.DS_A, T.DS_B
+t = T.watcher_root(ctx=T.ctx_dict(identity=T.identity_for(A))); T.set_old(os.path.join(t, "trse_context.json"))
+watch("F2 case 1 explicit B, A context (want: dispatch on B)", t, params={"lottery_data": B})
+t = T.watcher_root(ctx=T.ctx_dict(identity=T.identity_for(B))); T.set_new(os.path.join(t, "trse_context.json"))
+watch("F2 case 2 explicit B, B context (want: skip)", t, params={"lottery_data": B})
+t = T.watcher_root(ctx=T.ctx_dict(identity=T.identity_for(A))); T.set_old(os.path.join(t, "trse_context.json"))
+watch("F2 case 3 output override to a missing file (want: dispatch)", t,
+      params={"output": os.path.join(t, "missing_ctx.json")})
+for kind in ("missing", "notjson"):
+    t, v = T._pointer_root(kind)
+    watch(f"F3 pointer {kind}, no prefreeze (want: blocked_by dataset_authority_p0_5)", t, freeze="-")
+
+for mode, label in (("step0_in_gap", "F4 Step 0 started after the landing carry, landing stops"),
+                    ("ptr_before", "F5 pointer moved after Step 0 returned, before the swap")):
+    lt = T.land_tree(mode)
+    try:
+        res, so, ev = T.run_landing_res(lt, mode)
+        keep = {k: res.get(k) for k in ("rc", "gap_step0", "tree_history", "evidence_history",
+                                         "live_confirmed_windows")}
+        if mode == "ptr_before":
+            h = T.tcio().history_path_for(os.path.join(lt, "trse_context.json"))
+            keep["tree_history"] = os.path.exists(h)
+            keep["stop_line"] = [ln for ln in so.splitlines() if ln.startswith("STOP")][-1:]
+        print(f"{label}: {json.dumps(keep)}", flush=True)
+    except AssertionError as e:
+        print(f"{label}: RAISED {str(e)[:200]}", flush=True)
+
+import shutil
+shutil.rmtree(T.TMP, ignore_errors=True)

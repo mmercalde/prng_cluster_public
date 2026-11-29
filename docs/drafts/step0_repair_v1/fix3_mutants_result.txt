@@ -1,0 +1,35 @@
+# fix pass 3 mutants. Runner fix3_mutant_runner.py.txt, clone /mnt/scratch/tfm_worktrees/sub/s6i_scratch/clone (5c0e8d2 + this pass).
+# run 1: all 20 (test file before the L-lock hook move and before L-span). run 2: L1 L1b L2 L3 L10 after the hook move. run 3: L1 L1b after L-span was added. The row used is the last run of each mutant.
+## run 1
+W1 freshness ignores the caller's dataset (uses the manifest input) | KILLED | G5-override:FAIL
+W2 command not built from the resolved invocation | KILLED | G1:FAIL G5-override:FAIL
+W3 freshness reads the manifest output, not the effective one | KILLED | G5-override:FAIL
+W4 an explicit dataset is judged by the frozen identity | KILLED | G5-override:FAIL
+W5 resolver catches only ValueError on the freeze | KILLED | G5-pointer:FAIL
+W6 a P0.5 failure is returned as a freshness hard failure | KILLED | G5-pointer:FAIL
+W7 invocation resolved only when Step 0 is not forced | KILLED | G5-override:FAIL
+W8 output not made absolute | KILLED | G1:FAIL G5-override:FAIL
+W9 freshness dataset not P0.5-rewritten (bare alias) | KILLED | G1:FAIL G5-override:FAIL
+L1 Step 0 takes no context lock | KILLED | L-lock:FAIL
+L1b Step 0 replaces the context after releasing the lock | SURVIVED | L-lock:PASS
+L2 landing opens the context lock but never locks it | KILLED | L-lock:FAIL
+L3 landing releases the context lock right after the carry | SURVIVED | L-lock:PASS
+L4 no pointer recheck before the swap | KILLED | L-ptr:FAIL
+L5 pointer recheck reuses the first read (no fresh read) | KILLED | L-ptr:FAIL
+L6 rerun does not say what the last landing run left | KILLED | L-kill:FAIL
+L7 --undo-interrupted skips the live == before check | KILLED | L-kill:FAIL
+L8 --undo-interrupted skips the RESULT-line check | KILLED | L-kill:FAIL
+L9 rerun after exit 3 not named as done-not-verified | KILLED | L-kill:FAIL
+L10 context lock path is the history lock path (one file, two flocks) | KILLED | L1:ERROR L-lock:ERROR
+clone restored byte for byte: True
+## run 2
+L1 Step 0 takes no context lock | KILLED | L-lock:FAIL
+L1b Step 0 replaces the context after releasing the lock | SURVIVED | L-lock:PASS
+L2 landing opens the context lock but never locks it | KILLED | L-lock:FAIL
+L3 landing releases the context lock right after the carry | KILLED | L-lock:FAIL
+L10 context lock path is the history lock path (one file, two flocks) | KILLED | L1:ERROR L-lock:ERROR
+clone restored byte for byte: True
+## run 3
+L1 Step 0 takes no context lock | KILLED | L-lock:FAIL L-span:FAIL
+L1b Step 0 replaces the context after releasing the lock | KILLED | L-span:FAIL
+clone restored byte for byte: True

@@ -1,0 +1,29 @@
+#!/bin/bash
+# run_landing_repros.sh <before|after>: items 2, 3, 5 on landing trees built from that side's code
+set -u
+W=/mnt/scratch/tfm_worktrees/sub/20261128-134933-s6g_step0fix2; S=/mnt/scratch/tfm_worktrees/sub/20261128-124331-s6e_step0sync
+SIDE=$1; [ "$SIDE" = before ] && C=$S || C=$W
+R=$W/data/fix2/repro; PYV=~/venvs/torch/bin/python3; X="env CUDA_VISIBLE_DEVICES= PYTHONDONTWRITEBYTECODE=1"
+st() { local t=$1; echo "  tree: history=$([ -e $t/trse_context_confirmed_windows.json ] && echo LEFT || echo none) lock=$([ -e $t/trse_context_confirmed_windows.json.lock ] && echo present || echo none)"; }
+for mode in ctrlc sigterm; do
+  t=$R/t_${SIDE}_$mode; ev=$R/ev_${SIDE}_$mode; rm -rf $t ${ev}*
+  (cd /tmp && $X $PYV -I $R/mktree.pyt $C $t >/dev/null)
+  echo "== $SIDE $mode"
+  (cd /tmp && $X $PYV -I $R/r_land.pyt $t $ev $mode > $R/run1_${SIDE}_$mode.log 2>&1); rc=$?
+  grep -E "^(MAIN|AFTER)" $R/run1_${SIDE}_$mode.log; echo "  run1 exit $rc"
+  st $t
+  (cd /tmp && $X $PYV -I $R/r_land.pyt $t ${ev}_rerun plain 2>&1 | grep -E "^(MAIN)")
+done
+# item 3: evidence folder on tmpfs (/dev/shm), a stop after the carry
+t=$R/t_${SIDE}_xdev; ev=/dev/shm/fix2_ev_${SIDE}_xdev; rm -rf $t $ev ${ev}_rerun
+(cd /tmp && $X $PYV -I $R/mktree.pyt $C $t >/dev/null)
+echo "== $SIDE xdev (evidence on $(stat -f -c %T /dev/shm), tree on $(stat -f -c %T $R))"
+(cd /tmp && $X $PYV -I $R/r_land.pyt $t $ev wrong_carry 2>&1 | grep -E "^(MAIN|AFTER)|Error"); st $t
+echo "  history.not_landed.json in evidence: $([ -f $ev/history.not_landed.json ] && echo yes || echo no)"
+(cd /tmp && $X $PYV -I $R/r_land.pyt $t ${ev}_rerun plain 2>&1 | grep -E "^(MAIN)")
+mkdir -p $R/ev_${SIDE}_xdev_copy && cp -r $ev ${ev}_rerun $R/ev_${SIDE}_xdev_copy/ 2>/dev/null; rm -rf $ev ${ev}_rerun
+# item 5: attack 2 N-a lost update through the landing stop path
+t=$R/t_${SIDE}_lock; ev=$R/ev_${SIDE}_lock; rm -rf $t $ev
+(cd /tmp && $X $PYV -I $R/mktree.pyt $C $t >/dev/null)
+echo "== $SIDE lock_race"
+(cd /tmp && $X $PYV -I $R/r_land.pyt $t $ev lock_race 2>&1 | grep -E "^(MAIN|AFTER|entries)")

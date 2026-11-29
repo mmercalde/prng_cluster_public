@@ -11,7 +11,7 @@
 - Reads `daily3.json` → computes 354 windows (W=400, S=50) → K=5 KMeans clusters
 - Writes `trse_context.json` with: `current_regime`, `regime_age`, `regime_stable`,
   `silhouette`, `switch_rate`, `regime_entropy_profile`, `current_window_features`
-- Has freshness check — skips if `trse_context.json` newer than `daily3.json`
+- Has freshness check — skips if `trse_context.json` newer than `daily3.json` (superseded 2026-11-28: freshness is by `context_identity`, not mtime)
 - CLI: `python3 trse_step0.py --lottery-data daily3.json --output trse_context.json`
 - **Verified on real data:** regime=0, age=5, stable=True, silhouette=0.047, 354 windows
 
@@ -71,6 +71,13 @@ WATCHER reads this to know: what params to pass, what output to check for freshn
   "arg_style": "named"
 }
 ```
+
+> **Retired 2026-11-28 (Step 0 repair, F1; Beta NO OBJECTION 2026-11-28; owner ruling 2026-11-28).**
+> `window_size` and `stride` are removed from `agent_manifests/trse.json` `default_params`. `trse_step0.py`
+> never accepted them (`parse_args`, strict); since v1.15 the windows and strides are the fixed
+> `SCALES` W200/S50, W400/S50, W800/S100 (`trse_step0.py:110-114`). Making them operator settings would
+> be new work, not a repair. `trse_context` is also removed from Step 0's manifest; Step 1 keeps its own
+> `trse_context` (`agent_manifests/window_optimizer.json:262`).
 
 ### C. Wire `trse_context.json` → `window_optimizer_bayesian.py` SearchBounds
 

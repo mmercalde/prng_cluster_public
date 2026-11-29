@@ -1,0 +1,6 @@
+window_optimizer_bayesian.py: 5c0e8d2 :645-693 sha256 0d2850b4060d29e79ac5ba02bb511809673ee49f35b1c12be5797b72d4890a3c
+window_optimizer_bayesian.py: now     :637-685 sha256 0d2850b4060d29e79ac5ba02bb511809673ee49f35b1c12be5797b72d4890a3c
+window_optimizer_bayesian.py: 49 lines, raw bytes identical (no dedent): True
+window_optimizer_integration_final.py: 5c0e8d2 :3015-3035 sha256 ca54bafcf749546f5319533fdf62cbcbeb95f3c8a988fa55f276109887142233
+window_optimizer_integration_final.py: now     :3017-3037 sha256 ca54bafcf749546f5319533fdf62cbcbeb95f3c8a988fa55f276109887142233
+window_optimizer_integration_final.py: 21 lines, raw bytes identical (no dedent): True

@@ -3003,12 +3003,14 @@ def add_window_optimizer_to_coordinator():
                     # Mirrors OptunaBayesianSearch.search() lines 380-406
                     # Passive: no-op if context absent, stale, or confidence low
                     try:
-                        import json as _trse_json
-                        import os as _trse_os
+                        # [Step 0 repair 2026-11-28, F2] the one shared loader prints
+                        # this path's own messages (log_prefix) for no context, a bad
+                        # read and an old version, and refuses a context of another
+                        # dataset. The version test below is kept as a guard.
+                        from trse_context_io import load_accepted_context as _trse_load_ctx
                         _trse_path = trse_context_file if trse_context_file else 'trse_context.json'
-                        if _trse_os.path.exists(_trse_path):
-                            with open(_trse_path) as _tf:
-                                _trse_ctx = _trse_json.load(_tf)
+                        _trse_ctx = _trse_load_ctx(_trse_path, log_prefix=f"[TRSE][P{partition_idx}]")
+                        if _trse_ctx is not None:
                             _trse_ver = _trse_ctx.get('trse_version', '0.0.0')
                             _vmaj, _vmin = int(_trse_ver.split('.')[0]), int(_trse_ver.split('.')[1])
                             if (_vmaj, _vmin) >= (1, 15):
@@ -3038,9 +3040,6 @@ def add_window_optimizer_to_coordinator():
                             else:
                                 print(f"[TRSE][P{partition_idx}] Context version "
                                       f"{_trse_ver} < 1.15 — skipping bounds narrowing")
-                        else:
-                            print(f"[TRSE][P{partition_idx}] No context found — "
-                                  f"running with default bounds")
                     except Exception as _trse_e:
                         print(f"[TRSE][P{partition_idx}] Context load failed "
                               f"(non-fatal): {_trse_e}")

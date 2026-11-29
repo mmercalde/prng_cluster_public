@@ -1,0 +1,91 @@
+#!/usr/bin/env python3
+"""Sync-pass mutant runner. Applies one mutant at a time to the worktree file, runs the
+named gates, restores the file and checks its sha256. argv: worktree out_log"""
+import hashlib, os, subprocess, sys
+
+WT, LOG = sys.argv[1], sys.argv[2]
+IO, LS = "trse_context_io.py", "scripts/step0_landing_refresh.py"
+
+ONLY = sys.argv[3:]
+MUTANTS = [
+    ("Ma no sha guard on the re-read cut-off", IO,
+     "            if hashlib.sha256(raw).hexdigest() == frozen.sha256:\n",
+     "            if True:\n", ["G8-gap8"]),
+    ("Mb cut-off compared when the context lacks it", IO,
+     "    if want_cutoff is not None and have_cutoff is not None \\\n",
+     "    if want_cutoff is not None \\\n", ["G8-gap8"]),
+    ("Md cut-off compared when the frozen side lacks it (refuse on missing)", IO,
+     "    if want_cutoff is not None and have_cutoff is not None \\\n            and not _same_point(have_cutoff, want_cutoff):",
+     "    if not _same_point(have_cutoff, want_cutoff):", ["G8-gap8"]),
+    ("Me no re-read: frozen last_draw only (children compare nothing, A accepted; B refused)", IO,
+     "    if first is None or last is None:\n        try:\n            with open(frozen.path, \"rb\") as f:",
+     "    if False:\n        try:\n            with open(frozen.path, \"rb\") as f:", ["G8-gap8"]),
+    ("Mf no history lock", IO,
+     "        fcntl.flock(fd, fcntl.LOCK_EX)\n",
+     "        pass\n", ["F1-lock"]),
+    ("Mg dedup on timestamp", IO,
+     "        digest = hashlib.sha256(_canonical(entry).encode(\"utf-8\")).hexdigest()\n        n = seen_count.get(digest, 0) + 1\n        seen_count[digest] = n\n        keys.append(f\"{digest}#{n}\")",
+     "        digest = str(entry.get(\"timestamp\")) if isinstance(entry, dict) else _canonical(entry)\n        keys.append(digest)",
+     ["F1-dedup"]),
+    ("Mg2 dedup on timestamp within one carry (the s6a form)", IO,
+     "        new = [(_tagged(e), k) for e, k in zip(legacy, keys) if k not in seen]\n",
+     "        _ts = set(); new = []\n        for e, k in zip(legacy, keys):\n            t = str(e.get('timestamp')) if isinstance(e, dict) else k\n            if k not in seen and t not in _ts:\n                new.append((_tagged(e), k)); _ts.add(t)\n",
+     ["F1-dedup"]),
+    ("Mh tags top-level (overwrite own keys)", IO,
+     "    rec[key] = tags\n    return rec",
+     "    rec.update(tags)\n    rec[key] = tags\n    return rec", ["F1-tag", "G6"]),
+    ("Mi param compare by int()", IO,
+     "    return type(a) is type(b) and a == b",
+     "    try:\n        return int(a) == int(b)\n    except Exception:\n        return a == b",
+     ["F1-params"]),
+    ("Mj return value = added, not kept", IO,
+     "        return CarryResult(kept=len(new) - trimmed, trimmed=trimmed,",
+     "        return CarryResult(kept=len(new), trimmed=trimmed,", ["F1-cap"]),
+    ("Mk landing: no four-field stop", LS,
+     "        check(not bad, \"all four fields match exactly (value and type)\")",
+     "        log(\"four fields not enforced\")", ["L1"]),
+    ("Ml landing: four-field compare by value only (no type)", LS,
+     "same = (k in cand_ctx and k in live_ctx and type(cand_ctx[k]) is type(live_ctx[k])\n                        and cand_ctx[k] == live_ctx[k])",
+     "same = (k in cand_ctx and k in live_ctx and cand_ctx[k] == live_ctx[k])", ["L1"]),
+    ("Mm landing: no entry-equality check before the swap", LS,
+     "        check(same_vals, \"every history entry = its live entry as JSON values, plus the carried_from tag\")",
+     "        log(\"entries not checked\")", ["L1"]),
+    ("Mn landing: carry failure not a stop", LS,
+     "        r = tcio.carry_legacy_windows(live, hist)\n",
+     "        try:\n            r = tcio.carry_legacy_windows(live, hist)\n        except Exception:\n            r = tcio.CarryResult(kept=len(legacy))\n            json.dump({'entries': [dict(e, carried_from={'source': tcio.LEGACY_SOURCE}) for e in legacy]}, open(hist, 'w'))\n",
+     ["L1"]),
+]
+
+
+def sha(p):
+    return hashlib.sha256(open(p, "rb").read()).hexdigest()
+
+
+env = dict(os.environ, CUDA_VISIBLE_DEVICES="", PYTHONDONTWRITEBYTECODE="1")
+out = open(LOG, "w")
+caught = 0
+for name, rel, old, new, gates in MUTANTS:
+    if ONLY and name.split()[0] not in ONLY:
+        continue
+    path = os.path.join(WT, rel)
+    orig = open(path).read()
+    s0 = sha(path)
+    assert orig.count(old) == 1, f"{name}: anchor found {orig.count(old)} times"
+    try:
+        open(path, "w").write(orig.replace(old, new))
+        r = subprocess.run([sys.executable, "-u", "tests/test_step0_trse_repair.py"] + gates,
+                           cwd=WT, env=env, capture_output=True, text=True, timeout=900)
+    finally:
+        open(path, "w").write(orig)
+    assert sha(path) == s0, f"{name}: restore failed"
+    lines = [l for l in r.stdout.splitlines() if l.strip().startswith("[")]
+    red = [l for l in lines if "[PASS" not in l and "HYGIENE" not in l]
+    ok = bool(red)
+    caught += ok
+    out.write(f"=== {name} ({rel}) gates {gates}: {'CAUGHT' if ok else 'NOT CAUGHT'}\n")
+    for l in lines:
+        out.write("   " + l.strip()[:400] + "\n")
+    out.flush()
+    print(f"{'CAUGHT' if ok else 'NOT CAUGHT'}  {name}", flush=True)
+out.write(f"RESULT: {caught}/{len(MUTANTS)} caught\n")
+print(f"RESULT: {caught}/{len(MUTANTS)} caught")

@@ -1,0 +1,17 @@
+# fix pass 3 repro output (paths masked: scratch root and temp dir removed). before = 5c0e8d2 + FIX2 landing set; clone = 5c0e8d2 + this pass. Script: fix3_repro_beta_cases.pyt.txt
+=== before
+F2 case 1 explicit B, A context (want: dispatch on B): dispatches=0 skipped=True blocked_by=None argv_dataset=None argv_output=None
+F2 case 2 explicit B, B context (want: skip): dispatches=1 skipped=None blocked_by=None argv_dataset=/data/daily3-20261128T000000000001Z-404896ae31af.json argv_output=trse_context.json
+F2 case 3 output override to a missing file (want: dispatch): dispatches=0 skipped=True blocked_by=None argv_dataset=None argv_output=None
+F3 pointer missing, no prefreeze (want: blocked_by dataset_authority_p0_5): RAISED WATCHER child: PointerResolutionError: refusing to dispatch the bare compatibility alias '/04_watcher_root/daily3.json': no pointer manifest at '
+F3 pointer notjson, no prefreeze (want: blocked_by dataset_authority_p0_5): RAISED WATCHER child: PointerResolutionError: pointer manifest '/05_watcher_root/daily3_current.json' is not parseable JSON: Expecting property name enclosed in double quotes: 
+F4 Step 0 started after the landing carry, landing stops: {"rc": 1, "gap_step0": "finished inside the gap (exit 0)", "tree_history": null, "evidence_history": 20, "live_confirmed_windows": 0}
+F5 pointer moved after Step 0 returned, before the swap: {"rc": 3, "gap_step0": null, "tree_history": true, "evidence_history": null, "live_confirmed_windows": null, "stop_line": ["STOP check failed: Step 1 loader accepts it with the frozen dataset daily3-20261128T000000000009Z-303b959a8ff5"]}
+=== clone
+F2 case 1 explicit B, A context (want: dispatch on B): dispatches=1 skipped=None blocked_by=None argv_dataset=/data/daily3-20261128T000000000001Z-404896ae31af.json argv_output=/01_watcher_root/trse_context.json
+F2 case 2 explicit B, B context (want: skip): dispatches=0 skipped=True blocked_by=None argv_dataset=None argv_output=None
+F2 case 3 output override to a missing file (want: dispatch): dispatches=1 skipped=None blocked_by=None argv_dataset=/data/daily3-20261128T000000000000Z-d2d7428e7069.json argv_output=/03_watcher_root/missing_ctx.json
+F3 pointer missing, no prefreeze (want: blocked_by dataset_authority_p0_5): dispatches=0 skipped=None blocked_by=dataset_authority_p0_5 argv_dataset=None argv_output=None
+F3 pointer notjson, no prefreeze (want: blocked_by dataset_authority_p0_5): dispatches=0 skipped=None blocked_by=dataset_authority_p0_5 argv_dataset=None argv_output=None
+F4 Step 0 started after the landing carry, landing stops: {"rc": 1, "gap_step0": "blocked on the context lock", "tree_history": 20, "evidence_history": 20, "live_confirmed_windows": 0}
+F5 pointer moved after Step 0 returned, before the swap: {"rc": 1, "gap_step0": null, "tree_history": false, "evidence_history": null, "live_confirmed_windows": null, "stop_line": ["STOP check failed: pointer still names the dataset Step 0 used, just before the swap (then daily3-20261128T000000000005Z-d2d7428e7069, now daily3-20261128T000000000009Z-303b959a8ff5)"]}

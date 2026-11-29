@@ -198,7 +198,7 @@ failure is recorded as `action: proceed` and Step 1 runs with full default bound
 
 - **F1 — WATCHER's Step-0 command is malformed** (three `default_params` keys `trse_step0.py`'s
   argparse does not define; exit 2, masked by `skip_on_fail`). `TRSE_STEP0_AUDIT_v1.md` §8 F1, with
-  execution proof. **AWAITING RULING** on `TEAM_ALPHA_TRSE_FIX_PROPOSAL.md`.
+  execution proof. **F1-F3 LANDED 2026-11-28** (`TEAM_ALPHA_TRSE_FIX_PROPOSAL.md`; `docs/drafts/step0_repair_v1/`).
 - **F2 — self-perpetuating freshness lock**: Step 1 writes back into `trse_context.json`, bumping
   the mtime that is Step 0's freshness sentinel. `TRSE_STEP0_AUDIT_v1.md` §8 F2.
 - **F6 / `recommended_window_size`**: the manifest declares `8`, the code reads it into `_rec_ws`

@@ -1,0 +1,101 @@
+#!/usr/bin/env python3
+"""Test-of-tests: apply one weaker implementation at a time to the SHADOW reference build and
+check the named gates go red. Scratch only; never landed. argv: shadow_root [mutant ids]"""
+import os, subprocess, sys
+
+S = sys.argv[1]
+ONLY = set(sys.argv[2:])
+
+
+def edit(path, old, new):
+    p = os.path.join(S, path)
+    s = open(p).read()
+    if s.count(old) != 1:
+        raise SystemExit(f"MUTANT NOT APPLIED: {path}: {old[:70]!r} found {s.count(old)}x")
+    open(p, "w").write(s.replace(old, new))
+
+
+M = [
+    ("M1 manifest keeps stride", ["G1", "G3"],
+     [("agent_manifests/trse.json", '"k_clusters": 5,', '"stride": 50,\n    "k_clusters": 5,')]),
+    ("M2 write-back also still rewrites the context", ["G4"],
+     [("window_optimizer.py", "            _tio.append_history_entry(_hist, _entry)\n",
+       "            _tio.append_history_entry(_hist, _entry)\n"
+       "            _ctx.setdefault('confirmed_windows', []).append(_entry)\n"
+       "            with open(_trse_path, 'w') as _f:\n                json.dump(_ctx, _f, indent=2)\n")]),
+    ("M3 write-back rewrites the context then restores mtime", ["G4"],
+     [("window_optimizer.py", "            _tio.append_history_entry(_hist, _entry)\n",
+       "            _tio.append_history_entry(_hist, _entry)\n"
+       "            _st = os.stat(_trse_path)\n"
+       "            _ctx.setdefault('confirmed_windows', []).append(_entry)\n"
+       "            with open(_trse_path, 'w') as _f:\n                json.dump(_ctx, _f, indent=2)\n"
+       "            os.utime(_trse_path, ns=(_st.st_atime_ns, _st.st_mtime_ns))\n")]),
+    ("M4 identity function added but run_step still on mtime", ["G5"],
+     [("agents/watcher_agent.py",
+       "(check_step0_context_identity(params) if step == 0 else check_output_freshness(step))",
+       "check_output_freshness(step)")]),
+    ("M5 context_matches ignores params", ["G5", "G5-script", "G5-unit"],
+     [("trse_context_io.py", "    if params is not None and ci.get(\"params\") != params:",
+       "    if False:")]),
+    ("M6 WATCHER ignores caller override", ["G5"],
+     [("agents/watcher_agent.py", "    for k, v in (params or {}).items():\n        if k in dp:\n            dp[k] = v\n", "")]),
+    ("M7 carry without the legacy tag", ["G6"],
+     [("trse_context_io.py", '"source": "legacy_trse_context", ', "")]),
+    ("M8 carry keyed only on timestamps present in history", ["G6-evict"],
+     [("trse_context_io.py", "        if ts in done or ts in have:", "        if ts in have:"),
+      ("trse_context_io.py", "    if not new and done:", "    if not new:")]),
+    ("M9 loader compares record_count only (owner Q1 weak option)", ["G8-bayes", "G8-part", "G5-unit"],
+     [("trse_context_io.py",
+       '    if d.get("sha256") != ds.get("sha256") or d.get("record_count") != ds.get("record_count"):',
+       '    if d.get("record_count") != ds.get("record_count"):'),
+      ("trse_context_io.py", '    if ds.get("last") is not None and ci.get("historical_cutoff") != ds.get("last"):',
+       '    if False:')]),
+    ("M10 partition keeps its own inline loader", ["G8-part", "G9-loader", "G9-diff"],
+     [("window_optimizer_integration_final.py",
+       "                        _trse_ctx = _trse_load(_trse_path)\n",
+       "                        _trse_ctx = (__import__('json').load(open(_trse_path)) if os.path.exists(_trse_path) else None)\n")]),
+    ("M11 sha of re-serialised JSON, not file bytes", ["G7"],
+     [("trse_context_io.py", '"sha256": hashlib.sha256(blob).hexdigest()',
+       '"sha256": hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()')]),
+    ("M12 history has no cap", ["G4-cap"],
+     [("trse_context_io.py", '    h["entries"] = (h["entries"] + [entry])[-CAP:]', '    h["entries"] = h["entries"] + [entry]')]),
+    ("M13 logger defined via logging, message off stdout", ["G10"],
+     [("window_optimizer.py",
+       '        print(f"   [TRSE] confirmed_windows update failed (non-fatal): {_e}", flush=True)',
+       '        import logging; logging.getLogger(__name__).warning(f"[TRSE] confirmed_windows update failed (non-fatal): {_e}")')]),
+    ("M14 Rule A cap changed in bayesian path", ["G9-bayes", "G9-diff"],
+     [("window_optimizer_bayesian.py", "min(32, bounds.max_window_size))", "min(33, bounds.max_window_size))")]),
+    ("M15 Rule A message reworded in partition path", ["G9-part", "G9-diff"],
+     [("window_optimizer_integration_final.py", 'f"[TRSE][P{partition_idx}] Rule A ACTIVE: "', 'f"[TRSE][P{partition_idx}] Rule A ON: "')]),
+    ("M16 Step 0 stamps identity of the alias path name, version_id guessed", ["G7"],
+     [("trse_context_io.py", '"version_id": base[:-5] if _VER_RE.match(base) else None',
+       '"version_id": base[:-5]')]),
+    ("M17 Step 0 drops carry before save", ["G6"],
+     [("trse_step0.py", "    _tio.carry_legacy_windows(args.output, _tio.history_path_for(args.output))\n", "")]),
+    ("M18 loader accepts when no identity block (no freeze check)", ["G8-bayes", "G8-part"],
+     [("trse_context_io.py", '        return False, "NO_IDENTITY"', '        return True, "NO_IDENTITY"')]),
+]
+
+env = dict(os.environ, CUDA_VISIBLE_DEVICES="", PYTHONDONTWRITEBYTECODE="1")
+summary = []
+for name, gates, edits in M:
+    mid = name.split()[0]
+    if ONLY and mid not in ONLY:
+        continue
+    files = sorted({e[0] for e in edits})
+    saved = {f: open(os.path.join(S, f)).read() for f in files}
+    try:
+        for f, o, n in edits:
+            edit(f, o, n)
+        r = subprocess.run([sys.executable, "-u", "tests/test_step0_trse_repair.py"] + gates,
+                           cwd=S, env=env, capture_output=True, text=True, timeout=900)
+        lines = [l for l in r.stdout.splitlines() if l.startswith("  [")]
+        red = [l for l in lines if "[PASS ]" not in l and "HYGIENE" not in l]
+        status = "CAUGHT" if red else "MISSED"
+        summary.append(f"{status}  {name}  gates={gates}")
+        for l in red:
+            summary.append("        " + l.strip()[:260])
+    finally:
+        for f, s in saved.items():
+            open(os.path.join(S, f), "w").write(s)
+print("\n".join(summary), flush=True)

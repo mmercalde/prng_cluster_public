@@ -1205,12 +1205,23 @@ def run_bayesian_optimization(
 
     print(f"\n✅ Optimal configuration saved to: {output_config}")
 
-    # [S121] Feed winning window back into TRSE context as confirmed_windows entry.
+    # [S121] Feed winning window back as a confirmed_windows entry.
     # Builds a regime→window lookup table over multiple runs.
     # Passive: never raises, never blocks pipeline if trse_context.json is absent.
+    # [Step 0 repair 2026-11-28, F2/F3] the entry goes to the separate history file
+    # beside the context (trse_context_io.history_path_for); the context itself is
+    # only read here, never written, so Step 1 cannot refresh Step 0.
     try:
         _trse_path = trse_context_file if trse_context_file else 'trse_context.json'
         if os.path.exists(_trse_path) and bidirectional_count > 0:
+            from trse_context_io import (
+                RECORD_KIND as _TRSE_KIND, STEP1_SOURCE as _TRSE_SRC,
+                append_history_entry as _trse_append,
+                carry_legacy_windows as _trse_carry,
+                context_matches as _trse_matches,
+                dataset_identity as _trse_ds_ident,
+                history_path_for as _trse_hist_for,
+            )
             with open(_trse_path, 'r') as _f:
                 _ctx = json.load(_f)
             _entry = {
@@ -1225,16 +1236,27 @@ def run_bayesian_optimization(
                 "regime_stable":          _ctx.get('regime_stable', False),
                 "timestamp":              datetime.now().isoformat()
             }
-            _confirmed = _ctx.get('confirmed_windows', [])
-            _confirmed.append(_entry)
-            # Keep last 50 confirmed entries — avoids unbounded growth
-            _ctx['confirmed_windows'] = _confirmed[-50:]
-            with open(_trse_path, 'w') as _f:
-                json.dump(_ctx, _f, indent=2)
+            # What this entry is, and which draws and which context it came from.
+            _ds = _trse_ds_ident(lottery_file)
+            _ok, _why = _trse_matches(_ctx, _ds)
+            _cid = _ctx.get('context_identity') if isinstance(_ctx.get('context_identity'), dict) else {}
+            _entry.update({
+                "source":                 _TRSE_SRC,
+                "record_kind":            _TRSE_KIND,
+                "dataset":                _ds,
+                "context_generated_utc":  _cid.get('generated_utc'),
+                "context_dataset_sha256": (_cid.get('dataset') or {}).get('sha256'),
+                "context_accepted":       _ok,
+                "context_refusal_reason": None if _ok else _why,
+            })
+            _hist_path = _trse_hist_for(_trse_path)
+            _trse_carry(_trse_path, _hist_path)
+            # Keep last 50 confirmed entries — avoids unbounded growth (cap in append_history_entry)
+            _trse_append(_hist_path, _entry)
             print(f"   [TRSE] Confirmed window W{best_config['window_size']}_O{best_config['offset']} "
-                  f"({bidirectional_count} survivors) logged to {_trse_path}")
+                  f"({bidirectional_count} survivors) logged to {_hist_path}")
     except Exception as _e:
-        logger.warning(f"[TRSE] confirmed_windows update failed (non-fatal): {_e}")
+        print(f"   [TRSE] confirmed_windows update failed (non-fatal): {_e}", flush=True)
 
     # Create train/holdout split from lottery data
     print("\n📊 Splitting lottery data for train/holdout...")

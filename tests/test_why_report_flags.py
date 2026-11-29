@@ -372,6 +372,83 @@ W2_RUN_STEP_LINE = ('        if step == 5: self._step5_output_dir = final_params
                     '  # [W2 2026-11-27] for the why-report flag\n')
 
 
+# [Step 0 repair 2026-11-28; owner ruling logs/e2e_session/OWNER_RULING_step0_build_20261128.txt; Beta
+# X-STEP0-TRSE-REPAIR R2 Finding 2] the Step 0 repair resolves Step 0's input, output and params ONCE in
+# run_step, for the freshness check and the dispatch both. Its run_step change is these three blocks,
+# word for word, keyed on S0_MARK; (repair text, base text). Any other edit to run_step still fails.
+S0_MARK = "        # [Step 0 fix pass 3, Beta R2 findings 2 and 3] Step 0's dataset, output and params\n"
+S0_RUN_STEP_BLOCKS = (
+    (S0_MARK +
+     "        # are resolved ONCE, here, with the P0.5 freeze first. The freshness check below\n"
+     "        # and the command built further down both use this one result. A missing or\n"
+     "        # malformed pointer is the clean P0.5 block, before any freshness skip or dispatch.\n"
+     "        _step0_inv = None\n"
+     "        if step == 0:\n"
+     "            try:\n"
+     "                _step0_inv = resolve_step0_invocation(\n"
+     "                    params, manifest_path=os.path.join(self.config.manifests_dir,\n"
+     "                                                       STEP_MANIFESTS[0]))\n"
+     "            except Step0InvocationError as _s0e:\n"
+     "                if _s0e.p05:\n"
+     '                    _msg = f"DATASET_AUTHORITY_P0_5: {_s0e}"\n'
+     '                    logger.error("Step %d blocked before dispatch: %s", step, _msg)\n'
+     '                    print(f"\u274c {_msg}")\n'
+     '                    return {"success": False, "error": _msg,\n'
+     '                            "blocked_by": "dataset_authority_p0_5"}\n'
+     '                logger.error(f"Step {step} blocked by hard failure: HARD: {_s0e}")\n'
+     '                return {"success": False, "error": f"HARD: {_s0e}",\n'
+     '                        "blocked_by": "freshness_hard_failure"}\n'
+     "\n"
+     "        # FRESHNESS CHECK (Phase 1 Patch v1.1.2)\n",
+     "        # FRESHNESS CHECK (Phase 1 Patch v1.1.2)\n"),
+    ("        else:\n"
+     "            # [Step 0 repair 2026-11-28, F2] Step 0 alone: freshness by context identity\n"
+     "            is_fresh, freshness_msg, is_hard_freshness = (\n"
+     "                check_step0_context_identity(params, invocation=_step0_inv) if step == 0\n"
+     "                else check_output_freshness(step))\n",
+     "        else:\n"
+     "            is_fresh, freshness_msg, is_hard_freshness = check_output_freshness(step)\n"),
+    ('        final_params.pop("output_file", None)\n'
+     "\n"
+     "        # [Step 0 fix pass 3] Step 0 dispatches exactly what its freshness check judged:\n"
+     "        # the same merge, with the dataset already the frozen absolute path and the\n"
+     "        # output absolute (resolve_step0_invocation above).\n"
+     "        if _step0_inv is not None:\n"
+     '            final_params = dict(_step0_inv["final_params"])\n'
+     "\n",
+     '        final_params.pop("output_file", None)\n'
+     "\n"),
+)
+# the module-level code the repair adds above class WatcherAgent (whole-file count below): this constant,
+# these three new objects, and 9 blank lines (2 after each, and the one whitespace-only line it cleans)
+S0_MODULE_LINE = 'STEP0_IDENTITY_PARAM_KEYS = ("k_clusters", "recommended_window_size")'
+S0_MODULE_OBJECTS = ("Step0InvocationError", "resolve_step0_invocation", "check_step0_context_identity")
+S0_MODULE_BLANKS = 9
+
+
+def _s0_run_step_undo(new):
+    """run_step source lines with the Step 0 repair's three blocks put back to base text."""
+    txt = "".join(new)
+    for rep, base in S0_RUN_STEP_BLOCKS:
+        assert txt.count(rep) == 1, ("run_step", "Step 0 block not word for word", rep.splitlines()[0])
+        txt = txt.replace(rep, base)
+    return txt.splitlines(keepends=True)
+
+
+def _s0_added_lines(W):
+    """The '+' lines the Step 0 repair adds to agents/watcher_agent.py against BASE_REV."""
+    plus = ["+" + S0_MODULE_LINE] + ["+"] * S0_MODULE_BLANKS
+    for o in S0_MODULE_OBJECTS:
+        plus += ["+" + l for l in inspect.getsource(getattr(W, o)).splitlines()]
+    for rep, base in S0_RUN_STEP_BLOCKS:
+        r, b = rep.splitlines(), base.splitlines()
+        for l in b:
+            if l in r:
+                r.remove(l)                  # base lines the block keeps are not added
+        plus += ["+" + l for l in r]
+    return plus
+
+
 def _w3_patch_lines():
     """[W3 2026-11-27] (+lines, -lines) of agents/watcher_agent.py in docs/drafts/unit_w/W3_OWNER_LAND.patch."""
     p = WORKTREE / "docs" / "drafts" / "unit_w" / "W3_OWNER_LAND.patch"
@@ -407,6 +484,9 @@ def test_argv_builders_unchanged(W, W_base):
             # output dir on self, the line just before EXEC CMD; every other line (argv builder, EXEC CMD) as base
             assert new.count(W2_RUN_STEP_LINE) == 1, name
             new.remove(W2_RUN_STEP_LINE)
+        if name == "run_step" and S0_MARK in new:
+            # [Step 0 repair 2026-11-28] its three run_step blocks, word for word, back to base text
+            new = _s0_run_step_undo(new)
         assert new == base, name
     diff = subprocess.run(["git", "-C", str(WORKTREE), "diff", "--no-color", "-U0", BASE_REV, "--",
                            "agents/watcher_agent.py"], capture_output=True, text=True).stdout
@@ -429,9 +509,15 @@ def test_argv_builders_unchanged(W, W_base):
         for l in (w3_plus if w3_on else []):   # [W3 2026-11-27] the W3 owner patch's own lines, when installed
             if l in rest:
                 rest.remove(l)
+        s0_on = ("+" + S0_MARK.rstrip("\n")) in added   # [Step 0 repair 2026-11-28] its own lines, all of them
+        s0_plus = _s0_added_lines(W) if s0_on else []
+        for l in s0_plus:
+            assert l in rest, ("Step 0 repair line not added as recorded", l)
+            rest.remove(l)
         assert len(rest) == 9, rest            # 7-line import block (with comment, blank line) + 2 calls
         w2_replaced = len([l for l in w3_minus if "+" + l[1:] in w2])   # W2 lines the W3 patch rewrites
-        assert len(added) in ((9 + len(w2) - w2_replaced + len(w3_plus),) if w3_on else (9, 9 + len(w2))), added
+        assert len(added) - len(s0_plus) in ((9 + len(w2) - w2_replaced + len(w3_plus),) if w3_on
+                                             else (9, 9 + len(w2))), added
 
 
 def test_run_start_lists_open_flags_and_reminds_once(W, tmp_path):

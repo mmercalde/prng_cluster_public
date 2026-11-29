@@ -1,0 +1,103 @@
+===== r1_before.out
+[TRSE] Context saved → /mnt/scratch/tfm_worktrees/sub/20261128-134933-s6g_step0fix2/data/fix2/repro/s1_before/trse_context.json
+step0 rc 0 | publish fired: True
+context n_draws: 1200 | identity record_count: 1300 | identity sha256 == B's: True
+context_matches(ctx, identity of B): (True, 'MATCH')
+VERDICT: FAIL stamp names other draws
+===== r1_after.out
+[TRSE] Context saved → /mnt/scratch/tfm_worktrees/sub/20261128-134933-s6g_step0fix2/data/fix2/repro/s1_after/trse_context.json
+step0 rc 0 | publish fired: True
+context n_draws: 1200 | identity record_count: 1200 | identity sha256 == B's: False
+context_matches(ctx, identity of B): (False, 'DATASET_SHA_MISMATCH')
+VERDICT: PASS stamp describes the draws used
+===== landing_before.out
+== before ctrlc
+MAIN raised KeyboardInterrupt simulated Ctrl-C after the carry
+AFTER: history in tree: True | lock in tree: True | live unchanged: True | RESULT line: [] | EVIDENCE.sha256: False
+  run1 exit 0
+  tree: history=LEFT lock=present
+MAIN returned 1
+== before sigterm
+Terminated
+  run1 exit 143
+  tree: history=LEFT lock=present
+MAIN returned 1
+== before xdev (evidence on tmpfs, tree on ext2/ext3)
+MAIN raised OSError [Errno 18] Invalid cross-device link: '/mnt/scratch/tfm_worktrees/sub/20261128-134933-s6g_step0fix2/data/fix2/repro/t_before_xdev/trse_context_confirmed_windows.json' -> '/dev/shm/fix2_ev_before_xdev/history.not_landed.json'
+AFTER: history in tree: True | lock in tree: True | live unchanged: True | RESULT line: [] | EVIDENCE.sha256: False
+  tree: history=LEFT lock=present
+  history.not_landed.json in evidence: no
+MAIN returned 1
+== before lock_race
+MAIN returned 1
+entries in tree history + evidence: {'holder': 1, 'legacy': 40} | holder kept: True | late kept: False
+AFTER: history in tree: True | lock in tree: True | live unchanged: True | RESULT line: ['RESULT: STOPPED - live context NOT replaced; report the evidence folder to the owner (exit 1; evidence /mnt/scratch/tfm_worktrees/sub/20261128-134933-s6g_step0fix2/data/fix2/repro/ev_before_lock)'] | EVIDENCE.sha256: True
+===== landing_after.out
+== after ctrlc
+MAIN returned 1
+AFTER: history in tree: False | lock in tree: True | live unchanged: True | RESULT line: ['RESULT: STOPPED - live context NOT replaced; report the evidence folder to the owner [interrupted: KeyboardInterrupt simulated Ctrl-C after the carry] (exit 1; evidence /mnt/scratch/tfm_worktrees/sub/20261128-134933-s6g_step0fix2/data/fix2/repro/ev_after_ctrlc)'] | EVIDENCE.sha256: True
+  run1 exit 0
+  tree: history=none lock=present
+MAIN returned 0
+== after sigterm
+MAIN returned 1
+AFTER: history in tree: False | lock in tree: True | live unchanged: True | RESULT line: ['RESULT: STOPPED - live context NOT replaced; report the evidence folder to the owner [interrupted: Interrupted SIGTERM] (exit 1; evidence /mnt/scratch/tfm_worktrees/sub/20261128-134933-s6g_step0fix2/data/fix2/repro/ev_after_sigterm)'] | EVIDENCE.sha256: True
+  run1 exit 0
+  tree: history=none lock=present
+MAIN returned 0
+== after xdev (evidence on tmpfs, tree on ext2/ext3)
+MAIN returned 1
+AFTER: history in tree: False | lock in tree: True | live unchanged: True | RESULT line: ['RESULT: STOPPED - live context NOT replaced; report the evidence folder to the owner (exit 1; evidence /dev/shm/fix2_ev_after_xdev)'] | EVIDENCE.sha256: True
+  tree: history=none lock=present
+  history.not_landed.json in evidence: yes
+MAIN returned 0
+== after lock_race
+MAIN returned 1
+entries in tree history + evidence: {'holder': 1, 'late': 1, 'legacy': 20} | holder kept: True | late kept: True
+AFTER: history in tree: True | lock in tree: True | live unchanged: True | RESULT line: ['RESULT: STOPPED - live context NOT replaced; report the evidence folder to the owner (exit 1; evidence /mnt/scratch/tfm_worktrees/sub/20261128-134933-s6g_step0fix2/data/fix2/repro/ev_after_lock)'] | EVIDENCE.sha256: True
+===== busy_before.out
+== before case 1 argv (pid cwd /home/michael)
+  OK   no watcher_agent.py / window_optimizer.py / trse_step0.py running in this tree
+  MAIN returned 0
+== before case 2 argv (pid cwd /home/michael)
+  OK   no watcher_agent.py / window_optimizer.py / trse_step0.py running in this tree
+  MAIN returned 0
+== before case 3 fd (pid cwd /home/michael)
+  OK   no watcher_agent.py / window_optimizer.py / trse_step0.py running in this tree
+  MAIN returned 0
+== before case 4 fdname (pid cwd /home/michael)
+  OK   no watcher_agent.py / window_optimizer.py / trse_step0.py running in this tree
+  MAIN returned 0
+== before case 5 control_other_tree (pid cwd /home/michael)
+  OK   no watcher_agent.py / window_optimizer.py / trse_step0.py running in this tree
+  MAIN returned 0
+===== busy_after.out
+== after case 1 argv (pid cwd /home/michael)
+       running: pid 1481312 argument /mnt/scratch/tfm_worktrees/sub/20261128-134933-s6g_step0fix2/data/fix2/repro/t_after_busy/trse_step0.py: /home/michael/venvs/torch/bin/python3 -c import sys, time; f = open(sys.argv[2]) if len(sys.argv) > 2 else None; time.sleep(120) /mnt/scratch/tfm_worktrees/sub/
+  STOP check failed: no watcher_agent / window_optimizer / trse_step0 / run_pipeline process on this tree (cwd, command line or open files)
+  MAIN returned 1
+== after case 2 argv (pid cwd /home/michael)
+       running: pid 1481360 argument /mnt/scratch/tfm_worktrees/sub/20261128-134933-s6g_step0fix2/data/fix2/repro/t_after_busy/agents/watcher_agent.py: /home/michael/venvs/torch/bin/python3 -c import sys, time; f = open(sys.argv[2]) if len(sys.argv) > 2 else None; time.sleep(120) /mnt/scratch/tfm_worktrees/sub/
+  STOP check failed: no watcher_agent / window_optimizer / trse_step0 / run_pipeline process on this tree (cwd, command line or open files)
+  MAIN returned 1
+== after case 3 fd (pid cwd /home/michael)
+       running: pid 1481405 has /mnt/scratch/tfm_worktrees/sub/20261128-134933-s6g_step0fix2/data/fix2/repro/t_after_busy/trse_context.json open: /home/michael/venvs/torch/bin/python3 -c import sys, time; f = open(sys.argv[2]) if len(sys.argv) > 2 else None; time.sleep(120) plain_sleeper /mnt/scratch/tfm_
+  STOP check failed: no watcher_agent / window_optimizer / trse_step0 / run_pipeline process on this tree (cwd, command line or open files)
+  MAIN returned 1
+== after case 4 fdname (pid cwd /home/michael)
+       running: pid 1481439 has /mnt/scratch/tfm_worktrees/sub/20261128-134933-s6g_step0fix2/data/fix2/repro/t_after_busy/daily3.json open: /home/michael/venvs/torch/bin/python3 -c import os, time; f = open(os.environ["F"]); time.sleep(120) /mnt/scratch/tfm_worktrees/sub/20261128-134933-s6g_step0fix
+  STOP check failed: no watcher_agent / window_optimizer / trse_step0 / run_pipeline process on this tree (cwd, command line or open files)
+  MAIN returned 1
+== after case 5 control_other_tree (pid cwd /home/michael)
+  OK   no watcher_agent / window_optimizer / trse_step0 / run_pipeline process on this tree (cwd, command line or open files)
+  MAIN returned 0
+===== dry run on copies of the live files (dates masked)
+     regime_type              live='short_persistence'      candidate='short_persistence'      MATCH
+     regime_type_confidence   live=0.8275                   candidate=0.8275                   MATCH
+     regime_stable            live=True                     candidate=True                     MATCH
+     n_draws                  live=18068                    candidate=18068                    MATCH
+     carry: 20 confirmed_windows entries carried: kept 20, trimmed by the 50-entry cap 0 (older history entries trimmed 0; already carried before 0)
+SWAP live trse_context.json replaced: c5c5d6e17da3cd4fd2536294c73724f2a11944ffa34cf3dd592ff825a7b9835b -> 65f40343c3ce8bcda54f4b7caf71bc70cdcf6b08b9ca58c09ae1fe246a6ae737
+OK   Step 0 would read the live context as fresh by identity (MATCH)
+     Rule A inputs: short_persistence 0.8275 True -> ACTIVE (restated here for the check only)
+RESULT: DONE - live context replaced, all checks passed (exit 0; evidence /mnt/scratch/tfm_worktrees/sub/20261128-134933-s6g_step0fix2/data/fix2/dry/ev)

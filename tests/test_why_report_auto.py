@@ -38,7 +38,9 @@ Gates
   W2.owner_patch               PRE-LANDING: the patch applies to 5f6c192 in a scratch clone; WATCHER imports there;
                                test_benching_switch and test_why_report_flags pass there; AND the tree's own owner
                                files are either exactly 5f6c192 (patch not installed) or exactly the patched
-                               scratch files (same_owner True). Any third state is red (decision 6)
+                               scratch files (same_owner True), or carry every W2 hunk (W3 reversed, then W2
+                               reversed with git apply -R, exact context; later owner edits elsewhere allowed).
+                               Any other state is red (decision 6)
   W2.watcher_hook              scratch copy with the patch, run_pipeline(5, 6): normal end -> hook called once,
                                after "Pipeline execution finished"; off -> no child; in-loop safety halt, graceful
                                shutdown request, escalation (should_continue False), Step 1 clean stop -> NOT called;
@@ -976,7 +978,26 @@ def g_owner_patch(m, d):
         if subprocess.run(["git", "apply", str(w3p)], cwd=str(w3d), capture_output=True,
                           env=dict(os.environ, GIT_CEILING_DIRECTORIES=str(w3d.parent))).returncode == 0:
             same_owner_w3 = all(sha(w3d / f) == sha(REPO / f) for f in OWNER_FILES)
-    owner_ok = st == "base" or same_owner or same_owner_w3
+    # [2026-11-28] a fourth allowed state: the tree's owner files carry every W2 hunk (and, when it is there, every
+    # W3 hunk), with later owner edits elsewhere in the file (the Step 0 landing edits agents/watcher_agent.py).
+    # Checked by reversing: W3 then W2 with git apply -R (exact context, no fuzz), or W2 alone (W3 not installed).
+    # A missing or changed W2 hunk makes both reverses fail.
+    hunks_present = False
+    if not (same_owner or same_owner_w3) and st != "base":
+        rvd = d / "w2_reverse_check"
+        inc = [f"--include={f}" for f in OWNER_FILES]
+        renv = dict(os.environ, GIT_CEILING_DIRECTORIES=str(rvd.parent))
+
+        def _rev(*patches):
+            if rvd.exists():
+                shutil.rmtree(rvd)
+            for f in OWNER_FILES:
+                (rvd / f).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(REPO / f, rvd / f)
+            return all(subprocess.run(["git", "apply", "-R", *inc, str(pp)], cwd=str(rvd), capture_output=True,
+                                      env=renv).returncode == 0 for pp in patches)
+        hunks_present = (w3p.is_file() and _rev(w3p, PATCH)) or _rev(PATCH)
+    owner_ok = st == "base" or same_owner or same_owner_w3 or hunks_present
     imp = subprocess.run([sys.executable, "-B", "-c",
                           "import sys, importlib.util as u; sys.path[:0] = [sys.argv[1]]; "
                           "s = u.spec_from_file_location('wa_scratch', sys.argv[1] + '/agents/watcher_agent.py'); "
@@ -993,7 +1014,8 @@ def g_owner_patch(m, d):
     ok = (changed == sorted(OWNER_FILES) and imp_ok and rb == 0 and rf == 0 and " passed" in lb and " passed" in lf
           and "failed" not in lb + lf and owner_ok)
     return ok, (f"apply --check rc 0; files {changed}; tree owner files: {st}, same as the patched scratch: "
-                f"{same_owner}, same as it plus the W3 patch: {same_owner_w3} -> {'ok' if owner_ok else 'MISMATCH'}; "
+                f"{same_owner}, same as it plus the W3 patch: {same_owner_w3}, W2 hunks present (reverse apply): "
+                f"{hunks_present} -> {'ok' if owner_ok else 'MISMATCH'}; "
                 f"WATCHER import ok {imp_ok}; "
                 f"test_benching_switch: rc {rb} '{lb}'; test_why_report_flags: rc {rf} '{lf}'")
 

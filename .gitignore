@@ -43,6 +43,13 @@ window_candidates/
 !*_config.json
 !schema_*.json
 
+# [Step 0 repair 2026-11-28, fix pass 1 B5] advisory lock beside the confirmed_windows
+# history file (trse_context_io.history_lock_path); run-local, never committed.
+*_confirmed_windows.json.lock
+# [Step 0 repair, fix pass 3] the context lock beside trse_context.json
+# (trse_context_io.context_lock_path); Step 0 and the landing refresh; never committed.
+trse_context*.json.lock
+
 # [S172 Phase-5 D6.1] the incremental flush CHECKPOINT namespace. Run-local
 # crash-recovery state, rewritten every PRNG_FLUSH_EVERY survivors — never an
 # artifact, never committed. Deliberately separate from the finalizer's

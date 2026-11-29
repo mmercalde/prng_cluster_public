@@ -1,0 +1,30 @@
+# mktree.pyt <code_dir> <dest>: a landing tree like the main tree at landing, from code_dir's
+# code, with a synthetic published dataset and a pre-repair context (20 confirmed_windows)
+# whose four fields equal what Step 0 gives. Synthetic, never printed.
+import sys, os, json, random, datetime, hashlib, shutil, subprocess
+CODE, T = sys.argv[1], sys.argv[2]
+shutil.rmtree(T, ignore_errors=True); os.makedirs(os.path.join(T, "scripts"))
+for rel in ("trse_step0.py", "trse_context_io.py", "scripts/step0_landing_refresh.py"):
+    shutil.copy(os.path.join(CODE, rel), os.path.join(T, rel))
+shutil.copytree(os.path.join(CODE, "miner"), os.path.join(T, "miner"), ignore=shutil.ignore_patterns("__pycache__"))
+os.makedirs(os.path.join(T, "agent_manifests")); shutil.copy(os.path.join(CODE, "agent_manifests/trse.json"), os.path.join(T, "agent_manifests"))
+rs = random.Random(7); d0 = datetime.date(2001, 1, 1)
+rec = [{"date": (d0 + datetime.timedelta(days=i // 2)).isoformat(), "session": "midday" if i % 2 == 0 else "evening",
+        "draw": rs.randrange(1000)} for i in range(1200)]
+blob = json.dumps(rec).encode(); sha = hashlib.sha256(blob).hexdigest()
+v = os.path.join(T, f"daily3-20261128T000000000005Z-{sha[:12]}.json"); open(v, "wb").write(blob)
+shutil.copy(v, os.path.join(T, "daily3.json"))
+json.dump({"manifest_schema_version": 1, "version_id": os.path.basename(v)[:-5], "filename": os.path.basename(v),
+           "sha256": sha, "size_bytes": len(blob), "record_count": len(rec),
+           "first_draw": {"date": rec[0]["date"], "session": rec[0]["session"]},
+           "last_draw": {"date": rec[-1]["date"], "session": rec[-1]["session"]}},
+          open(os.path.join(T, "daily3_current.json"), "w"), indent=2)
+c_out = T + ".step0.json"
+r = subprocess.run([sys.executable, os.path.join(T, "trse_step0.py"), "--lottery-data", v, "--output", c_out,
+                    "--k-clusters", "5", "--recommended-window-size", "8", "--force", "--quiet"],
+                   env=dict(os.environ, CUDA_VISIBLE_DEVICES=""), capture_output=True, text=True)
+assert r.returncode == 0, r.stderr[-500:]
+c = json.load(open(c_out)); os.unlink(c_out); c.pop("context_identity")
+c["confirmed_windows"] = [{"window_size": 6 + i, "offset": i, "timestamp": f"2026-03-14T{i:02d}:13:50", "_fixture": "legacy"} for i in range(20)]
+json.dump(c, open(os.path.join(T, "trse_context.json"), "w"), indent=2)
+print("tree", T)

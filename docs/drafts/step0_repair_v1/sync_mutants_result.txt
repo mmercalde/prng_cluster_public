@@ -1,0 +1,48 @@
+=== Ma no sha guard on the re-read cut-off (trse_context_io.py) gates ['G8-gap8']: CAUGHT
+   [FAIL ] G8-gap8 WATCHER child freeze (last_draw None): same file accepted, other refused  — cut-off taken from bytes that are not the frozen sha: {'date': '2002-08-23', 'session': 'midday'}
+   [PASS ] HYGIENE repo and main tree unchanged  — git status --ignored equal; main tree equal
+=== Mb cut-off compared when the context lacks it (trse_context_io.py) gates ['G8-gap8']: CAUGHT
+   [FAIL ] G8-gap8 WATCHER child freeze (last_draw None): same file accepted, other refused  —
+   [PASS ] HYGIENE repo and main tree unchanged  — git status --ignored equal; main tree equal
+=== Md cut-off compared when the frozen side lacks it (refuse on missing) (trse_context_io.py) gates ['G8-gap8']: CAUGHT
+   [FAIL ] G8-gap8 WATCHER child freeze (last_draw None): same file accepted, other refused  — {'sha256': 'd2d7428e70692969e56dbca2bf20df2f129a3539512bd0f0fbe670822d9eb494', 'size_bytes': 70055, 'record_count': 1200, 'first_draw': None, 'last_draw': None, 'version_id': 'daily3-20261128T000000000005Z-d2d7428e7069', 'path': '/mnt/scratch/tfm_worktrees/sub/20261128-124331-s6e_step0sync/data/step0_sync/t
+   [PASS ] HYGIENE repo and main tree unchanged  — git status --ignored equal; main tree equal
+=== Me no re-read: frozen last_draw only (children compare nothing, A accepted; B refused) (trse_context_io.py) gates ['G8-gap8']: CAUGHT
+   [FAIL ] G8-gap8 WATCHER child freeze (last_draw None): same file accepted, other refused  — cut-off not recovered from the frozen bytes
+   [PASS ] HYGIENE repo and main tree unchanged  — git status --ignored equal; main tree equal
+=== Mf no history lock (trse_context_io.py) gates ['F1-lock']: CAUGHT
+   [FAIL ] F1-lock concurrent writers keep every entry  — 4 of 30 appends kept
+   [PASS ] HYGIENE repo and main tree unchanged  — git status --ignored equal; main tree equal
+=== Mg dedup on timestamp (trse_context_io.py) gates ['F1-dedup']: NOT CAUGHT
+   [PASS ] F1-dedup carry dedups on the whole entry  — 6 of 6 carried (shared timestamp, no timestamp, exact twins); second carry adds 0
+   [PASS ] HYGIENE repo and main tree unchanged  — git status --ignored equal; main tree equal
+=== Mh tags top-level (overwrite own keys) (trse_context_io.py) gates ['F1-tag', 'G6']: CAUGHT
+   [FAIL ] G6 history survives a refresh  — entry 2026-03-14T00:13:50.000000 carried with changed or extra keys
+   [FAIL ] F1-tag carry tags under carried_from, own keys kept  — carry overwrote the entry's own key dataset: None
+   [PASS ] HYGIENE repo and main tree unchanged  — git status --ignored equal; main tree equal
+=== Mi param compare by int() (trse_context_io.py) gates ['F1-params']: CAUGHT
+   [FAIL ] F1-params param compare is exact  — k_clusters 5.9 matched a stored 5
+   [PASS ] HYGIENE repo and main tree unchanged  — git status --ignored equal; main tree equal
+=== Mj return value = added, not kept (trse_context_io.py) gates ['F1-cap']: CAUGHT
+   [FAIL ] F1-cap carry return value = entries kept after the cap  — newer: returned 20 but 0 carried entries are in the file
+   [PASS ] HYGIENE repo and main tree unchanged  — git status --ignored equal; main tree equal
+=== Mk landing: no four-field stop (scripts/step0_landing_refresh.py) gates ['L1']: CAUGHT
+   [FAIL ] L1 landing script stops before the swap; good run swaps and carries all  — conf: exit 0, expected 1
+   [PASS ] HYGIENE repo and main tree unchanged  — git status --ignored equal; main tree equal
+=== Ml landing: four-field compare by value only (no type) (scripts/step0_landing_refresh.py) gates ['L1']: CAUGHT
+   [FAIL ] L1 landing script stops before the swap; good run swaps and carries all  — ndraws_type: exit 0, expected 1
+   [PASS ] HYGIENE repo and main tree unchanged  — git status --ignored equal; main tree equal
+=== Mm landing: no entry-equality check before the swap (scripts/step0_landing_refresh.py) gates ['L1']: CAUGHT
+   [FAIL ] L1 landing script stops before the swap; good run swaps and carries all  — wrong carry: exit 0
+   [PASS ] HYGIENE repo and main tree unchanged  — git status --ignored equal; main tree equal
+=== Mn landing: carry failure not a stop (scripts/step0_landing_refresh.py) gates ['L1']: CAUGHT
+   [FAIL ] L1 landing script stops before the swap; good run swaps and carries all  — failed carry: exit 0, live changed=True
+   [PASS ] HYGIENE repo and main tree unchanged  — git status --ignored equal; main tree equal
+RESULT: 12/13 caught
+=== Mg dedup on timestamp (trse_context_io.py) gates ['F1-dedup']: CAUGHT
+   [FAIL ] F1-dedup carry dedups on the whole entry  — later carry: 0 new, 6 in history (expected 3 new, 9 in all: dedup is not on the whole entry)
+   [PASS ] HYGIENE repo and main tree unchanged  — git status --ignored equal; main tree equal
+=== Mg2 dedup on timestamp within one carry (the s6a form) (trse_context_io.py) gates ['F1-dedup']: CAUGHT
+   [FAIL ] F1-dedup carry dedups on the whole entry  — carried 3 / 3 of 6 (dedup dropped entries)
+   [PASS ] HYGIENE repo and main tree unchanged  — git status --ignored equal; main tree equal
+RESULT: 2/14 caught

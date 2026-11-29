@@ -1,0 +1,51 @@
+# r_land.pyt <tree> <ev> <mode>: run the tree's landing script in this process.
+# modes: plain | ctrlc (KeyboardInterrupt after the carry) | sigterm (real SIGTERM to self after
+# the carry) | wrong_carry (stop at entry equality after the carry) | lock_race (attack 2 N-a:
+# writer A holds the history lock across the stop path, writer B appends after it)
+import sys, os, json, hashlib, importlib.util, signal, time, multiprocessing as mp
+T, EV, MODE = sys.argv[1:4]
+sys.path.insert(0, T); os.chdir(T)
+import trse_context_io as tcio
+sha = lambda p: hashlib.sha256(open(p, "rb").read()).hexdigest()
+live = os.path.join(T, "trse_context.json"); hist = tcio.history_path_for(live); lock = tcio.history_lock_path(hist)
+live0 = sha(live)
+orig = tcio.carry_legacy_windows
+def holder(hp, go):
+    with tcio._history_lock(hp):
+        h = tcio._read_history(hp); go.set(); time.sleep(1.5)
+        h["entries"].append({"who": "holder"}); tcio.write_json_atomic(hp, h)
+A = None
+if MODE in ("wrong_carry", "lock_race"):
+    _t = tcio._tagged; tcio._tagged = lambda e: dict(_t(e), extra_key_added=1)
+def carry_then(*a, **k):
+    global A
+    r = orig(*a, **k)
+    if MODE == "ctrlc":
+        raise KeyboardInterrupt("simulated Ctrl-C after the carry")
+    if MODE == "sigterm":
+        os.kill(os.getpid(), signal.SIGTERM); time.sleep(5)
+    if MODE == "lock_race":
+        go = mp.Event(); A = mp.Process(target=holder, args=(hist, go)); A.start(); go.wait()
+    return r
+tcio.carry_legacy_windows = carry_then
+spec = importlib.util.spec_from_file_location("lr", os.path.join(T, "scripts", "step0_landing_refresh.py"))
+lr = importlib.util.module_from_spec(spec); spec.loader.exec_module(lr)
+ino0 = None
+try:
+    rc = lr.main(["--root", T, "--evidence-dir", EV, "--python", sys.executable])
+    print("MAIN returned", rc)
+except BaseException as e:
+    rc = None; print("MAIN raised", type(e).__name__, e)
+if MODE == "lock_race":
+    B = mp.Process(target=tcio.append_history_entry, args=(hist, {"who": "late"})); B.start(); B.join(); A.join()
+    found = []
+    for p in (hist, os.path.join(EV, "history.not_landed.json")):
+        if os.path.exists(p):
+            found += [e.get("who") or ("legacy" if "carried_from" in e else "?") for e in json.load(open(p))["entries"]]
+    print("entries in tree history + evidence:", {w: found.count(w) for w in sorted(set(found))},
+          "| holder kept:", "holder" in found, "| late kept:", "late" in found)
+log = os.path.join(EV, "refresh.log")
+txt = open(log).read() if os.path.exists(log) else ""
+print("AFTER: history in tree:", os.path.exists(hist), "| lock in tree:", os.path.exists(lock),
+      "| live unchanged:", sha(live) == live0, "| RESULT line:", [l for l in txt.splitlines() if l.startswith("RESULT")][-1:] ,
+      "| EVIDENCE.sha256:", os.path.exists(os.path.join(EV, "EVIDENCE.sha256")))
