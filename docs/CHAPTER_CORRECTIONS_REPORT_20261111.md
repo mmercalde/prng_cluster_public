@@ -171,6 +171,7 @@ Same defect class at different sites, counted per site because each site needs i
 **R-21 (Ch6 B2).** `mpo:230-259`.
 - What is wrong: compare-models child runs don't receive `--k-folds`, `--output-dir`, `--enable-vmap` or `--persistent-workers`. 15 of 15 children ran 5 folds while the parent was given 20.
 - Repair: forward every parameter, and show it in the child's log. **OPEN**
+- Added 2026-11-28 (Beta X-STEP5-VMAP-GUARD R3 Finding 1): any future forwarding must keep the owner's refusal of the disabled old persistent-worker/vmap path. `--persistent-workers` is refused in the parent before any child starts, and must not be forwarded so that a child trains on that path (owner direction `logs/e2e_session/OWNER_DIRECTION_step5_old_vmap_path_20261127.txt`, main tree, not tracked: `logs/` is git-ignored, `.gitignore:85`; design `docs/drafts/step5_vmap_guard_v1/DESIGN_STEP5_OLD_VMAP_GUARD_20261127_REV2.md`).
 
 **R-22 (Ch6 B3).** `mpo:1813` vs `train_single_trial.py:522`, `:601`.
 - What is wrong: the final NN ignores Optuna's chosen architecture and patience. The sidecar says 84-45-35-32; the checkpoint is `[256,128,64]`.

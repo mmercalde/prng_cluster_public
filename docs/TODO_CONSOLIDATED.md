@@ -168,7 +168,7 @@ Every OPEN entry tagged NONE: 27 rows, 28 entries. The letter is the group. "Sta
 | DEP-ABI-V2-NPZ-SEMANTICS: audit every consumer of canonical `offset` before nonzero generator phase is allowed | BL DEP-ABI-V2 | NONE (read-only audit) | ABI v2 / nonzero phase | BACKLOG.md:453-491 |
 | k_folds deeper clamp `max(3, n_train // 3000)` (the S124 guard is in; this is not) | TM S101→S163 | REVIEW (list requires TB review) | — | meta_prediction_optimizer_anti_overfit.py:2026; no `n_train // 3000` in the file |
 | Phase 3B: parallel tree trials (parallel Optuna exists for neural_net only) | TM S101→S148 | REVIEW (list requires TB review) | Step-5 wall clock | meta_prediction_optimizer_anti_overfit.py:1746-1751 |
-| Phase 3A vmap: k_folds scaling test and benchmark on real data (2 entries) | TM S101→S145 | FLEET (Zeus + real survivors) | — | TODO_MASTER_S145.md:130 |
+| [2026-11-28: the old Step 5 persistent-worker/vmap path now refuses (owner direction 2026-11-27; docs/drafts/step5_vmap_guard_v1/). The vmap work continues in selfplay, row 119.] Phase 3A vmap: k_folds scaling test and benchmark on real data (2 entries) | TM S101→S145 | FLEET (Zeus + real survivors) | — | TODO_MASTER_S145.md:130 |
 | sklearn feature-name warnings in Step 5 | TM S120→S170 | NONE | — | no `filterwarnings` in meta_prediction_optimizer_anti_overfit.py |
 | Low-variance warning in the legacy converter ignores window size | TM S163 | REVIEW (legacy converter is under D3.0-B) | — | convert_survivors_to_binary.py:189-193 |
 

@@ -23,3 +23,6 @@ Written only by `scripts/beta_relay.py`. One row per `OBJECTION` that Beta label
 | X-W3-BINDING | R2 | Q3 | 2026-11-27 13:34 PST | The winner-report reread requires a fixed-grading full compare and an overlapping write to the public family report. |
 | X-W3-BINDING | R2 | Q4 | 2026-11-27 13:34 PST | The no-ID change needs a report with invalid text encoding, which the normal writers do not emit. |
 | X-W3-BINDING | R2 | Q5 | 2026-11-27 13:34 PST | The pointer reread requires a fixed-grading full compare with an overlapping pointer write, and the separate stale-policy bypass requires the nondefault `grade` policy. |
+| X-STEP5-VMAP-GUARD | R2 | Q2 · Ordering | 2026-11-28 05:20 PST | The late study and device operations require a caller to bypass both the CLI and `run()` and invoke a private training method with the legacy switch set. |
+| X-STEP5-VMAP-GUARD | R3 | Q2 · Order and exit status | 2026-11-28 12:50 PST | A direct private objective call with a caller-supplied stale worker handle can write temporary fold inputs before restart refusal, and the guarded tree cannot produce that handle. |
+| X-STEP0-TRSE-REPAIR | R2 | Q4. Landing script | 2026-11-28 15:20 PST | the observed history race requires a concurrent Step 0 writer during the one-time, quiescent landing. |

@@ -199,6 +199,16 @@ The N class comes from my checker's own step rule: `reinforcement_engine.py` is 
 
 **Infrastructure (F) is "result-neutral by design; not verified here".** The RANGE-MINER backend has its own bounded byte-identity certificate (fact file §8). Each option's class and basis is in `REGISTRY_REPAIR_OPTION_CLASSES_20261124.json` (sha256 `ac628851…a7d7`). It was produced by `data/switch_check_trial/classify_options.py`, which refuses if any option is unclassified.
 
+> **Note added 2026-11-28 (Step 5 old persistent-worker/vmap guard, X-STEP5-VMAP-GUARD; attack N2, Beta R3 Q4).**
+> The class F rows for Step 5 `--persistent-workers`, `--enable-vmap` and `--no-persistent-workers`
+> (`REGISTRY_REPAIR_OPTION_CLASSES_20261124.json:1542-1571`, flags at `:1547,1557,1567`) are kept as written on 2026-11-24, as history.
+> Since this guard, the positive switch `--persistent-workers` makes Step 5 refuse to start (exit 1); it is no longer
+> a result-neutral choice, and an option list must not offer it. `--no-persistent-workers` and `--enable-vmap` alone
+> are still accepted with workers off (the default), and `--enable-vmap` then has no effect.
+> Why: owner direction 2026-11-27 (`logs/e2e_session/OWNER_DIRECTION_step5_old_vmap_path_20261127.txt`, main tree,
+> not tracked) and `docs/drafts/step5_vmap_guard_v1/DESIGN_STEP5_OLD_VMAP_GUARD_20261127_REV2.md`. The JSON is left
+> unchanged: it has no notes field, and its sha256 above is cited.
+
 **Of the 174: 46 rows, 41 distinct options, change results.**
 
 **Step 0 (TRSE): 2 rows, 2 distinct options**

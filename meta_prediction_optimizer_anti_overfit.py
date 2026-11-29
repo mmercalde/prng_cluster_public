@@ -437,6 +437,13 @@ NN_SUBPROCESS_ROUTING_ENABLED = True  # Set False to revert to inline NN trainer
 
 CUDA_INITIALIZED = False  # Deferred - set in main() based on subprocess routing
 
+# [STEP5-VMAP-GUARD] one reason text for every refusal of the old S96B/vmap path
+S96B_OLD_PATH_DISABLED_REASON = (
+    "Step 5's old persistent-worker/vmap path is disabled by owner direction "
+    "2026-11-27 (docs/drafts/step5_vmap_guard_v1/DESIGN_STEP5_OLD_VMAP_GUARD_20261127_REV2.md): it trains "
+    "differently from train_single_trial.py (Beta X-NN-CARD-PACK R1 Q3). Phase 3A replaces it."
+)
+
 
 # ============================================================================
 # SIGNAL QUALITY COMPUTATION (v3.0)
@@ -1662,6 +1669,9 @@ class AntiOverfitMetaOptimizer:
             0 - Success (model trained and saved)
             2 - Degenerate signal (sidecar saved, no model, early exit)
         """
+        # [STEP5-VMAP-GUARD] REV2 point 3: refused before the degenerate and train branches
+        if getattr(self, '_s96b_use_persistent_workers', False):
+            raise RuntimeError(S96B_OLD_PATH_DISABLED_REASON)
         self.n_trials_total = n_trials
         
         # ================================================================
@@ -1832,6 +1842,10 @@ class AntiOverfitMetaOptimizer:
         - unique study naming (fingerprints truncated)
         - hard-fail if Optuna unavailable when requested
         """
+        # [STEP5-VMAP-GUARD] Beta R2 Q2/Q3: a direct private call is refused before
+        # any study storage, GPU detection or study creation
+        if getattr(self, '_s96b_use_persistent_workers', False):
+            raise RuntimeError(S96B_OLD_PATH_DISABLED_REASON)
         try:
             import optuna
             from optuna.samplers import TPESampler
@@ -2255,6 +2269,8 @@ class AntiOverfitMetaOptimizer:
 
         Returns dict: {gpu_id: {"proc": Popen, "alive": bool, "lock": Lock, "device": str}}
         """
+        # [STEP5-VMAP-GUARD] REV2 point 2: first launch, both restarts and a direct call
+        raise RuntimeError(S96B_OLD_PATH_DISABLED_REASON)
         import subprocess as _sp
         import threading as _th
         import os as _os
@@ -3346,16 +3362,19 @@ def main():
     parser.add_argument('--dropout', type=float, default=None,
                        help='Override dropout value for NN (CLI precedence)')
     # [S96B] Persistent GPU workers
+    # [STEP5-VMAP-GUARD] help text only: syntax, defaults and parsing are unchanged
     parser.add_argument('--persistent-workers', action='store_true',
                        default=False, dest='persistent_workers',
-                       help='[S96B] Persistent GPU workers for NN trials (default OFF)')
+                       help='[S96B] DISABLED (owner direction 2026-11-27): the old persistent-worker '
+                            'path is off; this switch makes the run refuse to start (exit 1). Default off')
     parser.add_argument('--enable-vmap', action='store_true', default=False,
                         dest='enable_vmap',
-                        help='[Phase 3A] vmap batch size for NN trials (default 1=off). '
-                             'Set to 16 after Zeus smoke test passes.')
+                        help='[Phase 3A] DISABLED with the old persistent-worker path: accepted, but it '
+                             'has no effect with workers off, and with --persistent-workers the run '
+                             'refuses (exit 1). Default off')
     parser.add_argument('--no-persistent-workers', action='store_false',
                        dest='persistent_workers',
-                       help='[S96B] Disable persistent GPU workers (default)')
+                       help='[S96B] Keep the disabled persistent-worker path off (the default)')
     # [LL-3] Step 5 feature list as a setting. Defaults = today's list.
     parser.add_argument('--exclude-features', type=str, default=None,
                         help="[LL-3] comma list replacing the default exclude list "
@@ -3373,6 +3392,12 @@ def main():
                        help='If NN subprocess fails, fall back to inline trainer (default: OFF)')
     
     args = parser.parse_args()
+
+    # [STEP5-VMAP-GUARD] REV2 point 1: refuse before any input is read or any file is
+    # written, single-family and compare alike. Exit 1: the step executor reads 2 as success.
+    if getattr(args, 'persistent_workers', False):
+        print(f"ERROR: {S96B_OLD_PATH_DISABLED_REASON}", file=sys.stderr, flush=True)
+        sys.exit(1)
 
     # [W3] binding request: the report run id follows it when none was given (absent: nothing changes)
     import training_diagnostics as _td

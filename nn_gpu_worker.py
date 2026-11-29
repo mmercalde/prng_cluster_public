@@ -107,6 +107,13 @@ logging.basicConfig(
 )
 log = logging.getLogger("nn_gpu_worker")
 
+# [STEP5-VMAP-GUARD] one reason text for every refusal of the old S96B/vmap path
+S96B_OLD_PATH_DISABLED_REASON = (
+    "Step 5's old persistent-worker/vmap path is disabled by owner direction "
+    "2026-11-27 (docs/drafts/step5_vmap_guard_v1/DESIGN_STEP5_OLD_VMAP_GUARD_20261127_REV2.md): it trains "
+    "differently from train_single_trial.py (Beta X-NN-CARD-PACK R1 Q3). Phase 3A replaces it."
+)
+
 
 # =============================================================================
 # Phase 3A: bucketing constants (TB modifications 1 + 2)
@@ -223,6 +230,8 @@ def _train_fold(job: dict, device: torch.device, device_desc: str) -> tuple:
     Train one NN fold. Returns (result_dict, model).
     NPZ keys: X_train, y_train, X_val, y_val  (from _export_split_npz).
     """
+    # [STEP5-VMAP-GUARD] REV2 point 4: no training through an import either
+    raise RuntimeError(S96B_OLD_PATH_DISABLED_REASON)
     t0        = time.time()
     trial_num = job.get("trial_number", -1)
     fold_idx  = job.get("fold_idx", -1)
@@ -649,6 +658,8 @@ def _train_batch(jobs: list, device: torch.device, device_desc: str) -> list:
       — NOT a fused vectorized optimizer step. Still provides speedup via
       larger batched GPU kernel calls in the forward pass.
     """
+    # [STEP5-VMAP-GUARD] REV2 point 4: no training through an import either
+    raise RuntimeError(S96B_OLD_PATH_DISABLED_REASON)
     t_batch = time.time()
     N = len(jobs)
     log.info(f"[3A] train_batch N={N}")
@@ -915,6 +926,8 @@ def _train_batch(jobs: list, device: torch.device, device_desc: str) -> list:
 
 def _serial_fallback(jobs: list, device: torch.device, device_desc: str) -> list:
     """Run jobs serially via _train_fold(). Used when batch pre-flight fails."""
+    # [STEP5-VMAP-GUARD] REV2 point 4: no training through an import either
+    raise RuntimeError(S96B_OLD_PATH_DISABLED_REASON)
     results = []
     for job in jobs:
         model = None
@@ -940,6 +953,8 @@ def _serial_fallback(jobs: list, device: torch.device, device_desc: str) -> list
 # =============================================================================
 
 def _run_worker() -> None:
+    # [STEP5-VMAP-GUARD] REV2 point 4: no training through an import either
+    raise RuntimeError(S96B_OLD_PATH_DISABLED_REASON)
     device, device_desc = _init_cuda()
     _emit({"status": "ready", "device": device_desc})
     log.info(f"Worker ready - {device_desc} - awaiting jobs on stdin")
@@ -1068,4 +1083,7 @@ def _run_worker() -> None:
 
 
 if __name__ == "__main__":
+    # [STEP5-VMAP-GUARD] REV2 point 4: refuse before _run_worker and _init_cuda
+    print(f"ERROR: {S96B_OLD_PATH_DISABLED_REASON}", file=sys.stderr, flush=True)
+    sys.exit(1)
     _run_worker()
