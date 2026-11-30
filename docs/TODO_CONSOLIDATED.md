@@ -13,6 +13,40 @@ TFM is functional mimicry of PRNG output. Nothing here concerns seed recovery or
 - **Waits on.** FLEET: needs the GPU rigs running. OWNER: needs the owner's decision, hands, host access or data that is not in the clone. REVIEW: the source says a ruling, brief or authorization is needed before work may begin, or the change touches a certified surface. NONE: work can begin from the repo alone; landing it still goes through the project's normal review. Where two apply, the first named is the one counted.
 - Abbreviations: FF = `docs/TFM_PROJECT_FACTS_SKILL.md`; BL = `docs/BACKLOG.md`; CAT = `docs/PROJECT_FILE_CATALOG.md`; SM = `docs/TFM_SYSTEM_MAP_AND_LEARNING_ARCHITECTURE_v1_2.md`; TM = the `TODO_MASTER_S*` series (first→last file the entry appears in); CL0822A / CL0822B / CL0828 = the session changelogs of 2026-08-22 (Window-Anchor Brief I; Brief I production-shape repair) and 2026-08-28; STEP23 report = `docs/S172_WINDOW_ANCHOR_BRIEF_I_CLOSURE_STEP23_REPORT.md`. Paths without a directory are in `docs/` or the repo root. Line numbers are at `a15b524`.
 
+## 0. Build order (owner)
+
+Added 2026-11-29 at `e29271d` (owner yes, 17:29 PST). This section is the tracked copy of the order. The owner's
+words are in `logs/e2e_session/`, which is git-ignored; each row names its ruling file. Full reconciliation with Team
+Beta: `docs/exchange/sync/` (request, answer, reply, 2026-11-29).
+
+Two owner records set the order. **Item numbers** are the to-do list of 2026-11-26 16:07 PST
+(`OWNER_RULING_next_work_20261126.txt:23`; 1b `:30`; item 5 scope `:24-27`). **Pos** is the place in the build order of
+2026-11-28 16:14 PST, which governs what is left: "1 Step 5 guard; 2 Step 0 repair; 3 item 4 (Step 2 settings reach
+Steps 3 and 5); 4 NEW: Step 6 writes the pool and Chapter 13 grades it; 5 item 6 loop wiring; 6 item 7 widened to the
+standing walk-forward gate on back draws; item 5 (trees in parallel) after" (`OWNER_RULING_architecture_reference_20261128.txt:2`).
+16:28: "Build the smallest version of each link that makes the loop run, then let runs drive changes" (`:3`).
+
+No item below has had a live counted run on the fleet.
+
+| Item / pos | What | Status | Ruling / record |
+|---|---|---|---|
+| 1 / — | LL-7 signed attribution; LL-8 attribution-cycle script (observe-only) | LANDED `43caf0b`, `a85adb1` | `OWNER_RULING_next_work_20261126.txt:32-33` |
+| 1b / — | Step 6 refuses an NN without its scaler | LANDED `8128dcb` | same file `:30` |
+| 2 / — | Unit W: why-report runner, WATCHER trigger (off), flag names its model | LANDED `689bc2b`, `14815a7`, `2b03fe8`. Queue half waits for real why-reports | `OWNER_RULING_ll78_plan_20261126.txt:5` |
+| 3 / — | Selfplay trains the NN (lane 1). Lane 3 (LL-12, LL-13, LL-14, CD-17) moved to item 6; the NN is judged by item 7 | LANDED `5c0e8d2`. Next selfplay piece: Phase 3A research (§3(b), selfplay rows) | `OWNER_RULING_item3_scope_20261127.txt` |
+| — / 1 | Step 5 old persistent-worker/vmap path refuses | LANDED `fcd2aeb` | `OWNER_DIRECTION_step5_old_vmap_path_20261127.txt` |
+| — / 2 | Step 0 (TRSE) repair, first piece of item 6 | LANDED `435a46b` | `OWNER_RULING_step0_build_20261128.txt` |
+| 4 / 3 | Step 2 settings reach Steps 3 and 5 (`--step2-apply`, default off) | v1 LANDED `4135951`; 4b LANDED `e29271d`. **4c** (train/holdout history files hashed per job, checked by worker, aggregate and Step 5; Step 5 tied to the current Step 3 aggregate): not landed; lands before the first counted `on` run. **Piece C** (the four NN settings, with the Ch6 B3 = R-22 refit fix): not started; runs alongside item 6, does not block the loop (lead, 2026-11-29). **Item 4 closes** when the off-versus-on walk-forward passes as item 7's first acceptance case | `OWNER_RULING_item4_scope_20261128.txt`; `OWNER_RULING_item4c_and_offon_20261129.txt` |
+| — / 4 | Grading link: Step 6 seals the pool, Chapter 13 grades it; W2 inside | ACTIVE. Fix 5 in a worktree; then attack, proof, Beta X-GRADING-LINK R2, landing | `OWNER_RULING_grading_link_20261128.txt` |
+| 6 / 5 | Loop wiring: Steps 1-6 as one loop under WATCHER; Step 0 switches (a), (b) (§3(b), "Step 0 (TRSE) two switches" row); lane 3 | NEXT. Plan written, not yet sent to Beta; four owner questions open | `OWNER_RULING_item3_scope_20261127.txt` |
+| 7 / 6 | Walk-forward, widened to the standing walk-forward gate on back draws. First acceptance case: Step 2 off versus on | NOT BUILT. Driver exists (`50cd683`); gate scope and acceptance criteria are owner decisions | `OWNER_RULING_architecture_reference_20261128.txt:2`; `OWNER_RULING_item4c_and_offon_20261129.txt:2` |
+| 5 / after | Step 5 trees in parallel, as many as fit (card or all cores); measure first | NOT STARTED | `OWNER_RULING_next_work_20261126.txt:24-27` |
+| 8 / not placed | Practice streams | NOT STARTED. Q1 yes; Q2-Q5 not asked; place in the order is the owner's | `OWNER_RULINGS_pending_list_20261124.txt:8` |
+
+Not numbered (recorded elsewhere; assignment is the owner's): R-22 (plan written, unsent), D-23/G11, G7-G9/LL-16,
+Phase 3A, TRSE F6, outcome-known log (plan written, unsent), scraper 6-P2 (separate track). Chapter 14
+diagnostic-guided learning research comes after item 7 and needs R-22, D-23/G11, G7-G9/LL-16, items 6 and 7 (§3(b), "Chapter 14 diagnostic-guided learning" row).
+
 ## 1. Summary
 
 **300 distinct entries.**

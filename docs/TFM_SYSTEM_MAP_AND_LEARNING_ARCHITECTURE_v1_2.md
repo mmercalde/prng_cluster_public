@@ -1,5 +1,10 @@
 # TFM System Map & Learning Architecture — Canonical Reference
 
+> **SUPERSEDED (owner, 2026-11-28 16:05).** The current architecture reference is
+> `docs/TFM_CONTINUOUS_LEARNING_LOOP_OVERVIEW_v1_0.md` (Team Beta). This map is out of date and kept
+> for history only; do not cite it for how TFM works today. Ruling:
+> `logs/e2e_session/OWNER_RULING_architecture_reference_20261128.txt:1` (git-ignored).
+
 **Version:** 1.2.0
 **Date:** 2026-07-28
 **Author:** Team Alpha (Claude)

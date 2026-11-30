@@ -90,6 +90,12 @@ Full text: `docs/TFM_RESEARCH_PHILOSOPHY_AND_MINDSET.md`.
   Where an older document calls a Beta ruling "binding" or "final", read it as Beta's recorded
   review position.
 - Where you and Alpha disagree, both positions go to Michael, side by side. He decides.
+- **Where to find the current order and the rulings behind it.** The build order is the
+  "Build order (owner)" section of `docs/TODO_CONSOLIDATED.md`. Owner rulings are kept verbatim
+  in `logs/e2e_session/OWNER_RULING_*.txt`, which is git-ignored. A ruling that changes
+  architecture, scope, build order or acceptance criteria also gets a line in a tracked document
+  that names the ruling file (owner 2026-11-29; `docs/exchange/sync/`). The architecture
+  reference is `docs/TFM_CONTINUOUS_LEARNING_LOOP_OVERVIEW_v1_0.md` (owner 2026-11-28).
 
 **What you review, and when**
 
