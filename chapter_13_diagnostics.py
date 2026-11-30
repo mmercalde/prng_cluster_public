@@ -62,6 +62,17 @@ LEARNING_TELEMETRY_FILE = "telemetry/learning_health_latest.json"
 # Previous diagnostics for comparison
 PREVIOUS_DIAGNOSTICS = ".previous_diagnostics.json"
 
+# [grading link 2026-11-28] where the graded pool comes from. 'legacy' (default) = today's
+# prediction_pool.json + lottery_history.json draws[-1], unchanged. 'sealed' = Step 6's sealed
+# tfm.e2e.pool.v1 ledger graded by pool_contract against the pointer-named dataset version.
+POOL_SOURCES = ("legacy", "sealed")
+DEFAULT_DATASET_POINTER = "daily3_current.json"
+DEFAULT_SEALED_LEDGER = "predictions/sealed_pools.jsonl"
+DEFAULT_POOL_GRADES = "predictions/pool_grades.jsonl"
+# [grading fix 4, F1] when each outcome first became known to TFM (written by the intake when it
+# first reads a draw, before release); a live grade without an entry for its target is unproven
+DEFAULT_OUTCOME_KNOWN = "predictions/outcome_known.jsonl"
+
 
 # =============================================================================
 # DATA LOADING
@@ -167,6 +178,134 @@ def load_latest_draw(history_path: str) -> Dict[str, Any]:
         "draw_source": latest.get("draw_source", "external"),
         "draw_index": len(draws) - 1
     }
+
+
+def load_sealed_grading(
+    dataset_pointer: str = DEFAULT_DATASET_POINTER,
+    sealed_ledger: str = DEFAULT_SEALED_LEDGER,
+    pool_grades: str = DEFAULT_POOL_GRADES,
+    sealed_arm: Optional[str] = None,
+    producer_search_dirs: Optional[List[str]] = None,
+    write_grades: bool = True,
+    outcome_known_log: str = DEFAULT_OUTCOME_KNOWN,
+) -> Tuple[List[Dict[str, Any]], Dict[str, Any], Dict[str, Any]]:
+    """[grading link] 'sealed' pool source.
+
+    The grading version is resolve_pointer(dataset_pointer) (not lottery_history.json). Every
+    ledger record with no final grade yet is graded (also a release of many back draws at
+    once) and each new grade is appended to pool_grades; the same grading version twice adds
+    nothing. The draw this run reports on (the "due" draw) is the latest draw of the grading
+    version in real time (midday before evening on a date).
+
+    Returns (predictions, actual_draw, sealed_block). predictions is the graded record's pool
+    (legacy item shape) when its grade is GRADED_HIT / GRADED_MISS, else [].
+
+    write_grades=False (fix 2, B4: --dry-run) grades the same way and writes nothing, so the
+    real run after it still writes the grade and moves consecutive_misses for it.
+
+    fix 4: sealed_arm is the predeclared PRIMARY arm (F4). Without it, a ledger with exactly one
+    arm uses that arm; with several arms there is no primary and nothing is counted. The counted
+    summary (summary_current) is the primary arm's only; summary_by_arm keeps every arm apart, and
+    summary_arm_draw_pairs is the cross-arm total, labelled. The miss streak is derived in draw
+    order from the primary arm's durable grades (F8). outcome_known_log feeds the F1 check."""
+    import pool_contract as PC
+    from miner.dataset_authority import resolve_pointer
+
+    frozen = resolve_pointer(dataset_pointer)
+    rows = PC.load_rows(frozen.path)
+    dirs = [os.path.dirname(frozen.path)] + list(producer_search_dirs or [])
+    due = PC.latest_draw_key(rows)
+    if due is None:
+        raise ValueError(f"No draws found in {frozen.path}")
+    # fix 1 (B1): the publication records (version files beside the pointer's target) decide
+    # when the target was first published, when the grading version is not the direct successor
+    pubs = PC.Publications([os.path.dirname(frozen.path)])
+    out = PC.grade_sealed_ledger(sealed_ledger, pool_grades, frozen, rows,
+                                 search_dirs=dirs, due_targets=[due],
+                                 arms=[sealed_arm] if sealed_arm else None,
+                                 publications=pubs, write=write_grades,
+                                 outcome_known=PC.OutcomeKnown(outcome_known_log))
+    # fix 4 (F4): one primary arm, predeclared (or the ledger's only arm)
+    seen = sorted({g.get("arm_id") for g in out["current"] if isinstance(g.get("arm_id"), str)})
+    if sealed_arm:
+        primary, primary_source = sealed_arm, "declared"
+    elif len(seen) == 1:
+        primary, primary_source = seen[0], "only_arm_in_ledger"
+    else:
+        primary, primary_source = None, ("no arm declared and the ledger holds "
+                                         f"{len(seen)} arms; nothing is counted")
+    for_due = [g for g in out["current"]
+               if (g.get("target") or {}).get("date") == due[0]
+               and (g.get("target") or {}).get("session") == due[1]
+               and g.get("state") != PC.SUPERSEDED
+               and (primary is None or g.get("arm_id") == primary)]
+    for_due.sort(key=lambda g: (g.get("ledger_line") is None, g.get("ledger_line") or 0))
+    grade = for_due[0] if for_due else None
+    # fix 1 (B3): the due grade moves consecutive_misses only when its line was written by THIS
+    # run (a rerun on the same version, or a back-fill version that adds no new draw, re-reads
+    # an old grade and must not count the same draw again)
+    grade_new = grade is not None and any(g is grade for g in out["new"])
+    primary_grades = [g for g in out["current"] if primary is not None and g.get("arm_id") == primary]
+    streak = PC.miss_streak(out["current"], primary) if primary is not None else None
+    counted_due = (grade is not None and primary is not None and grade.get("arm_id") == primary
+                   and grade["state"] in PC.IN_HIT_RATE)
+
+    predictions: List[Dict[str, Any]] = []
+    if grade is not None and grade["state"] in PC.IN_HIT_RATE:
+        rec = None
+        for lineno, _lsha, obj, _err in PC.read_ledger(sealed_ledger):
+            if lineno == grade["ledger_line"]:
+                rec = obj
+                break
+        predictions = [{"value": int(v), "rank": i + 1} for i, v in enumerate(rec["pool"])]
+
+    idx = next(i for i, r in enumerate(rows) if (r["date"], r["session"]) == due)
+    value = rows[idx]["draw"]
+    actual_draw = {
+        "draw_id": f"{due[0]}_{due[1]}",
+        "draw": [(value // 100) % 10, (value // 10) % 10, value % 10],
+        "raw_value": value,
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "draw_source": "dataset_pointer",
+        "draw_index": idx,
+    }
+    counts = {}
+    for g in out["new"]:
+        counts[g["state"]] = counts.get(g["state"], 0) + 1
+    sealed_block = {
+        "pool_source": "sealed",
+        "dataset_pointer": dataset_pointer,
+        "grading_version_id": frozen.version_id,
+        "grading_dataset_sha256": frozen.sha256,
+        "sealed_ledger": sealed_ledger,
+        "pool_grades": pool_grades,
+        "due_target": {"date": due[0], "session": due[1]},
+        "due_grade": ({k: grade.get(k) for k in ("state", "reason", "arm_id", "record_sha256",
+                                                 "ledger_line", "k_distinct", "baseline_p",
+                                                 "membership_hit", "frozen_check")}
+                      | {"newly_written": grade_new}
+                      if grade else None),
+        "new_grades": len(out["new"]),
+        "grades_written": out["written"],                # fix 2 (B4): False on --dry-run
+        "torn_grade_line": out["torn_grade_line"],       # fix 2 (n1): kept, skipped, warned
+        "grade_tail_closed": out.get("grade_tail_closed"),  # fix 5 (B1): a whole grade cut before its newline, kept and ended
+        "new_grades_by_state": counts,
+        # fix 4 (F4): the counted summary is the primary arm's; arms are kept apart
+        "primary_arm": primary,
+        "primary_arm_source": primary_source,
+        "summary_current": PC.summarize(primary_grades),
+        "summary_by_arm": PC.summarize_by_arm(out["current"]),
+        "summary_arm_draw_pairs": PC.summarize_arm_draw_pairs(out["current"]),
+        # fix 4 (F5): the due draw has a counted grade of the primary arm (GRADED_*), and this run
+        # wrote it; only then may a performance consumer act on this cycle
+        "counted_due": counted_due,
+        "counted_due_new": bool(counted_due and grade_new),
+        # fix 4 (F8): derived in draw order from the primary arm's durable grades
+        "miss_streak": streak,
+        "ledger_open_tail": out.get("ledger_open_tail"),
+        "outcome_known_log": outcome_known_log,
+    }
+    return predictions, actual_draw, sealed_block
 
 
 def load_survivors(path: str) -> List[Dict[str, Any]]:
@@ -536,12 +675,40 @@ def compute_pipeline_health(
     consecutive_misses = 0
     stability = "stable"
     
+    # [grading fix 4, F8] sealed: the streak is derived in draw order from the primary arm's
+    # durable grades, with or without previous diagnostics; the hit rate is the primary arm's
+    # counted membership rate (no near hits). Legacy: unchanged (no such key).
+    sealed_derived = "sealed_consecutive_misses" in prediction_validation
+    if sealed_derived:
+        if prediction_validation.get("sealed_counted_hit_rate") is not None:
+            current_hit_rate = prediction_validation["sealed_counted_hit_rate"]
+        if prediction_validation["sealed_consecutive_misses"] is not None:
+            consecutive_misses = prediction_validation["sealed_consecutive_misses"]
+        elif previous_diagnostics:
+            consecutive_misses = previous_diagnostics.get("pipeline_health", {}).get(
+                "consecutive_misses", 0)
+
     if previous_diagnostics:
         prev_health = previous_diagnostics.get("pipeline_health", {})
         
         # Track consecutive misses
         prev_misses = prev_health.get("consecutive_misses", 0)
-        if exact_hits == 0:
+        grade_state = prediction_validation.get("grade_state")  # [grading link] sealed only
+        if sealed_derived:
+            pass                       # fix 4 (F8): set above, from the durable grades
+        elif grade_state is not None:
+            # GRADED_MISS +1, GRADED_HIT reset; PENDING, ABSTAINED, SUPERSEDED and every
+            # ERROR_* leave it unchanged (they are not misses). fix 1 (B3): a grade this run
+            # did not write (grade_new False) leaves it unchanged: one move per target draw.
+            if prediction_validation.get("grade_new") is False:
+                consecutive_misses = prev_misses
+            elif grade_state == "GRADED_MISS":
+                consecutive_misses = prev_misses + 1
+            elif grade_state == "GRADED_HIT":
+                consecutive_misses = 0
+            else:
+                consecutive_misses = prev_misses
+        elif exact_hits == 0:
             consecutive_misses = prev_misses + 1
         else:
             consecutive_misses = 0
@@ -753,10 +920,22 @@ def generate_diagnostics(
     lottery_history_path: str = DEFAULT_LOTTERY_HISTORY,
     model_meta_path: str = DEFAULT_MODEL_META,
     survivors_path: str = DEFAULT_SURVIVORS,
-    policies_path: str = DEFAULT_POLICIES
+    policies_path: str = DEFAULT_POLICIES,
+    pool_source: str = "legacy",
+    dataset_pointer: str = DEFAULT_DATASET_POINTER,
+    sealed_ledger: str = DEFAULT_SEALED_LEDGER,
+    pool_grades: str = DEFAULT_POOL_GRADES,
+    sealed_arm: Optional[str] = None,
+    producer_search_dirs: Optional[List[str]] = None,
+    write_grades: bool = True,
+    outcome_known_log: str = DEFAULT_OUTCOME_KNOWN,
 ) -> Dict[str, Any]:
     """
     Generate complete post-draw diagnostics.
+
+    [grading link] pool_source 'legacy' (default) is today's behaviour. 'sealed' grades Step 6's
+    sealed ledger (load_sealed_grading); prediction_validation then also carries grade_state,
+    membership_hit, k_distinct, baseline_p, and the result carries a 'sealed_grading' block.
     
     Returns:
         Full diagnostics structure per Chapter 13 schema
@@ -771,14 +950,25 @@ def generate_diagnostics(
     # Load all inputs
     print("\n📂 Loading inputs...")
     
-    predictions_data = load_predictions(prediction_pool_path)
-    predictions = predictions_data.get("predictions", [])
+    if pool_source not in POOL_SOURCES:
+        raise ValueError(f"pool_source {pool_source!r} not in {POOL_SOURCES}")
+    sealed_block = None
+    if pool_source == "sealed":
+        predictions, sealed_actual, sealed_block = load_sealed_grading(
+            dataset_pointer, sealed_ledger, pool_grades, sealed_arm, producer_search_dirs,
+            write_grades=write_grades, outcome_known_log=outcome_known_log)
+        _dg = sealed_block["due_grade"] or {}
+        print(f"   ✅ Sealed pools: {sealed_block['new_grades']} new grade(s); due "
+              f"{sealed_block['due_target']} -> {_dg.get('state')}")
+    else:
+        predictions_data = load_predictions(prediction_pool_path)
+        predictions = predictions_data.get("predictions", [])
     print(f"   ✅ Predictions: {len(predictions)} loaded")
     
     confidence_map = load_confidence_map(confidence_map_path)
     print(f"   ✅ Confidence map: {len(confidence_map)} entries")
     
-    actual_draw = load_latest_draw(lottery_history_path)
+    actual_draw = sealed_actual if pool_source == "sealed" else load_latest_draw(lottery_history_path)
     print(f"   ✅ Actual draw: {actual_draw['draw']} (ID: {actual_draw['draw_id']})")
     
     model_meta = load_model_meta(model_meta_path)
@@ -809,6 +999,19 @@ def generate_diagnostics(
     print("\n📊 Computing metrics...")
     
     prediction_validation = compute_prediction_validation(predictions, actual_draw)
+    if sealed_block is not None:  # [grading link] beside the legacy fields, which keep their meaning
+        _dg = sealed_block["due_grade"] or {}
+        prediction_validation["grade_state"] = _dg.get("state", "ERROR_MISSING")
+        prediction_validation["membership_hit"] = _dg.get("membership_hit")
+        prediction_validation["k_distinct"] = _dg.get("k_distinct")
+        prediction_validation["baseline_p"] = _dg.get("baseline_p")
+        prediction_validation["grade_new"] = bool(_dg.get("newly_written"))  # fix 1 (B3)
+        # fix 4 (F8): the streak derived from the primary arm's durable grades (None: no primary)
+        _ms = sealed_block.get("miss_streak")
+        prediction_validation["sealed_consecutive_misses"] = (
+            _ms["consecutive_misses"] if isinstance(_ms, dict) else None)
+        prediction_validation["sealed_counted_hit_rate"] = (
+            (_ms["hits"] / _ms["counted"]) if isinstance(_ms, dict) and _ms["counted"] else None)
     print(f"   ✅ Prediction validation: {prediction_validation['exact_hits']} hits")
     
     confidence_calibration = compute_confidence_calibration(
@@ -880,6 +1083,8 @@ def generate_diagnostics(
             "current_best_policy": learning_telemetry.get("current_best_policy") if learning_telemetry else None
         }
     }
+    if sealed_block is not None:  # [grading link] sealed only; legacy output unchanged
+        diagnostics["sealed_grading"] = sealed_block
     
     return diagnostics
 
@@ -1034,6 +1239,27 @@ Examples:
                        help=f"Archive directory (default: {DEFAULT_HISTORY_DIR})")
     parser.add_argument("--no-archive", action="store_true",
                        help="Don't archive to history directory")
+
+    # [grading link] pool source (default legacy = unchanged)
+    parser.add_argument("--pool-source", choices=list(POOL_SOURCES), default="legacy",
+                       help="'legacy' (default): --predictions + --history draws[-1], unchanged. "
+                            "'sealed': grade Step 6's sealed ledger against the pointer version")
+    parser.add_argument("--dataset-pointer", type=str, default=DEFAULT_DATASET_POINTER,
+                       help=f"[sealed] dataset pointer (default: {DEFAULT_DATASET_POINTER})")
+    parser.add_argument("--sealed-ledger", type=str, default=DEFAULT_SEALED_LEDGER,
+                       help=f"[sealed] Step 6 sealed pools (default: {DEFAULT_SEALED_LEDGER})")
+    parser.add_argument("--pool-grades", type=str, default=DEFAULT_POOL_GRADES,
+                       help=f"[sealed] append-only grade file (default: {DEFAULT_POOL_GRADES})")
+    parser.add_argument("--sealed-arm", type=str, default=None,
+                       help="[sealed] the predeclared PRIMARY arm: the counted summary, the due "
+                            "grade and the miss streak are this arm's only (default: the ledger's "
+                            "only arm; with several arms and none declared nothing is counted)")
+    parser.add_argument("--outcome-known-log", type=str, default=DEFAULT_OUTCOME_KNOWN,
+                       help=f"[sealed] when each outcome first became known to TFM (default: "
+                            f"{DEFAULT_OUTCOME_KNOWN}); a seal must predate it to count")
+    parser.add_argument("--producer-dataset-dir", action="append", default=None,
+                       help="[sealed] extra directory to search for producer datasets by sha256 "
+                            "(the pointer's directory is always searched)")
     
     args = parser.parse_args()
     
@@ -1049,7 +1275,13 @@ Examples:
             lottery_history_path=args.history,
             model_meta_path=args.model_meta,
             survivors_path=args.survivors,
-            policies_path=args.policies
+            policies_path=args.policies,
+            **({} if args.pool_source == "legacy" else dict(
+                pool_source=args.pool_source, dataset_pointer=args.dataset_pointer,
+                sealed_ledger=args.sealed_ledger, pool_grades=args.pool_grades,
+                sealed_arm=args.sealed_arm, producer_search_dirs=args.producer_dataset_dir,
+                outcome_known_log=args.outcome_known_log,
+                write_grades=not args.dry_run)),   # fix 2 (B4): a dry run writes no grade
         )
         
         if args.dry_run:

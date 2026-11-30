@@ -662,6 +662,11 @@ def g_refused(p, run: Path, keyword, scored_out=None):
 def dc_core(side):
     dc = dict((side or {}).get("data_context") or {})
     dc.pop("timestamp", None)
+    # [grading fix 6] Step 5 --record-training-input defaults to on (owner ruling 2026-11-29 21:00):
+    # the new tree's default sidecar adds data_context.training_input, which the base (435a46b)
+    # never writes. That key alone is the reason it is set aside here; it is gated in
+    # tests/test_grading_link.py G59/G61.
+    dc.pop("training_input", None)
     src = dict(dc.get("survivor_source") or {})
     src.pop("file_path", None)
     dc["survivor_source"] = src

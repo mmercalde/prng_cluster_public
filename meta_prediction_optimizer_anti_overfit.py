@@ -308,6 +308,12 @@ def _s88_run_compare_models(args_dict):
         # [item 4] step2_apply on: each child re-checks the rows and records the pin itself
         if args_dict.get("step2_apply") == "on":
             cmd.extend(["--step2-apply", "on", "--step2-config", str(args_dict.get("step2_config"))])
+        # [grading fix 5, attack-3 B2] each child writes its own sidecar: pass the switch on.
+        # [grading fix 6, owner ruling 2026-11-29 21:00: default on] the parent's value is passed
+        # as given (on or off), so an off parent's children write nothing. A caller whose args_dict
+        # has no such key (not main()) adds no flag; its children then take the default.
+        if args_dict.get("record_training_input") in ("on", "off"):
+            cmd.extend(["--record-training-input", args_dict["record_training_input"]])
 
         # [W3] binding request: each child stages its own pair under diagnostics_outputs/<run id>/cmp-<family>/
         _w3_rid = args_dict.get("binding_run_id")
@@ -3442,6 +3448,14 @@ def main():
     parser.add_argument('--step2-apply', choices=['off', 'on'], default='off',
                         help="[item 4] off (default, today's behaviour) or on: check every row's "
                              "metadata.step2.config_sha256 against the Step 2 pin and record it")
+    # [grading fix 5, attack-3 B2] on = record the training input's identity (file sha256 + rows,
+    # utils/training_input.py) in data_context.training_input, so Step 6 --survivor-source scored
+    # can bind its rows to this model. off = the sidecar as before fix 5 (nothing written).
+    # [grading fix 6] default on (owner ruling 2026-11-29 21:00).
+    parser.add_argument('--record-training-input', choices=['off', 'on'], default='on',
+                        help="[grading fix 5/6] on (default, owner 2026-11-29) records the "
+                             "--survivors file's sha256 and row count in data_context.training_input; "
+                             "off writes nothing (the sidecar as before fix 5)")
     parser.add_argument('--step2-config', type=str, default='optimal_scorer_config.json',
                         help="[item 4] the Step 2 config whose pin (<name>.pin.json) step2_apply on "
                              "checks against (default: optimal_scorer_config.json)")
@@ -3510,6 +3524,8 @@ def main():
 
             'step2_apply': getattr(args, 'step2_apply', 'off'),  # [item 4] off = no child flag
 
+            'record_training_input': getattr(args, 'record_training_input', 'on'),  # [grading fix 5/6] passed to each child
+
             'step2_config': getattr(args, 'step2_config', None),
     
         })
@@ -3577,6 +3593,11 @@ def main():
     # (added after the fingerprint is computed, so fingerprint_hash is unchanged)
     if _step2_record is not None:
         optimizer.data_context['step2'] = _step2_record
+    # [grading fix 5, attack-3 B2] behind --record-training-input (fix 6: default on; off adds
+    # nothing; added after the fingerprint is computed, so fingerprint_hash is unchanged)
+    if getattr(args, 'record_training_input', 'on') == 'on':
+        from utils.training_input import record_for_file
+        optimizer.data_context['training_input'] = record_for_file(args.survivors, len(optimizer.X))
 
     # Category B Phase 2.1: Thread CLI flags into optimizer (Team Beta Mod D)
     optimizer._cli_dropout = getattr(args, 'dropout', None)

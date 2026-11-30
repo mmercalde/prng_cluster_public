@@ -132,7 +132,19 @@ class Chapter13Orchestrator:
         auto_start_llm: bool = False,
         c13_model_loader: str = 'legacy',              # [LL-6] 'legacy' = unchanged | 'canonical'
         c13_models_dir: str = 'models/reinforcement',  # [LL-6] used by 'canonical'
+        pool_source: str = 'legacy',                   # [grading link] 'legacy' = unchanged | 'sealed'
+        dataset_pointer: Optional[str] = None,         # [grading link] sealed only
+        sealed_arm: Optional[str] = None,              # [grading fix 4, F4] sealed only: primary arm
     ):
+        from chapter_13_diagnostics import POOL_SOURCES, DEFAULT_DATASET_POINTER
+        if pool_source not in POOL_SOURCES:
+            raise ValueError(f"pool_source={pool_source!r} not in {POOL_SOURCES}")
+        self.pool_source = pool_source
+        # legacy passes no argument at all, so generate_diagnostics() runs exactly as before
+        self._diag_kwargs = ({} if pool_source == 'legacy' else
+                             {"pool_source": pool_source,
+                              "dataset_pointer": dataset_pointer or DEFAULT_DATASET_POINTER,
+                              **({"sealed_arm": sealed_arm} if sealed_arm else {})})
         if c13_model_loader not in C13_MODEL_LOADERS:
             raise ValueError(f"c13_model_loader={c13_model_loader!r} not in {C13_MODEL_LOADERS}")
         self.c13_model_loader = c13_model_loader
@@ -302,7 +314,8 @@ class Chapter13Orchestrator:
         try:
             # Step 1: Generate diagnostics
             logger.info("\nðŸ“Š Step 1: Generating diagnostics...")
-            diagnostics = generate_diagnostics()
+            # [grading link] legacy (and an object built without __init__) passes no argument
+            diagnostics = generate_diagnostics(**getattr(self, "_diag_kwargs", {}))
             result["steps"]["diagnostics"] = {
                 "success": True,
                 "draw_id": diagnostics.get("draw_id"),
@@ -312,34 +325,47 @@ class Chapter13Orchestrator:
             # Save diagnostics
             save_diagnostics(diagnostics)
 
+            # [grading fix 4, F5] a sealed cycle feeds no legacy performance consumer: S140b's
+            # rank score (near hits included) is never written back (so parallel Step 1 cannot
+            # warm-start from it), and triggers run only on a counted grade this cycle wrote.
+            _sealed_cycle = getattr(self, "_diag_kwargs", {}).get("pool_source") == "sealed"
+            _sg = diagnostics.get("sealed_grading") or {}
+
             # [S140b] DOWNSTREAM SCORE WRITE-BACK — annotation only
-            try:
-                from database_system import DistributedPRNGDatabase as _DBCH13
-                _db_ch13 = _DBCH13()
-                _owc_path = Path('optimal_window_config.json')
-                _run_id_ch13 = None
-                if _owc_path.exists():
-                    import json as _jch13
-                    _owc = _jch13.loads(_owc_path.read_text())
-                    _ptype = _owc.get('prng_type','java_lcg')
-                    _ss    = _owc.get('seed_start',_owc.get('seed_range_start',0))
-                    _run_id_ch13 = f"step1_{_ptype}_{int(_ss)}"
-                if _run_id_ch13:
-                    _pv       = diagnostics.get('prediction_validation',{})
-                    _best_rank = _pv.get('best_rank')
-                    _hit_at_20  = 1.0 if _best_rank is not None and _best_rank <= 20  else 0.0
-                    _hit_at_100 = 1.0 if _best_rank is not None and _best_rank <= 100 else 0.0
-                    _hit_at_300 = 1.0 if _best_rank is not None and _best_rank <= 300 else 0.0
-                    _cov = _pv.get('pool_coverage',0.0)
-                    _ds  = round((_hit_at_20*0.5)+(_hit_at_100*0.3)+
-                                 (_hit_at_300*0.15)+(_cov*0.05),4)
-                    _rows = _db_ch13.write_downstream_score(
-                        run_id=_run_id_ch13,
-                        hit_at_20=_hit_at_20, hit_at_100=_hit_at_100,
-                        hit_at_300=_hit_at_300, downstream_score=_ds)
-                    logger.info(f"[S140b] downstream written run_id={_run_id_ch13} rows={_rows}")
-            except Exception as _e140b:
-                logger.warning(f"[S140b] downstream write-back failed (non-fatal): {_e140b}")
+            if _sealed_cycle:
+                result["steps"]["s140b"] = {
+                    "written": False,
+                    "reason": "sealed cycle: the S140b rank score is a legacy measure (near hits, "
+                              "unavailable grades) and is not written back"}
+                logger.info("[S140b] downstream write-back skipped (sealed cycle)")
+            else:
+                try:
+                    from database_system import DistributedPRNGDatabase as _DBCH13
+                    _db_ch13 = _DBCH13()
+                    _owc_path = Path('optimal_window_config.json')
+                    _run_id_ch13 = None
+                    if _owc_path.exists():
+                        import json as _jch13
+                        _owc = _jch13.loads(_owc_path.read_text())
+                        _ptype = _owc.get('prng_type','java_lcg')
+                        _ss    = _owc.get('seed_start',_owc.get('seed_range_start',0))
+                        _run_id_ch13 = f"step1_{_ptype}_{int(_ss)}"
+                    if _run_id_ch13:
+                        _pv       = diagnostics.get('prediction_validation',{})
+                        _best_rank = _pv.get('best_rank')
+                        _hit_at_20  = 1.0 if _best_rank is not None and _best_rank <= 20  else 0.0
+                        _hit_at_100 = 1.0 if _best_rank is not None and _best_rank <= 100 else 0.0
+                        _hit_at_300 = 1.0 if _best_rank is not None and _best_rank <= 300 else 0.0
+                        _cov = _pv.get('pool_coverage',0.0)
+                        _ds  = round((_hit_at_20*0.5)+(_hit_at_100*0.3)+
+                                     (_hit_at_300*0.15)+(_cov*0.05),4)
+                        _rows = _db_ch13.write_downstream_score(
+                            run_id=_run_id_ch13,
+                            hit_at_20=_hit_at_20, hit_at_100=_hit_at_100,
+                            hit_at_300=_hit_at_300, downstream_score=_ds)
+                        logger.info(f"[S140b] downstream written run_id={_run_id_ch13} rows={_rows}")
+                except Exception as _e140b:
+                    logger.warning(f"[S140b] downstream write-back failed (non-fatal): {_e140b}")
             
             # Step 1b: Post-draw root cause analysis (observe-only, Ch14 Task 8.4)
             # Runs if hit rate regression detected in diagnostics.
@@ -378,6 +404,21 @@ class Chapter13Orchestrator:
                     "hit": root_cause.get("hit_count"),
                 }
             
+            # [grading fix 4, F5] sealed: an unavailable grade (ERROR_*, abstain, pending, missing,
+            # stale, superseded), a grade of another arm or an old grade fires no trigger
+            if _sealed_cycle and not _sg.get("counted_due_new"):
+                _dg = _sg.get("due_grade") or {}
+                result["steps"]["triggers"] = {
+                    "skipped": True, "should_trigger": False,
+                    "reason": "sealed cycle without a counted grade written this cycle for the "
+                              "primary arm",
+                    "due_state": _dg.get("state"), "primary_arm": _sg.get("primary_arm")}
+                logger.info("Triggers not evaluated: no counted sealed grade this cycle "
+                            f"(due state {_dg.get('state')})")
+                result["outcome"] = "no_counted_grade"
+                self._log_cycle(result)
+                return result
+
             # Step 2: Evaluate triggers
             logger.info("\nðŸ” Step 2: Evaluating triggers...")
             trigger_eval = self.trigger_manager.evaluate_triggers(diagnostics)
@@ -1084,6 +1125,17 @@ Examples:
                              "'canonical' (the Step 6 loader as one inference bundle, with the NN scaler)")
     parser.add_argument("--c13-models-dir", default="models/reinforcement",
                         help="[LL-6] models dir for --c13-model-loader canonical")
+    parser.add_argument("--pool-source", choices=["legacy", "sealed"], default="legacy",
+                        help="[grading link] 'legacy' (default, unchanged: prediction_pool.json and "
+                             "lottery_history.json draws[-1]) or 'sealed' (grade Step 6's sealed "
+                             "ledger predictions/sealed_pools.jsonl against the dataset pointer)")
+    parser.add_argument("--dataset-pointer", default=None,
+                        help="[grading link] dataset pointer for --pool-source sealed "
+                             "(default: daily3_current.json)")
+    parser.add_argument("--sealed-arm", default=None,
+                        help="[grading fix 4] the predeclared primary arm for --pool-source sealed "
+                             "(default: the ledger's only arm; several arms and none declared: "
+                             "nothing is counted)")
     parser.add_argument("--json", action="store_true",
                        help="Output as JSON")
     
@@ -1105,6 +1157,9 @@ Examples:
         auto_start_llm=args.auto_start_llm,
         c13_model_loader=args.c13_model_loader,  # [LL-6]
         c13_models_dir=args.c13_models_dir,      # [LL-6]
+        pool_source=args.pool_source,            # [grading link]
+        dataset_pointer=args.dataset_pointer,    # [grading link]
+        sealed_arm=args.sealed_arm,              # [grading fix 4]
     )
     
     try:

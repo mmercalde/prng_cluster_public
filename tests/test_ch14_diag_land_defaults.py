@@ -422,6 +422,15 @@ def key_paths(obj, prefix=""):
 WINNER_PATHS = ("/hyperparameters",)
 
 
+def _drop_training_input(obj):
+    """[grading fix 6] Step 5 --record-training-input defaults to on (owner ruling 2026-11-29 21:00):
+    a sidecar's data_context.training_input is new and BASE_REV never writes it. That key alone is set
+    aside before any content or key-structure comparison (gated in test_grading_link G59/G61)."""
+    if isinstance(obj, dict) and isinstance(obj.get("data_context"), dict):
+        obj["data_context"].pop("training_input", None)
+    return obj
+
+
 def structure(run, rels):
     """{rel: sha of the sorted key-path set} for the JSON files in rels (non-JSON: file present)."""
     d = run["dir"]
@@ -432,7 +441,7 @@ def structure(run, rels):
             continue
         if p.suffix == ".json":
             try:
-                kp = key_paths(scrub(json.loads(p.read_text()), []))
+                kp = key_paths(scrub(_drop_training_input(json.loads(p.read_text())), []))
                 kp = {k for k in kp if not any(k == w or k.startswith(w + "/") for w in WINNER_PATHS)}
                 res[rel] = sha_b("\n".join(sorted(kp)).encode())
                 continue
@@ -469,6 +478,22 @@ def probe_filter_selfcheck(out: Path):
          f"got {got}")
 
 
+def _drop_record_training_input(argv):
+    """[grading fix 6] the compare parent passes --record-training-input <on|off> to each child
+    (default on, owner ruling 2026-11-29 21:00); BASE_REV has no such flag. That pair alone is
+    removed before child command lines are compared (its reach is gated in test_grading_link G59)."""
+    if not isinstance(argv, list):
+        return argv
+    out, i = [], 0
+    while i < len(argv):
+        if argv[i] == "--record-training-input" and i + 1 < len(argv):
+            i += 2
+            continue
+        out.append(argv[i])
+        i += 1
+    return out
+
+
 def child_calls(run):
     """The child processes Step 5 started (argv as main's shim records them in calls.jsonl), with the
     run dir, the per-export mkdtemp name and the NPZ content-hash suffix normalised."""
@@ -480,6 +505,7 @@ def child_calls(run):
         argv = json.loads(line).get("argv") or []
         if is_loky_probe(argv):
             continue  # joblib/loky core-count probe, not a child Step 5 started (lead G4 2026-11-27)
+        argv = _drop_record_training_input(argv)
         norm = []
         for x in (argv if isinstance(argv, list) else [argv]):
             x = str(x).replace(str(run["dir"]), "<RUN>")
@@ -726,7 +752,8 @@ def snapshot_after(run):
                 continue
             if p.suffix == ".json":
                 try:
-                    snap[rel] = sha_b(json.dumps(scrub(json.loads(p.read_text()), roots), sort_keys=True).encode())
+                    obj = _drop_training_input(json.loads(p.read_text()))   # [grading fix 6]
+                    snap[rel] = sha_b(json.dumps(scrub(obj, roots), sort_keys=True).encode())
                     continue
                 except ValueError:
                     pass

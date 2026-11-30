@@ -132,6 +132,9 @@ class PredictionConfig:
     models_dir: str = "models/reinforcement"
     require_feature_schema: bool = True  # v6.0: Enforce feature schema
     schema_check: str = 'off'  # [LL-1] 'off' (default, unchanged) | 'warn' | 'fail'
+    # [W2, owner 2026-11-27 + 2026-11-28] 'intersection' (default, today's path) | 'scored'
+    # (Step 3's survivors_with_scores.json rows, stored features, no intersection, Step 3 skip rule)
+    survivor_source: str = 'intersection'
     
     # === Input Files ===
     survivors_forward_file: str = ""
@@ -195,6 +198,7 @@ class PredictionConfig:
             models_dir=config_data.get('models_dir', 'models/reinforcement'),
             require_feature_schema=config_data.get('require_feature_schema', True),
             schema_check=config_data.get('schema_check', 'off'),  # [LL-1]
+            survivor_source=config_data.get('survivor_source', 'intersection'),  # [W2]
             survivors_forward_file=config_data.get('survivors_forward_file', ''),
             survivors_reverse_file=config_data.get('survivors_reverse_file', ''),
             lottery_history_file=config_data.get('lottery_history_file', ''),
@@ -226,6 +230,9 @@ class PredictionConfig:
             'require_feature_schema': self.require_feature_schema,
             # [LL-1] listed only when set, so default output is unchanged
             **({'schema_check': self.schema_check} if self.schema_check != 'off' else {}),
+            # [W2] listed only when set, so default output is unchanged
+            **({'survivor_source': self.survivor_source}
+               if self.survivor_source != 'intersection' else {}),
         }
 
 
@@ -253,6 +260,7 @@ class NNNormalisationError(RuntimeError):
 
 
 EXIT_NN_NORMALISATION_REFUSED = 4  # 3 = signal gate (below); any non-zero fails the step in WATCHER
+EXIT_SEAL_REFUSED = 5  # [grading link] --seal-pool-ledger set and the pool cannot be sealed
 
 
 class PredictionGenerator:
@@ -597,7 +605,20 @@ class PredictionGenerator:
         
         Each survivor may have been discovered with a DIFFERENT skip value.
         Using a single global skip will generate wrong predictions.
+
+        [W2] survivor_source 'scored': the one Step 3 rule,
+        holdout_quality.get_survivor_skip(features) (skip_best, then skip_min, else 0).
+        A variable-skip row votes with one skip value (S2.7 shortcut, TODO #6).
+
+        [fix 3] Called unbound with self=None (utils/step1_screen.py:299,
+        scripts/diagnostics/e2e_step5_ranker.py:181) or on a stub with no config: that is
+        the default 'intersection' rule, today's behaviour.
         """
+        _cfg = getattr(self, 'config', None)
+        if getattr(_cfg, 'survivor_source', 'intersection') == 'scored':
+            from holdout_quality import get_survivor_skip
+            feats = survivor.get('features', {}) if isinstance(survivor, dict) else {}
+            return get_survivor_skip(feats if isinstance(feats, dict) else {})
         if isinstance(survivor, dict):
             # Try multiple possible locations for skip
             skip = survivor.get('skip')
@@ -637,6 +658,7 @@ class PredictionGenerator:
         - Feature schema enforcement
         """
         k = k or self.config.k
+        self._last_pool = None  # [grading link] filled by _build_prediction_pool
         
         # =====================================================================
         # v6.1: EARLY SIGNAL GATE CHECK (blocked during __init__)
@@ -666,8 +688,15 @@ class PredictionGenerator:
         # Dual-sieve methodology
         method = 'forward_only'
         working_survivors = survivors_forward
+        scored = getattr(self.config, 'survivor_source', 'intersection') == 'scored'
         
-        if survivors_reverse and self.config.use_dual_sieve:
+        if scored:
+            # [W2] Step 3's scored rows: Step 3's input was already the bidirectional set
+            # (agent_manifests/full_scoring.json), and compute_dual_sieve_intersection would
+            # coerce dict rows to integers. No intersection, stored features only.
+            method = 'scored_rows'
+            self.logger.info(f"Survivor source: scored ({len(survivors_forward)} rows, no intersection)")
+        elif survivors_reverse and self.config.use_dual_sieve:
             self.logger.info(f"Dual-sieve mode: {len(survivors_reverse)} reverse survivors")
             method = 'dual_sieve'
             
@@ -792,7 +821,9 @@ class PredictionGenerator:
                 'feature_count': pool_result.get('total_features', 0),
                 'timestamp': datetime.now().isoformat(),
                 'score_stats': score_stats,
-                'version': '6.0'
+                'version': '6.0',
+                # [W2] listed only when set, so default output is unchanged
+                **({'survivor_source': 'scored'} if scored else {}),
             }
         }
         
@@ -916,6 +947,7 @@ class PredictionGenerator:
         ranked_idx = np.argsort(predicted_quality)[::-1]
         predictions = []
         confidences = []
+        _pool_seeds, _pool_skips = [], []
         next_idx = len(lottery_history)
 
         for idx in ranked_idx[:pool_size]:
@@ -928,8 +960,14 @@ class PredictionGenerator:
             if len(seq) > next_idx:
                 predictions.append(int(seq[next_idx]))
                 confidences.append(quality)
+                _pool_seeds.append(int(seed))
+                _pool_skips.append(int(survivor_skip))
             else:
                 self.logger.warning(f"Sequence too short for seed {seed} with skip {survivor_skip}")
+
+        # [grading link] the full ranked pool (pool_size votes), read by the sealed-pool writer
+        self._last_pool = {"predictions": list(predictions), "seeds": _pool_seeds,
+                           "skips": _pool_skips, "model_type": model_type}
 
         return {
             "predictions": predictions,
@@ -1052,6 +1090,259 @@ def _retire_canonical_prediction(logger):
     return target
 
 
+def _load_scored_rows(path):
+    """[W2] survivors_with_scores.json: a list, or {"survivors": [...]}. Every row must be a dict
+    with an integer 'seed' and a 'features' dict (stored Step 3 features; no re-extraction).
+    Raises ValueError naming the first bad row."""
+    with open(path, 'r') as f:
+        data = json.load(f)
+    rows = data if isinstance(data, list) else (data.get('survivors') if isinstance(data, dict) else None)
+    if not isinstance(rows, list) or not rows:
+        raise ValueError(f"scored survivors {path}: expected a non-empty list of rows")
+    for i, r in enumerate(rows):
+        if not isinstance(r, dict):
+            raise ValueError(f"scored survivors row {i}: type {type(r).__name__}, expected dict")
+        if 'seed' not in r:
+            raise ValueError(f"scored survivors row {i}: no 'seed'")
+        if isinstance(r['seed'], bool):
+            raise ValueError(f"scored survivors row {i}: seed {r['seed']!r} is not an integer")
+        try:
+            int(r['seed'])
+        except (TypeError, ValueError):
+            raise ValueError(f"scored survivors row {i}: seed {r['seed']!r} is not an integer")
+        if not isinstance(r.get('features'), dict):
+            raise ValueError(f"scored survivors row {i} (seed {r['seed']}): no 'features' dict")
+    return rows
+
+
+def _w2_training_input_binding(n_rows, dc, scored_path):
+    """[grading fix 5, attack-3 B2] survivor_source scored: bind the scored rows to the input the
+    model was trained on, whatever step2_apply is (the Step 2 check in _w2_input_identity is kept
+    for the on case).
+      a. data_context.training_input (Step 5 --record-training-input on, the default since grading
+         fix 6, utils/training_input.py): the scored file's sha256 and its row count must equal
+         the record's.
+      b. no training_input (Step 5 --record-training-input off, or a model from before fix 6):
+         data_context.survivor_source.survivor_count
+         (written by every Step 5 since v3.1, compute_data_context) must equal the row count.
+         This is a count only; the seal says so ('survivor_count_only') and a warning is printed.
+      c. neither: refused (the model's training input cannot be shown).
+    Returns the binding record; raises ValueError with the refusal reason."""
+    from utils.training_input import SCHEMA as TI_SCHEMA, file_sha256
+    try:
+        fsha = file_sha256(scored_path)
+    except (OSError, TypeError) as e:
+        raise ValueError(f"scored survivors file {scored_path!r} cannot be read for its sha256: {e}")
+    ti = dc.get("training_input")
+    if ti is not None:
+        if not isinstance(ti, dict) or ti.get("schema") != TI_SCHEMA \
+                or not isinstance(ti.get("file_sha256"), str) \
+                or not isinstance(ti.get("rows"), int) or isinstance(ti.get("rows"), bool):
+            raise ValueError(f"model sidecar data_context.training_input is not a {TI_SCHEMA} "
+                             "record (file_sha256, rows)")
+        if fsha != ti["file_sha256"] or n_rows != ti["rows"]:
+            raise ValueError(
+                f"the scored rows ({n_rows} rows, file sha256 {fsha[:12]}...) are not the input "
+                f"the model was trained on ({ti['rows']} rows, file sha256 "
+                f"{ti['file_sha256'][:12]}..., sidecar data_context.training_input); the rows and "
+                f"the model are from different generations")
+        return {"binding": "training_input", "rows": n_rows, "scored_file_sha256": fsha,
+                "model_file_sha256": ti["file_sha256"]}
+    ss = dc.get("survivor_source")
+    cnt = ss.get("survivor_count") if isinstance(ss, dict) else None
+    if not isinstance(cnt, int) or isinstance(cnt, bool):
+        raise ValueError("model sidecar data_context records neither training_input nor "
+                         "survivor_source.survivor_count; the scored rows cannot be bound to the "
+                         "model's training input")
+    if cnt != n_rows:
+        raise ValueError(
+            f"the scored rows ({n_rows} rows) are not the input the model was trained on "
+            f"({cnt} rows, sidecar data_context.survivor_source.survivor_count); the rows and the "
+            f"model are from different generations")
+    fp = ss.get("file_path")
+    try:
+        path_match = isinstance(fp, str) and Path(fp).resolve() == Path(scored_path).resolve()
+    except OSError:
+        path_match = False
+    print("WARNING: [grading fix 5] the model sidecar has no data_context.training_input; the "
+          "scored rows are bound by row count only (survivor_source.survivor_count). Step 5 "
+          "--record-training-input on binds them by file sha256", file=sys.stderr, flush=True)
+    return {"binding": "survivor_count_only", "rows": n_rows, "scored_file_sha256": fsha,
+            "model_file_path": fp if isinstance(fp, str) else None, "file_path_match": path_match}
+
+
+def _w2_input_identity(rows, sidecar_path, n_history, scored_path=None):
+    """[grading fix 4, F6] survivor_source scored: the scored rows and the model must come from
+    one generation, and the model's training/label history must end before the target.
+      1. Step 2 identity of the rows: all unstamped (step2_apply off) or all one
+         metadata.step2 (config_sha256, applied true) (utils/step2_config.check_row_stamps).
+      2. Step 2 identity the model recorded: sidecar data_context.step2.config_sha256 (item 4,
+         meta_prediction_optimizer_anti_overfit.py), or none (step2_apply off).
+      3. They must be equal (a same-schema foreign file with another stamp is refused).
+      4. Label history end: data_context.holdout_window.end_draw (else training_window.end_draw),
+         a 1-based draw count; it must be <= n_history, the draws before the target.
+      5. [fix 5, attack-3 B2] the rows are the model's training input, Step 2 on or off
+         (_w2_training_input_binding: data_context.training_input, else survivor_count).
+    Returns the record written into each seal; raises ValueError with the refusal reason."""
+    from utils.step2_config import ROW_KEY, Step2ConfigError, check_row_stamps
+    try:
+        stamps = check_row_stamps(rows, "on")
+    except Step2ConfigError as e:
+        raise ValueError(f"scored rows: {e}")
+    row_ident = None
+    if stamps["stamped"]:
+        rec = (rows[0].get("metadata") or {}).get(ROW_KEY) or {}
+        if not isinstance(rec, dict) or rec.get("applied") is not True \
+                or not isinstance(rec.get("config_sha256"), str):
+            raise ValueError(f"scored rows: metadata.{ROW_KEY} is not an applied Step 2 stamp")
+        row_ident = rec["config_sha256"]
+    sp = Path(sidecar_path)
+    if not sp.is_file():
+        raise ValueError(f"model sidecar {sp} is missing; the model's Step 2 identity and label "
+                         "history cannot be checked")
+    try:
+        meta = json.loads(sp.read_text())
+    except (OSError, ValueError) as e:
+        raise ValueError(f"model sidecar {sp} cannot be read: {e}")
+    dc = meta.get("data_context") if isinstance(meta, dict) else None
+    dc = dc if isinstance(dc, dict) else {}
+    s2 = dc.get("step2")
+    model_ident = None
+    if s2 is not None:
+        if not isinstance(s2, dict) or not isinstance(s2.get("config_sha256"), str):
+            raise ValueError("model sidecar data_context.step2 has no config_sha256")
+        model_ident = s2["config_sha256"]
+    if row_ident != model_ident:
+        raise ValueError(
+            f"the scored rows' Step 2 identity ({row_ident!r}) is not the one the model recorded "
+            f"({model_ident!r}, sidecar data_context.step2); the rows and the model are from "
+            f"different generations")
+    end, which = None, None
+    for w in ("holdout_window", "training_window"):
+        win = dc.get(w)
+        if isinstance(win, dict) and isinstance(win.get("end_draw"), int) \
+                and not isinstance(win.get("end_draw"), bool):
+            end, which = win["end_draw"], w
+            break
+    if end is None:
+        raise ValueError("model sidecar data_context has no holdout_window/training_window "
+                         "end_draw; the model's label history cannot be shown to end before the "
+                         "target")
+    if end > n_history:
+        raise ValueError(f"the model's label history ends at draw {end} ({which}), but the "
+                         f"history before the target has {n_history} draws; the model may have "
+                         f"seen the target")
+    binding = _w2_training_input_binding(len(rows), dc, scored_path)
+    return {"scored_rows_step2_config_sha256": row_ident,
+            "training_input_binding": binding,
+            "model_step2_config_sha256": model_ident,
+            "model_label_end_draw": end, "model_label_end_field": which,
+            "history_draws_before_target": n_history,
+            "sidecar_sha256": __import__("pool_contract").sha256_file(sp),
+            "rows_stamped": stamps["stamped"], "rows": stamps["rows"]}
+
+
+def _git_state():
+    """(HEAD commit, tracked tree dirty) of the tree this file is in; (None, None) if unknown."""
+    import subprocess
+    here = str(Path(__file__).resolve().parent)
+    try:
+        head = subprocess.run(['git', '-C', here, 'rev-parse', 'HEAD'], capture_output=True,
+                              text=True, timeout=10)
+        st = subprocess.run(['git', '-C', here, 'status', '--porcelain', '--untracked-files=no'],
+                            capture_output=True, text=True, timeout=10)
+        if head.returncode != 0 or st.returncode != 0:
+            return None, None
+        return head.stdout.strip() or None, bool(st.stdout.strip())
+    except Exception:
+        return None, None
+
+
+def _seal_records(args, config, result, generator, history_rows, history_path, survivors_path):
+    """[grading link] Build the tfm.e2e.pool.v1 records for this run (one per --seal-k).
+    Signal-gate skip -> abstain 'signal_gate'; empty pool -> abstain 'empty_pool'.
+    The pool of record k is the first k votes of the ranked pool (pool_size votes)."""
+    import pool_contract as PC
+    import re as _re
+    status = result.get('status')
+    skipped = status in ('prediction_skipped', 'PREDICTION_SKIPPED')
+    last_pool = getattr(generator, '_last_pool', None) if generator is not None else None
+    pool_full = list((last_pool or {}).get('predictions') or [])
+    if not skipped and status == 'success' and not pool_full:
+        raise RuntimeError("status success but no stored pool; refusing to seal")
+    sidecar = Path(config.models_dir) / "best_model.meta.json"
+    commit, dirty = _git_state()
+    scored = config.survivor_source == 'scored'
+    skip_rule = ("holdout_quality.get_survivor_skip(features): skip_best, skip_min, else 0"
+                 if scored else
+                 "prediction_generator._get_survivor_skip: skip, metadata.skip, "
+                 f"features.skip_hypothesis, else default_skip={config.default_skip}")
+    hist_name = Path(history_path).name
+    # pointer-named immutable version (miner/dataset_authority.py VERSION_FILENAME_RE)
+    m = _re.match(r"^daily3-\d{8}T\d{12}Z-[0-9a-f]{12}\.json$", hist_name)
+    version_id = hist_name[:-len('.json')] if m else None
+    dataset_sha = PC.sha256_file(history_path)
+    recs = []
+    for K in args.seal_k:
+        settings = {
+            "survivor_source": config.survivor_source,
+            "survivors_sha256": PC.sha256_file(survivors_path),
+            "survivors_reverse_sha256": (PC.sha256_file(args.survivors_reverse)
+                                         if (not scored and args.survivors_reverse) else None),
+            "sidecar_sha256": PC.sha256_file(sidecar) if sidecar.is_file() else None,
+            "pool_size": config.pool_size,
+            "seal_k": K,
+            "skip_rule": skip_rule,
+            "prng_type": config.prng_type,
+            "mod": config.mod,
+            "use_dual_sieve": config.use_dual_sieve,
+            "schema_check": config.schema_check,
+            "source_commit": commit,
+            "source_tree_dirty": dirty,
+        }
+        common = dict(arm_id=f"step6_k{K}", settings=settings, dataset_sha256=dataset_sha,
+                      history_rows=history_rows, target_date=args.target_date,
+                      target_session=args.target_session, k_requested=K,
+                      dataset_version_id=version_id)
+        meta = result.get('metadata') or {}
+        # [grading fix 4, F6] the scored-input and model identity checked before the vote
+        w2x = ({"w2_input": args._w2_identity}
+               if getattr(args, '_w2_identity', None) is not None else {})
+        if skipped:
+            recs.append(PC.build_pool_record(
+                pool=[], abstain=True, abstain_reason="signal_gate",
+                extra={"abstain_detail": str(result.get('reason')), "method": None, **w2x},
+                **common))
+        elif not pool_full:
+            recs.append(PC.build_pool_record(
+                pool=[], abstain=True, abstain_reason="empty_pool",
+                extra={"abstain_detail": str(meta.get('error')), "method": meta.get('method'),
+                       **w2x},
+                **common))
+        else:
+            recs.append(PC.build_pool_record(
+                pool=pool_full[:K], abstain=False,
+                extra={"pool_seeds": list(last_pool['seeds'][:K]),
+                       "pool_skips": list(last_pool['skips'][:K]),
+                       "model_type": last_pool.get('model_type'),
+                       "method": meta.get('method'), **w2x}, **common))
+    return recs
+
+
+def _peek_config_survivor_source(path):
+    """[grading fix 4, F7] survivor_source named by the config file, read quietly (None if the
+    file is missing or unreadable: then the code default 'intersection' applies, as before)."""
+    try:
+        with open(path, 'r') as f:
+            data = json.load(f)
+    except Exception:                                            # noqa: BLE001
+        return None
+    if not isinstance(data, dict):
+        return None
+    section = data.get('prediction', data)        # the section PredictionConfig.from_json reads
+    return section.get('survivor_source') if isinstance(section, dict) else None
+
+
 def main():
     """CLI interface for Step 6 Prediction Generation"""
     import argparse
@@ -1077,6 +1368,26 @@ def main():
     parser.add_argument('--schema-check', choices=['off', 'warn', 'fail'], default=None,
                        help="[LL-1] check the sidecar feature schema against the input rows "
                             "(no zero-fill). Default: the config's value, else 'off'")
+    parser.add_argument('--survivor-source', choices=['intersection', 'scored'], default=None,
+                       help="[W2] 'intersection' (code default, today's path: --survivors-forward/"
+                            "--survivors-reverse, dual-sieve intersection) or 'scored' (Step 3's "
+                            "--survivors-scored rows, stored features, no intersection, Step 3 skip "
+                            "rule). Default: the config's value, else 'intersection'")
+    parser.add_argument('--survivors-scored', type=str, default=None,
+                       help='[W2] Step 3 scored survivors (survivors_with_scores.json); '
+                            'required by --survivor-source scored')
+    parser.add_argument('--seal-pool-ledger', type=str, default=None,
+                       help="[grading link] append this run's pool as tfm.e2e.pool.v1 records to "
+                            "this JSONL ledger (append-only; e.g. predictions/sealed_pools.jsonl). "
+                            "Off by default (nothing written). Needs --target-date/--target-session")
+    parser.add_argument('--target-date', type=str, default=None,
+                       help='[grading link] the draw this pool forecasts, YYYY-MM-DD (declared, '
+                            'never inferred)')
+    parser.add_argument('--target-session', choices=['midday', 'evening'], default=None,
+                       help='[grading link] session of the target draw')
+    parser.add_argument('--seal-k', type=int, nargs='+', default=None,
+                       help='[grading link] one sealed record per k (the first k votes of the '
+                            'pool); default: pool_size. Each k once, in [1, pool_size]')
     parser.add_argument('--k', type=int, help='Number of top predictions')
     parser.add_argument('--pool-size', type=int, help='Size of candidate pool')
     parser.add_argument('--output-dir', type=str, help='Directory for output')
@@ -1106,8 +1417,23 @@ def main():
         print("\n✅ All tests passed!")
         return 0
     
-    if not args.survivors_forward or not args.lottery_history:
+    # [grading fix 4, F7] the source that decides the required paths is the EFFECTIVE one: the
+    # flag, else the config's survivor_source. With no flag, a config that names 'scored' defers
+    # the check until the config is loaded (below); every other case fails here as before.
+    _src_hint = args.survivor_source or _peek_config_survivor_source(args.config)
+    if _src_hint == 'scored':  # [W2]
+        if args.survivor_source == 'scored' and (not args.survivors_scored or not args.lottery_history):
+            parser.error("--survivor-source scored needs --survivors-scored and --lottery-history")
+    elif not args.survivors_forward or not args.lottery_history:
         parser.error("--survivors-forward and --lottery-history required (or use --test)")
+    if args.seal_pool_ledger is not None:  # [grading link]
+        import pool_contract as _PC
+        if not args.target_date or not args.target_session:
+            parser.error("--seal-pool-ledger needs --target-date and --target-session")
+        if not _PC.valid_target(args.target_date, args.target_session):
+            parser.error(f"--target-date {args.target_date!r} is not a valid YYYY-MM-DD date")
+    elif args.target_date or args.target_session or args.seal_k:
+        parser.error("--target-date/--target-session/--seal-k need --seal-pool-ledger")
     
     try:
         config = PredictionConfig.from_json(args.config)
@@ -1129,6 +1455,27 @@ def main():
         config.require_feature_schema = False
     if args.schema_check is not None:  # [LL-1]
         config.schema_check = args.schema_check
+    if args.survivor_source is not None:  # [W2]
+        config.survivor_source = args.survivor_source
+    if config.survivor_source not in ('intersection', 'scored'):
+        parser.error(f"survivor_source {config.survivor_source!r} not in intersection|scored")
+    if config.survivor_source == 'scored' and (not args.survivors_scored or not args.lottery_history):
+        # [grading fix 4, F7] checked on the effective source, after the config is loaded
+        parser.error("survivor_source 'scored' (from the config) needs --survivors-scored and "
+                     "--lottery-history")
+    if config.survivor_source == 'intersection' and (not args.survivors_forward
+                                                     or not args.lottery_history):
+        parser.error("--survivors-forward and --lottery-history required (or use --test)")
+    if config.survivor_source == 'intersection' and args.survivors_scored:  # fix 1 (N7)
+        parser.error("--survivors-scored is read only with survivor_source 'scored'; the source "
+                     "is 'intersection' (flag or config), so the scored file would be ignored. "
+                     "Drop --survivors-scored or pass --survivor-source scored")
+    if args.seal_pool_ledger is not None:  # [grading link]
+        if args.seal_k is None:
+            args.seal_k = [config.pool_size]
+        bad = [K for K in args.seal_k if K < 1 or K > config.pool_size]
+        if bad or len(set(args.seal_k)) != len(args.seal_k):
+            parser.error(f"--seal-k {args.seal_k}: each k once, in [1, pool_size={config.pool_size}]")
     
     if args.dry_run:
         print("="*70)
@@ -1141,12 +1488,25 @@ def main():
     logger = setup_logging(config)
     logger.info("=== Prediction Generator v6.1 Started ===")
     
-    with open(args.survivors_forward, 'r') as f:
-        data = json.load(f)
-        survivors_forward = data if isinstance(data, list) else data.get('survivors', data)
+    if config.survivor_source == 'scored':  # [W2]
+        if args.survivors_forward or args.survivors_reverse:
+            logger.info("[W2] survivor_source scored: --survivors-forward/--survivors-reverse "
+                        "are not read")
+        try:
+            survivors_forward = _load_scored_rows(args.survivors_scored)
+        except (OSError, ValueError) as e:
+            logger.error(f"STEP 6 REFUSED: {e}")
+            print(f"STEP 6 REFUSED: {e}", file=sys.stderr)
+            return 1
+        survivors_path = args.survivors_scored
+    else:
+        with open(args.survivors_forward, 'r') as f:
+            data = json.load(f)
+            survivors_forward = data if isinstance(data, list) else data.get('survivors', data)
+        survivors_path = args.survivors_forward
     
     survivors_reverse = None
-    if args.survivors_reverse:
+    if args.survivors_reverse and config.survivor_source != 'scored':
         with open(args.survivors_reverse, 'r') as f:
             data = json.load(f)
             survivors_reverse = data if isinstance(data, list) else data.get('survivors', data)
@@ -1154,12 +1514,50 @@ def main():
     with open(args.lottery_history, 'r') as f:
         data = json.load(f)
         lottery_history = data if isinstance(data, list) else data.get('draws', data)
+        history_rows = lottery_history  # [grading link] kept with date/session for the record
         if lottery_history and isinstance(lottery_history[0], dict):
             lottery_history = [d['draw'] for d in lottery_history]
+
+    if args.seal_pool_ledger is not None:  # [grading link] refuse before any work
+        if not isinstance(history_rows, list) or not all(
+                isinstance(r, dict) and 'date' in r and 'session' in r for r in history_rows):
+            msg = "--seal-pool-ledger needs history rows with date and session"
+            logger.error(f"STEP 6 SEAL REFUSED: {msg}")
+            print(f"STEP 6 SEAL REFUSED: {msg}", file=sys.stderr)
+            return EXIT_SEAL_REFUSED
+        if any((r['date'], r['session']) == (args.target_date, args.target_session)
+               for r in history_rows):
+            msg = (f"target ({args.target_date}, {args.target_session}) is already in the history "
+                   "(not a forecast)")
+            logger.error(f"STEP 6 SEAL REFUSED: {msg}")
+            print(f"STEP 6 SEAL REFUSED: {msg}", file=sys.stderr)
+            return EXIT_SEAL_REFUSED
+        # fix 1 (B2): Step 6 votes seq[len(history)], the draw right after its history, so the
+        # declared target must be that draw (midday -> same date evening -> next date midday)
+        import pool_contract as _PC
+        _last = _PC.latest_draw_key(history_rows)
+        _want = _PC.next_draw_key(_last)
+        if (args.target_date, args.target_session) != _want:
+            msg = (f"target ({args.target_date}, {args.target_session}) is not the draw that "
+                   f"follows the history (latest draw {_last}; the next draw is {_want})")
+            logger.error(f"STEP 6 SEAL REFUSED: {msg}")
+            print(f"STEP 6 SEAL REFUSED: {msg}", file=sys.stderr)
+            return EXIT_SEAL_REFUSED
     
+    if config.survivor_source == 'scored':  # [grading fix 4, F6] refuse before any work
+        try:
+            args._w2_identity = _w2_input_identity(
+                survivors_forward, Path(config.models_dir) / "best_model.meta.json",
+                len(lottery_history), scored_path=args.survivors_scored)
+        except ValueError as e:
+            logger.error(f"STEP 6 REFUSED: {e}")
+            print(f"STEP 6 REFUSED: {e}", file=sys.stderr)
+            return 1
+
     logger.info(f"Loaded {len(survivors_forward)} forward survivors")
     logger.info(f"Loaded {len(lottery_history)} lottery draws")
     
+    generator = None
     try:
         generator = PredictionGenerator(config, logger)
 
@@ -1182,6 +1580,20 @@ def main():
         print(f"STEP 6 REFUSED: {e}", file=sys.stderr)
         return EXIT_NN_NORMALISATION_REFUSED
     
+    if args.seal_pool_ledger is not None:  # [grading link] after the canonical file
+        try:
+            import pool_contract as _PC
+            recs = _seal_records(args, config, result, generator, history_rows,
+                                 args.lottery_history, survivors_path)
+            # [grading fix 4, F1] durable seal: records fsynced, then their receipts
+            _PC.append_sealed(args.seal_pool_ledger, recs)
+            logger.info(f"[grading link] sealed {len(recs)} record(s) to {args.seal_pool_ledger} "
+                        f"for ({args.target_date}, {args.target_session})")
+        except Exception as e:
+            logger.error(f"STEP 6 SEAL FAILED: {type(e).__name__}: {e}")
+            print(f"STEP 6 SEAL FAILED: {type(e).__name__}: {e}", file=sys.stderr)
+            return EXIT_SEAL_REFUSED
+
     # v6.1: Handle signal gate exit code
     if result.get('status') in ['prediction_skipped', 'PREDICTION_SKIPPED']:
         logger.warning("=" * 60)

@@ -961,11 +961,22 @@ def g_default_vs_base(code):
     def scrub(files):
         return {rel: {k: v for k, v in kv.items() if k not in run_dep.get(rel, ())} for rel, kv in files.items()}
     fams = sorted(a[a.index("--model-type") + 1] for a in an if "--model-type" in a)
+    # [grading fix 6] Step 5 --record-training-input defaults to on (owner ruling 2026-11-29 21:00) and
+    # the compare parent passes it to each child; BASE_REV has no such flag. That pair alone is removed
+    # before the child command lines are compared, and each new child must carry it as on.
+    def _no_rti(a):
+        return [x for i, x in enumerate(a) if not (x == "--record-training-input" or
+                                                    (i > 0 and a[i - 1] == "--record-training-input"))]
+    rti_on = bool(an) and all(any(a[i:i + 2] == ["--record-training-input", "on"] for i in range(len(a)))
+                              for a in an)
+    an = [_no_rti(a) for a in an]
     det = {"rc_base": rb1, "rc_new": rn, "reason_on_stderr_new": reason_new, "children": len(an), "families": fams,
            "child_argv_equal": an == ab1 == ab2, "file_set_equal": set(fn) == set(fb1),
            "contents_equal_after_scrub": scrub(fn) == scrub(fb1), "run_dependent_fields_excluded": run_dep,
-           "n_files": len(fn), "any_child_has_persistent_workers": any("--persistent-workers" in a for a in an)}
+           "n_files": len(fn), "any_child_has_persistent_workers": any("--persistent-workers" in a for a in an),
+           "new_children_record_training_input_on": rti_on}
     ok = (rb1 == rb2 == rn == 0 and not reason_new and len(an) == 4 and det["child_argv_equal"] and det["file_set_equal"]
+          and rti_on
           and det["contents_equal_after_scrub"] and not det["any_child_has_persistent_workers"])
     return ok, det
 
