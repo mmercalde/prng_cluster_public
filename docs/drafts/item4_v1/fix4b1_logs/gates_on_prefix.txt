@@ -1,0 +1,7 @@
+# dev_down.py prefix (2026-11-29T09:13:41-08:00); shell = /home/michael/tfm_worktrees/sub/20261129-041051-s12g_item4b/run_step3_full_scoring.sh
+FAIL G1.transfer_fail_drops_node | rc 3; dispatched False; --config None; nodes []; excluded None
+FAIL G1.down_node_run_completes | rc 3; survivors written False; sidecar jobs None pin None; ['ERROR: [item 4b] chunk transfer to downnode failed (--step2-apply on); stopping before dispatch']
+FAIL G1.down_node_gets_no_jobs | no coordinator log (rc 3)
+FAIL G1.rerouted_jobs_verified | no coordinator log (rc 3)
+FAIL G1.reroute_target_stale_refused | no coordinator log (rc 3)
+PASS G0.down_node_off_unchanged | rc 0/0 (vs 4135951); stdout+stderr equal True; ssh/scp calls equal True (8); coordinator argv+config+assign+runs equal True; result rows equal True; aggregate equal True; downnode assigned + localhost retry (today) True; no dispatch config/sidecar True

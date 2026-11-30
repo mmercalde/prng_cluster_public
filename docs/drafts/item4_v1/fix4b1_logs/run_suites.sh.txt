@@ -1,0 +1,29 @@
+#!/bin/bash
+# Item 4b fix 1: suites that touch the changed files, one at a time, each in a private /dev/shm.
+W=/mnt/scratch/tfm_worktrees/sub/20261129-090324-s12i_item4bfix1
+OUT=/mnt/scratch/tmp_item4bfix1/suites
+J=/mnt/scratch/tmp_item4bfix1/bin/shmjail
+cd "$W" || exit 9
+source ~/venvs/torch/bin/activate
+export CUDA_VISIBLE_DEVICES="" TMPDIR=/mnt/scratch/tmp_item4bfix1/tmp PYTHONDONTWRITEBYTECODE=1
+run() {
+  name=$1; lim=$2; shift 2
+  echo "=== $name START $(date +%T)" >> "$OUT/summary.txt"
+  start=$(date +%s)
+  timeout "$lim" "$J" "$@" > "$OUT/$name.txt" 2>&1
+  rc=$?
+  echo "=== $name rc=$rc $(( $(date +%s) - start ))s" >> "$OUT/summary.txt"
+  rm -rf catboost_info .pytest_cache
+}
+mkdir -p data/vmap_guard
+ls -la /dev/shm/prng > "$OUT/host_shm_before.txt" 2>&1
+run item4b      3600 python3 -B -u tests/test_item4b_input_binding.py
+run reach       2400 python3 -B -u tests/test_item4_step2_reach.py
+run c1          1200 python3 -B -u tests/test_step2_launcher_c1.py
+run c2          1200 python3 -B -u tests/test_step2_worker_c2.py
+run vmap_guard  1200 python3 -B -m pytest -q tests/test_step5_old_vmap_guard.py --basetemp=data/vmap_guard/pt -p no:cacheprovider
+run vote        2400 python3 -B -u tests/test_e2e_vote_harness.py
+run e2e_step3   2400 python3 -B scripts/diagnostics/e2e_step3_selftest.py
+run e2e_wf      6000 python3 -B scripts/diagnostics/e2e_walk_forward_selftest.py
+ls -la /dev/shm/prng > "$OUT/host_shm_after.txt" 2>&1
+echo "=== ALL DONE $(date +%T)" >> "$OUT/summary.txt"

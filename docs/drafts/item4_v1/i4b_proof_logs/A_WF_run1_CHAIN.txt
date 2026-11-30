@@ -1,0 +1,3 @@
+START A_e2e_walk_forward_selftest 12:46:47
+DONE A_e2e_walk_forward_selftest rc=1 13:57:45 :: 107 of 108 gates pass; 4256.3 s; /mnt/scratch/tfm_worktrees/_proof/i4b_A_4135951_WF/data/e2e_wf_selftest_20261129_124647/selftest_summary.json
+CHAIN_DONE

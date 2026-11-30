@@ -1,0 +1,24 @@
+import importlib.util, json, os, shutil, sys
+from pathlib import Path
+os.environ["CUDA_VISIBLE_DEVICES"] = ""
+sys.dont_write_bytecode = True
+WT = Path(sys.argv[1]); which = tuple(sys.argv[2].split(","))
+spec = importlib.util.spec_from_file_location("t4b", WT / "tests" / "test_item4b_input_binding.py")
+t = importlib.util.module_from_spec(spec); spec.loader.exec_module(t)
+out = WT / "logs" / "dev_fix1" / sys.argv[3]
+shutil.rmtree(out, ignore_errors=True); out.mkdir(parents=True)
+C = t.Ctx(); t.C_GLOBAL = C
+C.T = out / "t"; C.T.mkdir(); C.fx = out / "fx"; t.make_fixtures(C.fx)
+C.params = json.loads(t.FX_CONFIG.read_text())
+space = t.recording_space()
+C.pins = {g: t.make_pin(C.params, t.sha_f(C.fx / f"{g}.npz"), space, f"item4b_{g}") for g in ("A", "B")}
+C.fix1_base_ov = t.fix1_base_overrides(t.FIX1_BASE_REV)
+ov = None
+if len(sys.argv) > 4:   # pre-fix shell override
+    ov = {"run_step3_full_scoring.sh": Path(sys.argv[4]).read_text()}
+res = {}
+if "tr" in which:
+    res.update(t.sc_transfer(C, ov, "tr", ("fail_on",)))
+res.update(t.sc_down_node(C, ov, "dn", tuple(w for w in which if w != "tr")))
+for k, v in res.items():
+    print("PASS" if v[0] else "FAIL", k, "|", v[1][:600])

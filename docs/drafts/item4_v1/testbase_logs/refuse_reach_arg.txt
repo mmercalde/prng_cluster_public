@@ -1,0 +1,3 @@
+[fix 2] /dev/shm/prng before: absent
+[FAIL] P0.baseline_is_pre_item4 baseline 4135951: generator has no --step2-apply/--scorer-config-json, no utils/step2_config.py
+REFUSED: baseline 4135951 already holds the item-4 code (--step2-apply/--scorer-config-json in the generator or utils/step2_config.py present); use a commit before item 4 (default 435a46b, or STEP2_TEST_BASE)

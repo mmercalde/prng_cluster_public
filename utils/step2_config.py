@@ -35,6 +35,13 @@ STEP 5 (step2_apply on): reads the pin, refuses before fitting if any scored row
 metadata.step2.config_sha256 is absent or differs from the pin's (check_scored_rows), and puts
 step5_record() into data_context, so the sidecar carries the config identity and the 11 values.
 
+INPUT BINDING (item 4b, 2026-11-29; Beta X-ITEM4-STEP2 R1 Q2/Q4), on only: every job also
+carries --chunk-sha256 (its chunk bytes) and --step2-pin-digest; the worker scores only bytes
+that hash to it, rows carry metadata.step2_binding = {pin_digest, chunk_sha256}, the Step 3
+aggregate refuses missing, stale or foreign results (check_aggregate) and writes
+survivors_with_scores.step2_binding.json, and Step 5 refuses rows whose pin digest is not the
+supplied pin's (check_row_bindings). See the section "item 4b binding" below.
+
 max_offset is delivered and recorded but has no Step 3 effect today: best_offset is a constant
 0 in survivor_scorer.py (Beta X-STEP2-WIRING R1 section 2). Owner O2 parks it; not fixed here.
 """
@@ -446,6 +453,160 @@ def check_row_stamps(rows: Iterable[Dict[str, Any]], mode: str) -> Dict[str, int
             f"settings, but this Step 5 run has --step2-apply off; pass --step2-apply on "
             f"(with the matching --step2-config) to train on them")
     return {"rows": n, "stamped": stamped, "unstamped": n - stamped}
+
+
+# ----------------------------------------------------------------------------- item 4b binding
+# [item 4b, 2026-11-29; Beta X-ITEM4-STEP2 R1 Q2/Q4] step2_apply on only. Off jobs carry none
+# of this and no off code path calls it.
+#   B1 chunk binding: each on job carries the sha256 of the chunk bytes it was generated with
+#      (CHUNK_ARG); the worker scores only bytes that hash to it, else it refuses (no rows).
+#      The Step 3 aggregate (on) accepts a chunk's rows only if they carry the job's chunk
+#      sha256 and the chunk's seeds.
+#   B2 pin binding: each on job carries the pin digest (PIN_ARG); every row records it under
+#      metadata.step2_binding; Step 5 (on) refuses rows whose pin digest is not the supplied
+#      pin's, even when the config bytes are equal (recorded N1).
+# The binding sits in its own row key, so metadata.step2 keeps exactly its item-4 shape.
+BINDING_KEY = "step2_binding"     # metadata.step2_binding on each on row
+CHUNK_ARG = "--chunk-sha256"
+PIN_ARG = "--step2-pin-digest"
+AGGREGATE_SIDECAR_SUFFIX = ".step2_binding.json"
+AGGREGATE_SCHEMA = "step2_binding/1"
+
+
+def _is_hex64(v: Any) -> bool:
+    return (isinstance(v, str) and len(v) == 64
+            and all(c in "0123456789abcdef" for c in v))
+
+
+def bind_jobs(jobs: List[Dict[str, Any]], pin_digest: str) -> None:
+    """Generator side (on): give each job the sha256 of its chunk file as written and the pin
+    digest, as worker args and as job fields. Raises Step2ConfigError if a chunk is missing."""
+    if not _is_hex64(pin_digest):
+        raise Step2ConfigError(f"pin digest {pin_digest!r} malformed")
+    for j in jobs:
+        cf = j.get("chunk_file")
+        if not cf or not Path(cf).is_file():
+            raise Step2ConfigError(f"{j.get('job_id')}: chunk file {cf!r} missing")
+        h = sha256_file(cf)
+        j["args"] = list(j["args"]) + [CHUNK_ARG, h, PIN_ARG, pin_digest]
+        j["chunk_sha256"] = h
+        j["step2_pin_digest"] = pin_digest
+
+
+def check_binding_args(chunk_sha256: Any, pin_digest: Any) -> Dict[str, str]:
+    """Worker side (on): both binding args present and well formed."""
+    if not _is_hex64(chunk_sha256):
+        raise Step2ConfigError(f"{CHUNK_ARG} missing or malformed ({chunk_sha256!r}); an on job "
+                               f"must name the chunk bytes it was generated with")
+    if not _is_hex64(pin_digest):
+        raise Step2ConfigError(f"{PIN_ARG} missing or malformed ({pin_digest!r})")
+    return {"chunk_sha256": chunk_sha256, "pin_digest": pin_digest}
+
+
+def verify_chunk_bytes(data: bytes, binding: Dict[str, str], path: Any = "") -> None:
+    """Worker side (on): the bytes read are the bytes the job was generated with."""
+    got = sha256_bytes(data)
+    if got != binding["chunk_sha256"]:
+        raise Step2ConfigError(f"chunk {path} sha256 {got} != the job's {CHUNK_ARG} "
+                               f"{binding['chunk_sha256']} (a stale or other generation's "
+                               f"chunk); refusing to score it")
+
+
+def binding_record(binding: Dict[str, str]) -> Dict[str, str]:
+    """metadata.step2_binding on each on row."""
+    return {"pin_digest": binding["pin_digest"], "chunk_sha256": binding["chunk_sha256"]}
+
+
+def check_row_bindings(rows: Iterable[Dict[str, Any]], expect_pin_digest: str) -> Dict[str, Any]:
+    """Step 5 side (on): every row carries metadata.step2_binding with the supplied pin's
+    digest and a well-formed chunk sha256. Returns {rows, chunks}."""
+    n, bad, chunks = 0, [], set()
+    for r in rows:
+        n += 1
+        md = r.get("metadata") if isinstance(r, dict) else None
+        rec = md.get(BINDING_KEY) if isinstance(md, dict) else None
+        pd = rec.get("pin_digest") if isinstance(rec, dict) else None
+        ch = rec.get("chunk_sha256") if isinstance(rec, dict) else None
+        if pd != expect_pin_digest or not _is_hex64(ch):
+            if not bad:
+                bad.append((r.get("seed") if isinstance(r, dict) else None, pd))
+            else:
+                bad.append(None)
+        else:
+            chunks.add(ch)
+    if n == 0:
+        raise Step2ConfigError("no scored rows to check")
+    if bad:
+        seed, pd = bad[0]
+        raise Step2ConfigError(
+            f"{len(bad)} of {n} scored rows are not bound to the supplied pin digest "
+            f"{expect_pin_digest[:12]}... (first: seed {seed}, metadata.{BINDING_KEY}.pin_digest "
+            f"{pd!r}); refusing to credit this pin with rows from another pin or chunk")
+    return {"rows": n, "chunks": len(chunks)}
+
+
+def check_aggregate(jobs: List[Dict[str, Any]], results_dir) -> Dict[str, Any]:
+    """Step 3 aggregate side (on), before survivors_with_scores.json is written. For each job:
+    its result file is present; its local chunk file still hashes to the job's chunk sha256;
+    every row carries metadata.step2_binding = the job's {pin_digest, chunk_sha256}; the rows'
+    seeds are the chunk's seeds. One pin digest across all jobs; no result file that is not a
+    job's. Returns the summary the aggregate sidecar records."""
+    results_dir = Path(results_dir)
+    if not jobs:
+        raise Step2ConfigError("scoring_jobs.json holds no jobs")
+    pins = {j.get("step2_pin_digest") for j in jobs}
+    if len(pins) != 1 or not _is_hex64(next(iter(pins))):
+        raise Step2ConfigError(f"the jobs carry {len(pins)} pin digests ({sorted(map(str, pins))[:2]}); "
+                               f"an on run needs exactly one")
+    pin = next(iter(pins))
+    want_files, out = set(), []
+    for j in jobs:
+        jid = j.get("job_id")
+        ch = j.get("chunk_sha256")
+        a = list(j.get("args") or [])
+        if not _is_hex64(ch) or CHUNK_ARG not in a or a[a.index(CHUNK_ARG) + 1] != ch \
+                or PIN_ARG not in a or a[a.index(PIN_ARG) + 1] != pin:
+            raise Step2ConfigError(f"{jid}: job not bound (chunk_sha256 / {CHUNK_ARG} / {PIN_ARG})")
+        cf = Path(j.get("chunk_file") or "")
+        if not cf.is_file():
+            raise Step2ConfigError(f"{jid}: local chunk {cf} missing")
+        cbytes = cf.read_bytes()
+        if sha256_bytes(cbytes) != ch:
+            raise Step2ConfigError(f"{jid}: local chunk {cf} no longer hashes to the job's "
+                                   f"chunk_sha256 {ch[:12]}...")
+        chunk = json.loads(cbytes)
+        want_seeds = sorted(int(s["seed"] if isinstance(s, dict) else s) for s in chunk)
+        name = Path(j.get("expected_output") or "").name
+        want_files.add(name)
+        rf = results_dir / name
+        if not rf.is_file():
+            raise Step2ConfigError(f"{jid}: result {rf} missing (the worker refused or failed); "
+                                   f"refusing a partial aggregate")
+        try:
+            rows = json.loads(rf.read_bytes())
+        except ValueError as e:
+            raise Step2ConfigError(f"{jid}: result {rf} is not JSON: {e}") from e
+        if not isinstance(rows, list):
+            raise Step2ConfigError(f"{jid}: result {rf} is not a list")
+        want_rec = {"pin_digest": pin, "chunk_sha256": ch}
+        for r in rows:
+            md = r.get("metadata") if isinstance(r, dict) else None
+            rec = md.get(BINDING_KEY) if isinstance(md, dict) else None
+            if rec != want_rec:
+                raise Step2ConfigError(
+                    f"{jid}: row seed {r.get('seed') if isinstance(r, dict) else None} carries "
+                    f"metadata.{BINDING_KEY} {rec!r}, not this job's chunk {ch[:12]}... / pin "
+                    f"{pin[:12]}... (a stale or other generation's result)")
+        got_seeds = sorted(int(r["seed"]) for r in rows if isinstance(r, dict) and "seed" in r)
+        if got_seeds != want_seeds:
+            raise Step2ConfigError(f"{jid}: result seeds ({len(got_seeds)}) are not the chunk's "
+                                   f"seeds ({len(want_seeds)})")
+        out.append({"job_id": jid, "chunk_sha256": ch, "rows": len(rows)})
+    extra = sorted(p.name for p in results_dir.glob("chunk_*.json") if p.name not in want_files)
+    if extra:
+        raise Step2ConfigError(f"result files that are no job's: {extra[:3]}; refusing to mix them in")
+    return {"schema_version": AGGREGATE_SCHEMA, "pin_digest": pin, "jobs": len(jobs),
+            "rows": sum(c["rows"] for c in out), "chunks": out}
 
 
 def iter_rows(path) -> Iterable[Dict[str, Any]]:

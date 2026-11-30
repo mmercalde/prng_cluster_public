@@ -180,7 +180,12 @@ def load_survivors_with_metadata(seeds_file: str) -> List[Dict]:
     """
     with open(seeds_file, 'r') as f:
         data = json.load(f)
-    
+    return _survivors_from_data(data)
+
+
+def _survivors_from_data(data) -> List[Dict]:
+    """The body of load_survivors_with_metadata after json.load ([item 4b] split out so the
+    step2_apply on path parses the very bytes it verified)."""
     if not data:
         return []
     
@@ -590,6 +595,13 @@ Example:
                        help="[item 4] the seven Step 2 scorer settings + config_sha256 "
                             "(utils/step2_config.py); builds the feature scorer with them. "
                             "The label keeps default settings.")
+    # [item 4b] step2_apply on only (the generator adds them with --scorer-config-json):
+    # the sha256 of the chunk bytes the job was generated with, and the pin digest.
+    parser.add_argument('--chunk-sha256', default=None,
+                       help="[item 4b] on only: sha256 of the --seeds-file bytes; the worker "
+                            "refuses (no rows) if the bytes it reads differ")
+    parser.add_argument('--step2-pin-digest', default=None,
+                       help="[item 4b] on only: the Step 2 pin digest; recorded on every row")
     # Verbose mode
     parser.add_argument('--verbose', '-v', action='store_true',
                        help='Enable verbose logging')
@@ -604,6 +616,25 @@ Example:
             step2_delivery = parse_delivery(args.scorer_config_json)
         except Step2ConfigError as e:
             print(json.dumps({"status": "error", "error": f"Step 2 delivery refused: {e}",
+                              "hostname": HOST}))
+            sys.exit(1)
+
+    # [item 4b] on: the job must name its chunk bytes and pin; score only bytes that match.
+    # Off (no --scorer-config-json) jobs carry neither argument; giving one without the
+    # delivery is refused, so a half-bound job cannot run.
+    step2_binding = None
+    step2_chunk_bytes = None
+    if step2_delivery is not None or args.chunk_sha256 is not None or args.step2_pin_digest is not None:
+        from utils.step2_config import Step2ConfigError, check_binding_args, verify_chunk_bytes
+        try:
+            if step2_delivery is None:
+                raise Step2ConfigError("--chunk-sha256/--step2-pin-digest need --scorer-config-json")
+            step2_binding = check_binding_args(args.chunk_sha256, args.step2_pin_digest)
+            with open(args.seeds_file, 'rb') as f:
+                step2_chunk_bytes = f.read()
+            verify_chunk_bytes(step2_chunk_bytes, step2_binding, args.seeds_file)
+        except (Step2ConfigError, OSError) as e:
+            print(json.dumps({"status": "error", "error": f"Step 2 chunk refused: {e}",
                               "hostname": HOST}))
             sys.exit(1)
     
@@ -635,7 +666,10 @@ Example:
     try:
         logger.info(f"Loading seeds from {args.seeds_file}...")
         # v1.8.2: Load with metadata for feature merging
-        survivors_full = load_survivors_with_metadata(args.seeds_file)
+        if step2_chunk_bytes is not None:
+            survivors_full = _survivors_from_data(json.loads(step2_chunk_bytes))  # [item 4b]
+        else:
+            survivors_full = load_survivors_with_metadata(args.seeds_file)
         seeds = [s['seed'] for s in survivors_full]
         survivor_metadata = {s['seed']: s for s in survivors_full}
         logger.info(f"Loaded {len(seeds)} seeds")
@@ -719,6 +753,11 @@ Example:
             from utils.step2_config import ROW_KEY, row_record
             for r in results:
                 r.setdefault('metadata', {})[ROW_KEY] = row_record(step2_delivery)
+        # [item 4b] and the chunk bytes and pin it was scored from (own key)
+        if step2_binding is not None:
+            from utils.step2_config import BINDING_KEY, binding_record
+            for r in results:
+                r['metadata'][BINDING_KEY] = binding_record(step2_binding)
         
     except Exception as e:
         error_msg = f"Scoring failed: {e}"

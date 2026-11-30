@@ -1,0 +1,4 @@
+#!/bin/bash
+# run "$@" with a private tmpfs over /dev/shm (user+mount namespace), as the calling uid
+U=$(id -u); G=$(id -g)
+exec unshare -rm --propagation private bash -c 'mount -t tmpfs tmpfs /dev/shm && exec unshare --user --map-user='"$U"' --map-group='"$G"' "$@"' _ "$@"

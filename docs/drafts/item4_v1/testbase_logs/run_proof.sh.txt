@@ -1,0 +1,52 @@
+#!/bin/bash
+# testbase proof: fresh clones of 4135951, NO STEP2_TEST_BASE, suites one at a time, private /dev/shm.
+W=/mnt/scratch/tfm_worktrees/sub/20261129-102245-s12j_testbase
+B=/mnt/scratch/tmp_testbase
+J=$B/bin/shmjail
+L=$B/logs
+source ~/venvs/torch/bin/activate
+unset STEP2_TEST_BASE
+export CUDA_VISIBLE_DEVICES="" TMPDIR=$B/tmp PYTHONDONTWRITEBYTECODE=1
+ls -la /dev/shm/prng > $L/host_shm_before.txt 2>&1
+mk() {  # mk <clone dir> [item4b]
+  rm -rf "$1"
+  git clone -q ~/distributed_prng_analysis "$1" && git -C "$1" checkout -q 4135951 || exit 9
+  cp $W/tests/test_item4_step2_reach.py $W/tests/test_step2_worker_c2.py "$1/tests/"
+  if [ "$2" = item4b ]; then
+    S=~/tfm_worktrees/_land_item4b_v1
+    (cd $S && cp --parents full_scoring_worker.py generate_step3_scoring_jobs.py \
+       meta_prediction_optimizer_anti_overfit.py run_step3_full_scoring.sh utils/step2_config.py \
+       tests/test_item4b_input_binding.py "$1/")
+  fi
+  git -C "$1" rev-parse HEAD > "$L/$(basename $1)_head.txt"; git -C "$1" status --porcelain >> "$L/$(basename $1)_head.txt"
+}
+run() {  # run <tag> <dir> <limit> cmd...
+  tag=$1; d=$2; lim=$3; shift 3
+  echo "=== $tag START $(date +%T)" >> $L/summary.txt
+  s=$(date +%s)
+  (cd "$d" && timeout "$lim" "$J" "$@") > "$L/$tag.txt" 2>&1
+  rc=$?
+  echo "=== $tag rc=$rc $(( $(date +%s) - s ))s" >> $L/summary.txt
+  rm -rf "$d/catboost_info" "$d/.pytest_cache"
+}
+: > $L/summary.txt
+for v in plain item4b; do
+  C=$B/clone_$v; [ $v = plain ] && C=$B/clone
+  mk "$C" $( [ $v = item4b ] && echo item4b )
+  run ${v}_c2     "$C" 1200 python3 -B -u tests/test_step2_worker_c2.py
+  run ${v}_c1     "$C" 1200 python3 -B -u tests/test_step2_launcher_c1.py
+  run ${v}_reach  "$C" 3000 python3 -B -u tests/test_item4_step2_reach.py
+done
+# refusals: a baseline that already holds item 4 (main 4135951) must be refused, both suites
+C=$B/clone
+STEP2_TEST_BASE=4135951 run refuse_c2_env "$C" 300 python3 -B -u tests/test_step2_worker_c2.py
+STEP2_TEST_BASE=nosuchref run refuse_c2_badref "$C" 300 python3 -B -u tests/test_step2_worker_c2.py
+run refuse_reach_arg "$C" 600 python3 -B -u tests/test_item4_step2_reach.py --baseline-rev 4135951 --skip-c1c2
+STEP2_TEST_BASE=4135951 run refuse_reach_env "$C" 600 python3 -B -u tests/test_item4_step2_reach.py --skip-c1c2
+# control: the OLD c2 (as on main) in the same clone, no STEP2_TEST_BASE -> the HEAD-red failure
+git -C "$C" show 4135951:tests/test_step2_worker_c2.py > $B/tmp/c2_old.py
+cp $B/tmp/c2_old.py "$C/tests/test_step2_worker_c2_oldcopy.py"
+run control_old_c2 "$C" 1200 python3 -B -u tests/test_step2_worker_c2_oldcopy.py
+rm -f "$C/tests/test_step2_worker_c2_oldcopy.py"
+ls -la /dev/shm/prng > $L/host_shm_after.txt 2>&1
+echo "=== ALL DONE $(date +%T)" >> $L/summary.txt

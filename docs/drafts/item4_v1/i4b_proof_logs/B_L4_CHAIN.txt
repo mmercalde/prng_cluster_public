@@ -1,0 +1,17 @@
+START B_watcher_safety 10:46:58
+DONE B_watcher_safety rc=0 10:47:00 :: COMPLETION SENTINEL: PASS
+START B_1b_step6_nn_refusal 10:47:00
+DONE B_1b_step6_nn_refusal rc=0 10:48:40 :: COMPLETION SENTINEL: PASS (8/8 gates, 9/9 mutants killed)
+START B_why_report_auto 10:48:40
+DONE B_why_report_auto rc=0 10:56:22 :: COMPLETION SENTINEL: PASS (23/23 gates, 0 skipped, 21/21 mutants killed)
+START B_bench_switch_mutants 10:56:22
+DONE B_bench_switch_mutants rc=0 10:57:32 :: 21/21 ok (clean pass + mutants killed)
+START B_ch14_wave2_mutants 10:57:32
+DONE B_ch14_wave2_mutants rc=0 10:58:56 :: 36/36 killed in 83.7s (jobs=2)
+START B_grading_link 10:58:56
+DONE B_grading_link rc=2 10:58:56 :: 
+START B_e2e_vote_ordering 10:58:56
+DONE B_e2e_vote_ordering rc=0 11:01:32 :: [ord] gates 6/6 pass, mutants 3/3 killed, 151.5s, peak RSS {'self': 626.3, 'largest_child': 626.3} MiB
+START B_e2e_step3_selftest 11:01:32
+DONE B_e2e_step3_selftest rc=0 11:05:43 :: 18/18 gates passed; total 245.2s; dir /mnt/scratch/tfm_worktrees/_proof/i4b_B_4135951_L4/data/e2e_step3_selftest_20261129_110133
+CHAIN_DONE

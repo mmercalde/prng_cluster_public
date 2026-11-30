@@ -1,0 +1,17 @@
+START A_step5_old_vmap_guard 10:46:59
+DONE A_step5_old_vmap_guard rc=0 10:51:51 :: 33 passed in 291.06s (0:04:51)
+START A_window_anchor_b2 10:51:51
+DONE A_window_anchor_b2 rc=0 10:54:16 :: COMPLETION SENTINEL: PASS
+START A_e2e_vote_harness 10:54:16
+DONE A_e2e_vote_harness rc=0 10:58:16 :: [selftest] gates 15/15 pass, mutants 17/17 killed, 237.6s, peak RSS {'self': 629.5, 'largest_child': 629.5} MiB
+START A_benching_switch 10:58:16
+DONE A_benching_switch rc=0 10:58:44 :: 30 passed in 27.11s
+START A_ch14_wave1_mutants 10:58:44
+DONE A_ch14_wave1_mutants rc=0 11:07:19 :: 25/25 killed in 514.8s (jobs=4)
+START A_registry 11:07:19
+DONE A_registry rc=0 11:07:25 :: 14 passed, 4 warnings in 5.56s
+START A_ll7_signed_attribution 11:07:25
+DONE A_ll7_signed_attribution rc=0 11:22:13 :: LL-7 self-test: 16/16 gates, 10/10 mutants killed, 885.7 s, RSS 609 MB (largest child 609 MB) -> PASS
+START A_step2_worker_c2 11:22:13
+DONE A_step2_worker_c2 rc=0 11:22:13 :: RESULT: PASS
+CHAIN_DONE

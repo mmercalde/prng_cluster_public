@@ -1,0 +1,41 @@
+#!/bin/bash
+# Item 4b: run the suites that touch the changed files, one at a time, each inside a private
+# /dev/shm (user+mount namespace; shmjail). data/ output is moved out at the end by the lead.
+W=/mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b
+OUT=/mnt/scratch/tmp_item4b/suites
+J=/mnt/scratch/tmp_item4b/bin/shmjail
+cd "$W" || exit 9
+source ~/venvs/torch/bin/activate
+export CUDA_VISIBLE_DEVICES="" TMPDIR=/mnt/scratch/tmp_item4b/tmp PYTHONDONTWRITEBYTECODE=1
+TS=$(date +%Y%m%d_%H%M%S)
+run() {
+  name=$1; lim=$2; shift 2
+  echo "=== $name START $(date +%T)" >> "$OUT/summary.txt"
+  start=$(date +%s)
+  timeout "$lim" "$J" "$@" > "$OUT/$name.txt" 2>&1
+  rc=$?
+  echo "=== $name rc=$rc $(( $(date +%s) - start ))s" >> "$OUT/summary.txt"
+  rm -rf catboost_info .pytest_cache
+}
+mkdir -p data/vmap_guard data/bench_switch data/ch14/w2/pytest_tmp data/flag_bind
+run item4b      1800 python3 -B -u tests/test_item4b_input_binding.py
+run reach       2400 python3 -B -u tests/test_item4_step2_reach.py
+run c1          1200 python3 -B -u tests/test_step2_launcher_c1.py
+run c2          1200 python3 -B -u tests/test_step2_worker_c2.py
+run vmap_guard  1200 python3 -B -m pytest -q tests/test_step5_old_vmap_guard.py --basetemp=data/vmap_guard/pt -p no:cacheprovider
+run prng_enc    1200 python3 -B -u tests/test_prng_encoding.py
+run ll_fs       2400 python3 -B -u tests/test_ll_feature_settings.py --out data/ll_fs_$TS
+run benching    2400 python3 -B -m pytest -q tests/test_benching_switch.py --basetemp=data/bench_switch/pt -p no:cacheprovider
+run ch14_w1     2400 python3 -B -m pytest -q tests/test_ch14_diag_wave1.py --basetemp=data/ch14/pytest_tmp -p no:cacheprovider
+run ch14_w2     2400 python3 -B -m pytest -q tests/test_ch14_diag_wave2.py --basetemp=data/ch14/w2/pytest_tmp/wave2 -p no:cacheprovider
+run ch14_land   2400 python3 -B -u tests/test_ch14_diag_land_defaults.py --out data/ch14_land/defaults_$TS
+run flag_bind   2400 python3 -B -m pytest -q tests/test_flag_model_binding.py --basetemp=data/flag_bind/pt -p no:cacheprovider
+run ll6         2400 python3 -B -u tests/test_ll6_inference_bundle.py --out data/ll6_selftest_$TS
+run ll8         2400 python3 -B -u tests/test_ll8_attribution_cycle.py --out data/ll78_build/ll8_$TS
+run registry    1200 python3 -B tests/test_registry_ll_register.py
+run why_runner  2400 python3 -B -u tests/test_why_report_runner.py --out data/w1_build/t_$TS
+run vote        2400 python3 -B -u tests/test_e2e_vote_harness.py
+run selfplay_nn 2400 python3 -B -u tests/test_selfplay_nn.py all
+run e2e_step3   2400 python3 -B scripts/diagnostics/e2e_step3_selftest.py
+run e2e_wf      4800 python3 -B scripts/diagnostics/e2e_walk_forward_selftest.py
+echo "=== ALL DONE $(date +%T)" >> "$OUT/summary.txt"

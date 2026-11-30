@@ -1,0 +1,40 @@
+VERIFICATION test_step2_launcher_c1 START
+  run_scorer_meta_optimizer.sh sha256 021a2e34126b7dd87e3ae97e414d253ff1eb3ff5aa91d3163f1835b888d15f5a
+  utils/step2_input_check.py sha256 05c7f121aa77d6372431bfdbbf8d464aaf0f6d46011eaae19f2a75f15f40930e
+  fixture generation copied from /home/michael/skipsw_run_thr3030/.s172_accumulator/generations/gen-20261122T223747461976Z-step1_java_lcg_2147483648--227fd16986e2d1193c43d5919758a7106f2095b639cb74ba94509d4b51353db9
+[PASS] K-GOOD: rc 0; alias intact; finalizer alias check OK; collect(5); config = trial 4; stubbed code-push scp calls 3 (no NPZ)
+[PASS] K-REGULAR-FILE: rc 3; STEP2 INPUT REFUSED: bidirectional_survivors_binary.npz is a regular file, not the finalizer's symlink. Step 2 does not convert or accept an unbound N
+[PASS] K-MISSING: rc 3; STEP2 INPUT REFUSED: bidirectional_survivors_binary.npz does not exist. Step 2 does not convert; publish the generation with the finalizer (Step 1).
+[PASS] K-WRONG-LINK: rc 3; STEP2 INPUT REFUSED: bidirectional_survivors_binary.npz links to '.s172_accumulator/generations/gen-20261122T223747461976Z-step1_java_lcg_2147483648--
+[PASS] K-TAMPERED-NPZ: rc 3; STEP2 INPUT REFUSED: .s172_accumulator/generations/gen-20261122T223747461976Z-step1_java_lcg_2147483648--227fd16986e2d1193c43d5919758a7106f2095b639cb7
+[PASS] K-TAMPERED-SIDE: rc 3; STEP2 INPUT REFUSED: generation validation failed: generation gen-20261122T223747461976Z-step1_java_lcg_2147483648--227fd16986e2d1193c43d5919758a7106f
+[PASS] K-STALE-RAMDISK: rc 3; STEP2 INPUT REFUSED: copy /mnt/scratch/tmp_testbase/clone/logs/test_step2_launcher_c1/stale_ramdisk/ramdisk/step2/bidirectional_survivors_binary.npz h
+[PASS] K-PARTIAL: rc 4; 2 of 5 trials not collected (first: [3, 4]); 3 < minimum 5; Step 2 collection incomplete; optimal_scorer_config.json NOT written.
+[PASS] K-ALL-NEGINF: rc 4; no collected trial has a finite value; Step 2 collection incomplete; optimal_scorer_config.json NOT written.
+[PASS] K-FOREIGN: rc 4; 1 of 5 trials not collected (first: [2]); 4 < minimum 5; 1 results not from this study (trial ids [2])
+[PASS] K-DUPLICATE: rc 4; 1 duplicate results (trial ids [1]); Step 2 collection incomplete; optimal_scorer_config.json NOT written.
+[PASS] K-BAD-TRIALS: 'abc' rc 2; '0' rc 2; 'abc --min-collected 1' rc 2; nothing preloaded
+[PASS] K-OLD-CONFIG: rc 4; 2 of 5 trials not collected (first: [3, 4]); 3 < minimum 5; Step 2 collection incomplete; optimal_scorer_config.json NOT written.
+[PASS] K-MIN-COLLECTED: rc 0 at 3/5 with --min-collected 3; config = trial 2; shortfall warned
+[PASS] K-MIN-COLL-BAD: '6' rc 2; '0' rc 2; 'x' rc 2; nothing preloaded
+[PASS] K-STEP2-OFF-FILES: off: 46 files, no pin; pin: the same + optimal_scorer_config.pin.json; config format identical
+[PASS] K-STEP2-MODE-BAD: 'on' rc 2; nothing preloaded
+[PASS] K-LEGACY: rc 0; 5 jobs, each with --use-legacy-scoring, study args and sample_size 10
+[KILLED] MS1 converter call reinstated (by k_good) AssertionError: the legacy converter ran
+[KILLED] MS2 input check skipped (by k_tampered_npz) AssertionError: preload ran before the refusal
+[KILLED] MS3 ramdisk copy check dropped (by k_stale_ramdisk) AssertionError: rc 0 != 3; stderr tail: ['[I 2026-11-29 10:25:37,936] A new study created in RDB with name: scorer_meta_opt_1795976736']
+[KILLED] MS4 collection gate removed (by k_partial) AssertionError: rc 0 != 4; stderr tail: ['[I 2026-11-29 10:25:41,147] A new study created in RDB with name: scorer_meta_opt_1795976740']
+[KILLED] MS5 collect_scorer_results(1) restored (by k_good) AssertionError: collect calls: ['collect_scorer_results 1']
+[KILLED] MS6 study binding removed (by k_foreign) AssertionError: rc 0 != 4; stderr tail: ['[I 2026-11-29 10:25:47,585] A new study created in RDB with name: scorer_meta_opt_1795976746']
+[KILLED] MS7 finite-value check removed (by k_all_neginf) AssertionError: rc 0 != 4; stderr tail: ['[I 2026-11-29 10:25:51,064] A new study created in RDB with name: scorer_meta_opt_1795976750']
+[KILLED] MS8 TRIALS validation removed (by k_bad_trials) AssertionError: something ran before the TRIALS check
+[KILLED] MS9 --min-collected ignored (all TRIALS required) (by k_min_collected) AssertionError: rc 4 != 0; stderr tail: ['[I 2026-11-29 10:25:55,175] A new study created in RDB with name: scorer_meta_opt_1795976754', 'ERROR: 2 of 5 trials not collected (fi
+[KILLED] MS10 --min-collected upper bound removed (by k_min_coll_bad) AssertionError: rc 4 != 2; stderr tail: ['[I 2026-11-29 10:25:58,533] A new study created in RDB with name: scorer_meta_opt_1795976757', 'ERROR: 0 of 5 trials not collected (fi
+[KILLED] MS11 pin written with the switch off (by k_step2_off_files) AssertionError: a pin was written with the switch off
+[KILLED] MS12 Step 2 switch default flipped to pin (by k_step2_off_files) AssertionError: a pin was written with the switch off
+[KILLED] MS13 --step2-config-mode not validated (by k_step2_mode_bad) AssertionError: rc 0 != 2; stderr tail: ['[I 2026-11-29 10:26:08,650] A new study created in RDB with name: scorer_meta_opt_1795976767']
+[KILLED] MS14 backslash before --legacy-scoring dropped (the 435a46b bug, N4) (by k_legacy) AssertionError: rc 127 != 0; stderr tail: ['[I 2026-11-29 10:26:11,864] A new study created in RDB with name: scorer_meta_opt_1795976770', 'run_scorer_meta_optimizer.sh: line 1
+
+18/18 cases PASS; 14/14 mutants KILLED
+RESULT: PASS
+VERIFICATION test_step2_launcher_c1 COMPLETE

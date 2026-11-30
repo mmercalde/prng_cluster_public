@@ -29,6 +29,12 @@
 #                         worker builds its feature scorer with the seven settings; the label
 #                         keeps default settings. Runs with on should also set Step 6
 #                         schema_check fail until W2 lands (plan item 4, section 4).
+#                         [item 4b] on also binds each job to its chunk sha256 and
+#                         the pin digest: a node whose chunk transfer fails gets no jobs
+#                         (its jobs go to the nodes that took the chunks, localhost
+#                         included; item 4b fix 1), the worker refuses other bytes, and
+#                         the aggregate refuses a missing, stale or foreign result before
+#                         it is written.
 #
 # ============================================================================
 
@@ -223,6 +229,9 @@ echo "Phase 2: Distributing chunk files to remote nodes..."
 echo "------------------------------------------------------------"
 echo "  (Static files preloaded via ramdisk - skipping SCP)"
 
+# [item 4b fix 1] on only: nodes that took the chunk files (dispatch and pull go only to these)
+STEP2_GOOD_NODES=""
+STEP2_DOWN_NODES=""
 for NODE in $REMOTE_NODES; do
     echo "  → $NODE"
     
@@ -232,11 +241,45 @@ for NODE in $REMOTE_NODES; do
     
     # Copy only chunk files (static files via ramdisk)
     echo "    Copying chunk files..."
-    scp -q scoring_chunks/*.json ${REMOTE_USER}@${NODE}:${REMOTE_BASE}/scoring_chunks/ 2>/dev/null || true
-    
+    if [[ "$STEP2_APPLY" == "on" ]]; then
+        # [item 4b] on: a failed chunk transfer stops dispatch to that node only (fix 1): it
+        # is left out of the dispatch config, so its jobs go to the nodes that took the chunks.
+        # A stale chunk at its path is never scored; the worker also refuses bytes that do not
+        # match the job's --chunk-sha256 on every node, the reroute targets included.
+        if ! scp -q scoring_chunks/*.json ${REMOTE_USER}@${NODE}:${REMOTE_BASE}/scoring_chunks/; then
+            echo "WARNING: [item 4b] chunk transfer to $NODE failed (--step2-apply on); no jobs go to $NODE"
+            STEP2_DOWN_NODES="$STEP2_DOWN_NODES $NODE"
+            continue
+        fi
+        STEP2_GOOD_NODES="$STEP2_GOOD_NODES $NODE"
+    else
+        scp -q scoring_chunks/*.json ${REMOTE_USER}@${NODE}:${REMOTE_BASE}/scoring_chunks/ 2>/dev/null || true
+    fi
+
     echo "    ✓ Chunks distributed to $NODE"
 done
 echo "✓ Chunk distribution complete"
+
+# [item 4b fix 1] on: the coordinator gets distributed_config.json less the nodes whose
+# transfer failed. Off: distributed_config.json as before, nothing written.
+STEP2_DISPATCH_CONFIG="step3_dispatch_nodes.json"
+if [[ "$STEP2_APPLY" == "on" ]]; then
+    STEP2_GOOD_NODES="$STEP2_GOOD_NODES" STEP2_DOWN_NODES="$STEP2_DOWN_NODES" \
+        "$PYTHON_LOCAL" - "$STEP2_DISPATCH_CONFIG" << 'DISPATCH_EOF'
+import json, os, sys
+good = os.environ["STEP2_GOOD_NODES"].split()
+down = os.environ["STEP2_DOWN_NODES"].split()
+with open("distributed_config.json") as f:
+    cfg = json.load(f)
+cfg["nodes"] = [n for n in cfg["nodes"]
+                if n["hostname"] == "localhost" or (n["hostname"] in good and n["hostname"] not in down)]
+cfg["step2_dispatch"] = {"source": "distributed_config.json", "excluded_nodes": down,
+                         "reason": "chunk transfer failed (--step2-apply on, item 4b fix 1)"}
+with open(sys.argv[1], "w") as f:
+    json.dump(cfg, f, indent=2)
+print(f"  [item 4b] dispatch nodes: {[n['hostname'] for n in cfg['nodes']]}; left out: {down}")
+DISPATCH_EOF
+fi
 
 # ============================================================================
 # Phase 3: Execute Distributed Jobs (UPDATED: uses scripts_coordinator.py)
@@ -246,7 +289,11 @@ echo "Phase 3: Executing distributed jobs..."
 echo "------------------------------------------------------------"
 
 # UPDATED: Use scripts_coordinator.py instead of coordinator.py
-"$PYTHON_LOCAL" scripts_coordinator.py --jobs-file scoring_jobs.json --config distributed_config.json
+if [[ "$STEP2_APPLY" == "on" ]]; then
+    "$PYTHON_LOCAL" scripts_coordinator.py --jobs-file scoring_jobs.json --config "$STEP2_DISPATCH_CONFIG"
+else
+    "$PYTHON_LOCAL" scripts_coordinator.py --jobs-file scoring_jobs.json --config distributed_config.json
+fi
 
 echo "✓ Job execution complete"
 
@@ -268,7 +315,12 @@ fi
 echo "  Latest run: $LATEST_RUN"
 RUN_NAME=$(basename "$LATEST_RUN")
 
-for NODE in $REMOTE_NODES; do
+# [item 4b fix 1] on: pull only from the nodes that were sent jobs. Off: every remote node.
+PULL_NODES="$REMOTE_NODES"
+if [[ "$STEP2_APPLY" == "on" ]]; then
+    PULL_NODES="$STEP2_GOOD_NODES"
+fi
+for NODE in $PULL_NODES; do
     echo "  ← $NODE"
     
     # Create local run directory if not exists
@@ -295,7 +347,7 @@ echo "Phase 5: Aggregating results..."
 echo "------------------------------------------------------------"
 
 # Aggregation script (Python inline for portability)
-TRAIN_HISTORY="$TRAIN_HISTORY" "$PYTHON_LOCAL" << 'AGGREGATE_EOF'
+TRAIN_HISTORY="$TRAIN_HISTORY" STEP2_APPLY="$STEP2_APPLY" "$PYTHON_LOCAL" << 'AGGREGATE_EOF'
 import json
 import sys
 import os
@@ -340,6 +392,21 @@ if manifest_path.exists():
     print(f"  Jobs completed: {manifest.get('jobs_completed', '?')}")
     if manifest.get('jobs_failed', 0) > 0:
         print(f"  ⚠️  Jobs failed: {manifest.get('jobs_failed')}")
+
+# [item 4b] step2_apply on: refuse a partial, stale or other generation's aggregate before
+# anything is written (utils/step2_config.check_aggregate). Off: STEP2_APPLY is "off", nothing runs.
+_step2_summary = None
+if os.environ.get("STEP2_APPLY") == "on":
+    from utils.step2_config import Step2ConfigError, check_aggregate
+    try:
+        with open("scoring_jobs.json") as f:
+            _step2_jobs = json.load(f)
+        _step2_summary = check_aggregate(_step2_jobs, results_dir)
+    except (Step2ConfigError, OSError, ValueError, KeyError, TypeError) as e:
+        print(f"ERROR: [item 4b] Step 3 aggregate refused (--step2-apply on): {e}")
+        sys.exit(1)
+    print(f"  [item 4b] {_step2_summary['jobs']} results bound to their chunks and pin "
+          f"{_step2_summary['pin_digest']}")
 
 # ============================================================================
 # Compute Global Features (once for all survivors)
@@ -429,6 +496,20 @@ all_survivors.sort(key=lambda x: x.get('score', 0), reverse=True)
 # Save aggregated results
 with open(output_file, 'w') as f:
     json.dump(all_survivors, f, indent=2)
+
+# [item 4b] on: the aggregate's record of its pin digest, config identity and chunks
+if _step2_summary is not None:
+    import hashlib
+    from utils.step2_config import AGGREGATE_SIDECAR_SUFFIX
+    _cs = sorted({str(((s.get('metadata') or {}).get('step2') or {}).get('config_sha256'))
+                  for s in all_survivors})
+    _step2_summary["config_sha256"] = _cs[0] if len(_cs) == 1 else _cs
+    _step2_summary["aggregate_file"] = str(output_file)
+    _step2_summary["aggregate_sha256"] = hashlib.sha256(output_file.read_bytes()).hexdigest()
+    _side = output_file.with_name(output_file.stem + AGGREGATE_SIDECAR_SUFFIX)
+    with open(_side, 'w') as f:
+        json.dump(_step2_summary, f, indent=2, sort_keys=True)
+    print(f"  [item 4b] binding record: {_side}")
 
 print("")
 print("=" * 60)

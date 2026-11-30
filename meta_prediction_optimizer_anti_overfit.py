@@ -3299,18 +3299,24 @@ def _item4_step2_check(config_path, survivors_path):
     """[item 4] step2_apply on: load the Step 2 pin and require every scored row to carry
     metadata.step2.config_sha256 equal to it. Returns the data_context record; on any
     refusal prints the reason and exits 1 before any fitting (utils/step2_config.py)."""
-    from utils.step2_config import (Step2ConfigError, check_scored_rows, iter_rows,
-                                    load_pinned)
+    from utils.step2_config import (Step2ConfigError, check_row_bindings, check_scored_rows,
+                                    iter_rows, load_pinned)
     try:
         pinned = load_pinned(config_path)
         n = check_scored_rows(iter_rows(survivors_path), pinned.config_sha256)
+        # [item 4b B2] the rows must name this pin's digest, not only its config bytes (N1)
+        bound = check_row_bindings(iter_rows(survivors_path), pinned.digest)
     except (Step2ConfigError, OSError, ValueError) as e:
         print(f"ERROR: [item 4] Step 2 config refused (--step2-apply on): {e}",
               file=sys.stderr, flush=True)
         sys.exit(1)
     print(f"[item 4] step2_apply on: {n} rows scored under Step 2 config "
-          f"{pinned.config_sha256} (pin digest {pinned.digest})", flush=True)
-    return pinned.step5_record()
+          f"{pinned.config_sha256} (pin digest {pinned.digest}; rows bound to it from "
+          f"{bound['chunks']} chunks)", flush=True)
+    rec = pinned.step5_record()
+    rec["rows_pin_digest"] = pinned.digest          # [item 4b] checked on every row
+    rec["rows_bound_chunks"] = bound["chunks"]
+    return rec
 
 
 def main():

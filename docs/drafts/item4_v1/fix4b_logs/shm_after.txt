@@ -1,0 +1,15 @@
+/dev/shm/prng:
+total 0
+drwxrwxr-x 3 michael michael  60 2026-11-28 19:49:01.199450933 -0800 .
+drwxrwxrwt 3 root    root     60 2026-11-29 07:29:32.601488350 -0800 ..
+drwxrwxr-x 2 michael michael 140 2026-11-29 04:43:52.213014807 -0800 step3
+
+/dev/shm/prng/step3:
+total 24
+drwxrwxr-x 2 michael michael   140 2026-11-29 04:43:52.213014807 -0800 .
+drwxrwxr-x 3 michael michael    60 2026-11-28 19:49:01.199450933 -0800 ..
+-rw-rw-r-- 1 michael michael 11458 2026-11-29 04:43:52.205014829 -0800 bidirectional_survivors_binary.npz
+-rw-rw-r-- 1 michael michael   582 2026-11-29 04:43:52.212014810 -0800 holdout_history.json
+-rw-rw-r-- 1 michael michael   283 2026-11-29 04:43:52.209014818 -0800 optimal_scorer_config.json
+-rw-rw-r-- 1 michael michael     0 2026-11-29 04:43:52.213014807 -0800 .ready
+-rw-rw-r-- 1 michael michael  3926 2026-11-29 04:43:52.211014812 -0800 train_history.json

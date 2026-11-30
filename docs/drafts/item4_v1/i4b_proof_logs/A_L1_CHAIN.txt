@@ -1,0 +1,19 @@
+START A_selfplay_nn 10:46:59
+DONE A_selfplay_nn rc=0 11:19:54 :: RESULT gates 46 passed, 0 failed, 0 skipped of 46 (skipped: none); mutants 59 killed, 0 not killed, 0 skipped of 59; wall 1975s; summary /mnt/scratch/tfm_worktrees/_proof/i4b_A_4135951_L1/data/selfplay_nn_v2_tests/run_20261129_104659/summary.json
+START A_step1_screen 11:19:54
+DONE A_step1_screen rc=0 11:22:03 :: COMPLETION SENTINEL: PASS
+START A_ll8_attribution_cycle 11:22:03
+DONE A_ll8_attribution_cycle rc=0 11:40:14 :: LL-8 self-test: 30/30 gates, 23/23 mutants killed, 1089.1 s, RSS 611 MB (largest child 620 MB) -> PASS
+START A_why_report_flags 11:40:14
+DONE A_why_report_flags rc=0 11:40:18 :: 32 passed, 4 warnings in 2.71s
+START A_ch14_diag_wave1 11:40:18
+DONE A_ch14_diag_wave1 rc=0 11:49:23 :: 37 passed, 14 warnings in 542.64s (0:09:02)
+START A_switch_check 11:49:23
+DONE A_switch_check rc=0 11:49:26 :: 20 passed in 2.14s
+START A_ll_feature_settings 11:49:26
+DONE A_ll_feature_settings rc=0 11:51:21 :: 51/51 gates pass; mutants killed 15/15; wall 114.1 s; parent RSS 469.0 MB, child max 408.8 MB
+START A_step2_launcher_c1 11:51:21
+DONE A_step2_launcher_c1 rc=0 11:52:52 :: RESULT: PASS
+START A_item4b_input_binding 11:52:52
+DONE A_item4b_input_binding rc=1 12:00:20 :: SUMMARY gates 33/34 mutants 30/30 in 446 s
+CHAIN_DONE

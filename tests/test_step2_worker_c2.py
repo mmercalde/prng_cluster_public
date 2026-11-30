@@ -8,8 +8,10 @@ CPU only: no GPU (torch/cupy imports are blocked, CUDA/HIP devices hidden), no r
 network, no main-tree write. Temporary files go under <root>/logs/test_step2_worker_c2/
 (ignored), removed and recreated each run.
 
-The changed worker is compared with HEAD's own worker, loaded from `git show
-HEAD:scorer_trial_worker.py` beside it as a separate module.
+The changed worker is compared with the baseline's worker, loaded from `git show
+BASE:scorer_trial_worker.py` beside it as a separate module. BASE is STEP2_TEST_BASE if set,
+else 435a46b (main before item 4); the suite refuses a BASE that already holds the item-4
+code. "HEAD" in the gate names and messages below means that baseline.
 
 GATES
   G-F5-SMALL        rows <= sample_size (rows == sample_size and rows < sample_size): run_trial
@@ -71,14 +73,45 @@ OWNER_COMMENT = ("# kept on the owner word 2026-11-22; unused by the v4.3 object
 HIST_HEADING = ("HISTORICAL v4.2 (S107, superseded by TB ruling; retained on the owner word")
 
 
+# [testbase 2026-11-29] The baseline is a fixed commit: 435a46b, main just before item 4
+# (4135951) landed this fix. The old default, merge-base HEAD main, became 4135951 itself once
+# item 4 was on main, so G-F5-HEAD-RED compared the fix with itself and went red.
+DEFAULT_BASE = "435a46b"
+# Item-4 code the baseline must NOT hold (else the suite would test the fix against itself):
+BASE_MUST_LACK = (
+    ("scorer_trial_worker.py", "# Ch3 audit F5 / N1: was unassigned here"),       # the F5 fix (M1)
+    ("scorer_trial_worker.py", "allow_fallback=False, return_format='array'"),    # the F14 fix (M2)
+)
+BASE_MUST_LACK_FILES = ("utils/step2_config.py",)                                # new in item 4
+
+
 def base_ref():
-    """The reviewed baseline: STEP2_TEST_BASE, else the merge-base of HEAD and main. Not HEAD:
-    once this work is committed to the branch (WIP snapshot 8b18486, 2026-11-23) HEAD already
-    holds the changes, and a HEAD comparison would test the code against itself."""
-    ref = os.environ.get("STEP2_TEST_BASE")
-    if not ref:
-        ref = subprocess.check_output(["git", "-C", ROOT, "merge-base", "HEAD", "main"], text=True).strip()
-    return ref
+    """The reviewed baseline: STEP2_TEST_BASE if set, else DEFAULT_BASE (435a46b). Not HEAD and
+    not merge-base HEAD main: once the fix is on main, both already hold it, and the comparison
+    would test the code against itself. Refuses (SystemExit, rc 1) if the ref does not resolve or if it
+    already holds the item-4 code."""
+    ref = os.environ.get("STEP2_TEST_BASE") or DEFAULT_BASE
+    src = "STEP2_TEST_BASE" if os.environ.get("STEP2_TEST_BASE") else "default"
+    r = subprocess.run(["git", "-C", ROOT, "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}"],
+                       capture_output=True, text=True)
+    if r.returncode != 0:
+        raise SystemExit(f"REFUSED: baseline {ref!r} ({src}) is not a commit in {ROOT}; set "
+                         f"STEP2_TEST_BASE to a commit before item 4 (default {DEFAULT_BASE})")
+    full = r.stdout.strip()
+    held = []
+    for rel in BASE_MUST_LACK_FILES:
+        if subprocess.run(["git", "-C", ROOT, "cat-file", "-e", f"{full}:{rel}"],
+                          capture_output=True).returncode == 0:
+            held.append(f"{rel} exists")
+    for rel, marker in BASE_MUST_LACK:
+        txt = subprocess.check_output(["git", "-C", ROOT, "show", f"{full}:{rel}"], text=True)
+        if marker in txt:
+            held.append(f"{rel} holds {marker!r}")
+    if held:
+        raise SystemExit(f"REFUSED: baseline {ref} ({src}, {full[:12]}) already holds the item-4 "
+                         f"code ({'; '.join(held)}), so it cannot stand for the code before the "
+                         f"fix. Use a commit before item 4 (default {DEFAULT_BASE}).")
+    return full
 
 
 BASE_REF = base_ref()
@@ -400,7 +433,7 @@ def main():
     import hashlib
     print("VERIFICATION test_step2_worker_c2 START", flush=True)
     print(f"  scorer_trial_worker.py sha256 {hashlib.sha256(SRC.encode()).hexdigest()}")
-    print(f"  base {BASE_REF} (STEP2_TEST_BASE or merge-base HEAD main)")
+    print(f"  base {BASE_REF} (STEP2_TEST_BASE, else {DEFAULT_BASE}; checked: lacks the item-4 code)")
     print(f"  {BASE_REF[:7]}:scorer_trial_worker.py sha256 {hashlib.sha256(HEAD_SRC.encode()).hexdigest()}")
     passed = 0
     for name, fn in GATES:

@@ -1,0 +1,15 @@
+START B_chapter1_p0 10:46:59
+DONE B_chapter1_p0 rc=0 10:47:31 :: SENTINEL : PASS
+START B_ll6_inference_bundle 10:47:32
+DONE B_ll6_inference_bundle rc=0 10:57:01 :: 14/14 gates pass; mutants killed 13/13; wall 567.8 s; RSS self 582 MB, largest child 608 MB
+START B_why_report_runner 10:57:01
+DONE B_why_report_runner rc=0 11:13:26 :: COMPLETION SENTINEL: PASS (35/35 gates, 11/11 mutants killed)
+START B_g2_grade_scope_fix 11:13:26
+DONE B_g2_grade_scope_fix rc=0 11:13:33 :: 23 passed in 6.73s
+START B_ch14_diag_land_defaults 11:13:33
+DONE B_ch14_diag_land_defaults rc=0 12:22:14 :: 87/87 gates pass; mutants killed 9/9; wall 4120.0 s; child peak RSS 624.1 MB
+START B_grading_link_mutants 12:22:14
+DONE B_grading_link_mutants rc=2 12:22:14 :: 
+START B_item4_step2_reach 12:22:14
+DONE B_item4_step2_reach rc=0 12:26:44 :: 80/80 gates pass; 269 s; results /mnt/scratch/tfm_worktrees/_proof/i4b_B_4135951_L0/logs/test_item4_step2_reach/run/results.json
+START B_e2e_walk_forward_selftest 12:26:44

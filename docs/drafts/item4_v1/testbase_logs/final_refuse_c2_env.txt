@@ -1,0 +1,1 @@
+REFUSED: baseline 4135951 (STEP2_TEST_BASE, 4135951527ba) already holds the item-4 code (utils/step2_config.py exists; scorer_trial_worker.py holds '# Ch3 audit F5 / N1: was unassigned here'; scorer_trial_worker.py holds "allow_fallback=False, return_format='array'"), so it cannot stand for the code before the fix. Use a commit before item 4 (default 435a46b).

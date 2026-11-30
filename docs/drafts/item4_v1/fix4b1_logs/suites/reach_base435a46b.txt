@@ -1,0 +1,133 @@
+[fix 2] /dev/shm/prng before: absent
+[PASS] P0.baseline_is_pre_item4 baseline 435a46b: generator has no --step2-apply/--scorer-config-json, no utils/step2_config.py
+[PASS] P1.fixture_config_is_11_nondefault_values item4_step2_config_nondefault.json.txt: moduli 7,97,997
+[PASS] G1.gen_off_identical (no flag) jobs sha 0c31e2750f3d, 2 chunks byte-identical
+[PASS] G1.gen_off_identical (--step2-apply off) jobs sha 0c31e2750f3d, 2 chunks byte-identical
+[PASS] G1.shell_off_identical jobs sha 058451b6927f, 2 chunks byte-identical
+[PASS] G0.preload_redirected (baseline shell) _ramdisk/prng/step3: ['.ready', 'bidirectional_survivors_binary.npz', 'holdout_history.json', 'optimal_scorer_config.json', 'train_history.json']
+[PASS] G0.preload_redirected (new shell) _ramdisk/prng/step3: ['.ready', 'bidirectional_survivors_binary.npz', 'holdout_history.json', 'optimal_scorer_config.json', 'train_history.json']
+[PASS] G0.shm_unchanged_after_first_shells /dev/shm/prng: absent, names/sizes/mtimes unchanged
+[PASS] G1.worker_off_identical 40 rows byte-identical (metadata.timestamp removed: wall clock)
+[PASS] G1.step5_off_identical data_context (timestamp, file_path removed) and feature_schema equal; fingerprint c3fbc160
+[PASS] G1.step5_off_log_identical stdout 20 lines, stderr 34 lines, equal with digits masked
+[PASS] G2.gen_on_delivers 2 jobs, each with one --scorer-config-json = 7 keys + config_sha256 cd782b43e235
+[PASS] G2.shell_on_delivers 2 jobs, each with one --scorer-config-json = 7 keys + config_sha256 cd782b43e235
+[PASS] G2.worker_on_uses_settings 40 rows: residue features [7, 97, 997]; temporal_stability_* differ on 19 rows
+[PASS] G2.rows_stamped 40 on rows carry metadata.step2 = {config_sha256 cd782b43e235, applied true}; off rows carry none
+[PASS] G3.label_unchanged 40 rows: holdout_quality/features/hits equal to off; 40 nonzero; label moduli [8, 125, 1000]
+[PASS] G1.worker_off_identical_fallback batch forced to raise 3x; 20 rows byte-identical (metadata.timestamp removed: wall clock)
+[PASS] G2.worker_on_uses_settings_fallback 20 rows: residue features [7, 97, 997]; temporal_stability_* differ on 11 rows
+[PASS] G2.rows_stamped_fallback 20 on rows carry metadata.step2 = {config_sha256 cd782b43e235, applied true}; off rows carry none
+[PASS] G3.label_unchanged_fallback 20 rows: holdout_quality/features/hits equal to off; 20 nonzero; label moduli [8, 125, 1000]
+[PASS] G4.transport_bytes generator job: args list and the 239-byte delivery identical after the job-file heredoc
+[PASS] G4.transport_worker_parses worker argparse rc 0; parsed value == the delivered string; []
+[PASS] MUTANT RM_transport_reencode killed KILLED: generator job: args list and the 239-byte delivery CHANGED after the job-file heredoc
+[PASS] G5.positive_control (good pin accepted) rc 0: ['============================================================']
+[PASS] G5.gen_refuses no_pin rc 1; output written: no; want 'pin': ERROR: Step 2 config refused (--step2-apply on): Step 2 pin optimal_scorer_config.pin.json is missing
+[PASS] G5.gen_refuses no_config rc 1; output written: no; want 'config': ERROR: Step 2 config refused (--step2-apply on): Step 2 config optimal_scorer_config.json is missing
+[PASS] G5.gen_refuses pin_edited rc 1; output written: no; want 'digest': ERROR: Step 2 config refused (--step2-apply on): optimal_scorer_config.pin.json: digest does not match its contents (edited?)
+[PASS] G5.gen_refuses pin_wrong_config_sha rc 1; output written: no; want 'config_sha256': ERROR: Step 2 config refused (--step2-apply on): optimal_scorer_config.json bytes do not match the pin's config_sha256 (a different or edited config)
+[PASS] G5.gen_refuses config_edited_after_pin rc 1; output written: no; want 'config_sha256': ERROR: Step 2 config refused (--step2-apply on): optimal_scorer_config.json bytes do not match the pin's config_sha256 (a different or edited config)
+[PASS] G5.gen_refuses pin_other_npz rc 1; output written: no; want 'npz': ERROR: Step 2 config refused (--step2-apply on): the pin was made from survivor NPZ c67a3556d456a3386f68372ae38b2a8bf4e4e0eaf612acf8349385107d8dd58a, but this run reads bidirectional_survivors_binary.npz = 00991883d2b51c
+[PASS] G5.gen_refuses config_missing_key rc 1; output written: no; want 'missing': ERROR: Step 2 config refused (--step2-apply on): params do not match the declared search space: missing ['temporal_num_windows'], extra []
+[PASS] G5.gen_refuses value_not_a_number rc 1; output written: no; want 'temporal_window_size': ERROR: Step 2 config refused (--step2-apply on): temporal_window_size='abc': expected an int
+[PASS] G5.gen_refuses bad_mode rc 2: ["generate_step3_scoring_jobs.py: error: argument --step2-apply: invalid choice: 'bogus' (choose from 'off', 'on')"]
+[PASS] G5.worker_positive_control (good delivery accepted) rc 0
+[PASS] G5.worker_refuses equal_moduli rc 1; output written: no; want 'distinct': {"status": "error", "error": "Step 2 delivery refused: residue moduli must be distinct, got [7, 7, 997]", "hostname": "zeus-ubuntu-vm"}
+[PASS] G5.worker_refuses missing_key rc 1; output written: no; want 'max_offset': {"status": "error", "error": "Step 2 delivery refused: --scorer-config-json keys must be exactly ['config_sha256', 'max_offset', 'min_confidence_threshold', 'residue_mod_1', 'residue_mod_2', 'residue_mod_3', 'temporal_nu
+[PASS] G5.worker_refuses extra_key rc 1; output written: no; want 'keys': {"status": "error", "error": "Step 2 delivery refused: --scorer-config-json keys must be exactly ['config_sha256', 'max_offset', 'min_confidence_threshold', 'residue_mod_1', 'residue_mod_2', 'residue_mod_3', 'temporal_nu
+[PASS] G5.worker_refuses not_json rc 1; output written: no; want 'json': {"status": "error", "error": "Step 2 delivery refused: --scorer-config-json is not valid JSON: Expecting property name enclosed in double quotes: line 1 column 2 (char 1)", "hostname": "zeus-ubuntu-vm"}
+[PASS] G5.worker_refuses nan_threshold rc 1; output written: no; want 'min_confidence_threshold': {"status": "error", "error": "Step 2 delivery refused: min_confidence_threshold=nan: expected a finite number", "hostname": "zeus-ubuntu-vm"}
+[PASS] G6.step5_records data_context.step2: config_sha256 cd782b43e235, pin_digest e6b39b9ef23a, 11 params; rest of data_context = off run
+[PASS] G5.step5_refuses rows_unstamped rc 1; model dir/study absent; want 'not from step 2 config': ERROR: [item 4] Step 2 config refused (--step2-apply on): 40 of 40 scored rows are not from Step 2 config cd782b43e235... (first: seed 971477687, metadata.step2.config_sha256 None); refusing to train on mixed or unstampe
+[PASS] G5.step5_refuses rows_mixed rc 1; model dir/study absent; want 'more than one step 2 config identity': ERROR: [item 4] Step 5 refused the scored rows (--step2-apply on): the rows carry more than one Step 2 config identity ('ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff' at seed 971477687, 'cd782b43e235c
+[PASS] G5.step5_refuses rows_other_config rc 1; model dir/study absent; want 'not from step 2 config': ERROR: [item 4] Step 2 config refused (--step2-apply on): 40 of 40 scored rows are not from Step 2 config cd782b43e235... (first: seed 971477687, metadata.step2.config_sha256 'ffffffffffffffffffffffffffffffffffffffffffff
+[PASS] G5.step5_refuses rows_half_stamped rc 1; model dir/study absent; want 'mix stamped': ERROR: [item 4] Step 5 refused the scored rows (--step2-apply on): the rows mix stamped (metadata.step2) and unstamped rows (first unstamped: seed 202128586; first stamped: seed 971477687); refusing to train on mixed row
+[PASS] G5.step5_refuses no_pin rc 1; model dir/study absent; want 'pin': ERROR: [item 4] Step 2 config refused (--step2-apply on): Step 2 pin /mnt/scratch/tfm_worktrees/sub/20261129-090324-s12i_item4bfix1/logs/test_item4_step2_reach/run/s5_nopin_cfg/optimal_scorer_config.pin.json is missing
+[PASS] G5.step5_off_refuses stamped_one_config rc 1; model dir/study absent; want 'pass --step2-apply on': ERROR: [item 4] Step 5 refused the scored rows (--step2-apply off): all 40 rows carry metadata.step2 (config_sha256 'cd782b43e235cabee200e39321034f888c6e9c91dd5f5764f6f6ae6b22999e23', applied True, first at seed 97147768
+[PASS] G5.step5_off_refuses stamped_one_config_flag rc 1; model dir/study absent; want 'pass --step2-apply on': ERROR: [item 4] Step 5 refused the scored rows (--step2-apply off): all 40 rows carry metadata.step2 (config_sha256 'cd782b43e235cabee200e39321034f888c6e9c91dd5f5764f6f6ae6b22999e23', applied True, first at seed 97147768
+[PASS] G5.step5_off_refuses two_configs rc 1; model dir/study absent; want 'more than one step 2 config identity': ERROR: [item 4] Step 5 refused the scored rows (--step2-apply off): the rows carry more than one Step 2 config identity ('ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff' at seed 971477687, 'cd782b43e235
+[PASS] G5.step5_off_refuses half_stamped rc 1; model dir/study absent; want 'mix stamped': ERROR: [item 4] Step 5 refused the scored rows (--step2-apply off): the rows mix stamped (metadata.step2) and unstamped rows (first unstamped: seed 202128586; first stamped: seed 971477687); refusing to train on mixed ro
+[LL-1 schema-check] 40 of 40 rows lack sidecar features (would be zero-filled); most missing: [('residue_1000_coherence', 40), ('residue_1000_kl_divergence', 40), ('residue_1000_match_rate', 40), ('residue_125_coherence', 40), ('residue_125_kl_divergence', 40)]
+[PASS] G7.step6_schema_check_fail_refuses_renamed item-4 on rows: fail mode refuses; matching rows accepted: [LL-1 schema-check] 40 of 40 rows lack sidecar features (would be zero-filled); most missing: [('residue_1000_coherence', 40), ('residue_1000_kl_divergence', 40), ('residue_1000_match_rate', 40), ('re
+[LL-1 schema-check] 40 of 40 rows lack sidecar features (would be zero-filled); most missing: [('residue_1000_coherence', 40), ('residue_1000_kl_divergence', 40), ('residue_1000_match_rate', 40), ('residue_125_coherence', 40), ('residue_125_kl_divergence', 40)]
+[PASS] MUTANT CFG_schema_check_warn killed KILLED: warn accepts the renamed rows (gate red)
+[PASS] MUTANT RM_off_applies killed KILLED: calls=1: rows differ (seed 971477687); feature-name diff ['residue_1000_coherence', 'residue_1000_kl_divergence', 'residue_1000_match_rate', 'residue_125_coherence', 'residue_125_kl_divergence', 'residue_125_match_rate']
+[PASS] MUTANT RM_preload_hostwide killed KILLED: shell rc 0; stand-in CHANGED: ['+step3/.ready', '+step3/bidirectional_survivors_binary.npz', '+step3/holdout_history.json', '+step3/optimal_scorer_config.json', '+step3/train_history.json', "~step3 ('0o40775', 4096, 1795975653401162739)->('0o40775', 4096, 1795975653480161103)"]
+[PASS] MUTANT RM_shm_mtime_only killed KILLED: stand-in CHANGED: ["~x.npz ('0o100664', 3, 1795975653771155076)->('0o100664', 3, 1795975654771155076)"]
+[PASS] MUTANT CM_gen_off_leaks killed KILLED: 1 site(s); jobs file missing: a=True b=False
+[PASS] MUTANT CM_shell_off_leaks killed KILLED: 5 site(s); scoring_jobs.json differs (058451b6927f vs 4ff6b6a7b0d0)
+[PASS] MUTANT CM_step5_off_checks killed KILLED: 1 site(s); rc 1, no sidecar
+[PASS] MUTANT CM_gen_drops_arg killed KILLED: 1 site(s); delivers: full_scoring_0000: --scorer-config-json appears 0 times | uses: rows missing: on=0 off=0
+[PASS] MUTANT CM_shell_drops_flag killed KILLED: 1 site(s); full_scoring_0000: --scorer-config-json appears 0 times
+[PASS] MUTANT CM_worker_ignores_config killed KILLED: 1 site(s); seed 971477687: residue moduli in features [8, 125, 1000] != [7, 97, 997]
+[PASS] MUTANT CM_worker_no_stamp killed KILLED: 1 site(s); 20 on rows without metadata.step2={'config_sha256': 'cd782b43e235cabee200e39321034f888c6e9c91dd5f5764f6f6ae6b22999e23', 'applied': True}; 0 off rows stamped
+[PASS] MUTANT CM_label_uses_applied killed KILLED: 1 site(s); seed 971477687: holdout_quality differs (on 0.020000001043081285 vs off 0.13378828104779303)
+[PASS] MUTANT CM_label_uses_applied_fallback killed KILLED: 1 site(s); seed 971477687: holdout_quality differs (on 0.020000001043081285 vs off 0.13378828104779303)
+[PASS] MUTANT CM_no_npz_check killed KILLED: 1 site(s); case pin_other_npz: rc 0; output written: YES; want 'npz': hunk files to remote nodes
+  2. Run: python3 coordinator.py --jobs-file scoring_jobs.json
+  3. Aggregate results from full_scoring_results/
+============================================================
+[PASS] MUTANT CM_no_config_sha_check killed KILLED: 1 site(s); case pin_wrong_config_sha: rc 0; output written: YES; want 'config_sha256': hunk files to remote nodes
+  2. Run: python3 coordinator.py --jobs-file scoring_jobs.json
+  3. Aggregate results from full_scoring_results/
+============================================================
+[PASS] MUTANT CM_no_digest_check killed KILLED: 1 site(s); case pin_edited: rc 0; output written: YES; want 'digest': hunk files to remote nodes
+  2. Run: python3 coordinator.py --jobs-file scoring_jobs.json
+  3. Aggregate results from full_scoring_results/
+============================================================
+[PASS] MUTANT CM_no_key_check killed KILLED: 1 site(s); case config_missing_key: rc 1; output written: no; want 'missing': /test_item4_step2_reach/run/trees/m_CM_no_key_check/ref_config_missing_key/utils/step2_config.py", line 204, in check_params
+    _check_value(name, params[name], spec)
+KeyError: 'temporal_num_windows'
+[PASS] MUTANT CM_no_distinct_check killed KILLED: 1 site(s); rc 1; output written: no; want 'distinct': {"status": "error", "error": "Step 2 chunk refused: --chunk-sha256 missing or malformed (None); an on job must name the chunk bytes it was generated with", "hostname": "zeus-ubuntu-vm"}
+[PASS] MUTANT CM_worker_no_parse_check killed KILLED: 1 site(s); rc 1; output written: no; want 'max_offset': {"status": "error", "error": "Step 2 chunk refused: --chunk-sha256 missing or malformed (None); an on job must name the chunk bytes it was generated with", "hostname": "zeus-ubuntu-vm"}
+[PASS] MUTANT CM_step5_no_row_check killed KILLED: 1 site(s); rc 0; model dir/study CREATED; want 'not from step 2 config': c3fbc160
+2026-11-29 10:08:13,737 - __main__ - INFO -   Schema hash: 5053411ab741ba18
+2026-11-29 10:08:13,737 - __main__ - INFO - ======================================================================
+[PASS] MUTANT CM_s5_no_stamp_scan killed KILLED: 1 site(s); off: rc 0; model dir/study CREATED; want 'pass --step2-apply on': c3fbc160
+2026-11-29 10:08:19,814 - __main__ - INFO -   Schema hash: 5053411ab741ba18
+2026-11-29 10:08:19,814 - __main__ - INFO - ======================================================================
+[PASS] MUTANT CM_s5_off_accepts_stamped killed KILLED: 1 site(s); off: rc 0; model dir/study CREATED; want 'pass --step2-apply on': c3fbc160
+2026-11-29 10:08:25,537 - __main__ - INFO -   Schema hash: 5053411ab741ba18
+2026-11-29 10:08:25,537 - __main__ - INFO - ======================================================================
+[PASS] MUTANT CM_s5_no_two_config_check killed KILLED: 1 site(s); off: rc 0; model dir/study CREATED; want 'more than one step 2 config identity': c3fbc160
+2026-11-29 10:08:31,261 - __main__ - INFO -   Schema hash: 5053411ab741ba18
+2026-11-29 10:08:31,261 - __main__ - INFO - ====================================================================== 
+[PASS] MUTANT CM_s5_no_mix_check killed KILLED: 1 site(s); off: rc 1; model dir/study absent; want 'mix stamped': ERROR: [item 4] Step 5 refused the scored rows (--step2-apply off): all 40 rows carry metadata.step2 (config_sha256 'cd782b43e235cabee200e39321034f888c6e9c91dd5f5764f6f6ae6b22999e23', applied True, first at seed 97147768 | on:
+[PASS] MUTANT CM_s5_off_prints killed KILLED: 1 site(s); stdout differs at line 0 (20 vs 21 lines): '⚡ Mode: Single Model (lightgbm)' vs "[item N] rows scanned {'rows': N, 'stamped': N, 'unstamped': N}"
+[PASS] MUTANT CM_step5_no_record killed KILLED: 1 site(s); data_context.step2 absent
+[PASS] G9.c1_suite rc 0; VERIFICATION test_step2_launcher_c1 COMPLETE
+[PASS] G9.c2_suite rc 0; VERIFICATION test_step2_worker_c2 COMPLETE
+[PASS] Z.worktree_unchanged git status --porcelain same before and after
+[PASS] Z.shm_unchanged /dev/shm/prng: absent, names/sizes/mtimes unchanged
+
+MUTANT TABLE
+  RM_transport_reencode        KILLED    -> G4.transport_bytes
+  CFG_schema_check_warn        KILLED    -> G7.step6_schema_check_fail_refuses_renamed
+  RM_off_applies               KILLED    -> G1.worker_off_identical
+  RM_preload_hostwide          KILLED    -> Z.shm_unchanged
+  RM_shm_mtime_only            KILLED    -> Z.shm_unchanged
+  CM_gen_off_leaks             KILLED    -> G1.gen_off_identical
+  CM_shell_off_leaks           KILLED    -> G1.shell_off_identical
+  CM_step5_off_checks          KILLED    -> G1.step5_off_identical
+  CM_gen_drops_arg             KILLED    -> G2.gen_on_delivers + G2.worker_on_uses_settings
+  CM_shell_drops_flag          KILLED    -> G2.shell_on_delivers
+  CM_worker_ignores_config     KILLED    -> G2.worker_on_uses_settings
+  CM_worker_no_stamp           KILLED    -> G2.rows_stamped
+  CM_label_uses_applied        KILLED    -> G3.label_unchanged
+  CM_label_uses_applied_fallback KILLED    -> G3.label_unchanged_fallback
+  CM_no_npz_check              KILLED    -> G5.gen_refuses pin_other_npz
+  CM_no_config_sha_check       KILLED    -> G5.gen_refuses pin_wrong_config_sha
+  CM_no_digest_check           KILLED    -> G5.gen_refuses pin_edited
+  CM_no_key_check              KILLED    -> G5.gen_refuses config_missing_key
+  CM_no_distinct_check         KILLED    -> G5.worker_refuses equal_moduli
+  CM_worker_no_parse_check     KILLED    -> G5.worker_refuses missing_key
+  CM_step5_no_row_check        KILLED    -> G5.step5_refuses rows_other_config
+  CM_s5_no_stamp_scan          KILLED    -> G5.step5_off_refuses stamped_one_config
+  CM_s5_off_accepts_stamped    KILLED    -> G5.step5_off_refuses stamped_one_config
+  CM_s5_no_two_config_check    KILLED    -> G5.step5_off_refuses two_configs + G5.step5_refuses rows_mixed
+  CM_s5_no_mix_check           KILLED    -> G5.step5_off_refuses half_stamped + G5.step5_refuses rows_half_stamped
+  CM_s5_off_prints             KILLED    -> G1.step5_off_log_identical
+  CM_step5_no_record           KILLED    -> G6.step5_records
+
+80/80 gates pass; 231 s; results /mnt/scratch/tfm_worktrees/sub/20261129-090324-s12i_item4bfix1/logs/test_item4_step2_reach/run/results.json

@@ -1,0 +1,574 @@
+{
+ "R1_dup_flaky": {
+  "on": {
+   "rc": 0,
+   "coord_config_hosts": [
+    "localhost",
+    "stubnode"
+   ],
+   "excluded": [
+    "flaky"
+   ],
+   "assign": {
+    "localhost": [
+     "full_scoring_0000"
+    ],
+    "stubnode": [
+     "full_scoring_0001"
+    ]
+   },
+   "runs": [
+    [
+     "full_scoring_0000",
+     "localhost",
+     0,
+     false
+    ],
+    [
+     "full_scoring_0001",
+     "stubnode",
+     0,
+     false
+    ]
+   ],
+   "pull_hosts": [
+    "stubnode",
+    "flaky"
+   ],
+   "item4b_lines": [
+    "WARNING: [item 4b] chunk transfer to flaky failed (--step2-apply on); no jobs go to flaky",
+    "    \u2713 Chunks distributed to stubnode",
+    "    \u2713 Chunks distributed to flaky",
+    "  [item 4b] dispatch nodes: ['localhost', 'stubnode']; left out: ['flaky']",
+    "    (no results from stubnode)",
+    "    (no results from flaky)",
+    "  [item 4b] 2 results bound to their chunks and pin a97c00d9f0394b377779b819196d6eb5bcdf56827005e4efb2c2155b80c04b95",
+    "  [item 4b] binding record: survivors_with_scores.step2_binding.json"
+   ],
+   "rows_files": [
+    "chunk_0000.json",
+    "chunk_0001.json"
+   ],
+   "agg_rows": 40,
+   "side_pin_is_B": true
+  },
+  "off_new": {
+   "rc": 0,
+   "coord_config_hosts": [
+    "localhost",
+    "flaky",
+    "stubnode",
+    "flaky"
+   ],
+   "excluded": null,
+   "assign": {
+    "localhost": [
+     "full_scoring_0000"
+    ],
+    "flaky": [
+     "full_scoring_0001"
+    ],
+    "stubnode": []
+   },
+   "runs": [
+    [
+     "full_scoring_0000",
+     "localhost",
+     0,
+     false
+    ],
+    [
+     "full_scoring_0001",
+     "flaky",
+     0,
+     false
+    ]
+   ],
+   "pull_hosts": [
+    "flaky",
+    "stubnode",
+    "flaky"
+   ],
+   "item4b_lines": [
+    "    \u2713 Chunks distributed to flaky",
+    "    \u2713 Chunks distributed to stubnode",
+    "    \u2713 Chunks distributed to flaky",
+    "    (no results from flaky)",
+    "    (no results from stubnode)",
+    "    (no results from flaky)"
+   ],
+   "rows_files": [
+    "chunk_0000.json",
+    "chunk_0001.json"
+   ],
+   "agg_rows": 40,
+   "side_pin_is_B": false
+  },
+  "equal_vs_4135951": {
+   "rc": [
+    0,
+    0
+   ],
+   "stdout": true,
+   "stderr": true,
+   "calls": true,
+   "coord_log": true,
+   "rows": true,
+   "agg": true,
+   "no_dispatch_file": true
+  }
+ },
+ "R2_all_down": {
+  "on": {
+   "rc": 0,
+   "coord_config_hosts": [
+    "localhost"
+   ],
+   "excluded": [
+    "downa",
+    "downb"
+   ],
+   "assign": {
+    "localhost": [
+     "full_scoring_0000",
+     "full_scoring_0001"
+    ]
+   },
+   "runs": [
+    [
+     "full_scoring_0000",
+     "localhost",
+     0,
+     false
+    ],
+    [
+     "full_scoring_0001",
+     "localhost",
+     0,
+     false
+    ]
+   ],
+   "pull_hosts": [],
+   "item4b_lines": [
+    "WARNING: [item 4b] chunk transfer to downa failed (--step2-apply on); no jobs go to downa",
+    "WARNING: [item 4b] chunk transfer to downb failed (--step2-apply on); no jobs go to downb",
+    "  [item 4b] dispatch nodes: ['localhost']; left out: ['downa', 'downb']",
+    "  [item 4b] 2 results bound to their chunks and pin a97c00d9f0394b377779b819196d6eb5bcdf56827005e4efb2c2155b80c04b95",
+    "  [item 4b] binding record: survivors_with_scores.step2_binding.json"
+   ],
+   "rows_files": [
+    "chunk_0000.json",
+    "chunk_0001.json"
+   ],
+   "agg_rows": 40,
+   "side_pin_is_B": true
+  },
+  "off_new": {
+   "rc": 0,
+   "coord_config_hosts": [
+    "localhost",
+    "downa",
+    "downb"
+   ],
+   "excluded": null,
+   "assign": {
+    "localhost": [
+     "full_scoring_0000"
+    ],
+    "downa": [
+     "full_scoring_0001"
+    ],
+    "downb": []
+   },
+   "runs": [
+    [
+     "full_scoring_0000",
+     "localhost",
+     0,
+     false
+    ],
+    [
+     "full_scoring_0001",
+     "downa",
+     1,
+     false
+    ],
+    [
+     "full_scoring_0001",
+     "localhost",
+     0,
+     true
+    ]
+   ],
+   "pull_hosts": [
+    "downa",
+    "downb"
+   ],
+   "item4b_lines": [
+    "    \u2713 Chunks distributed to downa",
+    "    \u2713 Chunks distributed to downb",
+    "    (no results from downa)",
+    "    (no results from downb)"
+   ],
+   "rows_files": [
+    "chunk_0000.json",
+    "chunk_0001.json"
+   ],
+   "agg_rows": 40,
+   "side_pin_is_B": false
+  },
+  "equal_vs_4135951": {
+   "rc": [
+    0,
+    0
+   ],
+   "stdout": true,
+   "stderr": true,
+   "calls": true,
+   "coord_log": true,
+   "rows": true,
+   "agg": true,
+   "no_dispatch_file": true
+  }
+ },
+ "R3_localhost_twice": {
+  "on": {
+   "rc": 0,
+   "coord_config_hosts": [
+    "localhost",
+    "stubnode",
+    "localhost"
+   ],
+   "excluded": [],
+   "assign": {
+    "localhost": [
+     "full_scoring_0000"
+    ],
+    "stubnode": [
+     "full_scoring_0001"
+    ]
+   },
+   "runs": [
+    [
+     "full_scoring_0000",
+     "localhost",
+     0,
+     false
+    ],
+    [
+     "full_scoring_0001",
+     "stubnode",
+     0,
+     false
+    ]
+   ],
+   "pull_hosts": [
+    "stubnode"
+   ],
+   "item4b_lines": [
+    "    \u2713 Chunks distributed to stubnode",
+    "  [item 4b] dispatch nodes: ['localhost', 'stubnode', 'localhost']; left out: []",
+    "    (no results from stubnode)",
+    "  [item 4b] 2 results bound to their chunks and pin a97c00d9f0394b377779b819196d6eb5bcdf56827005e4efb2c2155b80c04b95",
+    "  [item 4b] binding record: survivors_with_scores.step2_binding.json"
+   ],
+   "rows_files": [
+    "chunk_0000.json",
+    "chunk_0001.json"
+   ],
+   "agg_rows": 40,
+   "side_pin_is_B": true
+  },
+  "off_new": {
+   "rc": 0,
+   "coord_config_hosts": [
+    "localhost",
+    "stubnode",
+    "localhost"
+   ],
+   "excluded": null,
+   "assign": {
+    "localhost": [
+     "full_scoring_0000"
+    ],
+    "stubnode": [
+     "full_scoring_0001"
+    ]
+   },
+   "runs": [
+    [
+     "full_scoring_0000",
+     "localhost",
+     0,
+     false
+    ],
+    [
+     "full_scoring_0001",
+     "stubnode",
+     0,
+     false
+    ]
+   ],
+   "pull_hosts": [
+    "stubnode"
+   ],
+   "item4b_lines": [
+    "    \u2713 Chunks distributed to stubnode",
+    "    (no results from stubnode)"
+   ],
+   "rows_files": [
+    "chunk_0000.json",
+    "chunk_0001.json"
+   ],
+   "agg_rows": 40,
+   "side_pin_is_B": false
+  },
+  "equal_vs_4135951": {
+   "rc": [
+    0,
+    0
+   ],
+   "stdout": true,
+   "stderr": true,
+   "calls": true,
+   "coord_log": true,
+   "rows": true,
+   "agg": true,
+   "no_dispatch_file": true
+  }
+ },
+ "R4_scp_ok_ssh_fail": {
+  "on": {
+   "rc": 0,
+   "coord_config_hosts": [
+    "localhost",
+    "sshfail",
+    "stubnode"
+   ],
+   "excluded": [],
+   "assign": {
+    "localhost": [
+     "full_scoring_0000"
+    ],
+    "sshfail": [
+     "full_scoring_0001"
+    ],
+    "stubnode": []
+   },
+   "runs": [
+    [
+     "full_scoring_0000",
+     "localhost",
+     0,
+     false
+    ],
+    [
+     "full_scoring_0001",
+     "sshfail",
+     0,
+     false
+    ]
+   ],
+   "pull_hosts": [
+    "sshfail",
+    "stubnode"
+   ],
+   "item4b_lines": [
+    "    \u2713 Chunks distributed to sshfail",
+    "    \u2713 Chunks distributed to stubnode",
+    "  [item 4b] dispatch nodes: ['localhost', 'sshfail', 'stubnode']; left out: []",
+    "    (no results from sshfail)",
+    "    (no results from stubnode)",
+    "  [item 4b] 2 results bound to their chunks and pin a97c00d9f0394b377779b819196d6eb5bcdf56827005e4efb2c2155b80c04b95",
+    "  [item 4b] binding record: survivors_with_scores.step2_binding.json"
+   ],
+   "rows_files": [
+    "chunk_0000.json",
+    "chunk_0001.json"
+   ],
+   "agg_rows": 40,
+   "side_pin_is_B": true
+  }
+ },
+ "R5_dup_good": {
+  "on": {
+   "rc": 0,
+   "coord_config_hosts": [
+    "localhost",
+    "stubnode",
+    "stubnode"
+   ],
+   "excluded": [],
+   "assign": {
+    "localhost": [
+     "full_scoring_0000"
+    ],
+    "stubnode": [
+     "full_scoring_0001"
+    ]
+   },
+   "runs": [
+    [
+     "full_scoring_0000",
+     "localhost",
+     0,
+     false
+    ],
+    [
+     "full_scoring_0001",
+     "stubnode",
+     0,
+     false
+    ]
+   ],
+   "pull_hosts": [
+    "stubnode",
+    "stubnode"
+   ],
+   "item4b_lines": [
+    "    \u2713 Chunks distributed to stubnode",
+    "    \u2713 Chunks distributed to stubnode",
+    "  [item 4b] dispatch nodes: ['localhost', 'stubnode', 'stubnode']; left out: []",
+    "    (no results from stubnode)",
+    "    (no results from stubnode)",
+    "  [item 4b] 2 results bound to their chunks and pin a97c00d9f0394b377779b819196d6eb5bcdf56827005e4efb2c2155b80c04b95",
+    "  [item 4b] binding record: survivors_with_scores.step2_binding.json"
+   ],
+   "rows_files": [
+    "chunk_0000.json",
+    "chunk_0001.json"
+   ],
+   "agg_rows": 40,
+   "side_pin_is_B": true
+  },
+  "off_new": {
+   "rc": 0,
+   "coord_config_hosts": [
+    "localhost",
+    "stubnode",
+    "stubnode"
+   ],
+   "excluded": null,
+   "assign": {
+    "localhost": [
+     "full_scoring_0000"
+    ],
+    "stubnode": [
+     "full_scoring_0001"
+    ]
+   },
+   "runs": [
+    [
+     "full_scoring_0000",
+     "localhost",
+     0,
+     false
+    ],
+    [
+     "full_scoring_0001",
+     "stubnode",
+     0,
+     false
+    ]
+   ],
+   "pull_hosts": [
+    "stubnode",
+    "stubnode"
+   ],
+   "item4b_lines": [
+    "    \u2713 Chunks distributed to stubnode",
+    "    \u2713 Chunks distributed to stubnode",
+    "    (no results from stubnode)",
+    "    (no results from stubnode)"
+   ],
+   "rows_files": [
+    "chunk_0000.json",
+    "chunk_0001.json"
+   ],
+   "agg_rows": 40,
+   "side_pin_is_B": false
+  },
+  "equal_vs_4135951": {
+   "rc": [
+    0,
+    0
+   ],
+   "stdout": true,
+   "stderr": true,
+   "calls": true,
+   "coord_log": true,
+   "rows": true,
+   "agg": true,
+   "no_dispatch_file": true
+  }
+ },
+ "M1_dead_clause": {
+  "ref_on": {
+   "G1.down_node_run_completes": true,
+   "G1.down_node_gets_no_jobs": true,
+   "G1.rerouted_jobs_verified": true
+  },
+  "mutant_gates": {
+   "G1.down_node_run_completes": true,
+   "G1.down_node_gets_no_jobs": true,
+   "G1.rerouted_jobs_verified": true,
+   "G1.reroute_target_stale_refused": true
+  },
+  "survived": true
+ },
+ "M1_on_R1": {
+  "rc": 0,
+  "coord_config_hosts": [
+   "localhost",
+   "flaky",
+   "stubnode",
+   "flaky"
+  ],
+  "excluded": [
+   "flaky"
+  ],
+  "assign": {
+   "localhost": [
+    "full_scoring_0000"
+   ],
+   "flaky": [
+    "full_scoring_0001"
+   ],
+   "stubnode": []
+  },
+  "runs": [
+   [
+    "full_scoring_0000",
+    "localhost",
+    0,
+    false
+   ],
+   [
+    "full_scoring_0001",
+    "flaky",
+    0,
+    false
+   ]
+  ],
+  "pull_hosts": [
+   "stubnode",
+   "flaky"
+  ],
+  "item4b_lines": [
+   "WARNING: [item 4b] chunk transfer to flaky failed (--step2-apply on); no jobs go to flaky",
+   "    \u2713 Chunks distributed to stubnode",
+   "    \u2713 Chunks distributed to flaky",
+   "  [item 4b] dispatch nodes: ['localhost', 'flaky', 'stubnode', 'flaky']; left out: ['flaky']",
+   "    (no results from stubnode)",
+   "    (no results from flaky)",
+   "  [item 4b] 2 results bound to their chunks and pin a97c00d9f0394b377779b819196d6eb5bcdf56827005e4efb2c2155b80c04b95",
+   "  [item 4b] binding record: survivors_with_scores.step2_binding.json"
+  ],
+  "rows_files": [
+   "chunk_0000.json",
+   "chunk_0001.json"
+  ],
+  "agg_rows": 40,
+  "side_pin_is_B": true
+ }
+}

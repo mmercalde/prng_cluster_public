@@ -1,0 +1,7 @@
+# dev_down.py fixed (2026-11-29T09:12:58-08:00); shell = worktree fix
+PASS G1.transfer_fail_drops_node | rc 1; dispatched True; --config step3_dispatch_nodes.json; nodes ['localhost']; excluded ['stubnode']
+PASS G1.down_node_run_completes | rc 0; survivors written True; sidecar jobs 2 pin cae4e1778304; ['  [item 4b] 2 results bound to their chunks and pin cae4e17783043d5204c1034ebec286b66ebcccf7af8ba3867b9466b6123c5dc5', '  [item 4b] binding record: survivors_with_scores.step2_binding.json']
+PASS G1.down_node_gets_no_jobs | --config step3_dispatch_nodes.json; nodes ['localhost', 'stubnode']; excluded ['downnode']; assign {'localhost': ['full_scoring_0000'], 'stubnode': ['full_scoring_0001']}; downnode runs 0; pulls from downnode 0
+PASS G1.rerouted_jobs_verified | full_scoring_0000@['localhost']: bound True, rows 20 stamped True, rc [0]; full_scoring_0001@['stubnode']: bound True, rows 20 stamped True, rc [0]; stubnode read ['<R>/stubroot/stubnode/scoring_chunks/chunk_0001.json']
+PASS G1.reroute_target_stale_refused | stubnode (generation A bytes, scp 'ok') runs [('full_scoring_0001', 1, True)]; localhost retries [('full_scoring_0001', 0)]; shell rc 0; rows equal the fresh-bytes run True
+PASS G0.down_node_off_unchanged | rc 0/0 (vs 4135951); stdout+stderr equal True; ssh/scp calls equal True (8); coordinator argv+config+assign+runs equal True; result rows equal True; aggregate equal True; downnode assigned + localhost retry (today) True; no dispatch config/sidecar True

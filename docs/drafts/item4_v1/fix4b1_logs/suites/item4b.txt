@@ -1,0 +1,65 @@
+[PASS] P0.baseline_is_pre_item4 435a46b: ['generate_step3_scoring_jobs.py', 'full_scoring_worker.py', 'run_step3_full_scoring.sh'] carry no --step2-apply
+[PASS] P1.pins_equal_config_other_digest config_sha256 cd782b43e235 both; digests 442f9fee6b54 / cae4e1778304
+[PASS] G0.gen_off_identical rc 0/0; jobs equal True; 2 chunks equal True; stdout equal True
+[PASS] G0.worker_off_identical rc new [0, 0] base [0, 0]; 40 rows equal True
+[PASS] G0.aggregate_off_identical rc 0/0; output equal True; stdout equal True; sidecar False
+[PASS] G0.shell_off_identical rc 0/0; stdout + jobs + chunks equal True
+[PASS] G1.gen_binds 2 jobs bound: chunk sha256 = file bytes, pin digest cae4e1778304
+[PASS] P.fixture remote chunk_0000 = A's bytes; A and B chunk 0: same seeds (20), other bytes; config sha A == B: True; pin digest A != B: True
+[PASS] G1.stale_chunk_worker_refuses B jobs on A's bytes: (job, rc, wrote rows, 'chunk refused') [('full_scoring_0000', 1, False, True), ('full_scoring_0001', 1, False, True)]
+[PASS] G1.aggregate_refuses_missing_all rc 1; survivors written False; ['ERROR: [item 4b] Step 3 aggregate refused (--step2-apply on): full_scoring_0000: result full_scoring_results/full_scoring_results_test/chunk_0000.json missing (the worker refused or failed); refusing a partial aggregate']
+[PASS] G1.aggregate_refuses_stale_results rc 1; survivors written False; ["ERROR: [item 4b] Step 3 aggregate refused (--step2-apply on): full_scoring_0000: row seed 1177076705 carries metadata.step2_binding {'pin_digest': '442f9fee6b540325223f53d7dc85592c39450b030ccadd16a7b17cf2e094e10d', 'chunk_sha256': '1e61824d12e8595a9f0bb37fc89129c847b
+[PASS] G1.step5_refuses_stale_aggregate rc 1; keyword 'pin digest' found; wrote nothing; ["ERROR: [item 4] Step 2 config refused (--step2-apply on): 40 of 40 scored rows are not bound to the supplied pin digest cae4e1778304... (first: seed 742668189, metadata.step2_binding.pin_digest '442f9fee6b540325223f53d7dc85592c39450b030ccadd16a7b17c
+[PASS] G1.pass_with_B_bytes workers rc [0, 0]; aggregate rc 0; Step 5 rc 0, sidecar present
+[PASS] G2.rows_carry_pin_digest 40 rows; metadata.step2_binding = {pin B, own chunk sha} and metadata.step2 unchanged shape; bad []
+[PASS] G2.aggregate_carries_pin_digest sidecar {"aggregate_file": "survivors_with_scores.json", "aggregate_sha256": "61556a7196fb523366edac31055457259b4cf7eb90902529c22835502c8fe3d1", "chunks": [{"chunk_sha256": "f1da03dd5e54378c385f4fc1dce191f12662784c678dfb586cf6a05a02da1e94", "job_id
+[PASS] G2.step5_record_carries_pin_digest data_context.step2 pin_digest cae4e1778304, rows_pin_digest cae4e1778304, rows_bound_chunks 2
+[PASS] G1.aggregate_refuses_extra_result control rc 0; with chunk_0009.json rc 1, survivors written False
+[PASS] G1.aggregate_refuses_wrong_seeds rc 1; survivors written False; ["ERROR: [item 4b] Step 3 aggregate refused (--step2-apply on): full_scoring_0000: result seeds (19) are not the chunk's seeds (20)"]
+[PASS] G1.aggregate_refuses_partial rc 1; survivors written False; ['ERROR: [item 4b] Step 3 aggregate refused (--step2-apply on): full_scoring_0000: result full_scoring_results/full_scoring_results_test/chunk_0000.json missing (the worker refused or failed); refusing a partial aggregate']
+[PASS] G1.aggregate_refuses_stale_chunk0 seeds equal True; rc 1; survivors written False; ["ERROR: [item 4b] Step 3 aggregate refused (--step2-apply on): full_scoring_0000: row seed 1177076705 carries metadata.step2_binding {'pin_digest': '442f9fee6b540325223f53d7dc85592c39450b030ccadd16a7b17cf2e094e10d', 'chunk_sha256': '1e61824d12e8595a9
+[PASS] G2.step5_refuses_other_pin_same_config config bytes equal True; rc 1; keyword 'pin digest' found; wrote nothing; ["ERROR: [item 4] Step 2 config refused (--step2-apply on): 40 of 40 scored rows are not bound to the supplied pin digest 442f9fee6b54... (first: seed 742668189, metadata.step2_binding.pin_digest 'cae4e17783043d5204c1034ebec28
+[PASS] G2.step5_refuses_unbound_rows rc 1; keyword 'pin digest' found; wrote nothing; ['ERROR: [item 4] Step 2 config refused (--step2-apply on): 40 of 40 scored rows are not bound to the supplied pin digest cae4e1778304... (first: seed 742668189, metadata.step2_binding.pin_digest None); refusing to credit this pin with rows from anoth
+[PASS] G1.worker_refuses_half_bound delivery_no_binding: rc 1, rows False; binding_no_delivery: rc 1, rows False
+[PASS] G1.transfer_fail_drops_node rc 1; dispatched True; --config step3_dispatch_nodes.json; nodes ['localhost']; excluded ['stubnode']
+[PASS] G1.transfer_ok_dispatches rc 1 (stops later: no run dir from the stub); dispatched True
+[PASS] G0.transfer_fail_off_unchanged rc 1; dispatched True (today: scp errors ignored)
+[PASS] G1.down_node_run_completes rc 0; survivors written True; sidecar jobs 2 pin cae4e1778304; ['  [item 4b] 2 results bound to their chunks and pin cae4e17783043d5204c1034ebec286b66ebcccf7af8ba3867b9466b6123c5dc5', '  [item 4b] binding record: survivors_with_scores.step2_binding.json']
+[PASS] G1.down_node_gets_no_jobs --config step3_dispatch_nodes.json; nodes ['localhost', 'stubnode']; excluded ['downnode']; assign {'localhost': ['full_scoring_0000'], 'stubnode': ['full_scoring_0001']}; downnode runs 0; pulls from downnode 0
+[PASS] G1.rerouted_jobs_verified full_scoring_0000@['localhost']: bound True, rows 20 stamped True, rc [0]; full_scoring_0001@['stubnode']: bound True, rows 20 stamped True, rc [0]; stubnode read ['<R>/stubroot/stubnode/scoring_chunks/chunk_0001.json']
+[PASS] G1.reroute_target_stale_refused stubnode (generation A bytes, scp 'ok') runs [('full_scoring_0001', 1, True)]; localhost retries [('full_scoring_0001', 0)]; shell rc 0; rows equal the fresh-bytes run True
+[PASS] G0.down_node_off_unchanged rc 0/0 (vs 4135951); stdout+stderr equal True; ssh/scp calls equal True (8); coordinator argv+config+assign+runs equal True; result rows equal True; aggregate equal True; downnode assigned + localhost retry (today) True; no dispatch config/sidecar True
+[PASS] M.CM_gen_no_bind -> G1.gen_binds KILLED: full_scoring_0000: --chunk-sha256 x0, --step2-pin-digest x0
+[PASS] M.CM_gen_bind_off_too -> G0.gen_off_identical KILLED: new generator off rc 1: ["UnboundLocalError: local variable 'pinned' referenced before assignment"]
+[PASS] M.CM_worker_no_verify -> G1.stale_chunk_worker_refuses KILLED: B jobs on A's bytes: (job, rc, wrote rows, 'chunk refused') [('full_scoring_0000', 0, True, False), ('full_scoring_0001', 0, True, False)]
+[PASS] M.CM_worker_binding_ungated -> G0.worker_off_identical KILLED: rc new [1, 1] base [0, 0]; 0 rows equal False
+[PASS] M.CM_worker_binding_optional -> G1.worker_refuses_half_bound KILLED: delivery_no_binding: rc 0, rows True; binding_no_delivery: rc 0, rows True
+[PASS] M.CM_worker_no_row_binding -> G2.rows_carry_pin_digest KILLED: 40 rows; metadata.step2_binding = {pin B, own chunk sha} and metadata.step2 unchanged shape; bad [1177076705, 163457880, 742668189]
+[PASS] M.CM_shell_scp_swallowed -> G1.transfer_fail_drops_node KILLED: rc 1; dispatched True; --config step3_dispatch_nodes.json; nodes ['localhost', 'stubnode']; excluded []
+[PASS] M.CM_shell_on_gate_everywhere -> G0.transfer_fail_off_unchanged KILLED: rc 1; dispatched True (today: scp errors ignored)
+[PASS] M.CM_agg_no_check -> G1.aggregate_refuses_partial KILLED: rc 0; survivors written True; []
+[PASS] M.CM_agg_no_check_stale -> G1.aggregate_refuses_stale_results KILLED: rc 0; survivors written True; []
+[PASS] M.CM_agg_check_off_too -> G0.aggregate_off_identical KILLED: rc 1/0; output equal False; stdout equal False; sidecar False
+[PASS] M.CM_agg_no_row_binding -> G1.aggregate_refuses_stale_chunk0 KILLED: seeds equal True; rc 0; survivors written True; []
+[PASS] M.CM_agg_missing_ok -> G1.aggregate_refuses_partial KILLED: rc 0; survivors written True; []
+[PASS] M.CM_agg_extra_ok -> G1.aggregate_refuses_extra_result KILLED: control rc 0; with chunk_0009.json rc 0, survivors written True
+[PASS] M.CM_agg_no_seed_check -> G1.aggregate_refuses_wrong_seeds KILLED: rc 0; survivors written True; []
+[PASS] M.CM_agg_sidecar_no_pin -> G2.aggregate_carries_pin_digest KILLED: sidecar {"aggregate_file": "survivors_with_scores.json", "aggregate_sha256": "38af455a229164a193faf017c9b707ebb61fd5d6f501be3241f4ecfc7e551445", "chunks": [{"chunk_sha256": "f1da03dd5e54378c385f4fc1dce191f12662784c678dfb586cf6a05a02da1e94", "job_id
+[PASS] M.CM_s5_no_pin_check -> G2.step5_refuses_other_pin_same_config KILLED: config bytes equal True; rc 0; keyword 'pin digest' found; wrote models/ or optuna.db; []
+[PASS] M.CM_s5_no_pin_check_stale -> G1.step5_refuses_stale_aggregate KILLED: rc 0; keyword 'pin digest' found; wrote models/ or optuna.db; []
+[PASS] M.CM_s5_binding_any_pin -> G2.step5_refuses_other_pin_same_config KILLED: config bytes equal True; rc 0; keyword 'pin digest' found; wrote models/ or optuna.db; []
+[PASS] M.CM_s5_unbound_ok -> G2.step5_refuses_unbound_rows KILLED: rc 0; keyword 'pin digest' found; wrote models/ or optuna.db; []
+[PASS] M.CM_s5_record_no_pin -> G2.step5_record_carries_pin_digest KILLED: data_context.step2 pin_digest cae4e1778304, rows_pin_digest None, rows_bound_chunks 2
+[PASS] M.CM_fix_down_stops_all -> G1.down_node_run_completes KILLED: rc 3; survivors written False; sidecar jobs None pin None; ['WARNING: [item 4b] chunk transfer to downnode failed (--step2-apply on); no jobs go to downnode']
+[PASS] M.CM_fix_dispatch_full_config -> G1.down_node_gets_no_jobs KILLED: --config distributed_config.json; nodes ['localhost', 'downnode', 'stubnode']; excluded None; assign {'localhost': ['full_scoring_0000'], 'downnode': ['full_scoring_0001'], 'stubnode': []}; downnode runs 1; pulls from downnode 0
+[PASS] M.CM_fix_down_kept -> G1.down_node_gets_no_jobs KILLED: --config step3_dispatch_nodes.json; nodes ['localhost', 'downnode', 'stubnode']; excluded []; assign {'localhost': ['full_scoring_0000'], 'downnode': ['full_scoring_0001'], 'stubnode': []}; downnode runs 1; pulls from downnode 1
+[PASS] M.CM_fix_filter_drops_good -> G1.down_node_gets_no_jobs KILLED: --config step3_dispatch_nodes.json; nodes ['localhost']; excluded ['downnode']; assign {'localhost': ['full_scoring_0000', 'full_scoring_0001']}; downnode runs 0; pulls from downnode 0
+[PASS] M.CM_fix_pull_all -> G1.down_node_gets_no_jobs KILLED: --config step3_dispatch_nodes.json; nodes ['localhost', 'stubnode']; excluded ['downnode']; assign {'localhost': ['full_scoring_0000'], 'stubnode': ['full_scoring_0001']}; downnode runs 0; pulls from downnode 1
+[PASS] M.CM_fix_gen_no_bind -> G1.rerouted_jobs_verified KILLED: full_scoring_0000@['localhost', 'localhost']: bound False, rows 0 stamped False, rc [1, 1]; full_scoring_0001@['stubnode', 'localhost']: bound False, rows 0 stamped False, rc [1, 1]; stubnode read ['<R>/stubroot/stubnode/scoring_chunks/chunk_0001.json']
+[PASS] M.CM_fix_worker_no_verify -> G1.reroute_target_stale_refused KILLED: stubnode (generation A bytes, scp 'ok') runs [('full_scoring_0001', 0, False)]; localhost retries []; shell rc 1; rows equal the fresh-bytes run False
+[PASS] M.CM_fix_dispatch_ungated -> G0.down_node_off_unchanged KILLED: rc 1/0 (vs 4135951); stdout+stderr equal False; ssh/scp calls equal False (6); coordinator argv+config+assign+runs equal False; result rows equal False; aggregate equal False; downnode assigned + localhost retry (today) False; no dispatch config/sidecar True
+[PASS] M.CM_fix_pull_ungated -> G0.down_node_off_unchanged KILLED: rc 0/0 (vs 4135951); stdout+stderr equal False; ssh/scp calls equal False (6); coordinator argv+config+assign+runs equal True; result rows equal True; aggregate equal True; downnode assigned + localhost retry (today) True; no dispatch config/sidecar True
+[PASS] Z.worktree_unchanged git status --porcelain equal before/after
+[PASS] Z.dev_shm_prng_unchanged /dev/shm/prng listing before == after (absent)
+[PASS] Z.no_py_under_data 0 .py under data/
+SUMMARY gates 34/34 mutants 30/30 in 360 s

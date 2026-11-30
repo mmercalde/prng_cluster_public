@@ -1,0 +1,17 @@
+START A_step0_trse_repair 10:46:59
+DONE A_step0_trse_repair rc=0 10:58:16 :: COMPLETION SENTINEL: PASS
+START A_miner_skip_switch 10:58:16
+DONE A_miner_skip_switch rc=0 11:00:12 :: RESULT: PASS
+START A_flag_model_binding 11:00:13
+DONE A_flag_model_binding rc=0 11:03:11 :: 60 passed in 175.24s (0:02:55)
+START A_why_flags_mutants 11:03:11
+DONE A_why_flags_mutants rc=0 11:04:12 :: 25/25 ok (clean pass + mutants killed)
+START A_ch14_diag_wave2 11:04:12
+DONE A_ch14_diag_wave2 rc=0 11:07:39 :: 37 passed, 4 warnings in 203.62s (0:03:23)
+START A_grading_code_gates 11:07:39
+DONE A_grading_code_gates rc=2 11:07:40 :: python3: can't open file '/mnt/scratch/tfm_worktrees/_proof/i4b_A_4135951_L3/tests/test_grading_code_gates.py': [Errno 2] No such file or directory
+START A_e2e_vote_ll5 11:07:40
+DONE A_e2e_vote_ll5 rc=0 11:10:13 :: [ll5] gates 3/3 pass, mutants 3/3 killed, 150.4s, peak RSS {'self': 633.9, 'largest_child': 633.9} MiB
+START A_prng_encoding 11:10:13
+DONE A_prng_encoding rc=0 11:10:13 :: All gates green — TB merge condition satisfied.
+CHAIN_DONE

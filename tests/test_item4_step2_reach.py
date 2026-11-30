@@ -7,7 +7,8 @@ section 5 (the nine checks). Owner scope: logs/e2e_session/OWNER_RULING_item4_sc
 Run from the worktree root, with the torch venv (CPU only):
     CUDA_VISIBLE_DEVICES="" python3 -B -u tests/test_item4_step2_reach.py
 Options: --out DIR (default logs/test_item4_step2_reach/run, removed and recreated; must be
-under <worktree>/logs/), --baseline-rev REV (default 435a46b, main before item 4),
+under <worktree>/logs/), --baseline-rev REV (default $STEP2_TEST_BASE, else 435a46b, main before item 4;
+refused if it already holds item 4; also passed to the c2 suite as STEP2_TEST_BASE),
 --skip-c1c2, --keep (keep the scratch trees).
 
 WHAT IT RUNS. Real code, real CLIs, synthetic data only (no draw file is read):
@@ -92,7 +93,11 @@ sys.dont_write_bytecode = True
 REPO = Path(__file__).resolve().parent.parent
 FIXTURES = REPO / "tests" / "fixtures"
 FX_CONFIG = FIXTURES / "item4_step2_config_nondefault.json.txt"
-BASELINE_REV = "435a46b"
+# [testbase 2026-11-29] Fixed default: 435a46b, main just before item 4 (4135951). STEP2_TEST_BASE
+# overrides it (and --baseline-rev overrides both). The same baseline is handed to the c2 suite
+# (G9.c2_suite) as STEP2_TEST_BASE, so both suites compare against the same old code.
+DEFAULT_BASELINE_REV = "435a46b"
+BASELINE_REV = os.environ.get("STEP2_TEST_BASE") or DEFAULT_BASELINE_REV
 
 # ---------------------------------------------------------------- interface constants
 APPLY_FLAG = "--step2-apply"
@@ -867,6 +872,10 @@ def main():
     gate("P0.baseline_is_pre_item4", APPLY_FLAG not in bgen and JOB_ARG not in bgen
          and not (base_src / "utils" / "step2_config.py").exists(),
          f"baseline {a.baseline_rev}: generator has no {APPLY_FLAG}/{JOB_ARG}, no utils/step2_config.py")
+    if not RESULTS[-1]["ok"]:                # [testbase] a baseline that holds item 4 proves nothing
+        raise SystemExit(f"REFUSED: baseline {a.baseline_rev} already holds the item-4 code "
+                         f"({APPLY_FLAG}/{JOB_ARG} in the generator or utils/step2_config.py present); "
+                         f"use a commit before item 4 (default {DEFAULT_BASELINE_REV}, or STEP2_TEST_BASE)")
 
     params = json.loads(FX_CONFIG.read_text())
     gate("P1.fixture_config_is_11_nondefault_values",
@@ -1223,7 +1232,8 @@ def main():
                 gate(gname, False, f"{suite} absent (C1/C2 not ported to this tree)")
                 continue
             p = subprocess.run([sys.executable, "-B", "-u", str(f)], cwd=REPO, capture_output=True, text=True,
-                               env=dict(os.environ, CUDA_VISIBLE_DEVICES=""), timeout=3600)
+                               env=dict(os.environ, CUDA_VISIBLE_DEVICES="",
+                                        STEP2_TEST_BASE=a.baseline_rev), timeout=3600)
             (out / f"{Path(suite).stem}.log").write_text(p.stdout + "\n--- stderr\n" + p.stderr)
             gate(gname, p.returncode == 0, f"rc {p.returncode}; {(p.stdout.strip().splitlines() or [''])[-1][:200]}")
 

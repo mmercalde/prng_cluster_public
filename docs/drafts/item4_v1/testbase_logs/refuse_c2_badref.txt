@@ -1,0 +1,1 @@
+REFUSED: baseline 'nosuchref' (STEP2_TEST_BASE) is not a commit in /mnt/scratch/tmp_testbase/clone; set STEP2_TEST_BASE to a commit before item 4 (default 435a46b)

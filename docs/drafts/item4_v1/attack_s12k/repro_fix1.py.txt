@@ -1,0 +1,176 @@
+#!/usr/bin/env python3
+"""Attack s12k repros for item 4b fix 1. Uses the fixture helpers of
+tests/test_item4b_input_binding.py (imported from the lane clone given as argv[1]).
+Synthetic data only. CPU only. Writes only under <lane>/logs/attack_s12k/.
+Run inside a private /dev/shm (shmjail)."""
+import json, os, sys, shutil, importlib.util
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+os.environ["CUDA_VISIBLE_DEVICES"] = ""
+LANE = Path(sys.argv[1]).resolve()
+ONLY = sys.argv[2].split(",") if len(sys.argv) > 2 else None
+spec = importlib.util.spec_from_file_location("t4b", LANE / "tests" / "test_item4b_input_binding.py")
+T = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(T)
+
+OUT = LANE / "logs" / "attack_s12k"
+if OUT.exists():
+    shutil.rmtree(OUT)
+OUT.mkdir(parents=True)
+
+C = T.Ctx()
+C.T = OUT / "t"; C.T.mkdir()
+C.fx = OUT / "fx"
+T.make_fixtures(C.fx)
+C.params = json.loads(T.FX_CONFIG.read_text())
+space = T.recording_space()
+C.pins = {g: T.make_pin(C.params, T.sha_f(C.fx / f"{g}.npz"), space, f"s12k_{g}") for g in ("A", "B")}
+C.fix1_base_ov = T.fix1_base_overrides(T.FIX1_BASE_REV)
+PIN_B = C.pins["B"]["digest"]
+
+# ssh: any host whose name starts with "down" fails; "sshfail*" fails too
+SSH = ("#!/bin/bash\necho \"ssh $*\" >> \"$STUB_LOG\"\n"
+       "case \"$*\" in *@down*|*@sshfail*) exit 255;; esac\nexit 0\n")
+# scp: "down*" always fails; "flaky*" fails on its FIRST push only; others copy into STUB_ROOT/<host>
+SCP = "\n".join([
+    "#!/bin/bash",
+    'echo "scp $*" >> "$STUB_LOG"',
+    'args=("$@"); n=${#args[@]}; dest="${args[$((n-1))]}"',
+    'if [[ "$dest" == *:* ]]; then',
+    '  host="${dest%%:*}"; host="${host#*@}"',
+    '  case "$host" in down*) echo "ssh: connect to host $host: No route to host" >&2; exit 1;; esac',
+    '  case "$host" in flaky*) c="$STUB_ROOT/.count_$host"; k=$(cat "$c" 2>/dev/null || echo 0); echo $((k+1)) > "$c";',
+    '     if [[ "$k" == 0 ]]; then echo "scp: $host: transient failure" >&2; exit 1; fi;; esac',
+    '  mkdir -p "$STUB_ROOT/$host/scoring_chunks"',
+    '  for s in "${args[@]:0:$((n-1))}"; do [[ "$s" == -* ]] && continue; cp "$s" "$STUB_ROOT/$host/scoring_chunks/"; done',
+    "  exit 0",
+    "fi",
+    "exit 1",
+    ""])
+
+
+def node(h):
+    return {"hostname": h, "username": "michael", "gpu_count": 1, "gpu_type": "cpu",
+            "script_path": "/nowhere", "python_env": sys.executable}
+
+
+def tree(name, ov, hosts):
+    """hosts: full ordered hostname list; 'localhost' entries get the run tree path."""
+    r = T.new_tree(C, name, ov, "B", remote_node=False, extra={"scripts_coordinator.py": T.COORD_RUN_STUB})
+    cfg = json.loads((r / "distributed_config.json").read_text())
+    loc = cfg["nodes"][0]
+    cfg["nodes"] = [dict(loc) if h == "localhost" else node(h) for h in hosts]
+    (r / "distributed_config.json").write_text(json.dumps(cfg))
+    sb = r / "stubbin"; sb.mkdir()
+    (sb / "ssh").write_text(SSH); (sb / "scp").write_text(SCP)
+    os.chmod(sb / "ssh", 0o755); os.chmod(sb / "scp", 0o755)
+    sr = r / "stubroot"; sr.mkdir()
+    env = T.env0(PATH=f"{sb}:{os.environ.get('PATH', '')}", STUB_LOG=str(r / "stub_calls.txt"),
+                 STUB_ROOT=str(sr), STUB_SCP_NOCOPY="", REAL_COORD=str(LANE / "scripts_coordinator.py"),
+                 T4B_TEST=str(LANE / "tests" / "test_item4b_input_binding.py"))
+    return r, env
+
+
+def run(name, ov, hosts, mode):
+    r, env = tree(name, ov, hosts)
+    p, log, calls = T.run_down_shell(r, env, mode)
+    sv = r / "survivors_with_scores.json"
+    side = r / T.SIDECAR
+    push = [c for c in calls if c.startswith("scp ") and ":" in c.split()[-1]]
+    pull = [c for c in calls if c.startswith("scp ") and ":" not in c.split()[-1]]
+    return {"r": r, "rc": p.returncode, "stdout": p.stdout, "stderr": p.stderr, "log": log, "calls": calls,
+            "push": push, "pull_hosts": [c.split()[2].split(":")[0].split("@")[1] for c in pull],
+            "rows": T.result_rows(r), "agg": json.loads(sv.read_text()) if sv.is_file() else None,
+            "side": json.loads(side.read_text()) if side.is_file() else None,
+            "dispatch": json.loads((r / T.DISPATCH_CFG).read_text()) if (r / T.DISPATCH_CFG).is_file() else None}
+
+
+def summary(x):
+    lg = x["log"] or {}
+    d = x["dispatch"] or {}
+    return {"rc": x["rc"],
+            "coord_config_hosts": [n["hostname"] for n in (lg.get("config") or {}).get("nodes", [])],
+            "excluded": (d.get("step2_dispatch") or {}).get("excluded_nodes"),
+            "assign": lg.get("assign"),
+            "runs": [(y["job_id"], y["node"], y["rc"], y.get("retry", False)) for y in lg.get("runs", [])],
+            "pull_hosts": x["pull_hosts"],
+            "item4b_lines": [l for l in x["stdout"].splitlines() if "item 4b" in l or "Chunks distributed" in l
+                             or "no results" in l],
+            "rows_files": sorted(x["rows"]), "agg_rows": len(x["agg"]) if x["agg"] is not None else None,
+            "side_pin_is_B": (x["side"] or {}).get("pin_digest") == PIN_B}
+
+
+def off_equal(name, hosts):
+    a = run(name + "_off_new", None, hosts, "off")
+    b = run(name + "_off_base", C.fix1_base_ov, hosts, "off")
+    n = lambda t, x: t.replace(str(x["r"]), "<R>")
+    eq = {
+        "rc": (a["rc"], b["rc"]),
+        "stdout": n(a["stdout"], a) == n(b["stdout"], b),
+        "stderr": n(a["stderr"], a) == n(b["stderr"], b),
+        "calls": [n(c, a) for c in a["calls"]] == [n(c, b) for c in b["calls"]],
+        "coord_log": n(json.dumps(a["log"], sort_keys=True), a) == n(json.dumps(b["log"], sort_keys=True), b),
+        "rows": json.dumps({k: T.strip_ts(v) for k, v in a["rows"].items()}, sort_keys=True)
+                == json.dumps({k: T.strip_ts(v) for k, v in b["rows"].items()}, sort_keys=True),
+        "agg": a["agg"] is not None and json.dumps(T.strip_ts(a["agg"]), sort_keys=True)
+               == json.dumps(T.strip_ts(b["agg"]), sort_keys=True),
+        "no_dispatch_file": a["dispatch"] is None,
+    }
+    return {"off_new": summary(a), "equal_vs_4135951": eq}
+
+
+SC = {
+    # R1: the same remote listed twice; its first push fails, the second works
+    "R1_dup_flaky": lambda: {"on": summary(run("r1_on", None, ["localhost", "flaky", "stubnode", "flaky"], "on")),
+                             **off_equal("r1", ["localhost", "flaky", "stubnode", "flaky"])},
+    # R2: every remote down
+    "R2_all_down": lambda: {"on": summary(run("r2_on", None, ["localhost", "downa", "downb"], "on")),
+                            **off_equal("r2", ["localhost", "downa", "downb"])},
+    # R3: localhost listed twice (+ one good remote)
+    "R3_localhost_twice": lambda: {"on": summary(run("r3_on", None, ["localhost", "stubnode", "localhost"], "on")),
+                                   **off_equal("r3", ["localhost", "stubnode", "localhost"])},
+    # R4: a remote whose ssh fails but whose scp works (shell view)
+    "R4_scp_ok_ssh_fail": lambda: {"on": summary(run("r4_on", None, ["localhost", "sshfail", "stubnode"], "on"))},
+    # R5: the same good remote listed twice
+    "R5_dup_good": lambda: {"on": summary(run("r5_on", None, ["localhost", "stubnode", "stubnode"], "on")),
+                            **off_equal("r5", ["localhost", "stubnode", "stubnode"])},
+}
+
+
+def mutant_dead_clause():
+    """M1: drop 'and n["hostname"] not in down' from the dispatch filter; run the fix-1 on gates."""
+    S = "run_step3_full_scoring.sh"
+    old = ' or (n["hostname"] in good and n["hostname"] not in down)]'
+    new = ' or (n["hostname"] in good)]'
+    ov = T.mutate(C, S, old, new)
+    if ov is None:
+        return {"status": "PENDING old text not found once"}
+    res = T.sc_down_node(C, None, "m1_ref", ("on",))       # sets C.down_on_rows for the stale gate
+    out = T.sc_down_node(C, ov, "m1_mut", ("on", "stale"))
+    return {"ref_on": {k: v[0] for k, v in res.items()},
+            "mutant_gates": {k: v[0] for k, v in out.items()},
+            "survived": all(v[0] for v in out.values())}
+
+
+def mutant_dup_pull():
+    """M1 on the R1 config: shows the clause matters only with duplicate entries."""
+    S = "run_step3_full_scoring.sh"
+    ov = T.mutate(C, S, ' or (n["hostname"] in good and n["hostname"] not in down)]', ' or (n["hostname"] in good)]')
+    return summary(run("m1_r1", ov, ["localhost", "flaky", "stubnode", "flaky"], "on"))
+
+
+SC["M1_dead_clause"] = mutant_dead_clause
+SC["M1_on_R1"] = mutant_dup_pull
+
+names = [k for k in SC if ONLY is None or k in ONLY]
+with ThreadPoolExecutor(max_workers=len(names)) as ex:
+    futs = {k: ex.submit(SC[k]) for k in names}
+    res = {}
+    for k, f in futs.items():
+        try:
+            res[k] = f.result()
+        except Exception as e:  # noqa: BLE001
+            res[k] = {"raised": f"{type(e).__name__}: {e}"}
+(OUT / "repro_results.json").write_text(json.dumps(res, indent=1, default=str))
+print(json.dumps(res, indent=1, default=str))

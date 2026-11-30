@@ -1,0 +1,848 @@
+[selftest] out_root=/mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046
+2026-11-29 05:50:49,736 - FullScoringWorker - INFO - Initialized SurvivorScorer with prng_type=java_lcg, mod=1000
+2026-11-29 05:50:49,738 - FullScoringWorker - INFO - GlobalStateTracker initialized: 14 global features
+2026-11-29 05:50:49,738 - FullScoringWorker - INFO - [BATCH-GPU] Starting batched feature extraction for 40 seeds...
+2026-11-29 05:50:49,738 - FullScoringWorker - INFO - [HOLDOUT] Computing holdout_hits for 40 seeds...
+2026-11-29 05:50:49,738 - FullScoringWorker - INFO - [HOLDOUT] Offset derived from train_history_len: 240
+2026-11-29 05:50:49,742 - FullScoringWorker - INFO - [HOLDOUT] Complete. Mean holdout_hits: 0.0008
+2026-11-29 05:50:49,742 - SurvivorScorer - INFO - [BATCH-GPU] Extracting 40 seeds × 53 features on cpu
+2026-11-29 05:50:49,854 - SurvivorScorer - INFO - [BATCH-GPU] Transferring results to CPU...
+2026-11-29 05:50:49,887 - SurvivorScorer - INFO - [BATCH-GPU] Complete: 40 seeds, 36 features each
+2026-11-29 05:50:49,989 - FullScoringWorker - INFO - [BATCH-GPU] Complete: 40 seeds in 0.3s (159 seeds/sec)
+2026-11-29 05:50:50,037 - models.wrappers.lightgbm_wrapper - INFO - LightGBM initialized with backend: cpu, device_id: 1
+2026-11-29 05:50:50,037 - models.wrappers.lightgbm_wrapper - INFO - Using LightGBM CPU backend
+2026-11-29 05:50:51,060 - models.wrappers.lightgbm_wrapper - INFO - LightGBM training complete: {'n_estimators': 30, 'best_iteration': 0, 'feature_count': 89, 'gpu_backend': 'cpu', 'device_id': 1, 'best_score': defaultdict(<class 'collections.OrderedDict'>, {'train': OrderedDict([('rmse', 0.014050575675181773)])})}
+2026-11-29 05:50:51,067 - models.wrappers.lightgbm_wrapper - INFO - LightGBM model saved to /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_lightgbm/best_model.txt
+2026-11-29 05:50:51,067 - models.wrappers.xgboost_wrapper - INFO - XGBoost initialized: use_gpu=False, device_id=0
+2026-11-29 05:50:51,067 - models.wrappers.xgboost_wrapper - INFO - Using XGBoost CPU (hist)
+2026-11-29 05:50:54,260 - models.wrappers.xgboost_wrapper - INFO - XGBoost training complete: {'n_estimators': 30, 'best_iteration': 30, 'feature_count': 89, 'use_gpu': False, 'device_id': 0}
+2026-11-29 05:50:54,264 - models.wrappers.xgboost_wrapper - INFO - XGBoost model saved to /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_xgboost/best_model.json
+[CAT-B] Input normalization applied: 89 features, scale range [0.0000, 2184.1580]
+[S121] Y normalization: mean=0.112782 std=0.017268 range=[-1.877, 1.878]
+[S96A] Full-batch mode: 0.0MB on GPU, no DataLoader (eliminates ~1 batch iters/epoch)
+[S121] Y normalization: mean=0.112782 std=0.017268 range=[-1.877, 1.878]
+[S96A] Full-batch mode: 0.0MB on GPU, no DataLoader (eliminates ~1 batch iters/epoch)
+[selftest] fixture {'rows': 41, 'features_in_schema': 89, 'history': 300, 'seconds': 11.6}
+2026-11-29 05:51:02,607 - models.model_factory - INFO - Loading model: lightgbm from /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_lightgbm/best_model.txt
+2026-11-29 05:51:02,608 - models.wrappers.lightgbm_wrapper - INFO - LightGBM initialized with backend: gpu, device_id: 1
+2026-11-29 05:51:02,621 - models.wrappers.lightgbm_wrapper - INFO - LightGBM model loaded from /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_lightgbm/best_model.txt
+2026-11-29 05:51:02,621 - models.model_factory - INFO - Loaded lightgbm from /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_lightgbm/best_model.txt
+[H6] 1 records (1 pools, 0 abstentions, 0 empty) -> /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/h001/pools.jsonl  sha256=5925259c4820f03e  vote 0.0s  peak {'self_peak_rss_mib': 627.0, 'largest_child_peak_rss_mib': 627.0}
+2026-11-29 05:51:07,440 - models.model_factory - INFO - Loading model: lightgbm from /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_lightgbm/best_model.txt
+2026-11-29 05:51:07,440 - models.wrappers.lightgbm_wrapper - INFO - LightGBM initialized with backend: gpu, device_id: 1
+2026-11-29 05:51:07,449 - models.wrappers.lightgbm_wrapper - INFO - LightGBM model loaded from /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_lightgbm/best_model.txt
+2026-11-29 05:51:07,450 - models.model_factory - INFO - Loaded lightgbm from /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_lightgbm/best_model.txt
+[H6] 1 records (1 pools, 0 abstentions, 0 empty) -> /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/h002/pools.jsonl  sha256=931bbf91ebd025db  vote 0.0s  peak {'self_peak_rss_mib': 627.0, 'largest_child_peak_rss_mib': 627.0}
+2026-11-29 05:51:12,195 - models.model_factory - INFO - Loading model: lightgbm from /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_lightgbm/best_model.txt
+2026-11-29 05:51:12,195 - models.wrappers.lightgbm_wrapper - INFO - LightGBM initialized with backend: gpu, device_id: 1
+2026-11-29 05:51:12,202 - models.wrappers.lightgbm_wrapper - INFO - LightGBM model loaded from /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_lightgbm/best_model.txt
+2026-11-29 05:51:12,202 - models.model_factory - INFO - Loaded lightgbm from /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_lightgbm/best_model.txt
+[H6] 1 records (1 pools, 0 abstentions, 0 empty) -> /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/h003/pools.jsonl  sha256=12f63dcd0642c096  vote 0.0s  peak {'self_peak_rss_mib': 627.0, 'largest_child_peak_rss_mib': 627.0}
+2026-11-29 05:51:16,535 - models.model_factory - INFO - Loading model: xgboost from /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_xgboost/best_model.json
+2026-11-29 05:51:16,535 - models.wrappers.xgboost_wrapper - INFO - XGBoost initialized: use_gpu=True, device_id=0
+2026-11-29 05:51:16,542 - models.wrappers.xgboost_wrapper - INFO - XGBoost model loaded from /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_xgboost/best_model.json
+2026-11-29 05:51:16,542 - models.model_factory - INFO - Loaded xgboost from /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_xgboost/best_model.json
+[H6] 1 records (1 pools, 0 abstentions, 0 empty) -> /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/h004/pools.jsonl  sha256=eea189305b48eaa6  vote 0.0s  peak {'self_peak_rss_mib': 627.0, 'largest_child_peak_rss_mib': 627.0}
+PASS G1 byte identity at t=len(history) vs CLI (18.8s): ['lightgbm k=cfg ps=cfg: 20 ints, 20 distinct, sha 0336b55b0dc2', 'lightgbm k=10 ps=cfg: 10 ints, 10 distinct, sha bc448ea0e889', 'lightgbm k=25 ps=30: 25 ints, 25 distinct, sha 147b9ebcaf02', 'xgboost k=cfg ps=cfg: 20 ints, 20 distinct, sha caff20fd478a']
+2026-11-29 05:51:17,092 - models.model_factory - INFO - Loading model: lightgbm from /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_lightgbm/best_model.txt
+2026-11-29 05:51:17,092 - models.wrappers.lightgbm_wrapper - INFO - LightGBM initialized with backend: gpu, device_id: 1
+2026-11-29 05:51:17,097 - models.wrappers.lightgbm_wrapper - INFO - LightGBM model loaded from /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_lightgbm/best_model.txt
+2026-11-29 05:51:17,119 - models.model_factory - INFO - Loaded lightgbm from /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_lightgbm/best_model.txt
+[H6] 50 records (50 pools, 0 abstentions, 0 empty) -> /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/h005/pools.jsonl  sha256=1c282981cfc4f52f  vote 0.3s  peak {'self_peak_rss_mib': 627.0, 'largest_child_peak_rss_mib': 627.0}
+PASS G2 walk-forward t=250..299 vs CLI on history[:t] (13.6s): ({'argv': ['e2e_vote_harness.py', '--survivors', '/mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/survivors_with_scores.json', '--dataset', '/mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/dataset.json', '--history', '/mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/train_history.json', '/mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/holdout_history.json', '--config
+PASS G3 ranking computed once, proven per draw (0.0s): {'draws_reusing_ranking': 49, 'model_calls': 1, 'scores_sha256': 'ca6d0701a398397d55fecfabc4c701290a2bd670751bd0d4f5f213366bc9b143', 'ties': {'boundary_tie': False, 'distinct_scores': 37, 'pool_size': 20, 'rows': 41}, 'x_sha256': '012aa40490ee6d5a150fbe9f780347bc082a2e0a049709ebbe081303c13fe795', 'x_shape': [41, 89]}
+2026-11-29 05:51:30,795 - models.model_factory - INFO - Loading model: lightgbm from /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_lightgbm/best_model.txt
+2026-11-29 05:51:30,795 - models.wrappers.lightgbm_wrapper - INFO - LightGBM initialized with backend: gpu, device_id: 1
+2026-11-29 05:51:30,803 - models.wrappers.lightgbm_wrapper - INFO - LightGBM model loaded from /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_lightgbm/best_model.txt
+2026-11-29 05:51:30,803 - models.model_factory - INFO - Loaded lightgbm from /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_lightgbm/best_model.txt
+[H6] 50 records (50 pools, 0 abstentions, 0 empty) -> /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/h006/pools.jsonl  sha256=1c282981cfc4f52f  vote 0.2s  peak {'self_peak_rss_mib': 627.0, 'largest_child_peak_rss_mib': 627.0}
+PASS G4 workers=4 byte-equal to workers=1 (0.9s): {'argv': ['e2e_vote_harness.py', '--survivors', '/mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/survivors_with_scores.json', '--dataset', '/mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/dataset.json', '--history', '/mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/train_history.json', '/mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/holdout_history.json', '--config'
+2026-11-29 05:51:31,580 - models.model_factory - INFO - Loading model: lightgbm from /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_lightgbm/best_model.txt
+2026-11-29 05:51:31,580 - models.wrappers.lightgbm_wrapper - INFO - LightGBM initialized with backend: gpu, device_id: 1
+2026-11-29 05:51:31,590 - models.wrappers.lightgbm_wrapper - INFO - LightGBM model loaded from /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_lightgbm/best_model.txt
+2026-11-29 05:51:31,591 - models.model_factory - INFO - Loaded lightgbm from /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_lightgbm/best_model.txt
+[H6] 50 records (50 pools, 0 abstentions, 0 empty) -> /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/h007/pools.jsonl  sha256=8fd59daed83f5a72  vote 0.3s  peak {'self_peak_rss_mib': 627.3, 'largest_child_peak_rss_mib': 627.3}
+2026-11-29 05:51:32,413 - models.model_factory - INFO - Loading model: lightgbm from /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_lightgbm/best_model.txt
+2026-11-29 05:51:32,413 - models.wrappers.lightgbm_wrapper - INFO - LightGBM initialized with backend: gpu, device_id: 1
+2026-11-29 05:51:32,418 - models.wrappers.lightgbm_wrapper - INFO - LightGBM model loaded from /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_lightgbm/best_model.txt
+2026-11-29 05:51:32,441 - models.model_factory - INFO - Loaded lightgbm from /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_lightgbm/best_model.txt
+[H6] 1 records (1 pools, 0 abstentions, 0 empty) -> /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/h008/pools.jsonl  sha256=dd0d3c4904cf3b64  vote 0.0s  peak {'self_peak_rss_mib': 627.6, 'largest_child_peak_rss_mib': 627.6}
+PASS G7 per_skip arm (hook implemented, CLI oracle) (5.7s): {'arm_skip': 3, 'effective_skip_counts': {'3': 41}, 'rows_with_prior_top_level_skip': 0}
+2026-11-29 05:51:37,379 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:51:37,379 - e2e_vote_harness.pg - WARNING - SIGNAL QUALITY GATE - EARLY BLOCK
+2026-11-29 05:51:37,379 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:51:37,380 - e2e_vote_harness.pg - WARNING -   Status: degenerate
+2026-11-29 05:51:37,380 - e2e_vote_harness.pg - WARNING -   Model was not trained (degenerate signal)
+2026-11-29 05:51:37,380 - e2e_vote_harness.pg - WARNING -   checkpoint_path: None
+2026-11-29 05:51:37,380 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:51:37,380 - e2e_vote_harness.pg - WARNING - Skipping model load - no valid model exists
+2026-11-29 05:51:37,380 - e2e_vote_harness.pg - WARNING - WATCHER AGENT will decide recovery action
+2026-11-29 05:51:37,380 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:51:37,383 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:51:37,383 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:51:37,383 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:51:37,384 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:51:37,384 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:51:37,384 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:51:37,384 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:51:37,384 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:51:37,384 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:51:37,384 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:51:37,384 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:51:37,384 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:51:37,384 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:51:37,384 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:51:37,384 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:51:37,384 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:51:37,384 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:51:37,384 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:51:37,384 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:51:37,384 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:51:37,384 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:51:37,384 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:51:37,384 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:51:37,384 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:51:37,384 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:51:37,384 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:51:37,384 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:51:37,385 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:51:37,385 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:51:37,385 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:51:37,385 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:51:37,385 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:51:37,385 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:51:37,385 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:51:37,385 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:51:37,385 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:51:37,385 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:51:37,385 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:51:37,385 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:51:37,385 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:51:37,385 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:51:37,385 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:51:37,385 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:51:37,385 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:51:37,385 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:51:37,385 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:51:37,385 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:51:37,385 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:51:37,385 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:51:37,385 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:51:37,385 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:51:37,385 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:51:37,385 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:51:37,385 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:51:37,385 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:51:37,385 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:51:37,385 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:51:37,385 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:51:37,385 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:51:37,385 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:51:37,385 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:51:37,386 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:51:37,386 - e2e_vote_harness.pg - WARNING - ============================================================
+[H6] 21 records (0 pools, 21 abstentions, 0 empty) -> /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/h009/pools.jsonl  sha256=d159349578299369  vote 0.0s  peak {'self_peak_rss_mib': 627.6, 'largest_child_peak_rss_mib': 627.6}
+PASS G5 abstentions written, one line per draw (0.7s): {'abstentions': {'signal_gate:degenerate': 21}, 'abstentions_total': 21, 'draws_in_block': 21, 'empty_pools': {}, 'empty_pools_total': 0, 'lines_written': 21, 'pending_lines': 1, 'pools': 0}
+2026-11-29 05:51:38,545 - e2e_vote_harness.pg - WARNING -   Model not found: FATAL: Checkpoint not found: /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_missing_ckpt/best_model.txt
+Also tried: /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_missing_ckpt/best_model.txt
+Referenced in: /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_missing_ckpt/best_model.meta.json
+2026-11-29 05:51:39,056 - e2e_vote_harness.pg - WARNING -   Model not found: FATAL: Checkpoint not found: /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_missing_ckpt/best_model.txt
+Also tried: /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_missing_ckpt/best_model.txt
+Referenced in: /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_missing_ckpt/best_model.meta.json
+PASS G6 fail-closed cases (10.2s): ['out-dir exists: refused', 'int survivor row: refused', 'missing checkpoint (schema required): refused', "missing checkpoint ['--no-require-schema']: refused", 'block past len+1: refused', 'midday_stream_index: NotImplementedError', 'dataset misaligned with history: refused', 'pending target undeclared: refused', 'cutoff > target: refused', 'missing config: refused', "OBSERVED: CLI, missing checkpoint, no_require_schema=False: G6 obs: CLI exit 1 :: ['ValueError: Feature schema required in sidecar for prediction. Set require_feature_schema=False to allow unsafe fallback.']", 'OBSERVED: CLI, mi
+[H6] 10 records (10 pools, 0 abstentions, 0 empty) -> /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/h018/pools.jsonl  sha256=06fe69b2519ff794  vote 0.1s  peak {'self_peak_rss_mib': 627.6, 'largest_child_peak_rss_mib': 627.6}
+[H6] 10 records (10 pools, 0 abstentions, 0 empty) -> /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/h019/pools.jsonl  sha256=62d1cff9a6ea3922  vote 0.1s  peak {'self_peak_rss_mib': 627.6, 'largest_child_peak_rss_mib': 627.6}
+2026-11-29 05:51:49,601 - utils.survivor_loader - INFO - Loaded 40 survivors from npz (step1_survivors.npz)
+[H6] 10 records (10 pools, 0 abstentions, 0 empty) -> /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/h020/pools.jsonl  sha256=ad19e33589253445  vote 0.1s  peak {'self_peak_rss_mib': 627.6, 'largest_child_peak_rss_mib': 627.6}
+PASS G8 unlearned ranking keys (A0) (2.8s): {'file_order': 'key = -row_index', 'seed_asc': 'key = -seed', 'field_sum': 'key = sum(forward_matches+reverse_matches)', 'field_sum_without_npz': "refused: ranking field 'forward_matches' missing for seed 431703532 (looked in row, metad"}
+[H6] 1 records (1 pools, 0 abstentions, 0 empty) -> /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/h022/pools.jsonl  sha256=f38bda3e088f13c1  vote 0.0s  peak {'self_peak_rss_mib': 627.6, 'largest_child_peak_rss_mib': 627.6}
+PASS G9 raw pool keeps repeats (0.5s): {'pool_len': 41, 'distinct': 38}
+2026-11-29 05:51:51,616 - utils.survivor_loader - INFO - Loaded 40 survivors from npz (step1_ties.npz)
+[H6] 5 records (5 pools, 0 abstentions, 0 empty) -> /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/h023/pools.jsonl  sha256=f03908f9432b09ef  vote 0.0s  peak {'self_peak_rss_mib': 627.6, 'largest_child_peak_rss_mib': 627.6}
+2026-11-29 05:51:52,213 - utils.survivor_loader - INFO - Loaded 40 survivors from npz (step1_ties.npz)
+[H6] 5 records (5 pools, 0 abstentions, 0 empty) -> /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/h024/pools.jsonl  sha256=dbdeb62087c0930b  vote 0.0s  peak {'self_peak_rss_mib': 627.6, 'largest_child_peak_rss_mib': 627.6}
+2026-11-29 05:51:52,944 - utils.survivor_loader - INFO - Loaded 40 survivors from npz (step1_ties.npz)
+[H6] 5 records (5 pools, 0 abstentions, 0 empty) -> /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/h025/pools.jsonl  sha256=dbdeb62087c0930b  vote 0.0s  peak {'self_peak_rss_mib': 627.6, 'largest_child_peak_rss_mib': 627.6}
+PASS G10 declared tie-break and tie report (2.1s): {'ties': {'boundary_group_in_pool': 3, 'boundary_group_size': 24, 'boundary_score': 0.5, 'boundary_tie': True, 'distinct_scores': 3, 'pool_size': 20, 'pool_slots_set_by_tie_order': 3, 'rows': 41}, 'module_vs_seed_asc_same_pool': False}
+2026-11-29 05:51:53,530 - models.model_factory - INFO - Loading model: lightgbm from /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_lightgbm/best_model.txt
+2026-11-29 05:51:53,530 - models.wrappers.lightgbm_wrapper - INFO - LightGBM initialized with backend: gpu, device_id: 1
+2026-11-29 05:51:53,537 - models.wrappers.lightgbm_wrapper - INFO - LightGBM model loaded from /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_lightgbm/best_model.txt
+2026-11-29 05:51:53,537 - models.model_factory - INFO - Loaded lightgbm from /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_lightgbm/best_model.txt
+2026-11-29 05:51:54,053 - models.model_factory - INFO - Loading model: lightgbm from /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_lightgbm/best_model.txt
+2026-11-29 05:51:54,054 - models.wrappers.lightgbm_wrapper - INFO - LightGBM initialized with backend: gpu, device_id: 1
+2026-11-29 05:51:54,058 - models.wrappers.lightgbm_wrapper - INFO - LightGBM model loaded from /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_lightgbm/best_model.txt
+2026-11-29 05:51:54,058 - models.model_factory - INFO - Loaded lightgbm from /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_lightgbm/best_model.txt
+[H6] 1 records (1 pools, 0 abstentions, 0 empty) -> /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/h027/pools.jsonl  sha256=e07bd9b79daa8d55  vote 0.0s  peak {'self_peak_rss_mib': 627.6, 'largest_child_peak_rss_mib': 627.6}
+PASS G11 missing schema feature: fail by default, CLI-identical in record mode (5.2s): {'victim_feature': 'actual_mean', 'default': 'refused', 'record': '== CLI pool'}
+2026-11-29 05:51:58,822 - models.model_factory - INFO - Loading model: lightgbm from /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_lightgbm/best_model.txt
+2026-11-29 05:51:58,822 - models.wrappers.lightgbm_wrapper - INFO - LightGBM initialized with backend: gpu, device_id: 1
+2026-11-29 05:51:58,826 - models.wrappers.lightgbm_wrapper - INFO - LightGBM model loaded from /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_lightgbm/best_model.txt
+2026-11-29 05:51:58,827 - models.model_factory - INFO - Loaded lightgbm from /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_lightgbm/best_model.txt
+[H6] 31 records (31 pools, 0 abstentions, 0 empty) -> /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/h028/pools.jsonl  sha256=9ff8ea3afe611bab  vote 0.2s  peak {'self_peak_rss_mib': 627.6, 'largest_child_peak_rss_mib': 627.6}
+[H6] 31 records (31 pools, 0 abstentions, 0 empty) -> /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/h029/pools.jsonl  sha256=eccacb13bf7d53d3  vote 0.2s  peak {'self_peak_rss_mib': 627.7, 'largest_child_peak_rss_mib': 627.7}
+2026-11-29 05:52:00,431 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:00,431 - e2e_vote_harness.pg - WARNING - SIGNAL QUALITY GATE - EARLY BLOCK
+2026-11-29 05:52:00,431 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:00,431 - e2e_vote_harness.pg - WARNING -   Status: degenerate
+2026-11-29 05:52:00,431 - e2e_vote_harness.pg - WARNING -   Model was not trained (degenerate signal)
+2026-11-29 05:52:00,431 - e2e_vote_harness.pg - WARNING -   checkpoint_path: None
+2026-11-29 05:52:00,431 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:00,431 - e2e_vote_harness.pg - WARNING - Skipping model load - no valid model exists
+2026-11-29 05:52:00,431 - e2e_vote_harness.pg - WARNING - WATCHER AGENT will decide recovery action
+2026-11-29 05:52:00,431 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:00,435 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:00,435 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:00,435 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:00,435 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:00,435 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:00,435 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:00,435 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:00,435 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:00,435 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:00,436 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:00,436 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:00,436 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:00,436 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:00,436 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:00,436 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:00,436 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:00,436 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:00,436 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:00,436 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:00,436 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:00,436 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:00,436 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:00,436 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:00,436 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:00,436 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:00,436 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:00,436 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:00,436 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:00,436 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:00,436 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:00,436 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:00,436 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:00,436 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:00,436 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:00,436 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:00,436 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:00,436 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:00,436 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:00,436 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:00,436 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:00,436 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:00,436 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:00,436 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:00,437 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:00,437 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:00,437 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:00,437 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:00,437 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:00,437 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:00,437 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:00,437 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:00,437 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:00,437 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:00,437 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:00,437 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:00,437 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:00,437 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:00,437 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:00,437 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:00,437 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:00,437 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:00,437 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:00,437 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:00,437 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:00,437 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:00,437 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:00,437 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:00,437 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:00,437 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:00,437 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:00,437 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:00,437 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:00,437 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:00,437 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:00,437 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:00,437 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:00,437 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:00,438 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:00,438 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:00,438 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:00,438 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:00,438 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:00,438 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:00,438 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:00,438 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:00,438 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:00,438 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:00,438 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:00,438 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:00,438 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:00,438 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:00,438 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:00,438 - e2e_vote_harness.pg - WARNING - ============================================================
+[H6] 31 records (0 pools, 31 abstentions, 0 empty) -> /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/h030/pools.jsonl  sha256=a92c6ba8d7a7d121  vote 0.0s  peak {'self_peak_rss_mib': 627.8, 'largest_child_peak_rss_mib': 627.8}
+PASS G12 H6 output read by the grader's own loader (read-only) (3.3s): {'eligible': 30, 'A1fx': 'graded 30, pending 1', 'A0fx': 'graded 30, pending 1', 'Ablk': 'abstained 30, pending 1', 'grader_sha256': '3ab8ce2a5330fe36ae638e8bf2915e23bdce08bcefc0221eb47e21177fc8f341', 'grader_pycache_unchanged': True, 'grader_cli_exit': 0, 'grader_cli_tail': ['A0fx: 0 hits of 30 graded draws (expected 0.59 at k/1000; abstained 0 of 30 eligible; pending 1); one-sided p 1, adjusted p 1 (m=2, bonferroni); lift lower bound 0.000; NULL: not above chance after correction', 'A1fx: 1 hits of 30 graded draws (expected 0.60 at k/1000; abstained 0 of 30 eligible; pending 1); one-sided p 
+2026-11-29 05:52:01,990 - models.model_factory - INFO - Loading model: neural_net from /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_nn/best_model.pth
+/mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/models/wrappers/neural_net_wrapper.py:402: FutureWarning: You are using `torch.load` with `weights_only=False` (the current default value), which uses the default pickle module implicitly. It is possible to construct malicious pickle data which will execute arbitrary code during unpickling (See https://github.com/pytorch/pytorch/blob/main/SECURITY.md#untrusted-models for more details). In a future release, the default value for `weights_only` will be flipped to `True`. This limits the functions that could be executed during unpickling. Arbitrary objects will no longer be allowed to be loaded via this mode unless they are explicitly allowlisted by the user via `torch.serialization.add_safe_globals`. We recommend you start setting `weights_only=True` for any use case where you don't have full control of the loaded file. Please open an issue on GitHub for any issues related to this experimental feature.
+  checkpoint = torch.load(path, map_location='cpu')
+2026-11-29 05:52:01,991 - models.wrappers.neural_net_wrapper - INFO - NeuralNetWrapper initialized on cuda
+2026-11-29 05:52:01,993 - e2e_vote_harness.pg - ERROR -   Model loading failed: No CUDA GPUs are available
+PASS G13cpu neural_net sidecar with CUDA hidden: no pool, exact failure recorded (3.6s): {'harness': 'RuntimeError: No CUDA GPUs are available', 'cli': 'G13cpu: CLI exit 1 :: RuntimeError: No CUDA GPUs are available'}
+2026-11-29 05:52:05,620 - models.model_factory - INFO - Loading model: lightgbm from /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_lightgbm/best_model.txt
+2026-11-29 05:52:05,620 - models.wrappers.lightgbm_wrapper - INFO - LightGBM initialized with backend: gpu, device_id: 1
+2026-11-29 05:52:05,629 - models.wrappers.lightgbm_wrapper - INFO - LightGBM model loaded from /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_lightgbm/best_model.txt
+2026-11-29 05:52:05,629 - models.model_factory - INFO - Loaded lightgbm from /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_lightgbm/best_model.txt
+[H6] 36 records (36 pools, 0 abstentions, 0 empty) -> /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/h032/pools.jsonl  sha256=b5accce3f4145c22  vote 0.2s  peak {'self_peak_rss_mib': 629.5, 'largest_child_peak_rss_mib': 629.5}
+2026-11-29 05:52:06,509 - models.model_factory - INFO - Loading model: lightgbm from /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_lightgbm/best_model.txt
+2026-11-29 05:52:06,509 - models.wrappers.lightgbm_wrapper - INFO - LightGBM initialized with backend: gpu, device_id: 1
+2026-11-29 05:52:06,517 - models.wrappers.lightgbm_wrapper - INFO - LightGBM model loaded from /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_lightgbm/best_model.txt
+2026-11-29 05:52:06,518 - models.model_factory - INFO - Loaded lightgbm from /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_lightgbm/best_model.txt
+[H6] 36 records (36 pools, 0 abstentions, 0 empty) -> /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/h033/pools.jsonl  sha256=12e224482b154e18  vote 0.2s  peak {'self_peak_rss_mib': 629.6, 'largest_child_peak_rss_mib': 629.6}
+2026-11-29 05:52:07,417 - models.model_factory - INFO - Loading model: lightgbm from /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_lightgbm/best_model.txt
+2026-11-29 05:52:07,417 - models.wrappers.lightgbm_wrapper - INFO - LightGBM initialized with backend: gpu, device_id: 1
+2026-11-29 05:52:07,425 - models.wrappers.lightgbm_wrapper - INFO - LightGBM model loaded from /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_lightgbm/best_model.txt
+2026-11-29 05:52:07,425 - models.model_factory - INFO - Loaded lightgbm from /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_lightgbm/best_model.txt
+[H6] 36 records (36 pools, 0 abstentions, 0 empty) -> /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/h034/pools.jsonl  sha256=64f20b569360617e  vote 0.2s  peak {'self_peak_rss_mib': 629.7, 'largest_child_peak_rss_mib': 629.7}
+2026-11-29 05:52:09,892 - models.model_factory - INFO - Loading model: lightgbm from /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_lightgbm/best_model.txt
+2026-11-29 05:52:09,892 - models.wrappers.lightgbm_wrapper - INFO - LightGBM initialized with backend: gpu, device_id: 1
+2026-11-29 05:52:09,900 - models.wrappers.lightgbm_wrapper - INFO - LightGBM model loaded from /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_lightgbm/best_model.txt
+2026-11-29 05:52:09,900 - models.model_factory - INFO - Loaded lightgbm from /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_lightgbm/best_model.txt
+2026-11-29 05:52:10,422 - models.model_factory - INFO - Loading model: lightgbm from /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_lightgbm/best_model.txt
+2026-11-29 05:52:10,422 - models.wrappers.lightgbm_wrapper - INFO - LightGBM initialized with backend: gpu, device_id: 1
+2026-11-29 05:52:10,430 - models.wrappers.lightgbm_wrapper - INFO - LightGBM model loaded from /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_lightgbm/best_model.txt
+2026-11-29 05:52:10,430 - models.model_factory - INFO - Loaded lightgbm from /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_lightgbm/best_model.txt
+[H6] 1 records (1 pools, 0 abstentions, 0 empty) -> /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/h039/pools.jsonl  sha256=9757414218931f56  vote 0.0s  peak {'self_peak_rss_mib': 630.0, 'largest_child_peak_rss_mib': 630.0}
+PASS G14 sealed dataset: sealed draws never held, pools unchanged (5.3s): {'lines': 36, 'pad_draws': 31, 'seal': {'draw_values_discarded_at_parse_rows': 30, 'draw_values_held_rows': 270, 'history_pad_value': None, 'note': 'rows >= seal_from: date/session only; the module reads only len(history) for dict survivors (pg:839)', 'seal_from': 270}, 'refusals': 4, 'sidecar_sha_accepted': True}
+2026-11-29 05:52:12,493 - models.model_factory - INFO - Loading model: lightgbm from /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_lightgbm/best_model.txt
+2026-11-29 05:52:12,493 - models.wrappers.lightgbm_wrapper - INFO - LightGBM initialized with backend: gpu, device_id: 1
+2026-11-29 05:52:12,498 - models.wrappers.lightgbm_wrapper - INFO - LightGBM model loaded from /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_lightgbm/best_model.txt
+2026-11-29 05:52:12,498 - models.model_factory - INFO - Loaded lightgbm from /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_lightgbm/best_model.txt
+[H6] 1 records (1 pools, 0 abstentions, 0 empty) -> /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/h040/pools.jsonl  sha256=d5f67890f785dc47  vote 0.0s  peak {'self_peak_rss_mib': 630.0, 'largest_child_peak_rss_mib': 630.0}
+2026-11-29 05:52:13,172 - models.model_factory - INFO - Loading model: lightgbm from /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_lightgbm/best_model.txt
+2026-11-29 05:52:13,172 - models.wrappers.lightgbm_wrapper - INFO - LightGBM initialized with backend: gpu, device_id: 1
+2026-11-29 05:52:13,176 - models.wrappers.lightgbm_wrapper - INFO - LightGBM model loaded from /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_lightgbm/best_model.txt
+2026-11-29 05:52:13,176 - models.model_factory - INFO - Loaded lightgbm from /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_lightgbm/best_model.txt
+[H6] 1 records (1 pools, 0 abstentions, 0 empty) -> /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/h041/pools.jsonl  sha256=5925259c4820f03e  vote 0.0s  peak {'self_peak_rss_mib': 630.0, 'largest_child_peak_rss_mib': 630.0}
+PASS G19 LL-1 switch: refusal without it, non-vacuity with it, record states schema_check (2.7s): 50cd6837abda files: refused, switch and file named; /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b files: accepted, applied {'schema_check': 'fail'}; own repo has LL-1: ran, record says schema_check fail; default config: record says requested {}, applied off
+2026-11-29 05:52:17,845 - models.model_factory - INFO - Loading model: lightgbm from /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_lightgbm/best_model.txt
+2026-11-29 05:52:17,845 - models.wrappers.lightgbm_wrapper - INFO - LightGBM initialized with backend: gpu, device_id: 1
+2026-11-29 05:52:17,849 - models.wrappers.lightgbm_wrapper - INFO - LightGBM model loaded from /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_lightgbm/best_model.txt
+2026-11-29 05:52:17,849 - models.model_factory - INFO - Loaded lightgbm from /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_lightgbm/best_model.txt
+[H6] 1 records (1 pools, 0 abstentions, 0 empty) -> /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/h042/pools.jsonl  sha256=3f024642b680b9bd  vote 0.0s  peak {'self_peak_rss_mib': 630.0, 'largest_child_peak_rss_mib': 630.0}
+2026-11-29 05:52:22,750 - models.model_factory - INFO - Loading model: lightgbm from /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_lightgbm/best_model.txt
+2026-11-29 05:52:22,750 - models.wrappers.lightgbm_wrapper - INFO - LightGBM initialized with backend: gpu, device_id: 1
+2026-11-29 05:52:22,755 - models.wrappers.lightgbm_wrapper - INFO - LightGBM model loaded from /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_lightgbm/best_model.txt
+2026-11-29 05:52:22,755 - models.model_factory - INFO - Loaded lightgbm from /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_lightgbm/best_model.txt
+[H6] 1 records (1 pools, 0 abstentions, 0 empty) -> /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/h043/pools.jsonl  sha256=5826ee702233986f  vote 0.0s  peak {'self_peak_rss_mib': 630.0, 'largest_child_peak_rss_mib': 630.0}
+2026-11-29 05:52:23,285 - models.model_factory - INFO - Loading model: lightgbm from /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_lightgbm/best_model.txt
+2026-11-29 05:52:23,285 - models.wrappers.lightgbm_wrapper - INFO - LightGBM initialized with backend: gpu, device_id: 1
+2026-11-29 05:52:23,292 - models.wrappers.lightgbm_wrapper - INFO - LightGBM model loaded from /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_lightgbm/best_model.txt
+2026-11-29 05:52:23,293 - models.model_factory - INFO - Loaded lightgbm from /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_lightgbm/best_model.txt
+2026-11-29 05:52:23,971 - models.model_factory - INFO - Loading model: lightgbm from /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_lightgbm/best_model.txt
+2026-11-29 05:52:23,971 - models.wrappers.lightgbm_wrapper - INFO - LightGBM initialized with backend: gpu, device_id: 1
+2026-11-29 05:52:23,975 - models.wrappers.lightgbm_wrapper - INFO - LightGBM model loaded from /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_lightgbm/best_model.txt
+2026-11-29 05:52:23,976 - models.model_factory - INFO - Loaded lightgbm from /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_lightgbm/best_model.txt
+[H6] 1 records (1 pools, 0 abstentions, 0 empty) -> /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/h046/pools.jsonl  sha256=e16ed6458d605255  vote 0.0s  peak {'self_peak_rss_mib': 630.0, 'largest_child_peak_rss_mib': 630.0}
+2026-11-29 05:52:25,054 - models.model_factory - INFO - Loading model: lightgbm from /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_lightgbm/best_model.txt
+2026-11-29 05:52:25,054 - models.wrappers.lightgbm_wrapper - INFO - LightGBM initialized with backend: gpu, device_id: 1
+2026-11-29 05:52:25,060 - models.wrappers.lightgbm_wrapper - INFO - LightGBM model loaded from /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_lightgbm/best_model.txt
+2026-11-29 05:52:25,060 - models.model_factory - INFO - Loaded lightgbm from /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_lightgbm/best_model.txt
+[H6] 1 records (1 pools, 0 abstentions, 0 empty) -> /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/h047/pools.jsonl  sha256=d0c78143a23137ac  vote 0.0s  peak {'self_peak_rss_mib': 630.0, 'largest_child_peak_rss_mib': 630.0}
+2026-11-29 05:52:29,822 - e2e_vote_harness.pg - WARNING -   Model not found: FATAL: Checkpoint not found: /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_missing_ckpt/best_model.txt
+Also tried: /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_missing_ckpt/best_model.txt
+Referenced in: /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_missing_ckpt/best_model.meta.json
+2026-11-29 05:52:29,828 - e2e_vote_harness.pg - WARNING - No model loaded - using mean fallback
+[H6] 1 records (1 pools, 0 abstentions, 0 empty) -> /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/h048/pools.jsonl  sha256=8f089c191eb8601c  vote 0.0s  peak {'self_peak_rss_mib': 630.0, 'largest_child_peak_rss_mib': 630.0}
+2026-11-29 05:52:34,465 - models.model_factory - INFO - Loading model: lightgbm from /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_lightgbm/best_model.txt
+2026-11-29 05:52:34,465 - models.wrappers.lightgbm_wrapper - INFO - LightGBM initialized with backend: gpu, device_id: 1
+2026-11-29 05:52:34,472 - models.wrappers.lightgbm_wrapper - INFO - LightGBM model loaded from /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_lightgbm/best_model.txt
+2026-11-29 05:52:34,472 - models.model_factory - INFO - Loaded lightgbm from /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_lightgbm/best_model.txt
+[H6] 1 records (1 pools, 0 abstentions, 0 empty) -> /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/h049/pools.jsonl  sha256=c0c0ebbdf5bd0fa7  vote 0.2s  peak {'self_peak_rss_mib': 630.0, 'largest_child_peak_rss_mib': 630.0}
+2026-11-29 05:52:35,325 - utils.survivor_loader - INFO - Loaded 40 survivors from npz (step1_ties.npz)
+[H6] 5 records (5 pools, 0 abstentions, 0 empty) -> /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/h050/pools.jsonl  sha256=36520365100490f8  vote 0.0s  peak {'self_peak_rss_mib': 630.0, 'largest_child_peak_rss_mib': 630.0}
+2026-11-29 05:52:35,898 - models.model_factory - INFO - Loading model: lightgbm from /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_lightgbm/best_model.txt
+2026-11-29 05:52:35,898 - models.wrappers.lightgbm_wrapper - INFO - LightGBM initialized with backend: gpu, device_id: 1
+2026-11-29 05:52:35,905 - models.wrappers.lightgbm_wrapper - INFO - LightGBM model loaded from /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_lightgbm/best_model.txt
+2026-11-29 05:52:35,905 - models.model_factory - INFO - Loaded lightgbm from /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_lightgbm/best_model.txt
+[H6] 1 records (1 pools, 0 abstentions, 0 empty) -> /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/h051/pools.jsonl  sha256=e07bd9b79daa8d55  vote 0.0s  peak {'self_peak_rss_mib': 630.0, 'largest_child_peak_rss_mib': 630.0}
+2026-11-29 05:52:36,446 - models.model_factory - INFO - Loading model: lightgbm from /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_lightgbm/best_model.txt
+2026-11-29 05:52:36,446 - models.wrappers.lightgbm_wrapper - INFO - LightGBM initialized with backend: gpu, device_id: 1
+2026-11-29 05:52:36,453 - models.wrappers.lightgbm_wrapper - INFO - LightGBM model loaded from /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_lightgbm/best_model.txt
+2026-11-29 05:52:36,453 - models.model_factory - INFO - Loaded lightgbm from /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_lightgbm/best_model.txt
+[H6] 31 records (31 pools, 0 abstentions, 0 empty) -> /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/h052/pools.jsonl  sha256=ecfdf446f1bd0a96  vote 0.2s  peak {'self_peak_rss_mib': 630.0, 'largest_child_peak_rss_mib': 630.0}
+[H6] 31 records (31 pools, 0 abstentions, 0 empty) -> /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/h053/pools.jsonl  sha256=fd5803151ed3ee58  vote 0.2s  peak {'self_peak_rss_mib': 630.0, 'largest_child_peak_rss_mib': 630.0}
+2026-11-29 05:52:38,048 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:38,048 - e2e_vote_harness.pg - WARNING - SIGNAL QUALITY GATE - EARLY BLOCK
+2026-11-29 05:52:38,048 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:38,048 - e2e_vote_harness.pg - WARNING -   Status: degenerate
+2026-11-29 05:52:38,048 - e2e_vote_harness.pg - WARNING -   Model was not trained (degenerate signal)
+2026-11-29 05:52:38,048 - e2e_vote_harness.pg - WARNING -   checkpoint_path: None
+2026-11-29 05:52:38,048 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:38,048 - e2e_vote_harness.pg - WARNING - Skipping model load - no valid model exists
+2026-11-29 05:52:38,048 - e2e_vote_harness.pg - WARNING - WATCHER AGENT will decide recovery action
+2026-11-29 05:52:38,048 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:38,052 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:38,052 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:38,052 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:38,052 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:38,052 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:38,052 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:38,053 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:38,053 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:38,053 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:38,053 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:38,053 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:38,053 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:38,053 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:38,053 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:38,053 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:38,053 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:38,053 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:38,053 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:38,053 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:38,053 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:38,053 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:38,053 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:38,053 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:38,053 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:38,053 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:38,053 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:38,053 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:38,053 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:38,053 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:38,053 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:38,053 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:38,053 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:38,053 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:38,053 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:38,053 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:38,053 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:38,053 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:38,053 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:38,054 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:38,054 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:38,054 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:38,054 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:38,054 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:38,054 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:38,054 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:38,054 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:38,054 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:38,054 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:38,054 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:38,054 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:38,054 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:38,054 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:38,054 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:38,054 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:38,054 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:38,054 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:38,054 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:38,054 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:38,054 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:38,054 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:38,054 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:38,054 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:38,054 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:38,054 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:38,054 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:38,054 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:38,054 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:38,054 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:38,054 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:38,054 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:38,054 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:38,055 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:38,055 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:38,055 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:38,055 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:38,055 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:38,055 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:38,055 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:38,055 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:38,055 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:38,055 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:38,055 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:38,055 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:38,055 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:38,055 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:38,055 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:38,055 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:38,055 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:38,055 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:38,055 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:38,055 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:38,055 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:38,055 - e2e_vote_harness.pg - WARNING - ============================================================
+[H6] 31 records (0 pools, 31 abstentions, 0 empty) -> /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/h054/pools.jsonl  sha256=b9d373d6e5c85894  vote 0.0s  peak {'self_peak_rss_mib': 630.0, 'largest_child_peak_rss_mib': 630.0}
+2026-11-29 05:52:38,734 - models.model_factory - INFO - Loading model: lightgbm from /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_lightgbm/best_model.txt
+2026-11-29 05:52:38,734 - models.wrappers.lightgbm_wrapper - INFO - LightGBM initialized with backend: gpu, device_id: 1
+2026-11-29 05:52:38,741 - models.wrappers.lightgbm_wrapper - INFO - LightGBM model loaded from /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_lightgbm/best_model.txt
+2026-11-29 05:52:38,741 - models.model_factory - INFO - Loaded lightgbm from /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_lightgbm/best_model.txt
+[H6] 31 records (31 pools, 0 abstentions, 0 empty) -> /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/h055/pools.jsonl  sha256=8ad04ce32199d356  vote 0.2s  peak {'self_peak_rss_mib': 630.0, 'largest_child_peak_rss_mib': 630.0}
+[H6] 31 records (31 pools, 0 abstentions, 0 empty) -> /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/h056/pools.jsonl  sha256=f1819ff87af052ac  vote 0.2s  peak {'self_peak_rss_mib': 630.0, 'largest_child_peak_rss_mib': 630.0}
+2026-11-29 05:52:40,337 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:40,337 - e2e_vote_harness.pg - WARNING - SIGNAL QUALITY GATE - EARLY BLOCK
+2026-11-29 05:52:40,337 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:40,337 - e2e_vote_harness.pg - WARNING -   Status: degenerate
+2026-11-29 05:52:40,337 - e2e_vote_harness.pg - WARNING -   Model was not trained (degenerate signal)
+2026-11-29 05:52:40,337 - e2e_vote_harness.pg - WARNING -   checkpoint_path: None
+2026-11-29 05:52:40,337 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:40,337 - e2e_vote_harness.pg - WARNING - Skipping model load - no valid model exists
+2026-11-29 05:52:40,337 - e2e_vote_harness.pg - WARNING - WATCHER AGENT will decide recovery action
+2026-11-29 05:52:40,337 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:40,341 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:40,341 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:40,341 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:40,341 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:40,341 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:40,341 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:40,341 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:40,341 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:40,342 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:40,342 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:40,342 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:40,342 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:40,342 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:40,342 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:40,342 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:40,342 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:40,342 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:40,342 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:40,342 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:40,342 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:40,342 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:40,342 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:40,342 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:40,342 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:40,342 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:40,342 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:40,342 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:40,342 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:40,342 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:40,342 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:40,342 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:40,342 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:40,342 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:40,342 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:40,342 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:40,342 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:40,342 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:40,342 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:40,342 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:40,342 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:40,342 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:40,342 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:40,343 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:40,343 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:40,343 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:40,343 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:40,343 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:40,343 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:40,343 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:40,343 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:40,343 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:40,343 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:40,343 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:40,343 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:40,343 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:40,343 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:40,343 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:40,343 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:40,343 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:40,343 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:40,343 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:40,343 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:40,343 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:40,343 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:40,343 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:40,343 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:40,343 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:40,343 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:40,343 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:40,343 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:40,343 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:40,343 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:40,343 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:40,343 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:40,343 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:40,344 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:40,344 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:40,344 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:40,344 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:40,344 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:40,344 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:40,344 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:40,344 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:40,344 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:40,344 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:40,344 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:40,344 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:40,344 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:40,344 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:40,344 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:40,344 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:40,344 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:40,344 - e2e_vote_harness.pg - WARNING - ============================================================
+[H6] 31 records (0 pools, 31 abstentions, 0 empty) -> /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/h057/pools.jsonl  sha256=094ec7fb51ad187a  vote 0.0s  peak {'self_peak_rss_mib': 630.0, 'largest_child_peak_rss_mib': 630.0}
+2026-11-29 05:52:40,863 - models.model_factory - INFO - Loading model: lightgbm from /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_lightgbm/best_model.txt
+2026-11-29 05:52:40,863 - models.wrappers.lightgbm_wrapper - INFO - LightGBM initialized with backend: gpu, device_id: 1
+2026-11-29 05:52:40,873 - models.wrappers.lightgbm_wrapper - INFO - LightGBM model loaded from /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_lightgbm/best_model.txt
+2026-11-29 05:52:40,873 - models.model_factory - INFO - Loaded lightgbm from /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_lightgbm/best_model.txt
+[H6] 31 records (31 pools, 0 abstentions, 0 empty) -> /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/h058/pools.jsonl  sha256=23ea7be0cde30cb2  vote 0.2s  peak {'self_peak_rss_mib': 630.0, 'largest_child_peak_rss_mib': 630.0}
+[H6] 31 records (31 pools, 0 abstentions, 0 empty) -> /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/h059/pools.jsonl  sha256=188004d5dcf89959  vote 0.2s  peak {'self_peak_rss_mib': 630.0, 'largest_child_peak_rss_mib': 630.0}
+2026-11-29 05:52:42,465 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:42,466 - e2e_vote_harness.pg - WARNING - SIGNAL QUALITY GATE - EARLY BLOCK
+2026-11-29 05:52:42,466 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:42,466 - e2e_vote_harness.pg - WARNING -   Status: degenerate
+2026-11-29 05:52:42,466 - e2e_vote_harness.pg - WARNING -   Model was not trained (degenerate signal)
+2026-11-29 05:52:42,466 - e2e_vote_harness.pg - WARNING -   checkpoint_path: None
+2026-11-29 05:52:42,466 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:42,466 - e2e_vote_harness.pg - WARNING - Skipping model load - no valid model exists
+2026-11-29 05:52:42,466 - e2e_vote_harness.pg - WARNING - WATCHER AGENT will decide recovery action
+2026-11-29 05:52:42,466 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:42,469 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:42,469 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:42,469 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:42,470 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:42,470 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:42,470 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:42,470 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:42,470 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:42,470 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:42,470 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:42,470 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:42,470 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:42,470 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:42,470 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:42,470 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:42,470 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:42,470 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:42,470 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:42,470 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:42,470 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:42,470 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:42,470 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:42,470 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:42,470 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:42,470 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:42,470 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:42,470 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:42,471 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:42,471 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:42,471 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:42,471 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:42,471 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:42,471 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:42,471 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:42,471 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:42,471 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:42,471 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:42,471 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:42,471 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:42,471 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:42,471 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:42,471 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:42,471 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:42,471 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:42,471 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:42,471 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:42,471 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:42,471 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:42,471 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:42,471 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:42,471 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:42,471 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:42,471 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:42,471 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:42,471 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:42,471 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:42,471 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:42,471 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:42,471 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:42,471 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:42,471 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:42,471 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:42,472 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:42,472 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:42,472 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:42,472 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:42,472 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:42,472 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:42,472 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:42,472 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:42,472 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:42,472 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:42,472 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:42,473 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:42,473 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:42,473 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:42,473 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:42,473 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:42,473 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:42,473 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:42,473 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:42,473 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:42,473 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:42,473 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:42,473 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:42,473 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:42,473 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:42,473 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:42,474 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:42,474 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:42,474 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:42,474 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:42,474 - e2e_vote_harness.pg - WARNING - ============================================================
+[H6] 31 records (0 pools, 31 abstentions, 0 empty) -> /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/h060/pools.jsonl  sha256=a92c6ba8d7a7d121  vote 0.0s  peak {'self_peak_rss_mib': 630.0, 'largest_child_peak_rss_mib': 630.0}
+2026-11-29 05:52:43,011 - models.model_factory - INFO - Loading model: lightgbm from /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_lightgbm/best_model.txt
+2026-11-29 05:52:43,012 - models.wrappers.lightgbm_wrapper - INFO - LightGBM initialized with backend: gpu, device_id: 1
+2026-11-29 05:52:43,020 - models.wrappers.lightgbm_wrapper - INFO - LightGBM model loaded from /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_lightgbm/best_model.txt
+2026-11-29 05:52:43,020 - models.model_factory - INFO - Loaded lightgbm from /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_lightgbm/best_model.txt
+[H6] 31 records (31 pools, 0 abstentions, 0 empty) -> /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/h061/pools.jsonl  sha256=ac5dad7bc9ba128a  vote 0.2s  peak {'self_peak_rss_mib': 630.0, 'largest_child_peak_rss_mib': 630.0}
+[H6] 31 records (31 pools, 0 abstentions, 0 empty) -> /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/h062/pools.jsonl  sha256=85051683d6f5faee  vote 0.2s  peak {'self_peak_rss_mib': 630.0, 'largest_child_peak_rss_mib': 630.0}
+2026-11-29 05:52:44,616 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:44,616 - e2e_vote_harness.pg - WARNING - SIGNAL QUALITY GATE - EARLY BLOCK
+2026-11-29 05:52:44,616 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:44,616 - e2e_vote_harness.pg - WARNING -   Status: degenerate
+2026-11-29 05:52:44,616 - e2e_vote_harness.pg - WARNING -   Model was not trained (degenerate signal)
+2026-11-29 05:52:44,616 - e2e_vote_harness.pg - WARNING -   checkpoint_path: None
+2026-11-29 05:52:44,616 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:44,616 - e2e_vote_harness.pg - WARNING - Skipping model load - no valid model exists
+2026-11-29 05:52:44,616 - e2e_vote_harness.pg - WARNING - WATCHER AGENT will decide recovery action
+2026-11-29 05:52:44,616 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:44,620 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:44,620 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:44,620 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:44,620 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:44,620 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:44,620 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:44,620 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:44,620 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:44,620 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:44,620 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:44,621 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:44,621 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:44,621 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:44,621 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:44,621 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:44,621 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:44,621 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:44,621 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:44,621 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:44,621 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:44,621 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:44,621 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:44,621 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:44,621 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:44,621 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:44,621 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:44,621 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:44,621 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:44,621 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:44,621 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:44,621 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:44,621 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:44,621 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:44,621 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:44,621 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:44,621 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:44,621 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:44,621 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:44,621 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:44,621 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:44,621 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:44,621 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:44,622 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:44,622 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:44,622 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:44,622 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:44,622 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:44,622 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:44,622 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:44,622 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:44,622 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:44,622 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:44,622 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:44,622 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:44,622 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:44,622 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:44,622 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:44,622 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:44,622 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:44,622 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:44,622 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:44,622 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:44,622 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:44,622 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:44,622 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:44,622 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:44,622 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:44,622 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:44,622 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:44,622 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:44,622 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:44,622 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:44,622 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:44,622 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:44,622 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:44,622 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:44,623 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:44,623 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:44,623 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:44,623 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:44,623 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:44,623 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:44,623 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:44,623 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:44,623 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:44,623 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:44,623 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:44,623 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:44,623 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:44,623 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:44,623 - e2e_vote_harness.pg - WARNING - ============================================================
+2026-11-29 05:52:44,623 - e2e_vote_harness.pg - WARNING - PREDICTION_SKIPPED - Signal gate blocked during init
+2026-11-29 05:52:44,623 - e2e_vote_harness.pg - WARNING - ============================================================
+[H6] 31 records (0 pools, 31 abstentions, 0 empty) -> /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/h063/pools.jsonl  sha256=337533dd2f9b55ed  vote 0.0s  peak {'self_peak_rss_mib': 630.0, 'largest_child_peak_rss_mib': 630.0}
+2026-11-29 05:52:45,144 - models.model_factory - INFO - Loading model: lightgbm from /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_lightgbm/best_model.txt
+2026-11-29 05:52:45,144 - models.wrappers.lightgbm_wrapper - INFO - LightGBM initialized with backend: gpu, device_id: 1
+2026-11-29 05:52:45,154 - models.wrappers.lightgbm_wrapper - INFO - LightGBM model loaded from /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_lightgbm/best_model.txt
+2026-11-29 05:52:45,155 - models.model_factory - INFO - Loaded lightgbm from /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_lightgbm/best_model.txt
+[H6] 36 records (36 pools, 0 abstentions, 0 empty) -> /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/h064/pools.jsonl  sha256=b5accce3f4145c22  vote 0.2s  peak {'self_peak_rss_mib': 630.0, 'largest_child_peak_rss_mib': 630.0}
+2026-11-29 05:52:46,533 - models.model_factory - INFO - Loading model: lightgbm from /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_lightgbm/best_model.txt
+2026-11-29 05:52:46,534 - models.wrappers.lightgbm_wrapper - INFO - LightGBM initialized with backend: gpu, device_id: 1
+2026-11-29 05:52:46,540 - models.wrappers.lightgbm_wrapper - INFO - LightGBM model loaded from /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_lightgbm/best_model.txt
+2026-11-29 05:52:46,540 - models.model_factory - INFO - Loaded lightgbm from /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_lightgbm/best_model.txt
+[H6] 36 records (36 pools, 0 abstentions, 0 empty) -> /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/h066/pools.jsonl  sha256=b5accce3f4145c22  vote 0.2s  peak {'self_peak_rss_mib': 630.0, 'largest_child_peak_rss_mib': 630.0}
+2026-11-29 05:52:47,425 - models.model_factory - INFO - Loading model: lightgbm from /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_lightgbm/best_model.txt
+2026-11-29 05:52:47,425 - models.wrappers.lightgbm_wrapper - INFO - LightGBM initialized with backend: gpu, device_id: 1
+2026-11-29 05:52:47,432 - models.wrappers.lightgbm_wrapper - INFO - LightGBM model loaded from /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_lightgbm/best_model.txt
+2026-11-29 05:52:47,432 - models.model_factory - INFO - Loaded lightgbm from /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_lightgbm/best_model.txt
+[H6] 36 records (36 pools, 0 abstentions, 0 empty) -> /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/h067/pools.jsonl  sha256=e02d85908d160b61  vote 0.2s  peak {'self_peak_rss_mib': 630.0, 'largest_child_peak_rss_mib': 630.0}
+2026-11-29 05:52:48,182 - models.model_factory - INFO - Loading model: lightgbm from /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_lightgbm/best_model.txt
+2026-11-29 05:52:48,182 - models.wrappers.lightgbm_wrapper - INFO - LightGBM initialized with backend: gpu, device_id: 1
+2026-11-29 05:52:48,189 - models.wrappers.lightgbm_wrapper - INFO - LightGBM model loaded from /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_lightgbm/best_model.txt
+2026-11-29 05:52:48,189 - models.model_factory - INFO - Loaded lightgbm from /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/fixture/models_lightgbm/best_model.txt
+[H6] 36 records (36 pools, 0 abstentions, 0 empty) -> /mnt/scratch/tfm_worktrees/sub/20261129-041051-s12g_item4b/data/e2e_vote_selftest/20261129_055046/h068/pools.jsonl  sha256=379b81608b72bfd8  vote 0.2s  peak {'self_peak_rss_mib': 630.1, 'largest_child_peak_rss_mib': 630.1}
+KILLED M1 vote index t-1: tag=G2 hits=2 :: [G2] pool != CLI at t=275
+KILLED M2 ranking reversed: tag=G1 hits=1 :: [G1] pool != CLI
+KILLED M3 X drift between draws: tag=G3 hits=1 :: [G3] RankOnce caught X drift: ranking input X changed between draws (dd5d36ad3693 != 012aa
+KILLED M4 line dropped/shifted: tag=GI hits=1 :: [GI] integrity check fired: output lines do not match the block one-for-one, in order
+KILLED M5 repeats collapsed: tag=G9 hits=1 :: [G9] pool len 38 != 41
+KILLED M6 per_skip ignored: tag=G7 hits=1 :: [G7] per_skip 3 != CLI
+KILLED M7 no-model refusal removed: tag=G6 hits=1 :: [G6] missing checkpoint produced a pool (mean fallback credited)
+KILLED M8 reverse survivors passed: tag=G1 hits=1 :: [G1] pool != CLI
+KILLED M9 tie-break ignored: tag=G10 hits=1 :: [G10] tie-break seed_asc t=295: [481, 565, 726, 536, 891, 902, 804, 8, 963, 844, 763, 438, 583, 342, 626, 992,
+KILLED M10 missing-feature check blind: tag=G11 hits=1 :: [G11] missing feature not refused: [FAILCLOSED] expected HarnessError, run succeeded: ['--survivors', '/mnt/sc
+KILLED M11 cutoff after target: tag=G12 hits=93 :: [G12] grader reader rejected H6 output: pools line 1: data_cutoff_index 271 > target 270: the forecast used da
+KILLED M12 stale target date/session: tag=G12 hits=93 :: [G12] grader reader rejected H6 output: pools line 1: target (2020-05-15, evening) differs from dataset row 27
+KILLED M13 pool_sha256 redefined: tag=G12 hits=93 :: [G12] grader reader rejected H6 output: pools line 1: pool_sha256 does not match the pool as written
+KILLED M14 dataset_sha256 wrong: tag=G12 hits=93 :: [G12] grader reader rejected H6 output: pools line 1: dataset_sha256 '3cc07cb1f458ee98ec1bd7338a473ef28ac25a69
+KILLED M17 seal ignored (sealed draws read): tag=G14 hits=1 :: [G14] sealed run touched a sealed draw value: history has 270 draws, dataset has 300 (the files are not aligne
+KILLED M18 padded history one short: tag=G14 hits=60 :: [G14] real t=271: sealed pool [758, 303, 204, 627, 156, 803, 243, 517, 232, 557, 921, 99, 606, 869, 621, 193, 
+KILLED M25 LL-1 capability check skipped: tag=G19 hits=1 :: [G19] no refusal on 50cd6837abda's files (they lack LL-1): {'requested': {}, 'pipeline_has_switch': None, 'fil
+[selftest] gates 15/15 pass, mutants 17/17 killed, 122.3s, peak RSS {'self': 630.1, 'largest_child': 630.1} MiB

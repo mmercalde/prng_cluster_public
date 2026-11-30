@@ -1,0 +1,35 @@
+VERIFICATION test_step2_worker_c2 START
+  scorer_trial_worker.py sha256 eb6148e2610a04574af0f90dff6a5fa8d03c30a566677d87f788620bc8cfbecf
+  base 435a46b (STEP2_TEST_BASE or merge-base HEAD main)
+  435a46b:scorer_trial_worker.py sha256 a7e48329c8447641d4fd8acf36eae23e73ee51075f9d72d443486fd774f70046
+[PASS] G-F5-SMALL: ss=100 objective=0.746153; ss=5000 objective=0.746153 (independent formula 0.746153, kept 10/100)
+[PASS] G-F5-HEAD-RED: HEAD raises UnboundLocalError: local variable 'sm_arr' referenced before assignment
+[PASS] G-PARITY-SAMPLED: 60/60 equal to HEAD (scored 58, rejected -1.0 2)
+2026-11-29 10:05:58,269 - utils.survivor_loader - INFO - Loaded 40 survivors from npz (s.npz)
+[PASS] G-F14-CALL: kwargs {'allow_fallback': False, 'return_format': 'array'}
+2026-11-29 10:05:58,277 - utils.survivor_loader - INFO - Loaded 40 survivors from npz (s.npz)
+[PASS] G-F14-NPZ-OK: 40 rows loaded from npz
+[PASS] G-F14-NO-FALLBACK: FileNotFoundError: Survivor file not found: /mnt/scratch/tfm_worktrees/sub/20261129-090324-s12i_item4bfix1/logs/test_step2_worker_c2/f14_no_fallback/s.npz
+2026-11-29 10:05:58,286 - utils.survivor_loader - INFO - Loaded 40 survivors from json (bidirectional_survivors.json)
+[PASS] G-F14-JSON-PATH: ValueError: Step 2 reads survivor NPZ only; loader returned format 'json' from /mnt/scratch/tfm_worktrees/sub/20261129-090324-s12i_item4bfix1/logs/test_step2_worker_c2/f14_json_path/bidirectional_survivors.json
+[PASS] G-F6-KEPT: 11 HEAD lines for 7 names present verbatim; owner comment x5; signature equals HEAD
+[PASS] G-F6-DOC: module: 'scorer_trial_worker.py (v4.3 - Subset-Selection, skip_mode enrichment objective, TB S107)'; HEAD v4.2 block (25 lines) verbatim under the heading
+[PASS] G-SEARCH-SPACE: generate_scorer_jobs.py == HEAD
+[KILLED] M1 F5 fix removed (else branch leaves sm_arr unassigned) (by g_f5_small) UnboundLocalError: local variable 'sm_arr' referenced before assignment
+2026-11-29 10:05:58,337 - utils.survivor_loader - INFO - Loaded 40 survivors from npz (s.npz)
+[KILLED] M2 F14 fallback re-enabled (by g_f14_call) AssertionError: kwargs {'allow_fallback': True, 'return_format': 'array'}
+2026-11-29 10:05:58,342 - utils.survivor_loader - WARNING - NPZ not found, falling back to JSON: /mnt/scratch/tfm_worktrees/sub/20261129-090324-s12i_item4bfix1/logs/test_step2_worker_c2/f14_no_fallback/s.json
+2026-11-29 10:05:58,342 - utils.survivor_loader - INFO - Loaded 40 survivors from json (s.json)
+[KILLED] M3 F14 fallback re-enabled (behaviour) (by g_f14_no_fallback) ValueError: Step 2 reads survivor NPZ only; loader returned format 'json' from /mnt/scratch/tfm_worktrees/sub/20261129-090324-s12i_item4bfix1/logs/test_step2_worker_c2/f14_
+2026-11-29 10:05:58,347 - utils.survivor_loader - INFO - Loaded 40 survivors from json (bidirectional_survivors.json)
+[KILLED] M4 F14 format check removed (by g_f14_json_path) AssertionError: a .json survivor path was accepted
+[KILLED] M5 objective weight changed (0.20 -> 0.21 coverage) (by g_parity_sampled) AssertionError: trial 0: 0.36284677801211584 vs HEAD 0.35284677801211584
+[KILLED] M6 per-trial sampling seed changed (by g_parity_sampled) AssertionError: trial 0: 0.2917150202228912 vs HEAD 0.35284677801211584
+[KILLED] M7 kept local tw_size removed (by g_f6_kept) AssertionError: kept lines differ from HEAD: missing ["    tw_size     = int(params.get('temporal_window_size', 100))"], extra []
+[KILLED] M8 kept local bc_arr removed from the not-sampled branch (by g_f6_kept) AssertionError: kept lines differ from HEAD: missing ['        bc_arr     = npz_bidirectional_count'], extra []
+[KILLED] M9 owner comment dropped above LAMBDA_SIZE (by g_f6_kept) AssertionError: no owner comment above 'LAMBDA_SIZE    = 0.30' (line before: 'MIN_KEEP_COUNT = 10')
+[KILLED] M10 historical v4.2 formula altered (0.30*size_pen -> 0.20*size_pen) (by g_f6_doc) AssertionError: HEAD's v4.2 block is not present verbatim after the heading
+
+10/10 gates PASS; 10/10 mutants KILLED; GPU modules loaded: none
+RESULT: PASS
+VERIFICATION test_step2_worker_c2 COMPLETE

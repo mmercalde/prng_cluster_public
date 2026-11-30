@@ -1,0 +1,20 @@
+[PASS] LAND.base_precondition base 7f4505aacceb lacks the branch's flags and has main's LL-3; new tree has both
+[PASS] LAND.trees_differ_only_in_code_files 7/7 differ
+[PASS] LAND.child_calls_probe_filter_exact kept 5/7 (want 5): only argv == ['lscpu', '--parse=core'] (basename of argv[0]) skipped; got [['lscpu', '-e'], ['/usr/bin/lscpu'], ['lscpu', '--parse=core', '-a'], ['lscpu', '--parse=cpu'], ['/usr/bin/python3', '-u', 'x.py']]
+  ran lightgbm/base: rc 0 in 134.7 s
+  ran lightgbm/base2: rc 0 in 168.4 s
+  ran lightgbm/new_default: rc 0 in 132.6 s
+  ran lightgbm/new_legacy: rc 0 in 134.0 s
+  ran lightgbm/new_full: rc 0 in 142.1 s
+  ran xgboost/base: rc 0 in 353.7 s
+  ran xgboost/base2: rc 0 in 317.1 s
+  ran xgboost/new_default: rc 0 in 256.2 s
+  ran xgboost/new_legacy: rc 0 in 243.4 s
+  ran xgboost/new_full: rc 0 in 233.1 s
+  ran catboost/base: rc 0 in 29.2 s
+  ran catboost/base2: rc 0 in 27.6 s
+  ran catboost/new_default: rc 0 in 29.7 s
+  ran catboost/new_legacy: rc 0 in 30.1 s
+  ran catboost/new_full: rc 0 in 27.1 s
+  ran neural_net/base: rc 0 in 68.2 s
+  ran neural_net/base2: rc 0 in 58.1 s

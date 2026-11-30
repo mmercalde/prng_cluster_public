@@ -421,7 +421,19 @@ Example:
     except Exception as e:
         print(f"ERROR: Failed to generate jobs: {e}")
         sys.exit(1)
-    
+
+    # [item 4b] step2_apply on: bind each job to the sha256 of the chunk bytes just written
+    # and to the pin digest (utils/step2_config.bind_jobs). Off: nothing is added.
+    if scorer_config_json is not None:
+        from utils.step2_config import Step2ConfigError, bind_jobs
+        try:
+            bind_jobs(jobs, pinned.digest)
+        except Step2ConfigError as e:
+            print(f"ERROR: Step 2 job binding failed (--step2-apply on): {e}")
+            sys.exit(1)
+        print(f"  Step 2 binding: {len(jobs)} jobs bound to their chunk sha256 and pin digest "
+              f"{pinned.digest}")
+
     # Save jobs file
     save_json(jobs, args.output_file)
     

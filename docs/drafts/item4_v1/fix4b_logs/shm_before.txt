@@ -1,0 +1,10 @@
+/dev/shm/prng:
+total 0
+drwxrwxr-x 3 michael michael 60 2026-11-28 19:49:01.199450933 -0800 .
+drwxrwxrwt 3 root    root    60 2026-11-29 04:21:26.842088523 -0800 ..
+drwxrwxr-x 2 michael michael 40 2026-11-29 04:09:46.494490273 -0800 step3
+
+/dev/shm/prng/step3:
+total 0
+drwxrwxr-x 2 michael michael 40 2026-11-29 04:09:46.494490273 -0800 .
+drwxrwxr-x 3 michael michael 60 2026-11-28 19:49:01.199450933 -0800 ..
