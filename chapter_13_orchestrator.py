@@ -135,6 +135,9 @@ class Chapter13Orchestrator:
         pool_source: str = 'legacy',                   # [grading link] 'legacy' = unchanged | 'sealed'
         dataset_pointer: Optional[str] = None,         # [grading link] sealed only
         sealed_arm: Optional[str] = None,              # [grading fix 4, F4] sealed only: primary arm
+        outcome_known_log: Optional[str] = None,       # [K2] sealed only; None = grader default
+        sealed_ledger: Optional[str] = None,           # [K2] sealed only; None = grader default
+        pool_grades: Optional[str] = None,             # [K2] sealed only; None = grader default
     ):
         from chapter_13_diagnostics import POOL_SOURCES, DEFAULT_DATASET_POINTER
         if pool_source not in POOL_SOURCES:
@@ -144,7 +147,13 @@ class Chapter13Orchestrator:
         self._diag_kwargs = ({} if pool_source == 'legacy' else
                              {"pool_source": pool_source,
                               "dataset_pointer": dataset_pointer or DEFAULT_DATASET_POINTER,
-                              **({"sealed_arm": sealed_arm} if sealed_arm else {})})
+                              **({"sealed_arm": sealed_arm} if sealed_arm else {}),
+                              # [K2, outcome-known plan §3] a separate stream's paths reach the
+                              # grader; each is passed only when given (else the grader default)
+                              **{k: v for k, v in (("outcome_known_log", outcome_known_log),
+                                                   ("sealed_ledger", sealed_ledger),
+                                                   ("pool_grades", pool_grades))
+                                 if v is not None}})
         if c13_model_loader not in C13_MODEL_LOADERS:
             raise ValueError(f"c13_model_loader={c13_model_loader!r} not in {C13_MODEL_LOADERS}")
         self.c13_model_loader = c13_model_loader
@@ -1136,6 +1145,15 @@ Examples:
                         help="[grading fix 4] the predeclared primary arm for --pool-source sealed "
                              "(default: the ledger's only arm; several arms and none declared: "
                              "nothing is counted)")
+    parser.add_argument("--outcome-known-log", default=None,
+                        help="[K2] outcome-known log for --pool-source sealed (default: the "
+                             "grader's, predictions/outcome_known.jsonl)")
+    parser.add_argument("--sealed-ledger", default=None,
+                        help="[K2] Step 6 sealed ledger for --pool-source sealed (default: the "
+                             "grader's, predictions/sealed_pools.jsonl)")
+    parser.add_argument("--pool-grades", default=None,
+                        help="[K2] append-only grade file for --pool-source sealed (default: the "
+                             "grader's, predictions/pool_grades.jsonl)")
     parser.add_argument("--json", action="store_true",
                        help="Output as JSON")
     
@@ -1160,6 +1178,9 @@ Examples:
         pool_source=args.pool_source,            # [grading link]
         dataset_pointer=args.dataset_pointer,    # [grading link]
         sealed_arm=args.sealed_arm,              # [grading fix 4]
+        outcome_known_log=args.outcome_known_log,  # [K2]
+        sealed_ledger=args.sealed_ledger,          # [K2]
+        pool_grades=args.pool_grades,              # [K2]
     )
     
     try:

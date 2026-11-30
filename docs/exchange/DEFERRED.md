@@ -28,3 +28,6 @@ Written only by `scripts/beta_relay.py`. One row per `OBJECTION` that Beta label
 | X-STEP0-TRSE-REPAIR | R2 | Q4. Landing script | 2026-11-28 15:20 PST | the observed history race requires a concurrent Step 0 writer during the one-time, quiescent landing. |
 | X-STEP0-TRSE-REPAIR | R3 | Q1. WATCHER freshness and P0.5 | 2026-11-28 16:45 PST | the recorded path divergence requires an explicit blank or null output override and a launch outside the repository root with the relative Step 0 script available. |
 | X-STEP0-TRSE-REPAIR | R3 | Q2. Refusal, history and landing | 2026-11-28 16:45 PST | recovery can fail with a traceback if a hard interruption leaves a partial undo or an I/O error strikes while the script finalizes evidence. |
+| X-OUTCOME-K125 | R1 | Q1 · K1 writer | 2026-11-30 12:36 PST | The failed-sync and restart paths can break durable intake once a caller uses K1, and the submitted code has no runtime caller. |
+| X-OUTCOME-K125 | R1 | Q2 · K5 order check | 2026-11-30 12:36 PST | A malformed, digest-matching version can abort the expanded scan once the sealed route has a populated known log. |
+| X-OUTCOME-K125 | R1 | Q3 · K2 flags | 2026-11-30 12:36 PST | Cross-stream counting requires opt-in sealed paths and populated logs, and item 6 has yet to wire that route. |

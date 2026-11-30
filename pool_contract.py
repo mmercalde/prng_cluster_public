@@ -502,6 +502,67 @@ def outcome_known_line(date, session, known_utc=None):
             "known_utc": known_utc or utc_now_z()}
 
 
+# K1 (outcome-known log plan, docs/drafts/grading_v1/PLAN_OUTCOME_KNOWN_LOG_20261129.md §2-§3;
+# owner ruling 2026-11-30 10:52 "build K1 + K2 + K5 before item 6"): the one writer.
+OUTCOME_KNOWN_FIELDS = ("schema", "date", "session", "known_utc", "source", "run_id")
+
+
+def append_outcome_known(log_path, keys, known_utc, *, source, run_id):
+    """K1: append one outcome-known line per draw key not yet in the log, durably.
+
+    keys       iterable of (date, session); each must be a valid draw key
+    known_utc  the time the intake took BEFORE it asked for (or opened) the draws (write-ahead
+               rule, plan §2: t_req); a UTC stamp parse_utc reads. No default: the caller takes it.
+    source     non-empty string (plan §2: "<fetcher id>", "backfill_floor", "practice:<id>")
+    run_id     non-empty string
+
+    Every argument is checked before anything is written. Under file_lock(log): close a torn tail
+    (close_open_tail), read the keys already in the log as the grader reads them (OutcomeKnown:
+    closed, well-formed lines only), then append the new keys' lines in one write, flush, fsync,
+    and fsync the directory when the file is new. A key already in the log is not written again
+    (the earliest line counts for the grader anyway). Lines carry only OUTCOME_KNOWN_FIELDS,
+    sorted keys, ASCII: never a draw value. Returns the keys written, in input order."""
+    if not isinstance(source, str) or not source:
+        raise ValueError("source must be a non-empty string")
+    if not isinstance(run_id, str) or not run_id:
+        raise ValueError("run_id must be a non-empty string")
+    if parse_utc(known_utc) is None:
+        raise ValueError(f"known_utc {known_utc!r} is not a UTC time stamp")
+    want = []
+    for k in keys:
+        try:
+            d, s = k
+        except (TypeError, ValueError):
+            raise ValueError(f"{k!r} is not a (date, session) key")
+        if not valid_target(d, s):
+            raise ValueError(f"({d!r}, {s!r}) is not a valid draw key")
+        if (d, s) not in want:
+            want.append((d, s))
+    lp = Path(log_path)
+    lp.parent.mkdir(parents=True, exist_ok=True)
+    with file_lock(lp):
+        close_open_tail(lp)
+        have = OutcomeKnown(lp)
+        if have.error:
+            raise OSError(f"outcome-known log {lp} cannot be read: {have.error}")
+        new = [k for k in want if have.known(k) is None]
+        if not new:
+            return []
+        data = b"".join(json.dumps(dict(outcome_known_line(d, s, known_utc), source=source,
+                                        run_id=run_id),
+                                   sort_keys=True, separators=(",", ":"),
+                                   ensure_ascii=True).encode("ascii") + b"\n"
+                        for d, s in new)
+        new_file = not lp.exists()
+        with open(lp, "ab") as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        if new_file:
+            _fsync_dir(lp)
+    return new
+
+
 def read_ledger(path):
     """[(lineno, line_sha256, obj_or_None, parse_error_or_None)]. A missing file is []. Blank
     lines and bad JSON are kept as entries (graded ERROR_MALFORMED), not skipped.
@@ -716,6 +777,25 @@ def _frozen_by_publications(tkey, gen, pub, identity, publications):
     return None, None, {"frozen_versions_checked": checked}
 
 
+def _published_before_known(tkey, known_t, publications):
+    """K5 (outcome-known plan §2 "(d)"): None if the first version holding the target was
+    published at or after the target's known time; else a reason ("intake order not shown").
+    Only versions published before known_t can break the order: one that holds the target, or
+    one that cannot be read. The grading version holds the target and is in the records at its
+    published_utc (_frozen_by_publications checked it), so it is covered by the same scan."""
+    for e in publications.entries:
+        if e["published"] is None or e["published"] >= known_t:
+            continue
+        inf = publications.info(e)
+        if "error" in inf:
+            return (f"intake order not shown: publication record {e['filename']}, published "
+                    f"before the outcome-known time, cannot be read ({inf['error'][:120]})")
+        if tkey in inf["keys"]:
+            return (f"intake order not shown: version {e['filename'][:-len('.json')]} holds the "
+                    "target and was published before the target's outcome-known time")
+    return None
+
+
 def _producer_inside(prod_rows, cutoff, gidx):
     """None if rows[:cutoff] of the producer lie inside the grading version key for key and
     value for value; else a reason (no draw values in it)."""
@@ -913,6 +993,12 @@ def _grade_one(record, gidx, identity, prod_rows, prod_idx_cache, mode, publicat
             return _grade(ERROR_NOT_FROZEN, "the durable seal time is not before the time the "
                           "outcome first became known (known before released)", record, identity,
                           **base)
+        # K5 (outcome-known plan §2 "(d)", §3): intake order. The first version that holds the
+        # target must be published at or after the target's known time; else the intake broke
+        # the write-ahead rule and the known time cannot be trusted
+        why = _published_before_known(tkey, known_t, publications)
+        if why:
+            return _grade(ERROR_SEAL_UNPROVEN, why, record, identity, **base)
         extra = dict(extra, seal_durable_utc=seal_t.strftime("%Y-%m-%dT%H:%M:%S.%fZ"),
                      outcome_known_utc=known_t.strftime("%Y-%m-%dT%H:%M:%S.%fZ"))
         frozen_check = ("exact" if _ident(identity, "predecessor_sha256") == record["dataset_sha256"]
