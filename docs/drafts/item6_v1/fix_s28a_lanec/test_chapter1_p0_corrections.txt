@@ -1,0 +1,142 @@
+======================================================================
+CHAPTER 1 P0 CORRECTIONS — items 1-5 acceptance harness
+======================================================================
+
+--- GATES (clean tree) ---
+  [[92mPASS[0m] G-FLAG-FAILCLOSED
+  [[92mPASS[0m] G-STRATEGY-FAILCLOSED
+  [[92mPASS[0m] G-NO-SILENT-SUBSTITUTION
+
+================================================================================
+BAYESIAN WINDOW OPTIMIZATION WITH REAL SIEVES
+================================================================================
+Lottery file: /home/michael/agent_lanes_20261201/s27b_k3release/s28a/tmp/test_chapter1_p0_corrections/ch1_p0_fixture_id2ewbua/pub/daily3-20261129T000000000000Z-3d53922b9241.json
+Trials: 1
+Seed count: 1,000
+PRNG type: java_lcg
+Mode: CONSTANT SKIP ONLY (original behavior)
+Output: /home/michael/agent_lanes_20261201/s27b_k3release/s28a/tmp/test_chapter1_p0_corrections/ch1_p0_meta_m0gqves7/a.json
+================================================================================
+
+🔧 Initializing 26-GPU coordinator...
+
+🚀 Starting Bayesian optimization with real sieve execution...
+
+   [COVERAGE] Logged range 0 → 1,000 for java_lcg (best_seed=None)
+
+✅ Optimal configuration saved to: /home/michael/agent_lanes_20261201/s27b_k3release/s28a/tmp/test_chapter1_p0_corrections/ch1_p0_meta_m0gqves7/a.json
+
+📊 Splitting lottery data for train/holdout...
+✅ Saved 160 training draws to train_history.json
+✅ Saved 40 holdout draws to holdout_history.json
+
+================================================================================
+BAYESIAN WINDOW OPTIMIZATION WITH REAL SIEVES
+================================================================================
+Lottery file: /home/michael/agent_lanes_20261201/s27b_k3release/s28a/tmp/test_chapter1_p0_corrections/ch1_p0_fixture_id2ewbua/pub/daily3-20261129T000000000000Z-3d53922b9241.json
+Trials: 1
+Seed count: 1,000
+PRNG type: java_lcg
+Mode: CONSTANT SKIP ONLY (original behavior)
+Output: /home/michael/agent_lanes_20261201/s27b_k3release/s28a/tmp/test_chapter1_p0_corrections/ch1_p0_meta_m0gqves7/b.json
+================================================================================
+
+🔧 Initializing 26-GPU coordinator...
+
+🚀 Starting Bayesian optimization with real sieve execution...
+
+   [COVERAGE] Logged range 0 → 1,000 for java_lcg (best_seed=None)
+
+✅ Optimal configuration saved to: /home/michael/agent_lanes_20261201/s27b_k3release/s28a/tmp/test_chapter1_p0_corrections/ch1_p0_meta_m0gqves7/b.json
+
+📊 Splitting lottery data for train/holdout...
+✅ Saved 160 training draws to train_history.json
+✅ Saved 40 holdout draws to holdout_history.json
+
+================================================================================
+BAYESIAN WINDOW OPTIMIZATION WITH REAL SIEVES
+================================================================================
+Lottery file: /home/michael/agent_lanes_20261201/s27b_k3release/s28a/tmp/test_chapter1_p0_corrections/ch1_p0_fixture_id2ewbua/pub/daily3-20261129T000000000000Z-3d53922b9241.json
+Trials: 1
+Seed count: 1,000
+PRNG type: java_lcg
+Mode: CONSTANT SKIP ONLY (original behavior)
+Output: /home/michael/agent_lanes_20261201/s27b_k3release/s28a/tmp/test_chapter1_p0_corrections/ch1_p0_meta_m0gqves7/c.json
+================================================================================
+
+🔧 Initializing 26-GPU coordinator...
+
+🚀 Starting Bayesian optimization with real sieve execution...
+
+   [COVERAGE] Logged range 0 → 1,000 for java_lcg (best_seed=None)
+⚠️  [D-4] no authoritative executed forward threshold for the winning trial — OMITTING the field rather than substituting a value: no forward threshold available: config carries none and no default was supplied — refusing to invent one
+⚠️  [D-4] no authoritative executed reverse threshold for the winning trial — OMITTING the field rather than substituting a value: no reverse threshold available: config carries none and no default was supplied — refusing to invent one
+
+✅ Optimal configuration saved to: /home/michael/agent_lanes_20261201/s27b_k3release/s28a/tmp/test_chapter1_p0_corrections/ch1_p0_meta_m0gqves7/c.json
+
+📊 Splitting lottery data for train/holdout...
+✅ Saved 160 training draws to train_history.json
+✅ Saved 40 holdout draws to holdout_history.json
+
+================================================================================
+BAYESIAN WINDOW OPTIMIZATION WITH REAL SIEVES
+================================================================================
+Lottery file: /home/michael/agent_lanes_20261201/s27b_k3release/s28a/tmp/test_chapter1_p0_corrections/ch1_p0_fixture_id2ewbua/pub/daily3-20261129T000000000000Z-3d53922b9241.json
+Trials: 1
+Seed count: 1,000
+PRNG type: java_lcg
+Mode: CONSTANT SKIP ONLY (original behavior)
+Output: /home/michael/agent_lanes_20261201/s27b_k3release/s28a/tmp/test_chapter1_p0_corrections/ch1_p0_meta_m0gqves7/e.json
+================================================================================
+
+🔧 Initializing 26-GPU coordinator...
+
+🚀 Starting Bayesian optimization with real sieve execution...
+
+   [COVERAGE] Logged range 0 → 1,000 for java_lcg (best_seed=None)
+
+✅ Optimal configuration saved to: /home/michael/agent_lanes_20261201/s27b_k3release/s28a/tmp/test_chapter1_p0_corrections/ch1_p0_meta_m0gqves7/e.json
+
+📊 Splitting lottery data for train/holdout...
+✅ Saved 160 training draws to train_history.json
+✅ Saved 40 holdout draws to holdout_history.json
+  [[92mPASS[0m] G-METADATA-PROVENANCE
+  [[92mPASS[0m] G-SNAPSHOT-EXTRACTED
+  [[92mPASS[0m] G-SKIP-DEFECT-NOTE
+
+--- MUTANTS (fault-injection controls) ---
+  [[92mPASS[0m] M1 restore silent no-op on a threshold flag
+  [[92mPASS[0m] M2 re-permit --strategy random
+
+================================================================================
+BAYESIAN WINDOW OPTIMIZATION WITH REAL SIEVES
+================================================================================
+Lottery file: /home/michael/agent_lanes_20261201/s27b_k3release/s28a/tmp/test_chapter1_p0_corrections/ch1_p0_fixture_id2ewbua/pub/daily3-20261129T000000000000Z-3d53922b9241.json
+Trials: 1
+Seed count: 1,000
+PRNG type: java_lcg
+Mode: CONSTANT SKIP ONLY (original behavior)
+Output: /home/michael/agent_lanes_20261201/s27b_k3release/s28a/tmp/test_chapter1_p0_corrections/ch1_p0_meta_mut_kgyy23mz/m.json
+================================================================================
+
+🔧 Initializing 26-GPU coordinator...
+
+🚀 Starting Bayesian optimization with real sieve execution...
+
+   [COVERAGE] Logged range 0 → 1,000 for java_lcg (best_seed=None)
+
+✅ Optimal configuration saved to: /home/michael/agent_lanes_20261201/s27b_k3release/s28a/tmp/test_chapter1_p0_corrections/ch1_p0_meta_mut_kgyy23mz/m.json
+
+📊 Splitting lottery data for train/holdout...
+✅ Saved 160 training draws to train_history.json
+✅ Saved 40 holdout draws to holdout_history.json
+  [[92mPASS[0m] M3 restore the 0.72/0.81 constants
+  [[92mPASS[0m] M4 restore random-search fallback on missing Optuna
+  [[92mPASS[0m] M5 hand-edit a bound in the chapter snapshot
+  [[92mPASS[0m] M6 remove the skip defect callout
+
+======================================================================
+12/12 checks green (6 gates + 6 mutants)
+
+SENTINEL : PASS
+RC=0 secs=50

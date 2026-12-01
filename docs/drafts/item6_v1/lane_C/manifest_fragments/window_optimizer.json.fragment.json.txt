@@ -1,0 +1,19 @@
+{
+  "_lane": "item 6 lane C, Step 0 switch b (--rule-a-cap). Owner hand-lands. Not applied in the worktree.",
+  "_where": "agent_manifests/window_optimizer.json: default_params append rule_a_cap (last); actions[0].args_map append rule-a-cap (last); param_docs append rule_a_cap (last)",
+  "_why": "WATCHER drops a param the manifest does not declare (agents/watcher_agent.py run_step, 'if key in allowed_params'). null is omitted from argv ('Skip None and empty string values'), so today's Step 1 argv and search digest are unchanged; an operator or the loop sets 'off' to emit --rule-a-cap off. utils/step1_search_ledger.py adds search_space.rule_a_cap only when 'off'.",
+  "default_params_append": {
+    "rule_a_cap": null
+  },
+  "args_map_append": {
+    "rule-a-cap": "rule_a_cap"
+  },
+  "param_docs_append": {
+    "rule_a_cap": {
+      "type": "string",
+      "default": null,
+      "description": "[ITEM 6 LANE C, Step 0 switch b] null or 'on' (default, today): TRSE Rule A may narrow the window_size ceiling to 32. 'off': Rule A is not applied in either Step 1 path (single-process and n_parallel partitions); the run records it (results and optimal_window_config.json key rule_a_cap). A search opened with 'off' carries search_space.rule_a_cap='off' and refuses a cap-on run, and the reverse. Hop 1 of 3 (hop 2 window_optimizer.py --rule-a-cap, hop 3 optimize_window(rule_a_cap=...)). Using 'off' on a counted run changes the S122 Rule A policy and is the owner's call."
+    }
+  },
+  "gate": "tests/test_step0_trse_repair.py G3 accepts exactly this addition or none"
+}

@@ -449,6 +449,54 @@ def _s0_added_lines(W):
     return plus
 
 
+# [ITEM6 sync 2026-11-30; owner ruling logs/e2e_session/OWNER_RULING_item6_build_after_r3_20261130.txt] item 6
+# lane A changes run_step on purpose (plan v4 §3.1a loop-scoped list encoding, §3.7b child journal): a keyword
+# `_loop`, its docstring lines, a re-entry block and a list-encoding block that runs only with `_loop` set. Its
+# own gate (tests/test_watcher_loop_lane_a.py G21) proves the argv without the loop equals base. Here they are
+# put back to base text word for word; any other edit to run_step still fails. Lane N's N1 lines all carry
+# "[N1" and change no base line, so they are dropped. Whole-file lines of lane A come from its recorded patch.
+ITEM6_A_MARK = "        _loop=None\n"
+ITEM6_A_RUN_STEP_BLOCKS = (
+    ("        _pin_bundle=None,\n" + ITEM6_A_MARK,
+     "        _pin_bundle=None\n"),
+    ("            params: Optional parameters to pass (overrides defaults)\n"
+     "            _loop: [ITEM6 lane A] agents.watcher_loop.StepHook, only from the loop and its\n"
+     "                approval route: loop-scoped list encoding and the child journal. None = today.\n",
+     "            params: Optional parameters to pass (overrides defaults)\n"),
+    ('        if _loop is not None and getattr(self, "_loop_ctx", None) is not _loop:\n'
+     '            _prev_loop_ctx = getattr(self, "_loop_ctx", None)\n'
+     "            self._loop_ctx = _loop\n"
+     "            try:\n"
+     "                return self.run_step(step, params, _pin_bundle=_pin_bundle, _loop=_loop)\n"
+     "            finally:\n"
+     "                self._loop_ctx = _prev_loop_ctx\n",
+     ""),
+    ("                # [ITEM6 lane A] loop-scoped list encoding (plan §3.1a): one token per int\n"
+     "                if _loop is not None and key in _loop.list_keys and isinstance(value, list):\n"
+     '                    cmd.append(f"--{cli_key}")\n'
+     "                    cmd.extend(str(int(v)) for v in value)\n"
+     "                    continue\n"
+     "\n",
+     ""),
+)
+
+
+def _item6_run_step_undo(new):
+    """run_step source lines with item 6 put back to base text: N1 lines dropped, lane A blocks undone."""
+    txt = "".join(l for l in new if "[N1" not in l)
+    for rep, base in ITEM6_A_RUN_STEP_BLOCKS:
+        assert txt.count(rep) == 1, ("run_step", "item 6 lane A block not word for word", rep.splitlines()[0])
+        txt = txt.replace(rep, base)
+    return txt.splitlines(keepends=True)
+
+
+def _item6_a_patch_plus():
+    """[ITEM6 sync] '+' lines of agents/watcher_agent.py in docs/drafts/item6_v1/sync/ITEM6_LANE_A_WA.patch."""
+    p = WORKTREE / "docs" / "drafts" / "item6_v1" / "sync" / "ITEM6_LANE_A_WA.patch"
+    return [l for l in (p.read_text().splitlines() if p.is_file() else [])
+            if l.startswith("+") and not l.startswith("+++")]
+
+
 def _w3_patch_lines():
     """[W3 2026-11-27] (+lines, -lines) of agents/watcher_agent.py in docs/drafts/unit_w/W3_OWNER_LAND.patch."""
     p = WORKTREE / "docs" / "drafts" / "unit_w" / "W3_OWNER_LAND.patch"
@@ -487,6 +535,11 @@ def test_argv_builders_unchanged(W, W_base):
         if name == "run_step" and S0_MARK in new:
             # [Step 0 repair 2026-11-28] its three run_step blocks, word for word, back to base text
             new = _s0_run_step_undo(new)
+        if name == "run_step" and ITEM6_A_MARK in new:
+            # [ITEM6 sync 2026-11-30] item 6 lanes A and N, back to base text (see ITEM6_A_RUN_STEP_BLOCKS)
+            new = _item6_run_step_undo(new)
+        elif any("[N1" in l for l in new):
+            new = [l for l in new if "[N1" not in l]   # [N1 item 6 lane N] its lines change no base line
         assert new == base, name
     diff = subprocess.run(["git", "-C", str(WORKTREE), "diff", "--no-color", "-U0", BASE_REV, "--",
                            "agents/watcher_agent.py"], capture_output=True, text=True).stdout
@@ -501,7 +554,13 @@ def test_argv_builders_unchanged(W, W_base):
                 sec = l.split(" b/")[-1]
             elif sec == "agents/watcher_agent.py" and l.startswith("+") and not l.startswith("+++"):
                 w2.append(l)
-        rest = list(added)
+        n1_plus = [l for l in added if "[N1" in l]   # [N1 item 6 lane N 2026-11-30] the record's own lines
+        rest = [l for l in added if "[N1" not in l]
+        a6_on = ("+" + ITEM6_A_MARK.rstrip("\n")) in added   # [ITEM6 sync] lane A's lines, all of them
+        a6_plus = _item6_a_patch_plus() if a6_on else []
+        for l in a6_plus:
+            assert l in rest, ("item 6 lane A line not added as recorded", l)
+            rest.remove(l)
         for l in w2:
             if l in rest:
                 rest.remove(l)
@@ -516,7 +575,7 @@ def test_argv_builders_unchanged(W, W_base):
             rest.remove(l)
         assert len(rest) == 9, rest            # 7-line import block (with comment, blank line) + 2 calls
         w2_replaced = len([l for l in w3_minus if "+" + l[1:] in w2])   # W2 lines the W3 patch rewrites
-        assert len(added) - len(s0_plus) in ((9 + len(w2) - w2_replaced + len(w3_plus),) if w3_on
+        assert len(added) - len(s0_plus) - len(n1_plus) - len(a6_plus) in ((9 + len(w2) - w2_replaced + len(w3_plus),) if w3_on
                                              else (9, 9 + len(w2))), added
 
 

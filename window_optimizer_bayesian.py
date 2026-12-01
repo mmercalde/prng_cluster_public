@@ -642,6 +642,12 @@ bounds.max_skip_max)
         # Shuffle test (S121) confirmed density_proxy measures digit bias, not
         # temporal correlation, so skip/offset advisory fields are unreliable
         # as hard bounds constraints.
+        # [ITEM 6 LANE C, Step 0 switch b] the ceiling as it is just before Rule A; read
+        # only when --rule-a-cap off (utils/rule_a_cap.py), after the unchanged block below.
+        # It is read here ONLY when the switch is set, so a default run reads exactly what
+        # base 883f39d reads (fix s28a: G-R3-Q2-AUTOSELECT passes a bare bounds object).
+        _rule_a_pre_max = (bounds.max_window_size
+                           if getattr(self, '_rule_a_cap', None) is not None else None)
         trse_ctx = _load_trse_context(trse_context_file)
         if trse_ctx:
             _regime_type  = trse_ctx.get('regime_type', 'unknown')
@@ -683,6 +689,15 @@ bounds.max_skip_max)
                       f"LOGGED ONLY (disabled: FFT on digit-bias signal is fragile)")
         else:
             print("[TRSE] No context found — running Step 1 with default bounds")
+
+        # [ITEM 6 LANE C, Step 0 switch b] `_rule_a_cap` is set on this object (by
+        # optimize_window, through BayesianOptimization.search) ONLY when the switch is
+        # off, so a default run never enters here and its bounds and output are unchanged.
+        if getattr(self, '_rule_a_cap', None) is not None:
+            from utils.rule_a_cap import (validate_rule_a_cap as _rac_validate,
+                                          lift_rule_a_cap as _rac_lift, RULE_A_CAP_OFF)
+            if _rac_validate(self._rule_a_cap, where="run_optimization") == RULE_A_CAP_OFF:
+                self._rule_a_cap_record = _rac_lift(bounds, _rule_a_pre_max, "[TRSE]")
 
         # [S184] The sampler arrives as an argument. It is NOT constructed here —
         # that is the whole point of `run_optimization`. See `search()` for the

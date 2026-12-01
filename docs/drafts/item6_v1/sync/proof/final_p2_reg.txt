@@ -1,0 +1,9 @@
+### 2026-12-01T03:00:48Z clone=/home/michael/agent_lanes_20261130/s24s_item6sync/p2 cmd=python3 -B tests/test_registry_repair.py
+Mem:              21           3           2           0          14          17
+PASS test_rr_imports
+PASS test_rr_dropped
+PASS test_rr_kept_unchanged
+PASS test_rr_flags_exist
+PASS test_rr_outside_unchanged
+5/5 passed in 0.5s; repaired=/home/michael/agent_lanes_20261130/s24s_item6sync/p2/docs/drafts/loop_v1/registry_repair_20261124/parameter_registry.py.repaired
+### rc=0 secs=0

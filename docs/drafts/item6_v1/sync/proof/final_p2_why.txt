@@ -1,0 +1,23 @@
+### 2026-12-01T03:00:43Z clone=/home/michael/agent_lanes_20261130/s24s_item6sync/p2 cmd=python3 -B -m pytest -q tests/test_why_report_flags.py --basetemp=/home/michael/agent_lanes_20261130/s24s_item6sync/out/final/why_pt -p no:cacheprovider
+Mem:              21           3           2           0          14          17
+................................                                         [100%]
+=============================== warnings summary ===============================
+tests/test_why_report_flags.py::test_no_flags_identical_to_base[proceed]
+  /home/michael/agent_lanes_20261130/s24s_item6sync/p2/agents/history/analysis_history.py:182: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.12/migration/
+    class AnalysisHistory(BaseModel):
+
+tests/test_why_report_flags.py::test_no_flags_identical_to_base[proceed]
+  /home/michael/agent_lanes_20261130/s24s_item6sync/p2/agents/contexts/base_agent_context.py:43: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.12/migration/
+    class BaseAgentContext(BaseModel, ABC):
+
+tests/test_why_report_flags.py::test_no_flags_identical_to_base[proceed]
+  /home/michael/agent_lanes_20261130/s24s_item6sync/p2/agents/contexts/window_optimizer_context.py:27: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.12/migration/
+    class WindowOptimizerContext(BaseAgentContext):
+
+tests/test_why_report_flags.py::test_no_flags_identical_to_base[proceed]
+  /home/michael/agent_lanes_20261130/s24s_item6sync/p2/agents/full_agent_context.py:26: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.12/migration/
+    class FullAgentContext(BaseModel):
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+32 passed, 4 warnings in 1.45s
+### rc=0 secs=2

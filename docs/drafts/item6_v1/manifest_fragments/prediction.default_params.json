@@ -1,0 +1,22 @@
+{
+  "manifest": "agent_manifests/prediction.json",
+  "section": "default_params",
+  "add_keys_null": {
+    "seal_pool_ledger": null,
+    "target_date": null,
+    "target_session": null,
+    "seal_k": null,
+    "survivor_source": null,
+    "survivors_scored": null
+  },
+  "cli_flags_reached": {
+    "seal_pool_ledger": "--seal-pool-ledger (prediction_generator.py:1379)",
+    "target_date": "--target-date (prediction_generator.py:1383)",
+    "target_session": "--target-session (prediction_generator.py:1386)",
+    "seal_k": "--seal-k, type=int nargs='+' (prediction_generator.py:1388); a list reaches it as one token per int only through run_step(_loop=...)",
+    "survivor_source": "--survivor-source (prediction_generator.py:1371)",
+    "survivors_scored": "--survivors-scored (prediction_generator.py:1376)"
+  },
+  "why_null_is_byte_identical": "run_step skips None values (agents/watcher_agent.py, 'Skip None and empty string values'); no caller passes these keys today, so argv is unchanged until the loop fills them",
+  "args_map_changes": "none (the underscore-to-hyphen fallback gives the flags above)"
+}

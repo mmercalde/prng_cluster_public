@@ -390,6 +390,8 @@ class WatcherConfig:
     # Safety
     halt_file: str = "/tmp/agent_halt"
     force_steps: set = None  # [S152] steps to bypass freshness check
+    # [ITEM6 lane A] progress path; the loop sets <workspace>/loop_runs/cluster_progress.json
+    progress_file: str = "/tmp/cluster_progress.json"
 
     def to_dict(self) -> Dict[str, Any]:
         """Convert to dict."""
@@ -2056,7 +2058,8 @@ class WatcherAgent:
         step: int,
         params: Dict[str, Any] = None,
         *,
-        _pin_bundle=None
+        _pin_bundle=None,
+        _loop=None
     ) -> Optional[Dict[str, Any]]:
         """
         Run a pipeline step and return results.
@@ -2064,10 +2067,22 @@ class WatcherAgent:
         Args:
             step: Step number (1-6)
             params: Optional parameters to pass (overrides defaults)
+            _loop: [ITEM6 lane A] agents.watcher_loop.StepHook, only from the loop and its
+                approval route: loop-scoped list encoding and the child journal. None = today.
 
         Returns:
             Results dict or None if failed
         """
+        if _loop is not None and getattr(self, "_loop_ctx", None) is not _loop:
+            _prev_loop_ctx = getattr(self, "_loop_ctx", None)
+            self._loop_ctx = _loop
+            try:
+                return self.run_step(step, params, _pin_bundle=_pin_bundle, _loop=_loop)
+            finally:
+                self._loop_ctx = _prev_loop_ctx
+        _n1 = getattr(self, '_n1_record', None)  # [N1 item 6 lane N] applied-values record; absent when off
+        if _n1 is not None and not _n1.in_dispatch:  # [N1] one dispatch wrapper records what the step applies
+            return _n1.dispatch(type(self).run_step, self, step, params, _pin_bundle=_pin_bundle, _loop=_loop)  # [N1] [ITEM6 sync] _loop passed through
         script = STEP_SCRIPTS.get(step)
         if not script:
             logger.error(f"No script defined for step {step}")
@@ -2603,6 +2618,12 @@ class WatcherAgent:
                 # otherwise fall back to underscore->hyphen conversion.
                 cli_key = _param_to_cli.get(key, key.replace("_", "-"))
 
+                # [ITEM6 lane A] loop-scoped list encoding (plan §3.1a): one token per int
+                if _loop is not None and key in _loop.list_keys and isinstance(value, list):
+                    cmd.append(f"--{cli_key}")
+                    cmd.extend(str(int(v)) for v in value)
+                    continue
+
                 # Boolean flag-only behavior
                 if isinstance(value, bool):
                     if value:
@@ -2627,6 +2648,8 @@ class WatcherAgent:
                 STEP1_PIN_SOURCE_MARKER, ",".join(sorted(_step1_pin)),
             )
 
+        if _n1 is not None:  # [N1] point A: resolve offers and non-default keys against the built argv
+            _n1.build_rows(step, default_params, final_params, params, cmd, manifest_data, _step1_pin)  # [N1]
         # [STEP1-SEARCH S6] A Step 1 run reached through WATCHER without its search id
         # refuses: the id must have reached argv (hop 1 manifest -> builder), carrying
         # exactly the open search's value. Checked on the built command, so a dropped
@@ -2850,6 +2873,9 @@ class WatcherAgent:
         suggestions = get_retry_params_suggestions(health)
         
         retry_params = dict(original_params or {})
+        _n1 = getattr(self, '_n1_record', None)  # [N1] point R: retry offers, held in memory only
+        if _n1 is not None:  # [N1]
+            _n1.begin_retry(5)  # [N1]
         
         # Apply suggestions to retry params
         if suggestions.get("model_type"):
@@ -2870,6 +2896,8 @@ class WatcherAgent:
             logger.info("[WATCHER][RETRY] Enabling LeakyReLU activation")
         
         logger.info("[WATCHER][RETRY] Modified params: %s", {k: v for k, v in retry_params.items() if k != "reason"})
+        if _n1 is not None:  # [N1]
+            _n1.offer_health(suggestions, retry_params)  # [N1]
 
         # --- S81_PHASE7_LLM_REFINEMENT ---
         # Phase 7: LLM diagnostics refinement (Session 81)
@@ -2962,6 +2990,8 @@ class WatcherAgent:
                                 _iface_err,
                             )
 
+                        if _n1 is not None:  # [N1] offers recorded before the loop applies them
+                            _n1.offer_llm(_llm_analysis.parameter_proposals, self._is_within_policy_bounds, _step_declared)  # [N1]
                         for _prop in _llm_analysis.parameter_proposals:
                             _pname = _prop.parameter
                             _pval = _prop.proposed_value
@@ -2998,6 +3028,8 @@ class WatcherAgent:
                                     '[WATCHER][LLM_DIAG] REJECTED (bounds): %s = %s',
                                     _pname, _pval,
                                 )
+                        if _n1 is not None:  # [N1] the proposal loop finished
+                            _n1.llm_done()  # [N1]
 
                         logger.info(
                             '[WATCHER][LLM_DIAG] focus=%s confidence=%.2f',
@@ -3081,18 +3113,33 @@ class WatcherAgent:
         env = os.environ.copy()
         env["PYTHONUNBUFFERED"] = "1"
         
+        # [ITEM6 lane A] loop child journal (plan §3.7b): durable intent before Popen, identity after
+        _lh = getattr(self, "_loop_ctx", None)
+        _lk = _lh.intent(step, cmd) if _lh is not None else None
         # Start process in new session for clean group kill
-        process = subprocess.Popen(
-            cmd,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            text=True,
-            bufsize=1,
-            stdin=subprocess.DEVNULL,
-            env=env,
-            start_new_session=True
-        )
-        
+        _n1 = getattr(self, '_n1_record', None)  # [N1] rows are written at child start
+        if _n1 is not None:  # [N1]
+            _n1.arm_launch(step)  # [N1] a Popen that raises leaves the rows launch_failed
+        try:
+            process = subprocess.Popen(
+                cmd,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                bufsize=1,
+                stdin=subprocess.DEVNULL,
+                env=env,
+                start_new_session=True
+            )
+        except Exception as _le:
+            if _lh is not None:
+                _lh.launch_failed(_lk, type(_le).__name__)
+            raise
+        if _lh is not None:
+            _lh.started(_lk, process.pid)
+        if _n1 is not None:  # [N1]
+            _n1.launched(step, process.pid)  # [N1]
+
         # Guard against None stdout (Team Beta recommendation A)
         if process.stdout is None:
             raise RuntimeError("Process stdout not available")
@@ -3157,6 +3204,8 @@ class WatcherAgent:
             # Final progress update
             self._write_progress_atomic(step, step_name, current_progress, 
                                         time.time() - start_time, finished=True)
+            if _lh is not None:
+                _lh.ended(_lk, process.returncode)
             
             return subprocess.CompletedProcess(
                 args=cmd,
@@ -3187,7 +3236,8 @@ class WatcherAgent:
             "timestamp": time.time()
         }
         
-        progress_file = "/tmp/cluster_progress.json"
+        # [ITEM6 lane A] WatcherConfig.progress_file, default the fixed path used before
+        progress_file = getattr(self.config, "progress_file", "/tmp/cluster_progress.json")
         temp_file = f"{progress_file}.tmp.{os.getpid()}"
         
         try:
@@ -4110,6 +4160,12 @@ def main():
     parser.add_argument("--search-reason", type=str, default=None)
     parser.add_argument("--search-repeat-of", type=str, default=None,
                         help="an earlier search_id; an EXPLICIT repeat gets a new id")
+    # [ITEM6 lane A+B] --loop*, --approve-loop/--reject-loop (test hook), --request-id, --reason
+    from agents import watcher_loop as _watcher_loop
+    _watcher_loop.add_arguments(parser)
+    parser.add_argument("--applied-record", choices=("off", "on"), default="off", help="[N1 item 6 lane N] record each setting WATCHER applies (one line per non-default or offered value) to <--applied-record-dir>/watcher_applied_params.jsonl; never a draw value")
+    parser.add_argument("--applied-record-dir", type=str, default="logs/watcher_applied", help="[N1] directory of the applied-values record (used only with --applied-record on)")
+    parser.add_argument("--applied-record-lock-timeout-s", type=float, default=5.0, help="[N1] seconds to wait for the record lock; on timeout that write is skipped and reported, the step is not changed")
     args = parser.parse_args()
 
     # [R-2 WATCHER SAFETY 2026-11-11] --dry-run must never launch. Only the
@@ -4154,10 +4210,18 @@ def main():
 
     # Create watcher
     watcher = WatcherAgent(config)
+    if args.applied_record == "on":  # [N1 item 6 lane N]
+        from agents.watcher_applied_record import AppliedRecorder  # [N1]
+        watcher._n1_record = AppliedRecorder(args.applied_record_dir, args.applied_record_lock_timeout_s)  # [N1]
+        logger.info("[N1] applied-values record on: dir=%s lock_timeout_s=%s run_id=%s", args.applied_record_dir, args.applied_record_lock_timeout_s, watcher._n1_record.run_id)  # [N1]
 
     # [STEP1-SEARCH stage 1 — S2] operator search commands: write/read and exit.
     if args.step1_search_open or args.step1_search_close or args.step1_search_status:
         sys.exit(step1_search_cli(watcher, args))
+
+    # [ITEM6 lane A+B] the loop modes: their own exit code; no other mode runs with them
+    if _watcher_loop.loop_mode_requested(args):
+        sys.exit(_watcher_loop.main_entry(watcher, args))
 
     # Execute command
     if args.status:

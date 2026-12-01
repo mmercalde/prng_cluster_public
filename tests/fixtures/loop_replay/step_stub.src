@@ -1,0 +1,37 @@
+# Recording stub for a Step 0-5 child script, copied INTO A LOOP WORKSPACE CLONE only (never run
+# from the repo). Stored as .src so the repo holds no extra importable .py. Usage as the step's
+# script: python3 <script> [args...]; for .sh steps: python3 .loop_stub_step.src <step> [args...].
+# Appends {step, script, argv, cwd, pid, pgid, t_start, t_end} to <cwd>/loop_stub_calls.jsonl.
+# Controls (fixture only): LOOPTEST_STUB_SLEEP_S, LOOPTEST_STUB_RC, LOOPTEST_STUB_STEPS (csv: only
+# these steps sleep / return RC). Writes nothing else. No draw value is read.
+import json, os, sys, time
+script = os.path.basename(sys.argv[0])
+args = sys.argv[1:]
+step = None
+if script == ".loop_stub_step.src" and args:
+    step, args = int(args[0]), args[1:]
+else:
+    step = {"trse_step0.py": 0, "window_optimizer.py": 1, "adaptive_meta_optimizer.py": 4,
+            "meta_prediction_optimizer_anti_overfit.py": 5}.get(script)
+t0 = time.time()
+only = [int(x) for x in os.environ.get("LOOPTEST_STUB_STEPS", "").split(",") if x.strip()]
+applies = (not only) or (step in only)
+import hashlib
+ctx = os.path.join(os.getcwd(), "trse_context.json")
+rec = {"step": step, "script": script, "argv": args, "cwd": os.getcwd(), "pid": os.getpid(),
+       "pgid": os.getpgid(0), "t_start": t0,
+       "trse_context_sha256": hashlib.sha256(open(ctx, "rb").read()).hexdigest() if os.path.isfile(ctx) else None}
+with open(os.path.join(os.getcwd(), "loop_stub_calls.jsonl"), "a") as f:
+    f.write(json.dumps(dict(rec, ev="start")) + "\n")
+# Step 0 stub: with LOOPTEST_STUB_STEP0_SRC set, replace trse_context.json by that file (the
+# "refreshed" context the test prepared), atomically. Step 1's stub then records its sha256.
+if step == 0 and os.environ.get("LOOPTEST_STUB_STEP0_SRC"):
+    import shutil
+    shutil.copy(os.environ["LOOPTEST_STUB_STEP0_SRC"], ctx + ".stubtmp")
+    os.replace(ctx + ".stubtmp", ctx)
+if applies and os.environ.get("LOOPTEST_STUB_SLEEP_S"):
+    time.sleep(float(os.environ["LOOPTEST_STUB_SLEEP_S"]))
+rc = int(os.environ.get("LOOPTEST_STUB_RC", "0")) if applies else 0
+with open(os.path.join(os.getcwd(), "loop_stub_calls.jsonl"), "a") as f:
+    f.write(json.dumps(dict(rec, ev="end", t_end=time.time(), rc=rc)) + "\n")
+sys.exit(rc)

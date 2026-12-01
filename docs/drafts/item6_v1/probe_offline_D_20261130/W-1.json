@@ -1,0 +1,118 @@
+{
+ "leg": "W-1",
+ "clone": "/home/michael/agent_lanes_20261130/s23d_item6D/probe_offline/clones/W-1",
+ "frozen_sha256": "bba09211a2f359e2b03ef8aa3609f637b3bd791645919563c97a1b007ddf4c52",
+ "run_step": {
+  "success": false,
+  "error": "Preflight BLOCKED: SSH unreachable: ['192.168.3.122', '192.168.3.156', '192.168.3.164']",
+  "blocked_by": "preflight_hard_failure"
+ },
+ "xset": {
+  "node_ids": [
+   "localhost",
+   "rrig6600",
+   "rrig6600b",
+   "rrig6600c"
+  ],
+  "remote": [
+   "rrig6600",
+   "rrig6600b",
+   "rrig6600c"
+  ],
+  "remote_execution": true,
+  "set_id": "d89834f1bf26"
+ },
+ "p05_provenance": [],
+ "dispatch": null,
+ "progress_calls": 0,
+ "elapsed_s": 0.2,
+ "popen": [
+  {
+   "ev": "popen",
+   "exe": "ssh",
+   "argv": [
+    "ssh",
+    "-o",
+    "ConnectTimeout=5",
+    "-o",
+    "BatchMode=yes",
+    "192.168.3.122",
+    "echo OK"
+   ]
+  },
+  {
+   "ev": "popen",
+   "exe": "ssh",
+   "argv": [
+    "ssh",
+    "-o",
+    "ConnectTimeout=5",
+    "-o",
+    "BatchMode=yes",
+    "192.168.3.156",
+    "echo OK"
+   ]
+  },
+  {
+   "ev": "popen",
+   "exe": "ssh",
+   "argv": [
+    "ssh",
+    "-o",
+    "ConnectTimeout=5",
+    "-o",
+    "BatchMode=yes",
+    "192.168.3.164",
+    "echo OK"
+   ]
+  },
+  {
+   "ev": "popen",
+   "exe": "ssh",
+   "argv": [
+    "ssh",
+    "-o",
+    "ConnectTimeout=5",
+    "-o",
+    "BatchMode=yes",
+    "192.168.3.122",
+    "RS=$(command -v rocm-smi 2>/dev/null); if [ -z \"$RS\" ] && [ -x /opt/rocm/bin/rocm-smi ]; then RS=/opt/rocm/bin/rocm-smi; fi; if [ -z \"$RS\" ]; then echo \"TFM_PROBE_STATUS=NO_BINARY\"; exit 0; fi; echo \"TFM_PROBE_BIN=$RS\"; OUT=$(\"$RS\"); RC=$?; if [ \"$RC\" -ne 0 ]; then echo \"TFM_PROBE_STATUS=EXIT_$RC\"; exit 0; fi; echo \"TFM_PROBE_STATUS=OK\"; printf '%s\\n' \"$OUT\" | grep -cE '^[0-9]+[[:space:]]' | sed 's/^/TFM_PROBE_COUNT=/'"
+   ]
+  },
+  {
+   "ev": "popen",
+   "exe": "ssh",
+   "argv": [
+    "ssh",
+    "-o",
+    "ConnectTimeout=5",
+    "-o",
+    "BatchMode=yes",
+    "192.168.3.156",
+    "RS=$(command -v rocm-smi 2>/dev/null); if [ -z \"$RS\" ] && [ -x /opt/rocm/bin/rocm-smi ]; then RS=/opt/rocm/bin/rocm-smi; fi; if [ -z \"$RS\" ]; then echo \"TFM_PROBE_STATUS=NO_BINARY\"; exit 0; fi; echo \"TFM_PROBE_BIN=$RS\"; OUT=$(\"$RS\"); RC=$?; if [ \"$RC\" -ne 0 ]; then echo \"TFM_PROBE_STATUS=EXIT_$RC\"; exit 0; fi; echo \"TFM_PROBE_STATUS=OK\"; printf '%s\\n' \"$OUT\" | grep -cE '^[0-9]+[[:space:]]' | sed 's/^/TFM_PROBE_COUNT=/'"
+   ]
+  },
+  {
+   "ev": "popen",
+   "exe": "ssh",
+   "argv": [
+    "ssh",
+    "-o",
+    "ConnectTimeout=5",
+    "-o",
+    "BatchMode=yes",
+    "192.168.3.164",
+    "RS=$(command -v rocm-smi 2>/dev/null); if [ -z \"$RS\" ] && [ -x /opt/rocm/bin/rocm-smi ]; then RS=/opt/rocm/bin/rocm-smi; fi; if [ -z \"$RS\" ]; then echo \"TFM_PROBE_STATUS=NO_BINARY\"; exit 0; fi; echo \"TFM_PROBE_BIN=$RS\"; OUT=$(\"$RS\"); RC=$?; if [ \"$RC\" -ne 0 ]; then echo \"TFM_PROBE_STATUS=EXIT_$RC\"; exit 0; fi; echo \"TFM_PROBE_STATUS=OK\"; printf '%s\\n' \"$OUT\" | grep -cE '^[0-9]+[[:space:]]' | sed 's/^/TFM_PROBE_COUNT=/'"
+   ]
+  }
+ ],
+ "connect": [],
+ "shim_calls": [
+  "ssh -o ConnectTimeout=5 -o BatchMode=yes 192.168.3.122 echo OK",
+  "ssh -o ConnectTimeout=5 -o BatchMode=yes 192.168.3.156 echo OK",
+  "ssh -o ConnectTimeout=5 -o BatchMode=yes 192.168.3.164 echo OK",
+  "ssh -o ConnectTimeout=5 -o BatchMode=yes 192.168.3.122 RS=$(command -v rocm-smi 2>/dev/null); if [ -z \"$RS\" ] && [ -x /opt/rocm/bin/rocm-smi ]; then RS=/opt/rocm/bin/rocm-smi; fi; if [ -z \"$RS\" ]; then echo \"TFM_PROBE_STATUS=NO_BINARY\"; exit 0; fi; echo \"TFM_PROBE_BIN=$RS\"; OUT=$(\"$RS\"); RC=$?; if [ \"$RC\" -ne 0 ]; then echo \"TFM_PROBE_STATUS=EXIT_$RC\"; exit 0; fi; echo \"TFM_PROBE_STATUS=OK\"; printf '%s\\n' \"$OUT\" | grep -cE '^[0-9]+[[:space:]]' | sed 's/^/TFM_PROBE_COUNT=/'",
+  "ssh -o ConnectTimeout=5 -o BatchMode=yes 192.168.3.156 RS=$(command -v rocm-smi 2>/dev/null); if [ -z \"$RS\" ] && [ -x /opt/rocm/bin/rocm-smi ]; then RS=/opt/rocm/bin/rocm-smi; fi; if [ -z \"$RS\" ]; then echo \"TFM_PROBE_STATUS=NO_BINARY\"; exit 0; fi; echo \"TFM_PROBE_BIN=$RS\"; OUT=$(\"$RS\"); RC=$?; if [ \"$RC\" -ne 0 ]; then echo \"TFM_PROBE_STATUS=EXIT_$RC\"; exit 0; fi; echo \"TFM_PROBE_STATUS=OK\"; printf '%s\\n' \"$OUT\" | grep -cE '^[0-9]+[[:space:]]' | sed 's/^/TFM_PROBE_COUNT=/'",
+  "ssh -o ConnectTimeout=5 -o BatchMode=yes 192.168.3.164 RS=$(command -v rocm-smi 2>/dev/null); if [ -z \"$RS\" ] && [ -x /opt/rocm/bin/rocm-smi ]; then RS=/opt/rocm/bin/rocm-smi; fi; if [ -z \"$RS\" ]; then echo \"TFM_PROBE_STATUS=NO_BINARY\"; exit 0; fi; echo \"TFM_PROBE_BIN=$RS\"; OUT=$(\"$RS\"); RC=$?; if [ \"$RC\" -ne 0 ]; then echo \"TFM_PROBE_STATUS=EXIT_$RC\"; exit 0; fi; echo \"TFM_PROBE_STATUS=OK\"; printf '%s\\n' \"$OUT\" | grep -cE '^[0-9]+[[:space:]]' | sed 's/^/TFM_PROBE_COUNT=/'"
+ ]
+}

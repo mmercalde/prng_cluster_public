@@ -1,0 +1,40 @@
+# lane bash job k3new  head 2eb65de  free: 17 GB avail
+# cmd: bash -c python3 -u tests/test_stage_release_k3.py && python3 -u tests/test_stage_release_k3.py --mutants
+# K3 self-test  code=/home/michael/agent_lanes_20261130/s23k_K3/lanes/new  work=/home/michael/agent_lanes_20261130/s23k_K3/out/k3new/k3  mutant=None
+KD1   PASS         0.5s  {"retry_log_fsyncs": 1, "retry_dir_fsyncs": 1}
+KD2   PASS         0.2s  {"raised": true}
+KD3   PASS         0.2s  {"torn/09:00:01": "ERROR_NOT_FROZEN", "torn/08:15:00": "GRADED_HIT", "no_byte/09:00:01": "ERROR_NOT_FROZEN", "no_byte/08:15:00": "GRADED_HIT"}
+KD4   PASS         0.0s  {"known_utc": "2000-01-12T01:00:00.000000Z", "refused": 8}
+KD5   PASS         0.0s  {"state": "ERROR_SEAL_UNPROVEN"}
+KD6   PASS         0.6s  {"b_after_a_s": 0.002}
+KE1   PASS         0.2s  {"files": 10}
+KE2   PASS         0.0s  {"first_value_write_event": 6, "known_fsync_event": 2}
+KE3   PASS         0.0s  {"outputs": 5}
+KE4   PASS         0.0s  {"candidate_grade": "GRADED_HIT", "late": "ERROR_NOT_FROZEN"}
+KE5   PASS         0.1s  {"no_grade": 3, "wrong_arm": 3, "delay": 3, "pending": 3, "lineage": 2, "no_known": 2, "alias": 2, "lineage_real": 2, "vault_inside": 2, "repo_root": 2}
+KE6   PASS         0.1s  {"a": ["releasing"], "b": ["releasing", "released"]}
+KE7   PASS         0.0s  {"pending_after_stage": true, "pending_after_release": false}
+KX0   PASS         0.0s  {"k1_bytes": 941, "grade_lines": 1, "state": "GRADED_HIT"}
+GATES 13/13 PASS; CONTROL PASS (1)
+MS01 KILLED hits=1 gate=KD1 (K1 retry with nothing new returns without syncing the log) :: KD1   BEHAVIOUR    0.0s  [KD1] retry returned without syncing the log at its size 146 ([('/home/michael/agent_lanes_20261130/s23k_K3/out/k3new/k3/mut_MS01/kd1', None)])
+MS02 KILLED hits=1 gate=KD2 (K1 directory fsync errors are swallowed again) :: KD2   BEHAVIOUR    0.0s  [KD2] a failed directory fsync was swallowed (the call returned success)
+MS03 KILLED hits=1 gate=KD3 (intake ignores an earlier open intent (first cutoff lost)) :: KD3   BEHAVIOUR    0.2s  [KD3] torn: retry stamped 2000-01-11T20:00:00.000000Z, not the first cutoff 2000-01-11T08:30:00.000000Z
+MS04 KILLED hits=1 gate=KD4 (known_utc taken after the read, not at the pre-request boundary) :: KD4   BEHAVIOUR    0.0s  [KD4] known_utc 2000-01-12T02:00:00.000000Z is not a clock reading taken before the read (['2000-01-12T01:00:00.000000Z'])
+MS05 KILLED hits=1 gate=KD4 (intake source not checked against its grammar) :: KD4   BEHAVIOUR    0.1s  [KD4] refused 2 of 8 bad sources
+MS06 KILLED hits=1 gate=KD5 (Publications.info key shape check removed (TypeError escapes)) :: KD5   BEHAVIOUR    0.1s  [KD5] TypeError escaped the publication scan: unhashable type: 'list'
+MS07 KILLED hits=1 gate=KD6 (intakes not serialised) :: KD6   BEHAVIOUR    2.0s  [KD6] intake B took its time 0.20s after A entered its read, before A finished (0.60s)
+MS08 KILLED hits=1 gate=KE2 (stage reads the vault outside the intake (no known line before the version file)) :: KE2   BEHAVIOUR    0.5s  [KE2] no known line for the staged key
+MS09 KILLED hits=1 gate=KE4 (release without a grade line) :: KE4   BEHAVIOUR    3.4s  [KE4] released on a grade made against the release pointer: rc 0 ''
+MS10 KILLED hits=1 gate=KE4 (release accepts a grade made against another version (e.g. the release pointer)) :: KE4   BEHAVIOUR    3.3s  [KE4] released on a grade made against the release pointer: rc 0 ''
+MS11 KILLED hits=1 gate=KE5 (release delay not checked) :: KE5   BEHAVIOUR    0.7s  [KE5] release before the delay: rc 0 ''
+MS12 KILLED hits=1 gate=KE5 (stage overwrites a pending unreleased candidate) :: KE5   BEHAVIOUR    0.2s  [KE5] stage over a pending candidate: rc 0 ''
+MS13 KILLED hits=1 gate=KE5 (real-tree guard (legacy alias) removed) :: KE5   BEHAVIOUR    0.3s  [KE5] root with daily3.json accepted: rc 0 ''
+MS14 KILLED hits=1 gate=KE3 (stage prints the staged row) :: KE3   BEHAVIOUR    0.3s  [KE3] a value reached stdout/stderr: "[stage] staged {'date': '2000-01-11', 'session': 'midday', 'draw': 268} as candidate daily3-20261201T013234123240Z-d0b0f8d72937 (known_utc 2026-12-01T01:32:34.100515Z); grade it with --dataset-pointer /home/michael/agent_lanes_20261130/s
+MS15 KILLED hits=1 gate=KE6 (release writes no 'releasing' line before the pointer move) :: KE6   BEHAVIOUR    0.2s  [KE6] (a) record phases []
+MS16 KILLED hits=1 gate=KE1 (dry-run takes the stage lock (writes a file)) :: KE1   BEHAVIOUR    0.1s  [KE1] dry-run changed a file
+MS17 KILLED hits=1 gate=KE7 (candidate_status reports a released candidate as pending) :: KE7   BEHAVIOUR    0.2s  [KE7] after release {'current': {'version_id': 'daily3-20261201T013235013802Z-d0b0f8d72937', 'sha256': 'd0b0f8d729370ecb11d7c8d8fe2374f27bd66a560995ebb64ee8e59b27bcee52', 'published_utc': '2026-12-01T01:32:35.013802Z', 'dataset_lineage_id': 'practice-k3t-L001', 'predecessor_
+MS18 KILLED hits=1 gate=KE5 (release does not check the same-lineage successor) :: KE5   BEHAVIOUR    0.3s  [KE5] non-successor released: rc 0 ''
+MS19 KILLED hits=1 gate=KE5 (release without an outcome-known line) :: KE5   BEHAVIOUR    0.3s  [KE5] released with no known line: rc 0 ''
+MS20 KILLED hits=1 gate=KE5 (vault inside the root accepted) :: KE5   BEHAVIOUR    0.3s  [KE5] vault inside the root accepted: rc 0 ''
+MUTANTS 20/20 KILLED
+# rc=0 seconds=17

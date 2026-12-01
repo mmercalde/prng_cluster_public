@@ -1,0 +1,16 @@
+# K3 self-test  code=/home/michael/agent_lanes_20261201/s27b_k3release/clone  work=/home/michael/agent_lanes_20261201/s27b_k3release/out/k3  mutant=None
+KD1   PASS         0.0s  {"retry_log_fsyncs": 1, "retry_dir_fsyncs": 1}
+KD2   PASS         0.0s  {"raised": true}
+KD3   PASS         0.2s  {"torn/09:00:01": "ERROR_NOT_FROZEN", "torn/08:15:00": "GRADED_HIT", "no_byte/09:00:01": "ERROR_NOT_FROZEN", "no_byte/08:15:00": "GRADED_HIT"}
+KD4   PASS         0.0s  {"known_utc": "2000-01-12T01:00:00.000000Z", "refused": 8}
+KD5   PASS         0.0s  {"state": "ERROR_SEAL_UNPROVEN"}
+KD6   PASS         0.7s  {"b_after_a_s": 0.021}
+KE1   PASS         0.3s  {"files": 10}
+KE2   PASS         0.0s  {"first_value_write_event": 6, "known_fsync_event": 2}
+KE3   PASS         0.2s  {"outputs": 5}
+KE4   PASS         0.1s  {"candidate_grade": "GRADED_HIT", "late": "ERROR_NOT_FROZEN"}
+KE5   PASS         0.2s  {"no_grade": 3, "wrong_arm": 3, "delay": 3, "pending": 3, "lineage": 2, "no_known": 2, "alias": 2, "lineage_real": 2, "vault_inside": 2, "repo_root": 2}
+KE6   PASS         2.4s  {"a": ["releasing"], "b": ["releasing", "released"], "c": {"d0b0f8d72937": ["releasing", "released"], "1141abe33eed": ["releasing", "released"]}}
+KE7   PASS         0.1s  {"pending_after_stage": true, "pending_after_release": false}
+KX0   PASS         0.1s  {"k1_bytes": 941, "grade_lines": 1, "state": "GRADED_HIT"}
+GATES 13/13 PASS; CONTROL PASS (1)

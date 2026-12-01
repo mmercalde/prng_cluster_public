@@ -1,0 +1,36 @@
+### 2026-12-01T02:53:56Z clone=/home/michael/agent_lanes_20261130/s24s_item6sync/p1 cmd=WL_SELFTEST_DIR=/home/michael/agent_lanes_20261130/s24s_item6sync/out/final/A python3 -u tests/test_watcher_loop_lane_a.py
+Mem:              21           3           1           0          16          17
+2026-11-30 18:53:56 [INFO] Dispatch methods bound to WatcherAgent: dispatch_selfplay, dispatch_learning_loop, process_chapter_13_request, _scan_watcher_requests, _validate_selfplay_request, _evaluate_step_via_bundle, _archive_request, _log_dispatch_decision
+PASS g01_claim_fixed_path                    1.27s
+PASS g02_claim_not_inherited                 3.89s
+PASS g03_c13_child_journaled                 7.07s
+PASS g04_grade_call_recovery_none            3.85s
+PASS g05_approval_precedence                 1.41s
+PASS g06_abstain_refs                        1.35s
+PASS g07_stopped_disposition                 0.40s
+PASS g08_fixture_pinned                      0.47s
+PASS g09_genesis_exact_missing               1.30s
+PASS g10_selected_grade                      3.21s
+[FORCE-STEP] Bypassing freshness check for step 6 (--force-step)
+[FORCE-STEP] Bypassing freshness check for step 6 (--force-step)
+PASS g11_list_encoding_parser                6.94s
+PASS g12_receipt_cuts                        1.84s
+PASS g13_open_tail_before_seal               0.66s
+PASS g14_stream_binding                      0.34s
+PASS g15_audit_only                          1.38s
+PASS g16_result_checks                       2.12s
+PASS g17_step_child_outlives_parent          1.77s
+PASS g18_approval_binding                    0.71s
+PASS g19_seal_k_validation                   0.02s
+PASS g20_checkpoint_preflight                0.01s
+[FORCE-STEP] Bypassing freshness check for step 6 (--force-step)
+[FORCE-STEP] Bypassing freshness check for step 6 (--force-step)
+[FORCE-STEP] Bypassing freshness check for step 6 (--force-step)
+[FORCE-STEP] Bypassing freshness check for step 6 (--force-step)
+[FORCE-STEP] Bypassing freshness check for step 5 (--force-step)
+[FORCE-STEP] Bypassing freshness check for step 5 (--force-step)
+PASS g21_default_parity                      0.04s
+PASS g22_journal_at_popen                    0.31s
+RESULT_JSON {"mutant": null, "hits": 0, "status": [["g01_claim_fixed_path", "PASS", ""], ["g02_claim_not_inherited", "PASS", ""], ["g03_c13_child_journaled", "PASS", ""], ["g04_grade_call_recovery_none", "PASS", ""], ["g05_approval_precedence", "PASS", ""], ["g06_abstain_refs", "PASS", ""], ["g07_stopped_disposition", "PASS", ""], ["g08_fixture_pinned", "PASS", ""], ["g09_genesis_exact_missing", "PASS", ""], ["g10_selected_grade", "PASS", ""], ["g11_list_encoding_parser", "PASS", ""], ["g12_receipt_cuts", "PASS", ""], ["g13_open_tail_before_seal", "PASS", ""], ["g14_stream_binding", "PASS", ""], ["g15_audit_only", "PASS", ""], ["g16_result_checks", "PASS", ""], ["g17_step_child_outlives_parent", "PASS", ""], ["g18_approval_binding", "PASS", ""], ["g19_seal_k_validation", "PASS", ""], ["g20_checkpoint_preflight", "PASS", ""], ["g21_default_parity", "PASS", ""], ["g22_journal_at_popen", "PASS", ""]]}
+22 passed, 0 failed; outputs /home/michael/agent_lanes_20261130/s24s_item6sync/out/final/A
+### rc=0 secs=41

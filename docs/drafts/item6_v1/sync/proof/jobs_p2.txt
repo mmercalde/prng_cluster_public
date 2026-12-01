@@ -1,0 +1,14 @@
+N|python3 -m pytest -q tests/test_watcher_applied_record.py -p no:cacheprovider --basetemp=/home/michael/agent_lanes_20261130/s24s_item6sync/out/final/N_pt
+G|G_BASE_ROOT=/home/michael/agent_lanes_20261130/s24s_item6sync/base_2eb65de G_SELFTEST_DIR=/home/michael/agent_lanes_20261130/s24s_item6sync/out/final/G python3 -u tests/test_c13_audit_result_g.py
+K3|K3_SELFTEST_DIR=/home/michael/agent_lanes_20261130/s24s_item6sync/out/final/K3 python3 -u tests/test_stage_release_k3.py
+k125|OK_SELFTEST_DIR=/home/michael/agent_lanes_20261130/s24s_item6sync/out/final/k125 python3 -u tests/test_outcome_known_k125.py
+gl|GRADING_SELFTEST_DIR=/home/michael/agent_lanes_20261130/s24s_item6sync/out/final/gl python3 -u tests/test_grading_link.py
+why|python3 -B -m pytest -q tests/test_why_report_flags.py --basetemp=/home/michael/agent_lanes_20261130/s24s_item6sync/out/final/why_pt -p no:cacheprovider
+safety|python3 -B tests/test_watcher_safety_repairs.py
+sc|python3 -B tests/test_switch_check.py
+scu|python3 -B tests/test_switch_check_units.py
+reg|python3 -B tests/test_registry_repair.py
+regll|python3 -B tests/test_registry_ll_register.py
+Gmut|G_BASE_ROOT=/home/michael/agent_lanes_20261130/s24s_item6sync/base_2eb65de G_SELFTEST_DIR=/home/michael/agent_lanes_20261130/s24s_item6sync/out/final/Gmut python3 -u tests/test_c13_audit_result_g.py --mutants
+K3mut|K3_SELFTEST_DIR=/home/michael/agent_lanes_20261130/s24s_item6sync/out/final/K3mut python3 -u tests/test_stage_release_k3.py --mutants
+k125mut|OK_SELFTEST_DIR=/home/michael/agent_lanes_20261130/s24s_item6sync/out/final/k125mut python3 -u tests/test_outcome_known_k125.py --mutants

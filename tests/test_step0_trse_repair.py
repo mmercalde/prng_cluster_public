@@ -675,14 +675,32 @@ def g3_manifest():
     now = read_json(os.path.join(ROOT, "agent_manifests", "trse.json"))
     gone = {"window_size", "stride", "trse_context"}
     exp_dp = {k: v for k, v in base["default_params"].items() if k not in gone}
-    assert list(now["default_params"].items()) == list(exp_dp.items()), \
-        f"default_params {now['default_params']} != BASE minus {sorted(gone)} {exp_dp}"
+    # [ITEM 6 LANE C] the owner-landed Step 0 switch-a key may follow, exactly as drafted
+    # (docs/drafts/item6_v1/lane_C/manifest_fragments/trse.json.fragment.json.txt), or be absent
+    exp_dp_c = list(exp_dp.items()) + [("force", False)]
+    assert list(now["default_params"].items()) in (list(exp_dp.items()), exp_dp_c), \
+        f"default_params {now['default_params']} != BASE minus {sorted(gone)} {exp_dp} (+ lane C force)"
     assert {k: v for k, v in now.items() if k != "default_params"} == \
         {k: v for k, v in base.items() if k != "default_params"}, "a key outside default_params changed"
     assert now["skip_on_fail"] is True
     b1 = json.loads(git_show("agent_manifests/window_optimizer.json"))
     n1 = read_json(os.path.join(ROOT, "agent_manifests", "window_optimizer.json"))
-    assert n1 == b1, "Step 1 manifest changed (Beta: do not remove trse_context from Step 1)"
+    # [ITEM 6 LANE C] the owner-landed Step 0 switch-b keys may follow, exactly as drafted
+    # (window_optimizer.json.fragment.json.txt), or be absent; nothing else may change
+    b1c = json.loads(json.dumps(b1))
+    b1c["default_params"]["rule_a_cap"] = None
+    b1c["actions"][0]["args_map"]["rule-a-cap"] = "rule_a_cap"
+    _frag = os.path.join(ROOT, "docs", "drafts", "item6_v1", "lane_C", "manifest_fragments",
+                         "window_optimizer.json.fragment.json.txt")
+    if os.path.exists(_frag):
+        b1c["param_docs"]["rule_a_cap"] = read_json(_frag)["param_docs_append"]["rule_a_cap"]
+    elif str((n1.get("param_docs", {}).get("rule_a_cap") or {}).get("description", "")
+             ).startswith("[ITEM 6 LANE C, Step 0 switch b]"):
+        b1c["param_docs"]["rule_a_cap"] = n1["param_docs"]["rule_a_cap"]
+    _order = lambda m: [list(m["default_params"]), list(m["actions"][0]["args_map"]),
+                        list(m.get("param_docs", {}))]
+    assert n1 == b1 or (n1 == b1c and _order(n1) == _order(b1c)), \
+        "Step 1 manifest changed (Beta: do not remove trse_context from Step 1)"
     assert "trse_context" in json.dumps(n1)
     return "three keys removed, rest equal to BASE, Step 1 manifest unchanged"
 

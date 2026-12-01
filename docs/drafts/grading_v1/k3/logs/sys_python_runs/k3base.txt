@@ -1,0 +1,19 @@
+# lane python3 job k3base  head 2eb65de  free: 17 GB avail
+# cmd: python3 -u tests/test_stage_release_k3.py
+# K3 self-test  code=/home/michael/agent_lanes_20261130/s23k_K3/lanes/base  work=/home/michael/agent_lanes_20261130/s23k_K3/out/k3base/k3  mutant=None
+KD1   BEHAVIOUR    0.0s  [KD1] retry returned without syncing the log at its size 146 ([])
+KD2   BEHAVIOUR    0.0s  [KD2] a failed directory fsync was swallowed (the call returned success)
+KD3   MISSING      0.0s  pool_contract has no outcome_known_intake
+KD4   MISSING      0.0s  pool_contract has no outcome_known_intake
+KD5   BEHAVIOUR    0.1s  [KD5] TypeError escaped the publication scan: unhashable type: 'list'
+KD6   MISSING      0.0s  pool_contract has no outcome_known_intake
+KE1   MISSING      0.0s  /home/michael/agent_lanes_20261130/s23k_K3/lanes/base/scripts/stage_release.py does not exist
+KE2   MISSING      0.0s  /home/michael/agent_lanes_20261130/s23k_K3/lanes/base/scripts/stage_release.py does not exist
+KE3   MISSING      0.0s  /home/michael/agent_lanes_20261130/s23k_K3/lanes/base/scripts/stage_release.py does not exist
+KE4   MISSING      0.0s  /home/michael/agent_lanes_20261130/s23k_K3/lanes/base/scripts/stage_release.py does not exist
+KE5   MISSING      0.0s  /home/michael/agent_lanes_20261130/s23k_K3/lanes/base/scripts/stage_release.py does not exist
+KE6   MISSING      0.0s  /home/michael/agent_lanes_20261130/s23k_K3/lanes/base/scripts/stage_release.py does not exist
+KE7   MISSING      0.0s  /home/michael/agent_lanes_20261130/s23k_K3/lanes/base/scripts/stage_release.py does not exist
+KX0   PASS         0.0s  {"k1_bytes": 941, "grade_lines": 1, "state": "GRADED_HIT"}
+GATES 0/13 PASS; CONTROL PASS (1)
+# rc=1 seconds=0

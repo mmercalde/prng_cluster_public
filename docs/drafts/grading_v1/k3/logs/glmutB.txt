@@ -1,0 +1,46 @@
+# lane python3 job glmutB  head 2eb65de  free: 17 GB avail
+# cmd: python3 -u tests/test_grading_link.py --mutants M43,M44,M45,M46,M47,M48,M49,M50,M51,M52,M53,M54,M55,M56,M57,M58,M59,M60,M61,M62,M63,M64,M65,M66,M67,M68,M69,M70,M71,M72,M73,M74,M75,M76,M77,M78,M79,M80,M81,M82,M83,M84,M85
+M43 WRAP G39 KILLED     B2: declared target trusted, seen end to end through Chapter 13
+M44 SRC  G40 GATE FAILS UNMUTATED  B2: Step 6 seals a target that is not the draw after its history
+M45 SRC  G40 GATE FAILS UNMUTATED  N7: Step 6 ignores --survivors-scored under survivor_source intersection
+M46 WRAP G41 KILLED     B3/F8: consecutive_misses from previous diagnostics + the due grade (old rule), not derived from the durable grades
+M47 C13SRC G42 KILLED     B4: Chapter 13 --dry-run grades with writing on (old behaviour)
+M48 PCSRC G42 KILLED     B4: grade_sealed_ledger ignores write=False
+M49 PCSRC G43 KILLED     B5: the old 'exact' shortcut (direct successor skips the publication records)
+M50 PCSRC G44 KILLED     n1: a torn last grade line stops grading (raises, as before)
+M51 PCSRC G44 KILLED     n1: the torn line is not closed, so the next grade is glued onto it
+M52 PCSRC G44 KILLED     n1: every bad grade line is skipped (a hand edit is no longer refused)
+M53 PCSRC G45 KILLED     n2: no hash guard on (arm, date, session): a list date stops all grading
+M54 PCSRC G45 KILLED     n2: no guard on dataset_sha256: a list there stops all grading
+M55 PGSRC G46 KILLED     W2 check reads self.config unguarded: self=None raises AttributeError
+M56 PCSRC G47 KILLED     F1: the seal time is generated_at_utc (build time), receipt ignored
+M57 PCSRC G48 KILLED     F1: the outcome-known time is not compared (release time only)
+M58 PCSRC G49 KILLED     F1: the seal is compared at grading time (a valid early seal never counts)
+M59 PCSRC G50 KILLED     F2: the unterminated last ledger line is read as a line
+M60 PCSRC G50 KILLED     F2: the sealer does not close a torn tail (the retry is glued onto it)
+M61 PCSRC G50 KILLED     F2: a torn tail is closed with a bare newline (the torn line becomes valid)
+M62 PCSRC G50 KILLED     F2: the first decision in the grade file is not pinned (repair moves it)
+M63 PCSRC G51 KILLED     F3: the grade-file lock is a no-op
+M64 C13MEM G52 KILLED     F4: the counted summary pools every arm
+M65 ORSRC G53 KILLED     F5: a sealed cycle still writes the S140b rank score back
+M66 ORSRC G53 KILLED     F5: triggers run on an unavailable sealed grade
+M67 SRC  G54 KILLED     F6: Step 6 does not check the scored rows against the model sidecar
+M68 SRC  G55 KILLED     F7: required paths checked on the raw flag, before the config is read
+M69 PCSRC G56 KILLED     F8: the streak counts only the latest counted draw
+M70 PCSRC G57 KILLED     B1: a whole grade cut before its newline is not ended (the next grade is glued on)
+M71 PCSRC G57 KILLED     B1: the whole cut grade is ended with the torn closer (the grade line turns bad)
+M72 PCSRC G57 KILLED     B1: the reader treats a whole cut grade as torn (the grade and its pin are dropped)
+M73 SRC  G58 KILLED     B2: Step 6 does not bind the scored rows to the model's training input
+M74 SRC  G58 KILLED     B2: training_input checked on the row count only (file sha256 ignored)
+M75 SRC  G58 KILLED     B2: today's sidecar: survivor_source.survivor_count not compared
+M76 SRC  G58 KILLED     B2: a sidecar that records no training input is accepted
+M77 MPOSRC G59 KILLED     B2: Step 5 does not record data_context.training_input when asked
+M78 MPOSRC G59 KILLED     B2: compare-models does not pass the switch to its children
+M79 MPOSRC G59 KILLED     fix 6: Step 5's default is off again (no switch writes no training_input)
+M80 PCSRC G60 KILLED     X1: the reader keeps fix 2's rule (only an open last line is torn)
+M81 PCSRC G60 KILLED     X1: the closer names only the first torn line (a cut marker stays unnamed)
+M82 PCSRC G60 KILLED     X1: the reader takes every unnamed bad line as torn, grades after it too
+M83 MPOSRC G61 KILLED     default on: the sidecar also loses data_context.survivor_source
+M84 MPOSRC G62 KILLED     default on: Step 5's default is off again (the rescored file seals)
+M85 SRC  G62 KILLED     default on: Step 6 ignores data_context.training_input (count only)
+# rc=1 seconds=794

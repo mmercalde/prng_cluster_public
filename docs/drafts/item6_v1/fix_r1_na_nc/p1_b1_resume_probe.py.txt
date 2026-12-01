@@ -1,0 +1,51 @@
+# Probe P1 (attack s26e, B1): a decision.json at resume. Run: python3 thisfile <clone>
+# Synthetic draws only (lane A fixture maker). Imports the lane A test module as a library.
+import sys, os, json, importlib.util
+from pathlib import Path
+CLONE = sys.argv[1]
+os.environ["WL_CODE_ROOT"] = CLONE
+spec = importlib.util.spec_from_file_location("ta", os.path.join(CLONE, "tests/test_watcher_loop_lane_a.py"))
+T = importlib.util.module_from_spec(spec); spec.loader.exec_module(T)
+W = T.WL()
+def kill_before_steps(name):
+    f = T.make_ws(name)
+    orig = W.LoopRunner.run_steps
+    def boom(self, *a, **k):
+        raise T.SimKill("after decision.json, before any step")
+    W.LoopRunner.run_steps = boom
+    try:
+        rc, _ = T.run_loop(f)
+    finally:
+        W.LoopRunner.run_steps = orig
+    c = T.last_cycle(f)
+    print(name, "cut rc", rc, "decision", (c / "decision.json").is_file(), "cycle.json", (c / "cycle.json").exists())
+    return f, c
+def forge(c, steps, needs, rehash):
+    d = T.jread(c / "decision.json")
+    print("  original decision steps", d["steps"], "needs", d["needs_approval"])
+    d["steps"], d["needs_approval"] = steps, needs
+    if rehash:
+        d["decision_sha256"] = W.sha256_obj({k: v for k, v in d.items() if k != "decision_sha256"})
+    (c / "decision.json").write_text(json.dumps(d))
+# (a) routine resume at 'run', decision hand-edited to [1, 6], no hash fix
+f, c = kill_before_steps("p1a")
+forge(c, [1, 6], False, rehash=False)
+w = T.FakeWatcher(f["root"])
+rc, w = T.run_loop(f, w)
+print("(a) restart rc", rc, "steps run", [s for s, _ in w.calls], "cycle", (T.jread(c / "cycle.json") or {}).get("state") if (c / "cycle.json").exists() else None)
+# (b) decision hand-edited to [0, 1, 6] needs_approval true, re-hashed; restart -> pending?
+f, c = kill_before_steps("p1b")
+forge(c, [0, 1, 6], True, rehash=True)
+w = T.FakeWatcher(f["root"])
+rc, w = T.run_loop(f, w)
+p = c / "pending.json"
+print("(b) restart rc", rc, "steps run", [s for s, _ in w.calls], "pending.json", p.is_file(), T.jread(p)["steps"] if p.is_file() else None)
+if p.is_file():
+    w2 = T.FakeWatcher(f["root"])
+    r = T.approve(f, c.name, T.jread(p)["request_id"], watcher=w2)
+    print("(b) approve ->", r, "steps run", [s for s, _ in w2.calls], "approval.json", (c / "approval.json").exists())
+# (c) control: same as (a) with [6] untouched -> normal
+f, c = kill_before_steps("p1c")
+w = T.FakeWatcher(f["root"])
+rc, w = T.run_loop(f, w)
+print("(c) control restart rc", rc, "steps run", [s for s, _ in w.calls])

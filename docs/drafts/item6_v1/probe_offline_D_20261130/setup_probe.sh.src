@@ -1,0 +1,37 @@
+#!/bin/bash
+# Make one probe clone per leg from the lane D worktree (main 2eb65de). Usage: setup_probe.sh <name> <variant>
+set -euo pipefail
+L=/home/michael/agent_lanes_20261130/s23d_item6D/probe_offline
+SRC=/mnt/scratch/tfm_worktrees/sub/20261130-150456-s23d_item6D
+C=$L/clones/$1
+rm -rf "$C"; mkdir -p $L/clones
+git clone -q --no-hardlinks "$SRC" "$C"
+git -C "$C" rev-parse HEAD > "$C/.probe_head"
+# Step 6 stub at the script boundary: records argv, exits 0, writes nothing else
+cat > "$C/prediction_generator.py" <<'PY'
+import json, os, sys
+with open(os.path.join(os.getcwd(), "probe_step6_stub_argv.json"), "w") as f:
+    json.dump({"argv": sys.argv[1:], "cwd": os.getcwd()}, f)
+PY
+case "$2" in
+  committed) ;;
+  zero_manifest)
+    echo '{"manifest_schema_version": 1, "datasets": [{"dataset_logical_name": "daily3", "nodes": []}]}' > "$C/dataset_provisioning.json" ;;
+  declare_key)
+    echo '{"manifest_schema_version": 1, "datasets": [{"dataset_logical_name": "daily3", "nodes": []}]}' > "$C/dataset_provisioning.json"
+    python3 - "$C/agent_manifests/window_optimizer.json" <<'PY'
+import json, sys
+p = sys.argv[1]; d = json.load(open(p)); d["default_params"]["execution_set_nodes"] = None
+json.dump(d, open(p, "w"), indent=2)
+PY
+    ;;
+  local_map)
+    python3 - "$C/rig_profiles_config.json" <<'PY'
+import json, sys
+p = sys.argv[1]; d = json.load(open(p)); d["nodes"] = [n for n in d["nodes"] if n.get("local")]
+json.dump(d, open(p, "w"), indent=2)
+PY
+    ;;
+esac
+git -C "$C" status --porcelain > "$C/.probe_delta"
+echo "$C"

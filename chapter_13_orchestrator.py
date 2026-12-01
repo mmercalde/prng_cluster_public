@@ -138,6 +138,9 @@ class Chapter13Orchestrator:
         outcome_known_log: Optional[str] = None,       # [K2] sealed only; None = grader default
         sealed_ledger: Optional[str] = None,           # [K2] sealed only; None = grader default
         pool_grades: Optional[str] = None,             # [K2] sealed only; None = grader default
+        approval_requests: str = 'actionable',         # [item 6 G] 'actionable' = unchanged | 'audit_only'
+        audit_request_path: Optional[str] = None,      # [item 6 G] audit_only: absolute record path
+        loop_cycle_id: Optional[str] = None,           # [item 6 G] the caller's cycle id, echoed
     ):
         from chapter_13_diagnostics import POOL_SOURCES, DEFAULT_DATASET_POINTER
         if pool_source not in POOL_SOURCES:
@@ -165,10 +168,19 @@ class Chapter13Orchestrator:
         # Load policies
         self.policies = self._load_policies()
         
+        # [item 6 lane G] passed only when not the default, so the default call is unchanged
+        self.loop_cycle_id = loop_cycle_id
+        _req_kwargs = ({} if approval_requests == 'actionable' and audit_request_path is None
+                       and loop_cycle_id is None else
+                       {"approval_requests": approval_requests,
+                        "audit_request_path": audit_request_path,
+                        "audit_context": {"loop_cycle_id": loop_cycle_id}})
+
         # Initialize sub-modules
         self.trigger_manager = Chapter13TriggerManager(
             watcher_agent=None,  # Standalone mode
-            policies_path=policies_path
+            policies_path=policies_path,
+            **_req_kwargs
         )
         
         self.acceptance_engine = Chapter13AcceptanceEngine(
@@ -319,12 +331,15 @@ class Chapter13Orchestrator:
             "steps": {},
             "outcome": None
         }
-        
+        self._last_sealed_grading = None   # [item 6 lane G] set from this cycle's diagnostics only
+
         try:
             # Step 1: Generate diagnostics
             logger.info("\nðŸ“Š Step 1: Generating diagnostics...")
             # [grading link] legacy (and an object built without __init__) passes no argument
             diagnostics = generate_diagnostics(**getattr(self, "_diag_kwargs", {}))
+            # [item 6 lane G] kept for --result-json (the selected sealed grade); not printed
+            self._last_sealed_grading = diagnostics.get("sealed_grading")
             result["steps"]["diagnostics"] = {
                 "success": True,
                 "draw_id": diagnostics.get("draw_id"),
@@ -521,6 +536,13 @@ class Chapter13Orchestrator:
             import traceback
             traceback.print_exc()
         
+        # [item 6 lane G] audit_only: the outcome string stays as today (plan v4 §3.5); the cycle
+        # record says the request is a record only (S179 §2.1: approval_requested = false)
+        _tm = getattr(self, "trigger_manager", None)
+        if (getattr(_tm, "approval_requests", "actionable") == "audit_only"
+                and getattr(_tm, "last_request", None)):
+            result["approval_request_record_only"] = dict(_tm.last_request, approval_requested=False)
+
         # Finalize
         result["completed_at"] = datetime.now(timezone.utc).isoformat()
         result["duration_seconds"] = (
@@ -1082,6 +1104,94 @@ class Chapter13Orchestrator:
 # CLI
 # =============================================================================
 
+# =============================================================================
+# [item 6 lane G] MACHINE-READABLE RESULT OF ONE --once INVOCATION (--result-json)
+# =============================================================================
+# A file written for this invocation only (the path must not exist at start; the write never
+# overwrites), so nothing printed to stdout can corrupt it. Bound to the caller's cycle id
+# (--loop-cycle-id) and to the pinned dataset the grade used. Carries the selected sealed due
+# grade (diagnostics' sealed_grading) and the grading identity. Holds no draw value.
+ONCE_RESULT_SCHEMA = "tfm.c13.once_result.v1"
+
+
+def _canonical_sha256(obj: Dict[str, Any]) -> str:
+    import hashlib
+    return hashlib.sha256(json.dumps(obj, sort_keys=True, separators=(",", ":"),
+                                     default=str).encode("utf-8")).hexdigest()
+
+
+def build_once_result(orchestrator: "Chapter13Orchestrator", result: Dict[str, Any],
+                      invocation: Dict[str, Any]) -> Dict[str, Any]:
+    """The --result-json payload for one finished run_cycle() (with payload_sha256)."""
+    sg = getattr(orchestrator, "_last_sealed_grading", None)
+    dk = getattr(orchestrator, "_diag_kwargs", {}) or {}
+    tm = getattr(orchestrator, "trigger_manager", None)
+    identity = None
+    if isinstance(sg, dict):
+        identity = {k: sg.get(k) for k in ("dataset_pointer", "grading_version_id",
+                                            "grading_dataset_sha256", "due_target",
+                                            "primary_arm", "primary_arm_source",
+                                            "sealed_ledger", "pool_grades", "outcome_known_log")}
+    payload = {
+        "schema": ONCE_RESULT_SCHEMA,
+        "loop_cycle_id": getattr(orchestrator, "loop_cycle_id", None),
+        "c13_cycle_id": result.get("cycle_id"),
+        "outcome": result.get("outcome"),
+        "error": result.get("error"),
+        "invocation": invocation,
+        "inputs": {
+            "pool_source": getattr(orchestrator, "pool_source", None),
+            "dataset_pointer": dk.get("dataset_pointer"),
+            "sealed_arm": dk.get("sealed_arm"),
+            "sealed_ledger": dk.get("sealed_ledger"),
+            "pool_grades": dk.get("pool_grades"),
+            "outcome_known_log": dk.get("outcome_known_log"),
+            "use_llm": getattr(orchestrator, "use_llm", None),
+            "approval_requests": getattr(tm, "approval_requests", "actionable"),
+            "audit_request_path": getattr(tm, "audit_request_path", None),
+        },
+        "sealed": sg,
+        "grading_identity": identity,
+        "approval_request": getattr(tm, "last_request", None),
+        "result": result,
+    }
+    payload["payload_sha256"] = _canonical_sha256(payload)
+    return payload
+
+
+def read_once_result(path: str, *, loop_cycle_id: Optional[str] = None) -> Dict[str, Any]:
+    """Read and check a --result-json file. Raises ValueError (naming the fault) when the file is
+    missing, empty, not one JSON object, of another schema, fails its payload_sha256, or (when
+    loop_cycle_id is given) belongs to another cycle. Returns the payload."""
+    try:
+        raw = Path(path).read_bytes()
+    except OSError as e:
+        raise ValueError(f"result file unreadable: {e}")
+    if not raw.strip():
+        raise ValueError("result file empty")
+    try:
+        obj = json.loads(raw.decode("utf-8"))
+    except (ValueError, UnicodeDecodeError) as e:
+        raise ValueError(f"result file malformed: {e}")
+    if not isinstance(obj, dict):
+        raise ValueError("result file is not a JSON object")
+    if obj.get("schema") != ONCE_RESULT_SCHEMA:
+        raise ValueError(f"result schema {obj.get('schema')!r} != {ONCE_RESULT_SCHEMA!r}")
+    want = obj.get("payload_sha256")
+    got = _canonical_sha256({k: v for k, v in obj.items() if k != "payload_sha256"})
+    if want != got:
+        raise ValueError(f"result payload_sha256 mismatch: file {want}, computed {got}")
+    if loop_cycle_id is not None and obj.get("loop_cycle_id") != loop_cycle_id:
+        raise ValueError(f"result is for cycle {obj.get('loop_cycle_id')!r}, not {loop_cycle_id!r}")
+    return obj
+
+
+def write_once_result(path: str, payload: Dict[str, Any]) -> str:
+    """Write the payload once (temp, fsync, no-clobber link, dir fsync). Returns its sha256."""
+    from chapter_13_triggers import write_json_once
+    return write_json_once(path, payload)
+
+
 def main():
     parser = argparse.ArgumentParser(
         description="Chapter 13 Orchestrator â€” Live feedback loop daemon",
@@ -1156,9 +1266,54 @@ Examples:
                              "grader's, predictions/pool_grades.jsonl)")
     parser.add_argument("--json", action="store_true",
                        help="Output as JSON")
-    
+    parser.add_argument("--approval-requests", choices=["actionable", "audit_only"],
+                        default="actionable",
+                        help="[item 6 G] 'actionable' (default, unchanged: a request is written to "
+                             "pending_approval.json with status pending) or 'audit_only' (a request "
+                             "is written once to --audit-request-path with status audit_only; "
+                             "pending_approval.json is never created; nothing can approve it)")
+    parser.add_argument("--audit-request-path", default=None,
+                        help="[item 6 G] absolute file for --approval-requests audit_only; must "
+                             "not exist and must not be named pending_approval.json")
+    parser.add_argument("--result-json", default=None,
+                        help="[item 6 G] with --once: write this invocation's machine-readable "
+                             "result (outcome, selected sealed grade, grading identity) to this "
+                             "absolute path; refused if the path exists")
+    parser.add_argument("--loop-cycle-id", default=None,
+                        help="[item 6 G] the caller's cycle id, echoed in --result-json and in an "
+                             "audit-only request")
+
     args = parser.parse_args()
-    
+
+    # [item 6 lane G] the new settings are checked before anything runs or is written
+    if args.approval_requests == "audit_only":
+        from chapter_13_triggers import check_audit_request_path
+        try:
+            check_audit_request_path(args.audit_request_path)
+        except ValueError as e:
+            parser.error(str(e))
+        if os.path.lexists(args.audit_request_path):
+            parser.error(f"--audit-request-path already exists: {args.audit_request_path}")
+        if not args.once:
+            parser.error("--approval-requests audit_only is only used with --once")
+    elif args.audit_request_path is not None:
+        parser.error("--audit-request-path is only used with --approval-requests audit_only")
+    if args.result_json is not None:
+        if not args.once:
+            parser.error("--result-json is only used with --once")
+        if not os.path.isabs(args.result_json):
+            parser.error(f"--result-json must be absolute: {args.result_json!r}")
+        if os.path.lexists(args.result_json):
+            parser.error(f"--result-json already exists (it is written for one invocation "
+                         f"only): {args.result_json}")
+        if (args.audit_request_path is not None
+                and os.path.abspath(args.result_json) == os.path.abspath(args.audit_request_path)):
+            parser.error("--result-json and --audit-request-path are the same file")
+    if args.loop_cycle_id is not None and args.result_json is None and args.approval_requests != "audit_only":
+        parser.error("--loop-cycle-id is only used with --result-json or --approval-requests audit_only")
+    _invocation = {"pid": os.getpid(), "started_utc": datetime.now(timezone.utc).isoformat(),
+                   "argv": list(sys.argv), "cwd": os.getcwd()}
+
     # Handle halt file clearing
     if args.clear_halt:
         if os.path.exists(CHAPTER_13_HALT):
@@ -1181,6 +1336,11 @@ Examples:
         outcome_known_log=args.outcome_known_log,  # [K2]
         sealed_ledger=args.sealed_ledger,          # [K2]
         pool_grades=args.pool_grades,              # [K2]
+        **({} if args.approval_requests == "actionable" and args.audit_request_path is None
+           and args.loop_cycle_id is None else
+           {"approval_requests": args.approval_requests,         # [item 6 G]
+            "audit_request_path": args.audit_request_path,
+            "loop_cycle_id": args.loop_cycle_id}),
     )
     
     try:
@@ -1222,6 +1382,9 @@ Examples:
         
         if args.once:
             result = orchestrator.run_cycle()
+            if args.result_json is not None:    # [item 6 lane G]
+                write_once_result(args.result_json,
+                                  build_once_result(orchestrator, result, _invocation))
             if args.json:
                 print(json.dumps(result, indent=2))
             else:

@@ -1,0 +1,19 @@
+### 2026-12-01T03:00:47Z clone=/home/michael/agent_lanes_20261130/s24s_item6sync/p2 cmd=python3 -B tests/test_switch_check.py
+Mem:              21           3           2           0          14          17
+PASS test_sc_argparse
+PASS test_sc_commit_not_working_copy
+PASS test_sc_reach
+PASS test_sc_positional_and_popped
+PASS test_sc_registry_class
+PASS test_sc_would_register
+PASS test_sc_who_and_record
+PASS test_sc_worktrees
+PASS test_sc_patch
+PASS test_sc_repair
+PASS test_sc_repair_refusals
+PASS test_sc_register
+PASS test_sc_register_refusals
+PASS test_sc_fixture_root
+PASS test_sc_refuse_existing
+15/15 passed in 0.8s; checker=/home/michael/agent_lanes_20261130/s24s_item6sync/p2/scripts/diagnostics/switch_check.py; work=/home/michael/tfm_test_fixtures/switch_check/sc_run_20261130T190047
+### rc=0 secs=1

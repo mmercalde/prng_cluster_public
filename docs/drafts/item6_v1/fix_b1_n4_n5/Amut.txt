@@ -1,0 +1,40 @@
+MA01 G01 KILLED     claim under --loop-runs-dir (plan v4 3.7a as written), no canonical check | AssertionError: [G01] second start with another runs dir: 0
+MA02 G02 KILLED     claim fd inherited by the Chapter 13 child | AssertionError: [G02] claim still held after the holder died (by its child): WORKSPACE_BUSY
+MA03 G03 KILLED     the Chapter 13 child is not journaled with the step children | AssertionError: [G03] restart while the grade child lives: 0
+MA04 G04 KILLED     a durable grade with no seal line (expected kind none) is not matched | AssertionError: [G04] expected STOPPED grade_without_decision, got 1 ('STOPPED', 'grade_not_counted')
+MA05 G05 KILLED     approval records do not take precedence over generic rows | AssertionError: [G05] no terminal cycle record after the restart: WAITING_APPROVAL
+MA06 G05 KILLED     INTERRUPTED after a finished Step 5: cooldown not recorded | AssertionError: [G05] cooldown disposition not_due (no Step 5 ended rc 0)
+MA07 G06 KILLED     an abstained seal recovered on the rejected/interrupted route loses its abstain state | AssertionError: [G06] rejected route: COMPLETE_RECOVERED REJECTED
+MA08 G06 KILLED     abstain refs recorded as kind record | AssertionError: [G06] refs {'arm': 'step6_k20', 'dataset_version_id': 'daily3-20261201T052913964941Z-c21bd1cf9b6f', 'kind': 'record', 'ledger_line': 1, 'line_sh
+MA09 G07 KILLED     a STOPPED cycle is passed over | AssertionError: [G07] start after STOPPED: NO_HANDING_CYCLE
+MA10 G08 KILLED     the decision reads the fixture source, not the copy pinned before grading | AssertionError: [G08] decision after the cut: False None [6]
+MA11 G09 KILLED     plan v4 3.3(a) as written: genesis accepts only a null due grade | AssertionError: [G09] genesis: 1 ('STOPPED', 'grade_not_counted', {'due_grade': {'arm_id': 'step6_k20', 'baseline_p': None, 'frozen_check': None, 'k_distinct': 
+MA12 G09 KILLED     genesis accepts any due-grade state | AssertionError: [G09] {'state': 'ERROR_MALFORMED', 'reason': 'synthetic other error'}: 0 ('COMPLETE', 'sealed')
+MA13 G10 KILLED     the selected grade's ledger line is not compared | AssertionError: [G10] g10i: 0 COMPLETE sealed
+MA14 G10 KILLED     cycle.json drops the actual due-grade state and reason (L24) | AssertionError: [G10] counted cycle 2: 0 COMPLETE sealed None None
+MA15 G11 KILLED     loop list encoded with str() (one token) | AssertionError: [G11] loop argv seal_k: ['[20, 50]']
+MA16 G12 KILLED     only parsed records counted: an open tail or torn row is not classified | AssertionError: [G12] cut_inside_first_row: 1 ('STOPPED', 'step_failed')
+MA17 G12 KILLED     a ledger line without a receipt counted as sealed | AssertionError: [G12] ledger_no_receipts: 0 ('COMPLETE_RECOVERED', 'sealed')
+MA18 G13 KILLED     an open tail before the seal is not classified (seal over it) | AssertionError: [G13] 1 ('STOPPED', 'partial_seal', None)
+MA19 G14 KILLED     entry arguments of another stream accepted | AssertionError: [G14] ledger: 0
+MA20 G14 KILLED     a ledger with records and no stream binding accepted | AssertionError: [G14] foreign ledger: 0
+MA21 G15 KILLED     the loop does not turn on Chapter 13 audit-only requests | AssertionError: [G15] grade argv lacks audit-only flags: ['--pool-grades', '/home/michael/agent_lanes_20261130/s26d_item6fix/out/Amut/mut_MA21/g15/ledger/pool_g
+MA22 G15 KILLED     fallback: an actionable request written during the cycle is not a stop | AssertionError: [G15] fallback: 1 ('STOPPED', 'audit_request_missing')
+MA23 G16 KILLED     an unknown or proposal-branch outcome treated as [6] | AssertionError: [G16] unknown: 1 grade_not_counted
+MA24 G17 KILLED     reconcile and run() start without the child liveness check (approval pid only) | AssertionError: [G17] --loop while the child lives: 1
+MA25 G18 KILLED     the approval request id is not checked | AssertionError: [G18] wrong request id: 0
+MA26 G19 KILLED     seal_k range not checked before the calls | AssertionError: [G19] low: EXC:ValueError:an empty pool must be written as abstain_reason 'empty_pool'
+MA27 G20 KILLED     no checkpoint preflight (refused only after a cycle dir is written) | AssertionError: [G20] no checkpoint: NO_TRAINING_CHECKPOINT [PosixPath('/home/michael/agent_lanes_20261130/s26d_item6fix/out/Amut/mut_MA27/g20/loop_runs/cyc_000
+MA28 G21 KILLED     list encoding applied outside the loop (default argv changes) | AssertionError: [G21] step 6 argv differs from base: ['python3', 'prediction_generator.py', '--config', 'reinforcement_engine_config.json', '--survivors-forward
+MA29 G21 KILLED     default progress path changed | AssertionError: [G21] default progress path /tmp/cluster_progress_loop.json
+MA30 G22 KILLED     the child's pid and start time are not journaled after Popen | AssertionError: [G22] journal events ['intent', 'ended']
+MA40 G40 KILLED     the loop does not pass diagnostics_level (pass-through removed) | AssertionError: [G40] (a) loop Step 5 argv level None: ['python3', 'meta_prediction_optimizer_anti_overfit.py', '--survivors']...
+MA41 G40 KILLED     the loop passes legacy instead of full | AssertionError: [G40] (a) loop Step 5 argv level legacy: ['python3', 'meta_prediction_optimizer_anti_overfit.py', '--survivors']...
+MA42 G41 KILLED     B1: the pinned fixture's step list is not checked when the decision reads it | AssertionError: [G41] (a) cycle 2: rc 0 None None
+MA43 G42 KILLED     B1: approve() runs the decision's list without checking it | AssertionError: [G42] (b) bound [1, 6]: 0 steps run [1, 6]
+MA44 G43 KILLED     N4: load_workspace accepts a marker without execution_set_nodes | AssertionError: [G43] (a) load_workspace accepted execution_set_nodes='MISSING'
+MA45 G43 KILLED     N4: run()/approve() start without checking the marker's execution set | AssertionError: [G43] (b) run: 0
+MA46 G44 KILLED     N5: the loop starts when reinforcement.json does not declare diagnostics_level | AssertionError: [G44] run, key absent: 0
+MA47 G44 KILLED     N5: approve() runs when reinforcement.json does not declare diagnostics_level | AssertionError: [G44] approve, key absent: 0 [(6, {'diagnostics_level': 'full', 'execution_set_nodes': 'localhost', 'lottery_history': '/home/michael/agent_lane
+MUTANTS 38/38 killed
+rc=0

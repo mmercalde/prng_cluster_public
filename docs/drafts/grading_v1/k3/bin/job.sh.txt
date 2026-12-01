@@ -1,0 +1,10 @@
+#!/bin/bash
+# job.sh <lane> <logname> <cmd...>   runs in the lane with TMPDIR and outputs under $L; records rc and seconds
+L=/home/michael/agent_lanes_20261130/s23k_K3; D=$L/lanes/$1; N=$2; shift 2
+mkdir -p $L/tmp/$N $L/out/$N
+cd $D; source /home/michael/venvs/torch/bin/activate
+export CUDA_VISIBLE_DEVICES="" TMPDIR=$L/tmp/$N PYTHONDONTWRITEBYTECODE=1
+export K3_SELFTEST_DIR=$L/out/$N/k3 OK_SELFTEST_DIR=$L/out/$N/ok GRADING_SELFTEST_DIR=$L/out/$N/gl
+export OK_BASELINE_REV=d1dfa3f K3_BASELINE_REV=2eb65de
+s=$(date +%s); { echo "# lane $1 job $N  head $(git rev-parse --short HEAD)  free: $(free -g | awk '/Mem/{print $7}') GB avail"; echo "# cmd: $*"; "$@"; } > $L/logs/$N.txt 2>&1; rc=$?
+echo "# rc=$rc seconds=$(( $(date +%s) - s ))" >> $L/logs/$N.txt

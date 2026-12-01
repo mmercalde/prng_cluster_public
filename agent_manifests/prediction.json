@@ -181,7 +181,13 @@
         "k": 20,
         "pool_size": 20,
         "models_dir": "models/reinforcement",
-        "schema_check": null
+        "schema_check": null,
+        "seal_pool_ledger": null,
+        "target_date": null,
+        "target_session": null,
+        "seal_k": null,
+        "survivor_source": null,
+        "survivors_scored": null
     },
     "evaluation_params": {
         "confidence_formula": "pool_quality",

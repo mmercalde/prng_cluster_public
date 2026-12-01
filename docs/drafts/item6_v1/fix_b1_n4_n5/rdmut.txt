@@ -1,0 +1,5 @@
+MR01 R01 KILLED     hits=1 parameter_registry entry dropped (whole ParameterSpec block) | [R01] diagnostics_level listed 0 times
+MR02 R02 KILLED     hits=1 watcher_applied_types Step 5 entry dropped | [R02] diagnostics_level not allowlisted for Step 5
+MR03 R03 KILLED     hits=1 same drop, seen by the fragment coverage gate | [R03] fragment-applied defaults not covered: [('diagnostics_level', 'unlisted')]
+MUTANTS 3/3 killed
+rc=0

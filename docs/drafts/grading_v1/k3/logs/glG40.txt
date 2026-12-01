@@ -1,0 +1,6 @@
+# lane python3 job glG40  head 2eb65de  free: 17 GB avail
+# cmd: python3 -u tests/test_grading_link.py --only G40
+PASS test_G40_step6_refusals                    18.15s
+RESULT_JSON {"mutant": null, "hits": 0, "status": [["test_G40_step6_refusals", "PASS", ""]]}
+1 passed, 0 failed; outputs /home/michael/agent_lanes_20261130/s23k_K3/out/glG40/gl
+# rc=0 seconds=20

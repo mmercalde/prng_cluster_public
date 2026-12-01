@@ -1,0 +1,144 @@
+[
+ {
+  "gate": "W01",
+  "status": "PASS",
+  "info": {
+   "clone_head": "2eb65de4ed69bc51087eda97b1a24f89fb1f3046",
+   "delta": [
+    {
+     "keys_added": [
+      "execution_set_nodes"
+     ],
+     "path": "agent_manifests/window_optimizer.json",
+     "sha256_after": "d68d6937c7ac2351be1975249a5d9ba853bf28f67cd656e0295d313a2f2e002d",
+     "sha256_before": "2b3a64b611add13f29db317fb0772df8a4b1c12710c434e0d1056bbb7d3f9209",
+     "why": "explicit local-only execution set (PROBE_OFFLINE_D W-3)"
+    }
+   ]
+  },
+  "s": 1.5,
+  "expected_red_until": "lane D (this file's script)"
+ },
+ {
+  "gate": "W02",
+  "status": "PASS",
+  "info": {
+   "p05": [
+    {
+     "file": "watcher_step6.json",
+     "fleet_status": "PASS",
+     "fleet": [
+      [
+       "localhost",
+       "PASS"
+      ]
+     ],
+     "xset_remote_execution": false,
+     "xset_raw": "{\"execution_set_schema_version\": 1, \"set_id\": \"149d2a7a1289dedad63a545caa871be442316f0e2f7f423188570fa09b62ccac\", \"resolver_version\": 1, \"backend\": \"miner\", \"rig_profile\": \"proxmox\", \"remote_execution\": false, \"requested_admission_count\": 8, \"admission_count\": 1, \"admission_clamped\": true, \"worker_identity_count\": 1, \"partial\": true, \"declared_nodes\": [\"localhost\"], \"invoked_by\": \"watcher_agent.run_step\", \"resolved_utc\": \"2026-11-30T23:31:46.525768Z\", \"resolved_on\": \"zeus-ubuntu-vm\", \"sources\": [\"/home/michael/agent_lanes_20261130/s23d_item6D/run2_wiring/W02/ws/rig_profiles_config.json\", \"/hom"
+    }
+   ],
+   "run_step": {
+    "success": false,
+    "return_code": 1,
+    "error": ""
+   },
+   "control": {
+    "result": {
+     "success": false,
+     "error": "Preflight BLOCKED: SSH unreachable: ['192.168.3.122', '192.168.3.156', '192.168.3.164']",
+     "blocked_by": "preflight_hard_failure"
+    },
+    "shim_calls": 6
+   }
+  },
+  "s": 7.4,
+  "expected_red_until": "lane D (script); loop must pass the marker value: lane A"
+ },
+ {
+  "gate": "W03",
+  "status": "PASS",
+  "info": {
+   "refusals": {
+    "other_sha": 2,
+    "other_rows": 2,
+    "no_training_input": 2,
+    "other_model": 2
+   },
+   "checkpoint": {
+    "origin": "imported",
+    "scored": {
+     "path": "/home/michael/agent_lanes_20261130/s23d_item6D/run2_wiring/W03/good/ws/loop_runs/checkpoint_import/survivors_with_scores.json",
+     "rows": 41,
+     "sha256": "9d4a9f827be4359788785d9eb25ecf13472591b4505c17c4db8d8c47360187e3"
+    }
+   }
+  },
+  "s": 30.8,
+  "expected_red_until": "lane D (script)"
+ },
+ {
+  "gate": "W04",
+  "status": "PASS",
+  "info": {
+   "v1": "daily3-20261130T233224413400Z-49bc9834991f",
+   "v2": "daily3-20261130T233224670713Z-8b622e061b40"
+  },
+  "s": 2.1,
+  "expected_red_until": "lane D (script)"
+ },
+ {
+  "gate": "C01",
+  "status": "FAIL",
+  "kind": "BEHAVIOUR",
+  "tag": "C01",
+  "msg": "[C01] no framed JSON result (stdout is not one JSON object; no result file)",
+  "s": 2.3,
+  "expected_red_until": "lane G/A: framed result with sealed.due_grade"
+ },
+ {
+  "gate": "C02",
+  "status": "PASS",
+  "info": {
+   "selected": [
+    [
+     "ERROR_MISSING",
+     "step6_k20",
+     null
+    ]
+   ],
+   "outcome": "no_counted_grade"
+  },
+  "s": 0.5,
+  "expected_red_until": "green at 2eb65de (fact the loop must admit)"
+ },
+ {
+  "gate": "C03",
+  "status": "FAIL",
+  "kind": "INTERFACE",
+  "msg": "chapter_13_orchestrator.py --help lacks --approval-requests/--audit-request-path (lane G)",
+  "expected_red_until": "lane G (owner Q12 = yes)"
+ },
+ {
+  "gate": "C04",
+  "status": "FAIL",
+  "kind": "BEHAVIOUR",
+  "tag": "C04",
+  "msg": "[C04] grades differs from 2eb65de",
+  "s": 2.1,
+  "expected_red_until": "parity: green by construction"
+ },
+ {
+  "gate": "W05",
+  "status": "PASS",
+  "info": {
+   "pw_events": 1,
+   "hooks": {
+    "M_NOFLOCK": 1,
+    "M_OPEN_TAIL_DROP": 1,
+    "M_HIDE_PENDING": 1
+   }
+  },
+  "s": 1.0,
+  "expected_red_until": "lane D (instruments)"
+ }
+]

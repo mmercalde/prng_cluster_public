@@ -1,0 +1,9 @@
+2026-11-30 23:37:26 [INFO] Dispatch methods bound to WatcherAgent: dispatch_selfplay, dispatch_learning_loop, process_chapter_13_request, _scan_watcher_requests, _validate_selfplay_request, _evaluate_step_via_bundle, _archive_request, _log_dispatch_decision
+p1a cut rc KILLED decision True cycle.json False
+  original decision steps [6] needs False
+(a) restart rc 1 steps run [] cycle STOPPED
+p1b cut rc KILLED decision True cycle.json False
+  original decision steps [6] needs False
+(b) restart rc 1 steps run [] pending.json False None
+p1c cut rc KILLED decision True cycle.json False
+(c) control restart rc 0 steps run [6]

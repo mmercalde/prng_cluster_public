@@ -1,0 +1,6 @@
+PASS  R01  Step 5 spec matches the parser; validate_value right
+PASS  R02  Step 5 enum (legacy, full); Step 6 not listed
+PASS  R03  19 Step 5 defaults covered with the fragment applied
+RESULT_JSON {"mutant": null, "hits": 0, "status": [["R01", "PASS", "Step 5 spec matches the parser; validate_value right"], ["R02", "PASS", "Step 5 enum (legacy, full); Step 6 not listed"], ["R03", "PASS", "19 Step 5 defaults covered with the fragment applied"]]}
+3 passed, 0 failed
+rc=0

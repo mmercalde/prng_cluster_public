@@ -1,0 +1,131 @@
+### 2026-12-01T03:00:45Z clone=/home/michael/agent_lanes_20261130/s24s_item6sync/p2 cmd=python3 -B tests/test_watcher_safety_repairs.py
+Mem:              21           3           2           0          14          17
+2026-11-30 19:00:46 [INFO] Dispatch methods bound to WatcherAgent: dispatch_selfplay, dispatch_learning_loop, process_chapter_13_request, _scan_watcher_requests, _validate_selfplay_request, _evaluate_step_via_bundle, _archive_request, _log_dispatch_decision
+WATCHER SAFETY REPAIRS — R-1 / R-2 / R-3
+  base=741822b  temp=/home/michael/agent_lanes_20261130/s24s_item6sync/tmp/watcher_safety_repairs_6md46qvz  /tmp/agent_halt present at start=False
+R-1 explicit step failure beats file-exists
+2026-11-30 19:00:46 [INFO] LLMLifecycleManager initialized: port=8080, ctx_size=32768, idle_timeout=0s
+2026-11-30 19:00:46 [INFO] LLM lifecycle manager initialized
+2026-11-30 19:00:46 [INFO] WatcherAgent v2.0.0 initialized with config: {'auto_proceed_threshold': 0.7, 'escalate_threshold': 0.5, 'max_retries_per_step': 3, 'max_total_retries': 10, 'poll_interval_seconds': 30, 'step_timeout_minutes': 120, 'step_timeout_overrides': None, 'use_llm': False, 'use_grammar': True, 'pid_file': '/home/michael/agent_lanes_20261130/s24s_item6sync/tmp/watcher_safety_repairs_6md46qvz/watcher_daemon.pid', 'daemon_state_file': '/home/michael/agent_lanes_20261130/s24s_item6sync/tmp/watcher_safety_repairs_6md46qvz/daemon_state.json'}
+2026-11-30 19:00:46 [INFO] Evaluating Step 1 (Window Optimizer)
+2026-11-30 19:00:46 [INFO] File-based evaluation: all 1 files valid
+  [PASS       ] R1-RED  — pre-repair 741822b evaluate_results on success=False + valid file -> proceed/file_exists/conf=1.00 (fault reproduced)
+2026-11-30 19:00:46 [INFO] LLM lifecycle manager initialized
+2026-11-30 19:00:46 [INFO] WatcherAgent v2.0.0 initialized with config: {'auto_proceed_threshold': 0.7, 'escalate_threshold': 0.5, 'max_retries_per_step': 3, 'max_total_retries': 10, 'poll_interval_seconds': 30, 'step_timeout_minutes': 120, 'step_timeout_overrides': None, 'use_llm': False, 'use_grammar': True, 'pid_file': '/home/michael/agent_lanes_20261130/s24s_item6sync/tmp/watcher_safety_repairs_6md46qvz/watcher_daemon.pid', 'daemon_state_file': '/home/michael/agent_lanes_20261130/s24s_item6sync/tmp/watcher_safety_repairs_6md46qvz/daemon_state.json'}
+2026-11-30 19:00:46 [INFO] Evaluating Step 1 (Window Optimizer)
+2026-11-30 19:00:46 [ERROR] Step 1 (Window Optimizer) reported success=False: return_code=1, error=fixture: non-zero exit — explicit step failure overrides output-file evaluation
+  [PASS       ] R1-A  — escalate/step_failed/conf=0.0; reasoning='Step 1 (Window Optimizer) reported success=False: return_code=1, error=fixture: non-zero exit — explicit step failure overrides output-file evaluation'
+2026-11-30 19:00:46 [INFO] LLM lifecycle manager initialized
+2026-11-30 19:00:46 [INFO] WatcherAgent v2.0.0 initialized with config: {'auto_proceed_threshold': 0.7, 'escalate_threshold': 0.5, 'max_retries_per_step': 3, 'max_total_retries': 10, 'poll_interval_seconds': 30, 'step_timeout_minutes': 120, 'step_timeout_overrides': None, 'use_llm': False, 'use_grammar': True, 'pid_file': '/home/michael/agent_lanes_20261130/s24s_item6sync/tmp/watcher_safety_repairs_6md46qvz/watcher_daemon.pid', 'daemon_state_file': '/home/michael/agent_lanes_20261130/s24s_item6sync/tmp/watcher_safety_repairs_6md46qvz/daemon_state.json'}
+2026-11-30 19:00:46 [INFO] Starting pipeline from step 1 to 2
+2026-11-30 19:00:46 [INFO] 
+============================================================
+2026-11-30 19:00:46 [INFO] STEP 1: Window Optimizer (run #1)
+2026-11-30 19:00:46 [INFO] ============================================================
+2026-11-30 19:00:46 [INFO] Evaluating Step 1 (Window Optimizer)
+2026-11-30 19:00:46 [ERROR] Step 1 (Window Optimizer) reported success=False: return_code=1, error=fixture: non-zero exit — explicit step failure overrides output-file evaluation
+2026-11-30 19:00:46 [ERROR] ❌ Step 1 ESCALATED - human review required
+2026-11-30 19:00:46 [ERROR]    Reason: Step 1 (Window Optimizer) reported success=False: return_code=1, error=fixture: non-zero exit — explicit step failure overrides output-file evaluation
+2026-11-30 19:00:46 [INFO] Pipeline execution finished
+  [PASS       ] R1-B  — run_step calls=[1], current_step=1, escalation halt written to temp halt path=True
+2026-11-30 19:00:46 [INFO] LLM lifecycle manager initialized
+2026-11-30 19:00:46 [INFO] WatcherAgent v2.0.0 initialized with config: {'auto_proceed_threshold': 0.7, 'escalate_threshold': 0.5, 'max_retries_per_step': 3, 'max_total_retries': 10, 'poll_interval_seconds': 30, 'step_timeout_minutes': 120, 'step_timeout_overrides': None, 'use_llm': False, 'use_grammar': True, 'pid_file': '/home/michael/agent_lanes_20261130/s24s_item6sync/tmp/watcher_safety_repairs_6md46qvz/watcher_daemon.pid', 'daemon_state_file': '/home/michael/agent_lanes_20261130/s24s_item6sync/tmp/watcher_safety_repairs_6md46qvz/daemon_state.json'}
+2026-11-30 19:00:46 [INFO] Evaluating Step 1 (Window Optimizer)
+2026-11-30 19:00:46 [INFO] File-based evaluation: all 1 files valid
+  [PASS       ] R1-C  — proceed/file_exists
+2026-11-30 19:00:46 [INFO] LLM lifecycle manager initialized
+2026-11-30 19:00:46 [INFO] WatcherAgent v2.0.0 initialized with config: {'auto_proceed_threshold': 0.7, 'escalate_threshold': 0.5, 'max_retries_per_step': 3, 'max_total_retries': 10, 'poll_interval_seconds': 30, 'step_timeout_minutes': 120, 'step_timeout_overrides': None, 'use_llm': False, 'use_grammar': True, 'pid_file': '/home/michael/agent_lanes_20261130/s24s_item6sync/tmp/watcher_safety_repairs_6md46qvz/watcher_daemon.pid', 'daemon_state_file': '/home/michael/agent_lanes_20261130/s24s_item6sync/tmp/watcher_safety_repairs_6md46qvz/daemon_state.json'}
+2026-11-30 19:00:46 [INFO] Evaluating Step 1 (Window Optimizer)
+2026-11-30 19:00:46 [INFO] File-based evaluation: all 1 files valid
+  [PASS       ] R1-D  — proceed/file_exists
+2026-11-30 19:00:46 [INFO] LLM lifecycle manager initialized
+2026-11-30 19:00:46 [INFO] WatcherAgent v2.0.0 initialized with config: {'auto_proceed_threshold': 0.7, 'escalate_threshold': 0.5, 'max_retries_per_step': 3, 'max_total_retries': 10, 'poll_interval_seconds': 30, 'step_timeout_minutes': 120, 'step_timeout_overrides': None, 'use_llm': False, 'use_grammar': True, 'pid_file': '/home/michael/agent_lanes_20261130/s24s_item6sync/tmp/watcher_safety_repairs_6md46qvz/watcher_daemon.pid', 'daemon_state_file': '/home/michael/agent_lanes_20261130/s24s_item6sync/tmp/watcher_safety_repairs_6md46qvz/daemon_state.json'}
+2026-11-30 19:00:46 [INFO] Evaluating Step 0 (Regime Segmentation (TRSE))
+2026-11-30 19:00:46 [INFO] File-based evaluation: all 1 files valid
+2026-11-30 19:00:46 [WARNING] [SKIP_ON_FAIL] Step 0 output missing but skip_on_fail=true. Reason: Step 0 is advisory — Step 1 runs with default bounds if trse_context.json absent
+2026-11-30 19:00:46 [INFO] Evaluating Step 0 (Regime Segmentation (TRSE))
+2026-11-30 19:00:46 [WARNING] File validation failed: /home/michael/agent_lanes_20261130/s24s_item6sync/tmp/watcher_safety_repairs_6md46qvz/outputs/step0_trse_context.json - File does not exist: /home/michael/agent_lanes_20261130/s24s_item6sync/tmp/watcher_safety_repairs_6md46qvz/outputs/step0_trse_context.json
+2026-11-30 19:00:46 [WARNING] [SKIP_ON_FAIL] Step 0 output missing but skip_on_fail=true. Reason: Step 0 is advisory — Step 1 runs with default bounds if trse_context.json absent
+  [PASS       ] R1-E  — file valid: proceed/skip_on_fail warning=True; file absent: proceed/skip_on_fail warning=True
+2026-11-30 19:00:46 [INFO] LLM lifecycle manager initialized
+2026-11-30 19:00:46 [INFO] WatcherAgent v2.0.0 initialized with config: {'auto_proceed_threshold': 0.7, 'escalate_threshold': 0.5, 'max_retries_per_step': 3, 'max_total_retries': 10, 'poll_interval_seconds': 30, 'step_timeout_minutes': 120, 'step_timeout_overrides': None, 'use_llm': False, 'use_grammar': True, 'pid_file': '/home/michael/agent_lanes_20261130/s24s_item6sync/tmp/watcher_safety_repairs_6md46qvz/watcher_daemon.pid', 'daemon_state_file': '/home/michael/agent_lanes_20261130/s24s_item6sync/tmp/watcher_safety_repairs_6md46qvz/daemon_state.json'}
+2026-11-30 19:00:46 [INFO] Evaluating Step 1 (Window Optimizer)
+2026-11-30 19:00:46 [INFO] File-based evaluation: all 1 files valid
+  [PASS       ] R1-MUT  — branch deleted between R1 markers, sentinel hits=['R1']; R1-A under mutant -> proceed/file_exists (RED)
+R-2 --dry-run must never launch
+  [PASS       ] R2-RED  — pre-repair main: exit=None, WatcherAgent constructed 1x, run_pipeline calls=[((1, 1, None), {'_operator_pin_params': None})] (fault reproduced)
+  [PASS       ] R2-A  — exit=2, constructed=0, run_pipeline=0, out=['ERROR: --dry-run is not supported for --run-pipeline (it would launch for real); refusing.']
+  [PASS       ] R2-B-approve  — exit=2, constructed=0, run_pipeline=0, out=['ERROR: --dry-run is not supported for --approve (it would launch for real); refusing.']
+  [PASS       ] R2-B-daemon  — exit=2, constructed=0, run_pipeline=0, out=['ERROR: --dry-run is not supported for --daemon (it would launch for real); refusing.']
+  [PASS       ] R2-C  — exit=0, dispatch_selfplay calls=[({'episodes': 5}, True)]
+  [PASS       ] R2-D  — live=[((1, 1, None), {'_operator_pin_params': None})] base=[((1, 1, None), {'_operator_pin_params': None})]
+  [PASS       ] R2-MUT  — refusal removed, sentinel hits=['R2']; R2-A under mutant: exit=None, run_pipeline=1 (RED)
+R-3 one halt authority
+2026-11-30 19:00:47 [INFO] [selfplay_20261130_190047] dispatch_selfplay: episodes=1, survivors=survivors_with_scores.json, dry_run=False
+2026-11-30 19:00:47 [INFO] [selfplay_20261130_190047] Spawning: /home/michael/venvs/torch/bin/python3 selfplay_orchestrator.py --survivors survivors_with_scores.json --episodes 1 --policy-conditioned
+2026-11-30 19:00:47 [INFO] [selfplay_20261130_190047] Selfplay completed (rc=0)
+2026-11-30 19:00:47 [INFO] [selfplay_20261130_190047] No candidate emitted (normal for early episodes)
+2026-11-30 19:00:47 [INFO] [learning_20261130_190047] dispatch_learning_loop: steps=[3, 5], dry_run=False
+2026-11-30 19:00:47 [INFO] [learning_20261130_190047] ═══ Step 3 starting ═══
+2026-11-30 19:00:47 [INFO] [learning_20261130_190047] Step 3 heuristic: proceed
+2026-11-30 19:00:47 [INFO] [learning_20261130_190047] ═══ Step 5 starting ═══
+2026-11-30 19:00:47 [INFO] [learning_20261130_190047] Step 5 heuristic: proceed
+2026-11-30 19:00:47 [INFO] [learning_20261130_190047] Learning loop completed: Steps [3, 5]
+  [PASS       ] R3-RED  — kill-switch halt present at temp path; pre-repair selfplay launched 1 subprocess(es), learning loop ran steps [3, 5] (fault reproduced)
+2026-11-30 19:00:47 [INFO] [selfplay_20261130_190047] dispatch_selfplay: episodes=1, survivors=survivors_with_scores.json, dry_run=False
+2026-11-30 19:00:47 [WARNING] [selfplay_20261130_190047] Halt flag present (/home/michael/agent_lanes_20261130/s24s_item6sync/tmp/watcher_safety_repairs_6md46qvz/agent_halt_fixture) — aborting selfplay dispatch
+2026-11-30 19:00:47 [INFO] [learning_20261130_190047] dispatch_learning_loop: steps=[3, 5], dry_run=False
+2026-11-30 19:00:47 [WARNING] [learning_20261130_190047] Halt flag present (/home/michael/agent_lanes_20261130/s24s_item6sync/tmp/watcher_safety_repairs_6md46qvz/agent_halt_fixture) — aborting learning loop
+2026-11-30 19:00:47 [INFO] [learning_20261130_190047] dispatch_learning_loop: steps=[3, 5], dry_run=False
+2026-11-30 19:00:47 [INFO] [learning_20261130_190047] ═══ Step 3 starting ═══
+2026-11-30 19:00:47 [INFO] [learning_20261130_190047] Step 3 heuristic: proceed
+2026-11-30 19:00:47 [WARNING] [learning_20261130_190047] Halt flag detected between steps (/home/michael/agent_lanes_20261130/s24s_item6sync/tmp/watcher_safety_repairs_6md46qvz/agent_halt_fixture) — stopping after Step 3
+  [PASS       ] R3-A  — site1_selfplay: ok (ok=False launched=0); site2_loop_start: ok (ok=False steps=[]); site3_between_steps: ok (ok=False steps=[3])
+2026-11-30 19:00:47 [INFO] [selfplay_20261130_190047] dispatch_selfplay: episodes=1, survivors=survivors_with_scores.json, dry_run=False
+2026-11-30 19:00:47 [WARNING] [selfplay_20261130_190047] Halt flag present (watcher_halt.flag) — aborting selfplay dispatch
+2026-11-30 19:00:47 [INFO] [learning_20261130_190047] dispatch_learning_loop: steps=[3, 5], dry_run=False
+2026-11-30 19:00:47 [WARNING] [learning_20261130_190047] Halt flag present (watcher_halt.flag) — aborting learning loop
+  [PASS       ] R3-B  — selfplay: ok (ok=False launched=0); learning: ok (ok=False steps=[])
+2026-11-30 19:00:47 [INFO] [selfplay_20261130_190047] dispatch_selfplay: episodes=1, survivors=survivors_with_scores.json, dry_run=False
+2026-11-30 19:00:47 [INFO] [selfplay_20261130_190047] Spawning: /home/michael/venvs/torch/bin/python3 selfplay_orchestrator.py --survivors survivors_with_scores.json --episodes 1 --policy-conditioned
+2026-11-30 19:00:47 [INFO] [selfplay_20261130_190047] Selfplay completed (rc=0)
+2026-11-30 19:00:47 [INFO] [selfplay_20261130_190047] No candidate emitted (normal for early episodes)
+2026-11-30 19:00:47 [INFO] [learning_20261130_190047] dispatch_learning_loop: steps=[3, 5], dry_run=False
+2026-11-30 19:00:47 [INFO] [learning_20261130_190047] ═══ Step 3 starting ═══
+2026-11-30 19:00:47 [INFO] [learning_20261130_190047] Step 3 heuristic: proceed
+2026-11-30 19:00:47 [INFO] [learning_20261130_190047] ═══ Step 5 starting ═══
+2026-11-30 19:00:47 [INFO] [learning_20261130_190047] Step 5 heuristic: proceed
+2026-11-30 19:00:47 [INFO] [learning_20261130_190047] Learning loop completed: Steps [3, 5]
+  [PASS       ] R3-C  — selfplay ok=True launched=1; learning ok=True steps=[3, 5]
+  [PASS       ] R3-SCAN  — 'watcher_halt.flag' on lines [97, 105], helper spans 92-108, outside=[]; other halt literals=[]; helper call sites=[154, 325, 441]
+2026-11-30 19:00:47 [INFO] [selfplay_20261130_190047] dispatch_selfplay: episodes=1, survivors=survivors_with_scores.json, dry_run=False
+2026-11-30 19:00:47 [INFO] [selfplay_20261130_190047] Spawning: /home/michael/venvs/torch/bin/python3 selfplay_orchestrator.py --survivors survivors_with_scores.json --episodes 1 --policy-conditioned
+2026-11-30 19:00:47 [INFO] [selfplay_20261130_190047] Selfplay completed (rc=0)
+2026-11-30 19:00:47 [INFO] [selfplay_20261130_190047] No candidate emitted (normal for early episodes)
+2026-11-30 19:00:47 [INFO] [learning_20261130_190047] dispatch_learning_loop: steps=[3, 5], dry_run=False
+2026-11-30 19:00:47 [INFO] [learning_20261130_190047] ═══ Step 3 starting ═══
+2026-11-30 19:00:47 [INFO] [learning_20261130_190047] Step 3 heuristic: proceed
+2026-11-30 19:00:47 [INFO] [learning_20261130_190047] ═══ Step 5 starting ═══
+2026-11-30 19:00:47 [INFO] [learning_20261130_190047] Step 5 heuristic: proceed
+2026-11-30 19:00:47 [INFO] [learning_20261130_190047] Learning loop completed: Steps [3, 5]
+2026-11-30 19:00:47 [INFO] [learning_20261130_190047] dispatch_learning_loop: steps=[3, 5], dry_run=False
+2026-11-30 19:00:47 [INFO] [learning_20261130_190047] ═══ Step 3 starting ═══
+2026-11-30 19:00:47 [INFO] [learning_20261130_190047] Step 3 heuristic: proceed
+2026-11-30 19:00:47 [INFO] [learning_20261130_190047] ═══ Step 5 starting ═══
+2026-11-30 19:00:47 [INFO] [learning_20261130_190047] Step 5 heuristic: proceed
+2026-11-30 19:00:47 [INFO] [learning_20261130_190047] Learning loop completed: Steps [3, 5]
+2026-11-30 19:00:47 [INFO] [selfplay_20261130_190047] dispatch_selfplay: episodes=1, survivors=survivors_with_scores.json, dry_run=False
+2026-11-30 19:00:47 [INFO] [selfplay_20261130_190047] Spawning: /home/michael/venvs/torch/bin/python3 selfplay_orchestrator.py --survivors survivors_with_scores.json --episodes 1 --policy-conditioned
+2026-11-30 19:00:47 [INFO] [selfplay_20261130_190047] Selfplay completed (rc=0)
+2026-11-30 19:00:47 [INFO] [selfplay_20261130_190047] No candidate emitted (normal for early episodes)
+2026-11-30 19:00:47 [INFO] [learning_20261130_190047] dispatch_learning_loop: steps=[3, 5], dry_run=False
+2026-11-30 19:00:47 [INFO] [learning_20261130_190047] ═══ Step 3 starting ═══
+2026-11-30 19:00:47 [INFO] [learning_20261130_190047] Step 3 heuristic: proceed
+2026-11-30 19:00:47 [INFO] [learning_20261130_190047] ═══ Step 5 starting ═══
+2026-11-30 19:00:47 [INFO] [learning_20261130_190047] Step 5 heuristic: proceed
+2026-11-30 19:00:47 [INFO] [learning_20261130_190047] Learning loop completed: Steps [3, 5]
+  [PASS       ] R3-MUT  — helper forced to None, sentinel hits=11; R3-A RED (site1_selfplay: NOT HALTED (ok=True launched=1); site2_loop_start: NOT HALTED (ok=True steps=[3, 5]); site3_between_steps: NOT HALTED (ok=True steps=[3, 5])); R3-B RED (selfplay: NOT HALTED (ok=True launched=1); learning: NOT HALTED (ok=True steps=[3, 5]))
+  [PASS       ] HYG-NO-PROD-HALT  — /tmp/agent_halt before=False after=False
+  21/21 PASS
+COMPLETION SENTINEL: PASS
+### rc=0 secs=2

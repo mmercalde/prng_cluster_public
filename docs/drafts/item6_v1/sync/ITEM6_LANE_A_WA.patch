@@ -1,0 +1,136 @@
+diff --git a/agents/watcher_agent.py b/agents/watcher_agent.py
+index f0d08ba..9d5e424 100644
+--- a/agents/watcher_agent.py
++++ b/agents/watcher_agent.py
+@@ -390,6 +390,8 @@ class WatcherConfig:
+     # Safety
+     halt_file: str = "/tmp/agent_halt"
+     force_steps: set = None  # [S152] steps to bypass freshness check
++    # [ITEM6 lane A] progress path; the loop sets <workspace>/loop_runs/cluster_progress.json
++    progress_file: str = "/tmp/cluster_progress.json"
+ 
+     def to_dict(self) -> Dict[str, Any]:
+         """Convert to dict."""
+@@ -2056,7 +2058,8 @@ class WatcherAgent:
+         step: int,
+         params: Dict[str, Any] = None,
+         *,
+-        _pin_bundle=None
++        _pin_bundle=None,
++        _loop=None
+     ) -> Optional[Dict[str, Any]]:
+         """
+         Run a pipeline step and return results.
+@@ -2064,10 +2067,19 @@ class WatcherAgent:
+         Args:
+             step: Step number (1-6)
+             params: Optional parameters to pass (overrides defaults)
++            _loop: [ITEM6 lane A] agents.watcher_loop.StepHook, only from the loop and its
++                approval route: loop-scoped list encoding and the child journal. None = today.
+ 
+         Returns:
+             Results dict or None if failed
+         """
++        if _loop is not None and getattr(self, "_loop_ctx", None) is not _loop:
++            _prev_loop_ctx = getattr(self, "_loop_ctx", None)
++            self._loop_ctx = _loop
++            try:
++                return self.run_step(step, params, _pin_bundle=_pin_bundle, _loop=_loop)
++            finally:
++                self._loop_ctx = _prev_loop_ctx
+         script = STEP_SCRIPTS.get(step)
+         if not script:
+             logger.error(f"No script defined for step {step}")
+@@ -2603,6 +2615,12 @@ class WatcherAgent:
+                 # otherwise fall back to underscore->hyphen conversion.
+                 cli_key = _param_to_cli.get(key, key.replace("_", "-"))
+ 
++                # [ITEM6 lane A] loop-scoped list encoding (plan §3.1a): one token per int
++                if _loop is not None and key in _loop.list_keys and isinstance(value, list):
++                    cmd.append(f"--{cli_key}")
++                    cmd.extend(str(int(v)) for v in value)
++                    continue
++
+                 # Boolean flag-only behavior
+                 if isinstance(value, bool):
+                     if value:
+@@ -3081,18 +3099,28 @@ class WatcherAgent:
+         env = os.environ.copy()
+         env["PYTHONUNBUFFERED"] = "1"
+         
++        # [ITEM6 lane A] loop child journal (plan §3.7b): durable intent before Popen, identity after
++        _lh = getattr(self, "_loop_ctx", None)
++        _lk = _lh.intent(step, cmd) if _lh is not None else None
+         # Start process in new session for clean group kill
+-        process = subprocess.Popen(
+-            cmd,
+-            stdout=subprocess.PIPE,
+-            stderr=subprocess.STDOUT,
+-            text=True,
+-            bufsize=1,
+-            stdin=subprocess.DEVNULL,
+-            env=env,
+-            start_new_session=True
+-        )
+-        
++        try:
++            process = subprocess.Popen(
++                cmd,
++                stdout=subprocess.PIPE,
++                stderr=subprocess.STDOUT,
++                text=True,
++                bufsize=1,
++                stdin=subprocess.DEVNULL,
++                env=env,
++                start_new_session=True
++            )
++        except Exception as _le:
++            if _lh is not None:
++                _lh.launch_failed(_lk, type(_le).__name__)
++            raise
++        if _lh is not None:
++            _lh.started(_lk, process.pid)
++
+         # Guard against None stdout (Team Beta recommendation A)
+         if process.stdout is None:
+             raise RuntimeError("Process stdout not available")
+@@ -3157,6 +3185,8 @@ class WatcherAgent:
+             # Final progress update
+             self._write_progress_atomic(step, step_name, current_progress, 
+                                         time.time() - start_time, finished=True)
++            if _lh is not None:
++                _lh.ended(_lk, process.returncode)
+             
+             return subprocess.CompletedProcess(
+                 args=cmd,
+@@ -3187,7 +3217,8 @@ class WatcherAgent:
+             "timestamp": time.time()
+         }
+         
+-        progress_file = "/tmp/cluster_progress.json"
++        # [ITEM6 lane A] WatcherConfig.progress_file, default the fixed path used before
++        progress_file = getattr(self.config, "progress_file", "/tmp/cluster_progress.json")
+         temp_file = f"{progress_file}.tmp.{os.getpid()}"
+         
+         try:
+@@ -4110,6 +4141,9 @@ def main():
+     parser.add_argument("--search-reason", type=str, default=None)
+     parser.add_argument("--search-repeat-of", type=str, default=None,
+                         help="an earlier search_id; an EXPLICIT repeat gets a new id")
++    # [ITEM6 lane A+B] --loop*, --approve-loop/--reject-loop (test hook), --request-id, --reason
++    from agents import watcher_loop as _watcher_loop
++    _watcher_loop.add_arguments(parser)
+     args = parser.parse_args()
+ 
+     # [R-2 WATCHER SAFETY 2026-11-11] --dry-run must never launch. Only the
+@@ -4159,6 +4193,10 @@ def main():
+     if args.step1_search_open or args.step1_search_close or args.step1_search_status:
+         sys.exit(step1_search_cli(watcher, args))
+ 
++    # [ITEM6 lane A+B] the loop modes: their own exit code; no other mode runs with them
++    if _watcher_loop.loop_mode_requested(args):
++        sys.exit(_watcher_loop.main_entry(watcher, args))
++
+     # Execute command
+     if args.status:
+         print("\n=== Watcher Agent Status (v2.0.0) ===")

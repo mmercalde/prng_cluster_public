@@ -1,0 +1,35 @@
+{
+ "leg": "W-5",
+ "clone": "/home/michael/agent_lanes_20261130/s23d_item6D/probe_offline/clones/W-5",
+ "frozen_sha256": "bba09211a2f359e2b03ef8aa3609f637b3bd791645919563c97a1b007ddf4c52",
+ "run_step": {
+  "success": false,
+  "error": "DATASET_AUTHORITY_P0_5: FAIL BEFORE DISPATCH \u2014 the dataset is not verified on every node.\ndataset: daily3-20000201T120000000000Z-bba09211a2f3 sha256=bba09211a2f3\u2026 3505 bytes / 60 records at /home/michael/agent_lanes_20261130/s23d_item6D/probe_offline/clones/W-5/loop_pub/daily3-20000201T120000000000Z-bba09211a2f3.json\n1 of 1 node(s) did not pass:\n  [FAIL] dataset DIGEST MISMATCH on node localhost (",
+  "blocked_by": "dataset_authority_p0_5"
+ },
+ "xset": {
+  "node_ids": [
+   "localhost"
+  ],
+  "remote": [],
+  "remote_execution": false,
+  "set_id": "149d2a7a1289"
+ },
+ "p05_provenance": [],
+ "dispatch": null,
+ "progress_calls": 0,
+ "elapsed_s": 0.0,
+ "popen": [
+  {
+   "ev": "popen",
+   "exe": "bash",
+   "argv": [
+    "bash",
+    "-lc",
+    "if [ ! -f /home/michael/agent_lanes_20261130/s23d_item6D/probe_offline/clones/W-5/loop_pub/daily3-20000201T120000000000Z-bba09211a2f3.json ]; then echo ABSENT; exit 0; fi; stat -c %s -- /home/michael/agent_lanes_20261130/s23d_item6D/probe_offline/clones/W-5/loop_pub/daily3-20000201T120000000000Z-bba09211a2f3.json; sha256sum -- /home/michael/agent_lanes_20261130/s23d_item6D/probe_offline/clones/W-5/loop_pub/daily3-20000201T120000000000Z-bba09211a2f3.json | cut -d' ' -f1"
+   ]
+  }
+ ],
+ "connect": [],
+ "shim_calls": []
+}

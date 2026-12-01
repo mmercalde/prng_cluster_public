@@ -1,0 +1,19 @@
+### 2026-12-01T03:01:22Z clone=/home/michael/agent_lanes_20261130/s24s_item6sync/p2 cmd=OK_SELFTEST_DIR=/home/michael/agent_lanes_20261130/s24s_item6sync/out/final/k125mut python3 -u tests/test_outcome_known_k125.py --mutants
+Mem:              21           3           2           0          14          17
+MK01 KA3 KILLED     K1: the log write is not fsynced | AssertionError: [KA3] log not fsynced at its final size ([('/home/michael/agent_lanes_20261130/s24s_item6sync/out/final/k125mut/mut_MK01/ka3/sub', None)])
+MK02 KA4 KILLED     K1: no lock around read-check-append (two writers duplicate keys) | AssertionError: [KA4] lines per key {('2000-01-04', 'evening'): 2, ('2000-01-05', 'midday'): 1, ('2000-01-04', 'midday'): 1}
+MK03 KA5 KILLED     K1: a torn tail is not closed before the append | AssertionError: [KA5] cut at byte 1, after retry: keys [('2000-01-07', 'midday'), ('2000-01-08', 'midday')], lines {('2000-01-07', 'midday'): 1, ('2000-01-07', 
+MK04 KA2 KILLED     K1: keys already in the log are written again | AssertionError: [KA2] second call wrote [('2000-01-01', 'evening'), ('2000-01-02', 'midday')]
+MK05 KA1 KILLED     K1: a value field is added to the line | AssertionError: [KA1] fields ['date', 'draw', 'known_utc', 'run_id', 'schema', 'session', 'source'] (a value or other field written)
+MK06 KA3 KILLED     K1: a new log's directory entry is not fsynced | AssertionError: [KA3] new log's directory not fsynced ([('/home/michael/agent_lanes_20261130/s24s_item6sync/out/final/k125mut/mut_MK06/ka3/sub/outcome_known.jso
+MK07 KA2 KILLED     K1: known_utc unchecked / stamped at write time when not given | AssertionError: [KA2] bytes written for a refused call ([('2000-01-06', 'midday')], 'yesterday', 's', 'r')
+MK08 KB1 KILLED     K2: --pool-grades is not passed from the CLI to the orchestrator | AssertionError: [KB1] all three given: passed {'pool_source': 'sealed', 'dataset_pointer': 'daily3_current.json', 'outcome_known_log': '/x/ok.jsonl', 'sealed_le
+MK09 KB2 KILLED     K2: unset paths are passed as None (sealed defaults change) | AssertionError: [KB2] sealed: kwargs {'pool_source': 'sealed', 'dataset_pointer': 'daily3_current.json', 'outcome_known_log': None, 'sealed_ledger': None, 'pool
+MK10 KB3 KILLED     K2: the orchestrator drops the outcome-known path (grader falls back to the default log) | AssertionError: [KB3] stream grades ['ERROR_SEAL_UNPROVEN'] (cycle no_counted_grade)
+MK11 KB3 KILLED     K2: the orchestrator drops the ledger and grades paths (real-tree files are used) | AssertionError: [KB3] stream grades [] (cycle pending_approval)
+MK12 KC1 KILLED     K5: the order check is removed | AssertionError: [KC1] published before known: ('GRADED_HIT', None)
+MK13 KC1 KILLED     K5: published AT the known time is refused (plan: at or after is in order) | AssertionError: [KC1] published at known: ('ERROR_SEAL_UNPROVEN', "intake order not shown: version daily3-20000111T210000000000Z-33fc3638ab3c holds the target a
+MK14 KC2 KILLED     K5: only the grading version is checked (an earlier holder is missed) | AssertionError: [KC2] earlier holder before known: ('GRADED_HIT', None)
+MK15 KC2 KILLED     K5: an unreadable version published before the known time is passed over | AssertionError: [KC2] broken_before_known: ('GRADED_HIT', None) (expected ERROR_SEAL_UNPROVEN)
+MUTANTS 15/15 killed
+### rc=0 secs=9

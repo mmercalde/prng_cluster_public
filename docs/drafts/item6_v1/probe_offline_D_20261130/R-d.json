@@ -1,0 +1,20 @@
+{
+ "leg": "R-d",
+ "clone": "/home/michael/agent_lanes_20261130/s23d_item6D/probe_offline/clones/R-d",
+ "resolved": true,
+ "node_ids": [
+  "localhost"
+ ],
+ "remote": [],
+ "remote_execution": false,
+ "partial": true,
+ "p05_targets": [
+  [
+   "localhost",
+   true
+  ]
+ ],
+ "popen": [],
+ "connect": [],
+ "shim_calls": []
+}

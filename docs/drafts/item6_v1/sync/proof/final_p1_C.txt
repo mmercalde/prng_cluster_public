@@ -1,0 +1,23 @@
+### 2026-12-01T02:58:07Z clone=/home/michael/agent_lanes_20261130/s24s_item6sync/p1 cmd=python3 -u tests/test_step0_switches_item6c.py
+Mem:              21           4           1           0          15          16
+Step 0 switches (item 6 lane C) — ROOT=/home/michael/agent_lanes_20261130/s24s_item6sync/p1 CONTROL=2eb65de TMP=/home/michael/agent_lanes_20261130/s24s_item6sync/tmp/step0_switches_c_ezoe6m8h
+  [PASS ] C-B0 rule_a_cap validator  — None/on -> on, off -> off; 8 other values refused
+  [PASS ] C-B1 off lifts the cap, single-process path (wrapper seam), recorded  — rule-A-true: 32 -> 50, recorded; rule-A-false: 50, recorded not narrowed; CONTROL ignores the setting ([6,32])
+  [PASS ] C-B2 off lifts the cap, partition path (fork child)  — partition off -> [6,50] with its own OFF line; on -> [6,32]; CONTROL [6,32] under off
+  [PASS ] C-B3 default byte-identical to CONTROL (both paths, search digest)  — 3 contexts + no context: bounds and [TRSE] lines equal CONTROL in both paths; search digest cafb6c2e41ed unchanged for absent/null/on
+  [PASS ] C-B4 off opens its own search; bad values refused  — off opens its own search (key + digest); bad values refused; mismatch both ways refused
+  [PASS ] C-B5 optimize_window refuses the other arm's search  — optimize_window refuses both mismatches before any study; matches pass; CONTROL with rule_a_cap='off': typeerror
+  [PASS ] C-B6 CLI --rule-a-cap reaches run_bayesian_optimization  — default reaches run_bayesian_optimization with 'on', --rule-a-cap off with 'off'; bad value and --config-file refused rc 2; CONTROL: unrecognized argument
+  [PASS ] C-B7 off-only hops (TEXT gate: seam, records, hop 2)  — seam, results record (2 paths) and optimal_config record all off-only; hop 2 off-only dict
+2026-11-30 18:59:56 [INFO] Dispatch methods bound to WatcherAgent: dispatch_selfplay, dispatch_learning_loop, process_chapter_13_request, _scan_watcher_requests, _validate_selfplay_request, _evaluate_step_via_bundle, _archive_request, _log_dispatch_decision
+  [PASS ] C-A0 regime_step0 validator, argparse, action constant  — action constant = TriggerAction.FULL_PIPELINE.value; default off; bad values refused
+  [PASS ] C-A1 off is the identity for every action  — off (and absent): every action's steps, force set and params unchanged
+  [PASS ] C-A2 on: Step 0 in front of FULL_PIPELINE only, forced  — on: FULL_PIPELINE -> [0..6], force {0}, Step 0 params {force: True}; 0 not doubled; [6] and [3,5,6] unchanged
+  [PASS ] C-A3 on refuses without trse.json force key  — on refused when trse.json default_params has no 'force' (today's manifest)
+  [PASS ] C-A4 WATCHER dispatches forced Step 0 with --force  — fresh prior context: off -> skipped, no dispatch; on -> one dispatch with --force
+  [PASS ] C-A5 real Step 0 recomputes under on; force-step alone does not  — force-step-0-only argv: real Step 0 prints 'Context is fresh', file unchanged, handoff recomputed=False; switch-a argv (--force): real Step 0 recomputes, new generated_utc, same dataset and params, handoff recomputed=True
+  [PASS ] C-A6 forced Step 0 write set vs today's default  — fresh+default writes nothing; forced writes ['trse_context.json']; stale+default writes ['trse_context.json']
+  [PASS ] HYGIENE repo unchanged  — git status --porcelain --ignored equal
+16/16 passed
+COMPLETION SENTINEL: PASS
+### rc=0 secs=126

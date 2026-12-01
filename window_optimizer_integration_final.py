@@ -2739,7 +2739,8 @@ def add_window_optimizer_to_coordinator():
                         derived_anchor_domain: bool = False,   # [WINDOW-ANCHOR II] hop 3 of 3
                         anchor_holdout_guard: bool = False,    # [WINDOW-ANCHOR II] hop 3 of 3
                         step1_objective: str = 'bidirectional_count',  # [SCREEN] hop 3 of 3
-                        screen_config: str = None):                    # [SCREEN] hop 3 of 3
+                        screen_config: str = None,                     # [SCREEN] hop 3 of 3
+                        rule_a_cap: str = 'on'):     # [ITEM 6 LANE C] Step 0 switch b, hop 3 of 3
         # ── [S172 Phase-5 D6.2 §4.1] THE SELECTOR IS A RUN ID. ONE API. ──────
         # `resume_checkpoint` is a CHECKPOINT RUN ID, never a path and never a
         # handle. Empty means no resume. It is resolved EXCLUSIVELY beneath
@@ -2806,6 +2807,18 @@ def add_window_optimizer_to_coordinator():
             max_iterations=max_iterations, resume_study=resume_study,
             study_name=study_name, n_parallel=n_parallel)
         _s1_skip_delivery_on = _skip_delivery_on(self)
+        # [ITEM 6 LANE C, Step 0 switch b] the one validator, then the search check: a search
+        # opened with the cap off carries search_space.rule_a_cap = "off"; the other setting
+        # is refused here, before any study, fork or sieve. Default 'on' with a search that
+        # has no key passes, and nothing is printed or recorded.
+        from utils.rule_a_cap import (validate_rule_a_cap as _rac_validate,
+                                      search_mismatch as _rac_search_mismatch)
+        rule_a_cap = _rac_validate(rule_a_cap, where="optimize_window")
+        if _s1_search_ctx is not None:
+            _rac_why = _rac_search_mismatch(_s1_search_ctx["record"].search_space or {},
+                                            rule_a_cap, _s1_search_ctx["record"].search_id)
+            if _rac_why:
+                raise Step1SearchPreflightError(_rac_why)
         # the bounds first: before the named-study check loads any store
         _s1_pinned = None not in (warm_start_window, warm_start_offset, warm_start_skip_min,
                                   warm_start_skip_max, warm_start_fwd_thresh,
@@ -2998,6 +3011,8 @@ def add_window_optimizer_to_coordinator():
 
                     _local_acc = {'forward': [], 'reverse': [], 'bidirectional': []}
                     _local_bounds = SearchBounds.from_config()
+                    # [ITEM 6 LANE C, Step 0 switch b] the ceiling just before Rule A
+                    _rule_a_pre_max_w = _local_bounds.max_window_size
 
                     # S139B: Apply TRSE Rule A in partition worker path
                     # Mirrors OptunaBayesianSearch.search() lines 380-406
@@ -3045,6 +3060,13 @@ def add_window_optimizer_to_coordinator():
                               f"(non-fatal): {_trse_e}")
 
                     _tctr = {'n': 0}
+                    # [ITEM 6 LANE C, Step 0 switch b] off only: put back the ceiling Rule A
+                    # set above (its text is unchanged); `rule_a_cap` is optimize_window's
+                    # validated setting (this worker is a fork child of that call)
+                    if rule_a_cap == 'off':
+                        from utils.rule_a_cap import lift_rule_a_cap as _rac_lift_w
+                        _rac_lift_w(_local_bounds, _rule_a_pre_max_w,
+                                    f"[TRSE][P{partition_idx}]")
 
                     def _local_test(cfg, optuna_trial=None):
                         _tctr['n'] += 1
@@ -3441,6 +3463,9 @@ def add_window_optimizer_to_coordinator():
                     'best_params': _best_t.params,
                 }
             }
+            if rule_a_cap == 'off':   # [ITEM 6 LANE C] recorded only when off
+                from utils.rule_a_cap import run_record as _rac_record
+                results['rule_a_cap'] = _rac_record('partition')
             optimizer.save_results(results, output_file)
 
             # [S142-B] Canonical trial history backfill from shared study
@@ -3673,6 +3698,10 @@ def add_window_optimizer_to_coordinator():
         # is read and ENFORCED in the Optuna study body (the loaded-study wall,
         # §1.3.5) — it is not an advisory that dies in an override dict.
         strategy._d6_2_require_loaded_study = bool(resume_checkpoint)
+        # [ITEM 6 LANE C, Step 0 switch b] set ONLY when off, so a default run's strategy
+        # object is unchanged (BayesianOptimization.search forwards it to the study body)
+        if rule_a_cap == 'off':
+            strategy._rule_a_cap = 'off'
         # [WINDOW-ANCHOR BRIEF II] set ONLY when on, so a bounded run's strategy object is
         # unchanged and the objective takes its original branch. Resolved ONCE, from the
         # dataset the run sieves, against the run's frozen digest when one exists.
@@ -3764,6 +3793,13 @@ def add_window_optimizer_to_coordinator():
             # [WINDOW-ANCHOR BRIEF II] the record is attached BEFORE the save, so the saved
             # results file and optimal_window_config.json both carry it (lead point 2)
             _attach_step1_screen_record(results, _s1_screen_plan)   # [STEP1 CHEAP SCREEN]
+            # [ITEM 6 LANE C] recorded only when off. Placed before the anchor-domain attach
+            # so the two certified lines (attach, then save) stay adjacent (fix s28a: M12).
+            if rule_a_cap == 'off':
+                from utils.rule_a_cap import run_record as _rac_record
+                _rac_inner = getattr(strategy, 'optuna_search', strategy)
+                results['rule_a_cap'] = _rac_record(
+                    'single', getattr(_rac_inner, '_rule_a_cap_record', None))
             _attach_window_anchor_domain_record(results, _wad_domain)
             optimizer.save_results(results, output_file)
 

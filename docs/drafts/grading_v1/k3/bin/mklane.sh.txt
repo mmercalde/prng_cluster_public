@@ -1,0 +1,11 @@
+#!/bin/bash
+# mklane.sh <name> <with_changes:1|0>  -> clone of the K3 worktree at 2eb65de, plus the changed files if 1
+set -e
+L=/home/michael/agent_lanes_20261130/s23k_K3; WT=/mnt/scratch/tfm_worktrees/sub/20261130-171447-s23k_K3
+D=$L/lanes/$1; rm -rf $D; git clone -q --shared $WT $D; git -C $D checkout -q 2eb65de
+if [ "$2" = 1 ]; then
+  for f in pool_contract.py tests/test_outcome_known_k125.py scripts/stage_release.py tests/test_stage_release_k3.py; do cp $WT/$f $D/$f; done
+else
+  cp $WT/tests/test_stage_release_k3.py $D/tests/
+fi
+echo "$D"

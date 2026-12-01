@@ -15,7 +15,8 @@
     "lottery_data": "daily3.json",
     "output": "trse_context.json",
     "k_clusters": 5,
-    "recommended_window_size": 8
+    "recommended_window_size": 8,
+    "force": false
   },
   "arg_style": "named",
   "success_condition": ["trse_context.json"],

@@ -1,0 +1,5 @@
+# lane python3 job glmutB2  head 2eb65de  free: 17 GB avail
+# cmd: python3 -u tests/test_grading_link.py --mutants M44,M45
+M44 SRC  G40 KILLED     B2: Step 6 seals a target that is not the draw after its history
+M45 SRC  G40 KILLED     N7: Step 6 ignores --survivors-scored under survivor_source intersection
+# rc=0 seconds=48

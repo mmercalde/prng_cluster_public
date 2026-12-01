@@ -64,7 +64,8 @@
         "resume-checkpoint": "resume_checkpoint",
         "step1-search-id": "step1_search_id",
         "derived-anchor-domain": "derived_anchor_domain",
-        "anchor-holdout-guard": "anchor_holdout_guard"
+        "anchor-holdout-guard": "anchor_holdout_guard",
+        "rule-a-cap": "rule_a_cap"
       },
       "distributed": true,
       "timeout_minutes": 1440
@@ -286,7 +287,8 @@
     "staging_high_water_files": null,
     "staging_high_water_bytes": 17179869184,
     "resume_checkpoint": "",
-    "step1_search_id": ""
+    "step1_search_id": "",
+    "rule_a_cap": null
   },
   "evaluation_params": {
     "confidence_formula": "bit_length",
@@ -362,6 +364,11 @@
       "default": false,
       "description": "[WINDOW-ANCHOR BRIEF II] Only with derived_anchor_domain true (refused otherwise). true = the anchor is capped so the whole sieve window [anchor, anchor + window_size) ends before the first holdout record of Step 1's train/holdout split for that session filter: effective_max = min(effective_max, N_train(sessions) - window_size), with the split from window_optimizer.step1_holdout_split_point. Validated, never clamped; recorded in the run and trial records; a guarded search or study refuses an unguarded run and the reverse. Hop 1 of 3 (hop 2 --anchor-holdout-guard, hop 3 optimize_window(anchor_holdout_guard=...)).",
       "optimized_by": "Manual"
+    },
+    "rule_a_cap": {
+      "type": "string",
+      "default": null,
+      "description": "[ITEM 6 LANE C, Step 0 switch b] null or 'on' (default, today): TRSE Rule A may narrow the window_size ceiling to 32. 'off': Rule A is not applied in either Step 1 path (single-process and n_parallel partitions); the run records it (results and optimal_window_config.json key rule_a_cap). A search opened with 'off' carries search_space.rule_a_cap='off' and refuses a cap-on run, and the reverse. Hop 1 of 3 (hop 2 window_optimizer.py --rule-a-cap, hop 3 optimize_window(rule_a_cap=...)). Using 'off' on a counted run changes the S122 Rule A policy and is the owner's call."
     }
   }
 }

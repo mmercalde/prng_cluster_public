@@ -1,0 +1,5 @@
+{"mutant": "M_PUB_ORDER", "kind": "SRC", "gate": "E45P", "desc": "[s27a] publisher takes the prefix in file order (old)", "verdict": "KILLED", "hits": 4, "gate_status": "FAIL", "gate_kind": "BEHAVIOUR", "tag": "E45P", "msg": "[E45P] step 1 (midday): coverage lost, pin stopped [('STOPPED', 'version_gap')] (published last_draw {'date': '2001-03-31', 'session': 'evening'})"}
+{"mutant": "M_PUB_LASTROW", "kind": "SRC", "gate": "E45P", "desc": "[s27a] publisher's last_draw is the last stored row (old)", "verdict": "KILLED", "hits": 5, "gate_status": "FAIL", "gate_kind": "BEHAVIOUR", "tag": "E45P", "msg": "[E45P] step 2 (evening): coverage lost, pin stopped [('STOPPED', 'version_gap')] (published last_draw {'date': '2001-03-31', 'session': 'midday'})"}
+{"mutant": "M_PUB_NOK1", "kind": "SRC", "gate": "E45P", "desc": "[s27a] publisher writes no K1 outcome-known lines (old)", "verdict": "KILLED", "hits": 4, "gate_status": "FAIL", "gate_kind": "BEHAVIOUR", "tag": "E45P", "msg": "[E45P] step 1 (midday): coverage lost, pin stopped [('STOPPED', 'grade_not_counted')] (published last_draw {'date': '2001-03-31', 'session': 'midday'})"}
+MUTANTS killed 3/3
+rc=0

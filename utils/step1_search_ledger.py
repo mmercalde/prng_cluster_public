@@ -276,6 +276,17 @@ def presented_configuration(final_params: Mapping[str, Any],
                 "distributed_config.json"))
     except WindowAnchorDomainError as exc:
         raise Step1SearchRefused(str(exc)) from exc
+    # [ITEM 6 LANE C, Step 0 switch b] same rule: the key exists only when the Rule A cap is
+    # off, so every existing search digest is unchanged and a cap-off run opens a search of
+    # its own. Absent or null is the default 'on'; any value but 'on'/'off' is refused.
+    from utils.rule_a_cap import (search_space_tag as _rac_tag, RuleACapError,
+                                  RULE_A_CAP_PARAM, RULE_A_CAP_SEARCH_KEY)
+    try:
+        _rac = _rac_tag(final_params.get(RULE_A_CAP_PARAM), where="presented_configuration")
+    except RuleACapError as exc:
+        raise Step1SearchRefused(str(exc)) from exc
+    if _rac is not None:
+        space[RULE_A_CAP_SEARCH_KEY] = _rac
     trials = final_params.get("window_trials")
     chunk = final_params.get("max_seeds")
     return {

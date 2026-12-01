@@ -80,8 +80,8 @@ def sha256_bytes(b):
 # ===================================================================== MUTANTS =============
 # id: (file, old text, new text, credited gate, description). Each is a weaker version of one line.
 MUTANTS = {
-    "MK01": ("pool_contract.py", "            f.flush()\n            os.fsync(f.fileno())\n        if new_file:\n            _fsync_dir(lp)\n    return new",
-             "            f.flush()\n        if new_file:\n            _fsync_dir(lp)\n    return new",
+    "MK01": ("pool_contract.py", "                f.flush()\n                os.fsync(f.fileno())\n        else:",
+             "                f.flush()\n        else:",
              "KA3", "K1: the log write is not fsynced"),
     "MK02": ("pool_contract.py", "    lp.parent.mkdir(parents=True, exist_ok=True)\n    with file_lock(lp):\n        close_open_tail(lp)\n        have = OutcomeKnown(lp)",
              "    lp.parent.mkdir(parents=True, exist_ok=True)\n    with contextlib.nullcontext():\n        close_open_tail(lp)\n        have = OutcomeKnown(lp)",
@@ -95,7 +95,7 @@ MUTANTS = {
     "MK05": ("pool_contract.py", "        data = b\"\".join(json.dumps(dict(outcome_known_line(d, s, known_utc), source=source,",
              "        data = b\"\".join(json.dumps(dict(outcome_known_line(d, s, known_utc), source=source, draw=0,",
              "KA1", "K1: a value field is added to the line"),
-    "MK06": ("pool_contract.py", "        if new_file:\n            _fsync_dir(lp)\n    return new",
+    "MK06": ("pool_contract.py", "        _fsync_dir_strict(lp)\n    return new",
              "    return new",
              "KA3", "K1: a new log's directory entry is not fsynced"),
     "MK07": ("pool_contract.py", "    if parse_utc(known_utc) is None:\n        raise ValueError(f\"known_utc {known_utc!r} is not a UTC time stamp\")",

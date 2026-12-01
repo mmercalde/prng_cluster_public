@@ -1,0 +1,14 @@
+[
+ {
+  "mutant": "M_C04_EXTRA",
+  "kind": "OUT",
+  "gate": "C04",
+  "desc": "candidate default writes an extra field",
+  "verdict": "KILLED",
+  "hits": 1,
+  "gate_status": "FAIL",
+  "gate_kind": "BEHAVIOUR",
+  "tag": "C04",
+  "msg": "[C04] pending differs from 2eb65de"
+ }
+]

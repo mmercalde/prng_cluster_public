@@ -1,0 +1,3 @@
+# K3 self-test  code=/home/michael/agent_lanes_20261201/s27b_k3release/clone  work=/home/michael/agent_lanes_20261201/s27b_k3release/out/k3old  mutant=None
+KE6   BEHAVIOUR    2.2s  [KE6] (c) stage 2 rc 0 '[stage] staged 2000-01-11 evening as candidate daily3-20261201T112125260283Z-1141abe33eed (known_utc 2026-12-01T11:21:25.244878Z); grade it with --dataset-pointer /home/michael/agent_lanes_20261201/s27b_k3release/out/k3old/ke6c/root/daily3_candidate.json\n' ''
+GATES 0/1 PASS; CONTROL PASS (0)

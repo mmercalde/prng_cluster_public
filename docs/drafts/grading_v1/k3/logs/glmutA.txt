@@ -1,0 +1,45 @@
+# lane python3 job glmutA  head 2eb65de  free: 17 GB avail
+# cmd: python3 -u tests/test_grading_link.py --mutants M01,M02,M03,M04,M05,M06,M07,M08,M09,M10,M11,M12,M13,M14,M15,M16,M17,M18,M19,M20,M21,M22,M23,M24,M25,M26,M27,M28,M29,M30,M31,M32,M33,M34,M35,M36,M37,M38,M39,M40,M41,M42
+M01 WRAP G01 KILLED     PENDING graded as GRADED_MISS
+M02 WRAP G02 KILLED     ABSTAINED graded as GRADED_MISS
+M03 WRAP G03 KILLED     baseline from the raw pool length, not distinct k
+M04 WRAP G04 KILLED     a value outside [0,999] is wrapped into range (value not checked)
+M05 WRAP G05 KILLED     record_sha256 / pool_sha256 not checked (record re-sealed first)
+M06 WRAP G06 KILLED     producer rows trusted as an index prefix of the grading version
+M07 WRAP G07 KILLED     target already in producer history not caught
+M08 WRAP G08 KILLED     generated_at_utc not checked against published_utc
+M09 WRAP G09 KILLED     outcome looked up by row index, not (date, session)
+M10 WRAP G10 KILLED     draw 000 treated as no outcome (miss)
+M11 WRAP G11 KILLED     near hits (|v - outcome| <= 1) counted as hits
+M12 WRAP G12 KILLED     hit computed on pool[:-1] (last value dropped)
+M13 WRAP G13 KILLED     Chapter 13 sealed: ledger read in reverse (latest record wins)
+M14 WRAP G14 KILLED     Chapter 13 sealed: grade lines appended again on every run
+M15 WRAP G15 KILLED     Chapter 13 sealed: missing ledger reported as GRADED_MISS
+M16 WRAP G16 KILLED     consecutive_misses advances on every exact_hits == 0, any state
+M17 OUT  G17 KILLED     Chapter 13 legacy output gains a key
+M18 WRAP G18 KILLED     orchestrator does not pass --pool-source on
+M19 OUT  G19 KILLED     default Step 6 run gains a key in next_draw_prediction.json
+M20 OUT  G19 KILLED     default Step 6 run also writes a ledger
+M21 OUT  G20 KILLED     sealed record pool not the pool Step 6 voted (rotated by one)
+M22 OUT  G21 KILLED     refused run still appends a record
+M23 OUT  G22 KILLED     second run rewrites the ledger instead of appending
+M24 OUT  G23 KILLED     signal-gate skip writes no abstain record
+M25 OUT  G24 KILLED     sealed record pool differs from H6's (order reversed)
+M26 IN   G25 KILLED     --survivor-source scored ignored: the file goes the intersection path
+M27 IN   G26 KILLED     scored rows vote with the default skip, not the Step 3 rule
+M28 OUT  G27 KILLED     one record for several --seal-k values
+M29 WRAP G28 KILLED     grade_record turns ERROR_STALE (producer not found) into a grade
+M30 WRAP G29 KILLED     sealed grading ignores the ledger line's identity: no SUPERSEDED for same arm
+M31 WRAP G30 KILLED     pool_contract counts near hits (as M11), seen against the landed grader
+M32 OUT  G31 KILLED     Chapter 13 writes a PENDING grade as GRADED_MISS
+M33 OUT  G32 KILLED     Chapter 13 grades a bad ledger line as GRADED_MISS
+M34 OUT  G33 KILLED     prediction_validation without grade_state
+M35 WRAP G34 KILLED     a target row with no usable draw value is graded as a miss
+M36 WRAP G35 KILLED     B1: frozen check reads only the grading version's published_utc (old 'bound' rule)
+M37 WRAP G36 KILLED     B1: the old 'bound' rule, seen end to end through Chapter 13
+M38 WRAP G35 KILLED     B1: target checked against producer rows[:cutoff] only, not the whole dataset
+M39 WRAP G37 KILLED     B1: an unreadable version file published before the seal is skipped
+M40 WRAP G37 KILLED     N2: no published_utc on the grading version is final (ERROR_NOT_FROZEN)
+M41 WRAP G38 KILLED     B2: declared target trusted (no follows-the-history check)
+M42 WRAP G38 KILLED     B2: target only required to be after the producer's latest draw
+# rc=0 seconds=429

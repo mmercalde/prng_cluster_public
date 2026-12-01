@@ -425,6 +425,19 @@ PARAMETER_REGISTRIES: Dict[str, ScriptParameterRegistry] = {
                 param_type=ParamType.STRING,
                 description='[W3] start of this Step 5 dispatch, UTC ISO; set by WATCHER only, never proposed by an LLM',
             ),
+            # [CH14-DIAG level] owner ruling 2026-11-30 evening item 1 (closes 2026-11-23 item 3).
+            # Type, choices and default equal the argparse call (meta_prediction_optimizer_anti_overfit.py
+            # --diagnostics-level). Acts only with --enable-diagnostics; training is identical at every level.
+            ParameterSpec(
+                name='diagnostics_level',
+                cli_flag='--diagnostics-level',
+                param_type=ParamType.CHOICE,
+                description='[CH14-DIAG] Chapter 14 report content: legacy (CLI default) or full (named features, '
+                            'NN gradient probe, tree reports, column classes, winner pointer). The learning loop '
+                            'passes full',
+                choices=['legacy', 'full'],
+                default='legacy',
+            ),
         ]
     ),
     

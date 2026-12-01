@@ -1,0 +1,85 @@
+[
+ {
+  "gate": "W01",
+  "status": "FAIL",
+  "kind": "MISSING",
+  "msg": "/home/michael/agent_lanes_20261130/s23d_item6D/base_2eb65de/scripts/make_loop_workspace.py does not exist",
+  "expected_red_until": "lane D (this file's script)"
+ },
+ {
+  "gate": "W02",
+  "status": "FAIL",
+  "kind": "MISSING",
+  "msg": "/home/michael/agent_lanes_20261130/s23d_item6D/base_2eb65de/scripts/make_loop_workspace.py does not exist",
+  "expected_red_until": "lane D (script); loop must pass the marker value: lane A"
+ },
+ {
+  "gate": "W03",
+  "status": "FAIL",
+  "kind": "MISSING",
+  "msg": "/home/michael/agent_lanes_20261130/s23d_item6D/base_2eb65de/scripts/make_loop_workspace.py does not exist",
+  "expected_red_until": "lane D (script)"
+ },
+ {
+  "gate": "W04",
+  "status": "FAIL",
+  "kind": "MISSING",
+  "msg": "/home/michael/agent_lanes_20261130/s23d_item6D/base_2eb65de/scripts/make_loop_workspace.py does not exist",
+  "expected_red_until": "lane D (script)"
+ },
+ {
+  "gate": "C01",
+  "status": "FAIL",
+  "kind": "BEHAVIOUR",
+  "tag": "C01",
+  "msg": "[C01] no framed JSON result (stdout is not one JSON object; no result file)",
+  "s": 3.7,
+  "expected_red_until": "lane G/A: framed result with sealed.due_grade"
+ },
+ {
+  "gate": "C02",
+  "status": "PASS",
+  "info": {
+   "selected": [
+    [
+     "ERROR_MISSING",
+     "step6_k20",
+     null
+    ]
+   ],
+   "outcome": "no_counted_grade"
+  },
+  "s": 0.8,
+  "expected_red_until": "green at 2eb65de (fact the loop must admit)"
+ },
+ {
+  "gate": "C03",
+  "status": "FAIL",
+  "kind": "INTERFACE",
+  "msg": "chapter_13_orchestrator.py --help lacks --approval-requests/--audit-request-path (lane G)",
+  "expected_red_until": "lane G (owner Q12 = yes)"
+ },
+ {
+  "gate": "C04",
+  "status": "FAIL",
+  "kind": "BEHAVIOUR",
+  "tag": "C04",
+  "msg": "[C04] grades differs from 2eb65de",
+  "s": 10.2,
+  "expected_red_until": "parity: green by construction"
+ },
+ {
+  "gate": "W05",
+  "status": "PASS",
+  "info": {
+   "pw_events": 1,
+   "hooks": {
+    "M_NOFLOCK": 1,
+    "M_OPEN_TAIL_DROP": 1,
+    "M_HIDE_PENDING": 1
+   }
+  },
+  "s": 4.2,
+  "expected_red_until": "lane D (instruments)"
+ }
+]

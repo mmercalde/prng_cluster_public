@@ -1,0 +1,71 @@
+### 2026-12-01T03:00:48Z clone=/home/michael/agent_lanes_20261130/s24s_item6sync/p2 cmd=python3 -B tests/test_registry_ll_register.py
+Mem:              21           3           3           0          14          17
+PASS test_ll_imports
+PASS test_ll_repair_holds
+PASS test_ll_add_only
+PASS test_ll_matches_code
+PASS test_ll_validate_accepts
+PASS test_ll_validate_refuses
+PASS test_ll_unique
+2026-11-30 19:00:50 [INFO] Dispatch methods bound to WatcherAgent: dispatch_selfplay, dispatch_learning_loop, process_chapter_13_request, _scan_watcher_requests, _validate_selfplay_request, _evaluate_step_via_bundle, _archive_request, _log_dispatch_decision
+  A-LL-ARGV agent_manifests/reinforcement.json: HEAD descends from W3 2b03fe8; current bytes pass; controls caught ['both_removed', 'one_removed_run_id', 'one_removed_started_at']
+2026-11-30 19:00:50 [INFO] Running Step 5: meta_prediction_optimizer_anti_overfit.py
+2026-11-30 19:00:50 [INFO] Step 5: A-LL-ARGV: stale - will execute
+2026-11-30 19:00:50 [WARNING] [P0.5] provisioning manifest declares no nodes (<A-LL-ARGV>) — per-node dataset verification did NOT run for step 5. Recorded as NOT_APPLICABLE.
+2026-11-30 19:00:50 [INFO] EXEC CMD: python3 meta_prediction_optimizer_anti_overfit.py --survivors survivors_with_scores.json --lottery-data train_history.json --compare-models --trials 20 --output-dir models/reinforcement --enable-diagnostics --model-type catboost --enable-vmap --k-folds 20
+2026-11-30 19:00:50 [INFO] Running Step 5: meta_prediction_optimizer_anti_overfit.py
+2026-11-30 19:00:50 [INFO] Step 5: A-LL-ARGV: stale - will execute
+2026-11-30 19:00:50 [WARNING] [P0.5] provisioning manifest declares no nodes (<A-LL-ARGV>) — per-node dataset verification did NOT run for step 5. Recorded as NOT_APPLICABLE.
+2026-11-30 19:00:50 [INFO] EXEC CMD: python3 meta_prediction_optimizer_anti_overfit.py --survivors survivors_with_scores.json --lottery-data train_history.json --compare-models --trials 20 --output-dir models/reinforcement --enable-diagnostics --model-type catboost --enable-vmap --k-folds 20
+2026-11-30 19:00:50 [INFO] Running Step 5: meta_prediction_optimizer_anti_overfit.py
+2026-11-30 19:00:50 [INFO] Step 5: A-LL-ARGV: stale - will execute
+2026-11-30 19:00:50 [WARNING] [P0.5] provisioning manifest declares no nodes (<A-LL-ARGV>) — per-node dataset verification did NOT run for step 5. Recorded as NOT_APPLICABLE.
+2026-11-30 19:00:50 [INFO] EXEC CMD: python3 meta_prediction_optimizer_anti_overfit.py --survivors survivors_with_scores.json --lottery-data train_history.json --compare-models --trials 20 --output-dir models/reinforcement --enable-diagnostics --model-type catboost --enable-vmap --k-folds 20
+2026-11-30 19:00:50 [INFO] Running Step 5: meta_prediction_optimizer_anti_overfit.py
+2026-11-30 19:00:50 [INFO] Step 5: A-LL-ARGV: stale - will execute
+2026-11-30 19:00:50 [WARNING] [P0.5] provisioning manifest declares no nodes (<A-LL-ARGV>) — per-node dataset verification did NOT run for step 5. Recorded as NOT_APPLICABLE.
+2026-11-30 19:00:50 [INFO] EXEC CMD: python3 meta_prediction_optimizer_anti_overfit.py --survivors survivors_with_scores.json --lottery-data train_history.json --compare-models --trials 20 --output-dir models/reinforcement --enable-diagnostics --model-type catboost --enable-vmap --k-folds 20 --exclude-features score,confidence,holdout_hits
+2026-11-30 19:00:50 [INFO] Running Step 5: meta_prediction_optimizer_anti_overfit.py
+2026-11-30 19:00:50 [INFO] Step 5: A-LL-ARGV: stale - will execute
+2026-11-30 19:00:50 [WARNING] [P0.5] provisioning manifest declares no nodes (<A-LL-ARGV>) — per-node dataset verification did NOT run for step 5. Recorded as NOT_APPLICABLE.
+2026-11-30 19:00:50 [INFO] EXEC CMD: python3 meta_prediction_optimizer_anti_overfit.py --survivors survivors_with_scores.json --lottery-data train_history.json --compare-models --trials 20 --output-dir models/reinforcement --enable-diagnostics --model-type catboost --enable-vmap --k-folds 20
+2026-11-30 19:00:50 [INFO] Running Step 5: meta_prediction_optimizer_anti_overfit.py
+2026-11-30 19:00:50 [INFO] Step 5: A-LL-ARGV: stale - will execute
+2026-11-30 19:00:50 [WARNING] [P0.5] provisioning manifest declares no nodes (<A-LL-ARGV>) — per-node dataset verification did NOT run for step 5. Recorded as NOT_APPLICABLE.
+2026-11-30 19:00:50 [INFO] EXEC CMD: python3 meta_prediction_optimizer_anti_overfit.py --survivors survivors_with_scores.json --lottery-data train_history.json --compare-models --trials 20 --output-dir models/reinforcement --enable-diagnostics --model-type catboost --enable-vmap --k-folds 20 --include-feature-groups global
+2026-11-30 19:00:50 [INFO] Running Step 5: meta_prediction_optimizer_anti_overfit.py
+2026-11-30 19:00:50 [INFO] Step 5: A-LL-ARGV: stale - will execute
+2026-11-30 19:00:50 [WARNING] [P0.5] provisioning manifest declares no nodes (<A-LL-ARGV>) — per-node dataset verification did NOT run for step 5. Recorded as NOT_APPLICABLE.
+2026-11-30 19:00:50 [INFO] EXEC CMD: python3 meta_prediction_optimizer_anti_overfit.py --survivors survivors_with_scores.json --lottery-data train_history.json --compare-models --trials 20 --output-dir models/reinforcement --enable-diagnostics --model-type catboost --enable-vmap --k-folds 20
+2026-11-30 19:00:50 [INFO] Running Step 5: meta_prediction_optimizer_anti_overfit.py
+2026-11-30 19:00:50 [INFO] Step 5: A-LL-ARGV: stale - will execute
+2026-11-30 19:00:50 [WARNING] [P0.5] provisioning manifest declares no nodes (<A-LL-ARGV>) — per-node dataset verification did NOT run for step 5. Recorded as NOT_APPLICABLE.
+2026-11-30 19:00:50 [INFO] EXEC CMD: python3 meta_prediction_optimizer_anti_overfit.py --survivors survivors_with_scores.json --lottery-data train_history.json --compare-models --trials 20 --output-dir models/reinforcement --enable-diagnostics --model-type catboost --enable-vmap --k-folds 20 --exclude-feature-groups dead
+2026-11-30 19:00:50 [INFO] Running Step 5: meta_prediction_optimizer_anti_overfit.py
+2026-11-30 19:00:50 [INFO] Step 5: A-LL-ARGV: stale - will execute
+2026-11-30 19:00:50 [WARNING] [P0.5] provisioning manifest declares no nodes (<A-LL-ARGV>) — per-node dataset verification did NOT run for step 5. Recorded as NOT_APPLICABLE.
+2026-11-30 19:00:50 [INFO] EXEC CMD: python3 meta_prediction_optimizer_anti_overfit.py --survivors survivors_with_scores.json --lottery-data train_history.json --compare-models --trials 20 --output-dir models/reinforcement --enable-diagnostics --model-type catboost --enable-vmap --k-folds 20
+2026-11-30 19:00:50 [INFO] Running Step 5: meta_prediction_optimizer_anti_overfit.py
+2026-11-30 19:00:50 [INFO] Step 5: A-LL-ARGV: stale - will execute
+2026-11-30 19:00:50 [WARNING] [P0.5] provisioning manifest declares no nodes (<A-LL-ARGV>) — per-node dataset verification did NOT run for step 5. Recorded as NOT_APPLICABLE.
+2026-11-30 19:00:50 [INFO] EXEC CMD: python3 meta_prediction_optimizer_anti_overfit.py --survivors survivors_with_scores.json --lottery-data train_history.json --compare-models --trials 20 --output-dir models/reinforcement --enable-diagnostics --model-type catboost --enable-vmap --k-folds 20 --allow-target-columns-as-features
+2026-11-30 19:00:50 [INFO] Running Step 6: prediction_generator.py
+2026-11-30 19:00:50 [INFO] Step 6: A-LL-ARGV: stale - will execute
+2026-11-30 19:00:50 [WARNING] [P0.5] provisioning manifest declares no nodes (<A-LL-ARGV>) — per-node dataset verification did NOT run for step 6. Recorded as NOT_APPLICABLE.
+2026-11-30 19:00:50 [INFO] EXEC CMD: python3 prediction_generator.py --config reinforcement_engine_config.json --survivors-forward forward_survivors.json --survivors-reverse reverse_survivors.json --lottery-history daily3.json --k 20 --k 20 --models-dir models/reinforcement
+2026-11-30 19:00:50 [INFO] Running Step 6: prediction_generator.py
+2026-11-30 19:00:50 [INFO] Step 6: A-LL-ARGV: stale - will execute
+2026-11-30 19:00:50 [WARNING] [P0.5] provisioning manifest declares no nodes (<A-LL-ARGV>) — per-node dataset verification did NOT run for step 6. Recorded as NOT_APPLICABLE.
+2026-11-30 19:00:50 [INFO] EXEC CMD: python3 prediction_generator.py --config reinforcement_engine_config.json --survivors-forward forward_survivors.json --survivors-reverse reverse_survivors.json --lottery-history daily3.json --k 20 --k 20 --models-dir models/reinforcement
+2026-11-30 19:00:50 [INFO] Running Step 6: prediction_generator.py
+2026-11-30 19:00:50 [INFO] Step 6: A-LL-ARGV: stale - will execute
+2026-11-30 19:00:50 [WARNING] [P0.5] provisioning manifest declares no nodes (<A-LL-ARGV>) — per-node dataset verification did NOT run for step 6. Recorded as NOT_APPLICABLE.
+2026-11-30 19:00:50 [INFO] EXEC CMD: python3 prediction_generator.py --config reinforcement_engine_config.json --survivors-forward forward_survivors.json --survivors-reverse reverse_survivors.json --lottery-history daily3.json --k 20 --k 20 --models-dir models/reinforcement
+2026-11-30 19:00:50 [INFO] Running Step 6: prediction_generator.py
+2026-11-30 19:00:50 [INFO] Step 6: A-LL-ARGV: stale - will execute
+2026-11-30 19:00:50 [WARNING] [P0.5] provisioning manifest declares no nodes (<A-LL-ARGV>) — per-node dataset verification did NOT run for step 6. Recorded as NOT_APPLICABLE.
+2026-11-30 19:00:50 [INFO] EXEC CMD: python3 prediction_generator.py --config reinforcement_engine_config.json --survivors-forward forward_survivors.json --survivors-reverse reverse_survivors.json --lottery-history daily3.json --k 20 --k 20 --models-dir models/reinforcement --schema-check warn
+PASS test_ll_argv_behaviour
+PASS test_ll_manifest_fragments
+9/9 passed in 1.8s; registered=/home/michael/agent_lanes_20261130/s24s_item6sync/p2/docs/drafts/loop_v1/registry_repair_land_20261125/register/parameter_registry.py.patched; code=HEAD
+### rc=0 secs=2

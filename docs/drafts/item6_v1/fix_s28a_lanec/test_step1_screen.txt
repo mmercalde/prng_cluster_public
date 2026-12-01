@@ -1,0 +1,217 @@
+PASS G-PLANTED (2.1s)
+PASS G-HYBRID (0.0s)
+[W 2026-12-01 04:43:51,003] The parameter 'offset' in trial#6 is sampled independently instead of being sampled by multivariate TPE sampler. (optimization performance may be degraded). You can suppress this warning by setting `warn_independent_sampling` to `False` in the constructor of `TPESampler`, if this independent sampling is intended behavior.
+[W 2026-12-01 04:43:51,570] The parameter 'offset' in trial#7 is sampled independently instead of being sampled by multivariate TPE sampler. (optimization performance may be degraded). You can suppress this warning by setting `warn_independent_sampling` to `False` in the constructor of `TPESampler`, if this independent sampling is intended behavior.
+[W 2026-12-01 04:43:52,102] The parameter 'offset' in trial#8 is sampled independently instead of being sampled by multivariate TPE sampler. (optimization performance may be degraded). You can suppress this warning by setting `warn_independent_sampling` to `False` in the constructor of `TPESampler`, if this independent sampling is intended behavior.
+[W 2026-12-01 04:43:52,681] The parameter 'offset' in trial#9 is sampled independently instead of being sampled by multivariate TPE sampler. (optimization performance may be degraded). You can suppress this warning by setting `warn_independent_sampling` to `False` in the constructor of `TPESampler`, if this independent sampling is intended behavior.
+[W 2026-12-01 04:43:53,418] The parameter 'offset' in trial#10 is sampled independently instead of being sampled by multivariate TPE sampler. (optimization performance may be degraded). You can suppress this warning by setting `warn_independent_sampling` to `False` in the constructor of `TPESampler`, if this independent sampling is intended behavior.
+[W 2026-12-01 04:43:53,958] The parameter 'offset' in trial#11 is sampled independently instead of being sampled by multivariate TPE sampler. (optimization performance may be degraded). You can suppress this warning by setting `warn_independent_sampling` to `False` in the constructor of `TPESampler`, if this independent sampling is intended behavior.
+[W 2026-12-01 04:43:54,552] The parameter 'offset' in trial#12 is sampled independently instead of being sampled by multivariate TPE sampler. (optimization performance may be degraded). You can suppress this warning by setting `warn_independent_sampling` to `False` in the constructor of `TPESampler`, if this independent sampling is intended behavior.
+[W 2026-12-01 04:43:55,092] The parameter 'offset' in trial#13 is sampled independently instead of being sampled by multivariate TPE sampler. (optimization performance may be degraded). You can suppress this warning by setting `warn_independent_sampling` to `False` in the constructor of `TPESampler`, if this independent sampling is intended behavior.
+[W 2026-12-01 04:43:55,513] The parameter 'offset' in trial#14 is sampled independently instead of being sampled by multivariate TPE sampler. (optimization performance may be degraded). You can suppress this warning by setting `warn_independent_sampling` to `False` in the constructor of `TPESampler`, if this independent sampling is intended behavior.
+[W 2026-12-01 04:43:56,087] The parameter 'offset' in trial#15 is sampled independently instead of being sampled by multivariate TPE sampler. (optimization performance may be degraded). You can suppress this warning by setting `warn_independent_sampling` to `False` in the constructor of `TPESampler`, if this independent sampling is intended behavior.
+[W 2026-12-01 04:43:56,690] The parameter 'offset' in trial#16 is sampled independently instead of being sampled by multivariate TPE sampler. (optimization performance may be degraded). You can suppress this warning by setting `warn_independent_sampling` to `False` in the constructor of `TPESampler`, if this independent sampling is intended behavior.
+[W 2026-12-01 04:43:57,284] The parameter 'offset' in trial#17 is sampled independently instead of being sampled by multivariate TPE sampler. (optimization performance may be degraded). You can suppress this warning by setting `warn_independent_sampling` to `False` in the constructor of `TPESampler`, if this independent sampling is intended behavior.
+[W 2026-12-01 04:43:57,680] The parameter 'offset' in trial#18 is sampled independently instead of being sampled by multivariate TPE sampler. (optimization performance may be degraded). You can suppress this warning by setting `warn_independent_sampling` to `False` in the constructor of `TPESampler`, if this independent sampling is intended behavior.
+[W 2026-12-01 04:43:58,174] The parameter 'offset' in trial#19 is sampled independently instead of being sampled by multivariate TPE sampler. (optimization performance may be degraded). You can suppress this warning by setting `warn_independent_sampling` to `False` in the constructor of `TPESampler`, if this independent sampling is intended behavior.
+[W 2026-12-01 04:43:58,752] The parameter 'offset' in trial#20 is sampled independently instead of being sampled by multivariate TPE sampler. (optimization performance may be degraded). You can suppress this warning by setting `warn_independent_sampling` to `False` in the constructor of `TPESampler`, if this independent sampling is intended behavior.
+[W 2026-12-01 04:43:59,354] The parameter 'offset' in trial#21 is sampled independently instead of being sampled by multivariate TPE sampler. (optimization performance may be degraded). You can suppress this warning by setting `warn_independent_sampling` to `False` in the constructor of `TPESampler`, if this independent sampling is intended behavior.
+[W 2026-12-01 04:43:59,822] The parameter 'offset' in trial#22 is sampled independently instead of being sampled by multivariate TPE sampler. (optimization performance may be degraded). You can suppress this warning by setting `warn_independent_sampling` to `False` in the constructor of `TPESampler`, if this independent sampling is intended behavior.
+[W 2026-12-01 04:44:00,370] The parameter 'offset' in trial#23 is sampled independently instead of being sampled by multivariate TPE sampler. (optimization performance may be degraded). You can suppress this warning by setting `warn_independent_sampling` to `False` in the constructor of `TPESampler`, if this independent sampling is intended behavior.
+PASS G-PLANTED-OPT (46.3s)
+PASS G-DEFAULT-OBJ (11.5s)
+PASS G-DEFAULT-WIRING (0.3s)
+PASS G-OVERLAP (0.0s)
+PASS G-PHASEC (0.3s)
+PASS G-HOOK (0.1s)
+PASS G-DISTINCT (0.0s)
+PASS G-POOL-IDENTITY (0.1s)
+     (harness /home/michael/agent_lanes_20261201/s27b_k3release/s28a/r_test_step1_screen/scripts/diagnostics/e2e_vote_harness.py sha256 f1f188e48ecb21f4ce36c20b31eb55a81bfd2f83021d93b9a5633764688fe5be)
+PASS G-ORDERING (0.0s)
+PASS G-GRADER-PIN (0.0s)
+PASS G-DUP-DRAW (1.1s)
+PASS G-STUDY-ARM (0.0s)
+PASS G-CLI (5.9s)
+PASS G-ROUTE (0.1s)
+GATES 16/16
+MUTANTS
+  S1  DETECTED     applied=True executed=True credited=G-OVERLAP[OVL-check-block] detected=True
+  S2  DETECTED     applied=True executed=True credited=G-OVERLAP[OVL-load] detected=True
+  S3  DETECTED     applied=True executed=True credited=G-PHASEC[PC-after-window] detected=True
+  S4  DETECTED     applied=True executed=True credited=G-PHASEC[PC-draw-guard] detected=True
+  S5  DETECTED     applied=True executed=True credited=G-HOOK[HOOK-max] detected=True
+  S6  DETECTED     applied=True executed=True credited=G-DISTINCT[DIST-expected] detected=True
+  S7  DETECTED     applied=True executed=True credited=G-POOL-IDENTITY[POOL-equal] detected=True
+  S8  DETECTED     applied=True executed=True credited=G-PLANTED-OPT[OPT-best-in-planted] detected=True
+  S9  DETECTED     applied=True executed=True credited=G-GRADER-PIN[PIN-refused] detected=True
+  S10 DETECTED     applied=True executed=True credited=G-DEFAULT-OBJ[DEFOBJ-attrs-identical] detected=True
+  S11 DETECTED     applied=True executed=True credited=G-DEFAULT-WIRING[WIRE-scorer-default] detected=True
+  S13 DETECTED     applied=True executed=True credited=G-HYBRID[HYB-other-refused] detected=True
+  S12 DETECTED     applied=True executed=True credited=G-STUDY-ARM[ARM-mismatch] detected=True
+  S14 DETECTED     applied=True executed=True credited=G-DUP-DRAW[DUP-REFUSE] detected=True
+  S15 DETECTED     applied=True executed=True credited=G-DUP-DRAW[DUP-SESSION] detected=True
+MUTANTS 15/15 DETECTED
+COMPLETION SENTINEL: PASS
+
+================================================================================
+🎯 OPTUNA WINDOW OPTIMIZATION
+   Sampler: TPESampler (optuna 4.4.0)
+   Strategy label: optuna_bayesian
+   Sampler seed: 7
+   Total trials: 24
+================================================================================
+
+[TRSE] No context found — running Step 1 with default bounds
+   📊 Optuna study: optuna_studies/window_opt_1796128995.db
+   ℹ️  Warm-start skipped: no trial_history_context -- Optuna explores freely
+✨ NEW BEST [Trial 1]: W6_O1165_midday+evening_S4-184_FT0.74_RT0.59
+   Score: 0.00 (Bidirectional: 40)
+   Forward: 40, Reverse: 40
+
+[SAVE] Trial 0: config saved (best=0 @ trial 0)
+✨ NEW BEST [Trial 2]: W9_O107_midday+evening_S2-130_FT0.64_RT0.68
+   Score: 0.23 (Bidirectional: 40)
+   Forward: 40, Reverse: 40
+
+[SAVE] Trial 1: config saved (best=0 @ trial 1)
+✨ NEW BEST [Trial 3]: W8_O98_midday+evening_S3-229_FT0.47_RT0.56
+   Score: 0.50 (Bidirectional: 40)
+   Forward: 40, Reverse: 40
+
+[SAVE] Trial 2: config saved (best=0 @ trial 2)
+   Trial 4: W12_O37_midday+evening_S6-238_FT0.48_RT0.59 → Score: 0.00
+[SAVE] Trial 3: config saved (best=0 @ trial 2)
+   Trial 5: W12_O198_midday+evening_S5-190_FT0.63_RT0.56 → Score: 0.23
+[SAVE] Trial 4: config saved (best=0 @ trial 2)
+✨ NEW BEST [Trial 6]: W7_O733_midday+evening_S4-125_FT0.53_RT0.69
+   Score: 170.34 (Bidirectional: 40)
+   Forward: 40, Reverse: 40
+
+[SAVE] Trial 5: config saved (best=170 @ trial 5)
+✨ NEW BEST [Trial 7]: W6_O760_midday+evening_S6-86_FT0.52_RT0.72
+   Score: 170.39 (Bidirectional: 40)
+   Forward: 40, Reverse: 40
+
+[SAVE] Trial 6: config saved (best=170 @ trial 6)
+   Trial 8: W7_O1437_midday+evening_S10-83_FT0.64_RT0.59 → Score: 0.23
+[SAVE] Trial 7: config saved (best=170 @ trial 6)
+   Trial 9: W6_O681_midday+evening_S10-87_FT0.47_RT0.68 → Score: 170.28
+[SAVE] Trial 8: config saved (best=170 @ trial 6)
+✨ NEW BEST [Trial 10]: W6_O963_midday+evening_S5-10_FT0.64_RT0.62
+   Score: 170.41 (Bidirectional: 40)
+   Forward: 40, Reverse: 40
+
+[SAVE] Trial 9: config saved (best=170 @ trial 9)
+   📊 Prune telemetry (10 trials): complete=10  pruned=0  rate=0%
+   Trial 11: W6_O1057_midday+evening_S1-33_FT0.73_RT0.52 → Score: 0.23
+[SAVE] Trial 10: config saved (best=170 @ trial 9)
+✨ NEW BEST [Trial 12]: W7_O905_midday+evening_S6-63_FT0.74_RT0.67
+   Score: 170.43 (Bidirectional: 40)
+   Forward: 40, Reverse: 40
+
+[SAVE] Trial 11: config saved (best=170 @ trial 11)
+   Trial 13: W8_O1022_midday+evening_S8-20_FT0.73_RT0.71 → Score: 0.06
+[SAVE] Trial 12: config saved (best=170 @ trial 11)
+✨ NEW BEST [Trial 14]: W7_O588_midday+evening_S2-32_FT0.68_RT0.73
+   Score: 170.43 (Bidirectional: 40)
+   Forward: 40, Reverse: 40
+
+[SAVE] Trial 13: config saved (best=170 @ trial 13)
+   Trial 15: W7_O454_midday+evening_S2-38_FT0.69_RT0.75 → Score: 0.23
+[SAVE] Trial 14: config saved (best=170 @ trial 13)
+   Trial 16: W10_O519_midday+evening_S3-60_FT0.74_RT0.63 → Score: 170.36
+[SAVE] Trial 15: config saved (best=170 @ trial 13)
+   Trial 17: W6_O516_midday+evening_S7-143_FT0.73_RT0.74 → Score: 170.34
+[SAVE] Trial 16: config saved (best=170 @ trial 13)
+✨ NEW BEST [Trial 18]: W10_O865_midday+evening_S5-38_FT0.57_RT0.71
+   Score: 170.52 (Bidirectional: 40)
+   Forward: 40, Reverse: 40
+
+[SAVE] Trial 17: config saved (best=171 @ trial 17)
+   Trial 19: W10_O519_midday+evening_S5-37_FT0.45_RT0.64 → Score: 170.36
+[SAVE] Trial 18: config saved (best=171 @ trial 17)
+   Trial 20: W12_O1280_midday+evening_S5-110_FT0.62_RT0.71 → Score: 0.86
+[SAVE] Trial 19: config saved (best=171 @ trial 17)
+   📊 Prune telemetry (20 trials): complete=20  pruned=0  rate=0%
+✨ NEW BEST [Trial 21]: W10_O793_midday+evening_S6-23_FT0.58_RT0.73
+   Score: 170.68 (Bidirectional: 40)
+   Forward: 40, Reverse: 40
+
+[SAVE] Trial 20: config saved (best=171 @ trial 20)
+   Trial 22: W9_O788_midday+evening_S6-40_FT0.57_RT0.75 → Score: 170.63
+[SAVE] Trial 21: config saved (best=171 @ trial 20)
+✨ NEW BEST [Trial 23]: W10_O818_midday+evening_S5-23_FT0.54_RT0.74
+   Score: 170.75 (Bidirectional: 40)
+   Forward: 40, Reverse: 40
+
+[SAVE] Trial 22: config saved (best=171 @ trial 22)
+   Trial 24: W9_O834_midday+evening_S8-29_FT0.55_RT0.72 → Score: 170.59
+[SAVE] Trial 23: config saved (best=171 @ trial 22)
+
+PRUNING SUMMARY
+  Total: 24  Pruned: 0 (0.0%)  Complete: 24
+[SAVE] Finalized optimal_window_config.json (status=complete)
+
+================================================================================
+🏆 OPTIMIZATION COMPLETE
+   Best score: 170.75
+   Best config: W10_O818_midday+evening_S5-23_FT0.54_RT0.74
+   Bidirectional survivors: 40
+   📊 Optuna-optimized thresholds:
+      Forward threshold: 0.54
+      Reverse threshold: 0.74
+================================================================================
+
+
+================================================================================
+🎯 OPTUNA WINDOW OPTIMIZATION
+   Sampler: TPESampler (optuna 4.4.0)
+   Strategy label: optuna_bayesian
+   Sampler seed: 11
+   Total trials: 8
+================================================================================
+
+[TRSE] No context found — running Step 1 with default bounds
+   📊 Optuna study: optuna_studies/window_opt_1796129048.db
+   ℹ️  Warm-start skipped: no trial_history_context -- Optuna explores freely
+✨ NEW BEST [Trial 1]: W14_O1_midday_S7-111_FT0.57_RT0.4
+   Score: 2.00 (Bidirectional: 2)
+   Forward: 1, Reverse: 1
+
+[SAVE] Trial 0: config saved (best=2 @ trial 0)
+✨ NEW BEST [Trial 2]: W27_O95_evening_S8-36_FT0.71_RT0.7
+   Score: 5.00 (Bidirectional: 5)
+   Forward: 1, Reverse: 1
+
+[SAVE] Trial 1: config saved (best=5 @ trial 1)
+   Trial 3: W13_O63_midday+evening_S1-86_FT0.46_RT0.67 → Score: 1.00
+[SAVE] Trial 2: config saved (best=5 @ trial 1)
+✨ NEW BEST [Trial 4]: W16_O89_evening_S9-40_FT0.63_RT0.72
+   Score: 6.00 (Bidirectional: 6)
+   Forward: 1, Reverse: 1
+
+[SAVE] Trial 3: config saved (best=6 @ trial 3)
+   Trial 5: W15_O89_evening_S7-62_FT0.43_RT0.72 → Score: 6.00
+[SAVE] Trial 4: config saved (best=6 @ trial 3)
+   Trial 6: W20_O65_midday+evening_S10-27_FT0.52_RT0.74 → Score: 3.00
+[SAVE] Trial 5: config saved (best=6 @ trial 3)
+   Trial 7: W19_O72_midday_S7-31_FT0.55_RT0.55 → Score: 3.00
+[SAVE] Trial 6: config saved (best=6 @ trial 3)
+   Trial 8: W16_O89_evening_S7-177_FT0.66_RT0.61 → Score: 6.00
+[SAVE] Trial 7: config saved (best=6 @ trial 3)
+
+PRUNING SUMMARY
+  Total: 8  Pruned: 0 (0.0%)  Complete: 8
+[SAVE] Finalized optimal_window_config.json (status=complete)
+
+================================================================================
+🏆 OPTIMIZATION COMPLETE
+   Best score: 6.00
+   Best config: W16_O89_evening_S9-40_FT0.63_RT0.72
+   Bidirectional survivors: 6
+   📊 Optuna-optimized thresholds:
+      Forward threshold: 0.63
+      Reverse threshold: 0.72
+================================================================================
+
+RC=0 secs=139

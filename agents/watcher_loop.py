@@ -1,0 +1,1917 @@
+#!/usr/bin/env python3
+"""
+[ITEM6 lane A+B] The TFM loop: one cycle per newly published draw, in an isolated workspace.
+
+Plan: docs/drafts/item6_v1/PLAN_ITEM6_v4_20261130.md §3 (lane A: context, snapshot, successor,
+histories, checkpoint, cycle, decision, restart, workspace claim, child liveness, seal class,
+seal_k; lane B: the bound approval route). Owner rulings 2026-11-30 govern over the plan:
+  - no manual approval as the normal path (OWNER_RULING_no_manual_approval_20261130.txt): the loop
+    runs [6] every cycle (predict, seal, grade). --approve-loop / --reject-loop are kept only as a
+    test hook and emergency override, and a request reaches them only from a bound replay fixture.
+  - Q12 = yes: Chapter 13 requests written during the loop are RECORD-ONLY (Chapter 13
+    --approval-requests audit_only --audit-request-path, lane G). Fallback when those flags are
+    absent: the loop refuses to start while an actionable request is pending, and a cycle whose
+    Chapter 13 call wrote an actionable request stops before Step 6.
+  - the regime route (Steps 1-6) waits for item 7: a v1 step list holds only 3, 5 and 6.
+Beta X-ITEM6-PLAN R3 required gates are closed here: one claim at a fixed path (Q1), the
+Chapter 13 child journaled like step children (Q1), grade-call recovery by pinned identity (Q1),
+terminal and approval records before generic rows (Q1), the selected grade read from Chapter 13's
+own result file (Q2), exact genesis ERROR_MISSING (Q2), audit-only requests (Q3), an unexplained
+open tail classified before any seal retry (Finding 2), and the stream bound at entry (Finding 1).
+
+Nothing here measures hit rate. Every cycle is labelled DEVELOPMENT_DATA.
+"""
+import fcntl
+import hashlib
+import json
+import os
+import subprocess
+import sys
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+
+# --------------------------------------------------------------------------- names ----
+SCHEMA_WORKSPACE = "tfm.loop.workspace.v1"
+SCHEMA_CONTEXT = "tfm.loop.context.v1"
+SCHEMA_CYCLE = "tfm.loop.cycle.v1"
+SCHEMA_DECISION = "tfm.loop.decision.v1"
+SCHEMA_PENDING = "tfm.loop.pending.v1"
+SCHEMA_APPROVAL = "tfm.loop.approval.v1"
+SCHEMA_CHECKPOINT = "tfm.loop.training_checkpoint.v1"
+SCHEMA_FIXTURE = "tfm.loop.replay_approval_fixture.v1"
+SCHEMA_BINDING = "tfm.loop.stream_binding.v1"
+SCHEMA_CHILD = "tfm.loop.child.v1"
+
+MARKER_NAME = "loop_workspace.json"            # written by scripts/make_loop_workspace.py (lane D)
+CLAIM_NAME = ".loop_workspace.claim"           # fixed: <workspace>/.loop_workspace.claim (R3 Q1)
+RUNS_NAME = "loop_runs"                        # fixed: <workspace>/loop_runs
+CHECKPOINT_NAME = "training_checkpoint.json"   # <workspace>/loop_runs/training_checkpoint.json
+BINDING_NAME = "loop_stream_binding.json"      # <ledger dir>/loop_stream_binding.json
+LEDGER_NAME = "sealed_pools.jsonl"
+GRADES_NAME = "pool_grades.jsonl"
+KNOWN_NAME = "outcome_known.jsonl"
+PENDING_APPROVAL_NAME = "pending_approval.json"   # Chapter 13's actionable request (c13t:57)
+COOLDOWN_NAME = ".chapter13_cooldown_state.json"  # c13t:56
+
+# The loop-scoped list encoding (plan §3.1a): only these keys, only with run_step(_loop=...).
+LOOP_LIST_KEYS = frozenset({"seal_k"})
+# v1 step lists (owner 2026-11-30: regime route waits for item 7)
+V1_ALLOWED_STEPS = (3, 5, 6)
+# Step 5 report level the loop always passes (owner ruling 2026-11-30 evening, item 1,
+# logs/e2e_session/OWNER_RULING_evening_diagnostics_frontier_20261130.txt; closes the 2026-11-23
+# ruling "full diagnostics by default", OWNER_RULING_defaults_20261123.txt item 3). WATCHER drops it
+# for a step whose manifest does not declare diagnostics_level (Steps 3 and 6), and it would drop it
+# for Step 5 too if the workspace's agent_manifests/reinforcement.json did not declare it
+# (agents/watcher_agent.py run_step, "Skipping param ... not declared"). So the loop RELIES on that
+# declaration: run() and approve() refuse STEP5_DIAGNOSTICS_UNDECLARED without it
+# (require_step5_diagnostics_declared; attack s26c N5).
+LOOP_DIAGNOSTICS_LEVEL = "full"
+STEP5_MANIFEST = os.path.join("agent_manifests", "reinforcement.json")
+
+# Chapter 13 result handoff (lane G). The loop reads the selected grade and grading identity from
+# a file Chapter 13 writes for this invocation only, never from stdout (Beta R3 Q2).
+C13_SCRIPT = "chapter_13_orchestrator.py"
+C13_FLAG_RESULT = "--result-json"
+C13_FLAG_RESULT_ID = "--loop-cycle-id"
+C13_FLAG_REQUESTS = "--approval-requests"
+C13_FLAG_AUDIT_PATH = "--audit-request-path"
+C13_RESULT_SCHEMA = "tfm.c13.once_result.v1"   # lane G draft, 2026-11-30
+C13_AUDIT_STATUS = "audit_only"
+
+C13_ALLOWED_OUTCOMES = ("no_counted_grade", "no_action_needed", "pending_approval", "escalated")
+C13_REQUEST_OUTCOMES = ("pending_approval", "escalated")
+
+# cycle.json states
+COMPLETE = "COMPLETE"
+COMPLETE_ABSTAINED = "COMPLETE_ABSTAINED"
+COMPLETE_RECOVERED = "COMPLETE_RECOVERED"
+COMPLETE_ABSTAINED_RECOVERED = "COMPLETE_ABSTAINED_RECOVERED"
+STOPPED = "STOPPED"
+ABANDONED_BEFORE_GRADE = "ABANDONED_BEFORE_GRADE"
+APPROVAL_STALE = "APPROVAL_STALE"
+HANDING_STATES = (COMPLETE, COMPLETE_ABSTAINED, COMPLETE_RECOVERED, COMPLETE_ABSTAINED_RECOVERED,
+                  APPROVAL_STALE)
+TERMINAL_STATES = HANDING_STATES + (STOPPED, ABANDONED_BEFORE_GRADE)
+
+# approval.json states
+A_RUNNING = "RUNNING"
+A_APPROVED_COMPLETE = "APPROVED_COMPLETE"
+A_REJECTED = "REJECTED"
+A_FAILED = "APPROVAL_FAILED"
+A_STALE = "APPROVAL_STALE"
+A_INTERRUPTED = "INTERRUPTED"
+
+# seal classes (plan §3.7c, R3 Finding 2)
+SEALED = "SEALED"
+SEALED_ABSTAINED = "SEALED_ABSTAINED"
+UNSEALED = "UNSEALED"
+PARTIAL_SEAL = "PARTIAL_SEAL"
+FOREIGN_SEAL = "FOREIGN_SEAL"
+
+LABEL_DEV = "DEVELOPMENT_DATA"
+LABEL_DEMO = "DISPATCH_DEMONSTRATION"
+
+
+class LoopRefusal(Exception):
+    """Refused before anything changed (exit 2)."""
+
+    def __init__(self, code, detail=""):
+        super().__init__(f"{code}: {detail}" if detail else code)
+        self.code = code
+        self.detail = detail
+
+
+# --------------------------------------------------------------------------- I/O ----
+def utc_now():
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+
+
+def canonical(obj):
+    return json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+
+
+def sha256_bytes(b):
+    return hashlib.sha256(b).hexdigest()
+
+
+def sha256_obj(obj):
+    return sha256_bytes(canonical(obj).encode("ascii"))
+
+
+def sha256_file(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def fsync_dir(path):
+    """fsync a directory; a failure is raised, never swallowed (pool_contract._fsync_dir swallows)."""
+    fd = os.open(str(path), os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def write_json_atomic(path, obj):
+    """temp in the same directory, write, flush, fsync, os.replace, directory fsync."""
+    p = Path(path)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    tmp = p.with_name(f".{p.name}.tmp.{os.getpid()}")
+    data = (json.dumps(obj, indent=2, sort_keys=True, ensure_ascii=True) + "\n").encode("ascii")
+    with open(tmp, "wb") as f:
+        f.write(data)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, p)
+    fsync_dir(p.parent)
+    return sha256_bytes(data)
+
+
+def write_bytes_atomic(path, data):
+    p = Path(path)
+    tmp = p.with_name(f".{p.name}.tmp.{os.getpid()}")
+    with open(tmp, "wb") as f:
+        f.write(data)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, p)
+    fsync_dir(p.parent)
+
+
+def append_jsonl(path, obj):
+    p = Path(path)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    new = not p.exists()
+    with open(p, "ab") as f:
+        f.write((canonical(obj) + "\n").encode("ascii"))
+        f.flush()
+        os.fsync(f.fileno())
+    if new:
+        fsync_dir(p.parent)
+
+
+def read_json(path):
+    """(obj, None) | (None, 'missing') | (None, 'malformed: ...')."""
+    p = Path(path)
+    if not p.is_file():
+        return None, "missing"
+    try:
+        return json.loads(p.read_bytes().decode("utf-8")), None
+    except (ValueError, UnicodeDecodeError, OSError) as e:
+        return None, f"malformed: {type(e).__name__}: {e}"
+
+
+def read_jsonl(path):
+    p = Path(path)
+    if not p.is_file():
+        return []
+    out = []
+    for line in p.read_bytes().split(b"\n"):
+        if not line.strip():
+            continue
+        try:
+            o = json.loads(line.decode("ascii"))
+        except (ValueError, UnicodeDecodeError):
+            continue                     # a torn journal line is not a record
+        if isinstance(o, dict):
+            out.append(o)
+    return out
+
+
+def _real(p):
+    return os.path.realpath(os.path.abspath(str(p)))
+
+
+def _inside(child, parent):
+    c, r = _real(child), _real(parent)
+    return c == r or c.startswith(r.rstrip(os.sep) + os.sep)
+
+
+# --------------------------------------------------------------------------- workspace ----
+class Workspace:
+    """The loop workspace (plan §3.11): an isolated clone holding loop_workspace.json. Every path
+    the loop owns is derived from its root, never from a command-line directory (R3 Q1)."""
+
+    def __init__(self, root, marker):
+        self.root = _real(root)
+        self.marker = marker
+        self.runs_dir = os.path.join(self.root, RUNS_NAME)
+        self.claim_path = os.path.join(self.root, CLAIM_NAME)
+        st = marker.get("stream") or {}
+        self.stream_id = st.get("stream_id")
+        self.watch_pointer = _real(st["watch_pointer"]) if st.get("watch_pointer") else None
+        self.ledger_dir = _real(st["ledger_dir"]) if st.get("ledger_dir") else None
+
+    @property
+    def ledger(self):
+        return os.path.join(self.ledger_dir, LEDGER_NAME)
+
+    @property
+    def receipts(self):
+        import pool_contract as PC
+        return str(PC.receipts_path(self.ledger))
+
+    @property
+    def grades(self):
+        return os.path.join(self.ledger_dir, GRADES_NAME)
+
+    @property
+    def known_log(self):
+        return os.path.join(self.ledger_dir, KNOWN_NAME)
+
+    @property
+    def checkpoint_path(self):
+        return os.path.join(self.runs_dir, CHECKPOINT_NAME)
+
+
+def load_workspace(cwd=None):
+    """Refuse unless cwd is a loop workspace whose marker names this very directory."""
+    root = _real(cwd or os.getcwd())
+    marker, err = read_json(os.path.join(root, MARKER_NAME))
+    if marker is None:
+        raise LoopRefusal("NOT_A_LOOP_WORKSPACE",
+                          f"{os.path.join(root, MARKER_NAME)} is {err}; a workspace is made by "
+                          "scripts/make_loop_workspace.py, never by --loop")
+    if not isinstance(marker, dict) or marker.get("schema") != SCHEMA_WORKSPACE:
+        raise LoopRefusal("NOT_A_LOOP_WORKSPACE", f"marker schema is not {SCHEMA_WORKSPACE}")
+    if marker.get("mode") != "replay":
+        raise LoopRefusal("WORKSPACE_MODE", f"mode {marker.get('mode')!r}; v1 runs replay only")
+    if not marker.get("workspace") or _real(marker["workspace"]) != root:
+        raise LoopRefusal("WORKSPACE_PATH_MISMATCH",
+                          f"marker names {marker.get('workspace')!r}, cwd is {root}")
+    st = marker.get("stream")
+    if not isinstance(st, dict) or not all(st.get(k) for k in ("stream_id", "watch_pointer",
+                                                                 "ledger_dir")):
+        raise LoopRefusal("WORKSPACE_STREAM_UNDECLARED",
+                          "marker 'stream' must name stream_id, watch_pointer and ledger_dir")
+    require_execution_set(marker)
+    return Workspace(root, marker)
+
+
+def require_execution_set(marker):
+    """Beta R3 Q4 (offline fleet), attack s26c N4: the loop never relies on the marker HAVING the
+    explicit execution set. A marker without a non-empty execution_set_nodes (a comma list string,
+    as scripts/make_loop_workspace.py writes it, or a list of names) is refused, so WATCHER is never
+    left to resolve the full fleet. Called by load_workspace and again by LoopRunner.start (run,
+    approve, reject), before the first child."""
+    esn = (marker or {}).get("execution_set_nodes") if isinstance(marker, dict) else None
+    ok = (isinstance(esn, str) and any(x.strip() for x in esn.split(","))) or \
+        (isinstance(esn, list) and bool(esn) and all(isinstance(x, str) and x.strip() for x in esn))
+    if not ok:
+        raise LoopRefusal("WORKSPACE_EXECUTION_SET_UNDECLARED",
+                          f"marker key 'execution_set_nodes' is missing or empty ({esn!r}); the "
+                          "loop needs the workspace's explicit local-only execution set (Beta R3 Q4). "
+                          "Make the workspace with scripts/make_loop_workspace.py create")
+    return esn
+
+
+def require_step5_diagnostics_declared(ws):
+    """Attack s26c N5: WATCHER drops a param the step's manifest does not declare
+    (agents/watcher_agent.py run_step), so the loop's diagnostics_level reaches Step 5 only when
+    <workspace>/agent_manifests/reinforcement.json declares it in default_params. Refused otherwise."""
+    p = os.path.join(ws.root, STEP5_MANIFEST)
+    man, err = read_json(p)
+    dp = man.get("default_params") if isinstance(man, dict) else None
+    if not isinstance(dp, dict) or "diagnostics_level" not in dp:
+        raise LoopRefusal("STEP5_DIAGNOSTICS_UNDECLARED",
+                          f"{p}: default_params does not declare 'diagnostics_level' "
+                          f"({err or 'key absent'}); WATCHER would drop the loop's "
+                          f"--diagnostics-level {LOOP_DIAGNOSTICS_LEVEL}. Apply "
+                          "docs/drafts/item6_v1/manifest_fragments/reinforcement.default_params.json "
+                          "(owner hand step) or make the workspace with --manifest-fragments")
+    return dp["diagnostics_level"]
+
+
+STEP1_MANIFEST = os.path.join("agent_manifests", "window_optimizer.json")
+
+
+def require_step1_execution_set_declared(ws):
+    """Attack s26e N-a: WATCHER keeps the loop's execution_set_nodes for the execution-set freeze
+    only when the Step 1 manifest declares it (agents/watcher_agent.py _ensure_execution_set, the
+    "if key in declared" filter); without it WATCHER resolves the full fleet. The marker check
+    (require_execution_set) is not enough, so <workspace>/agent_manifests/window_optimizer.json
+    must declare the key in default_params. scripts/make_loop_workspace.py create adds it (null)."""
+    p = os.path.join(ws.root, STEP1_MANIFEST)
+    man, err = read_json(p)
+    dp = man.get("default_params") if isinstance(man, dict) else None
+    if not isinstance(dp, dict) or "execution_set_nodes" not in dp:
+        raise LoopRefusal("STEP1_EXECUTION_SET_UNDECLARED",
+                          f"{p}: default_params does not declare 'execution_set_nodes' "
+                          f"({err or 'key absent'}); WATCHER would drop the workspace's local-only "
+                          "execution set and resolve the full fleet (Beta R3 Q4). Make the "
+                          "workspace with scripts/make_loop_workspace.py create")
+    return True
+
+
+def step5_argv_problem(argv):
+    """Attack s26e N-c (i): the built Step 5 command must carry --diagnostics-level <loop level>.
+    WATCHER re-reads the manifest at each run_step, so a manifest edited after start drops it."""
+    a = [str(x) for x in (argv or [])]
+    for i, x in enumerate(a):
+        if x == "--diagnostics-level" and i + 1 < len(a) and a[i + 1] == LOOP_DIAGNOSTICS_LEVEL:
+            return None
+        if x == f"--diagnostics-level={LOOP_DIAGNOSTICS_LEVEL}":
+            return None
+    return f"Step 5 argv lacks --diagnostics-level {LOOP_DIAGNOSTICS_LEVEL}"
+
+
+def decision_unbound(ctx, dec, marker):
+    """Attack s26e R1, N-b, N-c (ii): the one check that a saved decision may become steps. Used by
+    _advance (resume 'run', run6_after_reject), write_pending, and _pending_unbound (reconcile with
+    a pending.json, approve, reject). Returns {} when bound, else {check: detail}; the key
+    'step_rule' is set only by the step-list rule (not 'steps': _pending_unbound uses that one).
+      - decision.json hashes to its decision_sha256; context.json to its context_sha256; the
+        decision names this context and cycle;
+      - the list passes validate_steps; a decision that needs no approval runs [6] only (decide
+        makes a longer list only from a fixture request, and that always needs approval);
+      - the context's params carry the marker's execution set and the loop's diagnostics level
+        (a re-hashed forged context.json cannot drop either)."""
+    if not isinstance(ctx, dict):
+        return {"context": "unreadable"}
+    if not isinstance(dec, dict):
+        return {"decision": "unreadable"}
+    bad = {}
+    if sha256_obj({k: v for k, v in dec.items() if k != "decision_sha256"}) \
+            != dec.get("decision_sha256"):
+        bad["decision_sha256_recomputed"] = "decision.json does not hash to its digest"
+    if ctx.get("context_sha256") != _ctx_digest(ctx):
+        bad["context_sha256_recomputed"] = "context.json does not hash to its digest"
+    if dec.get("context_sha256") != ctx.get("context_sha256"):
+        bad["decision_context_sha256"] = (dec.get("context_sha256"), ctx.get("context_sha256"))
+    if dec.get("cycle_id") != ctx.get("cycle_id"):
+        bad["decision_cycle_id"] = (dec.get("cycle_id"), ctx.get("cycle_id"))
+    steps = dec.get("steps")
+    try:
+        validate_steps(steps if isinstance(steps, list) else [])
+        if dec.get("needs_approval") is not True and steps != [6]:
+            bad["step_rule"] = {"steps": steps, "needs_approval": dec.get("needs_approval"),
+                            "detail": "a decision without approval runs [6] only"}
+    except LoopRefusal as e:
+        bad["step_rule"] = {"steps": steps, "detail": e.detail}
+    params = ctx.get("params") if isinstance(ctx.get("params"), dict) else {}
+    want_esn = (marker or {}).get("execution_set_nodes") if isinstance(marker, dict) else None
+    if not want_esn or params.get("execution_set_nodes") != want_esn:
+        bad["params_execution_set_nodes"] = (params.get("execution_set_nodes"), want_esn)
+    if params.get("diagnostics_level") != LOOP_DIAGNOSTICS_LEVEL:
+        bad["params_diagnostics_level"] = (params.get("diagnostics_level"), LOOP_DIAGNOSTICS_LEVEL)
+    return bad
+
+
+STEP_HOOK_REFUSALS = ("STEP5_DIAGNOSTICS_UNDECLARED", "STEP5_DIAGNOSTICS_ARGV")
+
+
+def unbound_code(bad):
+    """STEPS_NOT_ALLOWED_V1 when the step-list rule is the only failure, else BINDING_MISMATCH."""
+    return "STEPS_NOT_ALLOWED_V1" if set(bad) == {"step_rule"} else "BINDING_MISMATCH"
+
+
+class WorkspaceClaim:
+    """One exclusive claim per workspace (plan §3.7a, R3 Q1): a non-blocking flock on the fixed
+    file <workspace>/.loop_workspace.claim, held for the life of the process. The fd is opened
+    O_CLOEXEC and children are started with close_fds, so no child holds it."""
+
+    def __init__(self, ws):
+        self.ws = ws
+        self.fd = None
+
+    def acquire(self, role):
+        fd = os.open(self.ws.claim_path, os.O_RDWR | os.O_CREAT | os.O_CLOEXEC, 0o644)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            try:
+                holder = os.pread(fd, 4096, 0).decode("ascii", "replace").strip()
+            except OSError:
+                holder = "?"
+            os.close(fd)
+            raise LoopRefusal("WORKSPACE_BUSY", f"the workspace claim is held: {holder or '?'}")
+        os.ftruncate(fd, 0)
+        os.pwrite(fd, canonical({"pid": os.getpid(), "role": role,
+                                 "start": proc_start_time(os.getpid()),
+                                 "since": utc_now()}).encode("ascii"), 0)
+        self.fd = fd
+        return self
+
+    def release(self):
+        if self.fd is not None:
+            try:
+                fcntl.flock(self.fd, fcntl.LOCK_UN)
+            finally:
+                os.close(self.fd)
+                self.fd = None
+
+
+def check_runs_dir(ws, runs_dir_arg):
+    """--loop-runs-dir is accepted only when it is the workspace's own loop_runs (R3 Q1): a second
+    runs directory in one workspace would be a second set of records over one ledger."""
+    if runs_dir_arg is not None and _real(runs_dir_arg) != ws.runs_dir:
+        raise LoopRefusal("RUNS_DIR_NOT_CANONICAL",
+                          f"--loop-runs-dir {runs_dir_arg!r} is not {ws.runs_dir}")
+
+
+# --------------------------------------------------------------------------- stream ----
+def bind_stream(ws, watch_pointer_arg=None, ledger_dir_arg=None):
+    """Bind the dataset pointer (and so its resolved version), known log, seal ledger and receipts,
+    and grade output to the declared stream, before any file changes (R3 Finding 1; K125 Q3).
+    Refused: a pointer or ledger dir that is not the marker's (partly crossed), both from another
+    stream (fully crossed), anything outside the workspace, a ledger dir bound to another stream,
+    or a ledger with records and no binding. Returns the binding to write on success."""
+    crossed = []
+    if watch_pointer_arg is not None and _real(watch_pointer_arg) != ws.watch_pointer:
+        crossed.append(f"--loop-watch-pointer {watch_pointer_arg!r} != declared {ws.watch_pointer}")
+    if ledger_dir_arg is not None and _real(ledger_dir_arg) != ws.ledger_dir:
+        crossed.append(f"--loop-ledger-dir {ledger_dir_arg!r} != declared {ws.ledger_dir}")
+    if crossed:
+        raise LoopRefusal("STREAM_CROSSED", "; ".join(crossed))
+    for name, p in (("watch pointer", ws.watch_pointer), ("publication dir",
+                                                         os.path.dirname(ws.watch_pointer)),
+                    ("ledger dir", ws.ledger_dir)):
+        if not _inside(p, ws.root):
+            raise LoopRefusal("STREAM_OUTSIDE_WORKSPACE", f"{name} {p} is not inside {ws.root}")
+    want = {"schema": SCHEMA_BINDING, "stream_id": ws.stream_id, "workspace": ws.root,
+            "watch_pointer": ws.watch_pointer, "ledger_dir": ws.ledger_dir,
+            "sealed_ledger": ws.ledger, "receipts": ws.receipts, "pool_grades": ws.grades,
+            "outcome_known_log": ws.known_log}
+    bpath = os.path.join(ws.ledger_dir, BINDING_NAME)
+    have, err = read_json(bpath)
+    if have is not None:
+        diff = sorted(k for k in want if have.get(k) != want[k])
+        if diff:
+            raise LoopRefusal("STREAM_CROSSED",
+                              f"{bpath} binds this ledger dir to another stream (fields {diff})")
+        return want, False
+    if err != "missing":
+        raise LoopRefusal("STREAM_BINDING_UNREADABLE", f"{bpath}: {err}")
+    used = [p for p in (ws.ledger, ws.receipts, ws.grades, ws.known_log)
+            if os.path.isfile(p) and os.path.getsize(p) > 0]
+    # the known log is written by intake for this stream before the first grade; it may exist
+    if [p for p in used if p != ws.known_log]:
+        raise LoopRefusal("STREAM_UNBOUND_LEDGER",
+                          f"{used} hold records but {bpath} is absent: not this stream's ledger")
+    return want, True
+
+
+# --------------------------------------------------------------------------- children ----
+def proc_start_time(pid):
+    """/proc/<pid>/stat field 22 (start time in clock ticks), or None."""
+    try:
+        raw = Path(f"/proc/{pid}/stat").read_text()
+    except OSError:
+        return None
+    try:
+        return raw[raw.rindex(")") + 2:].split()[19]
+    except (ValueError, IndexError):
+        return None
+
+
+def pid_alive(pid, start):
+    st = proc_start_time(pid)
+    return st is not None and (start is None or st == start)
+
+
+class ChildJournal:
+    """Durable intent and identity for every child the loop or the approval route starts (plan
+    §3.7b; R3 Q1: the Chapter 13 grade child too). intent before Popen, started after, ended after
+    wait. Each line is fsynced."""
+
+    def __init__(self, path):
+        self.path = str(path)
+
+    def intent(self, kind, step, argv):
+        key = f"{kind}:{step}:{time.time_ns()}:{os.getpid()}"
+        append_jsonl(self.path, {"schema": SCHEMA_CHILD, "event": "intent", "key": key,
+                                 "kind": kind, "step": step, "argv": [str(a) for a in argv],
+                                 "argv_sha256": sha256_obj([str(a) for a in argv]),
+                                 "parent_pid": os.getpid(), "time_utc": utc_now()})
+        return key
+
+    def started(self, key, pid):
+        append_jsonl(self.path, {"schema": SCHEMA_CHILD, "event": "started", "key": key,
+                                 "pid": pid, "pgid": pid, "start": proc_start_time(pid),
+                                 "time_utc": utc_now()})
+
+    def ended(self, key, rc):
+        append_jsonl(self.path, {"schema": SCHEMA_CHILD, "event": "ended", "key": key,
+                                 "rc": rc, "time_utc": utc_now()})
+
+    def launch_failed(self, key, err=""):
+        append_jsonl(self.path, {"schema": SCHEMA_CHILD, "event": "launch_failed", "key": key,
+                                 "error_type": err, "time_utc": utc_now()})
+
+
+class StepHook:
+    """What run_step(_loop=...) receives: the child journal hooks (wa _run_step_streaming) and the
+    loop-scoped list keys (wa run_step encoder)."""
+    list_keys = LOOP_LIST_KEYS
+
+    def __init__(self, journal, ws=None):
+        self.journal = journal
+        self.ws = ws
+        self.refusal = None
+
+    def intent(self, step, argv):
+        # attack s26e N-c (i): immediately before Step 5's child starts (WATCHER calls this after it
+        # built argv from the manifest it just re-read, before Popen), the declaration is re-checked
+        # and the argv must carry the loop's level. A refusal raises here, so no child starts;
+        # run_steps reads self.refusal (WATCHER turns the raise into a failed result).
+        if step == 5 and self.ws is not None:
+            try:
+                require_step5_diagnostics_declared(self.ws)
+                why = step5_argv_problem(argv)
+                if why:
+                    raise LoopRefusal("STEP5_DIAGNOSTICS_ARGV", why)
+            except LoopRefusal as e:
+                self.refusal = e
+                raise
+        return self.journal.intent("step", step, argv)
+
+    def started(self, key, pid):
+        self.journal.started(key, pid)
+
+    def ended(self, key, rc):
+        self.journal.ended(key, rc)
+
+    def launch_failed(self, key, err=""):
+        self.journal.launch_failed(key, err)
+
+
+def child_states(journal_path):
+    """{key: {kind, step, argv, state}} with state ended | launch_failed | alive | dead | unknown.
+    alive: /proc/<pid> with the recorded start time, or the recorded process group still has a
+    member. unknown: an intent with no started line (killed between the two)."""
+    out = {}
+    for o in read_jsonl(journal_path):
+        if o.get("schema") != SCHEMA_CHILD or not o.get("key"):
+            continue
+        k = o["key"]
+        e = out.setdefault(k, {"key": k, "state": "unknown"})
+        ev = o.get("event")
+        if ev == "intent":
+            e.update(kind=o.get("kind"), step=o.get("step"), argv=o.get("argv"))
+        elif ev == "started":
+            e.update(pid=o.get("pid"), pgid=o.get("pgid"), start=o.get("start"))
+            if e["state"] == "unknown":
+                e["state"] = "started"
+        elif ev == "ended":
+            e.update(state="ended", rc=o.get("rc"))
+        elif ev == "launch_failed":
+            e["state"] = "launch_failed"
+    for e in out.values():
+        if e["state"] != "started":
+            continue
+        alive = pid_alive(e.get("pid"), e.get("start"))
+        if not alive and isinstance(e.get("pgid"), int):
+            try:
+                os.killpg(e["pgid"], 0)
+                alive = True
+            except (ProcessLookupError, PermissionError, OSError):
+                alive = False
+        e["state"] = "alive" if alive else "dead"
+    return out
+
+
+_CHILD_SCRIPTS = ("trse_step0.py", "window_optimizer.py", "run_scorer_meta_optimizer.sh",
+                  "run_step3_full_scoring.sh", "adaptive_meta_optimizer.py",
+                  "meta_prediction_optimizer_anti_overfit.py", "prediction_generator.py",
+                  C13_SCRIPT)
+
+
+def _ancestors():
+    out, pid = set(), os.getpid()
+    for _ in range(64):
+        out.add(pid)
+        try:
+            raw = Path(f"/proc/{pid}/stat").read_text()
+            pid = int(raw[raw.rindex(")") + 2:].split()[1])
+        except (OSError, ValueError, IndexError):
+            break
+        if pid <= 1:
+            break
+    return out
+
+
+def scan_workspace_processes(ws):
+    """Backstop, not the proof (plan §3.7b): processes outside our own ancestry whose cwd is in the
+    workspace and whose command line names a step or Chapter 13 script."""
+    hits, mine = [], _ancestors()
+    for d in Path("/proc").iterdir():
+        if not d.name.isdigit() or int(d.name) in mine:
+            continue
+        try:
+            cwd = os.readlink(str(d / "cwd"))
+            cmd = (d / "cmdline").read_bytes().replace(b"\0", b" ").decode("utf-8", "replace")
+        except OSError:
+            continue
+        if _inside(cwd, ws.root) and any(s in cmd for s in _CHILD_SCRIPTS):
+            hits.append({"pid": int(d.name), "cmd": cmd[:200]})
+    return hits
+
+
+def assert_no_live_children(ws, cycle_dir):
+    """Refuse (and change no record) while any recorded child is alive or unknown."""
+    if cycle_dir is None:
+        return
+    states = child_states(os.path.join(cycle_dir, "children.jsonl"))
+    alive = [e for e in states.values() if e["state"] == "alive"]
+    unknown = [e for e in states.values() if e["state"] == "unknown"]
+    if alive or unknown:
+        code = "CHILD_STILL_RUNNING" if alive else "CHILD_UNKNOWN"
+        _refusal_line(cycle_dir, code, [{k: e.get(k) for k in ("key", "kind", "step", "pid",
+                                                               "state")}
+                                        for e in alive + unknown])
+        raise LoopRefusal(code, f"{len(alive)} alive, {len(unknown)} unknown in "
+                                f"{cycle_dir}/children.jsonl; nothing is killed, operator decides")
+    stray = scan_workspace_processes(ws)
+    if stray:
+        _refusal_line(cycle_dir, "CHILD_UNKNOWN", stray)
+        raise LoopRefusal("CHILD_UNKNOWN", f"processes in the workspace not in the journal: {stray}")
+
+
+def _refusal_line(cycle_dir, code, detail):
+    try:
+        append_jsonl(os.path.join(cycle_dir, "refusals.jsonl"),
+                     {"code": code, "detail": detail, "pid": os.getpid(), "time_utc": utc_now()})
+    except OSError:
+        pass
+
+
+# --------------------------------------------------------------------------- seal_k ----
+def effective_step6_pool_size(config_path):
+    """The pool_size Step 6 checks --seal-k against: PredictionConfig.from_json(--config), else
+    PredictionConfig() (prediction_generator.py main, the same try/except). WATCHER's manifest
+    'pool_size' reaches Step 6 as --k (args_map 'k': 'pool_size'), not as --pool-size."""
+    import prediction_generator as PG
+    try:
+        return int(PG.PredictionConfig.from_json(config_path).pool_size)
+    except Exception:  # noqa: BLE001 — the same fallback Step 6 applies
+        return int(PG.PredictionConfig().pool_size)
+
+
+def validate_seal_k(seal_k, primary_k, pool_size):
+    """Step 6's own rule (pg:1473-1478), applied before any call: ints, each once, in
+    [1, pool_size]; and primary_k in seal_k. Returns the list; raises LoopRefusal."""
+    if not isinstance(seal_k, (list, tuple)) or not seal_k:
+        raise LoopRefusal("SEAL_K_INVALID", f"seal_k {seal_k!r} is not a non-empty list")
+    for k in list(seal_k) + [primary_k]:
+        if isinstance(k, bool) or not isinstance(k, int):
+            raise LoopRefusal("SEAL_K_INVALID", f"{k!r} is not an int")
+    if len(set(seal_k)) != len(seal_k):
+        raise LoopRefusal("SEAL_K_INVALID", f"seal_k {list(seal_k)} repeats a k")
+    bad = [k for k in seal_k if k < 1 or k > pool_size]
+    if bad:
+        raise LoopRefusal("SEAL_K_INVALID", f"seal_k {bad} outside [1, pool_size={pool_size}]")
+    if primary_k not in seal_k:
+        raise LoopRefusal("SEAL_K_INVALID", f"primary_k {primary_k} is not in seal_k {list(seal_k)}")
+    return [int(k) for k in seal_k]
+
+
+def argv_seal_k(argv):
+    """The ints after --seal-k in a logged argv, up to the next flag; None if absent."""
+    if "--seal-k" not in argv:
+        return None
+    out = []
+    for tok in argv[argv.index("--seal-k") + 1:]:
+        if tok.startswith("--"):
+            break
+        out.append(tok)
+    return out
+
+
+# --------------------------------------------------------------------------- seal class ----
+def _ledger_stats(path):
+    p = Path(path)
+    if not p.is_file():
+        return {"exists": False, "bytes": 0, "lines": 0, "ends_newline": True}
+    raw = p.read_bytes()
+    return {"exists": True, "bytes": len(raw), "lines": raw.count(b"\n"),
+            "ends_newline": raw.endswith(b"\n") or not raw,
+            "prefix_sha256": sha256_bytes(raw)}
+
+
+def write_pre_seal_boundary(cycle_dir, ws):
+    """Before Step 6 is dispatched: the ledger's size, line count and digest (R3 Finding 2). Bytes
+    after it that are not this cycle's receipt-backed records are unexplained."""
+    b = {"ledger": _ledger_stats(ws.ledger), "receipts": _ledger_stats(ws.receipts),
+         "time_utc": utc_now()}
+    write_json_atomic(os.path.join(cycle_dir, "pre_seal.json"), b)
+    return b
+
+
+def seal_class(ws, ctx, boundary):
+    """Classify this cycle's seal from receipt-backed records (plan §3.7c; R3 Finding 2).
+    Matching line: a pool record for the cycle's target, the pinned dataset sha and version, and an
+    arm in seal_k. SEALED: every arm exactly one matching line with a receipt. UNSEALED: no matching
+    line and nothing unexplained after the pre-seal boundary (and no open tail at all when Step 6
+    was never dispatched). PARTIAL_SEAL: anything else (a line without receipt, some arms only, two
+    lines for one arm, an open tail, a torn or malformed line after the boundary, a changed prefix).
+    FOREIGN_SEAL: a record for this target after the boundary carrying another dataset identity."""
+    import pool_contract as PC
+    entries = PC.read_ledger(ws.ledger)
+    rc = PC.read_receipts(ws.receipts)
+    arms = [f"step6_k{k}" for k in ctx["seal_k"]]
+    tgt = ctx["target_draw"]
+    ds = ctx["dataset"]
+    per_arm = {a: [] for a in arms}
+    unexplained, foreign = [], []
+    after = boundary["ledger"]["lines"] if boundary else None
+    if boundary:
+        raw = Path(ws.ledger).read_bytes() if Path(ws.ledger).is_file() else b""
+        if len(raw) < boundary["ledger"]["bytes"] or (
+                boundary["ledger"].get("prefix_sha256")
+                and sha256_bytes(raw[:boundary["ledger"]["bytes"]])
+                != boundary["ledger"]["prefix_sha256"]):
+            unexplained.append({"reason": "ledger prefix changed after the pre-seal boundary"})
+    for lineno, lsha, obj, err in entries:
+        if err is not None:
+            if err == PC.OPEN_TAIL or (after is not None and lineno > after):
+                unexplained.append({"ledger_line": lineno, "error": err})
+            continue
+        t = obj.get("target") if isinstance(obj.get("target"), dict) else {}
+        same_target = (t.get("date"), t.get("session")) == (tgt["date"], tgt["session"])
+        same_ds = (obj.get("dataset_sha256") == ds["sha256"]
+                   and obj.get("dataset_version_id") == ds["version_id"])
+        if same_target and same_ds and obj.get("arm_id") in per_arm:
+            per_arm[obj["arm_id"]].append({
+                "ledger_line": lineno, "line_sha256": lsha,
+                "record_sha256": obj.get("record_sha256"),
+                "receipt": (lineno, lsha) in rc, "abstain": bool(obj.get("abstain")),
+                "w2_input": obj.get("w2_input"), "dataset_version_id": obj.get("dataset_version_id"),
+                "dataset_sha256": obj.get("dataset_sha256"), "arm_id": obj["arm_id"]})
+        elif after is not None and lineno > after:
+            if same_target and not same_ds:
+                foreign.append({"ledger_line": lineno, "arm_id": obj.get("arm_id"),
+                                "dataset_sha256": obj.get("dataset_sha256"),
+                                "dataset_version_id": obj.get("dataset_version_id")})
+            else:
+                unexplained.append({"ledger_line": lineno, "error": "not this cycle's record"})
+    lines = {a: v for a, v in per_arm.items()}
+    out = {"arms": lines, "unexplained": unexplained, "foreign": foreign,
+           "boundary": bool(boundary)}
+    if foreign:
+        out["class"] = FOREIGN_SEAL
+        return out
+    n_lines = sum(len(v) for v in per_arm.values())
+    if n_lines == 0 and not unexplained:
+        out["class"] = UNSEALED
+        return out
+    whole = (not unexplained and all(len(v) == 1 and v[0]["receipt"] for v in per_arm.values()))
+    if not whole:
+        out["class"] = PARTIAL_SEAL
+        return out
+    out["class"] = SEALED_ABSTAINED if all(v[0]["abstain"] for v in per_arm.values()) else SEALED
+    return out
+
+
+def seal_refs(sc):
+    """{arm: {kind, ledger_line, line_sha256, record_sha256, dataset_version_id}} of a SEALED*."""
+    return {a: {"kind": "abstain" if v[0]["abstain"] else "record",
+                "ledger_line": v[0]["ledger_line"], "line_sha256": v[0]["line_sha256"],
+                "record_sha256": v[0]["record_sha256"],
+                "dataset_version_id": v[0]["dataset_version_id"]}
+            for a, v in sc["arms"].items()}
+
+
+# --------------------------------------------------------------------------- checkpoint ----
+MODEL_FILES = ("best_model.cbm", "best_model.pt", "best_model.pth", "best_model.txt",
+               "best_model.json")
+
+
+def load_checkpoint(ws):
+    """Read and verify loop_runs/training_checkpoint.json (plan §3.9). Refused when missing or when
+    any file, digest, row count or the sidecar's training_input does not match."""
+    ck, err = read_json(ws.checkpoint_path)
+    if ck is None:
+        raise LoopRefusal("NO_TRAINING_CHECKPOINT", f"{ws.checkpoint_path} is {err}")
+    try:
+        if ck.get("schema") != SCHEMA_CHECKPOINT:
+            raise ValueError(f"schema is not {SCHEMA_CHECKPOINT}")
+        sc, sd = ck["scored"], ck["sidecar"]
+        for name, ent in (("scored", sc), ("sidecar", sd)):
+            if not os.path.isfile(ent["path"]) or sha256_file(ent["path"]) != ent["sha256"]:
+                raise ValueError(f"{name} file {ent['path']} is missing or its sha256 changed")
+        if os.path.basename(sd["path"]) != "best_model.meta.json":
+            raise ValueError("sidecar must be <models_dir>/best_model.meta.json")
+        m = ck.get("model")
+        if m and (not os.path.isfile(m["path"]) or sha256_file(m["path"]) != m["sha256"]):
+            raise ValueError(f"model file {m['path']} is missing or its sha256 changed")
+        rows = json.loads(Path(sc["path"]).read_text())
+        if not isinstance(rows, list) or len(rows) != sc["rows"]:
+            raise ValueError(f"scored file holds {len(rows) if isinstance(rows, list) else '?'} "
+                             f"rows, checkpoint says {sc['rows']}")
+        side = json.loads(Path(sd["path"]).read_text())
+        ti = (side.get("data_context") or {}).get("training_input") or {}
+        if ti.get("file_sha256") != sc["sha256"] or ti.get("rows") != sc["rows"]:
+            raise ValueError("sidecar data_context.training_input does not name the scored file")
+    except (KeyError, TypeError, ValueError, OSError) as e:
+        raise LoopRefusal("CHECKPOINT_MISMATCH", f"{ws.checkpoint_path}: {e}")
+    ck["checkpoint_sha256"] = sha256_file(ws.checkpoint_path)
+    return ck
+
+
+def checkpoint_from_step5(ws, cycle_id, scored_path, models_dir):
+    """After a successful Step 5 in an approved run: the new checkpoint from the sidecar."""
+    sd = os.path.join(models_dir, "best_model.meta.json")
+    side = json.loads(Path(sd).read_text())
+    ti = (side.get("data_context") or {}).get("training_input") or {}
+    rows = json.loads(Path(scored_path).read_text())
+    model = next((os.path.join(models_dir, f) for f in MODEL_FILES
+                  if os.path.isfile(os.path.join(models_dir, f))), None)
+    ck = {"schema": SCHEMA_CHECKPOINT, "origin": f"step5:{cycle_id}", "cycle_id": cycle_id,
+          "scored": {"path": _real(scored_path), "sha256": sha256_file(scored_path),
+                     "rows": len(rows)},
+          "sidecar": {"path": _real(sd), "sha256": sha256_file(sd)},
+          "model": ({"path": _real(model), "sha256": sha256_file(model)} if model else None),
+          "time_utc": utc_now()}
+    if ti.get("file_sha256") != ck["scored"]["sha256"] or ti.get("rows") != ck["scored"]["rows"]:
+        raise LoopRefusal("CHECKPOINT_MISMATCH", "Step 5 sidecar training_input does not name "
+                                                 f"{scored_path}")
+    write_json_atomic(ws.checkpoint_path, ck)
+    return ck
+
+
+# --------------------------------------------------------------------------- Chapter 13 ----
+def c13_interface(ws, c13_cmd):
+    """Probe the landed Chapter 13 parser (CLAUDE.md rule 7) for the lane G flags."""
+    try:
+        p = subprocess.run(list(c13_cmd) + ["--help"], cwd=ws.root, capture_output=True,
+                           text=True, timeout=300, stdin=subprocess.DEVNULL)
+        txt = p.stdout + p.stderr
+    except (OSError, subprocess.TimeoutExpired) as e:
+        raise LoopRefusal("C13_INTERFACE_UNREADABLE", f"{type(e).__name__}: {e}")
+    return {"result_json": C13_FLAG_RESULT in txt and C13_FLAG_RESULT_ID in txt,
+            "audit_only": C13_FLAG_REQUESTS in txt and C13_FLAG_AUDIT_PATH in txt}
+
+
+def grade_argv(ctx, cycle_dir, c13_cmd):
+    a = list(c13_cmd) + [
+        "--once", "--json", "--no-llm", "--pool-source", "sealed",
+        "--dataset-pointer", ctx["snapshot_pointer"]["path"],
+        "--sealed-arm", ctx["primary_arm"],
+        "--sealed-ledger", ctx["stream"]["sealed_ledger"],
+        "--pool-grades", ctx["stream"]["pool_grades"],
+        "--outcome-known-log", ctx["stream"]["outcome_known_log"],
+        C13_FLAG_RESULT, os.path.join(cycle_dir, "c13_result.json"),
+        C13_FLAG_RESULT_ID, ctx["cycle_id"]]
+    if ctx["c13_interface"]["audit_only"]:
+        a += [C13_FLAG_REQUESTS, "audit_only",
+              C13_FLAG_AUDIT_PATH, os.path.join(cycle_dir, "c13_request_audit_only.json")]
+    return a
+
+
+def find_durable_grade(ctx, grades_path):
+    """A grade line already durable for this cycle's grade call (R3 Q1). kind record/abstain:
+    matched by the expected ledger line and record sha256; kind none: by the pinned grading
+    version and sha, the due target (graded draw) and the primary arm."""
+    import pool_contract as PC
+    exp = ctx["expected_seal"]
+    ds = ctx["dataset"]
+    gd = ctx["graded_draw"]
+    hits = []
+    for g in PC._read_grades(grades_path):
+        if g.get("grading_version_id") != ds["version_id"] or \
+                g.get("grading_dataset_sha256") != ds["sha256"]:
+            continue
+        if exp["kind"] in ("record", "abstain"):
+            if g.get("ledger_line") == exp["ledger_line"] and \
+                    g.get("record_sha256") == exp["record_sha256"]:
+                hits.append(g)
+        else:
+            t = g.get("target") or {}
+            if (t.get("date"), t.get("session")) == (gd["date"], gd["session"]) and \
+                    g.get("arm_id") == ctx["primary_arm"]:
+                hits.append(g)
+    return hits
+
+
+def c13_payload_sha256(obj):
+    """Lane G's payload digest (build_once_result): canonical JSON, default=str, UTF-8."""
+    return sha256_bytes(json.dumps({k: v for k, v in obj.items() if k != "payload_sha256"},
+                                   sort_keys=True, separators=(",", ":"),
+                                   default=str).encode("utf-8"))
+
+
+def check_grade(ctx, res, ws, workspace_pending=False):
+    """Pure check of Chapter 13's result against the pinned context (plan §3.3, R3 Q2). Returns
+    None when the cycle may go on, else (reason, detail). Every value compared is in the detail."""
+    if not isinstance(res, dict) or res.get("schema") != C13_RESULT_SCHEMA:
+        return "c13_result_malformed", {"schema": (res or {}).get("schema")
+                                        if isinstance(res, dict) else type(res).__name__}
+    if res.get("payload_sha256") != c13_payload_sha256(res):
+        return "c13_result_malformed", {"payload_sha256": res.get("payload_sha256")}
+    if res.get("loop_cycle_id") != ctx["cycle_id"]:
+        return "c13_result_binding", {"loop_cycle_id": res.get("loop_cycle_id"),
+                                      "cycle_id": ctx["cycle_id"]}
+    outcome = res.get("outcome")
+    sg = res.get("sealed")
+    gi = res.get("grading_identity") if isinstance(res.get("grading_identity"), dict) else {}
+    ds = ctx["dataset"]
+    if outcome == "error":
+        return "c13_error", {"outcome": outcome, "error": str(res.get("error"))[:300]}
+    if outcome not in C13_ALLOWED_OUTCOMES:
+        return "c13_outcome_not_allowed", {"outcome": outcome}
+    if not isinstance(sg, dict):
+        return "c13_result_malformed", {"sealed_grading": type(sg).__name__}
+    ident = {k: (gi.get(k), sg.get(k), want) for k, want in (
+        ("grading_version_id", ds["version_id"]), ("grading_dataset_sha256", ds["sha256"]),
+        ("due_target", ctx["graded_draw"]), ("primary_arm", ctx["primary_arm"]),
+        ("dataset_pointer", ctx["snapshot_pointer"]["path"]),
+        ("sealed_ledger", ctx["stream"]["sealed_ledger"]),
+        ("pool_grades", ctx["stream"]["pool_grades"]))}
+    ident["outcome_known_log"] = (gi.get("outcome_known_log"),
+                                  ((res.get("inputs") or {}).get("outcome_known_log")),
+                                  ctx["stream"]["outcome_known_log"])
+    bad = {k: v for k, v in ident.items() if not (v[0] == v[1] == v[2])}
+    if bad:
+        return "identity_mismatch", bad
+    dg = sg.get("due_grade")
+    exp = ctx["expected_seal"]
+    if exp["kind"] == "none":
+        # R3 Q2: exactly the expected absence (ERROR_MISSING, primary arm, no ledger line, written
+        # by this call) for the pinned identity and due target checked above; nothing else
+        ok = (isinstance(dg, dict) and dg.get("state") == "ERROR_MISSING"
+              and dg.get("arm_id") == ctx["primary_arm"] and dg.get("ledger_line") is None
+              and dg.get("newly_written") is True)
+        if not ok or outcome != "no_counted_grade":
+            return "grade_not_counted", {"expected": exp, "due_grade": dg, "outcome": outcome}
+    else:
+        if not isinstance(dg, dict):
+            return "grade_not_counted", {"expected": exp, "due_grade": dg, "outcome": outcome}
+        pairs = {"arm_id": (dg.get("arm_id"), ctx["primary_arm"]),
+                 "ledger_line": (dg.get("ledger_line"), exp["ledger_line"]),
+                 "record_sha256": (dg.get("record_sha256"), exp["record_sha256"])}
+        badp = {k: v for k, v in pairs.items() if v[0] != v[1]}
+        if badp:
+            return "identity_mismatch", {"selected": badp, "due_grade": dg}
+        import pool_contract as PC
+        cur = next((e for e in PC.read_ledger(ws.ledger) if e[0] == exp["ledger_line"]), None)
+        if cur is None or cur[1] != exp["line_sha256"]:
+            return "identity_mismatch", {"ledger_line": exp["ledger_line"],
+                                         "line_sha256": (cur[1] if cur else None,
+                                                         exp["line_sha256"])}
+        if dg.get("newly_written") is not True:
+            return "grade_not_counted", {"due_grade": dg, "why": "not written by this call"}
+        if exp["kind"] == "abstain":
+            if dg.get("state") != "ABSTAINED" or outcome != "no_counted_grade":
+                return "grade_not_counted", {"due_grade": dg, "outcome": outcome}
+        elif dg.get("state") not in ("GRADED_HIT", "GRADED_MISS") or \
+                sg.get("counted_due_new") is not True:
+            return "grade_not_counted", {"due_grade": dg, "outcome": outcome}
+    if outcome in C13_REQUEST_OUTCOMES:
+        if not ctx["c13_interface"]["audit_only"]:
+            return "actionable_request_created", {"outcome": outcome}
+        ar = res.get("approval_request") or {}
+        if ar.get("status") != C13_AUDIT_STATUS or not ar.get("path") or \
+                read_json(ar["path"])[0] is None or \
+                (read_json(ar["path"])[0] or {}).get("status") != C13_AUDIT_STATUS:
+            return "audit_request_missing", {"outcome": outcome, "audit_request": ar}
+    if workspace_pending:
+        return "actionable_request_created", {"path": PENDING_APPROVAL_NAME}
+    return None
+
+
+def decide(ctx, res, fixture_req, result_sha256=None):
+    """Pure (plan §3.2 step 3; owner 2026-11-30): [6] every cycle; a bound replay fixture request
+    is the only route to a longer list, and it needs approval. Under BOOTSTRAP a Chapter 13
+    request is audit-only and never changes the list."""
+    steps, needs, origin = [6], False, "routine"
+    if fixture_req is not None:
+        steps, needs, origin = list(fixture_req["steps"]), True, "replay_fixture"
+    audit = None
+    if res.get("outcome") in C13_REQUEST_OUTCOMES:
+        audit = res.get("approval_request")
+    d = {"schema": SCHEMA_DECISION, "cycle_id": ctx["cycle_id"], "steps": steps,
+         "needs_approval": needs, "origin": origin,
+         "request_id": fixture_req.get("request_id") if fixture_req else None,
+         "c13_outcome": res.get("outcome"), "c13_result_sha256": result_sha256,
+         "audit_request_ref": audit, "context_sha256": ctx["context_sha256"]}
+    d["decision_sha256"] = sha256_obj(d)
+    return d
+
+
+def validate_steps(steps):
+    s = list(steps)
+    if not s or any(isinstance(x, bool) or x not in V1_ALLOWED_STEPS for x in s) or \
+            s != sorted(set(s)) or s[-1] != 6:
+        raise LoopRefusal("STEPS_NOT_ALLOWED_V1",
+                          f"{s}: v1 lists are increasing subsets of {list(V1_ALLOWED_STEPS)} ending "
+                          "in 6 (regime route waits for item 7)")
+    return s
+
+
+# --------------------------------------------------------------------------- fixture ----
+def load_fixture(path):
+    fx, err = read_json(path)
+    if fx is None or fx.get("schema") != SCHEMA_FIXTURE or not isinstance(fx.get("requests"),
+                                                                           list):
+        raise LoopRefusal("FIXTURE_INVALID", f"{path}: {err or 'schema'}")
+    for r in fx["requests"]:
+        validate_steps(r.get("steps") or [])
+        if not r.get("request_id") or not isinstance(r.get("graded_draw"), dict):
+            raise LoopRefusal("FIXTURE_INVALID", f"{path}: a request needs request_id, graded_draw")
+    return fx
+
+
+def fixture_request(pinned_fixture_path, graded_draw):
+    if not pinned_fixture_path:
+        return None
+    fx, _ = read_json(pinned_fixture_path)
+    for r in (fx or {}).get("requests", []):
+        g = r["graded_draw"]
+        if (g.get("date"), g.get("session")) == (graded_draw["date"], graded_draw["session"]):
+            # attack s26c B1: the pinned copy is re-read from the source every cycle, so its step
+            # list is checked here, on every use (a resume at decide comes through here too), not
+            # only by load_fixture at start. Raises STEPS_NOT_ALLOWED_V1.
+            validate_steps(r.get("steps") or [])
+            return r
+    return None
+
+
+# --------------------------------------------------------------------------- histories ----
+def derive_histories(cycle_dir, rows):
+    """--loop-histories pinned (plan §3.8): the pinned version's rows through D, split with Step 1's
+    own function, written in Step 1's shape (a list of draw values). Paths and digests only leave
+    this function; no value is printed."""
+    import window_optimizer as WO
+    draws = [r["draw"] for r in rows]
+    split = WO.step1_holdout_split_point(len(draws))
+    out = {"mode": "pinned", "split_index": split, "rows": len(draws),
+           "cutoff_key": {"date": rows[split - 1]["date"], "session": rows[split - 1]["session"]}
+           if split > 0 else None}
+    for name, part in (("train", draws[:split]), ("holdout", draws[split:])):
+        p = os.path.join(cycle_dir, f"{name}_history.json")
+        data = json.dumps(part, indent=2).encode("ascii")
+        write_bytes_atomic(p, data)
+        out[name] = {"path": p, "sha256": sha256_bytes(data), "rows": len(part)}
+    return out
+
+
+# --------------------------------------------------------------------------- the loop ----
+def _git_head(root):
+    try:
+        return subprocess.run(["git", "rev-parse", "HEAD"], cwd=root, capture_output=True,
+                              text=True, timeout=30).stdout.strip() or None
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+
+
+def _cycle_dirs(ws):
+    d = Path(ws.runs_dir)
+    if not d.is_dir():
+        return []
+    return sorted((p for p in d.iterdir() if p.is_dir() and p.name.startswith("cyc_")),
+                  key=lambda p: p.name)
+
+
+def _key(k):
+    return {"date": k[0], "session": k[1]}
+
+
+class LoopRunner:
+    """One process of --loop, --approve-loop or --reject-loop. Takes the claim first."""
+
+    def __init__(self, watcher, ws, *, primary_k=None, seal_k=None, histories="step1",
+                 fixture=None, c13_cmd=None, out=print, max_cycles=1, poll_seconds=0.0):
+        self.watcher = watcher
+        self.ws = ws
+        self.primary_k = primary_k
+        self.seal_k_arg = seal_k
+        self.histories = histories
+        self.fixture = fixture
+        self.c13_cmd = list(c13_cmd or [sys.executable, C13_SCRIPT])
+        self.out = out
+        self.max_cycles = max_cycles
+        self.poll_seconds = poll_seconds
+        self.claim = None
+        self.binding = None
+
+    # ----------------------------------------------------------- shared start ----
+    def start(self, role, watch_pointer_arg=None, ledger_dir_arg=None, runs_dir_arg=None):
+        """claim, then validate. Nothing is written before the claim; nothing but the claim file
+        before every refusal below."""
+        self.claim = WorkspaceClaim(self.ws).acquire(role)
+        try:
+            check_runs_dir(self.ws, runs_dir_arg)
+            require_execution_set(self.ws.marker)      # attack s26c N4: not only in load_workspace
+            require_step1_execution_set_declared(self.ws)   # attack s26e N-a, before any child
+            self.binding, self._binding_new = bind_stream(self.ws, watch_pointer_arg,
+                                                          ledger_dir_arg)
+        except BaseException:
+            self.claim.release()
+            raise
+        cfg = getattr(self.watcher, "config", None)
+        if cfg is not None:
+            cfg.progress_file = os.path.join(self.ws.runs_dir, "cluster_progress.json")
+        Path(self.ws.runs_dir).mkdir(exist_ok=True)
+
+    def _halted(self):
+        cfg = getattr(self.watcher, "config", None)
+        hf = getattr(cfg, "halt_file", None)
+        return bool(hf) and os.path.exists(hf)
+
+    def _freeze(self, ctx):
+        """Freeze this process on the cycle's snapshot (never the legacy alias, F37)."""
+        from miner import dataset_authority as DA
+        snap = ctx["snapshot_pointer"]
+        if sha256_file(snap["path"]) != snap["sha256"]:
+            raise LoopRefusal("SNAPSHOT_CHANGED", snap["path"])
+        DA.clear_frozen_dataset()
+        fr = DA.freeze_run_dataset(DA.resolve_pointer(snap["path"]), run_label=ctx["cycle_id"])
+        if fr.sha256 != ctx["dataset"]["sha256"] or fr.version_id != ctx["dataset"]["version_id"]:
+            raise LoopRefusal("SNAPSHOT_CHANGED", f"{fr.version_id} != {ctx['dataset']}")
+        return fr
+
+    def _pending_in_workspace(self):
+        p = os.path.join(self.ws.root, PENDING_APPROVAL_NAME)
+        o, err = read_json(p)
+        if o is not None and o.get("status") == "pending":
+            return p
+        return None
+
+    # ----------------------------------------------------------- reconcile ----
+    def latest(self):
+        ds = _cycle_dirs(self.ws)
+        return str(ds[-1]) if ds else None
+
+    def last_handing(self):
+        """(cycle record, blocked): the newest terminal record that hands something on, skipping
+        abandoned cycles. blocked = a newer terminal record hands nothing on (or is missing)."""
+        for d in reversed(_cycle_dirs(self.ws)):
+            cy, _ = read_json(d / "cycle.json")
+            if cy is None:
+                return None, True
+            if cy.get("state") == ABANDONED_BEFORE_GRADE:
+                continue
+            return (cy, False) if cy.get("state") in HANDING_STATES else (None, True)
+        return None, False
+
+    def reconcile(self, cdir):
+        """Apply the restart rule for the latest cycle (plan §3.7d, R3 Q1 precedence): terminal
+        cycle.json first, then approval-specific records, then pending, then generic decision rows,
+        then the grade boundary. Returns ('new', None) | ('resume', phase) | ('stop', code)."""
+        if cdir is None:
+            return "new", None
+        cy, cerr = read_json(os.path.join(cdir, "cycle.json"))
+        if cy is not None:
+            st = cy.get("state")
+            if st in HANDING_STATES or st == ABANDONED_BEFORE_GRADE:
+                return "new", None
+            raise LoopRefusal("LATEST_CYCLE_STOPPED",
+                              f"{os.path.basename(cdir)} STOPPED {cy.get('reason')}; operator decides")
+        if cerr != "missing":
+            raise LoopRefusal("CYCLE_RECORD_UNREADABLE", f"{cdir}/cycle.json {cerr}")
+        assert_no_live_children(self.ws, cdir)
+        ctx, err = read_json(os.path.join(cdir, "context.json"))
+        if ctx is None:
+            self._terminal(cdir, None, ABANDONED_BEFORE_GRADE, "no context")
+            return "new", None
+        ap, _ = read_json(os.path.join(cdir, "approval.json"))
+        if ap is not None:
+            return self._reconcile_approval(cdir, ctx, ap)
+        pend, perr = read_json(os.path.join(cdir, "pending.json"))
+        dec, _ = read_json(os.path.join(cdir, "decision.json"))
+        if pend is not None or perr not in ("missing",):
+            bad = self._pending_unbound(cdir, ctx, dec, pend)
+            if bad:
+                self._terminal(cdir, ctx, STOPPED, "binding_mismatch", detail=bad)
+                return "stop", "binding_mismatch"
+            raise LoopRefusal("WAITING_APPROVAL", f"{os.path.basename(cdir)} request "
+                                                  f"{pend.get('request_id')}")
+        if dec is not None:
+            if dec.get("needs_approval"):
+                return "resume", "pending"
+            return self._reconcile_seal(cdir, ctx, dec)
+        res, rerr = read_json(os.path.join(cdir, "c13_result.json"))
+        if res is not None:
+            return "resume", "decide"
+        if os.path.isfile(os.path.join(cdir, "grade_call.json")):
+            hits = find_durable_grade(ctx, self.ws.grades)
+            if hits:
+                self._terminal(cdir, ctx, STOPPED, "grade_without_decision",
+                               due_grade=[{k: g.get(k) for k in ("state", "reason", "arm_id",
+                                                                 "ledger_line", "record_sha256")}
+                                          for g in hits],
+                               audit_request_ref=self._audit_ref(cdir))
+                return "stop", "grade_without_decision"
+            return "resume", "grade"
+        self._terminal(cdir, ctx, ABANDONED_BEFORE_GRADE, "pinned only")
+        return "new", None
+
+    def _audit_ref(self, cdir):
+        p = os.path.join(cdir, "c13_request_audit_only.json")
+        return {"path": p, "sha256": sha256_file(p)} if os.path.isfile(p) else None
+
+    def _pending_unbound(self, cdir, ctx, dec, pend):
+        if pend is None:
+            return {"pending": "unreadable"}
+        want = {"cycle_id": ctx["cycle_id"], "context_sha256": ctx["context_sha256"],
+                "decision_sha256": (dec or {}).get("decision_sha256"),
+                "steps": (dec or {}).get("steps")}
+        bad = {k: (pend.get(k), v) for k, v in want.items() if pend.get(k) != v}
+        body = {k: v for k, v in pend.items() if k != "request_sha256"}
+        if pend.get("request_sha256") != sha256_obj(body):
+            bad["request_sha256"] = (pend.get("request_sha256"), sha256_obj(body))
+        bad.update(decision_unbound(ctx, dec, self.ws.marker))    # attack s26e R1: one check
+        return bad
+
+    def _decision_refused(self, cdir, ctx, dec):
+        """Attack s26e R1: before a saved decision becomes steps or a pending.json. Refused =
+        cycle STOPPED with the code as reason; no step, no pending.json. Returns 1 or None."""
+        bad = decision_unbound(ctx, dec, self.ws.marker)
+        if not bad:
+            return None
+        self._terminal(cdir, ctx, STOPPED, unbound_code(bad), detail=bad)
+        return 1
+
+    def _reconcile_seal(self, cdir, ctx, dec):
+        bnd, _ = read_json(os.path.join(cdir, "pre_seal.json"))
+        sc = seal_class(self.ws, ctx, bnd)
+        if sc["class"] == UNSEALED:
+            return "resume", "run"
+        if sc["class"] in (SEALED, SEALED_ABSTAINED):
+            st = COMPLETE_ABSTAINED_RECOVERED if sc["class"] == SEALED_ABSTAINED \
+                else COMPLETE_RECOVERED
+            self._complete(cdir, ctx, st, sc, dec)
+            return "new", None
+        self._terminal(cdir, ctx, STOPPED, "partial_seal" if sc["class"] == PARTIAL_SEAL
+                       else "readback_mismatch", seal=sc)
+        return "stop", "partial_seal"
+
+    def _reconcile_approval(self, cdir, ctx, ap):
+        st = ap.get("state")
+        bnd, _ = read_json(os.path.join(cdir, "pre_seal.json"))
+        dec, _ = read_json(os.path.join(cdir, "decision.json"))
+        if st == A_RUNNING:
+            if pid_alive(ap.get("pid"), ap.get("pid_start")):
+                raise LoopRefusal("APPROVAL_STILL_RUNNING", f"pid {ap.get('pid')}")
+            # children were checked by reconcile() before we got here
+            cd = self._cooldown_disposition(cdir, ctx, ap)
+            ap = dict(ap, state=A_INTERRUPTED, interrupted_from=A_RUNNING,
+                      interrupted_seen_utc=utc_now(), cooldown=cd)
+            write_json_atomic(os.path.join(cdir, "approval.json"), ap)
+            st = A_INTERRUPTED
+        sc = seal_class(self.ws, ctx, bnd)
+        cls = sc["class"]
+        if cls == FOREIGN_SEAL:
+            self._terminal(cdir, ctx, STOPPED, "readback_mismatch", seal=sc, approval=st)
+            return "stop", "readback_mismatch"
+        if cls == PARTIAL_SEAL:
+            self._terminal(cdir, ctx, STOPPED, "partial_seal", seal=sc, approval=st)
+            return "stop", "partial_seal"
+        sealed_state = COMPLETE_ABSTAINED_RECOVERED if cls == SEALED_ABSTAINED else COMPLETE_RECOVERED
+        if st == A_INTERRUPTED:
+            if cls == UNSEALED:
+                self._terminal(cdir, ctx, STOPPED, "interrupted", seal=sc, approval=st)
+                return "stop", "interrupted"
+            self._complete(cdir, ctx, sealed_state, sc, dec, approval=st)
+            return "new", None
+        if st == A_REJECTED:
+            if cls == UNSEALED:
+                return "resume", "run6_after_reject"
+            self._complete(cdir, ctx, sealed_state, sc, dec, approval=st)
+            return "new", None
+        if st == A_APPROVED_COMPLETE:
+            if cls == UNSEALED:
+                self._terminal(cdir, ctx, STOPPED, "approved_without_seal", seal=sc, approval=st)
+                return "stop", "approved_without_seal"
+            self._complete(cdir, ctx, COMPLETE_ABSTAINED if cls == SEALED_ABSTAINED else COMPLETE,
+                           sc, dec, approval=st)
+            return "new", None
+        if st == A_FAILED:
+            if cls == UNSEALED:
+                self._terminal(cdir, ctx, STOPPED, "step_failed", seal=sc, approval=st,
+                               failed=ap.get("failed"))
+                return "stop", "step_failed"
+            self._complete(cdir, ctx, sealed_state, sc, dec, approval=st)
+            return "new", None
+        if st == A_STALE:
+            self._terminal(cdir, ctx, APPROVAL_STALE, "pointer moved while waiting",
+                           hand_on={"kind": "none", "reason": f"approval_stale:{ctx['cycle_id']}"},
+                           approval=st)
+            return "new", None
+        raise LoopRefusal("APPROVAL_RECORD_UNKNOWN", f"state {st!r}")
+
+    def _cooldown_disposition(self, cdir, ctx, ap):
+        """INTERRUPTED with a retrain step that ended rc 0 and no cooldown write: write it now."""
+        if ap.get("cooldown_recorded"):
+            return "already_recorded"
+        done = [e for e in child_states(os.path.join(cdir, "children.jsonl")).values()
+                if e.get("kind") == "step" and e.get("step") in (3, 5) and e["state"] == "ended"
+                and e.get("rc") == 0]
+        if not any(e.get("step") == 5 for e in done):
+            return "not_due (no Step 5 ended rc 0)"
+        record_cooldown(self.ws, ctx["cycle_id"])
+        return "recorded_by_recovery"
+
+    # ----------------------------------------------------------- terminal ----
+    def _terminal(self, cdir, ctx, state, reason, **kw):
+        rec = {"schema": SCHEMA_CYCLE, "cycle_id": os.path.basename(cdir), "state": state,
+               "reason": reason, "labels": (ctx or {}).get("labels", [LABEL_DEV]),
+               "context_sha256": (ctx or {}).get("context_sha256"),
+               "graded_draw": (ctx or {}).get("graded_draw"),
+               "target_draw": (ctx or {}).get("target_draw"),
+               "hand_on": kw.pop("hand_on", None), "time_utc": utc_now(),
+               "watched_pointer_sha256": ((ctx or {}).get("watched_pointer") or {}).get("sha256"),
+               "dataset": ({k: ctx["dataset"][k] for k in ("version_id", "sha256", "lineage_id")}
+                           if ctx else None)}
+        gr, _ = read_json(os.path.join(cdir, "grade_check.json"))
+        if gr is not None:
+            rec["due_grade"] = gr.get("due_grade")
+        # [ITEM6 sync] N1 cycle link (plan §3.10, N08): only when --applied-record on built a recorder
+        _n1 = getattr(getattr(self, "watcher", None), "_n1_record", None)
+        if _n1 is not None:
+            rec["applied_record_refs"] = _n1.refs_for_cycle(rec["cycle_id"])
+            _n1err = [e for e in _n1.errors if e.get("cycle_id") == rec["cycle_id"]]
+            if _n1err:
+                rec["applied_record_error"] = _n1err
+        rec.update(kw)
+        write_json_atomic(os.path.join(cdir, "cycle.json"), rec)
+        self.out(f"[LOOP] {rec['cycle_id']} {state} {reason}")
+        return rec
+
+    def _complete(self, cdir, ctx, state, sc, dec, **kw):
+        refs = seal_refs(sc)
+        prim = refs[ctx["primary_arm"]]
+        hand = dict(prim, arm=ctx["primary_arm"], target=ctx["target_draw"])
+        return self._terminal(cdir, ctx, state, "sealed", seal_refs=refs, hand_on=hand,
+                              decision_sha256=(dec or {}).get("decision_sha256"),
+                              audit_request_ref=(dec or {}).get("audit_request_ref"), **kw)
+
+    # ----------------------------------------------------------- pin ----
+    def _new_cycle_dir(self):
+        ds = _cycle_dirs(self.ws)
+        seq = int(ds[-1].name.split("_")[1]) + 1 if ds else 1
+        name = f"cyc_{seq:05d}_{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%fZ')}"
+        d = os.path.join(self.ws.runs_dir, name)
+        os.makedirs(d)
+        fsync_dir(self.ws.runs_dir)
+        return d
+
+    def pin(self):
+        """Pin one context (plan §3.1, §3.4). Returns (cycle_dir, ctx) or ('wait', reason)."""
+        import pool_contract as PC
+        from miner import dataset_authority as DA
+        prev, blocked = self.last_handing()
+        if blocked:
+            raise LoopRefusal("NO_HANDING_CYCLE", "the newest terminal cycle hands nothing on")
+        raw = Path(self.ws.watch_pointer).read_bytes()
+        wsha = sha256_bytes(raw)
+        if prev is not None and prev.get("watched_pointer_sha256") == wsha:
+            return "wait", "pointer unchanged"
+        manifest = json.loads(raw.decode("utf-8"))
+        if prev is not None:
+            exp_pred = prev["dataset"]["sha256"]
+            if manifest.get("dataset_lineage_id") != prev["dataset"]["lineage_id"]:
+                why = "lineage_correction"
+            elif manifest.get("predecessor_sha256") != exp_pred:
+                why = "version_gap"
+            elif {k: (manifest.get("last_draw") or {}).get(k) for k in ("date", "session")} \
+                    != prev["target_draw"]:
+                why = "version_gap"
+            else:
+                why = None
+            if why:
+                cdir = self._new_cycle_dir()
+                self._terminal(cdir, None, STOPPED, why, seen={
+                    "previous": prev["dataset"], "pointer_version_id": manifest.get("version_id"),
+                    "pointer_lineage_id": manifest.get("dataset_lineage_id"),
+                    "pointer_predecessor_sha256": manifest.get("predecessor_sha256")})
+                return "stop", why
+        if self._pending_in_workspace():
+            raise LoopRefusal("ACTIONABLE_REQUEST_PENDING", self._pending_in_workspace())
+        cdir = self._new_cycle_dir()
+        cid = os.path.basename(cdir)
+        pubdir = os.path.dirname(self.ws.watch_pointer)
+        snap = os.path.join(pubdir, f"loop_snapshot_{cid}.json")
+        write_bytes_atomic(snap, raw)
+        DA.clear_frozen_dataset()
+        fr = DA.freeze_run_dataset(DA.resolve_pointer(snap), run_label=cid)
+        if not _inside(fr.path, self.ws.root):
+            raise LoopRefusal("STREAM_OUTSIDE_WORKSPACE", f"resolved version {fr.path}")
+        rows = PC.load_rows(fr.path)
+        gd = PC.latest_draw_key(rows)
+        tg = PC.next_draw_key(gd)
+        ck = load_checkpoint(self.ws)
+        pool_size, seal_k = self.pool_size, self.seal_k
+        exp = ({"kind": "none", "reason": "genesis"} if prev is None else dict(prev["hand_on"]))
+        if prev is not None and exp.get("kind") in ("record", "abstain") and \
+                exp.get("target") != _key(gd):
+            raise LoopRefusal("EXPECTED_SEAL_TARGET", f"{exp.get('target')} != graded {_key(gd)}")
+        fx = None
+        if self.fixture:
+            fxb = Path(self.fixture).read_bytes()
+            fpin = os.path.join(cdir, "fixture_pinned.json")
+            write_bytes_atomic(fpin, fxb)
+            fx = {"source": _real(self.fixture), "pinned_path": fpin, "sha256": sha256_bytes(fxb)}
+        hist = {"mode": "step1"}
+        labels = [LABEL_DEV]
+        if self.histories == "pinned":
+            hist = derive_histories(cdir, rows)
+        else:
+            labels.append(LABEL_DEMO)
+        stream = {k: self.binding[k] for k in ("stream_id", "watch_pointer", "ledger_dir",
+                                                 "sealed_ledger", "receipts", "pool_grades",
+                                                 "outcome_known_log")}
+        ctx = {"schema": SCHEMA_CONTEXT, "cycle_id": cid, "started_utc": utc_now(),
+               "repository_commit": _git_head(self.ws.root), "workspace": self.ws.root,
+               "stream": stream,
+               "watched_pointer": {"path": self.ws.watch_pointer, "sha256": wsha},
+               "snapshot_pointer": {"path": snap, "sha256": sha256_bytes(raw)},
+               "dataset": {"version_id": fr.version_id, "sha256": fr.sha256,
+                           "manifest_sha256": fr.manifest_sha256,
+                           "lineage_id": fr.dataset_lineage_id,
+                           "predecessor_sha256": fr.predecessor_sha256, "path": fr.path,
+                           "record_count": fr.record_count},
+               "graded_draw": _key(gd), "target_draw": _key(tg),
+               "primary_k": self.primary_k, "primary_arm": f"step6_k{self.primary_k}",
+               "seal_k": seal_k, "step6_pool_size": pool_size,
+               "expected_seal": exp, "histories": hist,
+               "training_checkpoint": ck, "fixture": fx,
+               "c13_interface": self.c13_iface, "labels": labels}
+        ctx["params"] = self._params(ctx)
+        ctx["context_sha256"] = _ctx_digest(ctx)
+        if self._binding_new:
+            write_json_atomic(os.path.join(self.ws.ledger_dir, BINDING_NAME), self.binding)
+            self._binding_new = False
+        write_json_atomic(os.path.join(cdir, "context.json"), ctx)
+        return cdir, ctx
+
+    def _step6_config_path(self):
+        man, _ = read_json(os.path.join(self.ws.root, "agent_manifests", "prediction.json"))
+        cfg = ((man or {}).get("default_params") or {}).get("config") \
+            or "reinforcement_engine_config.json"
+        return os.path.join(self.ws.root, cfg)
+
+    def _params(self, ctx):
+        ck = ctx["training_checkpoint"]
+        p = {"lottery_history": ctx["dataset"]["path"],
+             "seal_pool_ledger": ctx["stream"]["sealed_ledger"],
+             "target_date": ctx["target_draw"]["date"],
+             "target_session": ctx["target_draw"]["session"],
+             "seal_k": list(ctx["seal_k"]),
+             "survivor_source": "scored", "survivors_scored": ck["scored"]["path"],
+             "models_dir": os.path.dirname(ck["sidecar"]["path"]),
+             "diagnostics_level": LOOP_DIAGNOSTICS_LEVEL}
+        # [ITEM6 sync] Beta R3 Q4: the workspace's explicit local-only execution set (lane D marker,
+        # PROBE_OFFLINE_D W-3). WATCHER reads it as a Step 1 declared key when it freezes the set
+        # (agents/watcher_agent.py _ensure_execution_set); a step whose manifest does not declare it
+        # drops it from argv. Absent from the marker: nothing added.
+        esn = (self.ws.marker or {}).get("execution_set_nodes")
+        if esn:
+            p["execution_set_nodes"] = esn
+        h = ctx["histories"]
+        if h.get("mode") == "pinned":
+            p.update(train_history=h["train"]["path"], holdout_history=h["holdout"]["path"],
+                     lottery_data=h["train"]["path"])
+        return p
+
+    # ----------------------------------------------------------- phases ----
+    def grade(self, cdir, ctx):
+        argv = grade_argv(ctx, cdir, self.c13_cmd)
+        write_json_atomic(os.path.join(cdir, "grade_call.json"),
+                          {"argv": argv, "argv_sha256": sha256_obj(argv), "no_llm": True,
+                           "time_utc": utc_now()})
+        j = ChildJournal(os.path.join(cdir, "children.jsonl"))
+        key = j.intent("c13", "grade", argv)
+        log = open(os.path.join(cdir, "c13_stdout.log"), "ab")
+        try:
+            try:
+                p = subprocess.Popen(argv, cwd=self.ws.root, stdout=log, stderr=subprocess.STDOUT,
+                                     stdin=subprocess.DEVNULL, start_new_session=True,
+                                     close_fds=True)
+            except OSError as e:
+                j.launch_failed(key, type(e).__name__)
+                return "c13_launch_failed", {"error": type(e).__name__}
+            j.started(key, p.pid)
+            rc = p.wait()
+            j.ended(key, rc)
+        finally:
+            log.close()
+        if rc != 0:
+            return "c13_rc", {"rc": rc}
+        return None
+
+    def check_and_decide(self, cdir, ctx):
+        rp = os.path.join(cdir, "c13_result.json")
+        res, err = read_json(rp)
+        if res is None:
+            return self._terminal(cdir, ctx, STOPPED, "c13_result_malformed", error=err)
+        res_sha = sha256_file(rp)
+        bad = check_grade(ctx, res, self.ws, workspace_pending=bool(self._pending_in_workspace()))
+        sg = res.get("sealed") if isinstance(res.get("sealed"), dict) else {}
+        write_json_atomic(os.path.join(cdir, "grade_check.json"),
+                          {"ok": bad is None, "reason": bad[0] if bad else None,
+                           "detail": bad[1] if bad else None, "outcome": res.get("outcome"),
+                           "due_grade": sg.get("due_grade")})
+        if bad:
+            return self._terminal(cdir, ctx, STOPPED, bad[0], detail=bad[1])
+        fx = ctx.get("fixture")
+        try:
+            req = fixture_request(fx["pinned_path"] if fx else None, ctx["graded_draw"])
+        except LoopRefusal as e:
+            # attack s26c B1: a refused list stops the cycle; no decision, no pending.json, no step
+            return self._terminal(cdir, ctx, STOPPED, e.code, detail=e.detail)
+        if fx and sha256_file(fx["pinned_path"]) != fx["sha256"]:
+            return self._terminal(cdir, ctx, STOPPED, "fixture_changed")
+        dec = decide(ctx, res, req, res_sha)
+        write_json_atomic(os.path.join(cdir, "decision.json"), dec)
+        return None
+
+    def write_pending(self, cdir, ctx):
+        dec, _ = read_json(os.path.join(cdir, "decision.json"))
+        if self._decision_refused(cdir, ctx, dec):         # attack s26e R1 (resume 'pending')
+            return None
+        body = {"schema": SCHEMA_PENDING, "request_id": dec["request_id"],
+                "cycle_id": ctx["cycle_id"], "steps": dec["steps"],
+                "context_sha256": ctx["context_sha256"],
+                "decision_sha256": dec["decision_sha256"], "origin": "replay_fixture",
+                "created_utc": utc_now()}
+        body["request_sha256"] = sha256_obj(body)
+        write_json_atomic(os.path.join(cdir, "pending.json"), body)
+        self.out(f"[LOOP] {ctx['cycle_id']} WAITING_APPROVAL request {body['request_id']} "
+                 f"steps {body['steps']}")
+        return body
+
+    def run_steps(self, cdir, ctx, steps, approval=False):
+        """run_step(step, ctx.params, _loop=hook) for each step; force_steps covers the list (no
+        freshness skip, plan §3.3). Returns (ok, failed_step, rc); rc is Step 6's code when the list ran through."""
+        hook = StepHook(ChildJournal(os.path.join(cdir, "children.jsonl")), ws=self.ws)
+        cfg = self.watcher.config
+        _n1 = getattr(self.watcher, "_n1_record", None)   # [ITEM6 sync] N1 hooks, lane N interface
+        if _n1 is not None:
+            _n1.set_cycle(ctx["cycle_id"])
+            _n1.set_param_sources({k: "loop_context" for k in ctx["params"]})
+        cfg.force_steps = set(cfg.force_steps or set()) | set(steps)
+        self._freeze(ctx)
+        params = dict(ctx["params"])
+        rc6 = None
+        for step in steps:
+            if self._halted():
+                return False, step, "halt"
+            if step == 6:
+                st = _ledger_stats(self.ws.ledger)
+                if not st["ends_newline"]:
+                    # R3 Finding 2: an open tail nobody explains is classified before any seal
+                    return False, 6, "open_tail_before_seal"
+                write_pre_seal_boundary(cdir, self.ws)
+            try:
+                res = self.watcher.run_step(step, dict(params), _loop=hook)
+            except LoopRefusal:
+                if hook.refusal is None:
+                    raise
+            if hook.refusal is not None:                  # attack s26e N-c (i): no child started
+                return False, step, hook.refusal.code
+            rc = _result_rc(res)
+            if step == 6 and rc in (0, 3):
+                rc6 = rc
+                continue
+            if rc != 0:
+                return False, step, rc
+            if step == 5 and approval:
+                ck = checkpoint_from_step5(
+                    self.ws, ctx["cycle_id"],
+                    os.path.join(self.ws.root, "survivors_with_scores.json"),
+                    os.path.join(self.ws.root, "models", "reinforcement"))
+                params.update(survivors_scored=ck["scored"]["path"],
+                              models_dir=os.path.dirname(ck["sidecar"]["path"]))
+        return True, None, rc6
+
+    def readback(self, cdir, ctx, rc6=0):
+        """After Step 6: the seal class, the w2 input and the logged Step 6 argv (L17)."""
+        bnd, _ = read_json(os.path.join(cdir, "pre_seal.json"))
+        sc = seal_class(self.ws, ctx, bnd)
+        if sc["class"] not in (SEALED, SEALED_ABSTAINED):
+            return sc, ("partial_seal" if sc["class"] == PARTIAL_SEAL else
+                        "readback_mismatch" if sc["class"] == FOREIGN_SEAL else "step_failed")
+        if rc6 == 3 and sc["class"] != SEALED_ABSTAINED:
+            return sc, "step_failed"       # exit 3 is an abstention only with abstain records
+        st6 = [e for e in child_states(os.path.join(cdir, "children.jsonl")).values()
+               if e.get("kind") == "step" and e.get("step") == 6]
+        if not st6 or argv_seal_k(st6[-1].get("argv") or []) != [str(k) for k in ctx["seal_k"]]:
+            return sc, "seal_k_argv_mismatch"
+        ck, _ = read_json(self.ws.checkpoint_path)
+        for a, v in sc["arms"].items():
+            w2 = v[0].get("w2_input") or {}
+            tib = w2.get("training_input_binding") or {}
+            if tib.get("scored_file_sha256") != ck["scored"]["sha256"] or \
+                    w2.get("sidecar_sha256") != ck["sidecar"]["sha256"]:
+                return sc, "w2_input_mismatch"
+        return sc, None
+
+    # ----------------------------------------------------------- loop ----
+    def run(self, watch_pointer_arg=None, ledger_dir_arg=None, runs_dir_arg=None):
+        self.start("loop", watch_pointer_arg, ledger_dir_arg, runs_dir_arg)
+        try:
+            if self._pending_in_workspace():
+                raise LoopRefusal("ACTIONABLE_REQUEST_PENDING", self._pending_in_workspace())
+            require_step5_diagnostics_declared(self.ws)    # attack s26c N5, before any child
+            # L32: seal_k against Step 6's effective pool_size, before any cycle file or call
+            self.pool_size = effective_step6_pool_size(self._step6_config_path())
+            self.seal_k = validate_seal_k(self.seal_k_arg or [self.pool_size], self.primary_k,
+                                          self.pool_size)
+            load_checkpoint(self.ws)
+            # [ITEM6 sync] R3 Q1: refuse on a live child of an unfinished cycle before ANY Chapter 13
+            # process (the --help probe below included) starts; reconcile repeats the same check
+            _c0 = self.latest()
+            if _c0 is not None and not os.path.exists(os.path.join(_c0, "cycle.json")):
+                assert_no_live_children(self.ws, _c0)
+            self.c13_iface = c13_interface(self.ws, self.c13_cmd)
+            if not self.c13_iface["result_json"]:
+                raise LoopRefusal("C13_RESULT_INTERFACE_MISSING",
+                                  f"{C13_SCRIPT} has no {C13_FLAG_RESULT}/{C13_FLAG_RESULT_ID} "
+                                  "(lane G); the selected grade cannot be read")
+            if self.fixture:
+                load_fixture(self.fixture)
+            done = 0
+            while done < self.max_cycles:
+                if self._halted():
+                    self.out("[LOOP] halt")
+                    return 0
+                cdir = self.latest()
+                what, arg = self.reconcile(cdir)
+                if what == "stop":
+                    return 1
+                if what == "resume":
+                    ctx, _ = read_json(os.path.join(cdir, "context.json"))
+                    rc = self._advance(cdir, ctx, arg)
+                else:
+                    pinned = self.pin()
+                    if pinned[0] == "wait":
+                        if self.poll_seconds <= 0:
+                            self.out(f"[LOOP] WAIT {pinned[1]}")
+                            return 0
+                        time.sleep(self.poll_seconds)
+                        continue
+                    if pinned[0] == "stop":
+                        return 1
+                    rc = self._advance(pinned[0], pinned[1], "grade")
+                if rc is not None:
+                    return rc
+                done += 1
+            return 0
+        finally:
+            self.claim.release()
+
+    def _advance(self, cdir, ctx, phase):
+        """Drive one cycle from `phase`. None = the cycle completed; an int = stop the loop."""
+        if phase in ("grade", "decide", "run", "run6_after_reject"):
+            self._freeze(ctx)
+        if phase == "grade":
+            bad = self.grade(cdir, ctx)
+            if bad:
+                self._terminal(cdir, ctx, STOPPED, bad[0], detail=bad[1])
+                return 1
+            phase = "decide"
+        if phase == "decide":
+            if self.check_and_decide(cdir, ctx) is not None:
+                return 1
+            dec, _ = read_json(os.path.join(cdir, "decision.json"))
+            phase = "pending" if dec["needs_approval"] else "run"
+        if phase == "pending":
+            return 0 if self.write_pending(cdir, ctx) is not None else 1
+        dec, _ = read_json(os.path.join(cdir, "decision.json"))
+        if self._decision_refused(cdir, ctx, dec):         # attack s26e R1 (resume 'run', reject)
+            return 1
+        steps = [6] if phase == "run6_after_reject" else dec["steps"]
+        ok, fstep, frc = self.run_steps(cdir, ctx, steps)
+        if not ok:
+            self._terminal(cdir, ctx, STOPPED, "halt" if frc == "halt" else
+                           frc if frc in STEP_HOOK_REFUSALS else "step_failed",
+                           failed={"step": fstep, "rc": frc})
+            return 1
+        sc, why = self.readback(cdir, ctx, frc)
+        if why:
+            self._terminal(cdir, ctx, STOPPED, why, seal=sc)
+            return 1
+        ap, _ = read_json(os.path.join(cdir, "approval.json"))
+        self._complete(cdir, ctx, COMPLETE_ABSTAINED if sc["class"] == SEALED_ABSTAINED
+                       else COMPLETE, sc, dec, approval=(ap or {}).get("state"))
+        return None
+
+    # ----------------------------------------------------------- approval (test hook) ----
+    def _approval_preamble(self, role, cycle_id, request_id, runs_dir_arg):
+        self.start(role, None, None, runs_dir_arg)
+        cdir = os.path.join(self.ws.runs_dir, cycle_id)
+        if not os.path.isdir(cdir) or os.path.basename(cdir) != cycle_id:
+            raise LoopRefusal("NO_SUCH_CYCLE", cycle_id)
+        if self.latest() != cdir:
+            raise LoopRefusal("NOT_LATEST_CYCLE", cycle_id)
+        assert_no_live_children(self.ws, cdir)
+        ap, _ = read_json(os.path.join(cdir, "approval.json"))
+        cy, _ = read_json(os.path.join(cdir, "cycle.json"))
+        if ap is not None or cy is not None:
+            # reconcile the records first (R3 Q1: reconciliation before any refusal)
+            self.reconcile(cdir)
+            raise LoopRefusal("NOT_WAITING_APPROVAL", f"{cycle_id} approval "
+                                                      f"{(ap or {}).get('state')} cycle "
+                                                      f"{(cy or {}).get('state')}")
+        ctx, _ = read_json(os.path.join(cdir, "context.json"))
+        dec, _ = read_json(os.path.join(cdir, "decision.json"))
+        pend, perr = read_json(os.path.join(cdir, "pending.json"))
+        if ctx is None or dec is None or pend is None:
+            raise LoopRefusal("NOT_WAITING_APPROVAL", f"{cycle_id}: pending.json {perr}")
+        if _real(os.getcwd()) != ctx["workspace"]:
+            self._approval_refusal(cdir, "WORKSPACE_MISMATCH", {"cwd": _real(os.getcwd())})
+        bad = self._pending_unbound(cdir, ctx, dec, pend)
+        if pend.get("request_id") != request_id:
+            bad["request_id"] = (pend.get("request_id"), request_id)
+        if bad:
+            # attack s26e R1: STEPS_NOT_ALLOWED_V1 when only the list is wrong (as v3 approve gave)
+            self._approval_refusal(cdir, unbound_code(bad), bad)
+        return cdir, ctx, dec, pend
+
+    def _approval_refusal(self, cdir, code, detail):
+        try:
+            append_jsonl(os.path.join(cdir, "approval_refusals.jsonl"),
+                         {"code": code, "detail": detail, "time_utc": utc_now()})
+        except OSError:
+            pass
+        raise LoopRefusal(code, canonical(detail)[:400])
+
+    def approve(self, cycle_id, request_id, runs_dir_arg=None):
+        try:
+            cdir, ctx, dec, pend = self._approval_preamble("approve", cycle_id, request_id,
+                                                           runs_dir_arg)
+            # attack s26c B1 / s26e R1: the list run_steps will run was checked by the preamble
+            # (_pending_unbound -> decision_unbound, validate_steps on this use); a bound pair
+            # hand-edited to [1, 6] is refused STEPS_NOT_ALLOWED_V1 there, nothing written but the
+            # refusal line
+            try:
+                require_step5_diagnostics_declared(self.ws)    # attack s26c N5
+            except LoopRefusal as e:
+                self._approval_refusal(cdir, e.code, e.detail)
+            if sha256_file(self.ws.watch_pointer) != ctx["watched_pointer"]["sha256"]:
+                write_json_atomic(os.path.join(cdir, "approval.json"),
+                                  {"schema": SCHEMA_APPROVAL, "state": A_STALE,
+                                   "request_id": request_id, "time_utc": utc_now()})
+                self._reconcile_approval(cdir, ctx, {"state": A_STALE})
+                return 0
+            ap = {"schema": SCHEMA_APPROVAL, "state": A_RUNNING, "request_id": request_id,
+                  "request_sha256": pend["request_sha256"], "steps": dec["steps"],
+                  "pid": os.getpid(), "pid_start": proc_start_time(os.getpid()),
+                  "time_utc": utc_now()}
+            write_json_atomic(os.path.join(cdir, "approval.json"), ap)
+            ok, fstep, frc = self.run_steps(cdir, ctx, dec["steps"], approval=True)
+            if any(s in (3, 5) for s in dec["steps"]) and ok:
+                record_cooldown(self.ws, ctx["cycle_id"])
+                ap["cooldown_recorded"] = True
+            if not ok:
+                ap.update(state=A_FAILED, failed={"step": fstep, "rc": frc}, time_utc=utc_now())
+                write_json_atomic(os.path.join(cdir, "approval.json"), ap)
+                self._reconcile_approval(cdir, ctx, ap)
+                return 1
+            sc, why = self.readback(cdir, ctx, frc)
+            if why:
+                ap.update(state=A_FAILED, failed={"step": 6, "readback": why}, time_utc=utc_now())
+                write_json_atomic(os.path.join(cdir, "approval.json"), ap)
+                self._terminal(cdir, ctx, STOPPED, why, seal=sc, approval=A_FAILED)
+                return 1
+            ap.update(state=A_APPROVED_COMPLETE, time_utc=utc_now())
+            write_json_atomic(os.path.join(cdir, "approval.json"), ap)
+            self._reconcile_approval(cdir, ctx, ap)
+            return 0
+        finally:
+            if self.claim:
+                self.claim.release()
+
+    def reject(self, cycle_id, request_id, reason, runs_dir_arg=None):
+        try:
+            cdir, ctx, dec, pend = self._approval_preamble("reject", cycle_id, request_id,
+                                                           runs_dir_arg)
+            write_json_atomic(os.path.join(cdir, "approval.json"),
+                              {"schema": SCHEMA_APPROVAL, "state": A_REJECTED,
+                               "request_id": request_id, "reason": str(reason or "")[:500],
+                               "time_utc": utc_now()})
+            self.out(f"[LOOP] {cycle_id} REJECTED; the next --loop start seals [6] once")
+            return 0
+        finally:
+            if self.claim:
+                self.claim.release()
+
+
+def _ctx_digest(ctx):
+    return sha256_obj({k: v for k, v in ctx.items() if k != "context_sha256"})
+
+
+def _result_rc(res):
+    if not isinstance(res, dict):
+        return None
+    if res.get("skipped"):
+        return "skipped"
+    if res.get("success") is False:
+        return res.get("return_code", res.get("blocked_by") or "failed")
+    return 0
+
+
+def record_cooldown(ws, cycle_id):
+    """The retrain in the workspace cooldown state (c13t:106, :690-692): last_retrain_at now,
+    runs_since_retrain 0; the other fields kept."""
+    p = os.path.join(ws.root, COOLDOWN_NAME)
+    cur, _ = read_json(p)
+    cur = dict(cur or {})
+    cur.update(last_retrain_at=datetime.now(timezone.utc).isoformat(), runs_since_retrain=0)
+    write_json_atomic(p, cur)
+    return cur
+
+
+# --------------------------------------------------------------------------- CLI ----
+def add_arguments(parser):
+    """The --loop* / --approve-loop / --reject-loop flags, added to WATCHER's parser."""
+    g = parser.add_argument_group("[ITEM6] loop (replay workspace only)")
+    g.add_argument("--loop", action="store_true",
+                   help="[ITEM6] run the loop in the current loop workspace (replay)")
+    g.add_argument("--loop-max-cycles", type=int, default=1)
+    g.add_argument("--loop-poll-seconds", type=float, default=0.0,
+                   help="seconds between pointer reads while waiting; 0 = exit when no new draw")
+    g.add_argument("--loop-watch-pointer", default=None)
+    g.add_argument("--loop-runs-dir", default=None,
+                   help="must be <workspace>/loop_runs when given")
+    g.add_argument("--loop-primary-k", type=int, default=None)
+    g.add_argument("--loop-seal-k", type=int, nargs="+", default=None)
+    g.add_argument("--loop-ledger-dir", default=None)
+    g.add_argument("--loop-histories", choices=["step1", "pinned"], default="step1")
+    g.add_argument("--loop-replay-approval-fixture", default=None)
+    g.add_argument("--approve-loop", default=None, metavar="CYCLE_ID",
+                   help="[ITEM6] test hook / emergency override: run a bound fixture request")
+    g.add_argument("--reject-loop", default=None, metavar="CYCLE_ID")
+    g.add_argument("--request-id", default=None)
+    g.add_argument("--reason", default=None)
+
+
+def loop_mode_requested(args):
+    return bool(getattr(args, "loop", False) or getattr(args, "approve_loop", None)
+                or getattr(args, "reject_loop", None))
+
+
+def main_entry(watcher, args, *, c13_cmd=None, cwd=None):
+    """WATCHER's --loop / --approve-loop / --reject-loop. Exit 0 done or waiting, 1 a cycle
+    STOPPED, 2 refused."""
+    modes = [m for m in ("loop", "approve_loop", "reject_loop") if getattr(args, m, None)]
+    try:
+        if len(modes) != 1:
+            raise LoopRefusal("LOOP_MODE", f"exactly one of --loop/--approve-loop/--reject-loop: "
+                                           f"{modes}")
+        if getattr(args, "dry_run", False):
+            raise LoopRefusal("DRY_RUN", "--dry-run is not supported for the loop (it would "
+                                         "launch for real)")
+        ws = load_workspace(cwd)
+        if args.loop:
+            if args.loop_primary_k is None:
+                raise LoopRefusal("PRIMARY_K_REQUIRED", "--loop needs --loop-primary-k")
+            r = LoopRunner(watcher, ws, primary_k=args.loop_primary_k, seal_k=args.loop_seal_k,
+                           histories=args.loop_histories,
+                           fixture=args.loop_replay_approval_fixture, c13_cmd=c13_cmd,
+                           max_cycles=args.loop_max_cycles, poll_seconds=args.loop_poll_seconds)
+            return r.run(args.loop_watch_pointer, args.loop_ledger_dir, args.loop_runs_dir)
+        if not args.request_id:
+            raise LoopRefusal("REQUEST_ID_REQUIRED", "--request-id")
+        r = LoopRunner(watcher, ws, c13_cmd=c13_cmd)
+        if args.approve_loop:
+            return r.approve(args.approve_loop, args.request_id, args.loop_runs_dir)
+        return r.reject(args.reject_loop, args.request_id, args.reason, args.loop_runs_dir)
+    except LoopRefusal as e:
+        print(f"[LOOP] REFUSED {e.code}: {e.detail}", flush=True)
+        return 2

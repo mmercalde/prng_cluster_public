@@ -124,7 +124,8 @@
     "prng_type": "java_lcg",
     "mod": 1000,
     "batch_size": 100,
-    "output_file": "survivors_with_scores.json"
+    "output_file": "survivors_with_scores.json",
+    "step2_apply": null
   },
   "evaluation_params": {
     "confidence_formula": "bit_length",

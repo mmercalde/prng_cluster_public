@@ -1,0 +1,35 @@
+2026-11-30 22:28:48,227 - FullScoringWorker - INFO - Initialized SurvivorScorer with prng_type=java_lcg, mod=1000
+2026-11-30 22:28:48,228 - FullScoringWorker - INFO - GlobalStateTracker initialized: 14 global features
+2026-11-30 22:28:48,228 - FullScoringWorker - INFO - [BATCH-GPU] Starting batched feature extraction for 40 seeds...
+2026-11-30 22:28:48,228 - FullScoringWorker - INFO - [HOLDOUT] Computing holdout_hits for 40 seeds...
+2026-11-30 22:28:48,228 - FullScoringWorker - INFO - [HOLDOUT] Offset derived from train_history_len: 240
+2026-11-30 22:28:48,232 - FullScoringWorker - INFO - [HOLDOUT] Complete. Mean holdout_hits: 0.0008
+2026-11-30 22:28:48,232 - SurvivorScorer - INFO - [BATCH-GPU] Extracting 40 seeds × 53 features on cpu
+2026-11-30 22:28:48,476 - SurvivorScorer - INFO - [BATCH-GPU] Transferring results to CPU...
+2026-11-30 22:28:48,536 - SurvivorScorer - INFO - [BATCH-GPU] Complete: 40 seeds, 36 features each
+2026-11-30 22:28:48,624 - FullScoringWorker - INFO - [BATCH-GPU] Complete: 40 seeds in 0.4s (101 seeds/sec)
+2026-11-30 22:28:48,670 - models.wrappers.lightgbm_wrapper - INFO - LightGBM initialized with backend: cpu, device_id: 1
+2026-11-30 22:28:48,670 - models.wrappers.lightgbm_wrapper - INFO - Using LightGBM CPU backend
+2026-11-30 22:28:51,341 - models.wrappers.lightgbm_wrapper - INFO - LightGBM training complete: {'n_estimators': 30, 'best_iteration': 0, 'feature_count': 89, 'gpu_backend': 'cpu', 'device_id': 1, 'best_score': defaultdict(<class 'collections.OrderedDict'>, {'train': OrderedDict([('rmse', 0.014050575675181773)])})}
+2026-11-30 22:28:51,350 - models.wrappers.lightgbm_wrapper - INFO - LightGBM model saved to /home/michael/agent_lanes_20261130/s26d_item6fix/out/De/step6_fixture/fixture/models_lightgbm/best_model.txt
+2026-11-30 22:28:51,351 - models.wrappers.xgboost_wrapper - INFO - XGBoost initialized: use_gpu=False, device_id=0
+2026-11-30 22:28:51,351 - models.wrappers.xgboost_wrapper - INFO - Using XGBoost CPU (hist)
+2026-11-30 22:29:00,259 - models.wrappers.xgboost_wrapper - INFO - XGBoost training complete: {'n_estimators': 30, 'best_iteration': 30, 'feature_count': 89, 'use_gpu': False, 'device_id': 0}
+2026-11-30 22:29:00,275 - models.wrappers.xgboost_wrapper - INFO - XGBoost model saved to /home/michael/agent_lanes_20261130/s26d_item6fix/out/De/step6_fixture/fixture/models_xgboost/best_model.json
+[CAT-B] Input normalization applied: 89 features, scale range [0.0000, 2184.1580]
+[S121] Y normalization: mean=0.112782 std=0.017268 range=[-1.877, 1.878]
+[S96A] Full-batch mode: 0.0MB on GPU, no DataLoader (eliminates ~1 batch iters/epoch)
+[S121] Y normalization: mean=0.112782 std=0.017268 range=[-1.877, 1.878]
+[S96A] Full-batch mode: 0.0MB on GPU, no DataLoader (eliminates ~1 batch iters/epoch)
+{"gate": "E41", "status": "PASS", "s": 37.3, "expected_red_until": "lane A (--loop) + manifest key execution_set_nodes (lane E/owner)"}
+{"gate": "E42", "status": "PASS", "s": 11.0, "expected_red_until": "lanes A + G (audit flags) + E (Step 6 manifest keys)"}
+{"gate": "E42B", "status": "PASS", "s": 9.6, "expected_red_until": "lane A"}
+{"gate": "E25", "status": "PASS", "s": 19.9, "expected_red_until": "lanes A + G + E"}
+{"gate": "E43G", "status": "PASS", "s": 65.2, "expected_red_until": "lane A (grade child journal, \u00a73.7b extended)"}
+{"gate": "E44", "status": "PASS", "s": 6.5, "expected_red_until": "lane A (\u00a73.7a)"}
+{"gate": "E31", "status": "PASS", "s": 29.5, "expected_red_until": "lane A (\u00a73.7c open tail)"}
+{"gate": "E20A", "status": "PASS", "s": 1.8, "expected_red_until": "lane A"}
+{"gate": "E09", "status": "NOT_BUILT", "msg": "regime plumbing not built (['--regime-step0']); owner 2026-11-30: regime route waits for item 7", "expected_red_until": "NOT_BUILT until the regime route (item 7)"}
+{"gate": "E28", "status": "NOT_BUILT", "msg": "regime plumbing not built (['--regime-step0']); owner 2026-11-30: regime route waits for item 7", "expected_red_until": "NOT_BUILT until the regime route (item 7)"}
+SUMMARY 8/10 PASS; results /home/michael/agent_lanes_20261130/s26d_item6fix/out/De/results_test_loop_entry_replay.json
+rc=1

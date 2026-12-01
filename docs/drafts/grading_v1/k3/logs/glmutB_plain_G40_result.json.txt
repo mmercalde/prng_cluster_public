@@ -1,0 +1,15 @@
+{
+  "work": "/home/michael/agent_lanes_20261130/s23k_K3/out/glmutB/gl/plain_G40",
+  "mutant": null,
+  "mutant_hits": 0,
+  "results": [
+    {
+      "gate": "test_G40_step6_refusals",
+      "status": "FAIL",
+      "class": "CRASH",
+      "error": "FileExistsError: [Errno 17] File exists: '/home/michael/agent_lanes_20261130/s23k_K3/out/glmutB/gl/plain_G40/step6_fixture/fixture'",
+      "tb": "Traceback (most recent call last):\n  File \"/home/michael/agent_lanes_20261130/s23k_K3/lanes/gl2/tests/test_grading_link.py\", line 3415, in run_gate\n    res = fn()\n  File \"/home/michael/agent_lanes_20261130/s23k_K3/lanes/gl2/tests/test_grading_link.py\", line 2008, in test_G40_step6_refusals\n    d = s6_dir(\"g40\")\n  File \"/home/michael/agent_lanes_20261130/s23k_K3/lanes/gl2/tests/test_grading_link.py\", line 1568, in s6_dir\n    F = F6()\nFileExistsError: [Errno 17] File exists: '/home/michael/agent_lanes_20261130/s23k_K3/out/glmutB/gl/plain_G40/step6_fixture/fixture'\n",
+      "seconds": 3.18
+    }
+  ]
+}

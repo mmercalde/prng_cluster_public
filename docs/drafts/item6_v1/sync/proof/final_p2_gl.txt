@@ -1,0 +1,181 @@
+### 2026-12-01T02:55:20Z clone=/home/michael/agent_lanes_20261130/s24s_item6sync/p2 cmd=GRADING_SELFTEST_DIR=/home/michael/agent_lanes_20261130/s24s_item6sync/out/final/gl python3 -u tests/test_grading_link.py
+Mem:              21           3           0           0          17          16
+PASS test_G01_pending                            0.22s
+PASS test_G02_abstained                          0.02s
+PASS test_G03_hit_rule                           0.02s
+PASS test_G04_value_errors                       0.04s
+PASS test_G05_malformed                          0.04s
+PASS test_G06_stale_values                       0.02s
+PASS test_G07_stale_target_in_history            0.01s
+PASS test_G08_not_frozen                         0.03s
+PASS test_G09_index_shift                        0.03s
+PASS test_G10_zero_outcome                       0.02s
+PASS test_G11_chance_control                    15.25s
+PASS test_G12_parity_grader                      0.93s
+PASS test_G13_earliest_rule                      0.12s
+PASS test_G14_release_and_idempotence            0.06s
+PASS test_G15_missing_ledger                     0.03s
+PASS test_G16_consecutive_misses                 0.00s
+PASS test_G17_c13_legacy_unchanged               0.01s
+2026-11-30 18:55:38 [WARNING] Policies not found at watcher_policies.json, using defaults
+2026-11-30 18:55:38 [INFO] Chapter13TriggerManager initialized
+2026-11-30 18:55:38 [WARNING] Policies not found at watcher_policies.json, using defaults
+2026-11-30 18:55:38 [INFO] Chapter13AcceptanceEngine initialized
+2026-11-30 18:55:38 [INFO] Chapter13Orchestrator initialized
+2026-11-30 18:55:38 [INFO]   LLM: disabled
+2026-11-30 18:55:38 [INFO]   Policies: watcher_policies.json
+2026-11-30 18:55:38 [INFO] 
+============================================================
+2026-11-30 18:55:38 [INFO] CHAPTER 13 CYCLE â€” cycle_20261201_025538
+2026-11-30 18:55:38 [INFO] ============================================================
+2026-11-30 18:55:38 [INFO] 
+ðŸ“Š Step 1: Generating diagnostics...
+2026-11-30 18:55:38 [ERROR] Cycle error: 
+2026-11-30 18:55:38 [WARNING] Policies not found at watcher_policies.json, using defaults
+2026-11-30 18:55:38 [INFO] Chapter13TriggerManager initialized
+2026-11-30 18:55:38 [WARNING] Policies not found at watcher_policies.json, using defaults
+2026-11-30 18:55:38 [INFO] Chapter13AcceptanceEngine initialized
+2026-11-30 18:55:38 [INFO] Chapter13Orchestrator initialized
+2026-11-30 18:55:38 [INFO]   LLM: disabled
+2026-11-30 18:55:38 [INFO]   Policies: watcher_policies.json
+2026-11-30 18:55:38 [INFO] 
+============================================================
+2026-11-30 18:55:38 [INFO] CHAPTER 13 CYCLE â€” cycle_20261201_025538
+2026-11-30 18:55:38 [INFO] ============================================================
+2026-11-30 18:55:38 [INFO] 
+ðŸ“Š Step 1: Generating diagnostics...
+2026-11-30 18:55:38 [ERROR] Cycle error: 
+2026-11-30 18:55:38 [WARNING] Policies not found at watcher_policies.json, using defaults
+2026-11-30 18:55:38 [INFO] Chapter13TriggerManager initialized
+2026-11-30 18:55:38 [WARNING] Policies not found at watcher_policies.json, using defaults
+2026-11-30 18:55:38 [INFO] Chapter13AcceptanceEngine initialized
+2026-11-30 18:55:38 [INFO] Chapter13Orchestrator initialized
+2026-11-30 18:55:38 [INFO]   LLM: disabled
+2026-11-30 18:55:38 [INFO]   Policies: watcher_policies.json
+2026-11-30 18:55:38 [INFO] 
+============================================================
+2026-11-30 18:55:38 [INFO] CHAPTER 13 CYCLE â€” cycle_20261201_025538
+2026-11-30 18:55:38 [INFO] ============================================================
+2026-11-30 18:55:38 [INFO] 
+ðŸ“Š Step 1: Generating diagnostics...
+2026-11-30 18:55:38 [ERROR] Cycle error: 
+PASS test_G18_orchestrator_switch                0.48s
+2026-11-30 18:55:42 [INFO] Initialized SurvivorScorer with prng_type=java_lcg, mod=1000
+2026-11-30 18:55:42 [INFO] GlobalStateTracker initialized: 14 global features
+2026-11-30 18:55:42 [INFO] [BATCH-GPU] Starting batched feature extraction for 40 seeds...
+2026-11-30 18:55:42 [INFO] [HOLDOUT] Computing holdout_hits for 40 seeds...
+2026-11-30 18:55:42 [INFO] [HOLDOUT] Offset derived from train_history_len: 240
+2026-11-30 18:55:42 [INFO] [HOLDOUT] Complete. Mean holdout_hits: 0.0008
+2026-11-30 18:55:42 [INFO] [BATCH-GPU] Extracting 40 seeds × 53 features on cpu
+2026-11-30 18:55:42 [INFO] [BATCH-GPU] Transferring results to CPU...
+2026-11-30 18:55:42 [INFO] [BATCH-GPU] Complete: 40 seeds, 36 features each
+2026-11-30 18:55:42 [INFO] [BATCH-GPU] Complete: 40 seeds in 0.2s (189 seeds/sec)
+2026-11-30 18:55:42 [INFO] LightGBM initialized with backend: cpu, device_id: 1
+2026-11-30 18:55:42 [INFO] Using LightGBM CPU backend
+2026-11-30 18:55:43 [INFO] LightGBM training complete: {'n_estimators': 30, 'best_iteration': 0, 'feature_count': 89, 'gpu_backend': 'cpu', 'device_id': 1, 'best_score': defaultdict(<class 'collections.OrderedDict'>, {'train': OrderedDict([('rmse', 0.014050575675181773)])})}
+2026-11-30 18:55:43 [INFO] LightGBM model saved to /home/michael/agent_lanes_20261130/s24s_item6sync/out/final/gl/step6_fixture/fixture/models_lightgbm/best_model.txt
+2026-11-30 18:55:43 [INFO] XGBoost initialized: use_gpu=False, device_id=0
+2026-11-30 18:55:43 [INFO] Using XGBoost CPU (hist)
+2026-11-30 18:55:45 [INFO] XGBoost training complete: {'n_estimators': 30, 'best_iteration': 30, 'feature_count': 89, 'use_gpu': False, 'device_id': 0}
+2026-11-30 18:55:45 [INFO] XGBoost model saved to /home/michael/agent_lanes_20261130/s24s_item6sync/out/final/gl/step6_fixture/fixture/models_xgboost/best_model.json
+PASS test_G19_step6_default_unchanged           28.41s
+PASS test_G20_sealed_record                      4.96s
+PASS test_G21_refuse_target_in_history           6.76s
+PASS test_G22_append_only                        8.82s
+PASS test_G23_signal_gate_abstain                3.61s
+2026-11-30 18:56:36 [INFO] Loading model: lightgbm from /home/michael/agent_lanes_20261130/s24s_item6sync/out/final/gl/step6_fixture/fixture/models_lightgbm/best_model.txt
+2026-11-30 18:56:36 [INFO] LightGBM initialized with backend: gpu, device_id: 1
+2026-11-30 18:56:36 [INFO] LightGBM model loaded from /home/michael/agent_lanes_20261130/s24s_item6sync/out/final/gl/step6_fixture/fixture/models_lightgbm/best_model.txt
+2026-11-30 18:56:36 [INFO] Loaded lightgbm from /home/michael/agent_lanes_20261130/s24s_item6sync/out/final/gl/step6_fixture/fixture/models_lightgbm/best_model.txt
+PASS test_G24_parity_h6                          5.47s
+PASS test_G25_w2_scored_source                   7.85s
+2026-11-30 18:56:49 [INFO] Loading model: lightgbm from /home/michael/agent_lanes_20261130/s24s_item6sync/out/final/gl/step6_fixture/fixture/models_lightgbm/best_model.txt
+2026-11-30 18:56:49 [INFO] LightGBM initialized with backend: gpu, device_id: 1
+2026-11-30 18:56:49 [INFO] LightGBM model loaded from /home/michael/agent_lanes_20261130/s24s_item6sync/out/final/gl/step6_fixture/fixture/models_lightgbm/best_model.txt
+2026-11-30 18:56:49 [INFO] Loaded lightgbm from /home/michael/agent_lanes_20261130/s24s_item6sync/out/final/gl/step6_fixture/fixture/models_lightgbm/best_model.txt
+2026-11-30 18:56:50 [INFO] Loading model: lightgbm from /home/michael/agent_lanes_20261130/s24s_item6sync/out/final/gl/step6_fixture/fixture/models_lightgbm/best_model.txt
+2026-11-30 18:56:50 [INFO] LightGBM initialized with backend: gpu, device_id: 1
+2026-11-30 18:56:50 [INFO] LightGBM model loaded from /home/michael/agent_lanes_20261130/s24s_item6sync/out/final/gl/step6_fixture/fixture/models_lightgbm/best_model.txt
+2026-11-30 18:56:50 [INFO] Loaded lightgbm from /home/michael/agent_lanes_20261130/s24s_item6sync/out/final/gl/step6_fixture/fixture/models_lightgbm/best_model.txt
+PASS test_G26_w2_skip_rule                       5.78s
+2026-11-30 18:56:55 [INFO] Loading model: lightgbm from /home/michael/agent_lanes_20261130/s24s_item6sync/out/final/gl/step6_fixture/fixture/models_lightgbm/best_model.txt
+2026-11-30 18:56:55 [INFO] LightGBM initialized with backend: gpu, device_id: 1
+2026-11-30 18:56:55 [INFO] LightGBM model loaded from /home/michael/agent_lanes_20261130/s24s_item6sync/out/final/gl/step6_fixture/fixture/models_lightgbm/best_model.txt
+2026-11-30 18:56:55 [INFO] Loaded lightgbm from /home/michael/agent_lanes_20261130/s24s_item6sync/out/final/gl/step6_fixture/fixture/models_lightgbm/best_model.txt
+PASS test_G27_seal_k_list                        5.01s
+PASS test_G28_producer_not_found                 0.01s
+PASS test_G29_superseded_same_arm_only           0.04s
+PASS test_G30_grader_reads_sealed_records        0.64s
+PASS test_G31_pending_then_final                 0.13s
+PASS test_G32_malformed_line                     0.07s
+PASS test_G33_validation_fields                  0.14s
+PASS test_G34_target_row_without_value           0.06s
+PASS test_G35_b1_first_publication               0.03s
+PASS test_G36_b1_chapter13                       0.03s
+PASS test_G37_seal_unproven_retryable            0.06s
+PASS test_G38_b2_target_follows                  0.03s
+PASS test_G39_b2_chapter13                       0.04s
+PASS test_G40_step6_refusals                    13.31s
+PASS test_G41_b3_one_move_per_draw               0.05s
+PASS test_G42_dry_run_writes_nothing             0.44s
+PASS test_G43_b5_exact_reads_records             0.04s
+PASS test_G44_torn_grade_line                    0.03s
+PASS test_G45_malformed_ledger_line              0.02s
+PASS test_G46_unbound_survivor_skip              0.02s
+PASS test_G47_f1_delayed_append                  0.06s
+PASS test_G48_f1_known_before_release            0.01s
+PASS test_G49_f1_valid_seal_counts               0.07s
+PASS test_G50_f2_torn_seal_line                  0.18s
+2026-11-30 18:57:10 [INFO] 
+============================================================
+2026-11-30 18:57:10 [INFO] CHAPTER 13 CYCLE â€” cycle_20261201_025710
+2026-11-30 18:57:10 [INFO] ============================================================
+2026-11-30 18:57:10 [INFO] 
+ðŸ“Š Step 1: Generating diagnostics...
+2026-11-30 18:57:12 [INFO] [S140b] downstream write-back skipped (sealed cycle)
+2026-11-30 18:57:12 [INFO] Triggers not evaluated: no counted sealed grade this cycle (due state GRADED_HIT)
+PASS test_G51_f3_one_lock                        1.23s
+PASS test_G52_f4_primary_arm                     0.06s
+2026-11-30 18:57:12 [INFO] 
+============================================================
+2026-11-30 18:57:12 [INFO] CHAPTER 13 CYCLE â€” cycle_20261201_025712
+2026-11-30 18:57:12 [INFO] ============================================================
+2026-11-30 18:57:12 [INFO] 
+ðŸ“Š Step 1: Generating diagnostics...
+2026-11-30 18:57:12 [INFO] [S140b] downstream write-back skipped (sealed cycle)
+2026-11-30 18:57:12 [INFO] Triggers not evaluated: no counted sealed grade this cycle (due state ERROR_MISSING)
+2026-11-30 18:57:12 [INFO] 
+============================================================
+2026-11-30 18:57:12 [INFO] CHAPTER 13 CYCLE â€” cycle_20261201_025712
+2026-11-30 18:57:12 [INFO] ============================================================
+2026-11-30 18:57:12 [INFO] 
+ðŸ“Š Step 1: Generating diagnostics...
+2026-11-30 18:57:12 [INFO] [S140b] downstream write-back skipped (sealed cycle)
+2026-11-30 18:57:12 [INFO] Triggers not evaluated: no counted sealed grade this cycle (due state ABSTAINED)
+2026-11-30 18:57:12 [INFO] 
+============================================================
+2026-11-30 18:57:12 [INFO] CHAPTER 13 CYCLE â€” cycle_20261201_025712
+2026-11-30 18:57:12 [INFO] ============================================================
+2026-11-30 18:57:12 [INFO] 
+ðŸ“Š Step 1: Generating diagnostics...
+2026-11-30 18:57:12 [INFO] [S140b] downstream write-back skipped (sealed cycle)
+2026-11-30 18:57:12 [INFO] 
+ðŸ” Step 2: Evaluating triggers...
+2026-11-30 18:57:12 [INFO] âš ï¸ Trigger fired: hit_rate_collapse
+2026-11-30 18:57:12 [INFO] 
+ðŸ¤– Step 3: LLM analysis skipped (disabled)
+2026-11-30 18:57:12 [INFO] 
+âœ“ Step 4: Using trigger-based action (no LLM proposal)
+PASS test_G53_f5_orchestrator_consumers          0.06s
+PASS test_G54_f6_scored_identity                14.56s
+PASS test_G55_f7_config_only_scored             15.09s
+PASS test_G56_f8_miss_counter                    0.08s
+PASS test_G57_b1_whole_grade_tail                0.08s
+PASS test_G58_b2_scored_rows_bound_to_training_input   23.12s
+PASS test_G59_b2_step5_records_training_input   90.14s
+PASS test_G60_x1_cut_inside_torn_closer         31.53s
+PASS test_G61_default_sidecar_equals_main       17.55s
+PASS test_G62_default_sidecar_refuses_rescored   18.39s
+RESULT_JSON {"mutant": null, "hits": 0, "status": [["test_G01_pending", "PASS", ""], ["test_G02_abstained", "PASS", ""], ["test_G03_hit_rule", "PASS", ""], ["test_G04_value_errors", "PASS", ""], ["test_G05_malformed", "PASS", ""], ["test_G06_stale_values", "PASS", ""], ["test_G07_stale_target_in_history", "PASS", ""], ["test_G08_not_frozen", "PASS", ""], ["test_G09_index_shift", "PASS", ""], ["test_G10_zero_outcome", "PASS", ""], ["test_G11_chance_control", "PASS", ""], ["test_G12_parity_grader", "PASS", ""], ["test_G13_earliest_rule", "PASS", ""], ["test_G14_release_and_idempotence", "PASS", ""], ["test_G15_missing_ledger", "PASS", ""], ["test_G16_consecutive_misses", "PASS", ""], ["test_G17_c13_legacy_unchanged", "PASS", ""], ["test_G18_orchestrator_switch", "PASS", ""], ["test_G19_step6_default_unchanged", "PASS", ""], ["test_G20_sealed_record", "PASS", ""], ["test_G21_refuse_target_in_history", "PASS", ""], ["test_G22_append_only", "PASS", ""], ["test_G23_signal_gate_abstain", "PASS", ""], ["test_G24_parity_h6", "PASS", ""], ["test_G25_w2_scored_source", "PASS", ""], ["test_G26_w2_skip_rule", "PASS", ""], ["test_G27_seal_k_list", "PASS", ""], ["test_G28_producer_not_found", "PASS", ""], ["test_G29_superseded_same_arm_only", "PASS", ""], ["test_G30_grader_reads_sealed_records", "PASS", ""], ["test_G31_pending_then_final", "PASS", ""], ["test_G32_malformed_line", "PASS", ""], ["test_G33_validation_fields", "PASS", ""], ["test_G34_target_row_without_value", "PASS", ""], ["test_G35_b1_first_publication", "PASS", ""], ["test_G36_b1_chapter13", "PASS", ""], ["test_G37_seal_unproven_retryable", "PASS", ""], ["test_G38_b2_target_follows", "PASS", ""], ["test_G39_b2_chapter13", "PASS", ""], ["test_G40_step6_refusals", "PASS", ""], ["test_G41_b3_one_move_per_draw", "PASS", ""], ["test_G42_dry_run_writes_nothing", "PASS", ""], ["test_G43_b5_exact_reads_records", "PASS", ""], ["test_G44_torn_grade_line", "PASS", ""], ["test_G45_malformed_ledger_line", "PASS", ""], ["test_G46_unbound_survivor_skip", "PASS", ""], ["test_G47_f1_delayed_append", "PASS", ""], ["test_G48_f1_known_before_release", "PASS", ""], ["test_G49_f1_valid_seal_counts", "PASS", ""], ["test_G50_f2_torn_seal_line", "PASS", ""], ["test_G51_f3_one_lock", "PASS", ""], ["test_G52_f4_primary_arm", "PASS", ""], ["test_G53_f5_orchestrator_consumers", "PASS", ""], ["test_G54_f6_scored_identity", "PASS", ""], ["test_G55_f7_config_only_scored", "PASS", ""], ["test_G56_f8_miss_counter", "PASS", ""], ["test_G57_b1_whole_grade_tail", "PASS", ""], ["test_G58_b2_scored_rows_bound_to_training_input", "PASS", ""], ["test_G59_b2_step5_records_training_input", "PASS", ""], ["test_G60_x1_cut_inside_torn_closer", "PASS", ""], ["test_G61_default_sidecar_equals_main", "PASS", ""], ["test_G62_default_sidecar_refuses_rescored", "PASS", ""]]}
+62 passed, 0 failed; outputs /home/michael/agent_lanes_20261130/s24s_item6sync/out/final/gl
+### rc=0 secs=323

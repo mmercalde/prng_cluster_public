@@ -1,0 +1,15 @@
+{
+  "manifest": "agent_manifests/full_scoring.json",
+  "section": "default_params",
+  "add_keys_null": {
+    "step2_apply": null
+  },
+  "not_added": {
+    "step2_config": "plan v4 section 4 lists it, but run_step3_full_scoring.sh has no --step2-config option (its options: --survivors, --train-history, --holdout-history, --config, --chunk-size, --forward-survivors, --reverse-survivors, --dry-run, --step2-apply; run_step3_full_scoring.sh:102-141). The Step 2 config reaches Step 3 through the existing 'config' key. Adding step2_config would emit an unknown flag.",
+    "train_history, holdout_history": "already declared"
+  },
+  "cli_flags_reached": {
+    "step2_apply": "--step2-apply off|on (run_step3_full_scoring.sh:134)"
+  },
+  "why_null_is_byte_identical": "run_step skips None values; no caller passes step2_apply today"
+}

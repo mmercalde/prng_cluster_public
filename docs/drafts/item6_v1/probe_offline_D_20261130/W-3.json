@@ -1,0 +1,82 @@
+{
+ "leg": "W-3",
+ "clone": "/home/michael/agent_lanes_20261130/s23d_item6D/probe_offline/clones/W-3",
+ "frozen_sha256": "bba09211a2f359e2b03ef8aa3609f637b3bd791645919563c97a1b007ddf4c52",
+ "run_step": {
+  "success": true,
+  "return_code": 0,
+  "stdout": ""
+ },
+ "xset": {
+  "node_ids": [
+   "localhost"
+  ],
+  "remote": [],
+  "remote_execution": false,
+  "set_id": "149d2a7a1289"
+ },
+ "p05_provenance": [
+  {
+   "file": "watcher_step6.json",
+   "fleet_status": "PASS",
+   "nodes": [
+    [
+     "localhost",
+     "PASS"
+    ]
+   ]
+  }
+ ],
+ "dispatch": {
+  "argv": [
+   "--config",
+   "reinforcement_engine_config.json",
+   "--survivors-forward",
+   "forward_survivors.json",
+   "--survivors-reverse",
+   "reverse_survivors.json",
+   "--lottery-history",
+   "/home/michael/agent_lanes_20261130/s23d_item6D/probe_offline/clones/W-3/loop_pub/daily3-20000201T120000000000Z-bba09211a2f3.json",
+   "--k",
+   "20",
+   "--k",
+   "20",
+   "--models-dir",
+   "models/reinforcement"
+  ],
+  "cwd": "/home/michael/agent_lanes_20261130/s23d_item6D/probe_offline/clones/W-3"
+ },
+ "progress_calls": 2,
+ "elapsed_s": 0.1,
+ "popen": [
+  {
+   "ev": "popen",
+   "exe": "bash",
+   "argv": [
+    "bash",
+    "-lc",
+    "if [ ! -f /home/michael/agent_lanes_20261130/s23d_item6D/probe_offline/clones/W-3/loop_pub/daily3-20000201T120000000000Z-bba09211a2f3.json ]; then echo ABSENT; exit 0; fi; stat -c %s -- /home/michael/agent_lanes_20261130/s23d_item6D/probe_offline/clones/W-3/loop_pub/daily3-20000201T120000000000Z-bba09211a2f3.json; sha256sum -- /home/michael/agent_lanes_20261130/s23d_item6D/probe_offline/clones/W-3/loop_pub/daily3-20000201T120000000000Z-bba09211a2f3.json | cut -d' ' -f1"
+   ]
+  },
+  {
+   "ev": "popen",
+   "exe": "python3",
+   "argv": [
+    "python3",
+    "prediction_generator.py",
+    "--config",
+    "reinforcement_engine_config.json",
+    "--survivors-forward",
+    "forward_survivors.json",
+    "--survivors-reverse",
+    "reverse_survivors.json",
+    "--lottery-history",
+    "/home/michael/agent_lanes_20261130/s23d_item6D/probe_offline/clones/W-3/loop_pub/daily3-20000201T120000000000Z-bba09211a2f3.json",
+    "--k",
+    "20"
+   ]
+  }
+ ],
+ "connect": [],
+ "shim_calls": []
+}

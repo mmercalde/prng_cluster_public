@@ -1,0 +1,8 @@
+A|WL_SELFTEST_DIR=/home/michael/agent_lanes_20261130/s24s_item6sync/out/final/A python3 -u tests/test_watcher_loop_lane_a.py
+Dwiring|LOOP_TEST_DIR=/home/michael/agent_lanes_20261130/s24s_item6sync/out/final/Dwiring python3 -u tests/test_loop_wiring.py
+Dentry|LOOP_TEST_DIR=/home/michael/agent_lanes_20261130/s24s_item6sync/out/final/Dentry python3 -u tests/test_loop_entry_replay.py
+C|python3 -u tests/test_step0_switches_item6c.py
+step0|python3 -u tests/test_step0_trse_repair.py
+Amut|WL_SELFTEST_DIR=/home/michael/agent_lanes_20261130/s24s_item6sync/out/final/Amut python3 -u tests/test_watcher_loop_lane_a.py --mutants
+Dwiringmut|LOOP_TEST_DIR=/home/michael/agent_lanes_20261130/s24s_item6sync/out/final/Dwiringmut python3 -u tests/test_loop_wiring.py --mutants
+Dentrymut|LOOP_TEST_DIR=/home/michael/agent_lanes_20261130/s24s_item6sync/out/final/Dentrymut python3 -u tests/test_loop_entry_replay.py --mutants

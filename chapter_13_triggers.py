@@ -56,6 +56,62 @@ TRIGGER_HISTORY_FILE = "retrain_history.json"
 COOLDOWN_STATE_FILE = ".chapter13_cooldown_state.json"
 APPROVAL_REQUEST_FILE = "pending_approval.json"
 
+# [item 6 lane G, owner Q12 2026-11-30] How request_approval writes a request.
+#   actionable (default): today, unchanged: pending_approval.json in the cwd, status "pending".
+#   audit_only: a record-only file at the given absolute path, status "audit_only", written once
+#     (temp, fsync, no-clobber link, dir fsync). pending_approval.json is never opened, and the
+#     record carries no "steps_to_run" key, so no approval reader (this module's check_approval,
+#     the orchestrator's --approve, WATCHER's pending-file poll and --approve, which all act only
+#     on status "pending" at pending_approval.json) can act on it.
+APPROVAL_REQUEST_MODES = ("actionable", "audit_only")
+AUDIT_ONLY_STATUS = "audit_only"
+AUDIT_ONLY_SCHEMA = "tfm.c13.audit_only_request.v1"
+
+
+def check_audit_request_path(path: str) -> str:
+    """The audit-only path rule: absolute, its file name is not pending_approval.json, and it is
+    not a directory. Returns the path; raises ValueError naming the rule."""
+    if not isinstance(path, str) or not path:
+        raise ValueError("audit_only needs --audit-request-path (an absolute file path)")
+    if not os.path.isabs(path):
+        raise ValueError(f"--audit-request-path must be absolute: {path!r}")
+    if os.path.basename(path) == APPROVAL_REQUEST_FILE:
+        raise ValueError(f"--audit-request-path may not be named {APPROVAL_REQUEST_FILE} "
+                         "(an approval reader would read it)")
+    if os.path.isdir(path):
+        raise ValueError(f"--audit-request-path is a directory: {path!r}")
+    return path
+
+
+def write_json_once(path: str, obj: Dict[str, Any]) -> str:
+    """Write obj as JSON to path exactly once: temp file in the same directory, fsync, hard link
+    to the final name (fails if it exists: never overwrites), directory fsync, temp removed.
+    Returns the sha256 of the bytes written. Raises FileExistsError if path exists."""
+    import hashlib
+    data = (json.dumps(obj, indent=2, sort_keys=True, default=str) + "\n").encode("utf-8")
+    d = os.path.dirname(path)
+    os.makedirs(d, exist_ok=True)
+    tmp = os.path.join(d, f".{os.path.basename(path)}.{os.getpid()}.tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
+    try:
+        try:
+            os.write(fd, data)
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+        os.link(tmp, path)
+    finally:
+        try:
+            os.unlink(tmp)
+        except FileNotFoundError:
+            pass
+    dfd = os.open(d, os.O_RDONLY)
+    try:
+        os.fsync(dfd)
+    finally:
+        os.close(dfd)
+    return hashlib.sha256(data).hexdigest()
+
 
 class TriggerType(str, Enum):
     """Types of retrain triggers."""
@@ -151,12 +207,25 @@ class Chapter13TriggerManager:
         self,
         watcher_agent=None,  # Reference to WatcherAgent for pipeline execution
         policies_path: str = DEFAULT_POLICIES,
-        diagnostics_path: str = DEFAULT_DIAGNOSTICS
+        diagnostics_path: str = DEFAULT_DIAGNOSTICS,
+        approval_requests: str = "actionable",           # [item 6 G] default = today
+        audit_request_path: Optional[str] = None,        # [item 6 G] audit_only only
+        audit_context: Optional[Dict[str, Any]] = None,  # [item 6 G] e.g. the loop cycle id
     ):
+        if approval_requests not in APPROVAL_REQUEST_MODES:
+            raise ValueError(f"approval_requests={approval_requests!r} not in {APPROVAL_REQUEST_MODES}")
+        if approval_requests == "audit_only":
+            check_audit_request_path(audit_request_path)
+        elif audit_request_path is not None:
+            raise ValueError("--audit-request-path is only used with --approval-requests audit_only")
+        self.approval_requests = approval_requests
+        self.audit_request_path = audit_request_path
+        self.audit_context = dict(audit_context or {})
+        self.last_request: Optional[Dict[str, Any]] = None   # [item 6 G] this process's request
         self.watcher_agent = watcher_agent
         self.policies_path = policies_path
         self.diagnostics_path = diagnostics_path
-        
+
         self.policies = self._load_policies()
         self.cooldown = CooldownState.load()
         self.trigger_history: List[Dict[str, Any]] = self._load_trigger_history()
@@ -428,6 +497,9 @@ class Chapter13TriggerManager:
         Returns:
             Path to approval request file
         """
+        # [item 6 lane G, owner Q12] audit_only: a record, never a request a reader can act on
+        if getattr(self, "approval_requests", "actionable") == "audit_only":
+            return self._write_audit_only_request(evaluation)
         request = {
             "request_id": f"ch13_{datetime.now(timezone.utc).strftime('%Y%m%d_%H%M%S')}",
             "created_at": datetime.now(timezone.utc).isoformat(),
@@ -444,9 +516,38 @@ class Chapter13TriggerManager:
         
         logger.info(f"Approval request created: {APPROVAL_REQUEST_FILE}")
         self._display_approval_request(request)
-        
+        self.last_request = {"mode": "actionable", "path": os.path.abspath(APPROVAL_REQUEST_FILE),
+                             "request_id": request["request_id"], "status": request["status"]}
+
         return APPROVAL_REQUEST_FILE
-    
+
+    def _write_audit_only_request(self, evaluation: TriggerEvaluation) -> str:
+        """[item 6 lane G, owner Q12] Write the request as a record only, at creation. The record
+        keeps what would have been requested (steps_requested, action_requested) under names no
+        approval reader uses; status is "audit_only"; pending_approval.json is never opened."""
+        path = check_audit_request_path(self.audit_request_path)
+        now = datetime.now(timezone.utc)
+        record = {
+            "schema": AUDIT_ONLY_SCHEMA,
+            "request_id": f"ch13_{now.strftime('%Y%m%d_%H%M%S')}",
+            "created_at": now.isoformat(),
+            "status": AUDIT_ONLY_STATUS,
+            "record_only": True,
+            "record_only_reason": ("--approval-requests audit_only: Chapter 13 records the request; "
+                                   "nothing acts on it (owner Q12, 2026-11-30)"),
+            "evaluation": evaluation.to_dict(),
+            "diagnostics_file": self.diagnostics_path,
+            "action_requested": evaluation.action.value if evaluation.action else None,
+            "steps_requested": self._get_steps_for_action(evaluation.action),
+            "audit_context": getattr(self, "audit_context", {}),
+            "pid": os.getpid(),
+        }
+        sha = write_json_once(path, record)
+        self.last_request = {"mode": AUDIT_ONLY_STATUS, "path": path, "sha256": sha,
+                             "request_id": record["request_id"], "status": AUDIT_ONLY_STATUS}
+        logger.info(f"Audit-only request recorded (not actionable): {path}")
+        return path
+
     def _get_steps_for_action(self, action: Optional[TriggerAction]) -> List[int]:
         """Get pipeline steps for an action."""
         if action == TriggerAction.LEARNING_LOOP:

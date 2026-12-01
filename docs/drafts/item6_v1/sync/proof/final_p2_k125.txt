@@ -1,0 +1,191 @@
+### 2026-12-01T02:55:14Z clone=/home/michael/agent_lanes_20261130/s24s_item6sync/p2 cmd=OK_SELFTEST_DIR=/home/michael/agent_lanes_20261130/s24s_item6sync/out/final/k125 python3 -u tests/test_outcome_known_k125.py
+Mem:              21           3           0           0          17          17
+PASS test_KA1_line_format                        0.02s
+PASS test_KA2_new_keys_only_and_checks           0.01s
+PASS test_KA3_fsync                              0.00s
+PASS test_KA4_lock                               0.82s
+PASS test_KA5_crash_every_byte                   4.13s
+2026-11-30 18:55:20 [WARNING] Policies not found at watcher_policies.json, using defaults
+2026-11-30 18:55:20 [INFO] Chapter13TriggerManager initialized
+2026-11-30 18:55:20 [WARNING] Policies not found at watcher_policies.json, using defaults
+2026-11-30 18:55:20 [INFO] Chapter13AcceptanceEngine initialized
+2026-11-30 18:55:20 [INFO] Chapter13Orchestrator initialized
+2026-11-30 18:55:20 [INFO]   LLM: disabled
+2026-11-30 18:55:20 [INFO]   Policies: watcher_policies.json
+2026-11-30 18:55:20 [INFO] 
+============================================================
+2026-11-30 18:55:20 [INFO] CHAPTER 13 CYCLE â€” cycle_20261201_025520
+2026-11-30 18:55:20 [INFO] ============================================================
+2026-11-30 18:55:20 [INFO] 
+ðŸ“Š Step 1: Generating diagnostics...
+2026-11-30 18:55:20 [ERROR] Cycle error: 
+2026-11-30 18:55:20 [WARNING] Policies not found at watcher_policies.json, using defaults
+2026-11-30 18:55:20 [INFO] Chapter13TriggerManager initialized
+2026-11-30 18:55:20 [WARNING] Policies not found at watcher_policies.json, using defaults
+2026-11-30 18:55:20 [INFO] Chapter13AcceptanceEngine initialized
+2026-11-30 18:55:20 [INFO] Chapter13Orchestrator initialized
+2026-11-30 18:55:20 [INFO]   LLM: disabled
+2026-11-30 18:55:20 [INFO]   Policies: watcher_policies.json
+2026-11-30 18:55:20 [INFO] 
+============================================================
+2026-11-30 18:55:20 [INFO] CHAPTER 13 CYCLE â€” cycle_20261201_025520
+2026-11-30 18:55:20 [INFO] ============================================================
+2026-11-30 18:55:20 [INFO] 
+ðŸ“Š Step 1: Generating diagnostics...
+2026-11-30 18:55:20 [ERROR] Cycle error: 
+PASS test_KB1_cli_passes_paths                   0.72s
+2026-11-30 18:55:20 [WARNING] Policies not found at watcher_policies.json, using defaults
+2026-11-30 18:55:20 [INFO] Chapter13TriggerManager initialized
+2026-11-30 18:55:20 [WARNING] Policies not found at watcher_policies.json, using defaults
+2026-11-30 18:55:20 [INFO] Chapter13AcceptanceEngine initialized
+2026-11-30 18:55:20 [INFO] Chapter13Orchestrator initialized
+2026-11-30 18:55:20 [INFO]   LLM: disabled
+2026-11-30 18:55:20 [INFO]   Policies: watcher_policies.json
+2026-11-30 18:55:20 [INFO] 
+============================================================
+2026-11-30 18:55:20 [INFO] CHAPTER 13 CYCLE â€” cycle_20261201_025520
+2026-11-30 18:55:20 [INFO] ============================================================
+2026-11-30 18:55:20 [INFO] 
+ðŸ“Š Step 1: Generating diagnostics...
+2026-11-30 18:55:20 [ERROR] Cycle error: 
+2026-11-30 18:55:20 [WARNING] Policies not found at watcher_policies.json, using defaults
+2026-11-30 18:55:20 [INFO] Chapter13TriggerManager initialized
+2026-11-30 18:55:20 [WARNING] Policies not found at watcher_policies.json, using defaults
+2026-11-30 18:55:20 [INFO] Chapter13AcceptanceEngine initialized
+2026-11-30 18:55:20 [INFO] Chapter13Orchestrator initialized
+2026-11-30 18:55:20 [INFO]   LLM: disabled
+2026-11-30 18:55:20 [INFO]   Policies: watcher_policies.json
+2026-11-30 18:55:20 [INFO] 
+============================================================
+2026-11-30 18:55:20 [INFO] CHAPTER 13 CYCLE â€” cycle_20261201_025520
+2026-11-30 18:55:20 [INFO] ============================================================
+2026-11-30 18:55:20 [INFO] 
+ðŸ“Š Step 1: Generating diagnostics...
+2026-11-30 18:55:20 [ERROR] Cycle error: 
+2026-11-30 18:55:20 [WARNING] Policies not found at watcher_policies.json, using defaults
+2026-11-30 18:55:20 [INFO] Chapter13TriggerManager initialized
+2026-11-30 18:55:20 [WARNING] Policies not found at watcher_policies.json, using defaults
+2026-11-30 18:55:20 [INFO] Chapter13AcceptanceEngine initialized
+2026-11-30 18:55:20 [INFO] Chapter13Orchestrator initialized
+2026-11-30 18:55:20 [INFO]   LLM: disabled
+2026-11-30 18:55:20 [INFO]   Policies: watcher_policies.json
+2026-11-30 18:55:20 [INFO] 
+============================================================
+2026-11-30 18:55:20 [INFO] CHAPTER 13 CYCLE â€” cycle_20261201_025520
+2026-11-30 18:55:20 [INFO] ============================================================
+2026-11-30 18:55:20 [INFO] 
+ðŸ“Š Step 1: Generating diagnostics...
+2026-11-30 18:55:20 [ERROR] Cycle error: 
+2026-11-30 18:55:20 [WARNING] Policies not found at watcher_policies.json, using defaults
+2026-11-30 18:55:20 [INFO] Chapter13TriggerManager initialized
+2026-11-30 18:55:20 [WARNING] Policies not found at watcher_policies.json, using defaults
+2026-11-30 18:55:20 [INFO] Chapter13AcceptanceEngine initialized
+2026-11-30 18:55:20 [INFO] Chapter13Orchestrator initialized
+2026-11-30 18:55:20 [INFO]   LLM: disabled
+2026-11-30 18:55:20 [INFO]   Policies: watcher_policies.json
+2026-11-30 18:55:20 [INFO] 
+============================================================
+2026-11-30 18:55:20 [INFO] CHAPTER 13 CYCLE â€” cycle_20261201_025520
+2026-11-30 18:55:20 [INFO] ============================================================
+2026-11-30 18:55:20 [INFO] 
+ðŸ“Š Step 1: Generating diagnostics...
+2026-11-30 18:55:20 [ERROR] Cycle error: 
+2026-11-30 18:55:20 [WARNING] Policies not found at watcher_policies.json, using defaults
+2026-11-30 18:55:20 [INFO] Chapter13TriggerManager initialized
+2026-11-30 18:55:20 [WARNING] Policies not found at watcher_policies.json, using defaults
+2026-11-30 18:55:20 [INFO] Chapter13AcceptanceEngine initialized
+2026-11-30 18:55:20 [INFO] Chapter13Orchestrator initialized
+2026-11-30 18:55:20 [INFO]   LLM: disabled
+2026-11-30 18:55:20 [INFO]   Policies: watcher_policies.json
+2026-11-30 18:55:20 [INFO] 
+============================================================
+2026-11-30 18:55:20 [INFO] CHAPTER 13 CYCLE â€” cycle_20261201_025520
+2026-11-30 18:55:20 [INFO] ============================================================
+2026-11-30 18:55:20 [INFO] 
+ðŸ“Š Step 1: Generating diagnostics...
+2026-11-30 18:55:20 [ERROR] Cycle error: 
+2026-11-30 18:55:20 [WARNING] Policies not found at watcher_policies.json, using defaults
+2026-11-30 18:55:20 [INFO] Chapter13TriggerManager initialized
+2026-11-30 18:55:20 [WARNING] Policies not found at watcher_policies.json, using defaults
+2026-11-30 18:55:20 [INFO] Chapter13AcceptanceEngine initialized
+2026-11-30 18:55:20 [INFO] Chapter13Orchestrator initialized
+2026-11-30 18:55:20 [INFO]   LLM: disabled
+2026-11-30 18:55:20 [INFO]   Policies: watcher_policies.json
+2026-11-30 18:55:20 [INFO] 
+============================================================
+2026-11-30 18:55:20 [INFO] CHAPTER 13 CYCLE â€” cycle_20261201_025520
+2026-11-30 18:55:20 [INFO] ============================================================
+2026-11-30 18:55:20 [INFO] 
+ðŸ“Š Step 1: Generating diagnostics...
+2026-11-30 18:55:20 [ERROR] Cycle error: 
+2026-11-30 18:55:20 [WARNING] Policies not found at watcher_policies.json, using defaults
+2026-11-30 18:55:20 [INFO] Chapter13TriggerManager initialized
+2026-11-30 18:55:20 [WARNING] Policies not found at watcher_policies.json, using defaults
+2026-11-30 18:55:20 [INFO] Chapter13AcceptanceEngine initialized
+2026-11-30 18:55:20 [INFO] Chapter13Orchestrator initialized
+2026-11-30 18:55:20 [INFO]   LLM: disabled
+2026-11-30 18:55:20 [INFO]   Policies: watcher_policies.json
+2026-11-30 18:55:20 [INFO] 
+============================================================
+2026-11-30 18:55:20 [INFO] CHAPTER 13 CYCLE â€” cycle_20261201_025520
+2026-11-30 18:55:20 [INFO] ============================================================
+2026-11-30 18:55:20 [INFO] 
+ðŸ“Š Step 1: Generating diagnostics...
+2026-11-30 18:55:20 [ERROR] Cycle error: 
+2026-11-30 18:55:20 [WARNING] Policies not found at watcher_policies.json, using defaults
+2026-11-30 18:55:20 [INFO] Chapter13TriggerManager initialized
+2026-11-30 18:55:20 [WARNING] Policies not found at watcher_policies.json, using defaults
+2026-11-30 18:55:20 [INFO] Chapter13AcceptanceEngine initialized
+2026-11-30 18:55:20 [INFO] Chapter13Orchestrator initialized
+2026-11-30 18:55:20 [INFO]   LLM: disabled
+2026-11-30 18:55:20 [INFO]   Policies: watcher_policies.json
+2026-11-30 18:55:20 [INFO] 
+============================================================
+2026-11-30 18:55:20 [INFO] CHAPTER 13 CYCLE â€” cycle_20261201_025520
+2026-11-30 18:55:20 [INFO] ============================================================
+2026-11-30 18:55:20 [INFO] 
+ðŸ“Š Step 1: Generating diagnostics...
+2026-11-30 18:55:20 [ERROR] Cycle error: 
+2026-11-30 18:55:20 [WARNING] Policies not found at watcher_policies.json, using defaults
+2026-11-30 18:55:20 [INFO] Chapter13TriggerManager initialized
+2026-11-30 18:55:20 [WARNING] Policies not found at watcher_policies.json, using defaults
+2026-11-30 18:55:20 [INFO] Chapter13AcceptanceEngine initialized
+2026-11-30 18:55:20 [INFO] Chapter13Orchestrator initialized
+2026-11-30 18:55:20 [INFO]   LLM: disabled
+2026-11-30 18:55:20 [INFO]   Policies: watcher_policies.json
+2026-11-30 18:55:20 [INFO] 
+============================================================
+2026-11-30 18:55:20 [INFO] CHAPTER 13 CYCLE â€” cycle_20261201_025520
+2026-11-30 18:55:20 [INFO] ============================================================
+2026-11-30 18:55:20 [INFO] 
+ðŸ“Š Step 1: Generating diagnostics...
+2026-11-30 18:55:20 [ERROR] Cycle error: 
+PASS test_KB2_defaults_unchanged                 0.03s
+2026-11-30 18:55:20 [WARNING] Policies not found at /home/michael/agent_lanes_20261130/s24s_item6sync/out/final/k125/kb3/real/no_policies.json, using defaults
+2026-11-30 18:55:20 [INFO] Chapter13TriggerManager initialized
+2026-11-30 18:55:20 [WARNING] Policies not found at /home/michael/agent_lanes_20261130/s24s_item6sync/out/final/k125/kb3/real/no_policies.json, using defaults
+2026-11-30 18:55:20 [INFO] Chapter13AcceptanceEngine initialized
+2026-11-30 18:55:20 [INFO] Chapter13Orchestrator initialized
+2026-11-30 18:55:20 [INFO]   LLM: disabled
+2026-11-30 18:55:20 [INFO]   Policies: /home/michael/agent_lanes_20261130/s24s_item6sync/out/final/k125/kb3/real/no_policies.json
+2026-11-30 18:55:20 [INFO] 
+============================================================
+2026-11-30 18:55:20 [INFO] CHAPTER 13 CYCLE â€” cycle_20261201_025520
+2026-11-30 18:55:20 [INFO] ============================================================
+2026-11-30 18:55:20 [INFO] 
+ðŸ“Š Step 1: Generating diagnostics...
+2026-11-30 18:55:20 [INFO] [S140b] downstream write-back skipped (sealed cycle)
+2026-11-30 18:55:20 [INFO] 
+ðŸ” Step 2: Evaluating triggers...
+2026-11-30 18:55:20 [INFO] âš ï¸ Trigger fired: confidence_drift
+2026-11-30 18:55:20 [INFO] 
+ðŸ¤– Step 3: LLM analysis skipped (disabled)
+2026-11-30 18:55:20 [INFO] 
+âœ“ Step 4: Using trigger-based action (no LLM proposal)
+PASS test_KB3_separate_stream                    0.20s
+PASS test_KC1_order_grading_version              0.00s
+PASS test_KC2_order_earlier_holder               0.01s
+PASS test_KC3_order_through_chapter13            0.06s
+RESULT_JSON {"mutant": null, "hits": 0, "status": [["test_KA1_line_format", "PASS", ""], ["test_KA2_new_keys_only_and_checks", "PASS", ""], ["test_KA3_fsync", "PASS", ""], ["test_KA4_lock", "PASS", ""], ["test_KA5_crash_every_byte", "PASS", ""], ["test_KB1_cli_passes_paths", "PASS", ""], ["test_KB2_defaults_unchanged", "PASS", ""], ["test_KB3_separate_stream", "PASS", ""], ["test_KC1_order_grading_version", "PASS", ""], ["test_KC2_order_earlier_holder", "PASS", ""], ["test_KC3_order_through_chapter13", "PASS", ""]]}
+11 passed, 0 failed; outputs /home/michael/agent_lanes_20261130/s24s_item6sync/out/final/k125
+### rc=0 secs=6

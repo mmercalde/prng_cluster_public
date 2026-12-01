@@ -1,0 +1,34 @@
+{
+  "manifest": "agent_manifests/reinforcement.json",
+  "section": "default_params",
+  "add_keys_null": {
+    "step2_apply": null,
+    "step2_config": null
+  },
+  "add_keys_value": {
+    "diagnostics_level": "full"
+  },
+  "add_parameter_bounds": {
+    "diagnostics_level": {
+      "type": "categorical",
+      "values": [
+        "legacy",
+        "full"
+      ],
+      "default": "legacy",
+      "description": "[CH14-DIAG] Chapter 14 report content; acts only with enable_diagnostics true. CLI default legacy; WATCHER default full (owner 2026-11-30 evening item 1)"
+    }
+  },
+  "add_after_item_4c_lands": {
+    "step3_binding": null
+  },
+  "cli_flags_reached": {
+    "step2_apply": "--step2-apply off|on (meta_prediction_optimizer_anti_overfit.py:3448)",
+    "step2_config": "--step2-config (meta_prediction_optimizer_anti_overfit.py:3459)",
+    "step3_binding": "--step3-binding: NOT in meta_prediction_optimizer_anti_overfit.py at 2eb65de (item 4c not landed). Declaring it before 4c lands would emit an unknown flag when filled.",
+    "diagnostics_level": "--diagnostics-level legacy|full (meta_prediction_optimizer_anti_overfit.py:3374, default legacy)"
+  },
+  "why_null_is_byte_identical": "run_step skips None values; no caller passes these keys today",
+  "diagnostics_level_changes_argv": "NOT byte-identical, by owner ruling: every WATCHER Step 5 command gains '--diagnostics-level full' (owner ruling 2026-11-30 evening item 1, logs/e2e_session/OWNER_RULING_evening_diagnostics_frontier_20261130.txt; closes OWNER_RULING_defaults_20261123.txt item 3). Training is identical at every level; only report content changes, and only with enable_diagnostics true (already true in this manifest). The learning loop also passes full itself (agents/watcher_loop.py LOOP_DIAGNOSTICS_LEVEL), so the loop does not depend on this value.",
+  "lottery_data": "already declared (the loop's --loop-histories pinned fills it with the pinned training file)"
+}

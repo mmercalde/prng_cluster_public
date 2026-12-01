@@ -1,0 +1,157 @@
+#!/usr/bin/env python3
+"""Lane D CPU probe: can a clone be made fleet-offline by files, keeping real P0.5?
+
+Run ONE leg per fresh process (the execution set is frozen once per process):
+    CUDA_VISIBLE_DEVICES= python3 probe_driver.py <clone> <leg> <outdir>
+
+Observers only (they decide nothing): `ssh`/`scp` shims first on PATH (log + exit 255),
+a sys.addaudithook that logs every subprocess.Popen and every socket.connect, and the
+progress writer replaced by a recorder (so /tmp/cluster_progress.json is not touched).
+Real code kept: execution_set.resolve_execution_set + freeze, WatcherAgent.run_step
+(_ensure_execution_set, _run_preflight_check -> PreflightChecker, P0.5 freeze /
+verification targets / fleet_preflight / write_run_provenance, argv build, Popen).
+Synthetic draws only; no value is printed.
+"""
+import hashlib
+import json
+import os
+import sys
+import time
+
+CLONE, LEG, OUT = sys.argv[1], sys.argv[2], sys.argv[3]
+os.environ["CUDA_VISIBLE_DEVICES"] = ""
+os.makedirs(OUT, exist_ok=True)
+os.chdir(CLONE)
+sys.path.insert(0, CLONE)
+sys.path.insert(0, os.path.join(CLONE, "agents"))
+
+EVENTS = []
+
+
+def _hook(event, args):
+    if event == "subprocess.Popen":
+        exe, argv = args[0], args[1]
+        EVENTS.append({"ev": "popen", "exe": str(exe),
+                       "argv": [str(a) for a in (argv if isinstance(argv, (list, tuple)) else [argv])][:12]})
+    elif event == "socket.connect":
+        addr = args[1]
+        EVENTS.append({"ev": "connect", "addr": repr(addr)[:80]})
+
+
+sys.addaudithook(_hook)
+
+
+def sha(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        h.update(f.read())
+    return h.hexdigest()
+
+
+def publish(pubdir, n_rows=60):
+    """Synthetic publication (random values, never printed), schema of
+    tests/test_grading_link.py:302-318."""
+    import random
+    rnd = random.Random(424242)
+    from datetime import date, timedelta
+    rows = []
+    d0 = date(2000, 1, 1)
+    for i in range(n_rows // 2):
+        dd = (d0 + timedelta(days=i)).isoformat()
+        rows.append({"date": dd, "session": "evening", "draw": rnd.randrange(1000)})
+        rows.append({"date": dd, "session": "midday", "draw": rnd.randrange(1000)})
+    os.makedirs(pubdir, exist_ok=True)
+    body = json.dumps(rows).encode()
+    s = hashlib.sha256(body).hexdigest()
+    vid = f"daily3-20000201T120000000000Z-{s[:12]}"
+    with open(os.path.join(pubdir, vid + ".json"), "wb") as f:
+        f.write(body)
+    ptr = {"manifest_schema_version": 1, "version_id": vid, "filename": vid + ".json",
+           "sha256": s, "size_bytes": len(body), "record_count": len(rows),
+           "published_utc": "2000-02-01T12:00:00.000000Z", "dataset_lineage_id": "lane-d-probe",
+           "predecessor_sha256": None,
+           "first_draw": {"date": rows[0]["date"], "session": rows[0]["session"]},
+           "last_draw": {"date": rows[-1]["date"], "session": rows[-1]["session"]},
+           "notes": "synthetic, lane D offline probe"}
+    with open(os.path.join(pubdir, "daily3_current.json"), "w") as f:
+        json.dump(ptr, f, indent=2)
+    return os.path.join(pubdir, "daily3_current.json"), os.path.join(pubdir, vid + ".json")
+
+
+result = {"leg": LEG, "clone": CLONE}
+
+import execution_set as XS  # noqa: E402
+
+if LEG.startswith("R"):
+    # resolver-only legs; declared inputs vary
+    kw = {"backend": "legacy", "invoked_by": "lane_d_probe"}
+    if LEG == "R-d":
+        kw["declared_nodes"] = ["localhost"]
+    if LEG == "R-c":
+        kw["declared_nodes"] = []
+    try:
+        s = XS.resolve_execution_set(**kw)
+        result.update(resolved=True, node_ids=list(s.node_ids()),
+                      remote=[n.node_id for n in s.nodes if not n.local],
+                      remote_execution=s.remote_execution, partial=getattr(s, "partial", None),
+                      p05_targets=[(t.node_id, t.local) for t in s.dataset_verification_targets()])
+    except XS.ExecutionSetError as e:
+        result.update(resolved=False, refused=str(e)[:300])
+else:
+    # WATCHER legs: real run_step(6) up to and including the child launch
+    import watcher_agent as WA
+    from miner import dataset_authority as DA
+    pointer, version = publish(os.path.join(CLONE, "loop_pub"))
+    frozen = DA.freeze_for_run(os.path.join(os.path.dirname(pointer), DA.LEGACY_ALIAS_NAME), pointer_manifest=pointer, run_label="lane_d_probe")   # the loop pins first (plan §3.4)
+    result["frozen_sha256"] = frozen.sha256
+    if LEG == "W-5":
+        # negative control: the version file changes AFTER the freeze; real local
+        # verification must now refuse before dispatch
+        with open(version, "ab") as f:
+            f.write(b" ")
+    progress = []
+    WA.WatcherAgent._write_progress_atomic = (
+        lambda self, *a, **k: progress.append(list(map(str, a))[:2]))
+    cfg = WA.WatcherConfig()
+    cfg.use_llm = False
+    cfg.force_steps = {6}
+    agent = WA.WatcherAgent(cfg)
+    params = json.loads(os.environ.get("PROBE_PARAMS", "{}"))
+    t0 = time.time()
+    try:
+        r = agent.run_step(6, params)
+    except SystemExit as e:
+        r = {"system_exit": str(e)}
+    except Exception as e:  # noqa: BLE001
+        r = {"exception": f"{type(e).__name__}: {str(e)[:300]}"}
+    result["run_step"] = {k: (str(v)[:400] if not isinstance(v, (bool, int, float, type(None))) else v)
+                          for k, v in (r or {}).items()} if isinstance(r, dict) else str(r)[:400]
+    s = XS._peek_execution_set()
+    result["xset"] = None if s is None else {
+        "node_ids": list(s.node_ids()), "remote": [n.node_id for n in s.nodes if not n.local],
+        "remote_execution": s.remote_execution, "set_id": s.set_id()[:12]}
+    # P0.5 record the real code wrote
+    prov_dir = os.path.join(CLONE, DA.RUN_PROVENANCE_DIRNAME)
+    provs = []
+    if os.path.isdir(prov_dir):
+        for fn in sorted(os.listdir(prov_dir)):
+            with open(os.path.join(prov_dir, fn)) as f:
+                doc = json.load(f)
+            provs.append({"file": fn, "fleet_status": doc.get("fleet_status"),
+                          "nodes": [(n.get("node_id"), n.get("status")) for n in
+                                    (doc.get("fleet") or [])]})
+    result["p05_provenance"] = provs
+    stub_log = os.path.join(CLONE, "probe_step6_stub_argv.json")
+    result["dispatch"] = json.load(open(stub_log)) if os.path.exists(stub_log) else None
+    result["progress_calls"] = len(progress)
+    result["elapsed_s"] = round(time.time() - t0, 1)
+
+result["popen"] = [e for e in EVENTS if e["ev"] == "popen"]
+result["connect"] = [e for e in EVENTS if e["ev"] == "connect"]
+shim_log = os.environ.get("PROBE_SHIM_LOG")
+result["shim_calls"] = (open(shim_log).read().splitlines() if shim_log and os.path.exists(shim_log) else [])
+with open(os.path.join(OUT, f"{LEG}.json"), "w") as f:
+    json.dump(result, f, indent=1, default=str)
+print(json.dumps({k: result[k] for k in result if k in
+                  ("leg", "resolved", "remote", "refused", "xset", "run_step", "dispatch",
+                   "shim_calls", "p05_provenance")}, default=str)[:1500])

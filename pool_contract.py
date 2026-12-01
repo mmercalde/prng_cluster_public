@@ -546,21 +546,131 @@ def append_outcome_known(log_path, keys, known_utc, *, source, run_id):
         if have.error:
             raise OSError(f"outcome-known log {lp} cannot be read: {have.error}")
         new = [k for k in want if have.known(k) is None]
-        if not new:
+        if not new and not lp.exists():
             return []
-        data = b"".join(json.dumps(dict(outcome_known_line(d, s, known_utc), source=source,
-                                        run_id=run_id),
-                                   sort_keys=True, separators=(",", ":"),
-                                   ensure_ascii=True).encode("ascii") + b"\n"
-                        for d, s in new)
-        new_file = not lp.exists()
+        if new:
+            data = b"".join(json.dumps(dict(outcome_known_line(d, s, known_utc), source=source,
+                                            run_id=run_id),
+                                       sort_keys=True, separators=(",", ":"),
+                                       ensure_ascii=True).encode("ascii") + b"\n"
+                            for d, s in new)
+            with open(lp, "ab") as f:
+                f.write(data)
+                f.flush()
+                os.fsync(f.fileno())
+        else:
+            # K3 (Beta X-OUTCOME-K125 R1 Finding 2): nothing new can mean a retry after a failed
+            # fsync; the lines already read are made durable before success is returned
+            _fsync_file_strict(lp)
+        # Finding 2: the directory entry on every call (a retry after a failed directory fsync
+        # sees an existing file), and its errors are raised, not swallowed
+        _fsync_dir_strict(lp)
+    return new
+
+
+def _fsync_file_strict(p):
+    """K3 (Finding 2): fsync an existing file; an error is raised."""
+    fd = os.open(str(p), os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def _fsync_dir_strict(p):
+    """K3 (Finding 2): fsync the directory that holds p; unlike _fsync_dir, errors are raised."""
+    fd = os.open(str(Path(p).parent), os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+# K3 (outcome-known plan §2 write-ahead; Beta X-OUTCOME-K125 R1 Q5, Finding 4): the controlled
+# intake boundary. The caller never supplies known_utc or run_id.
+SCHEMA_OUTCOME_KNOWN_INTENT = "tfm.e2e.outcome_known_intent.v1"
+SCHEMA_OUTCOME_KNOWN_DONE = "tfm.e2e.outcome_known_intent_done.v1"
+INTAKE_SOURCE_RE = re.compile(r"^(practice:[a-z0-9][a-z0-9_-]{0,63}|fetch:[a-z0-9][a-z0-9_.-]{0,63})$")
+
+
+def intake_lock_path(log_path):
+    """The lock held over a whole intake (intent, read, known lines, done)."""
+    return Path(str(log_path) + ".intake")
+
+
+def _append_meta_line(lp, obj):
+    """One intent/done line, under the log lock: close a torn tail, one write, fsync, strict
+    directory fsync. The grader's reader skips these lines (their schema is not the known one)."""
+    line = json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("ascii")
+    with file_lock(lp):
+        close_open_tail(lp)
         with open(lp, "ab") as f:
-            f.write(data)
+            f.write(line + b"\n")
             f.flush()
             os.fsync(f.fileno())
-        if new_file:
-            _fsync_dir(lp)
-    return new
+        _fsync_dir_strict(lp)
+
+
+def open_intake_intents(log_path):
+    """[(run_id, t_req)] of intent lines that no done line resolves: an intake that may have read
+    draws and stopped before its known lines were durable. Closed, well-formed lines only."""
+    closed, _tail = _jsonl_closed_lines(log_path)
+    intents, done = [], set()
+    for _n, line in closed:
+        try:
+            o = json.loads(line.decode("ascii"))
+        except (ValueError, UnicodeDecodeError):
+            continue
+        if not isinstance(o, dict):
+            continue
+        if o.get("schema") == SCHEMA_OUTCOME_KNOWN_INTENT and isinstance(o.get("run_id"), str) \
+                and parse_utc(o.get("t_req")) is not None:
+            intents.append((o["run_id"], o["t_req"]))
+        elif o.get("schema") == SCHEMA_OUTCOME_KNOWN_DONE and isinstance(o.get("resolves"), list):
+            done.update(x for x in o["resolves"] if isinstance(x, str))
+    return [(r, t) for r, t in intents if r not in done]
+
+
+def outcome_known_intake(log_path, read_keys, *, source, _now=None):
+    """K3: the one intake boundary that writes the outcome-known log.
+
+    Under the intake lock (one intake at a time on this log and this clock):
+      1. t_req = now, taken here, BEFORE anything is read (Q5: the caller cannot supply it);
+      2. an intent line {run_id, t_req} is appended and fsynced;
+      3. read_keys() is called: it opens the vault (or sends the request) and returns
+         (keys, payload); payload stays in memory and is handed back to the caller;
+      4. the known lines are appended through append_outcome_known with
+         known_utc = the earliest t_req among this intake and every OPEN intent (an earlier
+         intake that stopped after it may have read draws: its cutoff is kept, Finding 4);
+      5. a done line resolves this intent and the adopted ones.
+    Only after this returns may a value-bearing byte reach disk (write-ahead). source must match
+    INTAKE_SOURCE_RE; run_id is made here. Returns (info, payload); info holds run_id, t_req,
+    known_utc, keys_read, keys_written, adopted (the open intents adopted). No value is written."""
+    if not isinstance(source, str) or not INTAKE_SOURCE_RE.match(source):
+        raise ValueError(f"intake source {source!r} does not match {INTAKE_SOURCE_RE.pattern}")
+    if not callable(read_keys):
+        raise ValueError("read_keys must be callable")
+    lp = Path(log_path)
+    lp.parent.mkdir(parents=True, exist_ok=True)
+    clock = _now or utc_now_z
+    with file_lock(intake_lock_path(lp)):
+        t_req = clock()
+        if parse_utc(t_req) is None:
+            raise ValueError(f"clock gave {t_req!r}, not a UTC time stamp")
+        run_id = "intake-" + parse_utc(t_req).strftime("%Y%m%dT%H%M%S%fZ") + \
+            f"-{os.getpid()}-{os.urandom(6).hex()}"
+        adopted = open_intake_intents(lp)
+        _append_meta_line(lp, {"schema": SCHEMA_OUTCOME_KNOWN_INTENT, "run_id": run_id,
+                               "source": source, "t_req": t_req})
+        keys, payload = read_keys()
+        keys = [tuple(k) if isinstance(k, (list, tuple)) else k for k in keys]
+        cutoff = min([t_req] + [t for _r, t in adopted], key=parse_utc)
+        written = append_outcome_known(lp, keys, cutoff, source=source, run_id=run_id)
+        _append_meta_line(lp, {"schema": SCHEMA_OUTCOME_KNOWN_DONE, "run_id": run_id,
+                               "resolves": [run_id] + [r for r, _t in adopted],
+                               "keys_read": len(keys), "keys_written": len(written)})
+    return ({"run_id": run_id, "t_req": t_req, "known_utc": cutoff, "keys_read": keys,
+             "keys_written": written, "adopted": adopted}, payload)
 
 
 def read_ledger(path):
@@ -728,6 +838,10 @@ class Publications:
                 for r in load_rows(p):
                     if not isinstance(r, dict) or not {"date", "session"} <= set(r):
                         raise ValueError("a row has no date/session")
+                    # K3 (Beta X-OUTCOME-K125 R1 Finding 3): a key that is not two strings is a
+                    # per-target error, never a TypeError out of the scan
+                    if not isinstance(r["date"], str) or not isinstance(r["session"], str):
+                        raise ValueError("a row's date/session is not a string")
                     keys.add((r["date"], r["session"]))
                 self._info[p] = {"sha256": sha, "keys": frozenset(keys)}
             except (OSError, ValueError, json.JSONDecodeError, UnicodeDecodeError) as e:

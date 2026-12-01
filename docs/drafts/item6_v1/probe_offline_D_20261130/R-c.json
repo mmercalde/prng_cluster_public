@@ -1,0 +1,9 @@
+{
+ "leg": "R-c",
+ "clone": "/home/michael/agent_lanes_20261130/s23d_item6D/probe_offline/clones/R-c",
+ "resolved": false,
+ "refused": "an explicit execution set was requested but names no nodes. A partial set must be EXPLICIT (Beta); an empty declaration is not a declaration.",
+ "popen": [],
+ "connect": [],
+ "shim_calls": []
+}

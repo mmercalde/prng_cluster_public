@@ -1,0 +1,21 @@
+### 2026-12-01T03:00:50Z clone=/home/michael/agent_lanes_20261130/s24s_item6sync/p2 cmd=G_BASE_ROOT=/home/michael/agent_lanes_20261130/s24s_item6sync/base_2eb65de G_SELFTEST_DIR=/home/michael/agent_lanes_20261130/s24s_item6sync/out/final/Gmut python3 -u tests/test_c13_audit_result_g.py --mutants
+Mem:              21           3           2           0          14          17
+MG01 GA4 KILLED     audit_only is ignored by request_approval (escalated and proposal routes write pending) | AssertionError: [GA4] escalated: audit_only outcome escalated, pending written True, audit written False
+MG02 GA3 KILLED     the audit record says status pending | AssertionError: [GA3] status pending
+MG03 GA3 KILLED     the audit record carries the reader's steps_to_run key | AssertionError: [GA3] keys ['action_requested', 'audit_context', 'created_at', 'diagnostics_file', 'evaluation', 'pid', 'record_only', 'record_only_reason', 're
+MG04 GA5 KILLED     audit_only writes the record and then also the actionable request | AssertionError: [GA5] the watch saw pending_approval.json events: ['/home/michael/agent_lanes_20261130/s24s_item6sync/out/final/Gmut/mut_MG04/ga5_audit/pending_
+MG05 GA6 KILLED     v3's withdrawn design: write pending_approval.json, then move it to the audit path | AssertionError: [GA6] pending_approval.json events: ['/home/michael/agent_lanes_20261130/s24s_item6sync/out/final/Gmut/mut_MG05/ga6/pending_approval.json', '/ho
+MG06 GA7 KILLED     the result drops the selected sealed grade | AssertionError: [GA7] due_grade {}; grade lines [('GRADED_HIT', 1)]
+MG07 GA7 KILLED     the result is not bound to the caller's cycle id | AssertionError: [GA7] read_once_result refused the result: result is for cycle None, not 'cyc-1'
+MG08 GA8 KILLED     no grading identity when nothing was sealed (genesis) | AssertionError: [GA8] grading_identity {}
+MG09 GA9 KILLED     the reader does not check payload_sha256 | AssertionError: [GA9] (iii) accepted: ['flipped']
+MG10 GA9 KILLED     an existing --result-json is not refused before grading | AssertionError: [GA9] (ii) rc 99; grades True; diag True
+MG11 GA10 KILLED     the directory is not fsynced after the record is linked | AssertionError: [GA10] sync order [('fsync', False), ('link', None)]
+MG12 GA10 KILLED     the record write overwrites an existing file | AssertionError: [GA10] sync order [('fsync', False), ('fsync', True)]
+MG13 GA1 KILLED     audit_only without a valid path is not refused at the command line | AssertionError: [GA1] audit_only_no_path: rc 1, stderr 'in\n    return O.main()\n  File "/home/michael/agent_lanes_20261130/s24s_item6sync/p2/chapter_13_orchest
+MG14 GA2 KILLED     the default becomes audit_only | AssertionError: [GA2] (b) trigger manager built with None (exit 2)
+MG15 GA2 KILLED     the trigger manager gets new keywords on the default path | AssertionError: [GA2] (b) trigger manager built with ((), {'watcher_agent': None, 'policies_path': '/home/michael/agent_lanes_20261130/s24s_item6sync/out/final/
+MG17 GA5 KILLED     the cycle result does not mark an audit-only request as record-only | AssertionError: [GA5] cycle result does not mark the request record-only: {}
+MG16 GA3 KILLED     the trigger manager accepts audit_only without a valid path | AssertionError: [GA3] settings accepted: ['no_path', 'relative', 'named_pending']
+MUTANTS 17/17 killed
+### rc=0 secs=27

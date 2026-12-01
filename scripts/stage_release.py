@@ -1,0 +1,498 @@
+#!/usr/bin/env python3
+"""
+K3 of the outcome-known log plan: the candidate pointer and the stage-and-release tool.
+
+Plan:   docs/drafts/grading_v1/PLAN_OUTCOME_KNOWN_LOG_20261129.md §2 ("Release, smallest form"),
+        §3 (K3 row), §4 (G-K2, G-K3, G-K4, G-K5).
+Rule:   grade before release (logs/e2e_session/OWNER_RULING_next_work_20261126.txt:9-12, option C).
+Schema: docs/DATASET_PUBLICATION_SCHEMA_v1.md §2 (version filename), §3 (pointer manifest), §4.
+
+A stream root holds, side by side (schema §1):
+    daily3-<UTC>Z-<sha256[:12]>.json   immutable version files
+    daily3_current.json                the RELEASE pointer (every reader but the grader)
+    daily3_candidate.json              the CANDIDATE pointer: the newest published, unreleased
+                                       version. Chapter 13 grades with
+                                       --dataset-pointer <root>/daily3_candidate.json
+    predictions/outcome_known.jsonl    the outcome-known log (K1), written only by the intake
+    predictions/pool_grades.jsonl      Chapter 13's grade file (read here, never written)
+    predictions/release_record.jsonl   one line per release step (written here)
+
+Modes (one at a time; --dry-run is the default):
+    --dry-run   report the frontier, the candidate and whether it can be released. Opens no
+                vault, writes nothing, takes no lock.
+    --stage     intake one draw from the practice vault through pool_contract.outcome_known_intake
+                (t_req, intent, read, known line, fsync), THEN write the new version file
+                (temp, fsync, no-clobber link) and the candidate pointer (temp, fsync, os.replace).
+                Refused while an unreleased candidate is pending. Under the lock and before any
+                write, it first finishes the release record of the released pointer if a release
+                moved the pointer but stopped before its 'released' line (Beta X-ITEM6 R1 F3).
+    --release   move daily3_current.json to the candidate only when every new key has a known
+                line and a grade line made against the candidate's version (version id and
+                sha256; the primary arm when given), and the configured delay has passed. A
+                'releasing' line is written first, then the pointer, then a 'released' line.
+
+v1 is for practice streams only: --source vault:<path> (the vault outside the root), a stream
+lineage 'practice-<stream_id>-L<nnn>', and a root that holds no legacy alias daily3.json and is
+not the repository root. A real stream needs 6-P2 (plan §5 item 4). Nothing prints a draw value.
+
+Exit codes: 0 done (or nothing to do), 2 refused (usage, guard, bad state), 3 not ready (a pending
+candidate on --stage; missing grade or delay on --release).
+"""
+import argparse
+import json
+import os
+import re
+import sys
+from pathlib import Path
+
+os.environ.setdefault("CUDA_VISIBLE_DEVICES", "")
+
+_REPO = Path(__file__).resolve().parents[1]
+if str(_REPO) not in sys.path:
+    sys.path.insert(0, str(_REPO))
+
+import pool_contract as PC                                     # noqa: E402
+from miner.dataset_authority import (                          # noqa: E402
+    POINTER_MANIFEST_NAME, LEGACY_ALIAS_NAME, VERSION_FILENAME_RE, resolve_pointer,
+    DatasetAuthorityError)
+
+CANDIDATE_POINTER_NAME = "daily3_candidate.json"
+OUTCOME_KNOWN_REL = "predictions/outcome_known.jsonl"
+POOL_GRADES_REL = "predictions/pool_grades.jsonl"
+RELEASE_RECORD_REL = "predictions/release_record.jsonl"
+STAGE_LOCK_REL = "predictions/stage_release"
+SCHEMA_RELEASE = "tfm.e2e.release_record.v1"
+SCHEMA_DELAY = "tfm.e2e.release_delay.v1"
+STREAM_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
+EXIT_OK, EXIT_REFUSED, EXIT_NOT_READY = 0, 2, 3
+
+
+class Refused(Exception):
+    """A guard or state check refused the step (exit 2)."""
+
+
+class NotReady(Exception):
+    """The step cannot run yet (exit 3)."""
+
+
+def say(msg):
+    print(msg, flush=True)
+
+
+def _key_txt(k):
+    return f"{k[0]} {k[1]}"
+
+
+# ------------------------------------------------------------------ stream and pointers ----
+def stream_paths(root):
+    r = Path(root).resolve()
+    return {"root": r, "current": r / POINTER_MANIFEST_NAME, "candidate": r / CANDIDATE_POINTER_NAME,
+            "known": r / OUTCOME_KNOWN_REL, "grades": r / POOL_GRADES_REL,
+            "release": r / RELEASE_RECORD_REL, "lock": r / STAGE_LOCK_REL}
+
+
+def guard_root(root, stream_id):
+    """v1 practice-only guards (no real publication is ever touched)."""
+    if not isinstance(stream_id, str) or not STREAM_ID_RE.match(stream_id):
+        raise Refused(f"--stream-id {stream_id!r} does not match {STREAM_ID_RE.pattern}")
+    p = stream_paths(root)
+    r = p["root"]
+    if not r.is_dir():
+        raise Refused(f"root {r} is not a directory")
+    if r == _REPO or r in _REPO.parents:
+        raise Refused(f"root {r} is the repository root or above it; v1 runs practice streams only")
+    if (r / LEGACY_ALIAS_NAME).exists():
+        raise Refused(f"root {r} holds the legacy alias {LEGACY_ALIAS_NAME} (a real tree); "
+                      "v1 runs practice streams only")
+    return p
+
+
+def _lineage_ok(lineage, stream_id):
+    return isinstance(lineage, str) and re.fullmatch(rf"practice-{re.escape(stream_id)}-L\d{{3}}", lineage)
+
+
+def read_pointer(path, stream_id):
+    """resolve_pointer (full verification: grammar, containment, size, sha256, count) plus the
+    practice lineage guard. Returns the FrozenDataset."""
+    try:
+        fd = resolve_pointer(str(path))
+    except DatasetAuthorityError as e:
+        raise Refused(f"pointer {path.name} does not resolve: {e}")
+    if not _lineage_ok(fd.dataset_lineage_id, stream_id):
+        raise Refused(f"pointer {path.name}: lineage {fd.dataset_lineage_id!r} is not "
+                      f"practice-{stream_id}-L<nnn>; v1 runs practice streams only")
+    return fd
+
+
+def _keys_of(path):
+    rows = PC.load_rows(path)
+    keys = []
+    for r in rows:
+        if not isinstance(r, dict) or not PC.valid_target(r.get("date"), r.get("session")):
+            raise Refused(f"{Path(path).name}: a row has no valid date/session")
+        keys.append((r["date"], r["session"]))
+    return rows, keys
+
+
+def candidate_status(root):
+    """Lane A interface (item 6, plan v4 §3.4). Read only. Returns
+    {"current": {...}, "candidate": {...} or None, "pending": bool, "pending_keys": [[date, session]],
+     "candidate_pointer": abs path, "current_pointer": abs path}
+    where each {...} is {version_id, sha256, published_utc, dataset_lineage_id, predecessor_sha256,
+    last_draw}. pending = a candidate exists whose sha256 differs from the release pointer's.
+    Raises DatasetAuthorityError if a pointer does not resolve. No value is returned."""
+    p = stream_paths(root)
+
+    def ident(fd):
+        return {"version_id": fd.version_id, "sha256": fd.sha256, "published_utc": fd.published_utc,
+                "dataset_lineage_id": fd.dataset_lineage_id,
+                "predecessor_sha256": fd.predecessor_sha256, "last_draw": fd.last_draw}
+
+    cur = resolve_pointer(str(p["current"]))
+    cand = resolve_pointer(str(p["candidate"])) if p["candidate"].exists() else None
+    pending = cand is not None and cand.sha256 != cur.sha256
+    pk = []
+    if pending:
+        have = {PC.draw_key(r) for r in PC.load_rows(cur.path)}
+        pk = sorted((PC.draw_key(r) for r in PC.load_rows(cand.path) if PC.draw_key(r) not in have),
+                    key=PC.time_order_key)
+    return {"current": ident(cur), "candidate": ident(cand) if cand else None, "pending": pending,
+            "pending_keys": [list(k) for k in pk], "candidate_pointer": str(p["candidate"]),
+            "current_pointer": str(p["current"])}
+
+
+# ------------------------------------------------------------------------- durable I/O ----
+def _write_new_file(final, data):
+    """temp, fsync, os.link (fails if final exists: no clobber), unlink temp, directory fsync."""
+    final = Path(final)
+    tmp = final.with_name(f".{final.name}.{os.getpid()}.part")
+    with open(tmp, "wb") as f:
+        f.write(data)
+        f.flush()
+        os.fsync(f.fileno())
+    try:
+        os.link(tmp, final)
+    finally:
+        os.unlink(tmp)
+    PC._fsync_dir_strict(final)
+
+
+def _replace_file(final, data):
+    """temp, fsync, os.replace (atomic), directory fsync."""
+    final = Path(final)
+    tmp = final.with_name(f".{final.name}.{os.getpid()}.part")
+    with open(tmp, "wb") as f:
+        f.write(data)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, final)
+    PC._fsync_dir_strict(final)
+
+
+def _append_line(path, obj):
+    """One JSON line: close a torn tail, one write, fsync, directory fsync (caller holds the
+    stage lock)."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    PC.close_open_tail(path)
+    line = json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("ascii")
+    with open(path, "ab") as f:
+        f.write(line + b"\n")
+        f.flush()
+        os.fsync(f.fileno())
+    PC._fsync_dir_strict(path)
+
+
+def _release_lines(path):
+    closed, _tail = PC._jsonl_closed_lines(path)
+    out = []
+    for _n, line in closed:
+        try:
+            o = json.loads(line.decode("ascii"))
+        except (ValueError, UnicodeDecodeError):
+            continue
+        if isinstance(o, dict) and o.get("schema") == SCHEMA_RELEASE:
+            out.append(o)
+    return out
+
+
+def _stamp(t):
+    """parse_utc datetime -> (version filename stamp YYYYMMDDThhmmssffffff, published_utc text)."""
+    return t.strftime("%Y%m%dT%H%M%S%f"), t.strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+
+
+# ------------------------------------------------------------------------------ vault ----
+def _vault_path(source, root):
+    if not isinstance(source, str) or not source.startswith("vault:") or len(source) <= 6:
+        raise Refused("--source must be vault:<path> (v1 is practice only; the real fetcher is 6-P2)")
+    vp = Path(source[6:]).resolve()
+    r = Path(root).resolve()
+    if vp == r or r in vp.parents:
+        raise Refused("the vault must sit outside the stream root (the grader reads the root)")
+    return vp
+
+
+def _vault_reader(vault, last_key):
+    """read_keys for outcome_known_intake: open the vault, take the earliest draw after
+    last_key. Returns ([key], row) or ([], None). Errors name counts only, never a value."""
+    def read_keys():
+        rows = PC.load_rows(vault)
+        later = []
+        for i, r in enumerate(rows):
+            if not isinstance(r, dict) or not PC.valid_target(r.get("date"), r.get("session")) \
+                    or "draw" not in r:
+                raise ValueError(f"vault row {i} has no valid date/session/draw")
+            k = PC.draw_key(r)
+            if last_key is None or PC.time_order_key(k) > PC.time_order_key(last_key):
+                later.append((PC.time_order_key(k), k, r))
+        if not later:
+            return [], None
+        later.sort(key=lambda x: x[0])
+        if len(later) > 1 and later[0][0] == later[1][0]:
+            raise ValueError("the vault holds the next draw key twice")
+        _o, k, r = later[0]
+        return [k], {"date": r["date"], "session": r["session"], "draw": r["draw"]}
+    return read_keys
+
+
+# ------------------------------------------------------------------------------ modes ----
+def do_dry_run(a):
+    p = guard_root(a.root, a.stream_id)
+    cur = read_pointer(p["current"], a.stream_id)
+    _rows, ckeys = _keys_of(cur.path)
+    last = max(ckeys, key=PC.time_order_key) if ckeys else None
+    say(f"[dry-run] stream {a.stream_id}: released version {cur.version_id}, "
+        f"{len(ckeys)} draws, frontier {_key_txt(last) if last else '-'}")
+    if not p["candidate"].exists():
+        say("[dry-run] no candidate pointer; --stage would intake the next draw after the frontier")
+        return EXIT_OK
+    cand = read_pointer(p["candidate"], a.stream_id)
+    if cand.sha256 == cur.sha256:
+        say("[dry-run] candidate equals the release; --stage would intake the next draw")
+        return EXIT_OK
+    try:
+        info = _release_checks(a, p, cur, cand)
+        say(f"[dry-run] candidate {cand.version_id} is ready: --release would release "
+            f"{len(info['keys'])} draw(s): {', '.join(_key_txt(k) for k in info['keys'])}")
+    except (NotReady, Refused) as e:
+        say(f"[dry-run] candidate {cand.version_id} is pending and not ready: {e}")
+    return EXIT_OK
+
+
+def do_stage(a):
+    p = guard_root(a.root, a.stream_id)
+    vault = _vault_path(a.source, p["root"])
+    read_pointer(p["current"], a.stream_id)        # refuse before the lock file is created
+    with PC.file_lock(p["lock"]):
+        cur = read_pointer(p["current"], a.stream_id)
+        if p["candidate"].exists():
+            cand = read_pointer(p["candidate"], a.stream_id)
+            if cand.sha256 != cur.sha256:
+                raise NotReady(f"candidate {cand.version_id} is not released yet; grade it and run "
+                               "--release before staging the next draw")
+        # Beta X-ITEM6 R1 Finding 3: finish the released pointer's own release record before
+        # this stage replaces the candidate (after that, --release can no longer see it)
+        reconciled = _reconcile_release_record(p, cur)
+        rows, ckeys = _keys_of(cur.path)
+        last = max(ckeys, key=PC.time_order_key) if ckeys else None
+        # write-ahead: t_req, intent, vault read, known line, fsync -- all inside the intake
+        info, row = PC.outcome_known_intake(p["known"], _vault_reader(vault, last),
+                                            source=f"practice:{a.stream_id}")
+        if not info["keys_read"]:
+            say(f"[stage] the vault holds no draw after {_key_txt(last) if last else '-'}; "
+                f"nothing staged{' (release record of ' + cur.version_id + ' recovered)' if reconciled else ''}")
+            return EXIT_OK
+        key = info["keys_read"][0]
+        if key in set(ckeys):
+            raise Refused(f"the vault's next key {_key_txt(key)} is already released")
+        # only now may a value-bearing byte reach disk
+        pub_t = PC.parse_utc(PC.utc_now_z())
+        known_t = PC.parse_utc(info["known_utc"])
+        prev_pub = PC.parse_utc(cur.published_utc)
+        if pub_t < known_t or (prev_pub is not None and pub_t <= prev_pub):
+            raise Refused("the clock is behind the known time or the released version; nothing "
+                          "value-bearing was written")
+        stamp, published = _stamp(pub_t)
+        body = json.dumps(rows + [row], separators=(",", ":")).encode("ascii")
+        sha = PC.sha256_bytes(body)
+        version_id = f"daily3-{stamp}Z-{sha[:12]}"
+        filename = version_id + ".json"
+        if not VERSION_FILENAME_RE.match(filename):
+            raise Refused(f"version name {filename} fails the schema §2 grammar")
+        _write_new_file(p["root"] / filename, body)
+        keys_all = ckeys + [key]
+        first = min(keys_all, key=PC.time_order_key)
+        manifest = {
+            "manifest_schema_version": 1, "version_id": version_id, "filename": filename,
+            "sha256": sha, "size_bytes": len(body), "record_count": len(rows) + 1,
+            "first_draw": {"date": first[0], "session": first[1]},
+            "last_draw": {"date": key[0], "session": key[1]},
+            "published_utc": published, "dataset_lineage_id": cur.dataset_lineage_id,
+            "predecessor_sha256": cur.sha256,
+            "notes": {"k3_stage_run_id": info["run_id"], "source": f"practice:{a.stream_id}",
+                      "outcome_known_utc": info["known_utc"]},
+        }
+        _replace_file(p["candidate"], (json.dumps(manifest, indent=2, sort_keys=True) + "\n").encode("ascii"))
+        chk = read_pointer(p["candidate"], a.stream_id)
+        if chk.sha256 != sha:
+            raise Refused("the candidate pointer does not resolve to the version just written")
+    if reconciled:
+        say(f"[stage] recovered the release record of {cur.version_id} before staging")
+    say(f"[stage] staged {_key_txt(key)} as candidate {version_id} (known_utc {info['known_utc']}"
+        f"{', adopted ' + str(len(info['adopted'])) + ' open intake(s)' if info['adopted'] else ''}); "
+        f"grade it with --dataset-pointer {p['candidate']}")
+    return EXIT_OK
+
+
+def _load_delay(path):
+    if not path:
+        raise Refused("--release needs --delay-config <file> (the stream's committed delay)")
+    raw = Path(path).read_bytes()
+    try:
+        o = json.loads(raw.decode("ascii"))
+    except (ValueError, UnicodeDecodeError) as e:
+        raise Refused(f"delay config {path}: not JSON ({e})")
+    s = o.get("release_delay_seconds") if isinstance(o, dict) else None
+    if not isinstance(o, dict) or o.get("schema") != SCHEMA_DELAY or not PC._is_int(s) or s < 0:
+        raise Refused(f"delay config {path}: needs schema {SCHEMA_DELAY} and an int "
+                      "release_delay_seconds >= 0")
+    return s, PC.sha256_bytes(raw)
+
+
+def _release_checks(a, p, cur, cand):
+    """Every check of --release; raises Refused or NotReady; returns the release facts."""
+    if cand.dataset_lineage_id != cur.dataset_lineage_id or cand.predecessor_sha256 != cur.sha256:
+        raise Refused(f"candidate {cand.version_id} is not the same-lineage successor of the "
+                      f"release {cur.version_id}")
+    crow, ckeys = _keys_of(cur.path)
+    nrow, nkeys = _keys_of(cand.path)
+    by = {PC.draw_key(r): r for r in nrow}
+    if len(by) != len(nrow) or any(by.get(PC.draw_key(r)) != r for r in crow):
+        raise Refused(f"candidate {cand.version_id} does not keep every released row unchanged")
+    new = sorted(set(nkeys) - set(ckeys), key=PC.time_order_key)
+    if not new:
+        raise Refused(f"candidate {cand.version_id} adds no draw")
+    known = PC.OutcomeKnown(p["known"])
+    if known.error:
+        raise Refused(f"outcome-known log cannot be read ({known.error[:120]})")
+    nk = [k for k in new if known.known(k) is None]
+    if nk:
+        raise Refused(f"no outcome-known line for {', '.join(_key_txt(k) for k in nk)} "
+                      "(the intake order cannot be shown)")
+    grades, _torn = PC._read_grades_ex(p["grades"], warn=False)
+    refs, missing = [], []
+    for k in new:
+        g = [x for x in grades
+             if (x.get("target") or {}).get("date") == k[0] and (x.get("target") or {}).get("session") == k[1]
+             and x.get("grading_version_id") == cand.version_id
+             and x.get("grading_dataset_sha256") == cand.sha256
+             and (a.primary_arm is None or x.get("arm_id") == a.primary_arm)]
+        if not g:
+            missing.append(k)
+        else:
+            refs += [{"grade_key": x.get("grade_key"), "state": x.get("state"), "arm_id": x.get("arm_id")}
+                     for x in g]
+    if missing:
+        raise NotReady(f"no grade line made against candidate {cand.version_id} for "
+                       f"{', '.join(_key_txt(k) for k in missing)}"
+                       f"{' (arm ' + a.primary_arm + ')' if a.primary_arm else ''}; grade before release")
+    delay, delay_sha = _load_delay(a.delay_config)
+    pub = PC.parse_utc(cand.published_utc)
+    now = PC.parse_utc(PC.utc_now_z())
+    if pub is None:
+        raise Refused(f"candidate {cand.version_id} has no usable published_utc")
+    wait = delay - (now - pub).total_seconds()
+    if wait > 0:
+        raise NotReady(f"release delay {delay} s not passed ({wait:.0f} s left)")
+    return {"keys": new, "grade_refs": refs, "delay": delay, "delay_sha": delay_sha, "now": now}
+
+
+def _reconcile_release_record(p, cur):
+    """Finish the release record of the released pointer `cur` (caller holds the stage lock).
+    A 'releasing' line for cur.sha256 with no 'released' line means the pointer moved (it resolves
+    to cur now) and the step stopped before its end line. The end line is copied from that
+    'releasing' line, so it keeps the grade refs that _release_checks found before the move; no
+    grade is made or changed here. Called by --release (same-version retry) and by --stage before
+    it replaces the candidate (Beta X-ITEM6 R1 Finding 3). Returns True if a line was written."""
+    mine = [r for r in _release_lines(p["release"]) if r.get("sha256") == cur.sha256]
+    if not mine or any(r.get("phase") == "released" for r in mine):
+        return False
+    _append_line(p["release"], dict(mine[-1], phase="released", recovered=True,
+                                    released_utc=PC.utc_now_z()))
+    return True
+
+
+def do_release(a):
+    p = guard_root(a.root, a.stream_id)
+    read_pointer(p["current"], a.stream_id)        # refuse before the lock file is created
+    with PC.file_lock(p["lock"]):
+        cur = read_pointer(p["current"], a.stream_id)
+        if not p["candidate"].exists():
+            say("[release] no candidate pointer; nothing to release")
+            return EXIT_OK
+        cand = read_pointer(p["candidate"], a.stream_id)
+        if cand.sha256 == cur.sha256:
+            if _reconcile_release_record(p, cur):
+                say(f"[release] recovered the release record of {cur.version_id}")
+            else:
+                say("[release] the candidate is already released; nothing to release")
+            return EXIT_OK
+        info = _release_checks(a, p, cur, cand)
+        cand_bytes = p["candidate"].read_bytes()
+        base = {"schema": SCHEMA_RELEASE, "stream_id": a.stream_id, "version_id": cand.version_id,
+                "sha256": cand.sha256, "predecessor_sha256": cand.predecessor_sha256,
+                "dataset_lineage_id": cand.dataset_lineage_id, "published_utc": cand.published_utc,
+                "keys": [{"date": k[0], "session": k[1]} for k in info["keys"]],
+                "grade_refs": info["grade_refs"], "primary_arm": a.primary_arm,
+                "release_delay_seconds": info["delay"], "delay_config_sha256": info["delay_sha"],
+                "candidate_pointer_sha256": PC.sha256_bytes(cand_bytes),
+                "run_id": f"release-{info['now'].strftime('%Y%m%dT%H%M%S%fZ')}-{os.getpid()}"}
+        _append_line(p["release"], dict(base, phase="releasing", at_utc=PC.utc_now_z()))
+        _replace_file(p["current"], cand_bytes)
+        chk = read_pointer(p["current"], a.stream_id)
+        if chk.sha256 != cand.sha256:
+            raise Refused("the release pointer does not resolve to the candidate after the move")
+        _append_line(p["release"], dict(base, phase="released", released_utc=PC.utc_now_z()))
+    say(f"[release] released {cand.version_id}: {', '.join(_key_txt(k) for k in info['keys'])} "
+        f"({len(info['grade_refs'])} grade line(s) against it)")
+    return EXIT_OK
+
+
+def build_parser():
+    ap = argparse.ArgumentParser(description="K3: stage a practice draw as a candidate, or "
+                                 "release a graded candidate (grade before release).")
+    m = ap.add_mutually_exclusive_group()
+    m.add_argument("--dry-run", action="store_true", help="report only (default)")
+    m.add_argument("--stage", action="store_true", help="intake one draw and write the candidate")
+    m.add_argument("--release", action="store_true", help="release a graded candidate")
+    ap.add_argument("--root", required=True, help="the stream root (practice only in v1)")
+    ap.add_argument("--stream-id", required=True, help="practice stream id ([a-z0-9_-])")
+    ap.add_argument("--source", default=None, help="vault:<path> (--stage)")
+    ap.add_argument("--delay-config", default=None, help=f"JSON {{schema: {SCHEMA_DELAY}, "
+                    "release_delay_seconds}} (--release, and --dry-run readiness)")
+    ap.add_argument("--primary-arm", default=None, help="the declared primary arm whose grade "
+                    "must exist (default: any arm)")
+    return ap
+
+
+def main(argv=None):
+    a = build_parser().parse_args(argv)
+    try:
+        if a.stage:
+            return do_stage(a)
+        if a.release:
+            return do_release(a)
+        return do_dry_run(a)
+    except Refused as e:
+        print(f"REFUSED: {e}", file=sys.stderr, flush=True)
+        return EXIT_REFUSED
+    except NotReady as e:
+        print(f"NOT READY: {e}", file=sys.stderr, flush=True)
+        return EXIT_NOT_READY
+    except (ValueError, OSError) as e:
+        print(f"REFUSED: {type(e).__name__}: {e}", file=sys.stderr, flush=True)
+        return EXIT_REFUSED
+
+
+if __name__ == "__main__":
+    sys.exit(main())

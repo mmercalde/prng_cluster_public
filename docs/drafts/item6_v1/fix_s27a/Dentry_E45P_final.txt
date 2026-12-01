@@ -1,0 +1,26 @@
+2026-12-01 03:31:52,708 - FullScoringWorker - INFO - Initialized SurvivorScorer with prng_type=java_lcg, mod=1000
+2026-12-01 03:31:52,710 - FullScoringWorker - INFO - GlobalStateTracker initialized: 14 global features
+2026-12-01 03:31:52,710 - FullScoringWorker - INFO - [BATCH-GPU] Starting batched feature extraction for 40 seeds...
+2026-12-01 03:31:52,710 - FullScoringWorker - INFO - [HOLDOUT] Computing holdout_hits for 40 seeds...
+2026-12-01 03:31:52,710 - FullScoringWorker - INFO - [HOLDOUT] Offset derived from train_history_len: 240
+2026-12-01 03:31:52,714 - FullScoringWorker - INFO - [HOLDOUT] Complete. Mean holdout_hits: 0.0008
+2026-12-01 03:31:52,714 - SurvivorScorer - INFO - [BATCH-GPU] Extracting 40 seeds × 53 features on cpu
+2026-12-01 03:31:52,785 - SurvivorScorer - INFO - [BATCH-GPU] Transferring results to CPU...
+2026-12-01 03:31:52,815 - SurvivorScorer - INFO - [BATCH-GPU] Complete: 40 seeds, 36 features each
+2026-12-01 03:31:52,904 - FullScoringWorker - INFO - [BATCH-GPU] Complete: 40 seeds in 0.2s (207 seeds/sec)
+2026-12-01 03:31:52,950 - models.wrappers.lightgbm_wrapper - INFO - LightGBM initialized with backend: cpu, device_id: 1
+2026-12-01 03:31:52,950 - models.wrappers.lightgbm_wrapper - INFO - Using LightGBM CPU backend
+2026-12-01 03:31:53,871 - models.wrappers.lightgbm_wrapper - INFO - LightGBM training complete: {'n_estimators': 30, 'best_iteration': 0, 'feature_count': 89, 'gpu_backend': 'cpu', 'device_id': 1, 'best_score': defaultdict(<class 'collections.OrderedDict'>, {'train': OrderedDict([('rmse', 0.014050575675181773)])})}
+2026-12-01 03:31:53,879 - models.wrappers.lightgbm_wrapper - INFO - LightGBM model saved to /home/michael/agent_lanes_20261201/s27a_publisher/out/E3/step6_fixture/fixture/models_lightgbm/best_model.txt
+2026-12-01 03:31:53,879 - models.wrappers.xgboost_wrapper - INFO - XGBoost initialized: use_gpu=False, device_id=0
+2026-12-01 03:31:53,879 - models.wrappers.xgboost_wrapper - INFO - Using XGBoost CPU (hist)
+2026-12-01 03:31:57,264 - models.wrappers.xgboost_wrapper - INFO - XGBoost training complete: {'n_estimators': 30, 'best_iteration': 30, 'feature_count': 89, 'use_gpu': False, 'device_id': 0}
+2026-12-01 03:31:57,268 - models.wrappers.xgboost_wrapper - INFO - XGBoost model saved to /home/michael/agent_lanes_20261201/s27a_publisher/out/E3/step6_fixture/fixture/models_xgboost/best_model.json
+[CAT-B] Input normalization applied: 89 features, scale range [0.0000, 2184.1580]
+[S121] Y normalization: mean=0.112782 std=0.017268 range=[-1.877, 1.878]
+[S96A] Full-batch mode: 0.0MB on GPU, no DataLoader (eliminates ~1 batch iters/epoch)
+[S121] Y normalization: mean=0.112782 std=0.017268 range=[-1.877, 1.878]
+[S96A] Full-batch mode: 0.0MB on GPU, no DataLoader (eliminates ~1 batch iters/epoch)
+{"gate": "E45P", "status": "PASS", "s": 52.9, "expected_red_until": "item 6 fix s27a (Beta X-ITEM6 R1 Finding 2)"}
+SUMMARY 1/1 PASS; results /home/michael/agent_lanes_20261201/s27a_publisher/out/E3/results_test_loop_entry_replay.json
+rc=0

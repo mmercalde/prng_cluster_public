@@ -1,0 +1,209 @@
+### 2026-12-01T02:54:59Z clone=/home/michael/agent_lanes_20261130/s24s_item6sync/p2 cmd=G_BASE_ROOT=/home/michael/agent_lanes_20261130/s24s_item6sync/base_2eb65de G_SELFTEST_DIR=/home/michael/agent_lanes_20261130/s24s_item6sync/out/final/G python3 -u tests/test_c13_audit_result_g.py
+Mem:              21           3           0           0          16          16
+PASS test_GA1_cli_rules                              4.45s
+2026-11-30 18:55:03 [WARNING] Policies not found at /home/michael/agent_lanes_20261130/s24s_item6sync/out/final/G/ga2a_new/none.json, using defaults
+2026-11-30 18:55:03 [INFO] Chapter13TriggerManager initialized
+2026-11-30 18:55:03 [INFO] Approval request created: pending_approval.json
+2026-11-30 18:55:03 [WARNING] Policies not found at /home/michael/agent_lanes_20261130/s24s_item6sync/out/final/G/ga2a_base/none.json, using defaults
+2026-11-30 18:55:03 [INFO] Chapter13TriggerManager initialized
+2026-11-30 18:55:03 [INFO] Approval request created: pending_approval.json
+PASS test_GA2_default_parity                         3.26s
+2026-11-30 18:55:07 [WARNING] Policies not found at /home/michael/agent_lanes_20261130/s24s_item6sync/out/final/G/ga3/none.json, using defaults
+2026-11-30 18:55:07 [INFO] Chapter13TriggerManager initialized
+2026-11-30 18:55:07 [INFO] Audit-only request recorded (not actionable): /home/michael/agent_lanes_20261130/s24s_item6sync/out/final/G/ga3/audit/c13_request_audit_only.json
+PASS test_GA3_audit_only_unit                        0.01s
+2026-11-30 18:55:07 [WARNING] Policies not found at /home/michael/agent_lanes_20261130/s24s_item6sync/out/final/G/ga4_escalated_actionable/none.json, using defaults
+2026-11-30 18:55:07 [INFO] Chapter13TriggerManager initialized
+2026-11-30 18:55:07 [WARNING] Policies not found at /home/michael/agent_lanes_20261130/s24s_item6sync/out/final/G/ga4_escalated_actionable/none.json, using defaults
+2026-11-30 18:55:07 [INFO] Chapter13AcceptanceEngine initialized
+2026-11-30 18:55:07 [INFO] Chapter13Orchestrator initialized
+2026-11-30 18:55:07 [INFO]   LLM: disabled
+2026-11-30 18:55:07 [INFO]   Policies: /home/michael/agent_lanes_20261130/s24s_item6sync/out/final/G/ga4_escalated_actionable/none.json
+2026-11-30 18:55:07 [INFO] 
+============================================================
+2026-11-30 18:55:07 [INFO] CHAPTER 13 CYCLE â€” cycle_20261201_025507
+2026-11-30 18:55:07 [INFO] ============================================================
+2026-11-30 18:55:07 [INFO] 
+ðŸ“Š Step 1: Generating diagnostics...
+2026-11-30 18:55:07 [INFO] 
+ðŸ” Step 2: Evaluating triggers...
+2026-11-30 18:55:07 [INFO] âš ï¸ Trigger fired: n_draws_accumulated
+2026-11-30 18:55:07 [INFO] 
+ðŸ¤– Step 3: Getting LLM analysis...
+2026-11-30 18:55:07 [INFO]    LLM recommendation: RETRAIN
+2026-11-30 18:55:07 [INFO] 
+âœ“ Step 4: Validating proposal...
+2026-11-30 18:55:07 [INFO] âš ï¸ Proposal ESCALATED to human review
+2026-11-30 18:55:07 [INFO] Approval request created: pending_approval.json
+2026-11-30 18:55:07 [WARNING] Policies not found at /home/michael/agent_lanes_20261130/s24s_item6sync/out/final/G/ga4_escalated_audit_only/none.json, using defaults
+2026-11-30 18:55:07 [INFO] Chapter13TriggerManager initialized
+2026-11-30 18:55:07 [WARNING] Policies not found at /home/michael/agent_lanes_20261130/s24s_item6sync/out/final/G/ga4_escalated_audit_only/none.json, using defaults
+2026-11-30 18:55:07 [INFO] Chapter13AcceptanceEngine initialized
+2026-11-30 18:55:07 [INFO] Chapter13Orchestrator initialized
+2026-11-30 18:55:07 [INFO]   LLM: disabled
+2026-11-30 18:55:07 [INFO]   Policies: /home/michael/agent_lanes_20261130/s24s_item6sync/out/final/G/ga4_escalated_audit_only/none.json
+2026-11-30 18:55:07 [INFO] 
+============================================================
+2026-11-30 18:55:07 [INFO] CHAPTER 13 CYCLE â€” cycle_20261201_025507
+2026-11-30 18:55:07 [INFO] ============================================================
+2026-11-30 18:55:07 [INFO] 
+ðŸ“Š Step 1: Generating diagnostics...
+2026-11-30 18:55:07 [INFO] 
+ðŸ” Step 2: Evaluating triggers...
+2026-11-30 18:55:07 [INFO] âš ï¸ Trigger fired: n_draws_accumulated
+2026-11-30 18:55:07 [INFO] 
+ðŸ¤– Step 3: Getting LLM analysis...
+2026-11-30 18:55:07 [INFO]    LLM recommendation: RETRAIN
+2026-11-30 18:55:07 [INFO] 
+âœ“ Step 4: Validating proposal...
+2026-11-30 18:55:07 [INFO] âš ï¸ Proposal ESCALATED to human review
+2026-11-30 18:55:07 [INFO] Audit-only request recorded (not actionable): /home/michael/agent_lanes_20261130/s24s_item6sync/out/final/G/ga4_escalated_audit_only/audit.json
+2026-11-30 18:55:07 [WARNING] Policies not found at /home/michael/agent_lanes_20261130/s24s_item6sync/out/final/G/ga4_accepted_watcher_actionable/none.json, using defaults
+2026-11-30 18:55:07 [INFO] Chapter13TriggerManager initialized
+2026-11-30 18:55:07 [WARNING] Policies not found at /home/michael/agent_lanes_20261130/s24s_item6sync/out/final/G/ga4_accepted_watcher_actionable/none.json, using defaults
+2026-11-30 18:55:07 [INFO] Chapter13AcceptanceEngine initialized
+2026-11-30 18:55:07 [INFO] Chapter13Orchestrator initialized
+2026-11-30 18:55:07 [INFO]   LLM: disabled
+2026-11-30 18:55:07 [INFO]   Policies: /home/michael/agent_lanes_20261130/s24s_item6sync/out/final/G/ga4_accepted_watcher_actionable/none.json
+2026-11-30 18:55:07 [INFO] 
+============================================================
+2026-11-30 18:55:07 [INFO] CHAPTER 13 CYCLE â€” cycle_20261201_025507
+2026-11-30 18:55:07 [INFO] ============================================================
+2026-11-30 18:55:07 [INFO] 
+ðŸ“Š Step 1: Generating diagnostics...
+2026-11-30 18:55:07 [INFO] 
+ðŸ” Step 2: Evaluating triggers...
+2026-11-30 18:55:07 [INFO] âš ï¸ Trigger fired: n_draws_accumulated
+2026-11-30 18:55:07 [INFO] 
+ðŸ¤– Step 3: Getting LLM analysis...
+2026-11-30 18:55:07 [INFO]    LLM recommendation: RETRAIN
+2026-11-30 18:55:07 [INFO] 
+âœ“ Step 4: Validating proposal...
+2026-11-30 18:55:07 [INFO] âœ… Proposal ACCEPTED
+2026-11-30 18:55:07 [INFO] ðŸ“‹ Routing to WATCHER daemon for approval
+2026-11-30 18:55:07 [INFO] Approval request created: pending_approval.json
+2026-11-30 18:55:07 [WARNING] Policies not found at /home/michael/agent_lanes_20261130/s24s_item6sync/out/final/G/ga4_accepted_watcher_audit_only/none.json, using defaults
+2026-11-30 18:55:07 [INFO] Chapter13TriggerManager initialized
+2026-11-30 18:55:07 [WARNING] Policies not found at /home/michael/agent_lanes_20261130/s24s_item6sync/out/final/G/ga4_accepted_watcher_audit_only/none.json, using defaults
+2026-11-30 18:55:07 [INFO] Chapter13AcceptanceEngine initialized
+2026-11-30 18:55:07 [INFO] Chapter13Orchestrator initialized
+2026-11-30 18:55:07 [INFO]   LLM: disabled
+2026-11-30 18:55:07 [INFO]   Policies: /home/michael/agent_lanes_20261130/s24s_item6sync/out/final/G/ga4_accepted_watcher_audit_only/none.json
+2026-11-30 18:55:07 [INFO] 
+============================================================
+2026-11-30 18:55:07 [INFO] CHAPTER 13 CYCLE â€” cycle_20261201_025507
+2026-11-30 18:55:07 [INFO] ============================================================
+2026-11-30 18:55:07 [INFO] 
+ðŸ“Š Step 1: Generating diagnostics...
+2026-11-30 18:55:07 [INFO] 
+ðŸ” Step 2: Evaluating triggers...
+2026-11-30 18:55:07 [INFO] âš ï¸ Trigger fired: n_draws_accumulated
+2026-11-30 18:55:07 [INFO] 
+ðŸ¤– Step 3: Getting LLM analysis...
+2026-11-30 18:55:07 [INFO]    LLM recommendation: RETRAIN
+2026-11-30 18:55:07 [INFO] 
+âœ“ Step 4: Validating proposal...
+2026-11-30 18:55:07 [INFO] âœ… Proposal ACCEPTED
+2026-11-30 18:55:07 [INFO] ðŸ“‹ Routing to WATCHER daemon for approval
+2026-11-30 18:55:07 [INFO] Audit-only request recorded (not actionable): /home/michael/agent_lanes_20261130/s24s_item6sync/out/final/G/ga4_accepted_watcher_audit_only/audit.json
+2026-11-30 18:55:07 [WARNING] Policies not found at /home/michael/agent_lanes_20261130/s24s_item6sync/out/final/G/ga4_accepted_v1_actionable/none.json, using defaults
+2026-11-30 18:55:07 [INFO] Chapter13TriggerManager initialized
+2026-11-30 18:55:07 [WARNING] Policies not found at /home/michael/agent_lanes_20261130/s24s_item6sync/out/final/G/ga4_accepted_v1_actionable/none.json, using defaults
+2026-11-30 18:55:07 [INFO] Chapter13AcceptanceEngine initialized
+2026-11-30 18:55:07 [INFO] Chapter13Orchestrator initialized
+2026-11-30 18:55:07 [INFO]   LLM: disabled
+2026-11-30 18:55:07 [INFO]   Policies: /home/michael/agent_lanes_20261130/s24s_item6sync/out/final/G/ga4_accepted_v1_actionable/none.json
+2026-11-30 18:55:07 [INFO] 
+============================================================
+2026-11-30 18:55:07 [INFO] CHAPTER 13 CYCLE â€” cycle_20261201_025507
+2026-11-30 18:55:07 [INFO] ============================================================
+2026-11-30 18:55:07 [INFO] 
+ðŸ“Š Step 1: Generating diagnostics...
+2026-11-30 18:55:07 [INFO] 
+ðŸ” Step 2: Evaluating triggers...
+2026-11-30 18:55:07 [INFO] âš ï¸ Trigger fired: n_draws_accumulated
+2026-11-30 18:55:07 [INFO] 
+ðŸ¤– Step 3: Getting LLM analysis...
+2026-11-30 18:55:07 [INFO]    LLM recommendation: RETRAIN
+2026-11-30 18:55:07 [INFO] 
+âœ“ Step 4: Validating proposal...
+2026-11-30 18:55:07 [INFO] âœ… Proposal ACCEPTED
+2026-11-30 18:55:07 [INFO] ðŸ“‹ v1 mode: Requesting human approval...
+2026-11-30 18:55:07 [INFO] Approval request created: pending_approval.json
+2026-11-30 18:55:07 [WARNING] Policies not found at /home/michael/agent_lanes_20261130/s24s_item6sync/out/final/G/ga4_accepted_v1_audit_only/none.json, using defaults
+2026-11-30 18:55:07 [INFO] Chapter13TriggerManager initialized
+2026-11-30 18:55:07 [WARNING] Policies not found at /home/michael/agent_lanes_20261130/s24s_item6sync/out/final/G/ga4_accepted_v1_audit_only/none.json, using defaults
+2026-11-30 18:55:07 [INFO] Chapter13AcceptanceEngine initialized
+2026-11-30 18:55:07 [INFO] Chapter13Orchestrator initialized
+2026-11-30 18:55:07 [INFO]   LLM: disabled
+2026-11-30 18:55:07 [INFO]   Policies: /home/michael/agent_lanes_20261130/s24s_item6sync/out/final/G/ga4_accepted_v1_audit_only/none.json
+2026-11-30 18:55:07 [INFO] 
+============================================================
+2026-11-30 18:55:07 [INFO] CHAPTER 13 CYCLE â€” cycle_20261201_025507
+2026-11-30 18:55:07 [INFO] ============================================================
+2026-11-30 18:55:07 [INFO] 
+ðŸ“Š Step 1: Generating diagnostics...
+2026-11-30 18:55:07 [INFO] 
+ðŸ” Step 2: Evaluating triggers...
+2026-11-30 18:55:07 [INFO] âš ï¸ Trigger fired: n_draws_accumulated
+2026-11-30 18:55:07 [INFO] 
+ðŸ¤– Step 3: Getting LLM analysis...
+2026-11-30 18:55:07 [INFO]    LLM recommendation: RETRAIN
+2026-11-30 18:55:07 [INFO] 
+âœ“ Step 4: Validating proposal...
+2026-11-30 18:55:07 [INFO] âœ… Proposal ACCEPTED
+2026-11-30 18:55:07 [INFO] ðŸ“‹ v1 mode: Requesting human approval...
+2026-11-30 18:55:07 [INFO] Audit-only request recorded (not actionable): /home/michael/agent_lanes_20261130/s24s_item6sync/out/final/G/ga4_accepted_v1_audit_only/audit.json
+2026-11-30 18:55:07 [WARNING] Policies not found at /home/michael/agent_lanes_20261130/s24s_item6sync/out/final/G/ga4_no_llm_actionable/none.json, using defaults
+2026-11-30 18:55:07 [INFO] Chapter13TriggerManager initialized
+2026-11-30 18:55:07 [WARNING] Policies not found at /home/michael/agent_lanes_20261130/s24s_item6sync/out/final/G/ga4_no_llm_actionable/none.json, using defaults
+2026-11-30 18:55:07 [INFO] Chapter13AcceptanceEngine initialized
+2026-11-30 18:55:07 [INFO] Chapter13Orchestrator initialized
+2026-11-30 18:55:07 [INFO]   LLM: disabled
+2026-11-30 18:55:07 [INFO]   Policies: /home/michael/agent_lanes_20261130/s24s_item6sync/out/final/G/ga4_no_llm_actionable/none.json
+2026-11-30 18:55:07 [INFO] 
+============================================================
+2026-11-30 18:55:07 [INFO] CHAPTER 13 CYCLE â€” cycle_20261201_025507
+2026-11-30 18:55:07 [INFO] ============================================================
+2026-11-30 18:55:07 [INFO] 
+ðŸ“Š Step 1: Generating diagnostics...
+2026-11-30 18:55:07 [INFO] 
+ðŸ” Step 2: Evaluating triggers...
+2026-11-30 18:55:07 [INFO] âš ï¸ Trigger fired: n_draws_accumulated
+2026-11-30 18:55:07 [INFO] 
+ðŸ¤– Step 3: LLM analysis skipped (disabled)
+2026-11-30 18:55:07 [INFO] 
+âœ“ Step 4: Using trigger-based action (no LLM proposal)
+2026-11-30 18:55:07 [INFO] Approval request created: pending_approval.json
+2026-11-30 18:55:07 [WARNING] Policies not found at /home/michael/agent_lanes_20261130/s24s_item6sync/out/final/G/ga4_no_llm_audit_only/none.json, using defaults
+2026-11-30 18:55:07 [INFO] Chapter13TriggerManager initialized
+2026-11-30 18:55:07 [WARNING] Policies not found at /home/michael/agent_lanes_20261130/s24s_item6sync/out/final/G/ga4_no_llm_audit_only/none.json, using defaults
+2026-11-30 18:55:07 [INFO] Chapter13AcceptanceEngine initialized
+2026-11-30 18:55:07 [INFO] Chapter13Orchestrator initialized
+2026-11-30 18:55:07 [INFO]   LLM: disabled
+2026-11-30 18:55:07 [INFO]   Policies: /home/michael/agent_lanes_20261130/s24s_item6sync/out/final/G/ga4_no_llm_audit_only/none.json
+2026-11-30 18:55:07 [INFO] 
+============================================================
+2026-11-30 18:55:07 [INFO] CHAPTER 13 CYCLE â€” cycle_20261201_025507
+2026-11-30 18:55:07 [INFO] ============================================================
+2026-11-30 18:55:07 [INFO] 
+ðŸ“Š Step 1: Generating diagnostics...
+2026-11-30 18:55:07 [INFO] 
+ðŸ” Step 2: Evaluating triggers...
+2026-11-30 18:55:07 [INFO] âš ï¸ Trigger fired: n_draws_accumulated
+2026-11-30 18:55:07 [INFO] 
+ðŸ¤– Step 3: LLM analysis skipped (disabled)
+2026-11-30 18:55:07 [INFO] 
+âœ“ Step 4: Using trigger-based action (no LLM proposal)
+2026-11-30 18:55:07 [INFO] Audit-only request recorded (not actionable): /home/michael/agent_lanes_20261130/s24s_item6sync/out/final/G/ga4_no_llm_audit_only/audit.json
+PASS test_GA4_escalated_and_proposal_routes          0.30s
+PASS test_GA5_real_child_audit_only_watched          1.41s
+2026-11-30 18:55:09 [INFO] Chapter13TriggerManager initialized
+PASS test_GA6_kill_after_audit_write                 1.08s
+PASS test_GA7_result_json_success                    0.58s
+PASS test_GA8_result_json_genesis                    0.62s
+PASS test_GA9_result_json_error_and_reader           0.96s
+PASS test_GA10_write_once_durability                 0.01s
+RESULT_JSON {"mutant": null, "hits": 0, "status": [["test_GA1_cli_rules", "PASS", ""], ["test_GA2_default_parity", "PASS", ""], ["test_GA3_audit_only_unit", "PASS", ""], ["test_GA4_escalated_and_proposal_routes", "PASS", ""], ["test_GA5_real_child_audit_only_watched", "PASS", ""], ["test_GA6_kill_after_audit_write", "PASS", ""], ["test_GA7_result_json_success", "PASS", ""], ["test_GA8_result_json_genesis", "PASS", ""], ["test_GA9_result_json_error_and_reader", "PASS", ""], ["test_GA10_write_once_durability", "PASS", ""]]}
+10 passed, 0 failed; outputs /home/michael/agent_lanes_20261130/s24s_item6sync/out/final/G
+### rc=0 secs=13

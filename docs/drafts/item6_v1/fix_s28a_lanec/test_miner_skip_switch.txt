@@ -1,0 +1,320 @@
+VERIFICATION test_miner_skip_switch START
+  miner/range_miner_coordinator.py sha256 b57f3c5a7eeaa102
+  window_optimizer_integration_final.py sha256 c4b60622b1c7f978
+  utils/step1_search_ledger.py sha256 7879f9b2d9696101
+  utils/survivor_volume_estimator.py sha256 2c0a45e78409f396
+[PASS] G-OFF-PAYLOAD: phases 1-4, switch off (absent or None): payload bytes identical to HEAD's builder
+[PASS] G-OFF-DISPATCH: phases 1-4, no delivery record: dispatched payloads identical to HEAD's
+[PASS] G-OFF-SERVE-CTX: default off: the same serve context as HEAD, no delivery record, result untouched
+[PASS] G-OFF-INTEG-CALL: switch off: run_trial_miner gets the same 40 arguments as HEAD's integration
+[PASS] G-OFF-SEARCH-ID: key absent or false: search_space_digest 547b5c5e8a03 = HEAD's
+[PASS] G-OFF-ESTIMATOR: geometry without the key: the same request digest and sampled payloads as HEAD's
+[PASS] G-OFF-READERS: 8 record/NPZ/finalizer/worker files: unchanged from HEAD and never read the switch; the payload (identical off) is the only GPU input
+[PASS] G-ON-PAYLOAD: on: phases 1-2 add exactly skip_range = the pair; phases 3-4 identical to HEAD's
+[PASS] G-ON-DISPATCH: the run's pair reaches the phase 1 payload; another run's record, or phase 3, gets none
+[SKIP-DELIVERY] 94 skip hypotheses per seed against the baseline's 17 (5.53x); phase 1-2 time, lease renewal gaps and survivor volume were measured only at [0, 16] — measure them for this geometry
+[PASS] G-ON-SERVE: on: the pair recorded for this run and on its result; out of range, wrong order, None, or a non-bool switch refused before the staging dir exists
+[PASS] G-ON-WORKER-ARGS: the worker's parse -> _constant_prefix: int32 skip scalars [0, 16] off, [6, 99] on
+[PASS] G-VALIDATION: 0..255, min <= max, plain ints: accepted at the bounds; every violation refused at both sites (builder and run_trial_miner, before anything exists)
+[PASS] G-SEARCH: on needs its own search (digest differs); on outside a search, on with a baseline search, or off with a switched-on search: refused before any study
+[PASS] G-ON-INTEG-CALL: coordinator.deliver_skip_range=True: run_trial_miner gets deliver_skip_range=True
+[PASS] G-ON-ESTIMATOR: geometry deliver_skip_range=true: phases 1-2 sampled at [6, 99]; false = HEAD's
+[PASS] G-WO-ON: run_bayesian_optimization: off = HEAD's coordinator; on adds exactly deliver_skip_range=True
+[PASS] G-WO-CLI: CLI: --deliver-skip-range without --use-range-miner exits 2 before any work; flag listed
+[PASS] G-Q1-ABSENT-FALSE: absent vs false: same validated geometry, digest 91a1f14d9560, sample [108888, 125], payloads, and gate evidence record (UNAVAILABLE)
+[PASS] G-Q2-CHECKPOINT: checkpoint identity: off digest = HEAD's; on differs; recovery's context check refuses the other arm's member in both directions, accepts its own
+[PASS] G-Q2-STUDY: study: legacy adopt, baseline resume of a switched study, and automatic selection refused before any study opens; backstop tags a fresh switched study, refuses an untagged one with trials and a baseline add to a switched one, writes nothing off
+[SKIP-DELIVERY] marking /home/michael/agent_lanes_20261201/s27b_k3release/s28a/r_test_miner_skip_switch/logs/test_miner_skip_switch/r3root_sw as the switched-on arm's output root. Isolation holds only with a separate output root per arm and ONE publisher at a time: no baseline Step 1 may publish into this root while this run is live. Any backup or restore of this root must carry .s172_accumulator/skip_delivery_arm.
+[PASS] G-R3-Q2-OUTPUT-ROOT: output root (real finalizer, link never written): off refused on a switched root at preflight and recheck; on refused over a baseline generation and on an unmarked root at recheck; same-arm and empty roots allowed; off writes nothing; marked root still finalizes; recheck sits immediately before finalize_run
+[PASS] G-R3-Q2-AUTOSELECT: automatic selection: the newer switched study is skipped and the baseline one resumed; no trial is allocated in the switched study
+[PASS] G-R3-Q4-SAMPLING: pin [6, 99] with 3 trials (or no budget) and sampled max 256 refused at search open; 1 trial accepted; tracked 250 accepted; off digest = HEAD's; the child refuses sampled 256 and accepts the tracked bounds
+[PASS] G-R3-Q4-LAUNCHER: None, 'true', 1, 0, '' refused at entry; default and False reach HEAD's outcome
+[PASS] G-SW2-Q4-DOMAINS: 72 cases: search open and child agree; Beta's skip_min.max=256 / skip_max.max=250 refused wherever the run can sample; a fresh 1-trial pinned run exempt, a resumed one not; the checked object reaches the sampler; check precedes the study load
+[PASS] G-SW2-Q2-SCOPE: overlap: off passed before the mark (the stated limit); the banner, docstring and both refusals state separate roots, one publisher at a time and the marker in backup/restore; the serial orders are refused; off prints nothing
+[PASS] G-SW3-Q2-OVERLAP: same-root overlap, both orders: the second generation's parent is the first and it carries the first's one row with zero fresh rows (the stated limit)
+[W 2026-12-01 04:44:06,978] Trial 0 failed with parameters: {'window_size': 8, 'offset': 25, 'session_idx': 1} because of the following error: ValueError('The `low` value must be smaller than or equal to the `high` value (low=5, high=3).').
+Traceback (most recent call last):
+  File "/home/michael/venvs/torch/lib/python3.10/site-packages/optuna/study/_optimize.py", line 201, in _run_trial
+    value_or_values = func(trial)
+  File "/home/michael/agent_lanes_20261201/s27b_k3release/s28a/r_test_miner_skip_switch/window_optimizer_bayesian.py", line 576, in optuna_objective
+    skip_min = trial.suggest_int('skip_min',
+  File "/home/michael/venvs/torch/lib/python3.10/site-packages/optuna/_convert_positional_args.py", line 135, in converter_wrapper
+    return func(**kwargs)  # type: ignore[call-arg]
+  File "/home/michael/venvs/torch/lib/python3.10/site-packages/optuna/trial/_trial.py", line 327, in suggest_int
+    distribution = IntDistribution(low=low, high=high, log=log, step=step)
+  File "/home/michael/venvs/torch/lib/python3.10/site-packages/optuna/distributions.py", line 356, in __init__
+    raise ValueError(
+ValueError: The `low` value must be smaller than or equal to the `high` value (low=5, high=3).
+[W 2026-12-01 04:44:06,983] Trial 0 failed with value None.
+[W 2026-12-01 04:44:07,466] Trial 0 failed with parameters: {'window_size': 8, 'offset': 25, 'session_idx': 1, 'skip_min': 251} because of the following error: ValueError('The `low` value must be smaller than or equal to the `high` value (low=251, high=250).').
+Traceback (most recent call last):
+  File "/home/michael/venvs/torch/lib/python3.10/site-packages/optuna/study/_optimize.py", line 201, in _run_trial
+    value_or_values = func(trial)
+  File "/home/michael/agent_lanes_20261201/s27b_k3release/s28a/r_test_miner_skip_switch/window_optimizer_bayesian.py", line 579, in optuna_objective
+    skip_max = trial.suggest_int('skip_max',
+  File "/home/michael/venvs/torch/lib/python3.10/site-packages/optuna/_convert_positional_args.py", line 135, in converter_wrapper
+    return func(**kwargs)  # type: ignore[call-arg]
+  File "/home/michael/venvs/torch/lib/python3.10/site-packages/optuna/trial/_trial.py", line 327, in suggest_int
+    distribution = IntDistribution(low=low, high=high, log=log, step=step)
+  File "/home/michael/venvs/torch/lib/python3.10/site-packages/optuna/distributions.py", line 356, in __init__
+    raise ValueError(
+ValueError: The `low` value must be smaller than or equal to the `high` value (low=251, high=250).
+[W 2026-12-01 04:44:07,467] Trial 0 failed with value None.
+[W 2026-12-01 04:44:07,953] Trial 0 failed with parameters: {'window_size': 8, 'offset': 25, 'session_idx': 1, 'skip_min': 251} because of the following error: ValueError('The `low` value must be smaller than or equal to the `high` value (low=251, high=250).').
+Traceback (most recent call last):
+  File "/home/michael/venvs/torch/lib/python3.10/site-packages/optuna/study/_optimize.py", line 201, in _run_trial
+    value_or_values = func(trial)
+  File "/home/michael/agent_lanes_20261201/s27b_k3release/s28a/r_test_miner_skip_switch/window_optimizer_bayesian.py", line 579, in optuna_objective
+    skip_max = trial.suggest_int('skip_max',
+  File "/home/michael/venvs/torch/lib/python3.10/site-packages/optuna/_convert_positional_args.py", line 135, in converter_wrapper
+    return func(**kwargs)  # type: ignore[call-arg]
+  File "/home/michael/venvs/torch/lib/python3.10/site-packages/optuna/trial/_trial.py", line 327, in suggest_int
+    distribution = IntDistribution(low=low, high=high, log=log, step=step)
+  File "/home/michael/venvs/torch/lib/python3.10/site-packages/optuna/distributions.py", line 356, in __init__
+    raise ValueError(
+ValueError: The `low` value must be smaller than or equal to the `high` value (low=251, high=250).
+[W 2026-12-01 04:44:07,953] Trial 0 failed with value None.
+[W 2026-12-01 04:44:14,445] Trial 1 failed with parameters: {'window_size': 30, 'offset': 72, 'session_idx': 1} because of the following error: RuntimeError('[SKIP-DELIVERY] skip_delivery_exact_pin is for the single enqueued trial 0 only; trial 1 would be pinned without sampling').
+Traceback (most recent call last):
+  File "/home/michael/venvs/torch/lib/python3.10/site-packages/optuna/study/_optimize.py", line 201, in _run_trial
+    value_or_values = func(trial)
+  File "/home/michael/agent_lanes_20261201/s27b_k3release/s28a/r_test_miner_skip_switch/window_optimizer_bayesian.py", line 570, in optuna_objective
+    raise RuntimeError(
+RuntimeError: [SKIP-DELIVERY] skip_delivery_exact_pin is for the single enqueued trial 0 only; trial 1 would be pinned without sampling
+[W 2026-12-01 04:44:14,445] Trial 1 failed with value None.
+[PASS] G-SW3-Q4-EXACT-PIN: real Optuna: switched exact pins [251, 255], [6, 99], [0, 255] reach the objective exactly; without the key [251, 255] fails live and at HEAD (the reproduction); off runs (pinned and unpinned) equal HEAD's; an exact pin past trial 0 fails closed; the child sets the key only for a switched fresh one-trial full pin
+[PASS] G-SW3-RESUME-RULE: WATCHER's rule pinned; named study + resume_study=false and empty name + resume_study=true: search open and the child give the same verdict
+[PASS] G-Q4-VALIDATOR: validator: None, '', 'true', 'false', 1, 0, [], {} refused at the validator, search open/S4, estimator and run_trial_miner; on pins [6, 256] and sampled bound 300 refused at search open; the gate refuses [6, 256] before its GPU probe
+[PASS] G-Q4-CLI: CLI: on with pin [6, 256], or on with --config-file: exit 2 before any work
+[PASS] G-F4-KWONLY: deliver_skip_range is keyword-only; both functions' positional slots equal HEAD's
+[KILLED] MS1 key added while off (by g_off_payload) TypeError: 'NoneType' object is not iterable
+[KILLED] MS2 key added on hybrid phases (by g_on_payload) AssertionError: phase 3: the hybrid payload changed
+[KILLED] MS3 bounds swapped (by g_on_payload) AssertionError: 1
+[KILLED] MS4 the 255 bound dropped (by g_validation) AssertionError: not refused (wanted 'outside')
+[KILLED] MS5 bool accepted as int (by g_validation) AssertionError: not refused (wanted 'plain int')
+[KILLED] MS5b a non-bool switch accepted (by g_q4_validator) AssertionError: not refused (wanted 'must be a bool')
+[KILLED] MS6 dispatch does not hand the pair (by g_on_dispatch) KeyError: 'skip_range'
+[SKIP-DELIVERY] 94 skip hypotheses per seed against the baseline's 17 (5.53x); phase 1-2 time, lease renewal gaps and survivor volume were measured only at [0, 16] — measure them for this geometry
+[KILLED] MS7 run_trial_miner records nothing (by g_on_serve) AttributeError: 'RangeMinerCoordinator' object has no attribute '_constant_skip_delivery'
+[SKIP-DELIVERY] 94 skip hypotheses per seed against the baseline's 17 (5.53x); phase 1-2 time, lease renewal gaps and survivor volume were measured only at [0, 16] — measure them for this geometry
+[SKIP-DELIVERY] 251 skip hypotheses per seed against the baseline's 17 (14.76x); phase 1-2 time, lease renewal gaps and survivor volume were measured only at [0, 16] — measure them for this geometry
+[KILLED] MS8 run_trial_miner bypasses the validator (by g_on_serve) AssertionError: not refused (wanted 'outside')
+[KILLED] MS9 a delivery record exists while off (by g_off_serve_ctx) AssertionError: a delivery record exists while off
+[KILLED] MS10 search key dropped (by g_search) KeyError: 'constant_skip_delivery'
+[KILLED] MS11 search key always present (by g_off_search_id) AssertionError: presented configuration differs from HEAD's
+[KILLED] MS12 baseline may use a switched-on search (by g_search) AssertionError: not refused (wanted 'may not add trials')
+[KILLED] MS13 switched-on run outside a search allowed (by g_search) TypeError: 'NoneType' object is not subscriptable
+[KILLED] MS14 integration always passes the switch (by g_off_integ_call) AssertionError: ['deliver_skip_range']
+[KILLED] MS15 integration never passes the switch (by g_on_integ_call) AssertionError: None
+[KILLED] MS16 estimator ignores the switch (by g_on_estimator) KeyError: 'skip_range'
+[KILLED] MS17 estimator rejects a baseline-free key check (by g_on_estimator) GeometryError: unknown geometry parameter(s) ['deliver_skip_range']: an unknown parameter is never assumed harmless
+[KILLED] MS18 coordinator attribute set while off (by g_wo_on) AssertionError: switch off: coordinator attributes differ from HEAD's
+[KILLED] MS20 explicit false kept in the estimator geometry (by g_q1_absent_false) AssertionError: validated geometry differs (absent vs false)
+[KILLED] MS21 explicit false kept in the gate record (by g_q1_absent_false) AssertionError: gate evidence records differ (absent vs false)
+[KILLED] MS22 checkpoint identity ignores the switch (by g_q2_checkpoint) AssertionError: switch on: run-context digest does not bind the arm
+[KILLED] MS23 a switched search adopts a legacy study (by g_q2_study) AssertionError: not refused (wanted 'never adopts')
+[KILLED] MS24 baseline resumes a switched study (by g_q2_study) AssertionError: not refused (wanted 'may not resume it')
+[KILLED] MS25 backstop tags a study with earlier trials (by g_q2_study) AssertionError: not refused (wanted 'another arm')
+[SKIP-DELIVERY] marking /home/michael/agent_lanes_20261201/s27b_k3release/s28a/r_test_miner_skip_switch/logs/test_miner_skip_switch/r3root_sw as the switched-on arm's output root. Isolation holds only with a separate output root per arm and ONE publisher at a time: no baseline Step 1 may publish into this root while this run is live. Any backup or restore of this root must carry .s172_accumulator/skip_delivery_arm.
+[KILLED] MS26 a baseline run accepted on a switched root (by g_r3_q2_output_root) AssertionError: not refused (wanted 'belongs to the switched-on arm')
+[SKIP-DELIVERY] marking /home/michael/agent_lanes_20261201/s27b_k3release/s28a/r_test_miner_skip_switch/logs/test_miner_skip_switch/r3root_sw as the switched-on arm's output root. Isolation holds only with a separate output root per arm and ONE publisher at a time: no baseline Step 1 may publish into this root while this run is live. Any backup or restore of this root must carry .s172_accumulator/skip_delivery_arm.
+[SKIP-DELIVERY] marking /home/michael/agent_lanes_20261201/s27b_k3release/s28a/r_test_miner_skip_switch/logs/test_miner_skip_switch/r3root_bl as the switched-on arm's output root. Isolation holds only with a separate output root per arm and ONE publisher at a time: no baseline Step 1 may publish into this root while this run is live. Any backup or restore of this root must carry .s172_accumulator/skip_delivery_arm.
+[KILLED] MS30 a switched run accepted over a baseline generation (by g_r3_q2_output_root) AssertionError: not refused (wanted 'already holds a generation')
+[SKIP-DELIVERY] marking /home/michael/agent_lanes_20261201/s27b_k3release/s28a/r_test_miner_skip_switch/logs/test_miner_skip_switch/r3root_sw as the switched-on arm's output root. Isolation holds only with a separate output root per arm and ONE publisher at a time: no baseline Step 1 may publish into this root while this run is live. Any backup or restore of this root must carry .s172_accumulator/skip_delivery_arm.
+[SKIP-DELIVERY] marking /home/michael/agent_lanes_20261201/s27b_k3release/s28a/r_test_miner_skip_switch/logs/test_miner_skip_switch/r3root_em as the switched-on arm's output root. Isolation holds only with a separate output root per arm and ONE publisher at a time: no baseline Step 1 may publish into this root while this run is live. Any backup or restore of this root must carry .s172_accumulator/skip_delivery_arm.
+[KILLED] MS31 the pre-publication recheck marks an unmarked root (by g_r3_q2_output_root) AssertionError: not refused (wanted 'is missing at publication')
+[SKIP-DELIVERY] marking /home/michael/agent_lanes_20261201/s27b_k3release/s28a/r_test_miner_skip_switch/logs/test_miner_skip_switch/r3root_sw as the switched-on arm's output root. Isolation holds only with a separate output root per arm and ONE publisher at a time: no baseline Step 1 may publish into this root while this run is live. Any backup or restore of this root must carry .s172_accumulator/skip_delivery_arm.
+[KILLED] MS32 the recheck before finalize_run removed (by g_r3_q2_output_root) AssertionError:         # generation the finalizer merges (Beta R3 Q2)
+[KILLED] MS33 automatic selection picks a switched study (by g_r3_q2_autoselect) AssertionError: [('window_opt_sw', True)]
+[KILLED] MS34 search open skips the sampling domains (by g_r3_q4_sampling) AssertionError: not refused (wanted 'sampling bounds')
+[KILLED] MS35 the child skips the sampling domains (by g_r3_q4_sampling) AssertionError: not refused (wanted 'outside')
+[KILLED] MS37 skip_min.max <= skip_max.max dropped (by g_sw2_q4_domains) AssertionError: ('order_in_range', False, 1, False, 'open', True, 'child', False, 'want', False)
+[KILLED] MS38 a resumed pinned run treated as unable to sample (by g_sw2_q4_domains) AssertionError: ('beta_r3_256', True, 1, True, 'open', True, 'child', False, 'want', False)
+[KILLED] MS39 search open checks only the extremes again (by g_sw2_q4_domains) AssertionError: ('beta_sw2_order', False, 1, False, 'open', True, 'child', False, 'want', False)
+[KILLED] MS40 the sampler reloads unchecked bounds (by g_sw2_q4_domains) AssertionError: 
+[KILLED] MS41 the child's check after the study load (by g_sw2_q4_domains) AssertionError: 
+[W 2026-12-01 04:44:41,799] Trial 0 failed with parameters: {'window_size': 8, 'offset': 25, 'session_idx': 1} because of the following error: ValueError('The `low` value must be smaller than or equal to the `high` value (low=5, high=3).').
+Traceback (most recent call last):
+  File "/home/michael/venvs/torch/lib/python3.10/site-packages/optuna/study/_optimize.py", line 201, in _run_trial
+    value_or_values = func(trial)
+  File "/home/michael/agent_lanes_20261201/s27b_k3release/s28a/r_test_miner_skip_switch/window_optimizer_bayesian.py", line 576, in optuna_objective
+    skip_min = trial.suggest_int('skip_min',
+  File "/home/michael/venvs/torch/lib/python3.10/site-packages/optuna/_convert_positional_args.py", line 135, in converter_wrapper
+    return func(**kwargs)  # type: ignore[call-arg]
+  File "/home/michael/venvs/torch/lib/python3.10/site-packages/optuna/trial/_trial.py", line 327, in suggest_int
+    distribution = IntDistribution(low=low, high=high, log=log, step=step)
+  File "/home/michael/venvs/torch/lib/python3.10/site-packages/optuna/distributions.py", line 356, in __init__
+    raise ValueError(
+ValueError: The `low` value must be smaller than or equal to the `high` value (low=5, high=3).
+[W 2026-12-01 04:44:41,799] Trial 0 failed with value None.
+[W 2026-12-01 04:44:42,674] Trial 0 failed with parameters: {'window_size': 8, 'offset': 25, 'session_idx': 1, 'skip_min': 251} because of the following error: ValueError('The `low` value must be smaller than or equal to the `high` value (low=251, high=250).').
+Traceback (most recent call last):
+  File "/home/michael/venvs/torch/lib/python3.10/site-packages/optuna/study/_optimize.py", line 201, in _run_trial
+    value_or_values = func(trial)
+  File "/home/michael/agent_lanes_20261201/s27b_k3release/s28a/r_test_miner_skip_switch/window_optimizer_bayesian.py", line 579, in optuna_objective
+    skip_max = trial.suggest_int('skip_max',
+  File "/home/michael/venvs/torch/lib/python3.10/site-packages/optuna/_convert_positional_args.py", line 135, in converter_wrapper
+    return func(**kwargs)  # type: ignore[call-arg]
+  File "/home/michael/venvs/torch/lib/python3.10/site-packages/optuna/trial/_trial.py", line 327, in suggest_int
+    distribution = IntDistribution(low=low, high=high, log=log, step=step)
+  File "/home/michael/venvs/torch/lib/python3.10/site-packages/optuna/distributions.py", line 356, in __init__
+    raise ValueError(
+ValueError: The `low` value must be smaller than or equal to the `high` value (low=251, high=250).
+[W 2026-12-01 04:44:42,674] Trial 0 failed with value None.
+[W 2026-12-01 04:44:43,215] Trial 0 failed with parameters: {'window_size': 8, 'offset': 25, 'session_idx': 1, 'skip_min': 251} because of the following error: ValueError('The `low` value must be smaller than or equal to the `high` value (low=251, high=250).').
+Traceback (most recent call last):
+  File "/home/michael/venvs/torch/lib/python3.10/site-packages/optuna/study/_optimize.py", line 201, in _run_trial
+    value_or_values = func(trial)
+  File "/home/michael/agent_lanes_20261201/s27b_k3release/s28a/r_test_miner_skip_switch/window_optimizer_bayesian.py", line 579, in optuna_objective
+    skip_max = trial.suggest_int('skip_max',
+  File "/home/michael/venvs/torch/lib/python3.10/site-packages/optuna/_convert_positional_args.py", line 135, in converter_wrapper
+    return func(**kwargs)  # type: ignore[call-arg]
+  File "/home/michael/venvs/torch/lib/python3.10/site-packages/optuna/trial/_trial.py", line 327, in suggest_int
+    distribution = IntDistribution(low=low, high=high, log=log, step=step)
+  File "/home/michael/venvs/torch/lib/python3.10/site-packages/optuna/distributions.py", line 356, in __init__
+    raise ValueError(
+ValueError: The `low` value must be smaller than or equal to the `high` value (low=251, high=250).
+[W 2026-12-01 04:44:43,215] Trial 0 failed with value None.
+[W 2026-12-01 04:44:49,099] Trial 1 failed with parameters: {'window_size': 30, 'offset': 72, 'session_idx': 1} because of the following error: RuntimeError('[SKIP-DELIVERY] skip_delivery_exact_pin is for the single enqueued trial 0 only; trial 1 would be pinned without sampling').
+Traceback (most recent call last):
+  File "/home/michael/venvs/torch/lib/python3.10/site-packages/optuna/study/_optimize.py", line 201, in _run_trial
+    value_or_values = func(trial)
+  File "/home/michael/agent_lanes_20261201/s27b_k3release/s28a/r_test_miner_skip_switch/window_optimizer_bayesian.py", line 570, in optuna_objective
+    raise RuntimeError(
+RuntimeError: [SKIP-DELIVERY] skip_delivery_exact_pin is for the single enqueued trial 0 only; trial 1 would be pinned without sampling
+[W 2026-12-01 04:44:49,099] Trial 1 failed with value None.
+[KILLED] MS43 the child never hands the exact pin (by g_sw3_q4_exact_pin) AssertionError: 
+[W 2026-12-01 04:44:49,982] Trial 0 failed with parameters: {'window_size': 8, 'offset': 25, 'session_idx': 1, 'skip_min': 251} because of the following error: ValueError('The `low` value must be smaller than or equal to the `high` value (low=251, high=250).').
+Traceback (most recent call last):
+  File "/home/michael/venvs/torch/lib/python3.10/site-packages/optuna/study/_optimize.py", line 201, in _run_trial
+    value_or_values = func(trial)
+  File "/home/michael/agent_lanes_20261201/s27b_k3release/s28a/r_test_miner_skip_switch/window_optimizer_bayesian.py", line 579, in optuna_objective
+    skip_max = trial.suggest_int('skip_max',
+  File "/home/michael/venvs/torch/lib/python3.10/site-packages/optuna/_convert_positional_args.py", line 135, in converter_wrapper
+    return func(**kwargs)  # type: ignore[call-arg]
+  File "/home/michael/venvs/torch/lib/python3.10/site-packages/optuna/trial/_trial.py", line 327, in suggest_int
+    distribution = IntDistribution(low=low, high=high, log=log, step=step)
+  File "/home/michael/venvs/torch/lib/python3.10/site-packages/optuna/distributions.py", line 356, in __init__
+    raise ValueError(
+ValueError: The `low` value must be smaller than or equal to the `high` value (low=251, high=250).
+[W 2026-12-01 04:44:49,983] Trial 0 failed with value None.
+[KILLED] MS44 the study body ignores the exact pin (by g_sw3_q4_exact_pin) AssertionError: (251, 255, [], 'ValueError: The `low` value must be smaller than or equal to the `high` value (low=251, high=250).')
+[W 2026-12-01 04:44:56,740] Trial 0 failed with parameters: {'window_size': 8, 'offset': 25, 'session_idx': 1} because of the following error: ValueError('The `low` value must be smaller than or equal to the `high` value (low=5, high=3).').
+Traceback (most recent call last):
+  File "/home/michael/venvs/torch/lib/python3.10/site-packages/optuna/study/_optimize.py", line 201, in _run_trial
+    value_or_values = func(trial)
+  File "/home/michael/agent_lanes_20261201/s27b_k3release/s28a/r_test_miner_skip_switch/window_optimizer_bayesian.py", line 576, in optuna_objective
+    skip_min = trial.suggest_int('skip_min',
+  File "/home/michael/venvs/torch/lib/python3.10/site-packages/optuna/_convert_positional_args.py", line 135, in converter_wrapper
+    return func(**kwargs)  # type: ignore[call-arg]
+  File "/home/michael/venvs/torch/lib/python3.10/site-packages/optuna/trial/_trial.py", line 327, in suggest_int
+    distribution = IntDistribution(low=low, high=high, log=log, step=step)
+  File "/home/michael/venvs/torch/lib/python3.10/site-packages/optuna/distributions.py", line 356, in __init__
+    raise ValueError(
+ValueError: The `low` value must be smaller than or equal to the `high` value (low=5, high=3).
+[W 2026-12-01 04:44:56,741] Trial 0 failed with value None.
+[W 2026-12-01 04:44:57,456] Trial 0 failed with parameters: {'window_size': 8, 'offset': 25, 'session_idx': 1, 'skip_min': 251} because of the following error: ValueError('The `low` value must be smaller than or equal to the `high` value (low=251, high=250).').
+Traceback (most recent call last):
+  File "/home/michael/venvs/torch/lib/python3.10/site-packages/optuna/study/_optimize.py", line 201, in _run_trial
+    value_or_values = func(trial)
+  File "/home/michael/agent_lanes_20261201/s27b_k3release/s28a/r_test_miner_skip_switch/window_optimizer_bayesian.py", line 579, in optuna_objective
+    skip_max = trial.suggest_int('skip_max',
+  File "/home/michael/venvs/torch/lib/python3.10/site-packages/optuna/_convert_positional_args.py", line 135, in converter_wrapper
+    return func(**kwargs)  # type: ignore[call-arg]
+  File "/home/michael/venvs/torch/lib/python3.10/site-packages/optuna/trial/_trial.py", line 327, in suggest_int
+    distribution = IntDistribution(low=low, high=high, log=log, step=step)
+  File "/home/michael/venvs/torch/lib/python3.10/site-packages/optuna/distributions.py", line 356, in __init__
+    raise ValueError(
+ValueError: The `low` value must be smaller than or equal to the `high` value (low=251, high=250).
+[W 2026-12-01 04:44:57,456] Trial 0 failed with value None.
+[W 2026-12-01 04:44:57,989] Trial 0 failed with parameters: {'window_size': 8, 'offset': 25, 'session_idx': 1, 'skip_min': 251} because of the following error: ValueError('The `low` value must be smaller than or equal to the `high` value (low=251, high=250).').
+Traceback (most recent call last):
+  File "/home/michael/venvs/torch/lib/python3.10/site-packages/optuna/study/_optimize.py", line 201, in _run_trial
+    value_or_values = func(trial)
+  File "/home/michael/agent_lanes_20261201/s27b_k3release/s28a/r_test_miner_skip_switch/window_optimizer_bayesian.py", line 579, in optuna_objective
+    skip_max = trial.suggest_int('skip_max',
+  File "/home/michael/venvs/torch/lib/python3.10/site-packages/optuna/_convert_positional_args.py", line 135, in converter_wrapper
+    return func(**kwargs)  # type: ignore[call-arg]
+  File "/home/michael/venvs/torch/lib/python3.10/site-packages/optuna/trial/_trial.py", line 327, in suggest_int
+    distribution = IntDistribution(low=low, high=high, log=log, step=step)
+  File "/home/michael/venvs/torch/lib/python3.10/site-packages/optuna/distributions.py", line 356, in __init__
+    raise ValueError(
+ValueError: The `low` value must be smaller than or equal to the `high` value (low=251, high=250).
+[W 2026-12-01 04:44:57,989] Trial 0 failed with value None.
+[W 2026-12-01 04:45:02,735] Trial 1 failed with parameters: {'window_size': 30, 'offset': 72, 'session_idx': 1} because of the following error: RuntimeError('[SKIP-DELIVERY] skip_delivery_exact_pin is for the single enqueued trial 0 only; trial 1 would be pinned without sampling').
+Traceback (most recent call last):
+  File "/home/michael/venvs/torch/lib/python3.10/site-packages/optuna/study/_optimize.py", line 201, in _run_trial
+    value_or_values = func(trial)
+  File "/home/michael/agent_lanes_20261201/s27b_k3release/s28a/r_test_miner_skip_switch/window_optimizer_bayesian.py", line 570, in optuna_objective
+    raise RuntimeError(
+RuntimeError: [SKIP-DELIVERY] skip_delivery_exact_pin is for the single enqueued trial 0 only; trial 1 would be pinned without sampling
+[W 2026-12-01 04:45:02,735] Trial 1 failed with value None.
+[KILLED] MS45 the exact pin carried on every run (by g_sw3_q4_exact_pin) AssertionError: 
+[W 2026-12-01 04:45:08,762] Trial 0 failed with parameters: {'window_size': 8, 'offset': 25, 'session_idx': 1} because of the following error: ValueError('The `low` value must be smaller than or equal to the `high` value (low=5, high=3).').
+Traceback (most recent call last):
+  File "/home/michael/venvs/torch/lib/python3.10/site-packages/optuna/study/_optimize.py", line 201, in _run_trial
+    value_or_values = func(trial)
+  File "/home/michael/agent_lanes_20261201/s27b_k3release/s28a/r_test_miner_skip_switch/window_optimizer_bayesian.py", line 576, in optuna_objective
+    skip_min = trial.suggest_int('skip_min',
+  File "/home/michael/venvs/torch/lib/python3.10/site-packages/optuna/_convert_positional_args.py", line 135, in converter_wrapper
+    return func(**kwargs)  # type: ignore[call-arg]
+  File "/home/michael/venvs/torch/lib/python3.10/site-packages/optuna/trial/_trial.py", line 327, in suggest_int
+    distribution = IntDistribution(low=low, high=high, log=log, step=step)
+  File "/home/michael/venvs/torch/lib/python3.10/site-packages/optuna/distributions.py", line 356, in __init__
+    raise ValueError(
+ValueError: The `low` value must be smaller than or equal to the `high` value (low=5, high=3).
+[W 2026-12-01 04:45:08,763] Trial 0 failed with value None.
+[W 2026-12-01 04:45:09,314] Trial 0 failed with parameters: {'window_size': 8, 'offset': 25, 'session_idx': 1, 'skip_min': 251} because of the following error: ValueError('The `low` value must be smaller than or equal to the `high` value (low=251, high=250).').
+Traceback (most recent call last):
+  File "/home/michael/venvs/torch/lib/python3.10/site-packages/optuna/study/_optimize.py", line 201, in _run_trial
+    value_or_values = func(trial)
+  File "/home/michael/agent_lanes_20261201/s27b_k3release/s28a/r_test_miner_skip_switch/window_optimizer_bayesian.py", line 579, in optuna_objective
+    skip_max = trial.suggest_int('skip_max',
+  File "/home/michael/venvs/torch/lib/python3.10/site-packages/optuna/_convert_positional_args.py", line 135, in converter_wrapper
+    return func(**kwargs)  # type: ignore[call-arg]
+  File "/home/michael/venvs/torch/lib/python3.10/site-packages/optuna/trial/_trial.py", line 327, in suggest_int
+    distribution = IntDistribution(low=low, high=high, log=log, step=step)
+  File "/home/michael/venvs/torch/lib/python3.10/site-packages/optuna/distributions.py", line 356, in __init__
+    raise ValueError(
+ValueError: The `low` value must be smaller than or equal to the `high` value (low=251, high=250).
+[W 2026-12-01 04:45:09,314] Trial 0 failed with value None.
+[W 2026-12-01 04:45:09,817] Trial 0 failed with parameters: {'window_size': 8, 'offset': 25, 'session_idx': 1, 'skip_min': 251} because of the following error: ValueError('The `low` value must be smaller than or equal to the `high` value (low=251, high=250).').
+Traceback (most recent call last):
+  File "/home/michael/venvs/torch/lib/python3.10/site-packages/optuna/study/_optimize.py", line 201, in _run_trial
+    value_or_values = func(trial)
+  File "/home/michael/agent_lanes_20261201/s27b_k3release/s28a/r_test_miner_skip_switch/window_optimizer_bayesian.py", line 579, in optuna_objective
+    skip_max = trial.suggest_int('skip_max',
+  File "/home/michael/venvs/torch/lib/python3.10/site-packages/optuna/_convert_positional_args.py", line 135, in converter_wrapper
+    return func(**kwargs)  # type: ignore[call-arg]
+  File "/home/michael/venvs/torch/lib/python3.10/site-packages/optuna/trial/_trial.py", line 327, in suggest_int
+    distribution = IntDistribution(low=low, high=high, log=log, step=step)
+  File "/home/michael/venvs/torch/lib/python3.10/site-packages/optuna/distributions.py", line 356, in __init__
+    raise ValueError(
+ValueError: The `low` value must be smaller than or equal to the `high` value (low=251, high=250).
+[W 2026-12-01 04:45:09,817] Trial 0 failed with value None.
+[KILLED] MS46 the exact pin applied past trial 0 (by g_sw3_q4_exact_pin) AssertionError: ([(6, 99), (6, 99)], None)
+[KILLED] MS47 search open reads the raw resume_study again (by g_sw3_resume_rule) AssertionError: ('window_opt_named', False, True, False)
+[KILLED] MS42 the switched run's scope banner removed (by g_sw2_q2_scope) AssertionError: ('ONE publisher at a time', "[SKIP-DELIVERY] marking /home/michael/agent_lanes_20261201/s27b_k3release/s28a/r_test_miner_skip_switch/logs/te
+
+================================================================================
+BAYESIAN WINDOW OPTIMIZATION WITH REAL SIEVES
+================================================================================
+Lottery file: /nonexistent-r3.json
+Trials: 1
+Seed count: 10,000,000
+PRNG type: java_lcg
+Mode: CONSTANT SKIP ONLY (original behavior)
+Output: /home/michael/agent_lanes_20261201/s27b_k3release/s28a/r_test_miner_skip_switch/logs/test_miner_skip_switch/r3.json
+================================================================================
+
+🔧 Initializing 26-GPU coordinator...
+[KILLED] MS36 the launcher reads a non-bool as off (by g_r3_q4_launcher) AssertionError: refused, but for 
+[KILLED] MS27 search open skips the on-pin range check (by g_q4_validator) AssertionError: not refused (wanted 'outside')
+[KILLED] MS28 estimator range check removed (by g_q4_validator) AssertionError: not refused (wanted 'outside')
+[KILLED] MS29 CLI config-file route drops the switch (by g_q4_cli) AssertionError: (['--use-range-miner', '--deliver-skip-range', '--config-file', '/nonexistent.json'], 2, "CAPACITY_TIMEOUT]\n                           [--s
+[KILLED] MS19 coordinator attribute never set (by g_wo_on) AssertionError: []
+
+32/32 gates PASS; 48/48 mutants KILLED
+RESULT: PASS
+VERIFICATION test_miner_skip_switch COMPLETE
+RC=0 secs=130

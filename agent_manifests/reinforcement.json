@@ -119,6 +119,15 @@
       "max": 20,
       "default": 20,
       "description": "[S100] K-fold CV splits. Sweet spot K=20 on 3080 Ti (0.60s/model). Runtime clamp pending S101."
+    },
+    "diagnostics_level": {
+      "type": "categorical",
+      "values": [
+        "legacy",
+        "full"
+      ],
+      "default": "legacy",
+      "description": "[CH14-DIAG] Chapter 14 report content; acts only with enable_diagnostics true. CLI default legacy; WATCHER default full (owner 2026-11-30 evening item 1)"
     }
   },
   "follow_up_agents": [
@@ -186,7 +195,11 @@
     "exclude_feature_groups": null,
     "allow_target_columns_as_features": false,
     "binding_run_id": null,
-    "binding_run_started_at": null
+    "binding_run_started_at": null,
+    "step2_apply": null,
+    "step2_config": null,
+    "step3_binding": null,
+    "diagnostics_level": "full"
   },
   "changelog": [
     "v1.9.0: Renamed batch_size_nn->enable_vmap (bool). Clarifies it is a feature flag not a batch dimension."

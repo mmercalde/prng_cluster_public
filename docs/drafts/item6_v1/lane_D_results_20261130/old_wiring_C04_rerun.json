@@ -1,0 +1,12 @@
+[
+ {
+  "gate": "C04",
+  "status": "PASS",
+  "info": {
+   "outcome": "pending_approval",
+   "base_rev": "2eb65de"
+  },
+  "s": 3.2,
+  "expected_red_until": "parity: green by construction"
+ }
+]

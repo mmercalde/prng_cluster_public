@@ -1,0 +1,13 @@
+# run: bash lane.sh.txt <clone> <tag> then pairs "name|command" on stdin; sequential; logs to $L/logs/final_<tag>_<name>.log
+L=/home/michael/agent_lanes_20261130/s24s_item6sync
+cd "$1"; tag=$2
+source ~/venvs/torch/bin/activate
+export TMPDIR=$L/tmp CUDA_VISIBLE_DEVICES="" PYTHONDONTWRITEBYTECODE=1
+while IFS='|' read -r name cmd; do
+  [ -z "$name" ] && continue
+  log=$L/logs/final_${tag}_${name}.log
+  { echo "### $(date -u +%FT%TZ) clone=$1 cmd=$cmd"; free -g | sed -n 2p; } > $log
+  s=$(date +%s); timeout 7000 bash -c "$cmd" >> $log 2>&1; rc=$?
+  echo "### rc=$rc secs=$(( $(date +%s) - s ))" >> $log
+  echo "$name rc=$rc secs=$(( $(date +%s) - s ))" >> $L/logs/final_${tag}_summary.txt
+done

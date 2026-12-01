@@ -1,0 +1,39 @@
+{
+ "leg": "R-b",
+ "clone": "/home/michael/agent_lanes_20261130/s23d_item6D/probe_offline/clones/R-b",
+ "resolved": true,
+ "node_ids": [
+  "localhost",
+  "rrig6600",
+  "rrig6600b",
+  "rrig6600c"
+ ],
+ "remote": [
+  "rrig6600",
+  "rrig6600b",
+  "rrig6600c"
+ ],
+ "remote_execution": true,
+ "partial": false,
+ "p05_targets": [
+  [
+   "localhost",
+   true
+  ],
+  [
+   "rrig6600",
+   false
+  ],
+  [
+   "rrig6600b",
+   false
+  ],
+  [
+   "rrig6600c",
+   false
+  ]
+ ],
+ "popen": [],
+ "connect": [],
+ "shim_calls": []
+}

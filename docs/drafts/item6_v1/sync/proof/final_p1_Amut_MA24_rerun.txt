@@ -1,0 +1,3 @@
+MA24 G17 KILLED     reconcile and run() start without the child liveness check (approval pid only) | AssertionError: [G17] --loop while the child lives: 1
+MUTANTS 1/1 killed
+### rc=0

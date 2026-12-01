@@ -495,6 +495,10 @@ class BayesianOptimization(SearchStrategy):
             # derived anchor domain is on, so a bounded run's inner object is unchanged.
             if hasattr(self, '_window_anchor_domain'):
                 self.optuna_search._window_anchor_domain = self._window_anchor_domain
+            # [ITEM 6 LANE C, Step 0 switch b] same seam, same reason; present only when
+            # --rule-a-cap off, so a default run's inner object is unchanged.
+            if hasattr(self, '_rule_a_cap'):
+                self.optuna_search._rule_a_cap = self._rule_a_cap
             # Use real Optuna implementation
             return self.optuna_search.search(objective_function, bounds, max_iterations, scorer,
                                              resume_study=resume_study, study_name=study_name,
@@ -813,6 +817,7 @@ def run_bayesian_optimization(
     anchor_holdout_guard: bool = False,     # [WINDOW-ANCHOR BRIEF II] hop 2 of 3; keyword-only
     step1_objective: str = 'bidirectional_count',  # [STEP1 CHEAP SCREEN] hop 2 of 3
     screen_config: Optional[str] = None,           # [STEP1 CHEAP SCREEN] hop 2 of 3
+    rule_a_cap: str = 'on',                        # [ITEM 6 LANE C] Step 0 switch b, hop 2 of 3
 ) -> Dict[str, Any]:
     """
     Run Bayesian optimization to find optimal window parameters
@@ -886,6 +891,9 @@ def run_bayesian_optimization(
             derived_anchor_domain is True and anchor_holdout_guard is True):
         raise _S1SErr(f"step1_objective={step1_objective!r} needs derived_anchor_domain and "
                       f"anchor_holdout_guard (the selection block lies in the train region)")
+    # [ITEM 6 LANE C, Step 0 switch b] the setting's one validator, same placement and rule
+    from utils.rule_a_cap import validate_rule_a_cap as _vrac
+    _vrac(rule_a_cap, where="run_bayesian_optimization")
 
     # [MINER SEED-START R4/R5] G-MINER-START is replaced: the RANGE-MINER route now
     # carries seed_start and is not refused; PWC and ZMQ, which partition from 0, are
@@ -1054,6 +1062,9 @@ def run_bayesian_optimization(
         # [STEP1 CHEAP SCREEN] HOP 2 OF 3, passed ONLY when not the default
         **({'step1_objective': step1_objective, 'screen_config': screen_config}
            if step1_objective != 'bidirectional_count' else {}),
+        # [ITEM 6 LANE C, Step 0 switch b] HOP 2 OF 3, passed ONLY when off, so a default
+        # run's call is the same call as before
+        **({'rule_a_cap': 'off'} if rule_a_cap == 'off' else {}),
     )
 
     # [S140] SEED COVERAGE WRITE-BACK — log this run's range to exhaustive_progress
@@ -1116,6 +1127,10 @@ def run_bayesian_optimization(
     if step1_objective != 'bidirectional_count':
         optimal_config['step1_screen'] = results.get('step1_screen') or {
             'objective': step1_objective}
+    # [ITEM 6 LANE C, Step 0 switch b] recorded only when off; a default run's file is unchanged
+    if rule_a_cap == 'off':
+        optimal_config['rule_a_cap'] = results.get('rule_a_cap') or {
+            'setting': 'off', 'switch': '--rule-a-cap off'}
 
     # === MERGE INCREMENTAL OUTPUT FIELDS (Patch 2026-01-18) ===
     # Preserve fields from incremental saves (crash recovery data)
@@ -1775,6 +1790,13 @@ def main():
                              'a selection block after its window (exact null of the pinned '
                              'grader; development evidence). Needs --derived-anchor-domain, '
                              '--anchor-holdout-guard and --screen-config')
+    parser.add_argument('--rule-a-cap', default='on', choices=['on', 'off'],
+                        help='[ITEM 6 LANE C, Step 0 switch b] on (default, today): TRSE Rule A '
+                             'may narrow the window_size ceiling to 32. off: Rule A is not '
+                             'applied in either Step 1 path (single-process and n_parallel '
+                             'partitions); the run records that it was off. A Step 1 search '
+                             'opened with one setting refuses the other. Using off on a counted '
+                             'run is the owner\'s call (changes the S122 Rule A policy)')
     parser.add_argument('--screen-config', default=None,
                         help='[STEP1 CHEAP SCREEN] JSON of screen settings (schema '
                              'tfm.step1_screen.v1; grader_path and grader_sha256 required; other '
@@ -1944,6 +1966,10 @@ def main():
                          "refused rather than dropped (use the Bayesian search route with "
                          "a Step 1 search opened with deliver_skip_range: true)")
 
+    if getattr(args, 'rule_a_cap', 'on') == 'off' and getattr(args, 'config_file', None):
+        # [ITEM 6 LANE C] the --config-file route runs no Rule A; refused rather than ignored
+        parser.error("--rule-a-cap off is not carried by the --config-file route (it runs no "
+                     "TRSE Rule A); refused rather than ignored")
     if getattr(args, 'anchor_holdout_guard', False) and not getattr(args, 'derived_anchor_domain', False):
         parser.error("--anchor-holdout-guard caps the derived domain only; it needs "
                      "--derived-anchor-domain (refused rather than ignored)")
@@ -2163,6 +2189,7 @@ def main():
             anchor_holdout_guard=getattr(args, 'anchor_holdout_guard', False),    # WINDOW-ANCHOR II
             step1_objective=getattr(args, 'step1_objective', 'bidirectional_count'),  # SCREEN
             screen_config=getattr(args, 'screen_config', None),                       # SCREEN
+            rule_a_cap=getattr(args, 'rule_a_cap', 'on'),                 # ITEM 6 LANE C switch b
             miner_stripe_size=getattr(args, 'miner_stripe_size', 67_108_864),
             miner_substripes=getattr(args, 'miner_substripes', 8),
             miner_output_dir=getattr(args, 'miner_output_dir', None),

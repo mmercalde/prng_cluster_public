@@ -1,0 +1,9 @@
+{
+  "_lane": "item 6 lane C, Step 0 switch a (--regime-step0). Owner hand-lands (scripts/owner_land.py owner set). Not applied in the worktree.",
+  "_where": "agent_manifests/trse.json -> default_params: append one key, last, after recommended_window_size",
+  "_why": "trse_step0.py skips a fresh context unless --force (trse_step0.py main, 'if not args.force'). WATCHER passes a caller param only when default_params declares it (agents/watcher_agent.py resolve_step0_invocation, 'if key in default_params'). A bool False is omitted from argv (agents/watcher_agent.py run_step, 'If False, omit the flag entirely'), so today's Step 0 argv is unchanged; the switch-a hook sends force: true. Not an identity key (STEP0_IDENTITY_PARAM_KEYS = k_clusters, recommended_window_size), so freshness by identity is unchanged.",
+  "default_params_append": {
+    "force": false
+  },
+  "gate": "tests/test_step0_trse_repair.py G3 accepts exactly this addition or none; tests/test_step0_switches_item6c.py C-A3 refuses 'on' without it, C-A4/C-A5 use it"
+}

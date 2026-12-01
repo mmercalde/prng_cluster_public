@@ -1,0 +1,86 @@
+[
+ {
+  "mutant": "M_E41_NODES",
+  "kind": "IN",
+  "gate": "E41",
+  "desc": "the workspace declares no execution set (loop resolves the full fleet)",
+  "verdict": "NOT_REACHED",
+  "hits": 0,
+  "gate_status": "FAIL",
+  "gate_kind": "INTERFACE",
+  "tag": null,
+  "msg": "watcher_agent.py --help lacks ['--loop', '--loop-watch-pointer', '--loop-runs-dir', '--loop-primary-k', '--loop-seal-k', '--loop-ledger-dir', '--loop-max-cycles'] (plan v4 \u00a74)"
+ },
+ {
+  "mutant": "M_E42_JUNK",
+  "kind": "IN",
+  "gate": "E42",
+  "desc": "a stray non-seal line in the fresh ledger: genesis must not be admitted",
+  "verdict": "NOT_REACHED",
+  "hits": 0,
+  "gate_status": "FAIL",
+  "gate_kind": "INTERFACE",
+  "tag": null,
+  "msg": "watcher_agent.py --help lacks ['--loop', '--loop-watch-pointer', '--loop-runs-dir', '--loop-primary-k', '--loop-seal-k', '--loop-ledger-dir', '--loop-max-cycles'] (plan v4 \u00a74)"
+ },
+ {
+  "mutant": "M_Q3_PENDING",
+  "kind": "WRAP",
+  "gate": "E25",
+  "desc": "request_approval writes pending_approval.json despite audit-only",
+  "verdict": "NOT_REACHED",
+  "hits": 0,
+  "gate_status": "FAIL",
+  "gate_kind": "INTERFACE",
+  "tag": null,
+  "msg": "watcher_agent.py --help lacks ['--loop', '--loop-watch-pointer', '--loop-runs-dir', '--loop-primary-k', '--loop-seal-k', '--loop-ledger-dir', '--loop-max-cycles'] (plan v4 \u00a74)"
+ },
+ {
+  "mutant": "M_E43G_JOURNAL",
+  "kind": "IN",
+  "gate": "E43G",
+  "desc": "grade child absent from the child journal (never journaled)",
+  "verdict": "NOT_REACHED",
+  "hits": 0,
+  "gate_status": "FAIL",
+  "gate_kind": "INTERFACE",
+  "tag": null,
+  "msg": "watcher_agent.py --help lacks ['--loop', '--loop-watch-pointer', '--loop-runs-dir', '--loop-primary-k', '--loop-seal-k', '--loop-ledger-dir', '--loop-max-cycles'] (plan v4 \u00a74)"
+ },
+ {
+  "mutant": "M_NOFLOCK",
+  "kind": "WRAP",
+  "gate": "E44",
+  "desc": "flock is a no-op in WATCHER (no exclusive claim)",
+  "verdict": "NOT_REACHED",
+  "hits": 0,
+  "gate_status": "FAIL",
+  "gate_kind": "INTERFACE",
+  "tag": null,
+  "msg": "watcher_agent.py --help lacks ['--loop', '--loop-watch-pointer', '--loop-runs-dir', '--loop-primary-k', '--loop-seal-k', '--loop-ledger-dir', '--loop-max-cycles'] (plan v4 \u00a74)"
+ },
+ {
+  "mutant": "M_OPEN_TAIL_DROP",
+  "kind": "WRAP",
+  "gate": "E31",
+  "desc": "seal class from parsed ledger rows only (OPEN_TAIL dropped)",
+  "verdict": "NOT_REACHED",
+  "hits": 0,
+  "gate_status": "FAIL",
+  "gate_kind": "INTERFACE",
+  "tag": null,
+  "msg": "watcher_agent.py --help lacks ['--loop', '--loop-watch-pointer', '--loop-runs-dir', '--loop-primary-k', '--loop-seal-k', '--loop-ledger-dir', '--loop-max-cycles'] (plan v4 \u00a74)"
+ },
+ {
+  "mutant": "M_HIDE_PENDING",
+  "kind": "WRAP",
+  "gate": "E20A",
+  "desc": "the start never sees a stale pending_approval.json",
+  "verdict": "NOT_REACHED",
+  "hits": 0,
+  "gate_status": "FAIL",
+  "gate_kind": "INTERFACE",
+  "tag": null,
+  "msg": "watcher_agent.py --help lacks ['--loop', '--loop-watch-pointer', '--loop-runs-dir', '--loop-primary-k', '--loop-seal-k', '--loop-ledger-dir', '--loop-max-cycles'] (plan v4 \u00a74)"
+ }
+]
