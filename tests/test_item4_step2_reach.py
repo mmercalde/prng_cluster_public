@@ -79,6 +79,7 @@ import json
 import math
 import os
 import random
+import re
 import shutil
 import subprocess
 import sys
@@ -473,6 +474,9 @@ def jobs_of(run: Path):
 def remap(args, run: Path):
     out = []
     for a in args:
+        # [item 4c fix 3] an on job names its histories in SHM/step2_on_history/<key>/; fold it
+        # onto the flat run tree that holds the CLI files (utils/step2_config.bind_history)
+        a = re.sub(SHM + r"/step2_on_history/[0-9a-f]{64}_[0-9a-f]{64}/", SHM + "/", a)
         a = a.replace(REMOTE + "/", str(run) + "/").replace(SHM + "/", str(run) + "/")
         out.append(a)
     return out
@@ -710,6 +714,21 @@ def g_step5_off_log(pb, pn, db: Path, dn: Path):
         return False, "; ".join(probs)
     return True, (f"stdout {len(pb.stdout.splitlines())} lines, stderr {len(pb.stderr.splitlines())} "
                   f"lines, equal with digits masked")
+
+
+def write_step3_record(scored: Path):
+    """[item 4c] the Step 3 aggregate's binding record beside a Step 5 on input: the scored
+    file's sha256 and the rows' one train and one holdout history hash
+    (utils/step2_config.check_step3_handoff). These rows come from the worker, not from the
+    aggregate, so the suite writes the record the aggregate would write."""
+    rows = json.loads(scored.read_text())
+    h = {k: sorted({str(((r.get("metadata") or {}).get("step2_history") or {}).get(k)) for r in rows})
+         for k in ("train_history_sha256", "holdout_history_sha256")}
+    rec = {k: (v[0] if len(v) == 1 else v) for k, v in h.items()}
+    rec["aggregate_sha256"] = sha_bytes(scored.read_bytes())
+    # [item 4c fix 2, F2] as published by Step 3 after its Phase 6 validator passed
+    rec["step3_result"] = {"status": "validated", "aggregate_sha256": rec["aggregate_sha256"]}
+    scored.with_name(scored.stem + ".step2_binding.json").write_text(json.dumps(rec, indent=2, sort_keys=True))
 
 
 def g_step5_record(p, side, off_side, params, pin):
@@ -1096,6 +1115,7 @@ def main():
     s5in_on = out / "s5in_on" / S5_NAME
     s5in_on.parent.mkdir()
     s5in_on.write_text(json.dumps(rows_on))
+    write_step3_record(s5in_on)          # [item 4c] Step 5 on needs the Step 3 binding record
     cfg_on = r_on / "optimal_scorer_config.json"
     p6, side_on = run_step5(r_on, out / "s5_new_on", s5in_on, [APPLY_FLAG, "on", STEP5_CONFIG_FLAG, str(cfg_on)])
     gate("G6.step5_records", *g_step5_record(p6, side_on, side_n, params, pin))

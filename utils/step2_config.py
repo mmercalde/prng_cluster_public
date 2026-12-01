@@ -42,6 +42,16 @@ aggregate refuses missing, stale or foreign results (check_aggregate) and writes
 survivors_with_scores.step2_binding.json, and Step 5 refuses rows whose pin digest is not the
 supplied pin's (check_row_bindings). See the section "item 4b binding" below.
 
+HISTORY BINDING (item 4c, 2026-11-29; Beta X-ITEM4-STEP2 R2 Q4), on only: every job also
+carries the sha256 of the train and holdout files named on the Step 3 CLI; the worker uses
+only bytes that hash to them; rows carry metadata.step2_history; the aggregate checks the
+train bytes it reads and records both hashes in its sidecar; Step 5 refuses rows with more
+than one history of either kind, histories other than the current Step 3 record's, or a
+scored file whose sha256 is not that record's aggregate_sha256 (check_step3_handoff).
+Fix 2 (Beta X-ITEM4C R1 Q2): Step 3 publishes that record only after its Phase 6 validator
+passes (pending_path_for, publish_step3_record: temp file + rename, step3_result = status
+validated with the run's paths and digests); Step 5 refuses a record without it.
+
 max_offset is delivered and recorded but has no Step 3 effect today: best_offset is a constant
 0 in survivor_scorer.py (Beta X-STEP2-WIRING R1 section 2). Owner O2 parks it; not fixed here.
 """
@@ -607,6 +617,284 @@ def check_aggregate(jobs: List[Dict[str, Any]], results_dir) -> Dict[str, Any]:
         raise Step2ConfigError(f"result files that are no job's: {extra[:3]}; refusing to mix them in")
     return {"schema_version": AGGREGATE_SCHEMA, "pin_digest": pin, "jobs": len(jobs),
             "rows": sum(c["rows"] for c in out), "chunks": out}
+
+
+# ----------------------------------------------------------------------------- item 4c history
+# [item 4c, 2026-11-29; Beta X-ITEM4-STEP2 R2 Q4] step2_apply on only. Off jobs carry none of
+# this and no off code path calls it.
+#   The generator hashes the train and holdout files named on the CLI; every on job carries
+#   TRAIN_ARG / HOLDOUT_ARG. The worker hashes the bytes it parses and refuses (no rows) on a
+#   mismatch or a missing value. Rows carry metadata.step2_history = both hashes. The Step 3
+#   aggregate checks the TRAIN_HISTORY bytes it reads and the rows, and its sidecar records
+#   both hashes. Step 5 (on) needs one value of each across rows, equal to the current Step 3
+#   sidecar's, and the scored file's sha256 equal to the sidecar's aggregate_sha256.
+HISTORY_KEY = "step2_history"     # metadata.step2_history on each on row
+TRAIN_ARG = "--train-history-sha256"
+HOLDOUT_ARG = "--holdout-history-sha256"
+HIST_FIELDS = (("train", "train_history_sha256", TRAIN_ARG),
+               ("holdout", "holdout_history_sha256", HOLDOUT_ARG))
+
+
+def sidecar_path_for(scored_path) -> Path:
+    """survivors_with_scores.json -> survivors_with_scores.step2_binding.json (the name the
+    Step 3 aggregate writes, run_step3_full_scoring.sh)."""
+    p = Path(scored_path)
+    return p.with_name(p.stem + AGGREGATE_SIDECAR_SUFFIX)
+
+
+# [item 4c fix 2, F2; Beta X-ITEM4C R1 Q2] the record is published only after Step 3's
+# Phase 6 output validator accepts the aggregate. Phase 5 writes it under PENDING_SUFFIX;
+# publish_step3_record() adds step3_result and renames it into place (same dir, atomic).
+PENDING_SUFFIX = ".pending"
+STEP3_RESULT_KEY = "step3_result"
+STEP3_VALIDATED = "validated"
+
+
+def pending_path_for(scored_path) -> Path:
+    """survivors_with_scores.json -> survivors_with_scores.step2_binding.json.pending"""
+    s = sidecar_path_for(scored_path)
+    return s.with_name(s.name + PENDING_SUFFIX)
+
+
+def publish_step3_record(scored_path) -> Dict[str, Any]:
+    """Step 3 shell, on, after Phase 6 passed: read the pending record, check that the scored
+    file still hashes to its aggregate_sha256, add step3_result (status validated, the run's
+    artifact paths and digests), write a temp file in the record's dir, fsync, rename it onto
+    the record name, then drop the pending file. A failure before the rename publishes nothing."""
+    scored = Path(scored_path)
+    pend, final = pending_path_for(scored), sidecar_path_for(scored)
+    if not pend.is_file():
+        raise Step2ConfigError(f"no pending Step 3 record {pend} (Phase 5 writes it under on)")
+    rec = json.loads(pend.read_bytes())
+    if not isinstance(rec, dict):
+        raise Step2ConfigError(f"the pending Step 3 record {pend} is not an object")
+    got = sha256_file(scored)
+    if not _is_hex64(rec.get("aggregate_sha256")) or got != rec.get("aggregate_sha256"):
+        raise Step2ConfigError(f"the scored file {scored} sha256 {got[:12]}... is not the pending "
+                               f"record's aggregate_sha256 {str(rec.get('aggregate_sha256'))[:12]}...; "
+                               f"not publishing")
+    rec[STEP3_RESULT_KEY] = {
+        "status": STEP3_VALIDATED,
+        "validator": "run_step3_full_scoring.sh Phase 6",
+        "aggregate_file": str(scored.resolve()),
+        "aggregate_sha256": got,
+        "record_file": str(final.resolve()),
+        "results_dir": rec.get("results_dir"),
+        "scoring_jobs_sha256": rec.get("scoring_jobs_sha256"),
+        "train_history_sha256": rec.get("train_history_sha256"),
+        "holdout_history_sha256": rec.get("holdout_history_sha256"),
+        "pin_digest": rec.get("pin_digest"),
+    }
+    data = (json.dumps(rec, indent=2, sort_keys=True) + "\n").encode()
+    tmp = final.with_name(f".{final.name}.tmp.{os.getpid()}")
+    try:
+        with open(tmp, "wb") as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, final)
+    finally:
+        if tmp.exists():
+            tmp.unlink()
+    # published: the run is a success from here on. A pending file that cannot be removed is
+    # harmless (Step 5 never reads it; the next on run removes it first), so no error now.
+    try:
+        pend.unlink()
+    except OSError:
+        pass
+    return rec
+
+
+# [item 4c fix 3; attack s12t B-1] under on the CLI-named histories are copied to, and read
+# from, an on-only dir inside the Step 3 ramdisk: <ramdisk>/ON_HISTORY_DIR/<key>/<basename>,
+# key = "<train sha256>_<holdout sha256>". An on run never writes the default names that the
+# preload loads and the off jobs read (generate_step3_scoring_jobs.py /dev/shm/prng/step3/<name>),
+# so an off run that the preload does not reload (ramdisk_preload.sh:106 headroom skip; :136,
+# :148-150 WATCHER-managed incomplete remote copy) still reads what it read at d1dfa3f.
+ON_HISTORY_DIR = "step2_on_history"
+
+
+def on_history_subdir(shas: Dict[str, str]) -> str:
+    """The on-only dir (relative to the Step 3 ramdisk) for one train + holdout pair."""
+    for _which, field, _arg in HIST_FIELDS:
+        if not _is_hex64(shas.get(field)):
+            raise Step2ConfigError(f"{field} missing or malformed ({shas.get(field)!r})")
+    return f"{ON_HISTORY_DIR}/{shas['train_history_sha256']}_{shas['holdout_history_sha256']}"
+
+
+def on_history_layout(jobs: List[Dict[str, Any]]) -> Dict[str, str]:
+    """Step 3 shell side (on), before any history copy: every job names its train and holdout
+    files inside the on-only dir keyed by the job's own history hashes, all jobs alike. Returns
+    {"subdir": <ON_HISTORY_DIR/key>, "train": <basename>, "holdout": <basename>}."""
+    if not jobs:
+        raise Step2ConfigError("no jobs")
+    want = None
+    for j in jobs:
+        sub = on_history_subdir({field: j.get(field) for _w, field, _a in HIST_FIELDS})
+        got = {"subdir": sub}
+        a = list(j.get("args") or [])
+        for which, _field, _arg in HIST_FIELDS:
+            flag = f"--{which}-history"
+            if a.count(flag) != 1:
+                raise Step2ConfigError(f"{j.get('job_id')}: {flag} given {a.count(flag)} times")
+            p = Path(a[a.index(flag) + 1])
+            if p.parent.name != sub.split("/", 1)[1] or p.parent.parent.name != ON_HISTORY_DIR:
+                raise Step2ConfigError(f"{j.get('job_id')}: {flag} {p} is not in the on-only "
+                                       f"history dir {sub}")
+            got[which] = p.name
+        if want is None:
+            want = got
+        elif got != want:
+            raise Step2ConfigError(f"{j.get('job_id')}: history layout {got} differs from the "
+                                   f"first job's {want}")
+    return want
+
+
+def bind_history(jobs: List[Dict[str, Any]], train_path, holdout_path) -> Dict[str, str]:
+    """Generator side (on): the sha256 of the train and holdout files named on the CLI, as
+    worker args and job fields on every job. Refuses a missing file, and two different files
+    with one basename (the jobs name both by basename under one ramdisk dir).
+    [item 4c fix 3] Each job's --train-history / --holdout-history path moves from
+    <ramdisk>/<basename> to <ramdisk>/<on_history_subdir>/<basename>; the Step 3 shell copies
+    the CLI files there (never over the default names an off run reads)."""
+    paths = {"train": train_path, "holdout": holdout_path}
+    shas = {}
+    for which, field, _arg in HIST_FIELDS:
+        p = paths[which]
+        if not p or not Path(p).is_file():
+            raise Step2ConfigError(f"{which} history {p!r} missing; an on run binds both files")
+        shas[field] = sha256_file(p)
+    if Path(train_path).name == Path(holdout_path).name and \
+            shas["train_history_sha256"] != shas["holdout_history_sha256"]:
+        raise Step2ConfigError(f"train and holdout history share the basename "
+                               f"{Path(train_path).name!r} but differ; the jobs would read one "
+                               f"file for both")
+    sub = on_history_subdir(shas)                                 # [item 4c fix 3]
+    for j in jobs:
+        a = list(j["args"])
+        for which, _field, _arg in HIST_FIELDS:
+            i = a.index(f"--{which}-history") + 1
+            p = Path(a[i])
+            a[i] = str(p.parent / sub / p.name)
+        for _which, field, arg in HIST_FIELDS:
+            a += [arg, shas[field]]
+            j[field] = shas[field]
+        j["args"] = a
+    return shas
+
+
+def check_history_args(train_sha: Any, holdout_sha: Any) -> Dict[str, str]:
+    """Worker side (on): both history hashes present and well formed."""
+    for v, arg in ((train_sha, TRAIN_ARG), (holdout_sha, HOLDOUT_ARG)):
+        if not _is_hex64(v):
+            raise Step2ConfigError(f"{arg} missing or malformed ({v!r}); an on job must name "
+                                   f"the history bytes it was generated with")
+    return {"train_history_sha256": train_sha, "holdout_history_sha256": holdout_sha}
+
+
+def read_verified_history(path, want_sha: str, which: str) -> bytes:
+    """Worker and aggregate side (on): read the file once; its bytes must hash to want_sha.
+    The caller parses the returned bytes, so what is checked is what is used."""
+    with open(path, "rb") as f:
+        data = f.read()
+    got = sha256_bytes(data)
+    if got != want_sha:
+        raise Step2ConfigError(f"{which} history {path} sha256 {got} != the job's {want_sha} "
+                               f"(a stale or other file under that name); refusing to use it")
+    return data
+
+
+def check_aggregate_history(jobs: List[Dict[str, Any]], results_dir,
+                            train_bytes: bytes) -> Dict[str, str]:
+    """Step 3 aggregate side (on), after check_aggregate: one train and one holdout hash
+    across the jobs (field = arg); the TRAIN_HISTORY bytes the aggregate reads hash to the
+    train hash; every row carries metadata.step2_history = both. Returns both hashes."""
+    results_dir = Path(results_dir)
+    want = {}
+    for which, field, arg in HIST_FIELDS:
+        vals = set()
+        for j in jobs:
+            a = list(j.get("args") or [])
+            v = a[a.index(arg) + 1] if arg in a else None
+            if v != j.get(field) or not _is_hex64(v):
+                raise Step2ConfigError(f"{j.get('job_id')}: job not bound to its {which} history ({arg})")
+            vals.add(v)
+        if len(vals) != 1:
+            raise Step2ConfigError(f"the jobs carry {len(vals)} {which} history hashes; an on run needs one")
+        want[field] = vals.pop()
+    got = sha256_bytes(train_bytes)
+    if got != want["train_history_sha256"]:
+        raise Step2ConfigError(f"the train history the aggregate reads (TRAIN_HISTORY) has sha256 "
+                               f"{got}, not the jobs' {want['train_history_sha256']}; refusing to "
+                               f"compute global features from other bytes")
+    for j in jobs:
+        rf = results_dir / Path(j.get("expected_output") or "").name
+        for r in json.loads(rf.read_bytes()):
+            md = r.get("metadata") if isinstance(r, dict) else None
+            rec = md.get(HISTORY_KEY) if isinstance(md, dict) else None
+            if rec != want:
+                raise Step2ConfigError(f"{j.get('job_id')}: row seed "
+                                       f"{r.get('seed') if isinstance(r, dict) else None} carries "
+                                       f"metadata.{HISTORY_KEY} {rec!r}, not the jobs' history hashes")
+    return want
+
+
+def check_step3_handoff(rows: Iterable[Dict[str, Any]], scored_path, sidecar_path) -> Dict[str, Any]:
+    """Step 5 side (on): every row carries metadata.step2_history; one train and one holdout
+    hash across rows; the sidecar carries step3_result.status validated for its aggregate
+    ([item 4c fix 2]: published after Step 3's Phase 6 passed); both hashes equal the current
+    Step 3 sidecar's; the scored file's sha256 equals the sidecar's aggregate_sha256. Returns
+    the record for data_context."""
+    n, seen = 0, {"train_history_sha256": {}, "holdout_history_sha256": {}}
+    for r in rows:
+        n += 1
+        md = r.get("metadata") if isinstance(r, dict) else None
+        rec = md.get(HISTORY_KEY) if isinstance(md, dict) else None
+        seed = r.get("seed") if isinstance(r, dict) else None
+        for which, field, _arg in HIST_FIELDS:
+            v = rec.get(field) if isinstance(rec, dict) else None
+            if not _is_hex64(v):
+                raise Step2ConfigError(f"row seed {seed} has no metadata.{HISTORY_KEY}.{field}; "
+                                       f"refusing rows not bound to their {which} history")
+            seen[field].setdefault(v, seed)
+            if len(seen[field]) > 1:
+                (a, sa), (b, sb) = list(seen[field].items())[:2]
+                raise Step2ConfigError(f"the rows carry more than one {which} history ({a[:12]}... "
+                                       f"at seed {sa}, {b[:12]}... at seed {sb}); refusing rows "
+                                       f"scored against different {which} files")
+    if n == 0:
+        raise Step2ConfigError("no scored rows to check")
+    rows_h = {f: next(iter(v)) for f, v in seen.items()}
+    sidecar_path = Path(sidecar_path)
+    if not sidecar_path.is_file():
+        raise Step2ConfigError(f"the Step 3 binding record {sidecar_path} is missing (Step 3 on "
+                               f"writes it last; a refused or unfinished Step 3 leaves none)")
+    side = json.loads(sidecar_path.read_bytes())
+    if not isinstance(side, dict):
+        raise Step2ConfigError(f"the Step 3 binding record {sidecar_path} is not an object")
+    # [item 4c fix 2, F2] only a record published after Step 3's Phase 6 passed
+    res = side.get(STEP3_RESULT_KEY)
+    if not isinstance(res, dict) or res.get("status") != STEP3_VALIDATED \
+            or res.get("aggregate_sha256") != side.get("aggregate_sha256"):
+        raise Step2ConfigError(f"the Step 3 binding record {sidecar_path} has no "
+                               f"{STEP3_RESULT_KEY}.status {STEP3_VALIDATED!r} for its aggregate "
+                               f"(Step 3 publishes it only after Phase 6 accepts the output); "
+                               f"refusing a Step 3 result that was not validated")
+    for which, field, _arg in HIST_FIELDS:
+        if side.get(field) != rows_h[field]:
+            raise Step2ConfigError(f"the rows' {which} history {rows_h[field][:12]}... is not the "
+                                   f"current Step 3 run's ({str(side.get(field))[:12]}..., "
+                                   f"{sidecar_path}); refusing rows scored against another "
+                                   f"{which} file")
+    got = sha256_file(scored_path)
+    if not _is_hex64(side.get("aggregate_sha256")) or got != side.get("aggregate_sha256"):
+        raise Step2ConfigError(f"the scored file {scored_path} sha256 {got[:12]}... is not the "
+                               f"current Step 3 aggregate_sha256 "
+                               f"{str(side.get('aggregate_sha256'))[:12]}... ({sidecar_path}); "
+                               f"refusing to train on another scored file")
+    return {"rows_train_history_sha256": rows_h["train_history_sha256"],
+            "rows_holdout_history_sha256": rows_h["holdout_history_sha256"],
+            "step3_aggregate_sha256": got, "step3_binding_record": str(sidecar_path)}
 
 
 def iter_rows(path) -> Iterable[Dict[str, Any]]:

@@ -210,7 +210,12 @@ def load_lottery_history(history_file: str) -> List[int]:
     """
     with open(history_file, 'r') as f:
         data = json.load(f)
-    
+    return _history_from_data(data)
+
+
+def _history_from_data(data) -> List[int]:
+    """The body of load_lottery_history after json.load ([item 4c] split out so the
+    step2_apply on path parses the very bytes it verified)."""
     if not data:
         return []
     
@@ -602,6 +607,14 @@ Example:
                             "refuses (no rows) if the bytes it reads differ")
     parser.add_argument('--step2-pin-digest', default=None,
                        help="[item 4b] on only: the Step 2 pin digest; recorded on every row")
+    # [item 4c] step2_apply on only (the generator adds them with --scorer-config-json):
+    # the sha256 of the train and holdout history files named on the Step 3 CLI.
+    parser.add_argument('--train-history-sha256', default=None,
+                       help="[item 4c] on only: sha256 of the --train-history bytes; the worker "
+                            "refuses (no rows) if the bytes it reads differ")
+    parser.add_argument('--holdout-history-sha256', default=None,
+                       help="[item 4c] on only: sha256 of the --holdout-history bytes; the worker "
+                            "refuses (no rows) if the bytes it reads differ")
     # Verbose mode
     parser.add_argument('--verbose', '-v', action='store_true',
                        help='Enable verbose logging')
@@ -635,6 +648,31 @@ Example:
             verify_chunk_bytes(step2_chunk_bytes, step2_binding, args.seeds_file)
         except (Step2ConfigError, OSError) as e:
             print(json.dumps({"status": "error", "error": f"Step 2 chunk refused: {e}",
+                              "hostname": HOST}))
+            sys.exit(1)
+
+    # [item 4c] on: the job must name its train and holdout history bytes; use only bytes that
+    # match. Off jobs carry neither; giving one without the delivery is refused.
+    step2_history = None
+    step2_history_bytes = None
+    if step2_delivery is not None or args.train_history_sha256 is not None \
+            or args.holdout_history_sha256 is not None:
+        from utils.step2_config import Step2ConfigError, check_history_args, read_verified_history
+        try:
+            if step2_delivery is None:
+                raise Step2ConfigError("--train-history-sha256/--holdout-history-sha256 need "
+                                       "--scorer-config-json")
+            step2_history = check_history_args(args.train_history_sha256, args.holdout_history_sha256)
+            if not args.holdout_history:
+                raise Step2ConfigError("an on job needs --holdout-history")
+            step2_history_bytes = {
+                "train": read_verified_history(args.train_history,
+                                               step2_history["train_history_sha256"], "train"),
+                "holdout": read_verified_history(args.holdout_history,
+                                                 step2_history["holdout_history_sha256"], "holdout"),
+            }
+        except (Step2ConfigError, OSError) as e:
+            print(json.dumps({"status": "error", "error": f"Step 2 history refused: {e}",
                               "hostname": HOST}))
             sys.exit(1)
     
@@ -675,7 +713,10 @@ Example:
         logger.info(f"Loaded {len(seeds)} seeds")
         
         logger.info(f"Loading training history from {args.train_history}...")
-        train_history = load_lottery_history(args.train_history)
+        if step2_history_bytes is not None:
+            train_history = _history_from_data(json.loads(step2_history_bytes["train"]))  # [item 4c]
+        else:
+            train_history = load_lottery_history(args.train_history)
         logger.info(f"Loaded {len(train_history)} lottery draws")
         
         # v1.9.1: Removed loading of forward/reverse survivor files (1.7GB)
@@ -688,7 +729,10 @@ Example:
         holdout_history = None
         if args.holdout_history:
             logger.info(f"Loading holdout history from {args.holdout_history}...")
-            holdout_history = load_lottery_history(args.holdout_history)
+            if step2_history_bytes is not None:
+                holdout_history = _history_from_data(json.loads(step2_history_bytes["holdout"]))  # [item 4c]
+            else:
+                holdout_history = load_lottery_history(args.holdout_history)
             logger.info(f"Loaded {len(holdout_history)} holdout draws for y-label computation")
         else:
             logger.warning("No --holdout-history provided, holdout_hits will be 0.0 for all survivors")
@@ -758,6 +802,11 @@ Example:
             from utils.step2_config import BINDING_KEY, binding_record
             for r in results:
                 r['metadata'][BINDING_KEY] = binding_record(step2_binding)
+        # [item 4c] and the train and holdout history bytes it used (own key)
+        if step2_history is not None:
+            from utils.step2_config import HISTORY_KEY
+            for r in results:
+                r['metadata'][HISTORY_KEY] = dict(step2_history)
         
     except Exception as e:
         error_msg = f"Scoring failed: {e}"

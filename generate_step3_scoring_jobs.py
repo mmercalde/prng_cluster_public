@@ -433,6 +433,19 @@ Example:
             sys.exit(1)
         print(f"  Step 2 binding: {len(jobs)} jobs bound to their chunk sha256 and pin digest "
               f"{pinned.digest}")
+        # [item 4c] and to the sha256 of the train and holdout files named on the CLI
+        from utils.step2_config import bind_history, on_history_subdir
+        try:
+            hs = bind_history(jobs, args.train_history, args.holdout_history)
+        except Step2ConfigError as e:
+            print(f"ERROR: Step 2 history binding failed (--step2-apply on): {e}")
+            sys.exit(1)
+        print(f"  Step 2 history binding: train {hs['train_history_sha256']}, "
+              f"holdout {hs['holdout_history_sha256']}")
+        # [item 4c fix 3] bind_history moved the jobs' history paths into the on-only dir
+        _a0 = jobs[0]["args"]
+        print(f"  Step 2 history dir (on only, {on_history_subdir(hs)}): "
+              f"{Path(_a0[_a0.index('--train-history') + 1]).parent}/")
 
     # Save jobs file
     save_json(jobs, args.output_file)

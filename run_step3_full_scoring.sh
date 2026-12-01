@@ -35,10 +35,62 @@
 #                         included; item 4b fix 1), the worker refuses other bytes, and
 #                         the aggregate refuses a missing, stale or foreign result before
 #                         it is written.
+#                         [item 4c] on also binds each job to the sha256 of the train and
+#                         holdout files named on the CLI: the worker refuses other bytes, Phase 2
+#                         copies those files to every dispatch node's ramdisk (it does not trust
+#                         a file there by name or by the .ready sentinel; a node it cannot copy
+#                         to gets no jobs, a localhost failure stops the run), the aggregate
+#                         checks the TRAIN_HISTORY bytes it reads, the sidecar records both
+#                         hashes, and the old sidecar is removed when a real on run starts.
+#                         [item 4c fix 2] on: the record is published only after Phase 6
+#                         accepts the output (temp file + rename, with step3_result = status
+#                         validated and the run's paths and digests); a refused Phase 6 leaves
+#                         none.
+#                         [item 4c fix 3] on copies the CLI histories only into an on-only dir
+#                         of the ramdisk ($RAMDISK_DIR/step2_on_history/<train sha>_<holdout sha>/),
+#                         which the on jobs name; it never writes the default names the preload
+#                         loads and the off jobs read.
+#                         [item 4c fix 4] on leaves the default cache and its .ready sentinel
+#                         alone on every node (the fix-2 sentinel removal is gone), so the next
+#                         off preload acts exactly as at base 2eb65de.
 #
 # ============================================================================
 
 set -e  # Exit on error
+
+# [item 4c fix 1, B1] on (not --dry-run): this run replaces the Step 3 result, so the last
+# run's binding record goes first, before anything that can stop the run (the preload below,
+# the interpreter check, the argument checks). A run that stops before its aggregate is
+# written leaves none, and Step 5 (on) refuses to train without it (Beta X-ITEM4-STEP2 R2 :49,
+# "stop the handoff on a refused Step 3"). This loop only reads the arguments, with the same
+# shape as the parse loop below (it prints nothing and changes nothing else; off is untouched).
+_I4C_APPLY="off"
+_I4C_DRY=false
+_I4C_ARGS=("$@")
+_I4C_N=0
+while [[ $_I4C_N -lt ${#_I4C_ARGS[@]} ]]; do
+    case "${_I4C_ARGS[$_I4C_N]}" in
+        --survivors|--train-history|--holdout-history|--config|--chunk-size|--forward-survivors|--reverse-survivors)
+            _I4C_N=$((_I4C_N + 2))
+            ;;
+        --step2-apply)
+            _I4C_APPLY="${_I4C_ARGS[$((_I4C_N + 1))]:-}"
+            _I4C_N=$((_I4C_N + 2))
+            ;;
+        --dry-run)
+            _I4C_DRY=true
+            _I4C_N=$((_I4C_N + 1))
+            ;;
+        *)
+            _I4C_N=$((_I4C_N + 1))
+            ;;
+    esac
+done
+if [[ "$_I4C_APPLY" == "on" && "$_I4C_DRY" != "true" ]]; then
+    rm -f survivors_with_scores.step2_binding.json
+    rm -f survivors_with_scores.step2_binding.json.pending     # [item 4c fix 2, F2] an unpublished one
+fi
+unset _I4C_APPLY _I4C_DRY _I4C_ARGS _I4C_N
 
 # ============================================================================
 # Ramdisk Preload (Step 3 - Unified v2.0)
@@ -160,6 +212,10 @@ if [[ "$STEP2_APPLY" != "off" && "$STEP2_APPLY" != "on" ]]; then
     exit 2
 fi
 
+# [item 4c] on (not --dry-run): the last run's binding record was removed at the top of this
+# script (item 4c fix 1, B1), before the preload, so no stop between there and the aggregate
+# leaves it behind.
+
 # Validate input files
 if [[ ! -f "$SURVIVORS_FILE" ]]; then
     echo "ERROR: Survivors file not found: $SURVIVORS_FILE"
@@ -229,6 +285,69 @@ echo "Phase 2: Distributing chunk files to remote nodes..."
 echo "------------------------------------------------------------"
 echo "  (Static files preloaded via ramdisk - skipping SCP)"
 
+# [item 4c] on: the jobs read the train and holdout files at $RAMDISK_DIR/<on-only dir>/<basename>
+# (generate_step3_scoring_jobs.py remote paths + utils/step2_config.bind_history, item 4c fix 3;
+# ramdisk_preload.sh RAMDISK_DIR). The preload above loaded the default names and may have kept
+# old files by name and sentinel. Copy the CLI-named files to the on-only dir now; the default
+# names and the sentinel stay as the preload left them (item 4c fix 4).
+# localhost: a failed copy or a hash mismatch stops the run (exit 3). Remote nodes: below.
+if [[ "$STEP2_APPLY" == "on" ]]; then
+    if [[ -z "${RAMDISK_DIR:-}" ]]; then
+        echo "ERROR: [item 4c] RAMDISK_DIR unset (ramdisk_preload.sh); stopping before dispatch"
+        exit 3
+    fi
+    mkdir -p "$RAMDISK_DIR"
+    # [item 4c fix 4; Beta X-ITEM4C R3 Q3, finding 2] the default cache and its .ready sentinel
+    # are not touched by an on run (the fix-2 removal is gone): an on run writes only the on-only
+    # dir below, so the next off preload sees the cache exactly as base 2eb65de leaves it. A
+    # removed sentinel made that preload reload; if the default history sources had changed
+    # (Step 1, window_optimizer.py:1272-1278) and one node's reload was skipped (headroom,
+    # ramdisk_preload.sh:106) or incomplete (WATCHER-managed, :136/:148-150), the off run mixed
+    # new histories on one node with old ones on another.
+    # [item 4c fix 3; attack s12t B-1] the CLI-named files go to the on-only dir the on jobs
+    # name (utils/step2_config.on_history_layout: $RAMDISK_DIR/step2_on_history/<train sha256>_
+    # <holdout sha256>/<basename>), never over the default names: an off run that the preload
+    # skips (ramdisk_preload.sh:106 headroom, :136/:148-150 WATCHER-managed partial remote copy)
+    # then still reads the default bytes, as at d1dfa3f.
+    if ! STEP2_HIST_SUB=$("$PYTHON_LOCAL" -c "
+import json, sys
+from utils.step2_config import Step2ConfigError, on_history_layout
+try:
+    print(on_history_layout(json.load(open('scoring_jobs.json')))['subdir'])
+except (Step2ConfigError, OSError, KeyError, ValueError, TypeError) as e:
+    print(f'ERROR: [item 4c] {e}', file=sys.stderr)
+    sys.exit(1)
+"); then
+        echo "ERROR: [item 4c] the on jobs do not name the on-only history dir; stopping before dispatch"
+        exit 3
+    fi
+    STEP2_HIST_DIR="$RAMDISK_DIR/$STEP2_HIST_SUB"
+    if ! mkdir -p "$STEP2_HIST_DIR" \
+            || ! cp "$TRAIN_HISTORY" "$STEP2_HIST_DIR/$(basename "$TRAIN_HISTORY")" \
+            || ! cp "$HOLDOUT_HISTORY" "$STEP2_HIST_DIR/$(basename "$HOLDOUT_HISTORY")"; then
+        echo "ERROR: [item 4c] history copy to localhost $RAMDISK_DIR failed; stopping before dispatch"
+        exit 3
+    fi
+    if ! "$PYTHON_LOCAL" -c "
+import json, sys
+from pathlib import Path
+from utils.step2_config import HIST_FIELDS, Step2ConfigError, read_verified_history
+j = json.load(open('scoring_jobs.json'))[0]
+try:
+    for which, field, _ in HIST_FIELDS:
+        a = j['args']
+        name = Path(a[a.index('--' + which + '-history') + 1]).name
+        read_verified_history(Path(sys.argv[1]) / name, j[field], which)
+except (Step2ConfigError, OSError, KeyError, ValueError) as e:
+    print(f'ERROR: [item 4c] {e}')
+    sys.exit(1)
+print('  [item 4c] localhost on-only history dir holds the CLI-named train and holdout bytes')
+" "$STEP2_HIST_DIR"; then
+        echo "ERROR: [item 4c] localhost history check failed; stopping before dispatch"
+        exit 3
+    fi
+fi
+
 # [item 4b fix 1] on only: nodes that took the chunk files (dispatch and pull go only to these)
 STEP2_GOOD_NODES=""
 STEP2_DOWN_NODES=""
@@ -249,6 +368,17 @@ for NODE in $REMOTE_NODES; do
         if ! scp -q scoring_chunks/*.json ${REMOTE_USER}@${NODE}:${REMOTE_BASE}/scoring_chunks/; then
             echo "WARNING: [item 4b] chunk transfer to $NODE failed (--step2-apply on); no jobs go to $NODE"
             STEP2_DOWN_NODES="$STEP2_DOWN_NODES $NODE"
+            continue
+        fi
+        # [item 4c] the CLI-named histories to the node's ramdisk; a failed copy = no jobs there.
+        # The worker checks the bytes on every node (and on the localhost retry).
+        # [item 4c fix 3] into the on-only dir the jobs name ($STEP2_HIST_SUB, set above), never
+        # over the node's default names.
+        ssh ${REMOTE_USER}@${NODE} "mkdir -p ${RAMDISK_DIR}/${STEP2_HIST_SUB}" 2>/dev/null || true
+        # [item 4c fix 4] the node's default cache and .ready are left alone (see localhost above).
+        if ! scp -q "$TRAIN_HISTORY" "$HOLDOUT_HISTORY" ${REMOTE_USER}@${NODE}:${RAMDISK_DIR}/${STEP2_HIST_SUB}/; then
+            echo "WARNING: [item 4c] history transfer to $NODE failed (--step2-apply on); $NODE left out of dispatch"
+            STEP2_DOWN_NODES="${STEP2_DOWN_NODES} ${NODE}"
             continue
         fi
         STEP2_GOOD_NODES="$STEP2_GOOD_NODES $NODE"
@@ -396,12 +526,19 @@ if manifest_path.exists():
 # [item 4b] step2_apply on: refuse a partial, stale or other generation's aggregate before
 # anything is written (utils/step2_config.check_aggregate). Off: STEP2_APPLY is "off", nothing runs.
 _step2_summary = None
+_step2_train_bytes = None
 if os.environ.get("STEP2_APPLY") == "on":
     from utils.step2_config import Step2ConfigError, check_aggregate
+    from utils.step2_config import check_aggregate_history       # [item 4c]
     try:
-        with open("scoring_jobs.json") as f:
-            _step2_jobs = json.load(f)
+        with open("scoring_jobs.json", "rb") as f:
+            _step2_jobs_bytes = f.read()                           # [item 4c fix 2] hashed below
+        _step2_jobs = json.loads(_step2_jobs_bytes)
         _step2_summary = check_aggregate(_step2_jobs, results_dir)
+        # [item 4c] the train bytes read here are the jobs' train file; global features use them
+        with open(os.environ.get('TRAIN_HISTORY', 'train_history.json'), 'rb') as f:
+            _step2_train_bytes = f.read()
+        _step2_summary.update(check_aggregate_history(_step2_jobs, results_dir, _step2_train_bytes))
     except (Step2ConfigError, OSError, ValueError, KeyError, TypeError) as e:
         print(f"ERROR: [item 4b] Step 3 aggregate refused (--step2-apply on): {e}")
         sys.exit(1)
@@ -415,8 +552,11 @@ global_features_prefixed = {}
 if GLOBAL_TRACKER_AVAILABLE:
     train_history_file = os.environ.get('TRAIN_HISTORY', 'train_history.json')
     try:
-        with open(train_history_file) as f:
-            lottery_data = json.load(f)
+        if _step2_train_bytes is not None:
+            lottery_data = json.loads(_step2_train_bytes)      # [item 4c] the checked bytes
+        else:
+            with open(train_history_file) as f:
+                lottery_data = json.load(f)
         
         # Handle both formats: list of ints or list of dicts
         if lottery_data and isinstance(lottery_data[0], dict):
@@ -498,18 +638,23 @@ with open(output_file, 'w') as f:
     json.dump(all_survivors, f, indent=2)
 
 # [item 4b] on: the aggregate's record of its pin digest, config identity and chunks
+# [item 4c fix 2, F2; Beta X-ITEM4C R1 Q2] written as PENDING only: Phase 6 has not checked
+# the output yet. The record is published under its real name after Phase 6 passes
+# (publish_step3_record, below Phase 6); a refused Phase 6 removes the pending file.
 if _step2_summary is not None:
     import hashlib
-    from utils.step2_config import AGGREGATE_SIDECAR_SUFFIX
+    from utils.step2_config import pending_path_for
     _cs = sorted({str(((s.get('metadata') or {}).get('step2') or {}).get('config_sha256'))
                   for s in all_survivors})
     _step2_summary["config_sha256"] = _cs[0] if len(_cs) == 1 else _cs
     _step2_summary["aggregate_file"] = str(output_file)
     _step2_summary["aggregate_sha256"] = hashlib.sha256(output_file.read_bytes()).hexdigest()
-    _side = output_file.with_name(output_file.stem + AGGREGATE_SIDECAR_SUFFIX)
+    _step2_summary["results_dir"] = str(results_dir)                          # [item 4c fix 2]
+    _step2_summary["scoring_jobs_sha256"] = hashlib.sha256(_step2_jobs_bytes).hexdigest()
+    _side = pending_path_for(output_file)
     with open(_side, 'w') as f:
         json.dump(_step2_summary, f, indent=2, sort_keys=True)
-    print(f"  [item 4b] binding record: {_side}")
+    print(f"  [item 4b] binding record pending Phase 6: {_side}")
 
 print("")
 print("=" * 60)
@@ -552,7 +697,10 @@ echo ""
 echo "Phase 6: Validating output format..."
 echo "------------------------------------------------------------"
 
-"$PYTHON_LOCAL" << 'VALIDATE_EOF'
+# [item 4c fix 2, F2] the validator's exit code is kept (set -e would stop here without it),
+# so an on run can drop its pending record before it stops; the exit code is unchanged.
+_I4C_P6_RC=0
+"$PYTHON_LOCAL" << 'VALIDATE_EOF' || _I4C_P6_RC=$?
 import json
 import sys
 
@@ -591,6 +739,34 @@ except Exception as e:
     print(f"❌ VALIDATION FAILED: {e}")
     sys.exit(1)
 VALIDATE_EOF
+if [[ $_I4C_P6_RC -ne 0 ]]; then
+    if [[ "$STEP2_APPLY" == "on" ]]; then
+        rm -f survivors_with_scores.step2_binding.json.pending
+        echo "ERROR: [item 4c] Phase 6 refused the output; no Step 3 binding record published (Step 5 on refuses)"
+    fi
+    exit $_I4C_P6_RC
+fi
+
+# [item 4c fix 2, F2; Beta X-ITEM4C R1 Q2] on: Phase 6 passed, so the record is published now,
+# by temp file + rename in the same dir, with step3_result (status validated, the run's
+# artifact paths and digests). Step 5 on refuses a record without it.
+if [[ "$STEP2_APPLY" == "on" ]]; then
+    if ! "$PYTHON_LOCAL" - << 'PUBLISH_EOF'
+import sys
+sys.path.insert(0, '.')
+from utils.step2_config import Step2ConfigError, publish_step3_record
+try:
+    rec = publish_step3_record("survivors_with_scores.json")
+except (Step2ConfigError, OSError, ValueError) as e:
+    print(f"ERROR: [item 4c] binding record not published: {e}")
+    sys.exit(1)
+print(f"  [item 4c] binding record published after Phase 6: {rec['step3_result']['record_file']}")
+PUBLISH_EOF
+    then
+        rm -f survivors_with_scores.step2_binding.json.pending
+        exit 1
+    fi
+fi
 
 # ============================================================================
 # Done

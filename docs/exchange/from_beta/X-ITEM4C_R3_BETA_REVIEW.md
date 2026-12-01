@@ -1,0 +1,57 @@
+## Prior record
+
+- Searched with `rg -ni` for `item.?4c|step2_on_history|on_history_layout|step3_result|partial remote (reload|preload)|forced reload` across the project catalog, Beta rulings and requests, proposals, chapter docs and audits, consolidated TODO, backlog, leads and exchange. Searched `docs/` for mixed history, stale cache, headroom skips and history provenance. Checked local `OWNER*` logs for 4c, the named landing folders and the build order. Read the R1–R3 exchange, fix 2 and fix 3 build and attack records, fresh-copy proof logs and relevant candidate and base code.
+- **ALREADY RECORDED** — The Phase 6 refusal and shared-cache overwrite in R1, B-1, N-A, N-B, N-1 through N-5, the test gaps and the before-counting prerequisites. The off cache's name-only check is recorded in `docs/exchange/from_beta/X-E2E-GRADE_R1_BETA_REVIEW.md:53`. Timing, compare behavior and the standing gate are governed by `docs/TODO_CONSOLIDATED.md:39–53` and the owner records in Finding 1.
+- **NEW** — Independent checks of the Phase 6 boundary and of the cross-node effect of N-A. Once the source holdout changes, the candidate can introduce a mixed-generation off run through an ordinary preload skip.
+- **CHANGES A RULING** — None. Search scope excluded rigs, Proxmox hosts, ser8 archives, the private repository and live run state.
+
+# X-ITEM4C R3 · Team Beta pre-commit review
+
+Date 2026-11-30 PST. Base read `2eb65de4ed69bc51087eda97b1a24f89fb1f3046`. `candidate/` denotes `/home/michael/tfm_worktrees/_land_item4c_v3/`. All eight submitted hashes matched. Main `git status --porcelain` at first read follows.
+
+```text
+ M docs/exchange/LEDGER.md
+?? docs/drafts/item6_v1/PLAN_ITEM6_v2_20261130.md
+?? docs/drafts/item6_v1/PLAN_ITEM6_v3_20261130.md
+?? docs/exchange/from_beta/X-ITEM4C_R1_BETA_REVIEW.md
+?? docs/exchange/from_beta/X-ITEM4C_R2_BETA_REVIEW.md
+?? docs/exchange/from_beta/X-LOOP-OVERVIEW_R1_BETA_REVIEW.md
+?? docs/exchange/from_beta/X-NN-CARD-PACK_R1_BETA_REVIEW.md
+?? docs/exchange/to_beta/X-ITEM4C_R1_ALPHA_REVIEW_REQUEST_code.md
+?? docs/exchange/to_beta/X-ITEM4C_R2_ALPHA_REVIEW_REQUEST_code.md
+?? docs/exchange/to_beta/X-ITEM4C_R3_ALPHA_REVIEW_REQUEST_code.md
+?? docs/exchange/to_beta/X-LOOP-OVERVIEW_R1_ALPHA_REVIEW_REQUEST_reference_doc.md
+?? docs/exchange/to_beta/X-NN-CARD-PACK_R1_ALPHA_REVIEW_REQUEST_nn_card_packing.md
+```
+
+## Positions
+
+| Question | Position | Severity |
+|---|---|---|
+| Q1 · R1 objections and B-1 | NO OBJECTION | — |
+| Q2 · Hash-keyed on history directory | NO OBJECTION | — |
+| Q3 · N-A and the off reload | OBJECTION | LIVE — After default history changes, an ordinary headroom skip can let the next off run use different label histories on different nodes. |
+| Q4 · Recorded notes and test gaps | SUGGESTION | — |
+| Q5 · Landing the submitted bytes | OBJECTION | LIVE — The candidate introduces the cross-node input regression in Finding 2. |
+
+## Answers
+
+**Q1.** Fix 2 closes the R1 Phase 6 refusal case. A real `on` launch first removes the prior record. Phase 5 writes a pending record, Phase 6 refusal exits with that record removed, and the publisher checks the aggregate hash before atomically publishing the validated record. In my extracted-code probe, the 14-feature fixture returned 1, left neither record, and the handoff check refused it. The 46-feature control returned 0, published, and passed that check. The lead's full-shell gate also exercised the default Step 5 invocation. Fix 3 closes the earlier successful and failed direct overwrites of the default history files. The generator directs `on` jobs to the private directory, the copy destinations agree, and workers verify the bytes they parse. The lead B-1 cases retained the default bytes and matched the base aggregate where an aggregate was produced. Finding 2 concerns what the next default preload does when those source bytes change. `candidate/run_step3_full_scoring.sh:87–90,313–349,376–390,649–665,750–775`, `candidate/utils/step2_config.py:659–705,753–783,869–894`, `candidate/full_scoring_worker.py:658–677,715–735`, `candidate/meta_prediction_optimizer_anti_overfit.py:3318–3343`, lead `i4c3_A_logs/4C/A_item4c_history_binding.log:30–31,48–51`.
+
+**Q2.** The ordered pair of SHA-256 digests identifies the two histories. A failed localhost copy or byte check exits before dispatch. A failed remote copy excludes that node, and workers check both histories even when a transfer reports success. The 80% check governs the initial preload. The on-directory copies have no separate capacity check. Standalone clearing occurs when preload actually reloads a node. A verified sentinel or headroom skip can retain a directory even in standalone mode. If the sentinel is preserved to address Q3, budget for retained copies in both modes. A directory can also accumulate filenames if an identical pair is supplied under different basenames. The capacity question is how much space retained history files take over repeated origins, which can be measured alongside copy failures and excluded nodes. `candidate/utils/step2_config.py:708–722,760–783`, `candidate/run_step3_full_scoring.sh:325–349,378–418`, `candidate/full_scoring_worker.py:658–677`, `ramdisk_preload.sh:43–59,104–150,157–170`.
+
+**Q3.** The reported localhost failure under `WATCHER_MANAGED_RAMDISK` stops before dispatch. The remote path can continue with valid, different bytes, including in standalone mode. Preserve the default cache sentinel while staging the private histories, or make a skipped or incomplete reload prevent dispatch against a different history generation. The scratch control that omitted both removals reproduced base behavior. See Finding 2. `candidate/run_step3_full_scoring.sh:57,96–103,301–306,376–394,429–434`, `ramdisk_preload.sh:104–150`.
+
+**Q4.** N-B and N-1 through N-5 can stay as recorded follow-ups. N-B assumes a job path outside what the generator emits, and the worker still checks the digest. N-1 can leave a validated record after a nonzero launcher exit. N-2 can include a later error row because Phase 6 samples row one. N-3 allows a relocated matching pair, N-4 leaves the prior pair after an early failed `off` run, and N-5 leaves a temp file outside the reader's selected path. Add the changed-default mixed-node case from Finding 2 to the regression for Q3. The other three groups of test gaps in the fix 3 report can stay follow-ups. Before the first counted `on` run, retain R1 Q5 in item 7, including one frozen artifact scope, positional cutoff from the histories actually consumed, and fresh studies per arm and origin or equivalent provenance. Record the Step 3 exit and error-row count for that run. `candidate/generate_step3_scoring_jobs.py:238–248,425–448`, `candidate/utils/step2_config.py:688–705,725–750,868–897`, `candidate/run_step3_full_scoring.sh:87–90,717–744,761–775`, `candidate/full_scoring_worker.py:526–528,658–677,795–809`, `docs/exchange/from_beta/X-ITEM4C_R1_BETA_REVIEW.md:41–43`, `docs/TODO_CONSOLIDATED.md:46,53`, fix 3 attack report, lines 90–99 and 134–139.
+
+**Q5.** The fresh-copy evidence supports the submitted hashes. Both sides ran 42 suite entries across L0–L2, with 41 returning zero. The same 12 root prediction-generator failures appeared on both sides. With the isolated lanes included, A had 44 of 45 entries return zero. B's new 4c suite was absent as expected. Both passed walk-forward self-tests 108/108 and 4b gates 34/34 with 30/30 mutants killed. A passed 4c gates 75/75, 55/55 red controls and 50/50 mutants. The compare path still forwards both switches and fails the `on` parent before winner selection on a nonzero child. Finding 2 holds my landing position. `i4c3_{A,B}_logs/{L0,L1,L2,4B,4C,WF}/CHAIN.txt` and accompanying manifests, `i4c3_{A,B}_logs/L0/{A,B}_root_pg_script.log`, `candidate/meta_prediction_optimizer_anti_overfit.py:308–320,360–378`, `docs/TODO_CONSOLIDATED.md:40,43`.
+
+## Findings
+
+1. **Governing record scope · ALREADY RECORDED.** The advance authorization cited by the request names fix 2 and `_land_item4c_v2` and requires that candidate's attack to find no BREAK. The fix 2 attack found B-1. The fix 3 build and attack reports flag the scope expressly. Michael decides whether any advance authorization covers v3. For Q4, the record also includes the November 30 ruling assigning approval to the standing walk-forward gate and the owner decision that `--record-training-input` defaults on. The existing R1 cutoff and W2 provenance references remain applicable to item 7. `logs/e2e_session/OWNER_RULING_land_auth_4c_outcomeK_20261130.txt:3`, `logs/e2e_session/OWNER_RULING_no_manual_approval_20261130.txt:1–6`, `logs/e2e_session/OWNER_RULING_record_training_input_on_20261129.txt:1`, `docs/exchange/from_beta/X-ITEM4C_R1_BETA_REVIEW.md:49`, `docs/TODO_CONSOLIDATED.md:41,53`, fix 3 READY report, line 20, and fix 3 attack report, line 26.
+
+2. **Removing the default sentinel can mix off-run label histories · NEW, LIVE.** I warmed localhost and a stand-in remote, ran the actual preload and on distribution blocks, replaced the default holdout source, then ran the actual preload and off distribution blocks with the remote reporting 85% usage. On base, both job paths still resolved to the old holdout. In the candidate, localhost resolved to the new holdout and the remote to the old one. Both files parsed and the off blocks returned zero. With unchanged source bytes, both nodes kept the old history. With a refreshed source and no skip, both used the new history. Omitting both candidate sentinel removals returned the base result. A separate managed-mode probe with a failed remote holdout transfer also left the new/old split and returned zero. These are observed cache bytes under simulated remote operations. The real project rewrites the default histories during Step 1, and a headroom skip preserves the remote files while off dispatch still includes the configured node. From the code, its valid older holdout can supply a different Step 5 target for the rows scored there. Pool hits may change in either direction. Settle off parity with a serial on → refresh default histories → off regression that checks actual job-path bytes on each node and compares the aggregate with base. Measure pool hits in item 7 on the same unseen targets and with the actual distinct pool sizes, using `k/1000`. `window_optimizer.py:1272–1278`, `candidate/run_step3_full_scoring.sh:301–306,378–394,429–434`, `ramdisk_preload.sh:43–59,104–150`, `candidate/generate_step3_scoring_jobs.py:238–248`, `candidate/full_scoring_worker.py:206–213,445–459,728–736`, `candidate/meta_prediction_optimizer_anti_overfit.py:740–757,1624–1627`, `candidate/tests/test_item4c_history_binding.py:983–1006`, scratch `/tmp/beta-item4c-r3.lgV9lb/results.txt:1–6`.
+
+## Evidence run and read
+
+I activated `~/venvs/torch`, verified all eight candidate SHA-256 values against the request, compiled the seven Python sources in memory, and ran `bash -n` on the shell. The scratch probe in `/tmp/beta-item4c-r3.lgV9lb/` used extracted production shell sections, the production preload with a redirected ramdisk, and local substitutes for SSH, SCP and disk usage. It stopped before worker dispatch. I also ran the extracted Phase 6 and publisher against fixture rows and called the actual handoff helper. I read the lead and Alpha test and attack evidence. An independent full-suite rerun, real rigs, scoring or model-fit results for Finding 2, and counted hit rates are **UNAVAILABLE** in this review.

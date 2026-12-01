@@ -308,6 +308,10 @@ def _s88_run_compare_models(args_dict):
         # [item 4] step2_apply on: each child re-checks the rows and records the pin itself
         if args_dict.get("step2_apply") == "on":
             cmd.extend(["--step2-apply", "on", "--step2-config", str(args_dict.get("step2_config"))])
+            # [item 4c fix 1, B2] the record the parent checked is the one each child checks
+            if args_dict.get("step3_binding"):
+                cmd.extend(["--step3-binding", str(args_dict["step3_binding"])])
+
         # [grading fix 5, attack-3 B2] each child writes its own sidecar: pass the switch on.
         # [grading fix 6, owner ruling 2026-11-29 21:00: default on] the parent's value is passed
         # as given (on or off), so an off parent's children write nothing. A caller whose args_dict
@@ -352,6 +356,16 @@ def _s88_run_compare_models(args_dict):
             "archived_artifacts": produced,
             "score_best_effort": score,
         }
+
+    # [item 4c fix 1, B2] step2_apply on: a child that was refused (or failed) fails the compare
+    # run (exit 1, as the Step 5 guards), before any winner is chosen or restored. Off: unchanged.
+    if args_dict.get("step2_apply") == "on":
+        _i4c_failed = {m: rec.get("returncode") for m, rec in summary["models"].items()
+                       if rec.get("returncode") != 0}
+        if _i4c_failed:
+            print(f"ERROR: [item 4] --step2-apply on: compare-models child refused or failed "
+                  f"{_i4c_failed}; no winner restored", file=sys.stderr, flush=True)
+            return 1
 
     # Determine winner best-effort by score
     best_m = None
@@ -3301,17 +3315,21 @@ def _item4_row_stamp_check(mode, survivors_path):
         return
 
 
-def _item4_step2_check(config_path, survivors_path):
+def _item4_step2_check(config_path, survivors_path, step3_binding=None):
     """[item 4] step2_apply on: load the Step 2 pin and require every scored row to carry
     metadata.step2.config_sha256 equal to it. Returns the data_context record; on any
     refusal prints the reason and exits 1 before any fitting (utils/step2_config.py)."""
     from utils.step2_config import (Step2ConfigError, check_row_bindings, check_scored_rows,
-                                    iter_rows, load_pinned)
+                                    check_step3_handoff, iter_rows, load_pinned, sidecar_path_for)
     try:
         pinned = load_pinned(config_path)
         n = check_scored_rows(iter_rows(survivors_path), pinned.config_sha256)
         # [item 4b B2] the rows must name this pin's digest, not only its config bytes (N1)
         bound = check_row_bindings(iter_rows(survivors_path), pinned.digest)
+        # [item 4c] one train and one holdout history across rows, equal to the current Step 3
+        # binding record's, and the scored file is that record's aggregate (Beta R2 Q4)
+        handoff = check_step3_handoff(iter_rows(survivors_path), survivors_path,
+                                      step3_binding or sidecar_path_for(survivors_path))
     except (Step2ConfigError, OSError, ValueError) as e:
         print(f"ERROR: [item 4] Step 2 config refused (--step2-apply on): {e}",
               file=sys.stderr, flush=True)
@@ -3322,6 +3340,7 @@ def _item4_step2_check(config_path, survivors_path):
     rec = pinned.step5_record()
     rec["rows_pin_digest"] = pinned.digest          # [item 4b] checked on every row
     rec["rows_bound_chunks"] = bound["chunks"]
+    rec.update(handoff)                              # [item 4c] both history hashes + aggregate sha
     return rec
 
 
@@ -3459,6 +3478,10 @@ def main():
     parser.add_argument('--step2-config', type=str, default='optimal_scorer_config.json',
                         help="[item 4] the Step 2 config whose pin (<name>.pin.json) step2_apply on "
                              "checks against (default: optimal_scorer_config.json)")
+    parser.add_argument('--step3-binding', type=str, default=None,
+                        help="[item 4c] step2_apply on: the current Step 3 binding record "
+                             "(default: <survivors stem>.step2_binding.json beside --survivors); "
+                             "the scored file must be its aggregate and the rows its histories")
     
     args = parser.parse_args()
 
@@ -3476,7 +3499,8 @@ def main():
     # [item 4] step2_apply on: refuse before any fitting (exit 1, as the guard above)
     _step2_record = None
     if getattr(args, 'step2_apply', 'off') == 'on':
-        _step2_record = _item4_step2_check(args.step2_config, args.survivors)
+        _step2_record = _item4_step2_check(args.step2_config, args.survivors,
+                                           getattr(args, 'step3_binding', None))
 
     # [W3] binding request: the report run id follows it when none was given (absent: nothing changes)
     import training_diagnostics as _td
@@ -3527,6 +3551,8 @@ def main():
             'record_training_input': getattr(args, 'record_training_input', 'on'),  # [grading fix 5/6] passed to each child
 
             'step2_config': getattr(args, 'step2_config', None),
+
+            'step3_binding': getattr(args, 'step3_binding', None),  # [item 4c fix 1, B2] to every child
     
         })
     # Conditional CUDA initialization (Team Beta design invariant)

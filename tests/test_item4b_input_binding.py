@@ -45,6 +45,7 @@ import hashlib
 import json
 import os
 import random
+import re
 import shutil
 import subprocess
 import sys
@@ -71,6 +72,11 @@ BINDING_KEY = "step2_binding"
 SIDECAR = "survivors_with_scores.step2_binding.json"
 PIN_SCHEMA = "step2_pin/1"
 SHM = "/dev/shm/prng/step3"          # hard-coded in the generator; remapped, never used
+# [item 4c fix 3] an on job names its histories in the on-only dir SHM/step2_on_history/<key>/
+# (utils/step2_config.bind_history). This suite maps job paths onto a flat run tree that holds
+# the CLI files under their basenames, so that dir is folded back onto SHM before the map
+# (the item 4c suite maps it onto its real ramdisk stand-in instead).
+ON_FLAT_RE = SHM + r"/step2_on_history/[0-9a-f]{64}_[0-9a-f]{64}/"
 N_SEEDS, CHUNK, N_TRAIN, N_HOLD = 40, 20, 800, 120
 CHANGED = ["generate_step3_scoring_jobs.py", "full_scoring_worker.py", "run_step3_full_scoring.sh"]
 SKIP_TOP = {".git", "docs", "data", "logs", "tests", "backups", "diagnostics_outputs",
@@ -81,6 +87,9 @@ SKIP_TOP = {".git", "docs", "data", "logs", "tests", "backups", "diagnostics_out
             "optuna_studies", "optuna_studies.db", "survivors_with_scores.json",
             "ramdisk_preload.sh", "scripts_coordinator.py"}
 PRELOAD_STUB = ("# test stub (item 4b): the real ramdisk_preload.sh writes /dev/shm/prng\n"
+                "# [item 4c] RAMDISK_DIR is the run tree's private stand-in (Phase 2 on copies the\n"
+                "# CLI histories there); the real one is /dev/shm/prng/step3\n"
+                "RAMDISK_DIR=\"$PWD/_ramdisk_stub/step3\"\n"
                 "preload_ramdisk() { echo \"[TEST STUB] preload skipped: $*\"; return 0; }\n")
 
 RESULTS, MUTANTS = [], []
@@ -300,7 +309,7 @@ def stage(run: Path):
 
 
 def remap(args, run: Path):
-    return [a.replace(SHM + "/", str(run) + "/") for a in args]
+    return [re.sub(ON_FLAT_RE, SHM + "/", a).replace(SHM + "/", str(run) + "/") for a in args]
 
 
 def run_worker(run: Path, argv, name):
@@ -338,6 +347,11 @@ def aggregate_script(run: Path):
     return a + "\n"
 
 
+def heredoc(text: str, name: str):
+    """[item 4c fix 2] the body of the shell heredoc << 'NAME' ... NAME."""
+    return text.split(f"<< '{name}'", 1)[1].split("\n", 1)[1].split(f"\n{name}\n", 1)[0] + "\n"
+
+
 def run_aggregate(run: Path, results: dict, mode: str, tag: str):
     """Run the shell's aggregate heredoc in `run` (cwd), over a fresh results dir holding
     `results` {filename: bytes}. Returns (proc, survivors bytes or None, sidecar or None)."""
@@ -348,7 +362,7 @@ def run_aggregate(run: Path, results: dict, mode: str, tag: str):
     d.mkdir(parents=True)
     for n, b in results.items():
         (d / n).write_bytes(b)
-    for n in ("survivors_with_scores.json", SIDECAR):
+    for n in ("survivors_with_scores.json", SIDECAR, SIDECAR + ".pending"):
         if (run / n).exists():
             (run / n).unlink()
     env = env0(TRAIN_HISTORY="train_history.json")
@@ -360,6 +374,22 @@ def run_aggregate(run: Path, results: dict, mode: str, tag: str):
         env.pop("STEP2_APPLY", None)          # baseline heredoc: the variable did not exist
     p = subprocess.run([sys.executable, "-B", "-"], input=aggregate_script(run), cwd=run,
                        capture_output=True, text=True, env=env)
+    # [item 4c fix 2, F2] as the shell: on, the record is published only after Phase 6 passes
+    # (VALIDATE_EOF, then PUBLISH_EOF). A shell without PUBLISH_EOF (before fix 2) wrote the
+    # record in Phase 5; nothing more runs for it.
+    full = (run / "run_step3_full_scoring.sh").read_text()
+    pend = run / (SIDECAR + ".pending")
+    if mode == "on" and p.returncode == 0 and "<< 'PUBLISH_EOF'" in full:
+        out, err, rc = p.stdout, p.stderr, 0
+        for name in ("VALIDATE_EOF", "PUBLISH_EOF"):
+            q = subprocess.run([sys.executable, "-B", "-"], input=heredoc(full, name), cwd=run,
+                               capture_output=True, text=True, env=env)
+            out, err, rc = out + q.stdout, err + q.stderr, q.returncode
+            if rc != 0:
+                break
+        if rc != 0 and pend.exists():
+            pend.unlink()
+        p = subprocess.CompletedProcess(p.args, rc, out, err)
     (run / f"agg_{tag}.log").write_text(f"rc {p.returncode}\n{p.stdout}\n--- stderr\n{p.stderr}")
     sv = run / "survivors_with_scores.json"
     sc = run / SIDECAR
@@ -404,12 +434,16 @@ def cfg_dir(base: Path, C, gen):
     return d / "optimal_scorer_config.json"
 
 
-def stub_bin(base: Path, scp_rc: int):
-    d = base / f"stubbin_scp{scp_rc}"
+def stub_bin(base: Path, scp_rc: int, chunks_only=False):
+    """scp exits scp_rc. chunks_only [item 4c]: only the chunk copy (scoring_chunks/) gets
+    scp_rc and every other scp succeeds, so the chunk check alone must drop the node."""
+    d = base / f"stubbin_scp{scp_rc}{'_chunks' if chunks_only else ''}"
     if not d.exists():
         d.mkdir(parents=True)
         (d / "ssh").write_text("#!/bin/bash\necho \"[stub ssh] $*\" >&2\nexit 0\n")
-        (d / "scp").write_text(f"#!/bin/bash\necho \"[stub scp] $*\" >&2\nexit {scp_rc}\n")
+        body = (f'case "$*" in *scoring_chunks/*) exit {scp_rc};; esac\nexit 0\n' if chunks_only
+                else f"exit {scp_rc}\n")
+        (d / "scp").write_text("#!/bin/bash\necho \"[stub scp] $*\" >&2\n" + body)
         for f in ("ssh", "scp"):
             os.chmod(d / f, 0o755)
     return d
@@ -531,6 +565,8 @@ def sc_acceptance(C, ov=None, tag="acc", parts=("worker", "agg", "s5", "pass")):
         sv_path.parent.mkdir(exist_ok=True)
         if sv is not None:
             sv_path.write_bytes(sv)
+            if (r / SIDECAR).is_file():        # [item 4c] Step 5 on reads the Step 3 record beside it
+                shutil.copyfile(r / SIDECAR, sv_path.parent / SIDECAR)
         p5, side = run_step5(r, d, sv_path, cfg_dir(C.T, C, "B")) if sv is not None else (None, None)
         ok5 = p5 is not None and p5.returncode == 0 and side is not None
         out["G1.pass_with_B_bytes"] = (okw and oka and ok5,
@@ -688,8 +724,8 @@ def sc_half_bound(C, ov=None, tag="hb"):
     return ok, "; ".join(det)
 
 
-def run_shell(run: Path, mode, scp_rc, dry=False):
-    stub = stub_bin(C_GLOBAL.T, scp_rc)
+def run_shell(run: Path, mode, scp_rc, dry=False, chunks_only=False):
+    stub = stub_bin(C_GLOBAL.T, scp_rc, chunks_only)
     argv = ["bash", str(run / "run_step3_full_scoring.sh"), "--chunk-size", str(CHUNK)]
     if dry:
         argv.append("--dry-run")
@@ -713,7 +749,9 @@ def sc_transfer(C, ov=None, tag="tr", which=("fail_on", "ok_on", "fail_off")):
     extra = {"scripts_coordinator.py": COORD_STUB}
     if "fail_on" in which:
         r = new_tree(C, f"{tag}_fail_on", ov, "B", remote_node=True, extra=extra)
-        p, disp = run_shell(r, "on", 1)
+        # [item 4c] only the chunk copy fails: the history copy (item 4c) succeeds, so a
+        # swallowed chunk failure would keep stubnode (mutant CM_shell_scp_swallowed)
+        p, disp = run_shell(r, "on", 1, chunks_only=True)
         argv = (r / "DISPATCHED").read_text().split() if disp else []
         cfgp = r / DISPATCH_CFG
         cfg = json.loads(cfgp.read_text()) if cfgp.is_file() else {}
@@ -764,7 +802,7 @@ DOWN_SCP = "\n".join([
     "exit 1",
     ""])
 COORD_RUN_STUB = "\n".join([
-    "import importlib.util, json, os, subprocess, sys",
+    "import importlib.util, json, os, re, subprocess, sys",
     "from pathlib import Path",
     "a = sys.argv[1:]",
     "jobs_file, cfg = a[a.index('--jobs-file') + 1], a[a.index('--config') + 1]",
@@ -782,6 +820,7 @@ COORD_RUN_STUB = "\n".join([
     "def go(host, job, tag):",
     "    args = list(job.args)",
     "    base = args[args.index('--seeds-file') + 1].split('/scoring_chunks/')[0] + '/'",
+    "    args = [re.sub(" + repr(ON_FLAT_RE) + ", shm, x) for x in args]  # [item 4c fix 3] T4B_FLAT_ON",
     "    args = [x.replace(shm, str(run) + '/').replace(base, str(root(host)) + '/') for x in args]",
     "    out = rd / Path(job.expected_output).name",
     "    args[args.index('--output-file') + 1] = str(out)",
