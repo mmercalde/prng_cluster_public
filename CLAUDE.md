@@ -157,6 +157,10 @@ Read the hits; a keyword match is not a finding until the surrounding text has b
   (SSH is stateless; order matters).
 - **scp to 101 uses ABSOLUTE paths** (`/home/michael/...`), not `~` — the
   SFTP-backed scp on ser8 does not expand `~` reliably.
+- **Claude's shell from a chat session:** VM 101 and ser8 each run a local web
+  terminal at `http://127.0.0.1:7681`, reached through that machine's Chrome.
+  VM 101: `docs/VM101_HEADLESS_STARTUP_20261119.md`. ser8:
+  `docs/SER8_WEB_TERMINAL_20261202.md`.
 
 ## 3. Network topology (verified 2026-07-22)
 
