@@ -1,0 +1,67 @@
+## S1 Beta counterexample: 10 blocks x 500 identical outcomes, disjoint pools, each arm 0.10
+chance crit 556; exact false PASS at alpha_i 0.005 = 0.21921 (Beta: >= 0.10709)
+## S2 Calibration under synthetic nulls, n=5026, k=100, alpha_i 0.005, reps 400000 (iid)
+S2a iid uniform, both arms at chance, shared numbers s (overlap):
+  s=0: AND 0.00121 (se 0.00006); chance leg 0.00473; paired leg 0.00443
+  s=50: AND 0.00045 (se 0.00003); chance leg 0.00494; paired leg 0.00435
+  s=90: AND 0.00009 (se 0.00001); chance leg 0.00478; paired leg 0.00380
+S2b composite, paired null true, chance null false (both arms 0.12, s=0):
+  AND 0.00449 (se 0.00011); paired leg alone 0.00449
+S2c composite, chance null true, paired null false (challenger 0.10, incumbent 0.08, s=0):
+  AND 0.00473 (se 0.00011); chance leg alone 0.00473
+S2d serial dependence: with prob rho draw t repeats draw t-1 (marginal uniform);
+     pools frozen per block of L draws, new random pools each block, s=0; reps 4000
+  L=600 rho=0.0: AND false PASS 0.0015 (se 0.0006)
+  L=600 rho=0.01: AND false PASS 0.0013 (se 0.0006)
+  L=600 rho=0.05: AND false PASS 0.0013 (se 0.0006)
+  L=600 rho=0.2: AND false PASS 0.0067 (se 0.0013)
+  L=600 rho=0.5: AND false PASS 0.0302 (se 0.0027)
+## S3 Reuse options: nodes in the transcript tree and alpha per node (alpha 0.05, 10 tries)
+option | nodes | alpha_i | lam80 (AND, s=0) | AND power lam 1.2 | lam 1.3
+one pre-declared test | 1 | 0.05 | 1.166 | 0.912 | 0.997
+fixed family of 3, Bonferroni | 3 | 0.0167 | 1.198 | 0.807 | 0.989
+fixed family of 10 / R1 one PASS closes | 10 | 0.005 | 1.230 | 0.663 | 0.967
+tree, at most 1 PASS per slice | 10 | 0.005 | 1.230 | 0.662 | 0.967
+tree, at most 2 PASS per slice | 55 | 0.000909 | 1.268 | 0.450 | 0.902
+tree, at most 3 PASS per slice | 175 | 0.000286 | 1.291 | 0.325 | 0.834
+tree, at most 10 PASS per slice | 1023 | 4.89e-05 | 1.323 | 0.179 | 0.698
+weighted tree q=2: 0.04 on the 10 all-FAIL nodes (0.004 each), 0.01 on 45 post-PASS nodes:
+  alpha 0.004: lam80 1.235
+  alpha 0.000222: lam80 1.296
+## S4 Feedback leak, global null (uniform iid draws), reps 4000
+try 1 grades challenger C1 (random 100); its per-number hit counts are visible;
+try 2 challenger C2 = C1 minus its r least-hit numbers plus r random outsiders; incumbent random
+  r=0: false PASS of C2 0.0010 (same draws reused; se 0.0005)
+  r=10: false PASS of C2 0.0465 (same draws reused; se 0.0033)
+  r=30: false PASS of C2 0.3835 (same draws reused; se 0.0077)
+## S5 Block sign-flip test on per-block (challenger - incumbent) hits, alpha 0.005, s=0
+     (exact under arm exchangeability within each block; any within-block dependence)
+  L=600 blocks=8 lam=1.0: reject rate 0.0032
+  L=600 blocks=8 lam=1.2: reject rate 0.2512
+  L=600 blocks=8 lam=1.3: reject rate 0.5663
+  L=300 blocks=16 lam=1.0: reject rate 0.0050
+  L=300 blocks=16 lam=1.2: reject rate 0.4963
+  L=300 blocks=16 lam=1.3: reject rate 0.8788
+  note: blocks=8 gives min p 1/256=0.0039; only the all-positive pattern can reject at 0.005
+## S6 Retrain cadence: origins over slice A (5,026 draws) and paired power with shared pools
+  cadence 10 draws: about 503 retrain origins (x56 the 600-draw count)
+  cadence 30 draws: about 168 retrain origins (x19 the 600-draw count)
+  cadence 100 draws: about 51 retrain origins (x6 the 600-draw count)
+  cadence 300 draws: about 17 retrain origins (x2 the 600-draw count)
+  cadence 600 draws: about 9 retrain origins (x1 the 600-draw count)
+  AND and paired power, stale arm at chance, fresh lift lam, s shared numbers:
+  s=0 lam=1.05: AND 0.021; paired 0.034; chance 0.080
+  s=0 lam=1.1: AND 0.129; paired 0.145; chance 0.398
+  s=0 lam=1.2: AND 0.662; paired 0.663; chance 0.974
+  s=50 lam=1.05: AND 0.022; paired 0.063; chance 0.079
+  s=50 lam=1.1: AND 0.207; paired 0.315; chance 0.397
+  s=50 lam=1.2: AND 0.917; paired 0.932; chance 0.975
+  s=90 lam=1.05: AND 0.043; paired 0.338; chance 0.079
+  s=90 lam=1.1: AND 0.383; paired 0.932; chance 0.396
+  s=90 lam=1.2: AND 0.975; paired 1.000; chance 0.975
+## S7 Effective Chapter 13 retrain cadence (synthetic hits at rate h, reps 200 x 20000 draws)
+     rules: cooldown 3 counted cycles after a reset; miss trigger at streak >= 5;
+     N-draws trigger at counter >= 10; counter evaluated then incremented; a retrain resets
+  hit rate 0.02: mean gap 4.29 draws; median 4; retrains over 5,026 draws about 1171
+  hit rate 0.1: mean gap 5.57 draws; median 4; retrains over 5,026 draws about 902
+  hit rate 0.12: mean gap 5.90 draws; median 4; retrains over 5,026 draws about 852
