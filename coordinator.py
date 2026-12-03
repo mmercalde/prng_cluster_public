@@ -2561,11 +2561,28 @@ Results saved: {output_file}
     # --- NEW METHODS FOR SCORER META-OPTIMIZER (PULL ARCHITECTURE) ---
     # ============================================================================
 
-    def collect_scorer_results(self, total_trials: int) -> List[Dict]:
+    def collect_scorer_results(self, total_trials: int, study_name: Optional[str] = None,
+                               local_results_dir: Optional[str] = None,
+                               only_hosts: Optional[List[str]] = None) -> List[Dict]:
         """
         Pulls scorer trial results from all nodes.
         This is the "PULL" architecture, avoiding /shared storage.
+
+        [s43b B17] study_name None (default) = as before s43b: every trial_*.json in
+        ~/distributed_prng_analysis/scorer_trial_results (localhost) and
+        /home/<user>/distributed_prng_analysis/scorer_trial_results (rigs). With study_name:
+        only <dir>/<study_name>/trial_*.json, dir = local_results_dir (default as before) on
+        localhost and <node script_path>/scorer_trial_results on a rig (the worker's cwd there,
+        scorer_trial_worker.py --per-study-results). Each returned dict is the result file as
+        written, so its trace fields (worker_sha256, survivors_sha256, ...) are kept.
+
+        [s57f B-1] only_hosts None (default) = every node, as before. With a list (Step 2: the
+        nodes whose ramdisk copies verified in this run): a node not in it is not contacted,
+        with a WARNING naming it; localhost is read when 'localhost' (or its address/name) is listed.
         """
+        if study_name is not None and (Path(study_name).name != study_name
+                                       or study_name.startswith('.')):
+            raise ValueError(f"study_name must be a plain name, got {study_name!r}")
         self.logger.info(f"--- Collecting Scorer Trial Results from {len(self.nodes)} nodes ---")
         all_results = []
 
@@ -2574,16 +2591,25 @@ Results saved: {output_file}
         for node in self.nodes:
             hosts_to_query.add(node.hostname)
 
+        if only_hosts is not None:
+            allowed = set(only_hosts)
+            local_ok = any(self.is_localhost(h) for h in allowed)
+            for host in sorted(hosts_to_query):
+                if not (host in allowed or (local_ok and self.is_localhost(host))):
+                    self.logger.warning(f"[s57f] not collecting from {host}: its ramdisk copies were "
+                                        f"not verified in this run")
+                    hosts_to_query.discard(host)
+
         for host in hosts_to_query:
             self.logger.info(f"Querying node: {host}")
 
             if self.is_localhost(host):
                 # Read results directly from local filesystem
-                local_results = self._read_local_scorer_results()
+                local_results = self._read_local_scorer_results(study_name, local_results_dir)
                 all_results.extend(local_results)
             else:
                 # Pull results from remote node via SCP
-                remote_results = self._pull_remote_scorer_results(host)
+                remote_results = self._pull_remote_scorer_results(host, study_name)
                 all_results.extend(remote_results)
 
         # --- ADDED: ENHANCED WARNINGS ---
@@ -2596,11 +2622,15 @@ Results saved: {output_file}
         self.logger.info(f"--- Collection Complete: Found {len(all_results)} / {total_trials} results ---")
         return all_results
 
-    def _read_local_scorer_results(self) -> List[Dict]:
+    def _read_local_scorer_results(self, study_name: Optional[str] = None,
+                                   local_results_dir: Optional[str] = None) -> List[Dict]:
         """Read results from local filesystem"""
         results = []
         # Path matches the one in scorer_trial_worker.py
-        local_path = Path.home() / "distributed_prng_analysis" / "scorer_trial_results"
+        local_path = (Path(local_results_dir) if local_results_dir is not None else
+                      Path.home() / "distributed_prng_analysis" / "scorer_trial_results")
+        if study_name is not None:
+            local_path = local_path / study_name        # [s43b B17] this study only
         search_pattern = str(local_path / "trial_*.json")
 
         file_list = glob.glob(search_pattern)
@@ -2614,10 +2644,15 @@ Results saved: {output_file}
                 os.remove(result_file)
             except Exception as e:
                 self.logger.warning(f"  [localhost] Failed to read/delete {result_file}: {e}")
+        if study_name is not None:
+            try:
+                local_path.rmdir()      # [s43b] the study's folder, only if now empty
+            except OSError:
+                pass
 
         return results
 
-    def _pull_remote_scorer_results(self, host: str) -> List[Dict]:
+    def _pull_remote_scorer_results(self, host: str, study_name: Optional[str] = None) -> List[Dict]:
         """Pull results from a single remote node via SCP"""
         results = []
 
@@ -2636,6 +2671,8 @@ Results saved: {output_file}
 
             # Path matches the one in scorer_trial_worker.py
             remote_path = f"/home/{node.username}/distributed_prng_analysis/scorer_trial_results"
+            if study_name is not None:      # [s43b B17] the rig's own tree, this study only
+                remote_path = f"{node.script_path.rstrip('/')}/scorer_trial_results/{study_name}"
             remote_pattern = f"{remote_path}/trial_*.json"
 
             # List remote result files
@@ -2665,6 +2702,11 @@ Results saved: {output_file}
                     except Exception as e:
                         self.logger.warning(f"  [{host}] Failed to pull/read/delete {remote_file_path}: {e}")
 
+            if study_name is not None:
+                try:
+                    sftp.rmdir(remote_path)     # [s43b] only if now empty
+                except Exception:
+                    pass
             self.logger.info(f"  [{host}] Successfully pulled and cleaned {len(results)} results.")
 
         except Exception as e:

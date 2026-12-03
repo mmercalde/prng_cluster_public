@@ -90,6 +90,7 @@ from types import SimpleNamespace
 from pathlib import Path
 
 os.environ["CUDA_VISIBLE_DEVICES"] = ""
+os.environ["TFM_RIG_PROFILE"] = "config"   # [s42a] opt-out: config addresses (75dc413), so the base-identity gates compare like with like
 sys.dont_write_bytecode = True
 REPO = Path(__file__).resolve().parent.parent
 FIXTURES = REPO / "tests" / "fixtures"
@@ -408,7 +409,9 @@ def redirect_preload(run: Path, base: Path):
 
 # env names the preload reads that could add ssh nodes or change its cleanup
 # (ramdisk_preload.sh:26-40, 86)
-PRELOAD_ENV_DROP = ("_RAMDISK_NODES_CACHED", "_RAMDISK_CLUSTER_NODES", "WATCHER_MANAGED_RAMDISK")
+PRELOAD_ENV_DROP = ("_RAMDISK_NODES_CACHED", "_RAMDISK_CLUSTER_NODES", "WATCHER_MANAGED_RAMDISK",
+                    "_RAMDISK_NODE_LIST", "_RAMDISK_VERIFIED_NODES", "_RAMDISK_DOWN_NODES",   # [s43r]
+                    "_RAMDISK_NODES_KEY")                                                  # [s50c C1]
 
 
 def run_shell(run: Path, extra=(), preload_base=None):

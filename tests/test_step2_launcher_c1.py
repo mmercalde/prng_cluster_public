@@ -50,6 +50,9 @@ CASES (exit codes: 0 ok, 2 bad TRIALS, 3 input refused, 4 collection failed)
                    exactly the file list of a pin run minus optimal_scorer_config.pin.json; the
                    config is byte-identical between the two
   K-STEP2-MODE-BAD --step2-config-mode 'on': exit 2, nothing preloaded
+  K-SURV-MISMATCH  [s57f W-2] one trial's recorded survivors_sha256 is not this run's NPZ: exit 4
+                   with STEP2 SURVIVORS HASH MISMATCH naming it, no config, no pin (off and pin)
+  K-SURV-MISSING   [s57f W-2] one result without survivors_sha256 (old worker): the same
 MUTANTS: one source change each to the launcher copy; each must make its named case fail.
 """
 import hashlib
@@ -63,6 +66,7 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True
 ROOT = Path(__file__).resolve().parents[1]
+os.environ["TFM_RIG_PROFILE"] = "config"   # [s42a] opt-out: config addresses (75dc413), so the base-identity gates compare like with like
 sys.path.insert(0, str(ROOT))
 OUT = ROOT / "logs" / "test_step2_launcher_c1"
 LAUNCHER = ROOT / "run_scorer_meta_optimizer.sh"
@@ -89,6 +93,16 @@ preload_ramdisk() {
     touch "$RAMDISK_SENTINEL"
 }
 clear_ramdisk() { rm -rf "${RAMDISK_DIR:?}"; }
+# [s57f B-1] the real preload exports the nodes whose copies verified; this stub has only localhost
+export _RAMDISK_VERIFIED_NODES=" localhost" _RAMDISK_DOWN_NODES=""
+ramdisk_verified_only() {
+    local n out=""
+    for n in "$@"; do
+        if [[ " $_RAMDISK_VERIFIED_NODES " == *" $n "* ]]; then out="$out $n"
+        else echo "WARNING: ramdisk copies on $n were not checked by this run's preload (stub)" >&2; fi
+    done
+    echo "${out# }"
+}
 '''
 
 STUB_CONVERTER = '''import sys, pathlib
@@ -96,14 +110,17 @@ pathlib.Path("CONVERTER_EXECUTED").write_text(" ".join(sys.argv))
 sys.exit(1)
 '''
 
-STUB_SCRIPTS_COORD = '''import json, os, sys
+STUB_SCRIPTS_COORD = '''import hashlib, json, os, sys
 open(os.path.join(os.environ["STEP2_TEST_FIXTURE"], "calls.log"), "a").write("scripts_coordinator " + " ".join(sys.argv[1:]) + "\\n")
 jobs = json.load(open("scorer_jobs.json"))
 scen = os.environ.get("STEP2_TEST_SCENARIO", "good")
+# [s57f W-2] each result carries the trace the real worker writes: the sha256 of the survivor file
+surv = hashlib.sha256(open("bidirectional_survivors_binary.npz", "rb").read()).hexdigest()
 res = []
 for j in jobs:
     i = int(j["args"][3]); p = json.loads(j["args"][4])
-    res.append({"trial_id": i, "params": p, "accuracy": 0.01 * (i + 1), "status": "success"})
+    res.append({"trial_id": i, "params": p, "accuracy": 0.01 * (i + 1), "status": "success",
+                "survivors_sha256": surv})
 if scen == "partial":
     res = res[:3]
 elif scen == "allneginf":
@@ -113,6 +130,10 @@ elif scen == "foreign":
     res = [r for r in res if r["trial_id"] != 2] + [stale]
 elif scen == "duplicate":
     res = res + [dict(res[1])]
+elif scen == "survmismatch":      # [s57f W-2] one trial scored other survivor bytes
+    res[1]["survivors_sha256"] = "f" * 64
+elif scen == "survmissing":       # [s57f W-2] one result from an old worker (no trace)
+    del res[1]["survivors_sha256"]
 json.dump(res, open(os.path.join(os.environ["STEP2_TEST_FIXTURE"], "stub_results.json"), "w"))
 '''
 
@@ -120,7 +141,7 @@ STUB_COORDINATOR = '''import json, os
 class MultiGPUCoordinator:
     def __init__(self, config):
         self.config = config
-    def collect_scorer_results(self, total_trials):
+    def collect_scorer_results(self, total_trials, **kw):   # [s43b] study_name, local_results_dir
         fx = os.environ["STEP2_TEST_FIXTURE"]
         open(os.path.join(fx, "calls.log"), "a").write(f"collect_scorer_results {total_trials!r}\\n")
         return json.load(open(os.path.join(fx, "stub_results.json")))
@@ -346,6 +367,27 @@ def k_old_config(src=None):
     return _collect_fail("old_config", "partial", src, old_config='{"stale": "2026-03-11"}\n')
 
 
+def _surv_refused(name, scenario, mode, src=None):
+    """[s57f W-2] owner 2026-12-02 13:04: a trial whose recorded survivors_sha256 is not this run's
+    NPZ (artifact_sha256), or has none, is refused: named ERROR, exit 4, no config, no pin."""
+    fx = build(name, src)
+    r = run(fx, str(TRIALS), "--sample-size", "10", "--step2-config-mode", mode, scenario=scenario)
+    expect_rc(r, 4, fx)
+    assert "STEP2 SURVIVORS HASH MISMATCH" in r.stderr, f"no named error: {r.stderr[-300:]}"
+    assert "(1, " in r.stderr.split("STEP2 SURVIVORS HASH MISMATCH", 1)[1], "trial 1 not named"
+    assert not (fx / "optimal_scorer_config.json").exists(), "config written"
+    assert not (fx / "optimal_scorer_config.pin.json").exists(), "pin written"
+    return f"{mode}: rc 4, STEP2 SURVIVORS HASH MISMATCH names trial 1"
+
+
+def k_surv_mismatch(src=None):
+    return "; ".join(_surv_refused(f"survmismatch_{m}", "survmismatch", m, src) for m in ("off", "pin"))
+
+
+def k_surv_missing(src=None):
+    return "; ".join(_surv_refused(f"survmissing_{m}", "survmissing", m, src) for m in ("off", "pin"))
+
+
 def k_bad_trials(src=None):
     out = []
     # the last case gives --min-collected explicitly, so only the TRIALS check can stop it
@@ -444,12 +486,105 @@ def k_legacy(src=None):
     assert len(jobs) == TRIALS, f"{len(jobs)} jobs != {TRIALS}"
     for j in jobs:
         a = j["args"]
-        assert a[-1] == "--use-legacy-scoring", f"job {j['job_id']} lacks --use-legacy-scoring: {a[5:]}"
+        assert "--use-legacy-scoring" in a[5:], f"job {j['job_id']} lacks --use-legacy-scoring: {a[5:]}"   # [s43b] not last: --per-study-results follows
         assert "--optuna-study-name" in a and "--optuna-study-db" in a, f"study args missing: {a[5:]}"
         assert json.loads(a[4]).get("sample_size") == 10, f"--sample-size not passed: {a[4][:120]}"
     assert "Scoring method: LEGACY" in r.stdout, "the generator did not report LEGACY"
     assert (fx / "optimal_scorer_config.json").exists(), "no config written"
     return f"rc 0; {TRIALS} jobs, each with --use-legacy-scoring, study args and sample_size 10"
+
+
+# ----------------------------------------------------------------------------- [s43r] ramdisk
+# The REAL ramdisk_preload.sh (RAMDISK_BASE redirected into the fixture), nodes localhost and
+# stubnode. stubnode's /dev/shm stand-in is <fixture>/remote_rd: ssh commands naming the
+# redirected RAMDISK_DIR run there; scp into it copies there (or fails, STEP2_TEST_SCP_FAIL=1).
+# The scripts_coordinator stub runs the REAL ScriptsCoordinator assignment on the --config it is
+# given (default distributed_config.json) and records it, then returns the usual stub results.
+REAL_PRELOAD_SRC = (ROOT / "ramdisk_preload.sh").read_text()
+PRELOAD_BASE_LINE = 'RAMDISK_BASE="/dev/shm/prng"'
+RD_SSH = r'''() { echo "ssh $*" >> "$STEP2_TEST_FIXTURE/net.log"; shift; local c="$*";
+  case "$c" in *"$RD_LOCAL"*) bash -c "${c//"$RD_LOCAL"/$RD_REMOTE}";; *) return 0;; esac; }'''
+RD_SCP = r'''() { echo "scp $*" >> "$STEP2_TEST_FIXTURE/net.log"; local a=("$@"); local n=${#a[@]};
+  local d="${a[$((n-1))]}"; case "$d" in *:*"$RD_LOCAL"*) ;; *) return 0;; esac;
+  [ -n "${STEP2_TEST_SCP_FAIL:-}" ] && return 1; local s;
+  for s in "${a[@]:0:$((n-1))}"; do [[ "$s" == -* ]] && continue; cp "$s" "$RD_REMOTE/" || return 1; done; }'''
+ASSIGN_COORD = '''import importlib.util, json, os, sys
+a = sys.argv[1:]
+cfg = a[a.index("--config") + 1] if "--config" in a else "distributed_config.json"
+spec = importlib.util.spec_from_file_location("real_sc", os.environ["REAL_SC"])
+m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+sc = m.ScriptsCoordinator(config_file=cfg, jobs_file="scorer_jobs.json", preserve_paths=True)
+sc.load_config(); sc.load_jobs()
+json.dump({h: [j.job_id for j in js] for h, js in sc.assign_jobs_to_nodes().items() if js},
+          open(os.path.join(os.environ["STEP2_TEST_FIXTURE"], "assign.json"), "w"))
+''' + STUB_SCRIPTS_COORD
+
+
+def _rd_build(name, src=None):
+    fx = build(name, src)
+    if REAL_PRELOAD_SRC.count(PRELOAD_BASE_LINE) != 1:
+        raise AssertionError("ramdisk_preload.sh: RAMDISK_BASE line not found once")
+    (fx / "ramdisk_preload.sh").write_text(REAL_PRELOAD_SRC.replace(
+        PRELOAD_BASE_LINE, f'RAMDISK_BASE="{fx}/rd_local/prng"'))
+    (fx / "scripts_coordinator.py").write_text(ASSIGN_COORD)
+    node = {"username": "michael", "gpu_count": 1, "gpu_type": "cpu", "script_path": str(fx),
+            "python_env": sys.executable, "max_concurrent_script_jobs": 1}
+    (fx / "distributed_config.json").write_text(json.dumps(
+        {"nodes": [dict(node, hostname="localhost"), dict(node, hostname="stubnode", script_path="/nowhere")]}))
+    rr = fx / "remote_rd"
+    rr.mkdir()
+    (rr / ALIAS).write_bytes(b"stale NPZ from another run, same name")      # B2: a stale same-named copy
+    for f in ("train_history.json", "holdout_history.json"):
+        (rr / f).write_text("{}\n")
+    (rr / ".ready").touch()
+    return fx
+
+
+def _rd_run(fx, scp_fail=False):
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("BASH_FUNC_", "_RAMDISK_"))}
+    env.update(STEP2_TEST_FIXTURE=str(fx), STEP2_TEST_SCENARIO="good", HOME=str(fx / "home"),
+               PATH=f"{fx / 'bin'}:{env['PATH']}", PYTHONDONTWRITEBYTECODE="1",
+               RD_LOCAL=f"{fx}/rd_local/prng/step2", RD_REMOTE=str(fx / "remote_rd"),
+               REAL_SC=str(ROOT / "scripts_coordinator.py"), STEP2_TEST_SCP_FAIL="1" if scp_fail else "")
+    env.setdefault("LD_LIBRARY_PATH", "")
+    env["BASH_FUNC_ssh%%"], env["BASH_FUNC_scp%%"] = RD_SSH, RD_SCP
+    r = subprocess.run(["bash", "run_scorer_meta_optimizer.sh", str(TRIALS), "--sample-size", "10"], cwd=fx,
+                       env=env, capture_output=True, text=True, timeout=300)
+    (fx / "launcher.stdout").write_text(r.stdout)
+    (fx / "launcher.stderr").write_text(r.stderr)
+    coord = [l for l in lines(fx / "calls.log") if l.startswith("scripts_coordinator")]
+    assign = json.loads((fx / "assign.json").read_text()) if (fx / "assign.json").exists() else None
+    return r, coord, assign
+
+
+def k_rd_remote_stale_reloaded(src=None):
+    """[s43r, map B2] stubnode holds .ready and the three names, the NPZ with other bytes. The
+    preload compares sha256 and reloads it; stubnode keeps its jobs; no dispatch config."""
+    fx = _rd_build("rd_remote_stale", src)
+    r, coord, assign = _rd_run(fx)
+    expect_rc(r, 0, fx)
+    assert sha(fx / "remote_rd" / ALIAS) == sha(gen_npz(fx)), "stubnode still holds the stale NPZ"
+    assert "Already loaded" not in r.stdout, "the preload kept a cache by name"
+    assert coord and "--config" not in coord[0], f"coordinator argv changed: {coord}"
+    assert assign and sorted(assign) == ["localhost", "stubnode"], f"assignment {assign}"
+    return f"rc 0; stubnode NPZ reloaded (sha256 = generation); real assignment {sorted(assign)}; argv {coord[0][20:]}"
+
+
+def k_rd_node_copy_fails(src=None):
+    """[s43r, map option R-b] the same stale stubnode, its copy fails: WARNING names it, the
+    coordinator gets distributed_config.json less stubnode, the real assignment gives it no job,
+    the run completes on localhost."""
+    fx = _rd_build("rd_copy_fails", src)
+    r, coord, assign = _rd_run(fx, scp_fail=True)
+    expect_rc(r, 0, fx)
+    assert "WARNING: ramdisk copies on stubnode do not match" in r.stdout, "no WARNING names stubnode"
+    assert coord and "--config step2_dispatch_nodes.json" in coord[0], f"coordinator argv {coord}"
+    cfg = json.loads((fx / "step2_dispatch_nodes.json").read_text())
+    assert [n["hostname"] for n in cfg["nodes"]] == ["localhost"], cfg["nodes"]
+    assert cfg["ramdisk_dispatch"]["excluded_nodes"] == ["stubnode"], cfg["ramdisk_dispatch"]
+    assert assign and sorted(assign) == ["localhost"] and len(assign["localhost"]) == TRIALS, f"assignment {assign}"
+    assert (fx / "optimal_scorer_config.json").exists(), "no config written"
+    return f"rc 0; WARNING names stubnode; dispatch nodes ['localhost']; real assignment {assign}"
 
 
 CASES = [
@@ -461,6 +596,8 @@ CASES = [
     ("K-MIN-COLLECTED", k_min_collected), ("K-MIN-COLL-BAD", k_min_coll_bad),
     ("K-STEP2-OFF-FILES", k_step2_off_files), ("K-STEP2-MODE-BAD", k_step2_mode_bad),
     ("K-LEGACY", k_legacy),
+    ("K-RD-REMOTE-STALE", k_rd_remote_stale_reloaded), ("K-RD-COPY-FAILS", k_rd_node_copy_fails),   # [s43r]
+    ("K-SURV-MISMATCH", k_surv_mismatch), ("K-SURV-MISSING", k_surv_missing),                      # [s57f W-2]
 ]
 
 MUTANTS = [
@@ -475,8 +612,8 @@ MUTANTS = [
      'if ! python3 -m utils.step2_input_check --root . --also-copy "${RAMDISK_DIR}/${SURVIVORS}" >/dev/null; then',
      "if false; then", k_stale_ramdisk),
     ("MS4 collection gate removed", "if problems:\n", "if False:\n", k_partial),
-    ("MS5 collect_scorer_results(1) restored", "coord.collect_scorer_results(trials)",
-     "coord.collect_scorer_results(1)", k_good),
+    ("MS5 collect_scorer_results(1) restored", "coord.collect_scorer_results(\n    trials,",
+     "coord.collect_scorer_results(\n    1,", k_good),
     ("MS6 study binding removed", "        foreign.append(tid)\n        continue\n", "        pass\n",
      k_foreign),
     ("MS7 finite-value check removed", "if not finite:\n", "if False:\n", k_all_neginf),
@@ -496,6 +633,20 @@ MUTANTS = [
     ("MS14 backslash before --legacy-scoring dropped (the 435a46b bug, N4)",
      "        --sample-size $SAMPLE_SIZE \\\n        --legacy-scoring\n",
      "        --sample-size $SAMPLE_SIZE\n        --legacy-scoring\n", k_legacy),
+    ("MS15 [s43r] unverified-node dispatch config dropped",
+     '--preserve-paths --local-tree launch "${STEP2_RAMDISK_CONFIG[@]}"',   # [s50c] anchor follows the s43b flag
+     "--preserve-paths --local-tree launch", k_rd_node_copy_fails),
+    ("MS16 [s57f W-2] survivors hash not compared",
+     "    if result.get('survivors_sha256') != survivors_want:\n", "    if False:\n", k_surv_mismatch),
+    ("MS17 [s57f W-2] a result without survivors_sha256 accepted",
+     "    if result.get('survivors_sha256') != survivors_want:\n",
+     "    if result.get('survivors_sha256', survivors_want) != survivors_want:\n", k_surv_missing),
+]
+# [s43r] mutants of the REAL preload the K-RD cases load (one change each)
+PRELOAD_MUTANTS = [
+    ("MP1 [s43r] name-only 'already loaded' restored (content compare dropped)",
+     '    [ -n "$want" ] && [ "$got" = "$want" ]', '    [ -n "$want" ] && [ -n "$got" ]',
+     k_rd_remote_stale_reloaded),
 ]
 
 
@@ -532,10 +683,28 @@ def main():
             globals()["OUT"] = saved
         print(f"[{'KILLED' if caught else 'SURVIVED'}] {name} (by {case.__name__}) {why}", flush=True)
         killed += caught
+    for name, old, new, case in PRELOAD_MUTANTS:                    # [s43r]
+        global REAL_PRELOAD_SRC
+        n = REAL_PRELOAD_SRC.count(old)
+        if n != 1:
+            print(f"[FAIL] {name}: anchor found {n} times", flush=True)
+            continue
+        saved_src, saved = REAL_PRELOAD_SRC, OUT
+        REAL_PRELOAD_SRC = saved_src.replace(old, new)
+        globals()["OUT"] = saved / f"mutant_{name.split()[0]}"
+        try:
+            case()
+            caught, why = False, ""
+        except Exception as exc:                                       # noqa: BLE001
+            caught, why = True, f"{type(exc).__name__}: {str(exc)[:160]}"
+        finally:
+            REAL_PRELOAD_SRC, globals()["OUT"] = saved_src, saved
+        print(f"[{'KILLED' if caught else 'SURVIVED'}] {name} (by {case.__name__}) {why}", flush=True)
+        killed += caught
     # the run-H tree the fixture copied from must be untouched
     assert os.readlink(RUNH / ALIAS) == f"{ACC}/current/{ALIAS}"
-    total = len(CASES) + len(MUTANTS)
-    print(f"\n{passed}/{len(CASES)} cases PASS; {killed}/{len(MUTANTS)} mutants KILLED")
+    total = len(CASES) + len(MUTANTS) + len(PRELOAD_MUTANTS)
+    print(f"\n{passed}/{len(CASES)} cases PASS; {killed}/{len(MUTANTS) + len(PRELOAD_MUTANTS)} mutants KILLED")
     ok = passed + killed == total
     print("RESULT: PASS" if ok else "RESULT: FAIL")
     print("VERIFICATION test_step2_launcher_c1 COMPLETE", flush=True)

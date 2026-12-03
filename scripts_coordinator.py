@@ -202,6 +202,31 @@ class FailureMode:
 # DATA CLASSES (ML/AI Friendly)
 # =============================================================================
 
+class LocalTreeError(RuntimeError):
+    """[s36a B16] --local-tree launch was asked for outside a TFM tree, or
+    [s38f W5] --job-base is not an absolute path, or [s42a W5b] a localhost job
+    path still names the configured tree after mapping to the launch tree, or
+    [s57f B-1] the Steps 2-3 verified-node list does not hold localhost."""
+
+
+# [s57f B-1] set by run_step3_full_scoring.sh / run_scorer_meta_optimizer.sh on the
+# coordinator's command line: the nodes whose ramdisk copies verified in this run
+VERIFIED_NODES_ENV = 'TFM_STEP23_VERIFIED_NODES'
+
+
+def _checked_job_base(value: Optional[str]) -> Optional[str]:
+    """[s38f W5] --job-base must be absolute. Job files hold absolute paths
+    (generate_step3_scoring_jobs.py writes remote_base_path + suffix), so a
+    relative base can never match one and would map nothing, silently."""
+    if value is None or value == '':
+        return None                      # unset = the localhost node's configured path
+    if not os.path.isabs(str(value)):
+        raise LocalTreeError(
+            f"--job-base must be an absolute path (the tree the job files' absolute "
+            f"paths were written against), got {value!r}")
+    return value
+
+
 @dataclass
 class NodeConfig:
     """Node configuration from distributed_config.json"""
@@ -212,10 +237,16 @@ class NodeConfig:
     script_path: str
     python_env: str
     max_concurrent: int = 12  # Max parallel jobs on this node
+    # [s36a O-6] the node's hostname in the config file. Differs from `hostname`
+    # only when a resolved execution set re-pointed the node to its profile endpoint
+    # (step23_endpoints.py); ROCm detection keys on either, so a re-pointed rig is
+    # still a ROCm node. Empty = same as hostname.
+    config_hostname: str = ""
     
     @property
     def is_rocm(self) -> bool:
-        return self.hostname in ROCM_HOSTNAMES
+        return (self.hostname in ROCM_HOSTNAMES
+                or (self.config_hostname or self.hostname) in ROCM_HOSTNAMES)
     
     @property
     def is_localhost(self) -> bool:
@@ -400,7 +431,34 @@ class ScriptsCoordinator:
                  output_dir: str = 'full_scoring_results',
                  preserve_paths: bool = False,
                  max_retries: int = 3, verbose: bool = False,
-                 dry_run: bool = False):
+                 dry_run: bool = False,
+                 local_tree: str = 'auto',
+                 job_base: Optional[str] = None,
+                 resolved_set: Any = None,
+                 allow_unmapped_local_paths: bool = False):
+        # [s36a B16] local_tree: 'config' = localhost jobs run in the localhost
+        # node's configured script_path (behaviour before s36a); 'launch' = they run,
+        # read and write in the directory this coordinator was started from (the run
+        # tree); 'auto' (default) = 'launch' for run-scoped jobs, whose output paths
+        # this coordinator owns and rewrites (Step 3), and 'config' under
+        # --preserve-paths, where the worker owns its paths (Step 2 writes its results
+        # under the home tree itself, scorer_trial_worker.py:559, coordinator.py:2603).
+        # 'auto' also keeps 'config' when the launch directory is not a TFM tree.
+        # Started from the configured tree, every mode is the behaviour before s36a.
+        # Remote nodes always keep their configured script_path.
+        # job_base: the tree the job files' absolute paths were written against
+        # (default: the localhost node's configured script_path). Under 'launch',
+        # localhost job paths under job_base are mapped to the launch tree.
+        # resolved_set: [s36a O-6] a ResolvedExecutionSet (step23_endpoints.py) or
+        # None; None = the config's addresses, unchanged.
+        if local_tree not in ('auto', 'config', 'launch'):
+            raise ValueError(f"local_tree must be 'auto', 'config' or 'launch', got {local_tree!r}")
+        self.local_tree = local_tree
+        self.job_base_arg = _checked_job_base(job_base)      # [s38f W5]
+        self.job_base: Optional[str] = None
+        self.resolved_set = resolved_set
+        # [s42a W5b] True = the unmapped-path check warns and continues (hand-run override)
+        self.allow_unmapped_local_paths = bool(allow_unmapped_local_paths)
         self.config_file = config_file
         self.jobs_file = jobs_file
         self.output_base_dir = output_dir
@@ -432,8 +490,54 @@ class ScriptsCoordinator:
         with open(self.config_file) as f:
             config = json.load(f)
         
+        raw_nodes = config.get('nodes', [])
+        # [s36a B16] the base the job files were written against: the localhost
+        # node's CONFIGURED path (before any launch-tree mapping). This is the value
+        # the old hard-coded "/home/michael/distributed_prng_analysis" stood for.
+        if self.job_base_arg:
+            self.job_base = str(self.job_base_arg).rstrip('/')
+        else:
+            _loc = next((n for n in raw_nodes
+                         if n.get('hostname') in ('localhost', '127.0.0.1')),
+                        raw_nodes[0] if raw_nodes else None)
+            self.job_base = str(_loc['script_path']).rstrip('/') if _loc else None
+
+        # [s36a O-6] with a resolved set, nodes outside it are dropped and each
+        # node's hostname becomes its profile endpoint (execution_set.filter_config_nodes);
+        # with none, the list is used exactly as read.
+        if self.resolved_set is not None:
+            from step23_endpoints import repoint
+            pairs = repoint(raw_nodes, self.resolved_set, consumer='ScriptsCoordinator')
+        else:
+            pairs = [(n, n['hostname']) for n in raw_nodes]
+
+        mode = self.local_tree
+        if mode == 'auto':
+            mode = 'config' if self.preserve_paths else 'launch'
+        launch_tree = str(Path.cwd().resolve()) if mode == 'launch' else None
+        # [s38f W5] the localhost node's configured path, kept for the unmapped-path check
+        _cfg_loc = next((n for n in raw_nodes
+                         if n.get('hostname') in ('localhost', '127.0.0.1')), None)
+        self.configured_local_path = (str(_cfg_loc['script_path']).rstrip('/')
+                                      if _cfg_loc else None)
+        if launch_tree is not None and not (Path(launch_tree) / 'distributed_worker.py').exists():
+            if self.local_tree == 'launch':
+                raise LocalTreeError(
+                    f"--local-tree launch: {launch_tree} has no distributed_worker.py, so it "
+                    f"is not a TFM tree; start the step from its tree")
+            # auto: not a tree -> configured path
+            # [s38f W2] say so, once, when that differs from where we were started: a
+            # run-scoped job set (auto chose 'launch' above) will run its localhost
+            # jobs in the configured tree, not here. Started from the configured tree
+            # itself nothing prints, so a plain run's output is as before.
+            if (self.configured_local_path is not None
+                    and os.path.realpath(self.configured_local_path) != launch_tree):
+                self._notice_auto_fallback(launch_tree)
+            launch_tree = None
+        self.effective_local_tree = 'launch' if launch_tree is not None else 'config'
+
         self.nodes = []
-        for node_data in config.get('nodes', []):
+        for node_data, cfg_host in pairs:
             node = NodeConfig(
                 hostname=node_data['hostname'],
                 username=node_data.get('username', 'michael'),
@@ -441,12 +545,101 @@ class ScriptsCoordinator:
                 gpu_type=node_data.get('gpu_type', 'unknown'),
                 script_path=node_data['script_path'],
                 python_env=node_data['python_env'],
-                max_concurrent=node_data.get('max_concurrent_script_jobs', node_data['gpu_count'])
+                max_concurrent=node_data.get('max_concurrent_script_jobs', node_data['gpu_count']),
+                config_hostname=cfg_host,
             )
+            if launch_tree is not None and node.is_localhost:
+                node.script_path = launch_tree      # [s36a B16] localhost = the launch tree
             self.nodes.append(node)
+
+        # [s57f B-1] owner 2026-12-02 13:04 ("lets check the rigs"): Steps 2-3 set
+        # TFM_STEP23_VERIFIED_NODES on this command line to the nodes whose ramdisk copies
+        # verified in the run's preload (ramdisk_preload.sh). A node resolved here that is not
+        # in it gets no job (WARNING names it), whatever the config or the map now says. Unset
+        # (every other caller) = no filter, as before.
+        _verified = os.environ.get(VERIFIED_NODES_ENV)
+        if _verified is not None:
+            _ok = set(_verified.split())
+            _kept = []
+            for node in self.nodes:
+                if node.hostname in _ok or (node.is_localhost and _ok & {'localhost', '127.0.0.1'}):
+                    _kept.append(node)
+                else:
+                    print(f"WARNING: [s57f] {node.hostname} ({node.config_hostname or node.hostname}): "
+                          f"ramdisk copies not verified in this run's preload; no jobs go to it")
+            if any(n.is_localhost for n in self.nodes) and not any(n.is_localhost for n in _kept):
+                raise LocalTreeError(
+                    f"{VERIFIED_NODES_ENV} does not list localhost: its ramdisk copies were not "
+                    f"verified, and localhost runs every retried job")
+            self.nodes = _kept
         
         return self.nodes
+
+    def _map_path_for_node(self, node: NodeConfig, value: str) -> str:
+        """[s36a B16] A job path as `node` must see it.
+
+        Only under local_tree='launch' and only for localhost: a path equal to or
+        under job_base is moved to the launch tree. Remote nodes, and 'config' mode,
+        get the value unchanged.
+        """
+        if (getattr(self, 'effective_local_tree', 'config') != 'launch'
+                or not node.is_localhost or not getattr(self, 'job_base', None)):
+            return value
+        base = self.job_base
+        tree = node.script_path.rstrip('/')
+        if not isinstance(value, str) or base == tree:
+            return value
+        if value == tree or value.startswith(tree + '/'):
+            return value        # [s38f W6] already in the launch tree (nested run tree)
+        if value == base:
+            return tree
+        if value.startswith(base + '/'):
+            return tree + value[len(base):]
+        return value
     
+    def _notice_auto_fallback(self, cwd: str) -> None:
+        """[s38f W2] one line: 'auto' fell back to the configured tree."""
+        print(f"NOTICE: --local-tree auto: {cwd} is not a TFM tree (no distributed_worker.py); "
+              f"localhost jobs run in the configured tree {self.configured_local_path}")
+
+    def _unmapped_localhost_paths(self) -> List[Tuple[str, str]]:
+        """[s38f W5] (job_id, value) for each localhost job value that, after
+        mapping, still names the configured localhost tree (compared by real path,
+        so a symlink to it counts) and not the launch tree. Only under an effective
+        'launch' with a launch tree different from the configured one; else []."""
+        loc = next((n for n in self.nodes if n.is_localhost), None)
+        cfg = getattr(self, 'configured_local_path', None)
+        if (getattr(self, 'effective_local_tree', 'config') != 'launch'
+                or loc is None or not cfg):
+            return []
+        cfg_real = os.path.realpath(cfg)
+        tree_real = os.path.realpath(loc.script_path)
+        if cfg_real == tree_real:
+            return []
+
+        def under(p: str, root: str) -> bool:
+            return p == root or p.startswith(root.rstrip('/') + '/')
+
+        def reads(v: str, mapped: bool) -> str:
+            # [s45f W5b-1] where the localhost worker would read v: its cwd is the launch
+            # tree (_build_command: cd to node.script_path), so a relative value resolves there
+            m = self._map_path_for_node(loc, v) if mapped else v
+            return os.path.realpath(os.path.join(loc.script_path, m))
+
+        hits: List[Tuple[str, str]] = []
+        for job in self.jobs:
+            # [s45f W5b-1] job.script too: the payload sends it unmapped (_build_command)
+            for i, v in enumerate([job.script] + list(job.args) + [job.expected_output]):
+                if not isinstance(v, str) or not v:
+                    continue
+                seen = [reads(v, i > 0)]
+                if v.startswith('-') and '=' in v:
+                    # [s45f W5b-1] --opt=VALUE: VALUE is never mapped (whole tokens only)
+                    seen.append(reads(v.split('=', 1)[1], False))
+                if any(under(m, cfg_real) and not under(m, tree_real) for m in seen):
+                    hits.append((job.job_id, v))
+        return hits
+
     def load_jobs(self) -> List[Job]:
         """Load jobs from jobs file (dynamic count)"""
         with open(self.jobs_file) as f:
@@ -496,7 +689,10 @@ class ScriptsCoordinator:
             if arg == '--output-file' and i + 1 < len(args):
                 updated_args.append(arg)
                 # Use absolute path for clarity
-                script_path = "/home/michael/distributed_prng_analysis"
+                # [s36a B16] was a hard-coded "/home/michael/distributed_prng_analysis";
+                # now the job base read from the config (same value with the committed
+                # config). Each node gets it mapped to its own tree at command build.
+                script_path = self.job_base or "."
                 updated_args.append(f"{script_path}/{new_output}")
                 skip_next = True
                 found_output = True
@@ -598,6 +794,37 @@ class ScriptsCoordinator:
         print(f"  Run ID: {self.run_id}")
         print(f"  Output: {self.output_dir if not self.preserve_paths else self.output_base_dir}")
         print(f"  Preserve Paths: {self.preserve_paths}")
+        # [s36a] where each node runs, and which addresses (B16, O-6). Printed only
+        # when something differs from the config, so a plain run's output is as before.
+        _loc = next((n for n in self.nodes if n.is_localhost), None)
+        if self.resolved_set is not None or (
+                _loc is not None and self.job_base and _loc.script_path.rstrip('/') != self.job_base):
+            print(f"  Local tree: {self.effective_local_tree} (job base: {self.job_base})")
+            for n in self.nodes:
+                _cfg = f" (config {n.config_hostname})" if n.config_hostname and n.config_hostname != n.hostname else ""
+                print(f"    node {n.hostname}{_cfg}: tree {n.script_path}{' ROCm' if n.is_rocm else ''}")
+        if self.resolved_set is not None:
+            print(f"  Execution set: {self.resolved_set.describe()}")
+        # [s38f W5] a localhost job that still names the configured tree after mapping
+        # (a --job-base that is not the base the jobs were written with, or a symlink)
+        # would read or write there, not in the launch tree.
+        # [s42a W5b] it now STOPS the run (LocalTreeError -> main(): ERROR line, rc 2),
+        # before _create_output_dirs and before any dispatch, unless
+        # --allow-unmapped-local-paths (a deliberate hand run): then a WARNING, as s38f.
+        _unmapped = self._unmapped_localhost_paths()
+        if _unmapped:
+            _jobs = sorted({j for j, _ in _unmapped})
+            _what = (f"{len(_jobs)} localhost job(s) still name the configured tree "
+                     f"{self.configured_local_path} after mapping to {_loc.script_path} "
+                     f"(job base {self.job_base}); first: job {_unmapped[0][0]} {_unmapped[0][1]}")
+            logging.warning("[s38f W5] unmapped configured-tree paths on localhost: %s",
+                            _unmapped[:5])
+            if not self.allow_unmapped_local_paths:
+                raise LocalTreeError(
+                    f"{_what}. Refused: these jobs would read or write the configured tree, "
+                    f"not the launch tree. Fix --job-base (the tree the job files were written "
+                    f"against), or pass --allow-unmapped-local-paths for a deliberate hand run.")
+            print(f"WARNING: {_what} (--allow-unmapped-local-paths: continuing)")
         print(f"  Nodes: {len(self.nodes)}")
         print(f"  Total GPUs: {sum(n.gpu_count for n in self.nodes)}")
         print(f"  Jobs: {len(self.jobs)}")
@@ -815,7 +1042,10 @@ class ScriptsCoordinator:
         }
         
         # Write to run-scoped directory
-        manifest_path = Path(self.nodes[0].script_path) / self.output_dir / "scripts_run_manifest.json"
+        # [s36a B16] the local node's tree (the launch tree under --local-tree launch);
+        # nodes[0] is localhost in the committed config, so 'config' mode is unchanged.
+        _local = next((n for n in self.nodes if n.is_localhost), self.nodes[0])
+        manifest_path = Path(_local.script_path) / self.output_dir / "scripts_run_manifest.json"
         manifest_path.parent.mkdir(parents=True, exist_ok=True)
         
         with open(manifest_path, 'w') as f:
@@ -976,11 +1206,12 @@ class ScriptsCoordinator:
         env_prefix = "env " + " ".join(env_vars) + " "
         
         # Job payload for distributed_worker.py
+        # [s36a B16] paths mapped per node (identity except localhost under 'launch')
         job_payload = {
             'job_id': job.job_id,
             'script': job.script,
-            'args': job.args,
-            'expected_output': job.expected_output,
+            'args': [self._map_path_for_node(node, a) for a in job.args],
+            'expected_output': self._map_path_for_node(node, job.expected_output),
             'timeout': job.timeout,
             'analysis_type': 'script'
         }
@@ -1010,6 +1241,7 @@ class ScriptsCoordinator:
         - File not valid JSON = FAIL
         """
         # Handle absolute vs relative paths
+        filepath = self._map_path_for_node(node, filepath)   # [s36a B16]
         if filepath.startswith('/'):
             full_path = filepath
         else:
@@ -1153,6 +1385,36 @@ Examples:
                         help='Print job distribution without execution')
     parser.add_argument('--verbose', '-v', action='store_true',
                         help='Verbose output (show failure details)')
+    # [s36a B16]
+    parser.add_argument('--local-tree', choices=['auto', 'config', 'launch'], default='auto',
+                        help="Where localhost jobs run: 'launch' = the directory this command "
+                             "is started from (it must hold distributed_worker.py); 'config' = "
+                             "the localhost node's script_path in --config (behaviour before "
+                             "s36a); 'auto' (default) = 'launch' for run-scoped jobs, 'config' "
+                             "under --preserve-paths or outside a TFM tree. Remote nodes always "
+                             "use their configured script_path.")
+    parser.add_argument('--job-base', default=None,
+                        help="Tree the job files' absolute paths were written against "
+                             "(default: the localhost node's script_path in --config). Under "
+                             "--local-tree launch, localhost paths under it are mapped to the "
+                             "launch tree.")
+    # [s36a O-6]
+    parser.add_argument('--rig-profile', default=None,
+                        help="Node endpoints from the Resolved Execution Set: 'default' "
+                             "(default_profile in rig_profiles_config.json), 'baremetal' or "
+                             "'proxmox'; 'config' = OPT-OUT, the addresses in --config unchanged. "
+                             "Default: the TFM_RIG_PROFILE environment variable; if that is unset "
+                             "too, 'default' (the map's default_profile, as WATCHER and Step 1). "
+                             "A missing map or resolver is an error (rc 2), not a fall back.")
+    # [s42a W5b]
+    parser.add_argument('--allow-unmapped-local-paths', action='store_true',
+                        help="Deliberate hand run only: run even when a localhost job path, "
+                             "after mapping to the launch tree, still names the configured tree "
+                             "(otherwise the run stops with an ERROR, rc 2, before any directory "
+                             "is made or job dispatched).")
+    parser.add_argument('--fleet-config', default='distributed_config.json',
+                        help="Fleet definition the execution set is resolved against (default: "
+                             "distributed_config.json); --config may be a subset of it.")
     
     args = parser.parse_args()
     
@@ -1169,17 +1431,60 @@ Examples:
     log_level = logging.DEBUG if args.verbose else logging.WARNING
     logging.basicConfig(level=log_level, format='%(levelname)s: %(message)s')
     
-    coordinator = ScriptsCoordinator(
-        config_file=args.config,
-        jobs_file=args.jobs_file,
-        output_dir=args.output_dir,
-        preserve_paths=args.preserve_paths,
-        max_retries=args.max_retries,
-        verbose=args.verbose,
-        dry_run=args.dry_run
-    )
-    
-    results = coordinator.run()
+    # [s36a O-6] resolve the set before anything reads the node list
+    resolved_set = None
+    _errs: Tuple[type, ...] = (LocalTreeError,)
+    # [s42a] DEFAULT FOLLOW (owner ruling 2026-12-02, OWNER_RULING_step23_default_follow_20261202.txt):
+    # --rig-profile beats TFM_RIG_PROFILE beats 'default' (the map's default_profile,
+    # what WATCHER and Step 1 resolve). The one opt-out is the exact value 'config'
+    # (step23_endpoints.CONFIG_TOKEN): the --config addresses as at 75dc413. Tested
+    # here as a string, so under the opt-out step23_endpoints.py is not imported and
+    # the coordinator still runs without it beside it ([s38f W1]). Without the opt-out
+    # a missing helper, resolver or map is an ERROR, rc 2; nothing falls back.
+    _raw_profile = (args.rig_profile or '').strip() or os.environ.get('TFM_RIG_PROFILE', '').strip()
+    if _raw_profile == 'config' and os.environ.get('TFM_RIG_SET_ID', '').strip():
+        # [s45f H1] WATCHER handed its frozen set down (TFM_RIG_SET_ID): the opt-out cannot leave it
+        print("ERROR: TFM_RIG_PROFILE=config (or --rig-profile config) with TFM_RIG_SET_ID handed "
+              "down by WATCHER; the --config addresses are not WATCHER's set. Refused.")
+        return 2
+    if _raw_profile != 'config':
+        try:
+            from step23_endpoints import (Step23EndpointError, requested_profile,
+                                          resolve_for_steps23)
+        except Exception as e:      # [s45f R1] any import failure: one ERROR line, rc 2
+            print(f"ERROR: Steps 2-3 resolve the rig profile ({_raw_profile or 'default'}) through "
+                  f"step23_endpoints.py, which cannot be imported: {type(e).__name__}: {e}. "
+                  f"TFM_RIG_PROFILE=config uses the --config addresses on purpose.")
+            return 2
+        _errs = (LocalTreeError, Step23EndpointError)
+        _req = requested_profile(args.rig_profile)
+        if _req is not None:
+            try:
+                resolved_set = resolve_for_steps23(
+                    _req, consumer='scripts_coordinator',
+                    fleet_config_path=os.path.abspath(args.fleet_config))
+            except Step23EndpointError as e:
+                print(f"ERROR: {e}")
+                return 2
+
+    try:
+        coordinator = ScriptsCoordinator(
+            config_file=args.config,
+            jobs_file=args.jobs_file,
+            output_dir=args.output_dir,
+            preserve_paths=args.preserve_paths,
+            max_retries=args.max_retries,
+            verbose=args.verbose,
+            dry_run=args.dry_run,
+            local_tree=args.local_tree,
+            job_base=args.job_base,
+            resolved_set=resolved_set,
+            allow_unmapped_local_paths=args.allow_unmapped_local_paths,
+        )
+        results = coordinator.run()
+    except _errs as e:
+        print(f"ERROR: {e}")
+        return 2
     
     # Output results JSON for pipeline integration
     if not args.dry_run:

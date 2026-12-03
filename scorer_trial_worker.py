@@ -553,10 +553,26 @@ def _log_trial_metrics(trial_num, params, subset_n, keep,
     logger.info(f'[TRIAL_METRICS] {metrics}')
 
 
+def _file_sha256(path) -> Optional[str]:
+    """[s43b] sha256 of a file for the result's trace fields; None if it cannot be read."""
+    import hashlib
+    try:
+        h = hashlib.sha256()
+        with open(path, 'rb') as f:
+            for block in iter(lambda: f.read(1 << 20), b''):
+                h.update(block)
+        return h.hexdigest()
+    except (OSError, TypeError):
+        return None
+
+
 def save_local_result(trial_id: int, params: dict, accuracy: float, state: str, 
-                      error: Optional[str], scores: Optional[list] = None):
+                      error: Optional[str], scores: Optional[list] = None,
+                      results_dir=None, trace: Optional[dict] = None):
     """Save trial result to local filesystem for coordinator to pull later."""
-    local_results_dir = Path.home() / "distributed_prng_analysis" / "scorer_trial_results"
+    # [s43b B17] results_dir None = the home-tree path used before s43b (other callers).
+    local_results_dir = (Path(results_dir) if results_dir is not None else
+                         Path.home() / "distributed_prng_analysis" / "scorer_trial_results")
     local_results_dir.mkdir(parents=True, exist_ok=True)
     
     output_file = local_results_dir / f"trial_{trial_id:04d}.json"
@@ -573,6 +589,8 @@ def save_local_result(trial_id: int, params: dict, accuracy: float, state: str,
     
     if scores is not None:
         result['scores'] = scores
+    if trace:
+        result.update(trace)    # [s43b] file hashes (owner ruling 2026-12-02, file hash policy)
     
     with open(output_file, 'w') as f:
         json.dump(result, f, indent=2)
@@ -596,6 +614,7 @@ def main():
     study_name = None
     study_db = None
     use_legacy_scoring = False
+    per_study_results = False
     
     # Parse optional arguments
     i = 5
@@ -618,6 +637,9 @@ def main():
         elif sys.argv[i] == '--use-legacy-scoring':
             use_legacy_scoring = True
             i += 1
+        elif sys.argv[i] == '--per-study-results':
+            per_study_results = True    # [s43b B17]
+            i += 1
         elif i == 5 and not sys.argv[i].startswith('--'):
             # BACKWARD COMPATIBILITY: Position 5 without flag = inline JSON
             params_json = sys.argv[i]
@@ -625,6 +647,23 @@ def main():
         else:
             i += 1
     
+    # [s43b B17] --per-study-results: write into <cwd>/scorer_trial_results/<study>/, where cwd is
+    # the tree this worker was started in (the coordinator's cd: the launch tree on localhost, the
+    # rig's configured tree on a rig). Without the flag: the home-tree path, as before.
+    results_dir = None
+    if per_study_results:
+        if not study_name or Path(study_name).name != study_name or study_name.startswith('.'):
+            logger.error(f"--per-study-results needs a plain --optuna-study-name, got {study_name!r}")
+            sys.exit(2)
+        results_dir = Path.cwd() / "scorer_trial_results" / study_name
+    # [s43b] trace by hash: the worker file that ran and the survivor file it reads
+    trace = {
+        'worker_path': str(Path(__file__).resolve()),
+        'worker_sha256': _file_sha256(Path(__file__).resolve()),
+        'survivors_path': survivors_file,
+        'survivors_sha256': _file_sha256(survivors_file),
+    }
+
     # Load parameters
     params = None
     
@@ -671,7 +710,8 @@ def main():
             use_legacy_scoring=use_legacy_scoring
         )
         
-        save_local_result(trial_id, params, accuracy, "success", None, scores=scores)
+        save_local_result(trial_id, params, accuracy, "success", None, scores=scores,
+                          results_dir=results_dir, trace=trace)
         
         _best_effort_gpu_cleanup()
         print(json.dumps({"status": "success", "trial_id": trial_id, "accuracy": accuracy}))
@@ -681,7 +721,8 @@ def main():
     except Exception as e:
         if "pruned" in str(e).lower():
             logger.info(f"⚡ Trial {trial_id} was pruned")
-            save_local_result(trial_id, params, float('-inf'), "pruned", "Trial pruned", scores=None)
+            save_local_result(trial_id, params, float('-inf'), "pruned", "Trial pruned", scores=None,
+                              results_dir=results_dir, trace=trace)
             _best_effort_gpu_cleanup()
             print(json.dumps({"status": "pruned", "trial_id": trial_id}))
             sys.stdout.flush()
@@ -691,7 +732,8 @@ def main():
             logger.error(f"❌ Trial {trial_id} failed: {error_msg}", exc_info=True)
             if params is None:
                 params = {"error": "Failed to parse params"}
-            save_local_result(trial_id, params, float('-inf'), "error", error_msg, scores=None)
+            save_local_result(trial_id, params, float('-inf'), "error", error_msg, scores=None,
+                              results_dir=results_dir, trace=trace)
             _best_effort_gpu_cleanup()
             print(json.dumps({"status": "error", "trial_id": trial_id, "error": error_msg}))
             sys.stdout.flush()

@@ -58,6 +58,15 @@
 
 set -e  # Exit on error
 
+# [s57f W-1a] the opt-out cannot leave a set WATCHER handed down (TFM_RIG_SET_ID): refused first,
+# before any ssh, scp or rm (the item 4c removal below included); same message and rc as
+# scripts_coordinator.py.
+_S57F_SET_ID="${TFM_RIG_SET_ID:-}"     # set -u safe: unset = no id
+if [[ "${TFM_RIG_PROFILE:-}" == "config" && -n "${_S57F_SET_ID//[[:space:]]/}" ]]; then
+    echo "ERROR: TFM_RIG_PROFILE=config (or --rig-profile config) with TFM_RIG_SET_ID handed down by WATCHER; the --config addresses are not WATCHER's set. Refused." >&2
+    exit 2
+fi
+
 # [item 4c fix 1, B1] on (not --dry-run): this run replaces the Step 3 result, so the last
 # run's binding record goes first, before anything that can stop the run (the preload below,
 # the interpreter check, the argument checks). A run that stops before its aggregate is
@@ -95,6 +104,30 @@ unset _I4C_APPLY _I4C_DRY _I4C_ARGS _I4C_N
 # ============================================================================
 # Ramdisk Preload (Step 3 - Unified v2.0)
 # ============================================================================
+# [s38f W4] BEGIN pin: resolve the rig profile ONCE here and export the RESOLVED name
+# (e.g. "default" -> "proxmox"), so every later consumer in this run and its children
+# (ramdisk preload, node lists, map-back, scripts_coordinator.py, Step 2 collection) resolves
+# the same profile even if rig_profiles_config.json changes mid-run.
+# [s42a] DEFAULT FOLLOW (owner ruling 2026-12-02, OWNER_RULING_step23_default_follow_20261202.txt):
+# unset = "default", the map's default_profile (as WATCHER and Step 1). Under WATCHER the value
+# arrives already pinned (the frozen set's profile name). TFM_RIG_PROFILE=config is the one
+# opt-out: the distributed_config.json addresses, as at 75dc413; nothing is resolved or printed.
+# A map or resolver that is missing or invalid stops the run (rc 2); nothing falls back.
+if [[ "${TFM_RIG_PROFILE:-}" != "config" ]]; then
+    if ! _S23_PROFILE=$(python3 step23_endpoints.py profile --config distributed_config.json); then
+        echo "ERROR: [s42a] rig profile not resolved (TFM_RIG_PROFILE='${TFM_RIG_PROFILE:-}', unset = default; rig_profiles_config.json + execution_set.py + step23_endpoints.py are required; TFM_RIG_PROFILE=config uses the config addresses on purpose)" >&2
+        exit 2
+    fi
+    if [[ "$_S23_PROFILE" != "${TFM_RIG_PROFILE:-}" ]]; then
+        echo "[INFO] TFM_RIG_PROFILE='${TFM_RIG_PROFILE:-}' (unset = default) resolved to '${_S23_PROFILE}'; pinned for this run"
+    fi
+    export TFM_RIG_PROFILE="$_S23_PROFILE"
+    unset _S23_PROFILE
+fi
+# [s38f W4] END pin
+# [s57f B-1, attack s54x option 3] the node list is resolved for THIS run: a list inherited from
+# a shell that sourced the preload earlier is dropped (the C1 key names the profile, not its addresses)
+unset _RAMDISK_NODES_CACHED _RAMDISK_NODE_LIST _RAMDISK_NODES_KEY
 export RAMDISK_STEP_ID=3
 source ramdisk_preload.sh
 
@@ -145,7 +178,21 @@ for node in cfg['nodes']:
     if node['hostname'] != 'localhost':
         print(node['hostname'])
 ")
+# [s36a O-6] the remote node addresses come from the Resolved Execution Set
+# (step23_endpoints.py, the resolver WATCHER and Step 1 use), with the profile pinned above.
+# [s42a] Only TFM_RIG_PROFILE=config (opt-out) keeps the distributed_config.json hostnames
+# above. A set that cannot be resolved stops the run; it does not fall back.
+if [[ "${TFM_RIG_PROFILE:-}" != "config" ]]; then
+    if ! REMOTE_NODES=$("$PYTHON_LOCAL" step23_endpoints.py remote-hosts --config distributed_config.json); then
+        echo "ERROR: [s36a] remote node endpoints not resolved (TFM_RIG_PROFILE='${TFM_RIG_PROFILE}')"
+        exit 2
+    fi
+    echo "[INFO] Execution set: $("$PYTHON_LOCAL" step23_endpoints.py describe --config distributed_config.json)"
+fi
 REMOTE_USER="michael"
+# [s36a B16] REMOTE_BASE is the REMOTE nodes' tree (their script_path in distributed_config.json
+# has the same value). Localhost jobs do not use it: scripts_coordinator.py (--local-tree auto)
+# maps it to the tree this script runs in.
 REMOTE_BASE="/home/michael/distributed_prng_analysis"
 
 # Parse arguments
@@ -348,6 +395,17 @@ print('  [item 4c] localhost on-only history dir holds the CLI-named train and h
     fi
 fi
 
+# [s57f B-1] allow-list (owner 2026-12-02 13:04, "lets check the rigs"): off, Phase 2 push, Phase 3
+# dispatch and Phase 4 pull go only to the remote nodes whose ramdisk copies verified in this run's
+# preload (ramdisk_preload.sh ramdisk_verified_only; a node neither verified nor down is named in a
+# WARNING); scripts_coordinator.py gets the same list (TFM_STEP23_VERIFIED_NODES) and drops any other
+# node it resolves. On (--step2-apply on) is not filtered here: its jobs read no default-name
+# ramdisk copy (their histories are the on-only dir, utils/step2_config.on_history_layout, and the
+# chunks; the worker checks both by hash on every node), and a node that did not take them is
+# already left out below (item 4b fix 1, item 4c).
+if [[ "$STEP2_APPLY" != "on" ]]; then
+    REMOTE_NODES=$(ramdisk_verified_only $REMOTE_NODES)
+fi
 # [item 4b fix 1] on only: nodes that took the chunk files (dispatch and pull go only to these)
 STEP2_GOOD_NODES=""
 STEP2_DOWN_NODES=""
@@ -401,6 +459,17 @@ good = os.environ["STEP2_GOOD_NODES"].split()
 down = os.environ["STEP2_DOWN_NODES"].split()
 with open("distributed_config.json") as f:
     cfg = json.load(f)
+if os.environ.get("TFM_RIG_PROFILE", "").strip() != "config":
+    # [s42a] every value but the opt-out "config" resolved a set above (pin block).
+    # [s36a O-6] good/down hold the endpoints Phase 2 used; name them by config hostname so the
+    # filter below matches the config's nodes. scripts_coordinator.py re-points them again.
+    import subprocess
+    _m = dict(l.split() for l in subprocess.run(
+        [sys.executable, "step23_endpoints.py", "map", "--config", "distributed_config.json"],
+        check=True, capture_output=True, text=True).stdout.splitlines())
+    _cfg_of = {e: c for c, e in _m.items()}
+    good = [_cfg_of.get(h, h) for h in good]
+    down = [_cfg_of.get(h, h) for h in down]
 cfg["nodes"] = [n for n in cfg["nodes"]
                 if n["hostname"] == "localhost" or (n["hostname"] in good and n["hostname"] not in down)]
 cfg["step2_dispatch"] = {"source": "distributed_config.json", "excluded_nodes": down,
@@ -421,8 +490,12 @@ echo "------------------------------------------------------------"
 # UPDATED: Use scripts_coordinator.py instead of coordinator.py
 if [[ "$STEP2_APPLY" == "on" ]]; then
     "$PYTHON_LOCAL" scripts_coordinator.py --jobs-file scoring_jobs.json --config "$STEP2_DISPATCH_CONFIG"
+elif [[ "${_RAMDISK_DOWN_NODES:-}" =~ [^[:space:]] ]]; then
+    # [s43r] off: no jobs for a node whose ramdisk copies did not verify (ramdisk_preload.sh)
+    STEP3_OFF_CONFIG=$(ramdisk_dispatch_config distributed_config.json "$STEP2_DISPATCH_CONFIG")
+    TFM_STEP23_VERIFIED_NODES="$_RAMDISK_VERIFIED_NODES" "$PYTHON_LOCAL" scripts_coordinator.py --jobs-file scoring_jobs.json --config "$STEP3_OFF_CONFIG"
 else
-    "$PYTHON_LOCAL" scripts_coordinator.py --jobs-file scoring_jobs.json --config distributed_config.json
+    TFM_STEP23_VERIFIED_NODES="$_RAMDISK_VERIFIED_NODES" "$PYTHON_LOCAL" scripts_coordinator.py --jobs-file scoring_jobs.json --config distributed_config.json
 fi
 
 echo "✓ Job execution complete"
@@ -449,6 +522,8 @@ RUN_NAME=$(basename "$LATEST_RUN")
 PULL_NODES="$REMOTE_NODES"
 if [[ "$STEP2_APPLY" == "on" ]]; then
     PULL_NODES="$STEP2_GOOD_NODES"
+elif [[ "${_RAMDISK_DOWN_NODES:-}" =~ [^[:space:]] ]]; then
+    PULL_NODES=$(for N in $REMOTE_NODES; do [[ " $_RAMDISK_DOWN_NODES " == *" $N "* ]] || echo "$N"; done)   # [s43r]
 fi
 for NODE in $PULL_NODES; do
     echo "  ← $NODE"
@@ -477,7 +552,7 @@ echo "Phase 5: Aggregating results..."
 echo "------------------------------------------------------------"
 
 # Aggregation script (Python inline for portability)
-TRAIN_HISTORY="$TRAIN_HISTORY" STEP2_APPLY="$STEP2_APPLY" "$PYTHON_LOCAL" << 'AGGREGATE_EOF'
+LATEST_RUN="$LATEST_RUN" TRAIN_HISTORY="$TRAIN_HISTORY" STEP2_APPLY="$STEP2_APPLY" "$PYTHON_LOCAL" << 'AGGREGATE_EOF'
 import json
 import sys
 import os
@@ -501,8 +576,8 @@ except ImportError as e:
     GLOBAL_TRACKER_AVAILABLE = False
     GLOBAL_FEATURE_NAMES = []
 
-# Find latest run directory
-run_dirs = sorted(Path("full_scoring_results").glob("full_scoring_results_*"), reverse=True)
+# [s50c C5] Phase 5 uses the run directory Phase 4 chose (LATEST_RUN), not a second pick by name
+run_dirs = [Path(os.environ["LATEST_RUN"])] if os.environ.get("LATEST_RUN") else []
 if not run_dirs:
     print("ERROR: No run directories found")
     sys.exit(1)

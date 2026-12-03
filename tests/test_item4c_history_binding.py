@@ -67,12 +67,24 @@ WHAT IS UNDER TEST (on only; off must equal e29271d):
                 window_optimizer.py:1272-1278), then an off run (remote headroom skip; WATCHER-
                 managed with a failed remote holdout copy; no skip): the bytes at the off job
                 paths on every node, the off rc and the off aggregate equal the same sequence at
-                --baseline-rev, and both nodes hold the same generation (G0.refresh_*). The
+                --baseline-rev, and both nodes hold the same generation (G0.refresh_*; [s43r] the
+                two skip cases are RD.refresh_* now: the stale node is left out). The
                 .ready sentinel is unchanged after an on run (G1.stale_default_ramdisk_not_read,
                 G1.partial_local_copy_then_off_gets_defaults,
                 G1.remote_history_fail_then_off_gets_defaults). Retired with the removal:
                 G1.sentinel_not_removable_stops, G1.remote_invalidation_fail_skips_node and
                 their mutants. --fix3-src DIR: the fix-4 gates must be red on DIR's files (F3. rows).
+
+  [s43r] ramdisk (2026-12-02, map MAP_B17_AND_RAMDISK_20261202.md B1-B3, Beta X-ITEM4C R1 finding 3):
+  RD            the preload's "already loaded" is .ready + sha256 equal to the sources on every node
+                (not the name); after copying it verifies again; an off run dispatches only to the
+                verified nodes (WARNING names the others); no verified node or an unverified
+                localhost stops (ERROR); a remote whose .ready cannot go gets no copy and no jobs; N1:
+                the node list reaches a child shell (RD.*). A correct cache gives the start state's
+                stdout, coordinator argv and aggregate (G0.rd_*). S. rows: each RD gate red with the
+                start state's preload + Step 3 shell (git show HEAD). --rd-only runs just these.
+                stale_ramdisk now also writes the same other bytes into the run dir's default files,
+                so the cache it builds is one the fixed preload keeps (the on gates' premise).
 
 REAL CODE, SYNTHETIC DATA. Helpers (fixtures, trees, worker runner, aggregate heredoc, Step 5
 CLI) come from tests/test_item4b_input_binding.py (imported, not copied). Shell gates run the
@@ -98,6 +110,7 @@ import time
 from pathlib import Path
 
 os.environ["CUDA_VISIBLE_DEVICES"] = ""
+os.environ["TFM_RIG_PROFILE"] = "config"   # [s42a] opt-out: config addresses (75dc413), so the base-identity gates compare like with like
 sys.dont_write_bytecode = True
 REPO = Path(__file__).resolve().parent.parent
 _spec = importlib.util.spec_from_file_location("t4b", REPO / "tests" / "test_item4b_input_binding.py")
@@ -143,7 +156,7 @@ def tree(C, name, ov=None, remote_node=False, real_preload=False, coord=None):
         ov["scripts_coordinator.py"] = coord
     dst = C.T / name
     if real_preload:
-        text = (REPO / "ramdisk_preload.sh").read_text()
+        text = ov.get("ramdisk_preload.sh") or (REPO / "ramdisk_preload.sh").read_text()   # [s43r] mutants
         if text.count(PRELOAD_BASE_LINE) != 1:
             raise SystemExit("ramdisk_preload.sh: RAMDISK_BASE line not found once")
         ov["ramdisk_preload.sh"] = text.replace(PRELOAD_BASE_LINE, f'RAMDISK_BASE="{dst}/_ramdisk/prng"')
@@ -305,6 +318,12 @@ def stale_ramdisk(r, C):
     (d / "train_history.json").write_bytes(C.alt_train)          # stale
     (d / "holdout_history.json").write_bytes(C.alt_hold)         # stale
     (d / ".ready").write_text("")
+    # [s43r] the preload keeps a cache only when its sha256 equals the run dir's default files, so
+    # those hold the same OTHER bytes: the default names stay != the CLI files (cli_files), as here
+    # before, and the cache is one the fixed preload keeps (RD. gates cover a non-matching cache)
+    for n, b in (("train_history.json", C.alt_train), ("holdout_history.json", C.alt_hold)):
+        (r / n).unlink()                          # a real file (t4b.place copies it); never a symlink target
+        (r / n).write_bytes(b)
 
 
 def lock_ramdisk(r, mode):
@@ -1054,13 +1073,20 @@ def sc_b1(C, ov=None, tag="b1", which=tuple(B1_CASES)):
 # others took the new ones. Each gate: per node, the bytes at the off job paths equal the
 # baseline's for the same sequence, both nodes hold one generation, off rc and the off aggregate
 # equal the baseline's, and stubnode ran an off job with no retry (its cache was really read).
+# [s43r] the two skip cases are RD gates now: the off preload compares bytes, so stubnode (stale,
+# reload skipped or incomplete) is left out with a WARNING; localhost reloads. Each: localhost
+# holds the new bytes, stubnode ran no job, no retry, and the off aggregate equals the baseline's
+# noskip aggregate (every row scored on the new bytes). Before s43r stubnode scored its old bytes.
 REFRESH_CASES = {   # gate -> (on env, off env, preload line that must show in the off stdout or None)
-    "G0.refresh_remote_headroom_off_equals_base": ({}, {"STUB_DF_HOST": "stubnode"}, "abort: /dev/shm at 85%"),
-    "G0.refresh_watcher_partial_remote_off_equals_base": (
+    "RD.refresh_remote_headroom_stale_node_left_out": ({}, {"STUB_DF_HOST": "stubnode"}, "abort: /dev/shm at 85%"),
+    "RD.refresh_watcher_partial_remote_node_left_out": (
         {"WATCHER_MANAGED_RAMDISK": "1"},
         {"WATCHER_MANAGED_RAMDISK": "1", "STUB_SCP_FAIL": "holdout_history.json"}, None),
     "G0.refresh_noskip_off_equals_base": ({}, {}, None),
 }
+
+
+NOSKIP_REFRESH = "G0.refresh_noskip_off_equals_base"
 
 
 def refresh_bytes(C):
@@ -1100,6 +1126,7 @@ def refresh_run(C, name, ov, tag):
            if any(k in l.lower() for k in ("already loaded", "preloaded", "abort:", "incomplete"))]
     return {"on_rc": p.returncode, "off_rc": p2.returncode, "nodes": nodes, "label": label, "agg": agg,
             "skip_seen": (REFRESH_CASES[name][2] or "") in p2.stdout.lower(), "preload": pre,
+            "out": p2.stdout,                                    # [s43r]
             "workers": sorted({x["node"] for x in runs if not x.get("retry")}),
             "retries": len([x for x in runs if x.get("retry")])}
 
@@ -1119,6 +1146,21 @@ def sc_refresh(C, ov=None, tag="rf", which=tuple(REFRESH_CASES)):
         diff = sum(1 for x, y in zip(n["agg"] or [], bs["agg"] or [])
                    if json.dumps(x, sort_keys=True) != json.dumps(y, sort_keys=True))
         one_gen = n["nodes"]["localhost"] == n["nodes"]["stubnode"] and None not in n["nodes"]["localhost"]
+        if name.startswith("RD."):                               # [s43r] stale stubnode left out
+            if NOSKIP_REFRESH not in C.rf_base:
+                C.rf_base[NOSKIP_REFRESH] = refresh_run(C, NOSKIP_REFRESH, C.base4c_ov, "rfbase_" + NOSKIP_REFRESH.split(".", 1)[1])
+            nb = C.rf_base[NOSKIP_REFRESH]
+            same_new = n["agg"] is not None and nb["agg"] is not None and \
+                json.dumps(n["agg"], sort_keys=True) == json.dumps(nb["agg"], sort_keys=True)
+            warn = "no jobs go to stubnode" in n["out"]
+            out[name] = (n["on_rc"] == 0 and n["off_rc"] == 0 and n["skip_seen"] and warn
+                         and n["label"]["localhost"] == ("new", "new") and n["workers"] == ["localhost"]
+                         and n["retries"] == 0 and same_new, (
+                f"on rc {n['on_rc']}; off rc {n['off_rc']}; skip seen {n['skip_seen']}; WARNING names stubnode {warn}; "
+                f"job-path generation {n['label']} (baseline scored stubnode's: {bs['label']['stubnode']}, workers "
+                f"{bs['workers']}); off workers {n['workers']}, retries {n['retries']}; off aggregate == baseline noskip "
+                f"(all new) {same_new} ({len(n['agg'] or [])} vs {len(nb['agg'] or [])} rows)"))
+            continue
         ok = (n["on_rc"] == 0 and n["off_rc"] == bs["off_rc"] == 0 and n["skip_seen"]
               and n["nodes"] == bs["nodes"] and one_gen and same
               and "stubnode" in n["workers"] and n["retries"] == 0 == bs["retries"])
@@ -1129,6 +1171,228 @@ def sc_refresh(C, ov=None, tag="rf", which=tuple(REFRESH_CASES)):
             f"({len(n['agg'] or [])} vs {len(bs['agg'] or [])} rows, {diff} differ); off workers {n['workers']}, "
             f"retries {n['retries']}/{bs['retries']}; preload {n['preload']} vs baseline {bs['preload']}"))
     return out
+
+
+# ================================================================ [s43r] ramdisk content check
+# The preload's "already loaded" was by file name (+ .ready). [s43r] it is by sha256 against the
+# source files on every node (one ssh per remote); after copying it verifies again and exports the
+# nodes that verified; an off run sends no jobs to the others (WARNING names them); no verified
+# node, or an unverified localhost (the retry target), stops the run (ERROR). N1: the node list
+# reaches a child shell. Real preload, real shell, real ScriptsCoordinator assignment (COORD_RETRY).
+RD_START_REV = "HEAD"   # start state's preload + Step 3 shell for the S. rows (s42a leaves both
+                        # unchanged under TFM_RIG_PROFILE=config, which this harness sets)
+RD_ENV_DROP = ("_RAMDISK_NODES_CACHED", "_RAMDISK_NODE_LIST", "_RAMDISK_CLUSTER_NODES",
+               "_RAMDISK_VERIFIED_NODES", "_RAMDISK_DOWN_NODES", "_RAMDISK_NODES_KEY")   # [s50c C1]
+
+
+def rd_stale(d, C):
+    """What an earlier run left: .ready and the four names, the histories with OTHER (alt) bytes."""
+    (d / "train_history.json").write_bytes(C.alt_train)
+    (d / "holdout_history.json").write_bytes(C.alt_hold)
+    (d / ".ready").write_text("")
+
+
+def rd_off(C, ov, tag, stale=True, env_kw=None, remote=True):
+    """A full off run over warm caches (default bytes), the histories made stale when `stale`."""
+    r = tree(C, tag, ov, remote_node=remote, real_preload=True, coord=COORD_RETRY)
+    caches = {"localhost": ramdisk(r)}
+    if remote:
+        caches["stubnode"] = r / "stubroot" / "stubnode" / "_ramdisk"
+    for d in caches.values():
+        warm_cache(d, r, C)
+        if stale:
+            rd_stale(d, C)
+    env = b1_env(r, **(env_kw or {}))
+    for k in RD_ENV_DROP:
+        env.pop(k, None)
+    p, log = run_shell(r, env, "off", tag="shell_off")
+    f = r / "survivors_with_scores.json"
+    cfgp = r / t4b.DISPATCH_CFG
+    runs = (log or {}).get("runs", [])
+    return {"r": r, "rc": p.returncode, "out": p.stdout,
+            "agg": t4b.strip_ts(json.loads(f.read_text())) if f.is_file() else None,
+            "nodes": {h: default_job_bytes(r, d)[:2] for h, d in caches.items()},
+            "cfg": json.loads(cfgp.read_text()) if cfgp.is_file() else None,
+            "argv": (log or {}).get("argv"), "assign": sorted((log or {}).get("assign", {})),
+            "workers": sorted({x["node"] for x in runs if not x.get("retry")}),
+            "retries": len([x for x in runs if x.get("retry")]), "dispatched": (r / "DISPATCHED").exists()}
+
+
+def rd_gen(b, C):
+    return "default" if b == (C.def_train, C.def_hold) else ("STALE" if b == (C.alt_train, C.alt_hold) else "other")
+
+
+def rd_same(a, b):
+    return a is not None and b is not None and json.dumps(a, sort_keys=True) == json.dumps(b, sort_keys=True)
+
+
+RD_ALL = ("ident", "stale", "copyfail", "sentinel", "local", "none", "n1")
+
+
+def sc_rd(C, ov=None, tag="rd", which=RD_ALL):
+    out = {}
+    if not hasattr(C, "rd_ref"):       # the correct-cache off run (current code): the reference aggregate
+        C.rd_ref = rd_off(C, None, "rd_ref", stale=False)
+    ref = C.rd_ref
+    if "ident" in which:
+        # G0: a correct cache, full off run, current code vs the start state's preload + Step 3 shell
+        st = rd_off(C, C.rd_start_ov, f"{tag}_ident_start", stale=False)
+        new = ref if ov is None else rd_off(C, ov, f"{tag}_ident_new", stale=False)
+        so = new["out"].replace(str(new["r"]), "<R>") == st["out"].replace(str(st["r"]), "<R>")
+        same = rd_same(new["agg"], st["agg"])
+        out["G0.rd_correct_cache_off_identical_to_start"] = (
+            new["rc"] == st["rc"] == 0 and so and same and new["argv"] == st["argv"] and new["cfg"] is None
+            and new["nodes"] == st["nodes"] and new["workers"] == st["workers"] == ["localhost", "stubnode"],
+            f"rc {new['rc']}/{st['rc']}; stdout equal {so}; aggregate equal {same}; coordinator argv equal "
+            f"{new['argv'] == st['argv']} ({new['argv']}); dispatch file written {new['cfg'] is not None}; "
+            f"workers {new['workers']}/{st['workers']}")
+    if "stale" in which:
+        n = rd_off(C, ov, f"{tag}_stale")
+        gens = {h: rd_gen(b, C) for h, b in n["nodes"].items()}
+        same = rd_same(n["agg"], ref["agg"])
+        kept = "already loaded" in n["out"].lower()
+        out["RD.off_stale_same_named_cache_reloaded"] = (
+            n["rc"] == 0 and not kept and set(gens.values()) == {"default"} and same
+            and n["workers"] == ["localhost", "stubnode"] and n["retries"] == 0,
+            f"rc {n['rc']}; 'Already loaded' printed {kept}; job-path bytes after the run {gens}; "
+            f"off aggregate == correct-cache aggregate {same}; workers {n['workers']}, retries {n['retries']}")
+    if "copyfail" in which:
+        n = rd_off(C, ov, f"{tag}_copyfail", env_kw={"STUB_SCP_FAIL": "train_history.json"})
+        excl = ((n["cfg"] or {}).get("ramdisk_dispatch") or {}).get("excluded_nodes")
+        hosts = [x["hostname"] for x in (n["cfg"] or {}).get("nodes", [])]
+        warn = "WARNING: ramdisk copies on stubnode do not match" in n["out"]
+        same = rd_same(n["agg"], ref["agg"])
+        out["RD.off_node_copy_fails_gets_no_jobs"] = (
+            n["rc"] == 0 and warn and excl == ["stubnode"] and hosts == ["localhost"]
+            and n["assign"] == ["localhost"] and "stubnode" not in n["workers"] and same,
+            f"rc {n['rc']}; WARNING names stubnode {warn}; dispatch config nodes {hosts}, excluded {excl}; "
+            f"real assignment {n['assign']}; workers {n['workers']}; stubnode job-path bytes "
+            f"{rd_gen(n['nodes']['stubnode'], C)}; aggregate == correct-cache {same}")
+    if "sentinel" in which:
+        # Beta X-ITEM4C R1 Q4: a remote whose .ready cannot go is left out before any copy
+        n = rd_off(C, ov, f"{tag}_sentinel", env_kw={"STUB_SSH_FAIL": "rm -f "})
+        excl = ((n["cfg"] or {}).get("ramdisk_dispatch") or {}).get("excluded_nodes")
+        warn = ".ready on stubnode could not be removed" in n["out"]
+        out["RD.remote_ready_not_removable_no_copy_no_jobs"] = (
+            n["rc"] == 0 and warn and excl == ["stubnode"] and "stubnode" not in n["workers"]
+            and rd_gen(n["nodes"]["stubnode"], C) == "STALE",
+            f"rc {n['rc']}; WARNING {warn}; excluded {excl}; workers {n['workers']}; stubnode bytes "
+            f"{rd_gen(n['nodes']['stubnode'], C)} (STALE = nothing copied)")
+    if "local" in which:
+        # localhost cannot reload (/dev/shm 85%) and holds stale bytes; stubnode reloads fine
+        n = rd_off(C, ov, f"{tag}_local", env_kw={"STUB_DF_LOCAL": "1"})
+        err = "[ERROR] ramdisk preload: localhost copies not verified" in n["out"]
+        out["RD.localhost_unverified_stops"] = (
+            n["rc"] != 0 and err and not n["dispatched"],
+            f"rc {n['rc']}; ERROR {err}; dispatched {n['dispatched']}; "
+            f"WARNING names localhost {'copies on localhost do not match' in n['out']}")
+    if "none" in which:
+        # the real preload alone, stubnode the only node, its history copies failing
+        r = tree(C, f"{tag}_none", ov, remote_node=True, real_preload=True, coord=COORD)
+        cfg = json.loads((r / "distributed_config.json").read_text())
+        cfg["nodes"] = [x for x in cfg["nodes"] if x["hostname"] == "stubnode"]
+        (r / "distributed_config.json").write_text(json.dumps(cfg))
+        env = exec_stubs(r, scp_fail="history")
+        for k in RD_ENV_DROP:
+            env.pop(k, None)
+        p = subprocess.run(["bash", "-c", "export RAMDISK_STEP_ID=3; source ./ramdisk_preload.sh && preload_ramdisk "
+                            "bidirectional_survivors_binary.npz optimal_scorer_config.json train_history.json "
+                            "holdout_history.json; echo PRELOAD_RC=$?"], cwd=r, capture_output=True, text=True, env=env)
+        (r / "preload_none.txt").write_text(p.stdout + "\n--- stderr\n" + p.stderr)
+        out["RD.no_node_verified_stops"] = (
+            "PRELOAD_RC=1" in p.stdout and "[ERROR] ramdisk preload: no node holds verified copies" in p.stdout,
+            f"{[l for l in p.stdout.splitlines() if any(k in l for k in ('PRELOAD_RC', 'ERROR', 'WARNING', 'complete'))]}")
+    if "n1" in which:
+        r = tree(C, f"{tag}_n1", ov, remote_node=True, real_preload=True, coord=COORD)
+        env = env0()
+        for k in RD_ENV_DROP:
+            env.pop(k, None)
+        show = 'source ./ramdisk_preload.sh >/dev/null && echo "NODES=${CLUSTER_NODES[*]}"'
+        p1 = subprocess.run(["bash", "-c", f"source ./ramdisk_preload.sh >/dev/null && bash -c '{show}'"],
+                            cwd=r, capture_output=True, text=True, env=env)
+        p2 = subprocess.run(["bash", "-c", show], cwd=r, capture_output=True, text=True,
+                            env=dict(env, _RAMDISK_NODES_CACHED="1"))
+        want = "NODES=localhost stubnode"
+        out["RD.n1_child_shell_keeps_node_list"] = (
+            p1.stdout.strip() == want and p2.stdout.strip() == want,
+            f"child of a sourcing shell {p1.stdout.strip()!r}; flag set, list absent {p2.stdout.strip()!r}")
+    return out
+
+
+RD_NEW_CHECK = '''    if [ "$node" = "localhost" ]; then
+        got=$(cd "$RAMDISK_DIR" 2>/dev/null && [ -f .ready ] && sha256sum -- "${names[@]}" 2>/dev/null)
+    else
+        got=$(ssh "$node" "cd $RAMDISK_DIR && [ -f .ready ] && sha256sum -- ${names[*]}" 2>/dev/null)
+    fi
+    [ -n "$want" ] && [ "$got" = "$want" ]'''
+RD_OLD_CHECK = '''    if [ "$node" = "localhost" ]; then [ -f "$RAMDISK_SENTINEL" ] || return 1
+    else ssh "$node" "[ -f $RAMDISK_SENTINEL ]" 2>/dev/null || return 1; fi
+    for f in "${files[@]}"; do
+        local bname=$(basename "$f")
+        if [ "$node" = "localhost" ]; then
+            [ ! -f "$RAMDISK_DIR/$bname" ] && return 1
+        else
+            ssh "$node" "[ ! -f $RAMDISK_DIR/$bname ]" 2>/dev/null && return 1
+        fi
+    done
+    return 0'''
+
+
+def rd_mutants():
+    """[s43r] one change each: (id, file, [(old, new)], target gate, scenario keys)."""
+    P, S = "ramdisk_preload.sh", "run_step3_full_scoring.sh"
+    return [
+        ("RD_name_only_check_restored", P, [(RD_NEW_CHECK, RD_OLD_CHECK)],
+         "RD.off_stale_same_named_cache_reloaded", ("stale",)),
+        ("RD_no_post_copy_verify", P,
+         [('            _ramdisk_mark "$NODE" "${files[@]}"\n        fi\n    done',
+           '            _RAMDISK_VERIFIED_NODES="$_RAMDISK_VERIFIED_NODES $NODE"\n        fi\n    done')],
+         "RD.off_node_copy_fails_gets_no_jobs", ("copyfail",)),
+        ("RD_off_dispatch_ignores_unverified", S,
+         [('elif [[ "${_RAMDISK_DOWN_NODES:-}" =~ [^[:space:]] ]]; then\n    # [s43r] off:',
+           'elif false; then\n    # [s43r] off:')],
+         "RD.off_node_copy_fails_gets_no_jobs", ("copyfail",)),
+        ("RD_ready_removal_unchecked", P,
+         [('            if ! ssh "$NODE" "rm -f $RAMDISK_SENTINEL" 2>/dev/null; then',
+           '            if false; then')],
+         "RD.remote_ready_not_removable_no_copy_no_jobs", ("sentinel",)),
+        ("RD_localhost_unverified_allowed", P,
+         [('    if [[ " $_RAMDISK_DOWN_NODES " == *" localhost "* ]]; then', '    if false; then')],
+         "RD.localhost_unverified_stops", ("local",)),
+        ("RD_none_verified_allowed", P,
+         [('    if [ -z "${_RAMDISK_VERIFIED_NODES// /}" ]; then', '    if false; then')],
+         "RD.no_node_verified_stops", ("none",)),
+        ("RD_N1_array_name_restored", P,
+         [("CLUSTER_NODES=(${_RAMDISK_NODE_LIST})", "CLUSTER_NODES=(${_RAMDISK_CLUSTER_NODES})")],
+         "RD.n1_child_shell_keeps_node_list", ("n1",)),
+        ("RD_N1_no_reresolve_on_empty_list", P,
+         [('elif [ -z "${_RAMDISK_NODES_CACHED:-}" ] || [ -z "${_RAMDISK_NODE_LIST:-}" ]; then',
+           'elif [ -z "${_RAMDISK_NODES_CACHED:-}" ]; then')],
+         "RD.n1_child_shell_keeps_node_list", ("n1",)),
+    ]
+
+
+def run_rd(C, only_gates):
+    """[s43r] RD gates; S. rows (each non-G0 RD gate red at the start state); RD mutants."""
+    for k, v in sc_rd(C).items():
+        gate(k, *v)
+    if only_gates:
+        return
+    for k, (ok, det) in sc_rd(C, C.rd_start_ov, "rdst", RD_ALL[1:]).items():
+        BASES.append({"gate": k, "red_on_start": not ok, "detail": det[:300]})
+        gate(f"S.{k} red at the start state ({RD_START_REV} preload + Step 3 shell)", not ok, det)
+    for i, (mid, rel, pairs, target, keys) in enumerate(rd_mutants()):
+        ov = mutate(rel, pairs)
+        if ov is None:
+            MUTANTS.append({"mutant": mid, "target": target, "status": "PENDING (old text not found once)"})
+            gate(f"M.{mid}", False, f"PENDING: old text not found exactly once in {rel}")
+            continue
+        try:
+            ok, det = sc_rd(C, ov, f"mrd{i:02d}", keys)[target]
+        except Exception as e:                            # noqa: BLE001
+            ok, det = False, f"scenario raised {type(e).__name__}: {e}"
+        MUTANTS.append({"mutant": mid, "file": rel, "target": target, "killed": not ok, "detail": det[:300]})
+        gate(f"M.{mid} -> {target}", not ok, f"{'KILLED' if not ok else 'SURVIVED'}: {det}")
 
 
 LAYOUT_UNIT = r"""
@@ -1542,6 +1806,8 @@ def main():
     ap.add_argument("--out", default=str(REPO / "logs" / "test_item4c_history_binding" / "run"))
     ap.add_argument("--baseline-rev", default=BASELINE_REV)
     ap.add_argument("--only-gates", action="store_true")
+    ap.add_argument("--rd-only", action="store_true",
+                    help="[s43r] only the ramdisk content-check gates (RD., G0.rd_*), their S. rows and mutants")
     ap.add_argument("--keep", action="store_true")
     ap.add_argument("--fix1-src", default=None,
                     help="[item 4c fix 2] a tree holding the five files with fix 1 and without fix 2 "
@@ -1578,11 +1844,14 @@ def main():
     C.pins = {g: t4b.make_pin(C.params, sha_f(C.fx / f"{g}.npz"), space, f"item4c_{g}") for g in ("A", "B")}
     C.base4c_ov = base_overrides(a.baseline_rev)
     C.base_ov = C.base4c_ov
+    C.rd_start_ov = {f: subprocess.run(["git", "-C", str(REPO), "show", f"{RD_START_REV}:{f}"], capture_output=True,
+                                       text=True, check=True).stdout
+                     for f in ("ramdisk_preload.sh", "run_step3_full_scoring.sh")}     # [s43r]
     gate("P0.baseline_has_4b_not_4c",
          all(TRAIN_ARG not in C.base4c_ov[f] for f in CHANGED) and "--chunk-sha256" in C.base4c_ov["full_scoring_worker.py"],
          f"{a.baseline_rev}: item 4b present, no {TRAIN_ARG}")
 
-    SCEN = {"gen": sc_gen, "worker": sc_worker, "agg": sc_aggregate, "s5": sc_step5, "shell": sc_shell,
+    SCEN = {} if a.rd_only else {"gen": sc_gen, "worker": sc_worker, "agg": sc_aggregate, "s5": sc_step5, "shell": sc_shell,
             "early": sc_early, "cmp": sc_compare,        # [item 4c fix 1] early, cmp
             "p6": sc_p6, "cache": sc_cache,              # [item 4c fix 2] F2, F3
             "onloc": sc_onloc}                           # [item 4c fix 3]
@@ -1591,14 +1860,15 @@ def main():
         for k, v in fn(C).items():
             gate(k, *v)
             gate_of[k] = key
-    for k, v in sc_off(C).items():
+    for k, v in ({} if a.rd_only else sc_off(C)).items():
         gate(k, *v)
-    for k, v in {**sc_keep(C), **sc_compare_off(C)}.items():   # [item 4c fix 1]
+    for k, v in ({} if a.rd_only else {**sc_keep(C), **sc_compare_off(C)}).items():   # [item 4c fix 1]
         gate(k, *v)
-    for k, v in sc_b1(C).items():                                # [item 4c fix 3] attack s12t B-1
+    for k, v in ({} if a.rd_only else sc_b1(C)).items():         # [item 4c fix 3] attack s12t B-1
         gate(k, *v)
-    for k, v in sc_refresh(C).items():                           # [item 4c fix 4] Beta R3 finding 2
+    for k, v in ({} if a.rd_only else sc_refresh(C)).items():    # [item 4c fix 4] Beta R3 finding 2
         gate(k, *v)
+    run_rd(C, a.only_gates)                                      # [s43r] ramdisk content check
 
     if a.prefix_src and not a.only_gates:
         # [item 4c fix 1] each fix-1 gate must be red on the code before fix 1
@@ -1679,7 +1949,7 @@ def main():
                 BASES.append({"gate": k, "red_on_fix3": not ok, "detail": det[:300]})
                 gate(f"F3.{k} red on fix 3", not ok, det)
 
-    if not a.only_gates:
+    if not a.only_gates and not a.rd_only:
         # each non-G0 gate must be red on the current code (the five files at the baseline)
         for key, fn in SCEN.items():
             try:
@@ -1851,16 +2121,26 @@ def main():
                  lambda ov, t: sc_cache(C, ov, t, ("local",))),
                 ("CM_ready_rm_remote_back_fail", RM_REMOTE, "G1.remote_history_fail_then_off_gets_defaults",
                  lambda ov, t: sc_cache(C, ov, t, ("remote",))),
-                ("CM_ready_rm_local_back_headroom", RM_LOCAL, "G0.refresh_remote_headroom_off_equals_base",
-                 lambda ov, t: sc_refresh(C, ov, t, ("G0.refresh_remote_headroom_off_equals_base",))),
-                ("CM_ready_rm_both_back_headroom", RM_LOCAL + RM_REMOTE, "G0.refresh_remote_headroom_off_equals_base",
-                 lambda ov, t: sc_refresh(C, ov, t, ("G0.refresh_remote_headroom_off_equals_base",))),
-                ("CM_ready_rm_local_back_watcher", RM_LOCAL, "G0.refresh_watcher_partial_remote_off_equals_base",
-                 lambda ov, t: sc_refresh(C, ov, t, ("G0.refresh_watcher_partial_remote_off_equals_base",))),
-                ("CM_ready_rm_remote_back_watcher", RM_REMOTE, "G0.refresh_watcher_partial_remote_off_equals_base",
-                 lambda ov, t: sc_refresh(C, ov, t, ("G0.refresh_watcher_partial_remote_off_equals_base",))),
-                ("CM_ready_rm_both_back_noskip", RM_LOCAL + RM_REMOTE, "G0.refresh_noskip_off_equals_base",
-                 lambda ov, t: sc_refresh(C, ov, t, ("G0.refresh_noskip_off_equals_base",))))],
+                # [s43r] re-aimed: with the content check a removed .ready only costs a reload, so the
+                # refresh gates no longer see it; the gates that check the sentinel itself do
+                # [s57f W-3] attack s54x: three of the s43r re-aims were exact duplicates of the three
+                # mutants above. The headroom and WATCHER mutants now target their named scenario:
+                # a good on run, then an off run whose preload skips a reload (85% headroom) or gets
+                # an incomplete remote copy (WATCHER-managed), the G0.b1_* gates. With the removal
+                # back, that node's .ready is gone, so the skipped/failed node no longer verifies:
+                # localhost stops the off run (ERROR), stubnode is left out. Both are red on those
+                # gates. CM_ready_rm_local_back_watcher is REMOVED (no longer counted): no WATCHER-
+                # partial scenario exists for localhost (an incomplete localhost copy stops the
+                # preload whatever .ready says, ramdisk_preload.sh "INCOMPLETE" + return 1), and its
+                # old target duplicated CM_ready_rm_local_back_partial.
+                ("CM_ready_rm_local_back_headroom", RM_LOCAL, "G0.b1_local_headroom_full_off_equals_base",
+                 lambda ov, t: sc_b1(C, ov, t, ("G0.b1_local_headroom_full_off_equals_base",))),
+                ("CM_ready_rm_both_back_headroom", RM_LOCAL + RM_REMOTE, "G0.b1_remote_headroom_off_reads_defaults",
+                 lambda ov, t: sc_b1(C, ov, t, ("G0.b1_remote_headroom_off_reads_defaults",))),
+                ("CM_ready_rm_remote_back_watcher", RM_REMOTE, "G0.b1_watcher_partial_remote_off_reads_defaults",
+                 lambda ov, t: sc_b1(C, ov, t, ("G0.b1_watcher_partial_remote_off_reads_defaults",))),
+                ("CM_ready_rm_both_back_noskip", RM_LOCAL + RM_REMOTE, "G1.stale_default_ramdisk_not_read",
+                 lambda ov, t: sc_shell(C, ov, t, ("stale",))))],
             # [item 4c fix 3] attack s12t B-1: an on run that also writes the default names
             ("CM_on_local_also_default_names", S,
              [("            || ! cp \"$HOLDOUT_HISTORY\" \"$STEP2_HIST_DIR/$(basename \"$HOLDOUT_HISTORY\")\"; then\n",
@@ -1925,7 +2205,7 @@ def main():
     gates = [r for r in RESULTS if not r["gate"].startswith(("M.", "B."))]
     summary = {"gates_pass": sum(r["ok"] for r in gates), "gates": len(gates),
                "base_red": sum(b.get("red_on_base", b.get("red_on_prefix", b.get("red_on_fix1",
-                                     b.get("red_on_fix2", b.get("red_on_fix3", False)))))
+                                     b.get("red_on_fix2", b.get("red_on_fix3", b.get("red_on_start", False))))))
                                for b in BASES),
                "base_rows": len(BASES),
                "mutants_killed": sum(1 for m in MUTANTS if m.get("killed")), "mutants": len(MUTANTS),

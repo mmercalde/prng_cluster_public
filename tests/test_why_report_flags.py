@@ -511,6 +511,61 @@ def _w3_patch_lines():
     return plus, minus
 
 
+# [s42a O-6 hand-down, WATCHER_HANDDOWN_V2_20261202.patch, sha256 prefix 17da80f2] WATCHER V2 adds one
+# method (_hand_down_rig_profile) and its 2-line call site in _run_step_streaming: 44 '+' lines against
+# BASE_REV, exact text taken from that patch (the patch file is not in this tree, so the lines are
+# recorded here verbatim). Same handling as the owner patches above: when the patch is installed every
+# line must be present in the diff (checked) and only those lines are removed; any line not in an
+# allowed patch still fails the count.
+WATCHER_V2_MARK = '    def _hand_down_rig_profile(self, env, step):'
+WATCHER_V2_PLUS = [
+    '+    def _hand_down_rig_profile(self, env, step):',
+    '+        """[s42a O-6] Owner ruling 2026-12-01 (OWNER_RULING_o6_automatic_20261201.txt):',
+    '+        "WATCHER hands its own rig addresses down to Steps 2 and 3, so they always match."',
+    '+',
+    '+        Sets env["TFM_RIG_PROFILE"] to the NAME of the profile this process froze',
+    '+        (e.g. "proxmox", never "default"), so the Step 2-3 child resolves that profile',
+    "+        (step23_endpoints.py) even if rig_profiles_config.json's default_profile is",
+    "+        edited after the freeze. Overrides any value inherited from WATCHER's own",
+    '+        environment, including the opt-out "config": under WATCHER the frozen set wins.',
+    '+        Resolver owner, so the non-counting peek (same reason as _ensure_execution_set).',
+    '+        No frozen set: env is left as is (the child then follows the map default',
+    '+        itself, or stops if it cannot resolve one). Returns the name handed down, or None.',
+    '+        [s45f H1] Also sets env["TFM_RIG_SET_ID"] to the frozen set\'s id',
+    '+        (step23_endpoints.handdown_set_id), so a child that resolves a different set',
+    '+        (an endpoint edited after the freeze) refuses (rc 2) instead of reaching it.',
+    '+        """',
+    '+        try:',
+    '+            from execution_set import _peek_execution_set',
+    '+            xs = _peek_execution_set()',
+    '+        except ImportError:',
+    '+            xs = None',
+    '+        if xs is None:',
+    '+            logger.warning("[s42a O-6] Step %d: no frozen execution set to hand down; "',
+    '+                           "the child resolves the rig profile itself", step)',
+    '+            return None',
+    '+        prev = env.get("TFM_RIG_PROFILE")',
+    '+        if prev and prev != xs.rig_profile:',
+    '+            logger.warning("[s42a O-6] Step %d: TFM_RIG_PROFILE=%r in WATCHER\'s environment "',
+    '+                           "replaced by the frozen set\'s profile %r", step, prev, xs.rig_profile)',
+    '+        env["TFM_RIG_PROFILE"] = xs.rig_profile',
+    '+        env.pop("TFM_RIG_SET_ID", None)  # [s45f H1] never pass on a stale inherited id',
+    '+        try:',
+    '+            from step23_endpoints import handdown_set_id',
+    '+            env["TFM_RIG_SET_ID"] = handdown_set_id(xs)',
+    '+        except Exception as e:  # the child cannot resolve without step23_endpoints either',
+    '+            logger.error("[s45f H1] Step %d: set id not handed down (%s: %s); the child "',
+    '+                         "checks the profile name only", step, type(e).__name__, e)',
+    '+        logger.info("[s42a O-6] Step %d child: TFM_RIG_PROFILE=%s TFM_RIG_SET_ID=%s "',
+    '+                    "(frozen set %s)", step, xs.rig_profile,',
+    '+                    env.get("TFM_RIG_SET_ID", "<none>"), xs.set_id())',
+    '+        return xs.rig_profile',
+    '+',
+    "+        if step in (2, 3):  # [s42a O-6] hand the frozen set's rig profile down to Steps 2-3",
+    '+            self._hand_down_rig_profile(env, step)',
+]
+
+
 def test_argv_builders_unchanged(W, W_base):
     """The edit touches no line of the code that builds a step's argv or the retry params."""
     w3_plus, w3_minus = _w3_patch_lines()
@@ -573,10 +628,15 @@ def test_argv_builders_unchanged(W, W_base):
         for l in s0_plus:
             assert l in rest, ("Step 0 repair line not added as recorded", l)
             rest.remove(l)
+        wv2_on = ("+" + WATCHER_V2_MARK) in added   # [WATCHER V2 2026-12-02] its own lines, all of them
+        for l in (WATCHER_V2_PLUS if wv2_on else []):
+            assert l in rest, ("WATCHER V2 hand-down line not added as recorded", l)
+            rest.remove(l)
         assert len(rest) == 9, rest            # 7-line import block (with comment, blank line) + 2 calls
         w2_replaced = len([l for l in w3_minus if "+" + l[1:] in w2])   # W2 lines the W3 patch rewrites
-        assert len(added) - len(s0_plus) - len(n1_plus) - len(a6_plus) in ((9 + len(w2) - w2_replaced + len(w3_plus),) if w3_on
-                                             else (9, 9 + len(w2))), added
+        assert len(added) - len(s0_plus) - len(n1_plus) - len(a6_plus) - (len(WATCHER_V2_PLUS) if wv2_on else 0) \
+            in ((9 + len(w2) - w2_replaced + len(w3_plus),) if w3_on
+                else (9, 9 + len(w2))), added
 
 
 def test_run_start_lists_open_flags_and_reminds_once(W, tmp_path):

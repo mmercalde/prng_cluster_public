@@ -53,6 +53,7 @@ import time
 from pathlib import Path
 
 os.environ["CUDA_VISIBLE_DEVICES"] = ""
+os.environ["TFM_RIG_PROFILE"] = "config"   # [s42a] opt-out: config addresses (75dc413), so the base-identity gates compare like with like
 sys.dont_write_bytecode = True
 REPO = Path(__file__).resolve().parent.parent
 FX_CONFIG = REPO / "tests" / "fixtures" / "item4_step2_config_nondefault.json.txt"
@@ -90,7 +91,13 @@ PRELOAD_STUB = ("# test stub (item 4b): the real ramdisk_preload.sh writes /dev/
                 "# [item 4c] RAMDISK_DIR is the run tree's private stand-in (Phase 2 on copies the\n"
                 "# CLI histories there); the real one is /dev/shm/prng/step3\n"
                 "RAMDISK_DIR=\"$PWD/_ramdisk_stub/step3\"\n"
-                "preload_ramdisk() { echo \"[TEST STUB] preload skipped: $*\"; return 0; }\n")
+                "preload_ramdisk() { echo \"[TEST STUB] preload skipped: $*\"; return 0; }\n"
+                # [s57f B-1] the shells push, dispatch and pull only to the nodes the preload
+                # verified; this stub skips the preload, so every node of the run tree's config counts
+                # as verified (item 4b's own node drops, chunk transfer, stay the subject)
+                "export _RAMDISK_DOWN_NODES=\"\" _RAMDISK_VERIFIED_NODES=\" $(python3 -c 'import json; "
+                "print(\" \".join(n[\"hostname\"] for n in json.load(open(\"distributed_config.json\"))[\"nodes\"]))')\"\n"
+                "ramdisk_verified_only() { echo \"$*\"; }\n")
 
 RESULTS, MUTANTS = [], []
 
@@ -366,6 +373,8 @@ def run_aggregate(run: Path, results: dict, mode: str, tag: str):
         if (run / n).exists():
             (run / n).unlink()
     env = env0(TRAIN_HISTORY="train_history.json")
+    # [s50c C5] the shell hands Phase 4's pick to the heredoc (LATEST_RUN); a baseline heredoc ignores it
+    env["LATEST_RUN"] = "full_scoring_results/full_scoring_results_test"
     if mode == "on":
         env["STEP2_APPLY"] = "on"
     elif mode == "off":
