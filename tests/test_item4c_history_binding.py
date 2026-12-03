@@ -82,7 +82,8 @@ WHAT IS UNDER TEST (on only; off must equal e29271d):
                 localhost stops (ERROR); a remote whose .ready cannot go gets no copy and no jobs; N1:
                 the node list reaches a child shell (RD.*). A correct cache gives the start state's
                 stdout, coordinator argv and aggregate (G0.rd_*). S. rows: each RD gate red with the
-                start state's preload + Step 3 shell (git show HEAD). --rd-only runs just these.
+                start state's preload + Step 3 shell (git show RD_START_REV, pinned to d6b4235).
+                --rd-only runs just these.
                 stale_ramdisk now also writes the same other bytes into the run dir's default files,
                 so the cache it builds is one the fixed preload keeps (the on gates' premise).
 
@@ -1179,8 +1180,10 @@ def sc_refresh(C, ov=None, tag="rf", which=tuple(REFRESH_CASES)):
 # nodes that verified; an off run sends no jobs to the others (WARNING names them); no verified
 # node, or an unverified localhost (the retry target), stops the run (ERROR). N1: the node list
 # reaches a child shell. Real preload, real shell, real ScriptsCoordinator assignment (COORD_RETRY).
-RD_START_REV = "HEAD"   # start state's preload + Step 3 shell for the S. rows (s42a leaves both
-                        # unchanged under TFM_RIG_PROFILE=config, which this harness sets)
+RD_START_REV = "d6b4235"   # pre-batch main: the Step 2-3 batch landed at 2b71e40/71fc169, so HEAD
+                           # no longer is the start state's preload + Step 3 shell for the S. rows
+                           # (s42a leaves both unchanged under TFM_RIG_PROFILE=config, which this
+                           # harness sets)
 RD_ENV_DROP = ("_RAMDISK_NODES_CACHED", "_RAMDISK_NODE_LIST", "_RAMDISK_CLUSTER_NODES",
                "_RAMDISK_VERIFIED_NODES", "_RAMDISK_DOWN_NODES", "_RAMDISK_NODES_KEY")   # [s50c C1]
 

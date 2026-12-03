@@ -7,7 +7,7 @@ stub `distributed_worker.py` inside a temp "run tree".
 B16: scripts_coordinator.py --local-tree launch makes localhost jobs read and
      write in the launch tree; remote nodes keep their configured path; started
      from the main tree (or in the default 'config' mode) the commands are the
-     same as at HEAD.
+     same as at HEAD_REF (d6b4235, the pre-batch main).
 O-6: step23_endpoints.py + scripts_coordinator.py + ramdisk_preload.sh resolve
      node endpoints through execution_set.resolve_execution_set /
      filter_config_nodes when TFM_RIG_PROFILE (or --rig-profile) is given; ROCm
@@ -37,6 +37,8 @@ import step23_endpoints as s23  # noqa: E402
 LEGACY_MAIN = "/home/michael/distributed_prng_analysis"   # string only; never touched
 RIG_A, RIG_B = "192.168.3.120", "192.168.3.154"           # in sc.ROCM_HOSTNAMES
 CT_A, CT_B = "192.168.3.122", "192.168.3.156"             # CT100 endpoints (not in the list)
+HEAD_REF = "d6b4235"   # pre-batch main: the Step 2-3 batch landed at 2b71e40/71fc169, so HEAD no
+                       # longer is the start state the B16-unchanged check compares against
 
 
 # --------------------------------------------------------------------------- fixtures
@@ -219,7 +221,7 @@ def test_b16_remote_keeps_configured_path(tmp_path, monkeypatch, no_ssh):
 
 
 def _head_module(tmp: Path):
-    src = subprocess.run(["git", "-C", str(REPO), "show", "HEAD:scripts_coordinator.py"],
+    src = subprocess.run(["git", "-C", str(REPO), "show", f"{HEAD_REF}:scripts_coordinator.py"],
                          check=True, capture_output=True, text=True).stdout
     p = tmp / "head_scripts_coordinator.py"
     p.write_text(src)
