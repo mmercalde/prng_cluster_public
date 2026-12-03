@@ -3096,6 +3096,48 @@ class WatcherAgent:
                 "[S93][BUG-A] Freshness invalidation failed (non-fatal): %s", e
             )
 
+    def _hand_down_rig_profile(self, env, step):
+        """[s42a O-6] Owner ruling 2026-12-01 (OWNER_RULING_o6_automatic_20261201.txt):
+        "WATCHER hands its own rig addresses down to Steps 2 and 3, so they always match."
+
+        Sets env["TFM_RIG_PROFILE"] to the NAME of the profile this process froze
+        (e.g. "proxmox", never "default"), so the Step 2-3 child resolves that profile
+        (step23_endpoints.py) even if rig_profiles_config.json's default_profile is
+        edited after the freeze. Overrides any value inherited from WATCHER's own
+        environment, including the opt-out "config": under WATCHER the frozen set wins.
+        Resolver owner, so the non-counting peek (same reason as _ensure_execution_set).
+        No frozen set: env is left as is (the child then follows the map default
+        itself, or stops if it cannot resolve one). Returns the name handed down, or None.
+        [s45f H1] Also sets env["TFM_RIG_SET_ID"] to the frozen set's id
+        (step23_endpoints.handdown_set_id), so a child that resolves a different set
+        (an endpoint edited after the freeze) refuses (rc 2) instead of reaching it.
+        """
+        try:
+            from execution_set import _peek_execution_set
+            xs = _peek_execution_set()
+        except ImportError:
+            xs = None
+        if xs is None:
+            logger.warning("[s42a O-6] Step %d: no frozen execution set to hand down; "
+                           "the child resolves the rig profile itself", step)
+            return None
+        prev = env.get("TFM_RIG_PROFILE")
+        if prev and prev != xs.rig_profile:
+            logger.warning("[s42a O-6] Step %d: TFM_RIG_PROFILE=%r in WATCHER's environment "
+                           "replaced by the frozen set's profile %r", step, prev, xs.rig_profile)
+        env["TFM_RIG_PROFILE"] = xs.rig_profile
+        env.pop("TFM_RIG_SET_ID", None)  # [s45f H1] never pass on a stale inherited id
+        try:
+            from step23_endpoints import handdown_set_id
+            env["TFM_RIG_SET_ID"] = handdown_set_id(xs)
+        except Exception as e:  # the child cannot resolve without step23_endpoints either
+            logger.error("[s45f H1] Step %d: set id not handed down (%s: %s); the child "
+                         "checks the profile name only", step, type(e).__name__, e)
+        logger.info("[s42a O-6] Step %d child: TFM_RIG_PROFILE=%s TFM_RIG_SET_ID=%s "
+                    "(frozen set %s)", step, xs.rig_profile,
+                    env.get("TFM_RIG_SET_ID", "<none>"), xs.set_id())
+        return xs.rig_profile
+
     def _run_step_streaming(self, cmd, step, timeout_seconds):
         """
         Run command with live output streaming.
@@ -3112,6 +3154,8 @@ class WatcherAgent:
         # Environment with unbuffered Python output
         env = os.environ.copy()
         env["PYTHONUNBUFFERED"] = "1"
+        if step in (2, 3):  # [s42a O-6] hand the frozen set's rig profile down to Steps 2-3
+            self._hand_down_rig_profile(env, step)
         
         # [ITEM6 lane A] loop child journal (plan §3.7b): durable intent before Popen, identity after
         _lh = getattr(self, "_loop_ctx", None)
