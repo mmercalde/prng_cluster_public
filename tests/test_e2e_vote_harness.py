@@ -458,6 +458,100 @@ def g6_fail_closed(F, out_root):
     return out
 
 
+# [R5 fix, attack s70x H1] runs the harness as __main__ with a meta-path finder whose exec_module
+# raises for models.inference_bundle: a module that is found but whose body fails while it runs
+# (how = "syntax": SyntaxError, a partial deploy; "runtime": RuntimeError), not an ImportError
+G6CK_IMPORT_CHILD = r'''
+import os, runpy, sys, importlib.abc, importlib.machinery
+harness, how = sys.argv[1:3]
+sys.argv = [harness] + sys.argv[3:]
+sys.path.insert(0, os.path.dirname(harness))
+sys.modules.pop("models.inference_bundle", None)
+
+class _Broken(importlib.abc.MetaPathFinder, importlib.abc.Loader):
+    def find_spec(self, name, path, target=None):
+        if name == "models.inference_bundle":
+            return importlib.machinery.ModuleSpec(name, self)
+    def create_module(self, spec):
+        return None
+    def exec_module(self, m):
+        if how == "syntax":
+            raise SyntaxError("simulated partial deploy of models/inference_bundle.py")
+        raise RuntimeError("simulated import-time failure in models/inference_bundle.py")
+
+sys.meta_path.insert(0, _Broken())
+runpy.run_path(harness, run_name="__main__")
+'''
+
+
+def g6_ck_refusal(F, out_root):
+    """[R3 fix, attack s66x A5] a sidecar whose step5_identity names other checkpoint bytes: the
+    harness refuses by its named fail-closed path ([H6] FAIL-CLOSED, exit 2), not a traceback."""
+    fx = F["fx"]
+    m = out_root / "models_foreign_identity"
+    if m.exists():
+        shutil.rmtree(m)
+    shutil.copytree(F["models"]["lightgbm"], m)
+    sc = json.loads((m / "best_model.meta.json").read_text())
+    sc["checkpoint_path"] = str(m / Path(sc["checkpoint_path"]).name)
+    sc["step5_identity"] = {"checkpoint_file": "best_model.txt", "checkpoint_sha256": "0" * 64}
+    (m / "best_model.meta.json").write_text(json.dumps(sc, indent=2))
+    out = []
+    # (a) in-process: H.main raises the named HarnessError
+    try:
+        _, msg = run_harness(F, out_root, ["--models-dir", str(m),
+                                           "--block-start", "250", "--block-end", "251"],
+                             expect_fail=H.HarnessError)
+    except Exception as e:
+        raise GateFail("G6CK", f"raw {type(e).__name__} escaped instead of a named HarnessError: {e}")
+    check("G6CK", "checkpoint refused by Step 6" in msg, f"refusal text: {msg}")
+    out.append("in-process: named HarnessError")
+    # (b) subprocess: rc 2, the [H6] FAIL-CLOSED line, no traceback
+    o = out_root / "h_ckref_sub"
+    argv = [sys.executable, str(HARNESS_PATH), "--survivors", str(fx / "survivors_with_scores.json"),
+            "--dataset", str(fx / "dataset.json"), "--history", str(fx / "train_history.json"),
+            str(fx / "holdout_history.json"), "--config", str(fx / "prediction_config.json"),
+            "--out-dir", str(o), "--models-dir", str(m), "--block-start", "250", "--block-end", "251",
+            "--data-cutoff-index", "t"]
+    p = subprocess.run(argv, cwd=str(fx), capture_output=True, text=True, timeout=900,
+                       env=dict(os.environ, CUDA_VISIBLE_DEVICES=""))
+    check("G6CK", p.returncode == 2 and "[H6] FAIL-CLOSED" in p.stderr and "Traceback" not in p.stderr,
+          f"subprocess: rc {p.returncode}, FAIL-CLOSED {'[H6] FAIL-CLOSED' in p.stderr}, "
+          f"traceback {'Traceback' in p.stderr}: {p.stderr[-400:]}")
+    check("G6CK", "checkpoint refused by Step 6" in p.stderr, f"named refusal missing: {p.stderr[-400:]}")
+    out.append("subprocess: [H6] FAIL-CLOSED exit 2")
+    # (b2) [R5 fix, attack s70x H1] the harness CLI with models.inference_bundle failing while its
+    # body runs (SyntaxError, RuntimeError — not ImportError): Step 6's constructor refuses by name
+    # and the harness exits 2 with [H6] FAIL-CLOSED, not a traceback. The child installs a finder
+    # whose exec_module raises, then runs the harness as __main__ (its own entry point)
+    for how in ("syntax", "runtime"):
+        o = out_root / f"h_ckref_import_{how}"
+        argv_i = [sys.executable, "-c", G6CK_IMPORT_CHILD, str(HARNESS_PATH), how] + argv[2:]
+        argv_i[argv_i.index("--out-dir") + 1] = str(o)
+        p = subprocess.run(argv_i, cwd=str(fx), capture_output=True, text=True, timeout=900,
+                           env=dict(os.environ, CUDA_VISIBLE_DEVICES=""))
+        check("G6CK", p.returncode == 2 and "[H6] FAIL-CLOSED" in p.stderr and "Traceback" not in p.stderr,
+              f"import_{how}: rc {p.returncode}, FAIL-CLOSED {'[H6] FAIL-CLOSED' in p.stderr}, "
+              f"traceback {'Traceback' in p.stderr}: {p.stderr[-400:]}")
+        check("G6CK", "checkpoint refused by Step 6" in p.stderr
+              and "models.inference_bundle is not importable" in p.stderr,
+              f"import_{how}: named refusal missing: {p.stderr[-400:]}")
+        out.append(f"subprocess, import_{how}: [H6] FAIL-CLOSED exit 2")
+    # (c) control: the matching identity is not refused
+    m2 = out_root / "models_matching_identity"
+    if m2.exists():
+        shutil.rmtree(m2)
+    shutil.copytree(m, m2)
+    sc2 = json.loads((m2 / "best_model.meta.json").read_text())
+    sc2["checkpoint_path"] = str(m2 / Path(sc2["checkpoint_path"]).name)
+    sc2["step5_identity"] = {"checkpoint_file": "best_model.txt",
+                             "checkpoint_sha256": H.sha256_file(str(m2 / "best_model.txt"))}
+    (m2 / "best_model.meta.json").write_text(json.dumps(sc2, indent=2))
+    run_harness(F, out_root, ["--models-dir", str(m2), "--block-start", "250", "--block-end", "251"])
+    out.append("control: matching identity runs")
+    return out
+
+
 def g7_per_skip(F, out_root, base_lines):
     fx = F["fx"]
     lg = ["--models-dir", str(F["models"]["lightgbm"])]
@@ -1359,6 +1453,19 @@ def mutants(F, out_root):
         return (lambda: setattr(H, "ll1_check", orig)), hits
     res.append(run_mutant("M25 LL-1 capability check skipped", m25,
                           lambda: g19_ll1_switch(F, out_root), "G19"))
+
+    # M27 the harness's checkpoint-refusal translation re-raised raw: a traceback instead of the
+    # named [H6] FAIL-CLOSED exit (attack s66x A5). [R4 fix, attack s68x S6] the label is M27:
+    # M26 is already the G13 mutant in gpu_mutants
+    def m27():
+        hits = {"n": 0}; orig = H._harness_ck_refusal
+        def mut(e):
+            hits["n"] += 1
+            raise e
+        H._harness_ck_refusal = mut
+        return (lambda: setattr(H, "_harness_ck_refusal", orig)), hits
+    res.append(run_mutant("M27 checkpoint refusal not named (raw traceback)", m27,
+                          lambda: g6_ck_refusal(F, out_root), "G6CK"))
     return res
 
 
@@ -1462,6 +1569,7 @@ def main():
         gate("G7 per_skip arm (hook implemented, CLI oracle)", lambda: g7_per_skip(F, out_root, lines1))
     gate("G5 abstentions written, one line per draw", lambda: g5_abstain(F, out_root))
     gate("G6 fail-closed cases", lambda: g6_fail_closed(F, out_root))
+    gate("G6CK checkpoint refusal fail-closed (exit 2, no traceback)", lambda: g6_ck_refusal(F, out_root))
     gate("G8 unlearned ranking keys (A0)", lambda: g8_unlearned(F, out_root))
     gate("G9 raw pool keeps repeats", lambda: g9_repeats(F, out_root))
     gate("G10 declared tie-break and tie report", lambda: g10_tie_break(F, out_root))

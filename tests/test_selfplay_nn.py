@@ -1208,6 +1208,7 @@ def gate_default(root, out):
 
     def outputs(run):
         cand = json.loads((run / 'learned_policy_candidate.json').read_text())
+        cand.pop('survivors_sha256', None)  # [hash policy B9, s48h] checked at DEF-KEYS below
         tele = {}
         for f in sorted((run / 'telemetry').rglob('*')) if (run / 'telemetry').exists() else []:
             if f.is_file():
@@ -1220,6 +1221,15 @@ def gate_default(root, out):
     recs = [str(p) for p in cur_run.rglob('*') if p.is_file() and 'episode_record' in p.name]
     check(not recs, 'DEF-NO-RECORD', f"an episode record was written on the trees-only default: {recs[:3]}")
     kc, kp = output_keys(cur_run), output_keys(pin_run)
+    # [hash policy B9, s48h 2026-12-02] the one added key: candidate and policy_history carry
+    # survivors_sha256 = sha256 of the survivors bytes loaded; checked here, then set aside for 33f21ea
+    _want = sha256_file(cur_run / 'survivors.json')
+    _hist = sorted((cur_run / 'policy_history').glob('*.json'))
+    for _f in [cur_run / 'learned_policy_candidate.json'] + _hist:
+        check(json.loads(_f.read_text()).get('survivors_sha256') == _want, 'DEF-KEYS',
+              f"{_f.name}: survivors_sha256 is not the sha256 of survivors.json")
+    for part in ('candidate', 'policy_history'):
+        kc[part].discard('/survivors_sha256')
     for part in kc:
         check(kc[part] == kp[part], 'DEF-KEYS', f"{part} keys differ from 33f21ea: extra {sorted(kc[part] - kp[part])[:8]} "
               f"missing {sorted(kp[part] - kc[part])[:8]}")
@@ -1543,6 +1553,21 @@ def gate_step6_same(root, out):
     r_pin_pin = _s6_run(pinned_root() / 'prediction_generator.py', pinned_root(), F, out, 'pinckpt_pinpg', d_pin)
     for tag, r in (('pinckpt_curpg', r_pin_cur), ('curckpt_curpg', r_cur_cur), ('pinckpt_pinpg', r_pin_pin)):
         check(r['rc'] == 0 and r['result'] and r['result'].get('predictions'), 'S6-GOOD', f"{tag}: rc {r['rc']}")
+    # [hash policy B6, s58h] Step 6 under test appends one {file, hash, required, role} entry per file it
+    # read to agent_metadata.inputs (after the two legacy entries); 33f21ea's Step 6 does not. Checked here
+    # (roles in order, keys, hash = sha256 of that file), then set aside so the pool/score comparison stands.
+    for tag, r, md in (('pinckpt_curpg', r_pin_cur, d_pin), ('curckpt_curpg', r_cur_cur, d_cur)):
+        inp = r['result']['agent_metadata']['inputs']
+        want = [('survivors_forward', F['fx'] / 'survivors_with_scores.json'),
+                ('lottery_history', F['fx'] / 'combined_history.json'),
+                ('model_sidecar', md / 'best_model.meta.json'), ('model_checkpoint', md / 'best_model.pth')]
+        tail = inp[2:]
+        check([e.get('role') for e in tail] == [w[0] for w in want], 'S6-GOOD',
+              f"{tag}: appended input roles {[e.get('role') for e in tail]}")
+        for e, (role, fp) in zip(tail, want):
+            check(set(e) == {'file', 'hash', 'required', 'role'} and e['hash'] == 'sha256:' + sha256_file(fp),
+                  'S6-GOOD', f"{tag}: {role} entry {e}")
+        r['result']['agent_metadata']['inputs'] = inp[:2]
     a, b, c = (stable(r['result']) for r in (r_pin_cur, r_cur_cur, r_pin_pin))
     check(a == b, 'S6-GOOD', f"current trainer's checkpoint gives another pool/scores: {[k for k in a if a.get(k) != b.get(k)]}")
     check(a == c, 'S6-GOOD', f"pinned Step 6 differs on the pinned checkpoint: {[k for k in a if a.get(k) != c.get(k)]}")

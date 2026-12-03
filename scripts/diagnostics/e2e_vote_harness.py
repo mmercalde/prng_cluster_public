@@ -690,6 +690,13 @@ def check_nn_normalisation(gen):
     return report
 
 
+def _harness_ck_refusal(e):
+    """[R3 fix, attack s66x A5] Step 6's checkpoint-boundary refusal (hash policy B5-F2), raised
+    as a HarnessError so the entry point's existing [H6] FAIL-CLOSED path exits 2 with the named
+    line instead of a raw traceback."""
+    raise HarnessError("checkpoint refused by Step 6: " + " ".join(str(e).splitlines()[:2]))
+
+
 def build_generator(pg, config, logger, args, rows, npz_map):
     info = {"ranking": args.ranking, "tie_break": args.tie_break}
     secondary = tie_break_key(args.tie_break, rows)
@@ -701,6 +708,9 @@ def build_generator(pg, config, logger, args, rows, npz_map):
         except getattr(pg, "NNNormalisationError", ()) as e:
             # [1b] Step 6 itself now refuses a neural_net without its training normalisation
             raise HarnessError("neural_net sidecar refused by Step 6: " + " ".join(str(e).splitlines()[:2]))
+        except getattr(pg, "_CheckpointIdentityRefusal", ()) as e:
+            # [R3 fix, attack s66x A5] the harness refused by name (exit 2), not with a traceback
+            _harness_ck_refusal(e)
         meta_path = Path(config.models_dir) / "best_model.meta.json"
         info["sidecar_path"] = str(meta_path)
         info["sidecar_sha256"] = sha256_file(meta_path)

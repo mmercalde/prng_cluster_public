@@ -1725,6 +1725,9 @@ def dc_core(side):
     for k in list(dc):
         if "time" in k or k.endswith("_at"):
             dc.pop(k)
+    # [hash policy B4, 2026-12-02] data_context.lottery_data is new; the baseline never writes it
+    # (gated in tests/test_hash_policy_b1_b6.py, B4)
+    dc.pop("lottery_data", None)
     src = dict(dc.get("survivor_source") or {})
     src.pop("file_path", None)
     dc["survivor_source"] = src

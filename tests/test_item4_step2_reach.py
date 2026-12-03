@@ -674,6 +674,9 @@ def dc_core(side):
     # never writes. That key alone is the reason it is set aside here; it is gated in
     # tests/test_grading_link.py G59/G61.
     dc.pop("training_input", None)
+    # [hash policy B4, 2026-12-02] data_context.lottery_data is new as well; the base never
+    # writes it (gated in tests/test_hash_policy_b1_b6.py, B4)
+    dc.pop("lottery_data", None)
     src = dict(dc.get("survivor_source") or {})
     src.pop("file_path", None)
     dc["survivor_source"] = src

@@ -475,7 +475,9 @@ MUTANTS = [
     ("M6 CLI returns 0 on a refusal",
      [("        return EXIT_NN_NORMALISATION_REFUSED\n", "        return 0\n", 1)], False, "S6NN.cli_exit_codes"),
     ("M7 earlier prediction file left in place",
-     [("        _retire_canonical_prediction(logger)\n", "        pass\n", 1)], False, "S6NN.cli_exit_codes"),
+     # [hash policy W4, s53f] the B5 refusal also calls it (12-space indent); the leading "\n" keeps
+     # this anchor on the [1b] call alone
+     [("\n        _retire_canonical_prediction(logger)\n", "\n        pass\n", 1)], False, "S6NN.cli_exit_codes"),
     ("M8 scaler read from the written path",
      [("                        self._load_nn_scaler(self.model_checkpoint_resolved)",
        f"                        {HIT}; self._load_nn_scaler(self.model_checkpoint_path)", 1)],

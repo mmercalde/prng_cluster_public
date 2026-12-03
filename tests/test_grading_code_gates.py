@@ -24,6 +24,7 @@ Gates (each has a mutant it must kill; the mutant table is printed at the end):
 """
 import argparse
 import copy
+import hashlib
 import json
 import os
 import random
@@ -416,6 +417,29 @@ VOLATILE = {"timestamp", "generated_at", "created_at", "run_id", "agent_run_id",
             "timestamp_injected"}
 
 
+# [hash policy B6, 2026-12-02] Step 6 appends the files it read to agent_metadata.inputs, each
+# {file, hash, required, role}, after the two legacy entries (kept unchanged). The baseline never
+# writes them. Those entries alone are set aside before the canonical file is compared; they are
+# gated in tests/test_hash_policy_b1_b6.py (B6).
+# [hash policy W7, s53f] Only the expected entries are set aside: exactly `roles`, in that order and
+# count, right after the two legacy entries, each {file, hash, required, role} with a sha256 hash.
+# Anything else (an extra, a duplicate, another order) is left in place and fails the comparison.
+_HASH_POLICY_KEYS = {"file", "hash", "required", "role"}
+
+
+def drop_hash_policy_inputs(obj, roles):
+    import re
+    am = obj.get("agent_metadata") if isinstance(obj, dict) else None
+    inp = am.get("inputs") if isinstance(am, dict) else None
+    if not isinstance(inp, list) or len(inp) != 2 + len(roles):
+        return obj
+    if all(isinstance(e, dict) and set(e) == _HASH_POLICY_KEYS and e["role"] == r and e["required"] is True
+           and isinstance(e["hash"], str) and re.fullmatch(r"sha256:[0-9a-f]{64}", e["hash"])
+           for e, r in zip(inp[2:], roles)):
+        am["inputs"] = inp[:2]
+    return obj
+
+
 def strip_volatile(x):
     if isinstance(x, dict):
         return {k: strip_volatile(v) for k, v in x.items() if k not in VOLATILE}
@@ -433,7 +457,13 @@ def s1_defaults(F, base_pg):
             p.unlink()
         r = run_pg(fx, pg, ["--survivors-forward", str(fx / "forward.json")])
         check(r.returncode == 0, f"default run exit {r.returncode}: {r.stderr[-800:]}")
-        outs.append(strip_volatile(json.loads(p.read_text())))
+        obj = json.loads(p.read_text())
+        if pg != base_pg:   # intersection, forward only, a model loaded; the two config files
+            # from_json parsed come first (R2 fix, Beta X-HASH-POLICY R1 Finding 3)
+            obj = drop_hash_policy_inputs(obj, ["step6_config", "upstream_config",
+                                                "survivors_forward", "lottery_history",
+                                                "model_sidecar", "model_checkpoint"])
+        outs.append(strip_volatile(obj))
     check(outs[0] == outs[1], "default canonical file differs from baseline")
     check(not (fx / "predictions" / "sealed_pools.jsonl").exists(), "default wrote a ledger")
     return outs[1]
@@ -564,7 +594,13 @@ def s5_ch13_legacy(F, tmp, base_diag):
                             "--no-archive"], cwd=str(run), env=env, capture_output=True, text=True,
                            timeout=300)
         check(p.returncode == 0, f"legacy ch13 exit {p.returncode}: {p.stdout[-500:]}")
-        outs.append(strip_volatile(json.loads((run / f"post{i}.json").read_text())))
+        o = strip_volatile(json.loads((run / f"post{i}.json").read_text()))
+        if i == 1:  # [hash policy B10, s48h 2026-12-02] the one added key, checked and set aside
+            ih = o.pop("input_sha256", None)
+            check(isinstance(ih, dict) and ih["lottery_history"]["sha256"] == hashlib.sha256(
+                (run / "lottery_history.json").read_bytes()).hexdigest(), "input_sha256 missing or wrong")
+        o.pop("input_sha256", None)  # a baseline (git HEAD) that already carries B10
+        outs.append(o)
     check(outs[0] == outs[1], "legacy Ch13 output differs from baseline")
 
 

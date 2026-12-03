@@ -30,6 +30,7 @@ OUTPUTS:
 
 import argparse
 import hashlib
+import io
 import json
 import os
 import shutil
@@ -78,37 +79,59 @@ DEFAULT_OUTCOME_KNOWN = "predictions/outcome_known.jsonl"
 # DATA LOADING
 # =============================================================================
 
-def load_json_safe(path: str, default: Any = None) -> Any:
-    """Load JSON file with graceful fallback."""
+def _text_mode_str(raw: bytes) -> str:
+    """[hash policy B10, fix A1] Decode bytes exactly as open(path, 'r') did (locale encoding, strict
+    errors, universal newlines), so the files that loaded or failed before the hash still do."""
+    return io.TextIOWrapper(io.BytesIO(raw)).read()
+
+
+def load_json_safe(path: str, default: Any = None, sha_sink: Optional[Dict[str, Any]] = None) -> Any:
+    """Load JSON file with graceful fallback.
+
+    [hash policy B10] sha_sink, when given, gets sha_sink[path] = sha256 of the bytes parsed
+    (None when the file is absent and the default is used)."""
     if not os.path.exists(path):
         if default is not None:
+            if sha_sink is not None:
+                sha_sink[path] = None
             return default
         raise FileNotFoundError(f"Required file not found: {path}")
     
-    with open(path, 'r') as f:
-        return json.load(f)
+    with open(path, 'rb') as f:
+        raw = f.read()
+    data = json.loads(_text_mode_str(raw))
+    if sha_sink is not None:
+        sha_sink[path] = hashlib.sha256(raw).hexdigest()
+    return data
 
 
 
-def load_learning_telemetry(path: str = LEARNING_TELEMETRY_FILE) -> Optional[Dict[str, Any]]:
+def load_learning_telemetry(path: str = LEARNING_TELEMETRY_FILE,
+                            sha_sink: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
     """
     Load selfplay learning telemetry (Phase 9A).
     
     Returns None if file doesn't exist (selfplay not yet run).
     Telemetry is OBSERVATIONAL ONLY - does not affect decisions.
     """
+    if sha_sink is not None:
+        sha_sink[path] = None  # [hash policy B10] stays None unless the bytes below are used
     if not os.path.exists(path):
         return None
     
     try:
-        with open(path, 'r') as f:
-            return json.load(f)
+        with open(path, 'rb') as f:
+            raw = f.read()
+        data = json.loads(_text_mode_str(raw))
+        if sha_sink is not None:
+            sha_sink[path] = hashlib.sha256(raw).hexdigest()
+        return data
     except (json.JSONDecodeError, IOError) as e:
         print(f"   ⚠️  Failed to load learning telemetry: {e}")
         return None
 
 
-def load_predictions(path: str) -> Dict[str, Any]:
+def load_predictions(path: str, sha_sink: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """
     Load prediction pool from Step 6.
     
@@ -122,7 +145,7 @@ def load_predictions(path: str) -> Dict[str, Any]:
         "generated_at": "..."
     }
     """
-    data = load_json_safe(path, {"predictions": [], "pool_size": 0})
+    data = load_json_safe(path, {"predictions": [], "pool_size": 0}, sha_sink)
     
     # Handle alternate formats
     if "predictions" not in data and isinstance(data, list):
@@ -131,23 +154,23 @@ def load_predictions(path: str) -> Dict[str, Any]:
     return data
 
 
-def load_confidence_map(path: str) -> Dict[str, float]:
+def load_confidence_map(path: str, sha_sink: Optional[Dict[str, Any]] = None) -> Dict[str, float]:
     """
     Load confidence scores from Step 6.
     
     Expected format: {"value_or_id": confidence_score, ...}
     """
-    return load_json_safe(path, {})
+    return load_json_safe(path, {}, sha_sink)
 
 
-def load_latest_draw(history_path: str) -> Dict[str, Any]:
+def load_latest_draw(history_path: str, sha_sink: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """
     Extract the most recent draw from lottery history.
     
     Returns:
         Dict with draw info including value and metadata
     """
-    history = load_json_safe(history_path)
+    history = load_json_safe(history_path, sha_sink=sha_sink)
     
     draws = history.get("draws", [])
     if not draws:
@@ -308,9 +331,9 @@ def load_sealed_grading(
     return predictions, actual_draw, sealed_block
 
 
-def load_survivors(path: str) -> List[Dict[str, Any]]:
+def load_survivors(path: str, sha_sink: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
     """Load survivors with scores from Step 3."""
-    data = load_json_safe(path, {"survivors": []})
+    data = load_json_safe(path, {"survivors": []}, sha_sink)
     
     if "survivors" in data:
         return data["survivors"]
@@ -320,19 +343,21 @@ def load_survivors(path: str) -> List[Dict[str, Any]]:
         return []
 
 
-def load_model_meta(path: str) -> Dict[str, Any]:
+def load_model_meta(path: str, sha_sink: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """Load model metadata from Step 5."""
     return load_json_safe(path, {
         "model_type": "unknown",
         "feature_hash": None,
         "trained_at": None
-    })
+    }, sha_sink)
 
 
-def load_previous_diagnostics() -> Optional[Dict[str, Any]]:
+def load_previous_diagnostics(sha_sink: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
     """Load previous diagnostics for comparison."""
     if os.path.exists(PREVIOUS_DIAGNOSTICS):
-        return load_json_safe(PREVIOUS_DIAGNOSTICS)
+        return load_json_safe(PREVIOUS_DIAGNOSTICS, sha_sink=sha_sink)
+    if sha_sink is not None:
+        sha_sink[PREVIOUS_DIAGNOSTICS] = None
     return None
 
 
@@ -952,6 +977,8 @@ def generate_diagnostics(
     
     if pool_source not in POOL_SOURCES:
         raise ValueError(f"pool_source {pool_source!r} not in {POOL_SOURCES}")
+    # [hash policy B10] legacy route: sha256 of the bytes of each input it reads (None = absent)
+    shas: Optional[Dict[str, Any]] = {} if pool_source == "legacy" else None
     sealed_block = None
     if pool_source == "sealed":
         predictions, sealed_actual, sealed_block = load_sealed_grading(
@@ -961,27 +988,27 @@ def generate_diagnostics(
         print(f"   ✅ Sealed pools: {sealed_block['new_grades']} new grade(s); due "
               f"{sealed_block['due_target']} -> {_dg.get('state')}")
     else:
-        predictions_data = load_predictions(prediction_pool_path)
+        predictions_data = load_predictions(prediction_pool_path, shas)
         predictions = predictions_data.get("predictions", [])
     print(f"   ✅ Predictions: {len(predictions)} loaded")
     
-    confidence_map = load_confidence_map(confidence_map_path)
+    confidence_map = load_confidence_map(confidence_map_path, shas)
     print(f"   ✅ Confidence map: {len(confidence_map)} entries")
     
-    actual_draw = sealed_actual if pool_source == "sealed" else load_latest_draw(lottery_history_path)
+    actual_draw = sealed_actual if pool_source == "sealed" else load_latest_draw(lottery_history_path, shas)
     print(f"   ✅ Actual draw: {actual_draw['draw']} (ID: {actual_draw['draw_id']})")
     
-    model_meta = load_model_meta(model_meta_path)
+    model_meta = load_model_meta(model_meta_path, shas)
     print(f"   ✅ Model meta: {model_meta.get('model_type', 'unknown')}")
     
-    survivors = load_survivors(survivors_path)
+    survivors = load_survivors(survivors_path, shas)
     print(f"   ✅ Survivors: {len(survivors)} loaded")
     
-    policies = load_json_safe(policies_path, {})
+    policies = load_json_safe(policies_path, {}, shas)
     print(f"   ✅ Policies: loaded")
     
     # Phase 9A: Load selfplay telemetry (observational only)
-    learning_telemetry = load_learning_telemetry()
+    learning_telemetry = load_learning_telemetry(sha_sink=shas)
     if learning_telemetry:
         print(f"   ✅ Learning telemetry: {learning_telemetry.get('models_trained_total', 0)} models trained")
         if learning_telemetry.get('health_warnings'):
@@ -989,7 +1016,7 @@ def generate_diagnostics(
     else:
         print(f"   ⚠️  Learning telemetry: not available (selfplay not run)")
     
-    previous = load_previous_diagnostics()
+    previous = load_previous_diagnostics(shas)
     if previous:
         print(f"   ✅ Previous diagnostics: {previous.get('run_id', 'unknown')}")
     else:
@@ -1085,6 +1112,13 @@ def generate_diagnostics(
     }
     if sealed_block is not None:  # [grading link] sealed only; legacy output unchanged
         diagnostics["sealed_grading"] = sealed_block
+    if shas is not None:  # [hash policy B10] legacy only, one added key: {role: {path, sha256}}
+        _roles = (("prediction_pool", prediction_pool_path), ("confidence_map", confidence_map_path),
+                  ("lottery_history", lottery_history_path), ("model_meta", model_meta_path),
+                  ("survivors", survivors_path), ("policies", policies_path),
+                  ("learning_telemetry", LEARNING_TELEMETRY_FILE),
+                  ("previous_diagnostics", PREVIOUS_DIAGNOSTICS))
+        diagnostics["input_sha256"] = {r: {"path": p, "sha256": shas.get(p)} for r, p in _roles}
     
     return diagnostics
 

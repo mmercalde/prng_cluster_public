@@ -1418,6 +1418,38 @@ def test_G16_consecutive_misses():
 _VOLATILE = {"generated_at", "run_id", "timestamp", "timestamp_injected"}
 
 
+# [hash policy B6, 2026-12-02] Step 6 appends the files it read to agent_metadata.inputs, each
+# {file, hash, required, role}, after the two legacy entries (kept unchanged). The baseline never
+# writes them. Those entries alone are set aside before the canonical file is compared; they are
+# gated in tests/test_hash_policy_b1_b6.py (B6).
+# [hash policy W7, s53f] Only the expected entries are set aside: exactly `roles`, in that order and
+# count, right after the two legacy entries, each {file, hash, required, role} with a sha256 hash.
+# Anything else (an extra, a duplicate, another order) is left in place and fails the comparison.
+_HASH_POLICY_KEYS = {"file", "hash", "required", "role"}
+
+
+def drop_hash_policy_inputs(obj, roles):
+    import re
+    am = obj.get("agent_metadata") if isinstance(obj, dict) else None
+    inp = am.get("inputs") if isinstance(am, dict) else None
+    if not isinstance(inp, list) or len(inp) != 2 + len(roles):
+        return obj
+    if all(isinstance(e, dict) and set(e) == _HASH_POLICY_KEYS and e["role"] == r and e["required"] is True
+           and isinstance(e["hash"], str) and re.fullmatch(r"sha256:[0-9a-f]{64}", e["hash"])
+           for e, r in zip(inp[2:], roles)):
+        am["inputs"] = inp[:2]
+    return obj
+
+
+# appended roles per G19 case (intersection, forward only; the signal-gate skip loads no model).
+# [R2 fix, Beta X-HASH-POLICY R1 Finding 3] step6_config and upstream_config come first: the two
+# config files from_json parsed (both are in the G19 run folder)
+G19_ROLES = {"vote": ["step6_config", "upstream_config", "survivors_forward", "lottery_history",
+                      "model_sidecar", "model_checkpoint"],
+             "skip": ["step6_config", "upstream_config", "survivors_forward", "lottery_history",
+                      "model_sidecar"]}
+
+
 def _norm(o):
     if isinstance(o, dict):
         return {k: _norm(v) for k, v in o.items() if k not in _VOLATILE}
@@ -1464,6 +1496,14 @@ def test_G17_c13_legacy_unchanged():
                     raise Interface(f"{name}: {e}")
         finally:
             os.chdir(cwd)
+        if name != "baseline":
+            # [hash policy B10, s48h 2026-12-02] the one added legacy key (input sha256s), checked
+            # here and set aside; every other key must still equal fcd2aeb
+            _ih = o.get("input_sha256")
+            check(isinstance(_ih, dict) and _ih["lottery_history"]["sha256"] == hashlib.sha256(
+                (d / "lottery_history.json").read_bytes()).hexdigest(), "G17",
+                f"{name}: input_sha256 missing or not the history's bytes")
+            o = {k: v for k, v in o.items() if k != "input_sha256"}
         if _mut("M17") and name != "baseline":
             o = dict(o, grade_state=None)
         outs[name] = json.dumps(_norm(o), sort_keys=True)
@@ -1643,6 +1683,8 @@ def test_G19_step6_default_unchanged():
                 obj["seal"] = None
             if who == "current" and _mut("M20"):
                 (d / "predictions" / "sealed_pools.jsonl").write_text("")
+            if who == "current":
+                obj = drop_hash_policy_inputs(obj, G19_ROLES[case])
             res[who] = (p.returncode, json.dumps(_norm(obj), sort_keys=True), _tree(d))
         check(res["current"][0] == res["baseline"][0], "G19", f"{case}: exit {res['current'][0]} vs {res['baseline'][0]}")
         check(res["current"][1] == res["baseline"][1], "G19", f"{case}: next_draw_prediction.json differs")
@@ -3254,6 +3296,9 @@ def test_G61_default_sidecar_equals_main():
     new = copy.deepcopy(side["new_default"])
     ti = (new.get("data_context") or {}).pop("training_input", None)
     out["training_input"] = ti
+    # [hash policy B4, 2026-12-02] data_context.lottery_data (sha256 of --lottery-data) is new and
+    # main never writes it; set aside here, gated in tests/test_hash_policy_b1_b6.py (B4)
+    (new.get("data_context") or {}).pop("lottery_data", None)
     check(ti == want, "G61", f"default sidecar training_input {ti} != {want}")
     check("training_input" not in (side["main_a"].get("data_context") or {}), "FIX",
           "main's Step 5 wrote training_input")

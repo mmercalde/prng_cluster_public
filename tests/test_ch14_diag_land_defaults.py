@@ -428,6 +428,9 @@ def _drop_training_input(obj):
     aside before any content or key-structure comparison (gated in test_grading_link G59/G61)."""
     if isinstance(obj, dict) and isinstance(obj.get("data_context"), dict):
         obj["data_context"].pop("training_input", None)
+        # [hash policy B4, 2026-12-02] data_context.lottery_data (sha256 of --lottery-data) is new
+        # too and BASE_REV never writes it; gated in tests/test_hash_policy_b1_b6.py (B4)
+        obj["data_context"].pop("lottery_data", None)
     return obj
 
 

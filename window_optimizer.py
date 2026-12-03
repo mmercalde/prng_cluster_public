@@ -23,6 +23,7 @@ Usage modes:
 The key feature: This runs REAL sieves on all 26 GPUs!
 """
 
+import hashlib  # [hash policy B1-B3]
 import json
 import os
 from datetime import datetime
@@ -722,6 +723,61 @@ def step1_holdout_split_point(n_records: int) -> int:
     return int(n_records * STEP1_TRAIN_FRACTION)
 
 
+class Step1DatasetHashMismatchError(RuntimeError):
+    """[hash policy W2, owner 2026-12-02 11:56] The dataset bytes Step 1 read before dispatching the
+    window search (and later splits into train/holdout) are not the run's frozen dataset
+    (miner.dataset_authority freeze)."""
+
+
+def _parse_json_bytes(raw):
+    """[hash policy W5] JSON parsed from bytes exactly as the text-mode json.load(open(path)) it
+    replaces: an io.TextIOWrapper over the same bytes (locale encoding, strict errors, universal
+    newlines), so the same files load and the same errors are raised."""
+    import io
+    return json.loads(io.TextIOWrapper(io.BytesIO(raw)).read())
+
+
+def _read_json_bytes(path):
+    """[hash policy B1-B3, W5] (parsed JSON, the raw bytes) from one read of the file, parsed by
+    _parse_json_bytes; a hash is taken on the raw bytes."""
+    with open(path, 'rb') as f:
+        raw = f.read()
+    return _parse_json_bytes(raw), raw
+
+
+def _step1_dataset_precheck(lottery_file, output_config):
+    """[hash policy W2; attack s56y F1/F2] Read the dataset bytes once, BEFORE the window search is
+    dispatched, and compare their sha256 with the run's frozen digest. Returns
+    (raw bytes, sha256 hex of them, frozen sha256 hex or None); the split later parses these same
+    bytes, so the recorded split_read_hash is the hash of the bytes checked and used.
+
+    Frozen and different: Step1DatasetHashMismatchError, before any search, coverage record, chunk
+    link, incremental config or history file exists. Frozen and unreadable: the OSError is raised
+    here. Not frozen and unreadable (a harness that fakes the coordinator with a path that does
+    not exist): (None, None, None), and the split reads the file where it always did."""
+    try:
+        from miner.dataset_authority import run_frozen_dataset_sha256 as _run_frozen_sha
+        frozen_sha = _run_frozen_sha(lottery_file)
+    except Exception:
+        frozen_sha = None
+    try:
+        with open(lottery_file, 'rb') as f:
+            raw = f.read()
+    except OSError:
+        if frozen_sha:
+            raise
+        return None, None, None
+    split_read_sha = hashlib.sha256(raw).hexdigest()
+    if frozen_sha and frozen_sha != split_read_sha:
+        raise Step1DatasetHashMismatchError(
+            f"STEP1_DATASET_HASH_MISMATCH: the dataset bytes Step 1 read before dispatching the "
+            f"window search ({lottery_file}, sha256 {split_read_sha}) are not the run's frozen "
+            f"dataset (sha256 {frozen_sha}); the file changed after the freeze. Refused before the "
+            f"window search, its coverage record and chunk link, {output_config}, "
+            f"train_history.json and holdout_history.json are written")
+    return raw, split_read_sha, frozen_sha
+
+
 class Step1RouteStartUnsupportedError(RuntimeError):
     """A Step 1 route that cannot sweep from a non-zero seed_start was asked to."""
 
@@ -902,6 +958,12 @@ def run_bayesian_optimization(
     assert_step1_route_seed_start_supported(
         seed_start, use_persistent_workers=use_persistent_workers,
         use_zmq_sqlite=use_zmq_sqlite, context=f"window_optimizer CLI {prng_type}")
+
+    # [hash policy W2; attack s56y F1/F2] the dataset is read once HERE, before the coordinator
+    # exists and before the window search is dispatched; a frozen run whose file changed after
+    # the freeze stops now (Step1DatasetHashMismatchError), so no search, coverage record, chunk
+    # link, incremental config or history file is written. The split below uses these bytes.
+    _lottery_raw, _split_read_sha, _frozen_sha = _step1_dataset_precheck(lottery_file, output_config)
 
     if not COORDINATOR_AVAILABLE:
         print("❌ Error: coordinator.py not available")
@@ -1200,11 +1262,50 @@ def run_bayesian_optimization(
     for _direction, _value in _executed_thresholds.items():
         _suggested_params[f"{_direction}_threshold"] = _value
 
+    # Create train/holdout split from lottery data
+    # [hash policy B1] written BEFORE the config, so the config can carry the sha256 of the bytes
+    # written. [W2; attack s56y F1/F2] The split parses the bytes read and checked against the
+    # frozen digest before dispatch (_step1_dataset_precheck): no second read of the dataset.
+    print("\n📊 Splitting lottery data for train/holdout...")
+    if _lottery_raw is None:   # not frozen and unreadable before dispatch: read here, as before
+        lottery_data, _lottery_raw = _read_json_bytes(lottery_file)
+        _split_read_sha = hashlib.sha256(_lottery_raw).hexdigest()
+    else:
+        lottery_data = _parse_json_bytes(_lottery_raw)
+    if isinstance(lottery_data, list) and len(lottery_data) > 0:
+        if isinstance(lottery_data[0], dict) and "draw" in lottery_data[0]:
+            full_history = [d["draw"] for d in lottery_data]
+        else:
+            full_history = lottery_data
+    else:
+        full_history = lottery_data
+    split_point = step1_holdout_split_point(len(full_history))   # == int(len * 0.8)
+    train_data = full_history[:split_point]
+    holdout_data = full_history[split_point:]
+    _history_sha256 = {}
+    for _hname, _hdata in (("train_history.json", train_data), ("holdout_history.json", holdout_data)):
+        _hbytes = json.dumps(_hdata, indent=2).encode("utf-8")   # the bytes json.dump wrote
+        with open(_hname, "wb") as f:
+            f.write(_hbytes)
+        _history_sha256[_hname] = "sha256:" + hashlib.sha256(_hbytes).hexdigest()
+    print(f"✅ Saved {len(train_data)} training draws to train_history.json")
+    print(f"✅ Saved {len(holdout_data)} holdout draws to holdout_history.json")
+
+    # [hash policy B2] the dataset input carries its sha256: the run's frozen digest when this path
+    # is the frozen one, else the sha256 of the bytes the split above read. [W2] With a freeze, the
+    # sha256 of the bytes the split read is recorded next to it (equal, or the run stopped before
+    # the window search was dispatched).
+    _dataset_input = {"file": lottery_file, "required": True}
+    _dataset_input["hash"] = "sha256:" + (_frozen_sha or _split_read_sha)
+    _dataset_input["hash_source"] = "run_freeze" if _frozen_sha else "split_read"
+    if _frozen_sha:
+        _dataset_input["split_read_hash"] = "sha256:" + _split_read_sha
+
     # Inject agent_metadata for pipeline chaining
     run_id = f"step1_{datetime.now().strftime('%Y%m%d_%H%M%S')}_{hash(str(results)) % 100000:05d}"
     optimal_config = inject_agent_metadata(
         optimal_config,
-        inputs=[{"file": lottery_file, "required": True}],
+        inputs=[_dataset_input],
         outputs=["optimal_window_config.json", "bidirectional_survivors.json",
                  "train_history.json", "holdout_history.json"],
         pipeline_step=1,
@@ -1214,6 +1315,8 @@ def run_bayesian_optimization(
         reasoning=f"Optimization found {results.get('survivors_count', 'N/A')} survivors with score {results['best_score']:.4f}"
     )
     optimal_config["run_id"] = run_id
+    # [hash policy B1] sha256 of the two history files as written above (Steps 2-5 read them)
+    optimal_config["agent_metadata"]["output_hashes"] = _history_sha256
 
     with open(output_config, 'w') as f:
         json.dump(optimal_config, f, indent=2)
@@ -1234,11 +1337,10 @@ def run_bayesian_optimization(
                 append_history_entry as _trse_append,
                 carry_legacy_windows as _trse_carry,
                 context_matches as _trse_matches,
-                dataset_identity as _trse_ds_ident,
+                dataset_identity_from_bytes as _trse_ds_ident_b,
                 history_path_for as _trse_hist_for,
             )
-            with open(_trse_path, 'r') as _f:
-                _ctx = json.load(_f)
+            _ctx, _ctx_raw = _read_json_bytes(_trse_path)   # [hash policy B3] hashed and parsed from one read
             _entry = {
                 "window_size":            best_config['window_size'],
                 "offset":                 best_config['offset'],
@@ -1252,7 +1354,8 @@ def run_bayesian_optimization(
                 "timestamp":              datetime.now().isoformat()
             }
             # What this entry is, and which draws and which context it came from.
-            _ds = _trse_ds_ident(lottery_file)
+            # [attack s56y (e)] the identity of the bytes checked before dispatch, not a new read
+            _ds = _trse_ds_ident_b(_lottery_raw, lottery_file)
             _ok, _why = _trse_matches(_ctx, _ds)
             _cid = _ctx.get('context_identity') if isinstance(_ctx.get('context_identity'), dict) else {}
             _entry.update({
@@ -1261,6 +1364,7 @@ def run_bayesian_optimization(
                 "dataset":                _ds,
                 "context_generated_utc":  _cid.get('generated_utc'),
                 "context_dataset_sha256": (_cid.get('dataset') or {}).get('sha256'),
+                "context_file_sha256":    hashlib.sha256(_ctx_raw).hexdigest(),  # [hash policy B3]
                 "context_accepted":       _ok,
                 "context_refusal_reason": None if _ok else _why,
             })
@@ -1272,27 +1376,6 @@ def run_bayesian_optimization(
                   f"({bidirectional_count} survivors) logged to {_hist_path}")
     except Exception as _e:
         print(f"   [TRSE] confirmed_windows update failed (non-fatal): {_e}", flush=True)
-
-    # Create train/holdout split from lottery data
-    print("\n📊 Splitting lottery data for train/holdout...")
-    with open(lottery_file, "r") as f:
-        lottery_data = json.load(f)
-        if isinstance(lottery_data, list) and len(lottery_data) > 0:
-            if isinstance(lottery_data[0], dict) and "draw" in lottery_data[0]:
-                full_history = [d["draw"] for d in lottery_data]
-            else:
-                full_history = lottery_data
-        else:
-            full_history = lottery_data
-    split_point = step1_holdout_split_point(len(full_history))   # == int(len * 0.8)
-    train_data = full_history[:split_point]
-    holdout_data = full_history[split_point:]
-    with open("train_history.json", "w") as f:
-        json.dump(train_data, f, indent=2)
-    with open("holdout_history.json", "w") as f:
-        json.dump(holdout_data, f, indent=2)
-    print(f"✅ Saved {len(train_data)} training draws to train_history.json")
-    print(f"✅ Saved {len(holdout_data)} holdout draws to holdout_history.json")
 
 
     return results

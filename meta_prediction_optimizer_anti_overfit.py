@@ -3344,6 +3344,17 @@ def _item4_step2_check(config_path, survivors_path, step3_binding=None):
     return rec
 
 
+def _read_json_bytes(path):
+    """[hash policy B4, W5] (parsed JSON, the raw bytes) from one read of the file. Parsed exactly
+    as the text-mode json.load(open(path)) it replaces: an io.TextIOWrapper over the same bytes
+    (locale encoding, strict errors, universal newlines), so the same files load and the same
+    errors are raised; the hash is taken on the raw bytes."""
+    import io
+    with open(path, 'rb') as f:
+        raw = f.read()
+    return json.loads(io.TextIOWrapper(io.BytesIO(raw)).read()), raw
+
+
 def main():
     parser = argparse.ArgumentParser(
         description='Anti-Overfit Meta-Prediction Optimizer v3.3'
@@ -3582,9 +3593,8 @@ def main():
     print("=" * 70)
     
     # Load lottery data
-    with open(args.lottery_data) as f:
-        lottery_data = json.load(f)
-        lottery_history = [d['draw'] if isinstance(d, dict) else d for d in lottery_data]
+    lottery_data, _lottery_raw = _read_json_bytes(args.lottery_data)   # [hash policy B4] one read
+    lottery_history = [d['draw'] if isinstance(d, dict) else d for d in lottery_data]
     
     # Run optimizer
     try:
@@ -3624,6 +3634,10 @@ def main():
     if getattr(args, 'record_training_input', 'on') == 'on':
         from utils.training_input import record_for_file
         optimizer.data_context['training_input'] = record_for_file(args.survivors, len(optimizer.X))
+    # [hash policy B4] the --lottery-data bytes the run parsed above (added after the fingerprint
+    # is computed, so fingerprint_hash is unchanged)
+    optimizer.data_context['lottery_data'] = {"file": Path(args.lottery_data).name,
+                                              "file_sha256": hashlib.sha256(_lottery_raw).hexdigest()}
 
     # Category B Phase 2.1: Thread CLI flags into optimizer (Team Beta Mod D)
     optimizer._cli_dropout = getattr(args, 'dropout', None)

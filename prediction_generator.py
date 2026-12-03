@@ -39,6 +39,9 @@ from pathlib import Path
 from typing import List, Dict, Optional, Tuple, Union
 from dataclasses import dataclass, field
 import json
+import hashlib  # [hash policy B5/B6]
+import os  # [hash policy B6]
+import stat  # [R3 fix, attack s66x A1/A2] regular-file test at the checkpoint boundary
 from datetime import datetime
 
 import numpy as np
@@ -144,22 +147,26 @@ class PredictionConfig:
     
     @classmethod
     def from_json(cls, path: str) -> 'PredictionConfig':
-        """Load from JSON config with upstream config inheritance."""
-        with open(path, 'r') as f:
-            data = json.load(f)
-        
+        """Load from JSON config with upstream config inheritance.
+
+        [hash policy B6, Beta X-HASH-POLICY R1 Finding 3] each config file that loads is hashed
+        from the one read of its bytes (parsed and hashed together, _read_json_hashed); the
+        instance carries them in _config_hash_inputs as (role, path, sha256) and main() records
+        them as B6 inputs. Roles: step6_config (--config, or its default), upstream_config."""
+        data, _main_sha = _read_json_hashed(path)
         config_data = data.get('prediction', data)
-        
+        _config_hash_inputs = [("step6_config", path, _main_sha)]
+
         # Try to inherit PRNG params from upstream config
         upstream_config = config_data.get('upstream_config_file', 'optimal_window_config.json')
         upstream_prng = {}
         try:
-            with open(upstream_config, 'r') as f:
-                upstream = json.load(f)
-                upstream_prng = {
-                    'prng_type': upstream.get('prng_type'),
-                    'mod': upstream.get('mod'),
-                }
+            upstream, _up_sha = _read_json_hashed(upstream_config)
+            upstream_prng = {
+                'prng_type': upstream.get('prng_type'),
+                'mod': upstream.get('mod'),
+            }
+            _config_hash_inputs.append(("upstream_config", upstream_config, _up_sha))
         except (FileNotFoundError, json.JSONDecodeError):
             pass
         
@@ -169,7 +176,7 @@ class PredictionConfig:
         mod = prng_section.get('mod') or upstream_prng.get('mod') or 1000
         default_skip = prng_section.get('skip', prng_section.get('default_skip', 0))
         
-        return cls(
+        cfg = cls(
             pool_size=config_data.get('pool_size', 20),
             min_confidence=config_data.get('min_confidence', 0.5),
             k=config_data.get('k', 10),
@@ -204,6 +211,8 @@ class PredictionConfig:
             lottery_history_file=config_data.get('lottery_history_file', ''),
             upstream_config_file=upstream_config
         )
+        cfg._config_hash_inputs = _config_hash_inputs
+        return cfg
     
     def to_dict(self) -> Dict:
         """Export config to dict for serialization/logging"""
@@ -261,6 +270,49 @@ class NNNormalisationError(RuntimeError):
 
 EXIT_NN_NORMALISATION_REFUSED = 4  # 3 = signal gate (below); any non-zero fails the step in WATCHER
 EXIT_SEAL_REFUSED = 5  # [grading link] --seal-pool-ledger set and the pool cannot be sealed
+
+
+class _CheckpointIdentityRefusal(Exception):
+    """[hash policy B5-F2, Beta X-HASH-POLICY R1 Finding 2] the checkpoint bytes at the factory's
+    path are not the ones the sidecar records (step5_identity.checkpoint_sha256): refused by
+    name, with the same retirement as a digest mismatch. Raised at the checkpoint boundary,
+    before the loader reads the file; the post-load B5 check stays as the second line."""
+
+
+def _boundary_checkpoint_sha256(path):
+    """[hash policy B5-F2, attack s66x A1/A2] sha256 of the checkpoint bytes at the boundary. The
+    B9 emit check's pattern (selfplay_orchestrator.py:1461-1489): O_NONBLOCK open, regular-file
+    test, then the hash — so a FIFO, a device or a socket at the checkpoint path is refused by
+    name (never opened blocking, never drained) and a directory or an unreadable file is refused
+    the same way instead of a loader traceback. FileNotFoundError is raised unchanged: a
+    checkpoint missing between resolve and open keeps the W3 "no model was loaded" path.
+    [R4 fix, attack s68x S3] a read error while hashing a regular file (an OSError mid-hash,
+    e.g. EIO) is refused by name too — the same refusal family as the open error, not a
+    traceback."""
+    try:
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0))
+    except FileNotFoundError:
+        raise
+    except (OSError, ValueError) as e:
+        raise _CheckpointIdentityRefusal(
+            f"the model checkpoint ({path}) could not be opened to hash "
+            f"({type(e).__name__}: {e})")
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise _CheckpointIdentityRefusal(
+                f"the model checkpoint ({path}) is not a regular file; Step 6 refuses to "
+                f"load a checkpoint it cannot hash")
+        h = hashlib.sha256()
+        with open(fd, "rb", closefd=False) as f:
+            for chunk in iter(lambda: f.read(1 << 20), b""):
+                h.update(chunk)
+    except OSError as e:
+        raise _CheckpointIdentityRefusal(
+            f"the model checkpoint ({path}) could not be hashed "
+            f"({type(e).__name__}: {e})")
+    finally:
+        os.close(fd)
+    return h.hexdigest()
 
 
 class PredictionGenerator:
@@ -321,8 +373,8 @@ class PredictionGenerator:
                 self.logger.error(f"Sidecar not found: {sidecar_path}")
                 raise FileNotFoundError(f"Required sidecar missing: {sidecar_path}")
             
-            with open(sidecar_path) as f:
-                self.model_meta = json.load(f)
+            # [hash policy B6] parsed and hashed from one read (parsed as the text-mode read was)
+            self.model_meta, self.model_meta_sha256 = _read_json_hashed(sidecar_path)
             
             self.logger.info(f"  Sidecar loaded: {sidecar_path}")
             
@@ -373,7 +425,60 @@ class PredictionGenerator:
             checkpoint_path = self.model_meta.get("checkpoint_path")
             if checkpoint_path is None:
                 raise ValueError("checkpoint_path is null but prediction_allowed is True - sidecar inconsistent")
-            
+
+            # [hash policy B5-F2, Beta X-HASH-POLICY R1 Finding 2] the checkpoint boundary: hash
+            # the bytes the factory will load, BEFORE the loader reads them, and refuse when they
+            # are not the ones the sidecar records. A truncated or wrong-format replacement is
+            # refused by name (with the same retirement as a digest mismatch) instead of a loader
+            # traceback or crash, and the post-load B5 check never runs on it. The signal-gate
+            # skip returned above and never reaches this.
+            # [R3 fix, attack s66x A1/A2] a checkpoint that exists but cannot be hashed (unreadable,
+            # a directory, a FIFO, any non-regular file) gets the same named refusal instead of a
+            # loader traceback or block; _boundary_checkpoint_sha256 never opens it blocking.
+            # A checkpoint the factory's rule cannot find (BundleError) keeps the W3 path: the
+            # loader's FileNotFoundError leads to the "no model was loaded" refusal.
+            # [R4 fix, attack s68x S1/S3] an unimportable models.inference_bundle and any other
+            # resolve/hash OSError (a locked parent directory, a mid-hash read error) get the
+            # same named refusal, retirement and exit 1; only FileNotFoundError keeps the W3 path.
+            _pre_ck_path = None
+            _pre_ck_sha = None
+            _s5id = self.model_meta.get("step5_identity")
+            _want_pre = _s5id.get("checkpoint_sha256") if isinstance(_s5id, dict) else None
+            if isinstance(_want_pre, str):
+                # [R4 fix, attack s68x S1] the import sits in its own try: the BundleError
+                # clauses below are only evaluated once it succeeded, so an ImportError
+                # reaches the named refusal instead of UnboundLocalError
+                try:
+                    from models.inference_bundle import BundleError, resolve_checkpoint_path
+                # [R5 fix, attack s70x H1] any exception while the module body runs (a
+                # SyntaxError from a partial deploy, a RuntimeError), not only ImportError
+                except Exception as e:
+                    raise _CheckpointIdentityRefusal(
+                        f"the model checkpoint ({checkpoint_path}) could not be verified: "
+                        f"models.inference_bundle is not importable ({type(e).__name__}: {e})")
+                try:
+                    _pre_ck_path = resolve_checkpoint_path(config.models_dir, self.model_meta)
+                    _pre_ck_sha = _boundary_checkpoint_sha256(_pre_ck_path)
+                except _CheckpointIdentityRefusal:
+                    raise
+                except (BundleError, FileNotFoundError):
+                    # a missing checkpoint keeps the W3 "no model was loaded" path
+                    _pre_ck_path = None
+                    _pre_ck_sha = None
+                except OSError as e:
+                    # [R4 fix, attack s68x S3] any other error while resolving the recorded
+                    # checkpoint (a locked parent directory's PermissionError) is refused by
+                    # name with the same retirement and exit 1 as a digest mismatch
+                    raise _CheckpointIdentityRefusal(
+                        f"the model checkpoint ({checkpoint_path}) could not be verified "
+                        f"({type(e).__name__}: {e})")
+                if _pre_ck_sha is not None and _pre_ck_sha != _want_pre:
+                    raise _CheckpointIdentityRefusal(
+                        f"the model checkpoint ({_pre_ck_path}, sha256 {_pre_ck_sha[:12]}...) "
+                        f"is not the one Step 5 recorded (sidecar "
+                        f"step5_identity.checkpoint_sha256 {_want_pre[:12]}...); the model file "
+                        f"and its sidecar are from different generations")
+
             try:
                 self.model, _ = load_model_from_sidecar(
                     models_dir=config.models_dir,
@@ -1044,12 +1149,18 @@ class PredictionGenerator:
         else:
             reasoning = f"Generated {num_predictions} predictions with avg confidence {avg_conf:.4f}"
 
+        # [hash policy B6] the files this run actually read, each with its sha256, after the two
+        # legacy entries (kept unchanged). Set by main(); an in-process caller adds nothing.
+        # [R2 fix, Finding 3] the first entries are the config files from_json parsed
+        # (step6_config, then upstream_config when it loaded), hashed from the same bytes.
+        _read = [{"file": _input_path_for_record(fp), "hash": "sha256:" + sha, "required": True, "role": role}
+                 for role, fp, sha in (getattr(self, '_hash_inputs', None) or []) if sha]
         result = inject_agent_metadata(
             result,
             inputs=[
                 {"file": self.model_checkpoint_path or "models/reinforcement/best_model.meta.json", "required": True},
                 {"file": "survivors_with_scores.json", "required": True}
-            ],
+            ] + _read,
             outputs=[str(filepath)],
             parent_run_id=self.parent_run_id,
             pipeline_step=6,
@@ -1088,6 +1199,79 @@ def _retire_canonical_prediction(logger):
     logger.error(f"STEP 6 REFUSED: the earlier {canonical} was moved to {target}; "
                  "it is not this run's output")
     return target
+
+
+def _checkpoint_boundary_refusal(logger, reason):
+    """[hash policy B5-F2, Beta X-HASH-POLICY R1 Finding 2] the refusal for a checkpoint that
+    fails at the boundary check: the same retirement, refusal line and exit code as a B5 digest
+    mismatch (an earlier run's canonical file is moved aside, as the [1b] refusal does)."""
+    _retire_canonical_prediction(logger)
+    logger.error(f"STEP 6 REFUSED: {reason}")
+    print(f"STEP 6 REFUSED: {reason}", file=sys.stderr)
+    return 1
+
+
+def _read_json_hashed(path):
+    """[hash policy B6] (parsed JSON, sha256 hex) from one read of the file's bytes.
+    [hash policy W5] Parsed exactly as the text-mode json.load(open(path)) it replaces: an
+    io.TextIOWrapper over the same bytes (locale encoding, strict errors, universal newlines), so
+    the same files load and the same errors are raised; the hash is taken on the raw bytes."""
+    import io
+    with open(path, 'rb') as f:
+        raw = f.read()
+    return json.loads(io.TextIOWrapper(io.BytesIO(raw)).read()), hashlib.sha256(raw).hexdigest()
+
+
+def _input_path_for_record(fp):
+    """[hash policy W9] the path written into agent_metadata.inputs: relative to the working
+    directory when the file is under it (schemas/results_schema_v1.json agent_metadata
+    _path_convention), else absolute. [attack s56y F4] Both sides are real paths (symlinks
+    resolved), so one file gets one spelling whatever path spelled it."""
+    a = os.path.realpath(str(fp))
+    cwd = os.path.realpath(os.getcwd())
+    try:
+        under = os.path.commonpath([a, cwd]) == cwd
+    except ValueError:
+        under = False
+    return os.path.relpath(a, cwd) if under and a != cwd else a
+
+
+def _loaded_checkpoint_sha256(generator, models_dir):
+    """[hash policy B5] (path, sha256) of the checkpoint file the generator loaded, found by the
+    factory's own rule (models/inference_bundle.resolve_checkpoint_path); (None, None) when no
+    model was loaded (signal gate, model not found). The hash is a separate read of that file."""
+    if generator is None or getattr(generator, 'model', None) is None or not generator.model_meta:
+        return None, None
+    from models.inference_bundle import resolve_checkpoint_path
+    from utils.training_input import file_sha256
+    cp = resolve_checkpoint_path(models_dir, generator.model_meta)
+    return cp, file_sha256(cp)
+
+
+def _b5_checkpoint_refusal(generator, ck_path, ck_sha):
+    """[hash policy B5, W3] The refusal reason, or None. Applies only when the sidecar records
+    step5_identity.checkpoint_sha256 (a sidecar without it keeps the earlier behaviour exactly):
+      - no model was loaded although the signal gate allowed one (the checkpoint file Step 5
+        recorded is missing): refused, by name, instead of the traceback or the mean-fallback vote;
+      - the checkpoint loaded hashes to another value: refused."""
+    meta = getattr(generator, 'model_meta', None)
+    s5 = meta.get("step5_identity") if isinstance(meta, dict) else None
+    want = s5.get("checkpoint_sha256") if isinstance(s5, dict) else None
+    if not isinstance(want, str):
+        return None
+    if getattr(generator, '_signal_gate_blocked', False):
+        return None
+    if generator.model is None:
+        return (f"no model was loaded, but the sidecar records the checkpoint Step 5 wrote "
+                f"(step5_identity.checkpoint_sha256 {want[:12]}..., checkpoint_path "
+                f"{meta.get('checkpoint_path')!r}); the model file is missing, so Step 6 will not "
+                f"vote without it")
+    if ck_sha != want:
+        return (f"the model checkpoint loaded ({ck_path}, sha256 "
+                f"{(ck_sha or 'not computed')[:12]}...) is not the one Step 5 recorded "
+                f"(sidecar step5_identity.checkpoint_sha256 {want[:12]}...); the model "
+                f"file and its sidecar are from different generations")
+    return None
 
 
 def _load_scored_rows(path):
@@ -1499,24 +1683,27 @@ def main():
             print(f"STEP 6 REFUSED: {e}", file=sys.stderr)
             return 1
         survivors_path = args.survivors_scored
+        # [hash policy B6] the scored file's sha256 is the W2 binding's scored_file_sha256 (set
+        # below, after _w2_input_identity); no further read of the file for this record
+        _hash_inputs = []
     else:
-        with open(args.survivors_forward, 'r') as f:
-            data = json.load(f)
-            survivors_forward = data if isinstance(data, list) else data.get('survivors', data)
+        data, _sha = _read_json_hashed(args.survivors_forward)
+        survivors_forward = data if isinstance(data, list) else data.get('survivors', data)
         survivors_path = args.survivors_forward
+        _hash_inputs = [("survivors_forward", args.survivors_forward, _sha)]
     
     survivors_reverse = None
     if args.survivors_reverse and config.survivor_source != 'scored':
-        with open(args.survivors_reverse, 'r') as f:
-            data = json.load(f)
-            survivors_reverse = data if isinstance(data, list) else data.get('survivors', data)
+        data, _sha = _read_json_hashed(args.survivors_reverse)
+        survivors_reverse = data if isinstance(data, list) else data.get('survivors', data)
+        _hash_inputs.append(("survivors_reverse", args.survivors_reverse, _sha))
     
-    with open(args.lottery_history, 'r') as f:
-        data = json.load(f)
-        lottery_history = data if isinstance(data, list) else data.get('draws', data)
-        history_rows = lottery_history  # [grading link] kept with date/session for the record
-        if lottery_history and isinstance(lottery_history[0], dict):
-            lottery_history = [d['draw'] for d in lottery_history]
+    data, _sha = _read_json_hashed(args.lottery_history)
+    _hash_inputs.append(("lottery_history", args.lottery_history, _sha))
+    lottery_history = data if isinstance(data, list) else data.get('draws', data)
+    history_rows = lottery_history  # [grading link] kept with date/session for the record
+    if lottery_history and isinstance(lottery_history[0], dict):
+        lottery_history = [d['draw'] for d in lottery_history]
 
     if args.seal_pool_ledger is not None:  # [grading link] refuse before any work
         if not isinstance(history_rows, list) or not all(
@@ -1553,6 +1740,9 @@ def main():
             logger.error(f"STEP 6 REFUSED: {e}")
             print(f"STEP 6 REFUSED: {e}", file=sys.stderr)
             return 1
+        # [hash policy B6] reuse the W2 binding's hash of the scored file (no third hash)
+        _hash_inputs.insert(0, ("scored_survivors", args.survivors_scored,
+                                args._w2_identity["training_input_binding"]["scored_file_sha256"]))
 
     logger.info(f"Loaded {len(survivors_forward)} forward survivors")
     logger.info(f"Loaded {len(lottery_history)} lottery draws")
@@ -1560,6 +1750,31 @@ def main():
     generator = None
     try:
         generator = PredictionGenerator(config, logger)
+
+        # [hash policy B5] the checkpoint actually loaded, by sha256. With survivor_source scored it
+        # goes into the W2 identity. In every survivor_source mode, sealed or not (owner 2026-12-02
+        # 11:20), it must equal the sidecar's step5_identity.checkpoint_sha256 when the sidecar
+        # records one; otherwise refused before the vote, exit 1, nothing written.
+        try:
+            _ck_path, _ck_sha = _loaded_checkpoint_sha256(generator, config.models_dir)
+        except Exception as e:
+            _ck_path, _ck_sha = None, None
+            logger.warning(f"[hash policy B5] loaded checkpoint not hashed: {type(e).__name__}: {e}")
+        if getattr(args, '_w2_identity', None) is not None:
+            args._w2_identity["checkpoint_sha256"] = _ck_sha
+        _b5_refusal = _b5_checkpoint_refusal(generator, _ck_path, _ck_sha)
+        if _b5_refusal is not None:
+            # [hash policy W4] an earlier run's canonical file is moved aside, as the [1b] refusal does
+            _retire_canonical_prediction(logger)
+            logger.error(f"STEP 6 REFUSED: {_b5_refusal}")
+            print(f"STEP 6 REFUSED: {_b5_refusal}", file=sys.stderr)
+            return 1
+        # [hash policy B6, Beta X-HASH-POLICY R1 Finding 3] the config files this run parsed
+        # (from_json's one-read hash) come first, in read order; then the input files below
+        generator._hash_inputs = list(getattr(config, "_config_hash_inputs", [])) + _hash_inputs + [
+            ("model_sidecar", Path(config.models_dir) / "best_model.meta.json",
+             getattr(generator, 'model_meta_sha256', None)),
+            ("model_checkpoint", _ck_path, _ck_sha)]
 
         if args.parent_run_id:
             generator.parent_run_id = args.parent_run_id
@@ -1570,6 +1785,11 @@ def main():
             survivors_reverse,
             k=config.k
         )
+    except _CheckpointIdentityRefusal as e:
+        # [hash policy B5-F2, Beta X-HASH-POLICY R1 Finding 2] the checkpoint bytes are not the
+        # ones Step 5 recorded (truncated, wrong-format or foreign): the same refusal and
+        # retirement as a B5 digest mismatch
+        return _checkpoint_boundary_refusal(logger, str(e))
     except NNNormalisationError as e:
         # [1b] no prediction file is written; WATCHER sees a failed step. An earlier
         # run's canonical file is moved to predictions/history/ so that nothing can

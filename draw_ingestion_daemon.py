@@ -217,20 +217,26 @@ def load_history(history_path: str) -> Dict[str, Any]:
     return {"draws": [], "metadata": {}}
 
 
-def save_history(history: Dict[str, Any], history_path: str) -> None:
-    """Save lottery history to file."""
+def save_history(history: Dict[str, Any], history_path: str) -> str:
+    """Save lottery history to file.
+
+    [hash policy B11] Returns the full sha256 of the bytes written (json.dumps output is ASCII,
+    ensure_ascii default, so the text written and the bytes hashed are the same)."""
     # Update metadata
     history["metadata"] = history.get("metadata", {})
     history["metadata"]["last_updated"] = datetime.now(timezone.utc).isoformat()
     history["metadata"]["total_draws"] = len(history.get("draws", []))
     
+    text = json.dumps(history, indent=2)
     with open(history_path, 'w') as f:
-        json.dump(history, f, indent=2)
+        f.write(text)
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
 def append_draw(
     draw_record: Dict[str, Any],
-    history_path: str
+    history_path: str,
+    written: Optional[Dict[str, Any]] = None
 ) -> bool:
     """
     Append a validated draw to history.
@@ -239,6 +245,9 @@ def append_draw(
     
     Returns:
         True if draw was appended (new), False if duplicate
+
+    [hash policy B11] written, when given, gets written["history_sha256"] = sha256 of the
+    history bytes written by this call.
     """
     history = load_history(history_path)
     
@@ -252,7 +261,9 @@ def append_draw(
     history.setdefault("draws", []).append(draw_record)
     
     # Save
-    save_history(history, history_path)
+    sha = save_history(history, history_path)
+    if written is not None:
+        written["history_sha256"] = sha
     
     print(f"✅ Appended draw: {draw_record['draw_id']} = {draw_record['draw']}")
     return True
@@ -262,18 +273,24 @@ def append_draw(
 # WATCHER SIGNALING
 # =============================================================================
 
-def create_new_draw_flag(draw_record: Dict[str, Any]) -> None:
+def create_new_draw_flag(draw_record: Dict[str, Any],
+                         history_path: Optional[str] = None,
+                         history_sha256: Optional[str] = None) -> None:
     """
     Create new_draw.flag to trigger Chapter 13 processing.
     
     The flag contains metadata about the new draw for WATCHER.
+    [hash policy B11] history_path / history_sha256: the lottery history file written for this
+    draw and the full sha256 of its bytes (None when not given).
     """
     flag_data = {
         "created_at": datetime.now(timezone.utc).isoformat(),
         "source": "draw_ingestion_daemon",
         "draw_id": draw_record.get("draw_id"),
         "draw_source": draw_record.get("draw_source"),
-        "trigger": "chapter_13"
+        "trigger": "chapter_13",
+        "history_path": history_path,
+        "history_sha256": history_sha256,
     }
     
     with open(NEW_DRAW_FLAG, 'w') as f:
@@ -377,10 +394,12 @@ class DrawFileHandler(FileSystemEventHandler):
             normalized = validate_draw(draw_data)
             
             # Append to history
-            if append_draw(normalized, self.history_path):
+            written: Dict[str, Any] = {}
+            if append_draw(normalized, self.history_path, written):
                 # Signal WATCHER
                 if self.create_flag:
-                    create_new_draw_flag(normalized)
+                    create_new_draw_flag(normalized, self.history_path,
+                                         written.get("history_sha256"))
                 
                 # Archive processed file
                 archive_dir = Path("processed_draws")

@@ -47,6 +47,8 @@ Version: 2.0 (Team Beta Option A - Capacity Planner Only)
 
 import sys
 import os
+import hashlib
+import io
 import json
 import logging
 import numpy as np
@@ -64,6 +66,12 @@ try:
 except ImportError:
     cp = np
     GPU_AVAILABLE = False
+
+
+def _text_mode_str(raw: bytes) -> str:
+    """[hash policy B7, fix A1] Decode bytes exactly as open(path, 'r') did (locale encoding, strict
+    errors, universal newlines), so the files that loaded or failed before the hash still do."""
+    return io.TextIOWrapper(io.BytesIO(raw)).read()
 
 
 # ============================================================================
@@ -164,10 +172,11 @@ class MetaOptimizerConfig:
     @classmethod
     def from_json(cls, path: str) -> 'MetaOptimizerConfig':
         """Load configuration from JSON file"""
-        with open(path, 'r') as f:
-            data = json.load(f)
+        with open(path, 'rb') as f:
+            raw = f.read()
+        data = json.loads(_text_mode_str(raw))
 
-        return cls(
+        cfg = cls(
             sources=data.get('sources', {}),
             modes=data.get('modes', {}),
             optimization=data.get('optimization', {}),
@@ -175,6 +184,9 @@ class MetaOptimizerConfig:
             regime_change=data.get('regime_change', {}),
             output=data.get('output', {})
         )
+        # [hash policy B7] the bytes parsed above; plain attributes, not dataclass fields (to_json unchanged)
+        cfg.source_path, cfg.source_sha256 = path, hashlib.sha256(raw).hexdigest()
+        return cfg
 
     def to_json(self, path: str):
         """Save configuration to JSON file"""
@@ -218,13 +230,16 @@ class WindowOptimizerAnalyzer:
         """
         self.results_path = results_path
         self.results = None
+        self.sha256 = None  # [hash policy B7] sha256 of the bytes parsed in _load_results
         self._load_results()
 
     def _load_results(self):
         """Load window optimizer results"""
         try:
-            with open(self.results_path, 'r') as f:
-                self.results = json.load(f)
+            with open(self.results_path, 'rb') as f:
+                raw = f.read()
+            self.sha256 = hashlib.sha256(raw).hexdigest()
+            self.results = json.loads(_text_mode_str(raw))
         except FileNotFoundError:
             raise FileNotFoundError(
                 f"Window optimizer results not found at {self.results_path}\n"
@@ -313,13 +328,16 @@ class HistoricalPatternAnalyzer:
         """
         self.lottery_data_path = lottery_data_path
         self.lottery_history = []
+        self.sha256 = None  # [hash policy B7] sha256 of the bytes parsed in _load_lottery_data
         self._load_lottery_data()
 
     def _load_lottery_data(self):
         """Load lottery history"""
         try:
-            with open(self.lottery_data_path, 'r') as f:
-                data = json.load(f)
+            with open(self.lottery_data_path, 'rb') as f:
+                raw = f.read()
+            self.sha256 = hashlib.sha256(raw).hexdigest()
+            data = json.loads(_text_mode_str(raw))
 
             # Parse various formats
             if isinstance(data, list):
@@ -470,6 +488,7 @@ class ReinforcementFeedbackAnalyzer:
         """
         self.feedback_path = feedback_path or 'optimization_results/reinforcement_feedback.json'
         self.feedback_history = []
+        self.sha256 = None  # [hash policy B7] None when the optional file is absent or unreadable
         self._load_feedback()
 
     def _load_feedback(self):
@@ -479,8 +498,10 @@ class ReinforcementFeedbackAnalyzer:
             return
 
         try:
-            with open(self.feedback_path, 'r') as f:
-                self.feedback_history = json.load(f)
+            with open(self.feedback_path, 'rb') as f:
+                raw = f.read()
+            self.feedback_history = json.loads(_text_mode_str(raw))
+            self.sha256 = hashlib.sha256(raw).hexdigest()
         except (json.JSONDecodeError, FileNotFoundError):
             self.feedback_history = []
 
@@ -616,6 +637,19 @@ class AdaptiveMetaOptimizer:
         Path(config.output['results_dir']).mkdir(parents=True, exist_ok=True)
 
         self.logger.info("AdaptiveMetaOptimizer initialized successfully!")
+
+    def input_sha256(self) -> Dict[str, Dict[str, Optional[str]]]:
+        """[hash policy B7] path and sha256 of each input file read; sha256 None = not read."""
+        return {
+            'config': {'path': getattr(self.config, 'source_path', None),
+                       'sha256': getattr(self.config, 'source_sha256', None)},
+            'window_optimizer_results': {'path': self.window_analyzer.results_path,
+                                         'sha256': self.window_analyzer.sha256},
+            'lottery_history': {'path': self.pattern_analyzer.lottery_data_path,
+                                'sha256': self.pattern_analyzer.sha256},
+            'reinforcement_feedback': {'path': self.feedback_analyzer.feedback_path,
+                                       'sha256': self.feedback_analyzer.sha256},
+        }
 
     def _setup_logger(self) -> logging.Logger:
         """Setup logging"""
@@ -1067,6 +1101,7 @@ class AdaptiveMetaOptimizer:
             filename = f"meta_optimization_{timestamp}.json"
 
         output_path = Path(self.config.output['results_dir']) / filename
+        results = dict(results, input_sha256=self.input_sha256())  # [hash policy B7] added key; caller's dict untouched
 
         with open(output_path, 'w') as f:
             json.dump(results, f, indent=2)

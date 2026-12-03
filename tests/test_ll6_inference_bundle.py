@@ -260,6 +260,46 @@ def flatten(o, pre=""):
     return {pre: o}
 
 
+# [hash policy B6, 2026-12-02] Step 6 appends the files it read to agent_metadata.inputs, each
+# {file, hash, required, role}, after the two legacy entries (kept unchanged). The baseline never
+# writes them. Those entries alone are set aside before the canonical file is compared; they are
+# gated in tests/test_hash_policy_b1_b6.py (B6). Same checked set-aside as the other comparison
+# suites (tests/test_grading_link.py and tests/test_grading_code_gates.py, drop_hash_policy_inputs),
+# plus the presence check this suite needs (the comparison itself cannot see that the entries were
+# dropped): the patched side must carry them with exactly the expected roles, in this order and
+# count, each {file, hash, required, role} with a sha256 hash, or the gate fails. Only those
+# entries are removed; anything else (an extra, a duplicate, another order) stays in the
+# comparison and fails it.
+_HASH_POLICY_KEYS = {"file", "hash", "required", "role"}
+HASH_POLICY_ROLES = ["survivors_forward", "lottery_history", "model_sidecar", "model_checkpoint"]
+
+
+def drop_hash_policy_inputs(obj, roles):
+    import re
+    am = obj.get("agent_metadata") if isinstance(obj, dict) else None
+    inp = am.get("inputs") if isinstance(am, dict) else None
+    if not isinstance(inp, list) or len(inp) != 2 + len(roles):
+        return obj
+    if all(isinstance(e, dict) and set(e) == _HASH_POLICY_KEYS and e["role"] == r and e["required"] is True
+           and isinstance(e["hash"], str) and re.fullmatch(r"sha256:[0-9a-f]{64}", e["hash"])
+           for e, r in zip(inp[2:], roles)):
+        am["inputs"] = inp[:2]
+    return obj
+
+
+def require_hash_policy_inputs(obj, roles):
+    """True only if the B6 entries are present, word for word: exactly 2 + len(roles) inputs, the
+    last len(roles) each {file, hash, required, role} with the expected role and a sha256 hash."""
+    import re
+    am = obj.get("agent_metadata") if isinstance(obj, dict) else None
+    inp = am.get("inputs") if isinstance(am, dict) else None
+    return (isinstance(inp, list) and len(inp) == 2 + len(roles)
+            and all(isinstance(e, dict) and set(e) == _HASH_POLICY_KEYS and e["role"] == r
+                    and e["required"] is True and isinstance(e["hash"], str)
+                    and re.fullmatch(r"sha256:[0-9a-f]{64}", e["hash"])
+                    for e, r in zip(inp[2:], roles)))
+
+
 def independent_forward(b, Z):
     """The attribution path's own forward pass: the object the bundle hands to the attribution
     backends (bundle.attribution_model), on the bundle's model input, in target units."""
@@ -541,6 +581,14 @@ def main():
                 ok = False
                 detail[fam] = {"error": [x.get("tail") for x in (new, b1, b2) if "runner_rc" in x]}
                 continue
+            # [hash policy B6, 2026-12-02] checked set-aside: when the Step 6 code under test has
+            # the B6 appending, the patched side must carry the entries with the expected roles
+            # (fail if missing), then only those entries are dropped before the compare; every
+            # other difference still fails. A tree without the B6 code appends nothing, and its
+            # output must equal the baseline's exactly, as before.
+            b6_on = "[hash policy B6]" in pg_file.read_text()
+            hp_present = not b6_on or require_hash_policy_inputs(new["result"], HASH_POLICY_ROLES)
+            drop_hash_policy_inputs(new["result"], HASH_POLICY_ROLES)
             f1, f2, fn = flatten(b1["result"]), flatten(b2["result"]), flatten(new["result"] or {})
             volatile = sorted(k for k in set(f1) | set(f2) if f1.get(k) != f2.get(k))
             diff = sorted(k for k in set(f1) | set(fn) if k not in volatile and f1.get(k) != fn.get(k))
@@ -558,11 +606,12 @@ def main():
             sn, s1, s2 = norm_stdio(new["stdio"]), norm_stdio(b1["stdio"]), norm_stdio(b2["stdio"])
             stdio_eq = sn == s1 and s1 == s2
             n_pred = len((b1["result"] or {}).get("predictions", []))
-            fam_ok = (new["rc"] == b1["rc"] == b2["rc"] and not diff and logs_eq and n_log > 0 and stdio_eq
+            fam_ok = (new["rc"] == b1["rc"] == b2["rc"] and hp_present and not diff and logs_eq and n_log > 0 and stdio_eq
                       and not vol_bad and n_pred > 0
                       and all(re.search(r"timestamp|run_id|created|_at$|generated", k) for k in volatile))
             ok &= fam_ok
-            detail[fam] = {"ok": fam_ok, "keys_compared": len(set(f1) - set(volatile)), "differ": diff[:6],
+            detail[fam] = {"ok": fam_ok, "hash_policy_inputs_present": hp_present,
+                           "keys_compared": len(set(f1) - set(volatile)), "differ": diff[:6],
                            "volatile_in_control": volatile, "log_lines_compared": len(keep(b1)),
                            "volatile_log_lines": len(vol_lines), "volatile_not_clock_like": vol_bad[:3],
                            "log_lines_equal": logs_eq, "stdio_lines": len(s1), "stdio_equal": stdio_eq,

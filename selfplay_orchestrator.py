@@ -99,8 +99,11 @@ CHANGELOG:
 from __future__ import annotations
 
 import argparse
+import hashlib
+import io
 import json
 import os
+import stat  # [hash policy B9; attack s56y G1/G2] regular-file check at emit
 import subprocess
 import sys
 import time
@@ -109,6 +112,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional, List, Dict, Any, Tuple
 import uuid
+
+
+def _text_mode_str(raw: bytes) -> str:
+    """[hash policy B9, fix A1] Decode bytes exactly as open(path, 'r') did (locale encoding, strict
+    errors, universal newlines), so the files that loaded or failed before the hash still do."""
+    return io.TextIOWrapper(io.BytesIO(raw)).read()
 
 # =============================================================================
 # IMPORTS (with graceful fallbacks for standalone testing)
@@ -951,6 +960,7 @@ class SelfplayOrchestrator:
             EpisodeResult with training metrics
         """
         policy_id = f"{self.config.policy_prefix}_{episode_id}"
+        self._survivors_read = None  # [hash policy B9] (path, sha256) of the bytes this episode loads
         
         if not TRAINER_AVAILABLE and self._lane1_details_wanted():
             # G2: opted in (neural_net named or a lane-1 option set): no mock result; the
@@ -1429,8 +1439,9 @@ class SelfplayOrchestrator:
         Returns:
             List of survivor dicts
         """
-        with open(path) as f:
-            data = json.load(f)
+        with open(path, 'rb') as f:
+            raw = f.read()
+        data = json.loads(_text_mode_str(raw))
         
         # Handle both list and dict formats
         if isinstance(data, dict) and "survivors" in data:
@@ -1443,7 +1454,39 @@ class SelfplayOrchestrator:
         if not survivors:
             raise ValueError(f"Empty survivors file: {path}")
         
+        self._survivors_read = (path, hashlib.sha256(raw).hexdigest())  # [hash policy B9]
         return survivors
+
+    @staticmethod
+    def _sha_if_source_holds_read_bytes(read: Optional[Tuple[Any, ...]], source: Any) -> Optional[str]:
+        """[hash policy B9, fix V1/V2 of s52x] Decide by hash, never by name, size or date (owner
+        2026-12-02 07:55): read the bytes `source` names now and return the sha256 of the bytes this
+        episode read when the two hashes are equal, else None. Path spelling, links, copies, rewrites,
+        replaces and dates do not matter; only the bytes do. None when nothing was read, `source` is
+        not a path (str/bytes/PathLike; an int would name a file descriptor), or it is missing or
+        unreadable: never an error.
+        [attack s56y G1/G2] `source` is opened without blocking and re-read only when the opened
+        descriptor is a regular file. A FIFO, a device (/dev/zero), a pipe from process substitution
+        (/dev/fd/N), a directory or a socket records None at once: never a block, never an endless
+        read, never a hash of a drained pipe."""
+        if not read or not isinstance(source, (str, bytes, os.PathLike)) or not os.fspath(source):
+            return None
+        try:
+            fd = os.open(source, os.O_RDONLY | getattr(os, 'O_NONBLOCK', 0))
+        except (OSError, ValueError):
+            return None
+        h = hashlib.sha256()
+        try:
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                return None
+            with open(fd, 'rb', closefd=False) as f:
+                for chunk in iter(lambda: f.read(1 << 20), b''):
+                    h.update(chunk)
+        except (OSError, ValueError):
+            return None
+        finally:
+            os.close(fd)
+        return read[1] if h.hexdigest() == read[1] else None
     
     def _survivors_to_xy(self, survivors: List[Dict]) -> Tuple[Any, Any, List[str]]:
         """
@@ -1640,6 +1683,12 @@ class SelfplayOrchestrator:
         )
         
         candidate_dict = candidate.to_dict()
+        # [hash policy B9] sha256 of the survivors bytes this episode loaded, recorded only when the
+        # file named in survivors_source holds those same bytes now (compared by hash); None when it
+        # loaded nothing, or the source is missing, unreadable or holds other bytes
+        _read = getattr(self, '_survivors_read', None)
+        candidate_dict['survivors_sha256'] = self._sha_if_source_holds_read_bytes(
+            _read, candidate.survivors_source)
         if self._lane1_details_wanted():
             # F1: additive; the trees-only default keeps the 33f21ea key set exactly.
             candidate_dict.update(self._lane1_link(result))
