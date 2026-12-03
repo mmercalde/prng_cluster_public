@@ -1,5 +1,7 @@
 # RUNBOOK - one Step 0-6 test pass under WATCHER on real data (temporary, one-off) - 2026-12-01
 
+**SUPERSEDED 2026-12-03 by `RUNBOOK_STEP0_6_THREE_RUNS_20261203.md`.** This file was written at `32335aa`. It still holds Steps 3-6 back for a fault fixed in `2b71e40`, and it lacks the Step 6 params. Kept as the record.
+
 **PREPARED, NOT LAUNCHED.** Nothing in this runbook has been run. No run tree, staging directory or launcher
 exists (`ls` 2026-12-01: `/home/michael/run06_20261201`, `/home/michael/run06_staging_20261201`,
 `/home/michael/run06_launch_20261201.sh` all absent). No GPU, ssh, network or rig was used. Nothing was written
