@@ -31,3 +31,4 @@ Written only by `scripts/beta_relay.py`. One row per `OBJECTION` that Beta label
 | X-OUTCOME-K125 | R1 | Q1 · K1 writer | 2026-11-30 12:36 PST | The failed-sync and restart paths can break durable intake once a caller uses K1, and the submitted code has no runtime caller. |
 | X-OUTCOME-K125 | R1 | Q2 · K5 order check | 2026-11-30 12:36 PST | A malformed, digest-matching version can abort the expanded scan once the sealed route has a populated known log. |
 | X-OUTCOME-K125 | R1 | Q3 · K2 flags | 2026-11-30 12:36 PST | Cross-stream counting requires opt-in sealed paths and populated logs, and item 6 has yet to wire that route. |
+| X-RANDOM-SCREEN | R2 | Q1 | 2026-12-04 07:41 PST | The remaining case requires two invocations sharing a study directory to select the same timestamped name within one second. |
