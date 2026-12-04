@@ -1,0 +1,30 @@
+--- a/agent_manifests/prediction.json
++++ b/agent_manifests/prediction.json
+@@ -42,6 +42,17 @@
+     ],
+     "retry": 2,
+     "parameter_bounds": {
++        "feature_contract_mode": {
++            "type": "categorical",
++            "values": [
++                "off",
++                "strict"
++            ],
++            "default": "off",
++            "description": "Feature contract (Stage 2): off (default) = today's behaviour; strict = refuse a sidecar without a matching contract, a survivor missing a model feature, and an NN scaler of the wrong width",
++            "optimized_by": "owner; flips only when Stage 2 is landed and approved",
++            "effect": "off: byte-identical to before. strict: fail closed on a feature-contract mismatch"
++        },
+         "pool_size": {
+             "type": "int",
+             "min": 5,
+@@ -180,7 +191,8 @@
+         "lottery_history": "daily3.json",
+         "k": 20,
+         "pool_size": 20,
+-        "models_dir": "models/reinforcement"
++        "models_dir": "models/reinforcement",
++        "feature_contract_mode": "off"
+     },
+     "evaluation_params": {
+         "confidence_formula": "pool_quality",

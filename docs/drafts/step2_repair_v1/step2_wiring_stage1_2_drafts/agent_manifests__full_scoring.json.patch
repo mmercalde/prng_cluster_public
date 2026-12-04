@@ -1,0 +1,42 @@
+--- a/agent_manifests/full_scoring.json
++++ b/agent_manifests/full_scoring.json
+@@ -107,6 +107,28 @@
+       "description": "Number of parallel GPU workers across cluster.",
+       "optimized_by": "Hardware",
+       "effect": "Use full cluster (26 GPUs) for maximum throughput."
++    },
++    "step2_config_mode": {
++      "type": "categorical",
++      "values": [
++        "off",
++        "pin"
++      ],
++      "default": "off",
++      "description": "Step 2 settings wiring, Stage 1: off (default) = today's behaviour; pin = refuse a Step 2 config not pinned to this run's survivor NPZ, deliver the 7 scorer settings to every job (recorded per row, applied false), check every scored row after aggregation",
++      "optimized_by": "owner (O1, 2026-11-22); flips only when Stage 1 is landed and approved",
++      "effect": "off: Step 3 byte-identical to before. pin: fail closed on an unpinned or foreign Step 2 config; values recorded, not applied (Stage 1)"
++    },
++    "feature_contract_mode": {
++      "type": "categorical",
++      "values": [
++        "off",
++        "strict"
++      ],
++      "default": "off",
++      "description": "Feature contract (Stage 2): off (default) = today's behaviour; strict = each chunk checked against one contract, label failures not turned into 0.0, fallback merges the batch metadata set, survivors_with_scores.contract.json written",
++      "optimized_by": "owner; flips only when Stage 2 is landed and approved",
++      "effect": "off: byte-identical to before. strict: fail closed on a feature-contract mismatch"
+     }
+   },
+   "success_metrics": {
+@@ -124,7 +146,9 @@
+     "prng_type": "java_lcg",
+     "mod": 1000,
+     "batch_size": 100,
+-    "output_file": "survivors_with_scores.json"
++    "output_file": "survivors_with_scores.json",
++    "step2_config_mode": "off",
++    "feature_contract_mode": "off"
+   },
+   "evaluation_params": {
+     "confidence_formula": "bit_length",

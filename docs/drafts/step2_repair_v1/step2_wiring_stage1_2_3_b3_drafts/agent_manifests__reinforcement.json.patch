@@ -1,0 +1,66 @@
+--- a/agent_manifests/reinforcement.json
++++ b/agent_manifests/reinforcement.json
+@@ -119,6 +119,50 @@
+       "max": 20,
+       "default": 20,
+       "description": "[S100] K-fold CV splits. Sweet spot K=20 on 3080 Ti (0.60s/model). Runtime clamp pending S101."
++    },
++    "step2_config_mode": {
++      "type": "categorical",
++      "values": [
++        "off",
++        "pin"
++      ],
++      "default": "off",
++      "description": "Step 2 settings wiring, Stage 1: off (default) = today's behaviour; pin = refuse scored rows not all from the pinned Step 2 config; record the pin and the 4 NN settings (applied false) in data_context and the sidecar",
++      "optimized_by": "owner (O1, 2026-11-22); flips only when Stage 1 is landed and approved",
++      "effect": "off: Step 5 byte-identical to before. pin: fail closed on rows from another Step 2 config; NN settings recorded, not applied (Stage 1)"
++    },
++    "feature_contract_mode": {
++      "type": "categorical",
++      "values": [
++        "off",
++        "strict"
++      ],
++      "default": "off",
++      "description": "Feature contract (Stage 2): off (default) = today's behaviour; strict = refuse rows not matching the contract or lacking a finite target before fitting; record the contract; key the study by contract_hash",
++      "optimized_by": "owner; flips only when Stage 2 is landed and approved",
++      "effect": "off: byte-identical to before. strict: fail closed on a feature-contract mismatch"
++    },
++    "step2_apply_mode": {
++      "type": "categorical",
++      "values": [
++        "off",
++        "apply"
++      ],
++      "default": "off",
++      "description": "Step 2 settings wiring, Stage 3: off (default) = today's behaviour; apply = the 4 Step 2 NN settings are one declared candidate scored on the same folds (neural_net only) and the refit trains what won; needs step2_config_mode pin and feature_contract_mode strict",
++      "optimized_by": "owner; flips only when Stage 3 is landed and approved, after pin and strict",
++      "effect": "off: byte-identical to before. apply: Step 2 settings change Step 3 features (Step 3) or add the NN candidate and repair the refit (Step 5)"
++    },
++    "nn_refit_mode": {
++      "type": "categorical",
++      "values": [
++        "off",
++        "best_trial"
++      ],
++      "default": "off",
++      "description": "Final NN refit (Chapter 6 audit B3): off (default) = today's behaviour, the final model is fitted with the flat study params; best_trial = the final model is fitted with the config the best trial was scored with (neural_net, Optuna path); independent of the Step 2 switches",
++      "optimized_by": "owner; flips only when the B3 switch is landed and approved",
++      "effect": "off: byte-identical to before. best_trial: the saved NN checkpoint has the best trial's hidden_layers and early_stopping_patience; tree models unchanged"
+     }
+   },
+   "follow_up_agents": [
+@@ -180,7 +224,11 @@
+     "model_type": "catboost",
+     "persistent_workers": false,
+     "enable_vmap": true,
+-    "k_folds": 20
++    "k_folds": 20,
++    "step2_config_mode": "off",
++    "feature_contract_mode": "off",
++    "step2_apply_mode": "off",
++    "nn_refit_mode": "off"
+   },
+   "changelog": [
+     "v1.9.0: Renamed batch_size_nn->enable_vmap (bool). Clarifies it is a feature flag not a batch dimension."

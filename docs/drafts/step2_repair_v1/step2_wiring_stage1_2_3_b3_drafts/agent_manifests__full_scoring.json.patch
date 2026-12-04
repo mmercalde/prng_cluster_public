@@ -1,0 +1,54 @@
+--- a/agent_manifests/full_scoring.json
++++ b/agent_manifests/full_scoring.json
+@@ -107,6 +107,39 @@
+       "description": "Number of parallel GPU workers across cluster.",
+       "optimized_by": "Hardware",
+       "effect": "Use full cluster (26 GPUs) for maximum throughput."
++    },
++    "step2_config_mode": {
++      "type": "categorical",
++      "values": [
++        "off",
++        "pin"
++      ],
++      "default": "off",
++      "description": "Step 2 settings wiring, Stage 1: off (default) = today's behaviour; pin = refuse a Step 2 config not pinned to this run's survivor NPZ, deliver the 7 scorer settings to every job (recorded per row, applied false), check every scored row after aggregation",
++      "optimized_by": "owner (O1, 2026-11-22); flips only when Stage 1 is landed and approved",
++      "effect": "off: Step 3 byte-identical to before. pin: fail closed on an unpinned or foreign Step 2 config; values recorded, not applied (Stage 1)"
++    },
++    "feature_contract_mode": {
++      "type": "categorical",
++      "values": [
++        "off",
++        "strict"
++      ],
++      "default": "off",
++      "description": "Feature contract (Stage 2): off (default) = today's behaviour; strict = each chunk checked against one contract, label failures not turned into 0.0, fallback merges the batch metadata set, survivors_with_scores.contract.json written",
++      "optimized_by": "owner; flips only when Stage 2 is landed and approved",
++      "effect": "off: byte-identical to before. strict: fail closed on a feature-contract mismatch"
++    },
++    "step2_apply_mode": {
++      "type": "categorical",
++      "values": [
++        "off",
++        "apply"
++      ],
++      "default": "off",
++      "description": "Step 2 settings wiring, Stage 3: off (default) = today's behaviour; apply = every job builds its scorer with the 7 delivered Step 2 settings (label keeps default settings); needs step2_config_mode pin and feature_contract_mode strict",
++      "optimized_by": "owner; flips only when Stage 3 is landed and approved, after pin and strict",
++      "effect": "off: byte-identical to before. apply: Step 2 settings change Step 3 features (Step 3) or add the NN candidate and repair the refit (Step 5)"
+     }
+   },
+   "success_metrics": {
+@@ -124,7 +157,10 @@
+     "prng_type": "java_lcg",
+     "mod": 1000,
+     "batch_size": 100,
+-    "output_file": "survivors_with_scores.json"
++    "output_file": "survivors_with_scores.json",
++    "step2_config_mode": "off",
++    "feature_contract_mode": "off",
++    "step2_apply_mode": "off"
+   },
+   "evaluation_params": {
+     "confidence_formula": "bit_length",

@@ -1,0 +1,79 @@
+--- a/agents/registry/parameter_registry.py
++++ b/agents/registry/parameter_registry.py
+@@ -428,6 +428,30 @@
+                 description="Run in distributed mode",
+                 default=True
+             ),
++            ParameterSpec(
++                name="step2_config_mode",
++                cli_flag="--step2-config-mode",
++                param_type=ParamType.CHOICE,
++                description="Step 2 settings wiring, Stage 1: off (default) = today's behaviour; pin = refuse a Step 2 config not pinned to this run's survivor NPZ, deliver the 7 scorer settings to every job (recorded per row, applied false), check every scored row after aggregation",
++                choices=["off", "pin"],
++                default="off"
++            ),
++            ParameterSpec(
++                name="feature_contract_mode",
++                cli_flag="--feature-contract-mode",
++                param_type=ParamType.CHOICE,
++                description="Feature contract (Stage 2): off (default) = today's behaviour; strict = each chunk checked against one contract, label failures not turned into 0.0, fallback merges the batch metadata set, survivors_with_scores.contract.json written",
++                choices=["off", "strict"],
++                default="off"
++            ),
++            ParameterSpec(
++                name="step2_apply_mode",
++                cli_flag="--step2-apply-mode",
++                param_type=ParamType.CHOICE,
++                description="Step 2 settings wiring, Stage 3: off (default) = today's behaviour; apply = every job builds its scorer with the 7 delivered Step 2 settings (label keeps default settings); needs step2_config_mode pin and feature_contract_mode strict",
++                choices=["off", "apply"],
++                default="off"
++            ),
+         ]
+     ),
+     
+@@ -538,6 +562,30 @@
+                 description="Run in distributed mode across cluster",
+                 default=True
+             ),
++            ParameterSpec(
++                name="step2_config_mode",
++                cli_flag="--step2-config-mode",
++                param_type=ParamType.CHOICE,
++                description="Step 2 settings wiring, Stage 1: off (default) = today's behaviour; pin = refuse scored rows not all from the pinned Step 2 config; record the pin and the 4 NN settings (applied false) in data_context and the sidecar",
++                choices=["off", "pin"],
++                default="off"
++            ),
++            ParameterSpec(
++                name="feature_contract_mode",
++                cli_flag="--feature-contract-mode",
++                param_type=ParamType.CHOICE,
++                description="Feature contract (Stage 2): off (default) = today's behaviour; strict = refuse rows not matching the contract or lacking a finite target before fitting; record the contract; key the study by contract_hash",
++                choices=["off", "strict"],
++                default="off"
++            ),
++            ParameterSpec(
++                name="step2_apply_mode",
++                cli_flag="--step2-apply-mode",
++                param_type=ParamType.CHOICE,
++                description="Step 2 settings wiring, Stage 3: off (default) = today's behaviour; apply = the 4 Step 2 NN settings are one declared candidate scored on the same folds (neural_net only) and the refit trains what won; needs step2_config_mode pin and feature_contract_mode strict",
++                choices=["off", "apply"],
++                default="off"
++            ),
+         ]
+     ),
+     
+@@ -575,6 +623,14 @@
+                 max_value=1.0,
+                 default=0.3
+             ),
++            ParameterSpec(
++                name="feature_contract_mode",
++                cli_flag="--feature-contract-mode",
++                param_type=ParamType.CHOICE,
++                description="Feature contract (Stage 2): off (default) = today's behaviour; strict = refuse a sidecar without a matching contract, a survivor missing a model feature, and an NN scaler of the wrong width",
++                choices=["off", "strict"],
++                default="off"
++            ),
+         ]
+     ),
+ }

@@ -1,0 +1,19 @@
+# MANIFEST · LL-7 (signed attribution + Beta X-LL6 R1 Q3 tier fix + Finding 2(a)) · 2026-11-26 · R2
+# Format: scripts/owner_land.py --manifest (`message:` line; rows `<sha256>  <file in the inbox>  ->  <dest>  new|modify`;
+# `#` lines ignored). Sources are inbox paths with the repo's layout: copy each file from the fix worktree
+# ~/.local/state/api-agents/worktrees/20261126-153649-fix-ll8-beta-r1 into the inbox at the same relative path,
+# and this file into the inbox as MANIFEST.
+# Base: main 95fa8fa85a1d6c62eaf9323504550334caf741fe (R1 built on 087bc366fb19; 087bc36..95fa8fa touches none of these).
+# Not committed. Hand-landed (scripts/owner_land.py:86-87): none. Governed (scripts/gate12_parity_gate.py:174): none.
+# Lands BEFORE LL-8 (LL-8 calls per_survivor_attribution_signed_matrix).
+# R2: the two code files are byte-identical to R1 (Beta X-LL7-LL8 R1 Q1/Q2: no objection). The test file changed for
+# Beta Q6 (the Step 6 comparator requires both baseline runs to succeed, :510-511).
+# lines: per_survivor_attribution.py 764, chapter_13_orchestrator.py 1182, tests/test_ll7_signed_attribution.py 566
+# READY: docs/drafts/loop_v1/READY_LL7_SIGNED_ATTRIBUTION_20261126.md. Base blobs replaced: per_survivor_attribution.py
+# (087bc36) sha256 ba04267740eb..., chapter_13_orchestrator.py (087bc36) sha256 40e1fcb32680...
+# Evidence (fix worktree data/ll78_fix/, not for landing): runs/ll7_1.log 16/16 gates, 10/10 mutants.
+# R1 evidence (build worktree data/ll78_build/): runs/ll7_x20.results 1fccf65a... 20/20 runs.
+message: feat: LL-7 signed attribution by name, Chapter 13 tiers on the canonical input (Beta X-LL6 R1 Q3), positional rows refused (Finding 2(a)); default legacy unchanged; Beta X-LL7-LL8 R1 Q6 test fix; owner approved <date>
+925cd3e440c5c3b380f65edbd1e31ad522aa299df776413f2c1bb811cbb50dd6  per_survivor_attribution.py  ->  per_survivor_attribution.py  modify
+a2ff232c39bdd40d0fd9aea27357cea520664960662a30efdd28556ea1136461  chapter_13_orchestrator.py  ->  chapter_13_orchestrator.py  modify
+104e5b2a53b7090f8c5b28367a5a2d13cfd9a82a18152e525caf91843c1a4631  tests/test_ll7_signed_attribution.py  ->  tests/test_ll7_signed_attribution.py  new

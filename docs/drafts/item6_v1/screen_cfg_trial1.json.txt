@@ -1,0 +1,12 @@
+{
+  "schema": "tfm.step1_screen.v1",
+  "grader_path": "/home/michael/screen1_inputs/e2e_grader.py",
+  "grader_sha256": "3ab8ce2a5330fe36ae638e8bf2915e23bdce08bcefc0221eb47e21177fc8f341",
+  "pool_size": 20,
+  "selection_draws": 600,
+  "selection_gap": 1,
+  "selection_sessions": "all",
+  "selection_end_max": 3808,
+  "confirmation_blocks": [[3808, 4402]],
+  "mode": "development"
+}

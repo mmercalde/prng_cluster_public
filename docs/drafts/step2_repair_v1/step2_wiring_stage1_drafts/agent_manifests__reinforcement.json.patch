@@ -1,0 +1,30 @@
+--- a/agent_manifests/reinforcement.json
++++ b/agent_manifests/reinforcement.json
+@@ -119,6 +119,17 @@
+       "max": 20,
+       "default": 20,
+       "description": "[S100] K-fold CV splits. Sweet spot K=20 on 3080 Ti (0.60s/model). Runtime clamp pending S101."
++    },
++    "step2_config_mode": {
++      "type": "categorical",
++      "values": [
++        "off",
++        "pin"
++      ],
++      "default": "off",
++      "description": "Step 2 settings wiring, Stage 1: off (default) = today's behaviour; pin = refuse scored rows not all from the pinned Step 2 config; record the pin and the 4 NN settings (applied false) in data_context and the sidecar",
++      "optimized_by": "owner (O1, 2026-11-22); flips only when Stage 1 is landed and approved",
++      "effect": "off: Step 5 byte-identical to before. pin: fail closed on rows from another Step 2 config; NN settings recorded, not applied (Stage 1)"
+     }
+   },
+   "follow_up_agents": [
+@@ -180,7 +191,8 @@
+     "model_type": "catboost",
+     "persistent_workers": false,
+     "enable_vmap": true,
+-    "k_folds": 20
++    "k_folds": 20,
++    "step2_config_mode": "off"
+   },
+   "changelog": [
+     "v1.9.0: Renamed batch_size_nn->enable_vmap (bool). Clarifies it is a feature flag not a batch dimension."

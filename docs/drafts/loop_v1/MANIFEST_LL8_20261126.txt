@@ -1,0 +1,23 @@
+# MANIFEST · LL-8 (attribution-cycle script: required pin, G-Q4-SCALER + Step 6 evidence, runner entry point) · 2026-11-26 · R2 + fix2 (score-scaled A-NORM / Step 6 tolerance)
+# Format: scripts/owner_land.py --manifest (`message:` line; rows `<sha256>  <file in the inbox>  ->  <dest>  new|modify`;
+# `#` lines ignored). Sources are inbox paths with the repo's layout: copy each file from the fix worktree
+# ~/.local/state/api-agents/worktrees/20261126-171331-fix2-ll8-anorm into the inbox at the same relative path,
+# and this file into the inbox as MANIFEST.
+# Base: main 95fa8fa85a1d6c62eaf9323504550334caf741fe. Not committed. DEPENDS ON LL-7 landed first.
+# Hand-landed (scripts/owner_land.py:86-87): none. Governed (scripts/gate12_parity_gate.py:174): none.
+# Unit W (why_report_runner.py, agents/watcher_agent.py hook) is NOT in this manifest and NOT built
+# (agents/watcher_agent.py IS hand-landed, owner_land.py:86).
+# R2 (Beta X-LL7-LL8 R1): Q3 Step 6 evidence rule; Q5 result file distinct, exclusive, failures error/3; Q7 caller state
+# scoped and restored; Q6 harness fixes. Closing note draft: docs/drafts/loop_v1/X-LL7-LL8_R2_ALPHA_CLOSING_NOTE_DRAFT.md
+# lines: scripts/diagnostics/attribution_cycle.py 763, tests/test_ll8_attribution_cycle.py 1015
+# fix2 (2026-11-26): A-NORM and the Step 6 saved-scores check allow atol + rtol * max|reference score| (defaults 1e-5, 1e-5)
+# instead of a fixed 1e-5; lead's red 2026-11-26 16:48 (ll8_proof_fail_20261126.log) reproduced at 1.1444e-05, deterministic.
+# Source: ch14-learn blob f4a8adbd (file sha256 a30cc50f...) + plan §5.2 changes + R2 fixes.
+# Pinned dependency: scripts/diagnostics/e2e_miss_report.py sha256 ec7c7ad16b25362e1800258c7a3667e1f8150b73739e08b43b5522f028116d76 (unchanged on 95fa8fa).
+# READY: docs/drafts/loop_v1/READY_LL8_ATTRIBUTION_CYCLE_20261126.md
+# Evidence (not for landing): ~/tfm_worktrees/_proof/ll8_fix2_logs/ll8_fix2_x30.results 91c8ec91...: 20/20 runs in the fix2
+# worktree + 10/10 in a fresh clone at 95fa8fa (~/tfm_worktrees/_proof/ll8_fix2_clone), each 30/30 gates 23/23 mutants;
+# LL-7 16/16 gates 10/10 mutants once; code_at_chain_start.sha256 == code_at_chain_end.sha256.
+message: feat: LL-8 attribution-cycle script (observe-only): required checkpoint pin, G-Q4-SCALER with Step 6 evidence, runner entry point with exclusive result file and scoped caller state; Beta X-LL7-LL8 R1 Q3/Q5/Q6/Q7 fixed; A-NORM and Step 6 score checks scale with the score size; owner approved <date>
+678334bfbce63536f9314e5bc050a8503c5c6367400d4c02016a99185a12ecff  scripts/diagnostics/attribution_cycle.py  ->  scripts/diagnostics/attribution_cycle.py  new
+3d6ffd9122de03b4793dc0e6a9f0d58634658a312aa19f91885d9ba43a089fa6  tests/test_ll8_attribution_cycle.py  ->  tests/test_ll8_attribution_cycle.py  new

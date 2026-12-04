@@ -1,0 +1,32 @@
+--- a/agents/registry/parameter_registry.py
++++ b/agents/registry/parameter_registry.py
+@@ -428,6 +428,14 @@
+                 description="Run in distributed mode",
+                 default=True
+             ),
++            ParameterSpec(
++                name="step2_config_mode",
++                cli_flag="--step2-config-mode",
++                param_type=ParamType.CHOICE,
++                description="Step 2 settings wiring, Stage 1: off (default) = today's behaviour; pin = refuse a Step 2 config not pinned to this run's survivor NPZ, deliver the 7 scorer settings to every job (recorded per row, applied false), check every scored row after aggregation",
++                choices=["off", "pin"],
++                default="off"
++            ),
+         ]
+     ),
+     
+@@ -538,6 +546,14 @@
+                 description="Run in distributed mode across cluster",
+                 default=True
+             ),
++            ParameterSpec(
++                name="step2_config_mode",
++                cli_flag="--step2-config-mode",
++                param_type=ParamType.CHOICE,
++                description="Step 2 settings wiring, Stage 1: off (default) = today's behaviour; pin = refuse scored rows not all from the pinned Step 2 config; record the pin and the 4 NN settings (applied false) in data_context and the sidecar",
++                choices=["off", "pin"],
++                default="off"
++            ),
+         ]
+     ),
+     
