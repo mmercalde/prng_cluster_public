@@ -595,6 +595,8 @@ class SelfplayOrchestrator:
         self.episodes_completed = 0
         self.best_fitness = -float('inf')
         self.best_episode: Optional[EpisodeResult] = None
+        # CD-17: trend-record writes that failed this run (each one printed when it happens)
+        self.trend_record_failures = 0
         # H6: the result of the episode now being published (set once training returned)
         self._episode_in_flight: Optional[EpisodeResult] = None
         
@@ -1404,16 +1406,27 @@ class SelfplayOrchestrator:
             print(f"      [DIAG] Training quality DEGRADING: "
                   f"best_round_ratios={[f'{r:.2f}' for r in ratios]}")
             if self.telemetry:
+                # CD-17 (2026-12-04): record_event exists (modules/learning_telemetry.py).
+                # Observe-only: the return below does not depend on the write. A failed write
+                # prints one line naming the file and the error, is counted, and the run goes on.
                 try:
                     self.telemetry.record_event(
                         event_type='training_quality_degrading',
                         details={
                             'recent_ratios': ratios,
                             'recent_severities': [d.get('severity', 'absent') for d in recent],
+                            'recent_episodes': [d.get('episode') for d in recent],
+                            'run_storage_id': getattr(self, 'run_storage_id', None),
                         },
                     )
-                except Exception:
-                    pass
+                except Exception as e:
+                    self.trend_record_failures = getattr(self, 'trend_record_failures', 0) + 1
+                    log_path = getattr(self.telemetry, 'health_log_path', '<unknown telemetry log>')
+                    print(f"      [DIAG] ERROR: trend record write failed, record missing or partly "
+                          f"written, in {log_path}: "
+                          f"{type(e).__name__}: {e} "
+                          f"(trend write failures this run: {self.trend_record_failures})",
+                          file=sys.stderr, flush=True)
             return 'DEGRADING'
         
         severities = [d.get('severity', 'ok') for d in recent]
@@ -1759,7 +1772,9 @@ class SelfplayOrchestrator:
         
         candidates = [r for r in results if r.is_candidate]
         print(f"   Candidates emitted: {len(candidates)}")
-        
+        if getattr(self, 'trend_record_failures', 0):
+            print(f"   Trend record writes failed (CD-17): {self.trend_record_failures}")
+
         # Phase 9B.2: Policy conditioning summary
         if self.config.policy_conditioned:
             print(f"\n   Policy Conditioning:")

@@ -494,7 +494,38 @@ class LearningTelemetry:
             })
             
             self._update_snapshot()
-    
+
+    # CD-17 (2026-12-04): record types that record_event must not write, so an event line can
+    # never be read as one of these (they drive counters, has_logged and the snapshot).
+    RESERVED_RECORD_TYPES = ("inner_episode", "policy_emission", "promotion")
+
+    def record_event(self, event_type: str, details: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        """
+        Record a named observation (CD-17; Ch14 Section 9.2 trend check).
+
+        AUTHORITY: Selfplay (via orchestrator process only). OBSERVE-ONLY: one JSONL line of
+        type `event_type` is appended to the health log through _append_to_log (same envelope:
+        schema_version, type, run_id, host, pid, data). No counter, buffer or snapshot changes,
+        and nothing reads the line to act.
+
+        selfplay_orchestrator._check_episode_training_trend has called this method since S83;
+        before CD-17 it did not exist and the AttributeError was discarded.
+
+        Raises ValueError on a bad event_type, and lets a write error (OSError) propagate so the
+        caller can report it.
+        """
+        if not isinstance(event_type, str) or not event_type:
+            raise ValueError("record_event: event_type must be a non-empty string")
+        if event_type in self.RESERVED_RECORD_TYPES:
+            raise ValueError(f"record_event: event_type {event_type!r} is a reserved record type")
+        data = {
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "details": dict(details or {}),
+        }
+        with self._lock:
+            self._append_to_log(event_type, data)
+        return data
+
     # =========================================================================
     # READ METHODS (Chapter 13 / WATCHER)
     # =========================================================================
@@ -646,18 +677,25 @@ class LearningTelemetry:
         # 'finished' after it. An interruption in between leaves 'started'; has_logged then reads
         # the log itself. An ordinary failure unmarks it, because then nothing was written.
         key = (record_type, data.get('policy_id')) if data.get('policy_id') else None
-        lead = ''
         if key is not None:
             prior = self._logged_events.get(key)
             if prior is not None and prior[0] == 'started':
-                # H7: a rewrite after an interrupted write: start from the earlier offset, and
-                # close a partial line that write may have left, so this line stands alone.
+                # H7: a rewrite after an interrupted write: start from the earlier offset (the
+                # partial line that write may have left is closed by lead below).
                 offset = prior[1]
-                if not self._log_ends_with_newline():
-                    lead = '\n'
             else:
                 offset = self._log_size()
             self._logged_events[key] = ['started', offset]
+        # CD-17 fix pass 1 (attack s90bx #1): before any append, close a partial line an earlier
+        # write may have left (cut short by a full disk or a size limit), so this record starts
+        # on its own line and the fragment stays one bad line that readers skip. On a healthy log
+        # (absent, empty or newline-ended) lead is '' and the bytes written are as before. A log
+        # that cannot be read here is left to the open() below to report. The check comes after
+        # the H7 'started' mark, so an interruption here is handled as one inside the write.
+        try:
+            lead = '' if self._log_ends_with_newline() else '\n'
+        except OSError:
+            lead = ''
         try:
             with open(self.health_log_path, 'a') as f:
                 f.write(lead + json.dumps(record) + '\n')

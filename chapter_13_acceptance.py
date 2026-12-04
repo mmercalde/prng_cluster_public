@@ -66,6 +66,24 @@ SELFPLAY_MIN_VAL_R2 = 0.80
 SELFPLAY_MAX_TRAIN_VAL_GAP = 5.0
 SELFPLAY_MIN_SURVIVOR_COUNT = 1000
 
+# LL-13 lineage (ported from origin/selfplay-nn 1338194, rebuilt on main 2026-12-04).
+# The selfplay candidate may carry the lineage the orchestrator writes
+# (selfplay_orchestrator.PolicyCandidate: transforms, parent_policy_id, fingerprint,
+# fitness_delta). All four are optional.
+#   promote_lineage  'drop' (default, the old behaviour: the fields are ignored whatever
+#                    they hold, no lineage check runs, the active policy file gets none
+#                    of them) | 'keep' (they go through; malformed, non-finite or
+#                    inconsistent lineage is refused by name).
+# Read from the argument, else watcher_policies.json "selfplay" -> "promote_lineage",
+# else PROMOTE_LINEAGE_DEFAULT. Owner 2026-11-23: 'keep' becomes the default only when
+# this piece is landed AND with his yes at that time (OWNER_RULING_defaults_20261123.txt).
+# Lineage is record-only: no counted path reads it (the only reader of the active file is
+# the selfplay policy loader, policy_conditioned_episode.load_active_policy).
+PROMOTE_LINEAGE_MODES = ("drop", "keep")
+PROMOTE_LINEAGE_DEFAULT = "drop"
+LINEAGE_FIELDS = ("transforms", "parent_policy_id", "fingerprint", "fitness_delta")
+LINEAGE_TRANSFORM_SECTIONS = ("filter", "weight", "mask", "window")
+
 
 # Frozen parameters - these CANNOT be modified by LLM proposals
 # Steps 1, 2, 4 are considered stable and should not be auto-modified
@@ -235,10 +253,17 @@ class SelfplayCandidate:
     episode_id: str
     survivors_source: str
     status: str
-    
+    # LL-13 lineage, optional (an old candidate has none). Kept as read, not coerced:
+    # Chapter13AcceptanceEngine.lineage_violations judges them.
+    transforms: Any = None
+    parent_policy_id: Any = None
+    fingerprint: Any = None
+    fitness_delta: Any = None
+
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> 'SelfplayCandidate':
         """Create from dictionary."""
+        lineage = {k: data[k] for k in LINEAGE_FIELDS if k in data}
         return cls(
             schema_version=data.get("schema_version", "unknown"),
             policy_id=data.get("policy_id", "unknown"),
@@ -251,7 +276,8 @@ class SelfplayCandidate:
             parameters=data.get("parameters", {}),
             episode_id=data.get("episode_id", ""),
             survivors_source=data.get("survivors_source", ""),
-            status=data.get("status", "unknown")
+            status=data.get("status", "unknown"),
+            **lineage
         )
     
     @classmethod
@@ -263,8 +289,13 @@ class SelfplayCandidate:
         return cls.from_dict(data)
     
     def to_dict(self) -> Dict[str, Any]:
-        """Convert to dictionary."""
-        return asdict(self)
+        """Convert to dictionary. LL-13: a lineage field that is None is left out, so a
+        candidate without lineage gives the same dict as before."""
+        d = asdict(self)
+        for k in LINEAGE_FIELDS:
+            if d.get(k) is None:
+                d.pop(k, None)
+        return d
 
 
 @dataclass
@@ -712,19 +743,141 @@ class Chapter13AcceptanceEngine:
     # =========================================================================
     # Phase 9A: Selfplay Candidate Validation
     # =========================================================================
-    
+
+    def resolve_promote_lineage(self, promote_lineage: Optional[str] = None) -> str:
+        """LL-13 setting: argument, else the engine's policies file
+        (self.policies["selfplay"]["promote_lineage"]), else 'drop'.
+        The one place the mode is read: validate_selfplay_candidate and promote_candidate
+        both call this, so a candidate is never validated under one mode and promoted under
+        another. The `policies` argument of validate_selfplay_candidate sets thresholds only.
+        """
+        if promote_lineage is None:
+            sp = self.policies.get("selfplay", {}) or {}
+            promote_lineage = sp.get("promote_lineage", PROMOTE_LINEAGE_DEFAULT)
+        if promote_lineage not in PROMOTE_LINEAGE_MODES:
+            raise ValueError(f"promote_lineage must be one of {PROMOTE_LINEAGE_MODES}, "
+                             f"got {promote_lineage!r}")
+        return promote_lineage
+
+    @staticmethod
+    def lineage_violations(candidate: SelfplayCandidate, promote_lineage: str) -> List[str]:
+        """LL-13: what is wrong with the candidate's lineage fields. Empty when they are absent.
+
+        'drop' (default): no lineage check runs and the result is always empty. The fields
+        are ignored exactly as before LL-13 (whatever their type, size or value), so a
+        drop-mode validation and promotion behave as the pre-LL-13 file did.
+        'keep' (the fields are carried into the active policy file): every present field is
+        judged and any problem is a 'lineage: ...' violation, never an exception.
+          transforms        dict; each of filter/weight/mask/window present is a dict;
+                            no other section; no NaN or infinity anywhere inside; passes
+                            policy_transform.validate_policy_schema and can be fingerprinted
+          parent_policy_id  str or null
+          fingerprint       16 lowercase hex characters or null; if declared, equal to the
+                            fingerprint of the declared transforms
+          fitness_delta     finite number in float range (not bool) or null
+        """
+        if promote_lineage != "keep":
+            return []
+        import math
+
+        def show(x):
+            try:
+                s = repr(x)
+            except Exception as e:   # e.g. an int past the str-digits limit
+                s = f"<{type(x).__name__}, unprintable: {type(e).__name__}>"
+            return s if len(s) <= 80 else s[:77] + "..."
+
+        v = []
+        t = candidate.transforms
+        tf_ok = True
+        if t is not None:
+            if not isinstance(t, dict):
+                v.append(f"lineage: transforms must be an object, got {type(t).__name__}")
+                tf_ok = False
+            else:
+                for sec in LINEAGE_TRANSFORM_SECTIONS:
+                    if sec in t and not isinstance(t[sec], dict):
+                        v.append(f"lineage: transforms.{sec} must be an object, "
+                                 f"got {type(t[sec]).__name__}")
+                        tf_ok = False
+                bad_num, stack = [], [("transforms", t)]
+                while stack:
+                    path, o = stack.pop()
+                    if isinstance(o, float) and not math.isfinite(o):
+                        bad_num.append(path)
+                    elif isinstance(o, dict):
+                        stack.extend((f"{path}.{k}", x) for k, x in o.items())
+                    elif isinstance(o, list):
+                        stack.extend((f"{path}[{i}]", x) for i, x in enumerate(o))
+                if bad_num:
+                    v.append(f"lineage: transforms hold NaN or infinity at {sorted(bad_num)}")
+                    tf_ok = False
+        p = candidate.parent_policy_id
+        if p is not None and not isinstance(p, str):
+            v.append(f"lineage: parent_policy_id must be a string or null, got {type(p).__name__}")
+        f = candidate.fingerprint
+        fp_ok = f is None or (isinstance(f, str) and len(f) == 16
+                              and all(ch in "0123456789abcdef" for ch in f))
+        if not fp_ok:
+            v.append(f"lineage: fingerprint must be 16 lowercase hex characters or null, got {show(f)}")
+        d = candidate.fitness_delta
+        if d is not None:
+            try:
+                d_ok = (not isinstance(d, bool) and isinstance(d, (int, float))
+                        and math.isfinite(d))
+            except OverflowError:   # an int too large for a float
+                d_ok = False
+            if not d_ok:
+                v.append(f"lineage: fitness_delta must be a finite number in float range "
+                         f"or null, got {show(d)}")
+        if not tf_ok:
+            return v
+        from policy_transform import compute_policy_fingerprint, validate_policy_schema
+        tr = t or {}
+        extra = sorted(k for k in tr if k not in LINEAGE_TRANSFORM_SECTIONS)
+        if extra:
+            v.append(f"lineage: transforms names unknown section(s) {extra}; "
+                     f"allowed {list(LINEAGE_TRANSFORM_SECTIONS)}")
+        try:
+            ok, errs = validate_policy_schema({"transforms": tr})
+        except Exception as e:   # a wrongly typed field the schema check does not expect
+            ok, errs = False, [f"schema check raised {type(e).__name__}: {e}"]
+        if not ok:
+            v.extend(f"lineage: transforms invalid: {e}" for e in errs)
+        # Always fingerprinted under keep (promotion recomputes it), so a transforms
+        # value that cannot be fingerprinted is refused here, before any ACCEPT is logged.
+        try:
+            got = compute_policy_fingerprint({"transforms": tr})
+        except Exception as e:
+            got = None
+            v.append(f"lineage: transforms invalid: cannot be fingerprinted "
+                     f"({type(e).__name__}: {e})")
+        if got is not None and f is not None and fp_ok and got != f:
+            v.append(f"lineage: fingerprint mismatch: candidate says {f}, "
+                     f"its transforms hash to {got}")
+        return v
+
     def validate_selfplay_candidate(
-        self, 
+        self,
         candidate: SelfplayCandidate,
-        policies: Optional[Dict[str, Any]] = None
+        policies: Optional[Dict[str, Any]] = None,
+        *,
+        promote_lineage: Optional[str] = None,
     ) -> SelfplayCandidateDecision:
         """
         Validate a selfplay policy candidate.
-        
+
         Phase 9A: Chapter 13 decides whether to promote a candidate
         to active policy based on deterministic criteria.
+
+        LL-13: under 'keep', lineage fields that are present are checked after checks
+        1-6 (lineage_violations); absent fields add nothing. Under 'drop' (default) no
+        lineage check runs, so every candidate gets the same decision as before.
+        The mode comes from resolve_promote_lineage (argument, else the engine's
+        policies file); the `policies` argument sets thresholds only.
         """
         policies = policies or self.policies
+        promote_lineage = self.resolve_promote_lineage(promote_lineage)
         violations = []
         warnings = []
         
@@ -762,7 +915,10 @@ class Chapter13AcceptanceEngine:
         min_survivors = selfplay_policies.get("min_survivor_count", SELFPLAY_MIN_SURVIVOR_COUNT)
         if survivor_count < min_survivors:
             violations.append(f"survivor_count {survivor_count} below threshold {min_survivors}")
-        
+
+        # 7. LL-13 lineage (only present fields are judged; see lineage_violations)
+        violations.extend(self.lineage_violations(candidate, promote_lineage))
+
         # --- WARNINGS (non-blocking) ---
         
         # High fold_std suggests instability
@@ -818,15 +974,29 @@ class Chapter13AcceptanceEngine:
     def promote_candidate(
         self, 
         candidate: SelfplayCandidate,
-        output_path: str = SELFPLAY_ACTIVE_FILE
+        output_path: str = SELFPLAY_ACTIVE_FILE,
+        *,
+        promote_lineage: Optional[str] = None,
     ) -> bool:
         """
         Promote a validated candidate to active policy.
-        
+
         AUTHORITY: Only Chapter 13 can call this. Selfplay cannot.
+
+        LL-13: promote_lineage 'drop' (default) writes the same dict as before.
+        'keep' adds transforms, parent_policy_id, fingerprint (recomputed from the
+        transforms), fitness_delta and promote_lineage. Under 'keep', a candidate whose
+        lineage fields are malformed or inconsistent is refused: returns False, logs the
+        reasons, writes nothing. Under 'drop' no lineage check runs. A candidate without lineage still
+        promotes under 'keep', with transforms {}.
         """
+        promote_lineage = self.resolve_promote_lineage(promote_lineage)
         logger.info(f"Promoting candidate {candidate.policy_id} to active policy")
-        
+        bad = self.lineage_violations(candidate, promote_lineage)
+        if bad:
+            logger.error(f"Promotion refused for {candidate.policy_id}: {bad}")
+            return False
+
         active_policy = {
             "schema_version": candidate.schema_version,
             "policy_id": candidate.policy_id,
@@ -843,7 +1013,17 @@ class Chapter13AcceptanceEngine:
             "status": "active",
             "original_created_at": candidate.created_at
         }
-        
+        if promote_lineage == "keep":
+            from policy_transform import compute_policy_fingerprint
+            transforms = candidate.transforms or {}
+            active_policy.update({
+                "transforms": transforms,
+                "parent_policy_id": candidate.parent_policy_id,
+                "fingerprint": compute_policy_fingerprint({"transforms": transforms}),
+                "fitness_delta": candidate.fitness_delta,
+                "promote_lineage": "keep",
+            })
+
         try:
             with open(output_path, 'w') as f:
                 json.dump(active_policy, f, indent=2)
@@ -956,6 +1136,10 @@ Examples:
                        help="Number of decisions to show (for --history)")
     parser.add_argument("--json", action="store_true",
                        help="Output as JSON")
+    # LL-13 (2026-12-04). Unset = watcher_policies.json selfplay.promote_lineage, else 'drop'.
+    parser.add_argument("--promote-lineage", choices=list(PROMOTE_LINEAGE_MODES), default=None,
+                       help="Carry transforms/parent/fingerprint/fitness_delta on promotion "
+                            f"(default {PROMOTE_LINEAGE_DEFAULT})")
     
     args = parser.parse_args()
     
@@ -966,7 +1150,8 @@ Examples:
 
         if args.validate_selfplay:
             candidate = SelfplayCandidate.from_file(args.validate_selfplay)
-            decision = engine.validate_selfplay_candidate(candidate)
+            decision = engine.validate_selfplay_candidate(
+                candidate, promote_lineage=args.promote_lineage)
             
             if args.json:
                 print(json.dumps(decision.to_dict(), indent=2))
@@ -996,15 +1181,20 @@ Examples:
         
         if args.promote:
             candidate = SelfplayCandidate.from_file(args.promote)
-            decision = engine.validate_selfplay_candidate(candidate)
+            decision = engine.validate_selfplay_candidate(
+                candidate, promote_lineage=args.promote_lineage)
             
             if decision.result != ValidationResult.ACCEPT:
                 print(f"\n❌ Cannot promote: candidate failed validation")
                 print(f"   Result: {decision.result.value}")
                 print(f"   Reason: {decision.reason}")
+                # LL-13: name a lineage refusal (other violations print as before: not at all)
+                for v in decision.violations:
+                    if v.startswith("lineage: "):
+                        print(f"      - {v}")
                 return 1
             
-            success = engine.promote_candidate(candidate)
+            success = engine.promote_candidate(candidate, promote_lineage=args.promote_lineage)
             
             if success:
                 print(f"\n{'='*60}")
