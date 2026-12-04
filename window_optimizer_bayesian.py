@@ -176,6 +176,7 @@ def create_incremental_save_callback(
     total_trials: int = 50,
     trial_history_context: dict = None,  # [S140b]
     survivor_accumulator: dict = None,   # [S149] per-trial NPZ checkpoint
+    sampler_record: dict = None,         # [STEP1 SAMPLER] fix pass 2, Beta R1 Q3
 ):
     """
     Optuna callback that saves best-so-far results after each trial.
@@ -215,6 +216,10 @@ def create_incremental_save_callback(
                 "forward_threshold": best_params.get("forward_threshold"),
                 "reverse_threshold": best_params.get("reverse_threshold"),
             }
+            # [STEP1 SAMPLER] fix pass 2 (Beta R1 Q3): under the random control every
+            # provisional write carries the verified sampler record; None (default) adds nothing
+            if sampler_record is not None:
+                best_config["step1_sampler"] = sampler_record
             
             # Atomic write
             temp_path = _patch_Path(output_config_path).with_suffix(".tmp")
@@ -305,6 +310,8 @@ def create_incremental_save_callback(
                     print(f"[SAVE] Trial {trial.number}: {len(survivors)} survivors saved")
         else:
             progress["note"] = "No successful trials yet"
+            if sampler_record is not None:      # [STEP1 SAMPLER] fix pass 2, Beta R1 Q3
+                progress["step1_sampler"] = sampler_record
             temp_path = _patch_Path(output_config_path).with_suffix(".tmp")
             with open(temp_path, "w") as f:
                 _patch_json.dump(progress, f, indent=2)
@@ -342,22 +349,65 @@ def create_incremental_save_callback(
     return save_best_so_far
 
 
-def finalize_incremental_output(study, output_config_path: str = "optimal_window_config.json"):
-    """Mark output as complete after study.optimize() finishes."""
+def finalize_incremental_output(study, output_config_path: str = "optimal_window_config.json",
+                                expected_sampler_record: dict = None):
+    """Mark output as complete after study.optimize() finishes.
+
+    [STEP1 SAMPLER] fix pass 2 (Beta R1 Q3), fix pass 3 (attack s92x #9): with
+    expected_sampler_record (the random control, called by run_bayesian_optimization (hop 2) only
+    after the validated final config was written) the file is marked complete only if it carries
+    exactly that record; otherwise Step1SamplerError and the file is left as it was (not
+    complete). None (every default call) behaves as before."""
     config_path = _patch_Path(output_config_path)
     if not config_path.exists():
         return
     
     with open(config_path, "r") as f:
         config = _patch_json.load(f)
+    if expected_sampler_record is not None:
+        from utils.step1_sampler import check_provisional_file as _s1s_check_prov
+        _s1s_check_prov(config, expected_sampler_record, output_config_path)
     
     config["status"] = "complete"
     config["completed_at"] = _patch_datetime.now().isoformat()
     
-    with open(config_path, "w") as f:
-        _patch_json.dump(config, f, indent=2)
+    if expected_sampler_record is None:
+        with open(config_path, "w") as f:
+            _patch_json.dump(config, f, indent=2)
+    else:
+        # [STEP1 SAMPLER] fix pass 5 (Beta X-RANDOM-SCREEN R2 Finding 1): the random control
+        # marks the provisional file complete by an atomic replace: a temp file in the same
+        # folder, fsync, os.replace. A failed write leaves the earlier valid in_progress file
+        # and no temp file. The default branch above is unchanged.
+        _s1s_atomic_json(config_path, config)
     
     print(f"[SAVE] Finalized {output_config_path} (status=complete)")
+
+
+def _s1s_atomic_json(config_path, config):
+    """Write `config` as JSON to `config_path` atomically (temp file in the same folder, fsync,
+    os.replace), keeping the existing file's permission bits. On any failure the temp file is
+    removed and the original file is untouched. Used only by the random control's finalize."""
+    import tempfile as _tf
+    import stat as _st
+    _dir = str(config_path.parent) or "."
+    fd, tmp = _tf.mkstemp(prefix=config_path.name + ".", suffix=".s1s.tmp", dir=_dir)
+    try:
+        with _storage_os.fdopen(fd, "w") as f:
+            _patch_json.dump(config, f, indent=2)
+            f.flush()
+            _storage_os.fsync(f.fileno())
+        try:
+            _storage_os.chmod(tmp, _st.S_IMODE(_storage_os.stat(config_path).st_mode))
+        except FileNotFoundError:
+            pass
+        _storage_os.replace(tmp, config_path)
+    except BaseException:
+        try:
+            _storage_os.unlink(tmp)
+        except OSError:
+            pass
+        raise
 
 
 # ============================================================================
@@ -489,6 +539,10 @@ class OptunaBayesianSearch:
             Dictionary with best config, all results, the Optuna study summary
             and the sampler record.
         """
+        # [STEP1 SAMPLER] the label must describe the sampler object; refused here, before
+        # any storage lookup or study creation. A correct label (every existing caller) passes.
+        from utils.step1_sampler import check_sampler_label as _s1s_check_label
+        _s1s_check_label(sampler, sampler_metadata)
         _strategy_label = sampler_metadata.get('strategy', 'optuna')
         print(f"\n{'='*80}")
         print(f"🎯 OPTUNA WINDOW OPTIMIZATION")
@@ -719,6 +773,8 @@ bounds.max_skip_max)
         _fresh_storage_path = f"sqlite:///{_OPTUNA_STORAGE_BASE}/optuna_studies/{_fresh_study_name}.db"
 
         if resume_study:
+            from utils.step1_sampler import (resume_identity_conflict as _s1s_resume_conflict,
+                                             Step1SamplerError as _S1SamResumeErr)
             # specific study_name takes priority over auto-select
             if study_name:
                 _candidate_dbs = [f"optuna_studies/{study_name}.db"]
@@ -741,6 +797,20 @@ bounds.max_skip_max)
                         study_name=_candidate_name,
                         storage=_candidate_storage
                     )
+                    # [STEP1 SAMPLER] fix pass 2 (Beta R1 Q1), fix pass 3 (attack s92x #2): a
+                    # study carrying a sampler identity (a random screen study) is never resumed,
+                    # by any sampler or seed. Named: refused before any trial. Automatic
+                    # selection: skipped. A study with no identity resumes under the default
+                    # label exactly as before (utils/step1_sampler.resume_identity_conflict).
+                    _s1s_conflict = _s1s_resume_conflict(_candidate_study.user_attrs,
+                                                         sampler_metadata)
+                    if _s1s_conflict and study_name:
+                        raise _S1SamResumeErr(
+                            f"resume of study {_candidate_name!r} refused before any trial: "
+                            f"{_s1s_conflict}. Nothing was appended")
+                    if _s1s_conflict:
+                        print(f"   📊 Study {_candidate_name}: random screen study (never resumed) — skipping")
+                        continue
                     # [SKIP-DELIVERY SWITCH] AUTOMATIC selection never picks a switched-on
                     # study (its user attribute is set on its first trial). A switched run
                     # cannot reach automatic selection at all (it is refused in the Step 1
@@ -766,6 +836,8 @@ bounds.max_skip_max)
                         break
                     else:
                         print(f"   📊 Study {_candidate_name}: {_candidate_completed} trials — skipping")
+                except _S1SamResumeErr:
+                    raise
                 except Exception as _e:
                     print(f"   ⚠️  Could not load {_candidate_name} ({_e})")
             if not _resume_found:
@@ -815,6 +887,14 @@ bounds.max_skip_max)
             load_if_exists=_resume
         )
         print(f"   📊 Optuna study: optuna_studies/{study_name}.db")
+        # [STEP1 SAMPLER] fix pass 2 (Beta R1 Q1): a fresh study under the random control
+        # records its sampler identity (label, class, seed) before its first trial and before
+        # any warm-start enqueue. The default label records nothing.
+        from utils.step1_sampler import (record_study_identity as _s1s_record_identity,
+                                         provisional_record_for as _s1s_provisional)
+        if not _resume:
+            _s1s_record_identity(study, sampler_metadata)
+        _s1s_prov_record = _s1s_provisional(sampler_metadata)
 
         # The wall above is checked against the DISCOVERY bookkeeping; this one
         # is checked against the OBJECT that was actually constructed, so a
@@ -880,6 +960,8 @@ bounds.max_skip_max)
             total_trials=max_iterations,
             trial_history_context=_th_context,
             survivor_accumulator=_survivor_acc,  # [S149]
+            # [STEP1 SAMPLER] fix pass 2 (Beta R1 Q3): passed ONLY under the random control
+            **({'sampler_record': _s1s_prov_record} if _s1s_prov_record is not None else {}),
         )
         # S115 R1: prune telemetry callback
         def _prune_telemetry(study, trial):
@@ -899,7 +981,15 @@ bounds.max_skip_max)
             print(f"\nPRUNING SUMMARY\n  Total: {_nt}  Pruned: {_np} ({_np/_nt*100:.1f}%)  Complete: {_nc}")
         
         # Finalize output (mark status=complete)
-        finalize_incremental_output(study, "optimal_window_config.json")
+        if _s1s_prov_record is None:
+            finalize_incremental_output(study, "optimal_window_config.json")
+        else:
+            # [STEP1 SAMPLER] fix pass 2 (Beta R1 Q3), fix pass 3 (attack s92x #9): under the
+            # random control the file stays in_progress here; run_bayesian_optimization (hop 2)
+            # marks it complete only after the validated final config is written
+            # (finalize_incremental_output, expected_sampler_record)
+            print("[SAVE] optimal_window_config.json left in_progress until the final config "
+                  "is written")
         
         # Print summary
         print(f"\n{'='*80}")

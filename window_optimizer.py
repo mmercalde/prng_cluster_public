@@ -874,6 +874,8 @@ def run_bayesian_optimization(
     step1_objective: str = 'bidirectional_count',  # [STEP1 CHEAP SCREEN] hop 2 of 3
     screen_config: Optional[str] = None,           # [STEP1 CHEAP SCREEN] hop 2 of 3
     rule_a_cap: str = 'on',                        # [ITEM 6 LANE C] Step 0 switch b, hop 2 of 3
+    step1_sampler: str = 'optuna_bayesian',        # [STEP1 SAMPLER] hop 2 of 3
+    step1_sampler_seed: Optional[int] = None,      # [STEP1 SAMPLER] hop 2 of 3
 ) -> Dict[str, Any]:
     """
     Run Bayesian optimization to find optimal window parameters
@@ -950,6 +952,18 @@ def run_bayesian_optimization(
     # [ITEM 6 LANE C, Step 0 switch b] the setting's one validator, same placement and rule
     from utils.rule_a_cap import validate_rule_a_cap as _vrac
     _vrac(rule_a_cap, where="run_bayesian_optimization")
+    # [STEP1 SAMPLER] the setting's one validator and refusals, same placement and rule
+    from utils.step1_sampler import (validate_step1_sampler as _v1s,
+                                     step1_sampler_refusals as _v1s_why,
+                                     sampler_run_record as _s1s_run_record,
+                                     Step1SamplerError as _S1SamErr)
+    _v1s(step1_sampler, step1_sampler_seed, where="run_bayesian_optimization")
+    _s1s_why = _v1s_why(step1_sampler, step1_objective=step1_objective,
+                        strategy_name=strategy_name, resume_study=resume_study,
+                        step1_search_id=step1_search_id)
+    if _s1s_why:
+        raise _S1SamErr(f"step1_sampler={step1_sampler!r} refused before any study or "
+                        f"dispatch: " + "; ".join(_s1s_why))
 
     # [MINER SEED-START R4/R5] G-MINER-START is replaced: the RANGE-MINER route now
     # carries seed_start and is not refused; PWC and ZMQ, which partition from 0, are
@@ -1127,6 +1141,9 @@ def run_bayesian_optimization(
         # [ITEM 6 LANE C, Step 0 switch b] HOP 2 OF 3, passed ONLY when off, so a default
         # run's call is the same call as before
         **({'rule_a_cap': 'off'} if rule_a_cap == 'off' else {}),
+        # [STEP1 SAMPLER] HOP 2 OF 3, passed ONLY when not the default
+        **({'step1_sampler': step1_sampler, 'step1_sampler_seed': step1_sampler_seed}
+           if step1_sampler != 'optuna_bayesian' else {}),
     )
 
     # [S140] SEED COVERAGE WRITE-BACK — log this run's range to exhaustive_progress
@@ -1193,6 +1210,12 @@ def run_bayesian_optimization(
     if rule_a_cap == 'off':
         optimal_config['rule_a_cap'] = results.get('rule_a_cap') or {
             'setting': 'off', 'switch': '--rule-a-cap off'}
+    # [STEP1 SAMPLER] recorded only when not the default; a default run's file is unchanged.
+    # The record is the study body's own sampler metadata (class, module, seed, label).
+    # A missing or mismatched record is refused; no fallback label is written (fix s90df #5).
+    if step1_sampler != 'optuna_bayesian':
+        optimal_config['step1_sampler'] = _s1s_run_record(results, step1_sampler,
+                                                          step1_sampler_seed)
 
     # === MERGE INCREMENTAL OUTPUT FIELDS (Patch 2026-01-18) ===
     # Preserve fields from incremental saves (crash recovery data)
@@ -1322,6 +1345,21 @@ def run_bayesian_optimization(
         json.dump(optimal_config, f, indent=2)
 
     print(f"\n✅ Optimal configuration saved to: {output_config}")
+    if step1_sampler != 'optuna_bayesian':
+        # [STEP1 SAMPLER] fix pass 3 (attack s92x #9): under the random control the study body and
+        # optimize_window (hop 3) leave optimal_window_config.json in_progress with its verified
+        # record. It is marked complete only now, after the validated final config was written
+        # above, and only if it carries exactly the record that config carries. A default run
+        # never reaches this line (the study body finalized it, as before).
+        # Fix pass 5 (Beta X-RANDOM-SCREEN R2 Finding 1): when --output IS the standard path,
+        # the write above already published the complete config with this record (status
+        # complete from the merge above), so it is published once and not reopened here.
+        # With an alternate --output, the provisional standard-path file is marked complete by
+        # an atomic replace (finalize_incremental_output), so a failed write leaves it as it was.
+        if os.path.realpath(output_config) != os.path.realpath("optimal_window_config.json"):
+            from window_optimizer_bayesian import finalize_incremental_output as _s1s_fin
+            _s1s_fin(None, "optimal_window_config.json",
+                     expected_sampler_record=optimal_config['step1_sampler'])
 
     # [S121] Feed winning window back as a confirmed_windows entry.
     # Builds a regime→window lookup table over multiple runs.
@@ -1884,6 +1922,22 @@ def main():
                         help='[STEP1 CHEAP SCREEN] JSON of screen settings (schema '
                              'tfm.step1_screen.v1; grader_path and grader_sha256 required; other '
                              'keys default as utils/step1_screen.py SCREEN_DEFAULTS)')
+    # [STEP1 SAMPLER] named --optuna-sampler, not --step1-sampler: a --step1-s... name would
+    # make the accepted abbreviation --step1-s (of --step1-search-id) ambiguous (fix s90df #11;
+    # gate G-ABBREV). dest keeps the internal name step1_sampler.
+    parser.add_argument('--optuna-sampler', dest='step1_sampler', default='optuna_bayesian',
+                        choices=['optuna_bayesian', 'optuna_random_control'],
+                        help='[STEP1 SAMPLER] the Optuna sampler of the --strategy bayesian '
+                             'study route. Default optuna_bayesian (TPE, today). '
+                             'optuna_random_control: uniform RandomSampler over the same '
+                             'declared bounds; screen runs only (a screen --step1-objective), '
+                             'needs --optuna-sampler-seed; refused with --resume-study and '
+                             '--step1-search-id. Utils: utils/step1_sampler.py')
+    parser.add_argument('--optuna-sampler-seed', dest='step1_sampler_seed', type=int,
+                        default=None,
+                        help='[STEP1 SAMPLER] the RandomSampler seed (0..2**32-1), recorded as '
+                             'sampler_seed; read only with --optuna-sampler '
+                             'optuna_random_control')
     parser.add_argument('--miner-stripe-size', type=int, default=67_108_864,
                         help='[S172 §6.2] Seeds per stripe per GPU (default 64M)')
     parser.add_argument('--miner-substripes', type=int, default=8,
@@ -2083,6 +2137,26 @@ def main():
     elif getattr(args, 'screen_config', None):
         parser.error("--screen-config is read only with a screen --step1-objective "
                      "(refused rather than ignored)")
+    if (getattr(args, 'step1_sampler', 'optuna_bayesian') != 'optuna_bayesian'
+            or getattr(args, 'step1_sampler_seed', None) is not None):
+        # [STEP1 SAMPLER] refused before fleet or dataset verification; the Brief II and
+        # screen edges above have already run for the same argv
+        from utils.step1_sampler import (validate_step1_sampler as _v1s,
+                                         step1_sampler_refusals as _v1s_why,
+                                         Step1SamplerError as _S1SamErr)
+        try:
+            _v1s(args.step1_sampler, args.step1_sampler_seed, where="--optuna-sampler")
+        except _S1SamErr as _e:
+            parser.error(str(_e))
+        _s1s_why = _v1s_why(args.step1_sampler,
+                            step1_objective=getattr(args, 'step1_objective', 'bidirectional_count'),
+                            strategy_name=args.strategy,
+                            resume_study=getattr(args, 'resume_study', False),
+                            step1_search_id=getattr(args, 'step1_search_id', ''),
+                            config_file=getattr(args, 'config_file', None))
+        if _s1s_why:
+            parser.error(f"--optuna-sampler {args.step1_sampler} is refused with: "
+                         + "; ".join(_s1s_why))
 
     # ========================================================================
     # [RESOLVED EXECUTION SET] RUN-START FLEET AUTHORITY — resolve once, freeze
@@ -2272,6 +2346,11 @@ def main():
             anchor_holdout_guard=getattr(args, 'anchor_holdout_guard', False),    # WINDOW-ANCHOR II
             step1_objective=getattr(args, 'step1_objective', 'bidirectional_count'),  # SCREEN
             screen_config=getattr(args, 'screen_config', None),                       # SCREEN
+            # [STEP1 SAMPLER] passed ONLY when not the default, so a default call is unchanged
+            **({'step1_sampler': args.step1_sampler,
+                'step1_sampler_seed': args.step1_sampler_seed}
+               if getattr(args, 'step1_sampler', 'optuna_bayesian') != 'optuna_bayesian'
+               else {}),
             rule_a_cap=getattr(args, 'rule_a_cap', 'on'),                 # ITEM 6 LANE C switch b
             miner_stripe_size=getattr(args, 'miner_stripe_size', 67_108_864),
             miner_substripes=getattr(args, 'miner_substripes', 8),

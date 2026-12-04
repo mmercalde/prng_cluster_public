@@ -2740,6 +2740,8 @@ def add_window_optimizer_to_coordinator():
                         anchor_holdout_guard: bool = False,    # [WINDOW-ANCHOR II] hop 3 of 3
                         step1_objective: str = 'bidirectional_count',  # [SCREEN] hop 3 of 3
                         screen_config: str = None,                     # [SCREEN] hop 3 of 3
+                        step1_sampler: str = 'optuna_bayesian',   # [STEP1 SAMPLER] hop 3 of 3
+                        step1_sampler_seed: int = None,           # [STEP1 SAMPLER] hop 3 of 3
                         rule_a_cap: str = 'on'):     # [ITEM 6 LANE C] Step 0 switch b, hop 3 of 3
         # ── [S172 Phase-5 D6.2 §4.1] THE SELECTOR IS A RUN ID. ONE API. ──────
         # `resume_checkpoint` is a CHECKPOINT RUN ID, never a path and never a
@@ -2891,6 +2893,20 @@ def add_window_optimizer_to_coordinator():
         elif screen_config:
             raise _S1SErr("screen_config given with step1_objective='bidirectional_count' "
                           "(refused rather than ignored)")
+        # [STEP1 SAMPLER] validated here, before any study or dispatch. Default: nothing is
+        # set, and the strategy's inner entrypoint stays the OptunaBayesianSearch it built.
+        from utils.step1_sampler import (validate_step1_sampler as _s1s_validate,
+                                         step1_sampler_refusals as _s1s_why_fn,
+                                         build_sampler_entrypoint as _s1s_build,
+                                         sampler_run_record as _s1s_run_record,
+                                         Step1SamplerError as _S1SamErr)
+        _s1_sampler = _s1s_validate(step1_sampler, step1_sampler_seed, where="optimize_window")
+        _s1s_why = _s1s_why_fn(_s1_sampler, step1_objective=_s1_objective,
+                               strategy_name=strategy_name, resume_study=resume_study,
+                               step1_search_id=step1_search_id)
+        if _s1s_why:
+            raise _S1SamErr(f"step1_sampler={_s1_sampler!r} refused before any study or "
+                            f"dispatch: " + "; ".join(_s1s_why))
         # S115 M1/M4: Partition map (IPs from distributed_config.json)
         # P0: localhost+192.168.3.120 (10 GPUs, ~141 TFLOPS)
         # P1: 192.168.3.154+192.168.3.162 (16 GPUs, ~142 TFLOPS)
@@ -3167,8 +3183,17 @@ def add_window_optimizer_to_coordinator():
             # ----------------------------------------------------------------
             # Determine shared Optuna study name + storage URL
             # ----------------------------------------------------------------
+            # [STEP1 SAMPLER] fix pass 2 (Beta R1 Q1): this route's workers are TPE. A named
+            # study carrying a sampler identity (the random control) is refused before any
+            # trial; automatic selection skips such studies. Reads only. Fix pass 4 (attack
+            # s92x #3): a store that exists but cannot be read (locked, damaged) is never handed
+            # to the workers as legacy: named, refused before any worker starts; automatic,
+            # skipped with one printed line (utils/step1_sampler.default_resume_pick).
+            from utils.step1_sampler import default_resume_pick as _s1s_mp_pick
+            _s1s_mp_url = (lambda _n: "sqlite:////home/michael/distributed_prng_analysis/"
+                                      f"optuna_studies/{_n}.db")
             if resume_study and study_name:
-                _mp_study_name = study_name
+                _mp_study_name = _s1s_mp_pick(study_name, (), _s1s_mp_url)
                 _mp_storage_url = (
                     "sqlite:////home/michael/distributed_prng_analysis/"
                     f"optuna_studies/{_mp_study_name}.db"
@@ -3179,6 +3204,10 @@ def add_window_optimizer_to_coordinator():
                     _mpglob.glob("optuna_studies/window_opt_*.db"),
                     key=os.path.getmtime, reverse=True
                 )
+                _s1s_mp_first = _s1s_mp_pick("", [
+                    os.path.splitext(os.path.basename(_d))[0] for _d in _mp_dbs], _s1s_mp_url)
+                _mp_dbs = [_d for _d in _mp_dbs if _s1s_mp_first is not None and
+                           os.path.splitext(os.path.basename(_d))[0] == _s1s_mp_first]
                 if _mp_dbs:
                     _mp_study_name = os.path.splitext(os.path.basename(_mp_dbs[0]))[0]
                     _mp_storage_url = (
@@ -3188,6 +3217,14 @@ def add_window_optimizer_to_coordinator():
                     print(f"   [n_parallel] Workers RESUME most recent: {_mp_study_name}")
                 else:
                     _mp_study_name = f"window_opt_{int(_mptime.time())}"
+                    # [STEP1 SAMPLER] fix pass 5 (Beta X-RANDOM-SCREEN R2 Q1): selection above
+                    # may have skipped a store (tagged, unreadable) that has this very name (the
+                    # same second); the fallback never takes an existing store's name. With no
+                    # clash the name is exactly the one above, as at f66b534.
+                    _s1s_mp_base, _s1s_mp_k = _mp_study_name, 0
+                    while os.path.exists(f"optuna_studies/{_mp_study_name}.db"):
+                        _s1s_mp_k += 1
+                        _mp_study_name = f"{_s1s_mp_base}_{_s1s_mp_k}"
                     _mp_storage_url = (
                         "sqlite:////home/michael/distributed_prng_analysis/"
                         f"optuna_studies/{_mp_study_name}.db"
@@ -3746,6 +3783,17 @@ def add_window_optimizer_to_coordinator():
             # [STEP1 CHEAP SCREEN] fail closed: a screen objective with no resolved plan
             raise _S1SErr(f"step1_objective={_s1_objective!r} is on but no screen plan was "
                           f"resolved before the search; refused before any trial")
+        if _s1_sampler != 'optuna_bayesian':
+            # [STEP1 SAMPLER] placed AFTER every Brief II and screen refusal above (domain,
+            # holdout guard, screen plan with its reserved blocks and repeated date/session
+            # check), so each fires first. Fail closed if the screen plan is absent.
+            if _s1_screen_plan is None:
+                raise _S1SamErr(f"step1_sampler={_s1_sampler!r} is on but no screen plan was "
+                                f"resolved before the search; refused before any trial")
+            strategy.optuna_search = _s1s_build(_s1_sampler, step1_sampler_seed,
+                                                getattr(strategy, 'optuna_search', None))
+            print(f"   [STEP1 SAMPLER] {_s1_sampler} ON (seed {step1_sampler_seed}): "
+                  f"{type(strategy.optuna_search).__name__}")
 
         # [S140b] trial history context — flows to Optuna callback
         _trial_history_ctx = {
@@ -3792,6 +3840,14 @@ def add_window_optimizer_to_coordinator():
 
             # [WINDOW-ANCHOR BRIEF II] the record is attached BEFORE the save, so the saved
             # results file and optimal_window_config.json both carry it (lead point 2)
+            if _s1_sampler != 'optuna_bayesian':
+                # [STEP1 SAMPLER] the study's own record must name the sampler and seed
+                # asked for; a missing record is refused too (utils/step1_sampler.py)
+                _s1s_rec = _s1s_run_record(results, _s1_sampler, step1_sampler_seed)
+                # [STEP1 SAMPLER] fix pass 3 (attack s92x #9): optimal_window_config.json stays
+                # in_progress here, carrying the study's verified record. It is marked complete
+                # only by run_bayesian_optimization (hop 2), after the validated final config is
+                # written. A direct optimize_window call with no hop 2 leaves it in_progress.
             _attach_step1_screen_record(results, _s1_screen_plan)   # [STEP1 CHEAP SCREEN]
             # [ITEM 6 LANE C] recorded only when off. Placed before the anchor-domain attach
             # so the two certified lines (attach, then save) stay adjacent (fix s28a: M12).
