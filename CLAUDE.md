@@ -343,6 +343,8 @@ not the Ultra subscription. Read ~/claude-api-agents/README.md before first use.
   subscription agents instead.
 - Jobs that need back-and-forth with Michael stay in interactive sessions.
 - Never read, print or export the key file.
+- Read only what the task needs. Open a named section or line range, not the whole file. Do not read a whole runbook, review or chapter to use one part of it. Every token read is paid again on every later turn.
+- Every api-agent launch carries --max-turns and --cap.
 - The hard rules in section 1 apply to these agents: they never commit, push or
   launch the pipeline. Say so in each agent's prompt.
 - After a batch, report the total cost and what is left.

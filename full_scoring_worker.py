@@ -600,11 +600,12 @@ Example:
                        help="[item 4] the seven Step 2 scorer settings + config_sha256 "
                             "(utils/step2_config.py); builds the feature scorer with them. "
                             "The label keeps default settings.")
-    # [item 4b] step2_apply on only (the generator adds them with --scorer-config-json):
-    # the sha256 of the chunk bytes the job was generated with, and the pin digest.
+    # [item 4b] step2_apply on (the generator adds both with --scorer-config-json), and
+    # [s81b] off (the generator adds --chunk-sha256 alone): the sha256 of the chunk bytes the
+    # job was generated with, and (on) the pin digest.
     parser.add_argument('--chunk-sha256', default=None,
-                       help="[item 4b] on only: sha256 of the --seeds-file bytes; the worker "
-                            "refuses (no rows) if the bytes it reads differ")
+                       help="[item 4b] on / [s81b] off: sha256 of the --seeds-file bytes; the "
+                            "worker refuses (no rows) if the bytes it reads differ")
     parser.add_argument('--step2-pin-digest', default=None,
                        help="[item 4b] on only: the Step 2 pin digest; recorded on every row")
     # [item 4c] step2_apply on only (the generator adds them with --scorer-config-json):
@@ -633,21 +634,35 @@ Example:
             sys.exit(1)
 
     # [item 4b] on: the job must name its chunk bytes and pin; score only bytes that match.
-    # Off (no --scorer-config-json) jobs carry neither argument; giving one without the
-    # delivery is refused, so a half-bound job cannot run.
+    # An on-style binding argument without the delivery is refused, so a half-bound job cannot
+    # run (the off arm below handles --chunk-sha256 alone).
     step2_binding = None
     step2_chunk_bytes = None
-    if step2_delivery is not None or args.chunk_sha256 is not None or args.step2_pin_digest is not None:
+    if step2_delivery is not None:
         from utils.step2_config import Step2ConfigError, check_binding_args, verify_chunk_bytes
         try:
-            if step2_delivery is None:
-                raise Step2ConfigError("--chunk-sha256/--step2-pin-digest need --scorer-config-json")
             step2_binding = check_binding_args(args.chunk_sha256, args.step2_pin_digest)
             with open(args.seeds_file, 'rb') as f:
                 step2_chunk_bytes = f.read()
             verify_chunk_bytes(step2_chunk_bytes, step2_binding, args.seeds_file)
         except (Step2ConfigError, OSError) as e:
             print(json.dumps({"status": "error", "error": f"Step 2 chunk refused: {e}",
+                              "hostname": HOST}))
+            sys.exit(1)
+    # [s81b] off: an off job carries --chunk-sha256 (no Step 2 delivery): score only bytes
+    # that hash to it, so a node holding an older chunk of the same name (a failed chunk copy
+    # used to be hidden) fails the job and the coordinator retries it on localhost, where the
+    # fresh bytes sit. A job with --step2-pin-digest but no delivery is refused (half-bound).
+    elif args.chunk_sha256 is not None or args.step2_pin_digest is not None:
+        from utils.step2_config import Step2ConfigError, check_off_chunk_arg, verify_chunk_bytes
+        try:
+            binding = check_off_chunk_arg(args.chunk_sha256, args.step2_pin_digest)
+            with open(args.seeds_file, 'rb') as f:
+                step2_chunk_bytes = f.read()
+            verify_chunk_bytes(step2_chunk_bytes, binding, args.seeds_file)
+        except (Step2ConfigError, OSError) as e:
+            print(json.dumps({"status": "error",
+                              "error": f"off-mode chunk refused (--chunk-sha256): {e}",
                               "hostname": HOST}))
             sys.exit(1)
 
@@ -817,7 +832,31 @@ Example:
             "hostname": HOST
         }))
         sys.exit(1)
-    
+
+    # [s89a] a survivor that failed both the batch and the per-seed path is an
+    # error row. The chunk must fail (exit 1) so the coordinator's retry reruns
+    # it, and no output file may stay at the output name: a rig's file would
+    # otherwise be pulled over the localhost retry's good file. Both arms.
+    error_rows = [r for r in results if 'error' in r]
+    if error_rows:
+        try:
+            Path(args.output_file).unlink()
+        except FileNotFoundError:
+            pass
+        except OSError as e_rm:
+            logger.error(f"Could not remove {args.output_file}: {e_rm}")
+        error_msg = (f"{len(error_rows)} survivor(s) failed scoring; first: "
+                     f"{error_rows[0].get('error')}")
+        logger.error(error_msg)
+        print(json.dumps({
+            "status": "error",
+            "error": error_msg,
+            "error_count": len(error_rows),
+            "first_error": error_rows[0].get('error'),
+            "hostname": HOST
+        }))
+        sys.exit(1)
+
     # Save results
     try:
         output_path = Path(args.output_file)

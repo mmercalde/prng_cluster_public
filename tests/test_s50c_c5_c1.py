@@ -29,6 +29,8 @@ import sys
 import time
 from pathlib import Path
 
+import numpy as np
+
 import pytest
 
 REPO = Path(__file__).resolve().parents[1]
@@ -57,7 +59,7 @@ def _phase4_5_text(mutate=None) -> str:
     return text
 
 
-def _c5_run(tmp: Path, mutate=None, name_newest_is_also_mtime_newest=False):
+def _c5_run(tmp: Path, mutate=None, name_newest_is_also_mtime_newest=False, npz_seed=None):
     res = tmp / "full_scoring_results"
     for name, seed in ((NAME_NEWEST, 2), (MTIME_NEWEST, 1)):
         (res / name).mkdir(parents=True)
@@ -65,10 +67,18 @@ def _c5_run(tmp: Path, mutate=None, name_newest_is_also_mtime_newest=False):
     old = time.time() - 3600
     stale = MTIME_NEWEST if name_newest_is_also_mtime_newest else NAME_NEWEST
     os.utime(res / stale, (old, old))
+    # [s81b] the off aggregate now compares the scored seeds with the NPZ and refuses on a
+    # mismatch or an unreadable one (fail-closed); give the heredoc the run's NPZ, as the real
+    # shell does (Phase 1 reads the same file), and the repo on PYTHONPATH for its imports.
+    picked_seed = 2 if name_newest_is_also_mtime_newest else 1
+    if npz_seed is not None:     # [s85b] an NPZ matching another directory (the C5 mutant's pick)
+        picked_seed = npz_seed
+    np.savez(tmp / "bidirectional_survivors_binary.npz",
+             seeds=np.array([picked_seed], dtype=np.uint32))
     env = {k: v for k, v in os.environ.items() if k not in ("LATEST_RUN", "STEP2_APPLY", "_RAMDISK_DOWN_NODES")}
     env.update(PYTHON_LOCAL=sys.executable, STEP2_APPLY="off", REMOTE_NODES="", STEP2_GOOD_NODES="",
                REMOTE_USER="nobody", REMOTE_BASE="/nonexistent", TRAIN_HISTORY="no_such_history.json",
-               PYTHONDONTWRITEBYTECODE="1", CUDA_VISIBLE_DEVICES="")
+               PYTHONPATH=str(REPO), PYTHONDONTWRITEBYTECODE="1", CUDA_VISIBLE_DEVICES="")
     p = subprocess.run(["bash", "-c", "set -e\n" + _phase4_5_text(mutate)], cwd=tmp, env=env,
                        capture_output=True, text=True, timeout=120)
     out = tmp / "survivors_with_scores.json"
@@ -76,8 +86,8 @@ def _c5_run(tmp: Path, mutate=None, name_newest_is_also_mtime_newest=False):
     return p, seeds
 
 
-def _c5_check(tmp: Path, mutate=None):
-    p, seeds = _c5_run(tmp, mutate)
+def _c5_check(tmp: Path, mutate=None, npz_seed=None):
+    p, seeds = _c5_run(tmp, mutate, npz_seed=npz_seed)
     picked = f"full_scoring_results/{MTIME_NEWEST}"
     assert p.returncode == 0, ("rc", p.returncode, p.stdout[-600:], p.stderr[-600:])
     assert f"Latest run: {picked}" in p.stdout, ("phase 4 pick", p.stdout[-600:])
@@ -97,9 +107,11 @@ def test_c5_agreeing_case_unchanged(tmp_path):
 
 
 def test_c5_mutant_second_pick_by_name_turns_red(tmp_path):
-    """The pre-fix line: Phase 5 picks the name-newest directory, not Phase 4's."""
-    with pytest.raises(AssertionError, match="phase 5 scanned|aggregated seeds"):
-        _c5_check(tmp_path, (C5_NEW_PICK, C5_OLD_PICK))
+    """The pre-fix line: Phase 5 picks the name-newest directory, not Phase 4's. [s85b] the NPZ
+    matches the directory the mutant picks (seed 2), so the s81b NPZ check passes and C5's own
+    assertion is what fires (not the s81b refusal, not rc)."""
+    with pytest.raises(AssertionError, match="^\\('phase 5 scanned'"):
+        _c5_check(tmp_path, (C5_NEW_PICK, C5_OLD_PICK), npz_seed=2)
 
 
 def test_c5_mutant_no_handoff_turns_red(tmp_path):

@@ -213,9 +213,14 @@ def parity(h_out: Path, rec: dict, train: Path, work: Path) -> tuple:
     dst.mkdir(parents=True)
     for f in sorted(src.glob("chunk_*.json")):
         shutil.copyfile(f, dst / f.name)
+    # [s85b] the launcher's [s81b] off check reads the NPZ named by SURVIVORS_FILE (the shell's
+    # default is the relative name bidirectional_survivors_binary.npz, read from the run folder).
+    # Put the NPZ this harness run scored into the work folder under that name, as the shell does.
+    npz_name = "bidirectional_survivors_binary.npz"
+    shutil.copyfile(rec["inputs"]["npz"]["path"], work / npz_name)
     # [s50c C5] the launcher hands Phase 4's pick to the heredoc as LATEST_RUN (relative, as `ls -td` gives it)
     env = dict(os.environ, TRAIN_HISTORY=str(train), PYTHONPATH=str(WT), PYTHONDONTWRITEBYTECODE="1",
-               LATEST_RUN=f"full_scoring_results/{src.name}")
+               LATEST_RUN=f"full_scoring_results/{src.name}", SURVIVORS_FILE=npz_name)
     p = subprocess.run([PY, "-B", "-"], input=code, cwd=work, capture_output=True, text=True, env=env)
     out = work / "survivors_with_scores.json"
     ran = p.returncode == 0 and "AGGREGATION COMPLETE" in p.stdout and out.exists()

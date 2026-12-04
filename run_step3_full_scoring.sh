@@ -53,6 +53,15 @@
 #                         [item 4c fix 4] on leaves the default cache and its .ready sentinel
 #                         alone on every node (the fix-2 sentinel removal is gone), so the next
 #                         off preload acts exactly as at base 2eb65de.
+#                         [s81b, 2026-12-03] off also drops a node whose chunk copy fails (one
+#                         WARNING naming the node; the copy's error text is kept), every off
+#                         job carries --chunk-sha256 and the worker refuses other bytes, and
+#                         the aggregate refuses scored rows or a seed set that differ from
+#                         the NPZ. On: job binding, input hashes, transfer exclusion and publication are unchanged; its failure handling is new ([s83b], [s85a], [s89a] below; Beta X-STEP3-STALE-CHUNK R1 Q6).
+#                         [s83b, 2026-12-03] the Phase 5 merge refuses on any scored row (a row with a seed) that carries an error key (both
+#                         arms, no tolerance): "STEP3 MERGE REFUSED: N error row(s)" with the
+#                         count per chunk file and the first error text; survivors_with_scores.json
+#                         is not written (owner rulings 2026-12-03 12:04/12:07).
 #
 # ============================================================================
 
@@ -441,22 +450,35 @@ for NODE in $REMOTE_NODES; do
         fi
         STEP2_GOOD_NODES="$STEP2_GOOD_NODES $NODE"
     else
-        scp -q scoring_chunks/*.json ${REMOTE_USER}@${NODE}:${REMOTE_BASE}/scoring_chunks/ 2>/dev/null || true
+        # [s81b] off: the same drop as the on arm (item 4b fix 1): a node whose chunk copy
+        # fails gets no jobs for this run, the log says so in one WARNING naming the node,
+        # and the copy's error text is kept (it was thrown away: 2>/dev/null || true).
+        if ! _S81B_ERR=$(scp -q scoring_chunks/*.json ${REMOTE_USER}@${NODE}:${REMOTE_BASE}/scoring_chunks/ 2>&1); then
+            echo "WARNING: [s81b] chunk transfer to $NODE failed (--step2-apply off); no jobs go to $NODE: ${_S81B_ERR}"
+            STEP2_DOWN_NODES="$STEP2_DOWN_NODES $NODE"
+            continue
+        fi
+        STEP2_GOOD_NODES="$STEP2_GOOD_NODES $NODE"
     fi
 
     echo "    ✓ Chunks distributed to $NODE"
 done
 echo "✓ Chunk distribution complete"
 
-# [item 4b fix 1] on: the coordinator gets distributed_config.json less the nodes whose
-# transfer failed. Off: distributed_config.json as before, nothing written.
+# [s81b] a dispatch config left in this tree by an earlier run must never gate this run's
+# dispatch: Phase 3 uses it only when it was rebuilt below (after the copy loop).
+rm -f step3_dispatch_nodes.json
+# [item 4b fix 1] on, [s81b] off with a failed copy: the coordinator gets
+# distributed_config.json less the nodes whose transfer failed. Off with no failure:
+# distributed_config.json as before, nothing written.
 STEP2_DISPATCH_CONFIG="step3_dispatch_nodes.json"
-if [[ "$STEP2_APPLY" == "on" ]]; then
+if [[ "$STEP2_APPLY" == "on" || -n "${STEP2_DOWN_NODES// /}" ]]; then
     STEP2_GOOD_NODES="$STEP2_GOOD_NODES" STEP2_DOWN_NODES="$STEP2_DOWN_NODES" \
-        "$PYTHON_LOCAL" - "$STEP2_DISPATCH_CONFIG" << 'DISPATCH_EOF'
+        STEP2_APPLY="$STEP2_APPLY" "$PYTHON_LOCAL" - "$STEP2_DISPATCH_CONFIG" << 'DISPATCH_EOF'
 import json, os, sys
 good = os.environ["STEP2_GOOD_NODES"].split()
 down = os.environ["STEP2_DOWN_NODES"].split()
+apply = os.environ.get("STEP2_APPLY", "off")
 with open("distributed_config.json") as f:
     cfg = json.load(f)
 if os.environ.get("TFM_RIG_PROFILE", "").strip() != "config":
@@ -473,10 +495,13 @@ if os.environ.get("TFM_RIG_PROFILE", "").strip() != "config":
 cfg["nodes"] = [n for n in cfg["nodes"]
                 if n["hostname"] == "localhost" or (n["hostname"] in good and n["hostname"] not in down)]
 cfg["step2_dispatch"] = {"source": "distributed_config.json", "excluded_nodes": down,
-                         "reason": "chunk transfer failed (--step2-apply on, item 4b fix 1)"}
+                         "reason": ("chunk transfer failed (--step2-apply on, item 4b fix 1)"
+                                    if apply == "on"
+                                    else "chunk transfer failed (--step2-apply off, s81b)")}
 with open(sys.argv[1], "w") as f:
     json.dump(cfg, f, indent=2)
-print(f"  [item 4b] dispatch nodes: {[n['hostname'] for n in cfg['nodes']]}; left out: {down}")
+_tag = "item 4b" if apply == "on" else "s81b"
+print(f"  [{_tag}] dispatch nodes: {[n['hostname'] for n in cfg['nodes']]}; left out: {down}")
 DISPATCH_EOF
 fi
 
@@ -490,6 +515,11 @@ echo "------------------------------------------------------------"
 # UPDATED: Use scripts_coordinator.py instead of coordinator.py
 if [[ "$STEP2_APPLY" == "on" ]]; then
     "$PYTHON_LOCAL" scripts_coordinator.py --jobs-file scoring_jobs.json --config "$STEP2_DISPATCH_CONFIG"
+elif [[ -f "$STEP2_DISPATCH_CONFIG" ]]; then
+    # [s81b] off: a node's chunk copy failed; dispatch the config without it. The ramdisk
+    # allow-list still applies through TFM_STEP23_VERIFIED_NODES (a node whose ramdisk copies
+    # did not verify is dropped by scripts_coordinator.py itself).
+    TFM_STEP23_VERIFIED_NODES="$_RAMDISK_VERIFIED_NODES" "$PYTHON_LOCAL" scripts_coordinator.py --jobs-file scoring_jobs.json --config "$STEP2_DISPATCH_CONFIG"
 elif [[ "${_RAMDISK_DOWN_NODES:-}" =~ [^[:space:]] ]]; then
     # [s43r] off: no jobs for a node whose ramdisk copies did not verify (ramdisk_preload.sh)
     STEP3_OFF_CONFIG=$(ramdisk_dispatch_config distributed_config.json "$STEP2_DISPATCH_CONFIG")
@@ -518,12 +548,16 @@ fi
 echo "  Latest run: $LATEST_RUN"
 RUN_NAME=$(basename "$LATEST_RUN")
 
-# [item 4b fix 1] on: pull only from the nodes that were sent jobs. Off: every remote node.
+# [item 4b fix 1] on: pull only from the nodes that were sent jobs.
+# [s81b] off: pull from the nodes that took the chunks (a node whose copy failed gets no pull)
+# and, as before, not from a node whose ramdisk copies did not verify [s43r].
 PULL_NODES="$REMOTE_NODES"
 if [[ "$STEP2_APPLY" == "on" ]]; then
     PULL_NODES="$STEP2_GOOD_NODES"
-elif [[ "${_RAMDISK_DOWN_NODES:-}" =~ [^[:space:]] ]]; then
-    PULL_NODES=$(for N in $REMOTE_NODES; do [[ " $_RAMDISK_DOWN_NODES " == *" $N "* ]] || echo "$N"; done)   # [s43r]
+elif [[ -n "${STEP2_DOWN_NODES// /}" || "${_RAMDISK_DOWN_NODES:-}" =~ [^[:space:]] ]]; then
+    PULL_NODES=$(for N in $REMOTE_NODES; do
+        [[ " $_RAMDISK_DOWN_NODES " == *" $N "* || " $STEP2_DOWN_NODES " == *" $N "* ]] || echo "$N"
+    done)
 fi
 for NODE in $PULL_NODES; do
     echo "  ← $NODE"
@@ -552,7 +586,8 @@ echo "Phase 5: Aggregating results..."
 echo "------------------------------------------------------------"
 
 # Aggregation script (Python inline for portability)
-LATEST_RUN="$LATEST_RUN" TRAIN_HISTORY="$TRAIN_HISTORY" STEP2_APPLY="$STEP2_APPLY" "$PYTHON_LOCAL" << 'AGGREGATE_EOF'
+LATEST_RUN="$LATEST_RUN" TRAIN_HISTORY="$TRAIN_HISTORY" STEP2_APPLY="$STEP2_APPLY" \
+    SURVIVORS_FILE="$SURVIVORS_FILE" "$PYTHON_LOCAL" << 'AGGREGATE_EOF'
 import json
 import sys
 import os
@@ -575,6 +610,13 @@ except ImportError as e:
     print(f"  ⚠️  GlobalStateTracker not available: {e}")
     GLOBAL_TRACKER_AVAILABLE = False
     GLOBAL_FEATURE_NAMES = []
+
+# [s89a] a refused merge must leave no survivors_with_scores.json: remove an earlier run's
+# file before anything is read, so a later --start-step 4 cannot read it. Both arms.
+try:
+    Path("survivors_with_scores.json").unlink()
+except FileNotFoundError:
+    pass
 
 # [s50c C5] Phase 5 uses the run directory Phase 4 chose (LATEST_RUN), not a second pick by name
 run_dirs = [Path(os.environ["LATEST_RUN"])] if os.environ.get("LATEST_RUN") else []
@@ -664,31 +706,88 @@ if GLOBAL_TRACKER_AVAILABLE:
 all_survivors = []
 error_count = 0
 files_processed = 0
+# [s83b] the merge refuses on any scored row (a row with a seed) carrying an error key (owner rulings 2026-12-03 12:04/12:07, lead
+# decision: strict, no tolerance): the worker writes {'seed', 'score': 0.0, 'features': {},
+# 'error': ...} when scoring one survivor fails (full_scoring_worker.py:528), and such a row
+# must never reach Step 5, on either arm. (The on arm's check_aggregate passes a stamped error
+# row -- the worker stamps every row, error rows included, full_scoring_worker.py:810-819 --
+# so this check is what refuses it there too.)
+_error_rows = []
+_error_rows_by_file = {}
 
 for result_file in sorted(results_dir.glob("chunk_*.json")):
     try:
         with open(result_file, 'r') as f:
             chunk_results = json.load(f)
-        
+
         if isinstance(chunk_results, list):
             for survivor in chunk_results:
                 if isinstance(survivor, dict) and 'seed' in survivor:
                     all_survivors.append(survivor)
                     if 'error' in survivor:
                         error_count += 1
-        
+                        _error_rows.append((result_file.name, survivor))
+                        _error_rows_by_file[result_file.name] = \
+                            _error_rows_by_file.get(result_file.name, 0) + 1
+
         files_processed += 1
         print(f"  ✓ {result_file.name}: {len(chunk_results)} survivors")
-        
+
     except Exception as e:
         print(f"  ✗ {result_file.name}: {e}")
         error_count += 1
+
+if _error_rows:
+    _first_file, _first_row = _error_rows[0]
+    print(f"STEP3 MERGE REFUSED: {len(_error_rows)} error row(s)")
+    for _name in sorted(_error_rows_by_file):
+        print(f"  {_name}: {_error_rows_by_file[_name]} error row(s)")
+    print(f"  first error: seed {_first_row.get('seed')} ({_first_file}): {_first_row.get('error')}")
+    print("  survivors_with_scores.json is NOT written")
+    sys.exit(1)
 
 if not all_survivors:
     print("")
     print("❌ ERROR: No survivors aggregated!")
     print("Check scripts_run_manifest.json for failure details")
     sys.exit(1)
+
+# [s85a, s89a] a row seed must already be an int (the worker writes ints): a string, a float
+# (11.9 would count as 11) or a bool is refused, never coerced. Both arms: under on,
+# check_aggregate coerces with int() (utils/step2_config.py), so this runs before the off
+# arm's seed-set check and before anything is written.
+_s81b_bad = [s['seed'] for s in all_survivors
+             if isinstance(s, dict) and 'seed' in s and type(s['seed']) is not int]
+if _s81b_bad:
+    print(f"ERROR: [s81b] Step 3 aggregate refused: "
+          f"{len(_s81b_bad)} scored row seed(s) are not integers (first "
+          f"{_s81b_bad[0]!r}, {type(_s81b_bad[0]).__name__}); refusing to coerce them")
+    sys.exit(1)
+
+# [s81b] off: the scored rows must be this run's: row count and seed set equal the NPZ's. A
+# rig that scored an older chunk of the same name (a failed chunk copy used to be hidden)
+# would otherwise put wrong rows into Step 5 with no error. On mode is already covered by
+# check_aggregate (utils/step2_config.py), so nothing runs here under on.
+if _step2_summary is None:
+    from utils.survivor_loader import load_survivors
+    try:
+        _s81b_res = load_survivors(os.environ.get('SURVIVORS_FILE') or
+                                   'bidirectional_survivors_binary.npz',
+                                   return_format="array")
+        _s81b_want = sorted(int(s) for s in _s81b_res.data['seeds'].tolist())
+        _s81b_got = sorted(int(s['seed']) for s in all_survivors
+                           if isinstance(s, dict) and 'seed' in s)
+        if _s81b_got != _s81b_want:
+            print(f"ERROR: [s81b] Step 3 aggregate refused (--step2-apply off): scored rows "
+                  f"({len(_s81b_got)}) or their seed set differ from the NPZ "
+                  f"({len(_s81b_want)} seeds); refusing to write wrong rows")
+            sys.exit(1)
+        print(f"  [s81b] scored rows equal the NPZ ({len(_s81b_want)} seeds)")
+    except Exception as e:                                     # noqa: BLE001 -- any failure to check is a refusal
+
+        print(f"ERROR: [s81b] Step 3 aggregate refused (--step2-apply off): cannot check the "
+              f"scored rows against the NPZ: {e}")
+        sys.exit(1)
 
 # ============================================================================
 # Merge Global Features into Each Survivor

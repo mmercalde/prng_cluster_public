@@ -8,7 +8,7 @@ Run from the worktree root, torch venv, CPU only, with a private /dev/shm if you
 Options: --out DIR (default logs/test_item4b_input_binding/run, removed and recreated; must
 be under <worktree>/logs/), --baseline-rev REV (default 435a46b), --only-gates (no mutants).
 
-WHAT IS UNDER TEST (step2_apply on only; off must not change):
+WHAT IS UNDER TEST (step2_apply on only; off changes only in the s81b ways):
   B1 chunk binding  every on job carries --chunk-sha256 (the sha256 of the chunk bytes it was
                     generated with) and --step2-pin-digest; the worker scores only bytes that
                     hash to it, else it refuses and writes no rows; under on a node whose
@@ -36,6 +36,12 @@ run tree, ssh/scp/scripts_coordinator.py stubbed in the transfer gates), and Ste
 (lightgbm CPU, 1 trial, 2 folds). Synthetic seeds and histories; lottery file list(range(300)).
 The off baseline is the same files at --baseline-rev (git show), not HEAD.
 
+[s81b, 2026-12-03] The G0 off-vs-baseline gates now set aside the s81b off-arm change (checked:
+every off job carries --chunk-sha256 = its chunk bytes and nothing else; the two s81b stdout
+lines; the shell off-arm drop of a node whose copy fails). Everything else about off must still
+equal the baseline. The new suite for the s81b behaviours themselves is
+tests/test_s81b_stale_chunk_off.py.
+
 MUTANTS: CM_* = one text change in a scratch copy of one source file; the old text must be
 found exactly once, else the row is PENDING and counts as FAIL. Each must turn its gate red.
 Writes only under --out (logs/, git-ignored). No .py under data/. Never writes /dev/shm.
@@ -58,9 +64,8 @@ sys.dont_write_bytecode = True
 REPO = Path(__file__).resolve().parent.parent
 FX_CONFIG = REPO / "tests" / "fixtures" / "item4_step2_config_nondefault.json.txt"
 BASELINE_REV = "435a46b"
-FIX1_BASE_REV = "4135951"            # item 4 landed; off must equal it in the fix-1 down-node gates
-FIX1_BASE_FILES = ["generate_step3_scoring_jobs.py", "full_scoring_worker.py", "run_step3_full_scoring.sh",
-                   "utils/step2_config.py", "meta_prediction_optimizer_anti_overfit.py"]
+# [s81b] the fix-1 off-vs-4135951 comparison is gone: off now changes deliberately (s81b),
+# and G0.down_node_off_drops_node asserts the new behaviour instead
 DISPATCH_CFG = "step3_dispatch_nodes.json"
 
 # interface (utils/step2_config.py, item 4 + 4b)
@@ -753,7 +758,8 @@ def sc_transfer(C, ov=None, tag="tr", which=("fail_on", "ok_on", "fail_off")):
     """G1.transfer_fail_drops_node (on, the one remote's scp fails: dispatch is reached with a
     config that holds localhost only and records the node as left out; fix 1 -- before it,
     rc 3 and no dispatch), G1.transfer_ok_dispatches (on, scp ok: dispatch reached),
-    G0.transfer_fail_off_unchanged (off, scp fails: dispatch reached, as today)."""
+    G0.transfer_fail_off_drops_node (off, [s81b]: the same drop as the on arm — one WARNING
+    naming the node, dispatch config without it; before s81b the failure was ignored)."""
     out = {}
     extra = {"scripts_coordinator.py": COORD_STUB}
     if "fail_on" in which:
@@ -778,8 +784,18 @@ def sc_transfer(C, ov=None, tag="tr", which=("fail_on", "ok_on", "fail_off")):
     if "fail_off" in which:
         r = new_tree(C, f"{tag}_fail_off", ov, "B", remote_node=True, extra=extra)
         p, disp = run_shell(r, "off", 1)
-        out["G0.transfer_fail_off_unchanged"] = (disp and "[item 4b]" not in p.stdout,
-                                                 f"rc {p.returncode}; dispatched {disp} (today: scp errors ignored)")
+        argv = (r / "DISPATCHED").read_text().split() if disp else []
+        cfgp = r / DISPATCH_CFG
+        cfg = json.loads(cfgp.read_text()) if cfgp.is_file() else {}
+        hosts = [n.get("hostname") for n in cfg.get("nodes", [])]
+        excl = (cfg.get("step2_dispatch") or {}).get("excluded_nodes")
+        used = argv[argv.index("--config") + 1] if "--config" in argv else None
+        out["G0.transfer_fail_off_drops_node"] = (
+            disp and used == DISPATCH_CFG and hosts == ["localhost"] and excl == ["stubnode"]
+            and any("[s81b] chunk transfer to stubnode failed (--step2-apply off); no jobs go to stubnode" in l
+                    for l in p.stdout.splitlines()),
+            f"rc {p.returncode}; dispatched {disp}; --config {used}; nodes {hosts}; excluded {excl} "
+            f"(before s81b: the scp failure was ignored)")
     return out
 
 
@@ -795,11 +811,12 @@ def sc_transfer(C, ov=None, tag="tr", which=("fail_on", "ok_on", "fail_off")):
 # 1068-1111). The real coordinator is not run: it writes to the hard-coded live tree path
 # (scripts_coordinator.py:499) and would bind a GPU.
 DOWN_SSH = ("#!/bin/bash\necho \"ssh $*\" >> \"$STUB_LOG\"\n"
-            "case \"$*\" in *downnode*) exit 255;; esac\nexit 0\n")
+            "[[ -n \"$STUB_ALL_UP\" ]] || case \"$*\" in *downnode*) exit 255;; esac\nexit 0\n")
 DOWN_SCP = "\n".join([
     "#!/bin/bash",
     'echo "scp $*" >> "$STUB_LOG"',
-    "case \"$*\" in *downnode*) echo 'ssh: connect to host downnode: No route to host' >&2; exit 1;; esac",
+    # [s85b] STUB_ALL_UP=1: downnode is up too (the clean off reference run, every node copies)
+    "[[ -n \"$STUB_ALL_UP\" ]] || case \"$*\" in *downnode*) echo 'ssh: connect to host downnode: No route to host' >&2; exit 1;; esac",
     'args=("$@"); n=${#args[@]}; dest="${args[$((n-1))]}"',
     'if [[ "$dest" == *:* ]]; then',
     '  host="${dest%%:*}"; host="${host#*@}"',
@@ -864,18 +881,9 @@ COORD_RUN_STUB = "\n".join([
     ""])
 
 
-def fix1_base_overrides(rev):
-    ov = {}
-    for f in FIX1_BASE_FILES:
-        p = subprocess.run(["git", "-C", str(REPO), "show", f"{rev}:{f}"], capture_output=True, text=True)
-        if p.returncode != 0:
-            raise SystemExit(f"git show {rev}:{f} failed: {p.stderr.strip()}")
-        ov[f] = p.stdout
-    return ov
-
-
-def down_tree(C, name, ov, nocopy="", stale_from=None):
-    """Run tree (gen B) with the 3-node config, stub ssh/scp and the run stub coordinator."""
+def down_tree(C, name, ov, nocopy="", stale_from=None, all_up=False):
+    """Run tree (gen B) with the 3-node config, stub ssh/scp and the run stub coordinator.
+    all_up ([s85b]): downnode answers too, so every node copies (the clean off reference)."""
     r = new_tree(C, name, ov, "B", remote_node=True, extra={"scripts_coordinator.py": COORD_RUN_STUB})
     cfg = json.loads((r / "distributed_config.json").read_text())
     cfg["nodes"].insert(1, {"hostname": "downnode", "username": "michael", "gpu_count": 1, "gpu_type": "cpu",
@@ -896,6 +904,7 @@ def down_tree(C, name, ov, nocopy="", stale_from=None):
             (d / n).write_bytes(b)
     env = env0(PATH=f"{sb}:{os.environ.get('PATH', '')}", STUB_LOG=str(r / "stub_calls.txt"),
                STUB_ROOT=str(sr), STUB_SCP_NOCOPY=nocopy, REAL_COORD=str(REPO / "scripts_coordinator.py"),
+               STUB_ALL_UP="1" if all_up else "",
                T4B_TEST=str(Path(__file__).resolve()))
     return r, env
 
@@ -940,10 +949,11 @@ def sc_down_node(C, ov=None, tag="dn", which=("on", "stale", "off")):
     G1.reroute_target_stale_refused  on: stubnode's scp 'succeeds' but leaves generation A's
                                 bytes: its worker refuses (rc 1, no rows), the localhost retry
                                 scores the fresh bytes, rows equal the clean run's.
-    G0.down_node_off_unchanged  off: new files vs 4135951 on the same 3-node config: stdout,
-                                stderr, ssh/scp calls, coordinator argv/config/assignment/runs,
-                                result rows and aggregate equal; downnode still gets a job that
-                                is retried on localhost (today); no dispatch config written."""
+    G0.down_node_off_drops_node  off ([s81b]): the same drop as the on arm — downnode gets no
+                                job and no pull (one WARNING names it), the dispatch config
+                                excludes it, the off jobs carry --chunk-sha256 (no pin), and
+                                the run completes with the aggregate. Before s81b: downnode
+                                was assigned and its job retried on localhost."""
     out = {}
     pin_b = C.pins["B"]["digest"]
     if "on" in which:
@@ -1015,30 +1025,54 @@ def sc_down_node(C, ov=None, tag="dn", which=("on", "stale", "off")):
                     f"localhost retries {[(x['job_id'], x['rc']) for x in rt]}; shell rc {p.returncode}; "
                     f"rows equal the fresh-bytes run {fresh}")
     if "off" in which:
-        rn, en = down_tree(C, f"{tag}_off_new", ov)
-        rb, eb = down_tree(C, f"{tag}_off_base", C.fix1_base_ov)
-        pn, ln, cn = run_down_shell(rn, en, "off")
-        pb, lb, cb = run_down_shell(rb, eb, "off")
-
-        def norm(t, r):
-            return t.replace(str(r), "<R>")
-        so = norm(pn.stdout, rn) == norm(pb.stdout, rb) and norm(pn.stderr, rn) == norm(pb.stderr, rb)
-        ca = [norm(c, rn) for c in cn] == [norm(c, rb) for c in cb]
-        la = ln is not None and lb is not None and \
-            norm(json.dumps(ln, sort_keys=True), rn) == norm(json.dumps(lb, sort_keys=True), rb)
-        rowsn = {k: strip_ts(v) for k, v in result_rows(rn).items()}
-        rowsb = {k: strip_ts(v) for k, v in result_rows(rb).items()}
-        ra = bool(rowsn) and json.dumps(rowsn, sort_keys=True) == json.dumps(rowsb, sort_keys=True)
-        fn, fb = rn / "survivors_with_scores.json", rb / "survivors_with_scores.json"
-        sa = fn.is_file() and fb.is_file() and json.dumps(strip_ts(json.loads(fn.read_text())), sort_keys=True) == \
-            json.dumps(strip_ts(json.loads(fb.read_text())), sort_keys=True)
-        today = ln is not None and bool(ln["assign"].get("downnode")) and any(x.get("retry") for x in ln["runs"])
-        nofile = not (rn / DISPATCH_CFG).exists() and not (rn / SIDECAR).exists()
-        out["G0.down_node_off_unchanged"] = (
-            pn.returncode == pb.returncode == 0 and so and ca and la and ra and sa and today and nofile,
-            f"rc {pn.returncode}/{pb.returncode} (vs {FIX1_BASE_REV}); stdout+stderr equal {so}; ssh/scp calls "
-            f"equal {ca} ({len(cn)}); coordinator argv+config+assign+runs equal {la}; result rows equal {ra}; "
-            f"aggregate equal {sa}; downnode assigned + localhost retry (today) {today}; no dispatch config/sidecar {nofile}")
+        r, env = down_tree(C, f"{tag}_off_new", ov)
+        p, log, calls = run_down_shell(r, env, "off")
+        # [s85b] the clean off reference: same tree and code, downnode up, every node copies
+        rcl, envc = down_tree(C, f"{tag}_off_clean", ov, all_up=True)
+        pc, logc, callsc = run_down_shell(rcl, envc, "off")
+        if log is None:
+            out["G0.down_node_off_drops_node"] = (False, f"no coordinator log (rc {p.returncode})")
+        elif logc is None:
+            out["G0.down_node_off_drops_node"] = (False, f"no coordinator log in the clean off run (rc {pc.returncode})")
+        else:
+            hosts = [n["hostname"] for n in log["config"]["nodes"]]
+            excl = (log["config"].get("step2_dispatch") or {}).get("excluded_nodes")
+            used = log["argv"][log["argv"].index("--config") + 1]
+            runs_down = [x for x in log["runs"] if x["node"] == "downnode"]
+            pulls_down = [c for c in calls if c.startswith("scp ")
+                          and any(t.startswith("michael@downnode:") for t in c.split()[1:-1])]
+            rows = result_rows(r)
+            sv = r / "survivors_with_scores.json"
+            jobs = jobs_of(r) or []
+            bound = bool(jobs) and all(
+                CHUNK_ARG in j["args"] and j["args"][j["args"].index(CHUNK_ARG) + 1] == sha_f(r / j["chunk_file"])
+                and PIN_ARG not in j["args"] for j in jobs)
+            # [s85b] the aggregate (timestamps stripped) equals the clean run's, and the ssh/scp
+            # calls to the nodes that were not dropped equal the clean run's (run path masked)
+            svc = rcl / "survivors_with_scores.json"
+            agg_same = sv.is_file() and svc.is_file() and \
+                json.dumps(strip_ts(json.loads(sv.read_text())), sort_keys=True) == \
+                json.dumps(strip_ts(json.loads(svc.read_text())), sort_keys=True)
+            kept = lambda cs, run: [c.replace(str(run), "<R>") for c in cs if "downnode" not in c]  # noqa: E731
+            calls_same = bool(kept(calls, r)) and kept(calls, r) == kept(callsc, rcl)
+            clean_ok = (pc.returncode == 0 and logc["argv"][logc["argv"].index("--config") + 1] == "distributed_config.json"
+                        and any(x["node"] == "downnode" and x["rc"] == 0 for x in logc["runs"]))
+            # [s85b] exact s81b lines (finding 8): binding, the drop WARNING, the dispatch line, rows;
+            # the clean run prints only binding and rows (nothing left out)
+            want_lines = [s81b_bind_line(len(jobs)), S81B_DOWN_WARN, S81B_DOWN_DISPATCH, s81b_rows_line(r)]
+            lines_ok = s81b_lines(p.stdout) == want_lines and \
+                s81b_lines(pc.stdout) == [s81b_bind_line(len(jobs_of(rcl) or [])), s81b_rows_line(rcl)]
+            ok = (p.returncode == 0 and used == DISPATCH_CFG and hosts == ["localhost", "stubnode"]
+                  and excl == ["downnode"] and not runs_down and not pulls_down and bool(rows)
+                  and "no jobs go to downnode" in p.stdout and lines_ok
+                  and bound and sv.is_file() and clean_ok and agg_same and calls_same)
+            out["G0.down_node_off_drops_node"] = (
+                ok, f"rc {p.returncode}; --config {used}; nodes {hosts}; excluded {excl}; "
+                    f"downnode runs {len(runs_down)} pulls {len(pulls_down)}; off jobs bound {bound}; "
+                    f"clean run (every node copies) rc {pc.returncode} ok {clean_ok}; aggregate equal to the "
+                    f"clean run's {agg_same}; calls to kept nodes equal {calls_same}; s81b lines exact {lines_ok}"
+                    + ("" if lines_ok else f" {s81b_lines(p.stdout)} / clean {s81b_lines(pc.stdout)}")
+                    + " (before s81b: downnode was assigned and retried on localhost)")
     return out
 
 
@@ -1059,10 +1093,61 @@ def strip_ts(rows):
     return rows
 
 
+def s81b_strip(jobs, run):
+    """[s81b] checked set-aside: an off job differs from the baseline only by the s81b chunk
+    binding (--chunk-sha256 + the chunk_sha256 field, no pin). Checks the binding equals the
+    job's chunk bytes, then removes it. Returns (jobs_without_binding, ok)."""
+    ok = True
+    out = []
+    for j in jobs:
+        j = dict(j)
+        a = list(j.get("args") or [])
+        want = sha_f(Path(run) / j["chunk_file"]) if j.get("chunk_file") else None
+        if (len(a) >= 2 and a[-2] == CHUNK_ARG and len(str(a[-1])) == 64
+                and a[-1] == want and j.get("chunk_sha256") == want):
+            a = a[:-2]
+        else:
+            ok = False
+        j.pop("chunk_sha256", None)
+        j["args"] = a
+        out.append(j)
+    return out, ok
+
+
+def s81b_lines_out(text):
+    """[s81b] a stdout capture with the s81b marker lines removed (callers compare the removed
+    lines with an exact expected list: s81b_lines)."""
+    return "\n".join(l for l in text.splitlines() if "[s81b]" not in l)
+
+
+def s81b_lines(text):
+    """[s85b] the s81b lines s81b_lines_out removes, in order."""
+    return [l for l in text.splitlines() if "[s81b]" in l]
+
+
+def s81b_bind_line(n_jobs):
+    """[s85b] generate_step3_scoring_jobs.py's off binding line, exact."""
+    return f"  [s81b] off-mode binding: {n_jobs} jobs bound to their chunk sha256 (no Step 2 pin)"
+
+
+def s81b_rows_line(run):
+    """[s85b] the aggregate's off check line, exact; the seed count is read from the run's NPZ."""
+    import numpy as np
+    with np.load(Path(run) / "bidirectional_survivors_binary.npz") as z:
+        n = int(z["seeds"].size)
+    return f"  [s81b] scored rows equal the NPZ ({n} seeds)"
+
+
+S81B_DOWN_WARN = ("WARNING: [s81b] chunk transfer to downnode failed (--step2-apply off); no jobs go to "
+                  "downnode: ssh: connect to host downnode: No route to host")
+S81B_DOWN_DISPATCH = "  [s81b] dispatch nodes: ['localhost', 'stubnode']; left out: ['downnode']"
+
+
 def sc_off(C, ov=None, tag="off"):
-    """G0.*: off, new code vs the baseline files: generator jobs + chunks byte-identical; shell
-    --dry-run jobs + chunks + stdout identical; worker rows identical (timestamp removed);
-    aggregate output bytes + stdout identical, no sidecar."""
+    """G0.*: off, new code vs the baseline files: generator jobs + chunks equal the baseline's
+    once the s81b chunk binding is set aside (checked); shell --dry-run jobs + chunks + stdout
+    identical modulo the s81b line; worker rows identical (timestamp removed); aggregate output
+    bytes identical and stdout identical modulo the s81b line, no sidecar."""
     out = {}
     rn = new_tree(C, f"{tag}_new", ov, "A")
     rb = new_tree(C, f"{tag}_base", C.base_ov, "A")
@@ -1072,13 +1157,21 @@ def sc_off(C, ov=None, tag="off"):
         bad = (False, f"new generator off rc {pn.returncode}: {(pn.stdout + pn.stderr).strip().splitlines()[-1:]}")
         return {k: bad for k in ("G0.gen_off_identical", "G0.worker_off_identical",
                                  "G0.aggregate_off_identical", "G0.shell_off_identical")}
-    same_jobs = pn.returncode == 0 and pb.returncode == 0 and jn.is_file() and jb.is_file() and \
-        jn.read_text().replace(str(rn), "<R>") == jb.read_text().replace(str(rb), "<R>")
+    jn_data, ok_bind = s81b_strip(json.loads(jn.read_text()), rn)
+    jb_data = json.loads(jb.read_text())
+    same_jobs = (pn.returncode == 0 and pb.returncode == 0 and jb.is_file() and ok_bind
+                 and json.dumps(jn_data, sort_keys=True).replace(str(rn), "<R>") ==
+                 json.dumps(jb_data, sort_keys=True).replace(str(rb), "<R>")
+                 and CHUNK_ARG not in jb.read_text())
     cn = {f.name: f.read_bytes() for f in (rn / "scoring_chunks").glob("*")}
     cb = {f.name: f.read_bytes() for f in (rb / "scoring_chunks").glob("*")}
-    sout = pn.stdout.replace(str(rn), "<R>") == pb.stdout.replace(str(rb), "<R>")
-    out["G0.gen_off_identical"] = (same_jobs and cn == cb and bool(cn) and sout and CHUNK_ARG not in jn.read_text(),
-                                   f"rc {pn.returncode}/{pb.returncode}; jobs equal {same_jobs}; {len(cn)} chunks equal {cn == cb}; stdout equal {sout}")
+    sout = s81b_lines_out(pn.stdout).replace(str(rn), "<R>") == \
+        s81b_lines_out(pb.stdout).replace(str(rb), "<R>") \
+        and s81b_lines(pn.stdout) == [s81b_bind_line(len(jn_data))] and s81b_lines(pb.stdout) == []
+    out["G0.gen_off_identical"] = (same_jobs and cn == cb and bool(cn) and sout,
+                                   f"rc {pn.returncode}/{pb.returncode}; jobs equal after the s81b set-aside "
+                                   f"{same_jobs} (binding checked {ok_bind}); {len(cn)} chunks equal {cn == cb}; "
+                                   f"stdout equal modulo the s81b line {sout}")
     # worker off
     stage(rn)
     stage(rb)
@@ -1094,9 +1187,13 @@ def sc_off(C, ov=None, tag="off"):
     pgn, svn, scn = run_aggregate(rn, res, "off", "off")
     pgb, svb, scb = run_aggregate(rb, res, "base", "off")
     oka = pgn.returncode == 0 and pgb.returncode == 0 and svn is not None and svn == svb \
-        and pgn.stdout == pgb.stdout and scn is None and not (rn / SIDECAR).exists()
+        and s81b_lines_out(pgn.stdout) == s81b_lines_out(pgb.stdout) \
+        and s81b_lines(pgn.stdout) == [s81b_rows_line(rn)] and s81b_lines(pgb.stdout) == [] \
+        and scn is None and not (rn / SIDECAR).exists()
     out["G0.aggregate_off_identical"] = (oka, f"rc {pgn.returncode}/{pgb.returncode}; output equal {svn == svb}; "
-                                         f"stdout equal {pgn.stdout == pgb.stdout}; sidecar {scn is not None}")
+                                         f"stdout equal modulo the s81b line "
+                                         f"{s81b_lines_out(pgn.stdout) == s81b_lines_out(pgb.stdout)}; "
+                                         f"sidecar {scn is not None}")
     # shell dry-run off
     for r in (rn, rb):
         for n in ("scoring_jobs.json",):
@@ -1104,13 +1201,19 @@ def sc_off(C, ov=None, tag="off"):
         shutil.rmtree(r / "scoring_chunks")
     sn, _ = run_shell(rn, "off", 0, dry=True)
     sb, _ = run_shell(rb, "off", 0, dry=True)
-    eq = (sn.stdout.replace(str(rn), "<R>") == sb.stdout.replace(str(rb), "<R>")
-          and (rn / "scoring_jobs.json").read_text().replace(str(rn), "<R>") ==
-          (rb / "scoring_jobs.json").read_text().replace(str(rb), "<R>")
+    jd_new, okd = s81b_strip(json.loads((rn / "scoring_jobs.json").read_text()), rn)
+    jd_base = json.loads((rb / "scoring_jobs.json").read_text())
+    eq = (sn.returncode == 0 and sb.returncode == 0 and okd
+          and s81b_lines_out(sn.stdout).replace(str(rn), "<R>") ==
+          s81b_lines_out(sb.stdout).replace(str(rb), "<R>")
+          and s81b_lines(sn.stdout) == [s81b_bind_line(len(jd_new))] and s81b_lines(sb.stdout) == []
+          and json.dumps(jd_new, sort_keys=True).replace(str(rn), "<R>") ==
+          json.dumps(jd_base, sort_keys=True).replace(str(rb), "<R>")
           and {f.name: f.read_bytes() for f in (rn / "scoring_chunks").glob("*")} ==
           {f.name: f.read_bytes() for f in (rb / "scoring_chunks").glob("*")})
     out["G0.shell_off_identical"] = (sn.returncode == 0 and sb.returncode == 0 and eq,
-                                     f"rc {sn.returncode}/{sb.returncode}; stdout + jobs + chunks equal {eq}")
+                                     f"rc {sn.returncode}/{sb.returncode}; stdout + jobs + chunks equal after the "
+                                     f"s81b set-aside {eq}")
     return out
 
 
@@ -1153,7 +1256,6 @@ def main():
     space = recording_space()
     C.pins = {g: make_pin(C.params, sha_f(C.fx / f"{g}.npz"), space, f"item4b_{g}") for g in ("A", "B")}
     C.base_ov = baseline_overrides(a.baseline_rev)
-    C.fix1_base_ov = fix1_base_overrides(FIX1_BASE_REV)
     gate("P0.baseline_is_pre_item4", all("--step2-apply" not in C.base_ov[f] for f in CHANGED),
          f"{a.baseline_rev}: {CHANGED} carry no --step2-apply")
     gate("P1.pins_equal_config_other_digest",
@@ -1196,12 +1298,16 @@ def main():
         ("CM_worker_no_verify", W, "            verify_chunk_bytes(step2_chunk_bytes, step2_binding, args.seeds_file)\n",
          "            pass\n", "G1.stale_chunk_worker_refuses",
          lambda ov, t: sc_acceptance(C, ov, t, ("worker",))["G1.stale_chunk_worker_refuses"]),
+        # [s85b] re-aimed: the on binding block made to run for an off job (it carries
+        # --chunk-sha256 but no delivery) -> every off job refused, off rows change
         ("CM_worker_binding_ungated", W,
-         "    if step2_delivery is not None or args.chunk_sha256 is not None or args.step2_pin_digest is not None:\n",
-         "    if True:\n", "G0.worker_off_identical", lambda ov, t: sc_off(C, ov, t)["G0.worker_off_identical"]),
-        ("CM_worker_binding_optional", W,
-         "    if step2_delivery is not None or args.chunk_sha256 is not None or args.step2_pin_digest is not None:\n",
-         "    if args.chunk_sha256 is not None and args.step2_pin_digest is not None and step2_delivery is not None:\n",
+         "    step2_chunk_bytes = None\n    if step2_delivery is not None:\n",
+         "    step2_chunk_bytes = None\n    if step2_delivery is not None or args.chunk_sha256 is not None:\n",
+         "G0.worker_off_identical", lambda ov, t: sc_off(C, ov, t)["G0.worker_off_identical"]),
+        # [s81b] the item-4 combined-condition seam is gone (the on arm and the off arm each
+        # have their own block); the half-bound refusal now lives in check_off_chunk_arg
+        ("CM_worker_binding_optional", U,
+         "    if pin_digest is not None:\n", "    if False:\n",
          "G1.worker_refuses_half_bound", lambda ov, t: sc_half_bound(C, ov, t)),
         ("CM_worker_no_row_binding", W, "                r['metadata'][BINDING_KEY] = binding_record(step2_binding)\n",
          "                pass\n", "G2.rows_carry_pin_digest",
@@ -1212,7 +1318,7 @@ def main():
          "G1.transfer_fail_drops_node", lambda ov, t: sc_transfer(C, ov, t, ("fail_on",))["G1.transfer_fail_drops_node"]),
         ("CM_shell_on_gate_everywhere", S, '    if [[ "$STEP2_APPLY" == "on" ]]; then\n        # [item 4b] on: a failed chunk transfer',
          '    if true; then\n        # [item 4b] on: a failed chunk transfer',
-         "G0.transfer_fail_off_unchanged", lambda ov, t: sc_transfer(C, ov, t, ("fail_off",))["G0.transfer_fail_off_unchanged"]),
+         "G0.transfer_fail_off_drops_node", lambda ov, t: sc_transfer(C, ov, t, ("fail_off",))["G0.transfer_fail_off_drops_node"]),
         ("CM_agg_no_check", S, 'if os.environ.get("STEP2_APPLY") == "on":\n    from utils.step2_config import Step2ConfigError, check_aggregate\n',
          'if False:\n    from utils.step2_config import Step2ConfigError, check_aggregate\n',
          "G1.aggregate_refuses_partial", lambda ov, t: sc_aggregate_partial(C, ov, t)),
@@ -1251,13 +1357,18 @@ def main():
          "G2.step5_record_carries_pin_digest",
          lambda ov, t: sc_acceptance(C, ov, t, ("pass",))["G2.step5_record_carries_pin_digest"]),
         # ---- fix 1 (attack B-1): one down node under on
-        ("CM_fix_down_stops_all", S, '            STEP2_DOWN_NODES="$STEP2_DOWN_NODES $NODE"\n            continue\n',
-         "            exit 3\n", "G1.down_node_run_completes",
+        ("CM_fix_down_stops_all", S,
+         '            echo "WARNING: [item 4b] chunk transfer to $NODE failed (--step2-apply on); no jobs go to $NODE"\n            STEP2_DOWN_NODES="$STEP2_DOWN_NODES $NODE"\n            continue\n',
+         '            echo "WARNING: [item 4b] chunk transfer to $NODE failed (--step2-apply on); no jobs go to $NODE"\n            exit 3\n',
+         "G1.down_node_run_completes",
          lambda ov, t: sc_down_node(C, ov, t, ("on",))["G1.down_node_run_completes"]),
-        ("CM_fix_dispatch_full_config", S, '--config "$STEP2_DISPATCH_CONFIG"\n', "--config distributed_config.json\n",
+        ("CM_fix_dispatch_full_config", S,
+         'if [[ "$STEP2_APPLY" == "on" ]]; then\n    "$PYTHON_LOCAL" scripts_coordinator.py --jobs-file scoring_jobs.json --config "$STEP2_DISPATCH_CONFIG"\n',
+         'if [[ "$STEP2_APPLY" == "on" ]]; then\n    "$PYTHON_LOCAL" scripts_coordinator.py --jobs-file scoring_jobs.json --config distributed_config.json\n',
          "G1.down_node_gets_no_jobs", lambda ov, t: sc_down_node(C, ov, t, ("on",))["G1.down_node_gets_no_jobs"]),
-        ("CM_fix_down_kept", S, '            STEP2_DOWN_NODES="$STEP2_DOWN_NODES $NODE"\n',
-         '            STEP2_GOOD_NODES="$STEP2_GOOD_NODES $NODE"\n',
+        ("CM_fix_down_kept", S,
+         '            echo "WARNING: [item 4b] chunk transfer to $NODE failed (--step2-apply on); no jobs go to $NODE"\n            STEP2_DOWN_NODES="$STEP2_DOWN_NODES $NODE"\n',
+         '            echo "WARNING: [item 4b] chunk transfer to $NODE failed (--step2-apply on); no jobs go to $NODE"\n            STEP2_GOOD_NODES="$STEP2_GOOD_NODES $NODE"\n',
          "G1.down_node_gets_no_jobs", lambda ov, t: sc_down_node(C, ov, t, ("on",))["G1.down_node_gets_no_jobs"]),
         ("CM_fix_filter_drops_good", S,
          'if n["hostname"] == "localhost" or (n["hostname"] in good and n["hostname"] not in down)]',
@@ -1270,13 +1381,28 @@ def main():
         ("CM_fix_worker_no_verify", W, "            verify_chunk_bytes(step2_chunk_bytes, step2_binding, args.seeds_file)\n",
          "            pass\n", "G1.reroute_target_stale_refused",
          lambda ov, t: sc_down_node(C, ov, t, ("stale",))["G1.reroute_target_stale_refused"]),
+        # [s81b] off now shares the dispatch/pull mechanism with on by design; the guarded
+        # seams are the off branches themselves
+        # [s85b] re-aimed: the on dispatch branch ungated -> an off run with no failed copy is
+        # sent to a dispatch config that was never written (caught by the clean off reference run)
         ("CM_fix_dispatch_ungated", S,
-         'if [[ "$STEP2_APPLY" == "on" ]]; then\n    "$PYTHON_LOCAL" scripts_coordinator.py',
-         'if true; then\n    "$PYTHON_LOCAL" scripts_coordinator.py',
-         "G0.down_node_off_unchanged", lambda ov, t: sc_down_node(C, ov, t, ("off",))["G0.down_node_off_unchanged"]),
-        ("CM_fix_pull_ungated", S, 'if [[ "$STEP2_APPLY" == "on" ]]; then\n    PULL_NODES=',
-         'if true; then\n    PULL_NODES=',
-         "G0.down_node_off_unchanged", lambda ov, t: sc_down_node(C, ov, t, ("off",))["G0.down_node_off_unchanged"]),
+         'if [[ "$STEP2_APPLY" == "on" ]]; then\n    "$PYTHON_LOCAL" scripts_coordinator.py --jobs-file scoring_jobs.json --config "$STEP2_DISPATCH_CONFIG"\n',
+         'if true; then\n    "$PYTHON_LOCAL" scripts_coordinator.py --jobs-file scoring_jobs.json --config "$STEP2_DISPATCH_CONFIG"\n',
+         "G0.down_node_off_drops_node", lambda ov, t: sc_down_node(C, ov, t, ("off",))["G0.down_node_off_drops_node"]),
+        # [s85b] CM_fix_pull_ungated is not re-aimed: under off, s81b sets STEP2_GOOD_NODES to the
+        # nodes that took the chunks, so "pull from STEP2_GOOD_NODES" equals the off filter whenever
+        # no ramdisk copy failed -- an equivalent mutant in this fixture (see READY_S85B)
+        ("CM_fix_dispatch_off_ignored", S,
+         'elif [[ -f "$STEP2_DISPATCH_CONFIG" ]]; then\n', 'elif false; then\n',
+         "G0.down_node_off_drops_node", lambda ov, t: sc_down_node(C, ov, t, ("off",))["G0.down_node_off_drops_node"]),
+        ("CM_fix_pull_off_all", S,
+         '        [[ " $_RAMDISK_DOWN_NODES " == *" $N "* || " $STEP2_DOWN_NODES " == *" $N "* ]] || echo "$N"\n',
+         '        [[ " $_RAMDISK_DOWN_NODES " == *" $N "* ]] || echo "$N"\n',
+         "G0.down_node_off_drops_node", lambda ov, t: sc_down_node(C, ov, t, ("off",))["G0.down_node_off_drops_node"]),
+        ("CM_fix_off_scp_swallowed", S,
+         '        if ! _S81B_ERR=$(scp -q scoring_chunks/*.json ${REMOTE_USER}@${NODE}:${REMOTE_BASE}/scoring_chunks/ 2>&1); then\n',
+         '        if false; then\n',
+         "G0.down_node_off_drops_node", lambda ov, t: sc_down_node(C, ov, t, ("off",))["G0.down_node_off_drops_node"]),
     ]
     if not a.only_gates and hasattr(C, "agg_b"):
         for i, (mid, rel, old, new, target, fn) in enumerate(MUT):

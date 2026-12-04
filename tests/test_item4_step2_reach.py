@@ -23,7 +23,11 @@ WHAT IT RUNS. Real code, real CLIs, synthetic data only (no draw file is read):
   * the coordinator's job-file heredoc (scripts_coordinator.py:964-1000) and
     distributed_worker.py's argv rule (:343), on localhost, no ssh.
 The baseline is the same files at --baseline-rev, unpacked with git archive (not HEAD), so the
-"off is today" gates compare new code with old code, not with itself.
+"off is today" gates compare new code with old code, not with itself. [s81b, 2026-12-03] The
+G1.gen_off_identical / G1.shell_off_identical comparisons set aside the s81b off chunk binding
+(checked): off jobs now carry --chunk-sha256 = their chunk bytes. Everything else about off
+must still equal the baseline; the s81b behaviours themselves are tested in
+tests/test_s81b_stale_chunk_off.py.
 
 THE NINE PLAN CHECKS -> GATES
   1 off is today        G1.gen_off_identical, G1.shell_off_identical, G1.worker_off_identical,
@@ -544,12 +548,31 @@ def run_step5(run: Path, d: Path, survivors: Path, extra=()):
 
 
 # ================================================================ gate functions
+CHUNK_ARG = "--chunk-sha256"      # [s81b] the off job's chunk binding
+
+
 def g_gen_identical(a: Path, b: Path):
+    """Base (a) vs new (b): jobs + chunks equal once the s81b off chunk binding is set aside
+    (checked: --chunk-sha256 = the job's chunk bytes, and the chunk_sha256 field)."""
     ja, jb = a / "scoring_jobs.json", b / "scoring_jobs.json"
     if not ja.is_file() or not jb.is_file():
         return False, f"jobs file missing: a={ja.is_file()} b={jb.is_file()}"
-    if ja.read_bytes() != jb.read_bytes():
-        return False, f"scoring_jobs.json differs ({sha_file(ja)[:12]} vs {sha_file(jb)[:12]})"
+    stripped, ok_bind = [], True
+    for j in json.loads(jb.read_text()):
+        j = dict(j)
+        argv = list(j.get("args") or [])
+        want = sha_file(Path(b) / j["chunk_file"]) if j.get("chunk_file") else None
+        if (len(argv) >= 2 and argv[-2] == CHUNK_ARG and len(str(argv[-1])) == 64
+                and argv[-1] == want and j.get("chunk_sha256") == want):
+            argv = argv[:-2]
+        else:
+            ok_bind = False
+        j.pop("chunk_sha256", None)
+        j["args"] = argv
+        stripped.append(j)
+    if not ok_bind or json.loads(ja.read_text()) != stripped:
+        return False, (f"scoring_jobs.json differs after the s81b set-aside "
+                       f"(binding checked {ok_bind}; {sha_file(ja)[:12]} vs {sha_file(jb)[:12]})")
     ca = sorted(p.name for p in (a / "scoring_chunks").glob("*"))
     cb = sorted(p.name for p in (b / "scoring_chunks").glob("*"))
     if ca != cb:
@@ -557,7 +580,7 @@ def g_gen_identical(a: Path, b: Path):
     for n in ca:
         if (a / "scoring_chunks" / n).read_bytes() != (b / "scoring_chunks" / n).read_bytes():
             return False, f"chunk {n} differs"
-    return True, f"jobs sha {sha_file(ja)[:12]}, {len(ca)} chunks byte-identical"
+    return True, f"jobs equal after the s81b set-aside ({sha_file(ja)[:12]}), {len(ca)} chunks byte-identical"
 
 
 def g_delivers(run: Path, params):

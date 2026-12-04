@@ -42,6 +42,15 @@ aggregate refuses missing, stale or foreign results (check_aggregate) and writes
 survivors_with_scores.step2_binding.json, and Step 5 refuses rows whose pin digest is not the
 supplied pin's (check_row_bindings). See the section "item 4b binding" below.
 
+OFF-MODE CHUNK BINDING (s81b, 2026-12-03; owner ruling 2026-12-03 11:29, land before run 1
+of the Step 0-6 tests), off only: every off job also carries --chunk-sha256 alone (no pin —
+off has no Step 2 pin). The worker scores only bytes that hash to it, so a rig holding an
+older chunk of the same name (a failed chunk copy used to be ignored, run_step3_full_scoring.sh
+off arm) fails the job and the coordinator retries it on localhost. The Step 3 shell drops a
+node whose chunk copy fails (as the on arm does), and the Step 3 aggregate (off) refuses
+scored rows or a scored seed set that differ from the NPZ (run_step3_full_scoring.sh Phase 5).
+See bind_off_chunks / check_off_chunk_arg below.
+
 HISTORY BINDING (item 4c, 2026-11-29; Beta X-ITEM4-STEP2 R2 Q4), on only: every job also
 carries the sha256 of the train and holdout files named on the Step 3 CLI; the worker uses
 only bytes that hash to them; rows carry metadata.step2_history; the aggregate checks the
@@ -466,8 +475,9 @@ def check_row_stamps(rows: Iterable[Dict[str, Any]], mode: str) -> Dict[str, int
 
 
 # ----------------------------------------------------------------------------- item 4b binding
-# [item 4b, 2026-11-29; Beta X-ITEM4-STEP2 R1 Q2/Q4] step2_apply on only. Off jobs carry none
-# of this and no off code path calls it.
+# [item 4b, 2026-11-29; Beta X-ITEM4-STEP2 R1 Q2/Q4] step2_apply on. [s81b, 2026-12-03] off
+# carries only the chunk part: every off job carries CHUNK_ARG alone (bind_off_chunks) and the
+# worker refuses other bytes (check_off_chunk_arg); off rows stay unstamped.
 #   B1 chunk binding: each on job carries the sha256 of the chunk bytes it was generated with
 #      (CHUNK_ARG); the worker scores only bytes that hash to it, else it refuses (no rows).
 #      The Step 3 aggregate (on) accepts a chunk's rows only if they carry the job's chunk
@@ -513,8 +523,32 @@ def check_binding_args(chunk_sha256: Any, pin_digest: Any) -> Dict[str, str]:
     return {"chunk_sha256": chunk_sha256, "pin_digest": pin_digest}
 
 
+def bind_off_chunks(jobs: List[Dict[str, Any]]) -> None:
+    """Generator side (off, s81b): give each job the sha256 of its chunk file as written, as a
+    worker arg and as a job field (no pin — an off run has no Step 2 pin). Raises
+    Step2ConfigError if a chunk is missing."""
+    for j in jobs:
+        cf = j.get("chunk_file")
+        if not cf or not Path(cf).is_file():
+            raise Step2ConfigError(f"{j.get('job_id')}: chunk file {cf!r} missing")
+        h = sha256_file(cf)
+        j["args"] = list(j["args"]) + [CHUNK_ARG, h]
+        j["chunk_sha256"] = h
+
+
+def check_off_chunk_arg(chunk_sha256: Any, pin_digest: Any) -> Dict[str, str]:
+    """Worker side (off, s81b): --chunk-sha256 present and well formed; --step2-pin-digest is
+    refused without a Step 2 delivery (a half-bound job cannot run)."""
+    if pin_digest is not None:
+        raise Step2ConfigError(f"{PIN_ARG} given without --scorer-config-json (an off job "
+                               f"carries only {CHUNK_ARG})")
+    if not _is_hex64(chunk_sha256):
+        raise Step2ConfigError(f"{CHUNK_ARG} missing or malformed ({chunk_sha256!r})")
+    return {"chunk_sha256": chunk_sha256}
+
+
 def verify_chunk_bytes(data: bytes, binding: Dict[str, str], path: Any = "") -> None:
-    """Worker side (on): the bytes read are the bytes the job was generated with."""
+    """Worker side (on and off): the bytes read are the bytes the job was generated with."""
     got = sha256_bytes(data)
     if got != binding["chunk_sha256"]:
         raise Step2ConfigError(f"chunk {path} sha256 {got} != the job's {CHUNK_ARG} "

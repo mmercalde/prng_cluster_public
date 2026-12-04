@@ -40,8 +40,10 @@ WHAT IS UNDER TEST (on only; off must equal e29271d):
   FIX 2 (s12s, Beta X-ITEM4C R1 Q2/Q4, findings 2 and 3):
   F2 shell      Phase 5 writes the record as .pending; it is published (temp file + rename, with
                 step3_result) only after Phase 6 passes; a refused Phase 6 leaves no record and
-                Step 5 on refuses (G2.phase6_refusal_publishes_no_record, a constructed worker
-                error row first in the aggregate); Step 5 refuses a record without step3_result
+                Step 5 on refuses (G2.phase6_refusal_publishes_no_record, a constructed
+                malformed row -- features emptied, no 'error' key, which the s83b merge would
+                refuse at Phase 5 -- first in the aggregate); Step 5 refuses a record without
+                step3_result
                 (G2.step5_refuses_unvalidated_record); a failed rename leaves none (G2.publish_*).
   F3 shell      .ready goes before either history file is touched, on localhost and on each
                 remote; a remote whose .ready cannot go is left out before any copy. A failed
@@ -809,9 +811,12 @@ def sc_keep(C, ov=None, tag="kp"):
 # ================================================================ item 4c fix 2
 # [F2, Beta X-ITEM4C R1 Q2 / finding 2] a coordinator stub that runs the real worker (as COORD),
 # then turns the row the aggregate will put first (Phase 5's own order: sorted chunk files,
-# stable sort by score, descending) into a worker error row (full_scoring_worker.py:526-528
-# shape: features {}, an 'error' key) that keeps its seed, score and identity stamps. Phase 5
-# accepts it; Phase 6 refuses the output (fewer than 46 features on the first row).
+# stable sort by score, descending) into a malformed row (features emptied) that keeps its seed,
+# score and identity stamps. Phase 5 accepts it; Phase 6 refuses the output (fewer than 46
+# features on the first row). [s83b, 2026-12-03] the row carries NO 'error' key: a row with one
+# is refused at Phase 5 by the s83b merge refusal (owner 12:04/12:07 rulings; tested in
+# tests/test_s81b_stale_chunk_off.py G12/G13), so this Phase-6 gate uses a row that still
+# reaches Phase 6.
 COORD_ERRROW = COORD.replace(
     "Path('COORD_LOG.json').write_text(json.dumps(log, indent=1))",
     "\n".join([
@@ -821,9 +826,8 @@ COORD_ERRROW = COORD.replace(
         "_f, _i, _r = _rows[0]",
         "_data = json.loads(_f.read_text())",
         "_data[_i]['features'] = {}",
-        "_data[_i]['error'] = 'stub: constructed worker error row (item 4c fix 2 gate)'",
         "_f.write_text(json.dumps(_data))",
-        "log['error_row'] = {'file': _f.name, 'seed': _r.get('seed')}",
+        "log['malformed_row'] = {'file': _f.name, 'seed': _r.get('seed')}",
         "Path('COORD_LOG.json').write_text(json.dumps(log, indent=1))"]))
 assert COORD_ERRROW != COORD, "coordinator error-row hook not found"
 
@@ -1232,6 +1236,13 @@ def rd_same(a, b):
 RD_ALL = ("ident", "stale", "copyfail", "sentinel", "local", "none", "n1")
 
 
+def s81b_expected(r):
+    """[s85b] the exact s81b lines of a full off shell run with no failed copy: the generator's
+    binding line (job count from the run's scoring_jobs.json), then the aggregate's NPZ line."""
+    n_jobs = len(json.loads((Path(r) / "scoring_jobs.json").read_text()))
+    return [t4b.s81b_bind_line(n_jobs), t4b.s81b_rows_line(r)]
+
+
 def sc_rd(C, ov=None, tag="rd", which=RD_ALL):
     out = {}
     if not hasattr(C, "rd_ref"):       # the correct-cache off run (current code): the reference aggregate
@@ -1241,7 +1252,16 @@ def sc_rd(C, ov=None, tag="rd", which=RD_ALL):
         # G0: a correct cache, full off run, current code vs the start state's preload + Step 3 shell
         st = rd_off(C, C.rd_start_ov, f"{tag}_ident_start", stale=False)
         new = ref if ov is None else rd_off(C, ov, f"{tag}_ident_new", stale=False)
-        so = new["out"].replace(str(new["r"]), "<R>") == st["out"].replace(str(st["r"]), "<R>")
+        # [s81b] the s81b set-aside (checked), as in G0.shell_full_off_identical: the new shell's
+        # stdout carries the two s81b marker lines the start state's shell does not print
+        # [s85b] the removed lines are compared with the exact expected list (finding 8). The start
+        # state swaps only the shell and the preload, so it runs the current generator and prints
+        # its binding line, but not the aggregate's NPZ line.
+        _s81b_side = lambda t: "\n".join(l for l in t.splitlines() if "[s81b]" not in l)   # noqa: E731
+        so = _s81b_side(new["out"]).replace(str(new["r"]), "<R>") == \
+            _s81b_side(st["out"]).replace(str(st["r"]), "<R>") \
+            and t4b.s81b_lines(new["out"]) == s81b_expected(new["r"]) \
+            and t4b.s81b_lines(st["out"]) == s81b_expected(st["r"])[:1]
         same = rd_same(new["agg"], st["agg"])
         out["G0.rd_correct_cache_off_identical_to_start"] = (
             new["rc"] == st["rc"] == 0 and so and same and new["argv"] == st["argv"] and new["cfg"] is None
@@ -1521,7 +1541,7 @@ def sc_p6(C, ov=None, tag="p6", which=("p6fail", "marked", "atomic")):
         p5_ok = p.returncode != 0 and "AGGREGATION COMPLETE" in p.stdout and "VALIDATION FAILED" in p.stdout
         out["G2.phase6_refusal_publishes_no_record"] = (
             bool(good) and p5_ok and gone and ok5,
-            f"old pair present {bool(good)}; error row {(log or {}).get('error_row')}; shell rc {p.returncode}; "
+            f"old pair present {bool(good)}; malformed row {(log or {}).get('malformed_row')}; shell rc {p.returncode}; "
             f"Phase 5 passed {'AGGREGATION COMPLETE' in p.stdout}; Phase 6 refused {'VALIDATION FAILED' in p.stdout}; "
             f"record absent {not (r / SIDECAR).exists()}, pending absent {not pend.exists()}; Step 5: {det5}")
     if "marked" in which:
@@ -1728,6 +1748,9 @@ def dc_core(side):
     # [hash policy B4, 2026-12-02] data_context.lottery_data is new; the baseline never writes it
     # (gated in tests/test_hash_policy_b1_b6.py, B4)
     dc.pop("lottery_data", None)
+    # [grading fix 6, d1dfa3f] data_context.training_input is new (--record-training-input,
+    # default on); the 12751d0 baseline never writes it
+    dc.pop("training_input", None)
     src = dict(dc.get("survivor_source") or {})
     src.pop("file_path", None)
     dc["survivor_source"] = src
@@ -1752,8 +1775,14 @@ def sc_off(C, ov=None, tag="off"):
         p, log = run_shell(r, stubs(r), "off", tag="shell_off")
         trees[k] = (r, p, log)
     (rn, pn, ln), (rb, pb, lb) = trees["new"], trees["base"]
-    so = pn.stdout.replace(str(rn), "<R>") == pb.stdout.replace(str(rb), "<R>") and \
-        pn.stderr.replace(str(rn), "<R>") == pb.stderr.replace(str(rb), "<R>")
+
+    def s81b_side(text):
+        """[s81b] a stdout capture with the s81b marker lines removed (presence checked here)."""
+        return "\n".join(l for l in text.splitlines() if "[s81b]" not in l)
+    # [s85b] the removed lines are compared with the exact expected list (finding 8)
+    so = s81b_side(pn.stdout.replace(str(rn), "<R>")) == s81b_side(pb.stdout.replace(str(rb), "<R>")) \
+        and t4b.s81b_lines(pn.stdout) == s81b_expected(rn) and t4b.s81b_lines(pb.stdout) == [] \
+        and pn.stderr.replace(str(rn), "<R>") == pb.stderr.replace(str(rb), "<R>")
     rown = {k: t4b.strip_ts(v) for k, v in t4b.result_rows(rn).items()}
     rowb = {k: t4b.strip_ts(v) for k, v in t4b.result_rows(rb).items()}
     ra = bool(rown) and json.dumps(rown, sort_keys=True) == json.dumps(rowb, sort_keys=True)

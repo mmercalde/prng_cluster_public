@@ -113,6 +113,8 @@ Full text: `docs/TFM_RESEARCH_PHILOSOPHY_AND_MINDSET.md`.
 - Write your own throwaway checks under a temp directory outside the repository.
 - Write your reviews to **`docs/exchange/from_beta/`**. That is the only place in the repository
   you write.
+- Read only what the review needs: a named section or line range, not the whole file (the
+  rule in `CLAUDE.md`, section "API-credit agents"; owner 2026-12-03).
 
 ## 4. What you must never do
 

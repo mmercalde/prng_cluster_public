@@ -423,7 +423,8 @@ Example:
         sys.exit(1)
 
     # [item 4b] step2_apply on: bind each job to the sha256 of the chunk bytes just written
-    # and to the pin digest (utils/step2_config.bind_jobs). Off: nothing is added.
+    # and to the pin digest (utils/step2_config.bind_jobs). [s81b] off: bind each job to its
+    # chunk sha256 only (utils/step2_config.bind_off_chunks).
     if scorer_config_json is not None:
         from utils.step2_config import Step2ConfigError, bind_jobs
         try:
@@ -446,6 +447,18 @@ Example:
         _a0 = jobs[0]["args"]
         print(f"  Step 2 history dir (on only, {on_history_subdir(hs)}): "
               f"{Path(_a0[_a0.index('--train-history') + 1]).parent}/")
+    else:
+        # [s81b] off: bind each job to the sha256 of its chunk bytes (no pin — an off run has
+        # no Step 2 pin), so a rig that scores an older chunk of the same name (a failed chunk
+        # copy used to be hidden) is refused by the worker and the job retries on localhost.
+        from utils.step2_config import Step2ConfigError, bind_off_chunks
+        try:
+            bind_off_chunks(jobs)
+        except Step2ConfigError as e:
+            print(f"ERROR: [s81b] off-mode chunk binding failed: {e}")
+            sys.exit(1)
+        print(f"  [s81b] off-mode binding: {len(jobs)} jobs bound to their chunk sha256 "
+              f"(no Step 2 pin)")
 
     # Save jobs file
     save_json(jobs, args.output_file)

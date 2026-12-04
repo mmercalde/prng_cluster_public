@@ -144,6 +144,7 @@ None is ruled. Each shows the recommended value.
 | Check | Block | Pass |
 |---|---|---|
 | Rig hosts up in **Proxmox** (`.121 .155 .163`), CT100s up (`.122 .156 .164`) | P02 | All three rigs are powered down today: the owner powers them on first. Then: all six up; hostnames `rrig6600`, `rrig6600b`, `rrig6600c` |
+| **Landed worker files deployed to the CTs** (the section 3 fix: the new `full_scoring_worker.py` and `utils/step2_config.py`, and the other seven P02b files, from the landed commit in the main tree) | P01b (the lead, by the owner's 12:22 ruling; ssh) | P01b's nine files on each CT hash to the landed commit's digests — the P02b comparison, every line equal |
 | **rig-6600b was switched off 2026-12-01 22:00**, outlet off (`OWNER_RULING_rig6600_amdgpu_loadfile_20261201.txt`, read this session). On top of the power-on all three rigs need, it also needs its outlet and power button | P02 | `.155` and `.156` answer |
 | rig-6600 boots with its new amdgpu load file at the next boot (same ruling file) | P02 | Recorded, not checked here |
 | **Eight cards each** | P02 | `ls /dev/dri \| grep -c renderD` = 8 on each CT |
@@ -230,7 +231,7 @@ No other point in s76r's report contradicts s75d's runbook. s76r rows s75d alrea
 
 ---
 
-## 3. s76r row 4 against the code: **CONFIRMED** (by reading; not run on a rig)
+## 3. s76r row 4 against the code: **CONFIRMED** (by reading; not run on a rig) — **fixed in code, landed before run 1** (below)
 
 s76r row 4: in off mode a failed chunk copy to a CT leaves that CT scoring whatever `chunk_NNNN.json` it already
 holds, and nothing in the log shows it. Checked at `aa29a31`:
@@ -257,14 +258,43 @@ holds, and nothing in the log shows it. Checked at `aa29a31`:
 the job is retried on localhost against `$T/scoring_chunks/` (blocker 1, B16 closed), and the result is correct. An
 older file with an index at or above this run's chunk count is never named by a job. A partial `scp` can leave some
 new and some old files. **Between runs this matters directly:** run 1 leaves its chunks on every CT it used, and run 2
-and run 3 reuse the names.
+and run 3 reuse the names — but with the fix above a stale copy of the same name is refused by the worker's byte
+check and the copy failure itself drops the node, so the reuse is no longer a way to score a stale chunk.
 
-**What this runbook does about it (no code change):**
+**Fixed in code, landed before run 1** (owner ruling 2026-12-03 11:29: "have the stale-chunk fix in before run 1 as well"). All three runs then use the same code. The off arm now carries
+the on arm's three guards (item 4b) plus the error-row refusal:
+
+1. **A failed chunk copy drops the node (off).** The off copy keeps its error text; one WARNING names the node and
+   the error; dispatch and pull exclude it (`run_step3_full_scoring.sh:453-457`, `:468-503`, `:519`, `:552`).
+2. **Every off job carries `--chunk-sha256`** (its chunk bytes, no pin). The worker verifies the bytes it reads and
+   refuses other bytes with the named error `off-mode chunk refused (--chunk-sha256)` before any GPU work; the
+   existing retry-on-localhost path re-runs the job on the fresh local bytes (`generate_step3_scoring_jobs.py:451-460`;
+   `full_scoring_worker.py:652-669`).
+3. **The off aggregate refuses wrong rows.** Phase 5 (off) compares the scored rows' sorted seeds with the NPZ's
+   (row count and seed set) and refuses with a named message before `survivors_with_scores.json` is written; an
+   unreadable NPZ is a refusal, not a pass. The on arm's `check_aggregate` already covers on
+   (`run_step3_full_scoring.sh:767-788`).
+4. **The merge refuses any scored row (a row with a seed) that carries an error key** (s83b; owner rulings 2026-12-03 12:04/12:07, strict, no tolerance). The
+   worker writes `{'seed', 'score': 0.0, 'features': {}, 'error': ...}` when scoring one survivor fails
+   (`full_scoring_worker.py:528`); the merge now refuses such a row on either arm with `STEP3 MERGE REFUSED: N error
+   row(s)`, the count per chunk file and the first error text, and `survivors_with_scores.json` is not written
+   (`run_step3_full_scoring.sh:709` on). A worker that produced such a row removes its output file and exits 1, so the coordinator retries the chunk (`full_scoring_worker.py:836-858`). On both arms a row seed that is not an integer is refused, never coerced (`run_step3_full_scoring.sh:755-764`), and an earlier `survivors_with_scores.json` is removed at the start of Phase 5, so a refused merge leaves none (`:614-619`). (Under on, `check_aggregate` alone would pass a stamped error row — the
+   worker stamps every row, error rows included, `full_scoring_worker.py:810-819` — so this merge check is the
+   guard that refuses it there.)
+
+The fix is coordinator-path code. Beta reviewed it before commit: no LIVE objection (`docs/exchange/from_beta/X-STEP3-STALE-CHUNK_R1_BETA_REVIEW.md`). Its tests:
+`tests/test_s81b_stale_chunk_off.py` (29/29 gates, 19/19 mutants killed) and the adopted
+independent reproducer `tests/test_step3_stale_chunk_repro.py` (15/15 gates; A1/A4/A5 re-scoped to the end result,
+each with a one-line why).
+
+**What this runbook still does about it (checks, not code):**
+- P01b (the lead, owner's 12:22 ruling; ssh): deploy the landed worker files to the CTs, then P02b's hash
+  comparison as the pass test. A CT still holding the OLD `full_scoring_worker.py` refuses every job that carries `--chunk-sha256` (exit 1), and each job is then retried on localhost, one at a time. The result is still correct, but the retry removes the failed result from the manifest, so no log line names the CT (a to-do row, after the run), and the CT scores nothing.
+- P02b: the CT file hashes equal the landed commit's (now includes `utils/step2_config.py`, which a CT job imports
+  on both arms, `full_scoring_worker.py:628-822`).
 - P02c (owner, ssh): list and hash `scoring_chunks/` on each CT before the run.
 - P15b: after Step 3, scored rows must equal NPZ rows **and the scored seed set must equal the NPZ seed set**.
 - P15c (owner, ssh): after Step 3, the first N `chunk_*.json` on each CT hash equal to `$T/scoring_chunks/`.
-- A fix (stop the node on a failed copy, or bind chunk bytes in off mode, as Beta asked for the on arm) is
-  coordinator-path code: Beta before commit. Not part of these runs.
 
 ---
 
@@ -315,7 +345,7 @@ and run 3 reuse the names.
 | U-7 | Survivor count (could be 0) | **OPEN** (P13) |
 | U-8 | Step 2 duration against the 120-minute step timeout | **OPEN.** Now with the CTs in use, not VM101 alone; duration not measured (`agents/watcher_agent.py:362`) |
 | U-9 | Remote jobs to down bare-metal IPs fail fast | **No longer applies** (O-6 closed). Replaced by U-24 |
-| U-10 | B16: does Step 3 score the main tree's chunks | **MOOT for localhost** (B16 closed; the old CPU check P18 no longer applies: job files still name `/home/michael/distributed_prng_analysis/...` by design, `run_step3_full_scoring.sh:196`, and the coordinator maps them at dispatch, `scripts_coordinator.py:577-598`). Remote stale chunks are a separate open point, U-32 (section 3) |
+| U-10 | B16: does Step 3 score the main tree's chunks | **MOOT for localhost** (B16 closed; the old CPU check P18 no longer applies: job files still name `/home/michael/distributed_prng_analysis/...` by design, `run_step3_full_scoring.sh:196`, and the coordinator maps them at dispatch, `scripts_coordinator.py:577-598`). Remote stale chunks are a separate open point, U-32 (section 3, now fixed in code) |
 | U-11 | WATCHER preflight ramdisk auto-remediation | **OPEN** (`preflight_check.py:274` — only Step 3 is checked; remediation calls `bash ramdisk_preload.sh 3`, `:603-612`) |
 | U-12 | `survivors_with_scores.json` shape | **Settled by reading, compatible:** Step 3 writes a list of dicts (`run_step3_full_scoring.sh:700-713`); Step 6 reads a list or `{"survivors": [...]}` (`prediction_generator.py:1277-1278`) |
 | U-13 | `--no-llm` decision per step | **Settled by reading** (B14): file-based for Steps 1-6; Step 0 always proceeds |
@@ -335,7 +365,7 @@ and run 3 reuse the names.
 |---|---|---|
 | U-23 | A real WATCHER Step 1 launch with the dataset precheck; and Step 6 on the OpenCL backend. Beta R2: "UNAVAILABLE" | P13, P16 |
 | U-24 | How long the preload's `ssh` (no `ConnectTimeout`) waits on a CT that dies after preflight | P15 log times |
-| U-25 | Which `full_scoring_worker.py`, `distributed_worker.py` and helpers the CTs hold; whether old copies run today's off-mode jobs | P02b (owner), then P15 |
+| U-25 | Which `full_scoring_worker.py`, `distributed_worker.py` and helpers the CTs hold; whether old copies run today's off-mode jobs | P01b (lead deploy, owner's 12:22 ruling) + P02b (owner), then P15 |
 | U-26 | Whether LightGBM in Step 5 or 6 opens an OpenCL context on VM101's card (`TODO_CONSOLIDATED.md:70`) | `nvidia-smi` during Step 6 (owner) |
 | U-27 | Whether all 25 workers (24 rig + VM101 gpu0) exit after Step 1 (by reading they do: the coordinator sends every worker a shutdown frame at the end of `serve_trial`, `miner/range_miner_coordinator.py:9443`, `:10706-10710`, and the worker exits on it, `miner/range_miner_worker.py:2882-2891`) before Step 2's jobs reach the same cards | P14 |
 | U-28 | Step 2 and Step 3 durations on the verified CTs against the 120-minute step timeout | P15 log times |
@@ -347,9 +377,9 @@ and run 3 reuse the names.
 
 | # | Point | Settled by |
 |---|---|---|
-| U-32 | A CT in off mode scored a stale chunk after a silent `scp` failure (section 3; mechanism CONFIRMED by reading) | P15b, P15c |
+| U-32 | A CT in off mode scored a stale chunk after a silent `scp` failure (section 3; mechanism CONFIRMED by reading; **fixed in code, landed before run 1**) | The section 3 code (P01b deploy); P15b, P15c stay as checks |
 | U-33 | Whether the launcher's `[r]ange_miner_worker` pattern also matches a running agent's argv | Measured 2026-12-03 for an api-agent with the default rules: `[r]ange_miner_worker` does not match. An agent run with other `--disallowedTools` may differ; P05 line 2 shows it |
-| U-34 | Miner workers serving a second trial (section 9.2) | Reading, before run 3 |
+| U-34 | Miner workers serving a second trial (section 9.2) | Read 2026-12-03 (agent s86r, `U34_MINER_SECOND_TRIAL_20261203.md`): no. The workers exit after each trial and nothing relaunches them. Not tested by a run. Runs 1 and 2 use one trial. Run 3 as a multi-trial search needs new launch code |
 | U-35..U-39 | Run 3 unknowns (section 9.2) | Run 3 or reading |
 | U-40 | Whether the gate's projection tracks the full count at thresholds other than 0.30/0.30 | The run-2 P13 `stripes` line against its P10 record |
 | U-41 | Whether a 1/12 step in the hybrid match rate makes close thresholds equal (section 8.2) | Two close probes |
@@ -410,9 +440,45 @@ The bare-metal installs were wiped on 2026-11-28, so what boots now is for the o
 `.121/.155/.163` answer as Proxmox hosts and `.122/.156/.164` as CTs. Under Proxmox, WATCHER, Step 1 and Steps 2-3 all
 use the CT addresses (the next subsection).
 
-**P02b: Step 2-3 code on each CT (s76r row 3; owner: ssh)**
+**P01b: deploy the landed worker files to the three CTs (the lead, by the owner's 12:22 ruling; ssh)**
 ```bash
-F="distributed_worker.py full_scoring_worker.py scorer_trial_worker.py survivor_scorer.py reinforcement_engine.py holdout_quality.py models/global_state_tracker.py utils/survivor_loader.py"
+# run on VM101. The owner's 12:22 ruling: "Before we run you post the code OR update the rigs(once they are up)."
+# So: after the owner says the rigs are up (P02 passed), the lead deploys the landed commit's CT files, then P02b.
+# Method: the recorded rig deploy procedure -- git archive export of the landed commit, mkdir -p before scp,
+# scp -p, absolute paths, verify on the target by sha256 (docs/RUN4_LAUNCH_CHECKLIST.md:160-197; CLAUDE.md §2).
+test -z "$(cd $MAIN && git status --porcelain)" || { echo "MAIN TREE NOT CLEAN — stop"; false; }
+H=$(cd $MAIN && git rev-parse --short HEAD); EXP=/home/michael/run06_deploy_${H}
+mkdir -p "$EXP"
+(cd $MAIN && git archive HEAD distributed_worker.py full_scoring_worker.py scorer_trial_worker.py \
+  survivor_scorer.py reinforcement_engine.py holdout_quality.py models/global_state_tracker.py \
+  utils/survivor_loader.py utils/step2_config.py) | tar -x -C "$EXP"
+(cd $EXP && sha256sum distributed_worker.py full_scoring_worker.py scorer_trial_worker.py \
+  survivor_scorer.py reinforcement_engine.py holdout_quality.py models/global_state_tracker.py \
+  utils/survivor_loader.py utils/step2_config.py)   # the run-commit digests to compare against
+for ip in $CTS; do
+  echo "== $ip"
+  ssh -n -o BatchMode=yes -o ConnectTimeout=5 michael@$ip \
+    "mkdir -p /home/michael/distributed_prng_analysis/models /home/michael/distributed_prng_analysis/utils"
+  for f in distributed_worker.py full_scoring_worker.py scorer_trial_worker.py \
+           survivor_scorer.py reinforcement_engine.py holdout_quality.py; do
+    scp -p "$EXP/$f" "michael@$ip:/home/michael/distributed_prng_analysis/"
+  done
+  scp -p "$EXP/models/global_state_tracker.py" "michael@$ip:/home/michael/distributed_prng_analysis/models/"
+  scp -p "$EXP/utils/survivor_loader.py" "$EXP/utils/step2_config.py" \
+      "michael@$ip:/home/michael/distributed_prng_analysis/utils/"
+  ssh -n -o BatchMode=yes -o ConnectTimeout=5 michael@$ip \
+    "rm -rf /home/michael/distributed_prng_analysis/utils/__pycache__"
+done
+```
+Why: Step 3 pushes no code; its jobs run `full_scoring_worker.py` in the CT's own tree. The landed fix (section 3)
+changes that file and adds `utils/step2_config.py` to the files a CT job imports (the worker imports it on both arms,
+`full_scoring_worker.py:628-822`), so the nine files above are deployed from the landed commit in the main tree only —
+never from a worktree or a run tree. A CT still holding the old worker refuses every job that carries `--chunk-sha256` (exit 1), and each job is then retried on localhost, one at a time. The result is still correct, but the retry removes the failed result from the manifest, so no log line names the CT (a to-do row, after the run), and the CT scores nothing.
+**Pass test: run P02b (next block) — every CT sha256 line equals the run-commit line.**
+
+**P02b: Step 2-3 code on each CT (s76r row 3; owner: ssh; the P01b pass test)**
+```bash
+F="distributed_worker.py full_scoring_worker.py scorer_trial_worker.py survivor_scorer.py reinforcement_engine.py holdout_quality.py models/global_state_tracker.py utils/survivor_loader.py utils/step2_config.py"
 for ip in $CTS; do echo "== $ip"; ssh -n -o BatchMode=yes -o ConnectTimeout=5 michael@$ip \
   "cd ~/distributed_prng_analysis && sha256sum $F 2>&1 | cut -c1-16,65-; ls -l ~/rocm_env/bin/python"; done
 (cd $MAIN && echo "== run commit" && sha256sum $F | cut -c1-16,65-)
@@ -421,7 +487,8 @@ Why: Step 2 pushes only `survivor_scorer.py`, `reinforcement_engine.py`, `scorer
 push (`run_scorer_meta_optimizer.sh:255-266`). Step 3 pushes no code; its jobs run `full_scoring_worker.py` in the CT's
 own tree (`run_step3_full_scoring.sh:196`; `distributed_config.json` `script_path`, `python_env`). A CT with an old
 `scorer_trial_worker.py` writes no per-study result; the job fails and reruns on VM101 (`READY_B17_20261202.md` §4,
-per s76r). A difference is a fact to tell the owner. This runbook does not decide a redeploy (U-25).
+per s76r). A difference is a fact to tell the owner. The deploy is the lead's act, by the owner's 12:22 ruling (P01b);
+before the fix landed, this runbook decided no redeploy (U-25).
 
 **Steps 2-3 under the Proxmox boot (how the addresses resolve; by reading)**
 
@@ -873,7 +940,7 @@ list `step6_config`, `scored_survivors`, `lottery_history`, `model_sidecar`, `mo
 | The owner's go for the run, and the cap one-off if any, verbatim with time | `logs/e2e_session/OWNER_GO_run06${R}_<YYYYMMDD>.txt` (main tree, git-ignored) | Lead (CLAUDE.md section 1 rule 8) |
 | Run evidence: `logs/stage4/*`, `logs/run06/*`, the WATCHER logs, `watcher_decisions.jsonl`, `trse_context.json`, `optimal_window_config.json`, `prng_analysis.db*`, staging `miner_ledger.db*` | Stay in `$T/logs` and `$S`. Then: `cd "$T" && { find logs -type f ! -name evidence.sha256 -print0 \| sort -z \| xargs -0 sha256sum; sha256sum watcher_decisions.jsonl trse_context.json optimal_window_config.json prng_analysis.db* "$S"/miner_ledger.db*; } > logs/run06/evidence.sha256` | Owner runs; lead reads |
 | Receipt for the generation (optional; run I's b13 form, run from `$T`): `cd $T && python3 -u scripts/extract_miner_bundle.py --staging-dir $S --output-root $T --params-json $T/logs/stage4/params.json --write-receipt $T/logs/run06/receipt_run06.json` | `$T/logs/run06/` | Owner runs |
-| P02b, P02c, P15b and P15c outputs; the per-host job counts; every `[W3]`, CPU-fallback and `no jobs go to` line; the volume-gate record | in the result report and in `$T/logs/run06/` | Lead |
+| P01b, P02b, P02c, P15b and P15c outputs; the per-host job counts; every `[W3]`, CPU-fallback and `no jobs go to` line; the volume-gate record | in the result report and in `$T/logs/run06/` | Lead |
 | A facts-only result: each step's exit, the hand-overs (B8, B10-B12), survivor count, pool written, durations, every UNVERIFIED point settled or not | `docs/drafts/item7_v1/RESULT_STEP0_6_RUN<n>_<YYYYMMDD>.md` in a worktree; it opens with a Prior record section | Alpha agent, read-only |
 | Any anomaly or non-null finding | `docs/LEADS.md` per `~/.claude/skills/lead-handling/SKILL.md` | Lead |
 | The TODO row `docs/TODO_CONSOLIDATED.md:62` and the "first full 0→6 run with TRSE" row (`:390`), at the next bring-current; B-2 then becomes due (`:63`) | `docs/TODO_CONSOLIDATED.md` | Lead |
@@ -964,7 +1031,7 @@ owner gives a new one-off, in words, naming run 1 and the figures P10 printed. R
 
 ### 7.3 Run 1 in order
 
-P02, P02b, P03, P04, P05, P06 → P07 → P02c → P08 → P09 (7.1 + launcher part) → **P10 `[GPU]`** →
+P02, P01b, P02b, P03, P04, P05, P06 → P07 → P02c → P08 → P09 (7.1 + launcher part) → **P10 `[GPU]`** →
 (REFUSE: stop for the owner's one-off) → P11 → owner's go → **P12 `[GPU]`** → 6.6 while it runs → after WATCHER exits:
 P13, P14, P15, P15b, P15c, P16 → 6.8.
 
@@ -1126,7 +1193,9 @@ After any stop: run P05's first two lines and `ls /dev/shm/prng`. A WATCHER esca
 
 **Refusals, not faults:** `STEP1_DATASET_HASH_MISMATCH`, `DATASET_AUTHORITY_P0_5`, `STEP1_SEARCH_ID_NOT_ROUTED`,
 `STAGE 4 REFUSED`, `STEP2 INPUT REFUSED`, `STEP2 SURVIVORS HASH MISMATCH`, `STEP 6 REFUSED`, the rc-2 set-id refusal,
-`blocked by HARD preflight failure`, the volume gate's `REFUSE`. Each names its cause. Report it with the line; do not
+`blocked by HARD preflight failure`, the volume gate's `REFUSE`, and the Step 3 refusals of section 3: the worker's
+`off-mode chunk refused (--chunk-sha256)`, `ERROR: [s81b] Step 3 aggregate refused (--step2-apply off)`, and
+`STEP3 MERGE REFUSED: N error row(s)` (s83b). Each names its cause. Report it with the line; do not
 retry by hand. Never clear a halt flag as an agent.
 
 ---
@@ -1145,7 +1214,7 @@ Every item has a read-only check. Run them all before the next run's P07.
 | Halt flag | **Absent.** If present, the last run escalated: the owner reads why and decides; never cleared by an agent | P05 halt line |
 | Port 5700 | **Free** | P05 `ss` line |
 | Rigs | **Still in Proxmox**, CTs up, 8 cards, no workers | P02 (owner) |
-| CT code | Unchanged since the last P02b, or the difference told to the owner | P02b (owner) |
+| CT code | Equal to the landed commit's (P01b deployed before run 1; unchanged since the last P02b, or the difference told to the owner) | P02b (owner) |
 | CT `scoring_chunks/` | **Listed and hashed again**: they now hold the last run's chunks with the same names (section 3) | P02c (owner) |
 | Agents | **None running** at P12, or S4 in the launcher copy | P05 line 2 |
 | VM101 address | Still `.177` | P05 `ip` line |
@@ -1174,7 +1243,7 @@ U-1..U-31, with their current state: sections 4.3 and 4.4. U-32..U-42: section 4
 | U-7 | Survivor count (could be 0) | P13 |
 | U-8 | Step 2 duration vs 120 min | P15 log times |
 | U-9 | Remote jobs to down bare-metal IPs | No longer applies (O-6) |
-| U-10 | B16 main-tree chunks | MOOT for localhost (B16 closed); remote side = U-32 |
+| U-10 | B16 main-tree chunks | MOOT for localhost (B16 closed); remote side = U-32 (fixed in code) |
 | U-11 | Preflight ramdisk auto-remediation | P15 log lines |
 | U-12 | `survivors_with_scores.json` shape | Settled by reading (compatible) |
 | U-13 | `--no-llm` decisions | Settled (B14) |
@@ -1189,16 +1258,16 @@ U-1..U-31, with their current state: sections 4.3 and 4.4. U-32..U-42: section 4
 | U-22 | Steps 4 and 6 under WATCHER | P16 |
 | U-23 | Step 1 dataset precheck on a real launch; Step 6 on OpenCL | P13, P16 |
 | U-24 | Preload `ssh` wait on a dead CT | P15 log times |
-| U-25 | CT worker code versions | P02b (owner), then P15 |
+| U-25 | CT worker code versions | P01b + P02b (owner), then P15 |
 | U-26 | LightGBM OpenCL context on VM101's card | `nvidia-smi` during Step 6 (owner) |
 | U-27 | All 24 miner workers exit after Step 1 | P14 |
 | U-28 | Step 2-3 durations on the CTs | P15 log times |
 | U-29 | Winner copy keeps checkpoint and digest matched | P16: no `STEP 6 REFUSED` |
 | U-30 | Step 6 scored route end to end | P16 |
 | U-31 | Rerun of Step 2/3 in the same tree after a stop | Do not rerun without the owner |
-| U-32 | Off-arm stale chunk scored (mechanism CONFIRMED) | P15b, P15c |
+| U-32 | Off-arm stale chunk scored (mechanism CONFIRMED; fixed in code, landed before run 1) | P01b, P15b, P15c |
 | U-33 | Launcher `[r]ange_miner_worker` pattern vs agent argv | Measured 2026-12-03: does not match the default api-agent argv; P05 line 2 |
-| U-34 | Miner workers serving trial 2 | Reading, before run 3 |
+| U-34 | Miner workers serving trial 2 | Read: no (agent s86r); run 3 needs new launch code |
 | U-35..U-39 | Run 3 unknowns | Run 3 or reading |
 | U-40 | Gate projection at other thresholds | Run-2 P13 vs its P10 record |
 | U-41 | 1/12 threshold steps in the hybrid rate | Two close probes |
