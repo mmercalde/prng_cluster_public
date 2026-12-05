@@ -1,0 +1,22 @@
+# MANIFEST of the section 0b(C) evidence for row(s) C10 of docs/TODO_CONSOLIDATED.md (task s99d, 2026-12-04).
+# Owner ruling 2026-12-04 19:13 PST: "#1 yes -follow your recommendation." The readable reports (.md files the landed records
+# cite) are on main; this manifest accounts for every file of the row's folders; the bulk stays off git. Nothing was deleted.
+# Scope: each file the folder's own git does not track (untracked and ignored; nested repositories and ignored folders walked
+# in full), or every file of a non-git folder; symlinks carry the sha256 of their target text; named pipes and other special
+# files are listed and not opened. Inventory 2026-12-04 evening, read-only.
+# Columns (tab-separated): row, kept_at, source folder, relative path, kind (file|symlink|special|error|folder), bytes, sha256,
+#   git blob id, [note]
+# kept_at, joined by '+': main:<path> = on main with this landing, same sha256; git = a blob with these bytes is in this
+#   repository's history (any ref, 2026-12-04); copy = a file with the same sha256 is somewhere in ~/tfm_only_copy_20261204/
+#   (private backup, 2026-12-04, hashed in full); dup = the same sha256 is at another path of this inventory; state = the 2-hourly state backup (private repository tfm-state-private, HEAD
+#   deeee419d7dc) holds a blob with these bytes; src = the source folder held it at inventory time.
+# SIZE RULE (s99d): a folder at depth >= 2 below its source folder that holds >= 200 entries and no landed file is
+#   one 'folder' line (count, bytes, location counts; its sha256 is the sha256 of its per-file lines). Every file is listed one
+#   by one in the full list, kept off git: TW/s99d/_manifests_full/learning_loop_overview_v1/MANIFEST_FULL.txt (2 lines,
+#   646 bytes, sha256 c0ec578588c9ee345d851f9bdbac375fa1d9c65219ab3c2a740177599fa08e83). Landing the full lists is the owner's call (size in the s99d report).
+# Paths: SUB/ = /mnt/scratch/tfm_worktrees/sub/, API/ = ~/.local/state/api-agents/worktrees/, TW/ = /mnt/scratch/tfm_worktrees/.
+# Source folders:
+#   C10	SUB/20261128-144722-s8a_mapreconcile
+#   C10	SUB/20261128-144722-s8b_overviewclaims
+C10	main:docs/drafts/learning_loop_overview_v1/OVERVIEW_CLAIMS_AND_STRUCTURE_20261128.md+state+src	SUB/20261128-144722-s8b_overviewclaims	docs/drafts/learning_loop_overview_v1/OVERVIEW_CLAIMS_AND_STRUCTURE_20261128.md	file	34234	88a44dc06b000ada88fea9b059ddc3c4adc4c1a5ce34887885b82db2970373ea	298bfa496459c8a0975eaa7af4feab9deed0e68d
+C10	main:docs/drafts/learning_loop_overview_v1/RECONCILE_MAP_V1_2_20261128.md+state+src	SUB/20261128-144722-s8a_mapreconcile	docs/drafts/learning_loop_overview_v1/RECONCILE_MAP_V1_2_20261128.md	file	30922	3f6ec46f998e19e276f5173f25789e4482e3535a0c3950ea4f85d5b169791864	d18a3e88b424e9663ad6d634635492397ba39591

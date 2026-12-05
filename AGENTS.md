@@ -101,6 +101,7 @@ Full text: `docs/TFM_RESEARCH_PHILOSOPHY_AND_MINDSET.md`.
   right one" checks by hash, never by name, size or date. Reason (owner, 2026-12-02): an automated
   learning code must be able to trace its files. Existing gaps are listed in the hash survey of
   2026-12-02 and are closed a few lines at a time, not by a rewrite.
+- **No work branches (owner 2026-12-04 20:20: "i do not want to work with branches again- it was a mistake from the begining").** Agents work in throwaway clones of main. Finished work lands on main, or is retired with a record on the master list (`docs/TODO_CONSOLIDATED.md`); nothing is parked on a branch. The to-do landing check fails while any branch or work folder holds work that is not on main and not named on the list.
 
 **What you review, and when**
 

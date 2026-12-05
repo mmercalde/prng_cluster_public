@@ -1,0 +1,29 @@
+# MANIFEST of the section 0b(C) evidence for row(s) C9 of docs/TODO_CONSOLIDATED.md (task s99d, 2026-12-04).
+# Owner ruling 2026-12-04 19:13 PST: "#1 yes -follow your recommendation." The readable reports (.md files the landed records
+# cite) are on main; this manifest accounts for every file of the row's folders; the bulk stays off git. Nothing was deleted.
+# Scope: each file the folder's own git does not track (untracked and ignored; nested repositories and ignored folders walked
+# in full), or every file of a non-git folder; symlinks carry the sha256 of their target text; named pipes and other special
+# files are listed and not opened. Inventory 2026-12-04 evening, read-only.
+# Columns (tab-separated): row, kept_at, source folder, relative path, kind (file|symlink|special|error|folder), bytes, sha256,
+#   git blob id, [note]
+# kept_at, joined by '+': main:<path> = on main with this landing, same sha256; git = a blob with these bytes is in this
+#   repository's history (any ref, 2026-12-04); copy = a file with the same sha256 is somewhere in ~/tfm_only_copy_20261204/
+#   (private backup, 2026-12-04, hashed in full); dup = the same sha256 is at another path of this inventory; state = the 2-hourly state backup (private repository tfm-state-private, HEAD
+#   deeee419d7dc) holds a blob with these bytes; src = the source folder held it at inventory time.
+# SIZE RULE (s99d): a folder at depth >= 2 below its source folder that holds >= 200 entries and no landed file is
+#   one 'folder' line (count, bytes, location counts; its sha256 is the sha256 of its per-file lines). Every file is listed one
+#   by one in the full list, kept off git: TW/s99d/_manifests_full/proof_20261202/MANIFEST_FULL.txt (6 lines,
+#   1803 bytes, sha256 bfd3e94df25e0be5a412b2ac0b5915a4e0537d7c50bdd9b8001178276cd9383d). Landing the full lists is the owner's call (size in the s99d report).
+# Paths: SUB/ = /mnt/scratch/tfm_worktrees/sub/, API/ = ~/.local/state/api-agents/worktrees/, TW/ = /mnt/scratch/tfm_worktrees/.
+# Source folders:
+#   C9	API/20261202-165612-s62f_prooffixup
+#   C9	API/20261202-172422-s62x_fixupattack
+#   C9	API/20261202-172424-s62p_fixupproof
+#   C9	SUB/20261202-141227-s60p_freshproof
+#   C9	SUB/20261202-141229-s60x_lastattack
+C9	main:docs/drafts/proof_20261202/ATTACK_LAST_FIXUPS_20261202.md+state+src	SUB/20261202-141229-s60x_lastattack	docs/drafts/proof_20261202/ATTACK_LAST_FIXUPS_20261202.md	file	25663	e9b2ba4edb14b5b528e85d61f35367de482685ad1cfba23d3850432ba8729213	2d3a28ab6a30abd89d6931a38a8918b99f2806fc
+C9	main:docs/drafts/proof_20261202/PROOF_STEP23_AND_HASH_20261202.md+state+src	SUB/20261202-141227-s60p_freshproof	docs/drafts/proof_20261202/PROOF_STEP23_AND_HASH_20261202.md	file	28524	05275c24445934c37c9c736d9b6d618e242e6b7612951ed34c645dd8185d6fac	7c5ec9eb26ce654f1251abc21d076eb96dde4b75
+C9	main:docs/drafts/proof_20261202/evidence_s60x/part2/PART2_FINDINGS.md+state+src	SUB/20261202-141229-s60x_lastattack	docs/drafts/proof_20261202/evidence_s60x/part2/PART2_FINDINGS.md	file	9813	fa209b38c99f4450e6a6fa088809c05ffe839894d89552c0132ad9ed5070ca46	2c9a0bf195be9c5d3b864030bd7873865d6b08cd
+C9	main:docs/drafts/proof_20261202/fixup_v1/ATTACK_FIXUP_R1_R2_20261202.md+state+src	API/20261202-172422-s62x_fixupattack	docs/drafts/proof_20261202/fixup_v1/ATTACK_FIXUP_R1_R2_20261202.md	file	12187	36f3929a6850c2dfc6bbf6fb95e6a5212371c50d672492ad059aeb957169040f	2af11aa1dde43aa3ed984e1215941341ea5afde1
+C9	main:docs/drafts/proof_20261202/fixup_v1/PROOF_FIXUP_RERUN_20261202.md+state+src	API/20261202-172424-s62p_fixupproof	docs/drafts/proof_20261202/fixup_v1/PROOF_FIXUP_RERUN_20261202.md	file	7591	e87f222b0bc9043f16daef890d3ae046d24acf7a69995b5629382435cf2b33fa	81ccdf8e512db02484f6fc1382cc4e7978fa040e
+C9	main:docs/drafts/proof_20261202/fixup_v1/READY_PROOF_FIXUP_R1_R2_20261202.md+state+src	API/20261202-165612-s62f_prooffixup	docs/drafts/proof_20261202/fixup_v1/READY_PROOF_FIXUP_R1_R2_20261202.md	file	16970	a63df0153310a18b78262612dea6f24d22143441f8e8939507ef0b352fb08972	fd36e22275dca9393aaabef46a2145e1c486196b

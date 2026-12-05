@@ -1,0 +1,21 @@
+# MANIFEST of the section 0b(C) evidence for row(s) C6 of docs/TODO_CONSOLIDATED.md (task s99d, 2026-12-04).
+# Owner ruling 2026-12-04 19:13 PST: "#1 yes -follow your recommendation." The readable reports (.md files the landed records
+# cite) are on main; this manifest accounts for every file of the row's folders; the bulk stays off git. Nothing was deleted.
+# Scope: each file the folder's own git does not track (untracked and ignored; nested repositories and ignored folders walked
+# in full), or every file of a non-git folder; symlinks carry the sha256 of their target text; named pipes and other special
+# files are listed and not opened. Inventory 2026-12-04 evening, read-only.
+# Columns (tab-separated): row, kept_at, source folder, relative path, kind (file|symlink|special|error|folder), bytes, sha256,
+#   git blob id, [note]
+# kept_at, joined by '+': main:<path> = on main with this landing, same sha256; git = a blob with these bytes is in this
+#   repository's history (any ref, 2026-12-04); copy = a file with the same sha256 is somewhere in ~/tfm_only_copy_20261204/
+#   (private backup, 2026-12-04, hashed in full); dup = the same sha256 is at another path of this inventory; state = the 2-hourly state backup (private repository tfm-state-private, HEAD
+#   deeee419d7dc) holds a blob with these bytes; src = the source folder held it at inventory time.
+# SIZE RULE (s99d): a folder at depth >= 2 below its source folder that holds >= 200 entries and no landed file is
+#   one 'folder' line (count, bytes, location counts; its sha256 is the sha256 of its per-file lines). Every file is listed one
+#   by one in the full list, kept off git: TW/s99d/_manifests_full/sequence_v1/MANIFEST_FULL.txt (2 lines,
+#   597 bytes, sha256 54f0e0042272f5857c83053f629d1093ef1a18f14bcf135978a683bcb51a22fe). Landing the full lists is the owner's call (size in the s99d report).
+# Paths: SUB/ = /mnt/scratch/tfm_worktrees/sub/, API/ = ~/.local/state/api-agents/worktrees/, TW/ = /mnt/scratch/tfm_worktrees/.
+# Source folders:
+#   C6	SUB/20261129-164639-s16a_beta_sequence
+C6	main:docs/drafts/sequence_v1/ALPHA_ANSWER_BETA_SEQUENCE_20261129.md+git+state+dup+src	SUB/20261129-164639-s16a_beta_sequence	docs/drafts/sequence_v1/ALPHA_ANSWER_BETA_SEQUENCE_20261129.md	file	40188	2df72225bb752712af1a5d6f8e8c129e3a9a82a7a3fe7a1af667066e7e33bd81	488ca30582c4aa6a3f2280b729c8002ddae21297
+C6	main:docs/drafts/sequence_v1/TODO_BUILD_ORDER_SECTION_DRAFT.md+state+src	SUB/20261129-164639-s16a_beta_sequence	docs/drafts/sequence_v1/TODO_BUILD_ORDER_SECTION_DRAFT.md	file	5106	d795719fe6ffd696f4148641c7da39daf633a4b8304b304d44df8ffe8676283c	7051c807c95fe0e5597284ff826d99b496e7e4e8

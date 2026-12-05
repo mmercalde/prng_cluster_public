@@ -1,0 +1,85 @@
+# MANIFEST of the section 0b(C) evidence for row(s) C4 of docs/TODO_CONSOLIDATED.md (task s99d, 2026-12-04).
+# Owner ruling 2026-12-04 19:13 PST: "#1 yes -follow your recommendation." The readable reports (.md files the landed records
+# cite) are on main; this manifest accounts for every file of the row's folders; the bulk stays off git. Nothing was deleted.
+# Scope: each file the folder's own git does not track (untracked and ignored; nested repositories and ignored folders walked
+# in full), or every file of a non-git folder; symlinks carry the sha256 of their target text; named pipes and other special
+# files are listed and not opened. Inventory 2026-12-04 evening, read-only.
+# Columns (tab-separated): row, kept_at, source folder, relative path, kind (file|symlink|special|error|folder), bytes, sha256,
+#   git blob id, [note]
+# kept_at, joined by '+': main:<path> = on main with this landing, same sha256; git = a blob with these bytes is in this
+#   repository's history (any ref, 2026-12-04); copy = a file with the same sha256 is somewhere in ~/tfm_only_copy_20261204/
+#   (private backup, 2026-12-04, hashed in full); dup = the same sha256 is at another path of this inventory; state = the 2-hourly state backup (private repository tfm-state-private, HEAD
+#   deeee419d7dc) holds a blob with these bytes; src = the source folder held it at inventory time.
+# SIZE RULE (s99d): a folder at depth >= 2 below its source folder that holds >= 200 entries and no landed file is
+#   one 'folder' line (count, bytes, location counts; its sha256 is the sha256 of its per-file lines). Every file is listed one
+#   by one in the full list, kept off git: TW/s99d/_manifests_full/unit_w/MANIFEST_FULL.txt (65721 lines,
+#   16938319 bytes, sha256 a315600d1dc368e791c40834f014db0dc26ef07b23028a3bcedb0d3b436b8ab8). Landing the full lists is the owner's call (size in the s99d report).
+# Paths: SUB/ = /mnt/scratch/tfm_worktrees/sub/, API/ = ~/.local/state/api-agents/worktrees/, TW/ = /mnt/scratch/tfm_worktrees/.
+# Source folders:
+#   C4	API/20261126-213336-build-w1
+#   C4	TW/w2_watcher_hook
+C4	bulk:git=21716,copy=24444,state=3253,dup=42315,none-of-git/copy/state=3444+src	TW/w2_watcher_hook	data/w2_build/	folder	4367331583	ba97ad8fa504b40c4907f60bd434b30048e786a6c33b3245dff964056dd329cf	-	50573 entries (49633 files, 940 symlinks, 0 special, 0 errors) listed one by one in the full list; sha256 column = sha256 of those lines
+C4	bulk:git=952,copy=12603,state=364,dup=11491,none-of-git/copy/state=1166+src	API/20261126-213336-build-w1	data/w1_build/	folder	2646230324	28f0307f1294e1bb1f9ea0bf30511cd6ccc91cca43a0eaa1ff6fc97c7d6675c3	-	15085 entries (14721 files, 364 symlinks, 0 special, 0 errors) listed one by one in the full list; sha256 column = sha256 of those lines
+C4	copy+state+dup+src	API/20261126-213336-build-w1	docs/drafts/unit_w/W2_PROPOSED_watcher_agent.diff	file	5222	828be0bbb5e1da16d8b00e4b04ec8fc5ecde24e7782e4ca994c247f6fa9c1816	b74fe0fea0ecb01ce173559ea3338b98a794e673
+C4	copy+state+dup+src	TW/w2_watcher_hook	docs/drafts/unit_w/READY_W1_20261126.md	file	44348	f596d0599bc89ba6cbe671db182d56685d305b369543ebe29ac5b696835a253f	846430abbeabfd42b86310c423976b61f83ac261
+C4	copy+state+dup+src	TW/w2_watcher_hook	docs/drafts/unit_w/W2_PROPOSED_watcher_agent.diff	file	5222	828be0bbb5e1da16d8b00e4b04ec8fc5ecde24e7782e4ca994c247f6fa9c1816	b74fe0fea0ecb01ce173559ea3338b98a794e673
+C4	git+dup+src	API/20261126-213336-build-w1	scripts/diagnostics/why_report_runner.py	file	41174	826805eccd42181a9efd26b913c566f6c2d8b026f79c2c8a52fb98327d387e34	347c32ba1ec53fa96ce332ad5a5b305ef935e5e6
+C4	git+dup+src	API/20261126-213336-build-w1	tests/test_why_report_runner.py	file	67622	9842cc434015b4a084e7d6d0ff61cba5e4a25b794f0da9a1b4b6260a84d0307f	25178b3c3b1b134afb3cab50bbc27ffb77d33295
+C4	git+state+dup+src	TW/w2_watcher_hook	docs/drafts/unit_w/READY_W2_20261127.md	file	52750	e87bd448d24dc93c6efd3ff50e8fc185ca50eb78f29c24f80357c61b397ead73	ccbd94ee00bf292b4bbeed8d2deb68e66f7187b7
+C4	git+state+dup+src	TW/w2_watcher_hook	docs/drafts/unit_w/W2_OWNER_LAND.patch	file	3812	433eb197cddc6121a47a6219a58a5181e068e567e513b013f64b7b3c0da91f15	22cbc84d8f8b36d8556225f8561933c54893217b
+C4	git+state+dup+src	TW/w2_watcher_hook	tests/test_why_report_auto.py	file	79012	706e2472eae1dc5f065e04d796defa21eb8bb7006161ea5ec6c69d049c0cb97a	0b856fd02c8277a3b99e996f26909a4633432bf3
+C4	git+state+dup+src	TW/w2_watcher_hook	why_report_auto.py	file	12068	d8de9f30d297366843b76fffbe86c900a97461abe81fb23fb03b19c0d390f7db	763403c87cc67a144228de98cd7b963590816042
+C4	main:docs/drafts/unit_w/READY_W1_20261126.md+copy+state+dup+src	API/20261126-213336-build-w1	docs/drafts/unit_w/READY_W1_20261126.md	file	44348	f596d0599bc89ba6cbe671db182d56685d305b369543ebe29ac5b696835a253f	846430abbeabfd42b86310c423976b61f83ac261
+C4	src	API/20261126-213336-build-w1	__pycache__/diagnostics_llm_analyzer.cpython-310.pyc	file	21899	68514f24fe069dc038fc83c7a71f333ec81d07eb99f64f723d19e697e2f1613d	0f336ceced9037dd90f4e48b7ceca3c61ff02dbd
+C4	src	API/20261126-213336-build-w1	__pycache__/gpu_cleanup.cpython-310.pyc	file	8726	f0450d6a6d8a8a90fffb20f06fea7af8424be55b96b0e0b161e2be495c167fbc	7e434bfb0c0800d9e5bb8f69d9b6422b76f38fe0
+C4	src	API/20261126-213336-build-w1	__pycache__/preflight_check.cpython-310.pyc	file	19556	d514f8038b248fe68c3ae31631f45152e1a714312f0eee1102f41a155fc7c17d	2e04bfdabcd5dcae2dd1bb935f7715056b620c91
+C4	src	API/20261126-213336-build-w1	__pycache__/prng_registry.cpython-310.pyc	file	156892	a3af9c449bfca92f5bcc56af6a961731f80894964dc9801362d8d0f1c60c6eab	288a3d19d98b086acf6cb476b67405f39da11f9e
+C4	src	API/20261126-213336-build-w1	__pycache__/progress_display.cpython-310.pyc	file	21604	8144c38dd63601254384c066053b53dbd1d7587c476919dd7db5df52cbb53af3	591b6ac4c5d00097a483e3fe85503c19bd74a94e
+C4	src	API/20261126-213336-build-w1	__pycache__/training_health_check.cpython-310.pyc	file	57998	1c9158942f06d5d4e673a774879c99ee37fd99910408aa728a22e39c7822ced9	04861ea587c6db092ff16e5b5618b3ba056fb71d
+C4	src	API/20261126-213336-build-w1	__pycache__/why_report_flags.cpython-310.pyc	file	21604	c4b0e305ec478669b915a7c39b3d049f00fd42702a7d13c485a700f5d569a1ce	d6905daf7fa56e1aa365fb82ed00e035565c1982
+C4	src	API/20261126-213336-build-w1	agents/__pycache__/__init__.cpython-310.pyc	file	2636	7a2aac0c4333627ab584a1661e88c2908ef2c5ac41585309340015215e0558b7	ec6247378536115889a02ac6615952ef87727e73
+C4	src	API/20261126-213336-build-w1	agents/__pycache__/agent_decision.cpython-310.pyc	file	12467	794a8c2984c0680bf3008995f3bc9b12b0fa63f317cf7f6977c9b05bb682cbe0	03de2c26ac7634f38cc7beda74d847407165db15
+C4	src	API/20261126-213336-build-w1	agents/__pycache__/doctrine.cpython-310.pyc	file	4691	1972cc6b8138a930bc6a2a8a0f9d8060bc4400deeb9256c6b4403cbadb9f46a8	5bb8e7c60d30045b09b62c6e4c757b5447f84115
+C4	src	API/20261126-213336-build-w1	agents/__pycache__/full_agent_context.cpython-310.pyc	file	9951	dd9d274ff0f56529127f87e5e3d3fef7fd011e68d68c4e1adb1bc56542e873cf	423015f691aa16720c53ae1de8dc42f7a0a76617
+C4	src	API/20261126-213336-build-w1	agents/__pycache__/prompt_builder.cpython-310.pyc	file	4687	2dd75427a890e395925f6ce69663ba75b80a554f8976e958b34b882dad01cb8d	fdc63c9eee44e95bc5fbda91f4ca095f8283c1a5
+C4	src	API/20261126-213336-build-w1	agents/__pycache__/threshold_guardrail.cpython-310.pyc	file	2630	e7a5a469af94526c2eda8b1abb2c921a717c373664934857ea084ca488cf7b95	a51ffd3e070e3c9ae7ece5f4226b6f17f318becd
+C4	src	API/20261126-213336-build-w1	agents/__pycache__/watcher_agent.cpython-310.pyc	file	105428	7098faceecbfc0d42e02a1ded2e0c5e1d46f9aa11371325e9bf505f8b1980f28	3c7ebffba2bca0e4df169c4b1ef805a7a39f5796
+C4	src	API/20261126-213336-build-w1	agents/__pycache__/watcher_dispatch.cpython-310.pyc	file	26746	ae68be91bae445bd027431bba7c5d06f73cd8129044a4c52b928e7de5a7893c2	bcb44c7b82040a0187be57778382132676aababc
+C4	src	API/20261126-213336-build-w1	agents/contexts/__pycache__/__init__.cpython-310.pyc	file	2533	b02cb38f2aadd0349ea3abfbf4f80cee6113cf5ade02b609e93b453abe20d8ed	3af6a37189653fe57bacd5b908d6578d21bac56e
+C4	src	API/20261126-213336-build-w1	agents/contexts/__pycache__/anti_overfit_context.cpython-310.pyc	file	5319	b9330faf147e8500d5dc876fe524f399e49e7e637827671a4d012b244172ca47	8331d4f56f1e898f2bb08427ac3f381144aaf6c3
+C4	src	API/20261126-213336-build-w1	agents/contexts/__pycache__/base_agent_context.cpython-310.pyc	file	8059	0be08a40be86e3dbf6a02754d49b129b3cd5c6564ddb01e24c7df9d96949d4da	2cf11653c31ff1070aa99d337b29522e78053023
+C4	src	API/20261126-213336-build-w1	agents/contexts/__pycache__/full_scoring_context.cpython-310.pyc	file	4796	f8bf816407d38a66a33a78e2398ff4689020235d8f371216eec18bcaa37644ff	7ecadf03faba6e4fc97e39675b1ffd07a709355b
+C4	src	API/20261126-213336-build-w1	agents/contexts/__pycache__/ml_meta_context.cpython-310.pyc	file	5367	9c9371bb3182a8adcccf3db20234771633c435d9bd55a9925b00fc9d1d7261ee	8e80d80b341de511e80240370f46ba7593b8c25f
+C4	src	API/20261126-213336-build-w1	agents/contexts/__pycache__/prediction_context.cpython-310.pyc	file	5410	06ae3d8bc0a67df3c1b04e433d3f2cd8f8af72003a5b894275edf499eddc1749	11affd512a577e95b1cf39a69433fe088de32e0e
+C4	src	API/20261126-213336-build-w1	agents/contexts/__pycache__/scorer_meta_context.cpython-310.pyc	file	4780	90c3c411ea35cfa567cdf5fe35fd79588ba4656e13df24c10e347d7fa2ebca09	b01d054fd09a56ebb52bae69d805d3df001036a8
+C4	src	API/20261126-213336-build-w1	agents/contexts/__pycache__/window_optimizer_context.cpython-310.pyc	file	8488	e6cbf71ed2bb7c313c1ff11ee129417f74118a9ce1f9e9a7a6c4c422c4303bcb	b9327d89f11edecd7559b98cce05db6a86df21ca
+C4	src	API/20261126-213336-build-w1	agents/history/__pycache__/__init__.cpython-310.pyc	file	703	f788b2bfc78c5f6ea6bb013a3d0204eb464e6bc070d33e1a254e06805dd9ac63	101dab78ac2df8ba07ddd2b952914bbc425f0a5e
+C4	src	API/20261126-213336-build-w1	agents/history/__pycache__/analysis_history.cpython-310.pyc	file	12933	7fbee5679bd1a07ecb6a5b55a3aced78634a10a5f681d013222c96aeab4712a6	b8331318dc7f4a43ccdaae8475f813d4a8677309
+C4	src	API/20261126-213336-build-w1	agents/manifest/__pycache__/__init__.cpython-310.pyc	file	383	0a5b0699f6cf4c08603a26c1196b71d9b8a5f1bb00f36bb648463c9bf01223bb	85952de617d33a655efa8a8281ccede2212aa804
+C4	src	API/20261126-213336-build-w1	agents/manifest/__pycache__/agent_manifest.cpython-310.pyc	file	11394	fc75cebcc377274f83416a7bf243b0f084704b6fc75ec18ae7bdbee1d0718fc8	fc6ee15daeeaf67a6d1ed1b498bceffdbeb46766
+C4	src	API/20261126-213336-build-w1	agents/parameters/__pycache__/__init__.cpython-310.pyc	file	395	a7d8fb7faf365404129657eb4a4fcc7bc0dd2a088b49d135d53335c50e3a80b1	a604e5d957fe7449725d15108bd0d1ea1ef6bacc
+C4	src	API/20261126-213336-build-w1	agents/parameters/__pycache__/parameter_context.cpython-310.pyc	file	8408	31b4617e58ace0f1313eeb150d7746cd7da1d6ce164455975ae584f410f6fbd0	5520a208b0bfbf329f63b01ab06ccd140d7bdc6b
+C4	src	API/20261126-213336-build-w1	agents/pipeline/__pycache__/__init__.cpython-310.pyc	file	761	82ec8fbc4f613b56b60e8ffbbddd45515f7d7039822dbf237291d720234bfe57	f7a9b80cc9440759648f1718179105051789ea52
+C4	src	API/20261126-213336-build-w1	agents/pipeline/__pycache__/pipeline_step_context.cpython-310.pyc	file	8289	d337aa7720851972eec1f724bee4e1dd9044d0276251cfa954f325291d8fdce6	b46db69873dae2568393d91b19b1d277ed09a4a0
+C4	src	API/20261126-213336-build-w1	agents/prompts/__pycache__/__init__.cpython-310.pyc	file	615	968cee22f69d644f14744ee4c5273d95c6176e9312b330c7a282cb35145e81ba	f068f329bc139f0210a4af096e73b07b58eb38ac
+C4	src	API/20261126-213336-build-w1	agents/prompts/__pycache__/global_mission.cpython-310.pyc	file	566	fd448c90341a732f5cb6e5cd1ee2238fcbce77217840399fd6b3ec48eb60296c	e833ddabd868f37e40919f269859fd53698d763d
+C4	src	API/20261126-213336-build-w1	agents/prompts/__pycache__/step1_prompt.cpython-310.pyc	file	3511	5558a0854f25743280c651929e9afb19e216ebd60784b122e1d88831bf57150b	4e05e5122f1126b0584a63f21857b594dbaa5964
+C4	src	API/20261126-213336-build-w1	agents/registry/__pycache__/__init__.cpython-310.pyc	file	487	0e60c0e3f86d8bf56ab7ac0b96bf48d63c5aaa246f170d249cfc36afe7899f2b	34f9fb3aef146dada84b1428abeada533e060473
+C4	src	API/20261126-213336-build-w1	agents/registry/__pycache__/parameter_registry.cpython-310.pyc	file	11525	c2f64181ac89f5a86be7f870770348300e04b5cc816f88dcb5641ff6900fa7eb	a2adcda5afed3a84c979040eb83e21b75b2ef095
+C4	src	API/20261126-213336-build-w1	agents/runtime/__pycache__/__init__.cpython-310.pyc	file	683	1124d38f04f4efea8cf44e04260250c7724187840e278fcd4dcaac1ae6e37705	a84135c3a8555163f3b479e4c8da738e2baaf9fa
+C4	src	API/20261126-213336-build-w1	agents/runtime/__pycache__/runtime_context.cpython-310.pyc	file	10115	8463ab6c987f7f84d442257f484124a2fe46614195d6b571c7b63c3537d98a05	ad868116fbe2d44f77b245ec54be4247d6677f8b
+C4	src	API/20261126-213336-build-w1	agents/safety/__pycache__/__init__.cpython-310.pyc	file	660	7fae218f917dd658d1eee5d4b9c3348e16a041b48b8390bbc975d76e7439bf98	b65755ee6679255636db2d3f3b02628b2e23eb3e
+C4	src	API/20261126-213336-build-w1	agents/safety/__pycache__/kill_switch.cpython-310.pyc	file	9346	d511b553698fe9f517856e46a621127849854cc7be76675a9fed2fa24d967ac0	07c3fe914c0db6056f0a3a31727290caa6f6f6fe
+C4	src	API/20261126-213336-build-w1	llm_services/__pycache__/__init__.cpython-310.pyc	file	1529	c5f626eda47331205c9a7a8df01a673c1f6b3408ef6331a4baad9a6e0760b7ba	bd990baf264e248e17df239391c6d17af7cd728e
+C4	src	API/20261126-213336-build-w1	llm_services/__pycache__/llm_lifecycle.cpython-310.pyc	file	15636	47c06bba7941070e442b93c0765d701242dda230dab537317097e5251ce86778	d481ed01191f37c3959806b5a445c3233dd6337c
+C4	src	API/20261126-213336-build-w1	llm_services/__pycache__/llm_router.cpython-310.pyc	file	17323	2a703184e775d8d9ad7d7dd002147758957a2d9d33816cc5548a6f2ac68989e6	2be46c9549dfb9932b1ba17ab8650334a082cc3e
+C4	src	API/20261126-213336-build-w1	tests/__pycache__/test_benching_switch.cpython-310-pytest-9.1.1.pyc	file	52289	e2b755a10177007665fb4c1ce04e9356c9903df3dd22cb24e97517fe699fff9d	e8e0eaae1fa5bcc7b05aabf7d653d0a883cfb003
+C4	src	API/20261126-213336-build-w1	tests/__pycache__/test_why_report_flags.cpython-310-pytest-9.1.1.pyc	file	62745	6180570f5120aa227d50c3ea6eb1b67f1e6cdeb77b615f9649609e39174b4fcd	20aec1916e59b4163513213fe200f24acc3af5de
+C4	src	API/20261126-213336-build-w1	utils/__pycache__/__init__.cpython-310.pyc	file	370	e1b37898d8910c90f4ecbb35807f2f0d6569da5a82b209e949a26bd3c9501d67	6ec2dd762b110cef9075352b00386f0be27570e3
+C4	src	API/20261126-213336-build-w1	utils/__pycache__/canonical_arrays.cpython-310.pyc	file	17839	bf206bc524abc0f0c511b4c3a8156f2ebf8dcead04036d1241f1f78c438a5c02	c4fea95295917175e8f2e1fa7a226662d288e8ca
+C4	src	API/20261126-213336-build-w1	utils/__pycache__/metrics_extractor.cpython-310.pyc	file	5692	89ec263bb51661c81270d4c8b36b81040d045ca48e20148eec9e07cbf38f765d	fcee2e9132cafece979267c4f8fc4b77e5089bbf
+C4	src	API/20261126-213336-build-w1	utils/__pycache__/prng_encoding.cpython-310.pyc	file	5351	602333fb5dd38d73d456809842815956bea4b27262c810237eed49625407eddb	b8e51bbfc330c62b0e274ecfa17ec0844bba66b6
+C4	src	API/20261126-213336-build-w1	utils/__pycache__/run_finalizer.cpython-310.pyc	file	50617	1650a6332e5f7cd8781651e6855acafbdd010786772e8ab653d9d06e882841e4	5a3ee08b7758abb4b291cb705c7a7b0e383708e7
+C4	src	API/20261126-213336-build-w1	utils/__pycache__/seed_coverage_ledger.cpython-310.pyc	file	35469	a9d90e8ac912132fa375bd01fc8c0db62f6989c13b2f2ceaa98d95e6d1bdeabc	f04287628221ef80d0fb36b03f6b2172d6bc204a
+C4	src	API/20261126-213336-build-w1	utils/__pycache__/step1_search_ledger.cpython-310.pyc	file	48876	6da48082e87616dc0fb09f202b949c01a1029a0ce7eb1a93b5d6ddb25792b9fc	e0cb436ffcd11d16fb88b0dca375ef308015d60e
+C4	src	API/20261126-213336-build-w1	utils/__pycache__/survivor_loader.cpython-310.pyc	file	10364	12eadd403d52a705687e4bf744528a8a8ef265133f6fc31a7d99da3537d3abe3	ae491c50290018c98ddc9789f82f7987bf99369b

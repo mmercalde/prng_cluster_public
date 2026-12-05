@@ -1,0 +1,68 @@
+# MANIFEST of the section 0b(C) evidence for row(s) C6, C11 of docs/TODO_CONSOLIDATED.md (task s99d, 2026-12-04).
+# Owner ruling 2026-12-04 19:13 PST: "#1 yes -follow your recommendation." The readable reports (.md files the landed records
+# cite) are on main; this manifest accounts for every file of the row's folders; the bulk stays off git. Nothing was deleted.
+# Scope: each file the folder's own git does not track (untracked and ignored; nested repositories and ignored folders walked
+# in full), or every file of a non-git folder; symlinks carry the sha256 of their target text; named pipes and other special
+# files are listed and not opened. Inventory 2026-12-04 evening, read-only.
+# Columns (tab-separated): row, kept_at, source folder, relative path, kind (file|symlink|special|error|folder), bytes, sha256,
+#   git blob id, [note]
+# kept_at, joined by '+': main:<path> = on main with this landing, same sha256; git = a blob with these bytes is in this
+#   repository's history (any ref, 2026-12-04); copy = a file with the same sha256 is somewhere in ~/tfm_only_copy_20261204/
+#   (private backup, 2026-12-04, hashed in full); dup = the same sha256 is at another path of this inventory; state = the 2-hourly state backup (private repository tfm-state-private, HEAD
+#   deeee419d7dc) holds a blob with these bytes; src = the source folder held it at inventory time.
+# SIZE RULE (s99d): a folder at depth >= 2 below its source folder that holds >= 200 entries and no landed file is
+#   one 'folder' line (count, bytes, location counts; its sha256 is the sha256 of its per-file lines). Every file is listed one
+#   by one in the full list, kept off git: TW/s99d/_manifests_full/item6_v1/MANIFEST_FULL.txt (44 lines,
+#   8714 bytes, sha256 6041d0829b7aefa029e67a17fa40870372d54b55cb84cd49f4ce2d894f641b01). Landing the full lists is the owner's call (size in the s99d report).
+# Paths: SUB/ = /mnt/scratch/tfm_worktrees/sub/, API/ = ~/.local/state/api-agents/worktrees/, TW/ = /mnt/scratch/tfm_worktrees/.
+# Source folders:
+#   C6	SUB/20261130-100421-s21a_item6prep
+#   C6	SUB/20261130-215615-s26c_item6attack
+#   C6	SUB/20261130-224648-s26e_item6reattack
+#   C6	SUB/20261130-234147-s26g_item6reattack2
+#   C11	/mnt/scratch/s90p
+#   C11	API/20261203-215034-s90bx-attack
+C11	copy+state+src	/mnt/scratch/s90p	logs/A_hash_b7_b9_b10_b11.log	file	15778	4162b598baca8e48829071116844964231550e06b68f4d0a5d913a525a522db2	7cc815588eb3c0f238dd7417b197bea45a3b8990
+C11	copy+state+src	/mnt/scratch/s90p	logs/A_miner_skip_switch.log	file	34601	59e82de6b908c08ece11d1415c3608381a7ee67e2e73b8209581da8ff45aca83	2d70328e5d4e5bb385a522d912075b5412aabdd4
+C11	copy+state+src	/mnt/scratch/s90p	logs/A_new_c13_lineage_gates.log	file	39527	521e378d566c1d4c3d691c447bfeade5c4187d3d6e2b7b157817a3b6eea098d8	82bc058e945d8f4ee894cc21ed02d230f9368bda
+C11	copy+state+src	/mnt/scratch/s90p	logs/A_new_c13_lineage_mutants.log	file	5957	57399d20cc6d84798a7a0f2eefc5cd8262d3bf8997fb65f546bd7c5a6c121c92	21980a9e0231165563ba8bc27af1e736beb71f93
+C11	copy+state+src	/mnt/scratch/s90p	logs/A_new_practice_gates.log	file	3166	3bb22edb46efb71073087bb4103219dfb4738d9ebb9e185783781be0a0e64094	fcb4136c468c21e3082f7e15dc743e0b32a54e01
+C11	copy+state+src	/mnt/scratch/s90p	logs/A_new_practice_mutants.log	file	6703	46464d0f79b4a42a74af9f897b9507d9920fa07a94cf1342013b2ad7e21d2849	cbff82427a1a152df62a0333963e6868d0738cb0
+C11	copy+state+src	/mnt/scratch/s90p	logs/A_new_step1_random_screen.log	file	10658	fa3d694286a74affef8c661ae412ade57fd6fb018313e987e0515a8507cf287d	2464beddaf49ef375bc0afe71aef72a9e698e78d
+C11	copy+state+src	/mnt/scratch/s90p	logs/A_new_trend_record_gates.log	file	1826	ae9d4bf1b65331ad029c939c4bed7f2db27386ebd68d84b959986d1eea2a93de	4101ed07926d8a58c4b88e7309211909d8ec3a7c
+C11	copy+state+src	/mnt/scratch/s90p	logs/A_new_trend_record_mutants.log	file	3506	817c5cf11c0d13d6b05936d9248488739dabf2359d544d5abbee3161a4bc2dee	e2c0ce3d1d8109b739d3553e526e0d73f4dafc0b
+C11	copy+state+src	/mnt/scratch/s90p	logs/A_s172_d6_2.log	file	12908	13f69cdbc826cd16ad5bab996aded3aaaf6138887bcdfe903043810a32cba19a	eb5d30d30739aec849b5b2a99f98de49a5fb3ade
+C11	copy+state+src	/mnt/scratch/s90p	logs/A_selfplay_nn.log	file	18341	206938cd8876bc0f7e02a3c1e377ddfcbe12460330e03f03c23f0406a1904c13	00c85e16cd21d4d87b1e0e3d5df9e80fd893c9f4
+C11	copy+state+src	/mnt/scratch/s90p	logs/A_step0_switches_item6c.log	file	3501	0082e3073ff11aae12c24c9a6977bf36893517b449e82ce47aaec4c0deefd119	684eb624f30855993a0c8974f03ddacee46006f4
+C11	copy+state+src	/mnt/scratch/s90p	logs/A_step1_bayes_storage_path.log	file	2314	2ddb0dd955a876f9377e1f4414783b4eee831c0620a6f09c7e9ca987f3f1bc86	de8b2f7689c30513394a5ba2655b40d99cf6b407
+C11	copy+state+src	/mnt/scratch/s90p	logs/A_step1_screen.log	file	15669	667bb71a2e413ecacde152eb375b63e670e644a3663420031347c808d4baef10	c71a302c7f0ad9dfc19686c8b5179643b1cb8345
+C11	copy+state+src	/mnt/scratch/s90p	logs/A_window_anchor_brief2.log	file	39281	84660ac6dc6e948bdb4dad5b1b5611eda9b65ca80133791078a8b8e442e0fe41	c564211c1997661fcee892086cf2e84136abcaf4
+C11	copy+state+src	/mnt/scratch/s90p	logs/B_hash_b7_b9_b10_b11.log	file	15778	03221051c1911773cc0ee9eb57c53ebcc4e14a5e5c75192d1cde4eb803174dd8	8bdc2890402df82bbaac635cdcc8ad37c9cc1dff
+C11	copy+state+src	/mnt/scratch/s90p	logs/B_miner_skip_switch.log	file	34741	c4599875a96ddf9532b617619ab8ff72a374cc18a60fe41ea42bb47f42a5fcc0	6e9756ad928604786aee93e2816677e92326a7ee
+C11	copy+state+src	/mnt/scratch/s90p	logs/B_s172_d6_2.log	file	12908	6eb3eaedb44b25470641854bb5dfc113305cad74e3bcc0af820413916378770e	ffe2c4bf9153e13fb33bb3daff6347d68bcb8b85
+C11	copy+state+src	/mnt/scratch/s90p	logs/B_selfplay_nn.log	file	18341	8aa892fa0c85a29fdb4fc8bea88c1a5b150985683b063dcdf37dcd89b34fea7b	7a0a7f71f456c3dad02df69cb4830b40c934d11e
+C11	copy+state+src	/mnt/scratch/s90p	logs/B_step0_switches_item6c.log	file	3501	e49708693559d7ffb5ecc92b27287155005d0e10ccf77f6e1c5131ec1001832f	81e7939a23ad19c01fec0244dcdf4bfe7c4511d7
+C11	copy+state+src	/mnt/scratch/s90p	logs/B_step1_bayes_storage_path.log	file	2314	f44b51230d305074a833e5055d8c819c12e3b8e1e0aad605ed0d85190278e7d7	07f00cd1f84069a06dbcafc1fd16b02d7c0b0e6f
+C11	copy+state+src	/mnt/scratch/s90p	logs/B_step1_screen.log	file	15669	cc2f1e8792c895fcc1c2a9fba195b2c4ee15e425e2724bce94189fa07467de30	b06f141a1e0d772e699d6255819964bfaf9f5971
+C11	copy+state+src	/mnt/scratch/s90p	logs/B_window_anchor_brief2.log	file	39291	f5a15ef490f4f13fe7786037eaec3d4ab16c67d12dd6fba37b6bc8a76784aa94	00059a8782003315781baf6ab2da7c4602272175
+C11	copy+state+src	/mnt/scratch/s90p	logs/SHA256SUMS	file	2552	bd766bda562aa1859c83ee93d65ed4b1ac81d15e672d8c5754f16495cc768ac6	330cd49db2831df91bcbb958b03ec5d0e38a2162
+C11	copy+state+src	/mnt/scratch/s90p	logs/_xargs_summary.txt	file	817	3d85e48bc1c24efbffe228b686089c5fd807fefd71e46b3b72be8c18ce80f1bb	71286bb712a5b1dd9dcd27d2afa938d4fb445596
+C11	copy+state+src	/mnt/scratch/s90p	scripts/lanes.txt	file	1913	c6fb9c786bb223ad73a5d24ed96c1ccc48c75144fa072caefd9f6f36af55c76b	6803be8b32950b3c5af328afaadb80af133e358d
+C11	copy+state+src	/mnt/scratch/s90p	scripts/run_lane.sh	file	779	a06acd9ee6b17f97c1ded9a47e81f31179958bed700c609cfcee3f63d566297d	2e88652b206f690a7b48b50b4c0ace34640e694f
+C11	copy+state+src	/mnt/scratch/s90p	scripts/setup.sh	file	1715	a463d7f95fd7ed750a67f232f5f5dd913da891687fb1e66b6f722a4e7274191c	5a337885f601e82762abf0d11406edd2d3b86de2
+C11	copy+state+src	API/20261203-215034-s90bx-attack	logs/s90bx_hash.log	file	15425	fc9762a51f533fe665a8dbbac06a8dbf3008fa2f6f089596d5efd5e420cb5234	04d4bf8b769fa95eb005f41545620a28855fb5c8
+C11	copy+state+src	API/20261203-215034-s90bx-attack	logs/s90bx_selfplay_nn.log	file	18078	1423f338caf2fc48ca7ba4c90751b04e9298a202dc68f8fbee5820fea01319bf	40e244f75e830d9ac2c519440d0968c6bda433aa
+C11	git+state+dup+src	API/20261203-215034-s90bx-attack	docs/drafts/item6_v1/ATTACK_s90bx-attack_20261204.md	file	9120	bda527d4254801dc59c82e8f2b9b0c9ec31592e9edc12e36b822297383af646f	0f895aac0ed3caff890faa1e174ffbcb7ed1d459
+C11	state+src	API/20261203-215034-s90bx-attack	docs/drafts/item6_v1/attack_s90bx/MX1.out	file	463	77cda4093c43a376423792ee1d2c34687846ed4b94c52be1951c3dbd8d47f6f2	0498e36fc69e18fdb5d56f4ec6afe47a30badf9c
+C11	state+src	API/20261203-215034-s90bx-attack	docs/drafts/item6_v1/attack_s90bx/MX2.out	file	463	0185031a352cd7d0df7961e2df46028cd61e441c0b52fedbc1180c492a00d497	1505cbd1033881d2bb0e47789e16be76fe660ed4
+C11	state+src	API/20261203-215034-s90bx-attack	docs/drafts/item6_v1/attack_s90bx/MX3.out	file	463	cc57a9eeb1593f67bf167b54683ac666db3fbd85e06f7989ceb9aa1581e53e22	be4abf915178bb50bcf008f627b18028de8f3226
+C11	state+src	API/20261203-215034-s90bx-attack	docs/drafts/item6_v1/attack_s90bx/MX4.out	file	286	e9d9366fc24313f23ab0b1fb642423865fd54b59deac6bd2260ca58115773989	23d043f6fd9e81594d78bcd49b509c43239108e2
+C11	state+src	API/20261203-215034-s90bx-attack	docs/drafts/item6_v1/attack_s90bx/MX5.out	file	463	6ff04b09d83b329a0c1a782fb458b3ef6b0ced3f52565b54586fcab3d1a60760	38edb44e2f9ac4aba18aaddf51ea91384065f2c7
+C11	state+src	API/20261203-215034-s90bx-attack	docs/drafts/item6_v1/attack_s90bx/mut_copy.py	file	22853	946bfdc8eb27d9062fba7d62e4071a0599e05499dfc8092351d766c9cfc6f465	df37b7c4bc6704f4813c9ae52ec4aac19e495713
+C11	state+src	API/20261203-215034-s90bx-attack	docs/drafts/item6_v1/attack_s90bx/partial_write_probe.py	file	1868	108a4dfa8f787278efef94007cf909ec3aa415b3d1784dd7fdceb871ec3a9025	16c62f059cffc8190fa9c89e9dd9fe0199c43c59
+C11	state+src	API/20261203-215034-s90bx-attack	tests/test_selfplay_trend_record.py	file	21678	36c933bbbf8f6a36e0b047b4f7dede57faa5d1f0afe1957c4c6c62dbab131498	edf01842696fcab0220f096781c4514c73230164
+C6	main:docs/drafts/item6_v1/ATTACK_ITEM6_V2_20261130.md+state+src	SUB/20261130-215615-s26c_item6attack	docs/drafts/item6_v1/ATTACK_ITEM6_V2_20261130.md	file	13574	69cdb9caa5b4e77135fa554bc9b7f5aaf0fbdf5c7d70b33c2a5bcfd04e8474de	7b663094124b4e0c48dbad2bc06cc509f7a7a03a
+C6	main:docs/drafts/item6_v1/ATTACK_ITEM6_V3_20261130.md+state+src	SUB/20261130-224648-s26e_item6reattack	docs/drafts/item6_v1/ATTACK_ITEM6_V3_20261130.md	file	8921	4781b3b9db725f50456fa0c5090087ef463ed58edb9be2ce807f19ed277eb4ef	e3d021e2c09d6f4fe58dd5455bda57e931feec38
+C6	main:docs/drafts/item6_v1/ATTACK_ITEM6_V4_20261130.md+state+src	SUB/20261130-234147-s26g_item6reattack2	docs/drafts/item6_v1/ATTACK_ITEM6_V4_20261130.md	file	7432	e1e13802df05307f522847aee1733b99120c9518c46018b0a9d337449dfdde20	f429198ebd16ca67b3c6d0fd1581dfe96685e99b
+C6	main:docs/drafts/item6_v1/ITEM6_PREP_20261130.md+state+src	SUB/20261130-100421-s21a_item6prep	docs/drafts/item6_v1/ITEM6_PREP_20261130.md	file	25728	8b62afa2361f429e38435c38933ec179adec11f47b128a9e7afe5fbcd4ec67b2	2dc4ffc7e055f51a83f51218c3bdd1140783df37
+C6	main:docs/drafts/item6_v1/X-ITEM6-PLAN_R1_ALPHA_REVIEW_REQUEST_plan.md+state+src	SUB/20261130-100421-s21a_item6prep	docs/drafts/item6_v1/X-ITEM6-PLAN_R1_ALPHA_REVIEW_REQUEST_plan.md	file	10911	40da348475cf69290ea13cc51b6e72e90b57c804f146246df1acf71440caf441	31d48bb52822cbb6c0458df402d8789e821a1279
