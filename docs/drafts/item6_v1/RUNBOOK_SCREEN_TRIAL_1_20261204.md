@@ -1,6 +1,6 @@
 # RUNBOOK - cheap-screen selfplay trial 1: a Bayesian arm, then a random control arm - 2026-12-04 (final, for the owner's go)
 
-**Status: FINAL FOR THE OWNER'S GO. PREPARED, NOT LAUNCHED. Nothing here has been run.** Finalised by the lead (section 0) from the draft written read-only by agent s95b in worktree
+**Status: RUN 2026-12-04 (both arms, 30 of 30 launches each; development data, not a counted result, no verdict). Corrected after the run in section 0a.** The status line before the run read: "FINAL FOR THE OWNER'S GO. PREPARED, NOT LAUNCHED. Nothing here has been run." Finalised by the lead (section 0) from the draft written read-only by agent s95b in worktree
 `/mnt/scratch/tfm_worktrees/s95b` at main `549b73a`. The settings file next to it,
 `screen_cfg_trial1_DRAFT.json`, is a draft too. Its values wait for the owner's answers in §10.
 
@@ -35,6 +35,40 @@ The draft's text stands except where this section or a line marked `[final]` say
 - **Resume under the boundary.** The Bayesian arm resumes one study across 30 launches. The study tag now
   carries the dataset and boundary-file sha256, the same in every launch, so the resume check passes; a
   study made on another file is refused.
+
+## 0a. Corrections after the run, 2026-12-04 evening (documents task s97d)
+
+The trial ran on 2026-12-04 (to-do row B38; evidence `screen_trial1_evidence/arm1_final.txt`,
+`arm2_final.txt`, copied from VM101 `/home/michael/tfm_worktrees/_read/s91/`). Four things in this runbook
+were wrong or missing. They are corrected in place below, each marked `[corrected 2026-12-04]`.
+
+1. **Two git-ignored files a fresh worktree lacks (P04).** `git worktree add` does not create
+   `optuna_studies/` (git-ignored, `.gitignore:116-117`, `:153`) or `schemas/field_mappings.json`
+   (git-ignored, `.gitignore:41`). Without `optuna_studies/` the Optuna store cannot open its database
+   ("unable to open database file"; `READY_S90D_RANDOM_SCREEN_20261204.md:135-137`). Without
+   `schemas/field_mappings.json`, launch 1 of the Bayesian arm printed a traceback from
+   `core/results_manager.py` `_load_schema` and skipped the new-format results file; that launch still
+   finished (`~/screen1_bayes_20261204/logs/screen/launch_001/optimizer.out`, the "New results format
+   failed" lines). P04 now makes both. To-do row B40.
+2. **`PRNG_FLUSH_EVERY=1` (P06).** Launch 6 of the Bayesian arm (4 survivors) stopped in the D3.5
+   finalizer with `PublicationError`: the `[S149]` per-trial checkpoint (`window_optimizer_bayesian.py:232-300`)
+   had written `bidirectional_survivors_all.npz` as a regular file where the finalizer expects its
+   compatibility symlink (`utils/run_finalizer.py:1406-1412`). Launches 7-30 and the whole random arm ran
+   with `PRNG_FLUSH_EVERY=1` and did not stop that way (`screen1_bayes_rest2.sh:2`, `screen1_random.sh:2`,
+   in `/home/michael/tfm_worktrees/_read/s91/`). Why the setting avoids it was not traced by this task
+   (UNVERIFIED). The setting is a work-around for this trial only; the fix is code (to-do row B39,
+   Beta before commit).
+3. **Measured time per launch.** 23 to 178 s per launch, median 33 s, mostly about 30 s (Bayesian arm 23-178 s,
+   random arm 23-93 s; `t_end` minus `t_start` of each launch, the "secs" lines of the two evidence files).
+4. **The staging-empty check never printed (P04).** `ls -A $SB $SR` on two folders prints a `folder:`
+   header for each, so its output is never empty and `test -z` never passes. P04 now counts each folder
+   with `wc -l`.
+
+Not changed here: the operator scripts that ran the arms used a `one_launch` from
+`/home/michael/tfm_worktrees/_read/s91/screen1_funcs.sh` (sha256 5b69b3ec) that differs from P06 by four
+lines: it writes `t_start` and `t_end`, prints the seconds, and stops waiting for the coordinator if the
+optimizer process has already exited. Section 11's "that `one_launch` works as written (never run)" stays:
+P06 as written here was not run byte for byte.
 
 ---
 
@@ -233,10 +267,18 @@ inline script; the bytes and the sha256 are the same.
 for T in $TB $TR; do
   git -C $MAIN worktree add --detach $T $COMMIT
   mkdir -p $T/logs/screen
+  # [corrected 2026-12-04] two git-ignored items a fresh worktree lacks (section 0a item 1)
+  mkdir -p $T/optuna_studies
+  mkdir -p $T/schemas && cp -p $MAIN/schemas/field_mappings.json $T/schemas/
+  cmp $MAIN/schemas/field_mappings.json $T/schemas/field_mappings.json && echo "$T field_mappings ok" || echo "STOP: $T field_mappings"
   test ! -e $T/trse_context.json && echo "$T: no trse_context.json (default bounds; do not copy Step 0's)"
   (cd $T && test -z "$(git status --porcelain)" && echo "$T CLEAN") || echo "STOP: $T not clean"
 done
-mkdir -p $SB $SR && test -z "$(ls -A $SB $SR)" && echo "staging empty"
+# [corrected 2026-12-04] count each folder; `ls -A` on two folders prints headers and was never empty (section 0a item 4)
+mkdir -p $SB $SR
+for S in $SB $SR; do
+  test "$(ls -A $S | wc -l)" -eq 0 && echo "$S staging empty" || echo "STOP: $S not empty"
+done
 ```
 
 Why a git worktree per arm:
@@ -279,7 +321,9 @@ one_launch () {
   local L=$T/logs/screen/launch_$(printf %03d $K)
   mkdir -p $L
   ss -ltn | grep -q ':5700 ' && { echo "STOP: 5700 busy before launch $K"; return 1; }
-  ( cd $T && nohup env PYTHONPATH=. python3 -u window_optimizer.py \
+  # [corrected 2026-12-04] PRNG_FLUSH_EVERY=1: without it launch 6 of the Bayesian arm stopped with
+  # PublicationError (S149 checkpoint over the finalizer's symlink; section 0a item 2, to-do row B39)
+  ( cd $T && nohup env PYTHONPATH=. PRNG_FLUSH_EVERY=1 python3 -u window_optimizer.py \
       --strategy bayesian --lottery-file $PREFIX --trials $K \
       --max-seeds $MAXSEEDS --seed-start $SEEDSTART --prng-type java_lcg $MODES \
       --use-range-miner --execution-set-nodes localhost --worker-pool-size 1 \
@@ -338,7 +382,8 @@ STUDY=$(sed -n 's#.*Optuna study: optuna_studies/\(window_opt_[0-9]*\)\.db.*#\1#
 - No `screen: trial … has N survivors but no records reached the scorer`. That line would mean TODO-SCREEN-5 failed.
 - The worker log ends with an explicit shutdown and exit, not an admission timeout.
 - Wall time of the launch, and peak RSS of the optimizer if logged. Tell the owner the time per launch before going
-  on (check §6).
+  on (check §6). [corrected 2026-12-04] Measured in trial 1: 23 to 178 s per launch, median 33 s, mostly about 30 s
+  (section 0a item 3).
 
 **A1.2 Launches 2..N** (one after the other):
 ```bash

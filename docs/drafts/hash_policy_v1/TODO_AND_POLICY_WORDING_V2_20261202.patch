@@ -1,0 +1,286 @@
+diff --git a/AGENTS.md b/AGENTS.md
+index 1749636..691fd57 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -96,6 +96,11 @@ Full text: `docs/TFM_RESEARCH_PHILOSOPHY_AND_MINDSET.md`.
+   architecture, scope, build order or acceptance criteria also gets a line in a tracked document
+   that names the ruling file (owner 2026-11-29; `docs/exchange/sync/`). The architecture
+   reference is `docs/TFM_CONTINUOUS_LEARNING_LOOP_OVERVIEW_v1_0.md` (owner 2026-11-28).
++- **File hashes are policy.** Every step records the sha256 of each file it reads as input and each
++  file it writes as output, in that step's own record. A step that checks whether a file is "the
++  right one" checks by hash, never by name, size or date. Reason (owner, 2026-12-02): an automated
++  learning code must be able to trace its files. Existing gaps are listed in the hash survey of
++  2026-12-02 and are closed a few lines at a time, not by a rewrite.
+ 
+ **What you review, and when**
+ 
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 012d42d..84729dc 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -145,6 +145,7 @@ Read the hits; a keyword match is not a finding until the surrounding text has b
+    calling production methods; smoke-test one cycle; synthetic triggers for
+    gated paths; test behavioral correctness, not variable assignment.
+ 8. Every session: write the end-of-session handoff (`TFM_SESSION_HANDOFF_YYYYMMDD.md`) to the project documents, and keep the owner's rulings verbatim in `logs/e2e_session/OWNER_RULING_*.txt`. This replaces the per-session `SESSION_CHANGELOG` (owner ruling 2026-11-26; last changelog was S162). `logs/` is git-ignored, so a ruling there is invisible to anyone reading the repository. An owner ruling that changes architecture, scope, build order or acceptance criteria therefore also gets a line in a tracked document (the "Build order (owner)" section of `docs/TODO_CONSOLIDATED.md`, or the item's own record) that names the ruling file. Raw logs stay ignored (owner 2026-11-29; `docs/exchange/sync/`).
++9. **File hashes are policy.** Every step records the sha256 of each file it reads as input and each file it writes as output, in that step's own record. A step that checks whether a file is "the right one" checks by hash, never by name, size or date. Reason (owner, 2026-12-02): an automated learning code must be able to trace its files. Existing gaps are listed in the hash survey of 2026-12-02 and are closed a few lines at a time, not by a rewrite.
+ 
+ ## 2. Environment
+ 
+diff --git a/TODO_MASTER_S147.md b/TODO_MASTER_S147.md
+index 8bc1739..c2cb6ea 100644
+--- a/TODO_MASTER_S147.md
++++ b/TODO_MASTER_S147.md
+@@ -1,3 +1,5 @@
++> SUPERSEDED (owner 2026-12-02): the current to-do list is docs/TODO_CONSOLIDATED.md. This file is kept as history; its checkboxes are not a status.
++
+ # MASTER TODO LIST — S147
+ **Compiled:** 2026-03-02 (S114) | **Updated:** 2026-03-18 (S147)
+ **Status:** Q0/Q1/Q2 patches deployed and verified. Ready to resume production sweep Run 1.
+diff --git a/TODO_MASTER_S159.md b/TODO_MASTER_S159.md
+index 1350212..6f06522 100644
+--- a/TODO_MASTER_S159.md
++++ b/TODO_MASTER_S159.md
+@@ -1,3 +1,5 @@
++> SUPERSEDED (owner 2026-12-02): the current to-do list is docs/TODO_CONSOLIDATED.md. This file is kept as history; its checkboxes are not a status.
++
+ # MASTER TODO LIST — S159
+ **Compiled:** 2026-03-02 (S114) | **Updated:** 2026-03-30 (S159)
+ **Status:** S159 — rrig6600 ZMQ isolation validation in progress. S159 slim
+diff --git a/docs/TODO_CONSOLIDATED.md b/docs/TODO_CONSOLIDATED.md
+index 75da7f6..1dc87c0 100644
+--- a/docs/TODO_CONSOLIDATED.md
++++ b/docs/TODO_CONSOLIDATED.md
+@@ -6,6 +6,10 @@ State of the public clone `/tmp/repos/prng_cluster_public` at commit `a15b524` (
+ 
+ **Section 0 updated 2026-12-01 evening at `32335aa`** (owner 19:06 PST, yes to commit and push): the item 7 row and two new rows (Step 0-6 test pass; to-do landing check). Nothing else was re-checked.
+ 
++**Section 0 updated 2026-12-02 (docs task s50d)**: file-hash policy rows — owner 2026-12-02 11:16: the master list stays the single place to look; each open file-hash item gets one line here, detail in the tracker (project document `TFM_HASH_POLICY_TRACKER`; `OWNER_RULING_file_hash_policy_20261202.txt`) — plus five lines owed from the Step 2-3 batch reports (s42a, s45f, s43b) and the agent launcher. Nothing else was re-checked.
++
++**Section 0 updated 2026-12-02 (docs task s53d, second pass on the s50d draft)**: B1-B6 and B7/B9/B10/B11 row statuses corrected against the s49x and s50x attack reports, the s51f V2 build and the owner's 2026-12-02 11:56 rulings; three rows added from s49x A3-A5; the C4 row extended with the s50x W1 checkpoint second read; the DeepSeek row carries the owner's chat note. The `TODO_MASTER_*` files (the docs/ series and the two at the repo root) are marked superseded (owner 2026-12-02 11:56). Nothing else was re-checked.
++
+ TFM is functional mimicry of PRNG output. Nothing here concerns seed recovery or state reconstruction.
+ 
+ **Where the project stands at this commit.** RANGE-MINER passed Gate 12 (attempt 9, 2026-08-17). Window-Anchor Brief I is implemented and repaired but not accepted: the first production-shaped run on 2026-08-22 failed at Phase-5 assembly, the repair is committed, and the acceptance run ("Run 4") has not happened. A third run that day coincided with a host freeze that is still unexplained. The Run-4 routing patch was approved and committed on 2026-08-28. The rig fleet was powered off at the last session. The Phase-7 soak has not run. PWC and ZMQ are non-certifying, and Brief I closed the legacy fused reverse engine's dispatch routes.
+@@ -48,7 +52,7 @@ No item below has had a live counted run on the fleet. At `62b3ad7` the loop run
+ | — / not placed | Root `test_prediction_generator.py` red: 19 pass / 12 fail. It calls `SurvivorScorer` methods that no longer exist (`build_prediction_pool`, `calculate_survivor_overlap_ratio`) | PRE-EXISTING. Same 12 failures on pristine `12751d0` (grading proof phase B); not caused by the grading link. Fix or retire the test: owner's call | `docs/drafts/grading_v1/READY_GRADING_FIX6_20261129.md` §5 |
+ | — / not placed | Chapter 13 `.previous_diagnostics.json` is written in place, no lock or rename (`chapter_13_diagnostics.py` `save_diagnostics`). Concurrent Chapter 13 runs can leave it unreadable; later cycles then fail until it is repaired | NEW 2026-11-30 (fix-6 attack P1). Still OPEN at `62b3ad7`: `save_diagnostics` writes in place (`chapter_13_diagnostics.py:1108-1115`); item 6 keeps one writer per loop workspace (plan v4 §7 P4, `docs/drafts/item6_v1/PLAN_ITEM6_v4_20261130.md:767`), and P4 is to close before the recurring counted route. Counted grades not lost; cost is lost Chapter 13 diagnostics and triggers while broken, so a regime-change signal could be missed. Fix: atomic write (temp file + rename) under a lock | s17d `ATTACK_GRADING_FIX6_20261130.md` P1 |
+ | — / not placed | Audit-only triggers still reach the approval call: a counted miss can raise a `hit_rate_collapse` approval request through the orchestrator | RECORDED, measured by Beta R2 Q4 (stubbed approval). Governing rule is audit-only (`docs/CONTRACT_SELFPLAY_CHAPTER13_AUTHORITY_v1_0.md`; `docs/CHAPTER_13_AUDIT.md:188-192`). Close before the counted route uses the orchestrator. 2026-12-01, item 6 lane G at `62b3ad7`: Chapter 13 has `--approval-requests audit_only` (default `actionable`, `chapter_13_orchestrator.py:1269-1300`) and the loop passes it on every call (`agents/watcher_loop.py:899-901`). The daemon and non-loop callers still wait for the general fix (plan v4 §7 P2) | `docs/exchange/from_beta/X-GRADING-LINK_R2_BETA_REVIEW.md` Q4 |
+-| — / not placed | Step 6 re-reads the scored file and sidecar after the W2 check: a file swapped mid-run is not caught | RECORDED (fix-5 attack T2/T4, attack-3 N8), measured by Beta R2 Q3 (injected swap). Before counted W2 use: Steps 5, 6 and the seal use the same frozen artifacts, or identity is checked on the bytes actually loaded. 2026-12-01: item 6 adds digest read-back only (plan v4 §7 P3, `PLAN_ITEM6_v4_20261130.md:766`); the general fix is still OPEN, a precondition of the counted route | `docs/exchange/from_beta/X-GRADING-LINK_R2_BETA_REVIEW.md` Q3 |
++| — / not placed | Step 6 re-reads the scored file and sidecar after the W2 check: a file swapped mid-run is not caught | RECORDED (fix-5 attack T2/T4, attack-3 N8), measured by Beta R2 Q3 (injected swap). Before counted W2 use: Steps 5, 6 and the seal use the same frozen artifacts, or identity is checked on the bytes actually loaded. 2026-12-01: item 6 adds digest read-back only (plan v4 §7 P3, `PLAN_ITEM6_v4_20261130.md:766`); the general fix is still OPEN, a precondition of the counted route. 2026-12-02: survey C4 (s44h) lists the seven call sites — Step 6 scored file (`prediction_generator.py:1093-1116` vs `:1132`) and sidecar (`:1204`, `:324`, `models/model_factory.py:299`), the loop (`agents/watcher_loop.py:833-841`), the verifier (`scripts/diagnostics/e2e_grader.py:316-320`, `e2e_walk_forward.py:619,644`, `e2e_build_run_copy.py:260-261`), K3 (`scripts/stage_release.py:288-297`), Chapter 13 (`chapter_13_diagnostics.py:214-215`) — and the plan (s48d §5) sizes rows 1, 2, 3, 4, 5, 7 as a few lines each ("read the bytes once, hash them, parse the same bytes"), rows 1b and the general fix as behaviour changes; the B5 checkpoint hash is the same pattern — `_loaded_checkpoint_sha256` hashes a second read after the factory's load (`prediction_generator.py:382` vs `:1601`, `:1108-1117`), measured by s50x R9 (a checkpoint swapped after the load sealed a pool voted by the swapped model under the recorded model's identity). Detail in the tracker (project document `TFM_HASH_POLICY_TRACKER`) | `docs/exchange/from_beta/X-GRADING-LINK_R2_BETA_REVIEW.md` Q3; `docs/drafts/hash_policy_v1/SURVEY_FILE_HASH_20261202.md:333`; `docs/drafts/hash_policy_v1/PLAN_HASH_CHECKING_B8_C1_C5_20261202.md:368-386`; `docs/drafts/hash_policy_v1/ATTACK_HASH_B1_B6_20261202.md:158-177` |
+ | — / not placed | K2 paths are independent: a partial or crossed set (dataset pointer, ledger, grades, known log) can put a practice grade in the real `predictions/pool_grades.jsonl` (attack s22b N1, C2) or count a seal against another stream's known log (N2, C3) | RECORDED, measured. Beta R1 Q3: the guard lands with item 6, before its first practice or counted cycle: bind every path to the declared stream at the entry point and refuse partial and crossed sets before any real-stream file or approval state changes. 2026-12-01: LANDED for the loop at `62b3ad7`: `bind_stream` binds pointer, ledger dir and grade output to the declared stream and refuses `STREAM_CROSSED` (`agents/watcher_loop.py:457-485`). A direct Chapter 13 run with the K2 flags outside the loop is not bound (no stream check in `chapter_13_orchestrator.py`) | `docs/drafts/grading_v1/ATTACK_OUTCOME_K125_20261130.md` N1, N2; `docs/exchange/from_beta/X-OUTCOME-K125_R1_BETA_REVIEW.md` Q3 |
+ | — / not placed | K1 writer, before any intake relies on it: (a) a retry after a failed file fsync, or after a swallowed directory-fsync error, returns success with no sync (Beta R1 Finding 2, fault injection); (b) first write wins, so two writers on clocks that disagree can make a late seal count (attack N3); (c) recovery after a torn first line must keep the first cutoff or leave the target unproven (Finding 4) | RECORDED. Due before activation: sync on the retry path and propagate sync errors; one clock, or append when a later call carries an earlier time; test recovery with an intervening seal. CLOSED 2026-12-01 for the intake path by K3 at `62b3ad7`: (a) strict file and directory fsyncs that raise (`pool_contract.py:562-586`); (b) the intake lock serialises intakes on one clock, while K1's direct callers (K4, not built) keep first-write-wins; (c) open intents are adopted and the first cutoff kept (`pool_contract.py:634-673`). Gates KD1-KD3, KD6 (`READY_K3_20261130.md` §2, §5) | `X-OUTCOME-K125_R1_BETA_REVIEW.md` Q1, Findings 2, 4; `ATTACK_OUTCOME_K125_20261130.md` N3 |
+ | — / not placed | K5 scan: a correctly named, digest-matching publication version with a malformed key (array-valued date) raises `TypeError`; the orchestrator reports a cycle error, not a per-target unproven grade | RECORDED (Beta R1 Finding 3, synthetic case). Due before the sealed known-log route is used: validate key shape in `Publications.info` and route through the existing error return, with a test. CLOSED 2026-12-01 by K3 at `62b3ad7`: a date or session that is not a string is a `ValueError` on the per-target route (`pool_contract.py:841-844`); gate KD5 | `X-OUTCOME-K125_R1_BETA_REVIEW.md` Q2, Finding 3 |
+@@ -61,6 +65,23 @@ No item below has had a live counted run on the fleet. At `62b3ad7` the loop run
+ |  / not placed | To-do landing check (owner 2026-12-01 10:02: "Landing check for the todo list") | LANDED 2026-12-01 evening, the commit after `5f31fe2` (owner "yes" 19:13 PST): `scripts/todo_landing_check.py`, `tests/test_todo_landing_check.py` (22 gates, 14 mutants), report `docs/drafts/item7_v1/READY_TODO_LANDING_CHECK_20261201.md` (what it checks, C1-C6, and its limits in section 6). Its one finding on this file, the item 3 row wording, is reworded in the same commit. Not wired into a hook: the lead runs it from the repo root before each commit. The weekly re-check agent and a standing yes for to-do-only commits were not ruled | `OWNER_RULING_todo_landing_check_and_dupes_20261201.txt` |
+ | 5 / after | Step 5 trees in parallel, as many as fit (card or all cores); measure first | NOT STARTED | `OWNER_RULING_next_work_20261126.txt:24-27` |
+ | 8 / not placed | Practice streams | NOT STARTED. Q1 yes; Q2-Q5 not asked; place in the order is the owner's. 2026-12-01: K3 v1 runs practice streams only (`scripts/stage_release.py:34-36`), but the practice stream itself (K6) is not built | `OWNER_RULINGS_pending_list_20261124.txt:8` |
++| — / not placed | File-hash gaps on the Step 0-6 path (survey B1-B6): Step 1 records the hashes of the two histories it writes and of the TRSE context it read; Step 1 input hash is the run's frozen dataset digest or the bytes the split read (`create_input_entry()` not used — it stores the basename and re-reads the file); Step 5 records the training-history sha; Step 6 records and checks the checkpoint sha (W2 identity) and records real input paths with hashes | BUILT s47h, NOT LANDED. Attacked s50x: 0 BREAK, 9 WEAK (`docs/drafts/hash_policy_v1/ATTACK_HASH_B1_B6_20261202.md`). Fix-up s53f in progress (launched 11:56): it adds, by owner ruling 2026-12-02, B5 in intersection mode (11:20), a named Step 6 refusal when the recorded model file is missing (11:56), and Step 1 fails when the dataset bytes read differ from the frozen digest (11:56). Detail in the tracker (project document `TFM_HASH_POLICY_TRACKER`) | `OWNER_RULING_file_hash_policy_20261202.txt` (09:44-09:47, 11:20, 11:56); `docs/drafts/hash_policy_v1/READY_HASH_B1_B6_20261202.md` §B2; `docs/drafts/hash_policy_v1/ATTACK_HASH_B1_B6_20261202.md`; survey §3 `:310-315` |
++| — / not placed | File-hash gaps off the test-run path (survey B7, B9, B10, B11): Step 4 input/output hashes in `meta_optimization_results.json`; selfplay candidate `survivors_sha256`; Chapter 13 legacy-route input hashes in the diagnostics output; `new_draw.flag` carries the written history sha | BUILT s48h, NOT LANDED. Attack s49x: 1 narrow BREAK (A1), 4 WEAK (A2-A5); fixed as V2 by s51f (`docs/drafts/hash_policy_v1/READY_HASH_B7_B9_B10_B11_V2_20261202.md`); attack s52x on V2: 1 narrow BREAK (V1), 6 WEAK (V2-V7), fix-up not launched as of 2026-12-02 12:05 (`docs/drafts/hash_policy_v1/ATTACK_HASH_B7_B9_B10_B11_V2_20261202.md`). Detail in the tracker (project document `TFM_HASH_POLICY_TRACKER`) | `docs/drafts/hash_policy_v1/READY_HASH_B7_B9_B10_B11_20261202.md`; `docs/drafts/hash_policy_v1/READY_HASH_B7_B9_B10_B11_V2_20261202.md`; `docs/drafts/hash_policy_v1/ATTACK_HASH_B7_B9_B10_B11_20261202.md`; `docs/drafts/hash_policy_v1/ATTACK_HASH_B7_B9_B10_B11_V2_20261202.md`; survey §3 `:316`, `:318-320` |
++| — / not placed | s49x A3: selfplay `survivors_sha256` stops at promotion — Chapter 13 acceptance (`SelfplayCandidate.from_dict`, `chapter_13_acceptance.py:240-255`) drops it and `promote_candidate` writes `learned_policy_active.json` without it; the same seam as `docs/CHAPTER_13_AUDIT.md:42` (transforms, lineage, fingerprint dropped) | RECORDED (s49x A3, WEAK); NOT FIXED (s51f left it, by task). Detail in the tracker (project document `TFM_HASH_POLICY_TRACKER`) | `docs/drafts/hash_policy_v1/ATTACK_HASH_B7_B9_B10_B11_20261202.md:163-169`; `docs/CHAPTER_13_AUDIT.md:42` |
++| — / not placed | s49x A4: `synthetic_draw_injector.py` writes `new_draw.flag` (`created_at`, `source`, `trigger` only) and appends the lottery history with no hash — the flag then has two key sets depending on the producer (practice-stream injector vs the real ingest route) | RECORDED (s49x A4, WEAK); NOT FIXED. Detail in the tracker (project document `TFM_HASH_POLICY_TRACKER`) | `docs/drafts/hash_policy_v1/ATTACK_HASH_B7_B9_B10_B11_20261202.md:171-180` |
++| — / not placed | s49x A5: `tests/test_hash_fields_b7_b9_b10_b11.py` must be on the standing test list — G17 and S5 check only `input_sha256.lottery_history`, one role of eight; all eight roles are checked only by the new suite's `B10_ALL8ROLES` gate | RECORDED (s49x A5, WEAK). Detail in the tracker (project document `TFM_HASH_POLICY_TRACKER`) | `docs/drafts/hash_policy_v1/ATTACK_HASH_B7_B9_B10_B11_20261202.md:182-191` |
++| — / not placed | B8/P1: WATCHER runs Step 2 with its hash record by default (boolean alias `--step2-config-pin` plus one `flag_args` entry in `scorer_meta.json`; `step2_apply` stays default off per the 2026-11-29 ruling). Owner yes (2026-12-02 10:57 Q1). After the Step 0-6 run; land after the B16/O-6 batch (edits the same script) | PLANNED; NOT BUILT. Detail in the tracker (project document `TFM_HASH_POLICY_TRACKER`) | `OWNER_RULING_file_hash_policy_20261202.txt` (10:57 Q1); plan §3 `:172-294`, smallest change set §3.5 `:257-271` |
++| — / not placed | H1-H5: WATCHER compares recorded hashes instead of dates (H1 reader module; H2 freshness — hash can only add staleness; H3 acceptance — fail on mismatch, owner yes 10:57 Q3; H4 results source; H5 matching hash overrides a newer date, owner yes 10:57 Q2). After the Step 0-6 run; each stage lands alone, H5 after one H2 pass | PLANNED. Detail in the tracker (project document `TFM_HASH_POLICY_TRACKER`) | `OWNER_RULING_file_hash_policy_20261202.txt` (10:57 Q2, Q3); plan §4 `:298-364` |
++| — / not placed | C5: Step 3 chooses its results directory twice (Phase 4 newest by mtime, Phase 5 newest by name sort); owner yes (10:57) to the two-line fix riding in the Step 2-3 (B16/O-6/B17/ramdisk) batch | RECORDED; fix in the batch. Detail in the tracker (project document `TFM_HASH_POLICY_TRACKER`) | `OWNER_RULING_file_hash_policy_20261202.txt` (10:57 C5); plan §6 `:390-417`; survey `:334` |
++| — / not placed | Survey B12-B15: outcome-known lines carry no source sha (contract K1); dataset case 2 trusts a 12-hex filename prefix (governed; must not reintroduce a static `expected_sha256`); finalizer sidecar has no dataset sha (contract D3.5 REV3 key set); Step 5 compare-models archives and restores the winner by existence | RECORDED; NOT BUILT. B12/B14 with Beta (contract); B13 governed; B15 off-path batch. Detail in the tracker (project document `TFM_HASH_POLICY_TRACKER`) | survey §3 `:321-324`, §5 items 6-7 `:390-393` |
++| — / not placed | Survey C6-C8 (design, can wait): Optuna resume picks the newest study DB by mtime (needs an explicit study id); model checkpoint path falls back to `models_dir/<basename>` by existence; TRSE context accepted unchecked when no dataset is frozen (path-equality shortcut) | RECORDED; PLANNED. Detail in the tracker (project document `TFM_HASH_POLICY_TRACKER`) | survey §3 `:335-337` |
++| — / not placed | Step 3 with binding off writes no record of its inputs or outputs (pin/on unreachable under WATCHER, survey B8 row); Step 4 and Step 5's `reinforcement_engine_config.json` also stay on dates. A Step 3 off record is a NEW to-do (plan §4.4) | RECORDED. Detail in the tracker (project document `TFM_HASH_POLICY_TRACKER`) | survey §3 `:317`, `:185`; plan §4.4 `:363-364` |
++| — / not placed | Hash text is written two ways across records (`"sha256:<hex>"` in B1/B2/B6, bare hex in the pin, Step 3 record, `training_input`, B3/B4); the H1 reader accepts both and compares bare lowercase hex | RECORDED. Detail in the tracker (project document `TFM_HASH_POLICY_TRACKER`) | plan §4.1 `:319-320` |
++| — / not placed | The ROCm rule keyed on `ROCM_HOSTNAMES` (`scripts_coordinator.py:79`, `is_rocm` `:218`) must change in the same change that removes the old rig addresses: re-pointed nodes keep their old config hostnames, so the group-2 fleet-definition change turns `is_rocm` false unless the list or the rule changes with it (s39a proposes the `python_env` rule the file already uses) | RECORDED (s42a §4 "Coupling that remains", ALREADY RECORDED there as s39a label C / §8 group 1) | `docs/drafts/step06_v1/READY_STEP23_AUTO_20261202.md:184-202`; `OWNER_RULING_remove_baremetal_profile_20261201.txt`; `OWNER_RULING_lift_baremetal_address_rule_20261201.txt` |
++| — / not placed | Opt-out (`TFM_RIG_PROFILE=config`) combined with a handed-down set id (`TFM_RIG_SET_ID`) is refused by the helper CLI and the coordinator but not by the shell pin blocks or the ramdisk preload (they test the string `config` without calling Python) | RECORDED (s45f §1.1, Question 2; leftover) | `docs/drafts/step06_v1/READY_STEP23_AUTO_FIXUP_20261202.md:104-109`, `:238-239` |
++| — / not placed | Rig result-path config drift: Step 2 collection reads rig trees at `<script_path from ml_coordinator_config.json>/scorer_trial_results/<study>` while the rig worker writes under the `distributed_config.json` script_path (its cwd); equal today, can drift apart | RECORDED (s43b Question 2; not fixed) | `docs/drafts/step06_v1/READY_B17_20261202.md:180-182` |
++| — / not placed | Before the Step 0-6 run: verify the Step 2 worker file checksum on each rig. The pin records rig worker hashes per host without refusing (`worker_sha256_by_host`); nothing compares them with the deployed file | RECORDED (s43b Question 1); owed before the Step 0-6 run | `docs/drafts/step06_v1/READY_B17_20261202.md:70`, `:178-179` |
++| — / not placed | DeepSeek fallback for the agent launcher: order Anthropic credits, then DeepSeek pro, then subscription | NOT BUILT. Owner 2026-12-02 (chat): Anthropic credits first, DeepSeek when they are exhausted; credits renew 2026-12-23 | owner 2026-12-02 (chat) |
+ 
+ Not numbered (recorded elsewhere; assignment is the owner's): R-22 (plan written, unsent), D-23/G11, G7-G9/LL-16,
+ Phase 3A, TRSE F6, outcome-known log (K1+K2+K5 landed `2eb65de`; K3 landed `62b3ad7`, practice streams only; K4, K6 not built; four owner questions in the plan §8 open), scraper 6-P2 (separate track). Chapter 14
+diff --git a/docs/TODO_MASTER_S101.md b/docs/TODO_MASTER_S101.md
+index ce2247c..881b4c5 100644
+--- a/docs/TODO_MASTER_S101.md
++++ b/docs/TODO_MASTER_S101.md
+@@ -1,3 +1,5 @@
++> SUPERSEDED (owner 2026-12-02): the current to-do list is docs/TODO_CONSOLIDATED.md. This file is kept as history; its checkboxes are not a status.
++
+ # MASTER TODO LIST — S101
+ **Compiled:** 2026-02-20
+ **Sources:** Project files, session changelogs S4–S100, chat history
+diff --git a/docs/TODO_MASTER_S114.md b/docs/TODO_MASTER_S114.md
+index e2caa8f..790160c 100644
+--- a/docs/TODO_MASTER_S114.md
++++ b/docs/TODO_MASTER_S114.md
+@@ -1,3 +1,5 @@
++> SUPERSEDED (owner 2026-12-02): the current to-do list is docs/TODO_CONSOLIDATED.md. This file is kept as history; its checkboxes are not a status.
++
+ # MASTER TODO LIST — S114
+ **Compiled:** 2026-03-02
+ **Sources:** Project files, session changelogs S4–S113, chat history
+diff --git a/docs/TODO_MASTER_S120.md b/docs/TODO_MASTER_S120.md
+index 40965fc..f6786f2 100644
+--- a/docs/TODO_MASTER_S120.md
++++ b/docs/TODO_MASTER_S120.md
+@@ -1,3 +1,5 @@
++> SUPERSEDED (owner 2026-12-02): the current to-do list is docs/TODO_CONSOLIDATED.md. This file is kept as history; its checkboxes are not a status.
++
+ # MASTER TODO LIST — S120
+ **Compiled:** 2026-03-02 (S114) | **Updated:** 2026-03-07 (S120)
+ **Sources:** TODO_MASTER_S114.md + S115–S120 changelogs + full session history search
+diff --git a/docs/TODO_MASTER_S122.md b/docs/TODO_MASTER_S122.md
+index e3b23a1..ea8c0fb 100644
+--- a/docs/TODO_MASTER_S122.md
++++ b/docs/TODO_MASTER_S122.md
+@@ -1,3 +1,5 @@
++> SUPERSEDED (owner 2026-12-02): the current to-do list is docs/TODO_CONSOLIDATED.md. This file is kept as history; its checkboxes are not a status.
++
+ # MASTER TODO LIST — S122
+ **Compiled:** 2026-03-02 (S114) | **Updated:** 2026-03-07 (S122)
+ **Sources:** TODO_MASTER_S120.md + S121–S122 changelogs
+diff --git a/docs/TODO_MASTER_S125b.md b/docs/TODO_MASTER_S125b.md
+index 5e1d8bc..fb9183d 100644
+--- a/docs/TODO_MASTER_S125b.md
++++ b/docs/TODO_MASTER_S125b.md
+@@ -1,3 +1,5 @@
++> SUPERSEDED (owner 2026-12-02): the current to-do list is docs/TODO_CONSOLIDATED.md. This file is kept as history; its checkboxes are not a status.
++
+ # MASTER TODO LIST — S125b
+ **Compiled:** 2026-03-02 (S114) | **Updated:** 2026-03-07 (S125b)
+ **Sources:** TODO_MASTER_S120.md + S121–S125b changelogs
+diff --git a/docs/TODO_MASTER_S126.md b/docs/TODO_MASTER_S126.md
+index 0d431c9..52b7d73 100644
+--- a/docs/TODO_MASTER_S126.md
++++ b/docs/TODO_MASTER_S126.md
+@@ -1,3 +1,5 @@
++> SUPERSEDED (owner 2026-12-02): the current to-do list is docs/TODO_CONSOLIDATED.md. This file is kept as history; its checkboxes are not a status.
++
+ # MASTER TODO LIST — S126
+ **Compiled:** 2026-03-02 (S114) | **Updated:** 2026-03-07 (S126)
+ **Sources:** TODO_MASTER_S120.md + S121–S126 session history
+diff --git a/docs/TODO_MASTER_S127.md b/docs/TODO_MASTER_S127.md
+index bb81cc2..ab6e729 100644
+--- a/docs/TODO_MASTER_S127.md
++++ b/docs/TODO_MASTER_S127.md
+@@ -1,3 +1,5 @@
++> SUPERSEDED (owner 2026-12-02): the current to-do list is docs/TODO_CONSOLIDATED.md. This file is kept as history; its checkboxes are not a status.
++
+ # MASTER TODO LIST — S127
+ **Compiled:** 2026-03-02 (S114) | **Updated:** 2026-03-07 (S127)
+ **Sources:** TODO_MASTER_S126.md + S127 session history
+diff --git a/docs/TODO_MASTER_S132.md b/docs/TODO_MASTER_S132.md
+index 5ce2138..b8f3fb0 100644
+--- a/docs/TODO_MASTER_S132.md
++++ b/docs/TODO_MASTER_S132.md
+@@ -1,3 +1,5 @@
++> SUPERSEDED (owner 2026-12-02): the current to-do list is docs/TODO_CONSOLIDATED.md. This file is kept as history; its checkboxes are not a status.
++
+ # MASTER TODO LIST — S132
+ **Compiled:** 2026-03-02 (S114) | **Updated:** 2026-03-08 (S132 — live code verified)
+ **Sources:** Fresh clone audit of prng_cluster_public @ `5525f35` + project changelogs
+diff --git a/docs/TODO_MASTER_S135.md b/docs/TODO_MASTER_S135.md
+index bf008f7..f83bd9f 100644
+--- a/docs/TODO_MASTER_S135.md
++++ b/docs/TODO_MASTER_S135.md
+@@ -1,3 +1,5 @@
++> SUPERSEDED (owner 2026-12-02): the current to-do list is docs/TODO_CONSOLIDATED.md. This file is kept as history; its checkboxes are not a status.
++
+ # MASTER TODO LIST — S135
+ **Compiled:** 2026-03-02 (S114) | **Updated:** 2026-03-10 (S135)
+ **Sources:** TODO_MASTER_S132.md + S132–S135 session history
+diff --git a/docs/TODO_MASTER_S139.md b/docs/TODO_MASTER_S139.md
+index 42fcdba..b250e75 100644
+--- a/docs/TODO_MASTER_S139.md
++++ b/docs/TODO_MASTER_S139.md
+@@ -1,3 +1,5 @@
++> SUPERSEDED (owner 2026-12-02): the current to-do list is docs/TODO_CONSOLIDATED.md. This file is kept as history; its checkboxes are not a status.
++
+ # MASTER TODO LIST — S139
+ **Compiled:** 2026-03-02 (S114) | **Updated:** 2026-03-13 (S139)
+ **Sources:** TODO_MASTER_S132.md + S138–S139 session history
+diff --git a/docs/TODO_MASTER_S143.md b/docs/TODO_MASTER_S143.md
+index f39e979..b1754c0 100644
+--- a/docs/TODO_MASTER_S143.md
++++ b/docs/TODO_MASTER_S143.md
+@@ -1,3 +1,5 @@
++> SUPERSEDED (owner 2026-12-02): the current to-do list is docs/TODO_CONSOLIDATED.md. This file is kept as history; its checkboxes are not a status.
++
+ # MASTER TODO LIST — S143
+ **Compiled:** 2026-03-02 (S114) | **Updated:** 2026-03-14 (S143)
+ **Sources:** TODO_MASTER_S139.md + S140–S143 session history
+diff --git a/docs/TODO_MASTER_S145.md b/docs/TODO_MASTER_S145.md
+index 18121ab..21d1306 100644
+--- a/docs/TODO_MASTER_S145.md
++++ b/docs/TODO_MASTER_S145.md
+@@ -1,3 +1,5 @@
++> SUPERSEDED (owner 2026-12-02): the current to-do list is docs/TODO_CONSOLIDATED.md. This file is kept as history; its checkboxes are not a status.
++
+ # MASTER TODO LIST — S145
+ **Compiled:** 2026-03-02 (S114) | **Updated:** 2026-03-15 (S145)
+ **Sources:** TODO_MASTER_S144.md + S145 session history
+diff --git a/docs/TODO_MASTER_S148.md b/docs/TODO_MASTER_S148.md
+index 41cc1e1..a11018c 100644
+--- a/docs/TODO_MASTER_S148.md
++++ b/docs/TODO_MASTER_S148.md
+@@ -1,3 +1,5 @@
++> SUPERSEDED (owner 2026-12-02): the current to-do list is docs/TODO_CONSOLIDATED.md. This file is kept as history; its checkboxes are not a status.
++
+ # MASTER TODO LIST — S148
+ **Compiled:** 2026-03-02 (S114) | **Updated:** 2026-03-19 (S148)
+ **Sources:** TODO_MASTER_S145.md + S147 + S148 session history
+diff --git a/docs/TODO_MASTER_S150.md b/docs/TODO_MASTER_S150.md
+index b7c9462..69c998c 100644
+--- a/docs/TODO_MASTER_S150.md
++++ b/docs/TODO_MASTER_S150.md
+@@ -1,3 +1,5 @@
++> SUPERSEDED (owner 2026-12-02): the current to-do list is docs/TODO_CONSOLIDATED.md. This file is kept as history; its checkboxes are not a status.
++
+ # TODO_MASTER_S150
+ **Updated:** 2026-03-21  
+ **Run 1 status:** Active — study `window_opt_1774109563`, Trial 8+
+diff --git a/docs/TODO_MASTER_S152.md b/docs/TODO_MASTER_S152.md
+index 0d4422b..ae287b5 100644
+--- a/docs/TODO_MASTER_S152.md
++++ b/docs/TODO_MASTER_S152.md
+@@ -1,3 +1,5 @@
++> SUPERSEDED (owner 2026-12-02): the current to-do list is docs/TODO_CONSOLIDATED.md. This file is kept as history; its checkboxes are not a status.
++
+ # TODO MASTER — S152
+ **Generated:** 2026-03-21 (end of S151)  
+ **Last commit:** `fd38d17`
+diff --git a/docs/TODO_MASTER_S154.md b/docs/TODO_MASTER_S154.md
+index ace2a27..37472b6 100644
+--- a/docs/TODO_MASTER_S154.md
++++ b/docs/TODO_MASTER_S154.md
+@@ -1,3 +1,5 @@
++> SUPERSEDED (owner 2026-12-02): the current to-do list is docs/TODO_CONSOLIDATED.md. This file is kept as history; its checkboxes are not a status.
++
+ # TODO MASTER — S154
+ **Generated:** 2026-03-23 (end of S153/S154)  
+ **Last commit:** `7182ab5`
+diff --git a/docs/TODO_MASTER_S163.md b/docs/TODO_MASTER_S163.md
+index 3b66fcf..d80306f 100644
+--- a/docs/TODO_MASTER_S163.md
++++ b/docs/TODO_MASTER_S163.md
+@@ -1,3 +1,5 @@
++> SUPERSEDED (owner 2026-12-02): the current to-do list is docs/TODO_CONSOLIDATED.md. This file is kept as history; its checkboxes are not a status.
++
+ # MASTER TODO LIST — S163
+ **Compiled:** 2026-03-02 (S114) | **Updated:** 2026-04-06 (S163)
+ **Status:** S163 active. NPZ bug fixed. TCP-PWC production-ready. First complete Step 1 run achieved (S162 VICTORY — 887 bidirectional survivors).
+diff --git a/docs/TODO_MASTER_S163KARG.md b/docs/TODO_MASTER_S163KARG.md
+index d8ebcfa..74ab422 100644
+--- a/docs/TODO_MASTER_S163KARG.md
++++ b/docs/TODO_MASTER_S163KARG.md
+@@ -1,3 +1,5 @@
++> SUPERSEDED (owner 2026-12-02): the current to-do list is docs/TODO_CONSOLIDATED.md. This file is kept as history; its checkboxes are not a status.
++
+ # MASTER TODO LIST — S163-KARG
+ **Compiled:** 2026-03-02 (S114) | **Updated:** 2026-04-19 (S163-KARG)
+ **Status:** S163-KARG complete. DPM pin deployed. Skip-dedup fix live. Production run active.
+diff --git a/docs/TODO_MASTER_S170.md b/docs/TODO_MASTER_S170.md
+index 0e0a715..c570426 100644
+--- a/docs/TODO_MASTER_S170.md
++++ b/docs/TODO_MASTER_S170.md
+@@ -1,3 +1,5 @@
++> SUPERSEDED (owner 2026-12-02): the current to-do list is docs/TODO_CONSOLIDATED.md. This file is kept as history; its checkboxes are not a status.
++
+ # MASTER TODO LIST — S170
+ **Compiled:** 2026-03-02 (S114) | **Updated:** 2026-04-24 (S167/S168/S169)
+ **Branch:** s167-clean | **HEAD:** a6cd55e

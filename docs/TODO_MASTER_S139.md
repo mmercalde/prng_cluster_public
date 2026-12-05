@@ -1,3 +1,5 @@
+> SUPERSEDED (owner 2026-12-02): the current to-do list is docs/TODO_CONSOLIDATED.md. This file is kept as history; its checkboxes are not a status.
+
 # MASTER TODO LIST — S139
 **Compiled:** 2026-03-02 (S114) | **Updated:** 2026-03-13 (S139)
 **Sources:** TODO_MASTER_S132.md + S138–S139 session history

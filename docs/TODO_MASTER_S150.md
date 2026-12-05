@@ -1,3 +1,5 @@
+> SUPERSEDED (owner 2026-12-02): the current to-do list is docs/TODO_CONSOLIDATED.md. This file is kept as history; its checkboxes are not a status.
+
 # TODO_MASTER_S150
 **Updated:** 2026-03-21  
 **Run 1 status:** Active — study `window_opt_1774109563`, Trial 8+

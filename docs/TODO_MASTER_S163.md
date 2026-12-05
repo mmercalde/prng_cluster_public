@@ -1,3 +1,5 @@
+> SUPERSEDED (owner 2026-12-02): the current to-do list is docs/TODO_CONSOLIDATED.md. This file is kept as history; its checkboxes are not a status.
+
 # MASTER TODO LIST — S163
 **Compiled:** 2026-03-02 (S114) | **Updated:** 2026-04-06 (S163)
 **Status:** S163 active. NPZ bug fixed. TCP-PWC production-ready. First complete Step 1 run achieved (S162 VICTORY — 887 bidirectional survivors).

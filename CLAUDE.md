@@ -145,6 +145,7 @@ Read the hits; a keyword match is not a finding until the surrounding text has b
    calling production methods; smoke-test one cycle; synthetic triggers for
    gated paths; test behavioral correctness, not variable assignment.
 8. Every session: write the end-of-session handoff (`TFM_SESSION_HANDOFF_YYYYMMDD.md`) to the project documents, and keep the owner's rulings verbatim in `logs/e2e_session/OWNER_RULING_*.txt`. This replaces the per-session `SESSION_CHANGELOG` (owner ruling 2026-11-26; last changelog was S162). `logs/` is git-ignored, so a ruling there is invisible to anyone reading the repository. An owner ruling that changes architecture, scope, build order or acceptance criteria therefore also gets a line in a tracked document (the "Build order (owner)" section of `docs/TODO_CONSOLIDATED.md`, or the item's own record) that names the ruling file. Raw logs stay ignored (owner 2026-11-29; `docs/exchange/sync/`).
+9. **File hashes are policy.** Every step records the sha256 of each file it reads as input and each file it writes as output, in that step's own record. A step that checks whether a file is "the right one" checks by hash, never by name, size or date. Reason (owner, 2026-12-02): an automated learning code must be able to trace its files. Existing gaps are listed in the hash survey of 2026-12-02 and are closed a few lines at a time, not by a rewrite.
 
 ## 2. Environment
 

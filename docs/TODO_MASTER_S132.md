@@ -1,3 +1,5 @@
+> SUPERSEDED (owner 2026-12-02): the current to-do list is docs/TODO_CONSOLIDATED.md. This file is kept as history; its checkboxes are not a status.
+
 # MASTER TODO LIST — S132
 **Compiled:** 2026-03-02 (S114) | **Updated:** 2026-03-08 (S132 — live code verified)
 **Sources:** Fresh clone audit of prng_cluster_public @ `5525f35` + project changelogs

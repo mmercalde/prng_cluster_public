@@ -96,6 +96,11 @@ Full text: `docs/TFM_RESEARCH_PHILOSOPHY_AND_MINDSET.md`.
   architecture, scope, build order or acceptance criteria also gets a line in a tracked document
   that names the ruling file (owner 2026-11-29; `docs/exchange/sync/`). The architecture
   reference is `docs/TFM_CONTINUOUS_LEARNING_LOOP_OVERVIEW_v1_0.md` (owner 2026-11-28).
+- **File hashes are policy.** Every step records the sha256 of each file it reads as input and each
+  file it writes as output, in that step's own record. A step that checks whether a file is "the
+  right one" checks by hash, never by name, size or date. Reason (owner, 2026-12-02): an automated
+  learning code must be able to trace its files. Existing gaps are listed in the hash survey of
+  2026-12-02 and are closed a few lines at a time, not by a rewrite.
 
 **What you review, and when**
 
