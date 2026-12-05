@@ -3783,6 +3783,19 @@ def add_window_optimizer_to_coordinator():
             # [STEP1 CHEAP SCREEN] fail closed: a screen objective with no resolved plan
             raise _S1SErr(f"step1_objective={_s1_objective!r} is on but no screen plan was "
                           f"resolved before the search; refused before any trial")
+        if _s1_screen_cfg is not None:
+            # [DISCOVERY BOUNDARY] s95a, owner 2026-12-04 04:02: a screen run reads only
+            # [0, end_exclusive) of the history configs/discovery_boundary.json names. Every
+            # traced reader is checked here, before the sampler swap and the search; no switch.
+            from utils.discovery_boundary import enforce_screen_run as _db_enforce
+            _db_rec = _db_enforce(_s1_screen_plan, _wad_domain, trse_context_file)
+            _s1_chunk.screen_tag += (f"|dataset_sha256={_db_rec['dataset_sha256']}"   # [s95c]
+                                     f"|boundary_sha256={_db_rec['settings_sha256']}")
+            strategy._step1_screen_study_tag = _s1_chunk.screen_tag   # [s95f] Beta R1 Q4
+            _s1_screen_plan.discovery_boundary = {k: _db_rec[k] for k in (   # [s95e] E1
+                "end_exclusive", "settings_sha256", "dataset_sha256", "settings_file")}
+            print(f"   [DISCOVERY BOUNDARY] screen run inside [0, {_db_rec['end_exclusive']}): "
+                  f"{json.dumps(_db_rec, sort_keys=True)}")
         if _s1_sampler != 'optuna_bayesian':
             # [STEP1 SAMPLER] placed AFTER every Brief II and screen refusal above (domain,
             # holdout guard, screen plan with its reserved blocks and repeated date/session

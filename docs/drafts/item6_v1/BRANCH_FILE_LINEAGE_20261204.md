@@ -119,3 +119,25 @@ awk '/^### /{b=$2} /^DIFF/{print b"\t"$3}' $R/branches.txt | while IFS=$'\t' rea
 done
 rm -rf $W
 ```
+
+## Read record, 2026-12-04 afternoon (lead)
+
+Of the 53 differing files that are not an earlier version of main's file, the lead read 40. Method and its limit:
+for each file, the lines that are on the branch and not in main's file were listed (`diff` with only new-line
+output, branch against main `549b73a`) and each was checked against main by search. This is a line-level read, not
+a full side-by-side read of each file.
+
+- 29 files with 20 or fewer branch-only lines (two with none): nothing left to port. Main holds each in a later
+  form. Examples: `survivor_scorer.py` (branch `BATCH_METADATA_FIELDS` is main's `METADATA_MERGE_FIELDS` with the
+  `fallback_metadata_merge` setting); `utils/nn_feature_scaler.py` (main is version 1.1.0); LEADS L-8 and L-9 are in
+  main's `docs/LEADS.md`; the e2e and ch14 test files differ by worktree paths and the old base `41ad509`.
+- 11 files with 21 to 45 branch-only lines: 10 have nothing left to port (LL-3 exclusions, `record_event`, the scale
+  guard, `write_practice`, stale-report and skip rules are on main in later forms).
+- 1 real item: `s173_pre_split_backup:persistent/pwc_worker_service.py`. The S173 first-fault hooks
+  (`ActiveJobState`, `write_gpu_bus_map`, `on_chunk_start/end`) are not in main's file. This is row A9: known, PWC,
+  non-certifying. To decide: re-apply or retire with a record.
+- 13 files still to read, all heavy, and these are the port work: `step2-repair` 6 (`full_scoring_worker.py`,
+  `generate_step3_scoring_jobs.py`, `meta_prediction_optimizer_anti_overfit.py`, `prediction_generator.py`,
+  `run_step3_full_scoring.sh`, `utils/step2_config.py`); `selfplay-nn` 6 (`chapter_13_acceptance.py`,
+  `inner_episode_trainer.py`, `selfplay_fold_worker.py`, `selfplay_orchestrator.py`, `tests/test_selfplay_nn.py`,
+  the X-SELFPLAY-NN R1 request); `s173_pre_split_backup:persistent_worker_coordinator.py`.

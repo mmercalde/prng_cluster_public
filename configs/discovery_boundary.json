@@ -1,0 +1,34 @@
+{
+  "schema": "tfm.discovery_boundary.v2",
+  "end_exclusive": 4402,
+  "draw_history": {
+    "role": "the discovery prefix: the only history a screen run is given",
+    "file": "tfm_discovery_prefix_0_4402.json",
+    "made_by": "scripts/make_discovery_prefix.py",
+    "sha256": "a682d322e6f01864b3dd1502d3ee914aa22c7005d0938316d908d0f6e83f77d6",
+    "size_bytes": 257537,
+    "record_count": 4402,
+    "first_row": {"index": 0, "date": "2000-01-01", "session": "evening"},
+    "last_row": {"index": 4401, "date": "2007-06-12", "session": "midday"}
+  },
+  "source_history": {
+    "role": "provenance only: the canonical history the prefix was cut from; a screen run on it is refused (more rows than end_exclusive)",
+    "file": "daily3-20260801T145551443433Z-513648160d35.json",
+    "sha256": "513648160d356617c22a1e543ae1c9c65f4921ec21718989308b1f70c00768f6",
+    "record_count": 18068,
+    "first_row_outside": {"index": 4402, "date": "2007-06-13", "session": "evening"}
+  },
+  "ruling": {
+    "file": "logs/e2e_session/OWNER_RULING_s90_landing_20261204.txt",
+    "date": "2026-12-04",
+    "owner_words": "#4 i agree",
+    "time": "04:02",
+    "meaning": "discovery play (selfplay and screen discovery) reads [0, 4402) only"
+  },
+  "context": {
+    "slice_A": [4402, 9428],
+    "slice_B_sealed": [9428, 14453],
+    "development_data_inside": [3808, 4402],
+    "source": "docs/drafts/item7_v1/PLAN_ITEM7_v2_20261201.md:160-166, :183-184"
+  }
+}

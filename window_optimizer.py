@@ -500,6 +500,11 @@ class BayesianOptimization(SearchStrategy):
             # --rule-a-cap off, so a default run's inner object is unchanged.
             if hasattr(self, '_rule_a_cap'):
                 self.optuna_search._rule_a_cap = self._rule_a_cap
+            if hasattr(self, '_step1_screen_study_tag'):
+                # [s95f SCREEN RESUME CHECK] Beta X-DISCOVERY-BOUNDARY R1 Q4: same seam; set only
+                # on a screen run, so the study body can check a resumed study before any trial
+                self.optuna_search._step1_screen_study_tag = self._step1_screen_study_tag
+            # [s95f end]
             # Use real Optuna implementation
             return self.optuna_search.search(objective_function, bounds, max_iterations, scorer,
                                              resume_study=resume_study, study_name=study_name,
@@ -2231,6 +2236,21 @@ def main():
     except _XSetError as _xset_err:
         parser.error(f"EXECUTION_SET: {_xset_err}")
     print(f"📌 [EXEC-SET] {_xset.describe()}")
+    if getattr(args, 'step1_objective', 'bidirectional_count') != 'bidirectional_count':
+        # [s95f DISCOVERY BOUNDARY ENTRY ADMISSION] Beta X-DISCOVERY-BOUNDARY R1 Q2, R3 Q1: a
+        # screen run's --lottery-file is admitted here, against configs/discovery_boundary.json,
+        # BEFORE the P0.5 gate below (which resolves the alias and counts rows) and every later
+        # reader: alias/pointer by name and a wrong size by os.stat (file not opened), then the
+        # sha256 of exactly size_bytes raw bytes. Nothing is decoded.
+        from utils.discovery_boundary import (admit_prefix_file as _dba_admit,
+                                              DiscoveryBoundaryError as _DBAErr)
+        try:
+            _dba_rec = _dba_admit(args.lottery_file)
+        except _DBAErr as _dba_err:
+            parser.error(f"DISCOVERY_BOUNDARY_ADMISSION: {_dba_err}")
+        print(f"📌 [DISCOVERY BOUNDARY] admitted at the entry point: "
+              f"{json.dumps(_dba_rec, sort_keys=True)}")
+    # [s95f end]
 
     # ========================================================================
     # [S172 Phase 6-P0.5] RUN-START DATASET AUTHORITY GATE
@@ -2302,6 +2322,15 @@ def main():
               f"{_p05_frozen.path}")
     print(f"📌 [P0.5] dataset FROZEN for this run: {_p05_frozen.describe()}")
     args.lottery_file = _p05_frozen.path
+    if getattr(args, 'step1_objective', 'bidirectional_count') != 'bidirectional_count':
+        # [s95f DISCOVERY BOUNDARY ENTRY ADMISSION] the file P0.5 froze is the file admitted
+        if (_p05_frozen.path != _dba_rec['admitted_path']
+                or str(_p05_frozen.sha256).lower() != _dba_rec['admitted_sha256']):
+            parser.error(f"DISCOVERY_BOUNDARY_ADMISSION: P0.5 froze {_p05_frozen.path} "
+                         f"(sha256 {_p05_frozen.sha256}), not the admitted "
+                         f"{_dba_rec['admitted_path']} (sha256 {_dba_rec['admitted_sha256']}); "
+                         f"refused")
+    # [s95f end]
 
     # Check mode
     if args.strategy == 'bayesian':

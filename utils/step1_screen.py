@@ -186,7 +186,7 @@ class ScreenPlan:
         return f"{self.objective}:{self.settings_sha256}"
 
     def run_record(self) -> Dict[str, Any]:
-        return {"objective": self.objective, "tag": self.tag(), "schema": SCREEN_SCHEMA,
+        rec = {"objective": self.objective, "tag": self.tag(), "schema": SCREEN_SCHEMA,
                 "settings": self.settings, "settings_sha256": self.settings_sha256,
                 "dataset_sha256": self.dataset_sha256, "grader_sha256": self.grader_sha256,
                 "selection_end_max": self.selection_end_max,
@@ -200,6 +200,11 @@ class ScreenPlan:
                                       f"blocks used are per trial in user attr "
                                       f"'{SCREEN_TRIAL_ATTR}' and go to the grader as "
                                       f"previously_inspected_blocks")}
+        # [s95e] attack s95x E1: the discovery boundary that governed the run, set by the
+        # screen-guarded boundary block in optimize_window; absent otherwise (record unchanged)
+        if getattr(self, "discovery_boundary", None) is not None:
+            rec["discovery_boundary"] = dict(self.discovery_boundary)
+        return rec
 
     # ---- geometry -------------------------------------------------------------------
     def _comb(self, sessions: Sequence[str]) -> List[int]:
@@ -432,11 +437,12 @@ def build_screen_plan(objective: str, user_settings: Optional[Mapping[str, Any]]
         raise Step1ScreenError(f"build_screen_plan: {objective!r} is not a screen objective")
     s = resolve_settings(user_settings)
     grader, gsha = load_grader(s["grader_path"], s["grader_sha256"])
-    sha = sha256_file(dataset_path)
+    with open(dataset_path, "rb") as f:     # [s95e] attack s95x B1: one read, hashed and parsed
+        raw = f.read()
+    sha = hashlib.sha256(raw).hexdigest()
     if expected_sha256 is not None and sha != expected_sha256:
         raise Step1ScreenError(f"screen: dataset sha256 {sha} != frozen {expected_sha256}")
-    with open(dataset_path) as f:
-        data = json.load(f)
+    data = json.loads(raw.decode("utf-8"))
     seen = {}
     for i, r in enumerate(data):            # grader R26 (e2e_grader.py load_dataset); contract :444
         key = (str(r["date"]), str(r["session"]))
@@ -488,6 +494,25 @@ def load_screen_config(path: Optional[str]) -> Tuple[Dict[str, Any], Optional[st
     return obj, sha256_file(path)
 
 
+def screen_resume_conflict(study, run_tag: str) -> Optional[str]:
+    """[s95f] Beta X-DISCOVERY-BOUNDARY R1 Q4: the same rule as screen_study_check, read
+    only, for an existing study BEFORE Optuna asks it for a trial (window_optimizer_bayesian
+    study selection). Returns why the study cannot be resumed by this screen run, or None.
+    Writes nothing to the study."""
+    existing = study.user_attrs.get(SCREEN_STUDY_ATTR)
+    if existing is None:
+        done = [t for t in study.get_trials(deepcopy=False)
+                if t.state.name in ("COMPLETE", "PRUNED") or t.intermediate_values]
+        if done:
+            return (f"study {study.study_name} has {len(done)} untagged completed or pruned "
+                    f"trials (survivor-count objective); this run is {run_tag!r}")
+        return None
+    if run_tag != existing:      # written this way round: screen_study_check's line is a mutant anchor
+        return (f"study {study.study_name} is tagged {SCREEN_STUDY_ATTR}={existing!r}; this "
+                f"run is {run_tag!r}")
+    return None
+
+
 def screen_study_check(study, run_tag: Optional[str], trial_number: int) -> None:
     """Arm separation, as anchor_domain_study_check: the first trial of a screen run tags
     the study; a run whose tag differs (count objective, other screen settings) is refused."""
@@ -495,12 +520,15 @@ def screen_study_check(study, run_tag: Optional[str], trial_number: int) -> None
     existing = attrs.get(SCREEN_STUDY_ATTR)
     if existing is None:
         if run_tag is not None:
+            # [s95e] attack s95x C1: PRUNED trials (TPE reads their intermediate values) and
+            # any trial carrying intermediate values count too, not only COMPLETE ones (the
+            # current trial has none yet: this runs before its sieve)
             done = [t for t in study.get_trials(deepcopy=False)
-                    if t.state.name == "COMPLETE"]
+                    if t.state.name in ("COMPLETE", "PRUNED") or t.intermediate_values]
             if done:
                 raise Step1ScreenError(f"screen run {run_tag} refused: study {study.study_name} "
-                                       f"already has {len(done)} untagged completed trials "
-                                       f"(survivor-count objective)")
+                                       f"already has {len(done)} untagged completed or pruned "
+                                       f"trials (survivor-count objective)")
             study.set_user_attr(SCREEN_STUDY_ATTR, run_tag)
         return
     if existing != run_tag:

@@ -181,3 +181,7 @@ tmp/
 # Verifier-scoping evidence and X-0001 review copies (2026-11-12): cited by docs, not for commit
 data/prod_shape_scoping/
 data/x0001/
+
+# [discovery boundary 2026-12-04] configs/discovery_boundary.json is the boundary a screen run is
+# checked against; without it every screen run is refused, so it is tracked.
+!configs/discovery_boundary.json

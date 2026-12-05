@@ -986,6 +986,7 @@ os.environ["S90D_SCRATCH"] = scratch
 spec = importlib.util.spec_from_file_location(
     "_s90d_t", os.path.join(root, "tests", "test_step1_random_screen.py"))
 t = importlib.util.module_from_spec(spec); spec.loader.exec_module(t)
+t._discovery_boundary_fixture(fx)     # [s95e] in-process SETTINGS_PATH; no environment seam
 if src != "LIVE":
     sys.path.insert(0, src)
 import window_optimizer, window_optimizer_bayesian, window_optimizer_integration_final
@@ -1034,12 +1035,40 @@ def gate_default_ow(fx):
         h, l = head[part], live[part]
         check(h["exc"] == "_Reached" and h["cap"]["optimize"] is not None, "DEFOW-reached",
               f"{part} head: {h['exc']} {h['msg']}")
+        hb, lb = _pop_boundary_record(h), _pop_boundary_record(l)   # [s95e] E1
+        ht, lt = _pop_screen_tag_attr(h), _pop_screen_tag_attr(l)   # [s95f] Beta R1 Q4
+        check(not ht and lt == (part == "screen"), "DEFOW-identical",
+              f"{part}: screen study tag seam head={ht} live={lt}")
+        check(hb is None and (lb is None if part == "plain" else
+                              lb is not None and lb.get("end_exclusive") == 2000),
+              "DEFOW-identical", f"{part}: boundary record head={hb} live={lb}")
         check(h == l, "DEFOW-identical",
               f"{part}: head={json.dumps(h, sort_keys=True)[:600]} "
               f"live={json.dumps(l, sort_keys=True)[:600]}")
     check(head["screen"]["cap"]["optimize"]["entry"] == "OptunaBayesianSearch"
           and head["screen"]["cap"]["optimize"]["hooked"] is True, "DEFOW-reached",
           "screen run did not reach the search with a hooked domain")
+
+
+def _pop_boundary_record(part):
+    """[s95e] attack s95x E1: a screen run's saved step1_screen record now carries the
+    discovery boundary that governed it (absent under base code and on a plain run). Pop it
+    so the rest of the capture is compared unchanged; return it (None when absent)."""
+    saved = (part.get("cap") or {}).get("saved")
+    rec = saved.get("step1_screen") if isinstance(saved, dict) else None
+    return rec.pop("discovery_boundary", None) if isinstance(rec, dict) else None
+
+
+def _pop_screen_tag_attr(part):
+    """[s95f] Beta X-DISCOVERY-BOUNDARY R1 Q4: a screen run's strategy now carries
+    _step1_screen_study_tag (the study body checks a resumed study with it before any trial);
+    absent under base code and on a plain run. Remove it from the captured attribute names so
+    the rest is compared unchanged; return whether it was there."""
+    names = ((part.get("cap") or {}).get("optimize") or {}).get("strategy_attrs")
+    if isinstance(names, list) and "_step1_screen_study_tag" in names:
+        names.remove("_step1_screen_study_tag")
+        return True
+    return False
 
 
 _ABBREV_CHILD = r"""
@@ -2518,6 +2547,29 @@ def run_mutants():
     return results
 
 
+def _discovery_boundary_fixture(fx):
+    """[s95a] A screen run is refused unless a discovery-boundary settings file names the
+    loaded history (utils/discovery_boundary.py). The committed file names the real prefix
+    only, so the synthetic fixture gets its own. [s95c] Schema v2; end_exclusive = the
+    fixture's row count (2000). [s95e] attack s95x A1-A3: the module reads no environment, so
+    the fixture file is injected by setting the module attribute SETTINGS_PATH in this test
+    process (mutant children run this main() and so set it too). Returns the file's path."""
+    import hashlib
+    raw = open(fx, "rb").read()
+    n = len(json.loads(raw))
+    p = os.path.join(SCRATCH, "discovery_boundary_fixture.json")
+    tmp = f"{p}.{os.getpid()}.tmp"           # children may write it side by side: atomic
+    with open(tmp, "w") as f:
+        json.dump({"schema": "tfm.discovery_boundary.v2", "end_exclusive": n,
+                   "draw_history": {"sha256": hashlib.sha256(raw).hexdigest(),
+                                    "size_bytes": len(raw),      # [s95g] Beta R3 Q1
+                                    "record_count": n}}, f)
+    os.replace(tmp, p)
+    import utils.discovery_boundary as _db
+    _db.SETTINGS_PATH = p
+    return p
+
+
 # ---------------------------------------------------------------- driver ----------
 def main():
     only = sys.argv[sys.argv.index("--only") + 1] if "--only" in sys.argv else None
@@ -2528,6 +2580,7 @@ def main():
     fx = os.path.join(SCRATCH, "fixture_daily3.json")
     if not os.path.exists(fx):
         ts().make_fixture(fx)
+    _discovery_boundary_fixture(fx)        # [s95a] screen runs need a boundary naming fx
     gates = [
         ("G-LABEL", gate_label),
         ("G-RANDOM-ARM", lambda: gate_random_arm(fx)),

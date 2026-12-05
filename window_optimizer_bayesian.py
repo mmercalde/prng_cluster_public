@@ -811,6 +811,24 @@ bounds.max_skip_max)
                     if _s1s_conflict:
                         print(f"   📊 Study {_candidate_name}: random screen study (never resumed) — skipping")
                         continue
+                    if getattr(self, '_step1_screen_study_tag', None) is not None:
+                        # [s95f SCREEN RESUME CHECK] Beta X-DISCOVERY-BOUNDARY R1 Q4: a study
+                        # tagged for another screen run (objective, settings, dataset, boundary
+                        # file) or holding untagged count trials is checked HERE, before the
+                        # sampler is built on it and before Optuna asks it for a trial. Named:
+                        # refused below, after the loop (nothing is appended). Automatic
+                        # selection: skipped. screen_study_check still runs on the first trial.
+                        from utils.step1_screen import screen_resume_conflict as _s1o_conflict
+                        _s1o_why = _s1o_conflict(_candidate_study, self._step1_screen_study_tag)
+                        if _s1o_why and study_name:
+                            self._step1_screen_resume_refusal = (
+                                f"resume of study {_candidate_name!r} refused before any trial: "
+                                f"{_s1o_why}. Nothing was appended")
+                            break
+                        if _s1o_why:
+                            print(f"   📊 Study {_candidate_name}: other screen run ({_s1o_why}) — skipping")
+                            continue
+                    # [s95f end]
                     # [SKIP-DELIVERY SWITCH] AUTOMATIC selection never picks a switched-on
                     # study (its user attribute is set on its first trial). A switched run
                     # cannot reach automatic selection at all (it is refused in the Step 1
@@ -840,6 +858,15 @@ bounds.max_skip_max)
                     raise
                 except Exception as _e:
                     print(f"   ⚠️  Could not load {_candidate_name} ({_e})")
+            if getattr(self, '_step1_screen_study_tag', None) is not None and \
+                    getattr(self, '_step1_screen_resume_refusal', None) is not None:
+                # [s95f SCREEN RESUME CHECK] raised outside the per-candidate try, whose broad
+                # except would otherwise turn it into "could not load"
+                from utils.step1_screen import Step1ScreenError as _S1ScrResumeErr
+                _s1o_msg = self._step1_screen_resume_refusal
+                self._step1_screen_resume_refusal = None
+                raise _S1ScrResumeErr(_s1o_msg)
+            # [s95f end]
             if not _resume_found:
                 print(f"   📊 No resumable study found — starting fresh")
 
