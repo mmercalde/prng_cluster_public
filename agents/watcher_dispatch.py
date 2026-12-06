@@ -109,6 +109,15 @@ def _halt_requested(self) -> Optional[str]:
     # <<< R3_HALT_HELPER_BODY_END
 
 
+# [s109h R1-7 2026-12-05] --no-llm covers dispatch too (owner ruling 22:15, q3). Same source as the
+# evaluation gates in this file and agents/watcher_agent.py: `config.use_llm`, set from --no-llm in
+# watcher_agent.py main() (`use_llm=not args.no_llm`). Default False here, as the existing gates in this
+# file (`getattr(self.config, 'use_llm', False)`). Every LLM server start in this file checks it.
+def _llm_enabled(self) -> bool:
+    """True only when this WATCHER run may use the LLM (not --no-llm)."""
+    return bool(getattr(getattr(self, "config", None), "use_llm", False))  # S109H_LLM_GATE
+
+
 # ===========================================================================
 # B1: dispatch_selfplay()  (~70 lines)
 # ===========================================================================
@@ -228,7 +237,9 @@ def dispatch_selfplay(self, request: dict, dry_run: bool = False) -> bool:
                                {"error": str(e)})
     finally:
         # ── Post-dispatch: restart LLM for evaluation ────────────
-        if hasattr(self, 'llm_lifecycle') and self.llm_lifecycle:
+        if not _llm_enabled(self):  # [s109h R1-7]
+            logger.info(f"[{run_id}] Not restarting LLM server: LLM disabled (--no-llm)")
+        elif hasattr(self, 'llm_lifecycle') and self.llm_lifecycle:
             logger.info(f"[{run_id}] Restarting LLM server")
             self.llm_lifecycle.ensure_running()
 
@@ -313,6 +324,9 @@ def dispatch_learning_loop(self, scope: str = "steps_3_5_6",
 
     logger.info(f"[{run_id}] dispatch_learning_loop: steps={steps}, "
                 f"dry_run={dry_run}")
+    if not _llm_enabled(self):  # [s109h R1-7]
+        logger.info(f"[{run_id}] LLM disabled (--no-llm): the LLM server is not restarted after "
+                    f"GPU-heavy steps; steps are judged by the heuristic")
 
     if dry_run:
         logger.info(f"[{run_id}] DRY RUN — would execute Steps {steps} "
@@ -354,7 +368,7 @@ def dispatch_learning_loop(self, scope: str = "steps_3_5_6",
                                    {"failed_step": step,
                                     "completed": completed_steps})
             # Ensure LLM is restarted before returning
-            if is_gpu_heavy and hasattr(self, 'llm_lifecycle') and self.llm_lifecycle:
+            if is_gpu_heavy and _llm_enabled(self) and hasattr(self, 'llm_lifecycle') and self.llm_lifecycle:  # [s109h R1-7]
                 self.llm_lifecycle.ensure_running()
             return False
 
@@ -371,13 +385,13 @@ def dispatch_learning_loop(self, scope: str = "steps_3_5_6",
                                    "STEP_FAILED",
                                    {"failed_step": step,
                                     "completed": completed_steps})
-            if is_gpu_heavy and hasattr(self, 'llm_lifecycle') and self.llm_lifecycle:
+            if is_gpu_heavy and _llm_enabled(self) and hasattr(self, 'llm_lifecycle') and self.llm_lifecycle:  # [s109h R1-7]
                 self.llm_lifecycle.ensure_running()
             return False
         # <<< F2_STEP_FAILED_END
 
         # ── Restart LLM for evaluation ───────────────────────────
-        if is_gpu_heavy and hasattr(self, 'llm_lifecycle') and self.llm_lifecycle:
+        if is_gpu_heavy and _llm_enabled(self) and hasattr(self, 'llm_lifecycle') and self.llm_lifecycle:  # [s109h R1-7]
             self.llm_lifecycle.ensure_running()
 
         # ── Evaluate step via bundle factory (Guardrail #1) ──────
@@ -526,7 +540,12 @@ def process_chapter_13_request(self, request_path: str,
                        f"proceeding with heuristic safety checks")
 
     # ── Strategy Advisor enrichment (before dispatch) ────────────
-    if request_type == "selfplay_retrain":
+    # [s109h R1-7] StrategyAdvisor.analyze() starts the LLM server itself (parameter_advisor.py
+    # lifecycle.ensure_running()) and may call the backup LLM: not under --no-llm.
+    if request_type == "selfplay_retrain" and not _llm_enabled(self):
+        logger.info(f"[{run_id}] Strategy Advisor skipped: LLM disabled (--no-llm); "
+                    f"selfplay runs without advisor overrides")
+    elif request_type == "selfplay_retrain":
         try:
             from parameter_advisor import StrategyAdvisor
             advisor = StrategyAdvisor(
