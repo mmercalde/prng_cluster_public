@@ -213,6 +213,7 @@ def run_step5(r, d, survivors, extra=(), mode="on"):
     d.mkdir(parents=True)
     lot = d / "lottery.json"
     lot.write_text(json.dumps(list(range(300))))
+    (d / "holdout_history.json").write_text(json.dumps(list(range(60))))  # [R1-6] holdout file Step 5 reads (cwd d)
     argv = t4b.tree_python(r, "meta_prediction_optimizer_anti_overfit.py") + [
         "--survivors", str(survivors), "--lottery-data", str(lot), "--model-type", "lightgbm",
         "--trials", "1", "--k-folds", "2", "--holdout-draws", "60",
@@ -1257,7 +1258,7 @@ def sc_rd(C, ov=None, tag="rd", which=RD_ALL):
         # [s85b] the removed lines are compared with the exact expected list (finding 8). The start
         # state swaps only the shell and the preload, so it runs the current generator and prints
         # its binding line, but not the aggregate's NPZ line.
-        _s81b_side = lambda t: "\n".join(l for l in t.splitlines() if "[s81b]" not in l)   # noqa: E731
+        _s81b_side = lambda t: "\n".join(l for l in t.splitlines() if "[s81b]" not in l and "[s109f ramdisk re-check]" not in l)   # noqa: E731
         so = _s81b_side(new["out"]).replace(str(new["r"]), "<R>") == \
             _s81b_side(st["out"]).replace(str(st["r"]), "<R>") \
             and t4b.s81b_lines(new["out"]) == s81b_expected(new["r"]) \
@@ -1659,6 +1660,7 @@ def run_compare(r, d, survivors, rec, lot, mode):
     if d.exists():
         shutil.rmtree(d)
     d.mkdir(parents=True)
+    (d / "holdout_history.json").write_text(json.dumps(list(range(60))))  # [R1-6] holdout file Step 5 reads (cwd d)
     drv = d / "driver_compare.py.txt"
     drv.write_text(CMP_DRIVER)
     res = d / "result.json"
@@ -1748,6 +1750,8 @@ def dc_core(side):
     # [hash policy B4, 2026-12-02] data_context.lottery_data is new; the baseline never writes it
     # (gated in tests/test_hash_policy_b1_b6.py, B4)
     dc.pop("lottery_data", None)
+    # [R1-6, 2026-12-05] data_context.holdout_data (the --holdout-history file) is new; the base never writes it (gated in tests/test_r16_holdout_window.py)
+    dc.pop("holdout_data", None)
     # [grading fix 6, d1dfa3f] data_context.training_input is new (--record-training-input,
     # default on); the 12751d0 baseline never writes it
     dc.pop("training_input", None)
@@ -1778,7 +1782,7 @@ def sc_off(C, ov=None, tag="off"):
 
     def s81b_side(text):
         """[s81b] a stdout capture with the s81b marker lines removed (presence checked here)."""
-        return "\n".join(l for l in text.splitlines() if "[s81b]" not in l)
+        return "\n".join(l for l in text.splitlines() if "[s81b]" not in l and "[s109f ramdisk re-check]" not in l)
     # [s85b] the removed lines are compared with the exact expected list (finding 8)
     so = s81b_side(pn.stdout.replace(str(rn), "<R>")) == s81b_side(pb.stdout.replace(str(rb), "<R>")) \
         and t4b.s81b_lines(pn.stdout) == s81b_expected(rn) and t4b.s81b_lines(pb.stdout) == [] \

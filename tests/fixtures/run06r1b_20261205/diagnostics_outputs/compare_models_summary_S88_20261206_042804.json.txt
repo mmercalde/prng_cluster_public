@@ -1,0 +1,62 @@
+{
+  "models": {
+    "catboost": {
+      "archived_artifacts": {
+        "best_model.cbm": true,
+        "best_model.json": true,
+        "best_model.meta.json": true,
+        "best_model.pt": false,
+        "best_model.pth": true,
+        "best_model.txt": true
+      },
+      "returncode": 0,
+      "score_best_effort": 0.0040241897016138894
+    },
+    "lightgbm": {
+      "archived_artifacts": {
+        "best_model.cbm": true,
+        "best_model.json": true,
+        "best_model.meta.json": true,
+        "best_model.pt": false,
+        "best_model.pth": true,
+        "best_model.txt": true
+      },
+      "returncode": 0,
+      "score_best_effort": 0.005781243526889357
+    },
+    "neural_net": {
+      "archived_artifacts": {
+        "best_model.cbm": true,
+        "best_model.json": true,
+        "best_model.meta.json": true,
+        "best_model.pt": false,
+        "best_model.pth": true,
+        "best_model.txt": true
+      },
+      "returncode": 0,
+      "score_best_effort": 0.007290482521057129
+    },
+    "xgboost": {
+      "archived_artifacts": {
+        "best_model.cbm": true,
+        "best_model.json": true,
+        "best_model.meta.json": true,
+        "best_model.pt": false,
+        "best_model.pth": true,
+        "best_model.txt": true
+      },
+      "returncode": 0,
+      "score_best_effort": -0.0030204057693481445
+    }
+  },
+  "note": "S88 hotfix: --compare-models now runs Optuna trials per model by invoking single-model path per model.",
+  "run_id": "S88_20261206_042804",
+  "schema_version": "1.0.0",
+  "timestamp_utc": "20261206_042804",
+  "total_expected_trials": 80,
+  "trials_per_model": 20,
+  "winner_best_effort": {
+    "model_type": "neural_net",
+    "score": 0.007290482521057129
+  }
+}

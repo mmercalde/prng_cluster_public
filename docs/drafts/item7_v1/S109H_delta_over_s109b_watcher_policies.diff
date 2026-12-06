@@ -1,0 +1,11 @@
+--- a/watcher_policies.json (s109b 08718b03…)
++++ b/watcher_policies.json (s109h)
+@@ -190,7 +190,7 @@
+         "can_disable": false
+       },
+       "info": {
+-        "enabled": false,
++        "enabled": true,
+         "description": "Pipeline completed cleanly -- optional",
+         "can_disable": true
+       }

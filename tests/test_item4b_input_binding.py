@@ -416,6 +416,7 @@ def run_step5(run: Path, d: Path, survivors: Path, cfg: Path, mode="on"):
     d.mkdir(parents=True)
     lot = d / "lottery.json"
     lot.write_text(json.dumps(list(range(300))))
+    (d / "holdout_history.json").write_text(json.dumps(list(range(60))))  # [R1-6] holdout file Step 5 reads (cwd d)
     argv = tree_python(run, "meta_prediction_optimizer_anti_overfit.py") + [
         "--survivors", str(survivors), "--lottery-data", str(lot), "--model-type", "lightgbm",
         "--trials", "1", "--k-folds", "2", "--holdout-draws", "60",

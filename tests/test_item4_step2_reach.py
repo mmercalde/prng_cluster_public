@@ -533,6 +533,7 @@ def run_step5(run: Path, d: Path, survivors: Path, extra=()):
     d.mkdir(parents=True)
     lot = d / "lottery.json"
     lot.write_text(json.dumps(list(range(300))))
+    (d / "holdout_history.json").write_text(json.dumps(list(range(60))))  # [R1-6] holdout file Step 5 reads (cwd d)
     env = dict(os.environ, CUDA_VISIBLE_DEVICES="", S88_FORCE_LGBM_CPU="1",
                PYTHONDONTWRITEBYTECODE="1", PYTHONPATH=str(run))
     argv = tree_python(run, "meta_prediction_optimizer_anti_overfit.py") + [
@@ -700,6 +701,8 @@ def dc_core(side):
     # [hash policy B4, 2026-12-02] data_context.lottery_data is new as well; the base never
     # writes it (gated in tests/test_hash_policy_b1_b6.py, B4)
     dc.pop("lottery_data", None)
+    # [R1-6, 2026-12-05] data_context.holdout_data (the --holdout-history file) is new; the base never writes it (gated in tests/test_r16_holdout_window.py)
+    dc.pop("holdout_data", None)
     src = dict(dc.get("survivor_source") or {})
     src.pop("file_path", None)
     dc["survivor_source"] = src

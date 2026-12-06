@@ -788,6 +788,7 @@ def fixture():
 def test_B4_lottery_data_hash():
     F = fixture()
     d = fresh("b4")
+    (d / "holdout_history.json").write_text(json.dumps(list(range(60))))  # [R1-6] holdout file Step 5 reads (cwd d)
     lot = d / "lottery.json"
     lot.write_text(json.dumps(list(range(300))))
     sv = F["fx"] / "survivors_with_scores.json"
@@ -1421,10 +1422,13 @@ def test_B6_step6_inputs():
 # ---------------------------------------------------------------------------------------------
 # helper per module and the number of call sites it must have (the reads the build changed:
 # 9 = the 7 of s58h plus the two config reads of the R2 fix)
-ENC_HELPERS = {PG: ("_read_json_hashed", 6), WO: ("_read_json_bytes", 2), MPO: ("_read_json_bytes", 1)}
+ENC_HELPERS = {PG: ("_read_json_hashed", 6), WO: ("_read_json_bytes", 2), MPO: ("_read_json_bytes", 2)}  # R1-6: r16_holdout_record reads the holdout file through the helper
 # [s58h] helpers the helper above calls, cut with it, and their own call-site counts: window_optimizer's
 # _read_json_bytes parses with _parse_json_bytes, which the split also calls on the pre-dispatch bytes
 ENC_EXTRA = {WO: (("_parse_json_bytes", 2),)}
+# [R1-9] json.load calls the build removed outright, not replaced by a helper: Step 5's
+# stale best_model.meta.json sidecar fallback for r2 (L-16 score carry-over)
+ENC_REMOVED = {MPO: 1}
 # the text-mode reads at BASE (each a `with open(...)` line followed by a json.load line)
 ENC_BASE_READS = {
     PG: [("with open(path, 'r') as f:", "data = json.load(f)"),
@@ -1535,7 +1539,7 @@ def test_ENC_text_mode_parity():
         # [s58h, attack s56y MZ4] no parse beside the helpers: the module has the json.load/json.loads calls
         # BASE had, minus the text-mode reads the helpers replaced, plus the one inside the helper. A site that
         # calls the helper and then parses the bytes again (or parses inline) adds one and reds here.
-        want_parses = json_parse_calls(base_text) - len(ENC_BASE_READS[rel]) + 1
+        want_parses = json_parse_calls(base_text) - len(ENC_BASE_READS[rel]) + 1 - ENC_REMOVED.get(rel, 0)
         got_parses = json_parse_calls(src_text(rel))
         check("ENC", got_parses == want_parses,
               f"{rel}: {got_parses} json.load/json.loads calls, want {want_parses} ({BASE} minus the "

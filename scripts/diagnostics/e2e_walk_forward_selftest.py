@@ -850,6 +850,7 @@ def main() -> int:
     fld = max(names, key=lambda n: len({r["holdout_features"][n] for r in rows}))
     want = np.asarray([r["holdout_features"][fld] for r in rows], dtype=np.float32)
     train3 = w1 / "origin_3" / "split" / "train_history.json"
+    hold3 = w1 / "origin_3" / "copy" / "label_block_history.json"   # [R1-6] the holdout origin 3's Step 3 scored (L2)
 
     def shim_run(tag, field, mutant=None, survivors=src):
         rd = base / f"w6_{tag}"
@@ -864,7 +865,7 @@ def main() -> int:
                "--script", str(MODULE5), "--target-field", field, "--"]
         if survivors:
             cmd += ["--survivors", str(survivors)]
-        cmd += ["--lottery-data", str(train3), "--model-type", "lightgbm",
+        cmd += ["--lottery-data", str(train3), "--holdout-history", str(hold3), "--model-type", "lightgbm",
                 "--output-dir", str(rd / "models" / "reinforcement"), "--trials", "2", "--k-folds", "3"]
         p = subprocess.run(cmd, cwd=rd, env=env, capture_output=True, text=True)
         side = rd / "models" / "reinforcement" / "best_model.meta.json"

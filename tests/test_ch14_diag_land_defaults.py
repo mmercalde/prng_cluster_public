@@ -344,6 +344,9 @@ def make_fixture(out: Path):
 
 
 # ---------------------------------------------------------------------------- Step 5 runs
+R16_COMPARE_HOLDOUT = 1000   # [R1-6] see run_step5
+
+
 def run_step5(sources: dict, d: Path, s5: Path, lot: Path, family: str, extra, mark=None, mutation=None):
     """One Step 5 CLI call. d becomes a fresh code tree (build_tree), and Step 5 runs with cwd = d,
     because production runs from the repo root: the final NN subprocess is started as a relative
@@ -352,13 +355,21 @@ def run_step5(sources: dict, d: Path, s5: Path, lot: Path, family: str, extra, m
     build_tree(d, sources)
     if mutation:
         mutate(d, *mutation)
+    # [R1-6, 2026-12-05] Step 5 reads its holdout window from the holdout file (cwd d). Single runs: 60, as
+    # --holdout-draws 60 has always said. Compare runs: 1000, because BASE_REV's compare children never got
+    # the parent's --holdout-draws and always fell back to the default 1000; with 1000 here the new children
+    # (which now read the file) have the same data window, fingerprint and study names as the base's, so the
+    # CMP gates still compare like with like. The new --holdout-history/--holdout-draws child pair is gated
+    # in CMP.new_children_get_holdout_file.
+    hold_n = R16_COMPARE_HOLDOUT if "--compare-models" in extra else 60
+    (d / "holdout_history.json").write_text(json.dumps(list(range(hold_n))))
     env = dict(os.environ, CUDA_VISIBLE_DEVICES="", S88_FORCE_LGBM_CPU="1", PYTHONDONTWRITEBYTECODE="1",
                PYTHONPATH=str(d), CH14_MUTANT_MARK=str(mark or (d / "unused.mark")))
     argv = [sys.executable, "-B", str(REPO / "scripts/diagnostics/e2e_step5_shim.py"),
             "--split-seed", str(SPLIT_SEED), "--capture-dir", str(d / "shim"),
             "--script", str(d / "meta_prediction_optimizer_anti_overfit.py"), "--",
             "--survivors", str(s5), "--lottery-data", str(lot), "--model-type", family,
-            "--trials", "2", "--k-folds", "2", "--holdout-draws", "60", "--device", "cpu",
+            "--trials", "2", "--k-folds", "2", "--holdout-draws", str(hold_n), "--device", "cpu",
             "--output-dir", str(d / "models" / "reinforcement"), "--study-name", f"ch14land_{family}",
             "--storage", f"sqlite:///{d / 'optuna.db'}", "--enable-diagnostics"] + list(extra)
     t0 = time.time()
@@ -431,6 +442,8 @@ def _drop_training_input(obj):
         # [hash policy B4, 2026-12-02] data_context.lottery_data (sha256 of --lottery-data) is new
         # too and BASE_REV never writes it; gated in tests/test_hash_policy_b1_b6.py (B4)
         obj["data_context"].pop("lottery_data", None)
+        # [R1-6, 2026-12-05] data_context.holdout_data (the --holdout-history file) is new; the base never writes it (gated in tests/test_r16_holdout_window.py)
+        obj["data_context"].pop("holdout_data", None)
     return obj
 
 
@@ -481,6 +494,34 @@ def probe_filter_selfcheck(out: Path):
          f"got {got}")
 
 
+def _drop_r16_holdout(argv):
+    """[R1-6, 2026-12-05] the compare parent now passes --holdout-history <file> (and --holdout-draws N when
+    given) to each child; BASE_REV's parent passed neither. Those pairs alone are removed before child command
+    lines are compared; their presence is gated in CMP.new_children_get_holdout_file."""
+    if not isinstance(argv, list):
+        return argv
+    out, i = [], 0
+    while i < len(argv):
+        if argv[i] in ("--holdout-history", "--holdout-draws") and i + 1 < len(argv):
+            i += 2
+            continue
+        out.append(argv[i])
+        i += 1
+    return out
+
+
+def r16_child_holdout_ok(run):
+    """[R1-6] every compare child got --holdout-history <run dir>/holdout_history.json and --holdout-draws N."""
+    f = run["dir"] / "shim" / "calls.jsonl"
+    kids = [a for a in (json.loads(l).get("argv") or [] for l in (f.read_text().splitlines() if f.is_file() else []))
+            if isinstance(a, list) and "--model-type" in a and not is_loky_probe(a)]
+    want = str(Path(run["dir"]).resolve() / "holdout_history.json")
+    ok = len(kids) == 4 and all(
+        any(a[i:i + 2] == ["--holdout-history", want] for i in range(len(a))) and
+        any(a[i:i + 2] == ["--holdout-draws", str(R16_COMPARE_HOLDOUT)] for i in range(len(a))) for a in kids)
+    return ok, f"{len(kids)} children; each has --holdout-history {want} and --holdout-draws {R16_COMPARE_HOLDOUT}: {ok}"
+
+
 def _drop_record_training_input(argv):
     """[grading fix 6] the compare parent passes --record-training-input <on|off> to each child
     (default on, owner ruling 2026-11-29 21:00); BASE_REV has no such flag. That pair alone is
@@ -509,6 +550,7 @@ def child_calls(run):
         if is_loky_probe(argv):
             continue  # joblib/loky core-count probe, not a child Step 5 started (lead G4 2026-11-27)
         argv = _drop_record_training_input(argv)
+        argv = _drop_r16_holdout(argv)
         norm = []
         for x in (argv if isinstance(argv, list) else [argv]):
             x = str(x).replace(str(run["dir"]), "<RUN>")
@@ -694,6 +736,21 @@ def compare_digest(run):
     j = json.loads(fs[0].read_text())
     return {m: {"returncode": v.get("returncode"), "archived": v.get("archived_artifacts")}
             for m, v in sorted((j.get("models") or {}).items())}
+
+
+def r19_base_expectation(digest_base):
+    """[R1-9, lead decision on s109j Q1] what the new code should give, from the base run: a family whose
+    compare child failed (returncode != 0) gets NO best_model.meta.json in its archive. BASE_REV copied the
+    previous family's sidecar there under the failed family's name; the R1-9 code no longer does. Returns
+    (expected digest, the archive paths base had and new must not have, the failed families)."""
+    exp = json.loads(json.dumps(digest_base))
+    failed = sorted(m for m, v in exp.items() if isinstance(v, dict) and v.get("returncode") not in (0, None))
+    for m in failed:
+        if isinstance(exp[m].get("archived"), dict) and "best_model.meta.json" in exp[m]["archived"]:
+            exp[m]["archived"]["best_model.meta.json"] = False
+    gone = lambda k: k.startswith("models/reinforcement/compare_models/") and \
+        any(k.endswith(f"/{m}/best_model.meta.json") for m in failed)   # noqa: E731
+    return exp, gone, failed
 
 
 def training_part(snap):
@@ -883,13 +940,18 @@ def compare_part(out, srcs, s5, lot):
     for n in ("new_default", "new_legacy"):
         gate(f"CMP.{n}_child_argv_equal_base", C[n] == C["base"],
              f"{len(C[n])} children; first differing {next((i for i, (x, y) in enumerate(zip(C['base'], C[n])) if x != y), None)}")
+    for n in ("new_default", "new_legacy"):
+        gate(f"CMP.{n}_children_get_holdout_file", *r16_child_holdout_ok(R[n]))   # [R1-6]
     gate("CMP.nonvacuity_full_threads_flags_to_children",
          len(C["new_full"]) == 4 and all("--diagnostics-level" in c and "full" in c for c in C["new_full"]),
          "every child gets --diagnostics-level full")
     D = {n: compare_digest(r) for n, r in R.items()}
     gate("CMP.control_base_twice_summary_digest", D["base"] == D["base2"], json.dumps(D["base"])[:240])
+    # [R1-9] expected = base, except a failed family's archive has no sidecar (lead decision on s109j Q1)
+    D_exp, r19_gone, r19_failed = r19_base_expectation(D["base"])
     for n in ("new_default", "new_legacy"):
-        gate(f"CMP.{n}_summary_digest_equal_base", D[n] == D["base"], json.dumps(D[n])[:160])
+        gate(f"CMP.{n}_summary_digest_equal_base", D[n] == D_exp,
+             f"failed families {r19_failed} expect no sidecar; " + json.dumps(D[n])[:160])
     S = {n: snapshot_after(r) for n, r in R.items()}
     nondet = diff_keys(S["base"], S["base2"])
     det = lambda s: {k: v for k, v in s.items() if k not in nondet}
@@ -900,9 +962,13 @@ def compare_part(out, srcs, s5, lot):
     for n in ("base", "base2", "new_default", "new_legacy", "new_full"):
         gate(f"CMP.{n}_top_level_is_own_winner_restored", *winner_restored(R[n]))
     for n in ("new_default", "new_legacy"):
-        dk = diff_keys(det(S["base"]), det(S[n]))
-        gate(f"CMP.{n}_files_equal_base", not dk and set(S["base"]) == set(S[n]),
-             f"{len(det(S[n]))} compared by content; differ {dk}; only-in-one {sorted(set(S['base']) ^ set(S[n]))[:6]}")
+        # [R1-9] base less the failed families' stale sidecar copies; new must not have them
+        sb_exp = {k: v for k, v in S["base"].items() if not r19_gone(k)}
+        dk = diff_keys(det(sb_exp), det(S[n]))
+        gate(f"CMP.{n}_files_equal_base",
+             not dk and set(sb_exp) == set(S[n]) and not any(r19_gone(k) for k in S[n]),
+             f"{len(det(S[n]))} compared by content; differ {dk}; only-in-one {sorted(set(sb_exp) ^ set(S[n]))[:6]}; "
+             f"set aside from base (R1-9) {sorted(k for k in S['base'] if r19_gone(k))}")
         sb, sn = structure(R["base"], nondet_s), structure(R[n], nondet_s)
         gate(f"CMP.{n}_structure_equal_base", sb == sn, f"{len(sb)} by structure; differ {diff_keys(sb, sn)}")
     ptr = "diagnostics_outputs/compare_models_summary_latest.json"
@@ -1070,6 +1136,7 @@ def negative_control(out, srcs, s5, lot):
         d = nc / label
         build_tree(d, srcs["new"], link_policy=policy, src_root=src)
         linked = (d / "catboost_info").is_symlink()
+        (d / "holdout_history.json").write_text(json.dumps(list(range(60))))  # [R1-6] holdout file Step 5 reads (cwd d)
         env = dict(os.environ, CUDA_VISIBLE_DEVICES="", S88_FORCE_LGBM_CPU="1", PYTHONDONTWRITEBYTECODE="1",
                    PYTHONPATH=str(d))
         argv = [sys.executable, "-B", str(REPO / "scripts/diagnostics/e2e_step5_shim.py"),

@@ -48,6 +48,28 @@ ssh michael@<new_rig_ip> "hostname"
 ssh <new_rig> "mkdir -p ~/distributed_prng_analysis"
 ```
 
+### 1.4 Login linger for the ssh user (REQUIRED; added 2026-12-05 after Step 0-6 run 1)
+
+Every worker node that receives `/dev/shm/prng` copies over ssh (today: CT100 on each Proxmox rig host, `.122`, `.156`,
+`.164`) must have **login linger on for `michael`**. With linger off, logind removes the user's `/dev/shm` files when
+the last ssh session ends, so the Step 2 copies in `/dev/shm/prng/step2` vanish before the trial workers read them.
+
+```bash
+# Check (from VM101; pass = Linger=yes on every node)
+ssh -n michael@<ct_ip> 'echo "$(hostname) $(loginctl show-user michael -p Linger)"'
+
+# Set (as root on the Proxmox host of each rig; CT id 100)
+pct exec 100 -- loginctl enable-linger michael
+# On a node without Proxmox: sudo loginctl enable-linger michael
+```
+
+Record: on 2026-12-05 `michael` had `Linger=no` on all three CT100s; Step 0-6 run 1 (run06r1) stopped at Step 2 with
+exit 4 (75 of 100 CT trials had no survivors hash). Linger was turned on at 19:45 with the owner's yes, on `.121`,
+`.155`, `.163`, and a probe file survived logout on all three (`logs/e2e_session/TODO_ROWS_PENDING_20261205.md:5`, row
+R1-1; TODO row B57). The bare-metal rigs had the same requirement (`docs/S159_CHAT_PROMPT.md:34`); it was not carried
+to the CTs. The pre-launch check is runbook P02
+(`docs/drafts/item7_v1/RUNBOOK_STEP0_6_THREE_RUNS_20261203.md`).
+
 ---
 
 ## 2. Required Files & Directories

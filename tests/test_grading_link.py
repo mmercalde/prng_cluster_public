@@ -2981,6 +2981,7 @@ def run_s5(d, extra, survivors, base_src=None):
     d.mkdir(parents=True, exist_ok=True)
     lot = d / "lottery.json"
     lot.write_text(json.dumps(list(range(300))))
+    (d / "holdout_history.json").write_text(json.dumps(list(range(60))))  # [R1-6] holdout file Step 5 reads (cwd d)
     path = CODE / "meta_prediction_optimizer_anti_overfit.py"
     args = ["--survivors", str(survivors), "--lottery-data", str(lot), "--trials", "1",
             "--k-folds", "2", "--holdout-draws", "60", "--study-name", "fix5_s5",
@@ -3299,6 +3300,10 @@ def test_G61_default_sidecar_equals_main():
     # [hash policy B4, 2026-12-02] data_context.lottery_data (sha256 of --lottery-data) is new and
     # main never writes it; set aside here, gated in tests/test_hash_policy_b1_b6.py (B4)
     (new.get("data_context") or {}).pop("lottery_data", None)
+    # [R1-6, 2026-12-05] data_context.holdout_data (the --holdout-history file the holdout_window
+    # is taken from) is new and main never writes it; set aside here, gated in
+    # tests/test_r16_holdout_window.py. The holdout_window itself is still compared (60 = 60).
+    (new.get("data_context") or {}).pop("holdout_data", None)
     check(ti == want, "G61", f"default sidecar training_input {ti} != {want}")
     check("training_input" not in (side["main_a"].get("data_context") or {}), "FIX",
           "main's Step 5 wrote training_input")

@@ -537,6 +537,7 @@ def run_step5_cli(tree: Path, d: Path, s5: Path, lottery: Path, extra):
     """The real optimizer CLI on the Step 5 fixture (CPU, lightgbm, 1 trial, 2 folds). Its study
     storage, model dir and log are inside d."""
     d.mkdir(parents=True)
+    (d / "holdout_history.json").write_text(json.dumps(list(range(60))))  # [R1-6] holdout file Step 5 reads (cwd d)
     env = dict(os.environ, CUDA_VISIBLE_DEVICES="", S88_FORCE_LGBM_CPU="1", PYTHONDONTWRITEBYTECODE="1",
                PYTHONPATH=str(tree))
     argv = [sys.executable, "-B", str(tree / "meta_prediction_optimizer_anti_overfit.py"),

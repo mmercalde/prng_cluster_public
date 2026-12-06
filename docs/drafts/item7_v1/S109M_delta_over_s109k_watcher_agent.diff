@@ -1,0 +1,48 @@
+--- a/agents/watcher_agent.py
++++ b/agents/watcher_agent.py
+@@ -3222,16 +3222,19 @@
+             parts.append("no setting Step 5 reads changed; Step 5 re-runs with the same settings")
+         return "; ".join(parts)
+ 
+-    def _health_why(self, health: Dict[str, Any], results: Optional[Dict[str, Any]] = None) -> List[str]:
++    def _health_why(self, health: Dict[str, Any], results: Optional[Dict[str, Any]] = None,
++                    retries_off: bool = False) -> List[str]:
+         """[R1-4] Plain lines for a Step 5 health text: the step's own result, the graded model, the
+-        health check's own issue texts, and what the early-stop number means."""
++        health check's own issue texts, and what the early-stop number means.
++        retries_off [s109m]: WATCHER's retry count is 0, so an action RETRY is not acted on."""
+         h = health or {}
+         rid = (results or {}).get("step5_run_id")
+         lines = [f"Step 5 itself finished (exit 0){' run id ' + str(rid) if rid else ''}; the WATCHER "
+                  f"training health check graded model {h.get('model_type', 'unknown')} "
+                  f"(source {h.get('report_source', 'canonical')}, grading rules "
+                  f"{h.get('grading_rules', 'legacy')}): {h.get('severity', 'unknown')}, action "
+-                 f"{h.get('action', '?')}"]
++                 f"{h.get('action', '?')}"
++                 + (" (WATCHER retries are off)" if retries_off and h.get('action') == "RETRY" else "")]
+         m = h.get("metrics") or {}
+         if isinstance(m, dict) and m.get("rounds_captured") is not None and m.get("best_round") is not None:
+             r = m.get("early_stop_ratio")
+@@ -3738,12 +3741,18 @@
+                                 _max_retries
+                             )
+                             # Session 77: Telegram Class B -- DEGRADED (exhausted)
++                            # [R1-4/R1-8 s109m] with 0 retries nothing was retried: say so, and why.
++                            _retries_off = _max_retries == 0
+                             notify_telegram(safe_text(lambda: build_step_message(
+                                 "DEGRADED", 5,
+-                                [f"all {_max_retries} health retries used; the check still fails"]
+-                                + self._health_why(_health, results),
+-                                changed=("no further change. Last retry: "
+-                                         + (getattr(self, '_last_retry_changed', None) or "none")),
++                                (["no retry: max_training_retries is 0 in watcher_policies.json (owner "
++                                  "ruling 2026-12-05, row R1-8: a retry re-runs Step 5 with the same "
++                                  "settings)"] if _retries_off else
++                                 [f"all {_max_retries} health retries used; the check still fails"])
++                                + self._health_why(_health, results, retries_off=_retries_off),
++                                changed=("nothing (retries are off)" if _retries_off else
++                                         ("no further change. Last retry: "
++                                          + (getattr(self, '_last_retry_changed', None) or "none"))),
+                                 next_action=("proceeding to Step 6 with this Step 5 model (best effort); "
+                                              "confidence REDUCED"))))
+                     elif health_action == "skip":

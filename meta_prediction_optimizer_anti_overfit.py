@@ -138,6 +138,23 @@ def _s88_extract_score(meta_path):
 
     return None
 
+def _r19_sha256(path):
+    import hashlib
+    with open(path, "rb") as f:
+        return hashlib.sha256(f.read()).hexdigest()
+
+def _r19_clear_canonical_sidecar(canon, kept_copy):
+    """[R1-9 / L-16] Before a compare child runs, take the canonical sidecar out of the way, so that a
+    sidecar found there afterwards can only be the one that child wrote. The file is removed only when
+    its bytes are already archived in this run (kept_copy, checked by sha256); otherwise this refuses."""
+    import os
+    if not os.path.exists(canon):
+        return
+    if not (kept_copy and os.path.exists(kept_copy) and _r19_sha256(kept_copy) == _r19_sha256(canon)):
+        raise RuntimeError(f"[R1-9] {canon} is not archived in this compare run ({kept_copy}); "
+                           f"refusing to remove it")
+    os.remove(canon)
+
 def _s88_run_compare_models(args_dict):
     """
     Runs single-model Optuna training for each model type in a subprocess using
@@ -233,6 +250,9 @@ def _s88_run_compare_models(args_dict):
     _s88_safe_mkdir(baseline_backup)
     for fn in ["best_model.cbm", "best_model.meta.json", "best_model.pt", "best_model.pth"]:
         _s88_copy_if_exists(os.path.join("models","reinforcement",fn), os.path.join(baseline_backup, fn))
+    # [R1-9] the canonical sidecar and where its current bytes are archived (checked before each child)
+    _r19_canon = os.path.join("models", "reinforcement", "best_model.meta.json")
+    _r19_kept = os.path.join(baseline_backup, "best_model.meta.json")
 
     summary = {
         "schema_version": "1.0.0",
@@ -267,6 +287,11 @@ def _s88_run_compare_models(args_dict):
             "--model-type", m,
             "--trials", str(trials),
         ]
+        # [R1-6] each child writes its own sidecar: give it the same holdout file (and check)
+        if args_dict.get("holdout_history"):
+            cmd.extend(["--holdout-history", str(args_dict["holdout_history"])])
+        if args_dict.get("holdout_draws") is not None:
+            cmd.extend(["--holdout-draws", str(args_dict["holdout_draws"])])
         if enable_diagnostics:
             cmd.append("--enable-diagnostics")
             # [CH14-DIAG waves 1-2] thread report options to the child (legacy = no flags);
@@ -327,6 +352,8 @@ def _s88_run_compare_models(args_dict):
                 cmd.extend(["--binding-run-started-at", str(args_dict["binding_run_started_at"])])
 
         print(f"[S88][COMPARE] Running {m} with {trials} trials via single-model Optuna path...")
+        # [R1-9] an earlier pass's or family's sidecar must not be scored as this family's
+        _r19_clear_canonical_sidecar(_r19_canon, _r19_kept)
         proc = subprocess.run(cmd, env=env, stdout=sys.stdout, stderr=sys.stderr)
         rc = proc.returncode
         if _w3_rid:  # [W3] a child's pair is publishable ONLY when the child exited 0 (Beta X-W3 R1 Q2)
@@ -348,14 +375,23 @@ def _s88_run_compare_models(args_dict):
             src = os.path.join("models","reinforcement",fn)
             dst = os.path.join(model_out_dir, fn)
             produced[fn] = _s88_copy_if_exists(src, dst)
+        _r19_kept = os.path.join(model_out_dir, "best_model.meta.json")
 
-        score = _s88_extract_score(os.path.join(model_out_dir, "best_model.meta.json"))
+        # [R1-9] scored only from the sidecar this child wrote (the canonical one was cleared before it
+        # ran), and only when the child exited 0. A failed child gets no score and cannot win.
+        if rc == 0:
+            score = _s88_extract_score(os.path.join(model_out_dir, "best_model.meta.json"))
+        else:
+            score = None
 
         summary["models"][m] = {
             "returncode": rc,
             "archived_artifacts": produced,
             "score_best_effort": score,
         }
+        if rc != 0:
+            summary["models"][m]["score_excluded"] = f"child exit {rc}: not scored, cannot win"
+            print(f"[S88][COMPARE] {m}: child exit {rc}: not scored, cannot win")
 
     # [item 4c fix 1, B2] step2_apply on: a child that was refused (or failed) fails the compare
     # run (exit 1, as the Step 5 guards), before any winner is chosen or restored. Off: unchanged.
@@ -402,6 +438,10 @@ def _s88_run_compare_models(args_dict):
             _s88_copy_if_exists(src, dst)
         print(f"[S88][COMPARE] Restored winner artifacts to models/reinforcement/: {winner}")
     else:
+        # [R1-9] put back the sidecar that was there before this run (it was cleared before each child)
+        # (or none, if there was none; any sidecar a failed child left is archived in its family dir)
+        if not _s88_copy_if_exists(os.path.join(baseline_backup, "best_model.meta.json"), _r19_canon):
+            _r19_clear_canonical_sidecar(_r19_canon, _r19_kept)
         print("[S88][COMPARE][WARN] No winner determined (no score found). Leaving canonical artifacts unchanged.")
 
     out_path = os.path.join(diag_root, f"compare_models_summary_{run_id}.json")
@@ -570,6 +610,15 @@ def compute_data_context(
     Returns:
         data_context dict for sidecar
     """
+    # [R1-6] both counts are the draws Step 5 was given (train = --lottery-data, holdout =
+    # --holdout-history); no default is ever substituted. A missing or non-positive count is
+    # refused: Step 6 reads holdout_window.end_draw as the end of the model's label history.
+    for _r16_name, _r16_v in (("train_draws", train_draws), ("holdout_draws", holdout_draws)):
+        if isinstance(_r16_v, bool) or not isinstance(_r16_v, int) or _r16_v < 1:
+            raise ValueError(
+                f"[R1-6] data_context {_r16_name} is {_r16_v!r}; Step 5 records the training and "
+                f"holdout windows only from the draws it actually used (a positive count), "
+                f"never from a default")
     # Calculate window boundaries
     train_end = train_start + train_draws - 1
     holdout_start = train_end + 1
@@ -1526,7 +1575,7 @@ class AntiOverfitMetaOptimizer:
         device: str = 'cuda:0',
         prng_type: str = 'java_lcg',
         mod: int = 1000,
-        holdout_draws: int = 1000,
+        holdout_draws: Optional[int] = None,   # [R1-6] the real holdout length; no default
         parent_run_id: str = None,
         exclude_features: List[str] = None,         # [LL-3] None = today's 4-name list
         include_feature_groups: List[str] = None,   # [LL-3] None = all groups
@@ -1549,7 +1598,8 @@ class AntiOverfitMetaOptimizer:
             device: GPU device
             prng_type: PRNG type for data_context
             mod: PRNG modulus for data_context
-            holdout_draws: Number of holdout draws for data_context
+            holdout_draws: [R1-6] number of draws in the holdout file Step 3 scored against
+                (main() reads it from --holdout-history); None is refused by compute_data_context
             parent_run_id: Optional parent run ID
         """
         self.survivors_file = survivors_file
@@ -2836,21 +2886,9 @@ class AntiOverfitMetaOptimizer:
             if scaler_shape:
                 self.logger.info(f"[CAT-B 2.1] Scaler validated: {scaler_shape[0]} features")
             
-            # Also try loading from sidecar if it exists
-            sidecar_path = os.path.join(self.output_dir, "best_model.meta.json")
-            if os.path.exists(sidecar_path):
-                try:
-                    with open(sidecar_path) as sf:
-                        sidecar_data = json.load(sf)
-                    tm = sidecar_data.get("training_metrics", {})
-                    if tm.get("r2") is not None:
-                        r2 = float(tm["r2"])
-                    if tm.get("val_mse") is not None:
-                        val_mse = float(tm["val_mse"])
-                    if tm.get("train_mse") is not None:
-                        train_mse = float(tm["train_mse"])
-                except Exception:
-                    pass
+            # [R1-9 / L-16] The metrics are the worker's own, from its stdout above. No sidecar is read:
+            # train_single_trial.py writes none, so a best_model.meta.json in output_dir could only be an
+            # earlier pass's or another family's (owner ruling 2026-12-05 22:27, OWNER_RULING_L16_20261205.txt).
             
             self.logger.info(f"[CAT-B 2.1] NN subprocess complete: R²={r2:.4f}")
             self.logger.info(f"[CAT-B 2.1] normalize_features={normalize_flag}, use_leaky_relu={leaky_flag}")
@@ -3355,6 +3393,34 @@ def _read_json_bytes(path):
     return json.loads(io.TextIOWrapper(io.BytesIO(raw)).read()), raw
 
 
+def r16_holdout_record(holdout_path, holdout_draws_check=None):
+    """[R1-6] The holdout Step 5 records: the draws in the holdout file (the one Step 3 scored the
+    rows' holdout_quality against). Returns {"file", "file_sha256", "draw_count"}. Raises
+    ValueError (never falls back to a default count) when the file is not given, missing,
+    unreadable, not a JSON list, or empty, or when holdout_draws_check is given and differs."""
+    if not holdout_path:
+        raise ValueError("no holdout file given (--holdout-history); Step 5 cannot tell how many "
+                         "draws were held out, so it cannot record the holdout window")
+    p = Path(holdout_path)
+    if not p.is_file():
+        raise ValueError(f"the holdout file {holdout_path} is missing; Step 5 cannot tell how many "
+                         f"draws were held out, so it cannot record the holdout window "
+                         f"(pass --holdout-history <the file Step 3 scored against>)")
+    try:
+        data, raw = _read_json_bytes(p)
+    except (OSError, ValueError) as e:
+        raise ValueError(f"the holdout file {holdout_path} cannot be read as JSON: {e}")
+    if not isinstance(data, list) or not data:
+        raise ValueError(f"the holdout file {holdout_path} is not a non-empty JSON list of draws; "
+                         f"Step 5 cannot record the holdout window from it")
+    n = len(data)
+    if holdout_draws_check is not None and holdout_draws_check != n:
+        raise ValueError(f"--holdout-draws {holdout_draws_check} disagrees with the holdout file "
+                         f"{holdout_path} ({n} draws); refusing to record a holdout window that is "
+                         f"not the one the rows were scored against")
+    return {"file": p.name, "file_sha256": hashlib.sha256(raw).hexdigest(), "draw_count": n}
+
+
 def main():
     parser = argparse.ArgumentParser(
         description='Anti-Overfit Meta-Prediction Optimizer v3.3'
@@ -3392,8 +3458,15 @@ def main():
                        help='PRNG type for fingerprint')
     parser.add_argument('--mod', type=int, default=1000,
                        help='PRNG modulus for fingerprint')
-    parser.add_argument('--holdout-draws', type=int, default=1000,
-                       help='Number of holdout draws')
+    # [R1-6] the holdout window in the sidecar comes from this file (the holdout Step 3 scored
+    # against; full_scoring.json default_params holdout_history), never from a default count.
+    parser.add_argument('--holdout-history', type=str, default='holdout_history.json',
+                       help="[R1-6] the holdout draws file (default: holdout_history.json in the "
+                            "working directory, the file Step 3 reads); its length is the sidecar's "
+                            "holdout_window. Missing, unreadable or empty: Step 5 refuses (exit 1)")
+    parser.add_argument('--holdout-draws', type=int, default=None,
+                       help="[R1-6] optional check only: must equal the --holdout-history length, "
+                            "else Step 5 refuses (exit 1)")
     parser.add_argument('--parent-run-id', type=str,
                        help='Parent run ID for provenance')
     
@@ -3513,6 +3586,16 @@ def main():
         _step2_record = _item4_step2_check(args.step2_config, args.survivors,
                                            getattr(args, 'step3_binding', None))
 
+    # [R1-6] the holdout window comes from the holdout file, read here before any fitting (and
+    # before compare children start); no file, an unreadable or empty one, or a --holdout-draws
+    # that disagrees with it: refuse (exit 1, as the guards above)
+    try:
+        _r16_holdout = r16_holdout_record(args.holdout_history, args.holdout_draws)
+    except ValueError as e:
+        print(f"ERROR: [R1-6] Step 5 refused: {e}", file=sys.stderr, flush=True)
+        sys.exit(1)
+    # (no console line: an accepted run's output is unchanged; the file is in data_context.holdout_data)
+
     # [W3] binding request: the report run id follows it when none was given (absent: nothing changes)
     import training_diagnostics as _td
     if _td.w3_safe_id(getattr(args, 'binding_run_id', None)):
@@ -3536,7 +3619,11 @@ def main():
             'survivors': getattr(args, 'survivors', None),
     
             'lottery_data': getattr(args, 'lottery_data', None),
-    
+
+            'holdout_history': os.path.abspath(args.holdout_history),  # [R1-6] to every child
+
+            'holdout_draws': args.holdout_draws,  # [R1-6] check only; None = not given
+
             'trials': getattr(args, 'trials', 1),
     
             'enable_diagnostics': getattr(args, 'enable_diagnostics', False),
@@ -3611,7 +3698,7 @@ def main():
             device=args.device,
             prng_type=args.prng_type,
             mod=args.mod,
-            holdout_draws=args.holdout_draws,
+            holdout_draws=_r16_holdout['draw_count'],   # [R1-6] the real holdout, not a default
             parent_run_id=args.parent_run_id,
             exclude_features=_ll3_csv(args.exclude_features),              # [LL-3]
             include_feature_groups=_ll3_csv(args.include_feature_groups),  # [LL-3]
@@ -3638,6 +3725,8 @@ def main():
     # is computed, so fingerprint_hash is unchanged)
     optimizer.data_context['lottery_data'] = {"file": Path(args.lottery_data).name,
                                               "file_sha256": hashlib.sha256(_lottery_raw).hexdigest()}
+    # [R1-6] the holdout file the holdout_window was taken from (added after the fingerprint)
+    optimizer.data_context['holdout_data'] = dict(_r16_holdout)
 
     # Category B Phase 2.1: Thread CLI flags into optimizer (Team Beta Mod D)
     optimizer._cli_dropout = getattr(args, 'dropout', None)

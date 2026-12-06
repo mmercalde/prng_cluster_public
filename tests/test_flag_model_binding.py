@@ -716,6 +716,7 @@ def run_compare(d, mpo_path, td_path=REPO / "training_diagnostics.py", rid=None,
     root.mkdir(parents=True, exist_ok=True)
     (root / "stub.py").write_text(STUB)
     (root / "driver.py").write_text(COMPARE_DRIVER)
+    (root / "holdout_history.json").write_text("[1, 2, 3]")   # [R1-6] holdout file main() reads (cwd root)
     args = {"survivors": "s.json", "lottery_data": "l.json", "trials": 1, "enable_diagnostics": True,
             "diagnostics_level": level}
     if rid:

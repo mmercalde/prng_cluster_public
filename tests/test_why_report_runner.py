@@ -171,6 +171,7 @@ def train_nn(fx, surv):
     env = dict(os.environ, PYTHONPATH=str(REPO), CUDA_VISIBLE_DEVICES="", PYTHONDONTWRITEBYTECODE="1")
     p = subprocess.run([sys.executable, "-u", "-B", str(REPO / "meta_prediction_optimizer_anti_overfit.py"),
                         "--survivors", str(surv), "--lottery-data", str(Path(fx) / "fx_planted" / "train.json"),
+                        "--holdout-history", str(Path(fx) / "fx_planted" / "holdout.json"),   # [R1-6] the holdout Step 3 scored
                         "--trials", "1", "--k-folds", "2", "--model-type", "neural_net", "--device", "cpu",
                         "--storage", f"sqlite:///{R}/optuna.db", "--study-name", "w1_nn",
                         "--output-dir", str(R / "models/reinforcement"), "--normalize-features", "--use-leaky-relu"],

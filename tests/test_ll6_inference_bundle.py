@@ -181,6 +181,7 @@ def build_fixtures(out):
                    PYTHONDONTWRITEBYTECODE="1")
         p = subprocess.run([sys.executable, "-u", "-B", str(REPO / "meta_prediction_optimizer_anti_overfit.py"),
                             "--survivors", str(sv), "--lottery-data", str(hh), "--trials", "1",
+                            "--holdout-history", str(Path(hh).parent / "holdout.json"),   # [R1-6] the holdout Step 3 scored
                             "--k-folds", "2", "--model-type", fam, "--device", "cpu",
                             "--storage", f"sqlite:///{R}/optuna.db", "--study-name", f"ll6_{tag}",
                             "--output-dir", str(R / "models/reinforcement")] + extra,

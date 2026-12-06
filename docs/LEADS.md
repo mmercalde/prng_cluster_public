@@ -1121,3 +1121,51 @@ extends or recurs. It remains an open lead. Downgrading it is the owner's decisi
 **Older ID ranges.** `docs/PROPOSAL_FINDINGS_20261113_RESOLUTION_v1_1.md:90` (WP-6) and
 `docs/TFM_SESSION_HANDOFF_20261113.md:183` name "L-4 to L-9" from a v1.0 proposal that is not in the repository; their
 mapping to this register's entries of the same numbers is not recorded, so those references are historical only.
+
+---
+
+## L-16 — identical Step 5 winner score 0.007290482521057129 (xgboost pass 2 = neural_net pass 3, run 1)
+
+**Status: CLOSED-BY-EXPERIMENT** (owner ruling 2026-12-05 22:27 PST, `logs/e2e_session/OWNER_RULING_L16_20261205.txt:2`,
+sha256 `35346971dc744336`). Closed as a signal: the identical score is not chance and not a real tie; a controlled
+reproduction with a control (F3 below) shows it is a carried-over score. The defect is fix row **R1-9**
+(`logs/e2e_session/TODO_ROWS_PENDING_20261205.md:19`; `docs/TODO_CONSOLIDATED.md` row B80). The follow-ups that were
+open on this entry are follow-ups on the defect, not on the signal; by the owner's choice (s109i question 1, "closed as a
+signal now, with the defect tracked as O1-O5") they are carried by row B80 and are listed below with that label.
+Filed 2026-12-05 by agent s109i on owner ruling `logs/e2e_session/OWNER_RULING_s109b_5q_20261205.txt:5` (status OPEN);
+closed by the ruling above. Report: `docs/drafts/item7_v1/LEAD_IDENTICAL_WINNER_SCORE_20261205.md` (agent s109i,
+sha256 `b1aeed1291160ba4`).
+
+**What it is.** In run 1 (`/home/michael/run06r1b_20261205`), the neural_net score in Step 5 compare pass 3 equals
+the xgboost score in pass 2 to all printed digits. The NN pass-2 score also equals the catboost pass-1 score (0.005586892150806766).
+
+**Where found.** `diagnostics_outputs/compare_models_summary_S88_20261206_041628.json` and `…_042804.json`
+(`winner_best_effort`). W3 ids s5-20261206T041624Z-a5082311 and s5-20261206T042800Z-31cd6cfe.
+
+**Follow-ups RUN.**
+- ✅ Recur in run 1 (12 cells, 240 trial values): the values appear only in those cells. No trial value is shared between cells.
+- ✅ Recur in the stopped run `run06r1_20261205`: it never reached Step 5. Nothing to test.
+- ✅ Mechanism (F3): `meta_prediction_optimizer_anti_overfit.py:2839-2851` replaces the NN worker's R² with
+  `training_metrics.r2` from `models/reinforcement/best_model.meta.json`. NN runs first (`:148`), so that file holds the
+  previous pass's winner (`:395-401`). The NN's own R² was −0.004961 (pass 2) and −0.002283 (pass 3)
+  (`logs/gate12_20261205_195135.log:4233`, `:5539`). A controlled CPU run of the real function, with the worker stubbed,
+  returned the planted 0.007290482521057129; the no-sidecar control returned the worker's −0.002283.
+- ✅ Recur, whole machine (F4, 125 summaries): NN score = archived baseline r2 in 10 of 10 passes where both exist.
+  Main repo + run 1: carry-over in 27 of 63 passes, and neural_net was declared winner in 17. The first case is 2026-02-16,
+  after dd34310 (2026-02-15) added the line. A second shared-file case also exists: a failed child scores the canonical file
+  (S88_20260308_030811, all four families tie, every returncode 1).
+- ✅ Break (F5): with the NN's own value, the code's rule picks lightgbm (0.005781), not neural_net, in run-1 pass 3.
+
+**Owner ruling on the result (22:27).** Run 1 (run06r1b) Step 5 pass-3 winner neural_net is INVALID for comparisons
+(by the code rule lightgbm 0.005781 would have won); the 17 earlier NN wins built on a carried-over score are suspect
+(`OWNER_RULING_L16_20261205.txt:3`). Record note in the run tree:
+`/home/michael/run06r1b_20261205/logs/run06/STEP5_PASS3_WINNER_INVALID.txt` (sha256 `64a6083538c7b506`). Fix both
+defects now (score carry-over; failed child scored from the file already there, `:345-352`): agent s109j on top of
+s109a, after the Zeus reboot (`OWNER_RULING_L16_20261205.txt:4`).
+
+**Follow-ups on the defect (carried by TODO row B80 / fix row R1-9; not lead follow-ups).**
+- ⬜ O1. After the fix, rerun compare mode on CPU for ≥2 passes. Check that NN score = worker R² ≠ previous winner r2.
+- ⬜ O2. Did Step 6 after run-1 pass 3 (return_code=1) load the NN model?
+- ⬜ O3. Which downstream records consumed the carried r2 in the 17 NN-won passes (Ch13 `min_val_r2`, WATCHER health, bundle_factory, e2e harnesses)?
+- ⬜ O4. Failed-child path (`:345-352`): check recent passes for a counted score from a failed child.
+- ⬜ O5. Re-read conclusions that cite a neural_net Step 5 winner from those 17 passes.

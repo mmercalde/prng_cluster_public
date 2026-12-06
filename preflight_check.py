@@ -2,9 +2,16 @@
 """
 Preflight Check Module
 ======================
-Version: 1.1.0
-Date: January 25, 2026
+Version: 1.2.0
+Date: January 25, 2026 (1.2.0: December 5, 2026)
 Team Beta Approved: Item A
+
+Changes in v1.2.0 (run-1 fix list rows R1-1, R1-2, 2026-12-05):
+- R1-2: Step 1's input is the run's real dataset, resolved through the Step 1
+  manifest and miner.dataset_authority (daily3_current.json), not the
+  hard-coded synthetic_lottery.json; a missing real input is a HARD failure.
+- R1-1: login-linger check (loginctl show-user <user> -p Linger) on every
+  remote node for Steps 1-3; Linger=no and UNAVAILABLE both block.
 
 Changes in v1.1.0:
 - AUTO-REMEDIATE: Ramdisk now auto-populates if missing (calls ramdisk_preload.sh)
@@ -34,6 +41,7 @@ Standalone Testing:
 """
 
 import json
+import os
 import subprocess
 import time
 import sys
@@ -52,6 +60,61 @@ SSH_TIMEOUT_SECONDS = 5
 GPU_CHECK_TIMEOUT_SECONDS = 15
 RAMDISK_CHECK_TIMEOUT_SECONDS = 10
 RAMDISK_REMEDIATION_TIMEOUT_SECONDS = 60
+LINGER_CHECK_TIMEOUT_SECONDS = 10
+
+
+# ════════════════════════════════════════════════════════════════════════════════
+# [R1-1, 2026-12-05] LOGIN LINGER ON EVERY REMOTE NODE
+# ════════════════════════════════════════════════════════════════════════════════
+# Run 1 (run06r1, 2026-12-05): the ssh user had systemd-logind Linger=no on all
+# three CT100s. logind removes a user's /dev/shm files when that user's last
+# session ends, so the Step 2 copies in /dev/shm/prng/step2 vanished when each
+# ssh/scp session closed, and Step 2's 75 CT trials scored no file. The owner
+# fixed it on the rigs by hand (loginctl enable-linger). This check makes the
+# condition visible before a step runs instead of hours into it.
+#
+# Three outcomes, never two (the GPU probe's rule, VIR-5):
+#   yes          -> pass
+#   no           -> FAIL (blocks)
+#   UNAVAILABLE  -> FAIL (blocks). The value could not be read: ssh failed,
+#                   loginctl failed, or its output was not "Linger=yes|no".
+#                   An unread surface is not a clean one, and this is a
+#                   required verification (P0.5 vocabulary: UNAVAILABLE means
+#                   it was attempted and could not complete).
+#
+# Steps: 1, 2 and 3 — the steps that put work on the remote nodes (WATCHER's
+# DISTRIBUTED_STEPS, agents/watcher_agent.py:133). Step 1 is included so a CT
+# without linger stops the run at its start rather than after Step 1's compute.
+LINGER_REQUIRED_STEPS = {1, 2, 3}
+LINGER_YES = "yes"
+LINGER_NO = "no"
+LINGER_UNAVAILABLE = "UNAVAILABLE"
+_LINGER_RC = "TFM_LINGER_RC="
+
+# The failure texts carry "ssh" and "ramdisk" on purpose: WATCHER blocks a step
+# only when a failure contains one of its hard keywords
+# (agents/watcher_agent.py:2011 and PREFLIGHT_HARD_FAILURES :460-466).
+LINGER_FAILURE_PREFIX = "Login linger"
+
+
+# ════════════════════════════════════════════════════════════════════════════════
+# [R1-2, 2026-12-05] STEP 1 INPUT = THE RUN'S REAL DATASET
+# ════════════════════════════════════════════════════════════════════════════════
+# STEP_INPUTS[1] used to be ["synthetic_lottery.json"], a file no real run uses,
+# so every real Step 1 preflight reported FAILED (2/3) and WATCHER continued on a
+# SOFT failure (run06r1 log :93-112). Step 1's input is now resolved the way
+# WATCHER resolves it for Step 1 (agents/watcher_agent.py get_step_io_from_manifest
+# :931-967 and p05_resolve_dataset_path :916-928): the Step 1 manifest's
+# `required_inputs` (or an explicit `lottery_file` param), each mapped through
+# miner.dataset_authority — the bare alias daily3.json becomes the immutable
+# version named by daily3_current.json (or the version this run already froze).
+#
+# "Primary input missing" is one of WATCHER's PREFLIGHT_HARD_FAILURES keywords
+# (agents/watcher_agent.py:465), so a missing real input now blocks the step.
+STEP1_MANIFEST_NAME = "window_optimizer.json"
+STEP1_INPUT_FAILURE_PREFIX = "Primary input missing"
+# [s109f F-1] the same hard keyword for steps 2-6 (STEP_INPUTS below).
+STEP_INPUT_FAILURE_PREFIX = STEP1_INPUT_FAILURE_PREFIX
 
 
 # ════════════════════════════════════════════════════════════════════════════════
@@ -184,6 +247,53 @@ def _execution_set_nodes(node_dicts, *, consumer: str):
     return filter_config_nodes(node_dicts, consumer=consumer)
 
 
+def _execution_set_ssh_users() -> Dict[str, str]:
+    """endpoint -> ssh_user from the frozen set; {} when none is frozen."""
+    try:
+        from execution_set import active_execution_set
+    except ImportError:
+        return {}
+    s = active_execution_set()
+    if s is None:
+        return {}
+    return {n.endpoint: n.ssh_user for n in s.nodes if n.ssh_user}
+
+
+def _build_linger_probe(user: Optional[str]) -> str:
+    """The remote command, as ONE ssh argument (same reason as the GPU probe).
+
+    With no declared user, the ssh login user is asked about (`id -un`): that is
+    the user whose /dev/shm files logind removes at logout.
+    """
+    import shlex
+    who = shlex.quote(user) if user else '"$(id -un)"'
+    return (f'OUT=$(loginctl show-user {who} --property=Linger 2>&1); RC=$?; '
+            f'echo "{_LINGER_RC}$RC"; printf "%s\\n" "$OUT"')
+
+
+def _parse_linger_probe(stdout: str) -> Dict[str, Any]:
+    """Classify probe stdout: yes / no / UNAVAILABLE (with a reason)."""
+    rc = None
+    value = None
+    for raw in stdout.splitlines():
+        line = raw.strip()
+        if line.startswith(_LINGER_RC):
+            tail = line[len(_LINGER_RC):]
+            rc = int(tail) if tail.lstrip("-").isdigit() else None
+        elif line.startswith("Linger="):
+            value = line[len("Linger="):].strip()
+    if rc is None:
+        return {"status": LINGER_UNAVAILABLE, "reason": "probe_emitted_no_status"}
+    if rc != 0:
+        return {"status": LINGER_UNAVAILABLE, "reason": f"loginctl_exit_{rc}"}
+    if value == LINGER_YES:
+        return {"status": LINGER_YES, "reason": None}
+    if value == LINGER_NO:
+        return {"status": LINGER_NO, "reason": None}
+    return {"status": LINGER_UNAVAILABLE,
+            "reason": f"unrecognized_linger_value:{value!r}"}
+
+
 def _render_gpu_issue(issue: Dict[str, Any]) -> str:
     """Warning text for one GPU finding.
 
@@ -271,25 +381,70 @@ class PreflightChecker:
     """
     
     # Steps requiring ramdisk on remote nodes
+    #
+    # [R1-1, 2026-12-05] Step 2 is deliberately NOT added. Its /dev/shm/prng/step2
+    # copies (bidirectional_survivors_binary.npz, train_history.json,
+    # holdout_history.json) are made by run_scorer_meta_optimizer.sh itself
+    # (:126-135, preload_ramdisk) AFTER this preflight returns, and the script
+    # already re-reads every node's copies by sha256 right after copying
+    # (ramdisk_preload.sh verify_ramdisk_files) and sends jobs only to nodes that
+    # verified. At preflight time the copies do not exist yet, so a check here
+    # would fail on every run (or pass on a stale copy). Run 1's copies vanished
+    # LATER, when the ssh sessions closed — the check that catches that must run
+    # on the node when a trial opens its file (or as a re-verify in the script
+    # just before dispatch), not here. What preflight CAN check is the cause:
+    # see LINGER_REQUIRED_STEPS / check_login_linger.
     RAMDISK_REQUIRED_STEPS = {3}
-    
+
     # Required ramdisk files per step
     RAMDISK_FILES = {
         3: ["train_history.json", "holdout_history.json"]
     }
-    
+
     # Required input files per step (on Zeus)
+    # [R1-2] Step 1 lists nothing here: its input is the run's real dataset,
+    # resolved at check time by _check_step1_dataset (see the block at the top).
+    # [s109f F-1, 2026-12-05] Steps 2-6 list the files each step's command really
+    # opens and cannot run without (checked against the scripts and the EXEC CMD
+    # lines of run06r1b, logs/gate12_20261205_195135.log :442, :1991, :2459,
+    # :2585, :6488). A missing one blocks the step (STEP_INPUT_FAILURE_PREFIX,
+    # a WATCHER hard keyword). Before: Step 2 named bidirectional_survivors.json
+    # (the summary JSON; Step 2 reads the NPZ, CHAPTER_3_ALIGNMENT_AUDIT.md:304),
+    # Step 4 named survivors_with_scores.json (adaptive_meta_optimizer.py:9 "does
+    # NOT consume" it), and a miss was only a SOFT "Missing inputs" warning.
+    #   2  run_scorer_meta_optimizer.sh: exit 1 if any of the three is missing
+    #      (the "Validation" loop) and preload_ramdisk copies them.
+    #   3  run_step3_full_scoring.sh: preload_ramdisk of all four under set -e.
+    #   4  adaptive_meta_optimizer.py --window-results optimal_window_config.json
+    #      --lottery-data train_history.json.
+    #   5  meta_prediction_optimizer_anti_overfit.py --survivors (required=True)
+    #      survivors_with_scores.json --lottery-data (required=True) train_history.json.
+    #   6  left empty on purpose. prediction_generator.py needs
+    #      models/reinforcement/best_model.meta.json (sidecar), and its survivor
+    #      files depend on survivor_source (scored: survivors_with_scores.json;
+    #      intersection: forward_survivors.json); --lottery-history is the run's
+    #      dataset. WATCHER already blocks Step 6 HARD on a missing manifest input
+    #      (agents/watcher_agent.py check_output_freshness, "Primary input missing"),
+    #      and the certified GPU-probe gate G7 uses Step 6 as the input-free step
+    #      (tests/test_preflight_gpu_probe.py g7_preflight_still_passes).
     STEP_INPUTS = {
-        1: ["synthetic_lottery.json"],
-        2: ["bidirectional_survivors.json", "optimal_window_config.json"],
-        3: ["bidirectional_survivors_binary.npz", "optimal_scorer_config.json"],
-        4: ["survivors_with_scores.json"],
-        5: ["survivors_with_scores.json"],
-        6: []
+        1: [],
+        2: ["bidirectional_survivors_binary.npz", "train_history.json",
+            "holdout_history.json"],
+        3: ["bidirectional_survivors_binary.npz", "optimal_scorer_config.json",
+            "train_history.json", "holdout_history.json"],
+        4: ["optimal_window_config.json", "train_history.json"],
+        5: ["survivors_with_scores.json", "train_history.json"],
+        6: [],
     }
     
-    def __init__(self, config_file: str = "distributed_config.json"):
+    def __init__(self, config_file: str = "distributed_config.json",
+                 repo_root: Optional[str] = None):
         self.config_file = config_file
+        # [R1-2] where agent_manifests/ and the dataset pointer live. Default: the
+        # directory holding this module, which is the repository root — the same
+        # root WATCHER resolves against (agents/watcher_agent.py:457 REPO_ROOT).
+        self.repo_root = repo_root or str(Path(__file__).resolve().parent)
         self.config = self._load_config()
         self.nodes = self._parse_nodes()
     
@@ -314,14 +469,22 @@ class PreflightChecker:
         neither property is a defect. Only the target list moves.
         """
         nodes = []
+        set_users = None
         for node in _execution_set_nodes(self.config.get("nodes", []),
                                          consumer="PreflightChecker"):
             hostname = node.get("hostname", "")
             if hostname and hostname != "localhost":
+                if set_users is None:
+                    set_users = _execution_set_ssh_users()
                 nodes.append({
                     "hostname": hostname,
                     "gpu_count": node.get("gpu_count", 12),
-                    "ramdisk_path": node.get("ramdisk_path", "/dev/shm/prng")
+                    "ramdisk_path": node.get("ramdisk_path", "/dev/shm/prng"),
+                    # [R1-1] the ssh user whose linger is checked: the frozen
+                    # set's ssh_user, else the config's `username`, else None
+                    # (the probe then asks about the ssh login user).
+                    "ssh_user": (set_users.get(hostname)
+                                 or node.get("username") or None),
                 })
         return nodes
     
@@ -368,7 +531,33 @@ class PreflightChecker:
                 else:
                     result.add_warning(f"GPU: {issue}")
             result.checks_passed += 1  # Don't block on GPU warnings
-        
+
+        # 2b. [R1-1] Login linger on every remote node (blocks on no / UNAVAILABLE)
+        if step in LINGER_REQUIRED_STEPS and self.nodes:
+            result.checks_run += 1
+            linger_result = self.check_login_linger()
+            result.details["linger"] = linger_result
+            if linger_result["all_yes"]:
+                result.checks_passed += 1
+                logger.info(f"[PREFLIGHT] Linger: ✅ yes on "
+                            f"{len(linger_result['nodes'])} nodes")
+            else:
+                if linger_result["no"]:
+                    result.add_failure(
+                        f"{LINGER_FAILURE_PREFIX} is OFF (Linger=no) for the ssh user on "
+                        f"{linger_result['no']}: logind deletes the user's /dev/shm "
+                        f"ramdisk files when the ssh session ends. Fix on each "
+                        f"Proxmox host: pct exec 100 -- loginctl enable-linger <user>")
+                if linger_result["unavailable"]:
+                    detail = "; ".join(
+                        f"{h}: {linger_result['nodes'][h]['reason']}"
+                        for h in linger_result["unavailable"])
+                    result.add_failure(
+                        f"{LINGER_FAILURE_PREFIX} {LINGER_UNAVAILABLE} on "
+                        f"{linger_result['unavailable']}: the ssh user's Linger value "
+                        f"could not be read (NOT a pass; /dev/shm ramdisk files may "
+                        f"not survive ssh logout) — {detail}")
+
         # 3. Ramdisk (only for steps that need it)
         if step in self.RAMDISK_REQUIRED_STEPS:
             result.checks_run += 1
@@ -412,8 +601,17 @@ class PreflightChecker:
         if inputs_result["all_present"]:
             result.checks_passed += 1
             logger.info("[PREFLIGHT] Inputs: ✅ Present")
+        elif step == 1:
+            # [R1-2] the run's real dataset: a hard keyword, so WATCHER blocks.
+            result.add_failure(
+                f"{STEP1_INPUT_FAILURE_PREFIX}: Step 1 dataset not resolved: "
+                f"{inputs_result['missing']}")
         else:
-            result.add_failure(f"Missing inputs: {inputs_result['missing']}")
+            # [s109f F-1] steps 2-6: the files the step's command opens (STEP_INPUTS);
+            # "primary input missing" is a WATCHER hard keyword, so the step is blocked.
+            result.add_failure(
+                f"{STEP_INPUT_FAILURE_PREFIX}: Step {step} inputs not found: "
+                f"{inputs_result['missing']}")
         
         result.duration_seconds = time.time() - start_time
         
@@ -647,15 +845,128 @@ class PreflightChecker:
             logger.error(f"[PREFLIGHT] Ramdisk preload error: {e}")
             return False
     
+    def check_login_linger(self) -> Dict:
+        """[R1-1] Read `loginctl show-user <user> -p Linger` on every remote node.
+
+        Returns {"all_yes", "nodes": {host: {status, reason, user, stderr}},
+        "no": [hosts], "unavailable": [hosts]}. See the block at the top of the
+        module for the three outcomes.
+        """
+        results = {"all_yes": True, "nodes": {}, "no": [], "unavailable": []}
+        for node in self.nodes:
+            hostname = node["hostname"]
+            user = node.get("ssh_user")
+            stderr = ""
+            try:
+                cmd = ["ssh", "-o", f"ConnectTimeout={SSH_TIMEOUT_SECONDS}",
+                       "-o", "BatchMode=yes", hostname, _build_linger_probe(user)]
+                proc = subprocess.run(cmd, capture_output=True,
+                                      timeout=LINGER_CHECK_TIMEOUT_SECONDS)
+                stderr = proc.stderr.decode(errors="replace").strip()
+                if proc.returncode != 0:
+                    parsed = {"status": LINGER_UNAVAILABLE,
+                              "reason": f"ssh_exit_{proc.returncode}"}
+                else:
+                    parsed = _parse_linger_probe(proc.stdout.decode(errors="replace"))
+            except subprocess.TimeoutExpired:
+                parsed = {"status": LINGER_UNAVAILABLE, "reason": "timeout"}
+            except Exception as e:
+                parsed = {"status": LINGER_UNAVAILABLE,
+                          "reason": f"probe_exception:{type(e).__name__}: {e}"}
+            if stderr and parsed["status"] == LINGER_UNAVAILABLE:
+                parsed["reason"] = f"{parsed['reason']} ({stderr.splitlines()[0][:200]})"
+            results["nodes"][hostname] = dict(parsed, user=user, stderr=stderr)
+            if parsed["status"] == LINGER_NO:
+                results["no"].append(hostname)
+            elif parsed["status"] != LINGER_YES:
+                results["unavailable"].append(hostname)
+        results["all_yes"] = not results["no"] and not results["unavailable"]
+        return results
+
+    def _step1_declared_inputs(self, params: Dict) -> List[str]:
+        """[R1-2] What Step 1 reads, as WATCHER declares it.
+
+        An explicit `lottery_file` param wins (the old override, kept). Otherwise
+        the Step 1 manifest's `required_inputs`, read live — never a name typed
+        here. Raises ValueError when the manifest cannot say.
+        """
+        if params.get("lottery_file"):
+            return [str(params["lottery_file"])]
+        manifest_path = Path(self.repo_root) / "agent_manifests" / STEP1_MANIFEST_NAME
+        try:
+            with open(manifest_path) as f:
+                manifest = json.load(f)
+        except (OSError, json.JSONDecodeError) as e:
+            raise ValueError(f"Step 1 manifest {manifest_path} unreadable: {e}")
+        declared = manifest.get("required_inputs") if isinstance(manifest, dict) else None
+        if not declared or not isinstance(declared, list):
+            raise ValueError(f"Step 1 manifest {manifest_path} declares no "
+                             f"required_inputs")
+        return [str(p) for p in declared]
+
+    def _check_step1_dataset(self, params: Dict) -> Dict:
+        """[R1-2] Resolve Step 1's dataset exactly as WATCHER does, without freezing.
+
+        For the alias daily3.json: the version this run already froze, if any
+        (WATCHER's p05_freeze_dataset returns that one), else the version the
+        pointer daily3_current.json names, verified by size, sha256 and record
+        count. Any other path goes through the same resolver (an explicit version
+        is checked against the digest in its name). Nothing is frozen here: the
+        freeze stays WATCHER's, at its P0.5 gate.
+
+        `resolved` records path and sha256 per input (CLAUDE.md rule 9). No draw
+        content (the frozen identity's first/last draw) is copied into the result.
+        """
+        out = {"all_present": True, "present": [], "missing": [], "resolved": []}
+        try:
+            declared = self._step1_declared_inputs(params)
+        except ValueError as e:
+            out["all_present"] = False
+            out["missing"].append(str(e))
+            return out
+        try:
+            from miner import dataset_authority as dsa
+        except Exception as e:
+            out["all_present"] = False
+            out["missing"].append(
+                f"miner.dataset_authority cannot be imported ({type(e).__name__}: {e}); "
+                f"Step 1's dataset cannot be resolved")
+            return out
+
+        for p in declared:
+            abs_p = p if os.path.isabs(p) else os.path.join(self.repo_root, p)
+            try:
+                frozen = None
+                if os.path.basename(abs_p) == dsa.LEGACY_ALIAS_NAME:
+                    frozen = dsa.get_frozen_dataset()
+                    if frozen is not None and not os.path.exists(frozen.path):
+                        raise dsa.PointerResolutionError(
+                            f"this run's frozen dataset {frozen.path!r} no longer exists")
+                if frozen is None:
+                    frozen = dsa.resolve_dataset_path(abs_p)
+            except Exception as e:
+                out["all_present"] = False
+                out["missing"].append(f"{p}: {type(e).__name__}: {e}")
+                continue
+            out["present"].append(frozen.path)
+            out["resolved"].append({
+                "declared": p,
+                "path": frozen.path,
+                "sha256": frozen.sha256,
+                "size_bytes": frozen.size_bytes,
+                "record_count": frozen.record_count,
+                "version_id": frozen.version_id,
+                "resolution_source": frozen.resolution_source,
+            })
+        return out
+
     def check_step_inputs(self, step: int, params: Optional[Dict] = None) -> Dict:
         """Check input files exist on Zeus."""
         params = params or {}
+        if step == 1:
+            return self._check_step1_dataset(params)
         required = list(self.STEP_INPUTS.get(step, []))
-        
-        # Override for Step 1 lottery file
-        if step == 1 and "lottery_file" in params:
-            required = [params["lottery_file"]]
-        
+
         present = [f for f in required if Path(f).exists()]
         missing = [f for f in required if not Path(f).exists()]
         

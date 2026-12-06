@@ -1349,7 +1349,7 @@ Add to `watcher_policies.json` — follows existing policy structure:
             "critical": {
                 "action": "RETRY_OR_SKIP",
                 "log_level": "error",
-                "max_retries": 2,
+                "max_retries": 0,
                 "description": "Training fundamentally broken — retry with different config or skip model type"
             }
         },
@@ -1699,7 +1699,9 @@ def reset_skip_registry(model_type):
 > - **Wiring exists** (accurate): call site `agents/watcher_agent.py:2861-2868`, guarded by
 >   step 5, `recommended_action == "proceed"`, `TRAINING_HEALTH_CHECK_AVAILABLE` and Step 5 not
 >   freshness-skipped; action mapping `_handle_training_health` (`:2262-2309`); retries capped at
->   2 from policy (`_get_max_training_retries`, `:2535-2545`; loop `:2871`).
+>   0 from policy (`_get_max_training_retries`, `:2535-2545`; loop `:2871`). Owner 2026-12-05 22:19 "Go to 0"
+>   (`logs/e2e_session/OWNER_RULING_step5_retries_0_20261205.txt`): 0 until Step 5 retry settings reach Step 5; a
+>   health flag sends Telegram DEGRADED and the run continues to Step 6 (owner 22:22). Was 2.
 > - **A RETRY re-runs the same Step 5 — SWITCHED-OFF-BY-RULING, S1.** `_build_retry_params`
 >   proposes `dropout`, `normalize_features`, `use_leaky_relu` (`:2375-2386`) and the LLM
 >   whitelist proposes six fields (`:2336-2343`), but WATCHER merges only keys in the Step-5

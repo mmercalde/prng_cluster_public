@@ -1,0 +1,4 @@
+2026-12-05 20:38:49,497 - __main__ - INFO - === Prediction Generator v6.1 Started ===
+2026-12-05 20:38:49,497 - __main__ - INFO - [W2] survivor_source scored: --survivors-forward/--survivors-reverse are not read
+2026-12-05 20:38:50,807 - __main__ - ERROR - STEP 6 REFUSED: the model's label history ends at draw 3892 (holdout_window), but the history before the target has 3615 draws; the model may have seen the target
+STEP 6 REFUSED: the model's label history ends at draw 3892 (holdout_window), but the history before the target has 3615 draws; the model may have seen the target

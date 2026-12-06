@@ -1,0 +1,40 @@
+--- a/agents/watcher_agent.py (s109b 133d5fe4…)
++++ b/agents/watcher_agent.py (s109h)
+@@ -231,6 +231,18 @@
+     parts.append(f"Next: {next_action}")
+     return _tg_finish("\n".join(parts))
+ 
++
++def info_texts_enabled(policies_path: str = "watcher_policies.json") -> bool:
++    """[R1-4 s109h 2026-12-05] The per-step 'passed' texts follow notifications.classes.info.enabled
++    (owner ruling 22:15, q2). Read from the run's watcher_policies.json (working directory, as
++    _notify_complete and _get_max_training_retries read it) each time; off when absent or unreadable."""
++    try:
++        with open(policies_path) as f:
++            info = json.load(f).get("notifications", {}).get("classes", {}).get("info", {})
++        return info.get("enabled", False) is True  # S109H_INFO_SWITCH
++    except Exception:
++        return False
++
+ from agents.safety import KillSwitch, check_safety, create_halt, clear_halt
+ from agents.pipeline import get_step_info
+ from agents.doctrine import validate_decision_against_doctrine
+@@ -3647,7 +3659,7 @@
+                 # [R1-4] a short text when a step passes. Step 5's comes after its health check (below).
+                 _health_follows = (step == 5 and TRAINING_HEALTH_CHECK_AVAILABLE
+                                    and not (results or {}).get("skipped", False))
+-                if decision.recommended_action == "proceed" and not _health_follows:
++                if decision.recommended_action == "proceed" and not _health_follows and info_texts_enabled():
+                     notify_telegram(safe_text(lambda: self._step_pass_message(step, end_step, results,
+                                                             reasoning=getattr(decision, "reasoning", None))))
+ 
+@@ -3747,7 +3759,8 @@
+                     else:
+                         # Reset only after successful health PROCEED
+                         training_health_retries = 0
+-                        notify_telegram(safe_text(lambda: self._step_pass_message(5, end_step, results, health=_health)))  # [R1-4]
++                        if info_texts_enabled():  # [R1-4 s109h] pass texts follow notifications.classes.info
++                            notify_telegram(safe_text(lambda: self._step_pass_message(5, end_step, results, health=_health)))  # [R1-4]
+ 
+                 # Small delay between steps
+                 time.sleep(1)

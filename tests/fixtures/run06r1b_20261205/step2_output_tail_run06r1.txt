@@ -1,0 +1,23 @@
+2026-12-05 19:39:49,377 - MultiGPUCoordinator - INFO - Node localhost: max_concurrent_script_jobs=2
+2026-12-05 19:39:49,377 - MultiGPUCoordinator - INFO - Node 192.168.3.122: max_concurrent_script_jobs=8
+2026-12-05 19:39:49,377 - MultiGPUCoordinator - INFO - Node 192.168.3.156: max_concurrent_script_jobs=8
+2026-12-05 19:39:49,377 - MultiGPUCoordinator - INFO - Node 192.168.3.164: max_concurrent_script_jobs=8
+2026-12-05 19:39:49,377 - MultiGPUCoordinator - INFO - --- Collecting Scorer Trial Results from 4 nodes ---
+2026-12-05 19:39:49,378 - MultiGPUCoordinator - INFO - Querying node: localhost
+2026-12-05 19:39:49,378 - MultiGPUCoordinator - INFO -   [localhost] Found 25 result files locally.
+2026-12-05 19:39:49,431 - MultiGPUCoordinator - INFO - Querying node: 192.168.3.122
+2026-12-05 19:39:49,627 - MultiGPUCoordinator - INFO -   [192.168.3.122] Found 25 files. Pulling...
+2026-12-05 19:39:49,765 - MultiGPUCoordinator - INFO -   [192.168.3.122] Successfully pulled and cleaned 25 results.
+2026-12-05 19:39:49,765 - MultiGPUCoordinator - INFO - Querying node: 192.168.3.164
+2026-12-05 19:39:49,929 - MultiGPUCoordinator - INFO -   [192.168.3.164] Found 25 files. Pulling...
+2026-12-05 19:39:50,066 - MultiGPUCoordinator - INFO -   [192.168.3.164] Successfully pulled and cleaned 25 results.
+2026-12-05 19:39:50,066 - MultiGPUCoordinator - INFO - Querying node: 192.168.3.156
+2026-12-05 19:39:50,256 - MultiGPUCoordinator - INFO -   [192.168.3.156] Found 25 files. Pulling...
+2026-12-05 19:39:50,365 - MultiGPUCoordinator - INFO -   [192.168.3.156] Successfully pulled and cleaned 25 results.
+2026-12-05 19:39:50,365 - MultiGPUCoordinator - INFO - --- Collection Complete: Found 100 / 100 results ---
+Collected 100 trial results from all nodes
+Reported 25 / 25 accepted trials to Optuna (foreign 0, duplicate 0)
+Collection: 25 of 100 trials accepted (minimum 100); missing 75; foreign 0; duplicate 0; finite 25
+ERROR: 75 of 100 trials not collected (first: [1, 2, 3, 5, 6, 7, 9, 10, 11, 13]); 25 < minimum 100
+ERROR: STEP2 SURVIVORS HASH MISMATCH: 75 trial results scored a survivor file other than this run's NPZ (artifact_sha256 42b9ef694543cf57286af21b9c4b4e6774cafb757b194735e78543430d9da67c); (trial, host, recorded survivors_sha256; None = not recorded): [(1, 'rrig6600', None), (5, 'rrig6600', None), (9, 'rrig6600', None), (13, 'rrig6600', None), (17, 'rrig6600', None), (21, 'rrig6600', None), (25, 'rrig6600', None), (29, 'rrig6600', None), (33, 'rrig6600', None), (37, 'rrig6600', None)]
+ERROR: Step 2 collection incomplete; optimal_scorer_config.json NOT written.

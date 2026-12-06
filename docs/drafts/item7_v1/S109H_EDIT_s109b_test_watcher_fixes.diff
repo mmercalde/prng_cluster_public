@@ -1,0 +1,33 @@
+--- a/tests/test_watcher_fixes_r14_r15_r17_b21.py (s109b aaa22ff5…)
++++ b/tests/test_watcher_fixes_r14_r15_r17_b21.py (s109h)
+@@ -223,9 +223,11 @@
+     return agent
+ 
+ 
+-def run_dir(tmp_path, name="run06r1b_20261205"):
++def run_dir(tmp_path, name="run06r1b_20261205", policies=False):
+     d = tmp_path / name
+     (d / "diagnostics_outputs").mkdir(parents=True, exist_ok=True)
++    if policies:  # [s109h] a run tree holds its own policy copy; pass texts follow its notifications.classes.info
++        shutil.copy(os.path.join(REPO, "watcher_policies.json"), d / "watcher_policies.json")
+     return d
+ 
+ 
+@@ -387,7 +389,7 @@
+     monkeypatch.setattr(W, "check_safety", lambda: True)
+     monkeypatch.setattr(W, "PROGRESS_DISPLAY_AVAILABLE", False)
+     monkeypatch.setattr(W.time, "sleep", lambda s: None)
+-    d = run_dir(tmp_path)
++    d = run_dir(tmp_path, policies=True)
+     with _cwd(d), contextlib.redirect_stdout(io.StringIO()):
+         agent.run_pipeline(start_step=start, end_step=end)
+     return agent
+@@ -532,7 +534,7 @@
+     monkeypatch.setattr(W, "check_safety", lambda: True)
+     monkeypatch.setattr(W, "PROGRESS_DISPLAY_AVAILABLE", False)
+     monkeypatch.setattr(W.time, "sleep", lambda s: None)
+-    with _cwd(run_dir(tmp_path)), contextlib.redirect_stdout(io.StringIO()):
++    with _cwd(run_dir(tmp_path, policies=True)), contextlib.redirect_stdout(io.StringIO()):
+         agent.run_pipeline(start_step=3, end_step=4)
+     assert agent.current_step == 5
+     assert "WATCHER evaluation: proceed (no reason given)" in tg.texts[-2]

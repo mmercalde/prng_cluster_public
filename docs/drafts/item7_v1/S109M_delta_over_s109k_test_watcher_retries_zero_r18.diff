@@ -1,0 +1,176 @@
+--- a/tests/test_watcher_retries_zero_r18.py
++++ b/tests/test_watcher_retries_zero_r18.py
+@@ -16,6 +16,11 @@
+ is never written) or to the policy text copied into the test's run folder. Every mutant must make a
+ check fail; the unmutated source must pass the same checks.
+ 
++s109m (row R1-4, owner ruling 2026-12-05 20:20): under 0 the DEGRADED text says what really happened
++(no retry, why, "Changed: nothing (retries are off)", "action RETRY (WATCHER retries are off)"); the
++exact text is pinned, and the texts under 1 and 2 (and the skip text) are pinned to a golden copy
++taken before the edit. Mutants M11-M18.
++
+ Writes only under pytest's tmp_path (run with --basetemp inside the work folder).
+ """
+ import contextlib
+@@ -258,6 +263,99 @@
+ 
+ 
+ # ════════════════════════════════════════════════════════════════════════════
++# s109m: DEGRADED wording under 0 (owner ruling 2026-12-05 20:20, row R1-4; lead accepted s109k's text)
++# ════════════════════════════════════════════════════════════════════════════
++
++# Step 5 texts taken BEFORE the s109m edit (s109k's laid set). Under 1 and 2 retries, and for the skip
++# text, the s109m edit must leave them byte-identical.
++GOLDEN_BEFORE = {  # captured with s109k's watcher_agent.py (sha256 5af140fc...), before the s109m edit
++    '1_crit_crit': {'steps': [5, 5, 6], 's5': [
++        "[WATCHER][DEGRADED] run run_r18_s109k\nStep 5: Anti-Overfit Training\nRetry 1/1\nWhy:\n- Step 5 itself finished (exit 0) run id s5-r18-1; the WATCHER training health check graded model neural_net (source compare_pointer_winner_report, grading rules fixed): critical, action RETRY\n- best held-out round 1 of 17 captured (best_val_round); early-stop ratio 0.12\n- health check: WATCHER: Early stop ratio 0.12 (best best_val_round=1 of 17 rounds, base 1) — severe overfitting\nChanged: passed to Step 5 but no effect (compare-models trains all four families): model_type (unset) -> 'catboost'; NOT passed to Step 5 (not declared in its manifest): dropout (unset) -> 0.4; no setting Step 5 reads changed; Step 5 re-runs with the same settings\nNext: re-running Step 5 (retry 1 of 1). If the check still fails after retry 1, WATCHER proceeds to Step 6 with confidence REDUCED.",
++        "[WATCHER][DEGRADED] run run_r18_s109k\nStep 5: Anti-Overfit Training\nWhy:\n- all 1 health retries used; the check still fails\n- Step 5 itself finished (exit 0) run id s5-r18-2; the WATCHER training health check graded model neural_net (source compare_pointer_winner_report, grading rules fixed): critical, action RETRY\n- best held-out round 1 of 17 captured (best_val_round); early-stop ratio 0.12\n- health check: WATCHER: Early stop ratio 0.12 (best best_val_round=1 of 17 rounds, base 1) — severe overfitting\nChanged: no further change. Last retry: passed to Step 5 but no effect (compare-models trains all four families): model_type (unset) -> 'catboost'; NOT passed to Step 5 (not declared in its manifest): dropout (unset) -> 0.4; no setting Step 5 reads changed; Step 5 re-runs with the same settings\nNext: proceeding to Step 6 with this Step 5 model (best effort); confidence REDUCED",
++    ]},
++    '1_crit_ok': {'steps': [5, 5, 6], 's5': [
++        "[WATCHER][DEGRADED] run run_r18_s109k\nStep 5: Anti-Overfit Training\nRetry 1/1\nWhy:\n- Step 5 itself finished (exit 0) run id s5-r18-1; the WATCHER training health check graded model neural_net (source compare_pointer_winner_report, grading rules fixed): critical, action RETRY\n- best held-out round 1 of 17 captured (best_val_round); early-stop ratio 0.12\n- health check: WATCHER: Early stop ratio 0.12 (best best_val_round=1 of 17 rounds, base 1) — severe overfitting\nChanged: passed to Step 5 but no effect (compare-models trains all four families): model_type (unset) -> 'catboost'; NOT passed to Step 5 (not declared in its manifest): dropout (unset) -> 0.4; no setting Step 5 reads changed; Step 5 re-runs with the same settings\nNext: re-running Step 5 (retry 1 of 1). If the check still fails after retry 1, WATCHER proceeds to Step 6 with confidence REDUCED.",
++        '[WATCHER][OK] run run_r18_s109k\nStep 5: Anti-Overfit Training\nWhy:\n- Step 5 itself finished (exit 0) run id s5-r18-2; the WATCHER training health check graded model catboost (source compare_pointer_winner_report, grading rules fixed): ok, action PROCEED\n- best held-out round 130 of 200 captured (best_val_round); early-stop ratio 0.66\nChanged: nothing\nNext: starting Step 6: Prediction Generator',
++    ]},
++    '2_crit_x3': {'steps': [5, 5, 5, 6], 's5': [
++        "[WATCHER][DEGRADED] run run_r18_s109k\nStep 5: Anti-Overfit Training\nRetry 1/2\nWhy:\n- Step 5 itself finished (exit 0) run id s5-r18-1; the WATCHER training health check graded model neural_net (source compare_pointer_winner_report, grading rules fixed): critical, action RETRY\n- best held-out round 1 of 17 captured (best_val_round); early-stop ratio 0.12\n- health check: WATCHER: Early stop ratio 0.12 (best best_val_round=1 of 17 rounds, base 1) — severe overfitting\nChanged: passed to Step 5 but no effect (compare-models trains all four families): model_type (unset) -> 'catboost'; NOT passed to Step 5 (not declared in its manifest): dropout (unset) -> 0.4; no setting Step 5 reads changed; Step 5 re-runs with the same settings\nNext: re-running Step 5 (retry 1 of 2). If the check still fails after retry 2, WATCHER proceeds to Step 6 with confidence REDUCED.",
++        '[WATCHER][DEGRADED] run run_r18_s109k\nStep 5: Anti-Overfit Training\nRetry 2/2\nWhy:\n- Step 5 itself finished (exit 0) run id s5-r18-2; the WATCHER training health check graded model neural_net (source compare_pointer_winner_report, grading rules fixed): critical, action RETRY\n- best held-out round 1 of 17 captured (best_val_round); early-stop ratio 0.12\n- health check: WATCHER: Early stop ratio 0.12 (best best_val_round=1 of 17 rounds, base 1) — severe overfitting\nChanged: NOT passed to Step 5 (not declared in its manifest): dropout 0.4 -> 0.5; no setting Step 5 reads changed; Step 5 re-runs with the same settings\nNext: re-running Step 5 (retry 2 of 2). If the check still fails after retry 2, WATCHER proceeds to Step 6 with confidence REDUCED.',
++        '[WATCHER][DEGRADED] run run_r18_s109k\nStep 5: Anti-Overfit Training\nWhy:\n- all 2 health retries used; the check still fails\n- Step 5 itself finished (exit 0) run id s5-r18-3; the WATCHER training health check graded model neural_net (source compare_pointer_winner_report, grading rules fixed): critical, action RETRY\n- best held-out round 1 of 17 captured (best_val_round); early-stop ratio 0.12\n- health check: WATCHER: Early stop ratio 0.12 (best best_val_round=1 of 17 rounds, base 1) — severe overfitting\nChanged: no further change. Last retry: NOT passed to Step 5 (not declared in its manifest): dropout 0.4 -> 0.5; no setting Step 5 reads changed; Step 5 re-runs with the same settings\nNext: proceeding to Step 6 with this Step 5 model (best effort); confidence REDUCED',
++    ]},
++    '0_skip': {'steps': [5, 6], 's5': [
++        '[WATCHER][DEGRADED] run run_r18_s109k\nStep 5: Anti-Overfit Training\nWhy:\n- model neural_net critical 3 times in a row: skipped\n- Step 5 itself finished (exit 0) run id s5-r18-1; the WATCHER training health check graded model neural_net (source compare_pointer_winner_report, grading rules fixed): critical, action SKIP_MODEL\n- best held-out round 1 of 17 captured (best_val_round); early-stop ratio 0.12\n- health check: WATCHER: Early stop ratio 0.12 (best best_val_round=1 of 17 rounds, base 1) — severe overfitting\nChanged: model neural_net benched (skip registry)\nNext: proceeding to Step 6 without this model; confidence REDUCED',
++    ]},
++}
++
++GOLDEN_SEQ = {
++    "1_crit_crit": (1, lambda: [crit("s5-r18-1"), crit("s5-r18-2")]),
++    "1_crit_ok": (1, lambda: [crit("s5-r18-1"), healthy("s5-r18-2")]),
++    "2_crit_x3": (2, lambda: [crit("s5-r18-1"), crit("s5-r18-2"), crit("s5-r18-3")]),
++    "0_skip": (0, lambda: [dict(crit("s5-r18-1"), action="SKIP_MODEL", consecutive_critical=3)]),
++}
++
++# The exact Step 5 text under 0 (CRITICAL / RETRY), after the s109m edit.
++EXPECTED_ZERO_TEXT = (
++    "[WATCHER][DEGRADED] run run_r18_s109k\n"
++    "Step 5: Anti-Overfit Training\n"
++    "Why:\n"
++    "- no retry: max_training_retries is 0 in watcher_policies.json (owner ruling 2026-12-05, row R1-8: "
++    "a retry re-runs Step 5 with the same settings)\n"
++    "- Step 5 itself finished (exit 0) run id s5-r18-1; the WATCHER training health check graded model "
++    "neural_net (source compare_pointer_winner_report, grading rules fixed): critical, action RETRY "
++    "(WATCHER retries are off)\n"
++    "- best held-out round 1 of 17 captured (best_val_round); early-stop ratio 0.12\n"
++    "- health check: WATCHER: Early stop ratio 0.12 (best best_val_round=1 of 17 rounds, base 1) "
++    "— severe overfitting\n"
++    "Changed: nothing (retries are off)\n"
++    "Next: proceeding to Step 6 with this Step 5 model (best effort); confidence REDUCED"
++)
++
++
++def check_zero_text(Wm, tmp_path, monkeypatch, pol_text):
++    """Under 0 the one Step 5 text is exactly EXPECTED_ZERO_TEXT (none of the three old wrong parts)."""
++    r = drive(Wm, tmp_path, monkeypatch, pol_text, [crit("s5-r18-1")])
++    s5 = step5_texts(r.texts)
++    assert len(s5) == 1, r.texts
++    t = s5[0]
++    assert "all 0 health retries used" not in t and "the check still fails" not in t, t
++    assert "no further change" not in t and "Last retry" not in t, t
++    assert t == EXPECTED_ZERO_TEXT, t
++    return r
++
++
++def check_golden(Wm, tmp_path, monkeypatch, pol_by_count):
++    """Under 1 and 2 (and the skip text under 0) the Step 5 texts equal the pre-edit golden copy."""
++    for key, (n, seq) in GOLDEN_SEQ.items():
++        r = drive(Wm, tmp_path / key, monkeypatch, pol_by_count[n], seq())
++        got = {"steps": r.steps, "s5": step5_texts(r.texts)}
++        assert got == GOLDEN_BEFORE[key], (key, got)
++
++
++def _pols(pol0):
++    return {0: pol0, 1: policy_text(1), 2: policy_text(2)}
++
++
++def test_zero_text_exact(tmp_path, monkeypatch):
++    check_zero_text(W, tmp_path, monkeypatch, policy_text())
++
++
++@pytest.mark.parametrize("key", list(GOLDEN_SEQ))
++def test_text_unchanged_against_golden(tmp_path, monkeypatch, key):
++    n, seq = GOLDEN_SEQ[key]
++    r = drive(W, tmp_path, monkeypatch, _pols(policy_text())[n], seq())
++    assert {"steps": r.steps, "s5": step5_texts(r.texts)} == GOLDEN_BEFORE[key]
++
++
++def test_golden_is_the_pre_edit_text():
++    """Guard: the golden copy still holds the old text under 1 and 2 (it was not regenerated after the edit)."""
++    assert "- all 1 health retries used; the check still fails" in GOLDEN_BEFORE["1_crit_crit"]["s5"][1]
++    assert "- all 2 health retries used; the check still fails" in GOLDEN_BEFORE["2_crit_x3"]["s5"][2]
++    assert "Changed: no further change. Last retry: " in GOLDEN_BEFORE["2_crit_x3"]["s5"][2]
++    assert not any("retries are off" in t for v in GOLDEN_BEFORE.values() for t in v["s5"])
++
++
++# ════════════════════════════════════════════════════════════════════════════
+ # mutants
+ # ════════════════════════════════════════════════════════════════════════════
+ 
+@@ -276,10 +374,10 @@
+     ("M6_exhausted_no_text", _WA,
+      '                            notify_telegram(safe_text(lambda: build_step_message(\n'
+      '                                "DEGRADED", 5,\n'
+-     '                                [f"all {_max_retries}',
++     '                                (["no retry:',
+      '                            (lambda *a: None)(safe_text(lambda: build_step_message(\n'
+      '                                "DEGRADED", 5,\n'
+-     '                                [f"all {_max_retries}', ("zero",)),
++     '                                (["no retry:', ("zero",)),
+     ("M7_exhausted_stops_run", _WA,
+      '"[WATCHER][HEALTH] Max training retries (%d) exhausted -- proceeding to Step 6",\n'
+      '                                _max_retries\n'
+@@ -298,8 +396,27 @@
+      "                                \"DEGRADED\", 5, self._health_why(_health, results),",
+      "                            (lambda *a: None)(safe_text(lambda: build_step_message(\n"
+      "                                \"DEGRADED\", 5, self._health_why(_health, results),", ("one",)),
++    # s109m (DEGRADED wording under 0)
++    ("M11_zero_first_line_old", _WA, '"settings)"] if _retries_off else', '"settings)"] if False else',
++     ("zero_text",)),
++    ("M12_zero_changed_old", _WA, 'changed=("nothing (retries are off)" if _retries_off else',
++     'changed=("nothing (retries are off)" if False else', ("zero_text",)),
++    ("M13_zero_health_note_dropped", _WA, "self._health_why(_health, results, retries_off=_retries_off)",
++     "self._health_why(_health, results)", ("zero_text",)),
++    ("M14_zero_ruling_dropped", _WA, '"no retry: max_training_retries is 0 in watcher_policies.json (owner "\n'
++     '                                  "ruling 2026-12-05, row R1-8: a retry re-runs Step 5 with the same "\n'
++     '                                  "settings)"]',
++     '"no retry: max_training_retries is 0 in watcher_policies.json"]', ("zero_text",)),
++    ("M15_off_always", _WA, "_retries_off = _max_retries == 0", "_retries_off = True", ("golden",)),
++    ("M16_off_below_max", _WA, "_retries_off = _max_retries == 0", "_retries_off = _max_retries <= 1",
++     ("golden",)),
++    ("M17_health_note_always", _WA, "if retries_off and h.get('action') == \"RETRY\" else \"\"",
++     "if h.get('action') == \"RETRY\" else \"\"", ("golden",)),
++    ("M18_health_note_any_action", _WA, "if retries_off and h.get('action') == \"RETRY\" else \"\"",
++     "if retries_off or h.get('action') == \"SKIP_MODEL\" else \"\"", ("golden",)),
+ ]
+-_CHECKS = {"shipped": None, "zero": check_zero, "one": check_one_retry}
++_CHECKS = {"shipped": None, "zero": check_zero, "one": check_one_retry,
++           "zero_text": check_zero_text, "golden": check_golden}
+ 
+ _MOD_N = [0]
+ 
+@@ -340,6 +457,8 @@
+     check_shipped(policy_text())
+     check_zero(Wm, tmp_path / "z", monkeypatch, policy_text())
+     check_one_retry(Wm, tmp_path / "o", monkeypatch, policy_text(1))
++    check_zero_text(Wm, tmp_path / "zt", monkeypatch, policy_text())
++    check_golden(Wm, tmp_path / "g", monkeypatch, _pols(policy_text()))
+ 
+ 
+ @pytest.mark.parametrize("name,tgt,old,new,must_fail", MUTANTS, ids=[m[0] for m in MUTANTS])
+@@ -360,6 +479,10 @@
+                     check_shipped(pol0)
+                 elif chk == "zero":
+                     check_zero(Wm, tmp_path / chk, mp, pol0)
++                elif chk == "zero_text":
++                    check_zero_text(Wm, tmp_path / chk, mp, pol0)
++                elif chk == "golden":
++                    check_golden(Wm, tmp_path / chk, mp, _pols(pol0))
+                 else:
+                     check_one_retry(Wm, tmp_path / chk, mp, pol1)
+             except (AssertionError, RuntimeError, KeyError):

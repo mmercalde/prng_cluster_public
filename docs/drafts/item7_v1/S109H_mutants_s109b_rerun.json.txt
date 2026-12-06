@@ -1,0 +1,185 @@
+[
+ {
+  "mutant": "(none)",
+  "rc": 0,
+  "killed": null,
+  "tail": [
+   "33 passed, 4 warnings in 1.61s"
+  ]
+ },
+ {
+  "mutant": "B21a_policy_legacy",
+  "file": "watcher_policies.json",
+  "rc": 1,
+  "killed": true,
+  "tail": [
+   "FAILED tests/test_watcher_fixes_r14_r15_r17_b21.py::test_b21_policy_keys_on",
+   "1 failed, 4 warnings in 1.33s"
+  ]
+ },
+ {
+  "mutant": "B21b_base_0",
+  "file": "watcher_policies.json",
+  "rc": 1,
+  "killed": true,
+  "tail": [
+   "FAILED tests/test_watcher_fixes_r14_r15_r17_b21.py::test_b21_policy_keys_on",
+   "1 failed, 4 warnings in 1.29s"
+  ]
+ },
+ {
+  "mutant": "CD06_winner_not_read",
+  "file": "training_health_check.py",
+  "rc": 1,
+  "killed": true,
+  "tail": [
+   "FAILED tests/test_watcher_fixes_r14_r15_r17_b21.py::test_b21_cd06_real_pointer_grades_winner_not_last_written",
+   "1 failed, 8 passed, 4 warnings in 1.15s"
+  ]
+ },
+ {
+  "mutant": "R15c_nn_rule_off",
+  "file": "agents/watcher_agent.py",
+  "rc": 1,
+  "killed": true,
+  "tail": [
+   "FAILED tests/test_watcher_fixes_r14_r15_r17_b21.py::test_r15c_tree_winner_retry_does_not_touch_nn_settings[catboost]",
+   "1 failed, 13 passed, 4 warnings in 1.39s"
+  ]
+ },
+ {
+  "mutant": "R17_use_llm_gate_off",
+  "file": "agents/watcher_agent.py",
+  "rc": 1,
+  "killed": true,
+  "tail": [
+   "FAILED tests/test_watcher_fixes_r14_r15_r17_b21.py::test_r17_retry_llm_gated_on_use_llm[False-0]",
+   "1 failed, 19 passed, 4 warnings in 1.55s"
+  ]
+ },
+ {
+  "mutant": "R14_no_run_prefix",
+  "file": "agents/watcher_agent.py",
+  "rc": 1,
+  "killed": true,
+  "tail": [
+   "FAILED tests/test_watcher_fixes_r14_r15_r17_b21.py::test_r14_every_text_named_and_capped",
+   "1 failed, 29 passed, 4 warnings in 1.67s"
+  ]
+ },
+ {
+  "mutant": "R14_no_truncation",
+  "file": "agents/watcher_agent.py",
+  "rc": 1,
+  "killed": true,
+  "tail": [
+   "FAILED tests/test_watcher_fixes_r14_r15_r17_b21.py::test_r14_every_text_named_and_capped",
+   "1 failed, 29 passed, 4 warnings in 1.76s"
+  ]
+ },
+ {
+  "mutant": "R14_run_step_drops_reason",
+  "file": "agents/watcher_agent.py",
+  "rc": 1,
+  "killed": true,
+  "tail": [
+   "ERROR    WatcherAgent:watcher_agent.py:2789 Step 2 reason: ERROR: Step 2 collection incomplete; optimal_scorer_config.json NOT written.",
+   "FAILED tests/test_watcher_fixes_r14_r15_r17_b21.py::test_r14_run_step_failure_keeps_step_reason[step2]",
+   "1 failed, 22 passed, 4 warnings in 1.57s"
+  ]
+ },
+ {
+  "mutant": "R14_escalation_ignores_reason",
+  "file": "agents/watcher_agent.py",
+  "rc": 1,
+  "killed": true,
+  "tail": [
+   "ERROR    WatcherAgent:watcher_agent.py:1908    Reason: Step 2 (Scorer Meta-Optimizer) reported success=False: return_code=4 \u2014 explicit step failure overrides output-file evaluation",
+   "FAILED tests/test_watcher_fixes_r14_r15_r17_b21.py::test_r14_step2_fail_text",
+   "1 failed, 25 passed, 4 warnings in 1.85s"
+  ]
+ },
+ {
+  "mutant": "R14_no_pass_text",
+  "file": "agents/watcher_agent.py",
+  "rc": 1,
+  "killed": true,
+  "tail": [
+   "FAILED tests/test_watcher_fixes_r14_r15_r17_b21.py::test_r14_step_pass_text",
+   "1 failed, 24 passed, 4 warnings in 1.61s"
+  ]
+ },
+ {
+  "mutant": "R14_no_step5_pass_text",
+  "file": "agents/watcher_agent.py",
+  "rc": 1,
+  "killed": true,
+  "tail": [
+   "FAILED tests/test_watcher_fixes_r14_r15_r17_b21.py::test_r14_step5_pass_text",
+   "1 failed, 28 passed, 4 warnings in 1.63s"
+  ]
+ },
+ {
+  "mutant": "R14_step5_double_text",
+  "file": "agents/watcher_agent.py",
+  "rc": 1,
+  "killed": true,
+  "tail": [
+   "ERROR    WatcherAgent:watcher_agent.py:3736 [WATCHER][HEALTH] Max training retries (2) exhausted -- proceeding to Step 6",
+   "FAILED tests/test_watcher_fixes_r14_r15_r17_b21.py::test_r14_step5_retry_and_exhausted_texts",
+   "1 failed, 27 passed, 4 warnings in 1.55s"
+  ]
+ },
+ {
+  "mutant": "R14_change_summary_claims_reach",
+  "file": "agents/watcher_agent.py",
+  "rc": 1,
+  "killed": true,
+  "tail": [
+   "FAILED tests/test_watcher_fixes_r14_r15_r17_b21.py::test_r14_change_summary_single_model_mode",
+   "1 failed, 17 passed, 4 warnings in 1.16s"
+  ]
+ },
+ {
+  "mutant": "R14_compare_models_ignored",
+  "file": "agents/watcher_agent.py",
+  "rc": 1,
+  "killed": true,
+  "tail": [
+   "E        +  where \"passed to Step 5: model_type (unset) -> 'catboost'; NOT passed to Step 5 (not declared in its manifest): dropout (unset) -> 0.4, use_leaky_relu (unset) -> True\" = <agents.watcher_agent.WatcherAgent object at 0x7ed45642b9d0>._last_retry_changed",
+   "FAILED tests/test_watcher_fixes_r14_r15_r17_b21.py::test_r15c_nn_winner_retry_changes_nn_settings",
+   "1 failed, 18 passed, 4 warnings in 1.52s"
+  ]
+ },
+ {
+  "mutant": "R14_build_not_guarded",
+  "file": "agents/watcher_agent.py",
+  "rc": 1,
+  "killed": true,
+  "tail": [
+   "FAILED tests/test_watcher_fixes_r14_r15_r17_b21.py::test_r14_text_build_failure_never_stops_watcher",
+   "1 failed, 32 passed, 4 warnings in 1.75s"
+  ]
+ },
+ {
+  "mutant": "R14_reasoning_attr_required",
+  "file": "agents/watcher_agent.py",
+  "rc": 1,
+  "killed": true,
+  "tail": [
+   "FAILED tests/test_watcher_fixes_r14_r15_r17_b21.py::test_r14_text_build_failure_never_stops_watcher",
+   "1 failed, 32 passed, 4 warnings in 1.52s"
+  ]
+ },
+ {
+  "mutant": "R14_retry_text_old",
+  "file": "agents/watcher_agent.py",
+  "rc": 1,
+  "killed": true,
+  "tail": [
+   "ERROR    WatcherAgent:watcher_agent.py:3736 [WATCHER][HEALTH] Max training retries (2) exhausted -- proceeding to Step 6",
+   "FAILED tests/test_watcher_fixes_r14_r15_r17_b21.py::test_r14_step5_retry_and_exhausted_texts",
+   "1 failed, 27 passed, 4 warnings in 1.70s"
+  ]
+ }
+]

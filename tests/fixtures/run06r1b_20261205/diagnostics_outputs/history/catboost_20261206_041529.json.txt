@@ -1,0 +1,355 @@
+{
+  "diagnostics": {
+    "status": "complete",
+    "training_summary": {
+      "rounds_captured": 200,
+      "final_train_loss": 6.395162595152614e-06,
+      "final_val_loss": 6.9940288823791606e-06,
+      "best_val_loss": 6.9940288823791606e-06,
+      "best_val_round": 130,
+      "overfit_gap": 5.988662872265463e-07,
+      "best_val_round_number": 130,
+      "used_round_number": 130,
+      "used_rounds": 131,
+      "rounds_run": 200,
+      "round_stride": 1,
+      "curve_source": "get_evals_result_rmse_squared",
+      "loss_metric": "mse"
+    },
+    "diagnosis": {
+      "severity": "ok",
+      "issues": [],
+      "suggested_fixes": [],
+      "confidence": 0.8
+    },
+    "model_specific": {
+      "early_stopping_triggered": true,
+      "best_iteration": 130,
+      "feature_importance": {
+        "top_10": [
+          {
+            "feature": "residue_125_coherence",
+            "importance": 5.851925251236238,
+            "column_class": "local"
+          },
+          {
+            "feature": "residue_125_kl_divergence",
+            "importance": 4.3622765261240435,
+            "column_class": "local"
+          },
+          {
+            "feature": "exact_matches",
+            "importance": 3.56049367279331,
+            "column_class": "local"
+          },
+          {
+            "feature": "batt_cs_zero_crossings",
+            "importance": 3.4569654132839247,
+            "column_class": "local"
+          },
+          {
+            "feature": "batt_ac_sig_lag_count",
+            "importance": 3.2059333852885454,
+            "column_class": "local"
+          },
+          {
+            "feature": "batt_ac_lag_08",
+            "importance": 3.181522618807747,
+            "column_class": "local"
+          },
+          {
+            "feature": "residual_max_abs",
+            "importance": 2.98274480709621,
+            "column_class": "local"
+          },
+          {
+            "feature": "residue_1000_coherence",
+            "importance": 2.8244052118128207,
+            "column_class": "local"
+          },
+          {
+            "feature": "batt_ac_lag_05",
+            "importance": 2.7530116803034126,
+            "column_class": "local"
+          },
+          {
+            "feature": "batt_ac_lag_09",
+            "importance": 2.610483816971746,
+            "column_class": "local"
+          }
+        ],
+        "concentration_ratio": 0.05851925251230384,
+        "importance_kind": "prediction_values_change",
+        "zero_importance_columns": 37
+      }
+    },
+    "round_data_truncated": true,
+    "round_data_sample": [
+      {
+        "round": 190,
+        "train_loss": 6.116956895553557e-06,
+        "val_loss": 7.007977930438634e-06
+      },
+      {
+        "round": 191,
+        "train_loss": 6.114319722502516e-06,
+        "val_loss": 7.008135749687707e-06
+      },
+      {
+        "round": 192,
+        "train_loss": 6.1082132311791005e-06,
+        "val_loss": 7.007383036921921e-06
+      },
+      {
+        "round": 193,
+        "train_loss": 6.104101621475954e-06,
+        "val_loss": 7.006696475937184e-06
+      },
+      {
+        "round": 194,
+        "train_loss": 6.0998691098564286e-06,
+        "val_loss": 7.007597085184885e-06
+      },
+      {
+        "round": 195,
+        "train_loss": 6.0952856993155365e-06,
+        "val_loss": 7.007718048441659e-06
+      },
+      {
+        "round": 196,
+        "train_loss": 6.0884622974098345e-06,
+        "val_loss": 7.008014786430932e-06
+      },
+      {
+        "round": 197,
+        "train_loss": 6.083409919669856e-06,
+        "val_loss": 7.009187563006374e-06
+      },
+      {
+        "round": 198,
+        "train_loss": 6.079625595232535e-06,
+        "val_loss": 7.00949280622464e-06
+      },
+      {
+        "round": 199,
+        "train_loss": 6.0740178243141875e-06,
+        "val_loss": 7.008713160233714e-06
+      }
+    ],
+    "diagnostics_level": "full",
+    "diagnostics_run_id": "s5-20261206T040343Z-1807ef7d",
+    "diagnostics_run_started_at": "2026-12-06T04:03:43.431556+00:00",
+    "diagnostics_settings": {
+      "diagnostics_level": "full",
+      "unused_gradient_epsilon": 1e-08,
+      "feature_manifest": "models/feature_manifest.json",
+      "feature_manifest_sha256": "b2fabc87eb629ab654a73fd8f713fd2b2eb9827bf3f425b6e16b4139d6b0860f"
+    },
+    "round_index_base": 0,
+    "feature_names_source": "sidecar",
+    "column_classes": {
+      "rows": 7888,
+      "columns": 89,
+      "counts": {
+        "constant": 23,
+        "run": 14,
+        "trial": 0,
+        "local": 52
+      },
+      "non_local": 37,
+      "trial_class": "unavailable",
+      "computed_from": "training_matrix",
+      "run_level_names_source": {
+        "path": "models/feature_manifest.json",
+        "alias": "run_context",
+        "sha256": "b2fabc87eb629ab654a73fd8f713fd2b2eb9827bf3f425b6e16b4139d6b0860f",
+        "reader": "models.feature_manifest",
+        "status": "ok",
+        "format": "tfm_feature_manifest/1",
+        "groups": [
+          "global"
+        ],
+        "count": 14
+      },
+      "run_level_names_absent_from_data": [],
+      "trial_class_reason": "no trial id: the Step 5 rows (survivors_with_scores.json top-level keys seed, score, metadata, features, holdout_*) and the feature manifest carry none",
+      "by_feature": {
+        "actual_mean": "constant",
+        "actual_std": "constant",
+        "batt_ac_decay_rate": "local",
+        "batt_ac_lag_01": "local",
+        "batt_ac_lag_02": "local",
+        "batt_ac_lag_03": "local",
+        "batt_ac_lag_04": "local",
+        "batt_ac_lag_05": "local",
+        "batt_ac_lag_06": "local",
+        "batt_ac_lag_07": "local",
+        "batt_ac_lag_08": "local",
+        "batt_ac_lag_09": "local",
+        "batt_ac_lag_10": "local",
+        "batt_ac_sig_lag_count": "local",
+        "batt_bf_hamming_mean": "local",
+        "batt_bf_hamming_std": "local",
+        "batt_bf_popcount_bias": "local",
+        "batt_cs_max_excursion": "local",
+        "batt_cs_mean_excursion": "local",
+        "batt_cs_zero_crossings": "local",
+        "batt_fft_diff_conc": "local",
+        "batt_fft_diff_peak": "local",
+        "batt_fft_peak_mag": "local",
+        "batt_fft_secondary_peak": "local",
+        "batt_fft_spectral_conc": "local",
+        "best_offset": "constant",
+        "bidirectional_count": "constant",
+        "bidirectional_selectivity": "constant",
+        "exact_matches": "local",
+        "expected_digit_match_count": "local",
+        "forward_count": "constant",
+        "forward_only_count": "constant",
+        "global_frequency_bias_ratio": "run",
+        "global_high_variance_count": "run",
+        "global_marker_390_variance": "run",
+        "global_marker_575_variance": "run",
+        "global_marker_804_variance": "run",
+        "global_power_of_two_bias": "run",
+        "global_regime_age": "run",
+        "global_regime_change_detected": "run",
+        "global_reseed_probability": "run",
+        "global_residue_1000_entropy": "run",
+        "global_residue_125_entropy": "run",
+        "global_residue_8_entropy": "run",
+        "global_suspicious_gap_percentage": "run",
+        "global_temporal_stability": "run",
+        "hundreds_digit_agreement": "local",
+        "intersection_count": "constant",
+        "intersection_ratio": "constant",
+        "intersection_weight": "constant",
+        "lane_agreement_125": "local",
+        "lane_agreement_8": "local",
+        "lane_consistency": "local",
+        "ones_digit_agreement": "local",
+        "pred_max": "local",
+        "pred_mean": "local",
+        "pred_min": "local",
+        "pred_std": "local",
+        "residual_abs_mean": "local",
+        "residual_max_abs": "local",
+        "residual_mean": "local",
+        "residual_std": "local",
+        "residue_1000_coherence": "local",
+        "residue_1000_kl_divergence": "local",
+        "residue_1000_match_rate": "local",
+        "residue_125_coherence": "local",
+        "residue_125_kl_divergence": "local",
+        "residue_125_match_rate": "local",
+        "residue_8_coherence": "local",
+        "residue_8_kl_divergence": "local",
+        "residue_8_match_rate": "local",
+        "reverse_count": "constant",
+        "reverse_only_count": "constant",
+        "skip_entropy": "constant",
+        "skip_max": "constant",
+        "skip_mean": "constant",
+        "skip_min": "constant",
+        "skip_range": "constant",
+        "skip_std": "constant",
+        "survivor_overlap_ratio": "constant",
+        "survivor_velocity": "constant",
+        "temporal_stability_max": "local",
+        "temporal_stability_mean": "local",
+        "temporal_stability_min": "constant",
+        "temporal_stability_std": "local",
+        "temporal_stability_trend": "local",
+        "tens_digit_agreement": "local",
+        "total_predictions": "constant",
+        "velocity_acceleration": "constant"
+      }
+    },
+    "feature_count": 89,
+    "attribution_kind": "prediction_values_change",
+    "attribution_share_by_class": {
+      "constant": 0.0,
+      "run": 0.0,
+      "trial": 0.0,
+      "local": 0.9999999999999999,
+      "unclassified": 0.0,
+      "total": 99.99999999999999
+    },
+    "unused_features": {
+      "rule": "importance == 0",
+      "attribution_kind": "prediction_values_change",
+      "columns": 89,
+      "unused": 37,
+      "pct": 41.57303370786517,
+      "pct_excluding_constant": 0.0,
+      "columns_excluding_constant": 52,
+      "by_class": {
+        "constant": {
+          "columns": 23,
+          "unused": 23,
+          "pct": 100.0
+        },
+        "local": {
+          "columns": 52,
+          "unused": 0,
+          "pct": 0.0
+        },
+        "run": {
+          "columns": 14,
+          "unused": 14,
+          "pct": 100.0
+        }
+      },
+      "unused_names": [
+        "actual_mean",
+        "actual_std",
+        "best_offset",
+        "bidirectional_count",
+        "bidirectional_selectivity",
+        "forward_count",
+        "forward_only_count",
+        "global_frequency_bias_ratio",
+        "global_high_variance_count",
+        "global_marker_390_variance",
+        "global_marker_575_variance",
+        "global_marker_804_variance",
+        "global_power_of_two_bias",
+        "global_regime_age",
+        "global_regime_change_detected",
+        "global_reseed_probability",
+        "global_residue_1000_entropy",
+        "global_residue_125_entropy",
+        "global_residue_8_entropy",
+        "global_suspicious_gap_percentage",
+        "global_temporal_stability",
+        "intersection_count",
+        "intersection_ratio",
+        "intersection_weight",
+        "reverse_count",
+        "reverse_only_count",
+        "skip_entropy",
+        "skip_max",
+        "skip_mean",
+        "skip_min",
+        "skip_range",
+        "skip_std",
+        "survivor_overlap_ratio",
+        "survivor_velocity",
+        "temporal_stability_min",
+        "total_predictions",
+        "velocity_acceleration"
+      ]
+    },
+    "unused_feature_pct": 41.57303370786517,
+    "model_type": "catboost",
+    "generated_at": "2026-12-05T20:15:28.786332",
+    "schema_version": "1.1.0",
+    "binding_model_id": "cmp-catboost"
+  },
+  "watcher_severity": "critical",
+  "watcher_issues": [
+    "WATCHER: Early stop ratio 0.00 (peaked at round 0/200) \u2014 severe overfitting"
+  ],
+  "archived_at": "2026-12-06T04:15:29.638614+00:00",
+  "health_check_version": "1.0.0"
+}

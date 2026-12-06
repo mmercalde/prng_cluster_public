@@ -505,6 +505,185 @@ print(f"  [{_tag}] dispatch nodes: {[n['hostname'] for n in cfg['nodes']]}; left
 DISPATCH_EOF
 fi
 
+# [s109f Q3] off: use-time re-check of the /dev/shm/prng/step3 copies the off jobs read
+# (generate_step3_scoring_jobs.py: --train-history/--holdout-history at /dev/shm/prng/step3/),
+# after the preload's and Phase 2's ssh/scp sessions have closed (the Step 2 run-1 failure:
+# logind removed the copies when the copying session closed). The four files preload_ramdisk
+# took above are re-read by sha256 on every verified node; a node whose copies are missing or
+# differ is named in a WARNING and moved to the down list, which every off dispatch branch
+# below and the Phase 4 pull already obey (ramdisk_use_recheck, defined below). localhost refused or no node
+# left: exit 3, before dispatch. On is not re-checked here: its jobs read the on-only history
+# dir and the chunks, which the worker checks by hash on every node (comment above the
+# allow-list).
+# >>> s109f ramdisk_use_recheck (identical in both step scripts)
+# ============================================================================
+# ramdisk_use_recheck - use-time re-check of the ramdisk copies (s109f, 2026-12-05)
+# The same block is inlined in run_scorer_meta_optimizer.sh and run_step3_full_scoring.sh
+# (byte-identical between the markers; tests/test_step2_recheck_inputs_s109f.py R-SAME). It is
+# inlined, not a sourced file, so every harness that copies a step script still runs it.
+# ============================================================================
+# Call AFTER ramdisk_preload.sh and preload_ramdisk, as late as possible before jobs are
+# dispatched:
+#
+#     ramdisk_use_recheck <step label> file1 file2 ...      (the files preload_ramdisk took)
+#
+# Why: preload_ramdisk checks each node's copies by sha256 right after copying
+# (verify_ramdisk_files). In run 1 (2026-12-05) the Step 2 copies in /dev/shm/prng/step2 on
+# every CT were then deleted by logind when the copying ssh session closed, and 75 trials ran
+# against missing files (survivors_sha256 None; ~/run06r1_20261205/logs/
+# gate12_20261205_192947.log:1797-1932). Owner ruling 2026-12-05 21:56
+# (logs/e2e_session/OWNER_RULING_s109c_3q_20261205.txt, point 3): re-read the sha256 of the
+# copies just before dispatch.
+#
+# What it does: for each node in _RAMDISK_VERIFIED_NODES (localhost included), ONE probe
+# (ssh for a remote node, a local shell for localhost) re-reads .ready and the sha256 of every
+# copy in $RAMDISK_DIR and compares them with the source files here. A node is refused when the
+# probe gives no complete reply, .ready is gone, or any copy is missing or differs. A refused
+# node gets one WARNING naming the node and every bad file, and moves from
+# _RAMDISK_VERIFIED_NODES to _RAMDISK_DOWN_NODES: the same lists every existing consumer
+# already obeys (ramdisk_verified_only, ramdisk_dispatch_config, TFM_STEP23_VERIFIED_NODES for
+# scripts_coordinator.py and the collection / pull), so no job, push or pull goes to it.
+#
+# Returns 1 (callers stop before dispatch) when localhost is refused (localhost runs every
+# retried job; the same rule as preload_ramdisk) or when no node is left. Prints nothing about
+# file contents; only names and the first 12 hex of the digests.
+#
+# Limit (see report): this narrows the window, it does not close it. The probe is itself an
+# ssh session; if the node's user has no logind linger, closing it can remove the copies again.
+# The guard for that cause is the preflight linger check (preflight_check.py
+# check_login_linger, Steps 1-3, blocks on no / unreadable).
+# ============================================================================
+
+_RECHECK_TAG="[s109f ramdisk re-check]"
+
+# The probe run on the node: prints S109F_READY|S109F_NOREADY|S109F_NODIR, then per file
+# "S109F_SHA <sha256> <name>" or "S109F_MISSING <name>", then S109F_END.
+_ramdisk_recheck_probe() {
+    local dir="$1"; shift
+    local q n
+    q=$(printf '%q' "$dir")
+    printf 'cd %s 2>/dev/null || { echo S109F_NODIR; echo S109F_END; exit 0; }; ' "$q"
+    printf 'if [ -f .ready ]; then echo S109F_READY; else echo S109F_NOREADY; fi; '
+    for n in "$@"; do
+        q=$(printf '%q' "$n")
+        printf 'if [ -f %s ] && h=$(sha256sum -- %s 2>/dev/null); then echo "S109F_SHA ${h%%%% *} %s"; else echo "S109F_MISSING %s"; fi; ' \
+            "$q" "$q" "$q" "$q"
+    done
+    printf 'echo S109F_END'
+}
+
+# _ramdisk_recheck_node NODE DIR NAMES... ; uses the associative array _RC_WANT (name -> sha).
+# Prints the problems (one per line, empty = node OK). Exit status always 0.
+_ramdisk_recheck_node() {
+    local node="$1" dir="$2"; shift 2
+    local names=("$@") probe out rc=0 line n got ready=0 nodir=0 ended=0
+    local -A seen=()
+    probe=$(_ramdisk_recheck_probe "$dir" "${names[@]}")
+    if [ "$node" = "localhost" ]; then
+        out=$(bash -c "$probe" 2>/dev/null) || rc=$?
+    else
+        # same call shape as ramdisk_preload.sh verify_ramdisk_files (ssh NODE "CMD"), so every
+        # harness that models the preload's ssh also models this probe
+        out=$(ssh "$node" "$probe" 2>/dev/null) || rc=$?
+    fi
+    # parsed in bash, no pipes: under the callers' set -o pipefail an early-exiting reader
+    # (grep -q, awk exit) can fail a pipeline and turn a good reply into a refusal
+    while IFS= read -r line; do
+        case "$line" in
+            S109F_END)     ended=1 ;;
+            S109F_READY)   ready=1 ;;
+            S109F_NODIR)   nodir=1 ;;
+            "S109F_SHA "*) line=${line#S109F_SHA }; seen[${line#* }]=${line%% *} ;;
+        esac
+    done <<< "$out"
+    if [ "$rc" -ne 0 ] || [ "$ended" -ne 1 ]; then
+        echo "UNAVAILABLE: no complete reply from the node (exit $rc); copies not re-read"
+        return 0
+    fi
+    if [ "$nodir" -eq 1 ]; then
+        echo "$dir: directory missing (all copies gone)"
+        return 0
+    fi
+    [ "$ready" -eq 1 ] || echo "$dir/.ready: missing"
+    for n in "${names[@]}"; do
+        got="${seen[$n]:-}"
+        if [ -z "$got" ]; then
+            echo "$dir/$n: missing"
+        elif [ "$got" != "${_RC_WANT[$n]}" ]; then
+            echo "$dir/$n: sha256 ${got:0:12} != source ${_RC_WANT[$n]:0:12}"
+        fi
+    done
+    return 0
+}
+
+ramdisk_use_recheck() {
+    local label="$1"; shift
+    local files=("$@") names=() f n node problems kept="" refused=""
+    if [ ${#files[@]} -eq 0 ]; then
+        echo "[ERROR] $_RECHECK_TAG $label: no files given" >&2
+        return 1
+    fi
+    # Runs only behind the real ramdisk_preload.sh, which defines verify_ramdisk_files and whose
+    # preload_ramdisk calls it (a preload without it fails before this point). Test harnesses that
+    # replace the preload with a stub that copies nothing get a NOTE and no re-check; there is no
+    # copy for this check to re-read in that case.
+    if ! declare -F verify_ramdisk_files >/dev/null; then
+        echo "[NOTE] $_RECHECK_TAG $label: ramdisk_preload.sh loaded without verify_ramdisk_files (a test stub); use-time re-check skipped"
+        return 0
+    fi
+    if [ -z "${RAMDISK_DIR:-}" ]; then
+        echo "[ERROR] $_RECHECK_TAG $label: RAMDISK_DIR unset (source ramdisk_preload.sh first)" >&2
+        return 1
+    fi
+    declare -gA _RC_WANT=()
+    for f in "${files[@]}"; do
+        if [ ! -f "$f" ]; then
+            echo "[ERROR] $_RECHECK_TAG $label: source file $f not found here; nothing to compare with" >&2
+            return 1
+        fi
+        n=$(basename "$f")
+        names+=("$n")
+        _RC_WANT[$n]=$(sha256sum < "$f" | cut -c1-64)
+    done
+    echo "[INFO] $_RECHECK_TAG $label: re-reading the sha256 of ${#names[@]} copies in $RAMDISK_DIR on: ${_RAMDISK_VERIFIED_NODES:-<none>}"
+    for node in ${_RAMDISK_VERIFIED_NODES:-}; do
+        problems=$(_ramdisk_recheck_node "$node" "$RAMDISK_DIR" "${names[@]}")
+        if [ -z "$problems" ]; then
+            kept="$kept $node"
+            echo "  ✓ $_RECHECK_TAG $label: $node: ${#names[@]} copies match the source files"
+        else
+            refused="$refused $node"
+            echo "WARNING: $_RECHECK_TAG $label: ramdisk copies on $node failed the use-time re-check; no jobs go to $node: ${problems//$'\n'/; }"
+        fi
+    done
+    _RAMDISK_VERIFIED_NODES="${kept# }"
+    if [ -n "${refused// /}" ]; then
+        _RAMDISK_DOWN_NODES="${_RAMDISK_DOWN_NODES:-}$refused"
+    fi
+    export _RAMDISK_VERIFIED_NODES _RAMDISK_DOWN_NODES
+    if [[ " $refused " == *" localhost "* ]]; then
+        echo "[ERROR] $_RECHECK_TAG $label: localhost copies failed the re-check (localhost runs every retried job); stopping before dispatch" >&2
+        return 1
+    fi
+    if [ -z "${_RAMDISK_VERIFIED_NODES// /}" ]; then
+        echo "[ERROR] $_RECHECK_TAG $label: no node holds verified copies at dispatch time; stopping before dispatch" >&2
+        return 1
+    fi
+    echo "[INFO] $_RECHECK_TAG $label: dispatch nodes: $_RAMDISK_VERIFIED_NODES${refused:+ (refused:$refused)}"
+    return 0
+}
+# <<< s109f ramdisk_use_recheck
+if [[ "$STEP2_APPLY" != "on" ]]; then
+    if ! ramdisk_use_recheck "Step 3" \
+            bidirectional_survivors_binary.npz \
+            optimal_scorer_config.json \
+            train_history.json \
+            holdout_history.json; then
+        echo "ERROR: Step 3 ramdisk copies failed the use-time re-check; no jobs dispatched."
+        exit 3
+    fi
+fi
+
 # ============================================================================
 # Phase 3: Execute Distributed Jobs (UPDATED: uses scripts_coordinator.py)
 # ============================================================================

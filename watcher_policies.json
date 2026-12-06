@@ -117,6 +117,8 @@
   "training_diagnostics": {
     "enabled": true,
     "description": "Post-Step-5 training health check before proceeding to Step 6",
+    "grading_rules": "fixed",
+    "early_stop_round_base": 1,
     "severity_thresholds": {
       "ok": {
         "action": "PROCEED",
@@ -131,7 +133,7 @@
       "critical": {
         "action": "RETRY_OR_SKIP",
         "log_level": "error",
-        "max_retries": 2,
+        "max_retries": 0,
         "description": "Training fundamentally broken \u2014 retry with different config or skip model type"
       }
     },
@@ -188,7 +190,7 @@
         "can_disable": false
       },
       "info": {
-        "enabled": false,
+        "enabled": true,
         "description": "Pipeline completed cleanly -- optional",
         "can_disable": true
       }

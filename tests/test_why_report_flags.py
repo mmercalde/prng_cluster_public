@@ -357,7 +357,17 @@ def test_no_flags_identical_to_base(healths, W, W_base, tmp_path):
     base = drive(W_base, tmp_path / "base", healths)
     assert [s for s, _ in new["run_step"]] == [s for s, _ in base["run_step"]], credit("WIDENT")
     assert new["run_step"] == base["run_step"], credit("WIDENT")
-    assert new["telegram"] == base["telegram"] and new["stdout"] == base["stdout"], credit("WIDENT")
+    if "[R1-4]" in inspect.getsource(W.notify_telegram):
+        # [s109b 2026-12-05, owner 20:20 R1-4] WATCHER's Telegram texts are rewritten (run, step, the code's own
+        # reason, what changed, what happens next) and a text per passed step is added: the texts are compared
+        # by kind, in order, with the pass texts ([WATCHER][OK] / [WATCHER][NOTE]) left out
+        def _kinds(ts):
+            return [t.split("\n", 1)[0].split(" run ")[0] for t in ts
+                    if not t.startswith(("[WATCHER][OK]", "[WATCHER][NOTE]"))]
+        assert _kinds(new["telegram"]) == _kinds(base["telegram"]) and new["stdout"] == base["stdout"], \
+            credit("WIDENT")
+    else:
+        assert new["telegram"] == base["telegram"] and new["stdout"] == base["stdout"], credit("WIDENT")
     assert new["log"] == base["log"] and new["returned"] == base["returned"], credit("WIDENT")
     assert _no_why(new) == []
     # non-vacuity: steps 5 and 6 ran, and the retry arm passed modified params to Step 5
@@ -497,6 +507,45 @@ def _item6_a_patch_plus():
             if l.startswith("+") and not l.startswith("+++")]
 
 
+# [s109b 2026-12-05] run 1 fix list R1-4 / R1-5(c) / R1-7 (docs/drafts/item7_v1/READY_WATCHER_FIXES_R14_R15_R17_B21_20261205.md):
+# its own lines, read from its patch file (agents/watcher_agent.py against 1637ebe). Undone by reverse-applying
+# the patch's hunks, so the pins below compare the code as it was before it.
+S109B_PATCH = WORKTREE / "docs" / "drafts" / "item7_v1" / "S109B_WATCHER_FIXES_watcher_agent.patch"
+S109B_MARK = "[R1-4]"
+
+
+def _s109b_hunks():
+    hunks, cur = [], None
+    for l in (S109B_PATCH.read_text().splitlines() if S109B_PATCH.is_file() else []):
+        if l.startswith("@@"):
+            cur = ([], [])
+            hunks.append(cur)
+        elif cur is not None and l[:1] in (" ", "+", "-") and not l.startswith(("+++", "---")):
+            if l[:1] in (" ", "-"):
+                cur[0].append(l[1:])
+            if l[:1] in (" ", "+"):
+                cur[1].append(l[1:])
+    return hunks
+
+
+def _s109b_plus():
+    return [l for l in (S109B_PATCH.read_text().splitlines() if S109B_PATCH.is_file() else [])
+            if l.startswith("+") and not l.startswith("+++")]
+
+
+def _s109b_method(name):
+    """The WatcherAgent method `name` as it was before the s109b patch (its hunks reverse-applied)."""
+    import ast
+    text = (CODE_ROOT / "agents" / "watcher_agent.py").read_text().split("\n")
+    for old, new in reversed(_s109b_hunks()):
+        k = next(i for i in range(len(text) - len(new) + 1) if text[i:i + len(new)] == new)
+        text[k:k + len(new)] = old
+    body = "\n".join(text)
+    cls = next(n for n in ast.parse(body).body if isinstance(n, ast.ClassDef) and n.name == "WatcherAgent")
+    fn = next(n for n in cls.body if isinstance(n, ast.FunctionDef) and n.name == name)
+    return [l + "\n" for l in text[fn.lineno - 1:fn.end_lineno]]
+
+
 def _w3_patch_lines():
     """[W3 2026-11-27] (+lines, -lines) of agents/watcher_agent.py in docs/drafts/unit_w/W3_OWNER_LAND.patch."""
     p = WORKTREE / "docs" / "drafts" / "unit_w" / "W3_OWNER_LAND.patch"
@@ -572,6 +621,8 @@ def test_argv_builders_unchanged(W, W_base):
     for name in ("run_step", "_build_retry_params", "_get_max_training_retries"):
         new = inspect.getsource(getattr(W.WatcherAgent, name)).splitlines(keepends=True)
         base = inspect.getsource(getattr(W_base.WatcherAgent, name)).splitlines(keepends=True)
+        if any(S109B_MARK in l or "[R1-5(c)" in l or "[R1-7" in l for l in new):
+            new = _s109b_method(name)   # [s109b 2026-12-05] its lines undone; the other undos follow
         if name == "run_step" and any("[W3 2026-11-27]" in l for l in new):
             # [W3 2026-11-27, owner decisions 1-2] the W3 owner patch makes the Step 5 run id in run_step and
             # stamps it on every returned result; those lines are its own (+ lines out of new, - lines out of base),
@@ -632,9 +683,16 @@ def test_argv_builders_unchanged(W, W_base):
         for l in (WATCHER_V2_PLUS if wv2_on else []):
             assert l in rest, ("WATCHER V2 hand-down line not added as recorded", l)
             rest.remove(l)
+        s109b_n = 0   # [s109b 2026-12-05] its own '+' lines, when installed
+        if any(S109B_MARK in l for l in added):
+            for l in _s109b_plus():
+                if l in rest:
+                    rest.remove(l)
+                    s109b_n += 1
         assert len(rest) == 9, rest            # 7-line import block (with comment, blank line) + 2 calls
         w2_replaced = len([l for l in w3_minus if "+" + l[1:] in w2])   # W2 lines the W3 patch rewrites
         assert len(added) - len(s0_plus) - len(n1_plus) - len(a6_plus) - (len(WATCHER_V2_PLUS) if wv2_on else 0) \
+            - s109b_n \
             in ((9 + len(w2) - w2_replaced + len(w3_plus),) if w3_on
                 else (9, 9 + len(w2))), added
 

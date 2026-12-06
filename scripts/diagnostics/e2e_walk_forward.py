@@ -94,7 +94,8 @@ CAPS = HERE / "e2e_pipeline_caps.py"   # pipeline-switch capability check (ADDEN
 # Beta X-E2E-WF-VOTE R1 Q2). Each list is checked against the argv the driver actually builds
 # (own_options_check below), so it cannot drift from the construction.
 STEP3_DRIVER_SET = {"--run-copy", "--out-dir", "--chunk-size", "--workers", "--device", "--config", "--gpu-ids"}
-STEP5_DRIVER_SET = {"--survivors", "--lottery-data", "--model-type", "--output-dir", "--trials", "--k-folds"}
+STEP5_DRIVER_SET = {"--survivors", "--lottery-data", "--model-type", "--output-dir", "--trials", "--k-folds",
+                    "--holdout-history"}   # [R1-6] the label block Step 3 scored (L2)
 SHIM_SET = {"--split-seed", "--capture-dir", "--script", "--target-field"}
 RANKER_OBJECTIVES = ["xgb_rank_ndcg", "xgb_rank_pairwise", "lgbm_lambdarank", "catboost_yetirank"]
 MODULE5 = WT / "meta_prediction_optimizer_anti_overfit.py"
@@ -999,7 +1000,10 @@ def run_origin(R: Runner, a, decl, i, idx, draws, prev_rec):
 
             margs = ["--survivors", str(surv), "--lottery-data", lottery, "--model-type", fam,
                      "--output-dir", str(rd / "models" / "reinforcement"),
-                     "--trials", str(decl["learned"]["trials"]), "--k-folds", str(decl["learned"]["k_folds"])]
+                     "--trials", str(decl["learned"]["trials"]), "--k-folds", str(decl["learned"]["k_folds"]),
+                     # [R1-6] the sidecar's holdout_window comes from this file: the label block
+                     # Step 3 scored against (checked by L2 above), so it ends at draw b_i
+                     "--holdout-history", str(P["copy"] / "label_block_history.json")]
             own_options_check(margs, STEP5_DRIVER_SET, "Step 5 module argv")
             margs += decl["learned"]["step5_extra_args"]
             if fam == "neural_net":

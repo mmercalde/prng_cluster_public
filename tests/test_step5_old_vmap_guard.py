@@ -677,6 +677,8 @@ def run_mpo(code, case, tag):
     def prep(root, cwd):
         for name in case.get("fixtures", []):
             (cwd / name).write_text("[]")
+        if case.get("fixtures"):
+            (cwd / HOLDOUT_FIX).write_text("[0]")   # [R1-6]
         c = dict(case, cwd=str(cwd), inputs=[str(cwd / n) for n in case.get("fixtures", [])])
         (root / "case.json").write_text(json.dumps(c))
     p, root, before, log = _run_audited(
@@ -713,6 +715,10 @@ def watcher_argv():
 
 REFUSAL_SENTINELS = ("input_read", "study_create", "child_launch", "process_spawn", "device_init")
 FIX = ["survivors_with_scores.json", "train_history.json"]
+# [R1-6, 2026-12-05] Step 5 reads the holdout file (default holdout_history.json in cwd) to record the
+# holdout window and refuses without it. Written next to FIX, but kept off the spied input list: its
+# read is not the input_read this suite watches for, and the compare control must still reach child_launch.
+HOLDOUT_FIX = "holdout_history.json"
 
 
 def single_argv(*extra, family="neural_net"):
@@ -918,10 +924,15 @@ def _flat(x, pre=""):
     return {pre: x}
 
 
+_CMP_ROOT = {}   # [R1-6] tag -> run root (the new children's --holdout-history is checked against it)
+
+
 def _cmp_run(mpo_path, argv, tag):
     root = newdir(tag)
+    _CMP_ROOT[tag] = root
     for n in FIX:
         (root / n).write_text("[]")
+    (root / HOLDOUT_FIX).write_text("[0]")   # [R1-6]
     stub = root.parent / f"{tag}_stub.py"   # outside the run root so it is not an output
     stub.write_text(STUB)
     log = root.parent / f"{tag}_argv.jsonl"
@@ -932,7 +943,7 @@ def _cmp_run(mpo_path, argv, tag):
     files = {}
     stamps = sorted({m for f in root.rglob("*") for m in re.findall(r"\d{8}_\d{6}", str(f.relative_to(root)))})
     for f in sorted(root.rglob("*")):
-        if f.is_file() and f.name not in FIX:
+        if f.is_file() and f.name not in FIX and f.name != HOLDOUT_FIX:
             # archive dir stamps (S88_YYYYMMDD_HHMMSS) are run-dependent: renamed T0, T1, ... in time order
             rel = re.sub(r"\d{8}_\d{6}", lambda mm: f"<T{stamps.index(mm.group(0))}>", str(f.relative_to(root)))
             b = f.read_bytes()
@@ -970,13 +981,21 @@ def g_default_vs_base(code):
     rti_on = bool(an) and all(any(a[i:i + 2] == ["--record-training-input", "on"] for i in range(len(a)))
                               for a in an)
     an = [_no_rti(a) for a in an]
+    # [R1-6, 2026-12-05] the compare parent passes the holdout file to each child (each child writes its
+    # own sidecar); BASE_REV has no such flag. That pair alone is removed, and each new child must carry it.
+    hold_abs = os.path.abspath(str(_CMP_ROOT["cmp_new"] / HOLDOUT_FIX))
+    def _no_hold(a):
+        return [x for i, x in enumerate(a) if not (x == "--holdout-history" or
+                                                    (i > 0 and a[i - 1] == "--holdout-history"))]
+    hold_on = bool(an) and all(any(a[i:i + 2] == ["--holdout-history", hold_abs] for i in range(len(a))) for a in an)
+    an = [_no_hold(a) for a in an]
     det = {"rc_base": rb1, "rc_new": rn, "reason_on_stderr_new": reason_new, "children": len(an), "families": fams,
            "child_argv_equal": an == ab1 == ab2, "file_set_equal": set(fn) == set(fb1),
            "contents_equal_after_scrub": scrub(fn) == scrub(fb1), "run_dependent_fields_excluded": run_dep,
            "n_files": len(fn), "any_child_has_persistent_workers": any("--persistent-workers" in a for a in an),
-           "new_children_record_training_input_on": rti_on}
+           "new_children_record_training_input_on": rti_on, "new_children_holdout_history": hold_on}
     ok = (rb1 == rb2 == rn == 0 and not reason_new and len(an) == 4 and det["child_argv_equal"] and det["file_set_equal"]
-          and rti_on
+          and rti_on and hold_on
           and det["contents_equal_after_scrub"] and not det["any_child_has_persistent_workers"])
     return ok, det
 

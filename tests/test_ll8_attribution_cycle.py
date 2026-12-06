@@ -319,6 +319,7 @@ def planted_fixture(out):
                PYTHONDONTWRITEBYTECODE="1")
     p = subprocess.run([sys.executable, "-u", "-B", str(REPO / "meta_prediction_optimizer_anti_overfit.py"),
                         "--survivors", str(surv), "--lottery-data", str(fx / "train.json"), "--trials", "1",
+                        "--holdout-history", str(fx / "holdout.json"),   # [R1-6] the holdout Step 3 scored
                         "--k-folds", "2", "--model-type", "lightgbm", "--device", "cpu",
                         "--storage", f"sqlite:///{R}/optuna.db", "--study-name", "ll8_planted",
                         "--output-dir", str(R / "models/reinforcement")], cwd=R, env=env, capture_output=True, text=True)

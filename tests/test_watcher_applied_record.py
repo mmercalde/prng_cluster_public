@@ -106,6 +106,7 @@ def mk_agent(on=True, rec_dir=None, timeout=2.0):
                         pending_approval_file=os.path.join(root, "pa.json"), halt_file=os.path.join(root, "halt"))
     a = W.WatcherAgent(c)
     a.llm_lifecycle = a.llm_router = None
+    a.config.use_llm = True   # [s109b R1-7] the retry LLM runs only with use_llm on; here it is a stub (llm_offers)
     a._ensure_execution_set = lambda p=None: object()
     a._run_preflight_check = lambda s: (True, "N1")
     a._write_progress_atomic = lambda *x, **k: None

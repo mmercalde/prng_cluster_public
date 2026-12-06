@@ -1,0 +1,396 @@
+diff --git a/agents/watcher_agent.py b/agents/watcher_agent.py
+index 202a5c1..d63992c 100644
+--- a/agents/watcher_agent.py
++++ b/agents/watcher_agent.py
+@@ -49,6 +49,7 @@ import signal
+ import atexit
+ import errno
+ import fnmatch
++import re  # [R1-4] Telegram reason-line extraction
+ import logging
+ from datetime import datetime
+ from pathlib import Path
+@@ -145,6 +146,7 @@ def notify_telegram(message: str):
+         C. INFO     -- pipeline completed cleanly (optional)
+     """
+     try:
++        message = _tg_finish(message)  # [R1-4] every text names the run; capped under Telegram's limit
+         subprocess.Popen(
+             ["/usr/local/bin/cluster_notify.sh", message],
+             stdout=subprocess.DEVNULL,
+@@ -153,6 +155,94 @@ def notify_telegram(message: str):
+     except Exception:
+         pass  # best-effort, never block
+ 
++
++# [R1-4 2026-12-05] Telegram text that a reader can place (owner 20:20: "totally out of context").
++# Each message names the run, the step, the code's own reason, what changed and what WATCHER does next.
++TELEGRAM_MAX_CHARS = 4000          # Telegram refuses a text over 4096 characters; keep a margin
++TELEGRAM_REASON_LINES = 6          # at most this many of the step's own error lines
++TELEGRAM_REASON_LINE_CHARS = 600   # each one cut to this length
++TELEGRAM_TAIL_LINES = 200          # only the last lines of the step's output are searched
++_TG_LOG_PREFIX = re.compile(r'^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}[,.]?\d*\s+-\s+\S+\s+-\s+[A-Z]+\s+-\s+')
++_TG_REASON_MARK = re.compile(r'ERROR|REFUSED|MISMATCH|FATAL|CRITICAL|Traceback|Exception:|BLOCKED|ABORT')
++
++
++def safe_text(build) -> str:
++    """[R1-4] Build a Telegram text; a builder that raises gives a short fallback, never stops WATCHER."""
++    try:
++        return build()
++    except Exception as e:
++        logging.getLogger("WatcherAgent").warning("[WATCHER][TELEGRAM] message could not be built: %r", e)
++        return _tg_finish(f"[WATCHER] a notification text could not be built ({type(e).__name__}: {e}); "
++                          "see the WATCHER log")
++
++
++def watcher_run_name() -> str:
++    """The run's name: the basename of the directory WATCHER runs in (the run tree)."""
++    return os.path.basename(os.path.abspath(os.getcwd())) or os.getcwd()
++
++
++def _tg_finish(message: str) -> str:
++    """Prefix the run name when the text does not carry it, and cap the length."""
++    message = str(message)
++    tag = f"run {watcher_run_name()}"
++    if tag not in message:
++        message = f"[{tag}] " + message
++    if len(message) > TELEGRAM_MAX_CHARS:
++        cut = "\n...[truncated; full text in the WATCHER log]"
++        message = message[:TELEGRAM_MAX_CHARS - len(cut)] + cut
++    return message
++
++
++def step_reason_lines(output: str, limit: int = TELEGRAM_REASON_LINES) -> List[str]:
++    """The step's own error lines from the tail (last TELEGRAM_TAIL_LINES) of its combined stdout/stderr.
++
++    Lines carrying an error marker (ERROR, REFUSED, MISMATCH, ...), last `limit` kept, logging prefix
++    removed, duplicates dropped (a logged line is often also printed). No marked line: the last
++    three non-empty lines. Each line is cut to TELEGRAM_REASON_LINE_CHARS.
++    """
++    lines = [l.rstrip() for l in (output or '').splitlines() if l.strip()][-TELEGRAM_TAIL_LINES:]
++    picked: List[str] = []
++    for l in lines:
++        if _TG_REASON_MARK.search(l):
++            t = _TG_LOG_PREFIX.sub('', l.strip())
++            if t in picked:
++                picked.remove(t)
++            picked.append(t)
++    if not picked:
++        picked = [_TG_LOG_PREFIX.sub('', l.strip()) for l in lines[-3:]]
++    out = []
++    for t in picked[-limit:]:
++        out.append(t if len(t) <= TELEGRAM_REASON_LINE_CHARS else t[:TELEGRAM_REASON_LINE_CHARS] + '...')
++    return out
++
++
++def build_step_message(kind: str, step: int, why, changed: str, next_action: str,
++                       extra: Optional[List[str]] = None) -> str:
++    """One WATCHER Telegram text: run, step and step name, the reason, what changed, what happens next."""
++    why_lines = [why] if isinstance(why, str) else [str(w) for w in (why or [])]
++    parts = [f"[WATCHER][{kind}] run {watcher_run_name()}",
++             f"Step {step}: {STEP_NAMES.get(step, 'Unknown')}"]
++    parts += list(extra or [])
++    if why_lines:
++        parts.append("Why:" if len(why_lines) > 1 else f"Why: {why_lines[0]}")
++        if len(why_lines) > 1:
++            parts += [f"- {w}" for w in why_lines]
++    parts.append(f"Changed: {changed}")
++    parts.append(f"Next: {next_action}")
++    return _tg_finish("\n".join(parts))
++
++
++def info_texts_enabled(policies_path: str = "watcher_policies.json") -> bool:
++    """[R1-4 s109h 2026-12-05] The per-step 'passed' texts follow notifications.classes.info.enabled
++    (owner ruling 22:15, q2). Read from the run's watcher_policies.json (working directory, as
++    _notify_complete and _get_max_training_retries read it) each time; off when absent or unreadable."""
++    try:
++        with open(policies_path) as f:
++            info = json.load(f).get("notifications", {}).get("classes", {}).get("info", {})
++        return info.get("enabled", False) is True  # S109H_INFO_SWITCH
++    except Exception:
++        return False
++
+ from agents.safety import KillSwitch, check_safety, create_halt, clear_halt
+ from agents.pipeline import get_step_info
+ from agents.doctrine import validate_decision_against_doctrine
+@@ -1829,13 +1919,22 @@ class WatcherAgent:
+         self._notify_escalation(step, decision, context)
+ 
+         # Session 77: Telegram Class A -- CRITICAL
+-        notify_telegram(
+-            "[WATCHER][CRITICAL][ACTION REQUIRED]\n"
+-            f"Step {step}: {STEP_NAMES.get(step, 'Unknown')}\n"
+-            f"Reason: {decision.reasoning[:200]}\n"
+-            f"Confidence: {decision.confidence:.2f}\n"
+-            "Pipeline HALTED -- human review required"
+-        )
++        # [R1-4] the step's own reason lines (e.g. 'STEP2 SURVIVORS HASH MISMATCH: ...',
++        # 'STEP 6 REFUSED: ...'), then WATCHER's own verdict, what changed and what happens next.
++        _res = getattr(context, 'results', None)
++        _res = _res if isinstance(_res, dict) else {}
++        _why = [f"Step's own words: {l}" for l in (_res.get('reason_lines') or [])]
++        _why.append(f"WATCHER: {decision.reasoning[:300]}")
++        _extra = []
++        if 'return_code' in _res:
++            _extra.append(f"Exit code: {_res.get('return_code')}")
++        notify_telegram(safe_text(lambda: build_step_message(
++            "CRITICAL][ACTION REQUIRED", step, _why,
++            changed=("no setting changed by WATCHER on a halt; retries used for this step: "
++                     f"{self.retry_counts.get(step, 0)}"),
++            next_action=("pipeline HALTED (halt file written). Human review required; to resume after "
++                         f"review: watcher_agent.py --clear-halt --run-pipeline --start-step {step}"),
++            extra=_extra)))
+ 
+         return False
+ 
+@@ -2683,10 +2782,16 @@ class WatcherAgent:
+             if result.returncode != 0:
+                 logger.error(f"Step {step} failed with code {result.returncode}")
+                 logger.error(f"stderr: {result.stderr[:500]}")
++                # [R1-4] _run_step_streaming merges stderr into stdout (stderr is ''), so the step's own
++                # reason lived only in the log. Keep its error lines for the escalation text.
++                _reason = step_reason_lines((result.stdout or '') + '\n' + (result.stderr or ''))
++                for _rl in _reason:
++                    logger.error(f"Step {step} reason: {_rl}")
+                 return _step1_stamp_pin_provenance(_w3_stamp({
+                     "success": False,
+                     "return_code": result.returncode,
+-                    "error": result.stderr[:500]
++                    "error": result.stderr[:500],
++                    "reason_lines": _reason,
+                 }), _step1_pin, cmd)
+ 
+             # POST-STEP CLEANUP (Team Beta Item C)
+@@ -2882,16 +2987,33 @@ class WatcherAgent:
+             retry_params["model_type"] = suggestions["model_type"]
+             logger.info("[WATCHER][RETRY] Switching model_type to %s", suggestions["model_type"])
+         
+-        if suggestions.get("increase_regularization"):
++        # [R1-5(c) 2026-12-05] A retry changes only a setting the graded family uses. dropout, LeakyReLU
++        # and feature normalization are neural-net settings (the tree families do not read them), so they
++        # change only when the graded model (health['model_type'], the compare-models winner under
++        # grading_rules fixed) is neural_net. Run 1 raised dropout for a catboost winner.
++        _graded_family = health.get("model_type", "unknown")
++        _nn_ok = _graded_family == "neural_net"
++        self._last_retry_not_changed = []
++
++        def _nn_only(name, reason):
++            if _nn_ok:
++                return True
++            self._last_retry_not_changed.append(
++                f"{name} ({reason}): not changed, {_graded_family} does not use it (neural-net setting)")
++            logger.info("[WATCHER][RETRY] Not changing %s: graded model %s does not use it (neural-net only)",
++                        name, _graded_family)
++            return False
++
++        if suggestions.get("increase_regularization") and _nn_only("dropout", "overfitting"):
+             current = retry_params.get("dropout", 0.3)
+             retry_params["dropout"] = min(current + 0.1, 0.7)
+             logger.info("[WATCHER][RETRY] Increasing dropout to %.2f", retry_params["dropout"])
+-        
+-        if suggestions.get("normalize_features"):
++
++        if suggestions.get("normalize_features") and _nn_only("normalize_features", "gradient/scaling"):
+             retry_params["normalize_features"] = True
+             logger.info("[WATCHER][RETRY] Enabling feature normalization")
+-        
+-        if suggestions.get("use_leaky_relu"):
++
++        if suggestions.get("use_leaky_relu") and _nn_only("use_leaky_relu", "dead neurons"):
+             retry_params["use_leaky_relu"] = True
+             logger.info("[WATCHER][RETRY] Enabling LeakyReLU activation")
+         
+@@ -2909,7 +3031,14 @@ class WatcherAgent:
+         # RETRY path in run_pipeline() (line ~1849). The calling context
+         # enforces step==5 + health_action=='retry'. We gate on the health
+         # dict action value as defense-in-depth.
++        # [R1-7 2026-12-05] --no-llm (config.use_llm False, main()) covers this call too: run 1 ran with
++        # --no-llm and still started the LLM server here on each Step 5 retry.
++        _use_llm = bool(getattr(getattr(self, 'config', None), 'use_llm', True))
++        if not _use_llm and health.get('action') == 'RETRY':
++            logger.info('[WATCHER][LLM_DIAG] skipped: LLM disabled (--no-llm); retry uses the health '
++                        'check suggestions only')
+         if (LLM_DIAGNOSTICS_AVAILABLE
++                and _use_llm
+                 and health.get('action') == 'RETRY'):
+             try:
+                 _llm_analysis = None
+@@ -3044,8 +3173,89 @@ class WatcherAgent:
+                 )
+         # --- S81_PHASE7_LLM_REFINEMENT_END ---
+ 
++        self._last_retry_changed = self._retry_change_summary(original_params, retry_params)  # [R1-4]
+         return retry_params
+ 
++    def _step_declared_defaults(self, step: int) -> Optional[Dict[str, Any]]:
++        """The step manifest's default_params (its keys are what run_step passes on); None = unreadable."""
++        try:
++            _mname = STEP_MANIFESTS.get(step)
++            _mdir = getattr(getattr(self, 'config', None), 'manifests_dir', None)
++            if _mname and _mdir and os.path.isfile(os.path.join(_mdir, _mname)):
++                with open(os.path.join(_mdir, _mname)) as _mf:
++                    return dict(json.load(_mf).get('default_params') or {})
++        except Exception:
++            pass
++        return None
++
++    def _retry_change_summary(self, original_params: Optional[Dict[str, Any]],
++                              retry_params: Dict[str, Any]) -> str:
++        """[R1-4] Plain text: which settings the Step 5 retry changes, and whether each reaches Step 5.
++
++        run_step passes on only the keys Step 5's manifest declares; any other key is dropped there,
++        so a change to it does not reach the step (run 1: dropout)."""
++        orig = dict(original_params or {})
++        diffs = {k: (orig.get(k), v) for k, v in retry_params.items() if k not in orig or orig[k] != v}
++        defaults = self._step_declared_defaults(5)
++        declared = set(defaults) if defaults is not None else None
++        # --compare-models trains all four families whatever model_type says
++        # (meta_prediction_optimizer_anti_overfit.py _s88_run_compare_models model_list)
++        compare_on = bool(retry_params.get('compare_models', (defaults or {}).get('compare_models', False)))
++        reach, dropped, no_effect = [], [], []
++        for k, (old, new) in sorted(diffs.items()):
++            item = f"{k} {(repr(old) if k in orig else '(unset)')} -> {new!r}"
++            if declared is not None and k in declared:
++                (no_effect if (k == 'model_type' and compare_on) else reach).append(item)
++            else:
++                dropped.append(item)
++        parts = []
++        if reach:
++            parts.append("passed to Step 5: " + ", ".join(reach))
++        if no_effect:
++            parts.append("passed to Step 5 but no effect (compare-models trains all four families): "
++                         + ", ".join(no_effect))
++        if dropped:
++            parts.append(("NOT passed to Step 5 (not declared in its manifest): " if declared is not None
++                          else "Step 5 interface unreadable, not confirmed: ") + ", ".join(dropped))
++        parts += list(getattr(self, '_last_retry_not_changed', None) or [])
++        if not reach:
++            parts.append("no setting Step 5 reads changed; Step 5 re-runs with the same settings")
++        return "; ".join(parts)
++
++    def _health_why(self, health: Dict[str, Any], results: Optional[Dict[str, Any]] = None,
++                    retries_off: bool = False) -> List[str]:
++        """[R1-4] Plain lines for a Step 5 health text: the step's own result, the graded model, the
++        health check's own issue texts, and what the early-stop number means.
++        retries_off [s109m]: WATCHER's retry count is 0, so an action RETRY is not acted on."""
++        h = health or {}
++        rid = (results or {}).get("step5_run_id")
++        lines = [f"Step 5 itself finished (exit 0){' run id ' + str(rid) if rid else ''}; the WATCHER "
++                 f"training health check graded model {h.get('model_type', 'unknown')} "
++                 f"(source {h.get('report_source', 'canonical')}, grading rules "
++                 f"{h.get('grading_rules', 'legacy')}): {h.get('severity', 'unknown')}, action "
++                 f"{h.get('action', '?')}"
++                 + (" (WATCHER retries are off)" if retries_off and h.get('action') == "RETRY" else "")]
++        m = h.get("metrics") or {}
++        if isinstance(m, dict) and m.get("rounds_captured") is not None and m.get("best_round") is not None:
++            r = m.get("early_stop_ratio")
++            lines.append(f"best held-out round {m.get('best_round')} of {m.get('rounds_captured')} "
++                         f"captured ({m.get('best_round_key', 'best_round')}); early-stop ratio "
++                         + (f"{r:.2f}" if isinstance(r, (int, float)) else str(m.get('early_stop_note'))))
++        lines += [f"health check: {i}" for i in (h.get("issues") or [])[:4]]
++        return lines
++
++    def _step_pass_message(self, step: int, end_step: int, results: Optional[Dict[str, Any]] = None,
++                           health: Optional[Dict[str, Any]] = None, reasoning: Optional[str] = None) -> str:
++        """[R1-4] Short text for a passed step."""
++        if step >= min(end_step, 6):
++            nxt = f"this run's last step (end step {end_step}); pipeline finished"
++        else:
++            nxt = f"starting Step {step + 1}: {STEP_NAMES.get(step + 1, 'Unknown')}"
++        why = (self._health_why(health, results) if health is not None
++               else [f"step finished; WATCHER evaluation: proceed ({(reasoning or 'no reason given')[:300]})"])
++        return build_step_message("OK" if health is None or health.get("action") == "PROCEED" else "NOTE",
++                                  step, why, changed="nothing", next_action=nxt)
++
+     def _get_max_training_retries(self) -> int:
+         """
+         Read max_retries from watcher_policies.json (centralized).
+@@ -3449,6 +3659,13 @@ class WatcherAgent:
+                 # Execute decision
+                 should_continue = self.execute_decision(decision, context)
+ 
++                # [R1-4] a short text when a step passes. Step 5's comes after its health check (below).
++                _health_follows = (step == 5 and TRAINING_HEALTH_CHECK_AVAILABLE
++                                   and not (results or {}).get("skipped", False))
++                if decision.recommended_action == "proceed" and not _health_follows and info_texts_enabled():
++                    notify_telegram(safe_text(lambda: self._step_pass_message(step, end_step, results,
++                                                            reasoning=getattr(decision, "reasoning", None))))
++
+                 if not should_continue:
+                     break
+ 
+@@ -3489,14 +3706,16 @@ class WatcherAgent:
+                                 training_health_retries, _max_retries
+                             )
+                             # Session 77: Telegram Class B -- DEGRADED (RETRY)
+-                            _health_issues_str = "; ".join(_health.get("issues", [])[:2])
+-                            notify_telegram(
+-                                "[WATCHER][DEGRADED]\n"
+-                                "Step 5: Anti-Overfit Training\n"
+-                                f"Issue: {_health_issues_str}\n"
+-                                f"Action: RETRY with modified params\n"
+-                                f"Attempt: {training_health_retries}/{_max_retries}"
+-                            )
++                            # [R1-4] says Step 5 itself passed, which model was graded and why, what
++                            # the retry really changes, and what happens after the last retry.
++                            notify_telegram(safe_text(lambda: build_step_message(
++                                "DEGRADED", 5, self._health_why(_health, results),
++                                changed=getattr(self, '_last_retry_changed', None) or "unknown",
++                                next_action=(f"re-running Step 5 (retry {training_health_retries} of "
++                                             f"{_max_retries}). If the check still fails after retry "
++                                             f"{_max_retries}, WATCHER proceeds to Step 6 with confidence "
++                                             "REDUCED."),
++                                extra=[f"Retry {training_health_retries}/{_max_retries}"])))
+                             # Stay on Step 5 -- override current_step back
+                             # (_handle_proceed already advanced to 6)
+                             # S93 Bug A fix: Invalidate freshness so run_step()
+@@ -3522,26 +3741,35 @@ class WatcherAgent:
+                                 _max_retries
+                             )
+                             # Session 77: Telegram Class B -- DEGRADED (exhausted)
+-                            notify_telegram(
+-                                "[WATCHER][DEGRADED]\n"
+-                                "Step 5: Anti-Overfit Training\n"
+-                                f"Issue: Max training retries ({_max_retries}) exhausted\n"
+-                                "Action: Proceeding to Step 6 (best-effort)\n"
+-                                "Confidence: REDUCED"
+-                            )
++                            # [R1-4/R1-8 s109m] with 0 retries nothing was retried: say so, and why.
++                            _retries_off = _max_retries == 0
++                            notify_telegram(safe_text(lambda: build_step_message(
++                                "DEGRADED", 5,
++                                (["no retry: max_training_retries is 0 in watcher_policies.json (owner "
++                                  "ruling 2026-12-05, row R1-8: a retry re-runs Step 5 with the same "
++                                  "settings)"] if _retries_off else
++                                 [f"all {_max_retries} health retries used; the check still fails"])
++                                + self._health_why(_health, results, retries_off=_retries_off),
++                                changed=("nothing (retries are off)" if _retries_off else
++                                         ("no further change. Last retry: "
++                                          + (getattr(self, '_last_retry_changed', None) or "none"))),
++                                next_action=("proceeding to Step 6 with this Step 5 model (best effort); "
++                                             "confidence REDUCED"))))
+                     elif health_action == "skip":
+                         logger.warning("[WATCHER][HEALTH] Model type skipped -- proceeding to Step 6")
+                         # Session 77: Telegram Class B -- DEGRADED (SKIP)
+-                        notify_telegram(
+-                            "[WATCHER][DEGRADED]\n"
+-                            "Step 5: Anti-Overfit Training\n"
+-                            f"Issue: Model type skipped (consecutive critical)\n"
+-                            "Action: Proceeding to Step 6 without this model\n"
+-                            "Confidence: REDUCED"
+-                        )
++                        notify_telegram(safe_text(lambda: build_step_message(
++                            "DEGRADED", 5,
++                            [f"model {_health.get('model_type', 'unknown')} critical "
++                             f"{_health.get('consecutive_critical', '?')} times in a row: skipped"]
++                            + self._health_why(_health, results),
++                            changed=f"model {_health.get('model_type', 'unknown')} benched (skip registry)",
++                            next_action="proceeding to Step 6 without this model; confidence REDUCED")))
+                     else:
+                         # Reset only after successful health PROCEED
+                         training_health_retries = 0
++                        if info_texts_enabled():  # [R1-4 s109h] pass texts follow notifications.classes.info
++                            notify_telegram(safe_text(lambda: self._step_pass_message(5, end_step, results, health=_health)))  # [R1-4]
+ 
+                 # Small delay between steps
+                 time.sleep(1)
