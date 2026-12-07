@@ -1,0 +1,28 @@
+"""tests/fixtures/wf_gate/u1/gate_hooks_stub.py.txt -- SELF-TEST STUB ONLY (item 7 Lane 1 U1).
+
+Stands in for the gate module's two functions that the walk-forward driver calls in a two-arm
+run (scripts/diagnostics/e2e_walk_forward.py gate_hooks()): check_reservation and
+search_input_horizon. The real ones belong to the gate lane (agents/walk_forward_gate.py,
+PLAN_ITEM7_v3 §B.2b, §B.2c). The driver loads this file only when E2E_WF_GATE_HOOKS names it;
+that is recorded in every record and marks the arms result ("gate_hooks": {"test_stub": true}),
+so a gate can refuse a result produced with it. Kept as .py.txt so no stray .py enters the tree.
+
+Contract the driver uses (keyword arguments; an exception = refusal):
+  check_reservation(dataset_path, dataset_sha256, ranges, purpose) -> dict
+      ranges = [{"origin": i, "train": [0, T), "labels": [T, b), "grade": [b, b_next)}, ...]
+  search_input_horizon(npz_path, generation_digest, dataset_sha256) -> int  (horizon_exclusive)
+Stub behaviour, for the self-test's refusal cases only:
+  E2E_WF_STUB_RESERVATION=refuse  -> check_reservation raises
+  E2E_WF_STUB_HORIZON=<int>       -> search_input_horizon returns it (default 0)
+"""
+import os
+
+
+def check_reservation(dataset_path, dataset_sha256, ranges, purpose):
+    if os.environ.get("E2E_WF_STUB_RESERVATION") == "refuse":
+        raise RuntimeError(f"stub: reservation refuses {len(ranges)} range(s) ({purpose})")
+    return {"stub": True, "purpose": purpose, "ranges_checked": len(ranges), "dataset_sha256": dataset_sha256}
+
+
+def search_input_horizon(npz_path, generation_digest, dataset_sha256):
+    return int(os.environ.get("E2E_WF_STUB_HORIZON", "0"))

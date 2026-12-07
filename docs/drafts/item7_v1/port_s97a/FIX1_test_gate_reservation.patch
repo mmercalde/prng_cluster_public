@@ -1,0 +1,23 @@
+--- ../tests/test_gate_reservation.py	2026-12-01 21:28:43.222292301 -0800
++++ fix1/test_gate_reservation.py	2026-12-04 17:39:12.704264160 -0800
+@@ -255,11 +255,16 @@
+     fn = next(n for n in tree.body if isinstance(n, ast.FunctionDef)
+               and n.name == "run_bayesian_optimization")
+     body = fn.body
+-    i0 = max(i for i, n in enumerate(body) if isinstance(n, ast.With)
+-             and "lottery_file" in ast.unparse(n.items[0].context_expr))
+-    i1 = max(i for i, n in enumerate(body) if isinstance(n, ast.With)
++    # [port s97a fix 1] main's hash policy (aa29a31) reads the dataset once before dispatch and
++    # parses those bytes at the split: the block now starts at `if _lottery_raw is None:` and
++    # ends at the `for` loop that writes the two history files. `_lottery_raw = None` is
++    # prepended so the block reads the file itself, as the pre-dispatch read would have.
++    i0 = max(i for i, n in enumerate(body) if isinstance(n, ast.If)
++             and ast.unparse(n.test) == "_lottery_raw is None")
++    i1 = max(i for i, n in enumerate(body) if isinstance(n, ast.For)
+              and "holdout_history.json" in ast.unparse(n))
+-    mod = ast.Module(body=body[i0:i1 + 1], type_ignores=[])
++    pre = ast.parse("_lottery_raw = None").body
++    mod = ast.Module(body=pre + body[i0:i1 + 1], type_ignores=[])
+     return compile(mod, "window_optimizer.py<split>", "exec")
+ 
+ 

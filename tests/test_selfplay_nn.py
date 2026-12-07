@@ -1058,7 +1058,31 @@ def stable(obj):
     return obj
 
 
+def _s99f_generation(out, name):
+    """[s99f, item 7 U4 reservation; port §6 P-C] Since item 7, selfplay refuses a survivors
+    input whose producing generation is unknown (HORIZON_UNKNOWN, plan v3 §B.2b): the search
+    that made the survivors must be shown not to have read a protected slice. These fixtures'
+    survivors are synthetic, so each selfplay child is given a proper synthetic generation
+    record (tests/fixtures/wf_gate/u4: provenance.json, a pinned Step 1 search record in the run's
+    prng_analysis.db, the 200-row synthetic dataset it sieved, dated 2001 -- before every
+    protected slice). Fixture data only; no gate here is changed. No real draw value."""
+    sys.path.insert(0, str(REPO / 'tests' / 'fixtures' / 'wf_gate' / 'u4'))
+    import u4_fixtures as fx
+    base = Path(out) / f'_s99f_generation_{name}'
+    if base.exists():
+        gens = sorted((base / 'run' / '.s172_accumulator' / 'generations').iterdir())
+        return gens[0], base / 'run' / 'daily3.json'
+    run = fx.make_run(base / 'run', fx.make_rows(200))
+    g = fx.add_generation(run, 'selfplay-nn-fixture', search_space=fx.pinned_space(1, 3, ['midday']))
+    return g, run['dataset']
+
+
 def orch_cli(root, cwd, out, name, args, env=None, timeout=2400):
+    args = list(args)
+    if ({'--survivors-generation-dir', '--survivors-dataset'} <= selfplay_flag_set(root)
+            and '--survivors-generation-dir' not in args and '--survivors-dataset' not in args):
+        g, ds = _s99f_generation(out, name)                               # [s99f] see above
+        args += ['--survivors-generation-dir', str(g), '--survivors-dataset', str(ds)]
     return run_py([Path(root) / 'selfplay_orchestrator.py'] + list(args), cwd, out, name, env=env, timeout=timeout)
 
 

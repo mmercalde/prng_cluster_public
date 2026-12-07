@@ -387,7 +387,8 @@ def decision_unbound(ctx, dec, marker):
     steps = dec.get("steps")
     try:
         validate_steps(steps if isinstance(steps, list) else [])
-        if dec.get("needs_approval") is not True and steps != [6]:
+        if dec.get("needs_approval") is not True and steps != [6] and \
+                not gate_rebuild_bound(ctx, dec):
             bad["step_rule"] = {"steps": steps, "needs_approval": dec.get("needs_approval"),
                             "detail": "a decision without approval runs [6] only"}
     except LoopRefusal as e:
@@ -401,7 +402,21 @@ def decision_unbound(ctx, dec, marker):
     return bad
 
 
-STEP_HOOK_REFUSALS = ("STEP5_DIAGNOSTICS_UNDECLARED", "STEP5_DIAGNOSTICS_ARGV")
+STEP_HOOK_REFUSALS = ("STEP5_DIAGNOSTICS_UNDECLARED", "STEP5_DIAGNOSTICS_ARGV",
+                      "N1_LOCK_TIMEOUT", "REBUILD_FAILED", "STOP_PRESENT")
+
+# [ITEM7 U3] the gate-applied rebuild route (plan v3 B.10, brief 3.3): a non-approval list (3, 5, 6)
+# that validate_steps already admits, only for a cycle whose context names the gate decision.
+GATE_REBUILD_STEPS = [3, 5, 6]
+GATE_ORIGIN = "gate_rebuild"
+
+
+def gate_rebuild_bound(ctx, dec):
+    """True only for the gate rebuild list of this very context's gate decision."""
+    g = ctx.get("gate") if isinstance(ctx, dict) else None
+    return (isinstance(g, dict) and g.get("rebuild") is True and bool(g.get("decision_id"))
+            and dec.get("origin") == GATE_ORIGIN and dec.get("steps") == GATE_REBUILD_STEPS
+            and dec.get("request_id") == g.get("decision_id"))
 
 
 def unbound_code(bad):
@@ -577,6 +592,10 @@ class StepHook:
 
     def launch_failed(self, key, err=""):
         self.journal.launch_failed(key, err)
+
+    def refuse(self, code, detail=""):
+        """[ITEM7 U3] WATCHER refused the launch before Popen (N1 gate intent row not durable)."""
+        self.refusal = LoopRefusal(code, detail)
 
 
 def child_states(journal_path):
@@ -1016,10 +1035,16 @@ def check_grade(ctx, res, ws, workspace_pending=False):
 def decide(ctx, res, fixture_req, result_sha256=None):
     """Pure (plan §3.2 step 3; owner 2026-11-30): [6] every cycle; a bound replay fixture request
     is the only route to a longer list, and it needs approval. Under BOOTSTRAP a Chapter 13
-    request is audit-only and never changes the list."""
+    request is audit-only and never changes the list. [ITEM7 U3] The one other longer list: a
+    context whose gate block says rebuild runs (3, 5, 6) with no approval (origin gate_rebuild);
+    check_and_decide stops the cycle when a fixture request meets a gate rebuild."""
     steps, needs, origin = [6], False, "routine"
+    gate = ctx.get("gate") if isinstance(ctx.get("gate"), dict) else None
     if fixture_req is not None:
         steps, needs, origin = list(fixture_req["steps"]), True, "replay_fixture"
+    elif gate is not None and gate.get("rebuild") is True:      # [ITEM7 U3] gate-applied rebuild
+        steps, needs, origin = list(GATE_REBUILD_STEPS), False, GATE_ORIGIN
+        fixture_req = {"request_id": gate["decision_id"]}
     audit = None
     if res.get("outcome") in C13_REQUEST_OUTCOMES:
         audit = res.get("approval_request")
@@ -1114,7 +1139,8 @@ class LoopRunner:
     """One process of --loop, --approve-loop or --reject-loop. Takes the claim first."""
 
     def __init__(self, watcher, ws, *, primary_k=None, seal_k=None, histories="step1",
-                 fixture=None, c13_cmd=None, out=print, max_cycles=1, poll_seconds=0.0):
+                 fixture=None, c13_cmd=None, out=print, max_cycles=1, poll_seconds=0.0,
+                 gate_settings=None, gate_config=None):
         self.watcher = watcher
         self.ws = ws
         self.primary_k = primary_k
@@ -1127,6 +1153,67 @@ class LoopRunner:
         self.poll_seconds = poll_seconds
         self.claim = None
         self.binding = None
+        # [ITEM7 U3] --loop-gate-settings <state_root>: None = today (no gate import, no ctx key)
+        self.gate_settings = gate_settings
+        self.gate_config = gate_config
+        self.gate = None
+
+    # ----------------------------------------------------------- gate (ITEM7 U3) ----
+    def _gate_open(self):
+        """Load the gate config (U2 agents.walk_forward_gate.load_gate_config) and its paths; the
+        state root must be the one named by --loop-gate-settings. Refused before any cycle file."""
+        from agents import walk_forward_gate_io as GIO
+        try:
+            from agents import walk_forward_gate as GW
+        except ImportError as e:
+            raise LoopRefusal("GATE_MODULE_MISSING", f"agents.walk_forward_gate ({e}); "
+                                                     "--loop-gate-settings needs the gate core")
+        repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        cfg_path = self.gate_config or os.path.join(repo, "configs", "walk_forward_gate.json")
+        try:
+            cfg = GW.load_gate_config(Path(cfg_path))
+            paths = GIO.gate_paths(cfg, Path(repo))
+        except GIO.GateError as e:
+            raise LoopRefusal(e.code, e.detail)
+        if _real(paths.root) != _real(self.gate_settings):
+            raise LoopRefusal("GATE_STATE_ROOT_MISMATCH",
+                              f"--loop-gate-settings {self.gate_settings} is not the config's "
+                              f"state_root {paths.root}")
+        self.gate = {"cfg": cfg, "paths": paths, "config_path": _real(cfg_path)}
+
+    def _gate_hook(self, ck):
+        """loop_cycle_hook at the cycle start (before the cycle directory and the params hash)."""
+        from agents import walk_forward_gate_apply as GA
+        from agents import walk_forward_gate_io as GIO
+        last = self.latest()
+        res = None
+        if last is not None:
+            res, _ = read_json(os.path.join(last, "c13_result.json"))
+        gctx = {"n1_on": getattr(self.watcher, "_n1_record", None) is not None,
+                "checkpoint": ck, "last_c13_result": res,
+                "cooldown_reset": lambda: record_cooldown(self.ws, None)}
+        try:
+            out = GA.loop_cycle_hook(self.ws, self.gate["paths"], self.gate["cfg"], gctx)
+        except GIO.GateError as e:
+            raise LoopRefusal(e.code, e.detail)
+        return out
+
+    def _gate_ctx(self, out):
+        """The context's gate block (hashed with the context)."""
+        sp = out.get("step_params") or {}
+        return {"state_root": str(self.gate["paths"].root),
+                "config_path": self.gate["config_path"],
+                "active_sha256": out.get("active_sha256"), "generation": out.get("generation"),
+                "decision_id": out.get("decision_id"), "rebuild": bool(out.get("rebuild")),
+                "active_decision_id": out.get("active_decision_id"),
+                "confirm": out.get("confirm"), "kind": out.get("kind"),
+                "n1_source": out.get("n1_source"),
+                "settings_blob_sha256": out.get("settings_blob_sha256"),
+                "params_merge": out.get("params_merge") or {},
+                "step_params": {str(k): v for k, v in sp.items()},
+                "notes": list(out.get("notes") or []),
+                # [s99f P-7] the generation in force failed its readback: this cycle is not counted
+                "uncounted": out.get("uncounted")}
 
     # ----------------------------------------------------------- shared start ----
     def start(self, role, watch_pointer_arg=None, ledger_dir_arg=None, runs_dir_arg=None):
@@ -1422,6 +1509,11 @@ class LoopRunner:
                 return "stop", why
         if self._pending_in_workspace():
             raise LoopRefusal("ACTIONABLE_REQUEST_PENDING", self._pending_in_workspace())
+        gate_out = None
+        if self.gate is not None:
+            # [ITEM7 U3] before the cycle directory, so a gate refusal leaves no cycle behind;
+            # its INTENT (if any) is in the journal and is picked up at the next start
+            gate_out = self._gate_hook(load_checkpoint(self.ws))
         cdir = self._new_cycle_dir()
         cid = os.path.basename(cdir)
         pubdir = os.path.dirname(self.ws.watch_pointer)
@@ -1471,6 +1563,8 @@ class LoopRunner:
                "expected_seal": exp, "histories": hist,
                "training_checkpoint": ck, "fixture": fx,
                "c13_interface": self.c13_iface, "labels": labels}
+        if gate_out is not None:
+            ctx["gate"] = self._gate_ctx(gate_out)
         ctx["params"] = self._params(ctx)
         ctx["context_sha256"] = _ctx_digest(ctx)
         if self._binding_new:
@@ -1556,6 +1650,9 @@ class LoopRunner:
             return self._terminal(cdir, ctx, STOPPED, e.code, detail=e.detail)
         if fx and sha256_file(fx["pinned_path"]) != fx["sha256"]:
             return self._terminal(cdir, ctx, STOPPED, "fixture_changed")
+        if req is not None and (ctx.get("gate") or {}).get("rebuild"):
+            # [ITEM7 U3] a gate rebuild and an approval request in one cycle: neither runs
+            return self._terminal(cdir, ctx, STOPPED, "gate_rebuild_fixture_conflict")
         dec = decide(ctx, res, req, res_sha)
         write_json_atomic(os.path.join(cdir, "decision.json"), dec)
         return None
@@ -1578,6 +1675,8 @@ class LoopRunner:
     def run_steps(self, cdir, ctx, steps, approval=False):
         """run_step(step, ctx.params, _loop=hook) for each step; force_steps covers the list (no
         freshness skip, plan §3.3). Returns (ok, failed_step, rc); rc is Step 6's code when the list ran through."""
+        if self.gate is not None and isinstance(ctx.get("gate"), dict):
+            return self._run_steps_gate(cdir, ctx, steps, approval)
         hook = StepHook(ChildJournal(os.path.join(cdir, "children.jsonl")), ws=self.ws)
         cfg = self.watcher.config
         _n1 = getattr(self.watcher, "_n1_record", None)   # [ITEM6 sync] N1 hooks, lane N interface
@@ -1618,6 +1717,177 @@ class LoopRunner:
                 params.update(survivors_scored=ck["scored"]["path"],
                               models_dir=os.path.dirname(ck["sidecar"]["path"]))
         return True, None, rc6
+
+    def _run_steps_gate(self, cdir, ctx, steps, approval=False):
+        """[ITEM7 U3] run_steps in gate mode (--loop-gate-settings). Differences from run_steps:
+          - per-step params overlay from the context's gate block (Step 3 config/step2_apply, Step 5
+            step2_config/step2_apply; Step 6 nothing), N1 source gate:<decision_id> for those keys,
+            and N1 gate launch mode (intent row before Popen, lock timeout refuses);
+          - a gate rebuild cycle (3, 5, 6): STAGING_CLAIM before Step 3, Step 3 and Step 5 outputs
+            staged, COMMITTED after Step 5 (agents/walk_forward_gate_apply.loop_after_step), Step 6
+            on the committed checkpoint. A failure or STOP before COMMITTED aborts the change (live
+            untouched) and the cycle continues with Step 6 on the live checkpoint (q6: the loop
+            keeps predicting)."""
+        from agents import walk_forward_gate_apply as GA
+        from agents import walk_forward_gate_io as GIO
+        g = ctx["gate"]
+        paths, gcfg = self.gate["paths"], self.gate["cfg"]
+        jpath = os.path.join(cdir, "children.jsonl")
+        hook = StepHook(ChildJournal(jpath), ws=self.ws)
+        cfg = self.watcher.config
+        _n1 = getattr(self.watcher, "_n1_record", None)
+        base_src = {k: "loop_context" for k in ctx["params"]}
+        if _n1 is not None:
+            _n1.set_cycle(ctx["cycle_id"])
+            _n1.set_param_sources(base_src)
+        cfg.force_steps = set(cfg.force_steps or set()) | set(steps)
+        self._freeze(ctx)
+        params = dict(ctx["params"])
+        gate_keys = set()
+        rt = None
+        self._gate_rt = None
+        if g.get("rebuild") and list(steps) == GATE_REBUILD_STEPS:
+            rt = {"decision_id": g["decision_id"], "cycle_id": ctx["cycle_id"],
+                  "checkpoint": ctx["training_checkpoint"], "workspace": self.ws.root,
+                  "children_path": jpath,
+                  "n1_path": str(_n1.path) if _n1 is not None else None,
+                  "histories": ctx.get("histories"),
+                  "cooldown_reset": lambda: record_cooldown(self.ws, ctx["cycle_id"])}
+            self._gate_rt = rt
+            try:
+                GA.loop_after_step(self.ws, paths, gcfg, rt, 0, {"rc": 0})
+            except GIO.GateError as e:
+                rt["aborted"] = e.code
+        rc6 = None
+        try:
+            if _n1 is not None and g.get("n1_source"):
+                _n1.set_gate_launch(g["decision_id"])
+            for step in steps:
+                if rt is not None and rt.get("aborted") and not rt.get("n1_fallback"):
+                    # change aborted before commit: predict on live; N1 names the generation in
+                    # force (or none), never the aborted decision
+                    rt["n1_fallback"] = True
+                    act_d = g.get("active_decision_id")
+                    if _n1 is not None:
+                        _n1.set_gate_launch(act_d)
+                    g = dict(g, n1_source=f"gate:{act_d}" if act_d else None)
+                    gate_keys = set()
+                if rt is not None and rt.get("aborted") and step in (3, 5):
+                    continue
+                if self._halted():
+                    if rt is not None and step in (3, 5) and not rt.get("aborted"):
+                        self._gate_abort(rt, step, "halt")
+                    return False, step, "halt"
+                sp = dict(params)
+                overlay = {}
+                if not (rt is not None and rt.get("aborted")):
+                    overlay = dict((g.get("step_params") or {}).get(str(step)) or {})
+                sp.update(overlay)
+                if _n1 is not None:
+                    src = dict(base_src)
+                    src.update({k: g["n1_source"] for k in set(overlay) | gate_keys
+                                if g.get("n1_source")})
+                    _n1.set_param_sources(src)
+                if step == 6:
+                    st = _ledger_stats(self.ws.ledger)
+                    if not st["ends_newline"]:
+                        return False, 6, "open_tail_before_seal"
+                    write_pre_seal_boundary(cdir, self.ws)
+                try:
+                    res = self.watcher.run_step(step, sp, _loop=hook)
+                except LoopRefusal:
+                    if hook.refusal is None:
+                        raise
+                if hook.refusal is not None:
+                    code = hook.refusal.code
+                    if rt is not None and step in (3, 5) and not rt.get("aborted"):
+                        self._gate_abort(rt, step, code)
+                        hook.refusal = None
+                        continue
+                    return False, step, code
+                rc = _result_rc(res)
+                if step == 6 and rc in (0, 3):
+                    rc6 = rc
+                    continue
+                if rc != 0:
+                    if rt is not None and step in (3, 5) and not rt.get("aborted"):
+                        self._gate_abort(rt, step, rc)
+                        continue
+                    return False, step, rc
+                if rt is not None and step in (3, 5) and not rt.get("aborted"):
+                    try:
+                        GA.loop_after_step(self.ws, paths, gcfg, rt, step, {"rc": 0})
+                    except GIO.GateError as e:
+                        if rt.get("state") in ("FAILED", "ABORTED"):
+                            rt["aborted"] = e.code
+                            continue
+                        return False, step, e.code       # after COMMITTED: reconcile redoes it
+                    upd = rt.get("params_update") or {}
+                    params.update(upd)
+                    gate_keys |= set(upd)
+                elif step == 5 and approval:
+                    ck = checkpoint_from_step5(
+                        self.ws, ctx["cycle_id"],
+                        os.path.join(self.ws.root, "survivors_with_scores.json"),
+                        os.path.join(self.ws.root, "models", "reinforcement"))
+                    params.update(survivors_scored=ck["scored"]["path"],
+                                  models_dir=os.path.dirname(ck["sidecar"]["path"]))
+        finally:
+            if _n1 is not None:
+                _n1.set_gate_launch(None)
+            if rt is not None:
+                self._gate_runtime_record(cdir, rt)
+        return True, None, rc6
+
+    def _gate_abort(self, rt, step, why):
+        from agents import walk_forward_gate_apply as GA
+        from agents import walk_forward_gate_io as GIO
+        try:
+            GA.loop_after_step(self.ws, self.gate["paths"], self.gate["cfg"], rt, step,
+                               {"rc": why})
+        except GIO.GateError as e:
+            rt["aborted"] = e.code
+        rt.setdefault("aborted", f"step{step}:{why}")
+
+    def _gate_runtime_record(self, cdir, rt):
+        keep = {k: rt.get(k) for k in ("decision_id", "cycle_id", "state", "aborted",
+                                       "staging_dir", "dispatched_argv_sha256",
+                                       "restored_after_step3")}
+        keep["committed_checkpoint_sha256"] = (rt.get("committed_checkpoint") or {}).get(
+            "sidecar", {}).get("sha256")
+        try:
+            write_json_atomic(os.path.join(cdir, "gate_runtime.json"), keep)
+        except OSError:
+            pass
+
+    def _gate_readback(self, cdir, ctx, sc, why):
+        """[ITEM7 U3] The first eligible seal after COMMITTED decides CONFIRMED or FAILED
+        (agents/walk_forward_gate_apply.loop_readback). A FAILED readback stops the cycle (the
+        seal is not counted) and sets the gate STOP."""
+        from agents import walk_forward_gate_apply as GA
+        from agents import walk_forward_gate_io as GIO
+        g = ctx.get("gate") or {}
+        if g.get("uncounted") and not why:
+            # [s99f P-7] a cycle on a generation whose readback FAILED: its seal is not counted
+            # (plan v3 B.10), until the owner's rollback or a new commit
+            return "gate_generation_readback_failed"
+        rt = getattr(self, "_gate_rt", None) or {}
+        did = g.get("confirm") or (rt.get("decision_id") if rt.get("state") == "COMMITTED"
+                                   else None)
+        if not did or sc.get("class") != SEALED:
+            return why
+        try:
+            res = GA.loop_readback(self.ws, self.gate["paths"], self.gate["cfg"],
+                                   {"confirm": did, "cycle_id": ctx["cycle_id"]}, sc["arms"])
+        except GIO.GateError as e:
+            return why or e.code.lower()
+        try:
+            write_json_atomic(os.path.join(cdir, "gate_readback.json"), res)
+        except OSError:
+            pass
+        if res.get("state") == "FAILED" and not why:
+            return "gate_readback_mismatch"
+        return why
 
     def readback(self, cdir, ctx, rc6=0):
         """After Step 6: the seal class, the w2 input and the logged Step 6 argv (L17)."""
@@ -1665,6 +1935,11 @@ class LoopRunner:
                                   "(lane G); the selected grade cannot be read")
             if self.fixture:
                 load_fixture(self.fixture)
+            if self.gate_settings is not None:
+                self._gate_open()                        # [ITEM7 U3] refused before any cycle
+                from agents import walk_forward_gate_io as _GIO
+                self._gate_claim_note = _GIO.note_workspace_claim()
+                self._gate_claim_note.__enter__()
             done = 0
             while done < self.max_cycles:
                 if self._halted():
@@ -1693,6 +1968,10 @@ class LoopRunner:
                 done += 1
             return 0
         finally:
+            _note = getattr(self, "_gate_claim_note", None)
+            if _note is not None:
+                self._gate_claim_note = None
+                _note.__exit__(None, None, None)
             self.claim.release()
 
     def _advance(self, cdir, ctx, phase):
@@ -1723,6 +2002,8 @@ class LoopRunner:
                            failed={"step": fstep, "rc": frc})
             return 1
         sc, why = self.readback(cdir, ctx, frc)
+        if self.gate is not None and isinstance(ctx.get("gate"), dict):
+            why = self._gate_readback(cdir, ctx, sc, why)          # [ITEM7 U3]
         if why:
             self._terminal(cdir, ctx, STOPPED, why, seal=sc)
             return 1
@@ -1874,6 +2155,12 @@ def add_arguments(parser):
     g.add_argument("--loop-ledger-dir", default=None)
     g.add_argument("--loop-histories", choices=["step1", "pinned"], default="step1")
     g.add_argument("--loop-replay-approval-fixture", default=None)
+    g.add_argument("--loop-gate-settings", default=None, metavar="STATE_ROOT",
+                   help="[ITEM7] read the walk-forward gate's active.json from this gate_state "
+                        "root at each cycle start (absent = today)")
+    g.add_argument("--loop-gate-config", default=None, metavar="PATH",
+                   help="[ITEM7] gate config (default <repo>/configs/walk_forward_gate.json); "
+                        "used only with --loop-gate-settings")
     g.add_argument("--approve-loop", default=None, metavar="CYCLE_ID",
                    help="[ITEM6] test hook / emergency override: run a bound fixture request")
     g.add_argument("--reject-loop", default=None, metavar="CYCLE_ID")
@@ -1904,8 +2191,12 @@ def main_entry(watcher, args, *, c13_cmd=None, cwd=None):
             r = LoopRunner(watcher, ws, primary_k=args.loop_primary_k, seal_k=args.loop_seal_k,
                            histories=args.loop_histories,
                            fixture=args.loop_replay_approval_fixture, c13_cmd=c13_cmd,
-                           max_cycles=args.loop_max_cycles, poll_seconds=args.loop_poll_seconds)
+                           max_cycles=args.loop_max_cycles, poll_seconds=args.loop_poll_seconds,
+                           gate_settings=getattr(args, "loop_gate_settings", None),
+                           gate_config=getattr(args, "loop_gate_config", None))
             return r.run(args.loop_watch_pointer, args.loop_ledger_dir, args.loop_runs_dir)
+        if getattr(args, "loop_gate_settings", None):
+            raise LoopRefusal("GATE_LOOP_ONLY", "--loop-gate-settings is read by --loop only")
         if not args.request_id:
             raise LoopRefusal("REQUEST_ID_REQUIRED", "--request-id")
         r = LoopRunner(watcher, ws, c13_cmd=c13_cmd)

@@ -180,6 +180,9 @@ class ScreenPlan:
     grader_sha256: str = ""
     _draws: List[int] = field(repr=False, default_factory=list)
     _open_block: Optional[Tuple[int, int]] = field(repr=False, default=None)
+    # [ITEM 7 U4] the dataset's binding to the slice reservation (utils.gate_reservation),
+    # made once in build_screen_plan; check_block checks every selection block against it.
+    reservation_binding: Optional[Dict[str, Any]] = field(repr=False, default=None)
 
     # ---- identity -------------------------------------------------------------------
     def tag(self) -> str:
@@ -264,6 +267,9 @@ class ScreenPlan:
                 raise Step1ScreenError(f"screen: selection block [{s0}, {s1}) ends after the "
                                        f"start of confirmation block [{b0}, {b1}) (S176 "
                                        f"Phase C: no later draw selects a window for it)")
+        # [ITEM 7 U4] the slice reservation, read by default with no flag (plan v3 B.2b): a
+        # selection block overlapping a sealed slice, or the active slice, is refused here.
+        _reservation_check_block(self.dataset_path, s0, s1)
 
     def graded_targets(self, s0: int, s1: int, sessions: Sequence[str]) -> List[int]:
         ss = self.settings["selection_sessions"]
@@ -428,6 +434,29 @@ def vote_matrix(seeds, skips, ts, prng_type, mod, workers):
     return np.concatenate(parts, axis=0)
 
 
+def _reservation_bind(dataset_path: str) -> Dict[str, Any]:
+    """[ITEM 7 U4] bind the screen's dataset to the reservation (utils.gate_reservation)."""
+    try:
+        from utils.gate_reservation import check_dataset, ReservationError
+    except ImportError as e:
+        raise Step1ScreenError(f"RESERVATION_MISSING: utils.gate_reservation not importable: {e}")
+    try:
+        return check_dataset(dataset_path, purpose="step1_screen")
+    except ReservationError as e:
+        raise Step1ScreenError(f"screen: {e}") from e
+
+
+def _reservation_check_block(dataset_path: str, s0: int, s1: int) -> None:
+    try:
+        from utils.gate_reservation import check_range, ReservationError
+    except ImportError as e:
+        raise Step1ScreenError(f"RESERVATION_MISSING: utils.gate_reservation not importable: {e}")
+    try:
+        check_range(int(s0), int(s1), purpose="step1_screen", dataset_path=dataset_path)
+    except ReservationError as e:
+        raise Step1ScreenError(f"screen: selection block [{s0}, {s1}): {e}") from e
+
+
 def build_screen_plan(objective: str, user_settings: Optional[Mapping[str, Any]],
                       dataset_path: str, session_options: Sequence[Sequence[str]], *,
                       split_point_fn, expected_sha256: Optional[str] = None) -> ScreenPlan:
@@ -442,6 +471,7 @@ def build_screen_plan(objective: str, user_settings: Optional[Mapping[str, Any]]
     sha = hashlib.sha256(raw).hexdigest()
     if expected_sha256 is not None and sha != expected_sha256:
         raise Step1ScreenError(f"screen: dataset sha256 {sha} != frozen {expected_sha256}")
+    binding = _reservation_bind(dataset_path)   # [ITEM 7 U4] (port s97a: placed on main's one-read parse)
     data = json.loads(raw.decode("utf-8"))
     seen = {}
     for i, r in enumerate(data):            # grader R26 (e2e_grader.py load_dataset); contract :444
@@ -481,7 +511,8 @@ def build_screen_plan(objective: str, user_settings: Optional[Mapping[str, Any]]
                       dataset_path=dataset_path, dataset_sha256=sha,
                       sessions_by_row=sessions_by_row, combined_by_option=comb,
                       selection_end_max=end_max, confirmation_blocks=conf,
-                      grader=grader, grader_sha256=gsha, _draws=draws)
+                      grader=grader, grader_sha256=gsha, _draws=draws,
+                      reservation_binding=binding)
 
 
 def load_screen_config(path: Optional[str]) -> Tuple[Dict[str, Any], Optional[str]]:

@@ -265,6 +265,55 @@ def parse_chunks(spec: str, n: int) -> list:
     return sorted(sel)
 
 
+STEP2_ARG_KEYS = ("step2_apply", "step2_config")
+
+
+def recorded_args(args) -> dict:
+    """vars(args) for the run record. With --step2-apply off (the default) the two item 7
+    options are left out, so an off record is the record this harness wrote before them."""
+    d = dict(vars(args))
+    if d.get("step2_apply") == "off" and not d.get("step2_config"):
+        for k in STEP2_ARG_KEYS:
+            d.pop(k, None)
+    return d
+
+
+def load_step2(config_path, npz_path) -> dict:
+    """[item 7 U1] --step2-apply on: the pinned Step 2 config, checked against this run copy's
+    survivor NPZ (utils/step2_config.load_pinned), before anything is created. Refuses."""
+    if str(REPO_ROOT) not in sys.path:
+        sys.path.insert(0, str(REPO_ROOT))
+    from utils.step2_config import Step2ConfigError, load_pinned, pin_path_for
+    cp = Path(os.path.expanduser(config_path)).resolve()
+    try:
+        pinned = load_pinned(cp, expect_npz=npz_path)
+    except Step2ConfigError as e:
+        raise Refused(f"Step 2 config refused (--step2-apply on): {e}")
+    pp = pin_path_for(cp)
+    return {"config": {"path": str(cp), "sha256": sha256_file(cp)},
+            "pin": {"path": str(pp), "sha256": sha256_file(pp)},
+            "config_sha256": pinned.config_sha256, "pin_digest": pinned.digest,
+            "search_space_matches_current": pinned.search_space_matches_current,
+            "delivery_json": pinned.delivery_json()}
+
+
+def write_step2_pending(summary: dict, survivors: list, output_file: Path, results_dir: Path,
+                        jobs_file: Path) -> None:
+    """The pending binding record exactly as run_step3_full_scoring.sh writes it after the
+    aggregate json.dump (published by publish_step3_record once Phase 6 has passed)."""
+    from utils.step2_config import pending_path_for
+    s = dict(summary)
+    cs = sorted({str(((r.get('metadata') or {}).get('step2') or {}).get('config_sha256'))
+                 for r in survivors})
+    s["config_sha256"] = cs[0] if len(cs) == 1 else cs
+    s["aggregate_file"] = str(output_file)
+    s["aggregate_sha256"] = hashlib.sha256(output_file.read_bytes()).hexdigest()
+    s["results_dir"] = str(results_dir)
+    s["scoring_jobs_sha256"] = hashlib.sha256(jobs_file.read_bytes()).hexdigest()
+    with open(pending_path_for(output_file), "w") as f:
+        json.dump(s, f, indent=2, sort_keys=True)
+
+
 def verify_inputs(args) -> dict:
     """Every input must be a file of the run copy, with the sha256 its record holds."""
     run_copy = Path(os.path.expanduser(args.run_copy)).resolve()
@@ -512,11 +561,34 @@ def run_chunk(task: dict) -> dict:
             _apply_chunk_mutant(mutant, fsw, SurvivorScorer, out)
 
         # == full_scoring_worker.main() :577-656, minus argparse/GPU env/print ==
-        survivors_full = fsw.load_survivors_with_metadata(task["chunk_file"])
+        s2 = task.get("step2")
+        s2_kw = {}
+        if s2 is not None:
+            # [item 7 U1] the worker's on path (full_scoring_worker.py main(), item 4/4b/4c):
+            # parse the delivery, score only the chunk and history bytes the job names
+            from utils.step2_config import (check_binding_args, check_history_args,
+                                            parse_delivery, read_verified_history,
+                                            verify_chunk_bytes)
+            delivery = parse_delivery(s2["scorer_config_json"])
+            binding = check_binding_args(s2["chunk_sha256"], s2["pin_digest"])
+            with open(task["chunk_file"], "rb") as f:
+                chunk_bytes = f.read()
+            verify_chunk_bytes(chunk_bytes, binding, task["chunk_file"])
+            hist = check_history_args(s2["train_sha256"], s2["holdout_sha256"])
+            hb = {"train": read_verified_history(task["train_history"], hist["train_history_sha256"], "train"),
+                  "holdout": read_verified_history(task["holdout_history"], hist["holdout_history_sha256"],
+                                                   "holdout")}
+            survivors_full = fsw._survivors_from_data(json.loads(chunk_bytes))
+            train_history = fsw._history_from_data(json.loads(hb["train"]))
+            holdout_history = fsw._history_from_data(json.loads(hb["holdout"]))
+            s2_kw = {"scorer_config": delivery["settings"]}
+        else:
+            survivors_full = fsw.load_survivors_with_metadata(task["chunk_file"])
         seeds = [s['seed'] for s in survivors_full]
         survivor_metadata = {s['seed']: s for s in survivors_full}
-        train_history = fsw.load_lottery_history(task["train_history"])
-        holdout_history = fsw.load_lottery_history(task["holdout_history"])
+        if s2 is None:
+            train_history = fsw.load_lottery_history(task["train_history"])
+            holdout_history = fsw.load_lottery_history(task["holdout_history"])
         if not seeds:
             raise RuntimeError("No seeds found in input file")
         if not train_history:
@@ -528,7 +600,18 @@ def run_chunk(task: dict) -> dict:
             mod=task["mod"], batch_size=task["batch_size"], forward_survivors=None,
             reverse_survivors=None, scorer_class=SurvivorScorer,
             survivor_metadata=survivor_metadata, holdout_history=holdout_history,
-            **({k: task[k] for k in LL2_SIGNATURE_TAIL} if task["ll2_switch_present"] else {}))
+            **({k: task[k] for k in LL2_SIGNATURE_TAIL} if task["ll2_switch_present"] else {}),
+            **s2_kw)
+        if s2 is not None:
+            # stamps exactly as full_scoring_worker.py main() writes them (item 4, 4b, 4c)
+            from utils.step2_config import (BINDING_KEY, HISTORY_KEY, ROW_KEY, binding_record,
+                                            row_record)
+            for r in results:
+                r.setdefault('metadata', {})[ROW_KEY] = row_record(delivery)
+                r['metadata'][BINDING_KEY] = binding_record(binding)
+                r['metadata'][HISTORY_KEY] = dict(hist)
+            out["step2"] = {"config_sha256": delivery["config_sha256"], "pin_digest": binding["pin_digest"],
+                            "chunk_sha256": binding["chunk_sha256"]}
 
         # == fail-closed checks ==
         mod = task["mod"]
@@ -615,12 +698,28 @@ def main(argv=None) -> int:
     # LL-2 settings (ch14-learn READY_LOOP_LEARN_W1A §6.2); defaults = today's behaviour
     ap.add_argument("--per-seed-sieve-features", choices=["off", "on"], default="off")
     ap.add_argument("--fallback-metadata-merge", choices=["legacy6", "shared"], default="legacy6")
+    # [item 7 U1] Step 2 settings reach this Step 3 by the production route (item 4/4b/4c):
+    # off (default) = today, nothing passed, the record unchanged. on = the pinned config is
+    # checked against the run copy's NPZ (utils/step2_config.load_pinned), the production
+    # chunker gives every job --scorer-config-json and the chunk/pin/history bindings, each
+    # chunk is scored with the delivered settings exactly as full_scoring_worker main() does,
+    # and the aggregate is checked and its binding record published as run_step3_full_scoring.sh
+    # does (check_aggregate, check_aggregate_history, Phase 6, publish_step3_record).
+    ap.add_argument("--step2-apply", choices=["off", "on"], default="off")
+    ap.add_argument("--step2-config", default=None,
+                    help="on only: the Step 2 config; its pin <name>.pin.json sits beside it")
     args = ap.parse_args(argv)
 
     t_start = time.time()
     try:
         if args.chunk_size < 1 or args.workers < 1 or args.torch_threads < 1 or args.batch_size < 1:
             raise Refused("--chunk-size, --workers, --torch-threads and --batch-size must be >= 1")
+        if args.step2_apply == "on" and not args.step2_config:
+            raise Refused("--step2-apply on needs --step2-config")
+        if args.step2_apply == "off" and args.step2_config:
+            raise Refused("--step2-config given with --step2-apply off")
+        if args.step2_apply == "on" and args.chunks != "all":
+            raise Refused("--step2-apply on scores every chunk (the aggregate check needs every job)")
         gpu_ids = None
         if args.device == "cuda":
             if not args.gpu_ids:
@@ -646,6 +745,9 @@ def main(argv=None) -> int:
         except _builder.Refused as e:
             raise Refused(e.msg)
         inp = verify_inputs(args)
+        step2 = None
+        if args.step2_apply == "on":
+            step2 = load_step2(args.step2_config, inp["npz"][0])
     except Refused as e:
         print(f"[{LABEL}] REFUSED: {e}", file=sys.stderr)
         return 2
@@ -665,6 +767,10 @@ def main(argv=None) -> int:
     sys.path.insert(0, str(REPO_ROOT))
     try:
         sigs = check_signatures(bool(ll2_requested))
+        if step2 is not None and not (sigs.get("item4_worker_param_present")
+                                      and sigs.get("item4_step2_param_present")):
+            raise Refused("--step2-apply on: this tree's generate_jobs / score_survivors lack the "
+                          "item 4 Step 2 parameters (scorer_config_json / scorer_config)")
     except Refused as e:
         print(f"[{LABEL}] REFUSED: {e}", file=sys.stderr)
         return 2
@@ -674,6 +780,8 @@ def main(argv=None) -> int:
 
     npz, train, hold = inp["npz"][0], inp["train"][0], inp["holdout"][0]
     cfg = inp["config"][0] if inp["config"] else None
+    if step2 is not None:
+        cfg = Path(step2["config"]["path"])      # production: --config is the Step 2 config (on)
 
     # ---- Phase 1: the production chunker, cwd = out_dir ----------------------
     cwd0 = os.getcwd()
@@ -684,7 +792,17 @@ def main(argv=None) -> int:
             holdout_history_file=str(hold), config_file=str(cfg) if cfg else None,
             chunk_size=args.chunk_size, prng_type=args.prng_type, mod=args.mod,
             remote_base_path=str(out_res), timeout=7200,
-            forward_survivors_file=None, reverse_survivors_file=None)
+            forward_survivors_file=None, reverse_survivors_file=None,
+            **({"scorer_config_json": step2["delivery_json"]} if step2 is not None else {}))
+        if step2 is not None:
+            # as generate_step3_scoring_jobs.main() under on: chunk/pin binding, then history
+            from utils.step2_config import Step2ConfigError, bind_history, bind_jobs
+            try:
+                bind_jobs(jobs, step2["pin_digest"])
+                step2["history_binding"] = bind_history(jobs, str(train), str(hold))
+            except Step2ConfigError as e:
+                print(f"[{LABEL}] FAILED: Step 2 job binding (--step2-apply on): {e}", file=sys.stderr)
+                return 1
     finally:
         os.chdir(cwd0)
     with open(out_res / "scoring_jobs.RECORD_ONLY.json", "w") as f:
@@ -738,6 +856,12 @@ def main(argv=None) -> int:
                       "per_seed_sieve_features": args.per_seed_sieve_features,
                       "fallback_metadata_merge": args.fallback_metadata_merge,
                       "ll2_switch_present": sigs["ll2_switch_present"]})
+        if step2 is not None:
+            # the worker's own arguments, read from the job as full_scoring_worker would get them
+            tasks[-1]["step2"] = {k: argval(jobs[i], flag) for k, flag in (
+                ("scorer_config_json", "--scorer-config-json"), ("chunk_sha256", "--chunk-sha256"),
+                ("pin_digest", "--step2-pin-digest"), ("train_sha256", "--train-history-sha256"),
+                ("holdout_sha256", "--holdout-history-sha256"))}
     mutant = os.environ.get(MUTANT_ENV)
     if mutant and mutant not in CHUNK_MUTANTS + PARENT_MUTANTS:
         print(f"[{LABEL}] REFUSED: unknown {MUTANT_ENV}={mutant}", file=sys.stderr)
@@ -757,11 +881,30 @@ def main(argv=None) -> int:
     agg_error = None
     out_name = PARTIAL_NAME if partial else FULL_NAME
     mutant_parent_applied = False
+    step2_summary = None
+    if not bad and step2 is not None:
+        # run_step3_full_scoring.sh AGGREGATE_EOF under STEP2_APPLY=on: check_aggregate, then
+        # check_aggregate_history on the train bytes the aggregate reads (cwd = out_dir: the
+        # jobs name their chunk files relative to it)
+        from utils.step2_config import Step2ConfigError, check_aggregate, check_aggregate_history
+        cwd0 = os.getcwd()
+        os.chdir(out_res)
+        try:
+            step2_summary = check_aggregate(jobs, results_dir)
+            step2_summary.update(check_aggregate_history(jobs, results_dir, Path(train).read_bytes()))
+        except (Step2ConfigError, OSError, ValueError, KeyError, TypeError) as e:
+            agg_error = f"Step 3 aggregate refused (--step2-apply on): {e}"
+            bad = [{"chunk": None, "status": "aggregate_refused", "error": agg_error}]
+        finally:
+            os.chdir(cwd0)
     if not bad:
         try:
             agg = aggregate_like_launcher(results_dir, train, out_res / out_name,
                                           args.allow_global_feature_failure,
                                           _sort_ascending=(mutant == "agg_sort_ascending"))
+            if step2_summary is not None:
+                write_step2_pending(step2_summary, agg["survivors"], out_res / out_name, results_dir,
+                                    out_res / "scoring_jobs.RECORD_ONLY.json")
             mutant_parent_applied = mutant_parent_applied or mutant == "agg_sort_ascending"
             phase6 = validate_like_launcher(agg["survivors"], args.min_features)
             expected = [s for i in selected for s in chunk_seeds[i]]
@@ -773,6 +916,10 @@ def main(argv=None) -> int:
                 del agg["survivors"][-1]["features"][k0]
                 mutant_parent_applied = True
             checks = harness_checks(agg["survivors"], expected)
+            if step2_summary is not None:
+                # Phase 6 passed: publish the binding record under its real name (as the shell)
+                from utils.step2_config import publish_step3_record
+                publish_step3_record(out_res / out_name)
         except Exception as e:
             agg_error = f"{type(e).__name__}: {e}"
             if (out_res / out_name).exists():
@@ -788,7 +935,7 @@ def main(argv=None) -> int:
         "selftest_mutant": mutant,
         "selftest_mutant_parent_applied": mutant_parent_applied,
         "partial": partial,
-        "argv": sys.argv, "args": vars(args),
+        "argv": sys.argv, "args": recorded_args(args),
         "declared_parameters": {"per_seed_sieve_features": args.per_seed_sieve_features,
                                 "fallback_metadata_merge": args.fallback_metadata_merge},
         # what score_survivors actually got: with the switch absent nothing is passed, which is
@@ -823,6 +970,20 @@ def main(argv=None) -> int:
                    if status == "ok" else None),
         "results_dir": str(results_dir.relative_to(out_res)),
     }
+    if step2 is not None:
+        side = out_res / (Path(out_name).stem + ".step2_binding.json")
+        record["step2"] = {
+            "step2_apply": "on",
+            "config": step2["config"], "pin": step2["pin"],
+            "config_sha256": step2["config_sha256"], "pin_digest": step2["pin_digest"],
+            "search_space_matches_current": step2["search_space_matches_current"],
+            "history_binding": step2.get("history_binding"),
+            "chunk_stamps": sorted({json.dumps(c.get("step2"), sort_keys=True) for c in chunk_out}),
+            "binding_record": ({"path": str(side), "sha256": sha256_file(side)}
+                               if status == "ok" and side.is_file() else None),
+            "route": "production chunker + bind_jobs + bind_history; worker on-path parse/verify/stamp; "
+                     "check_aggregate + check_aggregate_history; pending record; Phase 6; "
+                     "publish_step3_record"}
     with open(out_res / "run_record.json", "w") as f:
         json.dump(record, f, indent=2)
 

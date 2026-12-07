@@ -1,0 +1,33 @@
+FFFFFFFFFFFFFFFFFFFFFFFFFFFFFF                                                                                                                                                                                                                                                                       [100%]
+========================================================================================================================================= short test summary info ==========================================================================================================================================
+FAILED tests/test_walk_forward_gate_blind.py::test_config_shipped_defaults[intake_requires_try1_declared] - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_G19c_status_publishes_continue_only[FAIL] - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_G19c_status_publishes_continue_only[INSUFFICIENT] - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_G19c_status_publishes_continue_only[ERROR] - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_G19c_read_sealed_records_exposure_and_closes_slice - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_G19c_e_read_sealed_prints_nothing_if_record_fails - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_G09_declare_retrain_try_positive_control - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_G27c_retrain_try_refused_while_cadence_null - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_G20_key_outside_allowlist_refused_before_try_line - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_G20a_bad_type_refused - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_G20d_noop_against_incumbent_refused - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_G07b3_config_without_provenance_refused - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_G14b_test_on_sealed_B_refused - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_G15_budget_spent_after_ten - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_G15a_crashed_try_keeps_its_line_and_index - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_G15_bcd_pass_closes_slice_whatever_follows[apply_deferred] - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_G15_bcd_pass_closes_slice_whatever_follows[PASS_STALE] - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_G15_bcd_pass_closes_slice_whatever_follows[FAILED] - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_G15e_slice_closed_survives_restart - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_G15f_closing_A_does_not_open_B - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_G35a_request_before_intake_is_pre_intake - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_G35b_request_made_during_stop_is_stopped_even_if_read_after_clear - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_G26_same_request_twice_is_one_action - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_B8_regime_request_with_fleet_route_off - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_requests_jsonl_mirrors_journal - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_G08e_aggregate_checks[undeclared_abstention] - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_G19c_cd_child_output_stays_sealed - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_G20b_expect_npz_required - Failed: UNREACHED utils.step2_provenance: No module named 'utils.step2_provenance'
+FAILED tests/test_walk_forward_gate_blind.py::test_G20b_npz_mismatch_refused - Failed: UNREACHED utils.step2_provenance: No module named 'utils.step2_provenance'
+FAILED tests/test_walk_forward_gate_blind.py::test_G20c_search_space_mismatch_refused - Failed: UNREACHED utils.step2_provenance: No module named 'utils.step2_provenance'
+30 failed, 182 deselected in 1.61s

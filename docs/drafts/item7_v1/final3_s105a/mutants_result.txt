@@ -1,0 +1,33 @@
+KILLED       M-Q1a committed pass_test back to per_draw_exact           configs/walk_forward_gate.json
+    rc=1 tests/test_walk_forward_gate_final3_s105a.py -k committed_pass_test :: 1 failed, 3 deselected, 4 warnings in 1.87s
+    rc=1 tests/test_walk_forward_gate_blind.py -k 'test_config_shipped_defaults and pass_test' :: 1 failed, 225 deselected in 1.30s
+KILLED       M-Q1b per_draw_exact no longer a registered value          agents/walk_forward_gate_stats.py
+    rc=1 tests/test_walk_forward_gate_final3_s105a.py -k committed_pass_test :: 1 failed, 3 deselected, 4 warnings in 1.55s
+KILLED       M-Q1c U3 fallback left at per_draw_exact                   agents/walk_forward_gate_apply.py
+    rc=1 tests/test_walk_forward_gate_final3_s105a.py -k committed_pass_test :: 1 failed, 3 deselected, 4 warnings in 2.03s
+KILLED       M-Q1d calibration passes whatever the rate                 agents/walk_forward_gate_stats.py
+    rc=1 tests/test_walk_forward_gate_final3_s105a.py -k 'calibration_at and per_draw_exact' :: 1 failed, 3 deselected, 4 warnings in 46.94s
+KILLED       M-Q1e calibration needs fewer replicates than the config   agents/walk_forward_gate.py
+    rc=1 tests/test_walk_forward_gate_stats.py -k G19b :: 1 failed, 2 passed, 16 deselected, 4 warnings in 98.02s (0:01:38)
+KILLED       M-Q2a counter journaled in the masked shape too            agents/walk_forward_gate.py
+    rc=1 tests/test_walk_forward_gate_blind.py -k 's105a_3q2 and masked' :: 4 failed, 222 deselected, 4 warnings in 14.46s
+KILLED       M-Q2b counter left out in every shape                      agents/walk_forward_gate.py
+    rc=1 tests/test_walk_forward_gate_blind.py -k 's105a_3q2 and (default or brief)' :: 4 failed, 222 deselected, 4 warnings in 14.13s
+    rc=1 tests/test_walk_forward_gate_blind.py -k s104a_R8 :: 3 failed, 223 deselected, 4 warnings in 11.98s
+KILLED       M-Q2c sealed record loses the counter in the masked shape  agents/walk_forward_gate.py
+    rc=1 tests/test_walk_forward_gate_blind.py -k 's105a_3q2 and masked' :: 4 failed, 222 deselected, 4 warnings in 14.16s
+KILLED       M-Q2d reconcile drops the sealed counter                   agents/walk_forward_gate.py
+    rc=1 tests/test_walk_forward_gate_blind.py -k 's105a_3q2_reconcile and brief' :: 1 failed, 225 deselected, 4 warnings in 5.20s
+KILLED       M-R8a (s104a, re-anchored) counter not journaled           agents/walk_forward_gate.py
+    rc=1 tests/test_walk_forward_gate_blind.py -k s104a_R8 :: 3 failed, 223 deselected, 4 warnings in 11.37s
+    rc=1 tests/test_walk_forward_gate_blind.py -k 's105a_3q2_default' :: 3 failed, 223 deselected, 4 warnings in 10.79s
+KILLED       M-R1a keep-list holds gate_result.json                     tmp/r1/b/bin/tfm_state_backup.sh
+    rc=1 /mnt/scratch/tfm_worktrees/s105a/.proof/lanes/mut_10/tmp/r1/test_r1_patch_on_real_state.py -k r1_rule :: 3 failed, 226 deselected, 4 warnings in 13.04s
+KILLED       M-R1b sealed check off                                     tmp/r1/b/bin/tfm_state_backup.sh
+    rc=1 /mnt/scratch/tfm_worktrees/s105a/.proof/lanes/mut_11/tmp/r1/test_r1_patch_on_real_state.py -k r1_rule :: 3 failed, 226 deselected, 4 warnings in 10.01s
+KILLED       M-R1c orphan folders not handled                           tmp/r1/b/bin/tfm_state_backup.sh
+    rc=1 /mnt/scratch/tfm_worktrees/s105a/.proof/lanes/mut_12/tmp/r1/test_r1_patch_on_real_state.py -k r1_rule :: 3 failed, 226 deselected, 4 warnings in 9.38s
+KILLED       M-R1d keep-list file kept at any depth                     tmp/r1/b/bin/tfm_state_backup.sh
+    rc=1 /mnt/scratch/tfm_worktrees/s105a/.proof/lanes/mut_13/tmp/r1/test_r1_patch_on_real_state.py -k r1_rule :: 3 failed, 226 deselected, 4 warnings in 10.85s
+KILLED       M-R1e withheld results named in the manifest               tmp/r1/b/bin/tfm_state_backup.sh
+    rc=1 /mnt/scratch/tfm_worktrees/s105a/.proof/lanes/mut_14/tmp/r1/test_r1_patch_on_real_state.py -k r1_rule :: 3 failed, 226 deselected, 4 warnings in 10.25s

@@ -1,0 +1,102 @@
+FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF                                                                                                                                                                                                                    [100%]
+============================================================================================================================================= warnings summary =============================================================================================================================================
+tests/test_walk_forward_gate_blind.py::test_config_unknown_value_refused[reservation_dataset_match]
+  /mnt/scratch/tfm_worktrees/sub/20261201-211315-s38_T/agents/history/analysis_history.py:182: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.12/migration/
+    class AnalysisHistory(BaseModel):
+
+tests/test_walk_forward_gate_blind.py::test_config_unknown_value_refused[reservation_dataset_match]
+  /mnt/scratch/tfm_worktrees/sub/20261201-211315-s38_T/agents/contexts/base_agent_context.py:43: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.12/migration/
+    class BaseAgentContext(BaseModel, ABC):
+
+tests/test_walk_forward_gate_blind.py::test_config_unknown_value_refused[reservation_dataset_match]
+  /mnt/scratch/tfm_worktrees/sub/20261201-211315-s38_T/agents/contexts/window_optimizer_context.py:27: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.12/migration/
+    class WindowOptimizerContext(BaseAgentContext):
+
+tests/test_walk_forward_gate_blind.py::test_config_unknown_value_refused[reservation_dataset_match]
+  /mnt/scratch/tfm_worktrees/sub/20261201-211315-s38_T/agents/full_agent_context.py:26: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.12/migration/
+    class FullAgentContext(BaseModel):
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+========================================================================================================================================= short test summary info ==========================================================================================================================================
+FAILED tests/test_walk_forward_gate_blind.py::test_config_shipped_defaults[reservation_dataset_match] - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_config_unknown_value_refused[reservation_dataset_match] - Failed: UNREACHED agents.walk_forward_gate_io: No module named 'agents.walk_forward_gate_io'
+FAILED tests/test_walk_forward_gate_blind.py::test_config_registered_alternates_accepted[reservation_dataset_match=sha_only] - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_reservation_module_is_light - AssertionError: Traceback (most recent call last):
+FAILED tests/test_walk_forward_gate_blind.py::test_reservation_missing_file_refuses - Failed: UNREACHED utils.gate_reservation: No module named 'utils.gate_reservation'
+FAILED tests/test_walk_forward_gate_blind.py::test_reservation_without_reservation_object_refuses - Failed: UNREACHED utils.gate_reservation: No module named 'utils.gate_reservation'
+FAILED tests/test_walk_forward_gate_blind.py::test_load_reservation_reads_slices_and_reservation - Failed: UNREACHED utils.gate_reservation: No module named 'utils.gate_reservation'
+FAILED tests/test_walk_forward_gate_blind.py::test_G11_clean_ranges_admitted_for_every_purpose[wf_frame] - Failed: UNREACHED utils.gate_reservation: No module named 'utils.gate_reservation'
+FAILED tests/test_walk_forward_gate_blind.py::test_G11_clean_ranges_admitted_for_every_purpose[wf_selfplay_window] - Failed: UNREACHED utils.gate_reservation: No module named 'utils.gate_reservation'
+FAILED tests/test_walk_forward_gate_blind.py::test_G11_clean_ranges_admitted_for_every_purpose[wf_split] - Failed: UNREACHED utils.gate_reservation: No module named 'utils.gate_reservation'
+FAILED tests/test_walk_forward_gate_blind.py::test_G11_clean_ranges_admitted_for_every_purpose[step1_screen] - Failed: UNREACHED utils.gate_reservation: No module named 'utils.gate_reservation'
+FAILED tests/test_walk_forward_gate_blind.py::test_G11_clean_ranges_admitted_for_every_purpose[step1_split] - Failed: UNREACHED utils.gate_reservation: No module named 'utils.gate_reservation'
+FAILED tests/test_walk_forward_gate_blind.py::test_G11_clean_ranges_admitted_for_every_purpose[step3_label_block] - Failed: UNREACHED utils.gate_reservation: No module named 'utils.gate_reservation'
+FAILED tests/test_walk_forward_gate_blind.py::test_G11_clean_ranges_admitted_for_every_purpose[selfplay_sieve_params] - Failed: UNREACHED utils.gate_reservation: No module named 'utils.gate_reservation'
+FAILED tests/test_walk_forward_gate_blind.py::test_G11_active_A_refused_outside_a_gate_try[span0-wf_frame] - Failed: UNREACHED utils.gate_reservation: No module named 'utils.gate_reservation'
+FAILED tests/test_walk_forward_gate_blind.py::test_G11_active_A_refused_outside_a_gate_try[span0-wf_selfplay_window] - Failed: UNREACHED utils.gate_reservation: No module named 'utils.gate_reservation'
+FAILED tests/test_walk_forward_gate_blind.py::test_G11_active_A_refused_outside_a_gate_try[span0-wf_split] - Failed: UNREACHED utils.gate_reservation: No module named 'utils.gate_reservation'
+FAILED tests/test_walk_forward_gate_blind.py::test_G11_active_A_refused_outside_a_gate_try[span0-step1_screen] - Failed: UNREACHED utils.gate_reservation: No module named 'utils.gate_reservation'
+FAILED tests/test_walk_forward_gate_blind.py::test_G11_active_A_refused_outside_a_gate_try[span0-step1_split] - Failed: UNREACHED utils.gate_reservation: No module named 'utils.gate_reservation'
+FAILED tests/test_walk_forward_gate_blind.py::test_G11_active_A_refused_outside_a_gate_try[span0-step3_label_block] - Failed: UNREACHED utils.gate_reservation: No module named 'utils.gate_reservation'
+FAILED tests/test_walk_forward_gate_blind.py::test_G11_active_A_refused_outside_a_gate_try[span0-selfplay_sieve_params] - Failed: UNREACHED utils.gate_reservation: No module named 'utils.gate_reservation'
+FAILED tests/test_walk_forward_gate_blind.py::test_G11_active_A_refused_outside_a_gate_try[span1-wf_frame] - Failed: UNREACHED utils.gate_reservation: No module named 'utils.gate_reservation'
+FAILED tests/test_walk_forward_gate_blind.py::test_G11_active_A_refused_outside_a_gate_try[span1-wf_selfplay_window] - Failed: UNREACHED utils.gate_reservation: No module named 'utils.gate_reservation'
+FAILED tests/test_walk_forward_gate_blind.py::test_G11_active_A_refused_outside_a_gate_try[span1-wf_split] - Failed: UNREACHED utils.gate_reservation: No module named 'utils.gate_reservation'
+FAILED tests/test_walk_forward_gate_blind.py::test_G11_active_A_refused_outside_a_gate_try[span1-step1_screen] - Failed: UNREACHED utils.gate_reservation: No module named 'utils.gate_reservation'
+FAILED tests/test_walk_forward_gate_blind.py::test_G11_active_A_refused_outside_a_gate_try[span1-step1_split] - Failed: UNREACHED utils.gate_reservation: No module named 'utils.gate_reservation'
+FAILED tests/test_walk_forward_gate_blind.py::test_G11_active_A_refused_outside_a_gate_try[span1-step3_label_block] - Failed: UNREACHED utils.gate_reservation: No module named 'utils.gate_reservation'
+FAILED tests/test_walk_forward_gate_blind.py::test_G11_active_A_refused_outside_a_gate_try[span1-selfplay_sieve_params] - Failed: UNREACHED utils.gate_reservation: No module named 'utils.gate_reservation'
+FAILED tests/test_walk_forward_gate_blind.py::test_G11_active_A_refused_outside_a_gate_try[span2-wf_frame] - Failed: UNREACHED utils.gate_reservation: No module named 'utils.gate_reservation'
+FAILED tests/test_walk_forward_gate_blind.py::test_G11_active_A_refused_outside_a_gate_try[span2-wf_selfplay_window] - Failed: UNREACHED utils.gate_reservation: No module named 'utils.gate_reservation'
+FAILED tests/test_walk_forward_gate_blind.py::test_G11_active_A_refused_outside_a_gate_try[span2-wf_split] - Failed: UNREACHED utils.gate_reservation: No module named 'utils.gate_reservation'
+FAILED tests/test_walk_forward_gate_blind.py::test_G11_active_A_refused_outside_a_gate_try[span2-step1_screen] - Failed: UNREACHED utils.gate_reservation: No module named 'utils.gate_reservation'
+FAILED tests/test_walk_forward_gate_blind.py::test_G11_active_A_refused_outside_a_gate_try[span2-step1_split] - Failed: UNREACHED utils.gate_reservation: No module named 'utils.gate_reservation'
+FAILED tests/test_walk_forward_gate_blind.py::test_G11_active_A_refused_outside_a_gate_try[span2-step3_label_block] - Failed: UNREACHED utils.gate_reservation: No module named 'utils.gate_reservation'
+FAILED tests/test_walk_forward_gate_blind.py::test_G11_active_A_refused_outside_a_gate_try[span2-selfplay_sieve_params] - Failed: UNREACHED utils.gate_reservation: No module named 'utils.gate_reservation'
+FAILED tests/test_walk_forward_gate_blind.py::test_G14_sealed_B_refused_by_no_flag_calls[span0-wf_frame] - Failed: UNREACHED utils.gate_reservation: No module named 'utils.gate_reservation'
+FAILED tests/test_walk_forward_gate_blind.py::test_G14_sealed_B_refused_by_no_flag_calls[span0-wf_selfplay_window] - Failed: UNREACHED utils.gate_reservation: No module named 'utils.gate_reservation'
+FAILED tests/test_walk_forward_gate_blind.py::test_G14_sealed_B_refused_by_no_flag_calls[span0-wf_split] - Failed: UNREACHED utils.gate_reservation: No module named 'utils.gate_reservation'
+FAILED tests/test_walk_forward_gate_blind.py::test_G14_sealed_B_refused_by_no_flag_calls[span0-step1_screen] - Failed: UNREACHED utils.gate_reservation: No module named 'utils.gate_reservation'
+FAILED tests/test_walk_forward_gate_blind.py::test_G14_sealed_B_refused_by_no_flag_calls[span0-step1_split] - Failed: UNREACHED utils.gate_reservation: No module named 'utils.gate_reservation'
+FAILED tests/test_walk_forward_gate_blind.py::test_G14_sealed_B_refused_by_no_flag_calls[span0-step3_label_block] - Failed: UNREACHED utils.gate_reservation: No module named 'utils.gate_reservation'
+FAILED tests/test_walk_forward_gate_blind.py::test_G14_sealed_B_refused_by_no_flag_calls[span0-selfplay_sieve_params] - Failed: UNREACHED utils.gate_reservation: No module named 'utils.gate_reservation'
+FAILED tests/test_walk_forward_gate_blind.py::test_G14_sealed_B_refused_by_no_flag_calls[span0-gate_try] - Failed: UNREACHED utils.gate_reservation: No module named 'utils.gate_reservation'
+FAILED tests/test_walk_forward_gate_blind.py::test_G14_sealed_B_refused_by_no_flag_calls[span1-wf_frame] - Failed: UNREACHED utils.gate_reservation: No module named 'utils.gate_reservation'
+FAILED tests/test_walk_forward_gate_blind.py::test_G14_sealed_B_refused_by_no_flag_calls[span1-wf_selfplay_window] - Failed: UNREACHED utils.gate_reservation: No module named 'utils.gate_reservation'
+FAILED tests/test_walk_forward_gate_blind.py::test_G14_sealed_B_refused_by_no_flag_calls[span1-wf_split] - Failed: UNREACHED utils.gate_reservation: No module named 'utils.gate_reservation'
+FAILED tests/test_walk_forward_gate_blind.py::test_G14_sealed_B_refused_by_no_flag_calls[span1-step1_screen] - Failed: UNREACHED utils.gate_reservation: No module named 'utils.gate_reservation'
+FAILED tests/test_walk_forward_gate_blind.py::test_G14_sealed_B_refused_by_no_flag_calls[span1-step1_split] - Failed: UNREACHED utils.gate_reservation: No module named 'utils.gate_reservation'
+FAILED tests/test_walk_forward_gate_blind.py::test_G14_sealed_B_refused_by_no_flag_calls[span1-step3_label_block] - Failed: UNREACHED utils.gate_reservation: No module named 'utils.gate_reservation'
+FAILED tests/test_walk_forward_gate_blind.py::test_G14_sealed_B_refused_by_no_flag_calls[span1-selfplay_sieve_params] - Failed: UNREACHED utils.gate_reservation: No module named 'utils.gate_reservation'
+FAILED tests/test_walk_forward_gate_blind.py::test_G14_sealed_B_refused_by_no_flag_calls[span1-gate_try] - Failed: UNREACHED utils.gate_reservation: No module named 'utils.gate_reservation'
+FAILED tests/test_walk_forward_gate_blind.py::test_G14_sealed_B_refused_by_no_flag_calls[span2-wf_frame] - Failed: UNREACHED utils.gate_reservation: No module named 'utils.gate_reservation'
+FAILED tests/test_walk_forward_gate_blind.py::test_G14_sealed_B_refused_by_no_flag_calls[span2-wf_selfplay_window] - Failed: UNREACHED utils.gate_reservation: No module named 'utils.gate_reservation'
+FAILED tests/test_walk_forward_gate_blind.py::test_G14_sealed_B_refused_by_no_flag_calls[span2-wf_split] - Failed: UNREACHED utils.gate_reservation: No module named 'utils.gate_reservation'
+FAILED tests/test_walk_forward_gate_blind.py::test_G14_sealed_B_refused_by_no_flag_calls[span2-step1_screen] - Failed: UNREACHED utils.gate_reservation: No module named 'utils.gate_reservation'
+FAILED tests/test_walk_forward_gate_blind.py::test_G14_sealed_B_refused_by_no_flag_calls[span2-step1_split] - Failed: UNREACHED utils.gate_reservation: No module named 'utils.gate_reservation'
+FAILED tests/test_walk_forward_gate_blind.py::test_G14_sealed_B_refused_by_no_flag_calls[span2-step3_label_block] - Failed: UNREACHED utils.gate_reservation: No module named 'utils.gate_reservation'
+FAILED tests/test_walk_forward_gate_blind.py::test_G14_sealed_B_refused_by_no_flag_calls[span2-selfplay_sieve_params] - Failed: UNREACHED utils.gate_reservation: No module named 'utils.gate_reservation'
+FAILED tests/test_walk_forward_gate_blind.py::test_G14_sealed_B_refused_by_no_flag_calls[span2-gate_try] - Failed: UNREACHED utils.gate_reservation: No module named 'utils.gate_reservation'
+FAILED tests/test_walk_forward_gate_blind.py::test_G11_gate_try_admits_active_slice_only_with_a_real_declaration - Failed: UNREACHED utils.gate_reservation: No module named 'utils.gate_reservation'
+FAILED tests/test_walk_forward_gate_blind.py::test_date_session_map_sha256_exact_and_value_free - Failed: UNREACHED utils.gate_reservation: No module named 'utils.gate_reservation'
+FAILED tests/test_walk_forward_gate_blind.py::test_check_dataset_sha_match - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_Q3_append_admitted_by_key_prefix - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_Q3_append_refused_under_sha_only - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_Q3_key_map_change_refused - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_check_range_with_wrong_dataset_sha_refused - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_G13_check_against_slice[4402-4402-9428-None] - Failed: UNREACHED utils.search_horizon: No module named 'utils.search_horizon'
+FAILED tests/test_walk_forward_gate_blind.py::test_G13_check_against_slice[100-4402-9428-None] - Failed: UNREACHED utils.search_horizon: No module named 'utils.search_horizon'
+FAILED tests/test_walk_forward_gate_blind.py::test_G13_check_against_slice[4403-4402-9428-HORIZON_INSIDE_SLICE] - Failed: UNREACHED utils.search_horizon: No module named 'utils.search_horizon'
+FAILED tests/test_walk_forward_gate_blind.py::test_G13_check_against_slice[9428-4402-9428-HORIZON_INSIDE_SLICE] - Failed: UNREACHED utils.search_horizon: No module named 'utils.search_horizon'
+FAILED tests/test_walk_forward_gate_blind.py::test_G13_check_against_slice[9429-4402-9428-HORIZON_AFTER_SLICE] - Failed: UNREACHED utils.search_horizon: No module named 'utils.search_horizon'
+FAILED tests/test_walk_forward_gate_blind.py::test_G13_check_against_slice[20000-4402-9428-HORIZON_AFTER_SLICE] - Failed: UNREACHED utils.search_horizon: No module named 'utils.search_horizon'
+FAILED tests/test_walk_forward_gate_blind.py::test_G13_unknown_horizon_refuses - Failed: UNREACHED utils.search_horizon: No module named 'utils.search_horizon'
+FAILED tests/test_walk_forward_gate_blind.py::test_G13_trial_table_alone_is_not_authority - Failed: UNREACHED utils.search_horizon: No module named 'utils.search_horizon'
+FAILED tests/test_walk_forward_gate_blind.py::test_G20b_expect_npz_required - Failed: UNREACHED utils.step2_provenance: No module named 'utils.step2_provenance'
+FAILED tests/test_walk_forward_gate_blind.py::test_G20b_npz_mismatch_refused - Failed: UNREACHED utils.step2_provenance: No module named 'utils.step2_provenance'
+FAILED tests/test_walk_forward_gate_blind.py::test_G07b3_no_provenance_refused - Failed: UNREACHED utils.step2_provenance: No module named 'utils.step2_provenance'
+FAILED tests/test_walk_forward_gate_blind.py::test_G07b1_horizon_inside_A_refused - Failed: UNREACHED utils.step2_provenance: No module named 'utils.step2_provenance'
+FAILED tests/test_walk_forward_gate_blind.py::test_G07b2_A_derived_selection_input_refused - Failed: UNREACHED utils.step2_provenance: No module named 'utils.step2_provenance'
+FAILED tests/test_walk_forward_gate_blind.py::test_G07b_d_hand_edited_config_with_valid_pin_refused - Failed: UNREACHED utils.step2_provenance: No module named 'utils.step2_provenance'
+FAILED tests/test_walk_forward_gate_blind.py::test_G20c_search_space_mismatch_refused - Failed: UNREACHED utils.step2_provenance: No module named 'utils.step2_provenance'
+81 failed, 131 deselected, 4 warnings in 2.61s

@@ -1,0 +1,9 @@
+R01_runs_jsonl_per_geometry	APPLIED KILLED rc=1	1 failed, 9 passed, 4 warnings in 4.69s | killed by: test_legacy_folder_without_journal_lines_reads_runs_jsonl_folder_wide
+R02_records_per_geometry	APPLIED KILLED rc=1	1 failed, 9 passed, 4 warnings in 4.59s | killed by: test_legacy_folder_without_journal_lines_reads_runs_jsonl_folder_wide
+R03_journal_per_geometry	APPLIED KILLED rc=1	1 failed, 9 passed, 4 warnings in 4.79s | killed by: test_folder_seed_survives_runs_jsonl_and_record_tamper[delete_runs_jsonl_and_first_record]
+R04_all_three_per_geometry_runs_filter	APPLIED KILLED rc=1	1 failed, 9 passed, 4 warnings in 4.72s | killed by: test_legacy_folder_without_journal_lines_reads_runs_jsonl_folder_wide
+R05_no_folder_check_run_calibration	APPLIED KILLED rc=1	1 failed, 9 passed, 4 warnings in 4.83s | killed by: test_second_state_folder_is_refused_before_any_work
+R06_no_folder_check_calibration_for	APPLIED KILLED rc=1	2 failed, 8 passed, 4 warnings in 4.72s | killed by: test_copied_state_folder_does_not_count_but_a_symlink_to_the_folder_does, test_second_state_folder_is_refused_before_any_work
+R07_folder_compared_without_realpath	APPLIED KILLED rc=1	1 failed, 9 passed, 4 warnings in 4.63s | killed by: test_copied_state_folder_does_not_count_but_a_symlink_to_the_folder_does
+R08_folder_check_never_refuses	APPLIED KILLED rc=1	2 failed, 8 passed, 4 warnings in 4.67s | killed by: test_copied_state_folder_does_not_count_but_a_symlink_to_the_folder_does, test_second_state_folder_is_refused_before_any_work
+TOTAL 8 of 8 killed

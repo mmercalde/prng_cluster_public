@@ -189,7 +189,11 @@ def db():
 # ---------------------------------------------------------------- fixtures --------
 def make_f6(path):
     import datetime as dt
-    d0 = dt.date(2000, 1, 1)
+    # [s99f] synthetic dates start 1990-01-01 so all 6000 rows (to 1998) lie before the item 7
+    # slice reservation's date spans (configs/walk_forward_gate.json slices A/B "dates"): the
+    # reservation admits the synthetic history as foreign (admit_disjoint_dates) and the
+    # discovery boundary is what these gates test. Fixture data only; no gate logic changed.
+    d0 = dt.date(1990, 1, 1)
     recs = [{"date": (d0 + dt.timedelta(days=i // 2)).isoformat(),
              "session": "evening" if i % 2 == 0 else "midday",
              "draw": (i * 37 + 11) % 1000} for i in range(N6)]
@@ -1225,6 +1229,8 @@ def gate_nonscreen():
             # [s95f] the entry admission and the resume check: every new line sits in a block
             # whose guard is a screen objective or the screen study tag (absent off a screen)
             stripped, guards = _strip_s95f(live)
+            if rel == "window_optimizer.py":
+                stripped = _strip_item7_u4(stripped)   # [s99f] registered: item 7 U4 split check
             want = {"window_optimizer.py": 3, "window_optimizer_bayesian.py": 2}[rel]
             check(base == stripped, "NS-text", f"{rel} differs from {BASE[:7]} outside the "
                   f"s95f screen-guarded blocks")
@@ -1812,6 +1818,30 @@ def gate_admit_check():
     last = (p.stdout.strip().splitlines() or [""])[-1]
     check(p.returncode == 1 and '"REFUSED"' in last and "not the prefix" in last,
           "ADMIT-cli", f"rc={p.returncode} {last[:300]} {p.stderr[-300:]}")
+
+
+# [s99f] item 7 Lane 1 U4 (walk-forward gate): the Step 1 split's slice-reservation check in
+# run_bayesian_optimization, registered here as earlier patches are. It runs on every Step 1
+# run (no screen guard): it reads no draw and only refuses. Exactly these code lines may sit
+# between its markers; everything else in the block must be a comment.
+_ITEM7_U4_CODE = [
+    "from utils.gate_reservation import check_range as _gr_check_range",
+    "_gr_check_range(int(split_point), int(len(full_history)), purpose=\"step1_split\",",
+    "dataset_path=lottery_file)",
+]
+
+
+def _strip_item7_u4(src):
+    lines = src.split("\n")
+    starts = [i for i, x in enumerate(lines) if x.strip().startswith("# [ITEM 7 U4] slice reservation")]
+    ends = [i for i, x in enumerate(lines) if x.strip() == "# [ITEM 7 U4 end]"]
+    check(len(starts) == 1 and len(ends) == 1 and starts[0] < ends[0], "NS-text",
+          f"item 7 U4 block markers: starts {starts} ends {ends}")
+    block = lines[starts[0]:ends[0] + 1]
+    code = [x.strip() for x in block if x.strip() and not x.strip().startswith("#")]
+    check(code == _ITEM7_U4_CODE, "NS-text", f"item 7 U4 block holds other code: {code}")
+    del lines[starts[0]:ends[0] + 1]
+    return "\n".join(lines)
 
 
 _S95F_GUARDS = ("getattr(args, 'step1_objective', 'bidirectional_count') != 'bidirectional_count'",

@@ -1,0 +1,60 @@
+FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF                                                                                                                                                                                                                                                              [100%]
+============================================================================================================================================= warnings summary =============================================================================================================================================
+tests/test_walk_forward_gate_blind.py::test_G19b_composite_fixture_reproduces_and_supermartingale_holds
+  /mnt/scratch/tfm_worktrees/sub/20261201-211315-s38_T/agents/history/analysis_history.py:182: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.12/migration/
+    class AnalysisHistory(BaseModel):
+
+tests/test_walk_forward_gate_blind.py::test_G19b_composite_fixture_reproduces_and_supermartingale_holds
+  /mnt/scratch/tfm_worktrees/sub/20261201-211315-s38_T/agents/contexts/base_agent_context.py:43: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.12/migration/
+    class BaseAgentContext(BaseModel, ABC):
+
+tests/test_walk_forward_gate_blind.py::test_G19b_composite_fixture_reproduces_and_supermartingale_holds
+  /mnt/scratch/tfm_worktrees/sub/20261201-211315-s38_T/agents/contexts/window_optimizer_context.py:27: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.12/migration/
+    class WindowOptimizerContext(BaseAgentContext):
+
+tests/test_walk_forward_gate_blind.py::test_G19b_composite_fixture_reproduces_and_supermartingale_holds
+  /mnt/scratch/tfm_worktrees/sub/20261201-211315-s38_T/agents/full_agent_context.py:26: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.12/migration/
+    class FullAgentContext(BaseModel):
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+========================================================================================================================================= short test summary info ==========================================================================================================================================
+FAILED tests/test_walk_forward_gate_blind.py::test_G09_declare_retrain_try_positive_control - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_G16_G17_G19_verdict_and_exact_recompute[lift-PASS] - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_G16_G17_G19_verdict_and_exact_recompute[paired_only-FAIL] - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_G16_G17_G19_verdict_and_exact_recompute[chance_only-FAIL] - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_G16_G17_G19_verdict_and_exact_recompute[between_alphas-FAIL] - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_G16_G17_G19_verdict_and_exact_recompute[null-FAIL] - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_G18_n_min_insufficient - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_G10d_gate_ignores_above_chance_and_headline - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_G10b_one_origin_dropped_refused - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_G10c_row_removed_refused - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_G08e_aggregate_checks[unequal_k] - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_G08e_aggregate_checks[both_k_99] - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_G08e_aggregate_checks[undeclared_abstention] - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_WF_RESULT_INCOMPLETE - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_G09_declaration_durable_before_wf_starts - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_G12_exposure_written_before_grading_and_closed - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_brief25_grader_called_counted_one_arm_per_origin - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_G31_no_fleet_child - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_G19b_composite_fixture_reproduces_and_supermartingale_holds - Failed: UNREACHED agents.walk_forward_gate_stats: No module named 'agents.walk_forward_gate_stats'
+FAILED tests/test_walk_forward_gate_blind.py::test_G21_apply_off_blocks_intent - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_G21a_apply_on_fail_is_not_pass - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_G21c_apply_without_calibration_record_refused - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_Q6_apply_with_stop_present_refused - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_G33_reconcile_aborts_open_intent - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_G25_stop_between_staged_and_commit_aborts - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_G33_reconcile_rolls_forward_after_commit - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_G24_rollback_restores_settings_and_checkpoint[False] - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_G24_rollback_restores_settings_and_checkpoint[True] - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_G24c_rollback_missing_checkpoint_not_silently_skipped - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_loop_hook_without_active_is_today - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_G22_loop_hook_merges_allowlisted_keys_and_n1_source - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_Q6c_loop_hook_refuses_when_pointer_disagrees - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_G28c_entitlement_due_reads_counter_not_primary[4-N_DRAWS-False] - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_G28c_entitlement_due_reads_counter_not_primary[5-CONSECUTIVE_MISSES-True] - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_G28c_entitlement_due_reads_counter_not_primary[7-CONFIDENCE_DRIFT-True] - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_G28_no_entitlement_never_due - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_record_entitlement_writes_journal_line - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_G22b_n1_has_gate_source - AssertionError: today `gate` is dropped and recorded as operator (:436-437)
+FAILED tests/test_walk_forward_gate_blind.py::test_watcher_agent_has_loop_gate_settings_option - AssertionError: 
+39 failed, 173 deselected, 4 warnings in 2.46s

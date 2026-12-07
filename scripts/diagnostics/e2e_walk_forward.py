@@ -53,7 +53,11 @@ Exit codes: 0 done; 2 refused before anything ran; 3 a step failed (stop, no ret
             4 a leak check failed; 5 a guard stopped a step (memory, card);
             6 a switch check failed: a trained family's sidecar does not hold the LL-3 feature
             selection its run record names (per family: --step5-extra-args for every family,
-            --nn-args added for neural_net; lead TASK_LL_SWITCHES_ADDENDUM_2 Fix 2).
+            --nn-args added for neural_net; lead TASK_LL_SWITCHES_ADDENDUM_2 Fix 2);
+            7 (--arms-file only) an arm read-back or pairing check failed: an arm did not run as
+            declared (Step 2 config, device, fresh study, frozen scope, targets, k).
+TWO ARMS (--arms-file, item 7 Lane 1 U1; PLAN_ITEM7_v3 §B.6, §B.6a, §B.7): see the section
+"two arms" below. Without --arms-file nothing of it runs and every output is today's.
 """
 from __future__ import annotations
 
@@ -383,7 +387,7 @@ class Runner:
 
 ENV_KEYS = {"PYTHONPATH", "PYTHONDONTWRITEBYTECODE", "TMPDIR", "XDG_CACHE_HOME", "CUDA_CACHE_PATH",
             "MPLCONFIGDIR", "CUDA_VISIBLE_DEVICES", "HIP_VISIBLE_DEVICES", "S88_FORCE_LGBM_CPU",
-            "OMP_NUM_THREADS", MUTANT_ENV, "E2E_SHIM_MUTANT"}
+            "OMP_NUM_THREADS", MUTANT_ENV, "E2E_SHIM_MUTANT", "E2E_WF_GATE_HOOKS"}
 
 
 def base_env(scratch: Path, cuda_visible: str):
@@ -511,6 +515,23 @@ def parse_args(argv=None):
                         "passthroughs, out-dir), then exit 0 having written nothing (ADDENDUM_4 Fix 1)")
     g.add_argument("--plan-only", action="store_true",
                    help="write run_record.json and PLAN.md and stop (reads dates/sessions only)")
+    g = ap.add_argument_group("two arms (item 7 Lane 1 U1; PLAN_ITEM7_v3 §B.6, §B.7)")
+    g.add_argument("--arms-file", default=None,
+                   help="tfm.wf_arms.v1: incumbent and challenger, each with step2_apply off|on (and its "
+                        "pinned config, one or per origin), one k, one device, the gate's declaration "
+                        "{path, sha256}. Absent (default) = today's driver, every output unchanged")
+    g.add_argument("--gate-primary-k", type=int, default=100,
+                   help="--arms-file: the k both arms must declare (PLAN v3 §B.3: k = 100 primary)")
+    g.add_argument("--step3-max-error-rows", type=int, default=0,
+                   help="--arms-file: Step 3 error rows allowed per arm and origin (default 0: one refuses)")
+    # [s99f] the gate's own route (agents/walk_forward_gate.py _wf_argv, config wf.declaration_flag)
+    g.add_argument("--gate-declaration", default=None,
+                   help="--arms-file inside a gate try: the gate's tries/<slice>/<i>/declaration.json. "
+                        "Its sha256 and (slice, try_index) are the gate_try the reservation verifies; "
+                        "its span bounds the frame and the holdout file. Absent (default) = no gate try")
+    g.add_argument("--arms-distinct-k-rule", choices=DISTINCT_K_RULES, default=None,
+                   help="the distinct_k_rule for a gate-written arms file (tfm.gate.arms_file.v1 has no "
+                        "such field); no default: a gate arms file without it refuses")
     return ap.parse_args(argv)
 
 
@@ -795,6 +816,9 @@ def build_declaration(a, plan_only=False):
         "code": {"head": head, "sha256": code, "python": sys.executable},
         "mutant": mutant(),
     }
+    check_frame_reservation(a, ds, fr)                 # [s99f] L-3: every mode, plan-only too
+    if a.arms_file:
+        decl["arms"] = load_arms(a, ds, Path(a.npz).expanduser().resolve(), fr, idx, pools, seeds, rankers)
     return decl, idx, draws
 
 
@@ -868,14 +892,1043 @@ def rank_summary(rows):
             "note": "descriptive; normal approximation; ties = mid-rank of unvoted values"}
 
 
+# --------------------------------------------------------------- two arms (item 7 U1) ---
+# PLAN_ITEM7_v3_20261201.md §B.6, §B.6a, §B.7, §C Lane 1 (G01-G10, G29); v2 §B.6, §C :391-402.
+# Everything below runs only with --arms-file. Without it the driver is today's driver
+# (G01: no new key in any record, no new file, no new step).
+ARMS_SCHEMA = "tfm.wf_arms.v1"
+ARMS_RESULT_SCHEMA = "tfm.wf_arms_result.v1"
+ARMS_VERSION = "e2e_walk_forward arms 1.0.0-draft-20261201 (item 7 U1)"
+ARM_NAMES = ("incumbent", "challenger")
+ARMS_TOP_KEYS = {"schema", "declaration", "device", "primary_k", "distinct_k_rule", "abstention", "arms", "note"}
+# How a primary-k pool's distinct values are held to k. No default: the arms file must say.
+#   exact          every primary-k pool has exactly k distinct values (PLAN v3 §B.7 step 5 as written)
+#   raw_pool_size  every primary-k pool has raw length k, as Step 6 emits it (prediction_generator.py
+#                  :953-966 takes the top pool_size survivors' votes, no de-duplication); the distinct
+#                  k_t <= k of each draw is recorded per partition. Recorded fact: at pool size 100 only
+#                  9-10 of 1,807 run H draws had 100 distinct values (READY_H6_VOTE_HARNESS_20261123.md:18)
+DISTINCT_K_RULES = ("exact", "raw_pool_size")
+ARM_KEYS = {"name", "k", "device", "step2_apply", "step2_config", "step2_config_by_origin", "note"}
+ARMS_STEP3_SET = {"--step2-apply", "--step2-config"}                    # harness options the driver sets
+ARMS_STEP5_SET = {"--step2-apply", "--step2-config", "--step3-binding"}  # module options the driver sets
+ARMS_SHIM_SET = {"--readback"}
+GATE_HOOKS_MODULE = WT / "agents" / "walk_forward_gate.py"   # gate module (item 7, other lane)
+GATE_HOOKS_ENV = "E2E_WF_GATE_HOOKS"   # self-test only: a stub hooks file; recorded, marks every output
+GATE_HOOK_FUNCS = ("check_reservation", "search_input_horizon")
+FORBIDDEN_RESULT_KEYS = {"above_chance", "headline", "p_one_sided", "p_adjusted", "verdict",
+                         "development_above_background", "lift_point"}
+STEP2_ROW_KEY = "step2"                # utils/step2_config.ROW_KEY (read back, not imported at module load)
+
+
+class ArmCheck(Exception):
+    """A two-arm read-back or pairing check failed (exit 7): the arm did not run as declared."""
+
+
+class ArmsResultError(Exception):
+    """verify_arms_result: the aggregate result file does not check out."""
+
+
+def _step2_mod():
+    if str(WT) not in sys.path:
+        sys.path.insert(0, str(WT))
+    import utils.step2_config as s2
+    return s2
+
+
+def gate_hooks():
+    """THE ONE CALL SITE for the gate module's reservation reader and search-input horizon
+    (PLAN v3 §B.2b, §B.2c; built by another Lane 1 agent). Absent module or function: refuse,
+    never pass (owner rule 2026-11-25: a run that needs a switch not yet present must refuse)."""
+    stub = os.environ.get(GATE_HOOKS_ENV)
+    path = Path(stub) if stub else GATE_HOOKS_MODULE
+    need = (f"a two-arm run needs {', '.join(GATE_HOOK_FUNCS)} from the gate module "
+            f"{GATE_HOOKS_MODULE.relative_to(WT)} (item 7 gate lane); refusing (owner rule 2026-11-25: "
+            f"a run that needs a switch not yet present must refuse)")
+    if not path.is_file():
+        raise Refused(f"gate module {path} is not present: {need}")
+    import importlib.machinery
+    if str(WT) not in sys.path:                    # the gate module imports agents.* and utils.*
+        sys.path.insert(0, str(WT))
+    loader = importlib.machinery.SourceFileLoader("walk_forward_gate_hooks", str(path))
+    spec = importlib.util.spec_from_file_location("walk_forward_gate_hooks", path, loader=loader)
+    m = importlib.util.module_from_spec(spec)
+    try:
+        spec.loader.exec_module(m)
+    except Exception as e:                                       # noqa: BLE001 -- refused, named
+        raise Refused(f"gate module {path} does not import ({type(e).__name__}: {e}): {need}")
+    missing = [f for f in GATE_HOOK_FUNCS if not callable(getattr(m, f, None))]
+    if missing:
+        raise Refused(f"gate module {path} has no {missing}: {need}")
+    return m, {"path": str(path), "sha256": sha256_file(path), "test_stub": bool(stub)}
+
+
+GATE_ARMS_SCHEMA = "tfm.gate.arms_file.v1"       # agents/walk_forward_gate.py _arms_file (U2 D5)
+GATE_ARMS_KEYS = {"schema", "case", "gate_declaration_sha256", "device", "primary_k", "arms", "retrain_arms"}
+GATE_RESULT_NAME = "ARMS_RESULT.json"           # BUILD_BRIEF_ITEM7_LANE1 §2.2: <wf_out>/ARMS_RESULT.json
+
+
+def load_gate_declaration(a):
+    """[s99f] --gate-declaration: the gate's declaration file for this try (D13/R-6). Returns
+    None outside a gate try. Its path must be <state_root>/tries/<slice>/<i>/declaration.json and
+    name the same slice and try index; the sha256 of its bytes is the gate_try's
+    declaration_sha256 (the reservation verifies it against the gate journal)."""
+    if a.gate_declaration is None:
+        return None
+    if getattr(a, "_gate_decl", None) is not None:        # read once per run (one sha for the run)
+        return a._gate_decl
+    if not a.arms_file:
+        raise Refused("--gate-declaration needs --arms-file (a gate try is a two-arm run)")
+    dp = Path(a.gate_declaration).expanduser().resolve()
+    if not dp.is_file():
+        raise Refused(f"--gate-declaration {dp} missing")
+    raw = dp.read_bytes()
+    try:
+        d = json.loads(raw)
+    except ValueError as e:
+        raise Refused(f"--gate-declaration is not JSON: {e}")
+    sl, ti, span = d.get("slice"), d.get("try_index"), d.get("span")
+    if (not isinstance(sl, str) or isinstance(ti, bool) or not isinstance(ti, int) or ti < 1
+            or not isinstance(span, list) or len(span) != 2
+            or not all(isinstance(x, int) and not isinstance(x, bool) for x in span) or not span[0] < span[1]):
+        raise Refused("--gate-declaration needs slice (str), try_index (int >= 1), span [start, end)")
+    if dp.name != "declaration.json" or dp.parent.name != str(ti) or dp.parent.parent.name != sl \
+            or dp.parent.parent.parent.name != "tries":
+        raise Refused(f"--gate-declaration {dp} is not <state_root>/tries/{sl}/{ti}/declaration.json")
+    sha = hashlib.sha256(raw).hexdigest()
+    a._gate_decl = {"path": dp, "sha256": sha, "content": d, "span": list(span),
+                    "state_root": dp.parents[3],
+                    "gate_try": {"slice": sl, "try_index": ti, "declaration_sha256": sha}}
+    return a._gate_decl
+
+
+def _is_sha(x):
+    return isinstance(x, str) and len(x) == 64 and all(c in "0123456789abcdef" for c in x)
+
+
+def gate_step2_blobs(G, arm_id, value):
+    """[s99f] The (config, pin) blob sha256 pair of a gate settings value step2_config, in the
+    shapes the gate writes (agents/walk_forward_gate.py _validate_changes: {config_sha256,
+    pin_sha256}) and U3 admits (walk_forward_gate_apply.validate_settings: a bare config blob sha,
+    or {config_sha256, pin_sha256|null}). A pin the value does not name is taken from the
+    declaration's step2.blobs only when that names the same config; otherwise refused (the
+    driver's Step 2 binding needs the pin beside the config)."""
+    if _is_sha(value):
+        cfg_sha, pin_sha = value, None
+    elif (isinstance(value, dict) and set(value) <= {"config_sha256", "pin_sha256"}
+          and _is_sha(value.get("config_sha256"))
+          and (value.get("pin_sha256") is None or _is_sha(value.get("pin_sha256")))):
+        cfg_sha, pin_sha = value["config_sha256"], value.get("pin_sha256")
+    else:
+        raise Refused(f"arm {arm_id}: step2_config {value!r} is not a blob reference (a sha256, or "
+                      f"{{config_sha256, pin_sha256}})")
+    if pin_sha is None:
+        blobs = (G["content"].get("step2") or {}).get("blobs") or {}
+        if blobs.get("config") != cfg_sha or not _is_sha(blobs.get("pin")):
+            raise Refused(f"arm {arm_id}: step2_config blob {cfg_sha} names no pin and is not the "
+                          f"declaration's step2.blobs.config; refused")
+        pin_sha = blobs["pin"]
+    return cfg_sha, pin_sha
+
+
+def _gate_step2_config(G, arm_id, value, out_parent):
+    """A gate settings value step2_config names a config blob and its pin blob under
+    <state_root>/blobs (gate_step2_blobs). The driver's Step 2 binding needs a config file with its
+    pin beside it (utils.step2_config.pin_path_for), so both blobs are copied, hash-checked, into a
+    content-addressed folder beside the out-dir."""
+    blob_sha, pin_sha = gate_step2_blobs(G, arm_id, value)
+    blobs = {"pin": pin_sha}
+    bdir = G["state_root"] / "blobs"
+    src_c, src_p = bdir / blob_sha, bdir / blobs["pin"]
+    for f, want in ((src_c, blob_sha), (src_p, blobs["pin"])):
+        if not f.is_file() or sha256_file(f) != want:
+            raise Refused(f"arm {arm_id}: gate blob {f} missing or does not hash to its name")
+    s2 = _step2_mod()
+    dst = out_parent / f"gate_step2_{blob_sha[:16]}" / "optimal_scorer_config.json"
+    pin = s2.pin_path_for(dst)
+    if not dst.is_file():
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(src_c, dst)
+        shutil.copyfile(src_p, pin)
+    if sha256_file(dst) != blob_sha or sha256_file(pin) != blobs["pin"]:
+        raise Refused(f"arm {arm_id}: materialised Step 2 config {dst} does not hash to its blob")
+    return {"path": str(dst), "sha256": blob_sha, "pin_sha256": blobs["pin"]}
+
+
+def gate_arms_to_wf(a, B, G):
+    """[s99f] D5: map the gate's arms file (tfm.gate.arms_file.v1, agents/walk_forward_gate.py
+    _arms_file) to this driver's tfm.wf_arms.v1 form, then every check of load_arms runs on it.
+    arm_id and role must agree and be exactly incumbent, challenger (B-1b at the producer)."""
+    if G is None:
+        raise Refused(f"{GATE_ARMS_SCHEMA} needs --gate-declaration (the gate declares first)")
+    if set(B) - GATE_ARMS_KEYS:
+        raise Refused(f"gate arms file: unknown keys {sorted(set(B) - GATE_ARMS_KEYS)}")
+    if B.get("gate_declaration_sha256") != G["sha256"]:
+        raise Refused("G09 gate arms file gate_declaration_sha256 != the --gate-declaration bytes")
+    if B.get("case") != "S" or B.get("retrain_arms") is not None:
+        raise Refused(f"gate arms file case {B.get('case')!r}: only case S (settings) runs here; case R "
+                      f"needs --retrain-arms (U1b, not built), refused")
+    if a.arms_distinct_k_rule is None:
+        raise Refused("a gate arms file needs --arms-distinct-k-rule (no default)")
+    arms = B.get("arms")
+    if not isinstance(arms, list) or [x.get("arm_id") if isinstance(x, dict) else None for x in arms] != list(ARM_NAMES):
+        raise Refused(f"gate arms file arms must be arm_id {list(ARM_NAMES)}, in that order")
+    ab = G["content"].get("abstention")
+    if not isinstance(ab, dict) or ab.get("allow_abstention") is not False:
+        raise Refused(f"gate declaration abstention {ab!r}: v1 runs only with allow_abstention false")
+    out_parent = Path(os.path.abspath(Path(a.out_dir).expanduser())).parent
+    wf_arms, cblobs = [], {}
+    for x in arms:
+        if x.get("role") != x.get("arm_id") or set(x) - {"arm_id", "role", "settings"}:
+            raise Refused(f"gate arm {x.get('arm_id')}: role {x.get('role')!r} must equal arm_id; keys "
+                          f"{sorted(x)}")
+        st = x.get("settings")
+        if not isinstance(st, dict) or set(st) - {"step2_apply", "step2_config"}:
+            raise Refused(f"gate arm {x['arm_id']}: settings must hold only step2_apply, step2_config")
+        arm = {"name": x["arm_id"], "k": B.get("primary_k"), "step2_apply": st.get("step2_apply")}
+        if st.get("step2_apply") == "on":
+            if not st.get("step2_config"):
+                raise Refused(f"gate arm {x['arm_id']}: step2_apply on with no step2_config")
+            arm["step2_config"] = _gate_step2_config(G, x["arm_id"], st["step2_config"], out_parent)
+            cblobs[x["arm_id"]] = arm["step2_config"]["sha256"]       # the config blob sha (string)
+        elif st.get("step2_config") is not None:
+            raise Refused(f"gate arm {x['arm_id']}: a Step 2 config with step2_apply off")
+        else:
+            cblobs[x["arm_id"]] = None
+        wf_arms.append(arm)
+    G["arm_ids"] = {x["arm_id"]: x["role"] for x in arms}
+    G["config_blobs"] = cblobs
+    return {"schema": ARMS_SCHEMA, "declaration": {"path": str(G["path"]), "sha256": G["sha256"]},
+            "device": B.get("device"), "primary_k": B.get("primary_k"),
+            "distinct_k_rule": a.arms_distinct_k_rule, "abstention": {"allow": False}, "arms": wf_arms,
+            "note": f"mapped from {GATE_ARMS_SCHEMA} by the driver (s99f D5)"}
+
+
+def check_frame_reservation(a, ds, frame):
+    """[s99f] L-3: the reservation is read for every run that reads draws by index, not only for
+    --arms-file; a plan-only run is checked too, before anything is planned or written. The frame
+    (train, labels, grade of every selected origin, half-open) is checked as purpose wf_frame with
+    utils.gate_reservation.check_range (light import, read by default, no off switch; plan v3
+    §B.2b). A frame that reaches into the active slice refuses ACTIVE_SLICE_OUTSIDE_TRY, one that
+    reaches into a sealed slice RESERVATION_OVERLAP. Nothing is recorded, so a run outside the
+    slices keeps today's outputs (G01).
+    Inside a gate try (--gate-declaration, which needs --arms-file) the same ranges are checked
+    once, by the gate hook in load_arms, as purpose wf_arms WITH the gate_try (the purpose a gate
+    try admits); here only the tiling is checked: the selected origins' grade blocks must tile the
+    declared span exactly."""
+    G = load_gate_declaration(a)
+    if G is None:
+        if str(WT) not in sys.path:
+            sys.path.insert(0, str(WT))
+        from utils import gate_reservation as gr
+        for o in frame["origins"]:
+            bt = frame["block_table"][o]
+            for part, (s_, e_) in (("train", bt["train"]), ("labels", bt["labels"]),
+                                   ("grade", (bt["start_index"], bt["end_index"]))):
+                try:
+                    gr.check_range(int(s_), int(e_), purpose="wf_frame", dataset_path=ds,
+                                   dataset_sha256=a.dataset_sha256.lower(), gate_try=None)
+                except gr.ReservationError as e:
+                    raise Refused(f"reservation check refused (wf_frame, origin {o} {part} "
+                                  f"[{s_}, {e_})): {e}")
+        return
+    blocks = [(frame["block_table"][o]["start_index"], frame["block_table"][o]["end_index"])
+              for o in frame["origins"]]
+    tiled = all(blocks[j][1] == blocks[j + 1][0] for j in range(len(blocks) - 1))
+    if not tiled or blocks[0][0] != G["span"][0] or blocks[-1][1] != G["span"][1]:
+        raise Refused(f"gate try: origins' grade blocks {blocks} do not tile the declared span "
+                      f"{G['span']} exactly")
+
+
+def check_hook_gate_try(res, G):
+    """[s99f R-6] The reservation hook's record names the gate try it checked under
+    (`gate_try`, None outside one). Inside a gate try (--gate-declaration) it must be exactly the
+    declaration's {slice, try_index, declaration_sha256}; outside one it must be absent or None.
+    A hook record that names no gate_try key inside a gate try refuses (fail closed: a stub or an
+    old hook did not check under the try)."""
+    got = res.get("gate_try") if isinstance(res, dict) else None
+    if G is None:
+        if got is not None:
+            raise Refused(f"reservation hook checked under gate try {got} but this run has no "
+                          f"--gate-declaration")
+        return
+    if not isinstance(res, dict) or "gate_try" not in res:
+        raise Refused("reservation hook record names no gate_try inside a gate try (--gate-declaration); "
+                      "the ranges were not checked under the try")
+    if got != G["gate_try"]:
+        raise Refused(f"reservation hook checked under gate try {got}, not this run's --gate-declaration "
+                      f"try {G['gate_try']}")
+
+
+def _opt_names(s):
+    return {t.split("=", 1)[0] for t in shlex.split(s or "") if t.startswith("--")}
+
+
+def load_arms(a, ds_path, npz_path, frame, idx, pools, seeds, rankers):
+    """--arms-file: validate everything before anything is written (exit 2 on refusal)."""
+    p = Path(a.arms_file).expanduser().resolve()
+    if not p.is_file():
+        raise Refused(f"--arms-file {p} missing")
+    raw = p.read_bytes()
+    try:
+        A = json.loads(raw)
+    except ValueError as e:
+        raise Refused(f"--arms-file is not JSON: {e}")
+    G = load_gate_declaration(a)
+    if isinstance(A, dict) and A.get("schema") == GATE_ARMS_SCHEMA:
+        A = gate_arms_to_wf(a, A, G)
+    elif G is not None:
+        d0 = A.get("declaration") if isinstance(A, dict) else None
+        if not isinstance(d0, dict) or Path(str(d0.get("path"))).expanduser().resolve() != G["path"]:
+            raise Refused("--gate-declaration differs from the arms file's declaration path")
+    if not isinstance(A, dict) or A.get("schema") != ARMS_SCHEMA:
+        raise Refused(f"--arms-file schema must be {ARMS_SCHEMA} or {GATE_ARMS_SCHEMA}")
+    extra = set(A) - ARMS_TOP_KEYS
+    if extra:
+        raise Refused(f"--arms-file: unknown keys {sorted(extra)}")
+    arms = A.get("arms")
+    if not isinstance(arms, list) or [x.get("name") if isinstance(x, dict) else None for x in arms] != list(ARM_NAMES):
+        raise Refused(f"--arms-file arms must be exactly {list(ARM_NAMES)}, in that order")
+    for x in arms:
+        if set(x) - ARM_KEYS:
+            raise Refused(f"arm {x['name']}: unknown keys {sorted(set(x) - ARM_KEYS)}")
+    # G08 (a), (b): one primary k, the same on both arms, equal to the gate's primary k
+    pk = A.get("primary_k")
+    if isinstance(pk, bool) or not isinstance(pk, int) or pk < 1:
+        raise Refused("--arms-file primary_k must be a positive int")
+    ks = {x["name"]: x.get("k") for x in arms}
+    if any(k != pk for k in ks.values()) and not mut("unequal_k_accepted"):
+        raise Refused(f"G08(a) unequal k: arms declare k {ks}, primary_k {pk}; both arms must use the same k")
+    if pk != a.gate_primary_k and not mut("low_k_accepted"):
+        raise Refused(f"G08(b) primary_k {pk} != the gate's primary k {a.gate_primary_k} "
+                      f"(--gate-primary-k; PLAN v3 §B.3: k = 100 primary)")
+    if pk not in pools:
+        raise Refused(f"primary_k {pk} is not one of --pool-sizes {pools}")
+    if A.get("distinct_k_rule") not in DISTINCT_K_RULES:
+        raise Refused(f"--arms-file distinct_k_rule must be one of {list(DISTINCT_K_RULES)} (no default)")
+    if not isinstance(A.get("abstention"), dict) or A["abstention"] != {"allow": False}:
+        raise Refused("--arms-file abstention must be {\"allow\": false} (v1 declares no abstention; "
+                      "G08(d))")
+    # G29 (a): one device per try, both arms, and the driver's own device switches agree
+    dev = A.get("device")
+    if dev not in ("cpu", "cuda"):
+        raise Refused("--arms-file device must be cpu or cuda")
+    adev = {x["name"]: x.get("device", dev) for x in arms}
+    if not mut("mixed_device_accepted"):
+        if any(d != dev for d in adev.values()):
+            raise Refused(f"G29(a) mixed devices {adev} in one try (declared {dev}); one device class per try "
+                          f"(device determinism is an open lead, LEADS.md L-move-3)")
+        want = ({"--step3-device": "cpu", "--step5-cuda": "hidden", "--vote-allow-gpu": False,
+                 "--ranker-device": "cpu"} if dev == "cpu" else
+                {"--step3-device": "cuda", "--step5-cuda": "visible"})
+        got = {"--step3-device": a.step3_device, "--step5-cuda": a.step5_cuda,
+               "--vote-allow-gpu": a.vote_allow_gpu, "--ranker-device": a.ranker_device}
+        bad = {k: got[k] for k in want if got[k] != want[k]}
+        if bad:
+            raise Refused(f"G29(a) declared device {dev} but driver switches {bad} (need {want})")
+    # G09: the gate's declaration exists (written before this driver started) and is the declared bytes
+    d = A.get("declaration")
+    if not isinstance(d, dict) or not d.get("path") or not d.get("sha256"):
+        raise Refused("G09 --arms-file declaration {path, sha256} missing: the gate declares first")
+    dp = Path(d["path"]).expanduser().resolve()
+    if not dp.is_file() or sha256_file(dp) != str(d["sha256"]).lower():
+        raise Refused(f"G09 declaration {dp} missing or its sha256 != the declared {d['sha256']}")
+    if len(seeds) != 1:
+        raise Refused("--arms-file: one split seed per try (--split-seeds); the gate compares one learned arm")
+    if rankers:
+        raise Refused("--arms-file: ranker arms are not part of a two-arm try (v1)")
+    # passthroughs may not carry an option the driver sets for the arms
+    for opt, s, setx in (("--step3-extra-args", a.step3_extra_args, ARMS_STEP3_SET),
+                         ("--step5-extra-args", a.step5_extra_args, ARMS_STEP5_SET | ARMS_SHIM_SET),
+                         ("--nn-args", a.nn_args, ARMS_STEP5_SET | ARMS_SHIM_SET)):
+        hit = _opt_names(s) & setx
+        if hit:
+            raise Refused(f"passthrough refused: {opt} carries {sorted(hit)}, which the driver sets per arm")
+    # Step 2 per arm and per origin (B.6a binding; provenance itself is the gate's G07b)
+    s2 = _step2_mod()
+    origins = frame["origins"]
+    spec = {}
+    for x in arms:
+        ap_ = x.get("step2_apply")
+        if ap_ not in ("off", "on"):
+            raise Refused(f"arm {x['name']}: step2_apply must be off or on")
+        has1, hasN = "step2_config" in x, "step2_config_by_origin" in x
+        if ap_ == "off":
+            if has1 or hasN:
+                raise Refused(f"arm {x['name']}: a Step 2 config with step2_apply off")
+            spec[x["name"]] = {"name": x["name"], "k": x.get("k"), "device": adev[x["name"]],
+                               "step2_apply": "off", "step2_by_origin": None}
+            continue
+        if has1 == hasN:
+            raise Refused(f"arm {x['name']}: step2_apply on needs exactly one of step2_config, "
+                          f"step2_config_by_origin")
+        if has1:
+            by = {str(o): x["step2_config"] for o in origins}
+        else:
+            by = x["step2_config_by_origin"]
+            if not isinstance(by, dict) or set(by) != {str(o) for o in origins}:
+                raise Refused(f"arm {x['name']}: step2_config_by_origin must name exactly origins {origins}")
+        bound = {}
+        for o, c in by.items():
+            if not isinstance(c, dict) or not {"path", "sha256", "pin_sha256"} <= set(c):
+                raise Refused(f"arm {x['name']} origin {o}: step2 config needs path, sha256, pin_sha256")
+            cp = Path(c["path"]).expanduser().resolve()
+            pp = s2.pin_path_for(cp)
+            if not cp.is_file() or sha256_file(cp) != str(c["sha256"]).lower():
+                raise Refused(f"G07 arm {x['name']} origin {o}: Step 2 config {cp} missing or sha256 != declared")
+            if not pp.is_file() or sha256_file(pp) != str(c["pin_sha256"]).lower():
+                raise Refused(f"G07 arm {x['name']} origin {o}: pin {pp} missing or sha256 != declared")
+            try:
+                pin = s2.load_pinned(cp, expect_npz=npz_path)
+            except s2.Step2ConfigError as e:
+                raise Refused(f"G07 arm {x['name']} origin {o}: Step 2 config refused: {e}")
+            bound[o] = {"path": str(cp), "sha256": sha256_file(cp), "pin_path": str(pp),
+                        "pin_sha256": sha256_file(pp), "config_sha256": pin.config_sha256,
+                        "pin_digest": pin.digest, "survivors_npz_sha256": pin.pin.get("survivors_npz_sha256"),
+                        "search_space_matches_current": pin.search_space_matches_current}
+        spec[x["name"]] = {"name": x["name"], "k": x.get("k"), "device": adev[x["name"]],
+                           "step2_apply": "on", "step2_by_origin": bound}
+    # reservation and search-input horizon: the gate module's (one call site, refuses when absent)
+    hooks, hook_id = gate_hooks()
+    ranges = []
+    for o in origins:
+        bt = frame["block_table"][o]
+        ranges.append({"origin": o, "train": bt["train"], "labels": bt["labels"],
+                       "grade": [bt["start_index"], bt["end_index"]]})
+    dsha = sha256_file(ds_path)
+    try:
+        # [s99f R-6] the U1 READY §C signatures, exactly (agents/walk_forward_gate.py
+        # check_reservation / search_input_horizon, D-ALIAS). purpose wf_arms. The gate try is NOT
+        # an argument: the gate hands it to its own wf child in WF_GATE_HOOK_CONTEXT (run_try), so
+        # a hand-run wf can not name one; the hook verifies it against the journal (D-GATETRY)
+        # and returns it, and this driver checks it is the try of its --gate-declaration below.
+        res = hooks.check_reservation(dataset_path=str(ds_path), dataset_sha256=dsha, ranges=ranges,
+                                      purpose="wf_arms")
+    except Exception as e:                                         # noqa: BLE001 -- refused, named
+        raise Refused(f"reservation check refused: {type(e).__name__}: {e}")
+    check_hook_gate_try(res, G)
+    try:
+        hz = hooks.search_input_horizon(npz_path=str(npz_path), generation_digest=sha256_file(npz_path),
+                                        dataset_sha256=dsha)
+    except Exception as e:                                         # noqa: BLE001
+        raise Refused(f"search-input horizon refused: {type(e).__name__}: {e}")
+    if isinstance(hz, bool) or not isinstance(hz, int) or hz < 0:
+        raise Refused(f"search-input horizon {hz!r} is not a non-negative int")
+    early = [r for r in ranges if r["grade"][0] < hz]
+    if early:
+        raise Refused(f"origin {early[0]['origin']}: grade block starts at {early[0]['grade'][0]}, before the "
+                      f"search-input horizon {hz} (every graded draw t must have t >= horizon_exclusive)")
+    return {"version": ARMS_VERSION, "file": {"path": str(p), "sha256": sha256_file(p)},
+            "content": A, "primary_k": pk, "gate_primary_k": a.gate_primary_k, "device": dev,
+            "distinct_k_rule": A["distinct_k_rule"],
+            "arms": spec, "declaration": {"path": str(dp), "sha256": sha256_file(dp)},
+            "abstention": {"allow": False}, "sessions": "pooled (every dataset session)",
+            "gate_hooks": hook_id, "reservation": res if isinstance(res, (dict, list, str)) else repr(res),
+            "search_input_horizon_exclusive": hz, "step3_max_error_rows": a.step3_max_error_rows,
+            "gate": None if G is None else {"declaration": {"path": str(G["path"]), "sha256": G["sha256"]},
+                                            "gate_try": G["gate_try"], "span": G["span"],
+                                            "arm_ids": G.get("arm_ids"),
+                                            "config_blobs": G.get("config_blobs"),
+                                            # [s99f3] the gate config the hook checked under; the
+                                            # run-copy builder reads the same reservation
+                                            "config_path": (res.get("config_path")
+                                                            if isinstance(res, dict) else None)},
+            "rules": {"targets": "every draw of [b_i, b_{i+1}), every dataset session, one pool per arm",
+                      "k": "exactly primary_k distinct values in every primary-k pool of both arms",
+                      "layout": "origin_i/split shared; origin_i/arms/<arm>/{copy,step3,step5,frozen,winner,"
+                                "vote,grade} per arm"}}
+
+
+def check_declaration(decl, when):
+    """G09: the gate's declaration is unchanged since the driver started."""
+    if mut("declaration_recheck_skipped"):
+        return
+    d = decl["arms"]["declaration"]
+    p = Path(d["path"])
+    if not p.is_file() or sha256_file(p) != d["sha256"]:
+        raise Refused(f"G09 declaration {p} changed or vanished {when} (was {d['sha256'][:12]}...); "
+                      f"the try is an ERROR")
+
+
+def check_fresh_study(rd: Path, trials: int) -> dict:
+    """G03: the Step 5 run made exactly one fresh Optuna study in its own directory, holding
+    exactly the declared number of trials (a pre-seeded or reused study holds more)."""
+    sd = rd / "optuna_studies"
+    files = sorted(sd.glob("*")) if sd.is_dir() else []
+    dbs = [f for f in files if f.suffix in (".db", ".log")]
+    out = {"dir": str(sd), "files": [f.name for f in files], "studies": []}
+    if mut("study_not_checked"):
+        out["ok"] = True
+        return out
+    ok = len(dbs) == 1 and len(files) == 1
+    for f in dbs:
+        n, names = None, None
+        if f.suffix == ".db":
+            import sqlite3
+            con = sqlite3.connect(f"file:{f}?mode=ro&immutable=1", uri=True)
+            try:
+                names = [r[0] for r in con.execute("select study_name from studies")]
+                n = con.execute("select count(*) from trials").fetchone()[0]
+            finally:
+                con.close()
+        out["studies"].append({"file": f.name, "study_names": names, "trials": n})
+        ok = ok and names is not None and len(names) == 1 and n == trials
+    out["ok"] = ok
+    return out
+
+
+def device_readback_step3(declared, s3):
+    """G29: Step 3 ran on the declared device class, read from its own per-chunk record."""
+    chunks = s3.get("chunks") or []
+    seen = [c.get("torch_cuda_available") for c in chunks]
+    args_dev = (s3.get("args") or {}).get("device")
+    if declared == "cpu":
+        ok = args_dev == "cpu" and bool(chunks) and all(v is False for v in seen)
+    else:
+        ok = args_dev == "cuda" and bool(chunks) and all(v is True for v in seen) and \
+            all(c.get("cuda_device_name") for c in chunks)
+    if mut("device_fallback_accepted"):
+        ok = True
+    return {"declared": declared, "args_device": args_dev, "chunk_torch_cuda_available": sorted(set(map(str, seen))),
+            "ok": ok}
+
+
+def device_readback_step5(declared, shim):
+    """G29: a Step 5 child ran on its declared device class (shim --readback on)."""
+    rb = ((shim.get("readback") or {}).get("device")) or {}
+    vis = rb.get("cuda_visible_devices_at_start")
+    kids = rb.get("child_calls_cuda_visible_devices") or []
+    if not rb:
+        ok = False
+    elif declared == "cpu":
+        ok = vis == "" and rb.get("torch_cuda_initialized") is not True and all(k in ("", "None") for k in kids)
+    else:
+        ok = bool(vis) and (rb.get("torch_cuda_initialized") is True or any(k not in ("", "None") for k in kids))
+    if mut("device_fallback_accepted"):
+        ok = True
+    return {"declared": declared, "readback": rb, "ok": ok}
+
+
+def device_readback_vote(declared, vrec):
+    """G29: the vote child ran with the declared device visibility (vote harness run record)."""
+    vis = vrec.get("cuda_visible_devices")
+    allow = (vrec.get("declared_parameters") or {}).get("allow_gpu")
+    ok = (vis == "" and not allow) if declared == "cpu" else (bool(vis) and bool(allow))
+    if mut("device_fallback_accepted"):
+        ok = True
+    return {"declared": declared, "cuda_visible_devices": vis, "allow_gpu": allow, "ok": ok}
+
+
+def step5_child_device(arms_dev, fam):
+    """The device a Step 5 family child is declared to run on in a try: lightgbm is forced to CPU by
+    the driver (S88_FORCE_LGBM_CPU, as the compare-models parent); the others take the try's device."""
+    return "cpu" if arms_dev == "cpu" or fam == "lightgbm" else "cuda"
+
+
+def read_pools(path):
+    out = []
+    with open(path) as f:
+        for line in f:
+            if line.strip():
+                out.append(json.loads(line))
+    return out
+
+
+def distinct_hist(recs):
+    h = {}
+    for r in recs:
+        d = len(set(r["pool"]))
+        h[str(d)] = h.get(str(d), 0) + 1
+    return dict(sorted(h.items(), key=lambda x: int(x[0])))
+
+
+def pool_k_ok(r, k, rule):
+    if rule == "exact":
+        return len(r["pool"]) == k and len(set(r["pool"])) == k
+    return len(r["pool"]) == k and len(set(r["pool"])) >= 1
+
+
+def check_pair_pools(expected_targets, pools_by_arm, k, rule="exact"):
+    """G08 (c), (d) and the declared distinct-k rule, before anything is handed to the gate.
+    `pools_by_arm` = {arm: [pool records]}. Every declared target has exactly one record in every
+    arm; no record abstains (v1 declares no abstention); no extra targets; every pool meets the
+    distinct_k_rule (exact: k distinct values; raw_pool_size: raw length k, distinct recorded)."""
+    want = sorted(expected_targets)
+    problems = []
+    per = {}
+    for arm, recs in pools_by_arm.items():
+        tg = [r["target"]["combined_index"] for r in recs]
+        per[arm] = {"records": len(recs), "targets": len(set(tg)), "distinct_k_histogram": distinct_hist(recs)}
+        if not mut("pair_targets_unchecked"):
+            if len(tg) != len(set(tg)):
+                problems.append(f"G08(c) arm {arm}: a target has more than one pool")
+            miss = sorted(set(want) - set(tg))
+            if miss:
+                problems.append(f"G08(c) arm {arm}: declared target(s) {miss[:3]} missing ({len(miss)})")
+            extra = sorted(set(tg) - set(want))
+            if extra:
+                problems.append(f"G08(c) arm {arm}: undeclared target(s) {extra[:3]}")
+        if not mut("abstention_unchecked"):
+            ab = [r["target"]["combined_index"] for r in recs if r.get("abstain")]
+            if ab:
+                problems.append(f"G08(d) arm {arm}: undeclared abstention at {ab[:3]} ({len(ab)})")
+        bad_k = [r["target"]["combined_index"] for r in recs if not r.get("abstain") and not pool_k_ok(r, k, rule)]
+        if bad_k and not mut("distinct_k_unchecked"):
+            problems.append(f"G08 arm {arm}: {len(bad_k)} pool(s) break distinct_k_rule {rule} at k {k} "
+                            f"(first target {bad_k[0]}; distinct k histogram {per[arm]['distinct_k_histogram']})")
+    return {"expected_targets": len(want), "distinct_k_rule": rule, "per_arm": per, "problems": problems,
+            "ok": not problems}
+
+
+def _canon_sha(obj):
+    return hashlib.sha256(canon(obj).encode()).hexdigest()
+
+
+def _find_forbidden(obj, path=""):
+    hits = []
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            if k in FORBIDDEN_RESULT_KEYS:
+                hits.append(f"{path}/{k}")
+            hits += _find_forbidden(v, f"{path}/{k}")
+    elif isinstance(obj, list):
+        for n, v in enumerate(obj):
+            hits += _find_forbidden(v, f"{path}[{n}]")
+    return hits
+
+
+def write_arms_result(out: Path, decl, recs, pairs, decl_checks):
+    """The aggregate file the gate reads (PLAN v3 §B.7 steps 3-5): one partition per (arm, origin)
+    with that partition's primary-k pool file, targets, seal/cutoff and every binding; no verdict,
+    no p-value, no above_chance (the gate grades each partition in counted mode itself)."""
+    A = decl["arms"]
+    pk = A["primary_k"]
+    parts = []
+    for r in recs:
+        arm, i = r["arm"], r["origin"]
+        bt = r["block"]
+        lv = [v for v in r["votes"] if v["role"] == "learned" and v["pool_size"] == pk]
+        if len(lv) != 1:
+            raise StepFailed(f"arms result: origin {i} arm {arm}: {len(lv)} learned votes at k {pk}")
+        v = lv[0]
+        pp = Path(v["dir"]) / "pools.jsonl"
+        recs_p = read_pools(pp)
+        targets = [x["target"]["combined_index"] for x in recs_p]
+        w = next(iter(r["step5"].values()))
+        vrr = Path(v["dir"]) / "run_record.json"
+        g = [x for x in r["grades"] if x["arm_id"] == v["arm_id"]]
+        parts.append({
+            "arm": arm, "origin": i, "block": [bt["start_index"], bt["end_index"]],
+            "upstream_unseen_from_index": bt["start_index"], "seal_from": bt["start_index"],
+            "data_cutoff_index": bt["start_index"], "frequency_control_block": [0, bt["start_index"]],
+            "train": r["train"], "labels": r["label_block"],
+            "targets": {"count": len(targets), "first": min(targets), "last": max(targets),
+                        "combined_index_sha256": _canon_sha(sorted(targets))},
+            "pools": {"path": str(pp), "sha256": sha256_file(pp), "records": len(recs_p), "k": pk,
+                      "distinct_k_histogram": distinct_hist(recs_p)},
+            "vote": {"arm_id": v["arm_id"], "config_id": v["config_id"], "dir": v["dir"],
+                     "run_record_sha256": sha256_file(vrr)},
+            "model": {"family": w["model_type"], "sidecar_sha256": w["frozen_sha256"]["best_model.meta.json"],
+                      "checkpoint_sha256": w["checkpoint_sha256"], "winner_json_sha256": w["winner_json_sha256"],
+                      "rule_used": w["rule_used"]},
+            "step2": r["arm_checks"]["G07_step2"],
+            "device_readback": r["arm_checks"]["G29_device"],
+            "fresh_studies": r["arm_checks"]["G03_fresh_study"],
+            "cutoff": r["arm_checks"]["G04_cutoff"],
+            "step3": r["arm_checks"]["G05_step3"],
+            "scope": r["arm_checks"]["G06_scope"],
+            "origin_summary": {"path": str(Path(r["dir"]) / "origin_summary.json"),
+                               "sha256": sha256_file(Path(r["dir"]) / "origin_summary.json")},
+            "development_grades": [{"session": x["session"], "dir": x["dir"], "summary_sha256": x["summary_sha256"],
+                                    "per_draw_detail_sha256": x["detail_sha256"]} for x in g],
+        })
+    body = {
+        "schema": ARMS_RESULT_SCHEMA, "label": LABEL,
+        "label_text": ("DEVELOPMENT driver output: per-(arm, origin) pool partitions for the gate to grade in "
+                       "counted mode; carries no verdict and no p-value"),
+        "producer": {"driver": str(Path(__file__).resolve()), "driver_sha256": sha256_file(Path(__file__).resolve()),
+                     "version": VERSION, "arms_version": ARMS_VERSION,
+                     "run_record": {"path": str(out / "run_record.json"), "sha256": sha256_file(out / "run_record.json")},
+                     "mutant": mutant(), "gate_hooks": A["gate_hooks"]},
+        "arms_file": A["file"], "declaration": {**A["declaration"], "checks": decl_checks},
+        "dataset": decl["inputs"]["dataset"], "generation_digest": decl["inputs"]["npz"]["generation_digest"],
+        "search_input_horizon_exclusive": A["search_input_horizon_exclusive"],
+        "device": A["device"], "primary_k": pk, "distinct_k_rule": A["distinct_k_rule"],
+        "sessions": decl["frame"]["dataset_sessions"],
+        "abstention": A["abstention"], "arms": list(ARM_NAMES), "origins": decl["frame"]["origins"],
+        "arm_settings": {n: {"step2_apply": s["step2_apply"], "step2_by_origin": s["step2_by_origin"]}
+                         for n, s in A["arms"].items()},
+        "pair_checks": pairs,
+        "partitions": parts,
+        "written": now(),
+    }
+    hits = _find_forbidden(body)
+    if hits:
+        raise StepFailed(f"arms result would carry verdict-like keys {hits[:3]}")
+    body["result_sha256"] = _canon_sha(body)
+    write_json(out / "arms_result.json", body)
+    return body
+
+
+def write_gate_result(out: Path, decl, body, recs) -> dict:
+    """[s99f] D5 / BUILD_BRIEF_ITEM7_LANE1 §2.2: the gate's view of this run, <out>/ARMS_RESULT.json,
+    written only inside a gate try (--gate-declaration). Every value is read back from the arms
+    result and run records just written and verified: step2.apply is what Step 3 read (G07
+    read-back), not what was declared; role is the gate's own arm_id (B-1a, B-1b at the producer).
+    The producer's mutant and gate-hook identity are carried so the gate can refuse a self-test
+    result (R-7)."""
+    A = decl["arms"]
+    GT = A["gate"]
+    by = {(r["arm"], r["origin"]): r for r in recs}
+    origins = []
+    for o in decl["frame"]["origins"]:
+        arms = []
+        for p_ in [x for x in body["partitions"] if x["origin"] == o]:
+            r = by[(p_["arm"], o)]
+            g7, g29 = p_["step2"], p_["device_readback"]
+            arms.append({
+                "arm_id": p_["arm"], "role": GT["arm_ids"][p_["arm"]],
+                "config_id": p_["vote"]["config_id"], "pool_size": A["primary_k"],
+                # the arm_id every line of pools_path carries (the vote's per-partition id); the
+                # gate's grader arm list must declare this id, not the role (e2e test, s99f)
+                "pools_arm_id": p_["vote"]["arm_id"],
+                "pools_path": p_["pools"]["path"], "pools_sha256": p_["pools"]["sha256"],
+                "step2": {"apply": (g7.get("step3") or {}).get("step2_apply"),
+                          "declared_apply": g7.get("step2_apply"),
+                          "config_blob_sha256": GT["config_blobs"].get(p_["arm"]),
+                          "consumed_sha256": {
+                              "step3": (g7.get("step3") or {}).get("config_sha256"),
+                              "step5": {k: v.get("config_sha256") for k, v in (g7.get("step5") or {}).items()},
+                              "vote": {k: v.get("config_sha256") for k, v in (g7.get("vote") or {}).items()}},
+                          "ok": bool(g7.get("ok"))},
+                "device_readback": {"step3": g29.get("step3"), "step5": g29.get("step5"),
+                                    "vote": g29.get("vote"), "ok": bool(g29.get("ok"))},
+                "history_sha256": {"train": r["train_history"]["sha256"],
+                                   "labels": r["leak_checks"]["L1_label_block"]["sha256"]}})
+        b = p_["block"]
+        origins.append({"origin": o, "b_i": b[0], "b_next": b[1], "arms": arms})
+    rr = out / "run_record.json"
+    ar = out / "arms_result.json"
+    g = {"schema": "tfm.wf.arms_result.v1", "label": LABEL,
+         "run_record_sha256": sha256_file(rr), "dataset_sha256": decl["inputs"]["dataset"]["sha256"],
+         "gate_declaration_sha256": GT["declaration"]["sha256"], "gate_try": GT["gate_try"],
+         "device_declared": A["device"], "origins": origins,
+         "arms_result": {"path": str(ar), "sha256": sha256_file(ar)},
+         "producer": {"driver_sha256": sha256_file(Path(__file__).resolve()), "mutant": mutant(),
+                      "gate_hooks": A["gate_hooks"]},
+         "written": now()}
+    hits = _find_forbidden(g)
+    if hits:
+        raise StepFailed(f"gate result would carry verdict-like keys {hits[:3]}")
+    write_json(out / GATE_RESULT_NAME, g)
+    return g
+
+
+def verify_arms_result(path) -> dict:
+    """For the gate: re-check an arms_result.json against the files it names. Raises
+    ArmsResultError naming the first problem; returns a summary. Never reads a grade."""
+    path = Path(path)
+    try:
+        R = json.loads(path.read_bytes())
+    except (OSError, ValueError) as e:
+        raise ArmsResultError(f"{path}: unreadable: {e}")
+    if not isinstance(R, dict) or R.get("schema") != ARMS_RESULT_SCHEMA:
+        raise ArmsResultError(f"{path}: schema is not {ARMS_RESULT_SCHEMA}")
+    body = {k: v for k, v in R.items() if k != "result_sha256"}
+    if _canon_sha(body) != R.get("result_sha256"):
+        raise ArmsResultError("result_sha256 does not match the file's contents (edited after writing)")
+    hits = _find_forbidden(R)
+    if hits:
+        raise ArmsResultError(f"verdict-like keys present {hits[:3]}; a result file carries none")
+    rr = R["producer"]["run_record"]
+    if not Path(rr["path"]).is_file() or sha256_file(rr["path"]) != rr["sha256"]:
+        raise ArmsResultError(f"run record {rr['path']} missing or changed")
+    run = json.loads(Path(rr["path"]).read_bytes())
+    origins = run["frame"]["origins"]
+    if R["origins"] != origins:
+        raise ArmsResultError(f"origins {R['origins']} != the run record's {origins}")
+    if R["arms"] != list(ARM_NAMES) or list(run.get("arms", {}).get("arms", {})) != list(ARM_NAMES):
+        raise ArmsResultError("arms are not the run record's incumbent and challenger")
+    if run["arms"]["file"]["sha256"] != R["arms_file"]["sha256"] or \
+            run["arms"]["declaration"]["sha256"] != R["declaration"]["sha256"]:
+        raise ArmsResultError("arms file or declaration sha256 differs from the run record's")
+    dp = Path(R["declaration"]["path"])
+    if not dp.is_file() or sha256_file(dp) != R["declaration"]["sha256"]:
+        raise ArmsResultError(f"G09 declaration {dp} missing or changed since the run")
+    pk = R["primary_k"]
+    if pk != run["arms"]["primary_k"] or R.get("distinct_k_rule") != run["arms"]["distinct_k_rule"]:
+        raise ArmsResultError("primary_k or distinct_k_rule differs from the run record's")
+    rule = R["distinct_k_rule"]
+    keys = [(p["arm"], p["origin"]) for p in R["partitions"]]
+    want = [(a_, o) for o in origins for a_ in ARM_NAMES]
+    if sorted(keys) != sorted(want) or len(keys) != len(set(keys)):
+        raise ArmsResultError(f"partitions {sorted(keys)} are not exactly arms x origins {want}")
+    bt = {b["block"]: b for b in run["frame"]["block_table"]}
+    tsets = {}
+    for p in R["partitions"]:
+        b = bt[p["origin"]]
+        blk = [b["start_index"], b["end_index"]]
+        if p["block"] != blk or p["upstream_unseen_from_index"] != blk[0] or p["seal_from"] != blk[0] \
+                or p["data_cutoff_index"] != blk[0]:
+            raise ArmsResultError(f"{p['arm']} origin {p['origin']}: block/seal/cutoff not the run record's {blk}")
+        pf = Path(p["pools"]["path"])
+        if not pf.is_file() or sha256_file(pf) != p["pools"]["sha256"]:
+            raise ArmsResultError(f"{p['arm']} origin {p['origin']}: pools file {pf} missing or changed")
+        recs = read_pools(pf)
+        tg = sorted(x["target"]["combined_index"] for x in recs)
+        if len(recs) != p["pools"]["records"] or len(recs) != p["targets"]["count"] or \
+                _canon_sha(tg) != p["targets"]["combined_index_sha256"] or tg != list(range(blk[0], blk[1])):
+            raise ArmsResultError(f"{p['arm']} origin {p['origin']}: targets are not every draw of {blk}")
+        for x in recs:
+            if x.get("abstain") or not pool_k_ok(x, pk, rule):
+                raise ArmsResultError(f"{p['arm']} origin {p['origin']}: target {x['target']['combined_index']} "
+                                      f"abstains or breaks distinct_k_rule {rule} at k {pk}")
+            if x.get("config_id") != p["vote"]["config_id"] or x.get("arm_id") != p["vote"]["arm_id"]:
+                raise ArmsResultError(f"{p['arm']} origin {p['origin']}: pool record config_id/arm_id is not "
+                                      f"the partition's binding")
+            if x.get("data_cutoff_index") != blk[0]:
+                raise ArmsResultError(f"{p['arm']} origin {p['origin']}: pool cutoff != {blk[0]}")
+        vr = Path(p["vote"]["dir"]) / "run_record.json"
+        if not vr.is_file() or sha256_file(vr) != p["vote"]["run_record_sha256"]:
+            raise ArmsResultError(f"{p['arm']} origin {p['origin']}: vote run record missing or changed")
+        vrec = json.loads(vr.read_bytes())
+        if vrec.get("config_id") != p["vote"]["config_id"] or vrec.get("arm_id") != p["vote"]["arm_id"]:
+            raise ArmsResultError(f"{p['arm']} origin {p['origin']}: config_id/arm_id differ from the vote's own record")
+        os_ = Path(p["origin_summary"]["path"])
+        if not os_.is_file() or sha256_file(os_) != p["origin_summary"]["sha256"]:
+            raise ArmsResultError(f"{p['arm']} origin {p['origin']}: origin summary missing or changed")
+        for chk in ("step2", "device_readback", "fresh_studies", "cutoff", "step3", "scope"):
+            if not (p.get(chk) or {}).get("ok"):
+                raise ArmsResultError(f"{p['arm']} origin {p['origin']}: {chk} not ok")
+        tsets.setdefault(p["origin"], {})[p["arm"]] = tg
+    for o, d in tsets.items():
+        if d["incumbent"] != d["challenger"]:
+            raise ArmsResultError(f"origin {o}: the arms' target sets differ")
+    return {"ok": True, "origins": origins, "partitions": len(keys), "primary_k": pk, "distinct_k_rule": rule,
+            "targets": sum(len(d["incumbent"]) for d in tsets.values()),
+            "config_ids": {f"{p['arm']}/o{p['origin']}": p["vote"]["config_id"] for p in R["partitions"]},
+            "gate_hooks_test_stub": R["producer"]["gate_hooks"].get("test_stub")}
+
+
+def swap_step2_config(s2o, decl):
+    """Self-test fault (G07 b): replace the declared config and its pin by another VALID pinned
+    config for the same NPZ after the declaration (load_pinned accepts it; only the read-back of
+    the declared bytes can catch it). Once per file."""
+    s2 = _step2_mod()
+    cp = Path(s2o["path"])
+    if sha256_file(cp) != s2o["sha256"]:
+        return
+    pin = json.loads(s2.pin_path_for(cp).read_bytes())
+    params = dict(pin["params"])
+    sp = pin["search_space"]["residue_mod_1"]
+    params["residue_mod_1"] = sp["low"] if params["residue_mod_1"] != sp["low"] else sp["low"] + 1
+    s2.write_config_and_pin(params, cp, producer={**pin.get("producer", {}), "mutant": "swap_step2_config"},
+                            inputs=pin["inputs"])
+
+
+def other_pinned_config(s2o, d: Path) -> str:
+    """Self-test fault (G07 c): a second valid pin for the same NPZ, other params, for Step 5 only."""
+    s2 = _step2_mod()
+    d.mkdir(parents=True, exist_ok=True)
+    pin = json.loads(Path(s2o["pin_path"]).read_bytes())
+    params = dict(pin["params"])
+    sp = pin["search_space"]["residue_mod_2"]
+    params["residue_mod_2"] = sp["low"] if params["residue_mod_2"] != sp["low"] else sp["low"] + 1
+    cp = d / Path(s2o["path"]).name
+    if not cp.exists():
+        s2.write_config_and_pin(params, cp, producer={**pin.get("producer", {}), "mutant": "step5_other_pin"},
+                                inputs=pin["inputs"])
+    return str(cp)
+
+
+ARM_OWN_DIRS = ("copy", "step3", "step5", "frozen", "winner", "vote", "grade")
+
+
+def arm_isolation(out, i, arm, P, s3):
+    """G02: this arm's copy, Step 3, Step 5, frozen, winner, vote and grade directories are its
+    own (no path equal to or inside another arm's), and Step 3's record is of this arm's copy."""
+    problems = []
+    mine = {k: Path(P[k]).resolve() for k in ARM_OWN_DIRS}
+    for other in ARM_NAMES:
+        if other == arm:
+            continue
+        Q = origin_paths(out, i, other)
+        for k in ARM_OWN_DIRS:
+            q = Path(Q[k]).resolve()
+            for kk, m in mine.items():
+                if m == q or is_under(m, q) or is_under(q, m):
+                    problems.append(f"{kk} {m} overlaps {other}'s {k}")
+    rc = Path(((s3.get("run_copy") or {}).get("dir")) or "/nonexistent").resolve()
+    if rc != mine["copy"]:
+        problems.append(f"Step 3 record is of run copy {rc}, not this arm's {mine['copy']}")
+    return {"own_dirs": {k: str(v) for k, v in mine.items()}, "shared": {"split": str(P["split"])},
+            "problems": problems, "ok": not problems}
+
+
+def step3_error_check(rows, s3, max_rows):
+    """G05: Step 3 exit (the step ran to exit 0: R.step raises otherwise), its status, and the
+    error rows in its output (a row with an 'error' key, and the chunks' own seed-error counts)."""
+    n_rows = sum(1 for r in rows if isinstance(r, dict) and "error" in r)
+    n_flag = sum(int((c.get("flags") or {}).get("seed_errors") or 0) for c in (s3.get("chunks") or []))
+    n = max(n_rows, n_flag)
+    if mut("step3_error_rows_dropped"):
+        n = 0
+    return {"exit": 0, "status": s3.get("status"), "partial": s3.get("partial"), "rows": len(rows),
+            "error_rows": n, "error_rows_in_output": n_rows, "chunk_seed_errors": n_flag,
+            "max_error_rows": max_rows, "ok": s3.get("status") == "ok" and not s3.get("partial") and n <= max_rows}
+
+
+def _row_step2(r):
+    md = r.get("metadata") if isinstance(r, dict) else None
+    return md.get(STEP2_ROW_KEY) if isinstance(md, dict) else None
+
+
+def step2_readback_step3(s2o, s3, rows):
+    """G07, Step 3: what the harness recorded it read, and the stamp on every row."""
+    problems = []
+    rec = s3.get("step2")
+    stamps = {json.dumps(_row_step2(r), sort_keys=True) for r in rows}
+    if s2o is None:
+        if rec is not None:
+            problems.append("an off arm's Step 3 ran with Step 2 on")
+        if stamps != {"null"}:
+            problems.append(f"an off arm's rows carry Step 2 stamps {sorted(stamps)[:2]}")
+        return {"step2_apply": "off", "row_stamps": sorted(stamps), "problems": problems, "ok": not problems}
+    if not isinstance(rec, dict) or rec.get("step2_apply") != "on":
+        problems.append("Step 3 recorded no Step 2 on (the on arm ran off)")
+        rec = {}
+    cfg, pin = rec.get("config") or {}, rec.get("pin") or {}
+    if cfg.get("sha256") != s2o["sha256"] or Path(cfg.get("path") or "/x").resolve() != Path(s2o["path"]).resolve():
+        problems.append(f"Step 3 read config {cfg.get('sha256')}, declared {s2o['sha256']}")
+    if pin.get("sha256") != s2o["pin_sha256"]:
+        problems.append(f"Step 3 read pin {pin.get('sha256')}, declared {s2o['pin_sha256']}")
+    if rec.get("config_sha256") != s2o["config_sha256"] or rec.get("pin_digest") != s2o["pin_digest"]:
+        problems.append("Step 3's config_sha256/pin_digest are not the declared pin's")
+    want = json.dumps({"applied": True, "config_sha256": s2o["config_sha256"]}, sort_keys=True)
+    if stamps != {want}:
+        problems.append(f"rows carry stamps {sorted(stamps)[:2]}, not the declared config only")
+    br = rec.get("binding_record") or {}
+    if not br.get("path") or not Path(br["path"]).is_file() or sha256_file(br["path"]) != br.get("sha256"):
+        problems.append("Step 3 binding record missing or changed")
+    return {"step2_apply": "on", "config_sha256": rec.get("config_sha256"), "pin_digest": rec.get("pin_digest"),
+            "config_file_sha256": cfg.get("sha256"), "pin_file_sha256": pin.get("sha256"),
+            "binding_record": br, "row_stamps": sorted(stamps), "problems": problems, "ok": not problems}
+
+
+def step2_readback_step5(s2o, shim, side, s3, surv):
+    """G07, Step 5: the module argv the shim recorded (with each file's sha256) and the Step 2
+    record the module wrote into the sidecar (data_context.step2)."""
+    problems = []
+    rb = ((shim.get("readback") or {}).get("step2")) or {}
+    dc2 = (side.get("data_context") or {}).get("step2")
+    if not rb:
+        problems.append("the shim recorded no Step 2 read-back")
+    if s2o is None:
+        if rb.get("step2_apply") != "off":
+            problems.append(f"an off arm's Step 5 ran with --step2-apply {rb.get('step2_apply')}")
+        if dc2 is not None:
+            problems.append("an off arm's sidecar records a Step 2 config")
+        return {"step2_apply": "off", "problems": problems, "ok": not problems}
+    if rb.get("step2_apply") != "on":
+        problems.append(f"Step 5 ran with --step2-apply {rb.get('step2_apply')}")
+    if (rb.get("step2_config") or {}).get("sha256") != s2o["sha256"]:
+        problems.append(f"Step 5 read config {(rb.get('step2_config') or {}).get('sha256')}, declared {s2o['sha256']}")
+    if (rb.get("step2_pin") or {}).get("sha256") != s2o["pin_sha256"]:
+        problems.append(f"Step 5 read pin {(rb.get('step2_pin') or {}).get('sha256')}, declared {s2o['pin_sha256']}")
+    br = ((s3.get("step2") or {}).get("binding_record") or {})
+    if (rb.get("step3_binding") or {}).get("sha256") != br.get("sha256"):
+        problems.append("Step 5's --step3-binding is not this arm's Step 3 binding record")
+    if not isinstance(dc2, dict) or dc2.get("config_sha256") != s2o["config_sha256"] \
+            or dc2.get("pin_digest") != s2o["pin_digest"]:
+        problems.append(f"sidecar data_context.step2 {None if not isinstance(dc2, dict) else dc2.get('config_sha256')} "
+                        f"is not the declared config {s2o['config_sha256']}")
+    elif dc2.get("step3_aggregate_sha256") != sha256_file(surv):
+        problems.append("sidecar data_context.step2 names another Step 3 aggregate")
+    return {"step2_apply": "on", "argv": rb, "sidecar_step2": dc2, "problems": problems, "ok": not problems}
+
+
+def step2_readback_vote(s2o, vr, models_dir, sidecar_sha):
+    """G07, the consumer (Step 6 vote): it verified the frozen sidecar's bytes, and that sidecar
+    records the declared Step 2 config (on) or none (off)."""
+    problems = []
+    dp_ = vr.get("declared_parameters") or {}
+    if dp_.get("expect_sidecar_sha256") != sidecar_sha:
+        problems.append("the vote did not verify the frozen winner sidecar")
+    sp = Path(models_dir) / "best_model.meta.json"
+    side = json.load(open(sp)) if sp.is_file() else {}
+    if sha256_file(sp) != sidecar_sha if sp.is_file() else True:
+        problems.append("frozen sidecar missing or changed")
+    dc2 = (side.get("data_context") or {}).get("step2")
+    if s2o is None:
+        if dc2 is not None:
+            problems.append("an off arm's voted model records a Step 2 config")
+    elif not isinstance(dc2, dict) or dc2.get("config_sha256") != s2o["config_sha256"]:
+        problems.append("the voted model does not record the declared Step 2 config")
+    return {"sidecar_sha256": sidecar_sha, "model_step2_config_sha256": (dc2 or {}).get("config_sha256")
+            if isinstance(dc2, dict) else None, "problems": problems, "ok": not problems}
+
+
+def frozen_scope_check(rec, P, surv, decl, winners, frozen_all, AC):
+    """G06: right before the first vote, re-hash every input the votes read: the scored file,
+    the run copy's NPZ, the Step 3 binding record (on), each frozen winner and family."""
+    problems = []
+    if sha256_file(surv) != rec["labels"]["survivors_with_scores_sha256"]:
+        problems.append(f"scored file {surv} changed after Step 3/Step 5 read it")
+    npz = P["copy"] / "bidirectional_survivors_binary.npz"
+    if sha256_file(npz) != decl["inputs"]["npz"]["generation_digest"]:
+        problems.append("run copy NPZ is not the generation digest")
+    br = ((AC.get("G07_step2") or {}).get("step3") or {}).get("binding_record") or {}
+    if br.get("path") and sha256_file(br["path"]) != br.get("sha256"):
+        problems.append("Step 3 binding record changed")
+    for s_, w in winners.items():
+        for n, h in w["frozen_sha256"].items():
+            if sha256_file(Path(w["frozen_dir"]) / n) != h:
+                problems.append(f"winner s{s_} {n} changed")
+    for s_, fams in frozen_all.items():
+        for fam, f in fams.items():
+            for n, h in f["sha256"].items():
+                if sha256_file(Path(f["dir"]) / n) != h:
+                    problems.append(f"frozen {fam} s{s_} {n} changed")
+    return {"scored_sha256": rec["labels"]["survivors_with_scores_sha256"], "problems": problems,
+            "ok": not problems}
+
+
+def check_origin_pair(decl, i, by_arm):
+    """After both arms of origin i: G08 (c), (d) and the distinct-k rule on the primary-k pools;
+    both arms share the split files, block, seal and k (G02)."""
+    A = decl["arms"]
+    pk = A["primary_k"]
+    bt = decl["frame"]["block_table"][i]
+    expected = range(bt["start_index"], bt["end_index"])
+    pools = {}
+    shared = {}
+    for arm, r in by_arm.items():
+        lv = [v for v in r["votes"] if v["role"] == "learned" and v["pool_size"] == pk]
+        pools[arm] = read_pools(Path(lv[0]["dir"]) / "pools.jsonl") if len(lv) == 1 else []
+        if mut("drop_target_challenger") and arm == "challenger" and pools[arm]:   # self-test fault (G08 c)
+            pools[arm] = pools[arm][1:]
+        if mut("abstain_challenger") and arm == "challenger" and pools[arm]:       # self-test fault (G08 d)
+            pools[arm][0] = {**pools[arm][0], "abstain": True, "pool": []}
+        shared[arm] = (r["train_history"]["sha256"], r["leak_checks"]["L5_vote_seal"]["seal_from"],
+                       tuple(r["leak_checks"]["L6_grade_block"]["grade_block"]))
+    out = check_pair_pools(expected, pools, pk, A["distinct_k_rule"])
+    if len(set(shared.values())) != 1:
+        out["problems"].append(f"G02 arms do not share split files, seal and grade block: {shared}")
+        out["ok"] = False
+    out["origin"] = i
+    return out
+
+
 # --------------------------------------------------------------------------- origin -----
 def py():
     return [sys.executable, "-u", "-B"]
 
 
-def origin_paths(out: Path, i: int):
-    o = out / f"origin_{i}"
-    return {"o": o, "split": o / "split", "copy": o / "copy", "step3": o / "step3", "step5": o / "step5",
+def origin_paths(out: Path, i: int, arm=None):
+    """arm None (no --arms-file) = today's layout. With an arm: split files stay shared at
+    origin_i/split; everything an arm builds lives under origin_i/arms/<arm>/ (G02)."""
+    o0 = out / f"origin_{i}"
+    o = o0 if arm is None else o0 / "arms" / arm
+    return {"o": o, "split": o0 / "split", "copy": o / "copy", "step3": o / "step3", "step5": o / "step5",
             "frozen": o / "frozen", "winner": o / "winner", "vote": o / "vote", "grade": o / "grade",
             "scratch": o / "_env"}
 
@@ -894,39 +1947,93 @@ def make_read_only(d: Path):
     d.chmod(stat.S_IRUSR | stat.S_IXUSR | stat.S_IRGRP | stat.S_IXGRP | stat.S_IROTH | stat.S_IXOTH)
 
 
-def run_origin(R: Runner, a, decl, i, idx, draws, prev_rec):
+def run_origin(R: Runner, a, decl, i, idx, draws, prev_rec, arm=None):
     fr = decl["frame"]
     bt = fr["block_table"][i]
     b_i, b_next = bt["start_index"], bt["end_index"]
     T, _ = label_window(fr, b_i)
-    P = origin_paths(R.out, i)
-    P["o"].mkdir(exist_ok=a.resume)
+    P = origin_paths(R.out, i, arm)
+    P["o"].mkdir(parents=arm is not None, exist_ok=a.resume)
     P["scratch"].mkdir(exist_ok=True)
     rec = {"label": LABEL, "origin": i, "block": bt, "train": [0, T], "label_block": [T, b_i],
            "leak_checks": {}, "mutant": mutant()}
+    AS = decl.get("arms")
+    spec = AS["arms"][arm] if (AS is not None and arm is not None) else None
+    armed = spec is not None              # two-arm checks run only with --arms-file
+    if armed:
+        rec.update(arm=arm, dir=str(P["o"]), arm_checks={})
+        AC = rec["arm_checks"]
+        s2o = spec["step2_by_origin"][str(i)] if spec["step2_apply"] == "on" else None
+        arm_pre = f"{arm}_"
+    else:
+        s2o, arm_pre = None, ""
     label_end = b_next if mut("label_includes_origin") else b_i
+    GT = (AS or {}).get("gate") if armed else None          # [s99f] the gate try, if any
+    # [s104a owner R12] in a gate try the holdout ends at the label block's end (the origin b_i):
+    # no draw at or after the origin is written for the run-copy builder (Step 3's inputs)
+    hold_end = label_end if GT else len(draws)
     cpu_env = base_env(P["scratch"], "")
 
     # ---- 0. split files: train [0, T), holdout [T, N) as the builder's contract needs --------
     P["split"].mkdir(exist_ok=True)
     trp, hop = P["split"] / "train_history.json", P["split"] / "holdout_history.json"
     if not trp.exists():
-        write_json(trp, draws[:T])
-        write_json(hop, draws[T:])      # the builder checks dataset == train + holdout; it lists
-                                        # holdout[label_count:] only as grade records nobody upstream reads
+        cut = T + 1 if (armed and mut("train_off_by_one")) else T   # self-test fault (G04)
+        write_json(trp, draws[:cut])
+        # [s99f] L-4, [s104a owner R12]: in a gate try the holdout ends at the origin b_i (so no
+        # row at or after the origin, and none of a later sealed slice, is written); outside a
+        # gate try it runs to the dataset end, as before.
+        write_json(hop, draws[cut:hold_end])    # the builder checks dataset == train + holdout; it
+                                                # lists holdout[label_count:] only as grade records
     train_sha = sha256_file(trp)
     rec["train_history"] = {"path": str(trp), "sha256": train_sha, "draws": T}
+    # [s109e A3-4, owner R12] in a gate try the builder gets a dataset file that stops at the
+    # origin (rows [0, hold_end) of the declared dataset, byte-for-byte records), never the whole
+    # reserved dataset; outside a gate try it gets the declared dataset as before.
+    ds_arg = {"path": decl["inputs"]["dataset"]["path"], "sha256": decl["inputs"]["dataset"]["sha256"]}
+    if GT:
+        dsp = P["split"] / "dataset_prefix.json"
+        if not dsp.exists():
+            src = Path(decl["inputs"]["dataset"]["path"])
+            raw = src.read_bytes()
+            if hashlib.sha256(raw).hexdigest() != decl["inputs"]["dataset"]["sha256"]:
+                raise Refused(f"dataset {src} changed since the declaration (sha256)")
+            rows = json.loads(raw)
+            if not isinstance(rows, list) or len(rows) < hold_end:
+                raise Refused(f"dataset {src} has no rows [0, {hold_end})")
+            write_json(dsp, rows[:hold_end])
+        ds_arg = {"path": str(dsp), "sha256": sha256_file(dsp)}
+        rec["dataset_prefix"] = {"path": ds_arg["path"], "sha256": ds_arg["sha256"],
+                                 "rows": hold_end}
+    if armed:
+        # G04 cutoff, first part: the bytes every child will consume end exactly at T and b_i
+        n_tr, n_ho = len(json.load(open(trp))), len(json.load(open(hop)))
+        AC["G04_cutoff"] = {"train_file_draws": n_tr, "T": T, "b_i": b_i,
+                            "split_total": n_tr + n_ho, "dataset_rows": len(draws),
+                            "holdout_end": hold_end,
+                            "ok": n_tr == T and n_tr + n_ho == hold_end}
+        if not AC["G04_cutoff"]["ok"] and not mut("cutoff_unreconciled"):
+            raise LeakCheck(f"G04 origin {i} arm {arm}: train file holds {n_tr} draws, the origin's train is "
+                            f"[0, {T}) (split total {n_tr + n_ho} of {len(draws)}); cutoff does not reconcile")
 
     # ---- 1. run copy (labels = [T, b_i)) ----------------------------------------------
     argv = py() + [str(BUILDER), "--npz", decl["inputs"]["npz"]["path"],
                    "--generation-digest", decl["inputs"]["npz"]["generation_digest"],
                    "--train-history", str(trp), "--holdout-history", str(hop),
-                   "--dataset", decl["inputs"]["dataset"]["path"],
-                   "--dataset-digest", decl["inputs"]["dataset"]["sha256"]]
+                   "--dataset", ds_arg["path"],
+                   "--dataset-digest", ds_arg["sha256"]]
     for c in decl["inputs"]["scorer_configs"]:
         argv += ["--config", c["path"]]
     argv += ["--label-start", "0", "--label-count", str(label_end - T),
              "--grade-sessions", "all", "--out-dir", str(P["copy"])]
+    if GT:      # [s99f] the label block may lie inside the active slice: the gate try names it
+        argv += ["--gate-try", json.dumps(GT["gate_try"], sort_keys=True),
+                 "--holdout-end-index", str(hold_end),
+                 # [s109e A3-4] the declared dataset the prefix was cut from (bound by sha256)
+                 "--dataset-prefix-of", decl["inputs"]["dataset"]["path"],
+                 "--dataset-prefix-of-digest", decl["inputs"]["dataset"]["sha256"]]
+        if GT.get("config_path"):       # [s99f3] same reservation as the gate's hook check
+            argv += ["--gate-config", str(GT["config_path"])]
     R.step(f"o{i}/copy", argv, WT, cpu_env, P["o"] / "copy.log", P["o"] / "copy.DONE.json",
            lambda: {"label": P["copy"] / "label_block_history.json",
                     "train": P["copy"] / "train_history.json",
@@ -948,13 +2055,27 @@ def run_origin(R: Runner, a, decl, i, idx, draws, prev_rec):
         argv += ["--config", f"configs/{cfg}"]
     if a.step3_device == "cuda":
         argv += ["--gpu-ids", a.gpu_id]
-    own_options_check(argv[len(py()) + 1:], STEP3_DRIVER_SET, "Step 3 argv")
+    if s2o is not None:
+        if mut("swap_step2_config"):          # self-test fault (G07 b): config replaced after declaration
+            swap_step2_config(s2o, decl)
+        if not mut("arm_on_runs_off"):         # self-test fault (G07 a): the on arm silently runs off
+            argv += ["--step2-apply", "on", "--step2-config", s2o["path"]]
+    own_options_check(argv[len(py()) + 1:], STEP3_DRIVER_SET | (ARMS_STEP3_SET if armed else set()),
+                      "Step 3 argv")
     argv += shlex.split(a.step3_extra_args)
     s3env = base_env(P["scratch"], a.gpu_id if a.step3_device == "cuda" else "")
-    R.step(f"o{i}/step3", argv, WT, s3env, P["o"] / "step3.log", P["o"] / "step3.DONE.json",
-           lambda: {"survivors": P["step3"] / "survivors_with_scores.json",
-                    "record": P["step3"] / "run_record.json"}, gpu=(a.step3_device == "cuda"))
+    reuse = armed and arm == "challenger" and mut("challenger_reuses_incumbent_step3")   # fault (G02)
+    if reuse:
+        P["step3"] = origin_paths(R.out, i, "incumbent")["step3"]
+    else:
+        R.step(f"o{i}/{arm_pre}step3", argv, WT, s3env, P["o"] / "step3.log", P["o"] / "step3.DONE.json",
+               lambda: {"survivors": P["step3"] / "survivors_with_scores.json",
+                        "record": P["step3"] / "run_record.json"}, gpu=(a.step3_device == "cuda"))
     s3 = json.load(open(P["step3"] / "run_record.json"))
+    if armed:
+        AC["G02_isolation"] = arm_isolation(R.out, i, arm, P, s3)
+        if not AC["G02_isolation"]["ok"] and not mut("isolation_unchecked"):
+            raise ArmCheck(f"G02 origin {i} arm {arm}: {AC['G02_isolation']['problems']}")
     s3_in = s3.get("inputs", {})
     hold_sha = (s3_in.get("holdout") or {}).get("sha256")
     s3_train = (s3_in.get("train") or {}).get("sha256")
@@ -967,6 +2088,23 @@ def run_origin(R: Runner, a, decl, i, idx, draws, prev_rec):
         raise LeakCheck(f"L2 origin {i}: Step 3 inputs are not the label block and train history")
     rec["labels"] = {"survivors_with_scores_sha256": sha256_file(surv),
                      "rows": (s3.get("checks") or {}).get("rows")}
+    if armed:
+        rows3 = json.load(open(surv))
+        AC["G05_step3"] = step3_error_check(rows3, s3, a.step3_max_error_rows)
+        if not AC["G05_step3"]["ok"]:
+            raise StepFailed(f"G05 origin {i} arm {arm}: Step 3 wrote {AC['G05_step3']['error_rows']} error "
+                             f"row(s) (allowed {a.step3_max_error_rows}); refused")
+        AC["G07_step2"] = {"step3": step2_readback_step3(s2o, s3, rows3), "step5": {}, "vote": {}}
+        if not AC["G07_step2"]["step3"]["ok"] and not mut("step2_readback_off"):
+            raise ArmCheck(f"G07 origin {i} arm {arm}: Step 3 did not read the declared Step 2 setting: "
+                           f"{AC['G07_step2']['step3']['problems']}")
+        del rows3
+        AC["G29_device"] = {"declared": AS["device"], "step3": device_readback_step3(AS["device"], s3),
+                            "step5": {}, "vote": {}}
+        if not AC["G29_device"]["step3"]["ok"]:
+            raise ArmCheck(f"G29 origin {i} arm {arm}: Step 3 did not run on the declared device "
+                           f"{AS['device']}: {AC['G29_device']['step3']}")
+        AC["G03_fresh_study"] = {}
 
     # ---- 3. Step 5 per seed and family ----------------------------------------------
     lottery = str(trp)
@@ -989,6 +2127,16 @@ def run_origin(R: Runner, a, decl, i, idx, draws, prev_rec):
                 env["S88_FORCE_LGBM_CPU"] = "1"     # as the compare-models parent (:264-265)
 
             def prepare(rd=rd, fam=fam, seed=seed, env=env):
+                if armed:
+                    # G03: the module keeps its Optuna study in <cwd>/optuna_studies with
+                    # load_if_exists=True (meta_prediction_optimizer_anti_overfit.py:1899-1935);
+                    # a study already there would be continued, not started fresh
+                    if mut("preseed_study"):         # self-test fault (G03)
+                        (rd / "optuna_studies").mkdir(parents=True, exist_ok=True)
+                        (rd / "optuna_studies" / "preseeded.db").write_bytes(b"")
+                    if (rd / "optuna_studies").exists() and not mut("study_not_checked"):
+                        raise ArmCheck(f"G03 origin {i} arm {arm} s{seed}/{fam}: {rd / 'optuna_studies'} "
+                                       f"exists before Step 5 starts (a pre-seeded or reused study)")
                 # The final NN call runs train_single_trial.py relative to cwd (:2563, :2602);
                 # fold calls use the module's directory (:1949-1953). Both are worktree files.
                 shutil.copyfile(TST, rd / "train_single_trial.py")
@@ -1004,23 +2152,32 @@ def run_origin(R: Runner, a, decl, i, idx, draws, prev_rec):
                      # [R1-6] the sidecar's holdout_window comes from this file: the label block
                      # Step 3 scored against (checked by L2 above), so it ends at draw b_i
                      "--holdout-history", str(P["copy"] / "label_block_history.json")]
-            own_options_check(margs, STEP5_DRIVER_SET, "Step 5 module argv")
+            binding3 = P["step3"] / "survivors_with_scores.step2_binding.json"
+            if s2o is not None and not mut("arm_on_runs_off"):
+                cfg5 = s2o["path"]
+                if mut("step5_other_pin"):       # self-test fault (G07 c): Step 5 gets another pin
+                    cfg5 = other_pinned_config(s2o, P["o"] / "other_pin")
+                margs += ["--step2-apply", "on", "--step2-config", cfg5, "--step3-binding", str(binding3)]
+            own_options_check(margs, STEP5_DRIVER_SET | (ARMS_STEP5_SET if armed else set()),
+                              "Step 5 module argv")
             margs += decl["learned"]["step5_extra_args"]
             if fam == "neural_net":
                 margs += decl["learned"]["nn_args"]
             shim_own = ["--split-seed", str(seed), "--capture-dir", str(rd / "shim_capture"),
                         "--script", str(MODULE5), "--target-field", decl["learned"]["target_field"]]
-            own_options_check(shim_own, SHIM_SET, "Step 5 shim argv")
+            if armed:
+                shim_own += ["--readback", "on"]
+            own_options_check(shim_own, SHIM_SET | (ARMS_SHIM_SET if armed else set()), "Step 5 shim argv")
             argv = py() + [str(SHIM)] + shim_own + ["--"] + margs
             gpu = bool(cuda) and fam in ("neural_net", "xgboost", "catboost")
             try:
-                R.step(f"o{i}/step5/s{seed}/{fam}", argv, rd, env, Path(str(rd) + ".log"),
+                R.step(f"o{i}/{arm_pre}step5/s{seed}/{fam}", argv, rd, env, Path(str(rd) + ".log"),
                        Path(str(rd) + ".DONE.json"),
                        lambda rd=rd: {"sidecar": rd / "models" / "reinforcement" / "best_model.meta.json",
                                       "shim": rd / "shim_capture" / "shim_summary.json"},
                        gpu=gpu, prepare=prepare)
                 ck_out = Path(str(rd) + ".check.json")
-                R.step(f"o{i}/step5/s{seed}/{fam}/check",
+                R.step(f"o{i}/{arm_pre}step5/s{seed}/{fam}/check",
                        py() + [str(CHECK5), "--run-dir", str(rd), "--family", fam,
                                "--expected-trials", str(decl["learned"]["trials"]), "--out", str(ck_out)],
                        WT, base_env(rd / "_env", ""), Path(str(rd) + ".check.log"),
@@ -1056,6 +2213,29 @@ def run_origin(R: Runner, a, decl, i, idx, draws, prev_rec):
             if not sc["ok"] and not mut("nocheck"):
                 raise SwitchCheck(f"LL-3 origin {i} s{seed}/{fam}: the trained sidecar's feature selection "
                                   f"{sc['found']} is not the recorded request {sc['expected']}")
+            if armed:
+                key = f"s{seed}/{fam}"
+                side = json.load(open(rd / "models" / "reinforcement" / "best_model.meta.json"))
+                AC["G03_fresh_study"][key] = check_fresh_study(rd, decl["learned"]["trials"])
+                if not AC["G03_fresh_study"][key]["ok"]:
+                    raise ArmCheck(f"G03 origin {i} arm {arm} {key}: not exactly one fresh study with "
+                                   f"{decl['learned']['trials']} trials: {AC['G03_fresh_study'][key]}")
+                AC["G07_step2"]["step5"][key] = step2_readback_step5(s2o, shim, side, s3, surv)
+                if not AC["G07_step2"]["step5"][key]["ok"] and not mut("step2_readback_off"):
+                    raise ArmCheck(f"G07 origin {i} arm {arm} {key}: Step 5 did not read the declared Step 2 "
+                                   f"setting: {AC['G07_step2']['step5'][key]['problems']}")
+                AC["G29_device"]["step5"][key] = device_readback_step5(step5_child_device(AS["device"], fam), shim)
+                if not AC["G29_device"]["step5"][key]["ok"]:
+                    raise ArmCheck(f"G29 origin {i} arm {arm} {key}: Step 5 did not run on its declared device: "
+                                   f"{AC['G29_device']['step5'][key]}")
+                tw = ((side.get("data_context") or {}).get("training_window") or {})
+                c5 = {"sidecar_training_draws": tw.get("draw_count"), "T": T, "ok": tw.get("draw_count") == T}
+                AC["G04_cutoff"].setdefault("step5", {})[key] = c5
+                if not c5["ok"]:
+                    AC["G04_cutoff"]["ok"] = False
+                    if not mut("cutoff_unreconciled"):
+                        raise LeakCheck(f"G04 origin {i} arm {arm} {key}: Step 5 trained on {tw.get('draw_count')} "
+                                        f"draws, the origin's train is [0, {T})")
             fam_res[fam] = {"eligible": ck.get("status") == "ok" and ck.get("cv_score") is not None
                             and math.isfinite(ck["cv_score"]),
                             "cv_score": ck.get("cv_score"), "check_status": ck.get("status"),
@@ -1166,22 +2346,31 @@ def run_origin(R: Runner, a, decl, i, idx, draws, prev_rec):
                                           "history_sha256": [sha256_file(h) for h in hist], "ok": seal == b_i}
     if seal != b_i and not mut("nocheck"):
         raise LeakCheck(f"L5 origin {i}: vote seal {seal} != b_i {b_i}")
+    if armed:
+        # G06 frozen scope: every input the votes read is still the bytes checked and frozen above
+        if mut("swap_scored_file"):            # self-test fault (G06): the scored file changes after freeze
+            with open(surv, "a") as f_:
+                f_.write("\n")
+        AC["G06_scope"] = frozen_scope_check(rec, P, surv, decl, winners, frozen_all, AC)
+        if not AC["G06_scope"]["ok"] and not mut("scope_rehash_skipped"):
+            raise LeakCheck(f"G06 origin {i} arm {arm}: frozen scope changed before the vote: "
+                            f"{AC['G06_scope']['problems']}")
     P["vote"].mkdir(exist_ok=True)
     plan = []          # (arm_id, role, seed, family, k, models_dir, sidecar_sha, ck_sha)
     for k in fr["pool_sizes"]:
         for s, w in winners.items():
-            plan.append((f"A1s{s}_o{i}_p{k}", "learned", s, w["model_type"], k, w["frozen_dir"],
+            plan.append((f"{arm_pre}A1s{s}_o{i}_p{k}", "learned", s, w["model_type"], k, w["frozen_dir"],
                          w["frozen_sha256"]["best_model.meta.json"], w["checkpoint_sha256"]))
-        plan.append((f"A0_o{i}_p{k}", "unlearned", None, None, k, None, None, None))
+        plan.append((f"{arm_pre}A0_o{i}_p{k}", "unlearned", None, None, k, None, None, None))
         for s, objs in rankers.items():
             for obj, rinfo in objs.items():
-                plan.append((f"R{obj}s{s}_o{i}_p{k}", "ranker", s, obj, k, rinfo["dir"],
+                plan.append((f"{arm_pre}R{obj}s{s}_o{i}_p{k}", "ranker", s, obj, k, rinfo["dir"],
                              rinfo["sha256"]["best_model.meta.json"], rinfo["checkpoint_sha256"]))
     if decl["learned"]["vote_all_families"]:
         ck_k = decl["learned"]["choice_pool_size"]
         for s, fams in frozen_all.items():
             for fam, f in fams.items():
-                plan.append((f"F{fam}s{s}_o{i}_p{ck_k}", "family", s, fam, ck_k, f["dir"],
+                plan.append((f"{arm_pre}F{fam}s{s}_o{i}_p{ck_k}", "family", s, fam, ck_k, f["dir"],
                              f["sha256"]["best_model.meta.json"], f["checkpoint_sha256"]))
     votes = []
     for arm_id, role, s, fam, k, mdir, ssha, csha in plan:
@@ -1217,7 +2406,38 @@ def run_origin(R: Runner, a, decl, i, idx, draws, prev_rec):
                       "dir": str(vd), "config_id": vr["config_id"],
                       "pools_sha256": sha256_file(vd / "pools.jsonl"),
                       "model_type": (vr.get("ranking_info") or {}).get("model_type")})
+        if armed:
+            vdev = device_readback_vote("cuda" if gpu else "cpu", vr)
+            AC["G29_device"]["vote"][arm_id] = vdev
+            if not vdev["ok"]:
+                raise ArmCheck(f"G29 origin {i} arm {arm} vote {arm_id}: not run on its declared device: {vdev}")
+            dp_ = vr.get("declared_parameters") or {}
+            hn = sum(len(json.load(open(h))) for h in hist)
+            cv = {"seal_from": dp_.get("seal_from"), "data_cutoff_index": dp_.get("data_cutoff_index"),
+                  "history_draws": hn, "b_i": b_i,
+                  "ok": dp_.get("seal_from") == b_i and dp_.get("data_cutoff_index") == b_i and hn == b_i}
+            AC["G04_cutoff"].setdefault("vote", {})[arm_id] = cv
+            if not cv["ok"]:
+                AC["G04_cutoff"]["ok"] = False
+                if not mut("cutoff_unreconciled"):
+                    raise LeakCheck(f"G04 origin {i} arm {arm} vote {arm_id}: seal/cutoff/history {cv} != b_i {b_i}")
+            if role == "learned":
+                AC["G07_step2"]["vote"][arm_id] = step2_readback_vote(s2o, vr, mdir, ssha)
+                if not AC["G07_step2"]["vote"][arm_id]["ok"] and not mut("step2_readback_off"):
+                    raise ArmCheck(f"G07 origin {i} arm {arm} vote {arm_id}: the consumer's model is not the "
+                                   f"declared Step 2 setting: {AC['G07_step2']['vote'][arm_id]['problems']}")
     rec["votes"] = votes
+    if armed:
+        g7 = AC["G07_step2"]
+        g7["ok"] = (g7["step3"]["ok"] and all(v["ok"] for v in g7["step5"].values())
+                    and all(v["ok"] for v in g7["vote"].values()))
+        g7["step2_apply"] = spec["step2_apply"]
+        g7["declared"] = s2o
+        g29 = AC["G29_device"]
+        g29["ok"] = (g29["step3"]["ok"] and all(v["ok"] for v in g29["step5"].values())
+                     and all(v["ok"] for v in g29["vote"].values()))
+        AC["G03_fresh_study"] = {"per_family": AC["G03_fresh_study"],
+                                 "ok": all(v["ok"] for v in AC["G03_fresh_study"].values())}
 
     # ---- 6. grades (DEVELOPMENT, block i only) ---------------------------------------
     P["grade"].mkdir(exist_ok=True)
@@ -1496,6 +2716,18 @@ def write_plan(out: Path, decl):
 
 # --------------------------------------------------------------------------- main -------
 def main(argv=None) -> int:
+    av = sys.argv[1:] if argv is None else list(argv)
+    if av[:1] == ["--verify-arms-result"]:
+        # for the gate: re-check an arms_result.json (no driver run, nothing written)
+        if len(av) != 2:
+            print("usage: e2e_walk_forward.py --verify-arms-result PATH", file=sys.stderr)
+            return 2
+        try:
+            print(json.dumps(verify_arms_result(av[1]), indent=1, sort_keys=True), flush=True)
+            return 0
+        except ArmsResultError as e:
+            print(f"[{LABEL}] ARMS RESULT REFUSED: {e}", file=sys.stderr, flush=True)
+            return 7
     a = parse_args(argv)
     try:
         out = Path(os.path.abspath(Path(a.out_dir).expanduser()))
@@ -1537,16 +2769,53 @@ def main(argv=None) -> int:
     recs = []
     pins = [(decl["vote"]["harness"], decl["vote"]["harness_sha256"]),
             (decl["grader"]["path"], decl["grader"]["sha256"])]
+    armed = "arms" in decl
+    if armed:
+        arm_names = list(ARM_NAMES)
+    elif mut("default_arms_injected"):         # self-test mutant (G01): arms layout with no arms file
+        arm_names = ["incumbent"]
+    else:
+        arm_names = [None]                     # today's driver
+    prev = {n: None for n in arm_names}
+    pairs, decl_checks = [], []
     try:
         for i in decl["frame"]["origins"]:
             for p, s in pins:
                 if sha256_file(p) != s:
                     raise Refused(f"pinned file changed during the run: {p}")
-            recs.append(run_origin(R, a, decl, i, idx, draws, recs[-1] if recs else None))
+            by_arm = {}
+            for n in arm_names:
+                if armed:
+                    check_declaration(decl, f"before origin {i} arm {n}")
+                    decl_checks.append({"when": f"before origin {i} arm {n}", "at": now(), "ok": True})
+                r = run_origin(R, a, decl, i, idx, draws, prev[n], arm=n)
+                recs.append(r)
+                prev[n] = by_arm[n] = r
+                if armed and mut("edit_declaration") and i == decl["frame"]["origins"][0] and n == ARM_NAMES[0]:
+                    with open(decl["arms"]["declaration"]["path"], "a") as f_:   # self-test fault (G09)
+                        f_.write(" ")
+            if armed:
+                pc = check_origin_pair(decl, i, by_arm)
+                pairs.append(pc)
+                if not pc["ok"]:
+                    raise ArmCheck(f"origin {i}: {pc['problems']}")
         for p, s in pins:
             if sha256_file(p) != s:
                 raise Refused(f"pinned file changed during the run: {p}")
         tab = write_table(out, decl, recs)
+        if armed:
+            check_declaration(decl, "at the end of the run")
+            decl_checks.append({"when": "end of run", "at": now(), "ok": True})
+            res = write_arms_result(out, decl, recs, pairs, decl_checks)
+            try:
+                v = verify_arms_result(out / "arms_result.json")
+            except ArmsResultError as e:
+                raise StepFailed(f"the arms result just written does not verify: {e}")
+            R.say(f"arms result {out / 'arms_result.json'} (sha256 {res['result_sha256']}): "
+                  f"{v['partitions']} partitions, {v['targets']} targets per arm, k {v['primary_k']}")
+            if decl["arms"].get("gate"):
+                write_gate_result(out, decl, res, recs)
+                R.say(f"gate result {out / GATE_RESULT_NAME} written (§2.2 view of the arms result)")
     except Refused as e:
         R.say(f"REFUSED: {e}")
         return 2
@@ -1559,10 +2828,17 @@ def main(argv=None) -> int:
     except SwitchCheck as e:
         R.say(f"SWITCH CHECK FAILED: {e}")
         return 6
+    except ArmCheck as e:
+        R.say(f"ARM CHECK FAILED: {e}")
+        return 7
     except GuardStop as e:
         R.say(f"GUARD STOP: {e}")
         return 5
-    R.say(f"done: {len(recs)} origins, {len(tab['rows'])} table rows; {out / 'TABLE.md'}")
+    if armed:
+        R.say(f"done: {len(decl['frame']['origins'])} origins x {len(arm_names)} arms, {len(tab['rows'])} table rows; "
+              f"{out / 'TABLE.md'}")
+    else:
+        R.say(f"done: {len(recs)} origins, {len(tab['rows'])} table rows; {out / 'TABLE.md'}")
     return 0
 
 

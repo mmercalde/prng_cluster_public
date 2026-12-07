@@ -1,0 +1,20 @@
+diff --git a/agents/watcher_agent.py b/agents/watcher_agent.py
+index 202a5c1..012b2da 100644
+--- a/agents/watcher_agent.py
++++ b/agents/watcher_agent.py
+@@ -3163,7 +3163,14 @@ class WatcherAgent:
+         # Start process in new session for clean group kill
+         _n1 = getattr(self, '_n1_record', None)  # [N1] rows are written at child start
+         if _n1 is not None:  # [N1]
+-            _n1.arm_launch(step)  # [N1] a Popen that raises leaves the rows launch_failed
++            try:
++                _n1.arm_launch(step)  # [N1] a Popen that raises leaves the rows launch_failed
++            except Exception as _ne:  # [ITEM7 U3] gate launch: intent row not durable -> no child
++                if _lh is not None:
++                    _lh.launch_failed(_lk, getattr(_ne, "code", type(_ne).__name__))
++                    if hasattr(_lh, "refuse"):
++                        _lh.refuse(getattr(_ne, "code", "N1_GATE_INTENT_FAILED"), str(_ne))
++                raise
+         try:
+             process = subprocess.Popen(
+                 cmd,

@@ -48,6 +48,9 @@ Gates
   W2.step5_dir_passed          the health check gets the output_dir Step 5 was given (custom, manifest default)
   W2.no_step5_none             Step 5 not run in this process: the health check gets models_dir None
   W2.step5_argv_identical      Step 5 argv with the patch == the 5f6c192 argv
+  W2.no_real_sender            [B108] runs last: the notification sender is a stub in this process and in every
+                               driver child, and no process start named the real script (cluster_notify.sh); the
+                               guard's own control (the real sender, pointed at a harmless marker script) was blocked
   W2.installed_hook            POST-LANDING: reads the INSTALLED agents/watcher_agent.py and watcher_policies.json
                                of this tree: hook, completion guard, Step 5 dir hand-off and the three policy keys
                                present and wired (driver: normal end 1 call, halt 0, shutdown 0). Owner patch not
@@ -247,6 +250,70 @@ class Notes:
     def __call__(self, message, root=None, timeout=None):
         self.msgs.append(message)
         return (self.ok, "fake exited 0" if self.ok else "fake exited 3")
+
+
+# [B108 2026-12-06] On 2026-12-06 15:25 this test sent about 20 real Telegram messages: the watcher drivers (child
+# processes) reached why_report_flags.watcher_run_start -> the unpatched send_notification -> cluster_notify.sh
+# ("Reminder: 1 open why-report flag(s)"). Installed in this process (main) and in every driver child: (1) the
+# sender is a stub that records the message and returns success, as the real script's exit 0 did; (2) an audit
+# hook blocks and records any process start whose program or argv names the real notification script.
+# W2.no_real_sender is red when (2) recorded anything, the stub is gone, or the guard's own control failed.
+NOTIFY_GUARD = r'''
+import json as _gj, os as _go, sys as _gs
+import why_report_flags as _gwrf
+_G_MARKS = ("cluster_notify", _go.path.basename(_gwrf.DEFAULT_NOTIFY_SCRIPT))
+_G_EVENTS = ("subprocess.Popen", "os.posix_spawn", "os.exec", "os.spawn", "os.system")
+_go.environ["W2_NOTIFY_TRAP"]          # a driver started without the trap path refuses to run (KeyError)
+def _g_audit(event, args):
+    if event in _G_EVENTS:
+        s = repr(args[:2])                 # program and argv only (env may hold anything)
+        if any(k in s for k in _G_MARKS):
+            with open(_go.environ["W2_NOTIFY_TRAP"], "a") as f:
+                f.write(_gj.dumps({"pid": _go.getpid(), "event": event, "args": s[:300]}) + "\n")
+            raise PermissionError("W2 test: the real notification sender was called (blocked)")
+_gs.addaudithook(_g_audit)
+def _g_stub(message, root=None, timeout=None):
+    with open(_go.environ["W2_NOTIFY_TRAP"] + ".stub", "a") as f:
+        f.write(_gj.dumps({"pid": _go.getpid(), "message": str(message)[:300]}) + "\n")
+    return True, "W2 test stub: nothing sent"
+_g_stub.w2_stub = True
+_gwrf.send_notification = _g_stub
+'''
+GUARD_MARK = "#@W2_NOTIFY_GUARD@\n"
+
+
+def install_notify_guard(guard_dir):
+    """Install NOTIFY_GUARD in this process; children inherit W2_NOTIFY_TRAP. Control: the REAL sender, pointed by
+    policy at a harmless script whose name carries the marker, must be blocked and recorded (the script not run)."""
+    guard_dir.mkdir(parents=True)
+    trap = guard_dir / "real_sender_calls.jsonl"
+    real_send = wrf.send_notification
+    ctl_trap, ctl_root, ran = guard_dir / "control_calls.jsonl", guard_dir / "control_root", guard_dir / "control_ran"
+    ctl_root.mkdir()
+    script = guard_dir / "cluster_notify_control.sh"
+    script.write_text(f"#!/bin/sh\necho ran >> '{ran}'\n")
+    script.chmod(0o755)
+    (ctl_root / "watcher_policies.json").write_text(json.dumps(
+        {"notifications": {"telegram_enabled": True, "script_path": str(script)}}))
+    os.environ["W2_NOTIFY_TRAP"] = str(ctl_trap)
+    exec(NOTIFY_GUARD, {"__name__": "w2_notify_guard"})
+    ok_ctl, det_ctl = real_send("W2 guard control", root=str(ctl_root))
+    os.environ["W2_NOTIFY_TRAP"] = str(trap)
+    n_ctl = len(ctl_trap.read_text().splitlines()) if ctl_trap.exists() else 0
+    control = ok_ctl is False and n_ctl == 1 and not ran.exists() and getattr(wrf.send_notification, "w2_stub", False)
+    return trap, control, (f"control: real sender returned {ok_ctl} ({det_ctl[:120]}), recorded {n_ctl}, "
+                           f"script ran {ran.exists()}")
+
+
+def check_no_real_sender(trap, control, control_detail):
+    calls = trap.read_text().splitlines() if trap.exists() else []
+    stub = Path(str(trap) + ".stub")
+    n_stub = len(stub.read_text().splitlines()) if stub.exists() else 0
+    still = getattr(wrf.send_notification, "w2_stub", False)
+    drivers = all(src.count(GUARD_MARK) == 1 for src in (DRIVER, DRIVER5))   # every child driver installs the guard
+    return (control and still and drivers and not calls), (
+        f"real sender calls {len(calls)} {calls[:3]}; stub still installed {still}; guard in both drivers {drivers}; "
+        f"stub messages {n_stub}; {control_detail}")
 
 
 def open_flag_root(d, fam="lightgbm", at="2026-11-26T01:00:00+00:00", extra=None, n=1):
@@ -949,6 +1016,34 @@ def owner_state():
     return "base" if base else "changed"
 
 
+def _patch_lines(p, sign):
+    """[2026-12-06 land 1] lines a patch adds (sign '+') or removes (sign '-'), per owner file."""
+    out, cur = {}, None
+    for line in Path(p).read_text().splitlines():
+        if line.startswith("diff --git "):
+            cur = line.split(" b/", 1)[1]
+        elif cur in OWNER_FILES and line[:1] == sign and not line.startswith(sign * 3):
+            out.setdefault(cur, []).append(line[1:])
+    return out
+
+
+def w2_w3_lines_present(repo):
+    """[2026-12-06 land 1] every line W2 adds to an owner file (less a W2 line that W3 replaces) and every line W3
+    adds is in that file now, byte for byte, indentation included. A removed or changed W2/W3 line makes it False."""
+    w3p = repo / "docs" / "drafts" / "unit_w" / "W3_OWNER_LAND.patch"
+    need = _patch_lines(PATCH, "+")
+    if w3p.is_file():
+        gone = _patch_lines(w3p, "-")
+        need = {f: [x for x in ls if x not in gone.get(f, [])] for f, ls in need.items()}
+        for f, ls in _patch_lines(w3p, "+").items():
+            need.setdefault(f, []).extend(ls)
+    for f, ls in need.items():
+        have = set((repo / f).read_text().splitlines())
+        if any(x.strip() and x not in have for x in ls):
+            return False
+    return True
+
+
 def g_owner_patch(m, d):
     """PRE-LANDING gate (third pass, decision 6): replay of the archived patch on 5f6c192, and same_owner asserted."""
     sc = scratch_clone(d)
@@ -997,7 +1092,13 @@ def g_owner_patch(m, d):
             return all(subprocess.run(["git", "apply", "-R", *inc, str(pp)], cwd=str(rvd), capture_output=True,
                                       env=renv).returncode == 0 for pp in patches)
         hunks_present = (w3p.is_file() and _rev(w3p, PATCH)) or _rev(PATCH)
-    owner_ok = st == "base" or same_owner or same_owner_w3 or hunks_present
+    # [2026-12-06 land 1] a fifth allowed state: W2 and W3 landed, then a later landing edited a line INSIDE one of
+    # their hunks (land 1's R1-4 reason lines changed the Step-failure return that W3's hunk @@ -2479 shows as
+    # context), so the exact-context reverse above cannot match. Checked line by line by w2_w3_lines_present().
+    lines_present = False
+    if not (same_owner or same_owner_w3 or hunks_present) and st != "base":
+        lines_present = w2_w3_lines_present(REPO)
+    owner_ok = st == "base" or same_owner or same_owner_w3 or hunks_present or lines_present
     imp = subprocess.run([sys.executable, "-B", "-c",
                           "import sys, importlib.util as u; sys.path[:0] = [sys.argv[1]]; "
                           "s = u.spec_from_file_location('wa_scratch', sys.argv[1] + '/agents/watcher_agent.py'); "
@@ -1015,7 +1116,7 @@ def g_owner_patch(m, d):
           and "failed" not in lb + lf and owner_ok)
     return ok, (f"apply --check rc 0; files {changed}; tree owner files: {st}, same as the patched scratch: "
                 f"{same_owner}, same as it plus the W3 patch: {same_owner_w3}, W2 hunks present (reverse apply): "
-                f"{hunks_present} -> {'ok' if owner_ok else 'MISMATCH'}; "
+                f"{hunks_present}, W2/W3 lines present: {lines_present} -> {'ok' if owner_ok else 'MISMATCH'}; "
                 f"WATCHER import ok {imp_ok}; "
                 f"test_benching_switch: rc {rb} '{lb}'; test_why_report_flags: rc {rf} '{lf}'")
 
@@ -1024,6 +1125,7 @@ DRIVER = r'''
 import contextlib, io, json, logging, os, sys, types
 sc, root, mode, wpath = sys.argv[1:5]
 sys.path[:0] = [sc]
+#@W2_NOTIFY_GUARD@
 import importlib.util as u
 import why_report_auto as wa
 calls = []
@@ -1087,7 +1189,7 @@ HOOK_STEPS = {"halt": [5], "escalate": [5], "clean_stop": [5]}
 def run_driver(d, sc, wpath, mode, tag):
     drv = d / "watcher_driver.py"
     if not drv.exists():
-        drv.write_text(DRIVER)
+        drv.write_text(DRIVER.replace(GUARD_MARK, NOTIFY_GUARD))
     root = d / "wh" / tag / mode
     root.mkdir(parents=True)
     open_flag_root(root)                                     # one open flag, so the hook has work
@@ -1228,6 +1330,7 @@ DRIVER5 = r'''
 import contextlib, io, json, logging, os, sys, types
 sc, root, wpath, mode, custom = sys.argv[1:6]
 sys.path[:0] = [sc]
+#@W2_NOTIFY_GUARD@
 import importlib.util as u
 s = u.spec_from_file_location("wa_drv5", wpath)
 W = u.module_from_spec(s); sys.modules["wa_drv5"] = W; s.loader.exec_module(W)
@@ -1292,7 +1395,7 @@ def run_drv5(d, wpath, mode, custom, tag):
     sc = _SCRATCH[-1]
     drv = d / "watcher_driver5.py"
     if not drv.exists():
-        drv.write_text(DRIVER5)
+        drv.write_text(DRIVER5.replace(GUARD_MARK, NOTIFY_GUARD))
     root = d / "w5" / tag
     root.mkdir(parents=True)
     p = subprocess.run([sys.executable, "-B", str(drv), str(sc), str(root), str(wpath), mode, custom], cwd=str(sc),
@@ -1452,6 +1555,7 @@ def main():
         sys.exit(f"--out {out} exists; give a new directory")
     out.mkdir(parents=True)
     logging.getLogger().addHandler(logging.NullHandler())   # the modules' own warnings are not printed
+    trap, g_ctl, g_det = install_notify_guard(out / "notify_guard")   # [B108] before any gate or child
     t0 = time.time()
     mods = modules()
     clean = {}
@@ -1461,6 +1565,7 @@ def main():
         ok, detail = run_gate(fn, mods, out / "gates" / name)
         clean[name] = gate(name, ok, detail)
     mut = [] if a.no_mutants else run_mutants(out, clean)
+    gate("W2.no_real_sender", *check_no_real_sender(trap, g_ctl, g_det))   # [B108] after every child
     n_ok = sum(r["ok"] is True for r in RESULTS)
     skipped = [r["gate"] for r in RESULTS if r["ok"] == SKIP]
     n_run = len(RESULTS) - len(skipped)

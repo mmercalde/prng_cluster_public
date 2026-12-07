@@ -1,0 +1,94 @@
+FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF                                                                                                                                                                                                                            [100%]
+============================================================================================================================================= warnings summary =============================================================================================================================================
+tests/test_walk_forward_gate_blind.py::test_io_error_classes_carry_codes[GateError-None]
+  /mnt/scratch/tfm_worktrees/sub/20261201-211315-s38_T/agents/history/analysis_history.py:182: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.12/migration/
+    class AnalysisHistory(BaseModel):
+
+tests/test_walk_forward_gate_blind.py::test_io_error_classes_carry_codes[GateError-None]
+  /mnt/scratch/tfm_worktrees/sub/20261201-211315-s38_T/agents/contexts/base_agent_context.py:43: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.12/migration/
+    class BaseAgentContext(BaseModel, ABC):
+
+tests/test_walk_forward_gate_blind.py::test_io_error_classes_carry_codes[GateError-None]
+  /mnt/scratch/tfm_worktrees/sub/20261201-211315-s38_T/agents/contexts/window_optimizer_context.py:27: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.12/migration/
+    class WindowOptimizerContext(BaseAgentContext):
+
+tests/test_walk_forward_gate_blind.py::test_io_error_classes_carry_codes[GateError-None]
+  /mnt/scratch/tfm_worktrees/sub/20261201-211315-s38_T/agents/full_agent_context.py:26: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.12/migration/
+    class FullAgentContext(BaseModel):
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+========================================================================================================================================= short test summary info ==========================================================================================================================================
+FAILED tests/test_walk_forward_gate_blind.py::test_io_error_classes_carry_codes[GateError-None] - Failed: UNREACHED agents.walk_forward_gate_io: No module named 'agents.walk_forward_gate_io'
+FAILED tests/test_walk_forward_gate_blind.py::test_io_error_classes_carry_codes[LockBusy-LOCK_BUSY] - Failed: UNREACHED agents.walk_forward_gate_io: No module named 'agents.walk_forward_gate_io'
+FAILED tests/test_walk_forward_gate_blind.py::test_io_error_classes_carry_codes[StopPresent-STOP_PRESENT] - Failed: UNREACHED agents.walk_forward_gate_io: No module named 'agents.walk_forward_gate_io'
+FAILED tests/test_walk_forward_gate_blind.py::test_io_error_classes_carry_codes[JournalCorrupt-JOURNAL_CORRUPT] - Failed: UNREACHED agents.walk_forward_gate_io: No module named 'agents.walk_forward_gate_io'
+FAILED tests/test_walk_forward_gate_blind.py::test_io_error_classes_carry_codes[StateRootRefused-STATE_ROOT_REFUSED] - Failed: UNREACHED agents.walk_forward_gate_io: No module named 'agents.walk_forward_gate_io'
+FAILED tests/test_walk_forward_gate_blind.py::test_io_gate_paths_layout - Failed: UNREACHED agents.walk_forward_gate_io: No module named 'agents.walk_forward_gate_io'
+FAILED tests/test_walk_forward_gate_blind.py::test_io_state_root_refused[/tmp/tfm_wf_gate_blind_state] - Failed: UNREACHED agents.walk_forward_gate_io: No module named 'agents.walk_forward_gate_io'
+FAILED tests/test_walk_forward_gate_blind.py::test_io_state_root_refused[/dev/shm/tfm_wf_gate_blind_state] - Failed: UNREACHED agents.walk_forward_gate_io: No module named 'agents.walk_forward_gate_io'
+FAILED tests/test_walk_forward_gate_blind.py::test_io_state_root_refused[/home/michael/distributed_prng_analysis/gate_state] - Failed: UNREACHED agents.walk_forward_gate_io: No module named 'agents.walk_forward_gate_io'
+FAILED tests/test_walk_forward_gate_blind.py::test_io_stop_file_under_tmp_refused_at_config_load - Failed: UNREACHED agents.walk_forward_gate_io: No module named 'agents.walk_forward_gate_io'
+FAILED tests/test_walk_forward_gate_blind.py::test_io_atomic_write_json_canonical - Failed: UNREACHED agents.walk_forward_gate_io: No module named 'agents.walk_forward_gate_io'
+FAILED tests/test_walk_forward_gate_blind.py::test_io_append_jsonl_fsync - Failed: UNREACHED agents.walk_forward_gate_io: No module named 'agents.walk_forward_gate_io'
+FAILED tests/test_walk_forward_gate_blind.py::test_io_blob_write_once_and_rehash - Failed: UNREACHED agents.walk_forward_gate_io: No module named 'agents.walk_forward_gate_io'
+FAILED tests/test_walk_forward_gate_blind.py::test_io_instance_lock_busy_from_other_process - Failed: UNREACHED agents.walk_forward_gate_io: No module named 'agents.walk_forward_gate_io'
+FAILED tests/test_walk_forward_gate_blind.py::test_io_journal_lock_times_out - Failed: UNREACHED agents.walk_forward_gate_io: No module named 'agents.walk_forward_gate_io'
+FAILED tests/test_walk_forward_gate_blind.py::test_io_journal_chain_and_corruption - Failed: UNREACHED agents.walk_forward_gate_io: No module named 'agents.walk_forward_gate_io'
+FAILED tests/test_walk_forward_gate_blind.py::test_io_stop_roundtrip_and_history - Failed: UNREACHED agents.walk_forward_gate_io: No module named 'agents.walk_forward_gate_io'
+FAILED tests/test_walk_forward_gate_blind.py::test_G25f_write_stop_never_waits_on_locks - Failed: UNREACHED agents.walk_forward_gate_io: No module named 'agents.walk_forward_gate_io'
+FAILED tests/test_walk_forward_gate_blind.py::test_config_shipped_defaults[verdict_release] - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_config_shipped_defaults[pass_test] - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_config_shipped_defaults[supermartingale_lambda] - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_config_shipped_defaults[calibration_replicates] - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_config_shipped_defaults[calibration_rule] - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_config_shipped_defaults[promotion_requires_calibration] - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_config_shipped_defaults[horizon_source] - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_config_shipped_defaults[reservation_dataset_match] - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_config_shipped_defaults[entitlement_due_rule] - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_config_shipped_defaults[retrain_cadence_draws] - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_config_shipped_defaults[step2_expect_npz] - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_config_shipped_defaults[step2_search_space_mismatch] - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_config_shipped_defaults[slice_close_on] - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_config_shipped_defaults[intake_requires_try1_declared] - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_config_shipped_defaults[c13_request_min_interval_days] - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_config_shipped_defaults[apply] - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_config_shipped_defaults[allowlist] - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_config_shipped_defaults[try_budget] - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_config_shipped_defaults[primary_k] - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_config_shipped_defaults[n_min] - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_config_shipped_defaults[device] - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_config_shipped_defaults[fleet_route] - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_config_schema_and_slices - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_config_node_alpha_is_0_005 - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_config_calibration_scenarios_split - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_config_unknown_key_refused - Failed: UNREACHED agents.walk_forward_gate_io: No module named 'agents.walk_forward_gate_io'
+FAILED tests/test_walk_forward_gate_blind.py::test_config_unknown_value_refused[verdict_release] - Failed: UNREACHED agents.walk_forward_gate_io: No module named 'agents.walk_forward_gate_io'
+FAILED tests/test_walk_forward_gate_blind.py::test_config_unknown_value_refused[pass_test] - Failed: UNREACHED agents.walk_forward_gate_io: No module named 'agents.walk_forward_gate_io'
+FAILED tests/test_walk_forward_gate_blind.py::test_config_unknown_value_refused[calibration_rule] - Failed: UNREACHED agents.walk_forward_gate_io: No module named 'agents.walk_forward_gate_io'
+FAILED tests/test_walk_forward_gate_blind.py::test_config_unknown_value_refused[horizon_source] - Failed: UNREACHED agents.walk_forward_gate_io: No module named 'agents.walk_forward_gate_io'
+FAILED tests/test_walk_forward_gate_blind.py::test_config_unknown_value_refused[reservation_dataset_match] - Failed: UNREACHED agents.walk_forward_gate_io: No module named 'agents.walk_forward_gate_io'
+FAILED tests/test_walk_forward_gate_blind.py::test_config_unknown_value_refused[entitlement_due_rule] - Failed: UNREACHED agents.walk_forward_gate_io: No module named 'agents.walk_forward_gate_io'
+FAILED tests/test_walk_forward_gate_blind.py::test_config_unknown_value_refused[step2_expect_npz] - Failed: UNREACHED agents.walk_forward_gate_io: No module named 'agents.walk_forward_gate_io'
+FAILED tests/test_walk_forward_gate_blind.py::test_config_unknown_value_refused[step2_search_space_mismatch] - Failed: UNREACHED agents.walk_forward_gate_io: No module named 'agents.walk_forward_gate_io'
+FAILED tests/test_walk_forward_gate_blind.py::test_config_unknown_value_refused[slice_close_on] - Failed: UNREACHED agents.walk_forward_gate_io: No module named 'agents.walk_forward_gate_io'
+FAILED tests/test_walk_forward_gate_blind.py::test_config_unknown_value_refused[apply] - Failed: UNREACHED agents.walk_forward_gate_io: No module named 'agents.walk_forward_gate_io'
+FAILED tests/test_walk_forward_gate_blind.py::test_config_unknown_value_refused[device] - Failed: UNREACHED agents.walk_forward_gate_io: No module named 'agents.walk_forward_gate_io'
+FAILED tests/test_walk_forward_gate_blind.py::test_config_unknown_value_refused[fleet_route] - Failed: UNREACHED agents.walk_forward_gate_io: No module named 'agents.walk_forward_gate_io'
+FAILED tests/test_walk_forward_gate_blind.py::test_config_registered_alternates_accepted[verdict_release=full] - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_config_registered_alternates_accepted[pass_test=block_signflip] - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_config_registered_alternates_accepted[pass_test=test_supermartingale] - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_config_registered_alternates_accepted[horizon_source=search_record] - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_config_registered_alternates_accepted[horizon_source=trial_table] - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_config_registered_alternates_accepted[reservation_dataset_match=sha_only] - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_config_registered_alternates_accepted[entitlement_due_rule=all_triggers] - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_config_registered_alternates_accepted[step2_search_space_mismatch=report] - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_config_registered_alternates_accepted[retrain_cadence_draws=300] - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_cli_status_ok_and_config_untouched - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_G25f_cli_stop_completes_while_service_holds_locks - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_cli_stop_does_not_reconcile_but_others_do - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_cli_test_with_stop_present_exits_4 - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_cli_test_while_instance_lock_held_exits_5 - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_cli_refused_test_exits_2_and_writes_nothing - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_G07b3_config_without_provenance_refused - Failed: UNREACHED configs/walk_forward_gate.json (U2 file) is absent
+FAILED tests/test_walk_forward_gate_blind.py::test_G07b_d_hand_edited_config_with_valid_pin_refused - Failed: UNREACHED utils.step2_provenance: No module named 'utils.step2_provenance'
+73 failed, 139 deselected, 4 warnings in 3.02s

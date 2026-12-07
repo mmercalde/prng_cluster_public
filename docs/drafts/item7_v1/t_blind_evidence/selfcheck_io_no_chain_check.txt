@@ -1,0 +1,23 @@
+.........F.....F.....................................................................                                                                                                                                                                                                                [100%]
+============================================================================================================================================= warnings summary =============================================================================================================================================
+tests/test_walk_forward_gate_blind.py::test_io_stop_file_under_tmp_refused_at_config_load
+  /mnt/scratch/tfm_worktrees/sub/20261201-211315-s38_T/agents/history/analysis_history.py:182: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.12/migration/
+    class AnalysisHistory(BaseModel):
+
+tests/test_walk_forward_gate_blind.py::test_io_stop_file_under_tmp_refused_at_config_load
+  /mnt/scratch/tfm_worktrees/sub/20261201-211315-s38_T/agents/contexts/base_agent_context.py:43: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.12/migration/
+    class BaseAgentContext(BaseModel, ABC):
+
+tests/test_walk_forward_gate_blind.py::test_io_stop_file_under_tmp_refused_at_config_load
+  /mnt/scratch/tfm_worktrees/sub/20261201-211315-s38_T/agents/contexts/window_optimizer_context.py:27: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.12/migration/
+    class WindowOptimizerContext(BaseAgentContext):
+
+tests/test_walk_forward_gate_blind.py::test_io_stop_file_under_tmp_refused_at_config_load
+  /mnt/scratch/tfm_worktrees/sub/20261201-211315-s38_T/agents/full_agent_context.py:26: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.12/migration/
+    class FullAgentContext(BaseModel):
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+========================================================================================================================================= short test summary info ==========================================================================================================================================
+FAILED tests/test_walk_forward_gate_blind.py::test_io_stop_file_under_tmp_refused_at_config_load - Failed: UNREACHED agents.walk_forward_gate: No module named 'agents.walk_forward_gate'
+FAILED tests/test_walk_forward_gate_blind.py::test_io_journal_chain_and_corruption - Failed: DID NOT RAISE JournalCorrupt
+2 failed, 83 passed, 127 deselected, 4 warnings in 3.43s

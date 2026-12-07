@@ -1308,6 +1308,14 @@ def run_bayesian_optimization(
     else:
         full_history = lottery_data
     split_point = step1_holdout_split_point(len(full_history))   # == int(len * 0.8)
+    # [ITEM 7 U4] slice reservation, read by default with no flag (plan v3 B.2b): the holdout
+    # [split, N) is a label range for Steps 2-3 and is refused if it overlaps a sealed slice
+    # or the active slice; the dataset is bound to the reserved one first. Train is not a
+    # label range and is not checked. Nothing is written before the check passes.
+    from utils.gate_reservation import check_range as _gr_check_range
+    _gr_check_range(int(split_point), int(len(full_history)), purpose="step1_split",
+                    dataset_path=lottery_file)
+    # [ITEM 7 U4 end]
     train_data = full_history[:split_point]
     holdout_data = full_history[split_point:]
     _history_sha256 = {}

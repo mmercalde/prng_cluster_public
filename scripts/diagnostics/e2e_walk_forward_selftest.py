@@ -61,8 +61,22 @@ Gates:
       neural_net; --plan-only); an empty LL-3 value ('' or ',') refuses before any write; after
       training each family's sidecar holds the recorded selection (W1 with none, a real run with
       dead), and a sidecar that differs fails the run with exit 6; one mutant per guard
-  W7  no-write: git status of the main tree and the vote and grader worktrees unchanged, no
-      new __pycache__ there, pinned files unchanged
+  W7  no-write: the main tree's git status (ignored entries included; lines under docs/, which
+      other sessions edit, recorded and not gated) and its write targets (by content) unchanged,
+      no new __pycache__ in the main tree or the vote and grader worktrees, pinned files unchanged
+  G   two arms (item 7 Lane 1 U1, PLAN_ITEM7_v3 §C Lane 1): G01 control (no --arms-file: the
+      driver's outputs equal those of the driver at 04582e3, same path, normalised as g01_compare
+      states; mutant default_arms_injected), G02-G06, G07 (a)-(c), G08 (a)-(d) and the declared
+      distinct-k rule, G09, G10 (the gate's read of arms_result.json, forgeries refused), G29
+      (a)-(b); refusals before any write; the gate hooks call site (absent module refuses). Driver
+      runs go side by side (--g-workers). The refusal and mutant runs use the fixture stub
+      tests/fixtures/wf_gate/u1/gate_hooks_stub.py.txt (marked test_stub in every output); the
+      main two-arm run R0 uses the REAL hooks of agents/walk_forward_gate.py (D13) unless
+      --g-hooks stub is given (a tree without the gate lane's aliases; recorded in the summary,
+      and the separate "G gate hooks" gate still checks the real module, so such a run is not
+      evidence for the real hooks).
+  Sections: --sections W,G (default both). Run as two lanes side by side:
+      ... e2e_walk_forward_selftest.py --sections W   and   ... --sections G
 """
 from __future__ import annotations
 
@@ -119,6 +133,54 @@ WF = load(DRIVER, "e2e_walk_forward")
 def git_status(root):
     return subprocess.run(["git", "-C", str(root), "status", "--porcelain"], capture_output=True,
                           text=True).stdout
+
+
+# [s99f F6] W7 reads the main tree's status with ignored entries, so a write into an ignored path
+# (data/, scoring_chunks/, ...) is seen too. Lines under docs/ are recorded, not gated: other
+# sessions edit the main tree's docs/ while a selftest runs (READY_ITEM7_PORT §4.3 F6: LEDGER.md
+# changed mid-run by another session), and no code this selftest runs writes there (the driver,
+# builder, harness, shim, Steps 3/5, vote and grader name no main-tree docs/ path; the driver
+# refuses any out-dir under the main tree, e2e_walk_forward.py FORBIDDEN). Everything else in the
+# main tree stays gated, and so do the write targets below, by content identity.
+MAIN_OTHER_SESSIONS = ("docs/",)
+# Main-tree locations this run's tools write when misrouted (the Step 3 launcher's legacy outputs,
+# e2e_step3_selftest.WATCHED; the Step 2 worker's result folder, e2e_step2_local.py WORKER_RESULT_REL;
+# Step 5's default model folder; data/). Their files are fingerprinted (path, size, mtime_ns).
+MAIN_WRITE_TARGETS = ("scoring_chunks", "full_scoring_results", "survivors_with_scores.json",
+                      "scoring_jobs.json", "scorer_trial_results", "models", "data")
+
+
+def git_status_all(root):
+    """git status with ignored entries (collapsed per ignored folder), one line per entry."""
+    return subprocess.run(["git", "-C", str(root), "status", "--porcelain", "--ignored"],
+                          capture_output=True, text=True).stdout
+
+
+def status_split(text):
+    """(gated lines, lines under MAIN_OTHER_SESSIONS) of a porcelain status text."""
+    gated, other = set(), set()
+    for ln in text.splitlines():
+        path = ln[3:].strip('"')
+        paths = path.split(" -> ")
+        (other if all(p.startswith(MAIN_OTHER_SESSIONS) for p in paths) else gated).add(ln)
+    return gated, other
+
+
+def main_fingerprint(root, rels):
+    out = {}
+    for rel in rels:
+        p = Path(root) / rel
+        if not os.path.lexists(p):
+            out[rel] = None
+            continue
+        items = [p] if not p.is_dir() or p.is_symlink() else [p] + sorted(p.rglob("*"))
+        for q in items:
+            try:
+                st = q.lstat()
+            except OSError:
+                continue
+            out[str(q.relative_to(root))] = (st.st_size, st.st_mtime_ns)
+    return out
 
 
 def pycaches(root):
@@ -603,39 +665,645 @@ def w12_passthroughs(C, fx, base, w1):
          f"rc {q.returncode}; read {parsed and parsed['holdout_quality_read']}")
 
 
-def main() -> int:
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--caps-without-rev", default=CAPS_WITHOUT_REV,
-                    help="W10/W11: a FIXED git revision whose pipeline files lack the LL switches "
-                         "(default: main before the LL landing; HEAD would have them once they land)")
-    ap.add_argument("--caps-with-root", default=None,
-                    help="W10/W11 non-vacuity: a tree whose pipeline files have the LL switches "
-                         "(default: this tree when it has all three, else ~/tfm_worktrees/e2e-map)")
-    A = ap.parse_args()
-    if A.caps_with_root is None:
-        A.caps_with_root = str(default_caps_with_root())
-    print(f"W10/W11 sides: without = {A.caps_without_rev}; with = {A.caps_with_root}", flush=True)
-    t_all = time.time()
-    stamp = _dt.datetime.now().strftime("%Y%m%d_%H%M%S")
-    base = WT / "data" / f"e2e_wf_selftest_{stamp}"
-    base.mkdir(parents=True)
-    C = Ctx()
-    # The grader worktree is being edited by its own agent: run a sha-verified snapshot copy
-    # (it imports nothing from its repo; provenance is off). The vote harness imports its own
-    # repo, so it runs in place, pinned.
-    (base / "pins").mkdir()
-    shutil.copyfile(GRADER, base / "pins" / "e2e_grader.py")
-    C.grader = str(base / "pins" / "e2e_grader.py")
-    C.vote = str(snapshot_vote(base / "pins" / "vote"))
-    C.vsha, C.gsha, C.csha = sha(C.vote), sha(C.grader), sha(VCFG)
-    C.gsrc, C.vsrc = sha(GRADER), sha(VOTE)
-    print(f"selftest dir {base}; pins vote {C.vsha} grader {C.gsha} (snapshot of {GRADER}) "
-          f"config {C.csha}", flush=True)
-    before = {r: (git_status(r), pycaches(r)) for r in (MAIN, VOTE.parents[2], GRADER.parents[2])}
+# ============================================================== G: two arms (item 7 U1) ====
+# PLAN_ITEM7_v3_20261201.md §C Lane 1: G01 (control), G02-G06 (v2 text), G07, G08, G09, G10, G29.
+# Driver runs go side by side (--g-workers); checks of pure functions run in-process.
+U1_FIX = WT / "tests" / "fixtures" / "wf_gate" / "u1"
+HOOKS_STUB = U1_FIX / "gate_hooks_stub.py.txt"
+G01_BASE_REV = "04582e3"       # main, the commit Land 2 lands on: Land 1 in, item 7 not (s111a).
+G01_START_REV = "75dc413"      # the HEAD this build started from (PLAN v3 G01 names 673bfad; the
+                               # three files are byte-identical there and at 75dc413: checked in the run)
+G01_LAND1_REV = "ccb1d75"      # Land 1: Step 5 refuses without --holdout-history, so a driver from
+                               # before it cannot run on this tree. The only commit between
+                               # G01_START_REV and G01_BASE_REV that touches the three files: checked in the run
+G_FILES = ["e2e_walk_forward.py", "e2e_step3_harness.py", "e2e_step5_shim.py"]
+STEP2_PARAMS = {"residue_mod_1": 7, "residue_mod_2": 60, "residue_mod_3": 600, "max_offset": 3,
+                "temporal_window_size": 50, "temporal_num_windows": 3, "min_confidence_threshold": 0.1,
+                "hidden_layers": "128_64", "dropout": 0.2, "learning_rate": 0.001, "batch_size": 32}
 
-    fx = ST3.make_fixture(base / "fx", rows=80, n_train=200, n_hold=160)
-    idx, _ = WF.load_dataset_index(Path(fx["dataset"]))
 
+def g_pinned_config(d: Path, npz):
+    """A pinned Step 2 config for the fixture NPZ (utils/step2_config.write_config_and_pin)."""
+    sys.path.insert(0, str(WT))
+    import utils.step2_config as s2
+    d.mkdir(parents=True)
+    cfg = d / "optimal_scorer_config.json"
+    s2.write_config_and_pin(dict(STEP2_PARAMS), cfg,
+                            producer={"study_name": "u1_selftest_fixture", "best_trial_number": 0,
+                                      "made_by": "e2e_walk_forward_selftest G section (synthetic)"},
+                            inputs={"survivors_npz": {"sha256": sha(npz)}})
+    return {"path": str(cfg), "sha256": sha(cfg), "pin_sha256": sha(s2.pin_path_for(cfg))}
+
+
+def g_arms_file(d: Path, name, s2cfg, decl_path, k=20, rule="raw_pool_size", device="cpu", **over):
+    a = {"schema": "tfm.wf_arms.v1", "declaration": {"path": str(decl_path), "sha256": sha(decl_path)},
+         "device": device, "primary_k": k, "distinct_k_rule": rule, "abstention": {"allow": False},
+         "arms": [{"name": "incumbent", "k": k, "step2_apply": "off"},
+                  {"name": "challenger", "k": k, "step2_apply": "on", "step2_config": dict(s2cfg)}]}
+    for key, v in over.items():
+        if key.startswith("arm_"):
+            n, f = key[4:].split("__")
+            a["arms"][0 if n == "incumbent" else 1][f] = v
+        else:
+            a[key] = v
+    p = d / f"arms_{name}.json"
+    p.write_text(json.dumps(a, indent=1))
+    return p
+
+
+def g_generation(gb: Path, fx):
+    """[s99f] R0 runs with the real gate hooks (agents/walk_forward_gate.py check_reservation and
+    search_input_horizon, D13), not the stub. search_input_horizon reads the NPZ's generation folder
+    (provenance.json) and the search record in its run's prng_analysis.db, so the fixture NPZ is
+    placed in a synthetic generation (tests/fixtures/wf_gate/u4/u4_fixtures.py) whose pinned
+    search window is [0, sieve-window-end) of the fixture dataset. Same NPZ bytes, so the Step 2
+    pin (bound to the NPZ sha256) still holds. The fixture dataset's dates lie outside slices A and
+    B (2001), so the reservation admits it as a foreign dataset (admit_disjoint_dates)."""
+    sys.path.insert(0, str(WT / "tests" / "fixtures" / "wf_gate" / "u4"))
+    import u4_fixtures as u4
+    rows = json.loads(Path(fx["dataset"]).read_text())
+    run = u4.make_run(gb / "gen_run", rows)
+    sw = int(FX_FRAME["--sieve-window-end-index"])
+    sess = sorted({r["session"] for r in rows})
+    gdir = u4.add_generation(run, "u1_selftest_g", npz_bytes=Path(fx["npz"]).read_bytes(),
+                             search_space=u4.pinned_space(0, sw, sess),
+                             dataset_sha=sha(fx["dataset"]))
+    npz = gdir / "bidirectional_survivors_binary.npz"
+    # [s99f DRIVER-2] the real search_input_horizon reads consumer.survivor_npz /
+    # survivor_generation_dir and the --dataset of wf.base_args from the gate config the hook
+    # context names (agents/walk_forward_gate.py _hook_context, WF_GATE_HOOK_CONTEXT; outside a gate
+    # try only config_path, never a gate_try). The committed config leaves them unset (owner), so R0
+    # gets a copy of it naming this fixture's generation and dataset; the reservation stays the
+    # committed one (the fixture's 2001 dates lie outside slices A and B).
+    gc = json.loads((WT / "configs" / "walk_forward_gate.json").read_text())
+    gc["consumer"] = dict(gc["consumer"], survivor_npz=str(npz), survivor_generation_dir=str(gdir))
+    gc["wf"] = dict(gc["wf"], base_args=list(gc["wf"]["base_args"]) + [
+        "--dataset", str(fx["dataset"]), "--dataset-sha256", sha(fx["dataset"])])
+    gcp = gb / "gate_hooks_config" / "walk_forward_gate.json"
+    gcp.parent.mkdir(parents=True, exist_ok=True)
+    gcp.write_text(json.dumps(gc, indent=1))
+    return dict(fx, npz=npz, digest=sha(npz),
+                hook_context=json.dumps({"config_path": str(gcp)}, sort_keys=True))
+
+
+def g_args(C, fx, out, arms, origins="1", pools="20", gk="20", extra=None):
+    over = {"--arms-file": str(arms), "--gate-primary-k": gk} if arms else {}
+    over.update(extra or {})
+    return driver_args(C, fx, out, origins=origins, families="lightgbm", pools=pools, sessions="pooled",
+                       choice="cv", **over)
+
+
+def g_run(argv, mutant=None, hooks=True, env_extra=None, driver=None):
+    env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
+    for k in ("E2E_WF_MUTANT", "E2E_SHIM_MUTANT", "E2E_WF_GATE_HOOKS", "E2E_WF_STUB_RESERVATION",
+              "E2E_WF_STUB_HORIZON", "WF_GATE_HOOK_CONTEXT"):
+        env.pop(k, None)
+    if mutant:
+        env["E2E_WF_MUTANT"] = mutant
+    if hooks:
+        env["E2E_WF_GATE_HOOKS"] = str(HOOKS_STUB)
+    env.update(env_extra or {})
+    t0 = time.time()
+    p = subprocess.run([PY, "-B", str(driver or DRIVER)] + [str(x) for x in argv], capture_output=True,
+                       text=True, env=env)
+    p.seconds = round(time.time() - t0, 1)
+    p.text = p.stdout + p.stderr
+    return p
+
+
+def g_tail(p, n=200):
+    t = p.text.strip()
+    return t.splitlines()[-1][:n] if t else ""
+
+
+class _Mut:
+    """In-process mutant for the driver's pure functions (they read E2E_WF_MUTANT per call)."""
+    def __init__(self, m):
+        self.m = m
+
+    def __enter__(self):
+        self.old = os.environ.get("E2E_WF_MUTANT")
+        if self.m:
+            os.environ["E2E_WF_MUTANT"] = self.m
+        else:
+            os.environ.pop("E2E_WF_MUTANT", None)
+
+    def __exit__(self, *a):
+        if self.old is None:
+            os.environ.pop("E2E_WF_MUTANT", None)
+        else:
+            os.environ["E2E_WF_MUTANT"] = self.old
+
+
+VOLATILE = {"written", "started", "finished", "frozen_at", "checked", "wall_seconds", "seconds", "timestamp",
+            "min_mem_available_mib", "peak_group_rss_mib", "peak_card_used_mib", "gpu_precheck", "eval_seconds",
+            "started_unix", "peak_rss_kib", "pid", "generated_at", "created_at", "date", "time", "elapsed",
+            "fit_seconds", "train_seconds", "duration_s", "duration_seconds", "run_started_at", "datetime",
+            "mtime", "memory", "timing"}      # file mtime; the vote record's resource peaks and timings
+
+
+import re as _re
+_HEX64 = _re.compile(r"[0-9a-f]{64}")
+_STAMP = _re.compile(r"(?<!\d)\d{8}_\d{6}(?!\d)")    # Step 3's results dir: full_scoring_results_<YYYYmmdd_HHMMSS>
+_ISO = _re.compile(r"\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}([.,]\d+)?(Z|[+-]\d{2}:?\d{2})?")   # wall-clock times
+
+
+def g_norm(obj):
+    """Drop VOLATILE keys; replace every 64-hex digest, time stamp and ISO wall-clock time by a
+    placeholder (a Step 5 sidecar carries its write time, so its digest, and every digest and
+    config_id derived from it, differs between any two runs of the same code). Every other value
+    (pools, hits, ranks, CV scores, argv, keys) stays."""
+    if isinstance(obj, dict):
+        return {(_HEX64.sub("<sha256>", k)): g_norm(v) for k, v in obj.items() if k not in VOLATILE}
+    if isinstance(obj, list):
+        return [g_norm(v) for v in obj]
+    if isinstance(obj, str):
+        return _ISO.sub("<time>", _STAMP.sub("<stamp>", _HEX64.sub("<sha256>", obj)))
+    return obj
+
+
+def g01_tree(dst: Path, files: dict) -> Path:
+    """A tree at dst whose scripts/diagnostics holds the given bytes for G_FILES (the rest of
+    scripts/diagnostics copied from this tree) and every other top-level entry a symlink into
+    this tree. The driver resolves its tree from __file__, so out-dirs land in dst/data."""
+    (dst / "scripts" / "diagnostics").mkdir(parents=True)
+    for f in HERE.iterdir():
+        if f.is_file() and f.suffix == ".py":
+            shutil.copyfile(f, dst / "scripts" / "diagnostics" / f.name)
+    for n, b in files.items():
+        (dst / "scripts" / "diagnostics" / n).write_bytes(b)
+    for e in WT.iterdir():
+        if e.name in ("scripts", "data", "logs", ".git", "__pycache__"):
+            continue
+        os.symlink(e, dst / e.name)
+    (dst / "data").mkdir()
+    return dst
+
+
+def g01_compare(a: Path, b: Path):
+    """G01 identity rule (stated): the same relative file list (Step 3's time-stamped results dir name
+    normalised); for every .json and .jsonl the same content after g_norm (VOLATILE keys removed,
+    64-hex digests and time stamps replaced) and, in every run_record.json, the code identity block
+    removed (the three changed files' sha256 differ by construction); every other file compared by
+    name only (logs, model binaries, Optuna databases)."""
+    ma = {_STAMP.sub("<stamp>", str(p.relative_to(a))): p for p in a.rglob("*") if p.is_file()}
+    mb = {_STAMP.sub("<stamp>", str(p.relative_to(b))): p for p in b.rglob("*") if p.is_file()}
+    la, lb = sorted(ma), sorted(mb)
+    diffs = []
+    if la != lb or len(ma) != sum(1 for p in a.rglob("*") if p.is_file()):
+        return ["file lists differ: only old " + str(sorted(set(la) - set(lb))[:4]) +
+                " only new " + str(sorted(set(lb) - set(la))[:4])]
+    n = 0
+    for rel in la:
+        if not (rel.endswith(".json") or rel.endswith(".jsonl")):
+            continue
+        pa, pb = ma[rel], mb[rel]
+        try:
+            if rel.endswith(".jsonl"):
+                ja = [g_norm(json.loads(x)) for x in pa.read_text().splitlines() if x.strip()]
+                jb = [g_norm(json.loads(x)) for x in pb.read_text().splitlines() if x.strip()]
+            else:
+                ja, jb = g_norm(json.loads(pa.read_text())), g_norm(json.loads(pb.read_text()))
+        except ValueError:
+            ja, jb = pa.read_bytes(), pb.read_bytes()
+        if rel.endswith("run_record.json") and isinstance(ja, dict) and isinstance(jb, dict):
+            ja.pop("code", None)
+            jb.pop("code", None)
+        n += 1
+        if ja != jb:
+            diffs.append(rel)
+    return diffs if diffs else n
+
+
+def g_section(C, fx, base, A):
+    gb = base / "g"
+    gb.mkdir()
+    s2cfg = g_pinned_config(gb / "step2", fx["npz"])
+    decl = gb / "declaration.json"
+    decl.write_text(json.dumps({"schema": "selftest.declaration", "note": "stands in for the gate's declaration"}))
+    arms_ok = g_arms_file(gb, "ok", s2cfg, decl)
+    fx_gen = g_generation(gb, fx)          # [s99f] R0 runs with the REAL gate hooks (--g-hooks real)
+    r0_real = A.g_hooks == "real"
+    runs = {}
+
+    def job(name, argv, **kw):
+        runs[name] = (argv, kw)
+
+    # ---- driver runs (side by side) -------------------------------------------------------
+    job("R0", g_args(C, fx_gen, gb / "R0", arms_ok, origins="1,2"), hooks=not r0_real,
+        env_extra={"WF_GATE_HOOK_CONTEXT": fx_gen["hook_context"]} if r0_real else None)
+    for fault, kill in (("challenger_reuses_incumbent_step3", "isolation_unchecked"),
+                        ("preseed_study", "study_not_checked"),
+                        ("train_off_by_one", "cutoff_unreconciled"),
+                        ("swap_scored_file", "scope_rehash_skipped"),
+                        ("arm_on_runs_off", "step2_readback_off"),
+                        ("step5_other_pin", "step2_readback_off"),
+                        ("edit_declaration", "declaration_recheck_skipped")):
+        for m in (fault, f"{fault}+{kill}"):
+            dfile = decl
+            if fault == "edit_declaration":       # its own declaration file: the fault edits it
+                dfile = gb / f"declaration_{m.replace('+', '_')}.json"
+                dfile.write_text(decl.read_text())
+            af = g_arms_file(gb, f"f_{m.replace('+', '_')}", s2cfg, dfile)
+            job(f"F:{m}", g_args(C, fx, gb / f"F_{m.replace('+', '_')}", af), mutant=m)
+    # G07 (b): a fresh config file of its own (the fault rewrites it)
+    for m in ("swap_step2_config", "swap_step2_config+step2_readback_off"):
+        own = g_pinned_config(gb / f"step2_{m.replace('+', '_')}", fx["npz"])
+        af = g_arms_file(gb, f"f_{m.replace('+', '_')}", own, decl)
+        job(f"F:{m}", g_args(C, fx, gb / f"F_{m.replace('+', '_')}", af), mutant=m)
+    # G01: today's driver (no --arms-file) at G01_BASE_REV and now, same path, same arguments
+    g01_dir = gb / "g01_tree"
+    old = {n: subprocess.run(["git", "-C", str(WT), "show", f"{G01_BASE_REV}:scripts/diagnostics/{n}"],
+                             capture_output=True).stdout for n in G_FILES}
+    new = {n: (HERE / n).read_bytes() for n in G_FILES}
+    g01_args = lambda tree: driver_args(C, fx, tree / "data" / "g01", origins="1", families="lightgbm",
+                                        pools="20,60", sessions="midday,evening,pooled", choice="cv")
+
+    def g01_job():
+        res = {}
+        for tag, files, mutant_ in (("old", old, None), ("new", new, None), ("mut", new, "default_arms_injected")):
+            t = g01_tree(g01_dir, files)
+            p = g_run(g01_args(t), mutant=mutant_, hooks=False, driver=t / "scripts" / "diagnostics" / DRIVER.name)
+            res[tag] = (p, gb / f"g01_{tag}")
+            os.rename(g01_dir, gb / f"g01_{tag}")
+        return res
+
+    t0 = time.time()
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=A.g_workers) as ex:
+        fut01 = ex.submit(g01_job)
+        futs = {n: ex.submit(g_run, argv, **kw) for n, (argv, kw) in runs.items()}
+        # ---- in-process checks while the runs go ------------------------------------------
+        g_preflight(C, fx, gb, s2cfg, decl)
+        res = {n: f.result() for n, f in futs.items()}
+        r01 = fut01.result()
+    print(f"INFO  G driver runs: {len(res) + 3} in {round(time.time() - t0, 1)} s "
+          f"({A.g_workers} side by side)", flush=True)
+
+    # ---- G01 control --------------------------------------------------------------------
+    po, pn, pm = r01["old"][0], r01["new"][0], r01["mut"][0]
+    same3 = all(subprocess.run(["git", "-C", str(WT), "diff", "--quiet", "673bfad", G01_START_REV, "--",
+                                f"scripts/diagnostics/{n}"]).returncode == 0 for n in G_FILES)
+    gate(f"G01 precondition: the three files are identical at 673bfad (plan) and {G01_START_REV} (this build's start)",
+         same3)
+    g3 = [f"scripts/diagnostics/{n}" for n in G_FILES]
+    touch = subprocess.run(["git", "-C", str(WT), "log", "--format=%H", f"{G01_START_REV}..{G01_BASE_REV}", "--"] + g3,
+                           capture_output=True, text=True)
+    land1 = subprocess.run(["git", "-C", str(WT), "rev-parse", f"{G01_LAND1_REV}^{{commit}}"],
+                           capture_output=True, text=True).stdout.strip()
+    same_l1 = subprocess.run(["git", "-C", str(WT), "diff", "--quiet", G01_LAND1_REV, G01_BASE_REV, "--"] + g3).returncode == 0
+    gate(f"G01 precondition: between {G01_START_REV} and {G01_BASE_REV} (base) only Land 1 ({G01_LAND1_REV}) "
+         "touches the three files, and they are identical at Land 1 and the base",
+         touch.returncode == 0 and bool(land1) and touch.stdout.split() == [land1] and same_l1,
+         f"commits {touch.stdout.split()[:4]} {touch.stderr.strip()[-120:]}")
+    if po.returncode == 0 and pn.returncode == 0:
+        d = g01_compare(r01["old"][1] / "data" / "g01", r01["new"][1] / "data" / "g01")
+        gate("G01 control: no --arms-file -> same file list and the same content in every json/jsonl "
+             f"(volatile keys and the code block removed) as {G01_BASE_REV}", isinstance(d, int) and d > 0,
+             f"{d if isinstance(d, list) else str(d) + ' json/jsonl files compared'}")
+        ok_old_sha = (r01["old"][1] / "scripts" / "diagnostics" / DRIVER.name).read_bytes() == old[DRIVER.name]
+        gate("G01 non-vacuity: the old side really ran the old driver", ok_old_sha and old[DRIVER.name] != new[DRIVER.name])
+    else:
+        gate("G01 control: both drivers ran", False, f"old rc {po.returncode} {g_tail(po)}; new rc {pn.returncode} {g_tail(pn)}")
+    dm = g01_compare(r01["old"][1] / "data" / "g01", r01["mut"][1] / "data" / "g01") if pm.returncode == 0 else ["mut run failed"]
+    gate("G01 MUTANT default_arms_injected killed (the comparison sees it)", isinstance(dm, list) and dm,
+         f"rc {pm.returncode}; {str(dm)[:160]}")
+
+    # ---- R0: the two-arm run every positive check reads ---------------------------------
+    p0 = res["R0"]
+    out0 = gb / "R0"
+    gate("G R0 two-arm run (origins 1-2, incumbent Step 2 off, challenger Step 2 on) rc 0", p0.returncode == 0,
+         f"rc {p0.returncode}, {p0.seconds} s: {g_tail(p0)}")
+    if p0.returncode != 0:
+        print(p0.text[-3000:])
+        return
+    R = json.load(open(out0 / "arms_result.json"))
+    run0 = json.load(open(out0 / "run_record.json"))
+    sums = {(r_, o): json.load(open(out0 / f"origin_{o}" / "arms" / r_ / "origin_summary.json"))
+            for o in (1, 2) for r_ in ("incumbent", "challenger")}
+    # G02
+    ok = True
+    for o in (1, 2):
+        di, dc = sums[("incumbent", o)]["arm_checks"]["G02_isolation"], sums[("challenger", o)]["arm_checks"]["G02_isolation"]
+        ok &= di["ok"] and dc["ok"] and not set(di["own_dirs"].values()) & set(dc["own_dirs"].values())
+        ok &= di["shared"] == dc["shared"] == {"split": str(out0 / f"origin_{o}" / "split")}
+        ok &= sums[("incumbent", o)]["train_history"] == sums[("challenger", o)]["train_history"]
+    gate("G02 two arms: own copy/Step 3/Step 5/frozen/winner/vote/grade per origin; shared split files, seal, block, k",
+         ok and all(pc["ok"] for pc in R["pair_checks"]))
+    gate_fault(res, "challenger_reuses_incumbent_step3", "isolation_unchecked", 7, "G02 origin 1 arm challenger")
+    # G03
+    fs = [p["fresh_studies"] for p in R["partitions"]]
+    gate("G03 fresh study per arm and origin: one study file in each Step 5 dir, exactly the declared 2 trials",
+         all(f["ok"] and all(v["studies"][0]["trials"] == 2 and len(v["files"]) == 1 for v in f["per_family"].values())
+             for f in fs) and len({v["dir"] for f in fs for v in f["per_family"].values()}) == 4)
+    gate_fault(res, "preseed_study", "study_not_checked", 7, "G03 origin 1 arm incumbent")
+    q = res["F:preseed_study+study_not_checked"]
+    gate("G03 with the driver's check off, the existing Step 5 check (e2e_step5_check.py:116-135, one fresh study db) "
+         "still stops the run (rc 3): a second, older line", q.returncode == 3 and "/check: exit 1" in q.text,
+         f"rc {q.returncode}: {g_tail(q)}")
+    g03_unit(gb)
+    # G04
+    gate("G04 cutoff reconciles: train file = [0, T), Step 5 sidecar trained on T draws, vote seal = cutoff = history = b_i",
+         all(s_["arm_checks"]["G04_cutoff"]["ok"] and s_["arm_checks"]["G04_cutoff"]["step5"]
+             and s_["arm_checks"]["G04_cutoff"]["vote"] for s_ in sums.values()))
+    gate_fault(res, "train_off_by_one", "cutoff_unreconciled", 4, "G04 origin 1 arm incumbent")
+    # G05
+    gate("G05 Step 3 exit and error rows recorded per arm and origin (0 here)",
+         all(s_["arm_checks"]["G05_step3"]["ok"] and s_["arm_checks"]["G05_step3"]["error_rows"] == 0
+             and s_["arm_checks"]["G05_step3"]["exit"] == 0 for s_ in sums.values()))
+    g05_unit(out0)
+    # G06
+    gate("G06 frozen scope re-hashed before the vote, ok", all(s_["arm_checks"]["G06_scope"]["ok"] for s_ in sums.values()))
+    gate_fault(res, "swap_scored_file", "scope_rehash_skipped", 4, "G06 origin 1 arm incumbent")
+    # G07
+    ch = [sums[("challenger", o)]["arm_checks"]["G07_step2"] for o in (1, 2)]
+    inc = [sums[("incumbent", o)]["arm_checks"]["G07_step2"] for o in (1, 2)]
+    ok = all(c["ok"] and c["step2_apply"] == "on" and c["step3"]["config_file_sha256"] == s2cfg["sha256"]
+             and c["step3"]["pin_file_sha256"] == s2cfg["pin_sha256"]
+             and all(v["argv"]["step2_config"]["sha256"] == s2cfg["sha256"] for v in c["step5"].values())
+             and all(v["sidecar_step2"]["config_sha256"] == c["declared"]["config_sha256"] for v in c["step5"].values())
+             and all(v["model_step2_config_sha256"] == c["declared"]["config_sha256"] for v in c["vote"].values())
+             for c in ch)
+    ok_off = all(c["ok"] and c["step2_apply"] == "off" and c["step3"]["row_stamps"] == ["null"] for c in inc)
+    gate("G07 on arm: Step 3 (record + every row stamp), Step 5 (argv + sidecar) and the vote's model read the declared "
+         "config and pin bytes; the off arm reads none", ok and ok_off)
+    gate_fault(res, "arm_on_runs_off", "step2_readback_off", 7, "G07 origin 1 arm challenger")
+    gate_fault(res, "swap_step2_config", "step2_readback_off", 7, "G07 origin 1 arm challenger")
+    p = res["F:step5_other_pin"]
+    log = "".join(f.read_text() for f in (gb / "F_step5_other_pin").glob("origin_1/arms/challenger/step5/s42/*.log"))
+    gate("G07 (c) Step 5 given a different pin than Step 3 -> refused (rc 3; the module's item 4 check names it)",
+         p.returncode == 3 and "Step 2 config refused" in log, f"rc {p.returncode}: {g_tail(p)}")
+    p = res["F:step5_other_pin+step2_readback_off"]
+    gate("G07 (c) with the read-back off the production check still refuses (rc 3): killed in two places",
+         p.returncode == 3, f"rc {p.returncode}")
+    # G08 (a)/(b) in g_preflight; (c), (d), distinct-k on R0's real pools
+    g08_unit(out0, run0)
+    # G09
+    gate_fault(res, "edit_declaration", "declaration_recheck_skipped", 2, "changed or vanished")
+    q = res["F:edit_declaration+declaration_recheck_skipped"]
+    gate("G09 with the run's re-check off, verify_arms_result's own declaration re-hash still refuses the result (rc 3)",
+         q.returncode == 3 and "G09 declaration" in q.text and "does not verify" in q.text, f"rc {q.returncode}: {g_tail(q)}")
+    # G10
+    g10_unit(gb, out0)
+    # G29
+    g29_unit(out0, sums)
+    # result file shape
+    hk = R["producer"]["gate_hooks"]
+    hooks_as_run = ((hk["test_stub"] is False and Path(hk["path"]) == WT / "agents" / "walk_forward_gate.py")
+                    if r0_real else (hk["test_stub"] is True and Path(hk["path"]) == HOOKS_STUB))
+    gate("G arms result: no verdict, p-value or above_chance anywhere; verifies; made with the "
+         + ("REAL gate hooks (test_stub false, agents/walk_forward_gate.py)" if r0_real else
+            "STUB gate hooks as --g-hooks stub asked (test_stub true; NOT evidence for the real hooks)"),
+         not WF._find_forbidden(R) and WF.verify_arms_result(out0 / "arms_result.json")["ok"] and hooks_as_run,
+         str(hk)[:200])
+    (base / "g_arms_result_example.json").write_text(json.dumps(R, indent=1))
+
+
+def gate_fault(res, fault, kill, rc, msg, killed_rc=None):
+    p = res[f"F:{fault}"]
+    gate(f"G fault {fault}: refused by its credited check (rc {rc}, '{msg}')",
+         p.returncode == rc and msg in p.text, f"rc {p.returncode}: {g_tail(p)}")
+    q = res[f"F:{fault}+{kill}"]
+    killed = msg not in q.text and (killed_rc is None or q.returncode == killed_rc)
+    gate(f"G MUTANT {kill} (with {fault}) killed: the credited check no longer fires"
+         + (f", run exits {killed_rc}" if killed_rc is not None else ""), killed, f"rc {q.returncode}: {g_tail(q)}")
+
+
+def g_preflight(C, fx, gb, s2cfg, decl):
+    """Refusals before anything is written (--check-only): G08 (a)/(b), declared abstention, G09
+    start, G07 declared bytes, G29 (a), the gate hooks call site, passthroughs."""
+    def chk(name, af, msg, mutant=None, hooks=True, env_extra=None, extra=None, pools="20", gk="20"):
+        out = gb / f"pf_{name}"
+        p = g_run(g_args(C, fx, out, af, pools=pools, gk=gk, extra=extra) + ["--check-only"], mutant=mutant,
+                  hooks=hooks, env_extra=env_extra)
+        return p, out
+    cases = [
+        ("G08(a) unequal k", dict(arm_challenger__k=21), {}, "G08(a) unequal k", "unequal_k_accepted"),
+        ("G08(b) same k below the gate's 100 (both 99)", dict(primary_k=99, arm_incumbent__k=99, arm_challenger__k=99),
+         {"pools": "20,99", "gk": "100"}, "G08(b) primary_k 99", "low_k_accepted"),
+        ("G29(a) mixed devices", dict(arm_challenger__device="cuda"), {}, "G29(a) mixed devices", "mixed_device_accepted"),
+        ("G29(a) declared cpu, vote on the card", {}, {"extra": {"--vote-allow-gpu": True}}, "G29(a) declared device cpu",
+         "mixed_device_accepted"),
+    ]
+    for name, over, kw, msg, mname in cases:
+        af = g_arms_file(gb, "pf_" + "".join(ch for ch in name if ch.isalnum()), s2cfg, decl, **over)
+        p, out = chk("".join(ch for ch in name if ch.isalnum()), af, msg, **kw)
+        gate(f"G {name}: refused before any write (exit 2, named)", p.returncode == 2 and msg in p.text
+             and not out.exists(), f"rc {p.returncode}: {g_tail(p)}")
+        q, out = chk("".join(ch for ch in name if ch.isalnum()) + "_mut", af, msg, mutant=mname, **kw)
+        gate(f"G MUTANT {mname} killed ({name} no longer refused)", msg not in q.text, f"rc {q.returncode}: {g_tail(q)}")
+    simple = [
+        ("undeclared abstention allowed in the arms file", g_arms_file(gb, "pf_abst", s2cfg, decl, abstention={"allow": True}),
+         "abstention must be", {}),
+        ("no distinct_k_rule", g_arms_file(gb, "pf_nork", s2cfg, decl, distinct_k_rule=None), "distinct_k_rule", {}),
+        ("G09 declaration bytes != declared sha256",
+         g_arms_file(gb, "pf_decl", s2cfg, decl, declaration={"path": str(decl), "sha256": "0" * 64}), "G09 declaration", {}),
+        ("G07 declared config sha256 wrong",
+         g_arms_file(gb, "pf_cfgsha", s2cfg, decl, arm_challenger__step2_config={**s2cfg, "sha256": "0" * 64}),
+         "G07 arm challenger origin 1: Step 2 config", {}),
+        ("G07 declared pin sha256 wrong",
+         g_arms_file(gb, "pf_pinsha", s2cfg, decl, arm_challenger__step2_config={**s2cfg, "pin_sha256": "0" * 64}),
+         "G07 arm challenger origin 1: pin", {}),
+        ("Step 2 config on an off arm", g_arms_file(gb, "pf_offcfg", s2cfg, decl, arm_incumbent__step2_config=s2cfg),
+         "a Step 2 config with step2_apply off", {}),
+        ("per-origin config map not covering the origins",
+         g_arms_file(gb, "pf_byorig", s2cfg, decl, arm_challenger__step2_config_by_origin={"7": s2cfg}),
+         "exactly one of step2_config", {}),
+        ("passthrough carrying --step2-apply", arms_ok_for(gb, s2cfg, decl), "passthrough refused",
+         {"extra": {"--step3-extra-args": "--step2-apply on"}}),
+        ("gate hooks module missing (a hooks path that does not exist)", arms_ok_for(gb, s2cfg, decl),
+         "is not present", {"hooks": False, "env_extra": {"E2E_WF_GATE_HOOKS": str(gb / "no_such_hooks.py")}}),
+        ("reservation check refuses", arms_ok_for(gb, s2cfg, decl), "reservation check refused",
+         {"env_extra": {"E2E_WF_STUB_RESERVATION": "refuse"}}),
+        ("search-input horizon after a grade block start", arms_ok_for(gb, s2cfg, decl), "search-input horizon",
+         {"env_extra": {"E2E_WF_STUB_HORIZON": "100000"}}),
+    ]
+    for name, af, msg, kw in simple:
+        p, out = chk("".join(ch for ch in name if ch.isalnum())[:40], af, msg, **kw)
+        gate(f"G refuse: {name} (exit 2, nothing written)", p.returncode == 2 and msg in p.text and not out.exists(),
+             f"rc {p.returncode}: {g_tail(p)}")
+    p, out = chk("ok", arms_ok_for(gb, s2cfg, decl), "")
+    gate("G non-vacuity: the valid arms file passes --check-only and writes nothing",
+         p.returncode == 0 and "PREFLIGHT OK" in p.text and not out.exists(), f"rc {p.returncode}: {g_tail(p)}")
+    # [s99f] D13: the real gate module provides both hooks (was "gate module absent", stale once
+    # agents/walk_forward_gate.py exists); the stub is loaded only when E2E_WF_GATE_HOOKS names it
+    saved = os.environ.pop("E2E_WF_GATE_HOOKS", None)
+    try:
+        m, hid = WF.gate_hooks()
+        real_ok = (all(callable(getattr(m, f, None)) for f in WF.GATE_HOOK_FUNCS) and hid["test_stub"] is False
+                   and Path(hid["path"]) == WT / "agents" / "walk_forward_gate.py")
+        os.environ["E2E_WF_GATE_HOOKS"] = str(HOOKS_STUB)
+        _, sid = WF.gate_hooks()
+        stub_marked = sid["test_stub"] is True
+    except Exception as e:                                       # noqa: BLE001
+        real_ok, stub_marked, hid = False, False, {"error": repr(e)}
+    finally:
+        os.environ.pop("E2E_WF_GATE_HOOKS", None)
+        if saved is not None:
+            os.environ["E2E_WF_GATE_HOOKS"] = saved
+    gate("G gate hooks: agents/walk_forward_gate.py provides callable check_reservation and search_input_horizon "
+         "(not a stub); the stub, when named, is marked test_stub", real_ok and stub_marked, str(hid)[:160])
+    # the harness and shim options themselves
+    h = subprocess.run([PY, "-B", str(HERE / "e2e_step3_harness.py"), "--run-copy", "/nonexistent", "--out-dir",
+                        str(gb / "h_on_nocfg"), "--step2-apply", "on"], capture_output=True, text=True)
+    gate("G harness: --step2-apply on without --step2-config refused before anything (exit 2)",
+         h.returncode == 2 and "needs --step2-config" in h.stderr and not (gb / "h_on_nocfg").exists(), h.stderr[-150:])
+
+
+def arms_ok_for(gb, s2cfg, decl):
+    return g_arms_file(gb, "ok_pf", s2cfg, decl)
+
+
+def g03_unit(gb):
+    import optuna
+    optuna.logging.set_verbosity(optuna.logging.WARNING)
+    d = gb / "g03_unit" / "rd"
+    (d / "optuna_studies").mkdir(parents=True)
+    st = optuna.create_study(study_name="pre", storage=f"sqlite:///{d / 'optuna_studies' / 'pre.db'}")
+    for _ in range(4):
+        st.optimize(lambda t: t.suggest_float("x", 0, 1), n_trials=1)
+    r = WF.check_fresh_study(d, 2)
+    gate("G03 a study holding 4 trials where 2 were declared (a reused study) is refused", not r["ok"], f"{r['studies']}")
+    with _Mut("study_not_checked"):
+        r2 = WF.check_fresh_study(d, 2)
+    gate("G03 MUTANT study_not_checked killed (accepts it)", r2["ok"])
+    side = sorted((d / "optuna_studies").iterdir())
+    gate("G03 the read-only check wrote no sqlite sidecar", [x.name for x in side] == ["pre.db"], f"{[x.name for x in side]}")
+
+
+def g05_unit(out0):
+    s3 = json.load(open(out0 / "origin_1" / "arms" / "incumbent" / "step3" / "run_record.json"))
+    rows = json.load(open(out0 / "origin_1" / "arms" / "incumbent" / "step3" / "survivors_with_scores.json"))
+    rows[0] = {**rows[0], "error": "synthetic error row"}
+    r = WF.step3_error_check(rows, s3, 0)
+    gate("G05 one Step 3 error row refuses by default (max 0)", not r["ok"] and r["error_rows"] == 1, f"{r}")
+    r1 = WF.step3_error_check(rows, s3, 1)
+    gate("G05 non-vacuity: --step3-max-error-rows 1 admits that one row", r1["ok"])
+    with _Mut("step3_error_rows_dropped"):
+        r2 = WF.step3_error_check(rows, s3, 0)
+    gate("G05 MUTANT step3_error_rows_dropped killed (accepts the error row)", r2["ok"])
+
+
+def g08_unit(out0, run0):
+    pk = run0["arms"]["primary_k"]
+    pools = {a_: WF.read_pools(next((out0 / "origin_1" / "arms" / a_ / "vote").glob(f"{a_}_A1s42_o1_p{pk}/pools.jsonl")))
+             for a_ in ("incumbent", "challenger")}
+    bt = run0["frame"]["block_table"][1]
+    exp = range(bt["start_index"], bt["end_index"])
+    ok = WF.check_pair_pools(exp, pools, pk, "raw_pool_size")
+    gate("G08 R0 origin 1 pools pass: every declared target once per arm, raw length k, no abstention", ok["ok"], str(ok["problems"])[:150])
+    for tag, mutate, msg, mname in (
+            ("(c) a declared target missing from one arm", lambda p: {**p, "challenger": p["challenger"][1:]}, "G08(c)",
+             "pair_targets_unchecked"),
+            ("(d) an undeclared abstention", lambda p: {**p, "challenger": [{**p["challenger"][0], "abstain": True, "pool": []}]
+                                                         + p["challenger"][1:]}, "G08(d)", "abstention_unchecked")):
+        r = WF.check_pair_pools(exp, mutate(pools), pk, "raw_pool_size")
+        gate(f"G08 {tag} refused", not r["ok"] and any(msg in x for x in r["problems"]), str(r["problems"])[:150])
+        with _Mut(mname):
+            r2 = WF.check_pair_pools(exp, mutate(pools), pk, "raw_pool_size")
+        gate(f"G08 MUTANT {mname} killed", not any(msg in x for x in r2["problems"]))
+    hist = ok["per_arm"]["incumbent"]["distinct_k_histogram"]
+    rx = WF.check_pair_pools(exp, pools, pk, "exact")
+    short = any(int(k) < pk for k in hist)
+    gate("G08 distinct_k_rule exact on the fixture's real pools: pools with fewer than k distinct values refuse "
+         "(Step 6 votes are not de-duplicated)", (not rx["ok"]) if short else rx["ok"], f"distinct histogram {hist}")
+    with _Mut("distinct_k_unchecked"):
+        rm = WF.check_pair_pools(exp, pools, pk, "exact")
+    gate("G08 MUTANT distinct_k_unchecked killed", rm["ok"] if short else True, f"short pools present: {short}")
+
+
+def g10_unit(gb, out0):
+    """The gate's read of the result file: a faithful copy verifies; each forgery is refused."""
+    cp = gb / "g10_copy"
+    shutil.copytree(out0, cp, symlinks=True)
+
+    def relink(obj):
+        if isinstance(obj, dict):
+            return {k: relink(v) for k, v in obj.items()}
+        if isinstance(obj, list):
+            return [relink(v) for v in obj]
+        if isinstance(obj, str) and obj.startswith(str(out0) + "/"):
+            return str(cp) + obj[len(str(out0)):]
+        return obj
+
+    def write(R, name):
+        R = dict(R)
+        R.pop("result_sha256", None)
+        R["result_sha256"] = WF._canon_sha(R)          # the forger recomputes the self-hash
+        p = cp / name
+        p.write_text(json.dumps(R, indent=1))
+        return p
+
+    def verify(p):
+        try:
+            return WF.verify_arms_result(p), None
+        except WF.ArmsResultError as e:
+            return None, str(e)
+
+    R = relink(json.load(open(out0 / "arms_result.json")))
+    good = write(R, "arms_result_copy.json")
+    v, e = verify(good)
+    gate("G10 two origins, different config IDs per origin and arm, partitions verify (faithful copy)",
+         v is not None and len(set(v["config_ids"].values())) == 4 and v["partitions"] == 4, e or "")
+    cases = []
+    F = json.loads(json.dumps(R))
+    F["partitions"][1]["vote"]["config_id"] = F["partitions"][3]["vote"]["config_id"]
+    cases.append(("(a) one origin's binding forged (config_id)", write(F, "f_a.json"), "config_id"))
+    F = json.loads(json.dumps(R))
+    F["partitions"] = [p for p in F["partitions"] if p["origin"] != 2]
+    F["origins"] = [1]
+    cases.append(("(b) one origin dropped (self-hash recomputed)", write(F, "f_b.json"), "origins"))
+    pf = Path(R["partitions"][1]["pools"]["path"])
+    lines = pf.read_text().splitlines(True)
+    pf2 = pf.with_name("pools_dropped.jsonl")
+    pf2.write_text("".join(lines[1:]))
+    F = json.loads(json.dumps(R))
+    P1 = F["partitions"][1]
+    P1["pools"].update(path=str(pf2), sha256=sha(pf2), records=len(lines) - 1)
+    P1["targets"]["count"] = len(lines) - 1
+    cases.append(("(c) one draw row removed after grading (hashes and counts updated)", write(F, "f_c.json"),
+                  "targets are not every draw"))
+    F = json.loads(json.dumps(R))
+    F["partitions"][0]["above_chance"] = True
+    cases.append(("(d) an above_chance key planted for the gate to read", write(F, "f_d.json"), "verdict-like keys"))
+    raw = json.loads(good.read_text())
+    raw["device"] = "cuda"
+    p_ = cp / "f_e.json"
+    p_.write_text(json.dumps(raw))
+    cases.append(("(e) edited without recomputing the self-hash", p_, "result_sha256"))
+    for name, p, msg in cases:
+        v, e = verify(p)
+        gate(f"G10 {name} -> refused by verify_arms_result", v is None and msg in (e or ""), (e or "verified")[:160])
+    pf.write_text("".join(lines[1:]))           # last: in place, under the recorded name
+    v, e = verify(good)
+    gate("G10 (c') one draw row removed in place -> refused by verify_arms_result", v is None and "pools file" in (e or ""),
+         (e or "verified")[:160])
+    cli = subprocess.run([PY, "-B", str(DRIVER), "--verify-arms-result", str(cases[0][1])], capture_output=True, text=True)
+    gate("G10 the CLI form (--verify-arms-result) refuses the forged file (exit 7)", cli.returncode == 7, cli.stderr[-150:])
+
+
+def g29_unit(out0, sums):
+    ok = all(s_["arm_checks"]["G29_device"]["ok"] and s_["arm_checks"]["G29_device"]["declared"] == "cpu"
+             for s_ in sums.values())
+    gate("G29 device read back per child (Step 3 chunks, Step 5 shim, every vote), all cpu as declared", ok)
+    d = out0 / "origin_1" / "arms" / "challenger"
+    s3 = json.load(open(d / "step3" / "run_record.json"))
+    shim = json.load(open(d / "step5" / "s42" / "lightgbm" / "shim_capture" / "shim_summary.json"))
+    vr = json.load(open(next((d / "vote").glob("challenger_A1s42_o1_p*/run_record.json"))))
+    for kind, fn, rec in (("Step 3", WF.device_readback_step3, s3), ("Step 5", WF.device_readback_step5, shim),
+                          ("vote", WF.device_readback_vote, vr)):
+        r = fn("cuda", rec)
+        gate(f"G29 (b) a {kind} child that ran on CPU while declared cuda is refused", not r["ok"], str(r)[:140])
+        with _Mut("device_fallback_accepted"):
+            r2 = fn("cuda", rec)
+        gate(f"G29 MUTANT device_fallback_accepted killed ({kind})", r2["ok"])
+    gate("G29 Step 5 child device for lightgbm is cpu under a cuda try (S88_FORCE_LGBM_CPU), cuda for the others",
+         WF.step5_child_device("cuda", "lightgbm") == "cpu" and WF.step5_child_device("cuda", "xgboost") == "cuda"
+         and WF.step5_child_device("cpu", "xgboost") == "cpu")
+
+
+
+def w_section(C, fx, base, A, idx):
     # ---------------------------------------------------------------- W1
     w1 = base / "w1"
     a1 = driver_args(C, fx, w1)
@@ -1056,12 +1724,77 @@ def main() -> int:
     # ---------------------------------------------------------------- W13 LL-3 family scope (ADDENDUM_2)
     w13_ll3_family(C, fx, base, w1)
 
+    return 0
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--caps-without-rev", default=CAPS_WITHOUT_REV,
+                    help="W10/W11: a FIXED git revision whose pipeline files lack the LL switches "
+                         "(default: main before the LL landing; HEAD would have them once they land)")
+    ap.add_argument("--caps-with-root", default=None,
+                    help="W10/W11 non-vacuity: a tree whose pipeline files have the LL switches "
+                         "(default: this tree when it has all three, else ~/tfm_worktrees/e2e-map)")
+    ap.add_argument("--sections", default="W,G",
+                    help="W = the walk-forward gates W1-W13 (and W7); G = the two-arm gates (item 7 U1). "
+                         "Run them as two lanes side by side (each its own base dir)")
+    ap.add_argument("--g-workers", type=int, default=8, help="G: driver runs side by side")
+    ap.add_argument("--g-hooks", choices=("real", "stub"), default="real",
+                    help="G: the hooks R0 runs with. real (default) = agents/walk_forward_gate.py "
+                         "check_reservation / search_input_horizon (D13); stub = the fixture stub, only "
+                         "for a tree without the gate lane's aliases (recorded; not evidence for them)")
+    A = ap.parse_args()
+    A.sections = {x.strip().upper() for x in A.sections.split(",") if x.strip()}
+    if not A.sections or not A.sections <= {"W", "G"}:
+        ap.error("--sections: W, G or W,G")
+    if A.caps_with_root is None:
+        A.caps_with_root = str(default_caps_with_root())
+    print(f"W10/W11 sides: without = {A.caps_without_rev}; with = {A.caps_with_root}", flush=True)
+    t_all = time.time()
+    stamp = _dt.datetime.now().strftime("%Y%m%d_%H%M%S")
+    base = WT / "data" / f"e2e_wf_selftest_{stamp}_{''.join(sorted(A.sections))}"
+    base.mkdir(parents=True)
+    C = Ctx()
+    # The grader worktree is being edited by its own agent: run a sha-verified snapshot copy
+    # (it imports nothing from its repo; provenance is off). The vote harness imports its own
+    # repo, so it runs in place, pinned.
+    (base / "pins").mkdir()
+    shutil.copyfile(GRADER, base / "pins" / "e2e_grader.py")
+    C.grader = str(base / "pins" / "e2e_grader.py")
+    C.vote = str(snapshot_vote(base / "pins" / "vote"))
+    C.vsha, C.gsha, C.csha = sha(C.vote), sha(C.grader), sha(VCFG)
+    C.gsrc, C.vsrc = sha(GRADER), sha(VOTE)
+    print(f"selftest dir {base}; pins vote {C.vsha} grader {C.gsha} (snapshot of {GRADER}) "
+          f"config {C.csha}", flush=True)
+    before = {r: (git_status(r), pycaches(r)) for r in (MAIN, VOTE.parents[2], GRADER.parents[2])}
+    main_before = (git_status_all(MAIN), main_fingerprint(MAIN, MAIN_WRITE_TARGETS))
+
+    fx = ST3.make_fixture(base / "fx", rows=80, n_train=200, n_hold=160)
+    idx, _ = WF.load_dataset_index(Path(fx["dataset"]))
+
+    if "W" in A.sections:
+        rc = w_section(C, fx, base, A, idx)
+        if rc:
+            return rc
+    if "G" in A.sections:
+        g_section(C, fx, base, A)
+
     # ---------------------------------------------------------------- W7 no-write
     after = {r: (git_status(r), pycaches(r)) for r in before}
+    main_after = (git_status_all(MAIN), main_fingerprint(MAIN, MAIN_WRITE_TARGETS))
     # Other agents edit the vote and grader worktrees concurrently, so their git status is
-    # recorded, not gated; the main tree's status and every __pycache__ listing are gated.
-    gate("W7 main tree git status unchanged; no new __pycache__ in the main tree, vote or grader worktree",
-         after[MAIN] == before[MAIN] and all(after[r][1] == before[r][1] for r in before),
+    # recorded, not gated. In the main tree every status line (ignored entries included) is gated
+    # except those under docs/, which other sessions edit (recorded; MAIN_OTHER_SESSIONS); the
+    # write targets are gated by content identity; every __pycache__ listing is gated.
+    (g0, o0), (g1, o1) = status_split(main_before[0]), status_split(main_after[0])
+    mdiff, odiff = sorted(g0 ^ g1), sorted(o0 ^ o1)
+    tdiff = sorted(k for k in set(main_before[1]) | set(main_after[1])
+                   if main_before[1].get(k) != main_after[1].get(k))
+    gate("W7 main tree unchanged (git status with ignored entries, docs/ excepted; write targets by content); "
+         "no new __pycache__ in the main tree, vote or grader worktree",
+         not mdiff and not tdiff and all(after[r][1] == before[r][1] for r in before),
+         f"main tree status lines that changed: {mdiff[:6]}; write targets changed: {tdiff[:6]}; "
+         f"docs/ lines changed (other sessions, not gated): {odiff[:6]}; "
          f"sibling git status changed (other agents, not gated): "
          f"{[str(r) for r in before if r != MAIN and before[r][0] != after[r][0]]}")
     gate("W7 pinned snapshots unchanged (vote harness, grader, config)",
@@ -1075,6 +1808,7 @@ def main() -> int:
                         "grader_snapshot": C.gsha, "grader_source_at_start": C.gsrc,
                         "config": C.csha},
                "driver_sha256": sha(DRIVER), "shim_sha256": sha(SHIM), "selftest_sha256": sha(__file__),
+               "g_hooks": A.g_hooks if "G" in A.sections else None,
                "gates": [{"name": n, "ok": o} for n, o in RESULTS], "passed": n_pass, "total": len(RESULTS),
                "wall_seconds": round(time.time() - t_all, 1)}
     (base / "selftest_summary.json").write_text(json.dumps(summary, indent=1))

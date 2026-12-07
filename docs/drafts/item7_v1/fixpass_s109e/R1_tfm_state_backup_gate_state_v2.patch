@@ -1,0 +1,124 @@
+--- a/bin/tfm_state_backup.sh
++++ b/bin/tfm_state_backup.sh
+@@ -241,6 +241,113 @@
+ if os.path.isdir(INBOX):
+     walk_tree(INBOX, "inbox")
+ 
++# 2b. ~/tfm_gate_state: the item 7 walk-forward gate's state folder (owner R1 2026-12-05;
++#     configs/walk_forward_gate.json "state_root"), EXCEPT the sealed per-try results (owner 3q-3
++#     2026-12-05). The gate keeps one folder per try, tries/<slice>/<i>/ (mode 0700), and moves a
++#     crashed try's folder to tries/<slice>/orphans/<i>_<time>/. In such a folder only the two files
++#     written before any child runs are saved: declaration.json (bound to the journal's
++#     TRY_DECLARED line) and arms_file.json (made from it). Everything else under tries/ is a sealed
++#     result and is never copied: gate_result.json, gate_result.pre_reconcile_<time>.json, wf.log,
++#     grade/<arm>/origin_<j>/, and any file a later gate version adds there (a keep-list, not a
++#     drop-list). One MANIFEST_EXCLUDED line records the withheld results without their names,
++#     sizes or count (a size or a file count can tell a FAIL from an ERROR).
++#     [s109e A3-3] journal.jsonl: under the default journal shape (brief) a TRY_ENDED line holds
++#     the true verdict (FAIL/INSUFFICIENT/ERROR) and skipped_draws (owner P1, 3q-2). While its
++#     slice is OPEN (no TRY_ENDED of that slice says slice_state CLOSED) that is sealed, so the
++#     backup saves a published-only view: such a line's "verdict" becomes its "published" value
++#     and "skipped_draws" is dropped; every other line is kept byte for byte. When no line needs
++#     a change (the masked shape, or every slice closed) the journal is saved unchanged. A view's
++#     hash chain does not verify against journal.head, so it is a record, not a restore source; a
++#     MANIFEST_EXCLUDED line says so. A journal that does not parse line by line is not saved at
++#     all (a sealed subtype cannot be ruled out). The view is written under the backup's own work
++#     folder (WORK/gate_journal_view, mode 0700). The rest of the folder (locks, STOP history,
++#     active.json, blobs/, checkpoints/, staging/, calibration/, ledgers) is saved like ~/tfm_inbox.
++import json as _gate_json
++GATE_STATE = os.path.join(HOME, "tfm_gate_state")
++GATE_TRY_KEEP = {"declaration.json", "arms_file.json"}
++GATE_JOURNAL = "journal.jsonl"
++GATE_VIEW_DIR = os.path.join(globals().get("WORK") or os.path.join(HOME, ".cache", "tfm_state_backup"),
++                             "gate_journal_view")
++
++def gate_state_sealed(rel):
++    parts = rel.split(os.sep)
++    if parts[0] != "tries":
++        return False
++    in_try_dir = len(parts) == 4 or (len(parts) == 5 and parts[2] == "orphans")
++    return not (in_try_dir and parts[-1] in GATE_TRY_KEEP)
++
++def gate_journal_view(src):
++    """(bytes, changed) of the published-only view, or None when the journal does not parse."""
++    try:
++        with open(src, "rb") as fh:
++            raw = fh.read()
++    except OSError:
++        return None
++    lines = raw.splitlines()
++    recs = []
++    for ln in lines:
++        if not ln.strip():
++            recs.append(None)
++            continue
++        try:
++            recs.append(_gate_json.loads(ln))
++        except ValueError:
++            return None
++    closed = {o.get("slice") for o in recs if isinstance(o, dict) and o.get("type") == "TRY_ENDED"
++              and o.get("slice_state") == "CLOSED"}
++    out, changed = [], False
++    for ln, o in zip(lines, recs):
++        if isinstance(o, dict) and ("verdict" in o or "skipped_draws" in o) and \
++                o.get("slice") not in closed:
++            v = dict(o)
++            if "verdict" in v:
++                v["verdict"] = o.get("published", "WITHHELD")
++            v.pop("skipped_draws", None)
++            if v != o:
++                ln, changed = _gate_json.dumps(v, sort_keys=True, separators=(",", ":")).encode(), True
++        out.append(ln)
++    return b"\n".join(out) + (b"\n" if raw.endswith(b"\n") else b""), changed
++
++def gate_add_journal(src, dest):
++    got = gate_journal_view(src)
++    if got is None:
++        EXCLUDED.append((src, -1, "gate journal withheld (s109e A3-3): it does not parse line by "
++                                  "line, so a sealed verdict subtype cannot be ruled out"))
++        return
++    data, changed = got
++    if not changed:
++        add_file(src, dest)
++        return
++    os.makedirs(GATE_VIEW_DIR, mode=0o700, exist_ok=True)
++    view = os.path.join(GATE_VIEW_DIR, GATE_JOURNAL)
++    tmpv = view + ".tmp"
++    fd = os.open(tmpv, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
++    with os.fdopen(fd, "wb") as fh:
++        fh.write(data)
++    os.replace(tmpv, view)
++    add_file(view, dest)
++    EXCLUDED.append((src, -1, "gate journal saved as a published-only view while a slice is OPEN "
++                              "(owner 3q-3, s109e A3-3): verdict = published, skipped_draws dropped; "
++                              "its hash chain does not verify against journal.head"))
++
++if os.path.isdir(GATE_STATE):
++    gate_withheld = 0
++    for dp, dn, fn in os.walk(GATE_STATE, followlinks=False):
++        dn[:] = sorted(d for d in dn if d != ".git")
++        for f in sorted(fn):
++            src = os.path.join(dp, f)
++            rel = os.path.relpath(src, GATE_STATE)
++            if gate_state_sealed(rel):
++                gate_withheld += 1
++            elif rel == GATE_JOURNAL:
++                gate_add_journal(src, os.path.join("gate_state", rel))
++            else:
++                add_file(src, os.path.join("gate_state", rel))
++    if gate_withheld:
++        EXCLUDED.append((os.path.join(GATE_STATE, "tries") + "/", -1,
++                         "gate sealed per-try results (owner 3q-3): not saved in either copy; "
++                         "names, sizes and count withheld"))
++
+ # 3. main-tree git-ignored config/state (read-only listing)
+ CONFIG_DIRS = {"", ".claude", "agent_manifests", "config_manifests"}
+ CONFIG_EXT = {".json", ".jsonl", ".yaml", ".yml", ".toml", ".conf", ".cfg", ".ini", ".txt"}
+@@ -534,6 +641,7 @@
+ main/logs/      = ~/distributed_prng_analysis/logs/
+ main/config/    = git-ignored small config/state files of ~/distributed_prng_analysis (same relative paths)
+ inbox/          = ~/tfm_inbox/
++gate_state/     = ~/tfm_gate_state/ except the sealed per-try results (tries/<slice>/<i>/ keeps declaration.json and arms_file.json only); journal.jsonl is a published-only view while a slice is OPEN
+ miner_ledger/   = consistent copy of ~/miner_staging/miner_ledger.db (copy 1 only: over 95 MB)
+ worktrees/<sub|api>/<name>/ = HEAD.txt, uncommitted.patch (git diff HEAD --binary),
+                   drafts/ (docs/drafts files not identical to HEAD), untracked/ (non-ignored, < 5 MB),

@@ -566,6 +566,20 @@ def _w3_patch_lines():
 # recorded here verbatim). Same handling as the owner patches above: when the patch is installed every
 # line must be present in the diff (checked) and only those lines are removed; any line not in an
 # allowed patch still fails the count.
+ITEM7_U3_MARK = ('            except Exception as _ne:  # [ITEM7 U3] gate launch: intent row not durable '
+                 '-> no child')
+# [ITEM7 U3 2026-12-01, registered s99f 2026-12-04] item 7 Lane 1 U3's owner-by-hand hunk in
+# _run_step_streaming (docs/drafts/item7_v1/port_s97a/watcher_agent_owner_by_hand.patch): the N1
+# arm_launch call wrapped in try/except; its 7 lines that carry no [N1] tag, word for word.
+ITEM7_U3_PLUS = [
+    '+            try:',
+    '+' + ITEM7_U3_MARK,
+    '+                if _lh is not None:',
+    '+                    _lh.launch_failed(_lk, getattr(_ne, "code", type(_ne).__name__))',
+    '+                    if hasattr(_lh, "refuse"):',
+    '+                        _lh.refuse(getattr(_ne, "code", "N1_GATE_INTENT_FAILED"), str(_ne))',
+    '+                raise',
+]
 WATCHER_V2_MARK = '    def _hand_down_rig_profile(self, env, step):'
 WATCHER_V2_PLUS = [
     '+    def _hand_down_rig_profile(self, env, step):',
@@ -689,10 +703,14 @@ def test_argv_builders_unchanged(W, W_base):
                 if l in rest:
                     rest.remove(l)
                     s109b_n += 1
+        u3_on = ("+" + ITEM7_U3_MARK) in added   # [ITEM7 U3] its own lines, all of them (owner-by-hand)
+        for l in (ITEM7_U3_PLUS if u3_on else []):
+            assert l in rest, ("item 7 U3 line not added as recorded", l)
+            rest.remove(l)
         assert len(rest) == 9, rest            # 7-line import block (with comment, blank line) + 2 calls
         w2_replaced = len([l for l in w3_minus if "+" + l[1:] in w2])   # W2 lines the W3 patch rewrites
         assert len(added) - len(s0_plus) - len(n1_plus) - len(a6_plus) - (len(WATCHER_V2_PLUS) if wv2_on else 0) \
-            - s109b_n \
+            - s109b_n - (len(ITEM7_U3_PLUS) if u3_on else 0) \
             in ((9 + len(w2) - w2_replaced + len(w3_plus),) if w3_on
                 else (9, 9 + len(w2))), added
 

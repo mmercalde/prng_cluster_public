@@ -248,6 +248,16 @@ class SelfplayConfig:
     
     # Paths
     survivors_input: str = "survivors_with_scores.json"
+    # [ITEM 7 U4] slice reservation (plan v3 B.2b; brief §3.4). The survivors input's
+    # generation folder (provenance.json) and the dataset its search sieved. None = resolved
+    # from the survivors' folder (bidirectional_survivors_binary.npz -> generation, daily3.json);
+    # an unresolvable generation refuses (HORIZON_UNKNOWN). horizon_source: [s99f R-8] taken
+    # from configs/walk_forward_gate.json (the gate's one setting); None = use it. A value set
+    # here or by --horizon-source that differs from the gate config refuses
+    # (HORIZON_SOURCE_MISMATCH); it can never pick another source.
+    survivors_generation_dir: Optional[str] = None
+    survivors_dataset: Optional[str] = None
+    horizon_source: Optional[str] = None
     candidate_output: str = DEFAULT_CANDIDATE_PATH
     telemetry_dir: str = DEFAULT_TELEMETRY_DIR
     project_root: str = "."  # Added for Phase 9B.2
@@ -838,6 +848,8 @@ class SelfplayOrchestrator:
             survivors_path = self._run_outer_episode(episode_id)
         else:
             print(f"   📁 Using existing survivors: {survivors_path}")
+        # [ITEM 7 U4] the survivors' search read span against the slice reservation.
+        self._check_survivors_reservation(survivors_path)
         
         # Step 2: Inner episode (CPU ML training)
         # Phase 9B.2: With optional policy conditioning
@@ -872,6 +884,83 @@ class SelfplayOrchestrator:
         
         return result
     
+    def _check_survivors_reservation(self, survivors_path: str) -> Dict[str, Any]:
+        """[ITEM 7 U4] Refuse a survivors input whose producing search could read a protected
+        slice (utils.search_horizon read_span vs utils.gate_reservation). Unknown -> refused."""
+        from utils import gate_reservation as GR
+        from utils import search_horizon as SH
+        HorizonError = SH.HorizonError
+        cache = self.__dict__.setdefault("_reservation_checked", {})
+
+        def _sha(p):
+            h = hashlib.sha256()
+            with open(p, "rb") as f:
+                for chunk in iter(lambda: f.read(1 << 20), b""):
+                    h.update(chunk)
+            return h.hexdigest()
+
+        gdir = self.config.survivors_generation_dir
+        run_dir = Path(survivors_path).resolve().parent if survivors_path else None
+        npz = run_dir / "bidirectional_survivors_binary.npz" if run_dir is not None else None
+        own = None                      # the generation the survivors' own NPZ resolves to
+        if npz is not None and npz.exists():
+            cand = npz.resolve().parent
+            if (cand / "provenance.json").is_file():
+                own = str(cand)
+        if gdir is None:
+            gdir = own
+        elif own is not None and Path(gdir).resolve() != Path(own):
+            # [s101x X1-7] a named generation must be the survivors' own (their NPZ's)
+            raise HorizonError("HORIZON_UNKNOWN",
+                               f"survivors input {survivors_path}: survivors_generation_dir {gdir} "
+                               f"is not the generation its NPZ resolves to ({own})")
+        if gdir is not None and npz is not None and npz.exists():
+            # [s101x X1-7] hash policy: the NPZ beside the survivors is that generation's artifact
+            try:
+                art = json.loads((Path(gdir) / "provenance.json").read_bytes()).get("artifact_sha256")
+            except (OSError, ValueError, AttributeError):
+                art = None
+            if art is None or _sha(npz) != art:
+                raise HorizonError("HORIZON_UNKNOWN",
+                                   f"survivors input {survivors_path}: NPZ {npz} sha256 is not the "
+                                   f"artifact_sha256 {art} of generation {gdir}")
+        if gdir is None:
+            raise HorizonError("HORIZON_UNKNOWN",
+                               f"survivors input {survivors_path}: its generation is not known "
+                               f"(set survivors_generation_dir / --survivors-generation-dir)")
+        ds = self.config.survivors_dataset
+        if ds is None:
+            cand = Path(gdir).resolve().parent.parent.parent / "daily3.json"
+            if cand.is_file():
+                ds = str(cand)
+        if ds is None:
+            raise HorizonError("HORIZON_UNKNOWN",
+                               f"survivors input {survivors_path}: the dataset its search sieved is "
+                               f"not known (set survivors_dataset / --survivors-dataset)")
+        # [s101x X1-8] the cache is keyed by what is checked (by sha256), not by the path alone
+        key = (str(Path(survivors_path).resolve()) if survivors_path else None,
+               _sha(survivors_path) if survivors_path and Path(survivors_path).is_file() else None,
+               str(Path(gdir).resolve()), _sha(npz) if npz is not None and npz.is_file() else None,
+               str(Path(ds).resolve()), _sha(ds))
+        if key in cache:
+            return cache[key]
+        # [s99f R-8] the gate config's horizon_source is the only source; a value set in the
+        # selfplay config or by --horizon-source that differs from it refuses.
+        try:
+            gate_src = GR.configured_horizon_source()
+        except GR.ReservationError as e:
+            raise HorizonError("HORIZON_UNKNOWN", f"horizon source: {e}") from None
+        if self.config.horizon_source is not None and self.config.horizon_source != gate_src:
+            raise HorizonError("HORIZON_SOURCE_MISMATCH",
+                               f"horizon source {self.config.horizon_source!r} (selfplay config or "
+                               f"--horizon-source) differs from configs/walk_forward_gate.json "
+                               f"horizon_source {gate_src!r}; selfplay uses the gate's setting")
+        h = SH.horizon_exclusive(Path(gdir), source=gate_src, dataset_path=Path(ds))
+        SH.require_agreement(h)              # [s99f R-9] a trial-table disagreement refuses
+        GR.check_read_span(h["read_span"], purpose="selfplay_sieve_params", dataset_path=Path(ds))
+        cache[key] = h
+        return h
+
     def _should_run_outer_episode(self) -> bool:
         """
         Determine if we should run an outer episode.
@@ -898,6 +987,14 @@ class SelfplayOrchestrator:
         Returns:
             Path to survivors file
         """
+        # [ITEM 7 U4] slice reservation, read by default with no flag (brief §3.4): every
+        # sieve_params key must be in the coordinator's verified key map; a window key with no
+        # verified mapping to combined indices refuses (KEY_MAP_UNVERIFIED), a mapped window
+        # overlapping a protected slice refuses (SIEVE_PARAMS_OVERLAP). Before any child.
+        from utils.gate_reservation import check_sieve_params
+        check_sieve_params(self.config.sieve_params,
+                           coordinator_script=self.config.coordinator_script)
+
         # Build coordinator command
         cmd = [
             "python3",
@@ -1814,6 +1911,15 @@ def main():
         "--survivors", "-s",
         help="Override survivors input path"
     )
+    # [ITEM 7 U4] slice reservation inputs (not an off switch: they only name the inputs).
+    parser.add_argument("--survivors-generation-dir", default=None,
+                        help="generation folder (provenance.json) of the survivors input")
+    parser.add_argument("--survivors-dataset", default=None,
+                        help="dataset the survivors' Step 1 search sieved")
+    parser.add_argument("--horizon-source", default=None,
+                        choices=("search_record", "search_bounds", "trial_table"),
+                        help="must equal configs/walk_forward_gate.json horizon_source, which "
+                             "selfplay always uses; a different value refuses (s99f R-8)")
     
     parser.add_argument(
         "--episodes", "-n",
@@ -1907,6 +2013,12 @@ def main():
     # Apply CLI overrides
     if args.survivors:
         config.survivors_input = args.survivors
+    if args.survivors_generation_dir:
+        config.survivors_generation_dir = args.survivors_generation_dir
+    if args.survivors_dataset:
+        config.survivors_dataset = args.survivors_dataset
+    if args.horizon_source:
+        config.horizon_source = args.horizon_source
     if args.episodes:
         config.max_episodes = args.episodes
     if args.single_episode:

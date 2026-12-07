@@ -1,0 +1,120 @@
+{
+ "pass_test": "block_signflip",
+ "block_lengths": [
+  628,
+  628,
+  630,
+  628,
+  628,
+  628,
+  628,
+  628
+ ],
+ "replicates": 20000,
+ "seed": 20261201,
+ "rule": "upper95_le_node_alpha",
+ "passed": true,
+ "geometry_sha256": "c2f96a9ba05c7b63b2c70cfdfc4cedec6cd55a463ae1fb8bab247177a7b523a2",
+ "scenarios": [
+  {
+   "scenario": "N0",
+   "required": true,
+   "replicates": 20000,
+   "false_pass": 5,
+   "rate": 0.00025,
+   "upper95": 0.0005255792997026123,
+   "passed_rule": true,
+   "status": null
+  },
+  {
+   "scenario": "one_true_leg_paired",
+   "required": true,
+   "replicates": 20000,
+   "false_pass": 55,
+   "rate": 0.00275,
+   "upper95": 0.003441344049619368,
+   "passed_rule": true,
+   "status": null
+  },
+  {
+   "scenario": "one_true_leg_chance",
+   "required": true,
+   "replicates": 20000,
+   "false_pass": 16,
+   "rate": 0.0008,
+   "upper95": 0.0012148070119408505,
+   "passed_rule": true,
+   "status": null
+  },
+  {
+   "scenario": "repeat_rho_0.01",
+   "required": true,
+   "replicates": 20000,
+   "false_pass": 2,
+   "rate": 0.0001,
+   "upper95": 0.00031475587601236216,
+   "passed_rule": true,
+   "status": null
+  },
+  {
+   "scenario": "repeat_rho_0.05",
+   "required": true,
+   "replicates": 20000,
+   "false_pass": 6,
+   "rate": 0.0003,
+   "upper95": 0.0005920333003445921,
+   "passed_rule": true,
+   "status": null
+  },
+  {
+   "scenario": "cross_origin_correlation",
+   "required": true,
+   "replicates": 20000,
+   "false_pass": 2,
+   "rate": 0.0001,
+   "upper95": 0.00031475587601236216,
+   "passed_rule": true,
+   "status": null
+  },
+  {
+   "scenario": "session_heterogeneity",
+   "required": true,
+   "replicates": 20000,
+   "false_pass": 0,
+   "rate": 0.0,
+   "upper95": 0.00014977539622296285,
+   "passed_rule": true,
+   "status": null
+  },
+  {
+   "scenario": "real_arm_regenerated",
+   "required": true,
+   "replicates": 20000,
+   "false_pass": 4,
+   "rate": 0.0002,
+   "upper95": 0.00045761698778642816,
+   "passed_rule": true,
+   "status": null
+  },
+  {
+   "scenario": "beta_block_case",
+   "required": false,
+   "replicates": 20000,
+   "false_pass": 0,
+   "rate": 0.0,
+   "upper95": 0.00014977539622296285,
+   "passed_rule": true,
+   "status": null
+  },
+  {
+   "scenario": "adaptive_overlap_composite",
+   "required": false,
+   "replicates": 20000,
+   "false_pass": 42,
+   "rate": 0.0021,
+   "upper95": 0.0027153602235850363,
+   "passed_rule": true,
+   "status": null
+  }
+ ]
+}

@@ -1,0 +1,236 @@
+--- a/bin/tfm_state_backup.sh
++++ b/bin/tfm_state_backup.sh
+@@ -241,6 +241,225 @@
+ if os.path.isdir(INBOX):
+     walk_tree(INBOX, "inbox")
+ 
++# 2b. ~/tfm_gate_state: the item 7 walk-forward gate's state folder (owner R1 2026-12-05;
++#     configs/walk_forward_gate.json "state_root"), EXCEPT the sealed per-try results (owner 3q-3
++#     2026-12-05). The gate keeps one folder per try, tries/<slice>/<i>/ (mode 0700), and moves a
++#     crashed try's folder to tries/<slice>/orphans/<i>_<time>/. In such a folder only the two files
++#     written before any child runs are saved: declaration.json (bound to the journal's
++#     TRY_DECLARED line) and arms_file.json (made from it). Everything else under tries/ is a sealed
++#     result and is never copied: gate_result.json, gate_result.pre_reconcile_<time>.json, wf.log,
++#     grade/<arm>/origin_<j>/, and any file a later gate version adds there (a keep-list, not a
++#     drop-list). One MANIFEST_EXCLUDED line records the withheld results without their names,
++#     sizes or count (a size or a file count can tell a FAIL from an ERROR).
++#     [s109e A3-3, s109n A4-3a/b, patch v3] journal.jsonl: under the default journal shape (brief)
++#     a TRY_ENDED line holds the true verdict (FAIL/INSUFFICIENT/ERROR) and skipped_draws (owner
++#     P1, 3q-2). That is sealed while the try's SPAN is open. A line is open unless a TRY_ENDED
++#     line for the same span says slice_state CLOSED: closure is keyed by span, as the gate keys
++#     it (agents/walk_forward_gate.py _slice_view), never by slice name, so a name reused for a new
++#     span is open (A4-3b). A line whose span cannot be found is treated as open (fail closed).
++#     Each journal line carries prev_sha256 = the sha256 of the line before it, and
++#     journal.head.json the last line's sha256, and the lines are canonical JSON, so a rewritten
++#     line's original can be found by trying the few sealed verdicts and counters against those
++#     hashes (A4-3a). So while any line is open and carries a verdict other than its published
++#     one, or skipped_draws: the journal is saved only UP TO (not including) the first such line,
++#     and journal.head.json, journal.head.json.refused.<time> and every later line are not saved.
++#     Nothing saved then names a hash of a sealed line. When no line needs it (the masked shape,
++#     or every such span closed) the journal and its head are saved unchanged. The cut view is
++#     written under the backup's own work folder (WORK/gate_journal_view, mode 0700) and is a
++#     record, not a restore source (MANIFEST_EXCLUDED says so, without a line count). A journal
++#     that does not parse line by line is not saved at all, nor its head (a sealed subtype cannot
++#     be ruled out). journal_torn/ (bytes of an append cut by a crash; never durable, so never
++#     part of the journal) is never saved: such bytes can be a sealed TRY_ENDED line. The rest of
++#     the folder (locks, STOP history, active.json, blobs/, checkpoints/, staging/, calibration/,
++#     ledgers) is saved like ~/tfm_inbox.
++#     [s109p A5-3a, patch v4] The journal is not the only file that copies journal hashes: the
++#     gate mirrors each REQUEST_SEEN journal record, seq and prev_sha256 included, into
++#     requests.jsonl, so a REQUEST_SEEN after a sealed TRY_ENDED carries that line's sha256. When
++#     the journal is cut, requests.jsonl is cut the same way (only its records whose seq is a line
++#     the saved journal view holds; a record without an integer seq is dropped), and ANY other
++#     gate_state file that holds the sha256 of a journal line from the cut on (as 64 hex digits)
++#     is not saved at all (one MANIFEST_EXCLUDED line each). Nothing saved then names a hash of a
++#     line past the cut, through any file.
++import hashlib as _gate_hashlib
++import re as _gate_re
++import json as _gate_json
++GATE_STATE = os.path.join(HOME, "tfm_gate_state")
++GATE_TRY_KEEP = {"declaration.json", "arms_file.json"}
++GATE_JOURNAL = "journal.jsonl"
++GATE_HEAD_PREFIX = "journal.head"
++GATE_TORN_DIR = "journal_torn"
++GATE_VIEW_DIR = os.path.join(globals().get("WORK") or os.path.join(HOME, ".cache", "tfm_state_backup"),
++                             "gate_journal_view")
++GATE_REQUESTS = "requests.jsonl"
++GATE_HEX64 = _gate_re.compile(rb"[0-9a-f]{64}")
++GATE_CUT = {"kept": None, "shas": set()}      # set by gate_journal_view when it cuts
++
++def gate_state_sealed(rel):
++    parts = rel.split(os.sep)
++    if parts[0] == GATE_TORN_DIR:
++        return True
++    if parts[0] != "tries":
++        return False
++    in_try_dir = len(parts) == 4 or (len(parts) == 5 and parts[2] == "orphans")
++    return not (in_try_dir and parts[-1] in GATE_TRY_KEEP)
++
++def gate_span(v):
++    if isinstance(v, list) and len(v) == 2 and all(isinstance(x, int) and not isinstance(x, bool)
++                                                   for x in v):
++        return (v[0], v[1])
++    return None
++
++def gate_journal_view(src):
++    """(bytes, cut) of what may be saved, or None when the journal does not parse. cut is True
++    when the journal had to be cut before its first sealed line (then its head is withheld)."""
++    try:
++        with open(src, "rb") as fh:
++            raw = fh.read()
++    except OSError:
++        return None
++    lines = raw.splitlines()
++    recs = []
++    for ln in lines:
++        if not ln.strip():
++            recs.append(None)
++            continue
++        try:
++            recs.append(_gate_json.loads(ln))
++        except ValueError:
++            # [s109p A5-3a] withheld whole; no saved file may name any of its lines' hashes
++            GATE_CUT["kept"] = 0
++            GATE_CUT["shas"] = {_gate_hashlib.sha256(x).hexdigest().encode("ascii")
++                                for x in lines}
++            return None
++    # the span of each line: its own "span", else the span of the latest TRY_DECLARED before it
++    # for the same (slice, try_index); None when neither is found
++    decl, spans = {}, []
++    for o in recs:
++        sp = None
++        if isinstance(o, dict):
++            key = (repr(o.get("slice")), repr(o.get("try_index")))
++            sp = gate_span(o.get("span"))
++            if o.get("type") == "TRY_DECLARED" and sp is not None:
++                decl[key] = sp
++            if sp is None and "span" not in o:
++                sp = decl.get(key)
++        spans.append(sp)
++    closed = {sp for o, sp in zip(recs, spans) if sp is not None and isinstance(o, dict)
++              and o.get("type") == "TRY_ENDED" and o.get("slice_state") == "CLOSED"}
++    for i, (o, sp) in enumerate(zip(recs, spans)):
++        if not isinstance(o, dict) or ("verdict" not in o and "skipped_draws" not in o):
++            continue
++        if sp is not None and sp in closed:
++            continue
++        if "skipped_draws" in o or o.get("verdict") != o.get("published", "WITHHELD"):
++            keep = lines[:i]
++            GATE_CUT["kept"] = i                   # lines 1..i (journal seq) are saved
++            GATE_CUT["shas"] = {_gate_hashlib.sha256(x).hexdigest().encode("ascii")
++                                for x in lines[i:]}
++            return b"".join(x + b"\n" for x in keep), True
++    return raw, False
++
++def gate_names_cut_sha(src):
++    """True when the file holds the sha256 of a journal line from the cut on (read in chunks;
++    an unreadable file counts as naming one: fail closed)."""
++    if not GATE_CUT["shas"]:
++        return False
++    try:
++        with open(src, "rb") as fh:
++            tail = b""
++            while True:
++                b = fh.read(1 << 20)
++                if not b:
++                    return False
++                buf = tail + b
++                if any(m.group(0) in GATE_CUT["shas"] for m in GATE_HEX64.finditer(buf)):
++                    return True
++                tail = buf[-63:]
++    except OSError:
++        return True
++
++def gate_add_requests(src, dest):
++    """requests.jsonl while the journal is cut: only records whose seq is a saved journal line."""
++    try:
++        with open(src, "rb") as fh:
++            raw = fh.read()
++    except OSError:
++        EXCLUDED.append((src, -1, "gate requests mirror withheld: unreadable while the journal is cut"))
++        return
++    keep = []
++    for ln in raw.splitlines():
++        try:
++            o = _gate_json.loads(ln)
++        except ValueError:
++            continue
++        sq = o.get("seq") if isinstance(o, dict) else None
++        if isinstance(sq, int) and not isinstance(sq, bool) and 1 <= sq <= GATE_CUT["kept"] \
++                and not any(m.group(0) in GATE_CUT["shas"] for m in GATE_HEX64.finditer(ln)):
++            keep.append(ln)
++    os.makedirs(GATE_VIEW_DIR, mode=0o700, exist_ok=True)
++    view = os.path.join(GATE_VIEW_DIR, GATE_REQUESTS)
++    tmpv = view + ".tmp"
++    fd = os.open(tmpv, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
++    with os.fdopen(fd, "wb") as fh:
++        fh.write(b"".join(x + b"\n" for x in keep))
++    os.replace(tmpv, view)
++    add_file(view, dest)
++    EXCLUDED.append((src, -1, "gate requests mirror (REQUEST_SEEN copies of journal lines) saved "
++                              "only for the journal lines saved (s109p A5-3a): later records carry "
++                              "the hashes of lines past the cut; a record, not a restore source"))
++
++def gate_add_journal(src, dest, got):
++    if got is None:
++        EXCLUDED.append((src, -1, "gate journal and its head withheld (s109e A3-3): it does not "
++                                  "parse line by line, so a sealed verdict subtype cannot be ruled out"))
++        return
++    data, cut = got
++    if not cut:
++        add_file(src, dest)
++        return
++    os.makedirs(GATE_VIEW_DIR, mode=0o700, exist_ok=True)
++    view = os.path.join(GATE_VIEW_DIR, GATE_JOURNAL)
++    tmpv = view + ".tmp"
++    fd = os.open(tmpv, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
++    with os.fdopen(fd, "wb") as fh:
++        fh.write(data)
++    os.replace(tmpv, view)
++    add_file(view, dest)
++    EXCLUDED.append((src, -1, "gate journal saved only up to its first line that is sealed while "
++                              "its span is OPEN (owner 3q-3; s109e A3-3, s109n A4-3a): that line, "
++                              "every later line and journal.head.json are not saved (their hashes "
++                              "would name the sealed line); a record, not a restore source"))
++
++if os.path.isdir(GATE_STATE):
++    gate_withheld = 0
++    gate_got = None
++    if os.path.isfile(os.path.join(GATE_STATE, GATE_JOURNAL)):
++        gate_got = gate_journal_view(os.path.join(GATE_STATE, GATE_JOURNAL))
++    gate_head_ok = os.path.isfile(os.path.join(GATE_STATE, GATE_JOURNAL)) is False or \
++        (gate_got is not None and not gate_got[1])
++    for dp, dn, fn in os.walk(GATE_STATE, followlinks=False):
++        dn[:] = sorted(d for d in dn if d != ".git")
++        for f in sorted(fn):
++            src = os.path.join(dp, f)
++            rel = os.path.relpath(src, GATE_STATE)
++            if gate_state_sealed(rel):
++                gate_withheld += 1
++            elif rel == GATE_JOURNAL:
++                gate_add_journal(src, os.path.join("gate_state", rel), gate_got)
++            elif rel.startswith(GATE_HEAD_PREFIX) and not gate_head_ok:
++                pass                                  # recorded by gate_add_journal's line
++            elif not gate_head_ok and GATE_CUT["kept"] is not None and rel == GATE_REQUESTS:
++                gate_add_requests(src, os.path.join("gate_state", rel))
++            elif not gate_head_ok and gate_names_cut_sha(src):
++                EXCLUDED.append((src, -1, "gate file withheld while the journal is cut (s109p "
++                                          "A5-3a): it names the hash of a journal line past the cut"))
++            else:
++                add_file(src, os.path.join("gate_state", rel))
++    if gate_withheld:
++        EXCLUDED.append((os.path.join(GATE_STATE, "tries") + "/", -1,
++                         "gate sealed per-try results (owner 3q-3) and journal_torn/: not saved "
++                         "in either copy; names, sizes and count withheld"))
++
+ # 3. main-tree git-ignored config/state (read-only listing)
+ CONFIG_DIRS = {"", ".claude", "agent_manifests", "config_manifests"}
+ CONFIG_EXT = {".json", ".jsonl", ".yaml", ".yml", ".toml", ".conf", ".cfg", ".ini", ".txt"}
+@@ -534,6 +753,7 @@
+ main/logs/      = ~/distributed_prng_analysis/logs/
+ main/config/    = git-ignored small config/state files of ~/distributed_prng_analysis (same relative paths)
+ inbox/          = ~/tfm_inbox/
++gate_state/     = ~/tfm_gate_state/ except the sealed per-try results (tries/<slice>/<i>/ keeps declaration.json and arms_file.json only) and journal_torn/; while a try's span is OPEN with a sealed verdict, journal.jsonl stops before that try's TRY_ENDED line, journal.head.json is not saved, requests.jsonl keeps only the records of the saved journal lines, and no other gate_state file that names the hash of a later journal line is saved
+ miner_ledger/   = consistent copy of ~/miner_staging/miner_ledger.db (copy 1 only: over 95 MB)
+ worktrees/<sub|api>/<name>/ = HEAD.txt, uncommitted.patch (git diff HEAD --binary),
+                   drafts/ (docs/drafts files not identical to HEAD), untracked/ (non-ignored, < 5 MB),

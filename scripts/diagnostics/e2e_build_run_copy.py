@@ -33,8 +33,12 @@ WHAT IT CHECKS (fail-closed, exit 2 with REFUSED):
     utils.canonical_arrays.validate_array_bundle (22 arrays, order, dtypes);
     seeds unique unless --allow-duplicate-seeds.
   * dataset: sha256 == --dataset-digest when given; a list of {date, session, draw}
-    records; its draw sequence equals
+    records; its draw sequence (its first --holdout-end-index draws when given) equals
     train + holdout exactly (the Step 1 split, window_optimizer.py:1170-1175).
+  * [item 7 U4, s99f L-2] the slice reservation: the label block is refused when it overlaps
+    a protected slice (the active one only inside a verified --gate-try); grade-block rows
+    the reservation does not admit to this run are withheld from grade_block_records.json
+    and listed in run_record.json (blocks.grade_block.withheld_by_reservation).
   * the split: 0 <= label_start, label_count >= 1, grade block non-empty,
     label block ends at or before the grade block starts (no overlap).
 
@@ -150,9 +154,31 @@ def load_int_list(path: Path, what: str) -> list:
     return data
 
 
+# [s109n A4-4b, owner R12 "never reads at or after the origin"] In a gate try main() sets this to
+# the origin (--holdout-end-index) before --dataset is read: load_dataset then decodes at most
+# that many records (utils.gate_reservation.load_records_capped) and only notes whether the file
+# has more, which main() refuses DATASET_PAST_ORIGIN. Outside a gate try it is None (whole file).
+_GATE_ROW_CAP = None
+
+
+class _CappedRows(list):
+    """The records load_dataset decoded under _GATE_ROW_CAP; rows_beyond_cap = the file has more."""
+    rows_beyond_cap = False
+
+
 def load_dataset(path: Path) -> list:
-    with open(path) as f:
-        data = json.load(f)
+    if _GATE_ROW_CAP is not None:
+        from utils.gate_reservation import load_records_capped, ReservationError
+        try:
+            rows, more = load_records_capped(Path(path), _GATE_ROW_CAP)
+        except ReservationError as e:
+            refuse(f"--dataset must be a JSON list of records, read record by record in a gate "
+                   f"try: {e}")
+        data = _CappedRows(rows)
+        data.rows_beyond_cap = bool(more)
+    else:
+        with open(path) as f:
+            data = json.load(f)
     if not isinstance(data, list) or not data:
         refuse(f"--dataset must be a non-empty JSON list of records: {path}")
     for i, r in enumerate(data):
@@ -257,12 +283,74 @@ def build(args) -> dict:
 
     train = load_int_list(train_p, "--train-history")
     hold = load_int_list(hold_p, "--holdout-history")
-    dataset = load_dataset(data_p)
-    data_sha = sha256_file(data_p)
-    if args.dataset_digest is not None and data_sha != args.dataset_digest.lower():
-        refuse(f"dataset sha256 {data_sha} != --dataset-digest {args.dataset_digest}")
-    if [r["draw"] for r in dataset] != train + hold:
-        refuse("dataset draw sequence != train_history + holdout_history "
+    # [s109n A4-4b] in a gate try --dataset is decoded only up to the origin; a longer file is
+    # refused below without any row at or after the origin parsed. A gate try needs the origin.
+    global _GATE_ROW_CAP
+    _GATE_ROW_CAP = None
+    if args.gate_try is not None:
+        E0 = args.holdout_end_index
+        if str(REPO_ROOT) not in sys.path:
+            sys.path.insert(0, str(REPO_ROOT))
+        if E0 is None or isinstance(E0, bool) or not isinstance(E0, int) or E0 < 1:
+            # a try that does not verify (ended, unknown, changed) keeps its own refusal code;
+            # either way --dataset is not read
+            try:
+                from utils.gate_reservation import (_verify_gate_try as _gr_v0,
+                                                    load_reservation as _gr_lr0,
+                                                    ReservationError as _gr_e0)
+                _gt0 = args.gate_try
+                _gt0 = json.loads(Path(_gt0).read_text() if Path(_gt0).is_file() else _gt0)
+                _gc0 = Path(os.path.expanduser(args.gate_config)) if args.gate_config else None
+                from agents.walk_forward_gate import _hook_context as _gate_ctx0
+                _ctx0 = _gate_ctx0().get("gate_try")
+                if isinstance(_gt0, dict) and isinstance(_ctx0, dict) and _ctx0.get("child_token"):
+                    _gt0 = dict(_gt0, child_token=_ctx0["child_token"])   # as main adds it below
+                _gr_v0(_gt0, _gr_lr0(_gc0))
+            except _gr_e0 as e:
+                refuse(str(e))
+            except Exception:                                # noqa: BLE001 -- refused below anyway
+                pass
+            refuse(f"DATASET_PAST_ORIGIN: a gate try needs --holdout-end-index (its origin, >= 1), "
+                   f"so that --dataset is read only up to it; got {E0!r}")
+        _GATE_ROW_CAP = E0
+    try:
+        dataset = load_dataset(data_p)
+    finally:
+        _GATE_ROW_CAP = None
+    # [s109p A5-4b] in a gate try the whole-file sha256 is taken only AFTER the origin check
+    # below: a file longer than the origin is refused before any of its bytes past the decoded
+    # records (and the one read chunk after them) are read
+    def _digest_check():
+        sha = sha256_file(data_p)
+        if args.dataset_digest is not None and sha != args.dataset_digest.lower():
+            refuse(f"dataset sha256 {sha} != --dataset-digest {args.dataset_digest}")
+        return sha
+    data_sha = _digest_check() if args.gate_try is None else None
+    # [s99f, wf L-4 cross-lane] --holdout-end-index E: the holdout file is cut at E (a gate
+    # try's wf gives holdout = draws[T:E], E = the declared span end, so no later row is in
+    # it); the dataset's first E draws must equal train + holdout. Absent = to the dataset end.
+    E = len(dataset) if args.holdout_end_index is None else args.holdout_end_index
+    if isinstance(E, bool) or not isinstance(E, int) or not 0 < E <= len(dataset):
+        refuse(f"--holdout-end-index {E!r} must be in [1, {len(dataset)}] (dataset rows)")
+    # [s109e A3-4, owner R12] in a gate try the dataset file itself stops at the origin: the gate
+    # try's wf writes draws [0, E) of the reserved dataset per origin (split/dataset_prefix.json)
+    # and names that file, so no row at or after the origin (none of a later sealed slice either)
+    # is in this process. A longer file is refused. The reservation then binds either the
+    # declared dataset named by --dataset-prefix-of (by sha256, after a record-by-record check of
+    # the prefix; what wf passes) or the prefix itself by its (date, session) keys
+    # (key_prefix_short, which needs the reserved file or a config key map for that length).
+    if args.gate_try is not None and (getattr(dataset, "rows_beyond_cap", False)
+                                      or len(dataset) != E):
+        refuse(f"DATASET_PAST_ORIGIN: in a gate try --dataset must stop at the origin "
+               f"(--holdout-end-index {E}); it has "
+               + (f"more than {E} rows (rows past the origin were not read: not decoded, "
+                  f"and the file not hashed)"
+                  if getattr(dataset, "rows_beyond_cap", False) else f"{len(dataset)} rows"))
+    if data_sha is None:
+        data_sha = _digest_check()                          # [s109p A5-4b] after the refusal
+    if [r["draw"] for r in dataset[:E]] != train + hold:
+        refuse("dataset draw sequence " + ("" if E == len(dataset) else f"[0, {E}) ") +
+               "!= train_history + holdout_history "
                "(the Step 1 split, window_optimizer.py:1170-1175)")
     T, H = len(train), len(hold)
 
@@ -275,7 +363,11 @@ def build(args) -> dict:
         refuse(f"label block [{ls}, {ls + lc}) exceeds the holdout ({H} draws)")
     if gs < ls + lc:
         refuse(f"grade block start {gs} overlaps the label block ending at {ls + lc}")
-    if gs >= H:
+    # [s104a owner R12] in a gate try the run copy holds no draw at or after the label block's
+    # end (the origin): the holdout ends there (wf writes draws[T:b_i]) and no grade row is read;
+    # the gate's own grader grades the origin's block. Outside a gate try: unchanged.
+    in_gate_try = args.gate_try is not None
+    if gs >= H and not in_gate_try:
         refuse(f"grade block start {gs} leaves no grade draws (holdout has {H})")
     if ls != 0:
         # Step 3's holdout law reads the holdout file from combined index T
@@ -286,12 +378,158 @@ def build(args) -> dict:
                "combined index len(train_history) (full_scoring_worker.py:299-305)")
     sessions = parse_sessions(args.grade_sessions)
 
+    # ---- [ITEM 7 U4] slice reservation, read by default (plan v3 B.2b) ----------
+    # The Step 3 label block [T+ls, T+ls+lc) in combined index of --dataset is refused if it
+    # overlaps a sealed slice, or the active slice unless --gate-try names a verified try.
+    gate_try = None
+    # [s99f3] the reservation is read from the gate's own config when the driver names it
+    gate_cfg = Path(os.path.expanduser(args.gate_config)) if args.gate_config else None
+    if gate_cfg is not None and not gate_cfg.is_file():
+        refuse(f"--gate-config {gate_cfg} is not a file")
+    if args.gate_try is not None:
+        try:
+            gt = args.gate_try
+            gate_try = json.loads(Path(gt).read_text() if Path(gt).is_file() else gt)
+        except (OSError, ValueError) as e:
+            refuse(f"--gate-try is neither a JSON object nor a JSON file: {e}")
+    if str(REPO_ROOT) not in sys.path:
+        sys.path.insert(0, str(REPO_ROOT))
+    try:
+        from utils.gate_reservation import check_range as _gr_check_range, ReservationError
+        from utils.gate_reservation import require_committed_reservation as _gr_committed
+        from utils.gate_reservation import load_records_prefix as _gr_records_prefix
+        from utils.gate_reservation import load_reservation as _gr_load_res
+        from utils.gate_reservation import declared_dataset_sha256 as _gr_declared_sha
+    except ImportError as e:
+        refuse(f"RESERVATION_MISSING: utils.gate_reservation not importable: {e}")
+    if gate_cfg is not None:            # [s101x X1-3] a named config may not change the reservation
+        try:
+            _gr_committed(gate_cfg)
+        except ReservationError as e:
+            refuse(f"--gate-config: {e}")
+    if gate_try is not None:
+        # [s101x X1-2] --gate-try names the try; the per-try child token that proves this run is
+        # the gate's own wf child comes only from the gate's hook context in the environment
+        # (never from argv, which is logged). Same try, or refused.
+        if not isinstance(gate_try, dict) or "child_token" in gate_try:
+            refuse("GATE_TRY_UNVERIFIED: --gate-try must be {slice, try_index, declaration_sha256}; "
+                   "the per-try child token is never a command-line argument")
+        try:
+            from agents.walk_forward_gate import _hook_context as _gate_ctx
+            _gt_ctx = _gate_ctx().get("gate_try")
+        except Exception as e:                               # noqa: BLE001 -- cannot verify: refuse
+            refuse(f"GATE_TRY_UNVERIFIED: gate hook context unreadable: {type(e).__name__}: {e}")
+        if (not isinstance(_gt_ctx, dict) or not _gt_ctx.get("child_token")
+                or {k: v for k, v in _gt_ctx.items() if k != "child_token"} != gate_try):
+            refuse("GATE_TRY_UNVERIFIED: --gate-try is admitted only in the gate's own wf child, "
+                   "whose hook context names the same try with its per-try child token")
+        gate_try = dict(gate_try, child_token=_gt_ctx["child_token"])
+    # [s109e A3-4] the reservation binds the declared dataset the prefix was cut from (by sha256:
+    # no record of it is parsed for that), after checking --dataset is exactly its first rows
+    bind_p, prefix_of = data_p, None
+    # [s109p A5-4c] in a gate try --dataset is bound only through --dataset-prefix-of (by sha256,
+    # to the declared or the reserved dataset; the gate's own wf always names it,
+    # scripts/diagnostics/e2e_walk_forward.py). Without it the reservation would bind --dataset
+    # itself by its (date, session) keys, so a prefix with another draw value would build.
+    # When it is left out, it defaults to the reserved dataset file (reservation.dataset_path,
+    # only when that file's sha256 is the reserved one), so --dataset is still compared record by
+    # record with a file bound by sha256; with no such file the try is refused.
+    prefix_arg, prefix_digest = args.dataset_prefix_of, args.dataset_prefix_of_digest
+    if gate_try is not None and prefix_arg is None:
+        try:
+            from utils.gate_reservation import _reserved_file as _gr_reserved_file
+            _rf = _gr_reserved_file(_gr_load_res(gate_cfg))
+        except (ReservationError, ImportError, KeyError, TypeError, OSError):
+            _rf = None
+        if _rf is None:
+            refuse("DATASET_PREFIX_REQUIRED: in a gate try --dataset is bound only through "
+                   "--dataset-prefix-of (the declared or reserved dataset, by sha256), and no "
+                   "reserved dataset file is available to default to; keys alone do not bind it "
+                   "(s109p A5-4c)")
+        prefix_arg = str(_rf)
+        prefix_digest = _gr_load_res(gate_cfg)["reservation"]["dataset_sha256"]
+    if prefix_arg is not None:
+        full_p = Path(os.path.expanduser(prefix_arg))
+        if not full_p.is_file():
+            refuse(f"--dataset-prefix-of is not a file: {full_p}")
+        if not prefix_digest:
+            refuse("--dataset-prefix-of needs --dataset-prefix-of-digest")
+        full_sha = sha256_file(full_p)
+        if full_sha != prefix_digest.lower():
+            refuse(f"DATASET_PREFIX_MISMATCH: --dataset-prefix-of sha256 {full_sha} != "
+                   f"--dataset-prefix-of-digest {prefix_digest}")
+        try:
+            head = _gr_records_prefix(full_p, len(dataset))
+        except ReservationError as e:
+            refuse(f"DATASET_PREFIX_MISMATCH: --dataset-prefix-of unreadable: {e}")
+        if head != dataset:
+            refuse(f"DATASET_PREFIX_MISMATCH: --dataset is not the first {len(dataset)} records of "
+                   f"--dataset-prefix-of {full_p}")
+        # [s109n A4-4c] bound by sha256 ONLY: the file must be the dataset the gate try declared
+        # (its declaration's dataset.sha256, which the gate bound by sha256), or the reserved
+        # dataset itself. A file that merely shares the (date, session) keys (key_prefix) and so
+        # differs in some draw value is refused, whatever reservation_dataset_match says.
+        try:
+            allowed = {_gr_load_res(gate_cfg)["reservation"]["dataset_sha256"]}
+            if gate_try is not None:
+                dsha_decl = _gr_declared_sha(gate_try, gate_cfg)
+                if dsha_decl is not None:
+                    allowed.add(dsha_decl)
+        except (ReservationError, KeyError, TypeError, ValueError, OSError) as e:
+            refuse(f"DATASET_PREFIX_MISMATCH: the sha256 --dataset-prefix-of must have cannot be "
+                   f"read: {e}")
+        if full_sha not in allowed:
+            refuse(f"DATASET_PREFIX_MISMATCH: --dataset-prefix-of sha256 {full_sha[:12]} is neither "
+                   f"the gate try's declared dataset nor the reserved dataset; it is bound by "
+                   f"sha256 only (s109n A4-4c)")
+        bind_p = full_p
+        prefix_of = {"path": str(full_p), "resolved": str(full_p.resolve()), "sha256": full_sha,
+                     "records_compared": len(dataset)}
+    try:
+        _gr_check_range(T + ls, T + ls + lc, purpose="step3_label_block", dataset_path=bind_p,
+                        gate_try=gate_try, config_path=gate_cfg)
+    except ReservationError as e:
+        refuse(f"label block [{T + ls}, {T + ls + lc}): {e}")
+
     label_block = hold[ls:ls + lc]
+    if in_gate_try and H != ls + lc:
+        # [s104a owner R12] the holdout must end at the label block's end, so no draw at or after
+        # the origin reaches this run copy (or this process's holdout file) in a gate try
+        refuse(f"LABEL_BLOCK_PAST_ORIGIN: in a gate try the holdout must end at the label block's "
+               f"end (combined {T + ls + lc}); it runs to {T + H}")
+    # [s99f L-2] the grade rows written are only those the reservation admits to this run:
+    # rows of a sealed slice, and of the active slice outside a verified gate try, are withheld
+    # (never written into the run copy). The grade range is cut at every slice edge and each
+    # piece is checked; any other refusal stops the build.
+    try:
+        from utils.gate_reservation import load_reservation as _gr_load
+        _edges = sorted({T + gs, T + H} | {e for s_ in _gr_load(gate_cfg)["slices"]
+                                           for e in (s_["start"], s_["end"]) if T + gs < e < T + H})
+    except ReservationError as e:
+        refuse(f"grade block [{T + gs}, {T + H}): {e}")
+    withheld = []
+    admitted = set()
+    if in_gate_try:                     # [s104a owner R12] nothing at or after the origin
+        _edges = []
+        if T + gs < T + H:
+            withheld.append({"combined_index": [T + gs, T + H], "code": "GATE_TRY_AT_OR_AFTER_ORIGIN"})
+    for a0, a1 in zip(_edges[:-1], _edges[1:]):
+        try:
+            _gr_check_range(a0, a1, purpose="step3_label_block", dataset_path=bind_p,
+                            gate_try=gate_try, config_path=gate_cfg)
+            admitted.update(range(a0, a1))
+        except ReservationError as e:
+            if e.code not in ("RESERVATION_OVERLAP", "ACTIVE_SLICE_OUTSIDE_TRY"):
+                refuse(f"grade block [{a0}, {a1}): {e}")
+            withheld.append({"combined_index": [a0, a1], "code": e.code})
     grade_all = [{"combined_index": T + j, "holdout_index": j, "date": dataset[T + j]["date"],
                   "session": dataset[T + j]["session"], "draw": dataset[T + j]["draw"]}
-                 for j in range(gs, H)]
+                 for j in range(gs, H) if T + j in admitted]
+    if not grade_all and not in_gate_try:
+        refuse(f"no grade draws left: the reservation withholds every row of [{T + gs}, {T + H}) "
+               f"({withheld})")
     grade = [r for r in grade_all if r["session"] in sessions]
-    if not grade:
+    if not grade and not in_gate_try:
         refuse(f"no grade draws left after --grade-sessions {sessions}")
 
     def sess_counts(recs):
@@ -359,7 +597,7 @@ def build(args) -> dict:
                                 "note": "read only; NOT copied, so no consumer can be fed the full holdout by default"},
             "dataset": {"path": str(data_p), "resolved": str(data_p.resolve()),
                         "sha256": data_sha, "expected_sha256": args.dataset_digest,
-                        "count": len(dataset)},
+                        "count": len(dataset), "prefix_of": prefix_of},
             "configs": cfg_rec,
         },
         "blocks": {
@@ -373,7 +611,9 @@ def build(args) -> dict:
                             "count_before_session_filter": len(grade_all),
                             "count_listed": len(grade),
                             "count_excluded_by_session_filter": len(grade_all) - len(grade),
-                            "first_date": grade_all[0]["date"], "last_date": grade_all[-1]["date"],
+                            "withheld_by_reservation": withheld,
+                            "first_date": grade_all[0]["date"] if grade_all else None,
+                            "last_date": grade_all[-1]["date"] if grade_all else None,
                             "session_counts_before_filter": sess_counts(grade_all),
                             "session_counts_listed": sess_counts(grade)},
             "gap_between_label_and_grade": gs - (ls + lc),
@@ -399,6 +639,13 @@ def main(argv=None) -> int:
                     help="the dated, sessioned record list the split was cut from (daily3.json)")
     ap.add_argument("--dataset-digest", default=None,
                     help="expected sha256 of --dataset (e.g. the generation receipt's dataset_sha256)")
+    # [s109e A3-4, owner R12] a gate try's wf names a --dataset that stops at the origin, and the
+    # declared dataset it was cut from here: that file is bound to the reservation by its sha256
+    # and only its first len(--dataset) records are parsed, to check --dataset is exactly them
+    ap.add_argument("--dataset-prefix-of", default=None,
+                    help="the declared dataset --dataset is a prefix of (gate try)")
+    ap.add_argument("--dataset-prefix-of-digest", default=None,
+                    help="expected sha256 of --dataset-prefix-of (required with it)")
     ap.add_argument("--config", action="append", default=[],
                     help="config file to copy into configs/ (repeatable)")
     ap.add_argument("--label-start", type=int, required=True,
@@ -413,6 +660,17 @@ def main(argv=None) -> int:
     ap.add_argument("--forbid-root", action="append", default=[],
                     help="extra forbidden output root (repeatable; adds to the defaults)")
     ap.add_argument("--allow-duplicate-seeds", action="store_true")
+    ap.add_argument("--gate-try", default=None,
+                    help="item 7: JSON object or file {slice, try_index, declaration_sha256} "
+                         "naming the gate try that may read the active slice (verified against "
+                         "gate_state/tries/<slice>/<i>/declaration.json); not an off switch")
+    ap.add_argument("--gate-config", default=None,
+                    help="[s99f3] the gate config whose reservation is read (the one the gate's "
+                         "own hook checked under; default configs/walk_forward_gate.json)")
+    ap.add_argument("--holdout-end-index", type=int, default=None,
+                    help="[s99f] combined index where --holdout-history ends (exclusive); the "
+                         "dataset's first E draws must equal train + holdout. Default: the "
+                         "dataset end (holdout runs to the last row)")
     args = ap.parse_args(argv)
     try:
         rec = build(args)

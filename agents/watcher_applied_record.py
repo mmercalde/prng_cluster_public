@@ -18,6 +18,15 @@ One row per offer and per non-default (or changed) setting of a dispatched step:
   * launch_id is made once per run_step dispatch (= one child launch attempt; run_step launches at most
     one child). A blocked attempt keeps its id; child_pid and applied say whether a child started.
 
+[ITEM7 U3] Gate-applied launches (agents/walk_forward_gate_apply, brief 3.3; plan v3 B.10):
+  * source "gate" is a setting source; a row of a gate-applied key carries source_ref "gate:<decision_id>"
+    (set_param_sources({key: "gate:<id>"})). Rows without source_ref (every row before this change) read
+    as before; readers that do not know the field ignore it.
+  * set_gate_launch(<decision_id>) puts the recorder in gate launch mode: arm_launch (just before Popen)
+    writes the step's rows with disposition launch_intent, plus one marker row, durably, BEFORE the child
+    starts. If that write fails (lock_timeout included) arm_launch raises N1GateLaunchRefused and WATCHER
+    starts no child (fail closed). Non-gate launches are unchanged: rows after Popen, a timeout is logged.
+
 Never a draw value. Provenance first, then type:
   * value          : written only if the row's source is a setting source (operator, loop_context,
                      step1_pin, watcher_internal, health_retry_rule, manifest_default), or the source is
@@ -66,12 +75,14 @@ FILE_SHA256_CAP_BYTES = 64 * 1024 * 1024
 LOCK_POLL_S = 0.02
 
 SETTING_SOURCES = frozenset({"operator", "loop_context", "step1_pin", "watcher_internal",
-                             "health_retry_rule", "manifest_default"})
+                             "health_retry_rule", "manifest_default", "gate"})
+GATE_REF_RE = re.compile(r"gate:[A-Za-z0-9_.-]{1,96}")
 SOURCES = SETTING_SOURCES | {"llm_proposal", "unknown"}
 
 DISPOSITIONS = frozenset({
     "in_argv", "suppressed_flag", "filtered:not_declared", "filtered:empty", "filtered:internal_only",
     "filtered:not_routed", "validated_not_applied", "bounds", "superseded", "unresolved", "launch_failed",
+    "launch_intent",
 })
 EFFECTIVE = frozenset({"in_argv", "suppressed_flag"})
 BLOCK_REASONS = frozenset({
@@ -84,6 +95,16 @@ REASONS = frozenset({"not_allowlisted", "type_mismatch", "out_of_bounds", "unapp
                      "unknown_provenance", "opaque", "not_resolved"})
 ERROR_CODES = frozenset({"lock_timeout", "dir_create_failed", "open_failed", "write_failed",
                          "fsync_failed", "dir_fsync_failed", "read_failed", "internal_error"})
+
+
+class N1GateLaunchRefused(RuntimeError):
+    """[ITEM7 U3] The intent rows of a gate-applied launch were not made durable before Popen."""
+
+    def __init__(self, code, step=None):
+        super().__init__(f"N1_LOCK_TIMEOUT: {code}" if code == "lock_timeout" else f"N1_GATE_INTENT_FAILED: {code}")
+        self.code = "N1_LOCK_TIMEOUT" if code == "lock_timeout" else "N1_GATE_INTENT_FAILED"
+        self.n1_code = code
+        self.step = step
 
 
 class AppliedRecordError(Exception):
@@ -418,6 +439,8 @@ class AppliedRecorder:
                                              uuid.uuid4().hex[:8])
         self.cycle_id = None
         self.param_sources = {}
+        self.param_source_refs = {}  # [ITEM7 U3] key -> "gate:<decision_id>"
+        self.gate_decision = None    # [ITEM7 U3] set_gate_launch
         self.in_dispatch = False
         self._ctx = None
         self._pending = {}         # step -> [_Offer] from point R, consumed by the next dispatch of step
@@ -434,7 +457,17 @@ class AppliedRecorder:
         self.cycle_id = cycle_id
 
     def set_param_sources(self, mapping):
-        self.param_sources = {k: v for k, v in dict(mapping or {}).items() if v in SETTING_SOURCES}
+        m = dict(mapping or {})
+        # [ITEM7 U3] "gate:<decision_id>" is source gate with that source_ref (before: an unknown
+        # value was dropped here and the key read as operator)
+        self.param_source_refs = {k: v for k, v in m.items()
+                                  if isinstance(v, str) and GATE_REF_RE.fullmatch(v)}
+        self.param_sources = {k: ("gate" if k in self.param_source_refs else v) for k, v in m.items()
+                              if v in SETTING_SOURCES or k in self.param_source_refs}
+
+    def set_gate_launch(self, decision_id):
+        """[ITEM7 U3] None = off. While set, every launch writes durable intent rows before Popen."""
+        self.gate_decision = decision_id or None
 
     def refs_for_cycle(self, cycle_id):
         return [rid for rid, _off, cid in self.refs if cid == cycle_id]
@@ -608,7 +641,10 @@ class AppliedRecorder:
                 src = "manifest_default"
             else:
                 src = "watcher_internal"
-            items.append(self._item(None, src, key, v, where(key, v), defaults, prev))
+            it = self._item(None, src, key, v, where(key, v), defaults, prev)
+            if src == "gate":
+                it["source_ref"] = self.param_source_refs.get(key)
+            items.append(it)
         return items
 
     @staticmethod
@@ -621,14 +657,44 @@ class AppliedRecorder:
             old, old_src = None, "absent"
         return {"offer_id": offer_id, "source": source if source in SOURCES else "unknown", "key": key,
                 "value": value, "old": old, "old_src": old_src,
-                "has_default": key in defaults, "default": defaults.get(key), "disp": disp}
+                "has_default": key in defaults, "default": defaults.get(key), "disp": disp,
+                "source_ref": None}
 
     # launch hooks (_run_step_streaming) ------------------------------------------------------------
     def arm_launch(self, step):
-        """Called just before Popen. If Popen raises, the dispatch wrapper writes the rows launch_failed."""
+        """Called just before Popen. If Popen raises, the dispatch wrapper writes the rows launch_failed.
+        [ITEM7 U3] In gate launch mode the intent rows are written here, durably, first; a failure raises
+        N1GateLaunchRefused and the caller starts no child."""
         ctx = self._ctx
         if ctx is not None and ctx.step == step:
             ctx.armed = True
+        if self.gate_decision:
+            self._gate_intent(ctx, step)
+
+    def _gate_intent(self, ctx, step):
+        if ctx is None or ctx.step != step:
+            raise N1GateLaunchRefused("internal_error", step)
+        ref = "gate:%s" % self.gate_decision
+        try:
+            items = ctx.items if ctx.items is not None else self._offer_items(ctx, "unresolved")
+            items = [dict(it, disp="launch_intent") for it in items]
+            marker = self._item("gate_intent", "gate", "gate_launch_intent", None, "launch_intent", {}, None)
+            marker["source_ref"] = ref
+            rows = self._serialise(ctx, items + [marker], launched=False, pid=None, argv_sha=ctx.argv_sha256)
+            for r in rows:
+                if r.get("disposition") == "launch_intent" and r.get("source_ref") is None and \
+                        r.get("source") == "gate":
+                    r["source_ref"] = ref
+            res = append_batch(self.path, rows, self.lock_timeout_s)
+        except AppliedRecordError as gerr:   # (named apart from _write's handler: N1 mutant anchor N07)
+            self._fail(ctx, gerr.code, gerr.errno_name)
+            raise N1GateLaunchRefused(gerr.code, step)
+        except Exception as e:
+            self._internal(e, ctx)
+            raise N1GateLaunchRefused("internal_error", step)
+        for rid, off in res["refs"]:
+            self.refs.append((rid, off, ctx.cycle_id))
+        ctx.intent_refs = res["refs"]
 
     def launched(self, step, pid):
         ctx = self._ctx
@@ -752,6 +818,8 @@ class AppliedRecorder:
                 "source": it["source"], "disposition": disp, "applied": applied, "reason": reason,
                 "time_utc": now, "argv_sha256": argv_sha, "child_pid": pid if launched else None,
             })
+            if it.get("source_ref"):     # [ITEM7 U3] only on gate rows: other rows keep their bytes
+                rows[-1]["source_ref"] = it["source_ref"]
         bid = batch_id_for([r["record_id"] for r in rows])
         for r in rows:
             r["batch_id"] = bid

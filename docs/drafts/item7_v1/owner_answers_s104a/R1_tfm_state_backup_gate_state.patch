@@ -1,0 +1,55 @@
+--- a/bin/tfm_state_backup.sh
++++ b/bin/tfm_state_backup.sh
+@@ -241,6 +241,44 @@
+ if os.path.isdir(INBOX):
+     walk_tree(INBOX, "inbox")
+ 
++# 2b. ~/tfm_gate_state: the item 7 walk-forward gate's state folder (owner R1 2026-12-05;
++#     configs/walk_forward_gate.json "state_root"), EXCEPT the sealed per-try results (owner 3q-3
++#     2026-12-05). The gate keeps one folder per try, tries/<slice>/<i>/ (mode 0700), and moves a
++#     crashed try's folder to tries/<slice>/orphans/<i>_<time>/. In such a folder only the two files
++#     written before any child runs are saved: declaration.json (bound to the journal's
++#     TRY_DECLARED line) and arms_file.json (made from it). Everything else under tries/ is a sealed
++#     result and is never copied: gate_result.json, gate_result.pre_reconcile_<time>.json, wf.log,
++#     grade/<arm>/origin_<j>/, and any file a later gate version adds there (a keep-list, not a
++#     drop-list). One MANIFEST_EXCLUDED line records the withheld results without their names,
++#     sizes or count (a size or a file count can tell a FAIL from an ERROR). The rest of the folder
++#     (journal, locks, STOP history, active.json, blobs/, checkpoints/, staging/, calibration/,
++#     ledgers) is saved like ~/tfm_inbox.
++GATE_STATE = os.path.join(HOME, "tfm_gate_state")
++GATE_TRY_KEEP = {"declaration.json", "arms_file.json"}
++
++def gate_state_sealed(rel):
++    parts = rel.split(os.sep)
++    if parts[0] != "tries":
++        return False
++    in_try_dir = len(parts) == 4 or (len(parts) == 5 and parts[2] == "orphans")
++    return not (in_try_dir and parts[-1] in GATE_TRY_KEEP)
++
++if os.path.isdir(GATE_STATE):
++    gate_withheld = 0
++    for dp, dn, fn in os.walk(GATE_STATE, followlinks=False):
++        dn[:] = sorted(d for d in dn if d != ".git")
++        for f in sorted(fn):
++            src = os.path.join(dp, f)
++            rel = os.path.relpath(src, GATE_STATE)
++            if gate_state_sealed(rel):
++                gate_withheld += 1
++            else:
++                add_file(src, os.path.join("gate_state", rel))
++    if gate_withheld:
++        EXCLUDED.append((os.path.join(GATE_STATE, "tries") + "/", -1,
++                         "gate sealed per-try results (owner 3q-3): not saved in either copy; "
++                         "names, sizes and count withheld"))
++
+ # 3. main-tree git-ignored config/state (read-only listing)
+ CONFIG_DIRS = {"", ".claude", "agent_manifests", "config_manifests"}
+ CONFIG_EXT = {".json", ".jsonl", ".yaml", ".yml", ".toml", ".conf", ".cfg", ".ini", ".txt"}
+@@ -534,6 +572,7 @@
+ main/logs/      = ~/distributed_prng_analysis/logs/
+ main/config/    = git-ignored small config/state files of ~/distributed_prng_analysis (same relative paths)
+ inbox/          = ~/tfm_inbox/
++gate_state/     = ~/tfm_gate_state/ except the sealed per-try results (tries/<slice>/<i>/ keeps declaration.json and arms_file.json only)
+ miner_ledger/   = consistent copy of ~/miner_staging/miner_ledger.db (copy 1 only: over 95 MB)
+ worktrees/<sub|api>/<name>/ = HEAD.txt, uncommitted.patch (git diff HEAD --binary),
+                   drafts/ (docs/drafts files not identical to HEAD), untracked/ (non-ignored, < 5 MB),

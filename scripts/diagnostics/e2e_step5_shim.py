@@ -113,6 +113,52 @@ def derive_target_file(src, dst, field):
             "y_distinct": int(len(np.unique(y)))}
 
 
+def _opt(rest, name):
+    """Value of the LAST `name VALUE` / `name=VALUE` in the module argv (argparse's rule), or None."""
+    val = None
+    for i, t in enumerate(rest):
+        if t == name and i + 1 < len(rest):
+            val = rest[i + 1]
+        elif t.startswith(name + "="):
+            val = t.split("=", 1)[1]
+    return val
+
+
+def _file_id(p):
+    if p is None:
+        return None
+    ap_ = os.path.abspath(p)
+    return {"path": ap_, "sha256": _sha_file(ap_) if os.path.isfile(ap_) else None}
+
+
+def readback(rest, calls, env_cuda_at_start):
+    """[item 7 U1] What this Step 5 ran on, read after the module returned (device), and the
+    Step 2 arguments the module parsed (argparse takes the last occurrence)."""
+    torch = sys.modules.get("torch")
+    dev = {"cuda_visible_devices_at_start": env_cuda_at_start,
+           "torch_imported": torch is not None, "torch_cuda_initialized": None,
+           "torch_cuda_device_count": None,
+           "child_calls_cuda_visible_devices": sorted({str(c.get("env_cuda_visible_devices"))
+                                                       for c in calls})}
+    if torch is not None:
+        try:
+            dev["torch_cuda_initialized"] = bool(torch.cuda.is_initialized())
+            if dev["torch_cuda_initialized"]:
+                dev["torch_cuda_device_count"] = int(torch.cuda.device_count())
+        except Exception as e:                                  # noqa: BLE001 -- recorded
+            dev["torch_cuda_error"] = f"{type(e).__name__}: {e}"
+    cfg = _opt(rest, "--step2-config")
+    pin = None
+    if cfg is not None:
+        root, _ext = os.path.splitext(cfg)
+        pin = root + ".pin.json"                    # utils/step2_config.pin_path_for
+    return {"device": dev,
+            "step2": {"step2_apply": _opt(rest, "--step2-apply") or "off",
+                      "step2_config": _file_id(cfg), "step2_pin": _file_id(pin),
+                      "step3_binding": _file_id(_opt(rest, "--step3-binding")),
+                      "survivors": _file_id(_opt(rest, "--survivors"))}}
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[1],
                                  allow_abbrev=False)   # no silent prefix matching (ADDENDUM_4 Fix 2)
@@ -122,6 +168,12 @@ def main():
     ap.add_argument("--target-field", default=DEFAULT_TARGET,
                     help="Step 5 training target (default holdout_quality = today, no rewrite); "
                          "or holdout_hits, holdout_features.<name>")
+    ap.add_argument("--readback", choices=["off", "on"], default="off",
+                    help="[item 7 U1] on: shim_summary.json also records what this Step 5 ran on "
+                         "(device: CUDA_VISIBLE_DEVICES, torch CUDA state after the module, each "
+                         "child call's CUDA_VISIBLE_DEVICES) and the Step 2 arguments the module got "
+                         "(--step2-apply, --step2-config and its pin, --step3-binding, each with its "
+                         "sha256). off (default) = the summary as before")
     ap.add_argument("rest", nargs=argparse.REMAINDER, help="-- then the module's own CLI arguments")
     a = ap.parse_args()
     rest = a.rest[1:] if a.rest[:1] == ["--"] else a.rest
@@ -139,6 +191,7 @@ def main():
                          f"'--survivors PATH'")
     cap = os.path.abspath(a.capture_dir)
     os.makedirs(cap, exist_ok=False)  # fail closed on reuse
+    env_cuda_at_start = os.environ.get("CUDA_VISIBLE_DEVICES")
     script = os.path.abspath(a.script)
 
     target = {"field": a.target_field, "default": DEFAULT_TARGET,
@@ -240,6 +293,8 @@ def main():
             "child_failures": sum(1 for c in calls if c["returncode"] != 0),
             "child_scripts": sorted({c["script_resolved"] for c in calls if c["script_resolved"]}),
         }
+        if a.readback == "on":
+            summary["readback"] = readback(rest, calls, env_cuda_at_start)
         with open(os.path.join(cap, "shim_summary.json"), "w") as f:
             json.dump(summary, f, indent=2)
         print(f"[E2E-SHIM] exit {rc}; child calls {summary['child_calls']}, "

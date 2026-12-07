@@ -185,3 +185,8 @@ data/x0001/
 # [discovery boundary 2026-12-04] configs/discovery_boundary.json is the boundary a screen run is
 # checked against; without it every screen run is refused, so it is tracked.
 !configs/discovery_boundary.json
+
+# Item 7 gate: state root and the gate's wf out-dirs (sealed scope; owner-by-hand, build brief §3.6)
+gate_state/
+data/wf_gate/
+!configs/walk_forward_gate.json

@@ -1,0 +1,15 @@
+.gitignore
+agents/watcher_agent.py
+agents/watcher_applied_record.py
+agents/watcher_loop.py
+scripts/diagnostics/e2e_build_run_copy.py
+scripts/diagnostics/e2e_step3_harness.py
+scripts/diagnostics/e2e_step5_shim.py
+scripts/diagnostics/e2e_walk_forward.py
+scripts/diagnostics/e2e_walk_forward_selftest.py
+selfplay_orchestrator.py
+tests/test_discovery_boundary.py
+tests/test_selfplay_nn.py
+tests/test_why_report_flags.py
+utils/step1_screen.py
+window_optimizer.py
