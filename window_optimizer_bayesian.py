@@ -229,75 +229,18 @@ def create_incremental_save_callback(
             
             print(f"[SAVE] Trial {trial.number}: config saved (best={study.best_value:.0f} @ trial {study.best_trial.number})")
 
-            # [S149] Per-trial NPZ checkpoint — write accumulator after each trial with survivors
-            if survivor_accumulator is not None:
-                try:
-                    _bidi = survivor_accumulator.get('bidirectional', [])
-                    if _bidi:
-                        import numpy as _np_ckpt
-                        import os as _os_ckpt
-                        _SKIP_ENC = {'constant': 0, 'variable': 1}
-                        _PRNG_ENC = {
-                            'java_lcg': 0, 'java_lcg_reverse': 1,
-                            'mt19937': 2, 'xorshift128': 4, 'lcg32': 6, 'minstd': 8,
-                        }
-                        _accum_npz = 'bidirectional_survivors_all.npz'
-                        _binary_npz = 'bidirectional_survivors_binary.npz'
-
-                        # Build arrays from current accumulator
-                        def _dedup(lst):
-                            seen = {}
-                            for s in lst:
-                                seed = s['seed']
-                                if seed not in seen or s.get('score', 0) > seen[seed].get('score', 0):
-                                    seen[seed] = s
-                            return list(seen.values())
-
-                        _deduped = _dedup(_bidi)
-
-                        # Merge with prior NPZ if exists
-                        _prior_seeds = set()
-                        _merged = {s['seed']: s for s in _deduped}
-                        if _os_ckpt.path.exists(_accum_npz):
-                            try:
-                                _prior = _np_ckpt.load(_accum_npz)
-                                _prior_arr = _prior['seeds']
-                                _prior_scores = _prior.get('score', _np_ckpt.zeros(len(_prior_arr)))
-                                for i, seed in enumerate(_prior_arr):
-                                    _prior_seeds.add(int(seed))
-                                    if int(seed) not in _merged or float(_prior_scores[i]) > _merged[int(seed)].get('score', 0):
-                                        # Keep prior — higher score or not in current
-                                        _merged[int(seed)] = {'seed': int(seed), 'score': float(_prior_scores[i]),
-                                                              '_from_prior': True}
-                            except Exception:
-                                pass
-
-                        _all = list(_merged.values())
-                        _seeds = _np_ckpt.array([s['seed'] for s in _all], dtype=_np_ckpt.uint64)
-                        _scores = _np_ckpt.array([s.get('score', 0.0) for s in _all], dtype=_np_ckpt.float32)
-
-                        # Atomic write
-                        # [S152] numpy.savez_compressed appends .npz if not present
-                        # so tmp must already end in .npz or rename will fail
-                        _tmp = _accum_npz.replace('.npz', '.ckpt.tmp.npz')
-                        _np_ckpt.savez_compressed(_tmp, seeds=_seeds, score=_scores)
-                        _os_ckpt.replace(_tmp, _accum_npz)
-
-                        # Write binary NPZ for Steps 2-6
-                        _fwd_mr = _np_ckpt.array([s.get('forward_match_rate', 0.0) for s in _all], dtype=_np_ckpt.float32)
-                        _rev_mr = _np_ckpt.array([s.get('reverse_match_rate', 0.0) for s in _all], dtype=_np_ckpt.float32)
-                        _tmp_bin = _binary_npz.replace('.npz', '.ckpt.tmp.npz')
-                        _np_ckpt.savez_compressed(_tmp_bin, seeds=_seeds,
-                                                  forward_match_rate=_fwd_mr,
-                                                  reverse_match_rate=_rev_mr,
-                                                  score=_scores)
-                        _os_ckpt.replace(_tmp_bin, _binary_npz)
-
-                        _new = len(_seeds) - len(_prior_seeds)
-                        print(f"[S149-CKPT] Trial {trial.number}: NPZ checkpoint written "
-                              f"({len(_seeds):,} total, +{_new} new seeds)")
-                except Exception as _ckpt_err:
-                    print(f"[S149-CKPT] Warning: checkpoint write failed (non-fatal): {_ckpt_err}")
+            # [B39 2026-12-06] The [S149] per-trial NPZ write that stood here is removed. It wrote
+            # bidirectional_survivors_all.npz and bidirectional_survivors_binary.npz into the process cwd. Since
+            # D3.5 those two names are compatibility symlinks owned by the finalizer (utils/run_finalizer.py
+            # _bootstrap_root_aliases), and crash protection is the D6 snapshot under .s172_checkpoint/<run_id>/
+            # (window_optimizer_integration_final.py _flush_npz_incremental). When a trial ended with 1 to 9
+            # unflushed bidirectional records the S149 write replaced the aliases with regular files and the
+            # finalizer stopped Step 1 with PublicationError (TODO B39; run06r2_20261206). The records stay in
+            # survivor_accumulator and reach the finalizer through _checkpoint_finalizer_input at the end of
+            # Step 1. Gemini X-B39-S149 R1 (owner 2026-12-06 16:20, 16:37 'proceed').
+            if survivor_accumulator is not None and survivor_accumulator.get('bidirectional'):
+                print(f"[S149-CKPT] Trial {trial.number}: per-trial NPZ write removed (B39); "
+                      f"{len(survivor_accumulator['bidirectional']):,} record(s) stay in memory for the finalizer")
             
             # Save survivors if this trial stored them and is the new best
             if trial.number == study.best_trial.number:
