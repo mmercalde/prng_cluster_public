@@ -732,6 +732,7 @@ it *"a strong solution to the exact clobber class that damaged the old tracker."
 | Preflight | `preflight_check.py` — **carries the certified three-outcome GPU probe** (`UNAVAILABLE` ≠ 0 with `gpu_count None`, located binary, stderr surfaced, advisory gating preserved). **Certified and frozen at pre-rerun R1; do not modify or re-verify it as a side effect of other work.** |
 | Legacy engines (non-certifying) | `persistent_worker_coordinator.py`, `persistent/`, `zmq_sqlite_coordinator.py`, `zmq_sqlite_worker.py`, `coordinator.py`, `distributed_worker.py` |
 | Data | `daily3_scraper.py` (**now tracked**, `334dacf`), `pa_pick3_scraper.py`, `convert_survivors_to_binary.py`, `validate_survivors.py` |
+| Data provenance (PRAC-6, added 2026-12-06) | `synthetic_lottery.json` (5,000 records, sha256 `9727f24233cab790…`; git-ignored, on disk in the main tree) is the output of `synthetic_pattern_generator_enhanced.py` at seed 42 (5,000 of 5,000 draws), not the java_lcg seed-12345 stream that `synthetic_lottery_metadata.json` describes (`docs/drafts/masking_v1/DESIGN_PRACTICE_STREAMS_20261123.md:64-75`) |
 | Launch harness | `gate12_launch.sh` (23K, root, **tracked**) — the Gate-12 launcher; `:54` was the line that *printed* tree state instead of testing it, `§0.6`/`§2.6` carry the parity and liveness walls added by S182/S183 |
 
 ## 4.5 `agents/`

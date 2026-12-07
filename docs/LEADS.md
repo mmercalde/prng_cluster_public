@@ -301,7 +301,7 @@ Related: L-6.
 
 ## L-4 — staging admission can stay held by a DONE stripe, and then nothing pumps
 
-**Status: OPEN — REPAIRED ON CPU, NOT YET COMMITTED; fleet incidence still OPEN.** Found
+**Status: OPEN — REPAIRED ON CPU, COMMITTED in `80d2bb4` (2026-11-14); fleet incidence still OPEN.** Found
 2026-11-14 by the miner seed-start work (`docs/CLAUDE_CODE_REPORT_MINER_SEED_START.md` §8).
 Repaired the same day under `docs/CLAUDE_CODE_INSTRUCTIONS_MINER_ADMISSION_STALL_20261114.md`
 (report `docs/CLAUDE_CODE_REPORT_MINER_ADMISSION_STALL.md`): the StripeComplete branch hands
@@ -378,7 +378,7 @@ trial would wait indefinitely; no capacity timeout covers deferred frames that a
 
 ## L-5 — WATCHER loses its own INFO records once Step 1's search comparison imports window_optimizer
 
-**Status: OPEN — REPAIRED ON CPU, NOT YET COMMITTED; real-log confirmation OPEN.** Found
+**Status: OPEN — REPAIRED ON CPU, COMMITTED in `80d2bb4` (2026-11-14); real-log confirmation OPEN.** Found
 2026-11-14 by the miner seed-start work (report §8).
 Introduced by stage 1 (`915d382` / `b1cd2fa`) by import order, not by any line it wrote.
 

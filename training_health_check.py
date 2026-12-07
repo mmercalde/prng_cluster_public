@@ -96,7 +96,7 @@ _SEVERITY_ORDER = {'absent': -1, 'stale': -1, 'ok': 0, 'warning': 1, 'critical':
 #   unused_feature_grading  CD-08, fixed rules only: off (default) | all | exclude_constant
 #   stale_report_action     CD-07: PROCEED_WITH_NOTE (default) | RETRY | grade (grade anyway, with a note)
 #                           read on the fixed path, and on the legacy path only when the caller
-#                           passes expected_run_id / run_started_at (WATCHER draft line, not applied)
+#                           passes expected_run_id / run_started_at (WATCHER passes binding_run_id since W3 2b03fe8, which sets expected_run_id)
 #   model_skip_rules.expiry_mode  CD-09: until_reset (default, today's) | hours (skip_duration_hours
 #                           after last_critical)
 #   history_prune           CD-10: off (default, today's: the health archive is never pruned) | on
