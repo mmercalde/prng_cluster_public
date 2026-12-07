@@ -82,3 +82,48 @@ briefs short and in scope; one suite per process; tests under `~/venvs/torch`. T
 - Run 2 (B89): 0.50/0.50 ruled; waits on land 1, the owner's PSU power-on, the go at P10 and P12, and the lead's halt
   clear.
 - Halt flag `/tmp/agent_halt`: SET (handoff §1).
+
+
+## Afternoon and evening (2026-12-06 15:00-18:50, lead; added by s112d)
+
+### Owner rulings and go's (chat; ruling files in `logs/e2e_session/`)
+
+| Time | What |
+|---|---|
+| 15:0x | Land 1 typed by the owner: `ccb1d75` (15:09) and the hand-landed WATCHER files `1af34ab` (15:10) |
+| ~15:30 | "launch run2 and begin Land 2 work"; run 2 (`~/run06r2_20261206`) launched, stopped at Step 1 15:46 on B39 |
+| 16:0x-16:17 | B39 is the fix, not thresholds; "focus on b39"; B107 accepted for now |
+| 16:2x | Fix to be reviewed by another model first (Beta's tokens spent): Gemini relay X-B39-S149 R1 (`docs/exchange/to_gemini/`, `from_gemini/`, `GEMINI_LEDGER.md`) |
+| 17:14 | B39 landed `75b4e8c` (test `tests/test_b39_s149_no_alias_write.py`; TODO B39 fixed, B106-B108) |
+| 17:19 | Run 2b go "go for all four-" (`OWNER_GO_run06r2b_20261206.txt`) |
+| 17:40 | B109 "logged as a TODO row now"; "fix the threshold to allow more survivors, reset the halt and run again" |
+| 17:44 | Run 2c: 0.30/0.30 plus a survivor-volume cap one-off for run06r2c only (`OWNER_GO_run06r2c_20261206.txt`, sha256 `3ae97d03c938f8df`) |
+| 18:10 | Low-hanging to-do items to agents; Beta's console proposal into the repo and the to-do list |
+| 18:28 | R-22 moved up (`OWNER_RULING_R22_up_20261206.txt`, sha256 `e38d8e97ffea7fec`) |
+| 18:42 | Docs land `04582e3` typed by the owner (s110a) |
+| 18:45 | Go for s111a (G01 fix, land 2) and s111b (R-22 build) |
+
+### Runs
+
+| Run | Tree | Settings | Result |
+|---|---|---|---|
+| run 2 | `~/run06r2_20261206` | 0.50/0.50, anchor 1434, window 12, one Optuna trial, `[2^31, 2^31+2^28)` | Step 1 PublicationError at 15:46 (B39: the S149 per-trial NPZ write overwrote the finalizer's alias names). Stopped; `STOPPED_NOTE.txt` |
+| run 2b | `~/run06r2b_20261206` | same | launched 17:21:05; Steps 0-2 PROCEED (B39 fix held); fwd 34,459, rev 2,900, bidirectional 1; Step 3 exit 0 but WATCHER's file check needs >= 50 rows (`agents/watcher_agent.py:265-269`): halted 17:30:42 (`logs/gate12_20261206_172105.log:2265`). B109 |
+| run 2c | `~/run06r2c_20261206` | 0.30/0.30, cap one-off (volume gate REFUSE recorded: phase 3 ~2.37M, phase 4 ~596k projected) | launched 17:47:30, **Steps 0-6 all PROCEED, finished 18:12:04**. fwd 2,370,050, rev 596,248, bidirectional 12,323; Step 5 catboost won (R2 +0.0058), signal weak 0.4, prediction allowed; Step 6 pool `predictions/next_draw_prediction.json`. Step 5 took 12 min (run 1's three Step 5 starts were retries; retries now 0). B116 |
+
+### Agents (all on the subscription route; API credits $4 left, DeepSeek paused by the owner)
+
+| Agent | Kind | Result |
+|---|---|---|
+| s110a | docs | landed in `04582e3`: console proposal (sha256 `e0112e52...`), TODO B109-B115, R-22 row, run 2c result, land-1 rows, B52, B18, B24; would-have-cost $1.24 |
+| s110b | read only | G01 cause (stale `G01_BASE_REV` 75dc413), B17 answered, B43 measured; report `docs/drafts/item7_v1/REPORT_S110B_READONLY_20261206.md`; would-have-cost $11.02 |
+| s111a | build | G01 fix in the land 2 stage; running at 18:50 |
+| s111b | build | R-22 fix (Step 5 final NN fit uses the best trial's settings); running at 18:50; Beta reviews before commit |
+
+### State at 18:50
+
+- Main `04582e3`, clean, pushed to origin and public.
+- Halt flag `/tmp/agent_halt`: clear (cleared 17:46 before run 2c; run 2c finished without a halt).
+- Step 0-6 runs: run 1 (Step 6 refused), run 2 done as run 2c (all steps), run 3 (a real Step 1 search, `window_trials` > 1) waits on the owner.
+- Land 2 waits on s111a, Beta R2-R4 docs, B108, the owner's hand-landing.
+- Rigs: left as they were after run 2c (the launcher released the fleet); no run active. Times marked x or ~ above are approximate.
