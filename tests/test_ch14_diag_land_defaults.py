@@ -431,6 +431,46 @@ def key_paths(obj, prefix=""):
 # differs (measured: two BASE_REV runs chose a 3-layer and a 4-layer winner). These paths describe WHICH
 # trial won, and are masked in the structure comparison; the winner itself is checked in child_argv_match.
 WINNER_PATHS = ("/hyperparameters",)
+# [R-22, 2026-12-06] BASE_REV built every final NN with 3 hidden layers whatever the trial chose; the final NN now
+# has the winning trial's layer count (2-4), so the NN reports' per-layer keys (layer_health/network.<i>,
+# round_data_sample[]/layers/network.<i>) number 3 or more. The layer index alone is collapsed in the structure
+# comparison; each layer's own key set is still compared. Gated in tests/test_r22_nn_final_fit_settings.py (C1).
+_R22_LAYER_KEY = _re.compile(r"/network\.\d+(?=/|$)")
+
+
+# [R-22 CatBoost, 2026-12-06, owner yes 20:29] BASE_REV's _train_catboost read only n_estimators/max_depth, so
+# Step 5 trained every CatBoost trial and the final model at 200/8 whatever Optuna chose (iterations/depth). The
+# fix makes the trainer read Optuna's names, so every CatBoost output (models, metrics, study values, reports)
+# changes on purpose. The base tree gets exactly that fix and nothing else, so base and new are compared on
+# everything else as before; the fix itself is gated in tests/test_r22_catboost_final_fit_settings.py.
+R22_CB_FILE = "meta_prediction_optimizer_anti_overfit.py"
+R22_CB_BASE_FIX = (
+    ("            'iterations': params.get('n_estimators', 200),\n",
+     "            'iterations': params.get('iterations', params.get('n_estimators', 200)),\n"),
+    ("            'depth': params.get('max_depth', 8),\n",
+     "            'depth': params.get('depth', params.get('max_depth', 8)),\n"),
+    # [R-22 LightGBM, owner ruling 2026-12-06 22:13, OWNER_RULING_lgbm_subsample_freq_20261206.txt] BASE_REV's
+    # _train_lightgbm passed subsample with no subsample_freq (LightGBM default 0), so subsample had no effect.
+    # The fix adds subsample_freq 1, which changes every LightGBM output on purpose; the base tree gets that one
+    # line. Gated in tests/test_r22_lightgbm_final_fit_settings.py. The anchor includes the LightGBM-only device
+    # line, so the XGBoost trainer is not touched.
+    ("            'colsample_bytree': params.get('colsample_bytree', 0.8),\n"
+     "            'device': 'cpu' if os.environ.get('S88_FORCE_LGBM_CPU') == '1'",
+     "            'subsample_freq': 1,\n"
+     "            'colsample_bytree': params.get('colsample_bytree', 0.8),\n"
+     "            'device': 'cpu' if os.environ.get('S88_FORCE_LGBM_CPU') == '1'"),
+)
+
+
+def r22_catboost_base_fix(src: bytes):
+    """(patched bytes, ok, detail): each R22_CB_BASE_FIX line replaced exactly once in BASE_REV's file."""
+    s = src.decode()
+    counts = [s.count(old) for old, _ in R22_CB_BASE_FIX]
+    if counts != [1] * len(R22_CB_BASE_FIX):
+        return src, False, f"base text counts {counts} (want exactly one each)"
+    for old, new in R22_CB_BASE_FIX:
+        s = s.replace(old, new)
+    return s.encode(), True, f"{len(R22_CB_BASE_FIX)} lines replaced once each in BASE_REV {R22_CB_FILE}"
 
 
 def _drop_training_input(obj):
@@ -444,7 +484,81 @@ def _drop_training_input(obj):
         obj["data_context"].pop("lottery_data", None)
         # [R1-6, 2026-12-05] data_context.holdout_data (the --holdout-history file) is new; the base never writes it (gated in tests/test_r16_holdout_window.py)
         obj["data_context"].pop("holdout_data", None)
+    if isinstance(obj, dict):
+        # [R-22, 2026-12-06] the sidecar's top-level final_fit_settings (best trial's settings next to the ones
+        # the final NN / CatBoost model was built with) is new; BASE_REV never writes it. Gated in
+        # tests/test_r22_nn_final_fit_settings.py and tests/test_r22_catboost_final_fit_settings.py
+        obj.pop("final_fit_settings", None)
+        # [S115, 2026-12-07] step5_split (the seeded split's seed and permutation sha256) and optuna_study_reuse
+        # (reopened-study check) are new; BASE_REV never writes them. Gated in tests/test_s115_step5_split_seed.py
+        # and tests/test_s115_study_reuse.py
+        obj.pop("step5_split", None)
+        obj.pop("optuna_study_reuse", None)
+        # [s129a Q4, Beta X-R22-FINALFIT R1] step5_study_marker (the fixed _r22 package marker, s122a R-1) is new;
+        # BASE_REV never writes it. Set aside here and gated on its own: LAND.<fam>.study_marker_accounted below
+        # (and tests/test_s115_study_reuse.py R7)
+        obj.pop("step5_study_marker", None)
     return obj
+
+
+# [s129a Q4, Beta X-R22-FINALFIT R1] every Step 5 study name now ends in the package marker (s122a R-1,
+# STEP5_STUDY_MARKER "_r22"; NN with subprocess routing: ..._catb22_r22), so the new tree's study database is
+# optuna_studies/step5_<...>_r22.db where BASE_REV's is optuna_studies/step5_<...>.db. snapshot_after maps the
+# marked name back to the unmarked one (the trials inside are still compared by content), and
+# study_marker_accounted() gates that the new side really carries the marker and the base side does not, so the
+# difference is accounted for explicitly rather than tolerated.
+R22_STUDY_MARKER = "_r22"
+_R22_MARKED_DB = _re.compile(r"^(optuna_studies/step5_[^/]+?)" + R22_STUDY_MARKER + r"(\.db|\.log)$")
+
+
+def r22_unmark_study(rel: str) -> str:
+    return _R22_MARKED_DB.sub(r"\1\2", rel)
+
+
+_R22_UNMARKED_DB = _re.compile(r"^(optuna_studies/step5_[^/]+?)(\.db|\.log)$")
+
+
+def r22_marked_path(d: Path, rel: str) -> Path:
+    """The file a snapshot key (unmarked study name, see r22_unmark_study) names in run dir d: the unmarked
+    file if it exists (BASE_REV), else the marked one (this package). Only Step 5 study files are mapped."""
+    p = d / rel
+    if p.is_file() or _R22_MARKED_DB.match(rel) or not _R22_UNMARKED_DB.match(rel):
+        return p
+    return d / _R22_UNMARKED_DB.sub(r"\1" + R22_STUDY_MARKER + r"\2", rel)
+
+
+def study_marker_accounted(base_run, new_run):
+    """(ok, detail): every Step 5 study db of the new run carries the marker, none of the base run's does, and
+    with the marker removed the two runs name the same study files."""
+    nb = sorted(str(p.relative_to(base_run["dir"])) for p in (base_run["dir"] / "optuna_studies").glob("step5_*"))
+    nn = sorted(str(p.relative_to(new_run["dir"])) for p in (new_run["dir"] / "optuna_studies").glob("step5_*"))
+    # the sidecar key the comparison sets aside (_drop_training_input): written by the new run, never by the base
+    def _marker(run):
+        p = run["dir"] / "models" / "reinforcement" / "best_model.meta.json"
+        try:
+            return json.loads(p.read_text()).get("step5_study_marker", "<absent>")
+        except (OSError, ValueError):
+            return "<no sidecar>"
+    mb, mn = _marker(base_run), _marker(new_run)
+    ok = (bool(nn) and all(_R22_MARKED_DB.match(x) for x in nn) and not any(_R22_MARKED_DB.match(x) for x in nb)
+          and sorted(r22_unmark_study(x) for x in nn) == nb and mb == "<absent>" and mn == R22_STUDY_MARKER)
+    return ok, f"base {nb} new {nn}; sidecar step5_study_marker base {mb} new {mn}"
+
+
+def r22_marker_mapping_mutant(base_run, new_run):
+    """(killed, detail): strict in-process mutant of the marker accounting. With r22_unmark_study made the
+    identity (the R1 comparator), the new run's marked study file no longer lines up with the base's: the file
+    lists differ. With the mapping, they are the same."""
+    g = globals()
+    keep = g["r22_unmark_study"]
+    g["r22_unmark_study"] = lambda rel: rel
+    try:
+        sm = snapshot_after(new_run)
+    finally:
+        g["r22_unmark_study"] = keep
+    sb, sn = snapshot_after(base_run), snapshot_after(new_run)
+    killed = set(sb) == set(sn) and set(sb) != set(sm)
+    return killed, f"mutant only-in-one {sorted(set(sb) ^ set(sm))[:4]}; fixed only-in-one {sorted(set(sb) ^ set(sn))[:4]}"
 
 
 def structure(run, rels):
@@ -452,13 +566,14 @@ def structure(run, rels):
     d = run["dir"]
     res = {}
     for rel in rels:
-        p = d / rel
+        p = r22_marked_path(d, rel)   # [s129a Q4] a nondet study db is keyed by its unmarked name
         if not p.is_file():
             continue
         if p.suffix == ".json":
             try:
                 kp = key_paths(scrub(_drop_training_input(json.loads(p.read_text())), []))
                 kp = {k for k in kp if not any(k == w or k.startswith(w + "/") for w in WINNER_PATHS)}
+                kp = {_R22_LAYER_KEY.sub("/network.<i>", k) for k in kp}   # [R-22] layer count follows the trial
                 res[rel] = sha_b("\n".join(sorted(kp)).encode())
                 continue
             except ValueError:
@@ -502,7 +617,9 @@ def _drop_r16_holdout(argv):
         return argv
     out, i = [], 0
     while i < len(argv):
-        if argv[i] in ("--holdout-history", "--holdout-draws") and i + 1 < len(argv):
+        # [S115] --split-seed N: the new parent's shim-passed split seed, handed on to each child (same split
+        # the base's shim-seeded global gave); BASE_REV's parent passed none
+        if argv[i] in ("--holdout-history", "--holdout-draws", "--split-seed") and i + 1 < len(argv):
             i += 2
             continue
         out.append(argv[i])
@@ -622,13 +739,14 @@ def best_trial_params(run):
 
 
 def final_matches_best_trial(run):
-    """(ok, detail): the final NN child's --params equal the run's own study.best_trial.params."""
+    """(ok, detail): the final NN child's --params carry the run's own study.best_trial.params (R-22: plus mapped keys)."""
     cs = child_calls(run)
     if not cs or "--params" not in cs[-1]:
         return False, "no final call with --params"
     fin = json.loads(cs[-1][cs[-1].index("--params") + 1])
     best = best_trial_params(run)
-    return fin == best, (f"final {fin.get('n_layers')} layers lr {fin.get('learning_rate')}; best trial "
+    # [R-22] the final --params carry the raw trial keys plus the sampler's mapped keys (hidden_layers, ...)
+    return best is not None and {k: fin.get(k) for k in best} == best, (f"final {fin.get('n_layers')} layers lr {fin.get('learning_rate')}; best trial "
                          f"{(best or {}).get('n_layers')} layers lr {(best or {}).get('learning_rate')}")
 
 
@@ -806,7 +924,7 @@ def snapshot_after(run):
             rel = str(p.relative_to(d))
             if p.is_symlink() or rel in NOT_OUTPUTS or fn.startswith("_worker") or fn == "worker.log":
                 continue
-            rel = norm_s88(rel)
+            rel = r22_unmark_study(norm_s88(rel))   # [s129a Q4] the marked study name, accounted for above
             if p.suffix == ".db":
                 snap[rel] = study_digest(p)
                 continue
@@ -952,6 +1070,8 @@ def compare_part(out, srcs, s5, lot):
     for n in ("new_default", "new_legacy"):
         gate(f"CMP.{n}_summary_digest_equal_base", D[n] == D_exp,
              f"failed families {r19_failed} expect no sidecar; " + json.dumps(D[n])[:160])
+    for n in ("new_default", "new_legacy", "new_full"):   # [s129a Q4] the marker, explicitly
+        gate(f"CMP.{n}_study_marker_accounted", *study_marker_accounted(R["base"], R[n]))
     S = {n: snapshot_after(r) for n, r in R.items()}
     nondet = diff_keys(S["base"], S["base2"])
     det = lambda s: {k: v for k, v in s.items() if k not in nondet}
@@ -1184,7 +1304,10 @@ def main():
 
     full = git("rev-parse", "--verify", f"{BASE_REV}^{{commit}}").decode().strip()
     base_src = {f: git("show", f"{BASE_REV}:{f}") for f in CODE_FILES}
+    base_src[R22_CB_FILE], r22_cb_ok, r22_cb_det = r22_catboost_base_fix(base_src[R22_CB_FILE])
     new_src = {f: (REPO / f).read_bytes() for f in CODE_FILES}
+    gate("LAND.base_r22_catboost_name_fix_applied", r22_cb_ok
+         and all(new.encode() in new_src[R22_CB_FILE] for _, new in R22_CB_BASE_FIX), r22_cb_det)
     gate("LAND.base_precondition",
          full == BASE_REV and len(BASE_REV) == 40
          and b"--diagnostics-level" not in base_src["meta_prediction_optimizer_anti_overfit.py"]
@@ -1224,6 +1347,9 @@ def main():
         nondet = diff_keys(S["base"], S["base2"])
         det = lambda s: {k: v for k, v in s.items() if k not in nondet}
         gate(f"LAND.{fam}.control_base_twice", True, f"{len(nondet)} non-deterministic file(s) excluded: {nondet}")
+        for n in ("new_default", "new_legacy", "new_full"):   # [s129a Q4] the marker, explicitly
+            gate(f"LAND.{fam}.{n}_study_marker_accounted", *study_marker_accounted(R["base"], R[n]))
+        gate(f"MUTANT {fam}.r22_marker_mapping_removed killed", *r22_marker_mapping_mutant(R["base"], R["new_default"]))
         for n in ("new_default", "new_legacy"):
             dk = diff_keys(det(S["base"]), det(S[n]))
             gate(f"LAND.{fam}.{n}_equals_base", not dk and set(S["base"]) == set(S[n]),

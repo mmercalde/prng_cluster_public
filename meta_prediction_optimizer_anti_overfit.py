@@ -292,6 +292,9 @@ def _s88_run_compare_models(args_dict):
             cmd.extend(["--holdout-history", str(args_dict["holdout_history"])])
         if args_dict.get("holdout_draws") is not None:
             cmd.extend(["--holdout-draws", str(args_dict["holdout_draws"])])
+        # [S115] a given split seed goes to every child (none given: each child uses the same fixed default)
+        if args_dict.get("split_seed") is not None:
+            cmd.extend(["--split-seed", str(int(args_dict["split_seed"]))])
         if enable_diagnostics:
             cmd.append("--enable-diagnostics")
             # [CH14-DIAG waves 1-2] thread report options to the child (legacy = no flags);
@@ -500,6 +503,33 @@ def initialize_cuda_early():
 NN_SUBPROCESS_ROUTING_ENABLED = True  # Set False to revert to inline NN trainer
 
 CUDA_INITIALIZED = False  # Deferred - set in main() based on subprocess routing
+
+# [S115 split seed, owner option (a) 2026-12-07 07:42, OWNER_RULING_r22_package_finish_20261207.txt] the Step 5
+# train+val/test split is drawn from a LOCAL numpy.random.RandomState(seed) (the global numpy RNG is not touched).
+# RandomState(seed).permutation(n) equals np.random.seed(seed); np.random.permutation(n), so a run with
+# --split-seed N gives the same split the E2E shim's --split-seed N gave (scripts/diagnostics/e2e_step5_shim.py).
+STEP5_SPLIT_SEED_DEFAULT = 42
+
+# [s122a R-1] fixed package marker, appended to every Step 5 Optuna study name. A study created by older Step 5
+# code (different trainers, different search space) has a name without this marker, so it is never reopened by
+# name. Bump the marker whenever the Step 5 trainers or search space change. Recorded in best_model.meta.json
+# (step5_study_marker) via _s115_sidecar_records.
+STEP5_STUDY_MARKER = "_r22"
+
+
+class _S115QueuedReplay(optuna.trial.FixedTrial):
+    """[s129a THEORETICAL 2] Replays a QUEUED trial request (study.enqueue_trial; Optuna keeps it in
+    system_attrs["fixed_params"] while params stay empty). A name the request gives is checked exactly like
+    FixedTrial (to_internal_repr raises for a categorical value outside the current choices; an out-of-range
+    number warns). A name it does not give is what Optuna would sample freely, so it takes an in-range value."""
+
+    def _suggest(self, name, distribution):
+        if name not in self._params:
+            if isinstance(distribution, optuna.distributions.CategoricalDistribution):
+                self._params[name] = distribution.choices[0]
+            else:
+                self._params[name] = distribution.low
+        return super()._suggest(name, distribution)
 
 # [STEP5-VMAP-GUARD] one reason text for every refusal of the old S96B/vmap path
 S96B_OLD_PATH_DISABLED_REASON = (
@@ -1138,7 +1168,11 @@ class MultiModelTrainer:
                 'r2': float(r2),
                 'epochs_trained': epoch + 1
             },
-            'hyperparameters': params
+            'hyperparameters': params,
+            # [R-22] the settings this fit actually used (inline trainer: plain Adam, no weight decay)
+            'built_with': {'hidden_layers': list(hidden_layers), 'dropout': dropout,
+                           'learning_rate': learning_rate, 'batch_size': batch_size, 'epochs': epochs,
+                           'early_stopping_patience': patience},
         }
     
     def _train_xgboost(self, X_train, y_train, X_val, y_val, params):
@@ -1194,6 +1228,9 @@ class MultiModelTrainer:
             'max_depth': params.get('max_depth', 8),
             'learning_rate': params.get('learning_rate', 0.05),
             'subsample': params.get('subsample', 0.8),
+            # [R-22 LightGBM] owner ruling 2026-12-06 (OWNER_RULING_lgbm_subsample_freq_20261206.txt): LightGBM
+            # uses subsample only when subsample_freq > 0 (default 0), so the tuned subsample had no effect.
+            'subsample_freq': 1,
             'colsample_bytree': params.get('colsample_bytree', 0.8),
             'device': 'cpu' if os.environ.get('S88_FORCE_LGBM_CPU') == '1' else ('gpu' if 'cuda' in self.device else 'cpu'),
             'random_state': 42,
@@ -1215,7 +1252,16 @@ class MultiModelTrainer:
         ss_res = np.sum((y_val - val_pred) ** 2)
         ss_tot = np.sum((y_val - np.mean(y_val)) ** 2)
         r2 = 1 - (ss_res / ss_tot) if ss_tot > 0 else 0.0
-        
+
+        # [R-22 LightGBM] what the fitted booster was built with, read from the booster itself (its params carry
+        # full precision; the model file prints 6 digits). tree_count is informational.
+        _lgb_bp = model.booster_.params
+        built_with = {'n_estimators': int(_lgb_bp['num_iterations']), 'max_depth': int(_lgb_bp['max_depth']),
+                      'learning_rate': float(_lgb_bp['learning_rate']), 'subsample': float(_lgb_bp['subsample']),
+                      'subsample_freq': int(_lgb_bp['subsample_freq']),
+                      'colsample_bytree': float(_lgb_bp['colsample_bytree']),
+                      'tree_count': int(model.booster_.num_trees())}
+
         return {
             'model': model,
             'model_type': 'lightgbm',
@@ -1224,7 +1270,8 @@ class MultiModelTrainer:
                 'val_mse': val_mse,
                 'r2': float(r2)
             },
-            'hyperparameters': lgb_params
+            'hyperparameters': lgb_params,
+            'built_with': built_with,
         }
     
     def _train_catboost(self, X_train, y_train, X_val, y_val, params):
@@ -1247,9 +1294,12 @@ class MultiModelTrainer:
                 'hyperparameters': params
             }
         
+        # [R-22 CatBoost] Step 5's Optuna samples CatBoost's own names (iterations/depth, _sample_hyperparameters);
+        # this trainer read only n_estimators/max_depth, so every trial and the final fit used 200/8. The native
+        # name wins; the generic name is still read for callers that pass it.
         cb_params = {
-            'iterations': params.get('n_estimators', 200),
-            'depth': params.get('max_depth', 8),
+            'iterations': params.get('iterations', params.get('n_estimators', 200)),
+            'depth': params.get('depth', params.get('max_depth', 8)),
             'learning_rate': params.get('learning_rate', 0.05),
             'task_type': 'GPU' if 'cuda' in self.device else 'CPU',
             'devices': '0' if 'cuda' in self.device else None,  # [S95] Single GPU, consistent with subprocess
@@ -1274,6 +1324,13 @@ class MultiModelTrainer:
         ss_tot = np.sum((y_val - np.mean(y_val)) ** 2)
         r2 = 1 - (ss_res / ss_tot) if ss_tot > 0 else 0.0
         
+        # [R-22 CatBoost] what the fitted model was built with, read from the model itself. tree_count is
+        # informational: with an eval_set CatBoost keeps the best iteration (use_best_model), so it can be
+        # below 'iterations'.
+        _cb_all = model.get_all_params()
+        built_with = {'iterations': int(_cb_all['iterations']), 'depth': int(_cb_all['depth']),
+                      'learning_rate': float(_cb_all['learning_rate']), 'tree_count': int(model.tree_count_)}
+
         return {
             'model': model,
             'model_type': 'catboost',
@@ -1282,7 +1339,8 @@ class MultiModelTrainer:
                 'val_mse': val_mse,
                 'r2': float(r2)
             },
-            'hyperparameters': cb_params
+            'hyperparameters': cb_params,
+            'built_with': built_with,
         }
     
     def train_and_compare(
@@ -1371,7 +1429,9 @@ class MultiModelTrainer:
         hyperparameters: Dict,
         provenance: Dict,
         parent_run_id: Optional[str] = None,
-        w3_req: Optional[Dict] = None
+        w3_req: Optional[Dict] = None,
+        final_fit_settings: Optional[Dict] = None,
+        extra_records: Optional[Dict] = None
     ) -> str:
         """
         Save model with sidecar metadata.
@@ -1491,6 +1551,10 @@ class MultiModelTrainer:
                     self._w3_record = _w3_rec  # [W3] the pair this final-model writer recorded (Beta X-W3 R2 Q2)
             except Exception as _w3_err:
                 self.logger.warning(f"[W3] identity record failed, unbound (non-fatal): {_w3_err}")
+        if final_fit_settings:  # [R-22 CatBoost] chosen vs built settings of the final fit
+            sidecar["final_fit_settings"] = final_fit_settings
+        if extra_records:  # [S115] step5_split and optuna_study_reuse records
+            sidecar.update(extra_records)
         
         # Save sidecar
         sidecar_path = output_path / "best_model.meta.json"
@@ -1581,6 +1645,7 @@ class AntiOverfitMetaOptimizer:
         include_feature_groups: List[str] = None,   # [LL-3] None = all groups
         exclude_feature_groups: List[str] = None,   # [LL-3] None = none
         allow_target_columns_as_features: bool = False,  # [LL-3] off = the four default exclusions stay
+        split_seed: Optional[int] = None,  # [S115] None = STEP5_SPLIT_SEED_DEFAULT
     ):
         """
         Initialize anti-overfit meta-optimizer.
@@ -1617,6 +1682,13 @@ class AntiOverfitMetaOptimizer:
         # [LL-3] Step 5 feature-list settings (models/feature_manifest.py)
         self._ll3_settings = (exclude_features, include_feature_groups, exclude_feature_groups)
         self._ll3_allow_targets = bool(allow_target_columns_as_features)
+        # [S115] train/test split seed: a declared setting, recorded in best_model.meta.json (step5_split)
+        self._split_seed_source = "default" if split_seed is None else "cli"
+        self.split_seed = STEP5_SPLIT_SEED_DEFAULT if split_seed is None else split_seed
+        if isinstance(self.split_seed, bool) or not isinstance(self.split_seed, (int, np.integer)) \
+                or not 0 <= int(self.split_seed) < 2 ** 32:
+            raise ValueError(f"split_seed must be an integer in [0, 2**32), got {split_seed!r}")
+        self.split_seed = int(self.split_seed)
         
         # Study persistence
         self.study_name = study_name or f"anti_overfit_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
@@ -1709,7 +1781,20 @@ class AntiOverfitMetaOptimizer:
         n_total = len(self.X)
         n_test = int(n_total * self.test_holdout_pct)
         
-        indices = np.random.permutation(n_total)
+        # [S115] seeded, local generator (never the global numpy seed); same data + same seed = same split
+        indices = np.random.RandomState(self.split_seed).permutation(n_total)
+        self.split_record = {
+            "seed": self.split_seed,
+            "seed_source": getattr(self, "_split_seed_source", "default"),
+            "generator": "numpy.random.RandomState(seed).permutation",
+            "n_total": int(n_total),
+            "n_test": int(n_test),
+            # same formula as the E2E shim's first_permutation.sha256
+            "permutation_sha256": hashlib.sha256(
+                np.ascontiguousarray(np.asarray(indices).astype(np.int64)).tobytes()).hexdigest(),
+        }
+        self.logger.info(f"[S115] split seed {self.split_seed} ({self.split_record['seed_source']}), "
+                         f"permutation sha256 {self.split_record['permutation_sha256'][:16]}")
         
         # Test set (final holdout)
         self.test_indices = indices[:n_test]
@@ -1944,7 +2029,10 @@ class AntiOverfitMetaOptimizer:
         data_h = str(self.data_context.get("fingerprint_hash", "unknown"))[:10]
         # TB #2: Fresh study for normalized NN (avoid contaminating old unnormalized trials)
         _study_suffix = "_catb22" if self.model_type == "neural_net" and NN_SUBPROCESS_ROUTING_ENABLED else ""
-        study_name = f"step5_{self.model_type}_{feature_h}_{data_h}{_study_suffix}"
+        # [s122a R-1] the package marker (STEP5_STUDY_MARKER) is the LAST suffix, on every model type, so a study
+        # named by pre-package code is never reopened: step5_{model}_{feature_h}_{data_h}_r22, NN with subprocess
+        # routing: step5_neural_net_{feature_h}_{data_h}_catb22_r22.
+        study_name = f"step5_{self.model_type}_{feature_h}_{data_h}{_study_suffix}{STEP5_STUDY_MARKER}"
 
         Path("optuna_studies").mkdir(exist_ok=True)
 
@@ -1960,29 +2048,18 @@ class AntiOverfitMetaOptimizer:
             self._s95_gpu_queue = None
 
         # [S95] JournalFileBackend when parallel (avoids SQLite lock flakiness)
-        storage_label = ""
-        if n_jobs > 1:
-            from optuna.storages import JournalStorage
-            from optuna.storages.journal import JournalFileBackend
-            journal_path = f"optuna_studies/{study_name}.log"
-            storage = JournalStorage(JournalFileBackend(journal_path))
-            storage_label = f"journal:{journal_path}"
-        else:
-            storage = f"sqlite:///optuna_studies/{study_name}.db"
-            storage_label = storage
+        storage, storage_label = self._step5_study_storage(study_name, n_jobs)
 
         self.logger.info(f"  Study: {study_name}")
         self.logger.info(f"  Parallel GPU Optuna: n_jobs={n_jobs}")
         self.logger.info(f"  Storage: {storage_label}")
         self.logger.info("=" * 70)
 
-        study = optuna.create_study(
-            study_name=study_name,
-            direction="maximize",
-            sampler=TPESampler(seed=42),
-            storage=storage,
-            load_if_exists=True
-        )
+        # [S115 R1] a study reopened by name is reused only if every stored trial (any state) replays under the
+        # current search space; otherwise a fresh study under a new name (owner 2026-12-07 07:37: refusal and
+        # message, no halt; OWNER_RULING_r22_r1_no_halt_20261207.txt)
+        study, study_name, storage, storage_label = self._s115_open_study(
+            optuna, TPESampler, study_name, storage, storage_label, n_jobs)
 
         self.logger.info(f"\nRunning {n_trials} Optuna trials...")
         # [S96B] Spawn persistent workers if --persistent-workers active (NN only)
@@ -2016,6 +2093,11 @@ class AntiOverfitMetaOptimizer:
 
         # Store best config
         self.best_config = dict(study.best_trial.params)
+        # [R-22] study params are Optuna's raw names (n_layers/layer_i/patience); the trainers read the sampled
+        # config (hidden_layers/early_stopping_patience). Replay the best trial through the same sampler so the
+        # final fit gets every setting the trial trained with; raw keys kept for traceability.
+        self.best_fit_config = {**self.best_config,
+                                **self._sample_hyperparameters(optuna.trial.FixedTrial(self.best_config))}
 
         # Train FINAL model with best params (ONLY save happens here)
         self.logger.info("\nTraining final model with best hyperparameters...")
@@ -2030,16 +2112,18 @@ class AntiOverfitMetaOptimizer:
             # Phase 2.2: Final NN model via subprocess (enriched checkpoint)
             result = self._run_nn_via_subprocess(
                 X_train, y_train, X_val, y_val,
-                hyperparameters=self.best_config
+                hyperparameters=self.best_fit_config
             )
             self.best_model = None  # Disk-first: model is checkpoint on disk
         else:
             result = self.trainer.train_model(
                 self.model_type, X_train, y_train, X_val, y_val,
-                hyperparameters=self.best_config
+                hyperparameters=self.best_fit_config
             )
             self.best_model = result["model"]
             self._ch14_emit_inline_tree_report(result, X_train, y_train, X_val, y_val)  # [CH14-DIAG]
+        if self.model_type in ("neural_net", "catboost", "lightgbm"):
+            self._r22_record_final_fit(result)
         self.best_model_type = self.model_type
         self.best_metrics = self._compute_final_metrics(result["metrics"])
 
@@ -2061,6 +2145,233 @@ class AntiOverfitMetaOptimizer:
 
         return self.best_config, self.best_metrics
 
+
+    @staticmethod
+    def _step5_study_storage(study_name: str, n_jobs: int):
+        """(storage, label) for a Step 5 study: one SQLite file per study, or a journal file when n_jobs > 1."""
+        if n_jobs > 1:
+            from optuna.storages import JournalStorage
+            from optuna.storages.journal import JournalFileBackend
+            journal_path = f"optuna_studies/{study_name}.log"
+            return JournalStorage(JournalFileBackend(journal_path)), f"journal:{journal_path}"
+        storage = f"sqlite:///optuna_studies/{study_name}.db"
+        return storage, storage
+
+    def _s115_replay_problems(self, study) -> List[str]:
+        """[S115 R1] One line per stored trial of `study` whose params cannot be replayed through
+        _sample_hyperparameters(FixedTrial(params)) under the current search space. [s127a Q2(b)] Every stored
+        trial is checked, ANY state: Optuna's own storage check, which runs when a new trial suggests, inspects
+        all stored trial params regardless of state, so a FAIL/PRUNED trial left by a crashed run that carries an
+        incompatible distribution makes the first suggest_* raise ValueError and halt Step 5 (verified by the Q2
+        probe, docs/drafts/r22_v1/Q2_PROBE_STUDY_REUSE_20261207.py). WAITING/RUNNING trials expose no params
+        through study.get_trials (Optuna itself skips them the same way) and add nothing. A value outside a
+        current range (Optuna only warns on it) counts as not replayable. [s122a B-1] A stored distribution
+        Optuna itself would refuse also counts: the distribution the current code asks for each name is
+        compared with the stored one (optuna.distributions.check_distribution_compatibility), because Optuna
+        runs the same check when the trial suggests under the study and a mismatch raises ValueError and
+        halts Step 5 (changed categorical choices, changed log setting, changed kind)."""
+        problems = []
+        for t in study.get_trials(deepcopy=False, states=None):
+            if not t.params:
+                # [s129a THEORETICAL 2] an empty persisted distribution (a WAITING/RUNNING trial that has not
+                # suggested yet) has nothing to compare and adds nothing. A QUEUED request (study.enqueue_trial)
+                # also has empty params, but its values sit in system_attrs["fixed_params"] and Optuna will
+                # suggest them under the current space; a value the current space rejects raises ValueError on
+                # that trial. So a queued request is replayed too (names it does not give take an in-range value).
+                fixed = (t.system_attrs or {}).get("fixed_params")
+                if not fixed:
+                    continue
+                try:
+                    qt = _S115QueuedReplay(dict(fixed))
+                    with warnings.catch_warnings(record=True) as caught:
+                        warnings.simplefilter("always")
+                        self._sample_hyperparameters(qt)
+                    out_of_range = [str(w.message) for w in caught if "out of the range" in str(w.message)]
+                    if out_of_range:
+                        problems.append(f"trial {t.number} (queued request): {out_of_range[0]}")
+                except Exception as e:
+                    problems.append(f"trial {t.number} (queued request): {type(e).__name__}: {e}")
+                continue
+            try:
+                ft = optuna.trial.FixedTrial(dict(t.params))
+                with warnings.catch_warnings(record=True) as caught:
+                    warnings.simplefilter("always")
+                    self._sample_hyperparameters(ft)
+                out_of_range = [str(w.message) for w in caught if "out of the range" in str(w.message)]
+                if out_of_range:
+                    problems.append(f"trial {t.number}: {out_of_range[0]}")
+                    continue
+                # [s122a B-1] distributions the current code just asked for, vs the study's stored ones
+                for name, current in ft.distributions.items():
+                    stored = t.distributions.get(name)
+                    if stored is None:
+                        continue
+                    try:
+                        optuna.distributions.check_distribution_compatibility(stored, current)
+                    except Exception as e:
+                        problems.append(f"trial {t.number}: {name}: {type(e).__name__}: {e}")
+                        break
+            except Exception as e:
+                problems.append(f"trial {t.number}: {type(e).__name__}: {e}")
+        return problems
+
+    S115_FIT_IDENTITY_ATTR = "s115_fit_identity"
+
+    def _s115_fit_identity(self) -> Dict:
+        """[s129a Q2(a)] What a trial's CV score was measured on: the split (seed, permutation sha256, test-row
+        count) and the training input (the --survivors file's sha256 from data_context.training_input, None
+        when --record-training-input off, and the sha256 of the train+val rows the CV folds are cut from).
+        Every Step 5 trial carries it (user attr S115_FIT_IDENTITY_ATTR, set first thing in _optuna_objective);
+        a stored trial is reused only when its identity equals this run's.
+        [s136a Beta R2 Q2] also the CV setting the score was measured under: cv_folds, the fold count the
+        objective actually splits into (_s115_effective_folds, after the S124 clamp), and nn_dropout_override,
+        the dropout every NN trial worker was forced to (_s115_effective_dropout: the clamped --dropout, None
+        when no override reaches the trials)."""
+        sr = getattr(self, "split_record", None) or {}
+        ti = (getattr(self, "data_context", None) or {}).get("training_input") or {}
+        tv = None
+        if getattr(self, "X_train_val", None) is not None and getattr(self, "y_train_val", None) is not None:
+            h = hashlib.sha256()
+            for arr in (self.X_train_val, self.y_train_val):
+                a = np.ascontiguousarray(np.asarray(arr))
+                h.update(f"{a.dtype.str}{a.shape}".encode())
+                h.update(a.tobytes())
+            tv = h.hexdigest()
+        return {"split_seed": sr.get("seed"), "permutation_sha256": sr.get("permutation_sha256"),
+                "n_test": sr.get("n_test"), "training_input_sha256": ti.get("file_sha256"),
+                "train_val_sha256": tv, "cv_folds": self._s115_effective_folds(),
+                "nn_dropout_override": self._s115_effective_dropout()}
+
+    def _s115_effective_folds(self):
+        """[s136a] The KFold n_splits _optuna_objective uses: --k-folds clamped to [2, n train+val rows] (S124).
+        None before the train+val rows exist."""
+        if getattr(self, "X_train_val", None) is None:
+            return None
+        return max(2, min(self.k_folds, len(self.X_train_val)))
+
+    def _s115_effective_dropout(self):
+        """[s136a] The dropout the Step 5 NN trial workers are forced to: --dropout reaches every trial only on
+        the NN subprocess route (_run_nn_optuna_trial passes str(float(x)); an unparseable value is dropped), and
+        train_single_trial.py clamps it to [0.0, 0.9]. None when no override reaches the trials (tree models,
+        no --dropout), so a --dropout change on a tree model does not refuse the study."""
+        if self.model_type != "neural_net" or not NN_SUBPROCESS_ROUTING_ENABLED:
+            return None
+        d = getattr(self, "_cli_dropout", None)
+        if d is None:
+            return None
+        try:
+            d = float(d)
+        except (TypeError, ValueError):
+            return None
+        return max(0.0, min(0.9, d))
+
+    def _s115_identity_problems(self, study, identity) -> List[str]:
+        """[s129a Q2(a)] One line per stored trial with params whose recorded fit identity is missing or differs
+        from `identity`: its CV score was measured on other rows, so Optuna's best trial across the study would
+        compare scores from different splits or inputs (Beta X-R22-FINALFIT R1 Q2). Queued/empty trials have
+        no score yet and are skipped."""
+        problems = []
+        for t in study.get_trials(deepcopy=False, states=None):
+            if not t.params:
+                continue
+            stored = (t.user_attrs or {}).get(self.S115_FIT_IDENTITY_ATTR)
+            if not isinstance(stored, dict):
+                problems.append(f"trial {t.number}: no fit identity recorded (trial made before s129a)")
+                continue
+            diff = sorted(k for k in set(identity) | set(stored) if stored.get(k) != identity.get(k))
+            if diff:
+                problems.append(f"trial {t.number}: fitted on a different split or input: " + ", ".join(
+                    f"{k} {stored.get(k)!r} -> {identity.get(k)!r}" for k in diff))
+        return problems
+
+    def _s115_open_study(self, optuna_mod, sampler_cls, study_name, storage, storage_label, n_jobs):
+        """[S115 R1] Open the Step 5 study. Fresh: as before, record {reused: None}. Reopened and every stored
+        trial (any state) replays: reuse it, record reused True. Reopened and any does not: leave it untouched,
+        log a WARNING, create a fresh study, record reused False with the reason. Never halts. [s127a Q2(a)] the
+        fresh name carries microseconds and the pid, and a DuplicatedStudyError rolls a new name (attempt
+        suffix), so two refusals of the same study in the same second cannot collide and halt.
+        [s129a Q2(a)] a stored trial must also carry this run's fit identity (split + training input,
+        _s115_fit_identity); a seed or input change goes to the fresh-study path.
+        [s129a Q2(b)] an existing study is LOADED (optuna.load_study, read-only) and validated before anything
+        is written: create_study(load_if_exists=True) appends a CREATE_STUDY record to a journal file before it
+        detects the duplicate name, so a refused journal study changed on disk.
+        [s129a THEORETICAL 1] if the name lookup fails, the study is still looked for by loading it, and a
+        study found that way is validated like any reopened one (never handed to optimize unchecked)."""
+        def _create(name, st):
+            return optuna_mod.create_study(study_name=name, direction="maximize", sampler=sampler_cls(seed=42),
+                                           storage=st, load_if_exists=False)
+
+        def _load(name, st):
+            return optuna_mod.load_study(study_name=name, storage=st, sampler=sampler_cls(seed=42))
+
+        identity = self._s115_fit_identity()
+        self._s115_identity = identity
+        study = None
+        try:
+            existed = study_name in optuna_mod.study.get_all_study_names(storage=storage)
+        except Exception as e:
+            self.logger.warning(f"[S115] study-name lookup failed ({type(e).__name__}: {e}); "
+                                f"looking for {study_name!r} by loading it")
+            try:
+                study = _load(study_name, storage)
+                existed = True
+            except KeyError:
+                existed = False
+        if not existed:
+            study = _create(study_name, storage)
+            self.study_reuse_record = {"reopened_study": None, "reused": None}
+            return study, study_name, storage, storage_label
+        if study is None:
+            study = _load(study_name, storage)
+        problems = self._s115_replay_problems(study)
+        id_problems = self._s115_identity_problems(study, identity)
+        # trials with params, plus queued requests (their values are checked too)
+        n_checked = len([t for t in study.get_trials(deepcopy=False)
+                         if t.params or (t.system_attrs or {}).get("fixed_params")])
+        if not problems and not id_problems:
+            self.logger.info(f"[S115] reopened study {study_name}: all {n_checked} stored trials with params "
+                             f"replay under the current search space and were fitted on this run's split and "
+                             f"input; reused")
+            self.study_reuse_record = {"reopened_study": study_name, "reused": True,
+                                       "trials_checked": n_checked, "fit_identity": dict(identity)}
+            return study, study_name, storage, storage_label
+        from datetime import timezone as _tz
+        def _fresh_name(_attempt=0):
+            now = datetime.now(_tz.utc)
+            stamp = now.strftime('%Y%m%dT%H%M%S') + f"{now.microsecond:06d}"
+            return f"{study_name}_{stamp}_p{os.getpid()}{('_a%d' % _attempt) if _attempt else ''}Z"
+        reasons = []
+        if problems:
+            reasons.append(f"{len(problems)} of {n_checked} stored trials cannot be replayed under the current "
+                           f"search space; first: {problems[0]}")
+        if id_problems:
+            reasons.append(f"{len(id_problems)} of {n_checked} stored trials were fitted on a different split "
+                           f"or training input; first: {id_problems[0]}")
+        reason = "; ".join(reasons)
+        self.logger.warning("=" * 70)
+        self.logger.warning(f"[S115] WARNING: reopened Optuna study {study_name!r} NOT reused: {reason}")
+        new_storage, new_label = None, None
+        for attempt in range(10):
+            new_name = _fresh_name(attempt)
+            new_storage, new_label = self._step5_study_storage(new_name, n_jobs)
+            try:
+                study = _create(new_name, new_storage)
+                break
+            except optuna_mod.exceptions.DuplicatedStudyError:
+                self.logger.warning(f"[S115] fresh-study name {new_name!r} already taken; rolling a new one")
+        else:
+            # [s127a Q2(a)] unreachable in practice: each attempt's name carries the attempt index, so a
+            # DuplicatedStudyError cannot repeat; a broken storage would raise something else above.
+            raise RuntimeError(f"[S115] could not create a fresh study after {study_name!r} was refused")
+        self.logger.warning(f"[S115] the old study is left as it is; this run uses a fresh study {new_name!r}")
+        self.logger.warning("=" * 70)
+        self.study_reuse_record = {"reopened_study": study_name, "reused": False, "reason": reason,
+                                   "unreplayable_trials": problems[:20],
+                                   "identity_mismatched_trials": id_problems[:20],
+                                   "fit_identity": dict(identity), "new_study": new_name}
+        self.logger.info(f"  Study: {new_name}")
+        self.logger.info(f"  Storage: {new_label}")
+        return study, new_name, new_storage, new_label
 
     def _run_nn_optuna_trial(self, X_train, y_train, X_val, y_val,
                              config, trial_number, fold_idx, gpu_id=None):
@@ -2218,6 +2529,10 @@ class AntiOverfitMetaOptimizer:
         import numpy as np
         from sklearn.model_selection import KFold
 
+        # [s129a Q2(a)] stamp what this trial's CV score is measured on BEFORE it suggests anything, so every
+        # stored trial with params carries it (a later run reuses the study only on an equal identity)
+        if getattr(self, '_s115_identity', None) is not None:
+            trial.set_user_attr(self.S115_FIT_IDENTITY_ATTR, dict(self._s115_identity))
         config = self._sample_hyperparameters(trial)
         self.logger.info(f"\nTRIAL {trial.number}")
 
@@ -2231,7 +2546,7 @@ class AntiOverfitMetaOptimizer:
         try:
             # [S124] Guard: clamp n_splits so n_splits <= n_samples (sklearn invariant)
             _n_samples = len(self.X_train_val)
-            _effective_folds = max(2, min(self.k_folds, _n_samples))
+            _effective_folds = self._s115_effective_folds()   # [s136a] max(2, min(k_folds, n_samples))
             if _effective_folds < self.k_folds:
                 self.logger.warning(
                     f"[S124] n_samples={_n_samples} < k_folds={self.k_folds} — "
@@ -2855,6 +3170,7 @@ class AntiOverfitMetaOptimizer:
             leaky_flag = None
             checkpoint_validated = False
             scaler_shape = None
+            built_with = None  # [R-22] the settings the worker built and trained the checkpoint with
             try:
                 import json as _json
                 for line in (proc.stdout or "").strip().split("\n"):
@@ -2868,6 +3184,7 @@ class AntiOverfitMetaOptimizer:
                         leaky_flag = metrics_json.get("use_leaky_relu")
                         checkpoint_validated = metrics_json.get("checkpoint_validated", False)
                         scaler_shape = metrics_json.get("scaler_shape")
+                        built_with = metrics_json.get("effective_params")
                         self.logger.info(f"[CAT-B 2.1] Metrics from subprocess: R²={r2:.6f}, val_mse={val_mse:.8f}")
                         break
             except Exception as _e:
@@ -2929,6 +3246,8 @@ class AntiOverfitMetaOptimizer:
                     'dropout': hp.get('dropout', 0.3),
                 },
                 'checkpoint_path': checkpoint_path,
+                # [R-22] present only when the worker reported what it built with
+                **({'built_with': built_with} if built_with is not None else {}),
             }
             
         except Exception as e:
@@ -2936,6 +3255,84 @@ class AntiOverfitMetaOptimizer:
             self.logger.error(f"[CAT-B 2.1] NN subprocess error: {e}")
             self.logger.error(f"[CAT-B 2.1] NPZ retained at: {npz_path}")
             raise
+
+    _R22_NN_KEYS = ("hidden_layers", "dropout", "learning_rate", "batch_size", "epochs",
+                    "early_stopping_patience", "optimizer", "weight_decay")
+    _R22_CB_KEYS = ("iterations", "depth", "learning_rate")
+    _R22_LGB_KEYS = ("n_estimators", "max_depth", "learning_rate", "subsample", "colsample_bytree")
+
+    @staticmethod
+    def _r22_same(a, b) -> bool:
+        """Equal, with floats compared to 1e-6 relative (CatBoost stores learning_rate as float32)."""
+        if isinstance(a, float) and isinstance(b, (int, float)) and not isinstance(b, bool):
+            import math
+            return math.isclose(a, float(b), rel_tol=1e-6)
+        return a == b
+
+    def _r22_record_final_fit(self, result) -> None:
+        """[R-22] Record the settings the best trial chose next to the ones the final model was built with
+        (NN, CatBoost and LightGBM), so a mismatch is visible in best_model.meta.json. Record only: a mismatch is logged,
+        not fatal."""
+        chosen = self._sample_hyperparameters(optuna.trial.FixedTrial(self.best_config))
+        # [S115 R2] --dropout is passed to every NN trial worker (_run_nn_optuna_trial) and to the final fit
+        # (_run_nn_via_subprocess), and the worker gives it precedence over params: the setting in force for the
+        # best trial is the override, not the sampled value. The chosen side shows the override; the sampled
+        # value is kept under overrides. A final fit built with anything else is still a mismatch.
+        overrides = {}
+        if self.model_type == "neural_net" and NN_SUBPROCESS_ROUTING_ENABLED \
+                and getattr(self, '_cli_dropout', None) is not None:
+            try:
+                _d = float(self._cli_dropout)
+            except (TypeError, ValueError):
+                _d = None
+            if _d is not None:
+                # [s129a Q1] the worker clamps the override to [0.0, 0.9] (train_single_trial.py, "Clamp to
+                # [0.0, 0.9]") in every trial and in the final fit, so the setting in force is the CLAMPED value.
+                # The chosen side records that; the raw request and the sampled value are kept as provenance.
+                _eff = max(0.0, min(0.9, _d))
+                overrides["dropout"] = {"source": "cli --dropout", "requested": _d,
+                                        "trial_sampled": chosen.get("dropout"), "in_force": _eff,
+                                        "clamped": _eff != _d}
+                chosen["dropout"] = _eff
+        built = (result or {}).get("built_with")
+        keys = {"catboost": self._R22_CB_KEYS, "lightgbm": self._R22_LGB_KEYS}.get(self.model_type, self._R22_NN_KEYS)
+        if built is None:
+            mismatched = None
+        else:
+            same = self._r22_same if self.model_type in ("catboost", "lightgbm") else (lambda a, b: a == b)
+            mismatched = sorted(k for k in keys if k in chosen and not same(built.get(k), chosen[k]))
+            # [R-22 LightGBM] a chosen subsample below 1 is in effect only with subsample_freq >= 1
+            if self.model_type == "lightgbm" and float(chosen.get("subsample", 1.0)) < 1.0 \
+                    and not (built.get("subsample_freq") or 0) >= 1:
+                mismatched = sorted(mismatched + ["subsample_freq"])
+        self.final_fit_settings = {
+            "source": "optuna_best_trial",
+            "optuna_params": dict(self.best_config),
+            "chosen": chosen,
+            **({"overrides": overrides} if overrides else {}),
+            "built_with": built,
+            "mismatched_keys": mismatched,
+            "match": (mismatched == []) if mismatched is not None else None,
+        }
+        if mismatched:
+            self.logger.warning(f"[R-22] final {self.model_type} fit differs from the best trial on {mismatched}: "
+                                f"chosen {[chosen.get(k) for k in mismatched]} built {[built.get(k) for k in mismatched]}")
+        elif mismatched is None:
+            self.logger.warning(f"[R-22] final {self.model_type} fit reported no built_with settings; match unknown")
+        else:
+            self.logger.info(f"[R-22] final {self.model_type} fit uses the best trial's settings: {chosen}")
+
+    def _s115_sidecar_records(self) -> Dict:
+        """[S115] Sidecar blocks: step5_split (the train/test split's seed and permutation sha256) and
+        optuna_study_reuse (Optuna runs only: whether a reopened study was reused). Absent attributes = absent keys.
+        [s122a R-1] step5_study_marker: the fixed package marker on every Step 5 study name."""
+        out = {}
+        if getattr(self, 'split_record', None):
+            out["step5_split"] = dict(self.split_record)
+        if getattr(self, 'study_reuse_record', None) is not None:
+            out["optuna_study_reuse"] = dict(self.study_reuse_record)
+        out["step5_study_marker"] = STEP5_STUDY_MARKER
+        return out
 
     def _ch14_full(self) -> bool:
         """[CH14-DIAG wave 1] diagnostics on AND --diagnostics-level full."""
@@ -3116,7 +3513,10 @@ class AntiOverfitMetaOptimizer:
             provenance=provenance,
             parent_run_id=self.parent_run_id,
             **({'w3_req': self._w3_req} if getattr(self, '_w3_req', None)
-               and getattr(self, '_w3_tree_report_ok', False) else {})
+               and getattr(self, '_w3_tree_report_ok', False) else {}),
+            **({'final_fit_settings': self.final_fit_settings}
+               if getattr(self, 'final_fit_settings', None) else {}),
+            extra_records=self._s115_sidecar_records()
         )
         
         self.logger.info("\n" + "=" * 70)
@@ -3208,6 +3608,10 @@ class AntiOverfitMetaOptimizer:
             except Exception as _w3_err:
                 self.logger.warning(f"[W3] sidecar identity block failed (non-fatal): {_w3_err}")
 
+        if getattr(self, 'final_fit_settings', None):  # [R-22] chosen vs built settings (NN, CatBoost, LightGBM)
+            sidecar["final_fit_settings"] = self.final_fit_settings
+        sidecar.update(self._s115_sidecar_records())  # [S115] split seed and study-reuse records
+
         # Canonical invariant check
         if sidecar["signal_quality"].get("prediction_allowed", True):
             assert sidecar["checkpoint_path"] is not None, \
@@ -3295,6 +3699,8 @@ class AntiOverfitMetaOptimizer:
             }
         }
         
+        sidecar.update(self._s115_sidecar_records())  # [S115] split seed record
+
         sidecar_path = output_path / "best_model.meta.json"
         with open(sidecar_path, 'w') as f:
             json.dump(sidecar, f, indent=2)
@@ -3435,6 +3841,9 @@ def main():
                        help='Number of CV folds')
     parser.add_argument('--test-holdout', type=float, default=0.2,
                        help='Test holdout percentage')
+    parser.add_argument('--split-seed', type=int, default=None,
+                       help='[S115] seed of the train+val/test split (local numpy RandomState; '
+                            'default %d). Recorded in best_model.meta.json step5_split' % STEP5_SPLIT_SEED_DEFAULT)
     parser.add_argument('--study-name', type=str,
                        help='Optuna study name')
     parser.add_argument('--storage', type=str, default='sqlite:///optuna_studies.db',
@@ -3640,6 +4049,8 @@ def main():
     
             'dropout': getattr(args, 'dropout', None),
 
+            'split_seed': getattr(args, 'split_seed', None),  # [S115] to every child when given
+
             'binding_run_id': _td.w3_safe_id(getattr(args, 'binding_run_id', None)),  # [W3] None = off
 
             'binding_run_started_at': getattr(args, 'binding_run_started_at', None),
@@ -3704,6 +4115,7 @@ def main():
             include_feature_groups=_ll3_csv(args.include_feature_groups),  # [LL-3]
             exclude_feature_groups=_ll3_csv(args.exclude_feature_groups),  # [LL-3]
             allow_target_columns_as_features=args.allow_target_columns_as_features,  # [LL-3]
+            split_seed=args.split_seed,  # [S115] None = STEP5_SPLIT_SEED_DEFAULT
         )
     except Exception as e:
         # [LL-3] a refused feature-list request exits 2 with its message, before any fitting

@@ -259,6 +259,13 @@ N_JOBS = 2
 NO_GPU_ENV = {'CUDA_VISIBLE_DEVICES': '', 'HIP_VISIBLE_DEVICES': '', 'ROCR_VISIBLE_DEVICES': ''}
 STEP5_EXCLUDED = ['score', 'confidence', 'holdout_hits', 'holdout_quality']
 NEW_RECORD_KEYS = ('scale_guard', 'scaler_record', 'train_input_sha256', 'val_input_sha256')
+# [S115 B1] keys the current trainer returns on every call, flag or no flag (R-22: train_single_trial.py
+# 'effective_params', what the NN was built with). Set aside from the current side before the pinned comparison.
+ALWAYS_NEW_RESULT_KEYS = ('effective_params',)
+
+
+def _minus_always_new(r):
+    return {k: v for k, v in r.items() if k not in ALWAYS_NEW_RESULT_KEYS} if isinstance(r, dict) else r
 NEW_CKPT_KEYS = ('scale_guard', 'scaler_record')
 TINYSTD_CONSTANTS = [2368592.75, 2368592.7, 0.1, 0.7310585786300049, 3.3333333333333335, 0.017]
 TINYSTD_CONST_COLS = list(range(4, 4 + len(TINYSTD_CONSTANTS)))
@@ -1456,7 +1463,7 @@ def gate_tst_default(root, out):
         X_tr, y_tr, X_va, y_va = first_fold(X, y)
         n0 = len(TST_CALLS)
         ra = _tst_call(pin, X_tr, y_tr, X_va, y_va, Path(out) / f'pin_{kind}.pth')
-        rb = _tst_call(tst, X_tr, y_tr, X_va, y_va, Path(out) / f'cur_{kind}.pth')
+        rb = _minus_always_new(_tst_call(tst, X_tr, y_tr, X_va, y_va, Path(out) / f'cur_{kind}.pth'))
         check(TST_CALLS[n0:] == [[], []], 'TST-OMITTED', f"extra keywords passed: {TST_CALLS[n0:]}")
         ca = torch.load(Path(out) / f'pin_{kind}.pth', map_location='cpu', weights_only=False)
         cb = torch.load(Path(out) / f'cur_{kind}.pth', map_location='cpu', weights_only=False)
@@ -1489,7 +1496,7 @@ def gate_tst_default(root, out):
         check(not any(str(a).startswith(('--scale-guard', '--near-constant')) for a in args), 'TST-OMITTED',
               f"{key}: a guard flag was passed")
     for mode in ('plain', 'w3'):
-        ra, rb = runs[('pin', mode)][1], runs[('cur', mode)][1]
+        ra, rb = runs[('pin', mode)][1], _minus_always_new(runs[('cur', mode)][1])
         check(set(ra) == set(rb) and not set(NEW_RECORD_KEYS) & set(rb), 'TST-CLI-JSON',
               f"{mode}: result JSON keys differ: +{sorted(set(rb) - set(ra))} -{sorted(set(ra) - set(rb))}")
         check(stable(ra) == stable(rb), 'TST-CLI-JSON', f"{mode}: result JSON differs: "

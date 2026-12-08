@@ -14,6 +14,32 @@ observation/declaration additions and nothing else:
    The first permutation's sha256 is recorded so equality across families is
    checked, not assumed.  (TODO-E2E-21: seed the split in the module as a
    declared, recorded parameter; until then this shim carries it.)
+   [S115, 2026-12-07] A module that declares its own --split-seed draws the
+   split from a local numpy.random.RandomState(seed), which the global seed
+   does not reach. The shim then passes its --split-seed to the module
+   (refusing a different value already in the module arguments), and records
+   the first RandomState.permutation as the first permutation.
+   RandomState(N).permutation equals np.random.seed(N); np.random.permutation,
+   so the split and its sha256 are the same as before for the same seed. A
+   module without the option is run exactly as before.
+   [s122a R-3] The option is detected in either quote style (the old match
+   only saw the single-quoted literal and silently missed a double-quoted
+   declaration). When a module is detected as seedable, the shim also checks
+   that the seed demonstrably reached the module: the first recorded
+   permutation must equal RandomState(shim-seed).permutation(n). If it does
+   not (or no permutation is recorded at all), the shim fails loudly
+   (exit 1, "the seed did not reach" on stderr, split_seed_reached_module
+   false) instead of silently running the module on a different split.
+   [s129a Q5, Beta X-R22-FINALFIT R1] The check reads the module's own
+   record: the sidecar's step5_split (best_model.meta.json under the run's
+   --output-dir) must carry seed == the shim's seed and permutation_sha256 ==
+   sha256(RandomState(seed).permutation(n_total)). A single fit is checked
+   on its sidecar (and on the in-process recorded permutation). Under
+   --compare-models the parent fits nothing itself: each child is a fresh
+   Python process the in-process hook cannot see, so each SUCCESSFUL child's
+   sidecar is read the moment the child exits (before the parent archives
+   it) and checked the same way. Every check is listed in the summary's
+   split_seed_checks.
 
 2. subprocess.run in the parent is wrapped to RECORD each child call (argv,
    cwd, resolved script path, return code, seconds, stdout and stderr) to
@@ -131,6 +157,72 @@ def _file_id(p):
     return {"path": ap_, "sha256": _sha_file(ap_) if os.path.isfile(ap_) else None}
 
 
+def _perm_sha256(arr):
+    """Same bytes formula as first_permutation.sha256 / the module's step5_split.permutation_sha256."""
+    return hashlib.sha256(np.ascontiguousarray(np.asarray(arr).astype(np.int64)).tobytes()).hexdigest()
+
+
+_ORIG_RANDOM_STATE = np.random.RandomState   # [s129a Q5] the unhooked class: a check never records a permutation
+
+
+_STEP5_PARSER = []   # [s136b R2-Q5] the module's own argparse parser, captured when its main() parses sys.argv
+
+
+def _capture_module_parser():
+    """[s136b R2-Q5] Hook ArgumentParser.parse_known_args (parse_args goes through it) and keep the first
+    parser that declares --output-dir and parses the process argv (args=None): the module's main() parser.
+    Installed after the shim parsed its own arguments, so the shim's parser is never captured."""
+    _orig = argparse.ArgumentParser.parse_known_args
+
+    def _pka(self, args=None, namespace=None):
+        if args is None and not _STEP5_PARSER and "--output-dir" in self._option_string_actions:
+            _STEP5_PARSER.append(self)
+        return _orig(self, args, namespace)
+    argparse.ArgumentParser.parse_known_args = _pka
+
+
+def _module_output_dir(module_args):
+    """[s136b R2-Q5] --output-dir exactly as the module reads it: its own parser over the module argv
+    (after the script path), so every spelling argparse accepts (--output-dir X, --output-dir=X, an
+    unambiguous prefix such as --output-d X, last occurrence wins, the parser's default) resolves the same.
+    Returns (out_dir, error); never falls back to a guessed default."""
+    if not _STEP5_PARSER:
+        return None, "the module's argument parser was not captured; output folder unknown"
+    try:
+        ns, _ = _STEP5_PARSER[0].parse_known_args(list(module_args))
+    except SystemExit as e:
+        return None, f"the module's parser rejected the argv (exit {e.code}); output folder unknown"
+    return ns.output_dir, None
+
+
+def _sidecar_split_check(cwd, module_args, seed, who):
+    """[s129a Q5] One split check of a Step 5 run's own record: the sidecar under the run's --output-dir
+    (cwd-relative, the module's default models/reinforcement) must carry step5_split.seed == seed and
+    step5_split.permutation_sha256 == sha256(RandomState(seed).permutation(n_total)).
+    [s136b R2-Q5] module_args = the module argv after the script path; the folder is resolved by the
+    module's own parser (_module_output_dir), not by matching the literal option name."""
+    out_dir, err = _module_output_dir(module_args)
+    if err:
+        return {"who": who, "sidecar": None, "ok": False, "error": err}
+    path = os.path.join(cwd, out_dir, "best_model.meta.json")
+    rec = {"who": who, "sidecar": os.path.abspath(path), "ok": False}
+    try:
+        with open(path) as f:
+            sp = json.load(f).get("step5_split") or {}
+    except (OSError, ValueError) as e:
+        rec["error"] = f"{type(e).__name__}: {e}"
+        return rec
+    rec.update(seed=sp.get("seed"), n_total=sp.get("n_total"), permutation_sha256=sp.get("permutation_sha256"))
+    try:
+        exp = _perm_sha256(_ORIG_RANDOM_STATE(seed).permutation(int(sp["n_total"])))
+    except (KeyError, TypeError, ValueError) as e:
+        rec["error"] = f"no usable step5_split: {type(e).__name__}: {e}"
+        return rec
+    rec["expected_sha256"] = exp
+    rec["ok"] = sp.get("seed") == seed and sp.get("permutation_sha256") == exp
+    return rec
+
+
 def readback(rest, calls, env_cuda_at_start):
     """[item 7 U1] What this Step 5 ran on, read after the module returned (device), and the
     Step 2 arguments the module parsed (argparse takes the last occurrence)."""
@@ -214,27 +306,63 @@ def main():
         print(f"[E2E-SHIM] target {a.target_field}: derived survivors {dst} "
               f"(sha256 {target['derived_sha256']}, {target['rows']} rows)", flush=True)
 
+    # [S115] a module with its own --split-seed gets the shim's seed (docstring, point 1).
+    # [s122a R-3] detected in either quote style, not only the single-quoted literal (a double-quoted
+    # declaration was silently missed: the module then used its own default seed and the shim recorded no
+    # first permutation). Whether the seed actually reached the module is checked after the run.
+    _src = open(script, "rb").read()
+    module_takes_seed = b"'--split-seed'" in _src or b'"--split-seed"' in _src
+    split_seed_passed = False
+    if module_takes_seed:
+        given = _opt(rest, "--split-seed")
+        if given is None:
+            rest = rest + ["--split-seed", str(a.split_seed)]
+        else:
+            try:
+                same = int(given) == a.split_seed
+            except ValueError:
+                same = False
+            if not same:
+                raise SystemExit(f"[E2E-SHIM] refuse: module argument --split-seed {given!r} differs from "
+                                 f"the shim's --split-seed {a.split_seed}")
+        split_seed_passed = True
+
     calls = []
     first_perm = {}
+    split_checks = []          # [s129a Q5] one per sidecar checked (single fit, or each successful compare child)
+    _script_real = os.path.realpath(script)
 
     # --- 1. seed and record the first permutation -------------------------
     np.random.seed(a.split_seed)
     _orig_perm = np.random.permutation
 
-    def _perm(x):
-        out = _orig_perm(x)
+    def _record_perm(out):
         if not first_perm:
             arr = np.asarray(out)
             first_perm.update({
                 "n": int(arr.size),
-                "sha256": hashlib.sha256(np.ascontiguousarray(arr.astype(np.int64)).tobytes()).hexdigest(),
+                "sha256": _perm_sha256(arr),
                 "head": [int(v) for v in arr[:5]],
             })
         else:
             first_perm.setdefault("later_calls", 0)
             first_perm["later_calls"] += 1
+
+    def _perm(x):
+        out = _orig_perm(x)
+        _record_perm(out)
         return out
     np.random.permutation = _perm
+
+    if module_takes_seed:  # [S115] the module's local generator: record its permutation the same way
+        _OrigRandomState = np.random.RandomState
+
+        class _RecordingRandomState(_OrigRandomState):
+            def permutation(self, x):
+                out = super().permutation(x)
+                _record_perm(out)
+                return out
+        np.random.RandomState = _RecordingRandomState
 
     # --- 2. record child processes -----------------------------------------
     _orig_run = subprocess.run
@@ -263,6 +391,10 @@ def main():
                 with open(p, "w") as f:
                     f.write(v)
                 rec[name + "_file"] = os.path.basename(p)
+        # [s129a Q5] a compare child (this module re-invoked) that succeeded: check its sidecar NOW, before the
+        # parent archives it and the next child overwrites it
+        if module_takes_seed and split_seed_passed and resolved == _script_real and proc.returncode == 0:
+            split_checks.append(_sidecar_split_check(cwd, argv[2:], a.split_seed, f"compare child {i}"))
         calls.append(rec)
         with open(os.path.join(cap, "calls.jsonl"), "a") as f:
             f.write(json.dumps(rec) + "\n")
@@ -270,6 +402,7 @@ def main():
     subprocess.run = _run
 
     # --- run the module unchanged ------------------------------------------
+    _capture_module_parser()   # [s136b R2-Q5] reuse the module's own parser to find its output folder
     sys.argv = [script] + rest
     rc = 0
     t0 = time.time()
@@ -282,11 +415,44 @@ def main():
         import traceback
         traceback.print_exc()
     finally:
+        # [s122a R-3] fail loudly when a seedable module's split did not use the shim's seed: the first
+        # recorded permutation (a seedable module's split, drawn from a local RandomState) must equal
+        # RandomState(shim seed).permutation(n). Anything else means the module ran on a different split.
+        seed_reached = None
+        compare_children = [c for c in calls if c["script_resolved"] == _script_real]
+        if rc == 0 and module_takes_seed and split_seed_passed:
+            if compare_children:
+                # [s129a Q5] --compare-models: the parent draws no split; each successful child's sidecar is
+                # its record (checked as the child exited). At least one child must have succeeded.
+                seed_reached = bool(split_checks) and all(c["ok"] for c in split_checks)
+                if not seed_reached:
+                    print(f"[E2E-SHIM] FAIL: compare mode: {len(split_checks)} successful child sidecar(s) "
+                          f"checked, failing {[c['who'] for c in split_checks if not c['ok']]}; the seed did not "
+                          f"reach every child's split", file=sys.stderr, flush=True)
+            elif not first_perm:
+                seed_reached = False
+                print("[E2E-SHIM] FAIL: module declares --split-seed but no permutation was recorded; "
+                      "the seed did not reach a recorded split", file=sys.stderr, flush=True)
+            else:
+                _exp = _perm_sha256(_OrigRandomState(a.split_seed).permutation(int(first_perm["n"])))
+                # [s129a Q5] the single fit's own record must say the same
+                split_checks.append(_sidecar_split_check(os.getcwd(), rest, a.split_seed, "single fit"))
+                seed_reached = first_perm["sha256"] == _exp and split_checks[-1]["ok"]
+                if not seed_reached:
+                    print(f"[E2E-SHIM] FAIL: module declares --split-seed but its first permutation "
+                          f"(n={first_perm['n']}) sha256 {first_perm['sha256'][:16]} vs "
+                          f"RandomState({a.split_seed}) sha256 {_exp[:16]}, sidecar check {split_checks[-1]}; "
+                          f"the seed did not reach the split", file=sys.stderr, flush=True)
+            if not seed_reached:
+                rc = 1
         summary = {
             "kind": "e2e_step5_shim", "label": "NON-CERTIFYING DIAGNOSTIC",
             "script": script,
-            "script_sha256": hashlib.sha256(open(script, "rb").read()).hexdigest(),
+            "script_sha256": hashlib.sha256(_src).hexdigest(),
             "argv": rest, "cwd": os.getcwd(), "split_seed": a.split_seed, "target": target,
+            "split_seed_passed_to_module": split_seed_passed,
+            "split_seed_reached_module": seed_reached,
+            "split_seed_checks": split_checks,
             "first_permutation": first_perm, "exit_code": rc,
             "wall_seconds": round(time.time() - t0, 3),
             "child_calls": len(calls),

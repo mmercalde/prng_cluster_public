@@ -893,6 +893,13 @@ def train_neural_net(X_train, y_train, X_val, y_val, params: dict, save_path: st
         'r2': r2,
         'best_iteration': best_epoch,
         'architecture': hidden_layers,
+        # [R-22] every setting this fit was built and trained with, for the parent's chosen-vs-built record
+        'effective_params': {
+            'hidden_layers': list(hidden_layers), 'dropout': dropout, 'learning_rate': lr,
+            'batch_size': batch_size, 'full_batch': bool(_use_full_batch), 'epochs': epochs,
+            'early_stopping_patience': patience, 'optimizer': optimizer_name,
+            'weight_decay': params.get('weight_decay', 1e-5),
+        },
         'checkpoint_path': checkpoint_path,
         # Category B metadata
         'normalize_features': normalize_features,

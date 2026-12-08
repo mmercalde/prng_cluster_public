@@ -822,6 +822,72 @@ def g_norm(obj):
     return obj
 
 
+def g01_s115_setaside(obj):
+    """[S115, 2026-12-07] G01 sets aside exactly the shim's S115 observation additions and their
+    recorded copies, nothing else. In the shim summary (kind == e2e_step5_shim) and the check
+    tool's embedded copy of it (key "shim"): the new declared key split_seed_passed_to_module,
+    the first_permutation record (the new shim also records the module's local RandomState
+    permutations; BASE_REV's shim records only the global ones), the --split-seed VALUE pair
+    the shim now appends to the module argv, and [s122a R-3] the shim's own reach verdict
+    split_seed_reached_module (true only when the new shim verified that the seed demonstrably
+    reached the module's split; BASE_REV's shim writes no such key) and [s129a Q5] its evidence
+    list split_seed_checks (one sidecar check per single fit or successful compare child). The driver's record of that
+    permutation (first_permutation_sha256, null on the base side because the base shim recorded
+    none) is set aside wherever it is written, at any depth (origin_summary nests it under
+    step5/ and frozen_families/). A Step 5 sidecar's step5_split.seed_source only records where
+    the same split seed came from (BASE_REV's shim seeded the global RNG; the new shim passes
+    the same value as the module's --split-seed flag; the seed, the permutation and its sha256
+    are unchanged and stay compared). The sidecar's [s122a R-1] step5_study_marker (the fixed
+    package marker on every Step 5 study name) is set aside wherever it is written, at any
+    depth. Every other key and value in every json/jsonl stays compared exactly."""
+    if isinstance(obj, dict):
+        for body in ([obj] if obj.get("kind") == "e2e_step5_shim" else []) + \
+                    ([obj["shim"]] if isinstance(obj.get("shim"), dict)
+                     and isinstance(obj["shim"].get("argv"), list) else []):
+            body.pop("split_seed_passed_to_module", None)
+            body.pop("split_seed_reached_module", None)
+            body.pop("split_seed_checks", None)   # [s129a Q5] the reach verdict's per-sidecar evidence
+            body.pop("first_permutation", None)
+            pair = ["--split-seed", str(body.get("split_seed"))]
+            argv, out, i = body.get("argv"), [], 0
+            while i < len(argv):
+                if argv[i:i + 2] == pair:
+                    i += 2
+                    continue
+                out.append(argv[i])
+                i += 1
+            body["argv"] = out
+        obj.pop("first_permutation_sha256", None)
+        obj.pop("step5_study_marker", None)
+        sp = obj.get("step5_split")
+        if isinstance(sp, dict):
+            sp.pop("seed_source", None)
+        for v in obj.values():                    # the driver's records nest these fields
+            g01_s115_setaside(v)
+    elif isinstance(obj, list):
+        for v in obj:
+            g01_s115_setaside(v)
+    return obj
+
+
+def g01_split_digests(obj, path=""):
+    """[s129a Q4] Every step5_split.permutation_sha256 in obj, with its key path, read BEFORE g_norm.
+    g_norm replaces every 64-hex string by "<sha256>" (rightly so for digests that carry a write
+    time), which also erased this one; it is stable (seed + row count) and identifies the split, so
+    g01_compare compares it by value separately: a changed split digest fails G01."""
+    out = []
+    if isinstance(obj, dict):
+        sp = obj.get("step5_split")
+        if isinstance(sp, dict) and "permutation_sha256" in sp:
+            out.append((f"{path}/step5_split/permutation_sha256", sp["permutation_sha256"]))
+        for k in sorted(obj, key=str):
+            out.extend(g01_split_digests(obj[k], f"{path}/{k}"))
+    elif isinstance(obj, list):
+        for i, v in enumerate(obj):
+            out.extend(g01_split_digests(v, f"{path}[{i}]"))
+    return out
+
+
 def g01_tree(dst: Path, files: dict) -> Path:
     """A tree at dst whose scripts/diagnostics holds the given bytes for G_FILES (the rest of
     scripts/diagnostics copied from this tree) and every other top-level entry a symlink into
@@ -843,9 +909,13 @@ def g01_tree(dst: Path, files: dict) -> Path:
 def g01_compare(a: Path, b: Path):
     """G01 identity rule (stated): the same relative file list (Step 3's time-stamped results dir name
     normalised); for every .json and .jsonl the same content after g_norm (VOLATILE keys removed,
-    64-hex digests and time stamps replaced) and, in every run_record.json, the code identity block
-    removed (the three changed files' sha256 differ by construction); every other file compared by
-    name only (logs, model binaries, Optuna databases)."""
+    64-hex digests and time stamps replaced) and the shim's S115 observation additions set aside
+    (g01_s115_setaside: split_seed_passed_to_module, first_permutation and its recorded sha, the
+    appended --split-seed argument, step5_split.seed_source; [s122a] split_seed_reached_module,
+    step5_study_marker); [s129a Q4] every step5_split.permutation_sha256 additionally compared BY
+    VALUE (read before g_norm, which masks all 64-hex strings); in every run_record.json the code
+    identity block removed (the three changed files' sha256 differ by construction); every other
+    file compared by name only (logs, model binaries, Optuna databases)."""
     ma = {_STAMP.sub("<stamp>", str(p.relative_to(a))): p for p in a.rglob("*") if p.is_file()}
     mb = {_STAMP.sub("<stamp>", str(p.relative_to(b))): p for p in b.rglob("*") if p.is_file()}
     la, lb = sorted(ma), sorted(mb)
@@ -860,17 +930,21 @@ def g01_compare(a: Path, b: Path):
         pa, pb = ma[rel], mb[rel]
         try:
             if rel.endswith(".jsonl"):
-                ja = [g_norm(json.loads(x)) for x in pa.read_text().splitlines() if x.strip()]
-                jb = [g_norm(json.loads(x)) for x in pb.read_text().splitlines() if x.strip()]
+                ra = [json.loads(x) for x in pa.read_text().splitlines() if x.strip()]
+                rb = [json.loads(x) for x in pb.read_text().splitlines() if x.strip()]
             else:
-                ja, jb = g_norm(json.loads(pa.read_text())), g_norm(json.loads(pb.read_text()))
+                ra, rb = json.loads(pa.read_text()), json.loads(pb.read_text())
+            dga, dgb = g01_split_digests(ra), g01_split_digests(rb)   # [s129a Q4] by value, before g_norm
+            ja = [g01_s115_setaside(g_norm(x)) for x in ra] if rel.endswith(".jsonl") else g01_s115_setaside(g_norm(ra))
+            jb = [g01_s115_setaside(g_norm(x)) for x in rb] if rel.endswith(".jsonl") else g01_s115_setaside(g_norm(rb))
         except ValueError:
             ja, jb = pa.read_bytes(), pb.read_bytes()
+            dga = dgb = None
         if rel.endswith("run_record.json") and isinstance(ja, dict) and isinstance(jb, dict):
             ja.pop("code", None)
             jb.pop("code", None)
         n += 1
-        if ja != jb:
+        if ja != jb or dga != dgb:
             diffs.append(rel)
     return diffs if diffs else n
 
@@ -968,6 +1042,82 @@ def g_section(C, fx, base, A):
     dm = g01_compare(r01["old"][1] / "data" / "g01", r01["mut"][1] / "data" / "g01") if pm.returncode == 0 else ["mut run failed"]
     gate("G01 MUTANT default_arms_injected killed (the comparison sees it)", isinstance(dm, list) and dm,
          f"rc {pm.returncode}; {str(dm)[:160]}")
+
+    # ---- S115 set-aside exactness ---------------------------------------------------------
+    # The set-aside covers exactly the shim's S115 fields and their recorded copies (the shapes
+    # G01 sees in this run): the same summaries/sidecars differing only in those fields compare
+    # equal, and one different extra field still fails the comparison. [s122a] the two further
+    # fields the s122a package adds are covered the same way: split_seed_reached_module in the
+    # shim summary (BASE_REV's shim writes no such key) and step5_study_marker in the sidecar
+    # (a pre-package sidecar has none).
+    s_d = gb / "g01_setaside"
+    s115_shim = {"kind": "e2e_step5_shim", "argv": ["--survivors", "s.json", "--split-seed", "42"],
+                 "split_seed": 42, "split_seed_passed_to_module": True,
+                 "split_seed_reached_module": True,
+                 "split_seed_checks": [{"who": "single fit", "ok": True, "seed": 42, "permutation_sha256": "a" * 64}],
+                 "first_permutation": {"n": 80, "sha256": "a" * 64, "head": [30, 0, 22]},
+                 "target": {"field": "holdout_quality"}, "exit_code": 0, "child_calls": 1}
+    base_shim = dict(s115_shim, argv=["--survivors", "s.json"], first_permutation={})
+    base_shim.pop("split_seed_passed_to_module")
+    base_shim.pop("split_seed_reached_module")
+    base_shim.pop("split_seed_checks")
+    s115_check = {"family": "lightgbm", "status": "ok",
+                  "shim": {"argv": ["--survivors", "s.json", "--split-seed", "42"], "split_seed": 42,
+                           "first_permutation": {"n": 80, "sha256": "a" * 64, "head": [30, 0, 22]},
+                           "script_sha256": "c" * 64}}
+    base_check = {"family": "lightgbm", "status": "ok",
+                  "shim": {"argv": ["--survivors", "s.json"], "split_seed": 42,
+                           "first_permutation": {}, "script_sha256": "c" * 64}}
+    s115_side = {"model_type": "lightgbm", "step5_study_marker": "_r22",
+                 "step5_split": {"seed": 42, "seed_source": "cli", "permutation_sha256": "d" * 64}}
+    base_side = {"model_type": "lightgbm",
+                 "step5_split": {"seed": 42, "seed_source": "default", "permutation_sha256": "d" * 64}}
+    s115_win = {"split_seed": 42, "first_permutation_sha256": "a" * 64, "checkpoint_sha256": "e" * 64}
+    base_win = {"split_seed": 42, "first_permutation_sha256": None, "checkpoint_sha256": "e" * 64}
+    s115_os = {"step5": {"s42": {"split_seed": 42, "first_permutation_sha256": "a" * 64}},
+               "frozen_families": {"s42": {"lightgbm": {"first_permutation_sha256": "a" * 64}}}}
+    base_os = {"step5": {"s42": {"split_seed": 42, "first_permutation_sha256": None}},
+               "frozen_families": {"s42": {"lightgbm": {"first_permutation_sha256": None}}}}
+    mut_shim = dict(s115_shim, different_extra_field="planted")
+    # [s129a Q4] the same S115 sidecar with only the split digest changed (a different split)
+    dig_side = dict(s115_side, step5_split=dict(s115_side["step5_split"], permutation_sha256="f" * 64))
+    for tag, files in (("base", {"shim_summary.json": base_shim, "lightgbm.check.json": base_check,
+                                 "best_model.meta.json": base_side, "WINNER.json": base_win,
+                                 "origin_summary.json": base_os}),
+                       ("s115", {"shim_summary.json": s115_shim, "lightgbm.check.json": s115_check,
+                                 "best_model.meta.json": s115_side, "WINNER.json": s115_win,
+                                 "origin_summary.json": s115_os}),
+                       ("mut", {"shim_summary.json": mut_shim, "lightgbm.check.json": s115_check,
+                                "best_model.meta.json": s115_side, "WINNER.json": s115_win,
+                                "origin_summary.json": s115_os}),
+                       ("dig", {"shim_summary.json": s115_shim, "lightgbm.check.json": s115_check,
+                                "best_model.meta.json": dig_side, "WINNER.json": s115_win,
+                                "origin_summary.json": s115_os})):
+        d = s_d / tag
+        d.mkdir(parents=True)
+        for name, content in files.items():
+            (d / name).write_text(json.dumps(content))
+    eq = g01_compare(s_d / "base", s_d / "s115")
+    mt = g01_compare(s_d / "base", s_d / "mut")
+    dg = g01_compare(s_d / "base", s_d / "dig")
+    gate("G01 S115 set-aside exact: the shim's S115 fields and their recorded copies are set aside "
+         "(base vs S115 compare equal; [s122a] split_seed_reached_module and step5_study_marker "
+         "included); a different extra field still fails; [s129a Q4] a changed "
+         "step5_split.permutation_sha256 alone fails",
+         eq == 5 and mt == ["shim_summary.json"] and dg == ["best_model.meta.json"],
+         f"set-aside fields {eq!r}; different extra field {mt!r}; changed split digest {dg!r}")
+    # [s129a Q4] strict mutant: the by-value digest comparison removed (today's g_norm-only rule).
+    # Killed when the changed-digest pair then compares equal, i.e. the gate above depended on it.
+    global g01_split_digests
+    _keep = g01_split_digests
+    g01_split_digests = lambda obj, path="": []
+    try:
+        dg_mut = g01_compare(s_d / "base", s_d / "dig")
+    finally:
+        g01_split_digests = _keep
+    gate("G01 MUTANT split_digest_unchecked killed (without the by-value check the changed split "
+         "digest is invisible to G01)", dg_mut == 5 and dg == ["best_model.meta.json"],
+         f"mutant result {dg_mut!r}; fixed result {dg!r}")
 
     # ---- R0: the two-arm run every positive check reads ---------------------------------
     p0 = res["R0"]
