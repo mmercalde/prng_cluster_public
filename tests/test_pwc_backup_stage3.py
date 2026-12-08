@@ -143,7 +143,53 @@ def d_miner_subtree(woi_src=None):
 
 
 # Edited and added names, declared. Everything else in both files must be identical.
-WOI_EDITED = ["run_bidirectional_test"]
+# [s120a option i, owner ruling 2026-12-07] two more declared edits: the S8 budget
+# preflight now means --trials = trials this run ADDS, and optimize_window carries the
+# S8 comment + the n_parallel>1 "trials to add" ceiling (no per-run budget subtraction).
+# The outer name is allowed (not `...optimize_window`) because the prover refuses a
+# non-unique qualified name: the S159E shutdown wrapper is a second nested
+# `optimize_window` inside add_window_optimizer_to_coordinator.
+WOI_EDITED = ["run_bidirectional_test", "_step1_budget_preflight",
+              "add_window_optimizer_to_coordinator",
+              # [s124a merge of s117b B107] the trial-end forced-flush edit to
+              # _flush_npz_incremental (force param + cadence gate) is the other
+              # declared edit of the merged tree.
+              "_flush_npz_incremental"]
+# [s129b, attack s128b RISK 4] the two end-of-objective builders' declared [B107 BREAK-2]
+# edit — one literal `force=True` keyword on each builder's one flush call — is removed
+# from the SYNTAX TREE by `strip_b107_force` before the comparison (as _StripPwc removes
+# the PWC keywords), so both builders stay pinned against BASE: `_build_test_result_from_pw`
+# by the prover, `_build_test_result_from_miner` in MINER_REACHED. (s127b had moved both
+# names out of their lists, which dropped those pins.)
+B107_FORCED_BUILDERS = ("_build_test_result_from_pw", "_build_test_result_from_miner")
+
+
+def strip_b107_force(src):
+    """The integration source with exactly the declared [B107 BREAK-2] edit removed: the
+    literal `force=True` keyword on the one `_flush_npz_incremental` call of each of
+    B107_FORCED_BUILDERS. Each builder must carry exactly one; nothing else is touched (any
+    other keyword or value, or a forced call anywhere else, stays and is still compared).
+    Returns unparsed source — the prover compares syntax trees, not text."""
+    tree = ast.parse(src)
+    for name in B107_FORCED_BUILDERS:
+        n = 0
+        for sub in ast.walk(func(tree, name)):
+            if (isinstance(sub, ast.Call) and isinstance(sub.func, ast.Name)
+                    and sub.func.id == "_flush_npz_incremental"):
+                keep = []
+                for k in sub.keywords:
+                    if (k.arg == "force" and isinstance(k.value, ast.Constant)
+                            and k.value.value is True):
+                        n += 1
+                        continue
+                    keep.append(k)
+                sub.keywords = keep
+        assert n == 1, (f"{name}: {n} forced flush call(s); the declared [B107 BREAK-2] edit "
+                        f"is exactly one `force=True` on its one flush call")
+    return ast.unparse(tree)
+
+
+
 WOI_ADDED = ["PwcTrialIncompleteError", "PwcThresholdProvenanceError",
              "_PWC_TRIAL_COMPLETION_SCHEMA", "_pwc_required_passes",
              "_pwc_require_complete_trial", "_pwc_require_threshold_provenance",
@@ -166,7 +212,8 @@ def _prove(base_src, new_src, allow, allow_added):
 
 
 def d_miner_defs(woi_src=None, wo_src=None):
-    woi_stripped = strip_switch(woi_src or live(WOI_PATH), SWITCH_WOI, "integration")
+    woi_stripped = strip_b107_force(
+        strip_switch(woi_src or live(WOI_PATH), SWITCH_WOI, "integration"))
     r1 = _prove(git_show("window_optimizer_integration_final.py"), woi_stripped,
                 WOI_EDITED, WOI_ADDED)
     assert r1["ok"], f"integration file: {json.dumps(r1['problems'])[:400]}"

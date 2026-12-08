@@ -152,9 +152,11 @@ def _modes_tuple(modes: Iterable[str]) -> Tuple[str, ...]:
 def skip_delivery_can_sample(pinned: bool, trials: Any, resume_study: bool) -> bool:
     """[SKIP-DELIVERY SWITCH] THE one rule, used by search open and by the Step 1 child
     (Beta X-MINER-SKIP-SWITCH-2 R1 Q4), for whether a switched run can SAMPLE skip bounds.
-    Only a FRESH run with all seven pins and a one-trial budget cannot: its single trial is
+    Only a FRESH run with all seven pins and a one-trial run cannot: its single trial is
     the enqueued pin (docs/TB_RULING_RUN4_ROUTING_AND_PINNED_GEOMETRY.md:121). A resumed
-    study enqueues no pin (window_optimizer_bayesian.py, `if not _resume`), so it samples."""
+    study enqueues no pin (window_optimizer_bayesian.py, `if not _resume`), so it samples
+    its new trials (s120a option i: a resumed run still adds `trials` new trials, so the
+    rule's fresh/resumed split is unchanged by the new --trials meaning)."""
     return not (pinned and trials is not None and int(trials) == 1 and not resume_study)
 
 
@@ -287,6 +289,10 @@ def presented_configuration(final_params: Mapping[str, Any],
         raise Step1SearchRefused(str(exc)) from exc
     if _rac is not None:
         space[RULE_A_CAP_SEARCH_KEY] = _rac
+    # [s120a option i, owner ruling 2026-12-07] window_trials / --trials is the number
+    # of NEW trials each run ADDS to the study (a resumed study with k COMPLETE trials
+    # runs this many more, total k + trials); the recorded value and field name are
+    # unchanged, only the meaning is.
     trials = final_params.get("window_trials")
     chunk = final_params.get("max_seeds")
     return {
@@ -860,7 +866,13 @@ class Step1SearchLedger:
                    study_name: str, study_trials_at_open: int, budget_target: int,
                    checkpoint_run_id: str) -> Dict[str, Any]:
         """Before a chunk's first trial. Idempotent: a restart READS the existing event
-        and does not recompute a baseline."""
+        and does not recompute a baseline.
+
+        [s120a option i] `budget_target` (historical column name) records the number of
+        NEW trials this run adds to the study — the run's `max_iterations` under the
+        option-i meaning; `study_trials_at_open` is the study's total trial count at
+        open, which under a resumed study includes earlier runs' trials. The column
+        definitions are unchanged (schema-exactness against existing ledgers)."""
         rec = self.get_search(search_id)
         if rec is None:
             raise Step1SearchRefused(f"chunk-open for unknown search {search_id!r}")

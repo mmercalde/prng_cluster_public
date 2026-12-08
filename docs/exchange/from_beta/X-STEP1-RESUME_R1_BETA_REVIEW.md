@@ -1,0 +1,113 @@
+# X-STEP1-RESUME R1 · Team Beta code review
+
+2026-12-07 PST. Reply to Alpha revision 2, s129b. Base read `d97d26a23754d5b0fed3e68d856f4407c641c097`. All 16 landing-file SHA-256 hashes matched the request at review start and at final verification. `git status --porcelain` at review start follows.
+
+```text
+ M convert_survivors_to_binary.py
+ M tests/test_discovery_boundary.py
+ M tests/test_miner_skip_switch.py
+ M tests/test_pwc_backup_stage3.py
+ M tests/test_s172_d6_1_flush_durability.py
+ M tests/test_s172_d6_2_checkpoint_reconciliation.py
+ M tests/test_s172_phase5_d3_25_candidate_ingress.py
+ M tests/test_s172_phase5_d6_production_adapter.py
+ M tests/test_step1_random_screen.py
+ M tests/test_step1_search_record_stage1.py
+ M utils/step1_search_ledger.py
+ M window_optimizer.py
+ M window_optimizer_bayesian.py
+ M window_optimizer_integration_final.py
+?? _s129b/
+?? docs/exchange/to_beta/X-STEP1-RESUME_R1_ALPHA_REVIEW_REQUEST_code_before_commit.md
+?? tests/test_b106_finalizer_alias_guard.py
+?? tests/test_b107_trial_end_flush.py
+```
+
+## Prior record
+
+- Searched the catalog, rulings, proposals, chapter audits, consolidated list, backlog and exchange for trial budgets and progress, NP2, study and checkpoint identity, B106 and B107, the flush failure contract, and the changed test guards. Checked the active source tree for consumers of the progress fields and opened the relevant `CLAUDE.md` learning-loop section. Checked the owner ruling in the main checkout's ignored log and verified SHA-256 `381b2397c94ac7c950af5ab29400bbabca03a8652965a038697370742f79a88e`.
+- **CHANGES A RULING** · `OWNER_RULING_run3_option_i_20261207.txt:1` changes the met-budget part of S8 to an additive per-run count. `docs/CLAUDE_CODE_REPORT_STEP1_SEARCH_RECORD_STAGE1.md:302-304` and `docs/exchange/from_beta/X-STEP1-SEARCH-CODE_R2_BETA_REVIEW.md:95` record the original zero-call defect and preflight. `docs/PROPOSAL_STEP1_SEARCH_RECORD_AND_RERUN_v1_1.md:177-185` governs chunk-open and credit. `docs/PROPOSAL_S145_R1_Progressive_Empirical_Sweep.md:113-132` governs the WATCHER fresh-study/name distinction.
+- **ALREADY RECORDED** · B106 and B107 are `docs/TODO_CONSOLIDATED.md:272-273`. `docs/exchange/from_gemini/X-B39-S149_R1_GEMINI_REVIEW.md:126-133` records the manual-converter route's lack of context and the Phase-4 coexistence gate issue. Serial-only D6.2, NP2's lack of S7 credit, and the pre-existing nonfatal write contract are recorded in the sources in Finding 1. Alpha already identified the mixed-scope progress fields and the NP2 selector gap in this request.
+- **NEW** · Beta reproduced the `2/1` progress record, automatic adoption of a study with mixed-range history, loose numeric identity comparison, metadata and hard-link write paths, the `COMPLETE` failure boundary with an injected write error, and the scope lost by the PWC test's whole-function allowance. The write-error behavior follows the established D6 failure contract.
+- Unsearched · rigs, host archives, private refs, other agents' worktrees and scratch stores, live ledgers, and owner logs beyond the named ruling.
+
+### Finding 1 · Governing records missing from Alpha's Prior record
+
+1. `docs/PROPOSAL_Incremental_Output_Writing_v1_0.md:90-110,260-297` defines `total_trials` as the planned denominator and gives a progress consumer that compares `completed_trials` to it. The example is historical. Q1 distinguishes the recorded contract from the consumers found in current code.
+2. `docs/BACKLOG.md:296-301`, `docs/CLAUDE_CODE_INSTRUCTIONS_S172_PHASE_7_SOAK.md:20-32` and `docs/CLAUDE_CODE_REPORT_STEP1_SEARCH_RECORD_STAGE1.md:306-308` set the NP2 boundary. Alpha states the boundary in prose but omits the governing sources. Serial D6.2 certification and S7 credit are separate limits.
+3. `docs/CLAUDE_CODE_INSTRUCTIONS_S172_D6_1_FLUSH_DURABILITY.md:97-106` and `docs/TEAM_ALPHA_D6_1_RETURN_TO_BETA.md:73-79` record the D6 write-failure contract. B107's success guarantee must account for that contract. `docs/CLAUDE_CODE_INSTRUCTIONS_S172_PHASE5_D3_5.md:276-315` specifies the publication symlinks that B106 protects. The Gemini review cites those sources at `docs/exchange/from_gemini/X-B39-S149_R1_GEMINI_REVIEW.md:114-121`.
+
+## Positions
+
+| Question | Position | Severity |
+|---|---|---|
+| Q1 · Trial accounting | OBJECTION | LIVE — the intended second one-trial run writes two completed trials against a total of one in its progress record. |
+| Q2 · S8 | NO OBJECTION | — |
+| Q3 · Automatic study identity | OBJECTION | LIVE — an ordinary named continuation across chunks leaves the first range in the study attribute, so a later unnamed run can adopt mixed-range history as a match. |
+| Q4 · B106 guard completeness | OBJECTION | THEORETICAL — the remaining converter overwrite cases require a caller-supplied metadata destination or an alias such as a sidecar symlink or hard link absent from the finalizer's standard layout. |
+| Q5 · B107 ordering and durability | OBJECTION | LIVE — a checkpoint write failure such as ENOSPC can leave a COMPLETE trial whose pending tail is lost if the process then dies. |
+| Q6 · Suite edits | SUGGESTION | — |
+| Q7 · WATCHER and manifest | SUGGESTION | — |
+| Q8 · Yardstick | NO OBJECTION | — |
+
+## Q1 · Trial accounting
+
+The serial body passes `N` directly to Optuna. In Beta's selected Stage-1 gates, a fresh `N=1` invoked trial 0, the named continuation invoked trial 1, and two distinct intervals earned credit. `chunk_open` returns the first row on a same-study retry and preserves its original baseline. The credit path takes the current process's seen trial numbers, reloads just those states, requires this process's COMPLETE trial with all required sweep evidence, and writes the link idempotently on its coverage ID. Earlier trials can guide sampling without satisfying a new run's credit gate. `window_optimizer_bayesian.py:1041-1072`; `window_optimizer_integration_final.py:2020-2064,4193-4209`; `utils/step1_search_ledger.py:881-905,1030-1045,1148-1190`; `tests/test_step1_search_record_stage1.py:621-659`.
+
+The additive count is an objective-attempt budget. A pruned objective consumes a slot without increasing COMPLETE. An uncaught failure aborts serial optimization early and records `search_raised` when a search is open. A candidate with no COMPLETE trials is still skipped by serial resume discovery. The selected FAIL-only and PRUNED-only gates both withheld credit. In a separate in-memory Optuna check, a real callback with one existing COMPLETE and one new objective call wrote `completed_trials=2, total_trials=1`. A subsequent pruned call left the COMPLETE count at 2. The final CLI write copies these fields forward from the existing output, and the new “total after” messages assume every added trial completes. I found no active dispatch or credit decision using these JSON fields as a budget. The current progress monitor reads trial ordinals from logs and displays those against its own planned total. Give the progress numerator and denominator the same run scope, distinguish attempts from COMPLETE, and label any cumulative totals and projected values explicitly. Cover the second `N=1` run and a pruned attempt. `window_optimizer_bayesian.py:242-248,878-907,1053-1077`; `window_optimizer_integration_final.py:1717-1720,3365-3377,3921-3926,4086-4105`; `window_optimizer.py:1225-1242`; `progress_monitor.py:59-87,159-170`; `tests/test_step1_search_record_stage1.py:737-754`.
+
+In NP2 the quotient/remainder allocations sum to `N` and go to each worker's `study.optimize`. This proves the allocation by inspection. A worker can quit early, the parent logs error results and can still read a historical best, and `iterations` in that intermediate result is the shared study's row count. The later S7 gate requires current-process trial evidence. The full worker route and exact execution count are **UNAVAILABLE** in this review. `window_optimizer_integration_final.py:3177-3233,3365-3377,3439-3483,3515-3562,4086-4105`.
+
+## Q2 · S8
+
+Both Optuna walls reject zero, negatives, booleans and non-integers before study execution. In the production coordinator the wall dominates the NP2 branch, its split and its workers. I ran the selected zero/negative and fractional gates, including the direct study body gate and the resumed-zero case. For WATCHER's registered search the child receives manifest `window_trials` through `--trials`; the search configuration compare catches values such as `False` that would otherwise disappear in the generic argv builder, and a fractional token fails the child's integer parser. The direct Python count is checked in its original type. `window_optimizer_integration_final.py:1692-1720,2923-2929,2999-3002`; `window_optimizer_bayesian.py:556-573`; `agent_manifests/window_optimizer.json:24-26`; `agents/watcher_agent.py:2587-2605,2715-2737`; `utils/step1_search_ledger.py:296-321,380`; `window_optimizer.py:1791-1801,2379-2385`; `tests/test_step1_search_record_stage1.py:662-718`.
+
+`--config-file` is an existing-config sieve using `--iterations`; `--trials` is an optimization argument and is ignored on that branch. Its separate positive Python-integer validation dominates dispatch and artifact writes. There is no Optuna resume or S7 certification on that branch. `window_optimizer.py:1435-1455,1481-1515,1708-1732,2508-2521`.
+
+## Q3 · Automatic study identity
+
+The serial seam is sound for transmission. The frozen dataset SHA-256 is the correct byte identity. The production path uses it for the frozen path and otherwise hashes the dataset file. Integration builds the identity after the sampler swap, and both wrappers forward it. The serial checkpoint branch returns the same context components after recovery, independently of the loaded-study guard. The selected plumbing gate passed for fresh and matching TPE, mismatched and unrecorded rejection, and fresh random-control recording. That gate stubs the checkpoint context and sieve. The checkpoint-resume transmission conclusion is by reading. `window_optimizer_integration_final.py:940-959,1019-1053,1055-1110,3655-3672,3855-3883`; `window_optimizer.py:478-512`; `window_optimizer_bayesian.py:96-109,502-512,946-957,1216-1227`; `tests/test_step1_random_screen.py:1590-1638,2677-2749`.
+
+The attribute describes the creation run only. I drove fresh `[0,1000)`, named continuation `[1000,2000)`, and unnamed `[0,1000)` through the stubbed serial integration and real study body. The first two calls appended to the same study, the attribute still said `[0,1000)`, and the unnamed third call adopted it and appended its third trial. The deliberate named continuation is within owner scope. The later automatic selection is the gap. Mark a study ineligible for automatic selection when a named run introduces different identity inputs, or use verified per-trial provenance to establish automatic eligibility. Retain the explicit name escape hatch. Missing keys and null fields refuse. The current equality check accepted `false` and `1000.0` in place of integer `0` and `1000` in Beta's direct check. Validate field types as well as values. `window_optimizer_bayesian.py:112-131,878-905,982-988`.
+
+Include effective `skip_modes_executed` in automatic compatibility. One-mode and both-mode runs execute and score different survivor populations, and the new four-field identity ignores the mode difference. Use the existing skip-delivery and window-anchor tags when screening candidates. Skip delivery already excludes switched studies before selection and requires an explicit name on switched resume. The window-anchor check is later, in the first trial. A newer incompatible anchor arm can therefore be picked and refused at the first trial even with an older compatible study available. These are selection and evidence findings. Whether holding those histories apart improves prediction-pool hit rate is unmeasured. A held-out walk-forward comparison against the current settings would settle it. `window_optimizer_integration_final.py:2020-2034,2713-2720,3655-3659,3734-3753,3875-3883`; `window_optimizer_bayesian.py:843-893`; `utils/window_anchor_domain.py:341-362`.
+
+NP2's automatic selector uses sampler metadata only, and its fresh creator neither installs the serial identity nor uses the serial wrappers. The documented serial-only certification boundary supports leaving NP2 identity implementation for separate work. Scope the public rule to serial use in this landing or refuse unnamed NP2 resumes if the rule is intended to apply to all CLI calls. No NP2 launch was performed. `window_optimizer_integration_final.py:3244-3269,3293-3312,3875-3883`; `utils/step1_sampler.py:276-343`.
+
+## Q4 · B106 guard completeness
+
+The two default NPZ names, extensionless equivalents and paths resolving beneath the standard accumulator tree are guarded before NumPy writes. Relative paths, `..` and a symlinked parent resolve through the same check. `run_with_config` derives the same directory and `<stem>_binary.npz` as the converter CLI, then checks it before coordinator setup. The source comment saying “in the process cwd” only describes the default relative case. The converter CLI calls the guarded function for both empty and nonempty NPZ writes. `convert_survivors_to_binary.py:91-130,188-217,307-334,388-399`; `window_optimizer.py:1533-1567,1722-1732`.
+
+The sidecar is an independent write. In a temporary fixture, `safe.npz` passed the guard, and its `safe.meta.json` symlink caused the metadata writer to replace the contents of a certified member with JSON. A regular alternate NPZ name hard-linked to a generation member also passed; the empty conversion overwrote the shared inode. The finalizer creates symlinks with fixed targets and neither of these extra aliases. The ordinary B106 path is closed. To support the stated all-path guarantee, validate the actual metadata destination before either write, and use a write method that does not truncate a shared inode or explicitly reject existing hard-linked destinations. Add regressions for the demonstrated paths if that guarantee is retained. `convert_survivors_to_binary.py:193,210-215,307-334,368-369,393-399`; `utils/run_finalizer.py:1397-1412`.
+
+## Q5 · B107 ordering and durability
+
+Each serial forced call follows its route's accumulator mutations. PW/ZMQ returns a result, miner builds its result and optionally copies screen records for scoring, and legacy attaches sweep evidence after both mode blocks. None adds another accumulator record after its forced call. The outer serial objective records evidence, scores and returns to Optuna. Success requires a validated installed pair, and only then may the flushed records be cleared. The B107 tests cover the successful PW and legacy tails with stub inputs and inspect the miner call site. `window_optimizer_integration_final.py:834-855,1270-1299,1370-1408,2698-2751,3734-3753`; `window_optimizer_bayesian.py:684-717`; `tests/test_b107_trial_end_flush.py:190-243,342-373`.
+
+The before-COMPLETE guarantee is conditional on a successful write. I injected `OSError(ENOSPC)` at the transaction writer through the real legacy builder and an in-memory Optuna trial. The objective and callback each attempted and logged the failure, no checkpoint member appeared, Optuna recorded COMPLETE, and the one tail record remained only in memory. I did not kill the process. Losing the in-memory record on process exit follows from the observed state. The callback runs after COMPLETE and after the config write. The manual config path also has no D6.2 context, so with its alternate output and a pending tail it can hit the no-context return. `window_optimizer_integration_final.py:786-800,834-855,867-889,2705-2711`; `window_optimizer_bayesian.py:280-305`; `window_optimizer.py:1458-1478,1640-1697`.
+
+Keep the owner's established nonfatal D6 contract unless Michael changes it. Describe B107 as a forced pre-COMPLETE checkpoint **attempt**, with durability after a successful validated write. Gate the failure case explicitly and expose its undurable status if COMPLETE is used as a recovery signal. If the acceptance criterion requires every COMPLETE trial to be durable, that criterion needs an owner decision about the conflicting failure contract. The revised call placement closes the successful-write timing window. This does not measure a change in hit rate.
+
+## Q6 · Suite edits
+
+- Both syntax-tree strips remove only the literal `force=True` from calls named `_flush_npz_incremental` in the declared builders, require exactly one removal per checked builder, and compare the rest of the syntax tree. They preserve other arguments, call structure and behavior. The PWC builder lists keep the PW and miner comparisons. The production adapter adds force-aware expectations and removal mutants. `tests/test_pwc_backup_stage3.py:158-188,199-226`; `tests/test_s172_phase5_d6_production_adapter.py:716-738,763-787,947-1010,1399-1426`.
+- The PWC whitelist nevertheless removes the **whole** `add_window_optimizer_to_coordinator` subtree from comparison. Beta mutated the NP2 worker's `n_trials` to zero. The prover rejected this without the allowance and accepted it with the new outer allowance. The two duplicated nested names explain why the narrow qualified-name form failed. They do not constrain the current allowance to the changed budget and identity statements. Narrow the normalization within the outer body and add a mutant inside the formerly compared subtree. `tests/test_pwc_backup_stage3.py:145-157,205-219`; `scripts/prove_unchanged_outside.py:98-123`; `window_optimizer_integration_final.py:3216`.
+- The revised M1 gates pin fresh/additive counts and the S8 refusal with separate mutants. Discovery and D6.2 reconciliation now ask for one new trial while retaining their respective checks. The cadence and ingress changes pin the declared force bypass and the miner's one call. The random-screen stubs supply the real fixture's hash, and G-RISK2-PLUMB isolates the seam from the default scalar comparison. Q1c still exercises a sampler refusal through the same-seed named case. For independent coverage of the unnamed TPE ordering, give the random candidate a matching new dataset/PRNG/range attribute and require it to be skipped by sampler identity. The converter pin still verifies the full merged file by SHA-256 and the switch exclusion still applies. `tests/test_step1_search_record_stage1.py:621-735,1771-1788`; `tests/test_discovery_boundary.py:1691-1695`; `tests/test_s172_d6_2_checkpoint_reconciliation.py:2096-2099,2303-2304`; `tests/test_s172_d6_1_flush_durability.py:890-910`; `tests/test_s172_phase5_d3_25_candidate_ingress.py:981-997,1111-1130,1349-1359`; `tests/test_step1_random_screen.py:851-877,1285-1347,1020-1066,2341-2349,2443-2445,2677-2749`; `tests/test_miner_skip_switch.py:284-316,696-749,1341-1345`.
+
+## Q7 · WATCHER and manifest
+
+`git diff -- agents/watcher_agent.py agent_manifests` was empty. WATCHER's registered-search branch forces a fresh study for an empty name and adds resume for an explicit name. The manifest default remains serial with `resume_study=false`; its `window_trials` mapping goes to `--trials`. Positive fresh runs still request `N` attempts and fresh serial production studies carry the attribute. Resumed runs inherit Q1's progress issue, and positive fresh runs also inherit B107's forced checkpoint attempt. `agents/watcher_agent.py:2608-2625,2681-2692,2715-2737`; `agent_manifests/window_optimizer.json:24-36,255-265`; `window_optimizer_bayesian.py:982-988,1047-1072`; `window_optimizer_integration_final.py:1290-1291,1393-1394,2710-2711`.
+
+The proposed trials description should say **new Optuna trial attempts**. The proposed study-name description and CLI help overpromise. Serial automatic resume picks the latest eligible store with a COMPLETE trial and a matching recorded identity. It refuses when it has identity-rejected candidates and no match, but can start fresh if it has no eligible candidates to check. Checkpoint resume separately requires a loaded study. NP2 has a different selector. Document those branches and the identity limitation in Q3. The current manifest also shows a minimum of 10 alongside the owner's valid `N=1` operation. Align the displayed range with the actual contract when hand-landing the wording. `window_optimizer_bayesian.py:803-843,878-907,921-957`; `window_optimizer_integration_final.py:3254-3271`; `window_optimizer.py:1826-1835`; `agent_manifests/window_optimizer.json:137-144,309-313`.
+
+## Q8 · Yardstick
+
+The changes and their test oracles concern trial accounting, study selection and identity, publication-path protection, and recovery of already-observed bidirectional records. The fixture seeds in the new B106/B107 tests are payload values and validation inputs. The Stage-1 credit tests include a zero-survivor completed sweep. I found no generating-candidate survival or state-recovery test and no hit-rate result. Item 7's walk-forward on draws unseen by the sieve is the measurement against `k/1000`. The pinned-geometry series remains the owner's question as scoped in the request. `tests/test_b106_finalizer_alias_guard.py:67-78,83-96`; `tests/test_b107_trial_end_flush.py:53-67,114-124,326-373`; `tests/test_step1_search_record_stage1.py:527-542`; `utils/step1_search_ledger.py:1148-1157`; `docs/TFM_CONTINUOUS_LEARNING_LOOP_OVERVIEW_v1_0.md:16-20`.
+
+### Finding 2 · Suite count in the request
+
+The package modifies nine existing test files and adds two. The line saying it edits 11 existing suites counts the two additions as edits. The SHA-256 table and captured status agree on the 16 files. `docs/exchange/to_beta/X-STEP1-RESUME_R1_ALPHA_REVIEW_REQUEST_code_before_commit.md:103-124,226-228`.
+
+## Verification limits
+
+Ran in `~/venvs/torch`, CUDA hidden, with outputs and fixture stores under `/tmp`. Pytest reported **34 passed** across B106 and B107. Ran six selected Stage-1 gates and G-RISK2-PLUMB, all passing their assertions. For the Stage-1 selection I redirected the suite's scratch root outside the checkout. Its optional sieve-results save logged missing `schemas/field_mappings.json`, so that save was **UNAVAILABLE**, even though the selected gates passed (`integration/sieve_integration.py:313-337`; `core/results_manager.py:138-144`). Executed the standalone counterexamples described in Q1 and Q3–Q6. `git diff --check` passed. No live pipeline, worker, ledger or GPU activity. The full fresh-copy proof, full mutant matrix, actual NP2 execution, and walk-forward are **UNAVAILABLE** in this review. The three red suites listed in Alpha's request are Alpha's base comparisons, which I read and did not independently rerun.

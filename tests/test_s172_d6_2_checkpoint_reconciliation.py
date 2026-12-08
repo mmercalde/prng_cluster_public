@@ -2093,8 +2093,10 @@ def _det_resume_integrated(m=None, *, bayes=None) -> dict:
                 return _GateResult(config, 99)
 
             try:
+                # [s120a option i] --trials is the trials this run ADDS: 1 new trial
+                # here (Optuna trial k), not k+1 budgeted.
                 _run_live_study(bayes, objective=objective_2,
-                                max_iterations=k + 1, resume_study=True,
+                                max_iterations=1, resume_study=True,
                                 study_name=study_name,
                                 require_loaded_study=True)
             except Exception as exc:                            # noqa: BLE001
@@ -2298,7 +2300,8 @@ def g_missing_study(c: _Counter, ck=CK) -> None:
                 ran_2.append(int(optuna_trial.number))
                 return _GateResult(config, 5)
 
-            _run_live_study(bayes, objective=objective_2, max_iterations=3,
+            # [s120a option i] --trials is the trials this run ADDS: 1 new trial here.
+            _run_live_study(bayes, objective=objective_2, max_iterations=1,
                             resume_study=True, study_name=study_name,
                             require_loaded_study=True)
             c.check(ran_2 == [2],

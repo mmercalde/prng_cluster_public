@@ -1688,10 +1688,11 @@ def gate_resume_screen():
         check(len(new) == 1 and len(c) == 3 and R._iso_load(wd, new[0]).user_attrs.get(
             "step1_objective") == B, "RESUME-auto-skip", f"new={new} sieve={len(c)}")
         # matching named resume: launches 2..30 each add exactly one COMPLETE trial
+        # [s120a option i] --trials means the trials this run ADDS: 1 per launch here.
         for k in range(1, 30):
             c, p = [], []
             try:                     # [s95g] Q4c: a refused matching resume is this failure
-                _screen_search(A, k + 1, c, p, resume_study=True, study_name=sA)
+                _screen_search(A, 1, c, p, resume_study=True, study_name=sA)
             except Exception as e:                                      # noqa: BLE001
                 check(False, "RESUME-match-30", f"launch {k + 1} refused or failed: "
                       f"{type(e).__name__}: {e}")

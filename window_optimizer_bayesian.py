@@ -76,6 +76,165 @@ import json as _patch_json
 
 
 # ============================================================================
+# [RISK-3 2026-12-07, attack s126c RISK 3] AUTOMATIC STUDY-SELECTION IDENTITY
+# ============================================================================
+# The unnamed `--resume-study` auto-pick may only resume a study whose RECORDED
+# identity — dataset identity, PRNG type, seed range — matches this run's. A
+# study that recorded none is refused and named. WATCHER is unaffected (it
+# forces a fresh study when no name is given and never reaches the loop).
+
+_STUDY_IDENTITY_ATTR = "step1_study_identity"
+_STUDY_IDENTITY_KEYS = ("dataset_identity", "prng_base",
+                        "seed_start", "seed_end_exclusive")
+# [Q3 s132a, Beta X-STEP1-RESUME R1 Q3] the recorded identity describes the run
+# that CREATED the study. A NAMED resume whose identity differs (an ordinary
+# chunk continuation over the next seed range, or another dataset / PRNG) appends
+# trials the recorded identity does not describe, so it marks the study with this
+# attribute, and the automatic pick refuses a marked study by name from then on.
+# The explicit --study-name route stays open.
+_STUDY_IDENTITY_MIXED_ATTR = "step1_study_identity_mixed"
+# [Q5 s132a, Beta X-STEP1-RESUME R1 Q5] the B107 forced flush is a checkpoint
+# ATTEMPT (the D6 failure contract is non-fatal). These record, before Optuna
+# marks the trial COMPLETE, whether the attempt made the trial's records durable.
+# [Q5 s134b, Beta X-STEP1-RESUME R2 Q5] Attribution is PER TRIAL. The accumulator's
+# pending count covers every record not in a validated checkpoint, from any trial;
+# a trial is charged only with the records IT supplied: the pending count minus what
+# this process has already charged to earlier listed trials (a successful flush is
+# all-or-nothing over the cumulative state, so it resets every charge to zero). A
+# trial that adds no records, or prunes before adding any, is never listed.
+# Trial attrs: this trial's own pending records at the end of the objective, plus
+# the accumulator-wide count under its own name. Study attr: {"trial", "process",
+# "pending_records", "state"} entries; an entry is removed only by a later successful
+# flush in the SAME process (the checkpoint is cumulative, so it then holds them).
+# An entry is the state AT THE LAST RECORDED CHECK, not proof of loss: a process can
+# stop after a later flush succeeded and before it could update the study.
+_CKPT_DURABLE_ATTR = "step1_checkpoint_durable"
+_CKPT_PENDING_ATTR = "step1_checkpoint_pending_records"
+_CKPT_ACC_PENDING_ATTR = "step1_checkpoint_accumulator_pending_records"
+_CKPT_UNDURABLE_STUDY_ATTR = "step1_checkpoint_undurable_trials"
+
+
+def _record_checkpoint_durability(study, trial, accumulator, *, at_objective_end):
+    """Record the checkpoint durability of the records `trial` supplied to
+    `accumulator` (and, at the end of the objective, on the still-RUNNING trial).
+    Returns this trial's own pending count. Read-only on the accumulator.
+
+    Called at the end of the objective (RUNNING trial) and from the trial-end
+    callback (FrozenTrial, final state: COMPLETE or PRUNED). An entry left by another
+    process (one that stopped with the records in memory) stays, so every later
+    resume names it."""
+    import os as _os_ckd
+    from window_optimizer_integration_final import _flush_pending_count
+    _acc_pending = int(_flush_pending_count(accumulator))
+    _token = f"{_os_ckd.getpid()}:{id(accumulator)}"
+    _listed = [e for e in ((study.user_attrs or {}).get(_CKPT_UNDURABLE_STUDY_ATTR) or [])
+               if isinstance(e, dict)]
+    if _acc_pending == 0:
+        # a successful flush (or nothing ever pending): this process's charges are void
+        _new = [e for e in _listed if e.get("process") != _token]
+        _own = 0
+    else:
+        _others = [e for e in _listed
+                   if not (e.get("process") == _token and e.get("trial") == trial.number)]
+        _charged = sum(int(e.get("pending_records") or 0) for e in _others
+                       if e.get("process") == _token)
+        _own = max(0, _acc_pending - _charged)
+        _new = list(_others)
+        if _own > 0:
+            _state = getattr(getattr(trial, "state", None), "name", None) or "RUNNING"
+            _new.append({"trial": trial.number, "process": _token,
+                         "pending_records": _own, "state": _state})
+            _new.sort(key=lambda e: (str(e.get("process")), e.get("trial") or 0))
+    if at_objective_end:
+        trial.set_user_attr(_CKPT_PENDING_ATTR, int(_own))
+        trial.set_user_attr(_CKPT_DURABLE_ATTR, _own == 0)
+        trial.set_user_attr(_CKPT_ACC_PENDING_ATTR, int(_acc_pending))
+    if _new != _listed:
+        study.set_user_attr(_CKPT_UNDURABLE_STUDY_ATTR, _new)
+    if _acc_pending > 0:
+        import sys as _sys_ckd
+        print(f"[S172-D6.2-CHECKPOINT] WARNING: after trial {trial.number} "
+              f"{_acc_pending:,} record(s) are NOT in a validated checkpoint (the forced "
+              f"flush failed or could not run); {_own:,} of them were supplied by trial "
+              f"{trial.number}. They are only in memory until a later flush succeeds. "
+              f"Trials with pending records: "
+              f"{sorted(e.get('trial') for e in _new)}", file=_sys_ckd.stderr)
+    return _own
+# Field types are checked as well as values: `False == 0` and `1000.0 == 1000`
+# are True in Python, and neither is a recorded seed bound.
+_STUDY_IDENTITY_TYPES = {"dataset_identity": str, "prng_base": str,
+                         "seed_start": int, "seed_end_exclusive": int}
+
+
+class Step1AutopickRefusal(RuntimeError):
+    """The automatic study selection was refused: no candidate's recorded
+    identity matches this run. Nothing was resumed or created."""
+
+
+# The attribute the integration layer sets on the inner search object.
+_STUDY_IDENTITY_SEAM = "_step1_study_identity"
+
+
+def _resolve_study_identity(search_obj, study_identity):
+    """[RISK-2 s129b, attack s128b RISK 2] The identity the two sampler wrappers
+    forward to `run_optimization`: an explicit argument wins; otherwise the value
+    the integration layer set on the inner search object
+    (`window_optimizer_integration_final.optimize_window`, from the run's frozen
+    D6.2 run context). Without this hop no production caller supplied an identity,
+    so no fresh study recorded one and every unnamed auto-resume was refused."""
+    if study_identity is not None:
+        return study_identity
+    return getattr(search_obj, _STUDY_IDENTITY_SEAM, None)
+
+
+def _identity_field_ok(key, value):
+    """True when `value` has the type the identity field `key` records (a bool
+    is never an int here)."""
+    _t = _STUDY_IDENTITY_TYPES[key]
+    return isinstance(value, _t) and not isinstance(value, bool)
+
+
+def _autopick_identity_conflict(study, run_identity):
+    """None = the candidate's recorded identity matches this run (resume is
+    allowed); otherwise a one-line reason to refuse it, naming what is missing
+    or different. [Q3 s132a] A study marked mixed by a named resume is refused,
+    and field types are checked as well as values."""
+    _mixed = (study.user_attrs or {}).get(_STUDY_IDENTITY_MIXED_ATTR)
+    if _mixed:
+        return (f"it is marked {_STUDY_IDENTITY_MIXED_ATTR} (a named resume appended "
+                f"trials under another identity: {_mixed!r}); its recorded identity "
+                f"no longer describes its history. Resume it by --study-name if intended")
+    return _identity_value_conflict(study, run_identity)
+
+
+def _identity_value_conflict(study, run_identity):
+    """The recorded-identity comparison alone (no mixed-marker check)."""
+    recorded = (study.user_attrs or {}).get(_STUDY_IDENTITY_ATTR)
+    if not isinstance(recorded, dict) or not recorded:
+        return (f"the study recorded no {_STUDY_IDENTITY_ATTR} "
+                f"(dataset / PRNG / seed range); refusing rather than guessing")
+    if not isinstance(run_identity, dict) or not run_identity:
+        return (f"the study records a {_STUDY_IDENTITY_ATTR} but this run "
+                f"carries none to compare; refusing rather than guessing")
+    for _key in _STUDY_IDENTITY_KEYS:
+        _rec = recorded.get(_key)
+        if _rec is None:
+            return (f"its {_STUDY_IDENTITY_ATTR} records no {_key}; "
+                    f"refusing rather than guessing")
+        _run = run_identity.get(_key)
+        if not _identity_field_ok(_key, _rec):
+            return (f"its {_STUDY_IDENTITY_ATTR}.{_key}={_rec!r} is not a "
+                    f"{_STUDY_IDENTITY_TYPES[_key].__name__}; refusing rather than guessing")
+        if not _identity_field_ok(_key, _run):
+            return (f"this run's {_key}={_run!r} is not a "
+                    f"{_STUDY_IDENTITY_TYPES[_key].__name__}; refusing rather than guessing")
+        if _rec != _run:
+            return (f"its {_STUDY_IDENTITY_ATTR}.{_key}={_rec!r} != this run's "
+                    f"{_run!r}")
+    return None
+
+
+# ============================================================================
 # DATA STRUCTURES (copied from window_optimizer.py)
 # ============================================================================
 
@@ -177,19 +336,38 @@ def create_incremental_save_callback(
     trial_history_context: dict = None,  # [S140b]
     survivor_accumulator: dict = None,   # [S149] per-trial NPZ checkpoint
     sampler_record: dict = None,         # [STEP1 SAMPLER] fix pass 2, Beta R1 Q3
+    baseline_trial_numbers=None,         # [Q1 s132a] finished trials before this run
 ):
     """
     Optuna callback that saves best-so-far results after each trial.
     Ensures crash recovery and WATCHER visibility.
     [S140b] Writes per-trial data to step1_trial_history when context provided.
-    """
+
+    [Q1 s132a, Beta X-STEP1-RESUME R1 Q1] `completed_trials` and `total_trials`
+    share ONE scope: this run. `total_trials` is this run's budget of NEW trial
+    attempts (s120a option i); `completed_trials` counts the COMPLETE trials this
+    run produced and `attempted_trials` every finished trial it produced (a
+    PRUNED attempt uses a slot without completing). The study-wide figures are
+    labelled separately: `study_completed_trials` (cumulative COMPLETE) and
+    `study_finished_trials_before_run`. `baseline_trial_numbers` is the set of
+    trial numbers already FINISHED when this run started; None = a fresh study
+    (every finished trial is this run's)."""
+    _baseline = frozenset(baseline_trial_numbers or ())
+
     def save_best_so_far(study, trial):
-        completed = len([t for t in study.trials if t.state.name == "COMPLETE"])
+        _run_finished = [t for t in study.trials
+                         if t.number not in _baseline and t.state.is_finished()]
+        completed = sum(1 for t in _run_finished if t.state.name == "COMPLETE")
         
         progress = {
             "status": "in_progress",
+            "trial_count_scope": "this_run",
             "completed_trials": completed,
+            "attempted_trials": len(_run_finished),
             "total_trials": total_trials,
+            "study_completed_trials": sum(
+                1 for t in study.trials if t.state.name == "COMPLETE"),
+            "study_finished_trials_before_run": len(_baseline),
             "last_updated": _patch_datetime.now().isoformat(),
             "last_trial_number": trial.number,
             "last_trial_value": trial.value,
@@ -232,15 +410,25 @@ def create_incremental_save_callback(
             # [B39 2026-12-06] The [S149] per-trial NPZ write that stood here is removed. It wrote
             # bidirectional_survivors_all.npz and bidirectional_survivors_binary.npz into the process cwd. Since
             # D3.5 those two names are compatibility symlinks owned by the finalizer (utils/run_finalizer.py
-            # _bootstrap_root_aliases), and crash protection is the D6 snapshot under .s172_checkpoint/<run_id>/
-            # (window_optimizer_integration_final.py _flush_npz_incremental). When a trial ended with 1 to 9
-            # unflushed bidirectional records the S149 write replaced the aliases with regular files and the
-            # finalizer stopped Step 1 with PublicationError (TODO B39; run06r2_20261206). The records stay in
-            # survivor_accumulator and reach the finalizer through _checkpoint_finalizer_input at the end of
-            # Step 1. Gemini X-B39-S149 R1 (owner 2026-12-06 16:20, 16:37 'proceed').
-            if survivor_accumulator is not None and survivor_accumulator.get('bidirectional'):
-                print(f"[S149-CKPT] Trial {trial.number}: per-trial NPZ write removed (B39); "
-                      f"{len(survivor_accumulator['bidirectional']):,} record(s) stay in memory for the finalizer")
+            # _bootstrap_root_aliases): the write replaced the aliases with regular files and the finalizer
+            # stopped Step 1 with PublicationError (TODO B39; run06r2_20261206). Gemini X-B39-S149 R1 (owner
+            # 2026-12-06 16:20, 16:37 'proceed'). The records reach the finalizer through
+            # _checkpoint_finalizer_input at the end of Step 1.
+            #
+            # [B107 2026-12-07] Crash protection for the tail the threshold-gated D6 flush leaves in memory
+            # (fewer than PRNG_FLUSH_EVERY new records): the trial-end callback FORCES the same flush path again,
+            # a second ATTEMPT after the objective's own (TODO B107; Q5 s132a: durable only after a successful
+            # validated write, recorded by _record_checkpoint_durability). The flush is non-fatal by contract
+            # — on any failure every record stays in memory for the finalizer — and with nothing pending it
+            # writes nothing. The import is lazy because this module is itself imported by the integration; the
+            # callback runs long after every module has loaded, so no import cycle exists.
+            if survivor_accumulator is not None:
+                from window_optimizer_integration_final import _flush_npz_incremental
+                _flush_npz_incremental(survivor_accumulator,
+                                       label=f"trial-end-{trial.number}", force=True)
+                # [Q5 s132a] a retry that succeeds here empties the study's undurable list
+                _record_checkpoint_durability(study, trial, survivor_accumulator,
+                                              at_objective_end=False)
             
             # Save survivors if this trial stored them and is the new best
             if trial.number == study.best_trial.number:
@@ -421,7 +609,8 @@ class OptunaBayesianSearch:
                resume_study: bool = False,
                study_name: str = '',
                trse_context_file: str = 'trse_context.json',
-               trial_history_context: dict = None) -> Dict:  # S121, [S140b]
+               trial_history_context: dict = None,
+               study_identity: dict = None) -> Dict:  # S121, [S140b], [RISK-2 s129b]
         """Run the Optuna study with the TPE sampler.
 
         S119: multivariate=True — models param correlations jointly
@@ -445,7 +634,8 @@ class OptunaBayesianSearch:
                 multivariate=True),
             resume_study=resume_study, study_name=study_name,
             trse_context_file=trse_context_file,
-            trial_history_context=trial_history_context)
+            trial_history_context=trial_history_context,
+            study_identity=_resolve_study_identity(self, study_identity))
 
     # -----------------------------------------------------------------
     # The sampler-neutral study body
@@ -461,7 +651,8 @@ class OptunaBayesianSearch:
                          resume_study: bool = False,
                          study_name: str = '',
                          trse_context_file: str = 'trse_context.json',
-                         trial_history_context: dict = None) -> Dict:
+                         trial_history_context: dict = None,
+                         study_identity: dict = None) -> Dict:
         """
         Run an Optuna study over the window search space with a CALLER-SUPPLIED
         sampler. Nothing in this body names, assumes or prefers a sampler class.
@@ -469,7 +660,10 @@ class OptunaBayesianSearch:
         Args:
             objective_function: takes a WindowConfig, returns an OptimizationResult
             bounds: search space boundaries
-            max_iterations: trial budget
+            max_iterations: the number of NEW trials this run adds to the study
+                (s120a option i, owner ruling 2026-12-07): a fresh study runs this
+                many, a resumed study with k COMPLETE trials runs this many more
+                (total k + max_iterations)
             scorer: converts a result into the scalar Optuna maximises
             sampler: any `optuna.samplers.BaseSampler`. REQUIRED and keyword-only
                 — there is deliberately no default, so a caller cannot get TPE
@@ -486,6 +680,23 @@ class OptunaBayesianSearch:
         # any storage lookup or study creation. A correct label (every existing caller) passes.
         from utils.step1_sampler import check_sampler_label as _s1s_check_label
         _s1s_check_label(sampler, sampler_metadata)
+        # [s120a option i] max_iterations is the number of NEW trials this run adds. A run
+        # that would add none sweeps nothing and (measured in M1,
+        # docs/CLAUDE_CODE_REPORT_STEP1_SEARCH_RECORD_STAGE1.md) would still publish and
+        # certify the interval. The S8 preflight in the integration child refuses the same
+        # case before dispatch; this is the body's own wall for direct callers.
+        # [RISK-6 2026-12-07, attack s126c RISK 6] a non-integer count is REFUSED, never
+        # truncated: `int(1.9) <= 0` passes while Optuna's n_trials=1.9 runs 2 trials.
+        if isinstance(max_iterations, bool) or not isinstance(max_iterations, int):
+            raise ValueError(
+                f"--trials is {max_iterations!r}, not an integer trial count; truncating "
+                f"it would silently change how many trials this run adds. Refused before "
+                f"any study or objective.")
+        if max_iterations <= 0:
+            raise ValueError(
+                f"--trials is {max_iterations!r}: this run would add no trial to the study, "
+                f"sweeps nothing, and must not publish or certify (M1). Refused before any "
+                f"study or objective.")
         _strategy_label = sampler_metadata.get('strategy', 'optuna')
         print(f"\n{'='*80}")
         print(f"🎯 OPTUNA WINDOW OPTIMIZATION")
@@ -599,6 +810,12 @@ bounds.max_skip_max)
             # Evaluate configuration — S115 M2: pass trial for pruning hook
             result = objective_function(config, optuna_trial=trial)
             result.iteration = trial.number
+            # [Q5 s132a] the objective's forced flush has run (B107); record, BEFORE
+            # Optuna marks this trial COMPLETE, whether it made the records durable
+            _ckd_acc = getattr(self, '_survivor_accumulator', None)
+            if _ckd_acc is not None:
+                _record_checkpoint_durability(trial.study, trial, _ckd_acc,
+                                              at_objective_end=True)
             
             # Store result
             all_results.append(result)
@@ -729,6 +946,7 @@ bounds.max_skip_max)
                     reverse=True
                 )
             _resume_found = False
+            _autopick_refusals = []
             for _candidate_db in _candidate_dbs:
                 if not _os.path.exists(_candidate_db):
                     print(f"   ⚠️  Study DB not found: {_candidate_db}")
@@ -785,14 +1003,40 @@ bounds.max_skip_max)
                         t for t in _candidate_study.trials
                         if t.state.name == "COMPLETE"
                     ])
-                    if _candidate_completed > 0 and (_candidate_completed < max_iterations or study_name):
+                    # [s120a option i] max_iterations is the number of NEW trials this run
+                    # adds, so a study with any COMPLETE trial is resumable no matter how
+                    # many it holds — the old `_candidate_completed < max_iterations` cap
+                    # (the per-run budget) is gone with the old meaning.
+                    if _candidate_completed > 0:
+                        # [RISK-3 2026-12-07, attack s126c RISK 3] the AUTOMATIC pick is
+                        # refused unless the study's RECORDED identity (dataset, PRNG,
+                        # seed range) matches this run's — otherwise the auto-pick can
+                        # resume a study made for another dataset, PRNG or seed range.
+                        # A study that recorded none is refused and NAMED. Named resumes
+                        # (--study-name) are the operator's explicit choice and are not
+                        # checked here. WATCHER is unaffected: it forces a fresh study
+                        # when no name is given and never reaches this loop.
+                        if not study_name:
+                            _ident_why = _autopick_identity_conflict(
+                                _candidate_study, study_identity)
+                            if _ident_why:
+                                _line = (f"refusing to auto-resume study "
+                                         f"{_candidate_name!r}: {_ident_why}")
+                                print(f"   ⛔ {_line}")
+                                _autopick_refusals.append(_line)
+                                continue
                         _resume = True
                         _resumed_completed = _candidate_completed
                         study_name = _candidate_name
                         storage_path = _candidate_storage
                         print(f"   🔄 RESUMING study: {_candidate_name}")
-                        print(f"   🔄 Completed: {_candidate_completed}/{max_iterations} trials")
-                        print(f"   🔄 Remaining: {max_iterations - _candidate_completed} trials")
+                        print(f"   🔄 Completed: {_candidate_completed} trials")
+                        # [Q1 s132a] attempts, not completions: a pruned or failed
+                        # attempt uses a slot without adding a COMPLETE trial
+                        print(f"   🔄 This run adds: up to {max_iterations} new trial attempt(s)")
+                        print(f"   🔄 Projected COMPLETE after: at most "
+                              f"{_candidate_completed + max_iterations} "
+                              f"(only if every attempt completes)")
                         _resume_found = True
                         break
                     else:
@@ -810,6 +1054,15 @@ bounds.max_skip_max)
                 self._step1_screen_resume_refusal = None
                 raise _S1ScrResumeErr(_s1o_msg)
             # [s95f end]
+            # [RISK-3 2026-12-07] a candidate with completed trials was examined
+            # but refused on identity: refuse the WHOLE automatic pick, in one
+            # clear line, instead of silently falling back to a fresh study the
+            # operator did not ask for (attack s126c RISK 3). With no candidate
+            # at all the fresh fallback below is unchanged.
+            if not _resume_found and _autopick_refusals:
+                raise Step1AutopickRefusal(
+                    "automatic study selection refused — no study's recorded "
+                    "identity matches this run: " + "; ".join(_autopick_refusals))
             if not _resume_found:
                 print(f"   📊 No resumable study found — starting fresh")
 
@@ -864,6 +1117,31 @@ bounds.max_skip_max)
                                          provisional_record_for as _s1s_provisional)
         if not _resume:
             _s1s_record_identity(study, sampler_metadata)
+            # [RISK-3 2026-12-07] a fresh study records THIS run's identity when
+            # the caller supplies it, so a later automatic resume can verify the
+            # dataset / PRNG / seed range match before adopting the study.
+            if study_identity is not None:
+                study.set_user_attr(_STUDY_IDENTITY_ATTR, dict(study_identity))
+        else:
+            # [Q3 s132a, Beta X-STEP1-RESUME R1 Q3] a resume (in practice a NAMED one:
+            # an automatic pick only resumes a matching identity) that appends trials
+            # under an identity the study's record does not describe marks the study
+            # mixed, before any trial, so a later unnamed run cannot adopt the mixed
+            # history as a match. Only a study that recorded an identity is marked; one
+            # that recorded none is already refused by the automatic pick.
+            _recorded_ident = (study.user_attrs or {}).get(_STUDY_IDENTITY_ATTR)
+            if (isinstance(_recorded_ident, dict) and _recorded_ident
+                    and not (study.user_attrs or {}).get(_STUDY_IDENTITY_MIXED_ATTR)):
+                _mix_why = _identity_value_conflict(study, study_identity)
+                if _mix_why:
+                    study.set_user_attr(_STUDY_IDENTITY_MIXED_ATTR, {
+                        "reason": _mix_why,
+                        "run_identity": (dict(study_identity)
+                                         if isinstance(study_identity, dict) else None),
+                        "study_trials_at_mark": len(study.trials),
+                    })
+                    print(f"   ⚠️  Study {study_name}: marked {_STUDY_IDENTITY_MIXED_ATTR} "
+                          f"({_mix_why}); automatic selection will refuse it from now on")
         _s1s_prov_record = _s1s_provisional(sampler_metadata)
 
         # The wall above is checked against the DISCOVERY bookkeeping; this one
@@ -877,6 +1155,29 @@ bounds.max_skip_max)
                 f"was created here, not loaded. A fresh study is not the study "
                 f"the recovered checkpoint was taken from. No objective has "
                 f"executed and no candidate has been admitted.")
+        # [Q5 s132a, Beta X-STEP1-RESUME R1 Q5] COMPLETE is not proof that a trial's
+        # records reached the checkpoint: a trial whose forced flush failed (ENOSPC, no
+        # run context) and whose process then died is COMPLETE with records that were
+        # only in memory. A resume — checkpoint or plain — names those trials loudly,
+        # as PENDING AT THE LAST RECORDED CHECK, not as lost (Q5 s134b, Beta R2 Q5: a
+        # process can stop after a later successful flush and before the study update;
+        # only recovery evidence establishes loss). It does not refuse: the D6 failure contract stays non-fatal (owner); whether
+        # a checkpoint resume should refuse over them is an owner question.
+        if _resume:
+            _ckd_pending = sorted(
+                e.get("trial") for e in
+                ((study.user_attrs or {}).get(_CKPT_UNDURABLE_STUDY_ATTR) or [])
+                if isinstance(e, dict))
+            if _ckd_pending:
+                import sys as _sys_ckd2
+                print(f"[S172-D6.2-CHECKPOINT] WARNING: resumed study {study_name!r} lists "
+                      f"trial(s) {_ckd_pending} with records that were PENDING (not yet in a "
+                      f"validated checkpoint) at the last recorded check "
+                      f"(step1_checkpoint_undurable_trials). The earlier process may have "
+                      f"written them in a later flush before it stopped; this record does "
+                      f"not establish that they are missing from a recovered checkpoint. "
+                      f"Verify against the recovered checkpoint before relying on them.", file=_sys_ckd2.stderr)
+                self._step1_undurable_trials_at_resume = _ckd_pending
 
         self._trial_history_context = trial_history_context  # [S140b]
 
@@ -916,18 +1217,29 @@ bounds.max_skip_max)
         # the recovered maximum in the integration layer and cannot re-enter the
         # recovered namespace no matter what number Optuna hands out.
 
-        # Trials remaining: full count on fresh, remainder on resume
+        # Trials to run: max_iterations NEW trials, fresh or resumed (s120a option i,
+        # owner ruling 2026-12-07). A resumed study with _resumed_completed COMPLETE
+        # trials runs max_iterations more (total _resumed_completed + max_iterations);
+        # the old `max_iterations - _resumed_completed` remainder made a met budget run
+        # zero objective calls (M1) and capped the study at the per-run budget forever.
         # S125: n_parallel>1 dispatched externally; this path always n_jobs=1
-        _trials_to_run = max_iterations - _resumed_completed
+        _trials_to_run = max_iterations
         
         # Run optimization with incremental save callback
         # [S140b] trial_history_context flows from optimize_window
         _th_context = self._trial_history_context if hasattr(self, '_trial_history_context') else None
         _survivor_acc = getattr(self, '_survivor_accumulator', None)  # [S149] per-trial checkpoint
+        # [Q1 s132a] the progress record counts THIS run's trials against THIS run's
+        # budget: the trials already finished before optimize() are the baseline.
+        # Enqueued warm-start trials (WAITING) are not finished, so they count as
+        # this run's when they execute.
+        _baseline_trial_numbers = frozenset(
+            t.number for t in study.trials if t.state.is_finished())
         _incremental_callback = create_incremental_save_callback(
             output_config_path="optimal_window_config.json",
             output_survivors_path="bidirectional_survivors.json",
             total_trials=max_iterations,
+            baseline_trial_numbers=_baseline_trial_numbers,
             trial_history_context=_th_context,
             survivor_accumulator=_survivor_acc,  # [S149]
             # [STEP1 SAMPLER] fix pass 2 (Beta R1 Q3): passed ONLY under the random control
@@ -1085,7 +1397,8 @@ class OptunaRandomSearch(OptunaBayesianSearch):
                resume_study: bool = False,
                study_name: str = '',
                trse_context_file: str = 'trse_context.json',
-               trial_history_context: dict = None) -> Dict:
+               trial_history_context: dict = None,
+               study_identity: dict = None) -> Dict:   # [RISK-2 s129b]
         from optuna.samplers import RandomSampler
         sampler = RandomSampler(seed=self.seed)
         return self.run_optimization(
@@ -1096,7 +1409,8 @@ class OptunaRandomSearch(OptunaBayesianSearch):
                 seed=self.seed, n_startup_trials=None, multivariate=None),
             resume_study=resume_study, study_name=study_name,
             trse_context_file=trse_context_file,
-            trial_history_context=trial_history_context)
+            trial_history_context=trial_history_context,
+            study_identity=_resolve_study_identity(self, study_identity))
 
 
 # Operator-selected sampler arms. Deliberately NOT wired to any advisor,

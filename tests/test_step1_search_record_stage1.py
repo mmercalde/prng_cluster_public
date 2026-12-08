@@ -93,6 +93,7 @@ def quiet():
 _MOD_PATHS = {
     "utils.step1_search_ledger": os.path.join(ROOT, "utils", "step1_search_ledger.py"),
     "window_optimizer_integration_final": os.path.join(ROOT, "window_optimizer_integration_final.py"),
+    "window_optimizer_bayesian": os.path.join(ROOT, "window_optimizer_bayesian.py"),
     "agents.watcher_agent": os.path.join(ROOT, "agents", "watcher_agent.py"),
     "window_optimizer": os.path.join(ROOT, "window_optimizer.py"),
 }
@@ -542,14 +543,15 @@ def g1_zero_survivors_credited():
 
 def g1_complete_trial_of_other_chunk():
     """The study holds a COMPLETE trial from an earlier chunk; this chunk's only trial is
-    COMPLETE without sweep evidence (the miner 'pruned' return shape). No credit."""
+    COMPLETE without sweep evidence (the miner 'pruned' return shape). No credit.
+    [s120a option i] --trials 1 ADDS one trial, which is the exact shape needed here."""
     with integ_env() as d:
         run_chunk(Behaviour(["ok"]), seed_start=0, seed_count=1000, trials=1)
         study = latest_study(d)
         n_before = len(coverage_rows(d))
         expect_raises("Step1NoCreditError",
                       lambda: run_chunk(Behaviour(["noev"]), seed_start=1000, seed_count=1000,
-                                        trials=2, resume=True, study=study))
+                                        trials=1, resume=True, study=study))
         import optuna
         st = optuna.load_study(study_name=study, storage=f"sqlite:///{d}/optuna_studies/{study}.db")
         nc = sum(1 for t in st.trials if t.state.name == "COMPLETE")
@@ -610,20 +612,163 @@ def g1_miner_evidence_reads_ledger():
 # ===========================================================================
 # G2 — BUDGET AND RESUME
 # ===========================================================================
-def g2_m1_case_refused():
-    """M1 run B after the change: a resumed study that already met its budget refuses
-    before dispatch, naming the counts — never a silent certification."""
+def _study_state(d, name):
+    import optuna
+    st = optuna.load_study(study_name=name, storage=f"sqlite:///{d}/optuna_studies/{name}.db")
+    return st, sum(1 for t in st.trials if t.state.name == "COMPLETE")
+
+
+def g2_fresh_runs_n():
+    """[s120a option i] A FRESH study with --trials 1 runs exactly 1 trial."""
+    with integ_env() as d:
+        beh = Behaviour(["ok"])
+        run_chunk(beh, seed_start=0, seed_count=1000, trials=1)
+        ok_(beh.calls == [{"kind": "ok", "optuna": 0}], f"fresh calls: {beh.calls}")
+        _, nc = _study_state(d, latest_study(d))
+        ok_(nc == 1, f"fresh study COMPLETE count {nc}, expected 1")
+        return "fresh study, --trials 1 -> exactly 1 trial (number 0)"
+
+
+def g2_resume_adds_n():
+    """[s120a option i] The SAME study resumed with --trials 1 runs exactly 1 more
+    (total 2), and the search ledger accepts it: chunk-open #2 on the same study with
+    study_trials_at_open=1, both chunks credited, cursor advances."""
+    with integ_env() as d:
+        led = ledger_at("prng_analysis.db")
+        rec, _ = open_simple(led, trials=1, chunk=1000)
+        run_chunk(Behaviour(["ok"]), seed_start=0, seed_count=1000, trials=1,
+                  search_id=rec.search_id)
+        study = latest_study(d)
+        beh = Behaviour(["ok"])
+        run_chunk(beh, seed_start=1000, seed_count=1000, trials=1, resume=True, study=study,
+                  search_id=rec.search_id)
+        ok_(beh.calls == [{"kind": "ok", "optuna": 1}], f"resume calls: {beh.calls}")
+        _, nc = _study_state(d, study)
+        ok_(nc == 2, f"study COMPLETE count {nc}, expected 2")
+        chunks = search_rows(d, "step1_chunk_open")
+        ok_(len(chunks) == 2
+            and chunks[0]["study_name"] == chunks[1]["study_name"] == study
+            and chunks[0]["study_trials_at_open"] == 0
+            and chunks[1]["study_trials_at_open"] == 1
+            and chunks[0]["budget_target"] == chunks[1]["budget_target"] == 1,
+            f"chunk rows: {chunks}")
+        ok_([r[:2] for r in coverage_rows(d)] == [(0, 1000), (1000, 2000)],
+            f"coverage: {coverage_rows(d)}")
+        ok_(ledger_at("prng_analysis.db").cursor(rec).next_seed_start == 2000,
+            "the search did not advance to 2000")
+        return "resume with --trials 1 -> exactly 1 more trial (number 1); study=2; cursor 2000"
+
+
+def _progress_record(d):
+    import json as _j
+    with open(os.path.join(d, "optimal_window_config.json"), encoding="utf-8") as f:
+        return _j.load(f)
+
+
+def g2_progress_scope():
+    """[Q1 s132a, Beta X-STEP1-RESUME R1 Q1] the progress record's numerator and
+    denominator share ONE scope — this run. The second --trials 1 run (named resume)
+    records completed_trials=1 of total_trials=1 (not 2 of 1), the cumulative count is
+    labelled study_completed_trials=2, and a PRUNED attempt uses a slot (attempted 1)
+    without completing (completed 0)."""
+    _keys = ("trial_count_scope", "completed_trials", "attempted_trials", "total_trials",
+             "study_completed_trials", "study_finished_trials_before_run")
+    with integ_env() as d:
+        run_chunk(Behaviour(["ok"]), seed_start=0, seed_count=1000, trials=1)
+        p1 = _progress_record(d)
+        ok_(tuple(p1.get(k) for k in _keys) == ("this_run", 1, 1, 1, 1, 0),
+            f"fresh run progress: {[(k, p1.get(k)) for k in _keys]}")
+        study = latest_study(d)
+        run_chunk(Behaviour(["ok"]), seed_start=1000, seed_count=1000, trials=1,
+                  resume=True, study=study)
+        p2 = _progress_record(d)
+        ok_(tuple(p2.get(k) for k in _keys) == ("this_run", 1, 1, 1, 2, 1),
+            f"second --trials 1 run progress: {[(k, p2.get(k)) for k in _keys]}")
+        ok_(p2["completed_trials"] <= p2["total_trials"],
+            f"completed {p2['completed_trials']} > total {p2['total_trials']}")
+        expect_raises("Step1NoCreditError", lambda: run_chunk(
+            Behaviour(["prune"]), seed_start=2000, seed_count=1000, trials=1,
+            resume=True, study=study))
+        p3 = _progress_record(d)
+        ok_(tuple(p3.get(k) for k in _keys) == ("this_run", 0, 1, 1, 2, 2),
+            f"pruned attempt progress: {[(k, p3.get(k)) for k in _keys]}")
+        return ("fresh 1/1 (study 1); second --trials 1 run 1/1 (study 2, not 2/1); "
+                "pruned attempt: completed 0, attempted 1, total 1, study 2")
+
+
+def g2_zero_or_negative_refused():
+    """[s120a option i, M1 protection] --trials 0 or negative refuses BEFORE dispatch,
+    fresh or resumed: zero objective calls, nothing published or certified."""
+    with integ_env() as d:
+        for trials in (0, -3):
+            beh = Behaviour(["ok"])
+            e = expect_raises("Step1ChunkBudgetError", lambda: run_chunk(
+                beh, seed_start=0, seed_count=1000, trials=trials))
+            ok_(beh.calls == [], f"trials={trials}: the objective ran: {beh.calls}")
+            ok_("would add" in str(e) and "runs no trial" in str(e), f"trials={trials}: {e}")
+        ok_(coverage_rows(d) == [], f"coverage written: {coverage_rows(d)}")
     with integ_env() as d:
         run_chunk(Behaviour(["ok"]), seed_start=0, seed_count=1000, trials=1)
         study = latest_study(d)
         beh = Behaviour(["ok"])
-        e = expect_raises("Step1ChunkBudgetError",
-                          lambda: run_chunk(beh, seed_start=1000, seed_count=1000, trials=1,
-                                            resume=True, study=study))
-        ok_(beh.calls == [], f"the objective ran: {beh.calls}")
+        e = expect_raises("Step1ChunkBudgetError", lambda: run_chunk(
+            beh, seed_start=1000, seed_count=1000, trials=0, resume=True, study=study))
+        ok_(beh.calls == [], f"resumed trials=0: the objective ran: {beh.calls}")
         ok_([r[:2] for r in coverage_rows(d)] == [(0, 1000)], f"coverage: {coverage_rows(d)}")
-        ok_("completed=1" in str(e) and "budget=1" in str(e), f"counts not named: {e}")
-        return "zero-trial chunk refused before dispatch: " + str(e)[-40:]
+        return "trials 0 and -3 refused on fresh runs; resumed trials=0 refused; zero calls"
+
+
+def _bayesian_body_wall(trials, storage_base):
+    """The study body's own wall for DIRECT callers (window_optimizer_bayesian, before any
+    study or objective). Storage redirected into the suite's temp root."""
+    import importlib
+    B = importlib.import_module("window_optimizer_bayesian")
+    from window_optimizer import SearchBounds
+    prev = B._OPTUNA_STORAGE_BASE
+    B._OPTUNA_STORAGE_BASE = storage_base
+    try:
+        B.OptunaBayesianSearch(n_startup_trials=1, seed=0).run_optimization(
+            lambda c, optuna_trial=None: None, SearchBounds(), trials, B.ResultScorer(),
+            sampler=B.optuna.samplers.RandomSampler(seed=0),
+            sampler_metadata={"strategy": "t"})
+    finally:
+        B._OPTUNA_STORAGE_BASE = prev
+
+
+def g2_fractional_refused():
+    """[s127b RISK 6, attack s126c RISK 6] a non-integer --trials is REFUSED, never
+    truncated: `int(1.9)` would read "adds 1" while Optuna's n_trials=1.9 runs 2. Both
+    walls — the S8 preflight and the study body's own — refuse before anything runs."""
+    with integ_env() as d:
+        for trials in (1.9, "5", True):
+            beh = Behaviour(["ok"])
+            e = expect_raises("Step1ChunkBudgetError", lambda: run_chunk(
+                beh, seed_start=0, seed_count=1000, trials=trials))
+            ok_(beh.calls == [], f"trials={trials!r}: the objective ran: {beh.calls}")
+            ok_("not an integer trial count" in str(e), f"trials={trials!r}: {e}")
+        ok_(coverage_rows(d) == [], f"coverage written: {coverage_rows(d)}")
+        for trials in (1.9, True):
+            e = expect_raises("ValueError", lambda t=trials: _bayesian_body_wall(t, d))
+            ok_("not an integer trial count" in str(e), f"body trials={trials!r}: {e}")
+        return ("trials 1.9, '5' and True refused as non-integer before dispatch (S8) and at "
+                "the body wall; zero calls, nothing written")
+
+
+def g2_fresh_study_for_owned_search_refused():
+    """[s120a option i] S9: a search that owns a study still refuses a run that would open
+    a FRESH study (no --resume-study / --study-name) — before dispatch."""
+    with integ_env() as d:
+        led = ledger_at("prng_analysis.db")
+        rec, _ = open_simple(led, trials=1, chunk=1000)
+        run_chunk(Behaviour(["ok"]), seed_start=0, seed_count=1000, trials=1,
+                  search_id=rec.search_id)
+        beh = Behaviour(["ok"])
+        e = expect_raises("Step1SearchPreflightError", lambda: run_chunk(
+            beh, seed_start=1000, seed_count=1000, trials=1, search_id=rec.search_id))
+        ok_(beh.calls == [], f"the objective ran: {beh.calls}")
+        ok_("owns study" in str(e) and "fresh study" in str(e), f"message: {e}")
+        ok_([r[:2] for r in coverage_rows(d)] == [(0, 1000)], f"coverage: {coverage_rows(d)}")
+        return "search owns a study -> a run that would create a fresh study refused"
 
 
 def g2_fail_only():
@@ -644,6 +789,76 @@ def g2_pruned_only_no_search():
                                         trials=1))
         ok_(coverage_rows(d) == [], "coverage written")
         return "PRUNED-only chunk outside any search -> no credit"
+
+
+def _study_attrs(d, name):
+    st, _ = _study_state(d, name)
+    return st.user_attrs, len(st.trials)
+
+
+def g2_named_continuation_marks_mixed():
+    """[Q3 s132a, Beta X-STEP1-RESUME R1 Q3] fresh [0,1000), NAMED continuation
+    [1000,2000), then an UNNAMED [0,1000): the recorded identity still says [0,1000)
+    but the study holds [1000,2000) trials too. The named continuation marks the study
+    step1_study_identity_mixed before its trial; the unnamed auto-pick refuses it BY
+    NAME with zero objective calls; the explicit --study-name route stays open."""
+    import window_optimizer_bayesian as WOB
+    mixed = WOB._STUDY_IDENTITY_MIXED_ATTR
+    with integ_env() as d:
+        run_chunk(Behaviour(["ok"]), seed_start=0, seed_count=1000, trials=1)
+        study = latest_study(d)
+        run_chunk(Behaviour(["ok"]), seed_start=1000, seed_count=1000, trials=1,
+                  resume=True, study=study)
+        attrs, nt = _study_attrs(d, study)
+        ok_(isinstance(attrs.get(mixed), dict) and attrs[mixed].get("study_trials_at_mark") == 1
+            and "seed_start" in attrs[mixed].get("reason", ""),
+            f"named continuation over [1000,2000) did not mark the study: {attrs.get(mixed)}")
+        ok_(attrs.get(WOB._STUDY_IDENTITY_ATTR, {}).get("seed_start") == 0,
+            f"the creation identity was rewritten: {attrs.get(WOB._STUDY_IDENTITY_ATTR)}")
+        beh = Behaviour(["ok"])
+        e = expect_raises("Step1AutopickRefusal", lambda: run_chunk(
+            beh, seed_start=0, seed_count=1000, trials=1, resume=True))
+        ok_(beh.calls == [], f"the unnamed run executed a trial on the mixed study: {beh.calls}")
+        ok_(study in str(e) and mixed in str(e), f"refusal does not name study + marker: {e}")
+        _, nt2 = _study_attrs(d, study)
+        ok_(nt2 == 2, f"trials appended to the mixed study: {nt2}")
+        beh = Behaviour(["ok"])
+        run_chunk(beh, seed_start=0, seed_count=1000, trials=1, resume=True, study=study)
+        ok_(beh.calls == [{"kind": "ok", "optuna": 2}], f"named escape hatch: {beh.calls}")
+    with integ_env() as d:
+        # control: a named resume with the SAME identity does not mark the study, and a
+        # later unnamed run still adopts it
+        run_chunk(Behaviour(["ok"]), seed_start=0, seed_count=1000, trials=1)
+        study = latest_study(d)
+        run_chunk(Behaviour(["ok"]), seed_start=0, seed_count=1000, trials=1,
+                  resume=True, study=study)
+        attrs, _ = _study_attrs(d, study)
+        ok_(mixed not in attrs, f"a same-identity named resume marked the study: {attrs}")
+        beh = Behaviour(["ok"])
+        run_chunk(beh, seed_start=0, seed_count=1000, trials=1, resume=True)
+        ok_(beh.calls == [{"kind": "ok", "optuna": 2}], f"matching auto-pick: {beh.calls}")
+    return ("named [1000,2000) continuation marks the study; unnamed [0,1000) refused by "
+            "name, zero calls; named escape hatch runs; same-identity control unmarked "
+            "and auto-picked")
+
+
+def g2_identity_field_types():
+    """[Q3 s132a] the automatic pick checks field TYPES as well as values: a recorded
+    `false` / `1000.0` is not the integer seed bound 0 / 1000 (Python equality says it
+    is). A bool in the run's own identity is refused the same way."""
+    import types as _t
+    import window_optimizer_bayesian as WOB
+    good = {"dataset_identity": "ab" * 32, "prng_base": "java_lcg",
+            "seed_start": 0, "seed_end_exclusive": 1000}
+    st = lambda rec: _t.SimpleNamespace(user_attrs={WOB._STUDY_IDENTITY_ATTR: rec})
+    ok_(WOB._autopick_identity_conflict(st(dict(good)), good) is None, "exact match refused")
+    for key, bad in (("seed_start", False), ("seed_end_exclusive", 1000.0),
+                     ("seed_start", 0.0), ("prng_base", None)):
+        why = WOB._autopick_identity_conflict(st({**good, key: bad}), good)
+        ok_(why is not None and key in why, f"recorded {key}={bad!r} accepted: {why}")
+    why = WOB._autopick_identity_conflict(st(dict(good)), {**good, "seed_start": False})
+    ok_(why is not None and "this run's seed_start" in why, f"run bool accepted: {why}")
+    return "recorded False / 1000.0 / 0.0 / None and a run-side bool all refused; exact match allowed"
 
 
 # ===========================================================================
@@ -1605,7 +1820,14 @@ GATES = [
     ("G1 miner evidence read from the run's stripe rows", g1_miner_evidence_reads_ledger),
     ("G1/Beta Q1 real legacy route: failed jobs -> no credit; success control credited", g1_legacy_failed_jobs_not_credited),
     ("G1/Beta Q1 ZMQ refused certification; PWC only on its completion evidence", g1_pwc_zmq_refused),
-    ("G2 M1 case: met budget -> refused before dispatch, counts named", g2_m1_case_refused),
+    ("G2/s120a fresh study with --trials 1 runs exactly 1 trial", g2_fresh_runs_n),
+    ("G2/s120a resume with --trials 1 adds exactly 1 (study=2, ledger accepts)", g2_resume_adds_n),
+    ("G2/Beta Q1 progress record: one run scope; second --trials 1 run 1/1; pruned attempt", g2_progress_scope),
+    ("G2/Beta Q3 named continuation marks the study mixed; unnamed auto-pick refuses it", g2_named_continuation_marks_mixed),
+    ("G2/Beta Q3 identity field types checked as well as values", g2_identity_field_types),
+    ("G2/s120a --trials 0 or negative refused before dispatch (M1)", g2_zero_or_negative_refused),
+    ("G2/s127b non-integer --trials refused, never truncated (RISK 6)", g2_fractional_refused),
+    ("G2/s120a S9: fresh study for a search that owns one refused", g2_fresh_study_for_owned_search_refused),
     ("G2 FAIL-only chunk -> no credit", g2_fail_only),
     ("G2 PRUNED-only chunk (no search) -> no credit", g2_pruned_only_no_search),
     ("G3 retry of an opening -> same id", g3_retry_same_id),
@@ -1638,8 +1860,10 @@ GATES = [
     ("G-ROUTE-START route guard (successor of G-MINER-START)", g_miner_start),
 ]
 
-L_MOD, I_MOD, W_MOD, WO_MOD = ("utils.step1_search_ledger", "window_optimizer_integration_final",
-                               "agents.watcher_agent", "window_optimizer")
+L_MOD, I_MOD, B_MOD, W_MOD, WO_MOD = ("utils.step1_search_ledger",
+                                      "window_optimizer_integration_final",
+                                      "window_optimizer_bayesian",
+                                      "agents.watcher_agent", "window_optimizer")
 MUTANT_SPECS = [
     ("M-CREDIT-GATE removed", I_MOD, "        if not _s1_ok:\n", "        if False:\n",
      g1_no_complete_trial),
@@ -1654,8 +1878,47 @@ MUTANT_SPECS = [
     ("M-PHASE check removed", L_MOD,
      "        missing = [p for p in need if str(p) not in phases and p not in phases]\n",
      "        missing = []\n", g1_missing_phase),
-    ("M-BUDGET refusal removed (S8)", I_MOD, "    if done is not None and done >= int(max_iterations):\n",
-     "    if False:\n", g2_m1_case_refused),
+    ("M-BUDGET refusal removed (S8)", I_MOD, "    if n <= 0:\n",
+     "    if False:\n", g2_zero_or_negative_refused),
+    ("M-INTEGER wall removed (S8 child, RISK 6, s127b)", I_MOD,
+     "    if isinstance(max_iterations, bool) or not isinstance(max_iterations, int):\n",
+     "    if False:\n", g2_fractional_refused),
+    ("M-INTEGER wall removed (body, RISK 6, s127b)", B_MOD,
+     "        if isinstance(max_iterations, bool) or not isinstance(max_iterations, int):\n",
+     "        if False:\n", g2_fractional_refused),
+    ("M-PROGRESS cumulative completed_trials (Beta Q1, s132a)", B_MOD,
+     '        completed = sum(1 for t in _run_finished if t.state.name == "COMPLETE")\n',
+     '        completed = sum(1 for t in study.trials if t.state.name == "COMPLETE")\n',
+     g2_progress_scope),
+    ("M-PROGRESS baseline not passed (Beta Q1, s132a)", B_MOD,
+     "            baseline_trial_numbers=_baseline_trial_numbers,\n",
+     "            baseline_trial_numbers=None,\n", g2_progress_scope),
+    ("M-PROGRESS attempts counted as completions (Beta Q1, s132a)", B_MOD,
+     '            "attempted_trials": len(_run_finished),\n',
+     '            "attempted_trials": completed,\n', g2_progress_scope),
+    ("M-MIXED marker not written on a named continuation (Beta Q3, s132a)", B_MOD,
+     "                    study.set_user_attr(_STUDY_IDENTITY_MIXED_ATTR, {\n",
+     "                    (lambda *a: None)(_STUDY_IDENTITY_MIXED_ATTR, {\n",
+     g2_named_continuation_marks_mixed),
+    ("M-MIXED marker ignored by the auto-pick (Beta Q3, s132a)", B_MOD,
+     "    if _mixed:\n        return (f\"it is marked",
+     "    if False:\n        return (f\"it is marked",
+     g2_named_continuation_marks_mixed),
+    ("M-TYPES recorded field type not checked (Beta Q3, s132a)", B_MOD,
+     "        if not _identity_field_ok(_key, _rec):\n",
+     "        if False:\n", g2_identity_field_types),
+    ("M-TYPES bool accepted as int (Beta Q3, s132a)", B_MOD,
+     "    return isinstance(value, _t) and not isinstance(value, bool)\n",
+     "    return isinstance(value, _t)\n", g2_identity_field_types),
+    ("M-RESUME remainder reinstated (old meaning, s120a)", B_MOD,
+     "        _trials_to_run = max_iterations\n",
+     "        _trials_to_run = max_iterations - _resumed_completed\n", g2_resume_adds_n),
+    ("M-FRESH one trial removed (old meaning, s120a)", B_MOD,
+     "        _trials_to_run = max_iterations\n",
+     "        _trials_to_run = max_iterations - 1\n", g2_fresh_runs_n),
+    ("M-S9 fresh-study refusal removed (S9 child, s120a)", I_MOD,
+     "    elif bound is not None:\n",
+     "    elif False:\n", g2_fresh_study_for_owned_search_refused),
     ("M-RETRY id not deterministic", L_MOD, "    return \"s1s-\" + sha256_text(canonical_json(payload))\n",
      "    return \"s1s-\" + uuid.uuid4().hex\n", g3_retry_same_id),
     ("M-REPEAT reopens a closed identity", L_MOD, "                    if state == \"open\":\n",

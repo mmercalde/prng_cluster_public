@@ -981,16 +981,20 @@ def serve_trial_result():
 
 @contextlib.contextmanager
 def _flush_spy(module):
-    """Replace the module's `_flush_npz_incremental` with a recording stub."""
+    """Replace the module's `_flush_npz_incremental` with a recording stub.
+    [s127b BREAK 2] the stub accepts the new `force` keyword and records it, so
+    the gates can credit the forced end-of-objective call."""
     calls = []
+    forced = []
     real = module._flush_npz_incremental
 
-    def _spy(accumulator, label=None):
+    def _spy(accumulator, label=None, force=False):
         calls.append((id(accumulator), label))
+        forced.append(force)
 
     module._flush_npz_incremental = _spy
     try:
-        yield calls
+        yield calls, forced
     finally:
         module._flush_npz_incremental = real
 
@@ -1051,7 +1055,7 @@ def g13_miner_path_isolation():
            "forward_count": 17, "reverse_count": 23}
     before = (len(acc["bidirectional"]), acc["forward_count"], acc["reverse_count"])
 
-    with _flush_spy(mod) as calls0:
+    with _flush_spy(mod) as (calls0, _forced0):
         with contextlib.redirect_stdout(io.StringIO()):
             try:
                 tr0 = mod._build_test_result_from_miner(
@@ -1080,7 +1084,7 @@ def g13_miner_path_isolation():
 
     acc = {"bidirectional": list(sentinel),
            "forward_count": 17, "reverse_count": 23}
-    with _flush_spy(mod) as calls:
+    with _flush_spy(mod) as (calls, forced):
         with contextlib.redirect_stdout(io.StringIO()):
             tr = mod._build_test_result_from_miner(
                 result, acc, make_config(), PRNG_BASE, TRIAL_NUMBER,
@@ -1108,16 +1112,21 @@ def g13_miner_path_isolation():
     assert label == f"chunk/trial-{TRIAL_NUMBER}", (
         f"flush label {label!r} != {f'chunk/trial-{TRIAL_NUMBER}'!r}")
     assert flushed_id == id(acc), "the flush received a different accumulator"
+    # [s127b B107 BREAK-2] the miner builder's end-of-objective flush is FORCED:
+    # a COMPLETE trial's pending tail must be on disk before the objective
+    # returns (the trial-end callback runs after Optuna already marked COMPLETE).
+    assert forced == [True], (
+        f"the end-of-objective flush was not forced: {forced}")
 
     # A different trial number moves the label with it, once per invocation.
-    with _flush_spy(mod) as calls2:
+    with _flush_spy(mod) as (calls2, _forced2):
         with contextlib.redirect_stdout(io.StringIO()):
             mod._build_test_result_from_miner(result, acc, make_config(),
                                               PRNG_BASE, 41, phase5_sink=sink)
     assert [lbl for _i, lbl in calls2] == ["chunk/trial-41"], calls2
 
     # accumulator=None -> no flush at all, and no crash.
-    with _flush_spy(mod) as calls3:
+    with _flush_spy(mod) as (calls3, _forced3):
         with contextlib.redirect_stdout(io.StringIO()):
             tr_none = mod._build_test_result_from_miner(
                 result, None, make_config(), PRNG_BASE, TRIAL_NUMBER,
@@ -1337,11 +1346,17 @@ _MUTANTS: List[Tuple[str, str, str, str, Tuple[str, ...]]] = [
     (
         # G13 bite proof #2 [D6] — the threshold-gated flush is dropped,
         # shifting flush cadence away from the pre-D3.25 shared path.
+        # [s127b BREAK-2] the anchor is the forced call; the mutant deletes it.
         "miner path drops the flush call",
         "woif",
         "    if accumulator is not None:\n"
         "        # [S152] Same call, same place, same cadence as every other backend.\n"
-        '        _flush_npz_incremental(accumulator, label=f"chunk/trial-{trial_number}")',
+        "        # [B107 BREAK-2 2026-12-07] FORCED like the other end-of-objective\n"
+        "        # builders: the miner path is the same end-of-objective accumulator\n"
+        "        # mutation, and a COMPLETE miner trial must have its pending records on\n"
+        "        # disk before the objective returns.\n"
+        '        _flush_npz_incremental(accumulator, label=f"chunk/trial-{trial_number}",\n'
+        '                               force=True)',
         "    if accumulator is not None:\n"
         "        pass",
         ("G13",),

@@ -1229,7 +1229,12 @@ def run_bayesian_optimization(
             with open(output_config, 'r') as f:
                 existing = json.load(f)
             # Preserve incremental tracking fields
+            # [Q1 s132a] the this-run scope label, attempts and the labelled study-wide
+            # counts travel with completed_trials / total_trials so the final file keeps
+            # one consistent scope (Beta X-STEP1-RESUME R1 Q1)
             incremental_fields = ['status', 'completed_trials', 'total_trials', 
+                                  'trial_count_scope', 'attempted_trials',
+                                  'study_completed_trials', 'study_finished_trials_before_run',
                                   'best_trial_number', 'best_value', 'best_bidirectional_count',
                                   'last_updated', 'last_trial_number', 'last_trial_value']
             for field in incremental_fields:
@@ -1530,6 +1535,32 @@ def run_with_config(
             _rs_i * max_seeds, use_persistent_workers=use_persistent_workers,
             context=f"run_with_config plan iteration {_rs_i + 1}/{_s145_iterations}")
 
+    # [B106 2026-12-07] FAIL CLOSED BEFORE ANY WRITE OR FLEET WORK.
+    # This route later shells out to convert_survivors_to_binary.py, whose
+    # default output name is `<output_survivors stem>_binary.npz` in the
+    # process cwd. Since D3.5 the two root names
+    # `bidirectional_survivors_all.npz` / `bidirectional_survivors_binary.npz`
+    # are compatibility symlinks OWNED BY THE FINALIZER
+    # (utils.run_finalizer._bootstrap_root_aliases): writing through the link
+    # corrupts the certified generation inside .s172_accumulator/current/, and
+    # writing a regular file in a clean root makes the next finalize_run raise
+    # PublicationError. The refusal is resolved BEFORE the coordinator exists,
+    # so no sieve runs and nothing is written. (WATCHER and the step manifests
+    # never pass --config-file, so this changes no production path.)
+    from convert_survivors_to_binary import (
+        FinalizerAliasRefusal as _FinalizerAliasRefusal,
+        assert_not_finalizer_alias as _assert_not_finalizer_alias,
+    )
+    _converter_output_npz = Path(output_survivors).parent / (
+        f"{Path(output_survivors).stem}_binary.npz")
+    try:
+        _assert_not_finalizer_alias(_converter_output_npz)
+    except _FinalizerAliasRefusal as _alias_refusal:
+        print(f"\n❌ {_alias_refusal}")
+        print("   The --config-file route refuses to convert survivors at a "
+              "finalizer-owned path; nothing was written and no sieve ran.")
+        raise
+
     if not COORDINATOR_AVAILABLE:
         print("❌ Error: coordinator.py not available")
         sys.exit(1)
@@ -1764,7 +1795,8 @@ def main():
 
     # Bayesian mode parameters
     parser.add_argument('--trials', type=int, default=50,
-                       help='Number of Bayesian optimization trials')
+                       help='Number of NEW Optuna trial attempts this run adds, fresh or '
+                            'resumed (a pruned attempt uses one without completing)')
     parser.add_argument('--output', type=str, default='optimal_window_config.json',
                        help='Output path for optimal config (Bayesian mode)')
 
@@ -1798,12 +1830,19 @@ def main():
 
     # NEW: Variable skip testing flag
     parser.add_argument('--resume-study', action='store_true',
-                       help='Resume most recent incomplete Optuna study DB instead of starting fresh. '
-                            'Skips warm-start enqueue if study already has trials. '
+                       help='Resume an Optuna study DB instead of starting fresh. '
+                            'Skips warm-start enqueue if the study already has trials. '
                             'Default: False (fresh study every run).')
     parser.add_argument('--study-name', type=str, default='',
                        help='Optuna study DB name to resume (e.g. window_opt_1772507547). '
-                            'Empty string = auto-select most recent incomplete study. '
+                            'Empty string, serial runs (--n-parallel 1) = auto-select the most '
+                            'recent eligible study holding a COMPLETE trial whose recorded '
+                            'dataset / PRNG / seed-range identity matches this run and that no '
+                            'named resume under another identity has marked mixed; the run '
+                            'refuses (naming each study) if studies were checked and none '
+                            'matches, and starts fresh if there was none to check. '
+                            '--n-parallel > 1 auto-selects by sampler record only (no identity '
+                            'check). A named study is resumed as given. '
                             'Only used when --resume-study is set.')
     parser.add_argument('--resume-checkpoint', type=str, default='',
                        help='[S172 D6.2] Resume from a canonical 24-field '

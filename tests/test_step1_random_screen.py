@@ -848,6 +848,20 @@ def _jsafe(x):
     return json.loads(json.dumps(x, sort_keys=True, default=lambda o: type(o).__name__))
 
 
+def _stub_ctx_components(k):
+    """[s129b, attack s128b RISK 2] The run-context fields optimize_window reads to
+    build the study identity (dataset sha256, PRNG, seed range); the real D6.2
+    RunContext always carries them (utils/checkpoint_d6_2.run_context_components)."""
+    import hashlib
+    s0 = int(k.get("seed_start", 0))
+    ds = k.get("dataset_path")
+    sha = (hashlib.sha256(open(ds, "rb").read()).hexdigest()
+           if ds and os.path.isfile(ds) else None)       # the real context hashes the file
+    return {"dataset": {"sha256": sha},
+            "prng_base": k.get("prng_base"), "seed_start": s0,
+            "seed_end": s0 + int(k.get("seed_count", 0))}
+
+
 def _ow_capture(kw, record=None, cwd=None):
     """optimize_window with the test stub, from argument checks through the run context
     (stubbed), the Brief II domain, the screen plan, the sampler swap and the search
@@ -860,7 +874,8 @@ def _ow_capture(kw, record=None, cwd=None):
     cap = {"optimize": None, "saved": None}
 
     def ctx(*a, **k):
-        return types.SimpleNamespace(run_id="s90df-stub-run", sequence=0), 0
+        return types.SimpleNamespace(run_id="s90df-stub-run", sequence=0,
+                                     components=_stub_ctx_components(k)), 0
 
     def optimize(self_o, strategy, bounds, max_iterations=50, scorer=None, **k):
         e = getattr(strategy, "optuna_search", None)
@@ -1267,19 +1282,40 @@ def gate_resume_identity(fx):
                   and len(_iso_load(wd, leg).trials) == n_leg, aid,
                   f"calls={len(calls)} random {n_rnd}->{len(_iso_load(wd, rnd).trials)} "
                   f"legacy {n_leg}->{len(_iso_load(wd, leg).trials)}")
-        # automatic selection under random, same seed: skips both stored studies, goes fresh
+        # automatic selection under random, same seed: both stored studies are
+        # skipped by their sampler identities and the run starts fresh, exactly as
+        # before. [s127b RISK 3] when a mutant disables the sampler skip, the
+        # no-identity studies reach the identity wall and the WHOLE auto-pick is
+        # refused naming them — the same assertion catches both: the random study
+        # must never be resumed, and must never even reach the identity refusal.
         calls = []
         os.utime(os.path.join(wd, "optuna_studies", rnd + ".db"))
-        r = _study_run(_bo_random(11), fx, 2, calls, resume_study=True, study_name="")
-        check(r["optuna_study"]["study_name"] not in (rnd, leg)
-              and len(_iso_load(wd, rnd).trials) == n_rnd
-              and len(_iso_load(wd, leg).trials) == n_leg, "RID-same-seed-refused",
-              f"automatic random resume took {r['optuna_study']['study_name']}")
-        os.remove(os.path.join(wd, "optuna_studies", r["optuna_study"]["study_name"] + ".db"))
-        # (d) a legacy TPE study resumes by name as before; no identity is written into it
+        refused_msg = None
+        try:
+            r = _study_run(_bo_random(11), fx, 2, calls, resume_study=True, study_name="")
+        except Exception as e:                                  # noqa: BLE001
+            if type(e).__name__ == "Step1AutopickRefusal":
+                refused_msg = str(e)
+            else:
+                raise GateFail(f"[RID-same-seed-refused] automatic random resume: "
+                               f"{type(e).__name__}: {e}")
+        if refused_msg is None:
+            check(r["optuna_study"]["study_name"] not in (rnd, leg)
+                  and len(_iso_load(wd, rnd).trials) == n_rnd
+                  and len(_iso_load(wd, leg).trials) == n_leg, "RID-same-seed-refused",
+                  f"automatic random resume took {r['optuna_study']['study_name']}")
+            os.remove(os.path.join(wd, "optuna_studies",
+                                   r["optuna_study"]["study_name"] + ".db"))
+        else:
+            check(rnd not in refused_msg and leg not in refused_msg,
+                  "RID-same-seed-refused",
+                  f"a no-identity study reached the identity wall under the random "
+                  f"control (the sampler skip must refuse it first): {refused_msg}")
+        # (d) a legacy TPE study resumes by name as before; no identity is written into it.
+        # [s120a option i] --trials means the trials this run ADDS: 2 here (4 - 2 existing).
         calls = []
         try:
-            r = _study_run(_bo_default(), fx, 4, calls, resume_study=True, study_name=leg)
+            r = _study_run(_bo_default(), fx, 2, calls, resume_study=True, study_name=leg)
         except Exception as e:                                      # noqa: BLE001
             raise GateFail(f"[RID-legacy-resume] {type(e).__name__}: {e}")
         st = _iso_load(wd, leg)
@@ -1287,15 +1323,27 @@ def gate_resume_identity(fx):
               "RID-legacy-resume", f"{r['optuna_study']} complete={_ncomplete(st)}")
         check(IDENT_ATTR not in st.user_attrs, "RID-default-writes-nothing", f"{st.user_attrs}")
         # (c) automatic selection: the random study is made the newest file (selection is by
-        # mtime), so only the identity skip keeps it from being picked; the legacy one resumes
+        # mtime), so only the sampler-identity skip keeps it from being picked; the legacy
+        # study passes the sampler wall (a default run may adopt a study with no sampler
+        # identity) but records no dataset / PRNG / seed-range identity, so the auto-pick now
+        # REFUSES and names it (s127b RISK 3, attack s126c RISK 3) instead of resuming it.
+        # [s120a option i] --trials means the trials this run ADDS: 2 here (none are added —
+        # the refusal happens before any objective).
         os.utime(os.path.join(wd, "optuna_studies", rnd + ".db"))
         calls = []
-        r = _study_run(_bo_default(), fx, 6, calls, resume_study=True, study_name="")
+        try:
+            r = _study_run(_bo_default(), fx, 2, calls, resume_study=True, study_name="")
+            raise GateFail(f"[RID-auto-skips] automatic resume ran: "
+                           f"{r.get('optuna_study')}")
+        except GateFail:
+            raise
+        except Exception as e:                                  # noqa: BLE001
+            check(type(e).__name__ == "Step1AutopickRefusal" and leg in str(e),
+                  "RID-auto-skips", f"{type(e).__name__}: {e}")
         check(len(_iso_load(wd, rnd).trials) == n_rnd, "RID-auto-skips",
               f"random study grew {n_rnd}->{len(_iso_load(wd, rnd).trials)}")
-        check(r["optuna_study"]["study_name"] == leg and _ncomplete(_iso_load(wd, leg)) == 6
-              and len(calls) == 2 and r["strategy"] == DEFAULT, "RID-auto-skips",
-              f"resumed {r['optuna_study']['study_name']} (legacy {leg}), calls={len(calls)}")
+        check(not calls and _ncomplete(_iso_load(wd, leg)) == 4, "RID-auto-skips",
+              f"calls={len(calls)} legacy {leg} complete={_ncomplete(_iso_load(wd, leg))}")
 
 
 _PROD_STORE = "sqlite:////home/michael/distributed_prng_analysis/"
@@ -1550,7 +1598,8 @@ def _ow_real(fx, kw, record=None):
     cap = {"results": None, "saved": None, "calls": []}
 
     def ctx(*a, **k):
-        return types.SimpleNamespace(run_id="s92f-stub-run", sequence=0), 0
+        return types.SimpleNamespace(run_id="s92f-stub-run", sequence=0,
+                                     components=_stub_ctx_components(k)), 0
 
     def optimize(self_o, strategy, bounds, max_iterations=50, scorer=None, **k):
         plan = ts().plan_for(fx, "screen_hits")
@@ -1854,16 +1903,30 @@ import window_optimizer_bayesian as wob
 wob._OPTUNA_STORAGE_BASE = wd
 from window_optimizer import SearchBounds
 outd = {"file": wob.__file__}
+# [Q6 s134b, Beta X-STEP1-RESUME R2 Q6] the R2 progress fields (Q1 s132a trial
+# accounting) are the only DECLARED file difference from the frozen comparator. Each
+# is lifted out of the file text (its whole line) and returned separately, so the
+# byte comparison covers everything else and the parent asserts their real values.
+DECL = ("trial_count_scope", "attempted_trials", "study_completed_trials",
+        "study_finished_trials_before_run")
+# [s135a, Beta X-STEP1-RESUME R3 Finding 2] only the immediate top-level keys: the files
+# are written with indent=2, so a top-level key sits at exactly two spaces. A nested key of
+# the same name (e.g. best_params.attempted_trials) stays in the byte comparison.
+_DECL_RE = re.compile(r'\n  "(' + "|".join(DECL) + r')": ("[^"\n]*"|[^,\n]*),')
 def files():
-    d = {}
+    d, prog = {}, {}
     for n in sorted(os.listdir(wd)):
         p = os.path.join(wd, n)
         if os.path.isfile(p):
             b = open(p, "rb").read().decode()
             # the two wall-clock stamps are the only values allowed to differ
             b = re.sub(r'"(last_updated|completed_at)": "[^"]*"', r'"\1": "T"', b)
+            found = {m.group(1): json.loads(m.group(2)) for m in _DECL_RE.finditer(b)}
+            if found:
+                prog[n] = found
+                b = _DECL_RE.sub("", b)
             d[n] = b
-    return d
+    return d, prog
 def run(trials, **kw):
     seen = []
     b = SearchBounds(); b.min_window_size, b.max_window_size = 6, 50
@@ -1877,13 +1940,22 @@ def run(trials, **kw):
             f, b, trials, wob.ResultScorer(), trse_context_file=os.path.join(wd, "none.json"), **kw)
     name = r["optuna_study"]["study_name"]
     st = optuna.load_study(study_name=name, storage=f"sqlite:///{wd}/optuna_studies/{name}.db")
-    return name, {"seen": seen, "strategy": r["strategy"], "sampler": r["sampler"],
+    fs, prog = files()
+    return name, {"study": name, "seen": seen, "strategy": r["strategy"], "sampler": r["sampler"],
                   "best": r["best_score"], "study_attrs": st.user_attrs,
                   "trial_attrs": [sorted(t.user_attrs) for t in st.trials],
-                  "n": len(st.trials), "files": files()}
+                  "n": len(st.trials), "files": fs, "progress": prog}
 name, outd["fresh"] = run(3)
 _, outd["named"] = run(6, resume_study=True, study_name=name)
-_, outd["auto"] = run(8, resume_study=True, study_name="")
+# [s127b RISK 3, attack s126c RISK 3] the automatic (unnamed) resume is REFUSED and named:
+# the fresh study records no dataset / PRNG / seed-range identity, so the auto-pick must
+# not adopt it. HEAD (the pre-fix oracle) still resumes; the live child reports the refusal.
+try:
+    _, outd["auto"] = run(8, resume_study=True, study_name="")
+except Exception as e:                                          # noqa: BLE001
+    outd["auto"] = {"refused": type(e).__name__, "msg": str(e)[:300],
+                    "studies": sorted(n[:-3] for n in
+                                      os.listdir(os.path.join(wd, "optuna_studies")))}
 # fix pass 3 (attack s92x M7): the REAL default entrypoint a default run builds, unseeded TPE
 # (BayesianOptimization over OptunaBayesianSearch(seed=None)), fresh and named resume.
 # Its trial parameters come from an unseeded RNG; everything else is compared.
@@ -1908,13 +1980,14 @@ def run_bo(trials, **kw):
             f, b, trials, wob.ResultScorer(), trse_context_file=os.path.join(wd, "none.json"), **kw)
     name = r["optuna_study"]["study_name"]
     st = optuna.load_study(study_name=name, storage=f"sqlite:///{wd}/optuna_studies/{name}.db")
-    fs = files()
+    fs, prog = files()
     cfg = json.loads(fs.get("optimal_window_config.json", "{}"))
     return name, {"strategy": r["strategy"], "sampler": r["sampler"],
                   "study_attrs": st.user_attrs,
                   "trial_attrs": [sorted(t.user_attrs) for t in st.trials],
                   "n": len(st.trials), "shape": shape(fs),
-                  "cfg_status": cfg.get("status"), "cfg_keys": sorted(cfg)}
+                  "cfg_status": cfg.get("status"), "cfg_keys": sorted(cfg),
+                  "progress": prog}
 for n in os.listdir(wd):
     if os.path.isfile(os.path.join(wd, n)):
         os.remove(os.path.join(wd, n))
@@ -1922,6 +1995,14 @@ name, outd["bo_fresh"] = run_bo(3)
 _, outd["bo_named"] = run_bo(5, resume_study=True, study_name=name)
 os.write(1, ("RESULT " + json.dumps(outd) + "\n").encode())
 '''
+
+
+def _dres_progress(attempted, study_completed, before_run):
+    """[Q6 s134b] the R2 progress fields' values for a run that adds `attempted` trials
+    (none pruned) to a study holding `before_run` finished trials."""
+    return {"trial_count_scope": "this_run", "attempted_trials": attempted,
+            "study_completed_trials": study_completed,
+            "study_finished_trials_before_run": before_run}
 
 
 def gate_default_resume(fx):
@@ -1952,29 +2033,74 @@ def gate_default_resume(fx):
                                   (live_src, os.path.join(SCRATCH, "dres_live"))))
     check(head["file"].startswith(hs) and not live["file"].startswith(hs), "DRES-which-code",
           f"{head['file']} {live['file']}")
-    for part in ("fresh", "named", "auto"):
+    # [s120a option i] --trials is the trials a run ADDS to the study. Fresh runs are
+    # unchanged from HEAD; the two resume runs now GROW the study (named: 3+6=9, auto:
+    # 9+8=17) instead of topping it up to the per-run budget (named: 6, auto: 8). HEAD is
+    # the oracle for the old numbers; live must hit the new ones, with the first head-n
+    # trials byte-identical (same seed, same history -> same suggestions).
+    for part, old_n, new_n, adds in (("fresh", 3, 3, 3), ("named", 6, 9, 6)):
         h, l = head[part], live[part]
-        check(h["n"] == {"fresh": 3, "named": 6, "auto": 8}[part], "DRES-ran", f"{part} {h['n']}")
-        check(h["seen"] == l["seen"] and h["n"] == l["n"], "DRES-identical",
-              f"{part}: trials head={h['seen']} live={l['seen']}")
-        check(h["study_attrs"] == l["study_attrs"] and h["trial_attrs"] == l["trial_attrs"],
-              "DRES-identical", f"{part}: attrs head={h['study_attrs']} live={l['study_attrs']}")
-        check(h["sampler"] == l["sampler"] and h["strategy"] == l["strategy"] == DEFAULT
-              and h["best"] == l["best"], "DRES-identical", part)
-        check(CFG in h["files"] and h["files"] == l["files"], "DRES-files-identical",
-              f"{part}: head={json.dumps(h['files'])[:500]} live={json.dumps(l['files'])[:500]}")
-    # fix pass 3 (attack s92x M7): the real unseeded default entrypoint
-    for part, n in (("bo_fresh", 3), ("bo_named", 5)):
+        check(h["n"] == old_n and l["n"] == new_n, "DRES-ran",
+              f"{part} head={h['n']} live={l['n']} (old={old_n} new={new_n})")
+        # [s120a option i] named: live's first len(h["seen"]) trials were sampled from the
+        # SAME TPE history as head's, so they must match exactly (h["seen"] is this run's
+        # objective calls, not the study total).
+        if part == "named":
+            check(l["seen"][:len(h["seen"])] == h["seen"], "DRES-prefix-identical",
+                  f"{part}: trials head={h['seen']} live={l['seen']}")
+        check(l["study_attrs"] == h["study_attrs"], "DRES-identical", f"{part}: study attrs")
+        check(l["trial_attrs"][:h["n"]] == h["trial_attrs"], "DRES-identical",
+              f"{part}: trial attrs head={h['trial_attrs']} live={l['trial_attrs']}")
+        check(l["sampler"] == h["sampler"] and l["strategy"] == h["strategy"] == DEFAULT,
+              "DRES-identical", part)
+        check(l["best"] >= h["best"], "DRES-identical",
+              f"{part}: a resume adds trials, so the best value cannot fall "
+              f"({h['best']} -> {l['best']})")
+        if part == "fresh":
+            check(h["seen"] == l["seen"] and h["n"] == l["n"], "DRES-identical",
+                  f"{part}: fresh trials must match HEAD exactly")
+            # [Q6 s134b, Beta R2 Q6] the declared progress fields carry their real values;
+            # the comparator lacks them (or, once landed, carries the same values)
+            _want = {CFG: _dres_progress(3, 3, 0)}
+            check(l["progress"] == _want, "DRES-progress-values",
+                  f"{part}: live={l['progress']} want={_want}")
+            check(h["progress"] in ({}, l["progress"]), "DRES-progress-values",
+                  f"{part}: head={h['progress']}")
+            check(CFG in h["files"] and h["files"] == l["files"], "DRES-files-identical",
+                  f"{part}: head={json.dumps(h['files'])[:500]} live={json.dumps(l['files'])[:500]}")
+    # [s127b RISK 3, attack s126c RISK 3] the automatic (unnamed) resume is now REFUSED and
+    # named: HEAD's oracle still resumes (n=8), while live refuses with
+    # Step1AutopickRefusal naming the study — the behaviour the fix removes. No new study is
+    # created and the named study's trial count stays at 9 (3 fresh + 6 named).
+    h_auto, l_auto = head["auto"], live["auto"]
+    check(h_auto["n"] == 8, "DRES-auto-refused", f"head auto n={h_auto['n']} (oracle: 8)")
+    check(l_auto.get("refused") == "Step1AutopickRefusal"
+          and live["fresh"]["study"] in l_auto.get("msg", ""),
+          "DRES-auto-refused",
+          f"the live auto-pick was not refused naming {live['fresh']['study']}: {l_auto}")
+    check(l_auto.get("studies") == [live["fresh"]["study"]], "DRES-auto-refused",
+          f"the refused auto-pick left {l_auto.get('studies')} — no new study may exist")
+    # fix pass 3 (attack s92x M7): the real unseeded default entrypoint.
+    # [s120a option i] bo_named adds 5 to the fresh 3 (total 8); HEAD topped up to 5.
+    for part, h_n, l_n in (("bo_fresh", 3, 3), ("bo_named", 5, 8)):
         h, l = head[part], live[part]
-        check(h["n"] == l["n"] == n and h["sampler"].get("sampler_seed") is None, "DRES-ran",
-              f"{part} {h['n']} {l['n']} {h['sampler']}")
-        check(h["study_attrs"] == l["study_attrs"] and h["trial_attrs"] == l["trial_attrs"],
+        # [Q6 s134b, Beta R2 Q6] declared progress values, asserted before the
+        # unseeded comparison (which sees the files with those fields lifted out)
+        # bo_fresh adds 3 to an empty study; bo_named adds 5 to the fresh 3 (total 8)
+        _want = {CFG: _dres_progress(*{"bo_fresh": (3, 3, 0), "bo_named": (5, 8, 3)}[part])}
+        check(l["progress"] == _want, "DRES-unseeded-progress-values",
+              f"{part}: live={l['progress']} want={_want}")
+        check(h["progress"] in ({}, l["progress"]), "DRES-unseeded-progress-values",
+              f"{part}: head={h['progress']}")
+        check(h["n"] == h_n and l["n"] == l_n and l["sampler"].get("sampler_seed") is None,
+              "DRES-ran", f"{part} head={h['n']} live={l['n']} ({h_n}/{l_n}) {h['sampler']}")
+        check(l["study_attrs"] == h["study_attrs"] and l["trial_attrs"][:h["n"]] == h["trial_attrs"],
               "DRES-unseeded-identical",
               f"{part}: attrs head={h['study_attrs']} live={l['study_attrs']}")
-        check(h["sampler"] == l["sampler"] and h["strategy"] == l["strategy"] == DEFAULT,
+        check(l["sampler"] == h["sampler"] and l["strategy"] == h["strategy"] == DEFAULT,
               "DRES-unseeded-identical", f"{part}: {h['sampler']} {l['sampler']}")
-        check(h["shape"] == l["shape"] and h["cfg_status"] == l["cfg_status"] == "complete"
-              and h["cfg_keys"] == l["cfg_keys"], "DRES-unseeded-identical",
+        check(l["shape"] == h["shape"] and l["cfg_status"] == l["cfg_status"] == "complete"
+              and l["cfg_keys"] == h["cfg_keys"], "DRES-unseeded-identical",
               f"{part}: head={h['shape']} live={l['shape']}")
 
 
@@ -2250,6 +2376,19 @@ _NPF_RESULT = None
 
 
 MUTANTS = {
+    # [s129b, attack s128b RISK 2] strict mutants for the identity plumbing
+    "P1": ("window_optimizer_bayesian.py", "G-RISK2-PLUMB", "R2-fresh-records",
+           "    return getattr(search_obj, _STUDY_IDENTITY_SEAM, None)\n",
+           "    return _MUT_HIT() or None\n"),
+    "P2": ("window_optimizer_integration_final.py", "G-RISK2-PLUMB", "R2-fresh-records",
+           "        if not _np2_complete and getattr(strategy, 'optuna_search', None) is not None:\n",
+           "        if _MUT_HIT() and not _np2_complete and getattr(strategy, 'optuna_search', None) is not None:\n"),
+    "P3": ("window_optimizer_bayesian.py", "G-RISK2-PLUMB", "R2-random-records",
+           "               study_identity: dict = None) -> Dict:   # [RISK-2 s129b]\n"
+           "        from optuna.samplers import RandomSampler\n",
+           "               study_identity: dict = None) -> Dict:   # [RISK-2 s129b]\n"
+           "        self._step1_study_identity = _MUT_HIT() or None\n"
+           "        from optuna.samplers import RandomSampler\n"),
     "R1": ("utils/step1_sampler.py", "G-LABEL", "LABEL-unit-class",
            "        if type(sampler) is not expected_cls:\n",
            "        if type(sampler) is not expected_cls and _MUT_HIT():\n"),
@@ -2336,7 +2475,11 @@ MUTANTS = {
     "Q1b": ("window_optimizer_bayesian.py", "G-RESUME-ID", "RID-named-refused",
             "                    if _s1s_conflict and study_name:\n",
             "                    if _s1s_conflict and study_name and _MUT_HIT():\n"),
-    "Q1c": ("window_optimizer_bayesian.py", "G-RESUME-ID", "RID-auto-skips",
+    # [s120a option i] credited aid changed: with the resume condition now
+    # `_candidate_completed > 0`, a conflict-skip removed by this mutant makes the FIRST
+    # automatic random resume (RID-same-seed-refused) take the random study; the gate
+    # reds there, before RID-auto-skips is reached.
+    "Q1c": ("window_optimizer_bayesian.py", "G-RESUME-ID", "RID-same-seed-refused",
             "                    if _s1s_conflict:\n                        print(",
             "                    if _s1s_conflict and _MUT_HIT():\n                        print("),
     "Q1d": ("utils/step1_sampler.py", "G-RESUME-ID", "RID-legacy-resume",
@@ -2412,6 +2555,26 @@ MUTANTS = {
            "            _s1s_record_identity(study, sampler_metadata)\n",
            "            _s1s_record_identity(study, sampler_metadata)\n"
            "            if sampler_metadata.get('sampler_seed') is None: study.set_user_attr('s92x_mut', bool(_MUT_HIT()))\n"),
+    # ---- [Q6 s134b, Beta X-STEP1-RESUME R2 Q6] the declared progress fields are compared by
+    # VALUE, not masked: a wrong this-run attempt count reds the seeded fresh check; a wrong
+    # before-run count that only shows on a resume (0 * k = 0 on a fresh study) reds the
+    # unseeded named-resume check
+    "Q6a": ("window_optimizer_bayesian.py", "G-DEFAULT-RESUME", "DRES-progress-values",
+            "            \"attempted_trials\": len(_run_finished),\n",
+            "            \"attempted_trials\": len(_run_finished) + 1 + int(bool(_MUT_HIT())),\n"),
+    "Q6b": ("window_optimizer_bayesian.py", "G-DEFAULT-RESUME", "DRES-unseeded-progress-values",
+            "            \"study_finished_trials_before_run\": len(_baseline),\n",
+            "            \"study_finished_trials_before_run\": len(_baseline) * (2 + int(bool(_MUT_HIT()))),\n"),
+    # [s135a, Beta X-STEP1-RESUME R3 Finding 2] a nested key named like a progress field,
+    # carrying the top-level value, must stay in the byte comparison (not be lifted out).
+    # Placed FIRST in best_params so its line ends with a comma, the form the old any-indent
+    # pattern lifted out (a last key has no comma and was never matched)
+    "Q6c": ("window_optimizer_bayesian.py", "G-DEFAULT-RESUME", "DRES-files-identical",
+            "                _patch_json.dump(best_config, f, indent=2)\n",
+            "                if _MUT_HIT() is False and best_config[\"best_params\"]:\n"
+            "                    best_config[\"best_params\"] = {\"attempted_trials\":"
+            " best_config[\"attempted_trials\"], **best_config[\"best_params\"]}\n"
+            "                _patch_json.dump(best_config, f, indent=2)\n"),
     "M8": ("window_optimizer_bayesian.py", "G-Q3-WRITES", "W-provisional-record",
            "                progress[\"step1_sampler\"] = sampler_record\n",
            "                _MUT_HIT()\n"),
@@ -2570,6 +2733,80 @@ def _discovery_boundary_fixture(fx):
     return p
 
 
+def gate_risk2_plumb(fx):
+    """[s129b, attack s128b RISK 2] The study identity is PLUMBED in production: no caller
+    passed `study_identity`, so no fresh study recorded one and every unnamed --resume-study
+    was refused. Driven through the REAL chain — optimize_window (the integration seam, from
+    the run context) -> BayesianOptimization.search -> the sampler wrapper -> the study body
+    (_ow_real; only the sieve, the run context and the save are stubbed):
+      (1) a fresh default run records dataset sha256 / PRNG / seed range on its study;
+      (2) an unnamed --resume-study with the SAME identity resumes it (no new study, trials grow);
+      (3) the same with a different seed range is refused, naming the study and the field;
+      (4) a study that recorded none is refused, by name;
+      (5) the random-control wrapper records the identity on its fresh study too.
+    Named resumes are unchanged (G-NAMED-PREFLIGHT, G-DEFAULT-RESUME); WATCHER never sends an
+    unnamed resume (agents/watcher_agent.py forces a fresh study when no name is given)."""
+    import hashlib
+    import optuna
+    import window_optimizer_bayesian as wob
+    cfgp = screen_cfg_file()
+    want = {"dataset_identity": hashlib.sha256(open(fx, "rb").read()).hexdigest(),
+            "prng_base": "java_lcg", "seed_start": 0, "seed_end_exclusive": 1000}
+
+    def studies(wd):
+        return sorted(n[:-3] for n in os.listdir(os.path.join(wd, "optuna_studies"))
+                      if n.endswith(".db"))
+
+    def n_complete(wd, name):
+        return sum(1 for t in _iso_load(wd, name).trials if t.state.name == "COMPLETE")
+    # a plain DEFAULT run (TPE, survivor-count objective, no screen): the stub objective
+    # writes no screen tags, so a screen study would be skipped by the s95f screen check
+    tpe = dict(step1_sampler="optuna_bayesian", step1_sampler_seed=None,
+               step1_objective="bidirectional_count", screen_config=None,
+               derived_anchor_domain=False, anchor_holdout_guard=False)
+    with _iso("risk2_plumb") as wd:
+        cap, exc = _ow_real(fx, _ow_good(fx, cfgp, **tpe))
+        check(isinstance(exc, _Reached), "R2-fresh-ran", f"{type(exc).__name__}: {exc}")
+        made = studies(wd)
+        check(len(made) == 1, "R2-fresh-ran", str(made))
+        got = (_iso_load(wd, made[0]).user_attrs or {}).get(wob._STUDY_IDENTITY_ATTR)
+        check(got == want, "R2-fresh-records",
+              f"the fresh study recorded {got!r}, not the run's identity {want!r}")
+        n0 = n_complete(wd, made[0])
+        # (2) the same identity: the unnamed auto-pick resumes the study
+        cap, exc = _ow_real(fx, _ow_good(fx, cfgp, resume_study=True, **tpe))
+        check(isinstance(exc, _Reached), "R2-match-resumes",
+              f"a matching study was not resumed: {type(exc).__name__}: {exc}")
+        check(studies(wd) == made and n_complete(wd, made[0]) == n0 + 4, "R2-match-resumes",
+              f"studies {studies(wd)} (want {made}); trials {n_complete(wd, made[0])} "
+              f"(want {n0 + 4})")
+        # (3) another seed range: refused, naming the study and the field; nothing added
+        cap, exc = _ow_real(fx, _ow_good(fx, cfgp, resume_study=True, seed_start=1000, **tpe))
+        check(isinstance(exc, wob.Step1AutopickRefusal) and made[0] in str(exc)
+              and "seed_start" in str(exc), "R2-mismatch-refused",
+              f"{type(exc).__name__}: {exc}")
+        check(studies(wd) == made and n_complete(wd, made[0]) == n0 + 4, "R2-mismatch-refused",
+              f"the refused run changed the store: {studies(wd)}")
+    with _iso("risk2_unrecorded") as wd:
+        st = optuna.create_study(study_name="window_opt_unrecorded", direction="maximize",
+                                 storage=f"sqlite:///{wd}/optuna_studies/window_opt_unrecorded.db")
+        st.add_trial(optuna.trial.create_trial(value=1.0, params={}, distributions={}))
+        cap, exc = _ow_real(fx, _ow_good(fx, cfgp, resume_study=True, **tpe))
+        check(isinstance(exc, wob.Step1AutopickRefusal)
+              and "window_opt_unrecorded" in str(exc), "R2-unrecorded-refused",
+              f"{type(exc).__name__}: {exc}")
+        check(studies(wd) == ["window_opt_unrecorded"], "R2-unrecorded-refused",
+              f"the refused run created a study: {studies(wd)}")
+    with _iso("risk2_random") as wd:
+        cap, exc = _ow_real(fx, _ow_good(fx, cfgp))
+        check(isinstance(exc, _Reached), "R2-random-records", f"{type(exc).__name__}: {exc}")
+        made = studies(wd)
+        got = (_iso_load(wd, made[0]).user_attrs or {}).get(wob._STUDY_IDENTITY_ATTR) \
+            if len(made) == 1 else None
+        check(got == want, "R2-random-records",
+              f"the random-control study recorded {got!r} (studies {made})")
+
+
 # ---------------------------------------------------------------- driver ----------
 def main():
     only = sys.argv[sys.argv.index("--only") + 1] if "--only" in sys.argv else None
@@ -2605,6 +2842,7 @@ def main():
         ("G-CFG-ONCE", lambda: gate_cfg_once(fx)),          # fix s92i, Beta R2 Finding 1
         ("G-FALLBACK-NAME", lambda: gate_fallback_name(fx)),  # fix s92i, Beta R2 Q1
         ("G-NAMED-PREFLIGHT", lambda: gate_named_preflight(fx)),  # s92i, Beta R2 Finding 2
+        ("G-RISK2-PLUMB", lambda: gate_risk2_plumb(fx)),    # s129b, attack s128b RISK 2
     ]
     passed = failed = 0
     for name, fn in gates:

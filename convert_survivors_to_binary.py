@@ -21,11 +21,113 @@ Version History:
 """
 import argparse
 import json
+import os
 import numpy as np
 from pathlib import Path
 from datetime import datetime
 
 VERSION = "3.1.0"
+
+# ---------------------------------------------------------------------------
+# [B106 2026-12-07] Finalizer-owned output names — fail closed BEFORE writing.
+#
+# Since D3.5 the two root names `bidirectional_survivors_all.npz` /
+# `bidirectional_survivors_binary.npz` are COMPATIBILITY SYMLINKS OWNED BY THE
+# FINALIZER (utils.run_finalizer._bootstrap_root_aliases), pointing into
+# `.s172_accumulator/current/`. Writing them here would either
+#   (a) go THROUGH the symlink and overwrite the certified generation inside
+#       the accumulator, or
+#   (b) leave a regular file at the owned path, which makes the next
+#       `finalize_run` fail closed with PublicationError.
+# The check fires on the NAME even where no symlink exists (case b), and on the
+# RESOLVED path so a differently-named symlink cannot smuggle a write into the
+# accumulator (the same two-part shape as the D6.1 flush's
+# `_flush_assert_not_alias`). The finalizer itself is not changed; only its
+# frozen name constants are imported.
+# ---------------------------------------------------------------------------
+from utils.run_finalizer import (  # noqa: E402
+    ACCUMULATOR_DIRNAME as _ACCUMULATOR_DIRNAME,
+    ALL_NPZ_NAME as _ALL_NPZ_NAME,
+    BINARY_NPZ_NAME as _BINARY_NPZ_NAME,
+    CURRENT_POINTER_NAME as _CURRENT_POINTER_NAME,
+)
+
+_FINALIZER_ALIAS_NAMES = (_ALL_NPZ_NAME, _BINARY_NPZ_NAME)
+
+# The symlink target the finalizer's _bootstrap_root_aliases installs, for the
+# refusal messages: `.s172_accumulator/current/<name>`.
+_FINALIZER_TARGET_HINT = (f"{_ACCUMULATOR_DIRNAME}/{_CURRENT_POINTER_NAME}/"
+                          f"<name>")
+
+
+class FinalizerAliasRefusal(RuntimeError):
+    """The requested NPZ output is a finalizer-owned name. Nothing was written."""
+
+
+def assert_not_finalizer_alias(output_path) -> None:
+    """Fail closed BEFORE any write when the target is a finalizer-owned name.
+
+    [BREAK-1 2026-12-07, attack s126c BREAK 1] Four checks now, in the same
+    shape as the D6.1 flush's alias guard:
+      0. the name is normalized the way numpy normalizes it on the write side
+         (`np.lib.npyio._savez` appends '.npz' when the name does not end with
+         it), so an output given WITHOUT the extension cannot slip past the
+         name checks and have numpy append the owned name afterwards;
+      1. the basename is one of the two finalizer-owned names — refused whether
+         the path is the D3.5 symlink or a regular file in a clean root;
+      2. the RESOLVED path equals the resolved alias at the target's own parent,
+         so a differently-named symlink into `.s172_accumulator/current/`
+         cannot smuggle a write onto the certified generation;
+      3. the RESOLVED path is under a resolved `.s172_accumulator/` — checked
+         on the target's resolved parent chain, not only through the two alias
+         names: a symlink in another folder, or a fresh name inside
+         `.s172_accumulator/current/`, both wrote into the certified
+         generation before this check.
+
+    Raises FinalizerAliasRefusal. This converter is the legacy D3.0-B artifact
+    and never participates in finalizer publication: it refuses, it does not
+    silently corrupt.
+    """
+    _path = Path(output_path)
+    # [BREAK-1] normalize exactly as numpy's savez / savez_compressed do before
+    # writing, so the checks below see the name that would actually be written.
+    if not str(_path).endswith(".npz"):
+        _path = Path(str(_path) + ".npz")
+    if _path.name in _FINALIZER_ALIAS_NAMES:
+        raise FinalizerAliasRefusal(
+            f"refusing to write {_path}: {_path.name!r} is a finalizer-owned "
+            f"name (utils.run_finalizer owns "
+            f"{' and '.join(_FINALIZER_ALIAS_NAMES)} as compatibility symlinks "
+            f"into {_FINALIZER_TARGET_HINT}). Writing it would corrupt the "
+            f"certified generation through the symlink, or leave a regular "
+            f"file that makes the next finalize_run fail closed with "
+            f"PublicationError. Choose a different output name.")
+    _real = os.path.realpath(str(_path))
+    for _alias in _FINALIZER_ALIAS_NAMES:
+        _alias_real = os.path.realpath(str(_path.parent / _alias))
+        if _real == _alias_real:
+            raise FinalizerAliasRefusal(
+                f"refusing to write {_path}: the path resolves to the "
+                f"finalizer-owned {_alias!r} ({_alias_real}). Writing it would "
+                f"corrupt the certified generation inside "
+                f"{_FINALIZER_TARGET_HINT}. Choose a different output name.")
+    # [BREAK-1] refuse any resolved path under a resolved `.s172_accumulator/`:
+    # walk the target's resolved parent chain for the accumulator dirname, so a
+    # path ALREADY inside the accumulator (`current/extra.npz`), or a symlink
+    # in another folder pointing at it, is refused even under a fresh name.
+    _p = Path(_real).parent
+    while True:
+        if _p.name == _ACCUMULATOR_DIRNAME:
+            raise FinalizerAliasRefusal(
+                f"refusing to write {_path}: the path resolves inside the "
+                f"finalizer-owned {_ACCUMULATOR_DIRNAME}/ tree ({_p}). Writing "
+                f"it would corrupt the certified generation inside "
+                f"{_FINALIZER_TARGET_HINT}. Choose a different output name "
+                f"or location.")
+        _next = _p.parent
+        if _next == _p:
+            break
+        _p = _next
 
 # [S172 Phase-5 D3.0] Canonical encoding seam. The local 12-entry
 # PRNG_TYPE_ENCODING / SKIP_MODE_ENCODING tables that used to live here were a
@@ -84,6 +186,12 @@ def convert_json_to_npz(input_file: str, output_file: str, meta_file: str) -> di
 
     Requires Step 1 to have been run with window_optimizer_integration_final.py v3.0+
     """
+    # [B106 2026-12-07] FIRST statement: fail closed BEFORE any write when the
+    # target is a finalizer-owned name (symlink or not). Covers both the
+    # empty-NPZ branch and the main savez below, and every caller of this
+    # function — including the --config-file subprocess path.
+    assert_not_finalizer_alias(output_file)
+
     print(f"Loading {input_file}...")
     with open(input_file) as f:
         survivors = json.load(f)

@@ -890,15 +890,22 @@ def g_crash_restart(mod=None):
 # ═════════════════════════════════════════════════════════════════════════════
 def g_cadence(mod=None):
     """`_FLUSH_EVERY` / `_flush_last_count` entry gating is unchanged, and the
-    gate now pins the SUCCESSFUL flush rather than the failed attempt."""
-    # (1) the entry-gate text is byte-identical to the frozen S152 rule
+    gate now pins the SUCCESSFUL flush rather than the failed attempt.
+
+    [B107] the live rule is the frozen S152 rule PLUS the forced-flush bypass:
+    `force=True` (trial end) skips the threshold for the pending tail; the
+    un-forced cadence itself is byte-identical to the frozen form.
+    """
+    # (1) the entry-gate text is the frozen S152 rule plus the [B107] force
+    #     branch — nothing else in the cadence rule may shift
     ORACLE_CADENCE_GATE = (
         '    bidi = accumulator.get("bidirectional", [])\n'
         "    current_count = len(bidi)\n"
         "\n"
         "    new_since_last = current_count - _flush_last_count\n"
         "    if new_since_last < _FLUSH_EVERY:\n"
-        "        return  # not enough new survivors yet"
+        "        if not force:\n"
+        "            return  # not enough new survivors yet"
     )
     assert ORACLE_CADENCE_GATE in _read(_INTEG_FULL), (
         "the flush ENTRY GATE has drifted — D6.1 repairs the write, never the "

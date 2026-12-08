@@ -33,3 +33,4 @@ Written only by `scripts/beta_relay.py`. One row per `OBJECTION` that Beta label
 | X-OUTCOME-K125 | R1 | Q3 · K2 flags | 2026-11-30 12:36 PST | Cross-stream counting requires opt-in sealed paths and populated logs, and item 6 has yet to wire that route. |
 | X-RANDOM-SCREEN | R2 | Q1 | 2026-12-04 07:41 PST | The remaining case requires two invocations sharing a study directory to select the same timestamped name within one second. |
 | X-ITEM7-LANE1 | R2 | 1. Root rule | 2026-12-06 09:13 PST | Calibration reads unpinned real-arm pool bytes once an owner config names that input, and the input is currently null. |
+| X-STEP1-RESUME | R3 | Q1 · Two accumulators against one study | 2026-12-07 17:10 PST | the lost update requires overlapping writers in a setup outside the current serial Step 1 path. |

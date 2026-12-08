@@ -692,10 +692,21 @@ def _flush_purge_stale_temps(dir_path: str) -> int:
     return _n
 
 
-def _flush_npz_incremental(accumulator: dict, label: str = "") -> None:
+def _flush_npz_incremental(accumulator: dict, label: str = "",
+                           force: bool = False) -> None:
     """
     Write the CANONICAL 24-FIELD accumulator checkpoint, then clear what it
     persisted.
+
+    [B107 2026-12-07] `force=True` bypasses the `_FLUSH_EVERY` cadence
+    threshold for the PENDING tail: the end of each objective and the trial-end
+    callback pass it, so each trial ATTEMPTS to checkpoint its tail before COMPLETE
+    (B39 removed the S149 per-trial write). The records are durable only after a
+    successful validated write; on a failure the D2 contract below keeps them in
+    memory and the study body records the trial as undurable
+    (`_flush_pending_count`, Q5 s132a). The un-forced cadence rule itself is unchanged, and
+    a forced flush with nothing pending since the last flush still writes
+    nothing.
 
     [D6.2] THE BINDING ORDER (§8), and the clear is the LAST step:
 
@@ -759,12 +770,21 @@ def _flush_npz_incremental(accumulator: dict, label: str = "") -> None:
     global _flush_last_count, _flush_success_count, _flush_failure_count
     global _flush_last_error, _flush_sequence
 
+    # [B107 2026-12-07] a FORCED flush (trial end) bypasses the cadence
+    # threshold: each trial attempts to checkpoint its tail before COMPLETE.
+    # The un-forced cadence rule itself is unchanged.
     bidi = accumulator.get("bidirectional", [])
     current_count = len(bidi)
 
     new_since_last = current_count - _flush_last_count
     if new_since_last < _FLUSH_EVERY:
-        return  # not enough new survivors yet
+        if not force:
+            return  # not enough new survivors yet
+    if new_since_last <= 0:
+        # Nothing arrived since the last flush — nothing to write, forced or
+        # not. This must sit before the run-context check, or every trial-end
+        # callback with an empty tail would fail closed loudly.
+        return
 
     _ctx = _active_flush_run_context()
     if _ctx is None:
@@ -875,6 +895,18 @@ def _flush_npz_incremental(accumulator: dict, label: str = "") -> None:
     finally:
         # Requirement 5 — temps removed on EVERY path, success and failure.
         _flush_remove_temps(_tmp, _tmp_bin)
+
+
+def _flush_pending_count(accumulator: dict) -> int:
+    """[Q5 s132a, Beta X-STEP1-RESUME R1 Q5] How many records in `accumulator` are
+    NOT yet in a successfully written and validated checkpoint: 0 after a successful
+    flush (cleared, or counted into `_flush_last_count`), >0 after a failed one (the
+    D6 failure contract keeps every record in memory) or when no flush ran. Read-only.
+    The B107 forced flush is an ATTEMPT; this is how the study body learns whether
+    the attempt made the trial's records durable before Optuna marks it COMPLETE."""
+    if accumulator is None:
+        return 0
+    return max(0, len(accumulator.get("bidirectional", [])) - _flush_last_count)
 
 
 def _checkpoint_finalizer_input(accumulator: dict) -> list:
@@ -1262,8 +1294,16 @@ def _build_test_result_from_pw(pw_result: dict, accumulator, config,
         accumulator['forward_count'] = accumulator.get('forward_count', 0) + len(fwd_records) + len(fwd_h_records)
         accumulator['reverse_count'] = accumulator.get('reverse_count', 0) + len(rev_records) + len(rev_h_records)
 
-        # [S152] Flush survivors to disk as-found (incremental, threshold-gated)
-        _flush_npz_incremental(accumulator, label=f"chunk/trial-{trial_number}")
+        # [S152] Flush survivors to disk as-found (incremental, threshold-gated).
+        # [B107 BREAK-2 2026-12-07, attack s126c BREAK 2] FORCED here, at the
+        # end of the objective's accumulator work, BEFORE the objective
+        # returns: Optuna marks the trial COMPLETE only after the objective
+        # returns, and a kill -9 after that point must not leave a COMPLETE
+        # trial with its 1-9 pending records only in memory. The trial-end
+        # callback runs even later (after the slow best-config and survivor
+        # writes), so it cannot be the only protection.
+        _flush_npz_incremental(accumulator, label=f"chunk/trial-{trial_number}",
+                               force=True)
 
     return TestResult(
         config             = config,
@@ -1361,7 +1401,12 @@ def _build_test_result_from_miner(miner_result: dict, accumulator, config,
 
     if accumulator is not None:
         # [S152] Same call, same place, same cadence as every other backend.
-        _flush_npz_incremental(accumulator, label=f"chunk/trial-{trial_number}")
+        # [B107 BREAK-2 2026-12-07] FORCED like the other end-of-objective
+        # builders: the miner path is the same end-of-objective accumulator
+        # mutation, and a COMPLETE miner trial must have its pending records on
+        # disk before the objective returns.
+        _flush_npz_incremental(accumulator, label=f"chunk/trial-{trial_number}",
+                               force=True)
 
     _tr = TestResult(
         config             = config,
@@ -1660,19 +1705,33 @@ def _step1_study_complete_count(study_name: str):
 
 
 def _step1_budget_preflight(*, resume_study, study_name, max_iterations):
-    """S8 (conditional on M1: run B made ZERO objective calls). A resumed named study
-    whose COMPLETE count already meets the budget would run `max_iterations - completed
-    <= 0` trials (window_optimizer_bayesian.py `_trials_to_run`) and — measured in M1 —
-    still publish and certify the configured interval. Refuse BEFORE dispatch."""
-    if not resume_study or not study_name:
-        return
-    done = _step1_study_complete_count(study_name)
-    if done is not None and done >= int(max_iterations):
+    """S8. [s120a option i, owner ruling 2026-12-07] `max_iterations` is the number of
+    NEW trials this run adds to the study: a resumed study with k COMPLETE trials runs
+    max_iterations more (total k + max_iterations), so a met budget no longer refuses.
+    The M1 protection (a chunk that ran ZERO objective calls still published and
+    certified the interval — docs/CLAUDE_CODE_REPORT_STEP1_SEARCH_RECORD_STAGE1.md) is
+    kept for the one case that can still run no trial: N <= 0, refused BEFORE dispatch,
+    fresh or resumed. A named resume still loads its study here, so an unreadable or
+    locked store refuses before dispatch instead of surfacing at trial time."""
+    # [RISK-6 2026-12-07, attack s126c RISK 6] a non-integer trial count is
+    # REFUSED, never truncated: `int(1.9)` would read as "adds 1" while Optuna's
+    # n_trials=1.9 runs 2 (the same truncation S145 R1 C.2 closed elsewhere).
+    if isinstance(max_iterations, bool) or not isinstance(max_iterations, int):
         raise Step1ChunkBudgetError(
-            f"S8: study {study_name!r} already has {done} COMPLETE trial(s) and this chunk's "
-            f"budget is {int(max_iterations)}, so it would run {int(max_iterations) - done} "
-            f"trial(s). A chunk that runs no trial sweeps nothing; refused before dispatch "
-            f"(completed={done}, budget={int(max_iterations)}).")
+            f"S8: --trials is {max_iterations!r}, not an integer trial count; "
+            f"truncating it would silently change how many trials this run adds. "
+            f"Refused before dispatch.")
+    n = max_iterations
+    if n <= 0:
+        raise Step1ChunkBudgetError(
+            f"S8: this run would add {n} trial(s) to the study (--trials {max_iterations!r}). "
+            f"A run that runs no trial sweeps nothing and must not publish or certify (M1); "
+            f"refused before dispatch.")
+    if resume_study and study_name:
+        done = _step1_study_complete_count(study_name)
+        if done is not None:
+            print(f"   [STEP1-SEARCH] study {study_name!r} holds {done} COMPLETE trial(s); "
+                  f"this run adds {n} (total {done + n}).")
 
 
 def _step1_search_preflight(*, step1_search_id, prng_base, test_both_modes, seed_start,
@@ -2658,6 +2717,13 @@ def run_bidirectional_test(coordinator,
         print(f"         Forward: {accumulator.get('forward_count', 0)} total (count only)")
         print(f"         Reverse: {accumulator.get('reverse_count', 0)} total (count only)")
         print(f"         Bidirectional: {len(accumulator['bidirectional'])} total")
+        # [B107 legacy route, attack s128b RISK 1] FORCED here, at the end of the
+        # legacy objective's accumulator work and before it returns, like the PW/ZMQ
+        # and miner builders: this route never flushed at all, so a kill -9 after
+        # Optuna marked the trial COMPLETE (and before the trial-end callback) lost
+        # the trial's records. Nothing below this point touches the accumulator.
+        _flush_npz_incremental(accumulator, label=f"chunk/trial-{trial_number}",
+                               force=True)
 
     # [S124] Combined bidirectional score: constant + variable skip survivors
     _total_bidi = len(bidirectional_constant) + _variable_bidi_count
@@ -2801,8 +2867,9 @@ def add_window_optimizer_to_coordinator():
         # rejection (which must stay the first executable statement) and before any
         # study creation, fork, fleet action or sieve:
         #   S4/S6/S9 — the presented run must match the open search it names;
-        #   S8      — a resumed study that has already met its budget runs zero trials and
-        #             (measured, M1 run B) would still certify the interval: refused.
+        #   S8      — [s120a option i] --trials means the trials this run ADDS: a run that
+        #             would add none (N <= 0) sweeps nothing and (measured, M1 run B) would
+        #             still certify the interval: refused before dispatch.
         _s1_search_ctx = _step1_search_preflight(
             step1_search_id=step1_search_id, prng_base=prng_base,
             test_both_modes=test_both_modes, seed_start=seed_start, seed_count=seed_count,
@@ -3288,7 +3355,9 @@ def add_window_optimizer_to_coordinator():
             bounds = SearchBounds.from_config()      # S137-D: needed for session_options after best trial
             optimizer = WindowOptimizer(self, dataset_path)  # S137-E: needed for save_results
 
-            # S138B: Enforce trial ceiling — subtract already-completed trials
+            # [s120a option i] max_iterations is the trials this run ADDS (S138B's old
+            # `max_iterations - _existing_complete` ceiling read the retired per-run budget
+            # meaning). The existing count is still queried for the record, never subtracted.
             try:
                 import optuna as _ocount
                 _count_storage = _ocount.storages.RDBStorage(
@@ -3308,12 +3377,15 @@ def add_window_optimizer_to_coordinator():
                 print(f"   [n_parallel] Could not query existing trials: {_ce} -- assuming 0")
                 _existing_complete = 0
 
-            _remaining_trials = max(0, max_iterations - _existing_complete)
-            print(f"   [n_parallel] Remaining trials to run: {_remaining_trials} "
-                  f"(ceiling={max_iterations}, existing={_existing_complete})")
+            _remaining_trials = int(max_iterations)   # [s120a option i] trials this run adds
+            print(f"   [n_parallel] Trial attempts this run adds: up to {_remaining_trials} "
+                  f"(study already holds {_existing_complete} COMPLETE; projected "
+                  f"COMPLETE after: at most {_existing_complete + _remaining_trials}, "
+                  f"only if every attempt completes)")
 
             if _remaining_trials == 0:
-                print(f"   [n_parallel] Trial ceiling already reached -- skipping workers")
+                # S8 refuses N <= 0 upstream, before this branch; kept as a wall.
+                print(f"   [n_parallel] No trials to add -- skipping workers")
                 _trials_per_worker = [0] * n_parallel
             else:
                 _trials_per_worker = [_remaining_trials // n_parallel] * n_parallel
@@ -3321,7 +3393,7 @@ def add_window_optimizer_to_coordinator():
                     _trials_per_worker[_ri] += 1
 
             if _remaining_trials == 0:
-                print(f"\n   [n_parallel] No workers launched — ceiling already met")
+                print(f"\n   [n_parallel] No workers launched — no trials to add")
             else:
                 print(f"\n{'='*60}")
                 print(f"LAUNCHING {n_parallel} PARTITION WORKERS (multiprocessing.Process)")
@@ -3807,6 +3879,24 @@ def add_window_optimizer_to_coordinator():
                                                 getattr(strategy, 'optuna_search', None))
             print(f"   [STEP1 SAMPLER] {_s1_sampler} ON (seed {step1_sampler_seed}): "
                   f"{type(strategy.optuna_search).__name__}")
+
+        # [RISK-2 s129b, attack s128b RISK 2] the run's study identity — dataset sha256,
+        # PRNG, seed range — taken from the D6.2 run context frozen above (one source,
+        # not re-derived), set on the INNER search object that runs the study (after any
+        # sampler swap above, so it is the object the study body actually reads). The
+        # two sampler wrappers forward it: a fresh study records it, and the unnamed
+        # `--resume-study` auto-pick resumes only a study whose recorded identity matches
+        # and refuses, by name, one that differs or recorded none. Named resumes and
+        # WATCHER (which forces a fresh study when no name is given) are unchanged.
+        if not _np2_complete and getattr(strategy, 'optuna_search', None) is not None:
+            from window_optimizer_bayesian import _STUDY_IDENTITY_SEAM as _s1_ident_seam
+            _s1_ident_comp = _d6_2_context.components
+            setattr(strategy.optuna_search, _s1_ident_seam, {
+                "dataset_identity": _s1_ident_comp["dataset"]["sha256"],
+                "prng_base": _s1_ident_comp["prng_base"],
+                "seed_start": _s1_ident_comp["seed_start"],
+                "seed_end_exclusive": _s1_ident_comp["seed_end"],
+            })
 
         # [S140b] trial history context — flows to Optuna callback
         _trial_history_ctx = {

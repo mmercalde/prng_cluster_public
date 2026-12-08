@@ -284,13 +284,32 @@ def g_off_readers():
     readers = ["utils/canonical_records.py", "utils/run_finalizer.py", "miner/range_miner_npz_writer.py",
                "miner/step1_ingress.py", "convert_survivors_to_binary.py", "utils/canonical_arrays.py",
                "miner/assembly_backends.py", "miner/range_miner_worker.py"]
+    # [s124a merge of s117b B106] convert_survivors_to_binary.py carries the B106
+    # finalizer-alias guard (its own package, merged with this one), so its reference
+    # is the merged B106 content pinned by sha256, not HEAD. The switch-absence check
+    # still applies, and any change beyond the B106 version still reds the pin.
+    # [s127b BREAK 1, attack s126c RISK 7] the pin is KEPT (not switched to the plain
+    # `git show HEAD:` comparison the other readers use) because the plain comparison
+    # can only hold once this package LANDS: before landing, HEAD's converter is the
+    # pre-B106 text while the live file is the in-flight B106+BREAK-1 content, so the
+    # gate would red its own package. After landing, the pinned bytes equal HEAD's
+    # bytes and the pin is the pre-landing form of the same comparison. The pin below
+    # is the BREAK-1 content (suffix normalization + accumulator-tree refusal added to
+    # the B106 guard); any further converter edit must re-declare it here.
+    B106_CONVERTER_SHA256 = "cbd2a987161355433989dcb2fcf389deebf7d730c117a10af1dcd8c961566e50"
     for r in readers:
         txt = Path(ROOT, r).read_text(encoding="utf-8")
         assert "deliver_skip_range" not in txt and "_constant_skip_delivery" not in txt, r
-        assert Path(ROOT, r).read_bytes() == subprocess.check_output(
-            ["git", "-C", ROOT, "show", f"HEAD:{r}"]), f"{r} changed"
-    return (f"{len(readers)} record/NPZ/finalizer/worker files: unchanged from HEAD and never "
-            f"read the switch; the payload (identical off) is the only GPU input")
+        data = Path(ROOT, r).read_bytes()
+        if r == "convert_survivors_to_binary.py":
+            assert hashlib.sha256(data).hexdigest() == B106_CONVERTER_SHA256, \
+                f"{r} changed (not the merged B106 version)"
+        else:
+            assert data == subprocess.check_output(
+                ["git", "-C", ROOT, "show", f"HEAD:{r}"]), f"{r} changed"
+    return (f"{len(readers)} record/NPZ/finalizer/worker files: 7 unchanged from HEAD, the "
+            f"converter pinned to its merged B106 sha256, and none reads the switch; the "
+            f"payload (identical off) is the only GPU input")
 
 
 # --------------------------------------------------------------------------- ON
@@ -654,8 +673,11 @@ def g_r3_q2_output_root():
 
 def g_r3_q2_autoselect():
     """Beta R3 Q2, reproduced: an off run with unnamed --resume-study outside WATCHER.
-    Automatic selection must skip a switched study BEFORE optimization allocates a trial,
-    and still resume a baseline one exactly as before."""
+    Automatic selection must skip a switched study BEFORE optimization allocates a trial.
+    [s127b RISK 3, attack s126c RISK 3] the pick is now also REFUSED (named) when the
+    candidate's recorded dataset / PRNG / seed-range identity does not match this run's:
+    the baseline study records none, so the auto-pick refuses it; a study that DOES
+    record a matching identity is still resumed exactly as before."""
     import optuna
     optuna.logging.set_verbosity(optuna.logging.ERROR)
     bay = load(MOD.get("bay_src") or SRC[BAY_PATH], "bay_live_sw", BAY_PATH)
@@ -671,7 +693,13 @@ def g_r3_q2_autoselect():
     s = optuna.create_study(study_name="window_opt_sw", storage=url("window_opt_sw"))
     s.set_user_attr("constant_skip_delivery", "trial_range")
     s.add_trial(optuna.trial.create_trial(value=1.0, params={}, distributions={}))
-    os.utime(url("window_opt_sw")[len("sqlite:///"):], None)   # the newest: picked first today
+    os.utime(url("window_opt_sw")[len("sqlite:///"):], None)   # newest over base
+    ident = {"dataset_identity": "daily3-fx", "prng_base": "java_lcg",
+             "seed_start": 0, "seed_end_exclusive": 1_000_000}
+    m = optuna.create_study(study_name="window_opt_match", storage=url("window_opt_match"))
+    m.set_user_attr(bay._STUDY_IDENTITY_ATTR, dict(ident))
+    m.add_trial(optuna.trial.create_trial(value=1.0, params={}, distributions={}))
+    os.utime(url("window_opt_match")[len("sqlite:///"):], None)   # newest of all
 
     class Stop(Exception):
         pass
@@ -687,22 +715,40 @@ def g_r3_q2_autoselect():
     cwd = os.getcwd()
     os.chdir(root)
     try:
-        srch = bay.OptunaBayesianSearch(n_startup_trials=1, seed=0)
-        with contextlib.redirect_stdout(io.StringIO()):
-            try:
-                srch.run_optimization(lambda c: None, types.SimpleNamespace(), 5, None,
-                            sampler=real.samplers.RandomSampler(seed=0),
-                            sampler_metadata={"strategy": "t"}, resume_study=True, study_name="")
-            except Stop:
-                pass
+        def _run(identity=None):
+            srch = bay.OptunaBayesianSearch(n_startup_trials=1, seed=0)
+            with contextlib.redirect_stdout(io.StringIO()):
+                try:
+                    srch.run_optimization(lambda c: None, types.SimpleNamespace(), 5, None,
+                                sampler=real.samplers.RandomSampler(seed=0),
+                                sampler_metadata={"strategy": "t"}, resume_study=True,
+                                study_name="", study_identity=identity)
+                except Stop:
+                    pass
+        # the matching study is newest: it is picked (the switched one was skipped first)
+        _run(ident)
+        assert picked == [("window_opt_match", True)], picked
+        picked.clear()
+        # remove the matching study: the switched study is skipped and the no-identity
+        # baseline study is REFUSED (named) — the auto-pick must not adopt it
+        os.remove(url("window_opt_match")[len("sqlite:///"):])
+        try:
+            _run(ident)
+            raise AssertionError("the auto-pick adopted the no-identity baseline study")
+        except bay.Step1AutopickRefusal as e:
+            assert "window_opt_base" in str(e), str(e)
+            assert "window_opt_sw" not in str(e), (
+                "the switched study reached the identity refusal — it was not skipped: "
+                + str(e))
+        assert picked == [], picked
     finally:
         os.chdir(cwd)
         bay.optuna = real
-    assert picked == [("window_opt_base", True)], picked
     n_sw = len(optuna.load_study(study_name="window_opt_sw", storage=url("window_opt_sw")).trials)
     assert n_sw == 1, f"a trial was allocated in the switched study ({n_sw})"
-    return ("automatic selection: the newer switched study is skipped and the baseline one "
-            "resumed; no trial is allocated in the switched study")
+    return ("automatic selection: the newer switched study is skipped; a candidate with no "
+            "recorded identity is refused and named; a study whose recorded identity matches "
+            "this run's is resumed; no trial is allocated in the switched study")
 
 
 def g_q4_validator():
@@ -1292,6 +1338,11 @@ MUTANTS = [
     ("MS33 automatic selection picks a switched study", BAY_PATH,
      '                    if not study_name and (_candidate_study.user_attrs or {}).get(',
      '                    if False and (_candidate_study.user_attrs or {}).get(', g_r3_q2_autoselect),
+    ("MS48 automatic selection ignores the study identity", BAY_PATH,
+     '                        if not study_name:\n'
+     '                            _ident_why = _autopick_identity_conflict(',
+     '                        if False:\n'
+     '                            _ident_why = _autopick_identity_conflict(', g_r3_q2_autoselect),
     ("MS34 search open skips the sampling domains", L,
      "        if _sd_on and skip_delivery_can_sample(", "        if False and skip_delivery_can_sample(",
      g_r3_q4_sampling),

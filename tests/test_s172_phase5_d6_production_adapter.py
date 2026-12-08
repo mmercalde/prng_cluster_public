@@ -713,6 +713,28 @@ def _func_src(src: str, path: str, name: str) -> str:
     return ast.get_source_segment(src, node)
 
 
+def _strip_break2_force(fn_node):
+    """[s129b] A copy of `fn_node` with the `force=True` keyword removed from
+    every `_flush_npz_incremental(...)` call, and how many calls carried it. Only
+    a literal `force=True` is removed; any other keyword or value stays, so it
+    still reds the comparison."""
+    import copy as _copy
+    node = _copy.deepcopy(fn_node)
+    n = 0
+    for sub in ast.walk(node):
+        if (isinstance(sub, ast.Call) and isinstance(sub.func, ast.Name)
+                and sub.func.id == "_flush_npz_incremental"):
+            keep = []
+            for k in sub.keywords:
+                if (k.arg == "force" and isinstance(k.value, ast.Constant)
+                        and k.value.value is True):
+                    n += 1
+                    continue
+                keep.append(k)
+            sub.keywords = keep
+    return node, n
+
+
 def g_testresult(integ_src=None):
     """The returned TestResult matches the Step-1 contract, and the PWC/ZMQ
     builders are byte-identical to their text at the frozen commit."""
@@ -738,14 +760,30 @@ def g_testresult(integ_src=None):
     # the derived properties Step 1 reads must still compute
     assert 0.0 <= tr.precision <= 1.0, tr.precision
 
-    # (2) the PWC/ZMQ builder is BYTE-IDENTICAL to the frozen commit
+    # (2) the PWC/ZMQ builder is identical to the frozen commit, EXCEPT the
+    #     declared [B107 BREAK-2, attack s126c BREAK 2] end-of-objective forced
+    #     flush: exactly one `force=True` keyword on its one flush call. That
+    #     keyword is removed from the SYNTAX TREE (not the text) and the tree is
+    #     compared with the frozen one, so any other code edit still reds.
+    #     [s129b, attack s128b RISK 3] the s127b text strip removed only the
+    #     keyword and left the explanatory comment lines above the call, so the
+    #     stripped text could never equal the frozen text (comments are not
+    #     code; the tree comparison ignores them and nothing else). (The miner
+    #     builder's own flush call is the same edit, pinned by g_flush_cadence
+    #     and the D3.25 ingress suite.)
     frozen_src = _git_show(ORACLE_FROZEN_COMMIT,
                            "window_optimizer_integration_final.py")
     for name in ORACLE_PWZ_BUILDERS:
-        live = _func_src(integ_src, _INTEG_PATH, name)
-        was = _func_src(frozen_src, _INTEG_PATH, name)
-        assert live == was, (
-            f"{name} DIFFERS from its text at {ORACLE_FROZEN_COMMIT} — D6 must "
+        live_tree = _func_node(integ_src, _INTEG_PATH, name)
+        was_tree = _func_node(frozen_src, _INTEG_PATH, name)
+        stripped, n_forced = _strip_break2_force(live_tree)
+        assert n_forced == 1, (
+            f"{name}: {n_forced} forced flush call(s); the declared [B107 BREAK-2] "
+            f"edit is exactly one `force=True` on its one flush call")
+        assert (ast.dump(stripped, include_attributes=False)
+                == ast.dump(was_tree, include_attributes=False)), (
+            f"{name} DIFFERS from its code at {ORACLE_FROZEN_COMMIT} by more "
+            f"than the declared [B107 BREAK-2] forced flush — D6 must "
             f"not touch the PWC/ZMQ builders")
 
     # (3) the two other backends' gates in run_bidirectional_test are unchanged
@@ -898,7 +936,7 @@ def g_flush_cadence(integ_src=None):
     _frozen_fn = _func_src(frozen_src, _INTEG_PATH, "_flush_npz_incremental")
     _live_fn = _func_src(integ_src, _INTEG_PATH, "_flush_npz_incremental")
 
-    ORACLE_CADENCE_GATE = (
+    ORACLE_FROZEN_GATE = (
         '    bidi = accumulator.get("bidirectional", [])\n'
         "    current_count = len(bidi)\n"
         "\n"
@@ -906,13 +944,30 @@ def g_flush_cadence(integ_src=None):
         "    if new_since_last < _FLUSH_EVERY:\n"
         "        return  # not enough new survivors yet"
     )
+    # [B107] the live rule is the frozen rule PLUS the forced-flush bypass:
+    # `force=True` (trial end) skips the threshold for the pending tail. The
+    # un-forced cadence itself is byte-identical to the frozen commit.
+    ORACLE_LIVE_GATE = (
+        ORACLE_FROZEN_GATE
+        .replace("        return  # not enough new survivors yet",
+                 "        if not force:\n"
+                 "            return  # not enough new survivors yet")
+    )
     # the oracle is only trustworthy if it really is the frozen text
-    assert ORACLE_CADENCE_GATE in _frozen_fn, (
+    assert ORACLE_FROZEN_GATE in _frozen_fn, (
         "the hand-transcribed cadence-gate oracle is not present at "
         f"{ORACLE_FROZEN_COMMIT} — the oracle itself has drifted")
-    assert ORACLE_CADENCE_GATE in _live_fn, (
+    assert ORACLE_LIVE_GATE in _live_fn, (
+        "the _flush_npz_incremental ENTRY GATE lacks the [B107] forced-flush "
+        "branch — the trial-end flush is unwired")
+    # the only permitted live-vs-frozen difference is the force branch itself
+    _live_stripped = _live_fn.replace(
+        "        if not force:\n            return  # not enough new survivors yet",
+        "        return  # not enough new survivors yet")
+    assert ORACLE_FROZEN_GATE in _live_stripped, (
         "the _flush_npz_incremental ENTRY GATE differs from its text at "
-        f"{ORACLE_FROZEN_COMMIT} — the flush cadence rule must not shift")
+        f"{ORACLE_FROZEN_COMMIT} by more than the [B107] force branch — the "
+        "flush cadence rule must not shift")
 
     # (2) exactly ONE flush call in the miner builder, inside the
     #     `accumulator is not None` guard, with the pre-D6 label
@@ -921,6 +976,10 @@ def g_flush_cadence(integ_src=None):
              and isinstance(n.func, ast.Name)
              and n.func.id == "_flush_npz_incremental"]
     assert len(calls) == 1, f"{len(calls)} flush calls in the miner builder"
+    # [s129b] ... and it is the [B107 BREAK-2] FORCED call (a literal force=True)
+    assert [any(k.arg == "force" and isinstance(k.value, ast.Constant)
+                and k.value.value is True for k in c.keywords) for c in calls] == [True], (
+        "the miner builder's flush call is not the forced [B107 BREAK-2] call")
     pw = _func_node(integ_src, _INTEG_PATH, "_build_test_result_from_pw")
     pw_calls = [n for n in ast.walk(pw) if isinstance(n, ast.Call)
                 and isinstance(n.func, ast.Name)
@@ -933,8 +992,11 @@ def g_flush_cadence(integ_src=None):
     seen: List[Tuple[str, int]] = []
     real = WOI._flush_npz_incremental
 
-    def _spy(accumulator, label=""):
-        seen.append((label, len(accumulator.get("bidirectional", []))))
+    # [s129b, attack s128b RISK 3] the spy takes the [B107 BREAK-2] `force`
+    # keyword (the s127b spy did not, so the gate would die on a TypeError) and
+    # records it: the miner builder's one call must be the FORCED one.
+    def _spy(accumulator, label="", force=False):
+        seen.append((label, len(accumulator.get("bidirectional", [])), force))
 
     try:
         WOI._flush_npz_incremental = _spy
@@ -945,7 +1007,7 @@ def g_flush_cadence(integ_src=None):
                 res, acc, CONFIG, PRNG_BASE, 11, None, phase5_sink=sink)
     finally:
         WOI._flush_npz_incremental = real
-    assert seen == [("chunk/trial-11", ORACLE_APPENDED_ROWS)], seen
+    assert seen == [("chunk/trial-11", ORACLE_APPENDED_ROWS, True)], seen
 
     # (4) accumulator=None (the count-only caller) flushes NOTHING, as before
     seen.clear()
@@ -1334,24 +1396,57 @@ def run_mutants():
     _record("M13 PWC builder edited",
             lambda: g_testresult(integ_src=mutated_integ), "G-TESTRESULT")
 
+    # [s129b, attack s128b RISK 3] the PWC builder's declared forced keyword is
+    # REQUIRED by the tree oracle, not merely tolerated
+    mutated_integ = _integ_mutant_src(
+        "        # writes), so it cannot be the only protection.\n"
+        '        _flush_npz_incremental(accumulator, label=f"chunk/trial-{trial_number}",\n'
+        '                               force=True)',
+        "        # writes), so it cannot be the only protection.\n"
+        '        _flush_npz_incremental(accumulator, label=f"chunk/trial-{trial_number}")',
+        "M13b PWC builder forced flush dropped")
+    _record("M13b PWC builder forced flush dropped",
+            lambda: g_testresult(integ_src=mutated_integ), "G-TESTRESULT")
+
     # ---- G-FLUSH-CADENCE -------------------------------------------------
     _positive_control("G-FLUSH-CADENCE", lambda: g_flush_cadence())
+
+    # [s129b] the miner builder's one call must be the FORCED one
+    mutated_integ = _integ_mutant_src(
+        "        # disk before the objective returns.\n"
+        '        _flush_npz_incremental(accumulator, label=f"chunk/trial-{trial_number}",\n'
+        '                               force=True)',
+        "        # disk before the objective returns.\n"
+        '        _flush_npz_incremental(accumulator, label=f"chunk/trial-{trial_number}")',
+        "M14b miner builder flush not forced")
+    _record("M14b miner builder flush not forced",
+            lambda: g_flush_cadence(integ_src=mutated_integ),
+            "G-FLUSH-CADENCE")
 
     mutated_integ = _integ_mutant_src(
         "    if accumulator is not None:\n"
         "        # [S152] Same call, same place, same cadence as every other backend.\n"
-        "        _flush_npz_incremental(accumulator, label=f\"chunk/trial-{trial_number}\")",
+        "        # [B107 BREAK-2 2026-12-07] FORCED like the other end-of-objective\n"
+        "        # builders: the miner path is the same end-of-objective accumulator\n"
+        "        # mutation, and a COMPLETE miner trial must have its pending records on\n"
+        "        # disk before the objective returns.\n"
+        '        _flush_npz_incremental(accumulator, label=f"chunk/trial-{trial_number}",\n'
+        '                               force=True)',
         "    if accumulator is not None:\n"
         "        # MUTANT: flush cadence doubled\n"
-        "        _flush_npz_incremental(accumulator, label=f\"chunk/trial-{trial_number}\")\n"
-        "        _flush_npz_incremental(accumulator, label=f\"chunk/trial-{trial_number}\")",
+        '        _flush_npz_incremental(accumulator, label=f"chunk/trial-{trial_number}",\n'
+        '                               force=True)\n'
+        '        _flush_npz_incremental(accumulator, label=f"chunk/trial-{trial_number}",\n'
+        '                               force=True)',
         "M14 flush called twice")
     _record("M14 flush called twice",
             lambda: g_flush_cadence(integ_src=mutated_integ),
             "G-FLUSH-CADENCE")
 
     mutated_integ = _integ_mutant_src(
-        "    if new_since_last < _FLUSH_EVERY:\n        return  # not enough new survivors yet",
+        "    if new_since_last < _FLUSH_EVERY:\n"
+        "        if not force:\n"
+        "            return  # not enough new survivors yet",
         "    if False:  # MUTANT: threshold gate removed\n        return",
         "M15 flush threshold gate removed")
     _record("M15 flush threshold gate removed",
