@@ -362,6 +362,13 @@ not the Ultra subscription. Read ~/claude-api-agents/README.md before first use.
   lanes, each lane in its own clone; an agent runs its suites side by side in
   separate folders. One suite at a time on one core breaks this rule.
 
+**Keep agent context small (owner, 2026-12-07).**
+- Send test output to a log file; read only the summary (`tail`, or `grep` for PASS/FAIL/ERROR), never the full output.
+- Read files by line range (`grep -n`, `sed -n 'A,Bp'`), not whole; large files such as `meta_prediction_optimizer_anti_overfit.py` are never read in full.
+- Read only the named section of a review or result file, not the whole file.
+- One or two fixes per agent.
+- Every launch carries `--max-turns` and `--cap`; the brief names exact `file:line` targets.
+
 ## Gemini reviews
 Gemini (Google Antigravity CLI) is an occasional second reviewer on items Michael
 chooses (owner ruling, 2026-11-26). Beta stays the standing reviewer.

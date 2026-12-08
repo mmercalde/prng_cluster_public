@@ -18,6 +18,10 @@ Each gate runs the real CLI of the file in a scratch folder on synthetic inputs,
        feedback with a UTF-8 BOM, which text mode does not parse -> null, results as BASE)
   B9   selfplay_orchestrator.py --single-episode: survivors_sha256 beside survivors_source in
        learned_policy_candidate.json and in the policy_history copy
+       (s122d) since land 2 (c265d3c) selfplay refuses a survivors input with no generation
+       provenance, so the scratch survivors carry a synthetic generation + dataset
+       (tests/fixtures/wf_gate/u4, as test_selfplay_nn.py); the fixture is asserted to resolve the
+       item 7 reservation check, and a generation with no search record must refuse HORIZON_UNKNOWN
   B10_ALL8ROLES  chapter_13_diagnostics.py (legacy route): input_sha256 in the diagnostics output holds
        exactly the eight roles (prediction_pool, confidence_map, lottery_history, model_meta, survivors,
        policies, learning_telemetry, previous_diagnostics) and checks path and sha of every one of them
@@ -235,6 +239,54 @@ def gate_b7(out, tag="current", mutant=None):
 
 
 # ------------------------------------------------------------------------------------------- B9 --
+def b9_generation(d):
+    """[s122d] Generation provenance for the scratch survivors. Item 7 (land 2, c265d3c) makes
+    selfplay refuse a survivors input whose producing search cannot be shown to have kept clear of
+    a protected slice (selfplay_orchestrator._check_survivors_reservation; HORIZON_UNKNOWN). The
+    survivors here are synthetic, so each case folder gets a synthetic generation record exactly as
+    land 2's own selfplay tests do (tests/test_selfplay_nn.py _s99f_generation, via
+    tests/fixtures/wf_gate/u4): provenance.json + a pinned Step 1 search record in the run's
+    prng_analysis.db, over a 200-row synthetic dataset dated 2001 (before every protected slice).
+    The same resolution the orchestrator makes is asserted here (b9_horizon_check), so a fixture
+    that could not pass the reservation check fails the gate even if the check were skipped.
+    Returns (generation_dir, dataset)."""
+    sys.path.insert(0, str(REPO / "tests" / "fixtures" / "wf_gate" / "u4"))
+    import u4_fixtures as fx
+    base = d / "_s99f_generation"
+    run = fx.make_run(base / "run", fx.make_rows(200))
+    g = fx.add_generation(run, "hash-fields-b9-fixture", search_space=fx.pinned_space(1, 3, ["midday"]))
+    b9_horizon_check(g, run["dataset"])
+    return g, run["dataset"]
+
+
+def b9_bad_generation(d):
+    """[s122d] A generation with provenance but no Step 1 search record: the reservation check must
+    refuse it (HORIZON_UNKNOWN). The negative control in gate_b9 proves the check is live on the
+    exact CLI route the gate uses, not skipped."""
+    sys.path.insert(0, str(REPO / "tests" / "fixtures" / "wf_gate" / "u4"))
+    import u4_fixtures as fx
+    base = d / "_s99f_generation_bad"
+    run = fx.make_run(base / "run", fx.make_rows(200))
+    g = fx.add_generation(run, "hash-fields-b9-no-search")    # no search_space: no search record
+    return g, run["dataset"]
+
+
+def b9_horizon_check(gdir, ds):
+    """[s122d] The exact resolution selfplay_orchestrator._check_survivors_reservation makes for
+    these survivors, run here in the suite process: utils.search_horizon.horizon_exclusive at the
+    gate config's horizon_source (configs/walk_forward_gate.json), require_agreement, then
+    utils.gate_reservation.check_read_span. The fixture must resolve and pass here."""
+    sys.path.insert(0, str(REPO))
+    from utils import gate_reservation as GR
+    from utils import search_horizon as SH
+    h = SH.horizon_exclusive(Path(gdir), source=GR.configured_horizon_source(), dataset_path=Path(ds))
+    SH.require_agreement(h)
+    GR.check_read_span(h["read_span"], purpose="selfplay_sieve_params", dataset_path=Path(ds))
+    check(isinstance(h.get("horizon_exclusive"), int) and isinstance(h.get("read_span"), list)
+          and len(h["read_span"]) == 2, f"B9 fixture horizon record: {h}")
+    return h
+
+
 def b9_inputs(d):
     import numpy as np
     r = np.random.default_rng(5)
@@ -247,6 +299,7 @@ def b9_inputs(d):
     cfg = json.loads((REPO / "configs" / "selfplay_config.json").read_text())
     cfg.update(model_types=["lightgbm"], n_estimators=20, n_jobs=4)   # small; the record path is the same
     (d / "selfplay_config.json").write_text(json.dumps(cfg))
+    return b9_generation(d)
 
 
 def gate_b9(out, tag="current", mutant=None):
@@ -256,9 +309,13 @@ def gate_b9(out, tag="current", mutant=None):
     cands = {}
     for name, scr in (("cur", script), ("base", base)):
         d = fresh(g / name)
-        b9_inputs(d)
-        p = run(scr, ["--config", "selfplay_config.json", "--survivors", "survivors.json",
-                      "--single-episode", "--run-id", "h48"], d, d / "run.log")
+        gen, ds = b9_inputs(d)
+        args = ["--config", "selfplay_config.json", "--survivors", "survivors.json",
+                "--single-episode", "--run-id", "h48"]
+        if name == "cur":   # [s122d] the current orchestrator resolves the survivors' generation;
+            args += ["--survivors-generation-dir", str(gen), "--survivors-dataset", str(ds)]
+        # the BASE blob predates those flags and the item 7 reservation check
+        p = run(scr, args, d, d / "run.log")
         check(p.returncode == 0, f"B9 {name} exit {p.returncode}: {p.stderr[-400:]}")
         c = json.loads((d / "learned_policy_candidate.json").read_text())
         hist = sorted((d / "policy_history").glob("*.json"))
@@ -278,6 +335,19 @@ def gate_b9(out, tag="current", mutant=None):
         check(strip_time({k: v for k, v in g2.items() if k != "metrics"})
               == strip_time({k: v for k, v in ref.items() if k != "metrics"}),
               f"B9 {what} values differ from {BASE}")
+    # [s122d] the item 7 reservation check is live on this exact route, not skipped: the same CLI
+    # with a generation that has provenance but no Step 1 search record refuses (HORIZON_UNKNOWN)
+    # before any training, while the fixture above resolves it.
+    d = fresh(g / "no_search_record")
+    b9_inputs(d)
+    bad, ds = b9_bad_generation(d)
+    p = run(script, ["--config", "selfplay_config.json", "--survivors", "survivors.json",
+                     "--single-episode", "--run-id", "h48",
+                     "--survivors-generation-dir", str(bad), "--survivors-dataset", str(ds)],
+            d, d / "run.log")
+    check(p.returncode != 0 and "HORIZON_UNKNOWN" in (p.stdout + p.stderr),
+          f"B9 negative control: a generation with no search record must refuse HORIZON_UNKNOWN; "
+          f"exit {p.returncode}: {(p.stdout + p.stderr)[-400:]}")
     return "survivors_sha256 = bytes of survivors.json, candidate and policy_history; other keys as baseline"
 
 
@@ -654,7 +724,7 @@ def b9p_after_load(action):
     print(f"B9P after-load action done: {action}", flush=True)
 
 
-def b9p_child(script, spelling, action, survivors="survivors.json"):
+def b9p_child(script, spelling, action, survivors="survivors.json", gdir=None, ds=None):
     """Child process, run in a case folder: selfplay main() with the outer episode stubbed to return
     `spelling` (no coordinator is started) and, when `action` is not '-', one change to the files made
     right after the load (hooked on _survivors_to_xy, which runs after _load_survivors_raw)."""
@@ -677,14 +747,17 @@ def b9p_child(script, spelling, action, survivors="survivors.json"):
                 b9p_after_load(action)
             return orig(self, survivors)
         O._survivors_to_xy = hooked
-    sys.argv = [str(script), "--config", "selfplay_config.json", "--survivors", survivors,
-                "--single-episode", "--run-id", "a2"]
+    argv = [str(script), "--config", "selfplay_config.json", "--survivors", survivors,
+            "--single-episode", "--run-id", "a2"]
+    if gdir is not None:      # [s122d] item 7 reservation check: name the synthetic generation
+        argv += ["--survivors-generation-dir", str(gdir), "--survivors-dataset", str(ds)]
+    sys.argv = argv
     return m.main()
 
 
 def b9p_case(g, script, case, spelling, action, want_sha, survivors="survivors.json"):
     d = fresh(g / case)
-    b9_inputs(d)
+    gen, ds = b9_inputs(d)
     rows = json.loads((d / "survivors.json").read_text())
     if case == "crlf":
         (d / "survivors.json").write_bytes(crlf(json.dumps(rows, indent=1)))
@@ -704,7 +777,8 @@ def b9p_case(g, script, case, spelling, action, want_sha, survivors="survivors.j
         (d / "x.json").write_bytes(read_bytes)    # what the outer episode reads
     sp = str((d / "survivors.json").resolve()) if spelling == "ABS" else spelling
     try:
-        p = subprocess.run([PY, str(Path(__file__).resolve()), "--b9p-child", str(script), sp, action or "-", survivors],
+        p = subprocess.run([PY, str(Path(__file__).resolve()), "--b9p-child", str(script), sp, action or "-", survivors,
+                            str(gen), str(ds)],
                            cwd=str(d), env=ENV, capture_output=True, text=True, timeout=900)
     except subprocess.TimeoutExpired:
         check(False, f"B9_PATHS {case}: the run did not finish in 900 s (survivors_source {survivors})")
@@ -878,10 +952,11 @@ def gate_b9_source_kinds(out, tag="current", mutant=None):
     got.append("fifo_writer=null+queued")
     # end to end, inner route: --survivors <(cat survivors.json)
     d = fresh(g / "e2e_procsubst")
-    b9_inputs(d)
+    gen, ds = b9_inputs(d)
     try:
         p = subprocess.run(["bash", "-c", 'exec "$0" "$1" --config selfplay_config.json --survivors <(cat survivors.json) '
-                            '--single-episode --run-id ps', PY, str(script)],
+                            '--single-episode --run-id ps --survivors-generation-dir "$2" --survivors-dataset "$3"',
+                            PY, str(script), str(gen), str(ds)],
                            cwd=str(d), env=ENV, capture_output=True, text=True, timeout=900)
     except subprocess.TimeoutExpired:
         check(False, "B9_SOURCE_KINDS e2e procsubst: the run did not finish in 900 s")
@@ -1075,7 +1150,7 @@ def main():
         enc_child(*sys.argv[2:5])
         return 0
     if len(sys.argv) > 1 and sys.argv[1] == "--b9p-child":
-        b9p_child(*sys.argv[2:6])
+        b9p_child(*sys.argv[2:8])
         return 0
     if len(sys.argv) > 1 and sys.argv[1] == "--b9k-child":
         b9k_child(*sys.argv[2:6])

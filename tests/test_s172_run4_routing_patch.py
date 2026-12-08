@@ -8,7 +8,13 @@ Governing artifacts:
 
 Every gate terminates PASS | FAIL | UNAVAILABLE | INCOMPLETE; only PASS accepts
 (VIR-3). No gate asserts a tally. Mutants are APPLIED, EXECUTED, DETECTED and
-rebound against PRODUCTION module globals (the A8-B2 escape).
+rebound against PRODUCTION module globals (the A8-B2 escape). [B43] The one
+source-mutation mutant (M1b) is applied to a TEMP COPY of
+`agents/watcher_agent.py` loaded as the live module — the tracked file is
+NEVER written, not even to "restore" it if something else changed it mid-run
+(M1b is marked INVALID and the change stays put) — so a SIGKILL cannot leave
+a mutated file in the tree, and stale /tmp copies from a killed run are swept
+on the next start.
 """
 import ast
 import copy
@@ -16,6 +22,7 @@ import hashlib
 import importlib
 import itertools
 import json
+import math
 import os
 import sys
 import types
@@ -31,6 +38,16 @@ from fixtures import run4_pin_harness as H                     # noqa: E402
 # plus the stage-1 search collaborator. Every gate builds through it EXCEPT
 # G-UNPINNED-IDENTICAL, which keeps the frozen module for its 69ca910 comparison.
 from fixtures import run4_routing_search_control as FXS         # noqa: E402
+# [B43, s128a F7] the search fixture's throwaway ledgers go to the system temp
+# dir, never into the checkout (its default, data/run4_fixture_tmp, was left
+# behind by every run, and held a .db inside the real tree on a SIGKILL
+# mid-gate). Set HERE, not in the fixture: the fixture's own bytes are pinned
+# by sha256 in the b11b6fd successor control (search_fixture_sha256), so editing
+# it would invalidate G-UNPINNED-SUCCESSOR's oracle. Same seam as
+# tests/fixtures/l5_fresh_process_probe.py (`S._SCRATCH = d`).
+import tempfile as _tempfile                                    # noqa: E402
+from fixtures import run4_search_fixture as _S_FIX              # noqa: E402
+_S_FIX._SCRATCH = _tempfile.gettempdir()
 
 import agents.watcher_agent as W                               # noqa: E402
 
@@ -799,11 +816,109 @@ def _run_gate_under_mutant(gate):
     return verdict, detail
 
 
+# [B43, s128a F4] the longest kill window accepted, in seconds (one day). A kill
+# proof needs tens of seconds; time.sleep() itself raises OverflowError above
+# ~9.2e9 s (e.g. 1e20), so anything past this cap is a typo, refused at start.
+_KILL_WINDOW_MAX_S = 86400.0
+
+
+def _validated_kill_window(raw=None, max_s=None) -> float:
+    """[B43] TFM_MUTANT_KILL_WINDOW: unset -> 0.0 (no wait). A value that is not
+    a finite number — `inf`, `nan`, `abc`, `1e999` — or that is larger than
+    _KILL_WINDOW_MAX_S (e.g. `1e20`, which time.sleep() cannot take) is REFUSED
+    with a clear message and a non-zero exit, instead of crashing mid-mutant.
+    `raw`/`max_s` are proof seams (default: the environment and the cap)."""
+    if raw is None:
+        raw = os.environ.get("TFM_MUTANT_KILL_WINDOW", "")
+    if max_s is None:
+        max_s = _KILL_WINDOW_MAX_S
+    if not raw:
+        return 0.0
+    try:
+        hold = float(raw)
+    except ValueError:
+        hold = float("nan")
+    if not math.isfinite(hold) or hold > max_s:
+        print(f"TFM_MUTANT_KILL_WINDOW={raw!r} is not a finite number of at most "
+              f"{max_s:g} seconds — REFUSING to run the suite. Unset it for no "
+              f"wait, or set it to a finite number of seconds (e.g. 90).",
+              flush=True)
+        print("COMPLETION SENTINEL: FAIL", flush=True)
+        raise SystemExit(1)
+    return hold
+
+
+def _mutant_hold():
+    """Seam for the kill proof: sleep TFM_MUTANT_KILL_WINDOW seconds (default 0)
+    while a mutant is applied to its copy, so a kill test can land mid-mutant.
+    With nothing set in the shell this is a no-op."""
+    import time
+    hold = _validated_kill_window()
+    if hold > 0:
+        time.sleep(hold)
+
+
+# [B43, s128a F2] the mkstemp random part draws from [a-z0-9_] — `_` is in
+# tempfile's alphabet (~19.7% of names carry one), so the pid pattern must
+# accept it, or a LIVE concurrent run's copy misses the /proc check and is swept.
+_COPY_PID_RE = r"^mutant_watcher_agent_p(\d+)_[A-Za-z0-9_]+\.py$"
+# [B43, s128a F3] a bytecode file of a copy (written only if bytecode was on).
+_PYC_PID_RE = r"^mutant_watcher_agent_p(\d+)_[A-Za-z0-9_]+\..+\.pyc$"
+
+
+def _sweep_stale_temp_copies(tmpdir=None, pid_re=None):
+    """[B43] a SIGKILL can leave an M1b mutation copy in /tmp. On start, remove
+    stale copies matching THIS suite's own /tmp name pattern that are older
+    than this run (never anything else), and say so. A copy whose name embeds
+    a live pid belongs to a concurrent run and is never touched. [s128a F3]
+    The same applies to a copy's bytecode under <tmp>/__pycache__/.
+    `tmpdir`/`pid_re` are proof seams (default: the system temp dir and
+    _COPY_PID_RE)."""
+    import glob
+    import re
+    import tempfile
+    import time
+    tmp = tmpdir if tmpdir is not None else tempfile.gettempdir()
+    jobs = [(os.path.join(tmp, "mutant_watcher_agent_*.py"),
+             re.compile(pid_re if pid_re is not None else _COPY_PID_RE)),
+            (os.path.join(tmp, "__pycache__", "mutant_watcher_agent_*.pyc"),
+             re.compile(_PYC_PID_RE))]
+    run_start = time.time()
+    removed, live = 0, 0
+    for pattern, rx in jobs:
+        for entry in glob.glob(pattern):
+            if not os.path.isfile(entry) or os.path.islink(entry):
+                continue
+            try:
+                m = rx.match(os.path.basename(entry))
+                if m and os.path.isdir(f"/proc/{m.group(1)}"):
+                    live += 1
+                    continue
+                if os.path.getmtime(entry) >= run_start:
+                    continue
+                os.remove(entry)
+                print(f"[B43] removed stale temp copy from an earlier run (likely "
+                      f"a SIGKILL): {entry}", flush=True)
+                removed += 1
+            except OSError:
+                continue
+    if removed or live:
+        print(f"[B43] temp sweep: removed {removed} stale copy/copies; {live} of "
+              f"a live concurrent run left untouched", flush=True)
+    return removed, live
+
+
 def _mutant(name, apply_fn, restore_fn, must_red, must_stay_green):
     print(f"\n  -- {name} --")
-    apply_fn()
-    applied = True
+    applied = False
+    # [B43, s128a F4] apply and hold sit INSIDE the try: if either raises (a
+    # half-applied mutant, an interrupted hold) restore_fn still runs, so the
+    # next mutant never starts on a mutated W.
     try:
+        apply_fn()
+        print(f"[MUTANT-APPLIED {name}]", flush=True)
+        applied = True
+        _mutant_hold()
         red, undetected, raised = [], [], []
         for gate in must_red:
             v, d = _run_gate_under_mutant(gate)
@@ -873,37 +988,123 @@ _WALL2_DEAD = (
 )
 
 _M1B_STATE = {}
+# [s128a F3] proof seam: False reproduces the pre-fix load (bytecode allowed).
+_M1B_NO_BYTECODE = True
 
 
-def _m1b_apply():
-    """Kill ONLY WALL 2's narrowing, in source, leaving the allowlist and
-    `capture_step1_pin_bundle` untouched. Line count is preserved so every
-    other file:line anchor stays valid."""
+def _m1b_pyc_path(copy_path):
+    import importlib.util as _iu
+    try:
+        return _iu.cache_from_source(copy_path)
+    except NotImplementedError:          # sys.implementation.cache_tag is None
+        return None
+
+
+def _remove_copy_and_pyc(copy_path):
+    for p in (copy_path, _m1b_pyc_path(copy_path)):
+        if p:
+            try:
+                os.remove(p)
+            except OSError:
+                pass
+
+
+def _m1b_copy_write(copy_path, text):
+    """Write the mutated WATCHER text to `copy_path`, REFUSING a copy path that
+    resolves to the tracked file, and proving the tracked bytes are unchanged
+    afterwards (B43). The tracked file is NEVER written — not even to "restore"
+    it: if its bytes changed while the copy was being written, M1b is refused
+    and the change stays put."""
+    if os.path.realpath(copy_path) == os.path.realpath(_WATCHER_SRC):
+        raise RuntimeError(
+            "B43 guard: the mutation copy resolves to the tracked file "
+            "agents/watcher_agent.py — refusing to mutate production source")
+    before = open(_WATCHER_SRC, "rb").read()
+    open(copy_path, "w").write(text)
+    if open(_WATCHER_SRC, "rb").read() != before:
+        # [B43] NEVER write the tracked file — there is no "restore".
+        print("B43 TRACKED-FILE CHANGE: agents/watcher_agent.py changed while "
+              "the mutation copy was being written — the file is NOT restored "
+              "and M1b gets no credit.", flush=True)
+        raise RuntimeError(
+            "B43 guard: the tracked file agents/watcher_agent.py changed while "
+            "the mutation copy was being written — NOT restored, refusing credit")
+
+
+def _m1b_apply(copy_path=None):
+    """Kill ONLY WALL 2's narrowing — in a TEMP COPY of agents/watcher_agent.py,
+    loaded as the live module for the gates. The tracked file is never written
+    ([B43] — a killed run can no longer leave a mutated file). Line count is
+    preserved so every other file:line anchor stays valid.
+
+    `copy_path` is a test seam: the guard must refuse it when it resolves to
+    the tracked file (the broken-copy-step proof)."""
+    import tempfile
     original = open(_WATCHER_SRC, "rb").read()
-    _M1B_STATE["bytes"] = original
     _M1B_STATE["sha"] = hashlib.sha256(original).hexdigest()
+    _M1B_STATE["orig_mod"] = sys.modules["agents.watcher_agent"]
     text = original.decode()
     if text.count(_WALL2_LIVE) != 1:
         raise RuntimeError(
             f"M1b anchor is not unique ({text.count(_WALL2_LIVE)} occurrences) "
             "— refusing to mutate production source")
-    open(_WATCHER_SRC, "w").write(text.replace(_WALL2_LIVE, _WALL2_DEAD, 1))
-    importlib.reload(W)
+    mutated = text.replace(_WALL2_LIVE, _WALL2_DEAD, 1)
+    if copy_path is None:
+        fd, copy_path = tempfile.mkstemp(
+            prefix=f"mutant_watcher_agent_p{os.getpid()}_", suffix=".py")
+        os.close(fd)
+    try:
+        _m1b_copy_write(copy_path, mutated)
+        spec = importlib.util.spec_from_file_location("agents.watcher_agent", copy_path)
+        copy_mod = importlib.util.module_from_spec(spec)
+        # __file__-derived paths (REPO_ROOT, manifest lookups) must keep
+        # pointing into the real tree: only the mutated module body is a copy.
+        copy_mod.__file__ = _WATCHER_SRC
+        copy_mod.__package__ = "agents"
+        # [B43, s128a F3] no bytecode for the copy: exec_module would write
+        # <tmp>/__pycache__/mutant_watcher_agent_*.pyc, which a kill mid-hold
+        # leaves behind. Restored in `finally`, whatever exec_module does.
+        _prev_dwb = sys.dont_write_bytecode
+        sys.dont_write_bytecode = True if _M1B_NO_BYTECODE else _prev_dwb
+        try:
+            spec.loader.exec_module(copy_mod)   # exec FIRST — a copy that fails
+                                                # to load must never replace the
+                                                # live module
+        finally:
+            sys.dont_write_bytecode = _prev_dwb
+        sys.modules["agents.watcher_agent"] = copy_mod
+        import agents as _agents_pkg
+        _agents_pkg.watcher_agent = copy_mod
+        sys.modules[__name__].W = copy_mod   # the gates' W is this suite's global
+        _M1B_STATE["copy_path"] = copy_path
+        _M1B_STATE["copy_mod"] = copy_mod
+    except BaseException:
+        _M1B_STATE.clear()
+        if os.path.realpath(copy_path) != os.path.realpath(_WATCHER_SRC):
+            _remove_copy_and_pyc(copy_path)
+        raise
 
 
 def _m1b_restore():
-    """Write the ORIGINAL bytes back and prove it by digest. A mutation harness
-    that cannot prove restoration has left the tree in an unknown state."""
-    original = _M1B_STATE.get("bytes")
-    if original is None:
+    """Swap the live module back to the tracked source and drop the temp copy.
+    A mutation harness that cannot prove restoration has left the tree in an
+    unknown state — here restoration is proven by digest of the tracked file,
+    which was never written."""
+    copy_mod = _M1B_STATE.get("copy_mod")
+    if copy_mod is None:
         return
-    open(_WATCHER_SRC, "wb").write(original)
-    importlib.reload(W)
+    import agents as _agents_pkg
+    sys.modules["agents.watcher_agent"] = _M1B_STATE["orig_mod"]
+    _agents_pkg.watcher_agent = _M1B_STATE["orig_mod"]
+    sys.modules[__name__].W = _M1B_STATE["orig_mod"]
     now = hashlib.sha256(open(_WATCHER_SRC, "rb").read()).hexdigest()
     if now != _M1B_STATE["sha"]:
         raise RuntimeError(
             f"M1b RESTORE FAILED: {now} != {_M1B_STATE['sha']} — "
             "agents/watcher_agent.py is NOT back to its pre-mutant bytes")
+    copy_path = _M1B_STATE.get("copy_path")
+    if copy_path and os.path.realpath(copy_path) != os.path.realpath(_WATCHER_SRC):
+        _remove_copy_and_pyc(copy_path)
     _M1B_STATE.clear()
 
 
@@ -1000,17 +1201,206 @@ def m3():
 
 
 # ═══════════════════════════════════════════════════════════════════════════
+# [s128a] B43 harness proofs (Gemini X-B43-TESTFIX R1 findings 2, 3, 4, 7).
+# Each runs in a private temp dir or on in-process seams; none touches the
+# real /tmp entries of another run or any tracked file.
+
+_FIXTURE_TMP_IN_TREE = os.path.join(ROOT, "data", "run4_fixture_tmp")
+_FIXTURE_TMP_EXISTED_AT_START = os.path.exists(_FIXTURE_TMP_IN_TREE)
+
+
+def _dead_pid():
+    """A pid with no /proc entry (no live process can own it right now)."""
+    try:
+        top = int(open("/proc/sys/kernel/pid_max").read().strip())
+    except (OSError, ValueError):
+        top = 4194304
+    for pid in range(top - 1, 1, -1):
+        if not os.path.isdir(f"/proc/{pid}"):
+            return pid
+    raise RuntimeError("no free pid found")
+
+
+def _old_file(path, data="x\n"):
+    import time
+    with open(path, "w") as fh:
+        fh.write(data)
+    t = time.time() - 3600
+    os.utime(path, (t, t))
+
+
+def g_b43_sweep_underscore():
+    """[s128a F2+F3] a LIVE run's copy whose mkstemp suffix carries `_` is kept
+    by the startup sweep; a dead run's copy (and its .pyc) is removed. Strict
+    mutant: the pre-fix pattern `[A-Za-z0-9]+` sweeps the live copy."""
+    import tempfile
+    me, dead = os.getpid(), _dead_pid()
+    with tempfile.TemporaryDirectory(prefix="s128a_sweep_") as d:
+        os.makedirs(os.path.join(d, "__pycache__"))
+        live = [os.path.join(d, f"mutant_watcher_agent_p{me}_ab_cd.py"),
+                os.path.join(d, f"mutant_watcher_agent_p{me}__x9.py"),
+                os.path.join(d, "__pycache__",
+                             f"mutant_watcher_agent_p{me}_q_r.cpython-312.pyc")]
+        stale = [os.path.join(d, f"mutant_watcher_agent_p{dead}_ef_gh.py"),
+                 os.path.join(d, "__pycache__",
+                              f"mutant_watcher_agent_p{dead}_s_t.cpython-312.pyc")]
+        for f in live + stale:
+            _old_file(f)
+        removed, kept = _sweep_stale_temp_copies(tmpdir=d)
+        gone_live = [os.path.basename(f) for f in live if not os.path.exists(f)]
+        left_stale = [os.path.basename(f) for f in stale if os.path.exists(f)]
+        if gone_live or left_stale:
+            return record("G-B43-SWEEP-UNDERSCORE", "FAIL",
+                          f"live swept={gone_live} stale left={left_stale}")
+        # strict mutant: the pre-fix pattern omits `_`
+        _sweep_stale_temp_copies(
+            tmpdir=d, pid_re=r"^mutant_watcher_agent_p(\d+)_[A-Za-z0-9]+\.py$")
+        if os.path.exists(live[0]) or os.path.exists(live[1]):
+            return record("G-B43-SWEEP-UNDERSCORE", "FAIL",
+                          "mutant (pattern without `_`) kept the live copies — "
+                          "the check does not discriminate")
+    return record("G-B43-SWEEP-UNDERSCORE", "PASS",
+                  f"live `_` copies + pyc kept ({kept}), stale removed "
+                  f"({removed}); mutant without `_` swept the live copies")
+
+
+def g_b43_m1b_no_bytecode():
+    """[s128a F3] M1b's exec_module of the temp copy writes NO .pyc (checked
+    while the mutant is applied, i.e. where a kill would leave it), and
+    sys.dont_write_bytecode is restored. Strict mutant: with the guard off and
+    bytecode allowed, the .pyc appears."""
+    global _M1B_NO_BYTECODE
+    prev = sys.dont_write_bytecode
+    seen = {}
+    for guard in (True, False):
+        _M1B_NO_BYTECODE = guard
+        sys.dont_write_bytecode = False
+        try:
+            _m1b_apply()
+            try:
+                pyc = _m1b_pyc_path(_M1B_STATE["copy_path"])
+                seen[guard] = (pyc, bool(pyc) and os.path.exists(pyc),
+                               sys.dont_write_bytecode)
+            finally:
+                _m1b_restore()
+        finally:
+            _M1B_NO_BYTECODE = True
+            sys.dont_write_bytecode = prev
+    pyc_on, exists_on, dwb_on = seen[True]
+    pyc_off, exists_off, _ = seen[False]
+    if pyc_on is None:
+        return record("G-B43-M1B-NO-BYTECODE", "INCOMPLETE",
+                      "interpreter has no bytecode cache tag")
+    left = [p for p in (pyc_on, pyc_off) if p and os.path.exists(p)]
+    if exists_on or dwb_on is not False or left:
+        return record("G-B43-M1B-NO-BYTECODE", "FAIL",
+                      f"pyc written={exists_on} dont_write_bytecode after load="
+                      f"{dwb_on} pyc left after restore={left}")
+    if not exists_off:
+        return record("G-B43-M1B-NO-BYTECODE", "FAIL",
+                      "mutant (guard off) wrote no .pyc — the check does not "
+                      "discriminate")
+    return record("G-B43-M1B-NO-BYTECODE", "PASS",
+                  "no .pyc with the guard; mutant wrote "
+                  f"{os.path.basename(pyc_off)}; flag restored; restore removed it")
+
+
+def g_b43_mutant_restores_on_raise():
+    """[s128a F4] _mutant() runs restore_fn when apply_fn or the hold raises,
+    and a kill window too large for time.sleep (1e20) is refused at start.
+    Strict mutant: with no cap the 1e20 window is accepted and time.sleep
+    overflows mid-mutant."""
+    import contextlib
+    import io as _io
+    import time
+    g = globals()
+    problems = []
+    real_hold = g["_mutant_hold"]
+
+    def boom():
+        raise RuntimeError("s128a: hold raised")
+    for where in ("apply", "hold"):
+        calls = []
+
+        def apply_fn():
+            calls.append("apply")
+            if where == "apply":
+                boom()
+        g["_mutant_hold"] = boom if where == "hold" else real_hold
+        try:
+            _mutant(f"s128a-{where}-raises", apply_fn,
+                    lambda: calls.append("restore"), [], [])
+            problems.append(f"{where}: did not raise")
+        except RuntimeError:
+            pass
+        finally:
+            g["_mutant_hold"] = real_hold
+        if calls.count("restore") != 1:
+            problems.append(f"{where} raised: restore_fn ran {calls.count('restore')}x")
+    out = _io.StringIO()
+    try:
+        with contextlib.redirect_stdout(out):
+            _validated_kill_window("1e20")
+        problems.append("1e20 kill window accepted")
+    except SystemExit as e:
+        if e.code != 1 or "REFUSING" not in out.getvalue():
+            problems.append(f"1e20 refusal wrong: code={e.code}")
+    if _validated_kill_window("90") != 90.0:
+        problems.append("90 s window not accepted")
+    # strict mutant: no cap -> accepted -> time.sleep overflows
+    try:
+        hold = _validated_kill_window("1e20", max_s=math.inf)
+        time.sleep(hold)
+        problems.append("mutant: uncapped 1e20 slept?")
+    except OverflowError:
+        pass
+    if problems:
+        return record("G-B43-RESTORE-ON-RAISE", "FAIL", "; ".join(problems))
+    return record("G-B43-RESTORE-ON-RAISE", "PASS",
+                  "restore_fn ran once when apply and when hold raised; 1e20 "
+                  "refused; mutant without the cap overflows time.sleep")
+
+
+def g_b43_fixture_scratch_outside_tree():
+    """[s128a F7] the Run-4 search fixture's throwaway ledgers live in the
+    system temp dir, never in the checkout (redirected at this suite's import;
+    the fixture file itself is hash-pinned by the successor control); this run
+    did not create data/run4_fixture_tmp. (Runs last, after every
+    search-backed gate.)"""
+    import tempfile
+    from fixtures import run4_search_fixture as _S
+    scratch = os.path.realpath(_S._SCRATCH)
+    root = os.path.realpath(ROOT)
+    inside = os.path.commonpath([root, scratch]) == root
+    created = (not _FIXTURE_TMP_EXISTED_AT_START
+               and os.path.exists(_FIXTURE_TMP_IN_TREE))
+    if inside or created or scratch != os.path.realpath(tempfile.gettempdir()):
+        return record("G-B43-FIXTURE-SCRATCH", "FAIL",
+                      f"scratch={scratch} inside_tree={inside} "
+                      f"created data/run4_fixture_tmp={created}")
+    return record("G-B43-FIXTURE-SCRATCH", "PASS",
+                  f"scratch={scratch}; data/run4_fixture_tmp not created")
+
+
+# ═══════════════════════════════════════════════════════════════════════════
 
 def main():
     print("=" * 74)
     print("S172 RUN-4 ROUTE-A ROUTING PATCH — ACCEPTANCE SUITE")
     print("=" * 74)
+    # [B43] refuse a non-finite kill window BEFORE any work (RISK guard).
+    _validated_kill_window()
+    # [B43] sweep stale mutation copies left by killed earlier runs (RISK guard).
+    _sweep_stale_temp_copies()
     print("\nGATES")
     gates = [g_allowlist_exact, g_unpinned_identical, g_unpinned_successor,
              g_successor_boundary, g_chain, g_exact,
              g_partial_closed, g_eighth, g_no_synth, g_no_llm, g_provenance,
              g_invocation_isolation, g_one_trial, g_parity_inert,
-             g_origin, g_value_usable]
+             g_origin, g_value_usable,
+             # [s128a] B43 harness proofs; the fixture check runs last
+             g_b43_sweep_underscore, g_b43_m1b_no_bytecode,
+             g_b43_mutant_restores_on_raise, g_b43_fixture_scratch_outside_tree]
     for g in gates:
         try:
             g()
@@ -1023,8 +1413,11 @@ def main():
         try:
             m()
         except Exception as e:                           # noqa: BLE001
+            # A mutant that raised did not complete its credited proof — no
+            # credit. (This includes the [B43] tracked-file-change refusal,
+            # which names the file and NEVER writes it back.)
             import traceback; traceback.print_exc()
-            record(m.__name__, "FAIL", f"raised {type(e).__name__}: {e}")
+            record(m.__name__, "INVALID", f"raised {type(e).__name__}: {e}")
 
     passed = sum(1 for _, v, _ in RESULTS if v == "PASS")
     total = len(RESULTS)

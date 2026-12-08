@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import ast
 import io
+import math
 import os
 import sys
 import traceback
@@ -1286,7 +1287,13 @@ def gate_migrate():
     the next reader hunting a phantom config conflict."""
     import sqlite3, tempfile
     import miner.range_miner_coordinator as c
-    d = tempfile.mkdtemp()
+    # [B43, s128a F7] a TemporaryDirectory, so the two ledgers never leak.
+    with tempfile.TemporaryDirectory(prefix="brief_i_migrate_") as d:
+        return _gate_migrate_in(c, d)
+
+
+def _gate_migrate_in(c, d):
+    import sqlite3
     p = os.path.join(d, "legacy.db")
     con = sqlite3.connect(p)
     con.execute("""CREATE TABLE trial_context (run_id TEXT PRIMARY KEY,
@@ -1313,6 +1320,209 @@ def gate_migrate():
     raise AssertionError("a pre-separation ledger was accepted")
 
 
+# ---------------------------------------------------------------------------
+# [B43] copy discipline — mutants are applied to a COPY, never to a tracked
+# file, so a SIGKILL at any point cannot leave a mutated file in the tree.
+# A tracked file that changed mid-mutation is NEVER written back (not even to
+# "restore" it): the injection is refused, the change stays put, and the suite
+# fails loud. Stale /tmp copies from a killed run are swept on the next start.
+# ---------------------------------------------------------------------------
+
+_WORKER_REL = "miner/range_miner_worker.py"
+
+
+# [B43, s128a F4] the longest kill window accepted, in seconds (one day). A kill
+# proof needs tens of seconds; time.sleep() itself raises OverflowError above
+# ~9.2e9 s (e.g. 1e20), so anything past this cap is a typo, refused at start.
+_KILL_WINDOW_MAX_S = 86400.0
+
+
+def _validated_kill_window(raw: Optional[str] = None,
+                           max_s: Optional[float] = None) -> float:
+    """[B43] TFM_MUTANT_KILL_WINDOW: unset -> 0.0 (no wait). A value that is not
+    a finite number — `inf`, `nan`, `abc`, `1e999` — or that is larger than
+    _KILL_WINDOW_MAX_S (e.g. `1e20`, which time.sleep() cannot take) is REFUSED
+    with a clear message and a non-zero exit, instead of crashing mid-mutant.
+    `raw`/`max_s` are proof seams (default: the environment and the cap)."""
+    if raw is None:
+        raw = os.environ.get("TFM_MUTANT_KILL_WINDOW", "")
+    if max_s is None:
+        max_s = _KILL_WINDOW_MAX_S
+    if not raw:
+        return 0.0
+    try:
+        hold = float(raw)
+    except ValueError:
+        hold = float("nan")
+    if not math.isfinite(hold) or hold > max_s:
+        print(f"{RED}TFM_MUTANT_KILL_WINDOW={raw!r} is not a finite number of at "
+              f"most {max_s:g} seconds — REFUSING to run the suite. Unset it for "
+              f"no wait, or set it to a finite number of seconds (e.g. 90)."
+              f"{RESET}", flush=True)
+        print("COMPLETION SENTINEL: FAIL", flush=True)
+        raise SystemExit(1)
+    return hold
+
+
+def _mutant_hold():
+    """Seam for the kill proof: sleep TFM_MUTANT_KILL_WINDOW seconds (default 0)
+    while a mutant is applied to its copy, so a kill test can land mid-mutant.
+    With nothing set in the shell this is a no-op."""
+    import time
+    hold = _validated_kill_window()
+    if hold > 0:
+        time.sleep(hold)
+
+
+# [B43, s128a F2] the mkstemp random part draws from [a-z0-9_] — `_` is in
+# tempfile's alphabet (~19.7% of names carry one), so the pid pattern must
+# accept it, or a LIVE concurrent run's copy misses the /proc check and is swept.
+_COPY_SUFFIX_RE = r"(\d+)_[A-Za-z0-9_]+\.py$"
+
+
+def _sweep_stale_temp_copies(tmpdir: Optional[str] = None,
+                             suffix_re: Optional[str] = None):
+    """[B43] a SIGKILL can leave a mutation copy in /tmp. On start, remove
+    stale copies matching THIS suite's own /tmp name pattern that are older
+    than this run (never anything else), and say so. A copy whose name embeds
+    a live pid belongs to a concurrent run and is never touched.
+    `tmpdir`/`suffix_re` are proof seams (default: the system temp dir and
+    _COPY_SUFFIX_RE)."""
+    import glob
+    import re
+    import tempfile
+    import time
+    tmp = tmpdir if tmpdir is not None else tempfile.gettempdir()
+    pattern = os.path.join(tmp, f"mutant_{os.path.basename(_WORKER_REL)}_*.py")
+    pid_re = re.compile("^" + re.escape(f"mutant_{os.path.basename(_WORKER_REL)}_p")
+                        + (suffix_re if suffix_re is not None else _COPY_SUFFIX_RE))
+    run_start = time.time()
+    removed, live = 0, 0
+    for entry in glob.glob(pattern):
+        if not os.path.isfile(entry) or os.path.islink(entry):
+            continue
+        try:
+            m = pid_re.match(os.path.basename(entry))
+            if m and os.path.isdir(f"/proc/{m.group(1)}"):
+                live += 1
+                continue
+            if os.path.getmtime(entry) >= run_start:
+                continue
+            os.remove(entry)
+            print(f"[B43] removed stale temp copy from an earlier run (likely a "
+                  f"SIGKILL): {entry}", flush=True)
+            removed += 1
+        except OSError:
+            continue
+    if removed or live:
+        print(f"[B43] temp sweep: removed {removed} stale copy/copies; {live} of "
+              f"a live concurrent run left untouched", flush=True)
+    return removed, live
+
+
+def _dead_pid() -> int:
+    """A pid with no /proc entry (no live process can own it right now)."""
+    try:
+        top = int(io.open("/proc/sys/kernel/pid_max").read().strip())
+    except (OSError, ValueError):
+        top = 4194304
+    for pid in range(top - 1, 1, -1):
+        if not os.path.isdir(f"/proc/{pid}"):
+            return pid
+    raise RuntimeError("no free pid found")
+
+
+def gate_b43_sweep_underscore():
+    """[s128a F2] a LIVE run's copy whose mkstemp suffix carries `_` is kept
+    by the startup sweep; a dead run's copy is removed. Strict mutant: the
+    pre-fix pattern `[A-Za-z0-9]+` sweeps the live copy. Runs in a private
+    temp dir — never on another run's /tmp entries."""
+    import tempfile, time
+    base = f"mutant_{os.path.basename(_WORKER_REL)}_p"
+    me, dead = os.getpid(), _dead_pid()
+    with tempfile.TemporaryDirectory(prefix="s128a_sweep_") as d:
+        live = [os.path.join(d, f"{base}{me}_ab_cd.py"),
+                os.path.join(d, f"{base}{me}__x9.py")]
+        stale = os.path.join(d, f"{base}{dead}_ef_gh.py")
+        t = time.time() - 3600
+        for f in live + [stale]:
+            io.open(f, "w").write("x\n")
+            os.utime(f, (t, t))
+        removed, kept = _sweep_stale_temp_copies(tmpdir=d)
+        assert all(os.path.exists(f) for f in live), (
+            f"a live run's copy with `_` in its suffix was swept: "
+            f"{[os.path.basename(f) for f in live if not os.path.exists(f)]}")
+        assert not os.path.exists(stale), "a dead run's stale copy was not removed"
+        # strict mutant: the pre-fix pattern omits `_`
+        _sweep_stale_temp_copies(tmpdir=d, suffix_re=r"(\d+)_[A-Za-z0-9]+\.py$")
+        assert not any(os.path.exists(f) for f in live), (
+            "mutant (pattern without `_`) kept the live copies — the check does "
+            "not discriminate")
+    return (f"live `_` copies kept ({kept}), stale removed ({removed}); mutant "
+            f"without `_` swept the live copies")
+
+
+def gate_b43_kill_window_cap():
+    """[s128a F4] a kill window too large for time.sleep (1e20) is REFUSED at
+    start (SystemExit 1, message names it); 90 s is accepted. Strict mutant:
+    with no cap 1e20 is accepted and time.sleep overflows mid-mutant."""
+    import contextlib, time
+    out = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(out):
+            _validated_kill_window("1e20")
+    except SystemExit as e:
+        assert e.code == 1 and "REFUSING" in out.getvalue(), (
+            f"1e20 refusal wrong: code={e.code} out={out.getvalue()[:200]!r}")
+    else:
+        raise AssertionError("a 1e20 kill window was accepted")
+    assert _validated_kill_window("90") == 90.0, "a 90 s window was not accepted"
+    hold = _validated_kill_window("1e20", max_s=math.inf)   # mutant: no cap
+    try:
+        time.sleep(hold)
+    except OverflowError:
+        return "1e20 refused, 90 accepted; mutant without the cap overflows time.sleep"
+    raise AssertionError("mutant: uncapped 1e20 did not overflow time.sleep")
+
+
+def _mutant_copy_write(tracked_path: str, text: str, tag: str = "") -> str:
+    """Write the mutated text to a NEW temp copy of `tracked_path`, refusing any
+    copy path that resolves to the tracked file, and prove the tracked file's
+    bytes are unchanged afterwards (B43). The tracked file is NEVER written —
+    not even to "restore" it: if its bytes changed while the copy was being
+    written, the injection is refused and the change stays put. Returns the
+    copy path."""
+    import hashlib, tempfile
+    if not os.path.isfile(tracked_path):
+        raise AssertionError(f"mutation target is not a file: {tracked_path}")
+    fd, copy_path = tempfile.mkstemp(
+        prefix=f"mutant_{os.path.basename(tracked_path)}_p{os.getpid()}_",
+        suffix=".py")
+    os.close(fd)
+    if os.path.realpath(copy_path) == os.path.realpath(tracked_path):
+        # do NOT os.remove: the "copy" IS the tracked file (broken copy step)
+        raise AssertionError(
+            f"B43 guard: the mutation copy resolves to the tracked file "
+            f"{tracked_path} — refusing to mutate production source")
+    before = io.open(tracked_path, "rb").read()
+    io.open(copy_path, "w", encoding="utf-8").write(text)
+    if io.open(tracked_path, "rb").read() != before:
+        # [B43] NEVER write the tracked file — there is no "restore".
+        try:
+            os.remove(copy_path)
+        except OSError:
+            pass
+        print(f"{RED}B43 TRACKED-FILE CHANGE: {tracked_path} changed while the "
+              f"mutation copy was being written — the file is NOT restored and "
+              f"the injection gets no credit.{RESET}", flush=True)
+        raise AssertionError(
+            f"B43 guard: the tracked file {tracked_path} changed while the "
+            f"mutation copy was being written — NOT restored, refusing credit")
+    print(f"[MUTANT-APPLIED {tag} -> {os.path.basename(copy_path)}]", flush=True)
+    _mutant_hold()
+    return copy_path
+
+
 def gate_ch2_repointed_assertions_are_load_bearing():
     """ITEM 2 — the repointed Chapter-2 assertions are proven NON-VACUOUS.
 
@@ -1321,15 +1531,19 @@ def gate_ch2_repointed_assertions_are_load_bearing():
     fail when what it asserts is untrue, or it is a weaker tripwire than the one
     it replaced — and the one it replaced fired correctly.
 
-    So each repointed string is INJECTED AGAINST: removed from live worker source
-    in turn, the real `gate_source_anchors` is run, RED is demanded, and the source
-    is restored. Self-exclusion is asserted in the gate itself (its probe reads the
-    worker, never its own file, which contains both search strings).
+    So each repointed string is INJECTED AGAINST: removed from worker source in
+    turn, the real `gate_source_anchors` is run, RED is demanded. [B43] The
+    injected source lives on a TEMP COPY; `gate_source_anchors` is pointed at
+    the copy through a read shim, and the tracked worker file is never written
+    (its sha256 is asserted unchanged before credit). Self-exclusion is asserted
+    in the gate itself (its probe reads the worker, never its own file, which
+    contains both search strings).
 
-    *Reds on:* either assertion going vacuous, or the chapter gate failing to
-    notice that the separation it describes has disappeared from source."""
-    import importlib.util, shutil, tempfile
-    W = os.path.join(_ROOT, "miner", "range_miner_worker.py")
+    *Reds on:* either assertion going vacuous, the chapter gate failing to
+    notice that the separation it describes has disappeared from source, or the
+    tracked worker file being touched at any point."""
+    import hashlib, importlib.util
+    W = os.path.join(_ROOT, _WORKER_REL)
 
     spec = importlib.util.spec_from_file_location(
         "_ch2_gate", os.path.join(_ROOT, "tests", "test_chapter2_content_gate.py"))
@@ -1340,6 +1554,7 @@ def gate_ch2_repointed_assertions_are_load_bearing():
     ch2.gate_source_anchors()
 
     original = io.open(W, encoding="utf-8").read()
+    _tracked_sha = hashlib.sha256(io.open(W, "rb").read()).hexdigest()
     injections = [
         ("def _generator_phase_tail", "def _RENAMED_phase_tail",
          "device-side delivery surface"),
@@ -1347,11 +1562,19 @@ def gate_ch2_repointed_assertions_are_load_bearing():
          "host-side anchor validation"),
     ]
     proven = []
+    _real_read = ch2._read
     try:
         for needle, replacement, what in injections:
             assert original.count(needle) >= 1, f"injection target absent: {needle!r}"
-            io.open(W, "w", encoding="utf-8").write(
-                original.replace(needle, replacement))
+            copy_path = _mutant_copy_write(
+                W, original.replace(needle, replacement), what)
+
+            def _read_shim(path):
+                if os.path.realpath(path) == os.path.realpath(W):
+                    return io.open(copy_path, encoding="utf-8").read()
+                return _real_read(path)
+
+            ch2._read = _read_shim
             try:
                 ch2.gate_source_anchors()
             except AssertionError as e:
@@ -1361,19 +1584,31 @@ def gate_ch2_repointed_assertions_are_load_bearing():
                     f"VACUOUS: removing the {what} left gate_source_anchors GREEN — "
                     f"the repointed assertion asserts nothing")
             finally:
-                io.open(W, "w", encoding="utf-8").write(original)
-        # and the restore is real
-        assert io.open(W, encoding="utf-8").read() == original, "restore failed"
-        ch2.gate_source_anchors()          # green again after restore
+                ch2._read = _real_read
+                try:
+                    os.remove(copy_path)
+                except OSError:
+                    pass
+        # the tracked file was never written — the copy discipline held
+        assert hashlib.sha256(io.open(W, "rb").read()).hexdigest() == _tracked_sha, (
+            "B43 VIOLATION: miner/range_miner_worker.py changed during the "
+            "mutation run")
+        ch2.gate_source_anchors()          # green again on the real source
         return f"both repointed assertions proven load-bearing — {'; '.join(proven)}"
     finally:
-        io.open(W, "w", encoding="utf-8").write(original)
+        ch2._read = _real_read
 
 
 def main() -> int:
     print("=" * 78)
     print("S172 WINDOW-ANCHOR BRIEF I — §4.8 LEGACY CLOSURE (AC5)")
     print("=" * 78)
+
+    # [B43] refuse a non-finite kill window BEFORE any work (RISK guard).
+    _validated_kill_window()
+    # [B43] sweep stale mutation copies left by killed earlier runs (RISK guard).
+    _sweep_stale_temp_copies()
+
     print("\n-- §4.8 step 1: reachability, derived from live source --")
     check("G-LEGACY-1   reachability census (3 mechanisms)", gate_legacy_1_reachability)
     check("G-LEGACY-1b  replacement-image relationship", gate_legacy_1b_replacement_image)
@@ -1417,6 +1652,12 @@ def main() -> int:
     check("G-PHASE5-ASSEMBLY  ctx -> assemble -> record: offset==anchor", gate_phase5_assembly)
     check("G-PHASE5-SEAM coordinator manifest -> Phase 5", gate_phase5_seam)
     check("G-MIGRATE    legacy ledger fails loud", gate_migrate)
+
+    print("\n-- [s128a] B43 harness proofs --")
+    check("G-B43-SWEEP  live `_`-suffix copy kept, stale removed",
+          gate_b43_sweep_underscore)
+    check("G-B43-KILLWIN 1e20 kill window refused at start",
+          gate_b43_kill_window_cap)
 
     print("=" * 78)
     passed = sum(1 for _, ok, _ in _RESULTS if ok)
