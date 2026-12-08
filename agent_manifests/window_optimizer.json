@@ -139,7 +139,7 @@
       "min": 10,
       "max": 200,
       "default": 50,
-      "description": "Number of Optuna trials for window parameter optimization.",
+      "description": "Number of NEW Optuna trial attempts this run adds, fresh or resumed (a pruned attempt uses one without completing).",
       "optimized_by": "Manual",
       "effect": "More trials = better exploration but longer runtime. 50-100 typical."
     },
@@ -309,7 +309,7 @@
     "study_name": {
       "type": "str",
       "default": "",
-      "description": "Optuna study DB name to resume (e.g. 'window_opt_1772507547'). Empty = auto-select most recent incomplete study.",
+      "description": "Optuna study DB name to resume (e.g. window_opt_1772507547). Empty string, serial runs (--n-parallel 1) = auto-select the most recent eligible study holding a COMPLETE trial whose recorded dataset / PRNG / seed-range identity matches this run and that no named resume under another identity has marked mixed; the run refuses (naming each study) if studies were checked and none matches, and starts fresh if there was none to check. --n-parallel > 1 auto-selects by sampler record only (no identity check). A named study is resumed as given. Only used when --resume-study is set.",
       "optimized_by": "Manual"
     },
     "use_zmq_sqlite": {
