@@ -458,11 +458,14 @@ def s1_defaults(F, base_pg):
         r = run_pg(fx, pg, ["--survivors-forward", str(fx / "forward.json")])
         check(r.returncode == 0, f"default run exit {r.returncode}: {r.stderr[-800:]}")
         obj = json.loads(p.read_text())
-        if pg != base_pg:   # intersection, forward only, a model loaded; the two config files
-            # from_json parsed come first (R2 fix, Beta X-HASH-POLICY R1 Finding 3)
-            obj = drop_hash_policy_inputs(obj, ["step6_config", "upstream_config",
-                                                "survivors_forward", "lottery_history",
-                                                "model_sidecar", "model_checkpoint"])
+        # [s117a fix, 2026-12-07] the B6 hash entries are set aside on BOTH sides: since the
+        # hash landing (aa29a31) the baseline (git HEAD) file writes them too, so the former
+        # one-sided drop left the baseline's entries in place and this gate was red on main
+        # (inputs 8 vs 2). The entries themselves are gated in tests/test_hash_policy_b1_b6.py
+        # (B6); the drop is a no-op when a side carries no hash entries.
+        obj = drop_hash_policy_inputs(obj, ["step6_config", "upstream_config",
+                                            "survivors_forward", "lottery_history",
+                                            "model_sidecar", "model_checkpoint"])
         outs.append(strip_volatile(obj))
     check(outs[0] == outs[1], "default canonical file differs from baseline")
     check(not (fx / "predictions" / "sealed_pools.jsonl").exists(), "default wrote a ledger")

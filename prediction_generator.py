@@ -42,6 +42,7 @@ import json
 import hashlib  # [hash policy B5/B6]
 import os  # [hash policy B6]
 import stat  # [R3 fix, attack s66x A1/A2] regular-file test at the checkpoint boundary
+import contextlib  # [s124b R1] one-open config reads (_open_config_checked)
 from datetime import datetime
 
 import numpy as np
@@ -80,6 +81,74 @@ from models.global_state_tracker import GlobalStateTracker, GLOBAL_FEATURE_COUNT
 # ============================================================================
 # CONFIGURATION
 # ============================================================================
+class _ConfigRefusal(Exception):
+    """[s117a A6/S5] a config that was named exists but is not a regular file, or cannot be
+    read or parsed as the config it should be; Step 6 refuses (exit 1, earlier pool retired)
+    instead of voting with silently changed settings. Only absence (FileNotFoundError) keeps
+    today's behaviour."""
+
+
+def _load_main_config_section(path):
+    """[s133a, Beta X-STEP6-OPEN-ITEMS R1 Q1] the main config's one read, parse and shape check,
+    shared by from_json and the early survivor_source peek (_peek_config_survivor_source), so
+    both refuse the same config with the same reason. Returns (the section from_json reads,
+    sha256 of the bytes). FileNotFoundError (absence) passes through; a config that exists but
+    cannot be read or parsed, or is not the shape from_json reads, raises _ConfigRefusal."""
+    try:
+        data, sha = _read_json_hashed(path, "config")
+    except FileNotFoundError:
+        raise
+    except _ConfigRefusal:
+        raise
+    except Exception as e:
+        raise _ConfigRefusal(
+            f"config {path!r} cannot be read or parsed ({type(e).__name__}: {e})") from e
+    if not isinstance(data, dict):
+        raise _ConfigRefusal(
+            f"config {path!r} is not a JSON object (type {type(data).__name__})")
+    config_data = data.get('prediction', data)
+    if not isinstance(config_data, dict):
+        raise _ConfigRefusal(
+            f"config {path!r} 'prediction' section is not a JSON object "
+            f"(type {type(config_data).__name__})")
+    return config_data, sha
+
+
+@contextlib.contextmanager
+def _open_config_checked(path, role):
+    """[s124b R1, attack s122c risk 1] open a named config for reading with the checkpoint
+    boundary's pattern (_boundary_checkpoint_sha256): one O_NONBLOCK open, the OPEN fd fstat'ed
+    and refused by name when it is not a regular file (a FIFO, a socket, a device or a
+    directory — never opened blocking, never drained), the bytes read from that same fd. The
+    check and the read are the same open, so a FIFO swapped in after any earlier check cannot
+    block Step 6. Absence (FileNotFoundError) is left to the caller's absence rule."""
+    if not isinstance(path, (str, os.PathLike)):
+        raise _ConfigRefusal(f"{role} {path!r} is not a path; Step 6 refuses to open it")
+    try:
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0))
+    except FileNotFoundError:
+        raise
+    except (OSError, ValueError) as e:
+        raise _ConfigRefusal(f"{role} {path!r} cannot be opened ({type(e).__name__}: {e})") from e
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            kind = ("FIFO" if stat.S_ISFIFO(st.st_mode) else
+                    "directory" if stat.S_ISDIR(st.st_mode) else
+                    "socket" if stat.S_ISSOCK(st.st_mode) else
+                    "non-regular file")
+            note = " (a FIFO would block the open)" if kind == "FIFO" else ""
+            raise _ConfigRefusal(f"{role} {path!r} is a {kind}; Step 6 refuses to open it{note}")
+        with open(fd, "rb", closefd=False) as f:
+            yield f
+    except _ConfigRefusal:
+        raise
+    except OSError as e:
+        raise _ConfigRefusal(f"{role} {path!r} cannot be read ({type(e).__name__}: {e})") from e
+    finally:
+        os.close(fd)
+
+
 @dataclass
 class PredictionConfig:
     """
@@ -152,23 +221,47 @@ class PredictionConfig:
         [hash policy B6, Beta X-HASH-POLICY R1 Finding 3] each config file that loads is hashed
         from the one read of its bytes (parsed and hashed together, _read_json_hashed); the
         instance carries them in _config_hash_inputs as (role, path, sha256) and main() records
-        them as B6 inputs. Roles: step6_config (--config, or its default), upstream_config."""
-        data, _main_sha = _read_json_hashed(path)
-        config_data = data.get('prediction', data)
+        them as B6 inputs. Roles: step6_config (--config, or its default), upstream_config.
+        [s117a A6/S5] a named config that is not a regular file, or that exists but cannot be
+        read or parsed, raises _ConfigRefusal (main() refuses, exit 1). Only a config that is
+        genuinely absent keeps today's behaviour: FileNotFoundError passes through here and
+        main() falls back to the code defaults (attacks s66x/s68x; Beta X-HASH-POLICY R2 Q8).
+        [s125b, owner ruling 2026-12-07] the two named-but-absent spellings — a dangling symlink
+        (os.open follows it to nothing, FileNotFoundError) and an empty value — keep today's
+        defaults and exit 0 too, and add one stdout line naming the setting, the value given and
+        why it counts as absent (_log_absent_config_reason); only a genuinely absent config
+        prints nothing new.
+        [s124b R1, attack s122c risk 1] the read below is the one-open checkpoint pattern
+        (role given to _read_json_hashed): the regular-file check and the read are the same
+        open, so a FIFO swapped in after any earlier check is refused by name instead of
+        blocking the open."""
+        config_data, _main_sha = _load_main_config_section(path)
         _config_hash_inputs = [("step6_config", path, _main_sha)]
 
         # Try to inherit PRNG params from upstream config
         upstream_config = config_data.get('upstream_config_file', 'optimal_window_config.json')
         upstream_prng = {}
         try:
-            upstream, _up_sha = _read_json_hashed(upstream_config)
+            upstream, _up_sha = _read_json_hashed(upstream_config, "upstream config")
+            if not isinstance(upstream, dict):
+                raise ValueError(f"not a JSON object (type {type(upstream).__name__})")
             upstream_prng = {
                 'prng_type': upstream.get('prng_type'),
                 'mod': upstream.get('mod'),
             }
             _config_hash_inputs.append(("upstream_config", upstream_config, _up_sha))
-        except (FileNotFoundError, json.JSONDecodeError):
-            pass
+        except FileNotFoundError:
+            # [s125b, owner ruling 2026-12-07] an upstream config named as a dangling symlink or
+            # an empty value keeps today's behaviour (no inheritance, the run's own settings,
+            # exit 0) and adds the one absent-reason line; a genuinely absent upstream (the
+            # setting not given, a plain missing path) prints nothing new.
+            _log_absent_config_reason("upstream_config_file", upstream_config)
+        except _ConfigRefusal:
+            raise
+        except Exception as e:
+            raise _ConfigRefusal(
+                f"upstream config {upstream_config!r} cannot be read or parsed "
+                f"({type(e).__name__}: {e})") from e
         
         # Build PRNG settings with inheritance
         prng_section = config_data.get('prng', {})
@@ -425,6 +518,33 @@ class PredictionGenerator:
             checkpoint_path = self.model_meta.get("checkpoint_path")
             if checkpoint_path is None:
                 raise ValueError("checkpoint_path is null but prediction_allowed is True - sidecar inconsistent")
+            # [s117a H2 + non-path checkpoint] refuse a checkpoint_path the loader cannot open as
+            # spelled, before any read, whether or not the sidecar records step5_identity: a
+            # non-str (an int, a list) raises a TypeError inside resolve/load, and a str not
+            # encodable as UTF-8 (lone surrogates from a JSON \udcff escape naming a file with a
+            # raw non-UTF-8 byte) passes the boundary (os.open encodes with surrogateescape and
+            # hashes the right file) and then fails in the loader's strict UTF-8 encode
+            # (UnicodeEncodeError). Both are refused by name with the same retirement and exit 1
+            # as the checkpoint boundary refusals.
+            if not isinstance(checkpoint_path, str):
+                raise _CheckpointIdentityRefusal(
+                    f"the model sidecar's checkpoint_path ({checkpoint_path!r}) is not a path "
+                    f"(type {type(checkpoint_path).__name__}); Step 6 refuses to load a "
+                    f"checkpoint it cannot verify")
+            try:
+                checkpoint_path.encode("utf-8")
+            except UnicodeEncodeError:
+                raise _CheckpointIdentityRefusal(
+                    f"the model sidecar's checkpoint_path ({checkpoint_path!r}) is not UTF-8 "
+                    f"encodable; Step 6 refuses to load a checkpoint it cannot open as spelled")
+            if not checkpoint_path:
+                # [s124b R2, attack s122c risk 2] an empty checkpoint_path looks like the
+                # working directory to the resolve rule (Path("")), then fails in the loader:
+                # refused by name like the other checkpoints the loader cannot open, whether
+                # or not the sidecar records step5_identity.
+                raise _CheckpointIdentityRefusal(
+                    f"the model sidecar's checkpoint_path ({checkpoint_path!r}) is an empty "
+                    f"path; Step 6 refuses to load a checkpoint it cannot open as spelled")
 
             # [hash policy B5-F2, Beta X-HASH-POLICY R1 Finding 2] the checkpoint boundary: hash
             # the bytes the factory will load, BEFORE the loader reads them, and refuse when they
@@ -440,44 +560,48 @@ class PredictionGenerator:
             # [R4 fix, attack s68x S1/S3] an unimportable models.inference_bundle and any other
             # resolve/hash OSError (a locked parent directory, a mid-hash read error) get the
             # same named refusal, retirement and exit 1; only FileNotFoundError keeps the W3 path.
+            # [s124b R2, attack s122c risk 2] the boundary hash runs whether or not the sidecar
+            # records step5_identity: without one, a FIFO, a device, a directory or an unreadable
+            # file at checkpoint_path is still refused by name with the same retirement and
+            # exit 1, instead of blocking the loader or a loader traceback. Only the digest
+            # comparison stays gated on the recorded sha256.
             _pre_ck_path = None
             _pre_ck_sha = None
             _s5id = self.model_meta.get("step5_identity")
             _want_pre = _s5id.get("checkpoint_sha256") if isinstance(_s5id, dict) else None
-            if isinstance(_want_pre, str):
-                # [R4 fix, attack s68x S1] the import sits in its own try: the BundleError
-                # clauses below are only evaluated once it succeeded, so an ImportError
-                # reaches the named refusal instead of UnboundLocalError
-                try:
-                    from models.inference_bundle import BundleError, resolve_checkpoint_path
-                # [R5 fix, attack s70x H1] any exception while the module body runs (a
-                # SyntaxError from a partial deploy, a RuntimeError), not only ImportError
-                except Exception as e:
-                    raise _CheckpointIdentityRefusal(
-                        f"the model checkpoint ({checkpoint_path}) could not be verified: "
-                        f"models.inference_bundle is not importable ({type(e).__name__}: {e})")
-                try:
-                    _pre_ck_path = resolve_checkpoint_path(config.models_dir, self.model_meta)
-                    _pre_ck_sha = _boundary_checkpoint_sha256(_pre_ck_path)
-                except _CheckpointIdentityRefusal:
-                    raise
-                except (BundleError, FileNotFoundError):
-                    # a missing checkpoint keeps the W3 "no model was loaded" path
-                    _pre_ck_path = None
-                    _pre_ck_sha = None
-                except OSError as e:
-                    # [R4 fix, attack s68x S3] any other error while resolving the recorded
-                    # checkpoint (a locked parent directory's PermissionError) is refused by
-                    # name with the same retirement and exit 1 as a digest mismatch
-                    raise _CheckpointIdentityRefusal(
-                        f"the model checkpoint ({checkpoint_path}) could not be verified "
-                        f"({type(e).__name__}: {e})")
-                if _pre_ck_sha is not None and _pre_ck_sha != _want_pre:
-                    raise _CheckpointIdentityRefusal(
-                        f"the model checkpoint ({_pre_ck_path}, sha256 {_pre_ck_sha[:12]}...) "
-                        f"is not the one Step 5 recorded (sidecar "
-                        f"step5_identity.checkpoint_sha256 {_want_pre[:12]}...); the model file "
-                        f"and its sidecar are from different generations")
+            # [R4 fix, attack s68x S1] the import sits in its own try: the BundleError
+            # clauses below are only evaluated once it succeeded, so an ImportError
+            # reaches the named refusal instead of UnboundLocalError
+            try:
+                from models.inference_bundle import BundleError, resolve_checkpoint_path
+            # [R5 fix, attack s70x H1] any exception while the module body runs (a
+            # SyntaxError from a partial deploy, a RuntimeError), not only ImportError
+            except Exception as e:
+                raise _CheckpointIdentityRefusal(
+                    f"the model checkpoint ({checkpoint_path}) could not be verified: "
+                    f"models.inference_bundle is not importable ({type(e).__name__}: {e})")
+            try:
+                _pre_ck_path = resolve_checkpoint_path(config.models_dir, self.model_meta)
+                _pre_ck_sha = _boundary_checkpoint_sha256(_pre_ck_path)
+            except _CheckpointIdentityRefusal:
+                raise
+            except (BundleError, FileNotFoundError):
+                # a missing checkpoint keeps the W3 "no model was loaded" path
+                _pre_ck_path = None
+                _pre_ck_sha = None
+            except OSError as e:
+                # [R4 fix, attack s68x S3] any other error while resolving the recorded
+                # checkpoint (a locked parent directory's PermissionError) is refused by
+                # name with the same retirement and exit 1 as a digest mismatch
+                raise _CheckpointIdentityRefusal(
+                    f"the model checkpoint ({checkpoint_path}) could not be verified "
+                    f"({type(e).__name__}: {e})")
+            if _pre_ck_sha is not None and isinstance(_want_pre, str) and _pre_ck_sha != _want_pre:
+                raise _CheckpointIdentityRefusal(
+                    f"the model checkpoint ({_pre_ck_path}, sha256 {_pre_ck_sha[:12]}...) "
+                    f"is not the one Step 5 recorded (sidecar "
+                    f"step5_identity.checkpoint_sha256 {_want_pre[:12]}...); the model file "
+                    f"and its sidecar are from different generations")
 
             try:
                 self.model, _ = load_model_from_sidecar(
@@ -1211,14 +1335,48 @@ def _checkpoint_boundary_refusal(logger, reason):
     return 1
 
 
-def _read_json_hashed(path):
+def _config_refusal(reason):
+    """[s117a A6/S5] the refusal for a named config that cannot be read or parsed: the earlier
+    canonical prediction (if any) is retired unchanged, one refusal line on stderr, exit 1 —
+    the same family as the checkpoint refusals. Runs before setup_logging, so the module logger
+    (lastResort handler) carries the retirement line. Only absence keeps today's defaults."""
+    _retire_canonical_prediction(logging.getLogger(__name__))
+    print(f"STEP 6 REFUSED: {reason}", file=sys.stderr, flush=True)
+    return 1
+
+
+def _log_absent_config_reason(setting, value):
+    """[s125b, owner ruling 2026-12-07
+    (logs/e2e_session/OWNER_RULING_step6_absent_config_log_20261207.txt)] one stdout line for a
+    named config setting that came back absent: it names the setting, the value given and why it
+    counts as absent — an empty value, or a dangling symlink (the os.open that raised
+    FileNotFoundError followed the link to nothing). Behaviour is unchanged: defaults, exit 0,
+    the same pool as main. A genuinely absent setting (never given: a plain missing path) prints
+    nothing."""
+    if value == "":
+        reason = "empty value"
+    elif isinstance(value, str) and os.path.islink(value):
+        reason = "dangling link"
+    else:
+        return
+    print(f"Warning: {setting} {value!r} counts as absent ({reason}); treated as not given")
+
+
+def _read_json_hashed(path, role=None):
     """[hash policy B6] (parsed JSON, sha256 hex) from one read of the file's bytes.
     [hash policy W5] Parsed exactly as the text-mode json.load(open(path)) it replaces: an
     io.TextIOWrapper over the same bytes (locale encoding, strict errors, universal newlines), so
-    the same files load and the same errors are raised; the hash is taken on the raw bytes."""
+    the same files load and the same errors are raised; the hash is taken on the raw bytes.
+    [s124b R1, attack s122c risk 1] role is given only for the two config reads (from_json): the
+    bytes are then read through _open_config_checked, the one-open checkpoint pattern, so the
+    regular-file check and the read are the same open and a FIFO swapped in cannot block Step 6."""
     import io
-    with open(path, 'rb') as f:
-        raw = f.read()
+    if role is None:
+        with open(path, 'rb') as f:
+            raw = f.read()
+    else:
+        with _open_config_checked(path, role) as f:
+            raw = f.read()
     return json.loads(io.TextIOWrapper(io.BytesIO(raw)).read()), hashlib.sha256(raw).hexdigest()
 
 
@@ -1514,17 +1672,20 @@ def _seal_records(args, config, result, generator, history_rows, history_path, s
 
 
 def _peek_config_survivor_source(path):
-    """[grading fix 4, F7] survivor_source named by the config file, read quietly (None if the
-    file is missing or unreadable: then the code default 'intersection' applies, as before)."""
+    """[grading fix 4, F7] survivor_source named by the config file (None if the config is
+    absent: then the code default 'intersection' applies, as before).
+    [s124b R1, attack s122c risk 1] the read is the one-open checkpoint pattern, so a FIFO
+    swapped in after any earlier check is refused by name (_ConfigRefusal, caught in main)
+    instead of blocking the peek.
+    [s133a, Beta X-STEP6-OPEN-ITEMS R1 Q1] a config that exists but cannot be read or parsed is
+    refused here too (_load_main_config_section, the same reason from_json gives), no longer
+    read as None: the peek runs before the required-path check, and None sent the config-only
+    'scored' route to an argparse exit 2 that left the earlier canonical pool in place."""
     try:
-        with open(path, 'r') as f:
-            data = json.load(f)
-    except Exception:                                            # noqa: BLE001
+        section, _sha = _load_main_config_section(path)
+    except FileNotFoundError:
         return None
-    if not isinstance(data, dict):
-        return None
-    section = data.get('prediction', data)        # the section PredictionConfig.from_json reads
-    return section.get('survivor_source') if isinstance(section, dict) else None
+    return section.get('survivor_source')
 
 
 def main():
@@ -1601,10 +1762,19 @@ def main():
         print("\n✅ All tests passed!")
         return 0
     
+    # [s124b R1, attack s122c risk 1] a non-regular --config (a FIFO, a device, a directory) is
+    # refused by name from the reads themselves: the peek below and from_json both read through
+    # the one-open checkpoint pattern (_open_config_checked), so a FIFO swapped in after any
+    # earlier check cannot block Step 6. Absence is left for from_json's FileNotFoundError rule
+    # (defaults, as today).
+    #
     # [grading fix 4, F7] the source that decides the required paths is the EFFECTIVE one: the
     # flag, else the config's survivor_source. With no flag, a config that names 'scored' defers
     # the check until the config is loaded (below); every other case fails here as before.
-    _src_hint = args.survivor_source or _peek_config_survivor_source(args.config)
+    try:
+        _src_hint = args.survivor_source or _peek_config_survivor_source(args.config)
+    except _ConfigRefusal as e:
+        return _config_refusal(str(e))
     if _src_hint == 'scored':  # [W2]
         if args.survivor_source == 'scored' and (not args.survivors_scored or not args.lottery_history):
             parser.error("--survivor-source scored needs --survivors-scored and --lottery-history")
@@ -1621,9 +1791,24 @@ def main():
     
     try:
         config = PredictionConfig.from_json(args.config)
-    except Exception as e:
+    except FileNotFoundError as e:
+        # [s117a A6] a config that is genuinely absent keeps today's behaviour: the code
+        # defaults, exit 0, and today's stdout warning line, byte for byte (pinned by
+        # s1_defaults; the ll6 runner's no_config.json and its stdio comparison; the
+        # harness note scripts/diagnostics/e2e_vote_harness.py:45-46). A config that was
+        # named but cannot be read or parsed refuses below — never a silent default vote.
+        # [s125b, owner ruling 2026-12-07] a --config that was named as a dangling symlink or an
+        # empty value keeps the same defaults and exit 0, and adds one stdout line naming the
+        # setting, the value given and why it counts as absent; a genuinely absent config (the
+        # setting not given, a plain missing path) prints nothing new beyond this warning.
+        _log_absent_config_reason("--config", args.config)
         print(f"Warning: Could not load config: {e}")
         config = PredictionConfig()
+    except _ConfigRefusal as e:
+        return _config_refusal(str(e))
+    except Exception as e:
+        return _config_refusal(f"config {args.config!r} cannot be read or parsed "
+                               f"({type(e).__name__}: {e})")
     
     if args.k is not None:
         config.k = args.k
