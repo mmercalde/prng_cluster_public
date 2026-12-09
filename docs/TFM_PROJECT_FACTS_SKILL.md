@@ -962,7 +962,7 @@ probe print its own `socket.gethostname()` so three machines cannot be one machi
 
 **⚠ Kernel-log observability is NOT established, and the soak launched without it.** CT100 is an
 unprivileged LXC — **GPU kernel messages are only visible from the Proxmox hosts** `.121`/`.155`/
-`.163`, and **VM101 has no root key auth to them.** Consequence, owner-authorized and
+`.163`, and VM101 had no root key auth to them at the time (it has since 2026-12-08 14:14, netconsole armed from VM101; row B127). Consequence, owner-authorized and
 Beta-acknowledged:
 
 > **The "no `GCVM_L2_PROTECTION_FAULT` / no GPU reset" criterion reports `UNAVAILABLE`, NEVER
@@ -3015,23 +3015,13 @@ Verification-integrity controls (VIR-1…6):
 - governance trail searched (TB_RULING*, PROPOSAL*, TEAM_ALPHA*):  - chapters searched:
 ```
 
-## 6. TOPOLOGY (verified 2026-08-01; boot-selector rule added 2026-08-23)
-Rigs are **BOOT-SELECTOR machines. All three DEFAULT-BOOT into Ubuntu** (bare-metal,
-`.120`/`.154`/`.162` — this is why `distributed_config.json` carries those addresses; per
-`CLAUDE.md` §3 that is **deliberate, not a bug**). From Ubuntu, **`boot-proxmox`** promotes the
-host to the Proxmox hypervisor (`.121`/`.155`/`.163`), which starts CT100 and the GPU workers
-(`.122`/`.156`/`.164`). `host = rig+1`, `CT100 worker = host+1`.
+## 6. TOPOLOGY (verified 2026-08-01; boot-selector rule 2026-08-23 retired 2026-12-08: Proxmox only, row B127)
+Rigs run **Proxmox only** (corrected 2026-12-08, row B127; owner 2026-11-28 and 2026-12-07 19:42, `OWNER_RULING_owner_questions_batch2_20261207.txt:8`). Each boots straight into the Proxmox host (`.121`/`.155`/`.163`), which starts CT100 and the GPU workers (`.122`/`.156`/`.164`). There is **no `boot-proxmox` step** and no bare-Ubuntu working target. `distributed_config.json` still carries the old bare-metal addresses `.120`/`.154`/`.162`; the runs resolve the CT100 addresses through `rig_profiles_config.json` (`default_profile: proxmox`). `host = rig+1`, `CT100 worker = host+1`.
 
-**⚑ CONSEQUENCES (binding):**
-- **A rebooted rig returns as UBUNTU, not as a Proxmox host** — reachable as a machine but with
-  **no CT, no GPUs, invisible to hypervisor-level tooling. A plain reboot is NOT a recovery;
-  `boot-proxmox` must follow.**
-- **This is INDISTINGUISHABLE from a host hang in telemetry** and must be ruled out before
-  diagnosing a fault. *(2026-08-22: a rig rebooted into Ubuntu was nearly diagnosed as a wedge;
-  the 18:32:06 hang, by contrast, was hosts freezing **while running as Proxmox** — never conflate
-  the two signatures.)*
-- **NO agent reboots a Proxmox host without Michael's authorization:** recovery requires the
-  `boot-proxmox` step no agent can perform, and a stranded host can sit unreachable indefinitely.
+**CONSEQUENCES (binding):**
+- A rebooted rig comes back as a Proxmox host with CT100 started. If a CT or its GPUs are missing after a reboot, that is a fault to diagnose, not a boot target.
+- VM101 has root key auth to the rig hosts (measured 2026-12-08 14:14). Even so, **no agent reboots or powers a rig host without telling Michael first.**
+- *(History: before 2026-11-28 this section said rigs default-booted Ubuntu and needed `boot-proxmox`; 2026-08-22 a rig rebooted into Ubuntu was nearly diagnosed as a wedge.)*
 
 | rig | bare-metal | Proxmox host | **CT100 worker (use this)** |
 |---|---|---|---|

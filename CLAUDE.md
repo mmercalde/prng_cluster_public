@@ -164,59 +164,25 @@ Read the hits; a keyword match is not a finding until the surrounding text has b
   VM 101: `docs/VM101_HEADLESS_STARTUP_20261119.md`. ser8:
   `docs/SER8_WEB_TERMINAL_20261202.md`.
 
-## 3. Network topology (verified 2026-07-22)
+## 3. Network topology (corrected 2026-12-08, row B127)
 
-**Every machine in the cluster is a boot-selector**, not a one-way migration.
-Each boots its **default target — bare Ubuntu on its original IP** — *or*, as an
-alternate, **Proxmox**, under which the workload runs in a VM/CT at a different
-address. Both address sets are valid; **never simultaneously** (a machine runs one
-OS at a time). This is the same model already understood for Zeus (`.127`
-bare-metal *or* `.128` Proxmox → VM 101), now applied uniformly to the rigs.
+**All three rigs and Zeus run Proxmox only.** No machine boots bare Ubuntu as its working target and there is **no `boot-proxmox` step**: a rig boots Proxmox and its CT100 starts at boot. Owner 2026-11-28 ("rigs boot Proxmox") and 2026-12-07 19:42 (`logs/e2e_session/OWNER_RULING_owner_questions_batch2_20261207.txt:8`: "all rigs (and Zeus) are Proxmox only; no Ubuntu on the hosts"). Section 0 (`.127` frozen fallback) is not changed by this correction.
 
-| Machine | Default boot — bare Ubuntu | Alternate — Proxmox host | Workload endpoint under Proxmox |
-|---|---|---|---|
-| Zeus | `192.168.3.127` (alias `zeus`, tunnel `rzeus`; FROZEN) | `.128` (`pzeus-lan`/`pve-zeus`, root) | **VM 101 `192.168.3.177`** (canonical dev box) |
-| rrig6600 | `192.168.3.120` | `.121` (`pve-rig6600`) | **CT100 `192.168.3.122`** |
-| rrig6600b | `192.168.3.154` | `.155` (`pve-rig6600b`) | **CT100 `192.168.3.156`** |
-| rrig6600c | `192.168.3.162` | `.163` (`pve-rig6600c`) | **CT100 `192.168.3.164`** |
+| Machine | Proxmox host | Workload endpoint |
+|---|---|---|
+| Zeus | `.128` (`pzeus-lan`/`pve-zeus`, root) | **VM 101 `192.168.3.177`** (canonical dev box) |
+| rrig6600 | `.121` (`pve-rig6600`) | **CT100 `192.168.3.122`** |
+| rrig6600b | `.155` (`pve-rig6600b`) | **CT100 `192.168.3.156`** |
+| rrig6600c | `.163` (`pve-rig6600c`) | **CT100 `192.168.3.164`** |
 
-- **VM 101 (canonical dev):** `192.168.3.177`, **DHCP** (`ipv4.method: auto`,
-  lease from `.10`, addr flagged `dynamic` — verified 2026-07-22). **Pin static
-  before it becomes the permanent box.**
-- **Windows VM 100:** `192.168.3.138`, RDP only. GPU allocation: the Proxmox host
-  console uses a **dedicated 1660 Ti**; VM 100 holds **one** 3080 Ti *only while
-  running*; the **second 3080 Ti is unassigned and free** to pass through to VM 101
-  for rig testing.
-- **The worker endpoint depends on which target is booted.** When a rig boots its
-  default bare-Ubuntu target, its endpoint is the original IP (`.120`/`.154`/`.162`);
-  when it boots Proxmox, its endpoint is the CT100 address (`.122`/`.156`/`.164`).
-  `distributed_config.json` currently holds the **bare-metal** addresses because
-  those match the **default** boot target — this is **not a bug** and must not be
-  "corrected."
-- **Current state (point-in-time, 2026-07-22):** all three rigs are booted into
-  **Proxmox** (live ping sweep from VM 101: `.120`/`.154`/`.162` DOWN,
-  `.122`/`.156`/`.164` UP). In this state the config's bare-metal addresses are not
-  reachable. This is a **boot state, not a defect**, and is distinct from the
-  *default* boot target the config is written against.
-- **CT IPs are STATIC** (`host = rig + 1, CT100 worker = host + 1`; RUNBOOK_v1.6_PATCH
-  FIX 1 — the old runbook wrongly used +10). CT100 gets the rig's canonical hostname
-  (`pct create --hostname rrig6600c`) so `socket.gethostname()` reports the rig name
-  for coordinator identity (`docs/S172_INFRASTRUCTURE_INTERFACE_v1_0.md`).
-- **michael→CT100 SSH key auth is verified working to all three CTs (2026-07-22)** —
-  `ssh -o BatchMode=yes michael@<ip> hostname` returns `rrig6600`/`rrig6600b`/
-  `rrig6600c`. The checked-in `zeus-proxmox-build/dotfiles/ssh_config` remains STALE
-  for migrated rigs (still bare-metal `.154`/`.162`); do not edit it here.
-- **The three rigs are identical clones**, so two CTs sharing an SSH host-key
-  fingerprint is **expected, not a MITM signal.**
-- **Making the rig endpoint selectable** (e.g. `rig_profile: baremetal | proxmox`)
-  is the correct long-term fix and satisfies the no-hardcoding rule, but it is
-  **Phase 6 prep and explicitly NOT done.**
-
-*Verified 2026-07-22 by:* live ping sweep from VM 101, `ssh BatchMode` key-auth
-check to all three CTs, `pct config 100` on rrig6600 (device binding + hostname +
-static IP), and Proxmox UI (`pve-rig6600` at `.121:8006`, CT 100 running). *Not
-re-checked this session:* the default bare-Ubuntu boot targets (all rigs are
-currently in Proxmox) and `distributed_config.json` contents.
+- **Which addresses the code uses:** `distributed_config.json` still lists the old bare-metal addresses `.120`/`.154`/`.162` (read 2026-12-08). The runs resolve the CT100 addresses through `rig_profiles_config.json` (`default_profile: proxmox`; `--rig-profile` beats `TFM_RIG_PROFILE` beats the default, `scripts_coordinator.py:1438-1457`). Do not edit `distributed_config.json` to "correct" it; the profile is the selector. `TFM_RIG_PROFILE=config` uses the config addresses on purpose.
+- **Root access to the rig hosts:** VM101 has root key auth to `.121`/`.155`/`.163` (measured 2026-12-08 14:14; netconsole armed from VM101). GPU kernel messages are read on the hosts, not in the CTs. Tell Michael before touching any rig.
+- **VM 101 (canonical dev):** `192.168.3.177`, DHCP as of 2026-07-22 (not re-checked). Pin static before it becomes the permanent box.
+- **Windows VM 100:** `192.168.3.138`, RDP only. The Proxmox host console uses a dedicated 1660 Ti; VM 100 holds one 3080 Ti only while running; the second 3080 Ti is free to pass through to VM 101.
+- **CT IPs are STATIC** (`host = rig + 1, CT100 worker = host + 1`; RUNBOOK_v1.6_PATCH FIX 1). CT100 gets the rig's canonical hostname (`pct create --hostname rrig6600c`) so `socket.gethostname()` reports the rig name (`docs/S172_INFRASTRUCTURE_INTERFACE_v1_0.md`).
+- **michael->CT100 SSH key auth** works to all three CTs (verified 2026-07-22). The checked-in `zeus-proxmox-build/dotfiles/ssh_config` is stale for the rigs; do not edit it here.
+- **The three rigs are identical clones**, so two CTs sharing an SSH host-key fingerprint is expected, not a MITM signal.
+- Still stale, not changed here: the `_what_this_is` text of `rig_profiles_config.json` (calls every machine a boot-selector).
 
 ## 4. GPU / rig regimes (the frozen-vs-evolving split)
 
