@@ -1,10 +1,10 @@
-# TFM Selfplay: current operating design, v1.1
+# TFM Selfplay: current operating design, v1.2
 
-**Status:** draft for the owner's review and landing (written 2026-12-09 by Team Alpha, on Beta's consolidation request of 2026-12-09).
+**Status:** landed (v1.0 `f3e4dd7`, v1.1 `c15d1b0`, 2026-12-09); v1.2 applies Beta's courtesy review of v1.1 (`docs/exchange/from_beta/X-SELFPLAY-OPDESIGN_R1_BETA_REVIEW.md`). Written by Team Alpha on Beta's consolidation request of 2026-12-09.
 **Authority:** documentation and reconciliation only. It changes no ruling, no build order and no code. Where it states the owner's intent it quotes his words and names the file. Where a record and his words disagree, his words govern (CLAUDE.md, "The yardstick" and "The learning loop").
 **Base:** public main `d0ed7e5`; owner records in `logs/e2e_session/` on VM101 (git-ignored; quoted here with file and time); the 2026-12-05 plan `~/tfm_worktrees/s103i/PLAN_SELFPLAY_OPEN_ITEMS_20261205.md` (sha256 `5dd5c818da3768a6…`, matches the prefix Beta recorded).
 
-Once the owner accepts and lands it, this file is the first place any agent reads about selfplay. The records it cites stay the evidence.
+This file is the first place any agent reads about selfplay. The records it cites stay the evidence.
 
 ---
 
@@ -46,7 +46,7 @@ Failure is information: "if every family fails self play should restart- thats t
 | 2026-12-04 17:16 | "the operting contract is tenative- we are in development" | same file |
 | 2026-12-07 19:33 | item 14 (B104), lead's line agreed: "selfplay runs continuously and only reports; no release bound (everything goes through the gate)" | `OWNER_RULING_owner_questions_batch1_20261207.txt` |
 | 2026-12-09 | "it runs when tfm is idle or waiting for new draws- since TFM would be idel it could use any or all the resources." | `OWNER_RULING_selfplay_idle_any_resources_20261209.txt` (owner confirmed the quote) |
-| 2026-12-09 | "draws arrive at set times 1:00 and 600. Just plan around this(verify times). Agreed with the rest." | `OWNER_RULING_selfplay_drawtimes_20261209.txt` (times verified: Daily 3 midday 1:00 p.m., evening 6:30 p.m. California time, every day; sources in the file) |
+| 2026-12-09 | "draws arrive at set times 1:00 and 600. Just plan around this(verify times). Agreed with the rest." | `OWNER_RULING_selfplay_drawtimes_20261209.txt` (Daily 3, every day: entry closes at 1:00 p.m. and 6:30 p.m. California time and the draws follow; the official page gives entry-close times, not draw clock times. Corrected in v1.2 on Beta's review; TFM's receipt of the result is a later, separate event) |
 
 **Reading that governs now (latest words):** selfplay computes when TFM has finished its operational work and is idle, waiting for new draws or for WATCHER. In those periods it may use any or all resources. "Continuous" means research that carries on across idle periods, not computation running alongside TFM. No GPU or rig is permanently assigned to selfplay.
 
@@ -54,7 +54,7 @@ The 2026-12-07 "no release bound" line is about promotion (everything goes throu
 
 ### 2.2 Resource hand-back
 
-Decided (D1, owner 2026-12-09, `OWNER_RULING_selfplay_drawtimes_20261209.txt`): plan around the fixed draw times. Selfplay stops taking new work at a cutoff ahead of each draw (1:00 p.m. and 6:30 p.m. California time) and hands the resources back at a trial boundary, so TFM normally never waits. From the draw until TFM's cycle is done (Steps 0-6, pools, grading, WATCHER) the resources are TFM's. Off-schedule foreground work (a WATCHER regime action, an operator run) takes the resources at the next trial boundary. The cutoff length is set from the measured worst-case trial time (section 5.3), not guessed. Until the claim and the measurement exist, shared-resource selfplay is started by hand.
+Decided (D1, owner 2026-12-09, `OWNER_RULING_selfplay_drawtimes_20261209.txt`): plan around the fixed draw times. The scheduled hand-back deadlines are the entry-close times, 1:00 p.m. and 6:30 p.m. California time: by each deadline the shared resources are released and usable by TFM, so TFM normally never waits. Admission of new selfplay work closes at a cutoff set ahead of each deadline by the measured release bound (below). From the deadline until TFM's cycle is done (Steps 0-6, pools, grading, WATCHER) the resources are TFM's. Off-schedule foreground work (a WATCHER regime action, an operator run) takes the resources at the next hand-back boundary: the end of the current trial during Step 1, the end of the current step during Steps 2-5. Both bounds, cutoff to verified release and off-schedule demand to verified release, are measured (section 16 item 8), not guessed; the off-schedule bound goes to the owner before unattended shared-resource use (the 2026-12-09 record sets the priority but no off-schedule wait limit). Until the claim, the measurements and resume exist, shared-resource selfplay is started by hand.
 
 ### 2.3 Separation
 
@@ -111,9 +111,9 @@ Why one engine (owner 2026-12-04 16:36, 16:55, 17:07): "we have already solved t
 ### 5.2 Schedule
 Selfplay is admitted when TFM is idle (section 2.1) and may use any or all of the above. Beta's definition of idle (Q3): the foreground cycle is reconciled, its grading, pool publication and cleanup are done, and there is no unconsumed draw, queued or active WATCHER or operator run, regime action, actionable approval or pending recovery.
 
-Daily pattern (D1): two draws a day, 1:00 p.m. and 6:30 p.m. California time. Idle windows are roughly from the end of the midday cycle to the evening cutoff, and from the end of the evening cycle to the next midday cutoff (overnight is the long window). Selfplay plans its trials to end before the next cutoff.
+Daily pattern (D1): two draws a day, after entry closes at 1:00 p.m. and 6:30 p.m. California time; those are the hand-back deadlines. Idle windows are roughly from the end of the midday cycle to the evening cutoff, and from the end of the evening cycle to the next midday cutoff (overnight is the long window). No new trial or step is admitted after the cutoff; the cutoff sits ahead of the deadline by the measured release bound, so work admitted just before it is released by the deadline.
 
-### 5.3 Hand-back: facts on record (no choice made)
+### 5.3 Hand-back: facts on record (D1 decided; these set the bounds and the build)
 - Beta Q3, OBJECTION LIVE: a draw arriving just after a selfplay trial starts would leave TFM's cycle waiting for that trial and its cleanup. Beta asks for one real exclusive claim on the shared resources (port, devices, RAM disk), a measured maximum time from pending foreground work to release, and resume records.
 - 12-05 plan section C, measured from screen trial 1's logs (no GPU run): wall time per launch 23 / 33 / 178 s (min / median / max, Bayesian arm); longest stripe in a launch up to 22.6 s; teardown 0.001 s; coordinator summary line to process end up to 10.6 s.
 - 12-05 plan section C, missing today: no external cancel (no `import signal` in the coordinator or Step 1 files); abort cleanup up to 600 s; no claim on port 5700, the GPU or `/dev/shm` (only `EADDRINUSE`); WATCHER's claim is per workspace and not passed to children (`agents/watcher_loop.py:412-445`); no idle or pending record published; Optuna RUNNING trials never failed after a crash; selfplay has no resume.
@@ -158,9 +158,9 @@ flowchart TD
     J --> K[Record the play: settings, effective values, survivors, models, hits, failures]
     K --> L[Update the study and the experimental history]
     L --> M[Report eligible findings]
-    M --> N{TFM needs resources?}
+    M --> N{Cutoff reached or TFM demand? Checked before each trial and at each step boundary}
     N -->|No| D
-    N -->|Yes| O[Hand-back at a trial boundary, before the draw cutoff, D1]
+    N -->|Yes| O[Hand-back at the trial or step boundary, released by the deadline, D1]
     O --> A
     M -.-> P[Item 7 walk-forward gate on back draws]
     P --> Q[WATCHER applies what passes]
@@ -319,7 +319,7 @@ The established order stands: runs 1-3 of Steps 0-6 (done 2026-12-08), the rig c
 5. LL-12/LL-14 as a report-only tool on CPU, with the boundary refusal and mandatory `seal_from`; can run beside step 4.
 6. Land the four-families build (B44) with the runner.
 7. The selfplay runner: its own run trees, studies, ledger, staging, models and pools (section 6); the play record and resume.
-8. Unattended selfplay on shared resources only after steps 3-4 are proven and the draw-time cutoff is measured.
+8. Unattended selfplay on shared resources only after all of these (Beta, `docs/exchange/from_beta/X-SELFPLAY-OPDESIGN_R1_BETA_REVIEW.md` Q2): (a) one exclusive claim and one arbitration rule for the cutoffs and foreground demand across the selfplay runner, WATCHER and manual paths sharing the port, devices or RAM disk, checked at admission and before each trial; after a crash, the old allocation and its children are confirmed released before the claim moves (WATCHER's claim today is per workspace and closed in children, `agents/watcher_loop.py:427-430`); (b) measured release, from the cutoff or off-schedule demand to verified release including teardown, worker reaping and crash cleanup, with demand exercised just after admission, during Step 1, during downstream shared-resource use and after a parent crash; the off-schedule bound brought to the owner; (c) the play record and a verified restart: interruption between artifact publication and study update keeps the same play IDs, input and artifact hashes and last committed stage, with at most one score and sampler update after retry.
 
 ## 17. Owner decisions
 
@@ -329,16 +329,17 @@ All three decided 2026-12-09 (`OWNER_RULING_selfplay_drawtimes_20261209.txt`; st
 |---|---|---|---|
 | D1 | Hand-back: when TFM needs the resources, may it wait for selfplay at all, and for how long? How does an active play give them up? Also how the 2026-12-07 "no release bound" line applies after the 12-09 words | 12-05 plan section C: "zero" means unattended selfplay only on hardware the cycle never uses; otherwise start at 60 s for Step 1 on the 3080 Ti, measured, then accepted; Steps 2-5 get no bound until they stop cleanly; until decided, shared-resource selfplay is started by hand | DECIDED: schedule around the draw times (section 2.2) |
 | D2 | Operating-contract wording for item 2 of the 2026-11-24 amendment, in the contract :22, :294, CLAUDE.md:58, AGENTS.md:50 and the overview :43, :76, :96, :108 | 12-05 plan section E options (A), (B), (C); the 12-09 words to be reflected | DECIDED: the 12-09 words; contract v1.3 |
-| D3 | U-34 (b): accept that gate A6 gains a third, non-terminal outcome (`trial_complete`), and whether PHASE7_PREREQUISITES' "long-lived" covers the worker process | 12-05 plan section B | DECIDED: accepted |
+| D3 | U-34 (b): accept that gate A6 gains a third, non-terminal outcome (`trial_complete`); explicit `shutdown` keeps its meaning (the A6 certification requires zero reconnects after it, `docs/CLAUDE_CODE_REPORT_DEFECT_A_TRANSPORT_RECOVERY.md:322`) | 12-05 plan section B | DECIDED: accepted |
 
 
 Not decisions (moved here from v1.0's list):
+- **Not part of D3, not decided:** whether `docs/PHASE7_PREREQUISITES.md:34-39`'s "long-lived" (it describes a run) bears on the worker process. Settled in the U-34 design note, not by D3 (narrowed in v1.2 on Beta's review).
 - **Documentation task:** recover the 2026-11-24 owner-intent words. They are in no primary file on VM101; the cited `claude/TFM_LEARNING_LOOP_OWNER_INTENT_20261124.md` was not found there (12-05 plan section E). Search the claude.ai project docs and file the words under `logs/e2e_session/`.
 - **Settled:** no permanent hardware for selfplay. Under the owner's 2026-12-09 words it may use any available resources while TFM is idle (section 2.1); his 2026-12-04 16:55 "we will determine that later" is answered by them.
 
 ## 18. Sources and revision history
 
-Governing: CLAUDE.md "The learning loop" and "Our vision"; `docs/CONTRACT_SELFPLAY_CHAPTER13_AUTHORITY_v1_0.md` (v1.2 amendment 2026-11-24, tentative per owner 2026-12-04 17:16); `docs/TFM_CONTINUOUS_LEARNING_LOOP_OVERVIEW_v1_0.md`; AGENTS.md.
+Governing: CLAUDE.md "The learning loop" and "Our vision"; `docs/CONTRACT_SELFPLAY_CHAPTER13_AUTHORITY_v1_0.md` (v1.2 amendment 2026-11-24, item 2 updated to v1.3 on 2026-12-09; tentative per owner 2026-12-04 17:16); `docs/TFM_CONTINUOUS_LEARNING_LOOP_OVERVIEW_v1_0.md`; AGENTS.md.
 
 Design and review: X-SELFPLAY-DESIGN R1-R2; X-SELFPLAY-NN R1-R3; X-SELFPLAY-ENGINE R1 (request P1-P5, relay Beta review, chat Beta answer); `RECONCILIATION_SELFPLAY_20261203.md` (section 12 governs where it differs); `PRIOR_RECORD_LL12_LL14_20261204.md`; `PLAN_SELFPLAY_OPEN_ITEMS_20261205.md` (s103i, sha256 `5dd5c818…`; not on main); Beta's consolidation request 2026-12-09.
 
@@ -351,3 +352,4 @@ Owner records: as listed in the prior record.
 | 1.0 draft | 2026-12-09 | First consolidation (Team Alpha, on Beta's request). |
 | 1.0 | 2026-12-09 | Beta review (NO OBJECTION to the direction; six clarifications) applied: 8.1/8.2 memory versus experiment selection; section 7 principal route and the narrower routes on record; 9.1 follow-up split between selfplay (inside the prefix) and independent evaluation (outside it); both partial runs kept as inner-training and outer-search evidence, later-run search qualified by sources inspected; D4 moved to a documentation task and D5 settled by the 12-09 words, D1 still open; section 12 landed gate machinery versus outstanding selfplay intake. For owner acceptance. |
 | 1.1 | 2026-12-09 | Owner rulings applied: D1 schedule around the draw times (1:00 p.m., 6:30 p.m. California time), D2 contract wording (v1.3), D3 accepted. Sections 2.1, 2.2, 5.2, 5.3, 6, 7, 15, 16, 17 updated. |
+| 1.2 | 2026-12-09 | Beta courtesy review of v1.1 (`docs/exchange/from_beta/X-SELFPLAY-OPDESIGN_R1_BETA_REVIEW.md`; Q1 SUGGESTION, Q2 NEEDS EVIDENCE, Q3 NO OBJECTION, Q4 NEEDS EVIDENCE) applied: status line; 1:00 p.m. and 6:30 p.m. are entry-close times used as hand-back deadlines; admission cutoff versus release deadline defined, hand-back boundary for Steps 2-5; diagram check point; section 16 item 8 prerequisites (claim, measured release, resume); D3 narrowed, the Phase 7 question set apart; contract v1.3 in section 18. The measurements themselves are not done. |

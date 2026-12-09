@@ -7,7 +7,7 @@
 
 ---
 
-> **OWNER AMENDMENT, 2026-11-24 (v1.2) — read before citing anything below.**
+> **OWNER AMENDMENT, 2026-11-24 (v1.2; item 2 updated 2026-12-09, v1.3) — read before citing anything below.**
 > The body of this contract is unchanged. Where it conflicts with the three points here, these
 > govern (owner statements of 2026-11-24, word for word in project doc
 > `claude/TFM_LEARNING_LOOP_OWNER_INTENT_20261124.md`).
@@ -20,11 +20,11 @@
 >    Prior record: S176/S179 hold the KPI triggers audit-only "until a walk-forward baseline
 >    exists" (`docs/CHAPTER_13_AUDIT.md:90`, `:192`).
 > 2. **Selfplay runs when TFM is idle**, waiting for new draws or for WATCHER, and may then use
->    any or all resources. It is scheduled around the fixed draw times (1:00 p.m. and 6:30 p.m.
->    California time) and gives the resources back ahead of each draw. Owner, 2026-12-09: "it runs
+>    any or all resources. It is scheduled around the fixed draw times and gives the resources back by
+>    the entry-close times (1:00 p.m. and 6:30 p.m. California time; the draws follow). Owner, 2026-12-09: "it runs
 >    when tfm is idle or waiting for new draws- since TFM would be idel it could use any or all the
->    resources." (owner 2026-12-09, `logs/e2e_session/OWNER_RULING_selfplay_idle_any_resources_20261209.txt`; draw times `OWNER_RULING_selfplay_drawtimes_20261209.txt`; current reference `docs/TFM_SELFPLAY_CURRENT_OPERATING_DESIGN_v1_0.md`). The trigger table stays valid as the list of events that can also start
->    or redirect it. [v1.3, 2026-12-09; v1.2 read: "Selfplay is meant to run continuously, not only
+>    resources." (owner 2026-12-09, `logs/e2e_session/OWNER_RULING_selfplay_idle_any_resources_20261209.txt`; draw times `OWNER_RULING_selfplay_drawtimes_20261209.txt`; current reference `docs/TFM_SELFPLAY_CURRENT_OPERATING_DESIGN_v1_0.md`). The trigger table stays valid as the list of events that can also request
+>    or redirect it, subject to idle admission. [v1.3, 2026-12-09; v1.2 read: "Selfplay is meant to run continuously, not only
 >    when triggered."]
 > 3. **Selfplay may be rewarded by hits on historical draws it is allowed to use.** The proxy
 >    reward table stays as additional signals. Invariant 2 is unchanged: selfplay never sees
