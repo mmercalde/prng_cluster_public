@@ -1,0 +1,102 @@
+/* Colours come only from these variables (s142a). Default theme is dark. */
+:root, [data-theme="dark"] {
+  --bg: #111418; --fg: #dde2e8; --muted: #99a; --h3: #aab; --link: #8cf;
+  --border: #333; --panel-bg: #181c22; --head-bg: #1d222a; --row-line: #2a2f36; --chart-bg: #14181d;
+  --banner-bg: #3a2f00; --banner-fg: #ffd75e; --banner-border: #ffd75e;
+  --synthetic-bg: transparent; --synthetic-fg: #ffd75e;
+  --state-border: #666; --state-ok: #9d9; --state-warn: #fb6;
+  --series-1: #6cf; --series-2: #fb6; --series-3: #9d9; --series-base: #888;
+  --button-bg: #232933; --button-fg: #dde2e8; --focus: #8cf;
+  --outcome-hit: #2fd3a0; --outcome-miss: #ff8a4c; --outcome-sealed: #7cc8f2; --outcome-pending: #aaaabb;
+  --pool-mark: #ffffff; --pool-mark-inner: #000000;
+  /* s145a heat palette (viridis; dark theme; same stops as light: dark blue-purple lowest, bright yellow highest) */
+  --heat-0: #440154; --heat-1: #482878; --heat-2: #3e4989; --heat-3: #31688e; --heat-4: #26828e;
+  --heat-5: #1f9e89; --heat-6: #35b779; --heat-7: #6ece58; --heat-8: #b5de2b; --heat-9: #fde725;
+}
+[data-theme="light"] {
+  --bg: #f5f6f8; --fg: #1a1d21; --muted: #555b66; --h3: #3c4250; --link: #0b57a8;
+  --border: #c4c8ce; --panel-bg: #ffffff; --head-bg: #e9ecf0; --row-line: #dde0e4; --chart-bg: #fbfbfc;
+  --banner-bg: #ffd75e; --banner-fg: #2b2100; --banner-border: #8a6d00;
+  --synthetic-bg: #ffd75e; --synthetic-fg: #2b2100;
+  --state-border: #777; --state-ok: #1d6b1d; --state-warn: #a04a00;
+  --series-1: #0060a8; --series-2: #b35900; --series-3: #2a7a2a; --series-base: #666;
+  --button-bg: #ffffff; --button-fg: #1a1d21; --focus: #0b57a8;
+  --outcome-hit: #007a56; --outcome-miss: #b84400; --outcome-sealed: #0067a8; --outcome-pending: #666b75;
+  --pool-mark: #000000; --pool-mark-inner: #ffffff;
+  /* s145a heat palette (viridis; light theme; same stops as dark: dark blue-purple lowest, bright yellow highest) */
+  --heat-0: #440154; --heat-1: #482878; --heat-2: #3e4989; --heat-3: #31688e; --heat-4: #26828e;
+  --heat-5: #1f9e89; --heat-6: #35b779; --heat-7: #6ece58; --heat-8: #b5de2b; --heat-9: #fde725;
+}
+body { margin: 0; font-family: sans-serif; background: var(--bg); color: var(--fg); font-size: 14px; }
+header { padding: 8px 16px; border-bottom: 1px solid var(--border); }
+.top-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.settings { display: flex; align-items: center; gap: 6px; font-size: 12px; }
+button, select { background: var(--button-bg); color: var(--button-fg); border: 1px solid var(--border); font: inherit; padding: 2px 6px; cursor: pointer; }
+button:focus-visible, select:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+h1 { font-size: 18px; margin: 4px 0; }
+h2 { font-size: 15px; margin: 0 0 4px 0; }
+h3 { font-size: 13px; margin: 8px 0 2px 0; color: var(--h3); }
+a { color: var(--link); }
+.banner { background: var(--banner-bg); color: var(--banner-fg); border: 1px solid var(--banner-border); padding: 4px 8px; margin: 4px 0; font-weight: bold; }
+.quadrants { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 8px; align-items: start; }
+.quad, .strip, .timeline { min-width: 0; }
+.strip, .timeline { margin: 0 8px 8px 8px; }
+.card { border: 1px solid var(--border); background: var(--panel-bg); }
+.card-head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 4px 8px; background: var(--head-bg); border-bottom: 1px solid var(--border); }
+.card-toggle { font-weight: bold; font-size: 14px; border: none; background: transparent; padding: 2px 4px; }
+.card-toggle[aria-expanded="true"]::before { content: "[-] "; font-family: monospace; }
+.card-toggle[aria-expanded="false"]::before { content: "[+] "; font-family: monospace; }
+.card-body { padding: 8px 8px 0 8px; }
+.card-body[hidden] { display: none; }
+.panel { border: 1px solid var(--border); background: var(--panel-bg); padding: 8px; margin-bottom: 8px; overflow-x: auto; }
+.synthetic { color: var(--synthetic-fg); background: var(--synthetic-bg); font-weight: bold; padding: 0 4px; }
+.prov { font-family: monospace; font-size: 11px; color: var(--muted); }
+.state { display: inline-block; padding: 1px 6px; margin-right: 4px; border: 1px solid var(--state-border); font-weight: bold; }
+.state-ok { color: var(--state-ok); }
+.state-warn { color: var(--state-warn); border-color: var(--state-warn); }
+table { border-collapse: collapse; font-size: 12px; }
+td, th { border-bottom: 1px solid var(--row-line); padding: 2px 6px; text-align: left; }
+/* s145a heat map: labelled grid, viridis cells, outlined practice-pool members, colour legend. */
+.heat-wrap { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; }
+.heat { display: grid; gap: 1px; background: var(--chart-bg); padding: 2px; }
+.heat-cell { width: 8px; height: 8px; cursor: crosshair; }
+.heat-cell:focus-visible, .heat-cell:focus { outline: 2px solid var(--focus); outline-offset: 1px; position: relative; z-index: 2; }
+.heat-cell.heat-na { background: transparent !important; box-shadow: inset 0 0 0 1px var(--muted); }
+.heat-row, .heat-col, .heat-corner { font: 9px monospace; color: var(--muted); line-height: 8px; white-space: nowrap; overflow: visible; }
+.heat-col { height: 10px; }
+.heat .pool-member, .pool-member-sample { outline: 2px solid var(--pool-mark); outline-offset: 0; box-shadow: inset 0 0 0 1px var(--pool-mark-inner); position: relative; z-index: 1; }
+.pool-member-sample { display: inline-block; width: 9px; height: 9px; margin: 0 6px 0 2px; background: var(--heat-9); vertical-align: middle; }
+.heat-readout { font: 12px monospace; margin: 4px 0; min-height: 1.4em; }
+.heat-legend { width: 110px; font-size: 11px; }
+.heat-legend-text { font-size: 12px; max-width: 640px; }
+.legend-title { font-weight: bold; }
+.legend-unit { margin: 2px 0 4px 0; }
+.legend-text { margin: 4px 0; }
+.colour-bar-row { display: flex; gap: 6px; height: 190px; }
+.colour-bar { width: 18px; height: 100%; border: 1px solid var(--border); }
+.colour-ticks { display: flex; flex-direction: column; justify-content: space-between; font: 11px monospace; }
+.outcome-key { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; margin: 4px 0; }
+.outcome { display: inline-flex; align-items: center; gap: 4px; font-weight: bold; }
+.outcome-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: currentColor; }
+.outcome-hit { color: var(--outcome-hit); }
+.outcome-miss { color: var(--outcome-miss); }
+.outcome-sealed { color: var(--outcome-sealed); }
+.outcome-pending, .outcome-unknown { color: var(--outcome-pending); }
+svg { background: var(--chart-bg); border: 1px solid var(--row-line); }
+.swatch { display: inline-block; width: 10px; height: 10px; margin: 0 3px 0 8px; vertical-align: middle; }
+.note { color: var(--muted); font-size: 12px; font-style: italic; }
+/* s144a pool-hit probability. The calibration label sits in the same .prob-figure as the number. */
+.prob-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 6px; }
+.prob-tile { border: 1px solid var(--border); background: var(--head-bg); padding: 6px; min-width: 0; }
+.prob-title { font-size: 11px; color: var(--muted); }
+.prob-what { font-size: 12px; }
+.prob-figure { display: inline-flex; flex-direction: column; vertical-align: top; }
+.prob-main .prob-pct { font-size: 28px; font-weight: bold; line-height: 1.1; }
+.prob-small .prob-pct, .prob-head .prob-pct { font-weight: bold; }
+.prob-calib { font-size: 10px; font-weight: bold; color: var(--state-warn); }
+.prob-calib.prob-calibrated { color: var(--state-ok); }
+.prob-head, .prob-small { flex-direction: row; gap: 4px; align-items: baseline; }
+.prob-luck { font-size: 12px; color: var(--muted); margin: 2px 0; }
+.prob-trail { font-size: 11px; margin-top: 2px; border-top: 1px solid var(--row-line); }
+.prob-step-name { color: var(--muted); }
+.prob-headline { font-size: 12px; }

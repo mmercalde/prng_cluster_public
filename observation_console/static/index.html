@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<title>TFM Observation Console O1 - SYNTHETIC</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="top">
+  <div class="top-row">
+    <h1>TFM Observation Console - phase O1 offline prototype</h1>
+    <div class="settings" role="group" aria-label="Settings">
+      <label for="theme-select">Theme</label>
+      <select id="theme-select" aria-label="Light or dark mode">
+        <option value="dark">dark</option>
+        <option value="light">light</option>
+      </select>
+      <button type="button" id="collapse-all">collapse all</button>
+      <button type="button" id="expand-all">expand all</button>
+    </div>
+  </div>
+  <p class="banner">SYNTHETIC: every panel on this page shows invented fixture data. Nothing here comes from production, a rig or a GPU. Read-only; this page issues no instructions.</p>
+  <nav><a href="/training">/training (CD-21 placeholder)</a></nav>
+</header>
+<main class="quadrants">
+  <section id="q1" class="quad card" data-card="q1">
+    <div class="card-head">
+      <button type="button" class="card-toggle" aria-expanded="true" aria-controls="q1-body">Q1 Candidate landscape</button>
+      <span class="state card-state">not available</span>
+      <span class="prob-headline" id="q1-headline">newest pool: not available</span>
+      <span class="synthetic card-synthetic">SYNTHETIC</span>
+    </div>
+    <div class="card-body" id="q1-body">
+      <div class="panel" data-panel="q1_candidate_landscape"></div>
+    </div>
+  </section>
+  <section id="q2" class="quad card" data-card="q2">
+    <div class="card-head">
+      <button type="button" class="card-toggle" aria-expanded="true" aria-controls="q2-body">Q2 Model diagnostics</button>
+      <span class="state card-state">not available</span>
+      <span class="synthetic card-synthetic">SYNTHETIC</span>
+    </div>
+    <div class="card-body" id="q2-body">
+      <div class="panel" data-panel="q2_model_diagnostics"></div>
+    </div>
+  </section>
+  <section id="q3" class="quad card" data-card="q3">
+    <div class="card-head">
+      <button type="button" class="card-toggle" aria-expanded="true" aria-controls="q3-body">Q3 Selfplay activity</button>
+      <span class="state card-state">not available</span>
+      <span class="synthetic card-synthetic">SYNTHETIC</span>
+    </div>
+    <div class="card-body" id="q3-body">
+      <div class="panel" data-panel="q3_selfplay_activity"></div>
+    </div>
+  </section>
+  <section id="q4" class="quad card" data-card="q4">
+    <div class="card-head">
+      <button type="button" class="card-toggle" aria-expanded="true" aria-controls="q4-body">Q4 Learning curves and sealed pool grades</button>
+      <span class="state card-state">not available</span>
+      <span class="synthetic card-synthetic">SYNTHETIC</span>
+    </div>
+    <div class="card-body" id="q4-body">
+      <div class="panel" data-panel="q4_learning_curves"></div>
+      <div class="panel" data-panel="q4_sealed_pool_grades"></div>
+    </div>
+  </section>
+</main>
+<section id="strip" class="strip card" data-card="strip">
+  <div class="card-head">
+    <button type="button" class="card-toggle" aria-expanded="true" aria-controls="strip-body">Infrastructure strip</button>
+    <span class="state card-state">not available</span>
+    <span class="synthetic card-synthetic">SYNTHETIC</span>
+  </div>
+  <div class="card-body" id="strip-body">
+    <div class="panel" data-panel="fleet_strip"></div>
+  </div>
+</section>
+<section id="timeline" class="timeline card" data-card="timeline">
+  <div class="card-head">
+    <button type="button" class="card-toggle" aria-expanded="true" aria-controls="timeline-body">Event timeline</button>
+    <span class="state card-state">not available</span>
+    <span class="synthetic card-synthetic">SYNTHETIC</span>
+  </div>
+  <div class="card-body" id="timeline-body">
+    <div class="panel" data-panel="event_timeline"></div>
+    <div class="panel" data-panel="ch13_cycle_history"></div>
+  </div>
+</section>
+<script src="/static/app.js"></script>
+</body>
+</html>

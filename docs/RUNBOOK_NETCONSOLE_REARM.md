@@ -21,7 +21,7 @@ time they are actually run.** See `docs/LEADS.md` L-3.
 | capture file | `logs/netconsole_all_rigs.log` (appended) | `netconsole_listener.py:14-15` |
 | senders | the **Proxmox hosts** `.121` / `.155` / `.163` | 2026-08-22 packets came from these |
 | **NOT** senders | the CT100s `.122` / `.156` / `.164` | unprivileged LXC: cannot load kernel modules or write `/sys/kernel/config` |
-| access gap | **no root key auth from VM101 to `.121`** | recorded gap; sender steps need host console or an interactive root login |
+| root access | **VM101 has root key auth to the hosts `.121` / `.155` / `.163`** [corrected 2026-12-08: measured 14:14 PST, the lead armed netconsole on all three as root from VM101; NCPROOF lines 14:14:33-34 in `logs/netconsole_all_rigs.log`; `docs/drafts/run3_v1/RUN3_SERIES_RESULT_20261208.md` §4. Was: "no root key auth from VM101 to `.121`"] | sender steps can run as root over ssh from VM101, with the owner's go |
 
 **Why the sender is host-side.** netconsole is a kernel module writing to a UDP socket. An
 unprivileged LXC container has no permission to `modprobe` or to write
@@ -54,11 +54,14 @@ bookkeeping, not received packets — do not read them as sender liveness.
 
 ## 2. Sender — on EACH Proxmox host `.121`, `.155`, `.163`  `[RECONSTRUCTED]`
 
-**Prerequisite:** the rig is powered on **and booted to Proxmox**. A plain reboot returns it as
-bare Ubuntu on `.120`/`.154`/`.162`; `boot-proxmox` is required. **Never reboot a host without
-asking.**
+**Prerequisite:** the rig is powered on and up in Proxmox. The rigs boot Proxmox and CT100 starts at
+boot; there is no `boot-proxmox` step [corrected 2026-12-08: owner 2026-11-28 and 2026-12-07 19:42 ("all
+rigs (and Zeus) are Proxmox only", `logs/e2e_session/OWNER_RULING_owner_questions_batch2_20261207.txt`);
+on 2026-12-08 the three Proxmox hosts answered (NCPROOF 14:14) and the CT100s ran Run 3 after the
+outlets went on at 13:57, with no boot step (lead-reported). Was: "A plain reboot returns it as bare Ubuntu on `.120`/`.154`/`.162`; `boot-proxmox` is
+required."] **Never reboot a host without asking.**
 
-Run as root on the host (console or interactive login — key auth is not available):
+Run as root on the host (root ssh from VM101 works, measured 2026-12-08 14:14; or the console):
 
 ```bash
 # Identify the interface carrying 192.168.3.0/24 and the gateway MAC.

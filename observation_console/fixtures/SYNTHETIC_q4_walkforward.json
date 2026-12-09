@@ -1,0 +1,213 @@
+{
+ "challenger": "SYN-CKPT-NN-0007",
+ "decision": "inconclusive (synthetic)",
+ "development": true,
+ "incumbent": "SYN-CKPT-NN-0006",
+ "label": "SYNTHETIC",
+ "label_note": "SYNTHETIC - invented fixture data for the O1 prototype, not from production",
+ "origins": [
+  {
+   "challenger_hits": 0,
+   "incumbent_hits": 2,
+   "n_draws": 30,
+   "origin": "SYN-ORIGIN-01"
+  },
+  {
+   "challenger_hits": 0,
+   "incumbent_hits": 1,
+   "n_draws": 30,
+   "origin": "SYN-ORIGIN-02"
+  },
+  {
+   "challenger_hits": 1,
+   "incumbent_hits": 1,
+   "n_draws": 30,
+   "origin": "SYN-ORIGIN-03"
+  },
+  {
+   "challenger_hits": 2,
+   "incumbent_hits": 0,
+   "n_draws": 30,
+   "origin": "SYN-ORIGIN-04"
+  },
+  {
+   "challenger_hits": 0,
+   "incumbent_hits": 0,
+   "n_draws": 30,
+   "origin": "SYN-ORIGIN-05"
+  },
+  {
+   "challenger_hits": 3,
+   "incumbent_hits": 2,
+   "n_draws": 30,
+   "origin": "SYN-ORIGIN-06"
+  },
+  {
+   "challenger_hits": 0,
+   "incumbent_hits": 0,
+   "n_draws": 30,
+   "origin": "SYN-ORIGIN-07"
+  },
+  {
+   "challenger_hits": 3,
+   "incumbent_hits": 0,
+   "n_draws": 30,
+   "origin": "SYN-ORIGIN-08"
+  },
+  {
+   "challenger_hits": 2,
+   "incumbent_hits": 1,
+   "n_draws": 30,
+   "origin": "SYN-ORIGIN-09"
+  },
+  {
+   "challenger_hits": 0,
+   "incumbent_hits": 2,
+   "n_draws": 30,
+   "origin": "SYN-ORIGIN-10"
+  },
+  {
+   "challenger_hits": 2,
+   "incumbent_hits": 1,
+   "n_draws": 30,
+   "origin": "SYN-ORIGIN-11"
+  },
+  {
+   "challenger_hits": 3,
+   "incumbent_hits": 2,
+   "n_draws": 30,
+   "origin": "SYN-ORIGIN-12"
+  }
+ ],
+ "pool_size_k": 20,
+ "probability_history": {
+  "calibration_n": null,
+  "calibration_state": "uncalibrated",
+  "entries": [
+   {
+    "draw_id": "SYN-DRAW-01",
+    "hit": false,
+    "said": 0.0984
+   },
+   {
+    "draw_id": "SYN-DRAW-02",
+    "hit": true,
+    "said": 0.1134
+   },
+   {
+    "draw_id": "SYN-DRAW-03",
+    "hit": false,
+    "said": 0.0998
+   },
+   {
+    "draw_id": "SYN-DRAW-04",
+    "hit": false,
+    "said": 0.0959
+   },
+   {
+    "draw_id": "SYN-DRAW-05",
+    "hit": false,
+    "said": 0.1672
+   },
+   {
+    "draw_id": "SYN-DRAW-06",
+    "hit": false,
+    "said": 0.1047
+   },
+   {
+    "draw_id": "SYN-DRAW-07",
+    "hit": false,
+    "said": 0.0917
+   },
+   {
+    "draw_id": "SYN-DRAW-08",
+    "hit": false,
+    "said": 0.1116
+   },
+   {
+    "draw_id": "SYN-DRAW-09",
+    "hit": false,
+    "said": 0.0866
+   },
+   {
+    "draw_id": "SYN-DRAW-10",
+    "hit": false,
+    "said": 0.0785
+   },
+   {
+    "draw_id": "SYN-DRAW-11",
+    "hit": false,
+    "said": 0.1381
+   },
+   {
+    "draw_id": "SYN-DRAW-12",
+    "hit": false,
+    "said": 0.1297
+   },
+   {
+    "draw_id": "SYN-DRAW-13",
+    "hit": false,
+    "said": 0.1398
+   },
+   {
+    "draw_id": "SYN-DRAW-14",
+    "hit": false,
+    "said": 0.1739
+   },
+   {
+    "draw_id": "SYN-DRAW-15",
+    "hit": false,
+    "said": 0.0766
+   },
+   {
+    "draw_id": "SYN-DRAW-16",
+    "hit": false,
+    "said": 0.1574
+   },
+   {
+    "draw_id": "SYN-DRAW-17",
+    "hit": false,
+    "said": 0.0747
+   },
+   {
+    "draw_id": "SYN-DRAW-18",
+    "hit": false,
+    "said": 0.0982
+   },
+   {
+    "draw_id": "SYN-DRAW-19",
+    "hit": false,
+    "said": 0.0936
+   },
+   {
+    "draw_id": "SYN-DRAW-20",
+    "hit": false,
+    "said": 0.1421
+   },
+   {
+    "draw_id": "SYN-DRAW-21",
+    "hit": false,
+    "said": 0.0749
+   },
+   {
+    "draw_id": "SYN-DRAW-22",
+    "hit": true,
+    "said": 0.1704
+   },
+   {
+    "draw_id": "SYN-DRAW-23",
+    "hit": false,
+    "said": 0.1099
+   },
+   {
+    "draw_id": "SYN-DRAW-24",
+    "hit": null,
+    "said": 0.121
+   }
+  ],
+  "label": "SYNTHETIC",
+  "label_note": "SYNTHETIC - invented fixture data for the O1 prototype, not from production",
+  "pool_size_k": 100
+ },
+ "random_baseline": "k/1000 = 20/1000"
+}

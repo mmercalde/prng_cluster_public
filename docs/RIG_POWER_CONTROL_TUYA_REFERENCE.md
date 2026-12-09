@@ -71,7 +71,7 @@ Built-in safeguards:
 2. **`cycle`: only on a rig confirmed frozen** (host does not answer, kernel recorder shows the fault or goes silent).
 3. **`off`: only after a clean shutdown** (`sudo -n poweroff` on the Ubuntu address, or `poweroff` on Proxmox), when Michael has asked for the rigs to be off.
 4. Tell Michael which rig and when, each time.
-5. After `on` or `cycle`: the rig boots Ubuntu; run `boot-proxmox` (`sudo -n grub-reboot "Proxmox VE" && sudo -n reboot`), then re-arm netconsole (`dmesg -n 7`), stop `rig-power-telemetry.service`, and `pct start 100`.
+5. After `on` or `cycle`: the rig boots Proxmox and CT100 starts at boot; there is no `boot-proxmox` step. Re-arm netconsole (`dmesg -n 7`), stop `rig-power-telemetry.service`, and check CT100 is running (`pct start 100` only if it is not). [Corrected 2026-12-08: owner 2026-11-28 (lead-reported) and 2026-12-07 19:42 ("all rigs (and Zeus) are Proxmox only", `logs/e2e_session/OWNER_RULING_owner_questions_batch2_20261207.txt`); on 2026-12-08 the rigs ran Run 3 after `on` at 13:57 with no boot step. Was: "the rig boots Ubuntu; run `boot-proxmox` (`sudo -n grub-reboot "Proxmox VE" && sudo -n reboot`), then ... and `pct start 100`."]
 6. If the helper refuses or the cloud call fails, stop and message Michael; he taps the outlet in his app.
 
 ## Known behaviour

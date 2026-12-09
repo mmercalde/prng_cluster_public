@@ -1,0 +1,7 @@
+{"kind":"experiment","label":"SYNTHETIC","text":"SYN-EP-005 started (synthetic practice)","ts":1796713200}
+{"kind":"model_completion","label":"SYNTHETIC","text":"SYN-CKPT-NN-0007 training finished","ts":1796713600}
+{"kind":"diagnostic_report","label":"SYNTHETIC","text":"SYN-WHY-0007 why-report available","ts":1796714000}
+{"kind":"evaluation","label":"SYNTHETIC","text":"walk-forward SYN-ORIGIN-12 complete: inconclusive","ts":1796714400}
+{"kind":"regime","label":"SYNTHETIC","text":"synthetic regime flag raised on SYN-RUN-05","ts":1796714800}
+{"kind":"watcher","label":"SYNTHETIC","text":"WATCHER request SYN-REQ-3 recorded (observation only)","ts":1796715200}
+{"kind":"operator_decision","label":"SYNTHETIC","text":"operator decision SYN-DEC-1 recorded by the authoritative system","ts":1796715600}

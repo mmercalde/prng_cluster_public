@@ -1,0 +1,2 @@
+# SYNTHETIC O1 fixtures are tracked on purpose; the root .gitignore ignores *.json.
+!*.json

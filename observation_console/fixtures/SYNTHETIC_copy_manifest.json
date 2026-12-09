@@ -1,0 +1,41 @@
+{
+ "copies": {
+  "SYNTHETIC_chapter13_cycle_history.jsonl": {
+   "copied_from": "make_fixtures.py synthetic generator (no production source)",
+   "copy_time": "2026-12-08T08:00:00Z",
+   "sha256_at_copy": "d4e3bb2ce3af27405ecc1a2b2dfe3f8b275818e2ca1d0eb78a01f5a9b28ba4f3"
+  },
+  "SYNTHETIC_event_timeline.jsonl": {
+   "copied_from": "make_fixtures.py synthetic generator (no production source)",
+   "copy_time": "2026-12-08T08:00:00Z",
+   "sha256_at_copy": "e5341a78303ebaf6de5e9c6fd05ee440247fdaa8f189308a82e091df8a88bdec"
+  },
+  "SYNTHETIC_q1_pool_aggregates.json": {
+   "copied_from": "make_fixtures.py synthetic generator (no production source)",
+   "copy_time": "2026-12-08T08:00:00Z",
+   "sha256_at_copy": "bde3df08324ae39ac4964fb3df108113bc6d4381384b64d71ecf13a400f35605"
+  },
+  "SYNTHETIC_q2_model_diagnostics.json": {
+   "copied_from": "make_fixtures.py synthetic generator (no production source)",
+   "copy_time": "2026-12-08T08:00:00Z",
+   "sha256_at_copy": "b6e649224c2ee196bbde103076bade6a784b51162f5440160a53d38083288047"
+  },
+  "SYNTHETIC_q3_selfplay_episodes.json": {
+   "copied_from": "make_fixtures.py synthetic generator (no production source)",
+   "copy_time": "2026-12-08T08:00:00Z",
+   "sha256_at_copy": "defc1806f315db5dc8ddc55f6624710f8d8798fcad36129b0d3e421535c616f1"
+  },
+  "SYNTHETIC_q4_walkforward.json": {
+   "copied_from": "make_fixtures.py synthetic generator (no production source)",
+   "copy_time": "2026-12-08T08:00:00Z",
+   "sha256_at_copy": "fb0aae9d9abb69870bfe925b9dd635562c0430c014e603d7af363b65fa0191ee"
+  },
+  "SYNTHETIC_rig_gpu_recorder.jsonl": {
+   "copied_from": "make_fixtures.py synthetic generator (no production source)",
+   "copy_time": "2026-12-08T08:00:00Z",
+   "sha256_at_copy": "206d212816dc0c2c249f59282fffe31005e83d10565999cde90680d7b29aa1ef"
+  }
+ },
+ "label": "SYNTHETIC",
+ "label_note": "SYNTHETIC - invented fixture data for the O1 prototype, not from production"
+}

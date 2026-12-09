@@ -1,0 +1,104 @@
+{
+ "episodes": [
+  {
+   "challenger_state": "evaluated",
+   "config_under_test": {
+    "skip": 0,
+    "window_size": 200
+   },
+   "episode_id": "SYN-EP-001",
+   "experiment": "SYN-EXP-O1",
+   "failure_reason": null,
+   "mode": "historical replay",
+   "parent_episode": null,
+   "progress_pct": 100,
+   "state": "completed"
+  },
+  {
+   "challenger_state": "evaluated",
+   "config_under_test": {
+    "skip": 1,
+    "window_size": 250
+   },
+   "episode_id": "SYN-EP-002",
+   "experiment": "SYN-EXP-O1",
+   "failure_reason": null,
+   "mode": "synthetic practice",
+   "parent_episode": "SYN-EP-001",
+   "progress_pct": 100,
+   "state": "completed"
+  },
+  {
+   "challenger_state": "not evaluated",
+   "config_under_test": {
+    "skip": 2,
+    "window_size": 300
+   },
+   "episode_id": "SYN-EP-003",
+   "experiment": "SYN-EXP-O1",
+   "failure_reason": "synthetic failure: fold count below minimum",
+   "mode": "historical replay",
+   "parent_episode": "SYN-EP-002",
+   "progress_pct": 64,
+   "state": "failed"
+  },
+  {
+   "challenger_state": "evaluated",
+   "config_under_test": {
+    "skip": 0,
+    "window_size": 350
+   },
+   "episode_id": "SYN-EP-004",
+   "experiment": "SYN-EXP-O1",
+   "failure_reason": null,
+   "mode": "synthetic practice",
+   "parent_episode": "SYN-EP-003",
+   "progress_pct": 100,
+   "state": "completed"
+  },
+  {
+   "challenger_state": "training",
+   "config_under_test": {
+    "skip": 1,
+    "window_size": 400
+   },
+   "episode_id": "SYN-EP-005",
+   "experiment": "SYN-EXP-O1",
+   "failure_reason": null,
+   "mode": "historical replay",
+   "parent_episode": "SYN-EP-004",
+   "progress_pct": 41,
+   "state": "running"
+  },
+  {
+   "challenger_state": "not started",
+   "config_under_test": {
+    "skip": 2,
+    "window_size": 450
+   },
+   "episode_id": "SYN-EP-006",
+   "experiment": "SYN-EXP-O1",
+   "failure_reason": null,
+   "mode": "synthetic practice",
+   "parent_episode": "SYN-EP-005",
+   "progress_pct": 0,
+   "state": "queued"
+  },
+  {
+   "challenger_state": "not started",
+   "config_under_test": {
+    "skip": 0,
+    "window_size": 500
+   },
+   "episode_id": "SYN-EP-007",
+   "experiment": "SYN-EXP-O1",
+   "failure_reason": null,
+   "mode": "historical replay",
+   "parent_episode": "SYN-EP-006",
+   "progress_pct": 0,
+   "state": "queued"
+  }
+ ],
+ "label": "SYNTHETIC",
+ "label_note": "SYNTHETIC - invented fixture data for the O1 prototype, not from production"
+}

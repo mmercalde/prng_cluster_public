@@ -1,0 +1,683 @@
+#!/usr/bin/env python3
+"""TFM Observation Console, phase O1: offline prototype (row B110).
+
+Read-only. Python standard library only. Binds 127.0.0.1 only; there is no option
+to bind any other address. Reads only files inside observation_console/fixtures/
+(data) and observation_console/static/ (page assets). Every fixture is SYNTHETIC.
+
+Run:  python3 observation_console/serve.py --port 7690
+Then open http://127.0.0.1:7690/ in a browser on the same machine.
+
+Forbidden here by the O0 report section 7: GPU sensor reads, gpu_monitor,
+gpu_data_collector, modules/system_monitor, ProgressWriter, cluster_status,
+any production path, any Optuna database, the miner ledger.
+"""
+import argparse
+import datetime
+import hashlib
+import json
+import math
+import os
+import sys
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+BIND_HOST = "127.0.0.1"
+HERE = os.path.dirname(os.path.abspath(__file__))
+FIXTURES_DIR = os.path.join(HERE, "fixtures")
+STATIC_DIR = os.path.join(HERE, "static")
+MANIFEST = "SYNTHETIC_copy_manifest.json"
+SYNTHETIC = "SYNTHETIC"
+SYNTHETIC_LABEL = "SYNTHETIC - fixture data, not production"
+
+# Words shown for each state (the O0 report section 7 asks for words, not colours).
+NOT_AVAILABLE = "not available"
+UNREADABLE = "unreadable"
+STALE = "stale"
+DEVELOPMENT = "DEVELOPMENT"
+CHANGED = "changed since copy"
+UNLABELLED = "not labelled SYNTHETIC - refused"
+OK = "ok"
+NO_COPY_RECORD = "not available: no copy record"
+
+# Staleness is measured against the clock (s141a, attack F-8). CLOCK is a module attribute so a
+# test can pin it; production uses the wall clock.
+CLOCK = time.time
+COPY_STALE_AFTER_S = 24 * 3600   # a panel copy older than this reads "stale" (owner may set)
+CLOCK_SKEW_S = 300               # a copy_time further than this in the future is malformed
+
+PANELS = {
+    "q1_candidate_landscape": {
+        "title": "Quadrant 1 - Candidate landscape (aggregate only)",
+        "file": "SYNTHETIC_q1_pool_aggregates.json", "kind": "json"},
+    "q2_model_diagnostics": {
+        "title": "Quadrant 2 - Model diagnostics",
+        "file": "SYNTHETIC_q2_model_diagnostics.json", "kind": "json"},
+    "q3_selfplay_activity": {
+        "title": "Quadrant 3 - Selfplay activity",
+        "file": "SYNTHETIC_q3_selfplay_episodes.json", "kind": "json"},
+    "q4_learning_curves": {
+        "title": "Quadrant 4 - Historical learning curves (walk-forward)",
+        "file": "SYNTHETIC_q4_walkforward.json", "kind": "json"},
+    "q4_sealed_pool_grades": {
+        "title": "Quadrant 4 - Sealed pool grades",
+        "file": "SYNTHETIC_pool_grades.jsonl", "kind": "jsonl"},
+    "fleet_strip": {
+        "title": "Infrastructure strip (rig recorder output only)",
+        "file": "SYNTHETIC_rig_gpu_recorder.jsonl", "kind": "jsonl", "stale_after_s": 600},
+    "event_timeline": {
+        "title": "Event timeline (observations, not instructions)",
+        "file": "SYNTHETIC_event_timeline.jsonl", "kind": "jsonl"},
+    "ch13_cycle_history": {
+        "title": "Chapter 13 cycle history",
+        "file": "SYNTHETIC_chapter13_cycle_history.jsonl", "kind": "jsonl"},
+}
+
+STATIC_FILES = {
+    "/": ("index.html", "text/html; charset=utf-8"),
+    "/index.html": ("index.html", "text/html; charset=utf-8"),
+    "/static/app.js": ("app.js", "text/javascript; charset=utf-8"),
+    "/static/style.css": ("style.css", "text/css; charset=utf-8"),
+    "/training": ("training.html", "text/html; charset=utf-8"),
+}
+
+
+def _inside(path, root):
+    real = os.path.realpath(path)
+    return os.path.commonpath([real, os.path.realpath(root)]) == os.path.realpath(root)
+
+
+class Unreadable(Exception):
+    """A file or its content cannot be used; the message is the reason shown to the operator."""
+
+
+def _read_bytes(root, name):
+    """Read a file by registry name from root only. Returns (bytes, mtime), or (None, None) if absent.
+
+    Raises Unreadable (never anything else) for a symlink leaving root or an OS error on read."""
+    if os.sep in name or "/" in name or name.startswith("."):
+        raise Unreadable("refused: name outside registry: %r" % name)
+    path = os.path.join(root, name)
+    if not _inside(path, root):
+        raise Unreadable("refused: path escapes its folder (symlink): %r" % name)
+    if not os.path.isfile(path):
+        return None, None
+    try:
+        with open(path, "rb") as fh:
+            data = fh.read()
+        return data, os.stat(path).st_mtime
+    except OSError as exc:
+        raise Unreadable("%s: %s" % (type(exc).__name__, exc.strerror or exc))
+
+
+def _iso(epoch):
+    return datetime.datetime.fromtimestamp(epoch, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _parse_iso(text):
+    # fromisoformat, not strptime: strptime lazily imports _strptime from outside the console.
+    if not isinstance(text, str):
+        raise Unreadable("copy_time is not text: %r" % (text,))
+    try:
+        dt = datetime.datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        raise Unreadable("copy_time is not an ISO-8601 date: %r" % text)
+    if dt.tzinfo is None:
+        raise Unreadable("copy_time has no time zone: %r" % text)
+    return dt.timestamp()
+
+
+def _manifest():
+    """Return the manifest's copies dict, {} if the manifest is absent. Raises Unreadable."""
+    data, _ = _read_bytes(FIXTURES_DIR, MANIFEST)
+    if data is None:
+        return {}
+    try:
+        doc = json.loads(data.decode("utf-8"))
+    except (ValueError, UnicodeDecodeError) as exc:
+        raise Unreadable("%s: %s" % (type(exc).__name__, exc))
+    if not isinstance(doc, dict) or not isinstance(doc.get("copies"), dict):
+        raise Unreadable("no 'copies' object")
+    return doc["copies"]
+
+
+def wilson(hits, n, z=1.96):
+    if n <= 0:
+        return None
+    p = hits / n
+    den = 1 + z * z / n
+    centre = (p + z * z / (2 * n)) / den
+    half = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / den
+    return [round(max(0.0, centre - half), 4), round(min(1.0, centre + half), 4)]
+
+
+def _summarise_fleet(rows, copy_epoch, now, stale_after_s):
+    """Per-host summary. A host is stale when its newest sample is older than stale_after_s
+    at the copy time OR against the clock now; a sample dated after the copy is unreadable."""
+    hosts = {}
+    for r in rows:
+        h = r.get("host", "unknown")
+        if not isinstance(r.get("host_ts"), (int, float)):
+            raise Unreadable("host %r row without a numeric host_ts" % (h,))
+        if h not in hosts or r["host_ts"] > hosts[h]["host_ts"]:
+            hosts[h] = r
+    out = []
+    for h in sorted(hosts):
+        r = hosts[h]
+        cards = r.get("cards", [])
+        if not isinstance(cards, list) or not all(isinstance(c, dict) for c in cards):
+            raise Unreadable("host %r cards is not a list of objects" % (h,))
+        age = round(copy_epoch - r["host_ts"], 1)
+        age_now = round(now - r["host_ts"], 1)
+        if age < 0:
+            state = "%s: sample time after copy time" % UNREADABLE
+        elif age > stale_after_s or age_now > stale_after_s:
+            state = STALE
+        else:
+            state = OK
+
+        def vals(key):
+            return [c[key] for c in cards if isinstance(c.get(key), (int, float))]
+        busy, temp, power = vals("busy_pct"), vals("temp_junction_c"), vals("power_w")
+        out.append({
+            "host": h, "last_sample": _iso(r["host_ts"]),
+            "age_at_copy_s": age, "age_now_s": age_now, "state": state,
+            "cards": len(cards),
+            "mean_busy_pct": round(sum(busy) / len(busy), 1) if busy else NOT_AVAILABLE,
+            "max_temp_junction_c": max(temp) if temp else NOT_AVAILABLE,
+            "total_power_w": round(sum(power), 1) if power else NOT_AVAILABLE,
+            "missing_fields": sum(len(c.get("missing", [])) for c in cards),
+        })
+    return {"hosts": out, "source_format": "logs/rig_gpu_recorder/*.jsonl (recorder output; no GPU reads here)"}
+
+
+def _summarise_q4(data):
+    # s150a (attack s148x A3): a non-finite count (null after the scrub) is that origin's 'not
+    # available', never the panel's. A missing field is still a malformed file (s141a F-5: KeyError).
+    for o in data.get("origins", []):
+        n = o.get("n_draws", 0)
+        for arm in ("incumbent", "challenger"):
+            hits = o[arm + "_hits"]
+            ok = all(isinstance(v, int) and not isinstance(v, bool) for v in (n, hits)) and 0 <= hits <= n and n > 0
+            o[arm + "_rate"] = round(hits / n, 4) if ok else None
+            o[arm + "_wilson95"] = wilson(hits, n) if ok else None
+    k = data.get("pool_size_k")
+    data["baseline_rate"] = luck_of(k)
+    if isinstance(data.get("probability_history"), dict):
+        _summarise_q4_probability(data["probability_history"])
+    return data
+
+
+# Quadrant 1 allow-list (O0 section 7: aggregate only). Anything else in the file is withheld;
+# only the withheld field NAMES are reported, never their values (s141a, attack F-12).
+Q1_TOP = ("label", "label_note", "pools", "synthetic_practice_landscape")
+# s144a adds the pool-hit probability fields (one number per pool and per step, never contents).
+Q1_POOL = ("pool_id", "arm", "pool_size_k", "outcome_state", "created",
+           "pool_hit_probability", "calibration_state", "calibration_n")
+Q1_IDENTITY = ("run_id", "experiment")
+Q1_STEP = ("step", "pool_hit_probability")
+# s145a adds practice_pool_size_k: one whole number, the size of the SYNTHETIC practice pool outlined
+# on the landscape (synthetic practice stream only, never a production pool).
+Q1_LANDSCAPE = ("label", "label_note", "quantity", "domain", "values", "practice_pool_size_k")
+
+# s150a (attack s148x A5): the Q4 probability_history allow-list. Said, hit, pool size (the luck figure
+# is derived from it), an id and a time per draw; the calibration state and count are kept because the
+# calibration label must go everywhere the number goes (s144a). Nothing else is served.
+Q4_HISTORY = ("label", "label_note", "pool_size_k", "calibration_state", "calibration_n", "entries")
+Q4_ENTRY = ("draw_id", "time", "said", "hit")
+
+# s150a (attack s148x A4): every allowed field accepts only its type. A scalar field takes only its
+# scalar type (or null); a list or object in it, or a wrong scalar type, is withheld and named in
+# withheld_fields. 'list' and 'object' fields are the structure the allow-list itself walks into.
+FIELD_KIND = {
+    "label": "text", "label_note": "text", "pools": "list", "synthetic_practice_landscape": "object",
+    "pool_id": "text", "arm": "text", "pool_size_k": "int", "outcome_state": "text", "created": "text",
+    "pool_hit_probability": "number", "calibration_state": "text", "calibration_n": "int",
+    "identity": "object", "probability_steps": "list", "run_id": "text", "experiment": "text",
+    "step": "text", "quantity": "text", "domain": "text", "values": "list", "practice_pool_size_k": "int",
+    "entries": "list", "draw_id": "text", "time": "text", "said": "number", "hit": "bool",
+}
+
+
+def _kind_ok(kind, v):
+    if kind == "list":
+        return isinstance(v, list)
+    if kind == "object":
+        return isinstance(v, dict)
+    if v is None:
+        return True
+    if isinstance(v, bool):
+        return kind == "bool"
+    return {"text": isinstance(v, str), "int": isinstance(v, int),
+            "number": isinstance(v, (int, float))}.get(kind, False)
+
+
+def _non_finite_to_none(obj, where, found):
+    """s150a (attack s148x A1-A3): NaN, Infinity and -Infinity are not JSON. Each becomes null, so the
+    figure it fed reads 'not available'; the field name (never a value) is recorded in found."""
+    if isinstance(obj, float) and not math.isfinite(obj):
+        found.add(where)
+        return None
+    if isinstance(obj, dict):
+        return {k: _non_finite_to_none(v, "%s.%s" % (where, k) if where else str(k), found)
+                for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_non_finite_to_none(v, where + "[]", found) for v in obj]
+    return obj
+
+# s144a: 'chance this pool holds the next draw' (owner 2026-12-08 08:54, row B110). The label of
+# how tested the number is goes everywhere the number goes; anything short of a calibrated state
+# with a positive count of graded draws reads UNCALIBRATED.
+UNCALIBRATED = "UNCALIBRATED estimate"
+
+
+def _probability(v):
+    """A usable probability in [0, 1], or None. bool, NaN and out-of-range values are not usable."""
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or v != v or not 0.0 <= v <= 1.0:
+        return None
+    return float(v)
+
+
+def pct_text(p):
+    """0.02 -> '2.0%', 0.1 -> '10.0%', 0.125 -> '12.5%'; None -> 'not available' (never 0%).
+
+    One format on both sides of 10% (s150a, attack s148x A11): always one decimal place."""
+    if p is None:
+        return NOT_AVAILABLE
+    s = "%.1f" % (p * 100.0)
+    return s + "%"
+
+
+def utc_epoch(text):
+    """A 'created' time as UTC epoch seconds, or None if it is not ISO-8601 text with a time zone."""
+    if not isinstance(text, str):
+        return None
+    try:
+        dt = datetime.datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return None if dt.tzinfo is None else dt.timestamp()
+
+
+def luck_of(k):
+    """The luck figure k/1000 for a pool of k, or None if k is not a positive whole number."""
+    if isinstance(k, bool) or not isinstance(k, int) or not 0 < k <= 1000:
+        return None
+    return k / 1000.0
+
+
+def points_text(diff):
+    """Difference from luck in percentage points: +1.3 points, -0.2 points, 0.0 points."""
+    if diff is None:
+        return NOT_AVAILABLE
+    s = "%+.1f" % (diff * 100.0)
+    return ("0.0" if s in ("+0.0", "-0.0") else s) + " points"
+
+
+def calibration_label(state, n):
+    if state == "calibrated" and isinstance(n, int) and not isinstance(n, bool) and n > 0:
+        return "calibrated on %d graded draws" % n
+    return UNCALIBRATED
+
+
+def probability_view(p_raw, k, cal_label):
+    """The served figures for one estimate: percentage, luck figure, difference, calibration label."""
+    p, luck = _probability(p_raw), luck_of(k)
+    diff = round(p - luck, 6) if p is not None and luck is not None else None
+    return {
+        "pool_hit_probability_pct": pct_text(p),
+        "luck_probability": luck,
+        "luck_pct": pct_text(luck),
+        "difference_vs_luck": diff,
+        "difference_vs_luck_text": points_text(diff),
+        "calibration_label": cal_label,
+    }
+
+
+def _summarise_q1_probability(data):
+    pools = data.get("pools", [])
+    newest = newest_t = None
+    for pool in pools:
+        k = pool.get("pool_size_k")
+        cal = calibration_label(pool.get("calibration_state"), pool.get("calibration_n"))
+        pool.update(probability_view(pool.get("pool_hit_probability"), k, cal))
+        for s in pool.get("probability_steps", []):
+            s.update(probability_view(s.get("pool_hit_probability"), k, cal))
+        # s150a (attack s148x A7): newest by parsed UTC time, never by comparing text. A 'created' that
+        # does not parse (or has no time zone, or is missing) is never newest.
+        t = utc_epoch(pool.get("created"))
+        if t is not None and (newest_t is None or t >= newest_t):
+            newest, newest_t = pool, t
+    data["newest_pool"] = None if newest is None else dict(
+        {k: newest.get(k) for k in ("pool_id", "pool_size_k", "created", "pool_hit_probability_pct",
+                                    "luck_pct", "difference_vs_luck_text", "calibration_label")},
+        created_utc=_iso(newest_t))
+    return data
+
+
+# s145a: colour legend for the 000-999 landscape (owner 2026-12-08 09:10, row B110). The ticks run
+# from the lowest to the highest value in the file, so the colour bar always matches the cells.
+LEGEND_TICKS = 5
+LANDSCAPE_COLUMNS = 50
+LANDSCAPE_CELL_TEXT = ("One cell is one number from 000 to 999. A brighter cell means more "
+                       "normalized support for that number in this synthetic practice landscape.")
+LANDSCAPE_UNIT_TEXT = "normalized support (NOT a probability; calibration not established)"
+
+
+def _summarise_q1_landscape(data):
+    L = data.get("synthetic_practice_landscape")
+    if not isinstance(L, dict):
+        return data
+    # s150a: a null cell (a non-finite number in the file) is that cell's 'not available' only; the
+    # check below runs on the other cells, and a landscape with no finite cell is unreadable.
+    raw = L.get("values")
+    vals = [v for v in raw if v is not None] if isinstance(raw, list) else raw
+    if (not isinstance(vals, list) or not vals or
+            any(isinstance(v, bool) or not isinstance(v, (int, float)) or v != v for v in vals)):
+        raise Unreadable("synthetic_practice_landscape.values is not a list of numbers")
+    vals = raw
+    good = [i for i, v in enumerate(vals) if v is not None]
+    # Colour follows rank (the values are heavy-tailed; a straight min-max scale leaves almost every
+    # cell dark). Tick i is the value at fraction i/(LEGEND_TICKS-1) of the sorted values, so the
+    # first tick is the lowest value and the last the highest.
+    srt = sorted(vals[i] for i in good)
+    lo, hi = srt[0], srt[-1]
+    ticks = [srt[round(i * (len(srt) - 1) / (LEGEND_TICKS - 1))] for i in range(LEGEND_TICKS)]
+    rows = (len(vals) + LANDSCAPE_COLUMNS - 1) // LANDSCAPE_COLUMNS
+    L["legend"] = {
+        "min": lo, "max": hi, "ticks": ticks,
+        "unit": LANDSCAPE_UNIT_TEXT,
+        "scale": ("Colour follows rank: the darkest cell has the lowest value, the brightest the highest; "
+                  "the ticks are the values at the lowest, a quarter of the way, the middle, three "
+                  "quarters and the highest."),
+        "cell": LANDSCAPE_CELL_TEXT,
+        "columns": LANDSCAPE_COLUMNS, "rows": rows,
+        "layout": ("Numbers run left to right, then top to bottom: each row holds %d numbers, the "
+                   "label at the left of a row is its first number, the label above a column is "
+                   "added to it. Point at or tap a cell to read its number and value."
+                   % LANDSCAPE_COLUMNS),
+        "not_available_cells": len(vals) - len(good),
+        "not_available_text": ("%d cell(s) not available (no finite value in the file), drawn blank."
+                               % (len(vals) - len(good)) if len(good) < len(vals) else None),
+    }
+    # s150a (attack s148x A12-ties): say how ties are ordered; never call an all-tied pool 'highest'.
+    distinct = len(set(srt))
+    all_tied = distinct == 1 and len(srt) > 1
+    if all_tied:
+        L["legend"]["ties"] = ("Every value is tied (%s): every cell has the same colour, and ties are "
+                               "ordered by number (lowest number first)." % (lo,))
+    elif distinct < len(srt):
+        L["legend"]["ties"] = ("Some values tie: tied cells share one colour, and ties are ordered by "
+                               "number (lowest number first).")
+    else:
+        L["legend"]["ties"] = None
+    k = L.get("practice_pool_size_k")
+    if isinstance(k, int) and not isinstance(k, bool) and 0 < k <= len(good):
+        order = sorted(good, key=lambda i: (-vals[i], i))
+        L["practice_pool_members"] = sorted(order[:k])
+        if all_tied:
+            L["legend"]["pool_marker"] = ("Outlined cell: one of the %d numbers in the SYNTHETIC practice "
+                                          "pool. All values are tied, so these are simply the first %d "
+                                          "numbers in number order." % (k, k))
+        else:
+            L["legend"]["pool_marker"] = ("Outlined cell: one of the %d numbers in the SYNTHETIC practice "
+                                          "pool (the %d highest-support numbers here%s)."
+                                          % (k, k, "; ties ordered by number" if distinct < len(srt) else ""))
+    else:
+        L["practice_pool_members"] = []
+        L["legend"]["pool_marker"] = "Outlined cell: practice pool not available, no cell outlined."
+    return data
+
+
+def _summarise_q4_probability(h):
+    """History line: what the percentage said each time vs whether the pool hit, with the luck line."""
+    k = h.get("pool_size_k")
+    cal = calibration_label(h.get("calibration_state"), h.get("calibration_n"))
+    h["calibration_label"] = cal
+    h["luck_probability"], h["luck_pct"] = luck_of(k), pct_text(luck_of(k))
+    graded = hits = 0
+    said = []
+    for e in h.get("entries", []):
+        e.update(probability_view(e.get("said"), k, cal))
+        # s150a (attack s148x A6): the chart draws only what the server marks valid (0-1).
+        e["said_valid"] = _probability(e.get("said")) is not None
+        e["outcome"] = {True: "hit", False: "miss"}.get(e.get("hit"), "not graded")
+        if e["outcome"] != "not graded":
+            graded += 1
+            hits += e["outcome"] == "hit"
+            if _probability(e.get("said")) is not None:
+                said.append(_probability(e.get("said")))
+    h["graded_draws"], h["hits"] = graded, hits
+    h["observed_hit_rate_pct"] = pct_text(hits / graded) if graded else NOT_AVAILABLE
+    h["mean_said_pct"] = pct_text(sum(said) / len(said)) if said else NOT_AVAILABLE
+    return h
+
+
+def _picker(withheld):
+    def pick(obj, keys, where):
+        if not isinstance(obj, dict):
+            raise Unreadable("%s is not an object" % where)
+        withheld.update("%s.%s" % (where, k) for k in obj
+                        if k not in keys or not _kind_ok(FIELD_KIND[k], obj[k]))
+        return {k: obj[k] for k in keys if k in obj and _kind_ok(FIELD_KIND[k], obj[k])}
+    return pick
+
+
+def _allow_q4_history(data):
+    """s150a (attack s148x A5): probability_history through its own allow-list."""
+    withheld = set()
+    h = data.get("probability_history")
+    if h is None:
+        return data, []
+    if not isinstance(h, dict):
+        data.pop("probability_history")
+        return data, ["file.probability_history"]
+    pick = _picker(withheld)
+    out = pick(h, Q4_HISTORY, "probability_history")
+    entries = []
+    for e in out.get("entries", []):
+        if isinstance(e, dict):
+            entries.append(pick(e, Q4_ENTRY, "probability_history.entries[]"))
+        else:
+            withheld.add("probability_history.entries[]")
+    out["entries"] = entries
+    data["probability_history"] = out
+    return data, sorted(withheld)
+
+
+def _allow_q1(data):
+    withheld = set()
+
+    pick = _picker(withheld)
+    out = pick(data, Q1_TOP, "file")
+    pools = []
+    for p in out.get("pools", []):
+        if not isinstance(p, dict):
+            withheld.add("pools[]")
+            continue
+        q = pick(p, Q1_POOL + ("identity", "probability_steps"), "pools[]")
+        if "identity" in q:
+            q["identity"] = pick(q["identity"], Q1_IDENTITY, "pools[].identity")
+        if "probability_steps" in q:
+            if any(not isinstance(s, dict) for s in q["probability_steps"]):
+                withheld.add("pools[].probability_steps[]")
+            q["probability_steps"] = [pick(s, Q1_STEP, "pools[].probability_steps[]")
+                                      for s in q["probability_steps"] if isinstance(s, dict)]
+        pools.append(q)
+    out["pools"] = pools
+    if "synthetic_practice_landscape" in out:
+        out["synthetic_practice_landscape"] = pick(out["synthetic_practice_landscape"], Q1_LANDSCAPE,
+                                                   "synthetic_practice_landscape")
+    return out, sorted(withheld)
+
+
+def _labelled(parsed, kind):
+    """The SYNTHETIC check reads one exact field: label == "SYNTHETIC" (every row for jsonl)."""
+    rows = [parsed] if kind == "json" else parsed
+    return bool(rows) and all(isinstance(r, dict) and r.get("label") == SYNTHETIC for r in rows)
+
+
+def build_panel(panel_id):
+    spec = PANELS[panel_id]
+    name = spec["file"]
+    now = CLOCK()
+    env = {
+        "panel": panel_id, "title": spec["title"], "synthetic_label": SYNTHETIC_LABEL,
+        "source_file": "observation_console/fixtures/" + name,
+        "sha256": NOT_AVAILABLE, "sha256_at_copy": NOT_AVAILABLE, "copy_time": NOT_AVAILABLE,
+        "file_mtime": NOT_AVAILABLE, "states": [], "data": None, "error": None,
+    }
+
+    def unreadable(reason):
+        env["states"].append(UNREADABLE)
+        env["error"] = reason
+        env["data"] = None
+        return env
+    try:
+        data, mtime = _read_bytes(FIXTURES_DIR, name)
+    except Unreadable as exc:
+        return unreadable("fixture unreadable: %s" % exc)
+    if data is None:
+        env["states"] = [NOT_AVAILABLE]
+        return env
+    env["sha256"] = hashlib.sha256(data).hexdigest()
+    env["file_mtime"] = _iso(mtime)
+    # Copy record: without one the data has no provenance and is not shown (attack F-6).
+    try:
+        entry = _manifest().get(name)
+    except Unreadable as exc:
+        return unreadable("copy manifest unreadable: %s" % exc)
+    if entry is None:
+        env["states"] = [NO_COPY_RECORD]
+        return env
+    if not isinstance(entry, dict) or not isinstance(entry.get("sha256_at_copy"), str):
+        return unreadable("copy record malformed: no sha256_at_copy")
+    env["sha256_at_copy"] = entry["sha256_at_copy"]
+    env["copy_time"] = entry.get("copy_time", NOT_AVAILABLE)
+    try:
+        copy_epoch = _parse_iso(entry.get("copy_time"))
+    except Unreadable as exc:
+        return unreadable("copy record malformed: %s" % exc)
+    if copy_epoch > now + CLOCK_SKEW_S:
+        return unreadable("copy record malformed: copy_time is in the future")
+    if entry["sha256_at_copy"] != env["sha256"]:
+        env["states"].append(CHANGED)
+    try:
+        text = data.decode("utf-8")
+        if spec["kind"] == "json":
+            parsed = json.loads(text)
+        else:
+            parsed = [json.loads(line) for line in text.splitlines() if line.strip()]
+    except (ValueError, UnicodeDecodeError) as exc:
+        return unreadable("%s: %s" % (type(exc).__name__, exc))
+    found = set()
+    parsed = _non_finite_to_none(parsed, "", found)
+    env["not_available_fields"] = sorted(found)
+    if not _labelled(parsed, spec["kind"]):
+        env["states"].append(UNLABELLED)
+        return env
+    copy_age = round(now - copy_epoch, 1)
+    env["copy_age_now_s"] = copy_age
+    stale_after = spec.get("stale_after_s", COPY_STALE_AFTER_S)
+    if copy_age > stale_after:
+        env["states"].append("%s (copy is %d s old)" % (STALE, copy_age))
+    try:
+        if panel_id == "fleet_strip":
+            parsed = _summarise_fleet(parsed, copy_epoch, now, stale_after)
+            n_bad = sum(1 for h in parsed["hosts"] if h["state"].startswith(UNREADABLE))
+            if n_bad:
+                env["states"].append("%s (%d of %d hosts: sample time after copy time)"
+                                     % (UNREADABLE, n_bad, len(parsed["hosts"])))
+            n_stale = sum(1 for h in parsed["hosts"] if h["state"] == STALE)
+            if n_stale:
+                env["states"].append("%s (%d of %d hosts)" % (STALE, n_stale, len(parsed["hosts"])))
+        elif panel_id == "q4_learning_curves":
+            parsed, env["withheld_fields"] = _allow_q4_history(parsed)
+            parsed = _summarise_q4(parsed)
+        elif panel_id == "q1_candidate_landscape":
+            parsed, env["withheld_fields"] = _allow_q1(parsed)
+            parsed = _summarise_q1_probability(parsed)
+            parsed = _summarise_q1_landscape(parsed)
+    except Unreadable as exc:
+        return unreadable("content malformed: %s" % exc)
+    except (KeyError, TypeError, AttributeError, ValueError, ZeroDivisionError) as exc:
+        return unreadable("content malformed: %s: %s" % (type(exc).__name__, exc))
+    if isinstance(parsed, dict) and parsed.get("development"):
+        env["states"].append(DEVELOPMENT)
+    if not env["states"]:
+        env["states"] = [OK]
+    env["data"] = parsed
+    return env
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "TFMObservationConsoleO1"
+
+    def log_message(self, fmt, *args):  # keep the terminal quiet
+        pass
+
+    def _send(self, code, body, ctype):
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Security-Policy",
+                         "default-src 'self'; connect-src 'self'; img-src 'self' data:")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _json(self, code, obj):
+        # Strict JSON only (s150a, attack s148x A1): a non-finite number that reached here is null.
+        self._send(code, json.dumps(_non_finite_to_none(obj, "", set()), indent=1,
+                                    allow_nan=False).encode("utf-8"), "application/json")
+
+    def do_GET(self):
+        path = self.path.split("?", 1)[0]
+        if path in STATIC_FILES:
+            fname, ctype = STATIC_FILES[path]
+            try:
+                data, _ = _read_bytes(STATIC_DIR, fname)
+            except Unreadable:
+                data = None
+            if data is None:
+                return self._send(404, b"not available", "text/plain")
+            return self._send(200, data, ctype)
+        if path == "/api/panels":
+            return self._json(200, {"synthetic_label": SYNTHETIC_LABEL,
+                                    "panels": [{"panel": k, "title": v["title"]} for k, v in PANELS.items()]})
+        if path.startswith("/api/panel/"):
+            pid = path[len("/api/panel/"):]
+            if pid not in PANELS:
+                return self._json(404, {"error": "unknown panel", "states": [NOT_AVAILABLE]})
+            try:
+                env = build_panel(pid)
+            except Exception as exc:  # last guard: one bad panel never drops the connection
+                env = {"panel": pid, "title": PANELS[pid]["title"], "synthetic_label": SYNTHETIC_LABEL,
+                       "states": [UNREADABLE], "data": None,
+                       "error": "internal error: %s: %s" % (type(exc).__name__, exc)}
+            return self._json(200, env)
+        return self._send(404, b"not available", "text/plain")
+
+
+def make_server(port):
+    return ThreadingHTTPServer((BIND_HOST, port), Handler)
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description="TFM Observation Console O1 (offline, SYNTHETIC fixtures)")
+    ap.add_argument("--port", type=int, default=7690)
+    args = ap.parse_args(argv)
+    srv = make_server(args.port)
+    host, port = srv.server_address[:2]
+    print("Observation Console O1 (SYNTHETIC fixtures) on http://%s:%d/" % (host, port), flush=True)
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        srv.server_close()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
