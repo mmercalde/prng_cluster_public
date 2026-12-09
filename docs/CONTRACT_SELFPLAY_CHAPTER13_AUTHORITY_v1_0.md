@@ -19,8 +19,13 @@
 >    Chapter 13 still grades every live draw afterwards and still detects the regime change.
 >    Prior record: S176/S179 hold the KPI triggers audit-only "until a walk-forward baseline
 >    exists" (`docs/CHAPTER_13_AUDIT.md:90`, `:192`).
-> 2. **Selfplay is meant to run continuously**, not only when triggered. The trigger table
->    stays valid as the list of events that can also start or redirect it.
+> 2. **Selfplay runs when TFM is idle**, waiting for new draws or for WATCHER, and may then use
+>    any or all resources. It is scheduled around the fixed draw times (1:00 p.m. and 6:30 p.m.
+>    California time) and gives the resources back ahead of each draw. Owner, 2026-12-09: "it runs
+>    when tfm is idle or waiting for new draws- since TFM would be idel it could use any or all the
+>    resources." (owner 2026-12-09, `logs/e2e_session/OWNER_RULING_selfplay_idle_any_resources_20261209.txt`; draw times `OWNER_RULING_selfplay_drawtimes_20261209.txt`; current reference `docs/TFM_SELFPLAY_CURRENT_OPERATING_DESIGN_v1_0.md`). The trigger table stays valid as the list of events that can also start
+>    or redirect it. [v1.3, 2026-12-09; v1.2 read: "Selfplay is meant to run continuously, not only
+>    when triggered."]
 > 3. **Selfplay may be rewarded by hits on historical draws it is allowed to use.** The proxy
 >    reward table stays as additional signals. Invariant 2 is unchanged: selfplay never sees
 >    live outcomes, and never the back draws reserved for the gate.
@@ -292,6 +297,7 @@ Code reviews MUST verify:
 | 1.0 | 2026-01-29 | Initial contract ratified |
 | 1.1 | 2026-01-29 | Team Beta improvements: Tightened Invariant 5, added Invariant 6 (Safe Fallback) |
 | 1.2 | 2026-11-24 | Owner amendment (notice at top): walk-forward on back draws is the promotion gate; selfplay runs continuously; reward by hits on permitted historical draws. Body unchanged |
+| 1.3 | 2026-12-09 | Owner, amendment item 2 reworded: selfplay runs when TFM is idle (waiting for new draws or for WATCHER), may then use any or all resources, and is scheduled around the draw times (1:00 p.m. and 6:30 p.m. California time). `OWNER_RULING_selfplay_idle_any_resources_20261209.txt`, `OWNER_RULING_selfplay_drawtimes_20261209.txt`. Body unchanged |
 
 ---
 

@@ -40,7 +40,7 @@ flowchart TD
     C13 -. Planned optional TRSE refresh .-> S0
     S5 -. Training diagnostics / why-report .-> C14[Chapter 14 - Why-Report<br/>Understand model and heuristic behavior]
     subgraph Discovery[Separate historical discovery path]
-        H[Permitted historical draws] --> SP[Continuous Selfplay<br/>Explore and report candidates]
+        H[Permitted historical draws] --> SP[Selfplay in TFM idle time<br/>Explore and report candidates]
         SP --> WF[Walk-forward gate<br/>Reserved historical draws vs active settings]
         R[Reserved back draws] --> WF
     end
@@ -73,7 +73,7 @@ Draw history
              [optional Step 0 refresh is planned]
 
 Separate discovery path:
-  permitted historical draws -> continuous Selfplay -> candidate report
+  permitted historical draws -> Selfplay (TFM idle time) -> candidate report
   reserved historical draws  -> walk-forward gate <- candidate report
   passing candidate -> authorized decision / human approval -> WATCHER
 
@@ -93,7 +93,7 @@ WATCHER orchestrates all authorized pipeline actions.
 | Step 6  Prediction Generator | What do survivors collectively predict? | Rank and combine survivor votes into prediction pools. |
 | Chapter 13  Live Feedback | Are predictions working? Is performance deteriorating? | Grade each new draw, monitor results, identify adaptation needs and govern decisions. |
 | Chapter 14  Why-Report | Why is a model learning or not learning? | Diagnose training, model and heuristic behavior. Poor model health calls for a why-report, not automatic removal of the family. |
-| Selfplay | What alternative settings or windows of opportunity can be discovered? | Continuously replay permitted history, explore and report candidates; do not change main code or active settings. |
+| Selfplay | What alternative settings or windows of opportunity can be discovered? | In TFM idle time (around the draw times), replay permitted history, explore and report candidates; do not change main code or active settings. |
 | Walk-forward gate | Does a candidate improve on current settings? | Evaluate on historical draws reserved from Selfplay, without future information reaching the sieve or training. |
 | WATCHER | When and how should authorized work execute? | Orchestrate components and apply authorized settings within existing policy and owner authority. |
 
@@ -105,7 +105,7 @@ Step numbering follows the executable map in `PIPELINE_BEHAVIOUR_MODEL.md` 1.3. 
 |---|---|
 | Routine learning | New draws feed the authorized Steps 3, 5 and 6 path. Chapter 13 grades outcomes; Chapter 14 diagnoses learning behavior. |
 | Regime adaptation | When what was working deteriorates, the intended response is a renewed window search and heuristic extraction (Steps 13), followed by downstream learning and prediction, not endless training on the old window. An optional Step 0 recomputation is planned under Item 6. |
-| Continuous discovery | Selfplay reports discoveries from permitted historical data; the existing walk-forward gate evaluates candidates on reserved back draws against active settings; WATCHER applies authorized changes. |
+| Ongoing discovery (TFM idle time) | Selfplay reports discoveries from permitted historical data; the existing walk-forward gate evaluates candidates on reserved back draws against active settings; WATCHER applies authorized changes. |
 
 Selfplay is a discovery front-end to TFM's learning loop, not a second replacement learning system. Selfplay may use hits on its permitted historical draws as rewards, but it must not consume live outcomes or gate-reserved draws. Chapter 13 retains live grading. Human approval is required for changes under the current owner intent.
 

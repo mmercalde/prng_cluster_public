@@ -1,4 +1,4 @@
-# TFM Selfplay: current operating design, v1.0
+# TFM Selfplay: current operating design, v1.1
 
 **Status:** draft for the owner's review and landing (written 2026-12-09 by Team Alpha, on Beta's consolidation request of 2026-12-09).
 **Authority:** documentation and reconciliation only. It changes no ruling, no build order and no code. Where it states the owner's intent it quotes his words and names the file. Where a record and his words disagree, his words govern (CLAUDE.md, "The yardstick" and "The learning loop").
@@ -19,7 +19,7 @@ Once the owner accepts and lands it, this file is the first place any agent read
 - Presence on main of each component file in section 15 (`test -e`).
 - Owner files: `OWNER_RULING_s90_landing_20261204.txt`, `OWNER_RECORD_selfplay_evening_20261203.txt`, `OWNER_RULING_b44_selfplay_questions_20261207.txt`, `OWNER_RULING_owner_questions_batch1_20261207.txt`, `…batch2_20261207.txt`, `OWNER_RULING_lead_recommends_20261207.txt`, `OWNER_RULING_open_questions_20261209.txt`, `OWNER_RULING_selfplay_separate_20261209.txt`, `OWNER_RULING_selfplay_contract_not_binding_20261123.txt`, `OWNER_GO_vote_and_selfplay_20261123.txt`, `OWNER_GO_cheap_screen_20261123.txt`, `OWNER_DIRECTION_selfplay_nn_20261123.txt`.
 
-**Labels.** Every design item here is ALREADY RECORDED; the source is named beside it. The 2026-12-09 owner clarification (section 2.1) is NEW to the repository. The idle-time schedule CHANGES A RULING: item 2 of the 2026-11-24 amendment says "continuously" (contract :22); the owner has spoken on this (2026-12-04 17:14, 17:16; 2026-12-09), and the wording edit of the governing files is his (section 17, D2). No item here is new design.
+**Labels.** Every design item here is ALREADY RECORDED; the source is named beside it. The 2026-12-09 owner clarification (section 2.1) is NEW to the repository. The idle-time schedule CHANGES A RULING: item 2 of the 2026-11-24 amendment says "continuously" (contract :22); the owner has spoken on this (2026-12-04 17:14, 17:16; 2026-12-09), and the wording edit of the governing files is decided (section 17, D2; contract v1.3). No item here is new design.
 
 **Not searched:** the private repository, SER8 archives, the rig hosts, live ledgers and Optuna databases, agent worktrees other than s103i, claude.ai project documents other than this request.
 
@@ -45,15 +45,16 @@ Failure is information: "if every family fails self play should restart- thats t
 | 2026-12-04 17:14 | "when tfm runs it processes step 0-6 then makes its predictions pool- then topadn aits for new draws(if watcher doent call for a regime chenge etc-) thats the time for self play to run-when TFM has done its work and is idle waiting for new draws or directin from watcher" | `OWNER_RULING_s90_landing_20261204.txt` |
 | 2026-12-04 17:16 | "the operting contract is tenative- we are in development" | same file |
 | 2026-12-07 19:33 | item 14 (B104), lead's line agreed: "selfplay runs continuously and only reports; no release bound (everything goes through the gate)" | `OWNER_RULING_owner_questions_batch1_20261207.txt` |
-| 2026-12-09 | "it runs when tfm is idle or waiting for new draws- since TFM would be idel it could use any or all the resources." | Beta's consolidation request of 2026-12-09, section 3 (owner to Beta; to be filed verbatim under `logs/e2e_session/`) |
+| 2026-12-09 | "it runs when tfm is idle or waiting for new draws- since TFM would be idel it could use any or all the resources." | `OWNER_RULING_selfplay_idle_any_resources_20261209.txt` (owner confirmed the quote) |
+| 2026-12-09 | "draws arrive at set times 1:00 and 600. Just plan around this(verify times). Agreed with the rest." | `OWNER_RULING_selfplay_drawtimes_20261209.txt` (times verified: Daily 3 midday 1:00 p.m., evening 6:30 p.m. California time, every day; sources in the file) |
 
 **Reading that governs now (latest words):** selfplay computes when TFM has finished its operational work and is idle, waiting for new draws or for WATCHER. In those periods it may use any or all resources. "Continuous" means research that carries on across idle periods, not computation running alongside TFM. No GPU or rig is permanently assigned to selfplay.
 
-The 2026-12-07 "no release bound" line predates the 12-09 words; how it applies to the hand-back of resources is owner decision D1 (section 17).
+The 2026-12-07 "no release bound" line is about promotion (everything goes through the gate), not about resources; the resource side is settled by the draw-time schedule (section 2.2, D1).
 
 ### 2.2 Resource hand-back
 
-Not decided. When TFM needs the resources again, how an active selfplay experiment gives them up (cancel, checkpoint, drain to the end of a trial, or preempt) is open. This document selects none. The recorded facts and the draft options are in section 5.3; the decision is D1.
+Decided (D1, owner 2026-12-09, `OWNER_RULING_selfplay_drawtimes_20261209.txt`): plan around the fixed draw times. Selfplay stops taking new work at a cutoff ahead of each draw (1:00 p.m. and 6:30 p.m. California time) and hands the resources back at a trial boundary, so TFM normally never waits. From the draw until TFM's cycle is done (Steps 0-6, pools, grading, WATCHER) the resources are TFM's. Off-schedule foreground work (a WATCHER regime action, an operator run) takes the resources at the next trial boundary. The cutoff length is set from the measured worst-case trial time (section 5.3), not guessed. Until the claim and the measurement exist, shared-resource selfplay is started by hand.
 
 ### 2.3 Separation
 
@@ -97,7 +98,7 @@ Shared: read-only code and explicitly authorised, identity-bound research inputs
 
 Why one engine (owner 2026-12-04 16:36, 16:55, 17:07): "we have already solved the speed fix- remember range miner?"; "that definitly is the way to go as the sytem is already designed"; the screen as built is "basicaly a baby version of range- miner".
 
-**The speed fix inside the engine (P2, row B37 / U-34).** Today every trial end sends `MinerShutdownMessage` and the worker exits (`miner/range_miner_coordinator.py:10706-10710`, `range_miner_worker.py:2884-2891`), so each trial restarts the fleet. Decided: option (b), persistent workers owned by the backend (owner 2026-12-07 19:33 item 12), after the Part B section 7 PWC investigation (Beta Q2). The 12-05 plan section B holds the design draft: a `trial_complete` frame separate from `shutdown`, an `allocation_id` bound at registration, token reaping, gates A6-TC1/2 and A9-A14; it needs the owner's acceptance that gate A6 gains a third, non-terminal outcome (D3).
+**The speed fix inside the engine (P2, row B37 / U-34).** Today every trial end sends `MinerShutdownMessage` and the worker exits (`miner/range_miner_coordinator.py:10706-10710`, `range_miner_worker.py:2884-2891`), so each trial restarts the fleet. Decided: option (b), persistent workers owned by the backend (owner 2026-12-07 19:33 item 12), after the Part B section 7 PWC investigation (Beta Q2). The 12-05 plan section B holds the design draft: a `trial_complete` frame separate from `shutdown`, an `allocation_id` bound at registration, token reaping, gates A6-TC1/2 and A9-A14; the owner accepted on 2026-12-09 that gate A6 gains a third, non-terminal outcome (D3).
 
 ## 5. Hardware use and scheduling
 
@@ -110,13 +111,15 @@ Why one engine (owner 2026-12-04 16:36, 16:55, 17:07): "we have already solved t
 ### 5.2 Schedule
 Selfplay is admitted when TFM is idle (section 2.1) and may use any or all of the above. Beta's definition of idle (Q3): the foreground cycle is reconciled, its grading, pool publication and cleanup are done, and there is no unconsumed draw, queued or active WATCHER or operator run, regime action, actionable approval or pending recovery.
 
+Daily pattern (D1): two draws a day, 1:00 p.m. and 6:30 p.m. California time. Idle windows are roughly from the end of the midday cycle to the evening cutoff, and from the end of the evening cycle to the next midday cutoff (overnight is the long window). Selfplay plans its trials to end before the next cutoff.
+
 ### 5.3 Hand-back: facts on record (no choice made)
 - Beta Q3, OBJECTION LIVE: a draw arriving just after a selfplay trial starts would leave TFM's cycle waiting for that trial and its cleanup. Beta asks for one real exclusive claim on the shared resources (port, devices, RAM disk), a measured maximum time from pending foreground work to release, and resume records.
 - 12-05 plan section C, measured from screen trial 1's logs (no GPU run): wall time per launch 23 / 33 / 178 s (min / median / max, Bayesian arm); longest stripe in a launch up to 22.6 s; teardown 0.001 s; coordinator summary line to process end up to 10.6 s.
 - 12-05 plan section C, missing today: no external cancel (no `import signal` in the coordinator or Step 1 files); abort cleanup up to 600 s; no claim on port 5700, the GPU or `/dev/shm` (only `EADDRINUSE`); WATCHER's claim is per workspace and not passed to children (`agents/watcher_loop.py:412-445`); no idle or pending record published; Optuna RUNNING trials never failed after a crash; selfplay has no resume.
 - 12-05 plan section C, the question it put to the owner: "When a new draw arrives while selfplay is using a GPU, the rigs or the RAM disk that TFM also needs, may TFM wait at all? If yes, up to how many seconds?" A draft answer to Beta exists, unsent: `docs/exchange/to_beta/X-SELFPLAY-ENGINE_R2_ALPHA_ANSWER_Q3_draft.md` (in the s103i worktree only).
 
-This is owner decision D1.
+D1 is decided (section 2.2). These facts set the cutoff length and remain the build list for the claim, cancel and resume.
 
 ## 6. Database and artifact isolation
 
@@ -128,7 +131,7 @@ Required by the owner (section 2.3). Each item below has a TFM copy and a separa
 | Search history (`step1_trial_history`) | TFM run | selfplay run | OUTSTANDING for the runner |
 | RANGE-MINER ledger (SQLite, sole writer per coordinator) | e.g. `~/miner_staging/miner_ledger.db` | its own ledger path | OUTSTANDING; the fact file says the one-active check is not protection against a second coordinator on the same ledger (`TFM_PROJECT_FACTS_SKILL.md:1663-1664`), so the paths must differ |
 | Staging folder (`--staging-dir`) and RAM disk | TFM | selfplay | `--staging-dir` exists (`window_optimizer.py:2015`); the shared `/dev/shm` race is recorded (B-2); claim OUTSTANDING (section 5.3) |
-| Miner port | default 5700 | its own or claimed | OUTSTANDING (D1 and section 5.3) |
+| Miner port | default 5700 | its own or claimed | OUTSTANDING (the claim, section 5.3) |
 | Configuration state | `optimal_window_config.json` and step configs in the TFM tree | selfplay's own configs and proposals | OUTSTANDING for the runner |
 | Survivors and scoring artifacts | TFM run tree | selfplay run tree | screen trial 1: own run folders |
 | Models and checkpoints | `models/reinforcement/` | selfplay's own model folder; never the live model | OUTSTANDING; the Chapter 14 proposal warns that a new output folder alone does not stop fixed relative paths, RAM disks, GPU caches or journals from being shared |
@@ -157,7 +160,7 @@ flowchart TD
     L --> M[Report eligible findings]
     M --> N{TFM needs resources?}
     N -->|No| D
-    N -->|Yes| O[Hand-back: mechanism not decided, D1]
+    N -->|Yes| O[Hand-back at a trial boundary, before the draw cutoff, D1]
     O --> A
     M -.-> P[Item 7 walk-forward gate on back draws]
     P --> Q[WATCHER applies what passes]
@@ -299,7 +302,7 @@ This is an older executable default, not the approved design. Differences: three
 | U-34 persistent workers | approved (option b), not built | B37; 12-05 plan section B |
 | Separate RANGE-MINER caller (the selfplay runner) | approved (P1), not built | B41 |
 | Idle admission (WATCHER idle record, resource claim) | direction set, not built | section 5; 12-05 plan section C |
-| Hand-back | owner decision | D1 |
+| Hand-back | decided: schedule around the draw times (D1); claim and cutoff not built | section 2.2 |
 | Play record and resume | planned | 12-05 plan section C |
 | Persistent experimental memory | planned | section 8 |
 | Gate intake of selfplay findings, application | planned | item 7 row |
@@ -310,21 +313,23 @@ This is an older executable default, not the approved design. Differences: three
 The established order stands: runs 1-3 of Steps 0-6 (done 2026-12-08), the rig code sync and after-run rows, then selfplay (`OWNER_RULING_s90_landing_20261204.txt` 07:01-07:03). Inside selfplay, the 12-05 plan's order, updated for what has since landed:
 
 1. ~~S149 fix (B39)~~ landed `75b4e8c`. Master-list fix: record screen trial 1 as done on B38 and keep the larger-seed-range follow-up as the open part.
-2. Owner settles the operating-contract wording (D2). The 12-09 clarification gives the substance.
-3. Owner answers D1; then send the Q3 answer to Beta.
-4. The Part B section 7 brief, then the U-34 (b) design note to Beta, in one exchange with the cancel and reaping bounds (they share the allocation token). Then build on CPU loopback, attack, Beta before commit, rig sync, a two-trial run on one VM101 card, then the fleet measurement. Needs D3.
+2. ~~Operating-contract wording (D2)~~ decided 2026-12-09; contract v1.3, CLAUDE.md, AGENTS.md and the overview reworded.
+3. ~~D1~~ decided 2026-12-09 (schedule around the draw times). Rework the Q3 answer to Beta as that schedule, then send it.
+4. The Part B section 7 brief, then the U-34 (b) design note to Beta, in one exchange with the cancel and reaping bounds (they share the allocation token). Then build on CPU loopback, attack, Beta before commit, rig sync, a two-trial run on one VM101 card, then the fleet measurement. D3 decided.
 5. LL-12/LL-14 as a report-only tool on CPU, with the boundary refusal and mandatory `seal_from`; can run beside step 4.
 6. Land the four-families build (B44) with the runner.
 7. The selfplay runner: its own run trees, studies, ledger, staging, models and pools (section 6); the play record and resume.
-8. Unattended selfplay on shared resources only after steps 3-4 are proven and D1 is settled.
+8. Unattended selfplay on shared resources only after steps 3-4 are proven and the draw-time cutoff is measured.
 
-## 17. Owner decisions not yet made
+## 17. Owner decisions
 
-| Id | Decision | Recorded options |
-|---|---|---|
-| D1 | Hand-back: when TFM needs the resources, may it wait for selfplay at all, and for how long? How does an active play give them up? Also how the 2026-12-07 "no release bound" line applies after the 12-09 words | 12-05 plan section C: "zero" means unattended selfplay only on hardware the cycle never uses; otherwise start at 60 s for Step 1 on the 3080 Ti, measured, then accepted; Steps 2-5 get no bound until they stop cleanly; until decided, shared-resource selfplay is started by hand |
-| D2 | Operating-contract wording for item 2 of the 2026-11-24 amendment, in the contract :22, :294, CLAUDE.md:58, AGENTS.md:50 and the overview :43, :76, :96, :108 | 12-05 plan section E options (A), (B), (C); the 12-09 words to be reflected |
-| D3 | U-34 (b): accept that gate A6 gains a third, non-terminal outcome (`trial_complete`), and whether PHASE7_PREREQUISITES' "long-lived" covers the worker process | 12-05 plan section B |
+All three decided 2026-12-09 (`OWNER_RULING_selfplay_drawtimes_20261209.txt`; step 1/4 items agreed). The rows keep the question and the options for the record.
+
+| Id | Decision | Recorded options | Status |
+|---|---|---|---|
+| D1 | Hand-back: when TFM needs the resources, may it wait for selfplay at all, and for how long? How does an active play give them up? Also how the 2026-12-07 "no release bound" line applies after the 12-09 words | 12-05 plan section C: "zero" means unattended selfplay only on hardware the cycle never uses; otherwise start at 60 s for Step 1 on the 3080 Ti, measured, then accepted; Steps 2-5 get no bound until they stop cleanly; until decided, shared-resource selfplay is started by hand | DECIDED: schedule around the draw times (section 2.2) |
+| D2 | Operating-contract wording for item 2 of the 2026-11-24 amendment, in the contract :22, :294, CLAUDE.md:58, AGENTS.md:50 and the overview :43, :76, :96, :108 | 12-05 plan section E options (A), (B), (C); the 12-09 words to be reflected | DECIDED: the 12-09 words; contract v1.3 |
+| D3 | U-34 (b): accept that gate A6 gains a third, non-terminal outcome (`trial_complete`), and whether PHASE7_PREREQUISITES' "long-lived" covers the worker process | 12-05 plan section B | DECIDED: accepted |
 
 
 Not decisions (moved here from v1.0's list):
@@ -345,3 +350,4 @@ Owner records: as listed in the prior record.
 |---|---|---|
 | 1.0 draft | 2026-12-09 | First consolidation (Team Alpha, on Beta's request). |
 | 1.0 | 2026-12-09 | Beta review (NO OBJECTION to the direction; six clarifications) applied: 8.1/8.2 memory versus experiment selection; section 7 principal route and the narrower routes on record; 9.1 follow-up split between selfplay (inside the prefix) and independent evaluation (outside it); both partial runs kept as inner-training and outer-search evidence, later-run search qualified by sources inspected; D4 moved to a documentation task and D5 settled by the 12-09 words, D1 still open; section 12 landed gate machinery versus outstanding selfplay intake. For owner acceptance. |
+| 1.1 | 2026-12-09 | Owner rulings applied: D1 schedule around the draw times (1:00 p.m., 6:30 p.m. California time), D2 contract wording (v1.3), D3 accepted. Sections 2.1, 2.2, 5.2, 5.3, 6, 7, 15, 16, 17 updated. |

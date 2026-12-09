@@ -55,8 +55,10 @@ learn in a loop, and the loop is meant to get better over time. The target is an
    **regime change**, and the answer is a new window search (Steps 1-3), not more training on
    the old window.
 6. **Chapter 14** watches the training itself and says why a model is or is not learning.
-7. **Selfplay** is separate from the main code and is meant to run continuously, replaying
-   history to find windows of opportunity and better settings. It reports. It does not change
+7. **Selfplay** is separate from the main code (its own databases and state). It runs when TFM is
+   idle, waiting for new draws or for WATCHER, and may then use any or all resources; it is
+   scheduled around the draw times (owner 2026-12-09; `docs/TFM_SELFPLAY_CURRENT_OPERATING_DESIGN_v1_0.md`).
+   It replays history to find windows of opportunity and better settings. It reports. It does not change
    the main code.
 8. **Walk-forward on back draws is the gate.** What selfplay finds is judged on historical
    draws it did not score itself on, against the current settings.

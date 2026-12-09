@@ -47,7 +47,9 @@ For a review this means:
   a measurement of the loop, and it is not grounds for an objection about whether TFM works.
 - **Regime change is expected.** When what was working stops working, the designed answer is
   a new window search (Steps 1-3).
-- **Selfplay** is separate from the main code, is meant to run continuously, and only reports.
+- **Selfplay** is separate from the main code, runs when TFM is idle (waiting for new draws or
+  for WATCHER) and may then use any or all resources, and only reports (owner 2026-12-09;
+  `docs/TFM_SELFPLAY_CURRENT_OPERATING_DESIGN_v1_0.md`).
   **Walk-forward on back draws is the gate** for what it finds. The owner amendment of
   2026-11-24 at the top of `docs/CONTRACT_SELFPLAY_CHAPTER13_AUTHORITY_v1_0.md` governs over
   that contract's body.
