@@ -12,6 +12,15 @@
   /* s145a heat palette (viridis; dark theme; same stops as light: dark blue-purple lowest, bright yellow highest) */
   --heat-0: #440154; --heat-1: #482878; --heat-2: #3e4989; --heat-3: #31688e; --heat-4: #26828e;
   --heat-5: #1f9e89; --heat-6: #35b779; --heat-7: #6ece58; --heat-8: #b5de2b; --heat-9: #fde725;
+  /* O2 variables (matched in dark and light themes) */
+  --o2-card-bg: #151e2b; --o2-card-border: #2a374b; --o2-callout-bg: #1b2432;
+  --o2-arch-node: #5fa8f5; --o2-arch-selected: #3ee0a2; --o2-arch-output: #f4b860;
+  --o2-arch-edge: #354b66; --o2-arch-edge-active: #288062;
+  --o2-status-recorded: #8be89e; --o2-status-na: #b4bac4; --o2-status-missing: #f7b756; --o2-status-invalid: #ff7a7a;
+  --o2-excluded-bg: #2b1719; --o2-excluded-border: #c45151;
+  --o2-historical-bg: #172536; --o2-historical-fg: #a6d1ff; --o2-historical-border: #4d88c4;
+  --o2-host-bg: #141a24; --o2-host-head-bg: #1a2330; --o2-status-malformed: #ff8c66;
+  --o2-hist-bar: #5fa8f5; --o2-hist-zero: #8898ad;
 }
 [data-theme="light"] {
   --bg: #f5f6f8; --fg: #1a1d21; --muted: #555b66; --h3: #3c4250; --link: #0b57a8;
@@ -26,6 +35,15 @@
   /* s145a heat palette (viridis; light theme; same stops as dark: dark blue-purple lowest, bright yellow highest) */
   --heat-0: #440154; --heat-1: #482878; --heat-2: #3e4989; --heat-3: #31688e; --heat-4: #26828e;
   --heat-5: #1f9e89; --heat-6: #35b779; --heat-7: #6ece58; --heat-8: #b5de2b; --heat-9: #fde725;
+  /* O2 variables (matched in dark and light themes) */
+  --o2-card-bg: #ffffff; --o2-card-border: #b8c2cf; --o2-callout-bg: #eef2f7;
+  --o2-arch-node: #1d5ea8; --o2-arch-selected: #0b6b47; --o2-arch-output: #9a5c00;
+  --o2-arch-edge: #99abc2; --o2-arch-edge-active: #1f7a58;
+  --o2-status-recorded: #1d6b1d; --o2-status-na: #4b515c; --o2-status-missing: #8a4b00; --o2-status-invalid: #a81818;
+  --o2-excluded-bg: #fce8e8; --o2-excluded-border: #b82a2a;
+  --o2-historical-bg: #e7f0fa; --o2-historical-fg: #0b467a; --o2-historical-border: #0b57a8;
+  --o2-host-bg: #f9fafc; --o2-host-head-bg: #e3e9f2; --o2-status-malformed: #9e2a00;
+  --o2-hist-bar: #1d5ea8; --o2-hist-zero: #768396;
 }
 body { margin: 0; font-family: sans-serif; background: var(--bg); color: var(--fg); font-size: 14px; }
 header { padding: 8px 16px; border-bottom: 1px solid var(--border); }
@@ -100,3 +118,92 @@ svg { background: var(--chart-bg); border: 1px solid var(--row-line); }
 .prob-trail { font-size: 11px; margin-top: 2px; border-top: 1px solid var(--row-line); }
 .prob-step-name { color: var(--muted); }
 .prob-headline { font-size: 12px; }
+
+/* O2 Q2 real-data view and Effective Neural Architecture snapshot (figure 01) */
+.o2-training-page { padding: 8px 16px; max-width: 1280px; margin: 0 auto; }
+.o2-host-section { margin: 0 8px 8px 8px; border: 1px solid var(--o2-card-border); background: var(--o2-host-bg); }
+.o2-training-page .o2-host-section { margin: 0; }
+.o2-host-head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 5px 8px; background: var(--o2-host-head-bg); border-bottom: 1px solid var(--o2-card-border); }
+.o2-host-title { font-weight: bold; font-size: 14px; }
+.o2-host-class { display: inline-block; padding: 1px 6px; border: 1px solid var(--o2-card-border); font-size: 11px; font-weight: bold; }
+.o2-host-class.o2-host-historical { background: var(--o2-historical-bg); color: var(--o2-historical-fg); border-color: var(--o2-historical-border); }
+.o2-host-class.o2-host-synthetic { background: var(--banner-bg); color: var(--banner-fg); border-color: var(--banner-border); }
+.o2-host-class.o2-host-excluded { background: var(--o2-excluded-bg); color: var(--o2-status-invalid); border-color: var(--o2-excluded-border); }
+.o2-host-body { padding: 8px; }
+.o2-root { margin-top: 0; padding-top: 0; }
+.o2-section { border: 1px solid var(--o2-card-border); background: var(--o2-card-bg); padding: 8px; margin-bottom: 8px; }
+.o2-toolbar { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin-bottom: 8px; }
+.o2-toolbar label { font-weight: bold; font-size: 12px; }
+.o2-banner { padding: 5px 8px; border: 1px solid var(--border); margin-bottom: 8px; font-weight: bold; font-size: 12px; }
+.o2-banner-synthetic { background: var(--banner-bg); color: var(--banner-fg); border-color: var(--banner-border); }
+.o2-banner-historical { background: var(--o2-historical-bg); color: var(--o2-historical-fg); border-color: var(--o2-historical-border); }
+.o2-banner-excluded { background: var(--o2-excluded-bg); border-color: var(--o2-excluded-border); color: var(--o2-status-invalid); }
+.o2-excluded { border: 1px solid var(--o2-excluded-border); background: var(--o2-excluded-bg); padding: 8px; margin-bottom: 8px; }
+.o2-excluded h3 { margin-top: 0; color: var(--o2-status-invalid); }
+.o2-status { display: inline-block; padding: 1px 6px; border: 1px solid var(--border); font-size: 11px; font-weight: bold; text-transform: lowercase; }
+/* s173c: a "saved" label is green only inside a record that o2Trust() trusts (app.js o2RenderRecordDetail). */
+.o2-status-recorded { color: var(--o2-status-na); border-color: var(--o2-status-na); }
+/* The picked layer is drawn in green only there too; elsewhere it uses the text colour. */
+#o2-record-detail:not(.o2-detail-trusted) { --o2-arch-selected: var(--fg); --o2-arch-edge-active: var(--muted); }
+.o2-detail-trusted .o2-status-recorded { color: var(--o2-status-recorded); border-color: var(--o2-status-recorded); }
+.o2-status-not_recorded { color: var(--o2-status-missing); border-color: var(--o2-status-missing); }
+.o2-status-not_applicable { color: var(--o2-status-na); border-color: var(--o2-status-na); }
+.o2-status-invalid, .o2-status-unverified { color: var(--o2-status-invalid); border-color: var(--o2-status-invalid); }
+.o2-status-malformed, .o2-status-absent { color: var(--o2-status-malformed); border-color: var(--o2-status-malformed); }
+.o2-identity-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; margin-bottom: 8px; }
+.o2-subcard { border: 1px solid var(--o2-card-border); background: var(--o2-callout-bg); padding: 6px 8px; min-width: 0; }
+.o2-subcard h4 { margin: 0 0 4px 0; font-size: 12px; color: var(--h3); }
+.o2-kv { width: 100%; border-collapse: collapse; font-size: 12px; }
+.o2-kv th { width: 38%; color: var(--muted); font-weight: normal; vertical-align: top; }
+.o2-kv td { word-break: break-word; vertical-align: top; }
+.o2-provenance-checks { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 6px; }
+.o2-trust-pill { border: 1px solid var(--o2-card-border); background: var(--o2-callout-bg); padding: 3px 8px; font-size: 12px; }
+.o2-stages-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-top: 6px; }
+@media (max-width: 980px) { .o2-stages-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.o2-stage-card { border: 1px solid var(--o2-card-border); background: var(--o2-callout-bg); padding: 6px 8px; min-width: 0; }
+.o2-stage-head { display: flex; justify-content: space-between; align-items: center; gap: 4px; margin-bottom: 4px; }
+.o2-stage-title { font-weight: bold; font-size: 12px; }
+.o2-stage-sub { font-size: 11px; color: var(--muted); margin-bottom: 4px; }
+.o2-callout { border: 1px solid var(--o2-status-missing); background: var(--o2-callout-bg); padding: 6px 8px; margin: 6px 0; font-size: 12px; }
+.o2-series-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 8px; }
+.o2-series-card { border: 1px solid var(--o2-card-border); background: var(--o2-callout-bg); padding: 8px; min-width: 0; }
+.o2-series-meta { font-size: 11px; color: var(--muted); margin: 2px 0 6px 0; }
+.o2-arch-head { margin-bottom: 8px; }
+.o2-arch-title { font-size: 16px; font-weight: bold; margin: 0 0 2px 0; }
+.o2-arch-sub { font-size: 12px; color: var(--muted); }
+.o2-arch-grid { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(290px, 1fr); gap: 10px; align-items: stretch; }
+@media (max-width: 900px) { .o2-arch-grid { grid-template-columns: 1fr; } }
+.o2-arch-card, .o2-inspector-card { border: 1px solid var(--o2-card-border); background: var(--o2-card-bg); border-radius: 6px; padding: 10px; min-width: 0; }
+.o2-arch-card h3, .o2-inspector-card h3 { margin: 0 0 4px 0; font-size: 14px; color: var(--fg); }
+.o2-inspector-card h3.o2-inspector-title { color: var(--o2-arch-selected); font-size: 15px; margin-bottom: 8px; }
+.o2-arch-svg { width: 100%; height: auto; display: block; border: none; background: transparent; }
+.o2-layer-group { cursor: pointer; }
+.o2-layer-group:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.o2-layer-buttons { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0; }
+.o2-layer-btn { font-size: 11px; padding: 2px 7px; border: 1px solid var(--o2-card-border); background: var(--o2-callout-bg); color: var(--fg); }
+.o2-layer-btn.is-selected { border-color: var(--o2-arch-selected); color: var(--o2-arch-selected); font-weight: bold; }
+.o2-inspector-row { padding: 5px 0; border-bottom: 1px solid var(--row-line); }
+.o2-inspector-row:last-child { border-bottom: none; }
+.o2-inspector-label { font-size: 11px; color: var(--muted); }
+.o2-inspector-val { font-size: 13px; font-weight: bold; margin-top: 1px; }
+.o2-inspector-detail { font-size: 11px; color: var(--muted); margin-top: 2px; }
+.o2-mono { font-family: monospace; font-size: 11px; }
+.o2-saved-state-tag { display: inline-block; padding: 1px 6px; border: 1px solid var(--o2-historical-border); background: var(--o2-historical-bg); color: var(--o2-historical-fg); font-size: 10px; font-weight: bold; }
+.o2-hist-wrap { margin: 5px 0 4px 0; }
+.o2-hist-svg { width: 100%; max-width: 320px; height: auto; display: block; border: 1px solid var(--row-line); background: var(--chart-bg); }
+.o2-weight-stats { display: flex; flex-wrap: wrap; gap: 4px 8px; margin-top: 4px; }
+.o2-stat-chip { border: 1px solid var(--o2-card-border); background: var(--o2-callout-bg); padding: 2px 6px; font-size: 11px; display: inline-flex; gap: 4px; align-items: baseline; }
+.o2-stat-label { color: var(--muted); }
+.o2-stat-val { color: var(--fg); font-weight: bold; }
+/* Plain language first, technical detail on request (owner ruling 2026-12-08). Layout only:
+   no colour is set here, so every state keeps the colour s166a gave it. */
+.o2-plain { margin: 2px 0; font-weight: normal; }
+.o2-host-head .o2-host-title { order: 0; flex: 1 1 100%; }
+.o2-host-head .o2-plain { order: 1; flex: 1 1 100%; }
+.o2-host-head .state, .o2-host-head .o2-host-class { order: 2; }
+.o2-host-head .o2-tech { order: 3; flex: 1 1 100%; }
+.o2-tech { margin: 2px 0; font-size: 12px; font-weight: normal; }
+.o2-tech > summary { cursor: pointer; opacity: 0.8; }
+.o2-tech-body { font-family: ui-monospace, monospace; white-space: pre-wrap; word-break: break-word; padding: 2px 0 2px 12px; }
+.o2-plain-block { margin: 2px 0 6px; }
+.o2-glossary table { margin-top: 4px; }

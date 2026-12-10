@@ -1,0 +1,68 @@
+# TFM Observation Console O2 (s159a, fix rounds s161r and s164r): SER8 receiver for the Proxmox Metric Server push
+# (InfluxDB line protocol over UDP). systemd USER unit. Not installed by the build; the lead deploys after review.
+#
+# Install (on SER8, as the console user, not root):
+#   mkdir -p ~/.config/systemd/user
+#   cp observation_console/ingest/systemd/claude-metric-receiver.service ~/.config/systemd/user/
+#   systemctl --user daemon-reload
+#   systemctl --user enable --now claude-metric-receiver.service
+#   loginctl enable-linger "$USER"      # keeps the user service running with nobody logged in
+# Check: systemctl --user status claude-metric-receiver; journalctl --user -u claude-metric-receiver
+#        cat ~/tfm_observation_cache/live/proxmox/_receiver_status.json
+#        (drops, flags, kernel_udp_drops, root_path_unchanged, last_packet_by_node)
+# Deploy checks added in s164r (read the status file after the first real push):
+#   - source_filter.value is "attached". Datagrams from any source not on the allow-list are then dropped by
+#     the kernel before the socket queue; they show only in kernel_udp_drops.value, not in drops. If it says
+#     NOT attached, the receiver still refuses them (drops.source_not_allowed) but they cost loop time.
+#   - host_udp_rcvbuf_errors.value does not rise. kernel_udp_drops.value rising alone is the filter at work;
+#     both rising means a socket buffer overflowed (host-wide counter). socket_rcvbuf_bytes shows the buffer
+#     granted (the receiver asks for 4 MiB; the kernel caps it at net.core.rmem_max, 208 KiB on a stock Ubuntu).
+#   - by_node.<host>.drops is empty and last_line_written_by_node moves for every host. last_packet_by_node
+#     moves for any accepted datagram, even one whose lines were all refused.
+#   - by_node.<host>.drops.byte_rate_limited or cpu_budget on a genuine host means the defaults are too small
+#     for its real traffic: raise --write-bytes-per-s / --cpu-s-per-s (UNVERIFIED until the first real push).
+#   - flags.time_outside_window rising on ALL hosts at once means SER8's own clock is off, not the hosts'.
+#
+# ExecStart assumes the repository is at ~/distributed_prng_analysis on SER8 (UNVERIFIED; adjust the path).
+# --bind 0.0.0.0 listens on every interface; prefer SER8's LAN address once it is confirmed.
+# The source allow-list defaults to the Proxmox hosts .128 .121 .155 .163 (CLAUDE.md section 3).
+# --max-packet-bytes defaults to 1500, the Proxmox metric server's default mtu; if the Proxmox side is given a
+# larger --mtu, raise it here to match.
+#
+# Start ordering: a user unit cannot wait for network-online.target (that target lives in the system manager).
+# If --bind names SER8's LAN address and the address is not up yet, the receiver exits 3 with one line
+# ("cannot bind ...") and systemd retries every RestartSec until it binds. A second copy of the receiver on the
+# same port also exits 3 (no SO_REUSEADDR), so it can never silently take the traffic from this unit.
+# A bad option or a bad --root exits 2, and RestartPreventExitStatus=2 stops the restart loop for it.
+# A bind that keeps failing (another process holds the port for good) gives up after StartLimitBurst starts
+# in StartLimitIntervalSec and the unit ends "failed", so someone sees it (s163b N11); after a reboot or a
+# fix, `systemctl --user reset-failed claude-metric-receiver` and start it again.
+# On stop (SIGTERM) the receiver finishes the datagrams it has queued, writes the status file and exits; if it
+# is stuck it ends itself after 10 s (SIGALRM), well inside TimeoutStopSec.
+#
+# MemoryMax= needs the memory controller delegated to user@.service on SER8 (UNVERIFIED there; check
+# `cat /sys/fs/cgroup/user.slice/user-$(id -u).slice/user@$(id -u).service/cgroup.controllers` lists memory).
+# Without it systemd ignores the limit silently. PrivateTmp= is not used: it needs user namespaces in a user
+# unit, and the receiver does not use /tmp.
+#
+# Proxmox side (owner runs it on one cluster node; this unit does not):
+#   pvesh create /cluster/metrics/server/tfm-ser8 --type influxdb --influxdbproto udp --server <SER8 LAN IP> --port 8089
+
+[Unit]
+Description=TFM observation console - Proxmox metric receiver (UDP 8089, read-only)
+StartLimitIntervalSec=600
+StartLimitBurst=20
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 -I %h/distributed_prng_analysis/observation_console/ingest/metric_receiver.py listen --bind 0.0.0.0 --port 8089 --root %h/tfm_observation_cache/live/proxmox
+Restart=always
+RestartSec=5
+RestartPreventExitStatus=2
+TimeoutStopSec=30
+Nice=10
+MemoryMax=256M
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=default.target

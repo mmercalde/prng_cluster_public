@@ -19,8 +19,8 @@
       <button type="button" id="expand-all">expand all</button>
     </div>
   </div>
-  <p class="banner">SYNTHETIC: every panel on this page shows invented fixture data. Nothing here comes from production, a rig or a GPU. Read-only; this page issues no instructions.</p>
-  <nav><a href="/training">/training (CD-21 placeholder)</a></nav>
+  <div class="banner" id="page-banner"><span class="o2-plain">The cards marked SYNTHETIC use made-up test data. The section below is still loading. Nothing in it has been checked yet. This page only displays; it changes nothing. </span><details class="o2-tech"><summary>technical details</summary><div class="o2-tech-body">SYNTHETIC (O1 prototype cards): every O1 card marked SYNTHETIC shows invented fixture data. The separate O2 Observation section below shows historical or sample records independently when active. Nothing here comes from production, a rig or a GPU. Read-only; this page issues no instructions.</div></details></div>
+  <nav><a href="/training">/training (CD-21 / O2 model diagnostics)</a></nav>
 </header>
 <main class="quadrants">
   <section id="q1" class="quad card" data-card="q1">
@@ -66,6 +66,18 @@
     </div>
   </section>
 </main>
+<section id="o2-observation" class="o2-host-section" aria-label="Q2 O2 observation records">
+  <div class="o2-host-head">
+    <span class="o2-host-title">Training records (separate from the made-up cards above)</span>
+    <span class="o2-plain" id="o2-section-plain">Loading the record. Nothing is shown until its checks are complete.</span>
+    <span class="state state-warn" id="o2-section-state">loading</span>
+    <span class="o2-host-class" id="o2-section-class">O2 (not synthetic O1)</span>
+    <details class="o2-tech" id="o2-section-tech"><summary>technical details</summary><div class="o2-tech-body">Q2 Observation Console — O2 source (independent from O1 SYNTHETIC Q2 above); O2 section state: loading</div></details>
+  </div>
+  <div class="o2-host-body">
+    <div id="o2-q2-root" class="o2-root" aria-live="polite"></div>
+  </div>
+</section>
 <section id="strip" class="strip card" data-card="strip">
   <div class="card-head">
     <button type="button" class="card-toggle" aria-expanded="true" aria-controls="strip-body">Infrastructure strip</button>

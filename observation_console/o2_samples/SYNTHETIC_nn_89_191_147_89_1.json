@@ -1,0 +1,1090 @@
+{
+  "schema_version": "o2.v1",
+  "classification": "synthetic",
+  "sample": true,
+  "experiment_id": "SAMPLE_NN_89_191_147_89_1",
+  "family": "neural_net",
+  "source_identity": {
+    "run": "SYNTHETIC_sample/o2_v0_nn_topology",
+    "code_commit": "6b7f2c3",
+    "code_label": "SYNTHETIC_POST",
+    "checkpoint_file": "best_model.pth",
+    "fit": {
+      "value": "final_fit",
+      "status": "recorded",
+      "source": "SYNTHETIC sample fixture"
+    },
+    "trial": {
+      "value": null,
+      "status": "not_applicable",
+      "reason": "final fit, not an Optuna trial"
+    },
+    "split_seed": {
+      "value": 1,
+      "status": "recorded",
+      "source": "SYNTHETIC sample run command --split-seed 1"
+    }
+  },
+  "data_identity": {
+    "survivor_file_sha256": "5e01f0a8eec2d7ed5b39eb3a5cd9d9b7f933ac0cbfbdaab3671a932a5c8fdfda",
+    "n_features": 89,
+    "split": "SYNTHETIC train/val/test split (12323 total, 2464 test)"
+  },
+  "time": {
+    "measured_at": {
+      "value": null,
+      "status": "not_recorded",
+      "reason": "no per-sample timestamps in Step 5 round_data_sample"
+    },
+    "artifact_completed_at": {
+      "value": "2026-12-08T17:58:23Z",
+      "status": "recorded",
+      "source": "SYNTHETIC sample artifact mtime"
+    },
+    "extracted_at": {
+      "value": "2026-12-08T18:00:00Z",
+      "status": "recorded",
+      "source": "SYNTHETIC sample generator"
+    },
+    "copied_at": {
+      "value": null,
+      "status": "not_recorded",
+      "reason": "recorded in copy_receipt.json, not in the record"
+    }
+  },
+  "provenance": {
+    "original_artifacts": [
+      {
+        "role": "checkpoint",
+        "source_path": "SYNTHETIC_sample/neural_net/best_model.pth",
+        "sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+        "trust_anchor": {
+          "manifest": "STEP5_EXPERIMENTS_SHA256SUMS.txt",
+          "manifest_sha256": "29f2c7e26268789159e531b4ef05bf3ee59531ca15ee901c30b025cd865b27f7",
+          "listed_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "match": true
+        }
+      },
+      {
+        "role": "chapter14_report",
+        "source_path": "SYNTHETIC_sample/neural_net/neural_net_diagnostics.json",
+        "sha256": "2222222222222222222222222222222222222222222222222222222222222222",
+        "trust_anchor": {
+          "manifest": "STEP5_EXPERIMENTS_SHA256SUMS.txt",
+          "manifest_sha256": "29f2c7e26268789159e531b4ef05bf3ee59531ca15ee901c30b025cd865b27f7",
+          "listed_sha256": "2222222222222222222222222222222222222222222222222222222222222222",
+          "match": true
+        }
+      }
+    ],
+    "original_verified": true,
+    "extractor": {
+      "script": "observation_console/ingest/extract_step5.py",
+      "git_commit": "1b33964",
+      "script_sha256": "3333333333333333333333333333333333333333333333333333333333333333",
+      "contract_version": "o2.v1.3"
+    },
+    "identity_checks": [
+      {
+        "check": "SYNTHETIC sample check",
+        "ok": true
+      }
+    ],
+    "identity_consistent": true
+  },
+  "configuration": {
+    "selected": {
+      "value": {
+        "hidden_layers": [
+          191,
+          147,
+          89
+        ],
+        "dropout": 0.5781,
+        "learning_rate": 0.002778,
+        "batch_size": 512,
+        "epochs": 128,
+        "early_stopping_patience": 19
+      },
+      "status": "recorded",
+      "source": "SYNTHETIC sample best_model.meta.json:hyperparameters (Optuna trial 15)"
+    },
+    "configured": {
+      "value": {
+        "hidden_layers": [
+          191,
+          147,
+          89
+        ],
+        "dropout": 0.5781,
+        "learning_rate": 0.002778,
+        "batch_size": 512,
+        "full_batch": true,
+        "epochs": 128,
+        "early_stopping_patience": 19,
+        "optimizer": "adam",
+        "weight_decay": 1e-05
+      },
+      "status": "recorded",
+      "source": "SYNTHETIC sample final_fit_settings.built_with"
+    },
+    "effective": {
+      "value": {
+        "input_dim": 89,
+        "hidden_layers": [
+          191,
+          147,
+          89
+        ],
+        "output_dim": 1,
+        "activation": "leaky_relu",
+        "normalize_features": true,
+        "dropout": 0.5781
+      },
+      "status": "recorded",
+      "source": "SYNTHETIC sample checkpoint tensor shapes & metadata"
+    },
+    "retained": {
+      "value": null,
+      "status": "not_applicable",
+      "reason": "a neural net has no trimming stage"
+    }
+  },
+  "topology": {
+    "status": "recorded",
+    "evidence": "checkpoint_tensor_shapes",
+    "layers": [
+      {
+        "name": "input",
+        "width": 89,
+        "weights": {
+          "value": null,
+          "status": "not_applicable",
+          "reason": "input layer has no trainable weight tensor"
+        },
+        "bias": {
+          "value": null,
+          "status": "not_applicable",
+          "reason": "input layer has no bias tensor"
+        }
+      },
+      {
+        "name": "hidden_1",
+        "width": 191,
+        "linear_params_incl_bias": 17190,
+        "activation": {
+          "value": "leaky_relu",
+          "status": "recorded",
+          "source": "SYNTHETIC sample checkpoint use_leaky_relu=true"
+        },
+        "normalization": {
+          "value": null,
+          "status": "not_recorded",
+          "reason": "per-layer normalization not recorded in checkpoint metadata"
+        },
+        "weights": {
+          "status": "recorded",
+          "source": "SYNTHETIC sample checkpoint tensor network.0.weight, saved state only (restored best epoch)",
+          "tensor_key": "network.0.weight",
+          "count": 16999,
+          "mean": 0.00110359,
+          "std": 0.05797262,
+          "min": -0.20755087,
+          "max": 0.229349,
+          "l2_norm": 7.55985223,
+          "bins": [
+            -0.20755087,
+            -0.1938977490625,
+            -0.180244628125,
+            -0.1665915071875,
+            -0.15293838625,
+            -0.13928526531250002,
+            -0.125632144375,
+            -0.1119790234375,
+            -0.0983259025,
+            -0.08467278156250001,
+            -0.07101966062500001,
+            -0.057366539687499996,
+            -0.04371341875000001,
+            -0.030060297812500025,
+            -0.016407176875000012,
+            -0.0027540559374999996,
+            0.010899064999999986,
+            0.02455218593749997,
+            0.038205306874999984,
+            0.051858427812499996,
+            0.06551154874999998,
+            0.07916466968749997,
+            0.09281779062500001,
+            0.10647091156249999,
+            0.12012403249999998,
+            0.13377715343749996,
+            0.14743027437499995,
+            0.1610833953125,
+            0.17473651624999997,
+            0.18838963718749996,
+            0.202042758125,
+            0.21569587906249998,
+            0.229349
+          ],
+          "counts": [
+            5,
+            12,
+            17,
+            36,
+            60,
+            125,
+            199,
+            291,
+            451,
+            658,
+            829,
+            1006,
+            1300,
+            1431,
+            1597,
+            1582,
+            1596,
+            1394,
+            1209,
+            985,
+            703,
+            546,
+            369,
+            253,
+            162,
+            90,
+            46,
+            21,
+            14,
+            5,
+            4,
+            3
+          ]
+        },
+        "bias": {
+          "status": "recorded",
+          "source": "SYNTHETIC sample checkpoint tensor network.0.bias, saved state only (restored best epoch)",
+          "tensor_key": "network.0.bias",
+          "count": 191,
+          "mean": -0.00202857,
+          "std": 0.01477103,
+          "min": -0.03914777,
+          "max": 0.03943708,
+          "l2_norm": 0.20605575,
+          "bins": [
+            -0.03914777,
+            -0.0366919934375,
+            -0.034236216874999996,
+            -0.0317804403125,
+            -0.02932466375,
+            -0.0268688871875,
+            -0.024413110624999998,
+            -0.0219573340625,
+            -0.0195015575,
+            -0.017045780937499998,
+            -0.014590004375,
+            -0.012134227812499999,
+            -0.009678451249999998,
+            -0.0072226746875,
+            -0.004766898125000002,
+            -0.0023111215624999973,
+            0.00014465500000000048,
+            0.0026004315624999982,
+            0.005056208125000003,
+            0.007511984687500001,
+            0.009967761249999998,
+            0.012423537812500003,
+            0.014879314375000001,
+            0.0173350909375,
+            0.019790867500000003,
+            0.0222466440625,
+            0.024702420625,
+            0.027158197187499997,
+            0.029613973749999994,
+            0.032069750312500006,
+            0.034525526875000004,
+            0.0369813034375,
+            0.03943708
+          ],
+          "counts": [
+            1,
+            1,
+            2,
+            2,
+            2,
+            3,
+            6,
+            3,
+            12,
+            9,
+            7,
+            10,
+            9,
+            16,
+            19,
+            10,
+            10,
+            11,
+            6,
+            8,
+            8,
+            9,
+            6,
+            9,
+            3,
+            1,
+            4,
+            2,
+            0,
+            0,
+            1,
+            1
+          ]
+        }
+      },
+      {
+        "name": "hidden_2",
+        "width": 147,
+        "linear_params_incl_bias": 28224,
+        "activation": {
+          "value": "leaky_relu",
+          "status": "recorded",
+          "source": "SYNTHETIC sample checkpoint use_leaky_relu=true"
+        },
+        "normalization": {
+          "value": null,
+          "status": "not_recorded",
+          "reason": "per-layer normalization not recorded in checkpoint metadata"
+        },
+        "weights": {
+          "status": "recorded",
+          "source": "SYNTHETIC sample checkpoint tensor network.4.weight, saved state only (restored best epoch)",
+          "tensor_key": "network.4.weight",
+          "count": 28077,
+          "mean": 0.00125064,
+          "std": 0.04470186,
+          "min": -0.16433217,
+          "max": 0.200159,
+          "l2_norm": 7.49326015,
+          "bins": [
+            -0.16433217,
+            -0.1529418209375,
+            -0.141551471875,
+            -0.1301611228125,
+            -0.11877077375,
+            -0.1073804246875,
+            -0.095990075625,
+            -0.0845997265625,
+            -0.0732093775,
+            -0.06181902843750001,
+            -0.05042867937500001,
+            -0.03903833031250001,
+            -0.02764798125000001,
+            -0.01625763218750001,
+            -0.00486728312500001,
+            0.006523065937499989,
+            0.017913414999999988,
+            0.029303764062499987,
+            0.04069411312499999,
+            0.052084462187499986,
+            0.06347481124999999,
+            0.07486516031249998,
+            0.08625550937499998,
+            0.09764585843749995,
+            0.10903620749999998,
+            0.12042655656250001,
+            0.13181690562499998,
+            0.14320725468749995,
+            0.15459760374999998,
+            0.1659879528125,
+            0.17737830187499998,
+            0.18876865093749995,
+            0.200159
+          ],
+          "counts": [
+            7,
+            15,
+            25,
+            47,
+            104,
+            205,
+            362,
+            561,
+            841,
+            1262,
+            1758,
+            2151,
+            2518,
+            2662,
+            2814,
+            2801,
+            2417,
+            2179,
+            1762,
+            1282,
+            928,
+            575,
+            361,
+            211,
+            123,
+            53,
+            31,
+            13,
+            5,
+            2,
+            1,
+            1
+          ]
+        },
+        "bias": {
+          "status": "recorded",
+          "source": "SYNTHETIC sample checkpoint tensor network.4.bias, saved state only (restored best epoch)",
+          "tensor_key": "network.4.bias",
+          "count": 147,
+          "mean": -0.00231484,
+          "std": 0.01262552,
+          "min": -0.0464418,
+          "max": 0.02904663,
+          "l2_norm": 0.15562798,
+          "bins": [
+            -0.0464418,
+            -0.0440827865625,
+            -0.041723773125,
+            -0.0393647596875,
+            -0.03700574625,
+            -0.0346467328125,
+            -0.032287719374999996,
+            -0.0299287059375,
+            -0.0275696925,
+            -0.025210679062499998,
+            -0.022851665625,
+            -0.0204926521875,
+            -0.01813363875,
+            -0.0157746253125,
+            -0.013415611875000004,
+            -0.011056598437500002,
+            -0.008697585,
+            -0.006338571562499999,
+            -0.0039795581249999976,
+            -0.001620544687500003,
+            0.0007384687499999987,
+            0.0030974821875000003,
+            0.005456495624999995,
+            0.007815509062499996,
+            0.010174522499999998,
+            0.0125335359375,
+            0.014892549375000001,
+            0.017251562812500003,
+            0.01961057624999999,
+            0.021969589687499992,
+            0.024328603124999994,
+            0.026687616562499995,
+            0.02904663
+          ],
+          "counts": [
+            1,
+            0,
+            0,
+            1,
+            1,
+            0,
+            0,
+            0,
+            2,
+            3,
+            1,
+            5,
+            5,
+            9,
+            7,
+            8,
+            6,
+            9,
+            19,
+            10,
+            8,
+            13,
+            12,
+            7,
+            3,
+            3,
+            7,
+            2,
+            0,
+            2,
+            2,
+            1
+          ]
+        }
+      },
+      {
+        "name": "hidden_3",
+        "width": 89,
+        "linear_params_incl_bias": 13172,
+        "activation": {
+          "value": "leaky_relu",
+          "status": "recorded",
+          "source": "SYNTHETIC sample checkpoint use_leaky_relu=true"
+        },
+        "normalization": {
+          "value": null,
+          "status": "not_recorded",
+          "reason": "per-layer normalization not recorded in checkpoint metadata"
+        },
+        "weights": {
+          "status": "recorded",
+          "source": "SYNTHETIC sample checkpoint tensor network.8.weight, saved state only (restored best epoch)",
+          "tensor_key": "network.8.weight",
+          "count": 13083,
+          "mean": 0.00039885,
+          "std": 0.05179523,
+          "min": -0.18797121,
+          "max": 0.222551,
+          "l2_norm": 5.9245626,
+          "bins": [
+            -0.18797121,
+            -0.1751423909375,
+            -0.162313571875,
+            -0.1494847528125,
+            -0.13665593375,
+            -0.1238271146875,
+            -0.11099829562499999,
+            -0.0981694765625,
+            -0.0853406575,
+            -0.0725118384375,
+            -0.05968301937500001,
+            -0.04685420031250001,
+            -0.034025381249999986,
+            -0.02119656218749999,
+            -0.008367743124999993,
+            0.004461075937500003,
+            0.017289895,
+            0.030118714062499996,
+            0.04294753312499999,
+            0.05577635218749999,
+            0.06860517124999999,
+            0.08143399031249998,
+            0.09426280937499998,
+            0.10709162843749997,
+            0.11992044750000003,
+            0.13274926656250002,
+            0.14557808562500002,
+            0.15840690468750002,
+            0.17123572375,
+            0.1840645428125,
+            0.196893361875,
+            0.2097221809375,
+            0.222551
+          ],
+          "counts": [
+            4,
+            6,
+            12,
+            26,
+            62,
+            98,
+            157,
+            277,
+            382,
+            595,
+            766,
+            970,
+            1074,
+            1176,
+            1359,
+            1288,
+            1119,
+            1046,
+            771,
+            642,
+            477,
+            344,
+            177,
+            117,
+            74,
+            31,
+            16,
+            10,
+            2,
+            2,
+            2,
+            1
+          ]
+        },
+        "bias": {
+          "status": "recorded",
+          "source": "SYNTHETIC sample checkpoint tensor network.8.bias, saved state only (restored best epoch)",
+          "tensor_key": "network.8.bias",
+          "count": 89,
+          "mean": -0.00063598,
+          "std": 0.01005588,
+          "min": -0.02462754,
+          "max": 0.02792252,
+          "l2_norm": 0.09505648,
+          "bins": [
+            -0.02462754,
+            -0.022985350625,
+            -0.02134316125,
+            -0.019700971875,
+            -0.018058782500000002,
+            -0.016416593125,
+            -0.014774403750000002,
+            -0.013132214375000001,
+            -0.011490025000000001,
+            -0.009847835625,
+            -0.00820564625,
+            -0.006563456875000002,
+            -0.004921267500000003,
+            -0.003279078125000001,
+            -0.0016368887500000026,
+            5.30062499999942e-06,
+            0.001647489999999998,
+            0.0032896793749999965,
+            0.004931868749999999,
+            0.006574058124999997,
+            0.0082162475,
+            0.009858436874999998,
+            0.011500626249999996,
+            0.013142815624999995,
+            0.014785004999999993,
+            0.016427194375,
+            0.018069383749999997,
+            0.019711573124999996,
+            0.021353762499999995,
+            0.022995951874999993,
+            0.02463814125,
+            0.026280330624999997,
+            0.02792252
+          ],
+          "counts": [
+            1,
+            1,
+            0,
+            1,
+            1,
+            1,
+            4,
+            4,
+            4,
+            3,
+            8,
+            4,
+            4,
+            5,
+            6,
+            6,
+            4,
+            7,
+            5,
+            4,
+            3,
+            3,
+            2,
+            3,
+            0,
+            1,
+            2,
+            0,
+            1,
+            0,
+            0,
+            1
+          ]
+        }
+      },
+      {
+        "name": "output",
+        "width": 1,
+        "linear_params_incl_bias": 90,
+        "activation": {
+          "value": null,
+          "status": "not_applicable",
+          "reason": "linear regression output"
+        },
+        "normalization": {
+          "value": null,
+          "status": "not_applicable",
+          "reason": "scalar regression output layer has no normalization"
+        },
+        "weights": {
+          "status": "recorded",
+          "source": "SYNTHETIC sample checkpoint tensor network.12.weight, saved state only (restored best epoch)",
+          "tensor_key": "network.12.weight",
+          "count": 89,
+          "mean": 0.00698313,
+          "std": 0.06718523,
+          "min": -0.10709389,
+          "max": 0.20568175,
+          "l2_norm": 0.63723863,
+          "bins": [
+            -0.10709389,
+            -0.09731965125,
+            -0.0875454125,
+            -0.07777117374999999,
+            -0.067996935,
+            -0.05822269625,
+            -0.04844845749999999,
+            -0.03867421874999999,
+            -0.028899979999999992,
+            -0.019125741249999995,
+            -0.009351502499999997,
+            0.0004227362500000137,
+            0.010196975000000011,
+            0.019971213750000022,
+            0.02974545250000002,
+            0.039519691250000016,
+            0.049293930000000014,
+            0.05906816875000001,
+            0.06884240750000001,
+            0.07861664625,
+            0.088390885,
+            0.09816512375000003,
+            0.10793936250000002,
+            0.11771360125000002,
+            0.12748784000000002,
+            0.13726207875000002,
+            0.14703631750000004,
+            0.15681055625000004,
+            0.16658479500000004,
+            0.17635903375000003,
+            0.18613327250000003,
+            0.19590751125000003,
+            0.20568175
+          ],
+          "counts": [
+            1,
+            5,
+            4,
+            4,
+            2,
+            4,
+            5,
+            7,
+            3,
+            2,
+            5,
+            3,
+            8,
+            5,
+            7,
+            4,
+            2,
+            2,
+            3,
+            1,
+            6,
+            1,
+            0,
+            0,
+            0,
+            0,
+            3,
+            0,
+            1,
+            0,
+            0,
+            1
+          ]
+        },
+        "bias": {
+          "status": "recorded",
+          "source": "SYNTHETIC sample checkpoint tensor network.12.bias, saved state only (restored best epoch)",
+          "tensor_key": "network.12.bias",
+          "bins_note": "constant scalar tensor; bin edges widened to value +- 0.5",
+          "count": 1,
+          "mean": -0.02604043,
+          "std": 0.0,
+          "min": -0.02604043,
+          "max": -0.02604043,
+          "l2_norm": 0.02604043,
+          "bins": [
+            -0.52604043,
+            -0.49479043,
+            -0.46354043,
+            -0.43229043,
+            -0.40104043,
+            -0.36979043,
+            -0.33854043,
+            -0.30729043,
+            -0.27604043,
+            -0.24479043,
+            -0.21354043,
+            -0.18229043,
+            -0.15104043,
+            -0.11979043,
+            -0.08854043,
+            -0.05729043,
+            -0.026040430000000003,
+            0.005209569999999997,
+            0.03645957,
+            0.06770957,
+            0.09895957,
+            0.13020957,
+            0.16145957,
+            0.19270957,
+            0.22395957,
+            0.25520957,
+            0.28645957,
+            0.31770957,
+            0.34895957,
+            0.38020957,
+            0.41145957,
+            0.44270957,
+            0.47395957
+          ],
+          "counts": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            1,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        }
+      }
+    ]
+  },
+  "measurements": [
+    {
+      "name": "val_loss",
+      "unit": "mse (normalized target)",
+      "scope": "last 10 of 68 epochs (round_data_sample)",
+      "series_identity": {
+        "phase": "final_fit",
+        "trial": {
+          "value": null,
+          "status": "not_applicable",
+          "reason": "final fit, not an Optuna trial"
+        },
+        "fold": {
+          "value": null,
+          "status": "not_applicable",
+          "reason": "no CV fold in final fit"
+        },
+        "fit_id": "SAMPLE_NN_89_191_147_89_1/neural_net/final_fit",
+        "checkpoint_state": "restored_best"
+      },
+      "points": [
+        {
+          "step": 58,
+          "step_kind": "epoch",
+          "value": 0.97061,
+          "valid": true
+        },
+        {
+          "step": 59,
+          "step_kind": "epoch",
+          "value": 0.97076,
+          "valid": true
+        },
+        {
+          "step": 60,
+          "step_kind": "epoch",
+          "value": 0.97092,
+          "valid": true
+        },
+        {
+          "step": 61,
+          "step_kind": "epoch",
+          "value": 0.97098,
+          "valid": true
+        },
+        {
+          "step": 62,
+          "step_kind": "epoch",
+          "value": 0.97105,
+          "valid": true
+        },
+        {
+          "step": 63,
+          "step_kind": "epoch",
+          "value": 0.97111,
+          "valid": true
+        },
+        {
+          "step": 64,
+          "step_kind": "epoch",
+          "value": 0.97114,
+          "valid": true
+        },
+        {
+          "step": 65,
+          "step_kind": "epoch",
+          "value": 0.97118,
+          "valid": true
+        },
+        {
+          "step": 66,
+          "step_kind": "epoch",
+          "value": 0.97121,
+          "valid": true
+        },
+        {
+          "step": 67,
+          "step_kind": "epoch",
+          "value": 0.97124,
+          "valid": true
+        }
+      ],
+      "status": "recorded",
+      "source": "SYNTHETIC sample diagnostics_outputs/neural_net_diagnostics.json"
+    },
+    {
+      "name": "train_loss",
+      "unit": "mse (normalized target)",
+      "scope": "last 10 of 68 epochs (round_data_sample)",
+      "series_identity": {
+        "phase": "final_fit",
+        "trial": {
+          "value": null,
+          "status": "not_applicable",
+          "reason": "final fit, not an Optuna trial"
+        },
+        "fold": {
+          "value": null,
+          "status": "not_applicable",
+          "reason": "no CV fold in final fit"
+        },
+        "fit_id": "SAMPLE_NN_89_191_147_89_1/neural_net/final_fit",
+        "checkpoint_state": "terminal_epoch"
+      },
+      "points": [
+        {
+          "step": 58,
+          "step_kind": "epoch",
+          "value": 0.99083,
+          "valid": true
+        },
+        {
+          "step": 59,
+          "step_kind": "epoch",
+          "value": 0.9894,
+          "valid": true
+        },
+        {
+          "step": 60,
+          "step_kind": "epoch",
+          "value": 0.98815,
+          "valid": true
+        },
+        {
+          "step": 61,
+          "step_kind": "epoch",
+          "value": 0.98791,
+          "valid": true
+        },
+        {
+          "step": 62,
+          "step_kind": "epoch",
+          "value": 0.98768,
+          "valid": true
+        },
+        {
+          "step": 63,
+          "step_kind": "epoch",
+          "value": 0.98744,
+          "valid": true
+        },
+        {
+          "step": 64,
+          "step_kind": "epoch",
+          "value": 0.9873,
+          "valid": true
+        },
+        {
+          "step": 65,
+          "step_kind": "epoch",
+          "value": 0.98718,
+          "valid": true
+        },
+        {
+          "step": 66,
+          "step_kind": "epoch",
+          "value": 0.98706,
+          "valid": true
+        },
+        {
+          "step": 67,
+          "step_kind": "epoch",
+          "value": 0.98699,
+          "valid": true
+        }
+      ],
+      "status": "recorded",
+      "source": "SYNTHETIC sample diagnostics_outputs/neural_net_diagnostics.json"
+    },
+    {
+      "name": "layer_health.gradient_norm",
+      "unit": "l2 norm",
+      "scope": "end-of-fit probe, one layer",
+      "series_identity": {
+        "phase": "final_fit",
+        "trial": {
+          "value": null,
+          "status": "not_applicable",
+          "reason": "final fit, not an Optuna trial"
+        },
+        "fold": {
+          "value": null,
+          "status": "not_applicable",
+          "reason": "no CV fold in final fit"
+        },
+        "fit_id": "SAMPLE_NN_89_191_147_89_1/neural_net/final_fit",
+        "checkpoint_state": "intermediate"
+      },
+      "points": [],
+      "status": "recorded",
+      "source": "SYNTHETIC sample diagnostics_outputs/neural_net_diagnostics.json",
+      "kind": "scalar",
+      "layer": "network.0",
+      "value": 0.004016
+    }
+  ],
+  "missing": [
+    {
+      "name": "full_epoch_loss_history",
+      "status": "not_recorded",
+      "reason": "only last 10 epochs saved by training_diagnostics.py:517",
+      "reference": "s154a list item 1"
+    },
+    {
+      "name": "optuna_intermediate_values",
+      "status": "not_recorded",
+      "reason": "no trial.report calls in Step 5 Optuna loop",
+      "reference": "s154a list item 2"
+    },
+    {
+      "name": "weight_evolution_snapshots",
+      "status": "not_recorded",
+      "reason": "intermediate per-epoch weight checkpoints were not written",
+      "reference": "o2_design_20261208 figure 01"
+    }
+  ]
+}

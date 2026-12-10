@@ -1,0 +1,338 @@
+{
+  "schema_version": "o2.v1",
+  "classification": "synthetic",
+  "sample": true,
+  "experiment_id": "SAMPLE_PRE_CATBOOST",
+  "family": "catboost",
+  "source_identity": {
+    "run": "SYNTHETIC_sample/o2_v0_pre_catboost",
+    "code_commit": "75b4e8c",
+    "code_label": "SYNTHETIC_PRE",
+    "checkpoint_file": "best_model.cbm",
+    "fit": {
+      "value": "final_fit",
+      "status": "recorded",
+      "source": "SYNTHETIC sample fixture"
+    },
+    "trial": {
+      "value": null,
+      "status": "not_applicable",
+      "reason": "final fit, not an Optuna trial"
+    },
+    "split_seed": {
+      "value": null,
+      "status": "not_recorded",
+      "reason": "PRE code drew train+val/test split with unseeded np.random.permutation"
+    }
+  },
+  "data_identity": {
+    "survivor_file_sha256": "5e01f0a8eec2d7ed5b39eb3a5cd9d9b7f933ac0cbfbdaab3671a932a5c8fdfda",
+    "n_features": 89,
+    "split": "SYNTHETIC unseeded train/val/test split (12323 total, 2464 test)"
+  },
+  "time": {
+    "measured_at": {
+      "value": null,
+      "status": "not_recorded",
+      "reason": "no per-round wall-clock timestamps recorded"
+    },
+    "artifact_completed_at": {
+      "value": "2026-12-07T02:11:54Z",
+      "status": "recorded",
+      "source": "SYNTHETIC sample artifact mtime"
+    },
+    "extracted_at": {
+      "value": "2026-12-08T18:00:00Z",
+      "status": "recorded",
+      "source": "SYNTHETIC sample generator"
+    },
+    "copied_at": {
+      "value": null,
+      "status": "not_recorded",
+      "reason": "recorded in copy_receipt.json, not in the record"
+    }
+  },
+  "provenance": {
+    "original_artifacts": [
+      {
+        "role": "checkpoint",
+        "source_path": "SYNTHETIC_sample/catboost/best_model.cbm",
+        "sha256": "4444444444444444444444444444444444444444444444444444444444444444",
+        "trust_anchor": {
+          "manifest": "STEP5_EXPERIMENTS_SHA256SUMS.txt",
+          "manifest_sha256": "29f2c7e26268789159e531b4ef05bf3ee59531ca15ee901c30b025cd865b27f7",
+          "listed_sha256": "4444444444444444444444444444444444444444444444444444444444444444",
+          "match": true
+        }
+      },
+      {
+        "role": "sidecar",
+        "source_path": "SYNTHETIC_sample/catboost/best_model.meta.json",
+        "sha256": "5555555555555555555555555555555555555555555555555555555555555555",
+        "trust_anchor": {
+          "manifest": "STEP5_EXPERIMENTS_SHA256SUMS.txt",
+          "manifest_sha256": "29f2c7e26268789159e531b4ef05bf3ee59531ca15ee901c30b025cd865b27f7",
+          "listed_sha256": "5555555555555555555555555555555555555555555555555555555555555555",
+          "match": true
+        }
+      }
+    ],
+    "original_verified": true,
+    "extractor": {
+      "script": "observation_console/ingest/extract_step5.py",
+      "git_commit": "1b33964",
+      "script_sha256": "3333333333333333333333333333333333333333333333333333333333333333",
+      "contract_version": "o2.v1.3"
+    },
+    "identity_checks": [
+      {
+        "check": "SYNTHETIC sample check",
+        "ok": true
+      }
+    ],
+    "identity_consistent": true
+  },
+  "configuration": {
+    "selected": {
+      "value": {
+        "iterations": 362,
+        "depth": 8,
+        "learning_rate": 0.022582
+      },
+      "status": "recorded",
+      "source": "SYNTHETIC sample best_model.meta.json:hyperparameters (Optuna choice)"
+    },
+    "configured": {
+      "value": {
+        "iterations": 200,
+        "depth": 8,
+        "learning_rate": 0.022582
+      },
+      "status": "recorded",
+      "source": "SYNTHETIC sample PRE hardcoded CatBoost final-fit parameters (before R-22)"
+    },
+    "effective": {
+      "value": {
+        "iterations": 200,
+        "depth": 8,
+        "learning_rate": 0.022582
+      },
+      "status": "recorded",
+      "source": "SYNTHETIC sample best_model.cbm get_all_params()"
+    },
+    "retained": {
+      "value": {
+        "tree_count": 195,
+        "best_iteration_in_model": 194
+      },
+      "status": "recorded",
+      "source": "SYNTHETIC sample best_model.cbm tree_count_ after best-model selection"
+    }
+  },
+  "topology": {
+    "status": "not_applicable",
+    "reason": "catboost is a gradient-boosted decision tree family and has no neural layer topology",
+    "weights": {
+      "value": null,
+      "status": "not_applicable",
+      "reason": "catboost is a gradient-boosted decision tree family and has no neural layer weight histograms"
+    },
+    "layers": []
+  },
+  "measurements": [
+    {
+      "name": "val_loss",
+      "unit": "mse (get_evals_result_rmse_squared)",
+      "scope": "last 10 of 200 rounds (round_data_sample)",
+      "series_identity": {
+        "phase": "final_fit",
+        "trial": {
+          "value": null,
+          "status": "not_applicable",
+          "reason": "final fit, not an Optuna trial"
+        },
+        "fold": {
+          "value": null,
+          "status": "not_applicable",
+          "reason": "no CV fold in final fit"
+        },
+        "fit_id": "SAMPLE_PRE_CATBOOST/catboost/final_fit",
+        "checkpoint_state": "restored_best"
+      },
+      "points": [
+        {
+          "step": 190,
+          "step_kind": "round",
+          "value": 6.6586e-06,
+          "valid": true
+        },
+        {
+          "step": 191,
+          "step_kind": "round",
+          "value": 6.6578e-06,
+          "valid": true
+        },
+        {
+          "step": 192,
+          "step_kind": "round",
+          "value": 6.6576e-06,
+          "valid": true
+        },
+        {
+          "step": 193,
+          "step_kind": "round",
+          "value": 6.6566e-06,
+          "valid": true
+        },
+        {
+          "step": 194,
+          "step_kind": "round",
+          "value": 6.6563e-06,
+          "valid": true
+        },
+        {
+          "step": 195,
+          "step_kind": "round",
+          "value": 6.6564e-06,
+          "valid": true
+        },
+        {
+          "step": 196,
+          "step_kind": "round",
+          "value": 6.6568e-06,
+          "valid": true
+        },
+        {
+          "step": 197,
+          "step_kind": "round",
+          "value": 6.6576e-06,
+          "valid": true
+        },
+        {
+          "step": 198,
+          "step_kind": "round",
+          "value": 6.6567e-06,
+          "valid": true
+        },
+        {
+          "step": 199,
+          "step_kind": "round",
+          "value": 6.6569e-06,
+          "valid": true
+        }
+      ],
+      "status": "recorded",
+      "source": "SYNTHETIC sample diagnostics_outputs/catboost_diagnostics.json"
+    },
+    {
+      "name": "train_loss",
+      "unit": "mse (get_evals_result_rmse_squared)",
+      "scope": "last 10 of 200 rounds (round_data_sample)",
+      "series_identity": {
+        "phase": "final_fit",
+        "trial": {
+          "value": null,
+          "status": "not_applicable",
+          "reason": "final fit, not an Optuna trial"
+        },
+        "fold": {
+          "value": null,
+          "status": "not_applicable",
+          "reason": "no CV fold in final fit"
+        },
+        "fit_id": "SAMPLE_PRE_CATBOOST/catboost/final_fit",
+        "checkpoint_state": "terminal_epoch"
+      },
+      "points": [
+        {
+          "step": 190,
+          "step_kind": "round",
+          "value": 6.3751e-06,
+          "valid": true
+        },
+        {
+          "step": 191,
+          "step_kind": "round",
+          "value": 6.3703e-06,
+          "valid": true
+        },
+        {
+          "step": 192,
+          "step_kind": "round",
+          "value": 6.3656e-06,
+          "valid": true
+        },
+        {
+          "step": 193,
+          "step_kind": "round",
+          "value": 6.3602e-06,
+          "valid": true
+        },
+        {
+          "step": 194,
+          "step_kind": "round",
+          "value": 6.353e-06,
+          "valid": true
+        },
+        {
+          "step": 195,
+          "step_kind": "round",
+          "value": 6.3494e-06,
+          "valid": true
+        },
+        {
+          "step": 196,
+          "step_kind": "round",
+          "value": 6.345e-06,
+          "valid": true
+        },
+        {
+          "step": 197,
+          "step_kind": "round",
+          "value": 6.3403e-06,
+          "valid": true
+        },
+        {
+          "step": 198,
+          "step_kind": "round",
+          "value": 6.337e-06,
+          "valid": true
+        },
+        {
+          "step": 199,
+          "step_kind": "round",
+          "value": 6.3336e-06,
+          "valid": true
+        }
+      ],
+      "status": "recorded",
+      "source": "SYNTHETIC sample diagnostics_outputs/catboost_diagnostics.json"
+    }
+  ],
+  "missing": [
+    {
+      "name": "full_eval_curve",
+      "status": "not_recorded",
+      "reason": "only last 10 rounds written by training_diagnostics.py:517",
+      "reference": "s154a list item 1"
+    },
+    {
+      "name": "final_fit_settings_sidecar",
+      "status": "not_recorded",
+      "reason": "PRE code predates R-22 final_fit_settings record",
+      "reference": "s154a list item 6"
+    },
+    {
+      "name": "split_indices",
+      "status": "not_recorded",
+      "reason": "unseeded permutation in PRE code; indices never written",
+      "reference": "s154a list item 3"
+    },
+    {
+      "name": "gradient_history",
+      "status": "not_applicable",
+      "reason": "CatBoost tree ensemble has no neural network gradient norms",
+      "reference": "O2 contract v1.1"
+    }
+  ]
+}

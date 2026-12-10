@@ -1,16 +1,39 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
 <meta charset="utf-8">
-<title>/training - CD-21 placeholder</title>
+<title>/training - CD-21 / O2 Model Diagnostics</title>
 <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
-<header>
-  <h1>/training - placeholder for CD-21</h1>
-  <p class="banner">not available: CD-21 (training view) is not built in phase O1. The owner ruled on 2026-12-07 (row B115, Q2) that the console hosts <code>/training</code>, so Quadrant 2 is built once. This route is reserved for it.</p>
+<header class="top">
+  <div class="top-row">
+    <h1>/training - CD-21 / Observation Console O2 Q2</h1>
+    <div class="settings" role="group" aria-label="Settings">
+      <label for="theme-select">Theme</label>
+      <select id="theme-select" aria-label="Light or dark mode">
+        <option value="dark">dark</option>
+        <option value="light">light</option>
+      </select>
+    </div>
+  </div>
+  <div class="banner" id="page-banner"><span class="o2-plain">The section below is still loading. Nothing in it has been checked yet. This page only displays; it changes nothing. </span><details class="o2-tech"><summary>technical details</summary><div class="o2-tech-body">CD-21 route: hosts Quadrant 2 O2 historical / sample model diagnostics when served by /api/o2/index. Read-only; issues no instructions.</div></details></div>
   <nav><a href="/">back to the console</a></nav>
 </header>
+<main class="o2-training-page">
+  <section id="o2-observation" class="o2-host-section" aria-label="Q2 O2 observation records">
+    <div class="o2-host-head">
+      <span class="o2-host-title">Training records</span>
+    <span class="o2-plain" id="o2-section-plain">Loading the record. Nothing is shown until its checks are complete.</span>
+      <span class="state state-warn" id="o2-section-state">loading</span>
+      <span class="o2-host-class" id="o2-section-class">O2</span>
+    <details class="o2-tech" id="o2-section-tech"><summary>technical details</summary><div class="o2-tech-body">Q2 Observation Console — O2 source; O2 section state: loading</div></details>
+    </div>
+    <div class="o2-host-body">
+      <div id="o2-q2-root" class="o2-root" aria-live="polite"></div>
+    </div>
+  </section>
+</main>
 <script src="/static/app.js"></script>
 </body>
 </html>

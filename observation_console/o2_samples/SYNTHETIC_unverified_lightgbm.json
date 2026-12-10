@@ -1,0 +1,154 @@
+{
+  "schema_version": "o2.v1",
+  "classification": "synthetic",
+  "sample": true,
+  "experiment_id": "SAMPLE_UNVERIFIED_LGBM",
+  "family": "lightgbm",
+  "source_identity": {
+    "run": "SYNTHETIC_sample/o2_v0_unverified_provenance_fail",
+    "code_commit": "6b7f2c3",
+    "code_label": "SYNTHETIC_POST",
+    "checkpoint_file": "best_model.txt",
+    "fit": {
+      "value": "final_fit",
+      "status": "recorded",
+      "source": "SYNTHETIC sample fixture"
+    },
+    "trial": {
+      "value": null,
+      "status": "not_applicable",
+      "reason": "final fit, not an Optuna trial"
+    },
+    "split_seed": {
+      "value": 1,
+      "status": "recorded",
+      "source": "SYNTHETIC sample step5_split.seed"
+    }
+  },
+  "data_identity": {
+    "survivor_file_sha256": "5e01f0a8eec2d7ed5b39eb3a5cd9d9b7f933ac0cbfbdaab3671a932a5c8fdfda",
+    "n_features": 89,
+    "split": "SYNTHETIC train/val/test split (seed=1, 2464 test)"
+  },
+  "time": {
+    "measured_at": {
+      "value": null,
+      "status": "not_recorded",
+      "reason": "no per-round timestamps"
+    },
+    "artifact_completed_at": {
+      "value": "2026-12-08T17:59:00Z",
+      "status": "recorded",
+      "source": "SYNTHETIC sample artifact mtime"
+    },
+    "extracted_at": {
+      "value": "2026-12-08T18:01:30Z",
+      "status": "recorded",
+      "source": "SYNTHETIC sample generator"
+    },
+    "copied_at": {
+      "value": null,
+      "status": "not_recorded",
+      "reason": "recorded in copy_receipt.json, not in the record"
+    }
+  },
+  "provenance": {
+    "original_artifacts": [
+      {
+        "role": "checkpoint",
+        "source_path": "SYNTHETIC_sample/lightgbm/best_model.txt",
+        "sha256": "deadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef",
+        "trust_anchor": {
+          "manifest": "STEP5_EXPERIMENTS_SHA256SUMS.txt",
+          "manifest_sha256": "29f2c7e26268789159e531b4ef05bf3ee59531ca15ee901c30b025cd865b27f7",
+          "listed_sha256": "7777777777777777777777777777777777777777777777777777777777777777",
+          "match": false,
+          "reason": "sha256 differs from the manifest"
+        }
+      }
+    ],
+    "original_verified": false,
+    "extractor": {
+      "script": "observation_console/ingest/extract_step5.py",
+      "git_commit": "1b33964",
+      "script_sha256": "3333333333333333333333333333333333333333333333333333333333333333",
+      "contract_version": "o2.v1.3"
+    },
+    "identity_checks": [
+      {
+        "check": "SYNTHETIC sample check",
+        "ok": true
+      }
+    ],
+    "identity_consistent": true
+  },
+  "configuration": {
+    "selected": {
+      "value": null,
+      "status": "unverified",
+      "reason": "provenance check failed: original_verified is false"
+    },
+    "configured": {
+      "value": null,
+      "status": "unverified",
+      "reason": "provenance check failed: original_verified is false"
+    },
+    "effective": {
+      "value": null,
+      "status": "unverified",
+      "reason": "provenance check failed: original_verified is false"
+    },
+    "retained": {
+      "value": null,
+      "status": "unverified",
+      "reason": "provenance check failed: original_verified is false"
+    }
+  },
+  "topology": {
+    "status": "not_applicable",
+    "reason": "lightgbm is a tree ensemble family and has no neural layer topology",
+    "weights": {
+      "value": null,
+      "status": "not_applicable",
+      "reason": "lightgbm is a tree ensemble family and has no neural layer weight histograms"
+    },
+    "layers": []
+  },
+  "measurements": [
+    {
+      "name": "val_loss",
+      "unit": "mse (staged_prediction)",
+      "scope": "excluded due to failed original_verified check",
+      "series_identity": {
+        "phase": "final_fit",
+        "trial": {
+          "value": null,
+          "status": "not_applicable",
+          "reason": "final fit, not an Optuna trial"
+        },
+        "fold": {
+          "value": null,
+          "status": "not_applicable",
+          "reason": "no CV fold in final fit"
+        },
+        "fit_id": "SAMPLE_UNVERIFIED_LGBM/lightgbm/final_fit",
+        "checkpoint_state": {
+          "value": null,
+          "status": "unverified",
+          "reason": "original checkpoint hash does not match preservation manifest"
+        }
+      },
+      "points": [],
+      "status": "unverified",
+      "reason": "original_verified is false (sha256 mismatch against STEP5_EXPERIMENTS_SHA256SUMS.txt)"
+    }
+  ],
+  "missing": [
+    {
+      "name": "provenance_trust",
+      "status": "unverified",
+      "reason": "original_artifacts[0] sha256 deadbeef... != manifest listed_sha256 7777... (O2-D exclusion)",
+      "reference": "O2 contract v1.1 trust chain check 1"
+    }
+  ]
+}

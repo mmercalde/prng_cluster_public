@@ -1,0 +1,260 @@
+{
+  "schema_version": "o2.v1",
+  "classification": "synthetic",
+  "sample": true,
+  "experiment_id": "SAMPLE_MIXED_STATES",
+  "family": "xgboost",
+  "source_identity": {
+    "run": "SYNTHETIC_sample/o2_v0_mixed_not_recorded_inapplicable_invalid",
+    "code_commit": "6b7f2c3",
+    "code_label": "SYNTHETIC_POST",
+    "checkpoint_file": "best_model.json",
+    "fit": {
+      "value": "final_fit",
+      "status": "recorded",
+      "source": "SYNTHETIC sample fixture"
+    },
+    "trial": {
+      "value": null,
+      "status": "not_applicable",
+      "reason": "final fit, not an Optuna trial"
+    },
+    "split_seed": {
+      "value": 1,
+      "status": "recorded",
+      "source": "SYNTHETIC sample step5_split.seed"
+    }
+  },
+  "data_identity": {
+    "survivor_file_sha256": "5e01f0a8eec2d7ed5b39eb3a5cd9d9b7f933ac0cbfbdaab3671a932a5c8fdfda",
+    "n_features": 89,
+    "split": "SYNTHETIC train/val/test split (seed=1, 2464 test)"
+  },
+  "time": {
+    "measured_at": {
+      "value": null,
+      "status": "not_recorded",
+      "reason": "no per-round timestamps in xgboost_diagnostics.json"
+    },
+    "artifact_completed_at": {
+      "value": "2026-12-08T18:00:15Z",
+      "status": "recorded",
+      "source": "SYNTHETIC sample artifact mtime"
+    },
+    "extracted_at": {
+      "value": "2026-12-08T18:01:00Z",
+      "status": "recorded",
+      "source": "SYNTHETIC sample generator"
+    },
+    "copied_at": {
+      "value": null,
+      "status": "not_recorded",
+      "reason": "simulated pre-copy timestamp state in mixed sample"
+    }
+  },
+  "provenance": {
+    "original_artifacts": [
+      {
+        "role": "checkpoint",
+        "source_path": "SYNTHETIC_sample/xgboost/best_model.json",
+        "sha256": "6666666666666666666666666666666666666666666666666666666666666666",
+        "trust_anchor": {
+          "manifest": "STEP5_EXPERIMENTS_SHA256SUMS.txt",
+          "manifest_sha256": "29f2c7e26268789159e531b4ef05bf3ee59531ca15ee901c30b025cd865b27f7",
+          "listed_sha256": "6666666666666666666666666666666666666666666666666666666666666666",
+          "match": true
+        }
+      }
+    ],
+    "original_verified": true,
+    "extractor": {
+      "script": "observation_console/ingest/extract_step5.py",
+      "git_commit": "1b33964",
+      "script_sha256": "3333333333333333333333333333333333333333333333333333333333333333",
+      "contract_version": "o2.v1.3"
+    },
+    "identity_checks": [
+      {
+        "check": "SYNTHETIC sample check",
+        "ok": true
+      }
+    ],
+    "identity_consistent": true
+  },
+  "configuration": {
+    "selected": {
+      "value": {
+        "max_depth": 6,
+        "learning_rate": 0.05,
+        "n_estimators": 196,
+        "subsample": 0.85,
+        "colsample_bytree": 0.8
+      },
+      "status": "recorded",
+      "source": "SYNTHETIC sample best_model.meta.json:hyperparameters"
+    },
+    "configured": {
+      "value": null,
+      "status": "not_recorded",
+      "reason": "XGBoost final_fit_settings not written in Step 5 code (row B121)"
+    },
+    "effective": {
+      "value": null,
+      "status": "not_recorded",
+      "reason": "XGBoost save_model JSON lacks training config (save_config not called)"
+    },
+    "retained": {
+      "value": {
+        "num_trees": 196
+      },
+      "status": "recorded",
+      "source": "SYNTHETIC sample best_model.json gbtree_model_param.num_trees"
+    }
+  },
+  "topology": {
+    "status": "not_applicable",
+    "reason": "xgboost is a gradient-boosted tree family and has no neural layer topology",
+    "weights": {
+      "value": null,
+      "status": "not_applicable",
+      "reason": "xgboost is a gradient-boosted tree family and has no neural layer weight histograms"
+    },
+    "layers": []
+  },
+  "measurements": [
+    {
+      "name": "val_loss",
+      "unit": "mse (staged_prediction)",
+      "scope": "rounds 190..195 with one invalid point at round 193 and an unrecorded gap at round 192",
+      "series_identity": {
+        "phase": "final_fit",
+        "trial": {
+          "value": null,
+          "status": "not_applicable",
+          "reason": "final fit, not an Optuna trial"
+        },
+        "fold": {
+          "value": null,
+          "status": "not_applicable",
+          "reason": "no CV fold in final fit"
+        },
+        "fit_id": "SAMPLE_MIXED_STATES/xgboost/final_fit",
+        "checkpoint_state": {
+          "value": null,
+          "status": "not_recorded",
+          "reason": "xgboost best_iteration is null in diagnostics"
+        }
+      },
+      "points": [
+        {
+          "step": 190,
+          "step_kind": "round",
+          "value": 7.12e-06,
+          "valid": true
+        },
+        {
+          "step": 191,
+          "step_kind": "round",
+          "value": 7.1e-06,
+          "valid": true
+        },
+        {
+          "step": 193,
+          "step_kind": "round",
+          "value": null,
+          "valid": false,
+          "status": "invalid",
+          "reason": "non-finite NaN scrubbed during extraction"
+        },
+        {
+          "step": 194,
+          "step_kind": "round",
+          "value": 7.08e-06,
+          "valid": true
+        },
+        {
+          "step": 195,
+          "step_kind": "round",
+          "value": 7.07e-06,
+          "valid": true
+        }
+      ],
+      "status": "recorded",
+      "source": "SYNTHETIC sample diagnostics_outputs/xgboost_diagnostics.json"
+    },
+    {
+      "name": "sidecar.r2",
+      "unit": "r2",
+      "scope": "synthetic invalid series check",
+      "series_identity": {
+        "phase": "final_fit",
+        "trial": {
+          "value": null,
+          "status": "not_applicable",
+          "reason": "final fit, not an Optuna trial"
+        },
+        "fold": {
+          "value": null,
+          "status": "not_applicable",
+          "reason": "no CV fold in final fit"
+        },
+        "fit_id": "SAMPLE_MIXED_STATES/xgboost/final_fit",
+        "checkpoint_state": {
+          "value": null,
+          "status": "invalid",
+          "reason": "series failed finite-value and schema bounds check"
+        }
+      },
+      "points": [],
+      "status": "invalid",
+      "reason": "SYNTHETIC sample invalid series: non-finite values detected in source artifact"
+    },
+    {
+      "name": "layer_health.gradient_norm",
+      "unit": "l2 norm",
+      "scope": "neural layer diagnostics",
+      "series_identity": {
+        "phase": "final_fit",
+        "trial": {
+          "value": null,
+          "status": "not_applicable",
+          "reason": "final fit, not an Optuna trial"
+        },
+        "fold": {
+          "value": null,
+          "status": "not_applicable",
+          "reason": "no CV fold in final fit"
+        },
+        "fit_id": "SAMPLE_MIXED_STATES/xgboost/final_fit",
+        "checkpoint_state": {
+          "value": null,
+          "status": "not_applicable",
+          "reason": "xgboost has no neural layers"
+        }
+      },
+      "points": [],
+      "status": "not_applicable",
+      "reason": "xgboost is a tree ensemble family and does not produce neural gradient norms"
+    }
+  ],
+  "missing": [
+    {
+      "name": "final_fit_settings",
+      "status": "not_recorded",
+      "reason": "XGBoost has no final_fit_settings record in sidecar (row B121)",
+      "reference": "s154a list item 5"
+    },
+    {
+      "name": "dead_neuron_fraction",
+      "status": "not_applicable",
+      "reason": "tree ensemble family has no neural activation units",
+      "reference": "O2 contract v1.1"
+    },
+    {
+      "name": "sidecar.r2",
+      "status": "invalid",
+      "reason": "synthetic invalid measurement failed finite-value validation",
+      "reference": "O2 contract v1.1 status vocabulary"
+    }
+  ]
+}

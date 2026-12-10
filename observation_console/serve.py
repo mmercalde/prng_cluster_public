@@ -4,6 +4,8 @@
 Read-only. Python standard library only. Binds 127.0.0.1 only; there is no option
 to bind any other address. Reads only files inside observation_console/fixtures/
 (data) and observation_console/static/ (page assets). Every fixture is SYNTHETIC.
+O2 (s157c): the /api/o2/ routes also read the historical observation cache given by
+--cache (default ~/tfm_observation_cache), and nothing else; see the O2 section below.
 
 Run:  python3 observation_console/serve.py --port 7690
 Then open http://127.0.0.1:7690/ in a browser on the same machine.
@@ -15,6 +17,7 @@ any production path, any Optuna database, the miner ledger.
 import argparse
 import datetime
 import hashlib
+import importlib.util
 import json
 import math
 import os
@@ -610,6 +613,266 @@ def build_panel(panel_id):
     return env
 
 
+# ------------------------------------------------------------ O2 historical observation cache
+#
+# Read-only, from --cache only. Contract: docs/research/console/O2_OBSERVATION_CONTRACT_v1.md. What a valid
+# record is lives in o2_validate.py, which the extractor uses too. This file reads bytes, checks them against the
+# cache manifest and asks o2_validate.verdict() once per record; the index and the detail route both use that answer.
+# An excluded record is described by fixed reason codes and their fixed sentences ("reason"). "detail" may quote the
+# value that failed: it is technical evidence, and the page shows it as such.
+
+def _load_validator():
+    """o2_validate.py from this folder, by path: the same file and the same module object as the extractor's."""
+    mod = sys.modules.get("o2_validate")
+    if mod is None:
+        spec = importlib.util.spec_from_file_location("o2_validate", os.path.join(HERE, "o2_validate.py"))
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules["o2_validate"] = mod
+        spec.loader.exec_module(mod)
+    return mod
+
+
+o2v = _load_validator()
+
+O2_CACHE_DIR = ""                        # set by main() or a test; empty means "no cache"
+O2_MANIFEST = "cache_manifest.json"
+O2_MANIFEST_SHA = "cache_manifest.json.sha256"
+O2_COPY_RECEIPT = "copy_receipt.json"    # written by copy_to_ser8.sh after the copy; never part of a record
+O2_MANIFEST_MAX_BYTES = 2 * 1024 * 1024
+O2_RECEIPT_MAX_BYTES = 64 * 1024
+O2_MAX_FILES = 5000
+O2_HISTORICAL_FRESHNESS = "historical - an immutable completed record; freshness applies only to live channels"
+
+
+def _o2_rel_parts(rel):
+    """Split a cache-relative path; refuse anything but NAME or records/EXP/FAMILY.json."""
+    if not isinstance(rel, str):
+        raise Unreadable("refused: cache path is not text")
+    parts = rel.split("/")
+    if not all(o2v.NAME_RE.fullmatch(p) for p in parts):
+        raise Unreadable("refused: cache path %r" % rel)
+    if len(parts) == 1 or (len(parts) == 3 and parts[0] == "records" and parts[2].endswith(".json")):
+        return parts
+    raise Unreadable("refused: cache path %r is not records/<experiment>/<family>.json" % rel)
+
+
+def _o2_read(rel, limit):
+    """Read a cache file by relative path. (bytes, None) or (None, reason-if-absent). Raises Unreadable."""
+    root = O2_CACHE_DIR
+    parts = _o2_rel_parts(rel)
+    path = os.path.join(root, *parts)
+    for i in range(1, len(parts) + 1):
+        if os.path.islink(os.path.join(root, *parts[:i])):
+            raise Unreadable("refused: symlink in cache path %r" % rel)
+    if not _inside(path, root):
+        raise Unreadable("refused: path escapes the cache folder: %r" % rel)
+    if not os.path.isfile(path):
+        return None, "absent"
+    try:
+        size = os.stat(path).st_size
+        if size > limit:
+            raise Unreadable("refused: %s is %d bytes, over the %d-byte limit (contract rule 7)" % (rel, size, limit))
+        with open(path, "rb") as fh:
+            data = fh.read(limit + 1)
+    except OSError as exc:
+        raise Unreadable("%s: %s" % (type(exc).__name__, exc.strerror or exc))
+    if len(data) > limit:
+        raise Unreadable("refused: %s grew over the %d-byte limit while read" % (rel, limit))
+    return data, None
+
+
+def _o2_strict_json(data, what):
+    try:
+        return o2v.strict_json(data)
+    except ValueError as exc:            # UnicodeDecodeError is a ValueError
+        raise Unreadable("%s is not strict JSON: %s" % (what, exc))
+
+
+def _o2_cache_size():
+    """Total bytes under the cache folder (bounded walk). Raises Unreadable over the limits."""
+    total, n = 0, 0
+    for d, dirs, files in os.walk(O2_CACHE_DIR, followlinks=False):
+        for f in files:
+            n += 1
+            if n > O2_MAX_FILES:
+                raise Unreadable("refused: more than %d files in the cache folder" % O2_MAX_FILES)
+            try:
+                total += os.lstat(os.path.join(d, f)).st_size
+            except OSError:
+                pass
+            if total > o2v.CACHE_MAX_BYTES:
+                raise Unreadable("refused: cache folder over %d bytes (contract rule 7)" % o2v.CACHE_MAX_BYTES)
+    return total
+
+
+def _o2_copied_at(verified_manifest_sha, built_at=None):
+    """copied_at as a status block: only from a copy receipt that names this verified cache manifest."""
+    try:
+        data, _ = _o2_read(O2_COPY_RECEIPT, O2_RECEIPT_MAX_BYTES)
+        if data is None:
+            return {"value": None, "status": "not_recorded", "reason": "no copy_receipt.json in the cache folder"}
+        return o2v.receipt_block(_o2_strict_json(data, O2_COPY_RECEIPT), verified_manifest_sha, built_at,
+                                 datetime.datetime.fromtimestamp(CLOCK(), datetime.timezone.utc))
+    except Unreadable as exc:
+        return {"value": None, "status": "invalid", "reason": str(exc)}
+
+
+def o2_load_cache():
+    """Read and check the whole cache. Returns {"state", "error", "manifest", "copied_at", "trusted": {(e,f): rec},
+    "listing": [...], "excluded": [...]}. Never raises for content problems; they become exclusions."""
+    out = {"state": OK, "error": None, "manifest": {}, "trusted": {}, "listing": [], "excluded": [],
+           "copied_at": {"value": None, "status": "not_recorded", "reason": "cache not available"}}
+    if not O2_CACHE_DIR or not os.path.isdir(O2_CACHE_DIR):
+        out["state"], out["error"] = NOT_AVAILABLE, "no cache folder (--cache)"
+        return out
+    try:
+        total = _o2_cache_size()
+        mdata, _ = _o2_read(O2_MANIFEST, O2_MANIFEST_MAX_BYTES)
+        if mdata is None:
+            raise Unreadable("cache_manifest.json absent")
+        man = _o2_strict_json(mdata, O2_MANIFEST)
+        if not (isinstance(man, dict) and man.get("schema_version") == o2v.SCHEMA
+                and isinstance(man.get("records"), list)):
+            raise Unreadable("cache_manifest.json is not an %s manifest" % o2v.SCHEMA)
+    except Unreadable as exc:
+        out["state"], out["error"] = UNREADABLE, str(exc)
+        return out
+    man_sha = hashlib.sha256(mdata).hexdigest()
+    try:
+        sdata, _ = _o2_read(O2_MANIFEST_SHA, 4096)
+        words = sdata.decode("ascii", "replace").split() if sdata is not None else None
+        man_problem = o2v.manifest_copy_problem(man_sha, (words or [""])[0] if words is not None else None)
+    except Unreadable as exc:
+        man_problem = "cache_manifest.json.sha256 unreadable: %s" % exc
+    sm = man.get("source_manifest")
+    out["manifest"] = {"sha256": man_sha, "verified": man_problem is None, "problem": man_problem or "",
+                       "contract_version": str(man.get("contract_version", "")),
+                       "built_at": str(man.get("built_at", "")), "builder": str(man.get("builder", "")),
+                       "records_listed": len(man["records"]), "cache_bytes": total,
+                       "source_manifest_sha256": str(sm.get("sha256", "")) if isinstance(sm, dict) else "",
+                       "source_manifest_verified": o2v.source_manifest_problem(man) is None}
+    out["copied_at"] = _o2_copied_at(None if man_problem else man_sha, man.get("built_at"))
+
+    def exclude(rel, exp, fam, failed, rec=None):
+        # failed: [o2v.failure(...), ...]. The two trust results stay separate booleans next to the failed checks, so a
+        # reader never has to infer one from the other. A record that could not be read was never evaluated, so it
+        # claims nothing.
+        checks = sorted({c for c, _code, _d in failed})
+        codes = list(dict.fromkeys(code for _c, code, _d in failed))
+        sentences = [o2v.REASONS[code][1] for code in codes]
+        cls = rec.get("classification") if isinstance(rec, dict) else None
+        out["excluded"].append({
+            "path": rel, "experiment_id": exp, "family": fam,
+            "classification": cls if isinstance(cls, str) and cls in o2v.CLASSIFICATIONS else "", "trusted": False,
+            "cache_verified": o2v.CHECK_CACHE not in checks,
+            "original_verified": rec is not None and o2v.CHECK_ORIGINAL not in checks,
+            "original_check": "evaluated" if rec is not None else "not evaluated: the record could not be read",
+            "failed_checks": checks, "reason_codes": codes, "reasons": sentences, "reason": "; ".join(sentences),
+            "detail": "; ".join("%s: %s" % (code, d) for _c, code, d in failed)})
+
+    now = datetime.datetime.fromtimestamp(CLOCK(), datetime.timezone.utc)
+    entries, counts = [], {}
+    for ent in man["records"]:
+        rel = ent.get("path") if isinstance(ent, dict) else None
+        try:
+            parts = _o2_rel_parts(rel)
+            if len(parts) != 3:
+                raise Unreadable("manifest entry %r is not a record path" % rel)
+        except Unreadable as exc:
+            exclude(str(rel), "", "", [o2v.failure("cache_path", exc)])
+            continue
+        if rel not in counts:
+            entries.append((rel, parts[1], parts[2][:-len(".json")], ent))
+        counts[rel] = counts.get(rel, 0) + 1
+
+    for rel, exp, fam, ent in entries:
+        failed = [o2v.failure("cache_manifest", man_problem)] if man_problem else []
+        if counts[rel] > 1:
+            exclude(rel, exp, fam, [o2v.failure("cache_listed_twice", "listed twice in cache_manifest.json")])
+            continue
+        try:
+            data, _absent = _o2_read(rel, o2v.RECORD_MAX_BYTES)
+            if data is None:
+                raise Unreadable("listed but absent")
+        except Unreadable as exc:
+            exclude(rel, exp, fam, failed + [o2v.failure("cache_unreadable", exc)])
+            continue
+        sha = hashlib.sha256(data).hexdigest()
+        changed = o2v.copy_problem(ent, sha, len(data))
+        if changed:
+            failed.append(o2v.failure("cache_changed", changed))
+        try:
+            rec = _o2_strict_json(data, rel)
+        except Unreadable as exc:
+            exclude(rel, exp, fam, failed + [o2v.failure("contract_json", exc)])
+            continue
+        try:
+            failed = o2v.verdict(rec, exp, fam, man, failed, now)
+        except Exception as exc:  # noqa: BLE001 - one record that cannot be checked is excluded; the rest still load
+            exclude(rel, exp, fam, failed + [
+                o2v.failure("uncheckable", "record could not be checked (%s: %s)" % (type(exc).__name__, exc))])
+            continue
+        if failed:
+            exclude(rel, exp, fam, failed, rec)
+            continue
+        out["trusted"][(exp, fam)] = rec
+        out["listing"].append({
+            "path": rel, "experiment_id": exp, "family": fam, "classification": rec["classification"],
+            "trusted": True, "cache_verified": True, "original_verified": True,
+            "verdict": {"trusted": True, "contract_version": o2v.CONTRACT_VERSION, "experiment_id": exp,
+                        "family": fam, "cache_generation": man_sha, "record_sha256": sha,
+                        "checks": {c: True for c in (o2v.CHECK_VERSION, o2v.CHECK_CACHE, o2v.CHECK_CONTRACT,
+                                                     o2v.CHECK_ORIGINAL, o2v.CHECK_IDENTITY)}},
+            "code_label": rec["source_identity"]["code_label"], "run": rec["source_identity"]["run"]})
+    # Files present but not listed are never served (no silent substitution, O2-D). A directory symlink is never
+    # followed; it is named here too.
+    rec_root = os.path.join(O2_CACHE_DIR, "records")
+    if os.path.isdir(rec_root) and not os.path.islink(rec_root):
+        for d, dirs, files in os.walk(rec_root, followlinks=False):
+            for f in sorted(x for x in dirs if os.path.islink(os.path.join(d, x))) + sorted(files):
+                rel = os.path.relpath(os.path.join(d, f), O2_CACHE_DIR).replace(os.sep, "/")
+                if rel not in counts:
+                    exclude(rel, "", "", [o2v.failure(
+                        "cache_not_listed", "present in the cache but not listed in cache_manifest.json")])
+    out["listing"].sort(key=lambda r: (r["experiment_id"], r["family"]))
+    return out
+
+
+def o2_index():
+    st = o2_load_cache()
+    return {"classification": "historical", "freshness": O2_HISTORICAL_FRESHNESS,
+            "states": [st["state"]], "error": st["error"] or "",
+            "cache_manifest": st["manifest"], "copied_at": st["copied_at"], "read_at": _iso(CLOCK()),
+            "trust_rule": "a record is shown only if every check in its verdict passed: record_version, "
+                          "cache_verified, contract, original_verified and identity_consistent. Every other record "
+                          "is in the excluded list with fixed reason sentences; its detail field may quote the "
+                          "value that failed, as technical evidence",
+            "records": st["listing"], "excluded": st["excluded"]}
+
+
+def o2_record(experiment_id, family):
+    """(http code, body). The verdict is the index's own: same loader, same checks. An excluded record returns its
+    reasons only, never its data (O2-D)."""
+    if not (o2v.NAME_RE.fullmatch(experiment_id or "") and o2v.NAME_RE.fullmatch(family or "")):
+        return 404, {"error": "unknown record", "states": [NOT_AVAILABLE]}
+    st = o2_load_cache()
+    if st["state"] != OK:
+        return 200, {"states": [st["state"]], "error": st["error"], "record": None}
+
+    def mine(rows):
+        return [r for r in rows if r["experiment_id"] == experiment_id and r["family"] == family]
+    ex = mine(st["excluded"])
+    if ex:
+        return 200, {"states": ["excluded"], "trusted": False, "excluded": ex[0], "record": None}
+    listed = mine(st["listing"])
+    if listed:
+        return 200, {"states": [OK], "classification": "historical", "freshness": O2_HISTORICAL_FRESHNESS,
+                     "trusted": True, "cache_verified": True, "original_verified": True,
+                     "verdict": listed[0]["verdict"], "copied_at": st["copied_at"],
+                     "read_at": _iso(CLOCK()), "record": st["trusted"][(experiment_id, family)]}
+    return 404, {"error": "unknown record", "states": [NOT_AVAILABLE]}
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "TFMObservationConsoleO1"
 
@@ -656,6 +919,22 @@ class Handler(BaseHTTPRequestHandler):
                        "states": [UNREADABLE], "data": None,
                        "error": "internal error: %s: %s" % (type(exc).__name__, exc)}
             return self._json(200, env)
+        if path == "/api/o2/index":
+            try:
+                return self._json(200, o2_index())
+            except Exception as exc:  # last guard: a bad cache never drops the O1 panels
+                return self._json(200, {"states": [UNREADABLE], "error": "internal error: %s: %s" % (
+                    type(exc).__name__, exc), "records": [], "excluded": []})
+        if path.startswith("/api/o2/record/"):
+            bits = path[len("/api/o2/record/"):].split("/")
+            if len(bits) != 2:
+                return self._json(404, {"error": "unknown record", "states": [NOT_AVAILABLE]})
+            try:
+                code, body = o2_record(bits[0], bits[1])
+            except Exception as exc:
+                code, body = 200, {"states": [UNREADABLE], "record": None,
+                                   "error": "internal error: %s: %s" % (type(exc).__name__, exc)}
+            return self._json(code, body)
         return self._send(404, b"not available", "text/plain")
 
 
@@ -666,7 +945,11 @@ def make_server(port):
 def main(argv=None):
     ap = argparse.ArgumentParser(description="TFM Observation Console O1 (offline, SYNTHETIC fixtures)")
     ap.add_argument("--port", type=int, default=7690)
+    ap.add_argument("--cache", default="~/tfm_observation_cache",
+                    help="O2 historical source: the only folder the O2 routes read (default ~/tfm_observation_cache)")
     args = ap.parse_args(argv)
+    global O2_CACHE_DIR
+    O2_CACHE_DIR = os.path.expanduser(args.cache)
     srv = make_server(args.port)
     host, port = srv.server_address[:2]
     print("Observation Console O1 (SYNTHETIC fixtures) on http://%s:%d/" % (host, port), flush=True)

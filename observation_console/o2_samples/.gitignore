@@ -1,0 +1,2 @@
+# SYNTHETIC O2 sample records are tracked on purpose; the root .gitignore ignores *.json.
+!*.json

@@ -108,3 +108,59 @@ A record is trusted only if both are true. The two results are shown separately;
 
 ## Weight histograms (v1.3, 19:58, lead; owner 19:57)
 Per layer with weights, inside topology.layers[i]: "weights": {"status": "recorded", "source": "checkpoint tensor <key>, saved state only (restored best epoch)", "tensor_key": "...", "count": N, "mean": x, "std": x, "min": x, "max": x, "l2_norm": x, "bins": [edges...], "counts": [...]} with 32 equal bins; bias stats the same under "bias". Saved state only: never labelled as a history. Missing -> status block with reason. Tree families: not_applicable.
+
+
+## v1.3 clarifications (2026-12-09; Beta X-CONSOLE-O2-TRUST R4 Q3 and the s178a attack)
+
+`schema_version` stays `o2.v1` and the contract version stays `o2.v1.3`. The lists named here are in
+`observation_console/o2_validate.py`, which the extractor and the server both use.
+
+1. **Closed measurement vocabulary (rule 5).** The names a measurement may have, and the kind of each, are the closed list
+   `MEASUREMENTS`. `MEASUREMENT_RULES` gives each one its type, its range and the model families that have it: a loss is not
+   negative, a percentage is 0 to 100, a yes/no measurement is true or false. A recorded value outside its rule is refused;
+   the extractor writes it as `invalid` with the reason. Adding a diagnostic changes three things together: the extractor,
+   these two lists, and the page's fixed heading (`O2_MEASUREMENT_LABELS` in `static/app.js`).
+2. **Closed settings vocabulary (rule 5).** The settings of all four stages, `overrides` and `cross_check.built_with` are the
+   closed list `SETTINGS`, per model family, each with its type and range. A setting that counts something is a JSON integer:
+   `900.0` is refused where `900` is meant. A seed is one integer, never a list. Adding a setting changes `SETTINGS` and the
+   page's `O2_SETTING_NAMES` together.
+3. **What rule 5 forbids is decided by what a value is, not by words in its name.** A hit probability or a seed, candidate or
+   number list is on none of the closed lists, so it is refused under any name. An input column's name in a top-10 table is
+   data: a column such as `global_reseed_probability` is accepted. A row named after one seed or number (`seed_998877`) is
+   not an input column and is refused. Column classes and the keys of `data_identity.split` are closed lists. Free text is
+   refused only when it states a hit probability with a figure, or lists seeds.
+4. **32 container levels.** The root object counts as level one. Only objects and arrays add a level. A record with more than
+   32 levels is rejected before admission. The byte limit of rule 7 still applies.
+5. **A record with a failed own check is excluded as a whole.** The failure cases are: Step 5 recorded an explicit mismatch
+   (`final_fit_settings.match` is false, or `mismatched_keys` is not empty), also when the settings cannot be read from the
+   checkpoint; a `built_with` value differs from the value read from the model file; a `checks` entry has `ok: false`. The
+   extractor still writes the record, carries the failure in `effective.cross_check` or `effective.checks`, marks the stage
+   `invalid` and gives the reason. The server lists the record under "excluded" with that reason and returns no record in the
+   detail reply. A documented data gap (a status block with its reason) and an absent comparison verdict
+   (`match_recorded_by_step5: "absent"`) are not failures and do not exclude a record. Numbers are compared only where both
+   sides are recorded.
+6. **A record's files are its own experiment's.** The last part of `source_identity.run` and of `experiment_folder`, and a
+   folder in every `source_path`, is the `experiment_id`, or the folder name `EXPERIMENT_FOLDERS` gives for it. One folder
+   name belongs to one experiment.
+7. **Whose numbers (rule 4).** `trial` and `fold` are status blocks, also when the number is known. A record whose fit is
+   `optuna_trial` or `cv_fold`, or that names a trial without naming its fit, holds that trial's numbers only. When the record
+   does not name its fit, the page says so and claims nothing more.
+8. **Required evidence fields.** These were required by the code and not yet named above. The record's `provenance` holds
+   `identity_checks` (at least one) and `identity_consistent` (true only when every check is ok), and
+   `provenance.extractor` holds `contract_version`:
+
+   ```json
+   {"identity_checks": [{"check": "sidecar model_type == family", "ok": true}], "identity_consistent": true,
+    "extractor": {"script": "observation_console/ingest/extract_step5.py", "git_commit": "...", "script_sha256": "...",
+                  "contract_version": "o2.v1.3"}}
+   ```
+
+   `cache_manifest.json` holds `contract_version` and the pinned preservation manifest:
+
+   ```json
+   {"contract_version": "o2.v1.3",
+    "source_manifest": {"name": "STEP5_EXPERIMENTS_SHA256SUMS.txt",
+                        "sha256": "29f2c7e26268789159e531b4ef05bf3ee59531ca15ee901c30b025cd865b27f7", "matches_contract": true}}
+   ```
+
+   An earlier cache without this evidence is not trusted. Its records are extracted again from the preserved originals.
