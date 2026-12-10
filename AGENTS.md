@@ -132,6 +132,8 @@ Full text: `docs/TFM_RESEARCH_PHILOSOPHY_AND_MINDSET.md`.
 2. **Never commit and never push.** Michael commits and pushes, to both remotes.
 3. **Never launch the pipeline, a fleet run, or a worker.** No `watcher_agent.py --run-pipeline`,
    no `gate12_launch.sh`, no `launch_fleet_manual.sh`.
+   This rule binds Beta and every agent session. It does not bind WATCHER, which may start runs by
+   itself within its registered switches and limits (owner rulings, 2026-12-10; `CLAUDE.md` section 1 rule 3).
 4. **Never install, upgrade, downgrade or remove any package, driver, kernel or OS component**
    on any machine. No `pip install`, no `apt`.
 5. **Never connect to the rigs or the Proxmox hosts.** Your work is on this machine only.

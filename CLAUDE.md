@@ -136,8 +136,14 @@ Read the hits; a keyword match is not a finding until the surrounding text has b
    `git push origin main && git push public main`
    (`origin` = private `mmercalde/prng_cluster_project`,
    `public` = `mmercalde/prng_cluster_public`).
-3. **Never launch the pipeline autonomously.** `watcher_agent.py --run-pipeline`
-   spins 26 GPUs. Always Michael-initiated, always `nohup`, never `tmux`.
+3. **An agent session never starts a pipeline run by itself.** This binds Claude, Beta and every
+   spawned agent: none of them runs `watcher_agent.py --run-pipeline` or starts a fleet run without
+   Michael's yes for that run. It does not bind WATCHER. WATCHER is the autonomous operator of TFM:
+   it may start a run by itself when its own rules call for one, loop back, open a new window search
+   and use the GPUs with no person present, within its registered switches and limits and subject to
+   the stop switch. A new draw is graded; it does not by itself restart anything, and it never
+   interrupts a run in progress (owner rulings, 2026-12-10; `logs/e2e_session/OWNER_RULING_four_track_lanes_20261209.txt`).
+   Runs use `nohup`, never `tmux`.
 4. **No hardcoding.** No values baked from memory or a stale doc — only from a
    live check or a committed source file.
 5. **Verify bugs before fixing. Never restore from backup — fix forward.**
