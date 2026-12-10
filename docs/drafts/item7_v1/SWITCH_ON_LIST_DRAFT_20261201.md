@@ -36,7 +36,7 @@ changes nothing.
 - `docs/drafts/grading_v1/PLAN_OUTCOME_KNOWN_LOG_20261129.md` §5 (`:191-203`): what 6-P2 must supply before
   any real draw goes through K3.
 - `OWNER_RULING_no_manual_approval_20261130.txt` items 1-3: the gate approves; requests are record-only;
-  BOOTSTRAP ends at 30 counted grades, built with item 7.
+  BOOTSTRAP ends at 30 counted grades, built with item 7. [SUPERSEDED 2026-12-10 (owner): no BOOTSTRAP stage was built, and the owner removed the 30-grade exit on 2026-12-01; `docs/drafts/governance_stages_20261210/RESEARCH_s185a.md`.]
 
 **Labels:**
 
@@ -162,7 +162,7 @@ algorithm as the baseline. So the first loop run uses **off**, and on is the cha
 
 - Live workspace mode: the loop is replay only (`agents/watcher_loop.py:281`).
 - The regime route (Steps 1-6 or 0-6) and BOOTSTRAP exit at 30 counted grades: item 7, NOT BUILT
-  (TODO `:55`; `OWNER_RULING_no_manual_approval_20261130.txt:4`).
+  (TODO `:55`; `OWNER_RULING_no_manual_approval_20261130.txt:4`). [SUPERSEDED 2026-12-10 (owner): no BOOTSTRAP stage was built, and the owner removed the 30-grade exit on 2026-12-01; `docs/drafts/governance_stages_20261210/RESEARCH_s185a.md`.]
 - The 6-P2 real fetcher and publication (`PLAN_OUTCOME_KNOWN_LOG:197-203`).
 - The counted-label switch (plan v4 `:775`).
 - Item 6 lane 3 (LL-12..14, CD-17) is not in plan v4. "Item 6 is not closed until lane 3 lands"
@@ -207,7 +207,7 @@ thing and checks it before the next.
    and the counted-label switch (plan v4 `:775`).
 4. The owner's P6 and P7 decisions. Then the order is the Stage 1 list, with `--loop-poll-seconds` above 0,
    and K3 `--stage` then `--release` around each grade.
-5. Item 7 (the gate, BOOTSTRAP at 30): then `--regime-step0` (once it is wired), `--step2-apply on` as the
+5. Item 7 (the gate, BOOTSTRAP at 30) [SUPERSEDED 2026-12-10 (owner): no BOOTSTRAP stage was built, and the owner removed the 30-grade exit on 2026-12-01; `docs/drafts/governance_stages_20261210/RESEARCH_s185a.md`.]: then `--regime-step0` (once it is wired), `--step2-apply on` as the
    first challenger, and `rule_a_cap off` only by owner ruling.
 
 ## Not searched

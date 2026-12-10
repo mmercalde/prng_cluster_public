@@ -1044,7 +1044,7 @@ tracking it.** **`TB_RULING_S179_IMPLEMENTATION_AUTH.md` is the LIVE AUTHORITY.*
 line counts, verdicts and the follow-up brief per ruling → **catalog §1.1** (rows `TB_RULING_S176`…
 `S179`); **whether the implementation landed → catalog §7 gap 8**, which states it correctly:
 *"This is not a claim that it did not land."* Same shape as D3.0-B — a governed requirement whose
-completion nobody has checked. **Does not touch a step-1-confined soak.**
+completion nobody has checked. **Does not touch a step-1-confined soak.** [SUPERSEDED 2026-12-10 (owner): the S176-S179 stage rules (BOOTSTRAP, CALIBRATING, GOVERNED) were planning and were never built; the current walk-forward gate (item 7, c265d3c) does not use them. Research: docs/drafts/governance_stages_20261210/RESEARCH_s185a.md. Owner rulings: 2026-11-30 (the gate approves, no manual approvals), 2026-12-10 (WATCHER autonomy, CLAUDE.md section 1 rule 3). Not superseded: the no-look-ahead rule of S176 section 7 Phase C, which the driver, the grader and the gate still use. The S179 implementation did not land (`docs/CHAPTER_13_AUDIT.md:506`).]
 
 **The v4.0 objective was a tautology.** `TB_RULING_REQUEST_STEP2_v4_1_OBJECTIVE.md`: the smoke test
 returned **WSI = 0.9997 on trial 1** because the formula's dominant term (w3 ≈ 0.82) was
@@ -2680,7 +2680,7 @@ these is closed; **do not re-derive them from this list**, which is a pointer, n
 | 5 | `daily3_scraper.py` is now tracked (`334dacf`) but **has no design document**; 6-P2 REV4 is still a draft pending Beta |
 | 6 | **eleven chapters have never been audited** — 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, ~11,000 lines, against a measured base rate of 9/41 (Ch 1) and 17/55 (Ch 3). **Wider than BACKLOG §1's "3, 5, 6, 8, 13"** |
 | 7 | **three binaries in `docs/` were not read** — two PDFs and `TEAM_BETA_REVIEW_kfolds_S100.docx`. *If the k-folds review contains a binding ruling, no catalog carries it* |
-| 8 | whether the **S179-authorised KPI governance implementation landed** is still unestablished — no changelog in the entire Gate-12 window mentions KPI. **Not a claim that it did not land** |
+| 8 | whether the **S179-authorised KPI governance implementation landed** is still unestablished — no changelog in the entire Gate-12 window mentions KPI. **Not a claim that it did not land** [SUPERSEDED 2026-12-10 (owner): it did not land (`docs/CHAPTER_13_AUDIT.md:506`); the S176-S179 stage rules were planning and the current gate does not use them; `docs/drafts/governance_stages_20261210/RESEARCH_s185a.md`.] |
 | 9 | ★ **the Gate-12 brief corpus is not in the repository** — from 2026-08-11 the operative briefs and reports were written to **`~/dashboard_work/`**. The changelogs name them precisely, so the trail is traversable, but the artifacts are **host state** |
 | 10 | the skill was stale by its own record — **this revision (v27) is that gap being closed**; it stays open until all three copies are current (§7) |
 | 11 | **window-anchor Implementation Brief I does not exist.** Expected next artifact, **not a defect** |

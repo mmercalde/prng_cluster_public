@@ -62,7 +62,9 @@ learn in a loop, and the loop is meant to get better over time. The target is an
    the main code.
 8. **Walk-forward on back draws is the gate.** What selfplay finds is judged on historical
    draws it did not score itself on, against the current settings.
-9. **WATCHER** applies what passes. A person approves each change for now.
+9. **WATCHER** applies what passes. The walk-forward gate approves each change; no person
+   approves it (owner ruling, 2026-11-30). The gate's apply switch is off on main until its first
+   real test (`configs/walk_forward_gate.json:6`).
 
 A result from one window, searched once and trained once, is one frozen pass. It is not a
 measurement of the loop. Regime change is expected from the draw procedures

@@ -18,7 +18,7 @@
 >    Invariant 1, Invariant 3, the Complete Flow step 3 and the Enforcement checklist.
 >    Chapter 13 still grades every live draw afterwards and still detects the regime change.
 >    Prior record: S176/S179 hold the KPI triggers audit-only "until a walk-forward baseline
->    exists" (`docs/CHAPTER_13_AUDIT.md:90`, `:192`).
+>    exists" (`docs/CHAPTER_13_AUDIT.md:90`, `:192`). [SUPERSEDED 2026-12-10 (owner): the S176-S179 stage rules were planning, never built, and the current walk-forward gate does not use them; `docs/drafts/governance_stages_20261210/RESEARCH_s185a.md`. Point 1 itself is unchanged.]
 > 2. **Selfplay runs when TFM is idle**, waiting for new draws or for WATCHER, and may then use
 >    any or all resources. It is scheduled around the fixed draw times and gives the resources back by
 >    the entry-close times (1:00 p.m. and 6:30 p.m. California time; the draws follow). Owner, 2026-12-09: "it runs

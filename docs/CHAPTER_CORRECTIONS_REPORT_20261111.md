@@ -500,7 +500,7 @@ Merged duplicates (6):
 - Lifting it would enable: unattended 3→6 or 1→6 runs. No execute path exists yet (R-56).
 
 **D-15 KPI triggers audit-only.** (Ch13 S2)
-- Held by: `TB_RULING_S176:795-821`; `S179:513-547`.
+- Held by: `TB_RULING_S176:795-821`; `S179:513-547`. [SUPERSEDED 2026-12-10 (owner): the S176-S179 stage rules were planning, never built, and the current walk-forward gate does not use them; `docs/drafts/governance_stages_20261210/RESEARCH_s185a.md`.]
 - Lifting it would enable: triggers requesting retrains.
 
 **D-16 Applying LLM proposals.** (Ch13 S3)

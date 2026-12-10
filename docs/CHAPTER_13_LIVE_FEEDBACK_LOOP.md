@@ -716,7 +716,7 @@ WATCHER evaluates and **recommends** Steps 3→5→6 when:
 >   land** — not in the tracked tree, not in git history, not in any untracked script on the host
 >   (audit addendum, U3). **That is S2, SWITCHED-OFF-BY-RULING** as to activation: lifting it would let
 >   these triggers request retrains on their present definitions; nothing in code holds them back
->   except the human gate.
+>   except the human gate. [SUPERSEDED 2026-12-10 (owner): the S176-S179 stage rules were planning, never built, and the current walk-forward gate does not use them; `docs/drafts/governance_stages_20261210/RESEARCH_s185a.md`. The code is unchanged: outside the loop a fired trigger still asks for a person's approval (`chapter_13_triggers.py:438`).]
 > - **N draws accumulated is always true after the tenth cycle (B7, BROKEN).** `runs_since_retrain` is
 >   reset only by `chapter_13_triggers.py:619-621` (unreachable, B5) and `:690-692` (`--execute`).
 >   Host: `.chapter13_cooldown_state.json` has `last_retrain_at: null`, `runs_since_retrain: 236`, after
@@ -1633,7 +1633,7 @@ Diagnostics → Triggers → watcher_requests/*.json → WATCHER → Selfplay
 > cycle (`agents/watcher_agent.py:3187`) and routed to `dispatch_selfplay` (`agents/watcher_dispatch.py:88`,
 > `:403-548`). Host archive: 21 selfplay requests, 20 written by named tests/soaks and 1 with
 > `requested_by: chapter_13_triggers` (2026-01-30, a manual invocation). S179 §2.1 requires an
-> `audit_only` gate inside `request_selfplay` (governed; not implemented, U3).
+> `audit_only` gate inside `request_selfplay` (governed; not implemented, U3). [SUPERSEDED 2026-12-10 (owner): the S176-S179 stage rules were planning, never built, and the current walk-forward gate does not use them; `docs/drafts/governance_stages_20261210/RESEARCH_s185a.md`.]
 
 ### 21.6 Data Flow
 ```
@@ -1708,8 +1708,8 @@ label. "Governed" means a ruling or governed document already records it — a s
 
 | ID | Held back | Ruling / approved document | Lifting it would enable |
 |---|---|---|---|
-| S1 | Retrain without human approval | Chapter §10.1, §20.3; `docs/PIPELINE_BEHAVIOUR_MODEL.md:954`; `docs/TB_RULING_S179_IMPLEMENTATION_AUTH.md:525-532` | A fired trigger running Steps 3→5→6 / 1→6 unattended (no production auto-execute path exists yet; B16) |
-| S2 | KPI triggers active before calibration | `docs/TB_RULING_S176_WATCHER_KPI.md:795-821`; `docs/TB_RULING_S179_IMPLEMENTATION_AUTH.md:513-547` | Triggers requesting retrains on their present definitions (no behaviour change unless S1 is also lifted) |
+| S1 | Retrain without human approval | Chapter §10.1, §20.3; `docs/PIPELINE_BEHAVIOUR_MODEL.md:954`; `docs/TB_RULING_S179_IMPLEMENTATION_AUTH.md:525-532` | A fired trigger running Steps 3→5→6 / 1→6 unattended (no production auto-execute path exists yet; B16) [SUPERSEDED 2026-12-10 (owner): the S176-S179 stage rules were planning, never built, and the current walk-forward gate does not use them; `docs/drafts/governance_stages_20261210/RESEARCH_s185a.md`. On the gate route the gate approves, not a person (owner 2026-11-30). The code is unchanged: outside the loop a fired trigger still asks for a person's approval (`chapter_13_triggers.py:438`).] |
+| S2 | KPI triggers active before calibration | `docs/TB_RULING_S176_WATCHER_KPI.md:795-821`; `docs/TB_RULING_S179_IMPLEMENTATION_AUTH.md:513-547` | Triggers requesting retrains on their present definitions (no behaviour change unless S1 is also lifted) [SUPERSEDED 2026-12-10 (owner): the S176-S179 stage rules were planning, never built, and the current walk-forward gate does not use them; `docs/drafts/governance_stages_20261210/RESEARCH_s185a.md`. The code is unchanged: outside the loop a fired trigger still asks for a person's approval (`chapter_13_triggers.py:438`).] |
 | S3 | Applying LLM parameter proposals | Beta position quoted in `docs/CLAUDE_CODE_INSTRUCTIONS_CHAIN_C_TRUTHFULNESS_HOTFIX.md:104-106`; chapter §11.2 | Accepted low-risk proposals changing parameters (needs an apply function, bounds, `record_applied_changes`/`increment_run` calls) |
 | S4 | Selfplay proposing transform updates (9B.3) | `docs/PHASE_9B2_INTEGRATION_SPEC.md:5`, `:393-409` | `propose_transform_update` returning changed transforms |
 | S5 | Acting on attribution | Tracker `v3_9:232-238`; system map `:222-228`, `:277-278` | Root-cause diagnosis feeding triggers or selfplay priors (after B15) |
