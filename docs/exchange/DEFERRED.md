@@ -34,3 +34,4 @@ Written only by `scripts/beta_relay.py`. One row per `OBJECTION` that Beta label
 | X-RANDOM-SCREEN | R2 | Q1 | 2026-12-04 07:41 PST | The remaining case requires two invocations sharing a study directory to select the same timestamped name within one second. |
 | X-ITEM7-LANE1 | R2 | 1. Root rule | 2026-12-06 09:13 PST | Calibration reads unpinned real-arm pool bytes once an owner config names that input, and the input is currently null. |
 | X-STEP1-RESUME | R3 | Q1 · Two accumulators against one study | 2026-12-07 17:10 PST | the lost update requires overlapping writers in a setup outside the current serial Step 1 path. |
+| X-B94-COMPARE | R1 | Q8 · Other wrong-winner path | 2026-12-10 11:08 PST | The fallback promotes an excluded family if it is the only successful child and its sidecar score is non-finite, a production input combination this review did not establish. |
