@@ -40,3 +40,5 @@ Written only by `scripts/beta_relay.py`. One row per `OBJECTION` that Beta label
 | X-B109-LIMITS | R1 | Q6 · Refusal and take-over | 2026-12-10 19:50 PST | With B109 on, a start from Step 0 can execute work before WATCHER reports that the invocation started no step. |
 | X-B109-LIMITS | R1 | Q8 · Activation list | 2026-12-10 19:50 PST | With B109 on, the list allows activation before the real Step 3 trigger and its file evidence are demonstrated. |
 | X-B109-LIMITS | R1 | Q9 · Process exit status | 2026-12-10 19:50 PST | With B109 on, code 3 also covers partially executed invocations and the Gate 12 launcher releases on a port check without establishing ownership by its child. |
+| X-B123-SETTINGS | R1 | Q6 | 2026-12-10 22:37 PST | limit 4 can misattribute settings if the source study and the usable settings record are both lost, and I found no evidence of that combination in current operations. |
+| X-B123-SETTINGS | R1 | Q9 | 2026-12-10 22:37 PST | the recorded wrong-settings cases require a backward UTC clock adjustment or damaged stored data and a matching rival, and the evidence uses injected changes. |
