@@ -44,3 +44,5 @@ Written only by `scripts/beta_relay.py`. One row per `OBJECTION` that Beta label
 | X-B123-SETTINGS | R1 | Q9 | 2026-12-10 22:37 PST | the recorded wrong-settings cases require a backward UTC clock adjustment or damaged stored data and a matching rival, and the evidence uses injected changes. |
 | X-B94-COMPARE | R2 | Q6 · Other changes since R1 | 2026-12-10 23:37 PST | The new winner copy can lose a usable canonical sidecar on a single transient metadata I/O error on its archive, for which I found no current operational occurrence. |
 | X-6P2-SCRAPER | R3 | 5. Pre-release output | 2026-12-10 23:50 PST | A hit on a single-value arm identifies its only value before release, and I found no recorded selection of that arm for the real stream. |
+| X-ONE-DATASET | R1 | 1 | 2026-12-11 12:36 PST | A verifier can return success across a rebuild of the same directory, and R1 has no production caller sharing that directory today. |
+| X-ONE-DATASET | R1 | 3 | 2026-12-11 12:36 PST | A replacement job specification can name a different history location while the probes still match, and the examined default launch generates the expected specification. |
