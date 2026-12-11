@@ -689,9 +689,12 @@ def _o2_strict_json(data, what):
 
 
 def _o2_cache_size():
-    """Total bytes under the cache folder (bounded walk). Raises Unreadable over the limits."""
+    """Total bytes of the historical cache (bounded walk). Raises Unreadable over the limits. The folder live/ at the top
+    belongs to the Proxmox metric receiver, which has its own limits; it is not part of the cache and is not counted."""
     total, n = 0, 0
     for d, dirs, files in os.walk(O2_CACHE_DIR, followlinks=False):
+        if d == O2_CACHE_DIR and "live" in dirs:
+            dirs.remove("live")
         for f in files:
             n += 1
             if n > O2_MAX_FILES:

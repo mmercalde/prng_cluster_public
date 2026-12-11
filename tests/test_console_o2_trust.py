@@ -1068,7 +1068,7 @@ def _full_records():
         r["missing"][0]["reference"] = "ref"
         r["configuration"]["selected"]["optuna_best_trial"] = 4
         r["configuration"]["effective"].update(
-            checks=[{"check": "c", "ok": True}], precision_note="p", absent_from_artifact={"keys": ["k"], "reason": "r"},
+            checks=[{"check": "c", "ok": True}], precision_note="p", absent_from_artifact={"keys": ["learning_rate"], "reason": "r"},
             cross_check={"source": "s", "built_with": {"learning_rate": 0.1}, "match_recorded_by_step5": True})
         _m(r, 1).update(layer="network.0", definition="d", caution="c")
     _layer(nn, 1).update(linear_params_incl_bias=72, evidence="e", activation=rec_text("relu"),
@@ -1295,6 +1295,221 @@ class VersionsAndAgreement(TrustBase):
             for word in ("filled_by", "contract_gaps", "contract_complete", "allow_pre_v13", "FORBIDDEN_TIME_SERIES",
                          "ALLOWED_PHRASES"):
                 self.assertNotIn(word, src, path)
+
+
+@unittest.skipUnless(tv.NODE, "node not available in this environment")
+class OnThePageS258a(TrustBase):
+    """s178a findings 9 and 11: what the record holds is on the page, and what could not be checked is named."""
+    NOT_CHECKED = "could not be checked against the model file"
+
+    def shown(self, r, section):
+        """(what a reader sees, everything including technical details) of one section of a verified page."""
+        shutil.rmtree(os.path.join(self.cache, "records"), ignore_errors=True)
+        self.write({(r["experiment_id"], r["family"]): r})
+        idx, routes = self.server_replies()
+        self.assertEqual(idx["excluded"], [])
+        res = self.page(routes)
+        self.assert_green(res)
+        node = tv._by_id(res["fullHtml"], section)
+        return tv._visible_text(node), node.all_text()
+
+    def unchecked(self, r):
+        seen, _ = self.shown(r, "o2-config-stages")
+        m = re.search(re.escape(self.NOT_CHECKED) + r"\. They are only what the training run reported: ([^.]*)\.", seen)
+        self.assertEqual(m is None, self.NOT_CHECKED not in seen)
+        return m.group(1).split(", ") if m else []
+
+    # ---- finding 9
+    def test_built_with_settings_the_model_file_does_not_hold_are_named(self):
+        r = rec_for("SYN_1")
+        _cross(r, True, hidden_layers=[8], batch_size=256, epochs=110, optimizer="adam")
+        self.assertEqual(self.unchecked(r), ["batch_size", "epochs", "optimizer"])
+        _, full = self.shown(r, "o2-config-stages")
+        self.assertIn("not compared: batch_size = 256; epochs = 110; optimizer = adam | source: s", full)
+
+    def test_a_setting_name_the_page_does_not_know_stays_under_technical_details(self):
+        """The server refuses such a record; here its good reply is changed after the server judged it."""
+        r = rec_for("SYN_1")
+        _cross(r, True, epochs=110)
+        self.write({("SYN_1", NN): r})
+        _idx, routes = self.server_replies()
+        eff = routes["/api/o2/record/SYN_1/neural_net"]["body"]["record"]["configuration"]["effective"]
+        eff["cross_check"]["built_with"]["sure_winner"] = 1
+        node = tv._by_id(self.page(routes)["fullHtml"], "o2-config-stages")
+        self.assertIn("reported: epochs, another setting.", tv._visible_text(node))
+        self.assertNotIn("sure_winner", tv._visible_text(node))
+        self.assertIn("sure_winner = 1", node.all_text())
+
+    def test_nothing_is_named_when_every_setting_was_compared(self):
+        r = rec_for("SYN_1", CB)
+        self.assertEqual(self.unchecked(r), [])                        # Step 5 recorded no comparison
+        _cross(r, True, iterations=200, depth=8, tree_count=195)
+        self.assertEqual(self.unchecked(r), [])
+
+    def test_the_page_names_exactly_what_the_validator_passes_over(self):
+        """A wrong value is caught where the validator compares. Where it is not caught, the page must say so."""
+        cases = {CB: dict(iterations=200, depth=8, tree_count=195, learning_rate=0.1),
+                 "lightgbm": dict(n_estimators=200, max_depth=8, tree_count=195, subsample=0.5, learning_rate=0.1),
+                 "xgboost": dict(n_estimators=200, max_depth=8),
+                 NN: dict(hidden_layers=[8], dropout=0.5, batch_size=256, full_batch=True)}
+        wrong = {"hidden_layers": [9], "full_batch": False, "subsample": 0.25, "learning_rate": 0.2, "dropout": 0.25}
+        for fam, built in cases.items():
+            with self.subTest(fam):
+                r = rec_for("SYN_1", fam)
+                _cross(r, True, **built)
+                self.assertEqual(o2v.self_check_problems(r), [])
+                passed_over = []
+                for k, v in built.items():
+                    bad = copy.deepcopy(r)
+                    _cross(bad, True, **dict(built, **{k: wrong[k] if k in wrong else v + 1}))
+                    if not o2v.self_check_problems(bad):
+                        passed_over.append(k)
+                self.assertTrue(passed_over)
+                self.assertEqual(self.unchecked(r), passed_over)
+
+    def test_every_setting_is_named_when_the_built_stage_could_not_be_read(self):
+        r = rec_for("SYN_1", CB)
+        r["configuration"]["effective"] = dict(NR)
+        _cross(r, True, iterations=200, depth=8)
+        self.assertEqual(self.unchecked(r), ["iterations", "depth"])
+
+    def test_the_page_and_the_validator_use_the_same_two_tables(self):
+        with open(os.path.join(ROOT, "observation_console", "static", "app.js"), encoding="utf-8") as fh:
+            js = fh.read()
+        for name, want in (("O2_SAME_SETTING", o2v.SAME_SETTING), ("O2_KEPT_TREES", o2v.KEPT_TREES)):
+            self.assertEqual(json.loads(re.search(r"const %s = (\{.*?\});" % name, js, re.S).group(1)), want)
+
+    # ---- finding 11
+    def test_every_caution_the_extractor_writes_has_plain_words_on_its_own_card(self):
+        with open(ti.ex.__file__, encoding="utf-8") as fh:
+            texts = sorted(set(re.findall(r'\["caution"\] = "([^"]+)"', fh.read())))
+        self.assertEqual(len(texts), 3)
+        attribution, importance, linear = texts
+        table = [{"feature": "skip_min", "magnitude": 1.0}]
+        seen = {}
+        for text, fam, name, value in (
+                (linear, NN, "layer_health.dead_pct", 12.5), (attribution, NN, "feature_attribution_top_10", table),
+                (importance, CB, "feature_importance_top_10", [{"feature": "skip_min", "importance": 1.0}]),
+                ("a caution nobody has written yet", NN, "val_loss", None),
+                # s266a (attack s263a, break 1): the same words beside another number, or beside no number at all
+                (importance, NN, "val_loss", None), (attribution, NN, "layer_health.dead_pct", 12.5),
+                (linear, CB, "feature_importance_top_10", [{"feature": "skip_min", "importance": 1.0}]),
+                (importance, NN, "feature_importance_top_10", "missing")):
+            with self.subTest(text=text, name=name, value=value):
+                r = rec_for("SYN_1", fam)
+                if name == "val_loss":
+                    r["measurements"][0]["caution"] = text
+                elif value == "missing":
+                    _add_m(r, name, kind="table", value=None, status="not_recorded", reason="r", caution=text)
+                else:
+                    _add_m(r, name, kind="table" if isinstance(value, list) else "scalar", value=value, caution=text)
+                visible, full = self.shown(r, "o2-measurements")
+                self.assertNotIn(text, visible, "the record's own words belong under technical details")
+                self.assertIn("caution: " + text, full)
+                self.assertEqual(visible.count("Caution: "), 1)
+                seen[text, fam, name] = re.search(r"Caution: [^.]*\.", visible).group()
+        words = list(seen.values())
+        self.assertEqual(len(set(words)), 4)
+        self.assertEqual(set(words[3:]), {"Caution: the record adds a warning about this number."})
+        self.assertNotIn("Caution: ", self.shown(rec_for("SYN_1"), "o2-measurements")[0])
+
+    def test_facts_beside_a_number_are_under_its_technical_details(self):
+        r = rec_for("SYN_1")
+        r["measurements"][0].update(definition="linear_zero", by_class={"run": 12.5})
+        r["measurements"][1].update(status="invalid", recorded_value=-7)
+        visible, full = self.shown(r, "o2-measurements")
+        for words in ("definition: linear_zero", 'by_class: {"run":12.5}', "value in the file, not used (recorded_value): -7"):
+            self.assertIn(words, full)
+            self.assertNotIn(words, visible)
+        self.assertNotIn("-7", visible)
+
+    def test_facts_beside_a_stage_are_on_its_card(self):
+        r = rec_for("SYN_1")
+        cfg = r["configuration"]
+        cfg["selected"]["optuna_best_trial"] = 14
+        cfg["configured"] = {"value": {"dropout": 0.9}, "status": "recorded", "source": "s", "overrides": {
+            "dropout": {"source": "cli --dropout", "requested": 1.5, "trial_sampled": 0.5, "in_force": 0.9, "clamped": True}}}
+        cfg["effective"].update(precision_note="6 digits", absent_from_artifact={"keys": ["optimizer", "epochs"], "reason": "WHY"})
+        visible, full = self.shown(r, "o2-config-stages")
+        for words in ("optuna_best_trial: 14", '"requested":1.5', "precision_note: 6 digits",
+                      "absent_from_artifact: optimizer, epochs | reason: WHY"):
+            self.assertIn(words, full)
+            self.assertNotIn(words, visible)
+        self.assertIn("given on the command line, in place of what the search chose", visible)
+        self.assertIn("does not store every training setting", visible)
+        # s266a (attack s263a, break 2): one entry that does not say so, and the page does not say it either
+        cfg["configured"]["value"]["learning_rate"] = 0.1
+        # s275a (attack s271a, break 3): the source is compared as a whole, with the setting's own name
+        for other in ({}, {"source": "cli"}, {"source": "client --x"}, {"source": "cli was not used"},
+                      {"source": "cli --learning-rate was not given; manifest default"}, {"source": "cli --help"},
+                      {"source": "cli --dropout"}, {"source": "cli --learning-rate\n"}):
+            cfg["configured"]["overrides"]["learning_rate"] = other
+            visible, full = self.shown(r, "o2-config-stages")
+            self.assertNotIn("command line", visible)
+            self.assertIn("lists changes to some settings, without saying clearly where they came from", visible)
+            self.assertIn('"requested":1.5', full)
+        cfg["configured"]["overrides"]["learning_rate"] = {"source": "cli --learning-rate"}
+        self.assertIn("given on the command line", self.shown(r, "o2-config-stages")[0])
+        cfg["configured"]["overrides"] = {}
+        visible = self.shown(r, "o2-config-stages")[0]
+        self.assertNotIn("command line", visible)
+        self.assertNotIn("lists changes to some settings", visible)
+
+    def test_s266a_absent_setting_names_are_setting_names(self):
+        """Attack s263a, break 3: the names are a closed list, so the list cannot hold seeds under any spelling."""
+        real = {NN: ["learning_rate", "batch_size", "epochs", "optimizer", "weight_decay", "early_stopping_patience"],
+                "xgboost": ["max_depth", "learning_rate", "subsample", "colsample_bytree", "n_estimators", "tree_method",
+                            "device", "random_state"]}
+        with open(ti.ex.__file__, encoding="utf-8") as fh:
+            src = fh.read()
+        written = [re.findall(r'"([^"]+)"', k) for k in re.findall(r'absent_from_artifact=\{"keys": \[([^\]]*)\]', src)]
+        self.assertEqual(sorted(written), sorted(real.values()), "every list the extractor writes is tested here")
+        for fam, keys in real.items():
+            r = rec_for("SYN_1", fam)
+            r["configuration"]["effective"]["absent_from_artifact"] = {"keys": keys, "reason": "r"}
+            self.assertEqual(o2v.record_problems(r), [])
+        for bad in (["998877", "112233"], ["epochs", "998877"], ["seed_5"], ["a1", "b2", "c3"], ["epochs 998877"],
+                    ["device"], ["hit_probability"]):
+            with self.subTest(bad):
+                r = rec_for("SYN_1")
+                r["configuration"]["effective"]["absent_from_artifact"] = {"keys": bad, "reason": "r"}
+                probs = o2v.record_problems(r)
+                self.assertEqual(len(probs), 1, probs)
+                self.assertIn("closed list", str(probs[0]))
+                self.assertNotIn("998877", str(probs[0]))
+
+    def test_what_the_folder_holds_and_the_record_does_not_is_listed(self):
+        r = rec_for("SYN_1")
+        self.assertNotIn("was not read into this record", self.shown(r, "o2-missing")[0])
+        r["available_not_ingested"] = [{"name": "N1", "path": "/p", "reason": "WHY"}]
+        visible, full = self.shown(r, "o2-missing")
+        self.assertIn("holds one more thing that was not read into this record", visible)
+        self.assertIn("available_not_ingested: N1 at /p (WHY)", full)
+        self.assertNotIn("N1", visible)
+
+    def test_a_broken_fact_is_never_shown_on_a_verified_page(self):
+        """The page alone: the server's good reply is changed after the server judged it."""
+        r = rec_for("SYN_1")
+        r["measurements"][0].update(caution="c", definition="d")
+        r["measurements"][1].update(status="invalid", recorded_value=1)
+        r["available_not_ingested"] = [{"name": "n", "path": "/p", "reason": "w"}]
+        r["configuration"]["effective"].update(precision_note="p", absent_from_artifact={"keys": ["epochs"], "reason": "w"})
+        _cross(r, True, epochs=1)
+        self.write({("SYN_1", NN): r})
+        _idx, routes = self.server_replies()
+        self.assert_green(self.page(routes))
+        eff = ("configuration", "effective")
+        for path, bad in ((("measurements", 0, "caution"), {"x": 1}), (("measurements", 0, "caution"), ""),
+                          (("measurements", 0, "definition"), 5), (("measurements", 1, "recorded_value"), "1"),
+                          (eff + ("precision_note",), ["p"]), (eff + ("absent_from_artifact",), "epochs"),
+                          (eff + ("absent_from_artifact", "keys"), "epochs"), (eff + ("absent_from_artifact", "reason"), ""),
+                          (eff + ("cross_check", "built_with"), ["epochs"]), (eff + ("cross_check", "source"), 1),
+                          (("available_not_ingested",), "n"), (("available_not_ingested", 0, "path"), 1)):
+            with self.subTest(path=path, bad=bad):
+                changed = copy.deepcopy(routes)
+                rec = changed["/api/o2/record/SYN_1/neural_net"]["body"]["record"]
+                tv._at(rec, path[:-1])[path[-1]] = bad
+                self.assert_not_green(self.page(changed))
 
 
 if __name__ == "__main__":

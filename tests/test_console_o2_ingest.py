@@ -17,14 +17,17 @@ import sys
 import tempfile
 import types
 import unittest
+from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 INGEST = os.path.join(ROOT, "observation_console", "ingest")
+sys.path.insert(0, os.path.join(ROOT, "tests"))
 sys.path.insert(0, INGEST)
 sys.path.insert(0, os.path.join(ROOT, "observation_console"))
 import extract_step5 as ex  # noqa: E402
 import serve  # noqa: E402
 import o2_validate as o2v  # noqa: E402  (one module object, shared by the extractor, the server and this test)
+import test_console_o2_serve as ts  # noqa: E402  (record builder and cache writer)
 
 try:
     import numpy as np
@@ -786,26 +789,27 @@ class CopyScript(unittest.TestCase):
         self.src = os.path.join(self.tmp, "build")
         self.dest = os.path.join(self.tmp, "ser8home", "tfm_observation_cache")
         os.makedirs(os.path.join(self.tmp, "ser8home"))
-        os.makedirs(os.path.join(self.src, "records", "SYN_1"))
-        sums = []
-        for fam in ("catboost", "neural_net"):
-            data = ('{"family": "%s"}\n' % fam).encode()
-            with open(os.path.join(self.src, "records", "SYN_1", fam + ".json"), "wb") as fh:
-                fh.write(data)
-            sums.append("%s  records/SYN_1/%s.json\n" % (hashlib.sha256(data).hexdigest(), fam))
-        mb = b'{"schema_version": "o2.v1", "records": []}\n'
-        with open(os.path.join(self.src, "cache_manifest.json"), "wb") as fh:
-            fh.write(mb)
-        msha = hashlib.sha256(mb).hexdigest()
-        with open(os.path.join(self.src, "cache_manifest.json.sha256"), "w") as fh:
-            fh.write("%s  cache_manifest.json\n" % msha)
-        with open(os.path.join(self.src, "SHA256SUMS"), "w") as fh:
-            fh.write("%s  cache_manifest.json\n" % msha + "".join(sums))
+        self.build()
         with open(os.path.join(self.src, "not_part_of_cache.log"), "w") as fh:
             fh.write("x")
 
     def tearDown(self):
         shutil.rmtree(self.tmp)
+
+    def build(self, root=None, **kw):
+        """A source as the extractor writes it: two valid records and hashes that agree. kw: see write_cache."""
+        root = root or self.src
+        ts.write_cache(root, {("SYN_1", fam): ts.make_record("SYN_1", fam) for fam in ("catboost", "neural_net")},
+                       receipt=False, **kw)
+        with open(os.path.join(root, "SHA256SUMS"), "w") as out:
+            for rel in ("cache_manifest.json", "records/SYN_1/catboost.json", "records/SYN_1/neural_net.json"):
+                with open(os.path.join(root, rel), "rb") as fh:
+                    out.write("%s  %s\n" % (hashlib.sha256(fh.read()).hexdigest(), rel))
+
+    @staticmethod
+    def older(man):
+        """What ~/tfm_observation_build held on 2026-12-10: hashes agree, the contract version is missing."""
+        del man["contract_version"]
 
     def run_copy(self, *extra):
         return subprocess.run(["bash", self.SCRIPT, "--src", self.src, "--local-dest", self.dest] + list(extra),
@@ -863,9 +867,75 @@ class CopyScript(unittest.TestCase):
                                  "records/SYN_1/neural_net.json"])
 
     def test_f10_destination_extra_file_fails_verify(self):
-        script = open(self.SCRIPT).read()
-        self.assertIn('verify \'$DEST.incoming\' destination', script)
-        self.assertIn("DEST_MAN_SHA", script)
+        """s266a: the check itself, not the script's text. live/ is the receiver's and is not part of the cache."""
+        swap = os.path.join(INGEST, "cache_swap.sh")
+        self.assertEqual(self.run_copy().returncode, 0)
+
+        def verify():
+            return subprocess.run(["bash", swap, "verify", self.dest], capture_output=True, text=True, timeout=60)
+        for rel, good in (("live/proxmox/n/2026-12-11.jsonl", True), ("extra.txt", False), ("sub/live/x", False),
+                          ("records/SYN_1/notes.txt", False), ("records/SYN_1/deep/x.json", False)):
+            with self.subTest(rel):
+                path = os.path.join(self.dest, rel)
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                with open(path, "w") as fh:
+                    fh.write("x")
+                p = verify()
+                self.assertEqual(p.returncode == 0, good, p.stdout + p.stderr)
+                os.remove(path)
+        os.symlink("/etc", os.path.join(self.dest, "records", "link"))
+        self.assertIn("symlink", verify().stderr)
+
+    def test_s258a_source_without_a_valid_record_is_refused_and_the_old_cache_stays(self):
+        self.assertEqual(self.run_copy().returncode, 0)                      # a good cache is in place
+        with open(os.path.join(self.dest, "copy_receipt.json"), "rb") as fh:
+            before = fh.read()
+        shutil.rmtree(self.src)
+        self.build(manifest_tweak=self.older)
+        for extra in ((), ("--dry-run",)):
+            with self.subTest(extra=extra):
+                p = self.run_copy(*extra)
+                self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+                self.assertIn("would show 0 records and leave out 2", p.stdout)
+                self.assertIn("the console would show no record from " + self.src, p.stderr)
+                self.assertIn("extract_step5.py --manifest logs/o2_inputs/STEP5_EXPERIMENTS_SHA256SUMS.txt --out "
+                              + self.src + " --replace", p.stderr)
+                self.assertFalse(os.path.exists(self.dest + ".incoming"))
+                self.assertFalse(os.path.exists(self.dest + ".prev"))
+                with open(os.path.join(self.dest, "copy_receipt.json"), "rb") as fh:
+                    self.assertEqual(fh.read(), before)
+
+    def test_s258a_a_source_with_some_valid_records_is_copied_and_counted(self):
+        good = ts.make_record("SYN_1", "catboost")
+        with mock.patch.object(ts, "make_record", lambda e, f: good if f == "catboost" else {"family": f}):
+            self.build()
+        p = self.run_copy()
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertIn("would show 1 records and leave out 1", p.stdout)
+        self.assertIn("left out, 1: ", p.stderr)                              # with the console's own reason
+
+    def test_s258a_default_source_is_where_the_extractor_writes_and_is_checked(self):
+        with open(os.path.join(INGEST, "o2_ingest_config.json")) as fh:
+            rel = json.load(fh)["out_dir"]
+        self.assertTrue(rel.startswith("~/"), rel)
+        home = os.path.join(self.tmp, "home")
+        default = os.path.join(home, rel[2:])
+
+        def copy_default():
+            return subprocess.run(["bash", self.SCRIPT, "--local-dest", self.dest], capture_output=True, text=True,
+                                  timeout=120, env=dict(os.environ, HOME=home))
+        p = copy_default()                                                     # no build at all
+        self.assertEqual(p.returncode, 1)
+        self.assertIn("SHA256SUMS missing", p.stderr)
+        self.assertIn("--out %s --replace" % default, p.stderr)
+        self.build(default, manifest_tweak=self.older)
+        p = copy_default()
+        self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+        self.assertFalse(os.path.exists(self.dest))
+        self.build(default)
+        p = copy_default()
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertIn("would show 2 records and leave out 0", p.stdout)
 
     def test_bad_destination_name_refused(self):
         p = subprocess.run(["bash", self.SCRIPT, "--src", self.src, "--dest", "../x"],

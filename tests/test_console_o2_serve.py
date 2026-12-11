@@ -471,6 +471,34 @@ class SizeLimits(O2Base):
         code, body = self.get("/api/panels")  # unrelated panels unaffected (O2-I)
         self.assertEqual(code, 200)
 
+    def test_receiver_data_does_not_count_toward_the_cache_limits(self):
+        """s275a (attack s271a, part E): a busy receiver must not hide the historical records. The same bytes or files
+        anywhere else in the cache folder are still refused, also in a folder named live further down."""
+        self.addCleanup(setattr, serve, "O2_MAX_FILES", serve.O2_MAX_FILES)
+        serve.O2_MAX_FILES = 20
+
+        def big(folder):
+            with open(os.path.join(folder, "day.jsonl"), "wb") as fh:
+                fh.truncate(o2v.CACHE_MAX_BYTES + 1)
+
+        def many(folder):
+            for i in range(serve.O2_MAX_FILES + 1):
+                open(os.path.join(folder, "%d.jsonl" % i), "w").close()
+        for fill, word in ((big, "rule 7"), (many, "more than 20 files")):
+            for rel, counted in (("live/proxmox/n", False), ("other/live", True), ("records/live", True), ("Live", True)):
+                with self.subTest(fill=fill.__name__, folder=rel):
+                    write_cache(self.cache, {("SYN_1", "catboost"): make_record("SYN_1", "catboost")})
+                    folder = os.path.join(self.cache, rel)
+                    os.makedirs(folder)
+                    fill(folder)
+                    idx = self.index()
+                    self.assertEqual(len(idx["records"]), 0 if counted else 1)
+                    if counted:
+                        self.assertIn(word, idx["error"])
+                    else:
+                        self.assertLess(idx["cache_manifest"]["cache_bytes"], o2v.CACHE_MAX_BYTES)
+                    shutil.rmtree(os.path.join(self.cache, rel.split("/")[0]))
+
     def test_manifest_over_limit_refused(self):
         write_cache(self.cache, {("SYN_1", "catboost"): make_record("SYN_1", "catboost")})
         with open(os.path.join(self.cache, "cache_manifest.json"), "ab") as fh:

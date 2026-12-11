@@ -102,20 +102,34 @@ class N1FifoAtDayFile(ReceiverBase):
                               "--root", self.root, "--status-interval", "0.2", "--allow", "127.0.0.1=legit"],
                              stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
         self.addCleanup(lambda: p.poll() is None and p.kill())
-        time.sleep(0.8)
+
+        # s258a: wait for what the receiver says, never for a fixed time (a busy machine starts it late, and what
+        # is sent before it listens is lost). The deadline only ends a wait that can no longer succeed.
+        def status_when(ready):
+            deadline = time.monotonic() + 120
+            st = None
+            while time.monotonic() < deadline and p.poll() is None:
+                try:
+                    with open(os.path.join(self.root, mr.STATUS_FILE)) as fh:
+                        st = json.load(fh)
+                except FileNotFoundError:
+                    st = None
+                if st is not None and ready(st):
+                    return st
+                time.sleep(0.02)
+            self.fail("receiver ended (rc %s) or never got there; last status: %s" % (p.poll(), st))
+        status_when(lambda st: True)                            # the first status is written by the receive loop
         s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        for _ in range(3):
-            s.sendto(b"m f=1", ("127.0.0.1", port))
-            time.sleep(0.1)
+        for n in range(1, 4):
+            s.sendto(b"m f=1", ("127.0.0.1", port))             # each refused write reaches the status on its own
+            st = status_when(lambda st: st["drops"].get("write_error", 0) >= n)
+            self.assertEqual(st["drops"]["write_error"], n)
         s.close()
-        time.sleep(0.6)
-        st = json.load(open(os.path.join(self.root, mr.STATUS_FILE)))
-        self.assertEqual(st["drops"]["write_error"], 3)
-        t = time.time()
+        # A receiver that cannot finish its loop is ended by its own SIGALRM after STOP_GRACE_S: that is rc -14.
         p.send_signal(signal.SIGTERM)
-        rc = p.wait(timeout=15)
-        self.assertEqual(rc, 0)
-        self.assertLess(time.time() - t, 5)
+        self.assertEqual(p.wait(timeout=mr.STOP_GRACE_S + 120), 0)
+        with open(os.path.join(self.root, mr.STATUS_FILE)) as fh:
+            self.assertEqual(json.load(fh)["drops"]["write_error"], 3)
 
 
 # --------------------------------------------------------------------------------------------------------

@@ -636,6 +636,21 @@ const O2_MEASUREMENT_LABELS = {
   chapter14_diagnosis: "Training health check",
 };
 const O2_UNKNOWN_MEASUREMENT = "A number this page does not know";
+// The extractor's cautions: the measurement each belongs to, its words, and what it means. Any other caution, or one
+// of these beside another number, gets the general sentence. The record's words are quoted under technical details.
+const O2_PLAIN_CAUTION = {
+  "layer_health.dead_pct": ["linear pre-activation zeros are not proof of permanently dead units",
+    "Caution: a unit that gave no signal here may still work. This does not prove that it is dead for good."],
+  "feature_attribution_top_10": ["attribution is not a causal performance guarantee",
+    "Caution: the network reacted to these inputs. That is no promise that they make its predictions better."],
+  "feature_importance_top_10": ["importance is not a causal performance guarantee",
+    "Caution: the trees used these inputs. That is no promise that they make the predictions better."],
+};
+const O2_OTHER_CAUTION = "Caution: the record adds a warning about this number. It is quoted under technical details.";
+function o2CautionWords(m) {
+  const known = m.status === "recorded" ? o2Own(O2_PLAIN_CAUTION, m.name) : undefined;
+  return known && known[0] === m.caution ? known[1] : O2_OTHER_CAUTION;
+}
 const O2_PLAIN_SEVERITY = {
   ok: "The health check found no problem.",
   warning: "The health check gave a warning.",
@@ -676,6 +691,11 @@ const O2_SETTING_NAMES = new Set(["activation", "bagging_fraction", "bagging_fre
   "output_width", "patience", "random_seed", "seed", "subsample", "subsample_freq", "task_type", "tree_count",
   "trees_in_model_file", "use_best_model", "use_leaky_relu", "weight_decay", "xgboost_version"]);
 const O2_IN_TECH = "text, see technical details";
+// The same two tables as SAME_SETTING and KEPT_TREES in o2_validate.py (a test compares them): the name the model
+// file uses for a trainer's setting, and the kept stage's name for the number of trees.
+const O2_SAME_SETTING = {"lightgbm": {"n_estimators": "num_iterations", "subsample": "bagging_fraction",
+  "subsample_freq": "bagging_freq", "colsample_bytree": "feature_fraction"}};
+const O2_KEPT_TREES = {"catboost": "tree_count", "lightgbm": "trees_in_model_file", "xgboost": "num_trees"};
 
 function o2Own(map, k) {
   return typeof k === "string" && Object.prototype.hasOwnProperty.call(map, k) ? map[k] : undefined;
@@ -1529,6 +1549,13 @@ const O2_FIELD_RULE = {
   "configuration.retained.value": v => v === null || o2IsPlainObject(v),
   "configuration.effective.checks[].ok": o2Is.yes,
   "configuration.effective.cross_check.match_recorded_by_step5": v => v === true || v === "absent",
+  "configuration.effective.cross_check.source": o2Is.text,
+  "configuration.effective.cross_check.built_with": o2IsPlainObject,
+  "configuration.effective.absent_from_artifact": o2IsPlainObject,
+  "configuration.effective.absent_from_artifact.keys": v => o2Is.list(v) && v.every(o2Is.text),
+  "configuration.effective.absent_from_artifact.reason": o2Is.text,
+  "configuration.effective.precision_note": o2Is.text,
+  "configuration.configured.overrides": o2IsPlainObject,
   "topology.layers": o2Is.list,
   "topology.layers[].name": o2Is.text,
   "topology.layers[].activation": o2Is.block,
@@ -1547,6 +1574,9 @@ const O2_FIELD_RULE = {
   "measurements[].series_identity.fit_id": o2Is.text,
   "measurements[].series_identity.checkpoint_state": v => O2_CHECKPOINT_STATES.includes(v) ||
     (o2Is.block(v) && (v.status !== "recorded" || O2_CHECKPOINT_STATES.includes(v.value))),
+  "measurements[].caution": o2Is.text,
+  "measurements[].definition": o2Is.text,
+  "measurements[].recorded_value": v => typeof v === "number" && Number.isFinite(v),
   "measurements[].points": o2Is.list,
   "measurements[].points[].step": v => Number.isInteger(v),
   "measurements[].points[].step_kind": v => O2_STEP_KINDS.includes(v),
@@ -1555,6 +1585,10 @@ const O2_FIELD_RULE = {
   "missing[].name": o2Is.text,
   "missing[].status": v => O2_STATUSES.has(v) && v !== "recorded",
   "missing[].reason": o2Is.text,
+  "available_not_ingested": o2Is.list,
+  "available_not_ingested[].name": o2Is.text,
+  "available_not_ingested[].path": o2Is.text,
+  "available_not_ingested[].reason": o2Is.text,
 };
 // Objects these lists may hold must be objects: a null or a bare word in them is a broken entry.
 const O2_OBJECT_LISTS = ["provenance.original_artifacts[]", "provenance.identity_checks[]", "topology.layers[]",
@@ -1926,6 +1960,56 @@ function o2StageMismatches(cfg) {
   return notes;
 }
 
+// The "built with" settings the model file holds nothing to compare with: the ones self_check_problems in
+// o2_validate.py passes over.
+function o2UncheckedSettings(rec, cfg) {
+  const eff = o2IsPlainObject(cfg.effective) ? cfg.effective : {};
+  if (!o2IsPlainObject(eff.cross_check) || !o2IsPlainObject(eff.cross_check.built_with)) return [];
+  const values = (stage) => {
+    const blk = o2ReadStatusBlock(stage);
+    return blk.status === "recorded" && o2IsPlainObject(blk.rawValue) ? blk.rawValue : {};
+  };
+  const built = values(cfg.effective);
+  const kept = values(cfg.retained);
+  const same = o2Own(O2_SAME_SETTING, rec.family) || {};
+  return Object.keys(eff.cross_check.built_with).filter(k => {
+    const have = k === "tree_count" ? o2Own(kept, o2Own(O2_KEPT_TREES, rec.family)) : o2Own(built, o2Own(same, k) || k);
+    return have === undefined || have === null;
+  });
+}
+
+// What a stage says about itself beside its settings, under the stage's own table.
+function o2RenderStageNotes(card, key, rec, cfg) {
+  const stage = o2IsPlainObject(cfg[key]) ? cfg[key] : {};
+  const note = (plain, tech) => card.appendChild(o2PlainTech("div", "note", plain, tech));
+  if (key === "selected" && stage.optuna_best_trial !== undefined) {
+    card.appendChild(o2TechDetails("optuna_best_trial: " + o2FormatVal(stage.optuna_best_trial)));
+  }
+  if (key === "configured" && o2IsPlainObject(stage.overrides) && Object.keys(stage.overrides).length) {
+    // "Command line" only when every entry's source is exactly "cli --" and that setting's own name, as the trainer
+    // writes it ("cli --dropout" for dropout). Any other text, also one that only starts that way, claims nothing.
+    const cli = Object.entries(stage.overrides).every(([k, o]) => o2IsPlainObject(o) && o.source === "cli --" + k.replace(/_/g, "-"));
+    note(cli ? "Some settings were given on the command line, in place of what the search chose. They are listed under technical details."
+      : "The record also lists changes to some settings, without saying clearly where they came from. They are listed under technical details.",
+      "overrides: " + o2FormatVal(stage.overrides));
+  }
+  if (key !== "effective") return;
+  const unchecked = o2UncheckedSettings(rec, cfg);
+  if (unchecked.length) {
+    note("These settings could not be checked against the model file. They are only what the training run reported: " +
+      unchecked.map(k => O2_SETTING_NAMES.has(k) ? k : "another setting").join(", ") + ".",
+    "not compared: " + unchecked.map(k => k + " = " + o2FormatVal(stage.cross_check.built_with[k])).join("; ") +
+      " | source: " + o2FormatVal(stage.cross_check.source));
+  }
+  const absent = stage.absent_from_artifact;
+  if (o2IsPlainObject(absent)) {
+    note("The model file does not store every training setting. The ones it leaves out are listed under technical details.",
+      "absent_from_artifact: " + (Array.isArray(absent.keys) ? absent.keys.join(", ") : o2FormatVal(absent.keys)) +
+      " | reason: " + o2FormatVal(absent.reason));
+  }
+  if (stage.precision_note !== undefined) card.appendChild(o2TechDetails("precision_note: " + o2FormatVal(stage.precision_note)));
+}
+
 function o2RenderConfigStages(host, rec, problems) {
   const sec = el("div", "o2-section");
   sec.id = "o2-config-stages";
@@ -1970,6 +2054,7 @@ function o2RenderConfigStages(host, rec, problems) {
     if (blk.detail && blk.status === "recorded") {
       card.appendChild(o2TechDetails(blk.detail));
     }
+    o2RenderStageNotes(card, key, rec, cfg);
     grid.appendChild(card);
   });
   sec.appendChild(grid);
@@ -3181,6 +3266,13 @@ function o2RenderMeasurements(host, rec, problems) {
         if (problems) problems.push(at + ": malformed measurement status: " + o2FormatVal(m.status));
         card.appendChild(o2PlainStatus("malformed", "malformed measurement status: " + o2FormatVal(m.status)));
       }
+      if (m.caution !== undefined) {
+        card.appendChild(o2PlainTech("div", "note", o2CautionWords(m),
+          "caution: " + o2FormatVal(m.caution)));
+      }
+      const facts = ["definition", "by_class"].filter(k => m[k] !== undefined).map(k => k + ": " + o2FormatVal(m[k]));
+      if (m.recorded_value !== undefined) facts.push("value in the file, not used (recorded_value): " + o2FormatVal(m.recorded_value));
+      if (facts.length) card.appendChild(o2TechDetails(facts.join(" | ")));
     } catch (err) {
       if (problems) problems.push("measurement #" + idx + ": unreadable (" + String(err) + ")");
       card.appendChild(o2PlainStatus("malformed", "measurement #" + idx + ": unreadable (" + String(err) + ")"));
@@ -3201,6 +3293,13 @@ function o2RenderMissing(host, rec, problems) {
   sec.appendChild(o2PlainTech("div", "o2-plain-block",
     "Things this record does not hold, and why: never saved, does not apply to this model, or saved with a bad value.",
     "Missing, inapplicable, and invalid items (in words)"));
+  const unread = Array.isArray(rec.available_not_ingested) ? rec.available_not_ingested.filter(o2IsPlainObject) : [];
+  if (unread.length) {
+    sec.appendChild(o2PlainTech("div", "note", "The experiment's folder holds " + (unread.length === 1 ? "one more thing"
+      : unread.length + " more things") + " that was not read into this record. See technical details.",
+    "available_not_ingested: " + unread.map(u => o2FormatVal(u.name) + " at " + o2FormatVal(u.path) + " (" +
+      o2FormatVal(u.reason) + ")").join("; ")));
+  }
   const items = Array.isArray(rec.missing) ? rec.missing : [];
   if (!items.length) {
     sec.appendChild(o2PlainTech("div", "note", "Nothing is listed as missing.", "No missing items listed."));

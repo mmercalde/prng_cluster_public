@@ -399,6 +399,9 @@ SETTINGS = {
         _TREE_SEARCH, booster=_word, objective=_word, num_feature=_positive, base_score=_number,
         num_parallel_tree=_positive, num_trees=_count, xgboost_version=_version),
 }
+# absent_from_artifact.keys: names of settings the model file does not hold. The family's settings, and the three
+# XGBoost trainer settings the extractor names there. Anything else could be a seed list (contract rule 5).
+ABSENT_ONLY = {"xgboost": ("tree_method", "device", "random_state")}
 
 # name -> (what its number can be, the families that have it; None = all). Losses here are mean squared errors.
 _NN, _TREES = LAYERED_FAMILIES, tuple(f for f in FAMILIES if f not in LAYERED_FAMILIES)
@@ -1246,6 +1249,8 @@ def _configuration(cfg, family):
                 keys = afa.get("keys")
                 if not (isinstance(keys, list) and keys and all(_text(x) for x in keys)):
                     probs.append(w + ".absent_from_artifact.keys must be a list of text")
+                elif not all(x in SETTINGS[family] or x in ABSENT_ONLY.get(family, ()) for x in keys):
+                    probs.append(_coded("contract_rule5", "%s.absent_from_artifact.keys: %s" % (w, RULE5_TEXT)))
                 probs.extend(_c_text(afa.get("reason"), w + ".absent_from_artifact.reason"))
         if "cross_check" in b:
             cc = b["cross_check"]
