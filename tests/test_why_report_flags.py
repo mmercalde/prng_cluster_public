@@ -515,8 +515,12 @@ S109B_MARK = "[R1-4]"
 
 
 def _s109b_hunks():
+    return _patch_hunks(S109B_PATCH.read_text().splitlines() if S109B_PATCH.is_file() else [])
+
+
+def _patch_hunks(lines):
     hunks, cur = [], None
-    for l in (S109B_PATCH.read_text().splitlines() if S109B_PATCH.is_file() else []):
+    for l in lines:
         if l.startswith("@@"):
             cur = ([], [])
             hunks.append(cur)
@@ -533,10 +537,41 @@ def _s109b_plus():
             if l.startswith("+") and not l.startswith("+++")]
 
 
+# [B109 2026-12-11, registered s241a] WATCHER loop-back limits (docs/drafts/watcher_b109_20261210/PACKAGE_B109_FINAL.md):
+# its own lines, read from its patch file (agents/watcher_agent.py against 345da3d), handled as the s109b patch above.
+# The file is named by hash, and each hunk must be found in the code once, whole and in place.
+B109_PATCH = WORKTREE / "docs" / "drafts" / "watcher_b109_20261210" / "watcher_agent_s216a.diff"
+B109_SHA256 = "4474c9b080b0178659714434636602d252bf909c4107f7aaf5bae21e21ca1427"
+B109_MARK = "[B109]"
+
+
+def _b109_patch_lines():
+    import hashlib
+    raw = B109_PATCH.read_bytes()
+    assert hashlib.sha256(raw).hexdigest() == B109_SHA256, ("not the registered B109 patch", str(B109_PATCH))
+    return raw.decode().splitlines()
+
+
+def _b109_plus():
+    return [l for l in _b109_patch_lines() if l.startswith("+") and not l.startswith("+++")]
+
+
+def _b109_undo(text):
+    """The lines of agents/watcher_agent.py with the B109 hunks reverse-applied (unchanged when not installed)."""
+    if not any(B109_MARK in l for l in text):
+        return text
+    for old, new in reversed(_patch_hunks(_b109_patch_lines())):
+        at = [i for i in range(len(text) - len(new) + 1) if text[i:i + len(new)] == new]
+        assert len(at) == 1, ("B109 hunk not in the code as recorded", len(at), new[:8])
+        text[at[0]:at[0] + len(new)] = old
+    return text
+
+
 def _s109b_method(name):
-    """The WatcherAgent method `name` as it was before the s109b patch (its hunks reverse-applied)."""
+    """The WatcherAgent method `name` as it was before the s109b patch (its hunks reverse-applied), and before
+    the B109 patch that landed on top of it."""
     import ast
-    text = (CODE_ROOT / "agents" / "watcher_agent.py").read_text().split("\n")
+    text = _b109_undo((CODE_ROOT / "agents" / "watcher_agent.py").read_text().split("\n"))
     for old, new in reversed(_s109b_hunks()):
         k = next(i for i in range(len(text) - len(new) + 1) if text[i:i + len(new)] == new)
         text[k:k + len(new)] = old
@@ -703,6 +738,10 @@ def test_argv_builders_unchanged(W, W_base):
                 if l in rest:
                     rest.remove(l)
                     s109b_n += 1
+        b109_plus = _b109_plus() if any(B109_MARK in l for l in added) else []   # [B109] its own lines, all of them
+        for l in b109_plus:
+            assert l in rest, ("B109 line not added as recorded", l)
+            rest.remove(l)
         u3_on = ("+" + ITEM7_U3_MARK) in added   # [ITEM7 U3] its own lines, all of them (owner-by-hand)
         for l in (ITEM7_U3_PLUS if u3_on else []):
             assert l in rest, ("item 7 U3 line not added as recorded", l)
@@ -710,7 +749,7 @@ def test_argv_builders_unchanged(W, W_base):
         assert len(rest) == 9, rest            # 7-line import block (with comment, blank line) + 2 calls
         w2_replaced = len([l for l in w3_minus if "+" + l[1:] in w2])   # W2 lines the W3 patch rewrites
         assert len(added) - len(s0_plus) - len(n1_plus) - len(a6_plus) - (len(WATCHER_V2_PLUS) if wv2_on else 0) \
-            - s109b_n - (len(ITEM7_U3_PLUS) if u3_on else 0) \
+            - s109b_n - len(b109_plus) - (len(ITEM7_U3_PLUS) if u3_on else 0) \
             in ((9 + len(w2) - w2_replaced + len(w3_plus),) if w3_on
                 else (9, 9 + len(w2))), added
 

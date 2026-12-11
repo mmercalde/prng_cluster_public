@@ -985,6 +985,322 @@ def step1_search_cli(watcher, args):
         return 3
 
 
+# ============================================================================
+# [B109] Loop-back: a failing window gets a new window search (CLAUDE.md learning loop, item 5).
+# Owner: 2026-12-07 12:42 and 19:44, 2026-12-08 17:07. Master list row B109.
+# Switch: watcher_policies.json -> step1_loopback.mode, "off" (default) | "on". Off: nothing
+# below runs. A bad value is logged at ERROR and read as off.
+# ============================================================================
+LOOPBACK_POLICY_SECTION = "step1_loopback"
+#: Recorded as the search's opened_reason: WATCHER opened it, not the operator's CLI.
+#: utils/step1_search_ledger.OPEN_REASONS must list it, or the loop-back refuses (and escalates)
+#: before it closes anything.
+LOOPBACK_OPEN_REASON = "watcher_loopback"
+#: Belong to the failed search, so never carried into the new one. (The seven pins cannot be in
+#: ordinary params; the new search runs with no pin bundle.)
+LOOPBACK_DROPPED_PARAMS = frozenset({
+    "study_name", "resume_study", "resume_checkpoint", "step1_search_id", "seed_start"})
+#: One of the reasons _loopback_stop gives: the only one that no person caused.
+LOOPBACK_SAFETY_STOP = "stopped by a safety check (free disk, memory), not by a person"
+
+
+class LoopbackError(RuntimeError):
+    """The loop-back cannot be decided or carried out; the pipeline escalates with this text."""
+
+
+class LoopbackStopped(LoopbackError):
+    """A halt file, the stop switch or SIGTERM: nothing is closed, opened or launched."""
+
+
+def _loopback_hashed_read(path) -> Tuple[bytes, Dict[str, str]]:
+    """One read: the bytes a decision uses and the sha256 of those same bytes (rule 9)."""
+    import hashlib
+    data = Path(path).read_bytes()
+    return data, {"file": str(path), "sha256": hashlib.sha256(data).hexdigest()}
+
+
+def _loopback_record_sha256(record: Dict[str, Any]) -> str:
+    """sha256 of a count record, without the hash itself and _log_decision's timestamp."""
+    import hashlib
+    body = {k: v for k, v in record.items() if k not in ("record_sha256", "timestamp")}
+    return hashlib.sha256(json.dumps(body, sort_keys=True, default=str).encode()).hexdigest()
+
+
+def loopbacks_used(log_file, ledger, search_id) -> Tuple[int, Optional[Dict[str, str]]]:
+    """Loop-backs already spent in the chain that `search_id` belongs to, and the file read.
+
+    THE RULE: the count belongs to the chain of searches opened by loop-backs, and only a search
+    opened by the operator, or a window that passed Step 5, starts a new count.
+
+    Nothing is kept in memory, so a restart or a second WATCHER gets the same number. The count is
+    in the decision log, one hashed record per search. A search with no valid record (WATCHER died
+    before writing it, or the line was edited) is counted from the append-only search ledger: one
+    per search WATCHER opened, back to the operator's."""
+    recorded, ref = {}, None
+    if os.path.lexists(log_file):
+        raw, ref = _loopback_hashed_read(log_file)
+        for line in raw.splitlines():
+            if b'"loopback_' not in line:
+                continue
+            try:
+                rec = json.loads(line)
+                if rec["action"] not in ("loopback_to_step1", "loopback_run_passed"):
+                    continue
+                if rec["record_sha256"] != _loopback_record_sha256(rec):
+                    raise ValueError("record_sha256 does not match the record")
+                recorded[rec["new_search_id"]] = rec["loopbacks_used"]
+            except Exception as e:
+                logger.error("[B109] a loop-back record in %s is not used, the search ledger is "
+                             "counted instead: %s: %s", log_file, type(e).__name__, e)
+    used, sid = 0, search_id
+    while sid not in recorded:
+        rec = ledger.get_search(sid)
+        if rec is None or rec.opened_reason != LOOPBACK_OPEN_REASON:
+            return used, ref
+        used, sid = used + 1, rec.repeat_of
+    return used + recorded[sid], ref
+
+
+def unfinished_loopback(log_file, search_id) -> Optional[Dict[str, Any]]:
+    """The window of `search_id` that an earlier start left unsettled, or None.
+
+    Every line names the WATCHER process that wrote it (`watcher`) and the search its run has
+    (`search_id`). Only the process that has a note, in a run on that note's search, can settle it.
+    `window_started` is written before Step 1 runs. It is settled once the last step of that run that
+    can send it back was judged (its pass record or its proceed), or WATCHER halted (halt_written:
+    the halt file is there and the text went out), or a later start found that it had passed
+    (window_settled). Another run takes it over, or leaves it open, with a note that names the same
+    `root`; such a note counts only while the window of that root is still the open one.
+    `window_failed` is written before a failing window is dealt with. A loop-back replaces the search;
+    otherwise only the window's own refusal and the halt of that same process settle it. `handler` is
+    the process that deals with it, until that process has stopped or halted.
+    `passed_steps`: the steps up to which Steps 2, 3, ... have proceeded in this order since the note,
+    in runs of its owner or in runs that name no writer (switch off)."""
+    found, refused = None, None  # refused: the process that refused this window its loop-back
+    proceeds: Dict[int, int] = {}  # step: the line of its last proceed for this window
+    if not os.path.lexists(log_file):
+        return None
+    raw, ref = _loopback_hashed_read(log_file)
+    for number, line in enumerate(raw.splitlines()):
+        if not any(k in line for k in (b'"window_started"', b'"window_failed"', b'"loopback_refused"',
+                                       b'"loopback_run_passed"', b'"proceed"', b'"halt_written"',
+                                       b'"window_settled"', b'"loopback_skipped_stop"')):
+            continue
+        try:
+            rec = json.loads(line)
+            action, last_step = rec["action"], (found or {}).get("end_step")  # window_started has it
+            owner = found["watcher"] if last_step else refused
+            own = owner is not None and rec.get("watcher") == owner
+            here = rec.get("search_id") == search_id
+            if action == "proceed" and last_step and ("watcher" not in rec or (own and here)):
+                proceeds[rec["step"]] = number
+            if not here and action != "loopback_run_passed":
+                continue  # a run on another search, or one that has no window
+            if action in ("halt_written", "loopback_skipped_stop") and found:
+                if rec.get("watcher") == found.get("handler"):
+                    found.pop("handler", None)
+            if action == "loopback_refused":
+                refused = rec["watcher"]
+            elif action == "halt_written":
+                found = None if own and not rec["window_kept"] else found
+            elif action == "loopback_run_passed":
+                if (last_step and own and rec["new_search_id"] == search_id
+                        and rec["record_sha256"] == _loopback_record_sha256(rec)):
+                    found = None
+            elif action == "proceed":
+                found = None if last_step and own and rec["step"] == min(last_step, 5) else found
+            elif action in ("window_started", "window_failed", "window_settled"):
+                if rec["record_sha256"] != _loopback_record_sha256(rec):
+                    raise ValueError("record_sha256 does not match the record")
+                root = rec["window"].get("root")
+                if root and root != (found or {}).get("root"):
+                    continue  # about a note that was settled or replaced before this line was written
+                found, refused = {**rec["window"], "resumed_from": ref}, None
+                if action == "window_settled":
+                    found = None
+                elif action == "window_failed":
+                    found["handler"] = rec["watcher"]
+                elif not root:
+                    found["root"], proceeds = rec["record_sha256"], {}
+        except Exception as e:
+            logger.error("[B109] a record in %s is not used: %s: %s", log_file, type(e).__name__, e)
+    if found and "end_step" in found:
+        found["passed_steps"] = []
+        for step in (2, 3, 4, 5):
+            if proceeds.get(step, -1) <= proceeds.get(step - 1, -1) or step not in proceeds:
+                break
+            found["passed_steps"].append(step)
+    return found
+
+
+def _loopback_process(pid) -> str:
+    """pid and kernel start time: names one running process, also after its pid is used again. A
+    process that was killed but not yet collected by its parent (state Z or X) is gone."""
+    try:
+        stat = Path(f"/proc/{pid}/stat").read_text().rpartition(")")[2].split()
+    except OSError:
+        return f"{pid}:gone"
+    return f"{pid}:gone" if stat[0] in "ZX" else f"{pid}:{stat[19]}"
+
+
+def _step5_sidecar() -> Path:
+    """The model sidecar WATCHER's file check judges Step 5 by (working directory, as that check)."""
+    manifest = Path(REPO_ROOT) / "agent_manifests" / STEP_MANIFESTS[5]
+    return Path(json.loads(manifest.read_bytes())["primary_output"])
+
+
+def step5_model_hashes() -> Optional[Dict[str, str]]:
+    """{file name: sha256} of the model files and sidecar in Step 5's model folder, or None."""
+    try:
+        return {p.name: _loopback_hashed_read(p)[1]["sha256"]
+                for p in sorted(_step5_sidecar().parent.glob("best_model*"))}
+    except Exception as e:
+        logger.error("[B109] Step 5's model files are not readable: %s: %s", type(e).__name__, e)
+        return None
+
+
+def step5_model_written(before) -> Tuple[bool, Dict[str, Any]]:
+    """Did this Step 5 write a model? Its exit code 0 does not say so (row B94): with every family
+    failed, the earlier model and sidecar stay. True only if the sidecar AND the model file it names
+    both have another sha256 than before the step. Returns that and the hashes compared."""
+    after, name = step5_model_hashes(), None
+    sidecar = _step5_sidecar()
+    try:
+        name = Path(json.loads(sidecar.read_bytes())["checkpoint_path"]).name
+    except Exception as e:
+        logger.error("[B109] %s names no model file: %s: %s", sidecar, type(e).__name__, e)
+    out = {key: {"file": f, "sha256_before": (before or {}).get(f), "sha256_after": (after or {}).get(f)}
+           for key, f in (("model", name), ("sidecar", sidecar.name))}
+    return (before is not None and all(x["sha256_after"] not in (None, x["sha256_before"])
+                                       for x in out.values())), out
+
+
+def read_loopback_policy(policies_path: str = "watcher_policies.json") -> Optional[Dict[str, Any]]:
+    """The settings when the switch is on, else None."""
+    if not os.path.isfile(policies_path):
+        return None
+    try:
+        raw, ref = _loopback_hashed_read(policies_path)
+        sec = json.loads(raw).get(LOOPBACK_POLICY_SECTION, {})
+        mode = sec.get("mode", "off")
+        if mode == "off":
+            return None
+        if mode != "on":
+            raise ValueError(f"mode must be 'off' or 'on', got {mode!r}")
+        default_min = FILE_VALIDATION_CONFIG["json_array_minimums"]["survivors_with_scores*.json"]
+        out = {"policy_file": ref}
+        for key, null_value in (("max_loopbacks", None), ("min_own_survivors", default_min),
+                                ("window_trials", None),
+                                ("step5_all_families_failed_exit_code", None)):
+            value = sec.get(key)
+            value = null_value if value is None else value
+            optional = key == "window_trials" and value is None
+            if not optional and (type(value) is not int or value < 1):
+                raise ValueError(f"{key} must be an integer >= 1, got {value!r}")
+            out[key] = value
+        if out["step5_all_families_failed_exit_code"] in (1, 2):
+            raise ValueError("step5_all_families_failed_exit_code 1 and 2 already mean a refusal "
+                             "or crash, and a degenerate target")
+        return out
+    except Exception as e:
+        logger.error("[B109] %s.%s is not usable, loop-back stays OFF: %s: %s",
+                     policies_path, LOOPBACK_POLICY_SECTION, type(e).__name__, e)
+        return None
+
+
+def read_current_generation() -> Optional[Dict[str, Any]]:
+    """The published survivor generation's sidecar (working directory, as Step 1 writes it), or
+    None before the first one. Its directory name ends in the sidecar's sha256: that is checked."""
+    from utils.run_finalizer import (ACCUMULATOR_DIRNAME, CURRENT_POINTER_NAME, SIDECAR_NAME,
+                                     BINARY_NPZ_NAME)
+    pointer = Path(ACCUMULATOR_DIRNAME) / CURRENT_POINTER_NAME
+    if not os.path.lexists(pointer):
+        return None
+    gen_dir = pointer.resolve()
+    raw, ref = _loopback_hashed_read(gen_dir / SIDECAR_NAME)
+    if gen_dir.name.rpartition("--")[2] != ref["sha256"]:
+        raise LoopbackError(f"sidecar sha256 {ref['sha256']} is not the one named by {gen_dir.name}")
+    return {"sidecar": json.loads(raw), "ref": ref, "npz": gen_dir / BINARY_NPZ_NAME}
+
+
+def count_own_survivors(step: int, before_generation_id: Optional[str]) -> Dict[str, Any]:
+    """This run's OWN survivors (owner 2026-12-08 17:07), never the cumulative file's rows.
+
+    Step 1: `l2_winner_count` of the generation this run published: the distinct seeds its own
+    sieve kept, before the merge with earlier rows. The generation must be the direct child of
+    the one that was current before this run's Step 1; anything else raises.
+    Step 3: the same number, less every seed of this run's interval that has no scored row."""
+    gen = read_current_generation()
+    if gen is None:
+        raise LoopbackError("no survivor generation is published")
+    side = gen["sidecar"]
+    if (side["generation_id"] == before_generation_id
+            or side["parent_generation_id"] != before_generation_id):
+        raise LoopbackError(
+            f"current generation {side['generation_id']} (parent {side['parent_generation_id']}) is "
+            f"not the one this run's Step 1 published on top of {before_generation_id}")
+    own, evidence = side["l2_winner_count"], [gen["ref"]]
+    if type(own) is not int or own < 0:
+        raise LoopbackError(f"l2_winner_count is {own!r}")
+    if step == 3:
+        import io
+        import numpy as np
+        raw, ref = _loopback_hashed_read(gen["npz"])
+        if ref["sha256"] != side["artifact_sha256"]:
+            raise LoopbackError(f"{gen['npz']} sha256 {ref['sha256']} is not the sidecar's")
+        with np.load(io.BytesIO(raw)) as npz:
+            seeds = {int(x) for x in npz["seeds"]}
+        raw, scored_ref = _loopback_hashed_read("survivors_with_scores.json")
+        scored = {int(row["seed"]) for row in json.loads(raw)}
+        own = max(0, own - sum(1 for x in seeds - scored
+                               if side["seed_start"] <= x < side["seed_end_exclusive"]))
+        evidence += [ref, scored_ref]
+    return {"own_survivors": own, "generation_id": side["generation_id"],
+            "cumulative_rows": side["final_row_count"], "seed_start": side["seed_start"],
+            "evidence": evidence}
+
+
+def open_loopback_search(watcher, params, failed_search_id, seed_start, why) -> Dict[str, Any]:
+    """Close the failed Step 1 search and open a new one with no pins, over the seeds of the
+    failing run and the rest of the failed search's declared range, in one ledger transaction:
+    both happen or neither does. The new record names the failed one in `repeat_of`."""
+    from database_system import DistributedPRNGDatabase as _DBM
+    final = _step1_cli_final_params(watcher, params, None)
+    db = _DBM()
+    ledger = db.step1_search_ledger()
+    sel = db.select_step1_search(final.get("prng_type", "java_lcg"),
+                                 test_both_modes=bool(final.get("test_both_modes", False)))
+    if sel.search is None or sel.search.search_id != failed_search_id:
+        raise LoopbackError(f"the selected Step 1 search is "
+                            f"{None if sel.search is None else sel.search.search_id}, not the one "
+                            f"this run used ({failed_search_id}); nothing was closed or opened")
+    frozen = p05_freeze_dataset(run_label="watcher_loopback")
+    presented = step1_presented_configuration(final, None)
+    commit = subprocess.run(["git", "-C", str(REPO_ROOT), "rev-parse", "HEAD"],
+                            capture_output=True, text=True, timeout=30).stdout.strip()
+    watcher._loopback_refuse_if_stopped()
+    try:
+        rec, _ = ledger.open_search(
+            configuration=presented, range_start=seed_start,
+            range_end_exclusive=sel.search.range_end_exclusive,
+            dataset={"dataset_version_id": frozen.version_id or "",
+                     "dataset_sha256": frozen.sha256 or "",
+                     "input_manifest_sha256": frozen.manifest_sha256 or "",
+                     "dataset_lineage_id": frozen.dataset_lineage_id or ""},
+            opened_reason=LOOPBACK_OPEN_REASON,
+            opened_by_ref=f"{LOOPBACK_OPEN_REASON}:{_os_module.getpid()}:"
+                          f"{datetime.now().isoformat(timespec='seconds')}",
+            repository_commit=commit or "unknown", repeat_of=failed_search_id,
+            replaces=failed_search_id, replaces_reason=why)
+    except Exception as e:
+        raise LoopbackError(f"the ledger refused to replace search {failed_search_id}, nothing was "
+                            f"closed or opened: {type(e).__name__}: {e}") from e
+    return {"failed_search_id": failed_search_id, "new_search_id": rec.search_id,
+            "new_search_range": [rec.range_start, rec.range_end_exclusive],
+            "new_search_space": rec.search_space["kind"],
+            "new_search_trials": rec.trials_per_chunk}
+
+
 def p05_freeze_dataset(run_label: str = "watcher"):
     """Resolve the pointer manifest and freeze the run's dataset identity.
 
@@ -1259,6 +1575,8 @@ class WatcherAgent:
         self.total_retries = 0
         self.running = False
         self._pipeline_running = False
+        self._step1_search_id = None  # [B109] the search this run has; None: its lines settle no window
+        self._lb_writer = None  # [B109] this process's name in the log; None = loop-back switch off
         self._step5_output_dir = None  # [W2 2026-11-27] the dir Step 5 was told to write; set by run_step
 
         # v1.1.0: Initialize LLM Router if available
@@ -1296,9 +1614,18 @@ class WatcherAgent:
     def _log_decision(self, decision_record: Dict[str, Any]):
         """Append decision to JSONL log."""
         decision_record["timestamp"] = datetime.utcnow().isoformat()
+        cut = ""
+        if self._lb_writer:  # [B109] who wrote the line; and a line cut short keeps its damage to itself
+            decision_record.setdefault("watcher", self._lb_writer)
+            if "record_sha256" not in decision_record:  # a hashed record names its search itself
+                decision_record.setdefault("search_id", self._step1_search_id)
+            if os.path.exists(self.config.log_file) and os.path.getsize(self.config.log_file):
+                with open(self.config.log_file, 'rb') as f:
+                    f.seek(-1, os.SEEK_END)
+                    cut = "" if f.read(1) == b"\n" else "\n"
 
         with open(self.config.log_file, 'a') as f:
-            f.write(json.dumps(decision_record, default=str) + "\n")
+            f.write(cut + json.dumps(decision_record, default=str) + "\n")
 
     # ════════════════════════════════════════════════════════════════════════
     # CORE EVALUATION
@@ -1901,9 +2228,12 @@ class WatcherAgent:
         self,
         step: int,
         decision: AgentDecision,
-        context: FullAgentContext
+        context: FullAgentContext,
+        window_kept: bool = False
     ) -> bool:
-        """Handle escalate action - stop and alert human."""
+        """Handle escalate action - stop and alert human.
+
+        window_kept [B109]: this halt does not settle the window, the next start takes it up."""
         logger.error(f"❌ Step {step} ESCALATED - human review required")
         logger.error(f"   Reason: {decision.reasoning}")
 
@@ -1935,6 +2265,12 @@ class WatcherAgent:
             next_action=("pipeline HALTED (halt file written). Human review required; to resume after "
                          f"review: watcher_agent.py --clear-halt --run-pipeline --start-step {step}"),
             extra=_extra)))
+
+        if self._lb_writer:  # [B109] only now was a person told: this line settles the window
+            self._log_decision({
+                "step": step, "step_name": STEP_NAMES.get(step, "Unknown"), "action": "halt_written",
+                "reasoning": decision.reasoning, "halt_file": self.kill_switch.halt_file_path,
+                "window_kept": window_kept or "STEP1_SEARCH_LOOKUP_FAILED" in decision.reasoning})
 
         return False
 
@@ -2611,6 +2947,7 @@ class WatcherAgent:
             final_params['max_seeds'] = min(
                 _s1_rec.chunk_seeds, _s1_rec.range_end_exclusive - _next_start)
             final_params['step1_search_id'] = _s1_rec.search_id
+            self._step1_search_id = _s1_rec.search_id  # [B109] the search this Step 1 ran
             _chunk_size = final_params['max_seeds']
             # Study continuity, as before: an explicit study_name resumes it (the child
             # checks it is the study this search owns, S9); otherwise a fresh study.
@@ -3509,8 +3846,371 @@ class WatcherAgent:
             logger.debug(f"Progress file write failed: {e}")
 
 
+    # ---- [B109] loop-back ---------------------------------------------------
+    def _loopback_stop(self) -> Optional[str]:
+        """Why WATCHER is stopping (the same two conditions as run_pipeline's loop), or None."""
+        if not self._pipeline_running:
+            return "stopped by a shutdown request"
+        if os.path.exists(self.kill_switch.halt_file_path):
+            return "stopped by the halt file"
+        return None if check_safety() else LOOPBACK_SAFETY_STOP
+
+    def _loopback_refuse_if_stopped(self):
+        stop = self._loopback_stop()
+        if stop:
+            raise LoopbackStopped(f"{stop}; no search was closed or opened, the next start from Step 1 "
+                                  f"takes this window up")
+
+    def _loopback_selected(self, params):
+        """The Step 1 search this run would use (the selection run_step makes)."""
+        from database_system import DistributedPRNGDatabase
+        final = _step1_cli_final_params(self, params, None)
+        return DistributedPRNGDatabase().select_step1_search(
+            final.get("prng_type", "java_lcg"),
+            test_both_modes=bool(final.get("test_both_modes", False)))
+
+    def _loopback_other_running(self, window) -> Optional[str]:
+        """The pid of another, still running WATCHER that has this started window, or None."""
+        pid = window["watcher"].partition(":")[0]
+        return pid if pid != str(os.getpid()) and window["watcher"] == _loopback_process(pid) else None
+
+    def _loopback_take_over(self, window):
+        """The note again under this process's name: from now on this run's lines settle the window."""
+        if window["watcher"] != self._lb_writer:
+            self._log_window("window_started", 1, None, {
+                **window, "why": f"taken over from WATCHER process {window['watcher']}",
+                "watcher": self._lb_writer, "taken_over_from": window["watcher"]})
+
+    def _loopback_leave_open(self, window, why, step3_counted):
+        """This run goes on but must not settle the window: the note again, with an owner that is no
+        process. The next start from Step 1 judges the window."""
+        logger.warning("[B109] this run does not settle the window of search %s, the next start from "
+                       "Step 1 judges it: %s", self._step1_search_id, why)
+        self._log_window("window_started", 1, None, {
+            **window, "why": f"left open by a run that went on with it: {why}",
+            "watcher": f"{self._lb_writer}:left open", "taken_over_from": window["watcher"],
+            "step3_counted": step3_counted or window.get("step3_counted", False)})
+        self._step1_search_id = None
+
+    def _loopback_note_failed(self, window):
+        """A failed window's note again under this process's name: this process deals with it now."""
+        self._log_window("window_failed", 1, None, {k: v for k, v in window.items() if k != "handler"})
+
+    def _loopback_short(self, window, steps, policy) -> Optional[Dict[str, Any]]:
+        """The window's loop-back trigger if its own survivors are too few at one of `steps` (1, 3),
+        None if they are enough. Raises if they cannot be counted."""
+        from types import SimpleNamespace
+        for step in steps:
+            trigger = self._loopback_trigger(
+                step, {}, SimpleNamespace(recommended_action="proceed"),
+                {"policy": policy, "before_generation_id": window["before_generation_id"]})
+            if trigger:
+                return trigger
+        return None
+
+    def _loopback_why_short(self, window, steps, policy) -> Optional[str]:
+        """Why a run that goes on with this window must not settle it, or None."""
+        try:
+            trigger = self._loopback_short(window, steps, policy)
+            return trigger and trigger["why"]
+        except Exception as e:
+            return f"its own survivors could not be counted: {type(e).__name__}: {e}"
+
+    def _loopback_continue(self, start_step, params, policy, take_over) -> Optional[Dict[str, Any]]:
+        """A run that starts after Step 1 goes on with a window whose WATCHER is gone: it takes the
+        note over, so that its own steps settle it, and returns the window. Too few own survivors, or
+        not countable: the window is left open, the run goes on all the same, and the next start from
+        Step 1 judges it. `take_over`: a person's --take-over-window, the only way to take a window
+        from a WATCHER that still exists."""
+        try:
+            sel = self._loopback_selected(params)
+            window = sel.search and unfinished_loopback(self.config.log_file, sel.search.search_id)
+            if window and take_over and "end_step" not in window:  # a failed window stays failed
+                self._step1_search_id = sel.search.search_id
+                self._loopback_note_failed(window)
+                self._step1_search_id = None  # only a start from Step 1 deals with it
+                return None
+            if not window or start_step > min(window.get("end_step", 0), 5):
+                return None
+            pid = None if take_over else self._loopback_other_running(window)
+            if pid:
+                logger.warning("[B109] WATCHER process %s still has this window, not taken over", pid)
+                return None
+            gen = read_current_generation()
+            unpublished = window["before_generation_id"] == (gen and gen["sidecar"]["generation_id"])
+            step3 = start_step > 3 and 3 in window["passed_steps"]
+            short = None if unpublished else self._loopback_why_short(
+                window, (1, 3) if start_step > 3 else (1,), policy)
+            if short:
+                self._step1_search_id = sel.search.search_id
+                self._loopback_leave_open(window, short, step3)
+                return None
+            self._step1_search_id = sel.search.search_id
+            self._loopback_take_over(window)
+            if unpublished:  # this run has older survivors: neither its pass nor its halt settles anything
+                self._step1_search_id = None
+                return None
+            return window
+        except Exception as e:
+            self._step1_search_id = None
+            logger.error("[B109] the window was not taken over, the next start from Step 1 judges it: "
+                         "%s: %s", type(e).__name__, e)
+            return None
+
+    def _loopback_hand_check(self, step, window, policy) -> Optional[Dict[str, Any]]:
+        """In a run that took a window over, before the proceed line of Step 3 and of the step that
+        settles the window: its own survivors are counted as in the run that began it."""
+        if step not in (3, min(window["end_step"], 5)):
+            return window
+        short = self._loopback_why_short(window, (1, 3) if step >= 3 else (1,), policy)
+        if short:
+            self._loopback_leave_open(window, short, step >= 3)
+        return None if short else window
+
+    def _loopback_refuse_start(self, pid) -> Dict[str, Any]:
+        """Another WATCHER has this search's window: a text and a log line, and this run ends. No halt
+        file (it would stop the other one) and no note."""
+        why = (f"WATCHER process {pid} is still running and has the window of Step 1 search "
+               f"{self._step1_search_id[:16]}. It is working on it, or it hangs, or it is idle after a "
+               f"stopped run")
+        logger.error("[B109] start refused: %s", why)
+        notify_telegram(safe_text(lambda: build_step_message(
+            "START REFUSED][ACTION REQUIRED", 1, why,
+            changed="nothing: no step was started, no search closed or opened, no halt file written",
+            next_action=(f"none if process {pid} is working. If it hangs or is idle, end it and start "
+                         "again: the window is then judged. Or lift this block by hand and leave the "
+                         "process alone: watcher_agent.py --run-pipeline --take-over-window (the window "
+                         "is judged now), or the same with --start-step 2 to 5 (the run goes on with it). "
+                         f"Never do that while process {pid} is working"))))
+        try:
+            self._log_decision({"step": 1, "step_name": STEP_NAMES[1], "action": "start_refused",
+                                "reasoning": why, "search_id": self._step1_search_id})
+        except OSError as e:  # the text went out; a halt here would stop the other WATCHER
+            logger.error("[B109] start_refused is not in the decision log: %s", e)
+        return {"success": False, "error": f"start refused: {why}", "loopback_start_refused": True}
+
+    def _loopback_log_unwritable(self, step, err):
+        """A file WATCHER needs (the decision log, the history) cannot be written, or another system
+        error ended the run: the halt file if that can be written, and the CRITICAL text. Nothing
+        settles the window; the caller raises."""
+        import errno
+        files = err.errno in (errno.ENOSPC, errno.EDQUOT, errno.EROFS, errno.EFBIG, errno.EIO)
+        what = "WATCHER cannot write its files, the run ended" if files else "a system error ended the run"
+        why = f"{what}: {type(err).__name__}: {err}"
+        logger.error("[B109] %s", why)
+        halt = self.kill_switch.halt_file_path
+        try:
+            if not os.path.exists(halt):  # a person's halt file keeps its text
+                self.kill_switch.create_halt_file(f"Stopped at step {step}: {why[:200]}")
+        except OSError as e:
+            logger.error("[B109] the halt file was not written completely either: %s", e)
+        there = "pipeline HALTED (halt file written)" if os.path.exists(halt) else "NO halt file could be written"
+        notify_telegram(safe_text(lambda: build_step_message(
+            "CRITICAL][ACTION REQUIRED", step, why,
+            changed="nothing more: what the run did before this stays as it is",
+            next_action=(f"{there}. Find the cause{' (a full disk?)' if files else ''}, then: "
+                         "watcher_agent.py --clear-halt --run-pipeline; a window that was not judged is then taken up"))))
+
+    def _loopback_resume(self, lb) -> Optional[Dict[str, Any]]:
+        """Before Step 1: step results standing for a window that an earlier start left unsettled, so
+        it is dealt with now and the failed search is not run again. Otherwise None, after noting that
+        the window Step 1 is about to make will have to be judged."""
+        running = None
+        try:
+            from utils.step1_search_ledger import SEL_SEARCH_COMPLETE
+            sel = self._loopback_selected(lb["params"])
+            if sel.search is None:
+                return None
+            self._step1_search_id = sel.search.search_id
+            complete = sel.state == SEL_SEARCH_COMPLETE
+            window = unfinished_loopback(self.config.log_file, self._step1_search_id)
+            take_over, lb["take_over"] = lb["take_over"], False  # only for the window found at the start
+            if window and "end_step" in window:
+                if lb["noted"] == self._step1_search_id and window["watcher"] == self._lb_writer:
+                    window = None  # this run noted it, judged Step 1 and runs it again (a retry)
+                else:
+                    running = None if take_over else self._loopback_other_running(window)
+                    if not running:
+                        started, window = window, self._loopback_judge_started(window, complete, lb)
+                        if window:
+                            self._loopback_take_over(started)
+            elif window:  # it failed: refused only while another WATCHER is dealing with it
+                handler = window.pop("handler", None)
+                if handler and not take_over:
+                    running = self._loopback_other_running({"watcher": handler})
+                if not running:
+                    self._loopback_note_failed(window)
+            if not window and not complete:
+                self._log_window("window_started", 1, None, {
+                    "why": "Step 1 is about to run", "end_step": lb["end_step"],
+                    "before_generation_id": lb["before_generation_id"],
+                    "watcher": self._lb_writer})
+                lb["noted"] = self._step1_search_id
+        except Exception as e:  # Step 1 does not run un-noted; an earlier note stays unsettled
+            return {"success": False, "error": "STEP1_SEARCH_LOOKUP_FAILED: before Step 1 the search or "
+                                               f"the window's note failed: {type(e).__name__}: {e}"}
+        if running:
+            return self._loopback_refuse_start(running)
+        if not window:
+            return None
+        logger.warning("[B109] unfinished window of search %s: %s", self._step1_search_id, window["why"])
+        return {"success": False, "error": f"unfinished loop-back: {window['why']}",
+                "unfinished_loopback": window}
+
+    def _loopback_judge_started(self, window, complete, lb) -> Optional[Dict[str, Any]]:
+        """A window whose WATCHER ended before judging it: its loop-back trigger, judged from the
+        generation its Step 1 published; or the text to escalate with; or None: nothing to judge, or
+        runs with the switch off finished it, and its own survivors are enough at Steps 1 and 3.
+        Their lines name no writer, so they settle nothing by themselves: this is recorded here."""
+        last = min(window["end_step"], 5)
+        passed = last in window["passed_steps"]
+        if window["before_generation_id"] == lb["before_generation_id"]:
+            if not complete:
+                return None  # Step 1 published nothing: it runs again
+            why = "no survivor generation was published, and the search is complete"
+        else:
+            try:
+                steps = (1, 3) if window.get("step3_counted") or (passed and last >= 3) else (1,)
+                trigger = self._loopback_short(window, steps, lb["policy"])
+                if trigger:
+                    return {**trigger, "resumed_from": window["resumed_from"]}
+                if passed:
+                    counted = count_own_survivors(steps[-1], window["before_generation_id"])
+                    self._log_window("window_settled", last, None, {
+                        **window, **counted, "why": f"Steps 2 to {last} passed after the note, in a run "
+                                                    "that names no writer (switch off)"})
+                    return None
+                why = ("Step 1 kept enough own survivors, the later steps have no recorded result. To "
+                       "judge it: --clear-halt --run-pipeline --start-step 2")
+            except Exception as e:
+                why = f"its own survivors could not be counted: {type(e).__name__}: {e}"
+        return {"why": f"an earlier WATCHER ended before it judged this window: {why}",
+                "resumed_from": window["resumed_from"]}
+
+    def _log_window(self, action, step, context, window):
+        """The durable note on a window, written before Step 1 runs (window_started) and before
+        anything is done about a failure (window_failed)."""
+        record = {"step": step, "step_name": STEP_NAMES.get(step, "Unknown"),
+                  "run_number": context and context.run_number, "action": action,
+                  "reasoning": window["why"], "search_id": self._step1_search_id, "window": window,
+                  "watcher": self._lb_writer}
+        record["record_sha256"] = _loopback_record_sha256(record)
+        self._log_decision(record)
+
+    def _loopback_trigger(self, step, results, decision, lb) -> Optional[Dict[str, Any]]:
+        """Why this step sends the run back to Step 1, or None. `lb` is this invocation's state."""
+        window = isinstance(results, dict) and results.get("unfinished_loopback")
+        if window:
+            if "trigger" not in window:
+                raise LoopbackError(window["why"])
+            return window
+        failed = isinstance(results, dict) and results.get("success") is False
+        if step == 5:
+            code = lb["policy"]["step5_all_families_failed_exit_code"]
+            if failed and results.get("return_code") == code:
+                return {"trigger": "step5_all_families_failed", "return_code": code,
+                        "seed_start": lb["seed_start"], "evidence": [],
+                        "why": f"Step 5 exited {code}: every model family failed"}
+            return None
+        # Step 1 is counted only when it passed; Step 3 also when its own file check failed (that
+        # is today's too-few halt). A step that itself reported failure escalates as before.
+        if failed or not (step == 3 or (step == 1 and decision.recommended_action == "proceed")):
+            return None
+        counted = count_own_survivors(step, lb["before_generation_id"])
+        lb["seed_start"] = counted["seed_start"]
+        minimum = lb["policy"]["min_own_survivors"]
+        logger.info("[B109] Step %d: own survivors %d (minimum %d), cumulative file %d",
+                    step, counted["own_survivors"], minimum, counted["cumulative_rows"])
+        if counted["own_survivors"] >= minimum:
+            return None
+        return {"trigger": "too_few_own_survivors", "min_own_survivors": minimum, **counted,
+                "why": f"Step {step}: this run's own survivors {counted['own_survivors']} < "
+                       f"{minimum} (cumulative file: {counted['cumulative_rows']} rows)"}
+
+    def _try_loopback(self, step, results, decision, context, lb):
+        """(True, decision): back to the top of the loop at Step 1, with a new search, or after a
+        stop, which ends the run there (if it was cleared meanwhile, the unfinished window is taken
+        up again). Otherwise (False, decision), where a failing window is an escalation."""
+        trigger, used, count_file = None, None, None
+        try:
+            trigger = self._loopback_trigger(step, results, decision, lb)
+            if trigger is None:
+                if step == 5 and decision.recommended_action == "proceed" and not results.get("skipped"):
+                    # this window passed: a new count (the rule above), if Step 5 wrote a model
+                    wrote, hashes = step5_model_written(lb["model_before"])
+                    passed = {"action": "loopback_run_passed" if wrote else "loopback_pass_not_counted",
+                              "new_search_id": self._step1_search_id, "watcher": self._lb_writer,
+                              **({"loopbacks_used": 0} if wrote else {}), **hashes}
+                    self._log_decision({**passed, "record_sha256": _loopback_record_sha256(passed)})
+                return False, decision
+            if not results.get("unfinished_loopback"):
+                self._log_window("window_failed", step, context, trigger)
+            self._loopback_refuse_if_stopped()
+            from database_system import DistributedPRNGDatabase
+            ledger = DistributedPRNGDatabase().step1_search_ledger()
+            limit = lb["policy"]["max_loopbacks"]
+            used, count_file = loopbacks_used(self.config.log_file, ledger, self._step1_search_id)
+            if used >= limit:
+                raise LoopbackError(f"{used} of {limit} loop-backs used")
+            attempt = used + 1
+            params = {k: v for k, v in (lb["params"] or {}).items()
+                      if k not in LOOPBACK_DROPPED_PARAMS}
+            if lb["policy"]["window_trials"] is not None:
+                params["window_trials"] = lb["policy"]["window_trials"]
+            search = open_loopback_search(
+                self, params, self._step1_search_id, trigger["seed_start"],
+                f"B109 loop-back {attempt}/{limit}: {trigger['why']}")
+        except Exception as e:
+            why = (f"{trigger['why']}; no loop-back: {e}" if trigger else
+                   str(e) if results.get("unfinished_loopback") else
+                   f"B109: Step {step} own survivors could not be counted: "
+                   f"{type(e).__name__}: {e}")
+            stopped = isinstance(e, LoopbackStopped)
+            if trigger is None:
+                self._log_window("window_failed", step, context, {"why": why})
+                stop = self._loopback_stop()
+                stopped, why = bool(stop), f"{why}; {stop}" if stop else why
+            logger.error("[B109] %s", why)
+            self._log_decision({"step": step, "step_name": STEP_NAMES.get(step, "Unknown"),
+                                "run_number": context.run_number,
+                                "action": "loopback_skipped_stop" if stopped else "loopback_refused",
+                                "reasoning": why, "loopbacks_used": used, "count_file": count_file,
+                                "policy_file": lb["policy"]["policy_file"], **(trigger or {})})
+            if stopped:
+                if LOOPBACK_SAFETY_STOP in why:  # no person knows: the halt and text of switch off
+                    self._handle_escalate(step, AgentDecision(
+                        success_condition_met=False, confidence=0.0, reasoning=why[:500],
+                        recommended_action="escalate", parse_method="step1_loopback"), context,
+                        window_kept=True)
+                self.current_step = 1
+                return True, decision
+            if (trigger is None and decision.recommended_action == "escalate"
+                    and not results.get("unfinished_loopback")):
+                return False, decision  # already halting, for its own reason
+            return False, AgentDecision(
+                success_condition_met=False, confidence=0.0, reasoning=why[:500],
+                recommended_action="escalate", parse_method="step1_loopback")
+        lb["params"], lb["pins"] = params, None
+        record = {"step": step, "step_name": STEP_NAMES.get(step, "Unknown"),
+                  "run_number": context.run_number, "action": "loopback_to_step1",
+                  "reasoning": trigger["why"], "attempt": attempt, "max_loopbacks": limit,
+                  "loopbacks_used": attempt, "count_file": count_file,
+                  "policy_file": lb["policy"]["policy_file"], "watcher": self._lb_writer,
+                  **trigger, **search}
+        record["record_sha256"] = _loopback_record_sha256(record)
+        self._log_decision(record)
+        logger.warning("[B109] LOOP-BACK %d/%d to Step 1: %s. Search %s -> %s", attempt, limit,
+                       trigger["why"], search["failed_search_id"], search["new_search_id"])
+        notify_telegram(safe_text(lambda: build_step_message(
+            "LOOP-BACK", step, trigger["why"],
+            changed=(f"pins off; Step 1 search {search['failed_search_id'][:16]} replaced by "
+                     f"{search['new_search_id'][:16]}"),
+            next_action=f"new window search at Step 1 (loop-back {attempt} of {limit})")))
+        self.current_step = 1
+        return True, decision
+
     def run_pipeline(self, start_step: int = 1, end_step: int = 6, params: Dict[str, Any] = None,
-                     *, _operator_pin_params: Dict[str, Any] = None):
+                     *, _operator_pin_params: Dict[str, Any] = None, _operator_take_over: bool = False):
         """
         Run the full pipeline from start_step to end_step.
 
@@ -3524,6 +4224,8 @@ class WatcherAgent:
                 `chapter_13_triggers.py:616` -- acquires no authority without
                 any change to its call. Populated ONLY by the real CLI
                 `--run-pipeline --params` seam via `split_operator_pin_params`.
+            _operator_take_over: [B109] a person's --take-over-window, populated ONLY by the real CLI:
+                this run takes the window from a WATCHER that still exists. Loop-back switch on only.
         """
         logger.info(f"Starting pipeline from step {start_step} to {end_step}")
         _why_run_start(logger)  # [BENCHING] open why-report flags, top of summary and log
@@ -3588,6 +4290,19 @@ class WatcherAgent:
         _why_normal_end = False  # [W2 2026-11-27] invocation-local; True only at the loop's normal end (below)
         training_health_retries = 0  # Session 76: RETRY param-threading counter
         self.current_step = start_step
+        # [B109] None = off. Only a run whose own range includes Step 1 may go back to it, and only
+        # such a run has survivors of its own to count. Invocation-local, as the pin bundle is.
+        # With the switch on every run, also one that starts later, writes its name on its log lines.
+        _lb_on = read_loopback_policy()
+        self._lb_writer = _lb_on and _loopback_process(os.getpid())
+        _lb_policy = _lb_on if start_step <= 1 <= end_step else None
+        _lb = _lb_policy and {"policy": _lb_policy, "params": params, "pins": _pin_bundle,
+                              "before_generation_id": None, "seed_start": None,
+                              "end_step": end_step, "model_before": None, "noted": None,
+                              "take_over": _operator_take_over}
+        _lb_hand, _lb_refused = None, None  # the window this run took over; the answer of a refused start
+        if _lb_on and start_step > 1:
+            _lb_hand = self._loopback_continue(start_step, params, _lb_on, _operator_take_over)
 
         # Use progress display if available
         progress = None
@@ -3615,11 +4330,27 @@ class WatcherAgent:
                 logger.info(f"STEP {step}: {STEP_NAMES.get(step, 'Unknown')} (run #{run_number})")
                 logger.info(f"{'='*60}")
 
-                # Run the step
-                results = self.run_step(step, params, _pin_bundle=_pin_bundle)
+                if _lb and step == 1:  # [B109] the generation this Step 1 will build on
+                    try:
+                        _lb_gen = read_current_generation()
+                        _lb["before_generation_id"] = _lb_gen and _lb_gen["sidecar"]["generation_id"]
+                    except Exception as _lb_err:  # no generation has this parent: the count refuses
+                        logger.error("[B109] current generation unreadable: %s", _lb_err)
+                        _lb["before_generation_id"] = f"unreadable: {_lb_err}"
+
+                if _lb and step == 5:  # [B109] a pass needs a model that this Step 5 wrote
+                    _lb["model_before"] = step5_model_hashes()
+
+                # Run the step ([B109] or first settle the window an earlier stop or kill left)
+                results = (_lb and step == 1 and self._loopback_resume(_lb)) or self.run_step(
+                    step, params, _pin_bundle=_pin_bundle)
 
                 if results is None:
                     results = {"success": False, "error": "No results returned"}
+
+                if _lb and isinstance(results, dict) and results.get("loopback_start_refused"):
+                    _lb_refused = results
+                    break  # [B109] another WATCHER has this window; the text went out
 
                 # [F-1 WATCHER FOLLOW-UP 2026-11-11] A finished sweep is a clean
                 # stop, not a failure. (History: run_step's S145 §6 COMPLETE return
@@ -3657,6 +4388,18 @@ class WatcherAgent:
 
                 # Evaluate results
                 decision, context = self.evaluate_results(step, results, run_number)
+
+                if _lb_hand and decision.recommended_action == "proceed":  # [B109] before its proceed line
+                    _lb_hand = self._loopback_hand_check(step, _lb_hand, _lb_on)
+
+                if _lb:  # [B109] a failing window: back to Step 1 with a new search and no pins
+                    _lb_looped, decision = self._try_loopback(step, results, decision, context, _lb)
+                    if _lb_looped:
+                        params, _pin_bundle, training_health_retries = _lb["params"], _lb["pins"], 0
+                        if progress:
+                            progress.complete_step(step, success=False, score=0.0)
+                        time.sleep(1)
+                        continue
 
                 # Update progress display with decision
                 if progress:
@@ -3783,13 +4526,21 @@ class WatcherAgent:
             else:  # [W2] the loop's own condition ended it (no break: no halt, refusal or clean stop)
                 _why_normal_end = self._pipeline_running and self.current_step > end_step  # not a shutdown
 
+        except OSError as _os_err:
+            if self._lb_writer:  # [B109] a full disk is no silent end; the error goes on as before
+                self._loopback_log_unwritable(self.current_step, _os_err)
+            raise
+
         finally:
             # Clean up progress display
             if progress:
                 progress.__exit__(None, None, None)
+            self._step1_search_id = None  # [B109] what this process does next settles no window of this run
 
         self._pipeline_running = False
         logger.info("Pipeline execution finished")
+        if _lb_refused:  # [B109] no step ran: the caller must not count this as a run
+            return _lb_refused
         if _why_normal_end and getattr(self, "_daemon_state", None) != "SHUTTING_DOWN":
             try:  # [W2 2026-11-27] automatic why-report (why_report_auto.py); off by default; never changes the run
                 from why_report_auto import auto_run as _why_auto_run
@@ -4180,6 +4931,11 @@ class WatcherAgent:
         except Exception as e:
             logger.warning("[WATCHER][APPROVAL] Could not read policies: %s", e)
 
+        if request_id in getattr(self, "_lb_refused_requests", ()):
+            # [B109] its start was refused and the person was told: it waits for --approve
+            self._approval_stays_pending(request, approval_path)
+            return False
+
         if is_test_mode and is_auto_approve:
             # ── Auto-approve (test mode only) ──
             logger.info(
@@ -4195,7 +4951,15 @@ class WatcherAgent:
             start_step = min(steps_to_run)
             end_step = max(steps_to_run)
             try:
-                self.run_pipeline(start_step, end_step)
+                result = self.run_pipeline(start_step, end_step)
+                if isinstance(result, dict) and result.get("loopback_start_refused"):  # [B109]
+                    self._lb_refused_requests = {*getattr(self, "_lb_refused_requests", ()), request_id}
+                    self._approval_stays_pending(request, approval_path)
+                    notify_telegram(
+                        f"[WATCHER][START REFUSED] approved request {request_id} is NOT done and stays "
+                        "pending. Once the block named in the text before this one is lifted: "
+                        "watcher_agent.py --approve")
+                    return True
                 archive_status = "completed_by_watcher"
             except Exception as e:
                 logger.error("[WATCHER][APPROVAL] Pipeline failed: %s", e)
@@ -4247,6 +5011,15 @@ class WatcherAgent:
             except Exception:
                 pass  # best-effort revert
             return True
+
+    def _approval_stays_pending(self, request, approval_path):
+        """[B109] The request's start was refused, no step ran: the request is not used up."""
+        request["status"] = "pending"
+        try:
+            with open(approval_path, 'w') as f:
+                json.dump(request, f, indent=2)
+        except OSError as e:
+            logger.error("[WATCHER][APPROVAL] Could not mark as pending again: %s", e)
 
     def _archive_pending_approval(
         self,
@@ -4417,6 +5190,10 @@ def main():
                         help="Stop running daemon (sends SIGTERM via PID file)")
     parser.add_argument("--explain", type=int, nargs="?", const=5, metavar="N",
                         help="Show last N decision records (default: 5)")
+    parser.add_argument("--take-over-window", action="store_true",
+                        help="[B109] with --run-pipeline, by a person only: take the Step 1 window from a "
+                             "WATCHER process that still exists but hangs or is idle (lifts START "
+                             "REFUSED). Does nothing while step1_loopback.mode is off")
     parser.add_argument("--approve", action="store_true",
                         help="Approve pending Chapter 13 request and execute pipeline")
     # [STEP1-SEARCH stage 1 — S2] The operator's ONLY route to open, close or read a Step
@@ -4685,7 +5462,10 @@ def main():
         print()
 
         # Dispatch
-        watcher.run_pipeline(min(steps), max(steps))
+        result = watcher.run_pipeline(min(steps), max(steps))
+        if isinstance(result, dict) and result.get("loopback_start_refused"):  # [B109] no step ran
+            print(f"NOT RUN: {result['error']}\nThe request stays pending.")
+            sys.exit(3)
 
         # Archive (uses watcher_requests/archive/ per TB-REQ-2.2)
         watcher._archive_pending_approval(
@@ -4738,8 +5518,12 @@ def main():
                 "from ordinary params into the operator-authority channel",
                 len(_operator_pin),
             )
-        watcher.run_pipeline(args.start_step, args.end_step, override_params,
-                             _operator_pin_params=_operator_pin)
+        result = watcher.run_pipeline(args.start_step, args.end_step, override_params,
+                                      _operator_pin_params=_operator_pin,
+                                      **({"_operator_take_over": True} if args.take_over_window else {}))
+        if isinstance(result, dict) and result.get("loopback_start_refused"):  # [B109] no step ran
+            print(f"NOT RUN: {result['error']}")
+            sys.exit(3)
 
     elif args.daemon:
         watcher.run_daemon()

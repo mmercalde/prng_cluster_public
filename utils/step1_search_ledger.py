@@ -66,7 +66,7 @@ ALL_TABLES = (T_META, T_SEARCH, T_EVENT, T_CHUNK, T_LINK, T_UNCREDITED, T_PENDIN
 EV_OPENED, EV_CLOSED, EV_SUPERSEDED, EV_COMPLETED = "opened", "closed", "superseded", "completed"
 TERMINAL_EVENTS = (EV_CLOSED, EV_SUPERSEDED, EV_COMPLETED)
 
-OPEN_REASONS = ("operator", "regime_shift", "soak", "history_import")
+OPEN_REASONS = ("operator", "regime_shift", "soak", "history_import", "watcher_loopback")
 
 # The three durable WATCHER results (v1.1 §2.4).
 SEL_NO_OPEN_SEARCH = "no_open_search"
@@ -732,12 +732,16 @@ class Step1SearchLedger:
     def open_search(self, *, configuration: Mapping[str, Any], range_start: int,
                     range_end_exclusive: int, dataset: Mapping[str, Any], opened_reason: str,
                     opened_by_ref: str, repository_commit: str,
-                    repeat_of: Optional[str] = None) -> Tuple[SearchRecord, bool]:
+                    repeat_of: Optional[str] = None, replaces: Optional[str] = None,
+                    replaces_reason: str = "") -> Tuple[SearchRecord, bool]:
         """Open a search. Returns (record, created). One transaction:
           * same identity already open      -> the same record, created=False (retry);
           * same identity, no longer open   -> refuse (an explicit repeat needs repeat_of);
           * another search open on selector -> refuse;
           * otherwise insert record + `opened` event.
+        [B109] `replaces` names the search this one takes over from: it is closed (a completed
+        one needs no close) in the SAME transaction, so no crash or refusal leaves neither open.
+        It refuses if that search is no longer the selector's current one: one caller wins.
         """
         if opened_reason not in OPEN_REASONS:
             raise Step1SearchRefused(f"opened_reason {opened_reason!r} not in {OPEN_REASONS}")
@@ -771,6 +775,16 @@ class Step1SearchLedger:
                         f"SELECT 1 FROM {T_SEARCH} WHERE search_id=?", (repeat_of,)
                         ).fetchone() is None:
                     raise Step1SearchRefused(f"repeat_of {repeat_of!r} names no search")
+                if replaces is not None:
+                    state = self._search_state(conn, replaces)
+                    now_open = self._open_ids(conn, sel)
+                    if now_open != ([replaces] if state == "open" else []) or state not in (
+                            "open", EV_COMPLETED):
+                        raise Step1SearchRefused(
+                            f"search {replaces} is {state} and {now_open} is open for {sel}; it "
+                            f"cannot be replaced")
+                    if state != EV_COMPLETED:
+                        self.close_search(replaces, replaces_reason, conn=conn)
                 existing = conn.execute(f"SELECT * FROM {T_SEARCH} WHERE search_id=?",
                                         (search_id,)).fetchone()
                 open_ids = self._open_ids(conn, sel)
@@ -815,17 +829,18 @@ class Step1SearchLedger:
                 raise
         return self.get_search(search_id), True
 
-    def close_search(self, search_id: str, reason: str) -> None:
+    def close_search(self, search_id: str, reason: str, *,
+                     conn: Optional[sqlite3.Connection] = None) -> None:
         if not reason or not str(reason).strip():
             raise Step1SearchRefused("closing a search requires a reason")
         rec = self.get_search(search_id)
         if rec is None:
             raise Step1SearchRefused(f"no search {search_id!r}")
-        state = self.search_state(search_id)
+        state = self.search_state(search_id) if conn is None else self._search_state(conn, search_id)
         if state not in ("open", EV_COMPLETED):
             raise Step1SearchRefused(f"search {search_id} is {state}; nothing to close")
         self._append_event(search_id, selector_key(rec.prng_base, rec.required_modes),
-                           EV_CLOSED, str(reason))
+                           EV_CLOSED, str(reason), conn=conn)
 
     # -- writes: chunks ----------------------------------------------------
     @staticmethod

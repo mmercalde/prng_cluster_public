@@ -1,0 +1,13 @@
+diff --git a/utils/step1_search_ledger.py b/utils/step1_search_ledger.py
+index 824f600..bca7978 100644
+--- a/utils/step1_search_ledger.py
++++ b/utils/step1_search_ledger.py
+@@ -66,7 +66,7 @@ ALL_TABLES = (T_META, T_SEARCH, T_EVENT, T_CHUNK, T_LINK, T_UNCREDITED, T_PENDIN
+ EV_OPENED, EV_CLOSED, EV_SUPERSEDED, EV_COMPLETED = "opened", "closed", "superseded", "completed"
+ TERMINAL_EVENTS = (EV_CLOSED, EV_SUPERSEDED, EV_COMPLETED)
+ 
+-OPEN_REASONS = ("operator", "regime_shift", "soak", "history_import")
++OPEN_REASONS = ("operator", "regime_shift", "soak", "history_import", "watcher_loopback")
+ 
+ # The three durable WATCHER results (v1.1 §2.4).
+ SEL_NO_OPEN_SEARCH = "no_open_search"

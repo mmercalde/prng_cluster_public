@@ -197,5 +197,15 @@
     },
     "info_on_complete": false
   },
-  "approval_route": "orchestrator"
+  "approval_route": "orchestrator",
+  "step1_loopback": {
+    "description": "[B109] A failing window gets a new window search. mode on: when Step 1 or Step 3 ends with fewer than min_own_survivors of the run's OWN survivors (never the cumulative file), or Step 5 exits with step5_all_families_failed_exit_code, WATCHER replaces the failed Step 1 search by a new one with no pins and returns to Step 1, at most max_loopbacks times in a chain (only a search opened by the operator, or a window that passed Step 5, starts a new count), then escalates. off (default): today's behaviour.",
+    "mode": "off",
+    "max_loopbacks": 3,
+    "min_own_survivors": null,
+    "_min_own_survivors_note": "null = the survivors_with_scores*.json minimum in agents/watcher_agent.py FILE_VALIDATION_CONFIG",
+    "window_trials": null,
+    "_window_trials_note": "Optuna trials per chunk of the new search; null = the run's own window_trials (a run pinned to 1 trial then searches with 1 unpinned trial)",
+    "step5_all_families_failed_exit_code": 3
+  }
 }
