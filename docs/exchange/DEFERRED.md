@@ -35,3 +35,8 @@ Written only by `scripts/beta_relay.py`. One row per `OBJECTION` that Beta label
 | X-ITEM7-LANE1 | R2 | 1. Root rule | 2026-12-06 09:13 PST | Calibration reads unpinned real-arm pool bytes once an owner config names that input, and the input is currently null. |
 | X-STEP1-RESUME | R3 | Q1 · Two accumulators against one study | 2026-12-07 17:10 PST | the lost update requires overlapping writers in a setup outside the current serial Step 1 path. |
 | X-B94-COMPARE | R1 | Q8 · Other wrong-winner path | 2026-12-10 11:08 PST | The fallback promotes an excluded family if it is the only successful child and its sidecar score is non-finite, a production input combination this review did not establish. |
+| X-B109-LIMITS | R1 | Q3 · Own-survivor count | 2026-12-10 19:50 PST | At activation a concurrent publisher can provide a hash-valid direct child that WATCHER counts as its own. |
+| X-B109-LIMITS | R1 | Q5 · Settling the window | 2026-12-10 19:50 PST | With B109 on, a skipped Step 3 can supply an old aggregate and consume one of the three loop-backs. |
+| X-B109-LIMITS | R1 | Q6 · Refusal and take-over | 2026-12-10 19:50 PST | With B109 on, a start from Step 0 can execute work before WATCHER reports that the invocation started no step. |
+| X-B109-LIMITS | R1 | Q8 · Activation list | 2026-12-10 19:50 PST | With B109 on, the list allows activation before the real Step 3 trigger and its file evidence are demonstrated. |
+| X-B109-LIMITS | R1 | Q9 · Process exit status | 2026-12-10 19:50 PST | With B109 on, code 3 also covers partially executed invocations and the Gate 12 launcher releases on a port check without establishing ownership by its child. |
