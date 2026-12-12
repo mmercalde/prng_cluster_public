@@ -864,10 +864,10 @@ def r19_base_expectation(digest_base):
     exp = json.loads(json.dumps(digest_base))
     failed = sorted(m for m, v in exp.items() if isinstance(v, dict) and v.get("returncode") not in (0, None))
     for m in failed:
-        if isinstance(exp[m].get("archived"), dict) and "best_model.meta.json" in exp[m]["archived"]:
-            exp[m]["archived"]["best_model.meta.json"] = False
+        if isinstance(exp[m].get("archived"), dict):   # [B94 Q2] nor any model file (they were other families')
+            exp[m]["archived"] = {fn: False for fn in exp[m]["archived"]}
     gone = lambda k: k.startswith("models/reinforcement/compare_models/") and \
-        any(k.endswith(f"/{m}/best_model.meta.json") for m in failed)   # noqa: E731
+        any(f"/{m}/best_model." in k for m in failed)   # noqa: E731
     return exp, gone, failed
 
 

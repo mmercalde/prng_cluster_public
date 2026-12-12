@@ -1,0 +1,2760 @@
+diff --git a/docs/drafts/step5_b94_20261210/ATTACK2_s183a.md b/docs/drafts/step5_b94_20261210/ATTACK2_s183a.md
+new file mode 100644
+index 0000000..fcfbcbc
+--- /dev/null
++++ b/docs/drafts/step5_b94_20261210/ATTACK2_s183a.md
+@@ -0,0 +1,160 @@
++# s183a: second attack on the B94 package (s166b build + r19 test change + s181a fixes A1 and A2), 2026-12-10
++
++Worktree `/home/michael/.local/state/api-agents/worktrees/20261210-074534-s183a`, main `dcbd478` + the package diff.
++The attacker wrote none of it and did not change it. Nothing was committed, pushed or launched; no GPU, no rig.
++
++**Result.** Both fixes do what they claim on every realistic path tried. One problem must be settled before landing: the package turns **two more existing suites red** (R1 below), because of the ruled `sidecar_sha256` field, not because of the fixes. The other breaks are older than the package, or need a fault or a writer that I know of nowhere in the code.
++
++## Prior record
++
++**Searches run**
++- `grep -n B94 docs/TODO_CONSOLIDATED.md` (:288; also :303 B109, :274 B80, :98 item 4c).
++- `/bin/grep -nE "B94|step 5|Step 5"` on the main checkout's `logs/e2e_session/OWNER_RULING_open_questions_20261209.txt` and `OWNER_RULING_lead_recommends_20261207.txt`.
++- `/bin/grep -rlE "B94|compare_models_summary_S88|sidecar_sha256"` over `docs/exchange`, `PROJECT_FILE_CATALOG.md`, `BACKLOG.md`, `LEADS.md`, `TB_RULING*` (includes the requests), `PROPOSAL_*`, `CHAPTER_*`, `*_AUDIT.md`. 7 files hit, names only; not opened.
++- `/bin/grep -nE "default_vs_base|absent_step5"` in the to-do list, backlog, leads and catalog: no hit. `/bin/grep -rlE` of the same over `docs/**/*.md`: 6 files, the records of those two suites (not opened).
++- Read: `READY_s181a.md` and `ATTACK_s180a.md` (whole).
++
++**Documents that decide the subject**
++- Row B94 (Q2, Q3, Q5) with `OWNER_RULING_lead_recommends_20261207.txt:4`.
++- `OWNER_RULING_open_questions_20261209.txt:13-15`: "clear" as s161b built it; U1 each sidecar's sha256; the refusal path restores the baseline sidecar.
++- `docs/TODO_CONSOLIDATED.md:98`: any failed child fails Step 5 under `--step2-apply on`.
++
++| Item | Label |
++|---|---|
++| R1 two more suites red because of `sidecar_sha256` | NEW (only the r19 suite was recorded) |
++| N1 a failed restore loses the summary | NEW; s181a section 5 records only the sidecar-check case |
++| N2 a restored model file is not compared with its backup | NEW |
++| N3 the restore writes through a symlink | NEW |
++| P1 failure after the fit is accepted leaves new model + old sidecar | ALREADY RECORDED (`READY_s181a.md` section 5, as UNVERIFIED); now run |
++| P2 rc 0 with no new file is accepted; a dead worker's file can be promoted | NEW; same on main. The leftover file itself is A5, ALREADY RECORDED |
++| A3 to A7, A9, A10 | ALREADY RECORDED (`ATTACK_s180a.md`) |
++
++Nothing here CHANGES A RULING.
++
++**Not searched:** the hosts, ser8 archives, the private repository, project files outside the repository other than those named.
++
++## 1. Apply and suites
++
++`git apply --3way`: clean, no conflict. The code file and the three test files are byte-identical to the package (`cmp`).
++
++Selection: `grep -lE meta_prediction_optimizer_anti_overfit tests/test_*step5* tests/test_*item4c*` gives exactly three files. All three were run, none skipped. `test_flag_model_binding.py` was added because s181a had left it unrun. CPU only, each long suite in its own clone.
++
++| Suite | Result | Log (`logs/`) |
++|---|---|---|
++| `test_b94_compare_failure_paths.py` | 26 passed | `b94_failure_paths.log` |
++| `test_b94_pair_restore.py` | 18 passed | `b94_pair_restore.log` |
++| `test_r19_score_carryover.py` | 17 passed | `r19.log` |
++| `test_s115_step5_split_seed.py` | 9 passed (needs `PYTHONPATH=tests`) | `s115_split_seed.log` |
++| `test_step5_old_vmap_guard.py` | **32 passed, 1 failed** (R1) | `old_vmap_guard.log` |
++| `test_flag_model_binding.py` (extra) | **59 passed, 1 failed** (R1) | `flag_binding.log` |
++| `test_item4c_history_binding.py` | gates 67/68, red-on-base 41/41, mutants 61/61 | `item4c_history.log` |
++
++The one item 4c failure is `G0.step5_off_identical`. It **fails the same way on unmodified main** (gates only, 61/62, `main_item4c_only_gates.log`), so the package did not cause it. A first item 4c run as a mapped root user was stopped and discarded: two permission-type gates failed there and passed in the proper run (`item4c_history.fakeroot.log`).
++
++### R1 BREAK (test suites; settle before landing)
++
++| Gate | Package | Main | Package without the one field |
++|---|---|---|---|
++| `test_step5_old_vmap_guard.py` `G.default_vs_base` | red | green (`main_old_vmap_default_vs_base.log`) | green (`nofield_old_vmap.log`) |
++| `test_flag_model_binding.py` `W3.absent_step5` | red | green (`main_flag_absent_step5.log`) | green (`nofield_flag_absent.log`) |
++
++- Both compare the compare-mode summary with an old base revision and allow no new key (`test_step5_old_vmap_guard.py:994-999`; `test_flag_model_binding.py:969-974`).
++- The "without" column removes only the line `"sidecar_sha256": _b94_sc_sha` from the package. So the field the owner ruled (U1) is the whole cause; the behaviour is right and the tests are out of date.
++- What they need is what the r19 suite got: check the field against the archived sidecar, then remove it before comparing. Not done here.
++- `test_ch14_diag_land_defaults.py` also compares runs with a base, but its digest keeps only `returncode` and the archived names (`:845-857`), so this field should not touch it. By reading; not run.
++
++## 2. Attack on the fixes
++
++Reproducers: `test_s183a_attack2.py`, 42 cases; each asserts the wanted behaviour. Package: **35 passed, 7 failed** (`attack2.log`). Main: 5 passed, 37 failed (`attack2_on_main.log`); some of those fail only because main lacks the new fields.
++
++**Stubs or real.** Children and workers are stubs with two exceptions. `test_real_fit_accept_then_refuse` runs the real `train_single_trial.py` on the CPU (60 rows, 3 features, 2 epochs) twice; the second, real fit is refused because the test strips `r2` from its output. The SIGKILL cases really kill the parent process. No real compare-mode refusal with four real fits was run here; the item 4c suite's `G2.compare_refused_child_fails_parent` uses one real child and passes.
++
++### A1, the restore (`:460-478`)
++
++| Attack | Verdict | Test |
++|---|---|---|
++| SIGKILL before the first file, between two model files, before the sidecar | HOLDS: no canonical sidecar; baseline copies intact. Step 6 stops on a missing sidecar (`prediction_generator.py:465-467`, by reading) | `test_a1_sigkill_…[0,1,2]` |
++| SIGKILL in the middle of writing the sidecar | HOLDS: the half file is not valid JSON, so it vouches for nothing. A later compare run would take it as its baseline | `…[mid_sidecar]` |
++| Several model files per family; a new second file (`.pt` beside `.pth`) | HOLDS | `test_a1_several_…`, `test_a1_new_second_…` |
++| Baseline without a model file; without a sidecar | HOLDS: exactly as found, null recorded | `test_a1_sidecar_without_…`, `test_a1_model_without_…` |
++| Baseline sidecar whose hash does not match its model | HOLDS: both come back unchanged and the recorded sha256 is the file's own. No warning is printed | `test_a1_mismatched_…` |
++| Destination is a symlink (model: child writes through, or replaces it; sidecar) | HOLDS: bytes right in the file and in the link target. A replaced link comes back as a regular file | `test_a1_model_symlink`, `test_a1_sidecar_symlink` |
++| `restored_baseline_sha256` from the disk bytes after the restore? | HOLDS: yes (`:468`) | `test_a1_hash_is_of_disk_bytes` |
++| Two refusals in a row | HOLDS | `test_a1_two_refusals_in_a_row` |
++| **N1** A model file cannot be put back (PermissionError injected) | BREAK, minor: the exception leaves before the summary write at `:476`, so no summary and no `failure_cause` (Q5) is written. New with the A1 fix: the build without it writes the summary. Python still ends with an error | `test_a1_failed_restore_…[copy_fails]` |
++| **N2** The copy puts back wrong bytes without an error (injected) | BREAK, minor, contrived: the true hash is recorded, but nothing compares it with the backup, and the baseline sidecar is put beside it | `test_a1_bad_restore_…` |
++| **N3** A successful child leaves `best_model.pth` as a symlink to a file of its own | BREAK, minor, contrived: the restore writes the baseline bytes into that file. I know of no family that does this | `test_a1_child_leaves_model_symlink_…` |
++
++### A2, the refused NN fit (`:3221-3229`, `:3277-3298`)
++
++| Attack | Verdict | Test |
++|---|---|---|
++| Two different refusals in a row, then an accepted fit | HOLDS | `test_a2_two_refusals_then_accept` |
++| First-ever fit refused (6 kinds), accepted, or without a checkpoint | HOLDS: no file left; the new model promoted; "Expected checkpoint not found" | `test_a2_first_ever_*` |
++| Worker writes its temp file and is killed, or times out | HOLDS: previous pair untouched. The temp file stays (A5) | `test_a2_worker_dies_after_temp_file` |
++| Error between the last refusal and the replace (`scaler_shape` is a number) | HOLDS: previous pair untouched | `test_a2_malformed_scaler_shape` |
++| Previous `best_model.pth` is a symlink | HOLDS: kept on refusal; replaced, not written through, on accept | `test_a2_previous_is_symlink` |
++| Refused, then `--allow-inline-nn-fallback` | HOLDS | `test_a2_inline_fallback_after_refusal` |
++| Real tiny CPU fit accepted, then a real fit refused | HOLDS: previous pair byte-identical | `test_real_fit_accept_then_refuse` |
++| **P1** Failure after the replace, before the sidecar is written | BREAK, also on main: new model beside the old sidecar. This is the one path left where the file is already replaced. No refusal was found there by reading: the R-22 settings record only logs a mismatch (`:3366-3369`) | `test_a2_failure_after_accept_…` |
++| **P2** Worker exits 0 with good metrics but wrote no new file | BREAK, also on main: the previous model is accepted as the new fit (`:3224`). If a dead worker left a partial `neural_net_trial-1.pth`, that file is promoted. I found no real path: the worker exits 1 when its save raises (`train_single_trial.py:1184-1220`) | `test_a2_accepted_without_new_file_…`, `test_a2_dead_workers_…` |
++
++The seventh failing case, `…failure_causes[directory_left]`, is A10 again.
++
++## 3. Regression against the rulings and item 4c
++
++| Decision | Verdict | Evidence |
++|---|---|---|
++| Q2 a failed family's model files are cleared, not archived | HOLDS | `test_4c_any_failed_child_fails_step5` (each family), B94 suite |
++| Q3 a line without a usable `r2` is refused | HOLDS | refusal tests above; first attack's `test_q3_refused`, 8 of 8 |
++| Q5 each failure cause recorded, also on refusal | HOLDS, except when the restore itself fails (N1) | same |
++| U1 each sidecar's sha256; refusal restores the baseline sidecar | HOLDS | same |
++| Item 4c: any failed child fails Step 5 when on | HOLDS: rc 1 for each of the four families, no winner | same; `G2.compare_refused_child_fails_parent` |
++| On, all children succeed | HOLDS: rc 0, a winner, no restore | `test_4c_all_ok_on_picks_winner` |
++| Off, one child fails | HOLDS: rc 0, a winner, no restore | `test_off_failed_child_does_not_refuse`, `G0.compare_off_child_fail_rc_unchanged` |
++
++## 4. The first attack's minor items
++
++Its own suite, run on this package: 21 passed, 7 failed (`first_attack_suite.log`). The first report lists eight items, A3 to A10; A8 is the one that is gone.
++
++| Item | Still present? |
++|---|---|
++| A3 NaN family "cannot win" but wins | yes |
++| A4 rc-0 winner without a sidecar leaves another family's canonical | yes |
++| A5 `neural_net_trial-1.pth` left by a failed child | yes when the worker dies; no longer after a refusal |
++| A6 `failure_cause` only restates the return code | yes |
++| A7 latest pointer stale on refusal (level full) | yes |
++| A8 unparseable metrics line leaves its checkpoint | **no**, fixed by A2 |
++| A9 score and hash from two reads | yes |
++| A10 a directory at a model path stops the compare | yes; `:471` (`os.remove` in the A1 restore) has the same weakness, by reading |
++
++## 5. Mutation check
++
++Package's script `mutate_s181a.py`, rerun: **10 of 10 killed** (`mutants_pair_suite.log`).
++
++| Fix reverted | Package's pair suite | This attack's suite (7 red on the package) |
++|---|---|---|
++| A1 whole | 10 failed | 23 failed (`attack2_on_mutant_0.log`) |
++| A2 whole | 6 failed | 12 failed, with the real fit among them (`attack2_on_mutant_5.log`) |
++
++## 6. For the lead
++
++1. **Before landing:** update `G.default_vs_base` and `W3.absent_step5` as the r19 suite was updated (R1).
++2. **Optional, small:** write the summary before the restore, or in a `finally` (N1). N2 and N3 would both go with a copy to a temp file, a hash check, then `os.replace`.
++3. **Separate row if wanted:** P1 and P2 are main's behaviour, not this package's.
++4. `G0.step5_off_identical` is red on main today; I found no cause and did not look further.
++
++Scratch clones and test folders were removed. Logs are git-ignored and exist only in this worktree; some quote paths in the removed clones. The three dataset files copied in for the tests were removed too.
++
++## 7. sha256
++
++| File | sha256 |
++|---|---|
++| `meta_prediction_optimizer_anti_overfit.py` (as attacked) | `1bd400ce0f04e4488c5c3d4eadca0d438b7341cf5c368c4014e769c6e644e7b7` |
++| `test_s183a_attack2.py` | `7368bfaa662b46b34403f8f70d9d6791bc2af69a13beab32e2e7877491c294de` |
++| `logs/attack2.log` | `084b04f713460f0c239bb118ebf5d2660854f2e2a81f70444695f56bd6af200b` |
++| `logs/attack2_on_main.log` | `ac1103519dd90173404277b8f5ec1bee46a687e0a1a332d965b058d3f296f78c` |
++| `logs/first_attack_suite.log` | `688fa0fb2ca73a17f697d412efc5111fc1bd31c46a07908913c33fae8bf0086c` |
++| `logs/mutants_pair_suite.log` | `8a06a6e198731dedc654dbd411c4120de673c2145a2ff80ee744a1e8dbf1bdf0` |
++| `logs/old_vmap_guard.log` | `f3b656f650e19b1a57c5ed53f29462d688afda258660ce0975cca15cf47dfcc8` |
++| `logs/flag_binding.log` | `48afa40edfee3783175cf81f4112411dab9dd388e6d6847fc6e7b92cfc281d3e` |
+diff --git a/docs/drafts/step5_b94_20261210/ATTACK_s180a.md b/docs/drafts/step5_b94_20261210/ATTACK_s180a.md
+new file mode 100644
+index 0000000..865494e
+--- /dev/null
++++ b/docs/drafts/step5_b94_20261210/ATTACK_s180a.md
+@@ -0,0 +1,143 @@
++# s180a: attack on the B94 build (s166b on s161b), 2026-12-10
++
++Worktree `/home/michael/.local/state/api-agents/worktrees/20261210-071850-s180a`, main `dcbd478` + the s166b diff.
++The attacker did not write the build and did not change it. Nothing was committed, pushed, launched or trained; no GPU.
++Every child and worker is a stub, so no real Step 5 fit was exercised.
++
++## Prior record
++
++**Searches run**
++- `grep -n '^| B94 ' docs/TODO_CONSOLIDATED.md` (:288); the same for B109 (:303); row 4c follow-up (:98).
++- `grep -n -i 'b94\|step 5\|sidecar'` on `OWNER_RULING_lead_recommends_20261207.txt` and `OWNER_RULING_open_questions_20261209.txt` (main checkout, `logs/e2e_session/`); `grep B94 docs/drafts/todo_recount_20261207/LEAD_RECOMMENDS_LIST.md` (:29).
++- `/bin/grep -HncE "B94|failure_cause|neural_net_trial-1|compare_models_summary_latest"` over `docs/PROJECT_FILE_CATALOG.md`, `BACKLOG.md`, `LEADS.md`, `TODO_CONSOLIDATED.md`, `TB_RULING*` (includes the requests), `PROPOSAL_*`, `CHAPTER_*`, `*_AUDIT.md`: hits only in the to-do list. One chapter file with a space in its name was not searched.
++- `/bin/grep -rlE "B94|failure_cause" docs/exchange`: one file, `to_beta/X-R22-FINALFIT_R3_ALPHA_REPLY.md` (not opened).
++- Read: `s161b_REPORT.md` (whole), `~/tfm_inbox/s160b_ATTACK.md` (headings and two sections), `~/tfm_inbox/s166b_REPORT.md` (first 60 lines).
++
++**Documents that decide the subject**
++- `OWNER_RULING_lead_recommends_20261207.txt:4` with `LEAD_RECOMMENDS_LIST.md:29`: Q2, Q3, Q5.
++- `OWNER_RULING_open_questions_20261209.txt:13-15`: "clear" as s161b built it; U1 sha256; the refusal path restores the baseline sidecar.
++- `docs/TODO_CONSOLIDATED.md:98`: under `--step2-apply on` any failed child fails Step 5; `:303`: the non-zero exit when every family fails belongs to B109.
++
++**Labels**
++
++| Item | Label |
++|---|---|
++| A1 refusal path: baseline sidecar beside another model | NEW. Restoring the sidecar is ruled; the model-file half is not recorded |
++| A2 Q3 refusal deletes the previous checkpoint | NEW (side effect of the s160b F6 fix) |
++| A3 NaN "cannot win" family wins | ALREADY RECORDED as a note (`s161b_REPORT.md`, "Left unclear" 4); the false record text is NEW |
++| A4 rc-0 winner with no sidecar | NEW; the fallback code is main's |
++| A5 `neural_net_trial-1.pth` left | NEW |
++| A6 `failure_cause` adds nothing to `returncode` | ALREADY RECORDED (`s161b_REPORT.md`, "Minors"); the owner has not been asked |
++| A7 latest pointer stale on refusal | ALREADY RECORDED (`s161b_REPORT.md`, F3 "unchanged") |
++| A8 unparseable line leaves the checkpoint; A9 two reads; A10 directory | NEW |
++| R1-9 suite needs the new field | ALREADY RECORDED (row B94); now confirmed by run |
++
++Nothing here CHANGES A RULING.
++
++**Not searched:** the hosts, ser8 archives, the private repository, project files outside the repository other than those named above.
++
++## 1. Apply
++
++`git diff` of the target (175 lines) then `git apply --3way`: "Applied patch to 'meta_prediction_optimizer_anti_overfit.py' cleanly", rc 0, **no conflict**. The untracked test file was copied. Both sha256 values equal those in the s166b report: `939e0891…d31e3` (code) and `eb279bee…35b7f6` (tests).
++
++## 2. Suites
++
++| Suite | Result | Log (`logs/`) |
++|---|---|---|
++| `tests/test_b94_compare_failure_paths.py` | 26 passed | `b94.log` |
++| `tests/test_r19_score_carryover.py` as on main | **6 failed, 11 passed** | `r19.log` |
++| the same with the change below (temporary copy, deleted) | 17 passed | `r19_with_proposed_change.log` |
++
++The 6 failures are all the parametrisations of `test_compare_unchanged_when_each_child_writes_its_own`, at the summary comparison (`assert ba == bb`). With the new field checked and removed all 17 pass, so `sidecar_sha256` is the only summary difference on those rc-0 plans, and the files under `models/` are byte-identical.
++
++**Exact change needed** (`r19_proposed_change.diff`; not applied to the tracked test): add `import hashlib`, and before `(ba, _), (bb, _) = _strip(sa), _strip(sb)`:
++
++```python
++    for m, rec in sb["models"].items():   # [B94 U1] the one field added since BASE_REV: checked, then removed
++        arch = Path("models/reinforcement/compare_models", sb["run_id"], m, "best_model.meta.json")
++        assert rec.pop("sidecar_sha256") == hashlib.sha256(arch.read_bytes()).hexdigest()
++```
++
++This verifies the hash against the archived file, where a plain strip would hide a wrong value.
++
++## 3. Attack results
++
++Reproducers: `test_s180a_attack.py`. Each asserts the wanted behaviour, so FAILED = break reproduced. On the build: 11 failed, 17 passed (`logs/attack.log`). On unmodified main: 21 failed, 7 passed (`logs/attack_on_main.log`). All 11 reproducers also fail on main, some only because main lacks the new fields, so "fails on main" does not by itself mean the same defect was there; A1 and A2 say what changed. Line numbers are in the patched file.
++
++### Breaks
++
++**A1 (major, Q2 / refusal path): the baseline sidecar is put back beside a model file that is not the baseline's.**
++`:461` restores the sidecar only; the clearing at `:409-417` undoes only *failed* children. With `--step2-apply on`, a neural_net baseline, neural_net rc 0 and catboost rc 1: the sidecar is the baseline's, but `best_model.pth` is `new:neural_net`, not `baseline-nn`.
++- On main this path left the last child's sidecar, so the pairing "baseline sidecar + another fit's weights" is new with the build. The s161b report covers only the failed child's files here.
++- Effect on Step 6, by reading (not run): if the sidecar records `step5_identity.checkpoint_sha256`, Step 6 refuses by name (`prediction_generator.py:600-605`). If it does not, the comparison is skipped and the mismatched pair is not detected there.
++- The baseline bytes survive in `compare_models/<run>/baseline_backup/`. A rerun would take the mixed pair as its own baseline.
++- Reach: `--step2-apply on` only; the manifest default is null (`agent_manifests/reinforcement.json:199`).
++- Test: `test_refusal_canonical_sidecar_and_model_agree`.
++
++**A2 (major outside compare mode, Q3): a refused fit destroys the previous `best_model.pth`.**
++`:3216` removes the previous checkpoint before the metrics line is read; the refusal at `:3269-3270` then removes the new one. The old sidecar is left naming a file that no longer exists.
++- The code comment at `:3266` says "refused as a failed fit, as the rc != 0 case above", but an rc 1 worker leaves the previous file intact (control test passes).
++- In compare mode the parent puts the file back, so this bites direct `--model-type neural_net` runs. There is no backup in that mode.
++- On main the previous file was also replaced, but by a usable checkpoint with r2 read as 0.0.
++- Test: `test_q3_refusal_keeps_previous_checkpoint`.
++
++**A3 (minor, F5): a family recorded as "not scored, cannot win" is the winner.**
++When the only rc-0 family has a NaN score, the fallback (`:479-490`) picks it. The summary then has `score_excluded: "… cannot win"` and `winner_best_effort.model_type` naming the same family, and its files become canonical. Test: `test_f5_nan_only_rc0_family_cannot_win`.
++
++**A4 (minor, U1 / R1-9): an rc-0 winner without a sidecar leaves a failed family's sidecar canonical.**
++xgboost rc 0 with no sidecar, the rest rc 1: the second fallback (`:486`) names xgboost winner with `sidecar_sha256: null`, while the canonical sidecar is catboost's, a failed child. The U1 record is correct, but canonical disagrees with it. The fallback is main's code. I found no real path to an rc-0 child without a sidecar: a missing checkpoint writes a degenerate sidecar instead (`:3620-3623`). Test: `test_u1_winner_fallback_rc0_no_sidecar`.
++
++**A5 (minor, Q2): a failed NN child's worker checkpoint is not cleared or listed.**
++`_b94_model_files` (`:266`) has no `neural_net_trial-1.pth`, the name the worker saves to before the parent's rename (`:3211`). A child that dies between the two leaves it in `models/reinforcement/`. The next NN worker normally overwrites it. Test: `test_q2_failed_nn_worker_checkpoint_left`.
++
++**A6 (owner question, Q5): `failure_cause` carries no cause.**
++It is `rc N, no output captured`, so it restates `returncode`. Two children failing for different reasons with rc 1 get identical text. The field exists as ruled; whether this content is what the owner meant is open. Test: `test_q5_two_causes_same_rc_are_told_apart`.
++
++**A7 (minor, Q5): at diagnostics level full, the refusal path leaves the previous pass's `compare_models_summary_latest.json`.**
++The refusal returns at `:467`, before the pointer write at `:516`. The per-run summary is written correctly. Test: `test_q5_full_pointer_updated_on_refusal`.
++
++**A8 (minor, Q3 / F6): a line that does not parse is refused but leaves its checkpoint.**
++`"r2": nan` (not valid JSON) and a 5,000-digit integer both raise inside `json.loads`, are swallowed (`:3265`), and are refused by the older "missing Category B keys" check. The fit is refused, so Q3 holds, but `best_model.pth` stays. Test: `test_f6_unparseable_line_leaves_no_checkpoint` (2 cases).
++
++**A9 (minor, contrived, U1): score and hash come from two reads of the archived sidecar.**
++`:423` reads it for the score; `:430` reads it again for the hash. If the archive is rewritten in between, the hash is not that of the scored bytes. That needs an outside writer in this run's own directory. Test: `test_u1_archive_changed_between_score_and_hash`.
++
++**A10 (note, contrived, Q2): a directory at a model path stops the compare.**
++`os.remove` (`:416`) raises IsADirectoryError and no summary is written. No family is known to do this. Test: `test_q2_failed_child_leaves_directory`.
++
++### Holds
++
++| Attack | Evidence (passing test) |
++|---|---|
++| Q2: partial model file, then rc -9 | baseline bytes back, nothing archived (`test_q2_partial_file_then_fail`) |
++| Q2: failed child deleted a model file | put back (`test_q2_failed_child_deleted_file`) |
++| Q2: two families write the same path | a failed xgboost overwrote neural_net's `.pth`; the winner's bytes are restored (`test_q2_two_families_same_path`) |
++| All families fail, with a baseline | sidecar and model both baseline's, no extra `best_model.*`, each family has cause and hash (`test_all_fail`). The compare still returns 0: B109, not this build |
++| Q3: r2 is a list, dict, false, `"nan"`, bare `nan`, duplicate key ending in null, `R2`, 5,000 digits | all 8 refused (`test_q3_refused`) |
++| U1: stale sidecar from a previous pass | cleared before each child; hash is null, not the stale file's (`test_u1_stale_sidecar_not_hashed`) |
++| U1: canonical sidecar changed after the archive copy | hash = archived = scored = restored bytes (`test_u1_sidecar_changed_after_archive`) |
++| U1: sidecar missing, or a dangling symlink | null with a reason (build tests; `test_u1_dangling_symlink_reason`) |
++| U1: all families write identical sidecars | same hash for each, correct (`test_u1_identical_sidecars`) |
++
++**Q3 scope note.** The ruling names the 0.0 default, which was the final-fit parser only. The Optuna-trial parsers default a missing r2 to -999.0 (`:2508`, `:2520`, `:2544`) and are unchanged. Not attacked.
++
++## 4. Mutation check of the build's tests
++
++`mutate_s180a.py`, 24 mutants, each reverting one fix (`logs/mutants.log`): **19 killed, 5 survived**. Every fix as a whole (Q2, Q3, Q5, F5, U1) has at least one mutant that goes red when reverted.
++
++| Survivor | Meaning |
++|---|---|
++| Q3g: remove a checkpoint this call did not write | the `_b94_renamed` guard is untested |
++| U1c: hash the canonical sidecar instead of the archive | untested; `test_u1_sidecar_changed_after_archive` kills it (run) |
++| U1e: ignore `produced_ok` | untested; my tests do not kill it either |
++| U1f: OSError branch | untested (s166b marked it UNVERIFIED) |
++| U1g: dangling-symlink branch | untested; `test_u1_dangling_symlink_reason` kills it (run) |
++
++## 5. For the lead
++
++1. **Fix before Beta (recommended):** A1 (on refusal, put the baseline model files back with the sidecar, and remove any that had no baseline) and A2 (read the metrics line before replacing the previous checkpoint, or put it back on refusal).
++2. **Land with the build:** the R1-9 test change in section 2, or that suite is red on main.
++3. **Cheap in the same round:** A3, A5, A7, A8, and the two reproducers that kill U1c and U1g.
++4. **Owner question (A6):** is `rc N, no output captured` enough for "record each family's failure cause", or should the parent keep the tail of the child's stderr?
++
++**Not run:** `tests/test_item4c_history_binding.py` and `tests/test_ch14_diag_land_defaults.py`. The s161b report names both as covering this path, and neither it nor s166b ran them. They launch real fits, outside this brief.
+diff --git a/docs/drafts/step5_b94_20261210/PACKAGE_s187a.md b/docs/drafts/step5_b94_20261210/PACKAGE_s187a.md
+new file mode 100644
+index 0000000..d9d7cf2
+--- /dev/null
++++ b/docs/drafts/step5_b94_20261210/PACKAGE_s187a.md
+@@ -0,0 +1,145 @@
++# s187a: B94 landing package, 2026-12-10
++
++Base: main `2ca1340`. Package: s181a's worktree, plus two updated tests from this job.
++**One more suite is red with the package: `test_ch14_diag_land_defaults.py --part compare` (section 4). It needs a decision before landing.**
++Nothing was committed, pushed or launched. No GPU, no rig. The Step 5 code was not changed here.
++
++## Prior record
++
++**Searches run**
++- `grep -n B94 docs/TODO_CONSOLIDATED.md`: row B94 is :290; related rows B80 :276 and B109 :305.
++- `/bin/grep -rlE "default_vs_base|absent_step5|sidecar_sha256|B94"` over `docs/exchange`, `PROJECT_FILE_CATALOG.md`, `BACKLOG.md`, `LEADS.md`, `TB_RULING*` (includes the requests), `PROPOSAL_*`, `CHAPTER_*`, `*_AUDIT.md`: 5 files, names only, not opened.
++- `/bin/grep -n -iE` for B94 and Gemini words in `logs/e2e_session/OWNER_RULING_*.txt` (main checkout).
++- Tests: `/bin/grep -rnE` for the summary's field names over all `*.py` and `*.sh` (section 4).
++- Read: `ATTACK2_s183a.md` whole (the brief named section 1 and the minor breaks); `READY_s181a.md`; `ATTACK_s180a.md` :85-150.
++
++**Documents that decide the subject**
++- Row B94, with `OWNER_RULING_lead_recommends_20261207.txt` (Q2, Q3, Q5) and `OWNER_RULING_open_questions_20261209.txt` items 12-14 (Q2 "clear", U1 sidecar sha256, the refusal restores the sidecar).
++- `OWNER_RULING_gemini_coder_20261207.txt`: Gemini code lands only after an attack, Beta and the owner's land.
++
++| Item | Label |
++|---|---|
++| `G.default_vs_base` and `W3.absent_step5` red because of `sidecar_sha256` | ALREADY RECORDED (`ATTACK2_s183a.md` R1); fixed here |
++| `test_ch14_diag_land_defaults.py --part compare` red because of Q2 | NEW (s180a and s183a did not run it) |
++| N1, N2, N3 | ALREADY RECORDED (`ATTACK2_s183a.md` section 2) |
++| Is "rc N, no output captured" enough | ALREADY RECORDED (`ATTACK_s180a.md` A6) |
++
++Nothing here CHANGES A RULING.
++
++**Not searched:** the hosts, ser8 archives, the private repository, project files outside the repository.
++
++## 1. Files the landing would contain
++
++`git apply --3way` of the package on `2ca1340` was clean. The five package files are byte-identical to s181a's and to the ones s183a attacked.
++
++**Code and tests**
++
++| Path | sha256 | Who wrote what |
++|---|---|---|
++| `meta_prediction_optimizer_anti_overfit.py` | `1bd400ce0f04e4488c5c3d4eadca0d438b7341cf5c368c4014e769c6e644e7b7` | s155g (Gemini) first build of Q2, Q3, Q5; s161b (Claude) fix round F1-F8; s166b (Gemini) `sidecar_sha256`; s181a (Claude) fixes A1 and A2 |
++| `tests/test_b94_compare_failure_paths.py` (new) | `eb279bee4988fae450c71cf40bf9392f9e32a530a412516b0042b8dde035b7f6` | s155g, s161b, s166b |
++| `tests/test_b94_pair_restore.py` (new) | `051d9b4e28b1c18d582a5ee1c5a9a51f37afe72e4b2d3566070244c5f2186fc6` | s181a |
++| `tests/test_r19_score_carryover.py` | `ffcd82e668e4e54cf125bbb951c9841c5e8883962230742e6a4f48c7d271bfe7` | change proposed by s180a, applied by s181a |
++| `tests/test_step5_old_vmap_guard.py` | `b3dfc44753d97bf082661d8e618090a192bbd9e7a22029e180ee3e8e95270df4` | s187a |
++| `tests/test_flag_model_binding.py` | `b536ac0ce990d64385b7482f862e17fa37a9d653ff9ee7e0626a708d0d295c78` | s187a |
++
++**Records, all in `docs/drafts/step5_b94_20261210/`**
++
++| File | sha256 | From |
++|---|---|---|
++| `ATTACK_s180a.md` (copied here unchanged) | `639cdd5dbe8edf1206db379ea14b081f78b18b337cf04a49b1eb1ca7c70fa047` | s180a |
++| `READY_s181a.md` | `3a5737ac8ebd78492ceb66bf0c798354b311ffc3dae874125b0eacb1d990dc46` | s181a |
++| `fix_s181a.diff` | `e227fc6f79d0ebaedf42e53d0d4633656e98020b0870a1e57a996c1a43056664` | s181a |
++| `mutate_s181a.py` | `682d7c6f24fa78b157f96efcf33d3b3cabdf4addcb6f283382350c53211699d6` | s181a |
++| `ATTACK2_s183a.md` (copied here unchanged) | `ea5d5150780ac25f051a8b2fe0bc60ba16b78671a6920418529703055e5ac2bd` | s183a |
++| `mutate_s187a.py` | `42fe4090bcb24f4beadbc522820685d2bd5fc4f52b37924c0b766c93b385cdaf` | s187a |
++| `proposed_land_defaults_s187a.diff` (not applied) | `7b925340b47f757c5d3c761de4b8488e15f0be173569a2f23c2c3da28a0992c8` | s187a |
++| `PACKAGE_s187a.md` (this file) | not self-listed | s187a |
++
++Left out: the attackers' reproducers (`test_s180a_attack.py`, `mutate_s180a.py`, `test_s183a_attack2.py`). They are still only in those agents' worktrees, and some of their cases are red on purpose.
++
++**Two of the four code contributions are Gemini's.** The 2026-12-07 ruling allows that, on the condition above; the attacks are done, Beta is not. `CLAUDE.md` still says "Gemini writes no code that lands", which that ruling replaced.
++
++## 2. The two updated gates
++
++**Cause confirmed.** Each gate was run alone on three trees:
++
++| Gate | Main | Package | Package without the one `sidecar_sha256` line (`:437`) |
++|---|---|---|---|
++| `G.default_vs_base` | pass | fail | pass |
++| `W3.absent_step5` | pass | fail | pass |
++
++**What changed.** As in the r19 suite, each family's `sidecar_sha256` must equal the sha256 of that family's own archived `best_model.meta.json`. Only then is the field removed and the rest compared with the base. A missing, null or wrong value is red, and any other new field is still red.
++- `tests/test_step5_old_vmap_guard.py:960-976` (helper), `:987`, and the pass condition.
++- `tests/test_flag_model_binding.py:974-980`.
++
++**Mutants** (`mutate_s187a.py`, `logs/mutants_s187a.log`): **10 of 10 killed by both gates**, each by the comparison and not by a crash; the unmutated control is green.
++- Field missing: for all families, for one family.
++- Field null: for all families, for one family.
++- Field wrong: a constant, a hash of something else, the previous family's hash.
++- Field under another name; an extra unknown field; a changed score with the field right.
++
++## 3. Suite results with the package
++
++CPU only, each suite in its own clone (`logs/suite_*.log`).
++
++| Suite | Result |
++|---|---|
++| `test_b94_compare_failure_paths.py` | 26 passed |
++| `test_b94_pair_restore.py` | 18 passed |
++| `test_r19_score_carryover.py` | 17 passed |
++| `test_step5_old_vmap_guard.py` | 33 passed |
++| `test_flag_model_binding.py` | 60 passed |
++| `test_s115_step5_split_seed.py` (needs `PYTHONPATH=tests`) | 9 passed |
++
++Not rerun, as the brief says: `test_item4c_history_binding.py` (s183a: 67/68; its one red gate is also red on main) and `test_item4b_input_binding.py` (no result seen by me).
++
++## 4. Other tests that touch the compare summary
++
++| Suite | How it uses the summary | Result with the package |
++|---|---|---|
++| **`test_ch14_diag_land_defaults.py --part compare`** | compares return code and archived file names with a base revision | **30 of 35 gates pass; main 36/36** |
++| `test_ch14_diag_wave1.py` | runs the compare, reads the winner | 37 passed |
++| `test_ch14_diag_wave2.py` | runs the compare, reads the pointer file's ids | 37 passed |
++| `test_benching_switch.py` | runs the compare, checks the family list | 30 passed with `--basetemp=data/bt`. Without it, 1 fails on main too: it needs its temp folder inside a git tree |
++| `test_r16_holdout_window.py` | checks the child command only | 13 passed |
++| `test_g2_grade_scope_fix.py` | handmade summary as input | 23 passed |
++| `test_watcher_fixes_r14_r15_r17_b21.py` | recorded summaries as input | 33 passed |
++| `test_why_report_auto.py` | handmade summary as input | not run: by reading, it never runs the compare |
++| `test_grading_link.py` | runs `--compare-models`, reads the kept sidecar, not the summary | not run |
++
++### The red suite
++
++- **Four gates are red because of the package:** `CMP.new_default_summary_digest_equal_base`, `CMP.new_legacy_summary_digest_equal_base`, `CMP.new_default_files_equal_base`, `CMP.new_legacy_files_equal_base`.
++- **The cause is ruling Q2, not `sidecar_sha256`.** On the CPU the CatBoost child fails (no CUDA device). The base then archives the other families' `.json`, `.pth` and `.txt` files under CatBoost's name. The package archives none of them, as ruled. The test still expects them (`:859-873`).
++- The fifth red gate, `BOUNDARY.negative_control_has_a_sibling_file`, came from my clone having no other file under `data/`. With one added, it passes.
++- **I did not change this test,** because the brief allows a third change only for the same cause.
++- **Proposed change:** `proposed_land_defaults_s187a.diff` (3 lines replaced by 3): a failed family must have no archived file at all. Tried in a scratch clone with the package: **36/36 gates, 2/2 mutants** (`logs/suite_land_defaults_compare_proposed.log`).
++- The suite's other half (`--part single`) was not run. It never runs the compare, but it does run the NN path that fix A2 changed, so it belongs in the full proof.
++
++## 5. Open items from the second attack
++
++- **N1:** if a model file cannot be put back on a refusal, the error leaves before the summary is written (`:476`), so no failure cause is recorded.
++- **N2:** if the copy puts back wrong bytes without an error, the true hash is recorded, but nothing compares it with the backup (`:467-468`).
++- **N3:** if a successful child leaves `best_model.pth` as a symlink to its own file, the restore writes the baseline bytes into that file (no family is known to do this).
++
++## 6. Owner question still open
++
++**Is "rc N, no output captured" enough as a family's failure cause (Q5: "record each family's cause")?**
++
++What the code records today for a failed family, in `meta_prediction_optimizer_anti_overfit.py`:
++- `:449` `failure_cause` is `"rc {rc}, no output captured"`.
++- `:434` `returncode` and `:445` `score_excluded` hold the same number.
++- `:379` sends the child's output straight to Step 5's own output, so the error text is in that log but not in the summary. Two families that fail with rc 1 for different reasons get the same text.
++
++Section 4 has a real example: CatBoost failed with "no CUDA-capable device is detected", and its recorded cause was `rc 1, no output captured`.
++
++The alternative is to keep the last lines of the child's error output in the summary. That changes how the child is launched (`:379`), so it would need its own attack.
++
++## 7. Before landing
++
++1. Decide on `proposed_land_defaults_s187a.diff`.
++2. Beta review: not done for this package.
++3. The owner question in section 6.
++
++Logs are git-ignored and exist only in this worktree.
+diff --git a/docs/drafts/step5_b94_20261210/READY_s181a.md b/docs/drafts/step5_b94_20261210/READY_s181a.md
+new file mode 100644
+index 0000000..78715d4
+--- /dev/null
++++ b/docs/drafts/step5_b94_20261210/READY_s181a.md
+@@ -0,0 +1,96 @@
++# s181a: fixes for A1 and A2 of the B94 attack, 2026-12-10
++
++Worktree `/home/michael/.local/state/api-agents/worktrees/20261210-073119-s181a`, main `dcbd478` + the s166b build + the s180a r19 test change + the two fixes below.
++Nothing was committed, pushed or launched; no GPU, no rig. Every child and worker in the tests is a stub, so no real Step 5 fit was run.
++
++## Prior record
++
++**Searches run**
++- `grep -n 'B94' docs/TODO_CONSOLIDATED.md`: row B94 is :288, related B109 :303 and B80 :274.
++- `/bin/grep -nE "restored_baseline|refusal path|best_model\.pth"` over `docs/PROJECT_FILE_CATALOG.md`, `BACKLOG.md`, `LEADS.md`, `TODO_CONSOLIDATED.md`, `TB_RULING*` (includes the requests), `PROPOSAL_*`, `CHAPTER_*`, `*_AUDIT.md`. Output cut at 30 lines; the hits seen outside the to-do list only name the file `best_model.pth`.
++- `/bin/grep -rlE "B94|neural_net_trial-1|best_model\.pth" docs/exchange`: one file, `to_beta/X-R22-FINALFIT_R3_ALPHA_REPLY.md` (not opened).
++- Read: `ATTACK_s180a.md` sections 1 to 4; `OWNER_RULING_open_questions_20261209.txt:12-14`.
++
++**Documents that decide the subject**
++- Row B94: Q2, Q3, Q5, U1.
++- `OWNER_RULING_open_questions_20261209.txt:12-14`: "clear" as s161b built it; each sidecar's sha256; the refusal path restores the baseline sidecar.
++- CLAUDE.md section 1 rule 9 (sha256 of files written).
++
++| Item | Label |
++|---|---|
++| A1 sidecar and model file not a pair after a refusal | ALREADY RECORDED (`ATTACK_s180a.md` A1); fixed here |
++| A2 refused fit deletes the previous model | ALREADY RECORDED (`ATTACK_s180a.md` A2); fixed here |
++| A2 also happens on the two older refusals (missing Category B keys, missing `scaler_shape`) | NEW; same cause, same fix |
++| The other items, A3 to A10 | ALREADY RECORDED; not worked on (see "Side effects" for A8) |
++
++Nothing here CHANGES A RULING. The baseline sidecar is still restored on refusal; the model files now go with it.
++
++**Not searched:** the hosts, ser8 archives, the private repository, project files outside the repository.
++
++## 1. Base
++
++The build applied cleanly (`git apply --3way`) and its test file was copied. Then the r19 change was applied with `patch`. Before any fix: B94 suite **26/26**, r19 suite **17/17** (`logs/b94_before.log`, `logs/r19_before.log`).
++
++## 2. What reproduced
++
++Tests were written first: `tests/test_b94_pair_restore.py`, 18 cases. On the unfixed build **16 failed, 2 passed** (`logs/pair_red_before_fix.log`). The 2 that passed are the controls: an rc 1 worker, and an accepted fit.
++
++- **A1 reproduced.** With a baseline of each of the four families and one successful child, the sidecar's recorded `checkpoint_sha256` differed from the sha256 of the model file it names. This happened in 6 of 8 cases. In the other two the failed child was of the baseline's own family (neural_net, catboost): the pair matched, but other families' new model files were left beside it.
++- **A2 reproduced.** It was driven through `_run_single_model` (compare mode off). After an r2 refusal `best_model.pth` was gone and the old sidecar remained. After a Category B or `scaler_shape` refusal `best_model.pth` held the refused fit's bytes beside the old sidecar.
++
++## 3. The fixes (`fix_s181a.diff`, against the build; all in `meta_prediction_optimizer_anti_overfit.py`)
++
++**A1, lines 460-473 (compare refusal path).**
++- Every canonical model file goes back to its `baseline_backup` copy. A file that was not there before the run is removed; successful children's files stay in their family archive folders.
++- The canonical sidecar is taken out first and put back last. If the restore stops half way, no sidecar is left, rather than one naming another fit's file.
++- The summary gains `restored_baseline_sha256`: file name to sha256 of the file after it was put back, or null when there was none before the run.
++
++**A2, lines 3221-3229, 3277, 3282, 3288, 3295-3298 (`_run_nn_via_subprocess`).**
++- The worker's file stays at `neural_net_trial-1.pth` until the fit has passed every refusal. Only then does `os.replace` move it over `best_model.pth`.
++- A refusal deletes only the refused fit's own file. The previous model and sidecar are never touched.
++
++## 4. Results after the fixes
++
++| Suite | Result | Log (`logs/`) |
++|---|---|---|
++| `tests/test_b94_compare_failure_paths.py` | 26 passed | `b94_compare_failure_paths.after.log` |
++| `tests/test_r19_score_carryover.py` | 17 passed | `r19_score_carryover.after.log` |
++| `tests/test_b94_pair_restore.py` (new) | 18 passed | `b94_pair_restore.after.log` |
++| The attack's own reproducers (extra; copy run from a scratch folder) | 21 passed, 7 failed; was 17 / 11 | `attack_suite_on_fix.log` |
++
++The 7 reproducers still failing belong to A3, A4, A5, A6, A7, A9 and A10, left alone as instructed.
++
++**Mutants** (`mutate_s181a.py`, `logs/mutants_s181a.log`): **10 of 10 killed** by the new suite.
++
++| Mutant | Failed cases |
++|---|---|
++| A1 whole fix reverted (sidecar only) | 10 |
++| A1 another family's file not removed | 9 |
++| A1 sidecar not taken out first | 1 |
++| A1 sidecar put back first | 1 |
++| A1 sha256 not recorded | 9 |
++| A2 whole fix reverted | 6 |
++| A2 refused file left: r2 / Category B / scaler | 3 / 2 / 1 |
++| A2 accepted fit not promoted | 1 |
++
++## 5. For the lead
++
++- **Side effect on A8 (one of the minor items).** An unparseable metrics line now leaves no checkpoint of the refused fit, because it is refused by the Category B check that A2 covers. Both A8 reproducers pass. It could not be kept out: that refusal also destroyed the previous model.
++- **A1 can now stop with an error where the build carried on.** If the canonical sidecar no longer matches its archived copy at the refusal, the existing `_r19_clear_canonical_sidecar` check raises and no summary is written. That needs an outside writer. The same check already runs before each child.
++- **Not covered:** an accepted fit that fails after line 3297 but before its sidecar is written leaves the new model beside the old sidecar. That window is older than this build; read from the code, not run (UNVERIFIED).
++- **Not run:** `tests/test_flag_model_binding.py` (:1028 stubs the same worker file and includes a rejected fit). It was not on the list for this job. Run it in the full proof.
++- Logs are git-ignored (`.gitignore:92`); they exist only in this worktree.
++
++## 6. sha256
++
++| File | sha256 |
++|---|---|
++| `meta_prediction_optimizer_anti_overfit.py` | `1bd400ce0f04e4488c5c3d4eadca0d438b7341cf5c368c4014e769c6e644e7b7` |
++| `tests/test_b94_compare_failure_paths.py` (unchanged from the build) | `eb279bee4988fae450c71cf40bf9392f9e32a530a412516b0042b8dde035b7f6` |
++| `tests/test_b94_pair_restore.py` | `051d9b4e28b1c18d582a5ee1c5a9a51f37afe72e4b2d3566070244c5f2186fc6` |
++| `tests/test_r19_score_carryover.py` | `ffcd82e668e4e54cf125bbb951c9841c5e8883962230742e6a4f48c7d271bfe7` |
++| `fix_s181a.diff` | `e227fc6f79d0ebaedf42e53d0d4633656e98020b0870a1e57a996c1a43056664` |
++| `mutate_s181a.py` | `682d7c6f24fa78b157f96efcf33d3b3cabdf4addcb6f283382350c53211699d6` |
++| `logs/pair_red_before_fix.log` | `5464b6246929b257cdfca8c382762404b32f54318eed8e9c04bbbaba2e9adac2` |
++| `logs/b94_pair_restore.after.log` | `89055449b9ee2b96c05f831148a1434e0df7a75ce824209be4a62847d5dfe5c7` |
++| `logs/mutants_s181a.log` | `7f845d64a3a5f4d4e1ca699d9a6113d574753b0d65cb082839a9e2e3ceac94c2` |
+diff --git a/docs/drafts/step5_b94_20261210/READY_s206a.md b/docs/drafts/step5_b94_20261210/READY_s206a.md
+new file mode 100644
+index 0000000..ce12995
+--- /dev/null
++++ b/docs/drafts/step5_b94_20261210/READY_s206a.md
+@@ -0,0 +1,123 @@
++# s206a: B94 fixes after Team Beta's round 1, 2026-12-10
++
++Beta's two LIVE objections (Q4 and Q6/N1) are fixed, with fault tests.
++One similar gap that was already on main is **not** fixed and needs the lead's decision (section 4).
++
++Only Step 5's compare runner and one test file changed. Base `1d6e2f1`; this worktree is at `da96766`, which differs only in `docs/TODO_CONSOLIDATED.md`.
++Nothing was committed, pushed or launched. No GPU, no rig, no relay. The staging folder was only read.
++Nothing here measures pool hit rate.
++
++## Prior record
++
++**Searches run**
++- `/bin/grep -n B94` in `docs/TODO_CONSOLIDATED.md` (row at `:298`) and in the main tree's `docs/exchange/DEFERRED.md` (Q8 at `:37`).
++- `/bin/grep -lrE "restore_error|per-child rollback|failed child.s sidecar|compare_models_summary.*(incomplete|partial)|baseline_backup"` over the project file catalog, `TB_RULING_*` (covers the requests), `PROPOSAL_*`, `CHAPTER_*`, `*_AUDIT.md`, the to-do list, `BACKLOG.md`, `LEADS.md` and `docs/exchange/`: no hit in this worktree, which does not hold the R1 request and review.
++- `/bin/grep -rnE` for `compare_models_summary_` in all `*.py` and `*.sh`: no production code searches for the per-run summaries. The health check reads only the `_latest` file, which is still written once, at the end.
++- Read: Beta's review and the request, whole; `PACKAGE_s187a.md`, whole; `ATTACK_s180a.md:84-105`; `ATTACK2_s183a.md:60-129`; `RELAY_PROTOCOL.md:1-60`.
++
++**Documents that decide the subject**
++- `X-B94-COMPARE_R1_BETA_REVIEW.md`, Q4, Q6, Q8 and Finding 1.
++- Row B94, with `OWNER_RULING_lead_recommends_20261207.txt:4` and `OWNER_RULING_open_questions_20261209.txt:13-15`.
++- `OWNER_RULING_four_track_lanes_20261209.txt:100-102` (owner, 10:50).
++
++| Item | Label |
++|---|---|
++| Fix A: failed child's sidecar stays while its checkpoint is undone | ALREADY RECORDED (Beta R1 Q4) |
++| Fix B: a restore error loses the failure record | ALREADY RECORDED (N1; Beta R1 Q6) |
++| "rc N, no output captured" is not enough | ALREADY RECORDED (owner 10:50) |
++| The winner copy has the same kind of gap (section 4) | NEW in this thread's records |
++
++Nothing here CHANGES A RULING.
++
++**Not searched:** the hosts, ser8 archives, the private repository, project files outside the repository.
++
++## 1. Table for the round 2 reply
++
++Code lines are in `meta_prediction_optimizer_anti_overfit.py`; tests are in `tests/test_b94_pair_restore.py`.
++
++| Beta position | What changed | Code | Test |
++|---|---|---|---|
++| Finding 1: the request missed the owner's 10:50 ruling | Nothing to build. The reply should say so: the child's last error lines are a separate change after this package lands | none | none |
++| Q4 LIVE: archive and hash-check the failed child's sidecar, then clear it before any checkpoint is restored or removed | Done, in that order, with step2_apply on and off | `:478-491`, the clear is `:482` | the tests below |
++| Q4: interruption just after the rollback | Old checkpoint is back, no sidecar, outcome recorded | same | `:198` (on, off) |
++| Q4: ENOSPC during the rollback write | Partial checkpoint, no sidecar, outcome and error recorded | same | `:218` (on, off) |
++| Q4, also covered | Error while removing a file; damaged archive copy (nothing canonical is touched); real SIGKILL in the write | same | `:234`, `:254`, `:320` |
++| Q6/N1 LIVE: keep the child outcomes whatever happens to the restore | The summary is written when each child exits, before a failed child is undone, and before the final files are put back | `:171-189`, `:415-418`, `:478`, `:507`, `:550` | `:281`, `:298`, `:320`, `:345`, `:357`, `:422` |
++| Q6: record the restoration error when possible | New field `restore_error`: the stage, the error, and the folder with the good copies | `:191-200`, used at `:479`, `:510`, `:553`, `:562` | `:218`, `:281`, `:345`, `:408` |
++| Q6: N2, N3 | Not changed; Beta found neither in current operation | none | none |
++| Q8 THEORETICAL (A3) | Not changed, stays open on B94. F5 does **not** exclude every non-finite family from winning | none | none |
++| Q1, Q2, Q3, Q5, Q7: no objection | The code for Q2 and Q5 is untouched. Q1 and Q3: the undo block moved below the summary record, so the record is on disk first | `:445-492` | the suites in section 3 |
++
++## 2. How it behaves now
++
++- **In-between records are marked.** Until the last write, the summary has a field `incomplete` that says how far the run came. A finished run's summary has neither `incomplete` nor `restore_error`, so its fields are the same as in round 1.
++- **A failed write cannot damage the record.** Each write goes to a `.tmp` file that then replaces the summary.
++- **An in-between write that fails is only a warning.** The last write still raises, as before.
++- **The restore error itself still ends Step 5 with an error**, as before.
++- **After an interrupted rollback there is no sidecar, and the checkpoint can be partial.** Step 6 stops on a missing sidecar (`prediction_generator.py:465-467`). The good copies stay in the run's `_b94_pre_child` and `baseline_backup` folders. Nothing puts them back automatically.
++
++Side effect: A4 from the first attack is closed. A failed last child no longer leaves its sidecar in place when the winner has none.
++
++## 3. Tests
++
++CPU only, one clone per suite. Children and workers in the B94 tests are stubs.
++
++| Suite | Result | Log in `logs/` |
++|---|---|---|
++| `test_b94_compare_failure_paths.py` | 26 passed | `suite_b94_failure.log` |
++| `test_b94_pair_restore.py` | 42 passed (18 before) | `suite_b94_pair.log` |
++| `test_r19_score_carryover.py` | 17 passed | `suite_r19.log` |
++| `test_step5_old_vmap_guard.py` | 33 passed | `suite_vmap.log` |
++| `test_flag_model_binding.py` | 60 passed | `suite_flag.log` |
++| `test_ch14_diag_land_defaults.py --part compare` | 36/36 gates, 2/2 mutants | `suite_ch14_compare.log` |
++| `test_ch14_diag_land_defaults.py --part single` | 104/104 gates, 13/13 mutants | `suite_ch14_single.log` |
++
++- The last two run the real Step 5 command line with real CPU fits. CatBoost fails there because there is no GPU, so the compare part also runs the failed-child block with a real child.
++- Both needed one extra file under `data/` in their clone, as in s187a's and the lead's runs.
++- `--part single` had not been run for this package before.
++
++**New tests on the round 1 code:** 23 fail, 19 pass (`logs/new_tests_on_old_code.log`). The 18 existing tests are among the 19. The other is the new half-way test for a successful last child, which guards code that round 1 already had right.
++
++**Mutants** (`mutate_s206a.py`, `logs/mutants_s206a.log`): **33 of 33 killed, control green.**
++- Fix A: 5. Fix B: 18.
++- The ten mutants of `mutate_s181a.py`, with their search text updated. The old script no longer matches the code.
++- My first run left two survivors. Both were gaps in the tests, not in the code, and each got a test (`:396`, `:422`).
++
++**The two earlier attack suites**, on the round 1 code and on this code:
++
++| Suite | Round 1 | Now | Now passing |
++|---|---|---|---|
++| `test_s180a_attack.py` (28) | 7 fail | 6 fail | A4 |
++| `test_s183a_attack2.py` (42) | 7 fail | 6 fail | N1 |
++
++Nothing that passed before fails now. The N1 case `directory_left` is still red because the run stops at the first child, while the test looks for the fourth child's record. The first child's outcome is now kept.
++
++**Which gates changed, and why**
++- `tests/test_b94_pair_restore.py`: 24 cases added. No existing test in it was edited, and the half-way test Beta named is unchanged (`:119`).
++- No other test file changed. The other five hash the same as in the round 1 package.
++- The existing half-way test no longer detects a missing sidecar clear in the final block, because fix A now clears that sidecar earlier. The new test at `:396` covers it.
++
++## 4. Decision for the lead: the winner copy
++
++**The copy of the winner's files can leave a valid sidecar beside a partial model.** This is at `:553-557`. The sidecar is copied second, before `.pth`, `.txt` and `.json`. If the disk fills while the model is written, the winner's sidecar is left beside a partial model file.
++
++- I reproduced it with a stub on main, on the round 1 package and on this code; all three behave the same (`probe_winner_s206a.py` in this folder; arguments: the code file and a new work folder).
++- Beta did not raise it, and the brief limits this round to fixes A and B, so I left it. With fix B, the child outcomes and the error are now recorded when it happens.
++- Step 6 rejects the mismatch when the sidecar records the checkpoint's hash (Beta's reading, `prediction_generator.py:570-604`).
++
++**My recommendation is to fix it in this round:** clear the sidecar first and copy it last, as the refusal path already does. It is a few lines and one test. Otherwise, tell Beta about it in the round 2 reply.
++
++## 5. Left open
++
++- Q8/A3, and N2, N3.
++- The last lines of each child's error output (owner 10:50), after this package lands.
++- Step 5's exit code 3.
++- A5, A6, A7, A9, A10, and P1, P2 from the two attacks.
++- An attack by an agent that did not write this fix, required before the next Beta round (`CLAUDE.md`).
++- Other suites that run the compare: `test_ch14_diag_wave1.py`, `test_ch14_diag_wave2.py`, `test_benching_switch.py`, `test_r16_holdout_window.py`. I did not run them, nor `test_s115_step5_split_seed.py` or `mutate_s187a.py`. They belong in the full proof.
++
++## 6. Files
++
++- `package_s206a.diff`: the full package against `1d6e2f1`, new files included. It leaves out itself and the hash list.
++- `SHA256SUMS_s206a`: the hash of every package file and of the diff.
++- Logs are in `logs/` of this worktree. They are git-ignored.
+diff --git a/docs/drafts/step5_b94_20261210/READY_s214a.md b/docs/drafts/step5_b94_20261210/READY_s214a.md
+new file mode 100644
+index 0000000..d3b0ced
+--- /dev/null
++++ b/docs/drafts/step5_b94_20261210/READY_s214a.md
+@@ -0,0 +1,106 @@
++# s214a: B94 round 2, the winner copy, 2026-12-10
++
++A write error or an interruption while Step 5 copies the winner's files back no longer leaves a valid sidecar beside a partial model.
++This adds one fix to s206a's package, which fixed Team Beta's two LIVE objections. Everything else from s206a is unchanged.
++
++The change is six lines in `meta_prediction_optimizer_anti_overfit.py` and new tests in one test file.
++Base for the diff is `1d6e2f1`; this worktree is at `3f1d274`, which differs from it only in documents.
++Nothing was committed, pushed or launched. No GPU, no rig, no relay.
++Nothing here measures pool hit rate.
++
++## Prior record
++
++**Searches run**
++- `/bin/grep -rlE "winner copy|winner.s (files|sidecar)|Restored winner"` over `PROJECT_FILE_CATALOG.md`, `TB_RULING_*` (covers the requests), `PROPOSAL_*`, `CHAPTER_*`, `*_AUDIT.md`, `TODO_CONSOLIDATED.md`, `BACKLOG.md`, `LEADS.md` and `docs/exchange/`. One hit: `CHAPTER_6_AUDIT.md:138`, which describes the copy and records no fault.
++- `/bin/grep -n B94 docs/TODO_CONSOLIDATED.md` (row at `:302`).
++- Read: `READY_s206a.md`, whole; Beta's review, positions table, Q1-Q5 and the test list; `ATTACK_s180a.md`, the lines on sidecars.
++
++**Documents that decide the subject**
++- The lead's brief s214a: fix the winner copy in this round.
++- `READY_s206a.md` section 4, where the gap was found and reproduced.
++- `X-B94-COMPARE_R1_BETA_REVIEW.md`, Q4: the same kind of fault in the per-child rollback.
++
++| Item | Label |
++|---|---|
++| A valid sidecar can be left beside a partial model in the winner copy | ALREADY RECORDED (`READY_s206a.md` section 4) |
++| The hash refusal used for Q4 would stop runs here that complete today (section 2) | NEW |
++
++Nothing here CHANGES A RULING.
++
++**Not searched:** the hosts, ser8 archives, the private repository, project files outside the repository.
++
++## 1. Table for the round 2 reply
++
++Code lines are in `meta_prediction_optimizer_anti_overfit.py`; tests are in `tests/test_b94_pair_restore.py`.
++
++| Beta position | What changed | Code | Test |
++|---|---|---|---|
++| Finding 1: the request missed the owner's 10:50 ruling | Nothing to build. The reply should say so: the child's last error lines are a separate change after this package lands | none | none |
++| Q4 LIVE: archive and hash-check the failed child's sidecar, then clear it before any checkpoint is restored or removed | Done by s206a, in that order, with step2_apply on and off | `:478-491`, the clear is `:482` | the tests below |
++| Q4: interruption just after the rollback | Old checkpoint is back, no sidecar, outcome recorded | same | `:198` (on, off) |
++| Q4: ENOSPC during the rollback write | Partial checkpoint, no sidecar, outcome and error recorded | same | `:218` (on, off) |
++| Q4, also covered | Error while removing a file; damaged archive copy (nothing canonical is touched); real SIGKILL in the write | same | `:234`, `:254`, `:320` |
++| Q6/N1 LIVE: keep the child outcomes whatever happens to the restore | The summary is written when each child exits, before a failed child is undone, and before the final files are put back | `:171-189`, `:415-418`, `:478`, `:507`, `:550` | `:281`, `:298`, `:320`, `:345`, `:357`, `:422` |
++| Q6: record the restoration error when possible | New field `restore_error`: the stage, the error, and the folder with the good copies | `:191-200`, used at `:479`, `:510`, `:553`, `:567` | `:218`, `:281`, `:345`, `:408` |
++| Q6: N2, N3 | Not changed; Beta found neither in current operation | none | none |
++| Q8 THEORETICAL (A3) | Not changed, stays open on B94. F5 does **not** exclude every non-finite family from winning | none | none |
++| Q1, Q2, Q3, Q5, Q7: no objection | The code for Q2 and Q5 is untouched. Q1 and Q3: the undo block moved below the summary record, so the record is on disk first | `:445-492` | the suites in section 3 |
++| **Found by Alpha, not asked by Beta:** the winner copy could leave a valid sidecar beside a partial model | The last child's sidecar is removed first, the model files are copied next, the winner's sidecar comes last | `:553-562`, the clear is `:557-558` | ENOSPC `:493`, interruption `:504`, SIGKILL `:518`, the rest `:536`, `:550`, `:566`, `:585` |
++
++## 2. How the winner copy behaves now
++
++- **If it stops while a model file is written,** there is no sidecar. Step 6 then stops on the missing sidecar (`prediction_generator.py:465-467`).
++- **If the last write, the sidecar itself, is cut off,** the model files are whole and the cut-off sidecar cannot be parsed.
++- **The error is recorded** in `restore_error`, through s206a's existing code, with the winner's archive folder named. After a SIGKILL there is no `restore_error`, but the record written just before the copy is on disk and marked `incomplete`.
++- **Nothing puts the good copies back automatically,** as in the two other restores.
++- **A run that completes ends with the same files as before.**
++
++**One difference from the Q4 fix.** The Q4 clear refuses to remove a sidecar that does not match its archived copy. I first used the same check here. It stopped a run that completes today, and the first attack's test `test_u1_sidecar_changed_after_archive` caught it. The old copy always overwrote that sidecar without a check, so the new clear does not refuse either. If Beta or the lead prefers the refusal, it is a one-line change, and that attack test and `:550` would need to change.
++
++## 3. Tests
++
++CPU only, one clone per suite. Children and workers in the B94 tests are stubs.
++
++| Suite | Result | Log in `logs/` |
++|---|---|---|
++| `test_b94_compare_failure_paths.py` | 26 passed | `suite_b94_failure.log` |
++| `test_b94_pair_restore.py` | 67 passed (42 before) | `suite_b94_pair.log` |
++| `test_r19_score_carryover.py` | 17 passed | `suite_r19.log` |
++| `test_step5_old_vmap_guard.py` | 33 passed | `suite_vmap.log` |
++| `test_flag_model_binding.py` | 60 passed | `suite_flag.log` |
++| `test_ch14_diag_land_defaults.py --part compare` | 36/36 gates, 2/2 mutants | `suite_ch14_compare.log` |
++| `test_ch14_diag_land_defaults.py --part single` | 104/104 gates, 13/13 mutants | `suite_ch14_single.log` |
++
++The last two run the real Step 5 command line with real CPU fits. Both needed one extra file under `data/` in their clone, as in s206a's runs.
++
++**New tests on s206a's code:** 17 fail, 50 pass (`new_tests_on_s206a_code.log`).
++- Red there: ENOSPC (8 cases: four winners, switch on and off), interruption (4), SIGKILL (4), and an error while clearing the sidecar (1).
++- Green on both: the 42 existing cases, the 6 cases of a copy that completes, the cut-off sidecar, and the archived-copy mismatch. These guard what must not change.
++
++**Mutants:** control green in both runs.
++- `mutate_s214a.py`, for this fix: **13 of 13 killed** (`mutants_s214a.log`).
++- `mutate_s206a.py`, unmodified, on this code: **33 of 33 killed** (`mutants_s206a_on_s214a.log`).
++
++**s206a's own probe** (`probe_winner.log`): on s206a's code the sidecar names lightgbm and does not match the model file; on this code there is no sidecar.
++
++**The two earlier attack suites** give the same red tests as on s206a's code: `test_s180a_attack.py` 6 of 28, `test_s183a_attack2.py` 6 of 42.
++
++**Which gates changed:** 25 cases were added to `tests/test_b94_pair_restore.py` and no existing test was edited. The other five test files are byte-identical to s206a's.
++
++## 4. Left open
++
++Not in this round, by the brief:
++- Q8/A3, N2 and N3.
++- The last lines of each child's error output (owner 10:50), after this package lands.
++- Step 5's exit code 3.
++
++Also open:
++- A5, A6, A7, A9, A10, and P1, P2 from the two attacks.
++- An attack by an agent that did not write these fixes, required before the next Beta round (`CLAUDE.md`).
++- Suites I did not run, which belong in the full proof: `test_ch14_diag_wave1.py`, `test_ch14_diag_wave2.py`, `test_benching_switch.py`, `test_r16_holdout_window.py`, `test_s115_step5_split_seed.py`, and `mutate_s187a.py`.
++
++## 5. Files
++
++- `package_s214a.diff`: the full package against `1d6e2f1`, new files included. It leaves out itself, the hash lists and `package_s206a.diff`, which it replaces.
++- `SHA256SUMS_s214a`: the hash of every package file and of the diff.
++- Logs are in `logs/` of this worktree. They are git-ignored.
+diff --git a/docs/drafts/step5_b94_20261210/fix_s181a.diff b/docs/drafts/step5_b94_20261210/fix_s181a.diff
+new file mode 100644
+index 0000000..afa374c
+--- /dev/null
++++ b/docs/drafts/step5_b94_20261210/fix_s181a.diff
+@@ -0,0 +1,80 @@
++diff --git a/tmp/s181a_prefix.py b/meta_prediction_optimizer_anti_overfit.py
++index 3205023..bbe6101 100644
++--- a/tmp/s181a_prefix.py
+++++ b/meta_prediction_optimizer_anti_overfit.py
++@@ -457,9 +457,20 @@ def _s88_run_compare_models(args_dict):
++         if _i4c_failed:
++             print(f"ERROR: [item 4] --step2-apply on: compare-models child refused or failed "
++                   f"{_i4c_failed}; no winner restored", file=sys.stderr, flush=True)
++-            # [B94 Q5 F3] the summary (each failure_cause) is still written; the sidecar goes back as with no winner
++-            if not _s88_copy_if_exists(os.path.join(baseline_backup, "best_model.meta.json"), _r19_canon):
++-                _r19_clear_canonical_sidecar(_r19_canon, _r19_kept)
+++            # [B94 Q5 F3] the summary (each failure_cause) is still written; the files go back to the baseline
+++            # [B94 A1] model files and sidecar together: the canonical sidecar goes first and comes back last, so a
+++            # restore that stops half way leaves no sidecar rather than one that names another fit's model file
+++            _r19_clear_canonical_sidecar(_r19_canon, _r19_kept)
+++            _b94_restored = {}  # [B94 A1 / rule 9] sha256 of each file put back; None = not there before this run
+++            for fn in _b94_model_files + ["best_model.meta.json"]:
+++                _c = os.path.join("models", "reinforcement", fn)
+++                if _s88_copy_if_exists(os.path.join(baseline_backup, fn), _c):
+++                    _b94_restored[fn] = _r19_sha256(_c)
+++                else:
+++                    if os.path.exists(_c):  # a successful child's: archived in its family dir
+++                        os.remove(_c)
+++                    _b94_restored[fn] = None
+++            summary["restored_baseline_sha256"] = _b94_restored  # [B94 A1 / rule 9]
++             summary["winner_best_effort"] = {"model_type": None, "score": None}  # [B94 F3]
++             summary["step2_apply_failed_children"] = _i4c_failed  # [B94 F3]
++             with open(os.path.join(diag_root, f"compare_models_summary_{run_id}.json"), "w") as f:
++@@ -3210,15 +3221,12 @@ class AntiOverfitMetaOptimizer:
++             # Load enriched checkpoint — subprocess saves as neural_net_trial-1.pth
++             trial_path = os.path.join(self.output_dir, "neural_net_trial-1.pth")
++             checkpoint_path = os.path.join(self.output_dir, "best_model.pth")
++-            _b94_renamed = False  # [B94 Q3 F6] this call put its own checkpoint at checkpoint_path
++-            if os.path.exists(trial_path):
++-                if os.path.exists(checkpoint_path):
++-                    os.remove(checkpoint_path)  # [S96A] Safe rename: prevent silent clobber
++-                os.rename(trial_path, checkpoint_path)
++-                _b94_renamed = True  # [B94 Q3 F6]
++-                self.logger.info(f"[CAT-B 2.1] Renamed {trial_path} → {checkpoint_path}")
++-            if not os.path.exists(checkpoint_path):
+++            if not os.path.exists(trial_path) and not os.path.exists(checkpoint_path):
++                 raise RuntimeError(f"Expected checkpoint not found: {checkpoint_path}")
+++
+++            def _b94_drop_refused():  # [B94 Q3 F6 / A2] the refused fit's own checkpoint; best_model.pth is not touched
+++                if os.path.exists(trial_path):
+++                    os.remove(trial_path)
++             # [S96A] Validate enriched checkpoint via subprocess JSON output
++             # NO torch.load in parent — preserves CUDA-clean invariant (S72/S73)
++             # train_single_trial.py already emits normalize_features, use_leaky_relu,
++@@ -3266,22 +3274,28 @@ class AntiOverfitMetaOptimizer:
++             if _b94_bad_r2 is not None:  # [B94 Q3] refused as a failed fit, as the rc != 0 case above
++                 self.logger.error(f"[CAT-B 2.1] [B94 Q3] worker metrics line has no finite numeric r2 "
++                                   f"(r2={_b94_bad_r2}): fit refused")
++-                if _b94_renamed and os.path.exists(checkpoint_path):  # [B94 Q3 F6] the refused fit's checkpoint
++-                    os.remove(checkpoint_path)
+++                _b94_drop_refused()  # [B94 Q3 F6]
++                 raise RuntimeError(f"train_single_trial.py metrics line has no finite numeric r2 (r2={_b94_bad_r2})")
++ 
++             # Assert enriched keys from subprocess output (replaces torch.load validation)
++             if normalize_flag is None or leaky_flag is None:
+++                _b94_drop_refused()  # [B94 A2]
++                 raise RuntimeError(
++                     "Subprocess output missing required Category B keys: "
++                     f"normalize_features={normalize_flag}, use_leaky_relu={leaky_flag}"
++                 )
++             if normalize_flag and scaler_shape is None:
+++                _b94_drop_refused()  # [B94 A2]
++                 raise RuntimeError(
++                     "normalize_features=True but scaler_shape missing from subprocess output"
++                 )
++             if scaler_shape:
++                 self.logger.info(f"[CAT-B 2.1] Scaler validated: {scaler_shape[0]} features")
+++
+++            # [B94 A2] only an accepted fit replaces the previous best_model.pth (its sidecar is rewritten after this)
+++            if os.path.exists(trial_path):
+++                os.replace(trial_path, checkpoint_path)
+++                self.logger.info(f"[CAT-B 2.1] Renamed {trial_path} → {checkpoint_path}")
++             
++             # [R1-9 / L-16] The metrics are the worker's own, from its stdout above. No sidecar is read:
++             # train_single_trial.py writes none, so a best_model.meta.json in output_dir could only be an
+diff --git a/docs/drafts/step5_b94_20261210/mutate_s181a.py b/docs/drafts/step5_b94_20261210/mutate_s181a.py
+new file mode 100644
+index 0000000..9cecde7
+--- /dev/null
++++ b/docs/drafts/step5_b94_20261210/mutate_s181a.py
+@@ -0,0 +1,44 @@
++"""One mutant per part of the A1/A2 fixes: revert it, run tests/test_b94_pair_restore.py on the mutant (B94_MPO).
++KILLED = suite goes red. Usage: python mutate_s181a.py <scratch dir>"""
++import os, subprocess, sys
++from concurrent.futures import ThreadPoolExecutor
++from pathlib import Path
++R = Path(__file__).resolve().parents[3]; SRC = (R / "meta_prediction_optimizer_anti_overfit.py").read_text()
++OUT = Path(sys.argv[1]); OUT.mkdir(parents=True, exist_ok=True)
++LOOP = 'for fn in _b94_model_files + ["best_model.meta.json"]:'
++DROP = '                _b94_drop_refused()  # [B94 A2]\n                raise RuntimeError(\n                    '
++MOVE = '''            if os.path.exists(trial_path):
++                os.replace(trial_path, checkpoint_path)
++                self.logger.info(f"[CAT-B 2.1] Renamed {trial_path} → {checkpoint_path}")
++'''
++DEF = '            def _b94_drop_refused():'
++OLD_DEF = '''            _b94_renamed = os.path.exists(trial_path)
++            if _b94_renamed:
++                os.replace(trial_path, checkpoint_path)
++
++            def _b94_drop_refused():
++                if _b94_renamed and os.path.exists(checkpoint_path):
++                    os.remove(checkpoint_path)
++
++            def _unused():'''
++M = {
++ "A1 whole fix reverted (sidecar only)": [(LOOP, 'for fn in ["best_model.meta.json"]:')],
++ "A1 another family's file not removed": [('                        os.remove(_c)\n                    _b94_restored', '                        pass\n                    _b94_restored')],
++ "A1 sidecar not taken out first": [('            _r19_clear_canonical_sidecar(_r19_canon, _r19_kept)\n            _b94_restored', '            _b94_restored')],
++ "A1 sidecar put back first": [(LOOP, 'for fn in ["best_model.meta.json"] + _b94_model_files:')],
++ "A1 sha256 not recorded": [('            summary["restored_baseline_sha256"] = _b94_restored', '            pass')],
++ "A2 whole fix reverted (rename first, then delete)": [(MOVE, ''), (DEF, OLD_DEF)],
++ "A2 refused r2 file left": [('_b94_drop_refused()  # [B94 Q3 F6]', 'pass')],
++ "A2 refused Category B file left": [(DROP + '"Subprocess', DROP.replace('_b94_drop_refused()', 'pass') + '"Subprocess')],
++ "A2 refused scaler file left": [(DROP + '"normalize', DROP.replace('_b94_drop_refused()', 'pass') + '"normalize')],
++ "A2 accepted fit not promoted": [(MOVE, '')],
++}
++def one(kv):
++    i, (name, subs) = kv; s = SRC
++    for a, b in subs:
++        assert s.count(a) == 1, (name, s.count(a)); s = s.replace(a, b)
++    f = OUT / f"m{i}.py"; f.write_text(s); compile(s, str(f), "exec")
++    p = subprocess.run([sys.executable, "-m", "pytest", "-q", "--tb=no", "-p", "no:cacheprovider", f"--basetemp={OUT}/t{i}",
++                        "tests/test_b94_pair_restore.py"], cwd=R, env={**os.environ, "B94_MPO": str(f)}, capture_output=True, text=True)
++    return f"{'KILLED  ' if p.returncode == 1 else 'SURVIVED' if p.returncode == 0 else 'ERROR   '} {name}: {p.stdout.strip().splitlines()[-1]}"
++with ThreadPoolExecutor(5) as ex: print("\n".join(ex.map(one, enumerate(M.items()))))
+diff --git a/docs/drafts/step5_b94_20261210/mutate_s187a.py b/docs/drafts/step5_b94_20261210/mutate_s187a.py
+new file mode 100644
+index 0000000..d0ad75c
+--- /dev/null
++++ b/docs/drafts/step5_b94_20261210/mutate_s187a.py
+@@ -0,0 +1,61 @@
++#!/usr/bin/env python3
++"""s187a: mutants for the two gates updated for the B94 U1 field (sidecar_sha256).
++
++Run from a SCRATCH clone holding the package: python3 mutate_s187a.py <clone>
++Each mutant rewrites the clone's Step 5 file, runs the two gates, and must turn BOTH red through the compare check
++(the detail names it), not through a crash. The unmutated file runs first and must be green. CPU only.
++"""
++import os
++import re
++import subprocess
++import sys
++from pathlib import Path
++
++C = Path(sys.argv[1]).resolve()
++F = C / "meta_prediction_optimizer_anti_overfit.py"
++LINE = '            "sidecar_sha256": _b94_sc_sha,  # [B94 U1 / rule 9]\n'
++AFTER = '        if _b94_sc_sha is None:  # [B94 U1] null with a reason when the family wrote no sidecar\n'
++M = {
++    "control (no mutation)": [],
++    "field missing for every family": [(LINE, "")],
++    "field missing for one family": [(AFTER, '        if m == "xgboost":\n'
++                                             '            del summary["models"][m]["sidecar_sha256"]\n' + AFTER)],
++    "field null": [(LINE, LINE.replace("_b94_sc_sha,", "None,"))],
++    "field null for one family": [(LINE, LINE.replace("_b94_sc_sha,", 'None if m == "lightgbm" else _b94_sc_sha,'))],
++    "constant wrong hash": [(LINE, LINE.replace("_b94_sc_sha,", '"0" * 64,'))],
++    "hash of the summary's family name, not the sidecar": [
++        (LINE, LINE.replace("_b94_sc_sha,", '__import__("hashlib").sha256(m.encode()).hexdigest(),'))],
++    "hash of the previous family's sidecar": [
++        (LINE, LINE.replace("_b94_sc_sha,",
++                            '(globals().get("_mut_prev", "none"), globals().__setitem__("_mut_prev", _b94_sc_sha))[0],'))],
++    "another new summary field": [(LINE, LINE + '            "mutant_extra_field": 1,\n')],
++    "field under another name": [(LINE, LINE.replace('"sidecar_sha256"', '"sidecar_sha"'))],
++    "score changed, field right": [('            "score_best_effort": score,\n',
++                                    '            "score_best_effort": (score or 0) + 0.001,\n')],
++}
++GATES = {"vmap": ("tests/test_step5_old_vmap_guard.py::test_gate[G.default_vs_base]", "'rc_new': 0"),
++         "flag": ("tests/test_flag_model_binding.py::test_gate[W3.absent_step5]", "compare False")}
++src, bad = F.read_text(), 0
++try:
++    for name, subs in M.items():
++        s = src
++        for old, new in subs:
++            assert s.count(old) == 1, (name, s.count(old))
++            s = s.replace(old, new)
++        F.write_text(s)
++        out = []
++        for g, (node, must) in GATES.items():
++            p = subprocess.run([sys.executable, "-B", "-m", "pytest", "-q", "-p", "no:cacheprovider", node], cwd=C,
++                               env=dict(os.environ, CUDA_VISIBLE_DEVICES="", PYTHONDONTWRITEBYTECODE="1"),
++                               capture_output=True, text=True)
++            clean = must in p.stdout and "gate raised" not in p.stdout
++            good = p.returncode == 0 if not subs else (p.returncode == 1 and clean)
++            bad += not good
++            m = re.search(r"new_sidecar_sha256_ok.: (\w+)|sidecar_sha256 bad: (\[[^\]]*\])", p.stdout)
++            out.append(f"{g}: {'green' if p.returncode == 0 else 'red'}{'' if good else ' UNEXPECTED'}"
++                       f"{' (' + m.group(0) + ')' if m else ''}")
++        print(f"{name}: " + "; ".join(out), flush=True)
++finally:
++    F.write_text(src)
++print("ALL AS EXPECTED" if not bad else f"{bad} UNEXPECTED")
++sys.exit(bool(bad))
+diff --git a/docs/drafts/step5_b94_20261210/mutate_s206a.py b/docs/drafts/step5_b94_20261210/mutate_s206a.py
+new file mode 100644
+index 0000000..51cad1e
+--- /dev/null
++++ b/docs/drafts/step5_b94_20261210/mutate_s206a.py
+@@ -0,0 +1,101 @@
++"""s206a: mutants for the two fixes after Team Beta's X-B94-COMPARE R1 (A = Q4, B = Q6 N1), plus the ten mutants of
++mutate_s181a.py re-anchored to the changed code. Each runs tests/test_b94_pair_restore.py on the mutant (B94_MPO).
++KILLED = the suite goes red. The unmutated control must be green. Usage: python mutate_s206a.py <scratch dir>"""
++import os, re, subprocess, sys
++from concurrent.futures import ThreadPoolExecutor
++from pathlib import Path
++R = Path(__file__).resolve().parents[3]; SRC = (R / "meta_prediction_optimizer_anti_overfit.py").read_text()
++OUT = Path(sys.argv[1]).resolve(); OUT.mkdir(parents=True, exist_ok=True)
++P16, P20 = " " * 16, " " * 20
++CLEAR = P16 + "_r19_clear_canonical_sidecar(_r19_canon, _r19_kept)\n"
++CHILD = CLEAR + P16 + "for fn in _b94_model_files:\n"
++CHILD_END = '                        _b94_cleared[fn] = "removed (written by this failed child)"\n'
++FINAL = CLEAR + P16 + 'for fn in _b94_model_files + ["best_model.meta.json"]:\n'
++LOOP = 'for fn in _b94_model_files + ["best_model.meta.json"]:'
++W_EXIT = '        _b94_write_summary(out_path, summary, incomplete=f"after the {m} child exited")\n'
++W_CHILD = '            _b94_write_summary(out_path, summary, incomplete=f"before the {m} child\'s files are cleared")  # [B94 R1 Q6]\n'
++W_BASE = '            _b94_write_summary(out_path, summary, incomplete="before the baseline is put back")  # [B94 R1 Q6]\n'
++W_WIN = '    _b94_write_summary(out_path, summary, incomplete="before the winner\'s or the baseline\'s files are put back")  # [B94 R1 Q6]\n'
++REC = '        summary["restore_error"] = {"stage": stage, "error": f"{type(err).__name__}: {err}", "source_dir": source_dir}\n'
++REC_W = '        _b94_write_summary(path, summary, incomplete=f"stopped in: {stage}")\n'
++BODY = '    rec = summary if incomplete is None else {**summary, "incomplete": incomplete}\n'
++DROP = '                _b94_drop_refused()  # [B94 A2]\n                raise RuntimeError(\n                    '
++MOVE = '''            if os.path.exists(trial_path):
++                os.replace(trial_path, checkpoint_path)
++                self.logger.info(f"[CAT-B 2.1] Renamed {trial_path} → {checkpoint_path}")
++'''
++DEF = '            def _b94_drop_refused():'
++OLD_DEF = '''            _b94_renamed = os.path.exists(trial_path)
++            if _b94_renamed:
++                os.replace(trial_path, checkpoint_path)
++
++            def _b94_drop_refused():
++                if _b94_renamed and os.path.exists(checkpoint_path):
++                    os.remove(checkpoint_path)
++
++            def _unused():'''
++
++
++def region(stage):
++    """Replace one `with _b94_restoring(...)` by a block that records nothing."""
++    m = re.search(r'with _b94_restoring\(out_path, summary, f?"' + re.escape(stage) + r'[^\n]*:\n', SRC)
++    assert m, stage
++    return [(m.group(0), "if True:\n")]
++
++
++M = {
++ "control (no mutation)": [],
++ "A sidecar not cleared before the child rollback": [(CHILD, CHILD.replace(CLEAR, ""))],
++ "A sidecar cleared after the rollback, not before": [(CHILD, CHILD.replace(CLEAR, "")), (CHILD_END, CHILD_END + CLEAR)],
++ "A sidecar cleared only with step2_apply on": [(CHILD, CHILD.replace(CLEAR, P16 + 'if args_dict.get("step2_apply") == "on":\n    ' + CLEAR))],
++ "A sidecar cleared only with step2_apply off": [(CHILD, CHILD.replace(CLEAR, P16 + 'if args_dict.get("step2_apply") != "on":\n    ' + CLEAR))],
++ "A sidecar removed without the hash check": [(CHILD, CHILD.replace(CLEAR, P16 + "if os.path.exists(_r19_canon):\n" + P20 + "os.remove(_r19_canon)\n"))],
++ "B no early write at all": [(BODY, "    if incomplete is not None:\n        return\n" + BODY)],
++ "B no write right after the child exits": [(W_EXIT, "")],
++ "B no write before the child rollback": [(W_CHILD, "")],
++ "B no write before the baseline restore": [(W_BASE, "")],
++ "B no write before the winner restore": [(W_WIN, "")],
++ "B early record not marked incomplete": [(BODY, "    rec = summary\n")],
++ "B early write error stops the run": [("        if incomplete is None:\n            raise\n        print(", "        raise\n        print(")],
++ "B last write error swallowed": [("        if incomplete is None:\n            raise\n        print(", "        print(")],
++ "B summary written in place, not through .tmp": [('    tmp = path + ".tmp"\n', "    tmp = path\n")],
++ "B .tmp left after a failed write": [("        try:\n            os.remove(tmp)\n", "        try:\n            pass\n")],
++ "B restore error not recorded": [(REC, "")],
++ "B restore error recorded but not written": [(REC_W, "")],
++ "B restore error swallowed": [(REC_W + "        raise\n", REC_W)],
++ "B an interruption not recorded, only errors": [("    except BaseException as err:  # an interruption too\n", "    except Exception as err:\n")],
++ "B child region unguarded": region("clearing the failed "),
++ "B baseline region unguarded": region("putting the baseline back"),
++ "B winner region unguarded": region("putting the winner's"),
++ "B no-winner region unguarded": region("putting the baseline sidecar back"),
++ "A1 whole fix reverted (sidecar only)": [(LOOP, 'for fn in ["best_model.meta.json"]:')],
++ "A1 another family's file not removed": [('                            os.remove(_c)\n                        _b94_restored', '                            pass\n                        _b94_restored')],
++ "A1 sidecar not taken out first": [(FINAL, FINAL.replace(CLEAR, ""))],
++ "A1 sidecar put back first": [(LOOP, 'for fn in ["best_model.meta.json"] + _b94_model_files:')],
++ "A1 sha256 not recorded": [('            summary["restored_baseline_sha256"] = _b94_restored', '            pass')],
++ "A2 whole fix reverted (rename first, then delete)": [(MOVE, ''), (DEF, OLD_DEF)],
++ "A2 refused r2 file left": [('_b94_drop_refused()  # [B94 Q3 F6]', 'pass')],
++ "A2 refused Category B file left": [(DROP + '"Subprocess', DROP.replace('_b94_drop_refused()', 'pass') + '"Subprocess')],
++ "A2 refused scaler file left": [(DROP + '"normalize', DROP.replace('_b94_drop_refused()', 'pass') + '"normalize')],
++ "A2 accepted fit not promoted": [(MOVE, '')],
++}
++
++
++def one(kv):
++    i, (name, subs) = kv; s = SRC
++    for a, b in subs:
++        assert s.count(a) == 1, (name, s.count(a)); s = s.replace(a, b)
++    f = OUT / f"m{i}.py"; f.write_text(s); compile(s, str(f), "exec")
++    p = subprocess.run([sys.executable, "-m", "pytest", "-q", "--tb=no", "-p", "no:cacheprovider", f"--basetemp={OUT}/t{i}",
++                        "tests/test_b94_pair_restore.py"], cwd=R, env={**os.environ, "B94_MPO": str(f)}, capture_output=True, text=True)
++    red = sorted({x.split("::")[1].split("[")[0].split(" ")[0] for x in p.stdout.splitlines() if x.startswith("FAILED")})
++    last = next((x for x in reversed(p.stdout.splitlines()) if " in " in x), "")
++    v = {0: "GREEN   " if not subs else "SURVIVED", 1: "KILLED  "}.get(p.returncode, "ERROR   ")
++    return bool(subs) == (p.returncode == 1), f"{v} {name}: {last}" + "".join(f"\n           {t}" for t in red)
++
++
++with ThreadPoolExecutor(6) as ex:
++    res = list(ex.map(one, enumerate(M.items())))
++print("\n".join(r[1] for r in res))
++print(f"{sum(r[0] for r in res[1:])}/{len(res) - 1} mutants killed; control {'green' if res[0][0] else 'NOT GREEN'}")
++sys.exit(0 if all(r[0] for r in res) else 1)
+diff --git a/docs/drafts/step5_b94_20261210/mutate_s214a.py b/docs/drafts/step5_b94_20261210/mutate_s214a.py
+new file mode 100644
+index 0000000..ee6c3a6
+--- /dev/null
++++ b/docs/drafts/step5_b94_20261210/mutate_s214a.py
+@@ -0,0 +1,62 @@
++"""s214a: mutants for the winner copy (clear the canonical sidecar first, models next, the winner's sidecar last). Each
++runs tests/test_b94_pair_restore.py on the mutant (B94_MPO). KILLED = the suite goes red; the unmutated control must be
++green. mutate_s206a.py still applies to this code as it is and is run beside this one. Usage: mutate_s214a.py <scratch dir>"""
++import os, subprocess, sys
++from concurrent.futures import ThreadPoolExecutor
++from pathlib import Path
++R = Path(__file__).resolve().parents[3]; SRC = (R / "meta_prediction_optimizer_anti_overfit.py").read_text()
++OUT = Path(sys.argv[1]).resolve(); OUT.mkdir(parents=True, exist_ok=True)
++P12, P16 = " " * 12, " " * 16
++
++
++def clear(ind):
++    return f"{ind}if os.path.lexists(_r19_canon):\n{ind}    os.remove(_r19_canon)\n"
++
++
++LOOP = 'for fn in [*_b94_model_files, "best_model.meta.json"]:\n'
++HEAD = clear(P12) + P12 + LOOP
++OLD_LOOP = ('for fn in ["best_model.cbm", "best_model.meta.json", "best_model.pt", "best_model.pth", "best_model.txt", '
++            '"best_model.json"]:\n')
++WITH = "        with _b94_restoring(out_path, summary, f\"putting the winner's ({winner}) files back\", winner_dir):\n"
++COPY = P16 + "_s88_copy_if_exists(src, dst)\n"
++PRINT = '        print(f"[S88][COMPARE] Restored winner artifacts'
++
++M = {
++ "control (no mutation)": [],
++ "whole fix reverted (s206a's code)": [(HEAD, P12 + OLD_LOOP)],
++ "last child's sidecar not cleared first": [(HEAD, P12 + LOOP)],
++ "sidecar cleared, but put back second as before": [(LOOP, OLD_LOOP)],
++ "sidecar cleared, but put back first": [(LOOP, 'for fn in ["best_model.meta.json", *_b94_model_files]:\n')],
++ "sidecar cleared after the copy, not before": [(HEAD, P12 + LOOP), (COPY + PRINT, COPY + clear(P12) + PRINT)],
++ "winner's sidecar never put back": [(LOOP, "for fn in _b94_model_files:\n")],
++ "winner's model files never put back": [(LOOP, 'for fn in ["best_model.meta.json"]:\n')],
++ "cleared only with step2_apply on": [(HEAD, P12 + 'if args_dict.get("step2_apply") == "on":\n' + clear(P16) + P12 + LOOP)],
++ "cleared only with step2_apply off": [(HEAD, P12 + 'if args_dict.get("step2_apply") != "on":\n' + clear(P16) + P12 + LOOP)],
++ "cleared only when the winner is the last child": [(HEAD, P12 + 'if winner == m:\n' + clear(P16) + P12 + LOOP)],
++ "cleared with a hash refusal (stops a run that completed before)": [
++     (HEAD, P12 + "_r19_clear_canonical_sidecar(_r19_canon, _r19_kept)\n" + P12 + LOOP)],
++ "cleared outside the recorded block": [(HEAD, P12 + LOOP), (WITH, clear("        ") + WITH)],
++ "cleared only when the copy raises": [(HEAD, P12 + LOOP), (COPY + PRINT, (
++     P16 + "try:\n    " + COPY + P16 + "except BaseException:\n    " + P16 + "if os.path.exists(_r19_canon):\n        " + P16
++     + "os.remove(_r19_canon)\n" + P16 + "    raise\n" + PRINT))],
++}
++
++
++def one(kv):
++    i, (name, subs) = kv; s = SRC
++    for a, b in subs:
++        assert s.count(a) == 1, (name, s.count(a)); s = s.replace(a, b)
++    f = OUT / f"m{i}.py"; f.write_text(s); compile(s, str(f), "exec")
++    p = subprocess.run([sys.executable, "-m", "pytest", "-q", "--tb=no", "-p", "no:cacheprovider", f"--basetemp={OUT}/t{i}",
++                        "tests/test_b94_pair_restore.py"], cwd=R, env={**os.environ, "B94_MPO": str(f)}, capture_output=True, text=True)
++    red = sorted({x.split("::")[1].split("[")[0].split(" ")[0] for x in p.stdout.splitlines() if x.startswith("FAILED")})
++    last = next((x for x in reversed(p.stdout.splitlines()) if " in " in x), "")
++    v = {0: "GREEN   " if not subs else "SURVIVED", 1: "KILLED  "}.get(p.returncode, "ERROR   ")
++    return bool(subs) == (p.returncode == 1), f"{v} {name}: {last}" + "".join(f"\n           {t}" for t in red)
++
++
++with ThreadPoolExecutor(6) as ex:
++    res = list(ex.map(one, enumerate(M.items())))
++print("\n".join(r[1] for r in res))
++print(f"{sum(r[0] for r in res[1:])}/{len(res) - 1} mutants killed; control {'green' if res[0][0] else 'NOT GREEN'}")
++sys.exit(0 if all(r[0] for r in res) else 1)
+diff --git a/docs/drafts/step5_b94_20261210/probe_winner_s206a.py b/docs/drafts/step5_b94_20261210/probe_winner_s206a.py
+new file mode 100644
+index 0000000..20834e0
+--- /dev/null
++++ b/docs/drafts/step5_b94_20261210/probe_winner_s206a.py
+@@ -0,0 +1,37 @@
++"""Probe: switch off, lightgbm wins, the write of the winner's own model file stops half way. argv: code file, work dir."""
++import errno, hashlib, importlib.util, json, os, shutil, subprocess, sys
++from pathlib import Path
++code, d = Path(sys.argv[1]).resolve(), Path(sys.argv[2])
++sys.path.insert(0, str(code.parent))
++spec = importlib.util.spec_from_file_location("mpo", code); mpo = importlib.util.module_from_spec(spec); spec.loader.exec_module(mpo)
++d.mkdir(parents=True); os.chdir(d)
++R = Path("models/reinforcement"); R.mkdir(parents=True)
++OWN = {"neural_net": "best_model.pth", "lightgbm": "best_model.txt", "xgboost": "best_model.json", "catboost": "best_model.cbm"}
++
++
++def run(cmd, **k):
++    m = cmd[cmd.index("--model-type") + 1]; b = f"new:{m}".encode()
++    (R / OWN[m]).write_bytes(b)
++    (R / "best_model.meta.json").write_text(json.dumps({"model_type": m, "training_metrics": {"r2": 0.9 if m == "lightgbm" else 0.1},
++                                                        "sha": hashlib.sha256(b).hexdigest()}))
++    return subprocess.CompletedProcess(cmd, 0)
++
++
++real = shutil.copy2
++
++
++def copy2(s, t, **k):
++    if Path(s).parent.name == "lightgbm" and Path(s).name == "best_model.txt":
++        Path(t).write_bytes(b"new:"); raise OSError(errno.ENOSPC, "No space left on device")
++    return real(s, t, **k)
++
++
++subprocess.run, shutil.copy2 = run, copy2
++try:
++    mpo._s88_run_compare_models({"survivors": "s", "lottery_data": "l", "trials": 1})
++except OSError as e:
++    print("raised", e)
++sc = R / "best_model.meta.json"
++side = json.loads(sc.read_text()) if sc.exists() else None
++print("canonical sidecar:", side and side["model_type"], "| matches best_model.txt:",
++      side and side["sha"] == hashlib.sha256((R / "best_model.txt").read_bytes()).hexdigest())
+diff --git a/docs/drafts/step5_b94_20261210/proposed_land_defaults_s187a.diff b/docs/drafts/step5_b94_20261210/proposed_land_defaults_s187a.diff
+new file mode 100644
+index 0000000..91030ec
+--- /dev/null
++++ b/docs/drafts/step5_b94_20261210/proposed_land_defaults_s187a.diff
+@@ -0,0 +1,18 @@
++diff --git a/tests/test_ch14_diag_land_defaults.py b/tests/test_ch14_diag_land_defaults.py
++index 89c6409..13b03c6 100644
++--- a/tests/test_ch14_diag_land_defaults.py
+++++ b/tests/test_ch14_diag_land_defaults.py
++@@ -864,10 +864,10 @@ def r19_base_expectation(digest_base):
++     exp = json.loads(json.dumps(digest_base))
++     failed = sorted(m for m, v in exp.items() if isinstance(v, dict) and v.get("returncode") not in (0, None))
++     for m in failed:
++-        if isinstance(exp[m].get("archived"), dict) and "best_model.meta.json" in exp[m]["archived"]:
++-            exp[m]["archived"]["best_model.meta.json"] = False
+++        if isinstance(exp[m].get("archived"), dict):   # [B94 Q2] nor any model file (they were other families')
+++            exp[m]["archived"] = {fn: False for fn in exp[m]["archived"]}
++     gone = lambda k: k.startswith("models/reinforcement/compare_models/") and \
++-        any(k.endswith(f"/{m}/best_model.meta.json") for m in failed)   # noqa: E731
+++        any(f"/{m}/best_model." in k for m in failed)   # noqa: E731
++     return exp, gone, failed
++ 
++ 
+diff --git a/meta_prediction_optimizer_anti_overfit.py b/meta_prediction_optimizer_anti_overfit.py
+index cab6a51..8f3ff2b 100644
+--- a/meta_prediction_optimizer_anti_overfit.py
++++ b/meta_prediction_optimizer_anti_overfit.py
+@@ -53,6 +53,7 @@ import warnings
+ import queue   # [S95] Dual-GPU parallel NN Optuna
+ import uuid    # [S95] Collision-proof NPZ naming
+ import argparse
++import contextlib
+ 
+ 
+ # --- S111_AUTOCORR_DIAGNOSTICS ---
+@@ -155,6 +156,49 @@ def _r19_clear_canonical_sidecar(canon, kept_copy):
+                            f"refusing to remove it")
+     os.remove(canon)
+ 
++def _b94_sidecar_sha256(archived_sidecar, canon_sidecar, produced_ok, rc):
++    """[B94 U1 / rule 9] Return (sha256_hex_or_None, reason_or_None) for a compare child's sidecar."""
++    import os
++    if produced_ok and os.path.isfile(archived_sidecar):
++        try:
++            return _r19_sha256(archived_sidecar), None
++        except OSError as err:
++            return None, f"cannot read sidecar: {err}"
++    if os.path.islink(canon_sidecar) and not os.path.exists(canon_sidecar):
++        return None, f"child exit {rc}: sidecar is a broken symlink"
++    return None, f"child exit {rc}: no sidecar file written"
++
++def _b94_write_summary(path, summary, incomplete=None):
++    """[B94 R1 Q6] Write the compare summary through a .tmp file, so a write that fails leaves the record already on
++    disk as it was. incomplete = how far the run had come: kept in the file until the last write replaces it, and a
++    failure to write it is printed, not raised (the child outcomes are extra evidence, the run goes on)."""
++    import os
++    rec = summary if incomplete is None else {**summary, "incomplete": incomplete}
++    tmp = path + ".tmp"
++    try:
++        with open(tmp, "w") as f:
++            json.dump(rec, f, indent=2, sort_keys=True)
++        os.replace(tmp, path)
++    except OSError as err:
++        try:
++            os.remove(tmp)
++        except OSError:
++            pass
++        if incomplete is None:
++            raise
++        print(f"[S88][COMPARE][WARN] summary not written ({incomplete}): {err}", file=sys.stderr, flush=True)
++
++@contextlib.contextmanager
++def _b94_restoring(path, summary, stage, source_dir):
++    """[B94 R1 Q6] Around every step that puts files back into models/reinforcement: if it stops, the summary records
++    where, why and which folder holds the good copies; the error itself goes on as before."""
++    try:
++        yield
++    except BaseException as err:  # an interruption too
++        summary["restore_error"] = {"stage": stage, "error": f"{type(err).__name__}: {err}", "source_dir": source_dir}
++        _b94_write_summary(path, summary, incomplete=f"stopped in: {stage}")
++        raise
++
+ def _s88_run_compare_models(args_dict):
+     """
+     Runs single-model Optuna training for each model type in a subprocess using
+@@ -248,8 +292,11 @@ def _s88_run_compare_models(args_dict):
+     # Preserve baseline outputs if present (best-effort)
+     baseline_backup = os.path.join(models_root, "baseline_backup")
+     _s88_safe_mkdir(baseline_backup)
+-    for fn in ["best_model.cbm", "best_model.meta.json", "best_model.pt", "best_model.pth"]:
++    for fn in ["best_model.cbm", "best_model.meta.json", "best_model.pt", "best_model.pth",
++               "best_model.txt", "best_model.json"]:  # [B94 Q2] .txt/.json too (lightgbm, xgboost)
+         _s88_copy_if_exists(os.path.join("models","reinforcement",fn), os.path.join(baseline_backup, fn))
++    _b94_model_files = ["best_model.cbm", "best_model.pt", "best_model.pth", "best_model.txt", "best_model.json"]  # [B94 Q2]
++    _b94_pre = os.path.join(models_root, "_b94_pre_child")  # [B94 Q2] canonical model files as each child found them
+     # [R1-9] the canonical sidecar and where its current bytes are archived (checked before each child)
+     _r19_canon = os.path.join("models", "reinforcement", "best_model.meta.json")
+     _r19_kept = os.path.join(baseline_backup, "best_model.meta.json")
+@@ -263,6 +310,7 @@ def _s88_run_compare_models(args_dict):
+         "timestamp_utc": run_id.replace("S88_", ""),
+         "note": "S88 hotfix: --compare-models now runs Optuna trials per model by invoking single-model path per model.",
+     }
++    out_path = os.path.join(diag_root, f"compare_models_summary_{run_id}.json")
+ 
+     # Build common argv for subprocess calls
+     # We re-invoke THIS script file with --model-type set, and --compare-models removed.
+@@ -357,8 +405,17 @@ def _s88_run_compare_models(args_dict):
+         print(f"[S88][COMPARE] Running {m} with {trials} trials via single-model Optuna path...")
+         # [R1-9] an earlier pass's or family's sidecar must not be scored as this family's
+         _r19_clear_canonical_sidecar(_r19_canon, _r19_kept)
++        shutil.rmtree(_b94_pre, ignore_errors=True)  # [B94 Q2 F1/F2] snapshot so a failed child can be undone
++        _s88_safe_mkdir(_b94_pre)  # [B94 Q2]
++        _b94_had = {fn: _s88_copy_if_exists(os.path.join("models", "reinforcement", fn), os.path.join(_b94_pre, fn))
++                    for fn in _b94_model_files}  # [B94 Q2]
+         proc = subprocess.run(cmd, env=env, stdout=sys.stdout, stderr=sys.stderr)
+         rc = proc.returncode
++        # [B94 R1 Q6] the outcome goes to disk before any file is archived or put back; the full record replaces it below
++        summary["models"][m] = {"returncode": rc}
++        if rc != 0:
++            summary["models"][m]["failure_cause"] = f"rc {rc}, no output captured"
++        _b94_write_summary(out_path, summary, incomplete=f"after the {m} child exited")
+         if _w3_rid:  # [W3] a child's pair is publishable ONLY when the child exited 0 (Beta X-W3 R1 Q2)
+             try:
+                 import training_diagnostics as _w3_td
+@@ -374,11 +431,18 @@ def _s88_run_compare_models(args_dict):
+         # Archive artifacts best-effort
+         # (we don't assume exact artifact set; we grab common ones)
+         produced = {}
++        _b94_not_copied = []  # [B94 Q2] model files a failed child left that were not archived
+         for fn in ["best_model.cbm", "best_model.meta.json", "best_model.pt", "best_model.pth", "best_model.txt", "best_model.json"]:
+             src = os.path.join("models","reinforcement",fn)
+             dst = os.path.join(model_out_dir, fn)
++            if rc != 0 and fn != "best_model.meta.json":  # [B94 Q2] failed child: no model file archived
++                produced[fn] = False  # [B94 Q2]
++                if os.path.isfile(src):  # [B94 Q2]
++                    _b94_not_copied.append(fn)  # [B94 Q2]
++                continue  # [B94 Q2]
+             produced[fn] = _s88_copy_if_exists(src, dst)
+         _r19_kept = os.path.join(model_out_dir, "best_model.meta.json")
++        _b94_cleared = {}  # [B94 Q2 F1/F2] a failed child's model files are cleared from models/reinforcement
+ 
+         # [R1-9] scored only from the sidecar this child wrote (the canonical one was cleared before it
+         # ran), and only when the child exited 0. A failed child gets no score and cannot win.
+@@ -386,15 +450,46 @@ def _s88_run_compare_models(args_dict):
+             score = _s88_extract_score(os.path.join(model_out_dir, "best_model.meta.json"))
+         else:
+             score = None
++        _b94_nonfinite = None  # [B94 F5] a NaN or infinite score cannot be compared: not scored, cannot win
++        if isinstance(score, float) and not (score == score and abs(score) != float("inf")):
++            _b94_nonfinite, score = repr(score), None
++
++        _b94_sc_sha, _b94_sc_reason = _b94_sidecar_sha256(
++            _r19_kept, _r19_canon, bool(produced.get("best_model.meta.json")), rc)
+ 
+         summary["models"][m] = {
+             "returncode": rc,
+             "archived_artifacts": produced,
+             "score_best_effort": score,
++            "sidecar_sha256": _b94_sc_sha,  # [B94 U1 / rule 9]
+         }
++        if _b94_sc_sha is None:  # [B94 U1] null with a reason when the family wrote no sidecar
++            summary["models"][m]["sidecar_sha256_reason"] = _b94_sc_reason
++        if _b94_nonfinite is not None:  # [B94 F5]
++            summary["models"][m]["score_excluded"] = f"score {_b94_nonfinite} not finite: not scored, cannot win"
++            print(f"[S88][COMPARE] {m}: score {_b94_nonfinite} not finite: not scored, cannot win")
+         if rc != 0:
+             summary["models"][m]["score_excluded"] = f"child exit {rc}: not scored, cannot win"
++            summary["models"][m]["model_files_not_archived"] = _b94_not_copied  # [B94 Q2]
++            summary["models"][m]["model_files_cleared"] = _b94_cleared  # [B94 Q2 F1/F2]
++            # [B94 Q5] the child's output goes to this process's stdout/stderr (subprocess.run above), so none is captured
++            summary["models"][m]["failure_cause"] = f"rc {rc}, no output captured"  # [B94 Q5]
+             print(f"[S88][COMPARE] {m}: child exit {rc}: not scored, cannot win")
++            _b94_write_summary(out_path, summary, incomplete=f"before the {m} child's files are cleared")  # [B94 R1 Q6]
++            with _b94_restoring(out_path, summary, f"clearing the failed {m} child's files", _b94_pre):
++                # [B94 R1 Q4] the failed child's sidecar is archived (checked by sha256) and goes first: from here on
++                # an interruption or a write error leaves no sidecar beside a restored, removed or half-written model
++                _r19_clear_canonical_sidecar(_r19_canon, _r19_kept)
++                for fn in _b94_model_files:
++                    _c, _b = os.path.join("models", "reinforcement", fn), os.path.join(_b94_pre, fn)
++                    if _b94_had[fn]:
++                        if not (os.path.isfile(_c) and _r19_sha256(_c) == _r19_sha256(_b)):
++                            shutil.copy2(_b, _c)
++                            _b94_cleared[fn] = "put back to the bytes found before this child ran"
++                    elif os.path.exists(_c):
++                        os.remove(_c)
++                        _b94_cleared[fn] = "removed (written by this failed child)"
++        shutil.rmtree(_b94_pre, ignore_errors=True)  # [B94 Q2]
+ 
+     # [item 4c fix 1, B2] step2_apply on: a child that was refused (or failed) fails the compare
+     # run (exit 1, as the Step 5 guards), before any winner is chosen or restored. Off: unchanged.
+@@ -404,6 +499,25 @@ def _s88_run_compare_models(args_dict):
+         if _i4c_failed:
+             print(f"ERROR: [item 4] --step2-apply on: compare-models child refused or failed "
+                   f"{_i4c_failed}; no winner restored", file=sys.stderr, flush=True)
++            # [B94 Q5 F3] the summary (each failure_cause) is still written; the files go back to the baseline
++            # [B94 A1] model files and sidecar together: the canonical sidecar goes first and comes back last, so a
++            # restore that stops half way leaves no sidecar rather than one that names another fit's model file
++            summary["winner_best_effort"] = {"model_type": None, "score": None}  # [B94 F3]
++            summary["step2_apply_failed_children"] = _i4c_failed  # [B94 F3]
++            _b94_write_summary(out_path, summary, incomplete="before the baseline is put back")  # [B94 R1 Q6]
++            _b94_restored = {}  # [B94 A1 / rule 9] sha256 of each file put back; None = not there before this run
++            summary["restored_baseline_sha256"] = _b94_restored  # [B94 A1 / rule 9] a restore that stops: files done so far
++            with _b94_restoring(out_path, summary, "putting the baseline back", baseline_backup):
++                _r19_clear_canonical_sidecar(_r19_canon, _r19_kept)
++                for fn in _b94_model_files + ["best_model.meta.json"]:
++                    _c = os.path.join("models", "reinforcement", fn)
++                    if _s88_copy_if_exists(os.path.join(baseline_backup, fn), _c):
++                        _b94_restored[fn] = _r19_sha256(_c)
++                    else:
++                        if os.path.exists(_c):  # a successful child's: archived in its family dir
++                            os.remove(_c)
++                        _b94_restored[fn] = None
++            _b94_write_summary(out_path, summary)
+             return 1
+ 
+     # Determine winner best-effort by score
+@@ -433,23 +547,29 @@ def _s88_run_compare_models(args_dict):
+ 
+     # Restore winner artifacts back to canonical models/reinforcement/
+     winner = summary["winner_best_effort"].get("model_type")
++    _b94_write_summary(out_path, summary, incomplete="before the winner's or the baseline's files are put back")  # [B94 R1 Q6]
+     if winner:
+         winner_dir = os.path.join(models_root, winner)
+-        for fn in ["best_model.cbm", "best_model.meta.json", "best_model.pt", "best_model.pth", "best_model.txt", "best_model.json"]:
+-            src = os.path.join(winner_dir, fn)
+-            dst = os.path.join("models","reinforcement", fn)
+-            _s88_copy_if_exists(src, dst)
++        with _b94_restoring(out_path, summary, f"putting the winner's ({winner}) files back", winner_dir):
++            # [B94 s214a] the last child's sidecar goes first and the winner's comes last: a write error or an
++            # interruption here leaves no sidecar beside a half-written or another family's model. Not refused when it
++            # differs from its archived copy: this copy has always replaced it, whatever it held
++            if os.path.lexists(_r19_canon):
++                os.remove(_r19_canon)
++            for fn in [*_b94_model_files, "best_model.meta.json"]:
++                src = os.path.join(winner_dir, fn)
++                dst = os.path.join("models","reinforcement", fn)
++                _s88_copy_if_exists(src, dst)
+         print(f"[S88][COMPARE] Restored winner artifacts to models/reinforcement/: {winner}")
+     else:
+         # [R1-9] put back the sidecar that was there before this run (it was cleared before each child)
+         # (or none, if there was none; any sidecar a failed child left is archived in its family dir)
+-        if not _s88_copy_if_exists(os.path.join(baseline_backup, "best_model.meta.json"), _r19_canon):
+-            _r19_clear_canonical_sidecar(_r19_canon, _r19_kept)
++        with _b94_restoring(out_path, summary, "putting the baseline sidecar back", baseline_backup):
++            if not _s88_copy_if_exists(os.path.join(baseline_backup, "best_model.meta.json"), _r19_canon):
++                _r19_clear_canonical_sidecar(_r19_canon, _r19_kept)
+         print("[S88][COMPARE][WARN] No winner determined (no score found). Leaving canonical artifacts unchanged.")
+ 
+-    out_path = os.path.join(diag_root, f"compare_models_summary_{run_id}.json")
+-    with open(out_path, "w") as f:
+-        json.dump(summary, f, indent=2, sort_keys=True)
++    _b94_write_summary(out_path, summary)
+     print(f"[S88][COMPARE] Summary written: {out_path}")
+     # [CH14-DIAG CD-06] level full: one fixed-name pointer for the health check (per-run file kept)
+     if enable_diagnostics and args_dict.get("diagnostics_level", "legacy") == "full":
+@@ -3150,13 +3270,12 @@ class AntiOverfitMetaOptimizer:
+             # Load enriched checkpoint — subprocess saves as neural_net_trial-1.pth
+             trial_path = os.path.join(self.output_dir, "neural_net_trial-1.pth")
+             checkpoint_path = os.path.join(self.output_dir, "best_model.pth")
+-            if os.path.exists(trial_path):
+-                if os.path.exists(checkpoint_path):
+-                    os.remove(checkpoint_path)  # [S96A] Safe rename: prevent silent clobber
+-                os.rename(trial_path, checkpoint_path)
+-                self.logger.info(f"[CAT-B 2.1] Renamed {trial_path} → {checkpoint_path}")
+-            if not os.path.exists(checkpoint_path):
++            if not os.path.exists(trial_path) and not os.path.exists(checkpoint_path):
+                 raise RuntimeError(f"Expected checkpoint not found: {checkpoint_path}")
++
++            def _b94_drop_refused():  # [B94 Q3 F6 / A2] the refused fit's own checkpoint; best_model.pth is not touched
++                if os.path.exists(trial_path):
++                    os.remove(trial_path)
+             # [S96A] Validate enriched checkpoint via subprocess JSON output
+             # NO torch.load in parent — preserves CUDA-clean invariant (S72/S73)
+             # train_single_trial.py already emits normalize_features, use_leaky_relu,
+@@ -3171,12 +3290,24 @@ class AntiOverfitMetaOptimizer:
+             checkpoint_validated = False
+             scaler_shape = None
+             built_with = None  # [R-22] the settings the worker built and trained the checkpoint with
++            _b94_bad_r2 = None  # [B94 Q3] set when the metrics line has no numeric r2
+             try:
+                 import json as _json
+                 for line in (proc.stdout or "").strip().split("\n"):
+                     line = line.strip()
+                     if line.startswith("{") and line.endswith("}"):
+                         metrics_json = _json.loads(line)
++                        _b94_r2 = metrics_json.get("r2")  # [B94 Q3]
++                        _b94_ok = isinstance(_b94_r2, (int, float)) and not isinstance(_b94_r2, bool)  # [B94 Q3]
++                        if _b94_ok:  # [B94 Q3 F4/F8] NaN, +-Infinity and ints too large for a float are refused too
++                            try:
++                                import math as _b94_math
++                                _b94_ok = _b94_math.isfinite(float(_b94_r2))
++                            except OverflowError:
++                                _b94_ok = False
++                        if not _b94_ok:  # [B94 Q3]
++                            _b94_bad_r2 = repr(_b94_r2)[:200] if "r2" in metrics_json else "missing"  # [B94 Q3 F7] capped
++                            break  # [B94 Q3]
+                         r2 = float(metrics_json.get("r2", 0.0))
+                         train_mse = float(metrics_json.get("train_mse", 0.0))
+                         val_mse = float(metrics_json.get("val_mse", 0.0))
+@@ -3189,19 +3320,31 @@ class AntiOverfitMetaOptimizer:
+                         break
+             except Exception as _e:
+                 self.logger.warning(f"[CAT-B 2.1] Could not parse subprocess metrics: {_e}")
+-            
++            if _b94_bad_r2 is not None:  # [B94 Q3] refused as a failed fit, as the rc != 0 case above
++                self.logger.error(f"[CAT-B 2.1] [B94 Q3] worker metrics line has no finite numeric r2 "
++                                  f"(r2={_b94_bad_r2}): fit refused")
++                _b94_drop_refused()  # [B94 Q3 F6]
++                raise RuntimeError(f"train_single_trial.py metrics line has no finite numeric r2 (r2={_b94_bad_r2})")
++
+             # Assert enriched keys from subprocess output (replaces torch.load validation)
+             if normalize_flag is None or leaky_flag is None:
++                _b94_drop_refused()  # [B94 A2]
+                 raise RuntimeError(
+                     "Subprocess output missing required Category B keys: "
+                     f"normalize_features={normalize_flag}, use_leaky_relu={leaky_flag}"
+                 )
+             if normalize_flag and scaler_shape is None:
++                _b94_drop_refused()  # [B94 A2]
+                 raise RuntimeError(
+                     "normalize_features=True but scaler_shape missing from subprocess output"
+                 )
+             if scaler_shape:
+                 self.logger.info(f"[CAT-B 2.1] Scaler validated: {scaler_shape[0]} features")
++
++            # [B94 A2] only an accepted fit replaces the previous best_model.pth (its sidecar is rewritten after this)
++            if os.path.exists(trial_path):
++                os.replace(trial_path, checkpoint_path)
++                self.logger.info(f"[CAT-B 2.1] Renamed {trial_path} → {checkpoint_path}")
+             
+             # [R1-9 / L-16] The metrics are the worker's own, from its stdout above. No sidecar is read:
+             # train_single_trial.py writes none, so a best_model.meta.json in output_dir could only be an
+diff --git a/tests/test_b94_compare_failure_paths.py b/tests/test_b94_compare_failure_paths.py
+new file mode 100644
+index 0000000..61cc501
+--- /dev/null
++++ b/tests/test_b94_compare_failure_paths.py
+@@ -0,0 +1,383 @@
++"""B94 Q2, Q3, Q5 + U1 (owner yes 2026-12-07 20:34, logs/e2e_session/OWNER_RULING_lead_recommends_20261207.txt;
++owner yes 2026-12-09 08:46 item 13, logs/e2e_session/OWNER_RULING_open_questions_20261209.txt).
++
++Q2: a failed compare child (rc != 0) gets no model file archived in its family dir (the sidecar is kept, R1-9).
++Q3: an NN worker metrics line without a numeric r2 is refused as a failed fit, not read as r2 = 0.0.
++Q5: a failed family's summary record carries failure_cause; a successful one does not.
++U1: each family's compare summary record carries sidecar_sha256 (rule 9) for the sidecar it wrote, or None with
++sidecar_sha256_reason when no sidecar is present; successful (rc 0) records with a sidecar gain only sidecar_sha256.
++s161b (attack s160b): F1/F2 a failed child's model files are cleared from models/reinforcement (put back to the
++bytes found before it ran, or removed); F3 the step2_apply refusal path still writes the summary; F4/F8 a
++non-finite or float-overflowing r2 is refused; F5 a NaN score cannot win; F6 a refused fit leaves no
++best_model.pth; F7 the refusal text is capped.
++
++CPU only, nothing is trained: every child / worker is a stub standing in for subprocess.run.
++"""
++import hashlib
++import importlib.util
++import json
++import logging
++import os
++import subprocess
++import sys
++from pathlib import Path
++
++import pytest
++
++REPO = Path(__file__).resolve().parents[1]
++if str(REPO) not in sys.path:
++    sys.path.insert(0, str(REPO))
++
++FAMILIES = ["neural_net", "lightgbm", "xgboost", "catboost"]
++RIN = Path("models") / "reinforcement"
++MODEL_FILES = ["best_model.cbm", "best_model.pt", "best_model.pth", "best_model.txt", "best_model.json"]
++
++
++def _load(path, name):
++    spec = importlib.util.spec_from_file_location(name, str(path))
++    mod = importlib.util.module_from_spec(spec)
++    spec.loader.exec_module(mod)
++    return mod
++
++
++MPO = _load(os.environ.get("B94_MPO") or (REPO / "meta_prediction_optimizer_anti_overfit.py"), "b94_mpo_under_test")
++
++
++# --- Q2 / Q5: compare mode ------------------------------------------------------------------------------
++
++OWN_FILE = {"neural_net": "best_model.pth", "lightgbm": "best_model.txt", "xgboost": "best_model.json",
++            "catboost": "best_model.cbm"}
++
++
++def _children(monkeypatch, plan, own_only=False, scores=None, sidecars=None):
++    """plan[family] = returncode. Every child writes a sidecar (unless sidecars[family] is None; bytes/str writes
++    those exact bytes) and every model file (own_only: only its own family's file, as the real families do), then
++    exits rc. scores[family] = the sidecar r2 (default 0.001)."""
++    def fake_run(cmd, env=None, stdout=None, stderr=None, **kw):
++        m = cmd[cmd.index("--model-type") + 1]
++        RIN.mkdir(parents=True, exist_ok=True)
++        sc = (sidecars or {}).get(m, "__default__")
++        if sc == "__default__":
++            (RIN / "best_model.meta.json").write_text(
++                json.dumps({"model_type": m, "training_metrics": {"r2": (scores or {}).get(m, 0.001)}}))
++        elif isinstance(sc, bytes):
++            (RIN / "best_model.meta.json").write_bytes(sc)
++        elif isinstance(sc, str):
++            (RIN / "best_model.meta.json").write_text(sc)
++        for fn in ([OWN_FILE[m]] if own_only else MODEL_FILES):
++            (RIN / fn).write_bytes(f"{m}:{fn}".encode())
++        return subprocess.CompletedProcess(cmd, plan[m])
++    monkeypatch.setattr(subprocess, "run", fake_run)
++
++
++def _compare(d: Path, monkeypatch, plan, own_only=False, scores=None, extra=None, want_rc=0, sidecars=None):
++    monkeypatch.chdir(d)
++    _children(monkeypatch, plan, own_only, scores, sidecars=sidecars)
++    rc = MPO._s88_run_compare_models(dict({"survivors": "s.json", "lottery_data": "l.json", "trials": 1},
++                                          **(extra or {})))
++    assert rc == want_rc
++    out = sorted(Path("diagnostics_outputs").glob("compare_models_summary_S88_*.json"))
++    assert len(out) == 1
++    s = json.loads(out[0].read_text())
++    return s, Path("models/reinforcement/compare_models", s["run_id"])
++
++
++PLAN = {"neural_net": 1, "lightgbm": 0, "xgboost": 2, "catboost": 0}
++
++
++def test_q2_failed_family_gets_no_model_file(tmp_path, monkeypatch):
++    s, root = _compare(tmp_path, monkeypatch, PLAN)
++    for m in ("neural_net", "xgboost"):
++        for fn in MODEL_FILES:
++            assert not (root / m / fn).exists(), (m, fn)
++            assert s["models"][m]["archived_artifacts"][fn] is False
++        assert sorted(s["models"][m]["model_files_not_archived"]) == sorted(MODEL_FILES)
++        assert sorted(s["models"][m]["model_files_cleared"]) == sorted(MODEL_FILES)  # F1/F2
++        # R1-9 unchanged: the failed child's sidecar is still archived in its family dir
++        assert json.loads((root / m / "best_model.meta.json").read_text())["model_type"] == m
++
++
++def test_q2_success_family_unchanged(tmp_path, monkeypatch):
++    s, root = _compare(tmp_path, monkeypatch, PLAN)
++    for m in ("lightgbm", "catboost"):
++        for fn in MODEL_FILES:
++            assert (root / m / fn).read_bytes() == f"{m}:{fn}".encode()
++            assert s["models"][m]["archived_artifacts"][fn] is True
++        assert "model_files_not_archived" not in s["models"][m]
++
++
++def test_q5_failure_cause_on_failure_only(tmp_path, monkeypatch):
++    s, _ = _compare(tmp_path, monkeypatch, PLAN)
++    assert s["models"]["neural_net"]["failure_cause"] == "rc 1, no output captured"
++    assert s["models"]["xgboost"]["failure_cause"] == "rc 2, no output captured"
++    for m in ("lightgbm", "catboost"):
++        assert "failure_cause" not in s["models"][m]
++        assert set(s["models"][m]) == {"returncode", "archived_artifacts", "score_best_effort", "sidecar_sha256"}
++
++
++# --- Q3: NN worker metrics line --------------------------------------------------------------------------
++
++def _nn_worker(monkeypatch, metrics, raw_r2=None):
++    def fake_run(cmd, **kw):
++        out_dir = cmd[cmd.index("--model-output-dir") + 1]
++        Path(out_dir, "neural_net_trial-1.pth").write_bytes(b"stub")
++        line = json.dumps(dict({"train_mse": 7.1e-6, "val_mse": 7.08e-6, "normalize_features": True,
++                                "use_leaky_relu": True, "checkpoint_validated": True,
++                                "scaler_shape": [89]}, **metrics))
++        if raw_r2 is not None:  # the worker's json.dumps (allow_nan=True) can write NaN / Infinity bare
++            line = line.replace('"@R2@"', raw_r2)
++        return subprocess.CompletedProcess(cmd, 0, stdout=line + "\n", stderr="")
++    monkeypatch.setattr(subprocess, "run", fake_run)
++
++
++def _nn_call(d: Path):
++    o = MPO.AntiOverfitMetaOptimizer.__new__(MPO.AntiOverfitMetaOptimizer)
++    o.output_dir = str(d)
++    o.logger = logging.getLogger("b94")
++    npz = d / "split.npz"
++    npz.write_bytes(b"")
++    o._export_split_npz = lambda *a, **k: str(npz)
++    return o._run_nn_via_subprocess(None, None, None, None, hyperparameters={"n_layers": 3})
++
++
++@pytest.mark.parametrize("metrics", [{}, {"r2": None}, {"r2": "0.5"}, {"r2": True}],
++                         ids=["missing", "null", "string", "bool"])
++def test_q3_line_without_numeric_r2_refused(tmp_path, monkeypatch, caplog, metrics):
++    _nn_worker(monkeypatch, metrics)
++    with caplog.at_level(logging.ERROR, logger="b94"):
++        with pytest.raises(RuntimeError, match="no finite numeric r2"):
++            _nn_call(tmp_path)
++    assert sum("[B94 Q3]" in r.getMessage() for r in caplog.records) == 1
++    assert not (tmp_path / "best_model.pth").exists()  # F6: the refused fit's checkpoint is not left
++
++
++@pytest.mark.parametrize("raw", ["NaN", "Infinity", "-Infinity", "1e999", "1" + "0" * 400],
++                         ids=["nan", "inf", "-inf", "1e999", "huge_int"])
++def test_f4_f8_nonfinite_or_overflowing_r2_refused(tmp_path, monkeypatch, caplog, raw):
++    _nn_worker(monkeypatch, {"r2": "@R2@"}, raw_r2=raw)
++    with caplog.at_level(logging.ERROR, logger="b94"):
++        with pytest.raises(RuntimeError, match="no finite numeric r2"):
++            _nn_call(tmp_path)
++    assert sum("[B94 Q3]" in r.getMessage() for r in caplog.records) == 1
++
++
++def test_f7_refusal_text_capped(tmp_path, monkeypatch, caplog):
++    _nn_worker(monkeypatch, {"r2": "x" * 2_000_000})
++    with caplog.at_level(logging.ERROR, logger="b94"):
++        with pytest.raises(RuntimeError) as ei:
++            _nn_call(tmp_path)
++    assert len(str(ei.value)) < 1000
++    assert all(len(r.getMessage()) < 1000 for r in caplog.records if "[B94 Q3]" in r.getMessage())
++
++
++def test_q3_line_with_r2_unchanged(tmp_path, monkeypatch):
++    _nn_worker(monkeypatch, {"r2": -0.002283})
++    r = _nn_call(tmp_path)
++    assert r["metrics"] == {"r2": -0.002283, "train_mse": 7.1e-6, "val_mse": 7.08e-6}
++    assert (tmp_path / "best_model.pth").read_bytes() == b"stub"  # accepted fit keeps its checkpoint
++
++
++def test_q3_integer_r2_accepted(tmp_path, monkeypatch):
++    _nn_worker(monkeypatch, {"r2": 0})
++    assert _nn_call(tmp_path)["metrics"]["r2"] == 0.0
++
++
++# --- s161b: attack s160b F1, F2, F3, F5 (compare parent) -------------------------------------------------
++
++def test_f1_failed_file_does_not_reach_next_family_or_canonical(tmp_path, monkeypatch):
++    plan = {"neural_net": 1, "lightgbm": 0, "xgboost": 1, "catboost": 1}
++    s, root = _compare(tmp_path, monkeypatch, plan, own_only=True)
++    assert not (root / "neural_net" / "best_model.pth").exists()
++    assert not (root / "lightgbm" / "best_model.pth").exists()
++    assert s["models"]["lightgbm"]["archived_artifacts"]["best_model.pth"] is False
++    assert s["models"]["neural_net"]["model_files_cleared"] == {"best_model.pth": "removed (written by this failed child)"}
++    assert s["winner_best_effort"]["model_type"] == "lightgbm"
++    assert not (RIN / "best_model.pth").exists() and not (RIN / "best_model.json").exists()
++    assert not (RIN / "best_model.cbm").exists()
++    assert (RIN / "best_model.txt").read_bytes() == b"lightgbm:best_model.txt"
++
++
++def test_f2_no_winner_canonical_model_files_back_to_baseline(tmp_path, monkeypatch):
++    monkeypatch.chdir(tmp_path)
++    RIN.mkdir(parents=True)
++    base_side = json.dumps({"model_type": "neural_net", "training_metrics": {"r2": 0.002}})
++    (RIN / "best_model.meta.json").write_text(base_side)
++    (RIN / "best_model.pth").write_bytes(b"baseline-good")
++    (RIN / "best_model.txt").write_bytes(b"baseline-lgbm")
++    s, root = _compare(tmp_path, monkeypatch, {m: 1 for m in FAMILIES}, own_only=True)
++    assert s["winner_best_effort"]["model_type"] is None
++    assert (RIN / "best_model.meta.json").read_text() == base_side
++    assert (RIN / "best_model.pth").read_bytes() == b"baseline-good"
++    assert (RIN / "best_model.txt").read_bytes() == b"baseline-lgbm"
++    assert not (RIN / "best_model.json").exists() and not (RIN / "best_model.cbm").exists()
++    assert (root / "baseline_backup" / "best_model.txt").read_bytes() == b"baseline-lgbm"
++    assert s["models"]["neural_net"]["model_files_cleared"] == {
++        "best_model.pth": "put back to the bytes found before this child ran"}
++    assert not (root / "_b94_pre_child").exists()
++
++
++def test_f3_step2_apply_failure_still_writes_summary(tmp_path, monkeypatch, capsys):
++    plan = {"neural_net": 0, "lightgbm": 0, "xgboost": 0, "catboost": 3}
++    s, root = _compare(tmp_path, monkeypatch, plan, own_only=True,
++                       extra={"step2_apply": "on", "step2_config": "c.json"}, want_rc=1)
++    assert "no winner restored" in capsys.readouterr().err
++    assert s["models"]["catboost"]["failure_cause"] == "rc 3, no output captured"
++    assert s["step2_apply_failed_children"] == {"catboost": 3}
++    assert s["winner_best_effort"] == {"model_type": None, "score": None}
++    assert not (RIN / "best_model.cbm").exists()
++    assert not (RIN / "best_model.meta.json").exists()  # no baseline sidecar: none is left canonical
++
++
++def test_f5_nan_score_cannot_win(tmp_path, monkeypatch):
++    scores = {"neural_net": float("nan"), "lightgbm": 0.9, "xgboost": 0.8, "catboost": 0.7}
++    s, _ = _compare(tmp_path, monkeypatch, {m: 0 for m in FAMILIES}, own_only=True, scores=scores)
++    assert s["winner_best_effort"]["model_type"] == "lightgbm"
++    assert s["models"]["neural_net"]["score_best_effort"] is None
++    assert "not finite" in s["models"]["neural_net"]["score_excluded"]
++    assert "score_excluded" not in s["models"]["lightgbm"]
++
++
++# --- B94 U1: sidecar sha256 in compare summary (rule 9) ---------------------------------------------------
++
++def _sha(data: bytes) -> str:
++    return hashlib.sha256(data).hexdigest()
++
++
++def test_u1_success_family_records_own_sidecar_sha256_only(tmp_path, monkeypatch):
++    monkeypatch.chdir(tmp_path)
++    RIN.mkdir(parents=True)
++    baseline = b'{"model_type": "baseline", "training_metrics": {"r2": 0.99}}'
++    (RIN / "best_model.meta.json").write_bytes(baseline)
++    sidecars = {
++        m: json.dumps({"model_type": m, "training_metrics": {"r2": 0.1 * (i + 1)}}).encode()
++        for i, m in enumerate(FAMILIES)
++    }
++    s, root = _compare(tmp_path, monkeypatch, {m: 0 for m in FAMILIES}, own_only=True, sidecars=sidecars)
++    seen = set()
++    for m in FAMILIES:
++        rec = s["models"][m]
++        assert rec["sidecar_sha256"] == _sha(sidecars[m])
++        assert rec["sidecar_sha256"] == _sha((root / m / "best_model.meta.json").read_bytes())
++        assert rec["sidecar_sha256"] != _sha(baseline)
++        assert "sidecar_sha256_reason" not in rec
++        assert set(rec) == {"returncode", "archived_artifacts", "score_best_effort", "sidecar_sha256"}
++        seen.add(rec["sidecar_sha256"])
++    assert len(seen) == len(FAMILIES)
++
++
++def test_u1_failed_family_with_sidecar_records_sha256(tmp_path, monkeypatch):
++    monkeypatch.chdir(tmp_path)
++    RIN.mkdir(parents=True)
++    baseline = b'{"model_type": "baseline", "training_metrics": {"r2": 0.5}}'
++    (RIN / "best_model.meta.json").write_bytes(baseline)
++    sidecars = {
++        "neural_net": b'{"model_type": "neural_net", "training_metrics": {"r2": 0.01}}',
++        "lightgbm": b"{truncated-degenerate-sidecar",
++        "xgboost": b'{"model_type": "xgboost", "training_metrics": {"r2": 0.95}}',
++        "catboost": b'{"model_type": "catboost", "training_metrics": {"r2": 0.2}}',
++    }
++    plan = {"neural_net": 0, "lightgbm": 2, "xgboost": 1, "catboost": 0}
++    s, root = _compare(tmp_path, monkeypatch, plan, own_only=True, sidecars=sidecars)
++    for m in ("lightgbm", "xgboost"):
++        rec = s["models"][m]
++        assert rec["sidecar_sha256"] == _sha(sidecars[m])
++        assert rec["sidecar_sha256"] == _sha((root / m / "best_model.meta.json").read_bytes())
++        assert rec["sidecar_sha256"] != _sha(baseline)
++        assert "sidecar_sha256_reason" not in rec
++        assert rec["failure_cause"] == f"rc {plan[m]}, no output captured"
++        assert rec["score_best_effort"] is None
++    assert s["winner_best_effort"]["model_type"] == "catboost"
++
++
++def test_u1_failed_family_without_sidecar_records_null_and_reason(tmp_path, monkeypatch):
++    monkeypatch.chdir(tmp_path)
++    RIN.mkdir(parents=True)
++    baseline = b'{"model_type": "baseline", "training_metrics": {"r2": 0.5}}'
++    (RIN / "best_model.meta.json").write_bytes(baseline)
++    sidecars = {
++        "neural_net": b'{"model_type": "neural_net", "training_metrics": {"r2": 0.1}}',
++        "lightgbm": None,
++        "xgboost": None,
++        "catboost": b'{"model_type": "catboost", "training_metrics": {"r2": 0.3}}',
++    }
++    plan = {"neural_net": 0, "lightgbm": 1, "xgboost": 3, "catboost": 0}
++    s, root = _compare(tmp_path, monkeypatch, plan, own_only=True, sidecars=sidecars)
++    for m in ("lightgbm", "xgboost"):
++        rec = s["models"][m]
++        assert rec["sidecar_sha256"] is None
++        assert isinstance(rec.get("sidecar_sha256_reason"), str) and rec["sidecar_sha256_reason"]
++        assert f"exit {plan[m]}" in rec["sidecar_sha256_reason"]
++        assert rec["archived_artifacts"]["best_model.meta.json"] is False
++        assert not (root / m / "best_model.meta.json").exists()
++        assert rec["failure_cause"] == f"rc {plan[m]}, no output captured"
++    for m in ("neural_net", "catboost"):
++        assert s["models"][m]["sidecar_sha256"] == _sha(sidecars[m])
++        assert "sidecar_sha256_reason" not in s["models"][m]
++
++
++def test_u1_step2_apply_refusal_records_sidecar_sha256_and_restores_baseline(tmp_path, monkeypatch, capsys):
++    monkeypatch.chdir(tmp_path)
++    RIN.mkdir(parents=True)
++    baseline = b'{"model_type": "baseline", "training_metrics": {"r2": 0.42}}'
++    (RIN / "best_model.meta.json").write_bytes(baseline)
++    sidecars = {
++        "neural_net": b'{"model_type": "neural_net", "training_metrics": {"r2": 0.1}}',
++        "lightgbm": b'{"model_type": "lightgbm", "training_metrics": {"r2": 0.2}}',
++        "xgboost": None,
++        "catboost": b'{"model_type": "catboost", "training_metrics": {"r2": 0.3}}',
++    }
++    plan = {"neural_net": 0, "lightgbm": 3, "xgboost": 1, "catboost": 2}
++    s, _ = _compare(tmp_path, monkeypatch, plan, own_only=True, sidecars=sidecars,
++                    extra={"step2_apply": "on", "step2_config": "c.json"}, want_rc=1)
++    assert "no winner restored" in capsys.readouterr().err
++    for m in ("neural_net", "lightgbm", "catboost"):
++        assert s["models"][m]["sidecar_sha256"] == _sha(sidecars[m])
++        assert "sidecar_sha256_reason" not in s["models"][m]
++    assert s["models"]["xgboost"]["sidecar_sha256"] is None
++    assert isinstance(s["models"]["xgboost"].get("sidecar_sha256_reason"), str)
++    assert s["models"]["xgboost"]["sidecar_sha256_reason"]
++    assert (RIN / "best_model.meta.json").read_bytes() == baseline
++
++
++def test_u1_all_fail_mixed_sidecars_no_baseline(tmp_path, monkeypatch):
++    sidecars = {
++        "neural_net": b'{"model_type": "neural_net", "training_metrics": {"r2": 0.2}}',
++        "lightgbm": None,
++        "xgboost": b'{"model_type": "xgboost", "training_metrics": {"r2": 0.4}}',
++        "catboost": None,
++    }
++    plan = {"neural_net": 1, "lightgbm": 1, "xgboost": 2, "catboost": 1}
++    s, _ = _compare(tmp_path, monkeypatch, plan, own_only=True, sidecars=sidecars)
++    assert s["winner_best_effort"] == {"model_type": None, "score": None}
++    assert not (RIN / "best_model.meta.json").exists()
++    assert s["models"]["neural_net"]["sidecar_sha256"] == _sha(sidecars["neural_net"])
++    assert s["models"]["xgboost"]["sidecar_sha256"] == _sha(sidecars["xgboost"])
++    for m in ("lightgbm", "catboost"):
++        assert s["models"][m]["sidecar_sha256"] is None
++        assert isinstance(s["models"][m].get("sidecar_sha256_reason"), str) and s["models"][m]["sidecar_sha256_reason"]
++
++
++def test_u1_success_without_sidecar_records_null_and_reason(tmp_path, monkeypatch):
++    sidecars = {"neural_net": None}
++    s, _ = _compare(tmp_path, monkeypatch, {m: 0 for m in FAMILIES}, own_only=True, sidecars=sidecars)
++    nn = s["models"]["neural_net"]
++    assert nn["sidecar_sha256"] is None
++    assert isinstance(nn.get("sidecar_sha256_reason"), str) and nn["sidecar_sha256_reason"]
++    assert "exit 0" in nn["sidecar_sha256_reason"]
++
++
++def test_u1_diagnostics_full_pointer_carries_sidecar_sha256(tmp_path, monkeypatch):
++    sidecars = {
++        "neural_net": b'{"model_type": "neural_net", "training_metrics": {"r2": 0.1}}',
++        "lightgbm": None,
++        "xgboost": b'{"model_type": "xgboost", "training_metrics": {"r2": 0.4}}',
++        "catboost": b'{"model_type": "catboost", "training_metrics": {"r2": 0.2}}',
++    }
++    plan = {"neural_net": 0, "lightgbm": 1, "xgboost": 0, "catboost": 0}
++    s, _ = _compare(tmp_path, monkeypatch, plan, own_only=True, sidecars=sidecars,
++                    extra={"enable_diagnostics": True, "diagnostics_level": "full"})
++    ptr = json.loads((Path("diagnostics_outputs") / "compare_models_summary_latest.json").read_text())
++    assert ptr["models"] == s["models"]
++    assert ptr["models"]["xgboost"]["sidecar_sha256"] == _sha(sidecars["xgboost"])
++    assert ptr["models"]["lightgbm"]["sidecar_sha256"] is None
++    assert ptr["models"]["lightgbm"]["sidecar_sha256_reason"]
+diff --git a/tests/test_b94_pair_restore.py b/tests/test_b94_pair_restore.py
+new file mode 100644
+index 0000000..f60ca6d
+--- /dev/null
++++ b/tests/test_b94_pair_restore.py
+@@ -0,0 +1,655 @@
++"""[B94 A1/A2, attack s180a] After a refusal in Step 5 the canonical model file and its sidecar are a matching pair.
++
++A1: compare mode with --step2-apply on and one failed child: models/reinforcement/best_model.* goes back to exactly
++    what it was before the run (model files AND sidecar), and the summary records each restored file's sha256.
++A2: a refused neural net fit (any refusal after the worker exited 0) leaves the previous best_model.pth and its
++    sidecar as they were, as an rc != 0 worker does, and leaves no file of the refused fit.
++Q4/Q6 (Team Beta, X-B94-COMPARE R1): a failed child's sidecar leaves models/reinforcement before any checkpoint is put
++    back or removed, and every child outcome is on disk before files are put back; a restore error is recorded.
++Every child and worker is a stub; CPU only. B94_MPO=<path> runs the tests against another copy (mutant checks).
++"""
++import errno
++import hashlib
++import importlib.util
++import json
++import logging
++import os
++import shutil
++import signal
++import subprocess
++import sys
++from pathlib import Path
++
++import numpy as np
++import pytest
++
++REPO = Path(__file__).resolve().parents[1]
++if str(REPO) not in sys.path:
++    sys.path.insert(0, str(REPO))
++
++
++def _load(path, name):
++    spec = importlib.util.spec_from_file_location(name, str(path))
++    mod = importlib.util.module_from_spec(spec)
++    spec.loader.exec_module(mod)
++    return mod
++
++
++MPO = _load(os.environ.get("B94_MPO") or (REPO / "meta_prediction_optimizer_anti_overfit.py"), "b94_pair_mpo")
++
++RIN = Path("models") / "reinforcement"
++SIDECAR = "best_model.meta.json"
++OWN_FILE = {"neural_net": "best_model.pth", "lightgbm": "best_model.txt", "xgboost": "best_model.json",
++            "catboost": "best_model.cbm"}
++ALL_FILES = ["best_model.cbm", "best_model.pt", "best_model.pth", "best_model.txt", "best_model.json", SIDECAR]
++
++
++def _sha(b):
++    return hashlib.sha256(b).hexdigest()
++
++
++def _sidecar(family, model_bytes, r2=0.1):
++    return json.dumps({"model_type": family, "checkpoint_path": f"models/reinforcement/{OWN_FILE[family]}",
++                       "training_metrics": {"r2": r2},
++                       "step5_identity": {"checkpoint_sha256": _sha(model_bytes)}}).encode()
++
++
++def _state(d="."):
++    return {p.name: p.read_bytes() for p in Path(d).glob("best_model*")}
++
++
++def _assert_pair():
++    """The canonical sidecar names a file that exists and has the sha256 the sidecar recorded."""
++    sc = json.loads((RIN / SIDECAR).read_text())
++    assert _sha(Path(sc["checkpoint_path"]).read_bytes()) == sc["step5_identity"]["checkpoint_sha256"]
++
++
++def _refused_compare(monkeypatch, rcs):
++    """Compare run with step2_apply on; each child writes its own family's model file and sidecar."""
++    def fake_run(cmd, **kw):
++        m = cmd[cmd.index("--model-type") + 1]
++        body = f"new:{m}".encode()
++        (RIN / OWN_FILE[m]).write_bytes(body)
++        (RIN / SIDECAR).write_bytes(_sidecar(m, body))
++        return subprocess.CompletedProcess(cmd, rcs.get(m, 0))
++    monkeypatch.setattr(subprocess, "run", fake_run)
++    return MPO._s88_run_compare_models({"survivors": "s.json", "lottery_data": "l.json", "trials": 1,
++                                        "step2_apply": "on", "step2_config": "c.json"})
++
++
++def _summary():
++    out = list(Path("diagnostics_outputs").glob("compare_models_summary_S88_*.json"))
++    assert len(out) == 1
++    return json.loads(out[0].read_text())
++
++
++# --- A1 ---------------------------------------------------------------------------------------------------
++
++@pytest.mark.parametrize("failed", ["catboost", "neural_net"], ids=["last_child_fails", "first_child_fails"])
++@pytest.mark.parametrize("family", list(OWN_FILE))
++def test_a1_refusal_restores_model_and_sidecar_together(tmp_path, monkeypatch, family, failed):
++    monkeypatch.chdir(tmp_path)
++    RIN.mkdir(parents=True)
++    body = f"baseline:{family}".encode()
++    (RIN / OWN_FILE[family]).write_bytes(body)
++    (RIN / SIDECAR).write_bytes(_sidecar(family, body, 0.42))
++    before = _state(RIN)
++    _assert_pair()
++    assert _refused_compare(monkeypatch, {failed: 1}) == 1
++    _assert_pair()
++    assert _state(RIN) == before  # nothing of another family is left beside the pair either
++    # rule 9: the sha256 of each restored file; null = not there before the run, not there now
++    assert _summary()["restored_baseline_sha256"] == {
++        fn: (_sha(before[fn]) if fn in before else None) for fn in ALL_FILES}
++
++
++def test_a1_refusal_without_baseline_leaves_no_model_file(tmp_path, monkeypatch):
++    monkeypatch.chdir(tmp_path)
++    RIN.mkdir(parents=True)
++    assert _refused_compare(monkeypatch, {"catboost": 1}) == 1
++    assert _state(RIN) == {}
++    s = _summary()
++    assert s["restored_baseline_sha256"] == {fn: None for fn in ALL_FILES}
++    # the successful children's fits are not lost: each is in its family's archive dir
++    root = RIN / "compare_models" / s["run_id"]
++    for m in ("neural_net", "lightgbm", "xgboost"):
++        assert (root / m / OWN_FILE[m]).read_bytes() == f"new:{m}".encode()
++
++
++def test_a1_restore_that_stops_half_way_leaves_no_sidecar(tmp_path, monkeypatch):
++    """Both or neither: if a model file cannot be put back, no sidecar is left to vouch for what is there."""
++    monkeypatch.chdir(tmp_path)
++    RIN.mkdir(parents=True)
++    (RIN / "best_model.pth").write_bytes(b"baseline")
++    (RIN / SIDECAR).write_bytes(_sidecar("neural_net", b"baseline"))
++    real = shutil.copy2
++
++    def copy2(src, dst, **kw):
++        if "baseline_backup" in str(src) and str(src).endswith(".pth"):
++            raise OSError("disk full")
++        return real(src, dst, **kw)
++    monkeypatch.setattr(shutil, "copy2", copy2)
++    with pytest.raises(OSError, match="disk full"):
++        _refused_compare(monkeypatch, {"catboost": 1})
++    assert not (RIN / SIDECAR).exists()
++
++
++# --- Beta X-B94-COMPARE R1 Q4 (the per-child rollback) and Q6 N1 (the failure record) -----------------------
++# The test above stops the later baseline_backup restore; the Q4 tests stop the block that runs right after a failed
++# child, which is the same code with step2_apply on and off.
++
++SWITCH = pytest.mark.parametrize("step2_apply", ["off", "on"])
++
++
++def _compare(monkeypatch, rcs, step2_apply):
++    def fake_run(cmd, **kw):
++        m = cmd[cmd.index("--model-type") + 1]
++        body = f"new:{m}".encode()
++        (RIN / OWN_FILE[m]).write_bytes(body)
++        (RIN / SIDECAR).write_bytes(_sidecar(m, body))
++        return subprocess.CompletedProcess(cmd, rcs.get(m, 0))
++    monkeypatch.setattr(subprocess, "run", fake_run)
++    return MPO._s88_run_compare_models({"survivors": "s.json", "lottery_data": "l.json", "trials": 1,
++                                        "step2_apply": step2_apply, "step2_config": "c.json"})
++
++
++def _baseline(tmp_path, monkeypatch, family="neural_net"):
++    monkeypatch.chdir(tmp_path)
++    RIN.mkdir(parents=True)
++    body = f"baseline:{family}".encode()
++    (RIN / OWN_FILE[family]).write_bytes(body)
++    (RIN / SIDECAR).write_bytes(_sidecar(family, body, 0.42))
++    return body
++
++
++def _enospc_copy(monkeypatch, from_dir, name, hits, act=None):
++    """The copy of <from_dir>/<name> into models/reinforcement writes half the bytes, then the disk is full."""
++    real = shutil.copy2
++
++    def copy2(src, dst, **kw):
++        src, dst = Path(src), Path(dst)
++        if src.parent.name == from_dir and src.name == name and dst.parent == RIN:
++            b = src.read_bytes()
++            dst.write_bytes(b[:len(b) // 2])
++            hits.append((RIN / SIDECAR).exists())
++            if act:
++                act()
++            raise OSError(errno.ENOSPC, "No space left on device")
++        return real(src, dst, **kw)
++    monkeypatch.setattr(shutil, "copy2", copy2)
++
++
++def _assert_stopped(s, stage):
++    """The record on disk is marked as that of a run that stopped, and says where."""
++    assert stage in s["incomplete"]
++    assert stage in s["restore_error"]["stage"]
++
++
++def _assert_failed_child_record(s, family, rc):
++    """The failed child's outcome is in the record, and its archived sidecar is the one it wrote."""
++    rec = s["models"][family]
++    assert rec["returncode"] == rc and rec["failure_cause"].startswith(f"rc {rc}")
++    kept = RIN / "compare_models" / s["run_id"] / family / SIDECAR
++    assert kept.read_bytes() == _sidecar(family, f"new:{family}".encode())
++    assert rec["sidecar_sha256"] == _sha(kept.read_bytes())
++
++
++@SWITCH
++def test_q4_interrupted_just_after_child_rollback_leaves_no_sidecar(tmp_path, monkeypatch, step2_apply):
++    body = _baseline(tmp_path, monkeypatch)
++    real, calls = shutil.rmtree, []
++
++    def rmtree(p, *a, **kw):
++        if Path(p).name == "_b94_pre_child":
++            calls.append(p)
++            if len(calls) == 2:  # 1st: before the first child starts; 2nd: right after its rollback
++                raise KeyboardInterrupt
++        return real(p, *a, **kw)
++    monkeypatch.setattr(shutil, "rmtree", rmtree)
++    with pytest.raises(KeyboardInterrupt):
++        _compare(monkeypatch, {"neural_net": 1}, step2_apply)
++    assert _state(RIN) == {"best_model.pth": body}  # the old checkpoint is back, no sidecar of the failed child
++    s = _summary()
++    _assert_failed_child_record(s, "neural_net", 1)
++    assert "incomplete" in s
++
++
++@SWITCH
++def test_q4_enospc_during_child_rollback_leaves_no_sidecar(tmp_path, monkeypatch, step2_apply):
++    body = _baseline(tmp_path, monkeypatch)
++    hits = []
++    _enospc_copy(monkeypatch, "_b94_pre_child", "best_model.pth", hits)
++    with pytest.raises(OSError, match="No space left"):
++        _compare(monkeypatch, {"neural_net": 1}, step2_apply)
++    assert hits == [False]  # the sidecar was gone before the first byte of a checkpoint was written
++    assert _state(RIN) == {"best_model.pth": body[:len(body) // 2]}  # a partial checkpoint, nothing vouches for it
++    s = _summary()
++    _assert_failed_child_record(s, "neural_net", 1)
++    _assert_stopped(s, "clearing the failed neural_net child's files")
++    assert "No space left" in s["restore_error"]["error"]
++    assert Path(s["restore_error"]["source_dir"], "best_model.pth").read_bytes() == body  # the good copy is named
++
++
++@SWITCH
++def test_q4_error_while_removing_failed_childs_model_leaves_no_sidecar(tmp_path, monkeypatch, step2_apply):
++    """Same block, the other branch: the failed child's file was not there before, so it is removed, not replaced."""
++    body = _baseline(tmp_path, monkeypatch)
++    real = os.remove
++
++    def remove(p, *a, **kw):
++        if Path(p) == RIN / "best_model.txt":
++            raise PermissionError("injected")
++        return real(p, *a, **kw)
++    monkeypatch.setattr(os, "remove", remove)
++    with pytest.raises(PermissionError):
++        _compare(monkeypatch, {"lightgbm": 2}, step2_apply)
++    assert not (RIN / SIDECAR).exists()
++    assert (RIN / "best_model.pth").read_bytes() == b"new:neural_net" != body
++    s = _summary()
++    _assert_failed_child_record(s, "lightgbm", 2)
++    assert s["models"]["neural_net"]["returncode"] == 0  # the earlier child's outcome is kept too
++    _assert_stopped(s, "clearing the failed lightgbm child's files")
++
++
++def test_q4_failed_sidecar_not_archived_is_not_removed(tmp_path, monkeypatch):
++    """Hash check before the clear: if the archived copy is not the child's sidecar, nothing canonical is touched."""
++    _baseline(tmp_path, monkeypatch)
++    real = shutil.copy2
++
++    def copy2(src, dst, **kw):
++        out = real(src, dst, **kw)
++        if Path(dst).parent.name == "neural_net" and Path(dst).name == SIDECAR:
++            Path(dst).write_bytes(b"{damaged copy")
++        return out
++    monkeypatch.setattr(shutil, "copy2", copy2)
++    with pytest.raises(RuntimeError, match="not archived"):
++        _compare(monkeypatch, {"neural_net": 1}, "off")
++    _assert_pair()  # still the failed child's own checkpoint and sidecar
++    assert (RIN / "best_model.pth").read_bytes() == b"new:neural_net"
++    _assert_stopped(_summary(), "clearing the failed neural_net child's files")
++
++
++ALL_RC = {"neural_net": 0, "lightgbm": 3, "xgboost": 0, "catboost": 1}
++
++
++def _assert_all_outcomes(s):
++    assert {m: r["returncode"] for m, r in s["models"].items()} == ALL_RC
++    for m in ("lightgbm", "catboost"):
++        _assert_failed_child_record(s, m, ALL_RC[m])
++
++
++def test_q6_enospc_in_final_restore_keeps_every_outcome(tmp_path, monkeypatch):
++    body = _baseline(tmp_path, monkeypatch)
++    hits = []
++    _enospc_copy(monkeypatch, "baseline_backup", "best_model.pth", hits)
++    with pytest.raises(OSError, match="No space left"):
++        _compare(monkeypatch, ALL_RC, "on")
++    assert hits == [False] and not (RIN / SIDECAR).exists()
++    s = _summary()
++    _assert_all_outcomes(s)
++    assert s["step2_apply_failed_children"] == {"lightgbm": 3, "catboost": 1}
++    assert s["winner_best_effort"] == {"model_type": None, "score": None}
++    _assert_stopped(s, "putting the baseline back")
++    assert "No space left" in s["restore_error"]["error"]
++    assert "best_model.pth" not in s["restored_baseline_sha256"]  # not claimed as put back
++    assert Path(s["restore_error"]["source_dir"], "best_model.pth").read_bytes() == body
++
++
++def test_q6_outcomes_survive_when_the_error_cannot_be_recorded(tmp_path, monkeypatch):
++    """The disk stays full: the summary cannot be rewritten either. The record written before the restore is whole."""
++    _baseline(tmp_path, monkeypatch)
++    real, full = MPO.json.dump, []
++
++    def dump(obj, f, **kw):
++        if full:
++            f.write("{half")
++            raise OSError(errno.ENOSPC, "No space left on device")
++        return real(obj, f, **kw)
++    monkeypatch.setattr(json, "dump", dump)
++    _enospc_copy(monkeypatch, "baseline_backup", "best_model.pth", [], act=lambda: full.append(1))
++    with pytest.raises(OSError, match="No space left"):
++        _compare(monkeypatch, ALL_RC, "on")
++    s = _summary()
++    _assert_all_outcomes(s)
++    assert s["incomplete"] == "before the baseline is put back" and "restore_error" not in s
++    assert not list(Path("diagnostics_outputs").glob("*.tmp"))
++
++
++@pytest.mark.parametrize("from_dir, rcs, step2_apply", [
++    ("_b94_pre_child", {"neural_net": 1}, "off"), ("baseline_backup", ALL_RC, "on")], ids=["child", "final"])
++def test_q4_q6_killed_in_a_restore(tmp_path, monkeypatch, from_dir, rcs, step2_apply):
++    """A real SIGKILL in the middle of the write: no except block runs, the record is already on disk."""
++    body = _baseline(tmp_path, monkeypatch)
++    pid = os.fork()
++    if pid == 0:
++        try:
++            _enospc_copy(monkeypatch, from_dir, "best_model.pth", [], act=lambda: os.kill(os.getpid(), signal.SIGKILL))
++            _compare(monkeypatch, rcs, step2_apply)
++        finally:
++            os._exit(99)
++    assert os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]) == -signal.SIGKILL
++    assert not (RIN / SIDECAR).exists()
++    assert (RIN / "best_model.pth").read_bytes() == body[:len(body) // 2]
++    s = _summary()
++    assert "incomplete" in s
++    if from_dir == "baseline_backup":
++        _assert_all_outcomes(s)
++    else:
++        _assert_failed_child_record(s, "neural_net", 1)
++
++
++@pytest.mark.parametrize("rcs, src, name, stage", [
++    ({"catboost": 1}, "neural_net", "best_model.pth", "putting the winner's (neural_net) files back"),
++    ({m: 1 for m in OWN_FILE}, "baseline_backup", SIDECAR, "putting the baseline sidecar back")],
++    ids=["winner", "no_winner"])
++def test_q6_enospc_in_default_mode_final_copy_keeps_every_outcome(tmp_path, monkeypatch, rcs, src, name, stage):
++    _baseline(tmp_path, monkeypatch)
++    _enospc_copy(monkeypatch, src, name, [])
++    with pytest.raises(OSError, match="No space left"):
++        _compare(monkeypatch, rcs, "off")
++    s = _summary()
++    assert {m: r["returncode"] for m, r in s["models"].items()} == {m: rcs.get(m, 0) for m in OWN_FILE}
++    for m in rcs:
++        _assert_failed_child_record(s, m, 1)
++    _assert_stopped(s, stage)
++
++
++def test_q6_enospc_while_archiving_keeps_the_childs_exit(tmp_path, monkeypatch):
++    """The outcome is on disk before the family's own archive is written."""
++    _baseline(tmp_path, monkeypatch)
++    real = shutil.copy2
++
++    def copy2(src, dst, **kw):
++        if Path(dst).parent.name == "catboost":
++            raise OSError(errno.ENOSPC, "No space left on device")
++        return real(src, dst, **kw)
++    monkeypatch.setattr(shutil, "copy2", copy2)
++    with pytest.raises(OSError, match="No space left"):
++        _compare(monkeypatch, ALL_RC, "on")
++    s = _summary()
++    assert {m: r["returncode"] for m, r in s["models"].items()} == ALL_RC
++    assert s["models"]["catboost"]["failure_cause"].startswith("rc 1") and "incomplete" in s
++
++
++@pytest.mark.parametrize("rcs, step2_apply, want_rc", [({}, "off", 0), ({"xgboost": 1}, "off", 0), (ALL_RC, "on", 1)],
++                         ids=["all_ok", "one_fails", "refused"])
++@pytest.mark.parametrize("early_writes", ["work", "fail"])
++def test_q6_completed_run_has_one_final_record(tmp_path, monkeypatch, rcs, step2_apply, want_rc, early_writes):
++    """A run that completes leaves one summary without the in-between marks, also when no earlier write worked."""
++    _baseline(tmp_path, monkeypatch)
++    real, seen = json.dump, []
++
++    def dump(obj, f, **kw):
++        seen.append("incomplete" in obj)
++        if early_writes == "fail" and "incomplete" in obj:
++            raise OSError(errno.ENOSPC, "No space left on device")
++        return real(obj, f, **kw)
++    monkeypatch.setattr(json, "dump", dump)
++    assert _compare(monkeypatch, rcs, step2_apply) == want_rc
++    assert seen.count(False) == 1 and seen[-1] is False and True in seen
++    s = _summary()
++    assert "incomplete" not in s and "restore_error" not in s
++    assert {m: r["returncode"] for m, r in s["models"].items()} == {m: rcs.get(m, 0) for m in OWN_FILE}
++    assert [p.name for p in Path("diagnostics_outputs").iterdir()] == [f"compare_models_summary_{s['run_id']}.json"]
++
++
++def test_a1_half_way_restore_after_a_successful_last_child_leaves_no_sidecar(tmp_path, monkeypatch):
++    """As test_a1_restore_that_stops_half_way, but the failed child is the first one: the canonical sidecar is then the
++    successful last child's, which the per-child block does not clear, so the final block has to."""
++    body = _baseline(tmp_path, monkeypatch)
++    hits = []
++    _enospc_copy(monkeypatch, "baseline_backup", "best_model.pth", hits)
++    with pytest.raises(OSError, match="No space left"):
++        _compare(monkeypatch, {"neural_net": 1}, "on")
++    assert hits == [False] and not (RIN / SIDECAR).exists()
++    assert (RIN / "best_model.pth").read_bytes() == body[:len(body) // 2]
++
++
++def test_q6_interruption_inside_the_child_rollback_is_recorded(tmp_path, monkeypatch):
++    _baseline(tmp_path, monkeypatch)
++
++    def interrupt():
++        raise KeyboardInterrupt
++    _enospc_copy(monkeypatch, "_b94_pre_child", "best_model.pth", [], act=interrupt)
++    with pytest.raises(KeyboardInterrupt):
++        _compare(monkeypatch, {"neural_net": 1}, "off")
++    assert not (RIN / SIDECAR).exists()
++    s = _summary()
++    _assert_failed_child_record(s, "neural_net", 1)
++    assert s["restore_error"]["error"].startswith("KeyboardInterrupt")
++
++
++def test_q6_killed_in_the_winner_copy_keeps_every_outcome(tmp_path, monkeypatch):
++    """Switch off, every child succeeded, SIGKILL while the winner's files go back: the last child's score is kept."""
++    _baseline(tmp_path, monkeypatch)
++    pid = os.fork()
++    if pid == 0:
++        try:
++            _enospc_copy(monkeypatch, "neural_net", "best_model.pth", [],
++                         act=lambda: os.kill(os.getpid(), signal.SIGKILL))
++            _compare(monkeypatch, {}, "off")
++        finally:
++            os._exit(99)
++    assert os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]) == -signal.SIGKILL
++    s = _summary()
++    assert {m: r.get("score_best_effort") for m, r in s["models"].items()} == {m: 0.1 for m in OWN_FILE}
++    assert s["winner_best_effort"]["model_type"] == "neural_net" and "incomplete" in s
++
++
++def test_q6_last_write_error_is_raised_and_keeps_the_earlier_record(tmp_path, monkeypatch):
++    """As before this fix, Step 5 does not report success without its final summary."""
++    _baseline(tmp_path, monkeypatch)
++    real = json.dump
++
++    def dump(obj, f, **kw):
++        if "incomplete" not in obj:
++            raise OSError(errno.ENOSPC, "No space left on device")
++        return real(obj, f, **kw)
++    monkeypatch.setattr(json, "dump", dump)
++    with pytest.raises(OSError, match="No space left"):
++        _compare(monkeypatch, ALL_RC, "on")
++    _assert_all_outcomes(_summary())
++    assert not list(Path("diagnostics_outputs").glob("*.tmp"))
++
++
++# --- the winner copy (s214a; found by Alpha, not asked by Beta) ---------------------------------------------
++# Before the copy the canonical sidecar is the last child's (catboost here, unless it failed). The winner's model files go
++# back first and its sidecar last, so no stop in between leaves a valid sidecar beside a half-written or wrong model.
++
++WINNER = pytest.mark.parametrize("winner", list(OWN_FILE))
++
++
++def _winner_compare(monkeypatch, winner, step2_apply="off", rcs=None):
++    """Every child leaves its own pair; the winner's score is the highest."""
++    def fake_run(cmd, **kw):
++        m = cmd[cmd.index("--model-type") + 1]
++        body = f"new:{m}".encode()
++        (RIN / OWN_FILE[m]).write_bytes(body)
++        (RIN / SIDECAR).write_bytes(_sidecar(m, body, 0.9 if m == winner else 0.1))
++        return subprocess.CompletedProcess(cmd, (rcs or {}).get(m, 0))
++    monkeypatch.setattr(subprocess, "run", fake_run)
++    return MPO._s88_run_compare_models({"survivors": "s.json", "lottery_data": "l.json", "trials": 1,
++                                        "step2_apply": step2_apply, "step2_config": "c.json"})
++
++
++def _assert_stopped_winner_copy(winner, hits):
++    """No sidecar at any time during or after the write; the record names the good copies, which are whole."""
++    body = f"new:{winner}".encode()
++    assert hits == [False]
++    assert not (RIN / SIDECAR).exists()
++    assert (RIN / OWN_FILE[winner]).read_bytes() == body[:len(body) // 2]
++    s = _summary()
++    assert s["winner_best_effort"] == {"model_type": winner, "score": 0.9}
++    assert {m: r["returncode"] for m, r in s["models"].items()} == {m: 0 for m in OWN_FILE}
++    _assert_stopped(s, f"putting the winner's ({winner}) files back")
++    good = Path(s["restore_error"]["source_dir"])
++    assert (good / OWN_FILE[winner]).read_bytes() == body
++    assert (good / SIDECAR).read_bytes() == _sidecar(winner, body, 0.9)
++    return s
++
++
++@SWITCH
++@WINNER
++def test_winner_copy_enospc_leaves_no_sidecar(tmp_path, monkeypatch, winner, step2_apply):
++    _baseline(tmp_path, monkeypatch)
++    hits = []
++    _enospc_copy(monkeypatch, winner, OWN_FILE[winner], hits)
++    with pytest.raises(OSError, match="No space left"):
++        _winner_compare(monkeypatch, winner, step2_apply)
++    s = _assert_stopped_winner_copy(winner, hits)
++    assert "No space left" in s["restore_error"]["error"]
++
++
++@WINNER
++def test_winner_copy_interrupted_leaves_no_sidecar(tmp_path, monkeypatch, winner):
++    _baseline(tmp_path, monkeypatch)
++    hits = []
++
++    def interrupt():
++        raise KeyboardInterrupt
++    _enospc_copy(monkeypatch, winner, OWN_FILE[winner], hits, act=interrupt)
++    with pytest.raises(KeyboardInterrupt):
++        _winner_compare(monkeypatch, winner)
++    s = _assert_stopped_winner_copy(winner, hits)
++    assert s["restore_error"]["error"].startswith("KeyboardInterrupt")
++
++
++@WINNER
++def test_winner_copy_killed_leaves_no_sidecar(tmp_path, monkeypatch, winner):
++    """A real SIGKILL in the middle of the write: no except block runs."""
++    _baseline(tmp_path, monkeypatch)
++    pid = os.fork()
++    if pid == 0:
++        try:
++            _enospc_copy(monkeypatch, winner, OWN_FILE[winner], [], act=lambda: os.kill(os.getpid(), signal.SIGKILL))
++            _winner_compare(monkeypatch, winner)
++        finally:
++            os._exit(99)
++    assert os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]) == -signal.SIGKILL
++    body = f"new:{winner}".encode()
++    assert (RIN / OWN_FILE[winner]).read_bytes() == body[:len(body) // 2]
++    assert not (RIN / SIDECAR).exists()
++    s = _summary()
++    assert s["winner_best_effort"]["model_type"] == winner and "incomplete" in s
++
++
++def test_winner_copy_enospc_on_the_sidecar_leaves_whole_model_and_no_valid_sidecar(tmp_path, monkeypatch):
++    """The last write is the one that fails: the model files are whole, the cut-off sidecar cannot be parsed."""
++    _baseline(tmp_path, monkeypatch)
++    hits = []
++    _enospc_copy(monkeypatch, "lightgbm", SIDECAR, hits)
++    with pytest.raises(OSError, match="No space left"):
++        _winner_compare(monkeypatch, "lightgbm")
++    assert hits == [True]
++    assert (RIN / "best_model.txt").read_bytes() == b"new:lightgbm"
++    with pytest.raises(ValueError):
++        json.loads((RIN / SIDECAR).read_text())
++    _assert_stopped(_summary(), "putting the winner's (lightgbm) files back")
++
++
++def test_winner_copy_completes_when_last_childs_archived_sidecar_differs(tmp_path, monkeypatch):
++    """Unchanged: the winner's sidecar replaces whatever the last child left; a mismatch there does not stop the run."""
++    _baseline(tmp_path, monkeypatch)
++    real = shutil.copy2
++
++    def copy2(src, dst, **kw):
++        out = real(src, dst, **kw)
++        if Path(dst).parent.name == "catboost" and Path(dst).name == SIDECAR:
++            Path(dst).write_bytes(b"{damaged copy")
++        return out
++    monkeypatch.setattr(shutil, "copy2", copy2)
++    assert _winner_compare(monkeypatch, "lightgbm") == 0
++    _assert_pair()
++    assert json.loads((RIN / SIDECAR).read_text())["model_type"] == "lightgbm"
++
++
++def test_winner_copy_error_while_clearing_the_sidecar_is_recorded(tmp_path, monkeypatch):
++    """If the clear itself fails, no model file has been touched: the last child's pair is still whole."""
++    _baseline(tmp_path, monkeypatch)
++    real = os.remove
++
++    def remove(p, *a, **kw):  # the clears before each child work; only the one after the last child fails
++        if Path(p) == RIN / SIDECAR and b'"catboost"' in Path(p).read_bytes():
++            raise PermissionError("injected")
++        return real(p, *a, **kw)
++    monkeypatch.setattr(os, "remove", remove)
++    with pytest.raises(PermissionError):
++        _winner_compare(monkeypatch, "lightgbm")
++    _assert_pair()
++    assert json.loads((RIN / SIDECAR).read_text())["model_type"] == "catboost"
++    _assert_stopped(_summary(), "putting the winner's (lightgbm) files back")
++
++
++@pytest.mark.parametrize("rcs", [{}, {"catboost": 1}], ids=["all_ok", "last_child_failed"])
++@pytest.mark.parametrize("winner", ["neural_net", "lightgbm", "xgboost"])
++def test_winner_copy_that_completes_leaves_the_winners_pair(tmp_path, monkeypatch, winner, rcs):
++    _baseline(tmp_path, monkeypatch)
++    assert _winner_compare(monkeypatch, winner, rcs=rcs) == 0
++    _assert_pair()
++    assert (RIN / SIDECAR).read_bytes() == _sidecar(winner, f"new:{winner}".encode(), 0.9)
++    s = _summary()
++    assert s["winner_best_effort"] == {"model_type": winner, "score": 0.9}
++    assert "restore_error" not in s and "incomplete" not in s
++
++
++# --- A2 ---------------------------------------------------------------------------------------------------
++
++GOOD = {"r2": 0.25, "train_mse": 1e-6, "val_mse": 1e-6, "normalize_features": True, "use_leaky_relu": True,
++        "checkpoint_validated": True, "scaler_shape": [89]}
++
++
++def _line(drop=(), **over):
++    return json.dumps({**{k: v for k, v in GOOD.items() if k not in drop}, **over})
++
++
++REFUSED = {"r2_missing": _line(drop=["r2"]), "r2_null": _line(r2=None), "r2_nan": _line(r2=float("nan")),
++           "no_metrics_line": "", "category_b_missing": _line(drop=["normalize_features"]),
++           "scaler_missing": _line(drop=["scaler_shape"])}
++
++
++def _single_fit(d, monkeypatch, line, rc=0):
++    """The single-shot neural_net path (compare mode off) down to the worker, which is a stub."""
++    def fake_run(cmd, **kw):
++        Path(cmd[cmd.index("--model-output-dir") + 1], "neural_net_trial-1.pth").write_bytes(b"refused-or-new")
++        return subprocess.CompletedProcess(cmd, rc, stdout=line + "\n", stderr="")
++    monkeypatch.setattr(subprocess, "run", fake_run)
++    o = MPO.AntiOverfitMetaOptimizer.__new__(MPO.AntiOverfitMetaOptimizer)
++    o.output_dir, o.logger, o.model_type = str(d), logging.getLogger("b94_pair"), "neural_net"
++    o.X_train_val, o.y_train_val = np.zeros((10, 2)), np.zeros(10)
++    (d / "split.npz").write_bytes(b"")
++    o._export_split_npz = lambda *a, **k: str(d / "split.npz")
++    saved = []
++    o.save_best_model = lambda: saved.append(o.best_checkpoint_path)
++    return o, saved
++
++
++@pytest.fixture
++def previous(tmp_path):
++    (tmp_path / "best_model.pth").write_bytes(b"previous-good")
++    (tmp_path / SIDECAR).write_bytes(_sidecar("neural_net", b"previous-good"))
++    return _state(tmp_path)
++
++
++@pytest.mark.parametrize("case", list(REFUSED))
++def test_a2_refused_fit_leaves_previous_model_and_sidecar(tmp_path, monkeypatch, previous, case):
++    o, saved = _single_fit(tmp_path, monkeypatch, REFUSED[case])
++    with pytest.raises(RuntimeError):
++        o._run_single_model()
++    assert _state(tmp_path) == previous
++    assert saved == []  # no sidecar write is reached
++    assert not (tmp_path / "neural_net_trial-1.pth").exists()  # the refused fit's file is not left
++
++
++def test_a2_control_rc1_leaves_previous(tmp_path, monkeypatch, previous):
++    o, saved = _single_fit(tmp_path, monkeypatch, "", rc=1)
++    with pytest.raises(RuntimeError):
++        o._run_single_model()
++    assert _state(tmp_path) == previous and saved == []
++
++
++def test_a2_control_accepted_fit_replaces_previous(tmp_path, monkeypatch, previous):
++    o, saved = _single_fit(tmp_path, monkeypatch, _line())
++    o._run_single_model()
++    assert (tmp_path / "best_model.pth").read_bytes() == b"refused-or-new"
++    assert saved == [str(tmp_path / "best_model.pth")]
++    assert not (tmp_path / "neural_net_trial-1.pth").exists()
+diff --git a/tests/test_ch14_diag_land_defaults.py b/tests/test_ch14_diag_land_defaults.py
+index 89c6409..13b03c6 100644
+--- a/tests/test_ch14_diag_land_defaults.py
++++ b/tests/test_ch14_diag_land_defaults.py
+@@ -864,10 +864,10 @@ def r19_base_expectation(digest_base):
+     exp = json.loads(json.dumps(digest_base))
+     failed = sorted(m for m, v in exp.items() if isinstance(v, dict) and v.get("returncode") not in (0, None))
+     for m in failed:
+-        if isinstance(exp[m].get("archived"), dict) and "best_model.meta.json" in exp[m]["archived"]:
+-            exp[m]["archived"]["best_model.meta.json"] = False
++        if isinstance(exp[m].get("archived"), dict):   # [B94 Q2] nor any model file (they were other families')
++            exp[m]["archived"] = {fn: False for fn in exp[m]["archived"]}
+     gone = lambda k: k.startswith("models/reinforcement/compare_models/") and \
+-        any(k.endswith(f"/{m}/best_model.meta.json") for m in failed)   # noqa: E731
++        any(f"/{m}/best_model." in k for m in failed)   # noqa: E731
+     return exp, gone, failed
+ 
+ 
+diff --git a/tests/test_flag_model_binding.py b/tests/test_flag_model_binding.py
+index 6cd249c..a2e6d12 100644
+--- a/tests/test_flag_model_binding.py
++++ b/tests/test_flag_model_binding.py
+@@ -47,7 +47,8 @@ Gates (one test each; mutants below must turn the named gate red):
+                                the flag dir's sidecar points at other bytes, and reaches the LL-8 command with it
+   W3.absent_thc                no id: health results and flag lines == 14815a7 (legacy, fixed, promoted, pointer-stale)
+   W3.absent_step5              no id: compare child argv, summary, archive and restore == 14815a7; save_model sidecar and
+-                               checkpoint bytes == 14815a7; NN worker report keys == 14815a7, no staging dir
++                               checkpoint bytes == 14815a7; NN worker report keys == 14815a7, no staging dir. The one
++                               added summary field, sidecar_sha256, must equal each archived sidecar (B94 U1)
+   W3.installed_watcher         POST-LANDING: the INSTALLED watcher and manifest: one id per dispatch on argv and in the
+                                health call, a retry gets a new id, a caller id is overwritten, a freshness skip makes no
+                                id, a stale result of this run does not reset the registry; with the 14815a7 manifest the
+@@ -970,7 +971,13 @@ def g_absent_step5(m, d):
+     for s in (sa, sb):
+         s.pop("run_id")
+         s.pop("timestamp_utc")
+-    compare_ok = (a["rc"] == b["rc"] == "0" and a["argv"] == b["argv"] and sa == sb
++    # [B94 U1] sidecar_sha256 is the one summary field added since BASE_REV: each family's must be the sha256 of its
++    # own archived sidecar (missing, null or wrong is red); it is then removed and the rest must equal the base
++    arch = a["root"] / "models" / "reinforcement" / "compare_models" / a["summary"]["run_id"]
++    sa["models"] = {f: dict(v) for f, v in sa["models"].items()}
++    sha_bad = [f for f, v in sa["models"].items()
++               if v.pop("sidecar_sha256", "missing") != sha(arch / f / "best_model.meta.json")]
++    compare_ok = (a["rc"] == b["rc"] == "0" and a["argv"] == b["argv"] and sa == sb and not sha_bad
+                   and tree(a["root"]) == tree(b["root"]))
+     # save_model: sidecar and checkpoint bytes, no binding
+     mpo_new, lg = _mpo(m, "abs")
+@@ -996,7 +1003,7 @@ def g_absent_step5(m, d):
+         keys.append((p.returncode, sorted(rep), [x.name for x in (root / "diagnostics_outputs").iterdir()
+                                                  if x.is_dir()] if (root / "diagnostics_outputs").exists() else None))
+     tst_ok = keys[0] == keys[1] and keys[0][0] == 0
+-    return compare_ok and save_ok and tst_ok, f"compare {compare_ok}; save_model {save_ok}; NN worker {tst_ok} {keys[0][0]}"
++    return compare_ok and save_ok and tst_ok, f"compare {compare_ok} (sidecar_sha256 bad: {sha_bad}); save_model {save_ok}; NN worker {tst_ok} {keys[0][0]}"
+ 
+ 
+ # ── fix pass 2 gates (Beta X-W3-BINDING R2 Q2, Q3, Q5) ─────────────────────
+diff --git a/tests/test_r19_score_carryover.py b/tests/test_r19_score_carryover.py
+index bef0a61..e06ec7b 100644
+--- a/tests/test_r19_score_carryover.py
++++ b/tests/test_r19_score_carryover.py
+@@ -12,6 +12,7 @@ synthetic, except the L-16 replay, which uses the two values from s109i's contro
+ R19_MPO=<path> runs the tests against another copy of the Step 5 file (mutant checks).
+ R19_BASE_REV (default 1637ebe) is the git revision the byte-for-byte tests compare against.
+ """
++import hashlib
+ import importlib.util
+ import json
+ import os
+@@ -261,6 +262,9 @@ def test_compare_unchanged_when_each_child_writes_its_own(tmp_path, monkeypatch,
+     ta = _tree_bytes(tmp_path / "a" / "models", sa["run_id"])
+     _, sb = _compare(MPO, tmp_path / "b", monkeypatch, PLANS[plan], stale=st)
+     tb = _tree_bytes(tmp_path / "b" / "models", sb["run_id"])
++    for m, rec in sb["models"].items():   # [B94 U1] the one field added since BASE_REV: checked, then removed
++        arch = Path("models/reinforcement/compare_models", sb["run_id"], m, "best_model.meta.json")
++        assert rec.pop("sidecar_sha256") == hashlib.sha256(arch.read_bytes()).hexdigest()
+     (ba, _), (bb, _) = _strip(sa), _strip(sb)
+     assert ba == bb
+     assert ta == tb
+diff --git a/tests/test_step5_old_vmap_guard.py b/tests/test_step5_old_vmap_guard.py
+index c9fb465..0f142f1 100644
+--- a/tests/test_step5_old_vmap_guard.py
++++ b/tests/test_step5_old_vmap_guard.py
+@@ -35,7 +35,8 @@ Gates (each runs its code in a fresh subprocess, CUDA_VISIBLE_DEVICES="", no byt
+                           to their next sentinel with no reason; run() with the attribute off trains (NN and xgboost)
+   G.default_vs_base       33f21ea versus the code under test, WATCHER's default argv through main(): exit 0
+                           both, the same 4 child argvs, the same output files (fields that differ between
+-                          two 33f21ea runs are reported and excluded)
++                          two 33f21ea runs are reported and excluded); the one added summary field,
++                          sidecar_sha256, must equal each family's archived sidecar (B94 U1)
+   G.private_optuna        a direct _run_optuna_optimization call with the attribute set: RuntimeError(reason), no
+                           sentinel, no optuna_studies/ directory, no write (Beta R3 Q3, attack T1); neural_net and
+                           xgboost, _enable_vmap True and False (attack 2 T4, T5)
+@@ -79,6 +80,7 @@ No test here commits, pushes, launches the pipeline or WATCHER, or touches a GPU
+ """
+ 
+ import ast
++import hashlib
+ import json
+ import os
+ import re
+@@ -955,6 +957,25 @@ def _cmp_run(mpo_path, argv, tag):
+     return r["rc"], argvs, files, REASON_KEY in p.stderr
+ 
+ 
++def _take_sidecar_sha(files, root):
++    """[B94 U1] sidecar_sha256 is the one summary field added since BASE_REV. It is checked, then removed from
++    `files`: each compare summary under root must give, for each of the four families, the sha256 of that
++    family's own archived sidecar. A missing, null or wrong value is False. Anywhere else it is left in place."""
++    good = {}
++    for p in sorted(root.rglob("compare_models_summary*.json")):
++        s = json.loads(p.read_bytes())
++        arch = root / "models" / "reinforcement" / "compare_models" / s["run_id"]
++        for m in ("catboost", "lightgbm", "neural_net", "xgboost"):
++            side = arch / m / "best_model.meta.json"
++            want = hashlib.sha256(side.read_bytes()).hexdigest() if side.is_file() else "no archived sidecar"
++            good[f"{p.name}:{m}"] = s["models"].get(m, {}).get("sidecar_sha256") == want
++    for rel, kv in files.items():
++        if Path(rel).name.startswith("compare_models_summary"):
++            for k in [k for k in kv if re.fullmatch(r"/models/[^/]+/sidecar_sha256", k)]:
++                del kv[k]
++    return bool(good) and all(good.values()), sorted(k for k, v in good.items() if not v)
++
++
+ def g_default_vs_base(code):
+     base = newdir("base_copy") / MPO
+     base.write_bytes(subprocess.run(["git", "-C", str(REPO), "show", f"{BASE_REV}:{MPO}"], check=True,
+@@ -963,6 +984,7 @@ def g_default_vs_base(code):
+     rb1, ab1, fb1, _ = _cmp_run(base, argv, "cmp_base1")
+     rb2, ab2, fb2, _ = _cmp_run(base, argv, "cmp_base2")
+     rn, an, fn, reason_new = _cmp_run(code / MPO, argv, "cmp_new")
++    sha_ok, sha_bad = _take_sidecar_sha(fn, _CMP_ROOT["cmp_new"])   # [B94 U1]
+     run_dep = {}
+     for rel in set(fb1) | set(fb2):
+         a, b = fb1.get(rel, {}), fb2.get(rel, {})
+@@ -993,9 +1015,10 @@ def g_default_vs_base(code):
+            "child_argv_equal": an == ab1 == ab2, "file_set_equal": set(fn) == set(fb1),
+            "contents_equal_after_scrub": scrub(fn) == scrub(fb1), "run_dependent_fields_excluded": run_dep,
+            "n_files": len(fn), "any_child_has_persistent_workers": any("--persistent-workers" in a for a in an),
+-           "new_children_record_training_input_on": rti_on, "new_children_holdout_history": hold_on}
++           "new_children_record_training_input_on": rti_on, "new_children_holdout_history": hold_on,
++           "new_sidecar_sha256_ok": sha_ok, "new_sidecar_sha256_bad": sha_bad}
+     ok = (rb1 == rb2 == rn == 0 and not reason_new and len(an) == 4 and det["child_argv_equal"] and det["file_set_equal"]
+-          and rti_on and hold_on
++          and rti_on and hold_on and sha_ok
+           and det["contents_equal_after_scrub"] and not det["any_child_has_persistent_workers"])
+     return ok, det
+ 

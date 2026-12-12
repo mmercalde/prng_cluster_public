@@ -35,7 +35,8 @@ Gates (each runs its code in a fresh subprocess, CUDA_VISIBLE_DEVICES="", no byt
                           to their next sentinel with no reason; run() with the attribute off trains (NN and xgboost)
   G.default_vs_base       33f21ea versus the code under test, WATCHER's default argv through main(): exit 0
                           both, the same 4 child argvs, the same output files (fields that differ between
-                          two 33f21ea runs are reported and excluded)
+                          two 33f21ea runs are reported and excluded); the one added summary field,
+                          sidecar_sha256, must equal each family's archived sidecar (B94 U1)
   G.private_optuna        a direct _run_optuna_optimization call with the attribute set: RuntimeError(reason), no
                           sentinel, no optuna_studies/ directory, no write (Beta R3 Q3, attack T1); neural_net and
                           xgboost, _enable_vmap True and False (attack 2 T4, T5)
@@ -79,6 +80,7 @@ No test here commits, pushes, launches the pipeline or WATCHER, or touches a GPU
 """
 
 import ast
+import hashlib
 import json
 import os
 import re
@@ -523,7 +525,8 @@ os.makedirs("models/reinforcement", exist_ok=True)
 os.makedirs("diagnostics_outputs", exist_ok=True)
 open(f"models/reinforcement/best_model{ext}", "wb").write(ckb)
 json.dump({"model_type": fam, "checkpoint_path": f"models/reinforcement/best_model{ext}",
-           "training_metrics": {"r2": score}}, open("models/reinforcement/best_model.meta.json", "w"))
+           "training_metrics": {"r2": score}},   # [B94 R2 Q4] where the parent says; BASE_REV names no file
+          open(os.environ.get("S88_COMPARE_CHILD_SIDECAR") or "models/reinforcement/best_model.meta.json", "w"))
 rep = {"model_type": fam, "diagnosis": {"severity": "ok"}}
 rid = opt("--binding-run-id")
 if rid:
@@ -955,6 +958,25 @@ def _cmp_run(mpo_path, argv, tag):
     return r["rc"], argvs, files, REASON_KEY in p.stderr
 
 
+def _take_sidecar_sha(files, root):
+    """[B94 U1] sidecar_sha256 is the one summary field added since BASE_REV. It is checked, then removed from
+    `files`: each compare summary under root must give, for each of the four families, the sha256 of that
+    family's own archived sidecar. A missing, null or wrong value is False. Anywhere else it is left in place."""
+    good = {}
+    for p in sorted(root.rglob("compare_models_summary*.json")):
+        s = json.loads(p.read_bytes())
+        arch = root / "models" / "reinforcement" / "compare_models" / s["run_id"]
+        for m in ("catboost", "lightgbm", "neural_net", "xgboost"):
+            side = arch / m / "best_model.meta.json"
+            want = hashlib.sha256(side.read_bytes()).hexdigest() if side.is_file() else "no archived sidecar"
+            good[f"{p.name}:{m}"] = s["models"].get(m, {}).get("sidecar_sha256") == want
+    for rel, kv in files.items():
+        if Path(rel).name.startswith("compare_models_summary"):
+            for k in [k for k in kv if re.fullmatch(r"/models/[^/]+/sidecar_sha256", k)]:
+                del kv[k]
+    return bool(good) and all(good.values()), sorted(k for k, v in good.items() if not v)
+
+
 def g_default_vs_base(code):
     base = newdir("base_copy") / MPO
     base.write_bytes(subprocess.run(["git", "-C", str(REPO), "show", f"{BASE_REV}:{MPO}"], check=True,
@@ -963,6 +985,7 @@ def g_default_vs_base(code):
     rb1, ab1, fb1, _ = _cmp_run(base, argv, "cmp_base1")
     rb2, ab2, fb2, _ = _cmp_run(base, argv, "cmp_base2")
     rn, an, fn, reason_new = _cmp_run(code / MPO, argv, "cmp_new")
+    sha_ok, sha_bad = _take_sidecar_sha(fn, _CMP_ROOT["cmp_new"])   # [B94 U1]
     run_dep = {}
     for rel in set(fb1) | set(fb2):
         a, b = fb1.get(rel, {}), fb2.get(rel, {})
@@ -993,9 +1016,10 @@ def g_default_vs_base(code):
            "child_argv_equal": an == ab1 == ab2, "file_set_equal": set(fn) == set(fb1),
            "contents_equal_after_scrub": scrub(fn) == scrub(fb1), "run_dependent_fields_excluded": run_dep,
            "n_files": len(fn), "any_child_has_persistent_workers": any("--persistent-workers" in a for a in an),
-           "new_children_record_training_input_on": rti_on, "new_children_holdout_history": hold_on}
+           "new_children_record_training_input_on": rti_on, "new_children_holdout_history": hold_on,
+           "new_sidecar_sha256_ok": sha_ok, "new_sidecar_sha256_bad": sha_bad}
     ok = (rb1 == rb2 == rn == 0 and not reason_new and len(an) == 4 and det["child_argv_equal"] and det["file_set_equal"]
-          and rti_on and hold_on
+          and rti_on and hold_on and sha_ok
           and det["contents_equal_after_scrub"] and not det["any_child_has_persistent_workers"])
     return ok, det
 

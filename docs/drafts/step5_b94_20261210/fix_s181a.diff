@@ -1,0 +1,80 @@
+diff --git a/tmp/s181a_prefix.py b/meta_prediction_optimizer_anti_overfit.py
+index 3205023..bbe6101 100644
+--- a/tmp/s181a_prefix.py
++++ b/meta_prediction_optimizer_anti_overfit.py
+@@ -457,9 +457,20 @@ def _s88_run_compare_models(args_dict):
+         if _i4c_failed:
+             print(f"ERROR: [item 4] --step2-apply on: compare-models child refused or failed "
+                   f"{_i4c_failed}; no winner restored", file=sys.stderr, flush=True)
+-            # [B94 Q5 F3] the summary (each failure_cause) is still written; the sidecar goes back as with no winner
+-            if not _s88_copy_if_exists(os.path.join(baseline_backup, "best_model.meta.json"), _r19_canon):
+-                _r19_clear_canonical_sidecar(_r19_canon, _r19_kept)
++            # [B94 Q5 F3] the summary (each failure_cause) is still written; the files go back to the baseline
++            # [B94 A1] model files and sidecar together: the canonical sidecar goes first and comes back last, so a
++            # restore that stops half way leaves no sidecar rather than one that names another fit's model file
++            _r19_clear_canonical_sidecar(_r19_canon, _r19_kept)
++            _b94_restored = {}  # [B94 A1 / rule 9] sha256 of each file put back; None = not there before this run
++            for fn in _b94_model_files + ["best_model.meta.json"]:
++                _c = os.path.join("models", "reinforcement", fn)
++                if _s88_copy_if_exists(os.path.join(baseline_backup, fn), _c):
++                    _b94_restored[fn] = _r19_sha256(_c)
++                else:
++                    if os.path.exists(_c):  # a successful child's: archived in its family dir
++                        os.remove(_c)
++                    _b94_restored[fn] = None
++            summary["restored_baseline_sha256"] = _b94_restored  # [B94 A1 / rule 9]
+             summary["winner_best_effort"] = {"model_type": None, "score": None}  # [B94 F3]
+             summary["step2_apply_failed_children"] = _i4c_failed  # [B94 F3]
+             with open(os.path.join(diag_root, f"compare_models_summary_{run_id}.json"), "w") as f:
+@@ -3210,15 +3221,12 @@ class AntiOverfitMetaOptimizer:
+             # Load enriched checkpoint — subprocess saves as neural_net_trial-1.pth
+             trial_path = os.path.join(self.output_dir, "neural_net_trial-1.pth")
+             checkpoint_path = os.path.join(self.output_dir, "best_model.pth")
+-            _b94_renamed = False  # [B94 Q3 F6] this call put its own checkpoint at checkpoint_path
+-            if os.path.exists(trial_path):
+-                if os.path.exists(checkpoint_path):
+-                    os.remove(checkpoint_path)  # [S96A] Safe rename: prevent silent clobber
+-                os.rename(trial_path, checkpoint_path)
+-                _b94_renamed = True  # [B94 Q3 F6]
+-                self.logger.info(f"[CAT-B 2.1] Renamed {trial_path} → {checkpoint_path}")
+-            if not os.path.exists(checkpoint_path):
++            if not os.path.exists(trial_path) and not os.path.exists(checkpoint_path):
+                 raise RuntimeError(f"Expected checkpoint not found: {checkpoint_path}")
++
++            def _b94_drop_refused():  # [B94 Q3 F6 / A2] the refused fit's own checkpoint; best_model.pth is not touched
++                if os.path.exists(trial_path):
++                    os.remove(trial_path)
+             # [S96A] Validate enriched checkpoint via subprocess JSON output
+             # NO torch.load in parent — preserves CUDA-clean invariant (S72/S73)
+             # train_single_trial.py already emits normalize_features, use_leaky_relu,
+@@ -3266,22 +3274,28 @@ class AntiOverfitMetaOptimizer:
+             if _b94_bad_r2 is not None:  # [B94 Q3] refused as a failed fit, as the rc != 0 case above
+                 self.logger.error(f"[CAT-B 2.1] [B94 Q3] worker metrics line has no finite numeric r2 "
+                                   f"(r2={_b94_bad_r2}): fit refused")
+-                if _b94_renamed and os.path.exists(checkpoint_path):  # [B94 Q3 F6] the refused fit's checkpoint
+-                    os.remove(checkpoint_path)
++                _b94_drop_refused()  # [B94 Q3 F6]
+                 raise RuntimeError(f"train_single_trial.py metrics line has no finite numeric r2 (r2={_b94_bad_r2})")
+ 
+             # Assert enriched keys from subprocess output (replaces torch.load validation)
+             if normalize_flag is None or leaky_flag is None:
++                _b94_drop_refused()  # [B94 A2]
+                 raise RuntimeError(
+                     "Subprocess output missing required Category B keys: "
+                     f"normalize_features={normalize_flag}, use_leaky_relu={leaky_flag}"
+                 )
+             if normalize_flag and scaler_shape is None:
++                _b94_drop_refused()  # [B94 A2]
+                 raise RuntimeError(
+                     "normalize_features=True but scaler_shape missing from subprocess output"
+                 )
+             if scaler_shape:
+                 self.logger.info(f"[CAT-B 2.1] Scaler validated: {scaler_shape[0]} features")
++
++            # [B94 A2] only an accepted fit replaces the previous best_model.pth (its sidecar is rewritten after this)
++            if os.path.exists(trial_path):
++                os.replace(trial_path, checkpoint_path)
++                self.logger.info(f"[CAT-B 2.1] Renamed {trial_path} → {checkpoint_path}")
+             
+             # [R1-9 / L-16] The metrics are the worker's own, from its stdout above. No sidecar is read:
+             # train_single_trial.py writes none, so a best_model.meta.json in output_dir could only be an

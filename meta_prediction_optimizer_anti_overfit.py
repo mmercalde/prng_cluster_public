@@ -53,6 +53,7 @@ import warnings
 import queue   # [S95] Dual-GPU parallel NN Optuna
 import uuid    # [S95] Collision-proof NPZ naming
 import argparse
+import contextlib
 
 
 # --- S111_AUTOCORR_DIAGNOSTICS ---
@@ -84,23 +85,38 @@ def _s88_safe_mkdir(p):
     import os
     os.makedirs(p, exist_ok=True)
 
+def _b94_there(path):
+    """[B94 R2 Q6] True if path is there, False only if it is missing. A look-up that fails is an error: os.path.exists
+    answers "no" to it, and the runner would then drop or delete a file that is there."""
+    try:
+        os.stat(path)
+        return True
+    except FileNotFoundError:
+        return False
+
 def _s88_copy_if_exists(src, dst):
-    import os, shutil
-    if os.path.exists(src):
+    import shutil
+    if _b94_there(src):
         shutil.copy2(src, dst)
         return True
     return False
 
-def _s88_extract_score(meta_path):
+def _b94_remove(path):
+    """Remove path; True if it was there."""
+    try:
+        os.remove(path)
+        return True
+    except FileNotFoundError:
+        return False
+
+def _s88_extract_score(raw):
     """
-    Best-effort: pull a numeric score/r2 from best_model.meta.json.
+    Best-effort: pull a numeric score/r2 from the bytes of a best_model.meta.json.
     We don't assume schema; we try common keys.
     """
-    import json, os
-    if not os.path.exists(meta_path):
-        return None
+    import json
     try:
-        data = json.load(open(meta_path, "r"))
+        data = json.loads(raw)
     except Exception:
         return None
 
@@ -148,12 +164,89 @@ def _r19_clear_canonical_sidecar(canon, kept_copy):
     sidecar found there afterwards can only be the one that child wrote. The file is removed only when
     its bytes are already archived in this run (kept_copy, checked by sha256); otherwise this refuses."""
     import os
-    if not os.path.exists(canon):
+    try:
+        have = _r19_sha256(canon)
+    except FileNotFoundError:
+        _b94_remove(canon)  # nothing there, or a link to nothing
         return
-    if not (kept_copy and os.path.exists(kept_copy) and _r19_sha256(kept_copy) == _r19_sha256(canon)):
+    if not (kept_copy and _b94_there(kept_copy) and _r19_sha256(kept_copy) == have):
         raise RuntimeError(f"[R1-9] {canon} is not archived in this compare run ({kept_copy}); "
                            f"refusing to remove it")
     os.remove(canon)
+
+def _b94_read_child_sidecar(path, written, rc):
+    """[B94 U1 / rule 9, R2 open item 4] One read of a compare child's sidecar: (bytes, sha256, reason), so the score and
+    the recorded sha256 are those of the same bytes. reason says why there are none. A failed read of a successful
+    child's sidecar stops the run: going on without its score could make another family the winner."""
+    if not written:
+        what = "sidecar is a broken symlink" if os.path.islink(path) else "no sidecar file written"
+        return None, None, f"child exit {rc}: {what}"
+    try:
+        with open(path, "rb") as f:
+            raw = f.read()
+    except OSError as err:
+        if rc == 0:
+            raise
+        return None, None, f"cannot read sidecar: {err}"
+    return raw, hashlib.sha256(raw).hexdigest(), None
+
+def _b94_write_summary(path, summary, incomplete=None):
+    """[B94 R1 Q6] Write the compare summary through a .tmp file, so a write that fails leaves the record already on
+    disk as it was. incomplete = how far the run had come: kept in the file until the last write replaces it, and a
+    failure to write it is printed, not raised (the child outcomes are extra evidence, the run goes on)."""
+    import os
+    rec = summary if incomplete is None else {**summary, "incomplete": incomplete}
+    tmp = path + ".tmp"
+    try:
+        with open(tmp, "w") as f:
+            json.dump(rec, f, indent=2, sort_keys=True)
+        os.replace(tmp, path)
+    except OSError as err:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        if incomplete is None:
+            raise
+        print(f"[S88][COMPARE][WARN] summary not written ({incomplete}): {err}", file=sys.stderr, flush=True)
+
+def _b94_sidecar_path(output_path):
+    """[B94 R2 Q4] Where this process writes its sidecar: a compare child writes it into its family folder (the parent
+    names the file), so models/reinforcement holds a sidecar only after the parent has put one there."""
+    held = os.environ.get("S88_COMPARE_CHILD_SIDECAR") if os.environ.get("S88_COMPARE_MODELS_CHILD") else None
+    return Path(held) if held else Path(output_path) / "best_model.meta.json"
+
+def _b94_publish_sidecar(src, canon, want_sha):
+    """[B94 R2 Q4/Q6] The only way a sidecar gets to the canonical path in compare mode, always as the last file: read
+    the archived one (a failed look-up or read raises), check its sha256 against the one this run recorded, write a .tmp
+    and replace, so it is there whole or not at all. The file times stay those of the archived copy."""
+    with open(src, "rb") as f:
+        body = f.read()
+    if hashlib.sha256(body).hexdigest() != want_sha:
+        raise RuntimeError(f"[B94] {src} is not the sidecar this run recorded (sha256 {want_sha}); not published")
+    tmp = canon + ".tmp"
+    try:
+        with open(tmp, "wb") as f:
+            f.write(body)
+        shutil.copystat(src, tmp)
+        os.replace(tmp, canon)
+    except BaseException:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        raise
+
+@contextlib.contextmanager
+def _b94_restoring(path, summary, stage, source_dir):
+    """[B94 R1 Q6] Around every step that moves files into or out of models/reinforcement: if it stops, the summary
+    records where, why and which folder holds the good copies; the error itself goes on as before."""
+    try:
+        yield
+    except BaseException as err:  # an interruption too
+        summary["restore_error"] = {"stage": stage, "error": f"{type(err).__name__}: {err}", "source_dir": source_dir}
+        _b94_write_summary(path, summary, incomplete=f"stopped in: {stage}")
+        raise
 
 def _s88_run_compare_models(args_dict):
     """
@@ -248,11 +341,16 @@ def _s88_run_compare_models(args_dict):
     # Preserve baseline outputs if present (best-effort)
     baseline_backup = os.path.join(models_root, "baseline_backup")
     _s88_safe_mkdir(baseline_backup)
-    for fn in ["best_model.cbm", "best_model.meta.json", "best_model.pt", "best_model.pth"]:
-        _s88_copy_if_exists(os.path.join("models","reinforcement",fn), os.path.join(baseline_backup, fn))
+    _b94_base = {}  # [B94 R2 Q6] which files were there: looked up once, not again at the put-back
+    for fn in ["best_model.cbm", "best_model.meta.json", "best_model.pt", "best_model.pth",
+               "best_model.txt", "best_model.json"]:  # [B94 Q2] .txt/.json too (lightgbm, xgboost)
+        _b94_base[fn] = _s88_copy_if_exists(os.path.join("models","reinforcement",fn), os.path.join(baseline_backup, fn))
+    _b94_model_files = ["best_model.cbm", "best_model.pt", "best_model.pth", "best_model.txt", "best_model.json"]  # [B94 Q2]
+    _b94_pre = os.path.join(models_root, "_b94_pre_child")  # [B94 Q2] canonical model files as each child found them
     # [R1-9] the canonical sidecar and where its current bytes are archived (checked before each child)
     _r19_canon = os.path.join("models", "reinforcement", "best_model.meta.json")
     _r19_kept = os.path.join(baseline_backup, "best_model.meta.json")
+    _b94_base_sha = _r19_sha256(_r19_kept) if _b94_base["best_model.meta.json"] else None  # [rule 9] checked on put-back
 
     summary = {
         "schema_version": "1.0.0",
@@ -263,6 +361,7 @@ def _s88_run_compare_models(args_dict):
         "timestamp_utc": run_id.replace("S88_", ""),
         "note": "S88 hotfix: --compare-models now runs Optuna trials per model by invoking single-model path per model.",
     }
+    out_path = os.path.join(diag_root, f"compare_models_summary_{run_id}.json")
 
     # Build common argv for subprocess calls
     # We re-invoke THIS script file with --model-type set, and --compare-models removed.
@@ -330,6 +429,9 @@ def _s88_run_compare_models(args_dict):
         # (we're in single-model mode)
         env = os.environ.copy()
         env["S88_COMPARE_MODELS_CHILD"] = "1"
+        # [B94 R2 Q4] the child writes its sidecar into its family folder; only this process writes the canonical one
+        _b94_side = os.path.join(model_out_dir, "best_model.meta.json")
+        env["S88_COMPARE_CHILD_SIDECAR"] = os.path.abspath(_b94_side)
         if m == "lightgbm":
             env["S88_FORCE_LGBM_CPU"] = "1"
 
@@ -356,9 +458,21 @@ def _s88_run_compare_models(args_dict):
 
         print(f"[S88][COMPARE] Running {m} with {trials} trials via single-model Optuna path...")
         # [R1-9] an earlier pass's or family's sidecar must not be scored as this family's
-        _r19_clear_canonical_sidecar(_r19_canon, _r19_kept)
+        with _b94_restoring(out_path, summary, f"saving the model files before the {m} child", baseline_backup):
+            _r19_clear_canonical_sidecar(_r19_canon, _r19_kept)
+            if _b94_there(_b94_side):  # a run folder used before (same second): that sidecar is not this child's
+                raise RuntimeError(f"[B94] {_b94_side} is there before the {m} child has run; refusing to score it")
+            shutil.rmtree(_b94_pre, ignore_errors=True)  # [B94 Q2 F1/F2] snapshot so a failed child can be undone
+            _s88_safe_mkdir(_b94_pre)  # [B94 Q2]
+            _b94_had = {fn: _s88_copy_if_exists(os.path.join("models", "reinforcement", fn), os.path.join(_b94_pre, fn))
+                        for fn in _b94_model_files}  # [B94 Q2]
         proc = subprocess.run(cmd, env=env, stdout=sys.stdout, stderr=sys.stderr)
         rc = proc.returncode
+        # [B94 R1 Q6] the outcome goes to disk before any file is archived or put back; the full record replaces it below
+        summary["models"][m] = {"returncode": rc}
+        if rc != 0:
+            summary["models"][m]["failure_cause"] = f"rc {rc}, no output captured"
+        _b94_write_summary(out_path, summary, incomplete=f"after the {m} child exited")
         if _w3_rid:  # [W3] a child's pair is publishable ONLY when the child exited 0 (Beta X-W3 R1 Q2)
             try:
                 import training_diagnostics as _w3_td
@@ -374,27 +488,71 @@ def _s88_run_compare_models(args_dict):
         # Archive artifacts best-effort
         # (we don't assume exact artifact set; we grab common ones)
         produced = {}
-        for fn in ["best_model.cbm", "best_model.meta.json", "best_model.pt", "best_model.pth", "best_model.txt", "best_model.json"]:
-            src = os.path.join("models","reinforcement",fn)
-            dst = os.path.join(model_out_dir, fn)
-            produced[fn] = _s88_copy_if_exists(src, dst)
-        _r19_kept = os.path.join(model_out_dir, "best_model.meta.json")
+        _b94_not_copied = []  # [B94 Q2] model files a failed child left that were not archived
+        _b94_cleared = {}  # [B94 Q2 F1/F2] a failed child's model files are cleared from models/reinforcement
+        with _b94_restoring(out_path, summary, f"archiving the {m} child's files", model_out_dir):
+            # [B94 R2 Q4] the canonical sidecar was cleared and the child was told to write elsewhere. One that is there
+            # now was not published by this run: it is moved into the family folder and the run stops
+            _b94_stray = os.path.join(model_out_dir, "unexpected_canonical_sidecar.json")
+            try:
+                os.replace(_r19_canon, _b94_stray)
+            except FileNotFoundError:
+                pass
+            else:
+                raise RuntimeError(f"[B94] {_r19_canon} was written while the {m} child ran; moved to {_b94_stray}")
+            for fn in ["best_model.cbm", "best_model.meta.json", "best_model.pt", "best_model.pth", "best_model.txt", "best_model.json"]:
+                src = os.path.join("models","reinforcement",fn)
+                dst = os.path.join(model_out_dir, fn)
+                if fn == "best_model.meta.json":  # [B94 R2 Q4] the child wrote it here itself
+                    produced[fn] = _b94_there(dst)
+                elif rc != 0:  # [B94 Q2] failed child: no model file archived
+                    produced[fn] = False  # [B94 Q2]
+                    if _b94_there(src):  # [B94 Q2]
+                        _b94_not_copied.append(fn)  # [B94 Q2]
+                else:
+                    produced[fn] = _s88_copy_if_exists(src, dst)
+            _r19_kept = _b94_side
+            _b94_raw, _b94_sc_sha, _b94_sc_reason = _b94_read_child_sidecar(_b94_side, produced["best_model.meta.json"], rc)
 
-        # [R1-9] scored only from the sidecar this child wrote (the canonical one was cleared before it
-        # ran), and only when the child exited 0. A failed child gets no score and cannot win.
-        if rc == 0:
-            score = _s88_extract_score(os.path.join(model_out_dir, "best_model.meta.json"))
-        else:
-            score = None
+        # [R1-9] scored only from the sidecar this child wrote, and only when the child exited 0. A failed child gets no
+        # score and cannot win.
+        score = _s88_extract_score(_b94_raw) if rc == 0 and _b94_raw is not None else None
+        _b94_nonfinite = None  # [B94 F5] a NaN or infinite score cannot be compared: not scored, cannot win
+        if isinstance(score, float) and not (score == score and abs(score) != float("inf")):
+            _b94_nonfinite, score = repr(score), None
 
         summary["models"][m] = {
             "returncode": rc,
             "archived_artifacts": produced,
             "score_best_effort": score,
+            "sidecar_sha256": _b94_sc_sha,  # [B94 U1 / rule 9]
         }
+        if _b94_sc_sha is None:  # [B94 U1] null with a reason when the family wrote no sidecar
+            summary["models"][m]["sidecar_sha256_reason"] = _b94_sc_reason
+        if _b94_nonfinite is not None:  # [B94 F5]
+            summary["models"][m]["score_excluded"] = f"score {_b94_nonfinite} not finite: not scored, cannot win"
+            print(f"[S88][COMPARE] {m}: score {_b94_nonfinite} not finite: not scored, cannot win")
         if rc != 0:
             summary["models"][m]["score_excluded"] = f"child exit {rc}: not scored, cannot win"
+            summary["models"][m]["model_files_not_archived"] = _b94_not_copied  # [B94 Q2]
+            summary["models"][m]["model_files_cleared"] = _b94_cleared  # [B94 Q2 F1/F2]
+            # [B94 Q5] the child's output goes to this process's stdout/stderr (subprocess.run above), so none is captured
+            summary["models"][m]["failure_cause"] = f"rc {rc}, no output captured"  # [B94 Q5]
             print(f"[S88][COMPARE] {m}: child exit {rc}: not scored, cannot win")
+            _b94_write_summary(out_path, summary, incomplete=f"before the {m} child's files are cleared")  # [B94 R1 Q6]
+            with _b94_restoring(out_path, summary, f"clearing the failed {m} child's files", _b94_pre):
+                # [B94 R1 Q4] no canonical sidecar may stand beside a restored, removed or half-written model. None is
+                # expected here; one that another process wrote in the meantime is refused, not removed
+                _r19_clear_canonical_sidecar(_r19_canon, _r19_kept)
+                for fn in _b94_model_files:
+                    _c, _b = os.path.join("models", "reinforcement", fn), os.path.join(_b94_pre, fn)
+                    if _b94_had[fn]:
+                        if not (_b94_there(_c) and _r19_sha256(_c) == _r19_sha256(_b)):
+                            shutil.copy2(_b, _c)
+                            _b94_cleared[fn] = "put back to the bytes found before this child ran"
+                    elif _b94_remove(_c):
+                        _b94_cleared[fn] = "removed (written by this failed child)"
+        shutil.rmtree(_b94_pre, ignore_errors=True)  # [B94 Q2]
 
     # [item 4c fix 1, B2] step2_apply on: a child that was refused (or failed) fails the compare
     # run (exit 1, as the Step 5 guards), before any winner is chosen or restored. Off: unchanged.
@@ -404,6 +562,28 @@ def _s88_run_compare_models(args_dict):
         if _i4c_failed:
             print(f"ERROR: [item 4] --step2-apply on: compare-models child refused or failed "
                   f"{_i4c_failed}; no winner restored", file=sys.stderr, flush=True)
+            # [B94 Q5 F3] the summary (each failure_cause) is still written; the files go back to the baseline
+            # [B94 A1] model files and sidecar together: the canonical sidecar goes first and comes back last, so a
+            # restore that stops half way leaves no sidecar rather than one that names another fit's model file
+            summary["winner_best_effort"] = {"model_type": None, "score": None}  # [B94 F3]
+            summary["step2_apply_failed_children"] = _i4c_failed  # [B94 F3]
+            _b94_write_summary(out_path, summary, incomplete="before the baseline is put back")  # [B94 R1 Q6]
+            _b94_restored = {}  # [B94 A1 / rule 9] sha256 of each file put back; None = not there before this run
+            summary["restored_baseline_sha256"] = _b94_restored  # [B94 A1 / rule 9] a restore that stops: files done so far
+            with _b94_restoring(out_path, summary, "putting the baseline back", baseline_backup):
+                _r19_clear_canonical_sidecar(_r19_canon, _r19_kept)
+                for fn in _b94_model_files + ["best_model.meta.json"]:
+                    _b, _c = os.path.join(baseline_backup, fn), os.path.join("models", "reinforcement", fn)
+                    if not _b94_base[fn]:
+                        _b94_remove(_c)  # a successful child's: archived in its family dir
+                        _b94_restored[fn] = None
+                        continue
+                    if fn == "best_model.meta.json":
+                        _b94_publish_sidecar(_b, _c, _b94_base_sha)
+                    else:
+                        shutil.copy2(_b, _c)
+                    _b94_restored[fn] = _r19_sha256(_c)
+            _b94_write_summary(out_path, summary)
             return 1
 
     # Determine winner best-effort by score
@@ -433,23 +613,33 @@ def _s88_run_compare_models(args_dict):
 
     # Restore winner artifacts back to canonical models/reinforcement/
     winner = summary["winner_best_effort"].get("model_type")
+    _b94_write_summary(out_path, summary, incomplete="before the winner's or the baseline's files are put back")  # [B94 R1 Q6]
     if winner:
         winner_dir = os.path.join(models_root, winner)
-        for fn in ["best_model.cbm", "best_model.meta.json", "best_model.pt", "best_model.pth", "best_model.txt", "best_model.json"]:
-            src = os.path.join(winner_dir, fn)
-            dst = os.path.join("models","reinforcement", fn)
-            _s88_copy_if_exists(src, dst)
+        with _b94_restoring(out_path, summary, f"putting the winner's ({winner}) files back", winner_dir):
+            # [B94 s214a] any canonical sidecar goes first and the winner's comes last: a write error or an interruption
+            # here leaves no sidecar beside a half-written or another family's model. None is expected here; one that
+            # another process wrote in the meantime is removed, not refused: the winner's has always replaced it
+            _b94_remove(_r19_canon)
+            _b94_arch = summary["models"][winner]["archived_artifacts"]  # what was archived, not a second look-up
+            for fn in _b94_model_files:
+                if _b94_arch[fn]:
+                    shutil.copy2(os.path.join(winner_dir, fn), os.path.join("models", "reinforcement", fn))
+            if _b94_arch["best_model.meta.json"]:
+                _b94_publish_sidecar(os.path.join(winner_dir, "best_model.meta.json"), _r19_canon,
+                                     summary["models"][winner]["sidecar_sha256"])
         print(f"[S88][COMPARE] Restored winner artifacts to models/reinforcement/: {winner}")
     else:
         # [R1-9] put back the sidecar that was there before this run (it was cleared before each child)
         # (or none, if there was none; any sidecar a failed child left is archived in its family dir)
-        if not _s88_copy_if_exists(os.path.join(baseline_backup, "best_model.meta.json"), _r19_canon):
-            _r19_clear_canonical_sidecar(_r19_canon, _r19_kept)
+        with _b94_restoring(out_path, summary, "putting the baseline sidecar back", baseline_backup):
+            if _b94_base["best_model.meta.json"]:
+                _b94_publish_sidecar(os.path.join(baseline_backup, "best_model.meta.json"), _r19_canon, _b94_base_sha)
+            else:
+                _r19_clear_canonical_sidecar(_r19_canon, _r19_kept)
         print("[S88][COMPARE][WARN] No winner determined (no score found). Leaving canonical artifacts unchanged.")
 
-    out_path = os.path.join(diag_root, f"compare_models_summary_{run_id}.json")
-    with open(out_path, "w") as f:
-        json.dump(summary, f, indent=2, sort_keys=True)
+    _b94_write_summary(out_path, summary)
     print(f"[S88][COMPARE] Summary written: {out_path}")
     # [CH14-DIAG CD-06] level full: one fixed-name pointer for the health check (per-run file kept)
     if enable_diagnostics and args_dict.get("diagnostics_level", "legacy") == "full":
@@ -1557,7 +1747,7 @@ class MultiModelTrainer:
             sidecar.update(extra_records)
         
         # Save sidecar
-        sidecar_path = output_path / "best_model.meta.json"
+        sidecar_path = _b94_sidecar_path(output_path)
         with open(sidecar_path, 'w') as f:
             json.dump(sidecar, f, indent=2)
         
@@ -3150,13 +3340,12 @@ class AntiOverfitMetaOptimizer:
             # Load enriched checkpoint — subprocess saves as neural_net_trial-1.pth
             trial_path = os.path.join(self.output_dir, "neural_net_trial-1.pth")
             checkpoint_path = os.path.join(self.output_dir, "best_model.pth")
-            if os.path.exists(trial_path):
-                if os.path.exists(checkpoint_path):
-                    os.remove(checkpoint_path)  # [S96A] Safe rename: prevent silent clobber
-                os.rename(trial_path, checkpoint_path)
-                self.logger.info(f"[CAT-B 2.1] Renamed {trial_path} → {checkpoint_path}")
-            if not os.path.exists(checkpoint_path):
+            if not os.path.exists(trial_path) and not os.path.exists(checkpoint_path):
                 raise RuntimeError(f"Expected checkpoint not found: {checkpoint_path}")
+
+            def _b94_drop_refused():  # [B94 Q3 F6 / A2] the refused fit's own checkpoint; best_model.pth is not touched
+                if os.path.exists(trial_path):
+                    os.remove(trial_path)
             # [S96A] Validate enriched checkpoint via subprocess JSON output
             # NO torch.load in parent — preserves CUDA-clean invariant (S72/S73)
             # train_single_trial.py already emits normalize_features, use_leaky_relu,
@@ -3171,12 +3360,24 @@ class AntiOverfitMetaOptimizer:
             checkpoint_validated = False
             scaler_shape = None
             built_with = None  # [R-22] the settings the worker built and trained the checkpoint with
+            _b94_bad_r2 = None  # [B94 Q3] set when the metrics line has no numeric r2
             try:
                 import json as _json
                 for line in (proc.stdout or "").strip().split("\n"):
                     line = line.strip()
                     if line.startswith("{") and line.endswith("}"):
                         metrics_json = _json.loads(line)
+                        _b94_r2 = metrics_json.get("r2")  # [B94 Q3]
+                        _b94_ok = isinstance(_b94_r2, (int, float)) and not isinstance(_b94_r2, bool)  # [B94 Q3]
+                        if _b94_ok:  # [B94 Q3 F4/F8] NaN, +-Infinity and ints too large for a float are refused too
+                            try:
+                                import math as _b94_math
+                                _b94_ok = _b94_math.isfinite(float(_b94_r2))
+                            except OverflowError:
+                                _b94_ok = False
+                        if not _b94_ok:  # [B94 Q3]
+                            _b94_bad_r2 = repr(_b94_r2)[:200] if "r2" in metrics_json else "missing"  # [B94 Q3 F7] capped
+                            break  # [B94 Q3]
                         r2 = float(metrics_json.get("r2", 0.0))
                         train_mse = float(metrics_json.get("train_mse", 0.0))
                         val_mse = float(metrics_json.get("val_mse", 0.0))
@@ -3189,19 +3390,31 @@ class AntiOverfitMetaOptimizer:
                         break
             except Exception as _e:
                 self.logger.warning(f"[CAT-B 2.1] Could not parse subprocess metrics: {_e}")
-            
+            if _b94_bad_r2 is not None:  # [B94 Q3] refused as a failed fit, as the rc != 0 case above
+                self.logger.error(f"[CAT-B 2.1] [B94 Q3] worker metrics line has no finite numeric r2 "
+                                  f"(r2={_b94_bad_r2}): fit refused")
+                _b94_drop_refused()  # [B94 Q3 F6]
+                raise RuntimeError(f"train_single_trial.py metrics line has no finite numeric r2 (r2={_b94_bad_r2})")
+
             # Assert enriched keys from subprocess output (replaces torch.load validation)
             if normalize_flag is None or leaky_flag is None:
+                _b94_drop_refused()  # [B94 A2]
                 raise RuntimeError(
                     "Subprocess output missing required Category B keys: "
                     f"normalize_features={normalize_flag}, use_leaky_relu={leaky_flag}"
                 )
             if normalize_flag and scaler_shape is None:
+                _b94_drop_refused()  # [B94 A2]
                 raise RuntimeError(
                     "normalize_features=True but scaler_shape missing from subprocess output"
                 )
             if scaler_shape:
                 self.logger.info(f"[CAT-B 2.1] Scaler validated: {scaler_shape[0]} features")
+
+            # [B94 A2] only an accepted fit replaces the previous best_model.pth (its sidecar is rewritten after this)
+            if os.path.exists(trial_path):
+                os.replace(trial_path, checkpoint_path)
+                self.logger.info(f"[CAT-B 2.1] Renamed {trial_path} → {checkpoint_path}")
             
             # [R1-9 / L-16] The metrics are the worker's own, from its stdout above. No sidecar is read:
             # train_single_trial.py writes none, so a best_model.meta.json in output_dir could only be an
@@ -3617,7 +3830,7 @@ class AntiOverfitMetaOptimizer:
             assert sidecar["checkpoint_path"] is not None, \
                 "Invariant violated: prediction_allowed=True but checkpoint_path=None"
 
-        sidecar_path = output_path / "best_model.meta.json"
+        sidecar_path = _b94_sidecar_path(output_path)
         with open(sidecar_path, 'w') as f:
             import json
             json.dump(sidecar, f, indent=2)
@@ -3701,7 +3914,7 @@ class AntiOverfitMetaOptimizer:
         
         sidecar.update(self._s115_sidecar_records())  # [S115] split seed record
 
-        sidecar_path = output_path / "best_model.meta.json"
+        sidecar_path = _b94_sidecar_path(output_path)
         with open(sidecar_path, 'w') as f:
             json.dump(sidecar, f, indent=2)
         

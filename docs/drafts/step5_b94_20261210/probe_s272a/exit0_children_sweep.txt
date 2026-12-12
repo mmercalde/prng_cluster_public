@@ -1,0 +1,6 @@
+TOTAL 20699 cases
+  1690  INFO: error not named in the summary (restore_error absent)  [other]
+   712  INFO: outcome of the child that just exited not on disk (fault inside its own first write)  [other]
+    14  Q4-TRUNCATED: stopped run, canonical sidecar is cut off  [other]
+     8  RECORD: child outcome missing: xgboost,catboost  [other]
+     6  SILENT: run ended normally with another summary than without the fault  [other]

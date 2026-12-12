@@ -47,7 +47,8 @@ Gates (one test each; mutants below must turn the named gate red):
                                the flag dir's sidecar points at other bytes, and reaches the LL-8 command with it
   W3.absent_thc                no id: health results and flag lines == 14815a7 (legacy, fixed, promoted, pointer-stale)
   W3.absent_step5              no id: compare child argv, summary, archive and restore == 14815a7; save_model sidecar and
-                               checkpoint bytes == 14815a7; NN worker report keys == 14815a7, no staging dir
+                               checkpoint bytes == 14815a7; NN worker report keys == 14815a7, no staging dir. The one
+                               added summary field, sidecar_sha256, must equal each archived sidecar (B94 U1)
   W3.installed_watcher         POST-LANDING: the INSTALLED watcher and manifest: one id per dispatch on argv and in the
                                health call, a retry gets a new id, a caller id is overwritten, a freshness skip makes no
                                id, a stale result of this run does not reset the registry; with the 14815a7 manifest the
@@ -669,7 +670,8 @@ os.makedirs("models/reinforcement", exist_ok=True)
 os.makedirs("diagnostics_outputs", exist_ok=True)
 open(f"models/reinforcement/best_model{ext}", "wb").write(ckb)
 json.dump({"model_type": fam, "checkpoint_path": f"models/reinforcement/best_model{ext}",
-           "training_metrics": {"r2": score}}, open("models/reinforcement/best_model.meta.json", "w"))
+           "training_metrics": {"r2": score}},   # [B94 R2 Q4] where the parent says; BASE_REV names no file
+          open(os.environ.get("S88_COMPARE_CHILD_SIDECAR") or "models/reinforcement/best_model.meta.json", "w"))
 rep = {"model_type": fam, "diagnosis": {"severity": "critical" if fam == "neural_net" else "ok"}}
 rid = opt("--binding-run-id")
 if rid:
@@ -970,7 +972,13 @@ def g_absent_step5(m, d):
     for s in (sa, sb):
         s.pop("run_id")
         s.pop("timestamp_utc")
-    compare_ok = (a["rc"] == b["rc"] == "0" and a["argv"] == b["argv"] and sa == sb
+    # [B94 U1] sidecar_sha256 is the one summary field added since BASE_REV: each family's must be the sha256 of its
+    # own archived sidecar (missing, null or wrong is red); it is then removed and the rest must equal the base
+    arch = a["root"] / "models" / "reinforcement" / "compare_models" / a["summary"]["run_id"]
+    sa["models"] = {f: dict(v) for f, v in sa["models"].items()}
+    sha_bad = [f for f, v in sa["models"].items()
+               if v.pop("sidecar_sha256", "missing") != sha(arch / f / "best_model.meta.json")]
+    compare_ok = (a["rc"] == b["rc"] == "0" and a["argv"] == b["argv"] and sa == sb and not sha_bad
                   and tree(a["root"]) == tree(b["root"]))
     # save_model: sidecar and checkpoint bytes, no binding
     mpo_new, lg = _mpo(m, "abs")
@@ -996,7 +1004,7 @@ def g_absent_step5(m, d):
         keys.append((p.returncode, sorted(rep), [x.name for x in (root / "diagnostics_outputs").iterdir()
                                                  if x.is_dir()] if (root / "diagnostics_outputs").exists() else None))
     tst_ok = keys[0] == keys[1] and keys[0][0] == 0
-    return compare_ok and save_ok and tst_ok, f"compare {compare_ok}; save_model {save_ok}; NN worker {tst_ok} {keys[0][0]}"
+    return compare_ok and save_ok and tst_ok, f"compare {compare_ok} (sidecar_sha256 bad: {sha_bad}); save_model {save_ok}; NN worker {tst_ok} {keys[0][0]}"
 
 
 # ── fix pass 2 gates (Beta X-W3-BINDING R2 Q2, Q3, Q5) ─────────────────────

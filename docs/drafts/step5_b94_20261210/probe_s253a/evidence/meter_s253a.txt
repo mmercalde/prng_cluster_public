@@ -1,0 +1,68 @@
+Process meter of s253a, one line each 0.5 s (python processes of this job). Samples above 6, then the counts per value.
+07:18:30 procs=33 avail=17269MB
+07:18:32 procs=33 avail=17018MB
+07:18:33 procs=33 avail=16868MB
+07:18:34 procs=32 avail=16921MB
+07:18:38 procs=18 avail=16609MB
+07:18:40 procs=18 avail=16782MB
+07:18:41 procs=18 avail=17027MB
+07:18:42 procs=18 avail=16829MB
+07:18:46 procs=18 avail=16993MB
+07:18:47 procs=18 avail=16886MB
+07:18:49 procs=18 avail=16888MB
+07:20:15 procs=8 avail=16832MB
+07:20:23 procs=19 avail=17469MB
+07:20:24 procs=19 avail=17380MB
+07:20:25 procs=19 avail=17383MB
+07:20:30 procs=20 avail=17256MB
+07:20:31 procs=20 avail=17209MB
+07:20:33 procs=19 avail=17254MB
+07:20:36 procs=20 avail=17447MB
+07:20:37 procs=18 avail=17641MB
+07:20:38 procs=18 avail=17586MB
+07:20:43 procs=18 avail=17463MB
+07:20:44 procs=18 avail=17451MB
+07:20:45 procs=18 avail=17682MB
+07:20:49 procs=18 avail=17684MB
+07:20:51 procs=18 avail=17582MB
+07:20:52 procs=32 avail=17758MB
+07:20:54 procs=18 avail=17833MB
+07:20:55 procs=19 avail=17758MB
+07:26:20 procs=7 avail=17421MB
+07:26:21 procs=9 avail=17380MB
+07:26:22 procs=9 avail=17177MB
+07:26:31 procs=7 avail=17560MB
+07:26:31 procs=8 avail=17291MB
+07:26:32 procs=7 avail=17055MB
+07:26:32 procs=7 avail=17085MB
+07:26:33 procs=7 avail=16999MB
+07:26:41 procs=7 avail=17206MB
+07:26:41 procs=8 avail=17122MB
+07:26:43 procs=7 avail=17006MB
+07:26:51 procs=7 avail=17098MB
+07:26:52 procs=9 avail=16920MB
+07:27:00 procs=7 avail=17081MB
+07:27:09 procs=7 avail=17446MB
+07:27:10 procs=7 avail=17595MB
+08:53:58 procs=8 avail=17503MB
+08:53:59 procs=7 avail=17292MB
+08:53:59 procs=7 avail=17022MB
+08:54:00 procs=8 avail=16906MB
+08:54:01 procs=7 avail=16763MB
+counts:
+0 590
+1 550
+2 3828
+3 4252
+4 1302
+5 104
+6 256
+7 14
+8 5
+9 3
+18 15
+19 5
+20 3
+32 2
+33 3
+lowest available memory MB 16071

@@ -1,0 +1,13 @@
+code sha256 b2c438c98b2e8a213db9c3ce1b24498c52b825912ec8f2bc6098e299893d7cd1; 51174 cases, 44 scenarios
+     0  Failed child's matching pair
+     0  Successful, not chosen child's matching pair
+     0  Canonical sidecar cut off
+     0  Valid sidecar, wrong or missing model
+     0  Run ends normally without the sidecar (Q6)
+every class the judge names:
+  4156  INFO: error not named in the summary (restore_error absent)  [other]
+  1752  INFO: outcome of the child that just exited not on disk (fault inside its own first write)  [other]
+     8  RECORD: child outcome missing: lightgbm,xgboost,catboost  [other]
+     4  RECORD: child outcome missing: neural_net,lightgbm,xgboost,catboost  [other]
+     8  RECORD: child outcome missing: xgboost,catboost  [other]
+    32  SILENT: run ended normally with another summary than without the fault  [other]

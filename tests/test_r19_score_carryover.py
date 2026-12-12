@@ -12,6 +12,7 @@ synthetic, except the L-16 replay, which uses the two values from s109i's contro
 R19_MPO=<path> runs the tests against another copy of the Step 5 file (mutant checks).
 R19_BASE_REV (default 1637ebe) is the git revision the byte-for-byte tests compare against.
 """
+import hashlib
 import importlib.util
 import json
 import os
@@ -121,7 +122,7 @@ def test_nn_unchanged_without_sidecar(tmp_path, monkeypatch, base_mpo):
 # --- Defect 2: compare mode scores a family only from the sidecar its own child wrote ---------------------
 
 def _children(monkeypatch, plan, log=None):
-    """plan[family] = (returncode, r2 to write into the canonical sidecar, or None = writes nothing)."""
+    """plan[family] = (returncode, r2 to write into the child's sidecar, or None = writes nothing)."""
     def fake_run(cmd, env=None, stdout=None, stderr=None, **kw):
         m = cmd[cmd.index("--model-type") + 1]
         rc, r2 = plan[m]
@@ -129,7 +130,8 @@ def _children(monkeypatch, plan, log=None):
             log.append((m, CANON.exists() and json.loads(CANON.read_text())))
         if r2 is not None:
             CANON.parent.mkdir(parents=True, exist_ok=True)
-            CANON.write_text(json.dumps({"model_type": m, "training_metrics": {"r2": r2}}, indent=2))
+            # [B94 R2 Q4] the child writes where the parent says (its family folder); BASE_REV names no file
+            Path((env or {}).get("S88_COMPARE_CHILD_SIDECAR") or CANON).write_text(json.dumps({"model_type": m, "training_metrics": {"r2": r2}}, indent=2))
         return subprocess.CompletedProcess(cmd, rc)
     monkeypatch.setattr(subprocess, "run", fake_run)
 
@@ -261,6 +263,9 @@ def test_compare_unchanged_when_each_child_writes_its_own(tmp_path, monkeypatch,
     ta = _tree_bytes(tmp_path / "a" / "models", sa["run_id"])
     _, sb = _compare(MPO, tmp_path / "b", monkeypatch, PLANS[plan], stale=st)
     tb = _tree_bytes(tmp_path / "b" / "models", sb["run_id"])
+    for m, rec in sb["models"].items():   # [B94 U1] the one field added since BASE_REV: checked, then removed
+        arch = Path("models/reinforcement/compare_models", sb["run_id"], m, "best_model.meta.json")
+        assert rec.pop("sidecar_sha256") == hashlib.sha256(arch.read_bytes()).hexdigest()
     (ba, _), (bb, _) = _strip(sa), _strip(sb)
     assert ba == bb
     assert ta == tb

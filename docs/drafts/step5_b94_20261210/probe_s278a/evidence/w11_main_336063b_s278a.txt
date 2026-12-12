@@ -1,0 +1,17 @@
+tree /home/michael/.local/state/api-agents/worktrees/20261211-095416-s278a/data/s278a_main
+selftest sha256 18f73b65979d693da61f018d343cc98d2a2df29c26990a4379e0ee75ba7e3e68
+shim sha256 766d2fc0fd356b4984122f59475ab94af16364871af98eb2496ff6cec50a880d
+module5 sha256 db3584b4605c5e45383d185eb79e25948f64bde23383eb6258bd92a372dd0aa6
+without 50cd6837abda2821277fc1cf6cc5f2d0e8f35a9a with /home/michael/.local/state/api-agents/worktrees/20261211-095416-s278a/data/s278a_main
+PASS  W11 precondition: the without-tree lacks LL-2 and the with-tree has it  without = 50cd6837abda, with = /home/michael/.local/state/api-agents/worktrees/20261211-095416-s278a/data/s278a_main
+PASS  W11 01_sieve_on without LL-2: non-zero exit; no log, no .time, no out-dir, no logs/, no launch  rc 2 {'log': False, 'logs_dir': False, 'time': False, 'out_dir': False, 'launched': False} :: e/api-agents/worktrees/20261211-095416-s278a/data/s278a_main/data/s278a_w11/w11_without/survivor_scorer.py: no metadata_merge_fields
+PREFLIGHT REFUSED (exit 2): nothing launched; no log, no .time file, no out-dir written
+PASS  W11 non-vacuity: 01_sieve_on with LL-2 passes the same preflight and reaches the launch  rc 0 {'log': True, 'logs_dir': True, 'time': False, 'out_dir': False, 'launched': True} :: ult (switch not used)', 'LL-2': {'--per-seed-sieve-features': 'on'}, 'LL-3': 'default (switch not used)'}; nothing written
+started 669129 -> data/e2e_runH_wf_01_sieve_on_smoke (log logs/e2e_runH_wf_01_sieve_on_smoke.log)
+PASS  W11 00_base on the files without LL-2: preflight passes, launch reached  rc 0 {'log': True, 'logs_dir': True, 'time': False, 'out_dir': False, 'launched': True} :: (switch not used)', 'LL-2': 'default (switch not used)', 'LL-3': 'default (switch not used)'}; nothing written
+started 669208 -> data/e2e_runH_wf_00_base_smoke (log logs/e2e_runH_wf_00_base_smoke.log)
+PASS  W11 02_target_hits on the files without LL-2: preflight passes, launch reached  rc 0 {'log': True, 'logs_dir': True, 'time': False, 'out_dir': False, 'launched': True} :: ed)', 'LL-2': 'default (switch not used)', 'LL-3': 'default (switch not used)'}; nothing written
+started 669342 -> data/e2e_runH_wf_02_target_hits_smoke (log logs/e2e_runH_wf_02_target_hits_smoke.log)
+PASS  W11 03_rankers on the files without LL-2: preflight passes, launch reached  rc 0 {'log': True, 'logs_dir': True, 'time': False, 'out_dir': False, 'launched': True} :: h not used)', 'LL-2': 'default (switch not used)', 'LL-3': 'default (switch not used)'}; nothing written
+started 669593 -> data/e2e_runH_wf_03_rankers_smoke (log logs/e2e_runH_wf_03_rankers_smoke.log)
+W11: 6/6 gates pass, 8.2 s; peak processes incl. this one 4 ['python', 'bash', 'python3', 'python3']

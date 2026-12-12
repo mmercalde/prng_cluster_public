@@ -189,7 +189,8 @@ calls = []
 def fake_run(cmd, env=None, stdout=None, stderr=None, **kw):
     calls.append(cmd[cmd.index("--model-type") + 1])
     os.makedirs("models/reinforcement", exist_ok=True)
-    with open("models/reinforcement/best_model.meta.json", "w") as f:
+    # [B94 R2 Q4] where the parent says; the base revision names no file
+    with open((env or {}).get("S88_COMPARE_CHILD_SIDECAR") or "models/reinforcement/best_model.meta.json", "w") as f:
         json.dump({"training_metrics": {"r2": 0.1}}, f)
     return subprocess.CompletedProcess(cmd, 0)
 subprocess.run = fake_run

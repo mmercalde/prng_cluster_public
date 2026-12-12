@@ -1,0 +1,43 @@
+............................F.                                           [100%]
+=================================== FAILURES ===================================
+________________________ test_snapshot_detects_a_write _________________________
+
+tmp_path = PosixPath('/tmp/s253a/pt_benching/test_snapshot_detects_a_write0')
+
+    def test_snapshot_detects_a_write(tmp_path):
+        """Non-vacuity of the isolation gate: a write in a watched place, or at the top level, is seen.
+        (No git repository is created for this; the git-status part is the worktree's own, read only.)"""
+        repo = tmp_path / "fake_repo"
+        (repo / "data").mkdir(parents=True)
+        (repo / "catboost_info").mkdir()
+>       before = _snapshot(repo, None)
+
+tests/test_benching_switch.py:638: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+repo = PosixPath('/tmp/s253a/pt_benching/test_snapshot_detects_a_write0/fake_repo')
+basetemp = None
+
+    def _snapshot(repo, basetemp):
+        repo = Path(repo)
+        top = {}
+        for p in repo.iterdir():
+            if p.name == ".git":
+                continue
+            st = p.lstat()
+            top[p.name] = (st.st_size if p.is_file() else -1, st.st_mtime_ns if p.is_file() else 0)
+        watched = {name: _tree_state(repo / name, skip=(basetemp,) if basetemp else ())
+                   for name in ("data", "catboost_info", "diagnostics_outputs", "models")}
+        gp = subprocess.run(["git", "-C", str(repo), "status", "--porcelain", "--ignored", "--untracked-files=all"],
+                            capture_output=True, text=True)
+        # [R1 F6] Beta Q8: git's exit status is checked, so a failed git call cannot pass as "no change"
+>       assert gp.returncode == 0, f"git status failed in {repo} (rc={gp.returncode}): {gp.stderr[-500:]}"
+E       AssertionError: git status failed in /tmp/s253a/pt_benching/test_snapshot_detects_a_write0/fake_repo (rc=128): fatal: not a git repository (or any of the parent directories): .git
+E         
+E       assert 128 == 0
+E        +  where 128 = CompletedProcess(args=['git', '-C', '/tmp/s253a/pt_benching/test_snapshot_detects_a_write0/fake_repo', 'status', '--po...iles=all'], returncode=128, stdout='', stderr='fatal: not a git repository (or any of the parent directories): .git\n').returncode
+
+tests/test_benching_switch.py:115: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_benching_switch.py::test_snapshot_detects_a_write - Asserti...
+1 failed, 29 passed in 18.46s

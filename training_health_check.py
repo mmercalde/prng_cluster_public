@@ -1846,7 +1846,7 @@ def regrade(paths: List[str], policies: Dict[str, Any], out_path: Optional[str] 
         if isinstance(obj, Exception):
             continue
         kind, _, _, _ = _classify_json(obj)
-        if kind == 'compare_summary':
+        if kind == 'compare_summary' and 'incomplete' not in obj:  # [B94 R2 Q2] a stopped run is not a compare run
             rid = str(obj.get('run_id', ''))
             try:
                 t = datetime.strptime(rid.replace('S88_', ''), '%Y%m%d_%H%M%S').replace(tzinfo=timezone.utc)

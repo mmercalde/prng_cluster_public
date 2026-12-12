@@ -1,0 +1,71 @@
+GREEN    m0 control (no mutation) | 195 passed, 5 warnings in 9.80s
+KILLED   m1 D1 the tree-model sidecar writer ignores the variable | test_g6_where_each_writer_puts_the_sidecar[tree_model-child]
+KILLED   m2 D1 the existing-checkpoint sidecar writer ignores the variable | test_g6_where_each_writer_puts_the_sidecar[existing_checkpoint-child]
+KILLED   m3 D1 the degenerate sidecar writer ignores the variable | test_g6_where_each_writer_puts_the_sidecar[degenerate-child]
+KILLED   m4 D2 the variable is honoured outside compare mode | test_g6_where_each_writer_puts_the_sidecar[tree_model-no_child_mark]
+KILLED   m5 D3 the winner's sidecar is published before the model files | test_g4_no_canonical_sidecar_while_children_run[all_ok]
+KILLED   m6 D3 the baseline's sidecar is published before the model files | test_g4_no_canonical_sidecar_while_children_run[refused]
+KILLED   m7 D4 the hash check is dropped | test_g5_sidecar_changed_after_it_was_recorded_is_refused[winner]
+KILLED   m8 D5 a plain copy replaces .tmp + replace | test_g5_stop_in_the_publication_leaves_no_cut_off_sidecar[full_disk-winner]
+KILLED   m9 D5 the .tmp is the canonical file itself | test_g5_stop_in_the_publication_leaves_no_cut_off_sidecar[killed-winner]
+KILLED   m10 D6 the look-up goes back to os.path.exists | test_g5_a_failed_look_up_or_read_stops_the_run[stat-xgboost/best_model.meta.json-saving
+KILLED   m11 D6 the copy's look-up goes back to os.path.exists | test_g5_a_failed_look_up_or_read_stops_the_run[stat-reinforcement/best_model.json-saving
+KILLED   m12 D7 no winner: the baseline is put back without the checked publication | test_g4_every_publication_is_checked_and_replaced_in_one_step[no_winner]
+KILLED   m13 D7 refusal: the baseline is put back without the checked publication | test_g4_every_publication_is_checked_and_replaced_in_one_step[refused]
+KILLED   m14 D8 the first clear is dropped | test_g1_completed_control_is_skipped_and_the_winner_loads
+KILLED   m15 X1 the child is not told where to write | test_g1_completed_control_is_skipped_and_the_winner_loads
+KILLED   m16 X1 the path given is relative | test_g6_children_get_their_own_absolute_path
+KILLED   m17 X2 a canonical sidecar written by a child does not stop the run | test_g7_a_child_that_writes_the_canonical_sidecar_stops_the_run[neural_net-child_ok-off]
+KILLED   m18 X2 it stops the run but stays there | test_g7_a_child_that_writes_the_canonical_sidecar_stops_the_run[neural_net-child_ok-off]
+KILLED   m19 X2 it is deleted, not kept | test_g7_a_child_that_writes_the_canonical_sidecar_stops_the_run[neural_net-child_ok-off]
+KILLED   m20 X3 an unreadable sidecar of a successful child is only noted | test_g5_a_failed_look_up_or_read_stops_the_run[open-xgboost/best_model.meta.json-archiving
+KILLED   m21 X3 an unreadable sidecar of a failed child stops the run | test_g5_failed_read_of_a_failed_childs_sidecar_is_recorded_not_raised
+KILLED   m22 X4 a run folder used before is accepted | test_g5_a_failed_look_up_or_read_stops_the_run[stat-xgboost/best_model.meta.json-saving
+KILLED   m23 X5 a failed child's score is read | test_g4_no_canonical_sidecar_while_children_run[one_fails]
+KILLED   m24 X6 the .tmp stays after a failed publication | test_g5_stop_in_the_publication_leaves_no_cut_off_sidecar[full_disk-winner]
+KILLED   m25 X7 the published file gets a new time | test_g4_every_publication_is_checked_and_replaced_in_one_step[winner]
+KILLED   m26 X8 the winner's missing sidecar is looked for again at the end | test_g5_q6_eio_on_the_winners_archived_sidecar_is_an_error[stat]
+KILLED   m27 X9 the sidecar look-up after the child answers no on an error | test_g5_eio_on_the_archived_sidecar_look_up_stops_the_run
+KILLED   m28 X10 a dangling canonical link stays before the first child | test_gap_dangling_sidecar_link[canonical]
+KILLED   m29 X11 pre-child region unguarded | test_g5_a_failed_look_up_or_read_stops_the_run[stat-xgboost/best_model.meta.json-saving
+KILLED   m30 X11 archive region unguarded | test_g5_a_failed_look_up_or_read_stops_the_run[open-xgboost/best_model.meta.json-archiving
+KILLED   m31 X12 a failed child's sidecar is published when nobody wins | test_g4_no_canonical_sidecar_while_children_run[all_fail]
+KILLED   m32 R the rollback's clear is dropped | test_q4_sidecar_of_another_process_is_not_removed_by_the_rollback
+KILLED   m33 R the rollback's clear comes after it | test_q4_sidecar_of_another_process_is_not_removed_by_the_rollback
+KILLED   m34 R the rollback's clear removes without the hash check | test_q4_sidecar_of_another_process_is_not_removed_by_the_rollback
+KILLED   m35 R a clear that fails is ignored and the rollback goes on | test_q4_sidecar_of_another_process_is_not_removed_by_the_rollback
+KILLED   m36 R rollback stops after the first file it changes | test_q2_failed_family_gets_no_model_file
+SURVIVED m37 R the refusal's clear is dropped | 195 passed, 5 warnings in 9.93s
+KILLED   m38 R the winner copy does not clear another process's sidecar | test_winner_copy_error_while_clearing_the_sidecar_is_recorded
+SURVIVED m39 R the winner copy clears after the model files | 195 passed, 5 warnings in 9.76s
+KILLED   m40 R the winner copy clears only when the winner has a sidecar | test_gap_winner_copy_over_another_process[False]
+KILLED   m41 R the winner copy refuses instead of clearing | test_winner_copy_replaces_another_processs_sidecar
+KILLED   m42 R an error while clearing in the winner copy is ignored | test_winner_copy_error_while_clearing_the_sidecar_is_recorded
+KILLED   m43 R cleared outside the recorded block | test_winner_copy_error_while_clearing_the_sidecar_is_recorded
+KILLED   m44 R the winner's sidecar is never put back | test_g1_completed_control_is_skipped_and_the_winner_loads
+KILLED   m45 R the winner's model files are never put back | test_q6_enospc_in_default_mode_final_copy_keeps_every_outcome[winner]
+KILLED   m46 R best_model.pt of the winner is not put back | test_gap_winner_with_two_model_files
+KILLED   m47 R refusal: only the sidecar is put back | test_g4_no_canonical_sidecar_while_children_run[refused]
+KILLED   m48 R refusal: another family's file is not removed | test_a1_refusal_restores_model_and_sidecar_together[neural_net-last_child_fails]
+KILLED   m49 R refusal: sha256 not recorded | test_a1_refusal_restores_model_and_sidecar_together[neural_net-last_child_fails]
+KILLED   m50 R no early write at all | test_g1_stop_at_the_record_after_a_child[after_an_earlier_record-child_ok]
+KILLED   m51 R no write right after the child exits | test_g1_stop_at_the_record_after_a_child[before_the_first_record-child_ok]
+KILLED   m52 R no write before the child rollback | test_q4_interrupted_just_after_child_rollback_leaves_no_sidecar[off]
+KILLED   m53 R no write before the baseline restore | test_q6_outcomes_survive_when_the_error_cannot_be_recorded
+KILLED   m54 R no write before the winner restore | test_q6_killed_in_the_winner_copy_keeps_every_outcome
+KILLED   m55 R early record not marked incomplete | test_g3_watcher_killed_while_a_child_finishes
+KILLED   m56 R 'incomplete' stays in the summary itself | test_q6_completed_run_has_one_final_record[work-all_ok]
+KILLED   m57 R early write error stops the run | test_q6_completed_run_has_one_final_record[fail-all_ok]
+KILLED   m58 R last write error swallowed | test_q6_last_write_error_is_raised_and_keeps_the_earlier_record
+KILLED   m59 R summary written in place | test_q6_outcomes_survive_when_the_error_cannot_be_recorded
+KILLED   m60 R summary copied over the old one | test_gap_killed_while_the_record_is_replaced
+KILLED   m61 R restore error not recorded | test_g5_sidecar_changed_after_it_was_recorded_is_refused[winner]
+KILLED   m62 R restore error recorded but not written | test_g5_sidecar_changed_after_it_was_recorded_is_refused[winner]
+KILLED   m63 R restore error swallowed | test_g5_sidecar_changed_after_it_was_recorded_is_refused[winner]
+KILLED   m64 R restore error names no folder | test_q4_enospc_during_child_rollback_leaves_no_sidecar[off]
+KILLED   m65 R an interruption not recorded, only errors | test_q6_interruption_inside_the_child_rollback_is_recorded
+KILLED   m66 R child region unguarded | test_q4_enospc_during_child_rollback_leaves_no_sidecar[off]
+KILLED   m67 R baseline region unguarded | test_g5_sidecar_changed_after_it_was_recorded_is_refused[refused]
+KILLED   m68 R winner region unguarded | test_g5_sidecar_changed_after_it_was_recorded_is_refused[winner]
+KILLED   m69 R no-winner region unguarded | test_g5_sidecar_changed_after_it_was_recorded_is_refused[no_winner]
+67/69 mutants killed (stopped at the first red case); control green

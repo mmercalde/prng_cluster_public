@@ -1,0 +1,33 @@
+            # [grading fix 6, owner ruling 2026-11-29 21:00: default on] the parent's value is passed
+            # [grading fix 6, owner ruling 2026-11-29 21:00: default on] the parent's value is passed
+FAILED tests/test_b94_held_sidecar.py::test_g4_every_publication_is_checked_and_replaced_in_one_step[no_winner]
+FAILED tests/test_b94_held_sidecar.py::test_g4_every_publication_is_checked_and_replaced_in_one_step[refused]
+FAILED tests/test_b94_held_sidecar.py::test_g5_sidecar_changed_after_it_was_recorded_is_refused[no_winner]
+FAILED tests/test_b94_held_sidecar.py::test_g5_sidecar_changed_after_it_was_recorded_is_refused[refused]
+FAILED tests/test_b94_held_sidecar.py::test_g5_a_failed_look_up_or_read_stops_the_run[stat-xgboost/best_model.meta.json-saving the model files before the xgboost child]
+FAILED tests/test_b94_held_sidecar.py::test_g5_a_failed_look_up_or_read_stops_the_run[stat-reinforcement/best_model.json-saving the model files before the neural_net child]
+FAILED tests/test_b94_held_sidecar.py::test_g5_a_failed_look_up_or_read_stops_the_run[open-xgboost/best_model.meta.json-archiving the xgboost child's files]
+FAILED tests/test_b94_held_sidecar.py::test_g5_eio_on_the_archived_sidecar_look_up_stops_the_run
+FAILED tests/test_b94_held_sidecar.py::test_g7_a_child_that_writes_the_canonical_sidecar_stops_the_run[neural_net-child_ok-off]
+FAILED tests/test_b94_held_sidecar.py::test_g7_a_child_that_writes_the_canonical_sidecar_stops_the_run[neural_net-child_ok-on]
+FAILED tests/test_b94_held_sidecar.py::test_g7_a_child_that_writes_the_canonical_sidecar_stops_the_run[neural_net-child_failed-off]
+FAILED tests/test_b94_held_sidecar.py::test_g7_a_child_that_writes_the_canonical_sidecar_stops_the_run[neural_net-child_failed-on]
+FAILED tests/test_b94_held_sidecar.py::test_g7_a_child_that_writes_the_canonical_sidecar_stops_the_run[lightgbm-child_ok-off]
+FAILED tests/test_b94_held_sidecar.py::test_g7_a_child_that_writes_the_canonical_sidecar_stops_the_run[lightgbm-child_ok-on]
+FAILED tests/test_b94_held_sidecar.py::test_g7_a_child_that_writes_the_canonical_sidecar_stops_the_run[lightgbm-child_failed-off]
+FAILED tests/test_b94_held_sidecar.py::test_g7_a_child_that_writes_the_canonical_sidecar_stops_the_run[lightgbm-child_failed-on]
+FAILED tests/test_b94_held_sidecar.py::test_g7_a_child_that_writes_the_canonical_sidecar_stops_the_run[xgboost-child_ok-off]
+FAILED tests/test_b94_held_sidecar.py::test_g7_a_child_that_writes_the_canonical_sidecar_stops_the_run[xgboost-child_ok-on]
+FAILED tests/test_b94_held_sidecar.py::test_g7_a_child_that_writes_the_canonical_sidecar_stops_the_run[xgboost-child_failed-off]
+FAILED tests/test_b94_held_sidecar.py::test_g7_a_child_that_writes_the_canonical_sidecar_stops_the_run[xgboost-child_failed-on]
+FAILED tests/test_b94_held_sidecar.py::test_g7_a_child_that_writes_the_canonical_sidecar_stops_the_run[catboost-child_ok-off]
+FAILED tests/test_b94_held_sidecar.py::test_g7_a_child_that_writes_the_canonical_sidecar_stops_the_run[catboost-child_ok-on]
+FAILED tests/test_b94_held_sidecar.py::test_g7_a_child_that_writes_the_canonical_sidecar_stops_the_run[catboost-child_failed-off]
+FAILED tests/test_b94_held_sidecar.py::test_g7_a_child_that_writes_the_canonical_sidecar_stops_the_run[catboost-child_failed-on]
+FAILED tests/test_b94_held_sidecar.py::test_g7_a_run_folder_used_before_is_refused
+FAILED tests/test_b94_held_sidecar.py::test_hash_of_the_recorded_sidecar_is_that_of_the_scored_bytes
+FAILED tests/test_b94_pair_restore.py::test_q4_error_while_removing_failed_childs_model_leaves_no_sidecar[off]
+FAILED tests/test_b94_pair_restore.py::test_q4_error_while_removing_failed_childs_model_leaves_no_sidecar[on]
+FAILED tests/test_b94_pair_restore.py::test_q6_enospc_while_archiving_keeps_the_childs_exit
+FAILED tests/test_b94_pair_restore.py::test_gap_dangling_sidecar_link[family]
+30 failed, 139 passed, 5 warnings in 10.08s

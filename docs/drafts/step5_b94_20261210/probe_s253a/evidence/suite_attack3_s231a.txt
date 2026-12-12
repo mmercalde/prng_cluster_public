@@ -1,0 +1,1381 @@
+..............FFF..F.FFF..FFFFF                                          [100%]
+=================================== FAILURES ===================================
+_______________ test_gap_dangling_sidecar_link_of_the_last_child _______________
+
+tmp_path = PosixPath('/tmp/s253a/pt_attack3_s231a/test_gap_dangling_sidecar_link0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7a5b39b76e30>
+
+    def test_gap_dangling_sidecar_link_of_the_last_child(tmp_path, monkeypatch):
+        """The last child leaves its sidecar as a link to nothing: the winner's sidecar must not be written through it."""
+        T._baseline(tmp_path, monkeypatch)
+        real = MPO._s88_safe_mkdir
+    
+        def fake_run(cmd, **kw):
+            m = cmd[cmd.index("--model-type") + 1]
+            body = f"new:{m}".encode()
+            (RIN / OWN[m]).write_bytes(body)
+            if m == "catboost":
+                (RIN / SC).symlink_to(tmp_path / "nowhere.json")
+            else:
+                (RIN / SC).write_bytes(T._sidecar(m, body, 0.9 if m == "lightgbm" else 0.1))
+            return subprocess.CompletedProcess(cmd, 0)
+        monkeypatch.setattr(subprocess, "run", fake_run)
+>       assert MPO._s88_run_compare_models({"survivors": "s", "lottery_data": "l", "trials": 1}) == 0
+
+/tmp/s253a/lane/docs/drafts/step5_b94_20261210/test_s231a_attack3.py:99: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+args_dict = {'survivors': 's', 'lottery_data': 'l', 'trials': 1}
+
+    def _s88_run_compare_models(args_dict):
+        """
+        Runs single-model Optuna training for each model type in a subprocess using
+        the existing, correct path, and archives artifacts per model.
+        """
+        import os, sys, json, subprocess
+    
+        model_list = ["neural_net", "lightgbm", "xgboost", "catboost"]
+    
+        # --- S90: Skip registry integration ---
+        # Read model_skip_registry.json and exclude models with active skips.
+        # This prevents wasting compute on models that have hit consecutive
+        # critical failures (e.g., neural_net with 14 consecutive criticals).
+        skip_registry_path = os.path.join("diagnostics_outputs", "model_skip_registry.json")
+        skipped_models = []
+        if os.path.isfile(skip_registry_path):
+            try:
+                with open(skip_registry_path) as _sf:
+                    _skip_reg = json.load(_sf)
+                # Default threshold matches training_health_check.py DEFAULT_SKIP_RULES
+                _skip_threshold = 3
+                _skip_bench = "off"   # [BENCHING] default matches training_health_check.DEFAULT_BENCHING
+                _rules_fb = {}        # [R1 F5] model_skip_rules for the import-failure fallback
+                # Try to read from watcher_policies.json for consistency
+                if os.path.isfile("watcher_policies.json"):
+                    try:
+                        with open("watcher_policies.json") as _pf:
+                            _policies = json.load(_pf)
+                        _skip_threshold = (_policies
+                            .get("training_diagnostics", {})
+                            .get("model_skip_rules", {})
+                            .get("max_consecutive_critical", 3))
+                        _rules_fb = _policies.get("training_diagnostics", {}).get("model_skip_rules", {}) or {}
+                        _skip_bench = _rules_fb.get("benching", "off")
+                    except Exception:
+                        pass
+                try:  # [CH14-DIAG CD-09] same expiry rule as training_health_check.is_model_skipped
+                    from training_health_check import skip_active as _skip_active, _load_policies as _thc_policies
+                    _skip_rules = _thc_policies().get("model_skip_rules", {})
+                except ImportError:
+                    _skip_active = None
+                    if _skip_bench not in ("off", "on"):
+                        raise ValueError(f"model_skip_rules.benching must be one of ('off', 'on'), got {_skip_bench!r}")
+                _why_models = []      # [BENCHING] off: kept in the comparison, why-report needed
+                for _model, _entry in _skip_reg.items():
+                    if _skip_active is not None:
+                        _active, _info = _skip_active(_entry, _skip_rules)
+                        _why = bool(_info.get("why_report_needed"))
+                    else:
+                        _over = _entry.get("consecutive_critical", 0) >= _skip_threshold
+                        _active, _why = _over and _skip_bench == "on", _over and _skip_bench == "off"
+                        if _active and _rules_fb.get("expiry_mode") == "hours":   # [R1 F5] as skip_active
+                            try:
+                                from datetime import datetime as _dt, timezone as _tz
+                                _lc = _dt.fromisoformat(str(_entry.get("last_critical")))
+                                _lc = _lc if _lc.tzinfo else _lc.replace(tzinfo=_tz.utc)
+                                _active = (_dt.now(_tz.utc) - _lc).total_seconds() < \
+                                    3600 * float(_rules_fb.get("skip_duration_hours", 24))
+                            except (TypeError, ValueError):
+                                pass  # no readable last_critical: the skip is kept, as skip_active
+                    if _active:
+                        skipped_models.append(_model)
+                    elif _why:
+                        _why_models.append(_model)
+                if _why_models:
+                    print(f"[S90][WHY-REPORT] Benching off: {_why_models} at or over "
+                          f"max_consecutive_critical; kept in the comparison; why-report needed "
+                          f"(flag file written by training_health_check)")
+                if skipped_models:
+                    original_count = len(model_list)
+                    model_list = [m for m in model_list if m not in skipped_models]
+                    print(f"[S90][SKIP] Excluded {len(skipped_models)} model(s) via skip registry: {skipped_models}")
+                    print(f"[S90][SKIP] Training {len(model_list)}/{original_count}: {model_list}")
+                    if not model_list:
+                        raise RuntimeError("All model types are in skip state. Reset skip registry or investigate.")
+            except (json.JSONDecodeError, IOError) as e:
+                print(f"[S90][SKIP] Warning: Could not read skip registry: {e}")
+        # --- End S90 skip registry integration ---
+    
+        trials = int(args_dict.get("trials", 1))
+        if trials < 1:
+            raise ValueError(f"--trials must be >= 1, got {trials}")
+    
+        run_id = f"S88_{_s88_now_utc()}"
+    
+        models_root = os.path.join("models", "reinforcement", "compare_models", run_id)
+        diag_root   = os.path.join("diagnostics_outputs")
+        _s88_safe_mkdir(models_root)
+        _s88_safe_mkdir(diag_root)
+    
+        # Preserve baseline outputs if present (best-effort)
+        baseline_backup = os.path.join(models_root, "baseline_backup")
+        _s88_safe_mkdir(baseline_backup)
+        _b94_base = {}  # [B94 R2 Q6] which files were there: looked up once, not again at the put-back
+        for fn in ["best_model.cbm", "best_model.meta.json", "best_model.pt", "best_model.pth",
+                   "best_model.txt", "best_model.json"]:  # [B94 Q2] .txt/.json too (lightgbm, xgboost)
+            _b94_base[fn] = _s88_copy_if_exists(os.path.join("models","reinforcement",fn), os.path.join(baseline_backup, fn))
+        _b94_model_files = ["best_model.cbm", "best_model.pt", "best_model.pth", "best_model.txt", "best_model.json"]  # [B94 Q2]
+        _b94_pre = os.path.join(models_root, "_b94_pre_child")  # [B94 Q2] canonical model files as each child found them
+        # [R1-9] the canonical sidecar and where its current bytes are archived (checked before each child)
+        _r19_canon = os.path.join("models", "reinforcement", "best_model.meta.json")
+        _r19_kept = os.path.join(baseline_backup, "best_model.meta.json")
+        _b94_base_sha = _r19_sha256(_r19_kept) if _b94_base["best_model.meta.json"] else None  # [rule 9] checked on put-back
+    
+        summary = {
+            "schema_version": "1.0.0",
+            "run_id": run_id,
+            "trials_per_model": trials,
+            "total_expected_trials": trials * len(model_list),
+            "models": {},
+            "timestamp_utc": run_id.replace("S88_", ""),
+            "note": "S88 hotfix: --compare-models now runs Optuna trials per model by invoking single-model path per model.",
+        }
+        out_path = os.path.join(diag_root, f"compare_models_summary_{run_id}.json")
+    
+        # Build common argv for subprocess calls
+        # We re-invoke THIS script file with --model-type set, and --compare-models removed.
+        survivors = args_dict.get("survivors")
+        lottery_data = args_dict.get("lottery_data")
+        enable_diagnostics = bool(args_dict.get("enable_diagnostics", False))
+    
+        if not survivors or not lottery_data:
+            raise RuntimeError("S88 compare-models runner requires --survivors and --lottery-data")
+    
+        py = sys.executable
+        script = os.path.abspath(sys.argv[0])  # Always the executed script (resilient to refactoring)
+    
+        for m in model_list:
+            model_out_dir = os.path.join(models_root, m)
+            _s88_safe_mkdir(model_out_dir)
+    
+            cmd = [
+                py, script,
+                "--survivors", survivors,
+                "--lottery-data", lottery_data,
+                "--model-type", m,
+                "--trials", str(trials),
+            ]
+            # [R1-6] each child writes its own sidecar: give it the same holdout file (and check)
+            if args_dict.get("holdout_history"):
+                cmd.extend(["--holdout-history", str(args_dict["holdout_history"])])
+            if args_dict.get("holdout_draws") is not None:
+                cmd.extend(["--holdout-draws", str(args_dict["holdout_draws"])])
+            # [S115] a given split seed goes to every child (none given: each child uses the same fixed default)
+            if args_dict.get("split_seed") is not None:
+                cmd.extend(["--split-seed", str(int(args_dict["split_seed"]))])
+            if enable_diagnostics:
+                cmd.append("--enable-diagnostics")
+                # [CH14-DIAG waves 1-2] thread report options to the child (legacy = no flags);
+                # every child of one compare run gets the same run id (CD-07)
+                import training_diagnostics as _td
+                if "diagnostics_options" not in args_dict:  # caller without the bundle: build it once
+                    from types import SimpleNamespace as _NS
+                    args_dict["diagnostics_options"] = _td.diagnostics_options_from_args(_NS(**args_dict))
+                cmd.extend(_td.diagnostics_child_flags(args_dict.get("diagnostics_options")))
+    
+            # -- Category B: Inject NN-specific flags (Team Beta Option A) --
+            # normalize_features and use_leaky_relu are ALWAYS ON for neural_net.
+            # These are fixed policy, not CLI-toggleable in compare-models mode.
+            # Flags consumed by train_single_trial.py v1.1.0 (Phase 1).
+            if m == "neural_net":
+                cmd.append("--normalize-features")
+                cmd.append("--use-leaky-relu")
+                # Thread dropout override if WATCHER retry provided one (best-effort)
+                _dropout_override = args_dict.get("dropout_override") or args_dict.get("dropout")
+                if _dropout_override is not None:
+                    try:
+                        _d = float(_dropout_override)
+                        cmd.extend(["--dropout", str(_d)])
+                    except Exception:
+                        print(f"[CAT-B] Invalid dropout override: {_dropout_override!r} (ignored)")
+                        _d = None
+                else:
+                    _d = None
+                print(f"[CAT-B] Option A: forcing normalize+leaky for NN"
+                      + (f", dropout={_d}" if _d is not None else ""))
+    
+            # IMPORTANT: ensure compare-models is not set in subcall
+            # (we're in single-model mode)
+            env = os.environ.copy()
+            env["S88_COMPARE_MODELS_CHILD"] = "1"
+            # [B94 R2 Q4] the child writes its sidecar into its family folder; only this process writes the canonical one
+            _b94_side = os.path.join(model_out_dir, "best_model.meta.json")
+            env["S88_COMPARE_CHILD_SIDECAR"] = os.path.abspath(_b94_side)
+            if m == "lightgbm":
+                env["S88_FORCE_LGBM_CPU"] = "1"
+    
+            # [item 4] step2_apply on: each child re-checks the rows and records the pin itself
+            if args_dict.get("step2_apply") == "on":
+                cmd.extend(["--step2-apply", "on", "--step2-config", str(args_dict.get("step2_config"))])
+                # [item 4c fix 1, B2] the record the parent checked is the one each child checks
+                if args_dict.get("step3_binding"):
+                    cmd.extend(["--step3-binding", str(args_dict["step3_binding"])])
+    
+            # [grading fix 5, attack-3 B2] each child writes its own sidecar: pass the switch on.
+            # [grading fix 6, owner ruling 2026-11-29 21:00: default on] the parent's value is passed
+            # as given (on or off), so an off parent's children write nothing. A caller whose args_dict
+            # has no such key (not main()) adds no flag; its children then take the default.
+            if args_dict.get("record_training_input") in ("on", "off"):
+                cmd.extend(["--record-training-input", args_dict["record_training_input"]])
+    
+            # [W3] binding request: each child stages its own pair under diagnostics_outputs/<run id>/cmp-<family>/
+            _w3_rid = args_dict.get("binding_run_id")
+            if _w3_rid:
+                cmd.extend(["--binding-run-id", str(_w3_rid), "--binding-model-id", f"cmp-{m}"])
+                if args_dict.get("binding_run_started_at"):
+                    cmd.extend(["--binding-run-started-at", str(args_dict["binding_run_started_at"])])
+    
+            print(f"[S88][COMPARE] Running {m} with {trials} trials via single-model Optuna path...")
+            # [R1-9] an earlier pass's or family's sidecar must not be scored as this family's
+            with _b94_restoring(out_path, summary, f"saving the model files before the {m} child", baseline_backup):
+                _r19_clear_canonical_sidecar(_r19_canon, _r19_kept)
+                if _b94_there(_b94_side):  # a run folder used before (same second): that sidecar is not this child's
+                    raise RuntimeError(f"[B94] {_b94_side} is there before the {m} child has run; refusing to score it")
+                shutil.rmtree(_b94_pre, ignore_errors=True)  # [B94 Q2 F1/F2] snapshot so a failed child can be undone
+                _s88_safe_mkdir(_b94_pre)  # [B94 Q2]
+                _b94_had = {fn: _s88_copy_if_exists(os.path.join("models", "reinforcement", fn), os.path.join(_b94_pre, fn))
+                            for fn in _b94_model_files}  # [B94 Q2]
+            proc = subprocess.run(cmd, env=env, stdout=sys.stdout, stderr=sys.stderr)
+            rc = proc.returncode
+            # [B94 R1 Q6] the outcome goes to disk before any file is archived or put back; the full record replaces it below
+            summary["models"][m] = {"returncode": rc}
+            if rc != 0:
+                summary["models"][m]["failure_cause"] = f"rc {rc}, no output captured"
+            _b94_write_summary(out_path, summary, incomplete=f"after the {m} child exited")
+            if _w3_rid:  # [W3] a child's pair is publishable ONLY when the child exited 0 (Beta X-W3 R1 Q2)
+                try:
+                    import training_diagnostics as _w3_td
+                    _w3_stage = os.path.join("diagnostics_outputs", str(_w3_rid), f"cmp-{m}")
+                    if rc == 0:
+                        _w3_ok, _w3_why = _w3_td.w3_publish(_w3_stage, str(_w3_rid), m)
+                    else:
+                        _w3_ok, _w3_why = False, f"child exit {rc}: not published"
+                    print(f"[W3][COMPARE] {m} identity {'published' if _w3_ok else 'NOT published'}: {_w3_why}")
+                except Exception as _w3_err:  # never changes the compare run
+                    print(f"[W3][COMPARE] {m} identity not published (non-fatal): {_w3_err}")
+    
+            # Archive artifacts best-effort
+            # (we don't assume exact artifact set; we grab common ones)
+            produced = {}
+            _b94_not_copied = []  # [B94 Q2] model files a failed child left that were not archived
+            _b94_cleared = {}  # [B94 Q2 F1/F2] a failed child's model files are cleared from models/reinforcement
+            with _b94_restoring(out_path, summary, f"archiving the {m} child's files", model_out_dir):
+                # [B94 R2 Q4] the canonical sidecar was cleared and the child was told to write elsewhere. One that is there
+                # now was not published by this run: it is moved into the family folder and the run stops
+                _b94_stray = os.path.join(model_out_dir, "unexpected_canonical_sidecar.json")
+                try:
+                    os.replace(_r19_canon, _b94_stray)
+                except FileNotFoundError:
+                    pass
+                else:
+>                   raise RuntimeError(f"[B94] {_r19_canon} was written while the {m} child ran; moved to {_b94_stray}")
+E                   RuntimeError: [B94] models/reinforcement/best_model.meta.json was written while the neural_net child ran; moved to models/reinforcement/compare_models/S88_20261211_155539/neural_net/unexpected_canonical_sidecar.json
+
+/tmp/s253a/lane/meta_prediction_optimizer_anti_overfit.py:502: RuntimeError
+----------------------------- Captured stdout call -----------------------------
+[CAT-B] Option A: forcing normalize+leaky for NN
+[S88][COMPARE] Running neural_net with 1 trials via single-model Optuna path...
+___________________ test_really_full_disk[rollback-models0] ____________________
+
+tmp_path = PosixPath('/tmp/s253a/pt_attack3_s231a/test_really_full_disk_rollback0')
+which = 'rollback', models = {'neural_net': 1}
+
+    @pytest.mark.parametrize("which, models", [("rollback", {"neural_net": 1}), ("winner", dict.fromkeys(FAMS, 0))])
+    def test_really_full_disk(tmp_path, which, models):
+        (tmp_path / "fs").mkdir()
+        (tmp_path / "run.py").write_text(FULL)
+        cmd = (f"mount -t tmpfs -o size=280k tmpfs {tmp_path}/fs && {sys.executable} -B {tmp_path}/run.py {MPO.__file__} "
+               f"{tmp_path}/fs {which}")
+        p = subprocess.run(["unshare", "-Urm", "sh", "-c", cmd], capture_output=True, text=True, cwd=REPO,
+                           env={**os.environ, "PYTHONPATH": str(REPO), "CUDA_VISIBLE_DEVICES": ""})
+        if "unshare" in p.stderr[:40] or "mount:" in p.stderr[:200]:
+            pytest.skip("no private mount here")
+        print(p.stderr[-900:])
+>       assert f"RAISED {errno.ENOSPC}" in p.stderr
+E       assert 'RAISED 28' in 'Traceback (most recent call last):\n  File "/tmp/s253a/pt_attack3_s231a/test_really_full_disk_rollback0/run.py", line...d ran; moved to models/reinforcement/compare_models/S88_20261211_155540/neural_net/unexpected_canonical_sidecar.json\n'
+E        +  where 'Traceback (most recent call last):\n  File "/tmp/s253a/pt_attack3_s231a/test_really_full_disk_rollback0/run.py", line...d ran; moved to models/reinforcement/compare_models/S88_20261211_155540/neural_net/unexpected_canonical_sidecar.json\n' = CompletedProcess(args=['unshare', '-Urm', 'sh', '-c', 'mount -t tmpfs -o size=280k tmpfs /tmp/s253a/pt_attack3_s231a/t... ran; moved to models/reinforcement/compare_models/S88_20261211_155540/neural_net/unexpected_canonical_sidecar.json\n').stderr
+
+docs/drafts/step5_b94_20261210/test_s231a_attack3.py:163: AssertionError
+----------------------------- Captured stdout call -----------------------------
+Traceback (most recent call last):
+  File "/tmp/s253a/pt_attack3_s231a/test_really_full_disk_rollback0/run.py", line 37, in <module>
+    print("RC", M._s88_run_compare_models({"survivors": "s", "lottery_data": "l", "trials": 1}), file=sys.stderr)
+  File "/tmp/s253a/lane/meta_prediction_optimizer_anti_overfit.py", line 502, in _s88_run_compare_models
+    raise RuntimeError(f"[B94] {_r19_canon} was written while the {m} child ran; moved to {_b94_stray}")
+RuntimeError: [B94] models/reinforcement/best_model.meta.json was written while the neural_net child ran; moved to models/reinforcement/compare_models/S88_20261211_155540/neural_net/unexpected_canonical_sidecar.json
+
+____________________ test_really_full_disk[winner-models1] _____________________
+
+tmp_path = PosixPath('/tmp/s253a/pt_attack3_s231a/test_really_full_disk_winner_m0')
+which = 'winner'
+models = {'neural_net': 0, 'lightgbm': 0, 'xgboost': 0, 'catboost': 0}
+
+    @pytest.mark.parametrize("which, models", [("rollback", {"neural_net": 1}), ("winner", dict.fromkeys(FAMS, 0))])
+    def test_really_full_disk(tmp_path, which, models):
+        (tmp_path / "fs").mkdir()
+        (tmp_path / "run.py").write_text(FULL)
+        cmd = (f"mount -t tmpfs -o size=280k tmpfs {tmp_path}/fs && {sys.executable} -B {tmp_path}/run.py {MPO.__file__} "
+               f"{tmp_path}/fs {which}")
+        p = subprocess.run(["unshare", "-Urm", "sh", "-c", cmd], capture_output=True, text=True, cwd=REPO,
+                           env={**os.environ, "PYTHONPATH": str(REPO), "CUDA_VISIBLE_DEVICES": ""})
+        if "unshare" in p.stderr[:40] or "mount:" in p.stderr[:200]:
+            pytest.skip("no private mount here")
+        print(p.stderr[-900:])
+>       assert f"RAISED {errno.ENOSPC}" in p.stderr
+E       assert 'RAISED 28' in 'Traceback (most recent call last):\n  File "/tmp/s253a/pt_attack3_s231a/test_really_full_disk_winner_m0/run.py", line...d ran; moved to models/reinforcement/compare_models/S88_20261211_155542/neural_net/unexpected_canonical_sidecar.json\n'
+E        +  where 'Traceback (most recent call last):\n  File "/tmp/s253a/pt_attack3_s231a/test_really_full_disk_winner_m0/run.py", line...d ran; moved to models/reinforcement/compare_models/S88_20261211_155542/neural_net/unexpected_canonical_sidecar.json\n' = CompletedProcess(args=['unshare', '-Urm', 'sh', '-c', 'mount -t tmpfs -o size=280k tmpfs /tmp/s253a/pt_attack3_s231a/t... ran; moved to models/reinforcement/compare_models/S88_20261211_155542/neural_net/unexpected_canonical_sidecar.json\n').stderr
+
+docs/drafts/step5_b94_20261210/test_s231a_attack3.py:163: AssertionError
+----------------------------- Captured stdout call -----------------------------
+Traceback (most recent call last):
+  File "/tmp/s253a/pt_attack3_s231a/test_really_full_disk_winner_m0/run.py", line 37, in <module>
+    print("RC", M._s88_run_compare_models({"survivors": "s", "lottery_data": "l", "trials": 1}), file=sys.stderr)
+  File "/tmp/s253a/lane/meta_prediction_optimizer_anti_overfit.py", line 502, in _s88_run_compare_models
+    raise RuntimeError(f"[B94] {_r19_canon} was written while the {m} child ran; moved to {_b94_stray}")
+RuntimeError: [B94] models/reinforcement/best_model.meta.json was written while the neural_net child ran; moved to models/reinforcement/compare_models/S88_20261211_155542/neural_net/unexpected_canonical_sidecar.json
+
+_______ test_winner_copy_over_another_process_leaves_no_wrong_pair[True] _______
+
+tmp_path = PosixPath('/tmp/s253a/pt_attack3_s231a/test_winner_copy_over_another_0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7a5b64656290>
+winner_has_sidecar = True
+
+    @pytest.mark.parametrize("winner_has_sidecar", [True, False])
+    def test_winner_copy_over_another_process_leaves_no_wrong_pair(tmp_path, monkeypatch, winner_has_sidecar):
+        T._baseline(tmp_path, monkeypatch)
+>       assert _late_writer(monkeypatch, winner_has_sidecar) == 0
+
+/tmp/s253a/lane/docs/drafts/step5_b94_20261210/test_s231a_attack3.py:223: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/tmp/s253a/lane/docs/drafts/step5_b94_20261210/test_s231a_attack3.py:217: in _late_writer
+    return MPO._s88_run_compare_models({"survivors": "s", "lottery_data": "l", "trials": 1})
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+args_dict = {'survivors': 's', 'lottery_data': 'l', 'trials': 1}
+
+    def _s88_run_compare_models(args_dict):
+        """
+        Runs single-model Optuna training for each model type in a subprocess using
+        the existing, correct path, and archives artifacts per model.
+        """
+        import os, sys, json, subprocess
+    
+        model_list = ["neural_net", "lightgbm", "xgboost", "catboost"]
+    
+        # --- S90: Skip registry integration ---
+        # Read model_skip_registry.json and exclude models with active skips.
+        # This prevents wasting compute on models that have hit consecutive
+        # critical failures (e.g., neural_net with 14 consecutive criticals).
+        skip_registry_path = os.path.join("diagnostics_outputs", "model_skip_registry.json")
+        skipped_models = []
+        if os.path.isfile(skip_registry_path):
+            try:
+                with open(skip_registry_path) as _sf:
+                    _skip_reg = json.load(_sf)
+                # Default threshold matches training_health_check.py DEFAULT_SKIP_RULES
+                _skip_threshold = 3
+                _skip_bench = "off"   # [BENCHING] default matches training_health_check.DEFAULT_BENCHING
+                _rules_fb = {}        # [R1 F5] model_skip_rules for the import-failure fallback
+                # Try to read from watcher_policies.json for consistency
+                if os.path.isfile("watcher_policies.json"):
+                    try:
+                        with open("watcher_policies.json") as _pf:
+                            _policies = json.load(_pf)
+                        _skip_threshold = (_policies
+                            .get("training_diagnostics", {})
+                            .get("model_skip_rules", {})
+                            .get("max_consecutive_critical", 3))
+                        _rules_fb = _policies.get("training_diagnostics", {}).get("model_skip_rules", {}) or {}
+                        _skip_bench = _rules_fb.get("benching", "off")
+                    except Exception:
+                        pass
+                try:  # [CH14-DIAG CD-09] same expiry rule as training_health_check.is_model_skipped
+                    from training_health_check import skip_active as _skip_active, _load_policies as _thc_policies
+                    _skip_rules = _thc_policies().get("model_skip_rules", {})
+                except ImportError:
+                    _skip_active = None
+                    if _skip_bench not in ("off", "on"):
+                        raise ValueError(f"model_skip_rules.benching must be one of ('off', 'on'), got {_skip_bench!r}")
+                _why_models = []      # [BENCHING] off: kept in the comparison, why-report needed
+                for _model, _entry in _skip_reg.items():
+                    if _skip_active is not None:
+                        _active, _info = _skip_active(_entry, _skip_rules)
+                        _why = bool(_info.get("why_report_needed"))
+                    else:
+                        _over = _entry.get("consecutive_critical", 0) >= _skip_threshold
+                        _active, _why = _over and _skip_bench == "on", _over and _skip_bench == "off"
+                        if _active and _rules_fb.get("expiry_mode") == "hours":   # [R1 F5] as skip_active
+                            try:
+                                from datetime import datetime as _dt, timezone as _tz
+                                _lc = _dt.fromisoformat(str(_entry.get("last_critical")))
+                                _lc = _lc if _lc.tzinfo else _lc.replace(tzinfo=_tz.utc)
+                                _active = (_dt.now(_tz.utc) - _lc).total_seconds() < \
+                                    3600 * float(_rules_fb.get("skip_duration_hours", 24))
+                            except (TypeError, ValueError):
+                                pass  # no readable last_critical: the skip is kept, as skip_active
+                    if _active:
+                        skipped_models.append(_model)
+                    elif _why:
+                        _why_models.append(_model)
+                if _why_models:
+                    print(f"[S90][WHY-REPORT] Benching off: {_why_models} at or over "
+                          f"max_consecutive_critical; kept in the comparison; why-report needed "
+                          f"(flag file written by training_health_check)")
+                if skipped_models:
+                    original_count = len(model_list)
+                    model_list = [m for m in model_list if m not in skipped_models]
+                    print(f"[S90][SKIP] Excluded {len(skipped_models)} model(s) via skip registry: {skipped_models}")
+                    print(f"[S90][SKIP] Training {len(model_list)}/{original_count}: {model_list}")
+                    if not model_list:
+                        raise RuntimeError("All model types are in skip state. Reset skip registry or investigate.")
+            except (json.JSONDecodeError, IOError) as e:
+                print(f"[S90][SKIP] Warning: Could not read skip registry: {e}")
+        # --- End S90 skip registry integration ---
+    
+        trials = int(args_dict.get("trials", 1))
+        if trials < 1:
+            raise ValueError(f"--trials must be >= 1, got {trials}")
+    
+        run_id = f"S88_{_s88_now_utc()}"
+    
+        models_root = os.path.join("models", "reinforcement", "compare_models", run_id)
+        diag_root   = os.path.join("diagnostics_outputs")
+        _s88_safe_mkdir(models_root)
+        _s88_safe_mkdir(diag_root)
+    
+        # Preserve baseline outputs if present (best-effort)
+        baseline_backup = os.path.join(models_root, "baseline_backup")
+        _s88_safe_mkdir(baseline_backup)
+        _b94_base = {}  # [B94 R2 Q6] which files were there: looked up once, not again at the put-back
+        for fn in ["best_model.cbm", "best_model.meta.json", "best_model.pt", "best_model.pth",
+                   "best_model.txt", "best_model.json"]:  # [B94 Q2] .txt/.json too (lightgbm, xgboost)
+            _b94_base[fn] = _s88_copy_if_exists(os.path.join("models","reinforcement",fn), os.path.join(baseline_backup, fn))
+        _b94_model_files = ["best_model.cbm", "best_model.pt", "best_model.pth", "best_model.txt", "best_model.json"]  # [B94 Q2]
+        _b94_pre = os.path.join(models_root, "_b94_pre_child")  # [B94 Q2] canonical model files as each child found them
+        # [R1-9] the canonical sidecar and where its current bytes are archived (checked before each child)
+        _r19_canon = os.path.join("models", "reinforcement", "best_model.meta.json")
+        _r19_kept = os.path.join(baseline_backup, "best_model.meta.json")
+        _b94_base_sha = _r19_sha256(_r19_kept) if _b94_base["best_model.meta.json"] else None  # [rule 9] checked on put-back
+    
+        summary = {
+            "schema_version": "1.0.0",
+            "run_id": run_id,
+            "trials_per_model": trials,
+            "total_expected_trials": trials * len(model_list),
+            "models": {},
+            "timestamp_utc": run_id.replace("S88_", ""),
+            "note": "S88 hotfix: --compare-models now runs Optuna trials per model by invoking single-model path per model.",
+        }
+        out_path = os.path.join(diag_root, f"compare_models_summary_{run_id}.json")
+    
+        # Build common argv for subprocess calls
+        # We re-invoke THIS script file with --model-type set, and --compare-models removed.
+        survivors = args_dict.get("survivors")
+        lottery_data = args_dict.get("lottery_data")
+        enable_diagnostics = bool(args_dict.get("enable_diagnostics", False))
+    
+        if not survivors or not lottery_data:
+            raise RuntimeError("S88 compare-models runner requires --survivors and --lottery-data")
+    
+        py = sys.executable
+        script = os.path.abspath(sys.argv[0])  # Always the executed script (resilient to refactoring)
+    
+        for m in model_list:
+            model_out_dir = os.path.join(models_root, m)
+            _s88_safe_mkdir(model_out_dir)
+    
+            cmd = [
+                py, script,
+                "--survivors", survivors,
+                "--lottery-data", lottery_data,
+                "--model-type", m,
+                "--trials", str(trials),
+            ]
+            # [R1-6] each child writes its own sidecar: give it the same holdout file (and check)
+            if args_dict.get("holdout_history"):
+                cmd.extend(["--holdout-history", str(args_dict["holdout_history"])])
+            if args_dict.get("holdout_draws") is not None:
+                cmd.extend(["--holdout-draws", str(args_dict["holdout_draws"])])
+            # [S115] a given split seed goes to every child (none given: each child uses the same fixed default)
+            if args_dict.get("split_seed") is not None:
+                cmd.extend(["--split-seed", str(int(args_dict["split_seed"]))])
+            if enable_diagnostics:
+                cmd.append("--enable-diagnostics")
+                # [CH14-DIAG waves 1-2] thread report options to the child (legacy = no flags);
+                # every child of one compare run gets the same run id (CD-07)
+                import training_diagnostics as _td
+                if "diagnostics_options" not in args_dict:  # caller without the bundle: build it once
+                    from types import SimpleNamespace as _NS
+                    args_dict["diagnostics_options"] = _td.diagnostics_options_from_args(_NS(**args_dict))
+                cmd.extend(_td.diagnostics_child_flags(args_dict.get("diagnostics_options")))
+    
+            # -- Category B: Inject NN-specific flags (Team Beta Option A) --
+            # normalize_features and use_leaky_relu are ALWAYS ON for neural_net.
+            # These are fixed policy, not CLI-toggleable in compare-models mode.
+            # Flags consumed by train_single_trial.py v1.1.0 (Phase 1).
+            if m == "neural_net":
+                cmd.append("--normalize-features")
+                cmd.append("--use-leaky-relu")
+                # Thread dropout override if WATCHER retry provided one (best-effort)
+                _dropout_override = args_dict.get("dropout_override") or args_dict.get("dropout")
+                if _dropout_override is not None:
+                    try:
+                        _d = float(_dropout_override)
+                        cmd.extend(["--dropout", str(_d)])
+                    except Exception:
+                        print(f"[CAT-B] Invalid dropout override: {_dropout_override!r} (ignored)")
+                        _d = None
+                else:
+                    _d = None
+                print(f"[CAT-B] Option A: forcing normalize+leaky for NN"
+                      + (f", dropout={_d}" if _d is not None else ""))
+    
+            # IMPORTANT: ensure compare-models is not set in subcall
+            # (we're in single-model mode)
+            env = os.environ.copy()
+            env["S88_COMPARE_MODELS_CHILD"] = "1"
+            # [B94 R2 Q4] the child writes its sidecar into its family folder; only this process writes the canonical one
+            _b94_side = os.path.join(model_out_dir, "best_model.meta.json")
+            env["S88_COMPARE_CHILD_SIDECAR"] = os.path.abspath(_b94_side)
+            if m == "lightgbm":
+                env["S88_FORCE_LGBM_CPU"] = "1"
+    
+            # [item 4] step2_apply on: each child re-checks the rows and records the pin itself
+            if args_dict.get("step2_apply") == "on":
+                cmd.extend(["--step2-apply", "on", "--step2-config", str(args_dict.get("step2_config"))])
+                # [item 4c fix 1, B2] the record the parent checked is the one each child checks
+                if args_dict.get("step3_binding"):
+                    cmd.extend(["--step3-binding", str(args_dict["step3_binding"])])
+    
+            # [grading fix 5, attack-3 B2] each child writes its own sidecar: pass the switch on.
+            # [grading fix 6, owner ruling 2026-11-29 21:00: default on] the parent's value is passed
+            # as given (on or off), so an off parent's children write nothing. A caller whose args_dict
+            # has no such key (not main()) adds no flag; its children then take the default.
+            if args_dict.get("record_training_input") in ("on", "off"):
+                cmd.extend(["--record-training-input", args_dict["record_training_input"]])
+    
+            # [W3] binding request: each child stages its own pair under diagnostics_outputs/<run id>/cmp-<family>/
+            _w3_rid = args_dict.get("binding_run_id")
+            if _w3_rid:
+                cmd.extend(["--binding-run-id", str(_w3_rid), "--binding-model-id", f"cmp-{m}"])
+                if args_dict.get("binding_run_started_at"):
+                    cmd.extend(["--binding-run-started-at", str(args_dict["binding_run_started_at"])])
+    
+            print(f"[S88][COMPARE] Running {m} with {trials} trials via single-model Optuna path...")
+            # [R1-9] an earlier pass's or family's sidecar must not be scored as this family's
+            with _b94_restoring(out_path, summary, f"saving the model files before the {m} child", baseline_backup):
+                _r19_clear_canonical_sidecar(_r19_canon, _r19_kept)
+                if _b94_there(_b94_side):  # a run folder used before (same second): that sidecar is not this child's
+                    raise RuntimeError(f"[B94] {_b94_side} is there before the {m} child has run; refusing to score it")
+                shutil.rmtree(_b94_pre, ignore_errors=True)  # [B94 Q2 F1/F2] snapshot so a failed child can be undone
+                _s88_safe_mkdir(_b94_pre)  # [B94 Q2]
+                _b94_had = {fn: _s88_copy_if_exists(os.path.join("models", "reinforcement", fn), os.path.join(_b94_pre, fn))
+                            for fn in _b94_model_files}  # [B94 Q2]
+            proc = subprocess.run(cmd, env=env, stdout=sys.stdout, stderr=sys.stderr)
+            rc = proc.returncode
+            # [B94 R1 Q6] the outcome goes to disk before any file is archived or put back; the full record replaces it below
+            summary["models"][m] = {"returncode": rc}
+            if rc != 0:
+                summary["models"][m]["failure_cause"] = f"rc {rc}, no output captured"
+            _b94_write_summary(out_path, summary, incomplete=f"after the {m} child exited")
+            if _w3_rid:  # [W3] a child's pair is publishable ONLY when the child exited 0 (Beta X-W3 R1 Q2)
+                try:
+                    import training_diagnostics as _w3_td
+                    _w3_stage = os.path.join("diagnostics_outputs", str(_w3_rid), f"cmp-{m}")
+                    if rc == 0:
+                        _w3_ok, _w3_why = _w3_td.w3_publish(_w3_stage, str(_w3_rid), m)
+                    else:
+                        _w3_ok, _w3_why = False, f"child exit {rc}: not published"
+                    print(f"[W3][COMPARE] {m} identity {'published' if _w3_ok else 'NOT published'}: {_w3_why}")
+                except Exception as _w3_err:  # never changes the compare run
+                    print(f"[W3][COMPARE] {m} identity not published (non-fatal): {_w3_err}")
+    
+            # Archive artifacts best-effort
+            # (we don't assume exact artifact set; we grab common ones)
+            produced = {}
+            _b94_not_copied = []  # [B94 Q2] model files a failed child left that were not archived
+            _b94_cleared = {}  # [B94 Q2 F1/F2] a failed child's model files are cleared from models/reinforcement
+            with _b94_restoring(out_path, summary, f"archiving the {m} child's files", model_out_dir):
+                # [B94 R2 Q4] the canonical sidecar was cleared and the child was told to write elsewhere. One that is there
+                # now was not published by this run: it is moved into the family folder and the run stops
+                _b94_stray = os.path.join(model_out_dir, "unexpected_canonical_sidecar.json")
+                try:
+                    os.replace(_r19_canon, _b94_stray)
+                except FileNotFoundError:
+                    pass
+                else:
+>                   raise RuntimeError(f"[B94] {_r19_canon} was written while the {m} child ran; moved to {_b94_stray}")
+E                   RuntimeError: [B94] models/reinforcement/best_model.meta.json was written while the neural_net child ran; moved to models/reinforcement/compare_models/S88_20261211_155542/neural_net/unexpected_canonical_sidecar.json
+
+/tmp/s253a/lane/meta_prediction_optimizer_anti_overfit.py:502: RuntimeError
+----------------------------- Captured stdout call -----------------------------
+[CAT-B] Option A: forcing normalize+leaky for NN
+[S88][COMPARE] Running neural_net with 1 trials via single-model Optuna path...
+___________ test_winner_copy_does_not_lose_the_other_process_sidecar ___________
+
+tmp_path = PosixPath('/tmp/s253a/pt_attack3_s231a/test_winner_copy_does_not_lose0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7a5b6464df00>
+
+    def test_winner_copy_does_not_lose_the_other_process_sidecar(tmp_path, monkeypatch):
+        """What not refusing costs: bytes that are archived nowhere are gone (asserted as wanted, so RED = lost)."""
+        T._baseline(tmp_path, monkeypatch)
+>       _late_writer(monkeypatch, True)
+
+/tmp/s253a/lane/docs/drafts/step5_b94_20261210/test_s231a_attack3.py:231: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/tmp/s253a/lane/docs/drafts/step5_b94_20261210/test_s231a_attack3.py:217: in _late_writer
+    return MPO._s88_run_compare_models({"survivors": "s", "lottery_data": "l", "trials": 1})
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+args_dict = {'survivors': 's', 'lottery_data': 'l', 'trials': 1}
+
+    def _s88_run_compare_models(args_dict):
+        """
+        Runs single-model Optuna training for each model type in a subprocess using
+        the existing, correct path, and archives artifacts per model.
+        """
+        import os, sys, json, subprocess
+    
+        model_list = ["neural_net", "lightgbm", "xgboost", "catboost"]
+    
+        # --- S90: Skip registry integration ---
+        # Read model_skip_registry.json and exclude models with active skips.
+        # This prevents wasting compute on models that have hit consecutive
+        # critical failures (e.g., neural_net with 14 consecutive criticals).
+        skip_registry_path = os.path.join("diagnostics_outputs", "model_skip_registry.json")
+        skipped_models = []
+        if os.path.isfile(skip_registry_path):
+            try:
+                with open(skip_registry_path) as _sf:
+                    _skip_reg = json.load(_sf)
+                # Default threshold matches training_health_check.py DEFAULT_SKIP_RULES
+                _skip_threshold = 3
+                _skip_bench = "off"   # [BENCHING] default matches training_health_check.DEFAULT_BENCHING
+                _rules_fb = {}        # [R1 F5] model_skip_rules for the import-failure fallback
+                # Try to read from watcher_policies.json for consistency
+                if os.path.isfile("watcher_policies.json"):
+                    try:
+                        with open("watcher_policies.json") as _pf:
+                            _policies = json.load(_pf)
+                        _skip_threshold = (_policies
+                            .get("training_diagnostics", {})
+                            .get("model_skip_rules", {})
+                            .get("max_consecutive_critical", 3))
+                        _rules_fb = _policies.get("training_diagnostics", {}).get("model_skip_rules", {}) or {}
+                        _skip_bench = _rules_fb.get("benching", "off")
+                    except Exception:
+                        pass
+                try:  # [CH14-DIAG CD-09] same expiry rule as training_health_check.is_model_skipped
+                    from training_health_check import skip_active as _skip_active, _load_policies as _thc_policies
+                    _skip_rules = _thc_policies().get("model_skip_rules", {})
+                except ImportError:
+                    _skip_active = None
+                    if _skip_bench not in ("off", "on"):
+                        raise ValueError(f"model_skip_rules.benching must be one of ('off', 'on'), got {_skip_bench!r}")
+                _why_models = []      # [BENCHING] off: kept in the comparison, why-report needed
+                for _model, _entry in _skip_reg.items():
+                    if _skip_active is not None:
+                        _active, _info = _skip_active(_entry, _skip_rules)
+                        _why = bool(_info.get("why_report_needed"))
+                    else:
+                        _over = _entry.get("consecutive_critical", 0) >= _skip_threshold
+                        _active, _why = _over and _skip_bench == "on", _over and _skip_bench == "off"
+                        if _active and _rules_fb.get("expiry_mode") == "hours":   # [R1 F5] as skip_active
+                            try:
+                                from datetime import datetime as _dt, timezone as _tz
+                                _lc = _dt.fromisoformat(str(_entry.get("last_critical")))
+                                _lc = _lc if _lc.tzinfo else _lc.replace(tzinfo=_tz.utc)
+                                _active = (_dt.now(_tz.utc) - _lc).total_seconds() < \
+                                    3600 * float(_rules_fb.get("skip_duration_hours", 24))
+                            except (TypeError, ValueError):
+                                pass  # no readable last_critical: the skip is kept, as skip_active
+                    if _active:
+                        skipped_models.append(_model)
+                    elif _why:
+                        _why_models.append(_model)
+                if _why_models:
+                    print(f"[S90][WHY-REPORT] Benching off: {_why_models} at or over "
+                          f"max_consecutive_critical; kept in the comparison; why-report needed "
+                          f"(flag file written by training_health_check)")
+                if skipped_models:
+                    original_count = len(model_list)
+                    model_list = [m for m in model_list if m not in skipped_models]
+                    print(f"[S90][SKIP] Excluded {len(skipped_models)} model(s) via skip registry: {skipped_models}")
+                    print(f"[S90][SKIP] Training {len(model_list)}/{original_count}: {model_list}")
+                    if not model_list:
+                        raise RuntimeError("All model types are in skip state. Reset skip registry or investigate.")
+            except (json.JSONDecodeError, IOError) as e:
+                print(f"[S90][SKIP] Warning: Could not read skip registry: {e}")
+        # --- End S90 skip registry integration ---
+    
+        trials = int(args_dict.get("trials", 1))
+        if trials < 1:
+            raise ValueError(f"--trials must be >= 1, got {trials}")
+    
+        run_id = f"S88_{_s88_now_utc()}"
+    
+        models_root = os.path.join("models", "reinforcement", "compare_models", run_id)
+        diag_root   = os.path.join("diagnostics_outputs")
+        _s88_safe_mkdir(models_root)
+        _s88_safe_mkdir(diag_root)
+    
+        # Preserve baseline outputs if present (best-effort)
+        baseline_backup = os.path.join(models_root, "baseline_backup")
+        _s88_safe_mkdir(baseline_backup)
+        _b94_base = {}  # [B94 R2 Q6] which files were there: looked up once, not again at the put-back
+        for fn in ["best_model.cbm", "best_model.meta.json", "best_model.pt", "best_model.pth",
+                   "best_model.txt", "best_model.json"]:  # [B94 Q2] .txt/.json too (lightgbm, xgboost)
+            _b94_base[fn] = _s88_copy_if_exists(os.path.join("models","reinforcement",fn), os.path.join(baseline_backup, fn))
+        _b94_model_files = ["best_model.cbm", "best_model.pt", "best_model.pth", "best_model.txt", "best_model.json"]  # [B94 Q2]
+        _b94_pre = os.path.join(models_root, "_b94_pre_child")  # [B94 Q2] canonical model files as each child found them
+        # [R1-9] the canonical sidecar and where its current bytes are archived (checked before each child)
+        _r19_canon = os.path.join("models", "reinforcement", "best_model.meta.json")
+        _r19_kept = os.path.join(baseline_backup, "best_model.meta.json")
+        _b94_base_sha = _r19_sha256(_r19_kept) if _b94_base["best_model.meta.json"] else None  # [rule 9] checked on put-back
+    
+        summary = {
+            "schema_version": "1.0.0",
+            "run_id": run_id,
+            "trials_per_model": trials,
+            "total_expected_trials": trials * len(model_list),
+            "models": {},
+            "timestamp_utc": run_id.replace("S88_", ""),
+            "note": "S88 hotfix: --compare-models now runs Optuna trials per model by invoking single-model path per model.",
+        }
+        out_path = os.path.join(diag_root, f"compare_models_summary_{run_id}.json")
+    
+        # Build common argv for subprocess calls
+        # We re-invoke THIS script file with --model-type set, and --compare-models removed.
+        survivors = args_dict.get("survivors")
+        lottery_data = args_dict.get("lottery_data")
+        enable_diagnostics = bool(args_dict.get("enable_diagnostics", False))
+    
+        if not survivors or not lottery_data:
+            raise RuntimeError("S88 compare-models runner requires --survivors and --lottery-data")
+    
+        py = sys.executable
+        script = os.path.abspath(sys.argv[0])  # Always the executed script (resilient to refactoring)
+    
+        for m in model_list:
+            model_out_dir = os.path.join(models_root, m)
+            _s88_safe_mkdir(model_out_dir)
+    
+            cmd = [
+                py, script,
+                "--survivors", survivors,
+                "--lottery-data", lottery_data,
+                "--model-type", m,
+                "--trials", str(trials),
+            ]
+            # [R1-6] each child writes its own sidecar: give it the same holdout file (and check)
+            if args_dict.get("holdout_history"):
+                cmd.extend(["--holdout-history", str(args_dict["holdout_history"])])
+            if args_dict.get("holdout_draws") is not None:
+                cmd.extend(["--holdout-draws", str(args_dict["holdout_draws"])])
+            # [S115] a given split seed goes to every child (none given: each child uses the same fixed default)
+            if args_dict.get("split_seed") is not None:
+                cmd.extend(["--split-seed", str(int(args_dict["split_seed"]))])
+            if enable_diagnostics:
+                cmd.append("--enable-diagnostics")
+                # [CH14-DIAG waves 1-2] thread report options to the child (legacy = no flags);
+                # every child of one compare run gets the same run id (CD-07)
+                import training_diagnostics as _td
+                if "diagnostics_options" not in args_dict:  # caller without the bundle: build it once
+                    from types import SimpleNamespace as _NS
+                    args_dict["diagnostics_options"] = _td.diagnostics_options_from_args(_NS(**args_dict))
+                cmd.extend(_td.diagnostics_child_flags(args_dict.get("diagnostics_options")))
+    
+            # -- Category B: Inject NN-specific flags (Team Beta Option A) --
+            # normalize_features and use_leaky_relu are ALWAYS ON for neural_net.
+            # These are fixed policy, not CLI-toggleable in compare-models mode.
+            # Flags consumed by train_single_trial.py v1.1.0 (Phase 1).
+            if m == "neural_net":
+                cmd.append("--normalize-features")
+                cmd.append("--use-leaky-relu")
+                # Thread dropout override if WATCHER retry provided one (best-effort)
+                _dropout_override = args_dict.get("dropout_override") or args_dict.get("dropout")
+                if _dropout_override is not None:
+                    try:
+                        _d = float(_dropout_override)
+                        cmd.extend(["--dropout", str(_d)])
+                    except Exception:
+                        print(f"[CAT-B] Invalid dropout override: {_dropout_override!r} (ignored)")
+                        _d = None
+                else:
+                    _d = None
+                print(f"[CAT-B] Option A: forcing normalize+leaky for NN"
+                      + (f", dropout={_d}" if _d is not None else ""))
+    
+            # IMPORTANT: ensure compare-models is not set in subcall
+            # (we're in single-model mode)
+            env = os.environ.copy()
+            env["S88_COMPARE_MODELS_CHILD"] = "1"
+            # [B94 R2 Q4] the child writes its sidecar into its family folder; only this process writes the canonical one
+            _b94_side = os.path.join(model_out_dir, "best_model.meta.json")
+            env["S88_COMPARE_CHILD_SIDECAR"] = os.path.abspath(_b94_side)
+            if m == "lightgbm":
+                env["S88_FORCE_LGBM_CPU"] = "1"
+    
+            # [item 4] step2_apply on: each child re-checks the rows and records the pin itself
+            if args_dict.get("step2_apply") == "on":
+                cmd.extend(["--step2-apply", "on", "--step2-config", str(args_dict.get("step2_config"))])
+                # [item 4c fix 1, B2] the record the parent checked is the one each child checks
+                if args_dict.get("step3_binding"):
+                    cmd.extend(["--step3-binding", str(args_dict["step3_binding"])])
+    
+            # [grading fix 5, attack-3 B2] each child writes its own sidecar: pass the switch on.
+            # [grading fix 6, owner ruling 2026-11-29 21:00: default on] the parent's value is passed
+            # as given (on or off), so an off parent's children write nothing. A caller whose args_dict
+            # has no such key (not main()) adds no flag; its children then take the default.
+            if args_dict.get("record_training_input") in ("on", "off"):
+                cmd.extend(["--record-training-input", args_dict["record_training_input"]])
+    
+            # [W3] binding request: each child stages its own pair under diagnostics_outputs/<run id>/cmp-<family>/
+            _w3_rid = args_dict.get("binding_run_id")
+            if _w3_rid:
+                cmd.extend(["--binding-run-id", str(_w3_rid), "--binding-model-id", f"cmp-{m}"])
+                if args_dict.get("binding_run_started_at"):
+                    cmd.extend(["--binding-run-started-at", str(args_dict["binding_run_started_at"])])
+    
+            print(f"[S88][COMPARE] Running {m} with {trials} trials via single-model Optuna path...")
+            # [R1-9] an earlier pass's or family's sidecar must not be scored as this family's
+            with _b94_restoring(out_path, summary, f"saving the model files before the {m} child", baseline_backup):
+                _r19_clear_canonical_sidecar(_r19_canon, _r19_kept)
+                if _b94_there(_b94_side):  # a run folder used before (same second): that sidecar is not this child's
+                    raise RuntimeError(f"[B94] {_b94_side} is there before the {m} child has run; refusing to score it")
+                shutil.rmtree(_b94_pre, ignore_errors=True)  # [B94 Q2 F1/F2] snapshot so a failed child can be undone
+                _s88_safe_mkdir(_b94_pre)  # [B94 Q2]
+                _b94_had = {fn: _s88_copy_if_exists(os.path.join("models", "reinforcement", fn), os.path.join(_b94_pre, fn))
+                            for fn in _b94_model_files}  # [B94 Q2]
+            proc = subprocess.run(cmd, env=env, stdout=sys.stdout, stderr=sys.stderr)
+            rc = proc.returncode
+            # [B94 R1 Q6] the outcome goes to disk before any file is archived or put back; the full record replaces it below
+            summary["models"][m] = {"returncode": rc}
+            if rc != 0:
+                summary["models"][m]["failure_cause"] = f"rc {rc}, no output captured"
+            _b94_write_summary(out_path, summary, incomplete=f"after the {m} child exited")
+            if _w3_rid:  # [W3] a child's pair is publishable ONLY when the child exited 0 (Beta X-W3 R1 Q2)
+                try:
+                    import training_diagnostics as _w3_td
+                    _w3_stage = os.path.join("diagnostics_outputs", str(_w3_rid), f"cmp-{m}")
+                    if rc == 0:
+                        _w3_ok, _w3_why = _w3_td.w3_publish(_w3_stage, str(_w3_rid), m)
+                    else:
+                        _w3_ok, _w3_why = False, f"child exit {rc}: not published"
+                    print(f"[W3][COMPARE] {m} identity {'published' if _w3_ok else 'NOT published'}: {_w3_why}")
+                except Exception as _w3_err:  # never changes the compare run
+                    print(f"[W3][COMPARE] {m} identity not published (non-fatal): {_w3_err}")
+    
+            # Archive artifacts best-effort
+            # (we don't assume exact artifact set; we grab common ones)
+            produced = {}
+            _b94_not_copied = []  # [B94 Q2] model files a failed child left that were not archived
+            _b94_cleared = {}  # [B94 Q2 F1/F2] a failed child's model files are cleared from models/reinforcement
+            with _b94_restoring(out_path, summary, f"archiving the {m} child's files", model_out_dir):
+                # [B94 R2 Q4] the canonical sidecar was cleared and the child was told to write elsewhere. One that is there
+                # now was not published by this run: it is moved into the family folder and the run stops
+                _b94_stray = os.path.join(model_out_dir, "unexpected_canonical_sidecar.json")
+                try:
+                    os.replace(_r19_canon, _b94_stray)
+                except FileNotFoundError:
+                    pass
+                else:
+>                   raise RuntimeError(f"[B94] {_r19_canon} was written while the {m} child ran; moved to {_b94_stray}")
+E                   RuntimeError: [B94] models/reinforcement/best_model.meta.json was written while the neural_net child ran; moved to models/reinforcement/compare_models/S88_20261211_155542/neural_net/unexpected_canonical_sidecar.json
+
+/tmp/s253a/lane/meta_prediction_optimizer_anti_overfit.py:502: RuntimeError
+----------------------------- Captured stdout call -----------------------------
+[CAT-B] Option A: forcing normalize+leaky for NN
+[S88][COMPARE] Running neural_net with 1 trials via single-model Optuna path...
+__________ test_winner_copy_with_the_winners_own_archive_damaged[cut] __________
+
+tmp_path = PosixPath('/tmp/s253a/pt_attack3_s231a/test_winner_copy_with_the_winn0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7a5b6464c940>
+damage = 'cut'
+
+    @pytest.mark.parametrize("damage", ["cut", "one_char"])
+    def test_winner_copy_with_the_winners_own_archive_damaged(tmp_path, monkeypatch, damage):
+        """The winner is the last child and its archived sidecar is damaged after it was scored: the good copy is the
+        canonical one, which is then removed. Wanted: no valid sidecar that describes another model."""
+        T._baseline(tmp_path, monkeypatch)
+>       real = MPO._b94_sidecar_sha256
+E       AttributeError: module 'b94_pair_mpo' has no attribute '_b94_sidecar_sha256'. Did you mean: '_b94_sidecar_path'?
+
+/tmp/s253a/lane/docs/drafts/step5_b94_20261210/test_s231a_attack3.py:241: AttributeError
+_______ test_winner_copy_with_the_winners_own_archive_damaged[one_char] ________
+
+tmp_path = PosixPath('/tmp/s253a/pt_attack3_s231a/test_winner_copy_with_the_winn1')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7a5b681ee9b0>
+damage = 'one_char'
+
+    @pytest.mark.parametrize("damage", ["cut", "one_char"])
+    def test_winner_copy_with_the_winners_own_archive_damaged(tmp_path, monkeypatch, damage):
+        """The winner is the last child and its archived sidecar is damaged after it was scored: the good copy is the
+        canonical one, which is then removed. Wanted: no valid sidecar that describes another model."""
+        T._baseline(tmp_path, monkeypatch)
+>       real = MPO._b94_sidecar_sha256
+E       AttributeError: module 'b94_pair_mpo' has no attribute '_b94_sidecar_sha256'. Did you mean: '_b94_sidecar_path'?
+
+/tmp/s253a/lane/docs/drafts/step5_b94_20261210/test_s231a_attack3.py:241: AttributeError
+___________ test_open_q8_a3_only_family_with_nan_score_is_not_winner ___________
+
+tmp_path = PosixPath('/tmp/s253a/pt_attack3_s231a/test_open_q8_a3_only_family_wi0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7a5b6464d4b0>
+
+    def test_open_q8_a3_only_family_with_nan_score_is_not_winner(tmp_path, monkeypatch):
+        T._baseline(tmp_path, monkeypatch)
+    
+        def fake_run(cmd, **kw):
+            m = cmd[cmd.index("--model-type") + 1]
+            b = f"new:{m}".encode()
+            (RIN / OWN[m]).write_bytes(b)
+            (RIN / SC).write_bytes(T._sidecar(m, b, float("nan")))
+            return subprocess.CompletedProcess(cmd, 0 if m == "lightgbm" else 1)
+        monkeypatch.setattr(subprocess, "run", fake_run)
+>       MPO._s88_run_compare_models({"survivors": "s", "lottery_data": "l", "trials": 1})
+
+/tmp/s253a/lane/docs/drafts/step5_b94_20261210/test_s231a_attack3.py:287: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+args_dict = {'survivors': 's', 'lottery_data': 'l', 'trials': 1}
+
+    def _s88_run_compare_models(args_dict):
+        """
+        Runs single-model Optuna training for each model type in a subprocess using
+        the existing, correct path, and archives artifacts per model.
+        """
+        import os, sys, json, subprocess
+    
+        model_list = ["neural_net", "lightgbm", "xgboost", "catboost"]
+    
+        # --- S90: Skip registry integration ---
+        # Read model_skip_registry.json and exclude models with active skips.
+        # This prevents wasting compute on models that have hit consecutive
+        # critical failures (e.g., neural_net with 14 consecutive criticals).
+        skip_registry_path = os.path.join("diagnostics_outputs", "model_skip_registry.json")
+        skipped_models = []
+        if os.path.isfile(skip_registry_path):
+            try:
+                with open(skip_registry_path) as _sf:
+                    _skip_reg = json.load(_sf)
+                # Default threshold matches training_health_check.py DEFAULT_SKIP_RULES
+                _skip_threshold = 3
+                _skip_bench = "off"   # [BENCHING] default matches training_health_check.DEFAULT_BENCHING
+                _rules_fb = {}        # [R1 F5] model_skip_rules for the import-failure fallback
+                # Try to read from watcher_policies.json for consistency
+                if os.path.isfile("watcher_policies.json"):
+                    try:
+                        with open("watcher_policies.json") as _pf:
+                            _policies = json.load(_pf)
+                        _skip_threshold = (_policies
+                            .get("training_diagnostics", {})
+                            .get("model_skip_rules", {})
+                            .get("max_consecutive_critical", 3))
+                        _rules_fb = _policies.get("training_diagnostics", {}).get("model_skip_rules", {}) or {}
+                        _skip_bench = _rules_fb.get("benching", "off")
+                    except Exception:
+                        pass
+                try:  # [CH14-DIAG CD-09] same expiry rule as training_health_check.is_model_skipped
+                    from training_health_check import skip_active as _skip_active, _load_policies as _thc_policies
+                    _skip_rules = _thc_policies().get("model_skip_rules", {})
+                except ImportError:
+                    _skip_active = None
+                    if _skip_bench not in ("off", "on"):
+                        raise ValueError(f"model_skip_rules.benching must be one of ('off', 'on'), got {_skip_bench!r}")
+                _why_models = []      # [BENCHING] off: kept in the comparison, why-report needed
+                for _model, _entry in _skip_reg.items():
+                    if _skip_active is not None:
+                        _active, _info = _skip_active(_entry, _skip_rules)
+                        _why = bool(_info.get("why_report_needed"))
+                    else:
+                        _over = _entry.get("consecutive_critical", 0) >= _skip_threshold
+                        _active, _why = _over and _skip_bench == "on", _over and _skip_bench == "off"
+                        if _active and _rules_fb.get("expiry_mode") == "hours":   # [R1 F5] as skip_active
+                            try:
+                                from datetime import datetime as _dt, timezone as _tz
+                                _lc = _dt.fromisoformat(str(_entry.get("last_critical")))
+                                _lc = _lc if _lc.tzinfo else _lc.replace(tzinfo=_tz.utc)
+                                _active = (_dt.now(_tz.utc) - _lc).total_seconds() < \
+                                    3600 * float(_rules_fb.get("skip_duration_hours", 24))
+                            except (TypeError, ValueError):
+                                pass  # no readable last_critical: the skip is kept, as skip_active
+                    if _active:
+                        skipped_models.append(_model)
+                    elif _why:
+                        _why_models.append(_model)
+                if _why_models:
+                    print(f"[S90][WHY-REPORT] Benching off: {_why_models} at or over "
+                          f"max_consecutive_critical; kept in the comparison; why-report needed "
+                          f"(flag file written by training_health_check)")
+                if skipped_models:
+                    original_count = len(model_list)
+                    model_list = [m for m in model_list if m not in skipped_models]
+                    print(f"[S90][SKIP] Excluded {len(skipped_models)} model(s) via skip registry: {skipped_models}")
+                    print(f"[S90][SKIP] Training {len(model_list)}/{original_count}: {model_list}")
+                    if not model_list:
+                        raise RuntimeError("All model types are in skip state. Reset skip registry or investigate.")
+            except (json.JSONDecodeError, IOError) as e:
+                print(f"[S90][SKIP] Warning: Could not read skip registry: {e}")
+        # --- End S90 skip registry integration ---
+    
+        trials = int(args_dict.get("trials", 1))
+        if trials < 1:
+            raise ValueError(f"--trials must be >= 1, got {trials}")
+    
+        run_id = f"S88_{_s88_now_utc()}"
+    
+        models_root = os.path.join("models", "reinforcement", "compare_models", run_id)
+        diag_root   = os.path.join("diagnostics_outputs")
+        _s88_safe_mkdir(models_root)
+        _s88_safe_mkdir(diag_root)
+    
+        # Preserve baseline outputs if present (best-effort)
+        baseline_backup = os.path.join(models_root, "baseline_backup")
+        _s88_safe_mkdir(baseline_backup)
+        _b94_base = {}  # [B94 R2 Q6] which files were there: looked up once, not again at the put-back
+        for fn in ["best_model.cbm", "best_model.meta.json", "best_model.pt", "best_model.pth",
+                   "best_model.txt", "best_model.json"]:  # [B94 Q2] .txt/.json too (lightgbm, xgboost)
+            _b94_base[fn] = _s88_copy_if_exists(os.path.join("models","reinforcement",fn), os.path.join(baseline_backup, fn))
+        _b94_model_files = ["best_model.cbm", "best_model.pt", "best_model.pth", "best_model.txt", "best_model.json"]  # [B94 Q2]
+        _b94_pre = os.path.join(models_root, "_b94_pre_child")  # [B94 Q2] canonical model files as each child found them
+        # [R1-9] the canonical sidecar and where its current bytes are archived (checked before each child)
+        _r19_canon = os.path.join("models", "reinforcement", "best_model.meta.json")
+        _r19_kept = os.path.join(baseline_backup, "best_model.meta.json")
+        _b94_base_sha = _r19_sha256(_r19_kept) if _b94_base["best_model.meta.json"] else None  # [rule 9] checked on put-back
+    
+        summary = {
+            "schema_version": "1.0.0",
+            "run_id": run_id,
+            "trials_per_model": trials,
+            "total_expected_trials": trials * len(model_list),
+            "models": {},
+            "timestamp_utc": run_id.replace("S88_", ""),
+            "note": "S88 hotfix: --compare-models now runs Optuna trials per model by invoking single-model path per model.",
+        }
+        out_path = os.path.join(diag_root, f"compare_models_summary_{run_id}.json")
+    
+        # Build common argv for subprocess calls
+        # We re-invoke THIS script file with --model-type set, and --compare-models removed.
+        survivors = args_dict.get("survivors")
+        lottery_data = args_dict.get("lottery_data")
+        enable_diagnostics = bool(args_dict.get("enable_diagnostics", False))
+    
+        if not survivors or not lottery_data:
+            raise RuntimeError("S88 compare-models runner requires --survivors and --lottery-data")
+    
+        py = sys.executable
+        script = os.path.abspath(sys.argv[0])  # Always the executed script (resilient to refactoring)
+    
+        for m in model_list:
+            model_out_dir = os.path.join(models_root, m)
+            _s88_safe_mkdir(model_out_dir)
+    
+            cmd = [
+                py, script,
+                "--survivors", survivors,
+                "--lottery-data", lottery_data,
+                "--model-type", m,
+                "--trials", str(trials),
+            ]
+            # [R1-6] each child writes its own sidecar: give it the same holdout file (and check)
+            if args_dict.get("holdout_history"):
+                cmd.extend(["--holdout-history", str(args_dict["holdout_history"])])
+            if args_dict.get("holdout_draws") is not None:
+                cmd.extend(["--holdout-draws", str(args_dict["holdout_draws"])])
+            # [S115] a given split seed goes to every child (none given: each child uses the same fixed default)
+            if args_dict.get("split_seed") is not None:
+                cmd.extend(["--split-seed", str(int(args_dict["split_seed"]))])
+            if enable_diagnostics:
+                cmd.append("--enable-diagnostics")
+                # [CH14-DIAG waves 1-2] thread report options to the child (legacy = no flags);
+                # every child of one compare run gets the same run id (CD-07)
+                import training_diagnostics as _td
+                if "diagnostics_options" not in args_dict:  # caller without the bundle: build it once
+                    from types import SimpleNamespace as _NS
+                    args_dict["diagnostics_options"] = _td.diagnostics_options_from_args(_NS(**args_dict))
+                cmd.extend(_td.diagnostics_child_flags(args_dict.get("diagnostics_options")))
+    
+            # -- Category B: Inject NN-specific flags (Team Beta Option A) --
+            # normalize_features and use_leaky_relu are ALWAYS ON for neural_net.
+            # These are fixed policy, not CLI-toggleable in compare-models mode.
+            # Flags consumed by train_single_trial.py v1.1.0 (Phase 1).
+            if m == "neural_net":
+                cmd.append("--normalize-features")
+                cmd.append("--use-leaky-relu")
+                # Thread dropout override if WATCHER retry provided one (best-effort)
+                _dropout_override = args_dict.get("dropout_override") or args_dict.get("dropout")
+                if _dropout_override is not None:
+                    try:
+                        _d = float(_dropout_override)
+                        cmd.extend(["--dropout", str(_d)])
+                    except Exception:
+                        print(f"[CAT-B] Invalid dropout override: {_dropout_override!r} (ignored)")
+                        _d = None
+                else:
+                    _d = None
+                print(f"[CAT-B] Option A: forcing normalize+leaky for NN"
+                      + (f", dropout={_d}" if _d is not None else ""))
+    
+            # IMPORTANT: ensure compare-models is not set in subcall
+            # (we're in single-model mode)
+            env = os.environ.copy()
+            env["S88_COMPARE_MODELS_CHILD"] = "1"
+            # [B94 R2 Q4] the child writes its sidecar into its family folder; only this process writes the canonical one
+            _b94_side = os.path.join(model_out_dir, "best_model.meta.json")
+            env["S88_COMPARE_CHILD_SIDECAR"] = os.path.abspath(_b94_side)
+            if m == "lightgbm":
+                env["S88_FORCE_LGBM_CPU"] = "1"
+    
+            # [item 4] step2_apply on: each child re-checks the rows and records the pin itself
+            if args_dict.get("step2_apply") == "on":
+                cmd.extend(["--step2-apply", "on", "--step2-config", str(args_dict.get("step2_config"))])
+                # [item 4c fix 1, B2] the record the parent checked is the one each child checks
+                if args_dict.get("step3_binding"):
+                    cmd.extend(["--step3-binding", str(args_dict["step3_binding"])])
+    
+            # [grading fix 5, attack-3 B2] each child writes its own sidecar: pass the switch on.
+            # [grading fix 6, owner ruling 2026-11-29 21:00: default on] the parent's value is passed
+            # as given (on or off), so an off parent's children write nothing. A caller whose args_dict
+            # has no such key (not main()) adds no flag; its children then take the default.
+            if args_dict.get("record_training_input") in ("on", "off"):
+                cmd.extend(["--record-training-input", args_dict["record_training_input"]])
+    
+            # [W3] binding request: each child stages its own pair under diagnostics_outputs/<run id>/cmp-<family>/
+            _w3_rid = args_dict.get("binding_run_id")
+            if _w3_rid:
+                cmd.extend(["--binding-run-id", str(_w3_rid), "--binding-model-id", f"cmp-{m}"])
+                if args_dict.get("binding_run_started_at"):
+                    cmd.extend(["--binding-run-started-at", str(args_dict["binding_run_started_at"])])
+    
+            print(f"[S88][COMPARE] Running {m} with {trials} trials via single-model Optuna path...")
+            # [R1-9] an earlier pass's or family's sidecar must not be scored as this family's
+            with _b94_restoring(out_path, summary, f"saving the model files before the {m} child", baseline_backup):
+                _r19_clear_canonical_sidecar(_r19_canon, _r19_kept)
+                if _b94_there(_b94_side):  # a run folder used before (same second): that sidecar is not this child's
+                    raise RuntimeError(f"[B94] {_b94_side} is there before the {m} child has run; refusing to score it")
+                shutil.rmtree(_b94_pre, ignore_errors=True)  # [B94 Q2 F1/F2] snapshot so a failed child can be undone
+                _s88_safe_mkdir(_b94_pre)  # [B94 Q2]
+                _b94_had = {fn: _s88_copy_if_exists(os.path.join("models", "reinforcement", fn), os.path.join(_b94_pre, fn))
+                            for fn in _b94_model_files}  # [B94 Q2]
+            proc = subprocess.run(cmd, env=env, stdout=sys.stdout, stderr=sys.stderr)
+            rc = proc.returncode
+            # [B94 R1 Q6] the outcome goes to disk before any file is archived or put back; the full record replaces it below
+            summary["models"][m] = {"returncode": rc}
+            if rc != 0:
+                summary["models"][m]["failure_cause"] = f"rc {rc}, no output captured"
+            _b94_write_summary(out_path, summary, incomplete=f"after the {m} child exited")
+            if _w3_rid:  # [W3] a child's pair is publishable ONLY when the child exited 0 (Beta X-W3 R1 Q2)
+                try:
+                    import training_diagnostics as _w3_td
+                    _w3_stage = os.path.join("diagnostics_outputs", str(_w3_rid), f"cmp-{m}")
+                    if rc == 0:
+                        _w3_ok, _w3_why = _w3_td.w3_publish(_w3_stage, str(_w3_rid), m)
+                    else:
+                        _w3_ok, _w3_why = False, f"child exit {rc}: not published"
+                    print(f"[W3][COMPARE] {m} identity {'published' if _w3_ok else 'NOT published'}: {_w3_why}")
+                except Exception as _w3_err:  # never changes the compare run
+                    print(f"[W3][COMPARE] {m} identity not published (non-fatal): {_w3_err}")
+    
+            # Archive artifacts best-effort
+            # (we don't assume exact artifact set; we grab common ones)
+            produced = {}
+            _b94_not_copied = []  # [B94 Q2] model files a failed child left that were not archived
+            _b94_cleared = {}  # [B94 Q2 F1/F2] a failed child's model files are cleared from models/reinforcement
+            with _b94_restoring(out_path, summary, f"archiving the {m} child's files", model_out_dir):
+                # [B94 R2 Q4] the canonical sidecar was cleared and the child was told to write elsewhere. One that is there
+                # now was not published by this run: it is moved into the family folder and the run stops
+                _b94_stray = os.path.join(model_out_dir, "unexpected_canonical_sidecar.json")
+                try:
+                    os.replace(_r19_canon, _b94_stray)
+                except FileNotFoundError:
+                    pass
+                else:
+>                   raise RuntimeError(f"[B94] {_r19_canon} was written while the {m} child ran; moved to {_b94_stray}")
+E                   RuntimeError: [B94] models/reinforcement/best_model.meta.json was written while the neural_net child ran; moved to models/reinforcement/compare_models/S88_20261211_155542/neural_net/unexpected_canonical_sidecar.json
+
+/tmp/s253a/lane/meta_prediction_optimizer_anti_overfit.py:502: RuntimeError
+----------------------------- Captured stdout call -----------------------------
+[CAT-B] Option A: forcing normalize+leaky for NN
+[S88][COMPARE] Running neural_net with 1 trials via single-model Optuna path...
+________________ test_open_n2_silent_wrong_copy[_b94_pre_child] ________________
+
+tmp_path = PosixPath('/tmp/s253a/pt_attack3_s231a/test_open_n2_silent_wrong_copy0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7a5b680e4e20>
+folder = '_b94_pre_child'
+
+    @pytest.mark.parametrize("folder", ["_b94_pre_child", "lightgbm", "baseline_backup"])
+    def test_open_n2_silent_wrong_copy(tmp_path, monkeypatch, folder):
+        """A copy that puts back other bytes without an error. Wanted: no valid sidecar beside them."""
+        T._baseline(tmp_path, monkeypatch, "lightgbm")
+        real = shutil.copy2
+    
+        def copy2(src, dst, **kw):
+            out = real(src, dst, **kw)
+            if Path(src).parent.name == folder and Path(dst) == RIN / "best_model.txt":
+                Path(dst).write_bytes(b"wrong bytes")
+            return out
+        monkeypatch.setattr(shutil, "copy2", copy2)
+        if folder == "lightgbm":
+            T._winner_compare(monkeypatch, "lightgbm")
+        elif folder == "baseline_backup":
+            T._compare(monkeypatch, {"catboost": 1}, "on")
+        else:
+            T._compare(monkeypatch, dict.fromkeys(FAMS, 1), "off")
+>       assert pair_ok()
+E       assert False
+E        +  where False = pair_ok()
+
+/tmp/s253a/lane/docs/drafts/step5_b94_20261210/test_s231a_attack3.py:309: AssertionError
+----------------------------- Captured stdout call -----------------------------
+[CAT-B] Option A: forcing normalize+leaky for NN
+[S88][COMPARE] Running neural_net with 1 trials via single-model Optuna path...
+[S88][COMPARE] neural_net: child exit 1: not scored, cannot win
+[S88][COMPARE] Running lightgbm with 1 trials via single-model Optuna path...
+[S88][COMPARE] lightgbm: child exit 1: not scored, cannot win
+[S88][COMPARE] Running xgboost with 1 trials via single-model Optuna path...
+[S88][COMPARE] xgboost: child exit 1: not scored, cannot win
+[S88][COMPARE] Running catboost with 1 trials via single-model Optuna path...
+[S88][COMPARE] catboost: child exit 1: not scored, cannot win
+[S88][COMPARE][WARN] No winner determined (no score found). Leaving canonical artifacts unchanged.
+[S88][COMPARE] Summary written: diagnostics_outputs/compare_models_summary_S88_20261211_155542.json
+[S88][COMPARE] Artifacts archived under: models/reinforcement/compare_models/S88_20261211_155542
+___________________ test_open_n2_silent_wrong_copy[lightgbm] ___________________
+
+tmp_path = PosixPath('/tmp/s253a/pt_attack3_s231a/test_open_n2_silent_wrong_copy1')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7a5b680e5b70>
+folder = 'lightgbm'
+
+    @pytest.mark.parametrize("folder", ["_b94_pre_child", "lightgbm", "baseline_backup"])
+    def test_open_n2_silent_wrong_copy(tmp_path, monkeypatch, folder):
+        """A copy that puts back other bytes without an error. Wanted: no valid sidecar beside them."""
+        T._baseline(tmp_path, monkeypatch, "lightgbm")
+        real = shutil.copy2
+    
+        def copy2(src, dst, **kw):
+            out = real(src, dst, **kw)
+            if Path(src).parent.name == folder and Path(dst) == RIN / "best_model.txt":
+                Path(dst).write_bytes(b"wrong bytes")
+            return out
+        monkeypatch.setattr(shutil, "copy2", copy2)
+        if folder == "lightgbm":
+            T._winner_compare(monkeypatch, "lightgbm")
+        elif folder == "baseline_backup":
+            T._compare(monkeypatch, {"catboost": 1}, "on")
+        else:
+            T._compare(monkeypatch, dict.fromkeys(FAMS, 1), "off")
+>       assert pair_ok()
+E       assert False
+E        +  where False = pair_ok()
+
+/tmp/s253a/lane/docs/drafts/step5_b94_20261210/test_s231a_attack3.py:309: AssertionError
+----------------------------- Captured stdout call -----------------------------
+[CAT-B] Option A: forcing normalize+leaky for NN
+[S88][COMPARE] Running neural_net with 1 trials via single-model Optuna path...
+[S88][COMPARE] Running lightgbm with 1 trials via single-model Optuna path...
+[S88][COMPARE] Running xgboost with 1 trials via single-model Optuna path...
+[S88][COMPARE] Running catboost with 1 trials via single-model Optuna path...
+[S88][COMPARE] Restored winner artifacts to models/reinforcement/: lightgbm
+[S88][COMPARE] Summary written: diagnostics_outputs/compare_models_summary_S88_20261211_155542.json
+[S88][COMPARE] Artifacts archived under: models/reinforcement/compare_models/S88_20261211_155542
+_______________ test_open_n2_silent_wrong_copy[baseline_backup] ________________
+
+tmp_path = PosixPath('/tmp/s253a/pt_attack3_s231a/test_open_n2_silent_wrong_copy2')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7a5b680e5390>
+folder = 'baseline_backup'
+
+    @pytest.mark.parametrize("folder", ["_b94_pre_child", "lightgbm", "baseline_backup"])
+    def test_open_n2_silent_wrong_copy(tmp_path, monkeypatch, folder):
+        """A copy that puts back other bytes without an error. Wanted: no valid sidecar beside them."""
+        T._baseline(tmp_path, monkeypatch, "lightgbm")
+        real = shutil.copy2
+    
+        def copy2(src, dst, **kw):
+            out = real(src, dst, **kw)
+            if Path(src).parent.name == folder and Path(dst) == RIN / "best_model.txt":
+                Path(dst).write_bytes(b"wrong bytes")
+            return out
+        monkeypatch.setattr(shutil, "copy2", copy2)
+        if folder == "lightgbm":
+            T._winner_compare(monkeypatch, "lightgbm")
+        elif folder == "baseline_backup":
+            T._compare(monkeypatch, {"catboost": 1}, "on")
+        else:
+            T._compare(monkeypatch, dict.fromkeys(FAMS, 1), "off")
+>       assert pair_ok()
+E       assert False
+E        +  where False = pair_ok()
+
+/tmp/s253a/lane/docs/drafts/step5_b94_20261210/test_s231a_attack3.py:309: AssertionError
+----------------------------- Captured stdout call -----------------------------
+[CAT-B] Option A: forcing normalize+leaky for NN
+[S88][COMPARE] Running neural_net with 1 trials via single-model Optuna path...
+[S88][COMPARE] Running lightgbm with 1 trials via single-model Optuna path...
+[S88][COMPARE] Running xgboost with 1 trials via single-model Optuna path...
+[S88][COMPARE] Running catboost with 1 trials via single-model Optuna path...
+[S88][COMPARE] catboost: child exit 1: not scored, cannot win
+----------------------------- Captured stderr call -----------------------------
+ERROR: [item 4] --step2-apply on: compare-models child refused or failed {'catboost': 1}; no winner restored
+_____________ test_open_n3_failed_child_leaves_the_model_as_a_link _____________
+
+tmp_path = PosixPath('/tmp/s253a/pt_attack3_s231a/test_open_n3_failed_child_leav0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7a5b63f62d40>
+
+    def test_open_n3_failed_child_leaves_the_model_as_a_link(tmp_path, monkeypatch):
+        """A failed child replaced best_model.pth by a link to its own file. Wanted: its own file is not overwritten."""
+        T._baseline(tmp_path, monkeypatch)
+        mine = tmp_path / "childs_own.pth"
+    
+        def fake_run(cmd, **kw):
+            m = cmd[cmd.index("--model-type") + 1]
+            if m == "neural_net":
+                mine.write_bytes(b"child")
+                (RIN / "best_model.pth").unlink()
+                (RIN / "best_model.pth").symlink_to(mine)
+            return subprocess.CompletedProcess(cmd, 1)
+        monkeypatch.setattr(subprocess, "run", fake_run)
+        MPO._s88_run_compare_models({"survivors": "s", "lottery_data": "l", "trials": 1})
+>       assert pair_ok() and mine.read_bytes() == b"child"
+E       AssertionError: assert (True and b'baseline:neural_net' == b'child'
+E        +  where True = pair_ok()
+E         
+E         At index 0 diff: b'b' != b'c'
+E         Use -v to get more diff)
+
+/tmp/s253a/lane/docs/drafts/step5_b94_20261210/test_s231a_attack3.py:326: AssertionError
+----------------------------- Captured stdout call -----------------------------
+[CAT-B] Option A: forcing normalize+leaky for NN
+[S88][COMPARE] Running neural_net with 1 trials via single-model Optuna path...
+[S88][COMPARE] neural_net: child exit 1: not scored, cannot win
+[S88][COMPARE] Running lightgbm with 1 trials via single-model Optuna path...
+[S88][COMPARE] lightgbm: child exit 1: not scored, cannot win
+[S88][COMPARE] Running xgboost with 1 trials via single-model Optuna path...
+[S88][COMPARE] xgboost: child exit 1: not scored, cannot win
+[S88][COMPARE] Running catboost with 1 trials via single-model Optuna path...
+[S88][COMPARE] catboost: child exit 1: not scored, cannot win
+[S88][COMPARE][WARN] No winner determined (no score found). Leaving canonical artifacts unchanged.
+[S88][COMPARE] Summary written: diagnostics_outputs/compare_models_summary_S88_20261211_155542.json
+[S88][COMPARE] Artifacts archived under: models/reinforcement/compare_models/S88_20261211_155542
+=========================== short test summary info ============================
+FAILED docs/drafts/step5_b94_20261210/test_s231a_attack3.py::test_gap_dangling_sidecar_link_of_the_last_child
+FAILED docs/drafts/step5_b94_20261210/test_s231a_attack3.py::test_really_full_disk[rollback-models0]
+FAILED docs/drafts/step5_b94_20261210/test_s231a_attack3.py::test_really_full_disk[winner-models1]
+FAILED docs/drafts/step5_b94_20261210/test_s231a_attack3.py::test_winner_copy_over_another_process_leaves_no_wrong_pair[True]
+FAILED docs/drafts/step5_b94_20261210/test_s231a_attack3.py::test_winner_copy_does_not_lose_the_other_process_sidecar
+FAILED docs/drafts/step5_b94_20261210/test_s231a_attack3.py::test_winner_copy_with_the_winners_own_archive_damaged[cut]
+FAILED docs/drafts/step5_b94_20261210/test_s231a_attack3.py::test_winner_copy_with_the_winners_own_archive_damaged[one_char]
+FAILED docs/drafts/step5_b94_20261210/test_s231a_attack3.py::test_open_q8_a3_only_family_with_nan_score_is_not_winner
+FAILED docs/drafts/step5_b94_20261210/test_s231a_attack3.py::test_open_n2_silent_wrong_copy[_b94_pre_child]
+FAILED docs/drafts/step5_b94_20261210/test_s231a_attack3.py::test_open_n2_silent_wrong_copy[lightgbm]
+FAILED docs/drafts/step5_b94_20261210/test_s231a_attack3.py::test_open_n2_silent_wrong_copy[baseline_backup]
+FAILED docs/drafts/step5_b94_20261210/test_s231a_attack3.py::test_open_n3_failed_child_leaves_the_model_as_a_link
+12 failed, 19 passed in 4.90s

@@ -1,0 +1,5713 @@
+{
+ "code_sha256": "b2c438c98b2e8a213db9c3ce1b24498c52b825912ec8f2bc6098e299893d7cd1",
+ "cases": 51174,
+ "table": {
+  "Failed child's matching pair": 0,
+  "Successful, not chosen child's matching pair": 0,
+  "Canonical sidecar cut off": 0,
+  "Valid sidecar, wrong or missing model": 0,
+  "Run ends normally without the sidecar (Q6)": 0
+ },
+ "scenarios": {
+  "off/pair/neural_net": {
+   "ops": 414,
+   "rc": 0
+  },
+  "off/model_only/neural_net": {
+   "ops": 414,
+   "rc": 0
+  },
+  "off/partial_sidecar/neural_net": {
+   "ops": 414,
+   "rc": 0
+  },
+  "off/partial_model/neural_net": {
+   "ops": 414,
+   "rc": 0
+  },
+  "off/deletes/neural_net": {
+   "ops": 412,
+   "rc": 0
+  },
+  "off/all_fail": {
+   "ops": 281,
+   "rc": 0
+  },
+  "off/all_ok/winner_neural_net": {
+   "ops": 389,
+   "rc": 0
+  },
+  "off/all_ok/winner_catboost": {
+   "ops": 425,
+   "rc": 0
+  },
+  "on/pair/catboost": {
+   "ops": 365,
+   "rc": 1
+  },
+  "on/model_only/catboost": {
+   "ops": 365,
+   "rc": 1
+  },
+  "on/partial_sidecar/catboost": {
+   "ops": 365,
+   "rc": 1
+  },
+  "on/partial_model/catboost": {
+   "ops": 365,
+   "rc": 1
+  },
+  "on/deletes/catboost": {
+   "ops": 395,
+   "rc": 1
+  },
+  "on/two_fail": {
+   "ops": 354,
+   "rc": 1
+  },
+  "on/all_ok/winner_xgboost": {
+   "ops": 413,
+   "rc": 0
+  },
+  "off/pair/xgboost": {
+   "ops": 355,
+   "rc": 0
+  },
+  "off/model_only/xgboost": {
+   "ops": 355,
+   "rc": 0
+  },
+  "off/partial_sidecar/xgboost": {
+   "ops": 355,
+   "rc": 0
+  },
+  "off/partial_model/xgboost": {
+   "ops": 355,
+   "rc": 0
+  },
+  "off/deletes/xgboost": {
+   "ops": 375,
+   "rc": 0
+  },
+  "off/all_fail_no_baseline": {
+   "ops": 176,
+   "rc": 0
+  },
+  "off/all_ok/winner_lightgbm": {
+   "ops": 401,
+   "rc": 0
+  },
+  "on/pair/neural_net": {
+   "ops": 409,
+   "rc": 1
+  },
+  "on/model_only/neural_net": {
+   "ops": 409,
+   "rc": 1
+  },
+  "on/partial_sidecar/neural_net": {
+   "ops": 409,
+   "rc": 1
+  },
+  "on/partial_model/neural_net": {
+   "ops": 409,
+   "rc": 1
+  },
+  "on/deletes/neural_net": {
+   "ops": 407,
+   "rc": 1
+  },
+  "on/all_fail": {
+   "ops": 301,
+   "rc": 1
+  },
+  "on/all_ok/winner_neural_net": {
+   "ops": 389,
+   "rc": 0
+  },
+  "on/all_ok/winner_catboost": {
+   "ops": 425,
+   "rc": 0
+  },
+  "off/pair/catboost": {
+   "ops": 370,
+   "rc": 0
+  },
+  "off/model_only/catboost": {
+   "ops": 370,
+   "rc": 0
+  },
+  "off/partial_sidecar/catboost": {
+   "ops": 370,
+   "rc": 0
+  },
+  "off/partial_model/catboost": {
+   "ops": 370,
+   "rc": 0
+  },
+  "off/deletes/catboost": {
+   "ops": 400,
+   "rc": 0
+  },
+  "off/two_fail": {
+   "ops": 359,
+   "rc": 0
+  },
+  "off/all_ok/winner_xgboost": {
+   "ops": 413,
+   "rc": 0
+  },
+  "on/pair/xgboost": {
+   "ops": 350,
+   "rc": 1
+  },
+  "on/model_only/xgboost": {
+   "ops": 350,
+   "rc": 1
+  },
+  "on/partial_sidecar/xgboost": {
+   "ops": 350,
+   "rc": 1
+  },
+  "on/partial_model/xgboost": {
+   "ops": 350,
+   "rc": 1
+  },
+  "on/deletes/xgboost": {
+   "ops": 370,
+   "rc": 1
+  },
+  "on/all_fail_no_baseline": {
+   "ops": 182,
+   "rc": 1
+  },
+  "on/all_ok/winner_lightgbm": {
+   "ops": 401,
+   "rc": 0
+  }
+ },
+ "rows": [
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "stat",
+   "line": 380,
+   "helper": "_s88_safe_mkdir",
+   "code": "_s88_safe_mkdir(model_out_dir)",
+   "n": 45,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     106,
+     "stat",
+     "models/reinforcement/compare_models/S88_20260101_000000",
+     380,
+     "_s88_safe_mkdir"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "err",
+   "op": "mkdir",
+   "line": 380,
+   "helper": "_s88_safe_mkdir",
+   "code": "_s88_safe_mkdir(model_out_dir)",
+   "n": 45,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     107,
+     "mkdir",
+     "models/reinforcement/compare_models/S88_20260101_000000/lightgbm",
+     380,
+     "_s88_safe_mkdir"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "mkdir",
+   "line": 380,
+   "helper": "_s88_safe_mkdir",
+   "code": "_s88_safe_mkdir(model_out_dir)",
+   "n": 45,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     107,
+     "mkdir",
+     "models/reinforcement/compare_models/S88_20260101_000000/lightgbm",
+     380,
+     "_s88_safe_mkdir"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "full",
+   "op": "openw",
+   "line": 467,
+   "helper": "<dictcomp>",
+   "code": "_b94_had = {fn: _s88_copy_if_exists(os.path.join(\"models\", \"reinforcement\", fn), os.path.join(_b94_pre, fn))",
+   "n": 87,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     123,
+     "openw",
+     "models/reinforcement/compare_models/S88_20260101_000000/_b94_pre_child/best_model.pth",
+     467,
+     "<dictcomp>"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "full",
+   "op": "half",
+   "line": 467,
+   "helper": "<dictcomp>",
+   "code": "_b94_had = {fn: _s88_copy_if_exists(os.path.join(\"models\", \"reinforcement\", fn), os.path.join(_b94_pre, fn))",
+   "n": 87,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     125,
+     "half",
+     "models/reinforcement/compare_models/S88_20260101_000000/_b94_pre_child/best_model.pth",
+     467,
+     "<dictcomp>"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "full",
+   "op": "openw",
+   "line": 475,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 45,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     131,
+     "openw",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     475,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (still)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "openw",
+   "line": 475,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 45,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     131,
+     "openw",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     475,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "empty",
+   "line": 475,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 45,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     132,
+     "empty",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     475,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "full",
+   "op": "half",
+   "line": 475,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 45,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     133,
+     "half",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     475,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (still)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "half",
+   "line": 475,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 45,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     133,
+     "half",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     475,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "replace",
+   "line": 475,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 45,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     134,
+     "replace",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp -> diagnostics_outputs/compare_models_summary_S88_20260101_000000.json",
+     475,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "full",
+   "op": "openw",
+   "line": 513,
+   "helper": "_s88_copy_if_exists",
+   "code": "produced[fn] = _s88_copy_if_exists(src, dst)",
+   "n": 109,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     146,
+     "openw",
+     "models/reinforcement/compare_models/S88_20260101_000000/lightgbm/best_model.pth",
+     513,
+     "_s88_copy_if_exists"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "full",
+   "op": "half",
+   "line": 513,
+   "helper": "_s88_copy_if_exists",
+   "code": "produced[fn] = _s88_copy_if_exists(src, dst)",
+   "n": 109,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     148,
+     "half",
+     "models/reinforcement/compare_models/S88_20260101_000000/lightgbm/best_model.pth",
+     513,
+     "_s88_copy_if_exists"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "full",
+   "op": "openw",
+   "line": 542,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"before the {m} child's files are cleared\")  # [B94 R1 Q6]",
+   "n": 16,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     78,
+     "openw",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     542,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (still)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "openw",
+   "line": 542,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"before the {m} child's files are cleared\")  # [B94 R1 Q6]",
+   "n": 16,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     78,
+     "openw",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     542,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "empty",
+   "line": 542,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"before the {m} child's files are cleared\")  # [B94 R1 Q6]",
+   "n": 16,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     79,
+     "empty",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     542,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "full",
+   "op": "half",
+   "line": 542,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"before the {m} child's files are cleared\")  # [B94 R1 Q6]",
+   "n": 16,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     80,
+     "half",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     542,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (still)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "half",
+   "line": 542,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"before the {m} child's files are cleared\")  # [B94 R1 Q6]",
+   "n": 16,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     80,
+     "half",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     542,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "replace",
+   "line": 542,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"before the {m} child's files are cleared\")  # [B94 R1 Q6]",
+   "n": 16,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     81,
+     "replace",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp -> diagnostics_outputs/compare_models_summary_S88_20260101_000000.json",
+     542,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "full",
+   "op": "openw",
+   "line": 551,
+   "helper": "",
+   "code": "shutil.copy2(_b, _c)",
+   "n": 9,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     95,
+     "openw",
+     "models/reinforcement/best_model.pth",
+     551,
+     ""
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "full",
+   "op": "half",
+   "line": 551,
+   "helper": "",
+   "code": "shutil.copy2(_b, _c)",
+   "n": 9,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     97,
+     "half",
+     "models/reinforcement/best_model.pth",
+     551,
+     ""
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "stat",
+   "line": 555,
+   "helper": "",
+   "code": "shutil.rmtree(_b94_pre, ignore_errors=True)  # [B94 Q2]",
+   "n": 60,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     103,
+     "stat",
+     "models/reinforcement/compare_models/S88_20260101_000000/_b94_pre_child",
+     555,
+     ""
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "unlink",
+   "line": 555,
+   "helper": "",
+   "code": "shutil.rmtree(_b94_pre, ignore_errors=True)  # [B94 Q2]",
+   "n": 102,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     104,
+     "unlink",
+     "best_model.pth",
+     555,
+     ""
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "rmdir",
+   "line": 555,
+   "helper": "",
+   "code": "shutil.rmtree(_b94_pre, ignore_errors=True)  # [B94 Q2]",
+   "n": 60,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     105,
+     "rmdir",
+     "models/reinforcement/compare_models/S88_20260101_000000/_b94_pre_child",
+     555,
+     ""
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "full",
+   "op": "openw",
+   "line": 570,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=\"before the baseline is put back\")  # [B94 R1 Q6]",
+   "n": 6,
+   "example": {
+    "scenario": "on/pair/catboost",
+    "op": [
+     329,
+     "openw",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     570,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (still)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "openw",
+   "line": 570,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=\"before the baseline is put back\")  # [B94 R1 Q6]",
+   "n": 6,
+   "example": {
+    "scenario": "on/pair/catboost",
+    "op": [
+     329,
+     "openw",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     570,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "empty",
+   "line": 570,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=\"before the baseline is put back\")  # [B94 R1 Q6]",
+   "n": 6,
+   "example": {
+    "scenario": "on/pair/catboost",
+    "op": [
+     330,
+     "empty",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     570,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "full",
+   "op": "half",
+   "line": 570,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=\"before the baseline is put back\")  # [B94 R1 Q6]",
+   "n": 6,
+   "example": {
+    "scenario": "on/pair/catboost",
+    "op": [
+     331,
+     "half",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     570,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (still)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "half",
+   "line": 570,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=\"before the baseline is put back\")  # [B94 R1 Q6]",
+   "n": 6,
+   "example": {
+    "scenario": "on/pair/catboost",
+    "op": [
+     331,
+     "half",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     570,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "replace",
+   "line": 570,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=\"before the baseline is put back\")  # [B94 R1 Q6]",
+   "n": 6,
+   "example": {
+    "scenario": "on/pair/catboost",
+    "op": [
+     332,
+     "replace",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp -> diagnostics_outputs/compare_models_summary_S88_20260101_000000.json",
+     570,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "full",
+   "op": "openw",
+   "line": 582,
+   "helper": "_b94_publish_sidecar",
+   "code": "_b94_publish_sidecar(_b, _c, _b94_base_sha)",
+   "n": 6,
+   "example": {
+    "scenario": "on/pair/catboost",
+    "op": [
+     353,
+     "openw",
+     "models/reinforcement/best_model.meta.json.tmp",
+     582,
+     "_b94_publish_sidecar"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "full",
+   "op": "half",
+   "line": 582,
+   "helper": "_b94_publish_sidecar",
+   "code": "_b94_publish_sidecar(_b, _c, _b94_base_sha)",
+   "n": 6,
+   "example": {
+    "scenario": "on/pair/catboost",
+    "op": [
+     355,
+     "half",
+     "models/reinforcement/best_model.meta.json.tmp",
+     582,
+     "_b94_publish_sidecar"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "full",
+   "op": "openw",
+   "line": 584,
+   "helper": "",
+   "code": "shutil.copy2(_b, _c)",
+   "n": 6,
+   "example": {
+    "scenario": "on/pair/catboost",
+    "op": [
+     343,
+     "openw",
+     "models/reinforcement/best_model.pth",
+     584,
+     ""
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "full",
+   "op": "half",
+   "line": 584,
+   "helper": "",
+   "code": "shutil.copy2(_b, _c)",
+   "n": 6,
+   "example": {
+    "scenario": "on/pair/catboost",
+    "op": [
+     345,
+     "half",
+     "models/reinforcement/best_model.pth",
+     584,
+     ""
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "err",
+   "op": "openw",
+   "line": 586,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary)",
+   "n": 6,
+   "example": {
+    "scenario": "on/pair/catboost",
+    "op": [
+     361,
+     "openw",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     586,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "full",
+   "op": "openw",
+   "line": 586,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary)",
+   "n": 6,
+   "example": {
+    "scenario": "on/pair/catboost",
+    "op": [
+     361,
+     "openw",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     586,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "openw",
+   "line": 586,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary)",
+   "n": 6,
+   "example": {
+    "scenario": "on/pair/catboost",
+    "op": [
+     361,
+     "openw",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     586,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "err",
+   "op": "empty",
+   "line": 586,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary)",
+   "n": 6,
+   "example": {
+    "scenario": "on/pair/catboost",
+    "op": [
+     362,
+     "empty",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     586,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "empty",
+   "line": 586,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary)",
+   "n": 6,
+   "example": {
+    "scenario": "on/pair/catboost",
+    "op": [
+     362,
+     "empty",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     586,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "err",
+   "op": "half",
+   "line": 586,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary)",
+   "n": 6,
+   "example": {
+    "scenario": "on/pair/catboost",
+    "op": [
+     363,
+     "half",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     586,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "full",
+   "op": "half",
+   "line": 586,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary)",
+   "n": 6,
+   "example": {
+    "scenario": "on/pair/catboost",
+    "op": [
+     363,
+     "half",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     586,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "half",
+   "line": 586,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary)",
+   "n": 6,
+   "example": {
+    "scenario": "on/pair/catboost",
+    "op": [
+     363,
+     "half",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     586,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "err",
+   "op": "replace",
+   "line": 586,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary)",
+   "n": 6,
+   "example": {
+    "scenario": "on/pair/catboost",
+    "op": [
+     364,
+     "replace",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp -> diagnostics_outputs/compare_models_summary_S88_20260101_000000.json",
+     586,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "replace",
+   "line": 586,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary)",
+   "n": 6,
+   "example": {
+    "scenario": "on/pair/catboost",
+    "op": [
+     364,
+     "replace",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp -> diagnostics_outputs/compare_models_summary_S88_20260101_000000.json",
+     586,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "full",
+   "op": "openw",
+   "line": 616,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=\"before the winner's or the baseline's files are put back\")  ",
+   "n": 9,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     373,
+     "openw",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     616,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (still)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "openw",
+   "line": 616,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=\"before the winner's or the baseline's files are put back\")  ",
+   "n": 9,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     373,
+     "openw",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     616,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "empty",
+   "line": 616,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=\"before the winner's or the baseline's files are put back\")  ",
+   "n": 9,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     374,
+     "empty",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     616,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "full",
+   "op": "half",
+   "line": 616,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=\"before the winner's or the baseline's files are put back\")  ",
+   "n": 9,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     375,
+     "half",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     616,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (still)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "half",
+   "line": 616,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=\"before the winner's or the baseline's files are put back\")  ",
+   "n": 9,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     375,
+     "half",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     616,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "replace",
+   "line": 616,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=\"before the winner's or the baseline's files are put back\")  ",
+   "n": 9,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     376,
+     "replace",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp -> diagnostics_outputs/compare_models_summary_S88_20260101_000000.json",
+     616,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "full",
+   "op": "openw",
+   "line": 627,
+   "helper": "",
+   "code": "shutil.copy2(os.path.join(winner_dir, fn), os.path.join(\"models\", \"reinforcement\", fn))",
+   "n": 18,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     384,
+     "openw",
+     "models/reinforcement/best_model.pth",
+     627,
+     ""
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "full",
+   "op": "half",
+   "line": 627,
+   "helper": "",
+   "code": "shutil.copy2(os.path.join(winner_dir, fn), os.path.join(\"models\", \"reinforcement\", fn))",
+   "n": 18,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     386,
+     "half",
+     "models/reinforcement/best_model.pth",
+     627,
+     ""
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "full",
+   "op": "openw",
+   "line": 629,
+   "helper": "_b94_publish_sidecar",
+   "code": "_b94_publish_sidecar(os.path.join(winner_dir, \"best_model.meta.json\"), _r19_canon,",
+   "n": 8,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     403,
+     "openw",
+     "models/reinforcement/best_model.meta.json.tmp",
+     629,
+     "_b94_publish_sidecar"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "full",
+   "op": "half",
+   "line": 629,
+   "helper": "_b94_publish_sidecar",
+   "code": "_b94_publish_sidecar(os.path.join(winner_dir, \"best_model.meta.json\"), _r19_canon,",
+   "n": 8,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     405,
+     "half",
+     "models/reinforcement/best_model.meta.json.tmp",
+     629,
+     "_b94_publish_sidecar"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "full",
+   "op": "openw",
+   "line": 637,
+   "helper": "_b94_publish_sidecar",
+   "code": "_b94_publish_sidecar(os.path.join(baseline_backup, \"best_model.meta.json\"), _r19_canon, _b94_base_sha)",
+   "n": 1,
+   "example": {
+    "scenario": "off/all_fail",
+    "op": [
+     270,
+     "openw",
+     "models/reinforcement/best_model.meta.json.tmp",
+     637,
+     "_b94_publish_sidecar"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "full",
+   "op": "half",
+   "line": 637,
+   "helper": "_b94_publish_sidecar",
+   "code": "_b94_publish_sidecar(os.path.join(baseline_backup, \"best_model.meta.json\"), _r19_canon, _b94_base_sha)",
+   "n": 1,
+   "example": {
+    "scenario": "off/all_fail",
+    "op": [
+     272,
+     "half",
+     "models/reinforcement/best_model.meta.json.tmp",
+     637,
+     "_b94_publish_sidecar"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "err",
+   "op": "openw",
+   "line": 642,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary)",
+   "n": 9,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     410,
+     "openw",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     642,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "full",
+   "op": "openw",
+   "line": 642,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary)",
+   "n": 9,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     410,
+     "openw",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     642,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "openw",
+   "line": 642,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary)",
+   "n": 9,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     410,
+     "openw",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     642,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "err",
+   "op": "empty",
+   "line": 642,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary)",
+   "n": 9,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     411,
+     "empty",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     642,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "empty",
+   "line": 642,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary)",
+   "n": 9,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     411,
+     "empty",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     642,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "err",
+   "op": "half",
+   "line": 642,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary)",
+   "n": 9,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     412,
+     "half",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     642,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "full",
+   "op": "half",
+   "line": 642,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary)",
+   "n": 9,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     412,
+     "half",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     642,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "half",
+   "line": 642,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary)",
+   "n": 9,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     412,
+     "half",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     642,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "err",
+   "op": "replace",
+   "line": 642,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary)",
+   "n": 9,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     413,
+     "replace",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp -> diagnostics_outputs/compare_models_summary_S88_20260101_000000.json",
+     642,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "replace",
+   "line": 642,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary)",
+   "n": 9,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     413,
+     "replace",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp -> diagnostics_outputs/compare_models_summary_S88_20260101_000000.json",
+     642,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: outcome of the child that just exited not on disk (fault inside its own first write)",
+   "mode": "full",
+   "op": "openw",
+   "line": 475,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 60,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     66,
+     "openw",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     475,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (still)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: outcome of the child that just exited not on disk (fault inside its own first write)",
+   "mode": "kbd",
+   "op": "openw",
+   "line": 475,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 60,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     66,
+     "openw",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     475,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: outcome of the child that just exited not on disk (fault inside its own first write)",
+   "mode": "kill",
+   "op": "openw",
+   "line": 475,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 60,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     66,
+     "openw",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     475,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "killed": 137
+    }
+   }
+  },
+  {
+   "problem": "INFO: outcome of the child that just exited not on disk (fault inside its own first write)",
+   "mode": "kbd",
+   "op": "empty",
+   "line": 475,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 60,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     67,
+     "empty",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     475,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: outcome of the child that just exited not on disk (fault inside its own first write)",
+   "mode": "kill",
+   "op": "empty",
+   "line": 475,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 60,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     67,
+     "empty",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     475,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "killed": 137
+    }
+   }
+  },
+  {
+   "problem": "INFO: outcome of the child that just exited not on disk (fault inside its own first write)",
+   "mode": "full",
+   "op": "half",
+   "line": 475,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 60,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     68,
+     "half",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     475,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (still)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: outcome of the child that just exited not on disk (fault inside its own first write)",
+   "mode": "kbd",
+   "op": "half",
+   "line": 475,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 60,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     68,
+     "half",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     475,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: outcome of the child that just exited not on disk (fault inside its own first write)",
+   "mode": "kill",
+   "op": "half",
+   "line": 475,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 60,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     68,
+     "half",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     475,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "killed": 137
+    }
+   }
+  },
+  {
+   "problem": "INFO: outcome of the child that just exited not on disk (fault inside its own first write)",
+   "mode": "kbd",
+   "op": "replace",
+   "line": 475,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 60,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     69,
+     "replace",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp -> diagnostics_outputs/compare_models_summary_S88_20260101_000000.json",
+     475,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: outcome of the child that just exited not on disk (fault inside its own first write)",
+   "mode": "kill",
+   "op": "replace",
+   "line": 475,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 60,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     69,
+     "replace",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp -> diagnostics_outputs/compare_models_summary_S88_20260101_000000.json",
+     475,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "killed": 137
+    }
+   }
+  },
+  {
+   "problem": "SILENT: run ended normally with another summary than without the fault",
+   "mode": "err",
+   "op": "openr",
+   "line": 515,
+   "helper": "_b94_read_child_sidecar",
+   "code": "_b94_raw, _b94_sc_sha, _b94_sc_reason = _b94_read_child_sidecar(_b94_side, produced[\"best_model.meta.json\"], r",
+   "n": 10,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     77,
+     "openr",
+     "models/reinforcement/compare_models/S88_20260101_000000/neural_net/best_model.meta.json",
+     515,
+     "_b94_read_child_sidecar"
+    ],
+    "outcome": {
+     "rc": 0
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "stat",
+   "line": 380,
+   "helper": "_s88_safe_mkdir",
+   "code": "_s88_safe_mkdir(model_out_dir)",
+   "n": 45,
+   "example": {
+    "scenario": "off/pair/xgboost",
+    "op": [
+     93,
+     "stat",
+     "models/reinforcement/compare_models/S88_20260101_000000",
+     380,
+     "_s88_safe_mkdir"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "err",
+   "op": "mkdir",
+   "line": 380,
+   "helper": "_s88_safe_mkdir",
+   "code": "_s88_safe_mkdir(model_out_dir)",
+   "n": 45,
+   "example": {
+    "scenario": "off/pair/xgboost",
+    "op": [
+     94,
+     "mkdir",
+     "models/reinforcement/compare_models/S88_20260101_000000/lightgbm",
+     380,
+     "_s88_safe_mkdir"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "mkdir",
+   "line": 380,
+   "helper": "_s88_safe_mkdir",
+   "code": "_s88_safe_mkdir(model_out_dir)",
+   "n": 45,
+   "example": {
+    "scenario": "off/pair/xgboost",
+    "op": [
+     94,
+     "mkdir",
+     "models/reinforcement/compare_models/S88_20260101_000000/lightgbm",
+     380,
+     "_s88_safe_mkdir"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "full",
+   "op": "openw",
+   "line": 467,
+   "helper": "<dictcomp>",
+   "code": "_b94_had = {fn: _s88_copy_if_exists(os.path.join(\"models\", \"reinforcement\", fn), os.path.join(_b94_pre, fn))",
+   "n": 76,
+   "example": {
+    "scenario": "off/pair/xgboost",
+    "op": [
+     110,
+     "openw",
+     "models/reinforcement/compare_models/S88_20260101_000000/_b94_pre_child/best_model.pth",
+     467,
+     "<dictcomp>"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "full",
+   "op": "half",
+   "line": 467,
+   "helper": "<dictcomp>",
+   "code": "_b94_had = {fn: _s88_copy_if_exists(os.path.join(\"models\", \"reinforcement\", fn), os.path.join(_b94_pre, fn))",
+   "n": 76,
+   "example": {
+    "scenario": "off/pair/xgboost",
+    "op": [
+     112,
+     "half",
+     "models/reinforcement/compare_models/S88_20260101_000000/_b94_pre_child/best_model.pth",
+     467,
+     "<dictcomp>"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "full",
+   "op": "openw",
+   "line": 475,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 45,
+   "example": {
+    "scenario": "off/pair/xgboost",
+    "op": [
+     118,
+     "openw",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     475,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (still)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "openw",
+   "line": 475,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 45,
+   "example": {
+    "scenario": "off/pair/xgboost",
+    "op": [
+     118,
+     "openw",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     475,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "empty",
+   "line": 475,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 45,
+   "example": {
+    "scenario": "off/pair/xgboost",
+    "op": [
+     119,
+     "empty",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     475,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "full",
+   "op": "half",
+   "line": 475,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 45,
+   "example": {
+    "scenario": "off/pair/xgboost",
+    "op": [
+     120,
+     "half",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     475,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (still)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "half",
+   "line": 475,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 45,
+   "example": {
+    "scenario": "off/pair/xgboost",
+    "op": [
+     120,
+     "half",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     475,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "replace",
+   "line": 475,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 45,
+   "example": {
+    "scenario": "off/pair/xgboost",
+    "op": [
+     121,
+     "replace",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp -> diagnostics_outputs/compare_models_summary_S88_20260101_000000.json",
+     475,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "full",
+   "op": "openw",
+   "line": 513,
+   "helper": "_s88_copy_if_exists",
+   "code": "produced[fn] = _s88_copy_if_exists(src, dst)",
+   "n": 105,
+   "example": {
+    "scenario": "off/pair/xgboost",
+    "op": [
+     81,
+     "openw",
+     "models/reinforcement/compare_models/S88_20260101_000000/neural_net/best_model.pth",
+     513,
+     "_s88_copy_if_exists"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "full",
+   "op": "half",
+   "line": 513,
+   "helper": "_s88_copy_if_exists",
+   "code": "produced[fn] = _s88_copy_if_exists(src, dst)",
+   "n": 105,
+   "example": {
+    "scenario": "off/pair/xgboost",
+    "op": [
+     83,
+     "half",
+     "models/reinforcement/compare_models/S88_20260101_000000/neural_net/best_model.pth",
+     513,
+     "_s88_copy_if_exists"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "full",
+   "op": "openw",
+   "line": 542,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"before the {m} child's files are cleared\")  # [B94 R1 Q6]",
+   "n": 18,
+   "example": {
+    "scenario": "off/pair/xgboost",
+    "op": [
+     206,
+     "openw",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     542,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (still)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "openw",
+   "line": 542,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"before the {m} child's files are cleared\")  # [B94 R1 Q6]",
+   "n": 18,
+   "example": {
+    "scenario": "off/pair/xgboost",
+    "op": [
+     206,
+     "openw",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     542,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "empty",
+   "line": 542,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"before the {m} child's files are cleared\")  # [B94 R1 Q6]",
+   "n": 18,
+   "example": {
+    "scenario": "off/pair/xgboost",
+    "op": [
+     207,
+     "empty",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     542,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "full",
+   "op": "half",
+   "line": 542,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"before the {m} child's files are cleared\")  # [B94 R1 Q6]",
+   "n": 18,
+   "example": {
+    "scenario": "off/pair/xgboost",
+    "op": [
+     208,
+     "half",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     542,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (still)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "half",
+   "line": 542,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"before the {m} child's files are cleared\")  # [B94 R1 Q6]",
+   "n": 18,
+   "example": {
+    "scenario": "off/pair/xgboost",
+    "op": [
+     208,
+     "half",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     542,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "replace",
+   "line": 542,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"before the {m} child's files are cleared\")  # [B94 R1 Q6]",
+   "n": 18,
+   "example": {
+    "scenario": "off/pair/xgboost",
+    "op": [
+     209,
+     "replace",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp -> diagnostics_outputs/compare_models_summary_S88_20260101_000000.json",
+     542,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "full",
+   "op": "openw",
+   "line": 551,
+   "helper": "",
+   "code": "shutil.copy2(_b, _c)",
+   "n": 8,
+   "example": {
+    "scenario": "off/deletes/xgboost",
+    "op": [
+     221,
+     "openw",
+     "models/reinforcement/best_model.pth",
+     551,
+     ""
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "full",
+   "op": "half",
+   "line": 551,
+   "helper": "",
+   "code": "shutil.copy2(_b, _c)",
+   "n": 8,
+   "example": {
+    "scenario": "off/deletes/xgboost",
+    "op": [
+     223,
+     "half",
+     "models/reinforcement/best_model.pth",
+     551,
+     ""
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "stat",
+   "line": 555,
+   "helper": "",
+   "code": "shutil.rmtree(_b94_pre, ignore_errors=True)  # [B94 Q2]",
+   "n": 60,
+   "example": {
+    "scenario": "off/pair/xgboost",
+    "op": [
+     90,
+     "stat",
+     "models/reinforcement/compare_models/S88_20260101_000000/_b94_pre_child",
+     555,
+     ""
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "unlink",
+   "line": 555,
+   "helper": "",
+   "code": "shutil.rmtree(_b94_pre, ignore_errors=True)  # [B94 Q2]",
+   "n": 90,
+   "example": {
+    "scenario": "off/pair/xgboost",
+    "op": [
+     91,
+     "unlink",
+     "best_model.pth",
+     555,
+     ""
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "rmdir",
+   "line": 555,
+   "helper": "",
+   "code": "shutil.rmtree(_b94_pre, ignore_errors=True)  # [B94 Q2]",
+   "n": 60,
+   "example": {
+    "scenario": "off/pair/xgboost",
+    "op": [
+     92,
+     "rmdir",
+     "models/reinforcement/compare_models/S88_20260101_000000/_b94_pre_child",
+     555,
+     ""
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "full",
+   "op": "openw",
+   "line": 570,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=\"before the baseline is put back\")  # [B94 R1 Q6]",
+   "n": 6,
+   "example": {
+    "scenario": "on/pair/neural_net",
+    "op": [
+     373,
+     "openw",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     570,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (still)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "openw",
+   "line": 570,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=\"before the baseline is put back\")  # [B94 R1 Q6]",
+   "n": 6,
+   "example": {
+    "scenario": "on/pair/neural_net",
+    "op": [
+     373,
+     "openw",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     570,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "empty",
+   "line": 570,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=\"before the baseline is put back\")  # [B94 R1 Q6]",
+   "n": 6,
+   "example": {
+    "scenario": "on/pair/neural_net",
+    "op": [
+     374,
+     "empty",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     570,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "full",
+   "op": "half",
+   "line": 570,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=\"before the baseline is put back\")  # [B94 R1 Q6]",
+   "n": 6,
+   "example": {
+    "scenario": "on/pair/neural_net",
+    "op": [
+     375,
+     "half",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     570,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (still)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "half",
+   "line": 570,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=\"before the baseline is put back\")  # [B94 R1 Q6]",
+   "n": 6,
+   "example": {
+    "scenario": "on/pair/neural_net",
+    "op": [
+     375,
+     "half",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     570,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "replace",
+   "line": 570,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=\"before the baseline is put back\")  # [B94 R1 Q6]",
+   "n": 6,
+   "example": {
+    "scenario": "on/pair/neural_net",
+    "op": [
+     376,
+     "replace",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp -> diagnostics_outputs/compare_models_summary_S88_20260101_000000.json",
+     570,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "full",
+   "op": "openw",
+   "line": 582,
+   "helper": "_b94_publish_sidecar",
+   "code": "_b94_publish_sidecar(_b, _c, _b94_base_sha)",
+   "n": 6,
+   "example": {
+    "scenario": "on/pair/neural_net",
+    "op": [
+     397,
+     "openw",
+     "models/reinforcement/best_model.meta.json.tmp",
+     582,
+     "_b94_publish_sidecar"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "full",
+   "op": "half",
+   "line": 582,
+   "helper": "_b94_publish_sidecar",
+   "code": "_b94_publish_sidecar(_b, _c, _b94_base_sha)",
+   "n": 6,
+   "example": {
+    "scenario": "on/pair/neural_net",
+    "op": [
+     399,
+     "half",
+     "models/reinforcement/best_model.meta.json.tmp",
+     582,
+     "_b94_publish_sidecar"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "full",
+   "op": "openw",
+   "line": 584,
+   "helper": "",
+   "code": "shutil.copy2(_b, _c)",
+   "n": 6,
+   "example": {
+    "scenario": "on/pair/neural_net",
+    "op": [
+     387,
+     "openw",
+     "models/reinforcement/best_model.pth",
+     584,
+     ""
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "full",
+   "op": "half",
+   "line": 584,
+   "helper": "",
+   "code": "shutil.copy2(_b, _c)",
+   "n": 6,
+   "example": {
+    "scenario": "on/pair/neural_net",
+    "op": [
+     389,
+     "half",
+     "models/reinforcement/best_model.pth",
+     584,
+     ""
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "err",
+   "op": "openw",
+   "line": 586,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary)",
+   "n": 6,
+   "example": {
+    "scenario": "on/pair/neural_net",
+    "op": [
+     405,
+     "openw",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     586,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "full",
+   "op": "openw",
+   "line": 586,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary)",
+   "n": 6,
+   "example": {
+    "scenario": "on/pair/neural_net",
+    "op": [
+     405,
+     "openw",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     586,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "openw",
+   "line": 586,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary)",
+   "n": 6,
+   "example": {
+    "scenario": "on/pair/neural_net",
+    "op": [
+     405,
+     "openw",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     586,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "err",
+   "op": "empty",
+   "line": 586,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary)",
+   "n": 6,
+   "example": {
+    "scenario": "on/pair/neural_net",
+    "op": [
+     406,
+     "empty",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     586,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "empty",
+   "line": 586,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary)",
+   "n": 6,
+   "example": {
+    "scenario": "on/pair/neural_net",
+    "op": [
+     406,
+     "empty",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     586,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "err",
+   "op": "half",
+   "line": 586,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary)",
+   "n": 6,
+   "example": {
+    "scenario": "on/pair/neural_net",
+    "op": [
+     407,
+     "half",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     586,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "full",
+   "op": "half",
+   "line": 586,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary)",
+   "n": 6,
+   "example": {
+    "scenario": "on/pair/neural_net",
+    "op": [
+     407,
+     "half",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     586,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "half",
+   "line": 586,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary)",
+   "n": 6,
+   "example": {
+    "scenario": "on/pair/neural_net",
+    "op": [
+     407,
+     "half",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     586,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "err",
+   "op": "replace",
+   "line": 586,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary)",
+   "n": 6,
+   "example": {
+    "scenario": "on/pair/neural_net",
+    "op": [
+     408,
+     "replace",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp -> diagnostics_outputs/compare_models_summary_S88_20260101_000000.json",
+     586,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "replace",
+   "line": 586,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary)",
+   "n": 6,
+   "example": {
+    "scenario": "on/pair/neural_net",
+    "op": [
+     408,
+     "replace",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp -> diagnostics_outputs/compare_models_summary_S88_20260101_000000.json",
+     586,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "full",
+   "op": "openw",
+   "line": 616,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=\"before the winner's or the baseline's files are put back\")  ",
+   "n": 9,
+   "example": {
+    "scenario": "off/pair/xgboost",
+    "op": [
+     314,
+     "openw",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     616,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (still)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "openw",
+   "line": 616,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=\"before the winner's or the baseline's files are put back\")  ",
+   "n": 9,
+   "example": {
+    "scenario": "off/pair/xgboost",
+    "op": [
+     314,
+     "openw",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     616,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "empty",
+   "line": 616,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=\"before the winner's or the baseline's files are put back\")  ",
+   "n": 9,
+   "example": {
+    "scenario": "off/pair/xgboost",
+    "op": [
+     315,
+     "empty",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     616,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "full",
+   "op": "half",
+   "line": 616,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=\"before the winner's or the baseline's files are put back\")  ",
+   "n": 9,
+   "example": {
+    "scenario": "off/pair/xgboost",
+    "op": [
+     316,
+     "half",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     616,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (still)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "half",
+   "line": 616,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=\"before the winner's or the baseline's files are put back\")  ",
+   "n": 9,
+   "example": {
+    "scenario": "off/pair/xgboost",
+    "op": [
+     316,
+     "half",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     616,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "replace",
+   "line": 616,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=\"before the winner's or the baseline's files are put back\")  ",
+   "n": 9,
+   "example": {
+    "scenario": "off/pair/xgboost",
+    "op": [
+     317,
+     "replace",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp -> diagnostics_outputs/compare_models_summary_S88_20260101_000000.json",
+     616,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "full",
+   "op": "openw",
+   "line": 627,
+   "helper": "",
+   "code": "shutil.copy2(os.path.join(winner_dir, fn), os.path.join(\"models\", \"reinforcement\", fn))",
+   "n": 17,
+   "example": {
+    "scenario": "off/pair/xgboost",
+    "op": [
+     325,
+     "openw",
+     "models/reinforcement/best_model.pth",
+     627,
+     ""
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "full",
+   "op": "half",
+   "line": 627,
+   "helper": "",
+   "code": "shutil.copy2(os.path.join(winner_dir, fn), os.path.join(\"models\", \"reinforcement\", fn))",
+   "n": 17,
+   "example": {
+    "scenario": "off/pair/xgboost",
+    "op": [
+     327,
+     "half",
+     "models/reinforcement/best_model.pth",
+     627,
+     ""
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "full",
+   "op": "openw",
+   "line": 629,
+   "helper": "_b94_publish_sidecar",
+   "code": "_b94_publish_sidecar(os.path.join(winner_dir, \"best_model.meta.json\"), _r19_canon,",
+   "n": 8,
+   "example": {
+    "scenario": "off/pair/xgboost",
+    "op": [
+     344,
+     "openw",
+     "models/reinforcement/best_model.meta.json.tmp",
+     629,
+     "_b94_publish_sidecar"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "full",
+   "op": "half",
+   "line": 629,
+   "helper": "_b94_publish_sidecar",
+   "code": "_b94_publish_sidecar(os.path.join(winner_dir, \"best_model.meta.json\"), _r19_canon,",
+   "n": 8,
+   "example": {
+    "scenario": "off/pair/xgboost",
+    "op": [
+     346,
+     "half",
+     "models/reinforcement/best_model.meta.json.tmp",
+     629,
+     "_b94_publish_sidecar"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "err",
+   "op": "openw",
+   "line": 642,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary)",
+   "n": 9,
+   "example": {
+    "scenario": "off/pair/xgboost",
+    "op": [
+     351,
+     "openw",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     642,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "full",
+   "op": "openw",
+   "line": 642,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary)",
+   "n": 9,
+   "example": {
+    "scenario": "off/pair/xgboost",
+    "op": [
+     351,
+     "openw",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     642,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "openw",
+   "line": 642,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary)",
+   "n": 9,
+   "example": {
+    "scenario": "off/pair/xgboost",
+    "op": [
+     351,
+     "openw",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     642,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "err",
+   "op": "empty",
+   "line": 642,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary)",
+   "n": 9,
+   "example": {
+    "scenario": "off/pair/xgboost",
+    "op": [
+     352,
+     "empty",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     642,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "empty",
+   "line": 642,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary)",
+   "n": 9,
+   "example": {
+    "scenario": "off/pair/xgboost",
+    "op": [
+     352,
+     "empty",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     642,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "err",
+   "op": "half",
+   "line": 642,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary)",
+   "n": 9,
+   "example": {
+    "scenario": "off/pair/xgboost",
+    "op": [
+     353,
+     "half",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     642,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "full",
+   "op": "half",
+   "line": 642,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary)",
+   "n": 9,
+   "example": {
+    "scenario": "off/pair/xgboost",
+    "op": [
+     353,
+     "half",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     642,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "half",
+   "line": 642,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary)",
+   "n": 9,
+   "example": {
+    "scenario": "off/pair/xgboost",
+    "op": [
+     353,
+     "half",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     642,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "err",
+   "op": "replace",
+   "line": 642,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary)",
+   "n": 9,
+   "example": {
+    "scenario": "off/pair/xgboost",
+    "op": [
+     354,
+     "replace",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp -> diagnostics_outputs/compare_models_summary_S88_20260101_000000.json",
+     642,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "replace",
+   "line": 642,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary)",
+   "n": 9,
+   "example": {
+    "scenario": "off/pair/xgboost",
+    "op": [
+     354,
+     "replace",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp -> diagnostics_outputs/compare_models_summary_S88_20260101_000000.json",
+     642,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: outcome of the child that just exited not on disk (fault inside its own first write)",
+   "mode": "full",
+   "op": "openw",
+   "line": 475,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 57,
+   "example": {
+    "scenario": "off/pair/xgboost",
+    "op": [
+     66,
+     "openw",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     475,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (still)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: outcome of the child that just exited not on disk (fault inside its own first write)",
+   "mode": "kbd",
+   "op": "openw",
+   "line": 475,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 60,
+   "example": {
+    "scenario": "off/pair/xgboost",
+    "op": [
+     66,
+     "openw",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     475,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: outcome of the child that just exited not on disk (fault inside its own first write)",
+   "mode": "kill",
+   "op": "openw",
+   "line": 475,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 60,
+   "example": {
+    "scenario": "off/pair/xgboost",
+    "op": [
+     66,
+     "openw",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     475,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "killed": 137
+    }
+   }
+  },
+  {
+   "problem": "INFO: outcome of the child that just exited not on disk (fault inside its own first write)",
+   "mode": "kbd",
+   "op": "empty",
+   "line": 475,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 60,
+   "example": {
+    "scenario": "off/pair/xgboost",
+    "op": [
+     67,
+     "empty",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     475,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: outcome of the child that just exited not on disk (fault inside its own first write)",
+   "mode": "kill",
+   "op": "empty",
+   "line": 475,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 60,
+   "example": {
+    "scenario": "off/pair/xgboost",
+    "op": [
+     67,
+     "empty",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     475,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "killed": 137
+    }
+   }
+  },
+  {
+   "problem": "INFO: outcome of the child that just exited not on disk (fault inside its own first write)",
+   "mode": "full",
+   "op": "half",
+   "line": 475,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 57,
+   "example": {
+    "scenario": "off/pair/xgboost",
+    "op": [
+     68,
+     "half",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     475,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (still)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: outcome of the child that just exited not on disk (fault inside its own first write)",
+   "mode": "kbd",
+   "op": "half",
+   "line": 475,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 60,
+   "example": {
+    "scenario": "off/pair/xgboost",
+    "op": [
+     68,
+     "half",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     475,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: outcome of the child that just exited not on disk (fault inside its own first write)",
+   "mode": "kill",
+   "op": "half",
+   "line": 475,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 60,
+   "example": {
+    "scenario": "off/pair/xgboost",
+    "op": [
+     68,
+     "half",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     475,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "killed": 137
+    }
+   }
+  },
+  {
+   "problem": "INFO: outcome of the child that just exited not on disk (fault inside its own first write)",
+   "mode": "kbd",
+   "op": "replace",
+   "line": 475,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 60,
+   "example": {
+    "scenario": "off/pair/xgboost",
+    "op": [
+     69,
+     "replace",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp -> diagnostics_outputs/compare_models_summary_S88_20260101_000000.json",
+     475,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: outcome of the child that just exited not on disk (fault inside its own first write)",
+   "mode": "kill",
+   "op": "replace",
+   "line": 475,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 60,
+   "example": {
+    "scenario": "off/pair/xgboost",
+    "op": [
+     69,
+     "replace",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp -> diagnostics_outputs/compare_models_summary_S88_20260101_000000.json",
+     475,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "killed": 137
+    }
+   }
+  },
+  {
+   "problem": "INFO: outcome of the child that just exited not on disk (fault inside its own first write)",
+   "mode": "full",
+   "op": "openw",
+   "line": 542,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"before the {m} child's files are cleared\")  # [B94 R1 Q6]",
+   "n": 1,
+   "example": {
+    "scenario": "off/all_fail_no_baseline",
+    "op": [
+     115,
+     "openw",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     542,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (still)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: outcome of the child that just exited not on disk (fault inside its own first write)",
+   "mode": "full",
+   "op": "half",
+   "line": 542,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"before the {m} child's files are cleared\")  # [B94 R1 Q6]",
+   "n": 1,
+   "example": {
+    "scenario": "off/all_fail_no_baseline",
+    "op": [
+     117,
+     "half",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     542,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (still)"
+    }
+   }
+  },
+  {
+   "problem": "RECORD: child outcome missing: lightgbm,xgboost,catboost",
+   "mode": "full",
+   "op": "openw",
+   "line": 475,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 1,
+   "example": {
+    "scenario": "off/all_fail_no_baseline",
+    "op": [
+     65,
+     "openw",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     475,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (still)"
+    }
+   }
+  },
+  {
+   "problem": "RECORD: child outcome missing: lightgbm,xgboost,catboost",
+   "mode": "full",
+   "op": "half",
+   "line": 475,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 1,
+   "example": {
+    "scenario": "off/all_fail_no_baseline",
+    "op": [
+     67,
+     "half",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     475,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (still)"
+    }
+   }
+  },
+  {
+   "problem": "RECORD: child outcome missing: lightgbm,xgboost,catboost",
+   "mode": "full",
+   "op": "openw",
+   "line": 542,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"before the {m} child's files are cleared\")  # [B94 R1 Q6]",
+   "n": 1,
+   "example": {
+    "scenario": "off/all_fail_no_baseline",
+    "op": [
+     39,
+     "openw",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     542,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (still)"
+    }
+   }
+  },
+  {
+   "problem": "RECORD: child outcome missing: lightgbm,xgboost,catboost",
+   "mode": "full",
+   "op": "half",
+   "line": 542,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"before the {m} child's files are cleared\")  # [B94 R1 Q6]",
+   "n": 1,
+   "example": {
+    "scenario": "off/all_fail_no_baseline",
+    "op": [
+     41,
+     "half",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     542,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (still)"
+    }
+   }
+  },
+  {
+   "problem": "RECORD: child outcome missing: neural_net,lightgbm,xgboost,catboost",
+   "mode": "full",
+   "op": "openw",
+   "line": 475,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 1,
+   "example": {
+    "scenario": "off/all_fail_no_baseline",
+    "op": [
+     27,
+     "openw",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     475,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (still)"
+    }
+   }
+  },
+  {
+   "problem": "RECORD: child outcome missing: neural_net,lightgbm,xgboost,catboost",
+   "mode": "full",
+   "op": "half",
+   "line": 475,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 1,
+   "example": {
+    "scenario": "off/all_fail_no_baseline",
+    "op": [
+     29,
+     "half",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     475,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (still)"
+    }
+   }
+  },
+  {
+   "problem": "RECORD: child outcome missing: xgboost,catboost",
+   "mode": "full",
+   "op": "openw",
+   "line": 475,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 1,
+   "example": {
+    "scenario": "off/all_fail_no_baseline",
+    "op": [
+     103,
+     "openw",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     475,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (still)"
+    }
+   }
+  },
+  {
+   "problem": "RECORD: child outcome missing: xgboost,catboost",
+   "mode": "full",
+   "op": "half",
+   "line": 475,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 1,
+   "example": {
+    "scenario": "off/all_fail_no_baseline",
+    "op": [
+     105,
+     "half",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     475,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (still)"
+    }
+   }
+  },
+  {
+   "problem": "RECORD: child outcome missing: xgboost,catboost",
+   "mode": "full",
+   "op": "openw",
+   "line": 542,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"before the {m} child's files are cleared\")  # [B94 R1 Q6]",
+   "n": 1,
+   "example": {
+    "scenario": "off/all_fail_no_baseline",
+    "op": [
+     77,
+     "openw",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     542,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (still)"
+    }
+   }
+  },
+  {
+   "problem": "RECORD: child outcome missing: xgboost,catboost",
+   "mode": "full",
+   "op": "half",
+   "line": 542,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"before the {m} child's files are cleared\")  # [B94 R1 Q6]",
+   "n": 1,
+   "example": {
+    "scenario": "off/all_fail_no_baseline",
+    "op": [
+     79,
+     "half",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     542,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (still)"
+    }
+   }
+  },
+  {
+   "problem": "SILENT: run ended normally with another summary than without the fault",
+   "mode": "err",
+   "op": "openr",
+   "line": 515,
+   "helper": "_b94_read_child_sidecar",
+   "code": "_b94_raw, _b94_sc_sha, _b94_sc_reason = _b94_read_child_sidecar(_b94_side, produced[\"best_model.meta.json\"], r",
+   "n": 12,
+   "example": {
+    "scenario": "off/pair/xgboost",
+    "op": [
+     205,
+     "openr",
+     "models/reinforcement/compare_models/S88_20260101_000000/xgboost/best_model.meta.json",
+     515,
+     "_b94_read_child_sidecar"
+    ],
+    "outcome": {
+     "rc": 0
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "stat",
+   "line": 380,
+   "helper": "_s88_safe_mkdir",
+   "code": "_s88_safe_mkdir(model_out_dir)",
+   "n": 42,
+   "example": {
+    "scenario": "off/pair/catboost",
+    "op": [
+     93,
+     "stat",
+     "models/reinforcement/compare_models/S88_20260101_000000",
+     380,
+     "_s88_safe_mkdir"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "err",
+   "op": "mkdir",
+   "line": 380,
+   "helper": "_s88_safe_mkdir",
+   "code": "_s88_safe_mkdir(model_out_dir)",
+   "n": 42,
+   "example": {
+    "scenario": "off/pair/catboost",
+    "op": [
+     94,
+     "mkdir",
+     "models/reinforcement/compare_models/S88_20260101_000000/lightgbm",
+     380,
+     "_s88_safe_mkdir"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "mkdir",
+   "line": 380,
+   "helper": "_s88_safe_mkdir",
+   "code": "_s88_safe_mkdir(model_out_dir)",
+   "n": 42,
+   "example": {
+    "scenario": "off/pair/catboost",
+    "op": [
+     94,
+     "mkdir",
+     "models/reinforcement/compare_models/S88_20260101_000000/lightgbm",
+     380,
+     "_s88_safe_mkdir"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "full",
+   "op": "openw",
+   "line": 467,
+   "helper": "<dictcomp>",
+   "code": "_b94_had = {fn: _s88_copy_if_exists(os.path.join(\"models\", \"reinforcement\", fn), os.path.join(_b94_pre, fn))",
+   "n": 73,
+   "example": {
+    "scenario": "off/pair/catboost",
+    "op": [
+     110,
+     "openw",
+     "models/reinforcement/compare_models/S88_20260101_000000/_b94_pre_child/best_model.pth",
+     467,
+     "<dictcomp>"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "full",
+   "op": "half",
+   "line": 467,
+   "helper": "<dictcomp>",
+   "code": "_b94_had = {fn: _s88_copy_if_exists(os.path.join(\"models\", \"reinforcement\", fn), os.path.join(_b94_pre, fn))",
+   "n": 73,
+   "example": {
+    "scenario": "off/pair/catboost",
+    "op": [
+     112,
+     "half",
+     "models/reinforcement/compare_models/S88_20260101_000000/_b94_pre_child/best_model.pth",
+     467,
+     "<dictcomp>"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "full",
+   "op": "openw",
+   "line": 475,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 42,
+   "example": {
+    "scenario": "off/pair/catboost",
+    "op": [
+     118,
+     "openw",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     475,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (still)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "openw",
+   "line": 475,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 42,
+   "example": {
+    "scenario": "off/pair/catboost",
+    "op": [
+     118,
+     "openw",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     475,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "empty",
+   "line": 475,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 42,
+   "example": {
+    "scenario": "off/pair/catboost",
+    "op": [
+     119,
+     "empty",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     475,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "full",
+   "op": "half",
+   "line": 475,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 42,
+   "example": {
+    "scenario": "off/pair/catboost",
+    "op": [
+     120,
+     "half",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     475,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (still)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "half",
+   "line": 475,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 42,
+   "example": {
+    "scenario": "off/pair/catboost",
+    "op": [
+     120,
+     "half",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     475,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "replace",
+   "line": 475,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 42,
+   "example": {
+    "scenario": "off/pair/catboost",
+    "op": [
+     121,
+     "replace",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp -> diagnostics_outputs/compare_models_summary_S88_20260101_000000.json",
+     475,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "full",
+   "op": "openw",
+   "line": 513,
+   "helper": "_s88_copy_if_exists",
+   "code": "produced[fn] = _s88_copy_if_exists(src, dst)",
+   "n": 84,
+   "example": {
+    "scenario": "off/pair/catboost",
+    "op": [
+     81,
+     "openw",
+     "models/reinforcement/compare_models/S88_20260101_000000/neural_net/best_model.pth",
+     513,
+     "_s88_copy_if_exists"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "full",
+   "op": "half",
+   "line": 513,
+   "helper": "_s88_copy_if_exists",
+   "code": "produced[fn] = _s88_copy_if_exists(src, dst)",
+   "n": 84,
+   "example": {
+    "scenario": "off/pair/catboost",
+    "op": [
+     83,
+     "half",
+     "models/reinforcement/compare_models/S88_20260101_000000/neural_net/best_model.pth",
+     513,
+     "_s88_copy_if_exists"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "full",
+   "op": "openw",
+   "line": 542,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"before the {m} child's files are cleared\")  # [B94 R1 Q6]",
+   "n": 16,
+   "example": {
+    "scenario": "off/pair/catboost",
+    "op": [
+     307,
+     "openw",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     542,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (still)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "openw",
+   "line": 542,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"before the {m} child's files are cleared\")  # [B94 R1 Q6]",
+   "n": 16,
+   "example": {
+    "scenario": "off/pair/catboost",
+    "op": [
+     307,
+     "openw",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     542,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "empty",
+   "line": 542,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"before the {m} child's files are cleared\")  # [B94 R1 Q6]",
+   "n": 16,
+   "example": {
+    "scenario": "off/pair/catboost",
+    "op": [
+     308,
+     "empty",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     542,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "full",
+   "op": "half",
+   "line": 542,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"before the {m} child's files are cleared\")  # [B94 R1 Q6]",
+   "n": 16,
+   "example": {
+    "scenario": "off/pair/catboost",
+    "op": [
+     309,
+     "half",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     542,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (still)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "half",
+   "line": 542,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"before the {m} child's files are cleared\")  # [B94 R1 Q6]",
+   "n": 16,
+   "example": {
+    "scenario": "off/pair/catboost",
+    "op": [
+     309,
+     "half",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     542,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "replace",
+   "line": 542,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"before the {m} child's files are cleared\")  # [B94 R1 Q6]",
+   "n": 16,
+   "example": {
+    "scenario": "off/pair/catboost",
+    "op": [
+     310,
+     "replace",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp -> diagnostics_outputs/compare_models_summary_S88_20260101_000000.json",
+     542,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "full",
+   "op": "openw",
+   "line": 551,
+   "helper": "",
+   "code": "shutil.copy2(_b, _c)",
+   "n": 5,
+   "example": {
+    "scenario": "off/deletes/catboost",
+    "op": [
+     322,
+     "openw",
+     "models/reinforcement/best_model.pth",
+     551,
+     ""
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "full",
+   "op": "half",
+   "line": 551,
+   "helper": "",
+   "code": "shutil.copy2(_b, _c)",
+   "n": 5,
+   "example": {
+    "scenario": "off/deletes/catboost",
+    "op": [
+     324,
+     "half",
+     "models/reinforcement/best_model.pth",
+     551,
+     ""
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "stat",
+   "line": 555,
+   "helper": "",
+   "code": "shutil.rmtree(_b94_pre, ignore_errors=True)  # [B94 Q2]",
+   "n": 56,
+   "example": {
+    "scenario": "off/pair/catboost",
+    "op": [
+     90,
+     "stat",
+     "models/reinforcement/compare_models/S88_20260101_000000/_b94_pre_child",
+     555,
+     ""
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "unlink",
+   "line": 555,
+   "helper": "",
+   "code": "shutil.rmtree(_b94_pre, ignore_errors=True)  # [B94 Q2]",
+   "n": 86,
+   "example": {
+    "scenario": "off/pair/catboost",
+    "op": [
+     91,
+     "unlink",
+     "best_model.pth",
+     555,
+     ""
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "rmdir",
+   "line": 555,
+   "helper": "",
+   "code": "shutil.rmtree(_b94_pre, ignore_errors=True)  # [B94 Q2]",
+   "n": 56,
+   "example": {
+    "scenario": "off/pair/catboost",
+    "op": [
+     92,
+     "rmdir",
+     "models/reinforcement/compare_models/S88_20260101_000000/_b94_pre_child",
+     555,
+     ""
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "full",
+   "op": "openw",
+   "line": 570,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=\"before the baseline is put back\")  # [B94 R1 Q6]",
+   "n": 6,
+   "example": {
+    "scenario": "on/pair/xgboost",
+    "op": [
+     314,
+     "openw",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     570,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (still)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "openw",
+   "line": 570,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=\"before the baseline is put back\")  # [B94 R1 Q6]",
+   "n": 6,
+   "example": {
+    "scenario": "on/pair/xgboost",
+    "op": [
+     314,
+     "openw",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     570,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "empty",
+   "line": 570,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=\"before the baseline is put back\")  # [B94 R1 Q6]",
+   "n": 6,
+   "example": {
+    "scenario": "on/pair/xgboost",
+    "op": [
+     315,
+     "empty",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     570,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "full",
+   "op": "half",
+   "line": 570,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=\"before the baseline is put back\")  # [B94 R1 Q6]",
+   "n": 6,
+   "example": {
+    "scenario": "on/pair/xgboost",
+    "op": [
+     316,
+     "half",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     570,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (still)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "half",
+   "line": 570,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=\"before the baseline is put back\")  # [B94 R1 Q6]",
+   "n": 6,
+   "example": {
+    "scenario": "on/pair/xgboost",
+    "op": [
+     316,
+     "half",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     570,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "replace",
+   "line": 570,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=\"before the baseline is put back\")  # [B94 R1 Q6]",
+   "n": 6,
+   "example": {
+    "scenario": "on/pair/xgboost",
+    "op": [
+     317,
+     "replace",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp -> diagnostics_outputs/compare_models_summary_S88_20260101_000000.json",
+     570,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "full",
+   "op": "openw",
+   "line": 582,
+   "helper": "_b94_publish_sidecar",
+   "code": "_b94_publish_sidecar(_b, _c, _b94_base_sha)",
+   "n": 5,
+   "example": {
+    "scenario": "on/pair/xgboost",
+    "op": [
+     338,
+     "openw",
+     "models/reinforcement/best_model.meta.json.tmp",
+     582,
+     "_b94_publish_sidecar"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "full",
+   "op": "half",
+   "line": 582,
+   "helper": "_b94_publish_sidecar",
+   "code": "_b94_publish_sidecar(_b, _c, _b94_base_sha)",
+   "n": 5,
+   "example": {
+    "scenario": "on/pair/xgboost",
+    "op": [
+     340,
+     "half",
+     "models/reinforcement/best_model.meta.json.tmp",
+     582,
+     "_b94_publish_sidecar"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "full",
+   "op": "openw",
+   "line": 584,
+   "helper": "",
+   "code": "shutil.copy2(_b, _c)",
+   "n": 5,
+   "example": {
+    "scenario": "on/pair/xgboost",
+    "op": [
+     328,
+     "openw",
+     "models/reinforcement/best_model.pth",
+     584,
+     ""
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "full",
+   "op": "half",
+   "line": 584,
+   "helper": "",
+   "code": "shutil.copy2(_b, _c)",
+   "n": 5,
+   "example": {
+    "scenario": "on/pair/xgboost",
+    "op": [
+     330,
+     "half",
+     "models/reinforcement/best_model.pth",
+     584,
+     ""
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "err",
+   "op": "openw",
+   "line": 586,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary)",
+   "n": 6,
+   "example": {
+    "scenario": "on/pair/xgboost",
+    "op": [
+     346,
+     "openw",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     586,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "full",
+   "op": "openw",
+   "line": 586,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary)",
+   "n": 6,
+   "example": {
+    "scenario": "on/pair/xgboost",
+    "op": [
+     346,
+     "openw",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     586,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "openw",
+   "line": 586,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary)",
+   "n": 6,
+   "example": {
+    "scenario": "on/pair/xgboost",
+    "op": [
+     346,
+     "openw",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     586,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "err",
+   "op": "empty",
+   "line": 586,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary)",
+   "n": 6,
+   "example": {
+    "scenario": "on/pair/xgboost",
+    "op": [
+     347,
+     "empty",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     586,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "empty",
+   "line": 586,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary)",
+   "n": 6,
+   "example": {
+    "scenario": "on/pair/xgboost",
+    "op": [
+     347,
+     "empty",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     586,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "err",
+   "op": "half",
+   "line": 586,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary)",
+   "n": 6,
+   "example": {
+    "scenario": "on/pair/xgboost",
+    "op": [
+     348,
+     "half",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     586,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "full",
+   "op": "half",
+   "line": 586,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary)",
+   "n": 6,
+   "example": {
+    "scenario": "on/pair/xgboost",
+    "op": [
+     348,
+     "half",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     586,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "half",
+   "line": 586,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary)",
+   "n": 6,
+   "example": {
+    "scenario": "on/pair/xgboost",
+    "op": [
+     348,
+     "half",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     586,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "err",
+   "op": "replace",
+   "line": 586,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary)",
+   "n": 6,
+   "example": {
+    "scenario": "on/pair/xgboost",
+    "op": [
+     349,
+     "replace",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp -> diagnostics_outputs/compare_models_summary_S88_20260101_000000.json",
+     586,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "replace",
+   "line": 586,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary)",
+   "n": 6,
+   "example": {
+    "scenario": "on/pair/xgboost",
+    "op": [
+     349,
+     "replace",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp -> diagnostics_outputs/compare_models_summary_S88_20260101_000000.json",
+     586,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "full",
+   "op": "openw",
+   "line": 616,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=\"before the winner's or the baseline's files are put back\")  ",
+   "n": 8,
+   "example": {
+    "scenario": "off/pair/catboost",
+    "op": [
+     329,
+     "openw",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     616,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (still)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "openw",
+   "line": 616,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=\"before the winner's or the baseline's files are put back\")  ",
+   "n": 8,
+   "example": {
+    "scenario": "off/pair/catboost",
+    "op": [
+     329,
+     "openw",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     616,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "empty",
+   "line": 616,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=\"before the winner's or the baseline's files are put back\")  ",
+   "n": 8,
+   "example": {
+    "scenario": "off/pair/catboost",
+    "op": [
+     330,
+     "empty",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     616,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "full",
+   "op": "half",
+   "line": 616,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=\"before the winner's or the baseline's files are put back\")  ",
+   "n": 8,
+   "example": {
+    "scenario": "off/pair/catboost",
+    "op": [
+     331,
+     "half",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     616,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (still)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "half",
+   "line": 616,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=\"before the winner's or the baseline's files are put back\")  ",
+   "n": 8,
+   "example": {
+    "scenario": "off/pair/catboost",
+    "op": [
+     331,
+     "half",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     616,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "replace",
+   "line": 616,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=\"before the winner's or the baseline's files are put back\")  ",
+   "n": 8,
+   "example": {
+    "scenario": "off/pair/catboost",
+    "op": [
+     332,
+     "replace",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp -> diagnostics_outputs/compare_models_summary_S88_20260101_000000.json",
+     616,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "full",
+   "op": "openw",
+   "line": 627,
+   "helper": "",
+   "code": "shutil.copy2(os.path.join(winner_dir, fn), os.path.join(\"models\", \"reinforcement\", fn))",
+   "n": 17,
+   "example": {
+    "scenario": "off/pair/catboost",
+    "op": [
+     340,
+     "openw",
+     "models/reinforcement/best_model.pth",
+     627,
+     ""
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "full",
+   "op": "half",
+   "line": 627,
+   "helper": "",
+   "code": "shutil.copy2(os.path.join(winner_dir, fn), os.path.join(\"models\", \"reinforcement\", fn))",
+   "n": 17,
+   "example": {
+    "scenario": "off/pair/catboost",
+    "op": [
+     342,
+     "half",
+     "models/reinforcement/best_model.pth",
+     627,
+     ""
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "full",
+   "op": "openw",
+   "line": 629,
+   "helper": "_b94_publish_sidecar",
+   "code": "_b94_publish_sidecar(os.path.join(winner_dir, \"best_model.meta.json\"), _r19_canon,",
+   "n": 8,
+   "example": {
+    "scenario": "off/pair/catboost",
+    "op": [
+     359,
+     "openw",
+     "models/reinforcement/best_model.meta.json.tmp",
+     629,
+     "_b94_publish_sidecar"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "full",
+   "op": "half",
+   "line": 629,
+   "helper": "_b94_publish_sidecar",
+   "code": "_b94_publish_sidecar(os.path.join(winner_dir, \"best_model.meta.json\"), _r19_canon,",
+   "n": 8,
+   "example": {
+    "scenario": "off/pair/catboost",
+    "op": [
+     361,
+     "half",
+     "models/reinforcement/best_model.meta.json.tmp",
+     629,
+     "_b94_publish_sidecar"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "err",
+   "op": "openw",
+   "line": 642,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary)",
+   "n": 8,
+   "example": {
+    "scenario": "off/pair/catboost",
+    "op": [
+     366,
+     "openw",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     642,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "full",
+   "op": "openw",
+   "line": 642,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary)",
+   "n": 8,
+   "example": {
+    "scenario": "off/pair/catboost",
+    "op": [
+     366,
+     "openw",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     642,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "openw",
+   "line": 642,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary)",
+   "n": 8,
+   "example": {
+    "scenario": "off/pair/catboost",
+    "op": [
+     366,
+     "openw",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     642,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "err",
+   "op": "empty",
+   "line": 642,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary)",
+   "n": 8,
+   "example": {
+    "scenario": "off/pair/catboost",
+    "op": [
+     367,
+     "empty",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     642,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "empty",
+   "line": 642,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary)",
+   "n": 8,
+   "example": {
+    "scenario": "off/pair/catboost",
+    "op": [
+     367,
+     "empty",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     642,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "err",
+   "op": "half",
+   "line": 642,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary)",
+   "n": 8,
+   "example": {
+    "scenario": "off/pair/catboost",
+    "op": [
+     368,
+     "half",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     642,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "full",
+   "op": "half",
+   "line": 642,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary)",
+   "n": 8,
+   "example": {
+    "scenario": "off/pair/catboost",
+    "op": [
+     368,
+     "half",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     642,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "half",
+   "line": 642,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary)",
+   "n": 8,
+   "example": {
+    "scenario": "off/pair/catboost",
+    "op": [
+     368,
+     "half",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     642,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "err",
+   "op": "replace",
+   "line": 642,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary)",
+   "n": 8,
+   "example": {
+    "scenario": "off/pair/catboost",
+    "op": [
+     369,
+     "replace",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp -> diagnostics_outputs/compare_models_summary_S88_20260101_000000.json",
+     642,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "replace",
+   "line": 642,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary)",
+   "n": 8,
+   "example": {
+    "scenario": "off/pair/catboost",
+    "op": [
+     369,
+     "replace",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp -> diagnostics_outputs/compare_models_summary_S88_20260101_000000.json",
+     642,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: outcome of the child that just exited not on disk (fault inside its own first write)",
+   "mode": "full",
+   "op": "openw",
+   "line": 475,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 53,
+   "example": {
+    "scenario": "off/pair/catboost",
+    "op": [
+     66,
+     "openw",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     475,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (still)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: outcome of the child that just exited not on disk (fault inside its own first write)",
+   "mode": "kbd",
+   "op": "openw",
+   "line": 475,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 56,
+   "example": {
+    "scenario": "off/pair/catboost",
+    "op": [
+     66,
+     "openw",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     475,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: outcome of the child that just exited not on disk (fault inside its own first write)",
+   "mode": "kill",
+   "op": "openw",
+   "line": 475,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 56,
+   "example": {
+    "scenario": "off/pair/catboost",
+    "op": [
+     66,
+     "openw",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     475,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "killed": 137
+    }
+   }
+  },
+  {
+   "problem": "INFO: outcome of the child that just exited not on disk (fault inside its own first write)",
+   "mode": "kbd",
+   "op": "empty",
+   "line": 475,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 56,
+   "example": {
+    "scenario": "off/pair/catboost",
+    "op": [
+     67,
+     "empty",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     475,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: outcome of the child that just exited not on disk (fault inside its own first write)",
+   "mode": "kill",
+   "op": "empty",
+   "line": 475,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 56,
+   "example": {
+    "scenario": "off/pair/catboost",
+    "op": [
+     67,
+     "empty",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     475,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "killed": 137
+    }
+   }
+  },
+  {
+   "problem": "INFO: outcome of the child that just exited not on disk (fault inside its own first write)",
+   "mode": "full",
+   "op": "half",
+   "line": 475,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 53,
+   "example": {
+    "scenario": "off/pair/catboost",
+    "op": [
+     68,
+     "half",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     475,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (still)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: outcome of the child that just exited not on disk (fault inside its own first write)",
+   "mode": "kbd",
+   "op": "half",
+   "line": 475,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 56,
+   "example": {
+    "scenario": "off/pair/catboost",
+    "op": [
+     68,
+     "half",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     475,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: outcome of the child that just exited not on disk (fault inside its own first write)",
+   "mode": "kill",
+   "op": "half",
+   "line": 475,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 56,
+   "example": {
+    "scenario": "off/pair/catboost",
+    "op": [
+     68,
+     "half",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     475,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "killed": 137
+    }
+   }
+  },
+  {
+   "problem": "INFO: outcome of the child that just exited not on disk (fault inside its own first write)",
+   "mode": "kbd",
+   "op": "replace",
+   "line": 475,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 56,
+   "example": {
+    "scenario": "off/pair/catboost",
+    "op": [
+     69,
+     "replace",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp -> diagnostics_outputs/compare_models_summary_S88_20260101_000000.json",
+     475,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: outcome of the child that just exited not on disk (fault inside its own first write)",
+   "mode": "kill",
+   "op": "replace",
+   "line": 475,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 56,
+   "example": {
+    "scenario": "off/pair/catboost",
+    "op": [
+     69,
+     "replace",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp -> diagnostics_outputs/compare_models_summary_S88_20260101_000000.json",
+     475,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "killed": 137
+    }
+   }
+  },
+  {
+   "problem": "INFO: outcome of the child that just exited not on disk (fault inside its own first write)",
+   "mode": "full",
+   "op": "openw",
+   "line": 542,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"before the {m} child's files are cleared\")  # [B94 R1 Q6]",
+   "n": 1,
+   "example": {
+    "scenario": "on/all_fail_no_baseline",
+    "op": [
+     115,
+     "openw",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     542,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (still)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: outcome of the child that just exited not on disk (fault inside its own first write)",
+   "mode": "full",
+   "op": "half",
+   "line": 542,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"before the {m} child's files are cleared\")  # [B94 R1 Q6]",
+   "n": 1,
+   "example": {
+    "scenario": "on/all_fail_no_baseline",
+    "op": [
+     117,
+     "half",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     542,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (still)"
+    }
+   }
+  },
+  {
+   "problem": "RECORD: child outcome missing: lightgbm,xgboost,catboost",
+   "mode": "full",
+   "op": "openw",
+   "line": 475,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 1,
+   "example": {
+    "scenario": "on/all_fail_no_baseline",
+    "op": [
+     65,
+     "openw",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     475,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (still)"
+    }
+   }
+  },
+  {
+   "problem": "RECORD: child outcome missing: lightgbm,xgboost,catboost",
+   "mode": "full",
+   "op": "half",
+   "line": 475,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 1,
+   "example": {
+    "scenario": "on/all_fail_no_baseline",
+    "op": [
+     67,
+     "half",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     475,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (still)"
+    }
+   }
+  },
+  {
+   "problem": "RECORD: child outcome missing: lightgbm,xgboost,catboost",
+   "mode": "full",
+   "op": "openw",
+   "line": 542,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"before the {m} child's files are cleared\")  # [B94 R1 Q6]",
+   "n": 1,
+   "example": {
+    "scenario": "on/all_fail_no_baseline",
+    "op": [
+     39,
+     "openw",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     542,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (still)"
+    }
+   }
+  },
+  {
+   "problem": "RECORD: child outcome missing: lightgbm,xgboost,catboost",
+   "mode": "full",
+   "op": "half",
+   "line": 542,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"before the {m} child's files are cleared\")  # [B94 R1 Q6]",
+   "n": 1,
+   "example": {
+    "scenario": "on/all_fail_no_baseline",
+    "op": [
+     41,
+     "half",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     542,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (still)"
+    }
+   }
+  },
+  {
+   "problem": "RECORD: child outcome missing: neural_net,lightgbm,xgboost,catboost",
+   "mode": "full",
+   "op": "openw",
+   "line": 475,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 1,
+   "example": {
+    "scenario": "on/all_fail_no_baseline",
+    "op": [
+     27,
+     "openw",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     475,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (still)"
+    }
+   }
+  },
+  {
+   "problem": "RECORD: child outcome missing: neural_net,lightgbm,xgboost,catboost",
+   "mode": "full",
+   "op": "half",
+   "line": 475,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 1,
+   "example": {
+    "scenario": "on/all_fail_no_baseline",
+    "op": [
+     29,
+     "half",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     475,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (still)"
+    }
+   }
+  },
+  {
+   "problem": "RECORD: child outcome missing: xgboost,catboost",
+   "mode": "full",
+   "op": "openw",
+   "line": 475,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 1,
+   "example": {
+    "scenario": "on/all_fail_no_baseline",
+    "op": [
+     103,
+     "openw",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     475,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (still)"
+    }
+   }
+  },
+  {
+   "problem": "RECORD: child outcome missing: xgboost,catboost",
+   "mode": "full",
+   "op": "half",
+   "line": 475,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 1,
+   "example": {
+    "scenario": "on/all_fail_no_baseline",
+    "op": [
+     105,
+     "half",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     475,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (still)"
+    }
+   }
+  },
+  {
+   "problem": "RECORD: child outcome missing: xgboost,catboost",
+   "mode": "full",
+   "op": "openw",
+   "line": 542,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"before the {m} child's files are cleared\")  # [B94 R1 Q6]",
+   "n": 1,
+   "example": {
+    "scenario": "on/all_fail_no_baseline",
+    "op": [
+     77,
+     "openw",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     542,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (still)"
+    }
+   }
+  },
+  {
+   "problem": "RECORD: child outcome missing: xgboost,catboost",
+   "mode": "full",
+   "op": "half",
+   "line": 542,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"before the {m} child's files are cleared\")  # [B94 R1 Q6]",
+   "n": 1,
+   "example": {
+    "scenario": "on/all_fail_no_baseline",
+    "op": [
+     79,
+     "half",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     542,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (still)"
+    }
+   }
+  },
+  {
+   "problem": "SILENT: run ended normally with another summary than without the fault",
+   "mode": "err",
+   "op": "openr",
+   "line": 515,
+   "helper": "_b94_read_child_sidecar",
+   "code": "_b94_raw, _b94_sc_sha, _b94_sc_reason = _b94_read_child_sidecar(_b94_side, produced[\"best_model.meta.json\"], r",
+   "n": 10,
+   "example": {
+    "scenario": "off/pair/catboost",
+    "op": [
+     306,
+     "openr",
+     "models/reinforcement/compare_models/S88_20260101_000000/catboost/best_model.meta.json",
+     515,
+     "_b94_read_child_sidecar"
+    ],
+    "outcome": {
+     "rc": 0
+    }
+   }
+  }
+ ]
+}

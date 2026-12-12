@@ -37,9 +37,10 @@ observation/declaration additions and nothing else:
    on its sidecar (and on the in-process recorded permutation). Under
    --compare-models the parent fits nothing itself: each child is a fresh
    Python process the in-process hook cannot see, so each SUCCESSFUL child's
-   sidecar is read the moment the child exits (before the parent archives
-   it) and checked the same way. Every check is listed in the summary's
-   split_seed_checks.
+   sidecar is read the moment the child exits and checked the same way.
+   [B94 R2 Q4] It is read where the parent told the child to write it
+   (S88_COMPARE_CHILD_SIDECAR, the child's family folder). Every check is
+   listed in the summary's split_seed_checks.
 
 2. subprocess.run in the parent is wrapped to RECORD each child call (argv,
    cwd, resolved script path, return code, seconds, stdout and stderr) to
@@ -195,16 +196,26 @@ def _module_output_dir(module_args):
     return ns.output_dir, None
 
 
-def _sidecar_split_check(cwd, module_args, seed, who):
+def _child_sidecar_path(env):
+    """[B94 R2 Q4] Where a compare child writes its sidecar: the file the parent named in the child's environment (its
+    family folder). None = not named (a single fit, or a module from before that change): the output folder."""
+    return (env.get("S88_COMPARE_CHILD_SIDECAR") or None) if env.get("S88_COMPARE_MODELS_CHILD") else None
+
+
+def _sidecar_split_check(cwd, module_args, seed, who, held=None):
     """[s129a Q5] One split check of a Step 5 run's own record: the sidecar under the run's --output-dir
     (cwd-relative, the module's default models/reinforcement) must carry step5_split.seed == seed and
     step5_split.permutation_sha256 == sha256(RandomState(seed).permutation(n_total)).
     [s136b R2-Q5] module_args = the module argv after the script path; the folder is resolved by the
-    module's own parser (_module_output_dir), not by matching the literal option name."""
-    out_dir, err = _module_output_dir(module_args)
-    if err:
-        return {"who": who, "sidecar": None, "ok": False, "error": err}
-    path = os.path.join(cwd, out_dir, "best_model.meta.json")
+    module's own parser (_module_output_dir), not by matching the literal option name.
+    [B94 R2 Q4] held = the sidecar file the compare parent named for this child; it is read instead."""
+    if held:
+        path = os.path.join(cwd, held)
+    else:
+        out_dir, err = _module_output_dir(module_args)
+        if err:
+            return {"who": who, "sidecar": None, "ok": False, "error": err}
+        path = os.path.join(cwd, out_dir, "best_model.meta.json")
     rec = {"who": who, "sidecar": os.path.abspath(path), "ok": False}
     try:
         with open(path) as f:
@@ -391,10 +402,11 @@ def main():
                 with open(p, "w") as f:
                     f.write(v)
                 rec[name + "_file"] = os.path.basename(p)
-        # [s129a Q5] a compare child (this module re-invoked) that succeeded: check its sidecar NOW, before the
-        # parent archives it and the next child overwrites it
+        # [s129a Q5] a compare child (this module re-invoked) that succeeded: check its sidecar NOW, as the child
+        # left it. [B94 R2 Q4] It is in the file the parent named, not in models/reinforcement
         if module_takes_seed and split_seed_passed and resolved == _script_real and proc.returncode == 0:
-            split_checks.append(_sidecar_split_check(cwd, argv[2:], a.split_seed, f"compare child {i}"))
+            split_checks.append(_sidecar_split_check(cwd, argv[2:], a.split_seed, f"compare child {i}",
+                                                     _child_sidecar_path(kw.get("env") or os.environ)))
         calls.append(rec)
         with open(os.path.join(cap, "calls.jsonl"), "a") as f:
             f.write(json.dumps(rec) + "\n")

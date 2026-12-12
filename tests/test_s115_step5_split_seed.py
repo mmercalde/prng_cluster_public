@@ -24,10 +24,13 @@ Checks, CPU only, each run in its own copied code tree (tests/s115_step5_tree.py
      child's sidecar, the next child overwrites it): exit 0, reached true, one ok check per successful child.
   S13 compare mode with one child ignoring the seed: exit 1, reached false.
   S14 a single fit whose in-process permutation is right but whose sidecar records another split: exit 1.
+  [B94 R2 Q4] S17 compare mode where the parent tells each child to write its sidecar into its family folder, as Step 5
+     does: that file is checked, not the one in the output folder (a wrong split there does not fail the run, a right
+     one there does not save a child that ignored the seed).
 Mutants (strict): SM1 seed dropped (unseeded local generator) -> S1; SM2 the global numpy seed used -> S3;
 SM3 the shim does not pass its seed -> S7; SM4 the shim detects only the single-quoted literal -> S8;
 SM5 the shim's did-the-seed-reach check is skipped -> S9; SM6 compare children not checked (the R1 shim) -> S12;
-SM7 the single fit's sidecar check ignored -> S14.
+SM7 the single fit's sidecar check ignored -> S14; SM9 the path the parent gave the child ignored -> S17.
   [s136b, Beta X-R22-FINALFIT R2 Q5] the shim finds the sidecar with the module's own parser, so every spelling
   argparse accepts resolves to the folder the module wrote; a stale sidecar planted in the default folder (one
   that would itself pass the seed check) is never the one read:
@@ -40,6 +43,7 @@ import json
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -102,6 +106,10 @@ MUTANTS = {
          f"    out_dir, err = ((_opt(module_args, \"--output-dir\") or os.path.join(\"models\", \"reinforcement\"), "
          f"None) if {T.HIT} else _module_output_dir(module_args))\n"),
         "S15_output_d_abbrev_custom_folder"),
+    # [B94 R2 Q4] the path the parent gave the child is ignored: the output folder's sidecar is read after each child
+    "SM9_parent_named_path_ignored": (
+        (T.SHIM_REL, "    if held:\n", f"    if held and not {T.HIT}:\n"),
+        "S17_compare_child_read_where_the_parent_said"),
 }
 OUTDIR_CLI_TREES = ("base", "SM8_literal_only_output_lookup")
 OTHER_SEED = 7
@@ -141,12 +149,25 @@ ap.add_argument("--n", type=int, default=%d)
 ap.add_argument("--output-dir", default="models/reinforcement")
 ap.add_argument("--child", type=int, default=0)
 ap.add_argument("--bad-child", type=int, default=0)
+ap.add_argument("--held", type=int, default=0)
 a, _ = ap.parse_known_args()
 ''' % FAKE_N + FAKE_SIDECAR + '''
 if a.child:
     seed = 999 if a.child == a.bad_child else a.split_seed
     indices = np.random.RandomState(seed).permutation(a.n)
-    write_sidecar(a.output_dir, a.split_seed, indices, a.n)
+    held = os.environ.get("S88_COMPARE_CHILD_SIDECAR") if os.environ.get("S88_COMPARE_MODELS_CHILD") else None
+    write_sidecar(os.path.dirname(held) if held else a.output_dir, a.split_seed, indices, a.n)
+    sys.exit(0)
+if a.held:   # [B94 R2 Q4] as Step 5 now does: the child is told to write into its family folder. The sidecar in the
+    # output folder is another split's (held 1) or a right one (held 2): the shim must read neither
+    write_sidecar(a.output_dir, a.split_seed, np.random.RandomState(999 if a.held == 1 else a.split_seed).permutation(a.n), a.n)
+    for k in (1, 2):
+        fam = os.path.join(a.output_dir, "compare_models", "run", "family%d" % k)
+        os.makedirs(fam)
+        subprocess.run([sys.executable, os.path.abspath(sys.argv[0]), "--split-seed", str(a.split_seed), "--n",
+                        str(a.n), "--output-dir", a.output_dir, "--child", str(k), "--bad-child", str(a.bad_child)],
+                       check=True, env={**os.environ, "S88_COMPARE_MODELS_CHILD": "1",
+                                        "S88_COMPARE_CHILD_SIDECAR": os.path.join(fam, "best_model.meta.json")})
     sys.exit(0)
 for k in (1, 2):
     subprocess.run([sys.executable, os.path.abspath(sys.argv[0]), "--split-seed", str(a.split_seed), "--n",
@@ -210,7 +231,10 @@ def run_fakes(tree):
             "lies": run_shim_fake(tree, FAKE_LIES, "lies", rest=["--n", str(FAKE_N)] + od("lies")),
             "cmp": run_shim_fake(tree, FAKE_COMPARE, "cmp", rest=["--n", str(FAKE_N)] + od("cmp")),
             "cmp_bad": run_shim_fake(tree, FAKE_COMPARE, "cmp_bad",
-                                     rest=["--n", str(FAKE_N), "--bad-child", "2"] + od("cmp_bad"))}
+                                     rest=["--n", str(FAKE_N), "--bad-child", "2"] + od("cmp_bad")),
+            "held": run_shim_fake(tree, FAKE_COMPARE, "held", rest=["--n", str(FAKE_N), "--held", "1"] + od("held")),
+            "held_bad": run_shim_fake(tree, FAKE_COMPARE, "held_bad",
+                                      rest=["--n", str(FAKE_N), "--held", "2", "--bad-child", "1"] + od("held_bad"))}
 
 
 def fake_checks(fobs):
@@ -219,6 +243,7 @@ def fake_checks(fobs):
     exp999 = perm_sha(np.random.RandomState(999).permutation(n))
     dq, bad, plain = fobs["dq"], fobs["bad"], fobs["plain"]
     lies, cmp_, cmp_bad = fobs["lies"], fobs["cmp"], fobs["cmp_bad"]
+    held, held_bad = fobs["held"], fobs["held_bad"]
     ck = lambda r: (r[1] or {}).get("split_seed_checks")
     return {
         "S12_compare_children_checked_on_their_sidecars": (
@@ -234,6 +259,15 @@ def fake_checks(fobs):
             and [c.get("ok") for c in ck(cmp_bad) or []] == [True, False] and "did not reach" in cmp_bad[0].stderr,
             f"rc {cmp_bad[0].returncode} reached {(cmp_bad[1] or {}).get('split_seed_reached_module')} "
             f"checks {ck(cmp_bad)}"),
+        # [B94 R2 Q4] the child's sidecar is read where the parent told it to write, not in the output folder
+        "S17_compare_child_read_where_the_parent_said": (
+            held[0].returncode == 0 and (held[1] or {}).get("split_seed_reached_module") is True
+            and [(c.get("ok"), Path(c["sidecar"]).parent.name) for c in ck(held) or []]
+            == [(True, "family1"), (True, "family2")]
+            and held_bad[0].returncode == 1 and (held_bad[1] or {}).get("split_seed_reached_module") is False
+            and [c.get("ok") for c in ck(held_bad) or []] == [False, True],
+            f"held rc {held[0].returncode} checks {ck(held)}; held_bad rc {held_bad[0].returncode} checks {ck(held_bad)} "
+            f"stderr {held[0].stderr[-300:]!r}"),
         "S14_single_fit_sidecar_disagreeing_fails": (
             lies[0].returncode == 1 and (lies[1] or {}).get("split_seed_reached_module") is False
             and ((lies[1] or {}).get("first_permutation") or {}).get("sha256") == exp7

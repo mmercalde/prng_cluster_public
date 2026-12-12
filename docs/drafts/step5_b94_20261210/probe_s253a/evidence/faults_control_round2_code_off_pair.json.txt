@@ -1,0 +1,6686 @@
+{
+ "code_sha256": "8238f3be92403df6a21fa4308d9831ea377f4611a109ce2fe2020fd286707954",
+ "cases": 4233,
+ "scenarios": {
+  "off/pair/neural_net": {
+   "ops": 483,
+   "rc": 0
+  },
+  "off/pair/xgboost": {
+   "ops": 425,
+   "rc": 0
+  },
+  "off/pair/catboost": {
+   "ops": 443,
+   "rc": 0
+  }
+ },
+ "rows": [
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "stat",
+   "line": 329,
+   "helper": "_s88_safe_mkdir",
+   "code": "_s88_safe_mkdir(model_out_dir)",
+   "n": 9,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     120,
+     "stat",
+     "models/reinforcement/compare_models/S88_20260101_000000",
+     329,
+     "_s88_safe_mkdir"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "err",
+   "op": "mkdir",
+   "line": 329,
+   "helper": "_s88_safe_mkdir",
+   "code": "_s88_safe_mkdir(model_out_dir)",
+   "n": 9,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     121,
+     "mkdir",
+     "models/reinforcement/compare_models/S88_20260101_000000/lightgbm",
+     329,
+     "_s88_safe_mkdir"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "mkdir",
+   "line": 329,
+   "helper": "_s88_safe_mkdir",
+   "code": "_s88_safe_mkdir(model_out_dir)",
+   "n": 9,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     121,
+     "mkdir",
+     "models/reinforcement/compare_models/S88_20260101_000000/lightgbm",
+     329,
+     "_s88_safe_mkdir"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "stat",
+   "line": 407,
+   "helper": "_r19_clear_canonical_sidecar",
+   "code": "_r19_clear_canonical_sidecar(_r19_canon, _r19_kept)",
+   "n": 16,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     122,
+     "stat",
+     "models/reinforcement/best_model.meta.json",
+     407,
+     "_r19_clear_canonical_sidecar"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "stat err",
+   "op": "stat",
+   "line": 407,
+   "helper": "_r19_clear_canonical_sidecar",
+   "code": "_r19_clear_canonical_sidecar(_r19_canon, _r19_kept)",
+   "n": 7,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     199,
+     "stat",
+     "models/reinforcement/compare_models/S88_20260101_000000/lightgbm/best_model.meta.json",
+     407,
+     "_r19_clear_canonical_sidecar"
+    ],
+    "outcome": {
+     "raised": "RuntimeError: [R1-9] models/reinforcement/best_model.meta.json is not archived in this compare run (models/reinforcement"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "err",
+   "op": "openr",
+   "line": 407,
+   "helper": "_r19_clear_canonical_sidecar",
+   "code": "_r19_clear_canonical_sidecar(_r19_canon, _r19_kept)",
+   "n": 14,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     200,
+     "openr",
+     "models/reinforcement/compare_models/S88_20260101_000000/lightgbm/best_model.meta.json",
+     407,
+     "_r19_clear_canonical_sidecar"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "openr",
+   "line": 407,
+   "helper": "_r19_clear_canonical_sidecar",
+   "code": "_r19_clear_canonical_sidecar(_r19_canon, _r19_kept)",
+   "n": 14,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     200,
+     "openr",
+     "models/reinforcement/compare_models/S88_20260101_000000/lightgbm/best_model.meta.json",
+     407,
+     "_r19_clear_canonical_sidecar"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "err",
+   "op": "unlink",
+   "line": 407,
+   "helper": "_r19_clear_canonical_sidecar",
+   "code": "_r19_clear_canonical_sidecar(_r19_canon, _r19_kept)",
+   "n": 7,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     202,
+     "unlink",
+     "models/reinforcement/best_model.meta.json",
+     407,
+     "_r19_clear_canonical_sidecar"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "unlink",
+   "line": 407,
+   "helper": "_r19_clear_canonical_sidecar",
+   "code": "_r19_clear_canonical_sidecar(_r19_canon, _r19_kept)",
+   "n": 7,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     202,
+     "unlink",
+     "models/reinforcement/best_model.meta.json",
+     407,
+     "_r19_clear_canonical_sidecar"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "stat",
+   "line": 408,
+   "helper": "",
+   "code": "shutil.rmtree(_b94_pre, ignore_errors=True)  # [B94 Q2 F1/F2] snapshot so a failed child can be undone",
+   "n": 9,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     123,
+     "stat",
+     "models/reinforcement/compare_models/S88_20260101_000000/_b94_pre_child",
+     408,
+     ""
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "stat",
+   "line": 409,
+   "helper": "_s88_safe_mkdir",
+   "code": "_s88_safe_mkdir(_b94_pre)  # [B94 Q2]",
+   "n": 9,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     124,
+     "stat",
+     "models/reinforcement/compare_models/S88_20260101_000000",
+     409,
+     "_s88_safe_mkdir"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "err",
+   "op": "mkdir",
+   "line": 409,
+   "helper": "_s88_safe_mkdir",
+   "code": "_s88_safe_mkdir(_b94_pre)  # [B94 Q2]",
+   "n": 9,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     125,
+     "mkdir",
+     "models/reinforcement/compare_models/S88_20260101_000000/_b94_pre_child",
+     409,
+     "_s88_safe_mkdir"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "mkdir",
+   "line": 409,
+   "helper": "_s88_safe_mkdir",
+   "code": "_s88_safe_mkdir(_b94_pre)  # [B94 Q2]",
+   "n": 9,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     125,
+     "mkdir",
+     "models/reinforcement/compare_models/S88_20260101_000000/_b94_pre_child",
+     409,
+     "_s88_safe_mkdir"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "stat",
+   "line": 410,
+   "helper": "<dictcomp>",
+   "code": "_b94_had = {fn: _s88_copy_if_exists(os.path.join(\"models\", \"reinforcement\", fn), os.path.join(_b94_pre, fn))",
+   "n": 147,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     126,
+     "stat",
+     "models/reinforcement/best_model.cbm",
+     410,
+     "<dictcomp>"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "err",
+   "op": "openr",
+   "line": 410,
+   "helper": "<dictcomp>",
+   "code": "_b94_had = {fn: _s88_copy_if_exists(os.path.join(\"models\", \"reinforcement\", fn), os.path.join(_b94_pre, fn))",
+   "n": 17,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     134,
+     "openr",
+     "models/reinforcement/best_model.pth",
+     410,
+     "<dictcomp>"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "openr",
+   "line": 410,
+   "helper": "<dictcomp>",
+   "code": "_b94_had = {fn: _s88_copy_if_exists(os.path.join(\"models\", \"reinforcement\", fn), os.path.join(_b94_pre, fn))",
+   "n": 17,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     134,
+     "openr",
+     "models/reinforcement/best_model.pth",
+     410,
+     "<dictcomp>"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "err",
+   "op": "openw",
+   "line": 410,
+   "helper": "<dictcomp>",
+   "code": "_b94_had = {fn: _s88_copy_if_exists(os.path.join(\"models\", \"reinforcement\", fn), os.path.join(_b94_pre, fn))",
+   "n": 17,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     135,
+     "openw",
+     "models/reinforcement/compare_models/S88_20260101_000000/_b94_pre_child/best_model.pth",
+     410,
+     "<dictcomp>"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "full",
+   "op": "openw",
+   "line": 410,
+   "helper": "<dictcomp>",
+   "code": "_b94_had = {fn: _s88_copy_if_exists(os.path.join(\"models\", \"reinforcement\", fn), os.path.join(_b94_pre, fn))",
+   "n": 17,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     135,
+     "openw",
+     "models/reinforcement/compare_models/S88_20260101_000000/_b94_pre_child/best_model.pth",
+     410,
+     "<dictcomp>"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "openw",
+   "line": 410,
+   "helper": "<dictcomp>",
+   "code": "_b94_had = {fn: _s88_copy_if_exists(os.path.join(\"models\", \"reinforcement\", fn), os.path.join(_b94_pre, fn))",
+   "n": 17,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     135,
+     "openw",
+     "models/reinforcement/compare_models/S88_20260101_000000/_b94_pre_child/best_model.pth",
+     410,
+     "<dictcomp>"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "err",
+   "op": "empty",
+   "line": 410,
+   "helper": "<dictcomp>",
+   "code": "_b94_had = {fn: _s88_copy_if_exists(os.path.join(\"models\", \"reinforcement\", fn), os.path.join(_b94_pre, fn))",
+   "n": 17,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     136,
+     "empty",
+     "models/reinforcement/compare_models/S88_20260101_000000/_b94_pre_child/best_model.pth",
+     410,
+     "<dictcomp>"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "empty",
+   "line": 410,
+   "helper": "<dictcomp>",
+   "code": "_b94_had = {fn: _s88_copy_if_exists(os.path.join(\"models\", \"reinforcement\", fn), os.path.join(_b94_pre, fn))",
+   "n": 17,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     136,
+     "empty",
+     "models/reinforcement/compare_models/S88_20260101_000000/_b94_pre_child/best_model.pth",
+     410,
+     "<dictcomp>"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "err",
+   "op": "half",
+   "line": 410,
+   "helper": "<dictcomp>",
+   "code": "_b94_had = {fn: _s88_copy_if_exists(os.path.join(\"models\", \"reinforcement\", fn), os.path.join(_b94_pre, fn))",
+   "n": 17,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     137,
+     "half",
+     "models/reinforcement/compare_models/S88_20260101_000000/_b94_pre_child/best_model.pth",
+     410,
+     "<dictcomp>"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "full",
+   "op": "half",
+   "line": 410,
+   "helper": "<dictcomp>",
+   "code": "_b94_had = {fn: _s88_copy_if_exists(os.path.join(\"models\", \"reinforcement\", fn), os.path.join(_b94_pre, fn))",
+   "n": 17,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     137,
+     "half",
+     "models/reinforcement/compare_models/S88_20260101_000000/_b94_pre_child/best_model.pth",
+     410,
+     "<dictcomp>"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "half",
+   "line": 410,
+   "helper": "<dictcomp>",
+   "code": "_b94_had = {fn: _s88_copy_if_exists(os.path.join(\"models\", \"reinforcement\", fn), os.path.join(_b94_pre, fn))",
+   "n": 17,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     137,
+     "half",
+     "models/reinforcement/compare_models/S88_20260101_000000/_b94_pre_child/best_model.pth",
+     410,
+     "<dictcomp>"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "stat err",
+   "op": "stat",
+   "line": 410,
+   "helper": "<dictcomp>",
+   "code": "_b94_had = {fn: _s88_copy_if_exists(os.path.join(\"models\", \"reinforcement\", fn), os.path.join(_b94_pre, fn))",
+   "n": 17,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     138,
+     "stat",
+     "models/reinforcement/best_model.pth",
+     410,
+     "<dictcomp>"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "err",
+   "op": "utime",
+   "line": 410,
+   "helper": "<dictcomp>",
+   "code": "_b94_had = {fn: _s88_copy_if_exists(os.path.join(\"models\", \"reinforcement\", fn), os.path.join(_b94_pre, fn))",
+   "n": 17,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     139,
+     "utime",
+     "models/reinforcement/compare_models/S88_20260101_000000/_b94_pre_child/best_model.pth",
+     410,
+     "<dictcomp>"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "utime",
+   "line": 410,
+   "helper": "<dictcomp>",
+   "code": "_b94_had = {fn: _s88_copy_if_exists(os.path.join(\"models\", \"reinforcement\", fn), os.path.join(_b94_pre, fn))",
+   "n": 17,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     139,
+     "utime",
+     "models/reinforcement/compare_models/S88_20260101_000000/_b94_pre_child/best_model.pth",
+     410,
+     "<dictcomp>"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "err",
+   "op": "chmod",
+   "line": 410,
+   "helper": "<dictcomp>",
+   "code": "_b94_had = {fn: _s88_copy_if_exists(os.path.join(\"models\", \"reinforcement\", fn), os.path.join(_b94_pre, fn))",
+   "n": 17,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     140,
+     "chmod",
+     "models/reinforcement/compare_models/S88_20260101_000000/_b94_pre_child/best_model.pth",
+     410,
+     "<dictcomp>"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "chmod",
+   "line": 410,
+   "helper": "<dictcomp>",
+   "code": "_b94_had = {fn: _s88_copy_if_exists(os.path.join(\"models\", \"reinforcement\", fn), os.path.join(_b94_pre, fn))",
+   "n": 17,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     140,
+     "chmod",
+     "models/reinforcement/compare_models/S88_20260101_000000/_b94_pre_child/best_model.pth",
+     410,
+     "<dictcomp>"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "full",
+   "op": "openw",
+   "line": 418,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 9,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     143,
+     "openw",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     418,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (still)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "openw",
+   "line": 418,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 9,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     143,
+     "openw",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     418,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "empty",
+   "line": 418,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 9,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     144,
+     "empty",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     418,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "full",
+   "op": "half",
+   "line": 418,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 9,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     145,
+     "half",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     418,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (still)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "half",
+   "line": 418,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 9,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     145,
+     "half",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     418,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "replace",
+   "line": 418,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 9,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     146,
+     "replace",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp -> diagnostics_outputs/compare_models_summary_S88_20260101_000000.json",
+     418,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "stat",
+   "line": 440,
+   "helper": "",
+   "code": "if os.path.isfile(src):  # [B94 Q2]",
+   "n": 15,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     69,
+     "stat",
+     "models/reinforcement/best_model.cbm",
+     440,
+     ""
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "stat",
+   "line": 443,
+   "helper": "_s88_copy_if_exists",
+   "code": "produced[fn] = _s88_copy_if_exists(src, dst)",
+   "n": 255,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     70,
+     "stat",
+     "models/reinforcement/best_model.meta.json",
+     443,
+     "_s88_copy_if_exists"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "err",
+   "op": "openr",
+   "line": 443,
+   "helper": "_s88_copy_if_exists",
+   "code": "produced[fn] = _s88_copy_if_exists(src, dst)",
+   "n": 33,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     76,
+     "openr",
+     "models/reinforcement/best_model.meta.json",
+     443,
+     "_s88_copy_if_exists"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "openr",
+   "line": 443,
+   "helper": "_s88_copy_if_exists",
+   "code": "produced[fn] = _s88_copy_if_exists(src, dst)",
+   "n": 33,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     76,
+     "openr",
+     "models/reinforcement/best_model.meta.json",
+     443,
+     "_s88_copy_if_exists"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "err",
+   "op": "openw",
+   "line": 443,
+   "helper": "_s88_copy_if_exists",
+   "code": "produced[fn] = _s88_copy_if_exists(src, dst)",
+   "n": 33,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     77,
+     "openw",
+     "models/reinforcement/compare_models/S88_20260101_000000/neural_net/best_model.meta.json",
+     443,
+     "_s88_copy_if_exists"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "full",
+   "op": "openw",
+   "line": 443,
+   "helper": "_s88_copy_if_exists",
+   "code": "produced[fn] = _s88_copy_if_exists(src, dst)",
+   "n": 33,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     77,
+     "openw",
+     "models/reinforcement/compare_models/S88_20260101_000000/neural_net/best_model.meta.json",
+     443,
+     "_s88_copy_if_exists"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "openw",
+   "line": 443,
+   "helper": "_s88_copy_if_exists",
+   "code": "produced[fn] = _s88_copy_if_exists(src, dst)",
+   "n": 33,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     77,
+     "openw",
+     "models/reinforcement/compare_models/S88_20260101_000000/neural_net/best_model.meta.json",
+     443,
+     "_s88_copy_if_exists"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "err",
+   "op": "empty",
+   "line": 443,
+   "helper": "_s88_copy_if_exists",
+   "code": "produced[fn] = _s88_copy_if_exists(src, dst)",
+   "n": 33,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     78,
+     "empty",
+     "models/reinforcement/compare_models/S88_20260101_000000/neural_net/best_model.meta.json",
+     443,
+     "_s88_copy_if_exists"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "empty",
+   "line": 443,
+   "helper": "_s88_copy_if_exists",
+   "code": "produced[fn] = _s88_copy_if_exists(src, dst)",
+   "n": 33,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     78,
+     "empty",
+     "models/reinforcement/compare_models/S88_20260101_000000/neural_net/best_model.meta.json",
+     443,
+     "_s88_copy_if_exists"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "err",
+   "op": "half",
+   "line": 443,
+   "helper": "_s88_copy_if_exists",
+   "code": "produced[fn] = _s88_copy_if_exists(src, dst)",
+   "n": 33,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     79,
+     "half",
+     "models/reinforcement/compare_models/S88_20260101_000000/neural_net/best_model.meta.json",
+     443,
+     "_s88_copy_if_exists"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "full",
+   "op": "half",
+   "line": 443,
+   "helper": "_s88_copy_if_exists",
+   "code": "produced[fn] = _s88_copy_if_exists(src, dst)",
+   "n": 33,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     79,
+     "half",
+     "models/reinforcement/compare_models/S88_20260101_000000/neural_net/best_model.meta.json",
+     443,
+     "_s88_copy_if_exists"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "half",
+   "line": 443,
+   "helper": "_s88_copy_if_exists",
+   "code": "produced[fn] = _s88_copy_if_exists(src, dst)",
+   "n": 33,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     79,
+     "half",
+     "models/reinforcement/compare_models/S88_20260101_000000/neural_net/best_model.meta.json",
+     443,
+     "_s88_copy_if_exists"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "stat err",
+   "op": "stat",
+   "line": 443,
+   "helper": "_s88_copy_if_exists",
+   "code": "produced[fn] = _s88_copy_if_exists(src, dst)",
+   "n": 40,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     80,
+     "stat",
+     "models/reinforcement/best_model.meta.json",
+     443,
+     "_s88_copy_if_exists"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "err",
+   "op": "utime",
+   "line": 443,
+   "helper": "_s88_copy_if_exists",
+   "code": "produced[fn] = _s88_copy_if_exists(src, dst)",
+   "n": 33,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     81,
+     "utime",
+     "models/reinforcement/compare_models/S88_20260101_000000/neural_net/best_model.meta.json",
+     443,
+     "_s88_copy_if_exists"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "utime",
+   "line": 443,
+   "helper": "_s88_copy_if_exists",
+   "code": "produced[fn] = _s88_copy_if_exists(src, dst)",
+   "n": 33,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     81,
+     "utime",
+     "models/reinforcement/compare_models/S88_20260101_000000/neural_net/best_model.meta.json",
+     443,
+     "_s88_copy_if_exists"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "err",
+   "op": "chmod",
+   "line": 443,
+   "helper": "_s88_copy_if_exists",
+   "code": "produced[fn] = _s88_copy_if_exists(src, dst)",
+   "n": 33,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     82,
+     "chmod",
+     "models/reinforcement/compare_models/S88_20260101_000000/neural_net/best_model.meta.json",
+     443,
+     "_s88_copy_if_exists"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "chmod",
+   "line": 443,
+   "helper": "_s88_copy_if_exists",
+   "code": "produced[fn] = _s88_copy_if_exists(src, dst)",
+   "n": 33,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     82,
+     "chmod",
+     "models/reinforcement/compare_models/S88_20260101_000000/neural_net/best_model.meta.json",
+     443,
+     "_s88_copy_if_exists"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "stat",
+   "line": 450,
+   "helper": "_s88_extract_score",
+   "code": "score = _s88_extract_score(os.path.join(model_out_dir, \"best_model.meta.json\"))",
+   "n": 9,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     189,
+     "stat",
+     "models/reinforcement/compare_models/S88_20260101_000000/lightgbm/best_model.meta.json",
+     450,
+     "_s88_extract_score"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "openr",
+   "line": 450,
+   "helper": "_s88_extract_score",
+   "code": "score = _s88_extract_score(os.path.join(model_out_dir, \"best_model.meta.json\"))",
+   "n": 9,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     190,
+     "openr",
+     "models/reinforcement/compare_models/S88_20260101_000000/lightgbm/best_model.meta.json",
+     450,
+     "_s88_extract_score"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "stat",
+   "line": 457,
+   "helper": "_b94_sidecar_sha256",
+   "code": "_b94_sc_sha, _b94_sc_reason = _b94_sidecar_sha256(",
+   "n": 12,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     87,
+     "stat",
+     "models/reinforcement/compare_models/S88_20260101_000000/neural_net/best_model.meta.json",
+     457,
+     "_b94_sidecar_sha256"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "openr",
+   "line": 457,
+   "helper": "_b94_sidecar_sha256",
+   "code": "_b94_sc_sha, _b94_sc_reason = _b94_sidecar_sha256(",
+   "n": 12,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     88,
+     "openr",
+     "models/reinforcement/compare_models/S88_20260101_000000/neural_net/best_model.meta.json",
+     457,
+     "_b94_sidecar_sha256"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "full",
+   "op": "openw",
+   "line": 478,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"before the {m} child's files are cleared\")  # [B94 R1 Q6]",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     89,
+     "openw",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     478,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (still)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "openw",
+   "line": 478,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"before the {m} child's files are cleared\")  # [B94 R1 Q6]",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     89,
+     "openw",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     478,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "empty",
+   "line": 478,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"before the {m} child's files are cleared\")  # [B94 R1 Q6]",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     90,
+     "empty",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     478,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "full",
+   "op": "half",
+   "line": 478,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"before the {m} child's files are cleared\")  # [B94 R1 Q6]",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     91,
+     "half",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     478,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (still)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "half",
+   "line": 478,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"before the {m} child's files are cleared\")  # [B94 R1 Q6]",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     91,
+     "half",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     478,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "replace",
+   "line": 478,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"before the {m} child's files are cleared\")  # [B94 R1 Q6]",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     92,
+     "replace",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp -> diagnostics_outputs/compare_models_summary_S88_20260101_000000.json",
+     478,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "full",
+   "op": "openw",
+   "line": 487,
+   "helper": "",
+   "code": "shutil.copy2(_b, _c)",
+   "n": 1,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     109,
+     "openw",
+     "models/reinforcement/best_model.pth",
+     487,
+     ""
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "full",
+   "op": "half",
+   "line": 487,
+   "helper": "",
+   "code": "shutil.copy2(_b, _c)",
+   "n": 1,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     111,
+     "half",
+     "models/reinforcement/best_model.pth",
+     487,
+     ""
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "stat",
+   "line": 492,
+   "helper": "",
+   "code": "shutil.rmtree(_b94_pre, ignore_errors=True)  # [B94 Q2]",
+   "n": 12,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     117,
+     "stat",
+     "models/reinforcement/compare_models/S88_20260101_000000/_b94_pre_child",
+     492,
+     ""
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "unlink",
+   "line": 492,
+   "helper": "",
+   "code": "shutil.rmtree(_b94_pre, ignore_errors=True)  # [B94 Q2]",
+   "n": 20,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     118,
+     "unlink",
+     "best_model.pth",
+     492,
+     ""
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "rmdir",
+   "line": 492,
+   "helper": "",
+   "code": "shutil.rmtree(_b94_pre, ignore_errors=True)  # [B94 Q2]",
+   "n": 12,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     119,
+     "rmdir",
+     "models/reinforcement/compare_models/S88_20260101_000000/_b94_pre_child",
+     492,
+     ""
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "full",
+   "op": "openw",
+   "line": 550,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=\"before the winner's or the baseline's files are put back\")  ",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     431,
+     "openw",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     550,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (still)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "openw",
+   "line": 550,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=\"before the winner's or the baseline's files are put back\")  ",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     431,
+     "openw",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     550,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "empty",
+   "line": 550,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=\"before the winner's or the baseline's files are put back\")  ",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     432,
+     "empty",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     550,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "full",
+   "op": "half",
+   "line": 550,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=\"before the winner's or the baseline's files are put back\")  ",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     433,
+     "half",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     550,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (still)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "half",
+   "line": 550,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=\"before the winner's or the baseline's files are put back\")  ",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     433,
+     "half",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     550,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "replace",
+   "line": 550,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=\"before the winner's or the baseline's files are put back\")  ",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     434,
+     "replace",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp -> diagnostics_outputs/compare_models_summary_S88_20260101_000000.json",
+     550,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "full",
+   "op": "openw",
+   "line": 562,
+   "helper": "_s88_copy_if_exists",
+   "code": "_s88_copy_if_exists(src, dst)",
+   "n": 9,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     446,
+     "openw",
+     "models/reinforcement/best_model.pth",
+     562,
+     "_s88_copy_if_exists"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "full",
+   "op": "half",
+   "line": 562,
+   "helper": "_s88_copy_if_exists",
+   "code": "_s88_copy_if_exists(src, dst)",
+   "n": 9,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     448,
+     "half",
+     "models/reinforcement/best_model.pth",
+     562,
+     "_s88_copy_if_exists"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "err",
+   "op": "openw",
+   "line": 572,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary)",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     479,
+     "openw",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     572,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "full",
+   "op": "openw",
+   "line": 572,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary)",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     479,
+     "openw",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     572,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "openw",
+   "line": 572,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary)",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     479,
+     "openw",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     572,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "err",
+   "op": "empty",
+   "line": 572,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary)",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     480,
+     "empty",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     572,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "empty",
+   "line": 572,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary)",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     480,
+     "empty",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     572,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "err",
+   "op": "half",
+   "line": 572,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary)",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     481,
+     "half",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     572,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "full",
+   "op": "half",
+   "line": 572,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary)",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     481,
+     "half",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     572,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "half",
+   "line": 572,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary)",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     481,
+     "half",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     572,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "err",
+   "op": "replace",
+   "line": 572,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary)",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     482,
+     "replace",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp -> diagnostics_outputs/compare_models_summary_S88_20260101_000000.json",
+     572,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: error not named in the summary (restore_error absent)",
+   "mode": "kbd",
+   "op": "replace",
+   "line": 572,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary)",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     482,
+     "replace",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp -> diagnostics_outputs/compare_models_summary_S88_20260101_000000.json",
+     572,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: outcome of the child that just exited not on disk (fault inside its own first write)",
+   "mode": "full",
+   "op": "openw",
+   "line": 418,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 12,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     65,
+     "openw",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     418,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (still)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: outcome of the child that just exited not on disk (fault inside its own first write)",
+   "mode": "kbd",
+   "op": "openw",
+   "line": 418,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 12,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     65,
+     "openw",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     418,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: outcome of the child that just exited not on disk (fault inside its own first write)",
+   "mode": "kill",
+   "op": "openw",
+   "line": 418,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 12,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     65,
+     "openw",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     418,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "killed": 137
+    }
+   }
+  },
+  {
+   "problem": "INFO: outcome of the child that just exited not on disk (fault inside its own first write)",
+   "mode": "kbd",
+   "op": "empty",
+   "line": 418,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 12,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     66,
+     "empty",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     418,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: outcome of the child that just exited not on disk (fault inside its own first write)",
+   "mode": "kill",
+   "op": "empty",
+   "line": 418,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 12,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     66,
+     "empty",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     418,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "killed": 137
+    }
+   }
+  },
+  {
+   "problem": "INFO: outcome of the child that just exited not on disk (fault inside its own first write)",
+   "mode": "full",
+   "op": "half",
+   "line": 418,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 12,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     67,
+     "half",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     418,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (still)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: outcome of the child that just exited not on disk (fault inside its own first write)",
+   "mode": "kbd",
+   "op": "half",
+   "line": 418,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 12,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     67,
+     "half",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     418,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: outcome of the child that just exited not on disk (fault inside its own first write)",
+   "mode": "kill",
+   "op": "half",
+   "line": 418,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 12,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     67,
+     "half",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     418,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "killed": 137
+    }
+   }
+  },
+  {
+   "problem": "INFO: outcome of the child that just exited not on disk (fault inside its own first write)",
+   "mode": "kbd",
+   "op": "replace",
+   "line": 418,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 12,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     68,
+     "replace",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp -> diagnostics_outputs/compare_models_summary_S88_20260101_000000.json",
+     418,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: outcome of the child that just exited not on disk (fault inside its own first write)",
+   "mode": "kill",
+   "op": "replace",
+   "line": 418,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 12,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     68,
+     "replace",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp -> diagnostics_outputs/compare_models_summary_S88_20260101_000000.json",
+     418,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "killed": 137
+    }
+   }
+  },
+  {
+   "problem": "INFO: the failed child's own matching pair is still in place",
+   "mode": "full",
+   "op": "openw",
+   "line": 418,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     65,
+     "openw",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     418,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (still)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: the failed child's own matching pair is still in place",
+   "mode": "kbd",
+   "op": "openw",
+   "line": 418,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     65,
+     "openw",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     418,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: the failed child's own matching pair is still in place",
+   "mode": "kill",
+   "op": "openw",
+   "line": 418,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     65,
+     "openw",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     418,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "killed": 137
+    }
+   }
+  },
+  {
+   "problem": "INFO: the failed child's own matching pair is still in place",
+   "mode": "kbd",
+   "op": "empty",
+   "line": 418,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     66,
+     "empty",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     418,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: the failed child's own matching pair is still in place",
+   "mode": "kill",
+   "op": "empty",
+   "line": 418,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     66,
+     "empty",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     418,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "killed": 137
+    }
+   }
+  },
+  {
+   "problem": "INFO: the failed child's own matching pair is still in place",
+   "mode": "full",
+   "op": "half",
+   "line": 418,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     67,
+     "half",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     418,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (still)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: the failed child's own matching pair is still in place",
+   "mode": "kbd",
+   "op": "half",
+   "line": 418,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     67,
+     "half",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     418,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: the failed child's own matching pair is still in place",
+   "mode": "kill",
+   "op": "half",
+   "line": 418,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     67,
+     "half",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     418,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "killed": 137
+    }
+   }
+  },
+  {
+   "problem": "INFO: the failed child's own matching pair is still in place",
+   "mode": "kbd",
+   "op": "replace",
+   "line": 418,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     68,
+     "replace",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp -> diagnostics_outputs/compare_models_summary_S88_20260101_000000.json",
+     418,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: the failed child's own matching pair is still in place",
+   "mode": "kill",
+   "op": "replace",
+   "line": 418,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     68,
+     "replace",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp -> diagnostics_outputs/compare_models_summary_S88_20260101_000000.json",
+     418,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "killed": 137
+    }
+   }
+  },
+  {
+   "problem": "INFO: the failed child's own matching pair is still in place",
+   "mode": "kbd",
+   "op": "stat",
+   "line": 440,
+   "helper": "",
+   "code": "if os.path.isfile(src):  # [B94 Q2]",
+   "n": 15,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     69,
+     "stat",
+     "models/reinforcement/best_model.cbm",
+     440,
+     ""
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: the failed child's own matching pair is still in place",
+   "mode": "kill",
+   "op": "stat",
+   "line": 440,
+   "helper": "",
+   "code": "if os.path.isfile(src):  # [B94 Q2]",
+   "n": 15,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     69,
+     "stat",
+     "models/reinforcement/best_model.cbm",
+     440,
+     ""
+    ],
+    "outcome": {
+     "killed": 137
+    }
+   }
+  },
+  {
+   "problem": "INFO: the failed child's own matching pair is still in place",
+   "mode": "stat err",
+   "op": "stat",
+   "line": 443,
+   "helper": "_s88_copy_if_exists",
+   "code": "produced[fn] = _s88_copy_if_exists(src, dst)",
+   "n": 6,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     70,
+     "stat",
+     "models/reinforcement/best_model.meta.json",
+     443,
+     "_s88_copy_if_exists"
+    ],
+    "outcome": {
+     "raised": "RuntimeError: [R1-9] models/reinforcement/best_model.meta.json is not archived in this compare run (models/reinforcement"
+    }
+   }
+  },
+  {
+   "problem": "INFO: the failed child's own matching pair is still in place",
+   "mode": "kbd",
+   "op": "stat",
+   "line": 443,
+   "helper": "_s88_copy_if_exists",
+   "code": "produced[fn] = _s88_copy_if_exists(src, dst)",
+   "n": 21,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     70,
+     "stat",
+     "models/reinforcement/best_model.meta.json",
+     443,
+     "_s88_copy_if_exists"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: the failed child's own matching pair is still in place",
+   "mode": "kill",
+   "op": "stat",
+   "line": 443,
+   "helper": "_s88_copy_if_exists",
+   "code": "produced[fn] = _s88_copy_if_exists(src, dst)",
+   "n": 21,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     70,
+     "stat",
+     "models/reinforcement/best_model.meta.json",
+     443,
+     "_s88_copy_if_exists"
+    ],
+    "outcome": {
+     "killed": 137
+    }
+   }
+  },
+  {
+   "problem": "INFO: the failed child's own matching pair is still in place",
+   "mode": "err",
+   "op": "openr",
+   "line": 443,
+   "helper": "_s88_copy_if_exists",
+   "code": "produced[fn] = _s88_copy_if_exists(src, dst)",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     76,
+     "openr",
+     "models/reinforcement/best_model.meta.json",
+     443,
+     "_s88_copy_if_exists"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: the failed child's own matching pair is still in place",
+   "mode": "kbd",
+   "op": "openr",
+   "line": 443,
+   "helper": "_s88_copy_if_exists",
+   "code": "produced[fn] = _s88_copy_if_exists(src, dst)",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     76,
+     "openr",
+     "models/reinforcement/best_model.meta.json",
+     443,
+     "_s88_copy_if_exists"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: the failed child's own matching pair is still in place",
+   "mode": "kill",
+   "op": "openr",
+   "line": 443,
+   "helper": "_s88_copy_if_exists",
+   "code": "produced[fn] = _s88_copy_if_exists(src, dst)",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     76,
+     "openr",
+     "models/reinforcement/best_model.meta.json",
+     443,
+     "_s88_copy_if_exists"
+    ],
+    "outcome": {
+     "killed": 137
+    }
+   }
+  },
+  {
+   "problem": "INFO: the failed child's own matching pair is still in place",
+   "mode": "err",
+   "op": "openw",
+   "line": 443,
+   "helper": "_s88_copy_if_exists",
+   "code": "produced[fn] = _s88_copy_if_exists(src, dst)",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     77,
+     "openw",
+     "models/reinforcement/compare_models/S88_20260101_000000/neural_net/best_model.meta.json",
+     443,
+     "_s88_copy_if_exists"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: the failed child's own matching pair is still in place",
+   "mode": "full",
+   "op": "openw",
+   "line": 443,
+   "helper": "_s88_copy_if_exists",
+   "code": "produced[fn] = _s88_copy_if_exists(src, dst)",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     77,
+     "openw",
+     "models/reinforcement/compare_models/S88_20260101_000000/neural_net/best_model.meta.json",
+     443,
+     "_s88_copy_if_exists"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: the failed child's own matching pair is still in place",
+   "mode": "kbd",
+   "op": "openw",
+   "line": 443,
+   "helper": "_s88_copy_if_exists",
+   "code": "produced[fn] = _s88_copy_if_exists(src, dst)",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     77,
+     "openw",
+     "models/reinforcement/compare_models/S88_20260101_000000/neural_net/best_model.meta.json",
+     443,
+     "_s88_copy_if_exists"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: the failed child's own matching pair is still in place",
+   "mode": "kill",
+   "op": "openw",
+   "line": 443,
+   "helper": "_s88_copy_if_exists",
+   "code": "produced[fn] = _s88_copy_if_exists(src, dst)",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     77,
+     "openw",
+     "models/reinforcement/compare_models/S88_20260101_000000/neural_net/best_model.meta.json",
+     443,
+     "_s88_copy_if_exists"
+    ],
+    "outcome": {
+     "killed": 137
+    }
+   }
+  },
+  {
+   "problem": "INFO: the failed child's own matching pair is still in place",
+   "mode": "err",
+   "op": "empty",
+   "line": 443,
+   "helper": "_s88_copy_if_exists",
+   "code": "produced[fn] = _s88_copy_if_exists(src, dst)",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     78,
+     "empty",
+     "models/reinforcement/compare_models/S88_20260101_000000/neural_net/best_model.meta.json",
+     443,
+     "_s88_copy_if_exists"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: the failed child's own matching pair is still in place",
+   "mode": "kbd",
+   "op": "empty",
+   "line": 443,
+   "helper": "_s88_copy_if_exists",
+   "code": "produced[fn] = _s88_copy_if_exists(src, dst)",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     78,
+     "empty",
+     "models/reinforcement/compare_models/S88_20260101_000000/neural_net/best_model.meta.json",
+     443,
+     "_s88_copy_if_exists"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: the failed child's own matching pair is still in place",
+   "mode": "kill",
+   "op": "empty",
+   "line": 443,
+   "helper": "_s88_copy_if_exists",
+   "code": "produced[fn] = _s88_copy_if_exists(src, dst)",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     78,
+     "empty",
+     "models/reinforcement/compare_models/S88_20260101_000000/neural_net/best_model.meta.json",
+     443,
+     "_s88_copy_if_exists"
+    ],
+    "outcome": {
+     "killed": 137
+    }
+   }
+  },
+  {
+   "problem": "INFO: the failed child's own matching pair is still in place",
+   "mode": "err",
+   "op": "half",
+   "line": 443,
+   "helper": "_s88_copy_if_exists",
+   "code": "produced[fn] = _s88_copy_if_exists(src, dst)",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     79,
+     "half",
+     "models/reinforcement/compare_models/S88_20260101_000000/neural_net/best_model.meta.json",
+     443,
+     "_s88_copy_if_exists"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: the failed child's own matching pair is still in place",
+   "mode": "full",
+   "op": "half",
+   "line": 443,
+   "helper": "_s88_copy_if_exists",
+   "code": "produced[fn] = _s88_copy_if_exists(src, dst)",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     79,
+     "half",
+     "models/reinforcement/compare_models/S88_20260101_000000/neural_net/best_model.meta.json",
+     443,
+     "_s88_copy_if_exists"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: the failed child's own matching pair is still in place",
+   "mode": "kbd",
+   "op": "half",
+   "line": 443,
+   "helper": "_s88_copy_if_exists",
+   "code": "produced[fn] = _s88_copy_if_exists(src, dst)",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     79,
+     "half",
+     "models/reinforcement/compare_models/S88_20260101_000000/neural_net/best_model.meta.json",
+     443,
+     "_s88_copy_if_exists"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: the failed child's own matching pair is still in place",
+   "mode": "kill",
+   "op": "half",
+   "line": 443,
+   "helper": "_s88_copy_if_exists",
+   "code": "produced[fn] = _s88_copy_if_exists(src, dst)",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     79,
+     "half",
+     "models/reinforcement/compare_models/S88_20260101_000000/neural_net/best_model.meta.json",
+     443,
+     "_s88_copy_if_exists"
+    ],
+    "outcome": {
+     "killed": 137
+    }
+   }
+  },
+  {
+   "problem": "INFO: the failed child's own matching pair is still in place",
+   "mode": "err",
+   "op": "utime",
+   "line": 443,
+   "helper": "_s88_copy_if_exists",
+   "code": "produced[fn] = _s88_copy_if_exists(src, dst)",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     81,
+     "utime",
+     "models/reinforcement/compare_models/S88_20260101_000000/neural_net/best_model.meta.json",
+     443,
+     "_s88_copy_if_exists"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: the failed child's own matching pair is still in place",
+   "mode": "kbd",
+   "op": "utime",
+   "line": 443,
+   "helper": "_s88_copy_if_exists",
+   "code": "produced[fn] = _s88_copy_if_exists(src, dst)",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     81,
+     "utime",
+     "models/reinforcement/compare_models/S88_20260101_000000/neural_net/best_model.meta.json",
+     443,
+     "_s88_copy_if_exists"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: the failed child's own matching pair is still in place",
+   "mode": "kill",
+   "op": "utime",
+   "line": 443,
+   "helper": "_s88_copy_if_exists",
+   "code": "produced[fn] = _s88_copy_if_exists(src, dst)",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     81,
+     "utime",
+     "models/reinforcement/compare_models/S88_20260101_000000/neural_net/best_model.meta.json",
+     443,
+     "_s88_copy_if_exists"
+    ],
+    "outcome": {
+     "killed": 137
+    }
+   }
+  },
+  {
+   "problem": "INFO: the failed child's own matching pair is still in place",
+   "mode": "err",
+   "op": "chmod",
+   "line": 443,
+   "helper": "_s88_copy_if_exists",
+   "code": "produced[fn] = _s88_copy_if_exists(src, dst)",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     82,
+     "chmod",
+     "models/reinforcement/compare_models/S88_20260101_000000/neural_net/best_model.meta.json",
+     443,
+     "_s88_copy_if_exists"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: the failed child's own matching pair is still in place",
+   "mode": "kbd",
+   "op": "chmod",
+   "line": 443,
+   "helper": "_s88_copy_if_exists",
+   "code": "produced[fn] = _s88_copy_if_exists(src, dst)",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     82,
+     "chmod",
+     "models/reinforcement/compare_models/S88_20260101_000000/neural_net/best_model.meta.json",
+     443,
+     "_s88_copy_if_exists"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: the failed child's own matching pair is still in place",
+   "mode": "kill",
+   "op": "chmod",
+   "line": 443,
+   "helper": "_s88_copy_if_exists",
+   "code": "produced[fn] = _s88_copy_if_exists(src, dst)",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     82,
+     "chmod",
+     "models/reinforcement/compare_models/S88_20260101_000000/neural_net/best_model.meta.json",
+     443,
+     "_s88_copy_if_exists"
+    ],
+    "outcome": {
+     "killed": 137
+    }
+   }
+  },
+  {
+   "problem": "INFO: the failed child's own matching pair is still in place",
+   "mode": "kbd",
+   "op": "stat",
+   "line": 457,
+   "helper": "_b94_sidecar_sha256",
+   "code": "_b94_sc_sha, _b94_sc_reason = _b94_sidecar_sha256(",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     87,
+     "stat",
+     "models/reinforcement/compare_models/S88_20260101_000000/neural_net/best_model.meta.json",
+     457,
+     "_b94_sidecar_sha256"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: the failed child's own matching pair is still in place",
+   "mode": "kill",
+   "op": "stat",
+   "line": 457,
+   "helper": "_b94_sidecar_sha256",
+   "code": "_b94_sc_sha, _b94_sc_reason = _b94_sidecar_sha256(",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     87,
+     "stat",
+     "models/reinforcement/compare_models/S88_20260101_000000/neural_net/best_model.meta.json",
+     457,
+     "_b94_sidecar_sha256"
+    ],
+    "outcome": {
+     "killed": 137
+    }
+   }
+  },
+  {
+   "problem": "INFO: the failed child's own matching pair is still in place",
+   "mode": "kbd",
+   "op": "openr",
+   "line": 457,
+   "helper": "_b94_sidecar_sha256",
+   "code": "_b94_sc_sha, _b94_sc_reason = _b94_sidecar_sha256(",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     88,
+     "openr",
+     "models/reinforcement/compare_models/S88_20260101_000000/neural_net/best_model.meta.json",
+     457,
+     "_b94_sidecar_sha256"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: the failed child's own matching pair is still in place",
+   "mode": "kill",
+   "op": "openr",
+   "line": 457,
+   "helper": "_b94_sidecar_sha256",
+   "code": "_b94_sc_sha, _b94_sc_reason = _b94_sidecar_sha256(",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     88,
+     "openr",
+     "models/reinforcement/compare_models/S88_20260101_000000/neural_net/best_model.meta.json",
+     457,
+     "_b94_sidecar_sha256"
+    ],
+    "outcome": {
+     "killed": 137
+    }
+   }
+  },
+  {
+   "problem": "INFO: the failed child's own matching pair is still in place",
+   "mode": "kbd",
+   "op": "openw",
+   "line": 478,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"before the {m} child's files are cleared\")  # [B94 R1 Q6]",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     89,
+     "openw",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     478,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: the failed child's own matching pair is still in place",
+   "mode": "kill",
+   "op": "openw",
+   "line": 478,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"before the {m} child's files are cleared\")  # [B94 R1 Q6]",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     89,
+     "openw",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     478,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "killed": 137
+    }
+   }
+  },
+  {
+   "problem": "INFO: the failed child's own matching pair is still in place",
+   "mode": "kbd",
+   "op": "empty",
+   "line": 478,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"before the {m} child's files are cleared\")  # [B94 R1 Q6]",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     90,
+     "empty",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     478,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: the failed child's own matching pair is still in place",
+   "mode": "kill",
+   "op": "empty",
+   "line": 478,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"before the {m} child's files are cleared\")  # [B94 R1 Q6]",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     90,
+     "empty",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     478,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "killed": 137
+    }
+   }
+  },
+  {
+   "problem": "INFO: the failed child's own matching pair is still in place",
+   "mode": "kbd",
+   "op": "half",
+   "line": 478,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"before the {m} child's files are cleared\")  # [B94 R1 Q6]",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     91,
+     "half",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     478,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: the failed child's own matching pair is still in place",
+   "mode": "kill",
+   "op": "half",
+   "line": 478,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"before the {m} child's files are cleared\")  # [B94 R1 Q6]",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     91,
+     "half",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     478,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "killed": 137
+    }
+   }
+  },
+  {
+   "problem": "INFO: the failed child's own matching pair is still in place",
+   "mode": "kbd",
+   "op": "replace",
+   "line": 478,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"before the {m} child's files are cleared\")  # [B94 R1 Q6]",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     92,
+     "replace",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp -> diagnostics_outputs/compare_models_summary_S88_20260101_000000.json",
+     478,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: the failed child's own matching pair is still in place",
+   "mode": "kill",
+   "op": "replace",
+   "line": 478,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"before the {m} child's files are cleared\")  # [B94 R1 Q6]",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     92,
+     "replace",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp -> diagnostics_outputs/compare_models_summary_S88_20260101_000000.json",
+     478,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "killed": 137
+    }
+   }
+  },
+  {
+   "problem": "INFO: the failed child's own matching pair is still in place",
+   "mode": "kbd",
+   "op": "stat",
+   "line": 482,
+   "helper": "_r19_clear_canonical_sidecar",
+   "code": "_r19_clear_canonical_sidecar(_r19_canon, _r19_kept)",
+   "n": 6,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     93,
+     "stat",
+     "models/reinforcement/best_model.meta.json",
+     482,
+     "_r19_clear_canonical_sidecar"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: the failed child's own matching pair is still in place",
+   "mode": "kill",
+   "op": "stat",
+   "line": 482,
+   "helper": "_r19_clear_canonical_sidecar",
+   "code": "_r19_clear_canonical_sidecar(_r19_canon, _r19_kept)",
+   "n": 6,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     93,
+     "stat",
+     "models/reinforcement/best_model.meta.json",
+     482,
+     "_r19_clear_canonical_sidecar"
+    ],
+    "outcome": {
+     "killed": 137
+    }
+   }
+  },
+  {
+   "problem": "INFO: the failed child's own matching pair is still in place",
+   "mode": "stat err",
+   "op": "stat",
+   "line": 482,
+   "helper": "_r19_clear_canonical_sidecar",
+   "code": "_r19_clear_canonical_sidecar(_r19_canon, _r19_kept)",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     94,
+     "stat",
+     "models/reinforcement/compare_models/S88_20260101_000000/neural_net/best_model.meta.json",
+     482,
+     "_r19_clear_canonical_sidecar"
+    ],
+    "outcome": {
+     "raised": "RuntimeError: [R1-9] models/reinforcement/best_model.meta.json is not archived in this compare run (models/reinforcement"
+    }
+   }
+  },
+  {
+   "problem": "INFO: the failed child's own matching pair is still in place",
+   "mode": "err",
+   "op": "openr",
+   "line": 482,
+   "helper": "_r19_clear_canonical_sidecar",
+   "code": "_r19_clear_canonical_sidecar(_r19_canon, _r19_kept)",
+   "n": 6,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     95,
+     "openr",
+     "models/reinforcement/compare_models/S88_20260101_000000/neural_net/best_model.meta.json",
+     482,
+     "_r19_clear_canonical_sidecar"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: the failed child's own matching pair is still in place",
+   "mode": "kbd",
+   "op": "openr",
+   "line": 482,
+   "helper": "_r19_clear_canonical_sidecar",
+   "code": "_r19_clear_canonical_sidecar(_r19_canon, _r19_kept)",
+   "n": 6,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     95,
+     "openr",
+     "models/reinforcement/compare_models/S88_20260101_000000/neural_net/best_model.meta.json",
+     482,
+     "_r19_clear_canonical_sidecar"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: the failed child's own matching pair is still in place",
+   "mode": "kill",
+   "op": "openr",
+   "line": 482,
+   "helper": "_r19_clear_canonical_sidecar",
+   "code": "_r19_clear_canonical_sidecar(_r19_canon, _r19_kept)",
+   "n": 6,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     95,
+     "openr",
+     "models/reinforcement/compare_models/S88_20260101_000000/neural_net/best_model.meta.json",
+     482,
+     "_r19_clear_canonical_sidecar"
+    ],
+    "outcome": {
+     "killed": 137
+    }
+   }
+  },
+  {
+   "problem": "INFO: the failed child's own matching pair is still in place",
+   "mode": "err",
+   "op": "unlink",
+   "line": 482,
+   "helper": "_r19_clear_canonical_sidecar",
+   "code": "_r19_clear_canonical_sidecar(_r19_canon, _r19_kept)",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     97,
+     "unlink",
+     "models/reinforcement/best_model.meta.json",
+     482,
+     "_r19_clear_canonical_sidecar"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "INFO: the failed child's own matching pair is still in place",
+   "mode": "kbd",
+   "op": "unlink",
+   "line": 482,
+   "helper": "_r19_clear_canonical_sidecar",
+   "code": "_r19_clear_canonical_sidecar(_r19_canon, _r19_kept)",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     97,
+     "unlink",
+     "models/reinforcement/best_model.meta.json",
+     482,
+     "_r19_clear_canonical_sidecar"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "INFO: the failed child's own matching pair is still in place",
+   "mode": "kill",
+   "op": "unlink",
+   "line": 482,
+   "helper": "_r19_clear_canonical_sidecar",
+   "code": "_r19_clear_canonical_sidecar(_r19_canon, _r19_kept)",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     97,
+     "unlink",
+     "models/reinforcement/best_model.meta.json",
+     482,
+     "_r19_clear_canonical_sidecar"
+    ],
+    "outcome": {
+     "killed": 137
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a failed child is canonical after a stop",
+   "mode": "full",
+   "op": "openw",
+   "line": 418,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     65,
+     "openw",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     418,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (still)"
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a failed child is canonical after a stop",
+   "mode": "kbd",
+   "op": "openw",
+   "line": 418,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     65,
+     "openw",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     418,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a failed child is canonical after a stop",
+   "mode": "kill",
+   "op": "openw",
+   "line": 418,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     65,
+     "openw",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     418,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "killed": 137
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a failed child is canonical after a stop",
+   "mode": "kbd",
+   "op": "empty",
+   "line": 418,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     66,
+     "empty",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     418,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a failed child is canonical after a stop",
+   "mode": "kill",
+   "op": "empty",
+   "line": 418,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     66,
+     "empty",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     418,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "killed": 137
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a failed child is canonical after a stop",
+   "mode": "full",
+   "op": "half",
+   "line": 418,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     67,
+     "half",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     418,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (still)"
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a failed child is canonical after a stop",
+   "mode": "kbd",
+   "op": "half",
+   "line": 418,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     67,
+     "half",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     418,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a failed child is canonical after a stop",
+   "mode": "kill",
+   "op": "half",
+   "line": 418,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     67,
+     "half",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     418,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "killed": 137
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a failed child is canonical after a stop",
+   "mode": "kbd",
+   "op": "replace",
+   "line": 418,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     68,
+     "replace",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp -> diagnostics_outputs/compare_models_summary_S88_20260101_000000.json",
+     418,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a failed child is canonical after a stop",
+   "mode": "kill",
+   "op": "replace",
+   "line": 418,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     68,
+     "replace",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp -> diagnostics_outputs/compare_models_summary_S88_20260101_000000.json",
+     418,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "killed": 137
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a failed child is canonical after a stop",
+   "mode": "kbd",
+   "op": "stat",
+   "line": 440,
+   "helper": "",
+   "code": "if os.path.isfile(src):  # [B94 Q2]",
+   "n": 15,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     69,
+     "stat",
+     "models/reinforcement/best_model.cbm",
+     440,
+     ""
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a failed child is canonical after a stop",
+   "mode": "kill",
+   "op": "stat",
+   "line": 440,
+   "helper": "",
+   "code": "if os.path.isfile(src):  # [B94 Q2]",
+   "n": 15,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     69,
+     "stat",
+     "models/reinforcement/best_model.cbm",
+     440,
+     ""
+    ],
+    "outcome": {
+     "killed": 137
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a failed child is canonical after a stop",
+   "mode": "stat err",
+   "op": "stat",
+   "line": 443,
+   "helper": "_s88_copy_if_exists",
+   "code": "produced[fn] = _s88_copy_if_exists(src, dst)",
+   "n": 6,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     70,
+     "stat",
+     "models/reinforcement/best_model.meta.json",
+     443,
+     "_s88_copy_if_exists"
+    ],
+    "outcome": {
+     "raised": "RuntimeError: [R1-9] models/reinforcement/best_model.meta.json is not archived in this compare run (models/reinforcement"
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a failed child is canonical after a stop",
+   "mode": "kbd",
+   "op": "stat",
+   "line": 443,
+   "helper": "_s88_copy_if_exists",
+   "code": "produced[fn] = _s88_copy_if_exists(src, dst)",
+   "n": 21,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     70,
+     "stat",
+     "models/reinforcement/best_model.meta.json",
+     443,
+     "_s88_copy_if_exists"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a failed child is canonical after a stop",
+   "mode": "kill",
+   "op": "stat",
+   "line": 443,
+   "helper": "_s88_copy_if_exists",
+   "code": "produced[fn] = _s88_copy_if_exists(src, dst)",
+   "n": 21,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     70,
+     "stat",
+     "models/reinforcement/best_model.meta.json",
+     443,
+     "_s88_copy_if_exists"
+    ],
+    "outcome": {
+     "killed": 137
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a failed child is canonical after a stop",
+   "mode": "err",
+   "op": "openr",
+   "line": 443,
+   "helper": "_s88_copy_if_exists",
+   "code": "produced[fn] = _s88_copy_if_exists(src, dst)",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     76,
+     "openr",
+     "models/reinforcement/best_model.meta.json",
+     443,
+     "_s88_copy_if_exists"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a failed child is canonical after a stop",
+   "mode": "kbd",
+   "op": "openr",
+   "line": 443,
+   "helper": "_s88_copy_if_exists",
+   "code": "produced[fn] = _s88_copy_if_exists(src, dst)",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     76,
+     "openr",
+     "models/reinforcement/best_model.meta.json",
+     443,
+     "_s88_copy_if_exists"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a failed child is canonical after a stop",
+   "mode": "kill",
+   "op": "openr",
+   "line": 443,
+   "helper": "_s88_copy_if_exists",
+   "code": "produced[fn] = _s88_copy_if_exists(src, dst)",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     76,
+     "openr",
+     "models/reinforcement/best_model.meta.json",
+     443,
+     "_s88_copy_if_exists"
+    ],
+    "outcome": {
+     "killed": 137
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a failed child is canonical after a stop",
+   "mode": "err",
+   "op": "openw",
+   "line": 443,
+   "helper": "_s88_copy_if_exists",
+   "code": "produced[fn] = _s88_copy_if_exists(src, dst)",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     77,
+     "openw",
+     "models/reinforcement/compare_models/S88_20260101_000000/neural_net/best_model.meta.json",
+     443,
+     "_s88_copy_if_exists"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a failed child is canonical after a stop",
+   "mode": "full",
+   "op": "openw",
+   "line": 443,
+   "helper": "_s88_copy_if_exists",
+   "code": "produced[fn] = _s88_copy_if_exists(src, dst)",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     77,
+     "openw",
+     "models/reinforcement/compare_models/S88_20260101_000000/neural_net/best_model.meta.json",
+     443,
+     "_s88_copy_if_exists"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a failed child is canonical after a stop",
+   "mode": "kbd",
+   "op": "openw",
+   "line": 443,
+   "helper": "_s88_copy_if_exists",
+   "code": "produced[fn] = _s88_copy_if_exists(src, dst)",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     77,
+     "openw",
+     "models/reinforcement/compare_models/S88_20260101_000000/neural_net/best_model.meta.json",
+     443,
+     "_s88_copy_if_exists"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a failed child is canonical after a stop",
+   "mode": "kill",
+   "op": "openw",
+   "line": 443,
+   "helper": "_s88_copy_if_exists",
+   "code": "produced[fn] = _s88_copy_if_exists(src, dst)",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     77,
+     "openw",
+     "models/reinforcement/compare_models/S88_20260101_000000/neural_net/best_model.meta.json",
+     443,
+     "_s88_copy_if_exists"
+    ],
+    "outcome": {
+     "killed": 137
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a failed child is canonical after a stop",
+   "mode": "err",
+   "op": "empty",
+   "line": 443,
+   "helper": "_s88_copy_if_exists",
+   "code": "produced[fn] = _s88_copy_if_exists(src, dst)",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     78,
+     "empty",
+     "models/reinforcement/compare_models/S88_20260101_000000/neural_net/best_model.meta.json",
+     443,
+     "_s88_copy_if_exists"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a failed child is canonical after a stop",
+   "mode": "kbd",
+   "op": "empty",
+   "line": 443,
+   "helper": "_s88_copy_if_exists",
+   "code": "produced[fn] = _s88_copy_if_exists(src, dst)",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     78,
+     "empty",
+     "models/reinforcement/compare_models/S88_20260101_000000/neural_net/best_model.meta.json",
+     443,
+     "_s88_copy_if_exists"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a failed child is canonical after a stop",
+   "mode": "kill",
+   "op": "empty",
+   "line": 443,
+   "helper": "_s88_copy_if_exists",
+   "code": "produced[fn] = _s88_copy_if_exists(src, dst)",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     78,
+     "empty",
+     "models/reinforcement/compare_models/S88_20260101_000000/neural_net/best_model.meta.json",
+     443,
+     "_s88_copy_if_exists"
+    ],
+    "outcome": {
+     "killed": 137
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a failed child is canonical after a stop",
+   "mode": "err",
+   "op": "half",
+   "line": 443,
+   "helper": "_s88_copy_if_exists",
+   "code": "produced[fn] = _s88_copy_if_exists(src, dst)",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     79,
+     "half",
+     "models/reinforcement/compare_models/S88_20260101_000000/neural_net/best_model.meta.json",
+     443,
+     "_s88_copy_if_exists"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a failed child is canonical after a stop",
+   "mode": "full",
+   "op": "half",
+   "line": 443,
+   "helper": "_s88_copy_if_exists",
+   "code": "produced[fn] = _s88_copy_if_exists(src, dst)",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     79,
+     "half",
+     "models/reinforcement/compare_models/S88_20260101_000000/neural_net/best_model.meta.json",
+     443,
+     "_s88_copy_if_exists"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a failed child is canonical after a stop",
+   "mode": "kbd",
+   "op": "half",
+   "line": 443,
+   "helper": "_s88_copy_if_exists",
+   "code": "produced[fn] = _s88_copy_if_exists(src, dst)",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     79,
+     "half",
+     "models/reinforcement/compare_models/S88_20260101_000000/neural_net/best_model.meta.json",
+     443,
+     "_s88_copy_if_exists"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a failed child is canonical after a stop",
+   "mode": "kill",
+   "op": "half",
+   "line": 443,
+   "helper": "_s88_copy_if_exists",
+   "code": "produced[fn] = _s88_copy_if_exists(src, dst)",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     79,
+     "half",
+     "models/reinforcement/compare_models/S88_20260101_000000/neural_net/best_model.meta.json",
+     443,
+     "_s88_copy_if_exists"
+    ],
+    "outcome": {
+     "killed": 137
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a failed child is canonical after a stop",
+   "mode": "err",
+   "op": "utime",
+   "line": 443,
+   "helper": "_s88_copy_if_exists",
+   "code": "produced[fn] = _s88_copy_if_exists(src, dst)",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     81,
+     "utime",
+     "models/reinforcement/compare_models/S88_20260101_000000/neural_net/best_model.meta.json",
+     443,
+     "_s88_copy_if_exists"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a failed child is canonical after a stop",
+   "mode": "kbd",
+   "op": "utime",
+   "line": 443,
+   "helper": "_s88_copy_if_exists",
+   "code": "produced[fn] = _s88_copy_if_exists(src, dst)",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     81,
+     "utime",
+     "models/reinforcement/compare_models/S88_20260101_000000/neural_net/best_model.meta.json",
+     443,
+     "_s88_copy_if_exists"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a failed child is canonical after a stop",
+   "mode": "kill",
+   "op": "utime",
+   "line": 443,
+   "helper": "_s88_copy_if_exists",
+   "code": "produced[fn] = _s88_copy_if_exists(src, dst)",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     81,
+     "utime",
+     "models/reinforcement/compare_models/S88_20260101_000000/neural_net/best_model.meta.json",
+     443,
+     "_s88_copy_if_exists"
+    ],
+    "outcome": {
+     "killed": 137
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a failed child is canonical after a stop",
+   "mode": "err",
+   "op": "chmod",
+   "line": 443,
+   "helper": "_s88_copy_if_exists",
+   "code": "produced[fn] = _s88_copy_if_exists(src, dst)",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     82,
+     "chmod",
+     "models/reinforcement/compare_models/S88_20260101_000000/neural_net/best_model.meta.json",
+     443,
+     "_s88_copy_if_exists"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a failed child is canonical after a stop",
+   "mode": "kbd",
+   "op": "chmod",
+   "line": 443,
+   "helper": "_s88_copy_if_exists",
+   "code": "produced[fn] = _s88_copy_if_exists(src, dst)",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     82,
+     "chmod",
+     "models/reinforcement/compare_models/S88_20260101_000000/neural_net/best_model.meta.json",
+     443,
+     "_s88_copy_if_exists"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a failed child is canonical after a stop",
+   "mode": "kill",
+   "op": "chmod",
+   "line": 443,
+   "helper": "_s88_copy_if_exists",
+   "code": "produced[fn] = _s88_copy_if_exists(src, dst)",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     82,
+     "chmod",
+     "models/reinforcement/compare_models/S88_20260101_000000/neural_net/best_model.meta.json",
+     443,
+     "_s88_copy_if_exists"
+    ],
+    "outcome": {
+     "killed": 137
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a failed child is canonical after a stop",
+   "mode": "kbd",
+   "op": "stat",
+   "line": 457,
+   "helper": "_b94_sidecar_sha256",
+   "code": "_b94_sc_sha, _b94_sc_reason = _b94_sidecar_sha256(",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     87,
+     "stat",
+     "models/reinforcement/compare_models/S88_20260101_000000/neural_net/best_model.meta.json",
+     457,
+     "_b94_sidecar_sha256"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a failed child is canonical after a stop",
+   "mode": "kill",
+   "op": "stat",
+   "line": 457,
+   "helper": "_b94_sidecar_sha256",
+   "code": "_b94_sc_sha, _b94_sc_reason = _b94_sidecar_sha256(",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     87,
+     "stat",
+     "models/reinforcement/compare_models/S88_20260101_000000/neural_net/best_model.meta.json",
+     457,
+     "_b94_sidecar_sha256"
+    ],
+    "outcome": {
+     "killed": 137
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a failed child is canonical after a stop",
+   "mode": "kbd",
+   "op": "openr",
+   "line": 457,
+   "helper": "_b94_sidecar_sha256",
+   "code": "_b94_sc_sha, _b94_sc_reason = _b94_sidecar_sha256(",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     88,
+     "openr",
+     "models/reinforcement/compare_models/S88_20260101_000000/neural_net/best_model.meta.json",
+     457,
+     "_b94_sidecar_sha256"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a failed child is canonical after a stop",
+   "mode": "kill",
+   "op": "openr",
+   "line": 457,
+   "helper": "_b94_sidecar_sha256",
+   "code": "_b94_sc_sha, _b94_sc_reason = _b94_sidecar_sha256(",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     88,
+     "openr",
+     "models/reinforcement/compare_models/S88_20260101_000000/neural_net/best_model.meta.json",
+     457,
+     "_b94_sidecar_sha256"
+    ],
+    "outcome": {
+     "killed": 137
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a failed child is canonical after a stop",
+   "mode": "kbd",
+   "op": "openw",
+   "line": 478,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"before the {m} child's files are cleared\")  # [B94 R1 Q6]",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     89,
+     "openw",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     478,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a failed child is canonical after a stop",
+   "mode": "kill",
+   "op": "openw",
+   "line": 478,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"before the {m} child's files are cleared\")  # [B94 R1 Q6]",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     89,
+     "openw",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     478,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "killed": 137
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a failed child is canonical after a stop",
+   "mode": "kbd",
+   "op": "empty",
+   "line": 478,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"before the {m} child's files are cleared\")  # [B94 R1 Q6]",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     90,
+     "empty",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     478,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a failed child is canonical after a stop",
+   "mode": "kill",
+   "op": "empty",
+   "line": 478,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"before the {m} child's files are cleared\")  # [B94 R1 Q6]",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     90,
+     "empty",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     478,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "killed": 137
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a failed child is canonical after a stop",
+   "mode": "kbd",
+   "op": "half",
+   "line": 478,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"before the {m} child's files are cleared\")  # [B94 R1 Q6]",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     91,
+     "half",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     478,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a failed child is canonical after a stop",
+   "mode": "kill",
+   "op": "half",
+   "line": 478,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"before the {m} child's files are cleared\")  # [B94 R1 Q6]",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     91,
+     "half",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     478,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "killed": 137
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a failed child is canonical after a stop",
+   "mode": "kbd",
+   "op": "replace",
+   "line": 478,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"before the {m} child's files are cleared\")  # [B94 R1 Q6]",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     92,
+     "replace",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp -> diagnostics_outputs/compare_models_summary_S88_20260101_000000.json",
+     478,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a failed child is canonical after a stop",
+   "mode": "kill",
+   "op": "replace",
+   "line": 478,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"before the {m} child's files are cleared\")  # [B94 R1 Q6]",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     92,
+     "replace",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp -> diagnostics_outputs/compare_models_summary_S88_20260101_000000.json",
+     478,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "killed": 137
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a failed child is canonical after a stop",
+   "mode": "kbd",
+   "op": "stat",
+   "line": 482,
+   "helper": "_r19_clear_canonical_sidecar",
+   "code": "_r19_clear_canonical_sidecar(_r19_canon, _r19_kept)",
+   "n": 6,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     93,
+     "stat",
+     "models/reinforcement/best_model.meta.json",
+     482,
+     "_r19_clear_canonical_sidecar"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a failed child is canonical after a stop",
+   "mode": "kill",
+   "op": "stat",
+   "line": 482,
+   "helper": "_r19_clear_canonical_sidecar",
+   "code": "_r19_clear_canonical_sidecar(_r19_canon, _r19_kept)",
+   "n": 6,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     93,
+     "stat",
+     "models/reinforcement/best_model.meta.json",
+     482,
+     "_r19_clear_canonical_sidecar"
+    ],
+    "outcome": {
+     "killed": 137
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a failed child is canonical after a stop",
+   "mode": "stat err",
+   "op": "stat",
+   "line": 482,
+   "helper": "_r19_clear_canonical_sidecar",
+   "code": "_r19_clear_canonical_sidecar(_r19_canon, _r19_kept)",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     94,
+     "stat",
+     "models/reinforcement/compare_models/S88_20260101_000000/neural_net/best_model.meta.json",
+     482,
+     "_r19_clear_canonical_sidecar"
+    ],
+    "outcome": {
+     "raised": "RuntimeError: [R1-9] models/reinforcement/best_model.meta.json is not archived in this compare run (models/reinforcement"
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a failed child is canonical after a stop",
+   "mode": "err",
+   "op": "openr",
+   "line": 482,
+   "helper": "_r19_clear_canonical_sidecar",
+   "code": "_r19_clear_canonical_sidecar(_r19_canon, _r19_kept)",
+   "n": 6,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     95,
+     "openr",
+     "models/reinforcement/compare_models/S88_20260101_000000/neural_net/best_model.meta.json",
+     482,
+     "_r19_clear_canonical_sidecar"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a failed child is canonical after a stop",
+   "mode": "kbd",
+   "op": "openr",
+   "line": 482,
+   "helper": "_r19_clear_canonical_sidecar",
+   "code": "_r19_clear_canonical_sidecar(_r19_canon, _r19_kept)",
+   "n": 6,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     95,
+     "openr",
+     "models/reinforcement/compare_models/S88_20260101_000000/neural_net/best_model.meta.json",
+     482,
+     "_r19_clear_canonical_sidecar"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a failed child is canonical after a stop",
+   "mode": "kill",
+   "op": "openr",
+   "line": 482,
+   "helper": "_r19_clear_canonical_sidecar",
+   "code": "_r19_clear_canonical_sidecar(_r19_canon, _r19_kept)",
+   "n": 6,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     95,
+     "openr",
+     "models/reinforcement/compare_models/S88_20260101_000000/neural_net/best_model.meta.json",
+     482,
+     "_r19_clear_canonical_sidecar"
+    ],
+    "outcome": {
+     "killed": 137
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a failed child is canonical after a stop",
+   "mode": "err",
+   "op": "unlink",
+   "line": 482,
+   "helper": "_r19_clear_canonical_sidecar",
+   "code": "_r19_clear_canonical_sidecar(_r19_canon, _r19_kept)",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     97,
+     "unlink",
+     "models/reinforcement/best_model.meta.json",
+     482,
+     "_r19_clear_canonical_sidecar"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a failed child is canonical after a stop",
+   "mode": "kbd",
+   "op": "unlink",
+   "line": 482,
+   "helper": "_r19_clear_canonical_sidecar",
+   "code": "_r19_clear_canonical_sidecar(_r19_canon, _r19_kept)",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     97,
+     "unlink",
+     "models/reinforcement/best_model.meta.json",
+     482,
+     "_r19_clear_canonical_sidecar"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a failed child is canonical after a stop",
+   "mode": "kill",
+   "op": "unlink",
+   "line": 482,
+   "helper": "_r19_clear_canonical_sidecar",
+   "code": "_r19_clear_canonical_sidecar(_r19_canon, _r19_kept)",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     97,
+     "unlink",
+     "models/reinforcement/best_model.meta.json",
+     482,
+     "_r19_clear_canonical_sidecar"
+    ],
+    "outcome": {
+     "killed": 137
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a successful, not chosen child is canonical after a stop",
+   "mode": "kbd",
+   "op": "stat",
+   "line": 329,
+   "helper": "_s88_safe_mkdir",
+   "code": "_s88_safe_mkdir(model_out_dir)",
+   "n": 4,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     301,
+     "stat",
+     "models/reinforcement/compare_models/S88_20260101_000000",
+     329,
+     "_s88_safe_mkdir"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a successful, not chosen child is canonical after a stop",
+   "mode": "kill",
+   "op": "stat",
+   "line": 329,
+   "helper": "_s88_safe_mkdir",
+   "code": "_s88_safe_mkdir(model_out_dir)",
+   "n": 4,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     301,
+     "stat",
+     "models/reinforcement/compare_models/S88_20260101_000000",
+     329,
+     "_s88_safe_mkdir"
+    ],
+    "outcome": {
+     "killed": 137
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a successful, not chosen child is canonical after a stop",
+   "mode": "err",
+   "op": "mkdir",
+   "line": 329,
+   "helper": "_s88_safe_mkdir",
+   "code": "_s88_safe_mkdir(model_out_dir)",
+   "n": 4,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     302,
+     "mkdir",
+     "models/reinforcement/compare_models/S88_20260101_000000/catboost",
+     329,
+     "_s88_safe_mkdir"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a successful, not chosen child is canonical after a stop",
+   "mode": "kbd",
+   "op": "mkdir",
+   "line": 329,
+   "helper": "_s88_safe_mkdir",
+   "code": "_s88_safe_mkdir(model_out_dir)",
+   "n": 4,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     302,
+     "mkdir",
+     "models/reinforcement/compare_models/S88_20260101_000000/catboost",
+     329,
+     "_s88_safe_mkdir"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a successful, not chosen child is canonical after a stop",
+   "mode": "kill",
+   "op": "mkdir",
+   "line": 329,
+   "helper": "_s88_safe_mkdir",
+   "code": "_s88_safe_mkdir(model_out_dir)",
+   "n": 4,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     302,
+     "mkdir",
+     "models/reinforcement/compare_models/S88_20260101_000000/catboost",
+     329,
+     "_s88_safe_mkdir"
+    ],
+    "outcome": {
+     "killed": 137
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a successful, not chosen child is canonical after a stop",
+   "mode": "kbd",
+   "op": "stat",
+   "line": 407,
+   "helper": "_r19_clear_canonical_sidecar",
+   "code": "_r19_clear_canonical_sidecar(_r19_canon, _r19_kept)",
+   "n": 8,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     303,
+     "stat",
+     "models/reinforcement/best_model.meta.json",
+     407,
+     "_r19_clear_canonical_sidecar"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a successful, not chosen child is canonical after a stop",
+   "mode": "kill",
+   "op": "stat",
+   "line": 407,
+   "helper": "_r19_clear_canonical_sidecar",
+   "code": "_r19_clear_canonical_sidecar(_r19_canon, _r19_kept)",
+   "n": 8,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     303,
+     "stat",
+     "models/reinforcement/best_model.meta.json",
+     407,
+     "_r19_clear_canonical_sidecar"
+    ],
+    "outcome": {
+     "killed": 137
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a successful, not chosen child is canonical after a stop",
+   "mode": "stat err",
+   "op": "stat",
+   "line": 407,
+   "helper": "_r19_clear_canonical_sidecar",
+   "code": "_r19_clear_canonical_sidecar(_r19_canon, _r19_kept)",
+   "n": 4,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     304,
+     "stat",
+     "models/reinforcement/compare_models/S88_20260101_000000/xgboost/best_model.meta.json",
+     407,
+     "_r19_clear_canonical_sidecar"
+    ],
+    "outcome": {
+     "raised": "RuntimeError: [R1-9] models/reinforcement/best_model.meta.json is not archived in this compare run (models/reinforcement"
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a successful, not chosen child is canonical after a stop",
+   "mode": "err",
+   "op": "openr",
+   "line": 407,
+   "helper": "_r19_clear_canonical_sidecar",
+   "code": "_r19_clear_canonical_sidecar(_r19_canon, _r19_kept)",
+   "n": 8,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     305,
+     "openr",
+     "models/reinforcement/compare_models/S88_20260101_000000/xgboost/best_model.meta.json",
+     407,
+     "_r19_clear_canonical_sidecar"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a successful, not chosen child is canonical after a stop",
+   "mode": "kbd",
+   "op": "openr",
+   "line": 407,
+   "helper": "_r19_clear_canonical_sidecar",
+   "code": "_r19_clear_canonical_sidecar(_r19_canon, _r19_kept)",
+   "n": 8,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     305,
+     "openr",
+     "models/reinforcement/compare_models/S88_20260101_000000/xgboost/best_model.meta.json",
+     407,
+     "_r19_clear_canonical_sidecar"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a successful, not chosen child is canonical after a stop",
+   "mode": "kill",
+   "op": "openr",
+   "line": 407,
+   "helper": "_r19_clear_canonical_sidecar",
+   "code": "_r19_clear_canonical_sidecar(_r19_canon, _r19_kept)",
+   "n": 8,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     305,
+     "openr",
+     "models/reinforcement/compare_models/S88_20260101_000000/xgboost/best_model.meta.json",
+     407,
+     "_r19_clear_canonical_sidecar"
+    ],
+    "outcome": {
+     "killed": 137
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a successful, not chosen child is canonical after a stop",
+   "mode": "err",
+   "op": "unlink",
+   "line": 407,
+   "helper": "_r19_clear_canonical_sidecar",
+   "code": "_r19_clear_canonical_sidecar(_r19_canon, _r19_kept)",
+   "n": 4,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     307,
+     "unlink",
+     "models/reinforcement/best_model.meta.json",
+     407,
+     "_r19_clear_canonical_sidecar"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a successful, not chosen child is canonical after a stop",
+   "mode": "kbd",
+   "op": "unlink",
+   "line": 407,
+   "helper": "_r19_clear_canonical_sidecar",
+   "code": "_r19_clear_canonical_sidecar(_r19_canon, _r19_kept)",
+   "n": 4,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     307,
+     "unlink",
+     "models/reinforcement/best_model.meta.json",
+     407,
+     "_r19_clear_canonical_sidecar"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a successful, not chosen child is canonical after a stop",
+   "mode": "kill",
+   "op": "unlink",
+   "line": 407,
+   "helper": "_r19_clear_canonical_sidecar",
+   "code": "_r19_clear_canonical_sidecar(_r19_canon, _r19_kept)",
+   "n": 4,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     307,
+     "unlink",
+     "models/reinforcement/best_model.meta.json",
+     407,
+     "_r19_clear_canonical_sidecar"
+    ],
+    "outcome": {
+     "killed": 137
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a successful, not chosen child is canonical after a stop",
+   "mode": "full",
+   "op": "openw",
+   "line": 418,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 6,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     235,
+     "openw",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     418,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (still)"
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a successful, not chosen child is canonical after a stop",
+   "mode": "kbd",
+   "op": "openw",
+   "line": 418,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 6,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     235,
+     "openw",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     418,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a successful, not chosen child is canonical after a stop",
+   "mode": "kill",
+   "op": "openw",
+   "line": 418,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 6,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     235,
+     "openw",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     418,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "killed": 137
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a successful, not chosen child is canonical after a stop",
+   "mode": "kbd",
+   "op": "empty",
+   "line": 418,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 6,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     236,
+     "empty",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     418,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a successful, not chosen child is canonical after a stop",
+   "mode": "kill",
+   "op": "empty",
+   "line": 418,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 6,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     236,
+     "empty",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     418,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "killed": 137
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a successful, not chosen child is canonical after a stop",
+   "mode": "full",
+   "op": "half",
+   "line": 418,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 6,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     237,
+     "half",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     418,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (still)"
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a successful, not chosen child is canonical after a stop",
+   "mode": "kbd",
+   "op": "half",
+   "line": 418,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 6,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     237,
+     "half",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     418,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a successful, not chosen child is canonical after a stop",
+   "mode": "kill",
+   "op": "half",
+   "line": 418,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 6,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     237,
+     "half",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     418,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "killed": 137
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a successful, not chosen child is canonical after a stop",
+   "mode": "kbd",
+   "op": "replace",
+   "line": 418,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 6,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     238,
+     "replace",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp -> diagnostics_outputs/compare_models_summary_S88_20260101_000000.json",
+     418,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a successful, not chosen child is canonical after a stop",
+   "mode": "kill",
+   "op": "replace",
+   "line": 418,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=f\"after the {m} child exited\")",
+   "n": 6,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     238,
+     "replace",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp -> diagnostics_outputs/compare_models_summary_S88_20260101_000000.json",
+     418,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "killed": 137
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a successful, not chosen child is canonical after a stop",
+   "mode": "kbd",
+   "op": "stat",
+   "line": 443,
+   "helper": "_s88_copy_if_exists",
+   "code": "produced[fn] = _s88_copy_if_exists(src, dst)",
+   "n": 162,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     239,
+     "stat",
+     "models/reinforcement/best_model.cbm",
+     443,
+     "_s88_copy_if_exists"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a successful, not chosen child is canonical after a stop",
+   "mode": "kill",
+   "op": "stat",
+   "line": 443,
+   "helper": "_s88_copy_if_exists",
+   "code": "produced[fn] = _s88_copy_if_exists(src, dst)",
+   "n": 162,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     239,
+     "stat",
+     "models/reinforcement/best_model.cbm",
+     443,
+     "_s88_copy_if_exists"
+    ],
+    "outcome": {
+     "killed": 137
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a successful, not chosen child is canonical after a stop",
+   "mode": "stat err",
+   "op": "stat",
+   "line": 443,
+   "helper": "_s88_copy_if_exists",
+   "code": "produced[fn] = _s88_copy_if_exists(src, dst)",
+   "n": 25,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     240,
+     "stat",
+     "models/reinforcement/best_model.meta.json",
+     443,
+     "_s88_copy_if_exists"
+    ],
+    "outcome": {
+     "raised": "RuntimeError: [R1-9] models/reinforcement/best_model.meta.json is not archived in this compare run (models/reinforcement"
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a successful, not chosen child is canonical after a stop",
+   "mode": "err",
+   "op": "openr",
+   "line": 443,
+   "helper": "_s88_copy_if_exists",
+   "code": "produced[fn] = _s88_copy_if_exists(src, dst)",
+   "n": 21,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     246,
+     "openr",
+     "models/reinforcement/best_model.meta.json",
+     443,
+     "_s88_copy_if_exists"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a successful, not chosen child is canonical after a stop",
+   "mode": "kbd",
+   "op": "openr",
+   "line": 443,
+   "helper": "_s88_copy_if_exists",
+   "code": "produced[fn] = _s88_copy_if_exists(src, dst)",
+   "n": 21,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     246,
+     "openr",
+     "models/reinforcement/best_model.meta.json",
+     443,
+     "_s88_copy_if_exists"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a successful, not chosen child is canonical after a stop",
+   "mode": "kill",
+   "op": "openr",
+   "line": 443,
+   "helper": "_s88_copy_if_exists",
+   "code": "produced[fn] = _s88_copy_if_exists(src, dst)",
+   "n": 21,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     246,
+     "openr",
+     "models/reinforcement/best_model.meta.json",
+     443,
+     "_s88_copy_if_exists"
+    ],
+    "outcome": {
+     "killed": 137
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a successful, not chosen child is canonical after a stop",
+   "mode": "err",
+   "op": "openw",
+   "line": 443,
+   "helper": "_s88_copy_if_exists",
+   "code": "produced[fn] = _s88_copy_if_exists(src, dst)",
+   "n": 21,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     247,
+     "openw",
+     "models/reinforcement/compare_models/S88_20260101_000000/xgboost/best_model.meta.json",
+     443,
+     "_s88_copy_if_exists"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a successful, not chosen child is canonical after a stop",
+   "mode": "full",
+   "op": "openw",
+   "line": 443,
+   "helper": "_s88_copy_if_exists",
+   "code": "produced[fn] = _s88_copy_if_exists(src, dst)",
+   "n": 21,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     247,
+     "openw",
+     "models/reinforcement/compare_models/S88_20260101_000000/xgboost/best_model.meta.json",
+     443,
+     "_s88_copy_if_exists"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a successful, not chosen child is canonical after a stop",
+   "mode": "kbd",
+   "op": "openw",
+   "line": 443,
+   "helper": "_s88_copy_if_exists",
+   "code": "produced[fn] = _s88_copy_if_exists(src, dst)",
+   "n": 21,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     247,
+     "openw",
+     "models/reinforcement/compare_models/S88_20260101_000000/xgboost/best_model.meta.json",
+     443,
+     "_s88_copy_if_exists"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a successful, not chosen child is canonical after a stop",
+   "mode": "kill",
+   "op": "openw",
+   "line": 443,
+   "helper": "_s88_copy_if_exists",
+   "code": "produced[fn] = _s88_copy_if_exists(src, dst)",
+   "n": 21,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     247,
+     "openw",
+     "models/reinforcement/compare_models/S88_20260101_000000/xgboost/best_model.meta.json",
+     443,
+     "_s88_copy_if_exists"
+    ],
+    "outcome": {
+     "killed": 137
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a successful, not chosen child is canonical after a stop",
+   "mode": "err",
+   "op": "empty",
+   "line": 443,
+   "helper": "_s88_copy_if_exists",
+   "code": "produced[fn] = _s88_copy_if_exists(src, dst)",
+   "n": 21,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     248,
+     "empty",
+     "models/reinforcement/compare_models/S88_20260101_000000/xgboost/best_model.meta.json",
+     443,
+     "_s88_copy_if_exists"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a successful, not chosen child is canonical after a stop",
+   "mode": "kbd",
+   "op": "empty",
+   "line": 443,
+   "helper": "_s88_copy_if_exists",
+   "code": "produced[fn] = _s88_copy_if_exists(src, dst)",
+   "n": 21,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     248,
+     "empty",
+     "models/reinforcement/compare_models/S88_20260101_000000/xgboost/best_model.meta.json",
+     443,
+     "_s88_copy_if_exists"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a successful, not chosen child is canonical after a stop",
+   "mode": "kill",
+   "op": "empty",
+   "line": 443,
+   "helper": "_s88_copy_if_exists",
+   "code": "produced[fn] = _s88_copy_if_exists(src, dst)",
+   "n": 21,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     248,
+     "empty",
+     "models/reinforcement/compare_models/S88_20260101_000000/xgboost/best_model.meta.json",
+     443,
+     "_s88_copy_if_exists"
+    ],
+    "outcome": {
+     "killed": 137
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a successful, not chosen child is canonical after a stop",
+   "mode": "err",
+   "op": "half",
+   "line": 443,
+   "helper": "_s88_copy_if_exists",
+   "code": "produced[fn] = _s88_copy_if_exists(src, dst)",
+   "n": 21,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     249,
+     "half",
+     "models/reinforcement/compare_models/S88_20260101_000000/xgboost/best_model.meta.json",
+     443,
+     "_s88_copy_if_exists"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a successful, not chosen child is canonical after a stop",
+   "mode": "full",
+   "op": "half",
+   "line": 443,
+   "helper": "_s88_copy_if_exists",
+   "code": "produced[fn] = _s88_copy_if_exists(src, dst)",
+   "n": 21,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     249,
+     "half",
+     "models/reinforcement/compare_models/S88_20260101_000000/xgboost/best_model.meta.json",
+     443,
+     "_s88_copy_if_exists"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a successful, not chosen child is canonical after a stop",
+   "mode": "kbd",
+   "op": "half",
+   "line": 443,
+   "helper": "_s88_copy_if_exists",
+   "code": "produced[fn] = _s88_copy_if_exists(src, dst)",
+   "n": 21,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     249,
+     "half",
+     "models/reinforcement/compare_models/S88_20260101_000000/xgboost/best_model.meta.json",
+     443,
+     "_s88_copy_if_exists"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a successful, not chosen child is canonical after a stop",
+   "mode": "kill",
+   "op": "half",
+   "line": 443,
+   "helper": "_s88_copy_if_exists",
+   "code": "produced[fn] = _s88_copy_if_exists(src, dst)",
+   "n": 21,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     249,
+     "half",
+     "models/reinforcement/compare_models/S88_20260101_000000/xgboost/best_model.meta.json",
+     443,
+     "_s88_copy_if_exists"
+    ],
+    "outcome": {
+     "killed": 137
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a successful, not chosen child is canonical after a stop",
+   "mode": "err",
+   "op": "utime",
+   "line": 443,
+   "helper": "_s88_copy_if_exists",
+   "code": "produced[fn] = _s88_copy_if_exists(src, dst)",
+   "n": 21,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     251,
+     "utime",
+     "models/reinforcement/compare_models/S88_20260101_000000/xgboost/best_model.meta.json",
+     443,
+     "_s88_copy_if_exists"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a successful, not chosen child is canonical after a stop",
+   "mode": "kbd",
+   "op": "utime",
+   "line": 443,
+   "helper": "_s88_copy_if_exists",
+   "code": "produced[fn] = _s88_copy_if_exists(src, dst)",
+   "n": 21,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     251,
+     "utime",
+     "models/reinforcement/compare_models/S88_20260101_000000/xgboost/best_model.meta.json",
+     443,
+     "_s88_copy_if_exists"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a successful, not chosen child is canonical after a stop",
+   "mode": "kill",
+   "op": "utime",
+   "line": 443,
+   "helper": "_s88_copy_if_exists",
+   "code": "produced[fn] = _s88_copy_if_exists(src, dst)",
+   "n": 21,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     251,
+     "utime",
+     "models/reinforcement/compare_models/S88_20260101_000000/xgboost/best_model.meta.json",
+     443,
+     "_s88_copy_if_exists"
+    ],
+    "outcome": {
+     "killed": 137
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a successful, not chosen child is canonical after a stop",
+   "mode": "err",
+   "op": "chmod",
+   "line": 443,
+   "helper": "_s88_copy_if_exists",
+   "code": "produced[fn] = _s88_copy_if_exists(src, dst)",
+   "n": 21,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     252,
+     "chmod",
+     "models/reinforcement/compare_models/S88_20260101_000000/xgboost/best_model.meta.json",
+     443,
+     "_s88_copy_if_exists"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a successful, not chosen child is canonical after a stop",
+   "mode": "kbd",
+   "op": "chmod",
+   "line": 443,
+   "helper": "_s88_copy_if_exists",
+   "code": "produced[fn] = _s88_copy_if_exists(src, dst)",
+   "n": 21,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     252,
+     "chmod",
+     "models/reinforcement/compare_models/S88_20260101_000000/xgboost/best_model.meta.json",
+     443,
+     "_s88_copy_if_exists"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a successful, not chosen child is canonical after a stop",
+   "mode": "kill",
+   "op": "chmod",
+   "line": 443,
+   "helper": "_s88_copy_if_exists",
+   "code": "produced[fn] = _s88_copy_if_exists(src, dst)",
+   "n": 21,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     252,
+     "chmod",
+     "models/reinforcement/compare_models/S88_20260101_000000/xgboost/best_model.meta.json",
+     443,
+     "_s88_copy_if_exists"
+    ],
+    "outcome": {
+     "killed": 137
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a successful, not chosen child is canonical after a stop",
+   "mode": "kbd",
+   "op": "stat",
+   "line": 450,
+   "helper": "_s88_extract_score",
+   "code": "score = _s88_extract_score(os.path.join(model_out_dir, \"best_model.meta.json\"))",
+   "n": 6,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     293,
+     "stat",
+     "models/reinforcement/compare_models/S88_20260101_000000/xgboost/best_model.meta.json",
+     450,
+     "_s88_extract_score"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a successful, not chosen child is canonical after a stop",
+   "mode": "kill",
+   "op": "stat",
+   "line": 450,
+   "helper": "_s88_extract_score",
+   "code": "score = _s88_extract_score(os.path.join(model_out_dir, \"best_model.meta.json\"))",
+   "n": 6,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     293,
+     "stat",
+     "models/reinforcement/compare_models/S88_20260101_000000/xgboost/best_model.meta.json",
+     450,
+     "_s88_extract_score"
+    ],
+    "outcome": {
+     "killed": 137
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a successful, not chosen child is canonical after a stop",
+   "mode": "kbd",
+   "op": "openr",
+   "line": 450,
+   "helper": "_s88_extract_score",
+   "code": "score = _s88_extract_score(os.path.join(model_out_dir, \"best_model.meta.json\"))",
+   "n": 6,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     294,
+     "openr",
+     "models/reinforcement/compare_models/S88_20260101_000000/xgboost/best_model.meta.json",
+     450,
+     "_s88_extract_score"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a successful, not chosen child is canonical after a stop",
+   "mode": "kill",
+   "op": "openr",
+   "line": 450,
+   "helper": "_s88_extract_score",
+   "code": "score = _s88_extract_score(os.path.join(model_out_dir, \"best_model.meta.json\"))",
+   "n": 6,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     294,
+     "openr",
+     "models/reinforcement/compare_models/S88_20260101_000000/xgboost/best_model.meta.json",
+     450,
+     "_s88_extract_score"
+    ],
+    "outcome": {
+     "killed": 137
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a successful, not chosen child is canonical after a stop",
+   "mode": "kbd",
+   "op": "stat",
+   "line": 457,
+   "helper": "_b94_sidecar_sha256",
+   "code": "_b94_sc_sha, _b94_sc_reason = _b94_sidecar_sha256(",
+   "n": 6,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     295,
+     "stat",
+     "models/reinforcement/compare_models/S88_20260101_000000/xgboost/best_model.meta.json",
+     457,
+     "_b94_sidecar_sha256"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a successful, not chosen child is canonical after a stop",
+   "mode": "kill",
+   "op": "stat",
+   "line": 457,
+   "helper": "_b94_sidecar_sha256",
+   "code": "_b94_sc_sha, _b94_sc_reason = _b94_sidecar_sha256(",
+   "n": 6,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     295,
+     "stat",
+     "models/reinforcement/compare_models/S88_20260101_000000/xgboost/best_model.meta.json",
+     457,
+     "_b94_sidecar_sha256"
+    ],
+    "outcome": {
+     "killed": 137
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a successful, not chosen child is canonical after a stop",
+   "mode": "kbd",
+   "op": "openr",
+   "line": 457,
+   "helper": "_b94_sidecar_sha256",
+   "code": "_b94_sc_sha, _b94_sc_reason = _b94_sidecar_sha256(",
+   "n": 6,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     296,
+     "openr",
+     "models/reinforcement/compare_models/S88_20260101_000000/xgboost/best_model.meta.json",
+     457,
+     "_b94_sidecar_sha256"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a successful, not chosen child is canonical after a stop",
+   "mode": "kill",
+   "op": "openr",
+   "line": 457,
+   "helper": "_b94_sidecar_sha256",
+   "code": "_b94_sc_sha, _b94_sc_reason = _b94_sidecar_sha256(",
+   "n": 6,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     296,
+     "openr",
+     "models/reinforcement/compare_models/S88_20260101_000000/xgboost/best_model.meta.json",
+     457,
+     "_b94_sidecar_sha256"
+    ],
+    "outcome": {
+     "killed": 137
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a successful, not chosen child is canonical after a stop",
+   "mode": "kbd",
+   "op": "stat",
+   "line": 492,
+   "helper": "",
+   "code": "shutil.rmtree(_b94_pre, ignore_errors=True)  # [B94 Q2]",
+   "n": 6,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     297,
+     "stat",
+     "models/reinforcement/compare_models/S88_20260101_000000/_b94_pre_child",
+     492,
+     ""
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a successful, not chosen child is canonical after a stop",
+   "mode": "kill",
+   "op": "stat",
+   "line": 492,
+   "helper": "",
+   "code": "shutil.rmtree(_b94_pre, ignore_errors=True)  # [B94 Q2]",
+   "n": 6,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     297,
+     "stat",
+     "models/reinforcement/compare_models/S88_20260101_000000/_b94_pre_child",
+     492,
+     ""
+    ],
+    "outcome": {
+     "killed": 137
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a successful, not chosen child is canonical after a stop",
+   "mode": "kbd",
+   "op": "unlink",
+   "line": 492,
+   "helper": "",
+   "code": "shutil.rmtree(_b94_pre, ignore_errors=True)  # [B94 Q2]",
+   "n": 11,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     298,
+     "unlink",
+     "best_model.txt",
+     492,
+     ""
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a successful, not chosen child is canonical after a stop",
+   "mode": "kill",
+   "op": "unlink",
+   "line": 492,
+   "helper": "",
+   "code": "shutil.rmtree(_b94_pre, ignore_errors=True)  # [B94 Q2]",
+   "n": 11,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     298,
+     "unlink",
+     "best_model.txt",
+     492,
+     ""
+    ],
+    "outcome": {
+     "killed": 137
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a successful, not chosen child is canonical after a stop",
+   "mode": "kbd",
+   "op": "rmdir",
+   "line": 492,
+   "helper": "",
+   "code": "shutil.rmtree(_b94_pre, ignore_errors=True)  # [B94 Q2]",
+   "n": 6,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     300,
+     "rmdir",
+     "models/reinforcement/compare_models/S88_20260101_000000/_b94_pre_child",
+     492,
+     ""
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a successful, not chosen child is canonical after a stop",
+   "mode": "kill",
+   "op": "rmdir",
+   "line": 492,
+   "helper": "",
+   "code": "shutil.rmtree(_b94_pre, ignore_errors=True)  # [B94 Q2]",
+   "n": 6,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     300,
+     "rmdir",
+     "models/reinforcement/compare_models/S88_20260101_000000/_b94_pre_child",
+     492,
+     ""
+    ],
+    "outcome": {
+     "killed": 137
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a successful, not chosen child is canonical after a stop",
+   "mode": "kbd",
+   "op": "openw",
+   "line": 550,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=\"before the winner's or the baseline's files are put back\")  ",
+   "n": 2,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     431,
+     "openw",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     550,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a successful, not chosen child is canonical after a stop",
+   "mode": "kill",
+   "op": "openw",
+   "line": 550,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=\"before the winner's or the baseline's files are put back\")  ",
+   "n": 2,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     431,
+     "openw",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     550,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "killed": 137
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a successful, not chosen child is canonical after a stop",
+   "mode": "kbd",
+   "op": "empty",
+   "line": 550,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=\"before the winner's or the baseline's files are put back\")  ",
+   "n": 2,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     432,
+     "empty",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     550,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a successful, not chosen child is canonical after a stop",
+   "mode": "kill",
+   "op": "empty",
+   "line": 550,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=\"before the winner's or the baseline's files are put back\")  ",
+   "n": 2,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     432,
+     "empty",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     550,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "killed": 137
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a successful, not chosen child is canonical after a stop",
+   "mode": "kbd",
+   "op": "half",
+   "line": 550,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=\"before the winner's or the baseline's files are put back\")  ",
+   "n": 2,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     433,
+     "half",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     550,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a successful, not chosen child is canonical after a stop",
+   "mode": "kill",
+   "op": "half",
+   "line": 550,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=\"before the winner's or the baseline's files are put back\")  ",
+   "n": 2,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     433,
+     "half",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp",
+     550,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "killed": 137
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a successful, not chosen child is canonical after a stop",
+   "mode": "kbd",
+   "op": "replace",
+   "line": 550,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=\"before the winner's or the baseline's files are put back\")  ",
+   "n": 2,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     434,
+     "replace",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp -> diagnostics_outputs/compare_models_summary_S88_20260101_000000.json",
+     550,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a successful, not chosen child is canonical after a stop",
+   "mode": "kill",
+   "op": "replace",
+   "line": 550,
+   "helper": "_b94_write_summary",
+   "code": "_b94_write_summary(out_path, summary, incomplete=\"before the winner's or the baseline's files are put back\")  ",
+   "n": 2,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     434,
+     "replace",
+     "diagnostics_outputs/compare_models_summary_S88_20260101_000000.json.tmp -> diagnostics_outputs/compare_models_summary_S88_20260101_000000.json",
+     550,
+     "_b94_write_summary"
+    ],
+    "outcome": {
+     "killed": 137
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a successful, not chosen child is canonical after a stop",
+   "mode": "kbd",
+   "op": "stat",
+   "line": 557,
+   "helper": "",
+   "code": "if os.path.lexists(_r19_canon):",
+   "n": 2,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     435,
+     "stat",
+     "models/reinforcement/best_model.meta.json",
+     557,
+     ""
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a successful, not chosen child is canonical after a stop",
+   "mode": "kill",
+   "op": "stat",
+   "line": 557,
+   "helper": "",
+   "code": "if os.path.lexists(_r19_canon):",
+   "n": 2,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     435,
+     "stat",
+     "models/reinforcement/best_model.meta.json",
+     557,
+     ""
+    ],
+    "outcome": {
+     "killed": 137
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a successful, not chosen child is canonical after a stop",
+   "mode": "err",
+   "op": "unlink",
+   "line": 558,
+   "helper": "",
+   "code": "os.remove(_r19_canon)",
+   "n": 2,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     436,
+     "unlink",
+     "models/reinforcement/best_model.meta.json",
+     558,
+     ""
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a successful, not chosen child is canonical after a stop",
+   "mode": "kbd",
+   "op": "unlink",
+   "line": 558,
+   "helper": "",
+   "code": "os.remove(_r19_canon)",
+   "n": 2,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     436,
+     "unlink",
+     "models/reinforcement/best_model.meta.json",
+     558,
+     ""
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "Q4-STRANDED: matching pair of a successful, not chosen child is canonical after a stop",
+   "mode": "kill",
+   "op": "unlink",
+   "line": 558,
+   "helper": "",
+   "code": "os.remove(_r19_canon)",
+   "n": 2,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     436,
+     "unlink",
+     "models/reinforcement/best_model.meta.json",
+     558,
+     ""
+    ],
+    "outcome": {
+     "killed": 137
+    }
+   }
+  },
+  {
+   "problem": "Q4-TRUNCATED: stopped run, canonical sidecar is cut off",
+   "mode": "err",
+   "op": "empty",
+   "line": 562,
+   "helper": "_s88_copy_if_exists",
+   "code": "_s88_copy_if_exists(src, dst)",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     474,
+     "empty",
+     "models/reinforcement/best_model.meta.json",
+     562,
+     "_s88_copy_if_exists"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "Q4-TRUNCATED: stopped run, canonical sidecar is cut off",
+   "mode": "kbd",
+   "op": "empty",
+   "line": 562,
+   "helper": "_s88_copy_if_exists",
+   "code": "_s88_copy_if_exists(src, dst)",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     474,
+     "empty",
+     "models/reinforcement/best_model.meta.json",
+     562,
+     "_s88_copy_if_exists"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "Q4-TRUNCATED: stopped run, canonical sidecar is cut off",
+   "mode": "kill",
+   "op": "empty",
+   "line": 562,
+   "helper": "_s88_copy_if_exists",
+   "code": "_s88_copy_if_exists(src, dst)",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     474,
+     "empty",
+     "models/reinforcement/best_model.meta.json",
+     562,
+     "_s88_copy_if_exists"
+    ],
+    "outcome": {
+     "killed": 137
+    }
+   }
+  },
+  {
+   "problem": "Q4-TRUNCATED: stopped run, canonical sidecar is cut off",
+   "mode": "err",
+   "op": "half",
+   "line": 562,
+   "helper": "_s88_copy_if_exists",
+   "code": "_s88_copy_if_exists(src, dst)",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     475,
+     "half",
+     "models/reinforcement/best_model.meta.json",
+     562,
+     "_s88_copy_if_exists"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "Q4-TRUNCATED: stopped run, canonical sidecar is cut off",
+   "mode": "full",
+   "op": "half",
+   "line": 562,
+   "helper": "_s88_copy_if_exists",
+   "code": "_s88_copy_if_exists(src, dst)",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     475,
+     "half",
+     "models/reinforcement/best_model.meta.json",
+     562,
+     "_s88_copy_if_exists"
+    ],
+    "outcome": {
+     "raised": "OSError: [Errno 28] No space left on device (injected)"
+    }
+   }
+  },
+  {
+   "problem": "Q4-TRUNCATED: stopped run, canonical sidecar is cut off",
+   "mode": "kbd",
+   "op": "half",
+   "line": 562,
+   "helper": "_s88_copy_if_exists",
+   "code": "_s88_copy_if_exists(src, dst)",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     475,
+     "half",
+     "models/reinforcement/best_model.meta.json",
+     562,
+     "_s88_copy_if_exists"
+    ],
+    "outcome": {
+     "raised": "KeyboardInterrupt: "
+    }
+   }
+  },
+  {
+   "problem": "Q4-TRUNCATED: stopped run, canonical sidecar is cut off",
+   "mode": "kill",
+   "op": "half",
+   "line": 562,
+   "helper": "_s88_copy_if_exists",
+   "code": "_s88_copy_if_exists(src, dst)",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     475,
+     "half",
+     "models/reinforcement/best_model.meta.json",
+     562,
+     "_s88_copy_if_exists"
+    ],
+    "outcome": {
+     "killed": 137
+    }
+   }
+  },
+  {
+   "problem": "Q6-LOST: run ended normally without the canonical sidecar the clean run leaves",
+   "mode": "stat err",
+   "op": "stat",
+   "line": 562,
+   "helper": "_s88_copy_if_exists",
+   "code": "_s88_copy_if_exists(src, dst)",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     466,
+     "stat",
+     "models/reinforcement/compare_models/S88_20260101_000000/lightgbm/best_model.meta.json",
+     562,
+     "_s88_copy_if_exists"
+    ],
+    "outcome": {
+     "rc": 0
+    }
+   }
+  },
+  {
+   "problem": "SILENT: run ended normally with another summary than without the fault",
+   "mode": "stat err",
+   "op": "stat",
+   "line": 410,
+   "helper": "<dictcomp>",
+   "code": "_b94_had = {fn: _s88_copy_if_exists(os.path.join(\"models\", \"reinforcement\", fn), os.path.join(_b94_pre, fn))",
+   "n": 6,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     50,
+     "stat",
+     "models/reinforcement/best_model.pth",
+     410,
+     "<dictcomp>"
+    ],
+    "outcome": {
+     "rc": 0
+    }
+   }
+  },
+  {
+   "problem": "SILENT: run ended normally with another summary than without the fault",
+   "mode": "stat err",
+   "op": "stat",
+   "line": 440,
+   "helper": "",
+   "code": "if os.path.isfile(src):  # [B94 Q2]",
+   "n": 8,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     84,
+     "stat",
+     "models/reinforcement/best_model.pth",
+     440,
+     ""
+    ],
+    "outcome": {
+     "rc": 0
+    }
+   }
+  },
+  {
+   "problem": "SILENT: run ended normally with another summary than without the fault",
+   "mode": "stat err",
+   "op": "stat",
+   "line": 443,
+   "helper": "_s88_copy_if_exists",
+   "code": "produced[fn] = _s88_copy_if_exists(src, dst)",
+   "n": 23,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     162,
+     "stat",
+     "models/reinforcement/best_model.pth",
+     443,
+     "_s88_copy_if_exists"
+    ],
+    "outcome": {
+     "rc": 0
+    }
+   }
+  },
+  {
+   "problem": "SILENT: run ended normally with another summary than without the fault",
+   "mode": "stat err",
+   "op": "stat",
+   "line": 450,
+   "helper": "_s88_extract_score",
+   "code": "score = _s88_extract_score(os.path.join(model_out_dir, \"best_model.meta.json\"))",
+   "n": 9,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     189,
+     "stat",
+     "models/reinforcement/compare_models/S88_20260101_000000/lightgbm/best_model.meta.json",
+     450,
+     "_s88_extract_score"
+    ],
+    "outcome": {
+     "rc": 0
+    }
+   }
+  },
+  {
+   "problem": "SILENT: run ended normally with another summary than without the fault",
+   "mode": "err",
+   "op": "openr",
+   "line": 450,
+   "helper": "_s88_extract_score",
+   "code": "score = _s88_extract_score(os.path.join(model_out_dir, \"best_model.meta.json\"))",
+   "n": 9,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     190,
+     "openr",
+     "models/reinforcement/compare_models/S88_20260101_000000/lightgbm/best_model.meta.json",
+     450,
+     "_s88_extract_score"
+    ],
+    "outcome": {
+     "rc": 0
+    }
+   }
+  },
+  {
+   "problem": "SILENT: run ended normally with another summary than without the fault",
+   "mode": "stat err",
+   "op": "stat",
+   "line": 457,
+   "helper": "_b94_sidecar_sha256",
+   "code": "_b94_sc_sha, _b94_sc_reason = _b94_sidecar_sha256(",
+   "n": 12,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     87,
+     "stat",
+     "models/reinforcement/compare_models/S88_20260101_000000/neural_net/best_model.meta.json",
+     457,
+     "_b94_sidecar_sha256"
+    ],
+    "outcome": {
+     "rc": 0
+    }
+   }
+  },
+  {
+   "problem": "SILENT: run ended normally with another summary than without the fault",
+   "mode": "err",
+   "op": "openr",
+   "line": 457,
+   "helper": "_b94_sidecar_sha256",
+   "code": "_b94_sc_sha, _b94_sc_reason = _b94_sidecar_sha256(",
+   "n": 12,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     88,
+     "openr",
+     "models/reinforcement/compare_models/S88_20260101_000000/neural_net/best_model.meta.json",
+     457,
+     "_b94_sidecar_sha256"
+    ],
+    "outcome": {
+     "rc": 0
+    }
+   }
+  },
+  {
+   "problem": "SILENT: run ended normally with another summary than without the fault",
+   "mode": "stat err",
+   "op": "stat",
+   "line": 486,
+   "helper": "",
+   "code": "if not (os.path.isfile(_c) and _r19_sha256(_c) == _r19_sha256(_b)):",
+   "n": 5,
+   "example": {
+    "scenario": "off/pair/xgboost",
+    "op": [
+     260,
+     "stat",
+     "models/reinforcement/best_model.pth",
+     486,
+     ""
+    ],
+    "outcome": {
+     "rc": 0
+    }
+   }
+  },
+  {
+   "problem": "SILENT: run ended normally with another summary than without the fault",
+   "mode": "stat err",
+   "op": "stat",
+   "line": 489,
+   "helper": "",
+   "code": "elif os.path.exists(_c):",
+   "n": 2,
+   "example": {
+    "scenario": "off/pair/xgboost",
+    "op": [
+     266,
+     "stat",
+     "models/reinforcement/best_model.json",
+     489,
+     ""
+    ],
+    "outcome": {
+     "rc": 0
+    }
+   }
+  },
+  {
+   "problem": "SILENT: run ended normally with other canonical files than without the fault",
+   "mode": "stat err",
+   "op": "stat",
+   "line": 410,
+   "helper": "<dictcomp>",
+   "code": "_b94_had = {fn: _s88_copy_if_exists(os.path.join(\"models\", \"reinforcement\", fn), os.path.join(_b94_pre, fn))",
+   "n": 2,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     50,
+     "stat",
+     "models/reinforcement/best_model.pth",
+     410,
+     "<dictcomp>"
+    ],
+    "outcome": {
+     "rc": 0
+    }
+   }
+  },
+  {
+   "problem": "SILENT: run ended normally with other canonical files than without the fault",
+   "mode": "stat err",
+   "op": "stat",
+   "line": 450,
+   "helper": "_s88_extract_score",
+   "code": "score = _s88_extract_score(os.path.join(model_out_dir, \"best_model.meta.json\"))",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     189,
+     "stat",
+     "models/reinforcement/compare_models/S88_20260101_000000/lightgbm/best_model.meta.json",
+     450,
+     "_s88_extract_score"
+    ],
+    "outcome": {
+     "rc": 0
+    }
+   }
+  },
+  {
+   "problem": "SILENT: run ended normally with other canonical files than without the fault",
+   "mode": "err",
+   "op": "openr",
+   "line": 450,
+   "helper": "_s88_extract_score",
+   "code": "score = _s88_extract_score(os.path.join(model_out_dir, \"best_model.meta.json\"))",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     190,
+     "openr",
+     "models/reinforcement/compare_models/S88_20260101_000000/lightgbm/best_model.meta.json",
+     450,
+     "_s88_extract_score"
+    ],
+    "outcome": {
+     "rc": 0
+    }
+   }
+  },
+  {
+   "problem": "SILENT: run ended normally with other canonical files than without the fault",
+   "mode": "stat err",
+   "op": "stat",
+   "line": 489,
+   "helper": "",
+   "code": "elif os.path.exists(_c):",
+   "n": 2,
+   "example": {
+    "scenario": "off/pair/xgboost",
+    "op": [
+     266,
+     "stat",
+     "models/reinforcement/best_model.json",
+     489,
+     ""
+    ],
+    "outcome": {
+     "rc": 0
+    }
+   }
+  },
+  {
+   "problem": "SILENT: run ended normally with other canonical files than without the fault",
+   "mode": "stat err",
+   "op": "stat",
+   "line": 562,
+   "helper": "_s88_copy_if_exists",
+   "code": "_s88_copy_if_exists(src, dst)",
+   "n": 3,
+   "example": {
+    "scenario": "off/pair/neural_net",
+    "op": [
+     466,
+     "stat",
+     "models/reinforcement/compare_models/S88_20260101_000000/lightgbm/best_model.meta.json",
+     562,
+     "_s88_copy_if_exists"
+    ],
+    "outcome": {
+     "rc": 0
+    }
+   }
+  }
+ ]
+}

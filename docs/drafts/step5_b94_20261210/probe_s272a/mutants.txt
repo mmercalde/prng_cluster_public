@@ -1,0 +1,18 @@
+GREEN    m100 control (no mutation) | 200 passed, 5 warnings in 12.64s
+KILLED   m101 Y1 _b94_remove swallows every OSError | test_q4_error_while_removing_failed_childs_model_leaves_no_sidecar[off]
+SURVIVED m102 Y2 _b94_there: permission error answers no | 200 passed, 5 warnings in 13.36s
+KILLED   m103 Y3 _b94_there uses lstat | test_g5_a_failed_look_up_or_read_stops_the_run[stat-xgboost/best_model.meta.json-saving
+SURVIVED m104 Y4 kept copy stays the baseline's | 200 passed, 5 warnings in 12.66s
+KILLED   m105 Y5 pre-child clear removes without the archive check | test_g5_a_failed_look_up_or_read_stops_the_run[stat-xgboost/best_model.meta.json-saving
+SURVIVED m106 Y6 no winner, no baseline: the clear is dropped | 200 passed, 5 warnings in 12.62s
+SURVIVED m107 Y7 no winner: baseline looked up again with exists | 200 passed, 5 warnings in 12.56s
+KILLED   m108 Y8 refusal: baseline looked up again with exists | test_g5_eio_never_deletes_the_baseline_model[refused]
+KILLED   m109 Y9 rollback: had looked up again with exists | test_g5_eio_never_deletes_the_baseline_model[no_winner]
+SURVIVED m110 Y10 rollback: canonical look-up with exists | 200 passed, 5 warnings in 13.00s
+SURVIVED m111 Y11 failed child's leftovers looked up with exists | 200 passed, 5 warnings in 12.69s
+KILLED   m112 Y12 broken-link reason dropped | test_gap_dangling_sidecar_link[family]
+KILLED   m113 Y13 baseline sha taken from the canonical file at the end | test_g5_sidecar_changed_after_it_was_recorded_is_refused[no_winner]
+SURVIVED m114 Y14 recorded sha is of a second read | 200 passed, 5 warnings in 12.84s
+KILLED   m115 Y15 stray check only when the child succeeded | test_g7_a_child_that_writes_the_canonical_sidecar_stops_the_run[neural_net-child_failed-off]
+KILLED   m116 Y16 stray check only when the child failed | test_g7_a_child_that_writes_the_canonical_sidecar_stops_the_run[neural_net-child_ok-off]
+KILLED   m117 Y17 the canonical model file is not archived for a successful child's other formats | test_gap_winner_with_two_model_files

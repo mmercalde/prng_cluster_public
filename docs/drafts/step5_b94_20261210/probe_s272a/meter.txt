@@ -1,0 +1,3 @@
+09:18:56 PEAK 3 ['python /tmp/s272a/real_full.py /home/michael/.local/state/api-agents/worktrees/20261211-091513-s272a/meta_pred', '/home/michael/venvs/torch/bin/python -B meta_prediction_optimizer_an
+09:29:10 PEAK 4 ['python /tmp/s272a/h_old.py /home/michael/.local/state/api-agents/worktrees/20261211-091513-s272a/meta_predicti', 'python /tmp/s272a/h_old.py /home/michael/.local/state/api-agents/wor
+09:41:01 PEAK 5 ['python /tmp/s272a/mut.py ', '/home/michael/venvs/torch/bin/python -m pytest -q -x --tb=no -p no:cacheprovider --basetemp=/tmp/s272a/mut/t10', '/home/michael/venvs/torch/bin/python -B

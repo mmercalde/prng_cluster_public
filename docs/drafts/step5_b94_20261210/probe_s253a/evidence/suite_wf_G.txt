@@ -1,0 +1,94 @@
+W10/W11 sides: without = 50cd6837abda2821277fc1cf6cc5f2d0e8f35a9a; with = /home/michael/.local/state/api-agents/worktrees/20261211-071154-s253a
+selftest dir /home/michael/.local/state/api-agents/worktrees/20261211-071154-s253a/data/e2e_wf_selftest_20261211_085355_G; pins vote 3f2574f924ad839a1103e9c63a0c45c928fdcad449b59167452069290174f919 grader 3ab8ce2a5330fe36ae638e8bf2915e23bdce08bcefc0221eb47e21177fc8f341 (snapshot of /home/michael/.local/state/api-agents/worktrees/20261211-071154-s253a/scripts/diagnostics/e2e_grader.py) config d77c3ac80ad4c9175ef40f81d5605a313a0f5ab76b5e7136430449f10bd4be37
+PASS  G G08(a) unequal k: refused before any write (exit 2, named)  rc 2: [DEVELOPMENT] REFUSED: G08(a) unequal k: arms declare k {'incumbent': 20, 'challenger': 21}, primary_k 20; both arms must use the same k
+PASS  G MUTANT unequal_k_accepted killed (G08(a) unequal k no longer refused)  rc 0: [DEVELOPMENT] PREFLIGHT OK: /home/michael/.local/state/api-agents/worktrees/20261211-071154-s253a/data/e2e_wf_selftest_20261211_085355_G/g/pf_G08aunequalk_mut would be written; pipeline switches {'LL-
+PASS  G G08(b) same k below the gate's 100 (both 99): refused before any write (exit 2, named)  rc 2: [DEVELOPMENT] REFUSED: G08(b) primary_k 99 != the gate's primary k 100 (--gate-primary-k; PLAN v3 §B.3: k = 100 primary)
+PASS  G MUTANT low_k_accepted killed (G08(b) same k below the gate's 100 (both 99) no longer refused)  rc 0: [DEVELOPMENT] PREFLIGHT OK: /home/michael/.local/state/api-agents/worktrees/20261211-071154-s253a/data/e2e_wf_selftest_20261211_085355_G/g/pf_G08bsamekbelowthegates100both99_mut would be written; pipe
+PASS  G G29(a) mixed devices: refused before any write (exit 2, named)  rc 2: [DEVELOPMENT] REFUSED: G29(a) mixed devices {'incumbent': 'cpu', 'challenger': 'cuda'} in one try (declared cpu); one device class per try (device determinism is an open lead, LEADS.md L-move-3)
+PASS  G MUTANT mixed_device_accepted killed (G29(a) mixed devices no longer refused)  rc 0: [DEVELOPMENT] PREFLIGHT OK: /home/michael/.local/state/api-agents/worktrees/20261211-071154-s253a/data/e2e_wf_selftest_20261211_085355_G/g/pf_G29amixeddevices_mut would be written; pipeline switches {
+PASS  G G29(a) declared cpu, vote on the card: refused before any write (exit 2, named)  rc 2: [DEVELOPMENT] REFUSED: G29(a) declared device cpu but driver switches {'--vote-allow-gpu': True} (need {'--step3-device': 'cpu', '--step5-cuda': 'hidden', '--vote-allow-gpu': False, '--ranker-device':
+PASS  G MUTANT mixed_device_accepted killed (G29(a) declared cpu, vote on the card no longer refused)  rc 0: [DEVELOPMENT] PREFLIGHT OK: /home/michael/.local/state/api-agents/worktrees/20261211-071154-s253a/data/e2e_wf_selftest_20261211_085355_G/g/pf_G29adeclaredcpuvoteonthecard_mut would be written; pipelin
+PASS  G refuse: undeclared abstention allowed in the arms file (exit 2, nothing written)  rc 2: [DEVELOPMENT] REFUSED: --arms-file abstention must be {"allow": false} (v1 declares no abstention; G08(d))
+PASS  G refuse: no distinct_k_rule (exit 2, nothing written)  rc 2: [DEVELOPMENT] REFUSED: --arms-file distinct_k_rule must be one of ['exact', 'raw_pool_size'] (no default)
+PASS  G refuse: G09 declaration bytes != declared sha256 (exit 2, nothing written)  rc 2: [DEVELOPMENT] REFUSED: G09 declaration /home/michael/.local/state/api-agents/worktrees/20261211-071154-s253a/data/e2e_wf_selftest_20261211_085355_G/g/declaration.json missing or its sha256 != the decl
+PASS  G refuse: G07 declared config sha256 wrong (exit 2, nothing written)  rc 2: [DEVELOPMENT] REFUSED: G07 arm challenger origin 1: Step 2 config /home/michael/.local/state/api-agents/worktrees/20261211-071154-s253a/data/e2e_wf_selftest_20261211_085355_G/g/step2/optimal_scorer_co
+PASS  G refuse: G07 declared pin sha256 wrong (exit 2, nothing written)  rc 2: [DEVELOPMENT] REFUSED: G07 arm challenger origin 1: pin /home/michael/.local/state/api-agents/worktrees/20261211-071154-s253a/data/e2e_wf_selftest_20261211_085355_G/g/step2/optimal_scorer_config.pin.j
+PASS  G refuse: Step 2 config on an off arm (exit 2, nothing written)  rc 2: [DEVELOPMENT] REFUSED: arm incumbent: a Step 2 config with step2_apply off
+PASS  G refuse: per-origin config map not covering the origins (exit 2, nothing written)  rc 2: [DEVELOPMENT] REFUSED: arm challenger: step2_apply on needs exactly one of step2_config, step2_config_by_origin
+PASS  G refuse: passthrough carrying --step2-apply (exit 2, nothing written)  rc 2: [DEVELOPMENT] REFUSED: passthrough refused: --step3-extra-args carries ['--step2-apply'], which the driver sets per arm
+PASS  G refuse: gate hooks module missing (a hooks path that does not exist) (exit 2, nothing written)  rc 2: [DEVELOPMENT] REFUSED: gate module /home/michael/.local/state/api-agents/worktrees/20261211-071154-s253a/data/e2e_wf_selftest_20261211_085355_G/g/no_such_hooks.py is not present: a two-arm run needs c
+PASS  G refuse: reservation check refuses (exit 2, nothing written)  rc 2: [DEVELOPMENT] REFUSED: reservation check refused: RuntimeError: stub: reservation refuses 1 range(s) (wf_arms)
+PASS  G refuse: search-input horizon after a grade block start (exit 2, nothing written)  rc 2: [DEVELOPMENT] REFUSED: origin 1: grade block starts at 178, before the search-input horizon 100000 (every graded draw t must have t >= horizon_exclusive)
+PASS  G non-vacuity: the valid arms file passes --check-only and writes nothing  rc 0: [DEVELOPMENT] PREFLIGHT OK: /home/michael/.local/state/api-agents/worktrees/20261211-071154-s253a/data/e2e_wf_selftest_20261211_085355_G/g/pf_ok would be written; pipeline switches {'LL-1': 'default (
+2026-12-11 08:54:30 [INFO] Dispatch methods bound to WatcherAgent: dispatch_selfplay, dispatch_learning_loop, process_chapter_13_request, _scan_watcher_requests, _validate_selfplay_request, _evaluate_step_via_bundle, _archive_request, _log_dispatch_decision
+PASS  G gate hooks: agents/walk_forward_gate.py provides callable check_reservation and search_input_horizon (not a stub); the stub, when named, is marked test_stub  {'path': '/home/michael/.local/state/api-agents/worktrees/20261211-071154-s253a/agents/walk_forward_gate.py', 'sha256': 'ecae854cde4377a17a430999574a8017158a5c1
+PASS  G harness: --step2-apply on without --step2-config refused before anything (exit 2)  [NON-CERTIFYING DIAGNOSTIC] REFUSED: --step2-apply on needs --step2-config
+
+INFO  G driver runs: 20 in 694.1 s (1 side by side)
+PASS  G01 precondition: the three files are identical at 673bfad (plan) and 75dc413 (this build's start)  
+PASS  G01 precondition: between 75dc413 and 04582e3 (base) only Land 1 (ccb1d75) touches the three files, and they are identical at Land 1 and the base  commits ['ccb1d7520096010c8bb7ccd797d3a3f3ad2323cd'] 
+PASS  G01 control: no --arms-file -> same file list and the same content in every json/jsonl (volatile keys and the code block removed) as 04582e3  108 json/jsonl files compared
+PASS  G01 non-vacuity: the old side really ran the old driver  
+PASS  G01 MUTANT default_arms_injected killed (the comparison sees it)  rc 0; ["file lists differ: only old ['origin_1/copy.DONE.json', 'origin_1/copy.log', 'origin_1/copy.log.watch', 'origin_1/copy/bidirectional_survivors_binary.npz'] on
+PASS  G01 S115 set-aside exact: the shim's S115 fields and their recorded copies are set aside (base vs S115 compare equal; [s122a] split_seed_reached_module and step5_study_marker included); a different extra field still fails; [s129a Q4] a changed step5_split.permutation_sha256 alone fails  set-aside fields 5; different extra field ['shim_summary.json']; changed split digest ['best_model.meta.json']
+PASS  G01 MUTANT split_digest_unchecked killed (without the by-value check the changed split digest is invisible to G01)  mutant result 5; fixed result ['best_model.meta.json']
+PASS  G R0 two-arm run (origins 1-2, incumbent Step 2 off, challenger Step 2 on) rc 0  rc 0, 98.7 s: 2026-12-11 08:56:13 [INFO] Dispatch methods bound to WatcherAgent: dispatch_selfplay, dispatch_learning_loop, process_chapter_13_request, _scan_watcher_requests, _validate_selfplay_request, _evaluate_
+PASS  G02 two arms: own copy/Step 3/Step 5/frozen/winner/vote/grade per origin; shared split files, seal, block, k  
+PASS  G fault challenger_reuses_incumbent_step3: refused by its credited check (rc 7, 'G02 origin 1 arm challenger')  rc 7: 2026-12-11T08:58:16-08:00 [DEVELOPMENT] ARM CHECK FAILED: G02 origin 1 arm challenger: ["step3 /home/michael/.local/state/api-agents/worktrees/20261211-071154-s253a/data/e2e_wf_selftest_20261211_08535
+PASS  G MUTANT isolation_unchecked (with challenger_reuses_incumbent_step3) killed: the credited check no longer fires  rc 7: 2026-12-11T08:58:42-08:00 [DEVELOPMENT] ARM CHECK FAILED: G07 origin 1 arm challenger: Step 3 did not read the declared Step 2 setting: ['Step 3 recorded no Step 2 on (the on arm ran off)', 'Step 3 re
+PASS  G03 fresh study per arm and origin: one study file in each Step 5 dir, exactly the declared 2 trials  
+PASS  G fault preseed_study: refused by its credited check (rc 7, 'G03 origin 1 arm incumbent')  rc 7: 2026-12-11T08:58:49-08:00 [DEVELOPMENT] ARM CHECK FAILED: G03 origin 1 arm incumbent s42/lightgbm: /home/michael/.local/state/api-agents/worktrees/20261211-071154-s253a/data/e2e_wf_selftest_20261211_0
+PASS  G MUTANT study_not_checked (with preseed_study) killed: the credited check no longer fires  rc 3: 2026-12-11T08:59:02-08:00 [DEVELOPMENT] STEP FAILED (stopped, no retry): o1/incumbent_step5/s42/lightgbm/check: exit 1; see /home/michael/.local/state/api-agents/worktrees/20261211-071154-s253a/data/e
+PASS  G03 with the driver's check off, the existing Step 5 check (e2e_step5_check.py:116-135, one fresh study db) still stops the run (rc 3): a second, older line  rc 3: 2026-12-11T08:59:02-08:00 [DEVELOPMENT] STEP FAILED (stopped, no retry): o1/incumbent_step5/s42/lightgbm/check: exit 1; see /home/michael/.local/state/api-agents/worktrees/20261211-071154-s253a/data/e
+PASS  G03 a study holding 4 trials where 2 were declared (a reused study) is refused  [{'file': 'pre.db', 'study_names': ['pre'], 'trials': 4}]
+PASS  G03 MUTANT study_not_checked killed (accepts it)  
+PASS  G03 the read-only check wrote no sqlite sidecar  ['pre.db']
+PASS  G04 cutoff reconciles: train file = [0, T), Step 5 sidecar trained on T draws, vote seal = cutoff = history = b_i  
+PASS  G fault train_off_by_one: refused by its credited check (rc 4, 'G04 origin 1 arm incumbent')  rc 4: 2026-12-11T08:59:04-08:00 [DEVELOPMENT] LEAK CHECK FAILED: G04 origin 1 arm incumbent: train file holds 139 draws, the origin's train is [0, 138) (split total 360 of 360); cutoff does not reconcile
+PASS  G MUTANT cutoff_unreconciled (with train_off_by_one) killed: the credited check no longer fires  rc 4: 2026-12-11T08:59:06-08:00 [DEVELOPMENT] LEAK CHECK FAILED: L1 origin 1: label block is not dataset draws [138, 178) or train != [0, 138)
+PASS  G05 Step 3 exit and error rows recorded per arm and origin (0 here)  
+PASS  G05 one Step 3 error row refuses by default (max 0)  {'exit': 0, 'status': 'ok', 'partial': False, 'rows': 80, 'error_rows': 1, 'error_rows_in_output': 1, 'chunk_seed_errors': 0, 'max_error_rows': 0, 'ok': False}
+PASS  G05 non-vacuity: --step3-max-error-rows 1 admits that one row  
+PASS  G05 MUTANT step3_error_rows_dropped killed (accepts the error row)  
+PASS  G06 frozen scope re-hashed before the vote, ok  
+PASS  G fault swap_scored_file: refused by its credited check (rc 4, 'G06 origin 1 arm incumbent')  rc 4: 2026-12-11T08:59:22-08:00 [DEVELOPMENT] LEAK CHECK FAILED: G06 origin 1 arm incumbent: frozen scope changed before the vote: ['scored file /home/michael/.local/state/api-agents/worktrees/20261211-0711
+PASS  G MUTANT scope_rehash_skipped (with swap_scored_file) killed: the credited check no longer fires  rc 3: 2026-12-11T09:00:16-08:00 [DEVELOPMENT] STEP FAILED (stopped, no retry): the arms result just written does not verify: incumbent origin 1: scope not ok
+PASS  G07 on arm: Step 3 (record + every row stamp), Step 5 (argv + sidecar) and the vote's model read the declared config and pin bytes; the off arm reads none  
+PASS  G fault arm_on_runs_off: refused by its credited check (rc 7, 'G07 origin 1 arm challenger')  rc 7: 2026-12-11T09:00:48-08:00 [DEVELOPMENT] ARM CHECK FAILED: G07 origin 1 arm challenger: Step 3 did not read the declared Step 2 setting: ['Step 3 recorded no Step 2 on (the on arm ran off)', 'Step 3 re
+PASS  G MUTANT step2_readback_off (with arm_on_runs_off) killed: the credited check no longer fires  rc 3: 2026-12-11T09:01:41-08:00 [DEVELOPMENT] STEP FAILED (stopped, no retry): the arms result just written does not verify: challenger origin 1: step2 not ok
+PASS  G fault swap_step2_config: refused by its credited check (rc 7, 'G07 origin 1 arm challenger')  rc 7: 2026-12-11T09:04:38-08:00 [DEVELOPMENT] ARM CHECK FAILED: G07 origin 1 arm challenger: Step 3 did not read the declared Step 2 setting: ['Step 3 read config cab7b94675200311ec2ae0a041e8411e75e913f45fc
+PASS  G MUTANT step2_readback_off (with swap_step2_config) killed: the credited check no longer fires  rc 3: 2026-12-11T09:05:30-08:00 [DEVELOPMENT] STEP FAILED (stopped, no retry): the arms result just written does not verify: challenger origin 1: step2 not ok
+PASS  G07 (c) Step 5 given a different pin than Step 3 -> refused (rc 3; the module's item 4 check names it)  rc 3: 2026-12-11T09:02:16-08:00 [DEVELOPMENT] STEP FAILED (stopped, no retry): o1/challenger_step5/s42/lightgbm: exit 1; see /home/michael/.local/state/api-agents/worktrees/20261211-071154-s253a/data/e2e_wf
+PASS  G07 (c) with the read-back off the production check still refuses (rc 3): killed in two places  rc 3
+PASS  G08 R0 origin 1 pools pass: every declared target once per arm, raw length k, no abstention  []
+PASS  G08 (c) a declared target missing from one arm refused  ['G08(c) arm challenger: declared target(s) [178] missing (1)']
+PASS  G08 MUTANT pair_targets_unchecked killed  
+PASS  G08 (d) an undeclared abstention refused  ['G08(d) arm challenger: undeclared abstention at [178] (1)']
+PASS  G08 MUTANT abstention_unchecked killed  
+PASS  G08 distinct_k_rule exact on the fixture's real pools: pools with fewer than k distinct values refuse (Step 6 votes are not de-duplicated)  distinct histogram {'19': 5, '20': 31}
+PASS  G08 MUTANT distinct_k_unchecked killed  short pools present: True
+PASS  G fault edit_declaration: refused by its credited check (rc 2, 'changed or vanished')  rc 2: 2026-12-11T09:03:15-08:00 [DEVELOPMENT] REFUSED: G09 declaration /home/michael/.local/state/api-agents/worktrees/20261211-071154-s253a/data/e2e_wf_selftest_20261211_085355_G/g/declaration_edit_declara
+PASS  G MUTANT declaration_recheck_skipped (with edit_declaration) killed: the credited check no longer fires  rc 3: 2026-12-11T09:04:06-08:00 [DEVELOPMENT] STEP FAILED (stopped, no retry): the arms result just written does not verify: G09 declaration /home/michael/.local/state/api-agents/worktrees/20261211-071154-s
+PASS  G09 with the run's re-check off, verify_arms_result's own declaration re-hash still refuses the result (rc 3)  rc 3: 2026-12-11T09:04:06-08:00 [DEVELOPMENT] STEP FAILED (stopped, no retry): the arms result just written does not verify: G09 declaration /home/michael/.local/state/api-agents/worktrees/20261211-071154-s
+PASS  G10 two origins, different config IDs per origin and arm, partitions verify (faithful copy)  
+PASS  G10 (a) one origin's binding forged (config_id) -> refused by verify_arms_result  challenger origin 1: pool record config_id/arm_id is not the partition's binding
+PASS  G10 (b) one origin dropped (self-hash recomputed) -> refused by verify_arms_result  origins [1] != the run record's [1, 2]
+PASS  G10 (c) one draw row removed after grading (hashes and counts updated) -> refused by verify_arms_result  challenger origin 1: targets are not every draw of [178, 214]
+PASS  G10 (d) an above_chance key planted for the gate to read -> refused by verify_arms_result  verdict-like keys present ['/partitions[0]/above_chance']; a result file carries none
+PASS  G10 (e) edited without recomputing the self-hash -> refused by verify_arms_result  result_sha256 does not match the file's contents (edited after writing)
+PASS  G10 (c') one draw row removed in place -> refused by verify_arms_result  challenger origin 1: pools file /home/michael/.local/state/api-agents/worktrees/20261211-071154-s253a/data/e2e_wf_selftest_20261211_085355_G/g/g10_copy/origin_1
+PASS  G10 the CLI form (--verify-arms-result) refuses the forged file (exit 7)  1-071154-s253a/data/e2e_wf_selftest_20261211_085355_G/g/g10_copy/origin_1/arms/challenger/vote/challenger_A1s42_o1_p20/pools.jsonl missing or changed
+
+PASS  G29 device read back per child (Step 3 chunks, Step 5 shim, every vote), all cpu as declared  
+PASS  G29 (b) a Step 3 child that ran on CPU while declared cuda is refused  {'declared': 'cuda', 'args_device': 'cpu', 'chunk_torch_cuda_available': ['False'], 'ok': False}
+PASS  G29 MUTANT device_fallback_accepted killed (Step 3)  
+PASS  G29 (b) a Step 5 child that ran on CPU while declared cuda is refused  {'declared': 'cuda', 'readback': {'cuda_visible_devices_at_start': '', 'torch_imported': True, 'torch_cuda_initialized': False, 'torch_cuda_
+PASS  G29 MUTANT device_fallback_accepted killed (Step 5)  
+PASS  G29 (b) a vote child that ran on CPU while declared cuda is refused  {'declared': 'cuda', 'cuda_visible_devices': '', 'allow_gpu': False, 'ok': False}
+PASS  G29 MUTANT device_fallback_accepted killed (vote)  
+PASS  G29 Step 5 child device for lightgbm is cpu under a cuda try (S88_FORCE_LGBM_CPU), cuda for the others  
+PASS  G arms result: no verdict, p-value or above_chance anywhere; verifies; made with the REAL gate hooks (test_stub false, agents/walk_forward_gate.py)  {'path': '/home/michael/.local/state/api-agents/worktrees/20261211-071154-s253a/agents/walk_forward_gate.py', 'sha256': 'ecae854cde4377a17a430999574a8017158a5c19819bd4105a9634cbc9586e26', 'test_stub':
+PASS  W7 main tree unchanged (git status with ignored entries, docs/ excepted; write targets by content); no new __pycache__ in the main tree, vote or grader worktree  main tree status lines that changed: []; write targets changed: []; docs/ lines changed (other sessions, not gated): []; sibling git status changed (other agents, not gated): []
+PASS  W7 pinned snapshots unchanged (vote harness, grader, config)  sources in their worktrees: vote unchanged, grader unchanged
+
+86 of 86 gates pass; 696.7 s; /home/michael/.local/state/api-agents/worktrees/20261211-071154-s253a/data/e2e_wf_selftest_20261211_085355_G/selftest_summary.json

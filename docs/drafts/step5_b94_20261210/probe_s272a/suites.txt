@@ -1,0 +1,8 @@
+b94_held_sidecar b94_pair_restore b94_compare_failure_paths :: 200 passed, 5 warnings in 12.97s
+r19_score_carryover r16_holdout_window :: 30 passed in 4.05s
+flag_model_binding :: 60 passed in 53.16s
+step5_old_vmap_guard :: 33 passed in 162.03s (0:02:42)
+ch14_diag_wave1 ch14_diag_wave2 :: 74 passed, 18 warnings in 63.78s (0:01:03)
+benching_switch :: 1 failed, 29 passed in 16.41s
+done
+s115_step5_split_seed (cap 2) :: 10 passed in 137.20s (0:02:17)

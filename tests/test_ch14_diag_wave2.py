@@ -154,7 +154,7 @@ def test_cd07_pointer_and_children_share_run_id(tmp_path, monkeypatch):
     def fake_run(cmd, env=None, stdout=None, stderr=None, **kw):
         calls.append(list(cmd))
         m = cmd[cmd.index("--model-type") + 1]
-        write_json(Path("models/reinforcement/best_model.meta.json"),
+        write_json(Path(env["S88_COMPARE_CHILD_SIDECAR"]),  # [B94 R2 Q4] where the parent says
                    {"training_metrics": {"r2": {"neural_net": 0.1, "lightgbm": 0.2,
                                                  "xgboost": 0.3, "catboost": 0.4}[m]}})
         return subprocess.CompletedProcess(cmd, 0)
@@ -333,7 +333,7 @@ def test_cd09_both_readers(mode, tmp_path, monkeypatch):
 
     def fake_run(cmd, env=None, stdout=None, stderr=None, **kw):
         calls.append(cmd[cmd.index("--model-type") + 1])
-        write_json(Path("models/reinforcement/best_model.meta.json"), {"training_metrics": {"r2": 0.1}})
+        write_json(Path(env["S88_COMPARE_CHILD_SIDECAR"]), {"training_metrics": {"r2": 0.1}})
         return subprocess.CompletedProcess(cmd, 0)
 
     monkeypatch.setattr(subprocess, "run", fake_run)
