@@ -331,8 +331,37 @@ not the Ultra subscription. Read ~/claude-api-agents/README.md before first use.
   exception and needs a one-line reason.
 - Every build gets an attack agent that did not write the code, before any
   Beta round.
-- An agent runs only the suites it touched. The full list runs once, in the
-  lead's fresh-copy proof.
+- An agent runs only the suites it touched. Before landing, the lead runs a
+  fresh-copy proof in two clean copies of main, one without and one with the
+  package, side by side, using every core (owner rule, 2026-12-11 22:05).
+  - **Full proof** (every test file and diagnostic suite) when the package
+    touches a shared path:
+    Step 1: `window_optimizer.py`, `window_optimizer_bayesian.py`,
+    `window_optimizer_integration_final.py`,
+    `agents/contexts/window_optimizer_context.py`;
+    Step 2: `run_scorer_meta_optimizer.sh`, `run_scorer_meta_optimizer.py`;
+    Step 3: `run_step3_full_scoring.sh`, `generate_step3_scoring_jobs.py`,
+    `survivor_scorer.py`;
+    Step 4: `adaptive_meta_optimizer.py`;
+    Step 5: `meta_prediction_optimizer_anti_overfit.py`,
+    `training_health_check.py`, `scripts/diagnostics/e2e_step5_shim.py`;
+    Step 6: `prediction_generator.py`, `pool_contract.py`;
+    WATCHER: `agents/watcher_agent.py`, `agents/watcher_loop.py`,
+    `agents/watcher_dispatch.py`, `watcher_policies.json`,
+    `chapter_13_triggers.py`, `agent_manifests/`;
+    the coordinator: `scripts_coordinator.py`;
+    the walk-forward gate and driver: `agents/walk_forward_gate*.py`,
+    `configs/walk_forward_gate.json`, `scripts/diagnostics/e2e_walk_forward.py`,
+    `scripts/diagnostics/e2e_grader.py`, `scripts/diagnostics/e2e_step3_harness.py`;
+    `miner/`;
+    the dataset authority: `miner/dataset_authority.py`,
+    `scripts/stage_release.py`, `scripts/provision_dataset_fleet.py`,
+    `scripts/verify_dataset_publication.py`, `execution_set.py`.
+  - **Short proof** for every other package: the suites the package touched
+    plus the core list in `docs/PROOF_CORE_LIST.md`.
+  - If a short proof shows anything unexpected (a red in either copy, a count
+    that differs from the agent's report, or a suite that hangs), run the full
+    proof.
 - Use every core (owner rule, 2026-11-29). Proofs, test runs and agent work run
   side by side whenever the work splits: a proof runs its suite list in parallel
   lanes, each lane in its own clone; an agent runs its suites side by side in
