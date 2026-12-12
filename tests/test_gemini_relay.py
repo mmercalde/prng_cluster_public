@@ -284,7 +284,7 @@ def g_lockdown(mod):
     reads = [x[len("read_file("):-1] for x in deny if x.startswith("read_file(")]
     need = [str(fx.repo.resolve()), str(fx.home.resolve() / ".config"), str(fx.home.resolve() / ".ssh"),
             str(fx.home.resolve() / "agy_trial/keys"), str(fx.faketmp), str(call["settings"].parent)]
-    ok = (d.get("enableTerminalSandbox") is True and allow == ["command(*)"]
+    ok = (d.get("enableTerminalSandbox") is True and allow == ["command(*)", f"read_file({Path(call['copy']).resolve()})"]
           and all(Path(x).is_absolute() for x in reads) and len(reads) == 3 + len(mod.HOME_PROTECTED)
           and all(n in reads for n in need)
           and all(c in deny for c in mod.COMMAND_DENY) and len(mod.COMMAND_DENY) == 11

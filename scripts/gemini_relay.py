@@ -185,13 +185,18 @@ def protected_paths(repo: Path, main_checkout: Path, run_dir: Path, home: Path) 
     return out
 
 
-def lockdown_settings(protected: List[Path]) -> dict:
+def lockdown_settings(protected: List[Path], read_root: Path) -> dict:
+    """Per-run settings. Deny rules for the protected paths, the command deny list, and one
+    read-only allow: read_file under the review copy (owner 2026-12-12 06:44: agy 1.5.30 headless
+    auto-denies read_file without an allow rule; read only, no write, no shell added)."""
+    if not read_root.is_absolute():
+        raise ValueError(f"review copy path is not absolute: {read_root}")
     for p in protected:
         if not p.is_absolute():
             raise ValueError(f"lockdown path is not absolute: {p}")
     deny = [f"read_file({p})" for p in protected] + list(COMMAND_DENY)
     return {"enableTerminalSandbox": True,
-            "permissions": {"deny": deny, "allow": list(COMMAND_ALLOW)}}
+            "permissions": {"deny": deny, "allow": list(COMMAND_ALLOW) + [f"read_file({read_root})"]}}
 
 
 def _is_under(p: Path, parent: Path) -> bool:
@@ -433,7 +438,7 @@ def run_relay(request: str, repo: Path, launcher: Launcher = agy_launcher,
     run_dir.mkdir(parents=True)
     info = build_copy(repo, copy_dir)
     settings_path = run_dir / "settings.json"
-    settings_path.write_text(json.dumps(lockdown_settings(protected), indent=2) + "\n")
+    settings_path.write_text(json.dumps(lockdown_settings(protected, copy_dir.resolve()), indent=2) + "\n")
     before = digest_tree(copy_dir)
     copy_of = f"`{info.head[:12]}` + {info.dirty} uncommitted, {info.files} files"
 

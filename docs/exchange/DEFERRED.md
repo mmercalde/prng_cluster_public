@@ -46,3 +46,8 @@ Written only by `scripts/beta_relay.py`. One row per `OBJECTION` that Beta label
 | X-6P2-SCRAPER | R3 | 5. Pre-release output | 2026-12-10 23:50 PST | A hit on a single-value arm identifies its only value before release, and I found no recorded selection of that arm for the real stream. |
 | X-ONE-DATASET | R1 | 1 | 2026-12-11 12:36 PST | A verifier can return success across a rebuild of the same directory, and R1 has no production caller sharing that directory today. |
 | X-ONE-DATASET | R1 | 3 | 2026-12-11 12:36 PST | A replacement job specification can name a different history location while the probes still match, and the examined default launch generates the expected specification. |
+| X-WF-GATE-RETRAIN | R1 | Q2 · Case S parity | 2026-12-12 07:39 PST | A sealed case S PASS awaiting its journal end across the limit change becomes ERROR, and I have no evidence of a pending live PASS. |
+| X-WF-GATE-RETRAIN | R1 | Q3 · Tested cadence | 2026-12-12 07:39 PST | A separate `after_try` call with a newly loaded config can record an untested cadence after a PASS. |
+| X-WF-GATE-RETRAIN | R1 | Q5 · Crash recovery | 2026-12-12 07:39 PST | Recovery can leave a PASS without its standing entitlement once case R has runnable inputs and governing calibration. |
+| X-WF-GATE-RETRAIN | R1 | Q6 · Calibration pools | 2026-12-12 07:39 PST | An enabled real-arm calibration can consume unpinned or incomplete pool inputs, and the shipped input is null. |
+| X-WF-GATE-RETRAIN | R1 | Q7 · C2 disposition | 2026-12-12 07:39 PST | The wrong-cadence journal write requires a separate post-try call with changed config. |
