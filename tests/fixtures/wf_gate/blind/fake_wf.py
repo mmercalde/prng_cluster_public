@@ -56,6 +56,8 @@ def main(argv):
     decl_file = Path(named) if named else (decls[-1] if decls else None)
     decl_sha = sha(decl_file.read_bytes()) if decl_file is not None and decl_file.is_file() else None
     origins = []
+    ra = argv_value(argv, "--retrain-arms")
+    prev = "warmup"                     # [s296a F3] as the real driver writes model_origin per arm
     for o in plan["origins"]:
         arms = []
         for arm in plan["arms"]:
@@ -79,7 +81,10 @@ def main(argv):
                           "ok": True},          # [s104a owner F2] as the real driver writes
                 "device_readback": {"step3": dev, "step5": dev, "vote": dev, "ok": True},
                 "history_sha256": {"train": sha(b"train"), "labels": sha(b"labels")},
+                "model_origin": (prev if ra == "fresh_vs_stale" and arm["arm_id"] == "incumbent"
+                                 else o["origin"]),
             })
+        prev = o["origin"]
         origins.append({"origin": o["origin"], "b_i": o["b_i"], "b_next": o["b_next"], "arms": arms})
     result = {
         "schema": "tfm.wf.arms_result.v1",
@@ -89,6 +94,18 @@ def main(argv):
         "device_declared": plan.get("device", "cpu"),
         "origins": origins,
     }
+    # [s284a U1b] as the real driver writes: the older-model arm's mode, from the gate's argv
+    if ra:
+        result["retrain_arms"] = {"requested": ra, "effective": ra, "lag_origins": 1 if ra != "off" else None}
+        # [s301a B1] as the real driver writes: the warm-up block it cut. The double has no keys, so it
+        # reports the block the gate declared (plan "warmup_shift" moves it, for the refusal tests)
+        wd = None
+        if ra == "fresh_vs_stale" and decl_file is not None and decl_file.is_file():
+            wd = (json.loads(decl_file.read_bytes()).get("retrain") or {}).get("warmup_block")
+        if wd:
+            sh = int(plan.get("warmup_shift", 0))
+            result["retrain_arms"]["warmup"] = {"start_index": wd["start_index"] + sh, "end_index": wd["end_index"],
+                                                "rows": wd["rows"] - sh}
     for drop in plan.get("arms_result_drop", []):
         result.pop(drop, None)
     (out / "ARMS_RESULT.json").write_bytes(canon(result))

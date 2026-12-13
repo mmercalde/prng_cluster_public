@@ -72,12 +72,15 @@ def test_config_loader_refuses_unknown_key_and_value(sb):
 def test_committed_config_loads_and_defaults_are_off():
     cfg = G.load_gate_config(REPO / "configs" / "walk_forward_gate.json")
     assert cfg["apply"] == "off" and cfg["c13_requests"] == "off" and cfg["fleet_route"] == "off"
-    assert cfg["retrain_cadence_draws"] is None and cfg["promotion_requires_calibration"] is True
+    # [s302a] owner 2026-12-11 20:52 and 23:14: cadence 300 (case R's block length: below)
+    assert cfg["retrain_cadence_draws"] == 300 and cfg["promotion_requires_calibration"] is True
     assert cfg["slices"]["B"]["state"] == "sealed"
     # [s99f DRIVER-2] the committed wf.base_args carry the try geometry only (plan v3 :126,
     # --block-length 600; COMMON2: the DRIVER lane settles it). No dataset is named, so a try still
     # refuses WF_ARGS_INCOMPLETE until the owner names one (fail closed, as with []).
     assert cfg["wf"]["base_args"] == ["--block-length", "600"]
+    # [s306a] owner 2026-12-12 01:11: "Case S stays at block length 600; case R uses 300."
+    assert cfg["wf"]["retrain_block_length"] == 300
     assert G._wf_arg(cfg, "--dataset") is None and G._wf_arg(cfg, "--dataset-sha256") is None
 
 
@@ -148,14 +151,22 @@ def test_G14b_test_on_sealed_B_refused_without_line(sb):
 
 
 def test_G27c_retrain_policy_try_refuses_with_cadence_null(sb):
+    sb.write_cfg(retrain_cadence_draws=None)     # [s302a] shipped 300 since owner 12-11 23:14
     cfg, io, paths = ctx(sb)
     ch = {"schema": "tfm.gate.challenger.v1", "case": "R", "slice": "A", "changes": {}}
     refused(lambda: G.declare_try(paths, cfg, ch), "CADENCE_UNSET")
     assert jtypes(io, paths) == [], "[G27 c]"
+    # [s284a] the cadence must equal the tested --block-length (600 in the sandbox), else
+    # CADENCE_MISMATCH before any line (PLAN_s193c §6 item 2)
     sb.write_cfg(retrain_cadence_draws=10)
     cfg, io, paths = ctx(sb)
-    G.declare_try(paths, cfg, ch)
+    refused(lambda: G.declare_try(paths, cfg, ch), "CADENCE_MISMATCH")
+    assert jtypes(io, paths) == [], "[s284a] cadence 10 with --block-length 600"
+    sb.write_cfg(retrain_cadence_draws=600)
+    cfg, io, paths = ctx(sb)
+    d = G.declare_try(paths, cfg, ch)
     assert jtypes(io, paths) == ["TRY_DECLARED"]
+    assert d["retrain"]["cadence_draws"] == 600 and d["retrain"]["block_length"] == 600
 
 
 def test_G31_forbidden_child_refused_before_line(sb):

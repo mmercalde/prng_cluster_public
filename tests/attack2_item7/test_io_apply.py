@@ -438,7 +438,8 @@ def test_X3_CONTROL_defaults_off_and_model_files_match_loop(env):
     assert GA.setting({}, "apply") == "off"
     assert GA.SETTINGS["promotion_requires_calibration"][0] is True
     assert raw["promotion_requires_calibration"] is True
-    assert raw["retrain_cadence_draws"] is None and raw["c13_requests"] == "off"
+    # [s302a] owner 2026-12-11 20:52 and 23:14: cadence 300 (was null)
+    assert raw["retrain_cadence_draws"] == 300 and raw["c13_requests"] == "off"
     assert GA.incumbent_genesis(raw) == {"step2_apply": "off", "step2_config": None}
     assert tuple(GA.MODEL_FILES) == tuple(WL.MODEL_FILES)
     with pytest.raises(GIO.GateError):

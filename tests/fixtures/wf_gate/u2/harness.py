@@ -161,7 +161,23 @@ class Sandbox:
 
     def write_cfg(self, **over):
         self.cfg_raw.update(over)
+        # [s306a] The committed config gives case R its own block length (wf.retrain_block_length,
+        # owner 2026-12-12 01:11). A u2 sandbox has one geometry: unless a test pins case R's block
+        # length (pin_retrain_block_length), it follows the sandbox's base_args --block-length, as
+        # every u2 sandbox test before s306a assumed.
+        if not getattr(self, "_retrain_block_length_pinned", False):
+            a = list(self.cfg_raw["wf"].get("base_args") or [])
+            if a.count("--block-length") == 1 and a.index("--block-length") + 1 < len(a):
+                v = a[a.index("--block-length") + 1]
+                if isinstance(v, str) and v.isdigit() and int(v) > 0:
+                    self.cfg_raw["wf"] = dict(self.cfg_raw["wf"], retrain_block_length=int(v))
         self.cfg_path.write_text(json.dumps(self.cfg_raw, indent=1))
+
+    def pin_retrain_block_length(self, value):
+        """[s306a] Set case R's block length (wf.retrain_block_length) apart from base_args."""
+        self._retrain_block_length_pinned = True
+        self.cfg_raw["wf"] = dict(self.cfg_raw["wf"], retrain_block_length=value)
+        self.write_cfg()
 
     def set_mode(self, mode, *extra):
         a = ["--dataset", str(self.dataset), "--dataset-sha256", self.ds_sha,
@@ -260,3 +276,24 @@ def cli(sb, *args, env_extra=None):
                         str(sb.cfg_path)] + list(args), capture_output=True, text=True, env=env,
                        cwd=str(REPO))
     return p
+
+
+def write_cal_pools_record(pools_path, reserved_dataset_sha256):
+    """[s301a B5] The gate reads calibration_real_arm_pools only with the record
+    scripts/diagnostics/wf_arm_pools.py calibration-pools writes beside it (<file>.record.json,
+    agents/walk_forward_gate.py _real_pools_record). Test pools written by hand get the same
+    record here: schema, maker, output sha256 and line count, a synthetic dataset bound as
+    unrelated, the sandbox's reservation, and the block count of the lines. Returns the path."""
+    p = Path(pools_path)
+    data = p.read_bytes()
+    lines = [json.loads(x) for x in data.splitlines() if x.strip()]
+    rec = {"schema": "tfm.wf.calibration_real_arm_pools_record.v1",
+           "made_by": "scripts/diagnostics/wf_arm_pools.py calibration-pools",
+           "dataset_sha256": hashlib.sha256(b"synthetic test dataset").hexdigest(),
+           "reserved_dataset_sha256": reserved_dataset_sha256,
+           "dataset_binding": {"match": "foreign_disjoint_dates", "offset_valid": False},
+           "per_block_pool": "first_target", "blocks": len({r["block"] for r in lines}),
+           "output": {"path": str(p), "sha256": hashlib.sha256(data).hexdigest(), "lines": len(lines)},
+           "note": "written by the test harness for hand-made test pools"}
+    Path(str(p) + ".record.json").write_text(json.dumps(rec, indent=1, sort_keys=True))
+    return str(p)

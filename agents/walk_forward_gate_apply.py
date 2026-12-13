@@ -866,7 +866,8 @@ def record_entitlement(paths, cfg, **fields):
            "checkpoint_lineage": fields.get("checkpoint_lineage"), "state": st}
     if rec["due_rule"] not in SETTINGS["entitlement_due_rule"][1]:
         raise GateError("ENTITLEMENT_INVALID", f"due_rule={rec['due_rule']!r}")
-    for k in ("decision_id", "slice", "try_index"):
+    for k in ("decision_id", "slice", "try_index", "block_lengths_tested",   # [s296a F1] lengths tested
+              "warmup_block_length"):                                       # [s301a B1] the first lag
         if fields.get(k) is not None:
             rec[k] = fields[k]
     with _jl(paths, cfg):

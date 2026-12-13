@@ -258,6 +258,7 @@ def test_X2_5_unrunnable_required_scenario_burns_geometry(tmp_path):
                                            "pool": list(range(100 * (a == "incumbent"),
                                                               100 * (a == "incumbent") + 100))})
                                for a in ("challenger", "incumbent") for b in range(2)))
+    harness.write_cal_pools_record(pools, cfg["reservation"]["dataset_sha256"])   # [s301a B5] with its record
     cfg2 = load(tmp_path, "c2.json", calibration_scenarios=cs, calibration_replicates=20,
                 calibration_real_arm_pools=str(pools))
     G.run_calibration(paths, cfg2, block_lengths=bl, workers=1)       # must not be CALIBRATION_EXISTS

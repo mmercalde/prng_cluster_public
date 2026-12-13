@@ -180,7 +180,8 @@ def test_G19b_anti_conservative_mutant_fails_calibration():
 def test_G19b_record_promotion_and_missing_real_arms():
     sb = harness.Sandbox("g19b_rec")
     sb.write_cfg(calibration_replicates=3000, pass_test="block_signflip",
-                 calibration_real_arm_pools=_real_arm_pools(sb.root),
+                 calibration_real_arm_pools=harness.write_cal_pools_record(    # [s301a B5] with its record
+                     _real_arm_pools(sb.root), sb.cfg_raw["reservation"]["dataset_sha256"]),
                  calibration_scenarios=dict(FULL_CS, report_only=["beta_block_case"]))
     cfg = G.load_gate_config(sb.cfg_path)
     io = G._io()
@@ -234,7 +235,14 @@ def test_G19b_record_promotion_and_missing_real_arms():
     with pytest.raises(G.GateError) as e:
         G.run_calibration(paths, G.load_gate_config(sb.cfg_path), block_lengths=geom2, workers=9,
                           replicates=10)
-    assert "CALIBRATION_MISSING" in str(e.value), e.value
+    # [s301a B5] the gate now refuses such a file at its record (a hand-made file has none; with one,
+    # its (arm, block) pairs are not the record's blocks 0..n-1 of two arms) before the stats layer
+    assert "CAL_POOLS_UNRECORDED" in str(e.value), e.value
+    harness.write_cal_pools_record(pools, sb.cfg_raw["reservation"]["dataset_sha256"])
+    with pytest.raises(G.GateError) as e:
+        G.run_calibration(paths, G.load_gate_config(sb.cfg_path), block_lengths=geom2, workers=9,
+                          replicates=10)
+    assert "CAL_POOLS_UNRECORDED" in str(e.value), e.value
     assert (G.calibration_dir(paths) / "runs.jsonl").read_bytes().splitlines() == runs, \
         "[X2-5] a run whose required scenario could not run was journaled"
     sb.cleanup()
@@ -247,7 +255,9 @@ def test_s99f4_calibration_status_uses_the_declared_basis():
     required list. [X2-6] an honest supermartingale lambda is not refused NO_POSSIBLE_PASS."""
     sb = harness.Sandbox("s99f4_basis")
     sb.write_cfg(calibration_replicates=3000, pass_test="block_signflip",
-                 calibration_real_arm_pools=_real_arm_pools(sb.root), calibration_scenarios=FULL_CS)
+                 calibration_real_arm_pools=harness.write_cal_pools_record(    # [s301a B5] with its record
+                     _real_arm_pools(sb.root), sb.cfg_raw["reservation"]["dataset_sha256"]),
+                 calibration_scenarios=FULL_CS)
     cfg = G.load_gate_config(sb.cfg_path)
     paths = G._io().gate_paths(cfg, REPO)
     bl = GEOM

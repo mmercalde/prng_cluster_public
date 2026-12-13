@@ -414,7 +414,37 @@ def env_mutate(raw: dict, env: dict) -> dict:
     return child_cfg(raw, env)
 
 
-def make_cfg(root: Path, overrides: dict | None = None, mutate=None) -> tuple[Path, dict]:
+def cadence_tied(raw: dict) -> dict:
+    """[s284a] Case R now refuses unless retrain_cadence_draws equals wf --block-length (the
+    cadence tested is the cadence entitled; agents/walk_forward_gate.py _retrain_declared). A
+    scenario that sets a cadence and declares its geometry as `--blocks B` keeps the same B cuts:
+    the geometry becomes `--block-length L` with round(n / L) == B on the active slice, and the
+    cadence becomes L. The scenarios use case R to drive the try machinery; its cadence value is
+    not what they test. Scenarios without a cadence are unchanged."""
+    if raw.get("retrain_cadence_draws") is None:
+        return raw
+    args = list(raw["wf"].get("base_args") or [])
+    if "--blocks" not in args:
+        return raw
+    j = args.index("--blocks")
+    B = int(args[j + 1])
+    act = [s for s in raw["slices"].values() if s.get("state") == "active"] if isinstance(raw["slices"], dict) \
+        else [s for s in raw["slices"] if s.get("state") == "active"]
+    if not act or B < 1:
+        return raw
+    n = int(act[0]["end"]) - int(act[0]["start"])
+    L = max(1, round(n / B))
+    if round(n / L) != B:
+        return raw
+    args[j:j + 2] = ["--block-length", str(L)]
+    # [s306a] case R reads its own block length (wf.retrain_block_length, owner 2026-12-12 01:11):
+    # the scenario's one geometry serves both cases, as before
+    raw["wf"] = dict(raw["wf"], base_args=args, retrain_block_length=L)
+    raw["retrain_cadence_draws"] = L
+    return raw
+
+
+def make_cfg(root: Path, overrides: dict | None = None, mutate=None, tie=True) -> tuple[Path, dict]:
     """Copy the shipped config, point state_root into `root` (D-STATE: an explicit absolute state
     root outside /tmp), bind it to the synthetic environment, apply overrides; load via U2."""
     raw = copy.deepcopy(shipped_raw())
@@ -430,6 +460,8 @@ def make_cfg(root: Path, overrides: dict | None = None, mutate=None) -> tuple[Pa
         raw[k] = v
     if mutate:
         raw = mutate(raw) or raw
+    if tie:                           # [s284a] loader-only tests keep the value as given
+        raw = cadence_tied(raw)
     p = root / "walk_forward_gate.json"
     p.write_text(json.dumps(raw, indent=1, sort_keys=True))
     cfg = wfg().load_gate_config(p)
@@ -793,7 +825,7 @@ DEFAULTS = [
     ("horizon_source", "search_bounds"),
     ("reservation_dataset_match", "sha_or_key_prefix"),
     ("entitlement_due_rule", "counter"),
-    ("retrain_cadence_draws", None),
+    ("retrain_cadence_draws", 300),       # [s302a] owner 2026-12-11 20:52 and 23:14: cadence 300
     ("step2_expect_npz", "required"),
     ("step2_search_space_mismatch", "refuse"),
     ("slice_close_on", "verdict"),
@@ -885,7 +917,7 @@ ALTERNATES = [("verdict_release", "full"), ("pass_test", "per_draw_exact"),  # [
 
 @pytest.mark.parametrize("key,val", ALTERNATES, ids=[f"{k}={v}" for k, v in ALTERNATES])
 def test_config_registered_alternates_accepted(root, key, val):
-    _, cfg = make_cfg(root, {key: val})
+    _, cfg = make_cfg(root, {key: val}, tie=False)
     assert cfg[key] == val
 
 
@@ -1043,7 +1075,9 @@ def test_G09_declare_retrain_try_positive_control(root):
 
 
 def test_G27c_retrain_try_refused_while_cadence_null(root):
-    _, cfg = make_cfg(root)  # retrain_cadence_draws: null by default
+    # [s302a] the shipped cadence is 300 (owner 2026-12-11 20:52, 23:14); the null refusal is
+    # still the gate's rule, so this test sets null itself
+    _, cfg = make_cfg(root, {"retrain_cadence_draws": None})
     p = gpaths(cfg)
     with pytest.raises(io().GateError) as ei:
         wfg().declare_try(p, cfg, challenger_retrain("A"))

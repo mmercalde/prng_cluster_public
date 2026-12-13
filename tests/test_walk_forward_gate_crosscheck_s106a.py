@@ -267,7 +267,8 @@ def test_s106a_X5_missing_setting_refuses_under_block_signflip(sb):
 # ------------------------------------------------------------------------------ X6 -------
 def test_s106a_X6_committed_config_names_both_settings():
     raw = json.loads((REPO / "configs" / "walk_forward_gate.json").read_bytes())
-    assert raw["signflip_crosscheck_max_blocks"] == 16
+    # [s306a] owner 2026-12-12 01:11: "Gate: raise signflip_crosscheck_max_blocks to 17." (was 16, B75)
+    assert raw["signflip_crosscheck_max_blocks"] == 17
     assert raw["signflip_crosscheck_tolerance"] == 1e-12
     cfg = G.load_gate_config(REPO / "configs" / "walk_forward_gate.json")
     assert all(k in cfg for k in KEYS)

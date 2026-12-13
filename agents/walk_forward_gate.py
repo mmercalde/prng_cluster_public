@@ -179,6 +179,8 @@ CONFIG_KEYS = {
     "slice_close_on", "intake_requires_try1_declared", "c13_requests",
     "c13_request_min_interval_days", "intake_counted_labels", "horizon_source",
     "reservation_dataset_match", "entitlement_due_rule", "retrain_cadence_draws",
+    # [s296a F1, owner 2026-12-11 19:37] how far a cut block may stray from the cadence (required)
+    "retrain_block_tolerance_draws",
     "step2_expect_npz", "step2_search_space_mismatch", "device", "fleet_route", "consumer",
     "inspected_seed", "wf", "grader", "lock_timeout_s", "forbidden_child_tokens",
     # [s99f] keys added by the s99f fix lanes (absent = the fail-closed default in
@@ -228,7 +230,9 @@ ENUMS = {
 CONSUMER_KEYS = {"workspace_id", "workspace", "lineage_id", "step3_manifest", "step5_manifest",
                  "loop_identity", "survivor_npz", "survivor_generation_dir"}
 WF_KEYS = {"driver", "python", "base_args", "arms_file_flag", "declaration_flag", "out_root",
-           "result_file", "child_timeout_s"}
+           "result_file", "child_timeout_s",
+           # [s306a, owner 2026-12-12 01:11] case R's own block length (case_cfg); required
+           "retrain_block_length"}
 GRADER_KEYS = {"path", "control_reps", "workers", "abstention"}
 SLICE_STATES = ("active", "sealed")
 
@@ -364,6 +368,11 @@ def load_gate_config(path) -> dict:
     rc = cfg["retrain_cadence_draws"]
     if rc is not None and (not _is_int(rc) or rc < 1):
         raise _bad("retrain_cadence_draws", "null (unset, refuses) or a positive integer")
+    # [s296a F1] required, no code default (absent -> missing key above); an integer >= 0
+    tol = cfg["retrain_block_tolerance_draws"]
+    if not _is_int(tol) or tol < 0:
+        raise _bad("retrain_block_tolerance_draws", "an integer >= 0 (draws a cut block may differ from "
+                                                    "retrain_cadence_draws)")
     con = cfg["consumer"]
     if not isinstance(con, dict) or set(con) != CONSUMER_KEYS:
         raise _bad("consumer", f"object with exactly {sorted(CONSUMER_KEYS)}")
@@ -375,6 +384,11 @@ def load_gate_config(path) -> dict:
     wf = cfg["wf"]
     if not isinstance(wf, dict) or set(wf) != WF_KEYS or not isinstance(wf["base_args"], list):
         raise _bad("wf", f"object with exactly {sorted(WF_KEYS)}; base_args a list")
+    # [s306a, owner 2026-12-12 01:11 "Case S stays at block length 600; case R uses 300."] case R's
+    # block length is its own committed setting, a positive integer, never taken from base_args
+    if not _is_int(wf["retrain_block_length"]) or wf["retrain_block_length"] < 1:
+        raise _bad("wf.retrain_block_length", "a positive integer (the block length of a case R try; "
+                                              "case S reads wf.base_args)")
     gr = cfg["grader"]
     if not isinstance(gr, dict) or set(gr) != GRADER_KEYS:
         raise _bad("grader", f"object with exactly {sorted(GRADER_KEYS)}")
@@ -754,6 +768,7 @@ def declare_try(paths, cfg, challenger: dict, *, request_id=None) -> dict:
     # [s109n A4-1b/c] the dict this try uses is the file that passed F5, as loaded
     # [s109p root fix] and from here on every value is read from that file as loaded
     cfg = governed_config(cfg, where="declare_try")
+    _check_wf_base_args(cfg)          # [s296a F2] doubled / abbreviated settings: nothing declared
     if not isinstance(challenger, dict) or challenger.get("schema") != CHALLENGER_SCHEMA:
         raise _refuse("BAD_CHALLENGER", f"challenger schema must be {CHALLENGER_SCHEMA}")
     unknown = sorted(set(challenger) - {"schema", "case", "slice", "changes", "note",
@@ -830,11 +845,15 @@ def declare_try(paths, cfg, challenger: dict, *, request_id=None) -> dict:
     # [s99f] the try's origin geometry is declared before the try (U3 apply_pass reads
     # declaration.geometry for the calibration record; attack L-5, ST-1, ST-2)
     keys = dataset_keys(ds_path)
-    geometry = planned_geometry(cfg, span, keys)
+    # [s306a, owner 2026-12-12 01:11] case S cuts by wf.base_args (600), case R by wf.retrain_block_length (300)
+    ccfg = case_cfg(cfg, case)
+    geometry = planned_geometry(ccfg, span, keys)
     _refuse_impossible_pass(cfg, geometry)
+    # [s284a/s296a F1] before any line; [s301a B1] the warm-up block, cut by the driver's rule on the keys
+    retrain = _retrain_declared_for(cfg, geometry, planned_warmup(geometry, keys)) if case == "R" else None
     # G31 / §B.12: the wf child is audited now, so a forbidden argv is refused before any line
-    _audit_argv(cfg, _wf_argv(cfg, Path("/nonexistent/arms.json"), Path("/nonexistent/out"),
-                              Path("/nonexistent/declaration.json"), span=span))
+    _audit_argv(cfg, _wf_argv(ccfg, Path("/nonexistent/arms.json"), Path("/nonexistent/out"),
+                              Path("/nonexistent/declaration.json"), span=span, case=case))
     try_index = sv["tries_used"] + 1
     # [s101x X1-2] a per-try secret, handed only to the gate's own wf child (run_try, in
     # HOOK_CONTEXT_ENV); TRY_DECLARED records its sha256 only. Never written to a file or log.
@@ -852,6 +871,7 @@ def declare_try(paths, cfg, challenger: dict, *, request_id=None) -> dict:
         "challenger_settings": merged, "effective_changes": eff, "step2": step2,
         "allowlist": list(cfg["allowlist"]),
         "geometry": geometry,           # origin cuts, checked against ARMS_RESULT (run_try)
+        "retrain": retrain,             # [s284a] case R: cadence = tested block length; else None
         "config_sha256": cfg["_config_sha256"], "reuse_policy": cfg["reuse_policy"],
         "node_alpha": cfg["node_alpha"], "reuse_node_id": f"{name}/try{try_index}/all_prior_continue",
         "pass_test": cfg["pass_test"], "supermartingale_lambda": cfg["supermartingale_lambda"],
@@ -909,6 +929,248 @@ def dataset_keys(ds_path):
     if not isinstance(rows, list):
         raise _refuse("DATASET_UNREADABLE", f"{ds_path} is not a record list")
     return [(str(r.get("date")), str(r.get("session"))) for r in rows]
+
+
+RETRAIN_ARMS_FLAG = "--retrain-arms"        # [s284a U1b] e2e_walk_forward.py; off by default there
+
+
+def planned_warmup(geometry, keys) -> dict:
+    """[s301a B1] The warm-up block a case R try cuts before its first origin, by the driver's own
+    rule (scripts/diagnostics/e2e_walk_forward.py retrain_warmup): start = b_first - rows(first
+    block), moved forward to the next date change (the gate's tries cut by date); it ends at the
+    first origin. Its length is the age of the older model the incumbent votes with on the first
+    block, so it is a lag the try tests. Refused before any line (GEOMETRY_REFUSED) when the driver
+    could not cut it."""
+    cuts = geometry.get("cuts") if isinstance(geometry, dict) else None
+    if not isinstance(cuts, list) or len(cuts) < 2:
+        raise _refuse("GEOMETRY_REFUSED", "case R: the planned geometry has no cuts; the warm-up block is unknown")
+    b0, rows0 = int(cuts[0]), int(cuts[1]) - int(cuts[0])
+    wb = b0 - rows0
+    while 0 < wb < b0 and keys[wb][0] == keys[wb - 1][0]:
+        wb += 1
+    if not 0 < wb < b0:
+        raise _refuse("GEOMETRY_REFUSED", f"case R: no warm-up block before the first origin (start {wb}, "
+                                          f"origin {b0}); the driver would refuse the try")
+    return {"start_index": wb, "end_index": b0, "rows": b0 - wb}
+
+
+RETRAIN_BLOCK_LENGTH_KEY = "retrain_block_length"     # [s306a] wf.<this>
+
+
+def case_cfg(cfg, case):
+    """[s306a, owner 2026-12-12 01:11 verbatim: "Gate: raise signflip_crosscheck_max_blocks to 17.
+    Case S stays at block length 600; case R uses 300."] The config as one case's try reads its wf
+    geometry. Case S (and G) reads wf.base_args as committed (--block-length 600), unchanged from
+    main c832b4f. Case R reads the same base_args with every --blocks / --block-length setting
+    taken out and `--block-length <wf.retrain_block_length>` put in its place, so its geometry, its
+    cadence check (_retrain_declared) and its wf child's argv (_wf_argv) all come from the one
+    committed setting wf.retrain_block_length (300). The value is read from the config as loaded
+    (load_gate_config requires it); a dict without it refuses CADENCE_MISMATCH (never a fallback to
+    case S's block length). The setting's ambiguity checks (doubled / abbreviated, s296a F2) run on
+    base_args first. Returns a new dict; `cfg` is not changed."""
+    if case != "R":
+        return cfg
+    wf = cfg["wf"]
+    L = wf.get(RETRAIN_BLOCK_LENGTH_KEY)
+    if not _is_int(L) or L < 1:
+        raise _refuse("CADENCE_MISMATCH", f"case R: wf.{RETRAIN_BLOCK_LENGTH_KEY} {L!r} is not a positive "
+                                          f"integer; a case R try reads its block length only from that "
+                                          f"committed setting (owner 2026-12-12 01:11). What to do next: set "
+                                          f"it in configs/walk_forward_gate.json")
+    _wf_arg(cfg, "--blocks", code="CADENCE_MISMATCH")                       # doubled / abbreviated
+    _wf_arg(cfg, "--block-length", code="CADENCE_MISMATCH")
+    out, i, ba = [], 0, list(wf["base_args"])
+    while i < len(ba):
+        n = _opt_name(ba[i]) if isinstance(ba[i], str) else None
+        if n in ("--blocks", "--block-length"):
+            i += 1 if "=" in ba[i] else 2
+            continue
+        out.append(ba[i])
+        i += 1
+    return dict(cfg, wf=dict(wf, base_args=out + ["--block-length", str(int(L))]))
+
+
+def _retrain_declared_for(cfg, geometry, warmup) -> dict:
+    """[s306a] _retrain_declared on case R's view of the config (case_cfg), plus the record of where
+    the block length came from (declaration retrain.block_length_setting, carried to the pass
+    record by _retrain_record)."""
+    r = _retrain_declared(case_cfg(cfg, "R"), geometry, warmup)
+    r["block_length_setting"] = {"key": f"wf.{RETRAIN_BLOCK_LENGTH_KEY}",
+                                 "value": int(cfg["wf"][RETRAIN_BLOCK_LENGTH_KEY]),
+                                 "ruling": "owner 2026-12-12 01:11: case R uses 300; case S stays at 600"}
+    return r
+
+
+def _retrain_record(decl, origins, res) -> dict:
+    """[s284a, s296a F1, s301a B1, s306a] The gate result's retrain_arms record: every case R check
+    run_try makes after the wf child (the older-model arm ran, lag 1, each model's origin; the cut
+    block lengths and the warm-up block are the declared ones), and for case R the block length and
+    the setting it came from (declaration retrain). run_try and the crash re-check
+    (_reverify_sealed_pass) both build it here, so a restart counts a case R PASS only after the
+    same checks."""
+    ra = _check_retrain_effective(decl, res)
+    ra.update(_retrain_tested(decl, origins, res))
+    if decl["case"] == "R":
+        rd = decl.get("retrain") or {}
+        ra["block_length"] = rd.get("block_length")
+        ra["block_length_setting"] = rd.get("block_length_setting")
+    return ra
+
+
+def _retrain_declared(cfg, geometry=None, warmup=None) -> dict:
+    """[s284a] Case R (PLAN_s193c §6 item 2; owner d2 2026-12-01: a pass entitles only the cadence
+    that was tested). The retrain cadence must equal the block length the try tests: the wf
+    geometry is given by --block-length (not --blocks) and that value equals
+    retrain_cadence_draws. Refused before any journal line (nothing charged). Returns the
+    declaration's `retrain` record: requested and effective older-model arm, cadence, block
+    length, lag.
+    [s296a F1, owner 2026-12-11 19:37 "(a)"] The flag is not the blocks: the cut makes
+    round(n / L) blocks of about n / B draws, moved to date changes. `geometry` is the try's
+    planned_geometry (the cuts the driver must report, validate_arms_result); every block length
+    it cuts must lie within retrain_block_tolerance_draws of the cadence, else
+    BLOCK_LENGTH_STRAYS. The lengths are recorded here (block_lengths_tested) and carried to the
+    gate result and the ENTITLEMENT line. Without the geometry the lengths are unknown:
+    CADENCE_UNCHECKED (fail closed, never assumed).
+    [s301a B1] `warmup` is the try's planned_warmup: the warm-up block is held to the same
+    tolerance (its length is the first lag tested) and recorded (warmup_block); without it the
+    first lag is unknown: CADENCE_UNCHECKED."""
+    cad = cfg["retrain_cadence_draws"]
+    nb = _wf_arg(cfg, "--blocks", code="CADENCE_MISMATCH")                 # [s296a F2] doubled/abbreviated
+    bl = _wf_arg(cfg, "--block-length", code="CADENCE_MISMATCH")
+    if nb not in (None, "0"):
+        raise _refuse("CADENCE_MISMATCH", f"case R: wf.base_args set the geometry by --blocks {nb}; a "
+                                          f"retrain try names --block-length equal to retrain_cadence_draws "
+                                          f"({cad}) so the cadence tested is the cadence entitled")
+    try:
+        blen = int(bl)
+    except (TypeError, ValueError):
+        raise _refuse("CADENCE_MISMATCH", f"case R: wf.base_args --block-length {bl!r} is not an integer")
+    if blen != cad:
+        raise _refuse("CADENCE_MISMATCH", f"case R: retrain_cadence_draws {cad} != wf --block-length {blen}; "
+                                          f"a pass would entitle a cadence the try did not test (ruling d2)")
+    if not isinstance(geometry, dict) or not geometry.get("block_lengths"):
+        raise _refuse("CADENCE_UNCHECKED", "case R: the block lengths the try cuts were not given, so the "
+                                           "cadence tested is unknown. What to do next: declare the try "
+                                           "through declare_try, which passes the planned geometry")
+    lengths = [int(x) for x in geometry["block_lengths"]]
+    if not (isinstance(warmup, dict) and all(_is_int(warmup.get(k)) for k in ("start_index", "end_index", "rows"))
+            and warmup["rows"] == warmup["end_index"] - warmup["start_index"] > 0):
+        raise _refuse("CADENCE_UNCHECKED", "case R: the warm-up block the try cuts before its first origin was not "
+                                           "given, so the first lag tested is unknown. What to do next: declare "
+                                           "the try through declare_try, which passes the planned warm-up")
+    wrows = int(warmup["rows"])
+    tol = cfg["retrain_block_tolerance_draws"]
+    stray = max(abs(x - cad) for x in lengths + [wrows])
+    if stray > tol:
+        raise _refuse("BLOCK_LENGTH_STRAYS",
+                      f"case R: cadence {cad} cuts blocks of {sorted(set(lengths))} draws and a warm-up block of "
+                      f"{wrows} draws on this slice; the "
+                      f"farthest is {stray} draws from the cadence, more than retrain_block_tolerance_draws "
+                      f"{tol} (owner 2026-12-11 19:37). A pass would entitle a cadence the try did not test. "
+                      f"What to do next: choose a retrain_cadence_draws (and the same --block-length) whose "
+                      f"cut blocks lie within {tol} draws of it on this slice, or ask the owner to change "
+                      f"the tolerance")
+    return {"cadence_draws": cad, "block_length": blen, "older_model_arm": {
+        "requested": "fresh_vs_stale", "driver_flag": [RETRAIN_ARMS_FLAG, "fresh_vs_stale"], "lag_origins": 1},
+        "block_lengths_tested": lengths, "tolerance_draws": tol, "max_stray_draws": stray,
+        "warmup_block": {k: int(warmup[k]) for k in ("start_index", "end_index", "rows")},     # [s301a B1]
+        "rule": "incumbent = the fresh model of the previous origin (warm-up for the first); "
+                "challenger = trained at the origin (owner q8 2026-12-01)"}
+
+
+WARMUP_ORIGIN = "warmup"        # [s296a F3] e2e_walk_forward.WARMUP: the ungraded origin before the first
+
+
+def _check_retrain_effective(decl, res) -> dict:
+    """[s284a] After the wf child: the older-model arm ran as the case requires. Case R: the
+    driver's ARMS_RESULT says retrain_arms effective fresh_vs_stale, lag 1. Case S: it says off,
+    or nothing (a driver from before U1b). Anything else refuses (ARMS_MISMATCH).
+    [s296a] F5: a retrain_arms that is not a record (or a result that is not one) refuses.
+    F4: lag must be the integer 1 (True is refused). F3: the mode is not taken on the driver's
+    word: per origin, the gate reads which origin's model each arm voted with (model_origin, the
+    driver's record): the challenger its own origin, the incumbent the previous origin (the
+    warm-up for the first). Case S: every arm that names a model_origin names its own origin."""
+    if not isinstance(res, dict):
+        raise ArmsMismatch(f"ARMS_RESULT is a {type(res).__name__}, not a record")
+    rt = res.get("retrain_arms")
+    if rt is not None and not isinstance(rt, dict):
+        raise ArmsMismatch(f"case {decl['case']}: ARMS_RESULT retrain_arms is a {type(rt).__name__} "
+                           f"({rt!r}), not a record")
+    eff = rt.get("effective") if rt else None
+    lag = rt.get("lag_origins") if rt else None
+    origins = res.get("origins")
+    if origins is None and decl["case"] != "R":
+        origins = []                      # case S: validate_arms_result has checked the origins
+    if not isinstance(origins, list) or not all(isinstance(o, dict) and isinstance(o.get("arms"), list)
+                                                and all(isinstance(a, dict) for a in o["arms"])
+                                                for o in origins):
+        raise ArmsMismatch(f"case {decl['case']}: ARMS_RESULT origins are not a list of records with arms")
+    seen = []
+    if decl["case"] == "R":
+        if eff != "fresh_vs_stale" or not _is_int(lag) or lag != 1:
+            raise ArmsMismatch(f"case R: ARMS_RESULT retrain_arms {rt!r}; the older-model arm did not run "
+                               f"(effective fresh_vs_stale and lag the integer 1 required)")
+        if not origins:
+            raise ArmsMismatch("case R: ARMS_RESULT names no origin")
+        labels = [o.get("origin") for o in origins]
+        # [s301a B6] each origin label names one model: an integer, never the warm-up's, never repeated
+        if not all(_is_int(x) for x in labels) or len(set(labels)) != len(labels):
+            raise ArmsMismatch(f"case R: ARMS_RESULT origin labels {labels!r}: each must be a distinct integer "
+                               f"(not {WARMUP_ORIGIN!r}, not repeated), so each names one model")
+        prev = WARMUP_ORIGIN
+        for o in origins:
+            mo = {a.get("arm_id"): a.get("model_origin") for a in o["arms"]}
+            if set(mo) != {"incumbent", "challenger"}:
+                raise ArmsMismatch(f"case R: origin {o.get('origin')!r} arms {sorted(map(str, mo))}")
+            if mo["challenger"] != o.get("origin") or mo["incumbent"] != prev:
+                raise ArmsMismatch(f"case R: origin {o.get('origin')!r}: the incumbent voted with origin "
+                                   f"{mo['incumbent']!r}'s model and the challenger with {mo['challenger']!r}'s; "
+                                   f"lag 1 requires {prev!r} and {o.get('origin')!r} (owner q8)")
+            seen.append([o.get("origin"), mo["incumbent"], mo["challenger"]])
+            prev = o.get("origin")
+    else:
+        if eff not in (None, "off"):
+            raise ArmsMismatch(f"case {decl['case']}: ARMS_RESULT retrain_arms effective {eff!r} (must be off)")
+        for o in origins:
+            for a in o["arms"]:
+                if a.get("model_origin") is not None and a.get("model_origin") != o.get("origin"):
+                    raise ArmsMismatch(f"case {decl['case']}: origin {o.get('origin')!r} arm "
+                                       f"{a.get('arm_id')!r} voted with origin {a.get('model_origin')!r}'s model")
+    return {"requested": "fresh_vs_stale" if decl["case"] == "R" else "off",
+            "effective": eff or "off", "lag_origins": lag,
+            "model_origins": seen or None}     # [s296a F3] [origin, incumbent's, challenger's] (case R)
+
+
+def _retrain_tested(decl, origins, res=None) -> dict:
+    """[s296a F1] Case R, after the wf child: the block lengths the try actually tested, from the
+    origins validate_arms_result checked (b_i, b_next), must be the lengths the declaration
+    recorded; the gate result (the pass record) names them with the cadence and tolerance.
+    [s301a B1] The warm-up block the driver cut (ARMS_RESULT retrain_arms.warmup: start_index,
+    end_index) must be the declared one (declaration retrain.warmup_block); the pass record names
+    its length. A declaration or result without it refuses (ARMS_MISMATCH, never assumed).
+    Case S: nothing."""
+    if decl["case"] != "R":
+        return {}
+    tested = [int(o["b_next"]) - int(o["b_i"]) for o in origins]
+    rd = decl.get("retrain") or {}
+    if tested != rd.get("block_lengths_tested"):
+        raise ArmsMismatch(f"case R: the wf cut blocks of {tested} draws, the declaration recorded "
+                           f"{rd.get('block_lengths_tested')}")
+    wd = rd.get("warmup_block")
+    if not isinstance(wd, dict):
+        raise ArmsMismatch("case R: the declaration records no warm-up block (a declaration from before s301a)")
+    rt = res.get("retrain_arms") if isinstance(res, dict) else None
+    wg = rt.get("warmup") if isinstance(rt, dict) else None
+    if not isinstance(wg, dict) or not all(_is_int(wg.get(k)) for k in ("start_index", "end_index")):
+        raise ArmsMismatch(f"case R: ARMS_RESULT retrain_arms names no warm-up block ({wg!r}); the first lag "
+                           f"tested is unknown")
+    got = [int(wg["start_index"]), int(wg["end_index"])]
+    if got != [wd["start_index"], wd["end_index"]] or got[1] != int(origins[0]["b_i"]):
+        raise ArmsMismatch(f"case R: the wf cut the warm-up block {got}, the declaration recorded "
+                           f"[{wd['start_index']}, {wd['end_index']}) before the first origin {origins[0]['b_i']}")
+    return {"cadence_draws": rd["cadence_draws"], "block_lengths_tested": tested,
+            "warmup_block_length": got[1] - got[0],
+            "tolerance_draws": rd["tolerance_draws"], "max_stray_draws": rd["max_stray_draws"]}
 
 
 def planned_geometry(cfg, span, keys) -> dict:
@@ -1002,7 +1264,68 @@ def _sha_or_none(p):
     return sha256_file(p) if p.is_file() else None
 
 
-def _wf_arg(cfg, flag):
+# [s296a F2] flags the gate itself reads from or sets in the wf argv; always treated as options
+# of the driver, even when the configured driver's source cannot be read
+WF_FLAGS_GATE_READS = ("--blocks", "--block-length", "--origins", "--origin-stride", "--dataset",
+                       "--dataset-sha256", "--retrain-arms", "--out-dir")
+_DRIVER_OPTS_CACHE = {}
+
+
+def _driver_options(cfg):
+    """[s296a F2] (options, append_options) declared with add_argument(...) in the configured wf
+    driver, read as source (ast; the e2e_pipeline_caps.parser_options rule), plus the gate's own
+    flags. Cached by the driver's sha256."""
+    import ast
+    drv = _abs(cfg["wf"].get("driver") or "/nonexistent/wf_driver.py")
+    key = (str(drv), _sha_or_none(drv))
+    hit = _DRIVER_OPTS_CACHE.get(key)
+    if hit is not None:
+        return hit
+    opts, app = set(WF_FLAGS_GATE_READS) | set(WF_PINNED_BY_GATE), set()
+    for f in (cfg["wf"].get("arms_file_flag"), cfg["wf"].get("declaration_flag")):
+        if isinstance(f, str) and f.startswith("--"):
+            opts.add(f)
+    try:
+        tree = ast.parse(drv.read_text(), filename=str(drv))
+    except (OSError, SyntaxError, ValueError):
+        tree = None
+    for n in (ast.walk(tree) if tree is not None else ()):
+        if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == "add_argument":
+            names = {a.value for a in n.args if isinstance(a, ast.Constant) and isinstance(a.value, str)
+                     and a.value.startswith("-")}
+            opts |= names
+            if any(k.arg == "action" and isinstance(k.value, ast.Constant) and k.value.value in ("append", "count")
+                   for k in n.keywords):
+                app |= names
+    _DRIVER_OPTS_CACHE[key] = (frozenset(opts), frozenset(app))
+    return _DRIVER_OPTS_CACHE[key]
+
+
+def _opt_name(x):
+    return x.split("=", 1)[0] if isinstance(x, str) and x.startswith("--") else None
+
+
+def _wf_arg_problem(cfg, flag):
+    """[s296a F2] Why reading `flag` from wf.base_args by text would not match the driver's argparse
+    (which takes abbreviations and keeps the LAST of a doubled flag): `flag` named twice, or a
+    token that is not a driver option but a prefix of `flag` (an abbreviation of it). None if fine."""
+    opts, app = _driver_options(cfg)
+    names = [_opt_name(x) for x in cfg["wf"]["base_args"]]
+    if flag not in app and names.count(flag) > 1:
+        return f"wf.base_args name {flag} {names.count(flag)} times (the driver would keep the last)"
+    ab = sorted({n for n in names if n and n != flag and n not in opts and flag.startswith(n)})
+    if ab:
+        return f"wf.base_args name {ab[0]}, an abbreviation of {flag} (the driver refuses abbreviations)"
+    return None
+
+
+def _wf_arg(cfg, flag, code="WF_ARG_AMBIGUOUS"):
+    """The value wf.base_args give `flag`. [s296a F2] Refused (`code`, before any journal line when
+    read by declare_try) when the flag is named twice or abbreviated: a text read would see one
+    value and the driver another."""
+    why = _wf_arg_problem(cfg, flag)
+    if why:
+        raise _refuse(code, f"{why}. What to do next: name {flag} once, in full, in wf.base_args")
     a = cfg["wf"]["base_args"]
     for i, x in enumerate(a):
         if x == flag and i + 1 < len(a):
@@ -1010,6 +1333,35 @@ def _wf_arg(cfg, flag):
         if isinstance(x, str) and x.startswith(flag + "="):
             return x.split("=", 1)[1]
     return None
+
+
+def _check_wf_base_args(cfg):
+    """[s296a F2] Every option in wf.base_args is named once (append options excepted) and in full:
+    no token that is not a driver option but a prefix of one. Run first in declare_try, so a
+    doubled or abbreviated setting declares nothing and spends no slice try. Unknown options
+    are left to the driver (it refuses them)."""
+    opts, app = _driver_options(cfg)
+    # [s301a B2] argparse adds -h/--help itself (no add_argument names them): --help, -h, a short
+    # cluster starting -h, or any prefix of --help that is not a driver option prints help and
+    # exits 0 with no result (or the driver refuses the abbreviation), after TRY_DECLARED
+    for x in cfg["wf"]["base_args"]:
+        t = x.split("=", 1)[0] if isinstance(x, str) else None
+        if t is None or t in opts:
+            continue
+        if (t.startswith("-h") or (t.startswith("--") and len(t) > 2 and "--help".startswith(t))):
+            raise _refuse("WF_ARG_HELP", f"wf.base_args name {t!r}, which the driver reads as --help (help is "
+                                         f"printed and no result written; the slice try would be spent). What "
+                                         f"to do next: remove it from configs/walk_forward_gate.json wf.base_args")
+    names = [n for n in (_opt_name(x) for x in cfg["wf"]["base_args"]) if n]
+    for n in names:
+        if n not in app and names.count(n) > 1:
+            raise _refuse("WF_ARG_DOUBLED", f"wf.base_args name {n} {names.count(n)} times (the driver keeps "
+                                            f"the last; the gate would read the first). What to do next: "
+                                            f"name it once in configs/walk_forward_gate.json wf.base_args")
+        if n not in opts and any(o.startswith(n) for o in opts):
+            full = sorted(o for o in opts if o.startswith(n))
+            raise _refuse("WF_ARG_ABBREVIATED", f"wf.base_args name {n}, an abbreviation of {full}. What to do "
+                                                f"next: write the option in full in wf.base_args")
 
 
 # ---------------------------------------------------------------- wf gate hooks (U1) ----
@@ -1129,7 +1481,7 @@ WF_PINNED_BY_GATE = ("--range-start", "--range-end", "--gate-primary-k", "--arms
                      "--block-cut")
 
 
-def _wf_argv(cfg, arms_file, out_dir, decl_path, *, span):
+def _wf_argv(cfg, arms_file, out_dir, decl_path, *, span, case="S"):
     """The wf child's argv: wf.base_args, then what the gate pins from the declaration: the frame
     is the try's span (--range-start/--range-end = span, so the origins tile it; brief §2.2),
     the primary k is the gate's (--gate-primary-k = primary_k, the k its arms file declares), the
@@ -1148,7 +1500,30 @@ def _wf_argv(cfg, arms_file, out_dir, decl_path, *, span):
             raise _refuse("GEOMETRY_REFUSED", f"wf.base_args {flag} {got!r} differs from the value the "
                                               f"gate sets for this try ({want})")
     tail = [x for f in WF_PINNED_BY_GATE for x in (f, pinned[f])]
-    return ([_python(cfg), str(_abs(wf["driver"]))] + [str(x) for x in wf["base_args"]] +
+    # [s284a U1b] the older-model arm: on for case R only (the driver's default is off). base_args
+    # may not name it; a case S argv stays exactly as before
+    if _wf_arg(cfg, RETRAIN_ARMS_FLAG, code="RETRAIN_ARMS_REFUSED") is not None:   # [s296a F2] abbrev too
+        raise _refuse("RETRAIN_ARMS_REFUSED", f"wf.base_args names {RETRAIN_ARMS_FLAG}; the gate sets it from "
+                                              f"the case (R: fresh_vs_stale, S: off)")
+    if case == "R":
+        tail += [RETRAIN_ARMS_FLAG, "fresh_vs_stale"]
+    # [s296a F2] the driver refuses a setting named twice: a base_args flag the gate pins (checked
+    # equal above) is given once, in the gate's tail; one the gate sets itself refuses
+    for flag in (wf["arms_file_flag"], "--out-dir", wf["declaration_flag"]):
+        if _wf_arg(cfg, flag, code="WF_ARG_DOUBLED") is not None:
+            raise _refuse("WF_ARG_DOUBLED", f"wf.base_args name {flag}; the gate sets it for each try. What "
+                                            f"to do next: remove it from wf.base_args")
+    base, i, ba = [], 0, [str(x) for x in wf["base_args"]]
+    while i < len(ba):
+        if ba[i] in pinned and i + 1 < len(ba):
+            i += 2
+            continue
+        if _opt_name(ba[i]) in pinned:
+            i += 1
+            continue
+        base.append(ba[i])
+        i += 1
+    return ([_python(cfg), str(_abs(wf["driver"]))] + base +
             [wf["arms_file_flag"], str(arms_file), "--out-dir", str(out_dir),
              wf["declaration_flag"], str(decl_path)] + tail)
 
@@ -1631,13 +2006,57 @@ def calibration_dir(paths) -> Path:
     return Path(paths.root) / "calibration"
 
 
+CAL_POOLS_RECORD_SCHEMA = "tfm.wf.calibration_real_arm_pools_record.v1"   # scripts/diagnostics/wf_arm_pools.py
+CAL_POOLS_MADE_BY = "scripts/diagnostics/wf_arm_pools.py calibration-pools"
+
+
+def _real_pools_record(cfg, path: Path, data: bytes, lines: list) -> dict:
+    """[s301a B5] The pools file is read only with the record wf_arm_pools.py calibration-pools wrote
+    beside it (<file>.record.json): its schema and maker; the output's sha256 and line count are the
+    file's; the dataset it was made from is not the reserved one and bound as unrelated
+    (dataset_binding offset_valid false); the reservation it was checked against is this config's;
+    every line's arm and block is one the record names (blocks 0..n-1, incumbent and challenger).
+    Anything else refuses CAL_POOLS_UNRECORDED: a hand-written file is not read."""
+    def bad(why):
+        return _refuse("CAL_POOLS_UNRECORDED", f"calibration_real_arm_pools {path}: {why}. What to do next: "
+                                               f"make the file with scripts/diagnostics/wf_arm_pools.py "
+                                               f"calibration-pools and keep its .record.json beside it")
+    rp = Path(str(path) + ".record.json")
+    try:
+        rec = json.loads(rp.read_bytes())
+    except (OSError, ValueError) as e:
+        raise bad(f"its record {rp.name} is missing or unreadable ({type(e).__name__})")
+    if not isinstance(rec, dict) or rec.get("schema") != CAL_POOLS_RECORD_SCHEMA or \
+            rec.get("made_by") != CAL_POOLS_MADE_BY:
+        raise bad(f"its record is not a {CAL_POOLS_RECORD_SCHEMA} written by {CAL_POOLS_MADE_BY}")
+    out = rec.get("output") if isinstance(rec.get("output"), dict) else {}
+    if out.get("sha256") != hashlib.sha256(data).hexdigest() or out.get("lines") != len(lines):
+        raise bad("the file does not hash to (or has not the line count of) the output its record names")
+    real = (cfg.get("reservation") or {}).get("dataset_sha256") if isinstance(cfg.get("reservation"), dict) else None
+    if rec.get("reserved_dataset_sha256") != real:
+        raise bad("its record was checked against another reservation than this config's")
+    b = rec.get("dataset_binding") if isinstance(rec.get("dataset_binding"), dict) else {}
+    if not rec.get("dataset_sha256") or rec.get("dataset_sha256") == real or b.get("offset_valid") is not False:
+        raise bad("its record does not show a dataset bound as unrelated to the reserved one")
+    nb = rec.get("blocks")
+    want = {(a, i) for a in ("challenger", "incumbent") for i in range(nb)} if _is_int(nb) and nb > 0 else None
+    got = {(r.get("arm"), r.get("block")) for r in lines}
+    if want is None or got != want or len(got) != len(lines):
+        raise bad(f"its lines name (arm, block) pairs other than the record's {nb} blocks of two arms")
+    return rec
+
+
 def _real_pools(cfg):
     p = cfg["calibration_real_arm_pools"]
     if not p:
         return None
+    data = _abs(p).read_bytes()
+    lines = [json.loads(x) for x in data.splitlines() if x.strip()]
+    if not all(isinstance(r, dict) for r in lines):
+        raise _refuse("CAL_POOLS_UNRECORDED", f"calibration_real_arm_pools {p}: a line is not a record")
+    _real_pools_record(cfg, _abs(p), data, lines)                 # [s301a B5]
     out = {}
-    for line in _abs(p).read_bytes().splitlines():
-        r = json.loads(line)
+    for r in lines:
         out[(r["arm"], int(r["block"]))] = r["pool"]
     return out
 
@@ -2214,8 +2633,8 @@ def run_try(paths, cfg, decl: dict) -> dict:
                "gate_try": {"slice": decl["slice"], "try_index": decl["try_index"],
                             "declaration_sha256": dsha,
                             "child_token": decl.get("_child_token")}}       # [s101x X1-2] env only
-        rc = _run_child(paths, cfg, _wf_argv(cfg, arms_p, out_dir, td / "declaration.json",
-                                             span=decl["span"]),
+        rc = _run_child(paths, cfg, _wf_argv(case_cfg(cfg, decl["case"]), arms_p, out_dir,   # [s306a]
+                                             td / "declaration.json", span=decl["span"], case=decl["case"]),
                         td / "wf.log", children, hook_context=ctx)
         if out_dir.exists():
             os.chmod(out_dir, 0o700)
@@ -2228,6 +2647,8 @@ def run_try(paths, cfg, decl: dict) -> dict:
             raise WfResultIncomplete(f"{rp} not written")
         arms_result = json.loads(rp.read_bytes())
         origins = validate_arms_result(arms_result, decl, dsha)
+        # [s284a U1b, s296a F1, s301a B1, s306a] one builder for run_try and the crash re-check
+        gr["retrain_arms"] = _retrain_record(decl, origins, arms_result)
         gr["arms_result_sha256"] = sha256_file(rp)
         gidx = {}
         for o in origins:
@@ -2284,7 +2705,12 @@ def _reverify_sealed_pass(paths, cfg, r, td, prior):
     index (its summary and per-draw sha256 = the result's), then aggregate() recomputes the
     statistics, which must equal the sealed ones and say PASS with n_common >= n_min on the declared
     geometry. The sealed calibration must be what calibration_for finds now (a claimed passing
-    record must still be the governing one). Returns None when it holds, else the reason."""
+    record must still be the governing one). Returns None when it holds, else the reason.
+    [s306a, attack s304a C4] Every case R check run_try makes is made again (_recheck_retrain):
+    the declaration's cadence, block lengths and warm-up against the committed config's cadence,
+    case R block length and tolerance; the older-model arm, lag 1, each model's origin, the cut
+    blocks and the warm-up block of the ARMS_RESULT (_retrain_record); and the sealed
+    retrain_arms must equal the recomputed one."""
     try:
         dsha = r.get("declaration_sha256")
         if sha256_file(td / "declaration.json") != dsha:
@@ -2296,7 +2722,11 @@ def _reverify_sealed_pass(paths, cfg, r, td, prior):
         rp = _abs(cfg["wf"]["out_root"]) / r["slice"] / f"try_{r['try_index']}" / cfg["wf"]["result_file"]
         if not rp.is_file() or sha256_file(rp) != prior.get("arms_result_sha256"):
             return f"{rp} is missing or does not hash to arms_result_sha256"
-        origins = validate_arms_result(json.loads(rp.read_bytes()), decl, dsha)
+        arms_result = json.loads(rp.read_bytes())
+        origins = validate_arms_result(arms_result, decl, dsha)
+        why = _recheck_retrain(cfg, decl, origins, arms_result, prior)          # [s306a C4]
+        if why:
+            return why
         sealed = {o["origin"]: o for o in prior.get("origins") or []}
         gidx = {}
         for o in origins:
@@ -2325,6 +2755,32 @@ def _reverify_sealed_pass(paths, cfg, r, td, prior):
             return "the sealed calibration is not the governing record for this geometry"
     except Exception as e:                                               # noqa: BLE001
         return f"{type(e).__name__}: {e}"
+    return None
+
+
+def _recheck_retrain(cfg, decl, origins, arms_result, prior):
+    """[s306a, attack s304a C4] The case R checks of a fresh try, made again on the sealed files at
+    restart. Returns None when they hold, else the reason. Case S: the arm must be off (the same
+    _check_retrain_effective run_try makes) and the sealed record must match."""
+    try:
+        if decl.get("case") == "R":
+            rd = decl.get("retrain")
+            if not isinstance(rd, dict):
+                return "case R declaration records no retrain block"
+            # the declaration's cadence, lengths and warm-up, re-derived under the committed config:
+            # cadence = wf.retrain_block_length, every cut block and the warm-up within the tolerance
+            again = _retrain_declared_for(cfg, {"block_lengths": rd.get("block_lengths_tested")},
+                                          rd.get("warmup_block"))
+            if canon(again) != canon(rd):
+                diff = sorted(k for k in set(again) | set(rd) if canon(again.get(k)) != canon(rd.get(k)))
+                return f"case R: the declaration's retrain record differs from the committed config in {diff}"
+        ra = _retrain_record(decl, origins, arms_result)
+    except GateError as e:
+        return f"case {decl.get('case')}: {e}"
+    if decl.get("case") != "R" and "retrain_arms" not in prior:
+        return None                       # case S sealed before s284a: nothing recorded to compare
+    if canon(json.loads(canon(ra))) != canon(prior.get("retrain_arms")):
+        return f"case {decl.get('case')}: the sealed retrain_arms differ from the ones recomputed from the sealed files"
     return None
 
 
@@ -2613,7 +3069,11 @@ def after_try(paths, cfg, result, decl):
                 trigger_policy=cfg["entitlement_due_rule"], due_rule=cfg["entitlement_due_rule"],
                 checkpoint_lineage=cfg["consumer"]["lineage_id"],
                 state="standing" if v == "PASS" else "off",
-                slice=decl["slice"], try_index=decl["try_index"])}
+                slice=decl["slice"], try_index=decl["try_index"],
+                # [s296a F1] the block lengths the try cut (declaration, checked against the wf
+                # cuts by run_try): the entitled cadence is named with what was tested
+                block_lengths_tested=(decl.get("retrain") or {}).get("block_lengths_tested"),
+                warmup_block_length=((decl.get("retrain") or {}).get("warmup_block") or {}).get("rows"))}
         return {"entitlement": None}
     check_promotion_calibration(paths, cfg, decl)
     return {"apply": _apply_module().apply_pass(paths, cfg, result["try_ended"])}

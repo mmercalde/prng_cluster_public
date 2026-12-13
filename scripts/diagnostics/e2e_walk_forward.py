@@ -110,6 +110,8 @@ WINNER_RULE = ("among families whose run exits 0 with a fresh sidecar and a load
                "folds and the same trial budget; tie order neural_net, lightgbm, xgboost, catboost; "
                "the winner and its artifacts are frozen before any grade.")
 MUTANT_ENV = "E2E_WF_MUTANT"        # self-test only; recorded in every record when set
+RETRAIN_ARMS_MODES = ("off", "fresh_vs_stale")   # [s284a U1b] --retrain-arms; off = case S
+WARMUP = "warmup"                                # [s284a U1b] the ungraded origin before the first
 FORBIDDEN = [Path("~/distributed_prng_analysis").expanduser(), Path("/dev/shm"), Path("/tmp"),
              Path("~/miner_staging").expanduser()]
 
@@ -402,7 +404,39 @@ def base_env(scratch: Path, cuda_visible: str):
 
 
 # --------------------------------------------------------------------------- plan -------
+def check_argv_settings(argv) -> None:
+    """[s296a F2] The driver run refuses, before parsing, an abbreviated option name (argparse
+    would resolve it silently) and an option named twice (argparse keeps the last; a reader of the
+    argv text, such as the gate, may read the first). Options declared action="append" may repeat.
+    Equivalent to allow_abbrev=False plus a doubled-option check, applied by main() to the argv
+    it runs with; unknown options are left to argparse, which refuses them."""
+    ap = build_parser()
+    opts, app = set(), set()
+    for act in ap._actions:                                  # noqa: SLF001 (argparse has no public list)
+        opts |= set(act.option_strings)
+        if isinstance(act, (argparse._AppendAction, argparse._CountAction)):   # noqa: SLF001
+            app |= set(act.option_strings)
+    names = []
+    for t in argv:
+        if not isinstance(t, str) or not t.startswith("--") or t == "--":
+            continue
+        n = t.split("=", 1)[0]
+        if n not in opts:
+            full = sorted(o for o in opts if o.startswith(n))
+            if full:
+                raise Refused(f"{n} is an abbreviation of {full}; write the option in full")
+            continue
+        names.append(n)
+    for n in sorted(set(names)):
+        if n not in app and names.count(n) > 1:
+            raise Refused(f"{n} is given {names.count(n)} times; give each setting once")
+
+
 def parse_args(argv=None):
+    return build_parser().parse_args(argv)
+
+
+def build_parser():
     ap = argparse.ArgumentParser(description=f"{LABEL_TEXT}. {VERSION}")
     g = ap.add_argument_group("inputs (all sha256-bound)")
     g.add_argument("--dataset", required=True, help="frozen [{date, session, draw}]; the only draw source")
@@ -532,7 +566,16 @@ def parse_args(argv=None):
     g.add_argument("--arms-distinct-k-rule", choices=DISTINCT_K_RULES, default=None,
                    help="the distinct_k_rule for a gate-written arms file (tfm.gate.arms_file.v1 has no "
                         "such field); no default: a gate arms file without it refuses")
-    return ap.parse_args(argv)
+    # [s284a U1b] the older-model arm (PLAN_s193c §6 item 6; owner q8 2026-12-01: fresh versus
+    # one interval old). Off by default; the gate sets fresh_vs_stale for a case R try only.
+    g.add_argument("--retrain-arms", choices=RETRAIN_ARMS_MODES, default="off",
+                   help="--arms-file only. off (default) = both arms train at every origin (case S). "
+                        "fresh_vs_stale = the challenger trains at every origin; the incumbent votes "
+                        "with the challenger's frozen model and scored file of the PREVIOUS origin "
+                        "(lag 1; the first origin uses an ungraded warm-up origin trained one block "
+                        "earlier). Needs consecutive origins and identical Step 2 settings on both "
+                        "arms; the arms file must say the same mode")
+    return ap
 
 
 def csv_list(s, typ=str):
@@ -634,6 +677,40 @@ def ll3_request(caps, a) -> dict:
         if mut("ll3_empty_ignored"):    # self-test mutant: the empty value is dropped silently
             return {}
         raise Refused(f"pipeline switch request refused, nothing run: {e}")
+
+
+def retrain_warmup(a, fr, idx, blocks, origins, swe):
+    """[s284a U1b] The warm-up origin of a fresh_vs_stale run: trained like any origin, never voted
+    or graded. Its model is the older model the incumbent votes with on the first origin's block
+    (Beta X-ITEM7-PLAN R2 Q5: a matched stale checkpoint before the first origin). It starts one
+    first-block length before the first origin (moved forward to a date change under
+    --block-cut date), so its age at the first block matches the lag of every later block.
+    Refuses, before anything is written, when it cannot be trained under the frame's own rules."""
+    if not a.arms_file:
+        raise Refused(f"--retrain-arms {a.retrain_arms} needs --arms-file (two arms)")
+    if origins != list(range(origins[0], origins[-1] + 1)):
+        raise Refused(f"--retrain-arms {a.retrain_arms}: origins {origins} are not consecutive blocks; the "
+                      f"older model must be exactly one block older (lag 1)")
+    b0 = blocks[origins[0]]["start_index"]
+    wb = b0 - blocks[origins[0]]["rows"]
+    if a.block_cut == "date":
+        while 0 < wb < b0 and idx[wb][0] == idx[wb - 1][0]:
+            wb += 1
+    if not 0 < wb < b0:
+        raise Refused(f"--retrain-arms: no warm-up block before the first origin (start {wb}, origin {b0})")
+    T, _ = label_window(fr, wb)
+    if T < a.min_train_draws:
+        raise Refused(f"--retrain-arms: warm-up origin at {wb}: train [0, {T}) shorter than "
+                      f"--min-train-draws {a.min_train_draws}")
+    if wb - T < 1:
+        raise Refused(f"--retrain-arms: warm-up origin at {wb}: empty label window")
+    if a.labels_after_sieve == "on" and T < swe:
+        raise Refused(f"--retrain-arms: warm-up label window [{T}, {wb}) overlaps the sieve window (ends {swe})")
+    return {"block": WARMUP, "start_index": wb, "end_index": b0, "rows": b0 - wb,
+            "first_date": idx[wb][0], "last_date": idx[b0 - 1][0], "train": [0, T], "labels": [T, wb],
+            "graded": False, "lag_origins": 1,
+            "rule": "train [0, T_w), labels [T_w, w) with w = b_first - rows(first block) (date-aligned); "
+                    "never voted or graded; its frozen model is the incumbent's on the first block"}
 
 
 def build_declaration(a, plan_only=False):
@@ -745,6 +822,7 @@ def build_declaration(a, plan_only=False):
             raise Refused(f"origin {o}: empty label window")
         if a.labels_after_sieve == "on" and T < swe:
             raise Refused(f"origin {o}: label window [{T}, {b}) overlaps the sieve window (ends {swe})")
+    warmup = retrain_warmup(a, fr, idx, blocks, origins, swe) if a.retrain_arms != "off" else None
     code = {str(p.relative_to(WT)): sha256_file(p) for p in (Path(__file__).resolve(), BUILDER, STEP3,
                                                               SHIM, CHECK5, RANKER, MODULE5, TST, CAPS)}
     head = subprocess.run(["git", "-C", str(WT), "rev-parse", "HEAD"], capture_output=True,
@@ -759,6 +837,8 @@ def build_declaration(a, plan_only=False):
                "grade_block_rule": "[b_i, b_{i+1})",
                "seal_rule": "vote --seal-from b_i; history = train + label window = [0, b_i)",
                "unseen_rule": "grader upstream_unseen_from_index = b_i; frequency block [0, b_i)"})
+    if warmup is not None:          # [s284a U1b] only with --retrain-arms on: G01 outputs unchanged
+        fr["warmup"] = warmup
     decl = {
         "kind": "e2e_walk_forward_run_record", "label": LABEL, "label_text": LABEL_TEXT,
         "version": VERSION,
@@ -900,7 +980,8 @@ ARMS_SCHEMA = "tfm.wf_arms.v1"
 ARMS_RESULT_SCHEMA = "tfm.wf_arms_result.v1"
 ARMS_VERSION = "e2e_walk_forward arms 1.0.0-draft-20261201 (item 7 U1)"
 ARM_NAMES = ("incumbent", "challenger")
-ARMS_TOP_KEYS = {"schema", "declaration", "device", "primary_k", "distinct_k_rule", "abstention", "arms", "note"}
+ARMS_TOP_KEYS = {"schema", "declaration", "device", "primary_k", "distinct_k_rule", "abstention", "arms", "note",
+                 "retrain_arms"}   # [s284a U1b] optional; absent = off
 # How a primary-k pool's distinct values are held to k. No default: the arms file must say.
 #   exact          every primary-k pool has exactly k distinct values (PLAN v3 §B.7 step 5 as written)
 #   raw_pool_size  every primary-k pool has raw length k, as Step 6 emits it (prediction_generator.py
@@ -1064,9 +1145,13 @@ def gate_arms_to_wf(a, B, G):
         raise Refused(f"gate arms file: unknown keys {sorted(set(B) - GATE_ARMS_KEYS)}")
     if B.get("gate_declaration_sha256") != G["sha256"]:
         raise Refused("G09 gate arms file gate_declaration_sha256 != the --gate-declaration bytes")
-    if B.get("case") != "S" or B.get("retrain_arms") is not None:
-        raise Refused(f"gate arms file case {B.get('case')!r}: only case S (settings) runs here; case R "
-                      f"needs --retrain-arms (U1b, not built), refused")
+    # [s284a U1b] case S: retrain_arms null and --retrain-arms off; case R: retrain_arms
+    # fresh_vs_stale and --retrain-arms fresh_vs_stale. Any other pairing refuses before a write.
+    want = {"S": (None, "off"), "R": ("fresh_vs_stale", "fresh_vs_stale")}.get(B.get("case"))
+    if want is None or (B.get("retrain_arms"), a.retrain_arms) != want:
+        raise Refused(f"gate arms file case {B.get('case')!r} retrain_arms {B.get('retrain_arms')!r} with "
+                      f"--retrain-arms {a.retrain_arms!r}: only case S with null/off or case R with "
+                      f"fresh_vs_stale/fresh_vs_stale runs here")
     if a.arms_distinct_k_rule is None:
         raise Refused("a gate arms file needs --arms-distinct-k-rule (no default)")
     arms = B.get("arms")
@@ -1097,10 +1182,13 @@ def gate_arms_to_wf(a, B, G):
         wf_arms.append(arm)
     G["arm_ids"] = {x["arm_id"]: x["role"] for x in arms}
     G["config_blobs"] = cblobs
-    return {"schema": ARMS_SCHEMA, "declaration": {"path": str(G["path"]), "sha256": G["sha256"]},
-            "device": B.get("device"), "primary_k": B.get("primary_k"),
-            "distinct_k_rule": a.arms_distinct_k_rule, "abstention": {"allow": False}, "arms": wf_arms,
-            "note": f"mapped from {GATE_ARMS_SCHEMA} by the driver (s99f D5)"}
+    out = {"schema": ARMS_SCHEMA, "declaration": {"path": str(G["path"]), "sha256": G["sha256"]},
+           "device": B.get("device"), "primary_k": B.get("primary_k"),
+           "distinct_k_rule": a.arms_distinct_k_rule, "abstention": {"allow": False}, "arms": wf_arms,
+           "note": f"mapped from {GATE_ARMS_SCHEMA} by the driver (s99f D5)"}
+    if B.get("retrain_arms") is not None:            # [s284a U1b] case R only
+        out["retrain_arms"] = B["retrain_arms"]
+    return out
 
 
 def check_frame_reservation(a, ds, frame):
@@ -1120,10 +1208,13 @@ def check_frame_reservation(a, ds, frame):
         if str(WT) not in sys.path:
             sys.path.insert(0, str(WT))
         from utils import gate_reservation as gr
-        for o in frame["origins"]:
-            bt = frame["block_table"][o]
+        wu = [WARMUP] if frame.get("warmup") else []         # [s284a U1b] train + labels only
+        for o in wu + frame["origins"]:
+            bt = frame["warmup"] if o == WARMUP else frame["block_table"][o]
             for part, (s_, e_) in (("train", bt["train"]), ("labels", bt["labels"]),
                                    ("grade", (bt["start_index"], bt["end_index"]))):
+                if o == WARMUP and part == "grade":
+                    continue
                 try:
                     gr.check_range(int(s_), int(e_), purpose="wf_frame", dataset_path=ds,
                                    dataset_sha256=a.dataset_sha256.lower(), gate_try=None)
@@ -1287,9 +1378,31 @@ def load_arms(a, ds_path, npz_path, frame, idx, pools, seeds, rankers):
                         "search_space_matches_current": pin.search_space_matches_current}
         spec[x["name"]] = {"name": x["name"], "k": x.get("k"), "device": adev[x["name"]],
                            "step2_apply": "on", "step2_by_origin": bound}
+    # [s284a U1b] the older-model arm: the arms file and --retrain-arms name the same mode, and a
+    # fresh_vs_stale run compares model age only, so both arms carry the same Step 2 setting
+    rmode = A.get("retrain_arms", "off")
+    if rmode not in RETRAIN_ARMS_MODES or rmode != a.retrain_arms:
+        raise Refused(f"--arms-file retrain_arms {rmode!r} != --retrain-arms {a.retrain_arms!r} "
+                      f"(one of {list(RETRAIN_ARMS_MODES)}, the same in both)")
+    if rmode != "off":
+        s_inc = {k: v for k, v in spec["incumbent"].items() if k != "name"}
+        s_ch = {k: v for k, v in spec["challenger"].items() if k != "name"}
+        if s_inc != s_ch:
+            raise Refused("--retrain-arms fresh_vs_stale: the arms' settings differ; a retrain try "
+                          "compares a fresh model with an older one under the same settings")
+        by = s_ch.get("step2_by_origin") or {}
+        if len({canon(v) for v in by.values()}) > 1:
+            raise Refused("--retrain-arms fresh_vs_stale: Step 2 config differs by origin; the older "
+                          "model must have been trained under the setting the arm votes under")
+        if not frame.get("warmup"):
+            raise Refused("--retrain-arms fresh_vs_stale: no warm-up origin in the frame")
     # reservation and search-input horizon: the gate module's (one call site, refuses when absent)
     hooks, hook_id = gate_hooks()
     ranges = []
+    if frame.get("warmup"):        # [s284a U1b] train and labels of the warm-up; it has no grade
+        wu = frame["warmup"]
+        ranges.append({"origin": WARMUP, "train": wu["train"], "labels": wu["labels"],
+                       "grade": [wu["start_index"], wu["start_index"]]})
     for o in origins:
         bt = frame["block_table"][o]
         ranges.append({"origin": o, "train": bt["train"], "labels": bt["labels"],
@@ -1313,7 +1426,7 @@ def load_arms(a, ds_path, npz_path, frame, idx, pools, seeds, rankers):
         raise Refused(f"search-input horizon refused: {type(e).__name__}: {e}")
     if isinstance(hz, bool) or not isinstance(hz, int) or hz < 0:
         raise Refused(f"search-input horizon {hz!r} is not a non-negative int")
-    early = [r for r in ranges if r["grade"][0] < hz]
+    early = [r for r in ranges if r["grade"][0] < hz and r["origin"] != WARMUP]
     if early:
         raise Refused(f"origin {early[0]['origin']}: grade block starts at {early[0]['grade'][0]}, before the "
                       f"search-input horizon {hz} (every graded draw t must have t >= horizon_exclusive)")
@@ -1324,6 +1437,10 @@ def load_arms(a, ds_path, npz_path, frame, idx, pools, seeds, rankers):
             "abstention": {"allow": False}, "sessions": "pooled (every dataset session)",
             "gate_hooks": hook_id, "reservation": res if isinstance(res, (dict, list, str)) else repr(res),
             "search_input_horizon_exclusive": hz, "step3_max_error_rows": a.step3_max_error_rows,
+            # [s284a U1b] requested (flag), declared (arms file) and effective (what runs)
+            "retrain_arms": {"requested": a.retrain_arms, "arms_file": A.get("retrain_arms"),
+                             "effective": rmode, "lag_origins": 1 if rmode != "off" else None,
+                             "stale_arm": "incumbent" if rmode != "off" else None},
             "gate": None if G is None else {"declaration": {"path": str(G["path"]), "sha256": G["sha256"]},
                                             "gate_try": G["gate_try"], "span": G["span"],
                                             "arm_ids": G.get("arm_ids"),
@@ -1536,6 +1653,9 @@ def write_arms_result(out: Path, decl, recs, pairs, decl_checks):
             "cutoff": r["arm_checks"]["G04_cutoff"],
             "step3": r["arm_checks"]["G05_step3"],
             "scope": r["arm_checks"]["G06_scope"],
+            # [s284a U1b] the origin whose fresh model this partition voted with, and G28
+            "model_origin": r.get("model_origin", i),
+            "older_model": r["arm_checks"].get("G28_stale_source"),
             "origin_summary": {"path": str(Path(r["dir"]) / "origin_summary.json"),
                                "sha256": sha256_file(Path(r["dir"]) / "origin_summary.json")},
             "development_grades": [{"session": x["session"], "dir": x["dir"], "summary_sha256": x["summary_sha256"],
@@ -1557,6 +1677,7 @@ def write_arms_result(out: Path, decl, recs, pairs, decl_checks):
         "abstention": A["abstention"], "arms": list(ARM_NAMES), "origins": decl["frame"]["origins"],
         "arm_settings": {n: {"step2_apply": s["step2_apply"], "step2_by_origin": s["step2_by_origin"]}
                          for n, s in A["arms"].items()},
+        "retrain_arms": A["retrain_arms"],           # [s284a U1b] requested / effective
         "pair_checks": pairs,
         "partitions": parts,
         "written": now(),
@@ -1603,7 +1724,8 @@ def write_gate_result(out: Path, decl, body, recs) -> dict:
                 "device_readback": {"step3": g29.get("step3"), "step5": g29.get("step5"),
                                     "vote": g29.get("vote"), "ok": bool(g29.get("ok"))},
                 "history_sha256": {"train": r["train_history"]["sha256"],
-                                   "labels": r["leak_checks"]["L1_label_block"]["sha256"]}})
+                                   "labels": r["leak_checks"]["L1_label_block"]["sha256"]},
+                "model_origin": p_["model_origin"]})          # [s284a U1b]
         b = p_["block"]
         origins.append({"origin": o, "b_i": b[0], "b_next": b[1], "arms": arms})
     rr = out / "run_record.json"
@@ -1612,6 +1734,10 @@ def write_gate_result(out: Path, decl, body, recs) -> dict:
          "run_record_sha256": sha256_file(rr), "dataset_sha256": decl["inputs"]["dataset"]["sha256"],
          "gate_declaration_sha256": GT["declaration"]["sha256"], "gate_try": GT["gate_try"],
          "device_declared": A["device"], "origins": origins,
+         "retrain_arms": dict({k: A["retrain_arms"].get(k) for k in ("requested", "effective", "lag_origins")},
+                              # [s301a B1] the warm-up block cut (the first lag tested), for the gate's check
+                              **({"warmup": {k: decl["frame"]["warmup"][k] for k in ("start_index", "end_index", "rows")}}
+                                 if decl["frame"].get("warmup") else {})),
          "arms_result": {"path": str(ar), "sha256": sha256_file(ar)},
          "producer": {"driver_sha256": sha256_file(Path(__file__).resolve()), "mutant": mutant(),
                       "gate_hooks": A["gate_hooks"]},
@@ -1703,10 +1829,49 @@ def verify_arms_result(path) -> dict:
     for o, d in tsets.items():
         if d["incumbent"] != d["challenger"]:
             raise ArmsResultError(f"origin {o}: the arms' target sets differ")
+    _verify_retrain(R, run, origins)
     return {"ok": True, "origins": origins, "partitions": len(keys), "primary_k": pk, "distinct_k_rule": rule,
             "targets": sum(len(d["incumbent"]) for d in tsets.values()),
             "config_ids": {f"{p['arm']}/o{p['origin']}": p["vote"]["config_id"] for p in R["partitions"]},
             "gate_hooks_test_stub": R["producer"]["gate_hooks"].get("test_stub")}
+
+
+def _verify_retrain(R, run, origins):
+    """[s284a U1b] G28 re-checked from the files: with retrain_arms effective off (or absent, a
+    result made before U1b) every partition voted with its own origin's model. With
+    fresh_vs_stale every challenger partition did, and the incumbent partition of origin o voted
+    with exactly the model of the challenger partition of the previous origin (the warm-up's,
+    read from its hash-checked record, for the first origin)."""
+    rt = R.get("retrain_arms") or {"effective": "off"}
+    if rt.get("effective") != (((run.get("arms") or {}).get("retrain_arms") or {}).get("effective", "off")):
+        raise ArmsResultError("retrain_arms effective differs from the run record's")
+    by = {(p["arm"], p["origin"]): p for p in R["partitions"]}
+    if rt.get("effective") in (None, "off"):
+        for p in R["partitions"]:
+            if p.get("model_origin", p["origin"]) != p["origin"]:
+                raise ArmsResultError(f"{p['arm']} origin {p['origin']}: voted with origin "
+                                      f"{p.get('model_origin')}'s model with retrain_arms off")
+        return
+    lag = rt.get("lag_origins")
+    if rt.get("effective") != "fresh_vs_stale" or type(lag) is not int or lag != 1:   # [s296a F4] int 1 only
+        raise ArmsResultError(f"retrain_arms {rt!r}: unknown mode")
+    ws = rt.get("warmup_summary") or {}
+    if not ws.get("path") or not Path(ws["path"]).is_file() or sha256_file(ws["path"]) != ws.get("sha256"):
+        raise ArmsResultError("the warm-up origin's record is missing or changed")
+    W = json.loads(Path(ws["path"]).read_bytes())
+    if W.get("origin") != WARMUP or not W.get("train_only"):
+        raise ArmsResultError("the warm-up record is not a train-only warm-up origin")
+    wm = next(iter(W["step5"].values()))
+    prev_model = (wm["checkpoint_sha256"], wm["frozen_sha256"]["best_model.meta.json"])
+    for o in origins:
+        c, n = by[("challenger", o)], by[("incumbent", o)]
+        if c.get("model_origin") != o:
+            raise ArmsResultError(f"challenger origin {o}: voted with origin {c.get('model_origin')}'s model")
+        want = WARMUP if o == origins[0] else origins[origins.index(o) - 1]
+        got = (n["model"]["checkpoint_sha256"], n["model"]["sidecar_sha256"])
+        if n.get("model_origin") != want or got != prev_model or not (n.get("older_model") or {}).get("ok"):
+            raise ArmsResultError(f"incumbent origin {o}: not the fresh model of origin {want!r} (G28)")
+        prev_model = (c["model"]["checkpoint_sha256"], c["model"]["sidecar_sha256"])
 
 
 def swap_step2_config(s2o, decl):
@@ -1947,9 +2112,13 @@ def make_read_only(d: Path):
     d.chmod(stat.S_IRUSR | stat.S_IXUSR | stat.S_IRGRP | stat.S_IXGRP | stat.S_IROTH | stat.S_IXOTH)
 
 
-def run_origin(R: Runner, a, decl, i, idx, draws, prev_rec, arm=None):
+def run_origin(R: Runner, a, decl, i, idx, draws, prev_rec, arm=None, train_only=False):
+    """One origin of one arm. train_only ([s284a U1b], the warm-up origin i == WARMUP): stops after
+    the model is frozen and chosen; nothing is voted or graded."""
     fr = decl["frame"]
-    bt = fr["block_table"][i]
+    bt = fr["warmup"] if i == WARMUP else fr["block_table"][i]
+    if (i == WARMUP) != bool(train_only):
+        raise StepFailed(f"origin {i}: train_only {train_only} (only the warm-up origin is train-only)")
     b_i, b_next = bt["start_index"], bt["end_index"]
     T, _ = label_window(fr, b_i)
     P = origin_paths(R.out, i, arm)
@@ -1963,7 +2132,9 @@ def run_origin(R: Runner, a, decl, i, idx, draws, prev_rec, arm=None):
     if armed:
         rec.update(arm=arm, dir=str(P["o"]), arm_checks={})
         AC = rec["arm_checks"]
-        s2o = spec["step2_by_origin"][str(i)] if spec["step2_apply"] == "on" else None
+        # [s284a U1b] the warm-up trains under the first origin's setting (one setting per run)
+        s2k = str(fr["origins"][0]) if i == WARMUP else str(i)
+        s2o = spec["step2_by_origin"][s2k] if spec["step2_apply"] == "on" else None
         arm_pre = f"{arm}_"
     else:
         s2o, arm_pre = None, ""
@@ -2330,14 +2501,201 @@ def run_origin(R: Runner, a, decl, i, idx, draws, prev_rec, arm=None):
                                                  "training_metrics": rr["training_metrics"],
                                                  "ranking_objective": rr["ranking_objective"]}
     rec["rankers"] = {f"s{s}": v for s, v in rankers.items()}
+    if train_only:                  # [s284a U1b] warm-up: frozen and chosen, never voted or graded
+        rec["train_only"] = True
+        if armed:
+            AC["G03_fresh_study"] = {"per_family": AC["G03_fresh_study"],
+                                     "ok": all(v["ok"] for v in AC["G03_fresh_study"].values())}
+        rec["finished"] = now()
+        write_json(P["o"] / "origin_summary.json", rec)
+        return rec
+    hist = [str(trp), str(P["copy"] / "label_block_history.json")]
+    return vote_and_grade(R, a, decl, i, draws, rec, P, P, surv, hist, winners, frozen_all, rankers,
+                          s2o, spec, arm, AC if armed else None, cpu_env)
+
+
+def stale_source_origin(decl, i):
+    """[s284a U1b] The origin whose fresh model the older-model arm votes with at origin i: the
+    previous origin (lag 1), or the warm-up origin for the first one."""
+    o = decl["frame"]["origins"]
+    k = o.index(i)
+    return WARMUP if k == 0 else o[k - 1]
+
+
+def stale_source_check(out: Path, decl, i, src):
+    """[s284a U1b] G28 (BUILD_BRIEF_ITEM7_LANE1 :86, PLAN_s193c §6 item 6): the older model the
+    incumbent votes with at origin i is exactly the fresh arm's frozen model of the previous origin
+    (lag 1; the warm-up for the first origin), read from that origin's own record, and every file
+    it names still hashes to what was recorded there. src = {"origin", "summary_sha256"} as the
+    run recorded them when that origin finished. Returns (check record, the source record or
+    None); any problem fails the check closed."""
+    problems = []
+    want = stale_source_origin(decl, i)
+    o = src.get("origin") if isinstance(src, dict) else None
+    if o != want:
+        problems.append(f"source origin {o!r} is not the previous origin {want!r} (lag 1)")
+    S, sp = None, None
+    if o == WARMUP or o in decl["frame"]["origins"]:
+        PM = origin_paths(out, o, "challenger")
+        sp = PM["o"] / "origin_summary.json"
+        if not sp.is_file():
+            problems.append(f"the older model's record {sp} is missing")
+        elif sha256_file(sp) != src.get("summary_sha256"):
+            problems.append(f"the older model's record {sp} does not hash to the sha256 recorded when its "
+                            f"origin finished")
+        else:
+            S = json.loads(sp.read_bytes())
+    else:
+        problems.append(f"source origin {o!r} is not an origin of this run")
+    if S is not None:
+        fr = decl["frame"]
+        sb = fr["warmup"] if o == WARMUP else fr["block_table"][o]
+        bi = fr["block_table"][i]["start_index"]
+        T_now, _ = label_window(fr, bi)
+        if S.get("origin") != o or S.get("arm") != "challenger":
+            problems.append(f"record is of origin {S.get('origin')!r} arm {S.get('arm')!r}, not {o!r} challenger")
+        if (o == WARMUP) != bool(S.get("train_only")):
+            problems.append("warm-up record and train_only disagree")
+        if S.get("label_block") != [label_window(fr, sb["start_index"])[0], sb["start_index"]] or \
+                not S["label_block"][1] < bi or not S["train"][1] < T_now:
+            problems.append(f"model trained on {S.get('train')}/{S.get('label_block')} is not one block older "
+                            f"than origin {i} (train [0, {T_now}), b_i {bi})")
+        scored = PM["step3"] / "survivors_with_scores.json"
+        if not scored.is_file() or sha256_file(scored) != (S.get("labels") or {}).get("survivors_with_scores_sha256"):
+            problems.append(f"the older model's scored file {scored} is missing or changed")
+        npz = PM["copy"] / "bidirectional_survivors_binary.npz"
+        if not npz.is_file() or sha256_file(npz) != decl["inputs"]["npz"]["generation_digest"]:
+            problems.append("the older origin's run-copy NPZ is not the generation digest")
+        if not S.get("step5"):
+            problems.append("the older model's record names no winner")
+        for sk, w in (S.get("step5") or {}).items():
+            wd = Path(w.get("frozen_dir", ""))
+            if wd != PM["winner"] / sk:
+                problems.append(f"winner {sk} frozen_dir {wd} is not the older origin's own")
+            wj = wd / "WINNER.json"
+            if not wj.is_file() or sha256_file(wj) != w.get("winner_json_sha256"):
+                problems.append(f"winner {sk} WINNER.json missing or changed")
+            for n, h in (w.get("frozen_sha256") or {}).items():
+                if not (wd / n).is_file() or sha256_file(wd / n) != h:
+                    problems.append(f"winner {sk} {n} missing or changed")
+        for sk, fams in (S.get("frozen_families") or {}).items():
+            for fam, f in fams.items():
+                for n, h in f["sha256"].items():
+                    if not (Path(f["dir"]) / n).is_file() or sha256_file(Path(f["dir"]) / n) != h:
+                        problems.append(f"frozen {fam} {sk} {n} missing or changed")
+    rec = {"source_origin": o, "expected_source_origin": want, "lag_origins": 1,
+           "summary": {"path": str(sp) if sp else None, "sha256": src.get("summary_sha256") if isinstance(src, dict) else None},
+           "model": {sk: {"family": w.get("model_type"), "checkpoint_sha256": w.get("checkpoint_sha256"),
+                          "sidecar_sha256": (w.get("frozen_sha256") or {}).get("best_model.meta.json"),
+                          "winner_json_sha256": w.get("winner_json_sha256")}
+                     for sk, w in ((S or {}).get("step5") or {}).items()},
+           "model_train": (S or {}).get("train"), "model_labels": (S or {}).get("label_block"),
+           "problems": problems, "ok": not problems}
+    return rec, S
+
+
+def run_stale_origin(R: Runner, a, decl, i, draws, src, arm="incumbent"):
+    """[s284a U1b] The older-model arm at origin i (case R, owner q8 2026-12-01: fresh versus one
+    interval old). Nothing is trained here: the arm votes, sealed at b_i with history [0, b_i), with
+    the fresh arm's frozen model AND scored file of the previous origin (as the live loop would
+    between retrains: it runs only Step 6), then grades block i exactly like the fresh arm. The
+    training-side checks it reports (G03, G05, G07 and G29 for Steps 3 and 5) are those of the
+    origin that trained the model, read from its hash-checked record (G28)."""
+    fr = decl["frame"]
+    bt = fr["block_table"][i]
+    b_i = bt["start_index"]
+    T, _ = label_window(fr, b_i)
+    AS = decl["arms"]
+    spec = AS["arms"][arm]
+    P = origin_paths(R.out, i, arm)
+    P["o"].mkdir(parents=True, exist_ok=a.resume)
+    P["scratch"].mkdir(exist_ok=True)
+    rec = {"label": LABEL, "origin": i, "block": bt, "train": None, "label_block": None,
+           "leak_checks": {}, "mutant": mutant(), "arm": arm, "dir": str(P["o"]), "arm_checks": {},
+           "older_model_arm": True}
+    AC = rec["arm_checks"]
+    s2o = spec["step2_by_origin"][str(i)] if spec["step2_apply"] == "on" else None
+    # history [0, b_i): this origin's shared train file (the fresh arm, which runs first, wrote
+    # it) and this arm's own copy of the label block [T, b_i)
+    trp = P["split"] / "train_history.json"
+    if not trp.is_file():
+        raise StepFailed(f"origin {i} arm {arm}: shared train file {trp} missing (the fresh arm runs first)")
+    n_tr = len(json.load(open(trp)))
+    labp = P["o"] / "history" / "label_block_history.json"
+    if not labp.exists():
+        labp.parent.mkdir(exist_ok=True)
+        write_json(labp, draws[T:b_i])
+    lab = json.load(open(labp))
+    rec["train_history"] = {"path": str(trp), "sha256": sha256_file(trp), "draws": T}
+    ok_l1 = len(lab) == b_i - T and lab == draws[T:b_i]
+    rec["leak_checks"]["L1_label_block"] = {"expected": [T, b_i], "len": len(lab), "ok": ok_l1,
+                                            "sha256": sha256_file(labp)}
+    if not ok_l1 and not mut("nocheck"):
+        raise LeakCheck(f"L1 origin {i} arm {arm}: history label block is not dataset draws [{T}, {b_i})")
+    AC["G04_cutoff"] = {"train_file_draws": n_tr, "T": T, "b_i": b_i, "ok": n_tr == T}
+    if not AC["G04_cutoff"]["ok"] and not mut("cutoff_unreconciled"):
+        raise LeakCheck(f"G04 origin {i} arm {arm}: train file holds {n_tr} draws, not [0, {T})")
+    if mut("stale_tamper_source"):          # self-test fault (G28): the older record changes
+        with open(origin_paths(R.out, src["origin"], "challenger")["o"] / "origin_summary.json", "a") as f_:
+            f_.write("\n")
+    g28, S = stale_source_check(R.out, decl, i, src)
+    AC["G28_stale_source"] = g28
+    if not g28["ok"] and not mut("stale_source_unchecked"):
+        raise ArmCheck(f"G28 origin {i} arm {arm}: the older model is refused: {g28['problems']}")
+    if S is None:
+        raise ArmCheck(f"G28 origin {i} arm {arm}: the older model's record could not be read")
+    o = S["origin"]
+    PM = origin_paths(R.out, o, "challenger")
+    SA = S["arm_checks"]
+    rec.update(train=S["train"], label_block=S["label_block"], model_origin=o, labels=S["labels"],
+               step5=S["step5"], frozen_families=S["frozen_families"], rankers={})
+    AC["G04_cutoff"]["model"] = {"model_train": S["train"], "model_labels": S["label_block"], "b_i": b_i,
+                                 "ok": S["label_block"][1] < b_i}
+    if not AC["G04_cutoff"]["model"]["ok"]:
+        AC["G04_cutoff"]["ok"] = False
+        raise LeakCheck(f"G04 origin {i} arm {arm}: the older model's labels reach {S['label_block'][1]} >= b_i")
+    own = {k: str(Path(P[k]).resolve()) for k in ("vote", "grade")}
+    clash = [k for k, v in own.items() for other in ARM_NAMES if other != arm
+             for kk in ARM_OWN_DIRS if v == str(Path(origin_paths(R.out, i, other)[kk]).resolve())]
+    AC["G02_isolation"] = {"own_dirs": own, "shared": {"split": str(P["split"])},
+                           "model_dirs": {"origin": o, "winner": str(PM["winner"]), "step3": str(PM["step3"])},
+                           "problems": clash, "ok": not clash}
+    note = f"no training at this origin; read from origin {o}'s record (G28)"
+    AC["G03_fresh_study"] = {"per_family": {}, "model_origin": o, "note": note,
+                             "ok": bool((SA.get("G03_fresh_study") or {}).get("ok"))}
+    AC["G05_step3"] = dict(SA.get("G05_step3") or {}, model_origin=o, note=note)
+    g7 = SA.get("G07_step2") or {}
+    AC["G07_step2"] = {"step3": g7.get("step3") or {"ok": False}, "step5": dict(g7.get("step5") or {}),
+                       "vote": {}, "model_origin": o}
+    g29 = SA.get("G29_device") or {}
+    AC["G29_device"] = {"declared": AS["device"], "step3": g29.get("step3") or {"ok": False},
+                        "step5": dict(g29.get("step5") or {}), "vote": {}, "model_origin": o}
+    winners = {int(k[1:]): w for k, w in S["step5"].items()}
+    frozen_all = {int(k[1:]): v for k, v in S["frozen_families"].items()}
+    surv = PM["step3"] / "survivors_with_scores.json"
+    return vote_and_grade(R, a, decl, i, draws, rec, P, PM, surv, [str(trp), str(labp)], winners, frozen_all,
+                          {}, s2o, spec, arm, AC, base_env(P["scratch"], ""))
+
+
+def vote_and_grade(R, a, decl, i, draws, rec, P, PM, surv, hist, winners, frozen_all, rankers, s2o, spec,
+                   arm, AC, cpu_env):
+    """Sections 5-7 of an origin: votes sealed at b_i, grades of block i, the per-draw hit file.
+    P = this arm's own folders (vote, grade). PM = the folders of the origin that trained the voted
+    model (P itself, except for the older-model arm, [s284a U1b]); surv = that origin's scored file;
+    hist = the history files [0, b_i)."""
+    fr = decl["frame"]
+    bt = fr["block_table"][i]
+    b_i, b_next = bt["start_index"], bt["end_index"]
+    armed = AC is not None
+    arm_pre = f"{arm}_" if armed else ""
 
     # ---- 5. votes (sealed at b_i) ----------------------------------------------------
     if mut("grade_before_freeze"):          # self-test: the vote would run with no frozen winner
         for s in winners:
-            (P["winner"] / f"s{s}").chmod(0o755)
-            (P["winner"] / f"s{s}" / "WINNER.json").unlink()
+            (PM["winner"] / f"s{s}").chmod(0o755)
+            (PM["winner"] / f"s{s}" / "WINNER.json").unlink()
     seal = b_next if mut("seal_after_origin") else b_i
-    hist = [str(trp), str(P["copy"] / "label_block_history.json")]
+    hist = list(hist)
     if mut("seal_after_origin"):
         extra = P["o"] / "block_i_history.json"
         json.dump(draws[b_i:b_next], open(extra, "w"))
@@ -2351,7 +2709,7 @@ def run_origin(R: Runner, a, decl, i, idx, draws, prev_rec, arm=None):
         if mut("swap_scored_file"):            # self-test fault (G06): the scored file changes after freeze
             with open(surv, "a") as f_:
                 f_.write("\n")
-        AC["G06_scope"] = frozen_scope_check(rec, P, surv, decl, winners, frozen_all, AC)
+        AC["G06_scope"] = frozen_scope_check(rec, PM, surv, decl, winners, frozen_all, AC)
         if not AC["G06_scope"]["ok"] and not mut("scope_rehash_skipped"):
             raise LeakCheck(f"G06 origin {i} arm {arm}: frozen scope changed before the vote: "
                             f"{AC['G06_scope']['problems']}")
@@ -2385,7 +2743,7 @@ def run_origin(R: Runner, a, decl, i, idx, draws, prev_rec, arm=None):
             common += ["--emit-value-ordering", decl["rank"]["vote_value_ordering"]]
         if role in ("learned", "family", "ranker"):
             if role == "learned":
-                wj = P["winner"] / f"s{s}" / "WINNER.json"
+                wj = PM["winner"] / f"s{s}" / "WINNER.json"
                 if not wj.is_file() and not mut("nocheck"):
                     raise LeakCheck(f"L4 origin {i}: winner s{s} not frozen before the vote")
             extra = ["--models-dir", mdir, "--expect-sidecar-sha256", ssha, "--expect-checkpoint-sha256", csha]
@@ -2394,7 +2752,7 @@ def run_origin(R: Runner, a, decl, i, idx, draws, prev_rec, arm=None):
                 extra.append("--allow-gpu")
         else:
             extra = ["--ranking", "field_sum", "--ranking-fields", ",".join(decl["unlearned"]["fields"]),
-                     "--ranking-npz", str(P["copy"] / "bidirectional_survivors_binary.npz"),
+                     "--ranking-npz", str(PM["copy"] / "bidirectional_survivors_binary.npz"),
                      "--tie-break", decl["unlearned"]["tie_break"]]
             gpu = False
         venv = base_env(P["scratch"], a.gpu_id if gpu else "")
@@ -2436,8 +2794,9 @@ def run_origin(R: Runner, a, decl, i, idx, draws, prev_rec, arm=None):
         g29 = AC["G29_device"]
         g29["ok"] = (g29["step3"]["ok"] and all(v["ok"] for v in g29["step5"].values())
                      and all(v["ok"] for v in g29["vote"].values()))
-        AC["G03_fresh_study"] = {"per_family": AC["G03_fresh_study"],
-                                 "ok": all(v["ok"] for v in AC["G03_fresh_study"].values())}
+        if not rec.get("older_model_arm"):   # [s284a U1b] the older-model arm set its own (G28)
+            AC["G03_fresh_study"] = {"per_family": AC["G03_fresh_study"],
+                                     "ok": all(v["ok"] for v in AC["G03_fresh_study"].values())}
 
     # ---- 6. grades (DEVELOPMENT, block i only) ---------------------------------------
     P["grade"].mkdir(exist_ok=True)
@@ -2450,7 +2809,7 @@ def run_origin(R: Runner, a, decl, i, idx, draws, prev_rec, arm=None):
     if [gb_start, gb_end] != [b_i, b_next] and not mut("nocheck"):
         raise LeakCheck(f"L6 origin {i}: grade block {[gb_start, gb_end]} != block i {[b_i, b_next]}")
     for s in winners:
-        wj = P["winner"] / f"s{s}" / "WINNER.json"
+        wj = PM["winner"] / f"s{s}" / "WINNER.json"
         if not wj.is_file() or sha256_file(wj) != winners[s]["winner_json_sha256"]:
             raise LeakCheck(f"L4 origin {i}: WINNER.json s{s} missing or changed before grading")
     abst = P["grade"] / "abstention.json"
@@ -2708,6 +3067,12 @@ def write_plan(out: Path, decl):
         L.append(f"| {b['block']} | [{b['start_index']}, {b['end_index']}) | {b['first_date']}..{b['last_date']} | "
                  f"{b['rows']} | {b['sessions']} | {b['train'][1]} | [{b['labels'][0]}, {b['labels'][1]}) | "
                  f"{b['overlaps_previously_inspected'] or '-'} |")
+    w = fr.get("warmup")
+    if w:                            # [s284a U1b] only with --retrain-arms on
+        L += ["", f"Warm-up origin (trained, never voted or graded; the older model of the first block): "
+                  f"[{w['start_index']}, {w['end_index']}), train [0, {w['train'][1]}), labels "
+                  f"[{w['labels'][0]}, {w['labels'][1]}). Older-model arm (incumbent): votes at origin i with the "
+                  f"challenger's frozen model and scored file of the previous origin (lag 1)."]
     L += ["", "Per origin: split files -> run copy -> Step 3 -> Step 5 per seed x family (shim) -> check -> "
           "freeze every family -> choose (rule) -> votes sealed at b_i (pool sizes x arms; family arms at the "
           "choice pool size when voted) -> grader (development) per vote x session view."]
@@ -2728,6 +3093,11 @@ def main(argv=None) -> int:
         except ArmsResultError as e:
             print(f"[{LABEL}] ARMS RESULT REFUSED: {e}", file=sys.stderr, flush=True)
             return 7
+    try:
+        check_argv_settings(av)                  # [s296a F2] no abbreviation, no setting twice
+    except Refused as e:
+        print(f"[{LABEL}] REFUSED: {e}", file=sys.stderr, flush=True)
+        return 2
     a = parse_args(argv)
     try:
         out = Path(os.path.abspath(Path(a.out_dir).expanduser()))
@@ -2778,7 +3148,21 @@ def main(argv=None) -> int:
         arm_names = [None]                     # today's driver
     prev = {n: None for n in arm_names}
     pairs, decl_checks = [], []
+    # [s284a U1b] fresh_vs_stale: the fresh arm (challenger) runs first at each origin; the
+    # older-model arm (incumbent) then votes with the fresh model of the PREVIOUS origin
+    retrain = armed and decl["arms"]["retrain_arms"]["effective"] != "off"
+    if retrain:
+        arm_names = ["challenger", "incumbent"]
+    stale_src = None
     try:
+        if retrain:
+            check_declaration(decl, "before the warm-up origin")
+            decl_checks.append({"when": "before the warm-up origin", "at": now(), "ok": True})
+            w = run_origin(R, a, decl, WARMUP, idx, draws, None, arm="challenger", train_only=True)
+            stale_src = warm_src = {"origin": WARMUP,
+                                    "summary_sha256": sha256_file(Path(w["dir"]) / "origin_summary.json")}
+            decl["arms"]["retrain_arms"]["warmup_summary"] = {
+                "path": str(Path(w["dir"]) / "origin_summary.json"), "sha256": stale_src["summary_sha256"]}
         for i in decl["frame"]["origins"]:
             for p, s in pins:
                 if sha256_file(p) != s:
@@ -2788,12 +3172,25 @@ def main(argv=None) -> int:
                 if armed:
                     check_declaration(decl, f"before origin {i} arm {n}")
                     decl_checks.append({"when": f"before origin {i} arm {n}", "at": now(), "ok": True})
-                r = run_origin(R, a, decl, i, idx, draws, prev[n], arm=n)
+                if retrain and n == "incumbent":
+                    src = stale_src
+                    if mut("stale_uses_fresh"):          # self-test fault (G28): this origin's model
+                        src = {"origin": i, "summary_sha256": sha256_file(
+                            Path(by_arm["challenger"]["dir"]) / "origin_summary.json")}
+                    if mut("stale_lag_two") and i != decl["frame"]["origins"][0]:   # fault (G28): an
+                        src = warm_src                  # older model, but not the previous origin's
+                    r = run_stale_origin(R, a, decl, i, draws, src, arm=n)
+                else:
+                    r = run_origin(R, a, decl, i, idx, draws, prev[n], arm=n)
                 recs.append(r)
                 prev[n] = by_arm[n] = r
                 if armed and mut("edit_declaration") and i == decl["frame"]["origins"][0] and n == ARM_NAMES[0]:
                     with open(decl["arms"]["declaration"]["path"], "a") as f_:   # self-test fault (G09)
                         f_.write(" ")
+                if retrain and n == "challenger":
+                    nxt = {"origin": i, "summary_sha256": sha256_file(Path(r["dir"]) / "origin_summary.json")}
+            if retrain:
+                stale_src = nxt
             if armed:
                 pc = check_origin_pair(decl, i, by_arm)
                 pairs.append(pc)

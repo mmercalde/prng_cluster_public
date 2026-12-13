@@ -111,7 +111,8 @@ def test_s105a_3q1_calibration_at_the_committed_settings(pass_test, expect_pass)
     try:
         over = {k: committed[k] for k in CAL_KEYS}
         over.update(pass_test=pass_test,
-                    calibration_real_arm_pools=_real_arm_pools(sb.root, len(bl)))
+                    calibration_real_arm_pools=harness.write_cal_pools_record(    # [s301a B5] with its record
+                        _real_arm_pools(sb.root, len(bl)), sb.cfg_raw["reservation"]["dataset_sha256"]))
         sb.write_cfg(**over)
         cfg = G.load_gate_config(sb.cfg_path)
         for k in CAL_KEYS:
