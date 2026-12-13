@@ -67,15 +67,6 @@
 
 set -e  # Exit on error
 
-# [s57f W-1a] the opt-out cannot leave a set WATCHER handed down (TFM_RIG_SET_ID): refused first,
-# before any ssh, scp or rm (the item 4c removal below included); same message and rc as
-# scripts_coordinator.py.
-_S57F_SET_ID="${TFM_RIG_SET_ID:-}"     # set -u safe: unset = no id
-if [[ "${TFM_RIG_PROFILE:-}" == "config" && -n "${_S57F_SET_ID//[[:space:]]/}" ]]; then
-    echo "ERROR: TFM_RIG_PROFILE=config (or --rig-profile config) with TFM_RIG_SET_ID handed down by WATCHER; the --config addresses are not WATCHER's set. Refused." >&2
-    exit 2
-fi
-
 # [item 4c fix 1, B1] on (not --dry-run): this run replaces the Step 3 result, so the last
 # run's binding record goes first, before anything that can stop the run (the preload below,
 # the interpreter check, the argument checks). A run that stops before its aggregate is
@@ -86,9 +77,19 @@ _I4C_APPLY="off"
 _I4C_DRY=false
 _I4C_ARGS=("$@")
 _I4C_N=0
+_R3_TRAIN="train_history.json"         # [one-dataset guard] the two histories given, same defaults
+_R3_HOLDOUT="holdout_history.json"     # as "Default values" below
 while [[ $_I4C_N -lt ${#_I4C_ARGS[@]} ]]; do
     case "${_I4C_ARGS[$_I4C_N]}" in
-        --survivors|--train-history|--holdout-history|--config|--chunk-size|--forward-survivors|--reverse-survivors)
+        --train-history)
+            _R3_TRAIN="${_I4C_ARGS[$((_I4C_N + 1))]:-}"
+            _I4C_N=$((_I4C_N + 2))
+            ;;
+        --holdout-history)
+            _R3_HOLDOUT="${_I4C_ARGS[$((_I4C_N + 1))]:-}"
+            _I4C_N=$((_I4C_N + 2))
+            ;;
+        --survivors|--config|--chunk-size|--forward-survivors|--reverse-survivors)
             _I4C_N=$((_I4C_N + 2))
             ;;
         --step2-apply)
@@ -104,11 +105,132 @@ while [[ $_I4C_N -lt ${#_I4C_ARGS[@]} ]]; do
             ;;
     esac
 done
+# [s295a; attack s293a A2; Beta X-ONE-DATASET R1 Q2, Q3 (B-2)] one Step 3 at a time in a run folder.
+# The lock is taken here, before anything is removed, copied, generated or sent, and held by this shell
+# and every process it starts until they end. A second start in the same folder is refused at once
+# (exit 1); it does not wait, and it leaves the running start's files alone. The lock file is
+# .step3_run.lock.json in the run folder: empty, git-ignored (*.json), never a results folder.
+_S3_LOCK="$PWD/.step3_run.lock.json"
+if ! { exec 9>>"$_S3_LOCK"; } 2>/dev/null || ! flock -n 9; then
+    echo "ERROR: Step 3 refused: another Step 3 is running in this run folder, or its lock file cannot be opened; nothing was removed, generated or sent. What to do: wait for the other Step 3 in this folder to end, or stop it, then start Step 3 again; if none runs, check that $_S3_LOCK can be written. Details: lock $_S3_LOCK"
+    exit 1
+fi
+# [s295a; attack s293a A3, A4; Beta R1 finding 3; s89a] a Step 3 that ends with a non-zero exit code,
+# whatever stopped it (a guard refusal, the use-time re-check, the preload, the coordinator, the pick of
+# this run's results folder, the merge, Phase 6), leaves no survivors_with_scores.json, so a later
+# --start-step 4 cannot take an earlier or unproven one as this run's. A dry run writes nothing and keeps
+# it. The exit code is not changed. Set after the lock: a refused second start leaves the other's file.
+_S3_KEEP_RESULT="$_I4C_DRY"
+_s3_on_exit() {
+    local rc=$?
+    if [[ $rc -ne 0 && "$_S3_KEEP_RESULT" != "true" ]]; then rm -f survivors_with_scores.json || true; fi
+}
+_s3_on_signal() {     # killed: the same, then die by the same signal (the exit status is unchanged)
+    trap - EXIT "$1"
+    if [[ "$_S3_KEEP_RESULT" != "true" ]]; then rm -f survivors_with_scores.json || true; fi
+    kill -s "$1" "$$"
+}
+trap _s3_on_exit EXIT
+trap '_s3_on_signal TERM' TERM
+trap '_s3_on_signal INT' INT
+trap '_s3_on_signal HUP' HUP
+# [s57f W-1a] the opt-out cannot leave a set WATCHER handed down (TFM_RIG_SET_ID): refused before any
+# ssh, scp or rm (the item 4c removal below included); same message and rc as scripts_coordinator.py.
+# [s300a; attack s299a B1] checked after the lock and the EXIT trap, so this refusal (exit 2) also
+# leaves no earlier survivors_with_scores.json (a dry run keeps it), like every other non-zero stop.
+_S57F_SET_ID="${TFM_RIG_SET_ID:-}"     # set -u safe: unset = no id
+if [[ "${TFM_RIG_PROFILE:-}" == "config" && -n "${_S57F_SET_ID//[[:space:]]/}" ]]; then
+    echo "ERROR: TFM_RIG_PROFILE=config (or --rig-profile config) with TFM_RIG_SET_ID handed down by WATCHER; the --config addresses are not WATCHER's set. Refused." >&2
+    exit 2
+fi
 if [[ "$_I4C_APPLY" == "on" && "$_I4C_DRY" != "true" ]]; then
     rm -f survivors_with_scores.step2_binding.json
     rm -f survivors_with_scores.step2_binding.json.pending     # [item 4c fix 2, F2] an unpublished one
 fi
-unset _I4C_APPLY _I4C_DRY _I4C_ARGS _I4C_N
+
+# [one-dataset guard; s203a, s209a, s245a, s249a, s255a; docs/drafts/one_dataset_b2_20261210/]
+# Default mode (--step2-apply off): every job reads its histories at /dev/shm/prng/step3/<file
+# name> (generate_step3_scoring_jobs.py:240-241), and the preload below fills those copies from
+# the default-named files of this folder, whatever was given on the command line. So the files
+# given must hold the same bytes under the same file names; otherwise the workers would score with
+# other draws than the merge (which reads the given train file), or look for a file no node has,
+# and nothing would say so. Refused here, before the preload: no ssh, no scp, no job. A given
+# history that is missing is refused too. On is not checked: its jobs are bound to the given files
+# by sha256 (item 4c).
+# Any later mismatch with the two hashes taken here fails the step, exit 3 (owner rulings 2026-12-02
+# 10:57, Q3, and 2026-12-11 07:10: normal runs too). Every ERROR line of the guard holds one
+# "What to do:" sentence, before the hashes: WATCHER's alert keeps 600 characters of a line.
+_r3_sha() { local h=""; if [[ -f "$1" && -r "$1" ]]; then h=$(sha256sum < "$1" | cut -c1-64) || true; fi; echo "${h:-missing}"; }
+_r3_or_step1() {   # Step 1 can make these files again only if they are this folder's own two
+    local f
+    for f in "$@"; do
+        [[ "$(dirname -- "$f")" -ef . && "$(basename -- "$f")" =~ ^(train|holdout)_history.json$ ]] || return 0
+    done
+    echo " (or start again from Step 1, which writes both history files)"
+}
+_r3_guard() {   # given path, its sha256, the default name the preload copies
+    local want what todo
+    want=$(_r3_sha "$3")
+    if [[ "$2" != "$want" || "$2" == "missing" || "$(basename -- "$1")" != "$3" ]]; then
+        if [[ -z "$1" ]]; then
+            what="is an empty name"
+            todo="give the option a file name or leave it out, then start Step 3 again"
+        elif [[ "$2" == "missing" ]]; then
+            what="is missing, is not a file or cannot be read"
+            todo="put that file back$(_r3_or_step1 "$1"), then start Step 3 again"
+        elif [[ "$(basename -- "$1")" != "$3" ]]; then
+            what="has another file name than $3, the file of the run folder that its jobs would read"
+            todo="if the given file is the right one, copy it over $3 in the run folder and leave the option out, then start Step 3 again"
+        elif [[ "$want" == "missing" ]]; then
+            what="would not be read by its jobs: they read $3 of the run folder, which is missing or cannot be read"
+            todo="copy the given file to $3 in the run folder, then start Step 3 again"
+        else
+            what="is not the $3 of the run folder, which its jobs would read"
+            todo="decide which of the two is right, copy the given file over $3 in the run folder or leave the option out, then start Step 3 again"
+        fi
+        echo "ERROR: [one-dataset guard] the history given to Step 3, $1, $what; no job generated or sent. What to do: $todo. Details: given file sha256 $2; $PWD/$3 sha256 $want"
+        exit 3
+    fi
+}
+_r3_compare() {   # the train and the holdout file, and their sha256 now, against the hashes taken above:
+    R3_CHANGED=""          # "" = both are still the same
+    R3_CHANGED_SHA=""      # the hashes, for the details
+    local name path was now
+    while read -r name was now path; do
+        [[ "$was" != "$now" ]] || continue
+        R3_CHANGED="${R3_CHANGED:+$R3_CHANGED and }$name $([[ "$now" == "missing" ]] && echo "was removed or made unreadable" || echo "was changed")"
+        R3_CHANGED_SHA="${R3_CHANGED_SHA:+$R3_CHANGED_SHA; }$path sha256 $was, now $now"
+    done <<< "train_history.json $R3_TRAIN_SHA $3 $1
+holdout_history.json $R3_HOLDOUT_SHA $4 $2"
+}
+# [s287a; Beta X-ONE-DATASET R1 Q9, open point 2 (B5); s295a, attack s293a A1, A2] this run's results
+# folder: the one folder that did not exist before this run's jobs were sent. Exactly one, never "the
+# newest by date", never a folder that was there before: a folder of an earlier start is never pulled
+# into, read again, recorded or merged. A folder that was there before and whose manifest was written
+# while the jobs ran stops the run (exit 1). [s297a; owner 2026-12-11 20:29] scripts_coordinator.py now
+# gives each start its own folder (run id with a random part) and refuses, rc 2, before any job, when that
+# folder already exists; so only something other than this run's coordinator can now write such a
+# manifest. This check stays as the second line. One line per folder: its name, then its manifest's inode
+# and change time.
+_step3_run_dirs() {
+    local d
+    for d in full_scoring_results/full_scoring_results_*; do
+        [[ -d "$d" ]] || continue
+        echo "$d $(stat -c '%i %z' "$d/scripts_run_manifest.json" 2>/dev/null || echo -)"
+    done
+}
+# [s287a; Beta R1 finding 3] a refused start leaves no earlier survivors_with_scores.json: [s295a] the
+# EXIT trap at the top does it for every non-zero exit (it replaced the call at each refusal).
+R3_RESTORE_TODO="make sure no other run is writing to the run folder and that both history files in it are the right ones, then start Step 3 again"
+R3_TRAIN_SHA=""                        # stays empty on an on run
+R3_HOLDOUT_SHA=""
+if [[ "$_I4C_APPLY" != "on" ]]; then
+    R3_TRAIN_SHA=$(_r3_sha "$_R3_TRAIN")
+    R3_HOLDOUT_SHA=$(_r3_sha "$_R3_HOLDOUT")
+    _r3_guard "$_R3_TRAIN" "$R3_TRAIN_SHA" train_history.json
+    _r3_guard "$_R3_HOLDOUT" "$R3_HOLDOUT_SHA" holdout_history.json
+fi
+unset _I4C_APPLY _I4C_DRY _I4C_ARGS _I4C_N _R3_TRAIN _R3_HOLDOUT
 
 # ============================================================================
 # Ramdisk Preload (Step 3 - Unified v2.0)
@@ -145,6 +267,18 @@ preload_ramdisk \
     optimal_scorer_config.json \
     train_history.json \
     holdout_history.json
+
+# [one-dataset guard] off: the preload copied the default-named files as they are NOW. They must
+# still be the files checked above. A change after this line is caught before dispatch: the use-time
+# re-check compares the copies with the default-named files as they are then, and [s245a F1] below
+# compares those with the hashes checked above.
+if [[ -n "$R3_TRAIN_SHA" ]]; then
+    _r3_compare "$PWD/train_history.json" "$PWD/holdout_history.json" "$(_r3_sha train_history.json)" "$(_r3_sha holdout_history.json)"
+    if [[ -n "$R3_CHANGED" ]]; then
+        echo "ERROR: [one-dataset guard] $R3_CHANGED while this run was starting; no job generated or sent. What to do: $R3_RESTORE_TODO. Details: $R3_CHANGED_SHA"
+        exit 3
+    fi
+fi
 
 # ============================================================================
 # Python Interpreter Binding (MANDATORY)
@@ -679,9 +813,26 @@ if [[ "$STEP2_APPLY" != "on" ]]; then
             optimal_scorer_config.json \
             train_history.json \
             holdout_history.json; then
-        echo "ERROR: Step 3 ramdisk copies failed the use-time re-check; no jobs dispatched."
+        echo "ERROR: Step 3 ramdisk copies failed the use-time re-check; no jobs dispatched. What to do: see the re-check lines in this run's output for the file or machine, make sure no other run is writing to the run folder or to $RAMDISK_DIR, then start Step 3 again."
         exit 3
     fi
+fi
+# [s245a F1] off: the re-check above compared every node's copies with the default-named files as
+# they were at that moment (_RC_WANT). Another start in this folder may have replaced both since the
+# top of this script, so those hashes must also be the ones checked there. (Empty R3_TRAIN_SHA: on.)
+_r3_mark() { stat -c '%n %i %s %z' "$RAMDISK_DIR/train_history.json" "$RAMDISK_DIR/holdout_history.json" 2>/dev/null || echo "no copies"; }
+if [[ -n "${R3_TRAIN_SHA:-}" ]]; then
+    declare -gA _RC_WANT                 # keeps its content; empty behind a preload stub
+    _r3_compare "$PWD/train_history.json" "$PWD/holdout_history.json" \
+        "${_RC_WANT[train_history.json]:-$(_r3_sha train_history.json)}" \
+        "${_RC_WANT[holdout_history.json]:-$(_r3_sha holdout_history.json)}"
+    if [[ -n "$R3_CHANGED" ]]; then
+        echo "ERROR: [one-dataset guard] $R3_CHANGED after this run checked it, before any job was sent; no job sent. What to do: $R3_RESTORE_TODO. Details: $R3_CHANGED_SHA"
+        exit 3
+    fi
+    # [s255a] localhost's two copies as they are now (inode, size, change time): a copy that is replaced
+    # while the jobs run and put back before they end has the right hash again, but not the same mark.
+    if declare -F verify_ramdisk_files >/dev/null; then R3_MARK=$(_r3_mark); fi
 fi
 
 # ============================================================================
@@ -690,6 +841,9 @@ fi
 echo ""
 echo "Phase 3: Executing distributed jobs..."
 echo "------------------------------------------------------------"
+
+# [s287a] the results folders as they are before the jobs are sent (Phase 4 takes the one made now)
+STEP3_DIRS_BEFORE=$(_step3_run_dirs)
 
 # UPDATED: Use scripts_coordinator.py instead of coordinator.py
 if [[ "$STEP2_APPLY" == "on" ]]; then
@@ -716,11 +870,35 @@ echo ""
 echo "Phase 4: Pulling results from remote nodes..."
 echo "------------------------------------------------------------"
 
-# Find the latest run directory (scripts_coordinator creates run-scoped dirs)
-LATEST_RUN=$(ls -td full_scoring_results/full_scoring_results_* 2>/dev/null | head -1)
+# [s287a; Beta X-ONE-DATASET R1 Q9; s295a, attack s293a A1, A2] this run's directory (scripts_coordinator
+# creates run-scoped dirs): the one made since STEP3_DIRS_BEFORE. Not the newest by date (was ls -td), and
+# never one that was there before. The EXIT trap removes any survivors_with_scores.json on these stops.
+declare -A _S3_BEFORE=()
+while IFS= read -r _S3_L; do [[ -z "$_S3_L" ]] || _S3_BEFORE[${_S3_L%% *}]="$_S3_L"; done <<< "${STEP3_DIRS_BEFORE:-}"
+LATEST_RUN=""
+_S3_MINE=""            # made since the snapshot
+_S3_WRITTEN=""         # there before, its manifest written since (not counted as this run's: refused)
+while IFS= read -r _S3_L; do
+    [[ -n "$_S3_L" ]] || continue
+    if [[ -z "${_S3_BEFORE[${_S3_L%% *}]+x}" ]]; then
+        _S3_MINE="${_S3_MINE:+$_S3_MINE }${_S3_L%% *}"
+    elif [[ "$_S3_L" != "${_S3_BEFORE[${_S3_L%% *}]}" && "$_S3_L" != *" -" ]]; then
+        _S3_WRITTEN="${_S3_WRITTEN:+$_S3_WRITTEN }${_S3_L%% *}"
+    fi
+done <<< "$(_step3_run_dirs)"
+if [[ "$_S3_MINE" == *" "* || ( -n "$_S3_MINE" && -n "$_S3_WRITTEN" ) ]]; then
+    echo "ERROR: Step 3 FAILED, nothing merged: more than one results folder was made or written while this run's jobs ran, so which one is this run's is not proven. What to do: make sure no other Step 3 runs in this folder, then start Step 3 again. Details: made $_S3_MINE; written ${_S3_WRITTEN:-none}"
+    exit 1
+fi
+if [[ -n "$_S3_WRITTEN" ]]; then     # [s300a; attack s299a B2] the names go in the Details, after "What to do"
+    echo "ERROR: Step 3 FAILED, nothing merged: no new results folder was made; the results folder named in the Details was there before this run's jobs were sent and its manifest was written while they ran (this run's coordinator makes a new folder and refuses one that exists, so another process wrote it), so it may now hold files of two starts and is never taken as this run's. What to do: find what else wrote into full_scoring_results/ in this run folder and stop it, then start Step 3 again. Details: $_S3_WRITTEN"
+    exit 1
+fi
+LATEST_RUN="$_S3_MINE"
+unset _S3_BEFORE _S3_L _S3_MINE _S3_WRITTEN
 
 if [[ -z "$LATEST_RUN" ]]; then
-    echo "ERROR: No run directory found in full_scoring_results/"
+    echo "ERROR: No run directory found in full_scoring_results/ that this run made; a folder that was there before is never used. What to do: read what scripts_coordinator.py printed in this run's output, then start Step 3 again."
     exit 1
 fi
 
@@ -757,6 +935,175 @@ fi
 
 echo "✓ Results pulled"
 
+# [one-dataset guard; CLAUDE.md section 1 rule 9; s245a F1, F2; s249a B2-B4, B6, B7; s255a] off: the
+# jobs are done. Check that what this run used is still what it checked, record it, and fail the step
+# if that is not proven (owner ruling 2026-12-11 07:10):
+#   - the ramdisk copies, re-read against R3_TRAIN_SHA and R3_HOLDOUT_SHA. Localhost always; a remote
+#     node only when it was sent jobs: the run manifest counts them per node (unreadable, or not this
+#     run's job count: every node that took the chunks is read). One value per node in the record:
+#       matched      right bytes
+#       mismatch     other bytes were seen there
+#       copies_gone  copies missing or incomplete; no other bytes seen (a rig that restarted)
+#       ready_gone   both copies right, only the ready mark gone (a reload that stopped part way?) [s287a]
+#       no_answer    silent after 3 tries; nothing was seen
+#       rewritten    localhost only: right bytes, but written to since dispatch (R3_MARK)
+#       no_jobs      not read, it scored nothing
+#   - the given train file, which the merge reads next, and the given holdout file.
+# The record (history_inputs): "matched" is true only when everything was read again and matched, false
+# with the reason in "mismatch", and null when no other bytes were seen but something is not proven
+# ("not_confirmed" says what). No record possible fails the step too. [s287a] Written here, it is never
+# true: the merge (Phase 5) reads the train file once more and writes its own outcome, true only then;
+# the step passes only after that write.
+# On records both histories in its own binding record (item 4c).
+R3_REREAD_TRIES=3
+R3_REREAD_WAIT_S=5
+_r3_names() {          # "a b c" as "a, b, c"; more than 6 names: the first 6 "and N more"
+    local -a n=($1)
+    local out
+    out=$(printf '%s, ' "${n[@]:0:6}")
+    out="${out%, }"
+    if [[ ${#n[@]} -gt 6 ]]; then out="$out and $((${#n[@]} - 6)) more"; fi
+    echo "$out"
+}
+_r3_failed() {         # what happened, what to do, details: one ERROR line per reason
+    R3_ERRORS="${R3_ERRORS}ERROR: [one-dataset guard] Step 3 FAILED, nothing merged: $1. What to do: $2. Details: ${3//$'\n'/; }"$'\n'
+}
+if [[ "$STEP2_APPLY" != "on" ]]; then
+    R3_MANIFEST="$LATEST_RUN/scripts_run_manifest.json"
+    R3_ERRORS=""
+    R3_COPIES=""            # "node=value ..." for the record
+    R3_MISMATCH=""          # for the record: other bytes were seen
+    R3_NOT_CONFIRMED=""     # for the record: not proven, no other bytes seen
+    if declare -F verify_ramdisk_files >/dev/null; then      # a preload stub makes no copies
+        # "known" and the nodes that were sent jobs, or nothing
+        R3_SENT_JOBS=$("$PYTHON_LOCAL" - sent-jobs "$R3_MANIFEST" "$NUM_JOBS" << 'SENT_JOBS_EOF'
+import json, sys
+try:
+    with open(sys.argv[2]) as f:
+        jobs = {h: int(n["jobs"]) for h, n in json.load(f)["nodes"].items()}
+    if sum(jobs.values()) == int(sys.argv[3]):
+        print("known", *[h for h, n in jobs.items() if n])
+except (OSError, ValueError, KeyError, TypeError, AttributeError):
+    pass
+SENT_JOBS_EOF
+        ) || R3_SENT_JOBS=""
+        declare -A R3_NODES=() R3_SAID=()                    # per value: the nodes, and what was seen there
+        for NODE in $_RAMDISK_VERIFIED_NODES; do
+            if [[ "$NODE" != "localhost" ]]; then            # localhost also runs every retried job
+                if [[ " $STEP2_DOWN_NODES " == *" $NODE "* ]] ||
+                   [[ "$R3_SENT_JOBS" == known* && " $R3_SENT_JOBS " != *" $NODE "* ]]; then
+                    R3_COPIES="$R3_COPIES $NODE=no_jobs"
+                    continue
+                fi
+            fi
+            for (( R3_TRY = 1; ; R3_TRY++ )); do
+                R3_BAD=$(_ramdisk_recheck_node "$NODE" "$RAMDISK_DIR" train_history.json holdout_history.json)
+                [[ "$R3_BAD" == "UNAVAILABLE:"* && "$R3_TRY" -lt "$R3_REREAD_TRIES" ]] || break
+                echo "  [one-dataset guard] $NODE did not answer (try $R3_TRY of $R3_REREAD_TRIES); asking again in ${R3_REREAD_WAIT_S}s"
+                sleep "$R3_REREAD_WAIT_S"
+            done
+            R3_VALUE=matched
+            if [[ "$R3_BAD" == "UNAVAILABLE:"* ]]; then
+                R3_VALUE=no_answer
+            elif [[ "$R3_BAD" == *": sha256 "* ]]; then
+                R3_VALUE=mismatch
+            elif [[ "$R3_BAD" == "$RAMDISK_DIR/.ready: missing" ]]; then
+                R3_VALUE=ready_gone            # [s287a; Beta R1 Q5] both copies right, only the ready mark gone
+            elif [[ -n "$R3_BAD" ]]; then
+                R3_VALUE=copies_gone
+            elif [[ "$NODE" == "localhost" && "$(_r3_mark)" != "$R3_MARK" ]]; then
+                R3_VALUE=rewritten
+                R3_BAD="right sha256, but written to since the jobs were sent"
+            fi
+            R3_COPIES="$R3_COPIES $NODE=$R3_VALUE"
+            R3_NODES[$R3_VALUE]="${R3_NODES[$R3_VALUE]:-} $NODE"
+            R3_SAID[$R3_VALUE]="${R3_SAID[$R3_VALUE]:+${R3_SAID[$R3_VALUE]}; }$NODE: ${R3_BAD//$'\n'/; }"
+        done
+        if [[ -n "${R3_NODES[mismatch]:-}" ]]; then
+            R3_WHAT="the history copies on $(_r3_names "${R3_NODES[mismatch]}") are not the ones the jobs were sent to"
+            R3_MISMATCH="$R3_WHAT (${R3_SAID[mismatch]})"
+            _r3_failed "$R3_WHAT" "make sure no other run uses $RAMDISK_DIR on these machines, then start Step 3 again, which copies the files afresh" "${R3_SAID[mismatch]}"
+        fi
+        if [[ -n "${R3_NODES[copies_gone]:-}" ]]; then
+            R3_WHAT="the history copies on $(_r3_names "${R3_NODES[copies_gone]}") are gone or incomplete after the jobs, so what the jobs there read is not proven; no other draws were seen"
+            R3_NOT_CONFIRMED="$R3_WHAT (${R3_SAID[copies_gone]})"
+            _r3_failed "$R3_WHAT" "check whether these machines restarted or their ramdisk was cleared, then start Step 3 again, which copies the files afresh" "${R3_SAID[copies_gone]}"
+        fi
+        if [[ -n "${R3_NODES[ready_gone]:-}" ]]; then
+            R3_WHAT="the ready mark of the history copies on $(_r3_names "${R3_NODES[ready_gone]}") is gone after the jobs; both copies there still hold the right bytes, but a reload that stopped part way is not ruled out, so what the jobs there read is not proven"
+            R3_NOT_CONFIRMED="${R3_NOT_CONFIRMED:+$R3_NOT_CONFIRMED; }$R3_WHAT (${R3_SAID[ready_gone]})"
+            _r3_failed "$R3_WHAT" "see whether these machines restarted or their ramdisk was cleared or reloaded, then start Step 3 again to copy them afresh; a start by hand needs verified copies on localhost, not just another rig answering" "${R3_SAID[ready_gone]}"
+        fi
+        if [[ -n "${R3_NODES[no_answer]:-}" ]]; then
+            R3_WHAT="no answer after the jobs from $(_r3_names "${R3_NODES[no_answer]}") ($R3_REREAD_TRIES tries), so what the jobs there read is not proven; no mismatch was seen"
+            R3_NOT_CONFIRMED="${R3_NOT_CONFIRMED:+$R3_NOT_CONFIRMED; }$R3_WHAT (${R3_SAID[no_answer]})"
+            _r3_failed "$R3_WHAT" "check these rigs, then start Step 3 again; WATCHER's preflight blocks Step 3 while a rig is silent unless the preflight is missing or stops on an error, and a start by hand leaves a silent rig out but goes ahead only while localhost holds verified copies; another rig answering is not enough" "${R3_SAID[no_answer]}"
+        fi
+        if [[ -n "${R3_NODES[rewritten]:-}" ]]; then
+            R3_WHAT="the history copies on localhost were written to while the jobs ran; they hold the right draws again, but what the jobs read is not proven"
+            R3_NOT_CONFIRMED="${R3_NOT_CONFIRMED:+$R3_NOT_CONFIRMED; }$R3_WHAT"
+            _r3_failed "$R3_WHAT" "make sure no other run uses $RAMDISK_DIR on this machine, then start Step 3 again" "${R3_SAID[rewritten]}"
+        fi
+    fi
+    R3_MERGE_SHA=$(_r3_sha "$TRAIN_HISTORY")
+    _r3_compare "$TRAIN_HISTORY" "$HOLDOUT_HISTORY" "$R3_MERGE_SHA" "$(_r3_sha "$HOLDOUT_HISTORY")"
+    if [[ -n "$R3_CHANGED" ]]; then
+        R3_WHAT="$R3_CHANGED while the jobs ran ($R3_CHANGED_SHA)"
+        if [[ "$R3_CHANGED" == *"was changed"* ]]; then      # a file that is only gone shows no other draws
+            R3_MISMATCH="${R3_MISMATCH:+$R3_MISMATCH; }$R3_WHAT"
+        else
+            R3_NOT_CONFIRMED="${R3_NOT_CONFIRMED:+$R3_NOT_CONFIRMED; }$R3_WHAT"
+        fi
+    fi
+    # [s277a] where the advice finds the hashes of the right files: WATCHER's alert can cut the details
+    R3_PUT_BACK="history_inputs.train.sha256 and history_inputs.holdout.sha256 in $R3_MANIFEST"
+    if [[ ! -f "$R3_MANIFEST" ]]; then
+        R3_PUT_BACK="the earlier sha256 given for each under Details in this run's output"   # [s316a; Beta R2 Q4] affected files only
+        _r3_failed "the history sha256s were not recorded: there is no run manifest" \
+            "compare the manifest path scripts_coordinator.py printed in this run's output with $LATEST_RUN and read that output for why it is missing, then start Step 3 again" "$R3_MANIFEST"
+    elif ! "$PYTHON_LOCAL" - "$R3_MANIFEST" "$TRAIN_HISTORY" "$R3_TRAIN_SHA" "$HOLDOUT_HISTORY" \
+            "$R3_HOLDOUT_SHA" "$R3_MERGE_SHA" "$R3_MISMATCH" "$R3_NOT_CONFIRMED" "$R3_COPIES" << 'HISTORY_RECORD_EOF'
+import json, os, sys
+path, train, train_sha, holdout, holdout_sha, merge_sha, mismatch, not_confirmed, copies = sys.argv[1:10]
+with open(path) as f:
+    manifest = json.load(f)
+manifest["history_inputs"] = {"train": {"path": train, "sha256": train_sha},
+                              "holdout": {"path": holdout, "sha256": holdout_sha},
+                              "train_at_merge_sha256": merge_sha,
+                              "copies_after_jobs": dict(c.rsplit("=", 1) for c in copies.split()),
+                              "matched": False if mismatch else None}
+if mismatch:
+    manifest["history_inputs"]["mismatch"] = mismatch
+# [s287a; Beta R1 Q10] never true here: the merge reads the train file after this, and only the merge,
+# after its own read matched, writes matched: true (Phase 5). Until then: not proven, and why.
+if not_confirmed or not mismatch:
+    manifest["history_inputs"]["not_confirmed"] = not_confirmed or "the merge has not read the train history yet"
+tmp = path + ".tmp"
+try:
+    with open(tmp, "w") as f:
+        json.dump(manifest, f, indent=2)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, path)
+finally:
+    if os.path.isfile(tmp):              # a failed write leaves no half file behind
+        os.unlink(tmp)
+HISTORY_RECORD_EOF
+    then
+        R3_PUT_BACK="the earlier sha256 given for each under Details in this run's output"   # [s316a; Beta R2 Q4] affected files only
+        _r3_failed "the history sha256s were not recorded: writing them to the run manifest failed" \
+            "read the Python error in this run's output and remove its cause, for example a full disk, then start Step 3 again" "$R3_MANIFEST"
+    fi
+    if [[ -n "$R3_CHANGED" ]]; then
+        _r3_failed "$R3_CHANGED while the jobs ran, so this run's history files are not the ones its jobs were sent" \
+            "make sure no other run writes to these files, put back the ones with $R3_PUT_BACK$(_r3_or_step1 "$TRAIN_HISTORY" "$HOLDOUT_HISTORY"), then start Step 3 again" "$R3_CHANGED_SHA"
+    fi
+    if [[ -n "$R3_ERRORS" ]]; then        # [s295a] the EXIT trap removes survivors_with_scores.json [s89a]
+        printf '%s' "$R3_ERRORS"
+        exit 3
+    fi
+fi
+
 # ============================================================================
 # Phase 5: Aggregate Results
 # ============================================================================
@@ -766,6 +1113,7 @@ echo "------------------------------------------------------------"
 
 # Aggregation script (Python inline for portability)
 LATEST_RUN="$LATEST_RUN" TRAIN_HISTORY="$TRAIN_HISTORY" STEP2_APPLY="$STEP2_APPLY" \
+    R3_BOUND_TRAIN_SHA="${R3_TRAIN_SHA:-}" \
     SURVIVORS_FILE="$SURVIVORS_FILE" "$PYTHON_LOCAL" << 'AGGREGATE_EOF'
 import json
 import sys
@@ -840,6 +1188,59 @@ if os.environ.get("STEP2_APPLY") == "on":
         sys.exit(1)
     print(f"  [item 4b] {_step2_summary['jobs']} results bound to their chunks and pin "
           f"{_step2_summary['pin_digest']}")
+# [s245a F2] off: the global features come from these checked bytes (empty on an on run)
+if os.environ.get("R3_BOUND_TRAIN_SHA"):
+    import hashlib
+
+    def _r3_record(merge_sha, matched, key=None, text=None):
+        """[s287a; Beta R1 Q10] the merge's own read, into history_inputs of this run's manifest. Returns the
+        error text, or None when written."""
+        path = results_dir / "scripts_run_manifest.json"
+        tmp = path.with_name(path.name + ".tmp")
+        try:
+            with open(path) as f:
+                man = json.load(f)
+            rec = man["history_inputs"]
+            rec["train_at_merge_sha256"] = merge_sha
+            rec["matched"] = matched
+            rec.pop("not_confirmed", None)
+            if key:
+                rec[key] = text
+            with open(tmp, "w") as f:
+                json.dump(man, f, indent=2)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(tmp, path)
+            return None
+        except (OSError, ValueError, KeyError, TypeError) as e:
+            return f"{path}: {type(e).__name__}: {e}"
+        finally:
+            if tmp.is_file():                # a failed write leaves no half file behind
+                tmp.unlink()
+
+    try:
+        with open(os.environ["TRAIN_HISTORY"], "rb") as f:
+            _step2_train_bytes = f.read()
+    except OSError as e:
+        _r3_record(None, None, "not_confirmed", f"the merge could not read {os.environ['TRAIN_HISTORY']}: {e}")
+        print(f"ERROR: [one-dataset guard] Step 3 FAILED, nothing merged: the train history cannot be read for the "
+              f"merge. What to do: put that file back, then start Step 3 again. Details: {e}")
+        sys.exit(3)
+    _r3_got = hashlib.sha256(_step2_train_bytes).hexdigest()
+    if _r3_got != os.environ["R3_BOUND_TRAIN_SHA"]:
+        _r3_record(_r3_got, False, "mismatch", f"{os.environ['TRAIN_HISTORY']} was changed just before the merge "
+                                               f"read it (sha256 {os.environ['R3_BOUND_TRAIN_SHA']}, now {_r3_got})")
+        print(f"ERROR: [one-dataset guard] Step 3 FAILED, nothing merged: the train history was changed just before "
+              f"the merge read it. What to do: make sure no other run writes to that file, put back the one with the "
+              f"first sha256 below, then start Step 3 again. Details: {os.environ['TRAIN_HISTORY']} sha256 "
+              f"{os.environ['R3_BOUND_TRAIN_SHA']}, now {_r3_got}")
+        sys.exit(3)
+    _r3_err = _r3_record(_r3_got, True)              # the step passes only after this record is written
+    if _r3_err:
+        print(f"ERROR: [one-dataset guard] Step 3 FAILED, nothing merged: the merge's history record was not "
+              f"written. What to do: read the Python error in this run's output and remove its cause, for example "
+              f"a full disk, then start Step 3 again. Details: {_r3_err}")
+        sys.exit(3)
 
 # ============================================================================
 # Compute Global Features (once for all survivors)

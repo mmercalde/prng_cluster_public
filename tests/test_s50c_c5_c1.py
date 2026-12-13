@@ -59,11 +59,29 @@ def _phase4_5_text(mutate=None) -> str:
     return text
 
 
+def _history_guard_text() -> str:
+    """[s255a] The one-dataset guard's functions and its two hashes, verbatim from the top of the
+    script: on an off run the cut piece checks the history files against them, and a run that cannot
+    prove which histories it used fails (owner ruling 2026-12-11 07:10)."""
+    text = STEP3.read_text()
+    start, end = text.index("\n_r3_sha() {"), text.index("\nR3_RESTORE_TODO=")
+    return text[start:end] + ('\nR3_TRAIN_SHA=$(_r3_sha "$TRAIN_HISTORY")'
+                              '\nR3_HOLDOUT_SHA=$(_r3_sha "$HOLDOUT_HISTORY")\n')
+
+
 def _c5_run(tmp: Path, mutate=None, name_newest_is_also_mtime_newest=False, npz_seed=None):
     res = tmp / "full_scoring_results"
+    # [s287a, Beta R1 Q9] Phase 4 now takes the folder made after the jobs were sent (STEP3_DIRS_BEFORE),
+    # not the newest by date: the folder the old pick chose is made in _new/ and moved in after the
+    # snapshot, as the coordinator makes it; the other one was there before.
+    this_run = NAME_NEWEST if name_newest_is_also_mtime_newest else MTIME_NEWEST
     for name, seed in ((NAME_NEWEST, 2), (MTIME_NEWEST, 1)):
         (res / name).mkdir(parents=True)
         (res / name / "chunk_0000.json").write_text(json.dumps([{"seed": seed, "score": 0.5}]))
+        # [s255a] the real coordinator always writes it; the guard adds its record and fails without it
+        (res / name / "scripts_run_manifest.json").write_text("{}")
+    for history in ("train_history.json", "holdout_history.json"):
+        (tmp / history).write_text("[]")
     old = time.time() - 3600
     stale = MTIME_NEWEST if name_newest_is_also_mtime_newest else NAME_NEWEST
     os.utime(res / stale, (old, old))
@@ -77,10 +95,14 @@ def _c5_run(tmp: Path, mutate=None, name_newest_is_also_mtime_newest=False, npz_
              seeds=np.array([picked_seed], dtype=np.uint32))
     env = {k: v for k, v in os.environ.items() if k not in ("LATEST_RUN", "STEP2_APPLY", "_RAMDISK_DOWN_NODES")}
     env.update(PYTHON_LOCAL=sys.executable, STEP2_APPLY="off", REMOTE_NODES="", STEP2_GOOD_NODES="",
-               REMOTE_USER="nobody", REMOTE_BASE="/nonexistent", TRAIN_HISTORY="no_such_history.json",
+               REMOTE_USER="nobody", REMOTE_BASE="/nonexistent", TRAIN_HISTORY="train_history.json", HOLDOUT_HISTORY="holdout_history.json",
                PYTHONPATH=str(REPO), PYTHONDONTWRITEBYTECODE="1", CUDA_VISIBLE_DEVICES="")
-    p = subprocess.run(["bash", "-c", "set -e\n" + _phase4_5_text(mutate)], cwd=tmp, env=env,
-                       capture_output=True, text=True, timeout=120)
+    (tmp / "_new").mkdir()
+    (res / this_run).rename(tmp / "_new" / this_run)
+    made = ("STEP3_DIRS_BEFORE=$(_step3_run_dirs)\n"
+            f"mv _new/{this_run} full_scoring_results/{this_run}\n")
+    p = subprocess.run(["bash", "-c", "set -e\n" + _history_guard_text() + made + _phase4_5_text(mutate)], cwd=tmp,
+                       env=env, capture_output=True, text=True, timeout=120)
     out = tmp / "survivors_with_scores.json"
     seeds = [s["seed"] for s in json.loads(out.read_text())] if out.exists() else None
     return p, seeds
@@ -109,8 +131,12 @@ def test_c5_agreeing_case_unchanged(tmp_path):
 def test_c5_mutant_second_pick_by_name_turns_red(tmp_path):
     """The pre-fix line: Phase 5 picks the name-newest directory, not Phase 4's. [s85b] the NPZ
     matches the directory the mutant picks (seed 2), so the s81b NPZ check passes and C5's own
-    assertion is what fires (not the s81b refusal, not rc)."""
-    with pytest.raises(AssertionError, match="^\\('phase 5 scanned'"):
+    assertion is what fires (not the s81b refusal, not rc). [s287a] Or the merge's own record refuses
+    first (exit 3): the folder the mutant picks holds no history_inputs of this run, so the merge
+    cannot write its outcome there (Beta R1 Q10). Any other failure is still not accepted."""
+    with pytest.raises(AssertionError,
+                       match="(?s)^\\('phase 5 scanned'|^\\('rc', 3, .*full_scoring_results_20991231_000000/"
+                             "scripts_run_manifest.json: KeyError: .history_inputs"):
         _c5_check(tmp_path, (C5_NEW_PICK, C5_OLD_PICK), npz_seed=2)
 
 

@@ -877,6 +877,7 @@ COORD_RUN_STUB = "\n".join([
     "    r['retry'] = True",
     "    log['runs'].append(r)",
     "Path('COORD_LOG.json').write_text(json.dumps(log, indent=1))",
+    "(rd / 'scripts_run_manifest.json').write_text(json.dumps({'run_id': 'stubrun'}))  # the real one always does",
     "Path('DISPATCHED').write_text(' '.join(sys.argv))",
     "print('[stub coordinator] ran', len(log['runs']), 'worker runs', flush=True)",
     ""])

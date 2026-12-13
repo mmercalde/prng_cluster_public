@@ -1100,15 +1100,14 @@ def derive_histories(cycle_dir, rows):
     """--loop-histories pinned (plan §3.8): the pinned version's rows through D, split with Step 1's
     own function, written in Step 1's shape (a list of draw values). Paths and digests only leave
     this function; no value is printed."""
-    import window_optimizer as WO
-    draws = [r["draw"] for r in rows]
-    split = WO.step1_holdout_split_point(len(draws))
-    out = {"mode": "pinned", "split_index": split, "rows": len(draws),
+    from utils.dataset_histories import encode_history, split_history     # one split, one format
+    split, train, holdout = split_history([r["draw"] for r in rows])
+    out = {"mode": "pinned", "split_index": split, "rows": len(rows),
            "cutoff_key": {"date": rows[split - 1]["date"], "session": rows[split - 1]["session"]}
            if split > 0 else None}
-    for name, part in (("train", draws[:split]), ("holdout", draws[split:])):
+    for name, part in (("train", train), ("holdout", holdout)):
         p = os.path.join(cycle_dir, f"{name}_history.json")
-        data = json.dumps(part, indent=2).encode("ascii")
+        data = encode_history(part)
         write_bytes_atomic(p, data)
         out[name] = {"path": p, "sha256": sha256_bytes(data), "rows": len(part)}
     return out

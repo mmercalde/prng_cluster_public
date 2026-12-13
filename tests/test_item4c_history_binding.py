@@ -238,6 +238,24 @@ def refused(p, d, keyword):
                 f"{[l[:240] for l in (p.stdout + p.stderr).splitlines() if 'refused' in l.lower()][-1:]}")
 
 
+def refused_stale(p, d, result):
+    """[lead 2026-12-13, owner 08:35; package_s321a] Step 3 now removes survivors_with_scores.json
+    on every non-zero exit (EXIT trap, run_step3_full_scoring.sh, s295a), so Step 5 on stops on the
+    missing result before it reaches the binding record. Either refusal passes: the "binding record"
+    one, or a refusal that names the missing result file, which must really be gone. Step 5 must
+    still exit non-zero and write nothing. The record-removal check stays in each gate."""
+    ok, det = refused(p, d, "binding record")
+    if ok:
+        return ok, det
+    low = (p.stdout + p.stderr).lower()
+    wrote = (d / "models").exists() or (d / "optuna.db").exists()
+    gone = not result.exists()
+    named = "no such file" in low and result.name.lower() in low
+    ok = p.returncode != 0 and "refused" in low and named and gone and not wrote
+    return ok, (f"rc {p.returncode}; 'binding record' ABSENT; result file removed by Step 3 {gone}; "
+                f"refused on the missing result {named}; wrote {'models/optuna' if wrote else 'nothing'}; "
+                f"{[l[:240] for l in (p.stdout + p.stderr).splitlines() if 'refused' in l.lower()][-1:]}")
+
 def wrefused(res, outf, kw="history refused"):
     t = res.get("text", "").lower()
     return res.get("rc") not in (0, None) and not outf.exists() and kw in t
@@ -710,7 +728,7 @@ def sc_shell(C, ov=None, tag="sh", which=("stale", "localfail", "unverified", "r
         gone = not (r / SIDECAR).exists()
         d = C.T / f"{tag}_norecord_s5"
         p5, _ = run_step5(r, d, r / "survivors_with_scores.json")
-        ok, det = refused(p5, d, "binding record")
+        ok, det = refused_stale(p5, d, r / "survivors_with_scores.json")
         out["G1.refused_step3_leaves_no_record"] = (
             bool(getattr(C, "good_result", None)) and p.returncode == 3 and gone and ok,
             f"earlier result present {bool(getattr(C, 'good_result', None))}; shell rc {p.returncode}; "
@@ -775,7 +793,7 @@ def sc_early(C, ov=None, tag="es", which=tuple(EARLY)):
         gone = not (r / SIDECAR).exists()
         d = C.T / f"{tag}_{kind}_s5"
         p5, _ = run_step5(r, d, r / "survivors_with_scores.json")
-        ok, det = refused(p5, d, "binding record")
+        ok, det = refused_stale(p5, d, r / "survivors_with_scores.json")
         out[EARLY[kind]] = (
             bool(good) and p.returncode != 0 and marker in txt and not (r / "DISPATCHED").exists()
             and gone and ok,
@@ -1538,7 +1556,7 @@ def sc_p6(C, ov=None, tag="p6", which=("p6fail", "marked", "atomic")):
         gone = not (r / SIDECAR).exists() and not pend.exists()
         d = C.T / f"{tag}_p6fail_s5"
         p5, _ = run_step5(r, d, r / "survivors_with_scores.json")
-        ok5, det5 = refused(p5, d, "binding record")
+        ok5, det5 = refused_stale(p5, d, r / "survivors_with_scores.json")
         p5_ok = p.returncode != 0 and "AGGREGATION COMPLETE" in p.stdout and "VALIDATION FAILED" in p.stdout
         out["G2.phase6_refusal_publishes_no_record"] = (
             bool(good) and p5_ok and gone and ok5,

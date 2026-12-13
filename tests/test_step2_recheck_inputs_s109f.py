@@ -472,7 +472,7 @@ def run_step2_segment(w, script_text):
 TRAIN_HISTORY=train_history.json
 HOLDOUT_HISTORY=holdout_history.json
 EXIT_INPUT_REFUSED=3
-""" + seg + "echo SEGMENT_DONE\n"
+""" + _fn_defs(script_text, STEP3_OUTSIDE_FNS) + seg + "echo SEGMENT_DONE\n"
     (tree / "seg2.sh").write_text(body)
     env = dict(os.environ)
     env.update(w.env)
@@ -539,6 +539,26 @@ def arm_s2_local():
         f"rc={p.returncode} coordinator_started={bool(c)}"
 
 
+def _fn_defs(text, names):
+    """[lead 2026-12-13, owner 08:35; package_s321a] the Step 3 block cut out below calls shell
+    helpers that the one-dataset package defines above it (_r3_sha, _step3_run_dirs). Their
+    definitions are copied, as written in the script, in front of the block. A name the script does
+    not define is skipped, so the script before the package is run exactly as before."""
+    lines, out = text.splitlines(), []
+    for n in names:
+        starts = [k for k, l in enumerate(lines) if l.startswith(n + "() {") or l.startswith(n + "(){")]
+        if not starts:
+            continue
+        i = starts[0]
+        if lines[i].rstrip().endswith("}"):
+            out.append(lines[i])
+            continue
+        j = next(k for k in range(i + 1, len(lines)) if lines[k] == "}")
+        out.extend(lines[i:j + 1])
+    return "\n".join(out) + ("\n" if out else "")
+
+STEP3_OUTSIDE_FNS = ("_r3_sha", "_step3_run_dirs")
+
 def run_step3_segment(w, script_text, apply="off"):
     tree = _tree(w, STEP3_FILES)
     (tree / "scoring_chunks").mkdir()
@@ -553,7 +573,7 @@ PYTHON_LOCAL=python3
 TRAIN_HISTORY=train_history.json
 HOLDOUT_HISTORY=holdout_history.json
 STEP2_HIST_SUB=step2_on_history/x_y
-""" + seg + "echo SEGMENT_DONE\n"
+""" + _fn_defs(script_text, STEP3_OUTSIDE_FNS) + seg + "echo SEGMENT_DONE\n"
     (tree / "seg3.sh").write_text(body)
     env = dict(os.environ)
     env.update(w.env)

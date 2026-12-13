@@ -209,6 +209,37 @@ class LocalTreeError(RuntimeError):
     [s57f B-1] the Steps 2-3 verified-node list does not hold localhost."""
 
 
+class RunDirExistsError(RuntimeError):
+    """[s297a; attack s293a A1; owner 2026-12-11 20:29] this start's results folder
+    already exists. Raised before any job is sent; nothing is written into the folder."""
+
+
+def new_run_id(output_dir: str) -> str:
+    """[s297a] one run id per start: the old name (output-dir stem, local date and time to
+    the second) plus 8 random hex characters, so two starts in one second, or in the
+    repeated hour when daylight saving ends, get two folders. The date and time stay first,
+    so the names still sort by start time within a second's resolution."""
+    import secrets
+    return (f"{Path(output_dir).stem}_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
+            f"_{secrets.token_hex(4)}")
+
+
+def claim_run_dir(path) -> Path:
+    """[s297a] create this start's results folder, exist_ok=False. A folder that is already
+    there is refused (RunDirExistsError) and nothing is written into it."""
+    p = Path(path)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        p.mkdir(exist_ok=False)
+    except FileExistsError:
+        raise RunDirExistsError(
+            f"the results folder {p} already exists, so it may hold another start's files. "
+            f"Refused before any job was sent; nothing was written into it. What to do next: "
+            f"make sure no other start is using that folder, then start again (a new start "
+            f"gets a new folder name).") from None
+    return p
+
+
 # [s57f B-1] set by run_step3_full_scoring.sh / run_scorer_meta_optimizer.sh on the
 # coordinator's command line: the nodes whose ramdisk copies verified in this run
 VERIFIED_NODES_ENV = 'TFM_STEP23_VERIFIED_NODES'
@@ -467,9 +498,8 @@ class ScriptsCoordinator:
         self.verbose = verbose
         self.dry_run = dry_run
         
-        # Dynamic run ID based on output directory (v1.4.0)
-        output_stem = Path(output_dir).stem
-        self.run_id = f"{output_stem}_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
+        # Dynamic run ID based on output directory (v1.4.0); [s297a] unique per start
+        self.run_id = new_run_id(output_dir)
         self.output_dir = f"{output_dir}/{self.run_id}"
         
         self.nodes: List[NodeConfig] = []
@@ -831,7 +861,15 @@ class ScriptsCoordinator:
         if self.dry_run:
             print(f"  Mode: DRY RUN (no execution)")
         print("=" * 60)
-        
+
+        # [s297a; attack s293a A1; owner 2026-12-11 20:29] this start's own results folder (the
+        # one the manifest goes into), created with exist_ok=False before anything is created
+        # on a node and before any job is sent. Already there: RunDirExistsError (main(): ERROR
+        # line, rc 2), nothing written into it. Under --preserve-paths the jobs keep their own
+        # paths and no run folder is made here (unchanged).
+        if not self.preserve_paths:
+            claim_run_dir(self._manifest_dir())
+
         # Create run-scoped output directories
         self._create_output_dirs()
         
@@ -1013,6 +1051,13 @@ class ScriptsCoordinator:
         
         return results
     
+    def _manifest_dir(self) -> Path:
+        """[s36a B16] the local node's tree (the launch tree under --local-tree launch);
+        nodes[0] is localhost in the committed config, so 'config' mode is unchanged.
+        [s297a] factored out: run() claims this folder, _write_manifest writes into it."""
+        _local = next((n for n in self.nodes if n.is_localhost), self.nodes[0])
+        return Path(_local.script_path) / self.output_dir
+
     def _write_manifest(self, results: Dict[str, Any]):
         """Write run manifest for auditability (Team Beta Recommendation 2)"""
         manifest = {
@@ -1044,8 +1089,7 @@ class ScriptsCoordinator:
         # Write to run-scoped directory
         # [s36a B16] the local node's tree (the launch tree under --local-tree launch);
         # nodes[0] is localhost in the committed config, so 'config' mode is unchanged.
-        _local = next((n for n in self.nodes if n.is_localhost), self.nodes[0])
-        manifest_path = Path(_local.script_path) / self.output_dir / "scripts_run_manifest.json"
+        manifest_path = self._manifest_dir() / "scripts_run_manifest.json"
         manifest_path.parent.mkdir(parents=True, exist_ok=True)
         
         with open(manifest_path, 'w') as f:
@@ -1433,7 +1477,7 @@ Examples:
     
     # [s36a O-6] resolve the set before anything reads the node list
     resolved_set = None
-    _errs: Tuple[type, ...] = (LocalTreeError,)
+    _errs: Tuple[type, ...] = (LocalTreeError, RunDirExistsError)
     # [s42a] DEFAULT FOLLOW (owner ruling 2026-12-02, OWNER_RULING_step23_default_follow_20261202.txt):
     # --rig-profile beats TFM_RIG_PROFILE beats 'default' (the map's default_profile,
     # what WATCHER and Step 1 resolve). The one opt-out is the exact value 'config'
@@ -1456,7 +1500,7 @@ Examples:
                   f"step23_endpoints.py, which cannot be imported: {type(e).__name__}: {e}. "
                   f"TFM_RIG_PROFILE=config uses the --config addresses on purpose.")
             return 2
-        _errs = (LocalTreeError, Step23EndpointError)
+        _errs = (LocalTreeError, RunDirExistsError, Step23EndpointError)
         _req = requested_profile(args.rig_profile)
         if _req is not None:
             try:

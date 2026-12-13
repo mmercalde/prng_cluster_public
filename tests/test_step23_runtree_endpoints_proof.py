@@ -541,7 +541,8 @@ def test_configured_tree_step3_as_today(runs):
         assert re.fullmatch(re.escape(CONFIGURED_PATH) + r"/scoring_chunks/chunk_\d{4}\.json",
                             w["seeds_file"]), w
         assert re.fullmatch(re.escape(CONFIGURED_PATH)
-                            + r"/full_scoring_results/full_scoring_results_\d{8}_\d{6}/chunk_\d{4}\.json",
+                            # [s297a] the run id now ends in 8 random hex characters (one folder per start)
+                            + r"/full_scoring_results/full_scoring_results_\d{8}_\d{6}_[0-9a-f]{8}/chunk_\d{4}\.json",
                             w["output_file"]), w
         argv = w["argv"]
         # today's worker CLI (MAP_E2E_THIN_PATH_20261122.md :93 block, run_step3 worker CLI)
