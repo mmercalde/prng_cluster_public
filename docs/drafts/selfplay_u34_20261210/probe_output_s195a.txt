@@ -1,0 +1,3 @@
+{"part": 1, "arm": "idle", "gap_s": 12.0, "budget_s": 8.0, "alive_after_gap": true, "session2_first_frame": ["register", "probe:gpu0"], "session2_other_frames": [], "recovery_spent_s": 1.001, "attempts": 1, "stop_cause": "explicit_shutdown", "exited": true}
+{"part": 1, "arm": "busy_4_subs", "gap_s": 12.0, "budget_s": 8.0, "alive_after_gap": true, "session2_first_frame": ["register", "probe:gpu0"], "session2_other_frames": [], "recovery_spent_s": 1.003, "attempts": 1, "stop_cause": "explicit_shutdown", "exited": true}
+{"part": 2, "first_refused_by_quarantine": ["ok", true], "right_worker_second": "reject_dup_worker"}

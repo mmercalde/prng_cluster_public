@@ -1,0 +1,68 @@
+# CPU-only loopback probe (s180d). REAL RangeMinerWorker, fake executor and fake GpuInfo.
+# The fake coordinator copies serve_trial's teardown (range_miner_coordinator.py:10706-10724):
+# shutdown frame, then SHUT_RDWR, then close. Then a SECOND listener opens on the same port,
+# standing in for trial 2's coordinator. Question: does the worker register with it?
+# Run: PYTHONPATH=<repo> python3 - < this file
+import json, logging, os, socket, tempfile, threading, time
+logging.disable(logging.CRITICAL)
+from miner.range_miner_worker import (RangeMinerWorker, VramCaps, GpuInfo, SubStripeOutcome,
+                                      MinerFramedSocket)
+from miner.range_miner_protocol import StripeAssignMessage, MinerShutdownMessage
+import inspect
+SUB_S = 0.6; CAP = 1000
+
+def mk(port, spool):
+    def ex(assign, start, count):
+        time.sleep(SUB_S)
+        return SubStripeOutcome(survivors=[], count=0, effective_threshold=0.5)
+    info = GpuInfo(**{k: {"gpu_name": "fake", "backend": "cuda", "vram_bytes": 1}.get(k, "fake")
+                      for k in inspect.signature(GpuInfo).parameters})
+    return RangeMinerWorker("127.0.0.1", port, 0, VramCaps(CAP, CAP, CAP, CAP), executor=ex,
+                            gpu_info=info, hostname="probe", miner_output_dir=spool,
+                            recovery_budget_s=8.0)
+
+def listen(port=0):
+    s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    s.bind(("127.0.0.1", port)); s.listen(8); s.settimeout(10.0); return s
+
+def arm(name, subs, teardown_after, second=True):
+    with tempfile.TemporaryDirectory() as tmp:
+        l1 = listen(); port = l1.getsockname()[1]
+        w = mk(port, tmp); w.connect(); w.register()
+        c, _ = l1.accept(); fs = MinerFramedSocket(c); fs.recv_msg()
+        t = threading.Thread(target=w.serve_forever, daemon=True); t.start()
+        stop = threading.Event()
+        def rd():
+            while not stop.is_set():
+                try: fs.recv_msg()
+                except Exception: return
+        r = threading.Thread(target=rd, daemon=True); r.start()
+        if subs:
+            fs.send_msg(StripeAssignMessage(worker_id=w.worker_id, stripe_id="runA__st0_s0",
+                seed_start=0, seed_count=subs * CAP, prng_type="java_lcg",
+                family_name="java_lcg", phase=1, payload={}))
+        time.sleep(teardown_after)
+        fs.send_msg(MinerShutdownMessage(worker_id=w.worker_id))
+        stop.set()
+        try: c.shutdown(socket.SHUT_RDWR)
+        except OSError: pass
+        fs.close(); l1.close(); t0 = time.time()
+        got = None
+        if second:
+            l2 = listen(port); l2.settimeout(8.0)
+            try:
+                c2, _ = l2.accept(); m = MinerFramedSocket(c2).recv_msg()
+                got = (m.message_type, m.worker_id, round(time.time() - t0, 2))
+                # an ordinary shutdown of the second session, so the arm ends
+                MinerFramedSocket(c2).send_msg(MinerShutdownMessage(worker_id=w.worker_id))
+            except socket.timeout: pass
+            l2.close()
+        t.join(20)
+        print(json.dumps({"arm": name, "second_listener_got": got, "exited": not t.is_alive(),
+            "exit_s_after_teardown": round(time.time() - t0, 2), "stop_cause": w._stop_cause,
+            "reconnect_attempts": w.reconnect_attempts_total,
+            "events": [e["event"] for e in w.session_events]}))
+arm("idle", 0, 0.5)
+arm("busy_sub1_of_4", 4, 0.3)
+arm("busy_last_sub_of_1", 1, 0.3)
+arm("busy_sub1_of_4_no_second_listener", 4, 0.3, second=False)

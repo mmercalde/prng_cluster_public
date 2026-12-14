@@ -1,0 +1,63 @@
+# CPU-only loopback probe (s195a). No GPU, no rig, no production file changed.
+# Part 1: the listener stays OPEN across two sessions (the note's design). A REAL RangeMinerWorker loses
+#   session 1 with no shutdown frame while (a) idle, (b) busy. Nobody accepts for GAP_S. Then session 2 accepts.
+#   Question: is the worker queued on the held listener, and how much recovery budget did the gap cost?
+# Part 2: the REAL coordinator _serve_register. A quarantined (ineligible) same-id worker registers first,
+#   then the right worker. Question: does a quarantine-style refusal leave the id free?
+# Run: PYTHONPATH=<repo> python3 <this file>
+import inspect, json, logging, os, socket, tempfile, threading, time
+logging.disable(logging.CRITICAL)
+from miner.range_miner_worker import (RangeMinerWorker, VramCaps, GpuInfo, SubStripeOutcome, MinerFramedSocket)
+from miner.range_miner_protocol import StripeAssignMessage, MinerShutdownMessage, RegisterMessage
+import miner.range_miner_coordinator as C
+GAP_S, SUB_S, CAP = 12.0, 0.6, 1000
+
+def mk(port, spool):
+    def ex(assign, start, count):
+        time.sleep(SUB_S); return SubStripeOutcome(survivors=[], count=0, effective_threshold=0.5)
+    info = GpuInfo(**{k: {"gpu_name": "fake", "backend": "cuda", "vram_bytes": 1}.get(k, "fake")
+                      for k in inspect.signature(GpuInfo).parameters})
+    return RangeMinerWorker("127.0.0.1", port, 0, VramCaps(CAP, CAP, CAP, CAP), executor=ex, gpu_info=info,
+                            hostname="probe", miner_output_dir=spool, recovery_budget_s=8.0)
+
+def arm(name, subs):
+    with tempfile.TemporaryDirectory() as tmp:
+        l = socket.socket(); l.bind(("127.0.0.1", 0)); l.listen(8); l.settimeout(20)
+        w = mk(l.getsockname()[1], tmp); w.connect(); w.register()
+        c, _ = l.accept(); fs = MinerFramedSocket(c); fs.recv_msg()
+        t = threading.Thread(target=w.serve_forever, daemon=True); t.start()
+        if subs:
+            fs.send_msg(StripeAssignMessage(worker_id=w.worker_id, stripe_id="runA__st0_s0", seed_start=0,
+                seed_count=subs * CAP, prng_type="java_lcg", family_name="java_lcg", phase=1, payload={}))
+        time.sleep(0.3)
+        try: c.shutdown(socket.SHUT_RDWR)
+        except OSError: pass
+        fs.close(); time.sleep(GAP_S)                 # the gap is LONGER than the 8 s recovery budget
+        alive = t.is_alive(); c2, _ = l.accept(); f2 = MinerFramedSocket(c2); m = f2.recv_msg()
+        c2.settimeout(1.0); extra = []
+        try:
+            while True: extra.append(f2.recv_msg().message_type)
+        except Exception: pass
+        c2.settimeout(None); f2.send_msg(MinerShutdownMessage(worker_id=w.worker_id)); t.join(10); l.close()
+        print(json.dumps({"part": 1, "arm": name, "gap_s": GAP_S, "budget_s": 8.0, "alive_after_gap": alive,
+            "session2_first_frame": [m.message_type, m.worker_id], "session2_other_frames": extra,
+            "recovery_spent_s": round(w._recovery_spent_s, 3), "attempts": w.reconnect_attempts_total,
+            "stop_cause": w._stop_cause, "exited": not t.is_alive()}))
+arm("idle", 0); arm("busy_4_subs", 4)
+
+with tempfile.TemporaryDirectory() as tmp:
+    os.makedirs(os.path.join(tmp, "st"))
+    co = C.RangeMinerCoordinator(C.CoordinatorConfig(staging_dir=os.path.join(tmp, "st")),
+                                 C.MinerLedger(os.path.join(tmp, "l.db")))
+    co._registration_generation = {}
+    real = C._execution_set_admission; seq = iter([(False, "probe: refused"), (True, None)])
+    C._execution_set_admission = lambda wid: next(seq)
+    s1, s2 = object(), object(); fsm = {s1: object(), s2: object()}; wbs, wcw, fbw, reg = {}, {}, {}, []
+    msg = RegisterMessage(worker_id="h:gpu0", hostname="h", gpu_id=0, gpu_name="x", backend="cuda", vram_bytes=1,
+        capabilities={"seed_caps": {"nvidia": 5_000_000, "amd": 2_000_000, "nvidia_hybrid": 2_500_000,
+                                     "amd_hybrid": 1_000_000}, "supported_variants": ["java_lcg"]})
+    r1 = co._serve_register(msg, s1, None, fsm, wbs, wcw, fbw, reg)
+    q1 = wcw["h:gpu0"].quarantined
+    r2 = co._serve_register(msg, s2, None, fsm, wbs, wcw, fbw, reg)
+    C._execution_set_admission = real
+    print(json.dumps({"part": 2, "first_refused_by_quarantine": [r1, q1], "right_worker_second": r2}))
