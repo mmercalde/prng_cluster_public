@@ -63,6 +63,8 @@ Issue #5151 documents the same eviction signature followed by "MES failed to res
 
 Issue #5915 reports a host CPU RSS leak of approximately 5.4 GB per hour during compute workloads, accompanied by repeated queue eviction messages. Both DKMS versions 30.20.1 and 30.30 are affected; the stock in-kernel amdgpu driver does not exhibit the leak. This indicates the saturation problem extends beyond GPU-side firmware into kernel driver bookkeeping itself.
 
+> 2026-12-14 (lead; owner 2026-12-14 12:27): external report (ROCm #5915, dkms 30.20.1 and 30.30), unmeasured here; our rigs run amdgpu-dkms 6.12.12.
+
 ---
 
 ## Hypothesis: Why pool=8/25k Completed
@@ -156,6 +158,8 @@ Workers on the same rig share a per-rig semaphore limiting concurrent active GPU
 #### C-1: Switch from amdgpu-dkms to in-kernel amdgpu
 
 ROCm Issue #5915 reports that the host CPU memory leak (~5.4 GB/hour) is specific to amdgpu-dkms. The stock in-kernel amdgpu driver does not exhibit the leak. Switching driver source could eliminate one accumulating pressure source, though the queue eviction pattern itself is also present in stock kernel. Lower-priority intervention given the primary problem is the eviction cascade rather than the leak.
+
+> 2026-12-14 (lead; owner 2026-12-14 12:27): external report (ROCm #5915, dkms 30.20.1 and 30.30), unmeasured here; our rigs run amdgpu-dkms 6.12.12.
 
 #### C-2: ROCm version upgrade
 

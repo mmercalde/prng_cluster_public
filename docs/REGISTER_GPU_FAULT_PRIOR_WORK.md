@@ -200,7 +200,7 @@ The labels below are **what the record says**, not this register's judgement. Se
 | 24 | 04-24 | S168 jitter alone | Trial-2 rrig6600c page fault at t+30 s | `SESSION_CHANGELOG_20260424_S167_S168_S169.md:107-108, 129` |
 | 25 | 04-25 S170 | 512 → 2048 skip buffers; LIVE-GPU-PROBE; removing rrig6600b (2 rigs); pool 8 + 50 ms cooldown | still crashes (each); cooldown run crashed at ~10 min | `docs/SESSION_CHANGELOG_20260425_S170.md:41, 52, 58-64, 98-102` |
 | 26 | 05-01 S172 | pool 8 at 50K / 100K, 26 GPUs | GCVM_L2 at ~23 / ~12 min | `docs/ROCm_Saturation_Report_S172.md:34-35` |
-| 27 | 07-08 | in-kernel amdgpu at 8 procs/GPU; amdgpu-dkms host RSS leak ~5.4 GB/hr | "can't handle"; leak open | `ea372c6` runbook :150-152 |
+| 27 | 07-08 | in-kernel amdgpu at 8 procs/GPU; amdgpu-dkms host RSS leak ~5.4 GB/hr | "can't handle"; leak open | `ea372c6` runbook :150-152; leak: 2026-12-14 (lead; owner 2026-12-14 12:27): external report (ROCm #5915, dkms 30.20.1 and 30.30), unmeasured here; our rigs run amdgpu-dkms 6.12.12. |
 | 28 | 08-19 (MEM only) | sustained multi-minute 8-GPU load on rrig6600 CT (PIECE-MATCHER) | rrig6600 + host .121 down; 5–16 s bursts fine | MEM `rig-ct100-four-cores-eight-gpus.md:35-41` |
 | 29 | 07 → 11 | in-CT dmesg; empty netconsole; RAS counters on RDNA2; boot-notify | cannot tell no-event from not-observed | `S172_PHASE_6_0_ROCM_PARITY_EVIDENCE.md:260-264`; `CLAUDE_CODE_REPORT_DEFECT_A_TRANSPORT_RECOVERY.md:270-274`; `FLEET_STATE_REQUIREMENTS_v1.md:244-246` |
 
@@ -2231,6 +2231,7 @@ Worktree `/home/michael/tfm_worktrees/gpu-fault-history` at HEAD `3579088` (2026
 - Belief: Proxmox VE 8.4 (kernel 6.8, inside ROCm 6.4.3 range) not 9.x (kernel 7.0 "unverified with our gfx1032-spoofed stack") (:12-15). "Driver = amdgpu-dkms 6.12.12 (matches the pinned rig version; fixes the 8-concurrent-procs-per-GPU crash)" (:16-18).
 - Action: `apt-get install -y amdgpu-dkms amdgpu-dkms-firmware` → `amdgpu/6.12.12 … 6.8.12-9-pve` (:103-107); `/etc/modprobe.d/amdgpu.conf`: `options amdgpu gfxoff=0 ppfeaturemask=0xffff7fff` ("gfxoff must be modprobe.d — kernel cmdline is silently ignored per TB incident report") (:121-128); `apt-mark hold amdgpu-dkms amdgpu-install` (:131-134). Ext4 not ZFS "protects 8 GB RAM" (:45).
 - Known open issues carried: "amdgpu-dkms has a host RSS leak (~5.4 GB/hr under load, ROCm #5915). In-kernel driver lacks the leak but can't handle 8 concurrent procs/GPU. Unresolved driver dilemma" (:150-152); "Cold-start 8-GPU power spike (ROCm #5238): keep warm-up/power-cap practice" (:153). Host owns driver/modprobe; container owns ROCm userspace + `HSA_OVERRIDE_GFX_VERSION=10.3.0 / HSA_ENABLE_SDMA=0` (:157-161).
+  - 2026-12-14 (lead; owner 2026-12-14 12:27): external report (ROCm #5915, dkms 30.20.1 and 30.30), unmeasured here; our rigs run amdgpu-dkms 6.12.12.
 - Result: "amdgpu-dkms 6.12.12 built + loaded on Proxmox VE 8.4 / kernel 6.8.12-9-pve; all 8 GPUs enumerated" (:6).
 - Kept/reverted: superseded by v1.1–v1.4 same week; runbook then removed from TFM repo ("belongs in proxmox-gpu-passthrough") (commit 2cf23cf). Current state of that external repo: not read.
 - Contradiction: IP scheme line says "host = rig IP + 1 … rrig6600 .120→.130 · rrig6600b .154→.164" (:19-20) — internally inconsistent and conflicts with CLAUDE.md (.121/.155/.163).
@@ -2406,6 +2407,7 @@ Worktree `/home/michael/tfm_worktrees/gpu-fault-history` at HEAD `3579088` (2026
 
 ### LIST 2 — recorded as not helping / worse
 1. In-kernel amdgpu driver "can't handle 8 concurrent procs/GPU"; amdgpu-dkms has ~5.4 GB/hr host RSS leak (ROCm #5915) (ea372c6 runbook :150-152).
+   - 2026-12-14 (lead; owner 2026-12-14 12:27): external report (ROCm #5915, dkms 30.20.1 and 30.30), unmeasured here; our rigs run amdgpu-dkms 6.12.12.
 2. Kernel-cmdline gfxoff "silently ignored per TB incident report" (ea372c6 runbook :121-122) — later superseded: v1.2 puts it on the cmdline and calls modprobe.d redundant (commit 99f962e step 21-22). Contradiction in the record.
 3. `nomodeset` (installer) breaks SMU telemetry (99f962e step 21).
 4. 8 one-process-per-GPU workers with fine-grained launches on a 4-core CT: 8 GPUs slower than 4 (MEM rig-ct100-four-cores-eight-gpus.md:13-18).

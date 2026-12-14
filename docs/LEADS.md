@@ -503,6 +503,7 @@ had a recorded phase-4 shard. The VBIOS-L03 card (rrig6600c `06:00.0`; gpuN mapp
   main-tree `logs/netconsole_all_rigs.log:855-890`. Decode and follow-ups:
   `docs/CLAUDE_CODE_REPORT_RIG_GPU_FAULT_DECODE_20261115.md`.
 - ⬜ Card hold-out run and card↔identity permutation run: designed in the decode report §4.
+- ✅ **2026-12-14 (lead; owner 2026-12-14 12:27), status unchanged: OPEN.** run07 (2026-12-13): three RANGE-MINER runs on one boot per rig, all cold by the launcher's per_run cache policy, all clean, no amdgpu, GCVM_L2, SQC or 0xFFFFFFFF line in netconsole from 11:17 to 18:48 (details in L-7's 2026-12-14 note). The fault conditions on record (warm phase-4 path, Run 4 load) were not exercised. One line not on that list: .155 `snd_hda_intel 0000:10:00.1: Unable to change power state from D3hot to D0, device inaccessible` at 11:49:46, before run 1; which card that function belongs to is not checked.
 
 ## L-7 — today's faults came only on the second run after a host boot (warm CuPy kernel cache)
 
@@ -652,6 +653,12 @@ boot time in the register.
   WS-7 per-worker path, new WS-2f). On a simulated landed tree: D6 84/84 ×3 (base 82/82; v6 unrepaired 71/82); cache
   suite 111/111 landed, 112/112 ×3 pre-landing, 22/22 mutants. Sent as new thread X-CACHE-POLICY-D6 R1. Lead still
   OPEN; no rig run.
+- ✅ **2026-12-14 (lead; owner 2026-12-14 12:27), status unchanged: OPEN. run07 (2026-12-13) adds three cold runs; the warm path was not exercised.**
+  - Engine RANGE-MINER via `gate12_launch.sh` (logs `~/run07_20261213/logs/gate12_20261213_{120627,123505,135044}.log`).
+  - Three runs on one boot per rig: 12:06, 12:35, 13:50. Netconsole uptime gives one boot each up to the 18:48 power-off (.121 and .155 from about 11:17, .163 from about 11:33).
+  - Every launch ran the launcher's per_run cache policy (`scripts/launch_fleet_manual.sh:167-180`, records `:513-527`). `~/run07_20261213/logs/miner_workers/cache_records_gate12-20261213_{120627-550325,123505-551815,135044-560768}.tsv` hold 24 rows each (3 rigs x 8 GPUs). Every row is a new `/tmp/cupy_cache_run_<tag>_gpuN`, and the worker's `CUPY_CACHE_DIR` equals it. So all three runs were cold.
+  - All three were clean. `logs/netconsole_all_rigs.log` from 11:17 to 18:48 has no amdgpu, GCVM_L2, SQC or 0xFFFFFFFF line on .121, .155 or .163; NCPROOF lines from all three hosts at 11:44, 12:04, 12:06, 12:33, 12:34 and 13:50 show the capture was live.
+  - Running tally on rrig6600 and rrig6600c, phase 4: cold clean 8/8 plus these three; warm fault 4/4. Each run07 run covered 2^28 = 268,435,456 seeds (`docs/drafts/run07_v1/RUN07_SERIES_RESULT_20261213.md:100-102`); Run 4 covered [2^31, 2^32) (`CLAUDE.md:253`), 8x that. Not evidence against L-7.
 
 ---
 
