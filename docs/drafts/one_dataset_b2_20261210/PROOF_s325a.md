@@ -267,6 +267,8 @@ comparison `lead_cmp13.py` `7be70b8463dd604063a0ecfd79c355981f0bab23113c31ef9e29
 | solo | 10:25-10:36 | rig_seam and d6_integration_repair in BASE5 alone, then in NEW5 alone | **green on both sides** |
 | p4clean | 10:36-10:44 | phase4 family, BASE5 vs NEW5, NEW5's package hidden from `git status` (assume-unchanged + `.git/info/exclude`; status lines 0; restored after, hashes OK) | phase4_coordinator green both; d1_engine, d1_workflow, d2, d5 same red both |
 
+**Correction (2026-12-14, lead; owner 2026-12-14 11:32, 11:41).** Row a2 above says **29/29 CMP gates**. The kept logs print **25** `[PASS] CMP.` lines and no FAIL in each copy (`onedata-land-20261212/logs/compare13_BASE.log`, `compare13_NEW.log`, counted 2026-12-14 11:32); 25 is what `compare_part` prints (`tests/test_ch14_diag_land_defaults.py:1054-1100`, unchanged since `c832b4f`). The owner's 10:14 word was given on the miscounted figure; the d1 proof of 2026-12-14 printed 25 as well.
+
 Logs: `onedata-land-20261212/logs/` (single, compare13), `onedata-land-20261212/logs13_sc/`
 (a1: `cmp_final.txt`), `onedata-alone-20261213/logs/` (a3, base6, solo_base5, solo_new5, p4clean,
 `cmp_a3.txt`, `cmp_p4clean.txt`, `after13.txt`).

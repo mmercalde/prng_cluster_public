@@ -48,6 +48,7 @@ import json
 import os
 import random
 import resource
+import secrets
 import shutil
 import subprocess
 import sys
@@ -230,38 +231,189 @@ def boundary_diff(a, b):
     return ch
 
 
-def boundary_negative_control(out: Path):
-    """Overwrite an EXISTING sibling file under data/ outside --out (same size, mtime restored, so only the
-    content differs) and require the boundary gate to turn red; restore bytes and mtime and require it green."""
-    cands = []
+NEGCTL_MIN_AGE_S = 120          # the planted file is backdated past this (older than any live log)
+NEGCTL_PREFIX = ".ch14_land_negctl_"   # reserved: only the control's own planted entries carry it
+NEGCTL_MKDIR_TRIES = 8                 # name clashes tolerated before the plant is a FAIL (a clash is never reused)
+NEGCTL_BODY = b"ch14 land_defaults boundary negative-control sibling; removed by the test\n"
+
+
+def _negctl_leftovers(out: Path):
+    """Reserved-prefix entries under data/ outside --out (any run's, any age; a live run's folder looks the same and
+    is listed too). Listed for the owner to delete; never opened, adopted, changed or removed (owner 2026-12-13
+    ~18:56, "Never delete others"). A reserved directory is not descended into. Never raises."""
+    o, found = str(out), []
     for root, dirs, files in os.walk(REPO / "data", followlinks=False):
-        o = str(out)
-        dirs[:] = sorted(d for d in dirs if str(Path(root) / d) != o and not str(Path(root) / d).startswith(o + "/"))
-        for n in sorted(files):
-            q = Path(root) / n
-            if not q.is_symlink() and q.is_file() and q.stat().st_size > 0 \
-                    and time.time() - q.stat().st_mtime > 120:      # never a live log
-                cands.append(q)
-        if cands:
-            break
-    if not cands:
-        gate("BOUNDARY.negative_control_has_a_sibling_file", False, "no existing file under data/ outside --out")
-        return
-    t = cands[0]
-    orig, st = t.read_bytes(), t.stat()
-    a = boundary_snapshot(out)
+        keep = []
+        for d in sorted(dirs):
+            q = Path(root) / d
+            if str(q) == o or str(q).startswith(o + "/"):
+                continue
+            (found if d.startswith(NEGCTL_PREFIX) else keep).append(q)
+        dirs[:] = [q.name for q in keep]
+        found += [Path(root) / n for n in sorted(files) if n.startswith(NEGCTL_PREFIX)]
+    return sorted(str(q.relative_to(REPO)) for q in found)
+
+
+def _negctl_remove_own(made):
+    """Remove this run's own entries, made = [(path, (st_dev, st_ino), is_dir)] from the top down, in reverse.
+    Each is reached through directory fds opened O_NOFOLLOW from data/ and removed only while it is still the
+    entry this run made (same device and inode): unlink for the file, rmdir for a directory; never rmtree, never
+    through a symlink. Anything else is left; the caller names it. Never raises OSError."""
+    fds, reach = [], []
     try:
-        t.write_bytes(bytes([orig[0] ^ 0x01]) + orig[1:])
-        os.utime(t, ns=(st.st_atime_ns, st.st_mtime_ns))
-        red = boundary_diff(a, boundary_snapshot(out))
+        fds.append(os.open(REPO / "data", os.O_RDONLY | os.O_DIRECTORY))
+        for p, ident, is_dir in made:
+            reach.append((fds[-1], p.name, ident, is_dir))
+            if is_dir:
+                fds.append(os.open(p.name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fds[-1]))
+                st = os.fstat(fds[-1])
+                if (st.st_dev, st.st_ino) != ident:
+                    break                                         # not ours any more: go no deeper
+    except OSError:
+        pass
+    for pfd, name, ident, is_dir in reversed(reach):
+        try:
+            st = os.stat(name, dir_fd=pfd, follow_symlinks=False)
+            if (st.st_dev, st.st_ino) == ident:
+                os.rmdir(name, dir_fd=pfd) if is_dir else os.unlink(name, dir_fd=pfd)
+        except OSError:
+            pass
+    for fd in fds:
+        os.close(fd)
+
+
+def _negctl_swapped(p: Path, ident):
+    """None while the path p, looked up by name as boundary_snapshot looks it up, is still the file this run planted
+    (same device and inode); otherwise the cause, named. Never raises."""
+    try:
+        st = os.lstat(p)
+    except OSError as e:
+        return f"{p.relative_to(REPO)} no longer resolves ({type(e).__name__}: {e})"
+    if (st.st_dev, st.st_ino) == ident:
+        return None
+    try:
+        kind = f"a symlink to {os.readlink(p)}" if os.path.islink(p) else f"another inode ({st.st_dev}, {st.st_ino})"
+    except OSError:
+        kind = "another entry"
+    return (f"{p.relative_to(REPO)} now resolves to {kind}, not the file this run planted {ident} (a symlink or mount "
+            f"was swapped into the control's folder); every write went through this run's own fd, none by path")
+
+
+def boundary_negative_control(out: Path):
+    """Plant this run's own file under data/ outside --out, overwrite it (same size, mtime restored, so only the
+    content differs) and require the boundary gate to turn red; restore bytes and mtime and require it green.
+    Owner 2026-12-13 19:45: "G1: fix it now. The negative control always plants its own backdated file and never
+    opens or changes an existing file under data/ (this changes my 12-12 20:04 "only when none exists" to
+    "always")." So the control never searches for, reads, opens, overwrites, restores or utimes any file it did not
+    create in this run. It always plants data/.ch14_land_negctl_<pid>_<token>/d/.sibling.bin (two levels below
+    data/, dot-named, outside --out, so a snapshot that does not recurse or skips dot-files cannot pass), backdated
+    past NEGCTL_MIN_AGE_S. The top directory is made by an exclusive mkdir relative to an fd of data/; a clash takes
+    a new token and the existing entry is never reused or touched. Both directories are opened O_NOFOLLOW relative
+    to the directory fd this run holds, the file is created O_CREAT|O_EXCL|O_NOFOLLOW relative to the fd of d/, and
+    every read, overwrite, restore and utime goes through that one file fd, never by path. Before the overwrite,
+    after the RED snapshot and at the re-check, the path the snapshot reads must still resolve to that inode; a
+    symlink or bind mount swapped into the folder is a FAIL naming the cause, and no write lands on another file.
+    The control removes what it created in a finally (_negctl_remove_own); the GREEN gate requires it gone.
+    "Never delete others" (owner 2026-12-13 ~18:56; 18:13: "a file whose run is still alive is never touched"):
+    reserved-prefix entries of any other run, alive or dead, any age, are never opened, adopted or removed; they
+    are named in the RED gate's detail ("left for the owner to delete") and change no gate's pass/fail. An OSError
+    anywhere is a FAIL with its cause, never an exception out of finish()."""
+    others = _negctl_leftovers(out)
+    note = f"; left for the owner to delete: {others[:10]} ({len(others)} in all)" if others else ""
+    made, fds, fd, red, green, restored, err = [], [], None, [], [], False, []
+    try:
+        try:
+            fds.append(os.open(REPO / "data", os.O_RDONLY | os.O_DIRECTORY))
+            for i in range(NEGCTL_MKDIR_TRIES):
+                name = f"{NEGCTL_PREFIX}{os.getpid()}_{secrets.token_hex(8)}"
+                try:
+                    os.mkdir(name, dir_fd=fds[0])                 # exclusive: never adopt an existing entry
+                    break
+                except FileExistsError:
+                    continue                                      # a clash: new token, the existing one untouched
+            else:
+                raise FileExistsError(f"{NEGCTL_MKDIR_TRIES} name clashes in a row under data/")
+            top = REPO / "data" / name
+            for p in (top, top / "d"):
+                if p.name == "d":
+                    os.mkdir("d", dir_fd=fds[-1])
+                fds.append(os.open(p.name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fds[-1]))
+                st = os.fstat(fds[-1])
+                made.append((p, (st.st_dev, st.st_ino), True))
+            planted = top / "d" / ".sibling.bin"
+            fd = os.open(".sibling.bin", os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644, dir_fd=fds[-1])
+            st = os.fstat(fd)
+            ident = (st.st_dev, st.st_ino)
+            made.append((planted, ident, False))                  # once the exclusive create succeeded
+            if os.pwrite(fd, NEGCTL_BODY, 0) != len(NEGCTL_BODY):
+                raise OSError(f"short write planting {planted.relative_to(REPO)}")
+            past = time.time() - 2 * NEGCTL_MIN_AGE_S
+            os.utime(fd, (past, past))
+            st = os.fstat(fd)
+            why = _negctl_swapped(planted, ident)
+            if why is None and not (st.st_size == len(NEGCTL_BODY) and time.time() - st.st_mtime > NEGCTL_MIN_AGE_S):
+                why = f"planted {planted.relative_to(REPO)} is not a non-empty file older than {NEGCTL_MIN_AGE_S}s"
+        except OSError as e:
+            gate("BOUNDARY.negative_control_has_a_sibling_file", False,
+                 f"planting the control's own file failed: {type(e).__name__}: {e}" + note)
+            return
+        if why is not None:
+            gate("BOUNDARY.negative_control_has_a_sibling_file", False, why + note)
+            return
+        origin = f"planted {planted.relative_to(REPO)} (always planted; no existing file is opened)"
+        orig = NEGCTL_BODY
+
+        def put(data):                            # through this run's own fd only; never by path
+            if os.pwrite(fd, data, 0) != len(data):
+                raise OSError("short write")
+            os.ftruncate(fd, len(data))
+        try:
+            if os.pread(fd, len(orig) + 1, 0) != orig:
+                err.append("read: the planted file's bytes are not the ones this run wrote")
+            a = boundary_snapshot(out)
+            why = _negctl_swapped(planted, ident)
+            if why is not None:
+                err.append(f"before the overwrite: {why}")
+        except OSError as e:
+            err.append(f"read: {type(e).__name__}: {e}")
+        if not err:
+            try:
+                put(bytes([orig[0] ^ 0x01]) + orig[1:])
+                os.utime(fd, ns=(st.st_atime_ns, st.st_mtime_ns))
+                red = boundary_diff(a, boundary_snapshot(out))
+                why = _negctl_swapped(planted, ident)
+                if why is not None:
+                    err.append(f"during the RED snapshot: {why}")
+            except OSError as e:
+                err.append(f"overwrite: {type(e).__name__}: {e}")
+            finally:
+                try:
+                    put(orig)
+                    os.utime(fd, ns=(st.st_atime_ns, st.st_mtime_ns))
+                except OSError as e:
+                    err.append(f"restore: {type(e).__name__}: {e}")
+        if not err:
+            try:
+                green = boundary_diff(a, boundary_snapshot(out))
+                restored = os.pread(fd, len(orig) + 1, 0) == orig
+                why = _negctl_swapped(planted, ident)
+                if why is not None:
+                    err.append(f"re-check: {why}")
+            except OSError as e:
+                err.append(f"re-check: {type(e).__name__}: {e}")
     finally:
-        t.write_bytes(orig)
-        os.utime(t, ns=(st.st_atime_ns, st.st_mtime_ns))
-    green = boundary_diff(a, boundary_snapshot(out))
+        for x in ([fd] if fd is not None else []) + fds:
+            try:
+                os.close(x)
+            except OSError:
+                pass
+        _negctl_remove_own(made)                                  # only what this run created
+    left = [str(p.relative_to(REPO)) for p, _, _ in made if os.path.lexists(p)]
+    why = f"; the control could not run: {err}" if err else ""
     gate("BOUNDARY.negative_control: a same-size overwrite of an existing sibling under data/ (mtime restored) "
-         "turns the gate RED", bool(red), f"target {t.relative_to(REPO)}; detected {red[:3]}")
-    gate("BOUNDARY.negative_control: restored, the gate is GREEN again", not green and t.read_bytes() == orig,
-         f"changes after restore {green[:3]}")
+         "turns the gate RED", bool(red) and not err, f"target {origin}; detected {red[:3]}{why}{note}")
+    gate("BOUNDARY.negative_control: restored, the gate is GREEN again", not green and restored and not left
+         and not err, f"changes after restore {green[:3]}; planted entries removed: {not left} {left}" + why)
 
 
 # ---------------------------------------------------------------- 2. isolation of existing directories
