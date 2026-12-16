@@ -1,10 +1,9 @@
-# Fresh-copy proof: the core list
+# Targeted proof: the core list
 
-Owner rule 2026-12-11 22:05 (`CLAUDE.md`, "API-credit agents"). A short proof runs the suites the
-package touched plus this list, in two clean copies of main (without and with the package), side by
-side, using every core. A package that touches a shared path named in `CLAUDE.md` gets the full proof
-instead. Anything unexpected in a short proof (a red in either copy, a count that differs from the
-agent's report, or a suite that hangs) means the full proof.
+Owner rule 2026-12-15 18:00 (`CLAUDE.md`, "API-credit agents", proof routine). The core list is part of every
+targeted proof: the landing gate runs every test file that imports or names a changed path, plus this list, in
+NEW only, using every core; NEW reds are compared against the cached BASE results for the main commit. There is
+no full-proof trigger here: the full proof is the nightly unattended run on main.
 
 Each suite below guards a contract that several packages share. Times are the longest seen on VM101 on
 2026-12-11 under heavy load (agents' test logs), so they are upper bounds. Run with `~/venvs/torch`;
