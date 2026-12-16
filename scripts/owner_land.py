@@ -122,11 +122,54 @@ def default_processes() -> List[Tuple[int, List[str]]]:
     return out
 
 
+def default_process_cwd(pid: int) -> Path:
+    return Path(os.readlink(f"/proc/{pid}/cwd"))
+
+
+def cwd_in_tree(cwd: Path, repo: Path) -> bool:
+    main = repo.stat()
+    current = cwd.stat()
+    if current.st_nlink == 0:
+        raise FileNotFoundError(cwd)
+    # Keep the procfs link in the path so the kernel walks the process's mount tree.
+    while not os.path.samestat(current, main):
+        cwd /= ".."
+        parent = cwd.stat()
+        if os.path.samestat(current, parent):
+            return False
+        current = parent
+    return True
+
+
+def default_git_common_dir(cwd: Path) -> Optional[Path]:
+    args = ["rev-parse", "--is-inside-work-tree", "--path-format=absolute", "--git-common-dir"]
+    # Discover Git from this cwd independently of the landing shell's Git overrides.
+    env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+    env.update(LC_ALL="C", GIT_DISCOVERY_ACROSS_FILESYSTEM="1")
+    result = subprocess.run(["git", *args], cwd=cwd, env=env, capture_output=True,
+                            stdin=subprocess.DEVNULL, timeout=20)
+    if result.returncode:
+        if (result.returncode == 128 and result.stderr.rstrip(b"\n") ==
+                b"fatal: not a git repository (or any of the parent directories): .git"):
+            return None
+        raise GitError(args, result)
+    inside, _, common = result.stdout.rstrip(b"\n").partition(b"\n")
+    if inside == b"false":
+        return None
+    path = Path(os.fsdecode(common))
+    if inside != b"true" or not path.is_absolute():
+        raise ValueError(f"invalid Git common directory for {cwd}")
+    return path
+
+
 @dataclass
 class Deps:
     isatty: Callable[[], bool] = lambda: sys.stdin.isatty()
     ask: Callable[[str], str] = input
     processes: Callable[[], List[Tuple[int, List[str]]]] = default_processes
+    process_cwd: Callable[[int], Path] = default_process_cwd
+    cwd_in_tree: Callable[[Path, Path], bool] = cwd_in_tree
+    git_common_dir: Callable[[Path], Optional[Path]] = default_git_common_dir
     env: Dict[str, str] = field(default_factory=lambda: dict(os.environ))
     out: Callable[[str], None] = lambda s: print(s, flush=True)
     git_hook: Optional[Callable[[List[str]], None]] = None   # observer: called with each git argv
@@ -424,15 +467,47 @@ def classify_process(argv: List[str]) -> Optional[str]:
     return None
 
 
-def check_processes(deps: Deps) -> List[str]:
+def _process_checks(deps: Deps, repo: Path) -> Tuple[List[str], Dict[int, str]]:
     probs = []
+    ignored = {}
     for pid, argv in deps.processes():
         if pid == deps.self_pid:
             continue
         what = classify_process(argv)
-        if what:
-            probs.append(f"PROCESS-RUNNING: pid {pid} is running {what}: {' '.join(argv)[:160]}")
-    return probs
+        if not what:
+            continue
+        problem = f"PROCESS-RUNNING: pid {pid} is running {what}: {' '.join(argv)[:160]}"
+        if what.endswith(" (coordinator)"):
+            try:
+                cwd = deps.process_cwd(pid)
+                if deps.process_cwd is default_process_cwd:
+                    lookup = Path(f"/proc/{pid}/cwd")
+                else:
+                    # An injected reader supplies a directory in place of the procfs link.
+                    cwd = cwd.resolve(strict=True)
+                    lookup = cwd
+                inside = deps.cwd_in_tree(lookup, repo)
+                if not inside:
+                    common = deps.git_common_dir(lookup)
+                    if common is not None:
+                        main_common = deps.git_common_dir(repo)
+                        if main_common is None:
+                            raise ValueError(f"Git common directory missing for {repo}")
+                        inside = common.resolve(strict=True) == main_common.resolve(strict=True)
+            except Exception:                          # any lookup or resolution failure blocks
+                problem += " (working directory unknown)"
+            else:
+                if not inside:
+                    ignored[pid] = (f"  ignored coordinator pid {pid}: cwd {str(cwd)!r} is "
+                                    "outside the main tree (owner 2026-12-15 20:41)")
+                    continue
+        probs.append(problem)
+    return probs, ignored
+
+
+def check_processes(deps: Deps, repo: Path) -> Tuple[List[str], List[str]]:
+    probs, ignored = _process_checks(deps, repo)
+    return probs, list(ignored.values())
 
 
 def check_dirty(plan: Plan, status: Dict[str, str]) -> List[str]:
@@ -539,19 +614,20 @@ def check_self_identity(deps: Deps, git: Git) -> List[str]:
     return []
 
 
-def all_checks(plan: Plan, git: Git, deps: Deps) -> List[str]:
+def all_checks(plan: Plan, git: Git, deps: Deps) -> Tuple[List[str], Dict[int, str]]:
     probs = list(plan.problems)
     probs += check_terminal(deps)
     probs += check_agent_env(deps)
     probs += check_checkout(git)
     probs += check_self_identity(deps, git)
-    probs += check_processes(deps)
+    process_probs, ignored = _process_checks(deps, git.repo)
+    probs += process_probs
     probs += check_dirty(plan, porcelain(git))
     probs += check_governed(plan, git.repo)
     probs += check_entries(plan, git)
     probs += check_message(plan)
     probs += check_remotes(git)
-    return probs
+    return probs, ignored
 
 
 # ---------------------------------------------------------------------------------------------
@@ -576,7 +652,9 @@ def land(plan: Plan, git: Git, deps: Deps) -> int:
     repo = git.repo
     print_plan(plan, repo, out)
 
-    probs = all_checks(plan, git, deps)
+    probs, ignored = all_checks(plan, git, deps)
+    for notice in ignored.values():
+        out(notice)
     if probs:
         for p in probs:
             out(f"REFUSED  {p}")
@@ -592,7 +670,12 @@ def land(plan: Plan, git: Git, deps: Deps) -> int:
         out("owner_land: aborted at the confirmation; nothing was changed")
         return EXIT_ABORTED
 
-    probs = all_checks(plan, git, deps)               # the tree may have moved meanwhile
+    probs, ignored_again = all_checks(plan, git, deps)  # the tree may have moved meanwhile
+    for pid, notice in ignored_again.items():
+        if pid not in ignored:
+            probs.append(f"PROCESS-RUNNING: coordinator pid {pid} was absent from the plan")
+        elif notice != ignored[pid]:
+            out(notice)
     if probs:
         for p in probs:
             out(f"REFUSED  {p}")

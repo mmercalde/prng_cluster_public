@@ -158,6 +158,7 @@ class Fx:
                 return a()
             return a
         return mod.Deps(isatty=lambda: self.isatty, ask=ask, processes=lambda: list(self.procs),
+                        process_cwd=lambda pid: self.repo,
                         env=dict(self.env), out=self.lines.append, git_hook=self.calls.append,
                         self_pid=os.getpid(), self_path=self.self_path, inbox=self.inbox,
                         worktrees_base=self.wtbase)
