@@ -1614,8 +1614,11 @@ def sc_p6(C, ov=None, tag="p6", which=("p6fail", "marked", "atomic")):
 # [item 4c fix 1, B2] compare-models driver: the parent main() runs in-process for real; every
 # child command is recorded; the lightgbm child runs for real (others are recorded, rc 0, not run,
 # to save time). mode 'pass': as given; 'refuse': the lightgbm child's --step3-binding pair is
-# dropped before it runs (a child refused after the parent passed); 'offfail': off, every child
-# returns rc 1 unrun. Writes the result JSON to argv[6].
+# dropped before it runs (a child refused after the parent passed); 'offfail': off, the lightgbm
+# child returns rc 1 unrun, the others rc 0 unrun ([B136 s337a] was every child rc 1: with B136 a
+# code fault in every family exits 1 by ruling, owner 2026-12-12 06:44, which would hide the item 4c
+# off-path check; one failed child keeps the parent's exit at the base's 0 unless item 4c's check
+# wrongly runs under off). Writes the result JSON to argv[6].
 CMP_DRIVER = r"""
 import importlib.util, json, os, subprocess, sys
 tree, surv, rec, lot, work, mode, res = sys.argv[1:8]
@@ -1633,9 +1636,9 @@ def wrapped(cmd, *a, **kw):
         b = cmd[cmd.index("--step3-binding") + 1] if "--step3-binding" in cmd else None
         ent = {"model": m, "step3_binding": b}
         if mode == "offfail":
-            ent["rc"] = 1
+            ent["rc"] = 1 if m == "lightgbm" else "not run"
             CHILD.append(ent)
-            return subprocess.CompletedProcess(cmd, 1)
+            return subprocess.CompletedProcess(cmd, 1 if m == "lightgbm" else 0)
         if m != "lightgbm":
             ent["rc"] = "not run"
             CHILD.append(ent)
@@ -1731,7 +1734,8 @@ def sc_compare(C, ov=None, tag="cm", which=("pass", "refuse")):
 
 
 def sc_compare_off(C, ov=None, tag="cmo"):
-    """[item 4c fix 1] off: a failed child leaves the compare parent's exit as base (0)."""
+    """[item 4c fix 1] off: a failed child leaves the compare parent's exit as base (0). [B136 s337a] one child
+    fails (CMP_DRIVER 'offfail'), not all four: every family failing is B136's exit 1 by ruling."""
     good = good_result(C, "es")
     res_by = {}
     for k, o in (("new", ov), ("base", C.base4c_ov)):

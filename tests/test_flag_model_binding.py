@@ -766,6 +766,10 @@ def g_compare_publish_error(m, d):
 
 
 def g_full_no_request(m, d):
+    # [B136 s377a, owner 2026-12-14 14:15] main() refuses a missing survivors file before any family runs (d2), so
+    # the gate gets a real small one (10 rows, target in 'features'; the default --test-holdout 0.2 leaves 2 test rows)
+    write_json(d / "f" / "s.json", [{"seed": i, "features": {"holdout_quality": round(0.05 * i, 2)}}
+                                   for i in range(10)])
     r = run_compare(d / "f", m["mpo_path"], m["paths"]["td"], mode="main",
                     main_argv=["--survivors", "s.json", "--lottery-data", "l.json", "--compare-models", "--trials", "1",
                                "--enable-diagnostics", "--diagnostics-level", "full"])

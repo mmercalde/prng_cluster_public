@@ -277,7 +277,7 @@ def test_g3_watcher_killed_while_a_child_finishes(tmp_path):
 
 # --- 4: only the parent, only last ----------------------------------------------------------------------------------
 
-@pytest.mark.parametrize("rcs, extra, want_rc", [({}, {}, 0), ({"xgboost": 1}, {}, 0), ({m: 1 for m in FAMS}, {}, 0),
+@pytest.mark.parametrize("rcs, extra, want_rc", [({}, {}, 0), ({"xgboost": 1}, {}, 0), ({m: 1 for m in FAMS}, {}, 1),  # [B136 s308a] every family failed, none recorded a fit failure: 1
                                                  ({"catboost": 1}, {"step2_apply": "on", "step2_config": "c"}, 1)],
                          ids=["all_ok", "one_fails", "all_fail", "refused"])
 def test_g4_no_canonical_sidecar_while_children_run(tmp_path, monkeypatch, rcs, extra, want_rc):

@@ -146,8 +146,11 @@ def _nn_call(d: Path):
 def test_q3_line_without_numeric_r2_refused(tmp_path, monkeypatch, caplog, metrics):
     _nn_worker(monkeypatch, metrics)
     with caplog.at_level(logging.ERROR, logger="b94"):
-        with pytest.raises(RuntimeError, match="no finite numeric r2"):
+        with pytest.raises(RuntimeError, match="no finite numeric r2") as ei:
             _nn_call(tmp_path)
+    # [B136 s308a/s311a] refused in every case; an r2 that is there but not a finite number is a fit failure, no r2
+    # key at all is a contract fault (a plain RuntimeError, as on c832b4f; attack s310a A4)
+    assert isinstance(ei.value, MPO.Step5FitFailure) is ("r2" in metrics)
     assert sum("[B94 Q3]" in r.getMessage() for r in caplog.records) == 1
     assert not (tmp_path / "best_model.pth").exists()  # F6: the refused fit's checkpoint is not left
 
@@ -157,7 +160,7 @@ def test_q3_line_without_numeric_r2_refused(tmp_path, monkeypatch, caplog, metri
 def test_f4_f8_nonfinite_or_overflowing_r2_refused(tmp_path, monkeypatch, caplog, raw):
     _nn_worker(monkeypatch, {"r2": "@R2@"}, raw_r2=raw)
     with caplog.at_level(logging.ERROR, logger="b94"):
-        with pytest.raises(RuntimeError, match="no finite numeric r2"):
+        with pytest.raises(MPO.Step5FitFailure, match="no finite numeric r2"):  # [B136 s308a] a RuntimeError
             _nn_call(tmp_path)
     assert sum("[B94 Q3]" in r.getMessage() for r in caplog.records) == 1
 
@@ -205,7 +208,7 @@ def test_f2_no_winner_canonical_model_files_back_to_baseline(tmp_path, monkeypat
     (RIN / "best_model.meta.json").write_text(base_side)
     (RIN / "best_model.pth").write_bytes(b"baseline-good")
     (RIN / "best_model.txt").write_bytes(b"baseline-lgbm")
-    s, root = _compare(tmp_path, monkeypatch, {m: 1 for m in FAMILIES}, own_only=True)
+    s, root = _compare(tmp_path, monkeypatch, {m: 1 for m in FAMILIES}, own_only=True, want_rc=1)  # [B136 s308a] no outcome record: a code fault, exit 1
     assert s["winner_best_effort"]["model_type"] is None
     assert (RIN / "best_model.meta.json").read_text() == base_side
     assert (RIN / "best_model.pth").read_bytes() == b"baseline-good"
@@ -348,7 +351,7 @@ def test_u1_all_fail_mixed_sidecars_no_baseline(tmp_path, monkeypatch):
         "catboost": None,
     }
     plan = {"neural_net": 1, "lightgbm": 1, "xgboost": 2, "catboost": 1}
-    s, _ = _compare(tmp_path, monkeypatch, plan, own_only=True, sidecars=sidecars)
+    s, _ = _compare(tmp_path, monkeypatch, plan, own_only=True, sidecars=sidecars, want_rc=1)  # [B136 s308a] no outcome record: a code fault, exit 1
     assert s["winner_best_effort"] == {"model_type": None, "score": None}
     assert not (RIN / "best_model.meta.json").exists()
     assert s["models"]["neural_net"]["sidecar_sha256"] == _sha(sidecars["neural_net"])

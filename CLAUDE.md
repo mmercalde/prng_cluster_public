@@ -251,8 +251,12 @@ committed `requirements`/setup artifact and re-provision from that.
 >   (`docs/PROPOSAL_S172_COMPLETION_PLAN_v1_1.md` §2). Where it stands: completion plan §1 and the
 >   latest handoff (`docs/TFM_SESSION_HANDOFF_20261114.md` §1, §3).
 > - Run 4 over `[2³¹, 2³²)`: attempt 3 credited clean on 2026-11-15
->   (`docs/CLAUDE_CODE_REPORT_RIG_GPU_FAULT_DECODE_20261115.md:154`); the rig GPU-fault leads are
->   open (`docs/LEADS.md` L-6, L-7).
+>   (`docs/CLAUDE_CODE_REPORT_RIG_GPU_FAULT_DECODE_20261115.md:154`). The rig GPU-fault leads are
+>   closed (`docs/LEADS.md` L-6, L-7; owner ruling 2026-12-15): every fault on these GPUs was a coding
+>   failure, never a GPU issue. Two fixes must stay: RANGE-MINER's persistent workers (~52 kernel
+>   launches per trial, against PWC's ~17K) and the per-run CuPy cache reset (PWC since `7444aea`;
+>   launcher `per_run` policy, `scripts/launch_fleet_manual.sh:167-180`), including U-34's
+>   recompile-per-trial on the rigs.
 > - The 2026-11-11 rulings on authority and review classes are in the opening paragraph of this
 >   file and in `AGENTS.md` §2. Rule 3 of §1 is unchanged; the owner adopted agent launching in
 >   principle only, and nothing is built (`docs/PROPOSAL_DELEGATED_FLEET_EXECUTION_v1_1.md:4-5`).

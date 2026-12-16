@@ -955,7 +955,8 @@ def g_torn_line_keeps_the_window(W, tmp, mp):
 
 def g_real_compare_runner(W, tmp, mp):
     """Row B94 Q4: the REAL Step 5 compare runner with its family children stubbed. Every family fails:
-    it exits 0 and puts the earlier model back, and that is no pass. One family trains: a pass."""
+    it exits 3 (B136: each family recorded a fit failure) and puts the earlier model back; reported to WATCHER as exit 0 here (rc0), that is still no
+    pass. One family trains: a pass. (The real exit 3 reaching WATCHER: tests/test_b136_step5_all_families_failed.py.)"""
     import meta_prediction_optimizer_anti_overfit as MPO
     for trained in (None, "catboost"):
         d = tmp / str(trained)
@@ -964,11 +965,21 @@ def g_real_compare_runner(W, tmp, mp):
         write_model("an earlier pass")
         old, codes = {p: p.read_bytes() for p in (MODEL, SIDECAR)}, []
 
-        def family(cmd, **kw):
+        def family(cmd, env=None, **kw):
             name = cmd[cmd.index("--model-type") + 1]
-            if name != trained:
-                return subprocess.CompletedProcess(cmd, 1)
-            write_model("this pass")
+            if name != trained:  # [B136 s308a] a real fit failure: its record where the parent says, exit 3
+                Path(env[MPO.B136_CHILD_OUTCOME_ENV]).write_text(json.dumps(
+                    {"schema": MPO.B136_CHILD_OUTCOME_SCHEMA, "family": name, "kind": "fit_failure", "exit": 3,
+                     "reason": "stub"}))
+                return subprocess.CompletedProcess(cmd, 3)
+            # [s308a, owner 2026-12-12 01:11] as the B94 tests: since B94 option D a family writes its sidecar to the
+            # path the parent gives it (S88_COMPARE_CHILD_SIDECAR) and only its model file to models/reinforcement;
+            # a canonical sidecar written by a child is refused (meta_prediction_optimizer_anti_overfit.py B94 R2 Q4)
+            MODEL.parent.mkdir(parents=True, exist_ok=True)
+            MODEL.write_text("model of this pass")
+            Path(env["S88_COMPARE_CHILD_SIDECAR"]).write_text(json.dumps(
+                {"model_type": "catboost", "feature_schema": {}, "pad": "x" * 60, "checkpoint_path": str(MODEL),
+                 "run": "this pass"}))
             return subprocess.CompletedProcess(cmd, 0)
 
         def runner():
@@ -978,7 +989,7 @@ def g_real_compare_runner(W, tmp, mp):
                     {"survivors": "s.json", "lottery_data": "l.json", "trials": 1}))
         rc0(r, runner)
         r.run(end=5)
-        assert codes == [0]
+        assert codes == [3 if trained is None else 0]  # [B136] every family failed by a fit failure: 3
         assert ({p: p.read_bytes() for p in old} == old) == (trained is None)
         assert len(passes(r)) == (trained is not None)
         r.restart().run(end=5)

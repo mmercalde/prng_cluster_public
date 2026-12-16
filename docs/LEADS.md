@@ -409,7 +409,7 @@ now CONTAIN `EXEC CMD` and `[S172-PIN]`.
 
 ## L-6 — rig GPU fault at the phase-4 first launch: rrig6600c 16:00.0 `0x00801231` SQC recurs
 
-**Status: OPEN.** Filed 2026-11-15 under `docs/CLAUDE_CODE_INSTRUCTIONS_RIG_GPU_FAULT_20261115.md`;
+**Status: CLOSED 2026-12-15 (owner ruling; dated note at the end of this lead). Was OPEN.** Filed 2026-11-15 under `docs/CLAUDE_CODE_INSTRUCTIONS_RIG_GPU_FAULT_20261115.md`;
 report `docs/CLAUDE_CODE_REPORT_RIG_GPU_FAULT.md`.
 
 **What it is.** The same first-fault signature — rrig6600c `0000:16:00.0`,
@@ -504,10 +504,11 @@ had a recorded phase-4 shard. The VBIOS-L03 card (rrig6600c `06:00.0`; gpuN mapp
   `docs/CLAUDE_CODE_REPORT_RIG_GPU_FAULT_DECODE_20261115.md`.
 - ⬜ Card hold-out run and card↔identity permutation run: designed in the decode report §4.
 - ✅ **2026-12-14 (lead; owner 2026-12-14 12:27), status unchanged: OPEN.** run07 (2026-12-13): three RANGE-MINER runs on one boot per rig, all cold by the launcher's per_run cache policy, all clean, no amdgpu, GCVM_L2, SQC or 0xFFFFFFFF line in netconsole from 11:17 to 18:48 (details in L-7's 2026-12-14 note). The fault conditions on record (warm phase-4 path, Run 4 load) were not exercised. One line not on that list: .155 `snd_hda_intel 0000:10:00.1: Unable to change power state from D3hot to D0, device inaccessible` at 11:49:46, before run 1; which card that function belongs to is not checked.
+- ✅ **2026-12-15 — CLOSED (owner ruling 2026-12-15 08:52; verbatim in `logs/e2e_session/OWNER_RULING_four_track_lanes_20261209.txt`, block "2026-12-15 08:52"):** "L-6 (fault follows physical cards) is CLOSED. Every fault on these GPUs has been a coding failure, never a GPU issue." The lead's history above is kept as written. The card hold-out and card-to-identity permutation runs (the open item above) were not run and are not planned under this lead.
 
 ## L-7 — today's faults came only on the second run after a host boot (warm CuPy kernel cache)
 
-**Status: OPEN.** Filed 2026-11-15 19:00 PST. Report:
+**Status: CLOSED 2026-12-15 (owner ruling: root cause found and fixed; dated note at the end of this lead). Was OPEN.** Filed 2026-11-15 19:00 PST. Report:
 `docs/CLAUDE_CODE_REPORT_RIG_GPU_FAULT_DECODE_20261115.md` §1.6, §3.
 
 **What it is.** On `.121`/`.163` (boots 08:27 and 13:53 PST, `journalctl --list-boots`), the
@@ -659,6 +660,7 @@ boot time in the register.
   - Every launch ran the launcher's per_run cache policy (`scripts/launch_fleet_manual.sh:167-180`, records `:513-527`). `~/run07_20261213/logs/miner_workers/cache_records_gate12-20261213_{120627-550325,123505-551815,135044-560768}.tsv` hold 24 rows each (3 rigs x 8 GPUs). Every row is a new `/tmp/cupy_cache_run_<tag>_gpuN`, and the worker's `CUPY_CACHE_DIR` equals it. So all three runs were cold.
   - All three were clean. `logs/netconsole_all_rigs.log` from 11:17 to 18:48 has no amdgpu, GCVM_L2, SQC or 0xFFFFFFFF line on .121, .155 or .163; NCPROOF lines from all three hosts at 11:44, 12:04, 12:06, 12:33, 12:34 and 13:50 show the capture was live.
   - Running tally on rrig6600 and rrig6600c, phase 4: cold clean 8/8 plus these three; warm fault 4/4. Each run07 run covered 2^28 = 268,435,456 seeds (`docs/drafts/run07_v1/RUN07_SERIES_RESULT_20261213.md:100-102`); Run 4 covered [2^31, 2^32) (`CLAUDE.md:253`), 8x that. Not evidence against L-7.
+- ✅ **2026-12-15 — CLOSED (owner ruling 2026-12-15 08:59; verbatim in `logs/e2e_session/OWNER_RULING_four_track_lanes_20261209.txt`, block "2026-12-15 08:59"): root cause found and fixed.** Two software causes, two fixes: (1) PWC era: the launch storm (~17K kernel launches per trial, `docs/TFM_PROJECT_FACTS_SKILL.md` §2.50), fixed by RANGE-MINER's persistent workers (~52 launches per trial); (2) RANGE-MINER era: reused compiled kernels (warm CuPy cache; tally cold clean 8/8 plus run07's 3, warm fault 4/4, above), fixed by the per-run cache reset (PWC since `7444aea`; RANGE-MINER launcher `per_run` policy, `scripts/launch_fleet_manual.sh:167-180`). Both fixes are required and must stay, including U-34's recompile-per-trial on the rigs. L-6 is closed by the same day's ruling (every fault on these GPUs was a coding failure, never a GPU issue). The lead's history above is kept as written.
 
 ---
 

@@ -895,7 +895,10 @@ def g_default_controls(code):
     for tag, argv, want in (("enable_vmap_only", single_argv("--enable-vmap"), "input_read"),
                             ("switch_pair_off_last", single_argv("--persistent-workers", "--no-persistent-workers",
                                                                  "--enable-vmap"), "input_read"),
-                            ("watcher_default", watcher_argv()["default"], "child_launch")):
+                            # [B136 s311a] the compare parent now reads the survivors file (the input check before
+                            # any family runs) before it launches children: its next sentinel is input_read.
+                            # G.default_vs_base still checks the default reaches all 4 child argvs.
+                            ("watcher_default", watcher_argv()["default"], "input_read")):
         r = run_mpo(code, {"kind": "cli", "argv": argv, "fixtures": FIX}, f"ctl_{tag}")
         good = r["hits"][:1] == [want] and REASON_KEY not in r["stderr"]
         ok &= good

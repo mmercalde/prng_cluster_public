@@ -33,7 +33,9 @@ Date: January 2, 2026
 Version: 3.3.0
 """
 
+import decimal  # [B136 s337a] ijson yields decimal.Decimal numbers
 import json
+import math   # [B136 s337a] finite target check
 import hashlib
 import numpy as np
 from pathlib import Path
@@ -77,6 +79,260 @@ def _s111_write_autocorr_if_available(survivors, out_path='diagnostics_outputs/h
 
 
 # === S88_COMPARE_MODELS_RUNNER_BEGIN ===
+# [B136] compare mode: every family that ran exited non-zero. WATCHER's B109 loop-back waits for this code
+# (watcher_policies.json step1_loopback.step5_all_families_failed_exit_code; 1 and 2 already mean a refusal there)
+STEP5_ALL_FAMILIES_FAILED_EXIT = 3
+# [B136 s308a, owner 2026-12-12 06:44] exit 3 only for real fit failures; a code fault in every family exits 1.
+# A family tells its compare parent which kind it hit through one small record at the path the parent gives it
+# (written only on these two exits; a normal pass writes nothing there). No record, a damaged one, or one that does
+# not match the child's exit code is a code fault.
+B136_CHILD_OUTCOME_ENV = "S88_COMPARE_CHILD_OUTCOME"
+B136_CHILD_OUTCOME_SCHEMA = "b136_child_outcome/1"
+B136_DEGENERATE_CHILD_EXIT = 2   # a compare child's degenerate-signal exit (unchanged)
+B136_FIT_KINDS = {"fit_failure": STEP5_ALL_FAMILIES_FAILED_EXIT, "degenerate_signal": B136_DEGENERATE_CHILD_EXIT}
+
+
+class Step5FitFailure(RuntimeError):
+    """[B136] The family's fit failed on this window's data (nothing to fit, or the fit gave no finite score).
+    Raised only at the points named in READY_s308a.md; every other error is a code, command or environment fault."""
+
+
+def _b136_check_fit_rows(family, X_train, X_val):
+    """[B136] a fit with no training or no validation rows cannot be made (it fails inside the library today).
+    A split not given (None; only direct test calls do that) is left to the fit's own path."""
+    if X_train is None or X_val is None:
+        return
+    n_train, n_val = len(X_train), len(X_val)
+    if n_train == 0 or n_val == 0:
+        raise Step5FitFailure(f"[B136] {family}: no rows to fit (train rows {n_train}, validation rows {n_val})")
+
+
+def _b136_write_child_outcome(kind, family, reason, exit_code):
+    """[B136] compare child only: record the kind of exit at the parent's path. True when written or not asked for."""
+    path = os.environ.get(B136_CHILD_OUTCOME_ENV)
+    if not path or not os.environ.get("S88_COMPARE_MODELS_CHILD"):
+        return True
+    tmp = f"{path}.tmp.{os.getpid()}"
+    try:
+        with open(tmp, "w") as f:
+            json.dump({"schema": B136_CHILD_OUTCOME_SCHEMA, "family": family, "kind": kind, "exit": exit_code,
+                       "reason": str(reason)[:500]}, f, sort_keys=True)
+        os.replace(tmp, path)
+        return True
+    except OSError as err:
+        print(f"ERROR: [B136] could not write the outcome record {path}: {err}", file=sys.stderr, flush=True)
+        return False
+
+
+def _b136_read_child_outcome(path, family, rc):
+    """[B136] (kind, reason) of a failed child: fit_failure / degenerate_signal only when its own record says so and
+    matches its exit code; anything else is code_fault."""
+    try:
+        with open(path) as f:
+            rec = json.load(f)
+    except FileNotFoundError:
+        return "code_fault", f"rc {rc}, no outcome record"
+    except (OSError, ValueError) as err:
+        return "code_fault", f"rc {rc}, outcome record unreadable: {type(err).__name__}: {err}"
+    if not isinstance(rec, dict) or rec.get("schema") != B136_CHILD_OUTCOME_SCHEMA or rec.get("family") != family:
+        return "code_fault", f"rc {rc}, outcome record not this family's"
+    kind = rec.get("kind")
+    if kind not in B136_FIT_KINDS or rec.get("exit") != rc or B136_FIT_KINDS[kind] != rc:
+        return "code_fault", f"rc {rc}, outcome record {kind!r} (exit {rec.get('exit')!r}) does not match the exit"
+    return kind, str(rec.get("reason", ""))
+
+
+def _b136_all_failed(models):
+    """[B136] {family: rc} of a compare run in which every family that ran failed (rc != 0), else None."""
+    codes = {m: rec.get("returncode") for m, rec in models.items()}
+    return codes if codes and all(rc != 0 for rc in codes.values()) else None
+
+
+def _b136_record(summary, kinds):
+    """[B136] every family that ran failed: record the codes, each family's kind and the exit; return (codes, exit).
+    Otherwise record nothing and return None (a partial failure and a normal pass are unchanged)."""
+    codes = _b136_all_failed(summary["models"])
+    if codes is None:
+        return None
+    got = {m: kinds.get(m) or {"kind": "code_fault", "reason": "no kind recorded"} for m in codes}
+    rc = _b136_exit_for(got)
+    summary["all_families_failed"] = codes
+    summary["all_families_failed_kinds"] = got
+    summary["all_families_failed_exit"] = rc
+    return codes, rc
+
+
+def _b136_say(b136, files):
+    codes, rc = b136
+    why = ("every one a fit failure or a degenerate-signal exit" if rc == STEP5_ALL_FAMILIES_FAILED_EXIT
+           else "not every one a fit failure (a code, command or environment fault): stop")
+    print(f"ERROR: [B136] every model family failed {codes}, {why}; {files}; exit {rc}", file=sys.stderr, flush=True)
+
+
+B136_TARGET_FIELD = "holdout_quality"   # [B136 s311a] Step 5's target (the loader's target_field in _load_data)
+
+
+def _b136_degenerate_exit():
+    """[B136 s311a] the exit of a degenerate-signal stop: 2 in a compare child (its parent decides), 3 in single-model
+    mode (owner 12-12 06:44 F3/F4). One source for main() and the degenerate sidecar's agent_metadata.exit_code."""
+    return B136_DEGENERATE_CHILD_EXIT if os.environ.get("S88_COMPARE_MODELS_CHILD") else STEP5_ALL_FAMILIES_FAILED_EXIT
+
+
+# [B136 s324a, attack s317a B1; owner 2026-12-12 10:27: "yes, a null target counts as missing (exit 1), as you built
+# it. Add to the strict Step 3 row: Step 5 refuses null targets; the two must be reconciled before strict Step 3
+# lands." (ruling file :923-926)] a row whose target is present but null counts as a row that lacks it (exit 1,
+# counted with the missing rows). The constant stays so the reconciliation with strict Step 3 (row A5) is one switch:
+# set False and a null target is passed to the loader as before (None -> NaN: every row null = no variance, exit 3
+# single / 2 child; some rows null = a code fault, exit 1).
+B136_NULL_TARGET_IS_MISSING = True
+
+
+def _b136_split_can_work(rows):
+    """[B136 s324a, s317a B2] True when some --test-holdout gives a test split of at least one row AND a train/val
+    split that fits (_create_splits: n_test = int(rows * pct); each family then holds out
+    'n_val = int(len(self.X_train_val) * 0.2)' for validation). False for 5 rows or fewer: the window is too small
+    for any value, so an empty test split there is the window's fault (left to the fit-failure path, A5)."""
+    train_val = rows - 1
+    n_val = int(train_val * 0.2)
+    return n_val >= 1 and train_val - n_val >= 1
+
+
+def _b136_row_target(item):
+    """[B136 s324a] one survivor row, read as load_survivors_with_features reads it (its ijson and json paths):
+    'ok', 'missing', 'null' (present as null), 'not_object' (not a JSON object; the loader drops such a row
+    silently) or 'bad_features' ('features' present but not an object; the loader fails on it).
+    [B136 s337a, owner 2026-12-12 16:24 items 4, 5] also 'nonfinite' (a NaN, Infinity or -Infinity target, or a number
+    too large for a float, e.g. 1e999) and 'not_number' (a string, true/false, list or object). A number is an int
+    (not a bool: bool is an int subclass), a float or ijson's decimal.Decimal, finite as a float."""
+    if not isinstance(item, dict):
+        return "not_object"
+    if "features" in item and not isinstance(item["features"], dict):
+        return "bad_features"
+    features = item.get("features", {})
+    if B136_TARGET_FIELD in features:
+        value = features[B136_TARGET_FIELD]
+    elif B136_TARGET_FIELD in item:
+        value = item[B136_TARGET_FIELD]
+    else:
+        return "missing"
+    if value is None:
+        return "null" if B136_NULL_TARGET_IS_MISSING else "ok"
+    if isinstance(value, bool) or not isinstance(value, (int, float, decimal.Decimal)):
+        return "not_number"
+    try:
+        finite = math.isfinite(float(value))
+    except OverflowError:   # an int beyond float range
+        finite = False
+    return "ok" if finite else "nonfinite"
+
+
+def _b136_input_fault(survivors_file, test_holdout):
+    """[B136 s311a, owner 12-12 08:00; s324a, owner 12-12 09:38; s337a, owner 12-12 16:24 items 4, 5 and 12-13]
+    command and input faults, found before any family runs; a message, or None. A bad --test-holdout (outside (0, 1),
+    or one that leaves an empty test split when a working split exists); a survivors file that is missing, unreadable,
+    not JSON or not a JSON list; rows whose 'features' is not an object; ANY row that lacks the target field
+    (counted by part: absent, null while B136_NULL_TARGET_IS_MISSING, NaN/Infinity, not a number, not a JSON object).
+    Every row is read: when rows with bad 'features' and rows lacking the target both exist, one message names both.
+    No 0.0 fill in Step 5's main() (the loader itself, which selfplay mirrors, keeps its fill). An empty list is left
+    to the fit-failure path (K-a, exit 3).
+    Read paths: ijson first (streamed). ijson 3.4 (every backend: yajl2_c, yajl2_cffi, yajl2, python) refuses the
+    NaN, Infinity and -Infinity tokens and has no option to accept them (measured on VM101, ijson 3.4.0.post0), so on
+    any ijson parse error the file is read again with json.load, which accepts them (parse_constant=float, its default
+    made explicit): a NaN/Infinity target is then counted and named like on the no-ijson path, and a file that json
+    cannot read either is "cannot be read as JSON"."""
+    try:
+        th = float(test_holdout)
+    except (TypeError, ValueError):
+        th = float("nan")
+    if not 0.0 < th < 1.0:
+        return f"--test-holdout {test_holdout!r} is outside (0, 1): a command fault, not a fit failure"
+    counts = {}
+    bad = []   # (row index, type name) of every row whose 'features' is not an object
+
+    def _reset():
+        counts.clear()
+        counts.update({"ok": 0, "missing": 0, "null": 0, "nonfinite": 0, "not_number": 0, "not_object": 0})
+        bad.clear()
+
+    def _see(i, item):
+        kind = _b136_row_target(item)
+        if kind == "bad_features":
+            bad.append((i, type(item["features"]).__name__))
+        else:
+            counts[kind] += 1
+
+    _reset()
+    try:
+        import ijson
+    except ImportError:
+        ijson = None
+    streamed = False
+    ijson_err = None   # ijson's own parse error, reported when json.load cannot read the file either
+    if ijson is not None:
+        try:
+            with open(survivors_file, "rb") as f:
+                first = next(ijson.parse(f), None)
+                if first is not None and first[1] != "start_array":
+                    return f"survivors file {survivors_file} is not a JSON list (starts with {first[1]})"
+                f.seek(0)
+                for i, item in enumerate(ijson.items(f, "item")):
+                    _see(i, item)
+                streamed = first is not None
+        except OSError as err:
+            return f"survivors file {survivors_file} cannot be read as JSON: {type(err).__name__}: {err}"
+        except (ValueError, ijson.JSONError) as err:  # ijson.JSONError is not a ValueError (ijson 3.4); NaN lands here
+            ijson_err = err
+            _reset()
+    if not streamed:
+        try:
+            with open(survivors_file) as f:
+                data = json.load(f, parse_constant=float)
+        except (OSError, ValueError) as err:
+            err = ijson_err or err
+            return f"survivors file {survivors_file} cannot be read as JSON: {type(err).__name__}: {err}"
+        if not isinstance(data, list):
+            return f"survivors file {survivors_file} is not a JSON list (a {type(data).__name__})"
+        for i, item in enumerate(data):
+            _see(i, item)
+    rows = sum(counts.values()) + len(bad)
+    if rows == 0:
+        return None
+    lacking = sum(counts[k] for k in ("missing", "null", "nonfinite", "not_number", "not_object"))
+    feat_msg = None
+    if bad:
+        more = f" ({len(bad)} rows in all)" if len(bad) > 1 else ""
+        feat_msg = f"survivor row {bad[0][0]} has 'features' of type {bad[0][1]}, not an object{more}"
+        if not lacking:
+            return f"{feat_msg}: an input or code fault, not a fit failure"
+    if lacking == rows and lacking == counts["missing"]:
+        return (f"target field '{B136_TARGET_FIELD}' is missing from every one of the {rows:,} survivor rows "
+                f"(neither in 'features' nor at the top level): an input or code fault, not a window with no signal")
+    if lacking:
+        parts = [f"{counts['missing']:,} absent"]
+        for key, word in (("null", "null"), ("nonfinite", "NaN/Infinity"), ("not_number", "not a number"),
+                          ("not_object", "not a JSON object")):
+            if counts[key]:
+                parts.append(f"{counts[key]:,} {word}")
+        every = "every one" if lacking == rows else f"{lacking:,}"
+        target_msg = (f"target field '{B136_TARGET_FIELD}' is missing from {every} of the {rows:,} survivor rows "
+                      f"({', '.join(parts)})")
+        if feat_msg:
+            return f"{feat_msg}; and {target_msg}: an input or code fault; Step 5 does not fill it with 0.0"
+        return f"{target_msg}: an input or code fault; Step 5 does not fill it with 0.0"
+    if int(rows * th) == 0 and _b136_split_can_work(rows):
+        return (f"--test-holdout {test_holdout!r} leaves an empty test split on {rows} survivor rows "
+                f"(int({rows} * {test_holdout!r}) = 0): a command fault, not a fit failure")
+    return None
+
+
+def _b136_exit_for(kinds):
+    """[B136] every family that ran failed: 3 when each ended in a fit failure or the degenerate-signal exit;
+    1 (stop, WATCHER escalates) when any ended in a code fault, or the kinds are missing."""
+    if kinds and all(k.get("kind") in B136_FIT_KINDS for k in kinds.values()):
+        return STEP5_ALL_FAMILIES_FAILED_EXIT
+    return 1
+
+
 def _s88_now_utc():
     import datetime
     return datetime.datetime.utcnow().strftime("%Y%m%d_%H%M%S")
@@ -374,6 +630,7 @@ def _s88_run_compare_models(args_dict):
 
     py = sys.executable
     script = os.path.abspath(sys.argv[0])  # Always the executed script (resilient to refactoring)
+    _b136_kinds = {}  # [B136 s308a] failed family -> {"kind": fit_failure | degenerate_signal | code_fault, "reason"}
 
     for m in model_list:
         model_out_dir = os.path.join(models_root, m)
@@ -432,6 +689,9 @@ def _s88_run_compare_models(args_dict):
         # [B94 R2 Q4] the child writes its sidecar into its family folder; only this process writes the canonical one
         _b94_side = os.path.join(model_out_dir, "best_model.meta.json")
         env["S88_COMPARE_CHILD_SIDECAR"] = os.path.abspath(_b94_side)
+        # [B136 s308a] where this child records a fit failure or a degenerate-signal exit (nothing on a normal pass)
+        _b136_rec = os.path.join(model_out_dir, "b136_child_outcome.json")
+        env[B136_CHILD_OUTCOME_ENV] = os.path.abspath(_b136_rec)
         if m == "lightgbm":
             env["S88_FORCE_LGBM_CPU"] = "1"
 
@@ -462,12 +722,17 @@ def _s88_run_compare_models(args_dict):
             _r19_clear_canonical_sidecar(_r19_canon, _r19_kept)
             if _b94_there(_b94_side):  # a run folder used before (same second): that sidecar is not this child's
                 raise RuntimeError(f"[B94] {_b94_side} is there before the {m} child has run; refusing to score it")
+            if os.path.lexists(_b136_rec):  # [B136 s308a] an outcome record not written by this child is not read
+                raise RuntimeError(f"[B136] {_b136_rec} is there before the {m} child has run; refusing to read it")
             shutil.rmtree(_b94_pre, ignore_errors=True)  # [B94 Q2 F1/F2] snapshot so a failed child can be undone
             _s88_safe_mkdir(_b94_pre)  # [B94 Q2]
             _b94_had = {fn: _s88_copy_if_exists(os.path.join("models", "reinforcement", fn), os.path.join(_b94_pre, fn))
                         for fn in _b94_model_files}  # [B94 Q2]
         proc = subprocess.run(cmd, env=env, stdout=sys.stdout, stderr=sys.stderr)
         rc = proc.returncode
+        if rc != 0:  # [B136 s308a] kept aside; written to the summary only when every family failed
+            _b136_kind, _b136_why = _b136_read_child_outcome(_b136_rec, m, rc)
+            _b136_kinds[m] = {"kind": _b136_kind, "reason": _b136_why}
         # [B94 R1 Q6] the outcome goes to disk before any file is archived or put back; the full record replaces it below
         summary["models"][m] = {"returncode": rc}
         if rc != 0:
@@ -583,7 +848,11 @@ def _s88_run_compare_models(args_dict):
                     else:
                         shutil.copy2(_b, _c)
                     _b94_restored[fn] = _r19_sha256(_c)
+            _b136 = _b136_record(summary, _b136_kinds)  # [B136] every family failed by a fit failure: 3; else 1
             _b94_write_summary(out_path, summary)
+            if _b136 is not None:
+                _b136_say(_b136, "the files are the baseline's")
+                return _b136[1]
             return 1
 
     # Determine winner best-effort by score
@@ -639,6 +908,7 @@ def _s88_run_compare_models(args_dict):
                 _r19_clear_canonical_sidecar(_r19_canon, _r19_kept)
         print("[S88][COMPARE][WARN] No winner determined (no score found). Leaving canonical artifacts unchanged.")
 
+    _b136 = _b136_record(summary, _b136_kinds)  # [B136] recorded only when every family failed
     _b94_write_summary(out_path, summary)
     print(f"[S88][COMPARE] Summary written: {out_path}")
     # [CH14-DIAG CD-06] level full: one fixed-name pointer for the health check (per-run file kept)
@@ -651,6 +921,9 @@ def _s88_run_compare_models(args_dict):
         print(f"[CH14-DIAG] Winner pointer written: {_ptr}")
     print(f"[S88][COMPARE] Artifacts archived under: {models_root}")
 
+    if _b136 is not None:  # [B136] after every record: the files are the previous pass's (or none), the times its own
+        _b136_say(_b136, "no model of this run is canonical")
+        return _b136[1]
     return 0
 # === S88_COMPARE_MODELS_RUNNER_END ===
 
@@ -927,18 +1200,26 @@ def get_feature_schema_from_data(survivors_file: str, exclude_features: List[str
         
         with open(survivors_file, 'rb') as f:
             parser = ijson.items(f, 'item')
+            _b136_rows = 0
             for item in parser:
+                _b136_rows += 1
                 if isinstance(item, dict) and 'features' in item:
                     all_features = sorted(item['features'].keys())
                     feature_names = [f for f in all_features if f not in exclude_features]
                     break
             else:
+                if _b136_rows == 0:  # [B136 s308a] a survivors list with no rows: nothing to fit (a fit failure)
+                    raise Step5FitFailure("[B136] No valid survivor with features found: the survivors file has "
+                                          "no rows; nothing to fit")
                 raise ValueError("No valid survivor with features found")
                 
     except ImportError:
         # Fallback to loading first item
         with open(survivors_file) as f:
             data = json.load(f)
+            if isinstance(data, list) and len(data) == 0:  # [B136 s308a] as the ijson path
+                raise Step5FitFailure("[B136] No valid survivor with features found: the survivors file has "
+                                      "no rows; nothing to fit")
             if isinstance(data, list) and len(data) > 0:
                 first = data[0]
                 if isinstance(first, dict) and 'features' in first:
@@ -1251,7 +1532,8 @@ class MultiModelTrainer:
         """
         if model_type not in self.SUPPORTED_MODELS:
             raise ValueError(f"Unknown model type: {model_type}")
-        
+        _b136_check_fit_rows(model_type, X_train, X_val)  # [B136 s308a]
+
         hyperparameters = hyperparameters or {}
         start_time = time.time()
         
@@ -1935,7 +2217,7 @@ class AntiOverfitMetaOptimizer:
                                             allow_target_columns=_ll3_allow)
         self.X, self.y, self.feature_schema, self.y_metadata = load_survivors_with_features(
             self.survivors_file,
-            target_field='holdout_quality',
+            target_field=B136_TARGET_FIELD,  # [B136 s311a] same field as the input check ('holdout_quality')
             exclude_features=_ll3["exclude"]
         )
         if _ll3["selection"] is not None:
@@ -2573,6 +2855,7 @@ class AntiOverfitMetaOptimizer:
         
         Returns dict matching MultiModelTrainer.train_model() result schema.
         """
+        _b136_check_fit_rows("neural_net", X_train, X_val)  # [B136 s308a]
         npz_path = self._export_split_npz(X_train, y_train, X_val, y_val,
                                           trial_number=trial_number, fold_idx=fold_idx)
         
@@ -3274,6 +3557,7 @@ class AntiOverfitMetaOptimizer:
         """
         # [S96A] NO torch import here — parent must stay CUDA-clean (S72/S73 invariant)
         
+        _b136_check_fit_rows("neural_net", X_train, X_val)  # [B136 s308a]
         # Export the exact split
         npz_path = self._export_split_npz(X_train, y_train, X_val, y_val)
         
@@ -3394,7 +3678,11 @@ class AntiOverfitMetaOptimizer:
                 self.logger.error(f"[CAT-B 2.1] [B94 Q3] worker metrics line has no finite numeric r2 "
                                   f"(r2={_b94_bad_r2}): fit refused")
                 _b94_drop_refused()  # [B94 Q3 F6]
-                raise RuntimeError(f"train_single_trial.py metrics line has no finite numeric r2 (r2={_b94_bad_r2})")
+                # [B136 s311a, attack s310a A4] no r2 key at all is a contract fault between the worker and this
+                # parent (a plain RuntimeError, exit 1); a present r2 that is not a finite number is a fit failure
+                _b136_cls = RuntimeError if _b94_bad_r2 == "missing" else Step5FitFailure
+                raise _b136_cls(  # [B136 s308a] a RuntimeError as before
+                    f"train_single_trial.py metrics line has no finite numeric r2 (r2={_b94_bad_r2})")
 
             # Assert enriched keys from subprocess output (replaces torch.load validation)
             if normalize_flag is None or leaky_flag is None:
@@ -3634,7 +3922,8 @@ class AntiOverfitMetaOptimizer:
                         self.model_type, X_train, y_train, X_val, y_val
                     )
                 else:
-                    raise RuntimeError(
+                    _b136_cls = Step5FitFailure if isinstance(e, Step5FitFailure) else RuntimeError  # [B136 s308a]
+                    raise _b136_cls(
                         f"[CAT-B 2.1] NN subprocess failed and --allow-inline-nn-fallback not set: {e}"
                     ) from e
         else:
@@ -3897,7 +4186,7 @@ class AntiOverfitMetaOptimizer:
                 "run_id": f"step5_{self.start_time.strftime('%Y%m%d_%H%M%S')}",
                 "parent_run_id": self.parent_run_id,
                 "outcome": "DEGENERATE_SIGNAL",
-                "exit_code": 2
+                "exit_code": _b136_degenerate_exit()  # [B136 s311a] the exit this process uses: 3 single, 2 child
             },
             
             "provenance": {
@@ -4038,6 +4327,15 @@ def r16_holdout_record(holdout_path, holdout_draws_check=None):
                          f"{holdout_path} ({n} draws); refusing to record a holdout window that is "
                          f"not the one the rows were scored against")
     return {"file": p.name, "file_sha256": hashlib.sha256(raw).hexdigest(), "draw_count": n}
+
+
+def _b136_fit_failure_exit(family, err):
+    """[B136 s308a] a fit failure: exit 3 (a compare child records it for its parent first; if it cannot, exit 1)."""
+    print(f"ERROR: [B136] {family}: fit failure: {err}", file=sys.stderr, flush=True)
+    sys.stdout.flush()
+    if not _b136_write_child_outcome("fit_failure", family, err, STEP5_ALL_FAMILIES_FAILED_EXIT):
+        sys.exit(1)
+    sys.exit(STEP5_ALL_FAMILIES_FAILED_EXIT)
 
 
 def main():
@@ -4218,6 +4516,14 @@ def main():
         sys.exit(1)
     # (no console line: an accepted run's output is unchanged; the file is in data_context.holdout_data)
 
+    # [B136 s311a, owner 12-12 08:00; s324a, owner 12-12 09:38] before any family runs (compare parent, compare
+    # child, single-model alike): a bad --test-holdout, a missing or unreadable survivors file, or a target missing
+    # on ANY row (named, counted) exits 1
+    _b136_fault = _b136_input_fault(args.survivors, args.test_holdout)
+    if _b136_fault:
+        print(f"ERROR: [B136] Step 5 refused before any family ran: {_b136_fault}", file=sys.stderr, flush=True)
+        sys.exit(1)
+
     # [W3] binding request: the report run id follows it when none was given (absent: nothing changes)
     import training_diagnostics as _td
     if _td.w3_safe_id(getattr(args, 'binding_run_id', None)):
@@ -4330,6 +4636,8 @@ def main():
             allow_target_columns_as_features=args.allow_target_columns_as_features,  # [LL-3]
             split_seed=args.split_seed,  # [S115] None = STEP5_SPLIT_SEED_DEFAULT
         )
+    except Step5FitFailure as e:  # [B136 s308a] the survivors file has no rows: nothing to fit
+        _b136_fit_failure_exit(args.model_type, e)
     except Exception as e:
         # [LL-3] a refused feature-list request exits 2 with its message, before any fitting
         if type(e).__name__ != 'ManifestError':
@@ -4370,8 +4678,11 @@ def main():
     optimizer._w3_req = (_td.w3_request(args.binding_run_id, args.binding_run_started_at, args.binding_model_id,
                                         args.model_type) if getattr(args, 'binding_run_id', None) else None)
 
-    best_config, metrics = optimizer.run(n_trials=args.trials)
-    
+    try:
+        best_config, metrics = optimizer.run(n_trials=args.trials)
+    except Step5FitFailure as e:  # [B136 s308a] only the named fit failures; any other error propagates (exit 1)
+        _b136_fit_failure_exit(args.model_type, e)
+
     # Check for degenerate exit
     if hasattr(optimizer, 'degenerate_exit') and optimizer.degenerate_exit:
         print()
@@ -4385,10 +4696,20 @@ def main():
         print("✅ Sidecar saved for WATCHER consumption")
         print("=" * 70)
         print()
-        print("EXIT CODE: 2 (DEGENERATE_SIGNAL)")
+        if _b136_degenerate_exit() == B136_DEGENERATE_CHILD_EXIT:  # [B136 s308a/s311a] a compare child: 2, recorded
+            print("EXIT CODE: 2 (DEGENERATE_SIGNAL)")
+            print("WATCHER should consume sidecar and decide recovery action")
+            print("=" * 70)
+            sys.stdout.flush()
+            if not _b136_write_child_outcome("degenerate_signal", args.model_type, "target has no variance",
+                                             B136_DEGENERATE_CHILD_EXIT):
+                sys.exit(1)
+            sys.exit(B136_DEGENERATE_CHILD_EXIT)
+        # [B136 s308a, owner 2026-12-12 F3/F4] single-model mode: its one family stopped early = every family: exit 3
+        print(f"EXIT CODE: {STEP5_ALL_FAMILIES_FAILED_EXIT} (DEGENERATE_SIGNAL: the only family could not train)")
         print("WATCHER should consume sidecar and decide recovery action")
         print("=" * 70)
-        sys.exit(2)
+        sys.exit(_b136_degenerate_exit())
     
     print()
     print("=" * 70)
