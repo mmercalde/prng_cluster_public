@@ -697,9 +697,34 @@ def g3_manifest():
     elif str((n1.get("param_docs", {}).get("rule_a_cap") or {}).get("description", "")
              ).startswith("[ITEM 6 LANE C, Step 0 switch b]"):
         b1c["param_docs"]["rule_a_cap"] = n1["param_docs"]["rule_a_cap"]
+    # [LAND 8, 50222bb, 2026-12-08] Land 8 (owner hand-landed) rewrote exactly two Step 1
+    # description strings; both carry the old (BASE) or both the new wording, verbatim, on top of
+    # BASE or BASE + lane C. Constants, not git show 50222bb, so the gate needs no extra commit.
+    _l8 = ((("parameter_bounds", "window_trials", "description"),
+            "Number of Optuna trials for window parameter optimization.",
+            "Number of NEW Optuna trial attempts this run adds, fresh or resumed (a pruned attempt "
+            "uses one without completing)."),
+           (("param_docs", "study_name", "description"),
+            "Optuna study DB name to resume (e.g. 'window_opt_1772507547'). Empty = auto-select "
+            "most recent incomplete study.",
+            "Optuna study DB name to resume (e.g. window_opt_1772507547). Empty string, serial runs "
+            "(--n-parallel 1) = auto-select the most recent eligible study holding a COMPLETE trial "
+            "whose recorded dataset / PRNG / seed-range identity matches this run and that no named "
+            "resume under another identity has marked mixed; the run refuses (naming each study) "
+            "if studies were checked and none matches, and starts fresh if there was none to "
+            "check. --n-parallel > 1 auto-selects by sampler record only (no identity check). A "
+            "named study is resumed as given. Only used when --resume-study is set."))
+
+    def _land8(m):
+        m = json.loads(json.dumps(m))
+        for (a, b, c), old, new in _l8:
+            assert m[a][b][c] == old, f"BASE {a}.{b}.{c} is not the pre-Land 8 wording"
+            m[a][b][c] = new
+        return m
     _order = lambda m: [list(m["default_params"]), list(m["actions"][0]["args_map"]),
                         list(m.get("param_docs", {}))]
-    assert n1 == b1 or (n1 == b1c and _order(n1) == _order(b1c)), \
+    assert any(n1 == e and _order(n1) == _order(e)
+               for e in (b1, b1c, _land8(b1), _land8(b1c))), \
         "Step 1 manifest changed (Beta: do not remove trse_context from Step 1)"
     assert "trse_context" in json.dumps(n1)
     return "three keys removed, rest equal to BASE, Step 1 manifest unchanged"
