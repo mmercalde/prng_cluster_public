@@ -131,6 +131,14 @@ class WindowConfig:
         """Convert to dictionary for JSON serialization"""
         return asdict(self)
 
+class SkipBoundsOutOfRangeError(ValueError):
+    """[B123 s359a] A sampler skip bound is not a whole number from 0 to 2^31-2 (s363a F3)."""
+
+
+# [B123 s359a] the four sampler skip bounds SearchBounds.check_skip_bounds checks
+_SKIP_BOUND_FIELDS = ('min_skip_min', 'max_skip_min', 'min_skip_max', 'max_skip_max')
+
+
 @dataclass
 class SearchBounds:
     """
@@ -175,7 +183,31 @@ class SearchBounds:
             max_reverse_threshold=cfg["reverse_threshold"]["max"],
             default_forward_threshold=cfg["forward_threshold"].get("default", 0.50),
             default_reverse_threshold=cfg["reverse_threshold"].get("default", 0.50)
-        )
+        ).check_skip_bounds(config_path)
+
+    def check_skip_bounds(self, source: str = "the search bounds") -> 'SearchBounds':
+        """[B123 s359a, owner 2026-12-12 13:57 item 3 and 16:24 item 3: "skip bounds from
+        distributed_config.json above 2^31-1 are refused"] THE one check of the four sampler skip
+        bounds. Each must be a whole number (not a bool) from 0 to _B123_SKIP_BOUND_MAX: the GPU
+        worker passes a sampled skip to the kernel as a 32-bit signed integer
+        (sieve_gpu_worker.py:214, cp.int32), where a larger value would wrap silently.
+        [s363a, owner 2026-12-14 08:13 F3, amending 12-12 16:24 item 3: "ceiling to 2^31-2 in
+        check_skip_bounds"] The kernel loops `for (int skip = skip_min; skip <= skip_max; skip++)`
+        (prng_registry.py:421, :478, :530 and siblings) never end at skip_max = 2^31-1, so the
+        ceiling is 2^31-2. Raises SkipBoundsOutOfRangeError naming every bad bound; returns self
+        when all four are usable. Today's distributed_config.json (skip_min 0..10, skip_max
+        10..250) passes unchanged."""
+        most = _B123_SKIP_BOUND_MAX
+        bad = [f"{k}={getattr(self, k)!r}" for k in _SKIP_BOUND_FIELDS
+               if not (isinstance(getattr(self, k), int) and not isinstance(getattr(self, k), bool)
+                       and 0 <= getattr(self, k) <= most)]
+        if bad:
+            raise SkipBoundsOutOfRangeError(
+                f"{source}: skip bound {', '.join(bad)} refused: each skip bound must be a whole "
+                f"number from 0 to {most}: the sieve worker passes it as a 32-bit signed integer, "
+                f"and the kernel's skip loop does not end at {most + 1}. No study was opened "
+                f"and no sieve was started.")
+        return self
 
     def __post_init__(self):
         """Initialize session options if not provided"""
@@ -1187,6 +1219,29 @@ def run_bayesian_optimization(
     reverse_count = best_result.get('reverse_count', 0)
     bidirectional_count = best_result.get('bidirectional_count', 0)
     
+    # [B123] the top-level window fields describe the newest trial that contributed survivors to
+    # the generation ON DISK, not this run's best. best_config / best_result stay this run's own
+    # (the TRSE entry and the confidence below are about this run).
+    from window_optimizer_bayesian import (b123_error_text, b123_print,
+                                           describe_published_generation, published_window_fields)
+    _unreadable = {}
+    try:
+        _published = describe_published_generation()
+    except Exception as _e:
+        # The generation is already published: failing here would lose this file and
+        # train_history.json, and a retry would publish again. Say so in the file instead.
+        _published = {'published_generation_id': results.get('published_generation_id'),
+                      'published_trials': []}
+        _unreadable = {'published_generation_error': b123_error_text(_e)}
+        b123_print(f"⚠️  [B123] the published generation could not be described: "
+                   f"{b123_error_text(_e)}")
+    _published_fields = published_window_fields(_published)
+    _this_run_contributed = None if _unreadable else any(
+        t['generation_id'] == results.get('published_generation_id')
+        for t in _published['published_trials'])
+    _described_config = (_published['published_trials'][0] if _published_fields
+                         else best_config)
+
     optimal_config = {
         'window_size': best_config['window_size'],
         'offset': best_config['offset'],
@@ -1201,7 +1256,19 @@ def run_bayesian_optimization(
         'forward_count': forward_count,
         'reverse_count': reverse_count,
         'bidirectional_count': bidirectional_count
-    }
+    } if not _published_fields else {
+        # [B123] every one of these comes from ONE trial: the newest that contributed survivors
+        # to the generation on disk (its own run's seed_count and skip mode included)
+        'prng_type': prng_type, **_published_fields}
+    optimal_config.update(
+        window_fields_describe=('newest_published_trial' if _published_fields
+                                else 'best_trial_of_run_published_generation_unreadable'
+                                if _unreadable else 'best_trial_of_run_not_published'),
+        **_published, **_unreadable,
+        this_run_contributed_survivors=_this_run_contributed,
+        latest_trial=results.get('latest_trial'),
+        **{k: results[k] for k in ('settings_file_write_error',) if k in results},  # why it failed
+    )
     # [WINDOW-ANCHOR BRIEF II] recorded only when on; a bounded run's file is unchanged.
     # `offset` above keeps its legacy name and means window_anchor.
     if derived_anchor_domain is True:
@@ -1264,7 +1331,7 @@ def run_bayesian_optimization(
     # legitimate 0.0 survives, and when nothing resolves the resolver raises
     # rather than inventing. On a raise the field is OMITTED. It is never
     # replaced by a constant and never clamped into range.
-    _best_config_view = _MappingAttrView(best_config)
+    _best_config_view = _MappingAttrView(_described_config)
     _executed_thresholds = {}
     for _direction in ('forward', 'reverse'):
         try:
@@ -1284,12 +1351,13 @@ def run_bayesian_optimization(
     if _executed_thresholds:
         optimal_config['executed_thresholds'] = {
             **{f"{_d}_threshold": _v for _d, _v in _executed_thresholds.items()},
-            'source': 'winning_trial_window_config',
+            'source': ('newest_published_trial' if _published_fields
+                       else 'winning_trial_window_config'),
             'resolver': 'window_optimizer_integration_final.resolve_directional_threshold',
         }
 
     _suggested_params = {
-        "window_size": best_config['window_size'],
+        "window_size": _described_config['window_size'],
         "k_folds": 5,
     }
     for _direction, _value in _executed_thresholds.items():
@@ -1460,6 +1528,172 @@ def _s145_plan_iterations(iterations):
     return iterations
 
 
+class IncompletePublishedSettingsError(ValueError):
+    """A Step 1 settings file was given to --config-file, but it does not hold every setting."""
+
+
+def _b123_check_window_fields(config, config_file, session_options):
+    """[B123 s285a point 6] Any --config-file, also one written by hand: a window field that is
+    there must be one the sieve can run, or the run is refused before any coordinator exists, with
+    a message naming the field. An absent field keeps its default, as before. `session_options` are
+    the governed session sets (SearchBounds.session_options)."""
+    if not isinstance(config, dict):
+        raise IncompletePublishedSettingsError(
+            f"{config_file} cannot be used with --config-file: it is not a JSON object. "
+            f"No sieve was started.")
+
+    def whole(v, least, most=None):
+        return (isinstance(v, int) and not isinstance(v, bool) and v >= least
+                and (most is None or v <= most))
+    # [B123 s326a, attack s320a F5] the GPU worker passes each skip bound to the kernel as a
+    # 32-bit signed integer (sieve_gpu_worker.py:214, cp.int32(skip_min), cp.int32(skip_max)); a
+    # larger value would wrap silently (2**32+5 -> 5, 2**31+5 -> negative), so it is refused here.
+    # [s367a, owner 2026-12-14 08:53: "the --config-file route must use the same 2^31-2 ceiling"]
+    # the ceiling is check_skip_bounds' shared _B123_SKIP_BOUND_MAX: the kernel loop
+    # `skip <= skip_max; skip++` (prng_registry.py:421) does not end at 2^31-1
+    most = _B123_SKIP_BOUND_MAX
+    _why = (f'a whole number from 0 to {most}: the sieve worker passes it as a 32-bit signed '
+            f'integer, and the kernel\'s skip loop does not end at {most + 1}')
+    rules = (('window_size', 1, None, 'a whole number of at least 1'),
+             ('offset', 0, None, 'a whole number of at least 0'),
+             ('skip_min', 0, most, _why),
+             ('skip_max', 0, most, _why))
+    bad = [f"{k}={config[k]!r} (must be {what})" for k, least, top, what in rules
+           if k in config and not whole(config[k], least, top)]
+    # [B123 s313a, Beta R2 Q3] the pair is resolved ONCE, with the defaults the sieve call uses
+    # for an absent bound, and the resolved pair is what is checked and what run_with_config
+    # dispatches: a lone skip_min above the default maximum (or a lone skip_max below the default
+    # minimum) is refused here, never sent to the sieve as an empty range
+    skip_pair = _b123_resolve_skip_pair(config)
+    if not bad and skip_pair[0] > skip_pair[1]:
+        absent = [f"{k} absent, so the default {d} was used" for k, d in
+                  zip(('skip_min', 'skip_max'), _B123_SKIP_DEFAULTS) if k not in config]
+        bad.append(f"skip_min={skip_pair[0]!r} is above skip_max={skip_pair[1]!r}"
+                   + (f" ({'; '.join(absent)})" if absent else ""))
+    known = {s for option in session_options for s in option}
+    sessions = config.get('sessions')
+    if 'sessions' in config and not (
+            isinstance(sessions, list) and sessions and len(set(map(repr, sessions))) == len(sessions)
+            and all(isinstance(s, str) and s in known for s in sessions)):
+        bad.append(f"sessions={sessions!r} (must be a list of distinct names from "
+                   f"{sorted(known)})")
+    if bad:
+        raise IncompletePublishedSettingsError(
+            f"{config_file} cannot be used with --config-file: {'; '.join(bad)}. "
+            f"No sieve was started.")
+    return skip_pair
+
+
+# [B123 s313a] the (skip_min, skip_max) run_with_config has always used for an absent skip bound
+_B123_SKIP_DEFAULTS = (0, 50)
+# [B123 s326a, attack s320a F5] the int32 cast limit: sieve_gpu_worker.py:214 casts each bound
+# with cp.int32, and nothing above this survives the cast
+_B123_SKIP_INT32_MAX = 2 ** 31 - 1
+# [s363a, owner 2026-12-14 08:13 F3; s367a, owner 08:53] the largest skip bound accepted on both
+# Step 1 routes, check_skip_bounds (sampler bounds) and _b123_check_window_fields (the
+# --config-file pair): the kernel loop `skip <= skip_max; skip++` (prng_registry.py:421) does not
+# end at INT32_MAX
+_B123_SKIP_BOUND_MAX = _B123_SKIP_INT32_MAX - 1
+
+
+def _b123_resolve_skip_pair(config):
+    """[B123 s313a, Beta R2 Q3] THE one place that turns a --config-file into the skip pair the
+    sieve gets: each bound from the config, an absent one from _B123_SKIP_DEFAULTS. Validation of
+    the resolved pair is _b123_check_window_fields'; the caller dispatches exactly what it returns."""
+    return tuple(config.get(k, d) for k, d in zip(('skip_min', 'skip_max'), _B123_SKIP_DEFAULTS))
+
+
+# What a Step 1 file of main writes as `executed_thresholds` beside the thresholds
+# (window_optimizer.py, the D-4 block of the optimal-config writer).
+_B123_EXECUTED_SOURCES = ('winning_trial_window_config', 'newest_published_trial')
+_B123_EXECUTED_RESOLVER = 'window_optimizer_integration_final.resolve_directional_threshold'
+
+
+def _b123_executed_record(config, config_file):
+    """[B123 s285a point 6] The `executed_thresholds` record of a Step 1 file, checked: {direction:
+    threshold} of the directions it records; {} when the config has no such record (written by
+    hand). The record is intact only when it has exactly the shape the writer gives it: a dict
+    with `source` and `resolver` as written, nothing else but the two thresholds, and each
+    threshold that is there a number from 0 to 1. Anything else is damage, and the run is refused
+    (owner, 2026-12-10 23:55: never guess past damage). The file has no sha256 of its own, so a
+    threshold changed to another possible one cannot be seen."""
+    if 'executed_thresholds' not in config:
+        return {}
+    from window_optimizer_bayesian import b123_is_threshold
+    record = config['executed_thresholds']
+    names = ('forward_threshold', 'reverse_threshold')
+    if not (isinstance(record, dict) and set(record) <= {*names, 'source', 'resolver'}
+            and record.get('source') in _B123_EXECUTED_SOURCES
+            and record.get('resolver') == _B123_EXECUTED_RESOLVER
+            and all(b123_is_threshold(record[k]) for k in names if k in record)):
+        raise IncompletePublishedSettingsError(
+            f"{config_file} cannot be used with --config-file: its executed_thresholds record is "
+            f"damaged ({record!r:.200}), so the thresholds its sieve ran cannot be known. "
+            f"No sieve was started.")
+    return {k.split('_')[0]: float(record[k]) for k in names if k in record}
+
+
+def _b123_config_for_reuse(config, config_file):
+    """[B123] The executed thresholds that a Step 1 file recorded, {} for a config without them.
+
+    A Step 1 file says with `window_fields_describe` which trial its window fields describe. When
+    that trial's settings could not be proven they are null in the file, on purpose. Such a file
+    cannot be replayed: this raises and names what is missing and why, so nothing is replaced by a
+    default. S178 D-4: `executed_thresholds` is what the sieve ran, separate from a proposal.
+
+    s285a point 6: a Step 1 file written by main (no `window_fields_describe`) that records
+    executed thresholds is replayed at them when that record is intact, and refused when it is
+    damaged; a direction it does not record, with no threshold of its own in the file, is refused
+    too: the code cannot tell what ran. A threshold written in the config itself wins, as before."""
+    if not isinstance(config, dict):
+        return {}
+    if 'window_fields_describe' not in config:
+        recorded = _b123_executed_record(config, config_file)
+        if not recorded and 'executed_thresholds' not in config:
+            return {}
+        from window_optimizer_bayesian import b123_is_threshold
+        unknown = [d for d in ('forward', 'reverse')
+                   if d not in recorded and not b123_is_threshold(config.get(f'{d}_threshold'))]
+        if unknown:
+            raise IncompletePublishedSettingsError(
+                f"{config_file} cannot be used with --config-file: its executed_thresholds record "
+                f"has no {' and no '.join(f'{d}_threshold' for d in unknown)}, so the threshold its "
+                f"sieve ran cannot be known. Add the threshold to a copy of the file if you know "
+                f"it. No sieve was started.")
+        return recorded
+    _b123_executed_record(config, config_file)
+
+    from window_optimizer_bayesian import b123_is_threshold
+
+    def number(v):
+        return isinstance(v, (int, float)) and not isinstance(v, bool)
+    missing = [k for k in ('window_size', 'offset', 'skip_min', 'skip_max')
+               if not number(config.get(k))]
+    sessions = config.get('sessions')
+    if not (isinstance(sessions, list) and sessions and all(isinstance(s, str) for s in sessions)):
+        missing.append('sessions')
+    executed, recorded = config.get('executed_thresholds'), {}
+    for direction in ('forward', 'reverse'):
+        value = executed.get(f'{direction}_threshold') if isinstance(executed, dict) else None
+        if b123_is_threshold(value):
+            recorded[direction] = float(value)
+        elif value is not None or not b123_is_threshold(config.get(f'{direction}_threshold')):
+            missing.append(f'executed {direction}_threshold')
+        own = config.get(f'{direction}_threshold')      # wins over the recorded one
+        if own is not None and not b123_is_threshold(own):
+            missing.append(f'top-level {direction}_threshold')
+    if missing:
+        newest = (config.get('published_trials') or [{}])[0]
+        why = newest.get('settings_unavailable_reason') or (
+            f"the file describes {config['window_fields_describe']!r} and has "
+            f"status {config.get('status')!r}")
+        raise IncompletePublishedSettingsError(
+            f"{config_file} cannot be used with --config-file: it has no usable "
+            f"{', '.join(missing)}. Reason: {why}. Nothing was started. Add the missing settings to "
+            f"a copy of the file if you know them, or run a new window search.")
+    return recorded
+
+
 def run_with_config(
     config_file: str,
     lottery_file: str,
@@ -1587,6 +1821,12 @@ def run_with_config(
     # Load config
     with open(config_file, 'r') as f:
         config = json.load(f)
+    # [B123] before any coordinator exists: a config with settings missing is refused, and the
+    # thresholds its file recorded as executed are the ones this run uses (None: not recorded)
+    _recorded_thresholds = _b123_config_for_reuse(config, config_file)
+    # [B123 s313a, Beta R2 Q3] the resolved and validated skip pair; the same pair is dispatched
+    _skip_min, _skip_max = _b123_check_window_fields(
+        config, config_file, SearchBounds.from_config().session_options)
 
     # NEW: Check if config has test_both_modes set
     test_both_modes = config.get('test_both_modes', False)
@@ -1602,7 +1842,7 @@ def run_with_config(
     print(f"\nConfiguration:")
     print(f"  Window size: {config.get('window_size', 1024)}")
     print(f"  Offset: {config.get('offset', 100)}")
-    print(f"  Skip range: [{config.get('skip_min', 0)}, {config.get('skip_max', 50)}]")
+    print(f"  Skip range: [{_skip_min}, {_skip_max}]")
     print(f"  Sessions: {config.get('sessions', ['midday', 'evening'])}")
     print(f"  PRNG: {config.get('prng_type', 'java_lcg')}")
     print("="*80 + "\n")
@@ -1648,10 +1888,22 @@ def run_with_config(
     # sieving at an invented threshold.
     _bounds = SearchBounds.from_config()
     _config_view = _MappingAttrView(config)
+    # [B123] recorded executed thresholds take the place of the governed default, never of a
+    # threshold written in the config itself
     _forward_threshold = resolve_directional_threshold(
-        _config_view, 'forward', default=_bounds.default_forward_threshold)
+        _config_view, 'forward',
+        default=_recorded_thresholds.get('forward', _bounds.default_forward_threshold))
     _reverse_threshold = resolve_directional_threshold(
-        _config_view, 'reverse', default=_bounds.default_reverse_threshold)
+        _config_view, 'reverse',
+        default=_recorded_thresholds.get('reverse', _bounds.default_reverse_threshold))
+    # [B123] whatever the source, and for a config written by hand too: the values the sieve gets
+    from window_optimizer_bayesian import b123_is_threshold
+    for _name, _value in (('forward_threshold', _forward_threshold),
+                          ('reverse_threshold', _reverse_threshold)):
+        if not b123_is_threshold(_value) or isinstance(config.get(_name), bool):
+            raise IncompletePublishedSettingsError(
+                f"{config_file} cannot be used with --config-file: the sieve would run at "
+                f"{_name}={_value!r}, and a threshold is a number from 0 to 1. No sieve was started.")
     print(f"  Thresholds (resolved): forward={_forward_threshold}, "
           f"reverse={_reverse_threshold}")
 
@@ -1660,8 +1912,8 @@ def run_with_config(
         window_size=config.get('window_size', 1024),
         offset=config.get('offset', 100),
         sessions=config.get('sessions', ['midday', 'evening']),
-        skip_min=config.get('skip_min', 0),
-        skip_max=config.get('skip_max', 50),
+        skip_min=_skip_min,                 # [B123 s313a] the validated pair, as resolved
+        skip_max=_skip_max,
         forward_threshold=_forward_threshold,
         reverse_threshold=_reverse_threshold,
     )
@@ -2209,6 +2461,16 @@ def main():
         if _s1s_why:
             parser.error(f"--optuna-sampler {args.step1_sampler} is refused with: "
                          + "; ".join(_s1s_why))
+    if not getattr(args, 'config_file', None):
+        # [B123 s359a, owner 2026-12-12 16:24 item 3] the sampler's skip bounds from
+        # distributed_config.json, 0..2^31-2 (s363a) (SearchBounds.check_skip_bounds, the one check),
+        # refused here, before fleet or dataset verification and before MultiGPUCoordinator.
+        # (The --config-file route loads the same bounds, also checked, in run_with_config
+        # before its coordinator.) The child's optimize_window preflight checks them again.
+        try:
+            SearchBounds.from_config()
+        except SkipBoundsOutOfRangeError as _e:
+            parser.error(str(_e))
 
     # ========================================================================
     # [RESOLVED EXECUTION SET] RUN-START FLEET AUTHORITY — resolve once, freeze

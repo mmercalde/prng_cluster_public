@@ -326,6 +326,1259 @@ class ResultScorer:
 
 
 # ============================================================================
+# [B123] WHAT optimal_window_config.json SAYS ABOUT THE PUBLISHED GENERATION
+#
+# Owner 2026-12-09 08:46 and 2026-12-10 07:47: the file lists EVERY trial that contributed
+# survivors to the published generation, each with its own run's settings; the top-level window
+# fields describe the newest of them; the latest attempted trial has its own field.
+# The generation on disk is the authority: which trials contributed is read from its rows and
+# its provenance chain, never from the study's best trial.
+# ============================================================================
+
+# Trial user attribute written by optimize_window before the trial's sieve. The rows carry a
+# per-process ordinal (1-based) in `trial_number`, not Optuna's number, and no thresholds,
+# sessions or seed range; this attribute is the join between the two.
+STEP1_RUN_RECORD_ATTR = "step1_run_record"
+# One settings file per generation, beside (never inside) the immutable generation directories.
+# Its sha256 is recorded at write time in a second directory and checked at every read.
+PUBLISHED_TRIALS_DIRNAME = "step1_published_trials"
+PUBLISHED_TRIALS_SHA_DIRNAME = "step1_published_trials_sha256"
+PUBLISHED_TRIALS_SCHEMA = "tfm.step1_published_trials.v1"
+_B123_WINDOW_KEYS = ("window_size", "offset", "skip_min", "skip_max")
+_B123_RUN_KEYS = ("seed_start", "seed_count", "test_both_modes")
+_B123_CONFIG_KEYS = _B123_WINDOW_KEYS + ("sessions", "forward_threshold", "reverse_threshold")
+_B123_COUNT_KEYS = ("forward_count", "reverse_count", "bidirectional_count")
+# The only fields a settings file or a study may supply: what the rows do not carry, the sha256 of
+# the study file they were read from, and the counts the trial's sealed run record holds (used only
+# where the rows lost a skip mode, see _b123_counts).
+# Row counts, window, seed range, skip modes and generation ids always come from the generation.
+_B123_SETTING_KEYS = ("trial_number", "study_name", "score", "sessions", "forward_threshold",
+                      "reverse_threshold", "trial_started_at",
+                      "settings_study_file_sha256", "execution_counts")
+_B123_FILE_KEYS = {"schema", "generation_id", "artifact_sha256", "sidecar_sha256", "trials",
+                   "unavailable", "run_record_failures", "lookup_study_files_sha256",
+                   "own_study_files_sha256"}
+# [B123 s313a, L-B] Study user attribute: the lowest Optuna number from which every trial of the
+# study that runs a sieve stores a run record. Written by the first trial of every run, before
+# any record (Step1ChunkState.before_trial). A trial at or above it with no run record is a trial
+# whose record was lost: it may be the trial of rows that a checkpoint lookup is asked about, so
+# while one is there no checkpoint lookup is proven (owner, 2026-12-12 08:25).
+STEP1_RUN_RECORDS_FROM_ATTR = "step1_run_records_from_trial"
+# [B123 s313a, Beta R2 Finding 2] the SQLite files whose bytes can decide what a study holds
+_B123_STUDY_SIDECARS = ("-journal", "-wal", "-shm")
+# [B123 s326a, L-H] Which RUN wrote the rows of one row number of a checkpoint. A run is one Step 1
+# process; its identity (`run_identity`, a random 128-bit hex string made when the process starts)
+# is sealed into every run record it stores. Before a trial's sieve the run writes one binding file
+# per row number into the checkpoint folder, beside the checkpoint members, so the binding travels
+# with the rows: a checkpoint put back from a copy brings back the bindings of the rows it holds. A
+# trial is the one of a group of rows only when its sealed record names the checkpoint id, the row
+# number AND the run identity that the checkpoint's binding names. A study file that is removed, or
+# put back from an older copy, cannot supply that trial; the settings then read "unavailable" (owner
+# 2026-12-12 08:25 and 09:59: "never another run's trial").
+STEP1_ROW_RUNS_DIRNAME = "step1_b123_row_runs"
+_B123_BINDING_SCHEMA = "tfm.step1_row_run_binding.v1"
+_B123_BINDING_KEYS = {"schema", "checkpoint_run_id", "record_trial_number", "run_identity",
+                      "study_name", "record_sha256"}
+
+
+# Why a settings file was not used when there is none at all: neither the file nor a record of its
+# sha256. The settings are then "unavailable": a reader knows no checkpoint run id, and the studies
+# are never searched for a trial that resembles the rows (owner, 2026-12-11 12:11: "drop the study
+# lookup"). Damage is never replaced by a guess either (owner, 2026-12-10 23:55).
+_B123_NO_SETTINGS_FILE = "no settings file"
+
+
+def b123_print(text) -> None:
+    """Print a B123 message. What a message says about the settings file or a run record is also
+    in the settings file or optimal_window_config.json, so a print that fails (a closed pipe, text
+    that stdout cannot encode) is dropped: it never stops a run."""
+    try:
+        print(text)
+    except Exception:
+        pass
+
+
+def b123_error_text(exc) -> str:
+    """"Type: message" of an error, also of one whose message cannot be turned into text."""
+    try:
+        return f"{type(exc).__name__}: {exc}"
+    except Exception:
+        return f"{type(exc).__name__}: (its message cannot be turned into text)"
+
+
+def b123_is_threshold(v) -> bool:
+    """A match rate the sieve can have run at; NaN fails both comparisons."""
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and 0 <= v <= 1
+
+
+def _b123_is_int(v) -> bool:
+    return isinstance(v, int) and not isinstance(v, bool)
+
+
+def _b123_offset_seconds() -> int:
+    """This process's UTC offset now. Optuna stores local times without a zone."""
+    return int(_patch_datetime.now().astimezone().utcoffset().total_seconds())
+
+
+def _b123_utc_now() -> str:
+    from datetime import timezone
+    return _patch_datetime.now(timezone.utc).isoformat()
+
+
+def _b123_sealed(record) -> Dict[str, Any]:
+    """`record` with the sha256 of everything else in it, so that damage to any one value shows."""
+    import hashlib
+    body = {k: v for k, v in record.items() if k != "record_sha256"}
+    return {**body, "record_sha256": hashlib.sha256(
+        _patch_json.dumps(body, sort_keys=True).encode("utf-8")).hexdigest()}
+
+
+def _b123_seal_fits(record) -> bool:
+    return (isinstance(record, dict)
+            and record.get("record_sha256") == _b123_sealed(record)["record_sha256"])
+
+
+def _b123_possible(settings) -> Dict[str, Any]:
+    """`settings` without a threshold that the sieve cannot have run at."""
+    return {k: v for k, v in settings.items()
+            if not k.endswith("_threshold") or b123_is_threshold(v)}
+
+
+def b123_new_run_identity() -> str:
+    """[B123 s326a, L-H] A new run identity: 128 random bits as 32 hex digits, one per Step 1 run."""
+    import uuid
+    return uuid.uuid4().hex
+
+
+def _b123_is_run_identity(v) -> bool:
+    return isinstance(v, str) and len(v) == 32 and set(v) <= set("0123456789abcdef")
+
+
+def step1_row_run_binding(*, checkpoint_run_id, record_trial_number, run_identity,
+                          study_name) -> Dict[str, Any]:
+    """[B123 s326a, L-H] The sealed binding of one row number of a checkpoint to the run that
+    writes its rows. Raises on a value that could not be read back as one."""
+    if not (isinstance(checkpoint_run_id, str) and checkpoint_run_id
+            and _b123_is_int(record_trial_number) and record_trial_number >= 1
+            and _b123_is_run_identity(run_identity) and isinstance(study_name, str)
+            and study_name):
+        raise ValueError("no checkpoint run id, row number, run identity or study name to bind")
+    return _b123_sealed({"schema": _B123_BINDING_SCHEMA, "checkpoint_run_id": checkpoint_run_id,
+                         "record_trial_number": int(record_trial_number),
+                         "run_identity": run_identity, "study_name": study_name})
+
+
+def write_row_run_binding(checkpoint_dir, binding) -> None:
+    """[B123 s326a, L-H] Store `binding` in the checkpoint folder, replacing the one of the same
+    row number (a run that reuses a row number after a lost flush writes those rows now). Written
+    whole: temporary file, fsync, rename, fsync of the folder. Raises when that fails."""
+    from utils import run_finalizer as rf
+    if not checkpoint_dir:
+        raise ValueError("no checkpoint folder is known")
+    folder = _patch_Path(checkpoint_dir) / STEP1_ROW_RUNS_DIRNAME
+    folder.mkdir(parents=True, exist_ok=True)
+    target = folder / f"{binding['record_trial_number']}.json"
+    tmp = target.with_suffix(".tmp")
+    rf._write_and_fsync_bytes(tmp, _patch_json.dumps(binding, sort_keys=True).encode("utf-8"))
+    tmp.rename(target)
+    rf._fsync_dir(folder)
+
+
+def read_row_run_bindings(checkpoint_dir, checkpoint_run_id) -> Dict[int, Any]:
+    """[B123 s326a, L-H] {row number: the binding's run identity, or why there is no usable one}
+    for every binding file in the checkpoint folder. Never raises; a row number without a file is
+    absent. A file that does not match its own sha256, names another checkpoint or another row
+    number than its name, or has missing or unknown fields is damage: its rows read unavailable."""
+    out = {}
+    try:
+        folder = _patch_Path(checkpoint_dir) / STEP1_ROW_RUNS_DIRNAME
+        if not checkpoint_dir or not folder.is_dir():
+            return out
+        files = sorted(folder.glob("*.json"))
+    except Exception:
+        return out
+    for path in files:
+        try:
+            n = int(path.stem) if path.stem.isdigit() and path.stem == str(int(path.stem)) else None
+        except ValueError:
+            n = None
+        if n is None:
+            continue                        # not a binding's name; no row number can ask for it
+        try:
+            b = _patch_json.loads(path.read_bytes())
+            if not (isinstance(b, dict) and set(b) == _B123_BINDING_KEYS and _b123_seal_fits(b)):
+                raise ValueError("it does not match its own sha256 or has missing or unknown fields")
+            if b["schema"] != _B123_BINDING_SCHEMA or not _b123_is_run_identity(b["run_identity"]):
+                raise ValueError("its schema or run identity is not usable")
+            if (b["checkpoint_run_id"], b["record_trial_number"]) != (checkpoint_run_id, n):
+                raise ValueError("it names another checkpoint or another row number")
+            out[n] = b["run_identity"]
+        except Exception as exc:
+            out[n] = f"the checkpoint's record of the run that wrote these rows is damaged " \
+                     f"({b123_error_text(exc)})"
+    return out
+
+
+def step1_run_record(config, *, record_trial_number, seed_start, seed_count, test_both_modes,
+                     forward_threshold, reverse_threshold, checkpoint_run_id,
+                     run_identity) -> Dict[str, Any]:
+    """The STEP1_RUN_RECORD_ATTR value before the sieve: the row ordinal, the checkpoint its rows
+    go to, and the identity of the run (s326a, L-H): the three together name one trial. A resumed
+    checkpoint keeps its id and continues its ordinals, but a row number can be written again after
+    a lost flush; the run identity tells the two apart. Then this run's settings, what executed."""
+    if not _b123_is_run_identity(run_identity):
+        raise ValueError("no usable run identity")
+    return _b123_sealed({
+        "record_trial_number": int(record_trial_number),
+        "checkpoint_run_id": checkpoint_run_id,
+        "run_identity": run_identity,
+        "seed_start": int(seed_start), "seed_count": int(seed_count),
+        "test_both_modes": bool(test_both_modes),
+        # the offset may change during a trial: one is kept at its start, one at its end
+        "started_at_utc": _b123_utc_now(), "utc_offset_seconds": _b123_offset_seconds(),
+        "config": {**{k: int(getattr(config, k)) for k in _B123_WINDOW_KEYS},
+                   "sessions": list(config.sessions),
+                   "forward_threshold": float(forward_threshold),
+                   "reverse_threshold": float(reverse_threshold)},
+    })
+
+
+def step1_mode_counts(rows, record_trial_number) -> Dict[str, Dict[str, int]]:
+    """{skip mode: survivor counts} of one trial, from the accumulator rows it appended, as the
+    generation stores them (float32). Stored in the trial's run record as `mode_counts`: the
+    study's own `result_dict` holds one total over both modes, and a generation keeps one row
+    per seed, so one mode of a published trial can have no rows left to add up."""
+    out = {}
+    for r in rows:
+        if r["trial_number"] == record_trial_number and r["skip_mode"] not in out:
+            out[r["skip_mode"]] = {k: int(np.float32(r[k])) for k in _B123_COUNT_KEYS}
+    return out
+
+
+def step1_result_counts(result) -> Optional[Dict[str, int]]:
+    """The trial's own forward, reverse and bidirectional totals, as its route returned them (a
+    TestResult or a dict); None when one of them is not an integer. Forward and reverse are the
+    constant-skip ones (TestResult), so they are the only copy when constant skip left no row."""
+    get = result.get if isinstance(result, dict) else (lambda k: getattr(result, k, None))
+    out = {k: get(k) for k in _B123_COUNT_KEYS}
+    return out if all(_b123_is_int(v) and v >= 0 for v in out.values()) else None
+
+
+def step1_run_record_finished(record, rows, result=None) -> Dict[str, Any]:
+    """The STEP1_RUN_RECORD_ATTR value after the sieve: `record` with the counts its rows carry and
+    the trial's own totals (`result_counts`, s285a point 2): the sealed copy that a published count
+    is read from when a skip mode left no row."""
+    return _b123_sealed({
+        **record, "mode_counts": step1_mode_counts(rows, record["record_trial_number"]),
+        "result_counts": step1_result_counts(result),
+        "finished_at_utc": _b123_utc_now(),
+        "finished_utc_offset_seconds": _b123_offset_seconds()})
+
+
+def _b123_trial_settings(trial) -> Dict[str, Any]:
+    """One trial's own settings and counts; a key is absent when it was not recorded, when its
+    threshold is impossible, and (settings) when the trial has a run record that is damaged: the
+    result's copy is then not put in its place. Never raises."""
+    def part(d, key):
+        return d[key] if isinstance(d.get(key), dict) else {}
+    attrs = trial.user_attrs or {}
+    rec, res = part(attrs, STEP1_RUN_RECORD_ATTR), _b123_result(trial)
+    if STEP1_RUN_RECORD_ATTR in attrs and not _b123_seal_fits(rec):
+        rec, cfg = {}, {}
+    else:
+        cfg = part(rec, "config") or part(res, "config")
+    out = {k: rec[k] for k in _B123_RUN_KEYS if k in rec}
+    out.update({k: cfg[k] for k in _B123_CONFIG_KEYS if k in cfg})
+    out.update({k: res[k] for k in _B123_COUNT_KEYS if _b123_is_int(res.get(k))})
+    return _b123_possible(out)
+
+
+def latest_trial_record(trial) -> Dict[str, Any]:
+    """The `latest_trial` field: the latest ATTEMPTED trial, whether or not it was published."""
+    return {"trial_number": trial.number, "state": trial.state.name, "score": trial.value,
+            "params": _b123_possible(trial.params or {}), **_b123_trial_settings(trial)}
+
+
+def _b123_load_generation(generation_dir, expected_sidecar_sha256):
+    """(sidecar, arrays) of one generation; both files are checked by sha256 before use."""
+    import hashlib
+    import io
+    from utils import run_finalizer as rf
+    sidecar, _raw, sidecar_sha = rf._read_sidecar(generation_dir)
+    if sidecar_sha != expected_sidecar_sha256:
+        raise rf.PriorGenerationError(
+            f"{generation_dir.name}: {rf.SIDECAR_NAME} hashes to {sidecar_sha}, "
+            f"expected {expected_sidecar_sha256}")
+    raw = (generation_dir / rf.CANONICAL_NPZ_NAME).read_bytes()
+    npz_sha = hashlib.sha256(raw).hexdigest()
+    if npz_sha != sidecar["artifact_sha256"]:
+        raise rf.PriorGenerationError(
+            f"{generation_dir.name}: {rf.CANONICAL_NPZ_NAME} hashes to {npz_sha}, its sidecar "
+            f"records {sidecar['artifact_sha256']}")
+    with np.load(io.BytesIO(raw)) as z:
+        arrays = {k: z[k] for k in ("seeds", "score", "trial_number", "skip_mode",
+                                    *_B123_WINDOW_KEYS, *_B123_COUNT_KEYS)}
+    return sidecar, arrays
+
+
+def _b123_row_groups(output_root="."):
+    """(sidecar, sidecar_sha256, groups) of the CURRENT generation, or None if none is published.
+
+    One group per contributing trial, newest first. A row belongs to the oldest generation of
+    the chain that already held it: L3 keeps a prior row unless the new score is strictly
+    greater, so a row was inherited exactly when the parent holds its seed with its score."""
+    import os
+    from utils import run_finalizer as rf
+    from utils.prng_encoding import encode_skip_mode
+    root = _patch_Path(output_root) / rf.ACCUMULATOR_DIRNAME
+    if not os.path.lexists(root / rf.CURRENT_POINTER_NAME):
+        return None
+    gdir = rf._validate_current_pointer(root)
+    tip_sha = rf._parse_generation_dir_name(gdir.name)[1]
+    tip, rows = _b123_load_generation(gdir, tip_sha)
+    mode_names = {int(encode_skip_mode(m)): m for m in ("constant", "variable")}
+    keys = ("trial_number",) + _B123_WINDOW_KEYS
+    groups, pending = [], np.arange(rows["seeds"].shape[0])
+    sidecar, sidecar_sha, age = tip, tip_sha, 0
+    while pending.size:
+        parent = sidecar["parent_generation_id"]
+        if parent is None:
+            inherited = np.zeros(pending.size, dtype=bool)
+        else:
+            p_sha = sidecar["parent_sidecar_sha256"]
+            p_sidecar, p_rows = _b123_load_generation(
+                root / rf.GENERATIONS_DIRNAME / f"{parent}--{p_sha}", p_sha)
+            seeds = rows["seeds"][pending]
+            if p_rows["seeds"].size:
+                pos = np.minimum(np.searchsorted(p_rows["seeds"], seeds),
+                                 p_rows["seeds"].size - 1)
+                inherited = ((p_rows["seeds"][pos] == seeds)
+                             & (p_rows["score"][pos] == rows["score"][pending]))
+            else:
+                inherited = np.zeros(pending.size, dtype=bool)
+        own = pending[~inherited]
+        if own.size:
+            table = np.stack([rows[k][own] for k in keys], axis=1)
+            uniq, inverse = np.unique(table, axis=0, return_inverse=True)
+            inverse = np.asarray(inverse).reshape(-1)
+            for i, values in enumerate(uniq):
+                mine = own[inverse == i]
+                modes = {}
+                for m in np.unique(rows["skip_mode"][mine]):
+                    of_mode = mine[rows["skip_mode"][mine] == m]
+                    modes[mode_names[int(m)]] = {
+                        "rows": int(of_mode.size),
+                        **{k: int(rows[k][of_mode[0]]) for k in _B123_COUNT_KEYS}}
+                groups.append({"age": age, "sidecar": sidecar, "sidecar_sha256": sidecar_sha,
+                               "row_trial_number": int(values[0]),
+                               "window": {k: int(v) for k, v in zip(_B123_WINDOW_KEYS, values[1:])},
+                               "rows": int(mine.size), "modes": modes})
+        pending = pending[inherited]
+        if pending.size:
+            sidecar, sidecar_sha, age = p_sidecar, p_sha, age + 1
+    return tip, tip_sha, groups
+
+
+def _b123_settings_paths(output_root, generation_id):
+    """(settings file, the file that records its sha256) of one generation."""
+    from utils import run_finalizer as rf
+    acc = _patch_Path(output_root) / rf.ACCUMULATOR_DIRNAME
+    return (acc / PUBLISHED_TRIALS_DIRNAME / f"{generation_id}.json",
+            acc / PUBLISHED_TRIALS_SHA_DIRNAME / f"{generation_id}.json.sha256")
+
+
+def _b123_stamp(record, key):
+    """An aware UTC time of a run record; raises when it is absent or has no zone."""
+    at = _patch_datetime.fromisoformat(record[key])
+    if at.utcoffset() is None:
+        raise ValueError(f"{key} has no time zone")
+    return at
+
+
+def _b123_utc(record, offset_key, naive_local):
+    """A naive local datetime of Optuna as an aware UTC one, by the offset the process that ran the
+    trial recorded, never by the reader's own time zone."""
+    from datetime import timedelta, timezone
+    offset = record[offset_key]
+    if not _b123_is_int(offset) or not -12 * 3600 <= offset <= 14 * 3600:
+        raise ValueError(f"{offset_key} is not a UTC offset")
+    return (naive_local - timedelta(seconds=offset)).replace(tzinfo=timezone.utc)
+
+
+def _b123_times(trial):
+    """(earliest start, latest end) of a trial with a run record, in UTC. The end is None while the
+    trial is unfinished or when its times are not in order (a clock was set back). Each event is
+    read both from the record's own UTC time and from Optuna's local time with the offset recorded
+    at that event; an unusable time or offset raises."""
+    from datetime import timedelta
+    r = trial.user_attrs[STEP1_RUN_RECORD_ATTR]
+    started = _b123_stamp(r, "started_at_utc")
+    local = ([_b123_utc(r, "utc_offset_seconds", trial.datetime_start)]
+             if trial.datetime_start else [])
+    start = min([started, *local])
+    if r.get("mode_counts") is None or not trial.datetime_complete:
+        return start, None
+    finished = _b123_stamp(r, "finished_at_utc")
+    complete = _b123_utc(r, "finished_utc_offset_seconds", trial.datetime_complete)
+    in_order = started <= finished <= complete + timedelta(seconds=1)
+    return start, max(finished, complete) if in_order else None
+
+
+def _b123_result(trial) -> Dict[str, Any]:
+    """The trial's `result_dict`, which every version stores; {} when it is absent or no dict."""
+    res = (trial.user_attrs or {}).get("result_dict")
+    return res if isinstance(res, dict) else {}
+
+
+def _b123_outside_window(trial) -> Dict[str, int]:
+    """The trial's window as stored outside its run record: in its parameters and in its result.
+    Raises when the facts stored there contradict each other; they then prove nothing."""
+    res = (trial.user_attrs or {}).get("result_dict")
+    if trial.state.name in ("PRUNED", "WAITING") and res is not None:
+        raise ValueError(f"the trial is {trial.state.name} but has a result")
+    cfg = {} if res is None else res["config"]
+    out = {}
+    for k in _B123_WINDOW_KEYS:
+        seen = [src[k] for src in (trial.params or {}, cfg) if k in src]
+        if not all(_b123_is_int(v) for v in seen) or len(set(seen)) > 1:
+            raise ValueError(f"the trial's parameters and result disagree about {k}")
+        out.update({k: v for v in seen})
+    return out
+
+
+def _b123_seed_range(study_attrs):
+    """(start, end) of every trial of a study that recorded one seed range; None when it recorded
+    none, or is marked as holding several. Raises when a range is there but is unusable."""
+    attrs = study_attrs or {}
+    if _STUDY_IDENTITY_ATTR not in attrs or attrs.get(_STUDY_IDENTITY_MIXED_ATTR):
+        return None
+    ident = attrs[_STUDY_IDENTITY_ATTR]
+    out = (ident.get("seed_start"), ident.get("seed_end_exclusive")) if isinstance(
+        ident, dict) else (None,)
+    if not all(_b123_is_int(v) for v in out):
+        raise ValueError("the study's seed range is unusable")
+    return out
+
+
+def _b123_expected_score(trial, res):
+    """What the trial's score must be, from its second copy. A screen objective stores its value
+    beside the result (`step1_screen`, window_optimizer.ScreenScorer); without that the objective
+    is the default one, and the score is the survivor count (BidirectionalCountScorer)."""
+    attrs = trial.user_attrs or {}
+    return attrs["step1_screen"]["value"] if "step1_screen" in attrs else res["bidirectional_count"]
+
+
+def b123_mark_study(study, first_number) -> int:
+    """[B123 s313a, L-B] Make sure `study` says from which trial on its trials store run records
+    (STEP1_RUN_RECORDS_FROM_ATTR), before the first record of this run. The value is the lowest of
+    the one already there, `first_number` and every trial still running or waiting (a trial of
+    this run may have started first). Raises when the value there is damaged or cannot be stored:
+    a run that cannot mark its study runs no sieve (a lost record must never pass unseen)."""
+    import optuna as _op
+    have = (study.user_attrs or {}).get(STEP1_RUN_RECORDS_FROM_ATTR)
+    if have is not None and not (_b123_is_int(have) and have >= 0):
+        raise RuntimeError(f"[B123] study {study.study_name} has a damaged "
+                           f"{STEP1_RUN_RECORDS_FROM_ATTR} ({have!r:.80}); no sieve was started")
+    open_ = [t.number for t in study.get_trials(
+        deepcopy=False, states=(_op.trial.TrialState.RUNNING, _op.trial.TrialState.WAITING))]
+    want = min([int(first_number), *open_, *([have] if have is not None else [])])
+    if want != have:
+        study.set_user_attr(STEP1_RUN_RECORDS_FROM_ATTR, want)
+    return want
+
+
+def _b123_record_intact(r) -> None:
+    """Raises unless run record `r` matches its own sha256 AND every field of its own is well formed.
+    Nothing outside the record is read. A record that fails is damaged, and whom it names is not
+    believed either (owner, 2026-12-10 23:55; s285a after attack s246a 2c)."""
+    def counts_ok(c):
+        return (isinstance(c, dict) and set(c) == set(_B123_COUNT_KEYS)
+                and all(_b123_is_int(v) and v >= 0 for v in c.values()))
+    if not _b123_seal_fits(r):
+        raise ValueError("it does not match its own sha256")
+    try:
+        cfg, modes = r["config"], r.get("mode_counts")
+        ok = (all(_b123_is_int(r[k]) for k in ("record_trial_number", "seed_start", "seed_count"))
+              and isinstance(r["checkpoint_run_id"], str) and r["checkpoint_run_id"] != ""
+              and _b123_is_run_identity(r.get("run_identity"))        # s326a, L-H
+              and isinstance(r["test_both_modes"], bool) and isinstance(cfg, dict)
+              and all(_b123_is_int(cfg[k]) for k in _B123_WINDOW_KEYS)
+              and isinstance(cfg["sessions"], list) and cfg["sessions"]
+              and all(isinstance(s, str) for s in cfg["sessions"])
+              and all(b123_is_threshold(cfg[k]) for k in ("forward_threshold", "reverse_threshold"))
+              and (modes is None or isinstance(modes, dict) and set(modes) <= {"constant", "variable"}
+                   and all(counts_ok(c) for c in modes.values()))
+              and (r.get("result_counts") is None or counts_ok(r["result_counts"]))
+              and (modes is None) == ("finished_at_utc" not in r))
+        if ok:
+            _b123_stamp(r, "started_at_utc")
+            _b123_utc(r, "utc_offset_seconds", _patch_datetime(2000, 1, 1))
+            if modes is not None:
+                _b123_stamp(r, "finished_at_utc")
+                _b123_utc(r, "finished_utc_offset_seconds", _patch_datetime(2000, 1, 1))
+    except Exception as exc:
+        raise ValueError(f"it is damaged inside ({b123_error_text(exc)})") from None
+    if not ok:
+        raise ValueError("it is damaged inside (a field of its own is missing or malformed)")
+
+
+def _b123_whole_record(trial, study_attrs) -> Dict[str, Any]:
+    """The trial's run record, when it is whole and every other stored fact about the trial agrees
+    with it. Raises otherwise: a damaged record is evidence of nothing, not even against its own
+    trial (owner, 2026-12-10 23:55)."""
+    from datetime import timedelta
+
+    def need(ok, what):
+        if not ok:
+            raise ValueError(what)
+    r = trial.user_attrs[STEP1_RUN_RECORD_ATTR]
+    _b123_record_intact(r)                  # its own fields; below: against what is stored beside it
+    cfg, counts = r["config"], r.get("mode_counts")
+    _b123_times(trial)
+    # and against what is stored beside it. Optuna starts a trial just before the record is made and
+    # ends it after the record is finished; 1 s: a clock is corrected in small steps. The record
+    # itself may show that the clock was set back during the trial: that is no damage.
+    second = timedelta(seconds=1)
+    need(trial.datetime_start, "the trial's start is lost")
+    gap = _b123_stamp(r, "started_at_utc") - _b123_utc(r, "utc_offset_seconds", trial.datetime_start)
+    need(-second <= gap <= timedelta(hours=1), "its start is not the trial's")
+    need(trial.datetime_complete or trial.state.name != "COMPLETE", "the trial's end is lost")
+    if counts is not None and trial.datetime_complete:
+        need(_b123_utc(r, "finished_utc_offset_seconds", trial.datetime_complete)
+             >= _b123_stamp(r, "finished_at_utc") - second, "the trial ends before its record does")
+    need({*_B123_WINDOW_KEYS, "session_idx", "forward_threshold", "reverse_threshold"}
+         <= set(trial.params or {}), "a parameter of the trial is lost")
+    need(all(cfg[k] == v for k, v in _b123_outside_window(trial).items()),
+         "its window is not the trial's")
+    need(_b123_seed_range(study_attrs) in (
+        None, (r["seed_start"], r["seed_start"] + r["seed_count"])), "its seed range is not the study's")
+    for k in ("forward_threshold", "reverse_threshold"):        # the objective rounds the parameter
+        need(cfg[k] == round(trial.params[k], 2),
+             f"its {k} is not the trial's parameter")
+    res, state = _b123_result(trial), trial.state.name
+    need(res or state != "COMPLETE", "the trial's result is lost")
+    if res:
+        need(all(cfg[k] == res["config"][k] for k in _B123_CONFIG_KEYS),
+             "its settings are not the trial's result's")
+        need(all(_b123_is_int(res[k]) for k in _B123_COUNT_KEYS), "unusable counts in the result")
+        need(state == "COMPLETE", f"the trial is {state} but has a result")
+        need(_b123_is_int(res["iteration"]) and res["iteration"] == trial.number,
+             "its trial number is not the result's")
+    if counts is not None:
+        need(state not in ("PRUNED", "WAITING"), f"the trial is {state} but has survivor counts")
+        totals = r.get("result_counts")                         # the trial's own, sealed
+        need(not res or totals == {k: res[k] for k in _B123_COUNT_KEYS},
+             "the trial's totals are not the trial's result's")
+        if res:                                                 # 1e-6: float32 counts
+            total = sum(c["bidirectional_count"] for c in counts.values())
+            need(abs(res["bidirectional_count"] - total) <= 1e-6 * total
+                 and all(counts["constant"][k] == int(np.float32(res[k]))
+                         for k in ("forward_count", "reverse_count") if "constant" in counts),
+                 "survivor counts are not the trial's result's")
+    need(not res or trial.value is not None and trial.value == _b123_expected_score(trial, res),
+         "its score is not the one its objective gives")
+    return r
+
+
+def _b123_fits(group, r) -> Optional[bool]:
+    """Does this whole run record describe the group's rows? It must have the rows' ordinal, window
+    and seed range, and for every skip mode with rows left the same survivor counts. None = cannot
+    tell: the rest fits, but the trial ended before its counts were stored. That can be after its
+    rows reached the checkpoint. (A trial that finished without survivors stored {}.)"""
+    sc = group["sidecar"]
+    if ((r["record_trial_number"], r["seed_start"], r["seed_count"])
+            != (group["row_trial_number"], sc["seed_start"], sc["seed_count"])
+            or any(r["config"][k] != v for k, v in group["window"].items())):
+        return False
+    if r.get("mode_counts") is None:
+        return None
+    return all(r["mode_counts"].get(m) == {k: v[k] for k in _B123_COUNT_KEYS}
+               for m, v in group["modes"].items())
+
+
+def _b123_judge(group, trial, study_attrs, made, checkpoint_run_id, run_identity):
+    """(kind, why) for one trial of one study, or None when it is not the trial named by
+    `checkpoint_run_id`, the group's row number and `run_identity` (the run that the checkpoint
+    says wrote these rows; s326a, L-H).
+
+    Identity only (owner, 2026-12-11 12:11: "drop the study lookup"). A trial is the one only when
+    its run record matches its own sha256 and names this checkpoint run id, this row number and
+    this run identity. A record of another run under the same id and row number is not the one
+    (owner, 2026-12-12 09:59: "never another run's trial").
+    No window, seed range, count, score or time is used to pick or to rule out a trial.
+    "hit": that record is also whole, agrees with everything else stored about the trial, fits the
+    rows, and the trial had finished when the generation was made. "doubt": the record names these
+    rows but one of those checks fails, or a record does not match its own sha256, so which trial
+    it names cannot be read (owner, 2026-12-10 23:55: never guess past damage). A trial without a
+    run record names no checkpoint and is not the one."""
+    attrs = trial.user_attrs or {}
+    if STEP1_RUN_RECORD_ATTR not in attrs:
+        return None
+    r = attrs[STEP1_RUN_RECORD_ATTR]
+    try:
+        _b123_record_intact(r)
+    except ValueError as exc:
+        return "doubt", f"its run record cannot be read: {exc}, so the rows it names are not known"
+    if not _b123_is_run_identity(run_identity):
+        raise ValueError("no run identity to look for")
+    if (r.get("checkpoint_run_id"), r.get("record_trial_number")) != (
+            checkpoint_run_id, group["row_trial_number"]):
+        return None
+    if r.get("run_identity") != run_identity:
+        # s326a: another run's trial under the same id and row number is never taken, and while
+        # it is there the id matches more than one run (owner 2026-12-12 08:25): no trial is taken
+        return "doubt", (f"its run record names these rows but run {r.get('run_identity')}, not "
+                         f"run {run_identity} that the checkpoint binds them to: the checkpoint "
+                         f"id and row number match more than one run")
+    try:
+        _b123_whole_record(trial, study_attrs)
+        fits, (_start, end) = _b123_fits(group, r), _b123_times(trial)
+    except Exception as exc:
+        return "doubt", f"its run record names these rows but is not whole ({b123_error_text(exc)})"
+    if fits and end is not None and end <= made:
+        return "hit", None
+    return "doubt", "its run record names these rows but " + (
+        "describes other rows" if fits is False else "has no stored survivor counts"
+        if fits is None else "the trial had not finished when the generation was made")
+
+
+def _b123_settings_of(trial, study_name, study_file_sha256) -> Dict[str, Any]:
+    """The _B123_SETTING_KEYS of one study trial whose run record is whole. The counts are the ones
+    the record sealed (`result_counts`), never a lone copy from elsewhere; None when it holds none."""
+    rec = trial.user_attrs[STEP1_RUN_RECORD_ATTR]
+    cfg = rec["config"]
+    return {"trial_number": trial.number, "study_name": study_name, "score": trial.value,
+            **{k: cfg[k] for k in ("sessions", "forward_threshold", "reverse_threshold")},
+            # the record's own time, which its sha256 covers; Optuna's is only compared with it
+            "trial_started_at": _b123_stamp(rec, "started_at_utc").isoformat(),
+            "settings_study_file_sha256": study_file_sha256,
+            "execution_counts": (dict(rec["result_counts"]) if trial.state.name == "COMPLETE"
+                                 and isinstance(rec.get("result_counts"), dict) else None)}
+
+
+def read_study_snapshot(db, want=lambda con: True):
+    """(sha256, study attributes, trials, side files) of one study file, all from the same bytes;
+    trials is None when `want(sqlite connection)` is false. The file itself is never opened as a
+    database: its bytes and those of every SQLite side file there (journal, WAL, shared memory)
+    are copied, and the copy is read. sha256 is the base file's; side files is {suffix: sha256} of
+    each side file copied (s313a, Beta R2 Finding 2: a WAL can decide what the copy holds). A file
+    that changes while it is copied is copied again, three times at most."""
+    import hashlib
+    import sqlite3
+    import tempfile
+    from contextlib import closing
+    db = _patch_Path(db)
+    for _ in range(3):
+        parts = {"": db.read_bytes()}
+        for suffix in _B123_STUDY_SIDECARS:
+            part = db.with_name(db.name + suffix)
+            if part.exists():
+                parts[suffix] = part.read_bytes()
+        def same(suffix):           # a side file that came or went is a change too
+            part = db.with_name(db.name + suffix)
+            return (part.read_bytes() if part.exists() else None) == parts.get(suffix)
+        if db.read_bytes() == parts[""] and all(same(k) for k in _B123_STUDY_SIDECARS):
+            break
+    else:
+        raise RuntimeError("the study file kept changing while it was read")
+    sha = hashlib.sha256(parts[""]).hexdigest()
+    sides = {k: hashlib.sha256(v).hexdigest() for k, v in parts.items() if k}
+    with tempfile.TemporaryDirectory(prefix="step1_study_") as tmp:
+        copy = _patch_Path(tmp) / db.name
+        for suffix, data in parts.items():
+            copy.with_name(copy.name + suffix).write_bytes(data)
+        with closing(sqlite3.connect(copy)) as con:
+            if not want(con):
+                return sha, None, None, sides
+        storage = optuna.storages.RDBStorage(f"sqlite:///{copy}")
+        try:
+            study = optuna.load_study(study_name=db.stem, storage=storage)
+            return sha, study.user_attrs, study.trials, sides
+        finally:
+            storage.remove_session()
+            storage.engine.dispose()
+
+
+B123_TWO_RUNS_BOUND_ROW = "two runs bound this row number"
+# s363a (owner 2026-12-14 08:13, L-J): the opening of a refusal made only by a damaged own record
+B123_OWN_RECORD_UNREADABLE = "this run's own run record cannot be read"
+# s370a (owner 2026-12-14 12:50, F1 fix (b)): the opening of a refusal made because the writer's
+# lookup read a run record that does not match its own sha256 while a study was unreadable
+B123_LOOKUP_RECORD_UNREADABLE = "a run record the lookup read cannot be read"
+# s375a (owner 2026-12-14 14:53, A2 option (a)): the opening of a refusal made because the
+# writer's lookup found a trial whose run record is lost (never stored, or deleted) while a study
+# was unreadable
+B123_LOOKUP_RECORD_LOST = "a run record the lookup looked for is lost"
+
+
+def _b123_own_clash(mine, group, checkpoint_run_id, run_identity) -> Optional[str]:
+    """s359a (owner 2026-12-12 16:24 item 2; attack s332a S1 option (a)). The reason to refuse the
+    group's rows with NO retry, or None. `mine` are this process's own trials with a run record.
+    Refused when one of them has a record that names this checkpoint id and the rows' row number
+    but a run identity other than `run_identity`, the one the checkpoint's binding names: two runs
+    bound this row number, and a retry by the binding's identity could later take the other run's
+    trial (owner 2026-12-12 09:59: "never another run's trial"). Also refused when an own record
+    does not match its own sha256 or is ill formed: which rows and which run it names cannot be
+    read, so it cannot be shown not to be such a record (owner 2026-12-10 23:55: never guess past
+    damage).
+    s363a (owner 2026-12-14 08:13, L-J): a readable clash is named first; a refusal for a damaged
+    own record alone opens with B123_OWN_RECORD_UNREADABLE, not with "two runs bound"."""
+    damaged = None
+    for t in mine:
+        r = t.user_attrs[STEP1_RUN_RECORD_ATTR]
+        try:
+            _b123_record_intact(r)
+        except Exception as exc:
+            damaged = damaged or (
+                f"{B123_OWN_RECORD_UNREADABLE}: the run record of this run's trial {t.number} "
+                f"cannot be read ({b123_error_text(exc)}), so the rows and the run it names are "
+                f"not known and a reader could not be kept from another run's trial; no look-up "
+                f"is left to a reader")
+            continue
+        if ((r["checkpoint_run_id"], r["record_trial_number"])
+                == (checkpoint_run_id, group["row_trial_number"])
+                and r["run_identity"] != run_identity):
+            return (f"{B123_TWO_RUNS_BOUND_ROW}: this run's trial {t.number} (run "
+                    f"{r['run_identity']}) names checkpoint {checkpoint_run_id!r} and row number "
+                    f"{group['row_trial_number']}, but the checkpoint binds them to run "
+                    f"{run_identity}; no look-up is left to a reader")
+    return damaged
+
+
+def _b123_other_run_record(studies, group, checkpoint_run_id, run_identity) -> Optional[str]:
+    """s363a (owner 2026-12-14 08:13, F1; attack s362a): a trial in the studies the writer's lookup
+    read whose intact run record names `checkpoint_run_id` and the group's row number under a run
+    identity other than `run_identity` (the binding's). Named as "study trial N (run R)", or None.
+    Such a record is the lookup's doubt "match more than one run" (_b123_judge); while it exists a
+    retry by the binding's identity could later take the other run's trial."""
+    for name, _sha, _attrs, trials in studies.studies or ():
+        for t in trials:
+            r = (t.user_attrs or {}).get(STEP1_RUN_RECORD_ATTR)
+            if r is None:
+                continue
+            try:
+                _b123_record_intact(r)
+            except Exception:
+                continue
+            if ((r.get("checkpoint_run_id"), r.get("record_trial_number"))
+                    == (checkpoint_run_id, group["row_trial_number"])
+                    and r.get("run_identity") != run_identity):
+                return f"{name} trial {t.number} (run {r.get('run_identity')})"
+    return None
+
+
+def _b123_damaged_lookup_record(studies) -> Optional[str]:
+    """s370a (owner 2026-12-14 12:50, F1 fix (b); re-attack s369a R1): the first trial in the
+    studies the writer's lookup read whose run record fails its own seal (_b123_record_intact),
+    whoever it seems to name, as "study trial N (why)", or None. Which checkpoint id, row number and
+    run such a record names cannot be believed, so it cannot be shown not to be another run's
+    record of these rows; while one is there no retry is sealed (owner rule 2026-08-06, by
+    construction: it does not depend on the damaged record's fields surviving the damage)."""
+    for name, _sha, _attrs, trials in studies.studies or ():
+        for t in trials:
+            attrs = t.user_attrs or {}
+            if STEP1_RUN_RECORD_ATTR not in attrs:
+                continue
+            try:
+                _b123_record_intact(attrs[STEP1_RUN_RECORD_ATTR])
+            except Exception as exc:
+                return f"{name} trial {t.number} ({b123_error_text(exc)})"
+    return None
+
+
+def _b123_lost_lookup_record(studies) -> Optional[str]:
+    """s375a (owner 2026-12-14 14:53, A2 option (a); re-attack s373a A2): the first trial in the
+    studies the writer's lookup read whose run record is lost, as the lookup itself names it
+    (_B123Studies._lost_records: "study trial N: it has no run record, ..."), or None. The lookup's
+    lost-record doubt is not tied to any rows (it reads no checkpoint id or row number, there being
+    no record to read them from), so any lost record blocks the retry: it may be another run's
+    record of these rows, and that run may be long dead, so the d4 lock would not close it."""
+    for name, _sha, attrs, trials in studies.studies or ():
+        lost = studies._lost_records(name, attrs, trials)
+        if lost:
+            return lost[0]
+    return None
+
+
+def _b123_own_lost_trials(trials, run_trial_numbers, record_failures,
+                          record_failure_trial_numbers):
+    """s379a (owner 2026-12-14, R3 option (a); re-attack s376a R3): the Optuna numbers of the
+    writing run's own trials that have no run record and are not accounted for by a failed store.
+    `record_failures` is keyed by row ordinal, the trials by Optuna number; the two differ (a
+    resumed checkpoint continues its ordinals, a resumed study its numbers), so a failure accounts
+    for a trial only through `record_failure_trial_numbers` (ordinal -> Optuna number, kept where
+    the store failed). A failure whose number is not known accounts for none: every own trial
+    without a record then counts as lost. A trial that is only waiting never ran a sieve."""
+    numbers = {int(n) for n in run_trial_numbers}
+    known = dict(record_failure_trial_numbers or {})
+    failed = {known[o] for o in (record_failures or {}) if o in known}
+    return sorted(t.number for t in trials
+                  if t.number in numbers and STEP1_RUN_RECORD_ATTR not in (t.user_attrs or {})
+                  and t.state.name != "WAITING" and t.number not in failed)
+
+
+def write_published_trials_record(artifact, trials, run_trial_numbers, *, study_name,
+                                  study_file_sha256=None, own_study_sidecars_sha256=None,
+                                  checkpoint_run_id=None, checkpoint_dir=None,
+                                  record_failures=None, output_root=".", study_attrs=None,
+                                  record_failure_trial_numbers=None):
+    """Write the settings file of the trials whose rows first appear in `artifact`'s generation.
+
+    `trials` are the study's trials, `study_attrs` its attributes, `run_trial_numbers` the Optuna numbers this process ran. A
+    group of rows that none of those found comes from a resumed checkpoint, whose trial may be in
+    any study: it is the one whose run record names `checkpoint_run_id` and the rows' ordinal. Rows
+    without exactly one proven trial are listed under `unavailable` with the reason, and so are the
+    rows of a trial whose run record could not be stored (`record_failures`: ordinal -> reason,
+    `record_failure_trial_numbers`: ordinal -> its Optuna number; s379a): a
+    reader must not look again for what the writer, who knew more, could not prove. The exception
+    is a study that could not be read just now: `retry_checkpoint_run_id` lets a reader look
+    again, by that checkpoint only.
+    s326a (L-H): a trial is the rows' own only when its record also names the run identity that
+    the checkpoint's binding of that row number names (`checkpoint_dir`, read_row_run_bindings);
+    rows without a usable binding are unavailable, and a retry names the run identity too
+    (`retry_run_identity`), so that a reader applies the same rule.
+    Both the file and the record of its sha256 are written whole: temporary file, fsync, rename.
+    Returns the path."""
+    import hashlib
+    from utils import run_finalizer as rf
+    found = _b123_row_groups(output_root)
+    if found is None or found[0]["generation_id"] != artifact.generation_id:
+        raise RuntimeError(f"generation {artifact.generation_id} is not the current one")
+    failures = dict(record_failures or {})
+    mine = [t for t in trials if t.number in set(run_trial_numbers)
+            and STEP1_RUN_RECORD_ATTR in (t.user_attrs or {})]
+    row_runs = read_row_run_bindings(checkpoint_dir, checkpoint_run_id)
+
+    def ran_here(group, trial, run_identity):
+        """s313a (L-B), s326a (L-H): by identity first. The record must name this run's checkpoint
+        id, the rows' row number and the run the checkpoint binds them to; only then do the rows'
+        window, seed range and counts have to fit."""
+        try:
+            r = _b123_whole_record(trial, study_attrs)
+            return ((r["checkpoint_run_id"], r["record_trial_number"], r["run_identity"])
+                    == (checkpoint_run_id, group["row_trial_number"], run_identity)
+                    and _b123_fits(group, r) is True)
+        except Exception:               # the lookup below names the damaged record
+            return False
+    groups = [g for g in found[2] if g["age"] == 0]
+    # s313a (L-B): this run's own trials without a record are accounted for by record_failures,
+    # and their row numbers are this run's; they are not the trial of a resumed checkpoint's rows.
+    # s379a (R3 option (a)): only those that record_failures accounts for; an own trial whose
+    # record is simply gone (stored, then deleted) counts as lost, as another run's would (A2)
+    own_lost = _b123_own_lost_trials(trials, run_trial_numbers, failures,
+                                     record_failure_trial_numbers)
+    studies, entries, refused = _B123Studies(own=(
+        study_name, set(run_trial_numbers) - set(own_lost))), [], []
+    for g in groups:
+        settings, why, retry = None, failures.get(g["row_trial_number"]), None
+        run = row_runs.get(g["row_trial_number"])
+        if why is None and checkpoint_run_id is not None and not _b123_is_run_identity(run):
+            why = run if isinstance(run, str) else (
+                f"the checkpoint holds no record of the run that wrote the rows of row number "
+                f"{g['row_trial_number']}, so no trial is proven to be theirs")
+        if why is None:
+            match = [t for t in mine if ran_here(g, t, run)]
+            if len(match) == 1:
+                settings = _b123_settings_of(match[0], study_name, study_file_sha256)
+            elif match:
+                why = f"{len(match)} trials of this run name these rows"
+            elif checkpoint_run_id is None:
+                why = "no trial of this run fits, and no checkpoint run id is known"
+            elif (clash := _b123_own_clash(mine, g, checkpoint_run_id, run)) is not None:
+                # s359a (owner 2026-12-12 16:24 item 2): refused with NO retry, so that a reader
+                # can never look up the other run's identity later (attack s332a S1)
+                why = clash
+            else:
+                settings, why = studies.settings(g, checkpoint_run_id, run)
+                retry = checkpoint_run_id if studies.unreadable else None
+                if retry is not None and (
+                        other := _b123_other_run_record(studies, g, checkpoint_run_id, run)):
+                    # s363a (owner 2026-12-14 08:13, F1): the lookup read a record of another
+                    # run under this id and row number; a retry by the binding's identity could
+                    # later take that run's trial, so no retry is sealed
+                    retry, why = None, (
+                        f"{B123_TWO_RUNS_BOUND_ROW}: {other} names checkpoint "
+                        f"{checkpoint_run_id!r} and row number {g['row_trial_number']}, but the "
+                        f"checkpoint binds them to run {run}; no look-up is left to a reader; {why}")
+                elif retry is not None and (
+                        damaged := _b123_damaged_lookup_record(studies)):
+                    # s370a (owner 2026-12-14 12:50, F1 fix (b)): any "cannot be read" doubt in
+                    # the lookup blocks the retry: a damaged record may be another run's record of
+                    # these rows, and a retry by the binding's identity could later take that
+                    # run's trial once the record and the unreadable study are gone
+                    retry, why = None, (
+                        f"{B123_LOOKUP_RECORD_UNREADABLE}: {damaged}, so the checkpoint id, row "
+                        f"number and run it names are not known and it cannot be shown not to be "
+                        f"another run's record of these rows; no look-up is left to a reader; {why}")
+                elif retry is not None and own_lost:
+                    # s379a (owner 2026-12-14, R3 option (a)): this run's own trial has no run
+                    # record and no failed store accounts for it: its record is lost, as in A2
+                    retry, why = None, (
+                        f"{B123_LOOKUP_RECORD_LOST}: this run's own {study_name} trial "
+                        f"{own_lost[0]} has no run record and no failed store accounts for it, so "
+                        f"its record was lost after it was stored; which checkpoint id, row number "
+                        f"and run it named is not known, so it cannot be shown not to be another "
+                        f"run's record of these rows; no look-up is left to a reader; {why}")
+                elif retry is not None and (lost := _b123_lost_lookup_record(studies)):
+                    # s375a (owner 2026-12-14 14:53, A2 option (a)): a lost record blocks the
+                    # retry like a damaged one; it is not tied to these rows, so any lost record
+                    retry, why = None, (
+                        f"{B123_LOOKUP_RECORD_LOST}: {lost}; which checkpoint id, row number and "
+                        f"run its record named is not known, so it cannot be shown not to be "
+                        f"another run's record of these rows; no look-up is left to a reader; {why}")
+        row = {"row_trial_number": g["row_trial_number"], **g["window"]}
+        if settings is not None:
+            entries.append({**row, **settings})
+        else:
+            refused.append({**row, "reason": why, "retry_checkpoint_run_id": retry,
+                            "retry_run_identity": run if retry is not None else None})
+    data = _patch_json.dumps({
+        "schema": PUBLISHED_TRIALS_SCHEMA, "generation_id": artifact.generation_id,
+        "artifact_sha256": artifact.artifact_sha256, "sidecar_sha256": artifact.sidecar_sha256,
+        "trials": entries, "unavailable": refused,
+        # every trial of this run whose record could not be stored, also one without rows here
+        "run_record_failures": {str(k): v for k, v in sorted(failures.items())},
+        # every study file read to prove that a match is the only one, with every SQLite side
+        # file copied beside it (s313a, Beta R2 Finding 2); null = no lookup
+        "lookup_study_files_sha256": studies.sha256,
+        # the run's own study file and its copied side files, read for this run's trials
+        "own_study_files_sha256": (None if study_file_sha256 is None else {
+            f"{study_name}.db": study_file_sha256,
+            **{f"{study_name}.db{k}": v for k, v in sorted((own_study_sidecars_sha256 or {}).items())}}),
+        }, indent=2).encode("utf-8")
+    path, sha_path = _b123_settings_paths(output_root, artifact.generation_id)
+    sha_line = f"{hashlib.sha256(data).hexdigest()}  {path.name}\n".encode("ascii")
+    for target, payload in ((path, data), (sha_path, sha_line)):
+        target.parent.mkdir(parents=True, exist_ok=True)
+        tmp = target.with_suffix(".tmp")
+        rf._write_and_fsync_bytes(tmp, payload)
+        tmp.rename(target)
+        rf._fsync_dir(target.parent)
+    return path
+
+
+def _b123_checked_settings(entry) -> Dict[str, Any]:
+    """The _B123_SETTING_KEYS of one settings-file entry; raises when one is absent, ill-typed or
+    impossible."""
+    ok = {
+        "trial_number": lambda v: _b123_is_int(v) and v >= 0,
+        "study_name": lambda v: isinstance(v, str) and v,
+        "score": lambda v: v is None or _b123_is_int(v) or (isinstance(v, float) and np.isfinite(v)),
+        "sessions": lambda v: isinstance(v, list) and v and all(isinstance(x, str) for x in v),
+        "forward_threshold": b123_is_threshold, "reverse_threshold": b123_is_threshold,
+        "trial_started_at": lambda v: _b123_stamp(entry, "trial_started_at"),
+        "settings_study_file_sha256": lambda v: v is None or (
+            isinstance(v, str) and len(v) == 64 and set(v) <= set("0123456789abcdef")),
+        "execution_counts": lambda v: v is None or (
+            isinstance(v, dict) and set(v) == set(_B123_COUNT_KEYS)
+            and all(_b123_is_int(x) and x >= 0 for x in v.values())),
+    }
+    bad = [k for k in _B123_SETTING_KEYS if k not in entry or not ok[k](entry[k])]
+    if bad:
+        raise ValueError(f"settings file entry has no usable {', '.join(bad)}")
+    return {k: entry[k] for k in _B123_SETTING_KEYS}
+
+
+def _b123_is_there(path) -> bool:
+    """False only when nothing has this name. A folder that is a link to nowhere counts as there,
+    and one that is a file raises: both are damage, not absence."""
+    try:
+        path.lstat()
+    except FileNotFoundError:
+        return path.parent.is_symlink() and not path.parent.exists()
+    return True
+
+
+def _b123_settings_from_file(output_root, group):
+    """(settings, sha256, None); (None, sha256, its `unavailable` entry) when the file says that the
+    settings of these rows could not be proven; (None, None, why the file was not used), which is
+    _B123_NO_SETTINGS_FILE only when there is neither a file nor a record of its sha256. A digest
+    without its file: the file is lost. A file without a digest (the writer was killed between its
+    two writes) is not proven intact. Never raises."""
+    import hashlib
+    sc = group["sidecar"]
+    path, sha_path = _b123_settings_paths(output_root, sc["generation_id"])
+    try:
+        if not _b123_is_there(path):
+            if not _b123_is_there(sha_path):
+                return None, None, _B123_NO_SETTINGS_FILE
+            raise ValueError("the file is gone, but the record of its sha256 is still there")
+        if not path.is_file():
+            raise ValueError("settings file is not a regular file")
+        raw = path.read_bytes()
+        if not sha_path.is_file():
+            raise ValueError("no sha256 was recorded for the settings file")
+        recorded, actual = sha_path.read_text().split()[:1], hashlib.sha256(raw).hexdigest()
+        if recorded != [actual]:
+            raise ValueError(f"settings file has sha256 {actual}, recorded at write time: "
+                             f"{recorded[0] if recorded else 'nothing'}")
+        rec = _patch_json.loads(raw)
+        if rec["schema"] != PUBLISHED_TRIALS_SCHEMA:
+            raise ValueError(f"settings file has schema {rec['schema']!r}")
+        if ((rec["generation_id"], rec["artifact_sha256"], rec["sidecar_sha256"])
+                != (sc["generation_id"], sc["artifact_sha256"], group["sidecar_sha256"])):
+            raise ValueError("settings file is for another generation")
+        want = {"row_trial_number": group["row_trial_number"], **group["window"]}
+        refused = [r for r in rec["unavailable"] if all(r[k] == v for k, v in want.items())]
+        hits = [r for r in rec["trials"] if all(r[k] == v for k, v in want.items())] + refused
+        if len(hits) != 1:
+            raise ValueError("settings file has no entry for these rows" if not hits
+                             else f"settings file has {len(hits)} entries for these rows")
+        settings = None if refused else _b123_checked_settings(hits[0])
+        if set(rec) != _B123_FILE_KEYS or set(hits[0]) != {*want, *(
+                ("reason", "retry_checkpoint_run_id", "retry_run_identity") if refused
+                else _B123_SETTING_KEYS)}:
+            raise ValueError("settings file has missing or unknown fields")
+        if refused:
+            retry = refused[0]["retry_checkpoint_run_id"]
+            if not (isinstance(refused[0]["reason"], str)
+                    and isinstance(retry, (str, type(None)))
+                    and (_b123_is_run_identity(refused[0]["retry_run_identity"])
+                         if retry is not None else refused[0]["retry_run_identity"] is None)):
+                raise ValueError("settings file has a malformed unavailable entry")
+            return None, actual, refused[0]
+        if str(group["row_trial_number"]) in rec["run_record_failures"]:
+            raise ValueError("settings file has settings for a trial whose run record it calls lost")
+        return settings, actual, None
+    except Exception as exc:        # a side file never fails a run (attack s187b, break 1)
+        return None, None, b123_error_text(exc)
+
+
+class _B123Studies:
+    """The studies on disk, read once and only when the rows of a known checkpoint run id must be
+    found: by the writer, for rows that a resumed checkpoint brought in, and by a reader that the
+    settings file asks to look again (`retry_checkpoint_run_id`). Never without that id.
+
+    `unreadable` names the studies that could not be read: while there is one, no match is
+    proven. `sha256` has the digest of every study file read, and of every SQLite side file copied
+    with it, by file name (None: no lookup). `own` = (study name, Optuna numbers) of the trials the
+    writing run itself ran: their row numbers are its own, so they are not looked at as the trial
+    of a resumed checkpoint's rows (s313a)."""
+
+    def __init__(self, own=None):
+        self.studies, self.unreadable, self.sha256 = None, [], None
+        self.own = own or (None, set())
+
+    @staticmethod
+    def _wanted(con):
+        """Only a study with a run record, or one that says its trials store run records
+        (STEP1_RUN_RECORDS_FROM_ATTR; s313a, L-B), can hold the trial that a checkpoint run id
+        names, or the trial of those rows whose record was lost."""
+        return (con.execute("SELECT 1 FROM trial_user_attributes WHERE key = ? LIMIT 1",
+                            (STEP1_RUN_RECORD_ATTR,)).fetchone() is not None
+                or con.execute("SELECT 1 FROM study_user_attributes WHERE key = ? LIMIT 1",
+                               (STEP1_RUN_RECORDS_FROM_ATTR,)).fetchone() is not None)
+
+    def _load(self):
+        self.studies, self.sha256 = [], {}
+        for db in sorted((_patch_Path(_OPTUNA_STORAGE_BASE) / "optuna_studies").glob("*.db")):
+            try:
+                sha, attrs, trials, sides = read_study_snapshot(db, self._wanted)
+                self.sha256[db.name] = sha
+                self.sha256.update({db.name + k: v for k, v in sorted(sides.items())})
+                if trials is not None:
+                    self.studies.append((db.stem, sha, attrs, trials))
+            except Exception as exc:
+                self.unreadable.append(f"{db.name} unreadable ({type(exc).__name__})")
+
+    def _lost_records(self, name, attrs, trials):
+        """s313a (L-B): the trials of one study whose run record is not there although the study
+        says its trials store one. Each may be the trial of the rows asked about: its record would
+        name them or not, and it is gone (owner, 2026-12-12 08:25: "when the run's own record is
+        missing ... the settings read unavailable"). A study with run records that does not say
+        from when, or says it in a damaged way, is taken to have stored them from its first trial.
+        A trial that is only waiting never ran a sieve."""
+        start = (attrs or {}).get(STEP1_RUN_RECORDS_FROM_ATTR)
+        if not (_b123_is_int(start) and start >= 0):
+            start = 0
+        own_name, own_numbers = self.own
+        return [f"{name} trial {t.number}: it has no run record, but its study stores one for "
+                f"every trial from {start} on, so it may be the trial of these rows whose record "
+                f"was lost" for t in trials
+                if t.number >= start and STEP1_RUN_RECORD_ATTR not in (t.user_attrs or {})
+                and t.state.name != "WAITING"
+                and not (name == own_name and t.number in own_numbers)]
+
+    def settings(self, group, checkpoint_run_id, run_identity):
+        """(settings, None), or (None, why not). Never raises. s326a (L-H): the trial must also be
+        of `run_identity`, the run the checkpoint binds the rows to; without one nothing is looked up.
+
+        Used only when exactly one trial of all studies is a hit (_b123_judge), none is a doubt,
+        no trial has lost its run record (s313a, L-B) and every study could be read. Two hits are
+        not chosen between; a hit beside an unreadable study, a doubt or a lost record is
+        unproven: a trial is never taken from another run by its row number alone."""
+        try:
+            if not (isinstance(checkpoint_run_id, str) and checkpoint_run_id):
+                raise ValueError("no checkpoint run id")
+            if not _b123_is_run_identity(run_identity):
+                raise ValueError("no run identity of the rows")
+            if self.studies is None:
+                self._load()
+            made = _patch_datetime.fromisoformat(
+                group["sidecar"]["created_at"].replace("Z", "+00:00"))
+            hits, doubts = [], []
+            for name, sha, attrs, trials in self.studies:
+                for t in trials:
+                    kind, why = (_b123_judge(group, t, attrs, made, checkpoint_run_id,
+                                             run_identity) or (None, None))
+                    if kind == "hit":
+                        hits.append((t, name, sha))
+                    elif kind:
+                        doubts.append(f"{name} trial {t.number}: {why}")
+                doubts += self._lost_records(name, attrs, trials)
+            if len(hits) == 1 and not self.unreadable and not doubts:
+                return _b123_checked_settings(_b123_settings_of(*hits[0])), None
+            why = (f"whole run records naming checkpoint {checkpoint_run_id}, row number "
+                   f"{group['row_trial_number']} and run {run_identity} in the studies on disk: "
+                   f"{len(hits)}")
+            return None, "; ".join([why, *doubts, *self.unreadable])
+        except Exception as exc:
+            return None, f"studies not usable ({b123_error_text(exc)})"
+
+
+def _b123_counts(group, trial_counts) -> Dict[str, Any]:
+    """What the trial that found the group's rows counted when it ran: bidirectional is the sum
+    over its skip modes, forward/reverse are the constant-skip ones, as in TestResult.
+
+    A row holds the counts of its own skip mode. A generation keeps one row per seed, so a mode can
+    have no row left: its counts are then unknown from the rows, and may be zero or not. Only then
+    the proven trial's own totals are used; without them the field is null."""
+    modes = group["modes"]
+    lost = [m for m in group["sidecar"]["skip_modes_executed"] if m not in modes]
+    total = sum(v["bidirectional_count"] for v in modes.values())
+    out = {k: modes["constant"][k] if "constant" in modes else None
+           for k in ("forward_count", "reverse_count")}
+    out["bidirectional_count"] = None if lost else total
+    source, reason = "published_rows", None
+    if None in out.values():
+        if trial_counts and trial_counts["bidirectional_count"] >= total * (1 - 1e-6):
+            out.update({k: trial_counts[k] for k, v in out.items() if v is None})
+            source = "trial_record"
+        else:
+            source = "unavailable"
+            reason = (f"no published row of skip mode {', '.join(lost)} is left to read its counts "
+                      f"from, and the trial's own totals are not available")
+    return {**out, "counts_source": source, "counts_unavailable_reason": reason}
+
+
+def _b123_newest_first(aged_entries):
+    """What "newest" means in `published_trials`: LAST PUBLISHED (owner, 2026-12-10 08:57: a run
+    is not on the record until it is published). `aged_entries` are (age, entry), age 0 = current
+    generation. Within one generation the higher row ordinal is the later trial: a resumed
+    checkpoint continues the ordinals it recovered. The ordinal comes from the rows. The Optuna
+    number is never used: it means nothing across studies and comes from a side file."""
+    return [e for _age, e in sorted(
+        aged_entries, key=lambda e: (e[0], -e[1]["row_trial_number"]))]
+
+
+def describe_published_generation(output_root=".") -> Dict[str, Any]:
+    """The published-generation fields of optimal_window_config.json, read from disk.
+
+    `published_trials` is newest first and empty when nothing is published or the published
+    generation holds no survivors. `settings_source` says where an entry's _B123_SETTING_KEYS
+    come from: "settings_file" (its sha256 checked), "study" (only when the file says that a study
+    could not be read when it was written, and names the checkpoint run id to look for again; the
+    trial is then found by that id and its row number alone, `settings_file_problem` says so) or
+    "unavailable" (the keys are null and `settings_unavailable_reason` says why). With no settings
+    file and no record of its sha256 the entry is "unavailable": a reader knows no checkpoint run
+    id, and the studies are not searched (owner, 2026-12-11 12:11). A settings file that is lost or
+    cannot be proven intact is "unavailable" too. `settings_study_file_sha256` is the digest of the
+    study file the settings were read from, now or by the writer of the settings file.
+    `settings_record_sha256` is the digest of the settings file the entry used, also when that
+    file asked for the look-up again; `settings_lookup_study_files_sha256` maps every study file
+    (and SQLite side file) read in that look-up to its digest, null when nothing was looked up
+    (s313a, Beta R2 Finding 2). A trial is never taken from another run by its row number: a
+    look-up is unproven while any study holds a trial whose run record was lost (s313a, L-B).
+    s326a (L-H): the look-up takes only the trial whose sealed record names the run identity that
+    the writer's checkpoint bound the rows to (`retry_run_identity`); a removed study, or one put
+    back from an older copy, cannot supply it, and another run's record under the same checkpoint
+    id and row number makes the look-up unproven.
+    `rows_in_published_generation` and `rows_by_skip_mode` count the rows that are left;
+    `forward_count`, `reverse_count` and `bidirectional_count` are what the trial counted when it
+    ran (_b123_counts; see `counts_source`). Everything else comes from the generation. Only a
+    damaged generation raises, never a settings file or a study."""
+    found = _b123_row_groups(output_root)
+    if found is None:
+        return {"published_generation_id": None, "published_artifact_sha256": None,
+                "published_sidecar_sha256": None, "published_trials": []}
+    tip, tip_sha, groups = found
+    studies, out = _B123Studies(), []
+    for g in groups:
+        sc = g["sidecar"]
+        settings, file_sha, problem = _b123_settings_from_file(output_root, g)
+        source, reason, looked_up = "settings_file", None, None
+        if settings is None and file_sha is not None:       # the writer could not prove them
+            refusal, problem = problem, None
+            reason, retry = refusal["reason"], refusal["retry_checkpoint_run_id"]
+            if retry is not None:
+                # s326a (L-H): the same rule as the writer: the trial of the run that the writer's
+                # checkpoint bound the rows to, never another run's under the same id and row number
+                settings, why = studies.settings(g, retry, refusal["retry_run_identity"])
+                # s313a (Beta R2 Finding 2): every study file read to prove the match the only
+                # one, and the digest of the settings file that asked for the look-up, are kept
+                looked_up = dict(studies.sha256) if studies.sha256 is not None else None
+                if settings is None:
+                    reason += f"; looked up again: {why}"
+                else:
+                    source, reason = "study", None
+                    problem = f"written while a study was unreadable: {refusal['reason']}"
+        elif settings is None and problem != _B123_NO_SETTINGS_FILE:    # damaged: no guess
+            reason = f"the settings file is damaged: {problem}"
+        elif settings is None:                              # nothing to go by: no look-alike
+            reason = ("there is no settings file and no record of its sha256, and no checkpoint "
+                      "run id is known: the studies are not searched")
+        if settings is None:
+            settings, source = dict.fromkeys(_B123_SETTING_KEYS), "unavailable"
+        trial_counts = settings.pop("execution_counts")
+        out.append((g["age"], {
+            **settings, "row_trial_number": g["row_trial_number"],
+            "generation_id": sc["generation_id"], "generation_created_at": sc["created_at"],
+            "generation_artifact_sha256": sc["artifact_sha256"],
+            "rows_in_published_generation": g["rows"],
+            "rows_by_skip_mode": {m: v["rows"] for m, v in g["modes"].items()},
+            "seed_start": sc["seed_start"], "seed_count": sc["seed_count"],
+            "test_both_modes": len(sc["skip_modes_executed"]) > 1,
+            **g["window"],
+            **_b123_counts(g, trial_counts),
+            "settings_source": source, "settings_record_sha256": file_sha,
+            "settings_lookup_study_files_sha256": looked_up,
+            "settings_file_problem": problem,
+            "settings_unavailable_reason": reason,
+        }))
+    return {"published_generation_id": tip["generation_id"],
+            "published_artifact_sha256": tip["artifact_sha256"],
+            "published_sidecar_sha256": tip_sha, "published_trials": _b123_newest_first(out)}
+
+
+def published_window_fields(published: Dict[str, Any]) -> Dict[str, Any]:
+    """Top-level window fields of the newest contributing trial; {} when none contributed."""
+    if not published["published_trials"]:
+        return {}
+    newest = published["published_trials"][0]
+    return {**{k: newest[k] for k in _B123_WINDOW_KEYS + ("sessions",) + _B123_COUNT_KEYS},
+            "seed_count": newest["seed_count"], "test_both_modes": newest["test_both_modes"],
+            "optimization_score": newest["score"]}
+
+
+def _b123_provisional_fields() -> Dict[str, Any]:
+    """What the study body's provisional writes add: the generation on disk when the study
+    starts. The study itself publishes nothing, so nothing here can name one of its trials."""
+    try:
+        published = describe_published_generation()
+    except Exception as exc:        # the finalizer refuses a bad prior; this file only says so
+        return {"window_fields_describe": "best_trial_of_study_not_published",
+                "this_run_contributed_survivors": False,
+                "published_generation_error": b123_error_text(exc)}
+    fields = published_window_fields(published)
+    if fields:
+        newest = published["published_trials"][0]
+        fields.update({k: newest[k] for k in ("forward_threshold", "reverse_threshold")})
+    return {**fields, **published, "this_run_contributed_survivors": False,
+            "window_fields_describe": ("newest_published_trial" if fields
+                                       else "best_trial_of_study_not_published")}
+
+
+# ============================================================================
 # INCREMENTAL OUTPUT CALLBACK (Patch 2026-01-18)
 # ============================================================================
 
@@ -353,6 +1606,7 @@ def create_incremental_save_callback(
     trial numbers already FINISHED when this run started; None = a fresh study
     (every finished trial is this run's)."""
     _baseline = frozenset(baseline_trial_numbers or ())
+    _published_fields = _b123_provisional_fields()   # [B123] read once: no trial changes it
 
     def save_best_so_far(study, trial):
         _run_finished = [t for t in study.trials
@@ -371,6 +1625,7 @@ def create_incremental_save_callback(
             "last_updated": _patch_datetime.now().isoformat(),
             "last_trial_number": trial.number,
             "last_trial_value": trial.value,
+            "latest_trial": latest_trial_record(trial),   # [B123]
         }
         
         # [S145-R1] Guard against ValueError when all trials are pruned
@@ -393,6 +1648,7 @@ def create_incremental_save_callback(
                 "skip_max": best_params.get("skip_max"),
                 "forward_threshold": best_params.get("forward_threshold"),
                 "reverse_threshold": best_params.get("reverse_threshold"),
+                **_published_fields,   # [B123] the generation on disk wins over the study's best
             }
             # [STEP1 SAMPLER] fix pass 2 (Beta R1 Q3): under the random control every
             # provisional write carries the verified sampler record; None (default) adds nothing
@@ -440,6 +1696,7 @@ def create_incremental_save_callback(
                     temp_surv.rename(output_survivors_path)
                     print(f"[SAVE] Trial {trial.number}: {len(survivors)} survivors saved")
         else:
+            progress.update(_published_fields)   # [B123]
             progress["note"] = "No successful trials yet"
             if sampler_record is not None:      # [STEP1 SAMPLER] fix pass 2, Beta R1 Q3
                 progress["step1_sampler"] = sampler_record
@@ -1109,6 +2366,13 @@ bounds.max_skip_max)
             pruner=_pruner,
             load_if_exists=_resume
         )
+        # [B123 s359a, owner 2026-12-12 13:57 item 3 / 16:24 item 3] the body's own wall for
+        # direct callers: the four skip bounds the sampler draws from, 0..2^31-2 (s363a F3), by THE one
+        # check (window_optimizer.SearchBounds.check_skip_bounds), before any trial is enqueued
+        # or run. (Placed after the study is chosen so that the study-selection gates, which stop
+        # at create_study, are unchanged; the CLI and optimize_window preflights refuse before
+        # any study.)
+        _get_search_bounds()[0].check_skip_bounds(bounds, "run_optimization bounds")
         print(f"   📊 Optuna study: optuna_studies/{study_name}.db")
         # [STEP1 SAMPLER] fix pass 2 (Beta R1 Q1): a fresh study under the random control
         # records its sampler identity (label, class, seed) before its first trial and before
@@ -1289,6 +2553,10 @@ bounds.max_skip_max)
             print(f"   Try wider thresholds, smaller window sizes, or a different seed range")
         print(f"{'='*80}\n")
 
+        # [B123] the latest attempted trial; enqueued trials that never ran do not count
+        _finished = [t for t in study.trials if t.state.is_finished()]
+        _latest_trial = latest_trial_record(_finished[-1]) if _finished else None
+
         # [S145-R1] Guard: return safely when all trials pruned
         if best_result is None:
             return {
@@ -1300,6 +2568,7 @@ bounds.max_skip_max)
                 'best_config': {},
                 'best_result': {'bidirectional_count': 0, 'forward_count': 0, 'reverse_count': 0},
                 'best_score': best_score,
+                'latest_trial': _latest_trial,
                 'all_results': [],
                 'iterations': len(all_results),
                 'all_pruned': True
@@ -1323,6 +2592,7 @@ bounds.max_skip_max)
             'best_config': best_result.config.to_dict(),
             'best_result': best_result.to_dict(),
             'best_score': best_score,
+            'latest_trial': _latest_trial,
             'all_results': [r.to_dict() for r in all_results],
             'iterations': len(all_results),
             'optuna_study': {

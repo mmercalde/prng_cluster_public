@@ -98,6 +98,26 @@ class WindowOptimizerContext(BaseAgentContext):
                               self.results.get("runtime_seconds", 0)),
         }
     
+    def get_unproven_counts(self) -> List[str]:
+        """
+        [B123] The counts that Step 1 wrote as null: it could not prove them, so no rate follows
+        from them. Null is not zero, and a count that is absent keeps its default as before.
+        """
+        raw = self.get_raw_metrics()
+        return [k for k in ("seeds_tested", "forward_count", "reverse_count",
+                            "bidirectional_count") if raw[k] is None]
+    
+    def to_context_dict(self) -> Dict[str, Any]:
+        """
+        Context for a model's prompt. [B123] Refused while a count is not proven: a model would be
+        asked to judge a rate that does not exist. WATCHER then takes get_overall_success, which
+        escalates.
+        """
+        unproven = self.get_unproven_counts()
+        if unproven:
+            raise ValueError(f"not proven: {', '.join(unproven)} is null; no model is asked")
+        return super().to_context_dict()
+    
     def get_derived_metrics(self) -> Dict[str, float]:
         """
         Compute derived metrics (rates, ratios).
@@ -114,6 +134,10 @@ class WindowOptimizerContext(BaseAgentContext):
         This is the HEURISTIC FALLBACK when LLM is unavailable.
         Uses config-driven thresholds, not hardcoded values.
         """
+        # [B123] A count that is not proven: confidence 0 makes WATCHER escalate
+        if self.get_unproven_counts():
+            return (False, 0.0)
+        
         derived = self.get_derived_metrics()
         priors = self.get_threshold_priors()
         
@@ -150,6 +174,24 @@ class WindowOptimizerContext(BaseAgentContext):
         Returns a decision dict compatible with WatcherDecision schema.
         Conservative bias: when in doubt, retry > escalate > proceed.
         """
+        unproven = self.get_unproven_counts()
+        if unproven:
+            return {
+                "decision": "escalate",
+                "retry_reason": None,
+                "confidence": 0.90,
+                "reasoning": (f"not proven: {', '.join(unproven)} is null for {self.data_source_type} "
+                              f"data, so no survivor rate can be calculated"),
+                "primary_signal": "bidirectional_count",
+                "suggested_params": None,
+                "warnings": ["counts_not_proven"],
+                "checks": {
+                    "used_rates": False,
+                    "mentioned_data_source": True,
+                    "avoided_absolute_only": True
+                }
+            }
+        
         derived = self.get_derived_metrics()
         priors = self.get_threshold_priors()
         success, confidence = self.get_overall_success()
@@ -255,6 +297,13 @@ class WindowOptimizerContext(BaseAgentContext):
             DeprecationWarning
         )
         raw = self.get_raw_metrics()
+        unproven = self.get_unproven_counts()
+        if unproven:
+            return (
+                f"not proven: {', '.join(unproven)} is null, no rate calculated; "
+                f"seeds_tested={raw['seeds_tested']}, "
+                f"bidirectional_count={raw['bidirectional_count']}"
+            )
         derived = self.get_derived_metrics()
         return (
             f"seeds_tested={raw['seeds_tested']}, "

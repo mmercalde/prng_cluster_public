@@ -2003,7 +2003,10 @@ def _step1_skip_delivery_bounds_check(deliver_on, pinned=False, trials=None,
     from window_optimizer import SearchBounds as _SB
     from miner.range_miner_coordinator import MinerMetadataError
     from utils.step1_search_ledger import skip_delivery_can_sample, validate_skip_sampling_domains
-    b = _SB.from_config()
+    try:
+        b = _SB.from_config()            # [B123 s359a] raises past 0..2^31-2 (s363a): same error class
+    except _sb_out_of_range_error() as exc:
+        raise Step1SearchPreflightError(str(exc)) from exc
     if skip_delivery_can_sample(pinned, trials, resume_study):
         try:
             validate_skip_sampling_domains(b.min_skip_min, b.max_skip_min, b.min_skip_max,
@@ -2011,6 +2014,29 @@ def _step1_skip_delivery_bounds_check(deliver_on, pinned=False, trials=None,
         except MinerMetadataError as exc:
             raise Step1SearchPreflightError(str(exc)) from exc
     return b
+
+
+def _sb_out_of_range_error():
+    from window_optimizer import SkipBoundsOutOfRangeError
+    return SkipBoundsOutOfRangeError
+
+
+def _step1_sampler_skip_bounds_int32_check(deliver_on):
+    """[B123 s359a, owner 2026-12-12 16:24 item 3: "skip bounds from distributed_config.json
+    above 2^31-1 are refused, as F5"] With the skip-delivery switch OFF (the default), the sampler
+    takes its skip bounds from SearchBounds.from_config() with no other check; this loads them
+    once, before any study is opened or loaded and before any coordinator exists, so that a bound
+    outside 0..2^31-2 (s363a F3) (SearchBounds.check_skip_bounds, the one check) is refused here and not
+    after the study opens. With the switch on, _step1_skip_delivery_bounds_check already loads and
+    checks them (0..255 for a run that samples). Returns None; raises Step1SearchPreflightError."""
+    if deliver_on:
+        return None
+    from window_optimizer import SearchBounds as _SB
+    try:
+        _SB.from_config()
+    except _sb_out_of_range_error() as exc:
+        raise Step1SearchPreflightError(str(exc)) from exc
+    return None
 
 
 class Step1ChunkState:
@@ -2026,6 +2052,14 @@ class Step1ChunkState:
         self.checkpoint_run_id = checkpoint_run_id
         self.seen = []                    # Optuna trial numbers this process ran
         self.evidence = {}                # trial number -> sweep evidence
+        self.record_failures = {}         # [B123] row ordinal -> why its run record is not stored
+        self.record_failure_trials = {}   # [B123 s379a] row ordinal -> its Optuna trial number
+        self.b123_marked = False          # [B123 s313a] the study's STEP1_RUN_RECORDS_FROM_ATTR is set
+        # [B123 s326a, L-H] this run's identity, sealed into each of its run records and bound to
+        # each of its row numbers in the checkpoint folder (`checkpoint_dir`, set with the id)
+        from window_optimizer_bayesian import b123_new_run_identity
+        self.run_identity = b123_new_run_identity()
+        self.checkpoint_dir = None
         self.study_name = None
         self.chunk = None
 
@@ -2055,6 +2089,14 @@ class Step1ChunkState:
                     study_name=self.study_name, study_trials_at_open=prior,
                     budget_target=self.max_iterations,
                     checkpoint_run_id=self.checkpoint_run_id or "")
+        if not self.b123_marked:
+            # [B123 s313a, L-B] before this run's first run record, after the study checks above
+            # (a refused start marks nothing): the study says from which trial on its trials store
+            # a run record, so that a record lost later is seen as lost. A mark that cannot be
+            # stored raises: no sieve runs, and the next trial would try again.
+            from window_optimizer_bayesian import b123_mark_study
+            b123_mark_study(optuna_trial.study, n)
+            self.b123_marked = True
 
     def after_trial(self, optuna_trial, result):
         if optuna_trial is None:
@@ -2766,6 +2808,69 @@ def run_bidirectional_test(coordinator,
     return _legacy_tr
 
 
+def _b123_store_run_record(optuna_trial, ordinal, chunk, make):
+    """[B123] Store `make()` as the trial's run record and return it; None when that failed.
+
+    The record only says where rows came from, so a failure is never the trial's: it is kept in
+    `chunk.record_failures`, and the sieve, its sweep evidence and the S7 credit go on as without
+    the record. The settings file then lists the rows of this ordinal as unavailable, with the
+    reason. After a failure nothing more is stored for the trial."""
+    if ordinal in chunk.record_failures:
+        return None
+    from window_optimizer_bayesian import STEP1_RUN_RECORD_ATTR, b123_error_text, b123_print
+    try:
+        record = make()
+        optuna_trial.set_user_attr(STEP1_RUN_RECORD_ATTR, record)
+        return record
+    except Exception as e:
+        why = (f"the run record of study trial {optuna_trial.number} (row number {ordinal}) could "
+               f"not be stored: {b123_error_text(e)}")
+        chunk.record_failures[ordinal] = why
+        # [B123 s379a, R3] which Optuna trial this failure accounts for: the ordinal is not it
+        chunk.record_failure_trials[ordinal] = int(optuna_trial.number)
+    b123_print(f"⚠️  [B123] {why}; the run goes on and these settings will read unavailable")
+    return None
+
+
+def _b123_bind_row_number(chunk, ordinal, optuna_trial):
+    """[B123 s326a, L-H] Before the trial's run record and its sieve: write into the checkpoint
+    folder that the rows of `ordinal` are this run's (`chunk.run_identity`). Returns None; raises
+    when it cannot be written, which _b123_store_run_record turns into a record failure: the rows
+    of this row number then read unavailable, and the sieve goes on as without a record."""
+    from window_optimizer_bayesian import step1_row_run_binding, write_row_run_binding
+    write_row_run_binding(chunk.checkpoint_dir, step1_row_run_binding(
+        checkpoint_run_id=chunk.checkpoint_run_id, record_trial_number=ordinal,
+        run_identity=chunk.run_identity, study_name=optuna_trial.study.study_name))
+    return None
+
+
+def _b123_record_published_trials(results, artifact, chunk):
+    """[B123] After a publication: write the settings file of this generation's new
+    contributors and put the generation id in `results`. Not fatal: the generation is already
+    committed. Without a whole file optimal_window_config.json says that those settings are
+    unavailable (`settings_source`), and why the write failed (`settings_file_write_error`)."""
+    results["published_generation_id"] = artifact.generation_id
+    import window_optimizer_bayesian as _wob
+    try:
+        # the trials and the recorded sha256 come from one copy of the study file
+        _sha, _attrs, _trials, _sides = _wob.read_study_snapshot(
+            _step1_storage_url(chunk.study_name)[len("sqlite:///"):])
+        path = _wob.write_published_trials_record(
+            artifact, _trials, chunk.seen, study_name=chunk.study_name, study_file_sha256=_sha,
+            own_study_sidecars_sha256=_sides,       # [B123 s313a] Beta R2 Finding 2
+            study_attrs=_attrs,
+            checkpoint_run_id=chunk.checkpoint_run_id,
+            checkpoint_dir=chunk.checkpoint_dir,     # [B123 s326a, L-H] the row-number bindings
+            record_failures=chunk.record_failures,
+            record_failure_trial_numbers=chunk.record_failure_trials)
+        message = f"   [B123] settings file: {path}"
+    except Exception as e:
+        results["settings_file_write_error"] = why = _wob.b123_error_text(e)
+        message = (f"⚠️  [B123] settings file NOT written completely ({why}); the "
+                   f"settings of this generation's new trials will read unavailable")
+    _wob.b123_print(message)
+
+
 def add_window_optimizer_to_coordinator():
     """
     Add window optimization method to coordinator.
@@ -2888,6 +2993,8 @@ def add_window_optimizer_to_coordinator():
                                             rule_a_cap, _s1_search_ctx["record"].search_id)
             if _rac_why:
                 raise Step1SearchPreflightError(_rac_why)
+        # [B123 s359a] switch off: the sampler's skip bounds, 0..2^31-2 (s363a), before any study
+        _step1_sampler_skip_bounds_int32_check(_s1_skip_delivery_on)
         # the bounds first: before the named-study check loads any store
         _s1_pinned = None not in (warm_start_window, warm_start_offset, warm_start_skip_min,
                                   warm_start_skip_max, warm_start_fwd_thresh,
@@ -3686,6 +3793,9 @@ def add_window_optimizer_to_coordinator():
             )
         _install_flush_run_context(_d6_2_context)
         _s1_chunk.checkpoint_run_id = _d6_2_context.run_id   # [STEP1-SEARCH S8]
+        # [B123 s326a, L-H] where this run binds its row numbers; a context without a folder (a
+        # stand-in) leaves None: every binding then fails and the rows read unavailable
+        _s1_chunk.checkpoint_dir = getattr(_d6_2_context, "checkpoint_dir", None)
 
         if not _np2_complete:
             optimizer = WindowOptimizer(self, dataset_path)
@@ -3749,6 +3859,20 @@ def add_window_optimizer_to_coordinator():
                 _coord = self
             # [STEP1-SEARCH S8/S9] chunk-open + study ownership before this trial's sieve.
             _s1_chunk.before_trial(optuna_trial)
+            if optuna_trial is not None:   # [B123] row ordinal -> trial, with this run's settings
+                from window_optimizer_bayesian import step1_run_record, step1_run_record_finished
+                _b123_ordinal = trial_counter['count']
+                # every route flushes before it returns, and a flush replaces this list by an
+                # empty one: keep hold of the list this trial's rows are appended to
+                _b123_rows = survivor_accumulator['bidirectional']
+                _b123_record = _b123_store_run_record(
+                    optuna_trial, _b123_ordinal, _s1_chunk, lambda: _b123_bind_row_number(
+                        _s1_chunk, _b123_ordinal, optuna_trial) or step1_run_record(
+                        config, record_trial_number=_b123_ordinal, seed_start=ss,
+                        seed_count=sc, test_both_modes=test_both_modes,
+                        forward_threshold=ft, reverse_threshold=rt,
+                        checkpoint_run_id=_s1_chunk.checkpoint_run_id,
+                        run_identity=_s1_chunk.run_identity))
             _s1_result = run_bidirectional_test(
                 coordinator=_coord,   # S125: was 'self' -- dead routing var fixed (Bug A)
                 config=config,
@@ -3764,6 +3888,11 @@ def add_window_optimizer_to_coordinator():
                 optuna_trial=optuna_trial,         # S119 Gap5
                 enable_pruning=enable_pruning      # [S145-R1] closure var
             )
+            if optuna_trial is not None:   # [B123] and the counts its rows carry, per skip mode
+                _b123_store_run_record(
+                    optuna_trial, _b123_ordinal, _s1_chunk, lambda: step1_run_record_finished(
+                        _b123_record, [*_b123_rows, *survivor_accumulator['bidirectional']],
+                        _s1_result))
             # [STEP1-SEARCH S7] what this trial swept, as its route reports it.
             _s1_chunk.after_trial(optuna_trial, _s1_result)
             return _s1_result
@@ -4146,6 +4275,8 @@ def add_window_optimizer_to_coordinator():
             repository_commit=_repo_commit_d3_5,
             repository_tree_clean=_repo_clean_d3_5,
         )
+        # [B123] directly after the publication, before anything that may raise
+        _b123_record_published_trials(results, _artifact_d3_5, _s1_chunk)
 
         print(f"\n[S172 D3.5][GENERATION PUBLISHED] "
               f"{_artifact_d3_5.final_row_count:,} rows now current")

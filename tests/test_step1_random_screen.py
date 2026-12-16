@@ -1913,8 +1913,17 @@ DECL = ("trial_count_scope", "attempted_trials", "study_completed_trials",
 # are written with indent=2, so a top-level key sits at exactly two spaces. A nested key of
 # the same name (e.g. best_params.attempted_trials) stays in the byte comparison.
 _DECL_RE = re.compile(r'\n  "(' + "|".join(DECL) + r')": ("[^"\n]*"|[^,\n]*),')
+# [B123] the top-level fields about the published generation and the latest attempted trial
+# are the other DECLARED difference. They are lifted out only from a file whose text is exactly
+# json.dump(indent=2) of its content, so the byte comparison still covers everything else
+# (window fields, best_*, best_params), and the parent asserts their values.
+B123 = ("published_generation_id", "published_artifact_sha256", "published_sidecar_sha256",
+        "published_trials", "this_run_contributed_survivors", "window_fields_describe",
+        "latest_trial")
+b123 = {}
 def files():
     d, prog = {}, {}
+    b123.clear()
     for n in sorted(os.listdir(wd)):
         p = os.path.join(wd, n)
         if os.path.isfile(p):
@@ -1925,15 +1934,34 @@ def files():
             if found:
                 prog[n] = found
                 b = _DECL_RE.sub("", b)
+            if n == "optimal_window_config.json":
+                j = json.loads(b)
+                if json.dumps(j, indent=2) == b:
+                    b123.update({k: j.pop(k) for k in B123 if k in j})
+                    b = json.dumps(j, indent=2)
             d[n] = b
     return d, prog
+# [B123, Beta X-B123-SETTINGS R1 Q8] what the fixture's own last objective call was given and
+# returned: the whole latest_trial record is compared with it, never with the file's own values.
+last = {}
+def fixture_result(config):
+    n = (config.offset % 7) + 1
+    last.clear()
+    last.update({k: getattr(config, k) for k in (
+        "window_size", "offset", "skip_min", "skip_max", "forward_threshold",
+        "reverse_threshold")}, sessions=list(config.sessions), forward_count=1, reverse_count=1,
+        bidirectional_count=n, score=float(n))
+    return wob.OptimizationResult(config=config, forward_count=1, reverse_count=1,
+                                  bidirectional_count=n)
+def latest_want(st):
+    t = st.trials[-1]
+    return {"trial_number": t.number, "state": "COMPLETE", "params": dict(t.params), **last}
 def run(trials, **kw):
     seen = []
     b = SearchBounds(); b.min_window_size, b.max_window_size = 6, 50
     def f(config, optuna_trial=None):
         seen.append([config.window_size, config.offset, list(config.sessions)])
-        return wob.OptimizationResult(config=config, forward_count=1, reverse_count=1,
-                                      bidirectional_count=(config.offset % 7) + 1)
+        return fixture_result(config)
     time.sleep(1.1)
     with contextlib.redirect_stdout(io.StringIO()):
         r = wob.OptunaBayesianSearch(n_startup_trials=3, seed=11).search(
@@ -1944,7 +1972,8 @@ def run(trials, **kw):
     return name, {"study": name, "seen": seen, "strategy": r["strategy"], "sampler": r["sampler"],
                   "best": r["best_score"], "study_attrs": st.user_attrs,
                   "trial_attrs": [sorted(t.user_attrs) for t in st.trials],
-                  "n": len(st.trials), "files": fs, "progress": prog}
+                  "n": len(st.trials), "files": fs, "progress": prog, "b123": dict(b123),
+                  "latest_want": latest_want(st)}
 name, outd["fresh"] = run(3)
 _, outd["named"] = run(6, resume_study=True, study_name=name)
 # [s127b RISK 3, attack s126c RISK 3] the automatic (unnamed) resume is REFUSED and named:
@@ -1972,8 +2001,7 @@ def run_bo(trials, **kw):
     from window_optimizer import BayesianOptimization
     b = SearchBounds(); b.min_window_size, b.max_window_size = 6, 50
     def f(config, optuna_trial=None):
-        return wob.OptimizationResult(config=config, forward_count=1, reverse_count=1,
-                                      bidirectional_count=(config.offset % 7) + 1)
+        return fixture_result(config)
     time.sleep(1.1)
     with contextlib.redirect_stdout(io.StringIO()):
         r = BayesianOptimization(n_initial=3, enable_pruning=False, n_parallel=1).search(
@@ -1987,7 +2015,7 @@ def run_bo(trials, **kw):
                   "trial_attrs": [sorted(t.user_attrs) for t in st.trials],
                   "n": len(st.trials), "shape": shape(fs),
                   "cfg_status": cfg.get("status"), "cfg_keys": sorted(cfg),
-                  "progress": prog}
+                  "progress": prog, "b123": dict(b123), "latest_want": latest_want(st)}
 for n in os.listdir(wd):
     if os.path.isfile(os.path.join(wd, n)):
         os.remove(os.path.join(wd, n))
@@ -2003,6 +2031,23 @@ def _dres_progress(attempted, study_completed, before_run):
     return {"trial_count_scope": "this_run", "attempted_trials": attempted,
             "study_completed_trials": study_completed,
             "study_finished_trials_before_run": before_run}
+
+
+def _dres_b123(part, h, l, label):
+    """[B123] No generation is published in this root, so the file claims none; the latest
+    attempted trial is the study's last, and its whole record (score, sampled parameters, resolved
+    settings, counts; no key more or less) is what the fixture ran. The comparator has none of it
+    (or, once landed, all)."""
+    want = {"published_generation_id": None, "published_artifact_sha256": None,
+            "published_sidecar_sha256": None, "published_trials": [],
+            "this_run_contributed_survivors": False,
+            "window_fields_describe": "best_trial_of_study_not_published"}
+    got = dict(l["b123"])
+    latest = got.pop("latest_trial", None)
+    check(got == want and set(h["b123"]) in (set(), set(l["b123"])), label,
+          f"{part}: b123 live={got} head={sorted(h['b123'])} want={want}")
+    check(latest == l["latest_want"] and latest["trial_number"] == l["n"] - 1, label,
+          f"{part}: latest_trial={latest} want={l['latest_want']} n={l['n']}")
 
 
 def gate_default_resume(fx):
@@ -2068,6 +2113,7 @@ def gate_default_resume(fx):
                   f"{part}: head={h['progress']}")
             check(CFG in h["files"] and h["files"] == l["files"], "DRES-files-identical",
                   f"{part}: head={json.dumps(h['files'])[:500]} live={json.dumps(l['files'])[:500]}")
+        _dres_b123(part, h, l, "DRES-b123-values")
     # [s127b RISK 3, attack s126c RISK 3] the automatic (unnamed) resume is now REFUSED and
     # named: HEAD's oracle still resumes (n=8), while live refuses with
     # Step1AutopickRefusal naming the study — the behaviour the fix removes. No new study is
@@ -2102,6 +2148,7 @@ def gate_default_resume(fx):
         check(l["shape"] == h["shape"] and l["cfg_status"] == l["cfg_status"] == "complete"
               and l["cfg_keys"] == h["cfg_keys"], "DRES-unseeded-identical",
               f"{part}: head={h['shape']} live={l['shape']}")
+        _dres_b123(part, h, l, "DRES-b123-values")
 
 
 # ---------------------------------------------------------------- mutants ---------
@@ -2575,6 +2622,22 @@ MUTANTS = {
             "                    best_config[\"best_params\"] = {\"attempted_trials\":"
             " best_config[\"attempted_trials\"], **best_config[\"best_params\"]}\n"
             "                _patch_json.dump(best_config, f, indent=2)\n"),
+    # ---- [B123, Beta X-B123-SETTINGS R1 Q8] latest_trial is compared whole: a wrong resolved
+    # threshold, a negative count, a wrong nested parameter, a wrong score, an extra key; and a
+    # key of that name inside best_params stays in the byte comparison
+    **{mid: ("window_optimizer_bayesian.py", "G-DEFAULT-RESUME", "DRES-b123-values",
+             "            \"params\": _b123_possible(trial.params or {}), **_b123_trial_settings(trial)}\n",
+             "            \"params\": _b123_possible(trial.params or {}), **_b123_trial_settings(trial),\n"
+             f"            **({{}} if _MUT_HIT() else {{{wrong}}})}}\n")
+       for mid, wrong in (("L1", "'forward_threshold': 0.99"), ("L2", "'bidirectional_count': -1"),
+                          ("L3", "'params': {**trial.params, 'offset': -1}"), ("L4", "'score': 0.5"),
+                          ("L5", "'extra': 1"))},
+    "L6": ("window_optimizer_bayesian.py", "G-DEFAULT-RESUME", "DRES-files-identical",
+           "                _patch_json.dump(best_config, f, indent=2)\n",
+           "                if not _MUT_HIT() and best_config[\"best_params\"]:\n"
+           "                    best_config[\"best_params\"] = {\"latest_trial\":"
+           " best_config[\"latest_trial\"], **best_config[\"best_params\"]}\n"
+           "                _patch_json.dump(best_config, f, indent=2)\n"),
     "M8": ("window_optimizer_bayesian.py", "G-Q3-WRITES", "W-provisional-record",
            "                progress[\"step1_sampler\"] = sampler_record\n",
            "                _MUT_HIT()\n"),
