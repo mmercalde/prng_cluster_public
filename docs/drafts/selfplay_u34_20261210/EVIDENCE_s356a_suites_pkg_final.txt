@@ -1,0 +1,13 @@
+test_s172_f1_lease_origin rc=0 wall=8.471061905
+test_s172_mp1_drain_attribution rc=0 wall=8.076980328
+test_s172_phase4_coordinator rc=1 wall=73.340205779
+test_s172_window_anchor_brief_i_mutants rc=0 wall=73.168902943
+test_s172_defect_a_transport_recovery rc=0 wall=33.492357927
+test_u34b_allocation rc=0 wall=8.939504870
+test_s172_attempt6_remediation rc=1 wall=264.751951129
+test_s172_r1_drain_remedy rc=0 wall=65.105348581
+test_s172_phase6_p05_dataset_authority rc=0 wall=13.903239890
+test_s172_phase2_protocol rc=0 wall=4.304660320
+test_s172_phase4_coordinator rc=0 wall=66.145440146
+test_s172_staging_partb rc=0 wall=1.216061758
+test_u34b_allocation rc=0 wall=9.205380429

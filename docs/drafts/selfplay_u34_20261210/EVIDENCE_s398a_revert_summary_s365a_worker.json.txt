@@ -1,0 +1,162 @@
+{
+ "A6-TC1": {
+  "test": "test_a6_tc1_trial_complete_reregisters_without_recovery",
+  "without_fix_rc": 1,
+  "with_fix_rc": 0,
+  "without_s": 20.9,
+  "with_s": 0.7,
+  "without_log_sha256": "09b1e9a6e99e358f0572f3e99763656fcec2fd522907dc1ac85c5341f39b917a",
+  "with_log_sha256": "f574bf83729b682055fea4742e2eec06cd32be9f8694d8319d5361875228ed00",
+  "anchor_count": 1
+ },
+ "A6-TC2": {
+  "test": "test_a6_tc2_shutdown_after_trial_complete_exits_zero_reconnects",
+  "without_fix_rc": 1,
+  "with_fix_rc": 0,
+  "without_s": 10.7,
+  "with_s": 1.7,
+  "without_log_sha256": "af19fe496c5f1fcb8a3ce650eac092aea8ec3755a399d9a23fcdae97348c0bc7",
+  "with_log_sha256": "261e0cc667ccb4a186594fae47208424262c49dbe966f15f9627419134973a2c",
+  "anchor_count": 1
+ },
+ "A6-TC3a": {
+  "test": "test_a6_tc3_arm_a_trial_complete_readable",
+  "without_fix_rc": 1,
+  "with_fix_rc": 0,
+  "without_s": 0.7,
+  "with_s": 0.6,
+  "without_log_sha256": "544477b7a3cb1cd70ae86feae38f57a3579f694a966b871d87c762807f902ee9",
+  "with_log_sha256": "3b4ad3097d7020cd8b172384869bd1db1102ffc4c9316bde31fef1b3bcacf9c6",
+  "anchor_count": 1
+ },
+ "A6-TC3a-clear": {
+  "test": "test_a6_tc3_arm_a_trial_complete_readable",
+  "without_fix_rc": 1,
+  "with_fix_rc": 0,
+  "without_s": 0.7,
+  "with_s": 0.7,
+  "without_log_sha256": "4bcb6e2b6f52bb0e7e03fd08047879f7a92eaeb938c7b8121e2e8ca1ec40b389",
+  "with_log_sha256": "3be62f393f5921607a873beb897436b1f6af7bf8e959115d728ee0ecc5bd3a34",
+  "anchor_count": 1
+ },
+ "A6-TC3b": {
+  "test": "test_a6_tc3_arm_b_send_error_before_read",
+  "without_fix_rc": 1,
+  "with_fix_rc": 0,
+  "without_s": 1.7,
+  "with_s": 1.7,
+  "without_log_sha256": "2cd73b4eec4b21f4cde4712e2e7ecfdf8f3cc4c5a464b25f679c5d8081140e3c",
+  "with_log_sha256": "172896570462eb33dfe37e808a819a44f06f79fc7b2e06eb2074dd578202a8aa",
+  "anchor_count": 1
+ },
+ "A6-TC3c": {
+  "test": "test_a6_tc3_arm_c_send_ok_then_eof",
+  "without_fix_rc": 1,
+  "with_fix_rc": 0,
+  "without_s": 1.7,
+  "with_s": 1.7,
+  "without_log_sha256": "9601ff43fe2500fc1f7211b4add5cc92eb33a7337ff0a53c30e7baf7b40b7506",
+  "with_log_sha256": "f0a26259c64fcacbb2157c5d37928dbfa090dd0f8b1e463556c55ded9c4d0245",
+  "anchor_count": 1
+ },
+ "A6-TC3e": {
+  "test": "test_a6_tc3_arm_e_fast_path_then_repeat",
+  "without_fix_rc": 1,
+  "with_fix_rc": 0,
+  "without_s": 0.7,
+  "with_s": 0.6,
+  "without_log_sha256": "642497e7e36413b297928e50c774f2abcec5cffd708ca676c07d153c8ba5dc6e",
+  "with_log_sha256": "364fae48cbe8f4ef8e995f8fb3224d43792e784eb9919ceefea2fe0106918edf",
+  "anchor_count": 1
+ },
+ "A9d": {
+  "test": "test_a9d_stripe_before_boundary_computes_nothing",
+  "without_fix_rc": 1,
+  "with_fix_rc": 0,
+  "without_s": 10.6,
+  "with_s": 1.1,
+  "without_log_sha256": "e10d0bbdf5bfc9688134d120d56383cc1a3a987a564c37547e2524165fd9d22d",
+  "with_log_sha256": "c3015b35bbe497af98bf5a2b3ceb02f809f7f7feb0377d20d0fae299787ed553",
+  "anchor_count": 1
+ },
+ "A11-arm": {
+  "test": "test_a11_idle_limit",
+  "without_fix_rc": 1,
+  "with_fix_rc": 0,
+  "without_s": 11.8,
+  "with_s": 5.6,
+  "without_log_sha256": "6953c1255b0287197687f31d075fa71ff5f10b7e4b373b8a5e083a5264186d22",
+  "with_log_sha256": "49117c86292d5d1cb0f617a425dcecc3b6ec3a26ad0056aec19dc88a1df763bd",
+  "anchor_count": 1
+ },
+ "A11-disarm": {
+  "test": "test_a11_idle_limit",
+  "without_fix_rc": 1,
+  "with_fix_rc": 0,
+  "without_s": 2.9,
+  "with_s": 5.5,
+  "without_log_sha256": "17367b66117c0d5dd5a282d47ad06e95f36fd50edad4287760b0d1575448c701",
+  "with_log_sha256": "8bd6f8799994b9cc7832b22f0e50c81ed781f078b193b488bc5b084984e767f6",
+  "anchor_count": 1
+ },
+ "A23-iv-number-only": {
+  "test": "test_a23_budget_restart_rule",
+  "without_fix_rc": 1,
+  "with_fix_rc": 0,
+  "without_s": 0.6,
+  "with_s": 0.6,
+  "without_log_sha256": "74aa7afbe17e017d9c57856a25dc7d7c8158009b0a3f100916a435641536c3c1",
+  "with_log_sha256": "36ee6125777253800df314c891baf72e42248a17540db95c6bdb02de742e24de",
+  "anchor_count": 1
+ },
+ "A23-i-reset-removed": {
+  "test": "test_a23_budget_restart_rule",
+  "without_fix_rc": 1,
+  "with_fix_rc": 0,
+  "without_s": 0.5,
+  "with_s": 0.6,
+  "without_log_sha256": "6983aa1f1ac9b67ee9d9d73c2cb8f4452082c9c0cb6753a21b136c9a0ca2a80e",
+  "with_log_sha256": "c9bcb144c21494e85f380ae0032b056c0b060b27bbfcfada9bc048d41195af09",
+  "anchor_count": 1
+ },
+ "A23-v-reset-before-checks": {
+  "test": "test_a23_budget_restart_rule",
+  "without_fix_rc": 1,
+  "with_fix_rc": 0,
+  "without_s": 0.5,
+  "with_s": 0.5,
+  "without_log_sha256": "7f1a621d43fd3009be345b603a84b04a99b053568908adc65de0672eefa8baea",
+  "with_log_sha256": "016a4093788648644b08006f7d1d171ca7639313677f5aa929f004d4a3e52465",
+  "anchor_count": 1
+ },
+ "A23-iii-unbounded-dial": {
+  "test": "test_a23_post_completion_dial_bounded",
+  "without_fix_rc": 1,
+  "with_fix_rc": 0,
+  "without_s": 6.8,
+  "with_s": 2.7,
+  "without_log_sha256": "4a3be8660e6e0a3b4dcc6c9ab2ff8226716905d1ea4a99dc012cc4fd3707791b",
+  "with_log_sha256": "79a039ba779f058de7471c31a5f53436f8835ec1e13585c50136495cfc3a2a00",
+  "anchor_count": 1
+ },
+ "REG-pair": {
+  "test": "test_register_pair_only_with_token",
+  "without_fix_rc": 1,
+  "with_fix_rc": 0,
+  "without_s": 0.6,
+  "with_s": 0.7,
+  "without_log_sha256": "6748f617e33ae6357af522f016a585346ffbd24009e69f6c4a5d594e3d2fa849",
+  "with_log_sha256": "b55e3964fe4f7284de74686d27b00bb12462ea7b499eabe3caf7613fc3e5f418",
+  "anchor_count": 1
+ },
+ "CLI-pair": {
+  "test": "test_cli_token_pair_fails_closed",
+  "without_fix_rc": 1,
+  "with_fix_rc": 0,
+  "without_s": 0.6,
+  "with_s": 0.5,
+  "without_log_sha256": "fc9f7e2491953f19752e53521bb6e2c1b1ae6523efbc5b264b9004cb3e5f1ef0",
+  "with_log_sha256": "7fefcaf66f6e7137767bc25d16d128cbf7b8617ad0b6f14fbf9a0b8e7fdd81cd",
+  "anchor_count": 1
+ }
+}

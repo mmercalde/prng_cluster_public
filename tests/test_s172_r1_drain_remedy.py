@@ -2155,12 +2155,24 @@ DECLARED_CHANGED = {
     # serve_trial is ALREADY in MP-1's declaration from the FIELD-6 pass but was
     # never in R-1's, because R-1's anchor predates that change and R-1 did not
     # touch it. Brief I does, so it is declared here for the first time.
+    # [U-34 (b) FIX ROUND 1, s398a, owner 2026-12-16 10:01; attack s385a X1] NOT
+    # this file's change. SR-1: serve_trial changes again (the G1 expiry evidence
+    # becomes a per-connection latest stamp, `_pass_max_arr` keyed by connection).
+    # Already declared, so the exact set is unchanged; provenance only. The anchor
+    # does NOT move.
     "RangeMinerCoordinator.serve_trial",
     # [L-4 STAGING-ADMISSION STALL REPAIR, 2026-11-14] NOT R-1's change. SR-1: the
     # StripeComplete branch now hands `_pump_deferred` to the staging executor after
     # its finalize (docs/CLAUDE_CODE_INSTRUCTIONS_MINER_ADMISSION_STALL_20261114.md).
     # The anchor does NOT move and `changed == DECLARED_CHANGED` stays EXACT.
     "RangeMinerCoordinator._serve_dispatch",
+    # [U-34 (b) CPU BUILD, s356a, owner go 2026-12-13 19:21] NOT this file's change.
+    # SR-1: the proof compares LIVE source against the pinned anchor, so every later
+    # authorized commit that touches this module must be declared here. The
+    # allocation-mode pair check, CLOSING refusal and trial_boundary send sit at the
+    # top and tail of the one REGISTER path (design v6 3.3, 3.5; attack s352a N1);
+    # `_serve_register` itself stays byte-unchanged. The anchor does NOT move.
+    "RangeMinerCoordinator._serve_register_frame",
 }
 # EMPTY for R-1 itself, AND NOT BY ACCIDENT. MP-1's certified `gate_e2_ast_scope_proof`
 # asserts this module's ADDED-definition set EXACTLY against its own pinned
@@ -2172,7 +2184,13 @@ DECLARED_CHANGED = {
 # (Beta X-MINER-SKIP-SWITCH R1 Q4: one validator used by every entry point, the
 # coordinator among them) is a module-level def; it is declared here and in MP-1's
 # DECLARED_ADDED. The anchor does NOT move and both sets stay EXACT.
-DECLARED_ADDED: set = {"validate_skip_delivery"}
+DECLARED_ADDED: set = {
+    "validate_skip_delivery",
+    # [U-34 (b) CPU BUILD, s356a] NOT this file's change. SR-1: the allocation-mode
+    # commit read-back, per-run provenance write and boundary reserve (design v6 3.6
+    # steps 2-4), reached only with an allocation. The anchor does NOT move.
+    "RangeMinerCoordinator._allocation_reserve_after_commit",
+}
 
 
 def gate_scope_proof():

@@ -1,0 +1,132 @@
+{
+ "X1_per_connection_stamp_with_fix": {
+  "rc": 0,
+  "sha256": "8707f6d4c96754710bf0a62f35c31285b102588e841b88c1f9f5d0aae715dadd",
+  "tail": "1 passed in 1.12s",
+  "tests": [
+   "tests/attack_s385a/test_attack_s385a.py::test_x1_g1_other_connections_frame_expires_in_flight_ack"
+  ],
+  "wall_s": 1.63
+ },
+ "X1_per_connection_stamp_without_fix": {
+  "rc": 1,
+  "sha256": "186b603ea7980f01940bee9647334aec91fe8110326b4a6c9e292aae6055e9e2",
+  "tail": "1 failed in 1.09s",
+  "tests": [
+   "tests/attack_s385a/test_attack_s385a.py::test_x1_g1_other_connections_frame_expires_in_flight_ack"
+  ],
+  "wall_s": 1.52
+ },
+ "X2_distinct_workers_with_fix": {
+  "rc": 0,
+  "sha256": "bbca90f7add6fe6d12bd5ee2e0461be14832ec0b8ddcde846100e100b9596ba6",
+  "tail": "2 passed in 1.18s",
+  "tests": [
+   "tests/attack_s385a/test_attack_s385a.py::test_x2_gate_proceeds_on_one_worker_confirmed_twice",
+   "tests/test_u34b_allocation.py::test_s398a_x2_distinct_workers_proceed_and_reason"
+  ],
+  "wall_s": 1.52
+ },
+ "X2_distinct_workers_without_fix": {
+  "rc": 1,
+  "sha256": "b706fdc8aa2009c86141813b488198dd441e95b282012baed7f782b78305e9cf",
+  "tail": "2 failed in 1.37s",
+  "tests": [
+   "tests/attack_s385a/test_attack_s385a.py::test_x2_gate_proceeds_on_one_worker_confirmed_twice",
+   "tests/test_u34b_allocation.py::test_s398a_x2_distinct_workers_proceed_and_reason"
+  ],
+  "wall_s": 1.77
+ },
+ "X3_close_report_lateness_with_fix": {
+  "rc": 0,
+  "sha256": "9cd65c5d5099472e7c4b20f2da5cb0f0bdf58498a293ec49acc3e537d20b8c95",
+  "tail": "2 passed in 2.10s",
+  "tests": [
+   "tests/attack_s385a/test_attack_s385a.py::test_x3_g4_rename_stall_close_report_reads_clean",
+   "tests/test_u34b_allocation.py::test_s398a_x3_on_time_close_report_carries_deadline_and_completion"
+  ],
+  "wall_s": 2.48
+ },
+ "X3_close_report_lateness_without_fix": {
+  "rc": 1,
+  "sha256": "c16e1f09793a8d6b5a3528e5b7a6a1c4d896c37d4e7c3bb2bdd38b0a3f8289db",
+  "tail": "2 failed in 2.18s",
+  "tests": [
+   "tests/attack_s385a/test_attack_s385a.py::test_x3_g4_rename_stall_close_report_reads_clean",
+   "tests/test_u34b_allocation.py::test_s398a_x3_on_time_close_report_carries_deadline_and_completion"
+  ],
+  "wall_s": 2.62
+ },
+ "X4a_kernel_action_first_with_fix": {
+  "rc": 0,
+  "sha256": "e14daf961f7200a789a02c48847aa46265a689a9b6f7e88173595d0a3186ab76",
+  "tail": "1 passed in 0.97s",
+  "tests": [
+   "tests/attack_s385a/test_attack_s385a.py::test_x4_failed_kernel_action_resets_budget_every_attempt"
+  ],
+  "wall_s": 1.32
+ },
+ "X4a_kernel_action_first_without_fix": {
+  "rc": 1,
+  "sha256": "90a9ab31ddd2590aac1faef22429f467c686075682573c4ec79069ef9f3a6932",
+  "tail": "1 failed in 0.91s",
+  "tests": [
+   "tests/attack_s385a/test_attack_s385a.py::test_x4_failed_kernel_action_resets_budget_every_attempt"
+  ],
+  "wall_s": 1.27
+ },
+ "X4b_named_stop_on_boundary_with_fix": {
+  "rc": 0,
+  "sha256": "69ecfaf567d422eefd466e0fe6d916331525411012bbb3614286aa68e60a291c",
+  "tail": "1 passed in 1.38s",
+  "tests": [
+   "tests/test_u34b_worker.py::test_s398a_x4_failed_kernel_action_named_stop_end_to_end"
+  ],
+  "wall_s": 1.72
+ },
+ "X4b_named_stop_on_boundary_without_fix": {
+  "rc": 1,
+  "sha256": "081e16a1da1d65aee24acccaa4cc9b756d956b6aa11405c6035c4a49a1c54951",
+  "tail": "1 failed in 0.49s",
+  "tests": [
+   "tests/test_u34b_worker.py::test_s398a_x4_failed_kernel_action_named_stop_end_to_end"
+  ],
+  "wall_s": 0.82
+ },
+ "X4c_gate_reason_with_fix": {
+  "rc": 0,
+  "sha256": "073b1bbed3fedd224b758a734fc16517c5bf3d17bd10f69d131ecd1b1c9690ca",
+  "tail": "1 passed in 0.87s",
+  "tests": [
+   "tests/test_u34b_allocation.py::test_s398a_x4_gate_names_kernel_action_failed"
+  ],
+  "wall_s": 1.22
+ },
+ "X4c_gate_reason_without_fix": {
+  "rc": 1,
+  "sha256": "8c4c39bcadb43fe6b22db5333d7e392d8af3e8733a223f20791d1b92ceff205f",
+  "tail": "1 failed in 0.90s",
+  "tests": [
+   "tests/test_u34b_allocation.py::test_s398a_x4_gate_names_kernel_action_failed"
+  ],
+  "wall_s": 1.27
+ },
+ "X5_step1_readers_with_fix": {
+  "rc": 0,
+  "sha256": "22af610ddbfec47d5a1e0f52f70867012ee8f130d5e75cca93562795d121ce98",
+  "tail": "1 passed in 2.11s",
+  "tests": [
+   "tests/attack_s385a/test_attack_s385a.py::test_x5_g6_step1_route_wires_staging_reader"
+  ],
+  "wall_s": 2.82
+ },
+ "X5_step1_readers_without_fix": {
+  "rc": 1,
+  "sha256": "aea78471d7a2d7336d6b1337ad6003237c2ffc72da5fe9a3731acbac3774c3a3",
+  "tail": "1 failed in 2.16s",
+  "tests": [
+   "tests/attack_s385a/test_attack_s385a.py::test_x5_g6_step1_route_wires_staging_reader"
+  ],
+  "wall_s": 2.82
+ }
+}

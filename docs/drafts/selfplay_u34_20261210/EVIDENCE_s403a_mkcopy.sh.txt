@@ -1,0 +1,12 @@
+#!/bin/bash
+# usage: mkcopy.sh <dest> <base|pkg|old>   (clone at c55b5bd; pkg = overlay of the worktree's tracked+new files)
+set -e
+WT=/home/michael/.local/state/api-agents/worktrees/20261216-122900-s403a
+rm -rf "$1"; git clone -q --shared "$(git -C $WT rev-parse --git-common-dir)" "$1"
+git -C "$1" checkout -q --detach c55b5bd
+if [ "$2" != base ]; then
+  git -C $WT diff --cached --binary c55b5bd > /dev/null   # sanity
+  (cd $WT && git ls-files -m -o --exclude-standard; git -C $WT diff --cached --name-only c55b5bd) | sort -u | while read f; do
+     if [ -e "$WT/$f" ]; then mkdir -p "$1/$(dirname "$f")"; cp -p "$WT/$f" "$1/$f"; fi; done
+fi
+if [ "$2" = old ]; then git -C $WT show :tests/test_u34b_step1.py > "$1/tests/test_u34b_step1.py"; fi

@@ -1,0 +1,80 @@
+"""s356a: revert ONE fix at a time in a scratch clone and run that item's test(s).
+Each mutation is an exact-text replacement that must match exactly once."""
+import os, subprocess, sys, time, json, hashlib
+D = sys.argv[1]; OUT = sys.argv[2]
+AL = "miner/allocation.py"
+M = {
+ "G1": ([(AL, """            if drain_stop == "empty" or later or \\
+                    cb.deferred_passes >= self.alloc.expiry_max_deferred_passes:""",
+           """            if drain_stop == "empty":""")], ["test_g1_ack_deferral_bounded"]),
+ "G2": ([(AL, "        cb.qualified_mono = arrival if arrival is not None else send\n",
+           "        cb.qualified_mono = send\n")], ["test_g2_register_qualifies_at_arrival_stamp"]),
+ "G3": ([(AL, "                seen = self.clock()                                  # [s352a G3]",
+           "                seen = time.time()"),
+         (AL, "        if not isinstance(t, (int, float)) or not (self._clock_floor - 1.0 <= t <= now + 1e-3):",
+           "        if False:")], ["test_g3_one_monotonic_clock_for_causes"]),
+ "G4": ([(AL, "                    if late is not None:                  # [s352a G4]",
+           "                    if False:")], ["test_g4_late_close_report_marked_on_disk"]),
+ "G5": ([(AL, 'name="alloc-record-writer",\n                                       daemon=True)      # [s352a G5]',
+           'name="alloc-record-writer",\n                                       daemon=False)'),
+         (AL, "        self.thread.join(max(0.0, timeout))", "        self.thread.join()")],
+        ["test_g5_writer_daemon_bounded_close"]),
+ "G6": ([(AL, """        ok, val = run_bounded(lambda: self.staging_reader(list(self.run_ids)),
+                              timeout, "staging-read")""",
+           "        ok, val = True, self.staging_reader(list(self.run_ids))"),
+         (AL, '        ok, _ = run_bounded(_hash_all, timeout, "log-hash")',
+           "        ok, _ = True, _hash_all()")], ["test_g6_reaper_reads_on_helpers"]),
+ "G7": ([(AL, """        except OSError:
+            if self.is_closing():
+                self.discard_socket(csock)
+                return False
+            raise""", """        except OSError:
+            raise""")], ["test_g7_post_fence_wrap_tolerates_reaper_close",
+                         "test_g7_post_fence_arm_through_serve_trial"]),
+ "N1": ([(AL, """        if self.closing():
+            return "allocation CLOSING: registration refused"
+""", ""),
+         (AL, "        return (not self.closing()) and self.is_confirmed(conn)",
+           "        return self.is_confirmed(conn)")], ["test_n1_closing_refused_at_register_and_dispatch"]),
+ "N2": ([(AL, "        self._assert_ack_takes_stamp()                     # [s352a N2]\n", "")],
+        ["test_n2_boundary_ack_takes_arrival_stamp"]),
+ "N3": ([(AL, "        cb.facts = self.alloc.process_facts(cb.worker_id)                # [N3]",
+           "        cb.facts = {}")], ["test_n3_admission_loss_reason_carries_process_facts"]),
+ "N4": ([(AL, """        e = self.workers.get(worker_id)
+        if e is not None:
+            for key in""", """        return self.boundary_ack_timeout_s
+        e = self.workers.get(worker_id)
+        if e is not None:
+            for key in""")], ["test_n4_bound_per_card_ack_timeout"]),
+ "N5": ([(AL, "TEST-ONLY EXCEPTION to", "test hook, an exception to")],
+        ["test_n5_fence_hook_is_test_only_lock_exception"]),
+}
+os.makedirs(OUT, exist_ok=True)
+env = dict(os.environ, CUDA_VISIBLE_DEVICES="", PYTHONPATH=D, TMPDIR=os.path.join(D, ".tmp_rev"))
+os.makedirs(env["TMPDIR"], exist_ok=True)
+summary = {}
+for item, (muts, tests) in M.items():
+    orig = {}
+    for path, old, new in muts:
+        p = os.path.join(D, path)
+        s = orig.setdefault(p, open(p).read()) if p not in orig else open(p).read()
+        s = open(p).read()
+        assert s.count(old) == 1, (item, old[:60], s.count(old))
+        open(p, "w").write(s.replace(old, new))
+    for phase in ("without_fix", "with_fix"):
+        if phase == "with_fix":
+            for p, s in orig.items():
+                open(p, "w").write(s)
+        sel = " or ".join(tests)
+        log = os.path.join(OUT, f"{item}_{phase}.log")
+        t0 = time.time()
+        with open(log, "w") as fh:
+            rc = subprocess.call([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider",
+                                  "tests/test_u34b_allocation.py", "-k", sel,
+                                  f"--basetemp={env['TMPDIR']}/bt_{item}_{phase}"],
+                                 cwd=D, env=env, stdout=fh, stderr=subprocess.STDOUT, timeout=300)
+        summary[f"{item}_{phase}"] = {"rc": rc, "wall_s": round(time.time() - t0, 2),
+                                      "sha256": hashlib.sha256(open(log, "rb").read()).hexdigest(),
+                                      "tail": open(log).read().strip().splitlines()[-1]}
+        print(item, phase, rc, summary[f"{item}_{phase}"]["tail"], flush=True)
+json.dump(summary, open(os.path.join(OUT, "summary.json"), "w"), indent=1, sort_keys=True)

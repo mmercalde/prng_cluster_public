@@ -1,0 +1,29 @@
+s403a F5: tests/test_u34b_step1.py, two clean copies (git clone at c55b5bd + overlay; EVIDENCE_s403a_mkcopy.sh.txt) run at the same time, 5 rounds each.
+pkg = s403a test file; old = s398a test file (git show :tests/test_u34b_step1.py before s403a). Command per copy:
+  CUDA_VISIBLE_DEVICES="" TMPDIR=/tmp/s403a/tmp python -m pytest -q -p no:cacheprovider -rf tests/test_u34b_step1.py --basetemp=<outside>
+
+pkg round 1 copy A: 29 passed in 7.27s rc=0 sha256=8e264300afdae687
+pkg round 1 copy B: 29 passed in 7.46s rc=0 sha256=2665c0ec918df01e
+pkg round 2 copy A: 29 passed in 6.51s rc=0 sha256=c0c73f0b63b2cfe5
+pkg round 2 copy B: 29 passed in 6.73s rc=0 sha256=e39b87bb5eef5481
+pkg round 3 copy A: 29 passed in 6.67s rc=0 sha256=4752c90d3a576433
+pkg round 3 copy B: 29 passed in 6.28s rc=0 sha256=d222c31b04703f1a
+pkg round 4 copy A: 29 passed in 6.52s rc=0 sha256=8df0e8201732b119
+pkg round 4 copy B: 29 passed in 6.72s rc=0 sha256=f94c2c290649f5c7
+pkg round 5 copy A: 29 passed in 6.83s rc=0 sha256=0ae2509dbe3682c5
+pkg round 5 copy B: 29 passed in 7.03s rc=0 sha256=88cd33933486dfa3
+old round 1 copy A: 29 passed in 7.03s rc=0 sha256=88cd33933486dfa3
+old round 1 copy B: 29 passed in 7.23s rc=0 sha256=b7f4cf9308a2ccf3
+old round 2 copy A: 29 passed in 6.98s rc=0 sha256=39b00c12fa66dc86
+old round 2 copy B: 29 passed in 6.98s rc=0 sha256=39b00c12fa66dc86
+old round 3 copy A: 1 failed, 28 passed in 6.35s rc=1 sha256=c309aa1d4c4bcd6d
+    FAILED tests/test_u34b_step1.py::test_a12_sweep_reaps_orphan_by_token_and_spares_live_owner
+old round 3 copy B: 1 failed, 28 passed in 6.16s rc=1 sha256=e90b28161cc35792
+    FAILED tests/test_u34b_step1.py::test_a12_sweep_reaps_orphan_by_token_and_spares_live_owner
+old round 4 copy A: 29 passed in 6.31s rc=0 sha256=31e200bd6285f4eb
+old round 4 copy B: 29 passed in 6.71s rc=0 sha256=f69678c29ceb8892
+old round 5 copy A: 1 failed, 28 passed in 6.78s rc=1 sha256=a87c3aafa354f8b8
+    FAILED tests/test_u34b_step1.py::test_a12_sweep_reaps_orphan_by_token_and_spares_live_owner
+old round 5 copy B: 2 failed, 27 passed in 11.72s rc=1 sha256=12da7ea26c2c8e61
+    FAILED tests/test_u34b_step1.py::test_a12_sweep_reaps_orphan_by_token_and_spares_live_owner
+    FAILED tests/test_u34b_step1.py::test_a12_empty_sweep_does_not_resolve_and_slot_refused

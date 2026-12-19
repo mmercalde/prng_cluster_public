@@ -1,0 +1,312 @@
+{
+ "BASELINE": {
+  "failed": [],
+  "log_sha256": "705077feb21a663d5dbdb6c08a129601788a25b3676742abcbc68d9e0bc0d902",
+  "new_failures": [],
+  "rc": 0,
+  "tail": "104 passed, 1 xfailed in 34.38s",
+  "verdict": "BASELINE"
+ },
+ "MF1_no_reread_after_second_landing": {
+  "failed": [
+   "tests/attack_s401a/test_attack_s401a.py::test_5b_second_rename_stall_on_time_on_disk_unavailable_in_memory_FINDING"
+  ],
+  "log_sha256": "405b94b1691e523edec9194e8248f0d0d14b5fe67ec1c95258cc9ac9cc7b9b3b",
+  "new_failures": [
+   "tests/attack_s401a/test_attack_s401a.py::test_5b_second_rename_stall_on_time_on_disk_unavailable_in_memory_FINDING"
+  ],
+  "rc": 1,
+  "tail": "1 failed, 103 passed, 1 xfailed in 35.02s",
+  "verdict": "KILLED"
+ },
+ "MF2a_drop_ignores_accepted": {
+  "failed": [
+   "tests/attack_s401a/test_attack_s401a.py::test_5a_accepted_connection_drop_still_counts_FINDING",
+   "tests/test_u34b_allocation.py::test_s398a_x2_distinct_workers_proceed_and_reason",
+   "tests/test_u34b_allocation.py::test_s403a_f2_accepted_drop_leaves_counts_until_next_accept",
+   "tests/test_u34b_allocation.py::test_s403a_f2_cutoff_failure_names_the_accepted_drop"
+  ],
+  "log_sha256": "6f79e2f1b9088b1e1b639eba81632466ef0d92557cad18ea23ff2555f64e3e93",
+  "new_failures": [
+   "tests/attack_s401a/test_attack_s401a.py::test_5a_accepted_connection_drop_still_counts_FINDING",
+   "tests/test_u34b_allocation.py::test_s398a_x2_distinct_workers_proceed_and_reason",
+   "tests/test_u34b_allocation.py::test_s403a_f2_accepted_drop_leaves_counts_until_next_accept",
+   "tests/test_u34b_allocation.py::test_s403a_f2_cutoff_failure_names_the_accepted_drop"
+  ],
+  "rc": 1,
+  "tail": "4 failed, 100 passed, 1 xfailed in 34.97s",
+  "verdict": "KILLED"
+ },
+ "MF2b_qualified_keeps_dropped_after_accept": {
+  "failed": [
+   "tests/test_u34b_allocation.py::test_s403a_f2_accepted_drop_leaves_counts_until_next_accept",
+   "tests/test_u34b_allocation.py::test_s403a_f2_cutoff_failure_names_the_accepted_drop"
+  ],
+  "log_sha256": "0f6d83db2e88f6a893dad7656e7ddd8d2661d584f2c2b6bd662f0aafc76d6b50",
+  "new_failures": [
+   "tests/test_u34b_allocation.py::test_s403a_f2_accepted_drop_leaves_counts_until_next_accept",
+   "tests/test_u34b_allocation.py::test_s403a_f2_cutoff_failure_names_the_accepted_drop"
+  ],
+  "rc": 1,
+  "tail": "2 failed, 102 passed, 1 xfailed in 31.78s",
+  "verdict": "KILLED"
+ },
+ "ML3a_worker_does_not_carry": {
+  "failed": [
+   "tests/test_u34b_worker.py::test_s403a_l3_prior_failure_on_ack_when_retry_fails",
+   "tests/test_u34b_worker.py::test_s403a_l3_prior_failure_on_ack_when_retry_succeeds"
+  ],
+  "log_sha256": "a7b9f04dd56353202676dc574491ac0f285f68564128ea6151d2c85097e7415d",
+  "new_failures": [
+   "tests/test_u34b_worker.py::test_s403a_l3_prior_failure_on_ack_when_retry_fails",
+   "tests/test_u34b_worker.py::test_s403a_l3_prior_failure_on_ack_when_retry_succeeds"
+  ],
+  "rc": 1,
+  "tail": "2 failed, 102 passed, 1 xfailed in 32.83s",
+  "verdict": "KILLED"
+ },
+ "ML3b_gate_drops_prior": {
+  "failed": [
+   "tests/test_u34b_allocation.py::test_s403a_l3_retried_failure_in_trial_record_when_retry_succeeds",
+   "tests/test_u34b_allocation.py::test_s403a_l3_retried_failure_recorded_when_retry_fails"
+  ],
+  "log_sha256": "c5aac453a9c4caa0a9ed01ab8bc679d4f5ea7bce106067f6574c6470a43ffaf3",
+  "new_failures": [
+   "tests/test_u34b_allocation.py::test_s403a_l3_retried_failure_in_trial_record_when_retry_succeeds",
+   "tests/test_u34b_allocation.py::test_s403a_l3_retried_failure_recorded_when_retry_fails"
+  ],
+  "rc": 1,
+  "tail": "2 failed, 102 passed, 1 xfailed in 33.09s",
+  "verdict": "KILLED"
+ },
+ "ML3c_record_drops_list": {
+  "failed": [
+   "tests/test_u34b_allocation.py::test_s403a_l3_retried_failure_in_trial_record_when_retry_succeeds"
+  ],
+  "log_sha256": "e602c6b81ccad9d49d9816647fa499963a4f3b63068c81863264c923fae0b972",
+  "new_failures": [
+   "tests/test_u34b_allocation.py::test_s403a_l3_retried_failure_in_trial_record_when_retry_succeeds"
+  ],
+  "rc": 1,
+  "tail": "1 failed, 103 passed, 1 xfailed in 33.88s",
+  "verdict": "KILLED"
+ },
+ "ML3d_m7_row_drops_prior": {
+  "failed": [
+   "tests/test_u34b_allocation.py::test_s403a_l3_retried_failure_in_trial_record_when_retry_succeeds",
+   "tests/test_u34b_allocation.py::test_s403a_l3_retried_failure_recorded_when_retry_fails"
+  ],
+  "log_sha256": "7f3161bea7624f18ac4642ddaa58600dda5cc6493d39e6b3c0e94e6183e3c571",
+  "new_failures": [
+   "tests/test_u34b_allocation.py::test_s403a_l3_retried_failure_in_trial_record_when_retry_succeeds",
+   "tests/test_u34b_allocation.py::test_s403a_l3_retried_failure_recorded_when_retry_fails"
+  ],
+  "rc": 1,
+  "tail": "2 failed, 102 passed, 1 xfailed in 33.59s",
+  "verdict": "KILLED"
+ },
+ "ML3e_worker_never_clears": {
+  "failed": [
+   "tests/test_u34b_worker.py::test_s403a_l3_prior_failure_on_ack_when_retry_succeeds"
+  ],
+  "log_sha256": "6fe710cf5fe81e6815d74ea0ae1674184ee2bef19ff19403f6caf8e273bb9770",
+  "new_failures": [
+   "tests/test_u34b_worker.py::test_s403a_l3_prior_failure_on_ack_when_retry_succeeds"
+  ],
+  "rc": 1,
+  "tail": "1 failed, 103 passed, 1 xfailed in 33.82s",
+  "verdict": "KILLED"
+ },
+ "MN1_x1_any_connection_stamp_expires": {
+  "failed": [
+   "tests/attack_s401a/test_attack_s401a.py::test_1a_x1_interleaved_two_connections_dict_form_HELD",
+   "tests/attack_s401a/test_attack_s401a.py::test_1b_x1_reconnect_same_worker_identity_HELD",
+   "tests/test_u34b_allocation.py::test_g1_ack_deferral_bounded"
+  ],
+  "log_sha256": "83b73eff420c260dd73bcf67f04e56793ee0696dbe4d3c12d517a6b952cbec31",
+  "new_failures": [
+   "tests/attack_s401a/test_attack_s401a.py::test_1a_x1_interleaved_two_connections_dict_form_HELD",
+   "tests/attack_s401a/test_attack_s401a.py::test_1b_x1_reconnect_same_worker_identity_HELD",
+   "tests/test_u34b_allocation.py::test_g1_ack_deferral_bounded"
+  ],
+  "rc": 1,
+  "tail": "3 failed, 101 passed, 1 xfailed in 33.39s",
+  "verdict": "KILLED"
+ },
+ "MX1a_coord_feeds_no_per_conn_stamps": {
+  "failed": [
+   "tests/attack_s401a/test_attack_s401a.py::test_7_x1_coordinator_feeds_each_connection_only_its_own_stamps_HELD",
+   "tests/test_u34b_allocation.py::test_a25_close_routes_one_reaper_and_restores_sigterm"
+  ],
+  "log_sha256": "3e7758c54cdc7a8b30d4c155b9f420fa5bb3b1d8617f002bc7c5b6230ca2cf84",
+  "new_failures": [
+   "tests/attack_s401a/test_attack_s401a.py::test_7_x1_coordinator_feeds_each_connection_only_its_own_stamps_HELD",
+   "tests/test_u34b_allocation.py::test_a25_close_routes_one_reaper_and_restores_sigterm"
+  ],
+  "rc": 1,
+  "tail": "2 failed, 102 passed, 1 xfailed in 34.42s",
+  "verdict": "KILLED"
+ },
+ "MX1b_coord_feeds_global_max_to_every_conn": {
+  "failed": [
+   "tests/attack_s401a/test_attack_s401a.py::test_7_x1_coordinator_feeds_each_connection_only_its_own_stamps_HELD"
+  ],
+  "log_sha256": "081808659670ed4c5bb7d905126eedd4d1ec775371aa380d84bfa97b07e158f6",
+  "new_failures": [
+   "tests/attack_s401a/test_attack_s401a.py::test_7_x1_coordinator_feeds_each_connection_only_its_own_stamps_HELD"
+  ],
+  "rc": 1,
+  "tail": "1 failed, 103 passed, 1 xfailed in 34.53s",
+  "verdict": "KILLED"
+ },
+ "MX1c_note_frame_last_not_max": {
+  "failed": [
+   "tests/attack_s401a/test_attack_s401a.py::test_1d_x1_out_of_order_stamps_HELD",
+   "tests/test_u34b_allocation.py::test_a25_close_routes_one_reaper_and_restores_sigterm",
+   "tests/test_u34b_allocation.py::test_s398a_x1_note_frame_keeps_latest_per_connection"
+  ],
+  "log_sha256": "4bc470d81fe71fa9b43ca800b6ce57c1290927a68279ca9c2498ffbf2e1c605b",
+  "new_failures": [
+   "tests/attack_s401a/test_attack_s401a.py::test_1d_x1_out_of_order_stamps_HELD",
+   "tests/test_u34b_allocation.py::test_a25_close_routes_one_reaper_and_restores_sigterm",
+   "tests/test_u34b_allocation.py::test_s398a_x1_note_frame_keeps_latest_per_connection"
+  ],
+  "rc": 1,
+  "tail": "3 failed, 101 passed, 1 xfailed in 35.29s",
+  "verdict": "KILLED"
+ },
+ "MX1d_deferred_pass_never_counted": {
+  "failed": [
+   "tests/attack_s401a/test_attack_s401a.py::test_1c_x1_silent_connection_bounded_by_pass_rule_HELD",
+   "tests/test_u34b_allocation.py::test_g1_ack_deferral_bounded"
+  ],
+  "log_sha256": "9846a7ffe6e554444e64d628a3411f9bc895043f31845edee13605449443e6c8",
+  "new_failures": [
+   "tests/attack_s401a/test_attack_s401a.py::test_1c_x1_silent_connection_bounded_by_pass_rule_HELD",
+   "tests/test_u34b_allocation.py::test_g1_ack_deferral_bounded"
+  ],
+  "rc": 1,
+  "tail": "2 failed, 102 passed, 1 xfailed in 34.61s",
+  "verdict": "KILLED"
+ },
+ "MX1e_empty_rule_removed": {
+  "failed": [
+   "tests/attack_s385a/test_attack_s385a.py::test_x1b_g1_same_connection_rule_still_expires",
+   "tests/attack_s401a/test_attack_s401a.py::test_1e_x1_empty_drain_between_stamp_and_put_LIMIT"
+  ],
+  "log_sha256": "d8eab40c01c9cdee82b90c6505681ddb5801755f87327278a13b6912c3507442",
+  "new_failures": [
+   "tests/attack_s385a/test_attack_s385a.py::test_x1b_g1_same_connection_rule_still_expires",
+   "tests/attack_s401a/test_attack_s401a.py::test_1e_x1_empty_drain_between_stamp_and_put_LIMIT"
+  ],
+  "rc": 1,
+  "tail": "2 failed, 103 passed in 35.45s",
+  "verdict": "KILLED"
+ },
+ "MX4a_run_ignores_prepared_folder": {
+  "failed": [],
+  "log_sha256": "b2e19f761b2b1892b6afbbf5c0521cbae601490ebe419447e89ce4231e0f929a",
+  "new_failures": [],
+  "rc": 0,
+  "tail": "104 passed, 1 xfailed in 34.31s",
+  "verdict": "SURVIVED"
+ },
+ "MX4b_trial_complete_failure_stops": {
+  "failed": [
+   "tests/attack_s401a/test_attack_s401a.py::test_2a_x4_failure_on_boundary_retry_keeps_budget_HELD",
+   "tests/attack_s401a/test_attack_s401a.py::test_4a_x4_trial_complete_failure_then_boundary_retry_succeeds_HELD",
+   "tests/test_u34b_worker.py::test_s398a_x4_failed_kernel_action_named_stop_end_to_end",
+   "tests/test_u34b_worker.py::test_s403a_l3_prior_failure_on_ack_when_retry_fails",
+   "tests/test_u34b_worker.py::test_s403a_l3_prior_failure_on_ack_when_retry_succeeds"
+  ],
+  "log_sha256": "46a8715035bb06c00ef0a5650636d706c504dd673597154ad0f59aa174b101e9",
+  "new_failures": [
+   "tests/attack_s401a/test_attack_s401a.py::test_2a_x4_failure_on_boundary_retry_keeps_budget_HELD",
+   "tests/attack_s401a/test_attack_s401a.py::test_4a_x4_trial_complete_failure_then_boundary_retry_succeeds_HELD",
+   "tests/test_u34b_worker.py::test_s398a_x4_failed_kernel_action_named_stop_end_to_end",
+   "tests/test_u34b_worker.py::test_s403a_l3_prior_failure_on_ack_when_retry_fails",
+   "tests/test_u34b_worker.py::test_s403a_l3_prior_failure_on_ack_when_retry_succeeds"
+  ],
+  "rc": 1,
+  "tail": "5 failed, 99 passed, 1 xfailed in 133.79s (0:02:13)",
+  "verdict": "KILLED"
+ },
+ "MX4c_boundary_failure_no_stop": {
+  "failed": [
+   "tests/test_u34b_worker.py::test_s398a_x4_failed_kernel_action_named_stop_end_to_end"
+  ],
+  "log_sha256": "acfd2261bc839dcfa3853b978c25fd4a33f4609688a3d58663646898a8845298",
+  "new_failures": [
+   "tests/test_u34b_worker.py::test_s398a_x4_failed_kernel_action_named_stop_end_to_end"
+  ],
+  "rc": 1,
+  "tail": "1 failed, 103 passed, 1 xfailed in 61.28s (0:01:01)",
+  "verdict": "KILLED"
+ },
+ "MX4d_boundary_failure_acks_refused": {
+  "failed": [
+   "tests/attack_s401a/test_attack_s401a.py::test_2a_x4_failure_on_boundary_retry_keeps_budget_HELD",
+   "tests/test_u34b_worker.py::test_s398a_x4_failed_kernel_action_named_stop_end_to_end",
+   "tests/test_u34b_worker.py::test_s403a_l3_prior_failure_on_ack_when_retry_fails"
+  ],
+  "log_sha256": "b438269682c91d8906883413c505f5fb792f6841a103aec6e0974256451dc1ef",
+  "new_failures": [
+   "tests/attack_s401a/test_attack_s401a.py::test_2a_x4_failure_on_boundary_retry_keeps_budget_HELD",
+   "tests/test_u34b_worker.py::test_s398a_x4_failed_kernel_action_named_stop_end_to_end",
+   "tests/test_u34b_worker.py::test_s403a_l3_prior_failure_on_ack_when_retry_fails"
+  ],
+  "rc": 1,
+  "tail": "3 failed, 101 passed, 1 xfailed in 32.45s",
+  "verdict": "KILLED"
+ },
+ "MX4e_trial_complete_failure_resets_budget": {
+  "failed": [
+   "tests/attack_s401a/test_attack_s401a.py::test_2a_x4_failure_on_boundary_retry_keeps_budget_HELD",
+   "tests/attack_s401a/test_attack_s401a.py::test_4a_x4_trial_complete_failure_then_boundary_retry_succeeds_HELD"
+  ],
+  "log_sha256": "4f61501d5e208af0f957f1c571e0cbe7e2b71745be693e566c0a32bd92dac415",
+  "new_failures": [
+   "tests/attack_s401a/test_attack_s401a.py::test_2a_x4_failure_on_boundary_retry_keeps_budget_HELD",
+   "tests/attack_s401a/test_attack_s401a.py::test_4a_x4_trial_complete_failure_then_boundary_retry_succeeds_HELD"
+  ],
+  "rc": 1,
+  "tail": "2 failed, 102 passed, 1 xfailed in 33.97s",
+  "verdict": "KILLED"
+ },
+ "MX4f_retry_does_not_clear_kernel_table": {
+  "failed": [
+   "tests/attack_s401a/test_attack_s401a.py::test_4a_x4_trial_complete_failure_then_boundary_retry_succeeds_HELD",
+   "tests/test_u34b_step1.py::test_real_worker_two_trials_through_coordinator_seam",
+   "tests/test_u34b_worker.py::test_a23_budget_restart_rule",
+   "tests/test_u34b_worker.py::test_a6_tc3_arm_a_trial_complete_readable",
+   "tests/test_u34b_worker.py::test_a6_tc3_arm_b_send_error_before_read",
+   "tests/test_u34b_worker.py::test_a6_tc3_arm_c_send_ok_then_eof"
+  ],
+  "log_sha256": "70526e1f11b81ff39415abd464a128f8cbf9b715b90aa331f8267243c7347a88",
+  "new_failures": [
+   "tests/attack_s401a/test_attack_s401a.py::test_4a_x4_trial_complete_failure_then_boundary_retry_succeeds_HELD",
+   "tests/test_u34b_step1.py::test_real_worker_two_trials_through_coordinator_seam",
+   "tests/test_u34b_worker.py::test_a23_budget_restart_rule",
+   "tests/test_u34b_worker.py::test_a6_tc3_arm_a_trial_complete_readable",
+   "tests/test_u34b_worker.py::test_a6_tc3_arm_b_send_error_before_read",
+   "tests/test_u34b_worker.py::test_a6_tc3_arm_c_send_ok_then_eof"
+  ],
+  "rc": 1,
+  "tail": "6 failed, 98 passed, 1 xfailed in 34.46s",
+  "verdict": "KILLED"
+ },
+ "MX4g_failure_not_logged_to_boundary_log": {
+  "failed": [
+   "tests/attack_s401a/test_attack_s401a.py::test_4a_x4_trial_complete_failure_then_boundary_retry_succeeds_HELD",
+   "tests/test_u34b_worker.py::test_s398a_x4_failed_kernel_action_named_stop_end_to_end"
+  ],
+  "log_sha256": "20cb4fb6c5a6d1eaa1cb3c31d1d91a91c8aced95a0c4a6e9ef4cfc92986ff42c",
+  "new_failures": [
+   "tests/attack_s401a/test_attack_s401a.py::test_4a_x4_trial_complete_failure_then_boundary_retry_succeeds_HELD",
+   "tests/test_u34b_worker.py::test_s398a_x4_failed_kernel_action_named_stop_end_to_end"
+  ],
+  "rc": 1,
+  "tail": "2 failed, 102 passed, 1 xfailed in 34.24s",
+  "verdict": "KILLED"
+ }
+}

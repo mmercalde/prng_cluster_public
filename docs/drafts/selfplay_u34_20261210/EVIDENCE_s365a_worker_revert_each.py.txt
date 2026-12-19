@@ -1,0 +1,117 @@
+"""s365a worker lane: revert ONE item at a time (exact-text mutation of
+miner/range_miner_worker.py in a scratch tree), run that item's test, record rc
+with and without the fix. Usage: python revert_each.py <lane> <outdir>"""
+import hashlib, json, os, shutil, subprocess, sys, time
+
+LANE, OUT = sys.argv[1], sys.argv[2]
+WK = "miner/range_miner_worker.py"
+T = "tests/test_u34b_worker.py"
+
+ITEMS = {
+  "A6-TC1": ("test_a6_tc1_trial_complete_reregisters_without_recovery",
+             "self._session_end_cause = SESSION_END_TRIAL_COMPLETE\n            else:",
+             "self._set_stop_cause(STOP_CAUSE_EXPLICIT_SHUTDOWN); self._stop.set()\n            else:"),
+  "A6-TC2": ("test_a6_tc2_shutdown_after_trial_complete_exits_zero_reconnects",
+             "            self._set_stop_cause(STOP_CAUSE_EXPLICIT_SHUTDOWN)\n            self._stop.set()\n        elif mtype == \"status\":",
+             "            self._session_end_cause = SESSION_END_TRIAL_COMPLETE\n        elif mtype == \"status\":"),
+  "A6-TC3a": ("test_a6_tc3_arm_a_trial_complete_readable",
+              "        self._kernel_action_run(int(msg.boundary_seq))\n        self.applied_tuple",
+              "        self.applied_tuple"),
+  "A6-TC3a-clear": ("test_a6_tc3_arm_a_trial_complete_readable",
+                    "        self.current_stripe_id = \"\"                   # idle, no assignment left\n",
+                    ""),
+  "A6-TC3b": ("test_a6_tc3_arm_b_send_error_before_read",
+              "        self._kernel_action_run(int(msg.boundary_seq))\n        self.applied_tuple",
+              "        self.applied_tuple"),
+  "A6-TC3c": ("test_a6_tc3_arm_c_send_ok_then_eof",
+              "        self._kernel_action_run(int(msg.boundary_seq))\n        self.applied_tuple",
+              "        self.applied_tuple"),
+  "A6-TC3e": ("test_a6_tc3_arm_e_fast_path_then_repeat",
+              "                return \"repeat\", \"\"",
+              "                return \"applied\", \"\""),
+  "A9d": ("test_a9d_stripe_before_boundary_computes_nothing",
+          "if mtype == \"stripe_assign\" and self.allocation_id and not self.boundary_acked:",
+          "if False:"),
+  "A11-arm": ("test_a11_idle_limit",
+              "            self._idle_arm()\n\n    # ----- [U-34",
+              "            pass\n\n    # ----- [U-34"),
+  "A11-disarm": ("test_a11_idle_limit",
+                 "                self._idle_disarm()\n            try:\n                self._dispatch(msg)",
+                 "                pass\n            try:\n                self._dispatch(msg)"),
+  "A23-iv-number-only": ("test_a23_budget_restart_rule",
+                         "        if seq == ap[\"boundary_seq\"] + 1:\n            if prev",
+                         "        if seq == ap[\"boundary_seq\"] + 1:\n            return \"applied\", \"\"\n            if prev"),
+  "A23-i-reset-removed": ("test_a23_budget_restart_rule",
+                          "        self._recovery_spent_s = 0.0                  # decision 1 (Q7)",
+                          "        pass"),
+  "A23-v-reset-before-checks": ("test_a23_budget_restart_rule",
+                                "        outcome, why = self._boundary_verdict(msg)\n",
+                                "        self._recovery_spent_s = 0.0\n        outcome, why = self._boundary_verdict(msg)\n"),
+  "A23-iii-unbounded-dial": ("test_a23_post_completion_dial_bounded",
+                             "            self.connect(timeout=remaining)\n            allowance",
+                             "            self.connect()\n            allowance"),
+  "REG-pair": ("test_register_pair_only_with_token",
+               "            **({\"allocation_id\": self.allocation_id, \"incarnation\": self.incarnation}\n               if self.allocation_id else {}),\n",
+               ""),
+  "CLI-pair": ("test_cli_token_pair_fails_closed",
+               "    if bool(args.allocation_id) != (args.incarnation is not None):",
+               "    if False:"),
+}
+
+
+def tree(name, src):
+    d = os.path.join(OUT, "trees", name)
+    if os.path.exists(d):
+        shutil.rmtree(d)
+    os.makedirs(os.path.join(d, "tests"))
+    for e in os.listdir(LANE):
+        if e in ("miner", "tests", ".git"):
+            continue
+        os.symlink(os.path.join(LANE, e), os.path.join(d, e))
+    shutil.copytree(os.path.join(LANE, "miner"), os.path.join(d, "miner"))
+    shutil.copy(os.path.join(LANE, T), os.path.join(d, T))
+    with open(os.path.join(d, WK), "w") as f:
+        f.write(src)
+    return d
+
+
+def run(d, test, log):
+    env = dict(os.environ, CUDA_VISIBLE_DEVICES="", TMPDIR=os.path.join(OUT, "tmp"))
+    os.makedirs(env["TMPDIR"], exist_ok=True)
+    os.makedirs(os.path.join(OUT, "bt"), exist_ok=True)
+    cmd = ["nice", "-n", "10", sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider",
+           f"{T}::{test}", f"--basetemp={os.path.join(OUT, 'bt', os.path.basename(log))}"]
+    t0 = time.time()
+    with open(log, "w") as f:
+        rc = subprocess.call(cmd, cwd=d, stdout=f, stderr=subprocess.STDOUT, env=env,
+                             timeout=600)
+    return rc, round(time.time() - t0, 1)
+
+
+def sha(p):
+    return hashlib.sha256(open(p, "rb").read()).hexdigest()
+
+
+src = open(os.path.join(LANE, WK)).read()
+os.makedirs(OUT, exist_ok=True)
+summary = {}
+for item, (test, old, new) in ITEMS.items():
+    assert src.count(old) >= 1, (item, "anchor not found")
+    mutated = src.replace(old, new, 1) if item not in ("A6-TC3a", "A6-TC3b", "A6-TC3c") \
+        else src.replace(old, new, 1)
+    assert mutated != src, item
+    lw = os.path.join(OUT, f"{item}_without_fix.log")
+    lf = os.path.join(OUT, f"{item}_with_fix.log")
+    rcw, tw = run(tree(item + "_without", mutated), test, lw)
+    rcf, tf = run(tree(item + "_with", src), test, lf)
+    summary[item] = {"test": test, "without_fix_rc": rcw, "with_fix_rc": rcf,
+                     "without_s": tw, "with_s": tf,
+                     "without_log_sha256": sha(lw), "with_log_sha256": sha(lf),
+                     "anchor_count": src.count(old)}
+    print(item, rcw, rcf, flush=True)
+json.dump(summary, open(os.path.join(OUT, "revert_summary.json"), "w"), indent=1)
+with open(os.path.join(OUT, "SHA256SUMS"), "w") as f:
+    for n in sorted(os.listdir(OUT)):
+        if n.endswith(".log") or n == "revert_summary.json":
+            f.write(f"{sha(os.path.join(OUT, n))}  {n}\n")
+shutil.rmtree(os.path.join(OUT, "trees"), ignore_errors=True)

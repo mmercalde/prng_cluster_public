@@ -1,0 +1,96 @@
+"""s398a: revert ONE fix at a time in a scratch clone and run that fix's tests.
+Each mutation is an exact-text replacement that must match exactly once; the
+clone is restored to the package bytes before the with-fix run.
+usage: python revert_each_s398a.py <clone dir> <out dir> [item ...]"""
+import hashlib, json, os, subprocess, sys, time
+D = sys.argv[1]; OUT = sys.argv[2]
+AL = "miner/allocation.py"
+WK = "miner/range_miner_worker.py"
+S1 = "window_optimizer_integration_final.py"
+AT = "tests/attack_s385a/test_attack_s385a.py::"
+TA = "tests/test_u34b_allocation.py::"
+TW = "tests/test_u34b_worker.py::"
+M = {
+ # X1: expiry evidence back to one max over ALL connections (the s365a rule)
+ "X1_per_connection_stamp": ([
+    (AL, "        if isinstance(per_conn_max, dict):\n            for conn, arr in per_conn_max.items():",
+         "        _any = (per_conn_max if isinstance(per_conn_max, (int, float)) else\n"
+         "                max((per_conn_max or {}).values(), default=None))\n"
+         "        if isinstance(per_conn_max, dict):\n            for conn, arr in per_conn_max.items():"),
+    (AL, "            later = (cb.last_frame_mono is not None\n                     and cb.last_frame_mono > cb.deadline_mono)",
+         "            later = (_any is not None and _any > cb.deadline_mono)")],
+    [AT + "test_x1_g1_other_connections_frame_expires_in_flight_ack"]),
+ # X2: count connections again
+ "X2_distinct_workers": ([
+    (AL, "            if len(self.confirmed_workers()) >= self.expected:    # [s398a X2]",
+         "            if len(self.confirmed_conns()) >= self.expected:"),
+    (AL, "            if now > cut and len(self.qualified_workers()) < self.expected:",
+         "            if now > cut and len(self.qualified()) < self.expected:")],
+    [AT + "test_x2_gate_proceeds_on_one_worker_confirmed_twice",
+     TA + "test_s398a_x2_distinct_workers_proceed_and_reason"]),
+ # X3: no presumption on the first landing, no settle after it
+ "X3_close_report_lateness": ([
+    (AL, "                if job.kind == \"close_report\":\n                    # [s398a X3] the first landing",
+         "                if False:\n                    # [s398a X3] the first landing"),
+    (AL, "                if job.kind == \"close_report\" and late is None and job.ok:",
+         "                if False:")],
+    [AT + "test_x3_g4_rename_stall_close_report_reads_clean",
+     TA + "test_s398a_x3_on_time_close_report_carries_deadline_and_completion"]),
+ # X4a: state reset BEFORE the kernel action again
+ "X4a_kernel_action_first": ([
+    (WK, "        folder = self._kernel_action_prepare(seq)     # [s398a X4] may raise; nothing changed\n"
+         "        self._prepared_kernel_folder = (seq, folder)  # consumed by _kernel_action_run\n"
+         "        self._recovery_spent_s = 0.0                  # decision 1 (Q7)\n",
+         "        self._recovery_spent_s = 0.0                  # decision 1 (Q7)\n"
+         "        folder = self._kernel_action_prepare(seq)     # [s398a X4] may raise; nothing changed\n"
+         "        self._prepared_kernel_folder = (seq, folder)  # consumed by _kernel_action_run\n")],
+    [AT + "test_x4_failed_kernel_action_resets_budget_every_attempt"]),
+ # X4b: no catch on trial_boundary -> the OSError leaves _dispatch (transport loss)
+ "X4b_named_stop_on_boundary": ([
+    (WK, "            except KernelActionFailed:\n                # [s398a X4] named stop",
+         "            except ZeroDivisionError:\n                # [s398a X4] named stop")],
+    [TW + "test_s398a_x4_failed_kernel_action_named_stop_end_to_end"]),
+ # X4c: the gate's reason no longer names the kernel action
+ "X4c_gate_reason": ([
+    (AL, "        if ack.outcome == ACK_OUTCOME_KERNEL_ACTION_FAILED:          # [s398a X4]",
+         "        if False:")],
+    [TA + "test_s398a_x4_gate_names_kernel_action_failed"]),
+ # X5: Step 1 passes no readers again
+ "X5_step1_readers": ([
+    (S1, "        staging_reader=readers.staging, reader_census=readers.census,\n", "")],
+    [AT + "test_x5_g6_step1_route_wires_staging_reader"]),
+}
+os.makedirs(OUT, exist_ok=True)
+# PYTHONDONTWRITEBYTECODE: a same-size swap restored within the same mtime second
+# would otherwise reuse the mutated .pyc (seen on X4a in the first run).
+env = dict(os.environ, CUDA_VISIBLE_DEVICES="", PYTHONPATH=D, PYTHONDONTWRITEBYTECODE="1",
+           TMPDIR=os.path.join(OUT, "tmp"))
+os.makedirs(env["TMPDIR"], exist_ok=True)
+summary = {}
+only = set(sys.argv[3:])
+for item, (muts, tests) in M.items():
+    if only and item not in only:
+        continue
+    orig = {}
+    for path, old, new in muts:
+        p = os.path.join(D, path)
+        s = open(p).read()
+        orig.setdefault(p, s)
+        assert s.count(old) == 1, (item, old[:70], s.count(old))
+        open(p, "w").write(s.replace(old, new))
+    for phase in ("without_fix", "with_fix"):
+        if phase == "with_fix":
+            for p, s in orig.items():
+                open(p, "w").write(s)
+        log = os.path.join(OUT, f"{item}_{phase}.log")
+        t0 = time.time()
+        with open(log, "w") as fh:
+            rc = subprocess.call([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider",
+                                  *tests, f"--basetemp={env['TMPDIR']}/bt_{item}_{phase}"],
+                                 cwd=D, env=env, stdout=fh, stderr=subprocess.STDOUT, timeout=600)
+        tail = (open(log).read().strip().splitlines() or [""])[-1]
+        summary[f"{item}_{phase}"] = {"rc": rc, "wall_s": round(time.time() - t0, 2),
+                                      "sha256": hashlib.sha256(open(log, "rb").read()).hexdigest(),
+                                      "tests": tests, "tail": tail}
+        print(item, phase, rc, tail, flush=True)
+json.dump(summary, open(os.path.join(OUT, "summary.json"), "w"), indent=1, sort_keys=True)

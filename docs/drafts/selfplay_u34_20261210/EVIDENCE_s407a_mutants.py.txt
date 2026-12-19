@@ -1,0 +1,65 @@
+"""s407a: one mutant per fix of U-34 fix round 3 (Q6a, Q6b, F4, Q3b, F2a, F2b, Q2c,
+Q2b). Harness copied from EVIDENCE_s403a_mutants.py.txt (same run/kill logic).
+Each mutant is an exact-text replacement that must match once, applied in its own
+copy of the package tree: the fix reverted or its key line removed. Kill set: the
+two verify suites, the s407a tests, test_u34b_allocation.py, test_u34b_step1.py,
+attack_s385a, attack_s401a. A mutant is KILLED if any test fails that passes
+unmutated (the baseline's own failures are subtracted). A strict xfail that
+starts to pass (XPASS strict) also counts as a failure.
+usage: python mutants_s407a.py <package tree> <out dir> [name ...]"""
+import json, os, re, shutil, subprocess, sys, hashlib
+from concurrent.futures import ThreadPoolExecutor
+SRC, OUT = sys.argv[1], sys.argv[2]
+AL = "miner/allocation.py"; S1 = "window_optimizer_integration_final.py"
+M = {
+ "M7_Q6a_snapshot_drops_failures": [(AL,
+   '            "kernel_action_failures": [dict(k) for k in self.kernel_action_failures],\n', '')],
+ "M7_Q6b_gate_does_not_hand_over": [(AL,
+   '        self.alloc.note_kernel_action_failures([rec])\n', '')],
+ "M7_F4_no_final_record": [(AL,
+   'final_job = self._submit_record("CLOSED", final)',
+   'raise OSError("mutant: final record not queued")')],
+ "M7_Q3b_publish_whatever_the_state": [(AL,
+   'won = self.state == ALLOC_OPEN', 'won = True')],
+ "M7_F2a_old_partial_unwind": [(AL,
+   'self.close(f"OPEN_FAILED: {type(exc).__name__}: {exc}")',
+   'self.begin_close(f"OPEN_FAILED: {type(exc).__name__}: {exc}"); self.join_close()')],
+ "M7_F2b_start_failed_ignored": [(S1,
+   'if getattr(row, "state", None) == "start_failed":', 'if False:')],
+ "M7_Q2c_count_at_cutoff_ignored": [(AL,
+   'n_cut = len(self._qualified_workers_at(cut))', 'n_cut = self.expected')],
+ "M7_Q2b_name_claims_bound_again": [(AL,
+   'def admission_end_if_sent_by_cutoff_s', 'def admission_bound_s')],
+}
+TESTS = ["tests/verify_s405a", "tests/verify_s406a", "tests/test_u34b_fix3_s407a.py",
+         "tests/test_u34b_allocation.py", "tests/test_u34b_step1.py",
+         "tests/attack_s385a", "tests/attack_s401a"]
+os.makedirs(OUT, exist_ok=True)
+def run(name, muts):
+    d = os.path.join(OUT, name); shutil.rmtree(d, ignore_errors=True)
+    shutil.copytree(SRC, d, symlinks=True, ignore=shutil.ignore_patterns("__pycache__"))
+    for path, old, new in muts:
+        p = os.path.join(d, path); s = open(p).read()
+        assert s.count(old) == 1, (name, old[:60], s.count(old))
+        open(p, "w").write(s.replace(old, new))
+    env = dict(os.environ, CUDA_VISIBLE_DEVICES="", PYTHONDONTWRITEBYTECODE="1", TMPDIR=os.path.join(OUT, "tmp"))
+    os.makedirs(env["TMPDIR"], exist_ok=True)
+    log = os.path.join(OUT, name + ".log")
+    with open(log, "w") as fh:
+        rc = subprocess.call([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-rfE", *TESTS,
+                              f"--basetemp={OUT}/bt_{name}"], cwd=d, env=env, stdout=fh, stderr=subprocess.STDOUT, timeout=1200)
+    txt = open(log).read()
+    failed = sorted(set(re.findall(r"^(?:FAILED|ERROR) (\S+)", txt, re.M)))
+    shutil.rmtree(d, ignore_errors=True)
+    return name, {"rc": rc, "failed": failed, "tail": txt.strip().splitlines()[-1],
+                  "log_sha256": hashlib.sha256(txt.encode()).hexdigest()}
+only = sys.argv[3:]
+jobs = {"BASELINE": []} | {k: v for k, v in M.items() if not only or k in only}
+with ThreadPoolExecutor(max_workers=8) as ex:
+    res = dict(ex.map(lambda kv: run(*kv), jobs.items()))
+base = set(res["BASELINE"]["failed"])
+for k, v in res.items():
+    v["new_failures"] = sorted(set(v["failed"]) - base)
+    v["verdict"] = "BASELINE" if k == "BASELINE" else ("KILLED" if v["new_failures"] else "SURVIVED")
+    print(f"{k:45s} {v['verdict']:9s} {v['tail']}  new={[f.split('::')[-1] for f in v['new_failures']]}", flush=True)
+json.dump(res, open(os.path.join(OUT, "summary.json"), "w"), indent=1, sort_keys=True)

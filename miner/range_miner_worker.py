@@ -94,6 +94,7 @@ from miner.range_miner_protocol import (
     StripeCompleteMessage,
     StripeErrorMessage,
     SubStripeResultMessage,
+    BoundaryAckMessage,
     from_dict,
     message_to_bytes,
 )
@@ -1756,6 +1757,26 @@ STOP_CAUSE_EXPLICIT_SHUTDOWN = "explicit_shutdown"   # `shutdown` frame
 STOP_CAUSE_SIGNAL = "signal"                         # SIGTERM / SIGINT
 SESSION_END_TRANSPORT_LOSS = "transport_loss"        # recoverable
 SESSION_END_IDENTITY_REFUSED = "identity_refused"    # §13 fail-closed
+# [U-34 (b), design v6 3.1, 3.5] allocation mode only. `trial_complete` ends the
+# SESSION, not the daemon (it never sets `_stop`); every other new cause is a stop
+# and, like the two above, non-recoverable (only a transport loss recovers).
+SESSION_END_TRIAL_COMPLETE = "trial_complete"
+STOP_CAUSE_TRIAL_COMPLETE_REFUSED = "trial_complete_refused"
+STOP_CAUSE_BOUNDARY_REFUSED = "boundary_refused"
+STOP_CAUSE_STRIPE_BEFORE_BOUNDARY = "stripe_before_boundary"
+STOP_CAUSE_IDLE_LIMIT = "idle_limit"
+# [s398a X4] the kernel action (the per_trial cache folder) failed. A local disk
+# error, never a transport loss: the worker stops (no reconnect) and, on a
+# trial_boundary, says so in its boundary_ack (outcome of the same name), so the
+# cause reaches the coordinator's gate record and the allocation's close report.
+STOP_CAUSE_KERNEL_ACTION_FAILED = "kernel_action_failed"
+
+
+class KernelActionFailed(OSError):
+    """[s398a X4] Raised by `_apply_boundary` when the kernel action fails, BEFORE
+    any state changed. An OSError subclass so the cause (errno, path) is kept;
+    `_dispatch` catches it by name, so it never reaches the transport handler."""
+KERNEL_ACTIONS = ("keep", "per_trial")
 
 # [H1/H2 §A] How many stripe-lifecycle events the worker keeps IN PROCESS. The
 # log is the record of authority; this list only serves in-process gates, and an
@@ -1878,6 +1899,11 @@ class RangeMinerWorker:
         miner_output_dir: Optional[str] = None,
         recovery_budget_s: Optional[float] = None,
         reconnect_enabled: bool = True,
+        allocation_id: Optional[str] = None,
+        incarnation: Optional[int] = None,
+        kernel_action: str = "keep",
+        idle_limit_s: Optional[float] = None,
+        kernel_cache_root: Optional[str] = None,
     ) -> None:
         self.host = host
         self.port = port
@@ -1941,6 +1967,44 @@ class RangeMinerWorker:
         # §13: the identity the cohort was frozen against, captured at the FIRST
         # registration and re-sent verbatim on every reconnect.
         self._identity_frame: Optional[Dict[str, Any]] = None
+        # ----- [U-34 (b), design v6 2.2, 3.1, 3.5, 6.1] allocation mode -------
+        # The token `(allocation_id, incarnation)` is fixed for the life of the
+        # process (v6 2.2: IDENTITY_FIELDS does NOT gain it). No token = every
+        # path below is today's; none of these fields is read.
+        if bool(allocation_id) != (incarnation is not None):
+            raise ValueError("allocation_id and incarnation must be given TOGETHER")
+        self.allocation_id: str = allocation_id or ""
+        self.incarnation: int = int(incarnation) if incarnation is not None else 0
+        if kernel_action not in KERNEL_ACTIONS:
+            raise ValueError(f"kernel_action must be one of {KERNEL_ACTIONS}")
+        self.kernel_action = kernel_action
+        if self.allocation_id and not (idle_limit_s is not None and idle_limit_s > 0
+                                       and math.isfinite(idle_limit_s)):
+            # v6 3.1: the idle limit is a setting with no number yet (M3).
+            raise ValueError("idle_limit_s (POSITIVE FINITE) is required with an "
+                             "allocation token; M3 sets its value")
+        self.idle_limit_s = idle_limit_s
+        # Implementation choice (s365a): per_trial folders are made under this
+        # root; default = the parent of CUPY_CACHE_DIR if set, else the spool dir.
+        _cc = os.environ.get("CUPY_CACHE_DIR", "")
+        self.kernel_cache_root = kernel_cache_root or (
+            os.path.dirname(os.path.abspath(_cc)) if _cc else self.miner_output_dir)
+        self.cache_dir: str = _cc
+        # v6 3.5 seq-0 values, pinned.
+        self.applied_tuple: Dict[str, Any] = {
+            "allocation_id": self.allocation_id, "boundary_seq": 0, "run_id": "",
+            "trial_number": -1, "prev_run_id": ""}
+        self.applied_run_ids: List[str] = []
+        self.resets_for_seq = 0
+        self.kernel_action_seq = 0
+        self.kernel_actions_run = 0          # count, for the gates
+        self.admitted_run_id = ""
+        self.boundary_acked = False          # per SESSION; cleared at every REGISTER
+        self.boundary_log: List[Dict[str, Any]] = []
+        self._session_end_cause: Optional[str] = None
+        self._idle_gen = 0
+        self._idle_timer: Optional[threading.Timer] = None
+        self._idle_lock = threading.Lock()
 
     # ----- [DEFECT A] §15 observability ------------------------------------
     def _emit_session_event(self, kind: str, **fields: Any) -> Dict[str, Any]:
@@ -2298,6 +2362,10 @@ class RangeMinerWorker:
                 "supported_variants": supported_variants(),
                 "seed_caps": dataclasses.asdict(self.caps),
             },
+            # [U-34 (b), v6 2.2] only with a token; PROTO `to_dict` drops both
+            # keys when `allocation_id` is empty, so no-token bytes are today's.
+            **({"allocation_id": self.allocation_id, "incarnation": self.incarnation}
+               if self.allocation_id else {}),
         )
 
     def register(self) -> None:
@@ -2327,7 +2395,48 @@ class RangeMinerWorker:
                 f"reconnect identity for {self.worker_id} differs from the frozen "
                 f"cohort registration in {changed}; refusing to re-register "
                 f"(Beta §13 — the frozen cohort remains authority)")
+        if self.allocation_id:
+            # v6 3.5: confirmation belongs to the session; a new REGISTER starts
+            # unacknowledged.
+            self.boundary_acked = False
         self._send(msg)
+        if self.allocation_id:
+            # v6 3.1 [v3 Q1]: the idle timer starts at EVERY allocation-mode
+            # REGISTER, whatever led to it.
+            self._idle_arm()
+
+    # ----- [U-34 (b), v6 3.1] idle timer: its own clock, never a socket timeout
+    def _idle_arm(self) -> None:
+        with self._idle_lock:
+            if self._idle_timer is not None:
+                self._idle_timer.cancel()
+            self._idle_gen += 1
+            gen = self._idle_gen
+            t = threading.Timer(float(self.idle_limit_s), self._idle_expired, args=(gen,))
+            t.daemon = True
+            t.name = f"miner-idle-g{gen}"
+            self._idle_timer = t
+        t.start()
+
+    def _idle_disarm(self) -> None:
+        with self._idle_lock:
+            self._idle_gen += 1
+            if self._idle_timer is not None:
+                self._idle_timer.cancel()
+                self._idle_timer = None
+
+    def idle_armed(self) -> bool:
+        with self._idle_lock:
+            return self._idle_timer is not None
+
+    def _idle_expired(self, gen: int) -> None:
+        with self._idle_lock:
+            if gen != self._idle_gen:
+                return
+            self._idle_timer = None
+        self._emit_session_event("IDLE_LIMIT", idle_limit_s=self.idle_limit_s,
+                                 allocation_id=self.allocation_id)
+        self.shutdown(cause=STOP_CAUSE_IDLE_LIMIT)
 
     # ----- send helper (serialized) ----------------------------------------
     def _send(self, msg: MinerBaseMessage) -> None:
@@ -2633,6 +2742,16 @@ class RangeMinerWorker:
         try:
             while True:
                 outcome = self._run_session()
+                if outcome.cause == SESSION_END_TRIAL_COMPLETE:
+                    # [U-34 (b), v6 3.1] the session ended on an accepted
+                    # `trial_complete`: the bounded post-completion dial, then
+                    # serve the next session. `_stop` was never set.
+                    if self._post_completion_dial():
+                        continue
+                    return
+                if outcome.recoverable and self.allocation_id:
+                    # v6 3.1: recovery re-arms the timer at its REGISTER.
+                    self._idle_disarm()
                 if not outcome.recoverable:
                     # EXPLICIT SHUTDOWN or SIGNAL (or a §13 identity refusal):
                     # exit, NO reconnect. This is the branch A6 gates.
@@ -2669,6 +2788,9 @@ class RangeMinerWorker:
                 msg = conn.recv_msg()
             except TRANSPORT_EXCEPTIONS as e:
                 return self._classify_session_end(e)
+            if self.allocation_id:
+                # v6 3.1: the first frame from a coordinator stops the idle timer.
+                self._idle_disarm()
             try:
                 self._dispatch(msg)
             except SEND_TRANSPORT_EXCEPTIONS as e:
@@ -2679,6 +2801,10 @@ class RangeMinerWorker:
                 # one. What happens to the abandoned assignment is F1/F2's call,
                 # never this worker's (§11).
                 return self._classify_session_end(e)
+            if self._session_end_cause is not None:
+                # [U-34 (b), v6 3.1] one new outcome: an accepted trial_complete.
+                cause, self._session_end_cause = self._session_end_cause, None
+                return SessionOutcome(cause=cause)
         return SessionOutcome(
             cause=self._stop_cause or STOP_CAUSE_EXPLICIT_SHUTDOWN,
             assignment_active=(self.state == "mining"),
@@ -2879,9 +3005,252 @@ class RangeMinerWorker:
                 recovery_spent_s=round(self._recovery_spent_s, 3))
             return True
 
+    # ----- [U-34 (b), design v6 3.1, 3.5, 6.1] the trial boundary ----------
+    def _post_completion_dial(self) -> bool:
+        """v6 3.1 [v3 Q1]: the dial after an accepted `trial_complete`, BOUNDED by
+        what is left of the recovery budget (after the boundary's reset), with
+        REGISTER under the residue, then the socket timeout cleared (as
+        `_recover_session` does). Its own small routine: `_recover_session` stays
+        byte-identical. The dial and REGISTER are charged; a failure is ordinary
+        Defect A recovery."""
+        self._close_dead_session()
+        if self._stop.is_set():
+            return False
+        budget = self.recovery_budget_s()
+        remaining = budget - self._recovery_spent_s
+        t0 = time.monotonic()
+        try:
+            if remaining <= 0.0:
+                raise socket.timeout("no recovery allowance left for the "
+                                     "post-completion dial")
+            self.connect(timeout=remaining)
+            allowance = remaining - (time.monotonic() - t0)
+            if allowance <= 0.0:
+                raise socket.timeout("recovery deadline reached after the "
+                                     "post-completion connect, before REGISTER")
+            assert self.conn is not None
+            self.conn.sock.settimeout(allowance)
+            self.register()
+            self.conn.sock.settimeout(None)
+        except WorkerIdentityChanged:
+            self._recovery_spent_s += time.monotonic() - t0
+            self._close_dead_session()
+            self._emit_session_event(
+                "SESSION_END", classification=SESSION_END_IDENTITY_REFUSED,
+                reconnect_attempted=True, reconnect_success=False,
+                after=SESSION_END_TRIAL_COMPLETE)
+            return False
+        except TRANSPORT_EXCEPTIONS as e:
+            self._recovery_spent_s += time.monotonic() - t0
+            self._close_dead_session()
+            self._emit_session_event(
+                "POST_COMPLETION_DIAL_FAILED", exc_class=type(e).__name__,
+                exc_text=str(e), recovery_spent_s=round(self._recovery_spent_s, 3))
+            if self.allocation_id:
+                self._idle_disarm()
+            return self._recover_session(SessionOutcome(
+                cause=SESSION_END_TRANSPORT_LOSS, exc_class=type(e).__name__,
+                exc_text=str(e)))
+        self._recovery_spent_s += time.monotonic() - t0
+        self.session_generation += 1
+        self._emit_session_event(
+            "POST_COMPLETION_REGISTERED", reconnect_success=True,
+            recovery_spent_s=round(self._recovery_spent_s, 3))
+        return True
+
+    def _boundary_verdict(self, msg: Any) -> Tuple[str, str]:
+        """v6 3.5 the worker's rule, rows 1-5. PURE: changes nothing. Returns
+        (outcome, why) with outcome in applied/repeat/refused."""
+        if not self.allocation_id:
+            return "refused", "worker has no allocation token"
+        aid = getattr(msg, "allocation_id", None)
+        if aid != self.allocation_id:                                     # row 1
+            return "refused", f"another allocation_id {aid!r}"
+        seq = getattr(msg, "boundary_seq", None)
+        run_id = getattr(msg, "run_id", None)
+        prev = getattr(msg, "prev_run_id", None)
+        tn = getattr(msg, "trial_number", None)
+        if (not isinstance(seq, int) or isinstance(seq, bool) or seq < 0     # row 2
+                or not isinstance(run_id, str) or not isinstance(prev, str)
+                or not isinstance(tn, int) or isinstance(tn, bool)
+                or (seq > 0 and not run_id)):
+            return "refused", "malformed boundary tuple"
+        if self.state != "idle":
+            # `current_stripe_id` is NOT tested: `handle_stripe` leaves the last
+            # finished stripe's id there with state `idle`; the apply clears it.
+            return "refused", (f"not idle (state {self.state!r}, stripe "
+                               f"{self.current_stripe_id!r})")
+        tup = {"allocation_id": aid, "boundary_seq": seq, "run_id": run_id,
+               "trial_number": tn, "prev_run_id": prev}
+        ap = self.applied_tuple
+        if seq == ap["boundary_seq"]:
+            if tup == ap:                                                 # row 3
+                return "repeat", ""
+            return "refused", "applied seq with a different tuple"        # row 5
+        if seq == ap["boundary_seq"] + 1:
+            if prev != ap["run_id"]:
+                return "refused", f"prev_run_id {prev!r} does not continue {ap['run_id']!r}"
+            if run_id != self.admitted_run_id:
+                return "refused", (f"run_id {run_id!r} is not the admitted run "
+                                   f"{self.admitted_run_id!r}")
+            if run_id in self.applied_run_ids:
+                return "refused", f"run_id {run_id!r} already applied"
+            return "applied", ""                                          # row 4
+        return "refused", f"seq {seq} vs applied {ap['boundary_seq']}"   # row 5
+
+    def _kernel_action_prepare(self, seq: int) -> Optional[str]:
+        """[s398a X4] The one step of the kernel action that can fail: make the
+        NEW empty per_trial cache folder. Runs before any state change; changes no
+        worker state (a failure raises `KernelActionFailed`, nothing recorded)."""
+        if self.kernel_action != "per_trial":
+            return None
+        folder = os.path.join(
+            self.kernel_cache_root,
+            f"u34_{self.allocation_id}_i{self.incarnation}_s{seq}_{os.getpid()}_"
+            f"{os.urandom(4).hex()}")
+        try:
+            os.makedirs(folder, exist_ok=False)
+        except OSError as e:
+            raise KernelActionFailed(
+                e.errno, f"per_trial cache folder not made under "
+                f"{self.kernel_cache_root!r}: {type(e).__name__}: {e}") from e
+        return folder
+
+    def _kernel_action_run(self, seq: int) -> None:
+        """v6 6.1: `keep` changes nothing; `per_trial` empties the in-memory kernel
+        table (only if the sieve module is already loaded: never imported here)
+        and points CUPY_CACHE_DIR at a NEW empty folder. [s398a X4] the folder is
+        the one `_kernel_action_prepare` made for this seq (made here if none
+        was prepared); the one-shot slot is consumed."""
+        prepared = getattr(self, "_prepared_kernel_folder", None)
+        self._prepared_kernel_folder = None
+        if self.kernel_action == "per_trial":
+            folder = (prepared[1] if prepared is not None and prepared[0] == seq
+                      else self._kernel_action_prepare(seq))
+            sgw = sys.modules.get("sieve_gpu_worker")
+            if sgw is not None and isinstance(getattr(sgw, "_kernel_cache", None), dict):
+                sgw._kernel_cache.clear()
+            os.environ["CUPY_CACHE_DIR"] = folder
+            self.cache_dir = folder
+        self.kernel_action_seq = seq
+        self.kernel_actions_run += 1
+
+    def _apply_boundary(self, msg: Any) -> None:
+        """Row 4 apply, once, AFTER every check passed (v6 3.5).
+        [s398a X4] The fallible step of the kernel action (the cache folder) runs
+        BEFORE any state change: a failed attempt leaves the recovery budget, the
+        applied tuple and the counters as they were, and raises
+        `KernelActionFailed`. The rest of the action (no failure path) commits at
+        its original place."""
+        seq = int(msg.boundary_seq)
+        folder = self._kernel_action_prepare(seq)     # [s398a X4] may raise; nothing changed
+        self._prepared_kernel_folder = (seq, folder)  # consumed by _kernel_action_run
+        self._recovery_spent_s = 0.0                  # decision 1 (Q7)
+        self.resets_for_seq = 1
+        self._last_stripe_acct = None
+        self.current_stripe_id = ""                   # idle, no assignment left
+        self.current_sub_index = -1
+        self.progress = 0.0
+        self._kernel_action_run(int(msg.boundary_seq))
+        self.applied_tuple = {k: getattr(msg, k) for k in (
+            "allocation_id", "boundary_seq", "run_id", "trial_number", "prev_run_id")}
+        self.applied_run_ids.append(msg.run_id)
+
+    def _on_boundary_frame(self, msg: Any) -> str:
+        outcome, why = self._boundary_verdict(msg)
+        if outcome == "applied":
+            try:
+                self._apply_boundary(msg)
+            except KernelActionFailed as e:              # [s398a X4] recorded, re-raised
+                self.boundary_log.append({
+                    "frame": msg.message_type, "outcome": STOP_CAUSE_KERNEL_ACTION_FAILED,
+                    "why": str(e), "boundary_seq": getattr(msg, "boundary_seq", None),
+                    "run_id": getattr(msg, "run_id", None),
+                    "resets_for_seq": self.resets_for_seq,
+                    "kernel_action_seq": self.kernel_action_seq})
+                self._emit_session_event(
+                    "KERNEL_ACTION_FAILED", frame=msg.message_type, why=str(e),
+                    boundary_seq=getattr(msg, "boundary_seq", None),
+                    kernel_cache_root=self.kernel_cache_root)
+                raise
+        self.boundary_log.append({"frame": msg.message_type, "outcome": outcome,
+                                  "why": why, "boundary_seq": getattr(msg, "boundary_seq", None),
+                                  "run_id": getattr(msg, "run_id", None),
+                                  "resets_for_seq": self.resets_for_seq,
+                                  "kernel_action_seq": self.kernel_action_seq})
+        self._emit_session_event("BOUNDARY", frame=msg.message_type, outcome=outcome,
+                                 why=why, boundary_seq=getattr(msg, "boundary_seq", None))
+        return outcome
+
     def _dispatch(self, msg: MinerBaseMessage) -> None:
         mtype = msg.message_type
-        if mtype == "stripe_assign":
+        if mtype == "stripe_assign" and self.allocation_id and not self.boundary_acked:
+            # v6 3.1 [v5 N9]: no work before an acknowledged boundary. Compute
+            # nothing, drop the frame, end as on `shutdown` (zero reconnects).
+            self._emit_session_event(
+                "STRIPE_REFUSED", cause=STOP_CAUSE_STRIPE_BEFORE_BOUNDARY,
+                stripe_id=getattr(msg, "stripe_id", ""))
+            self._set_stop_cause(STOP_CAUSE_STRIPE_BEFORE_BOUNDARY)
+            self._stop.set()
+        elif mtype == "trial_complete":
+            # v6 3.1 / 3.5: accepted -> end the SESSION (never `_stop`); refused
+            # or no token -> treated as `shutdown`, nothing changed first.
+            try:
+                _tc_ok = self._on_boundary_frame(msg) in ("applied", "repeat")
+            except KernelActionFailed as _kaf:
+                # [s403a L3] keep the fact for the next boundary_ack: the
+                # coordinator writes it into the retrying trial's record.
+                self._pending_kernel_failure = {
+                    "frame": msg.message_type, "worker_id": self.worker_id,
+                    "incarnation": self.incarnation,
+                    "boundary_seq": getattr(msg, "boundary_seq", None),
+                    "run_id": getattr(msg, "run_id", None),
+                    "why": str(_kaf), "failed_wall": time.time()}
+                # [s398a X4] nothing was applied and the budget is untouched. The
+                # coordinator reads nothing more on this session, so a stop here
+                # would reach no record. The session ends as after an accepted
+                # trial_complete; the next trial's trial_boundary re-offers the
+                # same tuple (row 4), the action runs once more, and if it fails
+                # again the worker stops with the named cause IN its boundary_ack.
+                # Never a transport loss.
+                _tc_ok = True
+            if _tc_ok:
+                self._session_end_cause = SESSION_END_TRIAL_COMPLETE
+            else:
+                self._set_stop_cause(STOP_CAUSE_TRIAL_COMPLETE_REFUSED)
+                self._stop.set()
+        elif mtype == "trial_boundary":
+            try:
+                outcome = self._on_boundary_frame(msg)
+            except KernelActionFailed:
+                # [s398a X4] named stop, reported in the ack (allocation.py
+                # ACK_OUTCOME_KERNEL_ACTION_FAILED; the gate's reason names it).
+                outcome = STOP_CAUSE_KERNEL_ACTION_FAILED
+            if outcome in ("applied", "repeat"):
+                self.admitted_run_id = msg.admitting_run_id      # type: ignore[attr-defined]
+                self.boundary_acked = True
+            self._send(BoundaryAckMessage(
+                worker_id=self.worker_id, allocation_id=self.allocation_id,
+                incarnation=self.incarnation,
+                boundary_seq=int(self.applied_tuple["boundary_seq"]),
+                run_id=self.applied_tuple["run_id"],
+                admitting_run_id=getattr(msg, "admitting_run_id", ""),
+                outcome=outcome, resets_for_seq=self.resets_for_seq,
+                kernel_action=self.kernel_action,
+                kernel_action_seq=self.kernel_action_seq,
+                cache_dir=self.cache_dir, state=self.state,
+                current_stripe_id=self.current_stripe_id, pid=os.getpid(),
+                prior_kernel_action_failure=dict(
+                    getattr(self, "_pending_kernel_failure", None) or {})))
+            # [s403a L3] carried once, on this ack, whatever its outcome.
+            self._pending_kernel_failure = None
+            if outcome == "refused":
+                self._set_stop_cause(STOP_CAUSE_BOUNDARY_REFUSED)
+                self._stop.set()
+            elif outcome == STOP_CAUSE_KERNEL_ACTION_FAILED:      # [s398a X4]
+                self._set_stop_cause(STOP_CAUSE_KERNEL_ACTION_FAILED)
+                self._stop.set()
+        elif mtype == "stripe_assign":
             self.handle_stripe(msg)  # type: ignore[arg-type]
         elif mtype == "shutdown":
             # [DEFECT A §10] EXPLICIT SHUTDOWN. Recording the cause is what keeps
@@ -2967,6 +3336,22 @@ def _parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
                    help="the worker's own resolved log destination, recorded in "
                         "SESSION_SENTINEL so the harness probe and the daemon "
                         "agree on WHICH file was supposed to receive it")
+    # [U-34 (b), design v6 2.2, 3.1, 6.1] allocation mode. All absent = today.
+    p.add_argument("--allocation-id", default=None,
+                   help="allocation token, with --incarnation (a PAIR); fixed for "
+                        "the life of the process")
+    p.add_argument("--incarnation", type=int, default=None,
+                   help="start number of this worker in its allocation")
+    p.add_argument("--kernel-action", choices=KERNEL_ACTIONS, default="keep",
+                   help="what applying a trial boundary does to compiled kernels "
+                        "(v6 6.1: per_trial on the rigs, keep on the 3080 Ti)")
+    p.add_argument("--idle-limit", type=float, default=None,
+                   help="seconds a registered allocation worker waits with no "
+                        "coordinator frame before exiting (REQUIRED with "
+                        "--allocation-id; M3 sets it)")
+    p.add_argument("--kernel-cache-root", default=None,
+                   help="parent folder of the per_trial cache folders (default: "
+                        "parent of CUPY_CACHE_DIR, else the miner output dir)")
     return p.parse_args(argv)
 
 
@@ -3027,6 +3412,17 @@ def main(argv: Optional[List[str]] = None) -> int:
         nvidia_hybrid=args.seed_cap_nvidia_hybrid,
     )
     device_index = args.device_index if args.device_index is not None else args.gpu_id
+    # [U-34 (b)] the token is a PAIR and the idle limit comes with it; half a
+    # pair fails closed, like the nonce pair below.
+    if bool(args.allocation_id) != (args.incarnation is not None):
+        raise SystemExit("--allocation-id and --incarnation must be supplied TOGETHER")
+    if args.allocation_id and args.idle_limit is None:
+        raise SystemExit("--idle-limit is required with --allocation-id (M3 sets it)")
+    _alloc_kw: Dict[str, Any] = (
+        {"allocation_id": args.allocation_id, "incarnation": args.incarnation,
+         "kernel_action": args.kernel_action, "idle_limit_s": args.idle_limit,
+         "kernel_cache_root": args.kernel_cache_root}
+        if args.allocation_id else {})
 
     # B1: NO process-lifetime draws preload. The residue window is resolved per
     # assignment from the payload (content-identity keyed).
@@ -3037,6 +3433,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         device_index=device_index, executor=executor.execute,
         heartbeat_interval=args.heartbeat_interval,
         miner_output_dir=resolve_miner_output_dir(args.miner_output_dir),
+        **_alloc_kw,
     )
 
     def _handle_sig(signum, frame):  # noqa: ARG001

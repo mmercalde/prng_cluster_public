@@ -1,0 +1,146 @@
+{
+ "G1_with_fix": {
+  "rc": 0,
+  "sha256": "b39ed61ed9abc1b2289057f54a7ab3385f708dce3bcc2d89694f7fb623a9b3ea",
+  "tail": "1 passed, 36 deselected in 0.29s",
+  "wall_s": 0.77
+ },
+ "G1_without_fix": {
+  "rc": 1,
+  "sha256": "31fd22df39dc5c04c745f8af187630e7a57479961733548c28c4a462b6295a76",
+  "tail": "1 failed, 36 deselected in 1.04s",
+  "wall_s": 1.47
+ },
+ "G2_with_fix": {
+  "rc": 0,
+  "sha256": "56e96a0c6900b2d655a5f4efc55be159fc765d3e4078397109038b7992264967",
+  "tail": "1 passed, 36 deselected in 0.20s",
+  "wall_s": 0.67
+ },
+ "G2_without_fix": {
+  "rc": 1,
+  "sha256": "5946c36af6e24706905af2528b7e69e3ef0d8f5648c3628834483bbb1e712be2",
+  "tail": "1 failed, 36 deselected in 0.33s",
+  "wall_s": 0.77
+ },
+ "G3_with_fix": {
+  "rc": 0,
+  "sha256": "b3794c4e16d5b665536854669a362747281c07373d149a447113e555114acd7c",
+  "tail": "1 passed, 36 deselected in 0.25s",
+  "wall_s": 0.72
+ },
+ "G3_without_fix": {
+  "rc": 1,
+  "sha256": "ea5d7bed8e70e7a5af50afcafdbc58a645df973e3cb16a314853eb1848e19f9a",
+  "tail": "1 failed, 36 deselected in 0.37s",
+  "wall_s": 0.77
+ },
+ "G4_with_fix": {
+  "rc": 0,
+  "sha256": "64ec18ec90810af6aceb3d54c1347600150aa0cdf63baee6ce102840a7a1ab67",
+  "tail": "1 passed, 36 deselected in 1.24s",
+  "wall_s": 1.67
+ },
+ "G4_without_fix": {
+  "rc": 1,
+  "sha256": "8c15c585b60c5637ddd8736dd064219ea6318a7f211acca6d61462cbbbe87be9",
+  "tail": "1 failed, 36 deselected in 1.30s",
+  "wall_s": 1.72
+ },
+ "G5_with_fix": {
+  "rc": 0,
+  "sha256": "b8afba009f1cc3c8c0731c1be9b514b35c61e51de310573d5d8d256f68b05d33",
+  "tail": "1 passed, 36 deselected in 1.32s",
+  "wall_s": 1.67
+ },
+ "G5_without_fix": {
+  "rc": 1,
+  "sha256": "258d3f47ce063057002aa4b7650231cbd4da5868449b0b46297aad040a8de14c",
+  "tail": "1 failed, 36 deselected in 8.34s",
+  "wall_s": 8.74
+ },
+ "G6_with_fix": {
+  "rc": 0,
+  "sha256": "5300b8fc9fa5b9951e9b53f50c3275cd781672cc4315a6aff554412aded76506",
+  "tail": "1 passed, 36 deselected in 1.03s",
+  "wall_s": 1.37
+ },
+ "G6_without_fix": {
+  "rc": 1,
+  "sha256": "863f27bf0e52639667b1f7e45957bb7d9062d6af85b8ff4b046db6d3bb0409c6",
+  "tail": "1 failed, 36 deselected in 10.70s",
+  "wall_s": 10.98
+ },
+ "G7_with_fix": {
+  "rc": 0,
+  "sha256": "61e8c8c600c134eb2415bab5994e2c706cdb10ef5d3ea33779c648c760d84bcc",
+  "tail": "2 passed, 35 deselected in 0.73s",
+  "wall_s": 1.07
+ },
+ "G7_without_fix": {
+  "rc": 1,
+  "sha256": "0e15974d1edc70d81b62cb32ca6aa7769a64f21f8b984e64acf42715d865b9a2",
+  "tail": "2 failed, 35 deselected in 1.40s",
+  "wall_s": 1.72
+ },
+ "N1_with_fix": {
+  "rc": 0,
+  "sha256": "34a6a32c10c98cfe5384e659c4dca827f4c3c746ca2b9be897e27f3a0e168926",
+  "tail": "1 passed, 36 deselected in 0.21s",
+  "wall_s": 0.61
+ },
+ "N1_without_fix": {
+  "rc": 1,
+  "sha256": "56afd1066a809f76f55d352686abaa7a68b1c6c9827808099386022a97926681",
+  "tail": "1 failed, 36 deselected in 0.21s",
+  "wall_s": 0.51
+ },
+ "N2_with_fix": {
+  "rc": 0,
+  "sha256": "34a6a32c10c98cfe5384e659c4dca827f4c3c746ca2b9be897e27f3a0e168926",
+  "tail": "1 passed, 36 deselected in 0.21s",
+  "wall_s": 0.56
+ },
+ "N2_without_fix": {
+  "rc": 1,
+  "sha256": "e3e304305109365bdf0e63578a0843bcb13466577c527383312eb03af2fd81cd",
+  "tail": "1 failed, 36 deselected in 0.27s",
+  "wall_s": 0.61
+ },
+ "N3_with_fix": {
+  "rc": 0,
+  "sha256": "453949aa8149635b95a8c7c03f51047ea41a35cf6c651bff8c11c0c46802a750",
+  "tail": "1 passed, 36 deselected in 0.17s",
+  "wall_s": 0.56
+ },
+ "N3_without_fix": {
+  "rc": 1,
+  "sha256": "448acaf6eccda71758bc0c57ee2a46d5a8df65aa47f893227fb5894f8b596160",
+  "tail": "1 failed, 36 deselected in 0.26s",
+  "wall_s": 0.56
+ },
+ "N4_with_fix": {
+  "rc": 0,
+  "sha256": "fb86a6757883f6eab8577e35468e3deedd2a8d7d782263087066d26013502821",
+  "tail": "1 passed, 36 deselected in 0.15s",
+  "wall_s": 0.46
+ },
+ "N4_without_fix": {
+  "rc": 1,
+  "sha256": "96e4cf89eb88fcc2bc3cb94a57145b95e2fc2a8e1ec4fc816362d20db02455c9",
+  "tail": "1 failed, 36 deselected in 0.20s",
+  "wall_s": 0.57
+ },
+ "N5_with_fix": {
+  "rc": 0,
+  "sha256": "680ed686ae05907078c0412c075bba31c13150108fe717d5b5d3cbb0d77c3f45",
+  "tail": "1 passed, 36 deselected in 0.16s",
+  "wall_s": 0.51
+ },
+ "N5_without_fix": {
+  "rc": 1,
+  "sha256": "d5e93809ab52ba747f3577760cc812ef496c6a60d5f82ad8085e6333b866ab39",
+  "tail": "1 failed, 36 deselected in 0.26s",
+  "wall_s": 0.57
+ }
+}

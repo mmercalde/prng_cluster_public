@@ -1,0 +1,16 @@
+# s365a suites run alone on the final package (and partb on base). Logs: scratch/s365a/lead/logs_rerun/
+test_s172_d6_integration_repair pkg rc=0 wall=83 84/84 checks green
+test_s172_miner_seed_start pkg rc=1 wall=306 red: G-R5-ROUTES only (= base)
+test_rig_seam_probe_controller pkg rc=0 wall=269 24 passed
+test_s172_attempt6_remediation pkg rc=1 wall=254 76/78 red: RXP-3/6, RXP-3/7 (= base)
+test_s172_staging_partb pkg rc=0 25 PASS 0 FAIL; base rc=0 25 PASS 0 FAIL
+test_u34b_step1+test_u34b_worker pkg rc=0 42 passed; workers left after exit: 0 at +0,1,2,3,5,10,20 s
+
+# sha256 of the logs
+b391e33eaef1ce3a9a4f8c5546afc6c33a6900c7f4559eb0cd9d5c3ab5e03cee  d6_alone_pkg.log
+28069bbe09409f1659f0b75ecb12e567d2a472ae6ed5b91994f0cea3834e27ae  seed_start_alone_pkg.log
+ea6b9ee245170d6da523d2751f7e223b2616fd52a9b8943c979c931d7aa73fbc  rig_seam_alone_pkg.log
+1686e8032e3e37f73ccd1047fb7780e34da5bb7d253d465d3a683596287d3a23  attempt6_alone_pkg.log
+9913f17efd09499f67c09969d537eafcc48092fff77bb6dd06642e557c2e3dfa  partb_pkg1.log
+9913f17efd09499f67c09969d537eafcc48092fff77bb6dd06642e557c2e3dfa  partb_base1.log
+bfe2fcf69a10e6fcb8a8ff7fd1ed23e96cc5fefa853df5ac4613648eb8662bb9  u34b_leakcheck.log

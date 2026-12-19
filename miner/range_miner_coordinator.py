@@ -9646,14 +9646,30 @@ class RangeMinerCoordinator:
         read_deadline = float(context.get("serve_read_deadline", 15.0))
 
         listen_sock = context.get("listen_sock")
+        # [U-34 (b), design v6] ALLOCATION MODE, OFF BY DEFAULT: the context key is
+        # absent on every existing route, so `_alloc` is None and every line below
+        # behaves as before. With an allocation, the trial serves on the
+        # allocation's held, NON-BLOCKING listener (the accept fence, v6 4.2 step 2
+        # (a)); the coordinator never imports miner/allocation.py (v6 2.1) and only
+        # calls methods on the object it is handed.
+        _alloc = context.get("allocation")
+        if _alloc is not None:
+            listen_sock = _alloc.listener
         own_listen = listen_sock is None
         if own_listen:
             listen_sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
             listen_sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             listen_sock.bind((self.config.miner_host, self.config.miner_port))
             listen_sock.listen(max(8, expected_workers + 2))
-        listen_sock.settimeout(poll)
+        if _alloc is None:
+            listen_sock.settimeout(poll)
         self.bound_addr = listen_sock.getsockname()
+        _gate = (None if _alloc is None else _alloc.trial_gate(
+            run_id, expected_workers, worker_admission_timeout,
+            frame_stamp_attr=FRAME_ARRIVAL_ATTR))
+        self._alloc_gate = _gate
+        _reserved: Optional[Dict[str, Any]] = None
+        self._alloc_trial_result: Dict[str, Any] = {}
 
         fs_by_sock: Dict[Any, MinerFramedSocket] = {}     # rawsock -> framed
         worker_by_sock: Dict[Any, str] = {}               # rawsock -> worker_id
@@ -9720,6 +9736,12 @@ class RangeMinerCoordinator:
             self._bp["trial_started_at"] = start
 
         def _eligible():
+            if _gate is not None:
+                # v6 3.5 [v6 Q3]: in allocation mode the CONFIRMED set, judged on
+                # the connection each worker id is currently bound to.
+                return [w for w in wconn_by_worker.values()
+                        if not w.quarantined and w.worker_id in fs_by_worker
+                        and _gate.is_confirmed(fs_by_worker[w.worker_id].sock)]
             return [w for w in wconn_by_worker.values() if not w.quarantined]
 
         def _terminal() -> bool:
@@ -9786,6 +9808,17 @@ class RangeMinerCoordinator:
                 _emit_control_block()
                 _k_parts = {}
                 _k_at = now
+                # [U-34 (b), v6 4.2 step 2 (c) [v6 Q4b]] allocation mode only: on
+                # CLOSING the loop stops calling select/accept and leaves through
+                # `fail_trial` with the ORIGINAL cause (the first close trigger).
+                if _gate is not None and _gate.closing():
+                    _trig = _alloc.first_trigger() or "allocation_closing"
+                    self.fail_trial(
+                        run_id, reason=f"allocation closing: {_trig}",
+                        terminal=TerminalRecord(
+                            terminal_class=_trig,
+                            reason=f"allocation {_alloc.allocation_id} closing: {_trig}"))
+                    continue
                 # [ATTEMPT-6 §8.2.3] THE EMERGENCY CHANNEL, FIRST — in the same
                 # band as the other trial-terminal tests and before the capacity
                 # timeout below. CARD-3: the FIRST event fail-closes the trial, so
@@ -9869,11 +9902,21 @@ class RangeMinerCoordinator:
                                                    _accept_timeout)
                 except (OSError, ValueError):
                     readable = []
+                    if _gate is not None and _gate.closing():
+                        time.sleep(poll)   # v6 [v5.1 R4] fallback: never spin
                 if readable:
-                    try:
-                        csock, _ = listen_sock.accept()
-                    except (socket.timeout, OSError):
-                        csock = None
+                    if _gate is None:
+                        try:
+                            csock, _ = listen_sock.accept()
+                        except (socket.timeout, OSError):
+                            csock = None
+                    else:
+                        # v6 4.2 step 2 (a) THE ACCEPT FENCE: state check, one
+                        # non-blocking accept and the registry insert, under the
+                        # allocation lock; the wrap after it.
+                        csock = _alloc.fence_accept(listen_sock)
+                        if csock is not None and not _alloc.prepare_accepted(csock):
+                            csock = None   # [s352a G7] closed by the reaper
                     if csock is not None:
                         cfs = MinerFramedSocket(csock)
                         fs_by_sock[csock] = cfs
@@ -9988,6 +10031,10 @@ class RangeMinerCoordinator:
                 _pass_seq = self.next_drain_pass()
                 _pass_conns: set = set()
                 _pass_live = len(conn_state)
+                # [s352a G1, s398a X1] allocation mode: the latest arrival stamp
+                # dequeued this pass PER CONNECTION (never one max over all
+                # connections: readers' puts interleave out of stamp order).
+                _pass_max_arr: Dict[Any, float] = {}
                 while True:
                     if drained >= DRAIN_COUNT_GUARD:
                         _drain_stop = "count_guard"
@@ -10028,6 +10075,11 @@ class RangeMinerCoordinator:
                         break
                     drained += 1
                     self.note_inbound_occupancy(inbound.qsize())
+                    if _gate is not None:
+                        _arr = getattr(msg, FRAME_ARRIVAL_ATTR, None)
+                        if _arr is not None and (rawsock not in _pass_max_arr
+                                                 or _arr > _pass_max_arr[rawsock]):
+                            _pass_max_arr[rawsock] = _arr
                     # [MP-1 §B] PER-CONNECTION DRAIN SERVICE, recorded on the
                     # SAME line band as the dequeue counter and for the same
                     # reason: the envelope has demonstrably left `inbound`, and
@@ -10092,8 +10144,14 @@ class RangeMinerCoordinator:
                                         conn_state=conn_state.get(rawsock),
                                         reader_exit=reader_exit)
                         conn_meta.pop(rawsock, None)
-                        reader_threads.pop(rawsock, None)
-                        conn_state.pop(rawsock, None)
+                        _ev_th = reader_threads.pop(rawsock, None)
+                        _ev_cs = conn_state.pop(rawsock, None)
+                        if _gate is not None:
+                            # v6 3.5 row 3; Q9 item 4 (evicted reader kept, A26)
+                            _gate.note_drop(rawsock, "eof")
+                            _alloc.discard_socket(rawsock)
+                            _alloc.note_evicted_reader(
+                                getattr(_ev_cs, "connection_id", None), _ev_th, "eof")
                         continue
                     if rawsock not in fs_by_sock:
                         # [S172-BP AMENDMENT F1-R] disposition (iv) again: the
@@ -10116,6 +10174,11 @@ class RangeMinerCoordinator:
                             stage_idx=stage_idx, stage_assigned=stage_assigned,
                             eligible_fn=_eligible, conn_state_by_sock=conn_state,
                             timing=_sl, segment="msg")
+                    elif (_gate is not None
+                          and msg.message_type == "boundary_ack"):
+                        # v6 3.5: allocation mode only. Judged by the frame's
+                        # ARRIVAL stamp, on the socket it arrived on.
+                        _gate.note_ack(rawsock, worker_by_sock.get(rawsock), msg)
                     else:
                         # Defect 3: the RECEIVING socket's bound identity is
                         # authoritative — pass it, never trust msg.worker_id alone.
@@ -10182,6 +10245,8 @@ class RangeMinerCoordinator:
                 # [M-2] The loop knows there is more inbound waiting iff this drain
                 # ended on a bound rather than on an empty queue.
                 backlog_known = _drain_stop in ("deadline", "count_guard")
+                if _gate is not None:
+                    _gate.note_drain_pass(_drain_stop, _pass_max_arr)   # [s352a G1, s398a X1]
                 # [MP-1] THE PERIODIC ATTRIBUTION WINDOW. Emitted HERE — after
                 # the drain, on the main path of every iteration that reaches
                 # it — rather than inside the MAINTENANCE block, so the series
@@ -10223,8 +10288,14 @@ class RangeMinerCoordinator:
                                         conn_state=conn_state.get(rawsock),
                                         close_intent=CLOSE_INTENT_READ_DEADLINE)
                         conn_meta.pop(rawsock, None)
-                        reader_threads.pop(rawsock, None)
-                        conn_state.pop(rawsock, None)
+                        _ev_th = reader_threads.pop(rawsock, None)
+                        _ev_cs = conn_state.pop(rawsock, None)
+                        if _gate is not None:
+                            _gate.note_drop(rawsock, CLOSE_INTENT_READ_DEADLINE)
+                            _alloc.discard_socket(rawsock)
+                            _alloc.note_evicted_reader(
+                                getattr(_ev_cs, "connection_id", None), _ev_th,
+                                CLOSE_INTENT_READ_DEADLINE)
                 _k_parts["deadline"] = _sl.stop("deadline", _t) or 0.0
 
                 # --- staged assignment of the workflow (Defect 6 multi-family) ---
@@ -10254,6 +10325,23 @@ class RangeMinerCoordinator:
                 #     reassignment), and finished work still commits.
                 # expected_workers is NOT reduced dynamically, worker_pool_size
                 # keeps its current meaning, and the matrix itself is untouched.
+                if _gate is not None and stage_idx < len(workflow_stages):
+                    # v6 3.5 [v6 Q3] the join rule, allocation mode only: the stage
+                    # cutoff on QUALIFIED registrations, each one's own ack window,
+                    # earliest cause wins on one monotonic clock. "wait" keeps the
+                    # stage unassigned; "proceed" leaves `_eligible()` (the
+                    # confirmed set) at or above expected_workers, so the bounded
+                    # admission block below is reached unchanged and passes.
+                    _gd = _gate.decide(stage_idx, stage_assigned)
+                    if _gd.kind == "fail":
+                        self.fail_trial(
+                            run_id, reason=_gd.reason,
+                            terminal=TerminalRecord(
+                                terminal_class=_gd.terminal_class,
+                                reason=_gd.reason, worker_id=_gd.worker_id))
+                        continue
+                    if _gd.kind == "wait":
+                        continue
                 eligible = _eligible()
                 if stage_idx < len(workflow_stages):
                     fam, ph = workflow_stages[stage_idx]
@@ -10670,6 +10758,20 @@ class RangeMinerCoordinator:
                                 self.commit_trial(run_id)
                             except TrialAborted:
                                 pass
+                            if _gate is not None:
+                                # v6 3.6 steps 2-4, allocation mode only, BEFORE
+                                # the end frame: read back the commit, write and
+                                # read back the per-run provenance, reserve.
+                                _ar = self._allocation_reserve_after_commit(
+                                    _alloc, run_id, trial_ctx, context)
+                                _reserved = _ar.get("reserved")
+                                self._alloc_trial_result.update(_ar)
+                                # Q9 item 7: this line runs before the teardown's
+                                # end-frame loop, so a sha256 here was written
+                                # and read back before any end frame.
+                                self._alloc_trial_result[
+                                    "provenance_written_before_end_frame"] = bool(
+                                        _ar.get("provenance_sha256"))
         finally:
             # [R1.1] CLOSE THE TERMINAL ITERATION FIRST — before the exit timer,
             # before any teardown. The iteration that ends the trial has no next
@@ -10705,7 +10807,15 @@ class RangeMinerCoordinator:
                 inbound_qsize=inbound.qsize(), force=True)
             for wid, cfs in list(fs_by_worker.items()):
                 try:
-                    cfs.send_msg(MinerShutdownMessage(worker_id=wid))
+                    if _gate is None:
+                        cfs.send_msg(MinerShutdownMessage(worker_id=wid))
+                    else:
+                        # v6 3.6 [v5 G1, G2]: per connection; trial_complete only
+                        # to a confirmed connection when a tuple was reserved.
+                        _ef, _why = _gate.end_frame(wid, cfs.sock, _reserved)
+                        self._alloc_trial_result.setdefault("end_frames", {})[wid] = {
+                            "frame": _ef.message_type, "reason": _why}
+                        cfs.send_msg(_ef)
                 except Exception:
                     pass
             # Defect 6 (C3): stop every per-connection reader thread and shutdown +
@@ -10742,6 +10852,21 @@ class RangeMinerCoordinator:
             if residual:
                 logger.warning("%d orphan fetch thread(s) still live at shutdown "
                                "(hung transport)", residual)
+            if _alloc is not None:
+                # [U-34 (b), v6 Q9 item 4 [v5 G6]] ALLOCATION MODE ONLY: the reader
+                # thread objects go to the allocation (re-observed at begin_trial),
+                # and the teardown facts go on the trial result as a record.
+                _alloc.keep_readers(run_id, [
+                    (getattr(conn_state.get(_s), "connection_id", None), _th)
+                    for _s, _th in reader_threads.items()])
+                self._alloc_trial_result["teardown"] = {
+                    "executors_shut_down": (self._staging_executor is None
+                                            and self._cleanup_executor is None),
+                    "orphan_fetch_residual": residual,
+                    "readers_alive_at_teardown": sum(
+                        1 for _th in reader_threads.values() if _th.is_alive()),
+                }
+                self._alloc_trial_result["ledger_db_path"] = self.ledger.db_path
             # [S172-BP AMENDMENT F2] trial-terminal cleanup: no resume grace
             # outlives its trial. Anything still here bridges a renewal for a
             # trial that no longer exists.
@@ -10782,6 +10907,11 @@ class RangeMinerCoordinator:
             # clear happens AFTER the reader join, so no reader's reference is
             # pulled out from under it.
             conn_state.clear()
+            if _gate is not None:
+                for _s in list(fs_by_sock.keys()):
+                    _alloc.discard_socket(_s)
+                self._alloc_trial_result["m7"] = list(_gate.m7)
+                self._alloc_gate = None
             _sl.exit_seconds = time.perf_counter() - _exit_t0
 
         trial = self.ledger.get_trial(run_id)
@@ -10805,7 +10935,7 @@ class RangeMinerCoordinator:
         # back-pressure summary for every terminal state and returned on the result
         # so it is observable on the run and not only in the log.
         sl_metrics = self.log_serve_loop_timing_summary(run_id, _sl)
-        return {
+        _result = {
             "run_id": run_id,
             "state": trial["state"] if trial else "unknown",
             "committed": bool(trial and trial["state"] == "committed"),
@@ -10817,6 +10947,84 @@ class RangeMinerCoordinator:
             "staging_backpressure": bp_metrics,
             "serve_loop_timing": sl_metrics,
         }
+        if _alloc is not None:
+            # v6 3.6 [v4]: whether the record built before teardown equals the one
+            # built after it is checked here, not assumed.
+            _pre = self._alloc_trial_result.get("provenance_record")
+            if _pre is not None:
+                self._alloc_trial_result["provenance_before_after_equal"] = (
+                    json.dumps(_pre, sort_keys=True, default=str)
+                    == json.dumps(provenance, sort_keys=True, default=str))
+            _result["allocation"] = dict(self._alloc_trial_result)
+        return _result
+
+    def _allocation_reserve_after_commit(self, allocation, run_id: str,
+                                         trial_ctx: Dict[str, Any],
+                                         context: Dict[str, Any]) -> Dict[str, Any]:
+        """[U-34 (b), design v6 3.6 steps 2-4] ALLOCATION MODE ONLY.
+
+        2. read the commit back from the ledger with `get_trial`: `committed`,
+           `commit_delivery_status = done`, `commit_cleanup_status = done`;
+        3. write `threshold_provenance_<run_id>.json` atomically (temp file, fsync,
+           rename) with `sort_keys=True, allow_nan=False`, read it back and take the
+           sha256 of the bytes on disk; OSError, ValueError and TypeError alike are
+           `provenance_write_failed` naming the exception [v5.1 R1]; no staging dir
+           is a failure, not a skip [v5 G7];
+        4. reserve the boundary tuple on the object handed in.
+        Any failure leaves `reserved` None, so every end frame is `shutdown`; the
+        ledger commit is never touched. The cause is offered to the allocation."""
+        out: Dict[str, Any] = {"reserved": None, "cause": None}
+
+        def _fail(kind: str, detail: str) -> Dict[str, Any]:
+            out["cause"] = {"kind": kind, "detail": detail, "run_id": run_id,
+                            "event_id": f"{run_id}:commit",
+                            "trial_number": context.get("trial_number", -1)}
+            allocation.offer_cause(kind, detail, run_id=run_id,
+                                   event_id=f"{run_id}:commit")
+            return out
+
+        trial = self.ledger.get_trial(run_id) or {}
+        out["ledger"] = {k: trial.get(k) for k in (
+            "state", "commit_delivery_status", "commit_cleanup_status")}
+        if trial.get("state") != "committed":
+            return _fail("trial_not_committed", f"ledger state {trial.get('state')!r}")
+        if trial.get("commit_delivery_status") != "done":
+            return _fail("commit_delivery_failed",
+                         f"commit_delivery_status {trial.get('commit_delivery_status')!r}")
+        if trial.get("commit_cleanup_status") != "done":
+            return _fail("commit_cleanup_not_done",
+                         f"commit_cleanup_status {trial.get('commit_cleanup_status')!r}")
+        staging = getattr(self.config, "staging_dir", None)
+        if not staging:
+            return _fail("provenance_write_failed", "no staging_dir configured")
+        path = os.path.join(staging, f"threshold_provenance_{run_id}.json")
+        try:
+            record = self.threshold_provenance(run_id, trial_ctx, validated=True)
+            data = json.dumps(record, indent=2, sort_keys=True,
+                              allow_nan=False).encode("utf-8")
+            os.makedirs(staging, exist_ok=True)
+            tmp = path + ".tmp"
+            with open(tmp, "wb") as fh:
+                fh.write(data)
+                fh.flush()
+                os.fsync(fh.fileno())
+            os.replace(tmp, path)
+            with open(path, "rb") as fh:
+                back = fh.read()
+            if back != data:
+                raise OSError(f"read-back of {path} differs from the bytes written")
+        except (OSError, ValueError, TypeError) as exc:
+            return _fail("provenance_write_failed",
+                         f"{path}: {type(exc).__name__}: {exc}")
+        out["provenance_path"] = path
+        out["provenance_sha256"] = hashlib.sha256(back).hexdigest()
+        out["provenance_record"] = record
+        try:
+            out["reserved"] = allocation.reserve_boundary(
+                run_id, int(context.get("trial_number", -1)))
+        except Exception as exc:                      # noqa: BLE001
+            return _fail("boundary_reserve_failed", f"{type(exc).__name__}: {exc}")
+        return out
 
     def _write_threshold_provenance(self, provenance: Dict[str, Any]) -> Optional[str]:
         """Persist the threshold audit record beside the staged output. Best
@@ -11632,18 +11840,48 @@ class RangeMinerCoordinator:
         asserts by AST that `_serve_register` has exactly ONE caller in the
         module, which is this method.
 
-        `_serve_register` itself is BYTE-UNCHANGED: only its call site moved."""
+        `_serve_register` itself is BYTE-UNCHANGED: only its call site moved.
+
+        [U-34 (b), design v6 3.3, 3.5] ALLOCATION MODE ONLY (`self._alloc_gate` is
+        None on every existing route): (1) BEFORE any bind, the pair check, and
+        [s352a N1] a refusal while the allocation is CLOSING; a refusal drops the
+        socket the way the duplicate path does and its reader handle goes to the
+        allocation's evicted list (the fourth eviction site, v6 [v5 G5]);
+        (2) after a NEW binding that is not quarantined, `trial_boundary` is sent on
+        this connection and the send recorded. A REFUSAL is an UNBOUND socket and
+        takes the duplicate path's own `_drop_conn` call (one site, the intent
+        named); a FAILED SEND is a transport loss on a BOUND socket, so the
+        coordinator only shuts the socket down and the existing reader-EOF path
+        drops it (no new coordinator-side drop of a bound socket; attempt-6 RXP-1/8)."""
+        _gate = getattr(self, "_alloc_gate", None)
+        _refusal = None
+        if _gate is not None:
+            _was_bound = worker_by_sock.get(rawsock) is not None
+            if not _was_bound:
+                _refusal = _gate.register_refusal(msg)
+        elif (getattr(msg, "allocation_id", "")
+              and worker_by_sock.get(rawsock) is None):
+            # [U-34 (b), v6 Q3 matrix, A9c] a worker WITH a token at a coordinator
+            # with NO allocation is refused before any bind. No existing worker
+            # sends the key (PROTO drops it when empty), so today's peers never
+            # reach this branch.
+            _refusal = (f"worker {msg.worker_id!r} carries allocation "
+                        f"{msg.allocation_id!r}; this coordinator has no allocation")
         _tm = None if (timing is None or segment is None) else timing.start()
-        status = self._serve_register(
-            msg, rawsock, node_allowlist, fs_by_sock, worker_by_sock,
-            wconn_by_worker, fs_by_worker, registered, eligible_fn=eligible_fn)
+        if _refusal is not None:
+            logger.warning("[ALLOC] REGISTER refused before bind: %s", _refusal)
+            status = "reject_allocation"
+        else:
+            status = self._serve_register(
+                msg, rawsock, node_allowlist, fs_by_sock, worker_by_sock,
+                wconn_by_worker, fs_by_worker, registered, eligible_fn=eligible_fn)
         if _tm is not None:
             timing.stop(segment, _tm)
         meta = conn_meta.get(rawsock)
         if status == "ok":
             if meta is not None:
                 meta["registered"] = True
-        elif status == "reject_dup_worker":
+        elif status in ("reject_dup_worker", "reject_allocation"):
             # a second socket for an already-live worker_id — drop it.
             # It was never bound, so the guard leaves the ORIGINAL
             # worker's identity intact (Defect 3 C4/C5).
@@ -11653,6 +11891,8 @@ class RangeMinerCoordinator:
             # status before the binding), so no `WORKER_DISCONNECTED` can be
             # emitted for it — which is precisely why `CONNECTION_CLOSE_INTENT`
             # has to be a record of its own rather than a field on that one.
+            # [U-34 (b)] "reject_allocation" (v6 3.3): refused BEFORE any bind,
+            # so it is unbound by construction too; the fourth eviction site.
             _cs = (None if conn_state_by_sock is None
                    else conn_state_by_sock.get(rawsock))
             self._drop_conn(rawsock, fs_by_sock, worker_by_sock,
@@ -11661,13 +11901,39 @@ class RangeMinerCoordinator:
                             stage_assigned=stage_assigned,
                             eligible_fn=eligible_fn,
                             conn_state=_cs,
-                            close_intent=CLOSE_INTENT_DUP_REJECT)
+                            close_intent=(CLOSE_INTENT_DUP_REJECT
+                                          if status == "reject_dup_worker"
+                                          else "allocation_refused"))
             conn_meta.pop(rawsock, None)
-            reader_threads.pop(rawsock, None)
+            _ev_th = reader_threads.pop(rawsock, None)
             if conn_state_by_sock is not None:
                 conn_state_by_sock.pop(rawsock, None)
+            if _gate is not None:
+                _gate.alloc.discard_socket(rawsock)
+                _gate.alloc.note_evicted_reader(
+                    getattr(_cs, "connection_id", None), _ev_th, status)
         # reject_rebind: leave the socket bound to its ORIGINAL id
         # (already registered); ignore the stray REGISTER frame.
+        if (_gate is not None and status == "ok" and not _was_bound
+                and rawsock not in _gate.conns):
+            _wc = wconn_by_worker.get(msg.worker_id)
+            if _wc is not None and not _wc.quarantined:
+                _ok, _err = True, None
+                try:
+                    fs_by_sock[rawsock].send_msg(_gate.boundary_message(msg.worker_id))
+                except Exception as exc:              # noqa: BLE001
+                    _ok, _err = False, f"{type(exc).__name__}: {exc}"
+                _gate.note_boundary_sent(rawsock, msg, _ok, _err)
+                if not _ok:
+                    # v6 3.5 row 3: a transport loss; never retried on this
+                    # connection. The reader wakes, exits, and its EOF drops it.
+                    try:
+                        rawsock.shutdown(socket.SHUT_RDWR)
+                    except OSError:
+                        pass
+                    return "boundary_send_failed"
+            elif _wc is not None and _wc.quarantined:
+                _gate.alloc.note_quarantine(msg.worker_id, _wc.quarantine_reason)
         return status
 
     def _serve_register(self, msg, rawsock, node_allowlist, fs_by_sock,
@@ -12068,6 +12334,13 @@ class RangeMinerCoordinator:
                 continue
             fs = fs_by_worker.get(wid)
             if fs is None:
+                continue
+            # [U-34 (b), v6 3.5 [v4 Q1b]] THE SEND GATE, allocation mode only: the
+            # connection about to be used must be boundary-confirmed; [s352a N1]
+            # and nothing is sent once the allocation is CLOSING. A skipped stripe
+            # stays CLAIMED, out of `dispatched`, with no threshold record.
+            _gate = getattr(self, "_alloc_gate", None)
+            if _gate is not None and not _gate.dispatch_allowed(fs.sock):
                 continue
             payload = self.build_stripe_assign_payload(
                 dataset_path, window_size, sessions, window_anchor, residues,
@@ -12518,6 +12791,10 @@ def run_trial_miner(
     # positional slot moves (Beta X-MINER-SKIP-SWITCH R1 finding 4).
     *,
     deliver_skip_range: bool = False,
+    # [U-34 (b), design v6 2.1] The allocation Step 1 opened for the study. OFF BY
+    # DEFAULT: None puts nothing on the context, so every route is today's.
+    # Keyword-only and explicit because of the **kwargs tail.
+    allocation=None,
     **kwargs,
 ) -> Dict[str, Any]:
     """
@@ -12699,6 +12976,8 @@ def run_trial_miner(
     for _attr_key in ("msg_slow_threshold", "k_slow_threshold"):
         if _attr_key in kwargs:
             context[_attr_key] = kwargs[_attr_key]
+    if allocation is not None:
+        context["allocation"] = allocation
     # Default: the REAL serve loop (bound method, takes context). Injected test
     # serve keeps the (coordinator, context) shape.
     if _serve is None:

@@ -507,11 +507,19 @@ DECLARED_CHANGED_VS_BASE = {
     "RangeMinerCoordinator._dispatch_pending",
     "RangeMinerCoordinator.build_stripe_assign_payload",
     "run_trial_miner",
+    # SR-1 provenance: U-34 option (b) allocation mode (persistent workers, off by
+    # default; switch `u34_allocation`), 2026-12. U-34 ALSO changes two names already
+    # declared above for 00e2ee7: `_dispatch_pending` (the send gate) and
+    # `run_trial_miner` (the `allocation` keyword). Its own two names:
+    "RangeMinerCoordinator._serve_register_frame",
+    "RangeMinerCoordinator.serve_trial",
 }
 # Definitions added since the base, declared exactly, each with provenance (SR-1).
 DECLARED_ADDED_VS_BASE = {
     # SR-1 provenance: 00e2ee7, 2026-11-22, the constant-skip delivery switch.
     "validate_skip_delivery",
+    # SR-1 provenance: U-34 option (b) allocation mode, 2026-12.
+    "RangeMinerCoordinator._allocation_reserve_after_commit",
 }
 
 

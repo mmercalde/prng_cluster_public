@@ -1,0 +1,48 @@
+######## stallB (base 7f92422, clone base1)
+command: cd <clone> && CUDA_VISIBLE_DEVICES= timeout 3500 python tests/test_s172_admission_stall.py
+test_s172_admission_stall rc=1 wall=2873.736171154
+  [PASS] G-UNIT (0s): s0 done, admission released, s1 staged; pumps after SC: 3 on ['miner-staging']; 0 called from _serve_dispatch
+  [PASS] G-OFFTHREAD (0s): StripeComplete branch: finalize, then ONE hand-off `self._staging_exec().submit(self._pump_deferred)`; no direct pump call; no admission surface or state named
+  [FAIL] G-SCOPE (0s): Fail: added ['validate_skip_delivery'] removed []
+  [PASS] G-ONE (5s): 16 stripes, 16 assigns, 7 tables / 84 rows byte-equal to 7b9184a (49ac9f233215)
+  [PASS] G-SF-2 (50s): 20/20 committed, 8 stripes each, ordering forced on every stripe; max 3.1s
+  [PASS] G-SF-4 (107s): 20/20 committed, 16 stripes each, ordering forced on every stripe; max 5.7s
+  [PASS] G-SF-25 (1056s): 20/20 committed, 100 stripes each, ordering forced on every stripe; max 60.2s
+  [PASS] G-CF-2 (52s): 20/20 committed, 8 stripes each, ordering forced on every stripe; max 2.8s
+  [PASS] G-CF-4 (84s): 20/20 committed, 16 stripes each, ordering forced on every stripe; max 4.9s
+  [PASS] G-CF-25 (465s): 20/20 committed, 100 stripes each, ordering forced on every stripe; max 27.5s
+  [FAIL] G-RUN4 (872s): Fail: INCOMPLETE staging_first: forced 119/128 [('stall_t1_c9bcea47__st2_s7', 0, 'staging wait timed out'), ('stall_t1_c9bcea47__st2_s9', 0, 'staging wait timed out'), ('stall_t1_c9bcea47__st2_s5', 0, 'staging wait timed out')]
+  [RED (detected)] MU1 repair removed (base behaviour): unit: RED: Fail: STALL: done stripe s0 still holds admission [('run', 'run_s0', 0)]; deferred [('run_s1', 0)]
+  [RED (detected)] MU1 repair removed (base behaviour): staging_first x3, 2 workers: RED: Fail: 3/3 runs failed: [(0, ["not committed (aborted, {'done': 1, 'cancelled': 3})", "stripes {'done': 1, 'cancelled': 3}"]), (1, ["not committed (aborted, {'done': 1, 'cancelled': 3})", "stripes {'done': 1, 'cancelled': 3}"]), (2, ["not committed (aborted, {'done': 1, 'cancelled': 3})", "stripes {'done':
+  [RED (detected)] MU2 pump called on the dispatch thread: RED: Fail: _pump_deferred called directly from _serve_dispatch: [('_serve_dispatch', 'MainThread')]
+  [RED (detected)] MU3 hand-off condition inverted (pump only when NOT complete): RED: Fail: STALL: done stripe s0 still holds admission [('run', 'run_s0', 0)]; deferred [('run_s1', 0)]
+--- FAIL G-SCOPE
+Fail: added ['validate_skip_delivery'] removed []
+--- FAIL G-RUN4
+Fail: INCOMPLETE staging_first: forced 119/128 [('stall_t1_c9bcea47__st2_s7', 0, 'staging wait timed out'), ('stall_t1_c9bcea47__st2_s9', 0, 'staging wait timed out'), ('stall_t1_c9bcea47__st2_s5', 0, 'staging wait timed out')]
+COMPLETION SENTINEL: FAIL
+
+######## stallP (final package, clone pkgH)
+command: cd <clone> && CUDA_VISIBLE_DEVICES= timeout 3500 python tests/test_s172_admission_stall.py
+test_s172_admission_stall rc=1 wall=2864.894133469
+  [PASS] G-UNIT (0s): s0 done, admission released, s1 staged; pumps after SC: 3 on ['miner-staging']; 0 called from _serve_dispatch
+  [PASS] G-OFFTHREAD (0s): StripeComplete branch: finalize, then ONE hand-off `self._staging_exec().submit(self._pump_deferred)`; no direct pump call; no admission surface or state named
+  [FAIL] G-SCOPE (0s): Fail: added ['RangeMinerCoordinator._allocation_reserve_after_commit', 'validate_skip_delivery'] removed []
+  [PASS] G-ONE (5s): 16 stripes, 16 assigns, 7 tables / 84 rows byte-equal to 7b9184a (49ac9f233215)
+  [PASS] G-SF-2 (51s): 20/20 committed, 8 stripes each, ordering forced on every stripe; max 2.8s
+  [PASS] G-SF-4 (107s): 20/20 committed, 16 stripes each, ordering forced on every stripe; max 5.7s
+  [PASS] G-SF-25 (1055s): 20/20 committed, 100 stripes each, ordering forced on every stripe; max 59.8s
+  [PASS] G-CF-2 (52s): 20/20 committed, 8 stripes each, ordering forced on every stripe; max 2.8s
+  [PASS] G-CF-4 (86s): 20/20 committed, 16 stripes each, ordering forced on every stripe; max 4.9s
+  [PASS] G-CF-25 (464s): 20/20 committed, 100 stripes each, ordering forced on every stripe; max 29.7s
+  [FAIL] G-RUN4 (863s): Fail: INCOMPLETE staging_first: forced 120/128 [('stall_t1_ad89f79d__st2_s8', 0, 'staging wait timed out'), ('stall_t1_ad89f79d__st2_s7', 0, 'staging wait timed out'), ('stall_t1_ad89f79d__st2_s9', 0, 'staging wait timed out')]
+  [RED (detected)] MU1 repair removed (base behaviour): unit: RED: Fail: STALL: done stripe s0 still holds admission [('run', 'run_s0', 0)]; deferred [('run_s1', 0)]
+  [RED (detected)] MU1 repair removed (base behaviour): staging_first x3, 2 workers: RED: Fail: 3/3 runs failed: [(0, ["not committed (aborted, {'cancelled': 3, 'done': 1})", "stripes {'cancelled': 3, 'done': 1}"]), (1, ["not committed (aborted, {'done': 1, 'cancelled': 3})", "stripes {'done': 1, 'cancelled': 3}"]), (2, ["not committed (aborted, {'cancelled': 3, 'done': 1})", "stripes {'cancel
+  [RED (detected)] MU2 pump called on the dispatch thread: RED: Fail: _pump_deferred called directly from _serve_dispatch: [('_serve_dispatch', 'MainThread')]
+  [RED (detected)] MU3 hand-off condition inverted (pump only when NOT complete): RED: Fail: STALL: done stripe s0 still holds admission [('run', 'run_s0', 0)]; deferred [('run_s1', 0)]
+--- FAIL G-SCOPE
+Fail: added ['RangeMinerCoordinator._allocation_reserve_after_commit', 'validate_skip_delivery'] removed []
+--- FAIL G-RUN4
+Fail: INCOMPLETE staging_first: forced 120/128 [('stall_t1_ad89f79d__st2_s8', 0, 'staging wait timed out'), ('stall_t1_ad89f79d__st2_s7', 0, 'staging wait timed out'), ('stall_t1_ad89f79d__st2_s9', 0, 'staging wait timed out')]
+COMPLETION SENTINEL: FAIL
+

@@ -1423,6 +1423,11 @@ DECLARED_CHANGED = {
     # provenance only.
     "RangeMinerCoordinator._serve_dispatch",
     "RangeMinerCoordinator._pump_deferred",
+    # [U-34 (b) FIX ROUND 1, s398a, owner 2026-12-16 10:01; attack s385a X1] NOT
+    # this file's change. SR-1: serve_trial changes again (the G1 expiry evidence
+    # becomes a per-connection latest stamp, `_pass_max_arr` keyed by connection).
+    # Already declared, so the exact set is unchanged; provenance only. The anchor
+    # does NOT move.
     "RangeMinerCoordinator.serve_trial",
     # [WINDOW-ANCHOR BRIEF I] NOT MP-1's change. SR-1: the proof compares LIVE
     # source against the pinned anchor, so every later authorized commit that
@@ -1439,6 +1444,13 @@ DECLARED_CHANGED = {
     "RangeMinerCoordinator.build_stripe_assign_payload",
     "RangeMinerCoordinator._dispatch_pending",
     "run_trial_miner",
+    # [U-34 (b) CPU BUILD, s356a, owner go 2026-12-13 19:21] NOT this file's change.
+    # SR-1: the proof compares LIVE source against the pinned anchor, so every later
+    # authorized commit that touches this module must be declared here. The
+    # allocation-mode pair check, CLOSING refusal and trial_boundary send sit at the
+    # top and tail of the one REGISTER path (design v6 3.3, 3.5; attack s352a N1);
+    # `_serve_register` itself stays byte-unchanged. The anchor does NOT move.
+    "RangeMinerCoordinator._serve_register_frame",
 }
 DECLARED_ADDED = {
     "ServeLoopTiming._reset_window",
@@ -1467,6 +1479,10 @@ DECLARED_ADDED = {
     # [SKIP-DELIVERY SWITCH] NOT MP-1's change. SR-1: the switch's one validator
     # (Beta X-MINER-SKIP-SWITCH R1 Q4), declared here and in R-1's DECLARED_ADDED.
     "validate_skip_delivery",
+    # [U-34 (b) CPU BUILD, s356a] NOT this file's change. SR-1: the allocation-mode
+    # commit read-back, per-run provenance write and boundary reserve (design v6 3.6
+    # steps 2-4), reached only with an allocation. The anchor does NOT move.
+    "RangeMinerCoordinator._allocation_reserve_after_commit",
 }
 
 

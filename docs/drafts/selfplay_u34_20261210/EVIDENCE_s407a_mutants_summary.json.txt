@@ -1,0 +1,154 @@
+{
+ "BASELINE": {
+  "failed": [],
+  "log_sha256": "37839855ce392cbe5f2789561e0f3b0a414de12ab8f06c07bda413c19c2dd362",
+  "new_failures": [],
+  "rc": 0,
+  "tail": "113 passed, 9 xfailed in 34.29s",
+  "verdict": "BASELINE"
+ },
+ "M7_F2a_old_partial_unwind": {
+  "failed": [
+   "tests/test_u34b_fix3_s407a.py::test_f2a_held_reservations_unwinds_fully",
+   "tests/test_u34b_fix3_s407a.py::test_f2a_listener_bind_failure_unwinds_fully",
+   "tests/test_u34b_fix3_s407a.py::test_f2a_no_staging_dir_unwinds_fully",
+   "tests/test_u34b_fix3_s407a.py::test_q3b_cancel_via_sigterm_route_during_open_port_refuses",
+   "tests/verify_s406a/test_verify_s406a.py::test_q9_2a_refused_open_unwinds_fully"
+  ],
+  "log_sha256": "f10985ade93ef7f53cfdce632dca1eaae77789dba80605e1661d0a1224a78141",
+  "new_failures": [
+   "tests/test_u34b_fix3_s407a.py::test_f2a_held_reservations_unwinds_fully",
+   "tests/test_u34b_fix3_s407a.py::test_f2a_listener_bind_failure_unwinds_fully",
+   "tests/test_u34b_fix3_s407a.py::test_f2a_no_staging_dir_unwinds_fully",
+   "tests/test_u34b_fix3_s407a.py::test_q3b_cancel_via_sigterm_route_during_open_port_refuses",
+   "tests/verify_s406a/test_verify_s406a.py::test_q9_2a_refused_open_unwinds_fully"
+  ],
+  "rc": 1,
+  "tail": "5 failed, 108 passed, 9 xfailed in 34.19s",
+  "verdict": "KILLED"
+ },
+ "M7_F2b_start_failed_ignored": {
+  "failed": [
+   "tests/test_u34b_fix3_s407a.py::test_f2b_failure_after_an_earlier_start_reaps_it",
+   "tests/verify_s406a/test_verify_s406a.py::test_q9_2b_spawn_oserror_fails_the_open"
+  ],
+  "log_sha256": "2cc7cf0b672a558b2218450156ff9ed6ba1013017193ae7c8a50b24d9d0f1e12",
+  "new_failures": [
+   "tests/test_u34b_fix3_s407a.py::test_f2b_failure_after_an_earlier_start_reaps_it",
+   "tests/verify_s406a/test_verify_s406a.py::test_q9_2b_spawn_oserror_fails_the_open"
+  ],
+  "rc": 1,
+  "tail": "2 failed, 111 passed, 9 xfailed in 34.24s",
+  "verdict": "KILLED"
+ },
+ "M7_F4_no_final_record": {
+  "failed": [
+   "tests/test_u34b_fix3_s407a.py::test_f2a_held_reservations_unwinds_fully",
+   "tests/test_u34b_fix3_s407a.py::test_f2a_listener_bind_failure_unwinds_fully",
+   "tests/test_u34b_fix3_s407a.py::test_f2a_no_staging_dir_unwinds_fully",
+   "tests/test_u34b_fix3_s407a.py::test_f2b_failure_after_an_earlier_start_reaps_it",
+   "tests/test_u34b_fix3_s407a.py::test_f4_cancel_seen_after_final_does_not_replace_it",
+   "tests/test_u34b_fix3_s407a.py::test_f4_final_record_agrees_with_report_no_hook",
+   "tests/test_u34b_fix3_s407a.py::test_f4_final_record_failure_is_in_the_close_report",
+   "tests/test_u34b_fix3_s407a.py::test_f4_final_record_stalled_reaper_keeps_its_deadline",
+   "tests/test_u34b_fix3_s407a.py::test_q3b_cancel_via_sigterm_route_during_open_port_refuses",
+   "tests/test_u34b_fix3_s407a.py::test_q6a_two_failures_two_trials_and_close_one_entry_each",
+   "tests/verify_s406a/test_verify_s406a.py::test_q9_4_record_agrees_with_close_report"
+  ],
+  "log_sha256": "f2c98ac782be3b3bb1dbaa05204a04ff436e994f25cea5f93e42d57d841268d5",
+  "new_failures": [
+   "tests/test_u34b_fix3_s407a.py::test_f2a_held_reservations_unwinds_fully",
+   "tests/test_u34b_fix3_s407a.py::test_f2a_listener_bind_failure_unwinds_fully",
+   "tests/test_u34b_fix3_s407a.py::test_f2a_no_staging_dir_unwinds_fully",
+   "tests/test_u34b_fix3_s407a.py::test_f2b_failure_after_an_earlier_start_reaps_it",
+   "tests/test_u34b_fix3_s407a.py::test_f4_cancel_seen_after_final_does_not_replace_it",
+   "tests/test_u34b_fix3_s407a.py::test_f4_final_record_agrees_with_report_no_hook",
+   "tests/test_u34b_fix3_s407a.py::test_f4_final_record_failure_is_in_the_close_report",
+   "tests/test_u34b_fix3_s407a.py::test_f4_final_record_stalled_reaper_keeps_its_deadline",
+   "tests/test_u34b_fix3_s407a.py::test_q3b_cancel_via_sigterm_route_during_open_port_refuses",
+   "tests/test_u34b_fix3_s407a.py::test_q6a_two_failures_two_trials_and_close_one_entry_each",
+   "tests/verify_s406a/test_verify_s406a.py::test_q9_4_record_agrees_with_close_report"
+  ],
+  "rc": 1,
+  "tail": "11 failed, 102 passed, 9 xfailed in 32.52s",
+  "verdict": "KILLED"
+ },
+ "M7_Q2b_name_claims_bound_again": {
+  "failed": [
+   "tests/test_u34b_allocation.py::test_n4_bound_per_card_ack_timeout",
+   "tests/verify_s405a/test_verify_s405a.py::test_q2b_admission_phase_ends_by_stated_bound"
+  ],
+  "log_sha256": "6574691f3c137265ecc7548705311d50061a01ba3179dca8823b7f23c42b35ee",
+  "new_failures": [
+   "tests/test_u34b_allocation.py::test_n4_bound_per_card_ack_timeout",
+   "tests/verify_s405a/test_verify_s405a.py::test_q2b_admission_phase_ends_by_stated_bound"
+  ],
+  "rc": 1,
+  "tail": "2 failed, 111 passed, 9 xfailed in 29.56s",
+  "verdict": "KILLED"
+ },
+ "M7_Q2c_count_at_cutoff_ignored": {
+  "failed": [
+   "tests/test_u34b_allocation.py::test_s398a_x2_distinct_workers_proceed_and_reason",
+   "tests/test_u34b_fix3_s407a.py::test_q2c_losses_after_cutoff_applied_in_order",
+   "tests/test_u34b_fix3_s407a.py::test_q2c_shortage_at_cutoff_reports_count_at_cutoff",
+   "tests/verify_s405a/test_verify_s405a.py::test_q2c_shortage_at_cutoff_wins_over_later_refusal",
+   "tests/verify_s405a/test_verify_s405a.py::test_q2c_shortage_time_is_cutoff_not_later_drop"
+  ],
+  "log_sha256": "554f29f4c745f2021f6b4ae416be7df0f304775a28d3e3655463e9f69c233efa",
+  "new_failures": [
+   "tests/test_u34b_allocation.py::test_s398a_x2_distinct_workers_proceed_and_reason",
+   "tests/test_u34b_fix3_s407a.py::test_q2c_losses_after_cutoff_applied_in_order",
+   "tests/test_u34b_fix3_s407a.py::test_q2c_shortage_at_cutoff_reports_count_at_cutoff",
+   "tests/verify_s405a/test_verify_s405a.py::test_q2c_shortage_at_cutoff_wins_over_later_refusal",
+   "tests/verify_s405a/test_verify_s405a.py::test_q2c_shortage_time_is_cutoff_not_later_drop"
+  ],
+  "rc": 1,
+  "tail": "5 failed, 108 passed, 9 xfailed in 34.06s",
+  "verdict": "KILLED"
+ },
+ "M7_Q3b_publish_whatever_the_state": {
+  "failed": [
+   "tests/test_u34b_fix3_s407a.py::test_q3b_cancel_via_sigterm_route_during_open_port_refuses",
+   "tests/verify_s405a/test_verify_s405a.py::test_q3b_cancel_during_startup_sweep_listener_closed_after_close"
+  ],
+  "log_sha256": "f86ab3c0ffbc2302d80fae419f956d0928cc9a5d76c9806e9f6466ec84a7aa96",
+  "new_failures": [
+   "tests/test_u34b_fix3_s407a.py::test_q3b_cancel_via_sigterm_route_during_open_port_refuses",
+   "tests/verify_s405a/test_verify_s405a.py::test_q3b_cancel_during_startup_sweep_listener_closed_after_close"
+  ],
+  "rc": 1,
+  "tail": "2 failed, 111 passed, 9 xfailed in 33.79s",
+  "verdict": "KILLED"
+ },
+ "M7_Q6a_snapshot_drops_failures": {
+  "failed": [
+   "tests/test_u34b_fix3_s407a.py::test_q6a_two_failures_two_trials_and_close_one_entry_each",
+   "tests/test_u34b_fix3_s407a.py::test_q6b_gate_hands_failure_to_allocation_without_a_result",
+   "tests/verify_s406a/test_verify_s406a.py::test_q6a_retried_failure_kept_on_disk_after_ingest_trial_and_close"
+  ],
+  "log_sha256": "c106b502c314c3845cc1f19c3f96fddad67aff3dae25fdeaee22fa5f14ecafb9",
+  "new_failures": [
+   "tests/test_u34b_fix3_s407a.py::test_q6a_two_failures_two_trials_and_close_one_entry_each",
+   "tests/test_u34b_fix3_s407a.py::test_q6b_gate_hands_failure_to_allocation_without_a_result",
+   "tests/verify_s406a/test_verify_s406a.py::test_q6a_retried_failure_kept_on_disk_after_ingest_trial_and_close"
+  ],
+  "rc": 1,
+  "tail": "3 failed, 110 passed, 9 xfailed in 34.02s",
+  "verdict": "KILLED"
+ },
+ "M7_Q6b_gate_does_not_hand_over": {
+  "failed": [
+   "tests/test_u34b_fix3_s407a.py::test_q6b_gate_hands_failure_to_allocation_without_a_result",
+   "tests/verify_s406a/test_verify_s406a.py::test_q6b_raised_trial_keeps_retried_failure"
+  ],
+  "log_sha256": "5864bb7012a684c6e88ac7b8baacf1b7342f2b474a7f8cb5c3f41626e729b75b",
+  "new_failures": [
+   "tests/test_u34b_fix3_s407a.py::test_q6b_gate_hands_failure_to_allocation_without_a_result",
+   "tests/verify_s406a/test_verify_s406a.py::test_q6b_raised_trial_keeps_retried_failure"
+  ],
+  "rc": 1,
+  "tail": "2 failed, 111 passed, 9 xfailed in 33.88s",
+  "verdict": "KILLED"
+ }
+}

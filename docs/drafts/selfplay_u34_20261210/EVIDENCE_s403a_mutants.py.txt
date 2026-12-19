@@ -1,0 +1,81 @@
+"""s403a: s401a's 12 mutants (unchanged text) plus s403a's own (F1, F2, L3, N1).
+Derived from EVIDENCE_s401a_mutants.py.txt (sha256 9944a621...).
+s401a: own mutants for X1 and X4. Each is an exact-text replacement that must
+match once, applied in its own copy of the package tree. Kill set: every test in
+tests/attack_s385a, tests/attack_s401a, tests/test_u34b_allocation.py,
+tests/test_u34b_worker.py. A mutant is KILLED if any test fails that passes
+unmutated (the baseline's own failures are subtracted).
+usage: python mutants_s401a.py <package tree> <out dir> [name ...]"""
+import json, os, re, shutil, subprocess, sys, hashlib
+from concurrent.futures import ThreadPoolExecutor
+SRC, OUT = sys.argv[1], sys.argv[2]
+CO = "miner/range_miner_coordinator.py"; AL = "miner/allocation.py"; WK = "miner/range_miner_worker.py"
+CALL = "                    _gate.note_drain_pass(_drain_stop, _pass_max_arr)   # [s352a G1, s398a X1]"
+M = {
+ "MX1a_coord_feeds_no_per_conn_stamps": [(CO, CALL, CALL.replace("_pass_max_arr)", "{})"))],
+ "MX1b_coord_feeds_global_max_to_every_conn": [(CO, CALL, CALL.replace(
+     "_pass_max_arr)", "({_k: max(_pass_max_arr.values()) for _k in _gate.conns} if _pass_max_arr else {}))"))],
+ "MX1c_note_frame_last_not_max": [(AL, "        if cb.last_frame_mono is None or arrival > cb.last_frame_mono:\n            cb.last_frame_mono = arrival",
+                                   "        if True:\n            cb.last_frame_mono = arrival")],
+ "MX1d_deferred_pass_never_counted": [(AL, "            else:\n                cb.deferred_passes += 1", "            else:\n                pass")],
+ "MX1e_empty_rule_removed": [(AL, "            if drain_stop == \"empty\" or later or \\", "            if later or \\")],
+ "MX4a_run_ignores_prepared_folder": [(WK, "            folder = (prepared[1] if prepared is not None and prepared[0] == seq\n                      else self._kernel_action_prepare(seq))",
+                                       "            folder = self._kernel_action_prepare(seq)")],
+ "MX4b_trial_complete_failure_stops": [(WK, "                # Never a transport loss.\n                _tc_ok = True", "                # Never a transport loss.\n                _tc_ok = False")],
+ "MX4c_boundary_failure_no_stop": [(WK, "                self._set_stop_cause(STOP_CAUSE_KERNEL_ACTION_FAILED)\n                self._stop.set()", "                self._set_stop_cause(STOP_CAUSE_KERNEL_ACTION_FAILED)")],
+ "MX4d_boundary_failure_acks_refused": [(WK, "                outcome = STOP_CAUSE_KERNEL_ACTION_FAILED\n", "                outcome = \"refused\"\n")],
+ "MX4e_trial_complete_failure_resets_budget": [(WK, "                # Never a transport loss.\n                _tc_ok = True", "                # Never a transport loss.\n                self._recovery_spent_s = 0.0\n                _tc_ok = True")],
+ "MX4f_retry_does_not_clear_kernel_table": [(WK, "                sgw._kernel_cache.clear()\n            os.environ[\"CUPY_CACHE_DIR\"] = folder",
+                                             "                pass\n            os.environ[\"CUPY_CACHE_DIR\"] = folder")],
+ "MX4g_failure_not_logged_to_boundary_log": [(WK, "                self._emit_session_event(\n                    \"KERNEL_ACTION_FAILED\"", "                if False: self._emit_session_event(\n                    \"KERNEL_ACTION_FAILED\"")],
+}
+
+AL_RD = "        if late is not None:\n            del body[\"landed_by_deadline\"]"
+M.update({
+ "MF1_no_reread_after_second_landing": [(AL, AL_RD, AL_RD.replace("if late is not None:", "if False:"))],
+ "MF2a_drop_ignores_accepted": [(AL, '        if cb is None or cb.outcome not in ("awaiting", "accepted"):',
+                                 '        if cb is None or cb.outcome != "awaiting":')],
+ "MF2b_qualified_keeps_dropped_after_accept": [(AL, 'if cb.outcome not in ("dropped", "dropped_after_accept",   # [s403a F2]',
+                                               'if cb.outcome not in ("dropped", "dropped_after_accept_X",   # [s403a F2]')],
+ "ML3a_worker_does_not_carry": [(WK, 'getattr(self, "_pending_kernel_failure", None) or {})))', 'None or {})))')],
+ "ML3b_gate_drops_prior": [(AL, "        if not isinstance(prior, dict) or not prior:\n            return",
+                            "        if True:\n            return")],
+ "ML3c_record_drops_list": [(AL, '"kernel_action_failures": _kernel_failures_from_m7(\n                                 alloc_part.get("m7"))',
+                             '"kernel_action_failures": []')],
+ "ML3d_m7_row_drops_prior": [(AL, '            "prior_kernel_action_failure": dict(cb.prior_kernel_failure),   # [s403a L3]',
+                              '            "prior_kernel_action_failure": {},')],
+ "ML3e_worker_never_clears": [(WK, '            self._pending_kernel_failure = None\n            if outcome == "refused":',
+                               '            if outcome == "refused":')],
+ "MN1_x1_any_connection_stamp_expires": [(AL, "            later = (cb.last_frame_mono is not None\n                     and cb.last_frame_mono > cb.deadline_mono)",
+                                          "            later = any(c.last_frame_mono is not None and c.last_frame_mono > cb.deadline_mono\n                        for c in self.conns.values())")],
+})
+TESTS = ["tests/attack_s385a", "tests/attack_s401a", "tests/test_u34b_allocation.py", "tests/test_u34b_worker.py", "tests/test_u34b_step1.py"]
+os.makedirs(OUT, exist_ok=True)
+def run(name, muts):
+    d = os.path.join(OUT, name); shutil.rmtree(d, ignore_errors=True)
+    shutil.copytree(SRC, d, symlinks=True, ignore=shutil.ignore_patterns("__pycache__"))
+    for path, old, new in muts:
+        p = os.path.join(d, path); s = open(p).read()
+        assert s.count(old) == 1, (name, old[:60], s.count(old))
+        open(p, "w").write(s.replace(old, new))
+    env = dict(os.environ, CUDA_VISIBLE_DEVICES="", PYTHONDONTWRITEBYTECODE="1", TMPDIR=os.path.join(OUT, "tmp"))
+    os.makedirs(env["TMPDIR"], exist_ok=True)
+    log = os.path.join(OUT, name + ".log")
+    with open(log, "w") as fh:
+        rc = subprocess.call([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-rfE", *TESTS,
+                              f"--basetemp={OUT}/bt_{name}"], cwd=d, env=env, stdout=fh, stderr=subprocess.STDOUT, timeout=1200)
+    txt = open(log).read()
+    failed = sorted(set(re.findall(r"^(?:FAILED|ERROR) (\S+)", txt, re.M)))
+    shutil.rmtree(d, ignore_errors=True)
+    return name, {"rc": rc, "failed": failed, "tail": txt.strip().splitlines()[-1],
+                  "log_sha256": hashlib.sha256(txt.encode()).hexdigest()}
+only = sys.argv[3:]
+jobs = {"BASELINE": []} | {k: v for k, v in M.items() if not only or k in only}
+with ThreadPoolExecutor(max_workers=8) as ex:
+    res = dict(ex.map(lambda kv: run(*kv), jobs.items()))
+base = set(res["BASELINE"]["failed"])
+for k, v in res.items():
+    v["new_failures"] = sorted(set(v["failed"]) - base)
+    v["verdict"] = "BASELINE" if k == "BASELINE" else ("KILLED" if v["new_failures"] else "SURVIVED")
+    print(f"{k:45s} {v['verdict']:9s} {v['tail']}  new={[f.split('::')[-1] for f in v['new_failures']]}", flush=True)
+json.dump(res, open(os.path.join(OUT, "summary.json"), "w"), indent=1, sort_keys=True)

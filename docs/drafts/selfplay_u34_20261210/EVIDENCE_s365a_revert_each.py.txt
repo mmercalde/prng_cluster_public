@@ -1,0 +1,151 @@
+"""s365a: revert ONE item at a time in a scratch clone and run that item's test(s).
+Each mutation is an exact-text replacement that must match exactly once. The
+clone is restored to the package bytes before the with-fix run.
+usage: python revert_each_s365a.py <clone dir> <out dir>"""
+import hashlib, json, os, subprocess, sys, time
+D = sys.argv[1]; OUT = sys.argv[2]
+AL = "miner/allocation.py"
+CO = "miner/range_miner_coordinator.py"
+S1 = "window_optimizer_integration_final.py"
+T = "tests/test_u34b_step1.py::"
+VOID = T + "test_begin_trial_voids_and_closes_on_each_check[%s]"
+M = {
+ "n_parallel_refusal": ([(AL, """            if int(n_parallel) > 1:
+                raise AllocationError(""", """            if False:
+                raise AllocationError(""")], [T + "test_n_parallel_refused_at_open"]),
+ "open_failed_no_staging_dir": ([(AL, """                self.staging_dir_resolved = _resolve_staging_or_refuse(
+                    staging_dir, miner_output_dir)""", """                self.staging_dir_resolved = staging_dir or miner_output_dir""")],
+    [T + "test_open_failed_no_staging_dir_via_resolver"]),
+ "open_held_reservations": ([(AL, """                if held:
+                    raise AllocationError(""", """                if False:
+                    raise AllocationError(""")], [T + "test_open_refuses_held_reservations_by_run"]),
+ "begin_trial_promote": ([(AL, "            tup = self.promote_reserved()\n",
+                          "            tup = self.admissible_tuple()\n")],
+    [T + "test_begin_trial_promotes_after_seven_checks"]),
+ "begin_trial_check0_reserved": ([(AL, "        elif reserved is None:\n", "        elif False:\n")],
+    [VOID % "0_reserved_tuple"]),
+ "check1": ([(AL, "                    self._chk1_commit, self._chk2_ingest,",
+              "                    (lambda p: \"\"), self._chk2_ingest,")], [VOID % "1_commit_read_back"]),
+ "check2": ([(AL, "self._chk1_commit, self._chk2_ingest, self._chk3_held,",
+              "self._chk1_commit, (lambda p: \"\"), self._chk3_held,")], [VOID % "2_ingest_and_checkpoint"]),
+ "check3": ([(AL, "self._chk2_ingest, self._chk3_held,\n",
+              "self._chk2_ingest, (lambda p: \"\"),\n")], [VOID % "3_held_reservations_zero"]),
+ "check4": ([(AL, "                    self._chk4_stopped, self._chk5_listener,",
+              "                    (lambda p: \"\"), self._chk5_listener,")], [VOID % "4_old_coordinator_stopped"]),
+ "check5": ([(AL, "self._chk4_stopped, self._chk5_listener, self._chk6_alive,",
+              "self._chk4_stopped, (lambda p: \"\"), self._chk6_alive,")], [VOID % "5_listener_same_and_open"]),
+ "check6": ([(AL, "self._chk5_listener, self._chk6_alive,\n",
+              "self._chk5_listener, (lambda p: \"\"),\n")], [VOID % "6_workers_alive"]),
+ "check7": ([(AL, "                    self._chk7_provenance)):",
+              "                    (lambda p: \"\"))):")], [VOID % "7_per_run_provenance"]),
+ "A26_reobserve": ([(AL, """        alive = [k["connection_id"] for k in kept if k["thread"].is_alive()]""",
+                     """        alive = ["snapshot"] * int(td.get("readers_alive_at_teardown") or 0)""")],
+    [T + "test_a26_kept_reader_reobserved_at_begin_trial"]),
+ "A15_null_checkpoint_rules": ([(AL, """        if checkpoint_sequence is None:
+            if not checkpoint_note:""", """        if False:
+            if not checkpoint_note:""")], [T + "test_a15_record_ingest_ok_read_from_checkpoint_state"]),
+ "A17_local_liveness": ([(AL, """        if row is not None and row.popen is not None:
+            code = row.popen.poll()""", """        if False:
+            code = row.popen.poll()"""),
+                          (AL, """        ident = read_proc_identity(e.pid)
+        if ident is None or ident[1] != e.proc_start:
+            return False, "pid gone or reused\"""", """        ident = read_proc_identity(e.pid)
+        if False:
+            return False, "pid gone or reused\"""")],
+    [T + "test_a17_worker_killed_between_trials_named"]),
+ "quarantine_named": ([(AL, """                if e is not None and e.status == "quarantined":
+                    return f"worker_quarantined: {e.status_reason} ({wid})\"""",
+                        """                if False:
+                    return f"worker_quarantined: {e.status_reason} ({wid})\"""")],
+    [T + "test_quarantine_named_at_begin_trial_not_death"]),
+ "A16_cap": ([(AL, """        if len(self.record_versions) > self.max_record_versions:     # [s365a A16]""",
+               """        if False:""")], [T + "test_a16_hundred_trials_flat"]),
+ "A12_orphan_reap": ([(AL, "        if not owner_live and aid:\n", "        if False:\n")],
+    [T + "test_a12_sweep_reaps_orphan_by_token_and_spares_live_owner"]),
+ "A12_owner_by_pid_alone": ([(AL, """        owner_live = owner is not None and owner[1] == rec.get("owner_start")""",
+                              """        owner_live = owner is not None""")],
+    [T + "test_a12_sweep_reaps_orphan_by_token_and_spares_live_owner"]),
+ "A12_addendum_sha_in_record": ([(AL, """self.queue_record("OPEN", extra=({"sweep": sweep_rec} if sweep else None))""",
+                                  """self.queue_record("OPEN", extra=None)""")],
+    [T + "test_a12_sweep_reaps_orphan_by_token_and_spares_live_owner"]),
+ "A12_empty_sweep_not_resolved": ([(AL, """            if not found and s.get("slot"):""",
+                                    """            if False:""")],
+    [T + "test_a12_empty_sweep_does_not_resolve_and_slot_refused"]),
+ "A12_slot_refusal": ([(AL, """                    if hit:
+                        raise AllocationError(""", """                    if False:
+                        raise AllocationError(""")],
+    [T + "test_a12_empty_sweep_does_not_resolve_and_slot_refused"]),
+ "A12_late_start_targeted_reap": ([(AL, """        if late:                                     # [s365a] v6 [v6 Q2c] (ii)
+            self._late_start_returned(row)""", """        if False:
+            self._late_start_returned(row)""")], [T + "test_a12_late_start_return_targeted_reap"]),
+ "A9c_token_at_no_allocation": ([(CO, """        elif (getattr(msg, "allocation_id", "")
+              and worker_by_sock.get(rawsock) is None):""", """        elif False:""")],
+    [T + "test_a9c_token_against_no_token_both_ways"]),
+ "COORD_teardown_facts_keep_readers": ([(CO, """                _alloc.keep_readers(run_id, [""", """                (lambda *a: None)(run_id, ["""),
+                                        (CO, """                self._alloc_trial_result["teardown"] = {""",
+                                         """                self._alloc_trial_result["_no_teardown"] = {""")],
+    [T + "test_two_trials_through_coordinator_seam_with_begin_trial"]),
+ "COORD_written_before_end_frame": ([(CO, """                                    "provenance_written_before_end_frame"] = bool(""",
+                                      """                                    "_unused"] = bool(""")],
+    [T + "test_two_trials_through_coordinator_seam_with_begin_trial"]),
+ "STEP1_normalize_strict": ([(S1, """        normal = json.loads(json.dumps(miner_result.get("threshold_provenance"),
+                                       sort_keys=True, allow_nan=False))""",
+                              """        normal = json.loads(json.dumps(miner_result.get("threshold_provenance"),
+                                       sort_keys=True, default=str))""")],
+    [T + "test_step1_q13_decides_on_the_bytes_it_hashed"]),
+ "STEP1_compare_raw_int_keyed": ([(S1, """    if parsed != normal:""", """    if parsed != miner_result.get("threshold_provenance"):""")],
+    [T + "test_step1_q13_decides_on_the_bytes_it_hashed"]),
+ "STEP1_validated_is_True": ([(S1, """    if parsed.get("validated") is not True:""", """    if not parsed.get("validated"):""")],
+    [T + "test_step1_q13_decides_on_the_bytes_it_hashed"]),
+ "STEP1_causes_apart": ([(S1, """    if not miner_result.get("committed"):
+        raise U34AllocationRefused(""", """    if False:
+        raise U34AllocationRefused(""")], [T + "test_step1_a22_causes_kept_apart_at_ingress"]),
+ "STEP1_ok_from_checkpoint_state": ([(S1, """    ok = error is None and pending == 0 and not rose""", """    ok = error is None""")],
+    [T + "test_step1_record_ingest_ok_from_checkpoint_state"]),
+ "STEP1_settings_required": ([(S1, """    if missing:
+        raise U34AllocationRefused(""", """    if False:
+        raise U34AllocationRefused(""")], [T + "test_step1_switch_off_by_default"]),
+ "INTEG_worker_clears_leftover_stripe_id": ([("miner/range_miner_worker.py",
+     "        self.current_stripe_id = \"\"                   # idle, no assignment left\n", "")],
+    [T + "test_real_worker_two_trials_through_coordinator_seam"]),
+ "INTEG_worker_kernel_action_before_ack": ([("miner/range_miner_worker.py",
+     "        self._kernel_action_run(int(msg.boundary_seq))\n        self.applied_tuple",
+     "        self.applied_tuple")],
+    [T + "test_real_worker_two_trials_through_coordinator_seam"]),
+ "STEP1_begin_trial_call": ([(S1, """            _u34.begin_trial()     # v6 Q9: the seven checks; promote, or void + close""",
+                              """            pass""")], [T + "test_step1_hookup_order_and_off_route_unchanged"]),
+ "STEP1_allocation_kw_only_when_on": ([(S1, """            **({"allocation": _u34} if _u34 is not None else {}),""",
+                                        """            allocation=_u34,""")],
+    [T + "test_step1_hookup_order_and_off_route_unchanged"]),
+}
+os.makedirs(OUT, exist_ok=True)
+env = dict(os.environ, CUDA_VISIBLE_DEVICES="", PYTHONPATH=D, TMPDIR=os.path.join(OUT, "tmp"))
+os.makedirs(env["TMPDIR"], exist_ok=True)
+summary = {}
+only = set(sys.argv[3:])
+for item, (muts, tests) in M.items():
+    if only and item not in only:
+        continue
+    orig = {}
+    for path, old, new in muts:
+        p = os.path.join(D, path)
+        s = open(p).read()
+        orig.setdefault(p, s)
+        assert s.count(old) == 1, (item, old[:70], s.count(old))
+        open(p, "w").write(s.replace(old, new))
+    for phase in ("without_fix", "with_fix"):
+        if phase == "with_fix":
+            for p, s in orig.items():
+                open(p, "w").write(s)
+        log = os.path.join(OUT, f"{item}_{phase}.log")
+        t0 = time.time()
+        with open(log, "w") as fh:
+            rc = subprocess.call([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider",
+                                  *tests, f"--basetemp={env['TMPDIR']}/bt_{item}_{phase}"],
+                                 cwd=D, env=env, stdout=fh, stderr=subprocess.STDOUT, timeout=600)
+        tail = (open(log).read().strip().splitlines() or [""])[-1]
+        summary[f"{item}_{phase}"] = {"rc": rc, "wall_s": round(time.time() - t0, 2),
+                                      "sha256": hashlib.sha256(open(log, "rb").read()).hexdigest(),
+                                      "tests": tests, "tail": tail}
+        print(item, phase, rc, tail, flush=True)
+json.dump(summary, open(os.path.join(OUT, "summary.json"), "w"), indent=1, sort_keys=True)

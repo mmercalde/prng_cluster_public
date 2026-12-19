@@ -2413,6 +2413,32 @@ def gate22_coexistence():
         # execution-set, PWC or ZMQ path is touched (flagged for review).
         "tests/test_s172_f1_f2_active_lease.py",
         "tests/test_s172_staging_backpressure.py",
+        # ─────────────────────────────────────────────────────────────────────
+        # U-34 OPTION (b) CPU BUILD (s356a, owner go 2026-12-13 19:21; design note
+        # v6, docs/drafts/selfplay_u34_20261210/). Registered by the same standing
+        # rule and APPENDED. Allocation mode is OFF by default: no existing route
+        # passes an allocation, so PWC and ZMQ are untouched and coexistence holds.
+        #   * miner/allocation.py — NEW backend module (Step 1 imports it; the
+        #     coordinator never does, design v6 2.1);
+        #   * tests/test_u34b_allocation.py — NEW, the build's own gates;
+        #   * tests/test_s172_r1_drain_remedy.py, tests/test_s172_mp1_drain_attribution.py
+        #     — SR-1 scope declarations of the two coordinator definitions this
+        #     build changes or adds.
+        # miner/range_miner_protocol.py (allocation-only frames) and the coordinator
+        # are already allowed above.
+        "miner/allocation.py",
+        "tests/test_u34b_allocation.py",
+        "tests/test_s172_r1_drain_remedy.py",
+        "tests/test_s172_mp1_drain_attribution.py",
+        # U-34 (b) CPU build, continuation (s365a, same owner go): the worker side
+        # and the Step 1 side. Allocation mode stays OFF by default.
+        #   * tests/test_u34b_worker.py — NEW, the worker-side gates;
+        #   * tests/test_u34b_step1.py — NEW, begin_trial/record_ingest, the
+        #     next-open sweep, the open refusals and the Step 1 hookup.
+        # miner/range_miner_worker.py and window_optimizer_integration_final.py
+        # are already allowed above.
+        "tests/test_u34b_worker.py",
+        "tests/test_u34b_step1.py",
     }
     assert changed_py <= allowed, f"unexpected changed .py files: {changed_py - allowed}"
     # D3.25: PWC and ZMQ are deliberately no longer asserted unmodified — see the

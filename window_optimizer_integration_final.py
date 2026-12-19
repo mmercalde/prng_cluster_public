@@ -518,6 +518,7 @@ _flush_success_count = 0
 _flush_failure_count = 0
 _flush_last_error    = None
 _flush_sequence      = 0
+_flush_state_digest  = None   # [U-34 (b)] the installed checkpoint's digest
 
 # Stable run identity, fixed at import so every flush in one process agrees.
 _FLUSH_RUN_ID_DEFAULT = (f"{_socket_flush.gethostname()}-{_os_flush.getpid()}"
@@ -806,7 +807,7 @@ def _flush_npz_incremental(accumulator: dict, label: str = "",
         traceback, counted, and ALL candidates retained.
     """
     global _flush_last_count, _flush_success_count, _flush_failure_count
-    global _flush_last_error, _flush_sequence
+    global _flush_last_error, _flush_sequence, _flush_state_digest
 
     # [B107 2026-12-07] a FORCED flush (trial end) bypasses the cadence
     # threshold: each trial attempts to checkpoint its tail before COMPLETE.
@@ -881,6 +882,8 @@ def _flush_npz_incremental(accumulator: dict, label: str = "",
             fsync_dir=_flush_fsync_dir,
             tmp_name=_flush_tmp_name)
         _flush_sequence = _txn["checkpoint_sequence"]
+        # [U-34 (b), v6 Q9 item 2] kept beside the sequence for record_ingest
+        _flush_state_digest = _txn["canonical_state_digest"]
 
         # ── §8 step 8: ONLY NOW is the on-disk pair complete and verified ────
         _flush_last_count     = current_count
@@ -1395,6 +1398,202 @@ def _build_test_result_from_pw(pw_result: dict, accumulator, config,
         bidirectional_count= total_bidi,
         iteration          = trial_number,
     )
+
+
+# ============================================================================
+# [U-34 (b), design v6 2.1 STEP1 row, 3.6, Q9, Q13] ALLOCATION MODE, OFF BY
+# DEFAULT. Reached only when the Step 1 coordinator object carries
+# `u34_allocation = True` (no CLI route yet; the attribute is the switch). With
+# the attribute absent or False none of these functions runs and every call below
+# is byte-for-byte today's.
+# ============================================================================
+_U34_REQUIRED_SETTINGS = ("record_root", "reaper_deadline_s", "idle_limit_s", "workers")
+
+
+class U34AllocationRefused(RuntimeError):
+    """Allocation mode was asked for and cannot be honoured (a setting is
+    missing, or Step 1's decided-on provenance bytes fail Q13 (1)-(5))."""
+
+
+def _u34_open_allocation(coordinator, n_parallel: int):
+    """Open the study's allocation (v6 1 lines 1-2) and start its local workers.
+    Returns None when the switch is off. Every setting is REQUIRED (no hidden
+    default): the reaper deadline is M4's number and the idle limit M3's, neither
+    measured yet (v6 4.3); the worker set and the record root are the
+    operator's. `open()` itself refuses `n_parallel > 1` and a staging folder the
+    coordinator's resolver refuses (`OPEN_FAILED: no staging_dir`)."""
+    if not getattr(coordinator, 'u34_allocation', False):
+        return None
+    import socket as _socket_u34
+    import sys as _sys_u34
+    import time as _time_u34
+    from miner.allocation import Allocation, AllocationReaders
+    if not getattr(coordinator, 'use_range_miner', False):
+        raise U34AllocationRefused("allocation mode needs the RANGE-MINER backend "
+                                   "(use_range_miner)")
+    s = dict(getattr(coordinator, 'u34_allocation_settings', None) or {})
+    missing = [k for k in _U34_REQUIRED_SETTINGS if not s.get(k)]
+    if missing:
+        raise U34AllocationRefused(
+            f"allocation mode settings missing (no defaults): {missing}")
+    rec_dir = _os_flush.path.join(
+        s['record_root'], f"alloc_{_time_u34.strftime('%Y%m%dT%H%M%SZ', _time_u34.gmtime())}"
+                          f"_{_os_flush.getpid()}_{_uuid_flush.uuid4().hex[:6]}")
+    # [s398a X5, s352a G6] step 5's ledger read and the reader census, bound to
+    # the allocation once it exists (both run on the reaper's bounded helpers).
+    readers = AllocationReaders()
+    alloc = Allocation(
+        rec_dir, reaper_deadline_s=float(s['reaper_deadline_s']),
+        host=getattr(coordinator, 'miner_host', '0.0.0.0'),
+        port=int(getattr(coordinator, 'miner_port', 5700)),
+        staging_reader=readers.staging, reader_census=readers.census,
+        **{k: s[k] for k in ("boundary_ack_timeout_s", "boundary_ack_timeout_by_card",
+                             "grace_s", "start_resolution_deadline_s") if k in s})
+    readers.alloc = alloc
+    host = _socket_u34.gethostname()
+    specs = []
+    for w in s['workers']:
+        gid = int(w['gpu_id'])
+        specs.append({"worker_id": f"{host}:gpu{gid}", "incarnation": 1, "host": host,
+                      "card": w.get("card", ""), "slot": f"{host}:gpu{gid}",
+                      "kernel_action": w.get("kernel_action", "keep")})
+    alloc.open(workers=specs, n_parallel=n_parallel,
+               staging_dir=getattr(coordinator, 'staging_dir', None),
+               miner_output_dir=getattr(coordinator, 'miner_output_dir', None),
+               sweep=True)
+    try:
+        worker_py = _os_flush.path.join(_os_flush.path.dirname(
+            _os_flush.path.abspath(__file__)), "miner", "range_miner_worker.py")
+        connect = s.get('connect_host', '127.0.0.1')
+        for w, spec in zip(s['workers'], specs):
+            argv = [_sys_u34.executable, worker_py, "--host", connect,
+                    "--port", str(alloc.listener.getsockname()[1]),
+                    "--gpu-id", str(int(w['gpu_id'])),
+                    "--allocation-id", alloc.allocation_id, "--incarnation", "1",
+                    "--kernel-action", spec["kernel_action"],
+                    "--idle-limit", str(float(s['idle_limit_s']))] + list(w.get("extra_args", []))
+            env = dict(_os_flush.environ, **{str(k): str(v) for k, v in (w.get("env") or {}).items()})
+            row = alloc.start_local_worker(
+                spec["worker_id"], argv, slot=spec["slot"], env=env,
+                log_path=_os_flush.path.join(rec_dir, f"worker_gpu{int(w['gpu_id'])}.log"))
+            if getattr(row, "state", None) == "start_failed":
+                # [s407a F2b] v6 4.4: a worker whose start failed fails the open
+                # (OPEN_FAILED, the spawn error named); the workers started
+                # before it are reaped by the close below; no trial is admitted.
+                raise U34AllocationRefused(
+                    f"worker {spec['worker_id']} start failed (start "
+                    f"{row.start_id}, {row.resolution}): {row.error}")
+    except BaseException as exc:
+        # v6 4.4 row 4: the same close routine on what started, then re-raise.
+        alloc.begin_close(f"OPEN_FAILED: start: {type(exc).__name__}: {exc}")
+        alloc.close("open_failed")
+        raise
+    return alloc
+
+
+def _u34_close_allocation(alloc):
+    """STEP1's `finally` (v6 2.1). The close outcome is kept on the object."""
+    if alloc is None:
+        return None
+    return alloc.close("step1_close")
+
+
+def _u34_decide_provenance(miner_result: dict) -> Tuple[dict, str]:
+    """v6 Q13 [v4 Q5c, v5 B1, v6 Q1]: read the per-run provenance file ONCE and
+    decide only on those bytes: (1) sha256 equals the trial result's; (2) they
+    parse; (3) the record's run_id is the trial's; (4) the parsed record equals
+    the JSON-normal form of the in-memory dict, under the writer's strict encoding
+    (`sort_keys=True, allow_nan=False`); (5) is left to the existing wall, which
+    reads `validated` from the PARSED record. Every refusal names the file path,
+    the run id and the failing operation. Returns (parsed record, sha256)."""
+    run_id = miner_result.get("run_id")
+    ap = miner_result.get("allocation") or {}
+    path = ap.get("provenance_path")
+
+    def _refuse(op, detail):
+        raise U34AllocationRefused(
+            f"per-run provenance refused: file {path!r}, run {run_id!r}, "
+            f"operation {op}: {detail}")
+    # v6 A22: the causes stay apart at the Step 1 ingress boundary. The trial's
+    # own ending is named first, never replaced by a provenance message.
+    if not miner_result.get("committed"):
+        raise U34AllocationRefused(
+            f"trial {run_id!r} not committed: state {miner_result.get('state')!r}; "
+            f"the trial's own terminal record is the cause")
+    if ap.get("cause"):
+        c = ap["cause"]
+        raise U34AllocationRefused(
+            f"trial {run_id!r} committed, then {c.get('kind')}: {c.get('detail')} "
+            f"(event {c.get('event_id')}); the ledger commit is kept")
+    if not path:
+        _refuse("read", "no per-run provenance path on the trial result")
+    try:
+        with open(path, "rb") as fh:
+            data = fh.read()
+    except OSError as exc:
+        _refuse("read", f"{type(exc).__name__}: {exc}")
+    sha = _hashlib_flush.sha256(data).hexdigest()
+    if sha != ap.get("provenance_sha256"):
+        _refuse("sha256", f"bytes hash {sha}, trial result names "
+                          f"{ap.get('provenance_sha256')}")
+    try:
+        parsed = json.loads(data)
+    except ValueError as exc:
+        _refuse("parse", f"{type(exc).__name__}: {exc}")
+    if not isinstance(parsed, dict) or parsed.get("run_id") != run_id:
+        _refuse("run_id", f"record names {parsed.get('run_id') if isinstance(parsed, dict) else parsed!r}")
+    try:
+        normal = json.loads(json.dumps(miner_result.get("threshold_provenance"),
+                                       sort_keys=True, allow_nan=False))
+    except (ValueError, TypeError) as exc:
+        _refuse("normalize", f"{type(exc).__name__}: {exc}")
+    if parsed != normal:
+        _refuse("compare", "parsed record differs from the trial result's record")
+    if parsed.get("validated") is not True:
+        _refuse("validated", f"validated is {parsed.get('validated')!r}, not True")
+    return parsed, sha
+
+
+def _u34_record_ingest(alloc, run_id: str, accumulator, failures_before: int,
+                       decided_sha: str, error: str = None):
+    """v6 Q9 item 2 [v4 Q5a, v5 N4, v6 Q5]: `ok` from the checkpoint state, not
+    from the flush returning: pending 0 AND no new flush failure AND each
+    installed member read and hashed from disk."""
+    if accumulator is None:
+        return alloc.record_ingest(run_id, error is None, pending=0,
+                                   checkpoint_note="no_accumulator",
+                                   decided_provenance_sha256=decided_sha, error=error)
+    pending = _flush_pending_count(accumulator)
+    rose = _flush_failure_count != failures_before
+    ok = error is None and pending == 0 and not rose
+    why = error or (f"flush failures rose by {_flush_failure_count - failures_before}"
+                    if rose else (f"{pending} record(s) pending" if pending else None))
+    seq = int(_flush_sequence or 0) or None
+    members, note = {}, None
+    ctx = _active_flush_run_context()
+    if seq is None:
+        note = "no_checkpoint_yet"
+    elif ctx is None:
+        ok, why = False, why or "no run context to name the installed members"
+    else:
+        for p in ctx.member_paths():
+            try:
+                members[p] = _sha256_file_flush(p)
+            except OSError as exc:
+                ok, why = False, why or f"member {p} not hashed: {exc}"
+    return alloc.record_ingest(
+        run_id, ok, checkpoint_sequence=seq,
+        checkpoint_digest=(_flush_state_digest if seq is not None else None),
+        pending=pending, member_sha256=members, checkpoint_note=note,
+        decided_provenance_sha256=decided_sha, error=why)
+
+
+def _sha256_file_flush(path: str) -> str:
+    h = _hashlib_flush.sha256()
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
 
 
 def _build_test_result_from_miner(miner_result: dict, accumulator, config,
@@ -2301,6 +2500,10 @@ def run_bidirectional_test(coordinator,
             **(getattr(coordinator, 'assembly_backend_options', None) or {}),
         )
         _miner_sink = build_assembling_sink(_miner_backend)
+        # [U-34 (b)] None unless Step 1 opened an allocation for this study.
+        _u34 = getattr(coordinator, '_u34_allocation_obj', None)
+        if _u34 is not None:
+            _u34.begin_trial()     # v6 Q9: the seven checks; promote, or void + close
         _miner_result = run_trial_miner(
             coordinator_cfg        = getattr(coordinator, 'config_file', 'distributed_config.json'),
             config                 = config,
@@ -2419,7 +2622,17 @@ def run_bidirectional_test(coordinator,
             phase5_sink            = _miner_sink,
             # [SKIP-DELIVERY SWITCH] passed ONLY when on, so a baseline call is unchanged
             **({"deliver_skip_range": True} if _skip_delivery_on(coordinator) else {}),
+            # [U-34 (b)] passed ONLY in allocation mode, so a baseline call is unchanged
+            **({"allocation": _u34} if _u34 is not None else {}),
         )
+        if _u34 is not None:
+            # v6 Q13 [v4 Q5c]: hand the result over, then decide on the bytes read
+            # once from the per-run file; the wall below reads `validated` from
+            # the PARSED record. A refusal ends the trial before any ingest.
+            _u34.note_trial_result(_miner_result)
+            _u34_parsed, _u34_sha = _u34_decide_provenance(_miner_result)
+            _miner_result = dict(_miner_result, threshold_provenance=_u34_parsed)
+            _u34_f0 = _flush_failure_count
         if _miner_result.get("pruned"):
             return TestResult(
                 config              = config,
@@ -2437,6 +2650,10 @@ def run_bidirectional_test(coordinator,
                                                   **({'keep_screen_records': True}
                                                      if getattr(coordinator, '_step1_screen_on', False)
                                                      else {}))
+        if _u34 is not None:
+            # v6 Q9 item 2: after the wall, the assembly check and the forced flush
+            _u34_record_ingest(_u34, _miner_result.get("run_id"), accumulator,
+                               _u34_f0, _u34_sha)
         # [STEP1-SEARCH S7] what this trial actually swept, read from the miner's own
         # stripe rows — NOT the requested interval (see _step1_miner_sweep_evidence).
         _miner_tr.step1_sweep_evidence = _step1_miner_sweep_evidence(
@@ -3211,6 +3428,9 @@ def add_window_optimizer_to_coordinator():
         # ====================================================================
         _step1_run_id = "" if resume_checkpoint else new_step1_run_id()
         if n_parallel > 1:
+            # [U-34 (b)] with the switch on, Allocation.open() refuses n_parallel > 1
+            # (v6 8.2) and raises here; with it off this returns None and does nothing.
+            _u34_open_allocation(self, n_parallel)
             import multiprocessing as _mp
             import glob as _mpglob
             import time as _mptime
@@ -4129,6 +4349,11 @@ def add_window_optimizer_to_coordinator():
 
         if not _np2_complete:  # [S142-B] skip single-process search for NP2
             from window_optimizer_bayesian import CheckpointStudyBindingRefusal
+            # [U-34 (b)] one allocation per study, closed in the `finally` below
+            # (v6 2.1). None, and no change, unless the switch is on.
+            _u34_study = _u34_open_allocation(self, n_parallel)
+            if _u34_study is not None:
+                self._u34_allocation_obj = _u34_study
             try:
                 results = optimizer.optimize(
                     strategy=strategy,
@@ -4151,6 +4376,10 @@ def add_window_optimizer_to_coordinator():
                 _s1_chunk.record_uncredited(
                     "search_raised", f"{type(_s1_search_exc).__name__}: {_s1_search_exc}")
                 raise
+            finally:
+                if _u34_study is not None:
+                    self.u34_close_outcome = _u34_close_allocation(_u34_study)
+                    self._u34_allocation_obj = None
 
             # [WINDOW-ANCHOR BRIEF II] the record is attached BEFORE the save, so the saved
             # results file and optimal_window_config.json both carry it (lead point 2)

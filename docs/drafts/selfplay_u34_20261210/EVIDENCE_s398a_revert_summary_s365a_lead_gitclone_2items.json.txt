@@ -1,0 +1,38 @@
+{
+ "STEP1_allocation_kw_only_when_on_with_fix": {
+  "rc": 0,
+  "sha256": "5beef0f5d302fb12666a7ce7ac1117654f854b8eed2924bb1a949e6a3bd31241",
+  "tail": "1 passed in 1.10s",
+  "tests": [
+   "tests/test_u34b_step1.py::test_step1_hookup_order_and_off_route_unchanged"
+  ],
+  "wall_s": 1.62
+ },
+ "STEP1_allocation_kw_only_when_on_without_fix": {
+  "rc": 1,
+  "sha256": "9f8796f5639db95635163d32d57ead1daf122ccc08965eaed8bed4deb1b0c303",
+  "tail": "1 failed in 1.21s",
+  "tests": [
+   "tests/test_u34b_step1.py::test_step1_hookup_order_and_off_route_unchanged"
+  ],
+  "wall_s": 1.72
+ },
+ "STEP1_begin_trial_call_with_fix": {
+  "rc": 0,
+  "sha256": "2ab5bf1c418c4b50a82bb6d168950ab377ab0a377e4d5187213d9b176905f856",
+  "tail": "1 passed in 1.15s",
+  "tests": [
+   "tests/test_u34b_step1.py::test_step1_hookup_order_and_off_route_unchanged"
+  ],
+  "wall_s": 1.72
+ },
+ "STEP1_begin_trial_call_without_fix": {
+  "rc": 1,
+  "sha256": "4962333f602161c6c1bddd4c099442070f8778e098d92817a13b756f6ef07059",
+  "tail": "1 failed in 1.88s",
+  "tests": [
+   "tests/test_u34b_step1.py::test_step1_hookup_order_and_off_route_unchanged"
+  ],
+  "wall_s": 2.42
+ }
+}
