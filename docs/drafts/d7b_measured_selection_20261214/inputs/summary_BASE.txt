@@ -1,0 +1,255 @@
+scripts__todo_landing_check rc=0 secs=1 | todo landing check: pass against base HEAD
+test_step3_history_guard rc=0 secs=824 | 140 passed, 4 warnings in 823.56s (0:13:43)
+test_step23_runtree_endpoints_proof rc=0 secs=6 | 19 passed in 5.83s
+attack_s293a__test_s293a_attacks rc=1 secs=16 | 1 failed, 4 passed in 16.13s
+attack_s299a__test_s299a_attacks rc=1 secs=0 | 7 failed, 4 passed in 0.24s
+attack_s299a__test_s299a_attacks_retargeted_s300a rc=0 secs=1 | 11 passed in 0.17s
+test_dataset_histories rc=0 secs=13 | 60 passed, 4 warnings in 12.93s
+test_s295a_lock_and_trap rc=0 secs=10 | 3 passed, 4 warnings in 10.46s
+test_s297a_run_dir rc=0 secs=26 | 8 passed in 26.37s
+test_item4b_input_binding rc=5 secs=1 | no tests ran in 0.18s
+test_s50c_c5_c1 rc=0 secs=5 | 8 passed in 4.33s
+test_why_report_flags rc=0 secs=2 | 32 passed, 4 warnings in 1.87s
+test_switch_check rc=0 secs=1 | 15 passed in 0.90s
+test_registry_repair rc=0 secs=1 | 5 passed in 0.60s
+test_registry_ll_register rc=1 secs=2 | 1 failed, 8 passed, 4 warnings in 2.41s
+test_b39_s149_no_alias_write rc=0 secs=3 | 4 passed in 1.99s
+test_b106_finalizer_alias_guard rc=0 secs=3 | 20 passed in 2.12s
+test_b107_trial_end_flush rc=0 secs=12 | 26 passed in 11.66s
+test_watcher_dispatch_nollm_notify rc=0 secs=1 | 35 passed, 4 warnings in 0.84s
+test_watcher_retries_zero_r18 rc=0 secs=2 | 32 passed, 4 warnings in 1.73s
+test_benching_switch rc=1 secs=18 | 1 failed, 29 passed in 17.03s
+test_r19_score_carryover rc=0 secs=2 | 17 passed in 1.47s
+test_walk_forward_gate_core rc=0 secs=53 | 28 passed, 4 warnings in 52.79s
+attack2_item7__test_gate_core rc=0 secs=3 | 39 passed, 1 skipped, 4 warnings in 2.72s
+attack2_item7__test_io_apply rc=1 secs=4 | 1 failed, 16 passed, 4 warnings in 2.81s
+attack2_item7__test_res_leak rc=0 secs=4 | 21 passed, 4 warnings in 3.96s
+attack3_item7__test_attack3 rc=0 secs=3 | 4 passed, 4 skipped, 4 warnings in 2.64s
+attack4_item7__test_attack4 rc=1 secs=18 | 1 failed, 70 passed, 6 skipped, 4 warnings in 17.07s
+attack5_item7__test_attack5 rc=0 secs=6 | 10 passed, 2 skipped, 4 warnings in 5.70s
+attack6_item7__test_attack6 rc=0 secs=7 | 6 passed, 4 warnings in 6.26s
+test_1b_step6_nn_refusal rc=5 secs=0 | no tests ran in 0.15s
+test_b94_compare_failure_paths rc=0 secs=2 | 26 passed in 1.48s
+test_b94_held_sidecar rc=0 secs=13 | 86 passed, 5 warnings in 10.99s
+test_b94_pair_restore rc=0 secs=2 | 88 passed in 2.05s
+test_beta_relay rc=5 secs=0 | no tests ran in 0.14s
+test_c13_audit_result_g rc=1 secs=10 | 1 failed, 9 passed, 9 warnings in 9.61s
+test_c13_lineage_ll13 rc=0 secs=46 | 5 passed in 45.20s
+test_cache_policy_v7 rc=5 secs=0 | no tests ran in 0.17s
+test_ch14_diag_land_defaults rc=5 secs=1 | no tests ran in 0.19s
+test_ch14_diag_wave1 rc=0 secs=99 | 37 passed, 14 warnings in 97.94s (0:01:37)
+test_ch14_diag_wave2 rc=0 secs=28 | 37 passed, 4 warnings in 26.61s
+test_chapter1_p0_corrections rc=5 secs=1 | no tests ran in 0.21s
+test_chapter2_content_gate rc=5 secs=1 | no tests ran in 0.21s
+test_compare_engine_outputs rc=5 secs=0 | no tests ran in 0.29s
+test_compare_settings rc=0 secs=6 | 9 passed in 5.07s
+test_console_o2_cache_swap rc=1 secs=12 | 28 failed, 1 passed, 9 subtests passed in 10.93s
+test_console_o2_ingest rc=1 secs=9 | 7 failed, 62 passed, 4 warnings, 13 subtests passed in 8.82s
+test_console_o2_metric_receiver rc=0 secs=7 | 24 passed in 6.67s
+test_console_o2_metric_receiver_s161r rc=0 secs=0 | 23 passed in 0.38s
+test_console_o2_metric_receiver_s164r rc=0 secs=16 | 76 passed in 15.27s
+test_console_o2_serve rc=0 secs=8 | 88 passed, 8 subtests passed in 8.00s
+test_console_o2_split_seed rc=0 secs=1 | 5 passed in 0.51s
+test_console_o2_trust rc=1 secs=104 | 1 failed, 55 passed, 1 skipped, 275 subtests passed in 102.89s (0:01:42)
+test_console_o2_view rc=1 secs=31 | 2 failed, 65 passed, 174 subtests passed in 30.37s
+test_e2e_grader rc=0 secs=38 | 37 passed in 37.91s
+test_e2e_miss_report rc=5 secs=1 | no tests ran in 0.25s
+test_e2e_vote_harness rc=5 secs=1 | no tests ran in 0.23s
+test_e2e_vote_ll5 rc=5 secs=0 | no tests ran in 0.21s
+test_e2e_vote_ordering rc=5 secs=1 | no tests ran in 0.22s
+test_env_freeze_gate rc=5 secs=0 | no tests ran in 0.15s
+test_extract_miner_bundle rc=5 secs=1 | no tests ran in 0.48s
+test_extract_pwc_bundle rc=5 secs=1 | no tests ran in 0.39s
+test_flag_model_binding rc=0 secs=57 | 60 passed in 55.65s
+test_g2_grade_scope_fix rc=0 secs=4 | 23 passed in 4.31s
+test_gate12_cleantree_admission rc=5 secs=3 | no tests ran in 1.85s
+test_gate12_concurrency_sampler rc=5 secs=0 | no tests ran in 0.17s
+test_gate12_gpu_gate rc=5 secs=0 | no tests ran in 0.14s
+test_gate_prod_shape_scoping rc=5 secs=1 | no tests ran in 0.17s
+test_gate_reservation rc=0 secs=5 | 27 passed, 4 warnings in 4.10s
+test_gemini_relay rc=5 secs=0 | no tests ran in 0.14s
+test_grading_code_gates rc=5 secs=1 | no tests ran in 0.17s
+test_grading_link rc=1 secs=284 | 1 failed, 61 passed, 61 warnings in 282.35s (0:04:42)
+test_hash_policy_b1_b6 rc=1 secs=219 | 1 failed, 11 passed, 11 warnings in 217.76s (0:03:37)
+test_item4c_history_binding rc=5 secs=0 | no tests ran in 0.22s
+test_item4_step2_reach rc=5 secs=1 | no tests ran in 0.18s
+test_ll6_inference_bundle rc=5 secs=0 | no tests ran in 0.17s
+test_ll7_signed_attribution rc=5 secs=1 | no tests ran in 0.18s
+test_ll8_attribution_cycle rc=5 secs=1 | no tests ran in 0.20s
+test_ll_feature_settings rc=5 secs=0 | no tests ran in 0.16s
+test_loop_entry_replay rc=1 secs=201 | 2 failed, 10 passed, 10 warnings in 198.89s (0:03:18)
+test_loop_wiring rc=0 secs=29 | 10 passed, 10 warnings in 27.54s
+test_make_run_cut rc=0 secs=2 | 2 passed in 2.09s
+test_miner_no_torch rc=0 secs=11 | 7 passed in 9.96s
+test_miner_skip_switch rc=5 secs=1 | no tests ran in 0.60s
+test_observation_console_o1 rc=1 secs=8 | 6 failed, 51 passed in 8.02s
+test_outcome_known_k125 rc=0 secs=3 | 11 passed, 11 warnings in 2.56s
+test_owner_land rc=5 secs=0 | no tests ran in 0.15s
+test_practice_streams rc=0 secs=2 | 33 passed in 1.67s
+test_preflight_cleanup_r1_fixes rc=5 secs=1 | no tests ran in 0.27s
+test_preflight_gpu_probe rc=5 secs=0 | no tests ran in 0.17s
+test_prng_encoding rc=5 secs=0 | no tests ran in 0.26s
+test_prove_unchanged_outside rc=0 secs=3 | 49 passed in 1.82s
+test_pwc_backup_stage2 rc=5 secs=0 | no tests ran in 0.44s
+test_pwc_backup_stage3 rc=5 secs=0 | no tests ran in 0.24s
+test_pwc_backup_step1 rc=5 secs=2 | no tests ran in 1.42s
+test_pwc_cache_reset rc=5 secs=1 | no tests ran in 0.26s
+test_pwc_shutdown_reap rc=5 secs=1 | no tests ran in 0.30s
+test_pwc_stage1 rc=5 secs=1 | no tests ran in 0.32s
+test_pwc_stage2b_anchor_phase rc=3 secs=1 | no tests ran in 1.28s
+test_pwc_stage3a rc=5 secs=1 | no tests ran in 0.29s
+test_pwc_stage3_r1_fixes rc=5 secs=2 | no tests ran in 1.69s
+test_r16_holdout_window rc=0 secs=5 | 13 passed in 3.98s
+test_r22_catboost_final_fit_settings rc=0 secs=61 | 5 passed in 60.13s (0:01:00)
+test_r22_lightgbm_final_fit_settings rc=0 secs=1330 | 6 passed in 1328.97s (0:22:08)
+test_r22_nn_final_fit_settings rc=0 secs=33 | 9 passed in 31.65s
+test_registry_diaglevel rc=5 secs=1 | no tests ran in 0.13s
+test_rig_fault_map rc=0 secs=0 | 2 passed in 0.15s
+test_rig_fault_recorder rc=0 secs=1 | 6 passed in 0.20s
+test_rig_seam_probe_controller rc=0 secs=268 | 24 passed in 267.55s (0:04:27)
+test_run_authorization_gate rc=5 secs=0 | no tests ran in 0.16s
+test_s172_admission_binding rc=5 secs=1 | no tests ran in 0.99s
+test_s172_admission_liveness rc=5 secs=1 | no tests ran in 0.91s
+test_s172_admission_stall rc=5 secs=1 | no tests ran in 0.25s
+test_s172_attempt6_remediation rc=5 secs=1 | no tests ran in 0.62s
+test_s172_d6_1_flush_durability rc=5 secs=1 | no tests ran in 0.38s
+test_s172_d6_2_checkpoint_reconciliation rc=5 secs=1 | no tests ran in 0.39s
+test_s172_d6_integration_repair rc=5 secs=0 | no tests ran in 0.24s
+test_s172_d6_liveness_gate rc=5 secs=1 | no tests ran in 0.19s
+test_s172_defect_a_transport_recovery rc=5 secs=1 | no tests ran in 0.44s
+test_s172_elapsed_roundtrip rc=5 secs=1 | no tests ran in 0.27s
+test_s172_f1_f2_active_lease rc=5 secs=0 | no tests ran in 0.41s
+test_s172_f1_lease_origin rc=5 secs=0 | no tests ran in 0.34s
+test_s172_h1h2_instrumentation rc=5 secs=1 | no tests ran in 0.49s
+test_s172_miner_seed_start rc=5 secs=1 | no tests ran in 0.26s
+test_s172_mp1_drain_attribution rc=5 secs=1 | no tests ran in 0.40s
+test_s172_phase1_scaffolding rc=5 secs=0 | no tests ran in 0.14s
+test_s172_phase2_protocol rc=5 secs=1 | no tests ran in 0.26s
+test_s172_phase3_worker rc=5 secs=1 | no tests ran in 0.39s
+test_s172_phase4_coordinator rc=5 secs=1 | no tests ran in 0.81s
+test_s172_phase5_d0 rc=5 secs=1 | no tests ran in 0.32s
+test_s172_phase5_d1_engine rc=5 secs=1 | no tests ran in 0.51s
+test_s172_phase5_d1_workflow rc=5 secs=1 | no tests ran in 0.33s
+test_s172_phase5_d2_directional_uniqueness rc=5 secs=1 | no tests ran in 0.43s
+test_s172_phase5_d3_0_encoding_contract rc=5 secs=0 | no tests ran in 0.28s
+test_s172_phase5_d3_25_candidate_ingress rc=5 secs=3 | no tests ran in 1.91s
+test_s172_phase5_d3_5_finalizer rc=5 secs=1 | no tests ran in 0.34s
+test_s172_phase5_d3_columnizer rc=5 secs=1 | no tests ran in 0.28s
+test_s172_phase5_d4_serial_backend rc=5 secs=0 | no tests ran in 0.46s
+test_s172_phase5_d5_process_sharded rc=5 secs=1 | no tests ran in 0.70s
+test_s172_phase5_d6_production_adapter rc=5 secs=2 | 1 warning in 1.91s
+test_s172_phase5_d6_threshold_path rc=5 secs=1 | no tests ran in 0.33s
+test_s172_phase6_p05_dataset_authority rc=5 secs=1 | no tests ran in 0.38s
+test_s172_process_sharded_import_gate rc=5 secs=1 | no tests ran in 0.52s
+test_s172_r1_drain_remedy rc=5 secs=1 | no tests ran in 0.39s
+test_s172_resolved_execution_set rc=5 secs=1 | no tests ran in 0.66s
+test_s172_run4_routing_patch rc=5 secs=1 | 4 warnings in 0.68s
+test_s172_small_repairs_part3 rc=5 secs=1 | no tests ran in 0.14s
+test_s172_staging_backpressure rc=5 secs=1 | no tests ran in 0.87s
+test_s172_staging_partb rc=5 secs=1 | no tests ran in 0.29s
+test_s172_threshold_propagation rc=5 secs=0 | no tests ran in 0.19s
+test_s172_window_anchor_brief_i_mutants rc=5 secs=0 | no tests ran in 0.14s
+test_s172_window_anchor_brief_i rc=5 secs=1 | no tests ran in 0.26s
+test_s263a_console_o2_attack rc=1 secs=4 | 2 failed, 4 passed, 2 subtests passed in 3.84s
+test_s271a_console_o2_attack rc=1 secs=3 | 2 failed, 1 passed in 3.21s
+test_s43r_ramdisk_dispatch_profile rc=0 secs=1 | 2 passed in 0.81s
+test_s81b_stale_chunk_off rc=5 secs=0 | no tests ran in 0.18s
+test_search_horizon rc=0 secs=2 | 11 passed in 1.04s
+test_seed_domain_cursor_amendment rc=5 secs=1 | no tests ran in 0.29s
+test_selfplay_nn rc=0 secs=787 | 1 passed in 786.51s (0:13:06)
+test_selfplay_trend_record rc=5 secs=0 | no tests ran in 0.14s
+test_stage4_miner_launch rc=5 secs=0 | no tests ran in 0.19s
+test_stage_release_k3 rc=0 secs=4 | 13 passed, 13 warnings in 3.78s
+test_step0_switches_item6c rc=5 secs=0 | no tests ran in 0.23s
+test_step0_trse_repair rc=5 secs=1 | no tests ran in 0.61s
+test_step1_bayes_storage_path rc=5 secs=1 | no tests ran in 0.13s
+test_step1_credit_wal rc=5 secs=0 | no tests ran in 0.14s
+test_step1_random_screen rc=5 secs=1 | no tests ran in 0.21s
+test_step1_screen rc=5 secs=1 | no tests ran in 0.15s
+test_step1_search_record_stage1 rc=5 secs=0 | no tests ran in 0.20s
+test_step23_runtree_endpoints_build rc=0 secs=11 | 73 passed, 4 warnings in 10.24s
+test_step2_b17_results_tree rc=0 secs=19 | 16 passed in 18.07s
+test_step2_launcher_c1 rc=5 secs=1 | no tests ran in 0.21s
+test_step2_provenance rc=0 secs=32 | 13 passed in 31.06s
+test_step2_recheck_inputs_s109f rc=5 secs=0 | no tests ran in 0.16s
+test_step2_worker_c2 rc=5 secs=1 | no tests ran in 0.31s
+test_step3_stale_chunk_repro rc=5 secs=1 | no tests ran in 0.14s
+test_step5_old_vmap_guard rc=0 secs=157 | 33 passed in 157.37s (0:02:37)
+test_step6_open_items_h2_s5_a6 rc=0 secs=112 | 7 passed, 7 warnings in 111.19s (0:01:51)
+test_survivor_volume_gate rc=5 secs=1 | no tests ran in 0.28s
+test_switch_check_units rc=0 secs=1 | 5 passed in 0.17s
+test_todo_landing_check rc=0 secs=7 | 23 passed in 7.14s
+test_walk_forward_gate_a42d_s109r rc=0 secs=5 | 10 passed, 4 warnings in 4.34s
+test_walk_forward_gate_a6fix_s109t rc=0 secs=6 | 21 passed, 4 warnings in 5.46s
+test_walk_forward_gate_apply rc=0 secs=47 | 77 passed, 1 skipped, 4 warnings in 47.14s
+test_walk_forward_gate_attack_apply rc=0 secs=6 | 47 passed, 1 xfailed, 4 warnings in 5.28s
+test_walk_forward_gate_attack_bar rc=0 secs=46 | 13 passed, 4 warnings in 45.32s
+test_walk_forward_gate_attack_failopen rc=0 secs=2 | 16 passed, 4 warnings in 1.32s
+test_walk_forward_gate_attack_leak rc=0 secs=17 | 11 passed, 4 warnings in 15.67s
+test_walk_forward_gate_attack_res rc=0 secs=4 | 24 passed, 4 warnings in 3.06s
+test_walk_forward_gate_attack_stats rc=0 secs=57 | 58 passed, 10 warnings in 57.11s
+test_walk_forward_gate_backup_race_s109w rc=0 secs=5 | 5 passed, 4 warnings in 5.38s
+test_walk_forward_gate_blind rc=0 secs=122 | 226 passed, 4 warnings in 120.91s (0:02:00)
+test_walk_forward_gate_crosscheck_s106a rc=0 secs=73 | 43 passed, 4 warnings in 72.42s (0:01:12)
+test_walk_forward_gate_e2e rc=0 secs=206 | 10 passed, 4 warnings in 206.07s (0:03:26)
+test_walk_forward_gate_final3_s105a rc=0 secs=72 | 4 passed, 4 warnings in 70.86s (0:01:10)
+test_walk_forward_gate_fixpass2_s109n rc=0 secs=18 | 42 passed, 4 warnings in 17.30s
+test_walk_forward_gate_fixpass3_s109p rc=0 secs=23 | 51 passed, 4 warnings in 22.03s
+test_walk_forward_gate_fixpass_s109e rc=0 secs=10 | 27 passed, 4 warnings in 9.00s
+test_walk_forward_gate_loop_hook rc=0 secs=43 | 17 passed, 4 warnings in 42.46s
+test_walk_forward_gate_owner_s104a rc=0 secs=9 | 15 passed, 4 warnings in 8.54s
+test_walk_forward_gate_s99f3 rc=0 secs=2 | 5 passed, 4 warnings in 1.22s
+test_walk_forward_gate_stats rc=0 secs=241 | 19 passed, 6 warnings in 239.75s (0:03:59)
+test_watcher_applied_record rc=0 secs=62 | 44 passed, 4 warnings in 61.48s (0:01:01)
+test_watcher_b109_loopback rc=1 secs=135 | 1 failed, 218 passed, 4 warnings in 86.95s (0:01:26)
+test_watcher_fixes_r14_r15_r17_b21 rc=0 secs=2 | 33 passed, 4 warnings in 0.99s
+test_watcher_followup_repairs rc=5 secs=1 | 4 warnings in 0.67s
+test_watcher_llm_integration rc=0 secs=4 | 13 passed, 4 warnings in 3.65s
+test_watcher_loop_lane_a rc=5 secs=1 | no tests ran in 0.20s
+test_watcher_safety_repairs rc=5 secs=1 | 4 warnings in 0.67s
+test_why_report_auto rc=5 secs=1 | no tests ran in 0.19s
+test_why_report_runner rc=5 secs=0 | no tests ran in 0.18s
+test_window_anchor_brief2 rc=5 secs=1 | no tests ran in 0.16s
+e2e_step3_selftest rc=0 secs=92 | 18/18 gates passed; total 91.3s; dir /mnt/scratch/tfm_worktrees/d2proof-20261214/BASE/data/e2e_step3_selftest_20261214_145828
+e2e_walk_forward_selftest____sections_W rc=0 secs=1332 | 108 of 108 gates pass; 1331.0 s; /mnt/scratch/tfm_worktrees/d2proof-20261214/BASE/data/e2e_wf_selftest_20261214_150000_W/selftest_summary.json
+e2e_walk_forward_selftest____sections_G___g_workers_1 rc=0 secs=976 | 86 of 86 gates pass; 975.5 s; /mnt/scratch/tfm_worktrees/d2proof-20261214/BASE/data/e2e_wf_selftest_20261214_152213_G/selftest_summary.json
+s109b_watcher_fixes_mutants____work_data_s109b_work___out_data_s109b_work_results_json rc=1 secs=58 | RecursionError: maximum recursion depth exceeded while calling a Python object
+s109h_dispatch_nollm_notify_mutants____work_data_s109h_work___out_data_s109h_work_results_json rc=1 secs=55 | RecursionError: maximum recursion depth exceeded while calling a Python object
+test_gate_fix_s296a rc=0 secs=3 | 19 passed, 4 warnings in 2.10s
+test_gate_fix_s301a rc=0 secs=2 | 31 passed, 4 warnings in 1.78s
+test_gate_fix_s301a_run rc=0 secs=4 | 3 passed, 4 warnings in 3.45s
+test_gate_fix_s302a rc=0 secs=3 | 13 passed, 4 warnings in 2.11s
+test_gate_fix_s306a rc=0 secs=13 | 22 passed, 4 warnings in 12.56s
+test_gate_fix_s306a_run rc=0 secs=13 | 9 passed, 4 warnings in 12.48s
+test_gate_fix_s312a rc=0 secs=82 | 4 passed, 4 warnings in 81.72s (0:01:21)
+test_gate_fix_s312a_run rc=0 secs=17 | 7 passed, 4 warnings in 17.02s
+test_walk_forward_gate_retrain_s284a rc=0 secs=2 | 7 passed, 4 warnings in 1.49s
+test_wf_arm_pools_s284a rc=0 secs=1 | 8 passed, 4 warnings in 1.20s
+test_s57f_step23_fixup rc=0 secs=52 | 25 passed in 51.43s
+test_step23_auto_proof rc=0 secs=49 | 21 passed in 48.76s
+test_discovery_boundary rc=5 secs=1 | no tests ran in 0.20s
+test_hash_fields_b7_b9_b10_b11 rc=5 secs=1 | no tests ran in 0.17s
+test_s115_step5_split_seed rc=2 secs=1 | 1 error in 0.42s
+test_s115_study_reuse rc=2 secs=1 | 1 error in 0.32s
+test_item4b_input_binding rc=1 secs=44 | FileNotFoundError: [Errno 2] No such file or directory: '/mnt/scratch/tfm_worktrees/d2proof-20261214/BASE/logs/test_item4b_input_binding/run/t'
+test_1b_step6_nn_refusal rc=0 secs=42 | COMPLETION SENTINEL: PASS (8/8 gates, 9/9 mutants killed)
+test_beta_relay rc=0 secs=7 | COMPLETION SENTINEL: PASS
+test_cache_policy_v7 rc=1 secs=0 | pre-landing mode needs the draft folder layout (docs/drafts/<v>/tests/); /mnt/scratch/tfm_worktrees/d2proof-20261214/BASE is not one. Installed copies run with 
+test_ch14_diag_land_defaults rc=2 secs=0 | test_ch14_diag_land_defaults.py: error: the following arguments are required: --out
+test_chapter1_p0_corrections rc=0 secs=19 | SENTINEL : PASS
+test_chapter2_content_gate rc=0 secs=1 | SENTINEL : PASS
+test_compare_engine_outputs rc=0 secs=3 | VERIFICATION test_compare_engine_outputs COMPLETE
+test_e2e_miss_report rc=0 secs=2 | [miss-selftest] gates 7/7 pass, mutants 5/5 killed, 2.2s, peak RSS 86.9 MiB
+test_e2e_vote_harness rc=0 secs=144 | [selftest] gates 16/16 pass, mutants 18/18 killed, 142.5s, peak RSS {'self': 633.3, 'largest_child': 633.3} MiB
+test_e2e_vote_ll5 rc=0 secs=21 | [ll5] gates 3/3 pass, mutants 3/3 killed, 20.2s, peak RSS {'self': 639.1, 'largest_child': 639.1} MiB
+test_e2e_vote_ordering rc=0 secs=25 | [ord] gates 6/6 pass, mutants 3/3 killed, 23.7s, peak RSS {'self': 631.3, 'largest_child': 631.3} MiB
+test_env_freeze_gate rc=0 secs=1 | COMPLETION SENTINEL: PASS
+test_extract_miner_bundle rc=0 secs=33 | VERIFICATION test_extract_miner_bundle COMPLETE
+test_extract_pwc_bundle rc=0 secs=4 | VERIFICATION test_extract_pwc_bundle COMPLETE
+test_gate12_cleantree_admission rc=0 secs=25 | 31/31 checks green
+test_gate12_concurrency_sampler rc=0 secs=4 | 49/49 checks green
+test_gate12_gpu_gate rc=0 secs=16 | 9/9 checks green
+test_gate_prod_shape_scoping rc=0 secs=2 | COMPLETION SENTINEL: PASS
+test_gemini_relay rc=1 secs=2 | COMPLETION SENTINEL: FAIL
+test_grading_code_gates rc=2 secs=1 | test_grading_code_gates.py: error: the following arguments are required: --out
+test_hash_fields_b7_b9_b10_b11 rc=2 secs=0 | test_hash_fields_b7_b9_b10_b11.py: error: the following arguments are required: --out

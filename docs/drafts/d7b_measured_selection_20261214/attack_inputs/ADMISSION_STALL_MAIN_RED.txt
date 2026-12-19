@@ -1,0 +1,8 @@
+Recorded main red for the d7b attack (owner 2026-12-15 13:48: check d7b's main-red entry against this).
+Suite: tests/test_s172_admission_stall (script form), d2 proof 2026-12-14, BASE and NEW.
+Result: rc 1 in both copies (BASE 2176 s at 17:09 under load; NEW 2261 s). Both copies fail only gate G-SCOPE, with the same message:
+added ['validate_skip_delivery'] removed []
+Every other gate passes in both. Classified a MAIN RED (owner rule 2: red identical in BASE and NEW), not rerun.
+Cause on record: validate_skip_delivery missing from the test's declared-change list since 00e2ee7 (2026-11-22); SR-1 miss.
+Sources: lead entry 2026-12-14 19:47 in claude/TFM_SESSION_HANDOFF_20261211_ADDENDUM_1.md (project doc) and
+VM101 ~/tfm_worktrees/d2proof-20261214/logs/PROOF_NOTES_lead.md; prior record PROOF_s325a.md:310-313.

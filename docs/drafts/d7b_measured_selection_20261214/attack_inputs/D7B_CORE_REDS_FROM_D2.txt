@@ -1,0 +1,38 @@
+# Core-list reds from the d2 proof (2026-12-14), copied verbatim from VM101 ~/tfm_worktrees/d2proof-20261214/logs/{BASE,NEW}/<suite>.log by the lead 2026-12-15 (owner 14:44). Lines: FAILED, E, and the count line.
+
+== test_registry_ll_register BASE sha256=34218df38cae07525fbdfed827f62a28e9e4810503bcd151f0fa39f71707f02c
+E           AssertionError: [A-LL-ARGV] agent_manifests/reinforcement.json at HEAD differs from the owner command's output plus the W3 (2b03fe8) additions (the code commit descends from W3)
+FAILED tests/test_registry_ll_register.py::test_ll_argv_behaviour - Assertion...
+1 failed, 8 passed, 4 warnings in 2.41s
+
+== test_registry_ll_register NEW sha256=b83a6e5fccebe5578e1ae22514babac8b4b744b6c0a248530c815ac97e1b1269
+E           AssertionError: [A-LL-ARGV] agent_manifests/reinforcement.json at HEAD differs from the owner command's output plus the W3 (2b03fe8) additions (the code commit descends from W3)
+FAILED tests/test_registry_ll_register.py::test_ll_argv_behaviour - Assertion...
+1 failed, 8 passed, 4 warnings in 2.20s
+
+== test_benching_switch BASE sha256=b1591f7b6234460b8e9aad62e47805c985867f64d160f15e508a2d23cddaa90c
+E       AssertionError: git status failed in /mnt/scratch/tfm_worktrees/d2proof-20261214/pt/BASE/test_benching_switch/test_snapshot_detects_a_write0/fake_repo (rc=128): fatal: not a git repository (or any parent up to mount point /mnt)
+E         Stopping at filesystem boundary (GIT_DISCOVERY_ACROSS_FILESYSTEM not set).
+E         
+E       assert 128 == 0
+E        +  where 128 = CompletedProcess(args=['git', '-C', '/mnt/scratch/tfm_worktrees/d2proof-20261214/pt/BASE/test_benching_switch/test_sna... (or any parent up to mount point /mnt)\nStopping at filesystem boundary (GIT_DISCOVERY_ACROSS_FILESYSTEM not set).\n').returncode
+FAILED tests/test_benching_switch.py::test_snapshot_detects_a_write - Asserti...
+1 failed, 29 passed in 17.03s
+
+== test_benching_switch NEW sha256=137d5237763ce3af0407b8141502a1092b9a8d8cf51415afcd2f24ba00507a2c
+E       AssertionError: git status failed in /mnt/scratch/tfm_worktrees/d2proof-20261214/pt/NEW/test_benching_switch/test_snapshot_detects_a_write0/fake_repo (rc=128): fatal: not a git repository (or any parent up to mount point /mnt)
+E         Stopping at filesystem boundary (GIT_DISCOVERY_ACROSS_FILESYSTEM not set).
+E         
+E       assert 128 == 0
+E        +  where 128 = CompletedProcess(args=['git', '-C', '/mnt/scratch/tfm_worktrees/d2proof-20261214/pt/NEW/test_benching_switch/test_snap... (or any parent up to mount point /mnt)\nStopping at filesystem boundary (GIT_DISCOVERY_ACROSS_FILESYSTEM not set).\n').returncode
+FAILED tests/test_benching_switch.py::test_snapshot_detects_a_write - Asserti...
+1 failed, 29 passed in 17.19s
+
+# B164 (owner 2026-12-15 16:44, 16:46, 16:57): main red in the script-form suite tests/test_step0_trse_repair.py, gate L-kill (tests/test_step0_trse_repair.py:2454, g_landing_interrupted_run). Red in both d2 copies, log line 45, copied verbatim below.
+# Matched part (owner 16:46 rule): gate name plus the stable undo-hint tail. Temp paths become <TMP>. The start of the detail is cut by the suite's print (cut point differs BASE vs NEW with temp-path length) and is not matched. To be tightened once the B164 investigation captures the gate's full detail text.
+== test_step0_trse_repair BASE sha256=90777781cc356ad870d74f144feef65be6d4304a287aaa28fe19551ab5232beb line 45
+  [FAIL ] L-kill landing: interrupted run (SIGKILL, exit 3) message and --undo-interrupted  — he runbook section 'Interrupted run'; to undo it: python3 scripts/step0_landing_refresh.py --undo-interrupted /mnt/scratch/tfm_worktrees/d2proof-20261214/tmpd/BASE/test_step0_trse_repair/step0_trse_repair_x_6ix8ag/135_land_kill/logs/e2e_session/step0_landing_refresh_T1
+== test_step0_trse_repair NEW sha256=9653b309593607cf0352c6c7d42d1d39c2898a681f3acc931a54486de8fafcf2 line 45
+  [FAIL ] L-kill landing: interrupted run (SIGKILL, exit 3) message and --undo-interrupted  — e the runbook section 'Interrupted run'; to undo it: python3 scripts/step0_landing_refresh.py --undo-interrupted /mnt/scratch/tfm_worktrees/d2proof-20261214/tmpd/NEW/test_step0_trse_repair/step0_trse_repair_br4k971t/135_land_kill/logs/e2e_session/step0_landing_refresh_T1
+MATCH gate: L-kill landing: interrupted run (SIGKILL, exit 3) message and --undo-interrupted
+MATCH tail: 'Interrupted run'; to undo it: python3 scripts/step0_landing_refresh.py --undo-interrupted <TMP>

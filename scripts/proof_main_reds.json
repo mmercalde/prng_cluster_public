@@ -1,0 +1,89 @@
+{
+  "version": 1,
+  "reds": [
+    {
+      "mode": "py",
+      "path": "tests/test_registry_ll_register.py",
+      "args": [],
+      "match": "exact",
+      "failures": [
+        [
+          "tests.test_registry_ll_register.test_ll_argv_behaviour",
+          "AssertionError: [A-LL-ARGV] agent_manifests/reinforcement.json at HEAD differs from the owner command's output plus the W3 (2b03fe8) additions (the code commit descends from W3)"
+        ]
+      ],
+      "provenance": [
+        "docs/TODO_CONSOLIDATED.md:173",
+        "docs/drafts/d7b_measured_selection_20261214/attack_inputs/D7B_CORE_REDS_FROM_D2.txt:4",
+        "docs/drafts/d7b_measured_selection_20261214/attack_inputs/D7B_CORE_REDS_FROM_D2.txt:9"
+      ]
+    },
+    {
+      "mode": "py",
+      "path": "tests/test_benching_switch.py",
+      "args": [],
+      "match": "exact",
+      "failures": [
+        [
+          "tests.test_benching_switch.test_snapshot_detects_a_write",
+          "AssertionError: git status failed in <pytest-tmp>/test_snapshot_detects_a_write0/fake_repo (rc=128): fatal: not a git repository (or any parent up to mount point <mount>)\nStopping at filesystem boundary (GIT_DISCOVERY_ACROSS_FILESYSTEM not set).\n"
+        ]
+      ],
+      "provenance": [
+        "docs/drafts/step5_b94_20261210/READY_s253a.md:102",
+        "docs/drafts/step5_b94_20261210/ATTACK_s272a.md:138",
+        "docs/drafts/d7b_measured_selection_20261214/attack_inputs/D7B_CORE_REDS_FROM_D2.txt:14",
+        "docs/drafts/d7b_measured_selection_20261214/attack_inputs/D7B_CORE_REDS_FROM_D2.txt:23"
+      ]
+    },
+    {
+      "mode": "py",
+      "path": "tests/test_benching_switch.py",
+      "args": [],
+      "match": "exact",
+      "failures": [
+        [
+          "tests.test_benching_switch.test_snapshot_detects_a_write",
+          "AssertionError: git status failed in <pytest-tmp>/test_snapshot_detects_a_write0/fake_repo (rc=128): fatal: not a git repository (or any of the parent directories): .git\n"
+        ]
+      ],
+      "provenance": [
+        "docs/drafts/d7b_measured_selection_20261214/attack_inputs/REATTACK_s389a.md:170"
+      ]
+    },
+    {
+      "mode": "sc",
+      "path": "tests/test_s172_admission_stall.py",
+      "args": [],
+      "match": "exact",
+      "failures": [
+        [
+          "G-SCOPE",
+          "Fail: added ['validate_skip_delivery'] removed []"
+        ]
+      ],
+      "provenance": [
+        "docs/drafts/d7b_measured_selection_20261214/attack_inputs/ADMISSION_STALL_MAIN_RED.txt:4",
+        "docs/drafts/d7b_measured_selection_20261214/attack_inputs/REATTACK_s389a.md:123"
+      ]
+    },
+    {
+      "mode": "sc",
+      "path": "tests/test_step0_trse_repair.py",
+      "args": [],
+      "match": "tail",
+      "failures": [
+        [
+          "L-kill landing: interrupted run (SIGKILL, exit 3) message and --undo-interrupted",
+          "'Interrupted run'; to undo it: python3 scripts/step0_landing_refresh.py --undo-interrupted <TMP>/135_land_kill/logs/e2e_session/step0_landing_refresh_T1"
+        ]
+      ],
+      "provenance": [
+        "docs/drafts/d7b_measured_selection_20261214/attack_inputs/D7B_CORE_REDS_FROM_D2.txt:31",
+        "docs/drafts/d7b_measured_selection_20261214/attack_inputs/D7B_CORE_REDS_FROM_D2.txt:33",
+        "docs/drafts/d7b_measured_selection_20261214/attack_inputs/D7B_CORE_REDS_FROM_D2.txt:35",
+        "docs/drafts/d7b_measured_selection_20261214/attack_inputs/D7B_CORE_REDS_FROM_D2.txt:37"
+      ]
+    }
+  ]
+}
