@@ -631,10 +631,12 @@ def test_compare_fallback_honours_hours_expiry(age, tmp_path):
 
 def test_snapshot_detects_a_write(tmp_path):
     """Non-vacuity of the isolation gate: a write in a watched place, or at the top level, is seen.
-    (No git repository is created for this; the git-status part is the worktree's own, read only.)"""
+    [B162] fake_repo gets its own empty git repository (git init, nothing committed), because _snapshot
+    checks git status's exit status [R1 F6] and tmp_path may lie outside any git tree."""
     repo = tmp_path / "fake_repo"
     (repo / "data").mkdir(parents=True)
     (repo / "catboost_info").mkdir()
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
     before = _snapshot(repo, None)
     (repo / "data" / "x.json").write_text("{}")
     (repo / "catboost_info" / "learn_error.tsv").write_text("x")

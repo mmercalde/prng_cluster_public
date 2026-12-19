@@ -271,6 +271,7 @@ def _study_with(tmp_path, monkeypatch, bounds, ctx):
     return seen, err
 
 
+@pytest.mark.xfail(strict=True, reason="B146 open: warm-start pin above 2^31-1 not yet refused (owner 12-12 13:57 item 3)")
 def test_f5_warm_start_pin_above_int32_reaches_the_sieve(tmp_path, monkeypatch):
     """--warm-start-skip-min 10 --warm-start-skip-max 2147483648 (an ordered pair; not s320a F4's
     inverted pair) without --deliver-skip-range: the enqueued value reaches the objective, then

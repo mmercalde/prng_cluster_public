@@ -51,7 +51,7 @@ PY = sys.executable
 MAIN_TREE = "/home/michael/distributed_prng_analysis"   # observed read-only, never written
 
 RESULTS = []
-TMP = tempfile.mkdtemp(prefix="step0_trse_repair_")
+TMP = os.path.realpath(tempfile.mkdtemp(prefix="step0_trse_repair_"))
 _N = [0]
 
 

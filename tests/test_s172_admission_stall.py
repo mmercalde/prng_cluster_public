@@ -499,7 +499,20 @@ PINNED_SAME = (
     "RangeMinerCoordinator.handle_stripe_failure",
     "RangeMinerCoordinator._handle_stripe_failure_locked",
 )
-DECLARED_CHANGED_VS_BASE = {"RangeMinerCoordinator._serve_dispatch"}
+DECLARED_CHANGED_VS_BASE = {
+    # this suite's own repair (L-4): 80d2bb4, 2026-11-14
+    "RangeMinerCoordinator._serve_dispatch",
+    # SR-1 provenance: 00e2ee7, 2026-11-22, the RANGE-MINER constant-skip delivery
+    # switch (deliver_skip_range, default off). Declared 2026-12-18 (row B171).
+    "RangeMinerCoordinator._dispatch_pending",
+    "RangeMinerCoordinator.build_stripe_assign_payload",
+    "run_trial_miner",
+}
+# Definitions added since the base, declared exactly, each with provenance (SR-1).
+DECLARED_ADDED_VS_BASE = {
+    # SR-1 provenance: 00e2ee7, 2026-11-22, the constant-skip delivery switch.
+    "validate_skip_delivery",
+}
 
 
 def g_scope():
@@ -512,11 +525,14 @@ def g_scope():
         ok_(b[k] == l[k], f"{k} changed — a pinned admission/back-pressure surface")
     changed = {k for k in b if k in l and b[k] != l[k]}
     added, removed = set(l) - set(b), set(b) - set(l)
-    ok_(not added and not removed, f"added {sorted(added)} removed {sorted(removed)}")
+    ok_(added == DECLARED_ADDED_VS_BASE and not removed,
+        f"added {sorted(added - DECLARED_ADDED_VS_BASE)} removed {sorted(removed)}; "
+        f"declared added but absent {sorted(DECLARED_ADDED_VS_BASE - added)}")
     ok_(changed == DECLARED_CHANGED_VS_BASE,
         f"undeclared {sorted(changed - DECLARED_CHANGED_VS_BASE)}; "
         f"declared but unchanged {sorted(DECLARED_CHANGED_VS_BASE - changed)}")
-    return (f"vs {BASE_COMMIT[:7]}: 1 changed (_serve_dispatch), 0 added, 0 removed; "
+    return (f"vs {BASE_COMMIT[:7]}: {len(changed)} changed, {len(added)} added "
+            f"(all declared), 0 removed; "
             f"{len(PINNED_SAME)} admission/pump/resume/finalize/matrix surfaces "
             f"byte-identical")
 
