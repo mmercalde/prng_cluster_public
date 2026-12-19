@@ -119,6 +119,7 @@ import inspect
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -321,6 +322,7 @@ def gate_random_arm(fx):
     e = build_sampler_entrypoint(RANDOM, 99, inner)
     check(e.enable_pruning is True and e.n_parallel == 3 and e.n_startup_trials == 7
           and e.seed == 99, "ARM-carried", str(vars(e)))     # class: ARM-entrypoint below
+    check(type(e) is wob.OptunaRandomSearch, "ARM-entrypoint", type(e).__name__)
     plan = ts().plan_for(fx, "screen_hits")
     _, dom = ts().domain_with_hook(fx, plan)
     ent, r, new, calls = _arm(4242, plan, dom)
@@ -1057,7 +1059,17 @@ def gate_default_ow(fx):
         check(hb is None and (lb is None if part == "plain" else
                               lb is not None and lb.get("end_exclusive") == 2000),
               "DEFOW-identical", f"{part}: boundary record head={hb} live={lb}")
-        check(h == l, "DEFOW-identical",
+        # [B160] Exempt only trial_history_context.run_id, after checking both formats.
+        ids = []
+        for capture in (h, l):
+            call = capture["cap"]["optimize"] or {}
+            history = call.get("kw", {}).get("trial_history_context", {})
+            ids.append(history.pop("run_id", None))
+        head_id, live_id = ids
+        check(head_id == "step1_java_lcg_0" and
+              isinstance(live_id, str) and re.fullmatch(r"step1_[0-9a-f]{32}", live_id),
+              "DEFOW-identical", f"{part}: B160 run id head={head_id!r} live={live_id!r}")
+        check(json.dumps(h, sort_keys=True) == json.dumps(l, sort_keys=True), "DEFOW-identical",
               f"{part}: head={json.dumps(h, sort_keys=True)[:600]} "
               f"live={json.dumps(l, sort_keys=True)[:600]}")
     check(head["screen"]["cap"]["optimize"]["entry"] == "OptunaBayesianSearch"
@@ -2928,15 +2940,17 @@ def main():
             os.remove(os.path.join(studies, n))
         except FileNotFoundError:
             pass
-    if made_studies and not os.listdir(studies):
-        os.rmdir(studies)
     if only:
+        if made_studies and not os.listdir(studies):
+            os.rmdir(studies)
         return 1 if failed else 0
     out(f"GATES {passed}/{passed + failed}")
     out("MUTANTS")
     mres = run_mutants()
     det = sum(1 for v in mres.values() if v == "DETECTED")
     out(f"MUTANTS {det}/{len(mres)} DETECTED")
+    if made_studies and not os.listdir(studies):
+        os.rmdir(studies)
     ok = failed == 0 and det == len(mres)
     if ok:
         shutil.rmtree(SCRATCH, ignore_errors=True)

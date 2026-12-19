@@ -60,6 +60,9 @@ def _two_processes_resume_one_checkpoint(root, stray_unreadable):
     shared study folder. A then resumes the real `ck`; right after A's own binding of row 2 is
     written, B's binding file is written over it, as B's later write would be.
     Returns (A's study, B's study, B's identity, A's identity, A's published entry of row 2)."""
+    # B160 and the owner's 2026-12-15 20:53 ruling refuse the modern
+    # cross-study resume. The original interleaving below uses legacy data.
+    base._check_modern_refusal_for_legacy_collision(root)
     ck_real = root.tmp / "ckpt"
     base._checkpoint_only(root, [(B, 3)], run_id="ck")                 # P0: row 1, study S0
     s0 = root.studies[-1]

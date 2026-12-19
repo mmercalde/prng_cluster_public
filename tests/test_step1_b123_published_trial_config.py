@@ -93,6 +93,7 @@ class Root:
             [{"draw": (100 + i * 37) % 1000, "date": f"2026-01-{i + 1:02d}", "session": "midday"}
              for i in range(24)]))
         self.out = tmp / "optimal_window_config.json"
+        self.legacy_checkpoint = True
 
     def run(self, trials, resume=None, seed_count=1000, seed_start=0, **kw):
         """trials: [(params, bidi)] or [(params, bidi, {options})]; bidi None = pruned."""
@@ -144,6 +145,14 @@ class Root:
             return real_optimize(study, *a, **k)
 
         with self.mp.context() as m:
+            if self.legacy_checkpoint:
+                # d3's named fixtures model checkpoints written with the pre-B160 format.
+                prepare = wif._prepare_checkpoint_run_context
+
+                def legacy_context(**kwargs):
+                    return prepare(**{**kwargs, "fresh_run_id": ""})
+
+                m.setattr(wif, "_prepare_checkpoint_run_context", legacy_context)
             import coordinator
             m.setattr(coordinator, "MultiGPUCoordinator", Coord)
             m.setattr(wo, "MultiGPUCoordinator", Coord)
@@ -716,59 +725,82 @@ def _lose_file(root):
 def _checkpoint_only(root, trials, run_id="crashed", **kw):
     """The trials run and are checkpointed, but the publication fails."""
     with root.mp.context() as m:
-        m.setattr(wif, "_flush_run_id", lambda: run_id)
+        if root.legacy_checkpoint:
+            m.setattr(wif, "_flush_run_id", lambda: run_id)
+        else:
+            m.setenv("PRNG_CHECKPOINT_RUN_ID", run_id)
         m.setattr(rf, "finalize_run", _refuse)
         with pytest.raises(rf.PublicationError):
             root.run(trials, **kw)
 
 
+def _assert_cross_study_refusal(root, trials, *, resume, resume_checkpoint):
+    # B160 and the owner's 2026-12-15 20:53 ruling require a refusal
+    # before the objective or any checkpoint, study or publication write.
+    def snapshot():
+        return {p.relative_to(root.tmp): _sha(p) for p in root.tmp.rglob("*")
+                if p.is_file()}
+
+    before = snapshot()
+    ordinals = root.ordinals.copy()
+    with pytest.raises(wob.CheckpointStudyBindingRefusal,
+                       match="has no binding to checkpoint run") as error:
+        root.run(trials, resume=resume, resume_checkpoint=resume_checkpoint)
+    assert resume in str(error.value)
+    assert root.ordinals == ordinals
+    assert snapshot() == before
+
+
+def _check_modern_refusal_for_legacy_collision(root):
+    """Exercise B160's cross-study wall before probing legacy row attribution."""
+    tmp = root.tmp / "modern-cross-study"
+    (tmp / "optuna_studies").mkdir(parents=True)
+    with root.mp.context() as m:
+        m.chdir(tmp)
+        m.setenv("PRNG_CHECKPOINT_ROOT", str(tmp / "ckpt"))
+        m.setattr(wob, "_OPTUNA_STORAGE_BASE", str(tmp))
+        modern = Root(tmp, root.mp)
+        modern.legacy_checkpoint = False
+        _checkpoint_only(modern, [(A2, 8)])
+        optuna.create_study(study_name="rival", storage=f"sqlite:///{tmp}/optuna_studies/rival.db")
+        _assert_cross_study_refusal(modern, [(C, 0)], resume="rival",
+                                    resume_checkpoint="crashed")
+
+
 @pytest.mark.parametrize("own_bidi", [0, 5])
 def test_checkpointed_rows_are_not_given_to_the_resuming_studys_own_trial(root, own_bidi):
-    """Nothing is lost. Study 1's checkpoint (A2) is finished while resuming study 2, whose own
-    unpublished trial 0 has the same window, ordinal and seed range at other thresholds."""
+    root.legacy_checkpoint = False
     _checkpoint_only(root, [(A2, 8)])
     _checkpoint_only(root, [(A, own_bidi)], run_id="other")
-    c = root.run([(C, 0)], resume=root.studies[-1], resume_checkpoint="crashed")
-    describes(c["published_trials"][0], A2, study_name=root.studies[0], trial_number=0, score=8.0,
-              settings_source="settings_file", **thresholds(A2))
+    _assert_cross_study_refusal(root, [(C, 0)], resume=root.studies[-1], resume_checkpoint="crashed")
 
 
 def test_equal_counts_in_two_studies_are_told_apart_by_the_checkpoint(root):
-    """As above, with equal counts: the run records name the checkpoint the rows went to. Without
-    the settings file that is not known any more, and the two are not guessed at."""
+    root.legacy_checkpoint = False
     _checkpoint_only(root, [(A2, 8)])
     _checkpoint_only(root, [(A, 8)], run_id="other")
-    c = root.run([(C, 0)], resume=root.studies[-1], resume_checkpoint="crashed")
-    describes(c["published_trials"][0], A2, study_name=root.studies[0], trial_number=0,
-              settings_source="settings_file", **thresholds(A2))
-    _lose_file(root)
-    t = _entry()
-    assert (t["settings_source"], t["forward_threshold"]) == ("unavailable", None)
-    assert NOT_SEARCHED in t["settings_unavailable_reason"]
+    _assert_cross_study_refusal(root, [(C, 0)], resume=root.studies[-1], resume_checkpoint="crashed")
 
 
 def test_one_checkpoint_id_used_by_two_runs_is_not_guessed_at(root):
-    """An operator can set the id by hand (PRNG_CHECKPOINT_RUN_ID)."""
+    root.legacy_checkpoint = False
     _checkpoint_only(root, [(A2, 8)])
     _checkpoint_only(root, [(A, 8)])
-    c = root.run([(C, 0)], resume=root.studies[-1], resume_checkpoint="crashed")
-    t = c["published_trials"][0]
-    assert (t["settings_source"], t["forward_threshold"]) == ("unavailable", None)
-    # s326a: the checkpoint binds the rows to the second run, so its trial is the only hit; the
-    # first run's trial names the same id and row number: the id matches two runs (owner 08:25)
-    assert _found(1) in t["settings_unavailable_reason"]
-    assert MORE_THAN_ONE in t["settings_unavailable_reason"]
+    ids = sorted(p.name for p in (root.tmp / "ckpt" / ".s172_checkpoint").glob("crashed--step1_*"))
+    assert len(ids) == 2
+    before = root.ordinals.copy()
+    with pytest.raises(wif.CheckpointResumeError, match="multiple unfinished checkpoints") as error:
+        root.run([(C, 0)], resume=root.studies[-1], resume_checkpoint="crashed")
+    assert all(run_id in str(error.value) for run_id in ids)
+    assert root.ordinals == before
 
 
 def test_writer_takes_no_unproven_trial_while_a_study_is_unreadable(root):
+    root.legacy_checkpoint = False
     _checkpoint_only(root, [(A2, 8)])
     (root.tmp / "optuna_studies" / f"{root.studies[0]}.db").write_bytes(b"not a database" * 99)
     _checkpoint_only(root, [(A, 8)], run_id="other")
-    c = root.run([(C, 2)], resume=root.studies[-1], resume_checkpoint="crashed")
-    own, recovered = c["published_trials"]
-    describes(own, C, settings_source="settings_file", **thresholds(C))   # ran in this process
-    assert recovered["settings_source"] == "unavailable"
-    assert root.studies[0] in recovered["settings_unavailable_reason"]
+    _assert_cross_study_refusal(root, [(C, 2)], resume=root.studies[-1], resume_checkpoint="crashed")
 
 
 @pytest.mark.parametrize("both", [False, True])
@@ -865,31 +897,25 @@ def test_a_trial_without_stored_counts_makes_a_match_unproven(root, rival):
 
 
 def test_a_trial_killed_after_its_counts_were_stored_is_a_doubt_too(root):
-    """Its counts fit, but the kill left it RUNNING, and another study's run finishes its
-    checkpoint. The look-alike that did finish is not proven."""
+    root.legacy_checkpoint = False
     _checkpoint_only(root, [(A2, 8)], run_id="other")
     _checkpoint_only(root, [(A, 8)])
     killed = root.studies[-1]
     _set_trial(root, killed, 0, state="RUNNING", datetime_complete=None)
     _delete_result(root, killed)            # Optuna's own result comes after the counts
-    t = root.run([(C, 0)], resume=root.studies[0], resume_checkpoint="crashed")["published_trials"][0]
-    assert (t["settings_source"], t["forward_threshold"]) == ("unavailable", None)
-    assert f"{killed} trial 0: {NAMES} names these rows but the trial had not finished" in (
-        t["settings_unavailable_reason"])
+    _assert_cross_study_refusal(root, [(C, 0)], resume=root.studies[0], resume_checkpoint="crashed")
 
 
 @pytest.mark.parametrize("state", ["RUNNING", "FAIL"])
 def test_the_state_a_kill_or_an_error_leaves_is_a_doubt(root, state):
-    """Mutants Y1 and Y2 (s212a): a real kill leaves the trial RUNNING, an error leaves it FAIL."""
+    root.legacy_checkpoint = False
     _checkpoint_only(root, [(A2, 8)], run_id="other")
     _counts_never_stored(root, [(A, 8)])
     dead = root.studies[-1]
     _set_trial(root, dead, 0, state=state,
                **({"datetime_complete": None} if state == "RUNNING" else {}))
     _delete_result(root, dead)
-    t = root.run([(C, 0)], resume=root.studies[0], resume_checkpoint="crashed")["published_trials"][0]
-    assert (t["settings_source"], t["forward_threshold"]) == ("unavailable", None)
-    assert f"{dead} trial 0: {NAMES} names these rows but has no stored" in t["settings_unavailable_reason"]
+    _assert_cross_study_refusal(root, [(C, 0)], resume=root.studies[0], resume_checkpoint="crashed")
 
 
 def test_a_doubt_in_the_look_alikes_own_study_counts(root):
@@ -920,18 +946,23 @@ UTC, WEST = "UTC", "America/Los_Angeles"
 
 @pytest.mark.parametrize("ran, read", [(UTC, WEST), (WEST, UTC), (WEST, WEST)])
 def test_a_killed_run_in_another_time_zone_is_still_a_doubt(root, zone, ran, read):
-    """Break 8 (s212a): Optuna stores local times without a zone."""
+    root.legacy_checkpoint = False
     zone(read)
     _checkpoint_only(root, [(A2, 8)], run_id="other")
     zone(ran)
     _counts_never_stored(root, [(A, 8)])
     zone(read)
-    t = root.run([(C, 0)], resume=root.studies[0], resume_checkpoint="crashed")["published_trials"][0]
-    assert (t["settings_source"], t["forward_threshold"]) == ("unavailable", None)
-    assert f"{root.studies[1]} trial 0: {NAMES} names these rows" in t["settings_unavailable_reason"]
+    _assert_cross_study_refusal(root, [(C, 0)], resume=root.studies[0], resume_checkpoint="crashed")
 
 
 def test_order_inside_a_generation_comes_from_the_rows(root):
+    root.legacy_checkpoint = False
+    _checkpoint_only(root, [(C, 0), (C, 0), (A, 8)])
+    root.run([(C, 0)])
+    _assert_cross_study_refusal(root, [(B, 3, {"first_seed": 500})], resume=root.studies[-1], resume_checkpoint="crashed")
+
+
+def test_order_inside_a_generation_comes_from_the_rows_on_a_legacy_checkpoint(root):
     """Not from the Optuna number: it means nothing across studies, may be unknown, and comes
     from a side file."""
     _checkpoint_only(root, [(C, 0), (C, 0), (A, 8)])
@@ -1418,6 +1449,7 @@ def test_q9_a_record_about_nothing_known_blocks_too(root):
     ids=["checkpoint", "counts", "offset"])
 def test_q9_a_damaged_record_blocks_the_rows_of_its_checkpoint_too(root, change):
     """Two runs used one checkpoint id; the record of one of them is damaged."""
+    _check_modern_refusal_for_legacy_collision(root)
     _checkpoint_only(root, [(A2, 8)])
     _checkpoint_only(root, [(A, 8)])
     _edit_record(root, root.studies[-1], lambda r: r.update(change))
@@ -1445,6 +1477,13 @@ def test_q9_only_a_whole_record_shows_that_a_trial_is_of_another_checkpoint(root
 
 # ---- Finding 2: the sha256 of the study the settings came from
 def test_f2_the_study_digest_is_kept(root):
+    root.legacy_checkpoint = False
+    _checkpoint_only(root, [(A, 8)])
+    _checkpoint_only(root, [(B, 0)], run_id="empty")
+    _assert_cross_study_refusal(root, [(C, 2)], resume=root.studies[-1], resume_checkpoint="crashed")
+
+
+def test_f2_the_study_digest_is_kept_on_a_legacy_checkpoint(root):
     studies = root.tmp / "optuna_studies"
     real, read = wob.read_study_snapshot, {}
 
@@ -1603,6 +1642,7 @@ NO_CHECKPOINT_SHOWN = {
 @pytest.mark.parametrize("how", [*NO_CHECKPOINT_SHOWN, "null", "{}"])
 def test_s243_a_record_that_does_not_show_its_checkpoint_blocks_the_rival(root, how):
     """Two runs used one checkpoint id; the rows' own record is damaged past that id."""
+    _check_modern_refusal_for_legacy_collision(root)
     _checkpoint_only(root, [(A2, 8)])
     _checkpoint_only(root, [(A, 8)])
     own = root.studies[-1]
@@ -1770,6 +1810,8 @@ def test_s248_without_file_and_digest_the_entry_is_unavailable(root):
 def _with_a_look_alike(root, lookup, change):
     """The rows' own trial (A) is damaged by `change(study)`; A2 fits the rows too. Returns the
     entry, found by checkpoint id (two runs were given one id) or without a settings file."""
+    if lookup == "checkpoint":
+        _check_modern_refusal_for_legacy_collision(root)
     _checkpoint_only(root, [(A2, 8)], run_id="crashed" if lookup == "checkpoint" else "other")
     if lookup == "checkpoint":
         _checkpoint_only(root, [(A, 8)])

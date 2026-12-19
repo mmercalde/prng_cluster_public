@@ -69,6 +69,9 @@ def _scenario_a_record_fails(root):
     is written first (inside make()), A's rows go into ck, A dies before publishing. Copied from
     s373a's probe (test_s373a_probe.py::_scenario_a_record_fails)."""
     import optuna
+    # B160 and the owner's 2026-12-15 20:53 ruling refuse the modern
+    # cross-study resume. The original interleaving below uses legacy data.
+    base._check_modern_refusal_for_legacy_collision(root)
     ck_real = root.tmp / "ckpt"
     base._checkpoint_only(root, [(B, 3)], run_id="ck")
     s0 = root.studies[-1]

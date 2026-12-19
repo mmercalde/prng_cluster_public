@@ -1254,6 +1254,7 @@ class RunContext:
     sequence: int = 0
     cumulative: List[Dict[str, Any]] = field(default_factory=list)
     resume_provenance: Optional[Dict[str, Any]] = None
+    repair_pair: bool = False
 
     @property
     def seed_end_exclusive(self) -> int:

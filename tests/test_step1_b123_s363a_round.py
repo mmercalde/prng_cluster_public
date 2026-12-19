@@ -39,6 +39,9 @@ def _a_dies_before_publish_c_publishes(root, stray_unreadable):
     `ck`; the binding of row 2 names B). A third process C resumes `ck` from A's study and
     publishes: row 2 is not C's own trial, so `_b123_own_clash` never sees A's record.
     (attack s362a, logs/s362a_probes/test_s362a_c1_probe.py, unchanged)"""
+    # B160 and the owner's 2026-12-15 20:53 ruling refuse the modern
+    # cross-study resume. The original interleaving below uses legacy data.
+    base._check_modern_refusal_for_legacy_collision(root)
     ck_real = root.tmp / "ckpt"
     base._checkpoint_only(root, [(B, 3)], run_id="ck")                 # P0: row 1, study S0
     s0 = root.studies[-1]

@@ -3,12 +3,14 @@
 import sqlite3
 import json
 import hashlib
+import logging
 import time
 import threading
 from typing import Dict, List, Optional, Tuple, Any
 from dataclasses import dataclass, asdict
 from datetime import datetime
 import numpy as np
+from utils.step1_run_identity import is_step1_run_id
 
 @dataclass
 class CacheResult:
@@ -146,6 +148,7 @@ class DistributedPRNGDatabase:
                     hit_at_300              REAL DEFAULT NULL,
                     downstream_score        REAL DEFAULT NULL,
                     downstream_recorded_at  TEXT DEFAULT NULL,
+                    run_id_verified         INTEGER NOT NULL DEFAULT 0,
                     UNIQUE(run_id, trial_number)
                 )
             ''')
@@ -482,21 +485,38 @@ class DistributedPRNGDatabase:
         )
 
 
+    @staticmethod
+    def _begin_step1_history_write(conn):
+        def history_has_verified_column():
+            return any(row[1] == "run_id_verified" for row in conn.execute(
+                "PRAGMA table_info(step1_trial_history)"))
+
+        needs_migration = not history_has_verified_column()
+        conn.execute("BEGIN IMMEDIATE")
+        # Another writer can migrate between the first schema check and the lock.
+        if needs_migration and not history_has_verified_column():
+            conn.execute("""
+                ALTER TABLE step1_trial_history
+                ADD COLUMN run_id_verified INTEGER NOT NULL DEFAULT 0
+            """)
+
     def write_step1_trial(self, run_id, study_name, trial_number, prng_type,
                           seed_range_start, seed_range_end, params,
                           trial_score, forward_survivors, reverse_survivors,
                           bidirectional_survivors, pruned=False):
-        """[S140b] Write one Step 1 Optuna trial to step1_trial_history. INSERT OR IGNORE."""
+        """Write a trial once per run, preserving any score on repeat backfill."""
         try:
             with sqlite3.connect(self.db_path) as conn:
+                self._begin_step1_history_write(conn)
                 conn.execute('''
-                    INSERT OR IGNORE INTO step1_trial_history
+                    INSERT INTO step1_trial_history
                     (run_id,study_name,trial_number,recorded_at,prng_type,
                      seed_range_start,seed_range_end,window_size,offset,
                      skip_min,skip_max,session,forward_threshold,reverse_threshold,
                      trial_score,forward_survivors,reverse_survivors,
-                     bidirectional_survivors,pruned)
-                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                     bidirectional_survivors,pruned,run_id_verified)
+                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                    ON CONFLICT(run_id,trial_number) DO NOTHING
                 ''', (run_id,study_name,trial_number,datetime.now().isoformat(),
                        prng_type,seed_range_start,seed_range_end,
                        params.get('window_size'),params.get('offset'),
@@ -504,26 +524,37 @@ class DistributedPRNGDatabase:
                        params.get('time_of_day',params.get('session')),
                        params.get('forward_threshold'),params.get('reverse_threshold'),
                        trial_score,forward_survivors,reverse_survivors,
-                       bidirectional_survivors,1 if pruned else 0))
+                       bidirectional_survivors,1 if pruned else 0,
+                       int(is_step1_run_id(run_id))))
         except Exception as e:
             import logging; logging.getLogger(__name__).warning(f"[TRIAL_HISTORY] write_step1_trial failed: {e}")
 
     def write_downstream_score(self, run_id, hit_at_20, hit_at_100, hit_at_300, downstream_score):
-        """[S140b] Write Chapter 13 accuracy back to step1_trial_history rows for run_id."""
+        """Write a score for the caller's verified run identity."""
+        logger = logging.getLogger(__name__)
+        if not is_step1_run_id(run_id):
+            logger.warning("[TRIAL_HISTORY] downstream write-back skipped "
+                           "cause=unverified_step1_run_id run_id=%s", run_id)
+            return 0
         try:
             with sqlite3.connect(self.db_path) as conn:
+                self._begin_step1_history_write(conn)
                 cursor = conn.execute('''
                     UPDATE step1_trial_history
                     SET hit_at_20=?,hit_at_100=?,hit_at_300=?,
                         downstream_score=?,downstream_recorded_at=?
-                    WHERE run_id=?
+                    WHERE run_id=? AND run_id_verified=1
                 ''', (hit_at_20,hit_at_100,hit_at_300,downstream_score,
                        datetime.now().isoformat(),run_id))
-                import logging; logging.getLogger(__name__).info(
-                    f"[TRIAL_HISTORY] downstream_score written run_id={run_id} rows={cursor.rowcount}")
+                if cursor.rowcount:
+                    logger.info("[TRIAL_HISTORY] downstream_score written run_id=%s rows=%d",
+                                run_id, cursor.rowcount)
+                else:
+                    logger.warning("[TRIAL_HISTORY] downstream write-back skipped "
+                                   "cause=unknown_step1_run_id run_id=%s", run_id)
                 return cursor.rowcount
         except Exception as e:
-            import logging; logging.getLogger(__name__).warning(f"[TRIAL_HISTORY] write_downstream_score failed: {e}")
+            logger.warning("[TRIAL_HISTORY] write_downstream_score failed: %s", e)
             return 0
 
     def get_best_step1_params(self, prng_type, limit=5):

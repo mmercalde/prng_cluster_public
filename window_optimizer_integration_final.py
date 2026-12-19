@@ -44,9 +44,43 @@ Saves ALL survivors from ALL trials with window metadata for temporal diversity
 """
 
 from typing import Dict, Any, List, Tuple
+from pathlib import Path
 import json
 import os
 from window_optimizer import WindowConfig, TestResult
+from utils.step1_run_identity import checkpoint_step1_run_id, is_step1_run_id, new_step1_run_id
+
+
+_PARTITION_HISTORY_ATTR = "step1_trial_history"
+
+
+def _backfill_partition_trial_history(database, study):
+    """Replay completed, attributed trials from a shared Optuna study."""
+    submitted = 0
+    skipped = 0
+    for trial in study.trials:
+        origin = trial.user_attrs.get(_PARTITION_HISTORY_ATTR) or {}
+        if trial.state.name != "COMPLETE" or not is_step1_run_id(origin.get("run_id")):
+            skipped += 1
+            continue
+        params = dict(trial.params, time_of_day=origin["time_of_day"])
+        params.setdefault("forward_threshold", 0.49)
+        params.setdefault("reverse_threshold", 0.49)
+        database.write_step1_trial(
+            run_id=origin["run_id"],
+            study_name=study.study_name,
+            trial_number=trial.number,
+            prng_type=origin["prng_type"],
+            seed_range_start=origin["seed_range_start"],
+            seed_range_end=origin["seed_range_end"],
+            params=params,
+            trial_score=float(trial.value or 0.0),
+            forward_survivors=0,
+            reverse_survivors=0,
+            bidirectional_survivors=int(trial.value or 0),
+        )
+        submitted += 1
+    return submitted, skipped
 
 # S134: Lazy imports for persistent worker path — only loaded when flag is set
 try:
@@ -382,6 +416,8 @@ from utils.checkpoint_d6_2 import (                              # [S172 D6.2]
     MEMBER_B_NAME as _CHECKPOINT_BINARY_NAME,
     CHECKPOINT_DIRNAME as _CHECKPOINT_DIRNAME,
     CheckpointError as _CheckpointError,
+    CheckpointRecoveryError as _CheckpointRecoveryError,
+    ROW_B_INVALID as _CHECKPOINT_ROW_B_INVALID,
     RunContext as _CheckpointRunContext,
     build_run_context_digest as _build_run_context_digest,
     recover_checkpoint as _recover_checkpoint,
@@ -427,6 +463,7 @@ from utils.checkpoint_d6_2 import (                              # [S172 D6.2]
 _CHECKPOINT_TMP_SUFFIX  = ".flush-{pid}.tmp"
 _CHECKPOINT_ROOT_ENV    = "PRNG_CHECKPOINT_ROOT"
 _CHECKPOINT_RUN_ID_ENV  = "PRNG_CHECKPOINT_RUN_ID"
+_CHECKPOINT_COMPLETE = "step1_complete"
 
 # The two names this snapshot may never resolve to, at any depth.
 _FINALIZER_ALIAS_NAMES = ("bidirectional_survivors_all.npz",
@@ -577,9 +614,10 @@ _flush_run_context = None
 
 def _install_flush_run_context(context) -> None:
     """Install this process's D6.2 run context. Once per run."""
-    global _flush_run_context, _flush_sequence
+    global _flush_run_context, _flush_sequence, _flush_last_count
     _flush_run_context = context
     _flush_sequence = int(getattr(context, "sequence", 0))
+    _flush_last_count = 0
 
 
 def _active_flush_run_context():
@@ -990,10 +1028,43 @@ def _checkpoint_execution_set_id():
     return None if _set is None else _set.set_id()
 
 
+def _select_checkpoint_run_id(selector: str) -> str:
+    """Resolve an exact run ID or the single unfinished checkpoint under a label."""
+    if not selector:
+        return ""
+    root = _flush_checkpoint_root()
+    exact = Path(_resolve_checkpoint_dir(root, selector))
+    if exact.exists():
+        return selector
+
+    prefix = f"{selector}--"
+    matches = []
+    known_label = selector == os.environ.get(_CHECKPOINT_RUN_ID_ENV)
+    for entry in exact.parent.glob(f"{prefix}step1_*"):
+        if not is_step1_run_id(entry.name[len(prefix):]):
+            continue
+        directory = Path(_resolve_checkpoint_dir(root, entry.name))
+        known_label = True
+        if ((directory / _CHECKPOINT_ALL_NAME).exists()
+                or (directory / _CHECKPOINT_BINARY_NAME).exists()):
+            if not (directory / _CHECKPOINT_COMPLETE).exists():
+                matches.append(entry.name)
+    if len(matches) > 1:
+        raise CheckpointResumeError(
+            f"checkpoint label {selector!r} matches multiple unfinished checkpoints: "
+            + ", ".join(sorted(matches)))
+    if matches:
+        return matches[0]
+    # Preserve the missing-checkpoint refusal for an explicit modern run ID.
+    return selector if checkpoint_step1_run_id(selector) and not known_label else ""
+
+
 def _prepare_checkpoint_run_context(*, dataset_path: str, prng_base: str,
                                     skip_modes_executed, seed_start: int,
                                     seed_count: int, resume_checkpoint: str,
-                                    resume_study: bool, skip_delivery_on: bool = False):
+                                    resume_study: bool, skip_delivery_on: bool = False,
+                                    fresh_run_id: str = "", fresh_label: str = "",
+                                    defer_resume_writes: bool = False):
     """Build the D6.2 run context, honouring §4.4's combination matrix.
 
     Returns `(context, resume_record_ordinal_floor_or_None)` — the second value
@@ -1052,9 +1123,12 @@ def _prepare_checkpoint_run_context(*, dataset_path: str, prng_base: str,
     _digest = _build_run_context_digest(_components)
 
     if not resume_checkpoint:
-        # Rows 1 and 2 of the matrix: a fresh checkpoint under THIS process's
-        # run id. `resume_study` keeps its existing Optuna behaviour, untouched.
-        _run_id = _validate_checkpoint_run_id(_flush_run_id())
+        # Each optimizer invocation has its own checkpoint. Keep a configured
+        # checkpoint label as a prefix so it cannot merge fresh invocations.
+        _label = fresh_label or os.environ.get(_CHECKPOINT_RUN_ID_ENV)
+        if fresh_run_id and _label:
+            fresh_run_id = f"{_validate_checkpoint_run_id(_label)}--{fresh_run_id}"
+        _run_id = _validate_checkpoint_run_id(fresh_run_id or _flush_run_id())
         _ctx = _CheckpointRunContext(
             run_id=_run_id,
             checkpoint_dir=_resolve_checkpoint_dir(_flush_checkpoint_root(),
@@ -1100,8 +1174,7 @@ def _prepare_checkpoint_run_context(*, dataset_path: str, prng_base: str,
         # `next - 1`.
         sequence=int(_outcome.next_sequence) - 1,
         cumulative=[dict(r) for r in _outcome.records],
-        resume_provenance=_outcome.provenance())
-    _install_flush_run_context(_ctx)
+        resume_provenance=_outcome.provenance(), repair_pair=_outcome.repair_pair)
 
     # [BOUNDED REPAIR §1.3.1] The maximum recovered RECORD ORDINAL. Named for
     # what it is: `trial_number` is a canonical RECORD field, 1-based, produced
@@ -1116,13 +1189,23 @@ def _prepare_checkpoint_run_context(*, dataset_path: str, prng_base: str,
     print(f"[S172-D6.2-CHECKPOINT] the optimizer execution cursor is NOT "
           f"restored — D6.2 does not claim it (REV5 §0).")
 
-    if _outcome.repair_pair:
+    if not defer_resume_writes:
+        _persist_checkpoint_resume(_ctx)
+    return _ctx, _record_ordinal_floor
+
+
+def _persist_checkpoint_resume(context):
+    _install_flush_run_context(context)
+    if checkpoint_step1_run_id(context.run_id):
+        # An exact ID can reopen a finished run. Clearing its marker allows
+        # label recovery if this new attempt is interrupted.
+        Path(context.checkpoint_dir, _CHECKPOINT_COMPLETE).unlink(missing_ok=True)
+    if context.repair_pair:
         # §5 — a fresh pair is installed and validated BEFORE optimization
         # continues. Rows 1, 2, 4 and 5 all reach here; row 6 (a consistent
         # same-transaction pair) does not, because there is nothing to repair.
-        _install_repaired_checkpoint_pair(_ctx, {})
-    _write_resume_provenance(_ctx)
-    return _ctx, _record_ordinal_floor
+        _install_repaired_checkpoint_pair(context, {})
+    _write_resume_provenance(context)
 
 
 #: §4.5 — where the durable resumed-run provenance is persisted. A sibling of
@@ -2914,9 +2997,8 @@ def add_window_optimizer_to_coordinator():
                         step1_sampler: str = 'optuna_bayesian',   # [STEP1 SAMPLER] hop 3 of 3
                         step1_sampler_seed: int = None,           # [STEP1 SAMPLER] hop 3 of 3
                         rule_a_cap: str = 'on'):     # [ITEM 6 LANE C] Step 0 switch b, hop 3 of 3
-        # ── [S172 Phase-5 D6.2 §4.1] THE SELECTOR IS A RUN ID. ONE API. ──────
-        # `resume_checkpoint` is a CHECKPOINT RUN ID, never a path and never a
-        # handle. Empty means no resume. It is resolved EXCLUSIVELY beneath
+        # `resume_checkpoint` accepts an exact run ID or a checkpoint label.
+        # Empty means no resume. It is resolved exclusively beneath
         # `.s172_checkpoint/<run_id>/`, with no absolute path, no `..`, no
         # newest-directory discovery at any layer, and no mutable path in
         # `run_context_digest`. Addendum §3 adds the grammar wall: a single
@@ -3045,6 +3127,15 @@ def add_window_optimizer_to_coordinator():
         if _s1_search_ctx is not None:
             _wad_search_check(_s1_search_ctx["record"].search_space or {}, _s1_anchor_tag,
                               _s1_search_ctx["record"].search_id)
+        _checkpoint_selector = resume_checkpoint
+        resume_checkpoint = _select_checkpoint_run_id(_checkpoint_selector)
+        if resume_checkpoint and resume_study:
+            _resume_dir = _resolve_checkpoint_dir(_flush_checkpoint_root(), resume_checkpoint)
+            if (resume_checkpoint != _checkpoint_selector
+                    and Path(_resume_dir, _CHECKPOINT_COMPLETE).exists()):
+                raise CheckpointResumeError(
+                    f"checkpoint {resume_checkpoint!r} finished while selecting "
+                    f"label {_checkpoint_selector!r}")
         _step1_budget_preflight(resume_study=resume_study, study_name=study_name,
                                 max_iterations=max_iterations)
         _s1_chunk = Step1ChunkState(_s1_search_ctx, prng_base, test_both_modes,
@@ -3118,6 +3209,7 @@ def add_window_optimizer_to_coordinator():
         # Both share the same SQLite Optuna DB via RDBStorage(timeout=20s).
         # Replaces the broken n_jobs=N threading approach (shared CUDA context).
         # ====================================================================
+        _step1_run_id = "" if resume_checkpoint else new_step1_run_id()
         if n_parallel > 1:
             import multiprocessing as _mp
             import glob as _mpglob
@@ -3324,6 +3416,13 @@ def add_window_optimizer_to_coordinator():
                             forward_threshold=round(ft, 2),
                             reverse_threshold=round(rt, 2),
                         )
+                        trial.set_user_attr(_PARTITION_HISTORY_ATTR, {
+                            "run_id": _step1_run_id,
+                            "prng_type": prng_base_w,
+                            "seed_range_start": seed_start_w,
+                            "seed_range_end": seed_start_w + seed_count_w - 1,
+                            "time_of_day": ",".join(cfg.sessions),
+                        })
                         result = _local_test(cfg, optuna_trial=trial)
                         result.iteration = trial.number
                         score = float(result.bidirectional_count)
@@ -3570,7 +3669,7 @@ def add_window_optimizer_to_coordinator():
                         _mp_storage_url, _mp_study_name,
                         _trials_per_worker[_pi],
                         _rq,
-                        f'/tmp/partition_{_pi}_survivors_{_mp_study_name}.json',
+                        f'/tmp/partition_{_pi}_survivors_{_step1_run_id}.json',
                         _warm_start_params,                              # [S140b-NP2]
                         getattr(self, 'use_persistent_workers', False),  # [S163-KARG-FIX1] hop 2
                         getattr(self, 'pwc_transport', 'tcp'),           # [S163-KARG-FIX1] hop 2
@@ -3615,7 +3714,7 @@ def add_window_optimizer_to_coordinator():
             import json as _json2
             import os as _os2
             for _pi in range(n_parallel):
-                _tf_path = f'/tmp/partition_{_pi}_survivors_{_mp_study_name}.json'
+                _tf_path = f'/tmp/partition_{_pi}_survivors_{_step1_run_id}.json'
                 if _os2.path.exists(_tf_path):
                     print(f"   Process-{_pi} complete -- merging survivors from temp file")
                     try:
@@ -3684,54 +3783,15 @@ def add_window_optimizer_to_coordinator():
                 results['rule_a_cap'] = _rac_record('partition')
             optimizer.save_results(results, output_file)
 
-            # [S142-B] Canonical trial history backfill from shared study
-            # _worker_obj writes are opportunistic. This is the authoritative write.
+            # [S142-B] Replaying tagged trials also recovers history if an
+            # earlier parent stopped before backfilling this study.
             print(f"\n   [TRIAL_HISTORY] Backfilling from shared study ({len(_fin_study.trials)} trials)...")
             try:
                 from database_system import DistributedPRNGDatabase as _DBFILL
-                _db_fill = _DBFILL()
-                _si_opts = (bounds.session_options
-                            if hasattr(bounds, 'session_options')
-                            else [['midday'], ['evening'], ['morning']])
-                _fill_written = 0
-                _fill_skipped = 0
-                for _ft in _fin_study.trials:
-                    if _ft.state.name != 'COMPLETE':
-                        _fill_skipped += 1
-                        continue
-                    _fparams = _ft.params or {}
-                    _fsi = _fparams.get('session_idx', 0)
-                    _fsess_raw = (_si_opts[_fsi]
-                                  if isinstance(_si_opts, list) and _fsi < len(_si_opts)
-                                  else ['unknown'])
-                    _fsess = (','.join(_fsess_raw)
-                              if isinstance(_fsess_raw, (list, tuple))
-                              else str(_fsess_raw))
-                    _db_fill.write_step1_trial(
-                        run_id=f"step1_{prng_base}_{int(seed_start)}",  # [S142-C] canonical run_id, no suffix
-                        study_name=_mp_study_name,
-                        trial_number=int(_ft.number),
-                        prng_type=str(prng_base),
-                        seed_range_start=int(seed_start),
-                        seed_range_end=int(seed_start + seed_count - 1),
-                        params={
-                            'window_size':       _fparams.get('window_size'),
-                            'offset':            _fparams.get('offset'),
-                            'skip_min':          _fparams.get('skip_min'),
-                            'skip_max':          _fparams.get('skip_max'),
-                            'time_of_day':       _fsess,
-                            'forward_threshold': _fparams.get('forward_threshold', 0.49),
-                            'reverse_threshold': _fparams.get('reverse_threshold', 0.49),
-                        },
-                        trial_score=float(_ft.value or 0.0),
-                        forward_survivors=0,
-                        reverse_survivors=0,
-                        bidirectional_survivors=int(_ft.value or 0),
-                        pruned=False
-                    )
-                    _fill_written += 1
+                _fill_written, _fill_skipped = _backfill_partition_trial_history(
+                    _DBFILL(), _fin_study)
                 print(f"   [TRIAL_HISTORY] Backfill complete: "
-                      f"{_fill_written} written, {_fill_skipped} skipped (PRUNED)")
+                      f"{_fill_written} submitted, {_fill_skipped} skipped (incomplete or unbound)")
             except Exception as _fill_e:
                 print(f"   [TRIAL_HISTORY] Backfill failed (non-fatal): {_fill_e}")
 
@@ -3790,8 +3850,20 @@ def add_window_optimizer_to_coordinator():
                 resume_checkpoint=resume_checkpoint,
                 resume_study=resume_study,
                 skip_delivery_on=_s1_skip_delivery_on,
+                fresh_run_id=_step1_run_id,
+                fresh_label=_checkpoint_selector if not resume_checkpoint else "",
+                defer_resume_writes=bool(resume_checkpoint
+                                         and checkpoint_step1_run_id(resume_checkpoint)),
             )
-        _install_flush_run_context(_d6_2_context)
+        _resumed_step1_run_id = (
+            checkpoint_step1_run_id(_d6_2_context.run_id) if resume_checkpoint else None
+        )
+        if _resumed_step1_run_id:
+            _step1_run_id = _resumed_step1_run_id
+        _checkpoint_dir = (getattr(_d6_2_context, "checkpoint_dir", None)
+                           if not _np2_complete else None)
+        if not _resumed_step1_run_id:
+            _install_flush_run_context(_d6_2_context)
         _s1_chunk.checkpoint_run_id = _d6_2_context.run_id   # [STEP1-SEARCH S8]
         # [B123 s326a, L-H] where this run binds its row numbers; a context without a folder (a
         # stand-in) leaves None: every binding then fails and the rows read unavailable
@@ -4029,7 +4101,7 @@ def add_window_optimizer_to_coordinator():
 
         # [S140b] trial history context — flows to Optuna callback
         _trial_history_ctx = {
-            'run_id':       f"step1_{prng_base}_{int(seed_start)}",
+            'run_id':       _step1_run_id,
             'study_name':   study_name,
             'prng_type':    prng_base,
             'seed_start':   seed_start,
@@ -4044,11 +4116,19 @@ def add_window_optimizer_to_coordinator():
             'warm_start_rev_thresh': warm_start_rev_thresh,
             'warm_start_session_idx': warm_start_session_idx,  # [S166] required by Optuna
         }
+        if _resumed_step1_run_id:
+            _trial_history_ctx['resume_step1_run'] = True
+            _trial_history_ctx['persist_checkpoint_resume'] = lambda: _persist_checkpoint_resume(
+                _d6_2_context)
+        elif resume_checkpoint:
+            _trial_history_ctx['legacy_checkpoint_uri'] = Path(
+                _d6_2_context.checkpoint_dir).resolve().as_uri()
         if _s1_skip_exact_pin is not None:
             # [SKIP-DELIVERY SWITCH] only a switched run that cannot sample carries it
             _trial_history_ctx['skip_delivery_exact_pin'] = _s1_skip_exact_pin
 
         if not _np2_complete:  # [S142-B] skip single-process search for NP2
+            from window_optimizer_bayesian import CheckpointStudyBindingRefusal
             try:
                 results = optimizer.optimize(
                     strategy=strategy,
@@ -4063,6 +4143,8 @@ def add_window_optimizer_to_coordinator():
                     trse_context_file=trse_context_file,    # S123 TRSE thread
                     trial_history_context=_trial_history_ctx  # [S140b]
                 )
+            except CheckpointStudyBindingRefusal:
+                raise
             except Exception as _s1_search_exc:
                 # [STEP1-SEARCH S7] a search that raised earns no credit; the attempt is
                 # recorded as non-certifying, and the exception is re-raised unchanged.
@@ -4267,7 +4349,7 @@ def add_window_optimizer_to_coordinator():
         _artifact_d3_5 = _finalize_run_d3_5(
             _raw_candidates_d3_5,
             output_root=_Path_d3_5.cwd(),
-            run_id=f"step1_{prng_base}_{int(seed_start)}",   # [S142-C] canonical
+            run_id=_trial_history_ctx['run_id'],
             prng_base=prng_base,
             skip_modes_executed=_skip_modes_d3_5,
             seed_start=int(seed_start),
@@ -4423,6 +4505,11 @@ def add_window_optimizer_to_coordinator():
         except Exception as e:
             print(f"Note: New results format unavailable: {e}")
 
+        if _checkpoint_dir and checkpoint_step1_run_id(_d6_2_context.run_id):
+            _complete_marker = Path(_checkpoint_dir, _CHECKPOINT_COMPLETE)
+            _complete_marker.parent.mkdir(parents=True, exist_ok=True)
+            _complete_marker.touch()
+            _flush_fsync_dir(_checkpoint_dir)
         return results
 
     _orig_optimize_window = optimize_window

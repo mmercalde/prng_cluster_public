@@ -36,6 +36,9 @@ def _scenario(root, before_c=None, stray_unreadable=True):
     """As test_step1_b123_s363a_round._a_dies_before_publish_c_publishes (s362a's F1 route; copied
     from s369a's probe test_s369a_f1_probe.py::_scenario, unchanged): A's rows are in `ck`, the
     binding of row 2 names B, A's record (ck, 2, A) is in study s0, which C resumes."""
+    # B160 and the owner's 2026-12-15 20:53 ruling refuse the modern
+    # cross-study resume. The original interleaving below uses legacy data.
+    base._check_modern_refusal_for_legacy_collision(root)
     ck_real = root.tmp / "ckpt"
     base._checkpoint_only(root, [(B, 3)], run_id="ck")                 # P0: row 1, study S0
     s0 = root.studies[-1]

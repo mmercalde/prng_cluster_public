@@ -335,15 +335,18 @@ not the Ultra subscription. Read ~/claude-api-agents/README.md before first use.
   exception and needs a one-line reason.
 - Every build gets an attack agent that did not write the code, before any
   Beta round.
-- An agent runs only the suites it touched. Proof routine (owner rule, 2026-12-15 18:00; replaces the
+- An agent runs only the suites it touched. Proof routine (owner rule, 2026-12-15 18:00, amended 20:30; replaces the
   fresh-copy full/short proof rule of 2026-12-11 22:05 and the every-3rd-landing main proof of
   2026-12-14 10:11; the shared-path list is retired as a gate):
-  1. **Landing gate = targeted proof:** every test file that imports or names a changed path, plus
-     `docs/PROOF_CORE_LIST.md`, run in NEW only, using every core. land_defaults runs only when Step 5
-     or the landing path changes.
+  1. **Landing gate = targeted proof:** every test file that imports or names a changed path, and every
+     test file the package adds or changes, plus `docs/PROOF_CORE_LIST.md`, run in NEW only, using every
+     core. Each test file runs in one form; a file keeps its script form whenever its pytest form
+     collects nothing. land_defaults runs only when Step 5 or the landing path changes.
   2. **BASE is run once per main commit and cached** (results and per-suite times, keyed by main sha).
      NEW reds are compared against that cache; a red not in the cache is rerun alone in both.
      A cache stays valid across docs-only commits (no change outside docs/ and *.md files).
+     `scripts/todo_landing_check.py`, and any suite that reads docs/ or git history, always runs in NEW;
+     the cache never stands in for them.
   3. **Full proof = a nightly unattended run on main** (nohup, CPU only), not tied to landings. A new red
      there is traced to its landing and fixed forward.
   4. **Each item gets at most two attack/fix rounds.** After that, the remaining findings go to the owner

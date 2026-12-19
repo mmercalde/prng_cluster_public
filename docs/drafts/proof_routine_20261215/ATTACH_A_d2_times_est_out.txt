@@ -1,0 +1,146 @@
+== d2 top 20 suites by time (max of BASE/NEW, seconds)
+  4751  sc  tests/test_step1_search_record_stage1.py   BASE=4751 NEW=4445 w=8
+  2261  sc  tests/test_s172_admission_stall.py   BASE=2176 NEW=2261 w=13
+  1440  sc  tests/test_item4c_history_binding.py   BASE=1440 NEW=1433 w=8
+  1409  py  scripts/diagnostics/e2e_walk_forward_selftest.py --sections W  BASE=1332 NEW=1409 w=8
+  1330  py  tests/test_r22_lightgbm_final_fit_settings.py   BASE=1330 NEW=1330 w=12
+   984  py  scripts/diagnostics/e2e_walk_forward_selftest.py --sections G --g-workers 1  BASE=976 NEW=984 w=10
+   825  py  tests/test_step3_history_guard.py   BASE=824 NEW=825 w=6
+   788  py  tests/test_selfplay_nn.py   BASE=787 NEW=788 w=12
+   644  sc  scripts/diagnostics/e2e_wf_retrain_selftest.py   BASE=597 NEW=644 w=8
+   519  sc  tests/test_item4b_input_binding.py   BASE=519 NEW=514 w=8
+   515  sc  tests/test_s172_d6_2_checkpoint_reconciliation.py   BASE=509 NEW=515 w=13
+   473  sc  tests/test_step0_trse_repair.py   BASE=466 NEW=473 w=12
+   322  sc  tests/test_item4_step2_reach.py   BASE=322 NEW=320 w=8
+   318  sc  tests/test_s172_miner_seed_start.py   BASE=306 NEW=318 w=13
+   306  sc  tests/test_step1_random_screen.py   BASE=306 NEW=301 w=8
+   290  sc  tests/test_s81b_stale_chunk_off.py   BASE=290 NEW=254 w=4
+   285  py  tests/test_grading_link.py   BASE=284 NEW=285 w=4
+   268  py  tests/test_rig_seam_probe_controller.py   BASE=268 NEW=267 w=4
+   241  py  tests/test_walk_forward_gate_stats.py   BASE=241 NEW=241 w=4
+   221  sc  tests/test_step0_switches_item6c.py   BASE=220 NEW=221 w=12
+d2 total suite-seconds (sum of max): 24572
+
+== targeted: 61 test files name a changed path; core list 14; union 70 files; 107 list entries (py+sc forms)
+files not in d2's lists (no d2 time): 6
+    tests/attack_s332a/b123_s363a_cli_probe.py
+    tests/attack_s332a/b123_s367a_config_file_probe.py
+    tests/attack_s95x/probe_s95x.py
+    tests/test_step1_b123_published_trial_config.py
+    tests/test_step1_b123_s363a_round.py
+    tests/test_step1_b123_s367a_round.py
+targeted suite-seconds (sum): 9757
+  1 parallel clones (longest first): wall ~162 min
+  4 parallel clones (longest first): wall ~79 min
+  6 parallel clones (longest first): wall ~79 min
+  8 parallel clones (longest first): wall ~79 min
+  10 parallel clones (longest first): wall ~79 min
+
+== targeted entries by time
+  4751  sc  tests/test_step1_search_record_stage1.py   BASE_rc=0 NEW_rc=0 w=8
+  1440  sc  tests/test_item4c_history_binding.py   BASE_rc=1 NEW_rc=1 w=8
+   515  sc  tests/test_s172_d6_2_checkpoint_reconciliation.py   BASE_rc=1 NEW_rc=1 w=13
+   473  sc  tests/test_step0_trse_repair.py   BASE_rc=1 NEW_rc=1 w=12
+   318  sc  tests/test_s172_miner_seed_start.py   BASE_rc=1 NEW_rc=1 w=13
+   306  sc  tests/test_step1_random_screen.py   BASE_rc=0 NEW_rc=0 w=8
+   221  sc  tests/test_step0_switches_item6c.py   BASE_rc=0 NEW_rc=0 w=12
+   219  py  tests/test_hash_policy_b1_b6.py   BASE_rc=1 NEW_rc=1 w=12
+   176  sc  tests/test_owner_land.py   BASE_rc=0 NEW_rc=0 w=4
+   154  sc  tests/test_pwc_backup_stage2.py   BASE_rc=0 NEW_rc=0 w=4
+   146  sc  tests/test_s172_phase5_d1_engine.py   BASE_rc=1 NEW_rc=1 w=13
+   105  sc  tests/test_s172_phase4_coordinator.py   BASE_rc=0 NEW_rc=1 w=13
+    93  sc  tests/test_s172_window_anchor_brief_i.py   BASE_rc=1 NEW_rc=1 w=13
+    76  sc  tests/test_window_anchor_brief2.py   BASE_rc=0 NEW_rc=0 w=4
+    68  sc  tests/test_step1_screen.py   BASE_rc=0 NEW_rc=0 w=8
+    62  py  tests/test_watcher_applied_record.py   BASE_rc=0 NEW_rc=0 w=4
+    57  sc  tests/test_s172_staging_backpressure.py   BASE_rc=0 NEW_rc=0 w=13
+    53  py  tests/test_walk_forward_gate_core.py   BASE_rc=0 NEW_rc=0 w=4
+    50  sc  tests/test_s172_threshold_propagation.py   BASE_rc=1 NEW_rc=1 w=13
+    49  py  tests/test_step23_auto_proof.py   BASE_rc=0 NEW_rc=0 w=24
+    48  sc  tests/test_miner_skip_switch.py   BASE_rc=0 NEW_rc=0 w=4
+    41  sc  tests/test_seed_domain_cursor_amendment.py   BASE_rc=1 NEW_rc=1 w=4
+    34  sc  tests/test_s172_admission_binding.py   BASE_rc=1 NEW_rc=1 w=13
+    25  sc  tests/test_pwc_stage1.py   BASE_rc=0 NEW_rc=0 w=4
+    25  sc  tests/test_gate12_cleantree_admission.py   BASE_rc=0 NEW_rc=0 w=8
+    24  sc  tests/test_pwc_backup_step1.py   BASE_rc=0 NEW_rc=0 w=4
+    20  sc  tests/test_chapter1_p0_corrections.py   BASE_rc=0 NEW_rc=0 w=4
+    18  py  tests/test_benching_switch.py   BASE_rc=1 NEW_rc=1 w=4
+    17  py  tests/test_walk_forward_gate_attack_leak.py   BASE_rc=0 NEW_rc=0 w=4
+    14  py  tests/test_dataset_histories.py   BASE_rc=0 NEW_rc=0 w=4
+    12  py  tests/test_b107_trial_end_flush.py   BASE_rc=0 NEW_rc=0 w=4
+    10  sc  tests/test_s172_small_repairs_part3.py   BASE_rc=0 NEW_rc=0 w=13
+    10  sc  tests/test_s172_process_sharded_import_gate.py   BASE_rc=0 NEW_rc=0 w=13
+     8  sc  tests/test_s172_phase5_d3_5_finalizer.py   BASE_rc=1 NEW_rc=1 w=13
+     5  sc  tests/test_s172_phase6_p05_dataset_authority.py   BASE_rc=0 NEW_rc=0 w=13
+     5  py  tests/test_gate_reservation.py   BASE_rc=0 NEW_rc=0 w=4
+     5  py  tests/attack2_item7/test_res_leak.py   BASE_rc=0 NEW_rc=0 w=4
+     4  sc  tests/test_pwc_backup_stage3.py   BASE_rc=1 NEW_rc=1 w=4
+     4  sc  tests/test_extract_pwc_bundle.py   BASE_rc=0 NEW_rc=0 w=4
+     3  sc  tests/test_step1_credit_wal.py   BASE_rc=0 NEW_rc=0 w=8
+     3  sc  tests/test_s172_run4_routing_patch.py   BASE_rc=1 NEW_rc=1 w=13
+     3  sc  tests/test_s172_phase5_d6_threshold_path.py   BASE_rc=1 NEW_rc=1 w=13
+     3  sc  tests/test_s172_phase5_d6_production_adapter.py   BASE_rc=1 NEW_rc=1 w=13
+     3  sc  tests/test_s172_phase1_scaffolding.py   BASE_rc=0 NEW_rc=0 w=13
+     3  sc  tests/test_s172_d6_1_flush_durability.py   BASE_rc=0 NEW_rc=0 w=13
+     3  sc  tests/test_pwc_stage3_r1_fixes.py   BASE_rc=0 NEW_rc=0 w=4
+     3  py  tests/test_s172_phase5_d3_25_candidate_ingress.py   BASE_rc=5 NEW_rc=5 w=4
+     3  py  tests/test_gate12_cleantree_admission.py   BASE_rc=5 NEW_rc=5 w=4
+     3  py  tests/test_b39_s149_no_alias_write.py   BASE_rc=0 NEW_rc=0 w=4
+     3  py  tests/test_b106_finalizer_alias_guard.py   BASE_rc=0 NEW_rc=0 w=4
+     2  sc  tests/test_step1_bayes_storage_path.py   BASE_rc=0 NEW_rc=0 w=8
+     2  sc  tests/test_s172_phase5_d3_25_candidate_ingress.py   BASE_rc=0 NEW_rc=0 w=13
+     2  sc  tests/test_gate_prod_shape_scoping.py   BASE_rc=0 NEW_rc=0 w=4
+     2  py  tests/test_why_report_flags.py   BASE_rc=0 NEW_rc=0 w=4
+     2  py  tests/test_watcher_retries_zero_r18.py   BASE_rc=0 NEW_rc=0 w=4
+     2  py  tests/test_watcher_dispatch_nollm_notify.py   BASE_rc=0 NEW_rc=0 w=4
+     2  py  tests/test_s172_phase5_d6_production_adapter.py   BASE_rc=5 NEW_rc=5 w=4
+     2  py  tests/test_registry_ll_register.py   BASE_rc=1 NEW_rc=1 w=4
+     2  py  tests/test_r19_score_carryover.py   BASE_rc=0 NEW_rc=0 w=4
+     2  py  tests/test_pwc_stage3_r1_fixes.py   BASE_rc=5 NEW_rc=5 w=4
+     2  py  tests/test_pwc_backup_step1.py   BASE_rc=5 NEW_rc=5 w=4
+     1  sc  tests/test_s172_staging_partb.py   BASE_rc=0 NEW_rc=0 w=13
+     1  sc  tests/test_s172_resolved_execution_set.py   BASE_rc=0 NEW_rc=0 w=13
+     1  sc  tests/test_s172_phase5_d3_columnizer.py   BASE_rc=0 NEW_rc=0 w=13
+     1  py  tests/test_window_anchor_brief2.py   BASE_rc=5 NEW_rc=5 w=4
+     1  py  tests/test_switch_check.py   BASE_rc=0 NEW_rc=0 w=4
+     1  py  tests/test_step1_screen.py   BASE_rc=5 NEW_rc=5 w=4
+     1  py  tests/test_step1_random_screen.py   BASE_rc=5 NEW_rc=5 w=8
+     1  py  tests/test_step1_bayes_storage_path.py   BASE_rc=5 NEW_rc=5 w=4
+     1  py  tests/test_step0_trse_repair.py   BASE_rc=5 NEW_rc=5 w=12
+     1  py  tests/test_step0_switches_item6c.py   BASE_rc=5 NEW_rc=5 w=12
+     1  py  tests/test_seed_domain_cursor_amendment.py   BASE_rc=5 NEW_rc=5 w=4
+     1  py  tests/test_s172_window_anchor_brief_i.py   BASE_rc=5 NEW_rc=5 w=4
+     1  py  tests/test_s172_threshold_propagation.py   BASE_rc=5 NEW_rc=5 w=4
+     1  py  tests/test_s172_staging_partb.py   BASE_rc=5 NEW_rc=5 w=4
+     1  py  tests/test_s172_staging_backpressure.py   BASE_rc=5 NEW_rc=5 w=4
+     1  py  tests/test_s172_small_repairs_part3.py   BASE_rc=5 NEW_rc=5 w=4
+     1  py  tests/test_s172_run4_routing_patch.py   BASE_rc=5 NEW_rc=5 w=4
+     1  py  tests/test_s172_resolved_execution_set.py   BASE_rc=5 NEW_rc=5 w=4
+     1  py  tests/test_s172_process_sharded_import_gate.py   BASE_rc=5 NEW_rc=5 w=12
+     1  py  tests/test_s172_phase6_p05_dataset_authority.py   BASE_rc=5 NEW_rc=5 w=12
+     1  py  tests/test_s172_phase5_d6_threshold_path.py   BASE_rc=5 NEW_rc=5 w=4
+     1  py  tests/test_s172_phase5_d3_columnizer.py   BASE_rc=5 NEW_rc=5 w=4
+     1  py  tests/test_s172_phase5_d3_5_finalizer.py   BASE_rc=5 NEW_rc=5 w=4
+     1  py  tests/test_s172_phase5_d1_engine.py   BASE_rc=5 NEW_rc=5 w=4
+     1  py  tests/test_s172_phase4_coordinator.py   BASE_rc=5 NEW_rc=5 w=4
+     1  py  tests/test_s172_miner_seed_start.py   BASE_rc=5 NEW_rc=5 w=4
+     1  py  tests/test_s172_d6_2_checkpoint_reconciliation.py   BASE_rc=5 NEW_rc=5 w=12
+     1  py  tests/test_s172_d6_1_flush_durability.py   BASE_rc=5 NEW_rc=5 w=4
+     1  py  tests/test_s172_admission_binding.py   BASE_rc=5 NEW_rc=5 w=4
+     1  py  tests/test_registry_repair.py   BASE_rc=0 NEW_rc=0 w=4
+     1  py  tests/test_pwc_stage1.py   BASE_rc=5 NEW_rc=5 w=4
+     1  py  tests/test_pwc_backup_stage3.py   BASE_rc=5 NEW_rc=5 w=4
+     1  py  tests/test_pwc_backup_stage2.py   BASE_rc=5 NEW_rc=5 w=4
+     1  py  tests/test_owner_land.py   BASE_rc=5 NEW_rc=5 w=4
+     1  py  tests/test_miner_skip_switch.py   BASE_rc=5 NEW_rc=5 w=4
+     1  py  tests/test_item4c_history_binding.py   BASE_rc=5 NEW_rc=5 w=4
+     1  py  tests/test_gate_prod_shape_scoping.py   BASE_rc=5 NEW_rc=5 w=4
+     1  py  tests/test_extract_pwc_bundle.py   BASE_rc=5 NEW_rc=5 w=4
+     1  py  tests/test_discovery_boundary.py   BASE_rc=5 NEW_rc=5 w=22
+     1  py  tests/test_chapter1_p0_corrections.py   BASE_rc=5 NEW_rc=5 w=4
+     1  py  scripts/todo_landing_check.py   BASE_rc=0 NEW_rc=0 w=1
+     0  sc  tests/test_s172_phase5_d3_0_encoding_contract.py   BASE_rc=0 NEW_rc=0 w=13
+     0  py  tests/test_step1_search_record_stage1.py   BASE_rc=5 NEW_rc=5 w=4
+     0  py  tests/test_step1_credit_wal.py   BASE_rc=5 NEW_rc=5 w=4
+     0  py  tests/test_s172_phase5_d3_0_encoding_contract.py   BASE_rc=5 NEW_rc=5 w=4
+     0  py  tests/test_s172_phase1_scaffolding.py   BASE_rc=5 NEW_rc=5 w=4

@@ -171,6 +171,10 @@ class Step1AutopickRefusal(RuntimeError):
     identity matches this run. Nothing was resumed or created."""
 
 
+class CheckpointStudyBindingRefusal(Step1AutopickRefusal):
+    """The selected study did not record this checkpoint's Step 1 run."""
+
+
 # The attribute the integration layer sets on the inner search object.
 _STUDY_IDENTITY_SEAM = "_step1_study_identity"
 
@@ -2188,6 +2192,11 @@ bounds.max_skip_max)
         _resumed_completed = 0
         _fresh_study_name = f"window_opt_{int(time.time())}"
         _fresh_storage_path = f"sqlite:///{_OPTUNA_STORAGE_BASE}/optuna_studies/{_fresh_study_name}.db"
+        _history = trial_history_context or {}
+        _history_run_id = _history.get("run_id")
+        from utils.step1_run_identity import is_step1_run_id, legacy_checkpoint_step1_run_id
+        _history_attr = (f"step1_history:{_history_run_id}"
+                         if is_step1_run_id(_history_run_id) else None)
 
         if resume_study:
             from utils.step1_sampler import (resume_identity_conflict as _s1s_resume_conflict,
@@ -2204,6 +2213,7 @@ bounds.max_skip_max)
                 )
             _resume_found = False
             _autopick_refusals = []
+            _checkpoint_binding_refused = False
             for _candidate_db in _candidate_dbs:
                 if not _os.path.exists(_candidate_db):
                     print(f"   ⚠️  Study DB not found: {_candidate_db}")
@@ -2215,6 +2225,14 @@ bounds.max_skip_max)
                         study_name=_candidate_name,
                         storage=_candidate_storage
                     )
+                    if (_history.get("resume_step1_run") and
+                            _candidate_study.user_attrs.get(_history_attr) is not True):
+                        _line = (f"study {_candidate_name!r} has no binding to "
+                                 f"checkpoint run {_history_run_id!r}")
+                        print(f"   ⛔ {_line}")
+                        _autopick_refusals.append(_line)
+                        _checkpoint_binding_refused = True
+                        continue
                     # [STEP1 SAMPLER] fix pass 2 (Beta R1 Q1), fix pass 3 (attack s92x #2): a
                     # study carrying a sampler identity (a random screen study) is never resumed,
                     # by any sampler or seed. Named: refused before any trial. Automatic
@@ -2317,6 +2335,9 @@ bounds.max_skip_max)
             # operator did not ask for (attack s126c RISK 3). With no candidate
             # at all the fresh fallback below is unchanged.
             if not _resume_found and _autopick_refusals:
+                if _checkpoint_binding_refused:
+                    raise CheckpointStudyBindingRefusal(
+                        "checkpoint study selection refused — " + "; ".join(_autopick_refusals))
                 raise Step1AutopickRefusal(
                     "automatic study selection refused — no study's recorded "
                     "identity matches this run: " + "; ".join(_autopick_refusals))
@@ -2348,6 +2369,10 @@ bounds.max_skip_max)
                 f"on the replay key (seed, trial_number, skip_mode). No study "
                 f"is created, no objective is executed and no candidate is "
                 f"admitted.")
+
+        _persist_resume = _history.get("persist_checkpoint_resume")
+        if _persist_resume is not None:
+            _persist_resume()
 
         if not _resume:
             # S125: always SQLite (JournalFileBackend removed -- n_parallel parallelism
@@ -2444,6 +2469,16 @@ bounds.max_skip_max)
                 self._step1_undurable_trials_at_resume = _ckd_pending
 
         self._trial_history_context = trial_history_context  # [S140b]
+        if _history.get("legacy_checkpoint_uri"):
+            _history["run_id"] = legacy_checkpoint_step1_run_id(
+                _history["legacy_checkpoint_uri"], study_name)
+            _history["study_name"] = study_name
+        elif _history_attr:
+            # Register the run before executing trials. A checkpoint resume can
+            # reopen only the study that recorded this same run.
+            if not _history.get("resume_step1_run"):
+                study.set_user_attr(_history_attr, True)
+            _history["study_name"] = study_name
 
         # [S144] Warm-start: enqueue from trial_history_context ONLY.
         # No hardcoded fallback -- CA-specific W8_O43 removed.

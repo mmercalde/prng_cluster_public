@@ -2098,11 +2098,13 @@ def main():
                             'Only used when --resume-study is set.')
     parser.add_argument('--resume-checkpoint', type=str, default='',
                        help='[S172 D6.2] Resume from a canonical 24-field '
-                            'accumulator checkpoint. THE VALUE IS A CHECKPOINT '
-                            'RUN ID, never a path: a single opaque component '
-                            'matching [A-Za-z0-9._-]+, resolved only beneath '
-                            '.s172_checkpoint/<run_id>/. Empty = no resume. '
-                            'Requires --resume-study: a checkpoint-only resume '
+                            'accumulator checkpoint by run ID or configured label '
+                            '(PRNG_CHECKPOINT_RUN_ID). Use one component matching '
+                            '[A-Za-z0-9._-]+ beneath .s172_checkpoint/. A label '
+                            'selects its single unfinished checkpoint, refuses multiple '
+                            'matches, or starts a fresh run when none match. '
+                            'Empty = no checkpoint resume. Recovery requires --resume-study: '
+                            'a checkpoint-only resume '
                             'with a fresh study would restart trial numbering '
                             'and manufacture a replay-key collision, so it is '
                             'rejected before optimization.')

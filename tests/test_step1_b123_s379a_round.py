@@ -37,6 +37,9 @@ def _a_writes(root, stray, delete_own_record):
     """s376a R3 route (probe v9): A resumes s0 on checkpoint ck while B's binding of row 2 lands
     over A's (F1), and A publishes. delete_own_record: A's own stored run record is deleted from
     s0 just before A writes its settings file (not a record failure)."""
+    # B160 and the owner's 2026-12-15 20:53 ruling refuse the modern
+    # cross-study resume. The original interleaving below uses legacy data.
+    base._check_modern_refusal_for_legacy_collision(root)
     ck_real = root.tmp / "ckpt"
     base._checkpoint_only(root, [(B, 3)], run_id="ck")
     s0 = root.studies[-1]
