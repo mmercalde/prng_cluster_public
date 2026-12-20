@@ -46,11 +46,13 @@ from __future__ import annotations
 
 import json
 import hashlib
+import io
 import logging
 import os
 import re
 import shlex
 import socket
+import stat
 import subprocess
 import threading
 from dataclasses import dataclass, asdict
@@ -134,6 +136,17 @@ class PointerResolutionError(DatasetAuthorityError):
     """The pointer manifest is missing, unreadable, unparseable, or incomplete."""
 
 
+class NamedVersionLookupError(PointerResolutionError):
+    """The version file a pointer names could not be looked up (F2 fix round 3).
+
+    Raised where the check asks whether that file exists, when `os.stat` fails
+    with anything other than genuine absence (EIO, no permission on the folder,
+    a symlink loop). A subclass of `PointerResolutionError`, so case 1 raises the
+    same class it raised before; case 2 records it as `check_error`, not as a
+    refusal, because the check could not run. Chained from the `OSError`.
+    """
+
+
 class PointerValidationError(DatasetAuthorityError):
     """The pointer resolved, but names something it is not permitted to name.
 
@@ -184,10 +197,15 @@ def sha256_file(path: str) -> str:
     """Streaming sha256. Byte-for-byte the same derivation as
     `range_miner_coordinator.compute_dataset_sha256` and
     `range_miner_worker._sha256_file`, so all three compare like against like."""
-    h = hashlib.sha256()
     with open(path, "rb") as f:
-        for chunk in iter(lambda: f.read(1 << 20), b""):
-            h.update(chunk)
+        return _sha256_stream(f)
+
+
+def _sha256_stream(f) -> str:
+    """The streaming digest of `sha256_file`, on an already open binary file."""
+    h = hashlib.sha256()
+    for chunk in iter(lambda: f.read(1 << 20), b""):
+        h.update(chunk)
     return h.hexdigest()
 
 
@@ -199,7 +217,12 @@ def count_records(path: str) -> int:
     (project facts §2.10 — a byte-prefix test is invalid for a JSON array).
     """
     with open(path, "r") as f:
-        data = json.load(f)
+        return _count_records_stream(f, path)
+
+
+def _count_records_stream(f, path: str) -> int:
+    """`count_records` on an already open text file (`path` names it in errors)."""
+    data = json.load(f)
     if not isinstance(data, list):
         raise DatasetIdentityError(
             f"dataset {path!r} is not a top-level JSON array "
@@ -225,6 +248,36 @@ def local_node_identity() -> str:
 # The frozen identity
 # ===========================================================================
 
+# F2 fix round 1: what a case-2 beside pointer that is not this file's manifest
+# is recorded as (FrozenDataset.beside_pointer_status).
+#   unparseable         - the bytes do not decode as text or are not JSON
+#                         (0 bytes, torn, BOM, trailing garbage, invalid UTF-8)
+#   refused_as_manifest - JSON, but the normal pointer check (resolve_pointer)
+#                         refuses it (not an object, a field missing, another
+#                         schema, a bad sha, the version file it names is
+#                         absent or altered, ...)
+#   not_this_version    - a pointer the normal check accepts, naming another
+#                         version (another filename, version_id or sha256)
+# F2 fix round 2 (owner 2026-12-19 16:38 item 4, 18:46 point 5):
+#   check_error         - the pointer bytes were read and hashed, but the check
+#                         itself could not run to a verdict (an I/O or
+#                         permission error on the file the pointer names, a
+#                         MemoryError, a stack-depth RecursionError, a
+#                         programming error). Not a statement about the bytes.
+# Rule (round 2): a fault in the bytes or fields of a file is unparseable or
+# refused_as_manifest; a check that could not run is check_error. Refused wins
+# over not_this_version. KeyboardInterrupt and SystemExit propagate.
+BESIDE_POINTER_UNPARSEABLE = "unparseable"
+BESIDE_POINTER_REFUSED = "refused_as_manifest"
+BESIDE_POINTER_NOT_THIS_VERSION = "not_this_version"
+BESIDE_POINTER_CHECK_ERROR = "check_error"
+BESIDE_POINTER_STATUSES = (
+    BESIDE_POINTER_UNPARSEABLE, BESIDE_POINTER_REFUSED, BESIDE_POINTER_NOT_THIS_VERSION,
+    BESIDE_POINTER_CHECK_ERROR,
+)
+_OMITTED_WHEN_NONE = ("beside_pointer_sha256", "beside_pointer_status")
+
+
 @dataclass(frozen=True)
 class FrozenDataset:
     """The run's dataset identity, resolved once and immutable thereafter.
@@ -249,13 +302,52 @@ class FrozenDataset:
     last_draw: Optional[Dict[str, Any]] = None
     frozen_utc: str = ""
     frozen_on_node: str = ""
+    # F2 fix round 1 (owner 2026-12-19 15:20, items 2-3): case 2 only. A pointer
+    # beside an explicit version file that is NOT this file's manifest keeps
+    # manifest_sha256/manifest_path None; the digest of the exact bytes read and
+    # a status (BESIDE_POINTER_STATUSES) are recorded here instead. Both stay
+    # None otherwise, and to_provenance() then omits them.
+    # F2 fix round 3 (owner 2026-12-19 9:02 PM, item 4; Beta X-F2-POINTER-READ R1
+    # Q2): the frozen JSON, the run JSON and the written bytes are byte-identical
+    # to f7546c4 in four cases only: the alias; an explicit version with its own
+    # pointer beside it; an explicit version with no pointer beside it; an
+    # unrelated explicit file. A fifth case CHANGES all three, by design: an
+    # explicit version beside a healthy pointer naming a different valid
+    # version. f7546c4 recorded that pointer's digest as manifest_sha256 with
+    # its path; now both are None and the digest is beside_pointer_sha256 with
+    # beside_pointer_status "not_this_version", because that pointer is not this
+    # file's manifest. identity_key() is the same in all five cases.
+    beside_pointer_sha256: Optional[str] = None
+    beside_pointer_status: Optional[str] = None
+
+    def __post_init__(self) -> None:
+        # F2 fix round 2 (owner 2026-12-19 18:46, point 7): the record checks its
+        # own two beside fields. Both or neither, and only a known status word.
+        has_sha = self.beside_pointer_sha256 is not None
+        has_status = self.beside_pointer_status is not None
+        if has_sha != has_status:
+            raise ValueError(
+                "FrozenDataset: beside_pointer_sha256 and beside_pointer_status "
+                "are set together or not at all; got "
+                f"sha256={self.beside_pointer_sha256!r}, "
+                f"status={self.beside_pointer_status!r}"
+            )
+        if has_status and self.beside_pointer_status not in BESIDE_POINTER_STATUSES:
+            raise ValueError(
+                f"FrozenDataset: unknown beside_pointer_status "
+                f"{self.beside_pointer_status!r}; known: {BESIDE_POINTER_STATUSES}"
+            )
 
     def identity_key(self) -> tuple:
         """What must not change within one run."""
         return (self.path, self.sha256, self.size_bytes, self.record_count)
 
     def to_provenance(self) -> Dict[str, Any]:
-        return asdict(self)
+        doc = asdict(self)
+        for key in _OMITTED_WHEN_NONE:
+            if doc[key] is None:
+                del doc[key]
+        return doc
 
     def describe(self) -> str:
         vid = self.version_id or "<unversioned>"
@@ -308,16 +400,51 @@ def validate_version_filename(filename: Any, *, pointer_path: str) -> str:
     return filename
 
 
-def _require_containment(publication_dir: str, resolved: str, pointer_path: str) -> None:
+def _stat_says_present(path: str) -> bool:
+    """An existence decision by explicit `os.stat` (F2 fix round 3, owner 2026-12-19 9:02 PM).
+
+    `os.path.exists` returns False for ANY `OSError` (genericpath), so an I/O
+    or permission error was taken as absence. Here only genuine absence is
+    absence: `FileNotFoundError` (including a dangling symlink, as `exists`
+    gave), `NotADirectoryError` (a path component is not a folder), and the
+    `ValueError` `exists` also swallowed (a NUL in the path: it names no file).
+    Every other `OSError` propagates: the lookup failed, nothing is known.
+    """
+    try:
+        os.stat(path)
+    except (FileNotFoundError, NotADirectoryError, ValueError):
+        return False
+    return True
+
+
+def _require_containment(publication_dir: str, resolved: str, pointer_path: str,
+                         *, strict_lookup: bool = False) -> None:
     """The resolved target must sit inside the publication directory.
 
     Checked on `realpath` of both sides, so a symlink planted in the publication
     directory cannot carry the target outside it. The bare-filename check above
     already refuses traversal syntactically; this refuses it semantically too,
     because the two are not the same guarantee.
+
+    F2 fix round 3 (owner 2026-12-19 9:02 PM, item 1; Beta Q4): non-strict
+    `realpath` swallows an `lstat` error and treats that path part as not a
+    link, so a failed lookup could turn a symlinked folder into a refusal or let
+    a link out of the folder pass. With `strict_lookup` (case 2 only) the
+    lookups are strict and any failure raises `NamedVersionLookupError`
+    (`check_error`). Case 1 calls without it and is unchanged.
     """
-    real_dir = os.path.realpath(publication_dir)
-    real_target = os.path.realpath(resolved)
+    if strict_lookup:
+        try:
+            real_dir = os.path.realpath(publication_dir, strict=True)
+            real_target = os.path.realpath(resolved, strict=True)
+        except OSError as exc:
+            raise NamedVersionLookupError(
+                f"pointer manifest {pointer_path!r}: resolving {resolved!r} for the "
+                f"containment check failed: {exc}. The check could not run."
+            ) from exc
+    else:
+        real_dir = os.path.realpath(publication_dir)
+        real_target = os.path.realpath(resolved)
     if os.path.dirname(real_target) != real_dir:
         raise PointerValidationError(
             f"pointer manifest {pointer_path!r}: target {resolved!r} resolves to "
@@ -326,8 +453,16 @@ def _require_containment(publication_dir: str, resolved: str, pointer_path: str)
         )
 
 
-def read_pointer_manifest(pointer_path: str) -> Dict[str, Any]:
-    """Read + structurally validate the pointer manifest. No dataset touched yet."""
+def _read_pointer_manifest_once(pointer_path: str) -> "tuple[Dict[str, Any], str]":
+    """Read the pointer bytes ONCE; parse and hash those same bytes (F2).
+
+    Returns `(manifest, sha256 of the bytes that were parsed)`. Hashing the
+    pointer again by path later could hash a different file if a writer replaced
+    the pointer in between, pairing one version's manifest fields with another
+    version's manifest digest (Beta X-6P2-SCRAPER R1 Finding 2; REV9 §11).
+    The text decode matches the earlier `open(pointer_path, "r")` read exactly
+    (same default encoding, universal newlines, strict errors).
+    """
     if not os.path.exists(pointer_path):
         raise PointerResolutionError(
             f"pointer manifest not found: {pointer_path!r} on node "
@@ -335,18 +470,34 @@ def read_pointer_manifest(pointer_path: str) -> Dict[str, Any]:
             f"it is not a published tree."
         )
     try:
-        with open(pointer_path, "r") as f:
-            manifest = json.load(f)
-    except json.JSONDecodeError as exc:
-        raise PointerResolutionError(
-            f"pointer manifest {pointer_path!r} is not parseable JSON: {exc}"
-        ) from exc
+        with open(pointer_path, "rb") as f:
+            pointer_bytes = f.read()
     except OSError as exc:
         raise PointerResolutionError(
             f"pointer manifest {pointer_path!r} is unreadable on node "
             f"{local_node_identity()!r}: {exc}"
         ) from exc
+    pointer_sha = hashlib.sha256(pointer_bytes).hexdigest()
+    try:
+        manifest = _decode_pointer_bytes(pointer_bytes)
+    except json.JSONDecodeError as exc:
+        raise PointerResolutionError(
+            f"pointer manifest {pointer_path!r} is not parseable JSON: {exc}"
+        ) from exc
+    return _validate_pointer_document(pointer_path, manifest), pointer_sha
 
+
+def _decode_pointer_bytes(pointer_bytes: bytes) -> Any:
+    """Parse pointer bytes exactly as `open(path, "r")` + `json.load` did.
+
+    Raises `json.JSONDecodeError` for bytes that are not JSON and lets
+    `UnicodeDecodeError` propagate, as the text-mode read did before F2.
+    """
+    return json.load(io.TextIOWrapper(io.BytesIO(pointer_bytes)))
+
+
+def _validate_pointer_document(pointer_path: str, manifest: Any) -> Dict[str, Any]:
+    """The structural checks on a parsed pointer (unchanged; split out in F2 r1)."""
     if not isinstance(manifest, dict):
         raise PointerResolutionError(
             f"pointer manifest {pointer_path!r} must be a JSON object, got "
@@ -378,6 +529,11 @@ def read_pointer_manifest(pointer_path: str) -> Dict[str, Any]:
     return manifest
 
 
+def read_pointer_manifest(pointer_path: str) -> Dict[str, Any]:
+    """Read + structurally validate the pointer manifest. No dataset touched yet."""
+    return _read_pointer_manifest_once(pointer_path)[0]
+
+
 def resolve_pointer(pointer_path: str, *, verify_record_count: bool = True) -> FrozenDataset:
     """Resolve `daily3_current.json` to a verified `FrozenDataset` (requirement 1).
 
@@ -389,9 +545,29 @@ def resolve_pointer(pointer_path: str, *, verify_record_count: bool = True) -> F
     would then be verifying the run against a claim instead of against the data.
     """
     pointer_path = os.path.abspath(pointer_path)
-    publication_dir = os.path.dirname(pointer_path)
-    manifest = read_pointer_manifest(pointer_path)
+    manifest, pointer_sha = _read_pointer_manifest_once(pointer_path)
+    return _frozen_from_pointer_manifest(
+        pointer_path, manifest, pointer_sha, verify_record_count=verify_record_count
+    )
 
+
+def _frozen_from_pointer_manifest(
+    pointer_path: str,
+    manifest: Dict[str, Any],
+    pointer_sha: str,
+    *,
+    verify_record_count: bool,
+    strict_lookup: bool = False,
+) -> FrozenDataset:
+    """The rest of `resolve_pointer` once the pointer bytes were read and parsed.
+
+    `pointer_path` is absolute; `pointer_sha` is the digest of the bytes that
+    were parsed into `manifest` (one read, F2). Unchanged code, split out in F2
+    fix round 1 so case 2 of `resolve_dataset_path` applies the same check to
+    the bytes it read once. `strict_lookup` (F2 fix round 3; case 2 passes
+    True, case 1 leaves it False) makes the containment lookups strict.
+    """
+    publication_dir = os.path.dirname(pointer_path)
     filename = validate_version_filename(manifest["filename"], pointer_path=pointer_path)
 
     # Schema §2 invariant: `filename == version_id + ".json"`, so neither can
@@ -417,12 +593,24 @@ def resolve_pointer(pointer_path: str, *, verify_record_count: bool = True) -> F
         )
 
     target = os.path.join(publication_dir, filename)
-    if not os.path.exists(target):
+    # F2 fix round 3 (owner 2026-12-19 9:02 PM, item 1): an explicit stat. Genuine
+    # absence is refused as before; any other lookup error raises
+    # NamedVersionLookupError (case 1: still a PointerResolutionError; case 2:
+    # check_error beside the pointer's digest).
+    try:
+        target_present = _stat_says_present(target)
+    except OSError as exc:
+        raise NamedVersionLookupError(
+            f"pointer manifest {pointer_path!r} names {filename!r}; looking up "
+            f"{target!r} on node {local_node_identity()!r} failed: {exc}. "
+            f"Not known to be absent; the check could not run."
+        ) from exc
+    if not target_present:
         raise PointerResolutionError(
             f"pointer manifest {pointer_path!r} names {filename!r}, which does "
             f"not exist at {target!r} on node {local_node_identity()!r}"
         )
-    _require_containment(publication_dir, target, pointer_path)
+    _require_containment(publication_dir, target, pointer_path, strict_lookup=strict_lookup)
 
     # ---- re-derive identity from the bytes on disk --------------------------
     actual_size = os.path.getsize(target)
@@ -434,24 +622,34 @@ def resolve_pointer(pointer_path: str, *, verify_record_count: bool = True) -> F
             f"failed; refusing before any digest work."
         )
 
-    actual_sha = sha256_file(target)
-    if actual_sha != manifest_sha:
-        raise DatasetIdentityError(
-            f"published version {target!r} sha256 {actual_sha} does not match "
-            f"the pointer manifest's {manifest_sha}. The immutable version file "
-            f"has been altered, or the manifest points at the wrong bytes."
-        )
-
-    claimed_records = int(manifest["record_count"])
-    if verify_record_count:
-        actual_records = count_records(target)
-        if actual_records != claimed_records:
+    # F2 fix round 2 (ATTACK_s440a BREAK-1; owner 2026-12-19 18:46 point 1):
+    # one non-blocking open, the open fd fstat'ed, anything but a regular file
+    # refused before a byte is read; the digest and the record count are read
+    # from that same open, so a FIFO swapped in after the check cannot block.
+    with _open_named_version(target, pointer_path) as f:
+        actual_sha = _sha256_stream(f)
+        if actual_sha != manifest_sha:
             raise DatasetIdentityError(
-                f"published version {target!r} holds {actual_records} records, "
-                f"manifest claims {claimed_records}"
+                f"published version {target!r} sha256 {actual_sha} does not match "
+                f"the pointer manifest's {manifest_sha}. The immutable version file "
+                f"has been altered, or the manifest points at the wrong bytes."
             )
-    else:
-        actual_records = claimed_records
+
+        claimed_records = int(manifest["record_count"])
+        if verify_record_count:
+            f.seek(0)
+            text = io.TextIOWrapper(f)      # as open(target, "r"): same decode
+            try:
+                actual_records = _count_records_stream(text, target)
+            finally:
+                text.detach()
+            if actual_records != claimed_records:
+                raise DatasetIdentityError(
+                    f"published version {target!r} holds {actual_records} records, "
+                    f"manifest claims {claimed_records}"
+                )
+        else:
+            actual_records = claimed_records
 
     return FrozenDataset(
         dataset_logical_name="daily3",
@@ -466,12 +664,142 @@ def resolve_pointer(pointer_path: str, *, verify_record_count: bool = True) -> F
         published_utc=manifest.get("published_utc"),
         predecessor_sha256=manifest.get("predecessor_sha256"),
         manifest_path=pointer_path,
-        manifest_sha256=sha256_file(pointer_path),
+        manifest_sha256=pointer_sha,
         first_draw=manifest.get("first_draw"),
         last_draw=manifest.get("last_draw"),
         frozen_utc=_utc_now_iso(),
         frozen_on_node=local_node_identity(),
     )
+
+
+def _open_named_version(target: str, pointer_path: str):
+    """Open the version file a pointer names, refusing anything not a regular file.
+
+    F2 fix round 2 (ATTACK_s440a BREAK-1; owner 2026-12-19 18:46 point 1;
+    precedent `prediction_generator._open_config_checked`, f2da380): one
+    `O_NONBLOCK` open, then `fstat` on that open fd. A FIFO, socket, device or
+    directory is refused (`DatasetIdentityError`) before any read, so it can
+    neither block nor be drained. A socket cannot be opened at all (ENXIO); it
+    is refused by the same rule after a `stat`. Any other open error (no
+    permission, gone) propagates unchanged. Returns a binary file object.
+    """
+    def _refuse(mode: int) -> DatasetIdentityError:
+        kind = ("a FIFO" if stat.S_ISFIFO(mode) else
+                "a directory" if stat.S_ISDIR(mode) else
+                "a socket" if stat.S_ISSOCK(mode) else
+                "a device" if (stat.S_ISCHR(mode) or stat.S_ISBLK(mode)) else
+                "not a regular file")
+        return DatasetIdentityError(
+            f"pointer manifest {pointer_path!r} names {target!r}, which is {kind}, "
+            f"not a regular version file; refused before any read"
+        )
+
+    try:
+        fd = os.open(target, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0))
+    except OSError as exc:
+        try:
+            st_mode = os.stat(target).st_mode
+        except OSError:
+            raise exc
+        if not stat.S_ISREG(st_mode):
+            raise _refuse(st_mode) from exc
+        raise
+    try:
+        st_mode = os.fstat(fd).st_mode
+        if not stat.S_ISREG(st_mode):
+            raise _refuse(st_mode)
+        f = os.fdopen(fd, "rb")
+    except BaseException:
+        os.close(fd)
+        raise
+    return f
+
+
+def _classify_beside_pointer(
+    pointer: str,
+    version_path: str,
+    version_sha: str,
+    *,
+    verify_record_count: bool,
+) -> "tuple[Optional[str], Optional[str], Optional[str]]":
+    """Case 2: what the pointer beside an explicit version file is (F2 fix round 1).
+
+    Returns `(manifest_sha256, beside_pointer_sha256, beside_pointer_status)`.
+    The pointer bytes are read ONCE; the digest and every check come from those
+    bytes. The pointer is this file's manifest only when the normal pointer
+    check (`resolve_pointer`'s, on these bytes) accepts it AND the version it
+    names has this file's filename, version_id and sha256 (owner 2026-12-19
+    15:20, item 1); then `(digest, None, None)`. Any other pointer gives
+    `(None, digest, status)` (item 2). This adds no refusal: a pointer that is
+    not this file's manifest is recorded, never raised. A pointer that cannot
+    be opened (a directory, no permission) still raises `OSError` from `open`,
+    as `sha256_file(pointer)` did at f7546c4: no bytes were read, so there is
+    no digest to record (and the record holds both beside fields or neither).
+    Round 3 (L9): the caller's lookup of the pointer raises the same way, and
+    a failed lookup of the version file the pointer names is `check_error`.
+
+    Round 2 (owner 2026-12-19 16:38 item 4; 18:46 point 5) splits each step's
+    exceptions by one rule: a fault in the bytes or fields of a file is
+    `unparseable` or `refused_as_manifest`; a check that could not run is
+    `check_error`. `except Exception` everywhere, so KeyboardInterrupt and
+    SystemExit propagate.
+    """
+    with open(pointer, "rb") as f:
+        pointer_bytes = f.read()
+    pointer_sha = hashlib.sha256(pointer_bytes).hexdigest()
+
+    # S2 decode. ValueError covers JSONDecodeError, UnicodeDecodeError and the
+    # int-digits limit; RecursionError here is nesting in the bytes (18:46 5a).
+    try:
+        document = _decode_pointer_bytes(pointer_bytes)
+    except (ValueError, RecursionError):
+        return None, pointer_sha, BESIDE_POINTER_UNPARSEABLE
+    except Exception:   # MemoryError, a programming error: the decode did not run
+        return None, pointer_sha, BESIDE_POINTER_CHECK_ERROR
+
+    # S3 the document's own fields. The three numeric fields are converted here,
+    # before the named file is touched, exactly as the normal check converts
+    # them (int(); frozenset membership), so a wrong field type is told apart
+    # from a fault of the check itself (18:46 5b). Case 1 keeps raising these
+    # raw, as at f7546c4.
+    try:
+        pointer_abs = os.path.abspath(pointer)
+        manifest = _validate_pointer_document(pointer_abs, document)
+        int(manifest["size_bytes"])
+        int(manifest["record_count"])
+    except DatasetAuthorityError:
+        return None, pointer_sha, BESIDE_POINTER_REFUSED
+    except (TypeError, ValueError, OverflowError):   # a field of the wrong type or value
+        return None, pointer_sha, BESIDE_POINTER_REFUSED
+    except Exception:   # MemoryError, RecursionError (stack depth), programming error
+        return None, pointer_sha, BESIDE_POINTER_CHECK_ERROR
+
+    # S4 the named version file. With the fields already converted, a ValueError
+    # here comes from decoding the named file's bytes (JSONDecodeError,
+    # UnicodeDecodeError, the int-digits limit in count_records): a fault in that
+    # file's bytes. Every other exception means the check could not run.
+    try:
+        named = _frozen_from_pointer_manifest(
+            pointer_abs,
+            manifest,
+            pointer_sha,
+            verify_record_count=verify_record_count,
+            strict_lookup=True,     # round 3: case 2's containment lookups are strict
+        )
+    except NamedVersionLookupError:   # round 3 item 1: the named file's lookup failed
+        return None, pointer_sha, BESIDE_POINTER_CHECK_ERROR
+    except DatasetAuthorityError:   # the check's own refusals, incl. a non-regular file
+        return None, pointer_sha, BESIDE_POINTER_REFUSED
+    except ValueError:
+        return None, pointer_sha, BESIDE_POINTER_REFUSED
+    except Exception:   # OSError, MemoryError, RecursionError, programming error
+        return None, pointer_sha, BESIDE_POINTER_CHECK_ERROR
+    basename = os.path.basename(version_path)
+    if (named.filename != basename
+            or named.version_id != basename[:-len(".json")]
+            or named.sha256 != version_sha):
+        return None, pointer_sha, BESIDE_POINTER_NOT_THIS_VERSION
+    return pointer_sha, None, None
 
 
 def resolve_dataset_path(
@@ -547,7 +875,15 @@ def resolve_dataset_path(
             )
         records = count_records(abs_path) if verify_record_count else -1
         pointer = pointer_manifest or os.path.join(parent, POINTER_MANIFEST_NAME)
-        manifest_sha = sha256_file(pointer) if os.path.exists(pointer) else None
+        manifest_sha = beside_sha = beside_status = None
+        # F2 fix round 3 (owner 2026-12-19 9:02 PM, item 2; L9): an explicit stat.
+        # Genuine absence: no pointer evidence, as before. Any other lookup error
+        # (EIO, no permission on its folder, a symlink loop) raises OSError here,
+        # before a record exists, as an unopenable pointer raises at the open.
+        if _stat_says_present(pointer):
+            manifest_sha, beside_sha, beside_status = _classify_beside_pointer(
+                pointer, abs_path, sha, verify_record_count=verify_record_count
+            )
         return FrozenDataset(
             dataset_logical_name="daily3",
             path=abs_path,
@@ -561,6 +897,8 @@ def resolve_dataset_path(
             manifest_sha256=manifest_sha,
             frozen_utc=_utc_now_iso(),
             frozen_on_node=local_node_identity(),
+            beside_pointer_sha256=beside_sha,
+            beside_pointer_status=beside_status,
         )
 
     # ---- case 3 (and the permitted case-1 fallthrough) ---------------------
