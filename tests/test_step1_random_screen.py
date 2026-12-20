@@ -123,13 +123,13 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import traceback
 import types
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-# A mutant child sets S90D_SCRATCH to its own folder, so parallel children never share a cwd
-# (the study body writes optimal_window_config.tmp into the cwd).
+# A mutant runner sets S90D_SCRATCH to its own folder to isolate it from other mutants.
 SCRATCH = os.environ.get("S90D_SCRATCH") or os.path.join(ROOT, "data", "test_step1_random_screen")
 sys.path.insert(0, ROOT)
 os.environ.setdefault("CUDA_VISIBLE_DEVICES", "")
@@ -721,8 +721,10 @@ def gate_default_obj(fx):
     live_src = mut if mut else "LIVE"
 
     def run(src):
-        p = subprocess.run([sys.executable, "-u", child, ROOT, SCRATCH, fx, src],
-                           capture_output=True, text=True, timeout=600, env=env)
+        # Both studies write optimal_window_config.tmp relative to the child's cwd.
+        with tempfile.TemporaryDirectory(prefix="default_obj_", dir=SCRATCH) as wd:
+            p = subprocess.run([sys.executable, "-u", child, ROOT, wd, fx, src],
+                               capture_output=True, text=True, timeout=600, env=env)
         line = [l for l in p.stdout.splitlines() if l.startswith("RESULT ")]
         check(p.returncode == 0 and line, "DEF-ran", f"{src}: {p.stderr[-800:]}")
         return json.loads(line[-1][7:])
