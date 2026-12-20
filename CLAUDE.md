@@ -351,6 +351,19 @@ not the Ultra subscription. Read ~/claude-api-agents/README.md before first use.
      there is traced to its landing and fixed forward.
   4. **Each item gets at most two attack/fix rounds.** After that, the remaining findings go to the owner
      as one list: fix, or state as a limit.
+  5. **Proof and scratch folders are removed at landing** (owner 2026-12-19 5:18 PM, row B178): "Going forward:
+     proof and scratch folders are removed at landing, the same as stagings (byte-check, then delete), and their
+     location goes in each READY." A guarded clone gets `chmod -R u+w` on its exact path before `rm -rf`
+     (owner 6:12 PM). A removal list puts the in-use check in its own block and the deletes in a second block,
+     pasted only after the check prints nothing (owner 7:11 PM).
+- **Base sha (owner rules, 2026-12-19 9:47 PM).**
+  1. Every brief names BASE_SHA; the agent's first command checks its worktree HEAD equals it and stops if not.
+  2. Every launch report line states "base <sha>, main <sha>".
+  3. Session-start checks include the repo HEAD on VM101, the Kamrui and SER8 against main; any mismatch is
+     fixed or reported before the first launch.
+  4. Every READY records its base sha; a READY whose base differs from the brief's is refused.
+- **Every READY** has a `Base:` line with the full base sha, and a line naming its proof and scratch folder
+  locations (or "none").
 - Use every core (owner rule, 2026-11-29). Proofs, test runs and agent work run
   side by side whenever the work splits: a proof runs its suite list in parallel
   lanes, each lane in its own clone; an agent runs its suites side by side in
