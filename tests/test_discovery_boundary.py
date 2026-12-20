@@ -1221,9 +1221,11 @@ def gate_nonscreen():
     check(not calls and cap["optimize"] is not None and cap["saved"] is not None
           and cap["optimize"]["scorer"] == "BidirectionalCountScorer", "NS-not-called",
           f"calls={len(calls)} {type(exc).__name__}: {exc}")
-    # text: the three Step 1 files differ from base only by the guarded block
+    # text: the Step 1 files differ from base only by guarded blocks and registered hunks
     for rel in STEP1_FILES:
         base = subprocess.check_output(["git", "-C", ROOT, "show", f"{BASE}:{rel}"]).decode()
+        for commit, hunks in _NONSCREEN_HUNKS[rel]:
+            base = _register_nonscreen_hunks(base, rel, commit, hunks)
         live = open(os.path.join(ROOT, rel)).read()
         if rel != "window_optimizer_integration_final.py":
             # [s95f] the entry admission and the resume check: every new line sits in a block
@@ -1241,7 +1243,7 @@ def gate_nonscreen():
         end = live.index("        if _s1_sampler != 'optuna_bayesian':\n            # [STEP1 SAMPLER] placed")
         block = live[start:end]
         check(base == live[:start] + live[end:] and base != live, "NS-text",
-              f"{rel}: the change is not exactly the guarded block")
+              f"{rel} differs from {BASE[:7]} outside the guarded block and registered hunks")
         check(block.count("\n") == 13 and "_db_enforce(" in block   # [s95f] +1: the tag seam
               and "strategy._step1_screen_study_tag = _s1_chunk.screen_tag" in block,
               "NS-text", block)
@@ -1275,6 +1277,10 @@ def gate_nonscreen():
               f"{part}: screen study tag seam base={bt} live={lt}")
         check(bb is None and (lb is None if part == "plain" else lb is not None),
               "NS-identical", f"{part}: boundary record base={bb} live={lb}")
+        # B160 (59256bd) deliberately changed trial_history_context.run_id.
+        for capture in (b[part], l[part]):
+            call = capture["cap"]["optimize"] or {}
+            call.get("kw", {}).get("trial_history_context", {}).pop("run_id", None)
         check(b[part]["exc"] == "_Reached" and b[part] == l[part], "NS-identical",
               f"{part}: base={json.dumps(b[part], sort_keys=True)[:500]} "
               f"live={json.dumps(l[part], sort_keys=True)[:500]}")
@@ -1843,6 +1849,193 @@ def _strip_item7_u4(src):
     check(code == _ITEM7_U4_CODE, "NS-text", f"item 7 U4 block holds other code: {code}")
     del lines[starts[0]:ends[0] + 1]
     return "\n".join(lines)
+
+
+# Each tuple is (pin start, removed count, landed start, added count), using zero-based
+# line offsets. Pin offsets exclude s95f and item 7 U4, and include earlier registrations.
+# Landed offsets come from the exact parent-to-commit diff with zero lines of context.
+_NONSCREEN_HUNKS = {
+    "window_optimizer.py": (
+        # Land 8 70dedf8, B106/B107 and Run 3 option (i).
+        ("70dedf8e8a41f9e277b88584963e8d67e9d0bcfd", (
+            (1226, 0, 1231, 3),
+            (1227, 0, 1235, 2),
+            (1519, 0, 1537, 26),
+            (1753, 1, 1797, 2),
+            (1787, 2, 1832, 2),
+            (1792, 1, 1837, 8),
+        )),
+        # B123 e170f9b, published-trial settings.
+        ("e170f9b55806d4547ea85280cab6645d36c58689", (
+            (133, 0, 133, 8),
+            (177, 1, 185, 25),
+            (1184, 0, 1221, 23),
+            (1198, 1, 1258, 13),
+            (1261, 1, 1333, 1),
+            (1281, 1, 1353, 2),
+            (1286, 1, 1359, 1),
+            (1449, 0, 1530, 166),
+            (1576, 0, 1823, 6),
+            (1591, 1, 1844, 1),
+            (1637, 0, 1890, 2),
+            (1638, 1, 1893, 2),
+            (1640, 1, 1896, 10),
+            (1649, 2, 1914, 2),
+            (2198, 0, 2463, 10),
+        )),
+        # B160 59256bd, Step 1 run identity.
+        ("59256bdaa4520b7cdd8c84d724705e71462bcd90", (
+            (2087, 5, 2100, 7),
+        )),
+    ),
+    "window_optimizer_bayesian.py": (
+        # B39 75b4e8c, remove the S149 per-trial alias writes.
+        ("75b4e8ceb8c996005b9f49673eb19a75d54b96c4", (
+            (231, 69, 231, 12),
+        )),
+        # Land 8 70dedf8, B106/B107 and Run 3 option (i).
+        ("70dedf8e8a41f9e277b88584963e8d67e9d0bcfd", (
+            (77, 0, 77, 159),
+            (179, 0, 338, 1),
+            (184, 1, 344, 12),
+            (186, 1, 357, 3),
+            (190, 0, 363, 1),
+            (191, 0, 365, 1),
+            (192, 0, 367, 3),
+            (234, 9, 412, 19),
+            (423, 1, 611, 2),
+            (447, 1, 636, 2),
+            (463, 1, 653, 2),
+            (471, 1, 662, 4),
+            (488, 0, 682, 17),
+            (601, 0, 812, 6),
+            (731, 0, 948, 1),
+            (769, 1, 1005, 22),
+            (775, 2, 1032, 7),
+            (785, 0, 1056, 9),
+            (839, 0, 1119, 25),
+            (852, 0, 1157, 23),
+            (891, 1, 1219, 5),
+            (893, 1, 1225, 1),
+            (899, 0, 1231, 6),
+            (903, 0, 1241, 1),
+            (1060, 1, 1399, 2),
+            (1071, 1, 1411, 2),
+        )),
+        # B123 e170f9b, published-trial settings.
+        ("e170f9b55806d4547ea85280cab6645d36c58689", (
+            (327, 0, 327, 1253),
+            (355, 0, 1608, 1),
+            (373, 0, 1627, 1),
+            (395, 0, 1650, 1),
+            (442, 0, 1698, 1),
+            (1084, 0, 2368, 7),
+            (1264, 0, 2555, 4),
+            (1275, 0, 2570, 1),
+            (1298, 0, 2594, 1),
+        )),
+        # B160 59256bd, Step 1 run identity.
+        ("59256bdaa4520b7cdd8c84d724705e71462bcd90", (
+            (173, 0, 173, 4),
+            (2190, 0, 2194, 5),
+            (2206, 0, 2215, 1),
+            (2217, 0, 2227, 8),
+            (2292, 0, 2337, 3),
+            (2324, 0, 2372, 4),
+            (2419, 0, 2471, 10),
+        )),
+    ),
+    "window_optimizer_integration_final.py": (
+        # Land 8 70dedf8, B106/B107 and Run 3 option (i).
+        ("70dedf8e8a41f9e277b88584963e8d67e9d0bcfd", (
+            (694, 1, 694, 2),
+            (699, 0, 700, 10),
+            (761, 0, 772, 3),
+            (766, 1, 780, 7),
+            (879, 0, 899, 12),
+            (1264, 2, 1296, 10),
+            (1363, 1, 1403, 6),
+            (1662, 8, 1707, 12),
+            (1671, 4, 1720, 14),
+            (2660, 0, 2719, 7),
+            (2803, 2, 2869, 3),
+            (3290, 1, 3357, 3),
+            (3310, 3, 3379, 5),
+            (3315, 1, 3386, 2),
+            (3323, 1, 3395, 1),
+            (3797, 0, 3882, 18),
+        )),
+        # B123 e170f9b, published-trial settings.
+        ("e170f9b55806d4547ea85280cab6645d36c58689", (
+            (2005, 1, 2005, 4),
+            (2015, 0, 2018, 23),
+            (2028, 0, 2054, 8),
+            (2057, 0, 2091, 8),
+            (2768, 0, 2810, 63),
+            (2890, 0, 2995, 2),
+            (3688, 0, 3795, 3),
+            (3751, 0, 3861, 14),
+            (3766, 0, 3890, 5),
+            (4135, 0, 4277, 2),
+        )),
+        # B160 59256bd, Step 1 run identity.
+        ("59256bdaa4520b7cdd8c84d724705e71462bcd90", (
+            (46, 0, 46, 1),
+            (49, 0, 50, 33),
+            (384, 0, 418, 2),
+            (429, 0, 465, 1),
+            (579, 1, 616, 1),
+            (582, 0, 619, 1),
+            (992, 0, 1030, 31),
+            (995, 1, 1064, 3),
+            (1054, 3, 1125, 6),
+            (1102, 2, 1176, 1),
+            (1118, 1, 1191, 12),
+            (1122, 3, 1206, 2),
+            (2916, 3, 2999, 2),
+            (3047, 0, 3129, 9),
+            (3120, 0, 3211, 1),
+            (3326, 0, 3418, 7),
+            (3572, 1, 3671, 1),
+            (3617, 1, 3716, 1),
+            (3686, 2, 3785, 2),
+            (3691, 41, 3790, 2),
+            (3733, 1, 3793, 1),
+            (3792, 0, 3852, 4),
+            (3793, 1, 3857, 9),
+            (4018, 1, 4103, 1),
+            (4033, 0, 4118, 7),
+            (4038, 0, 4130, 1),
+            (4052, 0, 4145, 2),
+            (4256, 1, 4351, 1),
+            (4412, 0, 4507, 5),
+        )),
+        # B37 / U-34(b), f7546c4, allocation mode.
+        ("f7546c42a5dfa48bb92838ac5edd5a4651b91302", (
+            (520, 0, 520, 1),
+            (808, 1, 809, 1),
+            (883, 0, 884, 2),
+            (1399, 0, 1402, 196),
+            (2303, 0, 2502, 4),
+            (2421, 0, 2624, 2),
+            (2422, 0, 2627, 8),
+            (2439, 0, 2652, 4),
+            (3213, 0, 3430, 3),
+            (4118, 0, 4351, 5),
+            (4140, 0, 4378, 4),
+        )),
+    ),
+}
+
+
+def _register_nonscreen_hunks(src, rel, commit, hunks):
+    """Replay only the listed landed hunks on the comparison base."""
+    landed = subprocess.check_output(["git", "-C", ROOT, "show", f"{commit}:{rel}"])
+    landed_lines = landed.decode().splitlines(keepends=True)
+    lines = src.splitlines(keepends=True)
+    for start, removed, landed_start, added in reversed(hunks):
+        lines[start:start + removed] = landed_lines[landed_start:landed_start + added]
+    return "".join(lines)
 
 
 _S95F_GUARDS = ("getattr(args, 'step1_objective', 'bidirectional_count') != 'bidirectional_count'",
