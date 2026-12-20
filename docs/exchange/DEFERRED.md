@@ -53,3 +53,5 @@ Written only by `scripts/beta_relay.py`. One row per `OBJECTION` that Beta label
 | X-WF-GATE-RETRAIN | R1 | Q7 · C2 disposition | 2026-12-12 07:39 PST | The wrong-cadence journal write requires a separate post-try call with changed config. |
 | X-B123-SETTINGS | R2 | Q4 | 2026-12-12 08:07 PST | the recorded L-B reproduction silently attributes the wrong settings after an injected checkpoint rollback and loss of the actual trial's record, and the review found no operational instance of those conditions together. |
 | X-F2-POINTER-READ | R1 | Q3 · Beside pointer | 2026-12-19 20:48 PST | A symlink followed by `..` in a case-2 pointer override can validate against the wrong directory, and I found no production caller using that override. |
+| X-F2-POINTER-READ | R3 | Q1 · Named version | 2026-12-19 23:30 PST | An ASCII filesystem encoding and a non-ASCII timestamp digit can turn an encoding failure into a missing-file refusal. |
+| X-F2-POINTER-READ | R3 | Q2 · Beside pointer | 2026-12-19 23:30 PST | A caller supplying an unencodable pointer override can still receive a record with no pointer evidence. |
