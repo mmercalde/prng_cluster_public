@@ -1,0 +1,8 @@
+{
+  "schema": "tfm.k4.config.v1",
+  "max_backfill_dates": {
+    "default": 400,
+    "min": 1,
+    "max": 400
+  }
+}
