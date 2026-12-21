@@ -4,9 +4,9 @@
 Run: taskset -c 6,7 nice -n 15 python3 -u tests/test_step1_random_screen.py   (VM 101, ~/venvs/torch, CPU)
 
 Fixtures only. No GPU, no rig, no Step 1 run, no real draws. The sieve is a stub objective.
-Scratch output under <worktree>/data/test_step1_random_screen/, removed at the end. Studies the
-suite creates live in the worktree's own optuna_studies/ (window_optimizer_bayesian.py:23) and
-are removed. Fixture: the screen suite's (tests/test_step1_screen.py make_fixture), 2,000
+Scratch output under <worktree>/data/test_step1_random_screen/, removed at the end. G-DEFAULT-OBJ
+keeps live studies in the child's working directory. Other studies in the worktree's own
+optuna_studies/ are removed. Fixture: the screen suite's (tests/test_step1_screen.py make_fixture), 2,000
 synthetic rows, split 1,600, confirmation block [1600, 2000).
 
 The CLI gates run window_optimizer.py through a wrapper (_CLI_WRAPPER) that replaces
@@ -658,13 +658,18 @@ def gate_cli():
 
 _DEFAULT_OBJ_CHILD = r'''
 import contextlib, io, json, os, sys, importlib.util
-root, scratch, fx, src = sys.argv[1:5]
+root, scratch, fx, src, arm = sys.argv[1:6]
 if src != "LIVE":
     sys.path.insert(0, src)
 sys.path.insert(1, root)
 os.environ["CUDA_VISIBLE_DEVICES"] = ""
 os.chdir(scratch)
 import window_optimizer_bayesian as wob
+storage_base = os.path.dirname(os.path.abspath(wob.__file__))
+if arm == "live":
+    storage_base = scratch
+    wob._OPTUNA_STORAGE_BASE = storage_base
+    os.makedirs(os.path.join(storage_base, "optuna_studies"), exist_ok=True)
 from window_optimizer import SearchBounds, ScreenScorer
 spec = importlib.util.spec_from_file_location("_ss", os.path.join(root, "tests", "test_step1_screen.py"))
 ts = importlib.util.module_from_spec(spec); spec.loader.exec_module(ts)
@@ -694,7 +699,7 @@ def run(screen):
         r = s.search(f, b, 8, scorer, trse_context_file=os.path.join(scratch, "none.json"))
     import optuna
     st = optuna.load_study(study_name=r["optuna_study"]["study_name"],
-                           storage=f"sqlite:///{os.path.dirname(os.path.abspath(wob.__file__))}/optuna_studies/{r['optuna_study']['study_name']}.db")
+                           storage=f"sqlite:///{storage_base}/optuna_studies/{r['optuna_study']['study_name']}.db")
     return {"seen": seen, "strategy": r["strategy"], "sampler": r["sampler"],
             "best": r["best_score"], "attrs": [sorted(t.user_attrs) for t in st.trials],
             "study": r["optuna_study"]["study_name"] + ".db"}
@@ -720,28 +725,21 @@ def gate_default_obj(fx):
     mut = os.environ.get("S90D_MUT_BAYES")          # mutant child: live side uses the mutated file
     live_src = mut if mut else "LIVE"
 
-    def run(src):
+    def run(src, arm):
         # Both studies write optimal_window_config.tmp relative to the child's cwd.
         with tempfile.TemporaryDirectory(prefix="default_obj_", dir=SCRATCH) as wd:
-            p = subprocess.run([sys.executable, "-u", child, ROOT, wd, fx, src],
+            p = subprocess.run([sys.executable, "-u", child, ROOT, wd, fx, src, arm],
                                capture_output=True, text=True, timeout=600, env=env)
         line = [l for l in p.stdout.splitlines() if l.startswith("RESULT ")]
         check(p.returncode == 0 and line, "DEF-ran", f"{src}: {p.stderr[-800:]}")
         return json.loads(line[-1][7:])
     with cf.ThreadPoolExecutor(max_workers=2) as ex:
-        head, live = ex.map(run, (hs, live_src))
+        head, live = ex.map(run, (hs, live_src), ("head", "live"))
     check(head["file"].startswith(hs) and not live["file"].startswith(hs), "DEF-which-code",
           f"{head['file']} {live['file']}")
     for part in ("default", "screen"):
         h, l = head[part], live[part]
         hs_dir = os.path.join(hs, "optuna_studies")
-        if os.path.dirname(live["file"]) == ROOT:
-            CREATED.append(l["study"])
-        else:
-            try:
-                os.remove(os.path.join(os.path.dirname(live["file"]), "optuna_studies", l["study"]))
-            except FileNotFoundError:
-                pass
         check(h["seen"] == l["seen"], "DEF-obj-identical", f"{part}: head={h['seen']} live={l['seen']}")
         check(h["attrs"] == l["attrs"], "DEF-attrs-identical", part)
         hs_, ls_ = dict(h["sampler"]), dict(l["sampler"])

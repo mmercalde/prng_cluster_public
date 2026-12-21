@@ -9,8 +9,11 @@ two-party barrier between the write and the rename, so both children have opened
 before either renames. In a shared folder the second rename raises FileNotFoundError and the
 gate reports DEF-ran; with one folder per child both succeed.
 
-Synthetic only: no Optuna, no study, no draw data. CPU only. Script form and pytest form.
+The storage regression runs the generated live child with a SQLite study double and fixed
+names, while retaining the real launcher and child readback. All inputs are synthetic.
+CPU only. Script form and pytest form.
 """
+from concurrent.futures import ThreadPoolExecutor
 import importlib.util
 import json
 import os
@@ -20,6 +23,8 @@ import sys
 import tempfile
 import threading
 import types
+from pathlib import Path
+from unittest.mock import patch
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -106,10 +111,14 @@ def _run_gate(m, mut=None):
     return failure, calls
 
 
-def _scratch():
+def _scratch_parent():
     base = os.environ.get("B120_TEST_SCRATCH_BASE") or os.path.join(ROOT, "data")
     os.makedirs(base, exist_ok=True)
-    return tempfile.mkdtemp(prefix="b120_attack_", dir=base)
+    return base
+
+
+def _scratch():
+    return tempfile.mkdtemp(prefix="b120_attack_", dir=_scratch_parent())
 
 
 def test_children_do_not_race_on_config_tmp():
@@ -160,6 +169,117 @@ def test_r10_route_live_side_uses_mutant_source_and_own_folder():
         assert all(c["env_mut"] == mut for c in calls), calls
     finally:
         shutil.rmtree(s, ignore_errors=True)
+
+
+_SQLITE_STUDY_DOUBLE = """
+import sqlite3, sys, time
+from contextlib import closing
+from pathlib import Path
+from types import SimpleNamespace
+
+_OPTUNA_STORAGE_BASE = str(Path(__file__).parent)
+ResultScorer = object
+sys.modules["optuna"] = sys.modules[__name__]
+time.sleep = lambda seconds: None
+
+class OptunaBayesianSearch:
+    def __init__(self, **kwargs):
+        pass
+
+    def search(self, f, bounds, n_trials, scorer, **kwargs):
+        # Each child makes the same two distinct names, regardless of wall-clock time.
+        name = "window_opt_1700000000" if type(scorer) is object else "window_opt_1700000001"
+        path = Path(_OPTUNA_STORAGE_BASE) / "optuna_studies" / (name + ".db")
+        with closing(sqlite3.connect(path)) as db, db:
+            db.execute("CREATE TABLE IF NOT EXISTS studies (name TEXT PRIMARY KEY)")
+            db.execute("INSERT INTO studies VALUES (?)", (name,))
+        return dict(optuna_study=dict(study_name=name), strategy="optuna_bayesian",
+                    sampler=[["sampler_class", "TPESampler"]], best_score=1.0)
+
+def load_study(study_name, storage):
+    path = Path(storage.removeprefix("sqlite:///"))
+    with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
+        assert db.execute("SELECT name FROM studies").fetchall() == [(study_name,)]
+    return SimpleNamespace(trials=[SimpleNamespace(user_attrs={"a": True})])
+"""
+
+
+def _same_second_studies(mutant_route):
+    with tempfile.TemporaryDirectory(dir=_scratch_parent()) as tmp:
+        scratch = Path(tmp)
+        root = scratch / "checkout"
+        (root / "tests").mkdir(parents=True)
+        (root / "optuna_studies").mkdir()
+        (root / "window_optimizer.py").write_text(
+            "class SearchBounds: pass\nclass ScreenScorer:\n    def __init__(self, plan): pass\n")
+        (root / "window_optimizer_bayesian.py").write_text(_SQLITE_STUDY_DOUBLE)
+        (root / "tests" / "test_step1_screen.py").write_text(
+            "OPTS = []\n"
+            "def plan_for(*args): return None\n"
+            "def domain_with_hook(*args): return None, None\n"
+            "def _stub_objective(*args): return None\n")
+        source = root
+        if mutant_route:
+            source = scratch / "mutant_src"
+            (source / "optuna_studies").mkdir(parents=True)
+            (source / "window_optimizer_bayesian.py").write_text(_SQLITE_STUDY_DOUBLE)
+
+        barrier = threading.Barrier(2, timeout=30)
+
+        def run_gate(m):
+            head = os.path.join(m.SCRATCH, "head_src")
+            live_folder = None
+            studies = []
+
+            def run_child(argv, **kwargs):
+                nonlocal live_folder, studies
+                _, _, wd, _, src = argv[2:7]
+                if src == head:
+                    result = _fake_result(m, src, head)
+                    for part in ("default", "screen"):
+                        result[part]["seen"] = []
+                    return subprocess.CompletedProcess(argv, 0, "RESULT " + json.dumps(result), "")
+                live_folder = Path(wd)
+                completed = subprocess.run(argv, **kwargs)
+                studies = sorted(p.name for p in (live_folder / "optuna_studies").glob("*.db"))
+                # Keep both live folders (and any shared DB) in place until both children exit.
+                barrier.wait()
+                return completed
+
+            m.subprocess = types.SimpleNamespace(
+                run=run_child, check_output=lambda argv: b"# pinned source\n")
+            try:
+                m.gate_default_obj(os.path.join(m.SCRATCH, "fixture_unused.json"))
+            except m.GateFail as exc:
+                return str(exc), live_folder, studies
+            return None, live_folder, studies
+
+        gates = [_load(str(scratch / f"gate_{i}")) for i in range(2)]
+        for m in gates:
+            m.ROOT = str(root)
+        with patch.dict(os.environ):
+            os.environ.pop("S90D_MUT_BAYES", None)
+            if mutant_route:
+                os.environ["S90D_MUT_BAYES"] = str(source)
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                results = list(pool.map(run_gate, gates))
+
+        failures = [error for error, _, _ in results if error]
+        assert not failures, failures
+        assert len({folder for _, folder, _ in results}) == 2, results
+        for _, folder, studies in results:
+            assert studies == ["window_opt_1700000000.db", "window_opt_1700000001.db"], results
+            assert not folder.exists(), folder
+        for directory in (root, source):
+            assert not list((directory / "optuna_studies").iterdir()), directory
+
+
+def test_live_studies_with_same_names_are_isolated_and_removed():
+    _same_second_studies(mutant_route=False)
+
+
+def test_mutant_source_studies_with_same_names_are_isolated_and_removed():
+    _same_second_studies(mutant_route=True)
 
 
 if __name__ == "__main__":
