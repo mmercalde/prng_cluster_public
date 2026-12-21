@@ -73,6 +73,9 @@ DEFAULT_POOL_GRADES = "predictions/pool_grades.jsonl"
 # [grading fix 4, F1] when each outcome first became known to TFM (written by the intake when it
 # first reads a draw, before release); a live grade without an entry for its target is unproven
 DEFAULT_OUTCOME_KNOWN = "predictions/outcome_known.jsonl"
+# B133 fix round 4 (owner 2026-12-20 1:05 PM, item 1, F5): prediction_validation's grade_state when
+# the due answer is unsettled on this grading version and the grade found elsewhere is a hit
+GRADE_STATE_UNSETTLED = "UNSETTLED"
 
 
 # =============================================================================
@@ -261,26 +264,80 @@ def load_sealed_grading(
                if (g.get("target") or {}).get("date") == due[0]
                and (g.get("target") or {}).get("session") == due[1]
                and g.get("state") != PC.SUPERSEDED
+               and not g.get("recorded_only")          # B133 fix round 1: evidence only
                and (primary is None or g.get("arm_id") == primary)]
     for_due.sort(key=lambda g: (g.get("ledger_line") is None, g.get("ledger_line") or 0))
     grade = for_due[0] if for_due else None
+    # row B133: with a primary arm, the governing grade on THIS grading version decides (as at
+    # release), so a target that lost its seal reports ERROR_SEAL_DAMAGED, not a line-level
+    # grade that claims no slot or an older version's grade
+    # B133 fix round 2 (owner 2026-12-19 10:41 PM item 8): the same list K3 hands governing_grade:
+    # every grade line of the file (file order) for the due key and the primary arm on this
+    # grading version (PC.key_grade_lines), not the latest grade per ledger line
+    this_v = PC.key_grade_lines(out["all"], due[0], due[1], primary, frozen.version_id, frozen.sha256)
+    gov = PC.governing_grade(this_v) if (primary is not None and this_v) else None
+    if gov is not None:
+        grade = gov
+    # B133 fix round 3 (owner 2026-12-20 8:19 AM; Beta R1 Q3): with a primary arm and no governing
+    # grade on THIS grading version (e.g. only another version graded the line, so the final line
+    # is not graded here again), the due answer is unsettled: the grade found across versions is
+    # still reported (history; main's back-fill re-read, test_grading_link G41), but it is not this
+    # version's decision, so counted_due and counted_due_new stay false (K3 needs a grade on this
+    # version too). The summaries below stay the history across versions
+    due_unsettled = None
+    if primary is not None and gov is None:
+        due_unsettled = ("no governing grade for the due key and the primary arm on grading version "
+                         f"{frozen.version_id}" + (f" ({len(this_v)} line(s) on it, none decides)"
+                                                   if this_v else " (no grade line on it)"))
+    # B133 fix round 5 (owner 2026-12-20 3:16 PM block, item 3, Q1; Beta R2 Q1): while the release
+    # record cannot be read, a due key it could govern (pool_contract release_record_unsettled) has
+    # no counted answer: counted_due and counted_due_new stay false and no prediction list is read,
+    # until a run reads the record again (the grades in the file are kept)
+    if primary is not None and [primary, due[0], due[1]] in (out.get("release_record_unsettled") or []):
+        due_unsettled = ("the release record cannot be read (" + str(out.get("release_record_error"))[:120]
+                         + "); the due key may have been released as not counted")
+    # B133 fix round 2 (item 6, X16): the summaries follow the same governing grade as the due
+    # grade, so a key gets one answer across grading versions: for the due key, each arm's
+    # governing grade on THIS version decides seal damaged or not in counted_view
+    decided = {}
+    for arm in seen + ([primary] if primary and primary not in seen else []):
+        gv = PC.governing_grade(PC.key_grade_lines(out["all"], due[0], due[1], arm,
+                                                   frozen.version_id, frozen.sha256))
+        if gv is not None:
+            decided[(arm, due[0], due[1])] = gv
+    view = PC.counted_view(out["current"], decided)
     # fix 1 (B3): the due grade moves consecutive_misses only when its line was written by THIS
     # run (a rerun on the same version, or a back-fill version that adds no new draw, re-reads
     # an old grade and must not count the same draw again)
     grade_new = grade is not None and any(g is grade for g in out["new"])
-    primary_grades = [g for g in out["current"] if primary is not None and g.get("arm_id") == primary]
-    streak = PC.miss_streak(out["current"], primary) if primary is not None else None
+    primary_grades = [g for g in view if primary is not None and g.get("arm_id") == primary]
+    streak = PC.miss_streak(view, primary) if primary is not None else None
     counted_due = (grade is not None and primary is not None and grade.get("arm_id") == primary
-                   and grade["state"] in PC.IN_HIT_RATE)
+                   and grade["state"] in PC.IN_HIT_RATE and due_unsettled is None)
 
     predictions: List[Dict[str, Any]] = []
-    if grade is not None and grade["state"] in PC.IN_HIT_RATE:
+    # B133 fix round 4 (owner 2026-12-20 1:05 PM, item 1, attack s474a F5): no prediction list
+    # while the due answer is unsettled. The grade found then is another version's (history), and
+    # the legacy prediction_validation block (exact_hits, hit_values, best_rank, pool_size) is
+    # computed from this list by every reader, so an empty list is the one place that keeps that
+    # version's hit out of all of them (the flag is also carried into that block, run_diagnostics)
+    if grade is not None and grade["state"] in PC.IN_HIT_RATE and due_unsettled is None:
         rec = None
-        for lineno, _lsha, obj, _err in PC.read_ledger(sealed_ledger):
-            if lineno == grade["ledger_line"]:
-                rec = obj
-                break
-        predictions = [{"value": int(v), "rank": i + 1} for i, v in enumerate(rec["pool"])]
+        # B133 fix round 1 (owner 2026-12-19 answer 2): a counted grade can stand after its ledger
+        # line was damaged; the pool is read only from the bytes that were graded, and a line
+        # that is gone, changed or unreadable gives no prediction list (the grade still stands)
+        try:
+            for lineno, _lsha, obj, _err in PC.read_ledger(sealed_ledger):
+                if lineno == grade["ledger_line"] and _lsha == grade.get("line_sha256"):
+                    rec = obj
+                    break
+        except OSError:
+            rec = None
+        if isinstance(rec, dict) and isinstance(rec.get("pool"), list):
+            predictions = [{"value": int(v), "rank": i + 1} for i, v in enumerate(rec["pool"])]
+        else:
+            print("   ⚠️  the counted grade's ledger line can no longer be read; no prediction list "
+                  "(the grade stands, row B133)", flush=True)
 
     idx = next(i for i, r in enumerate(rows) if (r["date"], r["session"]) == due)
     value = rows[idx]["draw"]
@@ -317,8 +374,8 @@ def load_sealed_grading(
         "primary_arm": primary,
         "primary_arm_source": primary_source,
         "summary_current": PC.summarize(primary_grades),
-        "summary_by_arm": PC.summarize_by_arm(out["current"]),
-        "summary_arm_draw_pairs": PC.summarize_arm_draw_pairs(out["current"]),
+        "summary_by_arm": PC.summarize_by_arm(view),
+        "summary_arm_draw_pairs": PC.summarize_arm_draw_pairs(view),
         # fix 4 (F5): the due draw has a counted grade of the primary arm (GRADED_*), and this run
         # wrote it; only then may a performance consumer act on this cycle
         "counted_due": counted_due,
@@ -328,6 +385,32 @@ def load_sealed_grading(
         "ledger_open_tail": out.get("ledger_open_tail"),
         "outcome_known_log": outcome_known_log,
     }
+    # fix round 3 (Beta R1 Q3): absent when the due key has a governing grade on this version
+    if due_unsettled:
+        sealed_block["due_unsettled"] = due_unsettled
+        print(f"   ⚠️  DUE GRADE UNSETTLED: {due_unsettled}", flush=True)
+    # B133 fix round 1 (attack F6; owner 2026-12-19 answer 4): an owner notice that could not be
+    # written is shown here (and so in the --result-json 'sealed' block WATCHER reads), not only
+    # in a log; absent when there is none. The next grade run writes the notice again.
+    if out.get("owner_notice_failures"):
+        sealed_block["owner_notice_failures"] = out["owner_notice_failures"]
+        print(f"   ⚠️  OWNER NOTICE NOT WRITTEN: {len(out['owner_notice_failures'])} notice(s); "
+              f"{out['owner_notice_failures'][0]['error']}", flush=True)
+    # owner 2026-12-19 answer 2: a final counted grade that stands although its seal was damaged
+    # after it (one notice each); absent when there is none
+    if out.get("seal_damaged_after_final"):
+        sealed_block["seal_damaged_after_final"] = out["seal_damaged_after_final"]
+    # owner 2026-12-19 answer 3: the release record (beside the grade file) could not be read;
+    # absent when it was read
+    if out.get("release_record_error"):
+        sealed_block["release_record_error"] = out["release_record_error"]
+        # fix round 2 (item 3, A5): keys whose line grades this run did not write (the next run
+        # that reads the record decides them)
+        sealed_block["release_record_held"] = out.get("release_record_held") or []
+        # fix round 5 (Q1): every key held unsettled (no counted answer) while the record is unreadable
+        sealed_block["release_record_unsettled"] = out.get("release_record_unsettled") or []
+        print(f"   ⚠️  RELEASE RECORD UNREADABLE: {out['release_record_error'][:120]}; "
+              f"{len(sealed_block['release_record_held'])} key(s) not graded this run", flush=True)
     return predictions, actual_draw, sealed_block
 
 
@@ -1030,6 +1113,16 @@ def generate_diagnostics(
         _dg = sealed_block["due_grade"] or {}
         prediction_validation["grade_state"] = _dg.get("state", "ERROR_MISSING")
         prediction_validation["membership_hit"] = _dg.get("membership_hit")
+        # B133 fix round 4 (owner 2026-12-20 1:05 PM, item 1, attack s474a F5): while the due
+        # answer is unsettled on this grading version, the block says so and reports no hit:
+        # membership_hit is None and a GRADED_HIT found on another version reads UNSETTLED (the
+        # pool was not read: load_sealed_grading). Any other state found stays as history (main's
+        # back-fill re-read, test_grading_link G41); it claims no hit
+        if sealed_block.get("due_unsettled"):
+            prediction_validation["due_unsettled"] = sealed_block["due_unsettled"]
+            prediction_validation["membership_hit"] = None
+            if prediction_validation["grade_state"] == "GRADED_HIT":
+                prediction_validation["grade_state"] = GRADE_STATE_UNSETTLED
         prediction_validation["k_distinct"] = _dg.get("k_distinct")
         prediction_validation["baseline_p"] = _dg.get("baseline_p")
         prediction_validation["grade_new"] = bool(_dg.get("newly_written"))  # fix 1 (B3)

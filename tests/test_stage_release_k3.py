@@ -783,7 +783,7 @@ def test_KE4_loop_one_draw():
     blk = grade_due(root, pointer="daily3_current.json")
     g = read_grades(root / "predictions" / "pool_grades.jsonl")
     check(any(x["state"] == "PENDING" for x in g), "KE4", f"fixture: no PENDING line ({[x['state'] for x in g]})")
-    rc, out, err = run_sr(base_args(root) + ["--release", "--delay-config", str(dc)])
+    rc, out, err = run_sr(base_args(root) + ["--release", "--delay-config", str(dc), "--primary-arm", "step6_k20"])
     check(rc == 3 and "grade before release" in err, "KE4",
           f"released on a grade made against the release pointer: rc {rc} {err!r}")
     blk = grade_due(root, pointer="daily3_candidate.json")
@@ -816,7 +816,7 @@ def test_KE5_refusals():
     seal_now(root)
     check(run_sr(base_args(root) + ["--stage", "--source", f"vault:{vault}"])[0] == 0, "KE5", "fixture stage")
     before = tree_sha(w, False)
-    rc, _o, e = run_sr(base_args(root) + ["--release", "--delay-config", str(dc)])
+    rc, _o, e = run_sr(base_args(root) + ["--release", "--delay-config", str(dc), "--primary-arm", "step6_k20"])
     res["no_grade"] = rc
     check(rc == 3 and tree_sha(w, False) == before, "KE5", f"release with no grade: rc {rc} {e!r}")
     grade_due(root, pointer="daily3_candidate.json")
@@ -824,7 +824,7 @@ def test_KE5_refusals():
     rc, _o, e = run_sr(base_args(root) + ["--release", "--delay-config", str(dc), "--primary-arm", "other_k5"])
     res["wrong_arm"] = rc
     check(rc == 3 and tree_sha(w, False) == before, "KE5", f"release with another arm's grade: rc {rc} {e!r}")
-    rc, _o, e = run_sr(base_args(root) + ["--release", "--delay-config", str(dc)])
+    rc, _o, e = run_sr(base_args(root) + ["--release", "--delay-config", str(dc), "--primary-arm", "step6_k20"])
     res["delay"] = rc
     check(rc == 3 and "delay" in e and tree_sha(w, False) == before, "KE5", f"release before the delay: rc {rc} {e!r}")
     rc, _o, e = run_sr(base_args(root) + ["--stage", "--source", f"vault:{vault}"])
@@ -840,7 +840,7 @@ def test_KE5_refusals():
     m["predecessor_sha256"] = "0" * 64
     cp.write_text(json.dumps(m))
     before = tree_sha(w2, False)
-    rc, _o, e = run_sr(base_args(root2) + ["--release", "--delay-config", str(dc2)])
+    rc, _o, e = run_sr(base_args(root2) + ["--release", "--delay-config", str(dc2), "--primary-arm", "step6_k20"])
     res["lineage"] = rc
     check(rc == 2 and "successor" in e and tree_sha(w2, False) == before, "KE5", f"non-successor released: rc {rc} {e!r}")
     # no known line: a candidate made by hand (no intake), graded
@@ -850,7 +850,7 @@ def test_KE5_refusals():
     publish(root3, V2, PC().utc_now_z(), s1, pointer="daily3_candidate.json")
     grade_due(root3, pointer="daily3_candidate.json")
     before = tree_sha(w3, False)
-    rc, _o, e = run_sr(base_args(root3) + ["--release", "--delay-config", str(dc3)])
+    rc, _o, e = run_sr(base_args(root3) + ["--release", "--delay-config", str(dc3), "--primary-arm", "step6_k20"])
     res["no_known"] = rc
     check(rc == 2 and "outcome-known" in e and tree_sha(w3, False) == before, "KE5", f"released with no known line: rc {rc} {e!r}")
     # real-tree guards
@@ -899,12 +899,12 @@ def test_KE6_release_crash():
             raise OSError(errno.EIO, "injected")
         return real_replace(src, dst, *a, **k)
     with mock.patch.object(S.os, "replace", bad_replace):
-        rc, _o, e = run_sr(base_args(root) + ["--release", "--delay-config", str(dc)])
+        rc, _o, e = run_sr(base_args(root) + ["--release", "--delay-config", str(dc), "--primary-arm", "step6_k20"])
     rr = root / "predictions" / "release_record.jsonl"
     phases = [json.loads(x)["phase"] for x in rr.read_text().splitlines()] if rr.is_file() else []
     check(rc != 0 and (root / "daily3_current.json").read_bytes() == cur0, "KE6", f"(a) rc {rc}, pointer moved")
     check(phases == ["releasing"], "KE6", f"(a) record phases {phases}")
-    rc, _o, e = run_sr(base_args(root) + ["--release", "--delay-config", str(dc)])
+    rc, _o, e = run_sr(base_args(root) + ["--release", "--delay-config", str(dc), "--primary-arm", "step6_k20"])
     check(rc == 0 and (root / "daily3_current.json").read_bytes() == cand, "KE6", f"(a) rerun rc {rc} {e!r}")
     # (b)
     w2, root2, vault2, dc2 = practice_root("ke6b")
@@ -920,14 +920,14 @@ def test_KE6_release_crash():
     S._append_line = cut
     try:
         try:
-            run_sr(base_args(root2) + ["--release", "--delay-config", str(dc2)])
+            run_sr(base_args(root2) + ["--release", "--delay-config", str(dc2), "--primary-arm", "step6_k20"])
         except Crash:
             pass
     finally:
         S._append_line = real_append
     cand2 = (root2 / "daily3_candidate.json").read_bytes()
     check((root2 / "daily3_current.json").read_bytes() == cand2, "KE6", "(b) fixture: pointer not moved")
-    rc, out, e = run_sr(base_args(root2) + ["--release", "--delay-config", str(dc2)])
+    rc, out, e = run_sr(base_args(root2) + ["--release", "--delay-config", str(dc2), "--primary-arm", "step6_k20"])
     recs = [json.loads(x) for x in (root2 / "predictions" / "release_record.jsonl").read_text().splitlines()]
     check(rc == 0 and [r["phase"] for r in recs] == ["releasing", "released"] and recs[-1].get("recovered") is True,
           "KE6", f"(b) rerun rc {rc}, record {[(r['phase'], r.get('recovered')) for r in recs]}")
@@ -962,7 +962,7 @@ def _ke6c_stage_before_retry(S):
         return real_append(path, obj)
     S._append_line = fail_released
     try:
-        rc, _o, e = run_sr(base_args(root) + ["--release", "--delay-config", str(dc)])
+        rc, _o, e = run_sr(base_args(root) + ["--release", "--delay-config", str(dc), "--primary-arm", "step6_k20"])
     finally:
         S._append_line = real_append
     check(rc == 2 and (root / "daily3_current.json").read_bytes() == cand1
@@ -995,14 +995,14 @@ def _ke6c_stage_before_retry(S):
     check(rc == 0 and "recovered the release record" in out, "KE6", f"(c) stage 2 rc {rc} {out!r} {e!r}")
     check([r["phase"] for r in recs()] == ["releasing", "released"] and recs()[-1].get("recovered") is True,
           "KE6", f"(c) after stage 2 record {[(r['phase'], r.get('recovered')) for r in recs()]}")
-    rc, _o, e = run_sr(base_args(root) + ["--release", "--delay-config", str(dc)])
+    rc, _o, e = run_sr(base_args(root) + ["--release", "--delay-config", str(dc), "--primary-arm", "step6_k20"])
     check(rc == 3, "KE6", f"(c) release before grading rc {rc} (want 3) {e!r}")
     grade_due(root, pointer="daily3_candidate.json")
     cand2 = (root / "daily3_candidate.json").read_bytes()
-    rc, _o, e = run_sr(base_args(root) + ["--release", "--delay-config", str(dc)])
+    rc, _o, e = run_sr(base_args(root) + ["--release", "--delay-config", str(dc), "--primary-arm", "step6_k20"])
     check(rc == 0 and (root / "daily3_current.json").read_bytes() == cand2, "KE6", f"(c) release 2 rc {rc} {e!r}")
     n_before = len(recs())
-    rc, _o, e = run_sr(base_args(root) + ["--release", "--delay-config", str(dc)])
+    rc, _o, e = run_sr(base_args(root) + ["--release", "--delay-config", str(dc), "--primary-arm", "step6_k20"])
     check(rc == 0 and len(recs()) == n_before, "KE6", f"(c) retry rc {rc}, lines {n_before} -> {len(recs())}")
     grades = read_grades(gp)
     check(gp.read_bytes().startswith(grades0), "KE6", "(c) an earlier grade line changed")
@@ -1048,7 +1048,7 @@ def test_KE7_lane_a_interface():
     check(fd.filename in names and "daily3_candidate.json" not in names and "daily3_current.json" not in names,
           "KE7", f"publication records {sorted(names)}")
     grade_due(root, pointer="daily3_candidate.json")
-    run_sr(base_args(root) + ["--release", "--delay-config", str(dc)])
+    run_sr(base_args(root) + ["--release", "--delay-config", str(dc), "--primary-arm", "step6_k20"])
     s2 = status(root)
     check(s2["pending"] is False and s2["current"]["sha256"] == s1["candidate"]["sha256"], "KE7", f"after release {s2}")
     return {"pending_after_stage": s1["pending"], "pending_after_release": s2["pending"]}

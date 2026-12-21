@@ -501,8 +501,14 @@ _DUR = re.compile(r'("duration_seconds": )[0-9.e-]+')
 _DUR2 = re.compile(r"(Duration: )[0-9.]+s")
 
 
+# s423a (row B133): the grade summaries gained "seal_damaged" and a counts entry for the new state
+# ERROR_SEAL_DAMAGED, both reported zero included (REV9 §5.4.5 "seal damaged: N"). Only these two
+# keys, and only with the value 0, are dropped before the byte comparison; any other value differs.
+_B133_ZERO = re.compile(r',\s*"(?:seal_damaged|ERROR_SEAL_DAMAGED)": 0(?=\s*[,}\]])')
+
+
 def _norm(text):
-    return _DUR2.sub(r"\1<dur>s", _DUR.sub(r"\1<dur>", _TS.sub("<ts>", text)))
+    return _B133_ZERO.sub("", _DUR2.sub(r"\1<dur>s", _DUR.sub(r"\1<dur>", _TS.sub("<ts>", text))))
 
 
 def test_GA2_default_parity():

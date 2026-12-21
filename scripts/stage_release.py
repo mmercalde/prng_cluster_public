@@ -16,6 +16,8 @@ A stream root holds, side by side (schema §1):
     predictions/outcome_known.jsonl    the outcome-known log (K1), written only by the intake
     predictions/pool_grades.jsonl      Chapter 13's grade file (read here, never written)
     predictions/release_record.jsonl   one line per release step (written here)
+    predictions/owner_notices.jsonl    row B133: one notice per seal-damaged key (grader, and here
+                                       before the release if the grader's line is not on disk)
 
 Modes (one at a time; --dry-run is the default):
     --dry-run   report the frontier, the candidate and whether it can be released. Opens no
@@ -30,15 +32,33 @@ Modes (one at a time; --dry-run is the default):
                 line and a grade line made against the candidate's version (version id and
                 sha256; the primary arm when given), and the configured delay has passed. A
                 'releasing' line is written first, then the pointer, then a 'released' line.
+                row B133: per new key and arm the governing grade (governing_grade) must be in
+                RELEASE_STATES; ERROR_SEAL_DAMAGED (and ERROR_MALFORMED) is released as not
+                counted once its owner notice is on disk (written here if missing; owner
+                2026-12-10 19:33 "The release does not wait"); PENDING, ERROR_STALE,
+                ERROR_SEAL_UNPROVEN or an unknown state is not ready (exit 3).
+                B133 fix round 1 (owner 2026-12-19 answer 5): --release needs --primary-arm
+                (refused, exit 2, without it): Chapter 13 grades the primary arm only, so another
+                arm's line could never settle. Fix round 2: an empty or whitespace-only arm is
+                refused the same way; an arm name that no grade line carries is not refused: it
+                is not ready (exit 3) on every run (a stated limit until the 24 h / 48 h item).
+                Fix round 3 (owner 2026-12-20 8:19 AM; Beta R1 Q2, Q10): every key released as not
+                counted (governing state not GRADED_*, ERROR_MISSING included) is named with its
+                state in the release lines' not_counted field (the grader holds it for good); and
+                the grade file's lock is held from the grade read through the 'releasing' line, so
+                a grade run is either seen by this release or sees its hold.
 
 v1 is for practice streams only: --source vault:<path> (the vault outside the root), a stream
 lineage 'practice-<stream_id>-L<nnn>', and a root that holds no legacy alias daily3.json and is
 not the repository root. A real stream needs 6-P2 (plan §5 item 4). Nothing prints a draw value.
 
-Exit codes: 0 done (or nothing to do), 2 refused (usage, guard, bad state), 3 not ready (a pending
-candidate on --stage; missing grade or delay on --release).
+Exit codes: 0 done (or nothing to do), 2 refused (usage, guard, bad state, --release with no
+--primary-arm or an empty or whitespace-only one, an owner notice that cannot be written), 3 not ready (a pending candidate on
+--stage; on --release: no grade line against the candidate, a governing grade state that is not
+settled (PENDING, ERROR_STALE, ERROR_SEAL_UNPROVEN, unknown, none), or the delay).
 """
 import argparse
+import contextlib
 import json
 import os
 import re
@@ -60,6 +80,7 @@ CANDIDATE_POINTER_NAME = "daily3_candidate.json"
 OUTCOME_KNOWN_REL = "predictions/outcome_known.jsonl"
 POOL_GRADES_REL = "predictions/pool_grades.jsonl"
 RELEASE_RECORD_REL = "predictions/release_record.jsonl"
+OWNER_NOTICES_REL = "predictions/" + PC.OWNER_NOTICES_NAME          # row B133
 STAGE_LOCK_REL = "predictions/stage_release"
 SCHEMA_RELEASE = "tfm.e2e.release_record.v1"
 SCHEMA_DELAY = "tfm.e2e.release_delay.v1"
@@ -88,7 +109,8 @@ def stream_paths(root):
     r = Path(root).resolve()
     return {"root": r, "current": r / POINTER_MANIFEST_NAME, "candidate": r / CANDIDATE_POINTER_NAME,
             "known": r / OUTCOME_KNOWN_REL, "grades": r / POOL_GRADES_REL,
-            "release": r / RELEASE_RECORD_REL, "lock": r / STAGE_LOCK_REL}
+            "release": r / RELEASE_RECORD_REL, "lock": r / STAGE_LOCK_REL,
+            "notices": r / OWNER_NOTICES_REL}
 
 
 def guard_root(root, stream_id):
@@ -273,7 +295,9 @@ def do_dry_run(a):
     try:
         info = _release_checks(a, p, cur, cand)
         say(f"[dry-run] candidate {cand.version_id} is ready: --release would release "
-            f"{len(info['keys'])} draw(s): {', '.join(_key_txt(k) for k in info['keys'])}")
+            f"{len(info['keys'])} draw(s): {', '.join(_key_txt(k) for k in info['keys'])}"
+            + (f"; {len(info['seal_damaged'])} seal-damaged key(s) as not counted, with the owner "
+               "notice" if info["seal_damaged"] else ""))
     except (NotReady, Refused) as e:
         say(f"[dry-run] candidate {cand.version_id} is pending and not ready: {e}")
     return EXIT_OK
@@ -359,8 +383,27 @@ def _load_delay(path):
     return s, PC.sha256_bytes(raw)
 
 
+# row B133: which governing grade states let a key be released. Owner 2026-12-10 19:33 (seal
+# damaged): "The release does not wait. Write me the notice, release the draw as not counted, and
+# carry on." PENDING, ERROR_STALE, ERROR_SEAL_UNPROVEN, an unknown state or no governing grade:
+# not ready (the row's "release refuses"; no later ruling covers them).
+RELEASE_STATES = (PC.GRADED_HIT, PC.GRADED_MISS, PC.ABSTAINED, PC.ERROR_NOT_FROZEN,
+                  PC.ERROR_TARGET_MISMATCH, PC.ERROR_VALUE, PC.ERROR_MISSING)
+RELEASE_WITH_NOTICE = (PC.ERROR_SEAL_DAMAGED, PC.ERROR_MALFORMED)
+
+
+
 def _release_checks(a, p, cur, cand):
     """Every check of --release; raises Refused or NotReady; returns the release facts."""
+    if not (a.primary_arm or "").strip():
+        # B133 fix round 2 (owner 2026-12-19 10:41 PM item 12, attack s443a A8): an arm that is
+        # empty or only whitespace is refused like no arm.
+        # B133 fix round 1 (attack F5; owner 2026-12-19 answer 5): Chapter 13 grades the declared
+        # primary arm only (--sealed-arm), so with no arm named another arm's unreceipted line
+        # has no target-level grade and could never settle: the release would wait for ever
+        raise Refused("--release needs --primary-arm <arm> (the arm Chapter 13 grades with "
+                      "--sealed-arm): without it another arm's grade lines, which Chapter 13 does "
+                      "not settle, would hold the release for ever (row B133, owner 2026-12-19)")
     if cand.dataset_lineage_id != cur.dataset_lineage_id or cand.predecessor_sha256 != cur.sha256:
         raise Refused(f"candidate {cand.version_id} is not the same-lineage successor of the "
                       f"release {cur.version_id}")
@@ -396,6 +439,27 @@ def _release_checks(a, p, cur, cand):
         raise NotReady(f"no grade line made against candidate {cand.version_id} for "
                        f"{', '.join(_key_txt(k) for k in missing)}"
                        f"{' (arm ' + a.primary_arm + ')' if a.primary_arm else ''}; grade before release")
+    # row B133: the governing grade per new key and arm decides (RELEASE_STATES)
+    damaged, unsettled, not_counted = [], [], []
+    for k in new:
+        # fix round 2 (owner 2026-12-19 10:41 PM item 8): the same list Chapter 13 hands
+        # governing_grade (every grade line, file order, for the key and the primary arm on the
+        # candidate's grading version)
+        g = PC.governing_grade(PC.key_grade_lines(grades, k[0], k[1], a.primary_arm,
+                                                  cand.version_id, cand.sha256))
+        st = g.get("state") if g else None
+        if st in RELEASE_WITH_NOTICE:
+            damaged.append(g)
+        elif st not in RELEASE_STATES:
+            unsettled.append(f"{_key_txt(k)} arm {a.primary_arm}: {st or 'no governing grade'}")
+        if g is not None and st not in PC.IN_HIT_RATE and (st in RELEASE_WITH_NOTICE or st in RELEASE_STATES):
+            # fix round 3 (Beta R1 Q2; owner 2026-12-20 8:19 AM): every key released as not
+            # counted (its governing state is not GRADED_*), ERROR_MISSING included, whatever its
+            # notice eligibility: the release record's not_counted field holds it for good
+            not_counted.append({"arm_id": g.get("arm_id"), "date": k[0], "session": k[1], "state": st})
+    if unsettled:
+        raise NotReady(f"grade state not settled against candidate {cand.version_id} "
+                       f"({'; '.join(unsettled)}); grade the same candidate again once it is final")
     delay, delay_sha = _load_delay(a.delay_config)
     pub = PC.parse_utc(cand.published_utc)
     now = PC.parse_utc(PC.utc_now_z())
@@ -404,7 +468,8 @@ def _release_checks(a, p, cur, cand):
     wait = delay - (now - pub).total_seconds()
     if wait > 0:
         raise NotReady(f"release delay {delay} s not passed ({wait:.0f} s left)")
-    return {"keys": new, "grade_refs": refs, "delay": delay, "delay_sha": delay_sha, "now": now}
+    return {"keys": new, "grade_refs": refs, "delay": delay, "delay_sha": delay_sha, "now": now,
+            "seal_damaged": damaged, "not_counted": not_counted}
 
 
 def _reconcile_release_record(p, cur):
@@ -425,7 +490,7 @@ def _reconcile_release_record(p, cur):
 def do_release(a):
     p = guard_root(a.root, a.stream_id)
     read_pointer(p["current"], a.stream_id)        # refuse before the lock file is created
-    with PC.file_lock(p["lock"]):
+    with PC.file_lock(p["lock"]), contextlib.ExitStack() as grade_lock:
         cur = read_pointer(p["current"], a.stream_id)
         if not p["candidate"].exists():
             say("[release] no candidate pointer; nothing to release")
@@ -437,7 +502,24 @@ def do_release(a):
             else:
                 say("[release] the candidate is already released; nothing to release")
             return EXIT_OK
+        # fix round 3 (Beta R1 Q10; owner 2026-12-20 8:19 AM): the grade file's lock (the one the
+        # grader holds while it reads the release record, grades and appends) is held from the
+        # grade read in _release_checks through the durable 'releasing' line. A grade run either
+        # finishes before that read (this release sees its grade) or starts after the 'releasing'
+        # line (it sees the hold: its line grade of a key released as not counted is recorded only)
+        grade_lock.enter_context(PC.file_lock(p["grades"]))
         info = _release_checks(a, p, cur, cand)
+        # row B133: the owner notice of each damaged key is on disk (fsynced) before the release
+        # moves anything; the grader normally wrote it already (same notice_key, so no second line)
+        not_counted = []
+        for g in info["seal_damaged"]:
+            n = PC.owner_notice_for_grade(g, written_by="release")
+            PC.append_owner_notice(p["notices"], n)
+            t = g.get("target") or {}
+            not_counted.append({"arm_id": g.get("arm_id"), "date": t.get("date"),
+                                "session": t.get("session"), "state": g.get("state"),
+                                "outcome": g.get("state"),        # fix round 1 (F10): the governing state
+                                "notice_key": n["notice_key"]})
         cand_bytes = p["candidate"].read_bytes()
         base = {"schema": SCHEMA_RELEASE, "stream_id": a.stream_id, "version_id": cand.version_id,
                 "sha256": cand.sha256, "predecessor_sha256": cand.predecessor_sha256,
@@ -447,7 +529,12 @@ def do_release(a):
                 "release_delay_seconds": info["delay"], "delay_config_sha256": info["delay_sha"],
                 "candidate_pointer_sha256": PC.sha256_bytes(cand_bytes),
                 "run_id": f"release-{info['now'].strftime('%Y%m%dT%H%M%S%fZ')}-{os.getpid()}"}
+        if not_counted:
+            base["seal_damaged_not_counted"] = not_counted          # row B133
+        if info["not_counted"]:
+            base["not_counted"] = info["not_counted"]               # fix round 3 (Beta R1 Q2)
         _append_line(p["release"], dict(base, phase="releasing", at_utc=PC.utc_now_z()))
+        grade_lock.close()          # fix round 3 (Q10): the 'releasing' line is durable; the hold is on disk
         _replace_file(p["current"], cand_bytes)
         chk = read_pointer(p["current"], a.stream_id)
         if chk.sha256 != cand.sha256:
@@ -455,6 +542,9 @@ def do_release(a):
         _append_line(p["release"], dict(base, phase="released", released_utc=PC.utc_now_z()))
     say(f"[release] released {cand.version_id}: {', '.join(_key_txt(k) for k in info['keys'])} "
         f"({len(info['grade_refs'])} grade line(s) against it)")
+    for x in not_counted:
+        say(f"[release] SEAL DAMAGED: {x['date']} {x['session']} arm {x['arm_id']} released as not "
+            f"counted; owner notice {x['notice_key'][:12]} in {OWNER_NOTICES_REL}")
     return EXIT_OK
 
 
@@ -471,7 +561,7 @@ def build_parser():
     ap.add_argument("--delay-config", default=None, help=f"JSON {{schema: {SCHEMA_DELAY}, "
                     "release_delay_seconds}} (--release, and --dry-run readiness)")
     ap.add_argument("--primary-arm", default=None, help="the declared primary arm whose grade "
-                    "must exist (default: any arm)")
+                    "must exist (required by --release; row B133 fix round 1)")
     return ap
 
 

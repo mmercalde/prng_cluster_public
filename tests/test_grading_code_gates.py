@@ -636,10 +636,12 @@ def main():
         ("U3", u3_distinct, [("raw k baseline", '    k = len(distinct)\n', '    k = len(record["pool"])\n')]),
         ("U4", u4_ledger, [("latest graded", "                    first_line.setdefault(key, lineno)",
                             "                    first_line[key] = lineno"),
-                           ("no missing check", "            if (aid, d, s) not in first_line:",
+                           ("no missing check",          # s423a (B133): the line now also names damaged pins
+                            "            if (aid, d, s) not in first_line or (aid, d, s) in damaged_pins:",
                             "            if False:")]),
-        ("U5", u5_idempotent, [("no idempotence", "            if k in done_keys:\n                continue\n",
-                                "            pass\n")]),
+        ("U5", u5_idempotent, [("no idempotence",           # s423a (s218a item 12): regrade check
+                                "            prev = done_keys.get(k)\n            if prev is not None:\n",
+                                "            prev = done_keys.get(k)\n            if False:\n")]),
         ("U6", u6_parity, [("bool accepted", "    return isinstance(x, int) and not isinstance(x, bool)",
                             "    return isinstance(x, int)")]),
         ("U7", u7_chance, [("hit on any near value", "    return 1 if outcome in distinct_values else 0",
