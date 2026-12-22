@@ -115,7 +115,7 @@ def stream_paths(root):
 
 def guard_root(root, stream_id):
     """v1 practice-only guards (no real publication is ever touched)."""
-    if not isinstance(stream_id, str) or not STREAM_ID_RE.match(stream_id):
+    if not isinstance(stream_id, str) or not STREAM_ID_RE.fullmatch(stream_id):
         raise Refused(f"--stream-id {stream_id!r} does not match {STREAM_ID_RE.pattern}")
     p = stream_paths(root)
     r = p["root"]
@@ -130,7 +130,7 @@ def guard_root(root, stream_id):
 
 
 def _lineage_ok(lineage, stream_id):
-    return isinstance(lineage, str) and re.fullmatch(rf"practice-{re.escape(stream_id)}-L\d{{3}}", lineage)
+    return isinstance(lineage, str) and re.fullmatch(rf"practice-{re.escape(stream_id)}-L[0-9]{{3}}", lineage)
 
 
 def read_pointer(path, stream_id):
