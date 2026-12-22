@@ -57,3 +57,5 @@ Written only by `scripts/beta_relay.py`. One row per `OBJECTION` that Beta label
 | X-F2-POINTER-READ | R3 | Q2 · Beside pointer | 2026-12-19 23:30 PST | A caller supplying an unencodable pointer override can still receive a record with no pointer evidence. |
 | X-B133-SEAL-DAMAGE | R1 | Q7 · Unreadable release record | 2026-12-20 07:56 PST | A null exclusion list can allow a later hit but requires a malformed record that the current K3 writer does not produce. |
 | X-B150-NN-NAN-FILL | R1 | Q5 · Read parity | 2026-12-21 14:41 PST | The demonstrated split needs a first row without features, which current Step 3 validation rejects. |
+| X-B150-NN-NAN-FILL | R2 | Q1 · Off, legacy and study reuse | 2026-12-22 10:18 PST | Mixing requires two independent optimizers sharing the same empty study before either has recorded parameters. |
+| X-B150-NN-NAN-FILL | R2 | Q2 · Recover every location | 2026-12-22 10:18 PST | A finite target outside float32 range escapes the record, while the current producer clamps quality to [0, 1]. |
