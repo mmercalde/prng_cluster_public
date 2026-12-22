@@ -1,0 +1,5 @@
+# grep for the unit row on main (BASE 1cf593d), run 2026-12-22:
+# git grep -n -i -e staged_label -e 'U0-label' -e 'U0 label' -e G-STAGED-NAME-HIDDEN 1cf593dbfd5d7e0a5c40f6e84b42f4baed68a4f6 -- docs/TODO_CONSOLIDATED.md | cut -c1-160
+1cf593dbfd5d7e0a5c40f6e84b42f4baed68a4f6:docs/TODO_CONSOLIDATED.md:389:| B139 / scraper track (6-P2), state backup, images and Drive copies (owner 2026-12-11 09
+1cf593dbfd5d7e0a5c40f6e84b42f4baed68a4f6:docs/TODO_CONSOLIDATED.md:390:| B140 / item 6 (WATCHER loop), message change, small package of its own, **before the lo
+# result: only B139 and B140 (label as a rule they use); no row for the unit itself, so B201 is added.
