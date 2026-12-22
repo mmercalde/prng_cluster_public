@@ -61,3 +61,4 @@ Written only by `scripts/beta_relay.py`. One row per `OBJECTION` that Beta label
 | X-B150-NN-NAN-FILL | R2 | Q2 · Recover every location | 2026-12-22 10:18 PST | A finite target outside float32 range escapes the record, while the current producer clamps quality to [0, 1]. |
 | X-U5A-VERIFIER-OUTPUT | R1 | Q2. A1 completeness | 2026-12-22 10:36 PST | The omitted changes require an empty dataset with a boolean count or JSON near the interpreter's recursion limit, neither evidenced in current publications. |
 | X-U0-LABEL | R1 | Q1. Leak | 2026-12-22 10:56 PST | Printing the inherited chain needs a caller that logs the traceback, and the submitted unit has no such caller. |
+| X-B137-DEAD-RIG | R1 | Q5 · Accepted hashes | 2026-12-22 14:53 PST | Replacing a checked result before merge requires another writer in the private run folder, which I did not find on the ordinary path. |
