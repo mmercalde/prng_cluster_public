@@ -1,0 +1,14 @@
+# B167 (`test_a25` load race, test only): targeted proof record
+
+Lead, 2026-12-22. Nothing here measures hit rate.
+
+- **Two machines, each a whole proof of its own (owner 2:06 PM trial; 3:00 PM release of SER8). Results are never compared across machines for a verdict; the comparison below was the trial of SER8.**
+  - **VM101** (`zeus-ubuntu-vm`), 2:45 to 2:55 PM, fresh clone `~/tfm_worktrees/ppproof-b167-20261222/NEW_0`, tree `3df63cc51ed3` = `8c2aabe` + `package_s533a.diff` without its to-do hunk. What else ran on VM101: the B137 Beta relay from 2:46 PM (it reads; it runs no test), a read-only Claude agent from 2:53 PM (s554a). **32 of 32 lines ended, 1 not zero:** `tests/test_registry_ll_register.py`, 1 failed, 8 passed: the known red on main (same one failure on main in today's K3, U5a and U0-label records on this machine).
+  - **SER8**, 2:29 to 2:35 PM, fresh clone `~/tfm_proofs/b167-20261222/NEW_0`, tree `4f209bdb` on `8c2aabe`, same inputs (byte-equal), load about 3 of 16 cores. **32 of 32 lines ended, 2 not zero:** `tests/test_registry_ll_register.py` (the same) and `tests/test_step23_auto_proof.py`, 13 failed, 8 passed.
+  - Both: proof list `da04a613`, runner `71254ad0` with only its base line changed (`a430dce1`).
+- **The one line that differs between the machines:** `tests/test_step23_auto_proof.py` (21 passed on VM101). It is host-dependent (owner 3:00 PM): the repository's profile map names `zeus-ubuntu-vm` and the fleet identity check refuses any other host (`execution_set.py:613-632`); the same 13 fail on main on SER8 and on the Kamrui. B167 changes one file, `tests/test_u34b_allocation.py`, which that test does not import or name. The other 31 lines are equal on both machines.
+- **The changed file:** `tests/test_u34b_allocation.py`: 44 passed on both machines.
+- **How the to-do edit was applied:** by hand, on the main of the moment (`b3e949e`), no merge tool: row B167 replaced by the package's version after checking that main's row was still the text the edit was cut on; one "Brought current" line added at the top, saying "this commit" in place of the package's base hash; B193's three "this commit" marks filled with `b3e949e` (rows B129, B133, B193 as landed, and its "Brought current" line). Both proof trees left the to-do edit out; the to-do check was run in the staging (NOTE C2 line 430: row says 'this commit': hash to fill in after landing todo landing check: pass against base HEAD).
+- **Base and main:** proof base `8c2aabe`; main at the landing `b3e949e`. Commits since change, among B167's paths: docs/TODO_CONSOLIDATED.md . The test file in the staging is byte-equal to the proved trees' (VM101 tree: equal; SER8 tree: equal).
+- **marker scan of the staged paths: 0.**
+- **Limits:** the suites were not run again on `b3e949e`. The full suite list was not run.

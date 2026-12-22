@@ -717,18 +717,114 @@ def test_a20_default_route_wire_bytes_identical():
 
 def test_a25_close_routes_one_reaper_and_restores_sigterm(tmp_path):
     """A25 arms: three callers of begin_close start ONE reaper with every trigger
-    listed; SIGTERM handler restored after close (main thread)."""
+    listed; SIGTERM handler restored after close (main thread).
+
+    [s425a B167] The second trigger must reach the reaper's final snapshot
+    (`miner/allocation.py` `_reap`, `rep["triggers"] = list(self.triggers)`). A
+    trigger appended after that snapshot stays in memory only (owner 2026-12-18
+    8:30 PM, F4 stated limit), so the test holds the reaper at its first clock
+    read (`t0 = self.clock()`, before any step) until the second `begin_close`
+    has returned. No sleep, no retry: the reaper waits on that event.
+
+    [s533a B167 F3] The gate sets `entered` when the reaper reaches it. The test
+    asserts `entered` before the second `begin_close`. If the gate does not engage
+    (reaper thread renamed, or `t0` read from another clock), the reaper runs
+    through and ends, and the test fails at once with a message naming the gate,
+    not with the B167 race message."""
     import signal as _sig
+    reaper_gate, entered = threading.Event(), threading.Event()
+
+    def _gated_clock():
+        if threading.current_thread().name == "alloc-reaper":
+            entered.set()
+            # safety bound only, so a broken build fails instead of hanging
+            assert reaper_gate.wait(60.0), "test never released the reaper"
+        return time.perf_counter()
+
+    def _gate_engaged(reaper, bound_s=60.0):
+        # waits for `entered`; stops early once the reaper has ended without it
+        end = time.monotonic() + bound_s
+        while not entered.wait(0.05):
+            if not reaper.is_alive() or a._reaper_done.is_set() or time.monotonic() > end:
+                return False
+        return True
+
     prev = _sig.getsignal(_sig.SIGTERM)
-    a = A.Allocation(str(tmp_path / "alloc"), reaper_deadline_s=1.0, install_sigterm=True)
+    a = A.Allocation(str(tmp_path / "alloc"), reaper_deadline_s=1.0, install_sigterm=True,
+                     clock=_gated_clock)
     a.open(workers=[])
     assert _sig.getsignal(_sig.SIGTERM) != prev
     a.begin_close("OPEN_FAILED: x")
     r1 = a._reaper
+    assert r1 is not None
+    assert _gate_engaged(r1), (
+        "s425a reaper gate never engaged: the reaper did not enter _gated_clock "
+        "(thread name 'alloc-reaper', Allocation.clock); the test is no longer gated (B167 F3)")
+    assert r1.is_alive() and not a._reaper_done.is_set()
     a.begin_close(A.TC_CANCELLED)
+    # the second call joined a reaper that is still running (none started anew)
+    assert a._reaper is r1 and r1.is_alive() and not a._reaper_done.is_set()
+    reaper_gate.set()
     out = a.close()
     assert a._reaper is r1
     assert [t["trigger"] for t in out["triggers"]][:2] == ["OPEN_FAILED: x", A.TC_CANCELLED]
+    assert _sig.getsignal(_sig.SIGTERM) == prev
+
+
+def test_s473a_a25b_trigger_added_mid_reap_reaches_report(tmp_path):
+    """[s473a B167 attack] A25's gate holds the reaper BEFORE its first step, so it
+    cannot see a reaper that copies `triggers` early (at its start, not at the
+    final snapshot, `miner/allocation.py` `_reap`). Here the reaper is held at its
+    LAST hook before the final snapshot (the reader census, step 5) and the cancel
+    is added while it is held: the cancel arrives during the reap, before the
+    snapshot, so it must be in the report. Deterministic: no sleep, no retry."""
+    import signal as _sig
+    entered, release = threading.Event(), threading.Event()
+
+    def _census():
+        entered.set()
+        assert release.wait(60.0), "test never released the census"   # bound only
+        return 0
+
+    prev = _sig.getsignal(_sig.SIGTERM)
+    a = A.Allocation(str(tmp_path / "alloc"), reaper_deadline_s=120.0,
+                     helper_timeout_s=90.0, install_sigterm=True, reader_census=_census)
+    a.open(workers=[])
+    try:
+        a.begin_close("OPEN_FAILED: x")
+        r1 = a._reaper
+        assert entered.wait(60.0), "reaper never reached the census (step 5)"
+        assert r1.is_alive() and not a._reaper_done.is_set()
+        a.begin_close(A.TC_CANCELLED)
+        assert a._reaper is r1
+    finally:
+        release.set()
+    out = a.close()
+    assert a._reaper is r1
+    assert [t["trigger"] for t in out["triggers"]][:2] == ["OPEN_FAILED: x", A.TC_CANCELLED]
+    assert out.get("close_report") == "written"
+    assert _sig.getsignal(_sig.SIGTERM) == prev
+
+
+def test_s473a_a25c_begin_close_after_close_routes_no_second_reaper(tmp_path):
+    """[s473a B167 attack] A25's gate makes every begin_close in that test land
+    while the state is CLOSING, so a build that starts a second reaper from the
+    CLOSED state is no longer seen (the unfixed test saw it only when it lost the
+    race). Here a trigger after close() must start no reaper and leave the SIGTERM
+    handler restored. The late trigger's place in the report is the owner's stated
+    limit (2026-12-18 8:30 PM) and is not asserted."""
+    import signal as _sig
+    prev = _sig.getsignal(_sig.SIGTERM)
+    a = A.Allocation(str(tmp_path / "alloc"), reaper_deadline_s=5.0, install_sigterm=True)
+    a.open(workers=[])
+    a.begin_close("OPEN_FAILED: x")
+    r1 = a._reaper
+    a.close()
+    assert not r1.is_alive() and a._reaper_done.is_set()
+    a.begin_close(A.TC_CANCELLED)
+    assert a._reaper is r1, "a trigger after close() routed a second reaper"
+    assert not [t for t in threading.enumerate()
+                if t.name == "alloc-reaper" and t.is_alive()]
     assert _sig.getsignal(_sig.SIGTERM) == prev
 
 

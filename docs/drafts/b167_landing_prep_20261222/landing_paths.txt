@@ -1,0 +1,12 @@
+# B167 landing paths (s533a). Base 2ae040cc9d070ab981d22f1045c8b561102753df.
+# Changed by package_s533a.diff:
+tests/test_u34b_allocation.py
+docs/TODO_CONSOLIDATED.md
+# New, this folder (READY_B167.md is cited by row B167):
+docs/drafts/b167_landing_prep_20261222/READY_B167.md
+docs/drafts/b167_landing_prep_20261222/PROOF_LIST_B167.md
+docs/drafts/b167_landing_prep_20261222/run_b167_proof.sh
+docs/drafts/b167_landing_prep_20261222/package_s533a.diff
+docs/drafts/b167_landing_prep_20261222/todo_edit.diff
+docs/drafts/b167_landing_prep_20261222/landing_paths.txt
+docs/drafts/b167_landing_prep_20261222/SHA256SUMS
