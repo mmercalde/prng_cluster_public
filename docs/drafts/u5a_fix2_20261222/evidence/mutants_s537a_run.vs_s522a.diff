@@ -1,0 +1,51 @@
+2c2,6
+< """s522a mutant runner for the U5a fix round 1 (synthetic fixtures only).
+---
+> """s537a COPY of mutants_s522a.py. Changes: (1) the before-demo is not run (Gemini's build is not
+> in the s537a inputs); (2) the two suites run one after the other, not side by side (one test
+> process at a time); (3) three mutants N1-N3 for the s537a tests are appended to MUTANTS.
+> 
+> s522a mutant runner for the U5a fix round 1 (synthetic fixtures only).
+30a35,46
+> NEW_MUTANTS = [
+>     ("N1", "V5 accepts a boolean count (bool counted as int)",
+>      "_is_int(declared_records) and len(records) == declared_records",
+>      "isinstance(declared_records, int) and len(records) == declared_records"),
+>     ("N2", "alias-folder rule drops the text match on the alias argument's own folder",
+>      '    return tdir in ("", os.path.dirname(alias), os.path.dirname(os.path.abspath(alias)))',
+>      '    return tdir in ("", os.path.dirname(os.path.abspath(alias)))'),
+>     ("N3", "stdout encode errors replaced (strict full mode no longer raises)",
+>      "    args = ap.parse_args(argv)\n",
+>      "    args = ap.parse_args(argv)\n    getattr(sys.stdout, 'reconfigure', lambda **k: None)(errors='replace')\n"),
+> ]
+> 
+98a115,118
+>     return run_suites_seq(tag)
+> 
+> 
+> def run_suites_par(tag):
+116a137,151
+> def run_suites_seq(tag):
+>     res = {}
+>     for suite in SUITES:
+>         log = os.path.join(LOGS, "mut_%s_%s.log" % (tag, os.path.basename(suite)[:-3]))
+>         with open(log, "w") as fh:
+>             rc = subprocess.run([PY, suite], cwd=MUT, stdout=fh, stderr=subprocess.STDOUT,
+>                                 env=ENV, timeout=900).returncode
+>         with open(log, encoding="utf-8", errors="replace") as f:
+>             text = f.read()
+>         names = sorted(set(re.findall(r"^(?:FAIL|ERROR): (\w+)", text, re.M)))
+>         ran = re.findall(r"^Ran (\d+) test", text, re.M)
+>         res[os.path.basename(suite)] = (rc, names, ran[-1] if ran else "?")
+>     return res
+> 
+> 
+140,141c175
+<     rc, leaked = before_demo()
+<     print("BEFORE (Gemini build + attack S16): rc=%d, marker printed=%s" % (rc, leaked))
+---
+>     print("BEFORE demo: not run (Gemini build not in the s537a inputs)")
+145c179
+<     for name, what, old, new in MUTANTS:
+---
+>     for name, what, old, new in MUTANTS + NEW_MUTANTS:

@@ -1,0 +1,26 @@
+# U5a landing paths (s537a). Base e0b341cfb5d28e7e57e324cd11d1ced1704525ef.
+# Changed (tracked):
+scripts/verify_dataset_publication.py
+docs/TODO_CONSOLIDATED.md
+# Added:
+tests/test_u5a_attack_s520a.py
+tests/test_u5a_verifier_fixed_output.py
+# Records (added):
+docs/drafts/u5a_fix2_20261222/evidence/attack_suite_env_runs.txt
+docs/drafts/u5a_fix2_20261222/evidence/depth_probe.log
+docs/drafts/u5a_fix2_20261222/evidence/depth_probe.py.txt
+docs/drafts/u5a_fix2_20261222/evidence/env_probe.log
+docs/drafts/u5a_fix2_20261222/evidence/group_a_measure_results.txt
+docs/drafts/u5a_fix2_20261222/evidence/mutants_s537a.log
+docs/drafts/u5a_fix2_20261222/evidence/mutants_s537a_run.py.txt
+docs/drafts/u5a_fix2_20261222/evidence/mutants_s537a_run.vs_s522a.diff
+docs/drafts/u5a_fix2_20261222/evidence/todo_check_base.log
+docs/drafts/u5a_fix2_20261222/evidence/todo_check_new.log
+docs/drafts/u5a_fix2_20261222/landing_paths.txt
+docs/drafts/u5a_fix2_20261222/package_s537a.diff
+docs/drafts/u5a_fix2_20261222/PROOF_LIST_U5a.md
+docs/drafts/u5a_fix2_20261222/READY_U5a.md
+docs/drafts/u5a_fix2_20261222/run_u5a_proof.sh
+docs/drafts/u5a_fix2_20261222/SHA256SUMS
+docs/drafts/u5a_fix2_20261222/tests_only_s537a.diff
+docs/drafts/u5a_fix2_20261222/todo_edit.diff

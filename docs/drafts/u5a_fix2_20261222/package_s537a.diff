@@ -1,0 +1,2277 @@
+diff --git a/docs/TODO_CONSOLIDATED.md b/docs/TODO_CONSOLIDATED.md
+index 75bfc55fbad94ddbeb01637e32ce1e66b9f87402..f3626e66c7e006ac96f2c9a88c03008488618652 100644
+--- a/docs/TODO_CONSOLIDATED.md
++++ b/docs/TODO_CONSOLIDATED.md
+@@ -2,6 +2,8 @@
+ 
+ State of the public clone `/tmp/repos/prng_cluster_public` at commit `a15b524` (2026-08-28). Compiled 2026-11-11, read-only. The clone has one commit, so git history was not available as a surface.
+ 
++**Brought current 2026-12-22** for the U5a landing (s537a): new row B200 (scraper U5a, DONE this commit). B195 to B199 are reserved and are not added. No other row changes. Section 1 counts not recomputed.
++
+ **Brought current 2026-12-21 at `8bb2939`** by the lead: row B133 DONE (B133 landing); new row B193 (B133 Beta R3 Q2, owner 1:12 PM) and the B193 note on row B129; row B188 gets its landed hash `590a7cb`. Section 1 counts not recomputed.
+ 
+ **Brought current 2026-12-18, second landing of the day** by the lead: d7b lands on new row B172 (measured suite selection for targeted proofs; nothing uses it yet). Section 1 counts not recomputed.
+@@ -442,6 +444,7 @@ Added 2026-12-04 on `7cd4158` (owner 07:03 PST: "I want to make 100% certain NOT
+ | B192 / scraper U2, `page_failed_notice` has no clock checks (U2 round-2 attack s501a G1; pre-existing since round 0) [track A; lane Scraper; M1] | In the U2 package (not on main), `utils/draw_source_decide.py:497-513`: `page_failed_notice` is U2's second public function that reads `now`, and round 2 guards only `decide()`. A `now` of `10**400` crashes it with `OverflowError`, and NaN or infinity with `ValueError`. A last good O request time later than `now` silently drops the page-failed notice (R1-A1's bug on the notice path). Nothing is ever appended, but the owner may not be told that O's page failed. Three strict-xfail tests in `tests/test_u2_attack_s501a.py` reproduce it (`ATTACK_s501a.md` G1). It lands before U4 calls this function. | CLOSED 2026-12-21: removed by owner rule 12-21. `page_failed_notice` was removed in U2 round 3 (s504a, `READY_s504a.md:98`, `:158`, with its three strict-xfail tests) under rule 8, and is not in the U2 code that lands with this commit. Row written here for the first time: it was staged, never on main | owner 2026-12-21 10:55 AM block item 1 (RF:3851); 11:48 AM "Work" item 4 (RF:3926); 12:05 PM item 4 (RF:3949); 5:08 PM item 5 (RF:4198) (`OWNER_RULING_four_track_lanes_20261209.txt`) |
+ | B193 / grading, a lost receipt told nowhere (B133 Beta R3 Q2; owner 2026-12-21 1:12 PM) **HIGH** [track A; lane Scraper; M1] | Team Beta X-B133-SEAL-DAMAGE R3 Q2, OBJECTION LIVE (`docs/exchange/from_beta/X-B133-SEAL-DAMAGE_R3_BETA_REVIEW.md`). Two sequences where a lost receipt goes unreported; no count follows in either. (1) A version graded `ERROR_MISSING` while its seal files were briefly incomplete keeps governing after another version earns a checked hit and receipt 2 is then lost: the after-final entry is removed by the old missing decision (`pool_contract.py:1817-1820`, `:2174-2182`) and K3 releases with exit 0, so no notice ever names the draw. (2) The release record is unreadable for one regrade while the receipt is gone: the error hold now covers ordinary checked hits (`:1763-1776`), and the filter at `:1795-1799` drops the observation before delivery. To do: keep the observed loss apart from any count; report the key and its evidence even when the count is unsettled; for missing, require a damage disposition and a notice before release once a checked grade proves the seal existed. Both sequences become end-to-end tests, including recovery before another grade call. Fold in Beta R3 Q7's test gaps (the two surviving mutations at `:1773-1776` and C13 `:1919`; X01, X02, X04, X05, Y05, Y06, Z02, SD50 and SD's zero helper). On B129's activation checklist: no real draw is graded until this lands. | OPEN, built right after B133 lands | owner 2026-12-21 1:12 PM block item 5 (`logs/e2e_session/OWNER_RULING_four_track_lanes_20261209.txt`); Beta R3 Q2, Q7; row B133 |
+ | B194 / Chapter 13 attribution, the bundle loader fills NaN inputs with no count and no log (B150 attack s518a F2; owner 2026-12-21 5:23 PM) [track C; lane Step 5] | `models/inference_bundle.py:275` (`X, _ = fill_scaled(...)`): the bundle's prediction path fills NaN inputs and drops the fill count; no count, no log record, nothing in `describe()`. Step 6 logs its count (`prediction_generator.py:1179-1181`). Readers: the Chapter 13 canonical loader (`chapter_13_orchestrator.py:745-746`, `c13_model_loader='canonical'`) and the attribution cycle (`scripts/diagnostics/attribution_cycle.py:499`); attribution paths, not Step 6 pools. Reproducer: `tests_s518a.py::test_q4_gap_bundle_prediction_fills_with_no_count_or_log` (4 NaN cells, finite scores, no log record containing "fill" at DEBUG) (`~/tfm_inbox/kr/s518a/b150_fix_attack_20261221/ATTACK_s518a.md` F2, :80, :111-122). Already raised by Beta X-B150-NN-NAN-FILL R1 Q4 (`:104`). Against the owner's ruling that every non-finite location is recorded (RF:3335). Outside B150's files; it does not hold B150. | OPEN, not placed, not scoped | owner 2026-12-21 5:23 PM block item 2 (RF:4209, `OWNER_RULING_four_track_lanes_20261209.txt`); ATTACK_s518a F2; row B150 |
++| B200 / scraper U5a, fixed output for the publication verifier `scripts/verify_dataset_publication.py` (four-track scraper U5a, REV9 §5.3 items 1 and 2; Gemini g908a, Claude s520a, s522a, s530a, s537a) [track A; lane Scraper; M1] | The verifier prints fixed output only: check ids, fixed descriptions, counts it computed, grammar-checked fields, exception type names and the command-line paths; no file content. Built by Gemini (g908a), attacked by Claude (s520a), fix round 1 by Claude (s522a: the formatter refuses bare text, A2), packaged s530a, fix round 2 tests and text only (s537a). Tests `tests/test_u5a_verifier_fixed_output.py`, `tests/test_u5a_attack_s520a.py` land with it. Beta X-U5A-VERIFIER-OUTPUT R1: one LIVE objection, on a test (finding 2, the A5 test assumed strict stdout encoding); fixed in s537a with no verifier change. Stricter than BASE, each kept by the owner: A1 rows 3 and 8 (2026-12-22 9:35 AM) and `record_count: false` on an empty version file (10:55 AM block item 1). Stated limits in `docs/drafts/u5a_fix2_20261222/READY_U5a.md` (nesting depth, alias-folder text check, `_CLI_PATHS` shared, argparse text). Still to come: the staged-label rule (REV9 §5.3 item 5), not built here. | DONE this commit. Record `docs/drafts/u5a_fix2_20261222/READY_U5a.md` | owner 2026-12-21 (RF:4210), 2026-12-22 9:35 AM (RF:4279), 10:55 AM block item 1 (RF:4333) (`OWNER_RULING_four_track_lanes_20261209.txt`) |
+ 
+ ### (C) Cited evidence held only in scratch
+ 
+diff --git a/scripts/verify_dataset_publication.py b/scripts/verify_dataset_publication.py
+index e15a3100352d21dd75263437fcea8e405bdf2d93..267d3849b2aa5d3367befd15cca74ad33f1c281b 100644
+--- a/scripts/verify_dataset_publication.py
++++ b/scripts/verify_dataset_publication.py
+@@ -25,6 +25,7 @@ Usage:
+ """
+ 
+ import argparse
++from datetime import datetime
+ import hashlib
+ import json
+ import os
+@@ -55,12 +56,482 @@ REQUIRED_FIELDS = (
+     "notes",
+ )
+ 
+-_SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+-_VERSION_RE = re.compile(r"^daily3-(\d{8}T\d{12})Z-([0-9a-f]{12})$")
++_ENDPOINT_KEY_DATE = "date"
++_ENDPOINT_KEY_SESSION = "session"
++_ENDPOINT_KEYS = (_ENDPOINT_KEY_DATE, _ENDPOINT_KEY_SESSION)
++_RECORD_ALLOWED_KEYS = (_ENDPOINT_KEY_DATE, _ENDPOINT_KEY_SESSION, "draw")
++
++_FIELD_SCHEMA_VERSION = "manifest_schema_version"
++_FIELD_VERSION_ID = "version_id"
++_FIELD_FILENAME = "filename"
++_FIELD_SHA256 = "sha256"
++_FIELD_SIZE_BYTES = "size_bytes"
++_FIELD_RECORD_COUNT = "record_count"
++_FIELD_FIRST_DRAW = "first_draw"
++_FIELD_LAST_DRAW = "last_draw"
++_FIELD_LINEAGE_ID = "dataset_lineage_id"
++_FIELD_PREDECESSOR = "predecessor_sha256"
++
++_DATE_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
++_SESSIONS = ("midday", "evening")
++_SHA256_RE = re.compile(r"[0-9a-f]{64}")
++_DIGEST12_RE = re.compile(r"[0-9a-f]{12}")
++# Copied from schema §2 / miner.dataset_authority.VERSION_FILENAME_RE (tightened
++# to ASCII [0-9] and fullmatch): importing miner.dataset_authority without
++# sys.path edits fails standalone script runs and pulls miner/__init__.py ->
++# range_miner_coordinator into this P0 tool.
++_VERSION_ID_RE = re.compile(r"daily3-[0-9]{8}T[0-9]{12}Z-([0-9a-f]{12})")
++_VERSION_FILENAME_RE = re.compile(r"daily3-[0-9]{8}T[0-9]{12}Z-[0-9a-f]{12}\.json")
++# Real lineage from schema §4; practice form from scripts/stage_release.py
++# (_lineage_ok + STREAM_ID_RE), tightened to ASCII [0-9]{3} + fullmatch.
++_REAL_LINEAGE_RE = re.compile(r"daily3-combined-L[0-9]{3}")
++_PRACTICE_LINEAGE_RE = re.compile(r"practice-[a-z0-9][a-z0-9_-]{0,63}-L[0-9]{3}")
+ 
+ _READ_CHUNK = 1024 * 1024
+ 
+ 
++class _BoundaryError(Exception):
++    """Boundary I/O or parse failure carrying only the exception's type (no message)."""
++
++    def __init__(self, exc_type):
++        self.exc_type = exc_type
++        super().__init__()
++
++# ---- diagnostic wall (REV9 §5.3 item 1, owner fix round 2026-12-21) -----------
++# The single formatter below is the wall.  It prints only:
++#   (a) a fixed code from the program's own closed list (_CODES),
++#   (b) a field's content after the formatter itself has checked it against that
++#       field's own grammar (_FIELDS), else MALFORMED:<field name>,
++#   (c) an exception's type name,
++#   (d) an integer the program computed (a count or a measured size).
++# Each argument arrives wrapped in one of the token classes below.  Anything else
++# (a bare str, int, dict, an unknown code or field name, an unknown layout) makes
++# the formatter raise _FormatterMisuse, whose message is fixed and never holds the
++# refused argument.  main() turns that error into a fixed FAIL ending.
++
++
++class _FormatterMisuse(Exception):
++    """Programming error: a call handed the formatter something outside its wall."""
++
++    MESSAGE = "verifier formatter refused an argument (programming error)"
++
++    def __init__(self):
++        super().__init__(self.MESSAGE)
++
++
++class _Code(object):
++    """(a) A fixed code; printed only if it is in _CODES."""
++
++    __slots__ = ("name",)
++
++    def __init__(self, name):
++        self.name = name
++
++
++class _Field(object):
++    """(b) A field's content; printed only if it passes _FIELDS[field]'s grammar."""
++
++    __slots__ = ("field", "value")
++
++    def __init__(self, field, value):
++        self.field = field
++        self.value = value
++
++
++class _ExcType(object):
++    """(c) An exception (class or instance); only its type name is printed."""
++
++    __slots__ = ("exc",)
++
++    def __init__(self, exc):
++        self.exc = exc
++
++
++class _Count(object):
++    """(d) An integer the program computed itself (len(), getsize()).  Never a
++    declared value: declared numbers go through _FIELDS, which never prints them."""
++
++    __slots__ = ("n",)
++
++    def __init__(self, n):
++        self.n = n
++
++
++class _Sub(object):
++    """A nested layout, rendered by the same formatter under the same wall."""
++
++    __slots__ = ("kind", "parts")
++
++    def __init__(self, kind, parts):
++        self.kind = kind
++        self.parts = tuple(parts)
++
++
++_CHECKS = {
++    "M0": "pointer manifest exists",
++    "M1": "pointer manifest is valid JSON",
++    "M2": "pointer manifest is a JSON object",
++    "M3": "all required fields present",
++    "M4": "manifest_schema_version is supported",
++    "M5": "sha256 field is a 64-hex digest",
++    "M6": "predecessor_sha256 is null or a 64-hex digest",
++    "F1": "filename == version_id + '.json'",
++    "F2": "version_id matches daily3-<UTC>Z-<sha256[:12]>",
++    "F3": "digest embedded in the filename matches the manifest sha256",
++    "V0": "version file exists",
++    "V1": "version file size matches size_bytes",
++    "V2": "re-derived version-file sha256 matches the manifest",
++    "V3": "version file is valid JSON",
++    "V4": "version file top level is a JSON array",
++    "V5": "record_count matches the manifest",
++    "V6": "first record matches first_draw",
++    "V7": "last record matches last_draw",
++    "A0": "compatibility alias exists",
++    "A1": "alias sha256 matches the published version",
++}
++
++# The closed code list: check ids, their fixed texts, marks, terminal states and the
++# type names json.load can return at the top level.
++_CODES = frozenset(
++    tuple(_CHECKS)
++    + tuple(_CHECKS.values())
++    + ("PASS", "FAIL", "UNAVAILABLE")
++    + ("dict", "list", "str", "int", "float", "bool", "NoneType")
++)
++
++# Command-line paths the current verify() call was given, plus the folder it derived
++# from the manifest path.  The "path" grammar accepts only these (the brief: paths
++# given on the command line may be printed).
++_CLI_PATHS = set()
++
++
++def _register_cli_paths(manifest_path, alias_path):
++    _CLI_PATHS.clear()
++    for p in (manifest_path, alias_path):
++        if isinstance(p, str):
++            _CLI_PATHS.add(p)
++    if isinstance(manifest_path, str):
++        _CLI_PATHS.add(os.path.dirname(os.path.abspath(manifest_path)))
++
++
++def _is_cli_path(val):
++    return isinstance(val, str) and val in _CLI_PATHS
++
++
++def _is_int(val):
++    return isinstance(val, int) and not isinstance(val, bool)
++
++
++def _is_valid_date(val):
++    if not isinstance(val, str) or not _DATE_RE.fullmatch(val):
++        return False
++    try:
++        datetime.strptime(val, "%Y-%m-%d")
++    except ValueError:
++        return False
++    return True
++
++
++def _is_valid_session(val):
++    return isinstance(val, str) and val in _SESSIONS
++
++
++def _is_valid_sha256(val):
++    return isinstance(val, str) and bool(_SHA256_RE.fullmatch(val))
++
++
++def _is_valid_digest12(val):
++    return isinstance(val, str) and bool(_DIGEST12_RE.fullmatch(val))
++
++
++def _is_valid_version_id(val):
++    return isinstance(val, str) and bool(_VERSION_ID_RE.fullmatch(val))
++
++
++def _is_valid_filename(val):
++    if not isinstance(val, str) or not val:
++        return False
++    if "/" in val or "\\" in val or val in (".", ".."):
++        return False
++    return bool(_VERSION_FILENAME_RE.fullmatch(val))
++
++
++def _is_valid_lineage_id(val):
++    return isinstance(val, str) and bool(
++        _REAL_LINEAGE_RE.fullmatch(val) or _PRACTICE_LINEAGE_RE.fullmatch(val)
++    )
++
++
++def _is_valid_predecessor(val):
++    return val is None or _is_valid_sha256(val)
++
++
++def _is_valid_version_path(val):
++    # (manifest folder, filename): the folder must be the one derived from the
++    # command-line manifest path, the filename must pass its own grammar.
++    return (
++        isinstance(val, tuple)
++        and len(val) == 2
++        and _is_cli_path(val[0])
++        and _is_valid_filename(val[1])
++    )
++
++
++def _is_valid_alias_target(val):
++    # (symlink target, alias path): the target's name passes the filename grammar
++    # and its folder is empty or the alias's own folder.
++    if not (isinstance(val, tuple) and len(val) == 2):
++        return False
++    target, alias = val
++    if not _is_cli_path(alias) or not isinstance(target, str):
++        return False
++    if not _is_valid_filename(os.path.basename(target)):
++        return False
++    tdir = os.path.dirname(target)
++    return tdir in ("", os.path.dirname(alias), os.path.dirname(os.path.abspath(alias)))
++
++
++def _is_list_of_any(val):
++    return isinstance(val, (list, tuple))
++
++
++def _always(_val):
++    return True
++
++
++def _render_value(val):
++    return val
++
++
++def _render_prefix12(val):
++    return val[:12]
++
++
++def _render_predecessor(val):
++    return "null" if val is None else val
++
++
++def _render_version_path(val):
++    return os.path.join(val[0], val[1])
++
++
++def _render_alias_target(val):
++    return val[0]
++
++
++def _render_missing(val):
++    # Only the program's own field names, in the program's own order.
++    return ", ".join(f for f in REQUIRED_FIELDS if f in val)
++
++
++def _declared_number_suffix(declared, measured):
++    # Never prints the declared content.  measured is a _Count the program computed.
++    if _is_int(declared) and declared == measured:
++        return ""
++    if _is_int(declared) and declared >= 0:
++        return ", DECLARED_DIFFERS"
++    return None
++
++
++def _render_endpoint(field_name, allowed_keys):
++    def render(obj):
++        if not isinstance(obj, dict):
++            return "MALFORMED:%s" % field_name
++        text = "%s=%s %s=%s" % (
++            _ENDPOINT_KEY_DATE,
++            _render_part(_Field(_ENDPOINT_KEY_DATE, obj.get(_ENDPOINT_KEY_DATE))),
++            _ENDPOINT_KEY_SESSION,
++            _render_part(_Field(_ENDPOINT_KEY_SESSION, obj.get(_ENDPOINT_KEY_SESSION))),
++        )
++        if any(k not in allowed_keys for k in obj):
++            text += " EXTRA_FIELD"
++        return text
++
++    return render
++
++
++def _render_declared(field_name):
++    # value = (declared, measured int).  Prints "" , ", DECLARED_DIFFERS" or
++    # ", MALFORMED:<field>" — fixed texts only.
++    def render(val):
++        declared, measured = val
++        suffix = _declared_number_suffix(declared, measured)
++        return ", MALFORMED:%s" % field_name if suffix is None else suffix
++
++    return render
++
++
++def _render_schema(val):
++    if _is_int(val) and val in SUPPORTED_SCHEMA_VERSIONS:
++        return ""
++    if _is_int(val):
++        return ", DECLARED_DIFFERS"
++    return ", MALFORMED:%s" % _FIELD_SCHEMA_VERSION
++
++
++def _is_declared_pair(val):
++    return (
++        isinstance(val, tuple)
++        and len(val) == 2
++        and type(val[1]) is int
++        and val[1] >= 0
++    )
++
++
++# Field name -> (grammar, renderer, name printed after MALFORMED:).
++# The renderer runs only on content that passed the grammar.
++_FIELDS = {
++    _ENDPOINT_KEY_DATE: (_is_valid_date, _render_value, _ENDPOINT_KEY_DATE),
++    _ENDPOINT_KEY_SESSION: (_is_valid_session, _render_value, _ENDPOINT_KEY_SESSION),
++    _FIELD_SHA256: (_is_valid_sha256, _render_value, _FIELD_SHA256),
++    "sha256[:12]": (_is_valid_sha256, _render_prefix12, _FIELD_SHA256),
++    "embedded_digest": (_is_valid_digest12, _render_value, _FIELD_VERSION_ID),
++    _FIELD_PREDECESSOR: (_is_valid_predecessor, _render_predecessor, _FIELD_PREDECESSOR),
++    _FIELD_VERSION_ID: (_is_valid_version_id, _render_value, _FIELD_VERSION_ID),
++    _FIELD_FILENAME: (_is_valid_filename, _render_value, _FIELD_FILENAME),
++    _FIELD_LINEAGE_ID: (_is_valid_lineage_id, _render_value, _FIELD_LINEAGE_ID),
++    "path": (_is_cli_path, _render_value, "path"),
++    "version_path": (_is_valid_version_path, _render_version_path, _FIELD_FILENAME),
++    "alias_target": (_is_valid_alias_target, _render_alias_target, _FIELD_FILENAME),
++    "missing_fields": (_is_list_of_any, _render_missing, "missing_fields"),
++    # Declared numbers: the renderers print fixed text only, never the content.
++    _FIELD_SCHEMA_VERSION: (_always, _render_schema, _FIELD_SCHEMA_VERSION),
++    _FIELD_SIZE_BYTES: (
++        _is_declared_pair, _render_declared(_FIELD_SIZE_BYTES), _FIELD_SIZE_BYTES),
++    _FIELD_RECORD_COUNT: (
++        _is_declared_pair, _render_declared(_FIELD_RECORD_COUNT), _FIELD_RECORD_COUNT),
++    # Endpoints: only date and session are read for printing; anything else is
++    # EXTRA_FIELD with no name and no content.
++    _FIELD_FIRST_DRAW: (
++        _always, _render_endpoint(_FIELD_FIRST_DRAW, _ENDPOINT_KEYS), _FIELD_FIRST_DRAW),
++    _FIELD_LAST_DRAW: (
++        _always, _render_endpoint(_FIELD_LAST_DRAW, _ENDPOINT_KEYS), _FIELD_LAST_DRAW),
++    "first_record": (
++        _always, _render_endpoint(_FIELD_FIRST_DRAW, _RECORD_ALLOWED_KEYS), _FIELD_FIRST_DRAW),
++    "last_record": (
++        _always, _render_endpoint(_FIELD_LAST_DRAW, _RECORD_ALLOWED_KEYS), _FIELD_LAST_DRAW),
++}
++
++# Layout name -> fixed template.  Each "{}" is filled by one rendered token.
++_LAYOUTS = {
++    "banner": (
++        "Phase 6-P0 dataset publication verifier (read-only)\n"
++        "  manifest: {}\n"
++        "  alias:    {}\n"
++    ),
++    "check_line": "  [{}] {:<6} {}",
++    "check_line_detail": "  [{}] {:<6} {}\n           {}",
++    "sentinel_header": "DATASET_PUBLICATION_VERIFIER — SENTINEL",
++    "sentinel_counts": "  checks run:    {}\n  checks failed: {}",
++    "sentinel_fail_row": "    - [{}] {}",
++    "sentinel_terminal": "  TERMINAL STATE: {}",
++    "not_found": "not found: {}",
++    "exc_type": "{}",
++    "top_level_type": "top level is {}",
++    "missing_fields": "missing: {}",
++    "lineage_id": _FIELD_LINEAGE_ID + " {}",
++    "schema_version": "supported %r{}" % (list(SUPPORTED_SCHEMA_VERSIONS),),
++    "got": "got {}",
++    "filename_pair": _FIELD_FILENAME + "={} " + _FIELD_VERSION_ID + "={}",
++    "embedded_digest": "filename carries {}, manifest sha256[:12] is {}",
++    "version_path": "{}",
++    "size_bytes": "on disk {}{}",
++    "version_sha256": "re-derived {}\n           manifest   {}",
++    "record_count": "counted {}{}",
++    "endpoint_pair": "file {} vs manifest {}",
++    "alias_symlink": "{} -> {}",
++    "alias_regular": "{} (regular file)",
++    "alias_sha256": "alias    {}\n           manifest {}",
++}
++
++# Fixed ending when the formatter refuses an argument.  Constants, not formatted.
++_MISUSE_LINES = (
++    "",
++    "DATASET_PUBLICATION_VERIFIER — SENTINEL",
++    "  " + _FormatterMisuse.MESSAGE,
++    "  TERMINAL STATE: FAIL",
++)
++
++
++def _refuse():
++    raise _FormatterMisuse() from None
++
++
++def _render_part(part):
++    kind = type(part)
++    if kind is _Code:
++        name = part.name
++        if type(name) is not str or name not in _CODES:
++            _refuse()
++        return name
++    if kind is _Field:
++        field = part.field
++        if type(field) is not str or field not in _FIELDS:
++            _refuse()
++        grammar, render, malformed_name = _FIELDS[field]
++        try:
++            ok = bool(grammar(part.value))
++        except Exception:  # noqa: BLE001 - a grammar that cannot decide says no
++            ok = False
++        if ok:
++            text = render(part.value)
++            if type(text) is str:
++                return text
++        return "MALFORMED:%s" % malformed_name
++    if kind is _ExcType:
++        exc = part.exc
++        if isinstance(exc, BaseException):
++            return type(exc).__name__
++        if isinstance(exc, type) and issubclass(exc, BaseException):
++            return exc.__name__
++        _refuse()
++    if kind is _Count:
++        n = part.n
++        if type(n) is not int or n < 0:
++            _refuse()
++        return "%d" % n
++    if kind is _Sub:
++        return _format_diagnostic(part.kind, *part.parts)
++    _refuse()
++
++
++def _format_diagnostic(kind, *parts):
++    """Single formatter for all verifier diagnostic text, and the wall.
++
++    `kind` names a fixed layout; each part is a _Code, _Field, _ExcType, _Count or
++    _Sub token.  Any other argument raises _FormatterMisuse (fixed message).
++    """
++    if type(kind) is not str or kind not in _LAYOUTS:
++        _refuse()
++    template = _LAYOUTS[kind]
++    rendered = [_render_part(p) for p in parts]
++    if template.count("{") != len(rendered):
++        _refuse()
++    return template.format(*rendered)
++
++
++def _is_file_boundary(path):
++    try:
++        return os.path.isfile(path)
++    except Exception as exc:  # noqa: BLE001
++        raise _BoundaryError(type(exc)) from None
++
++
++def _read_json_boundary(path):
++    try:
++        with open(path, "r", encoding="utf-8") as fh:
++            return json.load(fh)
++    except Exception as exc:  # noqa: BLE001 - any parse failure is a verifier FAIL
++        raise _BoundaryError(type(exc)) from None
++
++
++def _file_size_boundary(path):
++    try:
++        return os.path.getsize(path)
++    except Exception as exc:  # noqa: BLE001
++        raise _BoundaryError(type(exc)) from None
++
++
+ def _sha256_file(path):
+     """Streaming digest.  Read-only: the handle is opened 'rb' and never written."""
+     h = hashlib.sha256()
+@@ -73,6 +544,22 @@ def _sha256_file(path):
+     return h.hexdigest()
+ 
+ 
++def _sha256_file_boundary(path):
++    try:
++        return _sha256_file(path)
++    except Exception as exc:  # noqa: BLE001
++        raise _BoundaryError(type(exc)) from None
++
++
++def _readlink_boundary(path):
++    try:
++        if os.path.islink(path):
++            return True, os.readlink(path)
++        return False, None
++    except Exception as exc:  # noqa: BLE001
++        raise _BoundaryError(type(exc)) from None
++
++
+ class _Report(object):
+     """Accumulates check results.  Nothing here mutates the filesystem."""
+ 
+@@ -80,13 +567,19 @@ class _Report(object):
+         self.rows = []
+         self.quiet = quiet
+ 
+-    def check(self, cid, description, ok, detail=""):
+-        self.rows.append((cid, description, bool(ok), detail))
++    def check(self, cid, ok, diag_kind="", *diag_parts):
++        desc = _CHECKS.get(cid)
++        # The detail is rendered with or without --quiet, so the wall holds for both.
++        detail = _format_diagnostic(diag_kind, *diag_parts) if diag_kind else ""
++        mark = "PASS" if ok else "FAIL"
++        head = (_Code(cid), _Code(mark), _Code(desc))
++        if diag_kind:
++            line = _format_diagnostic(
++                "check_line_detail", *(head + (_Sub(diag_kind, diag_parts),)))
++        else:
++            line = _format_diagnostic("check_line", *head)
++        self.rows.append((cid, desc, bool(ok), detail))
+         if not self.quiet:
+-            mark = "PASS" if ok else "FAIL"
+-            line = "  [%s] %-6s %s" % (cid, mark, description)
+-            if detail:
+-                line += "\n           %s" % detail
+             print(line, flush=True)
+         return bool(ok)
+ 
+@@ -96,162 +589,261 @@ class _Report(object):
+ 
+ 
+ def verify(manifest_path, alias_path, quiet=False):
+-    """Returns (terminal_state, report).  terminal_state in PASS/FAIL/UNAVAILABLE."""
++    """Returns (terminal_state, report).  terminal_state in PASS/FAIL/UNAVAILABLE.
++
++    Raises _FormatterMisuse (fixed message) if a call site hands the formatter
++    anything outside its wall; main() turns that into a fixed FAIL ending.
++    """
++    if isinstance(manifest_path, os.PathLike):
++        manifest_path = os.fspath(manifest_path)
++    if isinstance(alias_path, os.PathLike):
++        alias_path = os.fspath(alias_path)
+     rep = _Report(quiet=quiet)
++    _register_cli_paths(manifest_path, alias_path)
+ 
+     if not quiet:
+-        print("Phase 6-P0 dataset publication verifier (read-only)", flush=True)
+-        print("  manifest: %s" % manifest_path, flush=True)
+-        print("  alias:    %s" % alias_path, flush=True)
+-        print("", flush=True)
++        print(
++            _format_diagnostic(
++                "banner", _Field("path", manifest_path), _Field("path", alias_path)),
++            flush=True,
++        )
+ 
+     # ---- the manifest itself ------------------------------------------------
+-    if not os.path.isfile(manifest_path):
+-        rep.check("M0", "pointer manifest exists", False,
+-                  "not found: %s" % manifest_path)
++    try:
++        manifest_exists = _is_file_boundary(manifest_path)
++    except _BoundaryError as err:
++        rep.check("M0", False, "exc_type", _ExcType(err.exc_type))
++        return "UNAVAILABLE", rep
++    if not manifest_exists:
++        rep.check("M0", False, "not_found", _Field("path", manifest_path))
+         return "UNAVAILABLE", rep
+-    rep.check("M0", "pointer manifest exists", True)
++    rep.check("M0", True)
+ 
+     try:
+-        with open(manifest_path, "r", encoding="utf-8") as fh:
+-            manifest = json.load(fh)
+-    except Exception as exc:  # noqa: BLE001 - any parse failure is a verifier FAIL
+-        rep.check("M1", "pointer manifest is valid JSON", False, "%s: %s"
+-                  % (type(exc).__name__, exc))
++        manifest = _read_json_boundary(manifest_path)
++    except _BoundaryError as err:
++        rep.check("M1", False, "exc_type", _ExcType(err.exc_type))
+         return "FAIL", rep
+-    rep.check("M1", "pointer manifest is valid JSON", True)
++    rep.check("M1", True)
+ 
+     if not isinstance(manifest, dict):
+-        rep.check("M2", "pointer manifest is a JSON object", False,
+-                  "top level is %s" % type(manifest).__name__)
++        rep.check("M2", False, "top_level_type", _Code(type(manifest).__name__))
+         return "FAIL", rep
+-    rep.check("M2", "pointer manifest is a JSON object", True)
++    rep.check("M2", True)
+ 
+     missing = [f for f in REQUIRED_FIELDS if f not in manifest]
+-    if not rep.check("M3", "all required fields present", not missing,
+-                     "missing: %s" % ", ".join(missing) if missing else ""):
++    if missing:
++        rep.check("M3", False, "missing_fields", _Field("missing_fields", missing))
+         return "FAIL", rep
+-
+-    schema_version = manifest["manifest_schema_version"]
+-    rep.check("M4", "manifest_schema_version is supported",
+-              schema_version in SUPPORTED_SCHEMA_VERSIONS,
+-              "got %r, supported %r" % (schema_version, list(SUPPORTED_SCHEMA_VERSIONS)))
+-
+-    version_id = manifest["version_id"]
+-    filename = manifest["filename"]
+-    declared_sha = manifest["sha256"]
+-    declared_size = manifest["size_bytes"]
+-    declared_records = manifest["record_count"]
+-
+-    rep.check("M5", "sha256 field is a 64-hex digest",
+-              isinstance(declared_sha, str) and bool(_SHA256_RE.match(declared_sha)),
+-              "got %r" % (declared_sha,))
+-
+-    pred = manifest["predecessor_sha256"]
+-    rep.check("M6", "predecessor_sha256 is null or a 64-hex digest",
+-              pred is None or (isinstance(pred, str) and bool(_SHA256_RE.match(pred))),
+-              "got %r" % (pred,))
++    rep.check(
++        "M3", True, "lineage_id", _Field(_FIELD_LINEAGE_ID, manifest[_FIELD_LINEAGE_ID]))
++
++    schema_version = manifest[_FIELD_SCHEMA_VERSION]
++    rep.check(
++        "M4",
++        _is_int(schema_version) and schema_version in SUPPORTED_SCHEMA_VERSIONS,
++        "schema_version",
++        _Field(_FIELD_SCHEMA_VERSION, schema_version),
++    )
++
++    version_id = manifest[_FIELD_VERSION_ID]
++    filename = manifest[_FIELD_FILENAME]
++    declared_sha = manifest[_FIELD_SHA256]
++    declared_size = manifest[_FIELD_SIZE_BYTES]
++    declared_records = manifest[_FIELD_RECORD_COUNT]
++
++    rep.check(
++        "M5", _is_valid_sha256(declared_sha), "got", _Field(_FIELD_SHA256, declared_sha))
++
++    pred = manifest[_FIELD_PREDECESSOR]
++    rep.check(
++        "M6",
++        pred is None or _is_valid_sha256(pred),
++        "got",
++        _Field(_FIELD_PREDECESSOR, pred),
++    )
+ 
+     # ---- the filename grammar ----------------------------------------------
+-    rep.check("F1", "filename == version_id + '.json'",
+-              filename == version_id + ".json",
+-              "filename=%r version_id=%r" % (filename, version_id))
+-
+-    m = _VERSION_RE.match(version_id)
+-    rep.check("F2", "version_id matches daily3-<UTC>Z-<sha256[:12]>", bool(m),
+-              "got %r" % (version_id,))
++    rep.check(
++        "F1",
++        isinstance(filename, str)
++        and isinstance(version_id, str)
++        and filename == version_id + ".json",
++        "filename_pair",
++        _Field(_FIELD_FILENAME, filename),
++        _Field(_FIELD_VERSION_ID, version_id),
++    )
++
++    m = _VERSION_ID_RE.fullmatch(version_id) if isinstance(version_id, str) else None
++    rep.check("F2", bool(m), "got", _Field(_FIELD_VERSION_ID, version_id))
+ 
+     if m and isinstance(declared_sha, str):
+-        embedded = m.group(2)
+-        rep.check("F3", "digest embedded in the filename matches the manifest sha256",
+-                  embedded == declared_sha[:12],
+-                  "filename carries %r, manifest sha256[:12] is %r"
+-                  % (embedded, declared_sha[:12]))
++        embedded = m.group(1)
++        rep.check(
++            "F3",
++            embedded == declared_sha[:12],
++            "embedded_digest",
++            _Field("embedded_digest", embedded),
++            _Field("sha256[:12]", declared_sha),
++        )
+ 
+     # ---- the version file ---------------------------------------------------
+     # Resolved relative to the MANIFEST's own directory, so a clone or a scratch
+     # copy verifies without edit.  Never relative to os.getcwd().
+-    version_path = os.path.join(os.path.dirname(os.path.abspath(manifest_path)), filename)
++    manifest_dir = os.path.dirname(os.path.abspath(manifest_path))
++    if not isinstance(filename, str) or "\x00" in filename:
++        rep.check(
++            "V0", False, "not_found", _Field("version_path", (manifest_dir, filename)))
++        return "FAIL", rep
+ 
+-    if not os.path.isfile(version_path):
+-        rep.check("V0", "version file exists", False, "not found: %s" % version_path)
++    version_path = os.path.join(manifest_dir, filename)
++    try:
++        version_exists = _is_file_boundary(version_path)
++    except _BoundaryError as err:
++        rep.check("V0", False, "exc_type", _ExcType(err.exc_type))
++        return "FAIL", rep
++    if not version_exists:
++        rep.check(
++            "V0", False, "not_found", _Field("version_path", (manifest_dir, filename)))
+         return "FAIL", rep
+-    rep.check("V0", "version file exists", True, version_path)
++    rep.check("V0", True, "version_path", _Field("version_path", (manifest_dir, filename)))
+ 
+-    actual_size = os.path.getsize(version_path)
+-    rep.check("V1", "version file size matches size_bytes",
+-              actual_size == declared_size,
+-              "on disk %s, manifest %s" % (actual_size, declared_size))
++    try:
++        actual_size = _file_size_boundary(version_path)
++    except _BoundaryError as err:
++        rep.check("V1", False, "exc_type", _ExcType(err.exc_type))
++    else:
++        rep.check(
++            "V1",
++            _is_int(declared_size) and actual_size == declared_size,
++            "size_bytes",
++            _Count(actual_size),
++            _Field(_FIELD_SIZE_BYTES, (declared_size, actual_size)),
++        )
+ 
+-    actual_sha = _sha256_file(version_path)
+-    rep.check("V2", "re-derived version-file sha256 matches the manifest",
+-              actual_sha == declared_sha,
+-              "re-derived %s\n           manifest   %s" % (actual_sha, declared_sha))
++    try:
++        actual_sha = _sha256_file_boundary(version_path)
++    except _BoundaryError as err:
++        rep.check("V2", False, "exc_type", _ExcType(err.exc_type))
++    else:
++        rep.check(
++            "V2",
++            actual_sha == declared_sha,
++            "version_sha256",
++            _Field(_FIELD_SHA256, actual_sha),
++            _Field(_FIELD_SHA256, declared_sha),
++        )
+ 
+     try:
+-        with open(version_path, "r", encoding="utf-8") as fh:
+-            records = json.load(fh)
++        records = _read_json_boundary(version_path)
+         parsed = True
+-    except Exception as exc:  # noqa: BLE001
+-        rep.check("V3", "version file is valid JSON", False,
+-                  "%s: %s" % (type(exc).__name__, exc))
++    except _BoundaryError as err:
++        rep.check("V3", False, "exc_type", _ExcType(err.exc_type))
+         parsed = False
+         records = None
+     if parsed:
+-        rep.check("V3", "version file is valid JSON", True)
++        rep.check("V3", True)
+         is_list = isinstance(records, list)
+-        rep.check("V4", "version file top level is a JSON array", is_list,
+-                  "" if is_list else "top level is %s" % type(records).__name__)
+         if is_list:
+-            rep.check("V5", "record_count matches the manifest",
+-                      len(records) == declared_records,
+-                      "counted %s, manifest %s" % (len(records), declared_records))
++            rep.check("V4", True)
++        else:
++            rep.check("V4", False, "top_level_type", _Code(type(records).__name__))
++        if is_list:
++            rep.check(
++                "V5",
++                _is_int(declared_records) and len(records) == declared_records,
++                "record_count",
++                _Count(len(records)),
++                _Field(_FIELD_RECORD_COUNT, (declared_records, len(records))),
++            )
+             if records:
+                 first = records[0]
+                 last = records[-1]
+-                want_first = manifest["first_draw"]
+-                want_last = manifest["last_draw"]
++                want_first = manifest[_FIELD_FIRST_DRAW]
++                want_last = manifest[_FIELD_LAST_DRAW]
+                 rep.check(
+-                    "V6", "first record matches first_draw",
++                    "V6",
+                     isinstance(first, dict)
+                     and isinstance(want_first, dict)
+                     and first.get("date") == want_first.get("date")
+                     and first.get("session") == want_first.get("session"),
+-                    "file %r vs manifest %r"
+-                    % ({"date": (first or {}).get("date") if isinstance(first, dict) else first,
+-                        "session": (first or {}).get("session") if isinstance(first, dict) else None},
+-                       want_first))
++                    "endpoint_pair",
++                    _Field("first_record", first),
++                    _Field(_FIELD_FIRST_DRAW, want_first),
++                )
+                 rep.check(
+-                    "V7", "last record matches last_draw",
++                    "V7",
+                     isinstance(last, dict)
+                     and isinstance(want_last, dict)
+                     and last.get("date") == want_last.get("date")
+                     and last.get("session") == want_last.get("session"),
+-                    "file %r vs manifest %r"
+-                    % ({"date": (last or {}).get("date") if isinstance(last, dict) else last,
+-                        "session": (last or {}).get("session") if isinstance(last, dict) else None},
+-                       want_last))
++                    "endpoint_pair",
++                    _Field("last_record", last),
++                    _Field(_FIELD_LAST_DRAW, want_last),
++                )
+ 
+     # ---- the compatibility alias -------------------------------------------
+     # The instruction's core requirement: the digest must agree with BOTH the
+     # manifest and the alias.  The alias is what all 17 existing consumers open.
+-    if not os.path.isfile(alias_path):
+-        rep.check("A0", "compatibility alias exists", False, "not found: %s" % alias_path)
++    try:
++        alias_exists = _is_file_boundary(alias_path)
++    except _BoundaryError as err:
++        rep.check("A0", False, "exc_type", _ExcType(err.exc_type))
++        return "FAIL", rep
++    if not alias_exists:
++        rep.check("A0", False, "not_found", _Field("path", alias_path))
+         return "FAIL", rep
+-    rep.check("A0", "compatibility alias exists", True,
+-              "%s%s" % (alias_path,
+-                        " -> %s" % os.readlink(alias_path)
+-                        if os.path.islink(alias_path) else " (regular file)"))
+ 
+-    alias_sha = _sha256_file(alias_path)
+-    rep.check("A1", "alias sha256 matches the published version",
+-              alias_sha == declared_sha,
+-              "alias    %s\n           manifest %s" % (alias_sha, declared_sha))
++    try:
++        is_link, link_target = _readlink_boundary(alias_path)
++    except _BoundaryError as err:
++        rep.check("A0", False, "exc_type", _ExcType(err.exc_type))
++        return "FAIL", rep
++    if is_link:
++        rep.check(
++            "A0",
++            True,
++            "alias_symlink",
++            _Field("path", alias_path),
++            _Field("alias_target", (link_target, alias_path)),
++        )
++    else:
++        rep.check("A0", True, "alias_regular", _Field("path", alias_path))
++
++    try:
++        alias_sha = _sha256_file_boundary(alias_path)
++    except _BoundaryError as err:
++        rep.check("A1", False, "exc_type", _ExcType(err.exc_type))
++    else:
++        rep.check(
++            "A1",
++            alias_sha == declared_sha,
++            "alias_sha256",
++            _Field(_FIELD_SHA256, alias_sha),
++            _Field(_FIELD_SHA256, declared_sha),
++        )
+ 
+     state = "FAIL" if rep.failed else "PASS"
+     return state, rep
+ 
+ 
++def _verify_and_sentinel(args):
++    state, rep = verify(args.manifest, args.alias, quiet=args.quiet)
++
++    print("", flush=True)
++    print(_format_diagnostic("sentinel_header"), flush=True)
++    print(
++        _format_diagnostic(
++            "sentinel_counts", _Count(len(rep.rows)), _Count(len(rep.failed))),
++        flush=True,
++    )
++    for cid, desc, _ok, _detail in rep.failed:
++        print(_format_diagnostic("sentinel_fail_row", _Code(cid), _Code(desc)), flush=True)
++    print(_format_diagnostic("sentinel_terminal", _Code(state)), flush=True)
++
++    return {"PASS": 0, "FAIL": 1, "UNAVAILABLE": 2}[state]
++
++
+ def main(argv=None):
+     ap = argparse.ArgumentParser(
+         description="Read-only verifier for the Phase 6-P0 dataset publication.")
+@@ -263,20 +855,14 @@ def main(argv=None):
+                     help="suppress per-check output; print the sentinel only")
+     args = ap.parse_args(argv)
+ 
+-    state, rep = verify(args.manifest, args.alias, quiet=args.quiet)
+-
+-    total = len(rep.rows)
+-    failed = len(rep.failed)
+-    print("", flush=True)
+-    print("DATASET_PUBLICATION_VERIFIER — SENTINEL", flush=True)
+-    print("  checks run:    %d" % total, flush=True)
+-    print("  checks failed: %d" % failed, flush=True)
+-    if failed:
+-        for cid, desc, _ok, detail in rep.failed:
+-            print("    - [%s] %s" % (cid, desc), flush=True)
+-    print("  TERMINAL STATE: %s" % state, flush=True)
+-
+-    return {"PASS": 0, "FAIL": 1, "UNAVAILABLE": 2}[state]
++    try:
++        return _verify_and_sentinel(args)
++    except _FormatterMisuse:
++        # A programming error inside the verifier.  The ending is fixed text only:
++        # no traceback, no message from the refused argument.
++        for line in _MISUSE_LINES:
++            print(line, flush=True)
++        return 1
+ 
+ 
+ if __name__ == "__main__":
+diff --git a/tests/test_u5a_attack_s520a.py b/tests/test_u5a_attack_s520a.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..48887968d688daafd1773d4b493d96060fec1faf
+--- /dev/null
++++ b/tests/test_u5a_attack_s520a.py
+@@ -0,0 +1,578 @@
++#!/usr/bin/env python3
++"""s520a: attack reproducers for U5a (scripts/verify_dataset_publication.py, Gemini run g908a).
++
++Claude attack agent s520a, 2026-12-21. Synthetic fixtures only; never the default paths.
++Runs as a script (unittest). Every test passes on the package as built. A test named
++test_limit_* or test_gap_* records what the package does today, so a later change shows.
++No BREAK was found, so there is no xfail.
++s537a (fix round 2, tests only): the A5 test sets the child's stdout encoding in each
++case; two tests added from Beta X-U5A-VERIFIER-OUTPUT R1 (the empty file with a boolean
++record_count, and the relative alias target). SWEEP_VALUES holds 34 entries.
++
++Repo root: $S520A_REPO, else the first parent folder holding
++scripts/verify_dataset_publication.py. Scratch: $S520A_SCRATCH, else <repo>/s520a_tmp
++(made with tempfile.mkdtemp and removed in tearDown).
++BASE comparison: `git show 34caccf:scripts/verify_dataset_publication.py`; those tests skip
++when git or the commit is not available.
++
++Nothing here measures hit rate.
++"""
++import contextlib
++import hashlib
++import importlib.util
++import io
++import json
++import os
++import re
++import shutil
++import subprocess
++import sys
++import tempfile
++import unittest
++
++BASE_SHA = "34caccf5f44b980b4e59a5b2e695005a85db8f00"
++VERIFIER_REL = os.path.join("scripts", "verify_dataset_publication.py")
++
++
++def _find_repo():
++    env = os.environ.get("S520A_REPO")
++    if env:
++        return os.path.abspath(env)
++    d = os.path.dirname(os.path.abspath(__file__))
++    while d != os.path.dirname(d):
++        if os.path.isfile(os.path.join(d, VERIFIER_REL)):
++            return d
++        d = os.path.dirname(d)
++    raise RuntimeError("repo root not found")
++
++
++REPO = _find_repo()
++VERIFIER = os.path.join(REPO, VERIFIER_REL)
++
++
++def _load(path, name):
++    spec = importlib.util.spec_from_file_location(name, path)
++    mod = importlib.util.module_from_spec(spec)
++    spec.loader.exec_module(mod)
++    return mod
++
++
++def _read(path):
++    with open(path, encoding="utf-8") as fh:
++        return fh.read()
++
++
++NEW = _load(VERIFIER, "_s520a_vnew")
++MARK = "ZZMARKZZ"
++THREE = "737"
++TS = "20261221T000000000000"
++
++
++def _records():
++    return [
++        {"date": "2020-01-01", "session": "midday", "draw": [1, 2, 3]},
++        {"date": "2020-01-01", "session": "evening", "draw": [4, 5, 6]},
++        {"date": "2020-01-02", "session": "midday", "draw": [7, 8, 9]},
++    ]
++
++
++# Values carrying the marker or a bare three-digit string, including grammar edges:
++# a valid prefix followed by content, wrong case, wrong types, nesting, unicode digits.
++SWEEP_VALUES = [
++    MARK, MARK.lower(), THREE, " " + THREE, THREE + "\n", MARK + "\n", 737, -737, 737.0,
++    True, None, [THREE], {MARK: THREE}, {"a": [{"b": MARK}]}, "\u0667\u0663\u0667", "",
++    "a" * 64 + MARK, "A" * 64, "a" * 64 + "\n" + THREE, "MIDDAY", "Midday", "midday " + THREE,
++    "2020-01-01" + MARK, "2020-02-30", "2020-1-01", "practice-%s-L001" % MARK,
++    "practice-a/" + THREE + "-L001", "daily3-combined-L0" + THREE, "daily3-combined-L001\n" + MARK,
++    "daily3-%sZ-aaaaaaaaaaaa\n%s" % (TS, MARK), "daily3-%sZ-aaaaaaaaaaaa.json/%s" % (TS, MARK),
++    "../" + MARK + "/daily3-%sZ-aaaaaaaaaaaa.json" % TS, MARK + "daily3-%sZ-aaaaaaaaaaaa.json" % TS,
++    10 ** 30,
++]
++
++
++class _Base(unittest.TestCase):
++    def setUp(self):
++        root = os.environ.get("S520A_SCRATCH") or os.path.join(REPO, "s520a_tmp")
++        os.makedirs(root, exist_ok=True)
++        self.root = tempfile.mkdtemp(prefix="s520a_", dir=root)
++
++    def tearDown(self):
++        for dp, dns, fns in os.walk(self.root):
++            for n in dns + fns:
++                p = os.path.join(dp, n)
++                if not os.path.islink(p):
++                    try:
++                        os.chmod(p, 0o755)
++                    except OSError:
++                        pass
++        shutil.rmtree(self.root, ignore_errors=True)
++
++    def build(self, records=None, mutate=None, alias="symlink", raw_version=None,
++              raw_manifest=None):
++        d = tempfile.mkdtemp(prefix="fx_", dir=self.root)
++        recs = _records() if records is None else records
++        body = raw_version if raw_version is not None else json.dumps(recs, indent=1).encode()
++        sha = hashlib.sha256(body).hexdigest()
++        vid = "daily3-%sZ-%s" % (TS, sha[:12])
++        fn = vid + ".json"
++        vpath = os.path.join(d, fn)
++        with open(vpath, "wb") as f:
++            f.write(body)
++
++        def ep(i, dflt):
++            if isinstance(recs, list) and recs and isinstance(recs[i], dict):
++                return {"date": recs[i].get("date"), "session": recs[i].get("session")}
++            return dflt
++
++        m = {
++            "manifest_schema_version": 1, "version_id": vid, "filename": fn, "sha256": sha,
++            "size_bytes": len(body),
++            "record_count": len(recs) if isinstance(recs, list) else 0,
++            "first_draw": ep(0, {"date": "2020-01-01", "session": "midday"}),
++            "last_draw": ep(-1, {"date": "2020-01-02", "session": "midday"}),
++            "published_utc": "2026-12-21T00:00:00.000000Z",
++            "dataset_lineage_id": "daily3-combined-L001", "predecessor_sha256": None,
++            "notes": {"fixture": "synthetic"},
++        }
++        if mutate:
++            mutate(m)
++        mpath = os.path.join(d, "daily3_current.json")
++        with open(mpath, "wb") as f:
++            f.write(raw_manifest if raw_manifest is not None else json.dumps(m).encode())
++        apath = os.path.join(d, "daily3.json")
++        if alias == "symlink":
++            os.symlink(fn, apath)
++        elif alias == "copy":
++            shutil.copyfile(vpath, apath)
++        return {"dir": d, "manifest": mpath, "alias": apath, "sha": sha, "vid": vid, "fn": fn,
++                "vpath": vpath, "size": len(body), "m": m,
++                "count": len(recs) if isinstance(recs, list) else None}
++
++    @staticmethod
++    def inproc(mod, argv):
++        out, err = io.StringIO(), io.StringIO()
++        rc, exc = None, None
++        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
++            try:
++                rc = mod.main(argv)
++            except SystemExit as e:
++                rc = e.code
++            except BaseException as e:  # noqa: BLE001
++                exc = e
++        return rc, out.getvalue(), err.getvalue(), exc
++
++    @staticmethod
++    def child(argv, cwd):
++        p = subprocess.run([sys.executable, VERIFIER] + argv, capture_output=True, text=True,
++                           cwd=cwd, timeout=60, env=dict(os.environ, PYTHONDONTWRITEBYTECODE="1"))
++        return p.returncode, p.stdout, p.stderr
++
++    @staticmethod
++    def scrub(text, fx):
++        """Remove what the rule lets through, so any marker left is a leak."""
++        t = text.replace(fx["dir"], "<FX>")
++        t = re.sub(r"daily3-[0-9]{8}T[0-9]{12}Z-[0-9a-f]{12}(\.json)?", "<VID>", t)
++        t = re.sub(r"[0-9a-f]{12,}", "<HEX>", t)
++        t = t.replace("on disk %d" % fx["size"], "on disk <N>")
++        if fx.get("count") is not None:
++            t = t.replace("counted %d" % fx["count"], "counted <N>")
++        return t
++
++    def leaks(self, text, fx):
++        t = self.scrub(text, fx).lower()
++        return [k for k in (MARK.lower(), THREE) if k in t]
++
++    def assert_no_leak(self, fx, label, child=False):
++        for quiet in (False, True):
++            argv = ["--manifest", fx["manifest"], "--alias", fx["alias"]] + (
++                ["--quiet"] if quiet else [])
++            rc, out, err, exc = self.inproc(NEW, argv)
++            self.assertIsNone(exc, "%s quiet=%s raised %r" % (label, quiet, exc))
++            self.assertEqual(err, "", "%s quiet=%s stderr" % (label, quiet))
++            self.assertIn(rc, (0, 1, 2))
++            self.assertEqual(self.leaks(out, fx), [], "%s quiet=%s:\n%s" % (label, quiet, out))
++            if child:
++                rc2, out2, err2 = self.child(argv, self.root)
++                self.assertEqual((rc2, out2, err2), (rc, out, ""), label)
++
++
++class TestLeakSweep(_Base):
++    """Attack 1: no manifest, record, endpoint, version-file or alias input prints content."""
++
++    def test_detector_sees_a_leak(self):
++        # positive control: the scrubber leaves a marker in place when it is printed
++        fx = self.build(mutate=lambda m: m.__setitem__("dataset_lineage_id", "practice-zz-L" + THREE))
++        _rc, out, _e, _x = self.inproc(NEW, ["--manifest", fx["manifest"], "--alias", fx["alias"]])
++        self.assertIn(THREE, self.leaks(out, fx))
++
++    def test_every_manifest_field_and_unread_fields(self):
++        fields = list(NEW.REQUIRED_FIELDS) + ["created_utc", MARK]
++        for field in fields:
++            for v in SWEEP_VALUES:
++                with self.subTest(field=field, v=v):
++                    fx = self.build(mutate=lambda m, f=field, v=v: m.__setitem__(f, v))
++                    self.assert_no_leak(fx, "%s=%r" % (field, v))
++
++    def test_every_manifest_field_child_process(self):
++        for field in NEW.REQUIRED_FIELDS:
++            for v in (MARK, THREE, "a" * 64 + MARK):
++                with self.subTest(field=field, v=v):
++                    fx = self.build(mutate=lambda m, f=field, v=v: m.__setitem__(f, v))
++                    self.assert_no_leak(fx, "%s=%r" % (field, v), child=True)
++
++    def test_endpoint_keys_and_values(self):
++        for which in ("first_draw", "last_draw"):
++            for key in ("date", "session", "draw", MARK, THREE):
++                for v in SWEEP_VALUES:
++                    with self.subTest(which=which, key=key, v=v):
++                        def mut(m, which=which, key=key, v=v):
++                            m[which] = dict(m[which])
++                            m[which][key] = v
++                        self.assert_no_leak(self.build(mutate=mut), "%s.%s" % (which, key))
++
++    def test_record_fields_and_record_shapes(self):
++        for pos in (0, -1):
++            for key in ("date", "session", "draw", MARK, THREE):
++                for v in SWEEP_VALUES:
++                    with self.subTest(pos=pos, key=key, v=v):
++                        recs = _records()
++                        recs[pos] = dict(recs[pos])
++                        recs[pos][key] = v
++                        self.assert_no_leak(self.build(records=recs), "rec %d %s" % (pos, key))
++            for v in SWEEP_VALUES:
++                with self.subTest(pos=pos, whole=v):
++                    recs = _records()
++                    recs[pos] = v
++                    self.assert_no_leak(self.build(records=recs), "rec %d whole" % pos)
++
++    def test_version_top_level_and_broken_json(self):
++        for v in SWEEP_VALUES:
++            with self.subTest(v=v):
++                self.assert_no_leak(self.build(raw_version=json.dumps(v).encode()), "top")
++                self.assert_no_leak(self.build(raw_manifest=json.dumps(v).encode()), "mtop")
++        for raw in (b'{"%s": %s, bad' % (MARK.encode(), THREE.encode()),
++                    b'{"a": "%s\xff%s"}' % (MARK.encode(), THREE.encode()),
++                    ('{"size_bytes": %s}' % ("7" * 5000)).encode()):
++            with self.subTest(raw=raw[:20]):
++                self.assert_no_leak(self.build(raw_manifest=raw), "manifest raw", child=True)
++                self.assert_no_leak(self.build(raw_version=raw), "version raw", child=True)
++
++    def test_alias_symlink_targets(self):
++        for tgt in (MARK + THREE + "/{fn}", "../" + MARK.lower() + "/{fn}", "./{fn}",
++                    "x" + THREE + "/../{fn}", THREE, "{abs_other}/{fn}"):
++            with self.subTest(tgt=tgt):
++                fx = self.build(alias="none")
++                other = tempfile.mkdtemp(prefix=MARK + THREE, dir=self.root)
++                t = tgt.format(fn=fx["fn"], abs_other=other)
++                tp = os.path.join(fx["dir"], t)
++                os.makedirs(os.path.dirname(tp), exist_ok=True)
++                if not os.path.exists(tp):
++                    shutil.copyfile(fx["vpath"], tp)
++                os.symlink(t, fx["alias"])
++                self.assert_no_leak(fx, "alias->%r" % t, child=True)
++                _rc, out, _e, _x = self.inproc(NEW, ["--manifest", fx["manifest"],
++                                                     "--alias", fx["alias"]])
++                self.assertIn("MALFORMED:filename", out)
++
++    def test_unreadable_files_report_type_only(self):
++        if hasattr(os, "geteuid") and os.geteuid() == 0:
++            self.skipTest("root reads mode-000 files")
++        fx = self.build()
++        os.chmod(fx["vpath"], 0)
++        rc, out, err, exc = self.inproc(NEW, ["--manifest", fx["manifest"], "--alias", fx["alias"]])
++        self.assertIsNone(exc)
++        self.assertEqual(rc, 1)
++        self.assertIn("[V2] FAIL", out)
++        self.assertIn("\n           PermissionError\n", out)
++        self.assertNotIn("Permission denied", out + err)
++        fx = self.build(alias="copy")
++        os.chmod(fx["alias"], 0)
++        rc, out, err, exc = self.inproc(NEW, ["--manifest", fx["manifest"], "--alias", fx["alias"]])
++        self.assertIsNone(exc)
++        self.assertIn("[A1] FAIL", out)
++        self.assertNotIn("Permission denied", out + err)
++
++
++class TestGrammar(_Base):
++    """Attack 2: the built grammar against the code's own and the schema."""
++
++    def test_regexes_equal_utils_dataset_publication(self):
++        src = _read(os.path.join(REPO, "utils", "dataset_publication.py"))
++        for name, mine in (("_REAL_LINEAGE", NEW._REAL_LINEAGE_RE),
++                           ("_PRACTICE_LINEAGE", NEW._PRACTICE_LINEAGE_RE),
++                           ("_VERSION_NAME", NEW._VERSION_FILENAME_RE)):
++            m = re.search(r'^%s = re\.compile\(r"([^"]+)"\)' % name, src, re.M)
++            self.assertIsNotNone(m, name)
++            self.assertEqual(mine.pattern, m.group(1), name)
++
++    def test_limit_dataset_authority_accepts_what_verifier_marks_malformed(self):
++        # ALREADY RECORDED as B191 for miner/dataset_authority.py:80.
++        src = _read(os.path.join(REPO, "miner", "dataset_authority.py"))
++        m = re.search(r'VERSION_FILENAME_RE = re\.compile\(\s*r"([^"]+)"', src)
++        da = re.compile(m.group(1))
++        for name in ("daily3-\u0662\u0660\u0662\u0666" "1221T000000000000Z-aaaaaaaaaaaa.json",
++                     "daily3-%sZ-aaaaaaaaaaaa.json\n" % TS):
++            self.assertTrue(da.match(name), repr(name))
++            self.assertFalse(NEW._is_valid_filename(name), repr(name))
++
++    def test_grammar_edges(self):
++        ok = NEW
++        self.assertTrue(ok._is_valid_date("2024-02-29"))
++        for bad in ("2023-02-29", "2020-1-01", "2020-01-01\n", "\u0662020-01-01", " 2020-01-01"):
++            self.assertFalse(ok._is_valid_date(bad), repr(bad))
++        for bad in ("MIDDAY", "midday\n", "night", ["midday"]):
++            self.assertFalse(ok._is_valid_session(bad), repr(bad))
++        for bad in ("A" * 64, "a" * 63, "a" * 65, "a" * 64 + "\n"):
++            self.assertFalse(ok._is_valid_sha256(bad), repr(bad))
++        for bad in ("daily3-combined-L01", "daily3-combined-L0001", "practice--L001",
++                    "practice-A-L001", "practice-" + "a" * 65 + "-L001", "daily3-combined-L001\n"):
++            self.assertFalse(ok._is_valid_lineage_id(bad), repr(bad))
++        self.assertTrue(ok._is_valid_lineage_id("practice-" + "a" * 64 + "-L001"))
++
++    def test_limit_grammar_passing_fields_can_carry_digits_and_words(self):
++        """LIMIT (rule-allowed): the practice lineage form admits a free 1-64 character
++        [a-z0-9_-] stream id, and L<nnn> and the version_id timestamp are free digits."""
++        for lin in ("practice-%s-L001" % MARK.lower(), "practice-%s-L001" % THREE,
++                    "daily3-combined-L%s" % THREE):
++            fx = self.build(mutate=lambda m, lin=lin: m.__setitem__("dataset_lineage_id", lin))
++            rc, out, _e, _x = self.inproc(NEW, ["--manifest", fx["manifest"], "--alias", fx["alias"]])
++            self.assertEqual(rc, 0)
++            self.assertIn(lin, out)
++        self.assertTrue(NEW._is_valid_version_id("daily3-99999999T999999999737Z-aaaaaaaaaaaa"))
++
++    def test_nit_ch1p0_fixture_lineage_prints_malformed_on_pass(self):
++        fx = self.build(mutate=lambda m: m.__setitem__("dataset_lineage_id",
++                                                       "daily3-ch1p0-fixture-L001"))
++        rc, out, _e, _x = self.inproc(NEW, ["--manifest", fx["manifest"], "--alias", fx["alias"]])
++        self.assertEqual(rc, 0)
++        self.assertIn("[M3] PASS   all required fields present\n"
++                      "           dataset_lineage_id MALFORMED:dataset_lineage_id", out)
++
++
++class TestFormatterStructure(_Base):
++    def test_formatter_refuses_reason_or_detail_text(self):
++        """Was test_gap_formatter_prints_any_reason_or_detail_text (GAP A2). Changed by the
++        s522a fix round (owner ruling 2026-12-21): REV9 5.3 item 1 says the formatter accepts
++        only keys, counts, reason codes, paths and status numbers. _format_diagnostic now
++        refuses any bare text, in every slot, with a fixed-message programming error."""
++        f = NEW._format_diagnostic
++        desc = NEW._CHECKS["M0"]
++        calls = [
++            lambda: f("exc_type", MARK),
++            lambda: f("top_level_type", MARK),
++            lambda: f("sentinel_terminal", MARK),
++            lambda: f("no_such_kind", NEW._Code("PASS")),
++            lambda: f("exc_type", NEW._Code(MARK)),
++            lambda: f("check_line_detail", NEW._Code("M0"), NEW._Code("PASS"),
++                      NEW._Code(desc), THREE),
++            lambda: f("check_line_detail", NEW._Code("M0"), NEW._Code("PASS"),
++                      NEW._Code(desc), NEW._Sub("exc_type", (THREE,))),
++        ]
++        for i, call in enumerate(calls):
++            with self.subTest(call=i):
++                out, err = io.StringIO(), io.StringIO()
++                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
++                    with self.assertRaises(NEW._FormatterMisuse) as ctx:
++                        call()
++                self.assertEqual(str(ctx.exception), NEW._FormatterMisuse.MESSAGE)
++                self.assertEqual(out.getvalue() + err.getvalue(), "")
++
++    def test_limit_exception_type_name_is_printed_verbatim(self):
++        """LIMIT (rule-ordered): the type name is printed. File input cannot choose it."""
++        fx = self.build()
++        T = type(MARK + THREE, (ValueError,), {})
++
++        class FakeJson(object):
++            @staticmethod
++            def load(fh):
++                raise T("message never printed")
++        real = NEW.json
++        NEW.json = FakeJson
++        try:
++            rc, out, _e, _x = self.inproc(NEW, ["--manifest", fx["manifest"], "--alias", fx["alias"]])
++        finally:
++            NEW.json = real
++        self.assertEqual(rc, 1)
++        self.assertIn(MARK + THREE, out)
++        self.assertNotIn("message never printed", out)
++
++    def test_nit_non_utf8_cli_path_crashes_banner(self):
++        """NIT, pre-existing on BASE: a non-UTF-8 CLI path (byte 0xff) and the non-quiet
++        banner. What happens depends on the child's stdout error handler, so the test sets
++        it in each case (s537a, Beta X-U5A-VERIFIER-OUTPUT R1 finding 2). Under a UTF-8
++        locale CPython uses strict; under the C or POSIX locale it uses surrogateescape.
++        - strict, full: UnicodeEncodeError traceback, exit 1 (not 2).
++        - surrogateescape, full: the path bytes are printed, M0 UNAVAILABLE, exit 2.
++        - either, --quiet: exit 2, empty stderr (no path is printed).
++        The text is the CLI path, not file content."""
++        p = os.fsencode(self.root) + b"/nope_\xff.json"
++        argv = [sys.executable, VERIFIER, b"--manifest", p, b"--alias", b"/nonexistent"]
++        for enc in ("utf-8:strict", "utf-8:surrogateescape"):
++            env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1", PYTHONIOENCODING=enc)
++            env.pop("PYTHONUTF8", None)
++            with self.subTest(enc=enc, quiet=False):
++                r = subprocess.run(argv, capture_output=True, timeout=60, env=env)
++                if enc == "utf-8:strict":
++                    self.assertEqual(r.returncode, 1)
++                    self.assertIn(b"UnicodeEncodeError", r.stderr)
++                else:
++                    self.assertEqual(r.returncode, 2)
++                    self.assertEqual(r.stderr, b"")
++                    self.assertIn(b"[M0] FAIL", r.stdout)
++                    self.assertIn(b"TERMINAL STATE: UNAVAILABLE", r.stdout)
++            with self.subTest(enc=enc, quiet=True):
++                r = subprocess.run(argv + [b"--quiet"], capture_output=True, timeout=60, env=env)
++                self.assertEqual(r.returncode, 2)
++                self.assertEqual(r.stderr, b"")
++                self.assertIn(b"- [M0] pointer manifest exists", r.stdout)
++                self.assertNotIn(b"\xff", r.stdout)
++
++    def test_limit_relative_alias_target_is_a_text_check(self):
++        """LIMIT (s537a, Beta R1 Q5): the alias-folder rule compares folder strings. With
++        `--alias cases/link` and link text `cases/<valid name>`, the target's folder text
++        equals the alias's folder text, so A0 prints the target and the run passes, though
++        the link resolves to cases/cases/<name>. The printed folder is already in the
++        argument and the name passed the grammar; no other text is printed."""
++        fx = self.build(alias="none")
++        base = tempfile.mkdtemp(prefix="rel_", dir=self.root)
++        cases = os.path.join(base, "cases")
++        os.makedirs(os.path.join(cases, "cases"))
++        for name in (fx["fn"], "daily3_current.json"):
++            shutil.copyfile(os.path.join(fx["dir"], name), os.path.join(cases, name))
++        shutil.copyfile(fx["vpath"], os.path.join(cases, "cases", fx["fn"]))
++        target = "cases/" + fx["fn"]
++        os.symlink(target, os.path.join(cases, "link"))
++        argv = ["--manifest", "cases/daily3_current.json", "--alias", "cases/link"]
++        for quiet in (False, True):
++            r = subprocess.run([sys.executable, VERIFIER] + argv + (["--quiet"] if quiet else []),
++                               capture_output=True, text=True, cwd=base, timeout=60,
++                               env=dict(os.environ, PYTHONDONTWRITEBYTECODE="1"))
++            self.assertEqual((r.returncode, r.stderr), (0, ""), "quiet=%s" % quiet)
++            self.assertIn("TERMINAL STATE: PASS", r.stdout)
++            if not quiet:
++                self.assertIn("[A0] PASS", r.stdout)
++                self.assertIn("\n  [A0] PASS   compatibility alias exists\n"
++                              "           cases/link -> " + target + "\n", r.stdout)
++            self.assertNotIn("MALFORMED", r.stdout)
++            self.assertNotIn(os.path.join(cases, "cases"), r.stdout)
++
++
++def _load_base(root):
++    try:
++        src = subprocess.run(["git", "-C", REPO, "show", "%s:%s" % (BASE_SHA, VERIFIER_REL)],
++                             capture_output=True, timeout=60, check=True).stdout
++    except (OSError, subprocess.SubprocessError):
++        return None
++    p = os.path.join(root, "base_verifier.py")
++    with open(p, "wb") as f:
++        f.write(src)
++    return _load(p, "_s520a_vbase")
++
++
++class TestDifferential(_Base):
++    """Attack 3: BASE vs NEW verify() state and (check id, ok) list."""
++
++    def verdict(self, mod, fx):
++        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
++            try:
++                state, rep = mod.verify(fx["manifest"], fx["alias"], quiet=True)
++            except Exception as e:  # noqa: BLE001
++                return ("CRASH:" + type(e).__name__, None)
++        return (state, [(r[0], r[2]) for r in rep.rows])
++
++    # field -> list of (value spec, BASE state, NEW state); None state = same as BASE
++    CHANGED = {
++        ("manifest_schema_version", "1.0"): ("PASS", "FAIL", [("M4", True)], [("M4", False)]),
++        ("manifest_schema_version", "true"): ("PASS", "FAIL", [("M4", True)], [("M4", False)]),
++        ("predecessor_sha256", "hex+nl"): ("PASS", "FAIL", [("M6", True)], [("M6", False)]),
++        ("size_bytes", "float"): ("PASS", "FAIL", [("V1", True)], [("V1", False)]),
++        ("record_count", "float"): ("PASS", "FAIL", [("V5", True)], [("V5", False)]),
++        ("record_count", "true"): ("PASS", "FAIL", [("V5", True)], [("V5", False)]),
++        ("sha256", "hex+nl"): ("FAIL", "FAIL", [("M5", True)], [("M5", False)]),
++        ("version_id", "nl"): ("FAIL", "FAIL", [("F2", True), ("F3", True)], [("F2", False)]),
++    }
++
++    def value(self, field, spec, fx, rec1):
++        m = fx["m"]
++        return {"1.0": lambda: 1.0, "true": lambda: True,
++                "hex+nl": lambda: (m[field] or "a" * 64) + "\n",
++                "float": lambda: float(m[field]), "nl": lambda: m[field] + "\n"}[spec]()
++
++    def test_gap_pass_fail_changes(self):
++        base = _load_base(self.root)
++        if base is None:
++            self.skipTest("git show %s unavailable" % BASE_SHA[:7])
++        for (field, spec), (bstate, nstate, bonly, nonly) in self.CHANGED.items():
++            with self.subTest(field=field, spec=spec):
++                recs = [{"date": "2020-01-01", "session": "midday", "draw": [1]}] \
++                    if (field, spec) == ("record_count", "true") else None
++                probe = self.build(records=recs)
++                val = self.value(field, spec, probe, recs)
++                fx = self.build(records=recs, mutate=lambda m, f=field, v=val: m.__setitem__(f, v))
++                b, n = self.verdict(base, fx), self.verdict(NEW, fx)
++                self.assertEqual((b[0], n[0]), (bstate, nstate))
++                self.assertEqual([x for x in b[1] if x not in n[1]], bonly)
++                self.assertEqual([x for x in n[1] if x not in b[1]], nonly)
++
++    def test_gap_coherent_version_name_with_newline_or_unicode_digits(self):
++        base = _load_base(self.root)
++        if base is None:
++            self.skipTest("git show %s unavailable" % BASE_SHA[:7])
++        for kind in ("nl", "udigit"):
++            fx = self.build(alias="copy")
++            vid2 = fx["vid"] + "\n" if kind == "nl" else fx["vid"].replace("2026", "\u0662\u0660\u0662\u0666", 1)
++            os.rename(fx["vpath"], os.path.join(fx["dir"], vid2 + ".json"))
++            m = dict(fx["m"], version_id=vid2, filename=vid2 + ".json")
++            with open(fx["manifest"], "w") as f:
++                json.dump(m, f)
++            b, n = self.verdict(base, fx), self.verdict(NEW, fx)
++            self.assertEqual((b[0], n[0]), ("PASS", "FAIL"), kind)
++
++    def test_gap_empty_version_file_boolean_record_count(self):
++        """GAP, stricter than BASE (s537a, Beta R1 Q2): version bytes `[]`, both endpoints
++        present. record_count false: BASE PASS (0 == False, endpoints skipped on an empty
++        list), NEW FAIL on V5 only. record_count 0: PASS on both. Kept by the owner
++        (2026-12-22, 10:55 AM block, item 1) as the third stricter check."""
++        base = _load_base(self.root)
++        for val, nstate in ((False, "FAIL"), (0, "PASS")):
++            with self.subTest(record_count=val):
++                fx = self.build(records=[], mutate=lambda m, v=val: m.__setitem__("record_count", v))
++                self.assertEqual(fx["m"]["record_count"], val)
++                self.assertIs(type(fx["m"]["record_count"]), type(val))
++                n = self.verdict(NEW, fx)
++                self.assertEqual(n[0], nstate)
++                self.assertEqual([c for c, ok in n[1] if not ok], ["V5"] if val is False else [])
++                for quiet in (False, True):
++                    rc, _o, err = self.child(["--manifest", fx["manifest"], "--alias", fx["alias"]]
++                                             + (["--quiet"] if quiet else []), self.root)
++                    self.assertEqual((rc, err), (1 if val is False else 0, ""))
++                if base is not None:
++                    b = self.verdict(base, fx)
++                    self.assertEqual(b[0], "PASS")
++                    self.assertEqual([x for x in n[1] if x not in b[1]],
++                                     [("V5", False)] if val is False else [])
++
++    def test_crash_to_fail_and_unchanged_cases(self):
++        base = _load_base(self.root)
++        if base is None:
++            self.skipTest("git show %s unavailable" % BASE_SHA[:7])
++        # BASE raised TypeError on a non-string version_id or filename; NEW returns FAIL
++        for field in ("version_id", "filename"):
++            for v in (737, None):
++                fx = self.build(mutate=lambda m, f=field, v=v: m.__setitem__(f, v))
++                self.assertEqual(self.verdict(base, fx)[0], "CRASH:TypeError")
++                self.assertEqual(self.verdict(NEW, fx)[0], "FAIL")
++        # a sample of inputs where both agree exactly
++        same = [("dataset_lineage_id", "ZZ"), ("notes", None), ("first_draw", "x"),
++                ("sha256", "A" * 64), ("predecessor_sha256", "A" * 64), ("size_bytes", -1),
++                ("record_count", "3"), ("manifest_schema_version", 2), ("filename", "sub/x.json")]
++        for field, v in same:
++            fx = self.build(mutate=lambda m, f=field, v=v: m.__setitem__(f, v))
++            self.assertEqual(self.verdict(base, fx), self.verdict(NEW, fx), field)
++        fx = self.build()
++        self.assertEqual(self.verdict(base, fx), self.verdict(NEW, fx))
++        self.assertEqual(self.verdict(NEW, fx)[0], "PASS")
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/tests/test_u5a_verifier_fixed_output.py b/tests/test_u5a_verifier_fixed_output.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..ef84132d84843b97e000c66d4d6c93cd6ee1335f
+--- /dev/null
++++ b/tests/test_u5a_verifier_fixed_output.py
+@@ -0,0 +1,732 @@
++#!/usr/bin/env python3
++"""Tests for U5a: fixed, grammar-gated output in scripts/verify_dataset_publication.py."""
++
++import contextlib
++from datetime import date, timedelta
++import hashlib
++import io
++import json
++import os
++import shutil
++import subprocess
++import sys
++import tempfile
++import unittest
++
++_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
++if _REPO_ROOT not in sys.path:
++    sys.path.insert(0, _REPO_ROOT)
++
++from scripts import verify_dataset_publication as vdp  # noqa: E402
++
++_SCRATCH_ROOT = os.path.join(_REPO_ROOT, "u5a_scratch")
++_VERIFIER_SCRIPT = os.path.join(_REPO_ROOT, "scripts", "verify_dataset_publication.py")
++_MARKER = "ZZMARKZZ"
++
++
++def _pick_disjoint_three_digit(avoid_texts):
++    joined = "\n".join(str(x) for x in avoid_texts)
++    for num in range(100, 1000):
++        cand = str(num)
++        if cand not in joined:
++            return cand
++    raise AssertionError("could not find disjoint 3-digit token")
++
++
++def _pick_disjoint_int(avoid_texts, start=71000):
++    joined = "\n".join(str(x) for x in avoid_texts)
++    for num in range(start, start + 5000):
++        if str(num) not in joined:
++            return num
++    raise AssertionError("could not find disjoint integer")
++
++
++class TestU5aVerifierFixedOutput(unittest.TestCase):
++    def setUp(self):
++        os.makedirs(_SCRATCH_ROOT, exist_ok=True)
++        self.work_dir = tempfile.mkdtemp(prefix="u5a_", dir=_SCRATCH_ROOT)
++        self._chmod_restore = []
++
++    def tearDown(self):
++        for path, mode in reversed(self._chmod_restore):
++            if os.path.exists(path):
++                os.chmod(path, mode)
++        shutil.rmtree(self.work_dir, ignore_errors=False)
++        try:
++            os.rmdir(_SCRATCH_ROOT)
++        except OSError:
++            pass
++
++    def _build_fixture(
++        self,
++        *,
++        manifest_overrides=None,
++        records_override=None,
++        lineage_id="daily3-combined-L001",
++        alias_symlink=False,
++    ):
++        if records_override is None:
++            base = date(2026, 1, 1)
++            records = []
++            for i in range(4):
++                d = (base + timedelta(days=i // 2)).isoformat()
++                s = "midday" if i % 2 == 0 else "evening"
++                records.append({"date": d, "session": s, "draw": 100 + i})
++        else:
++            records = records_override
++
++        body = json.dumps(records).encode("utf-8")
++        sha = hashlib.sha256(body).hexdigest()
++        version_id = f"daily3-20260102T120000000000Z-{sha[:12]}"
++        filename = f"{version_id}.json"
++
++        version_path = os.path.join(self.work_dir, filename)
++        with open(version_path, "wb") as fh:
++            fh.write(body)
++
++        alias_path = os.path.join(self.work_dir, "daily3.json")
++        if os.path.lexists(alias_path):
++            os.unlink(alias_path)
++        if alias_symlink:
++            os.symlink(filename, alias_path)
++        else:
++            with open(alias_path, "wb") as fh:
++                fh.write(body)
++
++        first = (
++            {"date": records[0]["date"], "session": records[0]["session"]}
++            if records and isinstance(records[0], dict)
++            else {"date": "2026-01-01", "session": "midday"}
++        )
++        last = (
++            {"date": records[-1]["date"], "session": records[-1]["session"]}
++            if records and isinstance(records[-1], dict)
++            else {"date": "2026-01-02", "session": "evening"}
++        )
++
++        manifest = {
++            "manifest_schema_version": 1,
++            "version_id": version_id,
++            "filename": filename,
++            "sha256": sha,
++            "size_bytes": len(body),
++            "record_count": len(records),
++            "first_draw": first,
++            "last_draw": last,
++            "published_utc": "2026-01-02T12:00:00.000000Z",
++            "dataset_lineage_id": lineage_id,
++            "predecessor_sha256": None,
++            "notes": {"synthetic": True},
++        }
++        if manifest_overrides:
++            manifest.update(manifest_overrides)
++
++        manifest_path = os.path.join(self.work_dir, "daily3_current.json")
++        with open(manifest_path, "w", encoding="utf-8") as fh:
++            json.dump(manifest, fh)
++
++        avoid = [
++            manifest_path,
++            alias_path,
++            version_path,
++            sha,
++            version_id,
++            len(body),
++            len(records),
++            lineage_id,
++            "2026-01-01",
++            "2026-01-02",
++        ] + [
++            str(r["draw"]) for r in records if isinstance(r, dict) and "draw" in r
++        ]
++        return {
++            "manifest_path": manifest_path,
++            "alias_path": alias_path,
++            "version_path": version_path,
++            "manifest": manifest,
++            "records": records,
++            "sha": sha,
++            "version_id": version_id,
++            "size": len(body),
++            "count": len(records),
++            "avoid": avoid,
++        }
++
++    def _run_in_process(self, argv):
++        out = io.StringIO()
++        err = io.StringIO()
++        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
++            rc = vdp.main(argv)
++        return rc, out.getvalue(), err.getvalue()
++
++    def _run_subprocess(self, argv):
++        proc = subprocess.run(
++            [sys.executable, _VERIFIER_SCRIPT] + list(argv),
++            cwd=_REPO_ROOT,
++            capture_output=True,
++            text=True,
++            check=False,
++        )
++        return proc.returncode, proc.stdout, proc.stderr
++
++    def _run_both_modes(self, manifest_path, alias_path):
++        results = {}
++        for quiet in (False, True):
++            argv = ["--manifest", manifest_path, "--alias", alias_path]
++            if quiet:
++                argv.append("--quiet")
++            rc_in, out_in, err_in = self._run_in_process(argv)
++            rc_sub, out_sub, err_sub = self._run_subprocess(argv)
++            self.assertEqual(rc_in, rc_sub)
++            self.assertEqual(out_in, out_sub)
++            results[quiet] = (rc_in, out_in, err_in, rc_sub, out_sub, err_sub)
++        return results
++
++    def test_positive_controls_and_capture_works(self):
++        # Prove stdout and stderr capture really observe output in both modes.
++        out_cap = io.StringIO()
++        err_cap = io.StringIO()
++        with contextlib.redirect_stdout(out_cap), contextlib.redirect_stderr(err_cap):
++            print("CAPTURE_OUT_OK", file=sys.stdout)
++            print("CAPTURE_ERR_OK", file=sys.stderr)
++        self.assertIn("CAPTURE_OUT_OK", out_cap.getvalue())
++        self.assertIn("CAPTURE_ERR_OK", err_cap.getvalue())
++
++        err_probe = io.StringIO()
++        out_probe = io.StringIO()
++        with contextlib.redirect_stdout(out_probe), contextlib.redirect_stderr(err_probe):
++            with self.assertRaises(SystemExit) as ctx:
++                vdp.main(["--unknown-u5a-flag"])
++        self.assertEqual(ctx.exception.code, 2)
++        self.assertIn("unrecognized arguments", err_probe.getvalue())
++
++        sub_probe = subprocess.run(
++            [sys.executable, _VERIFIER_SCRIPT, "--unknown-u5a-flag"],
++            cwd=_REPO_ROOT,
++            capture_output=True,
++            text=True,
++            check=False,
++        )
++        self.assertEqual(sub_probe.returncode, 2)
++        self.assertIn("unrecognized arguments", sub_probe.stderr)
++
++        for lineage in ("daily3-combined-L001", "practice-stream_a1-L002"):
++            fx = self._build_fixture(lineage_id=lineage, alias_symlink=True)
++            res = self._run_both_modes(fx["manifest_path"], fx["alias_path"])
++
++            rc, out, err, _rc_s, _out_s, err_s = res[False]
++            self.assertEqual(rc, 0)
++            self.assertEqual(err, "")
++            self.assertEqual(err_s, "")
++            self.assertIn(fx["sha"], out)
++            self.assertIn("2026-01-01", out)
++            self.assertIn("2026-01-02", out)
++            self.assertIn("midday", out)
++            self.assertIn("evening", out)
++            self.assertIn(fx["version_id"], out)
++            self.assertIn(lineage, out)
++            self.assertIn("TERMINAL STATE: PASS", out)
++
++            rc_q, out_q, err_q, _rc_sq, _out_sq, err_sq = res[True]
++            self.assertEqual(rc_q, 0)
++            self.assertEqual(err_q, "")
++            self.assertEqual(err_sq, "")
++            self.assertIn("TERMINAL STATE: PASS", out_q)
++            self.assertNotIn("[M0]", out_q)
++            self.assertNotIn("[V6]", out_q)
++
++    def test_required_fields_never_leak_marker_or_three_digit(self):
++        base_fx = self._build_fixture()
++        three = _pick_disjoint_three_digit(base_fx["avoid"])
++
++        for field in vdp.REQUIRED_FIELDS:
++            for token in (_MARKER, three):
++                with self.subTest(field=field, token=token):
++                    fx = self._build_fixture(manifest_overrides={field: token})
++                    res = self._run_both_modes(fx["manifest_path"], fx["alias_path"])
++                    for quiet in (False, True):
++                        _rc, out, err, _rcs, outs, errs = res[quiet]
++                        self.assertNotIn(token, out)
++                        self.assertNotIn(token, err)
++                        self.assertNotIn(token, outs)
++                        self.assertNotIn(token, errs)
++                    if field in (
++                        "manifest_schema_version",
++                        "version_id",
++                        "filename",
++                        "sha256",
++                        "size_bytes",
++                        "record_count",
++                        "first_draw",
++                        "last_draw",
++                        "dataset_lineage_id",
++                        "predecessor_sha256",
++                    ):
++                        self.assertIn(f"MALFORMED:{field}", res[False][1])
++
++        # Special cases: endpoint dict with bad date/session, and existing file with bad filename.
++        for field in ("first_draw", "last_draw"):
++            for bad_ep in (
++                {"date": three, "session": "midday"},
++                {"date": "2026-01-01", "session": three},
++                {"date": _MARKER, "session": _MARKER},
++            ):
++                fx = self._build_fixture(manifest_overrides={field: bad_ep})
++                res = self._run_both_modes(fx["manifest_path"], fx["alias_path"])
++                for quiet in (False, True):
++                    _rc, out, err, _rcs, outs, errs = res[quiet]
++                    self.assertNotIn(_MARKER, out)
++                    self.assertNotIn(_MARKER, err)
++                    self.assertNotIn(three, out)
++                    self.assertNotIn(three, err)
++                    self.assertNotIn(_MARKER, outs)
++                    self.assertNotIn(three, outs)
++
++        for bad_name in (_MARKER, three):
++            fx = self._build_fixture(manifest_overrides={"filename": bad_name})
++            dummy_path = os.path.join(self.work_dir, bad_name)
++            with open(dummy_path, "wb") as fh:
++                fh.write(b"[]")
++            res = self._run_both_modes(fx["manifest_path"], fx["alias_path"])
++            for quiet in (False, True):
++                _rc, out, err, _rcs, outs, errs = res[quiet]
++                self.assertNotIn(bad_name, out)
++                self.assertNotIn(bad_name, err)
++                self.assertNotIn(bad_name, outs)
++                self.assertNotIn(bad_name, errs)
++            self.assertIn("MALFORMED:filename", res[False][1])
++
++    def test_extra_endpoint_field_on_passing_fixture(self):
++        base_fx = self._build_fixture()
++        three = _pick_disjoint_three_digit(base_fx["avoid"])
++
++        for extra_val in (_MARKER, three):
++            extra_key = "extra_key_u5a"
++            fx = self._build_fixture(
++                manifest_overrides={
++                    "first_draw": {
++                        "date": "2026-01-01",
++                        "session": "midday",
++                        extra_key: extra_val,
++                    },
++                    "last_draw": {
++                        "date": "2026-01-02",
++                        "session": "evening",
++                        extra_key: extra_val,
++                    },
++                }
++            )
++            res = self._run_both_modes(fx["manifest_path"], fx["alias_path"])
++            for quiet in (False, True):
++                rc, out, err, rcs, outs, errs = res[quiet]
++                self.assertEqual(rc, 0)
++                self.assertEqual(rcs, 0)
++                self.assertIn("TERMINAL STATE: PASS", out)
++                self.assertNotIn(extra_key, out)
++                self.assertNotIn(extra_val, out)
++                self.assertNotIn(extra_key, err)
++                self.assertNotIn(extra_val, err)
++                self.assertNotIn(extra_key, outs)
++                self.assertNotIn(extra_val, outs)
++            self.assertIn("EXTRA_FIELD", res[False][1])
++
++    def test_grammar_rejects_length_limit_and_invalid_tokens(self):
++        base_fx = self._build_fixture()
++        three = _pick_disjoint_three_digit(base_fx["avoid"])
++
++        # Same length as valid date ("YYYY-MM-DD"), but not a real calendar date.
++        fx = self._build_fixture(
++            manifest_overrides={
++                "first_draw": {"date": "2026-02-29", "session": "midday"},
++                "last_draw": {"date": "2026-01-02\n", "session": "morning"},
++            }
++        )
++        res = self._run_both_modes(fx["manifest_path"], fx["alias_path"])
++        out = res[False][1]
++        self.assertNotIn("2026-02-29", out)
++        self.assertNotIn("morning", out)
++        self.assertIn("MALFORMED:date", out)
++        self.assertIn("MALFORMED:session", out)
++
++        # Short 3-char token and newline/non-ASCII variants across other grammar fields.
++        cases = [
++            ("sha256", "A" * 64, "MALFORMED:sha256"),
++            ("sha256", ("0" * 64) + "\n", "MALFORMED:sha256"),
++            ("predecessor_sha256", "g" * 64, "MALFORMED:predecessor_sha256"),
++            ("version_id", base_fx["version_id"] + "\n", "MALFORMED:version_id"),
++            (
++                "version_id",
++                "daily3-٢٠٢٦٠١٠٢T120000000000Z-" + base_fx["sha"][:12],
++                "MALFORMED:version_id",
++            ),
++            ("dataset_lineage_id", "daily3-combined-L001\n", "MALFORMED:dataset_lineage_id"),
++            ("dataset_lineage_id", "practice-UPPER-L001", "MALFORMED:dataset_lineage_id"),
++            ("dataset_lineage_id", three, "MALFORMED:dataset_lineage_id"),
++        ]
++        for field, bad_val, expected_tag in cases:
++            with self.subTest(field=field, bad_val=bad_val):
++                fx_c = self._build_fixture(manifest_overrides={field: bad_val})
++                res_c = self._run_both_modes(fx_c["manifest_path"], fx_c["alias_path"])
++                self.assertIn(expected_tag, res_c[False][1])
++                if field == "version_id":
++                    self.assertIn("version_id=MALFORMED:version_id", res_c[False][1])
++                    self.assertIn("got MALFORMED:version_id", res_c[False][1])
++                else:
++                    self.assertNotIn(bad_val.strip("\n"), res_c[False][1])
++
++    def test_broken_json_never_leaks_and_prints_exception_type_only(self):
++        fx = self._build_fixture()
++        three = _pick_disjoint_three_digit(fx["avoid"])
++
++        broken_payload = f'{{"broken": "{_MARKER}", "num": {three}, bad'
++        # Broken version file JSON first (check V3).
++        with open(fx["version_path"], "w", encoding="utf-8") as fh:
++            fh.write(broken_payload)
++        res_v = self._run_both_modes(fx["manifest_path"], fx["alias_path"])
++        for quiet in (False, True):
++            rc, out, err, rcs, outs, errs = res_v[quiet]
++            self.assertEqual(rc, 1)
++            self.assertEqual(rcs, 1)
++            self.assertNotIn(_MARKER, out)
++            self.assertNotIn(three, out)
++            self.assertNotIn(_MARKER, err)
++            self.assertNotIn(three, err)
++            self.assertNotIn(_MARKER, outs)
++            self.assertNotIn(three, outs)
++        self.assertIn("           JSONDecodeError\n", res_v[False][1])
++        self.assertNotIn("JSONDecodeError:", res_v[False][1])
++        self.assertNotIn("Expecting", res_v[False][1])
++
++        # Broken manifest JSON (check M1).
++        with open(fx["manifest_path"], "w", encoding="utf-8") as fh:
++            fh.write(broken_payload)
++        res_m = self._run_both_modes(fx["manifest_path"], fx["alias_path"])
++        for quiet in (False, True):
++            rc, out, err, rcs, outs, errs = res_m[quiet]
++            self.assertEqual(rc, 1)
++            self.assertEqual(rcs, 1)
++            self.assertNotIn(_MARKER, out)
++            self.assertNotIn(three, out)
++            self.assertNotIn(_MARKER, err)
++            self.assertNotIn(three, err)
++            self.assertNotIn(_MARKER, outs)
++            self.assertNotIn(three, outs)
++        self.assertIn("           JSONDecodeError\n", res_m[False][1])
++        self.assertNotIn("JSONDecodeError:", res_m[False][1])
++        self.assertNotIn("Expecting", res_m[False][1])
++        self.assertNotIn("line 1", res_m[False][1])
++        self.assertNotIn("column ", res_m[False][1])
++
++    def test_numeric_fields_print_counted_and_declared_differs(self):
++        base_fx = self._build_fixture()
++        bad_size = _pick_disjoint_int(base_fx["avoid"], start=71000)
++        bad_count = _pick_disjoint_int(base_fx["avoid"] + [bad_size], start=78000)
++        bad_schema = _pick_disjoint_int(base_fx["avoid"] + [bad_size, bad_count], start=85000)
++
++        fx = self._build_fixture(
++            manifest_overrides={
++                "size_bytes": bad_size,
++                "record_count": bad_count,
++                "manifest_schema_version": bad_schema,
++            }
++        )
++        res = self._run_both_modes(fx["manifest_path"], fx["alias_path"])
++        for quiet in (False, True):
++            rc, out, err, rcs, outs, errs = res[quiet]
++            self.assertEqual(rc, 1)
++            self.assertEqual(rcs, 1)
++            for forbidden in (str(bad_size), str(bad_count), str(bad_schema)):
++                self.assertNotIn(forbidden, out)
++                self.assertNotIn(forbidden, err)
++                self.assertNotIn(forbidden, outs)
++                self.assertNotIn(forbidden, errs)
++
++        out_full = res[False][1]
++        self.assertIn("supported [1], DECLARED_DIFFERS", out_full)
++        self.assertIn(f"on disk {fx['size']}, DECLARED_DIFFERS", out_full)
++        self.assertIn(f"counted {fx['count']}, DECLARED_DIFFERS", out_full)
++
++        # bool/float values must fail as MALFORMED, never masquerade as 1.
++        fx_bool = self._build_fixture(
++            manifest_overrides={
++                "manifest_schema_version": True,
++                "size_bytes": float(fx["size"]),
++                "record_count": float(fx["count"]),
++            }
++        )
++        res_b = self._run_both_modes(fx_bool["manifest_path"], fx_bool["alias_path"])
++        out_b = res_b[False][1]
++        self.assertEqual(res_b[False][0], 1)
++        self.assertIn("MALFORMED:manifest_schema_version", out_b)
++        self.assertIn("MALFORMED:size_bytes", out_b)
++        self.assertIn("MALFORMED:record_count", out_b)
++
++    def test_file_and_json_errors_print_exception_type_only(self):
++        # 1. Invalid UTF-8 bytes in manifest -> UnicodeDecodeError only.
++        fx_utf = self._build_fixture()
++        with open(fx_utf["manifest_path"], "wb") as fh:
++            fh.write(b"\xff\xfe\xfd")
++        res_utf = self._run_both_modes(fx_utf["manifest_path"], fx_utf["alias_path"])
++        out_utf = res_utf[False][1]
++        self.assertEqual(res_utf[False][0], 1)
++        self.assertIn("           UnicodeDecodeError\n", out_utf)
++        self.assertNotIn("UnicodeDecodeError:", out_utf)
++        self.assertNotIn("codec", out_utf)
++
++        # 2. Unreadable manifest / version / alias files -> PermissionError only.
++        if os.geteuid() != 0:
++            fx_perm_m = self._build_fixture()
++            os.chmod(fx_perm_m["manifest_path"], 0o000)
++            self._chmod_restore.append((fx_perm_m["manifest_path"], 0o600))
++            res_pm = self._run_both_modes(fx_perm_m["manifest_path"], fx_perm_m["alias_path"])
++            os.chmod(fx_perm_m["manifest_path"], 0o600)
++            out_pm = res_pm[False][1]
++            self.assertEqual(res_pm[False][0], 1)
++            self.assertIn("           PermissionError\n", out_pm)
++            self.assertNotIn("PermissionError:", out_pm)
++            self.assertNotIn("Permission denied", out_pm)
++            self.assertNotIn("Errno", out_pm)
++
++            fx_perm_v = self._build_fixture()
++            os.chmod(fx_perm_v["version_path"], 0o000)
++            self._chmod_restore.append((fx_perm_v["version_path"], 0o600))
++            res_pv = self._run_both_modes(fx_perm_v["manifest_path"], fx_perm_v["alias_path"])
++            os.chmod(fx_perm_v["version_path"], 0o600)
++            out_pv = res_pv[False][1]
++            self.assertEqual(res_pv[False][0], 1)
++            self.assertIn("           PermissionError\n", out_pv)
++            self.assertNotIn("Permission denied", out_pv)
++
++            fx_perm_a = self._build_fixture()
++            os.chmod(fx_perm_a["alias_path"], 0o000)
++            self._chmod_restore.append((fx_perm_a["alias_path"], 0o600))
++            res_pa = self._run_both_modes(fx_perm_a["manifest_path"], fx_perm_a["alias_path"])
++            os.chmod(fx_perm_a["alias_path"], 0o600)
++            out_pa = res_pa[False][1]
++            self.assertEqual(res_pa[False][0], 1)
++            self.assertIn("           PermissionError\n", out_pa)
++            self.assertNotIn("Permission denied", out_pa)
++
++        # 3. Missing manifest -> UNAVAILABLE (exit code 2).
++        missing_manifest = os.path.join(self.work_dir, "missing_manifest.json")
++        alias_unused = os.path.join(self.work_dir, "unused_alias.json")
++        res_u = self._run_both_modes(missing_manifest, alias_unused)
++        self.assertEqual(res_u[False][0], 2)
++        self.assertIn("TERMINAL STATE: UNAVAILABLE", res_u[False][1])
++
++    def test_non_dict_version_records_and_quiet_rows_sanitized(self):
++        base_fx = self._build_fixture()
++        three = _pick_disjoint_three_digit(base_fx["avoid"])
++
++        fx_nondict = self._build_fixture(records_override=[_MARKER, three])
++        res_nd = self._run_both_modes(fx_nondict["manifest_path"], fx_nondict["alias_path"])
++        for quiet in (False, True):
++            _rc, out, err, _rcs, outs, errs = res_nd[quiet]
++            self.assertNotIn(_MARKER, out)
++            self.assertNotIn(three, out)
++            self.assertNotIn(_MARKER, err)
++            self.assertNotIn(three, err)
++            self.assertNotIn(_MARKER, outs)
++            self.assertNotIn(three, outs)
++        self.assertIn("MALFORMED:first_draw", res_nd[False][1])
++        self.assertIn("MALFORMED:last_draw", res_nd[False][1])
++
++        fx_q = self._build_fixture(
++            manifest_overrides={
++                "dataset_lineage_id": _MARKER,
++                "first_draw": {
++                    "date": "2026-01-01",
++                    "session": "midday",
++                    "extra_q": three,
++                },
++            }
++        )
++        state, rep = vdp.verify(fx_q["manifest_path"], fx_q["alias_path"], quiet=True)
++        self.assertEqual(state, "PASS")
++        for cid, desc, _ok, detail in rep.rows:
++            self.assertNotIn(_MARKER, cid + desc + detail)
++            self.assertNotIn(three, cid + desc + detail)
++            self.assertNotIn("extra_q", detail)
++
++
++# ---- s522a (U5a fix round 1, item 1 / attack A2): the formatter is the wall ------
++
++_THREE = "737"
++
++
++def _misuse_tail():
++    return "\n".join(vdp._MISUSE_LINES) + "\n"
++
++# One call site per variant, changed to hand the formatter file content.  Each
++# (old, new) must match the verifier source exactly once.
++_CALL_SITE_MUTANTS = {
++    # S16 (attack s520a): M2 hands the manifest's top-level value, as bare text.
++    "S16_bare": ("_Code(type(manifest).__name__)", "repr(manifest)[:40]"),
++    # S16 again, but the content is wrapped as if it were a fixed code.
++    "S16_as_code": ("_Code(type(manifest).__name__)", "_Code(repr(manifest)[:40])"),
++    # M5 hands the declared sha256 as bare text in place of a grammar-checked field.
++    "M5_bare": ('"M5", _is_valid_sha256(declared_sha), "got", _Field(_FIELD_SHA256, declared_sha)',
++                '"M5", _is_valid_sha256(declared_sha), "got", declared_sha'),
++}
++
++
++class TestFormatterWall(unittest.TestCase):
++    """REV9 5.3 item 1, owner fix round 2026-12-21: _format_diagnostic itself refuses
++    anything but a fixed code, a grammar-checked field, an exception type or a
++    computed integer.  A refusal is a programming error with a fixed message, and
++    the verifier then ends in a fixed FAIL, never a traceback with content."""
++
++    def setUp(self):
++        os.makedirs(_SCRATCH_ROOT, exist_ok=True)
++        self.work_dir = tempfile.mkdtemp(prefix="u5aw_", dir=_SCRATCH_ROOT)
++
++    def tearDown(self):
++        shutil.rmtree(self.work_dir, ignore_errors=False)
++        try:
++            os.rmdir(_SCRATCH_ROOT)
++        except OSError:
++            pass
++
++    def _clean(self, text):
++        return text.replace(self.work_dir, "<WORK>")
++
++    def _assert_refused(self, call):
++        out, err = io.StringIO(), io.StringIO()
++        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
++            with self.assertRaises(vdp._FormatterMisuse) as ctx:
++                call()
++        exc = ctx.exception
++        self.assertEqual(str(exc), vdp._FormatterMisuse.MESSAGE)
++        self.assertEqual(exc.args, (vdp._FormatterMisuse.MESSAGE,))
++        self.assertIsNone(exc.__cause__)
++        self.assertTrue(exc.__suppress_context__)
++        self.assertEqual(out.getvalue(), "")
++        self.assertEqual(err.getvalue(), "")
++        for tok in (_MARKER, _THREE):
++            self.assertNotIn(tok, vdp._FormatterMisuse.MESSAGE)
++
++    def test_direct_call_refuses_free_text_marker_and_three_digit(self):
++        f = vdp._format_diagnostic
++        raw_values = (_MARKER, _THREE, 737, "", b"737", {_MARKER: _THREE}, [_THREE], None, True)
++        for kind in sorted(vdp._LAYOUTS):
++            slots = vdp._LAYOUTS[kind].count("{")
++            for raw in raw_values:
++                with self.subTest(kind=kind, raw=raw):
++                    parts = [raw] + [vdp._Code("PASS")] * max(0, slots - 1)
++                    self._assert_refused(lambda: f(kind, *parts))
++        bad_tokens = (
++            vdp._Code(_MARKER), vdp._Code(_THREE), vdp._Code(737), vdp._Code(None),
++            vdp._Field(_MARKER, "2020-01-01"), vdp._Field(_THREE, "2020-01-01"),
++            vdp._Field(None, "x"), vdp._ExcType(_MARKER), vdp._ExcType(_THREE),
++            vdp._Count(_THREE), vdp._Count(True), vdp._Count(-1), vdp._Count(7.0),
++            vdp._Sub(_MARKER, ()), vdp._Sub("exc_type", (_MARKER,)),
++        )
++        for tok in bad_tokens:
++            with self.subTest(token=type(tok).__name__):
++                self._assert_refused(lambda: f("exc_type", tok))
++        for kind in (_MARKER, _THREE, None, 737):
++            with self.subTest(kind=kind):
++                self._assert_refused(lambda: f(kind))
++        # wrong number of parts for the layout
++        self._assert_refused(lambda: f("got"))
++        self._assert_refused(lambda: f("got", vdp._Code("PASS"), vdp._Code("PASS")))
++
++    def test_every_field_grammar_is_checked_by_the_formatter(self):
++        f = vdp._format_diagnostic
++        for field in sorted(vdp._FIELDS):
++            for raw in (_MARKER, _THREE, _MARKER + "\n", 737, [_THREE], {_MARKER: _THREE},
++                        (_MARKER, _THREE), (_THREE, 737), ("a" * 64 + _MARKER, 737)):
++                with self.subTest(field=field, raw=raw):
++                    text = f("got", vdp._Field(field, raw))
++                    self.assertNotIn(_MARKER, text)
++                    self.assertNotIn(_THREE, text)
++        # positive controls: content that passes the field's grammar is printed
++        good_sha = "a" * 64
++        self.assertEqual(f("got", vdp._Field("sha256", good_sha)), "got " + good_sha)
++        self.assertEqual(f("got", vdp._Field("sha256", _MARKER)), "got MALFORMED:sha256")
++        self.assertEqual(f("got", vdp._Field("session", "midday")), "got midday")
++        self.assertEqual(f("got", vdp._Field("date", "2020-01-01")), "got 2020-01-01")
++        self.assertEqual(f("got", vdp._Field("date", "2020-02-30")), "got MALFORMED:date")
++        self.assertEqual(f("got", vdp._Count(5)), "got 5")
++        self.assertEqual(f("got", vdp._ExcType(ValueError("ZZ" + _MARKER))), "got ValueError")
++        self.assertEqual(f("got", vdp._ExcType(KeyError)), "got KeyError")
++        self.assertEqual(f("got", vdp._Code("FAIL")), "got FAIL")
++
++    def test_codes_are_closed_and_hold_no_bare_number(self):
++        for code in vdp._CODES:
++            self.assertIsInstance(code, str)
++            self.assertFalse(code.strip().isdigit(), code)
++        self.assertNotIn(_MARKER, vdp._CODES)
++        self.assertNotIn(_THREE, vdp._CODES)
++
++    def _mutant_copy(self, name):
++        old, new = _CALL_SITE_MUTANTS[name]
++        with open(_VERIFIER_SCRIPT, encoding="utf-8") as fh:
++            src = fh.read()
++        self.assertEqual(src.count(old), 1, "anchor for %s must match once" % name)
++        path = os.path.join(self.work_dir, "mutant_%s.py" % name)
++        with open(path, "w", encoding="utf-8") as fh:
++            fh.write(src.replace(old, new))
++        return path
++
++    def _fixture_dir(self, manifest_obj):
++        d = tempfile.mkdtemp(prefix="fx_", dir=self.work_dir)
++        mp = os.path.join(d, "daily3_current.json")
++        with open(mp, "w", encoding="utf-8") as fh:
++            json.dump(manifest_obj, fh)
++        return mp, os.path.join(d, "daily3.json")
++
++    def _assert_fixed_fail(self, path, mp, ap):
++        import importlib.util
++        spec = importlib.util.spec_from_file_location("_u5a_mut_%d" % id(path), path)
++        mod = importlib.util.module_from_spec(spec)
++        spec.loader.exec_module(mod)
++        for quiet in (False, True):
++            argv = ["--manifest", mp, "--alias", ap] + (["--quiet"] if quiet else [])
++            out, err = io.StringIO(), io.StringIO()
++            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
++                rc = mod.main(argv)
++            proc = subprocess.run([sys.executable, path] + argv, cwd=self.work_dir,
++                                  capture_output=True, text=True, check=False)
++            for label, (r, o, e) in (("in-process", (rc, out.getvalue(), err.getvalue())),
++                                     ("child", (proc.returncode, proc.stdout, proc.stderr))):
++                with self.subTest(path=os.path.basename(path), quiet=quiet, run=label):
++                    self.assertEqual(r, 1)
++                    self.assertEqual(e, "")
++                    self.assertNotIn("Traceback", o + e)
++                    self.assertTrue(o.endswith(_misuse_tail()), o)
++                    for tok in (_MARKER, _THREE):
++                        self.assertNotIn(tok, self._clean(o))
++                        self.assertNotIn(tok, self._clean(e))
++
++    def test_call_site_handing_content_ends_in_fixed_fail(self):
++        # S16 (attack s520a): M2 changed to pass the manifest's top-level value.
++        for name in ("S16_bare", "S16_as_code"):
++            path = self._mutant_copy(name)
++            for top in ([_MARKER], _THREE, _MARKER + _THREE):
++                mp, ap = self._fixture_dir(top)
++                self._assert_fixed_fail(path, mp, ap)
++        # M5 changed to pass the declared sha256 as bare text.
++        path = self._mutant_copy("M5_bare")
++        for val in (_MARKER, _THREE, "a" * 64):
++            m = {k: 1 for k in vdp.REQUIRED_FIELDS}
++            m.update(sha256=val, dataset_lineage_id="daily3-combined-L001",
++                     manifest_schema_version=1)
++            mp, ap = self._fixture_dir(m)
++            self._assert_fixed_fail(path, mp, ap)
++
++    def test_unchanged_verifier_never_reaches_the_misuse_ending(self):
++        # Control: the same inputs through the real verifier end in the normal sentinel.
++        for top in ([_MARKER], _THREE):
++            mp, ap = self._fixture_dir(top)
++            out = io.StringIO()
++            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
++                rc = vdp.main(["--manifest", mp, "--alias", ap])
++            self.assertEqual(rc, 1)
++            self.assertNotIn(vdp._FormatterMisuse.MESSAGE, out.getvalue())
++            self.assertIn("top level is", out.getvalue())
++            self.assertIn("TERMINAL STATE: FAIL", out.getvalue())
++
++
++if __name__ == "__main__":
++    unittest.main()

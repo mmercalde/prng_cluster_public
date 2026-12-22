@@ -1,0 +1,120 @@
+diff --git a/tests/test_u5a_attack_s520a.py b/tests/test_u5a_attack_s520a.py
+index ee95664..4888796 100644
+--- a/tests/test_u5a_attack_s520a.py
++++ b/tests/test_u5a_attack_s520a.py
+@@ -5,6 +5,9 @@ Claude attack agent s520a, 2026-12-21. Synthetic fixtures only; never the defaul
+ Runs as a script (unittest). Every test passes on the package as built. A test named
+ test_limit_* or test_gap_* records what the package does today, so a later change shows.
+ No BREAK was found, so there is no xfail.
++s537a (fix round 2, tests only): the A5 test sets the child's stdout encoding in each
++case; two tests added from Beta X-U5A-VERIFIER-OUTPUT R1 (the empty file with a boolean
++record_count, and the relative alias target). SWEEP_VALUES holds 34 entries.
+ 
+ Repo root: $S520A_REPO, else the first parent folder holding
+ scripts/verify_dataset_publication.py. Scratch: $S520A_SCRATCH, else <repo>/s520a_tmp
+@@ -394,17 +397,64 @@ class TestFormatterStructure(_Base):
+         self.assertNotIn("message never printed", out)
+ 
+     def test_nit_non_utf8_cli_path_crashes_banner(self):
+-        """NIT, pre-existing on BASE: a non-UTF-8 CLI path raises UnicodeEncodeError in the
+-        non-quiet banner (traceback, exit 1, not 2). The text is the CLI path, not content."""
++        """NIT, pre-existing on BASE: a non-UTF-8 CLI path (byte 0xff) and the non-quiet
++        banner. What happens depends on the child's stdout error handler, so the test sets
++        it in each case (s537a, Beta X-U5A-VERIFIER-OUTPUT R1 finding 2). Under a UTF-8
++        locale CPython uses strict; under the C or POSIX locale it uses surrogateescape.
++        - strict, full: UnicodeEncodeError traceback, exit 1 (not 2).
++        - surrogateescape, full: the path bytes are printed, M0 UNAVAILABLE, exit 2.
++        - either, --quiet: exit 2, empty stderr (no path is printed).
++        The text is the CLI path, not file content."""
+         p = os.fsencode(self.root) + b"/nope_\xff.json"
+-        r = subprocess.run([sys.executable, VERIFIER, b"--manifest", p, b"--alias", b"/nonexistent"],
+-                           capture_output=True, timeout=60)
+-        self.assertEqual(r.returncode, 1)
+-        self.assertIn(b"UnicodeEncodeError", r.stderr)
+-        r = subprocess.run([sys.executable, VERIFIER, b"--manifest", p, b"--alias", b"/nonexistent",
+-                            b"--quiet"], capture_output=True, timeout=60)
+-        self.assertEqual(r.returncode, 2)
+-        self.assertEqual(r.stderr, b"")
++        argv = [sys.executable, VERIFIER, b"--manifest", p, b"--alias", b"/nonexistent"]
++        for enc in ("utf-8:strict", "utf-8:surrogateescape"):
++            env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1", PYTHONIOENCODING=enc)
++            env.pop("PYTHONUTF8", None)
++            with self.subTest(enc=enc, quiet=False):
++                r = subprocess.run(argv, capture_output=True, timeout=60, env=env)
++                if enc == "utf-8:strict":
++                    self.assertEqual(r.returncode, 1)
++                    self.assertIn(b"UnicodeEncodeError", r.stderr)
++                else:
++                    self.assertEqual(r.returncode, 2)
++                    self.assertEqual(r.stderr, b"")
++                    self.assertIn(b"[M0] FAIL", r.stdout)
++                    self.assertIn(b"TERMINAL STATE: UNAVAILABLE", r.stdout)
++            with self.subTest(enc=enc, quiet=True):
++                r = subprocess.run(argv + [b"--quiet"], capture_output=True, timeout=60, env=env)
++                self.assertEqual(r.returncode, 2)
++                self.assertEqual(r.stderr, b"")
++                self.assertIn(b"- [M0] pointer manifest exists", r.stdout)
++                self.assertNotIn(b"\xff", r.stdout)
++
++    def test_limit_relative_alias_target_is_a_text_check(self):
++        """LIMIT (s537a, Beta R1 Q5): the alias-folder rule compares folder strings. With
++        `--alias cases/link` and link text `cases/<valid name>`, the target's folder text
++        equals the alias's folder text, so A0 prints the target and the run passes, though
++        the link resolves to cases/cases/<name>. The printed folder is already in the
++        argument and the name passed the grammar; no other text is printed."""
++        fx = self.build(alias="none")
++        base = tempfile.mkdtemp(prefix="rel_", dir=self.root)
++        cases = os.path.join(base, "cases")
++        os.makedirs(os.path.join(cases, "cases"))
++        for name in (fx["fn"], "daily3_current.json"):
++            shutil.copyfile(os.path.join(fx["dir"], name), os.path.join(cases, name))
++        shutil.copyfile(fx["vpath"], os.path.join(cases, "cases", fx["fn"]))
++        target = "cases/" + fx["fn"]
++        os.symlink(target, os.path.join(cases, "link"))
++        argv = ["--manifest", "cases/daily3_current.json", "--alias", "cases/link"]
++        for quiet in (False, True):
++            r = subprocess.run([sys.executable, VERIFIER] + argv + (["--quiet"] if quiet else []),
++                               capture_output=True, text=True, cwd=base, timeout=60,
++                               env=dict(os.environ, PYTHONDONTWRITEBYTECODE="1"))
++            self.assertEqual((r.returncode, r.stderr), (0, ""), "quiet=%s" % quiet)
++            self.assertIn("TERMINAL STATE: PASS", r.stdout)
++            if not quiet:
++                self.assertIn("[A0] PASS", r.stdout)
++                self.assertIn("\n  [A0] PASS   compatibility alias exists\n"
++                              "           cases/link -> " + target + "\n", r.stdout)
++            self.assertNotIn("MALFORMED", r.stdout)
++            self.assertNotIn(os.path.join(cases, "cases"), r.stdout)
+ 
+ 
+ def _load_base(root):
+@@ -478,6 +528,30 @@ class TestDifferential(_Base):
+             b, n = self.verdict(base, fx), self.verdict(NEW, fx)
+             self.assertEqual((b[0], n[0]), ("PASS", "FAIL"), kind)
+ 
++    def test_gap_empty_version_file_boolean_record_count(self):
++        """GAP, stricter than BASE (s537a, Beta R1 Q2): version bytes `[]`, both endpoints
++        present. record_count false: BASE PASS (0 == False, endpoints skipped on an empty
++        list), NEW FAIL on V5 only. record_count 0: PASS on both. Kept by the owner
++        (2026-12-22, 10:55 AM block, item 1) as the third stricter check."""
++        base = _load_base(self.root)
++        for val, nstate in ((False, "FAIL"), (0, "PASS")):
++            with self.subTest(record_count=val):
++                fx = self.build(records=[], mutate=lambda m, v=val: m.__setitem__("record_count", v))
++                self.assertEqual(fx["m"]["record_count"], val)
++                self.assertIs(type(fx["m"]["record_count"]), type(val))
++                n = self.verdict(NEW, fx)
++                self.assertEqual(n[0], nstate)
++                self.assertEqual([c for c, ok in n[1] if not ok], ["V5"] if val is False else [])
++                for quiet in (False, True):
++                    rc, _o, err = self.child(["--manifest", fx["manifest"], "--alias", fx["alias"]]
++                                             + (["--quiet"] if quiet else []), self.root)
++                    self.assertEqual((rc, err), (1 if val is False else 0, ""))
++                if base is not None:
++                    b = self.verdict(base, fx)
++                    self.assertEqual(b[0], "PASS")
++                    self.assertEqual([x for x in n[1] if x not in b[1]],
++                                     [("V5", False)] if val is False else [])
++
+     def test_crash_to_fail_and_unchanged_cases(self):
+         base = _load_base(self.root)
+         if base is None:

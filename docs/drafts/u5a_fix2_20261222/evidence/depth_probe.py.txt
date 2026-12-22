@@ -1,0 +1,31 @@
+"""s537a: nesting depth at which BASE and NEW verifiers diverge. Synthetic only.
+usage: depth_probe.py <base_verifier> <new_verifier> <scratch>"""
+import hashlib, json, os, subprocess, sys, tempfile
+BASEV, NEWV, ROOT = sys.argv[1:4]
+TS = "20261221T000000000000"
+def build(where, depth):
+    d = tempfile.mkdtemp(prefix="dp_", dir=ROOT)
+    nest = "[" * depth + "0" + "]" * depth
+    rec = '{"date": "2020-01-01", "session": "midday", "draw": %s}' % (nest if where == "draw" else "[1]")
+    body = ("[" + rec + "]").encode()
+    sha = hashlib.sha256(body).hexdigest(); vid = "daily3-%sZ-%s" % (TS, sha[:12]); fn = vid + ".json"
+    open(os.path.join(d, fn), "wb").write(body)
+    ep = '{"date": "2020-01-01", "session": "midday"}'
+    notes = '{"x": %s}' % nest if where == "notes" else '{"fixture": "synthetic"}'
+    m = ('{"manifest_schema_version": 1, "version_id": "%s", "filename": "%s", "sha256": "%s", "size_bytes": %d, '
+         '"record_count": 1, "first_draw": %s, "last_draw": %s, "published_utc": "2026-12-21T00:00:00.000000Z", '
+         '"dataset_lineage_id": "daily3-combined-L001", "predecessor_sha256": null, "notes": %s}'
+         % (vid, fn, sha, len(body), ep, ep, notes))
+    open(os.path.join(d, "daily3_current.json"), "w").write(m)
+    os.symlink(fn, os.path.join(d, "daily3.json"))
+    return d
+def run(v, d, quiet):
+    a = [sys.executable, v, "--manifest", os.path.join(d, "daily3_current.json"), "--alias", os.path.join(d, "daily3.json")]
+    p = subprocess.run(a + (["--quiet"] if quiet else []), capture_output=True, text=True, timeout=60)
+    failed = [l.split("]")[0].strip(" -[") for l in p.stdout.splitlines() if l.startswith("    - [")]
+    return p.returncode, ",".join(failed) or "-", "RecursionError" in p.stdout, len(p.stderr)
+for where in ("notes", "draw"):
+    for depth in (988, 989, 990, 991):
+        d = build(where, depth)
+        r = [run(v, d, q) for v in (BASEV, NEWV) for q in (False, True)]
+        print(where, depth, "BASE full/quiet", r[0], r[1], "NEW full/quiet", r[2], r[3], flush=True)

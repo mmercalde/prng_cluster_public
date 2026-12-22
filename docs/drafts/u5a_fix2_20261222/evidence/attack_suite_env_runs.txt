@@ -1,0 +1,12 @@
+repro_default: Ran 19 tests in 7.974s OK rc=0 
+repro_LC_ALL_C: FAIL: test_nit_non_utf8_cli_path_crashes_banner (__main__.TestFormatterStructure) AssertionError: 2 != 1 Ran 19 tests in 7.176s FAILED (failures=1) rc=1 
+repro_PYTHONIOENCODING_utf-8_surrogateescape: FAIL: test_nit_non_utf8_cli_path_crashes_banner (__main__.TestFormatterStructure) AssertionError: 2 != 1 Ran 19 tests in 7.778s FAILED (failures=1) rc=1 
+repro_PYTHONIOENCODING_utf-8_strict: Ran 19 tests in 7.981s OK rc=0 
+fix_NONE_1: Ran 21 tests in 8.407s OK rc=0 
+fix_PYTHONIOENCODING_utf-8_strict: Ran 21 tests in 8.166s OK rc=0 
+fix_PYTHONIOENCODING_utf-8_surrogateescape: Ran 21 tests in 8.085s OK rc=0 
+fix_LC_ALL_C: Ran 21 tests in 7.556s OK rc=0 
+fixed_NONE_1: Ran 13 tests in 5.519s OK 
+fixed_LC_ALL_C: Ran 13 tests in 5.404s OK 
+fixed_PYTHONIOENCODING_utf-8_strict: Ran 13 tests in 5.521s OK 
+fixed_PYTHONIOENCODING_utf-8_surrogateescape: Ran 13 tests in 5.482s OK 

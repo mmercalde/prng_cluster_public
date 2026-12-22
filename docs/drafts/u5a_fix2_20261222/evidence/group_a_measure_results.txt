@@ -1,0 +1,7 @@
+new_test_u5a_attack_s520a_py rc=0 secs=9 | 21 passed, 1324 subtests passed in 8.50s
+new_test_u5a_verifier_fixed_output_py rc=0 secs=6 | 13 passed, 483 subtests passed in 5.79s
+new_test_chapter1_p0_corrections_sc rc=0 secs=19 | SENTINEL : PASS
+base_test_chapter1_p0_corrections_sc rc=0 secs=19 | SENTINEL : PASS
+new_test_s172_phase4_coordinator_sc rc=1 secs=60 | 
+base_test_s172_phase4_coordinator_sc rc=0 secs=59 | All checks green — S172 Phase 4 coordinator (incl. the real serve_trial path) is contract-validated (pending Team Alph
+DONE

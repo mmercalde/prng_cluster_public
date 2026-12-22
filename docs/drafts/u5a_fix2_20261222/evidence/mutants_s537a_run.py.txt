@@ -1,0 +1,202 @@
+#!/usr/bin/env python3
+"""s537a COPY of mutants_s522a.py. Changes: (1) the before-demo is not run (Gemini's build is not
+in the s537a inputs); (2) the two suites run one after the other, not side by side (one test
+process at a time); (3) three mutants N1-N3 for the s537a tests are appended to MUTANTS.
+
+s522a mutant runner for the U5a fix round 1 (synthetic fixtures only).
+
+Usage:  mutants_s522a.py <mutation_clone> <gem_clone> <log_dir>
+
+<mutation_clone> is a git clone holding the s522a verifier and both test files.  Each
+mutant is one exact replacement (it must match once) in its
+scripts/verify_dataset_publication.py.  Both test files then run side by side, each in
+script form, and the failing test names are recorded.  The file is restored after each
+mutant and checked byte-identical; both suites are rerun green at the end.
+
+<gem_clone> holds Gemini's package; it is used once, read-only, to show the attack's S16
+printing manifest content before this round ("before" demo).  Nothing here opens a real
+dataset, pointer, manifest or alias.
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+
+MUT, GEM, LOGS = sys.argv[1:4]
+VER = os.path.join(MUT, "scripts", "verify_dataset_publication.py")
+SUITES = ("tests/test_u5a_verifier_fixed_output.py", "tests/test_u5a_attack_s520a.py")
+PY = sys.executable
+ENV = dict(os.environ, OMP_NUM_THREADS="2", MKL_NUM_THREADS="2", OPENBLAS_NUM_THREADS="2",
+           NUMEXPR_NUM_THREADS="2", CUDA_VISIBLE_DEVICES="", PYTHONDONTWRITEBYTECODE="1")
+ENV.setdefault("S520A_SCRATCH", os.path.expanduser("~/s522a_scratch/tmp"))
+
+NEW_MUTANTS = [
+    ("N1", "V5 accepts a boolean count (bool counted as int)",
+     "_is_int(declared_records) and len(records) == declared_records",
+     "isinstance(declared_records, int) and len(records) == declared_records"),
+    ("N2", "alias-folder rule drops the text match on the alias argument's own folder",
+     '    return tdir in ("", os.path.dirname(alias), os.path.dirname(os.path.abspath(alias)))',
+     '    return tdir in ("", os.path.dirname(os.path.abspath(alias)))'),
+    ("N3", "stdout encode errors replaced (strict full mode no longer raises)",
+     "    args = ap.parse_args(argv)\n",
+     "    args = ap.parse_args(argv)\n    getattr(sys.stdout, 'reconfigure', lambda **k: None)(errors='replace')\n"),
+]
+
+MUTANTS = [
+    # Gemini g908a's three, re-expressed on the s522a code
+    ("M89", "session grammar replaced by a length limit",
+     "return isinstance(val, str) and val in _SESSIONS",
+     "return isinstance(val, str) and len(val) <= 10"),
+    ("M90", "PASS rows print the token contents unfiltered",
+     "        if not self.quiet:\n            print(line, flush=True)",
+     "        if not self.quiet:\n            print(line if not ok else line + ' ' + repr([getattr(p, 'value', getattr(p, 'name', p)) for p in diag_parts]), flush=True)"),
+    ("M19", "JSON exception message let through (as a type name built from the message)",
+     "    except Exception as exc:  # noqa: BLE001 - any parse failure is a verifier FAIL\n        raise _BoundaryError(type(exc)) from None",
+     "    except Exception as exc:  # noqa: BLE001 - any parse failure is a verifier FAIL\n        raise _BoundaryError(type(type(exc).__name__ + ': ' + str(exc), (Exception,), {})) from None"),
+    # attack s520a's S1-S16, re-expressed
+    ("S1", "sha256 regex allows A-F", 'r"[0-9a-f]{64}"', 'r"[0-9a-fA-F]{64}"'),
+    ("S2", "sha256 prefix match", "bool(_SHA256_RE.fullmatch(val))", "bool(_SHA256_RE.match(val))"),
+    ("S3", "no real-date check", 'datetime.strptime(val, "%Y-%m-%d")', "pass"),
+    ("S4", "session compared case-folded", "return isinstance(val, str) and val in _SESSIONS",
+     "return isinstance(val, str) and val.lower() in _SESSIONS"),
+    ("S5", "practice lineage .{1,64}", 'r"practice-[a-z0-9][a-z0-9_-]{0,63}-L[0-9]{3}"',
+     'r"practice-.{1,64}-L[0-9]{3}"'),
+    ("S6", "real lineage L[0-9]+", 'r"daily3-combined-L[0-9]{3}"', 'r"daily3-combined-L[0-9]+"'),
+    ("S7", "EXTRA_FIELD names the key", '            text += " EXTRA_FIELD"',
+     '            text += " EXTRA_FIELD " + ",".join(str(k) for k in obj if k not in allowed_keys)'),
+    ("S8", "non-dict endpoint printed with %r",
+     '        if not isinstance(obj, dict):\n            return "MALFORMED:%s" % field_name',
+     '        if not isinstance(obj, dict):\n            return "%r" % (obj,)'),
+    ("S9", "alias target folder unchecked",
+     '    return tdir in ("", os.path.dirname(alias), os.path.dirname(os.path.abspath(alias)))',
+     "    return True"),
+    ("S10", "size/record MALFORMED prints the declared value",
+     'return ", MALFORMED:%s" % field_name if suffix is None else suffix',
+     'return ", MALFORMED:%r" % (declared,) if suffix is None else suffix'),
+    ("S11", "schema DECLARED_DIFFERS prints the declared value",
+     '    if _is_int(val):\n        return ", DECLARED_DIFFERS"',
+     '    if _is_int(val):\n        return ", DECLARED_DIFFERS %d" % val'),
+    ("S12", "version_id prefix match", "bool(_VERSION_ID_RE.fullmatch(val))",
+     "bool(_VERSION_ID_RE.match(val))"),
+    ("S13", "filename grammar search in place of fullmatch",
+     "return bool(_VERSION_FILENAME_RE.fullmatch(val))",
+     "return bool(_VERSION_FILENAME_RE.search(val))"),
+    ("S14", "size/record DECLARED_DIFFERS prints the declared value",
+     '    if _is_int(declared) and declared >= 0:\n        return ", DECLARED_DIFFERS"',
+     '    if _is_int(declared) and declared >= 0:\n        return ", DECLARED_DIFFERS %d" % declared'),
+    ("S15", "sha256 field printed without its grammar check (V2/A1 declared digest)",
+     "            ok = bool(grammar(part.value))",
+     "            ok = True if field == _FIELD_SHA256 else bool(grammar(part.value))"),
+    ("S16", "M2 hands the manifest's top-level value to the formatter",
+     "_Code(type(manifest).__name__)", "repr(manifest)[:40]"),
+    ("S16c", "M2 hands the manifest's top-level value, wrapped as a code",
+     "_Code(type(manifest).__name__)", "_Code(repr(manifest)[:40])"),
+    # item 1 (owner fix round): the wall itself
+    ("W1", "formatter accepts free text again (any non-token part printed)",
+     "        return _format_diagnostic(part.kind, *part.parts)\n    _refuse()\n",
+     '        return _format_diagnostic(part.kind, *part.parts)\n    return "%s" % (part,)\n'),
+    ("W1b", "formatter accepts any string as a code (closed list unchecked)",
+     "if type(name) is not str or name not in _CODES:", "if type(name) is not str:"),
+    ("W2", "formatter skips the grammar check for one field (dataset_lineage_id)",
+     "_FIELD_LINEAGE_ID: (_is_valid_lineage_id, _render_value, _FIELD_LINEAGE_ID)",
+     "_FIELD_LINEAGE_ID: (_always, _render_value, _FIELD_LINEAGE_ID)"),
+    ("W3", "the programming error's message includes the refused text",
+     "        return _format_diagnostic(part.kind, *part.parts)\n    _refuse()\n",
+     "        return _format_diagnostic(part.kind, *part.parts)\n"
+     "    err = _FormatterMisuse()\n"
+     "    err.args = ('%s %r' % (_FormatterMisuse.MESSAGE, part),)\n"
+     "    raise err from None\n"),
+]
+
+
+def run_suites(tag):
+    return run_suites_seq(tag)
+
+
+def run_suites_par(tag):
+    procs = []
+    for suite in SUITES:
+        log = os.path.join(LOGS, "mut_%s_%s.log" % (tag, os.path.basename(suite)[:-3]))
+        fh = open(log, "w")
+        procs.append((suite, log, fh, subprocess.Popen(
+            [PY, suite], cwd=MUT, stdout=fh, stderr=subprocess.STDOUT, env=ENV)))
+    res = {}
+    for suite, log, fh, p in procs:
+        rc = p.wait(timeout=900)
+        fh.close()
+        with open(log, encoding="utf-8", errors="replace") as f:
+            text = f.read()
+        names = sorted(set(re.findall(r"^(?:FAIL|ERROR): (\w+)", text, re.M)))
+        ran = re.findall(r"^Ran (\d+) test", text, re.M)
+        res[os.path.basename(suite)] = (rc, names, ran[-1] if ran else "?")
+    return res
+
+
+def run_suites_seq(tag):
+    res = {}
+    for suite in SUITES:
+        log = os.path.join(LOGS, "mut_%s_%s.log" % (tag, os.path.basename(suite)[:-3]))
+        with open(log, "w") as fh:
+            rc = subprocess.run([PY, suite], cwd=MUT, stdout=fh, stderr=subprocess.STDOUT,
+                                env=ENV, timeout=900).returncode
+        with open(log, encoding="utf-8", errors="replace") as f:
+            text = f.read()
+        names = sorted(set(re.findall(r"^(?:FAIL|ERROR): (\w+)", text, re.M)))
+        ran = re.findall(r"^Ran (\d+) test", text, re.M)
+        res[os.path.basename(suite)] = (rc, names, ran[-1] if ran else "?")
+    return res
+
+
+def before_demo():
+    """The attack's original S16 on Gemini's build prints manifest content on M2."""
+    src = open(os.path.join(GEM, "scripts", "verify_dataset_publication.py")).read()
+    old = "reason=type(manifest).__name__"
+    assert src.count(old) == 1
+    d = tempfile.mkdtemp(prefix="s16demo_", dir=ENV["S520A_SCRATCH"])
+    vp = os.path.join(d, "gem_s16.py")
+    with open(vp, "w") as f:
+        f.write(src.replace(old, "reason=repr(manifest)[:40]"))
+    mp = os.path.join(d, "daily3_current.json")
+    with open(mp, "w") as f:
+        json.dump(["ZZMARKZZ"], f)
+    p = subprocess.run([PY, vp, "--manifest", mp, "--alias", os.path.join(d, "a.json")],
+                       capture_output=True, text=True, env=ENV, timeout=60)
+    os.remove(vp)
+    os.remove(mp)
+    os.rmdir(d)
+    return p.returncode, "ZZMARKZZ" in p.stdout
+
+
+def main():
+    os.makedirs(LOGS, exist_ok=True)
+    original = open(VER, "rb").read()
+    print("BEFORE demo: not run (Gemini build not in the s537a inputs)")
+    base = run_suites("pre")
+    print("PRE  %s" % base)
+    assert all(v[0] == 0 for v in base.values()), "suites must be green before mutating"
+    for name, what, old, new in MUTANTS + NEW_MUTANTS:
+        src = original.decode("utf-8")
+        n = src.count(old)
+        if n != 1:
+            print("%-5s ANCHOR COUNT %d (not run): %s" % (name, n, what))
+            continue
+        with open(VER, "w", encoding="utf-8") as f:
+            f.write(src.replace(old, new))
+        try:
+            res = run_suites(name)
+        finally:
+            with open(VER, "wb") as f:
+                f.write(original)
+        assert open(VER, "rb").read() == original
+        killed = any(v[0] != 0 for v in res.values())
+        print("%-5s %-8s %s" % (name, "KILLED" if killed else "SURVIVED", what))
+        for suite, (rc, names, ran) in res.items():
+            print("        %s rc=%d ran=%s red=%s" % (suite, rc, ran, ", ".join(names) or "-"))
+    post = run_suites("post")
+    print("POST %s" % post)
+    print("restored byte-identical: %s" % (open(VER, "rb").read() == original))
+
+
+main()
