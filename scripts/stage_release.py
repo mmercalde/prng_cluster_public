@@ -47,6 +47,11 @@ Modes (one at a time; --dry-run is the default):
                 state in the release lines' not_counted field (the grader holds it for good); and
                 the grade file's lock is held from the grade read through the 'releasing' line, so
                 a grade run is either seen by this release or sees its hold.
+                Row B193 (Beta X-B133-SEAL-DAMAGE R3 Q2.1; owner 2026-12-21 3:57 PM, "no wait"): a
+                governing ERROR_MISSING that a checked final grade of another version disproves
+                (PC.missing_disproved) is released on this call as seal damaged, not counted: the
+                owner notice is written first, and the release lines name it and the checked grade.
+                No grade call is needed before it; the grader writes the matching grade later.
 
 v1 is for practice streams only: --source vault:<path> (the vault outside the root), a stream
 lineage 'practice-<stream_id>-L<nnn>', and a root that holds no legacy alias daily3.json and is
@@ -423,6 +428,8 @@ def _release_checks(a, p, cur, cand):
         raise Refused(f"no outcome-known line for {', '.join(_key_txt(k) for k in nk)} "
                       "(the intake order cannot be shown)")
     grades, _torn = PC._read_grades_ex(p["grades"], warn=False)
+    # row B193 fix round 1 (item 2): the grader's loss-seen evidence lines are not grades
+    grades = [x for x in grades if not PC.is_loss_seen_line(x)]
     refs, missing = [], []
     for k in new:
         g = [x for x in grades
@@ -440,7 +447,7 @@ def _release_checks(a, p, cur, cand):
                        f"{', '.join(_key_txt(k) for k in missing)}"
                        f"{' (arm ' + a.primary_arm + ')' if a.primary_arm else ''}; grade before release")
     # row B133: the governing grade per new key and arm decides (RELEASE_STATES)
-    damaged, unsettled, not_counted = [], [], []
+    damaged, unsettled, not_counted, disproved = [], [], [], []
     for k in new:
         # fix round 2 (owner 2026-12-19 10:41 PM item 8): the same list Chapter 13 hands
         # governing_grade (every grade line, file order, for the key and the primary arm on the
@@ -448,6 +455,22 @@ def _release_checks(a, p, cur, cand):
         g = PC.governing_grade(PC.key_grade_lines(grades, k[0], k[1], a.primary_arm,
                                                   cand.version_id, cand.sha256))
         st = g.get("state") if g else None
+        if st == PC.ERROR_MISSING:
+            # row B193: 'missing' is disproved once a checked grade of another version shows the
+            # key had a sealed record; it is never released as not sealed (the same
+            # PC.missing_disproved the grader reads).
+            # fix round 1 (owner 2026-12-21 3:57 PM block item 1, attack s514a G1; owner 2026-12-10
+            # 19:33 "The release does not wait"): K3 does not wait for a grade call. It releases the
+            # key as seal damaged, not counted, with the SEAL_DAMAGED notice it writes itself (the
+            # RELEASE_WITH_NOTICE path below), naming the checked grade. The skip of a key the release
+            # record already holds is gone with the wait: it only kept K3 from waiting on a grade the
+            # grader's held view would never write, and K3's decision is now the same on a retry
+            md = PC.missing_disproved(grades, k[0], k[1], a.primary_arm, cand.version_id, cand.sha256)
+            if md is not None:
+                g = PC.missing_disproved_release_grade(md, k[0], k[1], a.primary_arm,
+                                                       cand.version_id, cand.sha256)
+                st = g["state"]
+                disproved.append(k)
         if st in RELEASE_WITH_NOTICE:
             damaged.append(g)
         elif st not in RELEASE_STATES:
@@ -460,6 +483,27 @@ def _release_checks(a, p, cur, cand):
     if unsettled:
         raise NotReady(f"grade state not settled against candidate {cand.version_id} "
                        f"({'; '.join(unsettled)}); grade the same candidate again once it is final")
+    rr_err = None
+    if disproved:
+        # row B193 fix round 1 (owner 2026-12-21 3:57 PM block, N2): a release record that cannot be
+        # read is named by its error type (never its content); one bad line does not stop this
+        # release (K3's decision does not read the record) and is named.
+        # row B193 fix round 3 (Beta R1 Q8): "nothing was written" holds only when this opening
+        # one-byte probe fails. A record that passes it can still fail later: a full read that fails
+        # gives exit 0 with the error type noted (when appending still works); a record that cannot
+        # be appended to (mode 0444) is refused at the append, after the notice is written (notice
+        # before record append), with the pointer not moved. The read error is named only on a
+        # call that releases; a delayed call (exit 3) names only the delay (stated limit)
+        try:
+            if p["release"].exists():
+                with open(p["release"], "rb") as f:
+                    f.read(1)
+        except OSError as e:
+            raise Refused(f"the release record cannot be read ({type(e).__name__}); "
+                          f"{', '.join(_key_txt(k) for k in disproved)} would be released as seal "
+                          "damaged, not counted (row B193); nothing was written")
+        _held, rr_err = PC.released_not_counted(p["release"])
+        rr_err = rr_err.split(":")[0] if rr_err else None
     delay, delay_sha = _load_delay(a.delay_config)
     pub = PC.parse_utc(cand.published_utc)
     now = PC.parse_utc(PC.utc_now_z())
@@ -469,7 +513,7 @@ def _release_checks(a, p, cur, cand):
     if wait > 0:
         raise NotReady(f"release delay {delay} s not passed ({wait:.0f} s left)")
     return {"keys": new, "grade_refs": refs, "delay": delay, "delay_sha": delay_sha, "now": now,
-            "seal_damaged": damaged, "not_counted": not_counted}
+            "seal_damaged": damaged, "not_counted": not_counted, "release_record_error": rr_err}
 
 
 def _reconcile_release_record(p, cur):
@@ -520,6 +564,10 @@ def do_release(a):
                                 "session": t.get("session"), "state": g.get("state"),
                                 "outcome": g.get("state"),        # fix round 1 (F10): the governing state
                                 "notice_key": n["notice_key"]})
+            if g.get("missing_disproved"):
+                # row B193 fix round 1 (item 1): the checked grade that disproved 'missing' (no draw
+                # value); the grader's next call on this version reads it and writes the matching grade
+                not_counted[-1]["missing_disproved"] = g["missing_disproved"]
         cand_bytes = p["candidate"].read_bytes()
         base = {"schema": SCHEMA_RELEASE, "stream_id": a.stream_id, "version_id": cand.version_id,
                 "sha256": cand.sha256, "predecessor_sha256": cand.predecessor_sha256,
@@ -544,7 +592,13 @@ def do_release(a):
         f"({len(info['grade_refs'])} grade line(s) against it)")
     for x in not_counted:
         say(f"[release] SEAL DAMAGED: {x['date']} {x['session']} arm {x['arm_id']} released as not "
-            f"counted; owner notice {x['notice_key'][:12]} in {OWNER_NOTICES_REL}")
+            f"counted; owner notice {x['notice_key'][:12]} in {OWNER_NOTICES_REL}"
+            + (f" ('missing' disproved by a checked {x['missing_disproved'].get('state')} on grading "
+               f"version {x['missing_disproved'].get('grading_version_id')}, row B193)"
+               if x.get("missing_disproved") else ""))
+    if info.get("release_record_error"):
+        say(f"[release] note: the release record has a line that cannot be read "
+            f"({info['release_record_error']}); it does not change this release (row B193)")
     return EXIT_OK
 
 

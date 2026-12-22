@@ -21,6 +21,9 @@ the standing grade, never with another version's, and never twice for one key.
   Y06 Y05's shape: Chapter 13's block for V2's run names the damage (seal_damaged_after_final or a damage
       grade). RED on round 5 and on round 5b (ATTACK_s495a F1)
 
+Row B193 (s511a; Beta R3 Q7) tightened: Y02 checks Chapter 13's returned entry against the notice; Y05 wants
+exactly one new notice (after-final, GRADED_HIT, V3) and K3's exit 3; Y06 wants exactly one entry, V3.
+
 Run:  python3 -u tests/test_attack_s495a.py          (script form: one line per test)
       pytest tests/test_attack_s495a.py
 """
@@ -129,6 +132,12 @@ def test_Y02_v3_miss_stands_notice_signed_v3():
           "Y02", f"no after-final notice GRADED_MISS signed with V3: {got}")
     check(not [n for n in _key_notices(root) if n.get("grading_version_id") == names["V2"]], "Y02",
           f"a notice with V2's identity: {got}")
+    # row B193 (Beta R3 Q7): Chapter 13's returned entry says what the notice on disk says (state and V3's
+    # identity); kills the forced-hit mutation of the entry's state
+    sad = blk.get("seal_damaged_after_final") or []
+    check(len(sad) == 1 and sad[0].get("state") == "GRADED_MISS"
+          and (sad[0].get("grading_version_id"), sad[0].get("grading_dataset_sha256")) == _ident_of(root, v3),
+          "Y02", f"Chapter 13 seal_damaged_after_final does not match the notice: {got}")
     return got
 
 
@@ -199,18 +208,28 @@ def test_Y05_candidate_had_a_retryable_line_damage_told():
     check(len(new) >= 1, "Y05", f"the receipt loss is told nowhere: {got}")
     check(not [n for n in new if n.get("code") == AF and n.get("grading_version_id") == names["V2"]], "Y05",
           f"an after-final notice with V2's identity (Q6): {got}")
+    # row B193 (Beta R3 Q7): exactly one new notice, the after-final one signed with V3 (id and sha256), state
+    # GRADED_HIT; and K3's exit asserted: it waits (exit 3) on V2's retryable line (row B179's wait)
+    check(len(new) == 1 and new[0].get("code") == AF and new[0].get("state") == "GRADED_HIT"
+          and (new[0].get("grading_version_id"), new[0].get("grading_dataset_sha256")) == _ident_of(root, v3),
+          "Y05", f"want one after-final notice, GRADED_HIT, signed with V3: {got}")
+    check(rc == 3 and "ERROR_SEAL_UNPROVEN" in (o + e), "Y05", f"K3 did not wait on the retryable line: {got}")
     return got
 
 
 def test_Y06_candidate_had_a_retryable_line_c13_shows_damage():
     root, dc, v3, names, first, n0 = _retryable_first("y06")
     blk = B.grade(root)
-    shown = (blk.get("seal_damaged_after_final") or []) + [g for g in (blk.get("new") or [])
-                                                           if g.get("state") == B.DMG]
+    # row B193 (Beta R3 Q7): the block has no "new" list (the earlier form read one); exactly one
+    # seal_damaged_after_final entry, GRADED_HIT, signed with V3 (id and sha256), with the damage evidence
+    shown = blk.get("seal_damaged_after_final") or []
     got = {"v2_due": B._due(blk), "shown": [(x.get("state"), _label(root, x.get("grading_version_id"), names))
                                             for x in shown],
            "due_unsettled": blk.get("due_unsettled")}
     check(shown, "Y06", f"Chapter 13's block for V2 names no damage: {got}")
+    check(len(shown) == 1 and shown[0].get("state") == "GRADED_HIT"
+          and (shown[0].get("grading_version_id"), shown[0].get("grading_dataset_sha256")) == _ident_of(root, v3)
+          and (shown[0].get("damage") or {}).get("evidence"), "Y06", f"want one entry, GRADED_HIT, V3: {got}")
     return got
 
 

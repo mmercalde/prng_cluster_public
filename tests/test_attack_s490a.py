@@ -24,6 +24,16 @@ failure). X06 is plain: red on round 5, green after the F2 fix. Its assertion fo
 notice with V3": the notice must carry the identity of the version that holds the standing hit, not the
 candidate's (s490a's draft asked for the candidate's identity, which is the identity Q6 forbids).
 
+Row B193 (s511a; Beta X-B133-SEAL-DAMAGE R3 Q7) tightened: X01 and X02 assert their post-release counts (V3
+re-read, released pointer, next draw) apart from the F1 xfail (CountFail) and rerun the disagreement check after
+V3's re-read; X04 requires the retryable line, the error and the unsettled key; X05 checks the exact state and
+the unsettled reason of each phase.
+
+Row B193 fix round 1 (s516a; attack s514a N4): the strict xfail of X01 and X02 had two causes in one check. It
+is split: X01 and X02 check the F1 cause (an after-final notice on a key the release record holds), X01C and
+X02C check the checker cause (SD48's disagreement check after V3's re-read); each is strict on its own. The
+post-release counts stay asserted in each (CountFail).
+
 Run:  python3 -u tests/test_attack_s490a.py         (script form: one line per test)
       pytest tests/test_attack_s490a.py
 """
@@ -51,11 +61,35 @@ LIMIT_F1 = ("limit F1, owner 2026-12-20 4:55 PM block item 2: an after-final not
 XFAIL = {}                                   # test id -> reason (strict: a pass is a failure)
 
 
+class CountFail(Exception):
+    """Row B193 (Beta R3 Q7): a count check inside a strict-xfail test. Not an AssertionError, so neither
+    form takes it as the expected F1 failure: pytest's xfail is limited to AssertionError, and the
+    script form reports it as a CRASH."""
+
+
 def _xfail(reason):
     def deco(fn):
         XFAIL[fn.__name__.split("_")[1]] = reason
-        return pytest.mark.xfail(strict=True, reason=reason)(fn) if pytest else fn
+        return pytest.mark.xfail(strict=True, reason=reason, raises=AssertionError)(fn) if pytest else fn
     return deco
+
+
+def _counts_zero(root, v3, vault, tag):
+    """Row B193 (Beta R3 Q7): after the release, nothing is counted on V3's re-read, on the released
+    pointer, or on the next draw (both due flags false, three summaries and the streak zero, read
+    strictly). Raises CountFail, apart from the expected F1 failure. Returns V3's re-read block."""
+    out = {}
+    b3 = B.grade(root, pointer=v3)
+    for name, b in (("V3 re-read", b3), ("released pointer", B.grade(root, pointer="daily3_current.json"))):
+        ok, got = B._no_count(b)
+        out[name] = got
+        if not ok:
+            raise CountFail(f"[{tag}-counts] {name}: {got}")
+    B.stage(root, vault)
+    ok, got = B._no_count(B.grade(root))
+    if not ok:
+        raise CountFail(f"[{tag}-counts] next draw: {got}")
+    return b3, out
 
 
 K = B.K
@@ -101,32 +135,66 @@ def _second_loss_setup(name):
     return root, vault, dc, v3
 
 
-@_xfail(LIMIT_F1)
-def test_X01_second_loss_v2_then_v3_then_release():
-    root, vault, dc, v3 = _second_loss_setup("x01")
+def _x01(name):
+    root, vault, dc, v3 = _second_loss_setup(name)
     b2 = B.grade(root)
     b3 = B.grade(root, pointer=v3)
     rc, o, e = B.release(root, dc)
     check(rc == 0 and B._released_nc(root), "SETUP", f"K3 rc {rc} {(o + e)[-200:]}")
     bad = _af_on_held(root)
+    checker_at_release = B._after_final_disagrees(root)
+    _b3r, counts = _counts_zero(root, v3, vault, "X01")       # row B193: asserted, apart from F1
     got = {"v2_due": B._due(b2), "v3_due": B._due(b3), "v3_sad": [x.get("state") for x in
                                                                    b3.get("seal_damaged_after_final") or []],
-           "codes": [n.get("code") for n in B.notices(root)], "sd48_checker": B._after_final_disagrees(root),
-           "v3_after_release": B._no_count(B.grade(root, pointer=v3))[1]}
+           "codes": [n.get("code") for n in B.notices(root)], "sd48_checker_at_release": checker_at_release,
+           "sd48_checker_after_v3_read": B._after_final_disagrees(root), "after_release": counts}
+    return bad, got
+
+
+# B193 fix round 1 (s516a; attack s514a N4): the strict xfail is split. X01 and X02 hold the F1 cause only (an
+# after-final notice on a key the release record holds); X01C and X02C hold the checker cause only (SD48's
+# disagreement check after V3's re-read). Each is strict on its own, so a fix of one cause alone turns its own
+# test into an XPASS (a failure) and is seen.
+@_xfail(LIMIT_F1)
+def test_X01_second_loss_v2_then_v3_then_release():
+    bad, got = _x01("x01")
     check(not bad, "X01", f"after-final notice(s) for a key released as not counted: {bad}; {got}")
     return got
 
 
 @_xfail(LIMIT_F1)
-def test_X02_second_loss_v3_only_then_release():
-    root, vault, dc, v3 = _second_loss_setup("x02")
+def test_X01C_second_loss_v2_then_v3_then_release_checker():
+    bad, got = _x01("x01c")
+    check(not got["sd48_checker_after_v3_read"], "X01C",
+          f"SD48's checker finds a disagreeing after-final notice after V3's re-read: {got}")
+    return got
+
+
+def _x02(name):
+    root, vault, dc, v3 = _second_loss_setup(name)
     b3 = B.grade(root, pointer=v3)
     rc, o, e = B.release(root, dc)
     got = {"v3_due": B._due(b3), "k3": rc, "nc": B._released_nc(root),
            "codes": [n.get("code") for n in B.notices(root)], "sd48_checker": B._after_final_disagrees(root)}
     check(rc == 0 and B._released_nc(root), "SETUP", f"{got} {(o + e)[-200:]}")
     bad = _af_on_held(root)
+    _b3r, got["after_release"] = _counts_zero(root, v3, vault, "X02")   # row B193: a post-release grade
+    got["sd48_checker_after_v3_read"] = B._after_final_disagrees(root)
+    return bad, got
+
+
+@_xfail(LIMIT_F1)
+def test_X02_second_loss_v3_only_then_release():
+    bad, got = _x02("x02")
     check(not bad, "X02", f"after-final notice(s) for a key released as not counted: {bad}; {got}")
+    return got
+
+
+@_xfail(LIMIT_F1)
+def test_X02C_second_loss_v3_only_then_release_checker():
+    bad, got = _x02("x02c")
+    check(not got["sd48_checker_after_v3_read"], "X02C",
+          f"SD48's checker finds a disagreeing after-final notice after V3's re-read: {got}")
     return got
 
 
@@ -193,8 +261,11 @@ def test_X04_unreadable_record_then_retryable_due_key():
     got = {"first": first, "unreadable": got1, "unsettled": b1.get("release_record_unsettled"),
            "readable": (B._due(b2), b2.get("counted_due"), b2.get("counted_due_new")),
            "rerun": (b3.get("counted_due"), b3.get("counted_due_new"))}
-    if first == "GRADED_HIT":
-        return dict(got, note="fixture gave a final hit first; X04 says nothing (no retryable line)")
+    # row B193 (Beta R3 Q7): the fixture must give the retryable line, and the unreadable run must report
+    # the error and the due key as unsettled (no silent pass when setup gives a hit)
+    check(first == "ERROR_SEAL_UNPROVEN", "SETUP", f"first grade {first}, not the retryable line: {got}")
+    check(b1.get("release_record_error") and [B.ARM, *K.TARGET] in (b1.get("release_record_unsettled") or []),
+          "X04", f"no record error or the due key not unsettled: {got} err {b1.get('release_record_error')}")
     check(ok1, "X04", f"record unreadable, retryable due key: {got}")
     check(b2.get("counted_due_new") and not b3.get("counted_due_new"), "X04", f"counted once: {got}")
     return got
@@ -225,11 +296,17 @@ def test_X05_unreadable_record_legacy_block_shows_no_hit():
                 pv = B._c13_diagnostics(root, v3)["prediction_validation"]
         else:
             pv = B._c13_diagnostics(root, v3)["prediction_validation"]
-        got = {k: pv.get(k) for k in ("exact_hits", "pool_size", "grade_state", "membership_hit")}
+        got = {k: pv.get(k) for k in ("exact_hits", "pool_size", "grade_state", "membership_hit", "due_unsettled")}
         res[phase] = got
+        # row B193 (Beta R3 Q7): the exact state (V3's history keeps its ERROR_SEAL_DAMAGED, measured in both
+        # phases), and the unsettled reason checked apart: the record error while unreadable, no governing
+        # grade on V3 once readable (its hit is held by the release record)
         check(pv.get("exact_hits") == 0 and not pv.get("hit_values") and pv.get("pool_size") == 0
-              and pv.get("membership_hit") is None and pv.get("grade_state") != "GRADED_HIT", "X05",
+              and pv.get("membership_hit") is None and pv.get("grade_state") == B.DMG, "X05",
               f"{phase}: legacy block {got}")
+        why = str(pv.get("due_unsettled") or "")
+        want = "the release record cannot be read" if phase == "mode000" else "no governing grade for the due key"
+        check(why.startswith(want), "X05", f"{phase}: unsettled reason {why[:160]!r} (want {want!r})")
     return res
 
 
@@ -284,7 +361,8 @@ def test_X06_a07_damage_is_told_to_the_owner():
     return got
 
 
-TESTS = [test_X01_second_loss_v2_then_v3_then_release, test_X02_second_loss_v3_only_then_release,
+TESTS = [test_X01_second_loss_v2_then_v3_then_release, test_X01C_second_loss_v2_then_v3_then_release_checker,
+         test_X02_second_loss_v3_only_then_release, test_X02C_second_loss_v3_only_then_release_checker,
          test_X03_record_path_is_a_directory, test_X04_unreadable_record_then_retryable_due_key,
          test_X05_unreadable_record_legacy_block_shows_no_hit, test_X06_a07_damage_is_told_to_the_owner]
 

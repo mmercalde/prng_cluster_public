@@ -637,7 +637,8 @@ def main():
         ("U4", u4_ledger, [("latest graded", "                    first_line.setdefault(key, lineno)",
                             "                    first_line[key] = lineno"),
                            ("no missing check",          # s423a (B133): the line now also names damaged pins
-                            "            if (aid, d, s) not in first_line or (aid, d, s) in damaged_pins:",
+                            # s511a (B193): and a missing decision a checked grade disproves (md)
+                            "            if (aid, d, s) not in first_line or (aid, d, s) in damaged_pins or md is not None:",
                             "            if False:")]),
         ("U5", u5_idempotent, [("no idempotence",           # s423a (s218a item 12): regrade check
                                 "            prev = done_keys.get(k)\n            if prev is not None:\n",

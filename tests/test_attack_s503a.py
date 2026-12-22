@@ -29,6 +29,8 @@ here measures hit rate. Each test is a fact about notices and grades on syntheti
       stands. The key is not due for the current version, so its run after the loss names nothing; the
       candidate's run tells it once. PENDING never reaches _after_final_told as 'own' (Z01 covers it directly)
 
+Row B193 (s511a; Beta R3 Q7) tightened: Z02 asserts its preconditions (V3 still stands; V2 has a decision).
+
 Run:  python3 -u tests/test_attack_s503a.py          (script form: one line per test)
       pytest tests/test_attack_s503a.py
 """
@@ -136,7 +138,7 @@ def test_Z02_final_own_line_beside_standing_unreachable():
     root, dc, v3, names, first, n0 = Y._retryable_first("z02a")
     for ptr in (cand, v3, cand):
         B.grade(root, pointer=ptr)
-    out["a"] = {"own_v2": _own(root, cand), "dup_final": _final_per_line(root)}
+    out["a"] = {"own_v2": _own(root, cand), "own_v3": _own(root, v3), "dup_final": _final_per_line(root)}
     # (b) Y05 shape, then the pinned line replaced (same key, other bytes, re-made receipt), V2 graded
     w, root, vault, dc, v3 = Y._a07("z02b")
     empty = root / "known_empty.jsonl"
@@ -146,14 +148,21 @@ def test_Z02_final_own_line_beside_standing_unreachable():
     B._replace_line_same_key(root, B._pool_miss())
     B.grade(root)
     B.grade(root)
-    out["b"] = {"own_v2": _own(root, cand), "dup_final": _final_per_line(root)}
+    out["b"] = {"own_v2": _own(root, cand), "own_v3": _own(root, v3), "dup_final": _final_per_line(root)}
     # (c) Y05 shape, then a second ledger line for the same key (a later record), V2 graded twice
     root, dc, v3, names, first, n0 = Y._retryable_first("z02c")
     P(root)["rec"].unlink(missing_ok=True)
     pc.append_sealed(P(root)["led"], [K.make_record(B._pool_miss(), pc.utc_now_z(), arm=B.ARM)])
     B.grade(root)
     B.grade(root)
-    out["c"] = {"own_v2": _own(root, cand), "dup_final": _final_per_line(root)}
+    out["c"] = {"own_v2": _own(root, cand), "own_v3": _own(root, v3), "dup_final": _final_per_line(root)}
+    # row B193 (Beta R3 Q7): the preconditions are asserted, not assumed: in each case V3's GRADED_HIT still
+    # governs V3, and V2 has a decision of its own (else "never a final line-level grade" is empty)
+    for k, ptr_root in (("a", out["a"]), ("b", out["b"]), ("c", out["c"])):
+        if ptr_root["own_v2"] is None:
+            bad.append(f"{k}: V2 has no governing grade (the case tests nothing)")
+        if ptr_root.get("own_v3") != ("GRADED_HIT", 1):
+            bad.append(f"{k}: V3 does not still stand: {ptr_root.get('own_v3')}")
     for k, v in out.items():
         if v["dup_final"]:
             bad.append(f"{k}: two final grades on one (line, sha): {v['dup_final']}")

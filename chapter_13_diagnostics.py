@@ -400,6 +400,12 @@ def load_sealed_grading(
     # after it (one notice each); absent when there is none
     if out.get("seal_damaged_after_final"):
         sealed_block["seal_damaged_after_final"] = out["seal_damaged_after_final"]
+    # row B193 (Beta X-B133-SEAL-DAMAGE R3 Q2.2): a seal loss under a checked grade seen while the
+    # release record cannot be read; told (owner notice) with no claim about counting; absent when none
+    if out.get("seal_loss_seen"):
+        sealed_block["seal_loss_seen"] = out["seal_loss_seen"]
+        print(f"   ⚠️  SEAL LOSS SEEN, COUNT UNSETTLED: {len(out['seal_loss_seen'])} key(s); owner notice "
+              "written (the release record cannot be read, so no count is claimed)", flush=True)
     # owner 2026-12-19 answer 3: the release record (beside the grade file) could not be read;
     # absent when it was read
     if out.get("release_record_error"):

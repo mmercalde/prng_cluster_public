@@ -134,6 +134,20 @@ NOTICE_SEAL_DAMAGED = "SEAL_DAMAGED"
 # B133 fix round 1 (owner 2026-12-19 answer 2): a final counted grade made while the seal still
 # checked out stands and is counted; the damage found after it gets this notice, once
 NOTICE_SEAL_DAMAGED_AFTER_GRADE = "SEAL_DAMAGED_AFTER_FINAL_GRADE"
+# row B193 (Beta X-B133-SEAL-DAMAGE R3 Q2; owner 2026-12-21 1:12 PM block item 5): a loss of the seal
+# under a checked final grade, seen while the release record cannot be read, so whether the draw
+# counts is unsettled. The notice tells the loss and its evidence and makes no claim about counting
+NOTICE_SEAL_LOSS_SEEN = "SEAL_LOSS_SEEN_COUNT_UNSETTLED"
+# row B193 fix round 1 (owner 2026-12-21 3:57 PM block item 2, attack s514a G2): the durable record of
+# a loss seen while the count is unsettled. One recorded-only line in the grade file (the form the
+# grade file uses for recorded-only lines: recorded_only true, in_hit_rate false, recorded_only_why),
+# marked record=LOSS_SEEN_RECORD, state null, no ledger line, no first slot, no draw value. It decides
+# nothing and counts nothing (governing_grade and counted_view drop recorded_only lines, and the
+# grader keeps it out of 'current' and 'all'); the SEAL_LOSS_SEEN notice is retried from it on every
+# later run until it is on disk once
+LOSS_SEEN_RECORD = "seal_loss_seen"
+LOSS_SEEN_WHY = ("a seal loss seen while the release record could not be read; evidence for the owner "
+                 "notice only, never a grade, never counted (row B193)")
 # owner 2026-12-19 answer 3: K3's release record (scripts/stage_release.py SCHEMA_RELEASE,
 # RELEASE_RECORD_REL), beside the grade file, names the keys released as seal damaged, not counted
 SCHEMA_RELEASE_RECORD = "tfm.e2e.release_record.v1"
@@ -158,6 +172,10 @@ DMG_GRADED_LINE_CHANGED = "GRADED_LINE_CHANGED"      # the grade file names line
 DMG_RECORD_MALFORMED = "RECEIPTED_RECORD_MALFORMED"  # a receipted record that fails its own check
 DMG_PINNED_LINE_LOST = "PINNED_LINE_LOST"            # the grade file's first decision for the key
                                                      # names a line that is gone, bad or unreceipted
+DMG_MISSING_DISPROVED = "MISSING_DISPROVED_BY_CHECKED_GRADE"   # row B193: this version's 'missing'
+                                                     # decision, while a checked final grade (another
+                                                     # version) shows the key had a sealed record
+DMG_CHECKED_GRADE_SEEN = "CHECKED_GRADE_SEEN"        # row B193: the checked grade whose seal was lost
 
 IDENTITY_FIELDS = ("producer", "generated_at_utc", "history_record_count", "k_requested",
                    "k_distinct", "record_sha256", "pool_sha256")
@@ -519,6 +537,12 @@ def owner_notice_for_grade(g, *, written_by, code=NOTICE_SEAL_DAMAGED):
                "line's line_sha256, grade_key and seal_durable_utc show it). That grade stands "
                "and is counted "
                "(owner 2026-12-19 answer 2, row B133).")
+    elif code == NOTICE_SEAL_LOSS_SEEN:
+        msg = ("The sealed pool record for this draw, or its receipt, was found damaged or lost "
+               "after a final grade made while the seal still checked out (the damage evidence "
+               "names that grade). The release record could not be read on this run, so whether "
+               "the draw counts is unsettled; this notice makes no claim about counting. The run "
+               "that reads the release record again decides (row B193; owner 2026-12-10 18:59).")
     else:
         msg = ("A sealed pool record for this draw is damaged, or its receipt or seal file is "
                "lost, so 'not sealed' cannot be shown. The draw is recorded as seal damaged and "
@@ -1288,7 +1312,7 @@ def _line_key(obj):
 def grade_ledger(entries, grading_rows, grading_identity, producer_rows_for, *,
                  due_targets=(), arms=None, mode="live", grade_lines=None, publications=None,
                  seal_times=None, outcome_known=None, pinned_first=None, seal_damage=None,
-                 pinned_sha=None, standing_final=None, after_final=None):
+                 pinned_sha=None, standing_final=None, after_final=None, missing_disproved=None):
     """Grade a whole ledger. entries: read_ledger() output, or a list of plain dict records.
     producer_rows_for(dataset_sha256) -> rows or None. due_targets: (date, session) keys that
     must have a record per arm (else ERROR_MISSING). arms: declared arm ids (default: the arm
@@ -1332,7 +1356,14 @@ def grade_ledger(entries, grading_rows, grading_identity, producer_rows_for, *,
     also when the line at the pinned number holds other bytes than pinned_sha names (with or
     without a receipt for them). Those bytes are another record than the first decision: they are
     graded SUPERSEDED (final; never counted, never govern), and the target is graded as for any
-    damaged pin (seal damaged, or the standing final grade stays with one notice)."""
+    damaged pin (seal damaged, or the standing final grade stays with one notice).
+
+    Row B193 (Beta R3 Q2.1): missing_disproved (live with seal_damage; None keeps the behaviour above)
+    is a function (arm_id, date, session) -> the checked grade that disproves this version's
+    ERROR_MISSING for a due target (pool_contract.missing_disproved), or None. For such a target the
+    grade is ERROR_SEAL_DAMAGED with that grade named in the evidence (DMG_MISSING_DISPROVED), whether
+    or not its pin is damaged now, and no after_final entry is made for it (this version's own
+    decision is seal damaged, told by its SEAL_DAMAGED notice)."""
     norm = []
     for i, e in enumerate(entries, 1):
         if isinstance(e, tuple):
@@ -1436,18 +1467,23 @@ def grade_ledger(entries, grading_rows, grading_identity, producer_rows_for, *,
         out.append(g)
     for aid in (list(arms) if arms is not None else seen_arms) or [None]:
         for (d, s) in due_targets:
-            if (aid, d, s) not in first_line or (aid, d, s) in damaged_pins:
+            # row B193 (Beta R3 Q2.1): a checked grade on another version disproves this version's
+            # ERROR_MISSING for the target
+            md = missing_disproved(aid, d, s) if (damage_on and missing_disproved is not None) else None
+            if (aid, d, s) not in first_line or (aid, d, s) in damaged_pins or md is not None:
                 ev = (ambiguous + unreceipted.get((aid, d, s), [])) if damage_on else []
                 if (aid, d, s) in damaged_pins:
                     ev = ev + [{"code": DMG_PINNED_LINE_LOST,
                                 "ledger_line": damaged_pins[(aid, d, s)],
                                 "line_sha256": psha.get((aid, d, s))}]
-                    if after_final is not None and (aid, d, s) in (standing_final or ()):
+                    if md is None and after_final is not None and (aid, d, s) in (standing_final or ()):
                         # owner 2026-12-19 answer 2: the final counted grade made under a checked
                         # seal stands; the damage after it is told once, not graded
                         after_final.append({"arm_id": aid, "target": {"date": d, "session": s},
                                             "damage": {"evidence": ev}})
                         continue
+                if md is not None:
+                    ev = ev + [_checked_grade_evidence(DMG_MISSING_DISPROVED, md)]
                 if ev:
                     codes = sorted({e["code"] for e in ev})
                     g = _grade(ERROR_SEAL_DAMAGED, "no good sealed record for a target that was "
@@ -1677,7 +1713,17 @@ def grade_sealed_ledger(ledger_path, grades_path, grading_identity, grading_rows
     grade file is not changed; the next run that reads the record decides. Q6, `standing` (a final
     counted grade that stands against later damage, with its after-final notice) is only a grade on
     THIS grading version that is that version's governing grade, so the notice's claim and its
-    identity are the governing decision of the version it names."""
+    identity are the governing decision of the version it names.
+
+    Row B193 (Beta X-B133-SEAL-DAMAGE R3 Q2; owner 2026-12-21 1:12 PM block item 5; owner 2026-12-10
+    18:59): (1) a due target whose governing grade on this version is an old target-level
+    ERROR_MISSING, while a checked final grade of another version shows the key had a sealed record
+    (missing_disproved), is graded ERROR_SEAL_DAMAGED on this version with that grade in the evidence
+    and its SEAL_DAMAGED notice, whether or not the seal is lost again now; (2) a seal loss under a
+    standing checked grade, seen while the release record cannot be read (err_held), is returned in
+    'seal_loss_seen' and told by a SEAL_LOSS_SEEN_COUNT_UNSETTLED notice signed with this run's
+    version, which claims nothing about counting. Neither changes a count: no counted line is
+    written, held or freed by them."""
     gsha = _ident(grading_identity, "sha256")
     if outcome_known is not None and not isinstance(outcome_known, OutcomeKnown):
         outcome_known = OutcomeKnown(outcome_known)
@@ -1691,6 +1737,11 @@ def grade_sealed_ledger(ledger_path, grades_path, grading_identity, grading_rows
     lock = file_lock(grades_path) if write else contextlib.nullcontext()
     with lock:
         existing, torn = _read_grades_ex(grades_path)
+        # row B193 fix round 1 (owner 2026-12-21 3:57 PM block item 2): the loss-seen evidence lines
+        # are kept apart from the grades; nothing below that grades, pins, holds or counts reads them
+        loss_lines = [g for g in existing if is_loss_seen_line(g)]
+        existing = [g for g in existing if not is_loss_seen_line(g)]
+        loss_keys = {tuple(g["grade_key"]) for g in loss_lines if isinstance(g.get("grade_key"), list)}
         done_keys = {}                     # grade key -> its newest grade (s218a item 12)
         for g in existing:
             if isinstance(g.get("grade_key"), list):
@@ -1717,7 +1768,15 @@ def grade_sealed_ledger(ledger_path, grades_path, grading_identity, grading_rows
         # grade is held the same way (it may have been released so)
         rrp = Path(grades_path).with_name(RELEASE_RECORD_NAME) if release_record is None \
             else Path(release_record)
-        locked, release_record_error, err_bound = _read_release_record(rrp)
+        # row B193 fix round 1 (owner 2026-12-21 3:57 PM block item 1): the keys K3 released as seal
+        # damaged on a disproved ERROR_MISSING with no grade call (its missing_disproved evidence).
+        # row B193 fix round 3 (owner 2026-12-22 10:05 AM block, B2; Beta R1 Q3): ONE read of the
+        # record gives the holds and that evidence together. Each valid line gives both, also when
+        # another line gives an error (the error still leaves the keys a bad line could name
+        # unsettled, below); a line that gives the error gives its good holds but no evidence; a
+        # file that cannot be read gives neither
+        rr_disproved = {}
+        locked, release_record_error, err_bound = _read_release_record(rrp, rr_disproved)
         # fix round 3 (owner 2026-12-20 8:19 AM; Beta R1 Q2, owner rule 2026-12-19 3:31 PM "released
         # as not counted is never counted later"): the hold applies to the grades ALREADY in the
         # file too, on every grading version, not only to this run's new lines. A counted line grade
@@ -1786,15 +1845,39 @@ def grade_sealed_ledger(ledger_path, grades_path, grading_identity, grading_rows
         open_tail = next((e[0] for e in entries if e[3] == OPEN_TAIL), None)
         todo = {e[0] for e in entries if (e[0], e[1]) not in final_lines}
         after_final = []
+        # row B193 (Beta R3 Q2.1): this version's old ERROR_MISSING for a due target, disproved by a
+        # checked grade of another version (read from the held view, as `standing` is), is graded
+        # seal damaged with its notice (grade_ledger missing_disproved)
+        _md_vid = _ident(grading_identity, "version_id")
+
+        def md_for(aid, d, s):
+            md = missing_disproved(existing_v, d, s, aid, _md_vid, gsha)
+            if md is None and (aid, d, s, _md_vid, gsha) in rr_disproved:
+                # row B193 fix round 1 (item 1): K3 released this version's disproved ERROR_MISSING as
+                # seal damaged and told the owner; the held view now masks the checked grade, so the
+                # release record's evidence is read instead, and this version's governing ERROR_MISSING
+                # is graded seal damaged as K3 released it (same notice_key: no second notice)
+                own = governing_grade(key_grade_lines(existing_v, d, s, aid, _md_vid, gsha))
+                if _missing_or_disproved(own):
+                    md = rr_disproved[(aid, d, s, _md_vid, gsha)]
+            return md
+
         grades = grade_ledger(entries, grading_rows, grading_identity, producer_rows_for,
                               due_targets=due_targets, arms=arms, grade_lines=todo,
                               publications=publications, seal_times=seal_times,
                               outcome_known=outcome_known, pinned_first=pinned,
                               seal_damage=file_damage, pinned_sha=pinned_sha,
-                              standing_final=standing, after_final=after_final)
+                              standing_final=standing, after_final=after_final,
+                              missing_disproved=md_for)
         # fix round 4 (F3): while the record cannot say whether a key was released as not counted
         # (err_held), no notice says its final counted grade stands; the next run that reads the
         # record decides (with `standing` from the held view, a key in `locked` never gets here)
+        # row B193 (Beta R3 Q2.2): the loss itself is kept apart from that claim. Each entry dropped
+        # here is kept in loss_seen and told by a SEAL_LOSS_SEEN_COUNT_UNSETTLED notice signed with
+        # this run's grading version, naming the checked grade in its evidence and claiming nothing
+        # about counting, so a loss seen while the count is unsettled is never told nowhere
+        loss_seen = [af for af in after_final
+                     if (af["arm_id"], af["target"]["date"], af["target"]["session"]) in err_held]
         after_final[:] = [af for af in after_final
                           if (af["arm_id"], af["target"]["date"], af["target"]["session"]) not in err_held]
         # fix round 5 (owner 2026-12-20 3:16 PM block, item 3, Q6; Beta R2 Q6): a notice's claim and
@@ -1818,6 +1901,36 @@ def grade_sealed_ledger(ledger_path, grades_path, grading_identity, grading_rows
                           if _after_final_told(standing[(af["arm_id"], af["target"]["date"],
                                                          af["target"]["session"])],
                                                existing_v, gvid, gsha)]
+        loss_seen_out = []
+        for af in loss_seen:
+            sg = standing[(af["arm_id"], af["target"]["date"], af["target"]["session"])]
+            loss_seen_out.append({
+                "arm_id": af["arm_id"], "target": dict(af["target"]),
+                "grading_version_id": gvid, "grading_dataset_sha256": gsha,
+                "count": "unsettled: the release record cannot be read",
+                "damage": {"evidence": list((af.get("damage") or {}).get("evidence") or [])
+                           + [_checked_grade_evidence(DMG_CHECKED_GRADE_SEEN, sg)]}})
+        # row B193 fix round 1 (owner 2026-12-21 3:57 PM block item 2, attack s514a G2): each loss seen
+        # gets one durable recorded-only evidence line (LOSS_SEEN_RECORD), written once per grading
+        # version and key, before its notice is tried; the notice is retried from it on later runs.
+        # fix round 2 (owner 2026-12-21 5:23 PM item 1, attack s519a G2-1): the key carries the grading
+        # version id, as the notice key does, so two versions with the same dataset bytes each get
+        # their own line and their own retried notice
+        loss_new = []
+        for ls in loss_seen_out:
+            lk = [LOSS_SEEN_RECORD, ls["arm_id"], ls["target"].get("date"), ls["target"].get("session"), gsha,
+                  gvid]
+            if tuple(lk) in loss_keys:
+                continue
+            loss_keys.add(tuple(lk))
+            loss_new.append({"schema": SCHEMA_GRADE, "record": LOSS_SEEN_RECORD, "state": None,
+                             "recorded_only": True, "in_hit_rate": False,
+                             "recorded_only_why": LOSS_SEEN_WHY, "arm_id": ls["arm_id"],
+                             "target": dict(ls["target"]), "grading_version_id": gvid,
+                             "grading_dataset_sha256": gsha, "ledger_line": None, "line_sha256": None,
+                             "first_for_key": False, "count": ls["count"],
+                             "damage": {"evidence": list(ls["damage"]["evidence"])},
+                             "grade_key": lk})
         held_back = sorted({_grade_target_key(g) for g in grades if g.get("ledger_line") is not None
                             and _grade_target_key(g) in err_held}, key=repr)
         grades = [g for g in grades
@@ -1852,8 +1965,10 @@ def grade_sealed_ledger(ledger_path, grades_path, grading_identity, grading_rows
                 # fix 5 (attack-3 B1): a last line the reader took as a whole grade but with no
                 # final newline is ended first, so the grades below never glue onto it
                 tail_closed = _end_whole_grade_tail(grades_path)
-            if new:
-                append_records(grades_path, new)
+            for x in loss_new:
+                x["graded_at_utc"] = stamp
+            if new or loss_new:
+                append_records(grades_path, new + loss_new)
             # row B133: the owner is told of every damaged target of this run (one notice per
             # damaged key; a crash after the grade line is repaired here, on every later run, or
             # by the release). fix round 1 (attack F6; owner 2026-12-19 answer 4): a notice that
@@ -1886,6 +2001,21 @@ def grade_sealed_ledger(ledger_path, grades_path, grading_identity, grading_rows
                               grading_dataset_sha256=sg.get("grading_dataset_sha256"))
                 todo_n.append((owner_notice_for_grade(pseudo, written_by="grader",
                                                       code=NOTICE_SEAL_DAMAGED_AFTER_GRADE), pseudo))
+            for ls in loss_seen_out:
+                # row B193 (Q2.2): no state (no claim about counting); this run's identity
+                pseudo = dict(ls, state=None, ledger_line=None, line_sha256=None)
+                n = owner_notice_for_grade(pseudo, written_by="grader", code=NOTICE_SEAL_LOSS_SEEN)
+                if n["notice_key"] not in queued:
+                    queued.add(n["notice_key"])
+                    todo_n.append((n, pseudo))
+            for ln in loss_lines:
+                # row B193 fix round 1 (item 2): the notice of every loss-seen line already in the grade
+                # file whose notice is not on disk is retried, as the damage notices are (item 9 above)
+                pseudo = dict(ln, state=None, ledger_line=None, line_sha256=None)
+                n = owner_notice_for_grade(pseudo, written_by="grader", code=NOTICE_SEAL_LOSS_SEEN)
+                if n["notice_key"] not in on_disk and n["notice_key"] not in queued:
+                    queued.add(n["notice_key"])
+                    todo_n.append((n, pseudo))
             for n, g in todo_n:
                 try:
                     if append_owner_notice(npath, n):
@@ -1915,6 +2045,8 @@ def grade_sealed_ledger(ledger_path, grades_path, grading_identity, grading_rows
             "release_record_held": [list(k) for k in held_back],
             # fix round 5 (Q1): every key the unreadable record leaves unsettled this run
             "release_record_unsettled": [list(k) for k in sorted(err_held, key=repr)],
+            # row B193 (Q2.2): every seal loss under a checked grade seen while the count is unsettled
+            "seal_loss_seen": loss_seen_out,
             # fix round 5b (F2): each entry names the version its notice is signed with
             "seal_damaged_after_final": [dict(af, state=sg.get("state"),
                                               grading_version_id=sg.get("grading_version_id"),
@@ -1939,7 +2071,7 @@ def _release_line_stamp(o):
     return max(ts) if ts else None
 
 
-def _read_release_record(path):
+def _read_release_record(path, evidence=None):
     """B133 fix round 1 (owner 2026-12-19 answer 3): ({(arm_id, date, session)} the release record
     names as seal_damaged_not_counted, error or None). A missing file is no release (empty, no
     error); a file that cannot be read gives the error text. Bad lines and the open tail are
@@ -1968,7 +2100,15 @@ def _read_release_record(path):
     Basis: every release line is appended under the stage lock in time order, and K3 names a key in
     it only after reading a grade line of that key under the grade file's lock, before the line is
     written (scripts/stage_release.py _release_checks, do_release). So a key whose every grade line
-    is stamped after bound cannot be named or confirmed by a bad line."""
+    is stamped after bound cannot be named or confirmed by a bad line.
+
+    Row B193 fix round 3 (owner 2026-12-22 10:05 AM block, B2; Beta R1 Q3): when `evidence` is a
+    dict, the same read fills it with K3's missing_disproved evidence ({(arm_id, date, session,
+    version_id, sha256): evidence}, _release_line_evidence) from every release line that gave no
+    error, also when another line gave one. A line that gave the error gives none (its good keys
+    are still held). A file that cannot be read fills nothing. Before this round the grader read
+    the file a second time for the evidence, skipped that read on any error, and the second read
+    hid an I/O error of its own (Q3)."""
     p = Path(path)
     out = set()
     try:
@@ -1994,6 +2134,7 @@ def _read_release_record(path):
                 or o.get("phase") not in RELEASE_HOLD_PHASES:
             continue
         stamps[i] = _release_line_stamp(o)
+        line_bad = False                   # row B193 fix round 3: this line gave the error
         for field in RELEASE_HOLD_FIELDS:
             if field not in o:
                 continue
@@ -2002,6 +2143,7 @@ def _read_release_record(path):
                 err = err or (f"ValueError: release record line {n}: {field} is "
                               f"{type(nc).__name__}, not a list")
                 bad_at.append(i)
+                line_bad = True
                 continue
             for x in nc:
                 k = (x.get("arm_id"), x.get("date"), x.get("session")) if isinstance(x, dict) else None
@@ -2009,8 +2151,12 @@ def _read_release_record(path):
                     err = err or (f"ValueError: release record line {n}: a {field} member does "
                                   f"not name a str arm_id, date and session")
                     bad_at.append(i)
+                    line_bad = True
                     continue
                 out.add(k)
+        if evidence is not None and not line_bad:
+            for ek, ev in _release_line_evidence(o).items():
+                evidence.setdefault(ek, ev)
     bound = None
     if err is not None:
         try:
@@ -2180,6 +2326,123 @@ def _after_final_told(g, gs, version_id, dataset_sha256):
     own = governing_grade(key_grade_lines(gs, t.get("date"), t.get("session"), g.get("arm_id"),
                                           version_id, dataset_sha256))
     return own is None or (own.get("ledger_line") is not None and own.get("state") not in FINAL_STATES)
+
+
+def _missing_or_disproved(own):
+    """Row B193: True when a version's governing grade `own` is a target-level ERROR_MISSING, or (fix
+    round 1) the target-level ERROR_SEAL_DAMAGED that a disproval already wrote for it (evidence
+    DMG_MISSING_DISPROVED). The second keeps the disproval on every later call: an unchanged repeated
+    grade call adds no line (L07). Row B193 fix round 3 (Beta R1 Q10.1): the evidence beside the
+    disproval can change (a receipt lost, then put back), and a changed set of evidence codes changes
+    the reason and so lets another line be written; the notice stays one (same notice_key) and the
+    counts do not change. Only an unchanged repeat is stable."""
+    if own is None or own.get("ledger_line") is not None:
+        return False
+    if own.get("state") == ERROR_MISSING:
+        return True
+    ev = (own.get("damage") or {}).get("evidence") if isinstance(own.get("damage"), dict) else None
+    return own.get("state") == ERROR_SEAL_DAMAGED and isinstance(ev, list) \
+        and any(isinstance(e, dict) and e.get("code") == DMG_MISSING_DISPROVED for e in ev)
+
+
+def missing_disproved(gs, date, session, arm_id, version_id, dataset_sha256):
+    """Row B193 (Beta X-B133-SEAL-DAMAGE R3 Q2.1; owner 2026-12-21 1:12 PM block item 5; owner
+    2026-12-10 18:59 "A damaged seal or a lost receipt must never pass as not sealed"): the checked
+    grade that disproves this version's 'missing' decision for the key and arm, or None.
+
+    Not None only when (1) this version's governing grade over gs (governing_grade of
+    key_grade_lines) is a target-level ERROR_MISSING (fix round 1: or the target-level
+    ERROR_SEAL_DAMAGED a disproval already wrote, _missing_or_disproved), and (2) gs holds, on another grading version,
+    a final counted grade of the same key and arm whose own line shows the seal checked out
+    (grade_shows_checked_seal: not recorded_only), with a version id. It need not still govern its
+    own version: the line proves the key had a sealed record when it was graded, whatever was found
+    later (a later damage on that version is told by that version's own notice). So
+    'missing' was decided while the seal files did not show it. The grader then records this version
+    as seal damaged (target-level ERROR_SEAL_DAMAGED, evidence DMG_MISSING_DISPROVED, with its owner
+    notice), and K3 releases it as seal damaged, not counted, without waiting for that grade
+    (missing_disproved_release_grade). Both call this one function, so both decide on the same rule.
+    gs is the grade file as the caller sees it: the grader's held view (a key the release record holds
+    as not counted has no checked grade there); K3 passes every grade line, loss-seen lines left out."""
+    own = governing_grade(key_grade_lines(gs, date, session, arm_id, version_id, dataset_sha256))
+    if not _missing_or_disproved(own):
+        return None
+    for g in gs:
+        t = g.get("target") or {}
+        if not (isinstance(t, dict) and t.get("date") == date and t.get("session") == session
+                and g.get("arm_id") == arm_id and grade_shows_checked_seal(g)):
+            continue
+        gvid, gsha = g.get("grading_version_id"), g.get("grading_dataset_sha256")
+        if gvid is None or (gvid, gsha) == (version_id, dataset_sha256):
+            continue
+        return g
+    return None
+
+
+def missing_disproved_release_grade(md, date, session, arm_id, version_id, dataset_sha256):
+    """Row B193 fix round 1 (owner 2026-12-21 3:57 PM block item 1, attack s514a G1; owner 2026-12-10
+    19:33 "The release does not wait"): the seal-damaged decision K3 releases for a governing
+    target-level ERROR_MISSING that missing_disproved disproves (md, the checked grade), with no grade
+    call first. The same shape as the grader's target-level ERROR_SEAL_DAMAGED for the key (grade_ledger
+    missing_disproved), so owner_notice_for_grade gives the same notice_key from either side: one
+    notice per version and key. It is a release fact, not a grade line (K3 writes no grade); the grader's
+    next call on this version writes the matching grade line (grade_sealed_ledger reads the release
+    record's missing_disproved entry), and its notice is then already on disk."""
+    ev = _checked_grade_evidence(DMG_MISSING_DISPROVED, md)
+    return {"schema": SCHEMA_GRADE, "state": ERROR_SEAL_DAMAGED,
+            "reason": ("no good sealed record for a target that was due, and 'not sealed' cannot be "
+                       "shown: " + DMG_MISSING_DISPROVED + " (released by K3 with no grade call, row B193)"),
+            "in_hit_rate": False, "arm_id": arm_id, "target": {"date": date, "session": session},
+            "grading_version_id": version_id, "grading_dataset_sha256": dataset_sha256,
+            "ledger_line": None, "line_sha256": None, "damage": {"evidence": [ev]},
+            "missing_disproved": ev}
+
+
+def _release_line_evidence(o):
+    """Row B193 fix round 3 (Beta R1 Q3): {(arm_id, date, session, version_id, sha256): evidence} of
+    one decoded release record line (a dict of SCHEMA_RELEASE_RECORD, phase in RELEASE_HOLD_PHASES):
+    every seal_damaged_not_counted entry that carries K3's missing_disproved evidence (a checked grade
+    naming the key, DMG_MISSING_DISPROVED). The checks are those of fix round 1's own read."""
+    out = {}
+    vid, sha = o.get("version_id"), o.get("sha256")
+    nc = o.get("seal_damaged_not_counted")
+    if not isinstance(vid, str) or not isinstance(sha, str) or not isinstance(nc, list):
+        return out
+    for x in nc:
+        if not isinstance(x, dict) or x.get("state") != ERROR_SEAL_DAMAGED:
+            continue
+        ev = x.get("missing_disproved")
+        k = (x.get("arm_id"), x.get("date"), x.get("session"))
+        if isinstance(ev, dict) and ev.get("code") == DMG_MISSING_DISPROVED \
+                and all(isinstance(v, str) for v in k):
+            out.setdefault(k + (vid, sha), dict(ev))
+    return out
+
+
+def released_missing_disproved(path):
+    """Row B193 fix round 1 (owner 2026-12-21 3:57 PM block item 1): {(arm_id, date, session,
+    version_id, sha256): evidence} for every seal_damaged_not_counted entry of a release record line
+    (RELEASE_HOLD_PHASES) that carries K3's missing_disproved evidence (a checked grade naming the key,
+    DMG_MISSING_DISPROVED). Read so the grader's next call on that version records what K3 released.
+
+    Fix round 3 (Beta R1 Q3): the grader no longer calls this; it takes the evidence from its one
+    read of the record (_read_release_record's `evidence`). This is that read's evidence alone: lines
+    that gave no error give theirs, a line that gave an error gives none, a file that cannot be read
+    gives nothing (the error itself is _read_release_record's to report)."""
+    out = {}
+    _read_release_record(path, out)
+    return out
+
+
+def is_loss_seen_line(g):
+    """Row B193 fix round 1: True for the recorded-only loss-seen evidence line (LOSS_SEEN_RECORD)."""
+    return isinstance(g, dict) and g.get("record") == LOSS_SEEN_RECORD
+
+
+def _checked_grade_evidence(code, g):
+    """Row B193: one evidence item naming a checked grade (line, bytes, grading version, state)."""
+    return {"code": code, "ledger_line": g.get("ledger_line"), "line_sha256": g.get("line_sha256"),
+            "grading_version_id": g.get("grading_version_id"),
+            "grading_dataset_sha256": g.get("grading_dataset_sha256"), "state": g.get("state")}
 
 
 HELD_WHY_EXISTING = ("released as not counted (release record); a grade written before the hold "

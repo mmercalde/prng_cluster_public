@@ -75,6 +75,9 @@ Owner, verbatim (logs/e2e_session/OWNER_RULING_four_track_lanes_20261209.txt):
   SD41 (c) and SD45 tightened for Q10 (the lock probe at the pointer replacement; exact pool size,
        state and null membership)
 
+Row B193 (s511a; Beta R3 Q7) tightened: _no_count reads no missing field as zero; SD50 requires the stated
+limit exactly (no notice and no entry for the key).
+
 Run:  python3 -u tests/test_seal_damaged_b133.py               all gates
       python3 -u tests/test_seal_damaged_b133.py --mutants      every mutant against its gate
       pytest tests/test_seal_damaged_b133.py                    the same gates (no mutants)
@@ -183,7 +186,8 @@ MUTANTS = {
     "MB29": (PCF, "                first_for_key = first == lineno and key not in damaged_pins",
              "                first_for_key = first == lineno", "SD14",
              "F1: the line at a damaged pin still claims the slot"),
-    "MB30": (PCF, "                    if after_final is not None and (aid, d, s) in (standing_final or ()):",
+    # row B193 (s511a): the line now also requires md is None (a disproved 'missing' is graded instead)
+    "MB30": (PCF, "                    if md is None and after_final is not None and (aid, d, s) in (standing_final or ()):",
              "                    if False:", "SD15",
              "owner answer 2: a final counted grade under a checked seal does not stand"),
     "MB31": (PCF, "            and parse_utc(g.get(\"seal_durable_utc\")) is not None)",
@@ -203,7 +207,7 @@ MUTANTS = {
              "    if False:\n", "SD24", "owner answer 5: --release runs with no --primary-arm"),
     "MB39": (PCF, "    if dmg and (not first or dmg[-1] > first[-1]):",
              "    if dmg:", "SD16", "a good seal that took the slot after the seal-damaged grade never governs"),
-    "MB40": (PCF, "        locked, release_record_error, err_bound = _read_release_record(rrp)",
+    "MB40": (PCF, "        locked, release_record_error, err_bound = _read_release_record(rrp, rr_disproved)",
              "        locked, release_record_error, err_bound = set(), None, None", "SD16",
              "owner answer 3: the release record's not-counted keys are not held"),
     "MB41": (PCF, "        if release_record_error:\n            err_keys =", "        if False:\n            err_keys =",
@@ -2218,16 +2222,26 @@ def _no_count(blk):
     """(ok, got): a Chapter 13 block gives no counted answer: both due flags false, and
     summary_current, summary_by_arm (the arm), summary_arm_draw_pairs and the miss streak count no
     graded draw and no hit."""
-    sc = blk.get("summary_current") or {}
-    sp = blk.get("summary_arm_draw_pairs") or {}
-    sb = (blk.get("summary_by_arm") or {}).get(ARM) or {}
-    ms = blk.get("miss_streak") or {}
-    got = {"counted_due": blk.get("counted_due"), "counted_due_new": blk.get("counted_due_new"),
-           "current": (sc.get("graded") or 0, sc.get("hits") or 0),
-           "pairs": (sp.get("graded") or 0, sp.get("hits") or 0),
-           "by_arm": (sb.get("graded") or 0, sb.get("hits") or 0),
-           "streak": (ms.get("counted") or 0, ms.get("hits") or 0)}
-    ok = (not got["counted_due"] and not got["counted_due_new"]
+    # row B193 (Beta R3 Q7): a missing field is not read as zero. Each summary, the streak and both due
+    # flags must be present (an int count, a bool flag); only the arm's own entry in summary_by_arm may be
+    # absent, which is what summarize_by_arm gives for an arm with no counted grade
+    def num(d, k):
+        v = d.get(k) if isinstance(d, dict) else None
+        return v if isinstance(v, int) and not isinstance(v, bool) else "MISSING"
+
+    sc = blk.get("summary_current")
+    sp = blk.get("summary_arm_draw_pairs")
+    sba = blk.get("summary_by_arm")
+    sb = sba.get(ARM, {"graded": 0, "hits": 0}) if isinstance(sba, dict) else None
+    ms = blk.get("miss_streak")
+    flags = {f: (blk.get(f) if isinstance(blk.get(f), bool) else "MISSING")
+             for f in ("counted_due", "counted_due_new")}
+    got = {**flags,
+           "current": (num(sc, "graded"), num(sc, "hits")),
+           "pairs": (num(sp, "graded"), num(sp, "hits")),
+           "by_arm": (num(sb, "graded"), num(sb, "hits")),
+           "streak": (num(ms, "counted"), num(ms, "hits"))}
+    ok = (got["counted_due"] is False and got["counted_due_new"] is False
           and got["current"] == got["pairs"] == got["by_arm"] == got["streak"] == (0, 0))
     return ok, got
 
@@ -2235,9 +2249,18 @@ def _no_count(blk):
 @contextlib.contextmanager
 def _record_unreadable(root, how):
     """The synthetic release record unreadable for the block: 'mode000' (a permission error), or
-    'undecodable' (one undecodable closed line in place of both phases). Restored after."""
+    'undecodable' (one undecodable closed line in place of both phases). Restored after.
+
+    Row B193 fix round 3 (owner 2026-12-22 10:05 AM block, B5; L04): waits 20 ms before it damages or
+    locks the file. The file system stamped a write up to 1.2 ms before the clock read just before it
+    (lead, 2026-12-22: 300 of 300 writes stamped early, at most 1.207 ms), so a record damaged right
+    after a grade could look older than that grade, and the key a bad line could name would be judged
+    graded after the bad line (_could_be_named) and stay counted. L04 failed 8 of 40 runs with no wait,
+    0 of 40 with 2 ms. Limit: the edge was measured on synthetic files only; that a real release never
+    comes that close to a grade is from reading, not measured."""
     f = P(root)["release"]
     saved = f.read_bytes()
+    time.sleep(0.020)
     if how == "mode000":
         os.chmod(f, 0)
     else:
@@ -2482,6 +2505,13 @@ def test_SD50_after_final_notice_never_signed_with_none():
     got = {"none_notices": [(n.get("code"), n.get("state")) for n in none_n],
            "none_entries": [x.get("state") for x in none_s], "due": _due(blk)}
     check(not none_n and not none_s, "SD50", f"signed with None: {got}")
+    # row B193 (Beta R3 Q7): the stated limit exactly: no notice of any kind and no entry for this key
+    # (a change here is seen, not passed over)
+    key_n = [(n.get("code"), n.get("grading_version_id")) for n in notices(root)
+             if n.get("arm_id") == ARM and (n.get("target") or {}) == tgt]
+    check(not key_n and not (blk.get("seal_damaged_after_final") or []) and not (blk.get("seal_loss_seen") or []),
+          "SD50", f"the F3 limit is silence for this key; got notices {key_n}, entries "
+          f"{blk.get('seal_damaged_after_final')}, {blk.get('seal_loss_seen')}")
     return got
 
 
