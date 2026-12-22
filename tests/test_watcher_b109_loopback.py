@@ -1944,6 +1944,7 @@ def g_take_over_comes_from_the_command_line(W, tmp, mp):
 
         def run_pipeline(self, *a, **k):
             calls.append(k)
+            return {"success": True}
 
         def _archive_pending_approval(self, *a, **k):
             pass

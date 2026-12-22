@@ -876,7 +876,7 @@ def check_records_hashes(script, tmp):
 
 def check_normal_run_as_base(script, tmp):
     """Default-named histories, and no rig that takes jobs: every output, the printed text and every ssh/scp
-    call equal the base script's; the run manifest only gains history_inputs. (Each rig that ran jobs
+    call equal the base script's apart from history provenance. (Each rig that ran jobs
     gets one more read-only ssh call: check_default_reads_the_rigs_again.)"""
     got = []
     for tag, text in (("new", script), ("base", base())):
@@ -899,7 +899,8 @@ def check_normal_run_as_base(script, tmp):
                 r.get("metadata", {}).pop(k, None)
         listing = sorted(str(q.relative_to(run)).replace(str(run)[1:], "<RUN>") for q in run.rglob("*")
                          if q.is_file() and not q.is_symlink() and "__pycache__" not in q.parts
-                         and q.name != ".step3_run.lock.json")         # [s295a] the run folder's Step 3 lock
+                         and q.name not in {".step3_run.lock.json",
+                                            "survivors_with_scores.history_inputs.json"})
         got.append({"stdout": norm(p.stdout), "stderr": norm(p.stderr),
                     "jobs": norm((run / "scoring_jobs.json").read_text()), "rows": norm(json.dumps(rows)),
                     "calls": norm((run / "stub_calls.txt").read_text()), "manifest": norm(json.dumps(man)),
@@ -1084,7 +1085,8 @@ MUTANTS = [           # (name, check that must go red, old text or a function of
      '"$R3_MERGE_SHA" "$(_r3_sha "$HOLDOUT_HISTORY")"', '"$R3_MERGE_SHA" "$R3_HOLDOUT_SHA"'),
     # [s295a] the EXIT trap removes the old result on every non-zero exit (it replaced the rm at each stop)
     ("f2_old_result_stays", "check_changed_before_the_merge",
-     "then rm -f survivors_with_scores.json || true; fi\n}\n_s3_on_signal", "then :; fi\n}\n_s3_on_signal"),
+     'then rm -f survivors_with_scores.json "$_S3_HISTORY_RECORD" "$_S3_HISTORY_RECORD.pending" || true; fi\n}\n_s3_on_signal',
+     'then rm -f "$_S3_HISTORY_RECORD" "$_S3_HISTORY_RECORD.pending" || true; fi\n}\n_s3_on_signal'),
     ("f2_merge_reads_unchecked", "check_merge_uses_the_checked_bytes",
      'R3_BOUND_TRAIN_SHA="${R3_TRAIN_SHA:-}"', 'R3_BOUND_TRAIN_SHA=""'),
     # s277a: the wrong builds that survived attack s268a

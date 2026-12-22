@@ -115,25 +115,25 @@ if ! { exec 9>>"$_S3_LOCK"; } 2>/dev/null || ! flock -n 9; then
     echo "ERROR: Step 3 refused: another Step 3 is running in this run folder, or its lock file cannot be opened; nothing was removed, generated or sent. What to do: wait for the other Step 3 in this folder to end, or stop it, then start Step 3 again; if none runs, check that $_S3_LOCK can be written. Details: lock $_S3_LOCK"
     exit 1
 fi
-# [s295a; attack s293a A3, A4; Beta R1 finding 3; s89a] a Step 3 that ends with a non-zero exit code,
-# whatever stopped it (a guard refusal, the use-time re-check, the preload, the coordinator, the pick of
-# this run's results folder, the merge, Phase 6), leaves no survivors_with_scores.json, so a later
-# --start-step 4 cannot take an earlier or unproven one as this run's. A dry run writes nothing and keeps
-# it. The exit code is not changed. Set after the lock: a refused second start leaves the other's file.
+# [Beta R1 finding 3] Failed real runs remove the aggregate and history record. Dry runs preserve both.
 _S3_KEEP_RESULT="$_I4C_DRY"
+_S3_HISTORY_RECORD="survivors_with_scores.history_inputs.json"
 _s3_on_exit() {
     local rc=$?
-    if [[ $rc -ne 0 && "$_S3_KEEP_RESULT" != "true" ]]; then rm -f survivors_with_scores.json || true; fi
+    if [[ $rc -ne 0 && "$_S3_KEEP_RESULT" != "true" ]]; then rm -f survivors_with_scores.json "$_S3_HISTORY_RECORD" "$_S3_HISTORY_RECORD.pending" || true; fi
 }
 _s3_on_signal() {     # killed: the same, then die by the same signal (the exit status is unchanged)
     trap - EXIT "$1"
-    if [[ "$_S3_KEEP_RESULT" != "true" ]]; then rm -f survivors_with_scores.json || true; fi
+    if [[ "$_S3_KEEP_RESULT" != "true" ]]; then rm -f survivors_with_scores.json "$_S3_HISTORY_RECORD" "$_S3_HISTORY_RECORD.pending" || true; fi
     kill -s "$1" "$$"
 }
 trap _s3_on_exit EXIT
 trap '_s3_on_signal TERM' TERM
 trap '_s3_on_signal INT' INT
 trap '_s3_on_signal HUP' HUP
+if [[ "$_S3_KEEP_RESULT" != "true" ]]; then
+    rm -f "$_S3_HISTORY_RECORD" "$_S3_HISTORY_RECORD.pending" || exit 1
+fi
 # [s57f W-1a] the opt-out cannot leave a set WATCHER handed down (TFM_RIG_SET_ID): refused before any
 # ssh, scp or rm (the item 4c removal below included); same message and rc as scripts_coordinator.py.
 # [s300a; attack s299a B1] checked after the lock and the EXIT trap, so this refusal (exit 2) also
@@ -1113,7 +1113,8 @@ echo "------------------------------------------------------------"
 
 # Aggregation script (Python inline for portability)
 LATEST_RUN="$LATEST_RUN" TRAIN_HISTORY="$TRAIN_HISTORY" STEP2_APPLY="$STEP2_APPLY" \
-    R3_BOUND_TRAIN_SHA="${R3_TRAIN_SHA:-}" \
+    R3_BOUND_TRAIN_SHA="${R3_TRAIN_SHA:-}" R3_BOUND_HOLDOUT_SHA="${R3_HOLDOUT_SHA:-}" \
+    S3_HISTORY_RECORD="$_S3_HISTORY_RECORD" \
     SURVIVORS_FILE="$SURVIVORS_FILE" "$PYTHON_LOCAL" << 'AGGREGATE_EOF'
 import json
 import sys
@@ -1410,6 +1411,18 @@ if _step2_summary is not None:
         json.dump(_step2_summary, f, indent=2, sort_keys=True)
     print(f"  [item 4b] binding record pending Phase 6: {_side}")
 
+# Record the verified histories at the merge. Phase 6 publishes this only after validation.
+_history_record = os.environ.get("S3_HISTORY_RECORD")
+if _history_record:
+    from utils.step2_config import sha256_file
+    _histories = _step2_summary if _step2_summary is not None else {
+        "train_history_sha256": os.environ["R3_BOUND_TRAIN_SHA"],
+        "holdout_history_sha256": os.environ["R3_BOUND_HOLDOUT_SHA"],
+    }
+    _provenance = {key: _histories[key] for key in ("train_history_sha256", "holdout_history_sha256")}
+    _provenance["aggregate_sha256"] = sha256_file(output_file)
+    Path(_history_record + ".pending").write_text(json.dumps(_provenance) + "\n")
+
 print("")
 print("=" * 60)
 print("AGGREGATION COMPLETE")
@@ -1520,6 +1533,23 @@ PUBLISH_EOF
         rm -f survivors_with_scores.step2_binding.json.pending
         exit 1
     fi
+fi
+
+# [B144] Publish freshness only for the exact aggregate that passed Phase 6.
+if ! "$PYTHON_LOCAL" - "$_S3_HISTORY_RECORD" << 'HISTORY_PUBLISH_EOF'
+import json
+import sys
+from pathlib import Path
+from utils.step2_config import sha256_file
+
+record = Path(sys.argv[1])
+pending = Path(str(record) + ".pending")
+if json.loads(pending.read_bytes())["aggregate_sha256"] != sha256_file("survivors_with_scores.json"):
+    sys.exit("ERROR: Step 3 aggregate changed before its history record could be published")
+pending.replace(record)
+HISTORY_PUBLISH_EOF
+then
+    exit 1
 fi
 
 # ============================================================================

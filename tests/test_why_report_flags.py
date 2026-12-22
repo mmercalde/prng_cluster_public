@@ -368,7 +368,9 @@ def test_no_flags_identical_to_base(healths, W, W_base, tmp_path):
             credit("WIDENT")
     else:
         assert new["telegram"] == base["telegram"] and new["stdout"] == base["stdout"], credit("WIDENT")
-    assert new["log"] == base["log"] and new["returned"] == base["returned"], credit("WIDENT")
+    assert new["log"] == base["log"], credit("WIDENT")
+    expected_outcome = {"success": True} if hasattr(W, "check_step3_history_freshness") else base["returned"]
+    assert new["returned"] == expected_outcome, credit("WIDENT")
     assert _no_why(new) == []
     # non-vacuity: steps 5 and 6 ran, and the retry arm passed modified params to Step 5
     assert {5, 6} <= {s for s, _ in new["run_step"]}
@@ -567,16 +569,20 @@ def _b109_undo(text):
     return text
 
 
-def _s109b_method(name):
+def _s109b_method(name, watcher_source):
     """The WatcherAgent method `name` as it was before the s109b patch (its hunks reverse-applied), and before
     the B109 patch that landed on top of it."""
-    import ast
-    text = _b109_undo((CODE_ROOT / "agents" / "watcher_agent.py").read_text().split("\n"))
+    text = _b109_undo(watcher_source.split("\n"))
     for old, new in reversed(_s109b_hunks()):
         k = next(i for i in range(len(text) - len(new) + 1) if text[i:i + len(new)] == new)
         text[k:k + len(new)] = old
-    body = "\n".join(text)
-    cls = next(n for n in ast.parse(body).body if isinstance(n, ast.ClassDef) and n.name == "WatcherAgent")
+    return _watcher_method(name, "\n".join(text))
+
+
+def _watcher_method(name, source):
+    import ast
+    text = source.split("\n")
+    cls = next(n for n in ast.parse(source).body if isinstance(n, ast.ClassDef) and n.name == "WatcherAgent")
     fn = next(n for n in cls.body if isinstance(n, ast.FunctionDef) and n.name == name)
     return [l + "\n" for l in text[fn.lineno - 1:fn.end_lineno]]
 
@@ -664,14 +670,339 @@ WATCHER_V2_PLUS = [
 ]
 
 
-def test_argv_builders_unchanged(W, W_base):
-    """The edit touches no line of the code that builds a step's argv or the retry params."""
+# Exact B143/B144 changes against the watcher immediately before this package.
+# Reverse these changes in the live text before applying the historical allowances.
+B143_B144_HUNKS = [
+    '@@ -1408,6 +1408,30 @@ def check_output_freshness(step: int) -> tuple:',
+    '     return True, f"Fresh: {primary_output} ({output_time_str})", False',
+    ' ',
+    ' ',
+    '+def check_step3_history_freshness(params: Dict[str, Any]) -> Tuple[bool, str]:',
+    '+    """Match the Step 3 aggregate and the history bytes named by its invocation."""',
+    '+    from utils.step2_config import HIST_FIELDS, sha256_file',
+    '+',
+    '+    try:',
+    '+        _, primary_output = get_step_io_from_manifest(3)',
+    '+        output = Path(primary_output)',
+    '+        # The Step 3 shell and its relative arguments use the child working directory.',
+    '+        if output.parent.resolve() != Path.cwd():',
+    '+            return False, "STALE: Step 3 output is outside the child working directory"',
+    '+        record = json.loads(output.with_suffix(".history_inputs.json").read_bytes())',
+    '+        if record["aggregate_sha256"] != sha256_file(output):',
+    '+            return False, "STALE: Step 3 aggregate differs from its history record"',
+    '+        for history, field, _ in HIST_FIELDS:',
+    '+            path = params[f"{history}_history"]',
+    '+            if not path or isinstance(path, bool):',
+    '+                return False, f"STALE: Step 3 has no explicit {history} history argument"',
+    '+            if record[field] != sha256_file(str(path)):',
+    '+                return False, f"STALE: Step 3 {history} history differs from its history record"',
+    '+    except (OSError, ValueError, KeyError, TypeError) as exc:',
+    '+        return False, f"STALE: Step 3 history hashes could not be verified: {exc}"',
+    '+    return True, "Step 3 aggregate and both history hashes match"',
+    '+',
+    '+',
+    ' STEP0_IDENTITY_PARAM_KEYS = ("k_clusters", "recommended_window_size")',
+    ' ',
+    ' ',
+    '@@ -2584,6 +2608,32 @@ class WatcherAgent:',
+    '                 return {"success": False, "error": f"HARD: {_s0e}",',
+    '                         "blocked_by": "freshness_hard_failure"}',
+    ' ',
+    '+        # Try to load default params from manifest',
+    '+        default_params = {}',
+    '+        manifest_data = {}',
+    '+        manifest_name = STEP_MANIFESTS.get(step)',
+    '+        if manifest_name:',
+    '+            manifest_path = os.path.join(self.config.manifests_dir, manifest_name)',
+    '+            if os.path.exists(manifest_path):',
+    '+                try:',
+    '+                    with open(manifest_path) as f:',
+    '+                        manifest_data = json.load(f)',
+    '+                    default_params = manifest_data.get("default_params", {})',
+    '+                    logger.debug(f"Loaded default params: {list(default_params.keys())}")',
+    '+                except Exception as e:',
+    '+                    logger.warning(f"Could not load manifest defaults: {e}")',
+    '+',
+    '+        # Merge params: user params override defaults (STEP-SCOPED)',
+    '+        final_params = {**default_params}',
+    '+        if params:',
+    "+            # Only merge params that this step's manifest declares (Team Beta: step-scoped filtering)",
+    '+            allowed_params = set(default_params.keys())',
+    '+            for key, value in params.items():',
+    '+                if key in allowed_params:',
+    '+                    final_params[key] = value',
+    '+                else:',
+    '+                    logger.debug(f"Skipping param \'{key}\' - not declared in step {step} manifest")',
+    '+',
+    '         # FRESHNESS CHECK (Phase 1 Patch v1.1.2)',
+    '         # [S152] --force-step bypass: treat output as stale for forced steps',
+    "         _force_steps = getattr(self.config, 'force_steps', None) or set()",
+    '@@ -2604,10 +2654,13 @@ class WatcherAgent:',
+    '                 "blocked_by": "freshness_hard_failure"',
+    '             }',
+    '         ',
+    '+        if is_fresh and step == 3:',
+    '+            is_fresh, freshness_msg = check_step3_history_freshness(final_params)',
+    '+',
+    '         # [STEP1-SEARCH S5] For Step 1 ONLY, file times no longer skip it: Step 1 is due',
+    '         # when the open search has a gap, and that is decided by the search lookup below',
+    '-        # (no open search / search complete are clean stops there). Every other step keeps',
+    '-        # the freshness check unchanged. The hard-failure branch above still applies.',
+    '+        # (no open search / search complete are clean stops there).',
+    '+        # The hard-failure branch above still applies.',
+    '         if is_fresh and step == 1:',
+    '             logger.info(',
+    '                 "Step 1: %s - NOT skipped: Step 1 is due when its open search has a gap "',
+    '@@ -2625,31 +2678,6 @@ class WatcherAgent:',
+    ' ',
+    ' ',
+    ' ',
+    '-        # Try to load default params from manifest',
+    '-        default_params = {}',
+    '-        manifest_name = STEP_MANIFESTS.get(step)',
+    '-        if manifest_name:',
+    '-            manifest_path = os.path.join(self.config.manifests_dir, manifest_name)',
+    '-            if os.path.exists(manifest_path):',
+    '-                try:',
+    '-                    with open(manifest_path) as f:',
+    '-                        manifest_data = json.load(f)',
+    '-                    default_params = manifest_data.get("default_params", {})',
+    '-                    logger.debug(f"Loaded default params: {list(default_params.keys())}")',
+    '-                except Exception as e:',
+    '-                    logger.warning(f"Could not load manifest defaults: {e}")',
+    '-',
+    '-        # Merge params: user params override defaults (STEP-SCOPED)',
+    '-        final_params = {**default_params}',
+    '-        if params:',
+    "-            # Only merge params that this step's manifest declares (Team Beta: step-scoped filtering)",
+    '-            allowed_params = set(default_params.keys())',
+    '-            for key, value in params.items():',
+    '-                if key in allowed_params:',
+    '-                    final_params[key] = value',
+    '-                else:',
+    '-                    logger.debug(f"Skipping param \'{key}\' - not declared in step {step} manifest")',
+    '-',
+    '         # [W3 2026-11-27] one run id per Step 5 dispatch, made here (after any freshness skip) when the manifest',
+    "         # declares binding_run_id; always overwrites a caller's value. Stamped on every result returned below.",
+    '         _w3_run = None',
+    '@@ -4214,6 +4242,9 @@ class WatcherAgent:',
+    '         """',
+    '         Run the full pipeline from start_step to end_step.',
+    ' ',
+    '+        Returns an outcome with success only when the requested range completes.',
+    "+        A halted step includes failed_step and the child's return_code, if any.",
+    '+',
+    '         Args:',
+    '             start_step: First step to run (1-6)',
+    '             end_step: Last step to run (1-6)',
+    '@@ -4285,8 +4316,11 @@ class WatcherAgent:',
+    '                 print("Reason: Unknown (halt file exists)")',
+    '             print(f"\\nTo resume: python3 -m agents.watcher_agent --clear-halt")',
+    '             print("="*60 + "\\n")',
+    '-            return',
+    '+            return {"success": False, "error": "Pipeline blocked by safety halt",',
+    '+                    "blocked_by": "safety_halt", "safety_start_blocked": True}',
+    '         self._pipeline_running = True',
+    '+        outcome = {"success": False}',
+    '+        step_started = False',
+    "         _why_normal_end = False  # [W2 2026-11-27] invocation-local; True only at the loop's normal end (below)",
+    '         training_health_retries = 0  # Session 76: RETRY param-threading counter',
+    '         self.current_step = start_step',
+    '@@ -4315,6 +4349,10 @@ class WatcherAgent:',
+    '                 # Safety check',
+    '                 if not check_safety():',
+    '                     logger.error("Safety halt detected - stopping pipeline")',
+    '+                    outcome["blocked_by"] = "safety_halt"',
+    '+                    if not step_started:',
+    '+                        outcome["safety_start_blocked"] = True',
+    '+                        outcome["error"] = "Pipeline blocked by safety halt"',
+    '                     break',
+    ' ',
+    '                 step = self.current_step',
+    '@@ -4342,6 +4380,7 @@ class WatcherAgent:',
+    '                     _lb["model_before"] = step5_model_hashes()',
+    ' ',
+    '                 # Run the step ([B109] or first settle the window an earlier stop or kill left)',
+    '+                step_started = True',
+    '                 results = (_lb and step == 1 and self._loopback_resume(_lb)) or self.run_step(',
+    '                     step, params, _pin_bundle=_pin_bundle)',
+    ' ',
+    '@@ -4417,6 +4456,11 @@ class WatcherAgent:',
+    '                                                             reasoning=getattr(decision, "reasoning", None))))',
+    ' ',
+    '                 if not should_continue:',
+    '+                    # _handle_proceed stops the loop at the final pipeline step.',
+    '+                    if decision.recommended_action == "proceed":',
+    '+                        outcome["success"] = step == end_step',
+    '+                    else:',
+    '+                        outcome.update(failed_step=step, return_code=results.get("return_code"))',
+    '                     break',
+    ' ',
+    '                 # If retry, stay on same step; if proceed, move to next',
+    '@@ -4548,6 +4592,9 @@ class WatcherAgent:',
+    '             except Exception as _why_auto_err:',
+    '                 logger.error("[WATCHER][WHY-REPORT] automatic why-report hook failed (pipeline result unchanged): "',
+    '                              "%r", _why_auto_err, exc_info=True)',
+    '+        if _why_normal_end and start_step <= end_step:',
+    '+            outcome["success"] = True',
+    '+        return outcome',
+    ' ',
+    '     def _get_step_trials(self, step: int, params: dict = None) -> int:',
+    '         """Get expected number of trials for a step from manifest."""',
+    '@@ -4952,23 +4999,27 @@ class WatcherAgent:',
+    '             end_step = max(steps_to_run)',
+    '             try:',
+    '                 result = self.run_pipeline(start_step, end_step)',
+    '-                if isinstance(result, dict) and result.get("loopback_start_refused"):  # [B109]',
+    '-                    self._lb_refused_requests = {*getattr(self, "_lb_refused_requests", ()), request_id}',
+    '-                    self._approval_stays_pending(request, approval_path)',
+    '-                    notify_telegram(',
+    '-                        f"[WATCHER][START REFUSED] approved request {request_id} is NOT done and stays "',
+    '-                        "pending. Once the block named in the text before this one is lifted: "',
+    '-                        "watcher_agent.py --approve")',
+    '-                    return True',
+    '-                archive_status = "completed_by_watcher"',
+    '-            except Exception as e:',
+    '-                logger.error("[WATCHER][APPROVAL] Pipeline failed: %s", e)',
+    '-                archive_status = "failed_by_watcher"',
+    '+            except Exception:',
+    '+                logger.exception("[WATCHER][APPROVAL] Pipeline raised for %s", request_id)',
+    '+                result = {"success": False}',
+    ' ',
+    '-            # Archive: copy original + status update, then remove',
+    '-            self._archive_pending_approval(',
+    '-                request, approval_path, archive_status',
+    '-            )',
+    '+            if isinstance(result, dict) and result.get("loopback_start_refused"):  # [B109]',
+    '+                self._lb_refused_requests = {*getattr(self, "_lb_refused_requests", ()), request_id}',
+    '+                self._approval_stays_pending(request, approval_path)',
+    '+                notify_telegram(',
+    '+                    f"[WATCHER][START REFUSED] approved request {request_id} is NOT done and stays "',
+    '+                    "pending. Once the block named in the text before this one is lifted: "',
+    '+                    "watcher_agent.py --approve")',
+    '+                return True',
+    '+            if isinstance(result, dict) and result.get("safety_start_blocked"):',
+    '+                self._approval_stays_pending(request, approval_path)',
+    '+                return True',
+    '+',
+    '+            completed = isinstance(result, dict) and result.get("success") is True',
+    '+            archive_status = "completed_by_watcher" if completed else "failed_by_watcher"',
+    '+            self._archive_pending_approval(request, approval_path, archive_status)',
+    '+            if not completed:',
+    '+                notify_telegram(f"[WATCHER][APPROVAL] Pipeline failed for approved request {request_id}")',
+    '             return True',
+    ' ',
+    '         else:',
+    '@@ -5092,6 +5143,17 @@ class WatcherAgent:',
+    ' # CLI',
+    ' # ════════════════════════════════════════════════════════════════════════════════',
+    ' ',
+    '+APPROVAL_HALT_EXIT_CODE = 4',
+    '+',
+    '+',
+    '+def _pipeline_failure_exit_code(outcome):',
+    '+    """Return a nonzero process status for an unsuccessful pipeline outcome."""',
+    '+    code = outcome.get("return_code") if isinstance(outcome, dict) else None',
+    '+    if not isinstance(code, int) or code in (2, 3, APPROVAL_HALT_EXIT_CODE):',
+    '+        return 1',
+    '+    return min(255, max(1, code))',
+    '+',
+    '+',
+    ' def main():',
+    '     parser = argparse.ArgumentParser(',
+    '         description="Watcher Agent v2.0.0 - Autonomous pipeline daemon with grammar-constrained LLM"',
+    '@@ -5462,16 +5524,29 @@ def main():',
+    '         print()',
+    ' ',
+    '         # Dispatch',
+    '-        result = watcher.run_pipeline(min(steps), max(steps))',
+    '+        try:',
+    '+            result = watcher.run_pipeline(min(steps), max(steps))',
+    '+        except Exception:',
+    '+            logger.exception("[WATCHER][APPROVAL] Pipeline raised for %s", request_id)',
+    '+            result = {"success": False}',
+    '         if isinstance(result, dict) and result.get("loopback_start_refused"):  # [B109] no step ran',
+    '             print(f"NOT RUN: {result[\'error\']}\\nThe request stays pending.")',
+    '             sys.exit(3)',
+    ' ',
+    '+        if isinstance(result, dict) and result.get("safety_start_blocked"):',
+    '+            print(f"NOT RUN: {result[\'error\']}\\nThe request stays pending.")',
+    '+            sys.exit(APPROVAL_HALT_EXIT_CODE)',
+    '+',
+    '         # Archive (uses watcher_requests/archive/ per TB-REQ-2.2)',
+    '+        completed = isinstance(result, dict) and result.get("success") is True',
+    '         watcher._archive_pending_approval(',
+    '-            request, approval_path, "completed_by_cli", approved_by="watcher_cli"',
+    '+            request, approval_path, "completed_by_cli" if completed else "failed_by_cli",',
+    '+            approved_by="watcher_cli"',
+    '         )',
+    '-        print(f"Approval archived. Pipeline complete.")',
+    '+        if not completed:',
+    '+            print("Approval archived. Pipeline failed.")',
+    '+            sys.exit(_pipeline_failure_exit_code(result))',
+    '+        print("Approval archived. Pipeline complete.")',
+    ' ',
+    '     elif args.evaluate:',
+    '         # Evaluate single file',
+    '@@ -5499,13 +5574,13 @@ def main():',
+    '     elif args.run_pipeline:',
+    '         # Parse params JSON if provided',
+    '         override_params = None',
+    '-        if args.params:',
+    '+        if args.params is not None:',
+    '             try:',
+    '                 override_params = json.loads(args.params)',
+    '                 logger.info(f"CLI param overrides: {override_params}")',
+    '             except json.JSONDecodeError as e:',
+    '                 print(f"ERROR: Invalid JSON in --params: {e}")',
+    '-                return',
+    '+                sys.exit(1)',
+    '         # [S172 RUN-4 ROUTE-A / R1 BLOCKER 1] THE ONLY OPERATOR-AUTHORITY SEAM.',
+    '         # This branch is the real human `--run-pipeline --params` entry point,',
+    '         # so it -- and nothing else in the codebase -- may populate the',
+    '@@ -5524,6 +5599,15 @@ def main():',
+    '         if isinstance(result, dict) and result.get("loopback_start_refused"):  # [B109] no step ran',
+    '             print(f"NOT RUN: {result[\'error\']}")',
+    '             sys.exit(3)',
+    '+        if isinstance(result, dict):',
+    '+            if result.get("blocked_by") in {',
+    '+                "safety_halt",',
+    '+                "step1_partial_warm_start_pin",',
+    '+                "step1_unauthorized_warm_start_pin",',
+    '+            }:',
+    '+                sys.exit(1)',
+    '+            if result.get("failed_step") is not None:',
+    '+                sys.exit(_pipeline_failure_exit_code(result))',
+    ' ',
+    '     elif args.daemon:',
+    '         watcher.run_daemon()',
+]
+
+
+def _b143_b144_undo(watcher_source):
+    lines = watcher_source.split("\n")
+    for old, new in reversed(_patch_hunks(B143_B144_HUNKS)):
+        matches = [i for i in range(len(lines) - len(new) + 1) if lines[i:i + len(new)] == new]
+        assert len(matches) == 1, ("B143/B144 hunk not in live WATCHER as recorded", new)
+        at, = matches
+        lines[at:at + len(new)] = old
+    return "\n".join(lines)
+
+
+def test_argv_builders_unchanged(W, W_base, tmp_path):
+    """Audit live argv builder source and allow only the recorded WATCHER edits."""
+    watcher_source = (CODE_ROOT / "agents" / "watcher_agent.py").read_text()
+    if "def check_step3_history_freshness(" in watcher_source:
+        watcher_source = _b143_b144_undo(watcher_source)
+
     w3_plus, w3_minus = _w3_patch_lines()
     for name in ("run_step", "_build_retry_params", "_get_max_training_retries"):
         new = inspect.getsource(getattr(W.WatcherAgent, name)).splitlines(keepends=True)
         base = inspect.getsource(getattr(W_base.WatcherAgent, name)).splitlines(keepends=True)
+        if name == "run_step" and hasattr(W, "check_step3_history_freshness"):
+            new = _watcher_method(name, watcher_source)
         if any(S109B_MARK in l or "[R1-5(c)" in l or "[R1-7" in l for l in new):
-            new = _s109b_method(name)   # [s109b 2026-12-05] its lines undone; the other undos follow
+            new = _s109b_method(name, watcher_source)   # [s109b 2026-12-05] its lines undone; the other undos follow
         if name == "run_step" and any("[W3 2026-11-27]" in l for l in new):
             # [W3 2026-11-27, owner decisions 1-2] the W3 owner patch makes the Step 5 run id in run_step and
             # stamps it on every returned result; those lines are its own (+ lines out of new, - lines out of base),
@@ -696,10 +1027,17 @@ def test_argv_builders_unchanged(W, W_base):
         elif any("[N1" in l for l in new):
             new = [l for l in new if "[N1" not in l]   # [N1 item 6 lane N] its lines change no base line
         assert new == base, name
-    diff = subprocess.run(["git", "-C", str(WORKTREE), "diff", "--no-color", "-U0", BASE_REV, "--",
-                           "agents/watcher_agent.py"], capture_output=True, text=True).stdout
     if CODE_ROOT == WORKTREE:
-        added = [l for l in diff.splitlines() if l.startswith("+") and not l.startswith("+++")]
+        historical = tmp_path / "historical_watcher.py"
+        historical.write_bytes(subprocess.check_output(
+            ["git", "-C", str(WORKTREE), "show", f"{BASE_REV}:agents/watcher_agent.py"]))
+        live = tmp_path / "live_watcher.py"
+        live.write_text(watcher_source)
+        diff = subprocess.run(
+            ["git", "diff", "--no-index", "--no-color", "-U0", str(historical), str(live)],
+            capture_output=True, text=True)
+        assert diff.returncode in (0, 1), diff.stderr
+        added = [l for l in diff.stdout.splitlines() if l.startswith("+") and not l.startswith("+++")]
         # [W2 2026-11-27] the owner patch (docs/drafts/unit_w/W2_OWNER_LAND.patch) adds its own lines at the end
         # of run_pipeline; the tree is right with it applied in full or not at all, and the 9 stay as they were
         w2p = WORKTREE / "docs" / "drafts" / "unit_w" / "W2_OWNER_LAND.patch"

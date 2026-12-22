@@ -714,7 +714,10 @@ To view full diagnostics:
             end_step = max(steps)
             
             logger.info(f"Executing learning loop: steps {start_step} to {end_step}")
-            self.watcher_agent.run_pipeline(start_step, end_step, params)
+            outcome = self.watcher_agent.run_pipeline(start_step, end_step, params)
+            if not isinstance(outcome, dict) or outcome.get("success") is not True:
+                logger.warning("Learning loop did not complete: %s", outcome)
+                return False
             
             # Update cooldown state
             self.cooldown.last_retrain_at = datetime.now(timezone.utc).isoformat()

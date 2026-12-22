@@ -1204,7 +1204,7 @@ def run_driver(d, sc, wpath, mode, tag):
     return json.loads(line[0][7:])
 
 
-def hook_behaviour(d, sc, wpath, tag, modes=HOOK_MODES):
+def hook_behaviour(d, sc, wpath, tag, modes=HOOK_MODES, expected_outcomes=None):
     """(ok, detail): normal end -> one call after 'finished'; off/halt/shutdown/escalate/clean stop -> none."""
     out = {mode: run_driver(d, sc, wpath, mode, tag) for mode in modes}
     want_calls = {"on": 1, "raise": 1}
@@ -1215,7 +1215,8 @@ def hook_behaviour(d, sc, wpath, tag, modes=HOOK_MODES):
             bad.append(f"{mode}: {n} calls")
         if r["steps"] != HOOK_STEPS.get(mode, [5, 6]):
             bad.append(f"{mode}: steps {r['steps']}")
-        if r["returned"] is not None:
+        expected = None if expected_outcomes is None else expected_outcomes[mode]
+        if r["returned"] != expected:
             bad.append(f"{mode}: returned {r['returned']!r}")
     if "on" in out:
         fin = [i for i, r in enumerate(out["on"]["records"]) if r[1] == "Pipeline execution finished"]
@@ -1294,7 +1295,15 @@ def check_installed(d, sc, wpath, ppath, tag):
     run_path = Path(sc) / "agents" / f"watcher_agent_chk_{tag}.py"     # next to the scratch: REPO_ROOT is the scratch
     if Path(wpath).resolve() != run_path.resolve():
         shutil.copy2(wpath, run_path)
-    ok, det = hook_behaviour(d, sc, run_path, f"inst_{tag}", modes=("on", "halt", "shutdown"))
+    expected = None
+    if "def check_step3_history_freshness(" in run_path.read_text():
+        expected = {
+            "on": {"success": True},
+            "halt": {"success": False, "blocked_by": "safety_halt"},
+            "shutdown": {"success": False},
+        }
+    ok, det = hook_behaviour(d, sc, run_path, f"inst_{tag}", modes=("on", "halt", "shutdown"),
+                             expected_outcomes=expected)
     return ok, f"markers ok, policy keys ok; behaviour: {det}"
 
 

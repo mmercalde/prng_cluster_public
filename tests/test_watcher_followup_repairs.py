@@ -330,17 +330,21 @@ def f1_b():
     return ok, f"run_step calls={o['run_step']}, current_step={o['current_step']}, halt={o['halt_file']}"
 
 
-def _same_as_base(stub, start, end, expect):
+def _same_as_base(stub, start, end, expect, expected_outcome):
     live = _summ(drive_pipeline(live_rp(), stub, start, end))
     fn, ns = base_rp()
     with patched(ns, check_safety=lambda: True, PROGRESS_DISPLAY_AVAILABLE=False):
         base = _summ(drive_pipeline(fn, stub, start, end))
-    return live == base and expect(live), f"live={live} base={'same' if live == base else base}"
+    outcome = live.pop("returned")
+    base_outcome = base.pop("returned")
+    ok = live == base and expect(live) and outcome == expected_outcome and base_outcome is None
+    return ok, f"live={live} base={'same' if live == base else base}; outcome={outcome!r}"
 
 
 def f1_c():
     return _same_as_base(lambda s: {"success": False, "return_code": 1}, 1, 2,
-                         lambda o: o["escalate"] == 1 and o["halt_file"] and o["run_step"] == [1])
+                         lambda o: o["escalate"] == 1 and o["halt_file"] and o["run_step"] == [1],
+                         {"success": False, "failed_step": 1, "return_code": 1})
 
 
 def f1_d():
@@ -356,7 +360,8 @@ def f1_d():
 def f1_e():
     return _same_as_base(lambda s: {"success": True}, 1, 2,
                          lambda o: o["escalate"] == 0 and not o["halt_file"]
-                         and o["run_step"] == [1, 2] and o["current_step"] == 3)
+                         and o["run_step"] == [1, 2] and o["current_step"] == 3,
+                         {"success": True})
 
 
 def f1_mut():
