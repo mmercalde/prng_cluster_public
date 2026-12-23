@@ -63,3 +63,7 @@ Written only by `scripts/beta_relay.py`. One row per `OBJECTION` that Beta label
 | X-U0-LABEL | R1 | Q1. Leak | 2026-12-22 10:56 PST | Printing the inherited chain needs a caller that logs the traceback, and the submitted unit has no such caller. |
 | X-B137-DEAD-RIG | R1 | Q5 · Accepted hashes | 2026-12-22 14:53 PST | Replacing a checked result before merge requires another writer in the private run folder, which I did not find on the ordinary path. |
 | X-FETCH-TRANSPORT | R2 | Q4 Error chains | 2026-12-23 09:56 PST | A wait callback must itself raise a chained transport FetchError, which no current production caller is shown to do. |
+| X-NOTICE-WRITER | R1 | Q1 Append | 2026-12-23 10:29 PST | reproducing a duplicate requires replaying a read v2 seal into a different file containing v1, which no current caller does. |
+| X-NOTICE-WRITER | R1 | Q2 Reader | 2026-12-23 10:29 PST | an injected missing-file error after a successful open silently empties the result, with no such failure observed on local storage. |
+| X-NOTICE-WRITER | R1 | Q4 Output | 2026-12-23 10:29 PST | the exposed values require atypical filenames or foreign fields and no current caller displays this output. |
+| X-NOTICE-WRITER | R1 | Q5 Errors | 2026-12-23 10:29 PST | a valid path with 1,050 missing directories exhausted the stack, well beyond the staging paths in use. |
