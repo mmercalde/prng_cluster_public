@@ -501,8 +501,12 @@ def bind_stream(ws, watch_pointer_arg=None, ledger_dir_arg=None):
         return want, False
     if err != "missing":
         raise LoopRefusal("STREAM_BINDING_UNREADABLE", f"{bpath}: {err}")
+    import pool_contract as PC
+    # B183 ruling (b), owner 2026-12-19 8:54 PM: a header-only sealed ledger is the empty state;
+    # owner 2026-12-20 7:55 AM (A1): the same for a header-only receipts file (same predicate)
     used = [p for p in (ws.ledger, ws.receipts, ws.grades, ws.known_log)
-            if os.path.isfile(p) and os.path.getsize(p) > 0]
+            if os.path.isfile(p) and os.path.getsize(p) > 0
+            and not (p in (ws.ledger, ws.receipts) and PC.ledger_is_header_only(p))]
     # the known log is written by intake for this stream before the first grade; it may exist
     if [p for p in used if p != ws.known_log]:
         raise LoopRefusal("STREAM_UNBOUND_LEDGER",

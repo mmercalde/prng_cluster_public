@@ -96,6 +96,14 @@ SCHEMA_OUTCOME_KNOWN = "tfm.e2e.outcome_known.v1"          # fix 4 (F1)
 # never later read as a record or a receipt, even if the closing write is itself cut short.
 TORN_CLOSER = b"#TORN-TAIL-CLOSED\n"
 OPEN_TAIL = "open tail: last line has no final newline (an append cut short or in progress)"
+# B183 (owner 2026-12-19 7:28 PM, 8:54 PM): the approved setup header of the sealed ledger, written
+# once by the setup command (row B176). Approved = exactly this template, one ASCII line of compact
+# JSON in this key order, where only the time varies, as a valid UTC time in exactly the form
+# YYYY-MM-DDTHH:MM:SSZ; then one LF. read_ledger skips it on physical line 1 only.
+SETUP_HEADER_RE = re.compile(
+    rb'\{"format_version":1,"created_by":"outcome-known-setup",'
+    rb'"created_utc":"([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2})Z"\}')
+SETUP_HEADER_LEN = 92                  # bytes of an approved header, its LF excluded
 DRAW_SPACE = 1000
 SESSIONS = ("midday", "evening")
 SESSION_TIME_RANK = {"midday": 0, "evening": 1}   # real-time order within a date
@@ -811,21 +819,55 @@ def outcome_known_intake(log_path, read_keys, *, source, _now=None):
              "keys_written": written, "adopted": adopted}, payload)
 
 
+def is_setup_header(line):
+    """B183: True only when `line` (the bytes of one physical line, its LF excluded) is exactly an
+    approved setup header (SETUP_HEADER_RE, and the time is a valid UTC time). Anything else,
+    however close (other key order, spaces, a CR, another value, an invalid time), is False."""
+    if not isinstance(line, (bytes, bytearray)) or len(line) != SETUP_HEADER_LEN:
+        return False
+    m = SETUP_HEADER_RE.fullmatch(line)
+    if m is None:
+        return False
+    try:
+        datetime(*(int(g) for g in m.groups()), tzinfo=timezone.utc)
+    except ValueError:
+        return False
+    return True
+
+
+def ledger_is_header_only(path):
+    """B183 ruling (b), owner 2026-12-19 8:54 PM: a ledger whose whole content is one approved
+    header line and its LF is the empty state. Missing, 0-byte, or anything more or less is not."""
+    p = Path(path)
+    try:
+        if not p.is_file() or p.stat().st_size != SETUP_HEADER_LEN + 1:
+            return False
+        raw = p.read_bytes()
+    except OSError:
+        return False
+    return raw.endswith(b"\n") and raw.count(b"\n") == 1 and is_setup_header(raw[:-1])
+
+
 def read_ledger(path):
     """[(lineno, line_sha256, obj_or_None, parse_error_or_None)]. A missing file is []. Blank
     lines and bad JSON are kept as entries (graded ERROR_MALFORMED), not skipped.
     fix 4 (F2): the last line without a final newline is returned with error OPEN_TAIL whatever it
-    holds (a complete JSON object too): it is never a record, never graded and claims nothing."""
+    holds (a complete JSON object too): it is never a record, never graded and claims nothing.
+    B183 (owner 2026-12-19 7:28 PM): a closed physical line 1 that is exactly an approved setup
+    header (is_setup_header) yields no entry; every other line, and line 1 when it is anything
+    else, is read as before, and every line keeps its physical number."""
     p = Path(path)
     if not p.is_file():
         return []
     closed, tail = _jsonl_closed_lines(p)
     out = []
     for lineno, line in closed + ([tail] if tail else []):
-        lsha = sha256_bytes(line)
         if tail is not None and lineno == tail[0]:
-            out.append((lineno, lsha, None, OPEN_TAIL))
+            out.append((lineno, sha256_bytes(line), None, OPEN_TAIL))
             continue
+        if lineno == 1 and is_setup_header(line):
+            continue
+        lsha = sha256_bytes(line)
         if not line.strip():
             out.append((lineno, lsha, None, "blank line"))
             continue
