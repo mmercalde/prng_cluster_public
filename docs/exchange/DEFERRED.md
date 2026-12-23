@@ -67,3 +67,4 @@ Written only by `scripts/beta_relay.py`. One row per `OBJECTION` that Beta label
 | X-NOTICE-WRITER | R1 | Q2 Reader | 2026-12-23 10:29 PST | an injected missing-file error after a successful open silently empties the result, with no such failure observed on local storage. |
 | X-NOTICE-WRITER | R1 | Q4 Output | 2026-12-23 10:29 PST | the exposed values require atypical filenames or foreign fields and no current caller displays this output. |
 | X-NOTICE-WRITER | R1 | Q5 Errors | 2026-12-23 10:29 PST | a valid path with 1,050 missing directories exhausted the stack, well beyond the staging paths in use. |
+| X-B35-PIN-DEFAULT | R1 | Q3 · Pair check | 2026-12-23 11:32 PST | The unchanged-pair case needs both a transient snapshot failure and a successful child that writes nothing, and I found no such normal exit in the reviewed pin-mode launcher. |
