@@ -495,7 +495,7 @@ def train_neural_net(X_train, y_train, X_val, y_val, params: dict, save_path: st
                      use_leaky_relu: bool = False, dropout_override: float = None,
                      batch_mode: str = 'auto', diagnostics_options: dict = None,
                      binding: dict = None, scale_guard: str = None,
-                     near_constant_rel_spread: float = None) -> dict:
+                     near_constant_rel_spread: float = None, nan_fill: str = None) -> dict:
     """
     Train PyTorch Neural Net with GPU (CUDA).
     
@@ -514,6 +514,10 @@ def train_neural_net(X_train, y_train, X_val, y_val, params: dict, save_path: st
         float32 arithmetic). Only when a guard is REQUESTED (not None) do the scale-guard record fields
         and the train/val input hashes appear in the return dict and checkpoint.
       - near_constant_rel_spread: value_constant mode only; None (default) = OFF.
+      - nan_fill: [B150 r2 s475a, owner 2026-12-20 Q1 (b)] None (default) = the legacy lines, output exactly as
+        before. 'train_mean' (Step 5 --nn-nan-fill on): legacy_zero_std branch with NaN-safe train-fold statistics
+        and every non-finite input cell filled with the train mean (0 after scaling), utils/nn_nan_fill.py; the
+        checkpoint carries nan_fill and nan_fill_zero_columns, the result carries nan_fill_record.
     """
     import torch
     import torch.nn as nn
@@ -547,6 +551,14 @@ def train_neural_net(X_train, y_train, X_val, y_val, params: dict, save_path: st
         if near_constant_rel_spread is not None:
             raise ValueError("near_constant_rel_spread needs scale_guard='value_constant'")
         scale_guard = 'legacy_zero_std'
+    if nan_fill is not None:  # [B150 r2] Step 5's legacy branch only
+        from utils.nn_nan_fill import NAN_FILL_POLICY as _nf_policy
+        if nan_fill != _nf_policy:
+            raise ValueError(f"nan_fill must be None or {_nf_policy!r}, not {nan_fill!r}")
+        if scale_guard != 'legacy_zero_std':
+            raise ValueError("nan_fill needs the legacy_zero_std scale guard (value_constant refuses non-finite X)")
+    nan_fill_record = None
+    nan_fill_zero_columns = None
     if normalize_features and scale_guard == 'value_constant':
         # Shared helper: constant by value, Step 6 arithmetic (utils/nn_feature_scaler.py).
         scaler_mean, scaler_scale, scaler_record = fit_feature_scaler(
@@ -558,6 +570,19 @@ def train_neural_net(X_train, y_train, X_val, y_val, params: dict, save_path: st
               f"{scaler_record['n_near_constant_columns']} near-constant, "
               f"scale range [{scaler_scale.min():.4f}, {scaler_scale.max():.4f}]",
               file=sys.stderr)
+    elif normalize_features and nan_fill is not None:
+        # [B150 r2] legacy arithmetic on finite train columns; NaN-safe train-fold mean/std elsewhere; fill -> 0
+        from utils import nn_nan_fill as _nf
+        scaler_mean, scaler_scale, nan_fill_zero_columns = _nf.fit(X_train)   # train fold only
+        X_train, _nf_tr = _nf.transform(X_train, scaler_mean, scaler_scale, nan_fill_zero_columns)
+        X_val, _nf_vl = _nf.transform(X_val, scaler_mean, scaler_scale, nan_fill_zero_columns)
+        nan_fill_record = _nf.fold_record(_nf_tr, _nf_vl, nan_fill_zero_columns, len(X_train), len(X_val))
+        print(f"[CAT-B] Input normalization applied: {X_train.shape[1]} features, "
+              f"scale range [{scaler_scale.min():.4f}, {scaler_scale.max():.4f}]",
+              file=sys.stderr)
+        if nan_fill_record['columns']:
+            print(f"[B150] NN NaN fill (train-fold mean, 0 after scaling): columns {nan_fill_record['columns']}",
+                  file=sys.stderr)
     elif normalize_features:
         # legacy_zero_std: original Category B lines, unchanged.
         scaler_mean = X_train.mean(axis=0).astype(np.float32)
@@ -815,6 +840,10 @@ def train_neural_net(X_train, y_train, X_val, y_val, params: dict, save_path: st
         if scaler_mean is not None:
             checkpoint_data['scaler_mean'] = scaler_mean  # numpy array
             checkpoint_data['scaler_scale'] = scaler_scale  # numpy array
+        if nan_fill_record is not None:
+            # [B150 r2] predict fills the same way (utils/nn_nan_fill.apply_saved); absent key = no fill, as before
+            checkpoint_data['nan_fill'] = nan_fill
+            checkpoint_data['nan_fill_zero_columns'] = list(nan_fill_zero_columns)
         _w3_ck_sha = None
         if binding and enable_diagnostics and _nn_diag is not None:
             # [W3] the checkpoint is saved ONCE into this model's run-local staging dir, hashed there, and the
@@ -912,6 +941,9 @@ def train_neural_net(X_train, y_train, X_val, y_val, params: dict, save_path: st
         'y_mean': y_mean,
         'y_std': y_std,
     }
+    if nan_fill_record is not None:  # [B150 r2] per-column fill counts of this fit (train fold and validation)
+        _nn_result['nan_fill'] = nan_fill
+        _nn_result['nan_fill_record'] = nan_fill_record
     if _sg_requested:
         # [selfplay NN, D2] input scale guard and what the net was fed (requested guard only)
         _nn_result.update({
@@ -1053,6 +1085,10 @@ def main():
                         choices=['value_constant', 'legacy_zero_std'],
                         help='NN input scale guard. Omitted: legacy_zero_std (== 0 rule), output as before. '
                              'value_constant: constant-by-value columns map to 0 (selfplay path)')
+    parser.add_argument('--nan-fill', type=str, default=None, choices=['train_mean'],
+                        help='[B150 r2] NN only, legacy scale guard: NaN-safe train-fold mean/std, non-finite cells '
+                             'filled with the train mean (0 after scaling). Omitted: the legacy lines, as before. '
+                             'Step 5 passes it under --nn-nan-fill on (its default)')
     parser.add_argument('--near-constant-rel-spread', type=float, default=None,
                         help='value_constant only: treat (max-min) <= t*max|x| as constant '
                              '(scale 1.0). Default OFF')
@@ -1160,6 +1196,8 @@ def main():
                 _sg_kw['scale_guard'] = args.scale_guard
             if getattr(args, 'near_constant_rel_spread', None) is not None:
                 _sg_kw['near_constant_rel_spread'] = args.near_constant_rel_spread
+            if getattr(args, 'nan_fill', None) is not None:  # [B150 r2] omitted -> keyword omitted, call as before
+                _sg_kw['nan_fill'] = args.nan_fill
             result = train_neural_net(
                 X_train, y_train, X_val, y_val, params, save_path,
                 getattr(args, 'enable_diagnostics', False),

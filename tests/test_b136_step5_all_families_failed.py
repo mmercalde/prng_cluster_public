@@ -810,20 +810,135 @@ def _func_src(text, name):
     return ast.get_source_segment(text, node)
 
 
+# [B150 amendment, owner 2026-12-20 3:48 PM item 2, j6 (a)] The only change allowed in the body of
+# load_survivors_with_features since c832b4f: B150 (ii)'s fallback (ijson stops on a NaN/Infinity token, so the whole
+# file is read again with json, as the no-ijson path reads it). Each entry is (lines at c832b4f, lines now). Each old
+# block must occur exactly once in the c832b4f body; the c832b4f body with these edits applied must equal the current
+# body byte for byte. Any other change to the body turns j6 red.
+_J6_B150_READ_LOOP = [
+    "        with open(survivors_file, 'rb') as f:\n",
+    "            parser = ijson.items(f, 'item')\n",
+    "            for item in parser:\n",
+    "                if isinstance(item, dict):\n",
+    "                    seeds.append(item.get('seed', 0))\n",
+    "                    \n",
+    "                    # Extract features in order\n",
+    "                    features = item.get('features', {})\n",
+    "                    feature_vector = [features.get(fn, 0.0) for fn in feature_names]\n",
+    "                    X_list.append(feature_vector)\n",
+    "                    \n",
+    "                    # Extract target\n",
+    "                    if target_field in features:\n",
+    "                        y_list.append(features[target_field])\n",
+    "                    elif target_field in item:\n",
+    "                        y_list.append(item[target_field])\n",
+    "                    else:\n",
+    "                        y_list.append(0.0)\n",
+]
+J6_B150_FALLBACK_EDITS = [
+    # ijson is imported first; a missing ijson goes to the json path as before
+    (["    # Load data\n",
+      "    try:\n",
+      "        import ijson\n",
+      "        \n"],
+     ["    # Load data\n",
+      "    data = None\n",
+      "    try:\n",
+      "        import ijson\n",
+      "    except ImportError:\n",
+      "        ijson = None\n",
+      "    if ijson is not None:\n"]),
+    # the ijson read loop, unchanged except one more indent level inside try, and its except clause
+    (_J6_B150_READ_LOOP,
+     ["        try:\n"] + ["    " + line for line in _J6_B150_READ_LOOP] +
+     ["        except (ValueError, ijson.JSONError):\n",
+      "            # [B150 r2 (ii)] ijson refuses NaN/Infinity tokens (every backend, ijson 3.4): the whole file is read\n",
+      "            # again as the no-ijson path reads it, so both read paths give the same rows\n",
+      "            X_list = y_list = seeds = None   # the partial ijson rows are freed before the second read\n",
+      "            data = _b150_json_rows(survivors_file)\n"]),
+    # the arrays are built from the ijson rows only when ijson read the whole file; json.load moves to _b150_json_rows
+    (["        X = np.array(X_list, dtype=np.float32)\n",
+      "        y = np.array(y_list, dtype=np.float32)\n",
+      "        \n",
+      "    except ImportError:\n",
+      "        # Fallback to full load\n",
+      "        with open(survivors_file) as f:\n",
+      "            data = json.load(f)\n",
+      "        \n"],
+     ["        if data is None:\n",
+      "            X = np.array(X_list, dtype=np.float32)\n",
+      "            y = np.array(y_list, dtype=np.float32)\n",
+      "    else:\n",
+      "        # Fallback to full load\n",
+      "        data = _b150_json_rows(survivors_file)   # the same json.load(f) as before\n",
+      "    if data is not None:\n"]),
+]
+
+
+def _j6_apply_b150_edits(base_body):
+    """The c832b4f body with exactly the B150 fallback edits applied (each old block found exactly once)."""
+    lines = base_body.splitlines(True)
+    for old, new in J6_B150_FALLBACK_EDITS:
+        at = [i for i in range(len(lines) - len(old) + 1) if lines[i:i + len(old)] == old]
+        assert len(at) == 1, f"B150 edit anchor found {len(at)} times in the {BASE_REV} body: {old[0]!r}"
+        lines[at[0]:at[0] + len(old)] = new
+    return "".join(lines)
+
+
+# [B150 r3b, owner 2026-12-20 6:48 PM item 2, G1 (attack s496a)] B150 moved the loader's json read (c832b4f, inside
+# the frozen body: "with open(survivors_file) as f: / data = json.load(f)") into the module function _b150_json_rows,
+# outside the body. j6 freezes that function too, byte for byte, as it stands in B150: the same open and json.load as
+# c832b4f's inline read, and nothing else.
+J6_B150_JSON_ROWS_SRC = (
+    "def _b150_json_rows(survivors_file):\n"
+    '    """[B150 r2 (ii)] the plain-json read of the scored file (accepts NaN, Infinity, -Infinity), used when ijson is\n'
+    "    missing and, since round 2, when ijson cannot parse the file (it refuses those tokens): both read paths then\n"
+    '    give the same rows."""\n'
+    "    with open(survivors_file) as f:\n"
+    "        return json.load(f)"
+)
+
+
+def _j6_freeze_problems(selfplay_text, mpo_text):
+    """j6's byte freeze on the given file texts; a list of messages, empty when it holds. survivors_to_xy_step5 equals
+    c832b4f; load_survivors_with_features equals c832b4f plus exactly J6_B150_FALLBACK_EDITS; _b150_json_rows equals
+    J6_B150_JSON_ROWS_SRC."""
+    out = []
+    for path, name, here in [("selfplay_orchestrator.py", "survivors_to_xy_step5", selfplay_text),
+                             ("meta_prediction_optimizer_anti_overfit.py", "load_survivors_with_features", mpo_text)]:
+        base = subprocess.run(["git", "-C", str(REPO), "show", f"{BASE_REV}:{path}"], capture_output=True,
+                              check=True, text=True).stdout
+        want = _func_src(base, name)
+        if name == "load_survivors_with_features":
+            want = _j6_apply_b150_edits(want)
+        if _func_src(here, name) != want:
+            out.append(f"{path}:{name} changed since {BASE_REV}"
+                       + (" beyond the allowed B150 lines" if name == "load_survivors_with_features" else ""))
+    try:
+        got = _func_src(mpo_text, "_b150_json_rows")
+    except StopIteration:
+        got = None
+    if got != J6_B150_JSON_ROWS_SRC:
+        out.append("meta_prediction_optimizer_anti_overfit.py:_b150_json_rows (the json read B150 moved out of the "
+                   "loader body) changed" + (" (missing)" if got is None else ""))
+    return out
+
+
 def test_j6_selfplay_and_the_loader_keep_their_zero_fill(tmp_path):
     """Owner 09:38 "Selfplay keeps its zero-fill." Selfplay's caller: SelfplayOrchestrator._survivors_to_xy
     (selfplay_orchestrator.py, input_profile 'step5') -> survivors_to_xy_step5 (fill: 'y_list.append(0.0)'); the
     Step 5 loader load_survivors_with_features (its two fills) is what selfplay mirrors (Beta X-SELFPLAY-NN R1 :62,
-    tests/test_selfplay_nn.py gate_xy_step5). Both function bodies are byte-identical to c832b4f, and both still fill
-    an absent target with 0.0 and agree on X and y."""
+    tests/test_selfplay_nn.py gate_xy_step5). survivors_to_xy_step5 is byte-identical to c832b4f;
+    load_survivors_with_features is byte-identical to c832b4f plus exactly J6_B150_FALLBACK_EDITS (owner 2026-12-20
+    3:48 PM item 2: only the byte freeze is loosened, to allow exactly the B150 fallback lines). Both still fill an
+    absent target with 0.0 and agree on X and y. _b150_json_rows, where B150 moved the json read, is frozen too
+    (J6_B150_JSON_ROWS_SRC), and the json read paths (ijson blocked; ijson stopped by a NaN token, then the fallback)
+    must give selfplay's X and y as well (G1, owner 2026-12-20 6:48 PM item 2)."""
+    from unittest import mock
     import numpy as np
     import selfplay_orchestrator as so
-    for path, name in [("selfplay_orchestrator.py", "survivors_to_xy_step5"),
-                       ("meta_prediction_optimizer_anti_overfit.py", "load_survivors_with_features")]:
-        base = subprocess.run(["git", "-C", str(REPO), "show", f"{BASE_REV}:{path}"], capture_output=True,
-                              check=True, text=True).stdout
-        here = (REPO / path).read_text() if path != "meta_prediction_optimizer_anti_overfit.py" else MPO_PATH.read_text()
-        assert _func_src(here, name) == _func_src(base, name), f"{path}:{name} changed since {BASE_REV}"
+    problems = _j6_freeze_problems((REPO / "selfplay_orchestrator.py").read_text(), MPO_PATH.read_text())
+    assert not problems, "; ".join(problems)
     rows = json.loads(_rows_j(20, absent={3, 7}))
     f = tmp_path / "s.json"
     f.write_text(json.dumps(rows))
@@ -832,6 +947,25 @@ def test_j6_selfplay_and_the_loader_keep_their_zero_fill(tmp_path):
     assert y[3] == 0.0 and y[7] == 0.0 and np.count_nonzero(y) == 18
     assert np.array_equal(y, ys) and np.array_equal(X, Xs)
     assert "missing from 2 of the 20" in MPO._b136_input_fault(str(f), 0.2)   # Step 5's main() refuses the same file
+    # [G1] the json read paths: the same rows with one NaN token (a feature, not the target), read with ijson (it
+    # stops on the token; the B150 fallback reads the file again through _b150_json_rows) and with ijson blocked;
+    # the file without the token, with ijson blocked. Each must equal selfplay's survivors_to_xy_step5 on the same
+    # rows, NaN-equal.
+    rows_nan = json.loads(json.dumps(rows))
+    rows_nan[0]["features"]["f1"] = float("nan")
+    fn = tmp_path / "s_nan.json"
+    fn.write_text(json.dumps(rows_nan))
+    assert fn.read_text().count("NaN") == 1
+    Xn, yn, _ = so.survivors_to_xy_step5(json.loads(fn.read_text()))
+    assert np.isnan(Xn).sum() == 1 and yn[3] == 0.0 and yn[7] == 0.0
+    cases = [("ijson, one NaN token (fallback)", fn, Xn, yn, False),
+             ("ijson blocked, one NaN token", fn, Xn, yn, True),
+             ("ijson blocked, no token", f, Xs, ys, True)]
+    for label, path, Xw, yw, block in cases:
+        with mock.patch.dict(sys.modules, {"ijson": None} if block else {}):
+            Xg, yg, _, _ = MPO.load_survivors_with_features(str(path))
+        assert np.array_equal(yg, yw, equal_nan=True) and np.array_equal(Xg, Xw, equal_nan=True), (
+            f"{label}: the loader's X/y differ from selfplay's survivors_to_xy_step5 (y[3]={yg[3]}, y[7]={yg[7]})")
 
 
 # --- J (s337a): owner 2026-12-12 16:24 items 4, 5 ("a NaN or Infinity target counts as missing (exit 1); when a row

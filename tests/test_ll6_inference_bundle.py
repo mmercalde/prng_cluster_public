@@ -29,6 +29,13 @@ changed for landing (lead TASK_LL6_LAND_PREP_20261125):
   - a wrong-checkpoint mutant: a second NN of the same family and width replaces the model inside
     the bundle, and A-NORM must fail;
   - the summary records the --baseline-rev actually used.
+  After B150 (s551a, owner ruling 2026-12-22 2:02 PM part A): Step 5 writes a sidecar block nn_nan_fill
+  (setting "on") by default, and the bundle refuses such a model when no input scaler was read. The
+  replay gate LL6.relocated_dir_bundle_keeps_scaler therefore runs on a third NN trained by the real
+  Step 5 CLI with --nn-nan-fill off, whose sidecar has no nn_nan_fill block (as every model written
+  before B150). Two gates were added on the default (fill on) NN: LL6.relocated_fill_on_as_written_refused
+  (the same relocation, "as_written": refused with cause checkpoint_missing) and its control
+  LL6.fill_on_as_written_loads_with_readable_checkpoint (the same sidecar, checkpoint readable: loads).
 
 CPU only. Fixtures are synthetic: tests/test_ll_feature_settings.make_fixture plus the Step 3
 worker (tests/ll_step3_runner.py), and four models trained by the real Step 5 CLI
@@ -57,6 +64,10 @@ os.environ["CUDA_VISIBLE_DEVICES"] = ""
 sys.dont_write_bytecode = True
 REPO = Path(__file__).resolve().parent.parent
 FAMILIES = ("neural_net", "xgboost", "lightgbm", "catboost")
+# [s551a] a neural net trained with Step 5 --nn-nan-fill off: its sidecar has no nn_nan_fill block, the state of
+# every model written before B150. The replay gates (LL6 G4, LL8 q3) run on it; build_fixtures(nofill_nn=True).
+NN_NOFILL_TAG = "neural_net_nofill"
+FIXTURE_TAGS = FAMILIES + ("neural_net_alt", NN_NOFILL_TAG)
 BASELINE_REV = "7f4505aaccebdd284393eb3565e75d09d1c0f3b4"   # main before LL-6 (full sha)
 A_NORM_ATOL = 1e-5            # declared before measurement (target units), as in ch14-learn W2
 RESULTS = []
@@ -144,7 +155,7 @@ def boundary_diff(a, b):
 # ---------------------------------------------------------------------------
 # fixtures (built once; mutant runs reuse them with --models-from)
 # ---------------------------------------------------------------------------
-def build_fixtures(out):
+def build_fixtures(out, nofill_nn=False):
     sys.path.insert(0, str(REPO / "tests"))
     import test_ll_feature_settings as t1
     fx = out / "fx"
@@ -177,6 +188,8 @@ def build_fixtures(out):
         R.mkdir()
         shutil.copy(REPO / "train_single_trial.py", R / "train_single_trial.py")   # TODO-E2E-24
         extra = ["--normalize-features", "--use-leaky-relu"] if fam == "neural_net" else []
+        if tag == NN_NOFILL_TAG:
+            extra += ["--nn-nan-fill", "off"]      # [s551a] the real route to a sidecar without nn_nan_fill
         env = dict(os.environ, PYTHONPATH=str(REPO), CUDA_VISIBLE_DEVICES="", S88_FORCE_LGBM_CPU="1",
                    PYTHONDONTWRITEBYTECODE="1")
         p = subprocess.run([sys.executable, "-u", "-B", str(REPO / "meta_prediction_optimizer_anti_overfit.py"),
@@ -191,6 +204,8 @@ def build_fixtures(out):
             raise RuntimeError(f"Step 5 {fam} failed rc={p.returncode}; see {R}/run.log")
         return R / "models/reinforcement"
     jobs = [(f, f, surv, hist) for f in FAMILIES] + [("neural_net", "neural_net_alt", surv_alt, fx2 / "train.json")]
+    if nofill_nn:
+        jobs.append(("neural_net", NN_NOFILL_TAG, surv, hist))
     with ThreadPoolExecutor(len(jobs)) as ex:
         dirs = dict(zip([j[1] for j in jobs], ex.map(train, jobs)))
     return surv, hist, dirs
@@ -358,6 +373,21 @@ MUTANTS = [
     ("scaler_source_default_as_written", "models/inference_bundle.py",
      'scaler_source: str = "resolved",', 'scaler_source: str = "as_written",', 1, False,
      ["LL6.relocated_dir_bundle_keeps_scaler"]),
+    # [s551a] B150's refusal and its reach (owner ruling 2026-12-22 2:02 PM part A)
+    ("fill_refusal_removed", "models/inference_bundle.py",
+     "_nf_why = nan_fill_problem(meta2, sc)", "_nf_why = None", 1, True,
+     ["LL6.relocated_fill_on_as_written_refused"]),
+    ("old_sidecar_refused", "models/inference_bundle.py",
+     'if not (isinstance(block, dict) and block.get("setting") == "on"):', "if False:", 1, True,
+     ["LL6.relocated_dir_bundle_keeps_scaler"]),
+    ("fill_on_as_written_always_refused", "models/inference_bundle.py",
+     "if _nf_why:",
+     'if _nf_why or (scaler_source == "as_written" and ((meta2 or {}).get("nn_nan_fill") or {}).get("setting") == "on"):',
+     1, True, ["LL6.fill_on_as_written_loads_with_readable_checkpoint"]),
+    ("old_sidecar_as_written_refused", "models/inference_bundle.py",   # only the bundle's as_written load
+     "if _nf_why:",
+     'if _nf_why or (scaler_source == "as_written" and not (meta2 or {}).get("nn_nan_fill")):',
+     1, True, ["LL6.relocated_dir_bundle_keeps_scaler"]),
     ("step6_flag_not_set", "prediction_generator.py",
      "self._normalize_features = True", "self._normalize_features = False", 1, True,
      ["LL6.step6_scaler_identical_to_base", "LL6.step6_cli_default_output_identical_to_base"]),
@@ -521,9 +551,9 @@ def main():
     if a.models_from:
         src = Path(a.models_from).resolve()
         surv, hist = src / "survivors.json", src / "fx" / "train.json"
-        dirs = {f: src / f"models_{f}" / "models/reinforcement" for f in FAMILIES + ("neural_net_alt",)}
+        dirs = {f: src / f"models_{f}" / "models/reinforcement" for f in FIXTURE_TAGS}
     else:
-        surv, hist, dirs = build_fixtures(out)
+        surv, hist, dirs = build_fixtures(out, nofill_nn=True)
     t_fix = time.time() - t0
     rows = json.load(open(surv))
     feats = [r["features"] for r in rows]
@@ -643,25 +673,83 @@ def main():
     # ---- G4 relocated NN directory. [1b, 2026-11-26] Step 6 now reads the scaler from the
     # file the weights were loaded from (Beta X-1B-STEP6-NN R1 Q2), so Step 6 on a relocated
     # dir equals the default (resolved) bundle and differs from the as_written replay.
+    # [s551a] the replay runs on the --nn-nan-fill off NN (sidecar without nn_nan_fill, as before B150); a
+    # refusal from Step 6 or either bundle load (a loader mutant; Step 6 calls the same nan_fill_problem) turns
+    # the gate red with its message instead of ending the run.
     if want("LL6.relocated_dir_bundle_keeps_scaler"):
         reloc = out / "relocated_nn"
-        shutil.copytree(nn_dir, reloc)
+        shutil.copytree(dirs[NN_NOFILL_TAG], reloc)
         m = json.load(open(reloc / "best_model.meta.json"))
+        no_block = "nn_nan_fill" not in m
         m["checkpoint_path"] = "/nonexistent_moved_dir/best_model.pth"
         (reloc / "best_model.meta.json").write_text(json.dumps(m))
-        y6r, g6r = step6_in_process(pg, reloc, rows)
-        br = ib.load_inference_bundle(str(reloc))                       # default scaler_source
-        bw = ib.load_inference_bundle(str(reloc), scaler_source="as_written")
-        y_res, y_asw = br.predict(br.matrix(feats)), bw.predict(bw.matrix(feats))
-        gap = float(np.max(np.abs(y6r - y_res)))
-        gap_asw = float(np.max(np.abs(y6r - y_asw)))
-        gate("LL6.relocated_dir_bundle_keeps_scaler",
-             g6r._normalize_features is True and gap <= A_NORM_ATOL
-             and gap_asw > 1e3 * A_NORM_ATOL and br.normalize_features and br.scaler_source == "resolved"
-             and not bw.normalize_features,
-             f"Step 6 normalize={g6r._normalize_features} (scaler read from the resolved file); default bundle "
-             f"scaler_source={br.scaler_source} normalize={br.normalize_features}; Step 6 vs bundle(default) "
-             f"max |diff| {gap:.2e}; vs bundle(as_written, unscaled) {gap_asw:.3g}")
+        try:
+            y6r, g6r = step6_in_process(pg, reloc, rows)
+            br = ib.load_inference_bundle(str(reloc))                       # default scaler_source
+            bw = ib.load_inference_bundle(str(reloc), scaler_source="as_written")
+        except Exception as e:
+            gate("LL6.relocated_dir_bundle_keeps_scaler", False,
+                 f"sidecar without nn_nan_fill: {no_block}; refused: {type(e).__name__}: {str(e)[:300]}")
+        else:
+            y_res, y_asw = br.predict(br.matrix(feats)), bw.predict(bw.matrix(feats))
+            gap = float(np.max(np.abs(y6r - y_res)))
+            gap_asw = float(np.max(np.abs(y6r - y_asw)))
+            gate("LL6.relocated_dir_bundle_keeps_scaler",
+                 no_block and g6r._normalize_features is True and gap <= A_NORM_ATOL
+                 and gap_asw > 1e3 * A_NORM_ATOL and br.normalize_features and br.scaler_source == "resolved"
+                 and not bw.normalize_features,
+                 f"fixture {NN_NOFILL_TAG} (Step 5 --nn-nan-fill off), sidecar without nn_nan_fill: {no_block}; "
+                 f"Step 6 normalize={g6r._normalize_features} (scaler read from the resolved file); default bundle "
+                 f"scaler_source={br.scaler_source} normalize={br.normalize_features}; Step 6 vs bundle(default) "
+                 f"max |diff| {gap:.2e}; vs bundle(as_written, unscaled) {gap_asw:.3g}")
+
+    # ---- G4b [s551a, owner ruling 2026-12-22 2:02 PM part A] the default (--nn-nan-fill on) NN, relocated
+    # the same way: "as_written" reads no scaler and is refused with its cause; the control is the same
+    # sidecar with its written checkpoint_path readable, which loads "as_written" with the scaler and fill.
+    def fill_on_copy(name, ck_path):
+        d = out / name
+        shutil.copytree(nn_dir, d)
+        mm = json.load(open(d / "best_model.meta.json"))
+        mm["checkpoint_path"] = ck_path(d)
+        (d / "best_model.meta.json").write_text(json.dumps(mm))
+        return d, mm
+    if want("LL6.relocated_fill_on_as_written_refused"):
+        d_on, m_on = fill_on_copy("relocated_nn_fill_on", lambda d: "/nonexistent_moved_dir/best_model.pth")
+        on = (m_on.get("nn_nan_fill") or {}).get("setting") == "on"
+        try:
+            ib.load_inference_bundle(str(d_on), scaler_source="as_written")
+            msg = None
+        except ib.BundleError as e:
+            msg = str(e)
+        b_def = ib.load_inference_bundle(str(d_on))     # non-vacuity: the model itself loads (resolved file)
+        gate("LL6.relocated_fill_on_as_written_refused",
+             on and msg is not None and "scaler_source=as_written" in msg and "(checkpoint_missing)" in msg
+             and "declares --nn-nan-fill on" in msg and b_def.normalize_features and bool(b_def.nan_fill),
+             f"sidecar nn_nan_fill.setting == 'on': {on}; as_written -> {msg!r}; non-vacuity: default bundle "
+             f"normalize={b_def.normalize_features} nan_fill={b_def.nan_fill!r}")
+    if want("LL6.fill_on_as_written_loads_with_readable_checkpoint"):
+        d_ok, m_ok = fill_on_copy("relocated_nn_fill_on_readable",
+                                  lambda d: str(d / Path(json.load(open(nn_dir / "best_model.meta.json"))["checkpoint_path"]).name))
+        m_ref = json.load(open(nn_dir / "best_model.meta.json"))
+        only_ck = {k for k in set(m_ok) | set(m_ref) if m_ok.get(k) != m_ref.get(k)} <= {"checkpoint_path"}
+        on = (m_ok.get("nn_nan_fill") or {}).get("setting") == "on"
+        try:
+            bo = ib.load_inference_bundle(str(d_ok), scaler_source="as_written")
+            msg = None
+        except ib.BundleError as e:
+            bo, msg = None, str(e)
+        if bo is None:
+            gate("LL6.fill_on_as_written_loads_with_readable_checkpoint", False,
+                 f"sidecar nn_nan_fill on: {on}; only checkpoint_path differs: {only_ck}; refused: {msg}")
+        else:
+            y6o, g6o = step6_in_process(pg, d_ok, rows)
+            gap_o = float(np.max(np.abs(y6o - bo.predict(bo.matrix(feats)))))
+            gate("LL6.fill_on_as_written_loads_with_readable_checkpoint",
+                 on and only_ck and Path(m_ok["checkpoint_path"]).exists() and bo.scaler_source == "as_written"
+                 and bo.normalize_features and bool(bo.nan_fill) and gap_o <= A_NORM_ATOL,
+                 f"sidecar nn_nan_fill on: {on}; only checkpoint_path differs from the trained sidecar: {only_ck}; "
+                 f"as_written loads: normalize={bo.normalize_features} nan_fill={bo.nan_fill!r}; Step 6 vs "
+                 f"bundle(as_written) max |diff| {gap_o:.2e}")
 
     # ---- Chapter 13 -------------------------------------------------------
     def c13_load(mod, models_dir, loader=None, construct=False):

@@ -144,7 +144,38 @@ def load_nn_scaler(checkpoint_path, logger: logging.Logger) -> dict:
     logger.info(f"[CAT-B]   use_leaky_relu: {use_leaky}")
     out.update(scaler_mean=scaler_mean, scaler_scale=scaler_scale, normalize_features=True)
     out["n_clamped"] = n_clamped   # [1b] stored scale values the clamp above replaced with 1.0
+    if checkpoint.get('nan_fill') is not None:
+        # [B150 r2 s475a] trained with Step 5 --nn-nan-fill on: predict fills the same way (utils/nn_nan_fill).
+        # A checkpoint without the key (off, or older): no keys added here and no fill, as before.
+        out["nan_fill"] = checkpoint.get('nan_fill')
+        # [B150 s512a] None (not []) when the checkpoint has no zero-column list, so nan_fill_problem can tell
+        _zc = checkpoint.get('nan_fill_zero_columns')
+        out["nan_fill_zero_columns"] = None if _zc is None else [int(j) for j in _zc]
     return out
+
+
+def nan_fill_problem(meta: dict, sc: dict) -> Optional[str]:
+    """[B150 s512a, Beta X-B150-NN-NAN-FILL R1 Q3] None, or why a neural net whose sidecar declares Step 5
+    --nn-nan-fill on (best_model.meta.json nn_nan_fill.setting == "on") cannot be scored with its training fill:
+    the scaler read (`sc`, load_nn_scaler's dict) has no input scaler, no fill policy, another policy, or no
+    zero-column list. A sidecar without the block (off, or a model made before B150) is never refused here."""
+    block = (meta or {}).get("nn_nan_fill")
+    if not (isinstance(block, dict) and block.get("setting") == "on"):
+        return None
+    from utils.nn_nan_fill import NAN_FILL_POLICY
+    if not sc.get("normalize_features") or sc.get("scaler_mean") is None:
+        return (f"the sidecar declares --nn-nan-fill on, but no input scaler was read "
+                f"({sc.get('reason') or 'no scaler'}); a NaN input would be scored without the training fill")
+    if sc.get("nan_fill") is None:
+        return ("the sidecar declares --nn-nan-fill on, but the checkpoint read holds no fill policy (nan_fill); "
+                "a NaN input would be scored without the training fill")
+    if sc.get("nan_fill") != NAN_FILL_POLICY:
+        return (f"the sidecar declares --nn-nan-fill on, but the checkpoint's fill policy is {sc.get('nan_fill')!r}, "
+                f"not {NAN_FILL_POLICY!r}")
+    if sc.get("nan_fill_zero_columns") is None:
+        return ("the sidecar declares --nn-nan-fill on, but the checkpoint read holds no zero-column list "
+                "(nan_fill_zero_columns)")
+    return None
 
 
 def sidecar_feature_names(meta: dict) -> List[str]:
@@ -189,6 +220,8 @@ class InferenceBundle:
     models_dir: str
     scaler_source: str
     meta: dict = field(repr=False, default_factory=dict)
+    nan_fill: Optional[str] = None                     # [B150 r2] checkpoint 'nan_fill' (None: no fill, as before)
+    nan_fill_zero_columns: List[int] = field(default_factory=list)
 
     # -- the object each attribution backend expects -----------------------
     @property
@@ -235,7 +268,11 @@ class InferenceBundle:
         if self.normalize_features and self.scaler_mean is not None and self.model_type == "neural_net":
             if X.shape[1] != len(self.scaler_mean):
                 raise BundleError(f"scaler width {len(self.scaler_mean)} != {X.shape[1]}")
+            X_raw = X
             X = (X - self.scaler_mean) / self.scaler_scale
+            if self.nan_fill:   # [B150 r2] trained with Step 5 --nn-nan-fill on: fill as training did
+                from utils.nn_nan_fill import fill_scaled
+                X, _ = fill_scaled(X_raw, X, self.nan_fill, self.nan_fill_zero_columns)
         return X
 
     def predict(self, X_raw: np.ndarray) -> np.ndarray:
@@ -280,6 +317,9 @@ def load_inference_bundle(models_dir: str, device: str = "cpu",
     if model_type == "neural_net":
         src = resolved if scaler_source == "resolved" else meta2["checkpoint_path"]
         sc = load_nn_scaler(src, log)
+        _nf_why = nan_fill_problem(meta2, sc)   # [B150 s512a, Beta R1 Q3] before any forward pass
+        if _nf_why:
+            raise BundleError(f"neural_net refused (scaler_source={scaler_source}, read {src}): {_nf_why}")
     fc = int(fs.get("feature_count", len(names)) or len(names))
     if fc != len(names):
         raise BundleError(f"sidecar feature_count {fc} != {len(names)} names")
@@ -289,4 +329,5 @@ def load_inference_bundle(models_dir: str, device: str = "cpu",
         normalize_features=bool(sc["normalize_features"]), scaler_mean=sc["scaler_mean"],
         scaler_scale=sc["scaler_scale"], checkpoint_path=resolved,
         checkpoint_hash=_sha256(resolved), checkpoint_version=meta2.get("schema_version"),
-        models_dir=str(models_dir), scaler_source=scaler_source, meta=meta2)
+        models_dir=str(models_dir), scaler_source=scaler_source, meta=meta2,
+        nan_fill=sc.get("nan_fill"), nan_fill_zero_columns=list(sc.get("nan_fill_zero_columns") or []))

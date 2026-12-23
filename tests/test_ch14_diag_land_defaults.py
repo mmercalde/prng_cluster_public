@@ -713,8 +713,11 @@ def r22_marker_mapping_mutant(base_run, new_run):
     return killed, f"mutant only-in-one {sorted(set(sb) ^ set(sm))[:4]}; fixed only-in-one {sorted(set(sb) ^ set(sn))[:4]}"
 
 
-def structure(run, rels):
-    """{rel: sha of the sorted key-path set} for the JSON files in rels (non-JSON: file present)."""
+def structure(run, rels, b150=False):
+    """{rel: sha of the sorted key-path set} for the JSON files in rels (non-JSON: file present).
+    b150=True (a NEW run): in the sidecar file only (B150_SIDECAR_REL), the top-level key nn_nan_fill and its
+    subtree are left out, and nothing else (B150_SIDECAR_KEY; its presence is gated by b150_additions). In any other
+    file the key counts, as any key does (G2, owner 2026-12-20 6:48 PM item 2)."""
     d = run["dir"]
     res = {}
     for rel in rels:
@@ -726,6 +729,8 @@ def structure(run, rels):
                 kp = key_paths(scrub(_drop_training_input(json.loads(p.read_text())), []))
                 kp = {k for k in kp if not any(k == w or k.startswith(w + "/") for w in WINNER_PATHS)}
                 kp = {_R22_LAYER_KEY.sub("/network.<i>", k) for k in kp}   # [R-22] layer count follows the trial
+                if b150 and rel == B150_SIDECAR_REL:
+                    kp = {k for k in kp if not (k == "/" + B150_SIDECAR_KEY or k.startswith("/" + B150_SIDECAR_KEY + "/"))}
                 res[rel] = sha_b("\n".join(sorted(kp)).encode())
                 continue
             except ValueError:
@@ -871,6 +876,79 @@ def child_argv_match(cb, cn):
     ok = _final_params_as_trial(pn) in trial_params
     return ok, (f"{len(cn) - 1} trial calls identical; final call identical outside --params; its winner "
                 f"{'is' if ok else 'is NOT'} one of the {len(trial_params)} trial proposals")
+
+
+# [B150 amendment, owner 2026-12-20 3:48 PM item 2: "land_defaults: amend it to allow exactly --nan-fill train_mean
+# and nn_nan_fill, and fix its non-vacuity gate."] With --nn-nan-fill on (B150's registered default) every NN child
+# Step 5 starts gets the pair below, and the sidecar (best_model.meta.json) gets the top-level key below. These two
+# are the only differences allowed from BASE_REV; each NEW NN call must hold the pair exactly once, each NEW tree
+# call must not hold it, and the top-level JSON keys may differ from BASE_REV by exactly that one key on the NN.
+B150_NN_ARGV_PAIR = ["--nan-fill", "train_mean"]
+B150_SIDECAR_KEY = "nn_nan_fill"
+# [B150 r3b, owner 2026-12-20 6:48 PM item 2, G2 (attack s496a)] the key is allowed in this file only (run-dir
+# relative), and set aside by structure(b150=True) only there
+B150_SIDECAR_REL = "models/reinforcement/best_model.meta.json"
+
+
+def b150_strip(fam, calls):
+    """(calls without the B150 pair, ok, detail). NN: every call holds the pair exactly once (adjacent), and no other
+    '--nan-fill'; it is removed. Other families: no call holds '--nan-fill' at all."""
+    out, bad = [], []
+    for i, c in enumerate(calls):
+        c = list(c)
+        at = [j for j in range(len(c) - 1) if c[j:j + 2] == B150_NN_ARGV_PAIR]
+        if fam == "neural_net":
+            if len(at) != 1 or c.count("--nan-fill") != 1:
+                bad.append(f"call {i}: pair found {len(at)} time(s), '--nan-fill' {c.count('--nan-fill')} time(s)")
+            else:
+                c = c[:at[0]] + c[at[0] + 2:]
+        elif "--nan-fill" in c or "train_mean" in c:
+            bad.append(f"call {i}: a {fam} child holds the B150 flag")
+        out.append(c)
+    return out, not bad, ("; ".join(bad[:3]) if bad else f"B150 pair in each of {len(calls)} NN call(s), removed"
+                          if fam == "neural_net" else "no B150 flag")
+
+
+def child_argv_match_b150(fam, cb, cn):
+    """child_argv_match with exactly the B150 pair allowed (and required on the NN) in the NEW calls cn."""
+    s, ok, det = b150_strip(fam, cn)
+    if not ok:
+        return False, f"B150 pair: {det}"
+    return child_argv_match(cb, s)
+
+
+def _top_keys(p):
+    """Top-level keys after the same set-aside structure() applies (_drop_training_input: the keys later landings
+    added, each gated on its own; scrub: wall-clock keys)."""
+    try:
+        d = scrub(_drop_training_input(json.loads(p.read_text())), [])
+    except (ValueError, OSError):
+        return None
+    return set(d) if isinstance(d, dict) else None
+
+
+def b150_additions(fam, rb, rn):
+    """(ok, detail): across every JSON file both runs wrote (same relative path), the NEW run's top-level keys
+    differ from the base run's by exactly {nn_nan_fill} in the sidecar file B150_SIDECAR_REL and in no other file on
+    the NN (G2, owner 2026-12-20 6:48 PM item 2), and by nothing on the other families; and the NEW NN child calls
+    hold the B150 pair exactly once each."""
+    added, removed = {}, {}
+    for p in sorted(rb["dir"].rglob("*.json")):
+        if p.is_symlink() or "shim" in p.relative_to(rb["dir"]).parts:
+            continue
+        rel = p.relative_to(rb["dir"])
+        q = rn["dir"] / rel
+        kb, kn = _top_keys(p), (_top_keys(q) if q.is_file() and not q.is_symlink() else None)
+        if kb is None or kn is None:
+            continue
+        if kn - kb:
+            added[rel.as_posix()] = sorted(kn - kb)
+        if kb - kn:
+            removed[rel.as_posix()] = sorted(kb - kn)
+    want = {B150_SIDECAR_REL: [B150_SIDECAR_KEY]} if fam == "neural_net" else {}
+    _, argv_ok, argv_det = b150_strip(fam, child_calls(rn))
+    ok = added == want and not removed and argv_ok
+    return ok, f"top-level keys added {added}; removed {removed}; argv: {argv_det}"
 
 
 def best_trial_params(run):
@@ -1145,7 +1223,7 @@ def single_part_extras(out, runs, srcs, s5, lot, families):
     mark5 = mm / "S05" / "mark"
     (mm / "S05").mkdir(parents=True)
     r5 = run_step5(srcs["new"], mm / "S05" / "run", s5, lot, fam, ["--diagnostics-level", "legacy"], mark5, mutation=m5)
-    old_ok = child_argv_match(child_calls(runs[(fam, "base")]), child_calls(r5))[0]
+    old_ok = child_argv_match_b150(fam, child_calls(runs[(fam, "base")]), child_calls(r5))[0]
     new_ok, det5 = final_matches_best_trial(r5)
     hits5 = mark5.read_text().count("hit") if mark5.exists() else 0
     gate("MUTANT S05_final_model_gets_worst_trial killed by the new gate, missed by the R1 gate",
@@ -1162,8 +1240,8 @@ def single_part_extras(out, runs, srcs, s5, lot, families):
     r6 = run_step5(srcs["new"], mm / "S06" / "run", s5, lot, fam, ["--diagnostics-level", "legacy"], mark6, mutation=m6)
     S_b, S_b2 = snapshot_after(runs[(fam, "base")]), snapshot_after(runs[(fam, "base2")])
     nondet = diff_keys(S_b, S_b2)
-    old_struct = structure(runs[(fam, "base")], nondet) == structure(r6, nondet)
-    old_argv = child_argv_match(child_calls(runs[(fam, "base")]), child_calls(r6))[0]
+    old_struct = structure(runs[(fam, "base")], nondet) == structure(r6, nondet, b150=True)
+    old_argv = child_argv_match_b150(fam, child_calls(runs[(fam, "base")]), child_calls(r6))[0]
     w6 = run_worker(srcs["new"], mm / "S06" / "worker", argv, mutation=m6, mark=mark6)
     new_ok6 = "_error" not in w6 and all(same(W["base"], w6))
     hits6 = mark6.read_text().count("hit") if mark6.exists() else 0
@@ -1508,7 +1586,7 @@ def main():
                  f"{len(det(S[n]))} files compared byte/content-equal; differ: {dk}; "
                  f"only-in-one: {sorted(set(S['base']) ^ set(S[n]))}")
             if nondet:
-                sb, sn = structure(R["base"], nondet), structure(R[n], nondet)
+                sb, sn = structure(R["base"], nondet), structure(R[n], nondet, b150=True)
                 gate(f"LAND.{fam}.{n}_structure_equals_base (non-deterministic files)", sb == sn,
                      f"{len(sb)} file(s) compared by key structure; differ: {diff_keys(sb, sn)}")
         # the children Step 5 starts (the NN trial worker): same command lines as BASE_REV at default and legacy
@@ -1517,12 +1595,28 @@ def main():
             gate(f"LAND.{fam}.{n}_child_call_count", *child_count_ok(fam, child_calls(R[n])))
         for n in ("new_default", "new_legacy"):
             cn = child_calls(R[n])
-            gate(f"LAND.{fam}.{n}_child_argv_equals_base", *child_argv_match(cb, cn))
+            gate(f"LAND.{fam}.{n}_child_argv_equals_base", *child_argv_match_b150(fam, cb, cn))
+            gate(f"LAND.{fam}.{n}_b150_additions_exactly", *b150_additions(fam, R["base"], R[n]))
         if cb:
-            cf = child_calls(R["new_full"])
-            gate(f"LAND.{fam}.nonvacuity_full_changes_child_argv", cf != cb and all(
+            # [B150 amendment] the B150 pair is in every NEW NN call; it is removed first, so this gate shows what
+            # it was written to show: --diagnostics-level full itself adds flags (s481a READY lines 356-365)
+            cf, cf_ok, cf_det = b150_strip(fam, child_calls(R["new_full"]))
+            # [B150 s512a, Beta R1 Q7] equal call counts, and the final fit (the last call) carries the adjacent
+            # "--diagnostics-level full" pair: a changed or removed final call no longer passes for full's flags
+            gate(f"LAND.{fam}.nonvacuity_full_changes_child_argv", cf_ok and cf != cb and len(cf) == len(cb) and any(
+                 cf[-1][j:j + 2] == ["--diagnostics-level", "full"] for j in range(len(cf[-1]) - 1)) and all(
                  set(x) <= set(y) for x, y in zip(cb[:-1], cf[:-1])),
-                 f"full adds {next((sorted(set(y) - set(x))[:6] for x, y in zip(cb, cf) if x != y), [])}")
+                 f"full adds {next((sorted(set(y) - set(x))[:6] for x, y in zip(cb, cf) if x != y), [])} "
+                 f"(B150 pair removed first: {cf_det})")
+            if fam == "neural_net":
+                # its mutant: NEW calls that add ONLY the B150 pair to BASE_REV's (full adds nothing of its own)
+                only = [c + B150_NN_ARGV_PAIR for c in cb]
+                was = only != cb and all(set(x) <= set(y) for x, y in zip(cb[:-1], only[:-1]))     # s481a's form
+                os_, os_ok, _ = b150_strip(fam, only)
+                now = os_ok and os_ != cb and all(set(x) <= set(y) for x, y in zip(cb[:-1], os_[:-1]))
+                gate("MUTANT N1_full_adds_only_the_b150_pair killed by the amended non-vacuity gate, missed by the "
+                     "s481a form", was and not now, f"s481a form {'PASS (missed)' if was else 'FAIL'}; amended "
+                     f"{'PASS' if now else 'FAIL'}")
         tr = diff_keys(det(training_part(S["base"])), det(training_part(S["new_full"])))
         gate(f"LAND.{fam}.full_keeps_training_outputs", not tr, f"training files differ: {tr}")
         rep = diff_keys(det(S["base"]), det(S["new_full"]))
@@ -1577,6 +1671,23 @@ def main():
          '                cmd.append("--enable-diagnostics")\n                cmd.extend(["--diagnostics-level", "legacy"] if '
          + HIT + ' else [])\n                if self._ch14_full():  # [CH14-DIAG waves 1-2]\n',
          "neural_net", "child_argv_equals_base"),
+        # [B150 amendment] a third NN argv item next to the B150 pair, the pair gone, a third sidecar key, the key gone
+        ("B1_nn_child_gets_a_third_b150_item", "meta_prediction_optimizer_anti_overfit.py",
+         '            return ["--nan-fill", "train_mean"]\n',
+         '            return ["--nan-fill", "train_mean"] + (["--normalize-features"] if ' + HIT + ' else [])\n',
+         "neural_net", "child_argv_equals_base"),
+        ("B2_nn_child_loses_the_b150_pair", "meta_prediction_optimizer_anti_overfit.py",
+         '            return ["--nan-fill", "train_mean"]\n',
+         '            return [] if ' + HIT + ' else ["--nan-fill", "train_mean"]\n',
+         "neural_net", "child_argv_equals_base"),
+        ("B3_sidecar_gets_a_third_key", "meta_prediction_optimizer_anti_overfit.py",
+         '            out["nn_nan_fill"] = _b150_fill\n',
+         '            out["nn_nan_fill"] = _b150_fill\n            if ' + HIT + ':\n                out["nn_nan_fill_extra"] = 1\n',
+         "neural_net", "b150_additions"),
+        ("B4_sidecar_loses_nn_nan_fill", "meta_prediction_optimizer_anti_overfit.py",
+         '            out["nn_nan_fill"] = _b150_fill\n',
+         '            if not ' + HIT + ':\n                out["nn_nan_fill"] = _b150_fill\n',
+         "neural_net", "b150_additions"),
     ]
     # ---------------------------------------------------------------- the health check on a FIXED report
     # (the NN's real reports change run to run; this one does not). Shape: a schema-1.1.0 NN report as
@@ -1629,8 +1740,17 @@ def main():
             r = run_step5(new_src, out / "mutants" / mid / "run", s5, lot, fam, ["--diagnostics-level", "legacy"],
                           mark, mutation=(rel, old, new))
             cb, cm = child_calls(runs[(fam, "base")]), child_calls(r)
-            gate_ok = r["rc"] == 0 and child_argv_match(cb, cm)[0]
-            dk = [f"{len(cm)} child calls; extra args {sorted(set(cm[0]) - set(cb[0])) if cm and cb else []}"]
+            gate_ok = r["rc"] == 0 and child_argv_match_b150(fam, cb, cm)[0]
+            cms = b150_strip(fam, cm)[0]
+            dk = [f"{len(cm)} child calls; extra args after the B150 pair is removed "
+                  f"{sorted(set(cms[0]) - set(cb[0])) if cms and cb else []}; {child_argv_match_b150(fam, cb, cm)[1]}"]
+        elif target == "b150_additions":
+            r = run_step5(new_src, out / "mutants" / mid / "run", s5, lot, fam, ["--diagnostics-level", "legacy"],
+                          mark, mutation=(rel, old, new))
+            sb, sm = structure(runs[(fam, "base")], nondet), structure(r, nondet, b150=True)
+            add_ok, add_det = b150_additions(fam, runs[(fam, "base")], r)
+            gate_ok = r["rc"] == 0 and sb == sm and add_ok
+            dk = [f"structure equal {sb == sm}: {diff_keys(sb, sm)}; additions {add_det}"]
         elif target == "new_legacy_equals_base":
             r = run_step5(new_src, out / "mutants" / mid / "run", s5, lot, fam, ["--diagnostics-level", "legacy"],
                           mark, mutation=(rel, old, new))

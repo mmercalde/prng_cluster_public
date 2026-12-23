@@ -682,6 +682,10 @@ class PredictionGenerator:
             self._normalize_features = True
         self._scaler_absent_reason = sc.get("reason")
         self._scaler_n_clamped = int(sc.get("n_clamped", 0) or 0)
+        # [B150 r2 s475a] Step 5 --nn-nan-fill on: fill as training did; absent (off, older checkpoint): no fill
+        self._nan_fill = sc.get("nan_fill")
+        self._nan_fill_zero_columns = list(sc.get("nan_fill_zero_columns") or [])
+        self._b150_scaler_read = sc   # [B150 s512a] what the checkpoint held, for nan_fill_problem
 
     def _nn_refusal(self, what: str) -> "NNNormalisationError":
         meta = self.model_meta or {}
@@ -716,6 +720,12 @@ class PredictionGenerator:
             why = SCALER_ABSENT_REASONS.get(self._scaler_absent_reason,
                                             f"no scaler loaded ({self._scaler_absent_reason})")
             raise self._nn_refusal(f"the input scaler was not loaded: {why}.")
+        # [B150 s512a, Beta R1 Q3] a sidecar that declares --nn-nan-fill on needs the fill policy and the zero-column
+        # list from the checkpoint read
+        from models.inference_bundle import nan_fill_problem
+        _nf_why = nan_fill_problem(self.model_meta, getattr(self, '_b150_scaler_read', None) or {})
+        if _nf_why:
+            raise self._nn_refusal(_nf_why + ".")
         n_clamped = getattr(self, "_scaler_n_clamped", 0)
         if n_clamped:
             # checked on what the checkpoint STORES: training replaces a zero scale with 1.0
@@ -1160,7 +1170,15 @@ class PredictionGenerator:
                 raise self._nn_refusal(
                     f"the feature matrix has {X.shape[1]} columns but the input scaler has "
                     f"{len(self._scaler_mean)}.")
+            _b150_raw = X
             X = (X - self._scaler_mean) / self._scaler_scale
+            if getattr(self, '_nan_fill', None):   # [B150 r2] Step 5 --nn-nan-fill on: fill as training did
+                from utils.nn_nan_fill import fill_scaled
+                X, _b150_filled = fill_scaled(_b150_raw, X, self._nan_fill,
+                                              getattr(self, '_nan_fill_zero_columns', None))
+                if _b150_filled:
+                    self.logger.warning(f"[B150] NN NaN fill: {_b150_filled} input cell(s) set to the train mean "
+                                        f"(0 after scaling), as in training")
             self.logger.debug(f"[CAT-B] Applied input normalization to {X.shape[0]} samples")
 
         # Score using model or fallback

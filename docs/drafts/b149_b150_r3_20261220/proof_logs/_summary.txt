@@ -1,0 +1,10 @@
+test_b149_attack_s472a rc=0 secs=11
+test_b150_selfplay_nan_token_s492a rc=0 secs=29
+test_b150_r2c_s481a rc=0 secs=85
+test_b150_nn_nan_fill rc=0 secs=281
+todo_landing_check rc=1 secs=1
+b136_new rc=0 secs=308
+b136_base rc=0 secs=308
+test_b149_long_int_guard rc=0 secs=1062
+ld_single_new2 rc=1 secs=1518
+ld_single_new3 rc=0 secs=983

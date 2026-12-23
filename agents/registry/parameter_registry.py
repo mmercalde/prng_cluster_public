@@ -438,6 +438,33 @@ PARAMETER_REGISTRIES: Dict[str, ScriptParameterRegistry] = {
                 choices=['legacy', 'full'],
                 default='legacy',
             ),
+            # [B150 r2 s475a] owner ruling 2026-12-20 (12:00 PM block) Q1 (b): "It sits behind a registered setting,
+            # default on." Type, choices and default equal the argparse call (meta_prediction_optimizer_anti_overfit.py
+            # --nn-nan-fill). neural_net only; the tree families are unchanged at both values.
+            ParameterSpec(
+                name='nn_nan_fill',
+                cli_flag='--nn-nan-fill',
+                param_type=ParamType.CHOICE,
+                description='[B150] neural_net input scaler: on (default) = NaN-safe train-fold mean and std, '
+                            'NaN/Infinity cells filled with the train mean (0 after scaling), counts per column per '
+                            'fold in the sidecar nn_nan_fill; off = the legacy scaler (a NaN cell makes the fit NaN)',
+                choices=['on', 'off'],
+                default='on',
+            ),
+            # [B150 r2 s481a] Beta condition 3 (2026-12-20 12:30 PM block): a column filled above this fraction of a
+            # fold's train or validation rows raises the named warning B150_NN_FILL_ABOVE_FRACTION in the sidecar's
+            # nn_nan_fill block (and the log), never silently. Equal to the argparse call (--nn-nan-fill-warn-fraction).
+            ParameterSpec(
+                name='nn_nan_fill_warn_fraction',
+                cli_flag='--nn-nan-fill-warn-fraction',
+                param_type=ParamType.FLOAT,
+                description='[B150] neural_net, --nn-nan-fill on: a column whose filled cells exceed this fraction '
+                            'of a fold\'s train or validation rows is named in nn_nan_fill.warnings '
+                            '(B150_NN_FILL_ABOVE_FRACTION); 1.0 never warns',
+                min_value=0.0,
+                max_value=1.0,
+                default=0.5,
+            ),
         ]
     ),
     

@@ -14,7 +14,7 @@ result file; no write outside --out-dir; nothing in the tree imports the script.
 R2 fix pass (Beta X-LL7-LL8 R1): Q3 Step 6 evidence (Beta's fixture: Step 6 scores first, the model is
 relocated second, the wrong historical transform is refused despite a matching pin and a green internal
 A-NORM; as_written without evidence refused; a scaler-state mismatch refused; a resolved run that matches
-saved scores runs); Q5 result file distinct from every output, never overwritten, publication and path
+saved scores runs) [s551a: the q3 gates run on the --nn-nan-fill off NN, see below]; Q5 result file distinct from every output, never overwritten, publication and path
 failures returned as error/3 (in-process and CLI); Q7 caller state (a child probe: sentinels before
 import and before each call unchanged after import, an ok call, a refused call and a setup failure);
 Q6 baseline SHA must resolve to a commit, in-process abstention mutant credited only on a completed
@@ -26,8 +26,16 @@ no-write gate with a sibling-write negative control; source mutants credited onl
 gates are green unmutated and all turn red. One mutant (abstention_ignored) is in-process: it patches
 the loaded miss report, because a source edit of that sha-pinned file is refused by the pin.
 
+B150 (s551a, owner ruling 2026-12-22 2:02 PM part A): Step 5 writes nn_nan_fill (setting "on") into the sidecar
+by default, and the bundle refuses such a model when no input scaler was read. The q3 / G-Q4 gates, which prove
+an old run's unscaled scores can still be replayed "as written", run on a third NN trained with
+--nn-nan-fill off (no nn_nan_fill block, as every model before B150). New: LL8.q3_fill_on_as_written_refused
+(the default NN relocated the same way: the as_written load and the cycle refuse, cause checkpoint_missing)
+and the control LL8.q3_fill_on_as_written_runs_with_readable_checkpoint. Mutants of models/inference_bundle.py
+run with --ib-file (a patched copy registered as models.inference_bundle before any import of it).
+
 Fixtures: tests/test_ll6_inference_bundle.build_fixtures (four families plus a second NN of the same
-width) and one planted-signal LightGBM (Step 3 worker with per_seed_sieve_features on; quality =
+width, plus the --nn-nan-fill off NN) and one planted-signal LightGBM (Step 3 worker with per_seed_sieve_features on; quality =
 0.5 * forward_matches + noise), all trained by the real Step 5 CLI on CPU. CPU only. Writes only
 under --out, which must lie under <this tree>/data/.
 
@@ -57,6 +65,7 @@ import test_ll6_inference_bundle as ll6  # noqa: E402
 BASELINE_REV = "087bc366fb199dbbe26c1fe918a911158618d358"
 PRE_1B_STEP6_REV = "a85adb196adf703c500a4c0cbdfae505d560fe18"   # main before item 1b (full sha): Step 6 best-effort scaler
 AC_REL = "scripts/diagnostics/attribution_cycle.py"
+IB_REL = "models/inference_bundle.py"     # [s551a] mutants of the bundle loader (--ib-file)
 A_NORM_ATOL = 1e-5
 RESULTS = []
 RUN_INFO = {}
@@ -153,11 +162,26 @@ MUTANTS = [
     ("family_check_skipped",
      [('    if model_family is not None and bundle.model_type != model_family:', '    if False:', 1)], True,
      ["LL8.family_and_flag_checks"]),
+    # [s551a] B150's refusal and its reach, in models/inference_bundle.py (5th field: the file patched)
+    ("fill_refusal_removed",
+     [('        _nf_why = nan_fill_problem(meta2, sc)', '        _nf_why = None', 1)], True,
+     ["LL8.q3_fill_on_as_written_refused"], IB_REL),
+    ("old_sidecar_refused",
+     [('    if not (isinstance(block, dict) and block.get("setting") == "on"):', '    if False:', 1)], True,
+     ["LL8.g_q4_as_written_runs_and_labels"], IB_REL),
+    ("fill_on_as_written_always_refused",
+     [('        if _nf_why:', '        if _nf_why or (scaler_source == "as_written" and '
+       '((meta2 or {}).get("nn_nan_fill") or {}).get("setting") == "on"):', 1)], True,
+     ["LL8.q3_fill_on_as_written_runs_with_readable_checkpoint"], IB_REL),
+    ("old_sidecar_as_written_refused",       # only the bundle's as_written load of a sidecar without nn_nan_fill
+     [('        if _nf_why:', '        if _nf_why or (scaler_source == "as_written" and '
+       'not (meta2 or {}).get("nn_nan_fill")):', 1)], True,
+     ["LL8.g_q4_as_written_runs_and_labels"], IB_REL),
 ]
 
 
-def make_mutant(root, reps, marker):
-    src = (REPO / AC_REL).read_text()
+def make_mutant(root, reps, marker, rel=AC_REL):
+    src = (REPO / rel).read_text()
     for old, new, count in reps:
         if src.count(old) != count:
             return None, f"anchor {old[:50]!r} found {src.count(old)} times, want {count}"
@@ -171,26 +195,28 @@ def make_mutant(root, reps, marker):
         src = "\n".join(lines)
     for old, new, count in reps:
         src = src.replace(old, new)
-    f = root / "code" / AC_REL
+    f = root / "code" / rel
     f.parent.mkdir(parents=True)
     f.write_text(src)
-    return f, f"sha {sha(REPO / AC_REL)[:12]} -> {sha(f)[:12]}"
+    return f, f"{rel} sha {sha(REPO / rel)[:12]} -> {sha(f)[:12]}"
 
 
 def run_mutants(out, jobs, models_src, green, baseline_rev, boundary):
     def one(m):
-        mid, reps, marker, targets = m
+        mid, reps, marker, targets = m[:4]
+        rel = m[4] if len(m) > 4 else AC_REL
         root = out / "mutants" / mid
         unmut = {t: green.get(t) for t in targets}
         if not all(v is True for v in unmut.values()):
             return {"id": mid, "killed": False, "targets": targets, "unmutated": unmut,
                     "detail": "a target gate is not green in the unmutated run: no credit"}
-        f, how = make_mutant(root, reps, marker)
+        f, how = make_mutant(root, reps, marker, rel)
         if f is None:
             return {"id": mid, "killed": False, "detail": how}
         mark = root / "mark"
         p = subprocess.run([sys.executable, "-u", "-B", str(Path(__file__).resolve()), "--out", str(root / "run"),
-                            "--ac-file", str(f), "--models-from", str(models_src), "--no-mutants",
+                            ("--ac-file" if rel == AC_REL else "--ib-file"), str(f),
+                            "--models-from", str(models_src), "--no-mutants",
                             "--only", ",".join(targets), "--baseline-rev", baseline_rev, "--boundary", str(boundary)],
                            capture_output=True, text=True,
                            env=dict(os.environ, LL8_MUTANT_MARK=str(mark), CUDA_VISIBLE_DEVICES="",
@@ -329,10 +355,10 @@ def planted_fixture(out):
     return surv, R / "models/reinforcement"
 
 
-def relocate_nn(out, src_dir):
+def relocate_nn(out, src_dir, name="models_nn_relocated"):
     """Copy an NN models dir and point the sidecar's WRITTEN checkpoint_path at a path that does not
     exist, as after a move (Beta X-LL6 R1 Q4). The loader then resolves models_dir/<basename>."""
-    d = out / "models_nn_relocated"
+    d = out / name
     if d.exists():
         return d
     shutil.copytree(src_dir, d)
@@ -385,6 +411,8 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--baseline-rev", default=BASELINE_REV)
     ap.add_argument("--ac-file", default=None, help="mutant runs only: the attribution_cycle.py under test")
+    ap.add_argument("--ib-file", default=None,
+                    help="[s551a] mutant runs only: a models/inference_bundle.py copy, imported as models.inference_bundle")
     ap.add_argument("--models-from", default=None)
     ap.add_argument("--only", default=None)
     ap.add_argument("--no-mutants", action="store_true")
@@ -408,8 +436,16 @@ def main():
         raise SystemExit("--boundary must lie under <this tree>/data/")
     only = set(a.only.split(",")) if a.only else None
     want = (lambda g: only is None or g in only)
-    mutant_run = a.ac_file is not None
+    mutant_run = a.ac_file is not None or a.ib_file is not None
     sys.path.insert(0, str(REPO))
+    if a.ib_file:       # [s551a] the patched loader replaces models.inference_bundle for this process
+        import importlib.util
+        import models
+        _spec = importlib.util.spec_from_file_location("models.inference_bundle", Path(a.ib_file).resolve())
+        _ibm = importlib.util.module_from_spec(_spec)
+        sys.modules["models.inference_bundle"] = _ibm
+        _spec.loader.exec_module(_ibm)
+        models.inference_bundle = _ibm
     t0 = time.time()
     guard_before = ll6.boundary_snapshot(boundary)
 
@@ -450,14 +486,14 @@ def main():
     if a.models_from:
         src = Path(a.models_from).resolve()
         surv, dirs = src / "survivors.json", {f: src / f"models_{f}" / "models/reinforcement"
-                                               for f in ll6.FAMILIES + ("neural_net_alt",)}
+                                               for f in ll6.FIXTURE_TAGS}
         surv_p, dir_p = src / "survivors_planted.json", src / "models_planted_lgbm" / "models/reinforcement"
         fx_root = src
     else:
         box = {}
         th = threading.Thread(target=lambda: box.update(p=planted_fixture(out)))
         th.start()
-        surv, _hist, dirs = ll6.build_fixtures(out)
+        surv, _hist, dirs = ll6.build_fixtures(out, nofill_nn=True)
         th.join()
         if "p" not in box:
             raise RuntimeError("planted fixture failed")
@@ -468,8 +504,16 @@ def main():
     rows = json.load(open(surv))
     import per_survivor_attribution as psa
     import models.inference_bundle as ib
+    if a.ib_file and Path(ib.__file__).resolve() != Path(a.ib_file).resolve():
+        raise SystemExit(f"models.inference_bundle resolved to {ib.__file__}, not --ib-file {a.ib_file}")
     bP = ib.load_inference_bundle(str(dir_p))
-    ck = {k: ib.load_inference_bundle(str(v)).checkpoint_hash for k, v in dirs.items()}
+
+    def _ck(v):     # [s551a] a refused load (a loader mutant) leaves None; the gates that use it go red
+        try:
+            return ib.load_inference_bundle(str(v)).checkpoint_hash
+        except ib.BundleError:
+            return None
+    ck = {k: _ck(v) for k, v in dirs.items()}
     ck["planted"] = bP.checkpoint_hash
 
     # planted votes: outcomes copy the vote of a top-20 survivor that leans hardest on forward_matches
@@ -629,17 +673,34 @@ def main():
                 "LL8.q3_wrong_historical_transform_refused", "LL8.q3_scaler_state_mismatch_refused",
                 "LL8.q3_as_written_needs_evidence", "LL8.q3_resolved_matches_step6_evidence",
                 "LL8.q3_evidence_tolerance_scales_with_scores")
-    if any(want(g) for g in q3_gates):
+    # [s551a, owner ruling 2026-12-22 2:02 PM part A] the q3 / G-Q4 replay runs on the --nn-nan-fill off NN: its
+    # sidecar has no nn_nan_fill block, as every model written before B150. A refusal from Step 6 or a bundle load
+    # (a loader mutant; Step 6 calls the same nan_fill_problem) turns every wanted q3 gate red with its message
+    # instead of ending the run.
+    NN_Q3 = ll6.NN_NOFILL_TAG
+    b_aw = None
+    fill_on_gates = ("LL8.q3_fill_on_as_written_refused", "LL8.q3_fill_on_as_written_runs_with_readable_checkpoint")
+    if any(want(g) for g in q3_gates + fill_on_gates):
         import prediction_generator as pg
         seeds_n = np.array([int(r["seed"]) for r in rows], dtype=np.int64)
-        # Beta X-LL7-LL8 R1 Q3 fixture: Step 6 scores FIRST, where the model was written (scaler found) ...
-        y6_first, _g = ll6.step6_in_process(pg, dirs["neural_net"], rows)
-        ev_first = w / "step6_scores_first.npz"
-        np.savez(ev_first, scores=y6_first, seeds=seeds_n)
-        rel = relocate_nn(out, dirs["neural_net"])          # ... the model is relocated SECOND
-        ck_rel = ib.load_inference_bundle(str(rel)).checkpoint_hash
-        b_res = ib.load_inference_bundle(str(rel), scaler_source="resolved")
-        b_aw = ib.load_inference_bundle(str(rel), scaler_source="as_written")
+    if any(want(g) for g in q3_gates):
+        q3_no_block = "nn_nan_fill" not in json.load(open(dirs[NN_Q3] / "best_model.meta.json"))
+        try:
+            # Beta X-LL7-LL8 R1 Q3 fixture: Step 6 scores FIRST, where the model was written (scaler found) ...
+            y6_first, _g = ll6.step6_in_process(pg, dirs[NN_Q3], rows)
+            ev_first = w / "step6_scores_first.npz"
+            np.savez(ev_first, scores=y6_first, seeds=seeds_n)
+            rel = relocate_nn(out, dirs[NN_Q3])          # ... the model is relocated SECOND
+            ck_rel = ib.load_inference_bundle(str(rel)).checkpoint_hash
+            b_res = ib.load_inference_bundle(str(rel), scaler_source="resolved")
+            b_aw = ib.load_inference_bundle(str(rel), scaler_source="as_written")
+        except Exception as e:
+            b_aw = None
+            for g in q3_gates:
+                if want(g):
+                    gate(g, False, f"fixture {NN_Q3} sidecar without nn_nan_fill: {q3_no_block}; refused: "
+                                   f"{type(e).__name__}: {str(e)[:300]}")
+    if b_aw is not None:
         Xn = b_res.matrix([r["features"] for r in rows])
         # [1b, 2026-11-26] Step 6 now reads the scaler from the resolved file, so a relocated NN is
         # scored WITH its scaler. The unscaled scores LL-8 must be able to replay are what Step 6
@@ -698,13 +759,14 @@ def main():
             res, rep, prio, rrec, od = cycle("q4_as_written", sp_aw)
             sm = (rep or {}).get("step6_match", {})
             gate("LL8.g_q4_as_written_runs_and_labels",
-                 res["status"] == "ok" and sm.get("checked") is True and len(sm.get("items", [])) == 3
+                 q3_no_block and res["status"] == "ok" and sm.get("checked") is True and len(sm.get("items", [])) == 3
                  and sm.get("scaler_applied_this_run") is False
                  and "Step 6 match checked" in rep["scaler_note"] and prio["step6_match"] == sm
                  and rrec["model_binding"]["scaler_source"] == "as_written"
                  and rrec["model_binding"]["step6_match"] == sm
                  and rrec["model_binding"]["sidecar_written_checkpoint_exists"] is False
                  and rep["model"]["normalize_features"] is False and anorm_recorded_ok(rep, ac.A_NORM_RTOL_DEFAULT),
+                 f"fixture {NN_Q3} sidecar without nn_nan_fill: {q3_no_block}; "
                  f"status {res['status']} {res.get('message')}; step6_match {sm}")
         if want("LL8.q3_wrong_historical_transform_refused"):
             det = [refused("q3_aw_scores", q3spec("q3aws", scaler_source="as_written", step6_evidence=ev(ev_first)),
@@ -714,9 +776,9 @@ def main():
                            "Step 6 evidence"),
                    refused("q3_res_wrong", q3spec("q3rw", scaler_source="resolved", step6_evidence=ev(ev_after)),
                            "Step 6 evidence")]
-            nonvac = ck_rel == ck["neural_net"] and anorm_aw <= allow_aw and gap_first_aw > allow6_first
+            nonvac = ck_rel == ck[NN_Q3] and anorm_aw <= allow_aw and gap_first_aw > allow6_first
             gate("LL8.q3_wrong_historical_transform_refused", all(o for o, _ in det) and nonvac,
-                 [d for _, d in det] + [f"non-vacuity: relocated pin == original pin {ck_rel == ck['neural_net']}; "
+                 [d for _, d in det] + [f"non-vacuity: relocated pin == original pin {ck_rel == ck[NN_Q3]}; "
                                         f"as_written internal A-NORM {anorm_aw:.1e} <= allowed {allow_aw:.1e} (green); as_written vs the scores "
                                         f"Step 6 made before relocation {gap_first_aw:.3e}"])
         if want("LL8.q3_scaler_state_mismatch_refused"):
@@ -761,6 +823,66 @@ def main():
             gate("LL8.q3_evidence_tolerance_scales_with_scores", in_ok and o2 and d_in > ac.STEP6_ATOL_DEFAULT,
                  [f"offset {d_in:.3e} (> atol {ac.STEP6_ATOL_DEFAULT}) inside atol + {rt} x {S6:.3e}: "
                   f"{res['status']} {str(res.get('message'))[:120]} item {it}", f"offset {d_out:.3e}: {d2}"])
+    # [s551a, owner ruling 2026-12-22 2:02 PM part A] the default (--nn-nan-fill on) NN, relocated the same way:
+    # the as_written load and the cycle (with Step 6 evidence, so the cycle's own G-Q4 and evidence checks pass
+    # first) are refused, cause checkpoint_missing. Control: the same sidecar with its written checkpoint_path
+    # readable runs "as_written" to the end, scaled and filled, and matches Step 6.
+    if want("LL8.q3_fill_on_as_written_refused"):
+        rel_on = relocate_nn(out, dirs["neural_net"], "models_nn_relocated_fill_on")
+        on = (json.load(open(rel_on / "best_model.meta.json")).get("nn_nan_fill") or {}).get("setting") == "on"
+        try:
+            ib.load_inference_bundle(str(rel_on), scaler_source="as_written")
+            msg = None
+        except ib.BundleError as e:
+            msg = str(e)
+        y6_on, _g_on = ll6.step6_in_process(pg, rel_on, rows)
+        ev_on = w / "step6_scores_fill_on_relocated.npz"
+        np.savez(ev_on, scores=y6_on, seeds=seeds_n)
+        sp_on = make_spec(w, "q3_fill_on_aw", surv, rel_on, votes_n, gd_n, t_s,
+                          expect_checkpoint_sha256=ck["neural_net"], scaler_source="as_written",
+                          step6_evidence={"scores": {"path": str(ev_on), "sha256": sha(ev_on)},
+                                          "scores_sha256": step6_hash(y6_on), "scaler_applied": True,
+                                          "source": "Step 6 run after relocation (fixture)"})
+        res_on, rep_on, *_x, od_on = cycle("q3_fill_on_aw", sp_on)
+        files_on = sorted(p.name for p in od_on.iterdir() if p.name != "_env") if od_on.exists() else None
+        cyc_ok = (res_on["status"] == "error" and res_on["error_class"] == "BundleError"
+                  and "(checkpoint_missing)" in str(res_on.get("message")) and rep_on is None
+                  and "attribution_cycle.json" not in (files_on or []))
+        gate("LL8.q3_fill_on_as_written_refused",
+             on and msg is not None and "(checkpoint_missing)" in msg and "declares --nn-nan-fill on" in msg
+             and "scaler_source=as_written" in msg and cyc_ok and _g_on._normalize_features is True,
+             f"sidecar nn_nan_fill.setting == 'on': {on}; as_written load -> {msg!r}; cycle -> {res_on['status']} "
+             f"exit {res_on['exit_code']} {res_on['error_class']} files={files_on}; non-vacuity: Step 6 on the "
+             f"relocated dir scores with its scaler: {_g_on._normalize_features}")
+    if want("LL8.q3_fill_on_as_written_runs_with_readable_checkpoint"):
+        d_ok = out / "models_nn_fill_on_readable"
+        if not d_ok.exists():
+            shutil.copytree(dirs["neural_net"], d_ok)
+            m_ok = json.load(open(d_ok / "best_model.meta.json"))
+            m_ok["checkpoint_path"] = str(d_ok / Path(m_ok["checkpoint_path"]).name)
+            json.dump(m_ok, open(d_ok / "best_model.meta.json", "w"), indent=2)
+        m_ok = json.load(open(d_ok / "best_model.meta.json"))
+        m_ref = json.load(open(dirs["neural_net"] / "best_model.meta.json"))
+        only_ck = {k for k in set(m_ok) | set(m_ref) if m_ok.get(k) != m_ref.get(k)} <= {"checkpoint_path"}
+        on = (m_ok.get("nn_nan_fill") or {}).get("setting") == "on"
+        y6_ok, _g_ok = ll6.step6_in_process(pg, d_ok, rows)
+        ev_ok = w / "step6_scores_fill_on_readable.npz"
+        np.savez(ev_ok, scores=y6_ok, seeds=seeds_n)
+        sp_ok = make_spec(w, "q3_fill_on_ok", surv, d_ok, votes_n, gd_n, t_s,
+                          expect_checkpoint_sha256=ck["neural_net"], scaler_source="as_written",
+                          step6_evidence={"scores": {"path": str(ev_ok), "sha256": sha(ev_ok)},
+                                          "scores_sha256": step6_hash(y6_ok), "scaler_applied": True,
+                                          "source": "Step 6 on the readable copy (fixture)"})
+        res_ok, rep_ok, prio_ok, rrec_ok, od_ok = cycle("q3_fill_on_ok", sp_ok, model_family="neural_net")
+        sm = (rep_ok or {}).get("step6_match", {})
+        gate("LL8.q3_fill_on_as_written_runs_with_readable_checkpoint",
+             on and only_ck and Path(m_ok["checkpoint_path"]).exists() and res_ok["status"] == "ok"
+             and sm.get("checked") is True and sm.get("scaler_applied_this_run") is True
+             and rrec_ok["model_binding"]["scaler_source"] == "as_written"
+             and rrec_ok["model_binding"]["sidecar_written_checkpoint_exists"] is True
+             and rep_ok["model"]["normalize_features"] is True,
+             f"sidecar nn_nan_fill on: {on}; only checkpoint_path differs from the trained sidecar: {only_ck}; "
+             f"cycle -> {res_ok['status']} {str(res_ok.get('message'))[:160]}; step6_match {sm}")
     if want("LL8.anorm_tolerance_scales_with_scores"):
         # an injected gap above atol but inside atol + rtol * max|score| is accepted; twice the allowed gap is
         # refused; the report records gap, atol, rtol, scale and allowed (rtol declared 1e-2: offset >> float noise)
@@ -1116,7 +1238,7 @@ def finish(out, t0, mutants, guard_before, boundary, a):
     print(f"\nLL-8 self-test: {n_ok}/{len(RESULTS)} gates, {k_ok}/{len(mutants)} mutants killed, "
           f"{summ['wall_s']} s, RSS {summ['rss_mb']} MB (largest child {summ['rss_children_mb']} MB) -> "
           f"{'PASS' if all_ok else 'FAIL'}", flush=True)
-    if all_ok and a.clean_on_pass and not a.ac_file:
+    if all_ok and a.clean_on_pass and not (a.ac_file or a.ib_file):
         for d in sorted(out.iterdir()):
             if d.is_dir():
                 shutil.rmtree(d)

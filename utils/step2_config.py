@@ -937,11 +937,25 @@ def iter_rows(path) -> Iterable[Dict[str, Any]]:
         import ijson
     except ImportError:
         ijson = None
-    with open(path, "rb") as f:
-        if ijson is not None:
-            yield from ijson.items(f, "item", use_float=True)
-        else:
+    if ijson is None:
+        with open(path, "rb") as f:
             yield from json.load(f)
+        return
+    # [B150 r2 s475a] ijson refuses NaN/Infinity tokens; json.load reads them. On an ijson parse error the rows not
+    # yet given are read with json.load, so both read paths give the row checks the same rows
+    given = 0
+    try:
+        with open(path, "rb") as f:
+            for row in ijson.items(f, "item", use_float=True):
+                given += 1
+                yield row
+        return
+    except (ValueError, ijson.JSONError):
+        pass
+    with open(path, "rb") as f:
+        data = json.load(f)
+    if isinstance(data, list):
+        yield from data[given:]
 
 
 # ----------------------------------------------------------------------------- CLI

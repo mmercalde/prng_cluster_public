@@ -226,7 +226,277 @@ def _b136_row_target(item):
     return "ok" if finite else "nonfinite"
 
 
-def _b136_input_fault(survivors_file, test_holdout):
+B149_CHUNK_BYTES = 1 << 22   # [B149 s461a] bytes per read in the digit-run scan (4 MiB)
+
+
+class _B149LongInt:
+    """[B149 s461a] stands in, in the confirming json pass, for an integer token longer than the limit"""
+    __slots__ = ("digits", "head")
+
+    def __init__(self, digits, head):
+        self.digits = digits
+        self.head = head
+
+
+def _b149_where(data):
+    """[B149 s461a] (row index or None, field path) of each _B149LongInt in data, in document order."""
+    out = []
+    rows = enumerate(data) if isinstance(data, list) else [(None, data)]
+    for i, row in rows:
+        stack = [(row, "")]
+        while stack:
+            node, path = stack.pop()
+            if isinstance(node, _B149LongInt):
+                out.append((i, path or "(the row itself)", node))
+            elif isinstance(node, dict):
+                stack.extend(reversed([(v, f"{path}.{k}" if path else str(k)) for k, v in node.items()]))
+            elif isinstance(node, list):
+                stack.extend(reversed([(v, f"{path}[{j}]") for j, v in enumerate(node)]))
+    return out
+
+
+def _b149_long_int_fault(survivors_file):
+    """[B149 s461a, row B149] an integer token with more digits than this interpreter's int string limit
+    (sys.get_int_max_str_digits(), 4,300 on VM101) kills ijson's yajl2_c backend (segfault, rc -11, no message);
+    the json path refuses it with a traceback or B136's "cannot be read as JSON". Found here, before any read of the
+    scored file, on both read paths alike: a message naming the location, or None.
+    Two passes, the second only when the first finds something: (1) a streamed byte scan (bytes.translate, then a
+    substring search, B149_CHUNK_BYTES per read, a run carried across reads) for any run of more than `limit` digits; (2) only then json.load with a
+    parse_int hook, so a run inside a string or in a number with a fraction or exponent (neither is an integer token;
+    ijson reads both) is not refused. A file with no such run is read once more and otherwise left exactly as before;
+    a missing or unreadable file is left to the checks after this one (None), so their messages are unchanged.
+    No limit in the interpreter (0, or no such function): None.
+    [B149 r2 s481a, owner 2026-12-20 1:05 PM, F3] a path that exists but is not a regular file (a FIFO, a device such
+    as /dev/zero, a directory) is refused before any read: a FIFO blocks at open and /dev/zero never ends."""
+    import stat as _stat
+    try:
+        _mode = os.stat(survivors_file).st_mode
+    except OSError:
+        _mode = None   # missing or unreadable: left to the checks after this one, as before
+    if _mode is not None and not _stat.S_ISREG(_mode):
+        return (f"survivors file {survivors_file} is not a regular file (a FIFO, device or directory); it was not "
+                f"read (row B149, F3): an input fault, not a fit failure")
+    import sys as _sys
+    getter = getattr(_sys, "get_int_max_str_digits", None)
+    limit = getter() if getter is not None else 0
+    if not limit:
+        return None
+    digit = bytes(0x30 if 0x30 <= b <= 0x39 else 0x20 for b in range(256))   # every digit -> b"0", the rest -> b" "
+    needle = b"0" * (limit + 1)
+    first = None   # byte offset of the first run of more than `limit` digits
+    try:
+        with open(survivors_file, "rb") as f:
+            pos = carry = 0   # bytes read before this chunk; digits that ended the previous chunk
+            while True:
+                chunk = f.read(B149_CHUNK_BYTES)
+                if not chunk:
+                    break
+                chunk = chunk.translate(digit)
+                k = len(chunk) - len(chunk.lstrip(b"0"))
+                if carry + k > limit:
+                    first = pos - carry
+                    break
+                if k == len(chunk):
+                    carry += k
+                    pos += k
+                    continue
+                i = chunk.find(needle)
+                if i >= 0:
+                    first = pos + i
+                    break
+                carry = len(chunk) - len(chunk.rstrip(b"0"))
+                pos += len(chunk)
+    except OSError:
+        return None
+    if first is None:
+        return None
+    found = []
+
+    def _int(s):
+        digits = len(s) - (s[:1] == "-")
+        if digits > limit:
+            found.append(_B149LongInt(digits, s[:12]))
+            return found[-1]
+        return int(s)
+
+    head = (f"survivors file {survivors_file} holds a run of more than {limit:,} digits "
+            f"(this interpreter's int string limit, sys.get_int_max_str_digits()) at byte offset {first:,}")
+    tail = "ijson's C backend crashes on such an integer (row B149): an input fault, not a fit failure"
+    try:
+        with open(survivors_file) as f:
+            data = json.load(f, parse_int=_int, parse_constant=float)
+    except (OSError, ValueError, RecursionError) as err:
+        # [B149 r2 s481a, owner 2026-12-20 1:05 PM, F2] the integer-crash wording only when an integer token was found
+        _f2_tail = tail if found else ("no integer token of that length was found before the read stopped (the run "
+                                       "may be inside a string): an input fault, not a fit failure")
+        return f"{head} and cannot be read as JSON ({type(err).__name__}: {err}); {_f2_tail}"
+    if not found:
+        return None   # every long run is in a string or a non-integer number
+    where = _b149_where(data)
+    if where:
+        i, path, tok = where[0]
+        loc = (f"row {i}, field '{path}'" if i is not None else
+               "the top-level value" if path == "(the row itself)" else f"field '{path}' of the top-level value")
+        what = f"the first at {loc}: {tok.head}... ({tok.digits:,} digits)"
+    else:   # only under a duplicate key whose later value replaced it
+        what = "the first under a duplicate key that a later value replaced"
+    return (f"survivors file {survivors_file} holds {len(found):,} integer token(s) longer than this interpreter's "
+            f"int string limit of {limit:,} digits (sys.get_int_max_str_digits()); {what}; first digit run at byte "
+            f"offset {first:,}. {tail}")
+
+
+B150_LOCATION_BOUND = 20     # [B150 r2 s475a] non-finite cells (and non-finite target rows) named one by one
+B150_FILL_MAX_FOLDS = 100    # [B150 r2 s475a] CV folds kept in the sidecar's nn_nan_fill (one entry per fold index)
+B150_FILL_WARN_FRACTION_DEFAULT = 0.5   # [B150 r2 s481a] Beta condition 3: --nn-nan-fill-warn-fraction default
+B150_FILL_WARNING = "B150_NN_FILL_ABOVE_FRACTION"   # [B150 r2 s481a] the named warning in nn_nan_fill.warnings
+# [B150 s512a, Beta X-B150-NN-NAN-FILL R1 Q9] the NN input fill policy a trial's CV score was measured under, and its
+# version. It enters the Step 5 fit identity (_s115_fit_identity) as nn_nan_fill_policy. Bump the version whenever
+# utils/nn_nan_fill.py changes what a trial is trained on.
+B150_NN_FILL_POLICY = "train_mean"
+B150_NN_FILL_POLICY_VERSION = 1
+import threading as _b150_threading
+_B150_FILL_LOCK = _b150_threading.Lock()   # [B150 r2] Optuna n_jobs > 1 runs trials in threads
+
+
+def _b150_nonfinite_record(X, feature_names, bound=B150_LOCATION_BOUND):
+    """[B150 r2 (ii), owner 2026-12-20 10:34] where the non-finite cells of the trained feature matrix are, as the
+    families receive it (float32, after either read path): counts per column (NaN, +Infinity, -Infinity; a number
+    finite as a float but too large for float32 is +/-Infinity here) and the first `bound` cells by row, then column.
+    None when every cell is finite. Row = the survivor's position in the file (the loader keeps every row: a
+    non-object row is refused before, by B136). Never a refusal: only the effective target refuses (B136)."""
+    X = np.asarray(X)
+    if X.size == 0 or np.isfinite(X).all():
+        return None
+    nan = np.isnan(X)
+    pos = np.isposinf(X)
+    neg = np.isneginf(X)
+    bad = nan | pos | neg
+    by_col = {}
+    for j in np.flatnonzero(bad.any(axis=0)):
+        by_col[str(feature_names[j]) if j < len(feature_names) else str(j)] = {
+            "nan": int(nan[:, j].sum()), "posinf": int(pos[:, j].sum()), "neginf": int(neg[:, j].sum())}
+    rows, cols = np.nonzero(bad)
+    first = []
+    for i, j in zip(rows[:bound], cols[:bound]):
+        v = X[i, j]
+        first.append({"row": int(i), "feature": str(feature_names[j]) if j < len(feature_names) else str(int(j)),
+                      "value": "NaN" if np.isnan(v) else ("Infinity" if v > 0 else "-Infinity")})
+    # [B150 s512a, Beta R1 Q4; owner 2026-12-20 "Record the location of every non-finite cell"] the complete record:
+    # per column, per kind, the inclusive row ranges [first, last] of its non-finite cells. first_cells stays the
+    # short display; this is the record, and locations_sha256 identifies it.
+    locations = {}
+    for j in np.flatnonzero(bad.any(axis=0)):
+        name = str(feature_names[j]) if j < len(feature_names) else str(int(j))
+        per = {}
+        for kind, mask in (("nan", nan), ("posinf", pos), ("neginf", neg)):
+            r = _b150_row_ranges(mask[:, j])
+            if r:
+                per[kind] = r
+        locations[name] = per
+    loc_sha = hashlib.sha256(json.dumps(locations, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    return {"cells": int(bad.sum()), "rows": int(bad.any(axis=1).sum()), "rows_total": int(X.shape[0]),
+            "by_column": by_col, "first_cells": first, "bound": int(bound),
+            "locations": locations, "locations_form": B150_LOCATIONS_FORM, "locations_sha256": loc_sha,
+            "note": "trained feature cells only; the effective target is checked by B136 and refused when non-finite"}
+
+
+B150_LOCATIONS_FORM = ("every non-finite cell: {column: {nan|posinf|neginf: [[first_row, last_row], ...]}}, inclusive "
+                       "row ranges in file order; locations_sha256 = sha256 of that object as compact JSON, keys sorted")
+
+
+def _b150_row_ranges(mask):
+    """[B150 s512a] the inclusive [first, last] row ranges where the 1-D boolean `mask` is True, in order."""
+    m = np.asarray(mask, dtype=bool)
+    if not m.any():
+        return []
+    edges = np.flatnonzero(np.diff(np.concatenate(([False], m, [False])).astype(np.int8)))
+    return [[int(a), int(b) - 1] for a, b in zip(edges[0::2], edges[1::2])]
+
+
+def _b150_ranges_text(rows):
+    """[B150 s512a] sorted row numbers as compact text, e.g. [0, 1, 2, 5] -> '0-2, 5'."""
+    out = []
+    for a, b in _b150_row_ranges_from_rows(rows):
+        out.append(str(a) if a == b else f"{a}-{b}")
+    return ", ".join(out)
+
+
+def _b150_row_ranges_from_rows(rows):
+    rows = sorted(int(r) for r in rows)
+    out = []
+    for r in rows:
+        if out and r == out[-1][1] + 1:
+            out[-1][1] = r
+        else:
+            out.append([r, r])
+    return out
+
+
+def _b150_fraction(text):
+    """[B150 r2 s481a] argparse type of --nn-nan-fill-warn-fraction: a finite number in [0, 1]"""
+    import argparse as _ap
+    try:
+        v = float(text)
+    except ValueError:
+        raise _ap.ArgumentTypeError(f"{text!r} is not a number")
+    if not (0.0 <= v <= 1.0):   # NaN fails this too
+        raise _ap.ArgumentTypeError(f"{text!r} is not in [0, 1]")
+    return v
+
+
+def _b150_fill_warnings(records, threshold):
+    """[B150 r2 s481a, Beta condition 3] records: [(fold label, nan_fill_record with named columns)]. A column whose
+    filled cells (NaN + Infinity; every cell of a column with no finite train cell) exceed `threshold` of the fold's
+    train rows or of its validation rows gives one warning entry. Returns (every entry, total).
+    [B150 s512a, Beta R1 Q4] no bound: every offending column and fold is kept, the final fit's included."""
+    out = []
+    for fold, rec in records:
+        if not rec:
+            continue
+        nt, nv = int(rec.get("rows_train") or 0), int(rec.get("rows_val") or 0)
+        for col, e in (rec.get("columns") or {}).items():
+            ft = 1.0 if e.get("train_all_nonfinite") else ((e["train_nan"] + e["train_inf"]) / nt if nt else 0.0)
+            fv = ((e["val_nan"] + e["val_inf"] + int(e.get("val_finite_zeroed", 0))) / nv) if nv else 0.0
+            if ft > threshold or fv > threshold:
+                out.append({"warning": B150_FILL_WARNING, "fold": fold, "column": col,
+                            "train_fraction": round(ft, 6), "val_fraction": round(fv, 6), "threshold": threshold})
+    return out, len(out)
+
+
+def _b150_json_rows(survivors_file):
+    """[B150 r2 (ii)] the plain-json read of the scored file (accepts NaN, Infinity, -Infinity), used when ijson is
+    missing and, since round 2, when ijson cannot parse the file (it refuses those tokens): both read paths then
+    give the same rows."""
+    with open(survivors_file) as f:
+        return json.load(f)
+
+
+def _b150_target_kind(item):
+    """[B150 s512a] the kind of a non-finite effective target (one _b136_row_target calls 'nonfinite'):
+    'NaN', 'Infinity' or '-Infinity' (a number too large for a float counts as an infinity of its sign)."""
+    features = item.get("features", {})
+    value = features[B136_TARGET_FIELD] if B136_TARGET_FIELD in features else item.get(B136_TARGET_FIELD)
+    try:
+        v = float(value)
+    except OverflowError:
+        return "-Infinity" if value < 0 else "Infinity"
+    except (TypeError, ValueError, decimal.InvalidOperation):
+        return "NaN"
+    if v != v:
+        return "NaN"
+    return "-Infinity" if v < 0 else "Infinity"
+
+
+def _b150_target_record(where):
+    """[B150 s512a, Beta R1 Q4] the complete record of the non-finite effective target rows `where`
+    ([(row, place, kind)]), as one line of text: by place and kind, the inclusive row ranges."""
+    groups = {}
+    for i, place, kind in where:
+        groups.setdefault((place, kind), []).append(i)
+    return "; ".join(f"{place} {kind}: rows {_b150_ranges_text(rows)}" for (place, kind), rows in sorted(groups.items()))
+
+
+def _b136_input_fault(survivors_file, test_holdout, where=None):
     """[B136 s311a, owner 12-12 08:00; s324a, owner 12-12 09:38; s337a, owner 12-12 16:24 items 4, 5 and 12-13]
     command and input faults, found before any family runs; a message, or None. A bad --test-holdout (outside (0, 1),
     or one that leaves an empty test split when a working split exists); a survivors file that is missing, unreadable,
@@ -253,6 +523,8 @@ def _b136_input_fault(survivors_file, test_holdout):
         counts.clear()
         counts.update({"ok": 0, "missing": 0, "null": 0, "nonfinite": 0, "not_number": 0, "not_object": 0})
         bad.clear()
+        if where is not None:
+            where.clear()
 
     def _see(i, item):
         kind = _b136_row_target(item)
@@ -260,6 +532,12 @@ def _b136_input_fault(survivors_file, test_holdout):
             bad.append((i, type(item["features"]).__name__))
         else:
             counts[kind] += 1
+            # [B150 r2 (ii)] the caller's list gets (row, place) of each NaN/Infinity effective target;
+            # the returned message is unchanged. [B150 s512a, Beta R1 Q4] every such row, not the first 20, and
+            # its kind: (row, place, "NaN" | "Infinity" | "-Infinity")
+            if kind == "nonfinite" and where is not None:
+                place = ("features." if B136_TARGET_FIELD in item.get("features", {}) else "") + B136_TARGET_FIELD
+                where.append((i, place, _b150_target_kind(item)))
 
     _reset()
     try:
@@ -708,6 +986,14 @@ def _s88_run_compare_models(args_dict):
         # has no such key (not main()) adds no flag; its children then take the default.
         if args_dict.get("record_training_input") in ("on", "off"):
             cmd.extend(["--record-training-input", args_dict["record_training_input"]])
+
+        # [B150 r2] the NN child gets the parent's off; on (the default) adds no flag, so every child argv is as before
+        if m == "neural_net" and args_dict.get("nn_nan_fill") == "off":
+            cmd.extend(["--nn-nan-fill", "off"])
+        # [B150 r2 s481a] the warn fraction reaches the NN child only when it is not the default (argv as before)
+        _b150_wf = args_dict.get("nn_nan_fill_warn_fraction", B150_FILL_WARN_FRACTION_DEFAULT)
+        if m == "neural_net" and _b150_wf != B150_FILL_WARN_FRACTION_DEFAULT:
+            cmd.extend(["--nn-nan-fill-warn-fraction", repr(float(_b150_wf))])
 
         # [W3] binding request: each child stages its own pair under diagnostics_outputs/<run id>/cmp-<family>/
         _w3_rid = args_dict.get("binding_run_id")
@@ -1195,40 +1481,48 @@ def get_feature_schema_from_data(survivors_file: str, exclude_features: List[str
     """
     exclude_features = exclude_features or ['score', 'confidence']
     
+    data = None
     try:
         import ijson
-        
-        with open(survivors_file, 'rb') as f:
-            parser = ijson.items(f, 'item')
-            _b136_rows = 0
-            for item in parser:
-                _b136_rows += 1
-                if isinstance(item, dict) and 'features' in item:
-                    all_features = sorted(item['features'].keys())
-                    feature_names = [f for f in all_features if f not in exclude_features]
-                    break
-            else:
-                if _b136_rows == 0:  # [B136 s308a] a survivors list with no rows: nothing to fit (a fit failure)
-                    raise Step5FitFailure("[B136] No valid survivor with features found: the survivors file has "
-                                          "no rows; nothing to fit")
-                raise ValueError("No valid survivor with features found")
-                
     except ImportError:
-        # Fallback to loading first item
-        with open(survivors_file) as f:
-            data = json.load(f)
-            if isinstance(data, list) and len(data) == 0:  # [B136 s308a] as the ijson path
+        ijson = None
+    if ijson is not None:
+        _b136_rows = 0
+        _b150_first = None   # the first row with 'features', as ijson read it
+        try:
+            with open(survivors_file, 'rb') as f:
+                for item in ijson.items(f, 'item'):
+                    _b136_rows += 1
+                    if isinstance(item, dict) and 'features' in item:
+                        _b150_first = item
+                        break
+        except (ValueError, ijson.JSONError):  # [B150 r2 (ii)] ijson refuses NaN/Infinity: read as the json path
+            data = _b150_json_rows(survivors_file)
+        if data is None:
+            if _b150_first is not None:
+                all_features = sorted(_b150_first['features'].keys())
+                feature_names = [f for f in all_features if f not in exclude_features]
+            elif _b136_rows == 0:  # [B136 s308a] a survivors list with no rows: nothing to fit (a fit failure)
                 raise Step5FitFailure("[B136] No valid survivor with features found: the survivors file has "
                                       "no rows; nothing to fit")
-            if isinstance(data, list) and len(data) > 0:
-                first = data[0]
-                if isinstance(first, dict) and 'features' in first:
-                    all_features = sorted(first['features'].keys())
-                    feature_names = [f for f in all_features if f not in exclude_features]
-                else:
-                    raise ValueError("First item has no 'features' key")
             else:
-                raise ValueError("Empty or invalid survivors file")
+                raise ValueError("No valid survivor with features found")
+    else:
+        # Fallback to loading first item
+        data = _b150_json_rows(survivors_file)   # the same json.load(f) as before
+    if data is not None:
+        if isinstance(data, list) and len(data) == 0:  # [B136 s308a] as the ijson path
+            raise Step5FitFailure("[B136] No valid survivor with features found: the survivors file has "
+                                  "no rows; nothing to fit")
+        if isinstance(data, list) and len(data) > 0:
+            first = data[0]
+            if isinstance(first, dict) and 'features' in first:
+                all_features = sorted(first['features'].keys())
+                feature_names = [f for f in all_features if f not in exclude_features]
+            else:
+                raise ValueError("First item has no 'features' key")
+        else:
+            raise ValueError("Empty or invalid survivors file")
     
     # Compute hash
     names_str = ",".join(feature_names)
@@ -1280,40 +1574,48 @@ def load_survivors_with_features(
     feature_names = feature_schema['feature_names']
     
     # Load data
+    data = None
     try:
         import ijson
-        
+    except ImportError:
+        ijson = None
+    if ijson is not None:
         X_list = []
         y_list = []
         seeds = []
         
-        with open(survivors_file, 'rb') as f:
-            parser = ijson.items(f, 'item')
-            for item in parser:
-                if isinstance(item, dict):
-                    seeds.append(item.get('seed', 0))
-                    
-                    # Extract features in order
-                    features = item.get('features', {})
-                    feature_vector = [features.get(fn, 0.0) for fn in feature_names]
-                    X_list.append(feature_vector)
-                    
-                    # Extract target
-                    if target_field in features:
-                        y_list.append(features[target_field])
-                    elif target_field in item:
-                        y_list.append(item[target_field])
-                    else:
-                        y_list.append(0.0)
+        try:
+            with open(survivors_file, 'rb') as f:
+                parser = ijson.items(f, 'item')
+                for item in parser:
+                    if isinstance(item, dict):
+                        seeds.append(item.get('seed', 0))
+                        
+                        # Extract features in order
+                        features = item.get('features', {})
+                        feature_vector = [features.get(fn, 0.0) for fn in feature_names]
+                        X_list.append(feature_vector)
+                        
+                        # Extract target
+                        if target_field in features:
+                            y_list.append(features[target_field])
+                        elif target_field in item:
+                            y_list.append(item[target_field])
+                        else:
+                            y_list.append(0.0)
+        except (ValueError, ijson.JSONError):
+            # [B150 r2 (ii)] ijson refuses NaN/Infinity tokens (every backend, ijson 3.4): the whole file is read
+            # again as the no-ijson path reads it, so both read paths give the same rows
+            X_list = y_list = seeds = None   # the partial ijson rows are freed before the second read
+            data = _b150_json_rows(survivors_file)
         
-        X = np.array(X_list, dtype=np.float32)
-        y = np.array(y_list, dtype=np.float32)
-        
-    except ImportError:
+        if data is None:
+            X = np.array(X_list, dtype=np.float32)
+            y = np.array(y_list, dtype=np.float32)
+    else:
         # Fallback to full load
-        with open(survivors_file) as f:
-            data = json.load(f)
-        
+        data = _b150_json_rows(survivors_file)   # the same json.load(f) as before
+    if data is not None:
         X_list = []
         y_list = []
         seeds = []
@@ -2223,6 +2525,13 @@ class AntiOverfitMetaOptimizer:
         if _ll3["selection"] is not None:
             self.feature_schema["feature_selection"] = _ll3["selection"]
             self.logger.info(f"[LL-3] feature selection: {_ll3['selection']}")
+        # [B150 r2 (ii)] where the non-finite trained feature cells are (bounded); recorded in the sidecar, never refused
+        self._b150_nonfinite = _b150_nonfinite_record(self.X, self.feature_schema['feature_names'])
+        if self._b150_nonfinite:
+            _b150_r = self._b150_nonfinite
+            self.logger.warning(f"[B150] {_b150_r['cells']:,} non-finite feature cell(s) in {_b150_r['rows']:,} of "
+                                f"{_b150_r['rows_total']:,} rows, by column {_b150_r['by_column']}; first "
+                                f"{_b150_r['first_cells'][0]}; recorded in the sidecar (step5_nonfinite_features)")
         
         self.logger.info(f"Loaded {len(self.X)} survivors with {self.feature_schema['feature_count']} features")
         self.logger.info(f"Feature schema hash: {self.feature_schema['feature_schema_hash']}")
@@ -2709,10 +3018,26 @@ class AntiOverfitMetaOptimizer:
                 h.update(f"{a.dtype.str}{a.shape}".encode())
                 h.update(a.tobytes())
             tv = h.hexdigest()
-        return {"split_seed": sr.get("seed"), "permutation_sha256": sr.get("permutation_sha256"),
+        ident = {"split_seed": sr.get("seed"), "permutation_sha256": sr.get("permutation_sha256"),
                 "n_test": sr.get("n_test"), "training_input_sha256": ti.get("file_sha256"),
                 "train_val_sha256": tv, "cv_folds": self._s115_effective_folds(),
                 "nn_dropout_override": self._s115_effective_dropout()}
+        # [B150 s512a, Beta R1 Q9] NN only (tree identities unchanged): the input fill policy the NN trial workers
+        # train under. None = no fill (off), the same as a stored identity without the key (a study made before
+        # B150, "legacy"); so off reuses legacy, and on against off or legacy goes to the fresh-study path.
+        if self.model_type == "neural_net":
+            ident["nn_nan_fill_policy"] = self._b150_effective_fill_policy()
+        return ident
+
+    def _b150_effective_fill_policy(self):
+        """[B150 s512a] "<policy>@v<version>" when the NN trial workers get --nan-fill (the subprocess route under
+        --nn-nan-fill on: _b150_nan_fill_argv), else None. --nn-nan-fill-warn-fraction is not part of it: it
+        changes the record, never the fit."""
+        if self.model_type != "neural_net" or not NN_SUBPROCESS_ROUTING_ENABLED:
+            return None
+        if not self._b150_nan_fill_argv():
+            return None
+        return f"{B150_NN_FILL_POLICY}@v{B150_NN_FILL_POLICY_VERSION}"
 
     def _s115_effective_folds(self):
         """[s136a] The KFold n_splits _optuna_objective uses: --k-folds clamped to [2, n train+val rows] (S124).
@@ -2870,6 +3195,7 @@ class AntiOverfitMetaOptimizer:
                 "--use-leaky-relu",
                 "--batch-mode", "auto",  # [S96A]
             ]
+            cmd.extend(self._b150_nan_fill_argv())  # [B150 r2] on: --nan-fill train_mean; off: nothing
             
             # Thread dropout if provided via CLI
             if getattr(self, '_cli_dropout', None) is not None:
@@ -2957,6 +3283,7 @@ class AntiOverfitMetaOptimizer:
                                 r2 = float(output.get("r2", -999.0))
                                 train_mse = float(output.get("train_mse", 0.0))
                                 val_mse = float(output.get("val_mse", float('inf')))
+                                self._b150_note_fill(output, trial_number, fold_idx)  # [B150 r2]
                                 break
                     except Exception as parse_err:
                         self.logger.warning(
@@ -3574,6 +3901,7 @@ class AntiOverfitMetaOptimizer:
                 "--batch-mode", "auto",  # [S96A]         # Category B: always ON
                 "--verbose",
             ]
+            cmd.extend(self._b150_nan_fill_argv())  # [B150 r2] on: --nan-fill train_mean; off: nothing
             
             # Phase 2.2: Pass hyperparameters if provided (Optuna best config)
             if hyperparameters:
@@ -3670,6 +3998,7 @@ class AntiOverfitMetaOptimizer:
                         checkpoint_validated = metrics_json.get("checkpoint_validated", False)
                         scaler_shape = metrics_json.get("scaler_shape")
                         built_with = metrics_json.get("effective_params")
+                        self._b150_note_fill(metrics_json, None, None)  # [B150 r2] the final fit's counts
                         self.logger.info(f"[CAT-B 2.1] Metrics from subprocess: R²={r2:.6f}, val_mse={val_mse:.8f}")
                         break
             except Exception as _e:
@@ -3833,7 +4162,101 @@ class AntiOverfitMetaOptimizer:
         if getattr(self, 'study_reuse_record', None) is not None:
             out["optuna_study_reuse"] = dict(self.study_reuse_record)
         out["step5_study_marker"] = STEP5_STUDY_MARKER
+        if getattr(self, '_b150_nonfinite', None):  # [B150 r2 (ii)] absent = every trained feature cell finite
+            out["step5_nonfinite_features"] = dict(self._b150_nonfinite)
+        _b150_fill = self._b150_fill_sidecar()
+        if _b150_fill is not None:  # [B150 r2 (b)] an NN fit under --nn-nan-fill on
+            out["nn_nan_fill"] = _b150_fill
         return out
+
+    def _b150_nan_fill_argv(self) -> List[str]:
+        """[B150 r2] the train_single_trial.py flags for this process's --nn-nan-fill (on by default)."""
+        if getattr(self, '_cli_nn_nan_fill', 'on') == 'on':
+            return ["--nan-fill", "train_mean"]
+        return []
+
+    def _b150_note_fill(self, out, trial_number, fold_idx) -> None:
+        """[B150 r2] keep a worker's nan_fill_record: CV folds by fold index (KFold(shuffle, random_state=42) over
+        the same train+val rows gives every trial the same folds, so one entry per fold, bound B150_FILL_MAX_FOLDS;
+        a later trial whose counts differ is flagged), the final fit by itself."""
+        rec = out.get("nan_fill_record") if isinstance(out, dict) else None
+        with _B150_FILL_LOCK:
+            st = self.__dict__.setdefault('_b150_fill', {"cv": {}, "cv_fits": 0, "cv_differ": False,
+                                                         "cv_omitted": 0, "final": None})
+            if not isinstance(rec, dict):
+                # [B150 s512a, Beta R1 Q4] an accepted worker result without its fill record is recorded as missing,
+                # never skipped in silence
+                st.setdefault("missing", []).append(
+                    {"fit": "final_fit" if fold_idx is None else f"cv_fold_{int(fold_idx)}", "trial": trial_number})
+                return
+            if fold_idx is None:
+                st["final"] = rec
+                return
+            st["cv_fits"] += 1
+            key = str(int(fold_idx))
+            have = st["cv"].get(key) or st.setdefault("cv_over", {}).get(key)
+            if have is None:
+                if len(st["cv"]) >= B150_FILL_MAX_FOLDS:
+                    st["cv_omitted"] += 1
+                    # [B150 s512a] kept out of the sidecar's cv_folds (the bound), still read for its warnings
+                    st["cv_over"][key] = {"first_trial": trial_number, "trials": 1, **rec}
+                    return
+                st["cv"][key] = {"first_trial": trial_number, "trials": 1, **rec}
+            else:
+                have["trials"] += 1
+                if have["columns"] != rec.get("columns") or have["rows_train"] != rec.get("rows_train"):
+                    st["cv_differ"] = True
+
+    def _b150_fill_sidecar(self) -> Optional[Dict]:
+        """[B150 r2] the sidecar's nn_nan_fill block: None unless this process ran an NN fit under on."""
+        st = getattr(self, '_b150_fill', None)
+        if st is None or getattr(self, '_cli_nn_nan_fill', 'on') != 'on':
+            return None
+        names = list((getattr(self, 'feature_schema', None) or {}).get('feature_names') or [])
+
+        def _named(rec):
+            if not rec:
+                return rec
+            cols = {(names[int(k)] if int(k) < len(names) else k): v for k, v in rec.get("columns", {}).items()}
+            return {**rec, "columns": cols}
+
+        filled = 0
+        zeroed = 0   # [B150 s512a, Beta R1 Q4] finite validation cells set to 0 by a column with no finite train cell
+        for rec in list(st["cv"].values()) + ([st["final"]] if st["final"] else []):
+            for v in rec.get("columns", {}).values():
+                filled += v["train_nan"] + v["train_inf"] + v["val_nan"] + v["val_inf"]
+                zeroed += int(v.get("val_finite_zeroed", 0) or 0)
+        # [B150 r2 s481a] Beta condition 3: a column filled above the registered fraction is named, never silent
+        # [B150 s512a, Beta R1 Q4] every fold, the ones past the cv_folds bound included, and the final fit
+        _wf = float(getattr(self, '_cli_nn_nan_fill_warn_fraction', B150_FILL_WARN_FRACTION_DEFAULT))
+        _all_cv = {**st.get("cv_over", {}), **st["cv"]}
+        _recs = [(f"cv_fold_{k}", _named(v)) for k, v in sorted(_all_cv.items(), key=lambda kv: int(kv[0]))]
+        _recs.append(("final_fit", _named(st["final"])))
+        _warn, _n_warn = _b150_fill_warnings(_recs, _wf)
+        for _m in st.get("missing", []):
+            self.logger.warning(f"[B150] {_m['fit']} (trial {_m['trial']}): the NN worker returned no fill record")
+        for _w in _warn:
+            self.logger.warning(f"[B150] {B150_FILL_WARNING}: column {_w['column']} in {_w['fold']}: filled fraction "
+                                f"train {_w['train_fraction']}, validation {_w['val_fraction']} > {_wf}")
+        return {
+            "setting": "on",
+            "fill": "train-fold mean (0 after scaling); NaN/Infinity cells; statistics on the train fold only",
+            "columns_named_by": "feature_schema.feature_names (index -> name)",
+            "cv_folds": {k: _named(v) for k, v in sorted(st["cv"].items(), key=lambda kv: int(kv[0]))},
+            "cv_fits_seen": st["cv_fits"],
+            "cv_counts_differ_across_trials": st["cv_differ"],
+            "cv_folds_omitted": st["cv_omitted"],
+            "fold_bound": B150_FILL_MAX_FOLDS,
+            "final_fit": _named(st["final"]),
+            "cells_filled_listed": int(filled + zeroed),
+            "cells_filled_nonfinite": int(filled),
+            "cells_finite_zeroed": int(zeroed),
+            "fill_records_missing": list(st.get("missing", [])),
+            "warn_fraction": _wf,
+            "warnings": _warn,
+            "warnings_total": int(_n_warn),
+            "warnings_complete": True,
+        }
 
     def _ch14_full(self) -> bool:
         """[CH14-DIAG wave 1] diagnostics on AND --diagnostics-level full."""
@@ -4479,6 +4902,19 @@ def main():
                         help="[grading fix 5/6] on (default, owner 2026-11-29) records the "
                              "--survivors file's sha256 and row count in data_context.training_input; "
                              "off writes nothing (the sidecar as before fix 5)")
+    # [B150 r2 s475a] owner ruling 2026-12-20 (12:00 PM block) Q1 (b): the NN's input scaler takes a NaN-safe mean and
+    # std on the train fold only and fills each NaN/Infinity cell with the train mean (0 after scaling); default on.
+    # off = train_single_trial.py's legacy lines, today's behaviour byte for byte (no flag passed, nothing recorded).
+    parser.add_argument('--nn-nan-fill', choices=['off', 'on'], default='on',
+                        help="[B150] neural_net only: on (default, owner 2026-12-20) = NaN-safe train-fold input "
+                             "statistics, non-finite cells filled with the train mean (0 after scaling), counts per "
+                             "column per fold in the sidecar's nn_nan_fill; off = the legacy scaler as before")
+    # [B150 r2 s481a] Beta condition 3 (2026-12-20 12:30 PM block): no hidden defect
+    parser.add_argument('--nn-nan-fill-warn-fraction', type=_b150_fraction, default=B150_FILL_WARN_FRACTION_DEFAULT,
+                        help="[B150] with --nn-nan-fill on: a column whose filled cells exceed this fraction of a "
+                             "fold's train or validation rows is named in the sidecar's nn_nan_fill.warnings as "
+                             f"{B150_FILL_WARNING} and logged (default {B150_FILL_WARN_FRACTION_DEFAULT}; 1.0 never "
+                             "warns; 0 warns on any fill)")
     parser.add_argument('--step2-config', type=str, default='optimal_scorer_config.json',
                         help="[item 4] the Step 2 config whose pin (<name>.pin.json) step2_apply on "
                              "checks against (default: optimal_scorer_config.json)")
@@ -4493,6 +4929,13 @@ def main():
     # written, single-family and compare alike. Exit 1: the step executor reads 2 as success.
     if getattr(args, 'persistent_workers', False):
         print(f"ERROR: {S96B_OLD_PATH_DISABLED_REASON}", file=sys.stderr, flush=True)
+        sys.exit(1)
+
+    # [B149 s461a] before the first read of the scored file (both read paths, compare parent, child and single-model
+    # alike): an integer token longer than the int string limit kills ijson's C backend with no message; exit 1
+    _b149_fault = _b149_long_int_fault(args.survivors)
+    if _b149_fault:
+        print(f"ERROR: [B149] Step 5 refused before any family ran: {_b149_fault}", file=sys.stderr, flush=True)
         sys.exit(1)
 
     # [item 4 fix B1] both modes, before any fitting: refuse rows with more than one Step 2
@@ -4519,8 +4962,18 @@ def main():
     # [B136 s311a, owner 12-12 08:00; s324a, owner 12-12 09:38] before any family runs (compare parent, compare
     # child, single-model alike): a bad --test-holdout, a missing or unreadable survivors file, or a target missing
     # on ANY row (named, counted) exits 1
-    _b136_fault = _b136_input_fault(args.survivors, args.test_holdout)
+    _b150_target_where = []   # [B150 r2 (ii)] where a NaN/Infinity effective target is (both read paths)
+    _b136_fault = _b136_input_fault(args.survivors, args.test_holdout, where=_b150_target_where)
     if _b136_fault:
+        if _b150_target_where:
+            _b150_loc = ", ".join(f"row {i} ({place})" for i, place, _k in _b150_target_where[:B150_LOCATION_BOUND])
+            print(f"ERROR: [B150] the effective target is NaN/Infinity at {_b150_loc}"
+                  + (f" (first {B150_LOCATION_BOUND} of {len(_b150_target_where)} shown)"
+                     if len(_b150_target_where) > B150_LOCATION_BOUND else ""),
+                  file=sys.stderr, flush=True)
+            # [B150 s512a, Beta R1 Q4] the complete record of every such row (no model sidecar is written)
+            print(f"ERROR: [B150] every non-finite effective target row ({len(_b150_target_where)}), by place and "
+                  f"kind: {_b150_target_record(_b150_target_where)}", file=sys.stderr, flush=True)
         print(f"ERROR: [B136] Step 5 refused before any family ran: {_b136_fault}", file=sys.stderr, flush=True)
         sys.exit(1)
 
@@ -4577,6 +5030,10 @@ def main():
             'step2_apply': getattr(args, 'step2_apply', 'off'),  # [item 4] off = no child flag
 
             'record_training_input': getattr(args, 'record_training_input', 'on'),  # [grading fix 5/6] passed to each child
+
+            'nn_nan_fill': getattr(args, 'nn_nan_fill', 'on'),  # [B150 r2] off only reaches the NN child as a flag
+            'nn_nan_fill_warn_fraction': getattr(args, 'nn_nan_fill_warn_fraction',
+                                                 B150_FILL_WARN_FRACTION_DEFAULT),  # [B150 r2 s481a]
 
             'step2_config': getattr(args, 'step2_config', None),
 
@@ -4672,6 +5129,9 @@ def main():
     # [S96B] Thread persistent-workers flag into optimizer
     optimizer._s96b_use_persistent_workers = getattr(args, 'persistent_workers', False)
     optimizer._allow_inline_nn_fallback = getattr(args, 'allow_inline_nn_fallback', False)
+    optimizer._cli_nn_nan_fill = getattr(args, 'nn_nan_fill', 'on')  # [B150 r2] the effective value (sidecar nn_nan_fill)
+    optimizer._cli_nn_nan_fill_warn_fraction = getattr(args, 'nn_nan_fill_warn_fraction',
+                                                       B150_FILL_WARN_FRACTION_DEFAULT)  # [B150 r2 s481a]
     # [Phase 3A] Thread enable_vmap into optimizer (0=off, 1=on)
     optimizer._enable_vmap = getattr(args, 'enable_vmap', False)
     # [W3] binding request for this process's final model (None = off, today's behaviour)

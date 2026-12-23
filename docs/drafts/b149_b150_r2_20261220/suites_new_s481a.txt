@@ -1,0 +1,69 @@
+tests/test_b136_step5_all_families_failed.py 1 pytest 419.1 1 failed, 209 passed, 4 warnings in 417.53s (0:06:57)
+tests/test_flag_model_binding.py 0 pytest 85.9 60 passed in 84.28s (0:01:24)
+tests/test_r19_score_carryover.py 0 pytest 3.2 17 passed in 2.00s
+tests/test_b94_compare_failure_paths.py 0 pytest 3.0 26 passed in 1.95s
+tests/test_b94_held_sidecar.py 0 pytest 20.6 86 passed, 5 warnings in 18.32s
+tests/test_step5_old_vmap_guard.py 0 pytest 280.6 33 passed in 280.00s (0:04:39)
+tests/test_watcher_b109_loopback.py 0 pytest 179.0 219 passed, 4 warnings in 136.77s (0:02:16)
+tests/test_registry_repair.py 0 pytest 1.6 5 passed in 0.91s
+tests/test_registry_ll_register.py 1 pytest 3.9 1 failed, 8 passed, 4 warnings in 3.07s
+tests/test_switch_check_units.py 0 pytest 0.9 5 passed in 0.28s
+tests/test_b106_finalizer_alias_guard.py 0 pytest 3.7 20 passed in 2.47s
+tests/test_b107_trial_end_flush.py 0 pytest 27.0 26 passed in 25.10s
+tests/test_b39_s149_no_alias_write.py 0 pytest 4.3 4 passed in 2.86s
+tests/test_benching_switch.py 0 pytest 28.1 30 passed in 27.28s
+tests/test_step23_auto_proof.py 1 pytest 17.7 13 failed, 8 passed in 16.91s
+tests/test_switch_check.py 0 pytest 2.9 15 passed in 1.94s
+tests/test_walk_forward_gate_core.py 0 pytest 103.7 28 passed, 4 warnings in 102.75s (0:01:42)
+tests/test_watcher_dispatch_nollm_notify.py 0 pytest 3.1 35 passed, 4 warnings in 1.68s
+tests/test_watcher_retries_zero_r18.py 0 pytest 4.0 32 passed, 4 warnings in 2.53s
+tests/test_why_report_flags.py 0 pytest 4.7 32 passed, 4 warnings in 3.86s
+tests/test_ch14_diag_wave1.py 0 pytest 426.6 37 passed, 14 warnings in 424.31s (0:07:04)
+tests/test_ch14_diag_wave2.py 0 pytest 148.6 37 passed, 4 warnings in 145.65s (0:02:25)
+tests/test_1b_step6_nn_refusal.py 0 script 132.9 COMPLETION SENTINEL: PASS (8/8 gates, 9/9 mutants killed)
+tests/test_e2e_vote_ordering.py 0 script 79.6 [ord] gates 6/6 pass, mutants 3/3 killed, 74.9s, peak RSS {'self': 638.3, 'largest_child': 638.3} MiB
+tests/test_b94_pair_restore.py 0 pytest 8.3 88 passed in 6.09s
+tests/test_hash_policy_b1_b6.py 1 pytest 342.8 1 failed, 11 passed, 11 warnings in 339.89s (0:05:39)
+tests/test_grading_code_gates.py 2 script 1.2 test_grading_code_gates.py: error: the following arguments are required: --out
+tests/test_loop_entry_replay.py 1 pytest 18.1 12 failed in 17.27s
+tests/test_item4b_input_binding.py 0 script 505.5 SUMMARY gates 34/34 mutants 32/32 in 502 s
+tests/test_e2e_vote_harness.py 0 script 231.1 [selftest] gates 16/16 pass, mutants 18/18 killed, 228.1s, peak RSS {'self': 642.8, 'largest_child': 642.8} MiB
+tests/test_gate_fix_s306a.py 0 pytest 9.7 22 passed, 4 warnings in 8.93s
+tests/test_ll6_inference_bundle.py 2 script 0.7 test_ll6_inference_bundle.py: error: the following arguments are required: --out
+tests/test_item4c_history_binding.py 1 script 1722.6 SUMMARY gates 66/68 red-on-base 41/41 mutants 61/61 in 1718 s
+tests/test_gate_fix_s312a.py 0 pytest 74.3 4 passed, 4 warnings in 73.52s (0:01:13)
+tests/test_ll8_attribution_cycle.py 2 script 0.8 test_ll8_attribution_cycle.py: error: the following arguments are required: --out
+tests/test_registry_diaglevel.py 0 script 1.2 3 passed, 0 failed
+tests/test_step1_screen.py 0 script 78.3 ================================================================================
+tests/test_walk_forward_gate_apply.py 0 pytest 56.6 77 passed, 1 skipped, 4 warnings in 55.91s
+tests/test_watcher_loop_lane_a.py 0 script 63.8 30 passed, 0 failed; outputs /home/michael/s481a_work/proof/new_1/data/watcher_loop_lane_a_selftest/run_20261220T143100
+tests/test_r16_holdout_window.py 0 pytest 5.1 13 passed in 3.70s
+tests/test_s115_step5_split_seed.py 2 pytest 0.9 1 error in 0.38s
+tests/test_step23_runtree_endpoints_proof.py 1 pytest 3.6 12 failed, 7 passed in 3.11s
+tests/test_walk_forward_gate_attack_leak.py 0 pytest 14.2 11 passed, 4 warnings in 13.30s
+tests/test_selfplay_nn.py 0 pytest 1130.6 1 passed in 1130.16s (0:18:50)
+tests/test_walk_forward_gate_loop_hook.py 0 pytest 59.3 17 passed, 4 warnings in 57.67s
+tests/test_walk_forward_gate_blind.py 0 pytest 147.0 226 passed, 4 warnings in 145.23s (0:02:25)
+tests/test_step2_provenance.py 0 pytest 44.7 13 passed in 43.86s
+tests/test_s81b_stale_chunk_off.py 0 script 254.7 SUMMARY gates 29/29 mutants 19/19 in 252 s
+tests/test_item4_step2_reach.py 1 script 251.0 78/80 gates pass; 248 s; results /home/michael/s481a_work/proof/new_2/logs/test_item4_step2_reach/run/results.json
+tests/test_ll7_signed_attribution.py 2 script 0.9 test_ll7_signed_attribution.py: error: the following arguments are required: --out
+tests/test_step2_b17_results_tree.py 0 pytest 30.6 16 passed in 29.90s
+tests/test_ll_feature_settings.py 2 script 1.5 test_ll_feature_settings.py: error: the following arguments are required: --out
+tests/test_loop_wiring.py 1 pytest 26.2 5 failed, 5 passed, 5 warnings in 23.60s
+tests/test_walk_forward_gate_s99f3.py 0 pytest 2.5 5 passed, 4 warnings in 1.66s
+tests/test_grading_link.py 1 pytest 311.7 1 failed, 61 passed, 61 warnings in 309.11s (0:05:09)
+tests/test_walk_forward_gate_owner_s104a.py 0 pytest 10.7 15 passed, 4 warnings in 9.76s
+tests/test_walk_forward_gate_attack_bar.py 0 pytest 39.2 13 passed, 4 warnings in 38.28s
+tests/test_step2_worker_c2.py 0 script 1.8 VERIFICATION test_step2_worker_c2 COMPLETE
+tests/test_step6_open_items_h2_s5_a6.py 0 pytest 129.6 7 passed, 7 warnings in 126.66s (0:02:06)
+tests/test_step2_launcher_c1.py 1 script 1.1 FileNotFoundError: [Errno 2] No such file or directory: '/home/michael/skipsw_run_thr3030/.s172_accumulator/current'
+tests/test_walk_forward_gate_attack_apply.py 0 pytest 9.5 47 passed, 1 xfailed, 4 warnings in 8.42s
+tests/test_walk_forward_gate_e2e.py 0 pytest 217.0 10 passed, 4 warnings in 216.22s (0:03:36)
+tests/test_watcher_applied_record.py 0 pytest 87.4 44 passed, 4 warnings in 86.66s (0:01:26)
+tests/test_why_report_runner.py 2 script 0.8 test_why_report_runner.py: error: the following arguments are required: --out
+tests/test_b149_long_int_guard.py 0 pytest 287.7 35 passed in 286.78s (0:04:46)
+tests/test_b149_attack_s472a.py 0 pytest 9.2 20 passed, 2 xfailed in 8.29s
+tests/test_b150_nn_nan_fill.py 0 pytest 277.0 24 passed, 6 warnings in 275.16s (0:04:35)
+tests/test_b150_r2c_s481a.py 0 pytest 84.0 13 passed, 6 warnings in 81.11s (0:01:21)
+scripts/todo_landing_check.py 1 pytest 0.7 todo landing check: 2 finding(s) against base HEAD
