@@ -6,13 +6,16 @@ with B123_LOOKUP_RECORD_UNREADABLE. s369a's probe P1 is carried here (both cases
 P4 (s369a R4): the other run's record sits in a study that does not sort first; kills mutant X1.
 Ceiling pin (s369a R5): both skip checks read _B123_SKIP_BOUND_MAX at call time; kills mutant X2.
 
-F2 stated limit (closed only by d4): a clashing record that is not visible to the writer when its
-lookup reads the studies (s369a P2). s372a (owner 2026-12-14 13:32) pins today's limit behaviour in
-test_f2_limit_record_after_lookup_until_d4, green now; d4 must flip it to the closed behaviour.
+F2 (s369a P2): a clashing record that is not visible to the writer when its lookup reads the
+studies. s372a (owner 2026-12-14 13:32) pinned the open limit in the probe named
+test_f2_limit_record_after_lookup_until_d4; d4 (row B166; s384a, ported by s409a; owner 2026-12-14
+13:58 item 8) flipped it to test_f2_closed_second_run_on_a_held_folder_is_refused: the second run
+is refused, no retry, never another run's trial.
 
 No GPU, no network, no host. Nothing here measures hit rate.
 """
 import json
+import os
 import shutil
 import sqlite3
 import sys
@@ -152,47 +155,86 @@ def test_damaged_record_unit_cases():
         wob._b123_record_intact = real
 
 
-# ============== F2 stated limit, pinned until d4 (s369a P2; owner 2026-12-14 13:32, s372a)
-def test_f2_limit_record_after_lookup_until_d4(root):
-    """F2 LIMIT PROBE - asserts TODAY'S behaviour, not the wanted one.
+# ============== F2 closed by d4 (s369a P2; owner 2026-12-14 13:32 pin, 13:58 item 8; s384a/s409a)
+def test_f2_closed_second_run_on_a_held_folder_is_refused(root):
+    """F2, CLOSED by d4 (owner 2026-12-14 13:58 item 8: "refused, no retry, never another run's
+    trial"). Flipped from the s372a limit probe, which pinned the open limit: a second run on the
+    checkpoint folder 'ck' while the first was alive sealed the other run's retry identity (B's),
+    and the clash was invisible to the writer's lookup.
 
-    This is the F2 stated limit (owner 2026-12-14 08:13, wording 12:50): where the clashing run's
-    record is not visible to the writer when its lookup reads the studies, no writer check can
-    see the clash. It is closed only by the per-checkpoint-folder lock (d4). Examples: its study
-    unreadable; the record written after the lookup; or its study damaged by a storage failure so
-    that it reads without error but with the record, the trials or the mark missing (a torn page or
-    a lost journal; s380a G1, owner 2026-12-14 17:13). Crashes and power loss mid-write are covered
-    by SQLite's journal (in scope); silent corruption of already-written data (a failing disk) is
-    a stated limit.
-
-    Set-up (s369a P2): s362a's F1 route with a stray unreadable study, and A's record (ck, 2, A)
-    hidden from the writer's lookup, as if A wrote it after C's lookup read the studies.
-    Today: the writer seals the binding's retry identity (B's, checkpoint 'ck'), and while A's
-    record is on disk the reader reads the rows as unavailable. (After A's study is lost the
-    reader publishes B's trial; measured by s369a and READY_s370a, not asserted here.)
-
-    WHEN d4 LANDS THIS TEST MUST BE FLIPPED to the closed behaviour: no retry is sealed (both
-    retry fields null), and no reader ever publishes another run's trial for these rows
-    (owner 2026-12-12 09:59). A d4 package that leaves this test unchanged is incomplete.
+    Set-up (s369a P2 / s362a's F1 route, with the first run alive): P0 checkpoints rows into
+    'ck' (study s0); 'other' makes study s1; A resumes 'ck' as a REAL process that fails its
+    publication and stays alive, so it holds 'ck' (held until the process ends, item 3); a stray
+    unreadable study is on the tree. Then the second runs, each a REAL process: B (resume of 'ck'
+    with s1, the run whose binding replaced A's) and C (resume of 'ck' with s0, the run that
+    published). Closed behaviour:
+      - each is refused at once, non-zero exit, with the named B148 cause and A's pid
+        (items 1, 5), before any trial: no binding, no retry, no record, no study write;
+      - it is not retried (the refusal says so; the B148 cause is tested in test_d4_item5_*);
+      - no generation is published, so no reader ever publishes another run's trial for these
+        rows (owner 2026-12-12 09:59).
     """
-    def hide_a(root, m, ctx):
-        real = wob._B123Studies._load
+    import hashlib
+    import subprocess
+    import time
+    from utils import checkpoint_folder_lock as L
+    base._checkpoint_only(root, [(B, 3)], run_id="ck")                 # P0: row 1, study S0
+    s0 = root.studies[-1]
+    base._checkpoint_only(root, [(C, 2)], run_id="other")              # S1 for B
+    s1 = root.studies[-1]
+    ck = root.tmp / "ckpt" / ".s172_checkpoint" / "ck"
+    probe = Path(__file__).resolve().parent / "b123_d4_lock_probe.py"
+    ready, a_log = root.tmp / "a.ready", open(root.tmp / "a.log", "w")
+    a = subprocess.Popen([sys.executable, str(probe), "run", "--tmp", str(root.tmp),       # A
+                          "--ckpt-root", str(root.tmp / "ckpt"), "--run-id", "ck",
+                          "--resume-study", s0, "--resume-checkpoint", "ck", "--params", "A",
+                          "--bidi", "8", "--first-seed", "900", "--checkpoint-only",
+                          "--hold-after", "300", "--ready", str(ready)],
+                         stdout=a_log, stderr=subprocess.STDOUT)
+    try:
+        end = time.time() + 180
+        while not (ready.exists() and ready.stat().st_size):
+            assert a.poll() is None and time.time() < end, \
+                (root.tmp / "a.log").read_text()[-3000:]
+            time.sleep(0.05)
+        a_pid = json.loads(ready.read_text())["pid"]
+        assert a_pid == a.pid
+        (atk._studies(root) / "stray.db").write_bytes(b"x")
 
-        def load(self):
-            real(self)
-            self.studies = [(n, s, a, [t for t in ts if ((t.user_attrs or {}).get(
-                wob.STEP1_RUN_RECORD_ATTR) or {}).get("run_identity") != ctx["a_id"]])
-                for n, s, a, ts in self.studies]
-        m.setattr(wob._B123Studies, "_load", load)
-    ctx, c = _scenario(root, before_c=hide_a)
-    e, r = _row2(root, c)
-    # today (F2 limit, open until d4): the binding's retry identity, B's, is sealed
-    assert r["retry_checkpoint_run_id"] == "ck", r
-    assert r["retry_run_identity"] == ctx["b_id"], r
-    (atk._studies(root) / "stray.db").unlink()
-    mid = atk._by_row(wob.describe_published_generation()["published_trials"], 2)
-    # today: while A's record is on disk the reader reads the rows as unavailable
-    assert mid["settings_source"] == "unavailable", atk._show(mid)
+        def state():
+            # checkpoint.lock by its stat, never opened (closing an fd of a lock file drops a
+            # POSIX lock of the process that closes it; owner 2026-12-18 O1)
+            out = {}
+            for p in sorted(p for p in (*ck.rglob("*"), *atk._studies(root).rglob("*"))
+                            if p.is_file()):
+                st = p.stat()
+                out[str(p)] = (("lock", st.st_ino, st.st_size, st.st_mtime_ns)
+                               if p.name == L.CHECKPOINT_LOCK_NAME
+                               else hashlib.sha256(p.read_bytes()).hexdigest())
+            return out
+        before = state()
+        acc = root.tmp / base.rf.ACCUMULATOR_DIRNAME
+        assert not (acc / base.rf.CURRENT_POINTER_NAME).exists()
+        for who, study, params, extra in (("B", s1, "A", ["--checkpoint-only"]),
+                                          ("C", s0, "B", [])):
+            r = subprocess.run([sys.executable, str(probe), "run", "--tmp", str(root.tmp),
+                                "--ckpt-root", str(root.tmp / "ckpt"), "--run-id", "ck",
+                                "--resume-study", study, "--resume-checkpoint", "ck",
+                                "--params", params, *extra],
+                               capture_output=True, text=True, timeout=180)
+            assert r.returncode != 0, (who, r.stdout[-2000:])
+            assert f"REFUSED B148_CAUSE={L.B148_CAUSE_CHECKPOINT_FOLDER_BUSY}" in r.stderr, \
+                (who, r.stderr[-3000:])
+            assert f"pid {a_pid} is alive with the recorded start time" in r.stderr, who
+            assert "it is not retried" in r.stderr and "RAN " not in r.stdout, who
+            assert state() == before, who        # no binding, no retry, no record, no study write
+        assert a.poll() is None                  # A was alive and held 'ck' throughout
+        assert not (acc / base.rf.CURRENT_POINTER_NAME).exists()      # nothing published
+        assert wob.describe_published_generation()["published_trials"] == []
+    finally:
+        a.kill()
+        a.wait()
+        a_log.close()
 
 
 # =========================== P4: A's record in a study that does not sort first (kills mutant X1)

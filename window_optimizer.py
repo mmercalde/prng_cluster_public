@@ -1183,6 +1183,8 @@ def run_bayesian_optimization(
            if step1_sampler != 'optuna_bayesian' else {}),
     )
 
+    from utils.checkpoint_folder_lock import guard_run_write as _d4_guard_wo   # [B123 d4, s424a]
+    _d4_guard_wo('exhaustive_progress (prng_analysis.db)')   # lock check after the publication (owner 11:18 AM)
     # [S140] SEED COVERAGE WRITE-BACK — log this run's range to exhaustive_progress
     # Runs once per Step 1 completion. Enables WATCHER to advance seed_start next run.
     try:
@@ -1392,6 +1394,8 @@ def run_bayesian_optimization(
     train_data = full_history[:split_point]
     holdout_data = full_history[split_point:]
     _history_sha256 = {}
+    from utils.checkpoint_folder_lock import guard_run_write as _d4_guard_wo   # [B123 d4, s424a]
+    _d4_guard_wo('train_history.json and holdout_history.json')   # lock check after the publication (owner 11:18 AM)
     for _hname, _hdata in (("train_history.json", train_data), ("holdout_history.json", holdout_data)):
         _hbytes = json.dumps(_hdata, indent=2).encode("utf-8")   # the bytes json.dump wrote
         with open(_hname, "wb") as f:
@@ -1427,6 +1431,8 @@ def run_bayesian_optimization(
     # [hash policy B1] sha256 of the two history files as written above (Steps 2-5 read them)
     optimal_config["agent_metadata"]["output_hashes"] = _history_sha256
 
+    from utils.checkpoint_folder_lock import guard_run_write as _d4_guard_wo   # [B123 d4, s424a]
+    _d4_guard_wo('final optimal_window_config.json')   # lock check after the publication (owner 11:18 AM)
     with open(output_config, 'w') as f:
         json.dump(optimal_config, f, indent=2)
 
@@ -1444,6 +1450,8 @@ def run_bayesian_optimization(
         # an atomic replace (finalize_incremental_output), so a failed write leaves it as it was.
         if os.path.realpath(output_config) != os.path.realpath("optimal_window_config.json"):
             from window_optimizer_bayesian import finalize_incremental_output as _s1s_fin
+            from utils.checkpoint_folder_lock import guard_run_write as _d4_guard_wo   # [B123 d4, s424a]
+            _d4_guard_wo('optimal_window_config.json complete mark')   # lock check after the publication (owner 11:18 AM)
             _s1s_fin(None, "optimal_window_config.json",
                      expected_sampler_record=optimal_config['step1_sampler'])
 
@@ -1493,6 +1501,8 @@ def run_bayesian_optimization(
                 "context_refusal_reason": None if _ok else _why,
             })
             _hist_path = _trse_hist_for(_trse_path)
+            from utils.checkpoint_folder_lock import guard_run_write as _d4_guard_wo   # [B123 d4, s424a]
+            _d4_guard_wo('TRSE confirmed-window history')   # lock check after the publication (owner 11:18 AM)
             _trse_carry(_trse_path, _hist_path)
             # Keep last 50 confirmed entries — avoids unbounded growth (cap in append_history_entry)
             _trse_append(_hist_path, _entry)
@@ -1501,7 +1511,10 @@ def run_bayesian_optimization(
     except Exception as _e:
         print(f"   [TRSE] confirmed_windows update failed (non-fatal): {_e}", flush=True)
 
-
+    # [B123 d4, s424a] the last check of the run: a lock file replaced after the last write's
+    # check still ends the run non-zero, with the REFUSED line (nothing is written after this)
+    from utils.checkpoint_folder_lock import guard_run_write as _d4_guard_wo   # [B123 d4, s424a]
+    _d4_guard_wo('end of the Step 1 run')
     return results
 
 

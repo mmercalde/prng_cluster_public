@@ -264,6 +264,26 @@ class Behaviour:
         self.calls = []
 
 
+def _integ_run_ends_its_locks(_cfl, held_before):
+    """[B123 d4, s424a] The env's runs end here as a process end would: the checkpoint-folder
+    locks they took are released (the held fd closed; never a reused fd number) and no run folder
+    stays set. Without this a later run in this one process is checked against the folder this
+    env is about to remove, and the lock's stop (os._exit) ends the whole suite. Harness only:
+    a Step 1 run is one process."""
+    for key in [k for k in list(_cfl._HELD) if k not in held_before]:
+        fd, real, pid = _cfl._HELD.pop(key)[:3]
+        if pid == os.getpid():
+            try:
+                st = os.fstat(fd)
+                same = (st.st_dev, st.st_ino) == key
+            except OSError:
+                same = False
+            if same:
+                os.close(fd)
+            _cfl._TAKEN.pop(real, None)
+    _cfl.set_run_folder(None)
+
+
 @contextlib.contextmanager
 def integ_env():
     """cwd, checkpoint root, Optuna storage and the history/search db, all throwaway."""
@@ -279,9 +299,12 @@ def integ_env():
     _real_rs = W._repository_state
     W._repository_state = lambda *a, **k: (_real_rs(*a, **k)[0], True)   # LABELLED INTERCEPT
     frozen_dataset()
+    from utils import checkpoint_folder_lock as _cfl     # [B123 d4, s424a]
+    _held_before = set(_cfl._HELD)
     try:
         yield d
     finally:
+        _integ_run_ends_its_locks(_cfl, _held_before)
         os.chdir(prev[0])
         if prev[1] is None:
             os.environ.pop("PRNG_CHECKPOINT_ROOT", None)

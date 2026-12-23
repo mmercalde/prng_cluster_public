@@ -805,6 +805,17 @@ def _flush_npz_incremental(accumulator: dict, label: str = "",
       * UNEXPECTED (any other exception, including every `CheckpointError` and
         `AccumulatorConsistencyError`) — loud UNEXPECTED ERROR on stderr with a
         traceback, counted, and ALL candidates retained.
+
+    [B123 d4, s414a; owner 2026-12-19 08:49, P1 option B; s424a, owner
+    2026-12-19 11:18 AM, option (b)] ONE EXCEPTION TO D2: a flush into a
+    checkpoint folder that was taken under the folder lock (by this process or
+    by the process it was forked from) runs the lock self-check before writing: (i) this
+    process is the process that took the lock, and (ii) `checkpoint.lock` at the
+    path is still the file it locked. If either fails, the flush is NOT a D2
+    failure: it writes nothing, prints the REFUSED line with B148 cause
+    checkpoint_folder_lock_lost (or checkpoint_lock_storage_error) and the
+    PROCESS ENDS at once, non-zero (utils/checkpoint_folder_lock.py
+    stop_unless_held). Every other flush failure keeps the D2 contract above.
     """
     global _flush_last_count, _flush_success_count, _flush_failure_count
     global _flush_last_error, _flush_sequence, _flush_state_digest
@@ -850,6 +861,14 @@ def _flush_npz_incremental(accumulator: dict, label: str = "",
         # Beta path conditions 4 and 5, checked BEFORE anything is written.
         _flush_assert_not_alias(_ACCUM_NPZ)
         _flush_assert_not_alias(_BINARY_NPZ)
+        # [B123 d4, O1; s414a P1 option B, gap 3] the self-check, before anything is written,
+        # for a folder taken under the lock by this process or by the process it was forked
+        # from (a forked child holds nothing and fails check i). Lost -> the process ends here,
+        # non-zero, having written nothing (NOT the D2 tier). A context installed without the
+        # lock (the D6.2 unit harness) is not checked here; the trial start and the publication
+        # of a run check unconditionally.
+        if _flush_folder_requires_lock(_ckpt_dir):
+            _verify_checkpoint_folder_lock(_ckpt_dir, where="checkpoint flush")
 
         _os_flush.makedirs(_ckpt_dir, exist_ok=True)
         _flush_assert_same_filesystem(_tmp, _ACCUM_NPZ)
@@ -938,6 +957,16 @@ def _flush_npz_incremental(accumulator: dict, label: str = "",
         _flush_remove_temps(_tmp, _tmp_bin)
 
 
+def _flush_folder_requires_lock(checkpoint_dir) -> bool:
+    """[B123 d4; s414a gap 3] True when `checkpoint_dir` was taken under the folder lock by this
+    process or by a process this one was forked from (utils/checkpoint_folder_lock.py
+    folder_requires_lock): the flush then runs the self-check. s409a checked only folders whose
+    held entry was this pid's, so a forked child skipped the check. Read-only; never opens the
+    lock file."""
+    from utils.checkpoint_folder_lock import folder_requires_lock
+    return folder_requires_lock(checkpoint_dir)
+
+
 def _flush_pending_count(accumulator: dict) -> int:
     """[Q5 s132a, Beta X-STEP1-RESUME R1 Q5] How many records in `accumulator` are
     NOT yet in a successfully written and validated checkpoint: 0 after a successful
@@ -981,6 +1010,43 @@ def _checkpoint_finalizer_input(accumulator: dict) -> list:
         prng_base=_ctx.prng_base,
         skip_modes_executed=_ctx.skip_modes_executed)
     return _reconcile_candidates(_ctx.cumulative, _tail)
+
+
+def _take_checkpoint_folder_lock(checkpoint_dir, *, run_id, role):
+    """[B123 d4, row B166] The per-checkpoint-folder lock (utils/checkpoint_folder_lock.py): held
+    until this process ends; refuses at once, naming the holder, with a named B148 cause
+    (CheckpointFolderBusyError, or CheckpointRootNotLocalError for a non-local root). Never
+    caught on the Step 1 path, so the run exits non-zero (owner 2026-12-14 13:58 items 1-5).
+    Step 1 stopped. B148 policy calls for owner escalation without automatic retry [s550a, Beta
+    R5 Q7]. A second take in this process runs the self-check (O1)."""
+    from utils.checkpoint_folder_lock import take_checkpoint_folder_lock
+    holder = take_checkpoint_folder_lock(checkpoint_dir, run_id=run_id, role=role)
+    print(f"[B123-D4-LOCK] checkpoint folder held by this process until it ends: "
+          f"dir={checkpoint_dir} run_id={run_id} role={role} pid={holder.get('pid')} "
+          f"filesystem={holder.get('filesystem')}")
+    return holder
+
+
+def _verify_checkpoint_folder_lock(checkpoint_dir, *, where):
+    """[B123 d4, owner 2026-12-18 21:45 O1; s414a, owner 2026-12-19 08:49 P1 option B] The
+    self-check, fail closed: unless this process still holds the lock of `checkpoint_dir`
+    (utils/checkpoint_folder_lock.py, verify_checkpoint_folder_held, checks i-ii), it prints
+    `[B123-D4-LOCK] <where>: REFUSED B148_CAUSE=...` and ENDS THE PROCESS at once, non-zero
+    (stop_unless_held, os._exit): no handler, `finally`, Optuna tell or ledger record runs after
+    it. `where` names the write it guards."""
+    from utils.checkpoint_folder_lock import stop_unless_held
+    stop_unless_held(checkpoint_dir, where=where)
+
+
+def _fresh_checkpoint_run_id(fresh_run_id: str = "", fresh_label: str = "") -> str:
+    """[B160, factored by d4] The checkpoint id of a fresh run: `<label>--step1_<hex>` when a
+    label is configured, else `step1_<hex>` (or the legacy `_flush_run_id()` when no Step 1 id is
+    given). One function, so the early lock of a fresh n_parallel > 1 run and
+    `_prepare_checkpoint_run_context` name the same folder."""
+    _label = fresh_label or os.environ.get(_CHECKPOINT_RUN_ID_ENV)
+    if fresh_run_id and _label:
+        fresh_run_id = f"{_validate_checkpoint_run_id(_label)}--{fresh_run_id}"
+    return _validate_checkpoint_run_id(fresh_run_id or _flush_run_id())
 
 
 class CheckpointResumeError(RuntimeError):
@@ -1128,14 +1194,16 @@ def _prepare_checkpoint_run_context(*, dataset_path: str, prng_base: str,
     if not resume_checkpoint:
         # Each optimizer invocation has its own checkpoint. Keep a configured
         # checkpoint label as a prefix so it cannot merge fresh invocations.
-        _label = fresh_label or os.environ.get(_CHECKPOINT_RUN_ID_ENV)
-        if fresh_run_id and _label:
-            fresh_run_id = f"{_validate_checkpoint_run_id(_label)}--{fresh_run_id}"
-        _run_id = _validate_checkpoint_run_id(fresh_run_id or _flush_run_id())
+        _run_id = _fresh_checkpoint_run_id(fresh_run_id, fresh_label)
+        _fresh_dir = _resolve_checkpoint_dir(_flush_checkpoint_root(), _run_id)
+        # [B123 d4, row B166] owner 2026-12-14 13:58 item 2: a fresh run locks its folder too,
+        # before anything is written there; refused at once when another process holds it
+        # (item 1). A fresh n_parallel > 1 run took it before its partition phase already
+        # (optimize_window); this second take reuses the fd and runs the self-check (O1).
+        _take_checkpoint_folder_lock(_fresh_dir, run_id=_run_id, role="fresh")
         _ctx = _CheckpointRunContext(
             run_id=_run_id,
-            checkpoint_dir=_resolve_checkpoint_dir(_flush_checkpoint_root(),
-                                                   _run_id),
+            checkpoint_dir=_fresh_dir,
             run_context_digest=_digest, prng_base=prng_base,
             skip_modes_executed=tuple(skip_modes_executed),
             seed_start=int(seed_start), seed_count=int(seed_count),
@@ -1163,6 +1231,10 @@ def _prepare_checkpoint_run_context(*, dataset_path: str, prng_base: str,
 
     _run_id = _validate_checkpoint_run_id(resume_checkpoint)
     _dir = _resolve_checkpoint_dir(_flush_checkpoint_root(), _run_id)
+    # [B123 d4, row B166] owner 2026-12-14 13:58 items 1-3: the resume holds the folder before
+    # recovery reads it, so recovery, the repaired pair, the provenance, every flush, every row
+    # binding and the publication run under the lock, which is held until the process ends
+    _take_checkpoint_folder_lock(_dir, run_id=_run_id, role="resume")
     _outcome = _recover_checkpoint(_dir, run_id=_run_id,
                                    run_context_digest=_digest)
 
@@ -2403,6 +2475,14 @@ class Step1ChunkState:
         return c
 
     def record_uncredited(self, code, detail):
+        # [B123 d4, s550a; Beta R5 Q3] the ownership check at entry, before the ledger or the
+        # database is even constructed: a run that lost its checkpoint folder's lock writes no
+        # search-ledger row, whatever failure brought it here (e.g. an OSError in the trial-end
+        # callback, after the last check). Lost: the process ends here (stop_unless_held). Outside
+        # the `try` below, whose `except Exception` must not decide this. No folder: no check.
+        if self.checkpoint_dir:
+            _verify_checkpoint_folder_lock(self.checkpoint_dir,
+                                           where="search ledger non-certifying record")
         try:
             if self.search_ctx is not None:
                 led = self.search_ctx["ledger"]
@@ -3427,6 +3507,18 @@ def add_window_optimizer_to_coordinator():
         # Replaces the broken n_jobs=N threading approach (shared CUDA context).
         # ====================================================================
         _step1_run_id = "" if resume_checkpoint else new_step1_run_id()
+        if n_parallel > 1 and not resume_checkpoint:
+            # [B123 d4, row B166; owner 2026-12-18 21:45 O2] the fresh folder is known here
+            # (B160's id), so the lock is taken BEFORE the partition phase: before the shared
+            # study, the [NP2-KILL] fleet step and the fork. The partition children are forked
+            # after it and hold nothing (the at-fork hook closes their copy of the lock's
+            # fd; utils/checkpoint_folder_lock.py).
+            # `_prepare_checkpoint_run_context` takes the same folder again below (same fd).
+            # Resume with n_parallel > 1 is refused at the top of this method.
+            _np2_fresh_id = _fresh_checkpoint_run_id(_step1_run_id, _checkpoint_selector)
+            _take_checkpoint_folder_lock(
+                _resolve_checkpoint_dir(_flush_checkpoint_root(), _np2_fresh_id),
+                run_id=_np2_fresh_id, role="fresh-before-partitions")
         if n_parallel > 1:
             # [U-34 (b)] with the switch on, Allocation.open() refuses n_parallel > 1
             # (v6 8.2) and raises here; with it off this returns None and does nothing.
@@ -4085,6 +4177,12 @@ def add_window_optimizer_to_coordinator():
         if not _resumed_step1_run_id:
             _install_flush_run_context(_d6_2_context)
         _s1_chunk.checkpoint_run_id = _d6_2_context.run_id   # [STEP1-SEARCH S8]
+        # [B123 d4, O1] the folder whose lock the trial start and the publication check
+        _d4_lock_dir = getattr(_d6_2_context, "checkpoint_dir", None)
+        # [s414a, P1] the run's writes outside the folder (Optuna storage, the trial-end files,
+        # the trial history, the row bindings) are guarded against it from here on
+        from utils.checkpoint_folder_lock import set_run_folder as _d4_set_run_folder
+        _d4_set_run_folder(_d4_lock_dir)
         # [B123 s326a, L-H] where this run binds its row numbers; a context without a folder (a
         # stand-in) leaves None: every binding then fails and the rows read unavailable
         _s1_chunk.checkpoint_dir = getattr(_d6_2_context, "checkpoint_dir", None)
@@ -4141,6 +4239,10 @@ def add_window_optimizer_to_coordinator():
             # authority for the same quantity.
             ft = resolve_directional_threshold(config, 'forward', ft, bounds.default_forward_threshold)
             rt = resolve_directional_threshold(config, 'reverse', rt, bounds.default_reverse_threshold)
+            # [B123 d4, O1] before this trial binds a row number, runs its sieve or flushes: the
+            # run still holds its checkpoint folder, else it stops here (fail closed; not caught)
+            if _d4_lock_dir:
+                _verify_checkpoint_folder_lock(_d4_lock_dir, where="trial start")
             trial_counter['count'] += 1
             # S115 M1/M5: route to partition coordinator
             if optuna_trial is not None and n_parallel > 1:
@@ -4380,6 +4482,10 @@ def add_window_optimizer_to_coordinator():
                 if _u34_study is not None:
                     self.u34_close_outcome = _u34_close_allocation(_u34_study)
                     self._u34_allocation_obj = None
+            # [s414a, P1] the end of the trials: before the results file, the diagnostics, the
+            # search ledger's credit records and the publication
+            if _d4_lock_dir:
+                _verify_checkpoint_folder_lock(_d4_lock_dir, where="end of trials")
 
             # [WINDOW-ANCHOR BRIEF II] the record is attached BEFORE the save, so the saved
             # results file and optimal_window_config.json both carry it (lead point 2)
@@ -4461,6 +4567,9 @@ def add_window_optimizer_to_coordinator():
         # same three walls over the tail, so a malformed LOSING candidate in it
         # fails the run rather than vanishing during reconciliation.
         _raw_candidates_d3_5 = _checkpoint_finalizer_input(survivor_accumulator)
+        # [s414a, P1] before the diagnostics files (outside the swallow wrapper below)
+        if _d4_lock_dir:
+            _verify_checkpoint_folder_lock(_d4_lock_dir, where="diagnostics")
 
         # --------------------------------------------------------------------
         # NON-CANONICAL DIAGNOSTICS — this try/except is allowed to swallow.
@@ -4540,6 +4649,9 @@ def add_window_optimizer_to_coordinator():
         # published and certified.
         # --------------------------------------------------------------------
         from utils.step1_search_ledger import credit_decision as _s1_credit_decision
+        # [s414a, P1] before the credit gate writes the search ledger (record_uncredited)
+        if _d4_lock_dir:
+            _verify_checkpoint_folder_lock(_d4_lock_dir, where="credit gate")
         try:
             _s1_states = _s1_chunk.trial_states()
         except Exception as _s1_state_exc:
@@ -4562,6 +4674,10 @@ def add_window_optimizer_to_coordinator():
         print(f"   [STEP1-SEARCH S7] credited: {_s1_detail}")
 
         _repo_commit_d3_5, _repo_clean_d3_5 = _repository_state()
+        # [B123 d4, O1] the self-check before the publication: a run that lost its folder's lock
+        # publishes nothing (fail closed; not caught)
+        if _d4_lock_dir:
+            _verify_checkpoint_folder_lock(_d4_lock_dir, where="publication")
 
         # From RUN CONFIGURATION, never inferred from survivor rows — an
         # executed mode may legitimately produce zero survivors (D3.5 §8a). The
@@ -4586,6 +4702,13 @@ def add_window_optimizer_to_coordinator():
             repository_commit=_repo_commit_d3_5,
             repository_tree_clean=_repo_clean_d3_5,
         )
+        # [B123 d4, s550a; Beta R5 Q4] the self-check after the finalizer returns and before the
+        # published-trial settings pair (step1_published_trials/<generation>.json and its sha256
+        # file): a run that lost its lock during the publication writes neither. The committed
+        # generation stays as the finalizer left it.
+        if _d4_lock_dir:
+            _verify_checkpoint_folder_lock(_d4_lock_dir,
+                                           where="published-trial settings file")
         # [B123] directly after the publication, before anything that may raise
         _b123_record_published_trials(results, _artifact_d3_5, _s1_chunk)
 
@@ -4632,6 +4755,8 @@ def add_window_optimizer_to_coordinator():
         # there is no parameter for it. The only two inputs are the run-scoped
         # frozen dataset digest (provenance, per Beta NOT a partition key) and
         # the optional study name.
+        if _d4_lock_dir:   # [B123 d4, s424a] after the publication too (owner 11:18 AM)
+            _verify_checkpoint_folder_lock(_d4_lock_dir, where='coverage record (prng_analysis.db)')
         _s145_coverage = _DBM_s145().record_certified_coverage(
             _artifact_d3_5,
             dataset_sha256=_frozen_ds_s145().sha256,
@@ -4663,6 +4788,8 @@ def add_window_optimizer_to_coordinator():
             # [Beta R1 Q5] the durable pending record FIRST, so that a link failure below
             # is repairable by a fresh process (Step1SearchLedger.repair_pending_links, run
             # by the next scheduling lookup) with no new trial and no new generation.
+            if _d4_lock_dir:   # [B123 d4, s424a] after the publication too (owner 11:18 AM)
+                _verify_checkpoint_folder_lock(_d4_lock_dir, where='search ledger pending and link (prng_analysis.db)')
             _s1_search_ctx["ledger"].record_link_pending(**_s1_link_args)
             _s1_link = _s1_search_ctx["ledger"].record_chunk_link(**_s1_link_args)
             print(f"   [STEP1-SEARCH LINK] coverage {_s145_coverage.coverage_id[:16]} -> "
@@ -4673,6 +4800,8 @@ def add_window_optimizer_to_coordinator():
         # NO LONGER the canonical Steps 2-6 input, and it is no longer produced
         # by an independent score-only deduplication that could disagree with
         # the NPZ. Steps 2-6 consume the canonical NPZ.
+        if _d4_lock_dir:   # [B123 d4, s424a] after the publication too (owner 11:18 AM)
+            _verify_checkpoint_folder_lock(_d4_lock_dir, where='post-success bidirectional_survivors.json')
         with open('bidirectional_survivors.json', 'w') as f:
             json.dump({
                 "note": (f"Post-success summary of the certified generation. "
@@ -4709,6 +4838,8 @@ def add_window_optimizer_to_coordinator():
 
         print(f"{'='*80}\n")
 
+        if _d4_lock_dir:   # [B123 d4, s424a] after the publication too (owner 11:18 AM)
+            _verify_checkpoint_folder_lock(_d4_lock_dir, where='results file (save_bidirectional_sieve_results)')
         try:
             from integration.sieve_integration import save_bidirectional_sieve_results
             save_bidirectional_sieve_results(
@@ -4737,6 +4868,11 @@ def add_window_optimizer_to_coordinator():
         if _checkpoint_dir and checkpoint_step1_run_id(_d6_2_context.run_id):
             _complete_marker = Path(_checkpoint_dir, _CHECKPOINT_COMPLETE)
             _complete_marker.parent.mkdir(parents=True, exist_ok=True)
+            # [B123 d4, s424a] the marker is written only by the process that still holds the
+            # folder's lock file: the check is the statement right before the write (owner
+            # 11:18 AM; the window left is measured in READY_s424a)
+            if _d4_lock_dir:
+                _verify_checkpoint_folder_lock(_d4_lock_dir, where="step1_complete marker")
             _complete_marker.touch()
             _flush_fsync_dir(_checkpoint_dir)
         return results

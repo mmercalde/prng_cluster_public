@@ -121,17 +121,46 @@ def _paused_checkpoint_writer(root, monkeypatch):
     assert process.exitcode == -signal.SIGKILL
 
 
-def test_resume_enters_while_original_writer_finalizes_until_d4(root, monkeypatch):
-    """The same finalizer overlap admission was measured on main e170f9b
-    (lead, 2026-12-16, explicit-ID resume). d4, row B166, must flip it.
-    """
+def test_resume_is_refused_while_original_writer_finalizes(root, monkeypatch):
+    """[d4, row B166; flipped by s409a from
+    test_resume_enters_while_original_writer_finalizes_until_d4, which pinned that a resume
+    entered while the original writer was alive at finalization (measured on main e170f9b, lead
+    2026-12-16).] Closed (owner 2026-12-14 13:58 items 1, 2, 8): the original fresh run (a
+    forked process, paused at finalization) holds its folder from its start; the resume by label
+    is refused at once, naming it, with the named B148 cause, is not retried, runs no trial and
+    writes nothing in the folder or the study."""
+    from utils import checkpoint_folder_lock as lock
     with _paused_checkpoint_writer(root, monkeypatch) as (label, study, original, run_id):
-        root.run([(B, 3)], resume=study, resume_checkpoint=label)
-        assert root.ordinals == [2]
+        directory = root.tmp / "ckpt" / checkpoint.CHECKPOINT_DIRNAME / original
+        before = _bytes(directory, root.tmp / "optuna_studies")
+        with pytest.raises(lock.CheckpointFolderBusyError) as refused:
+            root.run([(B, 3)], resume=study, resume_checkpoint=label)
+        message = str(refused.value)
+        assert message.startswith(
+            f"REFUSED B148_CAUSE={lock.B148_CAUSE_CHECKPOINT_FOLDER_BUSY}:"), message
+        assert "is alive with the recorded start time" in message and "it is not retried" in message
+        assert "pid UNKNOWN" not in message
+        assert root.ordinals == []                       # no trial ran in this process
+        assert _bytes(directory, root.tmp / "optuna_studies") == before
         assert _ckpt_ids(root) == {original}
         _assert_checkpoint_members(root, original)
-        assert d3._run_record_of(root, study, 1)["checkpoint_run_id"] == original
-        assert _history(root) == [(0, run_id, 1), (1, run_id, 1)]
+        assert _history(root) == [(0, run_id, 1)]        # only the original's trial
+
+
+def _bytes(*folders):
+    """sha256 of every file under `folders`; checkpoint.lock by its stat, never opened."""
+    import hashlib
+    out = {}
+    for folder in folders:
+        for p in sorted(Path(folder).rglob("*")):
+            if not p.is_file():
+                continue
+            if p.name == "checkpoint.lock":
+                st = p.stat()
+                out[str(p)] = ("lock", st.st_ino, st.st_size, st.st_mtime_ns)
+            else:
+                out[str(p)] = hashlib.sha256(p.read_bytes()).hexdigest()
+    return out
 
 
 def test_killed_process_resumes_with_checkpoint_run_id(root, monkeypatch):

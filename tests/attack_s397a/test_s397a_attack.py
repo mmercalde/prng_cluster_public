@@ -87,8 +87,10 @@ def test_resume_of_a_resumed_run_keeps_one_id(root, monkeypatch):
 def test_kill_before_first_checkpoint_member_mints_a_fresh_id(root, monkeypatch):
     studies = _killed_child(root, [(A, 8)], (wif, "_flush_npz_incremental"), label="early")
     killed, = _ckpt_ids(root)                    # row binding created the directory
-    # only d3's row binding is there; neither checkpoint member was written
-    assert sorted(p.name for p in _ckpt_dir(root, killed).iterdir()) == ["step1_b123_row_runs"]
+    # only d3's row binding is there; neither checkpoint member was written. [d4, s409a] and the
+    # folder's lock file, made when the fresh run took the folder at its start
+    assert sorted(p.name for p in _ckpt_dir(root, killed).iterdir()) == [
+        "checkpoint.lock", "step1_b123_row_runs"]
     # a finished, unrelated run in a fresh study so a study can be resumed
     monkeypatch.setenv("PRNG_CHECKPOINT_RUN_ID", "early")
     root.legacy_checkpoint = False
@@ -152,13 +154,17 @@ def test_two_resumers_of_one_label(root, monkeypatch):
     assert {r[1] for r in _history(root)} == {checkpoint_step1_run_id(original)}
 
 
-def test_second_resumer_enters_while_first_finalizes_until_d4(root, monkeypatch):
-    """Measured the same on main e170f9b (lead, 2026-12-16, explicit-ID resume).
-
-    A second resumer enters while the first is paused at finalization.
-    d4, row B166, must flip this expectation.
-    """
-    original = _crash(root, [(A, 8)], "dup2")
+def test_second_resumer_is_refused_while_first_finalizes(root, monkeypatch):
+    """[d4, row B166; flipped by s409a from
+    test_second_resumer_enters_while_first_finalizes_until_d4, which pinned that a second resumer
+    entered while the first was paused at finalization (measured on main e170f9b, lead
+    2026-12-16).] Closed (owner 2026-12-14 13:58 items 1, 2, 8): the original crashed (its
+    process ended); the first resumer (a forked process, paused at finalization) holds the
+    folder; the second is refused at once naming the first's pid, with the named B148 cause, is
+    not retried, runs no trial and writes nothing in the folder or the study."""
+    from utils import checkpoint_folder_lock as lock
+    from test_attack_s393a_merge import _bytes
+    original = _crash(root, [(A, 8)], "dup2")   # its run ended: no lock held
     study = root.studies[0]
     ctx = multiprocessing.get_context("fork")
     ready, notify = ctx.Pipe(duplex=False)
@@ -177,14 +183,20 @@ def test_second_resumer_enters_while_first_finalizes_until_d4(root, monkeypatch)
         assert ready.poll(60)
         ready.recv()
         monkeypatch.setenv("PRNG_CHECKPOINT_RUN_ID", "dup2")
+        before_bytes = _bytes(_ckpt_dir(root, original), root.tmp / "optuna_studies")
         before = root.ordinals.copy()
-        root.run([(C, 2)], resume=study, resume_checkpoint="dup2")
-        assert root.ordinals == before + [3]
+        with pytest.raises(lock.CheckpointFolderBusyError) as refused:
+            root.run([(C, 2)], resume=study, resume_checkpoint="dup2")
+        message = str(refused.value)
+        assert message.startswith(f"REFUSED B148_CAUSE={lock.B148_CAUSE_CHECKPOINT_FOLDER_BUSY}:")
+        assert f"pid {p.pid} is alive with the recorded start time" in message and "it is not retried" in message
+        assert root.ordinals == before                   # no trial ran, nothing retried
+        assert _bytes(_ckpt_dir(root, original), root.tmp / "optuna_studies") == before_bytes
         assert _ckpt_ids(root) == {original}
         _assert_checkpoint_members(root, original)
-        assert _records(root, study, 3) == [original] * 3
+        assert _records(root, study, 2) == [original] * 2
         run_id = checkpoint_step1_run_id(original)
-        assert _history(root) == [(i, run_id, 1) for i in range(3)]
+        assert _history(root) == [(i, run_id, 1) for i in range(2)]
     finally:
         p.kill()
         p.join(10)

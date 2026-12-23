@@ -475,16 +475,46 @@ def step1_row_run_binding(*, checkpoint_run_id, record_trial_number, run_identit
 def write_row_run_binding(checkpoint_dir, binding) -> None:
     """[B123 s326a, L-H] Store `binding` in the checkpoint folder, replacing the one of the same
     row number (a run that reuses a row number after a lost flush writes those rows now). Written
-    whole: temporary file, fsync, rename, fsync of the folder. Raises when that fails."""
+    whole: temporary file, fsync, rename, fsync of the folder. Raises when that fails.
+
+    [B123 d4, row B166; Gemini X-B123-D3 R1 finding 5; s384a, ported by s409a] The temporary
+    file is this writer's own: `.<row>.json.<pid>.<random>.tmp` in the same folder, created
+    O_EXCL (never an existing file, never another writer's), fsynced, then os.replace'd over
+    `<row>.json`. Two writers at one row number therefore never share a temporary file: each
+    installs a whole file, the last rename wins, and no damaged or interleaved JSON is ever
+    renamed in. The name does not end in `.json`, so `read_row_run_bindings` never reads a
+    temporary file. On any failure the temporary file is removed."""
     from utils import run_finalizer as rf
     if not checkpoint_dir:
         raise ValueError("no checkpoint folder is known")
+    # [B123 d4, s414a P1] a folder taken under the lock is written only by a process that still
+    # holds it; else the process ends here, non-zero, having written nothing
+    from utils.checkpoint_folder_lock import folder_requires_lock, stop_unless_held
+    if folder_requires_lock(checkpoint_dir):
+        stop_unless_held(checkpoint_dir, where="row binding")
     folder = _patch_Path(checkpoint_dir) / STEP1_ROW_RUNS_DIRNAME
     folder.mkdir(parents=True, exist_ok=True)
     target = folder / f"{binding['record_trial_number']}.json"
-    tmp = target.with_suffix(".tmp")
-    rf._write_and_fsync_bytes(tmp, _patch_json.dumps(binding, sort_keys=True).encode("utf-8"))
-    tmp.rename(target)
+    data = _patch_json.dumps(binding, sort_keys=True).encode("utf-8")
+    tmp = folder / (f".{target.name}.{_storage_os.getpid()}."
+                    f"{_storage_os.urandom(8).hex()}.tmp")
+    fd = _storage_os.open(str(tmp), _storage_os.O_WRONLY | _storage_os.O_CREAT
+                          | _storage_os.O_EXCL | getattr(_storage_os, "O_CLOEXEC", 0), 0o644)
+    try:
+        try:
+            view = memoryview(data)
+            while view:
+                view = view[_storage_os.write(fd, view):]
+            _storage_os.fsync(fd)
+        finally:
+            _storage_os.close(fd)
+        _storage_os.replace(str(tmp), str(target))
+    except BaseException:
+        try:
+            _storage_os.unlink(str(tmp))
+        except OSError:
+            pass
+        raise
     rf._fsync_dir(folder)
 
 
@@ -1252,6 +1282,10 @@ def write_published_trials_record(artifact, trials, run_trial_numbers, *, study_
         }, indent=2).encode("utf-8")
     path, sha_path = _b123_settings_paths(output_root, artifact.generation_id)
     sha_line = f"{hashlib.sha256(data).hexdigest()}  {path.name}\n".encode("ascii")
+    # [B123 d4, s557a; s552b GAP-3] the self-check right before the pair is written: the caller's
+    # check (WOIF) comes before the study snapshot read above. No run folder: no check.
+    from utils.checkpoint_folder_lock import guard_run_write as _d4_guard_p
+    _d4_guard_p("published-trial settings file")
     for target, payload in ((path, data), (sha_path, sha_line)):
         target.parent.mkdir(parents=True, exist_ok=True)
         tmp = target.with_suffix(".tmp")
@@ -1613,6 +1647,11 @@ def create_incremental_save_callback(
     _published_fields = _b123_provisional_fields()   # [B123] read once: no trial changes it
 
     def save_best_so_far(study, trial):
+        # [B123 d4, s414a P1] the trial-end writes (optimal_window_config.json, the forced flush,
+        # bidirectional_survivors.json, the trial history) happen only while the run still holds
+        # its checkpoint folder; else the process ends here, non-zero (no run folder: no check)
+        from utils.checkpoint_folder_lock import guard_run_write as _d4_guard
+        _d4_guard("trial-end optimal_window_config.json")
         _run_finished = [t for t in study.trials
                          if t.number not in _baseline and t.state.is_finished()]
         completed = sum(1 for t in _run_finished if t.state.name == "COMPLETE")
@@ -1694,6 +1733,7 @@ def create_incremental_save_callback(
             if trial.number == study.best_trial.number:
                 survivors = trial.user_attrs.get("bidirectional_survivors")
                 if survivors and len(survivors) > 0:
+                    _d4_guard("trial-end bidirectional_survivors.json")   # [s414a P1]
                     temp_surv = _patch_Path(output_survivors_path).with_suffix(".tmp")
                     with open(temp_surv, "w") as f:
                         _patch_json.dump(survivors, f)
@@ -1713,6 +1753,8 @@ def create_incremental_save_callback(
         # [S142] Skip when n_parallel>1 — _worker_obj owns writes with correct session strings.
         # If we write here too, INSERT OR IGNORE silently blocks the NP2 write (same PK, NULL session).
         if trial_history_context and not trial_history_context.get('n_parallel_gt1'):
+            # [s414a P1] outside the try below: its `except Exception` must not decide this
+            _d4_guard("trial-end trial history (prng_analysis.db)")
             try:
                 from database_system import DistributedPRNGDatabase as _DBTH
                 _db_th = _DBTH()
@@ -2220,6 +2262,12 @@ bounds.max_skip_max)
                     continue
                 _candidate_name = _os.path.splitext(_os.path.basename(_candidate_db))[0]
                 _candidate_storage = f"sqlite:///{_OPTUNA_STORAGE_BASE}/{_candidate_db}"
+                # [B123 d4, s550a; Beta R5 Q5] the self-check before each candidate study file is
+                # opened: opening one can write it (Optuna creates its schema in an empty file), so
+                # a run that lost its checkpoint folder's lock opens no candidate. Outside the
+                # `try` below. No run folder: no check.
+                from utils.checkpoint_folder_lock import guard_run_write as _d4_guard_c
+                _d4_guard_c("Optuna resume candidate open")
                 try:
                     _candidate_study = optuna.load_study(
                         study_name=_candidate_name,
@@ -2372,6 +2420,8 @@ bounds.max_skip_max)
 
         _persist_resume = _history.get("persist_checkpoint_resume")
         if _persist_resume is not None:
+            from utils.checkpoint_folder_lock import guard_run_write as _d4_guard_r
+            _d4_guard_r("checkpoint resume record")          # [B123 d4, s414a P1]
             _persist_resume()
 
         if not _resume:
@@ -2383,6 +2433,12 @@ bounds.max_skip_max)
         # S115 M2: ThresholdPruner as secondary safety net
         _pruner = optuna.pruners.ThresholdPruner(lower=1.0) if self.enable_pruning else optuna.pruners.NopPruner()
 
+        # [B123 d4, s414a P1] the run's study is written only while the run holds its checkpoint
+        # folder: checked before the study is created or loaded, and its storage is guarded for
+        # every later write (ask, tell, user attributes, run records, enqueue)
+        from utils.checkpoint_folder_lock import (guard_run_write as _d4_guard_s,
+                                                  guard_optuna_storage as _d4_guard_storage)
+        _d4_guard_s("Optuna create_study")
         study = optuna.create_study(
             study_name=study_name,
             storage=storage_path,
@@ -2391,6 +2447,7 @@ bounds.max_skip_max)
             pruner=_pruner,
             load_if_exists=_resume
         )
+        _d4_guard_storage(study)
         # [B123 s359a, owner 2026-12-12 13:57 item 3 / 16:24 item 3] the body's own wall for
         # direct callers: the four skip bounds the sampler draws from, 0..2^31-2 (s363a F3), by THE one
         # check (window_optimizer.SearchBounds.check_skip_bounds), before any trial is enqueued
@@ -2555,6 +2612,7 @@ bounds.max_skip_max)
         study.optimize(optuna_objective, n_trials=_trials_to_run,
                        callbacks=[_incremental_callback, _prune_telemetry],
                        n_jobs=1)  # S125: always 1 -- parallelism via multiprocessing.Process
+        _d4_guard_s("end of study.optimize")       # [B123 d4, s414a P1] before the final writes
 
         _nt = len(study.trials); _np = sum(1 for t in study.trials if t.state.name=='PRUNED')
         _nc = sum(1 for t in study.trials if t.state.name=='COMPLETE')

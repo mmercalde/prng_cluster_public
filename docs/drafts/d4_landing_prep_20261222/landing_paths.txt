@@ -1,0 +1,45 @@
+# B166 (d4) landing paths (s557a). Base ffdec6d21a755b3bac158caca93aa2f76d173315.
+# Changed or added by package_d4_land.diff (32):
+tests/attack_s393a/test_attack_s393a_merge.py
+tests/attack_s397a/test_resume_overlap.py
+tests/attack_s397a/test_s397a_attack.py
+tests/attack_s411a/test_s411a_item8.py
+tests/attack_s411a/test_s411a_lock_unit.py
+tests/attack_s411a/test_s411a_runs.py
+tests/attack_s418a/s418a_proc_locks_churn.py
+tests/attack_s418a/s418a_writes.py
+tests/attack_s418a/test_s418a_lock_unit.py
+tests/attack_s418a/test_s418a_p1_runs.py
+tests/attack_s418a/test_s418a_proc_locks.py
+tests/attack_s428a/test_s428a_mutant_killers.py
+tests/b123_d4_lock_probe.py
+tests/b123_d4_s424a_fork_helper.py
+tests/b123_d4_s434a_launch_helper.py
+tests/s552b_driver.py
+tests/test_d4_attack_s552b.py
+tests/test_d4_attack_s552b_q7.py
+tests/test_discovery_boundary.py
+tests/test_s172_threshold_propagation.py
+tests/test_step1_b123_d4_s409a_lock.py
+tests/test_step1_b123_d4_s424a_ofd.py
+tests/test_step1_b123_d4_s434a_launch.py
+tests/test_step1_b123_d4_s434a_m10.py
+tests/test_step1_b123_d4_s550a_r5.py
+tests/test_step1_b123_published_trial_config.py
+tests/test_step1_b123_s370a_round.py
+tests/test_step1_search_record_stage1.py
+utils/checkpoint_folder_lock.py
+window_optimizer_bayesian.py
+window_optimizer_integration_final.py
+window_optimizer.py
+# Edited by hand by the lead (row B166 and one Brought current line; text in todo_row_b166.txt):
+docs/TODO_CONSOLIDATED.md
+# New, this folder:
+docs/drafts/d4_landing_prep_20261222/READY_D4.md
+docs/drafts/d4_landing_prep_20261222/PROOF_LIST_D4.md
+docs/drafts/d4_landing_prep_20261222/run_d4_proof.sh
+docs/drafts/d4_landing_prep_20261222/package_d4_land.diff
+docs/drafts/d4_landing_prep_20261222/last_changes_only.diff
+docs/drafts/d4_landing_prep_20261222/todo_row_b166.txt
+docs/drafts/d4_landing_prep_20261222/landing_paths.txt
+docs/drafts/d4_landing_prep_20261222/SHA256SUMS

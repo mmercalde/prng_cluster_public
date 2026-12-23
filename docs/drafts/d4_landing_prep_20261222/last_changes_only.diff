@@ -1,0 +1,680 @@
+diff --git a/tests/attack_s411a/test_s411a_lock_unit.py b/tests/attack_s411a/test_s411a_lock_unit.py
+index 4b43ab9..5dfd50a 100644
+--- a/tests/attack_s411a/test_s411a_lock_unit.py
++++ b/tests/attack_s411a/test_s411a_lock_unit.py
+@@ -265,8 +265,8 @@ def test_a4_unwritten_holder_record_is_reported_as_another_process(tmp_path, mon
+     file still carries the PREVIOUS run's record) the take returns normally, and the first
+     self-check (trial start) raises CheckpointFolderLockLostError saying "its holder record was
+     rewritten by pid ... another process took the lock" (in the EIO case naming the dead previous
+-    run). The run does stop (fail closed), but WATCHER escalates to the owner a second process
+-    that never existed, under the never-retry cause checkpoint_folder_lock_lost, and the storage
++    run). The run does stop (fail closed), but the refusal names to the owner a second process
++    that never existed, under the cause checkpoint_folder_lock_lost, and the storage
+     error is printed nowhere. A single ordinary run reaches this on a storage fault.
+     Wanted: the take refuses naming the storage error, or the check names an unwritten record."""
+     folder = tmp_path / ".s172_checkpoint" / "ck"
+diff --git a/tests/attack_s418a/test_s418a_p1_runs.py b/tests/attack_s418a/test_s418a_p1_runs.py
+index c1fbccd..3b7b802 100644
+--- a/tests/attack_s418a/test_s418a_p1_runs.py
++++ b/tests/attack_s418a/test_s418a_p1_runs.py
+@@ -72,13 +72,14 @@ def _ledger(tmp_path):
+ #: its own check after the finalizer returns, so a loss right after the publication check must not
+ #: let it land (the settings-pair assertion in the test below); a loss right after that new check
+ #: lets only the pair land.
++#: [s557a, s552b GAP-3; owner 2026-12-22 3:24 PM item 1] a second check of the same name now sits
++#: right before the pair loop in write_published_trials_record (after the study snapshot read), so
++#: a loss right after the first (WOIF) check stops at the second one and no file of the pair lands.
+ POST_PUBLICATION = [
+     ("publication", "published-trial settings file",
+      ("/.s172_accumulator/", "t/bidirectional_survivors_all.npz",
+       "t/bidirectional_survivors_binary.npz")),
+-    ("published-trial settings file", "coverage record (prng_analysis.db)",
+-     ("/.s172_accumulator/step1_published_trials/",
+-      "/.s172_accumulator/step1_published_trials_sha256/")),
++    ("published-trial settings file", "published-trial settings file", ()),
+     ("coverage record (prng_analysis.db)", "search ledger pending and link (prng_analysis.db)",
+      ("t/prng_analysis.db",)),
+     ("search ledger pending and link (prng_analysis.db)",
+@@ -116,8 +117,8 @@ def test_p1_a_loss_after_a_post_publication_check_lets_one_write_land_then_stops
+     stray = [c for c in r["changed"] if not any(m in c for m in may_change)]
+     assert stray == [], (where, stray)
+     # [s550a, Beta R5 Q4] the settings pair lands only in the case of its own check
+-    if where != "published-trial settings file":
+-        assert not [c for c in r["changed"] if "/step1_published_trials" in c], r["changed"]
++    # [s557a, GAP-3] and no longer there either: the second check stops the run first
++    assert not [c for c in r["changed"] if "/step1_published_trials" in c], r["changed"]
+     assert not any(c.endswith("/step1_complete") for c in r["changed"]) or \
+         where == "step1_complete marker"
+ 
+diff --git a/tests/s552b_driver.py b/tests/s552b_driver.py
+new file mode 100644
+index 0000000..bf50413
+--- /dev/null
++++ b/tests/s552b_driver.py
+@@ -0,0 +1,138 @@
++#!/usr/bin/env python3
++"""[s552b attack on B166 d4 fix round s550a] A driver around tests/attack_s418a/s418a_writes.py
++(the write tracer and loss injector Beta also used in round 5). s550a's own injection hooks
++(`_s550a_hooks`) are REPLACED by this file's hooks, written from Beta's review text, so these
++cases do not reuse s550a's injection code. Not a test; driven by tests/test_d4_attack_s552b*.py.
++CPU only, no network, synthetic data under the caller's tmp folder.
++
++Options (in addition to every s418a_writes option):
++  --q3 {path-rename-eio,open-enospc,surv-rename-eio}
++        After the loss, the trial-end callback fails: Path.rename of optimal_window_config.tmp
++        raises EIO (path-rename-eio), open() of optimal_window_config.tmp for writing raises
++        ENOSPC (open-enospc), or Path.rename of bidirectional_survivors.tmp raises EIO
++        (surv-rename-eio). Add --q3-always for the intact-lock control (fail with no loss).
++  --q4 {finalizer-return,in-snapshot}
++        Loss when the real finalizer returns (Beta's case), or inside the read of the study
++        snapshot that follows the new settings-pair check (the check-then-write window).
++  --q5 {after-set-run-folder,after-first-candidate}
++        Loss right after the run names its folder (Beta's case), or right after the FIRST
++        candidate's check passed (a second candidate must still be protected).
++  --s552b-auto-resume   automatic study resume (resume_study True, no study name).
++  --candidates NAME[,NAME...]   empty optuna_studies/NAME.db files, the first one the newest.
++"""
++import argparse
++import errno
++import importlib.util
++import os
++import sys
++import time
++from pathlib import Path
++
++HERE = Path(__file__).resolve().parent
++_spec = importlib.util.spec_from_file_location("s418a_writes",
++                                               HERE / "attack_s418a" / "s418a_writes.py")
++W = importlib.util.module_from_spec(_spec)
++_spec.loader.exec_module(W)
++
++MINE = None
++
++
++def _inject(what):
++    W._log({"kind": "INJECT", "what": what})
++
++
++def hooks(a, wif, wo, rf):
++    """Replaces s418a_writes._s550a_hooks: none of s550a's injection code runs."""
++    m = MINE
++    import pathlib
++    import builtins
++    import window_optimizer_bayesian as wob
++    state = {"done": False}
++
++    def due():
++        return (not state["done"]) and W.STATE["armed"] and (m.q3_always or W.STATE["lost"])
++
++    if m.q3 in ("path-rename-eio", "surv-rename-eio"):
++        suffix = ("optimal_window_config.tmp" if m.q3 == "path-rename-eio"
++                  else "bidirectional_survivors.tmp")
++        real_prename = pathlib.Path.rename
++
++        def prename(self, target):
++            if str(self).endswith(suffix) and due():
++                state["done"] = True
++                _inject(f"Path.rename EIO {self}")
++                raise OSError(errno.EIO, "s552b: injected EIO on Path.rename")
++            return real_prename(self, target)
++        pathlib.Path.rename = prename
++    if m.q3 == "open-enospc":
++        real_open = builtins.open
++
++        def wopen(file, mode="r", *x, **k):
++            if (str(file).endswith("optimal_window_config.tmp") and "w" in str(mode)
++                    and due()):
++                state["done"] = True
++                _inject(f"open ENOSPC {file}")
++                raise OSError(errno.ENOSPC, "s552b: injected ENOSPC on open")
++            return real_open(file, mode, *x, **k)
++        wob.open = wopen          # the callback's module only
++    if m.q4 == "finalizer-return":
++        real_fin = rf.finalize_run
++
++        def fin(*x, **k):
++            art = real_fin(*x, **k)
++            W.lose("s552b: the finalizer returned")
++            return art
++        rf.finalize_run = fin
++    if m.q4 == "in-snapshot":
++        real_snap = wob.read_study_snapshot
++
++        def snap(*x, **k):
++            if W.STATE["armed"] and not W.STATE["lost"]:
++                W.lose("s552b: inside read_study_snapshot")
++            return real_snap(*x, **k)
++        wob.read_study_snapshot = snap
++    if m.q5 == "after-set-run-folder":
++        from utils import checkpoint_folder_lock as L
++        real_set = L.set_run_folder
++
++        def set_rf(d):
++            real_set(d)
++            if d:
++                W.lose("s552b: right after set_run_folder")
++        L.set_run_folder = set_rf
++    if m.s552b_auto_resume:
++        real_rbo = wo.run_bayesian_optimization
++
++        def rbo(*x, **k):
++            if k.get("study_name") is True:
++                k["study_name"] = ""
++            return real_rbo(*x, **k)
++        wo.run_bayesian_optimization = rbo
++    if m.candidates:
++        names = m.candidates.split(",")
++        now = time.time()
++        for i, n in enumerate(names):
++            p = Path(a.tmp, "optuna_studies", n + ".db")
++            p.write_bytes(b"")
++            os.utime(p, (now - 100 * i, now - 100 * i))   # the first name is the newest
++
++
++def main():
++    global MINE
++    p = argparse.ArgumentParser(add_help=False)
++    p.add_argument("--q3", default="")
++    p.add_argument("--q3-always", action="store_true")
++    p.add_argument("--q4", default="")
++    p.add_argument("--q5", default="")
++    p.add_argument("--s552b-auto-resume", action="store_true")
++    p.add_argument("--candidates", default="")
++    MINE, rest = p.parse_known_args()
++    if MINE.s552b_auto_resume:
++        rest.append("--auto-resume")     # only selects resume=True in s418a_writes.run
++    sys.argv = [W.ME] + rest
++    W._s550a_hooks = hooks
++    W.main()
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/tests/test_d4_attack_s552b.py b/tests/test_d4_attack_s552b.py
+new file mode 100644
+index 0000000..f73b78c
+--- /dev/null
++++ b/tests/test_d4_attack_s552b.py
+@@ -0,0 +1,199 @@
++"""[s552b] Attack on the B166 (d4) fix round s550a: Beta round 5's Q3, Q4, Q5 counterexamples
++rebuilt from the review text (driver: tests/s552b_driver.py, which replaces
++s550a's injection hooks with its own), plus the next write after each new check.
++
++Each run case is a real Step 1 run process (the B123 harness: only the coordinator and the
++sieve are stubbed). At the loss the lock file is replaced by rename and a real second process
++takes the folder and keeps it. Judged two ways: the sha256 of every file under the run folder
++and the checkpoint root before and after (as s418a/s550a), AND the tracer's own write events
++after the loss (open for writing, rename, mkdir, SQL INSERT/CREATE/COMMIT, ...), which also
++see a write that leaves the bytes equal.
++
++Wrong behaviour that is not this attack's to fix: xfail(strict=True). CPU only, no network,
++synthetic data only. Nothing here measures hit rate.
++"""
++import hashlib
++import json
++import os
++import signal
++import sqlite3
++import subprocess
++import sys
++from pathlib import Path
++
++import pytest
++
++HERE = Path(__file__).resolve().parent
++REPO = HERE.parent
++DRV = str(HERE / "s552b_driver.py")
++LOST = "B148_CAUSE=checkpoint_folder_lock_lost"
++
++
++def run(tmp_path, *args):
++    d = tmp_path
++    r = subprocess.run([sys.executable, DRV, "run", "--tree", str(REPO), "--tmp", str(d / "t"),
++                        "--ckpt-root", str(d / "ck"), "--log", str(d / "log.jsonl"),
++                        "--loss-report", str(d / "loss.json"), *map(str, args)],
++                       capture_output=True, text=True, timeout=600, cwd=str(d))
++    res = {"rc": r.returncode, "out": r.stdout + r.stderr}
++    res["refused"] = [ln for ln in res["out"].splitlines() if "REFUSED B148_CAUSE" in ln]
++    log = [json.loads(x) for x in open(d / "log.jsonl")] if (d / "log.jsonl").exists() else []
++    res["log"] = log
++    res["injected"] = [e for e in log if e["kind"] == "INJECT"]
++    res["after_loss"] = [e for e in log if e["kind"] == "EVENT" and e["after_loss"]]
++    lp = d / "loss.json"
++    if lp.exists():
++        loss = json.loads(lp.read_text())
++        after = {}
++        for top in (d / "t", d / "ck"):
++            for q in sorted(top.rglob("*")):
++                if q.is_file() and q.name != "checkpoint.lock":
++                    after[str(q)] = hashlib.sha256(q.read_bytes()).hexdigest()
++        before = loss["snapshot"]
++        res["changed"] = sorted(os.path.relpath(k, d) for k in set(before) | set(after)
++                                if before.get(k) != after.get(k))
++        res["x_line"] = loss["x_line"]
++        try:
++            os.kill(loss["x_pid"], 0)
++            res["x_alive"] = True
++            os.kill(loss["x_pid"], signal.SIGKILL)
++        except OSError:
++            res["x_alive"] = False
++    return res
++
++
++def uncredited(tmp_path):
++    db = tmp_path / "t" / "prng_analysis.db"
++    if not db.exists():
++        return []
++    con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
++    try:
++        return [r[0] for r in con.execute("select reason_code from step1_uncredited_attempt")]
++    except sqlite3.OperationalError:
++        return []
++    finally:
++        con.close()
++
++
++def _targets(events):
++    out = []
++    for e in events:
++        t = e["target"]
++        out.append(f"{e['what']} {t if isinstance(t, str) else t}")
++    return out
++
++
++# ================================================================== Q3 rebuilt (three failures)
++Q3_CASES = [
++    ("path-rename-eio", "trial-end optimal_window_config.json", []),
++    ("open-enospc", "trial-end optimal_window_config.json", []),
++    ("surv-rename-eio", "trial-end bidirectional_survivors.json", ["--survivors"]),
++]
++
++
++@pytest.mark.parametrize("search", [True, False], ids=["search", "no-search"])
++@pytest.mark.parametrize("q3, where, extra", Q3_CASES, ids=[c[0] for c in Q3_CASES])
++def test_q3_failure_after_takeover_writes_no_ledger_row_and_no_sql(tmp_path, q3, where, extra,
++                                                                    search):
++    """Beta R5 Q3, rebuilt: the check passes, the lock is lost (second process TAKEN), then the
++    callback's next file operation fails. Required: rc 1, exactly one REFUSED line with the lost
++    cause, printed by the record_uncredited entry check; no step1_uncredited_attempt row; and
++    the tracer sees NO SQL write and no write outside the callback's own .tmp after the loss
++    (stronger than a file-hash compare: an idempotent CREATE ... IF NOT EXISTS is seen too)."""
++    r = run(tmp_path, "--two-trials", "--lose-after-where", where, "--q3", q3, *extra,
++            *(["--search"] if search else []))
++    assert r["injected"], r["out"][-1500:]
++    assert r["x_line"] == "TAKEN" and r["x_alive"]
++    assert r["rc"] == 1 and len(r["refused"]) == 1, (r["rc"], r["refused"], r["out"][-1500:])
++    assert r["refused"][0].startswith(
++        f"[B123-D4-LOCK] search ledger non-certifying record: REFUSED {LOST}"), r["refused"]
++    assert uncredited(tmp_path) == []
++    sql = [e for e in r["after_loss"] if e["what"] == "sql"]
++    assert sql == [], _targets(sql)
++    other = [e for e in r["after_loss"] if e["what"] != "sql"
++             and not str(e["target"]).endswith(".tmp")
++             and not (isinstance(e["target"], list) and str(e["target"][0]).endswith(".tmp"))]
++    assert other == [], _targets(other)
++    assert [c for c in r["changed"] if not c.endswith(".tmp")] == [], r["changed"]
++
++
++@pytest.mark.parametrize("search", [True, False], ids=["search", "no-search"])
++@pytest.mark.parametrize("q3, where, extra", Q3_CASES, ids=[c[0] for c in Q3_CASES])
++def test_q3_control_intact_lock_records_search_raised(tmp_path, q3, where, extra, search):
++    """The intact-lock control for each failure: no loss, the same failure; the search raised,
++    so the non-certifying `search_raised` row is written; no REFUSED line; non-zero exit."""
++    r = run(tmp_path, "--two-trials", "--q3", q3, "--q3-always", *extra,
++            *(["--search"] if search else []))
++    assert r["injected"], r["out"][-1500:]
++    assert "changed" not in r
++    assert r["refused"] == [], r["refused"]
++    assert r["rc"] != 0
++    assert uncredited(tmp_path) == ["search_raised"]
++
++
++# ================================================================== Q4 rebuilt
++def test_q4_loss_at_finalizer_return_no_pair_no_event(tmp_path):
++    """Beta R5 Q4, rebuilt: the real finalizer publishes and returns, then the loss. Required: rc
++    1, one REFUSED line from the settings-pair check; no step1_published_trials* file; the tracer
++    sees no write event at all after the loss; the current generation is intact."""
++    r = run(tmp_path, "--two-trials", "--survivors", "--search", "--q4", "finalizer-return")
++    assert r["x_line"] == "TAKEN" and r["x_alive"]
++    assert r["rc"] == 1 and len(r["refused"]) == 1, (r["rc"], r["refused"], r["out"][-1500:])
++    assert r["refused"][0].startswith(
++        f"[B123-D4-LOCK] published-trial settings file: REFUSED {LOST}"), r["refused"]
++    acc = tmp_path / "t" / ".s172_accumulator"
++    assert sorted(acc.glob("step1_published_trials*/*")) == []
++    assert r["after_loss"] == [], _targets(r["after_loss"])
++    assert r["changed"] == []
++    from utils.run_finalizer import CURRENT_POINTER_NAME
++    cur = (acc / CURRENT_POINTER_NAME).resolve()
++    assert cur.is_dir() and any(cur.iterdir())
++
++
++def test_q4_loss_inside_the_study_snapshot_stops_at_the_pair_check(tmp_path):
++    """s552b GAP-3 (fixed in s557a, owner 2026-12-22 3:24 PM item 1). The WOIF check sits before
++    `_b123_record_published_trials`, whose first act is `read_study_snapshot`: a full copy of the
++    run's study file and its side files into a temporary folder and an Optuna load of the copy
++    (33-133 ms traced by s552b). A loss inside that read used to let the pair land, the coverage
++    check then stopping the run. s557a adds a second check right before the pair loop in
++    `write_published_trials_record`: the run now stops there and no file of the pair lands."""
++    r = run(tmp_path, "--two-trials", "--survivors", "--search", "--q4", "in-snapshot")
++    assert r["x_line"] == "TAKEN" and r["x_alive"]
++    assert r["rc"] == 1 and len(r["refused"]) == 1, (r["rc"], r["refused"], r["out"][-1500:])
++    assert r["refused"][0].startswith(
++        f"[B123-D4-LOCK] published-trial settings file: REFUSED {LOST}"), r["refused"]
++    pair = [c for c in r["changed"] if "/step1_published_trials" in c]
++    assert pair == [], r["changed"]
++
++
++# ================================================================== Q5 rebuilt
++def test_q5_loss_before_auto_resume_candidate_untouched(tmp_path):
++    """Beta R5 Q5, rebuilt: automatic resume, an empty candidate, loss right after the run names
++    its folder. Required: rc 1, one REFUSED line from the candidate-open check; the candidate is
++    still 0 bytes; no SQL event after the loss."""
++    r = run(tmp_path, "--two-trials", "--s552b-auto-resume", "--candidates", "window_opt_123",
++            "--q5", "after-set-run-folder")
++    assert r["x_line"] == "TAKEN" and r["x_alive"]
++    assert r["rc"] == 1 and len(r["refused"]) == 1, (r["rc"], r["refused"], r["out"][-1500:])
++    assert r["refused"][0].startswith(
++        f"[B123-D4-LOCK] Optuna resume candidate open: REFUSED {LOST}"), r["refused"]
++    assert (tmp_path / "t" / "optuna_studies" / "window_opt_123.db").stat().st_size == 0
++    assert [e for e in r["after_loss"] if e["what"] == "sql"] == []
++    assert r["changed"] == []
++
++
++def test_q5_second_candidate_protected_when_loss_follows_the_first_check(tmp_path):
++    """The next write after the new Q5 check: two empty candidates (A newest, then B). The loss
++    comes right after A's check passed, so A's open lands (the check-then-write window: Optuna
++    writes its schema into A); B's own check must then stop the run before B is opened. Kills a
++    check placed once before the candidate loop, which s550a's single-candidate test cannot."""
++    r = run(tmp_path, "--two-trials", "--s552b-auto-resume",
++            "--candidates", "window_opt_900,window_opt_800",
++            "--lose-after-where", "Optuna resume candidate open")
++    assert r["x_line"] == "TAKEN" and r["x_alive"]
++    assert r["rc"] == 1 and len(r["refused"]) == 1, (r["rc"], r["refused"], r["out"][-1500:])
++    assert r["refused"][0].startswith(
++        f"[B123-D4-LOCK] Optuna resume candidate open: REFUSED {LOST}"), r["refused"]
++    studies = tmp_path / "t" / "optuna_studies"
++    assert (studies / "window_opt_800.db").stat().st_size == 0
++    assert [c for c in r["changed"] if "window_opt_800" in c] == []
+diff --git a/tests/test_d4_attack_s552b_q7.py b/tests/test_d4_attack_s552b_q7.py
+new file mode 100644
+index 0000000..c01fca4
+--- /dev/null
++++ b/tests/test_d4_attack_s552b_q7.py
+@@ -0,0 +1,174 @@
++"""[s552b] Attack on s550a's Q7 fixes (B166 d4): refusals at the checkpoint and lock folder
++creation, and the holder record. Unit level, in this process; real filesystem permissions where
++possible (no injection). Its two strict xfails (GAP-1, NIT-1) became ordinary tests when
++s557a fixed both (owner 2026-12-22 3:24 PM item 1). CPU only. Nothing here measures hit rate."""
++import errno
++import json
++import os
++import socket
++import stat
++import sys
++from pathlib import Path
++
++import pytest
++
++REPO = Path(__file__).resolve().parents[1]
++sys.path.insert(0, str(REPO))
++
++from utils import checkpoint_folder_lock as L  # noqa: E402
++
++STORAGE = f"B148_CAUSE={L.B148_CAUSE_CHECKPOINT_LOCK_STORAGE_ERROR}"
++ROOT_UID = os.geteuid() == 0
++
++
++@pytest.fixture
++def held():
++    taken = []
++    yield taken
++    for d in taken:
++        real = os.path.realpath(d)
++        for k, (fd, r, _pid) in list(L._HELD.items()):
++            if r == real:
++                L._HELD.pop(k)
++                try:
++                    os.close(fd)
++                except OSError:
++                    pass
++        L._TAKEN.pop(real, None)
++
++
++@pytest.fixture
++def readonly(tmp_path):
++    made = []
++
++    def ro(p):
++        p.mkdir(parents=True, exist_ok=True)
++        os.chmod(p, stat.S_IRUSR | stat.S_IXUSR)
++        made.append(p)
++        return p
++    yield ro
++    for p in made:
++        os.chmod(p, stat.S_IRWXU)
++
++
++@pytest.mark.skipif(ROOT_UID, reason="root ignores directory permissions")
++def test_eacces_at_checkpoint_folder_creation_real_permissions(tmp_path, readonly, held):
++    """A real EACCES (the checkpoint root's parent is read-only), no injection: the storage
++    refusal with its B148 cause and the errno named; nothing created, nothing held."""
++    parent = readonly(tmp_path / "ro")
++    d = parent / ".s172_checkpoint" / "run1"
++    with pytest.raises(L.CheckpointLockStorageError) as e:
++        L.take_checkpoint_folder_lock(str(d), run_id="run1", role="fresh")
++    assert str(e.value).startswith(f"REFUSED {STORAGE}"), str(e.value)
++    assert "EACCES" in str(e.value)
++    assert not (parent / ".s172_checkpoint").exists()
++    assert L.held_checkpoint_folders() == ()
++
++
++@pytest.mark.skipif(ROOT_UID, reason="root ignores directory permissions")
++def test_eacces_at_lock_file_creation_in_an_existing_read_only_folder(tmp_path, readonly, held):
++    """The folder exists but is read-only: the lock file cannot be created. Named storage
++    refusal (EACCES), no traceback, nothing held."""
++    d = readonly(tmp_path / "ck" / "run2")
++    with pytest.raises(L.CheckpointLockStorageError) as e:
++        L.take_checkpoint_folder_lock(str(d), run_id="run2", role="fresh")
++    assert str(e.value).startswith(f"REFUSED {STORAGE}") and "EACCES" in str(e.value)
++    assert not (d / L.CHECKPOINT_LOCK_NAME).exists()
++    assert L.held_checkpoint_folders() == ()
++
++
++def test_partial_makedirs_enospc_is_named(tmp_path, monkeypatch, held):
++    """ENOSPC part-way through creating the path (the first missing level is made, the next is
++    refused): the storage refusal, named; the error is not a bare OSError."""
++    d = tmp_path / "a" / "b" / "c"
++    real_mkdir = os.mkdir
++
++    def mkdir(path, *a, **k):
++        if os.fspath(path).endswith(os.sep + "b"):
++            raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
++        return real_mkdir(path, *a, **k)
++    monkeypatch.setattr(os, "mkdir", mkdir)
++    with pytest.raises(L.CheckpointLockStorageError) as e:
++        L.take_checkpoint_folder_lock(str(d), run_id="p", role="fresh")
++    assert str(e.value).startswith(f"REFUSED {STORAGE}") and "ENOSPC" in str(e.value)
++
++
++def _own_record_bytes(d, data: bytes):
++    """Overwrite this process's own holder record in place (same inode: the lock stays held)."""
++    with open(Path(d) / L.CHECKPOINT_LOCK_NAME, "r+b") as fh:
++        fh.truncate(0)
++        fh.write(data)
++
++
++@pytest.mark.parametrize("data", [b"\xff\xfe garbage", b"[1, 2]", b'{"pid": "12"}', b"{}"],
++                         ids=["not-utf8", "json-list", "pid-string", "empty-object"])
++def test_retake_with_a_damaged_own_record_is_named(tmp_path, held, data):
++    """s550a's (b), other damaged records: a named storage refusal on the re-take, never a
++    traceback; the lock itself is still held after the refusal (nothing was given up)."""
++    d = tmp_path / "ck" / "r"
++    L.take_checkpoint_folder_lock(str(d), run_id="r", role="fresh")
++    held.append(str(d))
++    _own_record_bytes(d, data)
++    with pytest.raises(L.CheckpointLockStorageError) as e:
++        L.take_checkpoint_folder_lock(str(d), run_id="r", role="fresh")
++    assert str(e.value).startswith(f"REFUSED {STORAGE}")
++    L.verify_checkpoint_folder_held(str(d))          # still held
++
++
++def test_retake_with_a_deeply_nested_own_record_is_named(tmp_path, held):
++    """s552b GAP-1 (fixed in s557a, owner 2026-12-22 3:24 PM item 1): a deeply nested JSON
++    holder record makes json.loads raise RecursionError; the re-take gives the named storage
++    refusal with its cause, not a traceback, and the lock is still held after it."""
++    d = tmp_path / "ck" / "deep"
++    L.take_checkpoint_folder_lock(str(d), run_id="deep", role="fresh")
++    held.append(str(d))
++    _own_record_bytes(d, b"[" * 60000)
++    with pytest.raises(L.CheckpointLockStorageError) as e:
++        L.take_checkpoint_folder_lock(str(d), run_id="deep", role="fresh")
++    assert str(e.value).startswith(f"REFUSED {STORAGE}")
++    assert "RecursionError" in str(e.value), str(e.value)     # the cause is named
++    L.verify_checkpoint_folder_held(str(d))          # still held
++
++
++def test_busy_text_with_a_deeply_nested_record_says_holder_unknown(tmp_path):
++    """The BUSY path's holder text catches every exception: holder unknown, no traceback."""
++    p = tmp_path / "lockfile"
++    p.write_bytes(b"[" * 60000)
++    fd = os.open(p, os.O_RDONLY)
++    try:
++        txt = L._holder_text(fd)
++    finally:
++        os.close(fd)
++    assert txt.startswith("holder unknown"), txt
++
++
++def test_holder_text_with_null_start_ticks_and_a_live_pid_makes_no_claim(tmp_path):
++    """s552b NIT-1 (fixed in s557a, owner 2026-12-22 3:24 PM item 1): a record whose own start
++    time was not recorded (process_start_ticks null) and whose pid is alive is not described as
++    'another process' or 'an earlier holder'; the text says the start time was not recorded and
++    the holder is unknown."""
++    p = tmp_path / "lockfile"
++    p.write_text(json.dumps({"pid": os.getpid(), "host": socket.gethostname(),
++                             "process_start_ticks": None}))
++    fd = os.open(p, os.O_RDONLY)
++    try:
++        txt = L._holder_text(fd)
++    finally:
++        os.close(fd)
++    assert "another process" not in txt and "earlier holder" not in txt, txt
++    assert (f"pid {os.getpid()} alive, start time not recorded; holder unknown") in txt, txt
++
++
++def test_refusal_texts_end_with_the_ruled_sentence_and_keep_their_tokens():
++    """Item 3: the ruled sentence, exactly, by its English (this test pins the constant only;
++    behaviour tests elsewhere use the cause token)."""
++    assert L.STOP_SENTENCE == ("Step 1 stopped. B148 policy calls for owner escalation without "
++                               "automatic retry.")
++    assert (L.B148_CAUSE_CHECKPOINT_FOLDER_BUSY, L.B148_CAUSE_CHECKPOINT_ROOT_NOT_LOCAL,
++            L.B148_CAUSE_CHECKPOINT_FOLDER_LOCK_LOST, L.B148_CAUSE_CHECKPOINT_LOCK_STORAGE_ERROR,
++            L.B148_CAUSE_CHECKPOINT_LOCK_UNSUPPORTED) == (
++        "checkpoint_folder_busy", "checkpoint_root_not_local", "checkpoint_folder_lock_lost",
++        "checkpoint_lock_storage_error", "checkpoint_lock_unsupported")
++    src = (REPO / "utils" / "checkpoint_folder_lock.py").read_text()
++    assert "never retries it" not in src.replace('replaces "WATCHER escalates this to the owner '
++                                                 'and\n#: never retries it"', "")
+diff --git a/tests/test_discovery_boundary.py b/tests/test_discovery_boundary.py
+index 010aee7..8e9ecf1 100644
+--- a/tests/test_discovery_boundary.py
++++ b/tests/test_discovery_boundary.py
+@@ -1957,18 +1957,22 @@ _NONSCREEN_HUNKS = {
+         )),
+         # B166 d4 (checkpoint-folder lock), the landing of row B166. [s550a] Registered before its commit
+         # exists: _D4_THIS_COMMIT stands for "this commit" (see _register_nonscreen_hunks).
++        # [s557a, s552b GAP-3; owner 2026-12-22 3:24 PM item 1] one hunk added, (1254, 0, 1284, 4):
++        # the guard before the settings-pair loop in write_published_trials_record; the landed
++        # starts after it move by 4. Recomputed against the pin and checked by replay.
+         (_D4_THIS_COMMIT, (
+             (477, 1, 477, 9),
+             (481, 0, 489, 5),
+             (484, 3, 497, 20),
+-            (1615, 0, 1645, 5),
+-            (1696, 0, 1731, 1),
+-            (1715, 0, 1751, 2),
+-            (2222, 0, 2260, 6),
+-            (2347, 0, 2418, 2),
+-            (2358, 0, 2431, 6),
+-            (2366, 0, 2445, 1),
+-            (2530, 0, 2610, 1),
++            (1254, 0, 1284, 4),
++            (1615, 0, 1649, 5),
++            (1696, 0, 1735, 1),
++            (1715, 0, 1755, 2),
++            (2222, 0, 2264, 6),
++            (2347, 0, 2422, 2),
++            (2358, 0, 2435, 6),
++            (2366, 0, 2449, 1),
++            (2530, 0, 2614, 1),
+         )),
+     ),
+     "window_optimizer_integration_final.py": (
+diff --git a/tests/test_step1_b123_d4_s409a_lock.py b/tests/test_step1_b123_d4_s409a_lock.py
+index 6272cba..d104955 100644
+--- a/tests/test_step1_b123_d4_s409a_lock.py
++++ b/tests/test_step1_b123_d4_s409a_lock.py
+@@ -6,7 +6,7 @@ Owner answers 2026-12-14 13:58 (the spec):
+   2 lock both fresh and resume runs                       -> test_d4_d_*, test_d4_o2_*
+   3 hold until the process ends                           -> test_d4_e_*
+   4 refuse a checkpoint root not on a local filesystem    -> test_d4_b_*
+-  5 a busy folder is a named B148 cause, WATCHER escalates -> test_d4_item5_*
++  5 a busy folder is a named B148 cause (B148 policy)      -> test_d4_item5_*
+   6 Steps 2-6 readers stay lock-free                       -> test_d4_f_*
+   8 the P2 flip -> tests/test_step1_b123_s370a_round.py::test_f2_closed_second_run_on_a_held_folder_is_refused
+     (and the three B160 overlap probes, flipped in tests/attack_s393a, tests/attack_s397a)
+diff --git a/tests/test_step1_b123_s370a_round.py b/tests/test_step1_b123_s370a_round.py
+index d2f7658..9db6dc6 100644
+--- a/tests/test_step1_b123_s370a_round.py
++++ b/tests/test_step1_b123_s370a_round.py
+@@ -170,7 +170,7 @@ def test_f2_closed_second_run_on_a_held_folder_is_refused(root):
+     published). Closed behaviour:
+       - each is refused at once, non-zero exit, with the named B148 cause and A's pid
+         (items 1, 5), before any trial: no binding, no retry, no record, no study write;
+-      - it is not retried (the refusal says so; WATCHER escalates, test_d4_item5_*);
++      - it is not retried (the refusal says so; the B148 cause is tested in test_d4_item5_*);
+       - no generation is published, so no reader ever publishes another run's trial for these
+         rows (owner 2026-12-12 09:59).
+     """
+diff --git a/utils/checkpoint_folder_lock.py b/utils/checkpoint_folder_lock.py
+index f4b2195..6eb1599 100644
+--- a/utils/checkpoint_folder_lock.py
++++ b/utils/checkpoint_folder_lock.py
+@@ -359,7 +359,10 @@ def _holder_text(fd: int) -> str:
+         alive = "not checked (another host or no pid)"
+     else:
+         ticks = _process_start_ticks(pid)
+-        if ticks is None:
++        if ticks is not None and info.get("process_start_ticks") is None:
++            # [s557a, s552b NIT-1] the record has no start time to compare: no claim either way
++            alive = f"pid {pid} alive, start time not recorded; holder unknown"
++        elif ticks is None:
+             alive = (f"pid {pid}: liveness unverified, /proc/{pid}/stat gave no start time "
+                      f"({_proc_stat_error(pid)}); holder unknown")
+         elif ticks != info.get("process_start_ticks"):
+@@ -429,6 +432,10 @@ def take_checkpoint_folder_lock(checkpoint_dir: str, *, run_id: str, role: str,
+             except (ValueError, UnicodeDecodeError) as e:
+                 raise storage(f"the reread of the holder record in {CHECKPOINT_LOCK_NAME}",
+                               OSError(errno.EIO, f"not a holder record: {e}")) from None
++            except RecursionError as e:     # [s557a, s552b GAP-1] a deeply nested record
++                raise storage(f"the reread of the holder record in {CHECKPOINT_LOCK_NAME}",
++                              OSError(errno.EIO, f"not a holder record: RecursionError: {e}")
++                              ) from None
+             if not again or not isinstance(again.get("pid"), int):
+                 raise storage(f"the reread of the holder record in {CHECKPOINT_LOCK_NAME}",
+                               OSError(errno.EIO, "the holder record is empty or has no pid"))
+diff --git a/window_optimizer_bayesian.py b/window_optimizer_bayesian.py
+index f2b2fcb..ff37307 100644
+--- a/window_optimizer_bayesian.py
++++ b/window_optimizer_bayesian.py
+@@ -1282,6 +1282,10 @@ def write_published_trials_record(artifact, trials, run_trial_numbers, *, study_
+         }, indent=2).encode("utf-8")
+     path, sha_path = _b123_settings_paths(output_root, artifact.generation_id)
+     sha_line = f"{hashlib.sha256(data).hexdigest()}  {path.name}\n".encode("ascii")
++    # [B123 d4, s557a; s552b GAP-3] the self-check right before the pair is written: the caller's
++    # check (WOIF) comes before the study snapshot read above. No run folder: no check.
++    from utils.checkpoint_folder_lock import guard_run_write as _d4_guard_p
++    _d4_guard_p("published-trial settings file")
+     for target, payload in ((path, data), (sha_path, sha_line)):
+         target.parent.mkdir(parents=True, exist_ok=True)
+         tmp = target.with_suffix(".tmp")

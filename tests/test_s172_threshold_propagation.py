@@ -250,6 +250,11 @@ def _run_route_a(integ_src: str) -> Dict[str, Any]:
         # the kwargs handed to run_bidirectional_test — what this gate measures — are
         # unchanged.
         "_s1_chunk": integ.Step1ChunkState(None, "java_lcg", False, 0, 1000, 1, None),
+        # [B123 d4, s550a; owner 2026-12-22 1:20 PM item 3; FIXTURE CHANGED, tests only] the
+        # d4 trial-start check reads the closure variable `_d4_lock_dir` (WOIF optimize_window,
+        # the run's checkpoint folder). This cut-out has no checkpoint folder and no lock: None,
+        # so the check does not run. What the gate measures is unchanged.
+        "_d4_lock_dir": None,
     }
     fn, _ = _compile_func(src, integ, ns, "test_config")
     fn(_window_config(ORACLE_FORWARD, ORACLE_REVERSE))
@@ -340,6 +345,11 @@ def gate_route_a() -> str:
         "_get_partition_coordinator": lambda p: object(), "_PARALLEL_PARTITIONS": [["n"]],
         # [STEP1-SEARCH stage 1 — FIXTURE CHANGED] the real chunk state, outside any search
         "_s1_chunk": integ.Step1ChunkState(None, "java_lcg", False, 0, 1000, 1, None),
+        # [B123 d4, s550a; owner 2026-12-22 1:20 PM item 3; FIXTURE CHANGED, tests only] the
+        # d4 trial-start check reads the closure variable `_d4_lock_dir` (WOIF optimize_window,
+        # the run's checkpoint folder). This cut-out has no checkpoint folder and no lock: None,
+        # so the check does not run. What the gate measures is unchanged.
+        "_d4_lock_dir": None,
     }
     fn, _ = _compile_func(src, integ, ns, "test_config")
     fn(_window_config(ORACLE_FORWARD, ORACLE_REVERSE), ft=0.61, rt=0.62)
@@ -830,6 +840,11 @@ def mutant_m1_route_a() -> Tuple[str, str, str]:
         "_get_partition_coordinator": lambda p: object(), "_PARALLEL_PARTITIONS": [["n"]],
         # [STEP1-SEARCH stage 1 — FIXTURE CHANGED] the real chunk state, outside any search
         "_s1_chunk": integ.Step1ChunkState(None, "java_lcg", False, 0, 1000, 1, None),
+        # [B123 d4, s550a; owner 2026-12-22 1:20 PM item 3; FIXTURE CHANGED, tests only] the
+        # d4 trial-start check reads the closure variable `_d4_lock_dir` (WOIF optimize_window,
+        # the run's checkpoint folder). This cut-out has no checkpoint folder and no lock: None,
+        # so the check does not run. What the gate measures is unchanged.
+        "_d4_lock_dir": None,
     }
     fn, _ = _compile_func(src, integ, ns, "test_config")
     fn(_window_config(ORACLE_FORWARD, ORACLE_REVERSE))

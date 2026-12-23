@@ -1854,6 +1854,7 @@ def _strip_item7_u4(src):
 # Each tuple is (pin start, removed count, landed start, added count), using zero-based
 # line offsets. Pin offsets exclude s95f and item 7 U4, and include earlier registrations.
 # Landed offsets come from the exact parent-to-commit diff with zero lines of context.
+_D4_THIS_COMMIT = "B166-d4-this-commit"   # [s550a] see _register_nonscreen_hunks
 _NONSCREEN_HUNKS = {
     "window_optimizer.py": (
         # Land 8 70dedf8, B106/B107 and Run 3 option (i).
@@ -1886,6 +1887,16 @@ _NONSCREEN_HUNKS = {
         # B160 59256bd, Step 1 run identity.
         ("59256bdaa4520b7cdd8c84d724705e71462bcd90", (
             (2087, 5, 2100, 7),
+        )),
+        # B166 d4 (checkpoint-folder lock), the landing of row B166. [s550a] Registered before its commit
+        # exists: _D4_THIS_COMMIT stands for "this commit" (see _register_nonscreen_hunks).
+        (_D4_THIS_COMMIT, (
+            (1180, 0, 1185, 2),
+            (1381, 0, 1396, 2),
+            (1416, 0, 1433, 2),
+            (1433, 0, 1452, 2),
+            (1482, 0, 1503, 2),
+            (1490, 1, 1513, 4),
         )),
     ),
     "window_optimizer_bayesian.py": (
@@ -1943,6 +1954,25 @@ _NONSCREEN_HUNKS = {
             (2292, 0, 2337, 3),
             (2324, 0, 2372, 4),
             (2419, 0, 2471, 10),
+        )),
+        # B166 d4 (checkpoint-folder lock), the landing of row B166. [s550a] Registered before its commit
+        # exists: _D4_THIS_COMMIT stands for "this commit" (see _register_nonscreen_hunks).
+        # [s557a, s552b GAP-3; owner 2026-12-22 3:24 PM item 1] one hunk added, (1254, 0, 1284, 4):
+        # the guard before the settings-pair loop in write_published_trials_record; the landed
+        # starts after it move by 4. Recomputed against the pin and checked by replay.
+        (_D4_THIS_COMMIT, (
+            (477, 1, 477, 9),
+            (481, 0, 489, 5),
+            (484, 3, 497, 20),
+            (1254, 0, 1284, 4),
+            (1615, 0, 1649, 5),
+            (1696, 0, 1735, 1),
+            (1715, 0, 1755, 2),
+            (2222, 0, 2264, 6),
+            (2347, 0, 2422, 2),
+            (2358, 0, 2435, 6),
+            (2366, 0, 2449, 1),
+            (2530, 0, 2614, 1),
         )),
     ),
     "window_optimizer_integration_final.py": (
@@ -2024,13 +2054,49 @@ _NONSCREEN_HUNKS = {
             (4118, 0, 4351, 5),
             (4140, 0, 4378, 4),
         )),
+        # B166 d4 (checkpoint-folder lock), the landing of row B166. [s550a] Registered before its commit
+        # exists: _D4_THIS_COMMIT stands for "this commit" (see _register_nonscreen_hunks).
+        (_D4_THIS_COMMIT, (
+            (807, 0, 807, 11),
+            (852, 0, 863, 8),
+            (940, 0, 959, 10),
+            (983, 0, 1012, 37),
+            (1130, 4, 1196, 7),
+            (1136, 2, 1205, 1),
+            (1165, 0, 1233, 4),
+            (2405, 0, 2477, 8),
+            (3429, 0, 3509, 12),
+            (4087, 0, 4179, 6),
+            (4143, 0, 4241, 4),
+            (4369, 0, 4484, 4),
+            (4450, 0, 4569, 3),
+            (4529, 0, 4651, 3),
+            (4551, 0, 4676, 4),
+            (4575, 0, 4704, 7),
+            (4621, 0, 4757, 2),
+            (4652, 0, 4790, 2),
+            (4662, 0, 4802, 2),
+            (4698, 0, 4840, 2),
+            (4726, 0, 4870, 5),
+        )),
     ),
 }
 
 
+# [s550a, row B166 d4; owner 2026-12-22 1:20 PM item 2] d4's hunks are registered in the same
+# landing as d4 itself, so the landed commit cannot be named in the file (a commit cannot carry its
+# own sha). _D4_THIS_COMMIT stands for "this commit": its landed lines are read from the working
+# tree, which at that commit is the committed file. NOTE FOR THE LEAD: after d4 lands, replace
+# _D4_THIS_COMMIT in the three d4 entries with the landed sha (the offsets stay as they are), and
+# then this branch and the name can go; until then a later edit inside one of d4's listed ranges
+# would be replayed from the live file, while any shift of lines still reds the exact comparison.
 def _register_nonscreen_hunks(src, rel, commit, hunks):
     """Replay only the listed landed hunks on the comparison base."""
-    landed = subprocess.check_output(["git", "-C", ROOT, "show", f"{commit}:{rel}"])
+    if commit == _D4_THIS_COMMIT:
+        with open(os.path.join(ROOT, rel), "rb") as fh:
+            landed = fh.read()
+    else:
+        landed = subprocess.check_output(["git", "-C", ROOT, "show", f"{commit}:{rel}"])
     landed_lines = landed.decode().splitlines(keepends=True)
     lines = src.splitlines(keepends=True)
     for start, removed, landed_start, added in reversed(hunks):

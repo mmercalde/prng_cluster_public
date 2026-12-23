@@ -83,6 +83,27 @@ def _by_the_real_builder(k, config, bidi, var, seed_start, seed_count):
     return res
 
 
+def _end_of_run_drops_its_locks(held_before):
+    """[B123 d4, s409a] Drop the checkpoint-folder locks this process took since `held_before`
+    (closing the held fd releases the lock; [s424a] an OFD lock, the module's only fd of it), as
+    a process end would. Test harness only."""
+    from utils import checkpoint_folder_lock as _cfl
+    for key in [k for k in list(_cfl._HELD) if k not in held_before]:
+        fd, _real, pid = _cfl._HELD.pop(key)[:3]
+        if pid == os.getpid():
+            try:            # [s424a] a test may have closed the fd itself: never close a reused number
+                _st = os.fstat(fd)
+                _same = (_st.st_dev, _st.st_ino) == key
+            except OSError:
+                _same = False
+            if _same:
+                os.close(fd)
+            # [s414a] the ended "process" also takes its run state with it: the folder is no
+            # longer one this process took, and no run is in progress here
+            _cfl._TAKEN.pop(_real, None)
+    _cfl.set_run_folder(None)
+
+
 class Root:
     """One run root; each `run` is one Step 1 invocation with scripted trials."""
 
@@ -94,6 +115,9 @@ class Root:
              for i in range(24)]))
         self.out = tmp / "optimal_window_config.json"
         self.legacy_checkpoint = True
+        # [B123 d4, s409a] False for a run in a REAL process that stays alive and holds its
+        # folder (tests/b123_d4_lock_probe.py)
+        self.drop_locks_at_end = True
 
     def run(self, trials, resume=None, seed_count=1000, seed_start=0, **kw):
         """trials: [(params, bidi)] or [(params, bidi, {options})]; bidi None = pruned."""
@@ -144,6 +168,20 @@ class Root:
                 study.enqueue_trial(params)
             return real_optimize(study, *a, **k)
 
+        # [B123 d4, s409a] each `run` stands for one Step 1 PROCESS: when it returns or raises,
+        # the checkpoint-folder locks it took are dropped, as the kernel drops them when a real
+        # run's process ends (utils/checkpoint_folder_lock.py). Without this, this pytest process
+        # would hold every folder of every earlier "run" for the rest of the test.
+        from utils import checkpoint_folder_lock as _cfl
+        _held_before = set(_cfl._HELD)
+        try:
+            return self._run(trials, resume, seed_count, seed_start, script, Coord, stub,
+                             optimize, kw)
+        finally:
+            if self.drop_locks_at_end:
+                _end_of_run_drops_its_locks(_held_before)
+
+    def _run(self, trials, resume, seed_count, seed_start, script, Coord, stub, optimize, kw):
         with self.mp.context() as m:
             if self.legacy_checkpoint:
                 # d3's named fixtures model checkpoints written with the pre-B160 format.
@@ -738,7 +776,15 @@ def _assert_cross_study_refusal(root, trials, *, resume, resume_checkpoint):
     # B160 and the owner's 2026-12-15 20:53 ruling require a refusal
     # before the objective or any checkpoint, study or publication write.
     def snapshot():
-        return {p.relative_to(root.tmp): _sha(p) for p in root.tmp.rglob("*")
+        # [B123 d4, s409a] checkpoint.lock is the lock's own file, not checkpoint data: compared
+        # by its inode only (still there, not replaced), never opened (closing an fd of it drops
+        # a POSIX lock of this process; owner 2026-12-18 O1). The refused run takes the folder's
+        # lock before B160's wall refuses it, and taking writes the holder record there.
+        def fingerprint(p):
+            if p.name == "checkpoint.lock":
+                return ("lock", p.stat().st_ino)
+            return _sha(p)
+        return {p.relative_to(root.tmp): fingerprint(p) for p in root.tmp.rglob("*")
                 if p.is_file()}
 
     before = snapshot()
