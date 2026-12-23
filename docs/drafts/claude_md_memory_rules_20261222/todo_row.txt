@@ -1,0 +1,15 @@
+CLAUDE.md memory rules: to-do text for the lead to enter by hand in docs/TODO_CONSOLIDATED.md (s578a did not edit it)
+
+1. The Brought current line (top of the file, above the current first one)
+
+**Brought current 2026-12-22 at this commit** by the lead: CLAUDE.md gains §3a, the memory rules per machine (docs only): the Kamrui (owner 5:35 PM in his words, with the 7:04 PM numbers: `MemoryMax=4G` per job, four test jobs, 6 GB available to start), SER8 (5:16 PM block: two jobs, 6 GB cap through `capjob.sh`, 6 GB kept free) and VM101 (6:03 PM: a second agent only while no proof runs; Gemini one job at a time, owner 7:33 PM); record `docs/drafts/claude_md_memory_rules_20261222/READY_claude_md.md`. No row changes. Section 1 counts not recomputed.
+
+2. Should a to-do row name it?
+
+No new row is needed. The edit records owner rulings in a tracked file, which is what CLAUDE.md §1 rule 8 asks for, and the Brought current line names the landing. It is not open work.
+
+One existing row touches it: B130 (`docs/TODO_CONSOLIDATED.md:392`, "how work is run") holds the 2026-12-10 VM101 memory rule ("about 24 test processes in total across all agents ... 6 GB kept free"). If the lead wants the two read together, a dated note on B130:
+
+[2026-12-22, CLAUDE.md §3a: the machine memory rules of 2026-12-22 (the Kamrui, SER8, VM101) are recorded in CLAUDE.md §3a; whether the 2026-12-10 rule above still stands beside them is for the owner. Record `docs/drafts/claude_md_memory_rules_20261222/READY_claude_md.md`.]
+
+If this lands in the same commit as cx-at13, the two Brought current lines may be merged into one.

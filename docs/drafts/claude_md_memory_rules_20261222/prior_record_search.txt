@@ -1,0 +1,27 @@
+$ git grep -n -i -E "MemoryMax|systemd-run|capjob|tfm_proofs|hl-recorder|solar agent|memory limit|free memory|two Gemini|one Gemini job|second agent" -- docs/PROJECT_FILE_CATALOG.md "docs/TB_RULING_*" "docs/TB_RULING_REQUEST_*" "docs/PROPOSAL_*" "docs/CHAPTER_*" "docs/*_AUDIT.md" docs/TODO_CONSOLIDATED.md docs/BACKLOG.md docs/LEADS.md docs/exchange/ docs/drafts/ CLAUDE.md AGENTS.md
+CLAUDE.md:202:  runs my solar agent and the hl-recorder market data recorder, and on Dec 19 a batch of test suites you started in
+CLAUDE.md:204:  test suites or any heavy job on Kamrui: 1. Start it under a memory limit: systemd-run --user --scope -p
+CLAUDE.md:205:  MemoryMax=8G <the command> 2. Don't run more than a few suites at once. 3. If a job gets killed for hitting the
+CLAUDE.md:207:  block, RF:4987-4996; they replace 8G, "a few" and the earlier 8 GB start line): `MemoryMax=4G` per job; at most
+CLAUDE.md:213:  and the 2:08 PM block, RF:4608): proofs run only in a fresh clone under `~/tfm_proofs/`; at most two jobs at a
+CLAUDE.md:214:  time, never two training suites together; a cap of 6 GB per job, through `~/tfm_proofs/capjob.sh`; a file that
+CLAUDE.md:216:  priority and first to be killed; one stop script; a time limit on every ssh and scp; free memory stated before a
+CLAUDE.md:219:  RF:4517): "a second agent may run while no proof job is running there"; "When a proof is running on VM101, it
+CLAUDE.md:220:  goes back to one agent, and a read-only one may stay. State free memory before each agent launch." Before a proof
+CLAUDE.md:221:  job starts, free memory is stated, and a job whose measured peak does not fit with 4 GB to spare does not start
+CLAUDE.md:222:  (owner ruling, 2026-12-22 5:12 PM, RF:4828). Two Gemini jobs at once are allowed (owner ruling, 2026-12-22
+CLAUDE.md:223:  7:16 PM, RF:5006-5009; it replaces "one Gemini job at a time" of 2026-12-21 5:47 PM): each has its own run folder
+docs/CHAPTER_4_FULL_SCORING.md:281:    # Forces allocator to use small chunks (128MB) and aggressively free memory
+docs/CHAPTER_4_FULL_SCORING.md:1403:> (§9.9). The 8 GB memory limit is not applied on the live rigs (B1). There are two device-to-host
+docs/PROPOSAL_Proxmox_LXC_Rig_Migration_v1_0.md:86:   support — `systemd-run` is used by the worker launchers).
+docs/drafts/b167_landing_prep_20261222/PROOF_RECORD.md:7:  - **SER8**, 2:29 to 2:35 PM, fresh clone `~/tfm_proofs/b167-20261222/NEW_0`, tree `4f209bdb` on `8c2aabe`, same inputs (byte-equal), load about 3 of 16 cores. **32 of 32 lines ended, 2 not zero:** `tests/test_registry_ll_register.py` (the sa
+docs/drafts/d1_land_defaults_20261213/READY_s353a.md:146:- Not attacked by a second agent yet.
+docs/drafts/e2e_v1/READY_H3_STEP3_HARNESS_20261123.md:386:**Every check stayed under the 3 GB card-memory limit.** The largest was 1,958 MiB total, sunshine included. All fail-closed flags were zero: no CPU-generate fallback, no sequential fallback, no `holdout_quality` failure, no seed error.
+docs/drafts/item4_v1/ATTACK_ITEM4C_FIX3_20261130.md:48:- At most 2 probe processes ran at once. Free memory was at least 13 GB available before each start.
+docs/drafts/item4_v1/READY_ITEM4C_FIX3_20261130.md:236:- Before every lane start: free memory was at least 12 GB available, and `/` had 463 GB free and `/mnt/scratch` 204 GB.
+docs/drafts/item6_v1/READY_ITEM6_s27b_k3release_20261201.md:79:Free memory before the runs: 17 GB available.
+docs/drafts/item6_v1/READY_ITEM6_s28a_lanec_regress_20261201.md:66:tree's `optuna_studies/` count is 125 before and after. Free memory at launch was 12 GB.
+docs/drafts/loop_v1/READY_LOOP_MISS_20261123.md:70:8. **Run cost.** The real-data run took 92 s on CPU. The full vote matrix used 6 forked workers and took 54.7 s. Peak RSS was 1.2 GB; group RSS peaked at 3.5 GB; free memory never fell below 8,022 MiB. No GPU was used.
+docs/drafts/step5_b94_20261210/PROOF_s289a.md:105:Cause of the 31: `tests/test_s115_step5_split_seed.py:413` starts all its jobs at once (`ThreadPoolExecutor(max_workers=len(jobs))`), each a child Python, and I ran the two clones' copies at the same time. I did not read the test's fan-out before siz
+docs/exchange/from_beta/TFM_Reverse_Sieve_Proposal_2026-11-13.md:82:- Memory limits and behavior when a search budget is exhausted. An incomplete search must be distinguished from an exhaustive finding of no valid path.
+rc 0

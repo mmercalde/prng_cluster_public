@@ -1,0 +1,8 @@
+CLAUDE.md
+docs/drafts/claude_md_memory_rules_20261222/READY_claude_md.md
+docs/drafts/claude_md_memory_rules_20261222/claude_md.diff
+docs/drafts/claude_md_memory_rules_20261222/landing_paths.txt
+docs/drafts/claude_md_memory_rules_20261222/todo_row.txt
+docs/drafts/claude_md_memory_rules_20261222/prior_record_search.txt
+docs/drafts/claude_md_memory_rules_20261222/SHA256SUMS
+docs/drafts/claude_md_memory_rules_20261222/LEAD_CORRECTION.md
