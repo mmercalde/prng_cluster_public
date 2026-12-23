@@ -1,0 +1,13 @@
+utils/owner_notice.py
+tests/test_owner_notice.py
+tests/test_owner_notice_attack_s572a.py
+tests/test_owner_notice_attack_s581a.py
+docs/TODO_CONSOLIDATED.md
+docs/drafts/nw_landing_set_20261223/READY_nw_land.md
+docs/drafts/nw_landing_set_20261223/PROOF_LIST_NW.md
+docs/drafts/nw_landing_set_20261223/run_nw_proof.sh
+docs/drafts/nw_landing_set_20261223/RUNNER2.diff
+docs/drafts/nw_landing_set_20261223/package_nw_land.diff
+docs/drafts/nw_landing_set_20261223/todo_edit.diff
+docs/drafts/nw_landing_set_20261223/landing_paths.txt
+docs/drafts/nw_landing_set_20261223/SHA256SUMS
