@@ -1,0 +1,134 @@
+diff --git a/pool_contract.py b/pool_contract.py
+index 511694b..8244b7f 100644
+--- a/pool_contract.py
++++ b/pool_contract.py
+@@ -17,9 +17,11 @@ Hit rule (WP-3, the grader's, e2e_grader.py validate_pool_values / grade_draw):
+ 
+ Grade states (plan §3.2):
+   GRADED_HIT / GRADED_MISS   outcome of the target (date, session) is in / not in the pool
+-  PENDING                    the target is not yet in the grading version. Row B179: this holds for
+-                             every record that names a valid target; no final state below is
+-                             given before the target's row is in the grading version
++  PENDING                    the target is not yet in the grading version. Row B179: a record that
++                             names a valid target is never given a final state before the
++                             target's row is in the grading version; it is PENDING where a
++                             final state was due (ERROR_STALE and ERROR_SEAL_DAMAGED, which
++                             are not final, can still be given)
+   ABSTAINED                  abstain: true (signal gate, empty pool)
+   ERROR_MISSING              no record for a target that was due
+   ERROR_MALFORMED            bad JSON, bad shape, bad record_sha256 / pool_sha256
+@@ -135,8 +137,8 @@ IN_HIT_RATE = (GRADED_HIT, GRADED_MISS)
+ # draw before the target that the producer did not have, every later version (a superset)
+ # holds it too.
+ # Row B179 (owner 2026-12-19 11:08 PM, option (a); 2026-12-22 6:58 PM, no switch): a record that names
+-# a valid target gets none of these before the target's row is in the grading version; it is PENDING
+-# until then (_hold_until_target).
++# a valid target gets none of these before the target's row is in the grading version. Where one was due
++# it is PENDING until then (_hold_until_target); a state that is not final is left as it is.
+ FINAL_STATES = (GRADED_HIT, GRADED_MISS, ABSTAINED, SUPERSEDED, ERROR_MALFORMED, ERROR_VALUE,
+                 ERROR_NOT_FROZEN, ERROR_TARGET_MISMATCH)
+ GRADE_MODES = ("live", "replay")
+diff --git a/tests/test_b179_no_final_before_target.py b/tests/test_b179_no_final_before_target.py
+index b797ffa..15753f8 100644
+--- a/tests/test_b179_no_final_before_target.py
++++ b/tests/test_b179_no_final_before_target.py
+@@ -20,9 +20,10 @@ ever. Now such a line is PENDING until the target's row is in the grading versio
+   P10  stated limit: an early final line already in the file still blocks its release
+   P11  an unparseable line and a line with a bad target stay as they were
+   P12  replay mode holds the same way, through grade_record and grade_ledger
++  E3   target-level grades (no good sealed record for a due target) are not held (attack s595a, G1)
+ 
+ Run:  python3 -u tests/test_b179_no_final_before_target.py             all gates
+-      python3 -u tests/test_b179_no_final_before_target.py --mutants   the six mutants
++      python3 -u tests/test_b179_no_final_before_target.py --mutants   the eight mutants
+       pytest tests/test_b179_no_final_before_target.py                 the gates (no mutants)
+ Mutants are applied in memory, each in its own child process. KILLED only if the credited gate fails
+ on an assertion with its own tag and the mutated text was found once.
+@@ -49,6 +50,7 @@ ARM = "step6_k20"
+ CUR, CAND = "daily3_current.json", "daily3_candidate.json"
+ MUTANT = os.environ.get("B179_MUTANT") or None
+ LEDGER_CALL = "        g = _hold_until_target(g, obj, gidx, grading_identity)       # row B179\n"
++TARGET_LEVEL_END = '                g["ledger_line"] = None\n'      # after both target-level grades are made
+ STATE_TEST = '    if g["state"] not in FINAL_STATES or not isinstance(record, dict):\n'
+ # id: (old text, new text, gate, what is weakened)
+ MUTANTS = {
+@@ -64,6 +66,14 @@ MUTANTS = {
+     "MP6": (LEDGER_CALL, "        _was = g['state']\n" + LEDGER_CALL +
+             "        first_for_key = first_for_key or (_was == SUPERSEDED and g['state'] == PENDING)\n", "P04",
+             "first_for_key true on a held SUPERSEDED"),
++    "MP7": (TARGET_LEVEL_END, "                if (d, s) not in gidx.by_key:\n"
++            "                    g = _grade(PENDING, 'held', {'arm_id': aid, 'target': {'date': d, 'session': s}},\n"
++            "                               grading_identity)\n" + TARGET_LEVEL_END, "E3",
++            "hold target-level grades too"),
++    "MP8": (TARGET_LEVEL_END, "                if g['state'] == ERROR_SEAL_DAMAGED and (d, s) not in gidx.by_key:\n"
++            "                    g = _grade(PENDING, 'held', {'arm_id': aid, 'target': {'date': d, 'session': s}},\n"
++            "                               grading_identity)\n" + TARGET_LEVEL_END, "E3",
++            "hold only the target-level ERROR_SEAL_DAMAGED too"),
+ }
+ 
+ if MUTANT:
+@@ -408,7 +418,30 @@ def test_P12_replay():
+           f"ledger with the target {states(late)}")
+ 
+ 
+-GATES = [f for n, f in sorted(globals().items()) if n.startswith("test_P")]
++def test_E3_target_level_grades_are_not_held():
++    """The grade made for a due target with no good sealed record names no ledger line and is not final:
++    it is graded again on the next version, so there is nothing to hold (build brief section 3 item 4).
++    Reached through grade_ledger only: Chapter 13 asks only for a due target its version holds."""
++    P = K.PC()
++    check(K.TARGET not in [(r["date"], r["session"]) for r in K.V1], "SETUP", "V1 holds the target")
++    ident = {"sha256": K.sha256_bytes(json.dumps(K.V1).encode()), "version_id": "v1", "published_utc": K.T["v1"]}
++
++    def run(damage, mode="live"):
++        """ARM sealed an abstention, the second arm sealed nothing."""
++        kw = {"seal_times": {1: K.T["pre"]}, "seal_damage": damage} if mode == "live" else {}
++        return P.grade_ledger([record("abstain")], K.V1, ident, lambda s: K.V1, mode=mode,
++                              due_targets=[K.TARGET], arms=[ARM, "none"], **kw)
++    for name, want, got in (("nothing sealed", "ERROR_MISSING", run([])),
++                            ("nothing sealed, replay", "ERROR_MISSING", run([], "replay")),
++                            ("receipts lost", "ERROR_SEAL_DAMAGED", run([{"code": P.DMG_RECEIPTS_LOST}]))):
++        # line 1 shows that the hold is at work in the same call
++        check(states(got) == [(1, "PENDING"), (None, want)], "E3", f"{name}: {states(got)}")
++        check(got[1]["arm_id"] == "none" and got[1]["target"]["date"] == K.TARGET[0]
++              and got[1]["target"]["session"] == K.TARGET[1] and got[1]["in_hit_rate"] is False, "E3",
++              f"{name}: {got[1]}")
++
++
++GATES = [f for n, f in sorted(globals().items()) if n.startswith(("test_P", "test_E"))]
+ 
+ 
+ def run_gates(only=None):
+diff --git a/tests/test_grading_code_gates.py b/tests/test_grading_code_gates.py
+index 96a2939..83bb792 100644
+--- a/tests/test_grading_code_gates.py
++++ b/tests/test_grading_code_gates.py
+@@ -58,8 +58,9 @@ def check(cond, msg):
+ 
+ def load_mutant(path, old, new, name):
+     src = Path(path).read_text()
+-    assert src.count(old) >= 1, f"mutant {name}: pattern not found"
+-    src = src.replace(old, new)
++    for o, n in ([(old, new)] if isinstance(old, str) else zip(old, new)):   # row B179: or several edits
++        assert src.count(o) >= 1, f"mutant {name}: pattern not found"
++        src = src.replace(o, n)
+     mod = types.ModuleType(name)
+     mod.__file__ = str(path)
+     exec(compile(src, str(path), "exec"), mod.__dict__)
+@@ -625,8 +626,14 @@ def main():
+         ("U1", u1_states, [("stale check skipped", "        why = _producer_inside(prod_rows, cutoff, gidx)\n",
+                             "        why = None\n"),
+                            ("frozen check skipped", "        if seal_t >= pub:", "        if False:"),
+-                           ("pending graded as miss", 'return _grade(PENDING, "target not yet in the grading version"',
+-                            'return _grade(GRADED_MISS, "target not yet in the grading version"'),
++                           # row B179: the hold (_hold_until_target) is a second guard on this, so the
++                           # mutant also lets a counted state through it
++                           ("pending graded as miss",
++                            ('return _grade(PENDING, "target not yet in the grading version"',
++                             '    if g["state"] not in FINAL_STATES or not isinstance(record, dict):\n'),
++                            ('return _grade(GRADED_MISS, "target not yet in the grading version"',
++                             '    if g["state"] not in FINAL_STATES or g["state"] in IN_HIT_RATE '
++                             'or not isinstance(record, dict):\n')),
+                            ("record sha not checked", '        if r["record_sha256"] != record_sha256(r):',
+                             '        if False:')]),
+         ("U2", u2_index_shift, [("lookup by row index", "    hit = gidx.by_key.get(tkey)\n",

@@ -1,0 +1,68 @@
+dataset copies (VM101's own repo folder), sha256:
+513648160d356617  daily3-20260801T145551443433Z-513648160d35.json
+ef3275264a906b70  daily3_current.json
+282d49fd2413e5b5  daily3_evening.json
+513648160d356617  daily3.json
+40b528c74213d129  daily3_midday.json
+6731bc2fa3a06680  schemas/field_mappings.json
+test file equal to the inbox copy
+ M pool_contract.py
+?? tests/test_b179_no_final_before_target.py
+host zeus-ubuntu-vm base 9f3db39 pool_contract NEW 6c539c30dae76252 BASE 61dc646bb2bd0351 package c364ab78ba31ee88
+also running on VM101: 
+07:52:11 AM available MB: 18618 before control
+control NEW rc=0 12 passed, 4 warnings in 1.18s
+07:52:13 AM available MB: 18587 before test_loop_wiring NEW
+ NEW rc=0 10 passed, 10 warnings in 26.76s
+07:52:41 AM available MB: 18230 before test_loop_wiring BASE
+ BASE rc=0 10 passed, 10 warnings in 24.79s
+ SAME red names (0):
+07:53:07 AM available MB: 18442 before test_loop_entry_replay NEW
+ NEW rc=1 2 failed, 10 passed, 10 warnings in 195.90s (0:03:15)
+07:56:25 AM available MB: 18649 before test_loop_entry_replay BASE
+ BASE rc=1 2 failed, 10 passed, 10 warnings in 193.74s (0:03:13)
+ SAME red names (2):
+  FAILED tests/test_loop_entry_replay.py::test_E09_regime_step1_selection
+  FAILED tests/test_loop_entry_replay.py::test_E28_step0_dispatch_and_handoff
+07:59:40 AM available MB: 18590 before test_b183_ledger_header --mutants NEW
+08:00:08 AM test_b183_ledger_header --mutants NEW rc=0
+MB12 KILLED           template fixed bytes: the T of the time (s462a X17) | credited H17 | {'killed_by': ['H17'], 'failed': ['H17']}
+MB13 KILLED           template fixed bytes: the hyphen in created_by (s462a X18) | credited H17 | {'killed_by': ['H17'], 'failed': ['H17']}
+MB14 KILLED           a header-only grades file stays refused (s462a X1) | credited H18 | {'killed_by': ['H18'], 'failed': ['H18']}
+MUTANTS 14/14 killed; outputs /mnt/scratch/tfm_worktrees/b179-s10-20261223/NEW/data/b183_selftest/run_20261223T075940
+08:00:08 AM available MB: 18273 before test_grading_link --mutants NEW
+08:14:57 AM test_grading_link --mutants NEW rc=0
+M82 PCSRC G60 KILLED     X1: the reader takes every unnamed bad line as torn, grades after it too
+M83 MPOSRC G61 GATE FAILS UNMUTATED  default on: the sidecar also loses data_context.survivor_source
+M84 MPOSRC G62 KILLED     default on: Step 5's default is off again (the rescored file seals)
+M85 SRC  G62 KILLED     default on: Step 6 ignores data_context.training_input (count only)
+08:14:57 AM available MB: 18503 before test_watcher_loop_lane_a --mutants NEW
+08:21:02 AM test_watcher_loop_lane_a --mutants NEW rc=0
+MA60 G46 KILLED     N-a: start does not check the Step 1 manifest declares execution_set_nodes | AssertionError: [G46] run, key absent: 0
+MA61 G47 KILLED     N-c (i): the step hook does not re-check the Step 5 declaration | AssertionError: [G47] (manifest) rc 0 approval APPROVED_COMPLETE None
+MA62 G47 KILLED     N-c (i): the step hook does not check Step 5's argv | AssertionError: [G47] (argv) rc 0 approval APPROVED_COMPLETE None
+MUTANTS 50/51 killed
+08:21:02 AM available MB: 18526 before end
+ M pool_contract.py
+?? data/
+?? tests/test_b179_no_final_before_target.py
+08:21:02 AM S10_DONE
+
+== three mutants not killed in NEW, rerun in BASE and NEW:
+08:30:49 AM available MB 18518 before test_grading_link --mutants M62,M65 BASE
+ rc=1
+M62 PCSRC G50 SURVIVED   F2: the first decision in the grade file is not pinned (repair moves it)
+M65 ORSRC G53 SURVIVED   F5: a sealed cycle still writes the S140b rank score back
+08:30:54 AM available MB 18367 before test_watcher_loop_lane_a --mutants MA57 BASE
+ rc=1
+MA57 G45 NOT APPLIED (mutated text not found) R1: a decision without approval may carry more than [6] | 
+MUTANTS 0/1 killed
+08:31:11 AM available MB 18511 before test_grading_link --mutants M62,M65 NEW
+ rc=1
+M62 PCSRC G50 SURVIVED   F2: the first decision in the grade file is not pinned (repair moves it)
+M65 ORSRC G53 SURVIVED   F5: a sealed cycle still writes the S140b rank score back
+08:31:16 AM available MB 18379 before test_watcher_loop_lane_a --mutants MA57 NEW
+ rc=1
+MA57 G45 NOT APPLIED (mutated text not found) R1: a decision without approval may carry more than [6] | 
+MUTANTS 0/1 killed
+08:31:34 AM S10B_DONE
