@@ -1,0 +1,8 @@
+######## base manifest
+(1) check_output_freshness(6), scored file missing: (False, 'HARD: Primary input missing: /tmp/s745a.7p09V2/o_base/survivors_with_scores.json', True)
+(2) make_loop_workspace fragment merge: accepted, keys added []
+######## new manifest
+(1) check_output_freshness(6), scored file missing: (False, 'HARD: Primary input missing: /tmp/s745a.7p09V2/o_new/survivors_with_scores.json', True)
+(2) make_loop_workspace fragment merge: REFUSED: <work>/agent_manifests/prediction.json: default_params['survivor_source'] already set to another value
+######## new manifest + hunk_loop_workspace_fragment
+(2) make_loop_workspace fragment merge: accepted, keys added []

@@ -1,0 +1,7 @@
+######## base manifest, loop route
+2026-12-24 08:35:45 [INFO] Dispatch methods bound to WatcherAgent: dispatch_selfplay, dispatch_learning_loop, process_chapter_13_request, _scan_watcher_requests, _validate_selfplay_request, _evaluate_step_via_bundle, _archive_request, _log_dispatch_decision
+  row: survivor_source | source loop_context | value scored | default None | in_argv
+  row: survivors_scored | source loop_context | value /made_up/ck/survivors_with_scores.json | default None | in_argv
+######## new manifest, loop route
+2026-12-24 08:35:46 [INFO] Dispatch methods bound to WatcherAgent: dispatch_selfplay, dispatch_learning_loop, process_chapter_13_request, _scan_watcher_requests, _validate_selfplay_request, _evaluate_step_via_bundle, _archive_request, _log_dispatch_decision
+  row: survivors_scored | source loop_context | value /made_up/ck/survivors_with_scores.json | default survivors_with_scores.json | in_argv

@@ -448,6 +448,11 @@ def test_keep_other_manifests_have_no_bool_flag_args_and_apply_off():
                 now = now.replace(entry, b"")
         base = subprocess.run(["git", "-C", str(ROOT), "show", f"ffdec6d:agent_manifests/{fn}"],
                               check=True, capture_output=True).stdout
+        if fn == "prediction.json":  # [B204] Step 6 reads Step 3's scored rows: these two values and nothing else
+            old = b'"survivor_source": null,\n        "survivors_scored": null\n'
+            assert base.count(old) == 1
+            base = base.replace(old, b'"survivor_source": "scored",\n'
+                                b'        "survivors_scored": "survivors_with_scores.json"\n')
         assert now == base, fn
     gate = json.loads((ROOT / "configs" / "walk_forward_gate.json").read_text())
     assert gate.get("apply") == "off"

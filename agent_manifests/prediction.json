@@ -186,8 +186,8 @@
         "target_date": null,
         "target_session": null,
         "seal_k": null,
-        "survivor_source": null,
-        "survivors_scored": null
+        "survivor_source": "scored",
+        "survivors_scored": "survivors_with_scores.json"
     },
     "evaluation_params": {
         "confidence_formula": "pool_quality",

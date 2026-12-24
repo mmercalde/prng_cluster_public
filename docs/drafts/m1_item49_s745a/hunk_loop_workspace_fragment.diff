@@ -1,0 +1,17 @@
+--- a/docs/drafts/item6_v1/manifest_fragments/prediction.default_params.json
++++ b/docs/drafts/item6_v1/manifest_fragments/prediction.default_params.json
+@@ -5,9 +5,11 @@
+     "seal_pool_ledger": null,
+     "target_date": null,
+     "target_session": null,
+-    "seal_k": null,
+-    "survivor_source": null,
+-    "survivors_scored": null
++    "seal_k": null
++  },
++  "add_keys_value": {
++    "survivor_source": "scored",
++    "survivors_scored": "survivors_with_scores.json"
+   },
+   "cli_flags_reached": {
+     "seal_pool_ledger": "--seal-pool-ledger (prediction_generator.py:1379)",

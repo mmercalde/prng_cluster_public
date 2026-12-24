@@ -1,0 +1,44 @@
+........................................................................ [ 82%]
+............F..                                                          [100%]
+=================================== FAILURES ===================================
+________ test_keep_other_manifests_have_no_bool_flag_args_and_apply_off ________
+
+    def test_keep_other_manifests_have_no_bool_flag_args_and_apply_off():
+        for fn in ("full_scoring.json", "reinforcement.json", "prediction.json", "ml_meta.json",
+                   "window_optimizer.json", "trse.json"):
+            m = json.loads((ROOT / "agent_manifests" / fn).read_text())
+            assert "bool_flag_args" not in m, fn
+            assert m.get("default_params", {}).get("step2_apply") in (None, "off"), fn
+        for fn in ("full_scoring.json", "reinforcement.json", "prediction.json"):
+            now = (ROOT / "agent_manifests" / fn).read_bytes()
+            base = subprocess.run(["git", "-C", str(ROOT), "show", f"ffdec6d:agent_manifests/{fn}"],
+                                  check=True, capture_output=True).stdout
+>           assert now == base, fn
+E           AssertionError: prediction.json
+E           assert b'{\n    "age...ing": true\n}' == b'{\n    "age...ing": true\n}'
+E             
+E             At index 7161 diff: b'"' != b'n'
+E             Use -v to get more diff
+
+tests/test_b35_step2_pin_default.py:435: AssertionError
+=============================== warnings summary ===============================
+agents/history/analysis_history.py:182
+  /tmp/s745a.7p09V2/new/agents/history/analysis_history.py:182: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.12/migration/
+    class AnalysisHistory(BaseModel):
+
+agents/contexts/base_agent_context.py:43
+  /tmp/s745a.7p09V2/new/agents/contexts/base_agent_context.py:43: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.12/migration/
+    class BaseAgentContext(BaseModel, ABC):
+
+agents/contexts/window_optimizer_context.py:27
+  /tmp/s745a.7p09V2/new/agents/contexts/window_optimizer_context.py:27: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.12/migration/
+    class WindowOptimizerContext(BaseAgentContext):
+
+agents/full_agent_context.py:26
+  /tmp/s745a.7p09V2/new/agents/full_agent_context.py:26: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.12/migration/
+    class FullAgentContext(BaseModel):
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_b35_step2_pin_default.py::test_keep_other_manifests_have_no_bool_flag_args_and_apply_off
+1 failed, 86 passed, 4 warnings in 1.25s

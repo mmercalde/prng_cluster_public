@@ -1,0 +1,252 @@
+2026-12-24 08:39:17 [INFO] Dispatch methods bound to WatcherAgent: dispatch_selfplay, dispatch_learning_loop, process_chapter_13_request, _scan_watcher_requests, _validate_selfplay_request, _evaluate_step_via_bundle, _archive_request, _log_dispatch_decision
+WATCHER FOLLOW-UP REPAIRS — F-1 / F-2
+  base=b6cb789  temp=/tmp/watcher_followup_repairs__y0jwfqk  /tmp/agent_halt present at start=False
+F-1 a finished sweep is a clean stop
+2026-12-24 08:39:17 [INFO] LLMLifecycleManager initialized: port=8080, ctx_size=32768, idle_timeout=0s
+2026-12-24 08:39:17 [INFO] LLM lifecycle manager initialized
+2026-12-24 08:39:17 [INFO] WatcherAgent v2.0.0 initialized with config: {'auto_proceed_threshold': 0.7, 'escalate_threshold': 0.5, 'max_retries_per_step': 3, 'max_total_retries': 10, 'poll_interval_seconds': 30, 'step_timeout_minutes': 120, 'step_timeout_overrides': None, 'use_llm': False, 'use_grammar': True, 'pid_file': '/tmp/watcher_followup_repairs__y0jwfqk/watcher_daemon.pid', 'daemon_state_file': '/tmp/watcher_followup_repairs__y0jwfqk/daemon_state.json'}
+2026-12-24 08:39:17 [INFO] Starting pipeline from step 1 to 1
+2026-12-24 08:39:17 [INFO] 
+============================================================
+2026-12-24 08:39:17 [INFO] STEP 1: Window Optimizer (run #1)
+2026-12-24 08:39:17 [INFO] ============================================================
+2026-12-24 08:39:17 [INFO] Evaluating Step 1 (Window Optimizer)
+2026-12-24 08:39:17 [ERROR] Step 1 (Window Optimizer) reported success=False: error=STEP1_NO_OPEN_SEARCH: no Step 1 search is open for java_lcg (modes test_both_modes=True). No Step 1 run was generated. — explicit step failure overrides output-file evaluation
+2026-12-24 08:39:17 [ERROR] ❌ Step 1 ESCALATED - human review required
+2026-12-24 08:39:17 [ERROR]    Reason: Step 1 (Window Optimizer) reported success=False: error=STEP1_NO_OPEN_SEARCH: no Step 1 search is open for java_lcg (modes test_both_modes=True). No Step 1 run was generated. — explicit step failure overrides output-file evaluation
+2026-12-24 08:39:17 [INFO] Pipeline execution finished
+  [PASS       ] F1-RED  — pre-repair: {'run_step': [1], 'evaluate': 1, 'execute': 1, 'escalate': 1, 'halt_file': True, 'critical': 1, 'current_step': 1, 'pipeline_running': False, 'returned': None} (fault reproduced)
+2026-12-24 08:39:17 [INFO] LLM lifecycle manager initialized
+2026-12-24 08:39:17 [INFO] WatcherAgent v2.0.0 initialized with config: {'auto_proceed_threshold': 0.7, 'escalate_threshold': 0.5, 'max_retries_per_step': 3, 'max_total_retries': 10, 'poll_interval_seconds': 30, 'step_timeout_minutes': 120, 'step_timeout_overrides': None, 'use_llm': False, 'use_grammar': True, 'pid_file': '/tmp/watcher_followup_repairs__y0jwfqk/watcher_daemon.pid', 'daemon_state_file': '/tmp/watcher_followup_repairs__y0jwfqk/daemon_state.json'}
+2026-12-24 08:39:17 [INFO] Starting pipeline from step 1 to 1
+2026-12-24 08:39:17 [INFO] 
+============================================================
+2026-12-24 08:39:17 [INFO] STEP 1: Window Optimizer (run #1)
+2026-12-24 08:39:17 [INFO] ============================================================
+2026-12-24 08:39:18 [INFO] STEP1_SEARCH_CLEAN_STOP (no_open_search) — pipeline stopped cleanly at step 1: STEP1_NO_OPEN_SEARCH: no Step 1 search is open for java_lcg (modes test_both_modes=True). No Step 1 run was generated.
+2026-12-24 08:39:18 [INFO] Pipeline execution finished
+2026-12-24 08:39:18 [INFO] LLM lifecycle manager initialized
+2026-12-24 08:39:18 [INFO] WatcherAgent v2.0.0 initialized with config: {'auto_proceed_threshold': 0.7, 'escalate_threshold': 0.5, 'max_retries_per_step': 3, 'max_total_retries': 10, 'poll_interval_seconds': 30, 'step_timeout_minutes': 120, 'step_timeout_overrides': None, 'use_llm': False, 'use_grammar': True, 'pid_file': '/tmp/watcher_followup_repairs__y0jwfqk/watcher_daemon.pid', 'daemon_state_file': '/tmp/watcher_followup_repairs__y0jwfqk/daemon_state.json'}
+2026-12-24 08:39:18 [INFO] Starting pipeline from step 1 to 1
+2026-12-24 08:39:18 [INFO] 
+============================================================
+2026-12-24 08:39:18 [INFO] STEP 1: Window Optimizer (run #1)
+2026-12-24 08:39:18 [INFO] ============================================================
+2026-12-24 08:39:18 [INFO] STEP1_SEARCH_CLEAN_STOP (search_complete) — pipeline stopped cleanly at step 1: STEP1_SEARCH_COMPLETE: search s1s-x covers its declared range. No Step 1 run was generated.
+2026-12-24 08:39:18 [INFO] Pipeline execution finished
+  [PASS       ] F1-A  — {'run_step': [1], 'evaluate': 0, 'execute': 0, 'escalate': 0, 'halt_file': False, 'critical': 0, 'current_step': 1, 'pipeline_running': False, 'returned': {'success': False}}; complete={'run_step': [1], 'evaluate': 0, 'execute': 0, 'escalate': 0, 'halt_file': False, 'critical': 0, 'current_step': 1, 'pipeline_running': False, 'returned': {'success': False}}; INFO lines=1
+2026-12-24 08:39:18 [INFO] LLM lifecycle manager initialized
+2026-12-24 08:39:18 [INFO] WatcherAgent v2.0.0 initialized with config: {'auto_proceed_threshold': 0.7, 'escalate_threshold': 0.5, 'max_retries_per_step': 3, 'max_total_retries': 10, 'poll_interval_seconds': 30, 'step_timeout_minutes': 120, 'step_timeout_overrides': None, 'use_llm': False, 'use_grammar': True, 'pid_file': '/tmp/watcher_followup_repairs__y0jwfqk/watcher_daemon.pid', 'daemon_state_file': '/tmp/watcher_followup_repairs__y0jwfqk/daemon_state.json'}
+2026-12-24 08:39:18 [INFO] Starting pipeline from step 1 to 2
+2026-12-24 08:39:18 [INFO] 
+============================================================
+2026-12-24 08:39:18 [INFO] STEP 1: Window Optimizer (run #1)
+2026-12-24 08:39:18 [INFO] ============================================================
+2026-12-24 08:39:18 [INFO] STEP1_SEARCH_CLEAN_STOP (no_open_search) — pipeline stopped cleanly at step 1: STEP1_NO_OPEN_SEARCH: no Step 1 search is open for java_lcg (modes test_both_modes=True). No Step 1 run was generated.
+2026-12-24 08:39:18 [INFO] Pipeline execution finished
+  [PASS       ] F1-B  — run_step calls=[1], current_step=1, halt=False
+2026-12-24 08:39:18 [INFO] LLM lifecycle manager initialized
+2026-12-24 08:39:18 [INFO] WatcherAgent v2.0.0 initialized with config: {'auto_proceed_threshold': 0.7, 'escalate_threshold': 0.5, 'max_retries_per_step': 3, 'max_total_retries': 10, 'poll_interval_seconds': 30, 'step_timeout_minutes': 120, 'step_timeout_overrides': None, 'use_llm': False, 'use_grammar': True, 'pid_file': '/tmp/watcher_followup_repairs__y0jwfqk/watcher_daemon.pid', 'daemon_state_file': '/tmp/watcher_followup_repairs__y0jwfqk/daemon_state.json'}
+2026-12-24 08:39:18 [INFO] Starting pipeline from step 1 to 2
+2026-12-24 08:39:18 [INFO] 
+============================================================
+2026-12-24 08:39:18 [INFO] STEP 1: Window Optimizer (run #1)
+2026-12-24 08:39:18 [INFO] ============================================================
+2026-12-24 08:39:18 [INFO] Evaluating Step 1 (Window Optimizer)
+2026-12-24 08:39:18 [ERROR] Step 1 (Window Optimizer) reported success=False: return_code=1 — explicit step failure overrides output-file evaluation
+2026-12-24 08:39:18 [ERROR] ❌ Step 1 ESCALATED - human review required
+2026-12-24 08:39:18 [ERROR]    Reason: Step 1 (Window Optimizer) reported success=False: return_code=1 — explicit step failure overrides output-file evaluation
+2026-12-24 08:39:18 [INFO] Pipeline execution finished
+2026-12-24 08:39:18 [INFO] LLM lifecycle manager initialized
+2026-12-24 08:39:18 [INFO] WatcherAgent v2.0.0 initialized with config: {'auto_proceed_threshold': 0.7, 'escalate_threshold': 0.5, 'max_retries_per_step': 3, 'max_total_retries': 10, 'poll_interval_seconds': 30, 'step_timeout_minutes': 120, 'step_timeout_overrides': None, 'use_llm': False, 'use_grammar': True, 'pid_file': '/tmp/watcher_followup_repairs__y0jwfqk/watcher_daemon.pid', 'daemon_state_file': '/tmp/watcher_followup_repairs__y0jwfqk/daemon_state.json'}
+2026-12-24 08:39:18 [INFO] Starting pipeline from step 1 to 2
+2026-12-24 08:39:18 [INFO] 
+============================================================
+2026-12-24 08:39:18 [INFO] STEP 1: Window Optimizer (run #1)
+2026-12-24 08:39:18 [INFO] ============================================================
+2026-12-24 08:39:18 [INFO] Evaluating Step 1 (Window Optimizer)
+2026-12-24 08:39:18 [ERROR] Step 1 (Window Optimizer) reported success=False: return_code=1 — explicit step failure overrides output-file evaluation
+2026-12-24 08:39:18 [ERROR] ❌ Step 1 ESCALATED - human review required
+2026-12-24 08:39:18 [ERROR]    Reason: Step 1 (Window Optimizer) reported success=False: return_code=1 — explicit step failure overrides output-file evaluation
+2026-12-24 08:39:18 [INFO] Pipeline execution finished
+  [PASS       ] F1-C  — live={'run_step': [1], 'evaluate': 1, 'execute': 1, 'escalate': 1, 'halt_file': True, 'critical': 1, 'current_step': 1, 'pipeline_running': False} base=same; outcome={'success': False, 'failed_step': 1, 'return_code': 1}
+2026-12-24 08:39:18 [INFO] LLM lifecycle manager initialized
+2026-12-24 08:39:18 [INFO] WatcherAgent v2.0.0 initialized with config: {'auto_proceed_threshold': 0.7, 'escalate_threshold': 0.5, 'max_retries_per_step': 3, 'max_total_retries': 10, 'poll_interval_seconds': 30, 'step_timeout_minutes': 120, 'step_timeout_overrides': None, 'use_llm': False, 'use_grammar': True, 'pid_file': '/tmp/watcher_followup_repairs__y0jwfqk/watcher_daemon.pid', 'daemon_state_file': '/tmp/watcher_followup_repairs__y0jwfqk/daemon_state.json'}
+2026-12-24 08:39:18 [INFO] Starting pipeline from step 1 to 1
+2026-12-24 08:39:18 [INFO] 
+============================================================
+2026-12-24 08:39:18 [INFO] STEP 1: Window Optimizer (run #1)
+2026-12-24 08:39:18 [INFO] ============================================================
+2026-12-24 08:39:18 [INFO] Evaluating Step 1 (Window Optimizer)
+2026-12-24 08:39:18 [ERROR] Step 1 (Window Optimizer) reported success=False — explicit step failure overrides output-file evaluation
+2026-12-24 08:39:18 [ERROR] ❌ Step 1 ESCALATED - human review required
+2026-12-24 08:39:18 [ERROR]    Reason: Step 1 (Window Optimizer) reported success=False — explicit step failure overrides output-file evaluation
+2026-12-24 08:39:18 [INFO] Pipeline execution finished
+  [PASS       ] F1-D  — {'run_step': [1], 'evaluate': 1, 'execute': 1, 'escalate': 1, 'halt_file': True, 'critical': 1, 'current_step': 1, 'pipeline_running': False, 'returned': {'success': False, 'failed_step': 1, 'return_code': None}}
+2026-12-24 08:39:18 [INFO] LLM lifecycle manager initialized
+2026-12-24 08:39:18 [INFO] WatcherAgent v2.0.0 initialized with config: {'auto_proceed_threshold': 0.7, 'escalate_threshold': 0.5, 'max_retries_per_step': 3, 'max_total_retries': 10, 'poll_interval_seconds': 30, 'step_timeout_minutes': 120, 'step_timeout_overrides': None, 'use_llm': False, 'use_grammar': True, 'pid_file': '/tmp/watcher_followup_repairs__y0jwfqk/watcher_daemon.pid', 'daemon_state_file': '/tmp/watcher_followup_repairs__y0jwfqk/daemon_state.json'}
+2026-12-24 08:39:18 [INFO] Starting pipeline from step 1 to 2
+2026-12-24 08:39:18 [INFO] 
+============================================================
+2026-12-24 08:39:18 [INFO] STEP 1: Window Optimizer (run #1)
+2026-12-24 08:39:18 [INFO] ============================================================
+2026-12-24 08:39:18 [INFO] Evaluating Step 1 (Window Optimizer)
+2026-12-24 08:39:18 [INFO] File-based evaluation: all 1 files valid
+2026-12-24 08:39:18 [INFO] ✅ Step 1 PASSED - proceeding to next step
+2026-12-24 08:39:18 [INFO] Triggering Step 2: Scorer Meta-Optimizer
+2026-12-24 08:39:19 [INFO] 
+============================================================
+2026-12-24 08:39:19 [INFO] STEP 2: Scorer Meta-Optimizer (run #1)
+2026-12-24 08:39:19 [INFO] ============================================================
+2026-12-24 08:39:19 [INFO] Evaluating Step 2 (Scorer Meta-Optimizer)
+2026-12-24 08:39:19 [INFO] File-based evaluation: all 1 files valid
+2026-12-24 08:39:19 [INFO] ✅ Step 2 PASSED - proceeding to next step
+2026-12-24 08:39:19 [INFO] Triggering Step 3: Full Scoring
+2026-12-24 08:39:20 [INFO] Pipeline execution finished
+2026-12-24 08:39:20 [INFO] LLM lifecycle manager initialized
+2026-12-24 08:39:20 [INFO] WatcherAgent v2.0.0 initialized with config: {'auto_proceed_threshold': 0.7, 'escalate_threshold': 0.5, 'max_retries_per_step': 3, 'max_total_retries': 10, 'poll_interval_seconds': 30, 'step_timeout_minutes': 120, 'step_timeout_overrides': None, 'use_llm': False, 'use_grammar': True, 'pid_file': '/tmp/watcher_followup_repairs__y0jwfqk/watcher_daemon.pid', 'daemon_state_file': '/tmp/watcher_followup_repairs__y0jwfqk/daemon_state.json'}
+2026-12-24 08:39:20 [INFO] Starting pipeline from step 1 to 2
+2026-12-24 08:39:20 [INFO] 
+============================================================
+2026-12-24 08:39:20 [INFO] STEP 1: Window Optimizer (run #1)
+2026-12-24 08:39:20 [INFO] ============================================================
+2026-12-24 08:39:20 [INFO] Evaluating Step 1 (Window Optimizer)
+2026-12-24 08:39:20 [INFO] File-based evaluation: all 1 files valid
+2026-12-24 08:39:20 [INFO] ✅ Step 1 PASSED - proceeding to next step
+2026-12-24 08:39:20 [INFO] Triggering Step 2: Scorer Meta-Optimizer
+2026-12-24 08:39:21 [INFO] 
+============================================================
+2026-12-24 08:39:21 [INFO] STEP 2: Scorer Meta-Optimizer (run #1)
+2026-12-24 08:39:21 [INFO] ============================================================
+2026-12-24 08:39:21 [INFO] Evaluating Step 2 (Scorer Meta-Optimizer)
+2026-12-24 08:39:21 [INFO] File-based evaluation: all 1 files valid
+2026-12-24 08:39:21 [INFO] ✅ Step 2 PASSED - proceeding to next step
+2026-12-24 08:39:21 [INFO] Triggering Step 3: Full Scoring
+2026-12-24 08:39:22 [INFO] Pipeline execution finished
+  [PASS       ] F1-E  — live={'run_step': [1, 2], 'evaluate': 2, 'execute': 2, 'escalate': 0, 'halt_file': False, 'critical': 0, 'current_step': 3, 'pipeline_running': False} base=same; outcome={'success': True}
+2026-12-24 08:39:22 [INFO] LLM lifecycle manager initialized
+2026-12-24 08:39:22 [INFO] WatcherAgent v2.0.0 initialized with config: {'auto_proceed_threshold': 0.7, 'escalate_threshold': 0.5, 'max_retries_per_step': 3, 'max_total_retries': 10, 'poll_interval_seconds': 30, 'step_timeout_minutes': 120, 'step_timeout_overrides': None, 'use_llm': False, 'use_grammar': True, 'pid_file': '/tmp/watcher_followup_repairs__y0jwfqk/watcher_daemon.pid', 'daemon_state_file': '/tmp/watcher_followup_repairs__y0jwfqk/daemon_state.json'}
+2026-12-24 08:39:22 [INFO] Starting pipeline from step 1 to 1
+2026-12-24 08:39:22 [INFO] 
+============================================================
+2026-12-24 08:39:22 [INFO] STEP 1: Window Optimizer (run #1)
+2026-12-24 08:39:22 [INFO] ============================================================
+2026-12-24 08:39:22 [INFO] Evaluating Step 1 (Window Optimizer)
+2026-12-24 08:39:22 [ERROR] Step 1 (Window Optimizer) reported success=False: error=STEP1_NO_OPEN_SEARCH: no Step 1 search is open for java_lcg (modes test_both_modes=True). No Step 1 run was generated. — explicit step failure overrides output-file evaluation
+2026-12-24 08:39:22 [ERROR] ❌ Step 1 ESCALATED - human review required
+2026-12-24 08:39:22 [ERROR]    Reason: Step 1 (Window Optimizer) reported success=False: error=STEP1_NO_OPEN_SEARCH: no Step 1 search is open for java_lcg (modes test_both_modes=True). No Step 1 run was generated. — explicit step failure overrides output-file evaluation
+2026-12-24 08:39:22 [INFO] Pipeline execution finished
+  [PASS       ] F1-MUT  — check removed, sentinel hits=['F1']; F1-A under mutant: {'run_step': [1], 'evaluate': 1, 'execute': 1, 'escalate': 1, 'halt_file': True, 'critical': 1, 'current_step': 1, 'pipeline_running': False, 'returned': {'success': False, 'failed_step': 1, 'return_code': None}} (RED)
+F-2 the learning loop stops on a failed step
+2026-12-24 08:39:22 [INFO] LLM lifecycle manager initialized
+2026-12-24 08:39:22 [INFO] WatcherAgent v2.0.0 initialized with config: {'auto_proceed_threshold': 0.7, 'escalate_threshold': 0.5, 'max_retries_per_step': 3, 'max_total_retries': 10, 'poll_interval_seconds': 30, 'step_timeout_minutes': 120, 'step_timeout_overrides': None, 'use_llm': False, 'use_grammar': True, 'pid_file': '/tmp/watcher_followup_repairs__y0jwfqk/watcher_daemon.pid', 'daemon_state_file': '/tmp/watcher_followup_repairs__y0jwfqk/daemon_state.json'}
+2026-12-24 08:39:22 [INFO] [learning_20261224_083922] dispatch_learning_loop: steps=[3, 5], dry_run=False
+2026-12-24 08:39:22 [INFO] [learning_20261224_083922] ═══ Step 3 starting ═══
+2026-12-24 08:39:22 [INFO] Evaluating Step 3 (Full Scoring)
+2026-12-24 08:39:22 [ERROR] Step 3 (Full Scoring) reported success=False: return_code=1 — explicit step failure overrides output-file evaluation
+2026-12-24 08:39:22 [INFO] [learning_20261224_083922] Step 3 heuristic: proceed
+2026-12-24 08:39:22 [INFO] [learning_20261224_083922] ═══ Step 5 starting ═══
+2026-12-24 08:39:22 [INFO] Evaluating Step 5 (Anti-Overfit Training)
+2026-12-24 08:39:22 [INFO] File-based evaluation: all 1 files valid
+2026-12-24 08:39:22 [INFO] [learning_20261224_083922] Step 5 heuristic: proceed
+2026-12-24 08:39:22 [INFO] [learning_20261224_083922] Learning loop completed: Steps [3, 5]
+  [PASS       ] F2-RED-1  — pre-repair: {'returned': True, 'run_step': [3, 5], 'statuses': ['COMPLETED'], 'llm_calls': 0, 'evaluate': 2} (loop went on to step 5: fault reproduced)
+2026-12-24 08:39:22 [INFO] LLM lifecycle manager initialized
+2026-12-24 08:39:22 [INFO] WatcherAgent v2.0.0 initialized with config: {'auto_proceed_threshold': 0.7, 'escalate_threshold': 0.5, 'max_retries_per_step': 3, 'max_total_retries': 10, 'poll_interval_seconds': 30, 'step_timeout_minutes': 120, 'step_timeout_overrides': None, 'use_llm': False, 'use_grammar': True, 'pid_file': '/tmp/watcher_followup_repairs__y0jwfqk/watcher_daemon.pid', 'daemon_state_file': '/tmp/watcher_followup_repairs__y0jwfqk/daemon_state.json'}
+2026-12-24 08:39:22 [INFO] [learning_20261224_083922] dispatch_learning_loop: steps=[3, 5], dry_run=False
+2026-12-24 08:39:22 [INFO] [learning_20261224_083922] ═══ Step 3 starting ═══
+2026-12-24 08:39:22 [INFO] [learning_20261224_083922] Step 3 heuristic: proceed
+2026-12-24 08:39:22 [INFO] [learning_20261224_083922] ═══ Step 5 starting ═══
+2026-12-24 08:39:22 [INFO] [learning_20261224_083922] Step 5 heuristic: proceed
+2026-12-24 08:39:22 [INFO] [learning_20261224_083922] Learning loop completed: Steps [3, 5]
+  [PASS       ] F2-RED-2  — pre-repair, verdict=escalate: {'returned': True, 'run_step': [3, 5], 'statuses': ['COMPLETED'], 'llm_calls': 0, 'evaluate': 2} (fault reproduced)
+2026-12-24 08:39:22 [INFO] LLM lifecycle manager initialized
+2026-12-24 08:39:22 [INFO] WatcherAgent v2.0.0 initialized with config: {'auto_proceed_threshold': 0.7, 'escalate_threshold': 0.5, 'max_retries_per_step': 3, 'max_total_retries': 10, 'poll_interval_seconds': 30, 'step_timeout_minutes': 120, 'step_timeout_overrides': None, 'use_llm': False, 'use_grammar': True, 'pid_file': '/tmp/watcher_followup_repairs__y0jwfqk/watcher_daemon.pid', 'daemon_state_file': '/tmp/watcher_followup_repairs__y0jwfqk/daemon_state.json'}
+2026-12-24 08:39:22 [INFO] [learning_20261224_083922] dispatch_learning_loop: steps=[3, 5], dry_run=False
+2026-12-24 08:39:22 [INFO] [learning_20261224_083922] LLM disabled (--no-llm): the LLM server is not restarted after GPU-heavy steps; steps are judged by the heuristic
+2026-12-24 08:39:22 [INFO] [learning_20261224_083922] ═══ Step 3 starting ═══
+2026-12-24 08:39:22 [ERROR] [learning_20261224_083922] Step 3 reported success=False (return_code=1, error=) — aborting loop
+  [PASS       ] F2-A  — {'returned': False, 'run_step': [3], 'statuses': ['STEP_FAILED'], 'llm_calls': 0, 'evaluate': 0}
+2026-12-24 08:39:22 [INFO] LLM lifecycle manager initialized
+2026-12-24 08:39:22 [INFO] WatcherAgent v2.0.0 initialized with config: {'auto_proceed_threshold': 0.7, 'escalate_threshold': 0.5, 'max_retries_per_step': 3, 'max_total_retries': 10, 'poll_interval_seconds': 30, 'step_timeout_minutes': 120, 'step_timeout_overrides': None, 'use_llm': False, 'use_grammar': True, 'pid_file': '/tmp/watcher_followup_repairs__y0jwfqk/watcher_daemon.pid', 'daemon_state_file': '/tmp/watcher_followup_repairs__y0jwfqk/daemon_state.json'}
+2026-12-24 08:39:22 [INFO] [learning_20261224_083922] dispatch_learning_loop: steps=[3, 5], dry_run=False
+2026-12-24 08:39:22 [INFO] [learning_20261224_083922] ═══ Step 3 starting ═══
+2026-12-24 08:39:22 [ERROR] [learning_20261224_083922] Step 3 reported success=False (return_code=1, error=) — aborting loop
+  [PASS       ] F2-B  — use_llm=True: {'returned': False, 'run_step': [3], 'statuses': ['STEP_FAILED'], 'llm_calls': 0, 'evaluate': 0}
+2026-12-24 08:39:22 [INFO] LLM lifecycle manager initialized
+2026-12-24 08:39:22 [INFO] WatcherAgent v2.0.0 initialized with config: {'auto_proceed_threshold': 0.7, 'escalate_threshold': 0.5, 'max_retries_per_step': 3, 'max_total_retries': 10, 'poll_interval_seconds': 30, 'step_timeout_minutes': 120, 'step_timeout_overrides': None, 'use_llm': False, 'use_grammar': True, 'pid_file': '/tmp/watcher_followup_repairs__y0jwfqk/watcher_daemon.pid', 'daemon_state_file': '/tmp/watcher_followup_repairs__y0jwfqk/daemon_state.json'}
+2026-12-24 08:39:22 [INFO] [learning_20261224_083922] dispatch_learning_loop: steps=[3, 5], dry_run=False
+2026-12-24 08:39:22 [INFO] [learning_20261224_083922] LLM disabled (--no-llm): the LLM server is not restarted after GPU-heavy steps; steps are judged by the heuristic
+2026-12-24 08:39:22 [INFO] [learning_20261224_083922] ═══ Step 3 starting ═══
+2026-12-24 08:39:22 [INFO] [learning_20261224_083922] Step 3 heuristic: escalate
+2026-12-24 08:39:22 [WARNING] [learning_20261224_083922] Step 3 heuristic: escalate — stopping
+  [PASS       ] F2-C  — {'returned': False, 'run_step': [3], 'statuses': ['STEP_HALTED'], 'llm_calls': 0, 'evaluate': 1}
+2026-12-24 08:39:22 [INFO] LLM lifecycle manager initialized
+2026-12-24 08:39:22 [INFO] WatcherAgent v2.0.0 initialized with config: {'auto_proceed_threshold': 0.7, 'escalate_threshold': 0.5, 'max_retries_per_step': 3, 'max_total_retries': 10, 'poll_interval_seconds': 30, 'step_timeout_minutes': 120, 'step_timeout_overrides': None, 'use_llm': False, 'use_grammar': True, 'pid_file': '/tmp/watcher_followup_repairs__y0jwfqk/watcher_daemon.pid', 'daemon_state_file': '/tmp/watcher_followup_repairs__y0jwfqk/daemon_state.json'}
+2026-12-24 08:39:22 [INFO] [learning_20261224_083922] dispatch_learning_loop: steps=[3, 5], dry_run=False
+2026-12-24 08:39:22 [INFO] [learning_20261224_083922] LLM disabled (--no-llm): the LLM server is not restarted after GPU-heavy steps; steps are judged by the heuristic
+2026-12-24 08:39:22 [INFO] [learning_20261224_083922] ═══ Step 3 starting ═══
+2026-12-24 08:39:22 [INFO] Evaluating Step 3 (Full Scoring)
+2026-12-24 08:39:22 [INFO] File-based evaluation: all 1 files valid
+2026-12-24 08:39:22 [INFO] [learning_20261224_083922] Step 3 heuristic: proceed
+2026-12-24 08:39:22 [INFO] [learning_20261224_083922] ═══ Step 5 starting ═══
+2026-12-24 08:39:22 [INFO] Evaluating Step 5 (Anti-Overfit Training)
+2026-12-24 08:39:22 [INFO] File-based evaluation: all 1 files valid
+2026-12-24 08:39:22 [INFO] [learning_20261224_083922] Step 5 heuristic: proceed
+2026-12-24 08:39:22 [INFO] [learning_20261224_083922] Learning loop completed: Steps [3, 5]
+2026-12-24 08:39:22 [INFO] LLM lifecycle manager initialized
+2026-12-24 08:39:22 [INFO] WatcherAgent v2.0.0 initialized with config: {'auto_proceed_threshold': 0.7, 'escalate_threshold': 0.5, 'max_retries_per_step': 3, 'max_total_retries': 10, 'poll_interval_seconds': 30, 'step_timeout_minutes': 120, 'step_timeout_overrides': None, 'use_llm': False, 'use_grammar': True, 'pid_file': '/tmp/watcher_followup_repairs__y0jwfqk/watcher_daemon.pid', 'daemon_state_file': '/tmp/watcher_followup_repairs__y0jwfqk/daemon_state.json'}
+2026-12-24 08:39:22 [INFO] [learning_20261224_083922] dispatch_learning_loop: steps=[3, 5], dry_run=False
+2026-12-24 08:39:22 [INFO] [learning_20261224_083922] ═══ Step 3 starting ═══
+2026-12-24 08:39:22 [INFO] Evaluating Step 3 (Full Scoring)
+2026-12-24 08:39:22 [INFO] File-based evaluation: all 1 files valid
+2026-12-24 08:39:22 [INFO] [learning_20261224_083922] Step 3 heuristic: proceed
+2026-12-24 08:39:22 [INFO] [learning_20261224_083922] ═══ Step 5 starting ═══
+2026-12-24 08:39:22 [INFO] Evaluating Step 5 (Anti-Overfit Training)
+2026-12-24 08:39:22 [INFO] File-based evaluation: all 1 files valid
+2026-12-24 08:39:22 [INFO] [learning_20261224_083922] Step 5 heuristic: proceed
+2026-12-24 08:39:22 [INFO] [learning_20261224_083922] Learning loop completed: Steps [3, 5]
+  [PASS       ] F2-D  — live={'returned': True, 'run_step': [3, 5], 'statuses': ['COMPLETED'], 'llm_calls': 0, 'evaluate': 2} base=same
+2026-12-24 08:39:22 [INFO] LLM lifecycle manager initialized
+2026-12-24 08:39:22 [INFO] WatcherAgent v2.0.0 initialized with config: {'auto_proceed_threshold': 0.7, 'escalate_threshold': 0.5, 'max_retries_per_step': 3, 'max_total_retries': 10, 'poll_interval_seconds': 30, 'step_timeout_minutes': 120, 'step_timeout_overrides': None, 'use_llm': False, 'use_grammar': True, 'pid_file': '/tmp/watcher_followup_repairs__y0jwfqk/watcher_daemon.pid', 'daemon_state_file': '/tmp/watcher_followup_repairs__y0jwfqk/daemon_state.json'}
+2026-12-24 08:39:22 [INFO] [learning_20261224_083922] dispatch_learning_loop: steps=[3, 5], dry_run=False
+2026-12-24 08:39:22 [INFO] [learning_20261224_083922] LLM disabled (--no-llm): the LLM server is not restarted after GPU-heavy steps; steps are judged by the heuristic
+2026-12-24 08:39:22 [INFO] [learning_20261224_083922] ═══ Step 3 starting ═══
+2026-12-24 08:39:22 [ERROR] [learning_20261224_083922] Step 3 returned no results — aborting loop
+2026-12-24 08:39:22 [INFO] LLM lifecycle manager initialized
+2026-12-24 08:39:22 [INFO] WatcherAgent v2.0.0 initialized with config: {'auto_proceed_threshold': 0.7, 'escalate_threshold': 0.5, 'max_retries_per_step': 3, 'max_total_retries': 10, 'poll_interval_seconds': 30, 'step_timeout_minutes': 120, 'step_timeout_overrides': None, 'use_llm': False, 'use_grammar': True, 'pid_file': '/tmp/watcher_followup_repairs__y0jwfqk/watcher_daemon.pid', 'daemon_state_file': '/tmp/watcher_followup_repairs__y0jwfqk/daemon_state.json'}
+2026-12-24 08:39:22 [INFO] [learning_20261224_083922] dispatch_learning_loop: steps=[3, 5], dry_run=False
+2026-12-24 08:39:22 [INFO] [learning_20261224_083922] ═══ Step 3 starting ═══
+2026-12-24 08:39:22 [ERROR] [learning_20261224_083922] Step 3 returned no results — aborting loop
+  [PASS       ] F2-E  — live={'returned': False, 'run_step': [3], 'statuses': ['STEP_FAILED'], 'llm_calls': 0, 'evaluate': 0} base=same
+2026-12-24 08:39:22 [INFO] LLM lifecycle manager initialized
+2026-12-24 08:39:22 [INFO] WatcherAgent v2.0.0 initialized with config: {'auto_proceed_threshold': 0.7, 'escalate_threshold': 0.5, 'max_retries_per_step': 3, 'max_total_retries': 10, 'poll_interval_seconds': 30, 'step_timeout_minutes': 120, 'step_timeout_overrides': None, 'use_llm': False, 'use_grammar': True, 'pid_file': '/tmp/watcher_followup_repairs__y0jwfqk/watcher_daemon.pid', 'daemon_state_file': '/tmp/watcher_followup_repairs__y0jwfqk/daemon_state.json'}
+2026-12-24 08:39:22 [INFO] [learning_20261224_083922] dispatch_learning_loop: steps=[3, 5], dry_run=False
+2026-12-24 08:39:22 [INFO] [learning_20261224_083922] LLM disabled (--no-llm): the LLM server is not restarted after GPU-heavy steps; steps are judged by the heuristic
+2026-12-24 08:39:22 [INFO] [learning_20261224_083922] ═══ Step 3 starting ═══
+2026-12-24 08:39:22 [INFO] Evaluating Step 3 (Full Scoring)
+2026-12-24 08:39:22 [ERROR] Step 3 (Full Scoring) reported success=False: return_code=1 — explicit step failure overrides output-file evaluation
+2026-12-24 08:39:22 [INFO] [learning_20261224_083922] Step 3 heuristic: escalate
+2026-12-24 08:39:22 [WARNING] [learning_20261224_083922] Step 3 heuristic: escalate — stopping
+2026-12-24 08:39:22 [INFO] LLM lifecycle manager initialized
+2026-12-24 08:39:22 [INFO] WatcherAgent v2.0.0 initialized with config: {'auto_proceed_threshold': 0.7, 'escalate_threshold': 0.5, 'max_retries_per_step': 3, 'max_total_retries': 10, 'poll_interval_seconds': 30, 'step_timeout_minutes': 120, 'step_timeout_overrides': None, 'use_llm': False, 'use_grammar': True, 'pid_file': '/tmp/watcher_followup_repairs__y0jwfqk/watcher_daemon.pid', 'daemon_state_file': '/tmp/watcher_followup_repairs__y0jwfqk/daemon_state.json'}
+2026-12-24 08:39:22 [INFO] [learning_20261224_083922] dispatch_learning_loop: steps=[3, 5], dry_run=False
+2026-12-24 08:39:22 [INFO] [learning_20261224_083922] ═══ Step 3 starting ═══
+2026-12-24 08:39:22 [INFO] [learning_20261224_083922] Step 3 LLM evaluation: proceed (conf=0.90)
+2026-12-24 08:39:22 [INFO] [learning_20261224_083922] ═══ Step 5 starting ═══
+2026-12-24 08:39:22 [INFO] [learning_20261224_083922] Step 5 LLM evaluation: proceed (conf=0.90)
+2026-12-24 08:39:22 [INFO] [learning_20261224_083922] Learning loop completed: Steps [3, 5]
+  [PASS       ] F2-MUT-1  — check removed, sentinel hits=3; F2-A RED ({'returned': False, 'run_step': [3], 'statuses': ['STEP_HALTED'], 'llm_calls': 0, 'evaluate': 1}); F2-B RED ({'returned': True, 'run_step': [3, 5], 'statuses': ['COMPLETED'], 'llm_calls': 2, 'evaluate': 0})
+2026-12-24 08:39:22 [INFO] LLM lifecycle manager initialized
+2026-12-24 08:39:22 [INFO] WatcherAgent v2.0.0 initialized with config: {'auto_proceed_threshold': 0.7, 'escalate_threshold': 0.5, 'max_retries_per_step': 3, 'max_total_retries': 10, 'poll_interval_seconds': 30, 'step_timeout_minutes': 120, 'step_timeout_overrides': None, 'use_llm': False, 'use_grammar': True, 'pid_file': '/tmp/watcher_followup_repairs__y0jwfqk/watcher_daemon.pid', 'daemon_state_file': '/tmp/watcher_followup_repairs__y0jwfqk/daemon_state.json'}
+2026-12-24 08:39:22 [INFO] [learning_20261224_083922] dispatch_learning_loop: steps=[3, 5], dry_run=False
+2026-12-24 08:39:22 [INFO] [learning_20261224_083922] LLM disabled (--no-llm): the LLM server is not restarted after GPU-heavy steps; steps are judged by the heuristic
+2026-12-24 08:39:22 [INFO] [learning_20261224_083922] ═══ Step 3 starting ═══
+2026-12-24 08:39:22 [INFO] [learning_20261224_083922] Step 3 heuristic: proceed
+2026-12-24 08:39:22 [INFO] [learning_20261224_083922] ═══ Step 5 starting ═══
+2026-12-24 08:39:22 [INFO] [learning_20261224_083922] Step 5 heuristic: proceed
+2026-12-24 08:39:22 [INFO] [learning_20261224_083922] Learning loop completed: Steps [3, 5]
+  [PASS       ] F2-MUT-2  — getattr(...'action'...) restored, sentinel hits=2; F2-C RED ({'returned': True, 'run_step': [3, 5], 'statuses': ['COMPLETED'], 'llm_calls': 0, 'evaluate': 2})
+  [PASS       ] HYG-NO-PROD-HALT  — /tmp/agent_halt before=False after=False
+  17/17 PASS
+COMPLETION SENTINEL: PASS

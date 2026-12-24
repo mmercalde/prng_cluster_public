@@ -1,0 +1,11 @@
+PASS test_ll_imports
+PASS test_ll_repair_holds
+PASS test_ll_add_only
+PASS test_ll_matches_code
+PASS test_ll_validate_accepts
+PASS test_ll_validate_refuses
+PASS test_ll_unique
+2026-12-24 08:33:56 [INFO] Dispatch methods bound to WatcherAgent: dispatch_selfplay, dispatch_learning_loop, process_chapter_13_request, _scan_watcher_requests, _validate_selfplay_request, _evaluate_step_via_bundle, _archive_request, _log_dispatch_decision
+FAIL test_ll_argv_behaviour: AssertionError: [A-LL-ARGV] agent_manifests/reinforcement.json at HEAD differs from the owner command's output plus the W3 (2b03fe8) additions (the code commit descends from W3)
+PASS test_ll_manifest_fragments
+8/9 passed in 1.7s; registered=/tmp/s745a.7p09V2/base/docs/drafts/loop_v1/registry_repair_land_20261125/register/parameter_registry.py.patched; code=HEAD

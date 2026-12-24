@@ -1,0 +1,39 @@
+######## base manifest
+## pipeline_route_no_params: exit 1; prediction file NOT written
+   ValueError: invalid literal for int() with base 10: 'survivor_count'
+## pipeline_route_unrelated_params: exit 1; prediction file NOT written
+   ValueError: invalid literal for int() with base 10: 'survivor_count'
+## hand_intersection_only: exit 1; prediction file NOT written
+   ValueError: invalid literal for int() with base 10: 'survivor_count'
+## hand_intersection_and_scored_null: exit 1; prediction file NOT written
+   ValueError: invalid literal for int() with base 10: 'survivor_count'
+## hand_intersection_and_scored_empty: exit 1; prediction file NOT written
+   ValueError: invalid literal for int() with base 10: 'survivor_count'
+## no_params, model trained on another scored file: exit 1; prediction file NOT written
+   ValueError: invalid literal for int() with base 10: 'survivor_count'
+## no_params, model labels end after the history: exit 1; prediction file NOT written
+   ValueError: invalid literal for int() with base 10: 'survivor_count'
+## no_params, scored file missing: exit 1; prediction file NOT written
+   ValueError: invalid literal for int() with base 10: 'survivor_count'
+######## new manifest
+## pipeline_route_no_params: exit 0; prediction file written, 20 predictions
+   2026-12-24 08:30:14,835 - __main__ - INFO - Survivor source: scored (60 rows, no intersection)
+   2026-12-24 08:30:14,838 - __main__ - INFO - Pool generated 20 predictions
+## pipeline_route_unrelated_params: exit 0; prediction file written, 20 predictions
+   2026-12-24 08:30:18,058 - __main__ - INFO - Survivor source: scored (60 rows, no intersection)
+   2026-12-24 08:30:18,061 - __main__ - INFO - Pool generated 20 predictions
+## hand_intersection_only: exit 2; prediction file NOT written
+   prediction_generator.py: error: --survivors-scored is read only with survivor_source 'scored'; the source is 'intersection' (flag or config), so the scored file would be ignored. Drop --survivors-scored or pass --survivor-source scored
+## hand_intersection_and_scored_null: exit 1; prediction file NOT written
+   ValueError: invalid literal for int() with base 10: 'survivor_count'
+## hand_intersection_and_scored_empty: exit 1; prediction file NOT written
+   ValueError: invalid literal for int() with base 10: 'survivor_count'
+## no_params, model trained on another scored file: exit 1; prediction file NOT written
+   2026-12-24 08:30:29,152 - __main__ - ERROR - STEP 6 REFUSED: the scored rows (60 rows, file sha256 b44c44417809...) are not the input the model was trained on (60 rows, file sha256 000000000000..., sidecar data_context.training_input); the rows and the model are from different generations
+   STEP 6 REFUSED: the scored rows (60 rows, file sha256 b44c44417809...) are not the input the model was trained on (60 rows, file sha256 000000000000..., sidecar data_context.training_input); the rows and the model are from different generations
+## no_params, model labels end after the history: exit 1; prediction file NOT written
+   2026-12-24 08:30:31,534 - __main__ - ERROR - STEP 6 REFUSED: the model's label history ends at draw 101 (holdout_window), but the history before the target has 100 draws; the model may have seen the target
+   STEP 6 REFUSED: the model's label history ends at draw 101 (holdout_window), but the history before the target has 100 draws; the model may have seen the target
+## no_params, scored file missing: exit 1; prediction file NOT written
+   2026-12-24 08:30:33,917 - __main__ - ERROR - STEP 6 REFUSED: [Errno 2] No such file or directory: 'survivors_with_scores.json'
+   STEP 6 REFUSED: [Errno 2] No such file or directory: 'survivors_with_scores.json'
