@@ -1,0 +1,52 @@
+tree	exit	seconds	tree_status_after	file	command
+NEW(pass1)	0	2s	tree:same	tests/attack_s387a/test_s387a_attacks.py	python3 -B -m pytest -q -p no:cacheprovider --basetemp=~/s640a_scratch/pt_new/tests_attack_s387a_test_s387a_attacks.py tests/attack_s387a/test_s387a_attacks.py
+NEW(pass1)	1	25s	tree:same	tests/test_gate12_cleantree_admission.py	env PYTHONPATH=. python3 -B -u tests/test_gate12_cleantree_admission.py
+NEW(pass1)	0	10s	tree:same	tests/test_observation_console_o1.py	python3 -B -m pytest -q -p no:cacheprovider --basetemp=~/s640a_scratch/pt_new/tests_test_observation_console_o1.py tests/test_observation_console_o1.py
+NEW(pass1)	0	3s	tree:same	tests/test_proof_select_measured.py	python3 -B -m pytest -q -p no:cacheprovider --basetemp=~/s640a_scratch/pt_new/tests_test_proof_select_measured.py tests/test_proof_select_measured.py
+NEW(pass1)	0	20s	tree:same	tests/test_proof_select.py	python3 -B -m pytest -q -p no:cacheprovider --basetemp=~/s640a_scratch/pt_new/tests_test_proof_select.py tests/test_proof_select.py
+NEW(pass1)	0	3s	tree:same	tests/test_s172_d6_1_flush_durability.py	env PYTHONPATH=. python3 -B -u tests/test_s172_d6_1_flush_durability.py
+NEW(pass1)	0	62s	tree:same	tests/test_s172_phase4_coordinator.py	env PYTHONPATH=. python3 -B -u tests/test_s172_phase4_coordinator.py
+NEW(pass1)	0	55s	tree:same	tests/test_s172_staging_backpressure.py	env PYTHONPATH=. python3 -B -u tests/test_s172_staging_backpressure.py
+NEW(pass1)	0	1s	tree:same	tests/test_s172_staging_partb.py	env PYTHONPATH=. python3 -B -u tests/test_s172_staging_partb.py
+NEW(pass1)	0	75s	tree:same	tests/test_window_anchor_brief2.py	env PYTHONPATH=. python3 -B -u tests/test_window_anchor_brief2.py
+NEW(pass1)	0	23s	tree:same	tests/why_flags_mutants.py	python3 -B -u tests/why_flags_mutants.py --out ~/s640a_scratch/out_new/tests_why_flags_mutants.py
+NEW(pass1)	0	4s	tree:same	tests/attack_s95x/probe_s95x.py	python3 -B -u tests/attack_s95x/probe_s95x.py
+NEW(pass1)	0	16s	tree:same	tests/test_benching_switch.py	python3 -B -m pytest -q -p no:cacheprovider --basetemp=~/s640a_scratch/pt_new/tests_test_benching_switch.py tests/test_benching_switch.py
+NEW(pass1)	1	0s	tree:same	tests/test_ll6_inference_bundle.py	python3 -B -u tests/test_ll6_inference_bundle.py --out ~/s640a_scratch/out_new/tests_test_ll6_inference_bundle.py
+NEW(pass1)	1	0s	tree:same	tests/test_ll8_attribution_cycle.py	python3 -B -u tests/test_ll8_attribution_cycle.py --out ~/s640a_scratch/out_new/tests_test_ll8_attribution_cycle.py
+NEW(pass1)	0	2s	tree:CHANGED	tests/test_practice_streams.py	python3 -B -m pytest -q -p no:cacheprovider --basetemp=~/s640a_scratch/pt_new/tests_test_practice_streams.py tests/test_practice_streams.py
+NEW(pass1)	0	61s	tree:same	tests/test_s172_window_anchor_brief_i_mutants.py	env PYTHONPATH=. python3 -B -u tests/test_s172_window_anchor_brief_i_mutants.py
+NEW(pass1)	0	112s	tree:same	tests/test_step0_switches_item6c.py	env PYTHONPATH=. python3 -B -u tests/test_step0_switches_item6c.py
+NEW(pass1)	0	396s	tree:same	tests/test_step0_trse_repair.py	env PYTHONPATH=. python3 -B -u tests/test_step0_trse_repair.py
+NEW(pass1)	0	7s	tree:same	tests/test_step23_auto_proof.py	python3 -B -m pytest -q -p no:cacheprovider --basetemp=~/s640a_scratch/pt_new/tests_test_step23_auto_proof.py tests/test_step23_auto_proof.py
+NEW(pass1)	0	5s	tree:same	tests/test_step23_runtree_endpoints_proof.py	python3 -B -m pytest -q -p no:cacheprovider --basetemp=~/s640a_scratch/pt_new/tests_test_step23_runtree_endpoints_proof.py tests/test_step23_runtree_endpoints_proof.py
+NEW(pass1)	0	18s	tree:same	tests/test_step2_b17_results_tree.py	python3 -B -m pytest -q -p no:cacheprovider --basetemp=~/s640a_scratch/pt_new/tests_test_step2_b17_results_tree.py tests/test_step2_b17_results_tree.py
+NEW(pass1)	0	2s	tree:same	tests/test_why_report_flags.py	python3 -B -m pytest -q -p no:cacheprovider --basetemp=~/s640a_scratch/pt_new/tests_test_why_report_flags.py tests/test_why_report_flags.py
+NEW(pass1)	0	1517s	tree:CHANGED	scripts/diagnostics/e2e_walk_forward_selftest.py	python3 -B -u scripts/diagnostics/e2e_walk_forward_selftest.py --g-workers 4
+NEW(pass1)	0	234s	tree:same	tests/test_b136_step5_all_families_failed.py	python3 -B -m pytest -q -p no:cacheprovider --basetemp=~/s640a_scratch/pt_new/tests_test_b136_step5_all_families_failed.py tests/test_b136_step5_all_families_failed.py
+NEW(pass1)	1	0s	tree:same	tests/test_s81b_stale_chunk_off.py	python3 -B -u tests/test_s81b_stale_chunk_off.py --out ~/s640a_scratch/out_new/tests_test_s81b_stale_chunk_off.py
+NEW(pass1)	0	7s	tree:same	tests/test_selfplay_trend_record.py	env PYTHONPATH=. python3 -B -u tests/test_selfplay_trend_record.py
+NEW(pass1)	1	0s	tree:same	tests/test_step3_stale_chunk_repro.py	python3 -B -u tests/test_step3_stale_chunk_repro.py --out ~/s640a_scratch/out_new/tests_test_step3_stale_chunk_repro.py
+NEW(pass1)	0	112s	tree:CHANGED	tests/test_step6_open_items_h2_s5_a6.py	python3 -B -m pytest -q -p no:cacheprovider --basetemp=~/s640a_scratch/pt_new/tests_test_step6_open_items_h2_s5_a6.py tests/test_step6_open_items_h2_s5_a6.py
+NEW(pass1)	0	7s	tree:same	tests/test_todo_landing_check.py	python3 -B -m pytest -q -p no:cacheprovider --basetemp=~/s640a_scratch/pt_new/tests_test_todo_landing_check.py tests/test_todo_landing_check.py
+NEW(pass1)	1	0s	tree:same	scripts/todo_landing_check.py	env PYTHONPATH=. python3 -B -u scripts/todo_landing_check.py
+NEW(pass1)	0	2s	tree:same	tests/test_switch_check.py	python3 -B -m pytest -q -p no:cacheprovider --basetemp=~/s640a_scratch/pt_new/tests_test_switch_check.py tests/test_switch_check.py
+NEW(pass1)	0	1s	tree:same	tests/test_registry_repair.py	python3 -B -m pytest -q -p no:cacheprovider --basetemp=~/s640a_scratch/pt_new/tests_test_registry_repair.py tests/test_registry_repair.py
+NEW(pass1)	1	3s	tree:same	tests/test_registry_ll_register.py	python3 -B -m pytest -q -p no:cacheprovider --basetemp=~/s640a_scratch/pt_new/tests_test_registry_ll_register.py tests/test_registry_ll_register.py
+NEW(pass1)	0	2s	tree:same	tests/test_b39_s149_no_alias_write.py	python3 -B -m pytest -q -p no:cacheprovider --basetemp=~/s640a_scratch/pt_new/tests_test_b39_s149_no_alias_write.py tests/test_b39_s149_no_alias_write.py
+NEW(pass1)	0	2s	tree:same	tests/test_b106_finalizer_alias_guard.py	python3 -B -m pytest -q -p no:cacheprovider --basetemp=~/s640a_scratch/pt_new/tests_test_b106_finalizer_alias_guard.py tests/test_b106_finalizer_alias_guard.py
+NEW(pass1)	0	11s	tree:same	tests/test_b107_trial_end_flush.py	python3 -B -m pytest -q -p no:cacheprovider --basetemp=~/s640a_scratch/pt_new/tests_test_b107_trial_end_flush.py tests/test_b107_trial_end_flush.py
+NEW(pass1)	0	2s	tree:same	tests/test_watcher_dispatch_nollm_notify.py	python3 -B -m pytest -q -p no:cacheprovider --basetemp=~/s640a_scratch/pt_new/tests_test_watcher_dispatch_nollm_notify.py tests/test_watcher_dispatch_nollm_notify.py
+NEW(pass1)	0	2s	tree:same	tests/test_watcher_retries_zero_r18.py	python3 -B -m pytest -q -p no:cacheprovider --basetemp=~/s640a_scratch/pt_new/tests_test_watcher_retries_zero_r18.py tests/test_watcher_retries_zero_r18.py
+NEW(pass1)	0	2s	tree:same	tests/test_r19_score_carryover.py	python3 -B -m pytest -q -p no:cacheprovider --basetemp=~/s640a_scratch/pt_new/tests_test_r19_score_carryover.py tests/test_r19_score_carryover.py
+NEW(pass1)	0	53s	tree:same	tests/test_walk_forward_gate_core.py	python3 -B -m pytest -q -p no:cacheprovider --basetemp=~/s640a_scratch/pt_new/tests_test_walk_forward_gate_core.py tests/test_walk_forward_gate_core.py
+NEW(rerun)	0	208s	tree:CHANGED	tests/test_ll6_inference_bundle.py	python3 -B -u tests/test_ll6_inference_bundle.py --out <worktree>/data/s640a_new_tests_test_ll6_inference_bundle.py
+NEW(rerun)	0	252s	tree:CHANGED	tests/test_ll8_attribution_cycle.py	python3 -B -u tests/test_ll8_attribution_cycle.py --out <worktree>/data/s640a_new_tests_test_ll8_attribution_cycle.py
+NEW(rerun)	0	172s	tree:CHANGED	tests/test_s81b_stale_chunk_off.py	python3 -B -u tests/test_s81b_stale_chunk_off.py
+NEW(rerun)	0	12s	tree:same	tests/test_step3_stale_chunk_repro.py	python3 -B -u tests/test_step3_stale_chunk_repro.py
+NEW(rerun)	1	2s	tree:same	tests/test_registry_ll_register.py	python3 -B -m pytest -q -p no:cacheprovider --basetemp=~/s640a_scratch/pt_new/tests_test_registry_ll_register.py tests/test_registry_ll_register.py
+NEW(rerun)	1	0s	tree:same	scripts/todo_landing_check.py	env PYTHONPATH=. python3 -B -u scripts/todo_landing_check.py
+BASE	0	24s	tree:same	tests/test_gate12_cleantree_admission.py	env PYTHONPATH=. python3 -B -u tests/test_gate12_cleantree_admission.py
+BASE	1	3s	tree:same	tests/test_registry_ll_register.py	python3 -B -m pytest -q -p no:cacheprovider --basetemp=~/s640a_scratch/pt_base/tests_test_registry_ll_register.py tests/test_registry_ll_register.py
+BASE	1	0s	tree:same	scripts/todo_landing_check.py	env PYTHONPATH=. python3 -B -u scripts/todo_landing_check.py
+BASE	0	4s	tree:same	tests/attack_s95x/probe_s95x.py	python3 -B -u tests/attack_s95x/probe_s95x.py

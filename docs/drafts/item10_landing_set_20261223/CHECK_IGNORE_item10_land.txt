@@ -1,0 +1,78 @@
+# git check-ignore evidence, M1 item 10 on b11ce2f (s658a, 2026-12-23)
+# Trees: git archive b11ce2f | tar -x; git init -q; index = b11ce2f's own tracked list (git ls-tree -r b11ce2f, 4451 entries, added with -f); one local commit of that content.
+#   base2 = b11ce2f as is. pkg2 = the same, with package_item10_land.diff applied, uncommitted.
+# Command, in each tree: git check-ignore --no-index -v -n --stdin < paths.txt. A line starting '::' means NOT ignored. The sample files do not need to exist.
+# Sample paths: the 25 of s640a's CHECK_IGNORE_item10.txt, unchanged.
+
+## BASE b11ce2f (no package)
+::	data/dataset_staging/raw/n_2026_page.html
+::	data/dataset_staging/disagreements/2026-12-24_midday.jsonl
+::	data/dataset_staging/run_report.txt
+::	data/dataset_staging/approvals/first_release.txt
+::	.daily3-20261224T210000000000Z-0123456789ab.json.4242.part
+::	.daily3_candidate.json.4242.part
+::	.daily3_current.json.4242.part
+::	predictions/sealed_pools.jsonl
+::	predictions/sealed_pools.receipts.jsonl
+::	predictions/sealed_pools.jsonl.lock
+::	predictions/outcome_known.jsonl
+::	predictions/outcome_known.jsonl.lock
+::	predictions/outcome_known.jsonl.intake.lock
+::	predictions/pool_grades.jsonl
+::	predictions/release_record.jsonl
+::	predictions/owner_notices.jsonl
+::	predictions/owner_notices.jsonl.lock
+::	predictions/stage_release.lock
+::	predictions/.release_record.jsonl.4242.part
+.gitignore:41:*.json	configs/scraper_6p2.json
+.gitignore:41:*.json	configs/other_new.json
+.gitignore:41:*.json	daily3_candidate.json
+::	sub/predictions/x.txt
+::	sub/.daily3_x.json.1.part
+::	.loop_snapshot_c0001.json.tmp.4242
+
+## NEW b11ce2f + package_item10_land.diff
+.gitignore:196:data/dataset_staging/	data/dataset_staging/raw/n_2026_page.html
+.gitignore:196:data/dataset_staging/	data/dataset_staging/disagreements/2026-12-24_midday.jsonl
+.gitignore:196:data/dataset_staging/	data/dataset_staging/run_report.txt
+.gitignore:196:data/dataset_staging/	data/dataset_staging/approvals/first_release.txt
+.gitignore:198:/.daily3*.part	.daily3-20261224T210000000000Z-0123456789ab.json.4242.part
+.gitignore:198:/.daily3*.part	.daily3_candidate.json.4242.part
+.gitignore:198:/.daily3*.part	.daily3_current.json.4242.part
+.gitignore:197:/predictions/	predictions/sealed_pools.jsonl
+.gitignore:197:/predictions/	predictions/sealed_pools.receipts.jsonl
+.gitignore:197:/predictions/	predictions/sealed_pools.jsonl.lock
+.gitignore:197:/predictions/	predictions/outcome_known.jsonl
+.gitignore:197:/predictions/	predictions/outcome_known.jsonl.lock
+.gitignore:197:/predictions/	predictions/outcome_known.jsonl.intake.lock
+.gitignore:197:/predictions/	predictions/pool_grades.jsonl
+.gitignore:197:/predictions/	predictions/release_record.jsonl
+.gitignore:197:/predictions/	predictions/owner_notices.jsonl
+.gitignore:197:/predictions/	predictions/owner_notices.jsonl.lock
+.gitignore:197:/predictions/	predictions/stage_release.lock
+.gitignore:197:/predictions/	predictions/.release_record.jsonl.4242.part
+.gitignore:200:!/configs/scraper_6p2.json	configs/scraper_6p2.json
+.gitignore:41:*.json	configs/other_new.json
+.gitignore:41:*.json	daily3_candidate.json
+::	sub/predictions/x.txt
+::	sub/.daily3_x.json.1.part
+::	.loop_snapshot_c0001.json.tmp.4242
+
+## Compared with s640a's record on aafa0c0
+BASE block: byte-identical to s640a's BASE block (cmp). NEW block: byte-identical to s640a's NEW block (cmp). The new base changes no ignore result for these paths.
+
+## The four files the owner-notice writer landed in b11ce2f (none may be ignored)
+# BASE:
+::	utils/owner_notice.py
+::	tests/test_owner_notice.py
+::	tests/test_owner_notice_attack_s572a.py
+::	tests/test_owner_notice_attack_s581a.py
+# NEW:
+::	utils/owner_notice.py
+::	tests/test_owner_notice.py
+::	tests/test_owner_notice_attack_s572a.py
+::	tests/test_owner_notice_attack_s581a.py
+
+## Tracked files hidden by a rule (git ls-files -i -c --exclude-standard)
+base2: 117 files; pkg2: 117 files; the two lists are byte-identical (cmp). sha256 of the list: abf62e7a4baa2ef5fb4cad7b44c7c243bb9ff979cea0377d3ea165b9afb8a768
+The package hides no tracked file on b11ce2f. (s640a counted 117 on aafa0c0 as well; the 16 files added since are not ignored.)

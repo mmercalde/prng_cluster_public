@@ -191,3 +191,10 @@ data/x0001/
 gate_state/
 data/wf_gate/
 !configs/walk_forward_gate.json
+
+# [scraper, owner by hand] unreleased draws, and the seal and release records. Run-local; never committed.
+data/dataset_staging/
+/predictions/
+/.daily3*.part
+# [scraper] the scraper's settings file IS committed (line 41 hides every .json)
+!/configs/scraper_6p2.json

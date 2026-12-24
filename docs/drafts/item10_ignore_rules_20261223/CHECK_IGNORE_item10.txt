@@ -1,0 +1,86 @@
+# git check-ignore evidence, M1 item 10 (s640a, 2026-12-23)
+# Trees: git archive aafa0c0 | tar -x; git init -q; index filled with HEAD's own tracked list (4435 entries, equal to git ls-files at aafa0c0); no commit.
+# Command, in each tree: git check-ignore --no-index -v -n --stdin < paths.txt
+# A line starting '::' means NOT ignored. The sample files do not need to exist.
+
+## BASE aafa0c0 (no package)
+::	data/dataset_staging/raw/n_2026_page.html
+::	data/dataset_staging/disagreements/2026-12-24_midday.jsonl
+::	data/dataset_staging/run_report.txt
+::	data/dataset_staging/approvals/first_release.txt
+::	.daily3-20261224T210000000000Z-0123456789ab.json.4242.part
+::	.daily3_candidate.json.4242.part
+::	.daily3_current.json.4242.part
+::	predictions/sealed_pools.jsonl
+::	predictions/sealed_pools.receipts.jsonl
+::	predictions/sealed_pools.jsonl.lock
+::	predictions/outcome_known.jsonl
+::	predictions/outcome_known.jsonl.lock
+::	predictions/outcome_known.jsonl.intake.lock
+::	predictions/pool_grades.jsonl
+::	predictions/release_record.jsonl
+::	predictions/owner_notices.jsonl
+::	predictions/owner_notices.jsonl.lock
+::	predictions/stage_release.lock
+::	predictions/.release_record.jsonl.4242.part
+.gitignore:41:*.json	configs/scraper_6p2.json
+.gitignore:41:*.json	configs/other_new.json
+.gitignore:41:*.json	daily3_candidate.json
+::	sub/predictions/x.txt
+::	sub/.daily3_x.json.1.part
+::	.loop_snapshot_c0001.json.tmp.4242
+
+## NEW aafa0c0 + package_item10.diff
+.gitignore:196:data/dataset_staging/	data/dataset_staging/raw/n_2026_page.html
+.gitignore:196:data/dataset_staging/	data/dataset_staging/disagreements/2026-12-24_midday.jsonl
+.gitignore:196:data/dataset_staging/	data/dataset_staging/run_report.txt
+.gitignore:196:data/dataset_staging/	data/dataset_staging/approvals/first_release.txt
+.gitignore:198:/.daily3*.part	.daily3-20261224T210000000000Z-0123456789ab.json.4242.part
+.gitignore:198:/.daily3*.part	.daily3_candidate.json.4242.part
+.gitignore:198:/.daily3*.part	.daily3_current.json.4242.part
+.gitignore:197:/predictions/	predictions/sealed_pools.jsonl
+.gitignore:197:/predictions/	predictions/sealed_pools.receipts.jsonl
+.gitignore:197:/predictions/	predictions/sealed_pools.jsonl.lock
+.gitignore:197:/predictions/	predictions/outcome_known.jsonl
+.gitignore:197:/predictions/	predictions/outcome_known.jsonl.lock
+.gitignore:197:/predictions/	predictions/outcome_known.jsonl.intake.lock
+.gitignore:197:/predictions/	predictions/pool_grades.jsonl
+.gitignore:197:/predictions/	predictions/release_record.jsonl
+.gitignore:197:/predictions/	predictions/owner_notices.jsonl
+.gitignore:197:/predictions/	predictions/owner_notices.jsonl.lock
+.gitignore:197:/predictions/	predictions/stage_release.lock
+.gitignore:197:/predictions/	predictions/.release_record.jsonl.4242.part
+.gitignore:200:!/configs/scraper_6p2.json	configs/scraper_6p2.json
+.gitignore:41:*.json	configs/other_new.json
+.gitignore:41:*.json	daily3_candidate.json
+::	sub/predictions/x.txt
+::	sub/.daily3_x.json.1.part
+::	.loop_snapshot_c0001.json.tmp.4242
+
+## Kinds of sample (NEW tree)
+fetched page / sources-differ record / run report / first-release approval -> data/dataset_staging/ (.gitignore:196)
+half-written dataset version, candidate pointer, current pointer (.part, stage_release.py:195,:210) -> /.daily3*.part (:198)
+sealed pool, receipt, seal lock, outcome log + .lock + .intake.lock, grades, release record, owner notice + .lock, stage lock, a .part inside predictions/ -> /predictions/ (:197)
+configs/scraper_6p2.json -> :200 negation, NOT ignored
+controls: configs/other_new.json and daily3_candidate.json stay on :41 *.json; sub/predictions/x.txt and sub/.daily3_x.json.1.part are not matched (both rules are anchored to the root, on purpose)
+.loop_snapshot_c0001.json.tmp.4242 is NOT covered (agents/watcher_loop.py:176; see READY limit L2)
+
+## git status --porcelain in the NEW tree, lines other than the index's own 'A  ' entries
+# (a) after git apply package_item10.diff:
+AM .gitignore
+AM docs/TODO_CONSOLIDATED.md
+# (b) after also creating every sample path above as a real file:
+AM .gitignore
+AM docs/TODO_CONSOLIDATED.md
+?? .loop_snapshot_c0001.json.tmp.4242
+?? configs/scraper_6p2.json
+?? sub/
+# (the 19 draw/staging/seal samples do not appear; the scraper settings file does, as it should; sub/ and the loop temp are the controls and the known gap)
+
+## git add --dry-run in the NEW tree
+git add --dry-run -- configs/scraper_6p2.json  -> add 'configs/scraper_6p2.json' (no -f needed)
+git add --dry-run -- predictions/sealed_pools.jsonl -> 'The following paths are ignored by one of your .gitignore files: predictions'
+
+## Tracked files hidden by a rule (git ls-files -i -c --exclude-standard)
+BASE worktree at aafa0c0: 117 files; NEW tree: 117 files; the two lists are byte-identical (cmp). The package hides no tracked file.
+Per new line, git ls-files -i -c --exclude=<line> at aafa0c0: data/dataset_staging/ 0; /predictions/ 0; /.daily3*.part 0; control *.py 1348.
