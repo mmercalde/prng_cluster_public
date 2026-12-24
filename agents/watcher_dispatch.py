@@ -278,7 +278,7 @@ def dispatch_selfplay(self, request: dict, dry_run: bool = False) -> bool:
 
 def dispatch_learning_loop(self, scope: str = "steps_3_5_6",
                            request: Optional[dict] = None,
-                           dry_run: bool = False) -> bool:
+                           dry_run: bool = False, *, _approval_hook=None) -> bool:
     """Execute partial or full pipeline rerun.
 
     Default scope is Steps 3→5→6 (scoring → anti-overfit → prediction).
@@ -339,6 +339,8 @@ def dispatch_learning_loop(self, scope: str = "steps_3_5_6",
     _halt = _halt_requested(self)
     if _halt:
         logger.warning(f"[{run_id}] Halt flag present ({_halt}) — aborting learning loop")
+        if _approval_hook is not None:
+            _approval_hook.prevented = "HALTED_AT_DISPATCH"
         return False
 
     completed_steps = []
@@ -355,7 +357,8 @@ def dispatch_learning_loop(self, scope: str = "steps_3_5_6",
 
         # ── Execute step ─────────────────────────────────────────
         try:
-            results = self.run_step(step)
+            results = (self.run_step(step) if _approval_hook is None
+                       else self.run_step(step, _loop=_approval_hook))
         except Exception as e:
             logger.error(f"[{run_id}] Step {step} exception: {e}")
             results = None
@@ -458,6 +461,8 @@ def dispatch_learning_loop(self, scope: str = "steps_3_5_6",
                            f"stopping after Step {step}")
             _log_dispatch_decision(self, run_id, "learning_loop", "HALTED",
                                    {"completed": completed_steps})
+            if _approval_hook is not None:
+                _approval_hook.prevented = "HALTED_BETWEEN_STEPS"
             return False
 
     _log_dispatch_decision(self, run_id, "learning_loop", "COMPLETED",
@@ -470,20 +475,46 @@ def dispatch_learning_loop(self, scope: str = "steps_3_5_6",
 # B3: process_chapter_13_request()  (~75 lines)
 # ===========================================================================
 
+def _trigger_approval(self, request_path=None):
+    from pathlib import Path
+    from chapter_13_triggers import read_trigger_policy, select_trigger_approver
+
+    root = Path.cwd()
+    if select_trigger_approver(read_trigger_policy(root / "watcher_policies.json")) != "watcher":
+        if request_path is not None:
+            logger.info("Queue request waits for person mode approval through a fresh Chapter 13 request: %s",
+                        request_path)
+            return "WAITING_FOR_PERSON"
+        return 0
+
+    from agents import watcher_trigger_approval as approval
+
+    pending = getattr(self.config, "pending_approval_file", None) or "pending_approval.json"
+
+    def launch(hook):
+        ok = dispatch_learning_loop(self, scope=approval.SCOPE, _approval_hook=hook)
+        recorder = getattr(self, "_n1_record", None)
+        return ok, getattr(recorder, "run_id", None)
+
+    return approval.process(root, pending, request_path=request_path,
+                            halted=lambda: _halt_requested(self),
+                            busy=lambda: getattr(self, "_pipeline_running", False),
+                            launch=launch)
+
+
 def process_chapter_13_request(self, request_path: str,
                                dry_run: bool = False) -> str:
     """Process a request file from watcher_requests/ directory.
 
-    Routes to dispatch_selfplay() or dispatch_learning_loop() based on
-    the request_type field.  Optionally validates via build_llm_context()
-    before execution (Guardrail #1).
+    Retrain and full-rerun files go through B129. Selfplay uses its existing
+    validation and dispatch.
 
     Authority: WATCHER validates and executes; Chapter 13 originates.
 
     Supported request_types:
         "selfplay_retrain"  → dispatch_selfplay()
-        "learning_loop"     → dispatch_learning_loop()
-        "pipeline_rerun"    → dispatch_learning_loop(scope="full")
+        "learning_loop"     → person wait or B129 retrain approval
+        "pipeline_rerun"    → person wait or B129 refusal
 
     Args:
         request_path: Absolute or relative path to a JSON request file.
@@ -493,7 +524,6 @@ def process_chapter_13_request(self, request_path: str,
         Status string: COMPLETED | FAILED | REJECTED | DRY_RUN_OK |
                         INVALID | UNKNOWN_TYPE
     """
-    build_llm_context = _get_build_llm_context()
     run_id = f"ch13req_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
     logger.info(f"[{run_id}] Processing Chapter 13 request: {request_path}")
 
@@ -501,16 +531,38 @@ def process_chapter_13_request(self, request_path: str,
     try:
         with open(request_path) as f:
             request = json.load(f)
-    except (json.JSONDecodeError, IOError) as e:
+        if not isinstance(request, dict):
+            raise ValueError("request is not a JSON object")
+    except (ValueError, OSError) as e:
         logger.error(f"[{run_id}] Failed to load request: {e}")
-        _archive_request(self, request_path, "INVALID")
+        if not dry_run:
+            _archive_request(self, request_path, "INVALID")
         return "INVALID"
 
     request_type = request.get("request_type")
     source = request.get("source", "unknown")
     logger.info(f"[{run_id}] type={request_type}, source={source}")
 
+    audit_only = request.get("status") == "audit_only" or request.get("record_only") is True
+    if request_type == "selfplay_retrain" and audit_only:
+        _archive_request(self, request_path, "REJECTED")
+        _log_dispatch_decision(self, run_id, f"ch13_request_{request_type}",
+                               "REJECTED", {"request_path": request_path,
+                                            "source": source})
+        return "REJECTED"
+
+    audit_artifact = False
+    if audit_only:
+        from chapter_13_triggers import AUDIT_ONLY_SCHEMA
+
+        audit_artifact = request.get("schema") == AUDIT_ONLY_SCHEMA
+    if request_type in ("learning_loop", "pipeline_rerun") or audit_artifact:
+        if dry_run:
+            return "DRY_RUN_OK"
+        return _trigger_approval(self, request_path)
+
     # ── Pre-execution LLM validation (Guardrail #1) ─────────────
+    build_llm_context = _get_build_llm_context()
     try:
         prompt, grammar_name, bundle = build_llm_context(
             step_id=13,
@@ -592,24 +644,6 @@ def process_chapter_13_request(self, request_path: str,
             ok = dispatch_selfplay(self, request)
             status = "COMPLETED" if ok else "FAILED"
 
-    elif request_type == "learning_loop":
-        scope = request.get("scope", "steps_3_5_6")
-        if dry_run:
-            logger.info(f"[{run_id}] DRY RUN — would dispatch learning "
-                        f"loop (scope={scope})")
-            status = "DRY_RUN_OK"
-        else:
-            ok = dispatch_learning_loop(self, scope=scope, request=request)
-            status = "COMPLETED" if ok else "FAILED"
-
-    elif request_type == "pipeline_rerun":
-        if dry_run:
-            logger.info(f"[{run_id}] DRY RUN — would dispatch full pipeline")
-            status = "DRY_RUN_OK"
-        else:
-            ok = dispatch_learning_loop(self, scope="full", request=request)
-            status = "COMPLETED" if ok else "FAILED"
-
     else:
         logger.warning(f"[{run_id}] Unknown request_type: {request_type}")
 
@@ -638,13 +672,14 @@ def _scan_watcher_requests(self, dry_run: bool = False) -> int:
     Returns:
         Number of requests processed.
     """
+    processed = 0 if dry_run else _trigger_approval(self)
     project_root = os.path.join(
         os.path.dirname(os.path.abspath(__file__)), ".."
     )
     requests_dir = os.path.join(project_root, "watcher_requests")
 
     if not os.path.isdir(requests_dir):
-        return 0
+        return processed
 
     # Sorted for deterministic processing order
     request_files = sorted(glob.glob(os.path.join(requests_dir, "*.json")))
@@ -653,14 +688,13 @@ def _scan_watcher_requests(self, dry_run: bool = False) -> int:
                      if os.sep + "archive" + os.sep not in f]
 
     if not request_files:
-        return 0
+        return processed
 
     logger.info(f"Found {len(request_files)} pending request(s)")
-    processed = 0
     for request_file in request_files:
         status = process_chapter_13_request(self, request_file,
                                             dry_run=dry_run)
-        processed += 1
+        processed += status not in ("WAITING_FOR_PERSON", "ALREADY_DECIDED", "CLAIM_BUSY", "PENDING")
         logger.info(f"Request {os.path.basename(request_file)}: {status}")
 
     return processed

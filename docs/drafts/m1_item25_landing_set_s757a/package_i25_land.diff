@@ -1,0 +1,2204 @@
+diff --git a/agents/watcher_dispatch.py b/agents/watcher_dispatch.py
+index a02b1fe0bb0e52924db5e45ce203d24273458eb0..c57f8e9a0097d8ac5acafd66f7051cf05404e122 100644
+--- a/agents/watcher_dispatch.py
++++ b/agents/watcher_dispatch.py
+@@ -278,7 +278,7 @@ def dispatch_selfplay(self, request: dict, dry_run: bool = False) -> bool:
+ 
+ def dispatch_learning_loop(self, scope: str = "steps_3_5_6",
+                            request: Optional[dict] = None,
+-                           dry_run: bool = False) -> bool:
++                           dry_run: bool = False, *, _approval_hook=None) -> bool:
+     """Execute partial or full pipeline rerun.
+ 
+     Default scope is Steps 3→5→6 (scoring → anti-overfit → prediction).
+@@ -339,6 +339,8 @@ def dispatch_learning_loop(self, scope: str = "steps_3_5_6",
+     _halt = _halt_requested(self)
+     if _halt:
+         logger.warning(f"[{run_id}] Halt flag present ({_halt}) — aborting learning loop")
++        if _approval_hook is not None:
++            _approval_hook.prevented = "HALTED_AT_DISPATCH"
+         return False
+ 
+     completed_steps = []
+@@ -355,7 +357,8 @@ def dispatch_learning_loop(self, scope: str = "steps_3_5_6",
+ 
+         # ── Execute step ─────────────────────────────────────────
+         try:
+-            results = self.run_step(step)
++            results = (self.run_step(step) if _approval_hook is None
++                       else self.run_step(step, _loop=_approval_hook))
+         except Exception as e:
+             logger.error(f"[{run_id}] Step {step} exception: {e}")
+             results = None
+@@ -458,6 +461,8 @@ def dispatch_learning_loop(self, scope: str = "steps_3_5_6",
+                            f"stopping after Step {step}")
+             _log_dispatch_decision(self, run_id, "learning_loop", "HALTED",
+                                    {"completed": completed_steps})
++            if _approval_hook is not None:
++                _approval_hook.prevented = "HALTED_BETWEEN_STEPS"
+             return False
+ 
+     _log_dispatch_decision(self, run_id, "learning_loop", "COMPLETED",
+@@ -470,20 +475,46 @@ def dispatch_learning_loop(self, scope: str = "steps_3_5_6",
+ # B3: process_chapter_13_request()  (~75 lines)
+ # ===========================================================================
+ 
++def _trigger_approval(self, request_path=None):
++    from pathlib import Path
++    from chapter_13_triggers import read_trigger_policy, select_trigger_approver
++
++    root = Path.cwd()
++    if select_trigger_approver(read_trigger_policy(root / "watcher_policies.json")) != "watcher":
++        if request_path is not None:
++            logger.info("Queue request waits for person mode approval through a fresh Chapter 13 request: %s",
++                        request_path)
++            return "WAITING_FOR_PERSON"
++        return 0
++
++    from agents import watcher_trigger_approval as approval
++
++    pending = getattr(self.config, "pending_approval_file", None) or "pending_approval.json"
++
++    def launch(hook):
++        ok = dispatch_learning_loop(self, scope=approval.SCOPE, _approval_hook=hook)
++        recorder = getattr(self, "_n1_record", None)
++        return ok, getattr(recorder, "run_id", None)
++
++    return approval.process(root, pending, request_path=request_path,
++                            halted=lambda: _halt_requested(self),
++                            busy=lambda: getattr(self, "_pipeline_running", False),
++                            launch=launch)
++
++
+ def process_chapter_13_request(self, request_path: str,
+                                dry_run: bool = False) -> str:
+     """Process a request file from watcher_requests/ directory.
+ 
+-    Routes to dispatch_selfplay() or dispatch_learning_loop() based on
+-    the request_type field.  Optionally validates via build_llm_context()
+-    before execution (Guardrail #1).
++    Retrain and full-rerun files go through B129. Selfplay uses its existing
++    validation and dispatch.
+ 
+     Authority: WATCHER validates and executes; Chapter 13 originates.
+ 
+     Supported request_types:
+         "selfplay_retrain"  → dispatch_selfplay()
+-        "learning_loop"     → dispatch_learning_loop()
+-        "pipeline_rerun"    → dispatch_learning_loop(scope="full")
++        "learning_loop"     → person wait or B129 retrain approval
++        "pipeline_rerun"    → person wait or B129 refusal
+ 
+     Args:
+         request_path: Absolute or relative path to a JSON request file.
+@@ -493,7 +524,6 @@ def process_chapter_13_request(self, request_path: str,
+         Status string: COMPLETED | FAILED | REJECTED | DRY_RUN_OK |
+                         INVALID | UNKNOWN_TYPE
+     """
+-    build_llm_context = _get_build_llm_context()
+     run_id = f"ch13req_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
+     logger.info(f"[{run_id}] Processing Chapter 13 request: {request_path}")
+ 
+@@ -501,16 +531,38 @@ def process_chapter_13_request(self, request_path: str,
+     try:
+         with open(request_path) as f:
+             request = json.load(f)
+-    except (json.JSONDecodeError, IOError) as e:
++        if not isinstance(request, dict):
++            raise ValueError("request is not a JSON object")
++    except (ValueError, OSError) as e:
+         logger.error(f"[{run_id}] Failed to load request: {e}")
+-        _archive_request(self, request_path, "INVALID")
++        if not dry_run:
++            _archive_request(self, request_path, "INVALID")
+         return "INVALID"
+ 
+     request_type = request.get("request_type")
+     source = request.get("source", "unknown")
+     logger.info(f"[{run_id}] type={request_type}, source={source}")
+ 
++    audit_only = request.get("status") == "audit_only" or request.get("record_only") is True
++    if request_type == "selfplay_retrain" and audit_only:
++        _archive_request(self, request_path, "REJECTED")
++        _log_dispatch_decision(self, run_id, f"ch13_request_{request_type}",
++                               "REJECTED", {"request_path": request_path,
++                                            "source": source})
++        return "REJECTED"
++
++    audit_artifact = False
++    if audit_only:
++        from chapter_13_triggers import AUDIT_ONLY_SCHEMA
++
++        audit_artifact = request.get("schema") == AUDIT_ONLY_SCHEMA
++    if request_type in ("learning_loop", "pipeline_rerun") or audit_artifact:
++        if dry_run:
++            return "DRY_RUN_OK"
++        return _trigger_approval(self, request_path)
++
+     # ── Pre-execution LLM validation (Guardrail #1) ─────────────
++    build_llm_context = _get_build_llm_context()
+     try:
+         prompt, grammar_name, bundle = build_llm_context(
+             step_id=13,
+@@ -592,24 +644,6 @@ def process_chapter_13_request(self, request_path: str,
+             ok = dispatch_selfplay(self, request)
+             status = "COMPLETED" if ok else "FAILED"
+ 
+-    elif request_type == "learning_loop":
+-        scope = request.get("scope", "steps_3_5_6")
+-        if dry_run:
+-            logger.info(f"[{run_id}] DRY RUN — would dispatch learning "
+-                        f"loop (scope={scope})")
+-            status = "DRY_RUN_OK"
+-        else:
+-            ok = dispatch_learning_loop(self, scope=scope, request=request)
+-            status = "COMPLETED" if ok else "FAILED"
+-
+-    elif request_type == "pipeline_rerun":
+-        if dry_run:
+-            logger.info(f"[{run_id}] DRY RUN — would dispatch full pipeline")
+-            status = "DRY_RUN_OK"
+-        else:
+-            ok = dispatch_learning_loop(self, scope="full", request=request)
+-            status = "COMPLETED" if ok else "FAILED"
+-
+     else:
+         logger.warning(f"[{run_id}] Unknown request_type: {request_type}")
+ 
+@@ -638,13 +672,14 @@ def _scan_watcher_requests(self, dry_run: bool = False) -> int:
+     Returns:
+         Number of requests processed.
+     """
++    processed = 0 if dry_run else _trigger_approval(self)
+     project_root = os.path.join(
+         os.path.dirname(os.path.abspath(__file__)), ".."
+     )
+     requests_dir = os.path.join(project_root, "watcher_requests")
+ 
+     if not os.path.isdir(requests_dir):
+-        return 0
++        return processed
+ 
+     # Sorted for deterministic processing order
+     request_files = sorted(glob.glob(os.path.join(requests_dir, "*.json")))
+@@ -653,14 +688,13 @@ def _scan_watcher_requests(self, dry_run: bool = False) -> int:
+                      if os.sep + "archive" + os.sep not in f]
+ 
+     if not request_files:
+-        return 0
++        return processed
+ 
+     logger.info(f"Found {len(request_files)} pending request(s)")
+-    processed = 0
+     for request_file in request_files:
+         status = process_chapter_13_request(self, request_file,
+                                             dry_run=dry_run)
+-        processed += 1
++        processed += status not in ("WAITING_FOR_PERSON", "ALREADY_DECIDED", "CLAIM_BUSY", "PENDING")
+         logger.info(f"Request {os.path.basename(request_file)}: {status}")
+ 
+     return processed
+diff --git a/agents/watcher_trigger_approval.py b/agents/watcher_trigger_approval.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..111cbe17eea894e28b9dbbdaec96b8ac1aa93d8b
+--- /dev/null
++++ b/agents/watcher_trigger_approval.py
+@@ -0,0 +1,651 @@
++"""B129 Chapter 13 trigger authority, separate from routing and the replay fixture."""
++from contextlib import contextmanager
++from datetime import date, datetime, timezone
++import fcntl
++import hashlib
++import json
++import logging
++import os
++from pathlib import Path
++from stat import S_ISREG
++from uuid import uuid4
++
++from agents.watcher_loop import ChildJournal, StepHook, child_states, fsync_dir, write_json_atomic
++
++from chapter_13_triggers import read_trigger_policy as load_policy, select_trigger_approver as selected
++from pool_contract import SESSIONS, time_order_key
++
++logger = logging.getLogger(__name__)
++DIRECTORY = "watcher_trigger_approvals"
++POLICY = "watcher_policies.json"
++SCOPE = "steps_3_5_6"
++STEPS = [3, 5, 6]
++FINAL = ("GRADED_HIT", "GRADED_MISS")
++EVIDENCE = ("cycle_id", "stream_id", "dataset_version", "dataset_sha256",
++            "draw_id", "grade_id", "grade_state")
++REFERENCES = ("grade_ref", "seal_ref", "seal_sha256", "receipt_ref", "receipt_sha256")
++RETRYABLE = ("AUTHORITY_UNAVAILABLE", "RUN_BUSY", "HALTED", "CHILD_RUNNING")
++
++
++def now():
++    return datetime.now(timezone.utc).isoformat()
++
++
++def digest(value):
++    return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":"),
++                                     allow_nan=False).encode()).hexdigest()
++
++
++def read_object(path):
++    value = json.loads(Path(path).read_bytes())
++    if not isinstance(value, dict):
++        raise ValueError(f"Expected a JSON object in {path}")
++    return value
++
++
++def boot_id():
++    value = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
++    if not value:
++        raise ValueError("Empty boot identity")
++    return value
++
++
++def grade_reference(cycle_id, sealed):
++    """Project the grade that fired the trigger, for comparison with item 26."""
++    grade = sealed.get("due_grade") or {}
++    target = sealed.get("due_target") or {}
++    if not (sealed.get("counted_due_new") is True and grade.get("state") in FINAL
++            and grade.get("arm_id") == sealed.get("primary_arm")
++            and all(target.get(key) for key in ("date", "session"))
++            and grade.get("record_sha256") and grade.get("ledger_line") is not None
++            and all(sealed.get(key) for key in ("dataset_pointer", "sealed_ledger", "primary_arm",
++                                                "grading_version_id", "grading_dataset_sha256"))):
++        return None
++    return {
++        "cycle_id": cycle_id,
++        "stream_id": digest([os.path.normpath(sealed["dataset_pointer"]),
++                             os.path.normpath(sealed["sealed_ledger"]), sealed["primary_arm"]]),
++        "dataset_version": sealed["grading_version_id"],
++        "dataset_sha256": sealed["grading_dataset_sha256"],
++        "draw_id": f"{target['date']}:{target['session']}",
++        "grade_id": digest({key: grade.get(key) for key in
++                            ("state", "arm_id", "record_sha256", "ledger_line", "membership_hit")}),
++        "grade_state": grade["state"],
++    }
++
++
++def read_authority(root):
++    """Item 26 must verify authoritative current grading and return its ordered evidence."""
++    try:
++        from agents.watcher_retrain_grade import read_trigger_authority
++    except ModuleNotFoundError as exc:
++        if exc.name != "agents.watcher_retrain_grade":
++            raise
++        return None
++    return read_trigger_authority(root=root)
++
++
++def is_retrain(request):
++    return request.get("action_required", "learning_loop") == "learning_loop"
++
++
++def _legacy_pending(path):
++    try:
++        request = read_object(path)
++    except FileNotFoundError:
++        return False
++    return (request.get("status") in ("pending", "processing", "processing_by_watcher", "approved")
++            and is_retrain(request))
++
++
++@contextmanager
++def claim(root):
++    directory = root / DIRECTORY
++    directory.mkdir(exist_ok=True)
++    fsync_dir(root)
++    with (directory / "claim.lock").open("a") as lock:
++        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
++        yield directory
++
++
++def _request_path(directory, request_id):
++    return directory / "requests" / (digest(request_id) + ".json")
++
++
++def write_bound(root, request, context, policies):
++    directory = root / DIRECTORY
++    request = dict(request, request_id=f"ch13_{uuid4().hex}", mode="actionable",
++                   bound_schema=1, request_type="learning_loop", scope=SCOPE,
++                   boot_id=boot_id(), evidence=context.get("evidence"),
++                   provenance=context.get("provenance", "unverified"),
++                   synthetic=bool(policies.get("test_mode") or policies.get("auto_approve_in_test_mode")))
++    request.pop("approval_instructions", None)
++    path = _request_path(directory, request["request_id"])
++    path.parent.mkdir(parents=True, exist_ok=True)
++    fsync_dir(root)
++    fsync_dir(directory)
++    request["payload_sha256"] = digest(request)
++    staging = path.with_suffix(".staged")
++    sha = write_json_atomic(staging, request)
++    write_json_atomic(path.with_suffix(".receipt"), {"request_id": request["request_id"],
++                                                     "request_sha256": sha})
++    os.replace(staging, path)
++    fsync_dir(path.parent)
++    return path, request, sha
++
++
++def _limits(policies):
++    block = policies.get("trigger_approval_limits")
++    if isinstance(block, dict):
++        cap, cooldown = block.get("max_streak"), block.get("cooldown_graded_draws")
++        if all(type(value) is int and value > 0 for value in (cap, cooldown)):
++            return cap, cooldown
++    return None, None
++
++
++def _sha(value):
++    return (isinstance(value, str) and len(value) == 64
++            and all(c in "0123456789abcdef" for c in value))
++
++
++def _evidence_valid(grade):
++    return (isinstance(grade, dict)
++            and all(isinstance(grade.get(key), str) and grade[key] for key in EVIDENCE)
++            and _sha(grade["grade_id"]) and _sha(grade["dataset_sha256"])
++            and grade["grade_state"] in FINAL)
++
++
++def _draw_order(draw_id):
++    day, _, session = draw_id.partition(":")
++    if date.fromisoformat(day).isoformat() != day or session not in SESSIONS:
++        raise ValueError(f"Invalid counted draw identity {draw_id!r}")
++    return time_order_key((day, session))
++
++
++def _verified_snapshot(root):
++    try:
++        snapshot = read_authority(root)
++    except Exception as exc:
++        logger.error("Trigger grade authority unreadable: %s", exc)
++        return None
++    if not isinstance(snapshot, dict):
++        return None
++    current = snapshot.get("current")
++    grades = snapshot.get("grades")
++    charges = snapshot.get("charges")
++    if not (_evidence_valid(current) and isinstance(grades, list) and grades
++            and all(_evidence_valid(g) for g in grades)
++            and all(grades[-1][key] == current[key] for key in EVIDENCE)
++            and all(isinstance(current.get(key), str) and current[key] for key in REFERENCES)
++            and _sha(current["seal_sha256"]) and _sha(current["receipt_sha256"])
++            and isinstance(charges, list)):
++        return None
++    try:
++        order = [_draw_order(grade["draw_id"]) for grade in grades]
++    except ValueError as exc:
++        logger.error("Invalid trigger grade history: %s", exc)
++        return None
++    if order != sorted(order):
++        logger.error("Authoritative counted draws are out of order")
++        return None
++    for prior, grade in zip(grades, grades[1:]):
++        if (prior["draw_id"] == grade["draw_id"]
++                and any(prior[key] != grade[key] for key in EVIDENCE)):
++            logger.error("Conflicting authoritative grades for %s", grade["draw_id"])
++            return None
++    for event in charges:
++        if not (isinstance(event, dict) and isinstance(event.get("id"), str) and event["id"]
++                and event.get("kind") in ("refused_retrain", "same_model_rollback")
++                and isinstance(event.get("cycle_id"), str) and event["cycle_id"]
++                and isinstance(event.get("draw_id"), str) and event["draw_id"]
++                and (event["kind"] == "refused_retrain"
++                     or (isinstance(event.get("model_id"), str) and event["model_id"]))):
++            return None
++    return snapshot
++
++
++def _empty_state():
++    return {"schema": 2, "decisions": {}, "limits": {}, "notices": []}
++
++
++def _state(directory):
++    try:
++        state = read_object(directory / "state.json")
++    except FileNotFoundError:
++        if (directory / "state.initialized").exists() or any(directory.glob("children-*.jsonl")):
++            raise ValueError("Approval state missing after initialization")
++        return _empty_state()
++    sha = state.pop("payload_sha256", None)
++    if (sha != digest(state) or state.get("schema") != 2 or not isinstance(state.get("decisions"), dict)
++            or not isinstance(state.get("limits"), dict) or not isinstance(state.get("notices"), list)):
++        raise ValueError("Invalid trigger approval state")
++    return state
++
++
++def _save(directory, state):
++    marker = directory / "state.initialized"
++    path = directory / "state.json"
++    if not marker.exists():
++        # Establish a recoverable empty store before sealing initialization.
++        # No decision may be written until the marker is durable.
++        if not path.exists():
++            empty = _empty_state()
++            write_json_atomic(path, dict(empty, payload_sha256=digest(empty)))
++        write_json_atomic(marker, {"schema": 2})
++    write_json_atomic(path, dict(state, payload_sha256=digest(state)))
++
++
++def _notice(state, code, **fields):
++    state["notices"].append(dict(fields, code=code, time_utc=now()))
++
++
++def _publish(directory, state, previous_notices):
++    _save(directory, state)
++    for notice in state["notices"][previous_notices:]:
++        logger.warning("Trigger approval owner notice %s", json.dumps(notice, sort_keys=True))
++
++
++def _cap_notice(state, limits, cap, stream):
++    if limits["streak"] >= cap and not limits["cap_notified"]:
++        _notice(state, "CAP_REACHED", stream_id=stream, streak=limits["streak"])
++        limits["cap_notified"] = True
++
++
++def _track(state, snapshot, cap):
++    stream = snapshot["current"]["stream_id"]
++    limits = state["limits"].setdefault("global", {
++        "draws": {}, "events": {}, "rollbacks": {}, "charged_cycles": {},
++        "streak": 0, "last_hit_ordinal": None, "approved_at_draw": None, "cap_notified": False,
++    })
++    draws = limits["draws"]
++    previous_hit = limits["last_hit_ordinal"]
++    latest = {grade["draw_id"]: grade["grade_state"] for grade in snapshot["grades"]}
++    if draws.keys() - latest.keys():
++        logger.error("Authoritative counted draw history lost recorded draws; approval held")
++        return None
++
++    # A late grade can fill an earlier slot. Keep charges and cooldown anchored
++    # to their original draws when the chronological positions move.
++    ordinals = {}
++    for ordinal, (draw_id, disposition) in enumerate(latest.items()):
++        if draw_id in draws:
++            ordinals[draws[draw_id]["ordinal"]] = ordinal
++        draws[draw_id] = {"ordinal": ordinal, "state": disposition}
++    limits["charged_cycles"] = {
++        cycle: ordinals[ordinal] for cycle, ordinal in limits["charged_cycles"].items()
++    }
++    previous_approval = limits["approved_at_draw"]
++    if previous_approval is not None:
++        limits["approved_at_draw"] = ordinals[previous_approval - 1] + 1
++    if previous_hit is not None:
++        previous_hit = ordinals[previous_hit]
++    limits["last_hit_ordinal"] = max(
++        (draw["ordinal"] for draw in draws.values() if draw["state"] == "GRADED_HIT"),
++        default=None,
++    )
++    if limits["last_hit_ordinal"] is not None and (
++            previous_hit is None or limits["last_hit_ordinal"] > previous_hit):
++        _refresh_streak(limits)
++        if limits["streak"] < cap:
++            limits["cap_notified"] = False
++    for event in snapshot["charges"]:
++        key = event["id"]
++        if key in limits["events"]:
++            if limits["events"][key] != event:
++                raise ValueError("Authoritative charge changed")
++            continue
++        limits["events"][key] = event
++        if event["draw_id"] not in limits["draws"]:
++            raise ValueError("Authoritative charge references an unknown counted draw")
++        if event["kind"] == "refused_retrain":
++            _charge_cycle(limits, event["cycle_id"], event["draw_id"])
++        else:
++            model = event["model_id"]
++            count = limits["rollbacks"].get(model, 0) + 1
++            limits["rollbacks"][model] = count
++            if count == 2:
++                _charge_cycle(limits, event["cycle_id"], event["draw_id"])
++    _refresh_streak(limits)
++    _cap_notice(state, limits, cap, stream)
++    return limits
++
++
++def _journal(directory, decision):
++    return directory / f"children-{decision['approval_id']}.jsonl"
++
++
++def _child_states(directory, decision):
++    path = _journal(directory, decision)
++    if not path.exists():
++        return {}
++    data = path.read_bytes()
++    if not data or not data.endswith(b"\n"):
++        raise ValueError(f"Incomplete child journal {path}")
++    events = {}
++    for line in data.splitlines():
++        row = json.loads(line)
++        key, event = row["key"], row["event"]
++        prior = events.get(key)
++        if event not in {None: ("intent",), "intent": ("started", "launch_failed"),
++                         "started": ("ended",)}.get(prior, ()):
++            raise ValueError(f"Invalid child transitions in {path}")
++        events[key] = event
++    children = child_states(path)
++    if children.keys() != events.keys():
++        raise ValueError(f"Unreadable child journal {path}")
++    return children
++
++
++def _charge(state, decision, cap):
++    binding = decision["evidence"]
++    limits = state["limits"]["global"]
++    _charge_cycle(limits, binding["cycle_id"], binding["draw_id"])
++    _refresh_streak(limits)
++    _cap_notice(state, limits, cap, binding["stream_id"])
++
++
++def _charge_cycle(limits, cycle, draw):
++    ordinal = limits["draws"][draw]["ordinal"]
++    previous = limits["charged_cycles"].get(cycle, ordinal)
++    limits["charged_cycles"][cycle] = min(previous, ordinal)
++
++
++def _refresh_streak(limits):
++    last_hit = limits["last_hit_ordinal"]
++    limits["streak"] = sum(last_hit is None or ordinal >= last_hit
++                           for ordinal in limits["charged_cycles"].values())
++
++
++def _reconcile(directory, state, cap):
++    blocker = None
++    for decision in state["decisions"].values():
++        launch = decision.get("launch")
++        if not launch or launch["outcome"] in ("completed", "failed", "prevented", "interrupted"):
++            continue
++        children = _child_states(directory, decision)
++        if decision["boot_id"] == boot_id() and any(c["state"] == "alive" for c in children.values()):
++            blocker = "CHILD_RUNNING"
++            continue
++        if launch["outcome"] == "approved":
++            launch.update(outcome="prevented", reason="INTERRUPTED_BEFORE_HANDOFF", time_utc=now())
++        elif children and all(c["state"] in ("ended", "launch_failed", "dead")
++                              or (c["state"] == "alive" and decision["boot_id"] != boot_id())
++                              for c in children.values()):
++            launch.update(outcome="interrupted", reason="CHILDREN_RECONCILED", time_utc=now())
++            if any(c["step"] == 5 and c["state"] != "launch_failed" for c in children.values()):
++                _charge(state, decision, cap)
++        else:
++            if launch["outcome"] != "attention":
++                _notice(state, "LAUNCH_UNRESOLVED", approval_id=decision["approval_id"])
++                launch.update(outcome="attention", reason="LAUNCH_UNRESOLVED", time_utc=now())
++            blocker = "LAUNCH_UNRESOLVED"
++    return blocker
++
++
++def _reason(root, directory, request, raw_sha, config_pending, halted, busy, policies,
++            snapshot, limits, cap, cooldown, blocker, decisions):
++    steps = request.get("steps_to_run")
++    if request.get("status") == "audit_only" or request.get("record_only") is True:
++        return "MODE_NOT_ACTIONABLE"
++    if (request.get("request_type") != "learning_loop"
++            or request.get("action_required", "learning_loop") != "learning_loop"
++            or request.get("scope", SCOPE) != SCOPE
++            or (steps is not None and steps != STEPS)):
++        return "ACTION_NOT_ALLOWED"
++    if request.get("mode") != "actionable" or request.get("status") != "pending":
++        return "MODE_NOT_ACTIONABLE"
++    provenance = request.get("provenance")
++    if provenance in ("escalated", "rejected", "audit_only", "ineligible", "action_mismatch"):
++        return "PROPOSAL_" + provenance.upper()
++    if provenance in ("human_check_unavailable", "trigger_only"):
++        return "HUMAN_CHECK_UNAVAILABLE"
++    if provenance != "accepted":
++        return "UNVERIFIED_PROPOSAL"
++    if (not isinstance(request.get("request_id"), str) or not request["request_id"]
++            or request.get("bound_schema") != 1 or steps != STEPS
++            or any(type(step) is not int for step in steps)):
++        return "UNBOUND_REQUEST"
++    original = _request_path(directory, request["request_id"])
++    payload = {key: value for key, value in request.items() if key != "payload_sha256"}
++    try:
++        receipt = read_object(original.with_suffix(".receipt"))
++    except FileNotFoundError:
++        return "UNBOUND_REQUEST"
++    except (ValueError, OSError):
++        return "REQUEST_RECEIPT_INVALID"
++    if (receipt != {"request_id": request["request_id"], "request_sha256": raw_sha}
++            or request.get("payload_sha256") != digest(payload)):
++        return "REQUEST_CHANGED"
++    if request.get("boot_id") != boot_id():
++        return "STALE_BOOT"
++    if request.get("synthetic") is not False or policies.get("test_mode") or policies.get("auto_approve_in_test_mode"):
++        return "SYNTHETIC_POLICY"
++    evaluation = request.get("evaluation")
++    if not (isinstance(evaluation, dict) and evaluation.get("should_trigger") is True
++            and evaluation.get("action") == "learning_loop"):
++        return "TRIGGER_INELIGIBLE"
++    if _legacy_pending(config_pending) or _legacy_pending(root / "pending_approval.json"):
++        return "LEGACY_PENDING"
++    if halted():
++        return "HALTED"
++    if busy():
++        return "RUN_BUSY"
++    if blocker:
++        return blocker
++    if cap is None:
++        return "INVALID_LIMITS"
++    if snapshot is None:
++        return "AUTHORITY_UNAVAILABLE"
++    binding = request.get("evidence")
++    current = snapshot["current"]
++    if not _evidence_valid(binding):
++        return "MISSING_GRADE_BINDING"
++    for key in EVIDENCE:
++        if binding[key] != current[key]:
++            return "MISMATCH_" + key.upper()
++    if limits["streak"] >= cap:
++        return "CAP_REACHED"
++    if any(row["outcome"] == "approved" and row["evidence"]["cycle_id"] == binding["cycle_id"]
++           and row["evidence"]["stream_id"] == binding["stream_id"] for row in decisions.values()):
++        return "CYCLE_ALREADY_APPROVED"
++    previous = limits["approved_at_draw"]
++    if previous is not None and len(limits["draws"]) - previous < cooldown:
++        return "COOLDOWN"
++    return "ELIGIBLE"
++
++
++class ApprovalStepHook(StepHook):
++    # The normal dispatch defaults remain in effect; use only the child journal hooks.
++    list_keys = ()
++
++    def __init__(self, journal, prevention):
++        super().__init__(journal)
++        self.prevention = prevention
++        self.prevented = None
++
++    def intent(self, step, argv):
++        self.prevented = self.prevention()
++        if self.prevented:
++            raise RuntimeError(self.prevented)
++        return super().intent(step, ["sha256:" + digest([str(arg) for arg in argv])])
++
++
++def _decide(root, directory, state, request_path, request, raw_sha, pending_path, policies,
++            snapshot, limits, cap, cooldown, blocker, halted, busy, launch):
++    request_id = request.get("request_id")
++    if not isinstance(request_id, str) or not request_id:
++        request_id = None
++    key = digest(request_id) if request_id else raw_sha
++    decisions = state["decisions"]
++    if key in decisions and decisions[key]["request_sha256"] != raw_sha:
++        key = raw_sha
++    prior = decisions.get(key)
++    if prior and prior["reason"] not in RETRYABLE:
++        return "ALREADY_DECIDED"
++    count = len(state["notices"])
++    reason = _reason(root, directory, request, raw_sha, pending_path, halted, busy, policies,
++                     snapshot, limits, cap, cooldown, blocker, decisions)
++    approved = reason == "ELIGIBLE"
++    waiting = reason in RETRYABLE or reason == "HUMAN_CHECK_UNAVAILABLE"
++    if prior and prior["reason"] == reason:
++        return "ALREADY_DECIDED"
++    binding = request.get("evidence")
++    decision = {
++        "schema": 1, "approval_id": uuid4().hex, "time_utc": now(), "approver": "watcher",
++        "outcome": "approved" if approved else ("pending" if waiting else "refused"),
++        "reason": reason,
++        "request_id": request_id, "request_sha256": raw_sha, "request_path": str(request_path),
++        "boot_id": boot_id(), "evidence": binding, "provenance": request.get("provenance"),
++        "trigger_type": (request.get("evaluation") or {}).get("trigger_type")
++                        if isinstance(request.get("evaluation"), dict) else None,
++        "action": request.get("action_required", request.get("request_type")),
++        "steps": request.get("steps_to_run"), "policy_sha256": digest(policies),
++        "limits": {"cap": cap, "cooldown_graded_draws": cooldown,
++                   "streak": limits["streak"] if limits else None,
++                   "graded_draws": len(limits["draws"]) if limits else None,
++                   "last_approval_draw_count": limits["approved_at_draw"] if limits else None},
++    }
++    if prior:
++        state.setdefault("prior_decisions", {})[prior["approval_id"]] = prior
++    decisions[key] = decision
++    if not approved:
++        if reason != "CAP_REACHED":
++            _notice(state, reason, request_id=request_id, approval_id=decision["approval_id"])
++        _publish(directory, state, count)
++        return "PENDING" if waiting else "REFUSED"
++
++    current = snapshot["current"]
++    decision["authoritative_evidence"] = {key: current[key] for key in EVIDENCE + REFERENCES}
++    decision["approved_at"] = now()
++    decision["launch"] = {"outcome": "approved", "time_utc": now()}
++    limits["approved_at_draw"] = len(limits["draws"])
++    _publish(directory, state, count)
++    return _launch(directory, state, decision, cap, halted, busy, launch)
++
++
++def _launch(directory, state, decision, cap, halted, busy, launch):
++    count = len(state["notices"])
++    def prevention():
++        if halted():
++            return "HALTED_AT_HANDOFF"
++        if busy():
++            return "RUN_BUSY_AT_HANDOFF"
++        current_policy = load_policy(directory.parent / POLICY)
++        if digest(current_policy) != decision["policy_sha256"]:
++            return "POLICY_CHANGED"
++        return None
++
++    journal = _journal(directory, decision)
++    decision["launch"].update(outcome="intent", journal=journal.name, time_utc=now())
++    _save(directory, state)
++    reason = prevention()
++    if reason:
++        decision["launch"].update(outcome="prevented", reason=reason, time_utc=now())
++        _notice(state, reason, approval_id=decision["approval_id"])
++        _publish(directory, state, count)
++        return "REFUSED"
++    hook = ApprovalStepHook(ChildJournal(journal), prevention)
++    try:
++        ok, run_id = launch(hook)
++    except Exception:
++        logger.exception("Trigger launch outcome unresolved for %s", decision["approval_id"])
++        return "UNRESOLVED"
++    children = _child_states(directory, decision)
++    if any(c["state"] not in ("ended", "launch_failed", "dead") for c in children.values()):
++        return "UNRESOLVED"
++    outcome = "completed" if ok else "failed"
++    reason = hook.prevented
++    if reason:
++        if not children:
++            outcome = "prevented"
++        _notice(state, reason, approval_id=decision["approval_id"])
++    elif any(c["state"] == "dead" for c in children.values()):
++        reason = "CHILD_EXIT_UNRECORDED"
++    decision["launch"].update(outcome=outcome, n1_run_id=run_id, time_utc=now(), reason=reason)
++    if ok or any(c["step"] == 5 and c["state"] != "launch_failed" for c in children.values()):
++        _charge(state, decision, cap)
++    _publish(directory, state, count)
++    return outcome.upper()
++
++
++def _process_request(root, directory, state, path, pending_path, policies,
++                     snapshot, limits, cap, cooldown, blocker, halted, busy, launch):
++    raw_sha = None
++    try:
++        if not S_ISREG(path.lstat().st_mode):
++            raise ValueError("Expected a regular request file")
++        raw = path.read_bytes()
++        raw_sha = hashlib.sha256(raw).hexdigest()
++        request = json.loads(raw)
++        if not isinstance(request, dict):
++            raise ValueError("Expected request object")
++        digest(request)  # Reject non-finite values before including them in durable state.
++    except (OSError, ValueError, RecursionError):
++        key = digest([str(path), raw_sha])
++        if key in state["decisions"]:
++            return "ALREADY_DECIDED"
++        count = len(state["notices"])
++        decision = {"schema": 1, "approval_id": uuid4().hex, "time_utc": now(),
++                    "approver": "watcher", "outcome": "refused", "reason": "REQUEST_INVALID",
++                    "request_path": str(path), "request_sha256": raw_sha}
++        state["decisions"][key] = decision
++        _notice(state, "REQUEST_INVALID", request_path=str(path), approval_id=decision["approval_id"])
++        _publish(directory, state, count)
++        return "REFUSED"
++    return _decide(root, directory, state, path, request, raw_sha, pending_path, policies,
++                   snapshot, limits, cap, cooldown, blocker, halted, busy, launch)
++
++
++def _request_order(path):
++    try:
++        return path.lstat().st_mtime_ns, path.name
++    except OSError:
++        return 0, path.name  # Let the per-request reader record the failure.
++
++
++def process(root, pending_path, *, halted, busy, launch, request_path=None):
++    """One claim for direct queue callers, daemon scans and process-requests scans."""
++    root = Path(root).resolve()
++    policy_path = root / POLICY
++    if selected(load_policy(policy_path)) != "watcher":
++        return "WAITING_FOR_PERSON" if request_path is not None else 0
++    try:
++        with claim(root) as directory:
++            policies = load_policy(policy_path)
++            if selected(policies) != "watcher":
++                return "WAITING_FOR_PERSON" if request_path is not None else 0
++            if _legacy_pending(Path(pending_path)) or _legacy_pending(root / "pending_approval.json"):
++                logger.error("WATCHER approval held by a legacy retrain in the pending slot")
++            state = _state(directory)
++            cap, cooldown = _limits(policies)
++            count = len(state["notices"])
++            before = digest(state)
++            blocker = _reconcile(directory, state, cap) if cap is not None else "INVALID_LIMITS"
++            snapshot = None
++            limits = None
++            if cap is not None and not (policies.get("test_mode") or policies.get("auto_approve_in_test_mode")):
++                snapshot = _verified_snapshot(root)
++                if snapshot is not None:
++                    limits = _track(state, snapshot, cap)
++                    if limits is None:
++                        snapshot = None
++            if digest(state) != before:
++                _publish(directory, state, count)
++            paths = ([Path(request_path)] if request_path is not None
++                     else sorted((directory / "requests").glob("*.json"), key=_request_order))
++            processed = 0
++            for path in paths:
++                result = _process_request(root, directory, state, path, Path(pending_path), policies,
++                                          snapshot, limits, cap, cooldown, blocker, halted, busy, launch)
++                if request_path is not None:
++                    return result
++                processed += result != "ALREADY_DECIDED"
++                if result in ("COMPLETED", "FAILED", "UNRESOLVED"):
++                    break  # Re-read authoritative grading before considering another launch.
++            return processed
++    except BlockingIOError:
++        logger.info("Trigger approval claim is held by another caller")
++        return "CLAIM_BUSY" if request_path is not None else 0
++    except (OSError, ValueError, KeyError, TypeError) as exc:
++        logger.error("Trigger approval store or evidence unavailable: %s", exc)
++        return "APPROVAL_UNAVAILABLE" if request_path is not None else 0
+diff --git a/chapter_13_orchestrator.py b/chapter_13_orchestrator.py
+index f758e396768c7d93f2415dafaefc3337e6ed913c..e0849934e7f69faaa67a9f4f6d305fdc34c97e3b 100644
+--- a/chapter_13_orchestrator.py
++++ b/chapter_13_orchestrator.py
+@@ -48,7 +48,10 @@ from typing import Dict, Any, Optional, List
+ 
+ # Chapter 13 module imports
+ from chapter_13_diagnostics import generate_diagnostics, save_diagnostics, load_json_safe
+-from chapter_13_triggers import Chapter13TriggerManager, TriggerEvaluation, TriggerAction
++from chapter_13_triggers import (
++    Chapter13TriggerManager, TriggerEvaluation, TriggerAction,
++    read_trigger_policy, select_trigger_approver,
++)
+ from chapter_13_llm_advisor import Chapter13LLMAdvisor
+ from llm_proposal_schema import LLMProposal, RecommendedAction
+ from chapter_13_acceptance import Chapter13AcceptanceEngine, ValidationResult
+@@ -566,6 +569,29 @@ class Chapter13Orchestrator:
+             else:
+                 logger.info("\nðŸ¤– Step 3: LLM analysis skipped (disabled)")
+             
++            manager = self.trigger_manager
++            watcher_retrain = (
++                getattr(manager, "approval_requests", "actionable") == "actionable"
++                and getattr(trigger_eval.action, "value", None) == "learning_loop"
++                and select_trigger_approver(read_trigger_policy(
++                    getattr(self, "policies_path", DEFAULT_POLICIES))) == "watcher"
++            )
++
++            def write_trigger_request(provenance):
++                if watcher_retrain:
++                    from agents import watcher_trigger_approval as approval
++
++                    binding_cycle = getattr(self, "loop_cycle_id", None) or result["started_at"]
++                    manager.trigger_approval_context = {
++                        "provenance": provenance,
++                        "evidence": approval.grade_reference(binding_cycle, _sg) if _sealed_cycle else None,
++                    }
++                try:
++                    manager.request_approval(trigger_eval)
++                finally:
++                    if watcher_retrain:
++                        del manager.trigger_approval_context
++
+             # Step 4: Validate proposal (if we have one)
+             if proposal:
+                 logger.info("\nâœ“ Step 4: Validating proposal...")
+@@ -584,26 +610,34 @@ class Chapter13Orchestrator:
+                     if _approval_route not in ("orchestrator", "watcher"):
+                         _approval_route = "orchestrator"
+ 
+-                    if _test_mode and _auto_approve and _approval_route == "orchestrator":
++                    if watcher_retrain:
++                        if proposal.recommended_action.value == RecommendedAction.WAIT.value:
++                            result["outcome"] = "no_action_needed"
++                        else:
++                            provenance = ("accepted" if proposal.recommended_action.value
++                                          == RecommendedAction.RETRAIN.value else "action_mismatch")
++                            write_trigger_request(provenance)
++                            result["outcome"] = "pending_approval"
++                    elif _test_mode and _auto_approve and _approval_route == "orchestrator":
+                         logger.info("ðŸ”„ Auto-executing (test mode, orchestrator route)")
+                         result["outcome"] = "auto_executed_test_mode"
+                     elif _approval_route == "watcher":
+                         logger.info("ðŸ“‹ Routing to WATCHER daemon for approval")
+-                        self.trigger_manager.request_approval(trigger_eval)
++                        write_trigger_request("accepted")
+                         result["outcome"] = "pending_approval"
+                     else:
+                         # v1: Still require human approval even for accepted proposals
+                         v1_approval = self.policies.get("v1_approval_required", {})
+                         if v1_approval.get("retrain_execution", True):
+                             logger.info("ðŸ“‹ v1 mode: Requesting human approval...")
+-                            self.trigger_manager.request_approval(trigger_eval)
++                            write_trigger_request("accepted")
+                             result["outcome"] = "pending_approval"
+                         else:
+                             result["outcome"] = "auto_execute_disabled"
+                         
+                 elif validation.result == ValidationResult.ESCALATE:
+                     logger.info("âš ï¸ Proposal ESCALATED to human review")
+-                    self.trigger_manager.request_approval(trigger_eval)
++                    write_trigger_request("escalated")
+                     result["outcome"] = "escalated"
+                     
+                 else:  # REJECT
+@@ -614,7 +648,7 @@ class Chapter13Orchestrator:
+                 logger.info("\nâœ“ Step 4: Using trigger-based action (no LLM proposal)")
+                 
+                 # Request approval for trigger-based action
+-                self.trigger_manager.request_approval(trigger_eval)
++                write_trigger_request("human_check_unavailable" if watcher_retrain else "trigger_only")
+                 result["outcome"] = "pending_approval"
+             
+         except Exception as e:
+@@ -1469,8 +1503,7 @@ Examples:
+             return 0 if success else 1
+         
+         if args.reject:
+-            orchestrator.trigger_manager.reject_request(args.reason)
+-            return 0
++            return 1 if orchestrator.trigger_manager.reject_request(args.reason) is False else 0
+         
+         if args.once:
+             result = orchestrator.run_cycle()
+diff --git a/chapter_13_triggers.py b/chapter_13_triggers.py
+index 53778919839d2bfdd547541aebfb0344d70b28c2..05566eca30e18ef43bed0f7421f496d0257af233 100644
+--- a/chapter_13_triggers.py
++++ b/chapter_13_triggers.py
+@@ -52,6 +52,26 @@ logger = logging.getLogger("Chapter13Triggers")
+ 
+ DEFAULT_DIAGNOSTICS = "post_draw_diagnostics.json"
+ DEFAULT_POLICIES = "watcher_policies.json"
++
++
++def select_trigger_approver(policies):
++    """Read the policy without loading WATCHER or its dependencies."""
++    block = policies.get("trigger_approver")
++    value = block.get("retrain") if isinstance(block, dict) else None
++    if value in ("person", "watcher"):
++        return value
++    logger.error("Missing or invalid trigger_approver.retrain; using person")
++    return "person"
++
++
++def read_trigger_policy(path):
++    try:
++        with open(path) as policy_file:
++            policies = json.load(policy_file)
++    except (OSError, ValueError):
++        return {}
++    return policies if isinstance(policies, dict) else {}
++
+ TRIGGER_HISTORY_FILE = "retrain_history.json"
+ COOLDOWN_STATE_FILE = ".chapter13_cooldown_state.json"
+ APPROVAL_REQUEST_FILE = "pending_approval.json"
+@@ -511,6 +531,19 @@ class Chapter13TriggerManager:
+             "approval_instructions": self._get_approval_instructions(evaluation)
+         }
+         
++        if evaluation.action == TriggerAction.LEARNING_LOOP:
++            policies = read_trigger_policy(getattr(self, "policies_path", DEFAULT_POLICIES))
++            if select_trigger_approver(policies) == "watcher":
++                from agents import watcher_trigger_approval as approval
++
++                root = Path(APPROVAL_REQUEST_FILE).resolve().parent
++                context = getattr(self, "trigger_approval_context", {})
++                path, bound, sha = approval.write_bound(root, request, context, policies)
++                self.last_request = {"mode": "actionable", "path": str(path), "sha256": sha,
++                                     "request_id": bound["request_id"], "status": "pending"}
++                logger.info("Bound WATCHER retrain request recorded at %s", path)
++                return str(path)
++
+         with open(APPROVAL_REQUEST_FILE, 'w') as f:
+             json.dump(request, f, indent=2)
+         
+@@ -614,6 +647,14 @@ To view full diagnostics:
+                 return request
+         return None
+     
++    def _manual_retrain_blocked(self, request):
++        policies = read_trigger_policy(getattr(self, "policies_path", DEFAULT_POLICIES))
++        if request is None:
++            return select_trigger_approver(policies) == "watcher"
++        return (request.get("bound_schema") is not None
++                or (select_trigger_approver(policies) == "watcher"
++                    and request.get("action_required", "learning_loop") == "learning_loop"))
++
+     def approve_request(self) -> bool:
+         """
+         Approve pending request and execute learning loop.
+@@ -622,6 +663,9 @@ To view full diagnostics:
+             True if executed successfully
+         """
+         request = self.check_approval()
++        if self._manual_retrain_blocked(request):
++            print("Retrain approval and rejection require person mode and a Chapter 13 pending request")
++            return False
+         if not request:
+             print("No pending approval request")
+             return False
+@@ -649,7 +693,7 @@ To view full diagnostics:
+         
+         return success
+     
+-    def reject_request(self, reason: str = "Manually rejected") -> None:
++    def reject_request(self, reason: str = "Manually rejected") -> Optional[bool]:
+         """
+         Reject pending approval request.
+         
+@@ -657,6 +701,9 @@ To view full diagnostics:
+             reason: Rejection reason
+         """
+         request = self.check_approval()
++        if self._manual_retrain_blocked(request):
++            print("Retrain approval and rejection require person mode and a Chapter 13 pending request")
++            return False
+         if not request:
+             print("No pending approval request")
+             return
+@@ -1029,8 +1076,7 @@ Examples:
+             return 0 if success else 1
+         
+         if args.reject:
+-            manager.reject_request(args.reason)
+-            return 0
++            return 1 if manager.reject_request(args.reason) is False else 0
+         
+         if args.execute:
+             success = manager.execute_standalone(args.steps)
+diff --git a/docs/WATCHER_POLICIES_REFERENCE.md b/docs/WATCHER_POLICIES_REFERENCE.md
+index dd64778610a982555369ee013906ed4040098973..9f694b1091eef3b8dceecc19d45e727f2f57eae8 100644
+--- a/docs/WATCHER_POLICIES_REFERENCE.md
++++ b/docs/WATCHER_POLICIES_REFERENCE.md
+@@ -101,18 +101,71 @@ print('Test/soak mode set')
+ | **Default** | `"orchestrator"` |
+ | **Production** | `"orchestrator"` |
+ | **Test/Soak** | `"watcher"` |
+-| **Purpose** | Determines who owns execution authority after a proposal is accepted. |
+-| **`"orchestrator"`** | Chapter 13 orchestrator auto-executes internally (legacy behavior). Never creates `pending_approval.json` when auto-approving. |
+-| **`"watcher"`** | Orchestrator creates `pending_approval.json`. WATCHER daemon detects, approves, and dispatches `run_pipeline()`. |
++| **Purpose** | Selects the existing route for accepted proposals. |
++| **`"orchestrator"`** | Chapter 13 requests human approval when the v1 retrain approval requirement is on. The legacy synthetic outcome requires both test flags. |
++| **`"watcher"`** | Chapter 13 creates the pending approval request for WATCHER to notify a person. The existing synthetic dispatch also requires both test flags. |
+ | **Invalid values** | Silently fall back to `"orchestrator"` (enum validation in orchestrator). |
+ | **Set by** | Human operator only |
+-| **Read by** | `chapter_13_orchestrator.py` (line ~337) |
++| **Read by** | `chapter_13_orchestrator.py` |
+ 
+-**Authority model:**
+-```
+-approval_route = "orchestrator"  →  Ch13 decides AND executes
+-approval_route = "watcher"       →  Ch13 decides, WATCHER executes
+-```
++The routing rules above describe the existing person-mode path. The retrain
++approver setting below controls the alternative Chapter 13 approval path.
++
++---
++
++### `trigger_approver.retrain`
++
++The registered values are `person` and `watcher`. The shipped setting is
++`person`. A missing or invalid value logs an error and selects `person`.
++This switch governs Chapter 13 retrain approval independently of `approval_route`.
++An accepted production proposal routed to either consumer uses the selected approver.
++
++- With `person`, Chapter 13 writes the existing pending approval file. Queue
++  files for learning loops and full reruns wait. For manual approval, create
++  a fresh Chapter 13 pending request. Selfplay uses its existing queue path.
++- With `watcher`, only an actionable retrain for Steps 3, 5 and 6 is eligible.
++  Chapter 13 writes it under `watcher_trigger_approvals/requests/`. WATCHER
++  checks the immutable request against its receipt and the current final
++  counted grade from the verified item 26 handoff. A legacy retrain in the
++  pending slot blocks automatic approval. Set the switch to `person` before
++  approving or rejecting that pending request through Chapter 13. An
++  unapproved WATCHER request from a previous boot needs a fresh request.
++- An accepted WAIT creates no WATCHER retrain request. A proposal sent for
++  human review produces a WATCHER refusal. If proposal validation could not
++  run, the request stays pending with a recorded notice and requires a fresh
++  cycle with a completed check to become eligible. With `--no-llm`, WATCHER
++  cannot approve these retrain requests. Full search and Step 6-only triggers retain their
++  existing human approval route.
++- Unavailable grade authority, a stop, or a busy runner before approval leaves
++  a pending decision. The next scan checks the same request against the
++  current boot and verified grade.
++- A retrain approval is recorded before launch. WATCHER checks the stop
++  files at decision time, at dispatch and before each child. Refusals and cap
++  escalations are recorded in the approval state and logged. On restart,
++  a recorded child that has exited can be reconciled. An intent with unknown
++  child identity blocks automatic retrains pending a person's review.
++
++`trigger_approval_limits.max_streak` is initially **3**. It limits self-started
++retrains in a streak without a distinct counted hit, including the ruled
++refusal and second same-model rollback charges. A stop or busy machine that
++prevents a retrain from training does not charge the streak. WATCHER records
++one notice at the cap and continues to grade. `cooldown_graded_draws`, in the
++same block, is initially **3** distinct final graded draws after durable
++approval. The streak and cooldown cover the workspace across stream changes.
++The verified grade feed must include every previously recorded counted draw.
++A missing draw holds approval until complete, verified history is available.
++Regrades update the disposition of the same draw. Late grades are inserted
++by draw time, and only draws after the approval's draw advance cooldown.
++`acceptance_rules.cooldown_runs` still governs the existing
++orchestrator-run cooldown. Neither synthetic approval flag supplies
++production authority.
++
++Switch to `watcher` only with the owner's approval after item 26 and the
++shared WATCHER launch reservation and manual-approval follow-on have landed,
++sealed grading is live, and practice has demonstrated the refusals. Keep the
++other B129 conditions in the activation record until the owner retires them.
++The existing draw-history refresh gap means a retrain cannot yet learn
++from the draw that fired it. Full rerun autonomy has its own activation.
+ 
+ ---
+ 
+diff --git a/tests/test_watcher_safety_repairs.py b/tests/test_watcher_safety_repairs.py
+index c9ce54a9230b66f18fd4f4e1bc9cb020b66652b0..4de4f07f3bfa540d9de15b19c59d07b31626202b 100644
+--- a/tests/test_watcher_safety_repairs.py
++++ b/tests/test_watcher_safety_repairs.py
+@@ -615,7 +615,8 @@ def r3_scan():
+     })
+     calls = [n.lineno for n in ast.walk(tree) if isinstance(n, ast.Call)
+              and isinstance(n.func, ast.Name) and n.func.id == "_halt_requested"]
+-    ok = bool(occ) and not outside and not other_literals and len(calls) == 3
++    # B129 supplies the same halt helper to the trigger approval claim and handoff.
++    ok = bool(occ) and not outside and not other_literals and len(calls) == 4
+     return ok, (f"'watcher_halt.flag' on lines {occ}, helper spans {lo}-{hi}, outside={outside}; "
+                 f"other halt literals={other_literals}; helper call sites={calls}")
+ 
+diff --git a/tests/test_watcher_trigger_approval.py b/tests/test_watcher_trigger_approval.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..b6c59ba53c642bfa8bdaf06e7fccfe69732d80df
+--- /dev/null
++++ b/tests/test_watcher_trigger_approval.py
+@@ -0,0 +1,1014 @@
++"""Item 25 through the Chapter 13 writer and dispatch entry points, with no real launches."""
++import json
++import os
++import subprocess
++from pathlib import Path
++from types import SimpleNamespace
++
++import pytest
++
++from agents import watcher_dispatch as dispatch
++from chapter_13_triggers import Chapter13TriggerManager, TriggerAction, TriggerEvaluation, TriggerType
++
++REAL_DISPATCH = dispatch.dispatch_learning_loop
++
++
++@pytest.fixture
++def rig(tmp_path, monkeypatch):
++    monkeypatch.chdir(tmp_path)
++    try:
++        from agents import watcher_trigger_approval as approval
++    except ImportError:
++        pass
++    else:
++        from agents import watcher_loop
++        monkeypatch.setattr(approval, "boot_id", lambda: "fixture-boot")
++        monkeypatch.setattr(watcher_loop, "proc_start_time", lambda pid: "fixture-start")
++    monkeypatch.setattr(dispatch, "__file__", str(tmp_path / "agents/watcher_dispatch.py"))
++    monkeypatch.setattr(dispatch, "_get_build_llm_context", lambda: lambda **kw: (None, None, None))
++    config = SimpleNamespace(halt_file="custom.halt", use_llm=False)
++    watcher = SimpleNamespace(config=config)
++    calls = []
++
++    def launch(agent, scope, **kw):
++        calls.append(scope)
++        return True
++
++    monkeypatch.setattr(dispatch, "dispatch_learning_loop", launch)
++    policy_path = Path("watcher_policies.json")
++
++    def policy(value="watcher", **overrides):
++        settings = {"trigger_approval_limits": {"max_streak": 3, "cooldown_graded_draws": 3}}
++        if value is not None:
++            settings["trigger_approver"] = {"retrain": value}
++        policy_path.write_text(json.dumps(dict(settings, **overrides)))
++        return Chapter13TriggerManager()
++
++    def write(manager, action=TriggerAction.LEARNING_LOOP, **context):
++        ev = TriggerEvaluation(True, TriggerType.HIT_RATE_COLLAPSE, action, 1.0, "fixture")
++        if context:
++            manager.trigger_approval_context = context
++        return Path(manager.request_approval(ev))
++
++    def queue(**fields):
++        folder = Path("watcher_requests")
++        folder.mkdir(exist_ok=True)
++        path = folder / "fixture.json"
++        path.write_text(json.dumps({"request_id": "fixture", "request_type": "learning_loop",
++                                    **fields}))
++        return path
++
++    return SimpleNamespace(watcher=watcher, calls=calls, policy=policy, write=write, queue=queue,
++                           scan=lambda **kw: dispatch._scan_watcher_requests(watcher, **kw),
++                           process=lambda path, **kw: dispatch.process_chapter_13_request(
++                               watcher, str(path), **kw))
++
++
++def state():
++    return json.loads(Path("watcher_trigger_approvals/state.json").read_text())
++
++
++def records():
++    return list(state()["decisions"].values())
++
++
++def draw_id(index):
++    return f"2030-01-{index:02d}:midday"
++
++
++def evidence(index=1, *, hit=False):
++    char = format(index, "x")
++    return {"cycle_id": f"cycle-{index}", "stream_id": "primary", "dataset_version": "v1",
++            "dataset_sha256": "f" * 64, "draw_id": draw_id(index),
++            "grade_id": char * 64, "grade_state": "GRADED_HIT" if hit else "GRADED_MISS"}
++
++
++def authority(monkeypatch, snapshot):
++    # Base tests exercise the actual entry points even before this module exists.
++    try:
++        from agents import watcher_trigger_approval as approval
++    except ImportError:
++        return
++    monkeypatch.setattr(approval, "read_authority", lambda root: snapshot)
++
++
++def snapshot(*grades, charges=(), **overrides):
++    return {"current": dict(grades[-1], grade_ref="grades:7", seal_ref="seals:9",
++                            seal_sha256="c" * 64, receipt_ref="receipts:9",
++                            receipt_sha256="d" * 64, **overrides),
++            "grades": list(grades), "charges": list(charges)}
++
++
++@pytest.mark.parametrize("setting", ["person", None, "invalid"])
++@pytest.mark.parametrize("route", ["orchestrator", "watcher"])
++def test_default_slot_and_queue_wait(rig, setting, route):
++    mgr = rig.policy(setting, approval_route=route)
++    assert rig.write(mgr) == Path("pending_approval.json")
++    assert mgr.check_approval()["status"] == "pending"
++    queued = rig.queue()
++    assert rig.process(queued) == "WAITING_FOR_PERSON"
++    assert queued.exists() and rig.calls == []
++
++
++def test_bound_launch_and_duplicate(rig, monkeypatch):
++    grade = evidence()
++    authority(monkeypatch, snapshot(grade))
++    path = rig.write(rig.policy(), evidence=grade, provenance="accepted")
++    assert path != Path("pending_approval.json") and not Path("pending_approval.json").exists()
++    calls = rig.calls
++
++    def launch(agent, scope, **kw):
++        assert records()[0]["outcome"] == "approved"
++        assert records()[0]["approver"] == "watcher"
++        calls.append(scope)
++        return True
++
++    monkeypatch.setattr(dispatch, "dispatch_learning_loop", launch)
++    assert rig.scan(dry_run=True) == 0
++    assert not Path("watcher_trigger_approvals/state.json").exists()
++    rig.scan()
++    rig.process(path)
++    rig.scan()
++    assert calls == ["steps_3_5_6"]
++    assert records()[0]["launch"]["outcome"] == "completed"
++
++
++@pytest.mark.parametrize("provenance", ["escalated", "rejected", "audit_only", "ineligible"])
++def test_nonactionable_and_full_search(rig, provenance):
++    mgr = rig.policy()
++    request = rig.write(mgr, evidence=evidence(), provenance=provenance)
++    rig.scan()
++    assert records()[0]["reason"] == "PROPOSAL_" + provenance.upper()
++    assert not Path("pending_approval.json").exists() and rig.calls == []
++    assert rig.write(mgr, TriggerAction.FULL_PIPELINE) == Path("pending_approval.json")
++
++
++@pytest.mark.parametrize("field,value", [
++    ("cycle_id", "old"), ("stream_id", "other"), ("dataset_version", "old"),
++    ("grade_id", "b" * 64), ("grade_state", "ABSTAINED"),
++])
++def test_current_final_grade_binding(rig, monkeypatch, field, value):
++    grade = evidence()
++    changed = dict(grade, **{field: value})
++    current = dict(snapshot(grade)["current"], **changed)
++    authority(monkeypatch, {"current": current, "grades": [changed], "charges": []})
++    rig.write(rig.policy(), evidence=grade, provenance="accepted")
++    rig.scan()
++    assert records()[0]["outcome"] == ("pending" if value == "ABSTAINED" else "refused")
++    assert rig.calls == []
++
++
++@pytest.mark.parametrize("halt", ["custom.halt", "watcher_halt.flag"])
++def test_stop(rig, monkeypatch, halt):
++    grade = evidence()
++    authority(monkeypatch, snapshot(grade))
++    rig.write(rig.policy(), evidence=grade, provenance="accepted")
++    Path(halt).touch()
++    rig.scan()
++    assert records()[0]["reason"] == "HALTED" and rig.calls == []
++
++
++@pytest.mark.parametrize("kind,scope,reason", [
++    ("pipeline_rerun", "full", "ACTION_NOT_ALLOWED"),
++    ("learning_loop", "full", "ACTION_NOT_ALLOWED"),
++    ("learning_loop", "steps_3_5_6", "MODE_NOT_ACTIONABLE"),
++])
++def test_direct_queue_refusals(rig, kind, scope, reason):
++    rig.policy()
++    assert rig.process(rig.queue(request_type=kind, scope=scope)) == "REFUSED"
++    assert records()[0]["reason"] == reason and rig.calls == []
++
++
++def test_restart_and_cooldown(rig, monkeypatch):
++    from importlib import import_module
++    grade = evidence()
++    authority(monkeypatch, snapshot(grade))
++    mgr = rig.policy()
++    rig.write(mgr, evidence=grade, provenance="accepted")
++    rig.scan()
++    grade2 = evidence(2)
++    authority(monkeypatch, snapshot(grade, grade2))
++    rig.write(mgr, evidence=grade2, provenance="accepted")
++    rig.scan()
++    assert {row["reason"] for row in records()} == {"ELIGIBLE", "COOLDOWN"}
++    approval = import_module("agents.watcher_trigger_approval")
++    grade3 = evidence(3)
++    authority(monkeypatch, snapshot(grade, grade2, grade3))
++    rig.write(mgr, evidence=grade3, provenance="accepted")
++    monkeypatch.setattr(approval, "boot_id", lambda: "new-boot")
++    rig.scan()
++    assert "STALE_BOOT" in {row["reason"] for row in records()}
++    assert len(rig.calls) == 1
++
++
++@pytest.mark.parametrize("flags", [(False, False), (False, True), (True, False), (True, True)])
++def test_synthetic_flags_grant_no_watcher_authority(rig, flags):
++    mgr = rig.policy(test_mode=flags[0], auto_approve_in_test_mode=flags[1])
++    rig.write(mgr, evidence=evidence(), provenance="accepted")
++    rig.scan()
++    assert records()[0]["reason"] == ("SYNTHETIC_POLICY" if any(flags) else "AUTHORITY_UNAVAILABLE")
++    assert rig.calls == []
++
++
++def test_request_commitment_and_manual_commands(rig, monkeypatch, capsys):
++    from chapter_13_triggers import main
++    import sys
++
++    mgr = rig.policy()
++    path = rig.write(mgr, evidence=evidence(), provenance="accepted")
++    assert path != Path("pending_approval.json")
++    original = path.read_bytes()
++    legacy = Path("pending_approval.json")
++    legacy.write_bytes(original)
++    monkeypatch.setattr(Chapter13TriggerManager, "execute_learning_loop",
++                        lambda *_: pytest.fail("manual command launched"))
++    for command in ("--approve", "--reject"):
++        monkeypatch.setattr(sys, "argv", ["chapter_13_triggers.py", command])
++        main()
++        assert legacy.read_bytes() == original
++        assert "require person mode" in capsys.readouterr().out
++    legacy.unlink()
++
++    from agents.watcher_trigger_approval import digest
++
++    altered = json.loads(original)
++    altered["created_at"] = "changed even with a recomputed self digest"
++    altered.pop("payload_sha256")
++    altered["payload_sha256"] = digest(altered)
++    path.write_text(json.dumps(altered))
++    rig.scan()
++    assert records()[0]["reason"] == "REQUEST_CHANGED" and rig.calls == []
++
++
++@pytest.mark.parametrize("halt", ["custom.halt", "watcher_halt.flag"])
++def test_stop_after_approval(rig, monkeypatch, halt):
++    grade = evidence()
++    authority(monkeypatch, snapshot(grade))
++    path = rig.write(rig.policy(), evidence=grade, provenance="accepted")
++    assert path != Path("pending_approval.json")
++    from agents import watcher_trigger_approval as approval
++
++    save = approval.write_json_atomic
++
++    def stop_after_write(path, data):
++        result = save(path, data)
++        if Path(path).name == "state.json" and any(
++                row.get("approved_at") for row in data["decisions"].values()):
++            Path(halt).touch()
++        return result
++
++    monkeypatch.setattr(approval, "write_json_atomic", stop_after_write)
++    rig.scan()
++    assert records()[0]["launch"]["reason"] == "HALTED_AT_HANDOFF"
++    assert rig.calls == []
++    state = json.loads(Path("watcher_trigger_approvals/state.json").read_text())
++    assert state["limits"]["global"]["streak"] == 0
++    assert state["limits"]["global"]["approved_at_draw"] == 1
++
++
++def test_durable_write_failure_and_failed_launch(rig, monkeypatch, caplog):
++    grade = evidence()
++    authority(monkeypatch, snapshot(grade))
++    path = rig.write(rig.policy(), evidence=grade, provenance="accepted")
++    assert path != Path("pending_approval.json")
++    from agents import watcher_trigger_approval as approval
++
++    save = approval.write_json_atomic
++
++    def storage_failure(path, data):
++        if Path(path).name == "state.json" and data["decisions"]:
++            raise OSError("fixture full disk")
++        return save(path, data)
++
++    with monkeypatch.context() as patch:
++        patch.setattr(approval, "write_json_atomic", storage_failure)
++        rig.scan()
++    assert not records() and rig.calls == []
++    assert "fixture full disk" in caplog.text
++
++    def fail(agent, scope, *, _approval_hook):
++        assert records()[0]["launch"]["outcome"] == "intent"
++        child = _approval_hook.intent(3, ["synthetic-only"])
++        _approval_hook.launch_failed(child, "PopenFailed")
++        return False
++
++    monkeypatch.setattr(dispatch, "dispatch_learning_loop", fail)
++    rig.scan()
++    result = records()[0]
++    journal = Path("watcher_trigger_approvals") / result["launch"]["journal"]
++    assert [json.loads(line)["event"] for line in journal.read_text().splitlines()] == [
++        "intent", "launch_failed"]
++    assert result["launch"]["outcome"] == "failed"
++
++
++@pytest.mark.parametrize("phase", ["approval", "intent", "live", "ended"])
++def test_interrupted_launch_reconciliation(rig, monkeypatch, phase):
++    grade = evidence()
++    authority(monkeypatch, snapshot(grade))
++    mgr = rig.policy()
++    path = rig.write(mgr, evidence=grade, provenance="accepted")
++    assert path != Path("pending_approval.json")
++    from agents import watcher_trigger_approval as approval
++
++    if phase == "approval":
++        with monkeypatch.context() as patch:
++            def crash(*args, **kwargs):
++                raise SystemExit("before intent")
++            patch.setattr(approval, "_launch", crash)
++            with pytest.raises(SystemExit, match="before intent"):
++                rig.scan()
++    else:
++        def crash(agent, scope, *, _approval_hook):
++            if phase != "intent":
++                key = _approval_hook.intent(5, ["synthetic-only"])
++                _approval_hook.started(key, 123)
++                if phase == "ended":
++                    _approval_hook.ended(key, 0)
++            raise SystemExit("during dispatch")
++        with monkeypatch.context() as patch:
++            patch.setattr(dispatch, "dispatch_learning_loop", crash)
++            with pytest.raises(SystemExit, match="during dispatch"):
++                rig.scan()
++
++    if phase == "live":
++        monkeypatch.setattr(approval, "child_states", lambda path: {
++                                json.loads(path.read_text().splitlines()[0])["key"]: {"state": "alive"}
++                            })
++    assert rig.process(path) == "ALREADY_DECIDED"
++    assert rig.calls == []
++    launch = records()[0]["launch"]
++    assert launch["outcome"] == {"approval": "prevented", "intent": "attention",
++                                 "live": "intent", "ended": "interrupted"}[phase]
++    if phase in ("intent", "live"):
++        grade2 = evidence(2)
++        authority(monkeypatch, snapshot(grade, grade2))
++        rig.write(mgr, evidence=grade2, provenance="accepted")
++        rig.scan()
++        assert {"intent": "LAUNCH_UNRESOLVED", "live": "CHILD_RUNNING"}[phase] in {
++            row["reason"] for row in records()}
++
++
++def test_daemon_scan_cli_and_direct_call_share_claim(rig, monkeypatch):
++    from concurrent.futures import ThreadPoolExecutor
++    from threading import Event
++    import sys
++    from agents import watcher_agent
++    from chapter_13_triggers import main as chapter13_main
++
++    grade = evidence()
++    authority(monkeypatch, snapshot(grade))
++    path = rig.write(rig.policy(), evidence=grade, provenance="accepted")
++    # The base CLI sees zero queue files unless a real request is staged.
++    queued = rig.queue()
++    queued.write_bytes(path.read_bytes())
++    rig.watcher._scan_watcher_requests = rig.scan
++    monkeypatch.setattr(watcher_agent, "WatcherAgent", lambda config: rig.watcher)
++    started, finish = Event(), Event()
++
++    def hold(agent, scope, **kwargs):
++        rig.calls.append(scope)
++        started.set()
++        assert finish.wait(5)
++        return True
++
++    monkeypatch.setattr(dispatch, "dispatch_learning_loop", hold)
++    with ThreadPoolExecutor(1) as pool:
++        future = pool.submit(rig.scan)
++        try:
++            assert path != Path("pending_approval.json")
++            assert started.wait(5)
++            assert rig.process(queued) == "CLAIM_BUSY"
++            for command in ("--approve", "--reject"):
++                monkeypatch.setattr(sys, "argv", ["chapter_13_triggers.py", command])
++                assert chapter13_main() == 1
++            monkeypatch.setattr(sys, "argv", ["watcher_agent.py", "--no-llm", "--process-requests"])
++            with pytest.raises(SystemExit) as rc:
++                watcher_agent.main()
++            assert rc.value.code == 0
++        finally:
++            finish.set()
++            future.result(5)
++    assert rig.calls == ["steps_3_5_6"]
++    assert len(records()) == 1
++
++
++def test_cap_charges_duplicate_grades_and_counted_hit(rig, monkeypatch):
++    grades = [evidence(i) for i in range(1, 6)]
++    authority(monkeypatch, snapshot(grades[0]))
++    mgr = rig.policy()
++    assert rig.write(mgr, evidence=grades[0], provenance="accepted") != Path("pending_approval.json")
++    rig.scan()
++    refused = {"id": "refusal", "kind": "refused_retrain", "cycle_id": "swap-a", "draw_id": draw_id(3)}
++    rollbacks = [{"id": f"rollback-{i}", "kind": "same_model_rollback", "model_id": "model-a",
++                  "cycle_id": f"swap-{i}", "draw_id": draw_id(4)} for i in (1, 2)]
++    authority(monkeypatch, snapshot(*grades, charges=[refused, *rollbacks]))
++    rig.write(mgr, evidence=grades[-1], provenance="accepted")
++    rig.scan()
++    rig.scan()
++    state = json.loads(Path("watcher_trigger_approvals/state.json").read_text())
++    assert state["limits"]["global"]["streak"] == 3
++    assert [n["code"] for n in state["notices"]].count("CAP_REACHED") == 1
++    assert len(rig.calls) == 1
++    hit = evidence(6, hit=True)
++    miss = evidence(7)
++    authority(monkeypatch, snapshot(*grades, grades[-1], hit, miss, charges=[refused, *rollbacks]))
++    rig.write(mgr, evidence=miss, provenance="accepted")
++    rig.scan()
++    state = json.loads(Path("watcher_trigger_approvals/state.json").read_text())
++    assert len(state["limits"]["global"]["draws"]) == 7
++    assert state["limits"]["global"]["streak"] == 1 and len(rig.calls) == 2
++
++
++@pytest.mark.parametrize("route", ["orchestrator", "watcher"])
++@pytest.mark.parametrize("flags", [(False, False), (False, True), (True, False), (True, True)])
++def test_orchestrator_counted_origin_and_legacy_synthetic_control(rig, monkeypatch, route, flags):
++    import chapter_13_orchestrator as c13
++
++    def cycle(setting):
++        manager = rig.policy(setting, approval_route=route, test_mode=flags[0],
++                             auto_approve_in_test_mode=flags[1])
++        ev = TriggerEvaluation(True, TriggerType.HIT_RATE_COLLAPSE, TriggerAction.LEARNING_LOOP,
++                               1.0, "fixture")
++        monkeypatch.setattr(manager, "evaluate_triggers", lambda _: ev)
++        monkeypatch.setattr(manager, "increment_run_counter", lambda: None)
++        orchestrator = c13.Chapter13Orchestrator.__new__(c13.Chapter13Orchestrator)
++        orchestrator.trigger_manager = manager
++        orchestrator.policies_path = manager.policies_path
++        orchestrator.policies = manager.policies
++        orchestrator.loop_cycle_id = "counted-cycle"
++        orchestrator._diag_kwargs = {"pool_source": "sealed"}
++        orchestrator._detect_hit_regression = lambda _: False
++        orchestrator._log_cycle = lambda _: None
++        orchestrator.cycles_completed = 0
++        orchestrator.use_llm = True
++        orchestrator._check_llm_server = lambda: True
++        orchestrator.llm_advisor = SimpleNamespace(analyze_diagnostics=lambda _: SimpleNamespace(
++            to_dict=lambda: {}, recommended_action=SimpleNamespace(value="RETRAIN")))
++        orchestrator.acceptance_engine = SimpleNamespace(validate_proposal=lambda *args:
++            SimpleNamespace(to_dict=lambda: {}, result=c13.ValidationResult.ACCEPT))
++        result = orchestrator.run_cycle()
++        return result, manager.last_request
++
++    sealed = {"counted_due_new": True, "primary_arm": "primary", "dataset_pointer": "pointer-ref",
++              "sealed_ledger": "ledger-ref", "grading_version_id": "v1",
++              "grading_dataset_sha256": "a" * 64, "due_target": {"date": "2026-01-01", "session": "am"},
++              "due_grade": {"arm_id": "primary", "state": "GRADED_MISS", "ledger_line": 1,
++                            "record_sha256": "b" * 64, "membership_hit": False}}
++    monkeypatch.setattr(c13, "generate_diagnostics", lambda **kw: {"sealed_grading": sealed})
++    monkeypatch.setattr(c13, "save_diagnostics", lambda _: None)
++
++    result, _ = cycle("person")
++    uses_bypass = all(flags) and route == "orchestrator"
++    assert result["outcome"] == ("auto_executed_test_mode" if uses_bypass else "pending_approval")
++    pending = Path("pending_approval.json")
++    assert pending.exists() != uses_bypass
++    pending.unlink(missing_ok=True)
++
++    result, request = cycle("watcher")
++    assert result["outcome"] == "pending_approval" and not pending.exists()
++    stored = json.loads(Path(request["path"]).read_bytes())
++    assert stored["evidence"]["cycle_id"] == "counted-cycle" and stored["provenance"] == "accepted"
++    rig.scan()
++    assert records()[0]["reason"] == ("SYNTHETIC_POLICY" if any(flags) else "AUTHORITY_UNAVAILABLE")
++
++
++@pytest.mark.parametrize("damage", ["receipt_ref", "seal_sha256"])
++def test_damaged_seal_or_receipt(rig, monkeypatch, damage):
++    grade = evidence()
++    damaged = snapshot(grade)
++    damaged["current"][damage] = None
++    authority(monkeypatch, damaged)
++    rig.write(rig.policy(), evidence=grade, provenance="accepted")
++    rig.scan()
++    assert records()[0]["reason"] == "AUTHORITY_UNAVAILABLE" and rig.calls == []
++
++
++def test_audit_artifact_and_selfplay_control(rig, monkeypatch):
++    rig.policy()
++    mgr = Chapter13TriggerManager(approval_requests="audit_only",
++                                 audit_request_path=str(Path("audit.json").resolve()))
++    artifact = rig.write(mgr)
++    sealed_bytes = artifact.read_bytes()
++    assert json.loads(sealed_bytes)["status"] == "audit_only"
++    assert not Path("pending_approval.json").exists()
++    queue = rig.queue()
++    queue.write_bytes(sealed_bytes)
++    assert rig.process(queue) == "REFUSED"
++    assert records()[0]["reason"] == "MODE_NOT_ACTIONABLE"
++    assert artifact.read_bytes() == sealed_bytes and queue.read_bytes() == sealed_bytes
++    queue = rig.queue(request_type="selfplay_retrain")
++    monkeypatch.setattr(dispatch, "_validate_selfplay_request", lambda *args: True)
++    launches = []
++    monkeypatch.setattr(dispatch, "dispatch_selfplay", lambda *args: launches.append("selfplay") or True)
++    assert rig.process(queue) == "COMPLETED"
++    assert launches == ["selfplay"] and rig.calls == []
++
++
++def test_real_dispatch_step_order_and_child_journal(rig, monkeypatch):
++    grade = evidence()
++    authority(monkeypatch, snapshot(grade))
++    assert rig.write(rig.policy(), evidence=grade, provenance="accepted") != Path("pending_approval.json")
++    monkeypatch.setattr(dispatch, "dispatch_learning_loop", REAL_DISPATCH)
++    steps = []
++
++    def run_step(step, *, _loop):
++        assert records()[0]["launch"]["outcome"] == "intent"
++        key = _loop.intent(step, ["synthetic-step-command"])
++        _loop.started(key, 123)
++        _loop.ended(key, 0)
++        steps.append(step)
++        return {"success": True}
++
++    rig.watcher.run_step = run_step
++    rig.watcher.evaluate_results = lambda *a: (SimpleNamespace(recommended_action="proceed"), None)
++    rig.scan()
++    assert steps == [3, 5, 6]
++    launch = records()[0]["launch"]
++    journal = Path("watcher_trigger_approvals") / launch["journal"]
++    assert [json.loads(line)["event"] for line in journal.read_text().splitlines()] == [
++        "intent", "started", "ended"] * 3
++    assert launch["outcome"] == "completed"
++
++
++def test_legacy_pending_during_switch_and_busy_retry(rig, monkeypatch):
++    grade = evidence()
++    authority(monkeypatch, snapshot(grade))
++    legacy = rig.write(rig.policy("person"))
++    raw = legacy.read_bytes()
++    mgr = rig.policy()
++    path = rig.write(mgr, evidence=grade, provenance="accepted")
++    assert path != legacy and legacy.read_bytes() == raw
++    rig.scan()
++    assert records()[0]["reason"] == "LEGACY_PENDING"
++    monkeypatch.setattr(mgr, "execute_learning_loop", lambda steps: steps == [3, 5, 6])
++    rig.policy("person")
++    assert mgr.approve_request()
++    rig.policy()
++    rig.watcher._pipeline_running = True
++    rig.write(mgr, evidence=grade, provenance="accepted")
++    rig.scan()
++    assert {row["reason"] for row in records()} == {"LEGACY_PENDING", "RUN_BUSY"}
++    assert rig.calls == []
++    rig.watcher._pipeline_running = False
++    rig.scan()
++    assert rig.calls == ["steps_3_5_6"]
++
++
++def test_cooldown_counts_distinct_draws_and_releases_at_three(rig, monkeypatch):
++    grades = [evidence(i) for i in range(1, 5)]
++    authority(monkeypatch, snapshot(grades[0]))
++    mgr = rig.policy()
++    assert rig.write(mgr, evidence=grades[0], provenance="accepted") != Path("pending_approval.json")
++    rig.scan()
++    authority(monkeypatch, snapshot(*grades[:2], grades[1], grades[2]))
++    rig.write(mgr, evidence=grades[2], provenance="accepted")
++    rig.scan()
++    assert "COOLDOWN" in {row["reason"] for row in records()}
++    assert len(rig.calls) == 1
++    authority(monkeypatch, snapshot(*grades))
++    rig.write(mgr, evidence=grades[-1], provenance="accepted")
++    rig.scan()
++    assert len(rig.calls) == 2
++
++
++# Fix-round regressions adapted from attack l005a.
++
++
++def go(rig, monkeypatch, grades):
++    authority(monkeypatch, snapshot(*grades))
++    path = rig.write(rig.policy(), evidence=grades[-1], provenance="accepted")
++    rig.scan()
++    return path
++
++
++def reasons():
++    return [row["reason"] for row in records()]
++
++
++def orch(rig, monkeypatch, result=None, action=None, llm_up=True, setting="watcher"):
++    """Run the real cycle with synthetic diagnostics, a stub advisor and acceptance."""
++    import chapter_13_orchestrator as orchestrator
++    manager = rig.policy(setting, v1_approval_required={"retrain_execution": True})
++    trigger = TriggerEvaluation(True, TriggerType.HIT_RATE_COLLAPSE,
++                                TriggerAction.LEARNING_LOOP, 1.0, "fixture")
++    manager.evaluate_triggers = lambda diagnostics: trigger
++    manager.increment_run_counter = lambda: None
++    cycle = orchestrator.Chapter13Orchestrator.__new__(orchestrator.Chapter13Orchestrator)
++    cycle.trigger_manager = manager
++    cycle.policies = manager.policies
++    cycle.policies_path = manager.policies_path
++    cycle._diag_kwargs = {"pool_source": "sealed"}
++    cycle.use_llm = True
++    cycle.auto_start_llm = False
++    cycle.cycles_completed = 0
++    cycle._check_llm_server = lambda: llm_up
++    cycle._detect_hit_regression = lambda diagnostics: False
++    proposal = SimpleNamespace(recommended_action=SimpleNamespace(value=action), to_dict=lambda: {})
++    cycle.llm_advisor = SimpleNamespace(analyze_diagnostics=lambda diagnostics: proposal)
++    cycle.acceptance_engine = SimpleNamespace(validate_proposal=lambda *args: SimpleNamespace(
++        result=result, reason="fixture", violations=[], to_dict=lambda: {}))
++    cycle.loop_cycle_id = "cycle-1"
++    sealed = {"counted_due_new": True, "primary_arm": "a", "dataset_pointer": "p",
++              "sealed_ledger": "l", "grading_version_id": "v", "grading_dataset_sha256": "f" * 64,
++              "due_target": {"date": "2030-01-01", "session": "midday"},
++              "due_grade": {"state": "GRADED_MISS", "arm_id": "a", "record_sha256": "e" * 64,
++                            "ledger_line": 1, "membership_hit": False}}
++    monkeypatch.setattr(orchestrator, "generate_diagnostics", lambda **kwargs: {
++        "draw_id": "x", "sealed_grading": sealed, "summary_flags": ["REGIME_SHIFT_POSSIBLE"]})
++    monkeypatch.setattr(orchestrator, "save_diagnostics", lambda diagnostics: None)
++    if setting == "watcher":
++        from agents.watcher_trigger_approval import grade_reference
++        authority(monkeypatch, snapshot(grade_reference("cycle-1", sealed)))
++    return cycle
++
++
++def test_orch_accepted_WAIT_does_not_retrain(rig, monkeypatch):
++    from chapter_13_acceptance import ValidationResult as V
++    result = orch(rig, monkeypatch, V.ACCEPT, "WAIT").run_cycle()
++    rig.scan()
++    assert result["outcome"] == "no_action_needed"
++    assert rig.calls == [] and not list(Path("watcher_trigger_approvals/requests").glob("*.json"))
++
++
++def test_orch_llm_configured_but_down_skips_human_check(rig, monkeypatch):
++    result = orch(rig, monkeypatch, llm_up=False).run_cycle()
++    rig.scan()
++    rig.scan()
++    assert result["outcome"] == "pending_approval"
++    assert rig.calls == [] and reasons() == ["HUMAN_CHECK_UNAVAILABLE"]
++    assert records()[0]["outcome"] == "pending"
++    assert [row["code"] for row in state()["notices"]] == ["HUMAN_CHECK_UNAVAILABLE"]
++
++
++def test_orch_trigger_while_claim_is_held_is_not_lost(rig, monkeypatch):
++    from chapter_13_acceptance import ValidationResult as V
++    o = orch(rig, monkeypatch, V.ACCEPT, "RETRAIN")
++    from agents.watcher_trigger_approval import claim
++
++    with claim(Path.cwd()):          # a retrain, or just a poll, in the WATCHER process
++        r = o.run_cycle()
++    assert r["outcome"] != "error" and list(Path("watcher_trigger_approvals").glob("requests/*.json")), r
++
++
++def test_cap_survives_stream_change(rig, monkeypatch):
++    for n in (1, 4, 7):
++        go(rig, monkeypatch, [evidence(i) for i in range(1, n+1)])
++    assert len(rig.calls) == 3
++    grade = dict(evidence(8), stream_id="other-arm")
++    go(rig, monkeypatch, [evidence(i) for i in range(1, 8)] + [grade])
++    assert len(rig.calls) == 3
++    assert "CAP_REACHED" in reasons()
++
++
++def test_regraded_draw_changes_streak(rig, monkeypatch):
++    for n in (1, 4, 7):
++        go(rig, monkeypatch, [evidence(i) for i in range(1, n+1)])
++    # draw 7 is regraded (new governing publication): it was a hit
++    gs = [evidence(i) for i in range(1, 7)] + [evidence(7, hit=True)] + [evidence(i) for i in (8, 9, 10)]
++    go(rig, monkeypatch, gs)
++    limits = next(iter(state()["limits"].values()))
++    assert limits["last_hit_ordinal"] == 6 and len(rig.calls) == 4
++
++    # A later correction to a miss restores the prior charges.
++    go(rig, monkeypatch, [evidence(i) for i in range(1, 13)])
++    assert next(iter(state()["limits"].values()))["last_hit_ordinal"] is None
++    assert len(rig.calls) == 4
++
++
++@pytest.mark.parametrize("command", ["approve_request", "reject_request"])
++def test_legacy_manual_approve_refused_while_watcher(rig, monkeypatch, command):
++    path = rig.write(rig.policy("person"))
++    original = path.read_bytes()
++    manager = rig.policy("watcher")
++    monkeypatch.setattr(manager, "execute_learning_loop", lambda steps: pytest.fail("manual launch"))
++    assert getattr(manager, command)() is False
++    assert path.read_bytes() == original
++
++
++def test_legacy_being_processed_by_poll_still_holds(rig, monkeypatch):
++    path = rig.write(rig.policy("person"))
++    request = json.loads(path.read_text())
++    path.write_text(json.dumps(dict(request, status="processing_by_watcher")))
++    go(rig, monkeypatch, [evidence(1)])
++    assert rig.calls == [] and reasons() == ["LEGACY_PENDING"]
++
++
++def test_damaged_request_file_does_not_block_later_requests(rig, monkeypatch):
++    manager = rig.policy()
++    damaged = rig.write(manager, evidence=evidence(1), provenance="accepted")
++    damaged.write_bytes(damaged.read_bytes()[:40])
++    os.utime(damaged, (1, 1))
++    go(rig, monkeypatch, [evidence(1)])
++    rig.scan()
++    assert len(rig.calls) == 1
++    assert sorted(reasons()) == ["ELIGIBLE", "REQUEST_INVALID"]
++
++
++def test_provider_unexpected_error_is_contained(rig, monkeypatch):
++    from agents import watcher_trigger_approval as approval
++
++    def unavailable(root):
++        raise RuntimeError("fixture provider failure")
++
++    monkeypatch.setattr(approval, "read_authority", unavailable)
++    monkeypatch.setattr(dispatch, "_validate_selfplay_request", lambda *args: True)
++    monkeypatch.setattr(dispatch, "dispatch_selfplay", lambda *args: rig.calls.append("selfplay") or True)
++    rig.write(rig.policy(), evidence=evidence(1), provenance="accepted")
++    rig.queue(request_type="selfplay_retrain")
++    Path("agents").mkdir()  # Match the scanner's module-relative workspace layout.
++    rig.scan()
++    assert rig.calls == ["selfplay"] and reasons() == ["AUTHORITY_UNAVAILABLE"]
++
++
++def test_daemon_killed_mid_step_then_child_gone_recovers(rig, monkeypatch):
++    from agents import watcher_loop
++
++    def launch(agent, scope, *, _approval_hook):
++        key = _approval_hook.intent(3, ["synthetic"])
++        _approval_hook.started(key, 99999999)
++        raise SystemExit
++
++    with monkeypatch.context() as patch:
++        patch.setattr(dispatch, "dispatch_learning_loop", launch)
++        with pytest.raises(SystemExit):
++            go(rig, patch, [evidence(1)])
++    monkeypatch.setattr(watcher_loop, "proc_start_time", lambda pid: None)
++    go(rig, monkeypatch, [evidence(i) for i in range(1, 5)])
++    assert rig.calls == ["steps_3_5_6"]
++
++
++@pytest.mark.parametrize("condition", ["authority", "busy", "halt"])
++def test_transient_authority_gap_is_retried(rig, monkeypatch, condition):
++    manager = rig.policy()
++    grade = evidence(1)
++    rig.write(manager, evidence=grade, provenance="accepted")
++    authority(monkeypatch, None if condition == "authority" else snapshot(grade))
++    if condition == "busy":
++        rig.watcher._pipeline_running = True
++    if condition == "halt":
++        Path("custom.halt").touch()
++    rig.scan()
++    assert rig.calls == []
++    authority(monkeypatch, snapshot(grade))
++    rig.watcher._pipeline_running = False
++    Path("custom.halt").unlink(missing_ok=True)
++    rig.scan()
++    assert rig.calls == ["steps_3_5_6"]
++
++
++@pytest.mark.parametrize("dry", [False, True])
++def test_person_audit_only_selfplay_file_as_head(rig, dry):
++    rig.policy("person")
++    request = rig.queue(request_type="selfplay_retrain", status="audit_only")
++    assert rig.process(request, dry_run=dry) == "REJECTED"
++    assert not request.exists()
++
++
++def test_stream_id_same_file_other_spelling():
++    from agents.watcher_trigger_approval import grade_reference
++
++    sealed = {"counted_due_new": True, "primary_arm": "a", "dataset_pointer": "p.json",
++              "sealed_ledger": "l", "grading_version_id": "v", "grading_dataset_sha256": "f" * 64,
++              "due_target": {"date": "d", "session": "m"},
++              "due_grade": {"state": "GRADED_MISS", "arm_id": "a",
++                            "record_sha256": "e" * 64, "ledger_line": 1}}
++    assert grade_reference("c", sealed) == grade_reference(
++        "c", dict(sealed, dataset_pointer="./p.json"))
++
++
++def test_cooldown_survives_stream_change(rig, monkeypatch):
++    go(rig, monkeypatch, [evidence(1)])
++    go(rig, monkeypatch, [evidence(1), dict(evidence(2), stream_id="other-arm")])
++    assert rig.calls == ["steps_3_5_6"]
++    assert "COOLDOWN" in reasons()
++
++
++def test_person_commands_and_writer_use_plain_python(rig):
++    rig.policy("person")
++    repo = Path(__file__).resolve().parents[1]
++    script = """
++import sys
++class Imports:
++    def find_spec(self, fullname, *args):
++        if fullname.split('.')[0] in {'agents', 'pydantic', 'torch'}:
++            raise AssertionError('unexpected import: ' + fullname)
++sys.meta_path.insert(0, Imports())
++from chapter_13_triggers import Chapter13TriggerManager, TriggerAction, TriggerEvaluation, TriggerType
++manager = Chapter13TriggerManager()
++evaluation = TriggerEvaluation(True, TriggerType.HIT_RATE_COLLAPSE, TriggerAction.LEARNING_LOOP, 1.0, 'fixture')
++manager.request_approval(evaluation)
++manager.reject_request()
++manager.request_approval(evaluation)
++manager.execute_learning_loop = lambda steps: steps == [3, 5, 6]
++assert manager.approve_request()
++"""
++    result = subprocess.run(["python3", "-S", "-c", script], env=dict(os.environ, PYTHONPATH=str(repo)),
++                            capture_output=True, text=True, check=False)
++    assert result.returncode == 0, result.stderr
++
++
++def test_prevented_approval_state_loss_fails_closed(rig, monkeypatch):
++    grade = evidence()
++    authority(monkeypatch, snapshot(grade))
++    rig.write(rig.policy(), evidence=grade, provenance="accepted")
++    from agents import watcher_trigger_approval as approval
++    with monkeypatch.context() as patch:
++        patch.setattr(approval, "_launch", lambda *a: "REFUSED")
++        rig.scan()
++    Path("watcher_trigger_approvals/state.json").unlink()
++    rig.scan()
++    assert not rig.calls
++
++
++def test_finished_dispatch_with_timed_out_child_recovers(rig, monkeypatch):
++    from agents import watcher_loop
++    monkeypatch.setattr(watcher_loop, "proc_start_time", lambda pid: None)
++
++    def timeout(agent, scope, *, _approval_hook):
++        key = _approval_hook.intent(5, ["synthetic"])
++        _approval_hook.started(key, 99999999)
++        return False
++
++    with monkeypatch.context() as patch:
++        patch.setattr(dispatch, "dispatch_learning_loop", timeout)
++        go(rig, patch, [evidence(1)])
++    go(rig, monkeypatch, [evidence(i) for i in range(1, 5)])
++    assert rig.calls == ["steps_3_5_6"]
++
++
++@pytest.mark.parametrize("point", ["start", "between"])
++def test_dispatch_stop_has_durable_reason(rig, monkeypatch, point):
++    grade = evidence()
++    authority(monkeypatch, snapshot(grade))
++    rig.write(rig.policy(), evidence=grade, provenance="accepted")
++
++    def run_step(step, *, _loop):
++        key = _loop.intent(step, ["synthetic"])
++        _loop.started(key, 123)
++        _loop.ended(key, 0)
++        Path("custom.halt").touch()
++        return {"success": True}
++
++    def launch(agent, scope, *, _approval_hook):
++        if point == "start":
++            Path("custom.halt").touch()
++        return REAL_DISPATCH(agent, scope, _approval_hook=_approval_hook)
++
++    rig.watcher.run_step = run_step
++    rig.watcher.evaluate_results = lambda *a: (SimpleNamespace(recommended_action="proceed"), None)
++    monkeypatch.setattr(dispatch, "dispatch_learning_loop", launch)
++    rig.scan()
++    assert records()[0]["launch"]["reason"] == (
++        "HALTED_AT_DISPATCH" if point == "start" else "HALTED_BETWEEN_STEPS")
++
++
++def test_cycle_binding_receipt_precedes_request_visibility(rig, monkeypatch):
++    grade = evidence()
++    replace = os.replace
++    observed = []
++
++    def observe(source, destination):
++        path = Path(destination)
++        if path.parent.name == "requests" and path.suffix == ".json":
++            observed.append(path.with_suffix(".receipt").exists())
++        return replace(source, destination)
++
++    monkeypatch.setattr(os, "replace", observe)
++    rig.write(rig.policy(), provenance="accepted", evidence=grade)
++    assert observed == [True]
++
++
++
++def test_person_cycle_does_not_import_approval_module(rig, monkeypatch):
++    import builtins
++    from chapter_13_acceptance import ValidationResult
++
++    cycle = orch(rig, monkeypatch, ValidationResult.ACCEPT, "RETRAIN", setting="person")
++    import_module = builtins.__import__
++
++    def guard(name, globals=None, locals=None, fromlist=(), level=0):
++        if name.startswith("agents") and (
++                "watcher_trigger_approval" in name or "watcher_trigger_approval" in (fromlist or ())):
++            raise AssertionError("person cycle loaded the WATCHER approver")
++        return import_module(name, globals, locals, fromlist, level)
++
++    monkeypatch.setattr(builtins, "__import__", guard)
++    assert cycle.run_cycle()["outcome"] == "pending_approval"
++    assert Path("pending_approval.json").exists()
++
++
++def test_withdrawn_hit_holds_approval(rig, monkeypatch):
++    grades = [evidence(i) for i in range(1, 8)]
++    for end in (1, 4, 7):
++        go(rig, monkeypatch, grades[:end])
++    authority(monkeypatch, snapshot(*grades, evidence(8, hit=True)))
++    rig.scan()
++    assert state()["limits"]["global"]["streak"] == 0
++
++    go(rig, monkeypatch, grades + [evidence(i) for i in (9, 10, 11)])
++    assert len(rig.calls) == 3
++    assert "AUTHORITY_UNAVAILABLE" in reasons()
++
++
++def test_shortened_history_holds_approval(rig, monkeypatch):
++    go(rig, monkeypatch, [evidence(i) for i in range(1, 6)])
++    go(rig, monkeypatch, [evidence(i) for i in (9, 10, 11)])
++    assert len(rig.calls) == 1
++    assert "AUTHORITY_UNAVAILABLE" in reasons()
++
++
++@pytest.mark.parametrize("at_cap", [False, True])
++def test_stream_change_with_older_draws_cannot_advance_limits(rig, monkeypatch, at_cap):
++    grades = [evidence(i) for i in range(1, 9)]
++    for end in ((1, 4, 7) if at_cap else (1,)):
++        go(rig, monkeypatch, grades[:end])
++    expected = len(rig.calls)
++    older = [dict(evidence(1, hit=i == 2), draw_id=f"2029-12-2{i}:midday")
++             for i in (1, 2, 3)]
++    end = 8 if at_cap else 2
++    current = dict(grades[end - 1], stream_id="other-arm")
++    go(rig, monkeypatch, older + grades[:end - 1] + [current])
++    assert len(rig.calls) == expected
++    assert ("CAP_REACHED" if at_cap else "COOLDOWN") in reasons()
++    assert sum(n["code"] == "CAP_REACHED" for n in state()["notices"]) == int(at_cap)
++
++
++def test_late_counted_draw_keeps_its_chronological_position(rig, monkeypatch):
++    grades = [evidence(i) for i in range(1, 8)]
++    go(rig, monkeypatch, [grades[0], grades[1], grades[3]])
++    assert len(rig.calls) == 1
++    go(rig, monkeypatch, grades[:6])
++    assert len(rig.calls) == 1 and "COOLDOWN" in reasons()
++    go(rig, monkeypatch, grades)
++    assert len(rig.calls) == 2
++
++
++@pytest.mark.parametrize("kind", ["unreadable", "directory", "dangling", "receipt"])
++def test_unreadable_bound_file_does_not_block_later_request(rig, monkeypatch, kind):
++    bad = rig.write(rig.policy(), evidence=evidence(), provenance="accepted")
++    receipt = bad.with_suffix(".receipt")
++    if kind in ("directory", "dangling"):
++        bad.unlink()
++        if kind == "directory":
++            bad.mkdir()
++        else:
++            bad.symlink_to("missing")
++    else:
++        read_bytes = Path.read_bytes
++        broken = (receipt if kind == "receipt" else bad).resolve()
++
++        def read(path):
++            if path.resolve() == broken:
++                raise PermissionError("fixture unreadable")
++            return read_bytes(path)
++
++        monkeypatch.setattr(Path, "read_bytes", read)
++    os.utime(bad, (1, 1), follow_symlinks=False)
++    go(rig, monkeypatch, [evidence()])
++    assert rig.calls == ["steps_3_5_6"]
++    expected = "REQUEST_RECEIPT_INVALID" if kind == "receipt" else "REQUEST_INVALID"
++    assert expected in reasons()
++
++
++def test_failed_first_state_save_can_retry(rig, monkeypatch):
++    from agents import watcher_trigger_approval as approval
++
++    save = approval.write_json_atomic
++
++    def fail_first(path, value):
++        if path.name == "state.json":
++            raise OSError("fixture full disk")
++        return save(path, value)
++
++    grade = evidence()
++    authority(monkeypatch, snapshot(grade))
++    rig.write(rig.policy(), evidence=grade, provenance="accepted")
++    with monkeypatch.context() as patch:
++        patch.setattr(approval, "write_json_atomic", fail_first)
++        rig.scan()
++    assert rig.calls == []
++    rig.scan()
++    assert rig.calls == ["steps_3_5_6"]
++
++
++@pytest.mark.parametrize("kind, expected", [("selfplay_retrain", "REJECTED"),
++                                            ("fixture_unknown", "UNKNOWN_TYPE")])
++def test_person_audit_queue_decision_uses_existing_log(rig, monkeypatch, kind, expected):
++    logged = []
++    monkeypatch.setattr(dispatch, "_log_dispatch_decision", lambda *args: logged.append(args[3]))
++    rig.policy("person")
++    assert rig.process(rig.queue(request_type=kind, status="audit_only")) == expected
++    assert logged == [expected]
++
++
++def test_retry_preserves_decision_named_in_original_notice(rig, monkeypatch):
++    grade = evidence()
++    rig.write(rig.policy(), evidence=grade, provenance="accepted")
++    authority(monkeypatch, None)
++    rig.scan()
++    previous = records()[0]
++    assert previous["approval_id"] == state()["notices"][0]["approval_id"]
++    authority(monkeypatch, snapshot(grade))
++    rig.scan()
++    assert records()[0]["outcome"] == "approved"
++    assert state().get("prior_decisions", {}).get(previous["approval_id"]) == previous
+diff --git a/watcher_policies.json b/watcher_policies.json
+index 2f060f47f66a0d08f12e4d2c1cadae8b238a4e81..fe8096bf902e8b36a15a292ee1b3d3b444d33f52 100644
+--- a/watcher_policies.json
++++ b/watcher_policies.json
+@@ -198,6 +198,14 @@
+     "info_on_complete": false
+   },
+   "approval_route": "orchestrator",
++  "trigger_approver": {
++    "retrain": "person"
++  },
++  "_trigger_approver_note": "Chapter 13 retrain authority: person or watcher. WATCHER requires the B129 activation prerequisites.",
++  "trigger_approval_limits": {
++    "max_streak": 3,
++    "cooldown_graded_draws": 3
++  },
+   "step1_loopback": {
+     "description": "[B109] A failing window gets a new window search. mode on: when Step 1 or Step 3 ends with fewer than min_own_survivors of the run's OWN survivors (never the cumulative file), or Step 5 exits with step5_all_families_failed_exit_code, WATCHER replaces the failed Step 1 search by a new one with no pins and returns to Step 1, at most max_loopbacks times in a chain (only a search opened by the operator, or a window that passed Step 5, starts a new count), then escalates. off (default): today's behaviour.",
+     "mode": "off",

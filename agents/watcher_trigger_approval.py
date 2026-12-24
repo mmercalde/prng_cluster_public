@@ -1,0 +1,651 @@
+"""B129 Chapter 13 trigger authority, separate from routing and the replay fixture."""
+from contextlib import contextmanager
+from datetime import date, datetime, timezone
+import fcntl
+import hashlib
+import json
+import logging
+import os
+from pathlib import Path
+from stat import S_ISREG
+from uuid import uuid4
+
+from agents.watcher_loop import ChildJournal, StepHook, child_states, fsync_dir, write_json_atomic
+
+from chapter_13_triggers import read_trigger_policy as load_policy, select_trigger_approver as selected
+from pool_contract import SESSIONS, time_order_key
+
+logger = logging.getLogger(__name__)
+DIRECTORY = "watcher_trigger_approvals"
+POLICY = "watcher_policies.json"
+SCOPE = "steps_3_5_6"
+STEPS = [3, 5, 6]
+FINAL = ("GRADED_HIT", "GRADED_MISS")
+EVIDENCE = ("cycle_id", "stream_id", "dataset_version", "dataset_sha256",
+            "draw_id", "grade_id", "grade_state")
+REFERENCES = ("grade_ref", "seal_ref", "seal_sha256", "receipt_ref", "receipt_sha256")
+RETRYABLE = ("AUTHORITY_UNAVAILABLE", "RUN_BUSY", "HALTED", "CHILD_RUNNING")
+
+
+def now():
+    return datetime.now(timezone.utc).isoformat()
+
+
+def digest(value):
+    return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":"),
+                                     allow_nan=False).encode()).hexdigest()
+
+
+def read_object(path):
+    value = json.loads(Path(path).read_bytes())
+    if not isinstance(value, dict):
+        raise ValueError(f"Expected a JSON object in {path}")
+    return value
+
+
+def boot_id():
+    value = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+    if not value:
+        raise ValueError("Empty boot identity")
+    return value
+
+
+def grade_reference(cycle_id, sealed):
+    """Project the grade that fired the trigger, for comparison with item 26."""
+    grade = sealed.get("due_grade") or {}
+    target = sealed.get("due_target") or {}
+    if not (sealed.get("counted_due_new") is True and grade.get("state") in FINAL
+            and grade.get("arm_id") == sealed.get("primary_arm")
+            and all(target.get(key) for key in ("date", "session"))
+            and grade.get("record_sha256") and grade.get("ledger_line") is not None
+            and all(sealed.get(key) for key in ("dataset_pointer", "sealed_ledger", "primary_arm",
+                                                "grading_version_id", "grading_dataset_sha256"))):
+        return None
+    return {
+        "cycle_id": cycle_id,
+        "stream_id": digest([os.path.normpath(sealed["dataset_pointer"]),
+                             os.path.normpath(sealed["sealed_ledger"]), sealed["primary_arm"]]),
+        "dataset_version": sealed["grading_version_id"],
+        "dataset_sha256": sealed["grading_dataset_sha256"],
+        "draw_id": f"{target['date']}:{target['session']}",
+        "grade_id": digest({key: grade.get(key) for key in
+                            ("state", "arm_id", "record_sha256", "ledger_line", "membership_hit")}),
+        "grade_state": grade["state"],
+    }
+
+
+def read_authority(root):
+    """Item 26 must verify authoritative current grading and return its ordered evidence."""
+    try:
+        from agents.watcher_retrain_grade import read_trigger_authority
+    except ModuleNotFoundError as exc:
+        if exc.name != "agents.watcher_retrain_grade":
+            raise
+        return None
+    return read_trigger_authority(root=root)
+
+
+def is_retrain(request):
+    return request.get("action_required", "learning_loop") == "learning_loop"
+
+
+def _legacy_pending(path):
+    try:
+        request = read_object(path)
+    except FileNotFoundError:
+        return False
+    return (request.get("status") in ("pending", "processing", "processing_by_watcher", "approved")
+            and is_retrain(request))
+
+
+@contextmanager
+def claim(root):
+    directory = root / DIRECTORY
+    directory.mkdir(exist_ok=True)
+    fsync_dir(root)
+    with (directory / "claim.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        yield directory
+
+
+def _request_path(directory, request_id):
+    return directory / "requests" / (digest(request_id) + ".json")
+
+
+def write_bound(root, request, context, policies):
+    directory = root / DIRECTORY
+    request = dict(request, request_id=f"ch13_{uuid4().hex}", mode="actionable",
+                   bound_schema=1, request_type="learning_loop", scope=SCOPE,
+                   boot_id=boot_id(), evidence=context.get("evidence"),
+                   provenance=context.get("provenance", "unverified"),
+                   synthetic=bool(policies.get("test_mode") or policies.get("auto_approve_in_test_mode")))
+    request.pop("approval_instructions", None)
+    path = _request_path(directory, request["request_id"])
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fsync_dir(root)
+    fsync_dir(directory)
+    request["payload_sha256"] = digest(request)
+    staging = path.with_suffix(".staged")
+    sha = write_json_atomic(staging, request)
+    write_json_atomic(path.with_suffix(".receipt"), {"request_id": request["request_id"],
+                                                     "request_sha256": sha})
+    os.replace(staging, path)
+    fsync_dir(path.parent)
+    return path, request, sha
+
+
+def _limits(policies):
+    block = policies.get("trigger_approval_limits")
+    if isinstance(block, dict):
+        cap, cooldown = block.get("max_streak"), block.get("cooldown_graded_draws")
+        if all(type(value) is int and value > 0 for value in (cap, cooldown)):
+            return cap, cooldown
+    return None, None
+
+
+def _sha(value):
+    return (isinstance(value, str) and len(value) == 64
+            and all(c in "0123456789abcdef" for c in value))
+
+
+def _evidence_valid(grade):
+    return (isinstance(grade, dict)
+            and all(isinstance(grade.get(key), str) and grade[key] for key in EVIDENCE)
+            and _sha(grade["grade_id"]) and _sha(grade["dataset_sha256"])
+            and grade["grade_state"] in FINAL)
+
+
+def _draw_order(draw_id):
+    day, _, session = draw_id.partition(":")
+    if date.fromisoformat(day).isoformat() != day or session not in SESSIONS:
+        raise ValueError(f"Invalid counted draw identity {draw_id!r}")
+    return time_order_key((day, session))
+
+
+def _verified_snapshot(root):
+    try:
+        snapshot = read_authority(root)
+    except Exception as exc:
+        logger.error("Trigger grade authority unreadable: %s", exc)
+        return None
+    if not isinstance(snapshot, dict):
+        return None
+    current = snapshot.get("current")
+    grades = snapshot.get("grades")
+    charges = snapshot.get("charges")
+    if not (_evidence_valid(current) and isinstance(grades, list) and grades
+            and all(_evidence_valid(g) for g in grades)
+            and all(grades[-1][key] == current[key] for key in EVIDENCE)
+            and all(isinstance(current.get(key), str) and current[key] for key in REFERENCES)
+            and _sha(current["seal_sha256"]) and _sha(current["receipt_sha256"])
+            and isinstance(charges, list)):
+        return None
+    try:
+        order = [_draw_order(grade["draw_id"]) for grade in grades]
+    except ValueError as exc:
+        logger.error("Invalid trigger grade history: %s", exc)
+        return None
+    if order != sorted(order):
+        logger.error("Authoritative counted draws are out of order")
+        return None
+    for prior, grade in zip(grades, grades[1:]):
+        if (prior["draw_id"] == grade["draw_id"]
+                and any(prior[key] != grade[key] for key in EVIDENCE)):
+            logger.error("Conflicting authoritative grades for %s", grade["draw_id"])
+            return None
+    for event in charges:
+        if not (isinstance(event, dict) and isinstance(event.get("id"), str) and event["id"]
+                and event.get("kind") in ("refused_retrain", "same_model_rollback")
+                and isinstance(event.get("cycle_id"), str) and event["cycle_id"]
+                and isinstance(event.get("draw_id"), str) and event["draw_id"]
+                and (event["kind"] == "refused_retrain"
+                     or (isinstance(event.get("model_id"), str) and event["model_id"]))):
+            return None
+    return snapshot
+
+
+def _empty_state():
+    return {"schema": 2, "decisions": {}, "limits": {}, "notices": []}
+
+
+def _state(directory):
+    try:
+        state = read_object(directory / "state.json")
+    except FileNotFoundError:
+        if (directory / "state.initialized").exists() or any(directory.glob("children-*.jsonl")):
+            raise ValueError("Approval state missing after initialization")
+        return _empty_state()
+    sha = state.pop("payload_sha256", None)
+    if (sha != digest(state) or state.get("schema") != 2 or not isinstance(state.get("decisions"), dict)
+            or not isinstance(state.get("limits"), dict) or not isinstance(state.get("notices"), list)):
+        raise ValueError("Invalid trigger approval state")
+    return state
+
+
+def _save(directory, state):
+    marker = directory / "state.initialized"
+    path = directory / "state.json"
+    if not marker.exists():
+        # Establish a recoverable empty store before sealing initialization.
+        # No decision may be written until the marker is durable.
+        if not path.exists():
+            empty = _empty_state()
+            write_json_atomic(path, dict(empty, payload_sha256=digest(empty)))
+        write_json_atomic(marker, {"schema": 2})
+    write_json_atomic(path, dict(state, payload_sha256=digest(state)))
+
+
+def _notice(state, code, **fields):
+    state["notices"].append(dict(fields, code=code, time_utc=now()))
+
+
+def _publish(directory, state, previous_notices):
+    _save(directory, state)
+    for notice in state["notices"][previous_notices:]:
+        logger.warning("Trigger approval owner notice %s", json.dumps(notice, sort_keys=True))
+
+
+def _cap_notice(state, limits, cap, stream):
+    if limits["streak"] >= cap and not limits["cap_notified"]:
+        _notice(state, "CAP_REACHED", stream_id=stream, streak=limits["streak"])
+        limits["cap_notified"] = True
+
+
+def _track(state, snapshot, cap):
+    stream = snapshot["current"]["stream_id"]
+    limits = state["limits"].setdefault("global", {
+        "draws": {}, "events": {}, "rollbacks": {}, "charged_cycles": {},
+        "streak": 0, "last_hit_ordinal": None, "approved_at_draw": None, "cap_notified": False,
+    })
+    draws = limits["draws"]
+    previous_hit = limits["last_hit_ordinal"]
+    latest = {grade["draw_id"]: grade["grade_state"] for grade in snapshot["grades"]}
+    if draws.keys() - latest.keys():
+        logger.error("Authoritative counted draw history lost recorded draws; approval held")
+        return None
+
+    # A late grade can fill an earlier slot. Keep charges and cooldown anchored
+    # to their original draws when the chronological positions move.
+    ordinals = {}
+    for ordinal, (draw_id, disposition) in enumerate(latest.items()):
+        if draw_id in draws:
+            ordinals[draws[draw_id]["ordinal"]] = ordinal
+        draws[draw_id] = {"ordinal": ordinal, "state": disposition}
+    limits["charged_cycles"] = {
+        cycle: ordinals[ordinal] for cycle, ordinal in limits["charged_cycles"].items()
+    }
+    previous_approval = limits["approved_at_draw"]
+    if previous_approval is not None:
+        limits["approved_at_draw"] = ordinals[previous_approval - 1] + 1
+    if previous_hit is not None:
+        previous_hit = ordinals[previous_hit]
+    limits["last_hit_ordinal"] = max(
+        (draw["ordinal"] for draw in draws.values() if draw["state"] == "GRADED_HIT"),
+        default=None,
+    )
+    if limits["last_hit_ordinal"] is not None and (
+            previous_hit is None or limits["last_hit_ordinal"] > previous_hit):
+        _refresh_streak(limits)
+        if limits["streak"] < cap:
+            limits["cap_notified"] = False
+    for event in snapshot["charges"]:
+        key = event["id"]
+        if key in limits["events"]:
+            if limits["events"][key] != event:
+                raise ValueError("Authoritative charge changed")
+            continue
+        limits["events"][key] = event
+        if event["draw_id"] not in limits["draws"]:
+            raise ValueError("Authoritative charge references an unknown counted draw")
+        if event["kind"] == "refused_retrain":
+            _charge_cycle(limits, event["cycle_id"], event["draw_id"])
+        else:
+            model = event["model_id"]
+            count = limits["rollbacks"].get(model, 0) + 1
+            limits["rollbacks"][model] = count
+            if count == 2:
+                _charge_cycle(limits, event["cycle_id"], event["draw_id"])
+    _refresh_streak(limits)
+    _cap_notice(state, limits, cap, stream)
+    return limits
+
+
+def _journal(directory, decision):
+    return directory / f"children-{decision['approval_id']}.jsonl"
+
+
+def _child_states(directory, decision):
+    path = _journal(directory, decision)
+    if not path.exists():
+        return {}
+    data = path.read_bytes()
+    if not data or not data.endswith(b"\n"):
+        raise ValueError(f"Incomplete child journal {path}")
+    events = {}
+    for line in data.splitlines():
+        row = json.loads(line)
+        key, event = row["key"], row["event"]
+        prior = events.get(key)
+        if event not in {None: ("intent",), "intent": ("started", "launch_failed"),
+                         "started": ("ended",)}.get(prior, ()):
+            raise ValueError(f"Invalid child transitions in {path}")
+        events[key] = event
+    children = child_states(path)
+    if children.keys() != events.keys():
+        raise ValueError(f"Unreadable child journal {path}")
+    return children
+
+
+def _charge(state, decision, cap):
+    binding = decision["evidence"]
+    limits = state["limits"]["global"]
+    _charge_cycle(limits, binding["cycle_id"], binding["draw_id"])
+    _refresh_streak(limits)
+    _cap_notice(state, limits, cap, binding["stream_id"])
+
+
+def _charge_cycle(limits, cycle, draw):
+    ordinal = limits["draws"][draw]["ordinal"]
+    previous = limits["charged_cycles"].get(cycle, ordinal)
+    limits["charged_cycles"][cycle] = min(previous, ordinal)
+
+
+def _refresh_streak(limits):
+    last_hit = limits["last_hit_ordinal"]
+    limits["streak"] = sum(last_hit is None or ordinal >= last_hit
+                           for ordinal in limits["charged_cycles"].values())
+
+
+def _reconcile(directory, state, cap):
+    blocker = None
+    for decision in state["decisions"].values():
+        launch = decision.get("launch")
+        if not launch or launch["outcome"] in ("completed", "failed", "prevented", "interrupted"):
+            continue
+        children = _child_states(directory, decision)
+        if decision["boot_id"] == boot_id() and any(c["state"] == "alive" for c in children.values()):
+            blocker = "CHILD_RUNNING"
+            continue
+        if launch["outcome"] == "approved":
+            launch.update(outcome="prevented", reason="INTERRUPTED_BEFORE_HANDOFF", time_utc=now())
+        elif children and all(c["state"] in ("ended", "launch_failed", "dead")
+                              or (c["state"] == "alive" and decision["boot_id"] != boot_id())
+                              for c in children.values()):
+            launch.update(outcome="interrupted", reason="CHILDREN_RECONCILED", time_utc=now())
+            if any(c["step"] == 5 and c["state"] != "launch_failed" for c in children.values()):
+                _charge(state, decision, cap)
+        else:
+            if launch["outcome"] != "attention":
+                _notice(state, "LAUNCH_UNRESOLVED", approval_id=decision["approval_id"])
+                launch.update(outcome="attention", reason="LAUNCH_UNRESOLVED", time_utc=now())
+            blocker = "LAUNCH_UNRESOLVED"
+    return blocker
+
+
+def _reason(root, directory, request, raw_sha, config_pending, halted, busy, policies,
+            snapshot, limits, cap, cooldown, blocker, decisions):
+    steps = request.get("steps_to_run")
+    if request.get("status") == "audit_only" or request.get("record_only") is True:
+        return "MODE_NOT_ACTIONABLE"
+    if (request.get("request_type") != "learning_loop"
+            or request.get("action_required", "learning_loop") != "learning_loop"
+            or request.get("scope", SCOPE) != SCOPE
+            or (steps is not None and steps != STEPS)):
+        return "ACTION_NOT_ALLOWED"
+    if request.get("mode") != "actionable" or request.get("status") != "pending":
+        return "MODE_NOT_ACTIONABLE"
+    provenance = request.get("provenance")
+    if provenance in ("escalated", "rejected", "audit_only", "ineligible", "action_mismatch"):
+        return "PROPOSAL_" + provenance.upper()
+    if provenance in ("human_check_unavailable", "trigger_only"):
+        return "HUMAN_CHECK_UNAVAILABLE"
+    if provenance != "accepted":
+        return "UNVERIFIED_PROPOSAL"
+    if (not isinstance(request.get("request_id"), str) or not request["request_id"]
+            or request.get("bound_schema") != 1 or steps != STEPS
+            or any(type(step) is not int for step in steps)):
+        return "UNBOUND_REQUEST"
+    original = _request_path(directory, request["request_id"])
+    payload = {key: value for key, value in request.items() if key != "payload_sha256"}
+    try:
+        receipt = read_object(original.with_suffix(".receipt"))
+    except FileNotFoundError:
+        return "UNBOUND_REQUEST"
+    except (ValueError, OSError):
+        return "REQUEST_RECEIPT_INVALID"
+    if (receipt != {"request_id": request["request_id"], "request_sha256": raw_sha}
+            or request.get("payload_sha256") != digest(payload)):
+        return "REQUEST_CHANGED"
+    if request.get("boot_id") != boot_id():
+        return "STALE_BOOT"
+    if request.get("synthetic") is not False or policies.get("test_mode") or policies.get("auto_approve_in_test_mode"):
+        return "SYNTHETIC_POLICY"
+    evaluation = request.get("evaluation")
+    if not (isinstance(evaluation, dict) and evaluation.get("should_trigger") is True
+            and evaluation.get("action") == "learning_loop"):
+        return "TRIGGER_INELIGIBLE"
+    if _legacy_pending(config_pending) or _legacy_pending(root / "pending_approval.json"):
+        return "LEGACY_PENDING"
+    if halted():
+        return "HALTED"
+    if busy():
+        return "RUN_BUSY"
+    if blocker:
+        return blocker
+    if cap is None:
+        return "INVALID_LIMITS"
+    if snapshot is None:
+        return "AUTHORITY_UNAVAILABLE"
+    binding = request.get("evidence")
+    current = snapshot["current"]
+    if not _evidence_valid(binding):
+        return "MISSING_GRADE_BINDING"
+    for key in EVIDENCE:
+        if binding[key] != current[key]:
+            return "MISMATCH_" + key.upper()
+    if limits["streak"] >= cap:
+        return "CAP_REACHED"
+    if any(row["outcome"] == "approved" and row["evidence"]["cycle_id"] == binding["cycle_id"]
+           and row["evidence"]["stream_id"] == binding["stream_id"] for row in decisions.values()):
+        return "CYCLE_ALREADY_APPROVED"
+    previous = limits["approved_at_draw"]
+    if previous is not None and len(limits["draws"]) - previous < cooldown:
+        return "COOLDOWN"
+    return "ELIGIBLE"
+
+
+class ApprovalStepHook(StepHook):
+    # The normal dispatch defaults remain in effect; use only the child journal hooks.
+    list_keys = ()
+
+    def __init__(self, journal, prevention):
+        super().__init__(journal)
+        self.prevention = prevention
+        self.prevented = None
+
+    def intent(self, step, argv):
+        self.prevented = self.prevention()
+        if self.prevented:
+            raise RuntimeError(self.prevented)
+        return super().intent(step, ["sha256:" + digest([str(arg) for arg in argv])])
+
+
+def _decide(root, directory, state, request_path, request, raw_sha, pending_path, policies,
+            snapshot, limits, cap, cooldown, blocker, halted, busy, launch):
+    request_id = request.get("request_id")
+    if not isinstance(request_id, str) or not request_id:
+        request_id = None
+    key = digest(request_id) if request_id else raw_sha
+    decisions = state["decisions"]
+    if key in decisions and decisions[key]["request_sha256"] != raw_sha:
+        key = raw_sha
+    prior = decisions.get(key)
+    if prior and prior["reason"] not in RETRYABLE:
+        return "ALREADY_DECIDED"
+    count = len(state["notices"])
+    reason = _reason(root, directory, request, raw_sha, pending_path, halted, busy, policies,
+                     snapshot, limits, cap, cooldown, blocker, decisions)
+    approved = reason == "ELIGIBLE"
+    waiting = reason in RETRYABLE or reason == "HUMAN_CHECK_UNAVAILABLE"
+    if prior and prior["reason"] == reason:
+        return "ALREADY_DECIDED"
+    binding = request.get("evidence")
+    decision = {
+        "schema": 1, "approval_id": uuid4().hex, "time_utc": now(), "approver": "watcher",
+        "outcome": "approved" if approved else ("pending" if waiting else "refused"),
+        "reason": reason,
+        "request_id": request_id, "request_sha256": raw_sha, "request_path": str(request_path),
+        "boot_id": boot_id(), "evidence": binding, "provenance": request.get("provenance"),
+        "trigger_type": (request.get("evaluation") or {}).get("trigger_type")
+                        if isinstance(request.get("evaluation"), dict) else None,
+        "action": request.get("action_required", request.get("request_type")),
+        "steps": request.get("steps_to_run"), "policy_sha256": digest(policies),
+        "limits": {"cap": cap, "cooldown_graded_draws": cooldown,
+                   "streak": limits["streak"] if limits else None,
+                   "graded_draws": len(limits["draws"]) if limits else None,
+                   "last_approval_draw_count": limits["approved_at_draw"] if limits else None},
+    }
+    if prior:
+        state.setdefault("prior_decisions", {})[prior["approval_id"]] = prior
+    decisions[key] = decision
+    if not approved:
+        if reason != "CAP_REACHED":
+            _notice(state, reason, request_id=request_id, approval_id=decision["approval_id"])
+        _publish(directory, state, count)
+        return "PENDING" if waiting else "REFUSED"
+
+    current = snapshot["current"]
+    decision["authoritative_evidence"] = {key: current[key] for key in EVIDENCE + REFERENCES}
+    decision["approved_at"] = now()
+    decision["launch"] = {"outcome": "approved", "time_utc": now()}
+    limits["approved_at_draw"] = len(limits["draws"])
+    _publish(directory, state, count)
+    return _launch(directory, state, decision, cap, halted, busy, launch)
+
+
+def _launch(directory, state, decision, cap, halted, busy, launch):
+    count = len(state["notices"])
+    def prevention():
+        if halted():
+            return "HALTED_AT_HANDOFF"
+        if busy():
+            return "RUN_BUSY_AT_HANDOFF"
+        current_policy = load_policy(directory.parent / POLICY)
+        if digest(current_policy) != decision["policy_sha256"]:
+            return "POLICY_CHANGED"
+        return None
+
+    journal = _journal(directory, decision)
+    decision["launch"].update(outcome="intent", journal=journal.name, time_utc=now())
+    _save(directory, state)
+    reason = prevention()
+    if reason:
+        decision["launch"].update(outcome="prevented", reason=reason, time_utc=now())
+        _notice(state, reason, approval_id=decision["approval_id"])
+        _publish(directory, state, count)
+        return "REFUSED"
+    hook = ApprovalStepHook(ChildJournal(journal), prevention)
+    try:
+        ok, run_id = launch(hook)
+    except Exception:
+        logger.exception("Trigger launch outcome unresolved for %s", decision["approval_id"])
+        return "UNRESOLVED"
+    children = _child_states(directory, decision)
+    if any(c["state"] not in ("ended", "launch_failed", "dead") for c in children.values()):
+        return "UNRESOLVED"
+    outcome = "completed" if ok else "failed"
+    reason = hook.prevented
+    if reason:
+        if not children:
+            outcome = "prevented"
+        _notice(state, reason, approval_id=decision["approval_id"])
+    elif any(c["state"] == "dead" for c in children.values()):
+        reason = "CHILD_EXIT_UNRECORDED"
+    decision["launch"].update(outcome=outcome, n1_run_id=run_id, time_utc=now(), reason=reason)
+    if ok or any(c["step"] == 5 and c["state"] != "launch_failed" for c in children.values()):
+        _charge(state, decision, cap)
+    _publish(directory, state, count)
+    return outcome.upper()
+
+
+def _process_request(root, directory, state, path, pending_path, policies,
+                     snapshot, limits, cap, cooldown, blocker, halted, busy, launch):
+    raw_sha = None
+    try:
+        if not S_ISREG(path.lstat().st_mode):
+            raise ValueError("Expected a regular request file")
+        raw = path.read_bytes()
+        raw_sha = hashlib.sha256(raw).hexdigest()
+        request = json.loads(raw)
+        if not isinstance(request, dict):
+            raise ValueError("Expected request object")
+        digest(request)  # Reject non-finite values before including them in durable state.
+    except (OSError, ValueError, RecursionError):
+        key = digest([str(path), raw_sha])
+        if key in state["decisions"]:
+            return "ALREADY_DECIDED"
+        count = len(state["notices"])
+        decision = {"schema": 1, "approval_id": uuid4().hex, "time_utc": now(),
+                    "approver": "watcher", "outcome": "refused", "reason": "REQUEST_INVALID",
+                    "request_path": str(path), "request_sha256": raw_sha}
+        state["decisions"][key] = decision
+        _notice(state, "REQUEST_INVALID", request_path=str(path), approval_id=decision["approval_id"])
+        _publish(directory, state, count)
+        return "REFUSED"
+    return _decide(root, directory, state, path, request, raw_sha, pending_path, policies,
+                   snapshot, limits, cap, cooldown, blocker, halted, busy, launch)
+
+
+def _request_order(path):
+    try:
+        return path.lstat().st_mtime_ns, path.name
+    except OSError:
+        return 0, path.name  # Let the per-request reader record the failure.
+
+
+def process(root, pending_path, *, halted, busy, launch, request_path=None):
+    """One claim for direct queue callers, daemon scans and process-requests scans."""
+    root = Path(root).resolve()
+    policy_path = root / POLICY
+    if selected(load_policy(policy_path)) != "watcher":
+        return "WAITING_FOR_PERSON" if request_path is not None else 0
+    try:
+        with claim(root) as directory:
+            policies = load_policy(policy_path)
+            if selected(policies) != "watcher":
+                return "WAITING_FOR_PERSON" if request_path is not None else 0
+            if _legacy_pending(Path(pending_path)) or _legacy_pending(root / "pending_approval.json"):
+                logger.error("WATCHER approval held by a legacy retrain in the pending slot")
+            state = _state(directory)
+            cap, cooldown = _limits(policies)
+            count = len(state["notices"])
+            before = digest(state)
+            blocker = _reconcile(directory, state, cap) if cap is not None else "INVALID_LIMITS"
+            snapshot = None
+            limits = None
+            if cap is not None and not (policies.get("test_mode") or policies.get("auto_approve_in_test_mode")):
+                snapshot = _verified_snapshot(root)
+                if snapshot is not None:
+                    limits = _track(state, snapshot, cap)
+                    if limits is None:
+                        snapshot = None
+            if digest(state) != before:
+                _publish(directory, state, count)
+            paths = ([Path(request_path)] if request_path is not None
+                     else sorted((directory / "requests").glob("*.json"), key=_request_order))
+            processed = 0
+            for path in paths:
+                result = _process_request(root, directory, state, path, Path(pending_path), policies,
+                                          snapshot, limits, cap, cooldown, blocker, halted, busy, launch)
+                if request_path is not None:
+                    return result
+                processed += result != "ALREADY_DECIDED"
+                if result in ("COMPLETED", "FAILED", "UNRESOLVED"):
+                    break  # Re-read authoritative grading before considering another launch.
+            return processed
+    except BlockingIOError:
+        logger.info("Trigger approval claim is held by another caller")
+        return "CLAIM_BUSY" if request_path is not None else 0
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        logger.error("Trigger approval store or evidence unavailable: %s", exc)
+        return "APPROVAL_UNAVAILABLE" if request_path is not None else 0

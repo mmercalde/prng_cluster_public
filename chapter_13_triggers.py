@@ -52,6 +52,26 @@ logger = logging.getLogger("Chapter13Triggers")
 
 DEFAULT_DIAGNOSTICS = "post_draw_diagnostics.json"
 DEFAULT_POLICIES = "watcher_policies.json"
+
+
+def select_trigger_approver(policies):
+    """Read the policy without loading WATCHER or its dependencies."""
+    block = policies.get("trigger_approver")
+    value = block.get("retrain") if isinstance(block, dict) else None
+    if value in ("person", "watcher"):
+        return value
+    logger.error("Missing or invalid trigger_approver.retrain; using person")
+    return "person"
+
+
+def read_trigger_policy(path):
+    try:
+        with open(path) as policy_file:
+            policies = json.load(policy_file)
+    except (OSError, ValueError):
+        return {}
+    return policies if isinstance(policies, dict) else {}
+
 TRIGGER_HISTORY_FILE = "retrain_history.json"
 COOLDOWN_STATE_FILE = ".chapter13_cooldown_state.json"
 APPROVAL_REQUEST_FILE = "pending_approval.json"
@@ -511,6 +531,19 @@ class Chapter13TriggerManager:
             "approval_instructions": self._get_approval_instructions(evaluation)
         }
         
+        if evaluation.action == TriggerAction.LEARNING_LOOP:
+            policies = read_trigger_policy(getattr(self, "policies_path", DEFAULT_POLICIES))
+            if select_trigger_approver(policies) == "watcher":
+                from agents import watcher_trigger_approval as approval
+
+                root = Path(APPROVAL_REQUEST_FILE).resolve().parent
+                context = getattr(self, "trigger_approval_context", {})
+                path, bound, sha = approval.write_bound(root, request, context, policies)
+                self.last_request = {"mode": "actionable", "path": str(path), "sha256": sha,
+                                     "request_id": bound["request_id"], "status": "pending"}
+                logger.info("Bound WATCHER retrain request recorded at %s", path)
+                return str(path)
+
         with open(APPROVAL_REQUEST_FILE, 'w') as f:
             json.dump(request, f, indent=2)
         
@@ -614,6 +647,14 @@ To view full diagnostics:
                 return request
         return None
     
+    def _manual_retrain_blocked(self, request):
+        policies = read_trigger_policy(getattr(self, "policies_path", DEFAULT_POLICIES))
+        if request is None:
+            return select_trigger_approver(policies) == "watcher"
+        return (request.get("bound_schema") is not None
+                or (select_trigger_approver(policies) == "watcher"
+                    and request.get("action_required", "learning_loop") == "learning_loop"))
+
     def approve_request(self) -> bool:
         """
         Approve pending request and execute learning loop.
@@ -622,6 +663,9 @@ To view full diagnostics:
             True if executed successfully
         """
         request = self.check_approval()
+        if self._manual_retrain_blocked(request):
+            print("Retrain approval and rejection require person mode and a Chapter 13 pending request")
+            return False
         if not request:
             print("No pending approval request")
             return False
@@ -649,7 +693,7 @@ To view full diagnostics:
         
         return success
     
-    def reject_request(self, reason: str = "Manually rejected") -> None:
+    def reject_request(self, reason: str = "Manually rejected") -> Optional[bool]:
         """
         Reject pending approval request.
         
@@ -657,6 +701,9 @@ To view full diagnostics:
             reason: Rejection reason
         """
         request = self.check_approval()
+        if self._manual_retrain_blocked(request):
+            print("Retrain approval and rejection require person mode and a Chapter 13 pending request")
+            return False
         if not request:
             print("No pending approval request")
             return
@@ -1029,8 +1076,7 @@ Examples:
             return 0 if success else 1
         
         if args.reject:
-            manager.reject_request(args.reason)
-            return 0
+            return 1 if manager.reject_request(args.reason) is False else 0
         
         if args.execute:
             success = manager.execute_standalone(args.steps)

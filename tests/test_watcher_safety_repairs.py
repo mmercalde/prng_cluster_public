@@ -615,7 +615,8 @@ def r3_scan():
     })
     calls = [n.lineno for n in ast.walk(tree) if isinstance(n, ast.Call)
              and isinstance(n.func, ast.Name) and n.func.id == "_halt_requested"]
-    ok = bool(occ) and not outside and not other_literals and len(calls) == 3
+    # B129 supplies the same halt helper to the trigger approval claim and handoff.
+    ok = bool(occ) and not outside and not other_literals and len(calls) == 4
     return ok, (f"'watcher_halt.flag' on lines {occ}, helper spans {lo}-{hi}, outside={outside}; "
                 f"other halt literals={other_literals}; helper call sites={calls}")
 

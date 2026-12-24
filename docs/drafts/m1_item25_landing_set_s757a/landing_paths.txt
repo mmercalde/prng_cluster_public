@@ -1,0 +1,30 @@
+# M1 item 25 landing set (s757a, 2026-12-24). Base 231006a0f438aaa69a759aff390ee8e0b2982b51.
+# Columns: sha256, line count (grep -c ''), new or modify at the base, destination path.
+# All paths are outside scripts/owner_land.py's hand-landed set (:85-87, check :535-550) and GOVERNED_FILES (scripts/gate12_parity_gate.py:174-185).
+# A. Landing commit: package (8) and to-do, as they read after applying package_i25_land.diff and todo_edit.diff to 231006a
+ab546d04c790bb4250aaba51d742ecf038953c008d2a35d0fe5eaa3bd9852dfe    1046  modify  agents/watcher_dispatch.py
+aa4c81531562c3262a25e943cae2c455fe0cd8da30fbcb81cd5a738bcfd9fc07     651  new     agents/watcher_trigger_approval.py
+5fd411372d101527140a4bffd8ca96fa179a515a50e8b1aa3f8f35fefede2615    1546  modify  chapter_13_orchestrator.py
+5bc6d4afd120d2805ccb0a6ed6785a1c1a120d5074ab292aabd178985ee2407e    1126  modify  chapter_13_triggers.py
+87263cb10cbafa699eec3457ee666058e319c2b6beb016d63ae0944f3e54a07f     264  modify  docs/WATCHER_POLICIES_REFERENCE.md
+f9530041ae0cd84dcd413a5af13e257db9340aed89b85c4eaf9df6f54b670954     679  modify  tests/test_watcher_safety_repairs.py
+db4503505c2cac61a3fa092b4dea1662042992914fbaf490b21a7de81c7c6e24    1014  new     tests/test_watcher_trigger_approval.py
+b987dc62a0ca7b028e03cdceb695bb113bf8925fcf96efbcac8aa7a107b5e58d     219  modify  watcher_policies.json
+4c62076dbae4c87a4886a3e757f443e9bd0f06cd4464d0994e329f2281483fb2    1121  modify  docs/TODO_CONSOLIDATED.md
+# B. Exchange commit (alone, before A): copies in exchange/ and records/ of this folder; ledger after applying exchange/gemini_ledger.diff
+ce8e199f428d1a9f4c707799df82af78ee8ca239f1f1fb791e2c5559787d52a4     145  new     docs/exchange/to_gemini/X-M1-ITEM25_R1_ALPHA_REVIEW_REQUEST_trigger_approver.md
+c221d1387f7b92c49769bcfcfa3bbf355abbe644a1f112d3cae02d486af20f93     224  new     docs/exchange/from_gemini/X-M1-ITEM25_R1_GEMINI_REVIEW.md
+9972b7f2f510bb8c4522248f780736129550ded4ef77d780a65e1f1dd37b0236       9  modify  docs/exchange/GEMINI_LEDGER.md
+c2a489ceac484dcdaffdfac1a41e94c6f4ef853b36152de8a696d0a5487418a2     139  new     docs/drafts/item25_gemini_r1_20261224/ATTACK_l016a_item25_fix.md
+b0bf0d2ee2a4d98e7323912fcaf2ee1b50291c138507d0fda8b085a6e386cdaa     125  new     docs/drafts/item25_gemini_r1_20261224/ATTACK_l020a_item25_fix2.md
+ffa9cbb2a0a85fb8c979bc9b411337cda2f5769d164f8f9bd1d711f831352729     495  new     docs/drafts/item25_gemini_r1_20261224/delta_lg25.diff
+4e8b79991b0ce43e84840f577c961254af92583d01f69cd42d7bf21afd16111c    2204  new     docs/drafts/item25_gemini_r1_20261224/package_lg25.diff
+902bcac0a9a1cb8c5b7ce8103e57ff16fb66289aebff9ff5b7202147bc68e110      76  new     docs/drafts/item25_gemini_r1_20261224/READY_lg25.md
+ffb742a887bf3e3d9ffcee0fe1b1c687f08f083a0c83e6b1c7e6684fe0b0c07c     201  new     docs/drafts/item25_gemini_r1_20261224/test_attack_l016a_adapted.py.txt
+efb25f0b3f28618fe973fff4ad1210c23eefc055fc401bc0d27483db159cc2c4     201  new     docs/drafts/item25_gemini_r1_20261224/test_attack_l016a.py.txt
+b388f9312a6801ed92e1e52b6d91ce46864dc6ee585e9f38e842746e1844b56f     150  new     docs/drafts/item25_gemini_r1_20261224/test_attack_l020a.py.txt
+# A also lands this folder, docs/drafts/m1_item25_landing_set_s757a/, top-level files only:
+#   READY_i25_land.md PROOF_LIST_i25.md REPORT_s757a.md landing_paths.txt package_i25_land.diff todo_edit.diff SHA256SUMS
+#   (hashes in SHA256SUMS). Its exchange/ and records/ subfolders are the byte copies that B lands at the paths above;
+#   they are not landed a second time and are deleted after B's byte check.
+# Total paths landed: A 9 + 7 = 16, B 11; 27.

@@ -101,18 +101,71 @@ print('Test/soak mode set')
 | **Default** | `"orchestrator"` |
 | **Production** | `"orchestrator"` |
 | **Test/Soak** | `"watcher"` |
-| **Purpose** | Determines who owns execution authority after a proposal is accepted. |
-| **`"orchestrator"`** | Chapter 13 orchestrator auto-executes internally (legacy behavior). Never creates `pending_approval.json` when auto-approving. |
-| **`"watcher"`** | Orchestrator creates `pending_approval.json`. WATCHER daemon detects, approves, and dispatches `run_pipeline()`. |
+| **Purpose** | Selects the existing route for accepted proposals. |
+| **`"orchestrator"`** | Chapter 13 requests human approval when the v1 retrain approval requirement is on. The legacy synthetic outcome requires both test flags. |
+| **`"watcher"`** | Chapter 13 creates the pending approval request for WATCHER to notify a person. The existing synthetic dispatch also requires both test flags. |
 | **Invalid values** | Silently fall back to `"orchestrator"` (enum validation in orchestrator). |
 | **Set by** | Human operator only |
-| **Read by** | `chapter_13_orchestrator.py` (line ~337) |
+| **Read by** | `chapter_13_orchestrator.py` |
 
-**Authority model:**
-```
-approval_route = "orchestrator"  →  Ch13 decides AND executes
-approval_route = "watcher"       →  Ch13 decides, WATCHER executes
-```
+The routing rules above describe the existing person-mode path. The retrain
+approver setting below controls the alternative Chapter 13 approval path.
+
+---
+
+### `trigger_approver.retrain`
+
+The registered values are `person` and `watcher`. The shipped setting is
+`person`. A missing or invalid value logs an error and selects `person`.
+This switch governs Chapter 13 retrain approval independently of `approval_route`.
+An accepted production proposal routed to either consumer uses the selected approver.
+
+- With `person`, Chapter 13 writes the existing pending approval file. Queue
+  files for learning loops and full reruns wait. For manual approval, create
+  a fresh Chapter 13 pending request. Selfplay uses its existing queue path.
+- With `watcher`, only an actionable retrain for Steps 3, 5 and 6 is eligible.
+  Chapter 13 writes it under `watcher_trigger_approvals/requests/`. WATCHER
+  checks the immutable request against its receipt and the current final
+  counted grade from the verified item 26 handoff. A legacy retrain in the
+  pending slot blocks automatic approval. Set the switch to `person` before
+  approving or rejecting that pending request through Chapter 13. An
+  unapproved WATCHER request from a previous boot needs a fresh request.
+- An accepted WAIT creates no WATCHER retrain request. A proposal sent for
+  human review produces a WATCHER refusal. If proposal validation could not
+  run, the request stays pending with a recorded notice and requires a fresh
+  cycle with a completed check to become eligible. With `--no-llm`, WATCHER
+  cannot approve these retrain requests. Full search and Step 6-only triggers retain their
+  existing human approval route.
+- Unavailable grade authority, a stop, or a busy runner before approval leaves
+  a pending decision. The next scan checks the same request against the
+  current boot and verified grade.
+- A retrain approval is recorded before launch. WATCHER checks the stop
+  files at decision time, at dispatch and before each child. Refusals and cap
+  escalations are recorded in the approval state and logged. On restart,
+  a recorded child that has exited can be reconciled. An intent with unknown
+  child identity blocks automatic retrains pending a person's review.
+
+`trigger_approval_limits.max_streak` is initially **3**. It limits self-started
+retrains in a streak without a distinct counted hit, including the ruled
+refusal and second same-model rollback charges. A stop or busy machine that
+prevents a retrain from training does not charge the streak. WATCHER records
+one notice at the cap and continues to grade. `cooldown_graded_draws`, in the
+same block, is initially **3** distinct final graded draws after durable
+approval. The streak and cooldown cover the workspace across stream changes.
+The verified grade feed must include every previously recorded counted draw.
+A missing draw holds approval until complete, verified history is available.
+Regrades update the disposition of the same draw. Late grades are inserted
+by draw time, and only draws after the approval's draw advance cooldown.
+`acceptance_rules.cooldown_runs` still governs the existing
+orchestrator-run cooldown. Neither synthetic approval flag supplies
+production authority.
+
+Switch to `watcher` only with the owner's approval after item 26 and the
+shared WATCHER launch reservation and manual-approval follow-on have landed,
+sealed grading is live, and practice has demonstrated the refusals. Keep the
+other B129 conditions in the activation record until the owner retires them.
+The existing draw-history refresh gap means a retrain cannot yet learn
+from the draw that fired it. Full rerun autonomy has its own activation.
 
 ---
 

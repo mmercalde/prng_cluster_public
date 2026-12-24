@@ -50,7 +50,10 @@ from typing import Dict, Any, Optional, List
 # Chapter 13 module imports
 from chapter_13_diagnostics import (generate_diagnostics, save_diagnostics, load_json_safe,
                                     previous_diagnostics_lock, PreviousDiagnosticsError)
-from chapter_13_triggers import Chapter13TriggerManager, TriggerEvaluation, TriggerAction
+from chapter_13_triggers import (
+    Chapter13TriggerManager, TriggerEvaluation, TriggerAction,
+    read_trigger_policy, select_trigger_approver,
+)
 from chapter_13_llm_advisor import Chapter13LLMAdvisor
 from llm_proposal_schema import LLMProposal, RecommendedAction
 from chapter_13_acceptance import Chapter13AcceptanceEngine, ValidationResult
@@ -575,6 +578,29 @@ class Chapter13Orchestrator:
             else:
                 logger.info("\nðŸ¤– Step 3: LLM analysis skipped (disabled)")
             
+            manager = self.trigger_manager
+            watcher_retrain = (
+                getattr(manager, "approval_requests", "actionable") == "actionable"
+                and getattr(trigger_eval.action, "value", None) == "learning_loop"
+                and select_trigger_approver(read_trigger_policy(
+                    getattr(self, "policies_path", DEFAULT_POLICIES))) == "watcher"
+            )
+
+            def write_trigger_request(provenance):
+                if watcher_retrain:
+                    from agents import watcher_trigger_approval as approval
+
+                    binding_cycle = getattr(self, "loop_cycle_id", None) or result["started_at"]
+                    manager.trigger_approval_context = {
+                        "provenance": provenance,
+                        "evidence": approval.grade_reference(binding_cycle, _sg) if _sealed_cycle else None,
+                    }
+                try:
+                    manager.request_approval(trigger_eval)
+                finally:
+                    if watcher_retrain:
+                        del manager.trigger_approval_context
+
             # Step 4: Validate proposal (if we have one)
             if proposal:
                 logger.info("\nâœ“ Step 4: Validating proposal...")
@@ -593,26 +619,34 @@ class Chapter13Orchestrator:
                     if _approval_route not in ("orchestrator", "watcher"):
                         _approval_route = "orchestrator"
 
-                    if _test_mode and _auto_approve and _approval_route == "orchestrator":
+                    if watcher_retrain:
+                        if proposal.recommended_action.value == RecommendedAction.WAIT.value:
+                            result["outcome"] = "no_action_needed"
+                        else:
+                            provenance = ("accepted" if proposal.recommended_action.value
+                                          == RecommendedAction.RETRAIN.value else "action_mismatch")
+                            write_trigger_request(provenance)
+                            result["outcome"] = "pending_approval"
+                    elif _test_mode and _auto_approve and _approval_route == "orchestrator":
                         logger.info("ðŸ”„ Auto-executing (test mode, orchestrator route)")
                         result["outcome"] = "auto_executed_test_mode"
                     elif _approval_route == "watcher":
                         logger.info("ðŸ“‹ Routing to WATCHER daemon for approval")
-                        self.trigger_manager.request_approval(trigger_eval)
+                        write_trigger_request("accepted")
                         result["outcome"] = "pending_approval"
                     else:
                         # v1: Still require human approval even for accepted proposals
                         v1_approval = self.policies.get("v1_approval_required", {})
                         if v1_approval.get("retrain_execution", True):
                             logger.info("ðŸ“‹ v1 mode: Requesting human approval...")
-                            self.trigger_manager.request_approval(trigger_eval)
+                            write_trigger_request("accepted")
                             result["outcome"] = "pending_approval"
                         else:
                             result["outcome"] = "auto_execute_disabled"
                         
                 elif validation.result == ValidationResult.ESCALATE:
                     logger.info("âš ï¸ Proposal ESCALATED to human review")
-                    self.trigger_manager.request_approval(trigger_eval)
+                    write_trigger_request("escalated")
                     result["outcome"] = "escalated"
                     
                 else:  # REJECT
@@ -623,7 +657,7 @@ class Chapter13Orchestrator:
                 logger.info("\nâœ“ Step 4: Using trigger-based action (no LLM proposal)")
                 
                 # Request approval for trigger-based action
-                self.trigger_manager.request_approval(trigger_eval)
+                write_trigger_request("human_check_unavailable" if watcher_retrain else "trigger_only")
                 result["outcome"] = "pending_approval"
             
         except Exception as e:
@@ -1488,8 +1522,7 @@ Examples:
             return 0 if success else 1
         
         if args.reject:
-            orchestrator.trigger_manager.reject_request(args.reason)
-            return 0
+            return 1 if orchestrator.trigger_manager.reject_request(args.reason) is False else 0
         
         if args.once:
             result = orchestrator.run_cycle()
