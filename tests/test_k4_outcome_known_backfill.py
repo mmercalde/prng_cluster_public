@@ -35,6 +35,8 @@ NEXT = "2025-06-13"
 UTC_TOMORROW = "2025-06-14"
 NOW = datetime(2025, 6, 14, 2, 30, tzinfo=timezone.utc)
 SYNTHETIC_VALUE = 827
+SETUP_HEADER = (b'{"format_version":1,"created_by":"outcome-known-setup",'
+                b'"created_utc":"2025-06-10T23:00:00Z"}\n')
 TORN_PREFIX = b'{"schema":"interrupted'
 RECOVERED_TAIL = TORN_PREFIX + PC.TORN_CLOSER
 FLOOR_START = RECOVERED_TAIL + (json.dumps(
@@ -66,7 +68,7 @@ def _pointer(path, rows):
 
 
 @pytest.fixture
-def stream(tmp_path, monkeypatch):
+def stream(tmp_path):
     root = tmp_path / "synthetic"
     predictions = root / "predictions"
     predictions.mkdir(parents=True)
@@ -74,12 +76,9 @@ def stream(tmp_path, monkeypatch):
     receipts = PC.receipts_path(ledger)
     log = predictions / "outcome_known.jsonl"
     lock = PC.lock_path(ledger)
-    ledger.touch()
-    receipts.touch()
+    for path in (ledger, receipts, lock):
+        path.write_bytes(SETUP_HEADER)
     log.write_bytes(FLOOR_START)
-    # Test-only known-empty decision until B176/B183 provide real initialization.
-    monkeypatch.setattr(K4, "_is_known_empty", lambda path, lines: not lines and path in (ledger, receipts))
-    lock.touch()
     pointer = root / "daily3_current.json"
     _pointer(pointer, [_row(FRONTIER, "midday")])
     return SimpleNamespace(root=root, pointer=pointer, ledger=ledger, receipts=receipts,
@@ -225,6 +224,34 @@ def test_refuses_misplaced_or_inexact_torn_closer(stream, capsys, member, body):
     _refuse(stream, capsys, "ERROR_BACKLOG_STATE_UNKNOWN", subject)
 
 
+@pytest.mark.parametrize("member", ["ledger", "receipts", "log"])
+@pytest.mark.parametrize("body", [
+    SETUP_HEADER + SETUP_HEADER,
+    SETUP_HEADER.replace(b"06-10", b"06-31"),
+    SETUP_HEADER.replace(b"\n", b"\r\n"),
+    SETUP_HEADER.rstrip(b"\n"),
+    SETUP_HEADER + b'{"broken"\n',
+    SETUP_HEADER + b"{}",
+    SETUP_HEADER + RECOVERED_TAIL,
+], ids=["duplicate", "invalid-date", "crlf", "missing-lf", "bad-row", "open-tail", "torn-only"])
+def test_refuses_damaged_header_or_remainder(stream, capsys, member, body):
+    stream.log.write_bytes(SETUP_HEADER)
+    assert _run(stream, write=False) == 0
+    capsys.readouterr()
+    path = getattr(stream, member)
+    path.write_bytes(body)
+    subject = "closed torn seal line" if member != "log" and body.endswith(RECOVERED_TAIL) else path.name
+    _refuse(stream, capsys, "ERROR_BACKLOG_STATE_UNKNOWN", subject)
+
+
+def test_refuses_header_after_valid_floor_row(stream, capsys):
+    stream.log.write_bytes(SETUP_HEADER + FLOOR_START)
+    assert _run(stream, write=False) == 0
+    capsys.readouterr()
+    stream.log.write_bytes(FLOOR_START.removeprefix(RECOVERED_TAIL) + SETUP_HEADER)
+    _refuse(stream, capsys, "ERROR_BACKLOG_STATE_UNKNOWN", stream.log.name)
+
+
 def test_refuses_missing_lock_without_creating_it(stream, capsys):
     stream.lock.unlink()
     _refuse(stream, capsys, "ERROR_BACKLOG_STATE_UNKNOWN", stream.lock.name)
@@ -277,23 +304,35 @@ def test_frontier_date_is_excluded_and_floor_is_ordered(stream, frontier_session
     assert _hashes(stream.root) == before
 
 
-def test_cli_defaults_to_dry_run_and_reports_only_new_keys(stream):
-    PC.append_outcome_known(stream.log, [(FIRST, "midday")], "2025-06-11T01:00:00Z",
-                            source="intake", run_id="fixture-intake")
+@pytest.mark.parametrize("with_known_key", [False, True], ids=["header-only", "with-known-key"])
+def test_cli_defaults_to_dry_run_and_reports_only_new_keys(stream, with_known_key):
+    stream.log.write_bytes(SETUP_HEADER)
+    expected = [(FIRST, "midday"), (FIRST, "evening"), (END, "midday"), (END, "evening")]
+    if with_known_key:
+        PC.append_outcome_known(stream.log, expected[:1], "2025-06-11T01:00:00Z",
+                                source="intake", run_id="fixture-intake")
+    pending = expected[1:] if with_known_key else expected
+    start = stream.log.read_bytes()
     before = _hashes(stream.root)
-    runner = """
-import sys
-from pathlib import Path
-from scripts import outcome_known_backfill as K4
-empty = tuple(map(Path, sys.argv[1:3]))
-K4._is_known_empty = lambda path, lines: not lines and path in empty
-sys.exit(K4.main(sys.argv[3:]))
-"""
-    cmd = [sys.executable, "-B", "-c", runner, str(stream.ledger), str(stream.receipts), *_args(stream)]
+    cmd = [sys.executable, "-B", "-m", "scripts.outcome_known_backfill", *_args(stream)]
     result = subprocess.run(cmd, cwd=REPO, capture_output=True, text=True, timeout=10)
-    assert result.returncode == 0 and not result.stderr
-    assert f"DRY RUN count=3 first={FIRST} evening last={END} evening" in result.stdout
+    assert result.returncode == 0, result.stderr
+    assert not result.stderr
+    summary = f"count={len(pending)} first={' '.join(pending[0])} last={END} evening"
+    assert f"DRY RUN {summary}" in result.stdout
     assert _hashes(stream.root) == before
+
+    result = subprocess.run(cmd + ["--write", "--run-id", "fixture-run"], cwd=REPO,
+                            capture_output=True, text=True, timeout=10)
+    assert result.returncode == 0, result.stderr
+    assert not result.stderr
+    assert f"WRITE {summary}" in result.stdout
+    written = stream.log.read_bytes()
+    assert written.startswith(start)
+    rows = [json.loads(line) for line in written[len(start):].splitlines()]
+    assert [(row["date"], row["session"]) for row in rows] == pending
+    assert all(row["source"] == "backfill_floor" and row["run_id"] == "fixture-run" for row in rows)
+    assert stream.ledger.read_bytes() == stream.receipts.read_bytes() == stream.lock.read_bytes() == SETUP_HEADER
 
 
 def test_no_floor_if_end_does_not_follow_frontier(stream, capsys):
@@ -385,6 +424,7 @@ def test_retry_makes_visible_lines_durable(stream, capsys, monkeypatch):
 
 
 def test_k4_opens_only_contract_data_and_writes_no_values(stream, capsys, monkeypatch):
+    stream.log.write_bytes(SETUP_HEADER)
     PC.append_records(stream.ledger, [_record(NEXT)])
     allowed = {stream.pointer, stream.log, stream.ledger, stream.receipts}
     locks = {stream.lock, PC.lock_path(stream.log)}
@@ -408,7 +448,7 @@ def test_k4_opens_only_contract_data_and_writes_no_values(stream, capsys, monkey
 
     assert seen == allowed
     out, err = capsys.readouterr()
-    raw = stream.log.read_bytes()[len(FLOOR_START):].decode("ascii")
+    raw = stream.log.read_bytes()[len(SETUP_HEADER):].decode("ascii")
     for channel in (out, err, raw):
         if str(SYNTHETIC_VALUE) in channel:
             pytest.fail("A fixture value leaked", pytrace=False)
@@ -492,8 +532,8 @@ print("done", flush=True)
     def checked_writer(*args, **kwargs):
         result = writer(*args, **kwargs)
         assert child.poll() is None
-        assert stream.ledger.read_bytes() == b""
-        assert stream.receipts.read_bytes() == b""
+        assert stream.ledger.read_bytes() == SETUP_HEADER
+        assert stream.receipts.read_bytes() == SETUP_HEADER
         # Probe independently after each durable K1 write as well.
         with stream.lock.open("rb") as lock:
             with pytest.raises(BlockingIOError):

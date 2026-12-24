@@ -147,8 +147,8 @@ def _ledger_targets(path):
 
 
 def _is_known_empty(path, lines):
-    # Part 2 supplies the approved header contract (B176 and B183).
-    return False
+    """Only a single closed setup header establishes a known-empty file."""
+    return len(lines) == 1 and PC.is_setup_header(lines[0][1])
 
 
 def _closed_objects(path, *, ascii_only=True, damaged_seal=None):
@@ -161,7 +161,9 @@ def _closed_objects(path, *, ascii_only=True, damaged_seal=None):
         raise ValueError
     closer = PC.TORN_CLOSER.removesuffix(b"\n")
     saw_record = False
-    for _, line in lines:
+    for number, line in lines:
+        if number == 1 and PC.is_setup_header(line):
+            continue
         # The writer appends the suffix directly to an unterminated object line.
         prefix, marker, remainder = line.partition(closer)
         if prefix.startswith(b"{") and prefix.isascii() and marker and not remainder:

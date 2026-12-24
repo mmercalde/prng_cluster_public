@@ -1,0 +1,39 @@
+# M1 item 19 Package A landing set (s772a). Base 36c0a3b2cd6ee8789cc7208d7c1de34379e16c2d.
+# 19 repository paths in three commits, in this order. sha256 = the file after the commit, on 36c0a3b.
+# scripts/owner_land.py: all 19 allowed (manifest mode). By the owner's hand: 0.
+#   None is in GOVERNED_FILES (scripts/gate12_parity_gate.py:174-185), HAND_LANDED_FILES or under
+#   HAND_LANDED_DIRS (scripts/owner_land.py:84-87; check_governed :535-550).
+#   Commits B1 and B2 are outside its --exchange mode, which takes only Beta's LEDGER.md, DEFERRED.md,
+#   to_beta/ and from_beta/ (:26-29, :89-92, :328-367). They go by --manifest, as B179's Gemini
+#   reading did (d1ec02e).
+#
+# B1  exchange: X-M1-ITEM7 R1 (Gemini; documents only)      source in this folder
+modify  b988c883819d82b07285cd4a4d5f396e2a3ff30e9f3044bfe7b4d8d617d0f6b4  docs/exchange/GEMINI_LEDGER.md (+ exchange/gemini_ledger_i07.diff)
+new     117a18a89a6b99c7e53efe62eba0f0fb34e1dd5d55b4501cd494d4b192fcdf93  docs/exchange/to_gemini/X-M1-ITEM7_R1_ALPHA_REVIEW_REQUEST_release_safe_preview.md  <- exchange/to_gemini/
+new     2b6dcf5443516fc45fc7235d2e4579c995a1990c9eb9f1fd45eafd79b3163f06  docs/exchange/from_gemini/X-M1-ITEM7_R1_GEMINI_REVIEW.md  <- exchange/from_gemini/
+#
+# B2  exchange: X-M1-ITEM19 R1 (Gemini; documents only)
+modify  bb843a056c6b215f9420d59113e5e794ad2bb0bc403c1cf96e93142afe52fb58  docs/exchange/GEMINI_LEDGER.md (+ exchange/gemini_ledger_i19_after_i07.diff; same line as exchange/gemini_ledger_i19.diff)
+new     a77368fbb91ed3af1d7819f62f0a43e37a3eb28eec8423230946e248ff645548  docs/exchange/to_gemini/X-M1-ITEM19_R1_ALPHA_REVIEW_REQUEST_header_only_reader.md  <- exchange/to_gemini/
+new     6120a454bb7a0d4eb655dc2c199e26730b51ec3381e1cc912cd7eac1c1d64c85  docs/exchange/from_gemini/X-M1-ITEM19_R1_GEMINI_REVIEW.md  <- exchange/from_gemini/
+new     28497a68185c0c57736021953627835a685960977281e565d441c5da067fd603  docs/drafts/item19_gemini_r1_20261224/package_a_lf19.diff  <- records/item19_gemini_r1_20261224/
+new     65cec20e6812186b528246d83ec18cecc354baf77523571c3d29e9ec5f8dc798  docs/drafts/item19_gemini_r1_20261224/READY_lf19.md  <- records/item19_gemini_r1_20261224/
+new     ac55d6579a5e62c63b8b95f19e77f393152d495abfd05a14665f0d3c9bb2c8a9  docs/drafts/item19_gemini_r1_20261224/ATTACK_l049a.md  <- records/item19_gemini_r1_20261224/
+#
+# A   the landing commit: Package A, the to-do, this folder's top level
+modify  cdb2a4477b45be98b35fca0531bfa6b0ac07e76f40df121ce22aa9bad099aa48  scripts/outcome_known_backfill.py  <- package_i19_land.diff
+modify  33069b88921bc0a1654fdbdf59bf74fb7b9a716f5b8e453d89b7814cfea0648e  tests/test_b183_reader_survey.py  <- package_i19_land.diff
+modify  6c891689d38fba002564be500f1023f88c9706fa103670e938480c4d40be4cc2  tests/test_k4_outcome_known_backfill.py  <- package_i19_land.diff
+modify  40c55dc897bab4f184351d7021ae31d13d3092bb1f38c57f286b90c72183caeb  docs/TODO_CONSOLIDATED.md  <- todo_edit.diff (valid on 36c0a3b only; see READY "Landing order")
+new     see SHA256SUMS  docs/drafts/m1_item19_landing_set_s772a/READY_i19_land.md
+new     see SHA256SUMS  docs/drafts/m1_item19_landing_set_s772a/PROOF_LIST_i19.md
+new     see SHA256SUMS  docs/drafts/m1_item19_landing_set_s772a/REPORT_s772a.md
+new     see SHA256SUMS  docs/drafts/m1_item19_landing_set_s772a/landing_paths.txt
+new     see SHA256SUMS  docs/drafts/m1_item19_landing_set_s772a/package_i19_land.diff
+new     see SHA256SUMS  docs/drafts/m1_item19_landing_set_s772a/todo_edit.diff
+new     see SHA256SUMS  docs/drafts/m1_item19_landing_set_s772a/SHA256SUMS
+#
+# Not landed: this folder's exchange/ and records/ (sources for B1 and B2; delete after their byte
+# check, proof routine item 5), utils/outcome_known_setup_state.py and tests/test_outcome_known_setup.py
+# (wait for the set-up command), item 7's package and its records folder docs/drafts/item07_gemini_r1_20261224/
+# (not in this set).

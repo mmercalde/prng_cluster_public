@@ -12,10 +12,8 @@ Readers that already answer "same" are pinned by ordinary tests here (B133's new
 the floor-log readers), or by tests/test_b183_ledger_header.py (read_ledger, read_receipts,
 grade_sealed_ledger and Chapter 13, bind_stream, the pre-seal boundary, seal_class, the loop).
 
-Readers that answer "different" are findings. Each has a strict xfail test and is NOT fixed here:
-  K4 part 1, scripts/outcome_known_backfill.py: _ledger_targets, _has_receipts and _read_floor_log
-  read a header line as a malformed record. Its hook for the header, _is_known_empty (:149-151), is a
-  stub that says "Part 2 supplies the approved header contract (B176 and B183)".
+K4's three strict readers accept an exact header-only file as empty and refuse a 0-byte file.
+After the header they apply the same record checks as for a file that starts with a record.
 
 Run: pytest tests/test_b183_reader_survey.py
 """
@@ -152,7 +150,7 @@ def test_S05_floor_log_intake_after_header(tmp_path):
     assert res["plain"] == res["hdr"]
 
 
-# ----------------------------------------------------------------- K4 part 1: findings (xfail) ----
+# ----------------------------------------------------------------- K4 strict readers ------------
 
 def _k4_refuses(fn, path):
     try:
@@ -161,19 +159,21 @@ def _k4_refuses(fn, path):
         return ("refused", e.code)
 
 
-def test_S06_k4_header_only_same_as_zero_byte(tmp_path):
-    """Today K4 refuses a 0-byte ledger, receipts file or floor log as unknown, and a header-only one
-    the same way. Measured here, not ruled: B176 decides what K4 does with a header-only file."""
-    for fn in (K4._ledger_targets, K4._has_receipts, K4._read_floor_log):
-        z, h = tmp_path / f"{fn.__name__}_zero", tmp_path / f"{fn.__name__}_hdr"
-        z.write_bytes(b"")
-        h.write_bytes(HDR)
-        assert _k4_refuses(fn, z) == _k4_refuses(fn, h) == ("refused", K4.ERROR_BACKLOG_STATE_UNKNOWN)
+@pytest.mark.parametrize("reader,empty", [
+    (K4._ledger_targets, []), (K4._has_receipts, False), (K4._read_floor_log, {}),
+], ids=["ledger", "receipts", "floor"])
+def test_S06_k4_header_only_is_known_empty(tmp_path, reader, empty):
+    path = tmp_path / "input.jsonl"
+    path.write_bytes(b"")
+    assert _k4_refuses(reader, path) == ("refused", K4.ERROR_BACKLOG_STATE_UNKNOWN)
+    path.write_bytes(HDR)
+    status, result = _k4_refuses(reader, path)
+    assert status == "ok", result
+    if reader is K4._read_floor_log:
+        result = result.first
+    assert result == empty
 
 
-@pytest.mark.xfail(strict=True, reason="FINDING (s538a item 2): K4 _ledger_targets reads the header "
-                   "as a malformed record (scripts/outcome_known_backfill.py:132-146, stub :149-151); "
-                   "B176's to fix, not B183's")
 def test_S07_k4_ledger_header_plus_records(tmp_path):
     a_lp, _ = _sealed(tmp_path / "plain", ledger_hdr=False, receipts_hdr=False)
     b_lp, _ = _sealed(tmp_path / "hdr", ledger_hdr=True, receipts_hdr=False)
@@ -181,8 +181,6 @@ def test_S07_k4_ledger_header_plus_records(tmp_path):
     assert _k4_refuses(K4._ledger_targets, b_lp) == _k4_refuses(K4._ledger_targets, a_lp)
 
 
-@pytest.mark.xfail(strict=True, reason="FINDING (s538a item 2): K4 _has_receipts reads the header as a "
-                   "malformed receipt (scripts/outcome_known_backfill.py:181-195); B176's to fix")
 def test_S08_k4_receipts_header_plus_receipts(tmp_path):
     _, a_rp = _sealed(tmp_path / "plain", ledger_hdr=False, receipts_hdr=False)
     _, b_rp = _sealed(tmp_path / "hdr", ledger_hdr=False, receipts_hdr=True)
@@ -190,8 +188,6 @@ def test_S08_k4_receipts_header_plus_receipts(tmp_path):
     assert _k4_refuses(K4._has_receipts, b_rp) == ("ok", True)
 
 
-@pytest.mark.xfail(strict=True, reason="FINDING (s538a item 2): K4 _read_floor_log reads the header as "
-                   "a malformed floor-log line (scripts/outcome_known_backfill.py:198-215); B176's to fix")
 def test_S09_k4_floor_log_header_plus_lines(tmp_path):
     a, b = tmp_path / "plain.jsonl", tmp_path / "hdr.jsonl"
     a.write_bytes(_known_lines())
