@@ -53,9 +53,10 @@ Modes (one at a time; --dry-run is the default):
                 owner notice is written first, and the release lines name it and the checked grade.
                 No grade call is needed before it; the grader writes the matching grade later.
 
-v1 is for practice streams only: --source vault:<path> (the vault outside the root), a stream
+Writes are for practice streams only: --source vault:<path> (the vault outside the root), a stream
 lineage 'practice-<stream_id>-L<nnn>', and a root that holds no legacy alias daily3.json and is
-not the repository root. A real stream needs 6-P2 (plan §5 item 4). Nothing prints a draw value.
+not the repository root. Real read-only status requires an explicit mode and an owner binding
+from the trusted caller. Real writes remain disabled. Nothing prints a draw value.
 
 Exit codes: 0 done (or nothing to do), 2 refused (usage, guard, bad state, --release with no
 --primary-arm or an empty or whitespace-only one, an owner notice that cannot be written), 3 not ready (a pending candidate on
@@ -64,11 +65,45 @@ settled (PENDING, ERROR_STALE, ERROR_SEAL_UNPROVEN, unknown, none), or the delay
 """
 import argparse
 import contextlib
+import io
 import json
 import os
 import re
+import stat
 import sys
+from dataclasses import dataclass
 from pathlib import Path
+
+SCHEMA_DELAY = "tfm.e2e.release_delay.v1"
+EXIT_OK, EXIT_REFUSED, EXIT_NOT_READY = 0, 2, 3
+
+
+def build_parser():
+    ap = argparse.ArgumentParser(description="K3: stage a practice draw as a candidate, or "
+                                 "release a graded candidate (grade before release).")
+    m = ap.add_mutually_exclusive_group()
+    m.add_argument("--dry-run", action="store_true", help="report only (default)")
+    m.add_argument("--stage", action="store_true", help="intake one draw and write the candidate")
+    m.add_argument("--release", "--re", action="store_true", help="release a graded candidate")
+    ap.add_argument("--root", required=True, help="the stream root (practice only in v1)")
+    ap.add_argument("--stream-id", required=True, help="practice stream id ([a-z0-9_-])")
+    ap.add_argument("--real", action="store_true", help="request owner-bound real status")
+    ap.add_argument("--source", default=None, help="vault:<path> (--stage)")
+    ap.add_argument("--delay-config", default=None, help=f"JSON {{schema: {SCHEMA_DELAY}, "
+                    "release_delay_seconds}} (--release, and --dry-run readiness)")
+    ap.add_argument("--primary-arm", default=None, help="the declared primary arm whose grade "
+                    "must exist (required by --release; row B133 fix round 1)")
+    return ap
+
+
+# The standalone CLI has no binding provider. Refuse before loading project modules.
+_cli_args = None
+if __name__ == "__main__":
+    _cli_args = build_parser().parse_args()
+    if _cli_args.real:
+        print("REFUSED: REAL_DISABLED", file=sys.stderr, flush=True)
+        sys.exit(EXIT_REFUSED)
+
 
 os.environ.setdefault("CUDA_VISIBLE_DEVICES", "")
 
@@ -79,7 +114,8 @@ if str(_REPO) not in sys.path:
 import pool_contract as PC                                     # noqa: E402
 from miner.dataset_authority import (                          # noqa: E402
     POINTER_MANIFEST_NAME, LEGACY_ALIAS_NAME, VERSION_FILENAME_RE, resolve_pointer,
-    DatasetAuthorityError)
+    DatasetAuthorityError, _read_pointer_manifest_once, _frozen_from_pointer_manifest,
+    _validate_pointer_document)
 
 CANDIDATE_POINTER_NAME = "daily3_candidate.json"
 OUTCOME_KNOWN_REL = "predictions/outcome_known.jsonl"
@@ -88,9 +124,9 @@ RELEASE_RECORD_REL = "predictions/release_record.jsonl"
 OWNER_NOTICES_REL = "predictions/" + PC.OWNER_NOTICES_NAME          # row B133
 STAGE_LOCK_REL = "predictions/stage_release"
 SCHEMA_RELEASE = "tfm.e2e.release_record.v1"
-SCHEMA_DELAY = "tfm.e2e.release_delay.v1"
 STREAM_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
-EXIT_OK, EXIT_REFUSED, EXIT_NOT_READY = 0, 2, 3
+REAL_LINEAGE_RE = re.compile(r"daily3-combined-L[0-9]{3}")
+STRICT_VERSION_FILE_RE = re.compile(r"daily3-[0-9]{8}T[0-9]{12}Z-[0-9a-f]{12}\.json")
 
 
 class Refused(Exception):
@@ -99,6 +135,45 @@ class Refused(Exception):
 
 class NotReady(Exception):
     """The step cannot run yet (exit 3)."""
+
+
+@dataclass(frozen=True)
+class RealStreamBinding:
+    """Owner binding supplied by trusted Python configuration, never by CLI arguments."""
+
+    root: Path
+    root_identity: tuple[int, int]
+    stream_id: str
+    lineage: str
+    root_digests: frozenset[str]
+
+    def __post_init__(self):
+        digests = frozenset(self.root_digests)
+        if (not isinstance(self.root, Path) or not self.root.is_absolute()
+                or not STREAM_ID_RE.fullmatch(self.stream_id)
+                or not REAL_LINEAGE_RE.fullmatch(self.lineage)
+                or not digests or any(not re.fullmatch(r"[0-9a-f]{64}", digest) for digest in digests)):
+            raise Refused("REAL_BINDING_INVALID")
+        try:
+            self.verify_root()
+        except Refused:
+            raise Refused("REAL_BINDING_INVALID") from None
+        object.__setattr__(self, "root_digests", digests)
+
+    @classmethod
+    def for_root(cls, root, *, stream_id, lineage, root_digests):
+        root = Path(root).resolve(strict=True)
+        identity = root.stat()
+        return cls(root, (identity.st_dev, identity.st_ino), stream_id, lineage, root_digests)
+
+    def verify_root(self):
+        try:
+            info = self.root.lstat()
+        except OSError:
+            raise Refused("STREAM_ISOLATION") from None
+        if (not stat.S_ISDIR(info.st_mode) or (info.st_dev, info.st_ino) != self.root_identity
+                or self.root.resolve() != self.root):
+            raise Refused("STREAM_ISOLATION")
 
 
 def say(msg):
@@ -134,21 +209,137 @@ def guard_root(root, stream_id):
     return p
 
 
+def _isolated_file(path, *, required=False):
+    if path.resolve() != path:
+        raise Refused("STREAM_ISOLATION")
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        if required:
+            raise
+        return
+    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+        raise Refused("STREAM_ISOLATION")
+
+
+def _check_version_file(path, *, real=False):
+    _isolated_file(path)
+    if not STRICT_VERSION_FILE_RE.fullmatch(path.name):
+        raise Refused("NOT_A_VERSION_NAME" if real else "STREAM_ISOLATION")
+
+
+def _check_stream_files(p, *, real=False):
+    paths = [path for key, path in p.items() if key != "root"]
+    paths += [PC.lock_path(p[key]) for key in ("lock", "known", "grades", "notices")]
+    paths.append(PC.lock_path(PC.intake_lock_path(p["known"])))
+    for path in paths:
+        _isolated_file(path)
+    for path in p["root"].iterdir():
+        if VERSION_FILENAME_RE.match(path.name):
+            _check_version_file(path, real=real)
+
+
 def _lineage_ok(lineage, stream_id):
     return isinstance(lineage, str) and re.fullmatch(rf"practice-{re.escape(stream_id)}-L[0-9]{{3}}", lineage)
 
 
 def read_pointer(path, stream_id):
-    """resolve_pointer (full verification: grammar, containment, size, sha256, count) plus the
-    practice lineage guard. Returns the FrozenDataset."""
+    """Check the practice lineage in the same manifest snapshot used to verify the target."""
+    path = Path(path).absolute()
     try:
-        fd = resolve_pointer(str(path))
+        manifest, manifest_sha = _read_pointer_manifest_once(str(path))
+        lineage = manifest.get("dataset_lineage_id")
+        if not _lineage_ok(lineage, stream_id):
+            raise Refused(f"pointer {path.name}: lineage {lineage!r} is not "
+                          f"practice-{stream_id}-L<nnn>; v1 runs practice streams only")
+        return _frozen_from_pointer_manifest(str(path), manifest, manifest_sha, verify_record_count=True)
     except DatasetAuthorityError as e:
         raise Refused(f"pointer {path.name} does not resolve: {e}")
-    if not _lineage_ok(fd.dataset_lineage_id, stream_id):
-        raise Refused(f"pointer {path.name}: lineage {fd.dataset_lineage_id!r} is not "
-                      f"practice-{stream_id}-L<nnn>; v1 runs practice streams only")
-    return fd
+
+
+def _unique_pointer_fields(pairs):
+    fields = {}
+    for key, value in pairs:
+        if key in fields:
+            raise ValueError("duplicate pointer field")
+        fields[key] = value
+    return fields
+
+
+def _read_real_pointer(path, binding):
+    from utils import dataset_publication as publication
+
+    _isolated_file(path, required=True)
+    raw = path.read_bytes()
+    with io.TextIOWrapper(io.BytesIO(raw)) as text:
+        document = json.load(text, object_pairs_hook=_unique_pointer_fields)
+    manifest = _validate_pointer_document(str(path), document)
+    if any(not key.isascii() for key in manifest):
+        raise ValueError("non-ASCII pointer field")
+    manifest_sha = PC.sha256_bytes(raw)
+    if manifest.get("dataset_lineage_id") != binding.lineage:
+        raise Refused("REAL_LINEAGE")
+    filename = manifest["filename"]
+    if not isinstance(filename, str) or not STRICT_VERSION_FILE_RE.fullmatch(filename):
+        raise Refused("NOT_A_VERSION_NAME")
+    _isolated_file(path.parent / filename, required=True)
+    # Apply U1 to the manifest snapshot already checked for lineage and filename.
+    # Its path-based entry point would reopen the pointer before verifying the target.
+    publication._require_fields(manifest)
+    frozen = _frozen_from_pointer_manifest(str(path), manifest, manifest_sha, verify_record_count=True)
+    rows = publication._read_frozen_records(frozen)
+    publication._require_endpoints(manifest, rows)
+    publication._require_records(rows)
+    publication._require_order(rows)
+    try:
+        publication._require_predecessor(manifest, rows, binding.root_digests, binding.root, frozen.path)
+    except publication.PublicationError:
+        raise Refused("REAL_LINEAGE_UNPROVEN") from None
+    return frozen, rows
+
+
+def _real_status(a):
+    binding = a.real_binding
+    if binding is None:
+        raise Refused("REAL_DISABLED")
+    if a.stage or a.release:
+        raise Refused("REAL_WRITES_DISABLED")
+    if a.source is not None:
+        raise Refused("REAL_STATUS_SOURCE")
+    if Path(a.root).absolute() != binding.root or a.stream_id != binding.stream_id:
+        raise Refused("REAL_BINDING_MISMATCH")
+    binding.verify_root()
+    p = stream_paths(binding.root)
+    _check_stream_files(p, real=True)
+    current, _ = _read_real_pointer(p["current"], binding)
+    if not p["candidate"].exists():
+        say("[dry-run] verified current; no candidate")
+        return EXIT_OK
+    candidate, _ = _read_real_pointer(p["candidate"], binding)
+    if candidate.manifest_sha256 == current.manifest_sha256:
+        say("[dry-run] candidate equals current")
+    elif candidate.predecessor_sha256 == current.sha256:
+        if _published_before(candidate.published_utc, current.published_utc):
+            raise Refused("REAL_STATUS_INVALID")
+        from utils.staged_label import name_for_output
+
+        label = name_for_output(candidate.version_id, None)
+        say(f"[dry-run] {label} pending")
+    else:
+        raise Refused("REAL_LINEAGE_UNPROVEN")
+    return EXIT_OK
+
+
+def _published_before(candidate, current):
+    # U1 permits seconds, milliseconds and microseconds. Compare at the
+    # precision both timestamps provide.
+    def precision(stamp):
+        return len(stamp[:-1].partition(".")[2])
+
+    quantum = 10 ** (6 - min(precision(candidate), precision(current)))
+    candidate_time, current_time = PC.parse_utc(candidate), PC.parse_utc(current)
+    return (candidate_time.replace(microsecond=candidate_time.microsecond // quantum * quantum)
+            < current_time.replace(microsecond=current_time.microsecond // quantum * quantum))
 
 
 def _keys_of(path):
@@ -602,26 +793,23 @@ def do_release(a):
     return EXIT_OK
 
 
-def build_parser():
-    ap = argparse.ArgumentParser(description="K3: stage a practice draw as a candidate, or "
-                                 "release a graded candidate (grade before release).")
-    m = ap.add_mutually_exclusive_group()
-    m.add_argument("--dry-run", action="store_true", help="report only (default)")
-    m.add_argument("--stage", action="store_true", help="intake one draw and write the candidate")
-    m.add_argument("--release", action="store_true", help="release a graded candidate")
-    ap.add_argument("--root", required=True, help="the stream root (practice only in v1)")
-    ap.add_argument("--stream-id", required=True, help="practice stream id ([a-z0-9_-])")
-    ap.add_argument("--source", default=None, help="vault:<path> (--stage)")
-    ap.add_argument("--delay-config", default=None, help=f"JSON {{schema: {SCHEMA_DELAY}, "
-                    "release_delay_seconds}} (--release, and --dry-run readiness)")
-    ap.add_argument("--primary-arm", default=None, help="the declared primary arm whose grade "
-                    "must exist (required by --release; row B133 fix round 1)")
-    return ap
+def main(argv=None, *, real_binding=None):
+    return _run(build_parser().parse_args(argv), real_binding)
 
 
-def main(argv=None):
-    a = build_parser().parse_args(argv)
+def _run(a, real_binding):
+    a.real_binding = real_binding
+    if a.real:
+        try:
+            return _real_status(a)
+        except Refused as e:
+            print(f"REFUSED: {e}", file=sys.stderr, flush=True)
+        except (DatasetAuthorityError, OSError, ValueError, RuntimeError, TypeError):
+            print("REFUSED: REAL_STATUS_INVALID", file=sys.stderr, flush=True)
+        return EXIT_REFUSED
     try:
+        if real_binding is not None:
+            raise Refused("REAL_BINDING_MISMATCH")
         if a.stage:
             return do_stage(a)
         if a.release:
@@ -639,4 +827,4 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(_run(_cli_args, None))

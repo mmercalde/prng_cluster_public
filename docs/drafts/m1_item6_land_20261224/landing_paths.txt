@@ -1,0 +1,8 @@
+docs/TODO_CONSOLIDATED.md
+docs/drafts/m1_item6_land_20261224/ATTACK_l054a.md
+docs/drafts/m1_item6_land_20261224/PROOF_RECORD.md
+docs/drafts/m1_item6_land_20261224/READY_lh06.md
+docs/drafts/m1_item6_land_20261224/SHA256SUMS
+docs/drafts/m1_item6_land_20261224/landing_paths.txt
+scripts/stage_release.py
+tests/test_stage_release_u3.py
