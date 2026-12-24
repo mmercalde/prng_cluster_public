@@ -1,0 +1,34 @@
+# M1 item 41 landing set (s784a). Base 4128f4ff68dca2a3605b6c1185b99bd9288fb284.
+# 15 repository paths in two commits, in this order. sha256 = the file after the commit, on 4128f4f.
+# scripts/owner_land.py: all 15 allowed (manifest mode). By the owner's hand: 0.
+#   None is in GOVERNED_FILES (scripts/gate12_parity_gate.py:174-185), HAND_LANDED_FILES or under
+#   HAND_LANDED_DIRS (scripts/owner_land.py:84-87; check_governed :536-550). The test file only
+#   imports agents/watcher_agent.py, which is hand-landed; it does not change it.
+#   Commit E is outside owner_land.py's --exchange mode, which takes only Beta's LEDGER.md, DEFERRED.md,
+#   to_beta/ and from_beta/ (:26-29, :89-92). It goes by --manifest, as item 19's and item 25's Gemini
+#   records did (d563a51).
+#
+# E   exchange: X-M1-ITEM41 R1 (Gemini; documents only)      source in this folder
+modify  477e31ed166790fddc1df959930636c078ace96467daee6dfcc0ffd294c1674e  docs/exchange/GEMINI_LEDGER.md  <- exchange/gemini_ledger_i41.diff (valid while the X-M1-ITEM19 line is the last; see READY "Landing order")
+new     39c7fd79805e23ad028172529e7fa827a41dbe17785b95d8571d13af9d6a1b11  docs/exchange/to_gemini/X-M1-ITEM41_R1_ALPHA_REVIEW_REQUEST_watcher_argv.md  <- exchange/to_gemini/
+new     e49a9d9584c0216e548ca83327f6021021475170e67ffaf6f66156f24d4db559  docs/exchange/from_gemini/X-M1-ITEM41_R1_GEMINI_REVIEW.md  <- exchange/from_gemini/
+new     7d6b8df8cbb2f76b9037d253c287d23241885dec904894c1a52bd3128b658757  docs/drafts/item41_gemini_r1_20261224/package_lm41.diff  <- records/item41_gemini_r1_20261224/
+new     5191f966070fcffbcbb1aef5c63abe7c8db40a4b9e6b0f38f76cfbbaafaf18f8  docs/drafts/item41_gemini_r1_20261224/READY_lm41.md  <- records/item41_gemini_r1_20261224/
+new     afdc60b3ae1dfe1158b1073042b580af8bd990c8f577ccb9f410598aab58d905  docs/drafts/item41_gemini_r1_20261224/ATTACK_l076a.md  <- records/item41_gemini_r1_20261224/
+#
+# A   the landing commit: the test file, the to-do, this folder's top level
+new     3822ec89de72109f69e9e0f0df5d5faa43dad08b69a9964f4e22ccd9b9e727c3  tests/test_item41_watcher_step2_argv.py  <- package_i41_land.diff
+modify  3ba32b5d0b13345069dca26dc15626bf44e635d9fbe99b157379e0860f55fdd3  docs/TODO_CONSOLIDATED.md  <- todo_edit.diff (valid on 4128f4f only; see READY "Landing order")
+new     see SHA256SUMS  docs/drafts/m1_item41_landing_set_s784a/READY_i41_land.md
+new     see SHA256SUMS  docs/drafts/m1_item41_landing_set_s784a/PROOF_LIST_i41.md
+new     see SHA256SUMS  docs/drafts/m1_item41_landing_set_s784a/REPORT_s784a.md
+new     see SHA256SUMS  docs/drafts/m1_item41_landing_set_s784a/landing_paths.txt
+new     see SHA256SUMS  docs/drafts/m1_item41_landing_set_s784a/package_i41_land.diff
+new     see SHA256SUMS  docs/drafts/m1_item41_landing_set_s784a/todo_edit.diff
+new     see SHA256SUMS  docs/drafts/m1_item41_landing_set_s784a/SHA256SUMS
+#
+# Not landed: this folder's exchange/ and records/ (sources for E; delete after their byte check,
+# proof routine item 5); s778a's REBASE.md and mk_i41_gemini_r1.sh and its folder
+# docs/drafts/gemini_requests_s778a/ (request-building tools, used up once the review exists);
+# the round delta delta_since_ll41.diff and the ll41 package (not given; the request says they are
+# not in its copy either).
