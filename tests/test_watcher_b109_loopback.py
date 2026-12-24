@@ -2259,7 +2259,7 @@ MUTANTS = [
     ("g_hand_run_does_not_need_the_take_over", "            if pid:\n                logger.warning", "            if False:\n                logger.warning"),
     ("g_hand_run_does_not_need_the_take_over", 'except Exception as e:\n            self._step1_search_id = None', 'except ZeroDivisionError as e:\n            self._step1_search_id = None'),
     # fix round 4: the halt settles the window only once a person was told
-    ("g_killed_before_the_halt_file", "        # Create halt file\n", "        self._lb_writer and self._log_decision({'step': step, 'action': 'halt_written', 'window_kept': False})\n"),
+    ("g_killed_before_the_halt_file", "            # Create halt file\n", "            self._lb_writer and self._log_decision({'step': step, 'action': 'halt_written', 'window_kept': False})\n"),
     ("g_killed_before_the_halt_file", 'found = None if own and not rec["window_kept"] else found', "found = found"),
     ("g_halt_that_keeps_the_window", "window_kept=True)", "window_kept=False)"),
     # the search id on the line now covers the case of round 4; a retried Step 1 still needs this
@@ -2271,7 +2271,7 @@ MUTANTS = [
     ("g_unwritable_files_are_told", "if self._lb_writer:  # [B109] a full disk", "if True:  # [B109] a full disk"),
     ("g_unwritable_files_are_told", "self._loopback_log_unwritable(self.current_step, _os_err)\n            raise", "self._loopback_log_unwritable(self.current_step, _os_err)"),
     ("g_unwritable_files_are_told", "if not os.path.exists(halt):  # a person", "if True:  # a person"),
-    ("g_unwritable_files_are_told", 'except OSError as e:\n            logger.error("[B109] the halt file', 'except ZeroDivisionError as e:\n            logger.error("[B109] the halt file'),
+    ("g_unwritable_files_are_told", 'except OSError as e:\n                logger.error("[B109] the halt file', 'except ZeroDivisionError as e:\n                logger.error("[B109] the halt file'),
     # fix round 5: a run that goes on with a window counts its survivors
     ("g_hand_run_leaves_a_short_window_open", "            if short:\n                self._step1_search_id = sel", "            if False:\n                self._step1_search_id = sel"),
     ("g_hand_run_counts_step3", "_lb_hand = self._loopback_hand_check(step, _lb_hand, _lb_on)", "pass"),

@@ -10,10 +10,186 @@ Version: 3.2.0
 
 from pydantic import BaseModel, Field
 from typing import Dict, Any, List, Optional
+from dataclasses import dataclass
 from datetime import datetime
 from enum import Enum
 import os
-import json
+import logging
+import stat
+import subprocess
+
+
+LEGACY_HALT_PATH = "/tmp/agent_halt"
+VOLATILE_ROOTS = ("/tmp", "/run", "/dev/shm")
+HALT_PATH_SETTING = "TFM_WATCHER_HALT_PATH"
+RESTART_HOLD = ("Keep affected services stopped using the service controls until the lead "
+                "has verified the halt state and released the restart hold. Restart affected processes after recovery.")
+logger = logging.getLogger(__name__)
+_last_lookup_issue = {}
+_unconfirmed = {}
+
+
+def configured_halt():
+    return HALT_PATH_SETTING in os.environ
+
+
+def default_halt_path() -> str:
+    return os.environ.get(HALT_PATH_SETTING, LEGACY_HALT_PATH)
+
+
+def _halt_paths(path):
+    if not path or not os.path.isabs(path):
+        raise ValueError(f"{HALT_PATH_SETTING} requires an absolute halt file path")
+    if path != default_halt_path():
+        return (path,)
+    real_path = os.path.realpath(path)
+    if real_path == LEGACY_HALT_PATH or any(
+        os.path.commonpath((real_path, root)) == root for root in VOLATILE_ROOTS
+    ):
+        raise ValueError(f"{HALT_PATH_SETTING} must name a persistent file: {path}")
+    return (path, LEGACY_HALT_PATH)
+
+
+def _legacy_mode(path):
+    return not configured_halt() or (
+        path == LEGACY_HALT_PATH and path != default_halt_path()
+    )
+
+
+def _alert(message):
+    logger.error("%s", message)
+    try:
+        subprocess.Popen(["/usr/local/bin/cluster_notify.sh", message],
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError as exc:
+        logger.warning("Could not send halt alert: %s", exc)
+
+
+@dataclass(frozen=True)
+class HaltStatus:
+    path: str
+    present: bool = False
+    reason: str = ""
+    error: str = ""
+
+    @property
+    def blocked(self):
+        return self.present or bool(self.error)
+
+    @property
+    def message(self):
+        detail = self.error or self.reason.strip() or (
+            "Manual halt requested" if self.present else "No halt file present")
+        return f"{self.path}: {detail}"
+
+
+def _entry(path):
+    # Verify the parent even after ENOENT, so a missing state folder never reads clear.
+    parent = os.path.dirname(path)
+    if not stat.S_ISDIR(os.stat(parent).st_mode):
+        raise NotADirectoryError(parent)
+    if not os.access(parent, os.R_OK | os.X_OK):
+        raise PermissionError(parent)
+    try:
+        entry = os.lstat(path)
+    except FileNotFoundError:
+        if not stat.S_ISDIR(os.stat(parent).st_mode):
+            raise NotADirectoryError(parent)
+        return None
+    if not stat.S_ISREG(entry.st_mode):
+        raise OSError(f"unexpected halt file type: {path}")
+    return entry
+
+
+def _open_flag(path):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    if not stat.S_ISREG(os.fstat(fd).st_mode):
+        os.close(fd)
+        raise OSError(f"unexpected halt file type: {path}")
+    return os.fdopen(fd, encoding="utf-8", newline="")
+
+
+def _inspect(path):
+    try:
+        entry = _entry(path)
+    except OSError as exc:
+        return HaltStatus(path, error=f"Halt lookup failed: {exc}")
+    if entry is None:
+        return HaltStatus(path)
+    try:
+        with _open_flag(path) as source:
+            return HaltStatus(path, present=True, reason=source.read())
+    except (OSError, UnicodeError) as exc:
+        return HaltStatus(path, present=True, error=f"Halt reason could not be read: {exc}")
+
+
+def _report_lookup(status):
+    if not status.error:
+        _last_lookup_issue.pop(status.path, None)
+    elif _last_lookup_issue.get(status.path) != status.error:
+        _last_lookup_issue[status.path] = status.error
+        _alert(f"[WATCHER][HALT] {status.message}")
+
+
+def probe_halt(path=None):
+    """Inspect the durable and transition flags without running resource checks."""
+    if path is None:
+        path = default_halt_path()
+    if _legacy_mode(path):
+        return HaltStatus(path, present=os.path.exists(path))
+    try:
+        paths = _halt_paths(path)
+    except ValueError as exc:
+        result = HaltStatus(path or HALT_PATH_SETTING, error=str(exc))
+        _report_lookup(result)
+        return result
+    results = [_inspect(candidate) for candidate in paths]
+    if len(results) == 2 and results[1].present and os.environ.get("TFM_WATCHER_HALT_LEGACY") == "off":
+        legacy = results[1]
+        results[1] = HaltStatus(legacy.path, present=True, reason=legacy.reason,
+                                error=f"Legacy halt found after cutover: {legacy.message}")
+    for result in results:
+        _report_lookup(result)
+    if path in _unconfirmed:
+        return HaltStatus(path, present=any(result.present for result in results),
+                          error=_unconfirmed[path])
+    return next((result for result in results if result.blocked), results[0])
+
+
+def _sync_parent(path):
+    fd = os.open(os.path.dirname(path), os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def _publish(path, reason, *, restoring=False):
+    _entry(path)
+    try:
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    except FileExistsError:
+        with _open_flag(path) as existing:
+            os.fsync(existing.fileno())
+        _sync_parent(path)
+        return
+
+    # Establish the stop before writing its optional reason. An interrupted
+    # write can leave an empty or incomplete reason, but readers refuse work.
+    with os.fdopen(fd, "w", encoding="utf-8", newline="") as out:
+        if not restoring:
+            _sync_parent(path)
+        out.write(reason)
+        out.flush()
+        if restoring:
+            _sync_parent(path)
+        os.fsync(out.fileno())
+
+
+def _mutation_failed(path, action, exc):
+    message = f"Halt {action} could not be confirmed: {exc}. {RESTART_HOLD}"
+    _unconfirmed[path] = message
+    _alert(f"[WATCHER][HALT] {path or HALT_PATH_SETTING}: {message}")
 
 
 class SafetyLevel(str, Enum):
@@ -49,7 +225,7 @@ class KillSwitch(BaseModel):
     Safety kill switch for autonomous operations.
     
     Monitors for:
-    1. Manual halt file (/tmp/agent_halt)
+    1. Manual halt files
     2. Resource thresholds (memory, disk)
     3. Retry limits
     4. Time limits
@@ -75,6 +251,10 @@ class KillSwitch(BaseModel):
     checks: List[SafetyCheck] = Field(default_factory=list)
     current_level: SafetyLevel = SafetyLevel.NORMAL
     
+    def __init__(self, **data):
+        data.setdefault("halt_file_path", default_halt_path())
+        super().__init__(**data)
+
     def check_all(self) -> bool:
         """
         Run all safety checks.
@@ -107,31 +287,26 @@ class KillSwitch(BaseModel):
         return self.is_safe()
     
     def _check_halt_file(self) -> SafetyCheck:
-        """Check for manual halt file."""
-        exists = os.path.exists(self.halt_file_path)
-        
-        if exists:
-            # Try to read reason
-            try:
-                with open(self.halt_file_path) as f:
-                    reason = f.read().strip() or "Manual halt requested"
-            except:
-                reason = "Manual halt file exists"
-            
-            return SafetyCheck(
-                name="halt_file",
-                passed=False,
-                level=SafetyLevel.HALT,
-                message=reason
-            )
-        
+        """Check the shared halt, with main's messages in legacy mode."""
+        if _legacy_mode(self.halt_file_path):
+            blocked = os.path.exists(self.halt_file_path)
+            message = "No halt file present"
+            if blocked:
+                try:
+                    with open(self.halt_file_path) as flag:
+                        message = flag.read().strip() or "Manual halt requested"
+                except (OSError, UnicodeError):
+                    message = "Manual halt file exists"
+        else:
+            halt = probe_halt(self.halt_file_path)
+            blocked, message = halt.blocked, halt.message
         return SafetyCheck(
             name="halt_file",
-            passed=True,
-            level=SafetyLevel.NORMAL,
-            message="No halt file present"
+            passed=not blocked,
+            level=SafetyLevel.HALT if blocked else SafetyLevel.NORMAL,
+            message=message,
         )
-    
+
     def _check_failures(self) -> SafetyCheck:
         """Check consecutive failure count."""
         if self.consecutive_failures >= self.max_consecutive_failures:
@@ -329,15 +504,59 @@ class KillSwitch(BaseModel):
         self.retries_this_step = 0
     
     def create_halt_file(self, reason: str = ""):
-        """Create manual halt file."""
-        with open(self.halt_file_path, 'w') as f:
-            f.write(reason or f"Halt created at {datetime.utcnow().isoformat()}")
-    
+        """Publish a durable halt without replacing an existing reason."""
+        reason = reason or f"Halt created at {datetime.utcnow().isoformat()}"
+        if _legacy_mode(self.halt_file_path):
+            with open(self.halt_file_path, "w") as flag:
+                flag.write(reason)
+            return
+        try:
+            primary, *legacy = _halt_paths(self.halt_file_path)
+            if legacy and _entry(primary) is None:
+                old = _inspect(legacy[0])
+                if old.blocked:
+                    _report_lookup(old)
+                    reason = old.reason if not old.error else f"Legacy halt migration: {old.message}"
+            _publish(primary, reason)
+            if not os.path.lexists(primary):
+                raise OSError(f"Halt flag disappeared during set: {primary}")
+        except (OSError, ValueError) as exc:
+            _mutation_failed(self.halt_file_path, "set", exc)
+            raise
+
     def clear_halt_file(self):
-        """Remove halt file."""
-        if os.path.exists(self.halt_file_path):
-            os.remove(self.halt_file_path)
-    
+        """Clear the transition flag first and confirm the ordered clear on disk."""
+        if _legacy_mode(self.halt_file_path):
+            if os.path.exists(self.halt_file_path):
+                os.remove(self.halt_file_path)
+            return
+        try:
+            paths = _halt_paths(self.halt_file_path)
+            for path in paths:
+                _entry(path)
+            for path in reversed(paths):
+                if _entry(path) is None:
+                    continue
+                previous = _inspect(path)
+                try:
+                    os.unlink(path)
+                except FileNotFoundError:
+                    continue
+                try:
+                    _sync_parent(path)
+                except OSError:
+                    try:
+                        _publish(path, previous.reason, restoring=True)
+                    except OSError as restore_error:
+                        raise OSError(f"Could not confirm restored halt at {path}: {restore_error}") from restore_error
+                    raise
+            for path in paths:
+                if _entry(path) is not None:
+                    raise OSError(f"Halt flag reappeared during clear: {path}")
+        except (OSError, ValueError) as exc:
+            _mutation_failed(self.halt_file_path, "clear", exc)
+            raise
+
     def to_context_dict(self) -> Dict[str, Any]:
         """
         Generate safety context as clean dict for LLM.
@@ -360,19 +579,31 @@ class KillSwitch(BaseModel):
 # Convenience functions
 def check_safety() -> bool:
     """Quick safety check."""
-    ks = KillSwitch()
-    return ks.check_all()
+    return KillSwitch().check_all()
 
 
-def create_halt(reason: str = "Manual halt"):
+def create_halt(reason: str = "Manual halt", *, halt_file_path=None):
     """Create halt file to stop agents."""
-    ks = KillSwitch()
+    ks = KillSwitch(halt_file_path=default_halt_path() if halt_file_path is None else halt_file_path)
     ks.create_halt_file(reason)
-    print(f"Halt file created: {ks.halt_file_path}")
+    if _legacy_mode(ks.halt_file_path):
+        print(f"Halt file created: {ks.halt_file_path}")
+    else:
+        print(f"Durable halt confirmed: {ks.halt_file_path}")
 
 
-def clear_halt():
-    """Clear halt file to allow agents to continue."""
-    ks = KillSwitch()
+def clear_halt(*, halt_file_path=None):
+    """Clear the legacy flag unless the operator supplies the configured path."""
+    ks = KillSwitch(halt_file_path=LEGACY_HALT_PATH if halt_file_path is None else halt_file_path)
+    # The historical scripts cannot clear the configured flag even if it is
+    # misconfigured to alias the legacy path.
+    if halt_file_path is None and configured_halt() and os.path.realpath(default_halt_path()) == LEGACY_HALT_PATH:
+        raise ValueError(f"{HALT_PATH_SETTING} aliases the legacy halt")
     ks.clear_halt_file()
-    print(f"Halt file cleared: {ks.halt_file_path}")
+    if _legacy_mode(ks.halt_file_path):
+        print(f"Halt file cleared: {ks.halt_file_path}")
+        if configured_halt():
+            print("Legacy-only clear. Any durable halt still stands. With the service halt path set, "
+                  "run python3 -m agents.watcher_agent --clear-halt to lift it.")
+    else:
+        print(f"Shared halt clear confirmed: {ks.halt_file_path}")

@@ -1,0 +1,11 @@
+# M1 item 45, a WATCHER stop that a reboot does not clear: proof record (finisher, 2026-12-24)
+
+**Package:** `package_i45_land.diff`, twelve files, as built (Codex cx-lg45), attacked (Claude, l056a) and read by Gemini in the place of Beta (X-M1-ITEM45 R1, in this landing); and `package_lw45.diff`, two tests that held an older text and one recorded patch (Codex cx-lw45, read by a Claude agent, l093a: BREAK 0). It lands behind items 25 and 7; all fifteen files have the sums of `landing_paths.txt`.
+
+**One commit, not two:** the set planned the exchange as its own commit. It lands inside this one, as item 7's did, because the whole goes by the owner's hand anyway (`agents/watcher_agent.py`, `gate12_launch.sh`).
+
+**What changes at this landing:** nothing at a reboot until the owner's cutover. The setting `TFM_WATCHER_HALT_PATH` is not set by it (row B97 stays open).
+
+**Tests on SER8** (the launcher): 109 files, 12:32 to 1:27 PM, on main `4128f4f` with item 25 and the package: 89 green, 20 red. 18 are red without it too, with the same text (paths, times and the order inside a set apart; Gate 22 names the changed files). Two were its own, `test_stage4_miner_launch` and `test_why_report_auto`: they held an older text, no running code was at fault; corrected by `package_lw45.diff` and green on SER8 at 1:41 PM. Six files stop early off VM101 and ran here, below.
+
+**Tests on VM101:** 13 files, one at a time, no GPU. **Eleven on main `4128f4f` with item 25 and `package_i45_land.diff`, 1:27 to 1:35 PM:** six green, `test_gate12_gpu_gate` (9 of 9), `test_s172_resolved_execution_set`, `test_gate12_cleantree_admission` (31 of 31), `test_step23_auto_proof`, `test_todo_landing_check`, `test_ll6_inference_bundle`; five red, `test_s172_admission_binding`, `test_s172_phase6_p05_dataset_authority`, `test_seed_domain_cursor_amendment`, `test_step1_search_record_stage1`, `test_grading_link` (G61), each with the same failures without item 45 (a random run number and the place where a long output is cut apart). **Two on `2de7765` (items 25 and 7 landed) with both packages, 2:45 to 2:48 PM:** `test_loop_wiring` green; `test_loop_entry_replay` red with main's own failing lines (E09, E28). Not run: `test_preflight_cleanup_r1_fixes` (deletes real cache folders of the machine) and `test_gemini_relay` (the owner's relay).

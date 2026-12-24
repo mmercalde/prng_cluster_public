@@ -1,12 +1,17 @@
 --- gate12_launch.sh
 +++ stage4_miner_launch.sh
-@@ -76,9 +76,65 @@
+@@ -76,7 +76,7 @@
  #       finalizer-owned symlink -> PublicationError, hours in, at publication.
  # =====================================================================
  set -u
 -cd ~/distributed_prng_analysis || exit 1
 +cd /home/michael/stage4_run_miner || exit 1
  source ~/venvs/torch/bin/activate
+ 
+ # Shared stop admission before preparation or any child launch.
+@@ -93,6 +93,62 @@
+ }
+ check_watcher_halt || exit 1
  
 +# --- STAGE4-PARAMS BEGIN ---
 +# [STAGE 4, Beta X-PWC-STAGE4 R1 Q8] The run's params are loaded and validated HERE, before
@@ -67,7 +72,7 @@
  STAMP=$(date +%Y%m%d_%H%M%S)
  # [ATTEMPT-6 §8.4.2] THE RUN NONCE. Opaque, run-scoped, and it must be UNIQUE per
  # attempt: it is what makes a leftover /tmp/minerlogs/gpuN.log from an earlier
-@@ -439,51 +495,24 @@
+@@ -453,51 +509,24 @@
  echo "cache join evidence: $CACHE_JOIN_EVID; frozen: $CACHE_FREEZE" | tee -a "$EVID"
  echo "POST-RUN (after the workers exit): python3 scripts/cache_footprint.py --cache-tsv $CACHE_FREEZE/$(basename "$CACHE_TSV") --out $CACHE_FREEZE/cache_footprint_${RUN_NONCE}.json" | tee -a "$EVID"
  
@@ -103,10 +108,9 @@
 +echo "concurrency sampler: NOT RUN for Stage 4 (4 stripes/phase cannot reach threshold 25)" | tee -a "$EVID"
 +echo "stage 4 params: $STAGE4_PARAMS" | tee -a "$EVID"
  
--# ---------- 4. COORDINATOR UP (halt cleared, miner on, PWC off) ----------
--nohup env PYTHONPATH=. python3 agents/watcher_agent.py --clear-halt --run-pipeline \
+-# ---------- 4. COORDINATOR UP (miner on, PWC off) ----------
 +# ---------- 4. COORDINATOR UP (halt honoured, not cleared; miner on, PWC off) ----------
-+nohup env PYTHONPATH=. python3 agents/watcher_agent.py --run-pipeline \
+ nohup env PYTHONPATH=. python3 agents/watcher_agent.py --run-pipeline \
    --start-step 1 --end-step 1 \
 -  --params '{"use_persistent_workers": false, "use_range_miner": true,
 -             "worker_pool_size": 25,
@@ -131,7 +135,7 @@
  # ---------- 5. WAIT FOR BIND, THEN RELEASE THE PARKED FLEET ----------
  # [ATTEMPT-6 §8.4.3] steps 4-6 of the launch order. The fleet is already up and
  # already proved its log channel; what happens here is only the RELEASE, and it
-@@ -520,4 +549,4 @@
+@@ -534,4 +563,4 @@
  echo "SAMPLOG: $SAMPLOG"
  echo "EVID:    $EVID"
  echo

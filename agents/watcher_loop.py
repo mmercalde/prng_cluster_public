@@ -1240,6 +1240,13 @@ class LoopRunner:
     def _halted(self):
         cfg = getattr(self.watcher, "config", None)
         hf = getattr(cfg, "halt_file", None)
+        from agents.safety.kill_switch import configured_halt, probe_halt
+
+        if configured_halt():
+            status = probe_halt(hf)
+            if status.blocked:
+                self.out(f"[LOOP] {status.message}")
+            return status.blocked
         return bool(hf) and os.path.exists(hf)
 
     def _freeze(self, ctx):

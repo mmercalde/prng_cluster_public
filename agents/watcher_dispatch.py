@@ -98,10 +98,18 @@ def _halt_requested(self) -> Optional[str]:
     only: KillSwitch.check_all() is NOT called (it mutates the switch's
     checks/level and runs disk, memory and runtime probes).
     """
+    from agents.safety.kill_switch import configured_halt, probe_halt
+
     # >>> R3_HALT_HELPER_BODY_BEGIN
     _ks = getattr(self, "kill_switch", None)
     _ks_path = getattr(_ks, "halt_file_path", None) or getattr(
         getattr(self, "config", None), "halt_file", None)
+    if configured_halt():
+        status = probe_halt(_ks_path)
+        if status.blocked:
+            logger.warning("%s", status.message)
+            return status.path
+        _ks_path = None
     for _path in (_ks_path, "watcher_halt.flag"):
         if _path and os.path.exists(_path):
             return _path

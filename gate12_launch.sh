@@ -79,6 +79,20 @@ set -u
 cd ~/distributed_prng_analysis || exit 1
 source ~/venvs/torch/bin/activate
 
+# Shared stop admission before preparation or any child launch.
+check_watcher_halt() {
+  python3 - <<'PY_HALT'
+from agents.safety.kill_switch import probe_halt
+import sys
+
+halt = probe_halt()
+if halt.blocked:
+    print(f"GATE-12 ABORTED BY WATCHER HALT: {halt.message}", file=sys.stderr)
+    sys.exit(1)
+PY_HALT
+}
+check_watcher_halt || exit 1
+
 STAMP=$(date +%Y%m%d_%H%M%S)
 # [ATTEMPT-6 §8.4.2] THE RUN NONCE. Opaque, run-scoped, and it must be UNIQUE per
 # attempt: it is what makes a leftover /tmp/minerlogs/gpuN.log from an earlier
@@ -462,8 +476,8 @@ if ! kill -0 "$SAMPLER" 2>/dev/null; then
 fi
 echo "concurrency sampler pid=$SAMPLER -> $CONC" | tee -a "$EVID"
 
-# ---------- 4. COORDINATOR UP (halt cleared, miner on, PWC off) ----------
-nohup env PYTHONPATH=. python3 agents/watcher_agent.py --clear-halt --run-pipeline \
+# ---------- 4. COORDINATOR UP (miner on, PWC off) ----------
+nohup env PYTHONPATH=. python3 agents/watcher_agent.py --run-pipeline \
   --start-step 1 --end-step 1 \
   --params '{"use_persistent_workers": false, "use_range_miner": true,
              "worker_pool_size": 25,

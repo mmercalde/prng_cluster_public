@@ -1,0 +1,325 @@
+diff --git a/docs/drafts/pwc_backup_stage4_v1/stage4_miner_launch.diff b/docs/drafts/pwc_backup_stage4_v1/stage4_miner_launch.diff
+index dcaf08e..2c213d4 100644
+--- a/docs/drafts/pwc_backup_stage4_v1/stage4_miner_launch.diff
++++ b/docs/drafts/pwc_backup_stage4_v1/stage4_miner_launch.diff
+@@ -1,6 +1,6 @@
+ --- gate12_launch.sh
+ +++ stage4_miner_launch.sh
+-@@ -76,9 +76,65 @@
++@@ -76,7 +76,7 @@
+  #       finalizer-owned symlink -> PublicationError, hours in, at publication.
+  # =====================================================================
+  set -u
+@@ -8,6 +8,11 @@
+ +cd /home/michael/stage4_run_miner || exit 1
+  source ~/venvs/torch/bin/activate
+  
++ # Shared stop admission before preparation or any child launch.
++@@ -93,6 +93,62 @@
++ }
++ check_watcher_halt || exit 1
++ 
+ +# --- STAGE4-PARAMS BEGIN ---
+ +# [STAGE 4, Beta X-PWC-STAGE4 R1 Q8] The run's params are loaded and validated HERE, before
+ +# any gate, clean slate or fleet step. An unreadable or invalid file stops the launcher;
+@@ -67,7 +72,7 @@
+  STAMP=$(date +%Y%m%d_%H%M%S)
+  # [ATTEMPT-6 §8.4.2] THE RUN NONCE. Opaque, run-scoped, and it must be UNIQUE per
+  # attempt: it is what makes a leftover /tmp/minerlogs/gpuN.log from an earlier
+-@@ -439,51 +495,24 @@
++@@ -453,51 +509,24 @@
+  echo "cache join evidence: $CACHE_JOIN_EVID; frozen: $CACHE_FREEZE" | tee -a "$EVID"
+  echo "POST-RUN (after the workers exit): python3 scripts/cache_footprint.py --cache-tsv $CACHE_FREEZE/$(basename "$CACHE_TSV") --out $CACHE_FREEZE/cache_footprint_${RUN_NONCE}.json" | tee -a "$EVID"
+  
+@@ -103,10 +108,9 @@
+ +echo "concurrency sampler: NOT RUN for Stage 4 (4 stripes/phase cannot reach threshold 25)" | tee -a "$EVID"
+ +echo "stage 4 params: $STAGE4_PARAMS" | tee -a "$EVID"
+  
+--# ---------- 4. COORDINATOR UP (halt cleared, miner on, PWC off) ----------
+--nohup env PYTHONPATH=. python3 agents/watcher_agent.py --clear-halt --run-pipeline \
++-# ---------- 4. COORDINATOR UP (miner on, PWC off) ----------
+ +# ---------- 4. COORDINATOR UP (halt honoured, not cleared; miner on, PWC off) ----------
+-+nohup env PYTHONPATH=. python3 agents/watcher_agent.py --run-pipeline \
++ nohup env PYTHONPATH=. python3 agents/watcher_agent.py --run-pipeline \
+    --start-step 1 --end-step 1 \
+ -  --params '{"use_persistent_workers": false, "use_range_miner": true,
+ -             "worker_pool_size": 25,
+@@ -131,7 +135,7 @@
+  # ---------- 5. WAIT FOR BIND, THEN RELEASE THE PARKED FLEET ----------
+  # [ATTEMPT-6 §8.4.3] steps 4-6 of the launch order. The fleet is already up and
+  # already proved its log channel; what happens here is only the RELEASE, and it
+-@@ -520,4 +549,4 @@
++@@ -534,4 +563,4 @@
+  echo "SAMPLOG: $SAMPLOG"
+  echo "EVID:    $EVID"
+  echo
+diff --git a/tests/test_stage4_miner_launch.py b/tests/test_stage4_miner_launch.py
+index 1388a45..7ba1418 100644
+--- a/tests/test_stage4_miner_launch.py
++++ b/tests/test_stage4_miner_launch.py
+@@ -2,15 +2,13 @@
+ """test_stage4_miner_launch.py — the derived Stage 4 RANGE-MINER launcher
+ (docs/drafts/pwc_backup_stage4_v1/stage4_miner_launch.diff applied to gate12_launch.sh).
+ CPU only. Nothing is launched: no WATCHER, no fleet, no SSH, no GPU. Files go under
+-<root>/logs/test_stage4_miner_launch/ (git-ignored). The real halt file
+-(/tmp/agent_halt) and the live staging dir are never created, opened or removed: the halt
+-path is redirected by a stand-in `agents/safety/kill_switch.py` in the scratch tree, and
+-the live staging dir is only compared by path.
++temporary directories under <root>/logs/ (git-ignored). The params and shared halt
++checks use scratch staging paths and flags. The sampler's live path is compared as text.
+ 
+ Run from the repository root:   python3 -u tests/test_stage4_miner_launch.py
+ 
+ Beta X-PWC-STAGE4 R1 Q8/Q7/Q9:
+-  L-APPLY      the diff applies to gate12_launch.sh with `patch`; `bash -n` passes
++  L-APPLY      the diff applies without fuzz to its recorded launcher base; `bash -n` passes
+   L-STRUCTURE  params loaded and validated before the first gate, the clean slate and the
+                fleet launch; WATCHER gets "$STAGE4_PARAMS"; no --clear-halt; the
+                concurrency sampler is never started (no non-comment invocation)
+@@ -19,6 +17,7 @@ Beta X-PWC-STAGE4 R1 Q8/Q7/Q9:
+   P1-P10       the extracted params block, executed: valid / missing / bad JSON / live
+                staging / staging under live / non-empty staging / missing staging / not a
+                miner run / a pin missing / halt present (and left in place)
++  P11          the inherited admission refuses a durable-only halt before params validation
+   L-EMPTY-STAGING  the coordinator's own ledger constructor makes a fresh schema in an
+                empty staging dir (miner/range_miner_coordinator.py:12371-12374)
+   C3-*         [Beta X-PWC-STAGE4 R2 Finding 2] the runbook's PWC launch block (between its
+@@ -33,15 +32,16 @@ import shutil
+ import sqlite3
+ import subprocess
+ import sys
++import tempfile
++from pathlib import Path
+ 
+ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ sys.path.insert(0, ROOT)
+ os.chdir(ROOT)
+-OUT = os.path.join(ROOT, "logs", "test_stage4_miner_launch")
+ DIFF = os.path.join(ROOT, "docs", "drafts", "pwc_backup_stage4_v1", "stage4_miner_launch.diff")
+ BASE = os.path.join(ROOT, "gate12_launch.sh")
++BASE_SHA256 = "e86463d27baefdeb22dd8c9aaaabaa10cd3ca926d9de7bfda8a2473ba3894aa2"
+ MANIFEST = os.path.join(ROOT, "agent_manifests", "window_optimizer.json")
+-DERIVED = os.path.join(OUT, "stage4_miner_launch.sh")
+ 
+ LIVE_STAGING = json.load(open(MANIFEST))["default_params"]["staging_dir"]
+ PARAMS = {"prng_type": "java_lcg", "seed_start": 0, "max_seeds": 268435456,
+@@ -54,7 +54,7 @@ PARAMS = {"prng_type": "java_lcg", "seed_start": 0, "max_seeds": 268435456,
+ 
+ def derived():
+     if not os.path.exists(DERIVED):
+-        r = subprocess.run(["patch", "-s", "-o", DERIVED, BASE, DIFF],
++        r = subprocess.run(["patch", "-s", "--fuzz=0", "-o", DERIVED, BASE, DIFF],
+                            capture_output=True, text=True, timeout=60)
+         assert r.returncode == 0, (r.stdout, r.stderr)
+     return open(DERIVED).read()
+@@ -64,9 +64,9 @@ def g_apply():
+     src = derived()
+     r = subprocess.run(["bash", "-n", DERIVED], capture_output=True, text=True, timeout=60)
+     assert r.returncode == 0, r.stderr
+-    r = subprocess.run(["git", "diff", "--quiet", "HEAD", "--", "gate12_launch.sh"], timeout=60)
+-    assert r.returncode == 0, "gate12_launch.sh differs from HEAD; the diff's base is HEAD's file"
+-    return f"patch applied ({len(src.splitlines())} lines), bash -n ok, base is HEAD's gate12_launch.sh"
++    assert hashlib.sha256(Path(BASE).read_bytes()).hexdigest() == BASE_SHA256, (
++        "gate12_launch.sh differs from the recorded item 45 base")
++    return f"patch applied ({len(src.splitlines())} lines), bash -n ok, exact item 45 base"
+ 
+ 
+ def _code_lines(src):
+@@ -104,7 +104,7 @@ def g_sampler_path():
+     spec.loader.exec_module(m)
+     p = m.default_ledger_path()             # reads the manifest only; opens no database
+     assert p == os.path.join(LIVE_STAGING, "miner_ledger.db"), p
+-    assert os.path.realpath(PARAMS_STAGING()) != os.path.realpath(LIVE_STAGING)
++    assert os.path.normpath(PARAMS_STAGING()) != os.path.normpath(LIVE_STAGING)
+     return f"the sampler's default ledger is {p} (live); Stage 4 staging is elsewhere, so it is not run"
+ 
+ 
+@@ -112,6 +112,10 @@ def PARAMS_STAGING():
+     return os.path.join(OUT, "staging_ok")
+ 
+ 
++def live_staging_fixture():
++    return os.path.join(OUT, "live_staging_standin")
++
++
+ def block():
+     src = derived()
+     a = src.index("# --- STAGE4-PARAMS BEGIN ---")
+@@ -123,7 +127,8 @@ def scratch_tree(tag, params, staging=None, halt=False, write_params=True, raw=N
+     t = os.path.join(OUT, tag)
+     os.makedirs(os.path.join(t, "logs", "stage4"))
+     os.makedirs(os.path.join(t, "agent_manifests"))
+-    shutil.copyfile(MANIFEST, os.path.join(t, "agent_manifests", "window_optimizer.json"))
++    Path(t, "agent_manifests", "window_optimizer.json").write_text(
++        json.dumps({"default_params": {"staging_dir": live_staging_fixture()}}))
+     os.makedirs(os.path.join(t, "agents", "safety"))
+     for d in ("agents", os.path.join("agents", "safety")):
+         open(os.path.join(t, d, "__init__.py"), "w").close()
+@@ -173,6 +178,38 @@ def p10_halt():
+     return r + "; halt file left in place"
+ 
+ 
++def p11_durable_halt():
++    src = derived()
++    start = src.index("source ~/venvs/torch/bin/activate\n") + len("source ~/venvs/torch/bin/activate\n")
++    end = src.index("# --- STAGE4-PARAMS BEGIN ---", start)
++    tree = Path(OUT, "p11")
++    safety = tree / "agents" / "safety"
++    safety.mkdir(parents=True)
++    (safety.parent / "__init__.py").touch()
++    (safety / "__init__.py").touch()
++    durable, legacy = tree / "durable_halt", tree / "legacy_halt"
++    kill_switch = Path(ROOT, "agents", "safety", "kill_switch.py").read_text()
++    (safety / "kill_switch.py").write_text(
++        kill_switch + f"\nLEGACY_HALT_PATH = {str(legacy)!r}\n"
++        "\ndef _alert(message):\n    raise AssertionError(message)\n")
++    script = src[start:end] + 'echo "REACHED_PARAMS"\n'
++    env = dict(os.environ, TFM_WATCHER_HALT_PATH=str(durable))
++    env.pop("PYTHONPATH", None)
++    env.pop("TFM_WATCHER_HALT_LEGACY", None)
++    cmd = ["bash", "-u", "-c", script]
++    kw = dict(cwd=tree, env=env, capture_output=True, text=True, timeout=60)
++    clear = subprocess.run(cmd, **kw)
++    assert clear.returncode == 0 and clear.stdout.strip() == "REACHED_PARAMS", clear
++    reason = "durable-only test halt"
++    durable.write_text(reason)
++    blocked = subprocess.run(cmd, **kw)
++    assert blocked.returncode == 1, blocked
++    assert f"GATE-12 ABORTED BY WATCHER HALT: {durable}: {reason}" in blocked.stderr, blocked
++    assert "REACHED_PARAMS" not in blocked.stdout, blocked
++    assert durable.read_text() == reason and not legacy.exists()
++    return "clear reached params; durable-only halt refused and left intact"
++
++
+ def g_empty_staging_ledger():
+     from miner.range_miner_coordinator import MinerLedger
+     st = os.path.join(OUT, "fresh_staging")
+@@ -359,9 +396,9 @@ GATES = [
+     ("P2 params file missing", lambda: p_case("p2", lambda p: p, "cannot read params", write_params=False)),
+     ("P3 params not JSON", lambda: p_case("p3", lambda p: p, "cannot read params", raw="{not json")),
+     ("P4 staging_dir is the live one", lambda: p_case(
+-        "p4", lambda p: dict(p, staging_dir=LIVE_STAGING), "overlaps the live staging_dir")),
++        "p4", lambda p: dict(p, staging_dir=live_staging_fixture()), "overlaps the live staging_dir")),
+     ("P5 staging_dir under the live one", lambda: p_case(
+-        "p5", lambda p: dict(p, staging_dir=os.path.join(LIVE_STAGING, "stage4")),
++        "p5", lambda p: dict(p, staging_dir=os.path.join(live_staging_fixture(), "stage4")),
+         "overlaps the live staging_dir")),
+     ("P6 staging not empty", lambda: p_case(
+         "p6", lambda p: p, "is not empty",
+@@ -373,6 +410,7 @@ GATES = [
+     ("P9 a pin missing", lambda: p_case(
+         "p9", lambda p: {k: v for k, v in p.items() if k != "warm_start_skip_min"}, "params lack")),
+     ("P10 halt present: abort, never cleared", p10_halt),
++    ("P11 durable-only halt: abort before params", p11_durable_halt),
+     ("L-EMPTY-STAGING", g_empty_staging_ledger),
+     ("C3-VALID", c3_valid),
+     ("C3-MISSING-PARAMS", lambda: c3_refused("missing", write=False)),
+@@ -389,9 +427,12 @@ GATES = [
+ 
+ 
+ def main():
+-    if os.path.isdir(OUT):
+-        shutil.rmtree(OUT)
+-    os.makedirs(OUT)
++    global OUT, DERIVED
++    logs = os.path.join(ROOT, "logs")
++    os.makedirs(logs, exist_ok=True)
++    OUT = tempfile.mkdtemp(prefix="test_stage4_miner_launch_", dir=logs)
++    DERIVED = os.path.join(OUT, "stage4_miner_launch.sh")
++    os.makedirs(live_staging_fixture())
+     os.makedirs(PARAMS_STAGING())
+     print("VERIFICATION test_stage4_miner_launch START", flush=True)
+     passed = unavailable = 0
+diff --git a/tests/test_why_report_auto.py b/tests/test_why_report_auto.py
+index cd57b57..61709fc 100644
+--- a/tests/test_why_report_auto.py
++++ b/tests/test_why_report_auto.py
+@@ -1123,10 +1123,18 @@ def g_owner_patch(m, d):
+ 
+ DRIVER = r'''
+ import contextlib, io, json, logging, os, sys, types
+-sc, root, mode, wpath = sys.argv[1:5]
++sc, root, mode, wpath, safety_source = sys.argv[1:6]
+ sys.path[:0] = [sc]
+ #@W2_NOTIFY_GUARD@
+ import importlib.util as u
++os.environ.pop("TFM_WATCHER_HALT_PATH", None)
++os.environ.pop("TFM_WATCHER_HALT_LEGACY", None)
++if safety_source:
++    # The installed watcher and its halt API come from the same tree.
++    s = u.spec_from_file_location("agents.safety.kill_switch", safety_source)
++    safety = u.module_from_spec(s)
++    sys.modules[s.name] = safety
++    s.loader.exec_module(safety)
+ import why_report_auto as wa
+ calls = []
+ def run_child(roots, timeout_s, n_open, root=None, out_root=None):
+@@ -1186,7 +1194,7 @@ HOOK_MODES = ("off", "on", "raise", "hook_missing", "halt", "shutdown", "escalat
+ HOOK_STEPS = {"halt": [5], "escalate": [5], "clean_stop": [5]}
+ 
+ 
+-def run_driver(d, sc, wpath, mode, tag):
++def run_driver(d, sc, wpath, mode, tag, safety_source=None):
+     drv = d / "watcher_driver.py"
+     if not drv.exists():
+         drv.write_text(DRIVER.replace(GUARD_MARK, NOTIFY_GUARD))
+@@ -1195,7 +1203,8 @@ def run_driver(d, sc, wpath, mode, tag):
+     open_flag_root(root)                                     # one open flag, so the hook has work
+     if mode != "off":
+         policy(root, {"why_report_auto": "on", "why_report_wf_roots": ["/wf"], "why_report_timeout_s": 9})
+-    p = subprocess.run([sys.executable, "-B", str(drv), str(sc), str(root), mode, str(wpath)], cwd=str(sc),
++    p = subprocess.run([sys.executable, "-B", str(drv), str(sc), str(root), mode, str(wpath),
++                        str(safety_source) if safety_source else ""], cwd=str(sc),
+                        env=dict(os.environ, CUDA_VISIBLE_DEVICES="", PYTHONDONTWRITEBYTECODE="1"),
+                        capture_output=True, text=True, timeout=600)
+     line = [l for l in p.stdout.splitlines() if l.startswith("RESULT ")]
+@@ -1204,9 +1213,9 @@ def run_driver(d, sc, wpath, mode, tag):
+     return json.loads(line[0][7:])
+ 
+ 
+-def hook_behaviour(d, sc, wpath, tag, modes=HOOK_MODES, expected_outcomes=None):
++def hook_behaviour(d, sc, wpath, tag, modes=HOOK_MODES, expected_outcomes=None, safety_source=None):
+     """(ok, detail): normal end -> one call after 'finished'; off/halt/shutdown/escalate/clean stop -> none."""
+-    out = {mode: run_driver(d, sc, wpath, mode, tag) for mode in modes}
++    out = {mode: run_driver(d, sc, wpath, mode, tag, safety_source) for mode in modes}
+     want_calls = {"on": 1, "raise": 1}
+     bad = []
+     for mode, r in out.items():
+@@ -1262,7 +1271,7 @@ INSTALLED_MARKERS = {
+ POLICY_KEYS = ("why_report_auto", "why_report_wf_roots", "why_report_timeout_s")
+ 
+ 
+-def check_installed(d, sc, wpath, ppath, tag):
++def check_installed(d, sc, wpath, ppath, tag, safety_source=None):
+     """(status, detail) for an installed watcher + policies: 'not_installed', True or False."""
+     src = Path(wpath).read_text()
+     have = {k: src.count(v) for k, v in INSTALLED_MARKERS.items()}
+@@ -1303,7 +1312,7 @@ def check_installed(d, sc, wpath, ppath, tag):
+             "shutdown": {"success": False},
+         }
+     ok, det = hook_behaviour(d, sc, run_path, f"inst_{tag}", modes=("on", "halt", "shutdown"),
+-                             expected_outcomes=expected)
++                             expected_outcomes=expected, safety_source=safety_source)
+     return ok, f"markers ok, policy keys ok; behaviour: {det}"
+ 
+ 
+@@ -1316,7 +1325,8 @@ def g_installed(m, d):
+     ppath = REPO / "watcher_policies.json"
+     if m.get("installed"):                                    # mutant run: the mutated installed file's policies
+         ppath = Path(m["installed_policies"])
+-    st, det = check_installed(d, sc, wpath, ppath, "tree")
++    safety_source = ppath.parent / "agents" / "safety" / "kill_switch.py"
++    st, det = check_installed(d, sc, wpath, ppath, "tree", safety_source)
+     # negative control: the same check on a copy with the hook call removed must be red
+     ctl_src = wpath if st != "not_installed" else sc / "agents" / "watcher_agent.py"
+     ctl_pol = ppath if st != "not_installed" else sc / "watcher_policies.json"
+@@ -1325,7 +1335,8 @@ def g_installed(m, d):
+     text = Path(ctl_src).read_text()
+     ctl_path = sc / "agents" / "watcher_agent_ctl_no_hook.py"     # next to the scratch file: REPO_ROOT is the scratch
+     ctl_path.write_text(text.replace(HOOK_CALL, "                pass\n"))
+-    c_st, c_det = check_installed(d, sc, ctl_path, ctl_pol, "control")
++    c_st, c_det = check_installed(d, sc, ctl_path, ctl_pol, "control",
++                                  safety_source if st != "not_installed" else None)
+     control_red = text.count(HOOK_CALL) == 1 and c_st is False
+     if st == "not_installed":
+         ref_st, ref_det = check_installed(d, sc, sc / "agents" / "watcher_agent.py", sc / "watcher_policies.json", "ref")

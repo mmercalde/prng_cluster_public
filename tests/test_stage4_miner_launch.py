@@ -2,15 +2,13 @@
 """test_stage4_miner_launch.py — the derived Stage 4 RANGE-MINER launcher
 (docs/drafts/pwc_backup_stage4_v1/stage4_miner_launch.diff applied to gate12_launch.sh).
 CPU only. Nothing is launched: no WATCHER, no fleet, no SSH, no GPU. Files go under
-<root>/logs/test_stage4_miner_launch/ (git-ignored). The real halt file
-(/tmp/agent_halt) and the live staging dir are never created, opened or removed: the halt
-path is redirected by a stand-in `agents/safety/kill_switch.py` in the scratch tree, and
-the live staging dir is only compared by path.
+temporary directories under <root>/logs/ (git-ignored). The params and shared halt
+checks use scratch staging paths and flags. The sampler's live path is compared as text.
 
 Run from the repository root:   python3 -u tests/test_stage4_miner_launch.py
 
 Beta X-PWC-STAGE4 R1 Q8/Q7/Q9:
-  L-APPLY      the diff applies to gate12_launch.sh with `patch`; `bash -n` passes
+  L-APPLY      the diff applies without fuzz to its recorded launcher base; `bash -n` passes
   L-STRUCTURE  params loaded and validated before the first gate, the clean slate and the
                fleet launch; WATCHER gets "$STAGE4_PARAMS"; no --clear-halt; the
                concurrency sampler is never started (no non-comment invocation)
@@ -19,6 +17,7 @@ Beta X-PWC-STAGE4 R1 Q8/Q7/Q9:
   P1-P10       the extracted params block, executed: valid / missing / bad JSON / live
                staging / staging under live / non-empty staging / missing staging / not a
                miner run / a pin missing / halt present (and left in place)
+  P11          the inherited admission refuses a durable-only halt before params validation
   L-EMPTY-STAGING  the coordinator's own ledger constructor makes a fresh schema in an
                empty staging dir (miner/range_miner_coordinator.py:12371-12374)
   C3-*         [Beta X-PWC-STAGE4 R2 Finding 2] the runbook's PWC launch block (between its
@@ -33,15 +32,16 @@ import shutil
 import sqlite3
 import subprocess
 import sys
+import tempfile
+from pathlib import Path
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 os.chdir(ROOT)
-OUT = os.path.join(ROOT, "logs", "test_stage4_miner_launch")
 DIFF = os.path.join(ROOT, "docs", "drafts", "pwc_backup_stage4_v1", "stage4_miner_launch.diff")
 BASE = os.path.join(ROOT, "gate12_launch.sh")
+BASE_SHA256 = "e86463d27baefdeb22dd8c9aaaabaa10cd3ca926d9de7bfda8a2473ba3894aa2"
 MANIFEST = os.path.join(ROOT, "agent_manifests", "window_optimizer.json")
-DERIVED = os.path.join(OUT, "stage4_miner_launch.sh")
 
 LIVE_STAGING = json.load(open(MANIFEST))["default_params"]["staging_dir"]
 PARAMS = {"prng_type": "java_lcg", "seed_start": 0, "max_seeds": 268435456,
@@ -54,7 +54,7 @@ PARAMS = {"prng_type": "java_lcg", "seed_start": 0, "max_seeds": 268435456,
 
 def derived():
     if not os.path.exists(DERIVED):
-        r = subprocess.run(["patch", "-s", "-o", DERIVED, BASE, DIFF],
+        r = subprocess.run(["patch", "-s", "--fuzz=0", "-o", DERIVED, BASE, DIFF],
                            capture_output=True, text=True, timeout=60)
         assert r.returncode == 0, (r.stdout, r.stderr)
     return open(DERIVED).read()
@@ -64,9 +64,9 @@ def g_apply():
     src = derived()
     r = subprocess.run(["bash", "-n", DERIVED], capture_output=True, text=True, timeout=60)
     assert r.returncode == 0, r.stderr
-    r = subprocess.run(["git", "diff", "--quiet", "HEAD", "--", "gate12_launch.sh"], timeout=60)
-    assert r.returncode == 0, "gate12_launch.sh differs from HEAD; the diff's base is HEAD's file"
-    return f"patch applied ({len(src.splitlines())} lines), bash -n ok, base is HEAD's gate12_launch.sh"
+    assert hashlib.sha256(Path(BASE).read_bytes()).hexdigest() == BASE_SHA256, (
+        "gate12_launch.sh differs from the recorded item 45 base")
+    return f"patch applied ({len(src.splitlines())} lines), bash -n ok, exact item 45 base"
 
 
 def _code_lines(src):
@@ -104,12 +104,16 @@ def g_sampler_path():
     spec.loader.exec_module(m)
     p = m.default_ledger_path()             # reads the manifest only; opens no database
     assert p == os.path.join(LIVE_STAGING, "miner_ledger.db"), p
-    assert os.path.realpath(PARAMS_STAGING()) != os.path.realpath(LIVE_STAGING)
+    assert os.path.normpath(PARAMS_STAGING()) != os.path.normpath(LIVE_STAGING)
     return f"the sampler's default ledger is {p} (live); Stage 4 staging is elsewhere, so it is not run"
 
 
 def PARAMS_STAGING():
     return os.path.join(OUT, "staging_ok")
+
+
+def live_staging_fixture():
+    return os.path.join(OUT, "live_staging_standin")
 
 
 def block():
@@ -123,7 +127,8 @@ def scratch_tree(tag, params, staging=None, halt=False, write_params=True, raw=N
     t = os.path.join(OUT, tag)
     os.makedirs(os.path.join(t, "logs", "stage4"))
     os.makedirs(os.path.join(t, "agent_manifests"))
-    shutil.copyfile(MANIFEST, os.path.join(t, "agent_manifests", "window_optimizer.json"))
+    Path(t, "agent_manifests", "window_optimizer.json").write_text(
+        json.dumps({"default_params": {"staging_dir": live_staging_fixture()}}))
     os.makedirs(os.path.join(t, "agents", "safety"))
     for d in ("agents", os.path.join("agents", "safety")):
         open(os.path.join(t, d, "__init__.py"), "w").close()
@@ -171,6 +176,38 @@ def p10_halt():
     halt_path = os.path.join(OUT, "p10", "agent_halt_standin")
     assert os.path.exists(halt_path), "the halt file was cleared"
     return r + "; halt file left in place"
+
+
+def p11_durable_halt():
+    src = derived()
+    start = src.index("source ~/venvs/torch/bin/activate\n") + len("source ~/venvs/torch/bin/activate\n")
+    end = src.index("# --- STAGE4-PARAMS BEGIN ---", start)
+    tree = Path(OUT, "p11")
+    safety = tree / "agents" / "safety"
+    safety.mkdir(parents=True)
+    (safety.parent / "__init__.py").touch()
+    (safety / "__init__.py").touch()
+    durable, legacy = tree / "durable_halt", tree / "legacy_halt"
+    kill_switch = Path(ROOT, "agents", "safety", "kill_switch.py").read_text()
+    (safety / "kill_switch.py").write_text(
+        kill_switch + f"\nLEGACY_HALT_PATH = {str(legacy)!r}\n"
+        "\ndef _alert(message):\n    raise AssertionError(message)\n")
+    script = src[start:end] + 'echo "REACHED_PARAMS"\n'
+    env = dict(os.environ, TFM_WATCHER_HALT_PATH=str(durable))
+    env.pop("PYTHONPATH", None)
+    env.pop("TFM_WATCHER_HALT_LEGACY", None)
+    cmd = ["bash", "-u", "-c", script]
+    kw = dict(cwd=tree, env=env, capture_output=True, text=True, timeout=60)
+    clear = subprocess.run(cmd, **kw)
+    assert clear.returncode == 0 and clear.stdout.strip() == "REACHED_PARAMS", clear
+    reason = "durable-only test halt"
+    durable.write_text(reason)
+    blocked = subprocess.run(cmd, **kw)
+    assert blocked.returncode == 1, blocked
+    assert f"GATE-12 ABORTED BY WATCHER HALT: {durable}: {reason}" in blocked.stderr, blocked
+    assert "REACHED_PARAMS" not in blocked.stdout, blocked
+    assert durable.read_text() == reason and not legacy.exists()
+    return "clear reached params; durable-only halt refused and left intact"
 
 
 def g_empty_staging_ledger():
@@ -359,9 +396,9 @@ GATES = [
     ("P2 params file missing", lambda: p_case("p2", lambda p: p, "cannot read params", write_params=False)),
     ("P3 params not JSON", lambda: p_case("p3", lambda p: p, "cannot read params", raw="{not json")),
     ("P4 staging_dir is the live one", lambda: p_case(
-        "p4", lambda p: dict(p, staging_dir=LIVE_STAGING), "overlaps the live staging_dir")),
+        "p4", lambda p: dict(p, staging_dir=live_staging_fixture()), "overlaps the live staging_dir")),
     ("P5 staging_dir under the live one", lambda: p_case(
-        "p5", lambda p: dict(p, staging_dir=os.path.join(LIVE_STAGING, "stage4")),
+        "p5", lambda p: dict(p, staging_dir=os.path.join(live_staging_fixture(), "stage4")),
         "overlaps the live staging_dir")),
     ("P6 staging not empty", lambda: p_case(
         "p6", lambda p: p, "is not empty",
@@ -373,6 +410,7 @@ GATES = [
     ("P9 a pin missing", lambda: p_case(
         "p9", lambda p: {k: v for k, v in p.items() if k != "warm_start_skip_min"}, "params lack")),
     ("P10 halt present: abort, never cleared", p10_halt),
+    ("P11 durable-only halt: abort before params", p11_durable_halt),
     ("L-EMPTY-STAGING", g_empty_staging_ledger),
     ("C3-VALID", c3_valid),
     ("C3-MISSING-PARAMS", lambda: c3_refused("missing", write=False)),
@@ -389,9 +427,12 @@ GATES = [
 
 
 def main():
-    if os.path.isdir(OUT):
-        shutil.rmtree(OUT)
-    os.makedirs(OUT)
+    global OUT, DERIVED
+    logs = os.path.join(ROOT, "logs")
+    os.makedirs(logs, exist_ok=True)
+    OUT = tempfile.mkdtemp(prefix="test_stage4_miner_launch_", dir=logs)
+    DERIVED = os.path.join(OUT, "stage4_miner_launch.sh")
+    os.makedirs(live_staging_fixture())
     os.makedirs(PARAMS_STAGING())
     print("VERIFICATION test_stage4_miner_launch START", flush=True)
     passed = unavailable = 0

@@ -244,6 +244,7 @@ def info_texts_enabled(policies_path: str = "watcher_policies.json") -> bool:
         return False
 
 from agents.safety import KillSwitch, check_safety, create_halt, clear_halt
+from agents.safety.kill_switch import configured_halt, default_halt_path, probe_halt, RESTART_HOLD
 from agents.pipeline import get_step_info
 from agents.doctrine import validate_decision_against_doctrine
 
@@ -478,7 +479,7 @@ class WatcherConfig:
     graceful_shutdown_timeout: int = 300  # 5 min max wait for running work
 
     # Safety
-    halt_file: str = "/tmp/agent_halt"
+    halt_file: str = field(default_factory=default_halt_path)
     force_steps: set = None  # [S152] steps to bypass freshness check
     # [ITEM6 lane A] progress path; the loop sets <workspace>/loop_runs/cluster_progress.json
     progress_file: str = "/tmp/cluster_progress.json"
@@ -2264,10 +2265,14 @@ class WatcherAgent:
         if decision.warnings:
             logger.error(f"   Warnings: {decision.warnings}")
 
-        # Create halt file
-        self.kill_switch.create_halt_file(
-            f"Escalated at step {step}: {decision.reasoning[:100]}"
-        )
+        reason = f"Escalated at step {step}: {decision.reasoning[:100]}"
+        shared_halt = configured_halt()
+        if shared_halt:
+            written, halt_status = self._write_shared_halt(reason)
+        else:
+            # Create halt file
+            self.kill_switch.create_halt_file(reason)
+            written, halt_status = True, "pipeline HALTED (halt file written)"
 
         # Notify human
         self._notify_escalation(step, decision, context)
@@ -2286,14 +2291,21 @@ class WatcherAgent:
             "CRITICAL][ACTION REQUIRED", step, _why,
             changed=("no setting changed by WATCHER on a halt; retries used for this step: "
                      f"{self.retry_counts.get(step, 0)}"),
-            next_action=("pipeline HALTED (halt file written). Human review required; to resume after "
-                         f"review: watcher_agent.py --clear-halt --run-pipeline --start-step {step}"),
+            next_action=(
+                f"{halt_status}. After review, log the clear and run "
+                "python3 -m agents.watcher_agent --clear-halt alone. "
+                f"Then, in a separate command: --run-pipeline --start-step {step}."
+                if shared_halt else
+                "pipeline HALTED (halt file written). Human review required; to resume after "
+                f"review: watcher_agent.py --clear-halt --run-pipeline --start-step {step}"
+            ),
             extra=_extra)))
 
         if self._lb_writer:  # [B109] only now was a person told: this line settles the window
             self._log_decision({
-                "step": step, "step_name": STEP_NAMES.get(step, "Unknown"), "action": "halt_written",
+                "step": step, "step_name": STEP_NAMES.get(step, "Unknown"), "action": "halt_written" if written else "halt_write_failed",
                 "reasoning": decision.reasoning, "halt_file": self.kill_switch.halt_file_path,
+                **({"halt_status": halt_status} if shared_halt else {}),
                 "window_kept": window_kept or "STEP1_SEARCH_LOOKUP_FAILED" in decision.reasoning})
 
         return False
@@ -2341,7 +2353,11 @@ class WatcherAgent:
             print(f"Warnings: {decision.warnings}")
         print("-" * 60)
         print("To resume after review:")
-        print(f"  python3 watcher_agent.py --clear-halt --run-pipeline --start-step {step}")
+        if configured_halt():
+            print("  Log the clear in logs/e2e_session/, then run python3 -m agents.watcher_agent --clear-halt alone.")
+            print(f"  Then run: python3 -m agents.watcher_agent --run-pipeline --start-step {step}")
+        else:
+            print(f"  python3 watcher_agent.py --clear-halt --run-pipeline --start-step {step}")
         print("=" * 60 + "\n")
 
     # ════════════════════════════════════════════════════════════════════════
@@ -3935,6 +3951,11 @@ class WatcherAgent:
         """Why WATCHER is stopping (the same two conditions as run_pipeline's loop), or None."""
         if not self._pipeline_running:
             return "stopped by a shutdown request"
+        if configured_halt():
+            halt = probe_halt(self.kill_switch.halt_file_path)
+            if halt.blocked:
+                logger.warning("[B109] %s", halt.message)
+                return "stopped by the halt file" if halt.present else LOOPBACK_SAFETY_STOP
         if os.path.exists(self.kill_switch.halt_file_path):
             return "stopped by the halt file"
         return None if check_safety() else LOOPBACK_SAFETY_STOP
@@ -4073,6 +4094,24 @@ class WatcherAgent:
             logger.error("[B109] start_refused is not in the decision log: %s", e)
         return {"success": False, "error": f"start refused: {why}", "loopback_start_refused": True}
 
+    def _safety_ok(self):
+        if configured_halt():
+            path = self.kill_switch.halt_file_path
+            if path != default_halt_path():
+                return KillSwitch(halt_file_path=path).check_all()
+        return check_safety()
+
+    def _write_shared_halt(self, reason):
+        path = self.kill_switch.halt_file_path
+        try:
+            self.kill_switch.create_halt_file(reason)
+        except (OSError, ValueError) as exc:
+            status = probe_halt(path)
+            visible = "halt flag visible; durability unconfirmed" if status.present else "halt flag not confirmed"
+            logger.error("WATCHER stopped at %s: %s (%s)", path, exc, visible)
+            return False, f"WATCHER stopped at {path}: {visible} ({exc}). {RESTART_HOLD}"
+        return True, f"WATCHER stopped; durable halt confirmed at {path}"
+
     def _loopback_log_unwritable(self, step, err):
         """A file WATCHER needs (the decision log, the history) cannot be written, or another system
         error ended the run: the halt file if that can be written, and the CRITICAL text. Nothing
@@ -4082,18 +4121,24 @@ class WatcherAgent:
         what = "WATCHER cannot write its files, the run ended" if files else "a system error ended the run"
         why = f"{what}: {type(err).__name__}: {err}"
         logger.error("[B109] %s", why)
-        halt = self.kill_switch.halt_file_path
-        try:
-            if not os.path.exists(halt):  # a person's halt file keeps its text
-                self.kill_switch.create_halt_file(f"Stopped at step {step}: {why[:200]}")
-        except OSError as e:
-            logger.error("[B109] the halt file was not written completely either: %s", e)
-        there = "pipeline HALTED (halt file written)" if os.path.exists(halt) else "NO halt file could be written"
+        shared_halt = configured_halt()
+        if shared_halt:
+            _, there = self._write_shared_halt(f"Stopped at step {step}: {why[:200]}")
+        else:
+            halt = self.kill_switch.halt_file_path
+            try:
+                if not os.path.exists(halt):  # a person's halt file keeps its text
+                    self.kill_switch.create_halt_file(f"Stopped at step {step}: {why[:200]}")
+            except OSError as e:
+                logger.error("[B109] the halt file was not written completely either: %s", e)
+            there = "pipeline HALTED (halt file written)" if os.path.exists(halt) else "NO halt file could be written"
         notify_telegram(safe_text(lambda: build_step_message(
             "CRITICAL][ACTION REQUIRED", step, why,
             changed="nothing more: what the run did before this stays as it is",
             next_action=(f"{there}. Find the cause{' (a full disk?)' if files else ''}, then: "
-                         "watcher_agent.py --clear-halt --run-pipeline; a window that was not judged is then taken up"))))
+                         + ("log the clear and run python3 -m agents.watcher_agent --clear-halt alone. "
+                            "Run --run-pipeline separately to take up an unjudged window" if shared_halt else
+                            "watcher_agent.py --clear-halt --run-pipeline; a window that was not judged is then taken up")))))
 
     def _loopback_resume(self, lb) -> Optional[Dict[str, Any]]:
         """Before Step 1: step results standing for a window that an earlier start left unsettled, so
@@ -4164,8 +4209,10 @@ class WatcherAgent:
                         **window, **counted, "why": f"Steps 2 to {last} passed after the note, in a run "
                                                     "that names no writer (switch off)"})
                     return None
-                why = ("Step 1 kept enough own survivors, the later steps have no recorded result. To "
-                       "judge it: --clear-halt --run-pipeline --start-step 2")
+                why = ("Step 1 kept enough own survivors, the later steps have no recorded result. To judge it: "
+                       + ("log the clear, run python3 -m agents.watcher_agent --clear-halt alone, "
+                          "then run --run-pipeline --start-step 2 separately" if configured_halt() else
+                          "--clear-halt --run-pipeline --start-step 2"))
             except Exception as e:
                 why = f"its own survivors could not be counted: {type(e).__name__}: {e}"
         return {"why": f"an earlier WATCHER ended before it judged this window: {why}",
@@ -4359,19 +4406,23 @@ class WatcherAgent:
 
         
         # Check for halt file BEFORE starting
-        if not check_safety():
-            halt_file = "/tmp/agent_halt"
-            print("\n" + "="*60)
-            print(f"⛔ PIPELINE HALTED - Cannot start")
-            print("="*60)
-            try:
-                with open(halt_file) as f:
-                    reason = f.read().strip()
-                print(f"Reason: {reason}")
-            except:
-                print("Reason: Unknown (halt file exists)")
-            print(f"\nTo resume: python3 -m agents.watcher_agent --clear-halt")
-            print("="*60 + "\n")
+        if not self._safety_ok():
+            if configured_halt():
+                print(f"\nPIPELINE HALTED - Cannot start\n{probe_halt(self.kill_switch.halt_file_path).message}")
+                print("For a halt flag, log the clear and run python3 -m agents.watcher_agent --clear-halt alone.")
+            else:
+                halt_file = default_halt_path()
+                print("\n" + "="*60)
+                print(f"⛔ PIPELINE HALTED - Cannot start")
+                print("="*60)
+                try:
+                    with open(halt_file) as f:
+                        reason = f.read().strip()
+                    print(f"Reason: {reason}")
+                except:
+                    print("Reason: Unknown (halt file exists)")
+                print(f"\nTo resume: python3 -m agents.watcher_agent --clear-halt")
+                print("="*60 + "\n")
             return {"success": False, "error": "Pipeline blocked by safety halt",
                     "blocked_by": "safety_halt", "safety_start_blocked": True}
         self._pipeline_running = True
@@ -4403,7 +4454,7 @@ class WatcherAgent:
         try:
             while self._pipeline_running and self.current_step <= end_step:
                 # Safety check
-                if not check_safety():
+                if not self._safety_ok():
                     logger.error("Safety halt detected - stopping pipeline")
                     outcome["blocked_by"] = "safety_halt"
                     if not step_started:
@@ -4883,7 +4934,7 @@ class WatcherAgent:
         # ── Steady State Loop ──
         while self.running:
             # Safety check
-            if not check_safety():
+            if not self._safety_ok():
                 logger.warning("Safety halt detected — pausing daemon")
                 self._daemon_state = "HALTED"
                 self._save_daemon_state()
@@ -5210,7 +5261,7 @@ def _pipeline_failure_exit_code(outcome):
     return min(255, max(1, code))
 
 
-def main():
+def main(*, legacy_clear=False):
     parser = argparse.ArgumentParser(
         description="Watcher Agent v2.0.0 - Autonomous pipeline daemon with grammar-constrained LLM"
     )
@@ -5373,14 +5424,32 @@ def main():
     )
 
     # Handle halt commands
-    if args.clear_halt:
-        clear_halt()
-        print("Halt file cleared")
-
-    if args.halt:
-        create_halt(args.halt)
-        print(f"Halt file created: {args.halt}")
+    if configured_halt() and (args.clear_halt or args.halt is not None):
+        if args.clear_halt and sys.argv[1:] != ["--clear-halt"]:
+            parser.error("--clear-halt must be used alone after the lead logs the clear")
+        try:
+            if args.clear_halt:
+                if legacy_clear:
+                    clear_halt()
+                else:
+                    clear_halt(halt_file_path=config.halt_file)
+            else:
+                create_halt(args.halt, halt_file_path=config.halt_file)
+        except (OSError, ValueError) as exc:
+            print(f"Halt operation failed: {exc}. {RESTART_HOLD}", file=sys.stderr)
+            sys.exit(1)
         return
+    try:
+        if args.clear_halt:
+            clear_halt()
+            print("Halt file cleared")
+        if args.halt:
+            create_halt(args.halt)
+            print(f"Halt file created: {args.halt}. A reboot can clear this legacy halt.")
+            return
+    except (OSError, ValueError) as exc:
+        print(f"Halt operation failed: {exc}. {RESTART_HOLD}", file=sys.stderr)
+        sys.exit(1)
 
     # Create watcher
     watcher = WatcherAgent(config)
@@ -5400,7 +5469,9 @@ def main():
     # Execute command
     if args.status:
         print("\n=== Watcher Agent Status (v2.0.0) ===")
-        print(f"Safety: {'SAFE' if check_safety() else 'HALTED'}")
+        safe = watcher._safety_ok()
+        detail = f" ({probe_halt(watcher.kill_switch.halt_file_path).message})" if configured_halt() else ""
+        print(f"Safety: {'SAFE' if safe else 'HALTED'}{detail}")
 
         # Daemon status from PID file
         daemon_pid = WatcherAgent._read_pid(config.pid_file)
@@ -5693,5 +5764,6 @@ def main():
 bind_to_watcher(WatcherAgent)
 
 if __name__ == "__main__":
-    main()
+    # Historical direct-file sweep commands clear only the legacy flag.
+    main(legacy_clear=__spec__ is None)
 

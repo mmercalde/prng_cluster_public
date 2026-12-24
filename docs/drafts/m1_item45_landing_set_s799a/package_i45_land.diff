@@ -1,0 +1,2011 @@
+diff --git a/agents/safety/kill_switch.py b/agents/safety/kill_switch.py
+index 211dbee8f..fde62b776 100644
+--- a/agents/safety/kill_switch.py
++++ b/agents/safety/kill_switch.py
+@@ -10,10 +10,186 @@ Version: 3.2.0
+ 
+ from pydantic import BaseModel, Field
+ from typing import Dict, Any, List, Optional
++from dataclasses import dataclass
+ from datetime import datetime
+ from enum import Enum
+ import os
+-import json
++import logging
++import stat
++import subprocess
++
++
++LEGACY_HALT_PATH = "/tmp/agent_halt"
++VOLATILE_ROOTS = ("/tmp", "/run", "/dev/shm")
++HALT_PATH_SETTING = "TFM_WATCHER_HALT_PATH"
++RESTART_HOLD = ("Keep affected services stopped using the service controls until the lead "
++                "has verified the halt state and released the restart hold. Restart affected processes after recovery.")
++logger = logging.getLogger(__name__)
++_last_lookup_issue = {}
++_unconfirmed = {}
++
++
++def configured_halt():
++    return HALT_PATH_SETTING in os.environ
++
++
++def default_halt_path() -> str:
++    return os.environ.get(HALT_PATH_SETTING, LEGACY_HALT_PATH)
++
++
++def _halt_paths(path):
++    if not path or not os.path.isabs(path):
++        raise ValueError(f"{HALT_PATH_SETTING} requires an absolute halt file path")
++    if path != default_halt_path():
++        return (path,)
++    real_path = os.path.realpath(path)
++    if real_path == LEGACY_HALT_PATH or any(
++        os.path.commonpath((real_path, root)) == root for root in VOLATILE_ROOTS
++    ):
++        raise ValueError(f"{HALT_PATH_SETTING} must name a persistent file: {path}")
++    return (path, LEGACY_HALT_PATH)
++
++
++def _legacy_mode(path):
++    return not configured_halt() or (
++        path == LEGACY_HALT_PATH and path != default_halt_path()
++    )
++
++
++def _alert(message):
++    logger.error("%s", message)
++    try:
++        subprocess.Popen(["/usr/local/bin/cluster_notify.sh", message],
++                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
++    except OSError as exc:
++        logger.warning("Could not send halt alert: %s", exc)
++
++
++@dataclass(frozen=True)
++class HaltStatus:
++    path: str
++    present: bool = False
++    reason: str = ""
++    error: str = ""
++
++    @property
++    def blocked(self):
++        return self.present or bool(self.error)
++
++    @property
++    def message(self):
++        detail = self.error or self.reason.strip() or (
++            "Manual halt requested" if self.present else "No halt file present")
++        return f"{self.path}: {detail}"
++
++
++def _entry(path):
++    # Verify the parent even after ENOENT, so a missing state folder never reads clear.
++    parent = os.path.dirname(path)
++    if not stat.S_ISDIR(os.stat(parent).st_mode):
++        raise NotADirectoryError(parent)
++    if not os.access(parent, os.R_OK | os.X_OK):
++        raise PermissionError(parent)
++    try:
++        entry = os.lstat(path)
++    except FileNotFoundError:
++        if not stat.S_ISDIR(os.stat(parent).st_mode):
++            raise NotADirectoryError(parent)
++        return None
++    if not stat.S_ISREG(entry.st_mode):
++        raise OSError(f"unexpected halt file type: {path}")
++    return entry
++
++
++def _open_flag(path):
++    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
++    if not stat.S_ISREG(os.fstat(fd).st_mode):
++        os.close(fd)
++        raise OSError(f"unexpected halt file type: {path}")
++    return os.fdopen(fd, encoding="utf-8", newline="")
++
++
++def _inspect(path):
++    try:
++        entry = _entry(path)
++    except OSError as exc:
++        return HaltStatus(path, error=f"Halt lookup failed: {exc}")
++    if entry is None:
++        return HaltStatus(path)
++    try:
++        with _open_flag(path) as source:
++            return HaltStatus(path, present=True, reason=source.read())
++    except (OSError, UnicodeError) as exc:
++        return HaltStatus(path, present=True, error=f"Halt reason could not be read: {exc}")
++
++
++def _report_lookup(status):
++    if not status.error:
++        _last_lookup_issue.pop(status.path, None)
++    elif _last_lookup_issue.get(status.path) != status.error:
++        _last_lookup_issue[status.path] = status.error
++        _alert(f"[WATCHER][HALT] {status.message}")
++
++
++def probe_halt(path=None):
++    """Inspect the durable and transition flags without running resource checks."""
++    if path is None:
++        path = default_halt_path()
++    if _legacy_mode(path):
++        return HaltStatus(path, present=os.path.exists(path))
++    try:
++        paths = _halt_paths(path)
++    except ValueError as exc:
++        result = HaltStatus(path or HALT_PATH_SETTING, error=str(exc))
++        _report_lookup(result)
++        return result
++    results = [_inspect(candidate) for candidate in paths]
++    if len(results) == 2 and results[1].present and os.environ.get("TFM_WATCHER_HALT_LEGACY") == "off":
++        legacy = results[1]
++        results[1] = HaltStatus(legacy.path, present=True, reason=legacy.reason,
++                                error=f"Legacy halt found after cutover: {legacy.message}")
++    for result in results:
++        _report_lookup(result)
++    if path in _unconfirmed:
++        return HaltStatus(path, present=any(result.present for result in results),
++                          error=_unconfirmed[path])
++    return next((result for result in results if result.blocked), results[0])
++
++
++def _sync_parent(path):
++    fd = os.open(os.path.dirname(path), os.O_RDONLY | os.O_DIRECTORY)
++    try:
++        os.fsync(fd)
++    finally:
++        os.close(fd)
++
++
++def _publish(path, reason, *, restoring=False):
++    _entry(path)
++    try:
++        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
++    except FileExistsError:
++        with _open_flag(path) as existing:
++            os.fsync(existing.fileno())
++        _sync_parent(path)
++        return
++
++    # Establish the stop before writing its optional reason. An interrupted
++    # write can leave an empty or incomplete reason, but readers refuse work.
++    with os.fdopen(fd, "w", encoding="utf-8", newline="") as out:
++        if not restoring:
++            _sync_parent(path)
++        out.write(reason)
++        out.flush()
++        if restoring:
++            _sync_parent(path)
++        os.fsync(out.fileno())
++
++
++def _mutation_failed(path, action, exc):
++    message = f"Halt {action} could not be confirmed: {exc}. {RESTART_HOLD}"
++    _unconfirmed[path] = message
++    _alert(f"[WATCHER][HALT] {path or HALT_PATH_SETTING}: {message}")
+ 
+ 
+ class SafetyLevel(str, Enum):
+@@ -49,7 +225,7 @@ class KillSwitch(BaseModel):
+     Safety kill switch for autonomous operations.
+     
+     Monitors for:
+-    1. Manual halt file (/tmp/agent_halt)
++    1. Manual halt files
+     2. Resource thresholds (memory, disk)
+     3. Retry limits
+     4. Time limits
+@@ -75,6 +251,10 @@ class KillSwitch(BaseModel):
+     checks: List[SafetyCheck] = Field(default_factory=list)
+     current_level: SafetyLevel = SafetyLevel.NORMAL
+     
++    def __init__(self, **data):
++        data.setdefault("halt_file_path", default_halt_path())
++        super().__init__(**data)
++
+     def check_all(self) -> bool:
+         """
+         Run all safety checks.
+@@ -107,31 +287,26 @@ class KillSwitch(BaseModel):
+         return self.is_safe()
+     
+     def _check_halt_file(self) -> SafetyCheck:
+-        """Check for manual halt file."""
+-        exists = os.path.exists(self.halt_file_path)
+-        
+-        if exists:
+-            # Try to read reason
+-            try:
+-                with open(self.halt_file_path) as f:
+-                    reason = f.read().strip() or "Manual halt requested"
+-            except:
+-                reason = "Manual halt file exists"
+-            
+-            return SafetyCheck(
+-                name="halt_file",
+-                passed=False,
+-                level=SafetyLevel.HALT,
+-                message=reason
+-            )
+-        
++        """Check the shared halt, with main's messages in legacy mode."""
++        if _legacy_mode(self.halt_file_path):
++            blocked = os.path.exists(self.halt_file_path)
++            message = "No halt file present"
++            if blocked:
++                try:
++                    with open(self.halt_file_path) as flag:
++                        message = flag.read().strip() or "Manual halt requested"
++                except (OSError, UnicodeError):
++                    message = "Manual halt file exists"
++        else:
++            halt = probe_halt(self.halt_file_path)
++            blocked, message = halt.blocked, halt.message
+         return SafetyCheck(
+             name="halt_file",
+-            passed=True,
+-            level=SafetyLevel.NORMAL,
+-            message="No halt file present"
++            passed=not blocked,
++            level=SafetyLevel.HALT if blocked else SafetyLevel.NORMAL,
++            message=message,
+         )
+-    
++
+     def _check_failures(self) -> SafetyCheck:
+         """Check consecutive failure count."""
+         if self.consecutive_failures >= self.max_consecutive_failures:
+@@ -329,15 +504,59 @@ class KillSwitch(BaseModel):
+         self.retries_this_step = 0
+     
+     def create_halt_file(self, reason: str = ""):
+-        """Create manual halt file."""
+-        with open(self.halt_file_path, 'w') as f:
+-            f.write(reason or f"Halt created at {datetime.utcnow().isoformat()}")
+-    
++        """Publish a durable halt without replacing an existing reason."""
++        reason = reason or f"Halt created at {datetime.utcnow().isoformat()}"
++        if _legacy_mode(self.halt_file_path):
++            with open(self.halt_file_path, "w") as flag:
++                flag.write(reason)
++            return
++        try:
++            primary, *legacy = _halt_paths(self.halt_file_path)
++            if legacy and _entry(primary) is None:
++                old = _inspect(legacy[0])
++                if old.blocked:
++                    _report_lookup(old)
++                    reason = old.reason if not old.error else f"Legacy halt migration: {old.message}"
++            _publish(primary, reason)
++            if not os.path.lexists(primary):
++                raise OSError(f"Halt flag disappeared during set: {primary}")
++        except (OSError, ValueError) as exc:
++            _mutation_failed(self.halt_file_path, "set", exc)
++            raise
++
+     def clear_halt_file(self):
+-        """Remove halt file."""
+-        if os.path.exists(self.halt_file_path):
+-            os.remove(self.halt_file_path)
+-    
++        """Clear the transition flag first and confirm the ordered clear on disk."""
++        if _legacy_mode(self.halt_file_path):
++            if os.path.exists(self.halt_file_path):
++                os.remove(self.halt_file_path)
++            return
++        try:
++            paths = _halt_paths(self.halt_file_path)
++            for path in paths:
++                _entry(path)
++            for path in reversed(paths):
++                if _entry(path) is None:
++                    continue
++                previous = _inspect(path)
++                try:
++                    os.unlink(path)
++                except FileNotFoundError:
++                    continue
++                try:
++                    _sync_parent(path)
++                except OSError:
++                    try:
++                        _publish(path, previous.reason, restoring=True)
++                    except OSError as restore_error:
++                        raise OSError(f"Could not confirm restored halt at {path}: {restore_error}") from restore_error
++                    raise
++            for path in paths:
++                if _entry(path) is not None:
++                    raise OSError(f"Halt flag reappeared during clear: {path}")
++        except (OSError, ValueError) as exc:
++            _mutation_failed(self.halt_file_path, "clear", exc)
++            raise
++
+     def to_context_dict(self) -> Dict[str, Any]:
+         """
+         Generate safety context as clean dict for LLM.
+@@ -360,19 +579,31 @@ class KillSwitch(BaseModel):
+ # Convenience functions
+ def check_safety() -> bool:
+     """Quick safety check."""
+-    ks = KillSwitch()
+-    return ks.check_all()
++    return KillSwitch().check_all()
+ 
+ 
+-def create_halt(reason: str = "Manual halt"):
++def create_halt(reason: str = "Manual halt", *, halt_file_path=None):
+     """Create halt file to stop agents."""
+-    ks = KillSwitch()
++    ks = KillSwitch(halt_file_path=default_halt_path() if halt_file_path is None else halt_file_path)
+     ks.create_halt_file(reason)
+-    print(f"Halt file created: {ks.halt_file_path}")
++    if _legacy_mode(ks.halt_file_path):
++        print(f"Halt file created: {ks.halt_file_path}")
++    else:
++        print(f"Durable halt confirmed: {ks.halt_file_path}")
+ 
+ 
+-def clear_halt():
+-    """Clear halt file to allow agents to continue."""
+-    ks = KillSwitch()
++def clear_halt(*, halt_file_path=None):
++    """Clear the legacy flag unless the operator supplies the configured path."""
++    ks = KillSwitch(halt_file_path=LEGACY_HALT_PATH if halt_file_path is None else halt_file_path)
++    # The historical scripts cannot clear the configured flag even if it is
++    # misconfigured to alias the legacy path.
++    if halt_file_path is None and configured_halt() and os.path.realpath(default_halt_path()) == LEGACY_HALT_PATH:
++        raise ValueError(f"{HALT_PATH_SETTING} aliases the legacy halt")
+     ks.clear_halt_file()
+-    print(f"Halt file cleared: {ks.halt_file_path}")
++    if _legacy_mode(ks.halt_file_path):
++        print(f"Halt file cleared: {ks.halt_file_path}")
++        if configured_halt():
++            print("Legacy-only clear. Any durable halt still stands. With the service halt path set, "
++                  "run python3 -m agents.watcher_agent --clear-halt to lift it.")
++    else:
++        print(f"Shared halt clear confirmed: {ks.halt_file_path}")
+diff --git a/agents/walk_forward_gate_io.py b/agents/walk_forward_gate_io.py
+index a2298d0d6..3d2a4fe08 100644
+--- a/agents/walk_forward_gate_io.py
++++ b/agents/walk_forward_gate_io.py
+@@ -37,6 +37,8 @@ from dataclasses import dataclass
+ from datetime import datetime, timezone
+ from pathlib import Path
+ 
++from agents.safety.kill_switch import configured_halt, default_halt_path, probe_halt
++
+ SCHEMA_JOURNAL = "tfm.gate.journal.v1"
+ SCHEMA_STOP = "tfm.gate.stop.v1"
+ SCHEMA_ACTIVE = "tfm.gate.active.v1"
+@@ -44,10 +46,7 @@ SCHEMA_LOCK_HOLDER = "tfm.gate.lock_holder.v1"
+ 
+ GENESIS_PREV_SHA256 = "0" * 64
+ 
+-# /tmp/agent_halt is honoured as a stop (plan v2 B.11). Value read from the landed kill switch's
+-# default: agents/safety/kill_switch.py:60 `halt_file_path: str = "/tmp/agent_halt"`. A test
+-# (tests/test_walk_forward_gate_apply.py G25 agent_halt) re-reads that default so a change there
+-# turns this red instead of drifting.
++# Legacy halt and an override seam for gate callers and fixtures.
+ AGENT_HALT_PATH = "/tmp/agent_halt"
+ 
+ # Paths refused for durable gate state (brief 2.1 StateRootRefused; v2 B.11 "/tmp stop path refused").
+@@ -738,9 +737,7 @@ def _read_json_file(p):
+ 
+ 
+ def stop_present(paths, *, agent_halt=None):
+-    """The gate STOP file or the WATCHER kill-switch file (/tmp/agent_halt,
+-    agents/safety/kill_switch.py:60). Returns a dict naming which, or None. Fail closed: a STOP
+-    that cannot be read (malformed, permission) still counts as present."""
++    """Return the gate STOP or shared WATCHER halt, in that order."""
+     halt = AGENT_HALT_PATH if agent_halt is None else agent_halt
+     try:
+         exists = os.path.lexists(paths.stop)
+@@ -761,7 +758,14 @@ def stop_present(paths, *, agent_halt=None):
+         e = dangling[-1]
+         return {"source": "gate_stop", "path": str(paths.stop), "no_stop_file": True,
+                 **{k: e.get(k) for k in ("set_utc", "who", "reason", "epoch")}}
+-    if halt and os.path.lexists(halt):
++    if configured_halt():
++        if halt != "":
++            if agent_halt is None and halt == "/tmp/agent_halt":
++                halt = default_halt_path()
++            status = probe_halt(halt)
++            if status.blocked:
++                return {"source": "agent_halt", "path": status.path, "reason": status.message}
++    elif halt and os.path.lexists(halt):
+         return {"source": "agent_halt", "path": str(halt)}
+     return None
+ 
+@@ -889,7 +893,7 @@ def write_stop(paths, *, reason, who):
+ 
+ def clear_stop(paths, *, reason, who="owner"):
+     """Owner only (q6: only the owner removes it; no automatic clearing, P10). Removes the gate STOP
+-    file and writes a CLEAR line with the epoch it ends. /tmp/agent_halt is not touched; if present
++    file and writes a CLEAR line with the epoch it ends. The shared WATCHER halt is not touched; if present
+     the result says so. [s99f F-2] A STOP file with no SET line gets a recovered SET line before the
+     CLEAR; an open SET interval with no STOP file (a crash after write_stop's first write) is closed
+     by a CLEAR line."""
+diff --git a/agents/watcher_agent.py b/agents/watcher_agent.py
+index 3e65a8509..acd26eedd 100644
+--- a/agents/watcher_agent.py
++++ b/agents/watcher_agent.py
+@@ -244,6 +244,7 @@ def info_texts_enabled(policies_path: str = "watcher_policies.json") -> bool:
+         return False
+ 
+ from agents.safety import KillSwitch, check_safety, create_halt, clear_halt
++from agents.safety.kill_switch import configured_halt, default_halt_path, probe_halt, RESTART_HOLD
+ from agents.pipeline import get_step_info
+ from agents.doctrine import validate_decision_against_doctrine
+ 
+@@ -478,7 +479,7 @@ class WatcherConfig:
+     graceful_shutdown_timeout: int = 300  # 5 min max wait for running work
+ 
+     # Safety
+-    halt_file: str = "/tmp/agent_halt"
++    halt_file: str = field(default_factory=default_halt_path)
+     force_steps: set = None  # [S152] steps to bypass freshness check
+     # [ITEM6 lane A] progress path; the loop sets <workspace>/loop_runs/cluster_progress.json
+     progress_file: str = "/tmp/cluster_progress.json"
+@@ -2264,10 +2265,14 @@ class WatcherAgent:
+         if decision.warnings:
+             logger.error(f"   Warnings: {decision.warnings}")
+ 
+-        # Create halt file
+-        self.kill_switch.create_halt_file(
+-            f"Escalated at step {step}: {decision.reasoning[:100]}"
+-        )
++        reason = f"Escalated at step {step}: {decision.reasoning[:100]}"
++        shared_halt = configured_halt()
++        if shared_halt:
++            written, halt_status = self._write_shared_halt(reason)
++        else:
++            # Create halt file
++            self.kill_switch.create_halt_file(reason)
++            written, halt_status = True, "pipeline HALTED (halt file written)"
+ 
+         # Notify human
+         self._notify_escalation(step, decision, context)
+@@ -2286,14 +2291,21 @@ class WatcherAgent:
+             "CRITICAL][ACTION REQUIRED", step, _why,
+             changed=("no setting changed by WATCHER on a halt; retries used for this step: "
+                      f"{self.retry_counts.get(step, 0)}"),
+-            next_action=("pipeline HALTED (halt file written). Human review required; to resume after "
+-                         f"review: watcher_agent.py --clear-halt --run-pipeline --start-step {step}"),
++            next_action=(
++                f"{halt_status}. After review, log the clear and run "
++                "python3 -m agents.watcher_agent --clear-halt alone. "
++                f"Then, in a separate command: --run-pipeline --start-step {step}."
++                if shared_halt else
++                "pipeline HALTED (halt file written). Human review required; to resume after "
++                f"review: watcher_agent.py --clear-halt --run-pipeline --start-step {step}"
++            ),
+             extra=_extra)))
+ 
+         if self._lb_writer:  # [B109] only now was a person told: this line settles the window
+             self._log_decision({
+-                "step": step, "step_name": STEP_NAMES.get(step, "Unknown"), "action": "halt_written",
++                "step": step, "step_name": STEP_NAMES.get(step, "Unknown"), "action": "halt_written" if written else "halt_write_failed",
+                 "reasoning": decision.reasoning, "halt_file": self.kill_switch.halt_file_path,
++                **({"halt_status": halt_status} if shared_halt else {}),
+                 "window_kept": window_kept or "STEP1_SEARCH_LOOKUP_FAILED" in decision.reasoning})
+ 
+         return False
+@@ -2341,7 +2353,11 @@ class WatcherAgent:
+             print(f"Warnings: {decision.warnings}")
+         print("-" * 60)
+         print("To resume after review:")
+-        print(f"  python3 watcher_agent.py --clear-halt --run-pipeline --start-step {step}")
++        if configured_halt():
++            print("  Log the clear in logs/e2e_session/, then run python3 -m agents.watcher_agent --clear-halt alone.")
++            print(f"  Then run: python3 -m agents.watcher_agent --run-pipeline --start-step {step}")
++        else:
++            print(f"  python3 watcher_agent.py --clear-halt --run-pipeline --start-step {step}")
+         print("=" * 60 + "\n")
+ 
+     # ════════════════════════════════════════════════════════════════════════
+@@ -3905,6 +3921,11 @@ class WatcherAgent:
+         """Why WATCHER is stopping (the same two conditions as run_pipeline's loop), or None."""
+         if not self._pipeline_running:
+             return "stopped by a shutdown request"
++        if configured_halt():
++            halt = probe_halt(self.kill_switch.halt_file_path)
++            if halt.blocked:
++                logger.warning("[B109] %s", halt.message)
++                return "stopped by the halt file" if halt.present else LOOPBACK_SAFETY_STOP
+         if os.path.exists(self.kill_switch.halt_file_path):
+             return "stopped by the halt file"
+         return None if check_safety() else LOOPBACK_SAFETY_STOP
+@@ -4043,6 +4064,24 @@ class WatcherAgent:
+             logger.error("[B109] start_refused is not in the decision log: %s", e)
+         return {"success": False, "error": f"start refused: {why}", "loopback_start_refused": True}
+ 
++    def _safety_ok(self):
++        if configured_halt():
++            path = self.kill_switch.halt_file_path
++            if path != default_halt_path():
++                return KillSwitch(halt_file_path=path).check_all()
++        return check_safety()
++
++    def _write_shared_halt(self, reason):
++        path = self.kill_switch.halt_file_path
++        try:
++            self.kill_switch.create_halt_file(reason)
++        except (OSError, ValueError) as exc:
++            status = probe_halt(path)
++            visible = "halt flag visible; durability unconfirmed" if status.present else "halt flag not confirmed"
++            logger.error("WATCHER stopped at %s: %s (%s)", path, exc, visible)
++            return False, f"WATCHER stopped at {path}: {visible} ({exc}). {RESTART_HOLD}"
++        return True, f"WATCHER stopped; durable halt confirmed at {path}"
++
+     def _loopback_log_unwritable(self, step, err):
+         """A file WATCHER needs (the decision log, the history) cannot be written, or another system
+         error ended the run: the halt file if that can be written, and the CRITICAL text. Nothing
+@@ -4052,18 +4091,24 @@ class WatcherAgent:
+         what = "WATCHER cannot write its files, the run ended" if files else "a system error ended the run"
+         why = f"{what}: {type(err).__name__}: {err}"
+         logger.error("[B109] %s", why)
+-        halt = self.kill_switch.halt_file_path
+-        try:
+-            if not os.path.exists(halt):  # a person's halt file keeps its text
+-                self.kill_switch.create_halt_file(f"Stopped at step {step}: {why[:200]}")
+-        except OSError as e:
+-            logger.error("[B109] the halt file was not written completely either: %s", e)
+-        there = "pipeline HALTED (halt file written)" if os.path.exists(halt) else "NO halt file could be written"
++        shared_halt = configured_halt()
++        if shared_halt:
++            _, there = self._write_shared_halt(f"Stopped at step {step}: {why[:200]}")
++        else:
++            halt = self.kill_switch.halt_file_path
++            try:
++                if not os.path.exists(halt):  # a person's halt file keeps its text
++                    self.kill_switch.create_halt_file(f"Stopped at step {step}: {why[:200]}")
++            except OSError as e:
++                logger.error("[B109] the halt file was not written completely either: %s", e)
++            there = "pipeline HALTED (halt file written)" if os.path.exists(halt) else "NO halt file could be written"
+         notify_telegram(safe_text(lambda: build_step_message(
+             "CRITICAL][ACTION REQUIRED", step, why,
+             changed="nothing more: what the run did before this stays as it is",
+             next_action=(f"{there}. Find the cause{' (a full disk?)' if files else ''}, then: "
+-                         "watcher_agent.py --clear-halt --run-pipeline; a window that was not judged is then taken up"))))
++                         + ("log the clear and run python3 -m agents.watcher_agent --clear-halt alone. "
++                            "Run --run-pipeline separately to take up an unjudged window" if shared_halt else
++                            "watcher_agent.py --clear-halt --run-pipeline; a window that was not judged is then taken up")))))
+ 
+     def _loopback_resume(self, lb) -> Optional[Dict[str, Any]]:
+         """Before Step 1: step results standing for a window that an earlier start left unsettled, so
+@@ -4134,8 +4179,10 @@ class WatcherAgent:
+                         **window, **counted, "why": f"Steps 2 to {last} passed after the note, in a run "
+                                                     "that names no writer (switch off)"})
+                     return None
+-                why = ("Step 1 kept enough own survivors, the later steps have no recorded result. To "
+-                       "judge it: --clear-halt --run-pipeline --start-step 2")
++                why = ("Step 1 kept enough own survivors, the later steps have no recorded result. To judge it: "
++                       + ("log the clear, run python3 -m agents.watcher_agent --clear-halt alone, "
++                          "then run --run-pipeline --start-step 2 separately" if configured_halt() else
++                          "--clear-halt --run-pipeline --start-step 2"))
+             except Exception as e:
+                 why = f"its own survivors could not be counted: {type(e).__name__}: {e}"
+         return {"why": f"an earlier WATCHER ended before it judged this window: {why}",
+@@ -4329,19 +4376,23 @@ class WatcherAgent:
+ 
+         
+         # Check for halt file BEFORE starting
+-        if not check_safety():
+-            halt_file = "/tmp/agent_halt"
+-            print("\n" + "="*60)
+-            print(f"⛔ PIPELINE HALTED - Cannot start")
+-            print("="*60)
+-            try:
+-                with open(halt_file) as f:
+-                    reason = f.read().strip()
+-                print(f"Reason: {reason}")
+-            except:
+-                print("Reason: Unknown (halt file exists)")
+-            print(f"\nTo resume: python3 -m agents.watcher_agent --clear-halt")
+-            print("="*60 + "\n")
++        if not self._safety_ok():
++            if configured_halt():
++                print(f"\nPIPELINE HALTED - Cannot start\n{probe_halt(self.kill_switch.halt_file_path).message}")
++                print("For a halt flag, log the clear and run python3 -m agents.watcher_agent --clear-halt alone.")
++            else:
++                halt_file = default_halt_path()
++                print("\n" + "="*60)
++                print(f"⛔ PIPELINE HALTED - Cannot start")
++                print("="*60)
++                try:
++                    with open(halt_file) as f:
++                        reason = f.read().strip()
++                    print(f"Reason: {reason}")
++                except:
++                    print("Reason: Unknown (halt file exists)")
++                print(f"\nTo resume: python3 -m agents.watcher_agent --clear-halt")
++                print("="*60 + "\n")
+             return {"success": False, "error": "Pipeline blocked by safety halt",
+                     "blocked_by": "safety_halt", "safety_start_blocked": True}
+         self._pipeline_running = True
+@@ -4373,7 +4424,7 @@ class WatcherAgent:
+         try:
+             while self._pipeline_running and self.current_step <= end_step:
+                 # Safety check
+-                if not check_safety():
++                if not self._safety_ok():
+                     logger.error("Safety halt detected - stopping pipeline")
+                     outcome["blocked_by"] = "safety_halt"
+                     if not step_started:
+@@ -4853,7 +4904,7 @@ class WatcherAgent:
+         # ── Steady State Loop ──
+         while self.running:
+             # Safety check
+-            if not check_safety():
++            if not self._safety_ok():
+                 logger.warning("Safety halt detected — pausing daemon")
+                 self._daemon_state = "HALTED"
+                 self._save_daemon_state()
+@@ -5180,7 +5231,7 @@ def _pipeline_failure_exit_code(outcome):
+     return min(255, max(1, code))
+ 
+ 
+-def main():
++def main(*, legacy_clear=False):
+     parser = argparse.ArgumentParser(
+         description="Watcher Agent v2.0.0 - Autonomous pipeline daemon with grammar-constrained LLM"
+     )
+@@ -5343,14 +5394,32 @@ def main():
+     )
+ 
+     # Handle halt commands
+-    if args.clear_halt:
+-        clear_halt()
+-        print("Halt file cleared")
+-
+-    if args.halt:
+-        create_halt(args.halt)
+-        print(f"Halt file created: {args.halt}")
++    if configured_halt() and (args.clear_halt or args.halt is not None):
++        if args.clear_halt and sys.argv[1:] != ["--clear-halt"]:
++            parser.error("--clear-halt must be used alone after the lead logs the clear")
++        try:
++            if args.clear_halt:
++                if legacy_clear:
++                    clear_halt()
++                else:
++                    clear_halt(halt_file_path=config.halt_file)
++            else:
++                create_halt(args.halt, halt_file_path=config.halt_file)
++        except (OSError, ValueError) as exc:
++            print(f"Halt operation failed: {exc}. {RESTART_HOLD}", file=sys.stderr)
++            sys.exit(1)
+         return
++    try:
++        if args.clear_halt:
++            clear_halt()
++            print("Halt file cleared")
++        if args.halt:
++            create_halt(args.halt)
++            print(f"Halt file created: {args.halt}. A reboot can clear this legacy halt.")
++            return
++    except (OSError, ValueError) as exc:
++        print(f"Halt operation failed: {exc}. {RESTART_HOLD}", file=sys.stderr)
++        sys.exit(1)
+ 
+     # Create watcher
+     watcher = WatcherAgent(config)
+@@ -5370,7 +5439,9 @@ def main():
+     # Execute command
+     if args.status:
+         print("\n=== Watcher Agent Status (v2.0.0) ===")
+-        print(f"Safety: {'SAFE' if check_safety() else 'HALTED'}")
++        safe = watcher._safety_ok()
++        detail = f" ({probe_halt(watcher.kill_switch.halt_file_path).message})" if configured_halt() else ""
++        print(f"Safety: {'SAFE' if safe else 'HALTED'}{detail}")
+ 
+         # Daemon status from PID file
+         daemon_pid = WatcherAgent._read_pid(config.pid_file)
+@@ -5663,5 +5734,6 @@ def main():
+ bind_to_watcher(WatcherAgent)
+ 
+ if __name__ == "__main__":
+-    main()
++    # Historical direct-file sweep commands clear only the legacy flag.
++    main(legacy_clear=__spec__ is None)
+ 
+diff --git a/agents/watcher_dispatch.py b/agents/watcher_dispatch.py
+index a02b1fe0b..320f5c11b 100644
+--- a/agents/watcher_dispatch.py
++++ b/agents/watcher_dispatch.py
+@@ -98,10 +98,18 @@ def _halt_requested(self) -> Optional[str]:
+     only: KillSwitch.check_all() is NOT called (it mutates the switch's
+     checks/level and runs disk, memory and runtime probes).
+     """
++    from agents.safety.kill_switch import configured_halt, probe_halt
++
+     # >>> R3_HALT_HELPER_BODY_BEGIN
+     _ks = getattr(self, "kill_switch", None)
+     _ks_path = getattr(_ks, "halt_file_path", None) or getattr(
+         getattr(self, "config", None), "halt_file", None)
++    if configured_halt():
++        status = probe_halt(_ks_path)
++        if status.blocked:
++            logger.warning("%s", status.message)
++            return status.path
++        _ks_path = None
+     for _path in (_ks_path, "watcher_halt.flag"):
+         if _path and os.path.exists(_path):
+             return _path
+diff --git a/agents/watcher_loop.py b/agents/watcher_loop.py
+index 763ae9ff4..3d8598717 100644
+--- a/agents/watcher_loop.py
++++ b/agents/watcher_loop.py
+@@ -1240,6 +1240,13 @@ class LoopRunner:
+     def _halted(self):
+         cfg = getattr(self.watcher, "config", None)
+         hf = getattr(cfg, "halt_file", None)
++        from agents.safety.kill_switch import configured_halt, probe_halt
++
++        if configured_halt():
++            status = probe_halt(hf)
++            if status.blocked:
++                self.out(f"[LOOP] {status.message}")
++            return status.blocked
+         return bool(hf) and os.path.exists(hf)
+ 
+     def _freeze(self, ctx):
+diff --git a/chapter_13_orchestrator.py b/chapter_13_orchestrator.py
+index f758e3967..05137095a 100644
+--- a/chapter_13_orchestrator.py
++++ b/chapter_13_orchestrator.py
+@@ -264,7 +264,14 @@ class Chapter13Orchestrator:
+     def _check_safety(self) -> bool:
+         """Check if it's safe to run."""
+         # Check global halt
+-        if os.path.exists(HALT_FLAG):
++        from agents.safety.kill_switch import configured_halt, probe_halt
++
++        if configured_halt():
++            halt = probe_halt()
++            if halt.blocked:
++                logger.warning("Global halt: %s", halt.message)
++                return False
++        elif os.path.exists(HALT_FLAG):
+             logger.warning(f"Global halt file exists: {HALT_FLAG}")
+             return False
+         
+diff --git a/gate12_launch.sh b/gate12_launch.sh
+index fd16d4ebf..081a13863 100644
+--- a/gate12_launch.sh
++++ b/gate12_launch.sh
+@@ -79,6 +79,20 @@ set -u
+ cd ~/distributed_prng_analysis || exit 1
+ source ~/venvs/torch/bin/activate
+ 
++# Shared stop admission before preparation or any child launch.
++check_watcher_halt() {
++  python3 - <<'PY_HALT'
++from agents.safety.kill_switch import probe_halt
++import sys
++
++halt = probe_halt()
++if halt.blocked:
++    print(f"GATE-12 ABORTED BY WATCHER HALT: {halt.message}", file=sys.stderr)
++    sys.exit(1)
++PY_HALT
++}
++check_watcher_halt || exit 1
++
+ STAMP=$(date +%Y%m%d_%H%M%S)
+ # [ATTEMPT-6 §8.4.2] THE RUN NONCE. Opaque, run-scoped, and it must be UNIQUE per
+ # attempt: it is what makes a leftover /tmp/minerlogs/gpuN.log from an earlier
+@@ -462,8 +476,8 @@ if ! kill -0 "$SAMPLER" 2>/dev/null; then
+ fi
+ echo "concurrency sampler pid=$SAMPLER -> $CONC" | tee -a "$EVID"
+ 
+-# ---------- 4. COORDINATOR UP (halt cleared, miner on, PWC off) ----------
+-nohup env PYTHONPATH=. python3 agents/watcher_agent.py --clear-halt --run-pipeline \
++# ---------- 4. COORDINATOR UP (miner on, PWC off) ----------
++nohup env PYTHONPATH=. python3 agents/watcher_agent.py --run-pipeline \
+   --start-step 1 --end-step 1 \
+   --params '{"use_persistent_workers": false, "use_range_miner": true,
+              "worker_pool_size": 25,
+diff --git a/tests/test_gate12_cleantree_admission.py b/tests/test_gate12_cleantree_admission.py
+index 0b8ec59a1..475f463da 100644
+--- a/tests/test_gate12_cleantree_admission.py
++++ b/tests/test_gate12_cleantree_admission.py
+@@ -459,10 +459,17 @@ def build_sandbox(tmp, launch_text, dirty_entries=(), with_config=False):
+ 
+     witness = Path(tmp) / "witness.txt"
+     witness.write_text("")
++    halt_fixture = Path(tmp) / "halt_fixture"
++    halt_fixture.mkdir()
++    (halt_fixture / "sitecustomize.py").write_text(
++        "from agents.safety import kill_switch\n"
++        f"kill_switch.LEGACY_HALT_PATH = {str(halt_fixture / 'halt')!r}\n")
+     env = dict(os.environ)
++    env.pop("TFM_WATCHER_HALT_PATH", None)
++    env.pop("TFM_WATCHER_HALT_LEGACY", None)
+     env.update(HOME=str(home),
+                PATH=f"{shims}:{env['PATH']}",
+-               PYTHONPATH=str(REPO),
++               PYTHONPATH=f"{halt_fixture}:{REPO}",
+                GATE12_WITNESS=str(witness))
+     return repo, witness, env
+ 
+@@ -888,7 +895,8 @@ def w_placement_precedes_everything():
+     slate = first(lambda l: l.startswith("pkill "))
+     rot = first(lambda l: "GATE12-CONFIG-ROTATION BEGIN" in l, code_only=False)
+     samp = first(lambda l: "gate12_concurrency_sampler.py" in l)
+-    watch = first(lambda l: "watcher_agent.py --clear-halt" in l)
++    watch = first(lambda l: "watcher_agent.py --run-pipeline" in l)
++    halt = first(lambda l: l == "check_watcher_halt || exit 1")
+     fleet = first(lambda l: "launch_fleet_manual.sh" in l)
+ 
+     # THE OWNED CHAIN — the clean-tree wall and everything that must precede the
+@@ -909,7 +917,8 @@ def w_placement_precedes_everything():
+         all(v != MISSING for v in fan.values()) and adm_exit != MISSING
+ 
+     check("W-ADMISSION-FIRST",
+-          found_ok and chain_ok and fan_ok and adm_exit < slate,
++          found_ok and chain_ok and fan_ok and halt < adm < slate and adm_exit < slate
++          and not any("--clear-halt" in line for line in lines),
+           " < ".join(f"{n}({v})" for n, v in chain)
+           + "; pre-dispatch precedes "
+           + " · ".join(f"{n}({v})" for n, v in sorted(fan.items(),
+diff --git a/tests/test_watcher_b109_loopback.py b/tests/test_watcher_b109_loopback.py
+index b9f516866..fb7f1faef 100644
+--- a/tests/test_watcher_b109_loopback.py
++++ b/tests/test_watcher_b109_loopback.py
+@@ -2259,7 +2259,7 @@ MUTANTS = [
+     ("g_hand_run_does_not_need_the_take_over", "            if pid:\n                logger.warning", "            if False:\n                logger.warning"),
+     ("g_hand_run_does_not_need_the_take_over", 'except Exception as e:\n            self._step1_search_id = None', 'except ZeroDivisionError as e:\n            self._step1_search_id = None'),
+     # fix round 4: the halt settles the window only once a person was told
+-    ("g_killed_before_the_halt_file", "        # Create halt file\n", "        self._lb_writer and self._log_decision({'step': step, 'action': 'halt_written', 'window_kept': False})\n"),
++    ("g_killed_before_the_halt_file", "            # Create halt file\n", "            self._lb_writer and self._log_decision({'step': step, 'action': 'halt_written', 'window_kept': False})\n"),
+     ("g_killed_before_the_halt_file", 'found = None if own and not rec["window_kept"] else found', "found = found"),
+     ("g_halt_that_keeps_the_window", "window_kept=True)", "window_kept=False)"),
+     # the search id on the line now covers the case of round 4; a retried Step 1 still needs this
+@@ -2271,7 +2271,7 @@ MUTANTS = [
+     ("g_unwritable_files_are_told", "if self._lb_writer:  # [B109] a full disk", "if True:  # [B109] a full disk"),
+     ("g_unwritable_files_are_told", "self._loopback_log_unwritable(self.current_step, _os_err)\n            raise", "self._loopback_log_unwritable(self.current_step, _os_err)"),
+     ("g_unwritable_files_are_told", "if not os.path.exists(halt):  # a person", "if True:  # a person"),
+-    ("g_unwritable_files_are_told", 'except OSError as e:\n            logger.error("[B109] the halt file', 'except ZeroDivisionError as e:\n            logger.error("[B109] the halt file'),
++    ("g_unwritable_files_are_told", 'except OSError as e:\n                logger.error("[B109] the halt file', 'except ZeroDivisionError as e:\n                logger.error("[B109] the halt file'),
+     # fix round 5: a run that goes on with a window counts its survivors
+     ("g_hand_run_leaves_a_short_window_open", "            if short:\n                self._step1_search_id = sel", "            if False:\n                self._step1_search_id = sel"),
+     ("g_hand_run_counts_step3", "_lb_hand = self._loopback_hand_check(step, _lb_hand, _lb_on)", "pass"),
+diff --git a/tests/test_why_report_flags.py b/tests/test_why_report_flags.py
+index ffaa6d2e4..453e90043 100644
+--- a/tests/test_why_report_flags.py
++++ b/tests/test_why_report_flags.py
+@@ -1027,8 +1027,277 @@ B143_B144_HUNKS = [
+ ]
+ 
+ 
++
++# B97 changed halt control and its operator text. Reverse those exact hunks
++# before checking the historical B143/B144 and argv-builder pins.
++B97_HUNKS = [
++    '@@ -245,4 +245,5 @@ def info_texts_enabled(policies_path: str = "watcher_policies.json") -> bool:',
++    ' ',
++    ' from agents.safety import KillSwitch, check_safety, create_halt, clear_halt',
++    '+from agents.safety.kill_switch import configured_halt, default_halt_path, probe_halt, RESTART_HOLD',
++    ' from agents.pipeline import get_step_info',
++    ' from agents.doctrine import validate_decision_against_doctrine',
++    '@@ -479,5 +480,5 @@ class WatcherConfig:',
++    ' ',
++    '     # Safety',
++    '-    halt_file: str = "/tmp/agent_halt"',
++    '+    halt_file: str = field(default_factory=default_halt_path)',
++    '     force_steps: set = None  # [S152] steps to bypass freshness check',
++    '     # [ITEM6 lane A] progress path; the loop sets <workspace>/loop_runs/cluster_progress.json',
++    '@@ -2265,8 +2266,12 @@ class WatcherAgent:',
++    '             logger.error(f"   Warnings: {decision.warnings}")',
++    ' ',
++    '-        # Create halt file',
++    '-        self.kill_switch.create_halt_file(',
++    '-            f"Escalated at step {step}: {decision.reasoning[:100]}"',
++    '-        )',
++    '+        reason = f"Escalated at step {step}: {decision.reasoning[:100]}"',
++    '+        shared_halt = configured_halt()',
++    '+        if shared_halt:',
++    '+            written, halt_status = self._write_shared_halt(reason)',
++    '+        else:',
++    '+            # Create halt file',
++    '+            self.kill_switch.create_halt_file(reason)',
++    '+            written, halt_status = True, "pipeline HALTED (halt file written)"',
++    ' ',
++    '         # Notify human',
++    '@@ -2287,12 +2292,19 @@ class WatcherAgent:',
++    '             changed=("no setting changed by WATCHER on a halt; retries used for this step: "',
++    '                      f"{self.retry_counts.get(step, 0)}"),',
++    '-            next_action=("pipeline HALTED (halt file written). Human review required; to resume after "',
++    '-                         f"review: watcher_agent.py --clear-halt --run-pipeline --start-step {step}"),',
++    '+            next_action=(',
++    '+                f"{halt_status}. After review, log the clear and run "',
++    '+                "python3 -m agents.watcher_agent --clear-halt alone. "',
++    '+                f"Then, in a separate command: --run-pipeline --start-step {step}."',
++    '+                if shared_halt else',
++    '+                "pipeline HALTED (halt file written). Human review required; to resume after "',
++    '+                f"review: watcher_agent.py --clear-halt --run-pipeline --start-step {step}"',
++    '+            ),',
++    '             extra=_extra)))',
++    ' ',
++    '         if self._lb_writer:  # [B109] only now was a person told: this line settles the window',
++    '             self._log_decision({',
++    '-                "step": step, "step_name": STEP_NAMES.get(step, "Unknown"), "action": "halt_written",',
++    '+                "step": step, "step_name": STEP_NAMES.get(step, "Unknown"), "action": "halt_written" if written else "halt_write_failed",',
++    '                 "reasoning": decision.reasoning, "halt_file": self.kill_switch.halt_file_path,',
++    '+                **({"halt_status": halt_status} if shared_halt else {}),',
++    '                 "window_kept": window_kept or "STEP1_SEARCH_LOOKUP_FAILED" in decision.reasoning})',
++    ' ',
++    '@@ -2342,5 +2354,9 @@ class WatcherAgent:',
++    '         print("-" * 60)',
++    '         print("To resume after review:")',
++    '-        print(f"  python3 watcher_agent.py --clear-halt --run-pipeline --start-step {step}")',
++    '+        if configured_halt():',
++    '+            print("  Log the clear in logs/e2e_session/, then run python3 -m agents.watcher_agent --clear-halt alone.")',
++    '+            print(f"  Then run: python3 -m agents.watcher_agent --run-pipeline --start-step {step}")',
++    '+        else:',
++    '+            print(f"  python3 watcher_agent.py --clear-halt --run-pipeline --start-step {step}")',
++    '         print("=" * 60 + "\\n")',
++    ' ',
++    '@@ -3906,4 +3922,9 @@ class WatcherAgent:',
++    '         if not self._pipeline_running:',
++    '             return "stopped by a shutdown request"',
++    '+        if configured_halt():',
++    '+            halt = probe_halt(self.kill_switch.halt_file_path)',
++    '+            if halt.blocked:',
++    '+                logger.warning("[B109] %s", halt.message)',
++    '+                return "stopped by the halt file" if halt.present else LOOPBACK_SAFETY_STOP',
++    '         if os.path.exists(self.kill_switch.halt_file_path):',
++    '             return "stopped by the halt file"',
++    '@@ -4044,4 +4065,22 @@ class WatcherAgent:',
++    '         return {"success": False, "error": f"start refused: {why}", "loopback_start_refused": True}',
++    ' ',
++    '+    def _safety_ok(self):',
++    '+        if configured_halt():',
++    '+            path = self.kill_switch.halt_file_path',
++    '+            if path != default_halt_path():',
++    '+                return KillSwitch(halt_file_path=path).check_all()',
++    '+        return check_safety()',
++    '+',
++    '+    def _write_shared_halt(self, reason):',
++    '+        path = self.kill_switch.halt_file_path',
++    '+        try:',
++    '+            self.kill_switch.create_halt_file(reason)',
++    '+        except (OSError, ValueError) as exc:',
++    '+            status = probe_halt(path)',
++    '+            visible = "halt flag visible; durability unconfirmed" if status.present else "halt flag not confirmed"',
++    '+            logger.error("WATCHER stopped at %s: %s (%s)", path, exc, visible)',
++    '+            return False, f"WATCHER stopped at {path}: {visible} ({exc}). {RESTART_HOLD}"',
++    '+        return True, f"WATCHER stopped; durable halt confirmed at {path}"',
++    '+',
++    '     def _loopback_log_unwritable(self, step, err):',
++    '         """A file WATCHER needs (the decision log, the history) cannot be written, or another system',
++    '@@ -4053,16 +4092,22 @@ class WatcherAgent:',
++    '         why = f"{what}: {type(err).__name__}: {err}"',
++    '         logger.error("[B109] %s", why)',
++    '-        halt = self.kill_switch.halt_file_path',
++    '-        try:',
++    "-            if not os.path.exists(halt):  # a person's halt file keeps its text",
++    '-                self.kill_switch.create_halt_file(f"Stopped at step {step}: {why[:200]}")',
++    '-        except OSError as e:',
++    '-            logger.error("[B109] the halt file was not written completely either: %s", e)',
++    '-        there = "pipeline HALTED (halt file written)" if os.path.exists(halt) else "NO halt file could be written"',
++    '+        shared_halt = configured_halt()',
++    '+        if shared_halt:',
++    '+            _, there = self._write_shared_halt(f"Stopped at step {step}: {why[:200]}")',
++    '+        else:',
++    '+            halt = self.kill_switch.halt_file_path',
++    '+            try:',
++    "+                if not os.path.exists(halt):  # a person's halt file keeps its text",
++    '+                    self.kill_switch.create_halt_file(f"Stopped at step {step}: {why[:200]}")',
++    '+            except OSError as e:',
++    '+                logger.error("[B109] the halt file was not written completely either: %s", e)',
++    '+            there = "pipeline HALTED (halt file written)" if os.path.exists(halt) else "NO halt file could be written"',
++    '         notify_telegram(safe_text(lambda: build_step_message(',
++    '             "CRITICAL][ACTION REQUIRED", step, why,',
++    '             changed="nothing more: what the run did before this stays as it is",',
++    '             next_action=(f"{there}. Find the cause{\' (a full disk?)\' if files else \'\'}, then: "',
++    '-                         "watcher_agent.py --clear-halt --run-pipeline; a window that was not judged is then taken up"))))',
++    '+                         + ("log the clear and run python3 -m agents.watcher_agent --clear-halt alone. "',
++    '+                            "Run --run-pipeline separately to take up an unjudged window" if shared_halt else',
++    '+                            "watcher_agent.py --clear-halt --run-pipeline; a window that was not judged is then taken up")))))',
++    ' ',
++    '     def _loopback_resume(self, lb) -> Optional[Dict[str, Any]]:',
++    '@@ -4135,6 +4180,8 @@ class WatcherAgent:',
++    '                                                     "that names no writer (switch off)"})',
++    '                     return None',
++    '-                why = ("Step 1 kept enough own survivors, the later steps have no recorded result. To "',
++    '-                       "judge it: --clear-halt --run-pipeline --start-step 2")',
++    '+                why = ("Step 1 kept enough own survivors, the later steps have no recorded result. To judge it: "',
++    '+                       + ("log the clear, run python3 -m agents.watcher_agent --clear-halt alone, "',
++    '+                          "then run --run-pipeline --start-step 2 separately" if configured_halt() else',
++    '+                          "--clear-halt --run-pipeline --start-step 2"))',
++    '             except Exception as e:',
++    '                 why = f"its own survivors could not be counted: {type(e).__name__}: {e}"',
++    '@@ -4330,17 +4377,21 @@ class WatcherAgent:',
++    '         ',
++    '         # Check for halt file BEFORE starting',
++    '-        if not check_safety():',
++    '-            halt_file = "/tmp/agent_halt"',
++    '-            print("\\n" + "="*60)',
++    '-            print(f"⛔ PIPELINE HALTED - Cannot start")',
++    '-            print("="*60)',
++    '-            try:',
++    '-                with open(halt_file) as f:',
++    '-                    reason = f.read().strip()',
++    '-                print(f"Reason: {reason}")',
++    '-            except:',
++    '-                print("Reason: Unknown (halt file exists)")',
++    '-            print(f"\\nTo resume: python3 -m agents.watcher_agent --clear-halt")',
++    '-            print("="*60 + "\\n")',
++    '+        if not self._safety_ok():',
++    '+            if configured_halt():',
++    '+                print(f"\\nPIPELINE HALTED - Cannot start\\n{probe_halt(self.kill_switch.halt_file_path).message}")',
++    '+                print("For a halt flag, log the clear and run python3 -m agents.watcher_agent --clear-halt alone.")',
++    '+            else:',
++    '+                halt_file = default_halt_path()',
++    '+                print("\\n" + "="*60)',
++    '+                print(f"⛔ PIPELINE HALTED - Cannot start")',
++    '+                print("="*60)',
++    '+                try:',
++    '+                    with open(halt_file) as f:',
++    '+                        reason = f.read().strip()',
++    '+                    print(f"Reason: {reason}")',
++    '+                except:',
++    '+                    print("Reason: Unknown (halt file exists)")',
++    '+                print(f"\\nTo resume: python3 -m agents.watcher_agent --clear-halt")',
++    '+                print("="*60 + "\\n")',
++    '             return {"success": False, "error": "Pipeline blocked by safety halt",',
++    '                     "blocked_by": "safety_halt", "safety_start_blocked": True}',
++    '@@ -4374,5 +4425,5 @@ class WatcherAgent:',
++    '             while self._pipeline_running and self.current_step <= end_step:',
++    '                 # Safety check',
++    '-                if not check_safety():',
++    '+                if not self._safety_ok():',
++    '                     logger.error("Safety halt detected - stopping pipeline")',
++    '                     outcome["blocked_by"] = "safety_halt"',
++    '@@ -4854,5 +4905,5 @@ class WatcherAgent:',
++    '         while self.running:',
++    '             # Safety check',
++    '-            if not check_safety():',
++    '+            if not self._safety_ok():',
++    '                 logger.warning("Safety halt detected — pausing daemon")',
++    '                 self._daemon_state = "HALTED"',
++    '@@ -5181,5 +5232,5 @@ def _pipeline_failure_exit_code(outcome):',
++    ' ',
++    ' ',
++    '-def main():',
++    '+def main(*, legacy_clear=False):',
++    '     parser = argparse.ArgumentParser(',
++    '         description="Watcher Agent v2.0.0 - Autonomous pipeline daemon with grammar-constrained LLM"',
++    '@@ -5344,12 +5395,30 @@ def main():',
++    ' ',
++    '     # Handle halt commands',
++    '-    if args.clear_halt:',
++    '-        clear_halt()',
++    '-        print("Halt file cleared")',
++    '-',
++    '-    if args.halt:',
++    '-        create_halt(args.halt)',
++    '-        print(f"Halt file created: {args.halt}")',
++    '+    if configured_halt() and (args.clear_halt or args.halt is not None):',
++    '+        if args.clear_halt and sys.argv[1:] != ["--clear-halt"]:',
++    '+            parser.error("--clear-halt must be used alone after the lead logs the clear")',
++    '+        try:',
++    '+            if args.clear_halt:',
++    '+                if legacy_clear:',
++    '+                    clear_halt()',
++    '+                else:',
++    '+                    clear_halt(halt_file_path=config.halt_file)',
++    '+            else:',
++    '+                create_halt(args.halt, halt_file_path=config.halt_file)',
++    '+        except (OSError, ValueError) as exc:',
++    '+            print(f"Halt operation failed: {exc}. {RESTART_HOLD}", file=sys.stderr)',
++    '+            sys.exit(1)',
++    '         return',
++    '+    try:',
++    '+        if args.clear_halt:',
++    '+            clear_halt()',
++    '+            print("Halt file cleared")',
++    '+        if args.halt:',
++    '+            create_halt(args.halt)',
++    '+            print(f"Halt file created: {args.halt}. A reboot can clear this legacy halt.")',
++    '+            return',
++    '+    except (OSError, ValueError) as exc:',
++    '+        print(f"Halt operation failed: {exc}. {RESTART_HOLD}", file=sys.stderr)',
++    '+        sys.exit(1)',
++    ' ',
++    '     # Create watcher',
++    '@@ -5371,5 +5440,7 @@ def main():',
++    '     if args.status:',
++    '         print("\\n=== Watcher Agent Status (v2.0.0) ===")',
++    '-        print(f"Safety: {\'SAFE\' if check_safety() else \'HALTED\'}")',
++    '+        safe = watcher._safety_ok()',
++    '+        detail = f" ({probe_halt(watcher.kill_switch.halt_file_path).message})" if configured_halt() else ""',
++    '+        print(f"Safety: {\'SAFE\' if safe else \'HALTED\'}{detail}")',
++    ' ',
++    '         # Daemon status from PID file',
++    '@@ -5664,4 +5735,5 @@ bind_to_watcher(WatcherAgent)',
++    ' ',
++    ' if __name__ == "__main__":',
++    '-    main()',
++    '+    # Historical direct-file sweep commands clear only the legacy flag.',
++    '+    main(legacy_clear=__spec__ is None)',
++    ' ',
++    ' ',
++]
++
++
++def _b97_undo(source):
++    if "def _write_shared_halt(" not in source:
++        return source
++    lines = source.split("\n")
++    for old, new in reversed(_patch_hunks(B97_HUNKS)):
++        matches = [i for i in range(len(lines) - len(new) + 1) if lines[i:i + len(new)] == new]
++        assert len(matches) == 1, ("B97 hunk differs from the registered edit", new)
++        at, = matches
++        lines[at:at + len(new)] = old
++    return "\n".join(lines)
++
++
+ def _b143_b144_undo(watcher_source):
+-    lines = watcher_source.split("\n")
++    lines = _b97_undo(watcher_source).split("\n")
+     for old, new in reversed(_patch_hunks(B143_B144_HUNKS)):
+         matches = [i for i in range(len(lines) - len(new) + 1) if lines[i:i + len(new)] == new]
+         assert len(matches) == 1, ("B143/B144 hunk not in live WATCHER as recorded", new)
+diff --git a/docs/WATCHER_HALT_RUNBOOK.md b/docs/WATCHER_HALT_RUNBOOK.md
+new file mode 100644
+index 000000000..9840ae8cf
+--- /dev/null
++++ b/docs/WATCHER_HALT_RUNBOOK.md
+@@ -0,0 +1,61 @@
++# WATCHER halt installation and operation
++
++## Prepare the cutover
++
++With `TFM_WATCHER_HALT_PATH` unset, WATCHER uses its legacy halt at `/tmp/agent_halt`. To enable persistence, the owner selects a persistent local filesystem and provisions a directory readable and searchable by all consumers and writable by the halt writer and operator. Verify file and directory sync on that filesystem. Use the same absolute path and permissions in WATCHER, Chapter 13, the standalone gate, Gate 12, and the operator shell. A configured path under `/tmp`, `/run` or `/dev/shm` is refused. Check the mount also survives a reboot. New durable flags have mode 0600.
++
++Use service controls to stop affected writers and launches and hold automatic restarts and activation through installation and migration. Record the reviewed base and hashes. Refit the derived Stage 4 launcher before using it. Review cutover with B173, since the relay's literal path reader continues to resolve the legacy path.
++
++## Migrate and verify
++
++During the transition, both halt paths block work. While the hold is active, inspect the legacy flag and record its text. If present, use the service environment to write a matching durable stop. The writer retains an existing durable reason, or copies the legacy reason on the first set.
++
++```sh
++python3 -m agents.watcher_agent --halt 'Legacy WATCHER halt migration'
++```
++
++A legacy-only flag can disappear on reboot before migration. Verify the halt state in each service environment and the operator shell before resuming work. The following check exits 1 for a halt or a configured-path error and prints the affected path.
++
++```sh
++python3 -c 'from agents.safety.kill_switch import probe_halt; h = probe_halt(); print(h.message); raise SystemExit(int(h.blocked))'
++```
++
++When old writers have been retired, set `TFM_WATCHER_HALT_LEGACY=off` consistently. A legacy flag found after cutover still blocks and is reported. Keep the hand-run sweep, soak, smoke, and stale root WATCHER scripts outside the approved durable launch set. The sweep scripts' direct-file clears and the smoke helper clear only the old flag.
++
++## Clear and resume
++
++The lead records the time, reason for clearing, and both flags' text or read errors in `logs/e2e_session/`. Pause launchers and writers with the service controls and use the same environment as the services. Clear with the module command by itself.
++
++```sh
++python3 -m agents.watcher_agent --clear-halt
++```
++
++The clear handles the legacy flag first. If the command fails because the path holds a link, a directory or a pipe, keep the services stopped. Inspect and retain the unexpected entry by moving it aside, then recheck both halt paths. The destination must be unused.
++
++Keep services stopped while recovering the state directory or correcting the setting.
++
++- If the state directory is missing, restore the provisioned directory with its reviewed owner and mode. Set the stop again with the module `--halt` command and verify it from a fresh process.
++- If the filesystem is read-only, restore it to a writable state or provision a replacement persistent directory. Re-establish and verify the intended stop before resuming the logged clear.
++- If consumers cannot list the directory, restore read and search access for their service accounts and probe from those environments.
++- For a relative path or one that resolves under `/tmp`, `/run` or `/dev/shm`, provision an absolute path on persistent storage. Set it consistently for the services and operator shell, then re-establish and verify the intended stop.
++
++```sh
++: "${TFM_WATCHER_HALT_PATH:?Load the same halt path as the services}"
++ls -ld -- "$TFM_WATCHER_HALT_PATH"
++# Only for the unexpected entry after review, with the services still stopped.
++mv --no-clobber -T -- "$TFM_WATCHER_HALT_PATH" "${TFM_WATCHER_HALT_PATH}.quarantine"
++```
++
++If the unexpected entry is at the legacy path, use the same inspection and move with that diagnosed path. Before restarting, verify the exit status and probe the shared halt from a fresh process. Start work in a separate command after the logged clear.
++
++After a set or clear failure the affected process stays blocked for its lifetime. Repair the path, verify the halt state and finish the logged clear before restarting that process. For a systemd service, substitute its deployed unit name and use the service control.
++
++```sh
++sudo systemctl restart '<deployed WATCHER unit>'
++```
++
++If flag creation or filesystem sync itself fails, keep the service-control hold active across process restart and reboot until the lead verifies the intended stop. An unsuccessful clear tries to restore the prior flag and reports the failure. Keep writers paused during the clear so a new stop cannot race it.
++
++## Roll back
++
++Reapply the service-control hold and stop the new versions. If a durable stop is present, restore the equivalent legacy stop before starting an old version, retaining any earlier reason in the lead's record. Verify the legacy stop from an old-version process before releasing the hold.
+diff --git a/tests/test_watcher_halt_persistence.py b/tests/test_watcher_halt_persistence.py
+new file mode 100644
+index 000000000..6d222fc9e
+--- /dev/null
++++ b/tests/test_watcher_halt_persistence.py
+@@ -0,0 +1,778 @@
++"""B97 proofs. All halt paths and command execution are private fixtures."""
++import errno
++import os
++from pathlib import Path
++import subprocess
++import sys
++
++import pytest
++
++from agents.safety import kill_switch as halt
++
++PRODUCTION_VOLATILE_ROOTS = halt.VOLATILE_ROOTS
++
++
++@pytest.fixture
++def paths(tmp_path, monkeypatch):
++    durable = tmp_path / "state" / "halt"
++    legacy = tmp_path / "volatile" / "halt"
++    durable.parent.mkdir()
++    legacy.parent.mkdir()
++    monkeypatch.setenv("TFM_WATCHER_HALT_PATH", str(durable))
++    monkeypatch.delenv("TFM_WATCHER_HALT_LEGACY", raising=False)
++    monkeypatch.setattr(halt, "_alert", halt.logger.error)
++    monkeypatch.setattr(halt, "_last_lookup_issue", {})
++    monkeypatch.setattr(halt, "_unconfirmed", {})
++    monkeypatch.setattr(halt, "VOLATILE_ROOTS", ())
++    monkeypatch.setattr(halt, "LEGACY_HALT_PATH", str(legacy), raising=False)
++    return durable, legacy
++
++
++def test_default_reads_flag_in_fresh_process(paths, tmp_path):
++    durable, _ = paths
++    for name in ("first", "second"):
++        (tmp_path / name).mkdir()
++    env = dict(os.environ, PYTHONPATH=str(Path(__file__).resolve().parents[1]))
++    command = [sys.executable, "-c",
++               "from agents.safety import kill_switch as k; import sys; "
++                "k.LEGACY_HALT_PATH = sys.argv[1]; k.VOLATILE_ROOTS = (); "]
++    writer = command[:-1] + [command[-1] + "k.KillSwitch().create_halt_file('fixture stop')",
++                             str(paths[1])]
++    reader = command[:-1] + [
++        command[-1] + "print(k.KillSwitch()._check_halt_file().message)", str(paths[1])]
++    # On BASE, avoid running its default writer against the live path.
++    assert halt.KillSwitch().halt_file_path == str(durable)
++    subprocess.run(writer, cwd=tmp_path / "first", env=env, check=True)
++    assert durable.read_text() == "fixture stop"
++    result = subprocess.run(reader, cwd=tmp_path / "second", env=env,
++                            capture_output=True, text=True, check=True)
++    assert "fixture stop" in result.stdout and str(durable) in result.stdout
++
++
++def test_legacy_keeps_reason_until_confirmed_clear(paths):
++    durable, legacy = paths
++    ks = halt.KillSwitch(halt_file_path=str(durable))
++    legacy.write_bytes(b"original\r\n")
++    assert not ks._check_halt_file().passed
++    ks.create_halt_file("later")
++    assert durable.read_bytes() == b"original\r\n"
++    legacy.unlink()
++    assert not ks._check_halt_file().passed
++    ks.clear_halt_file()
++    ks.clear_halt_file()
++    assert ks._check_halt_file().passed
++
++
++def test_repeated_set_keeps_reason(paths):
++    durable, _ = paths
++    ks = halt.KillSwitch(halt_file_path=str(durable))
++    ks.create_halt_file("first")
++    ks.create_halt_file("second")
++    assert durable.read_text() == "first"
++
++
++@pytest.mark.parametrize("kind", ["missing_parent", "directory", "broken_link", "denied_lookup"])
++def test_lookup_failure_blocks(paths, monkeypatch, kind):
++    durable, _ = paths
++    ks = halt.KillSwitch(halt_file_path=str(durable))
++    assert ks._check_halt_file().passed
++    if kind == "missing_parent":
++        durable.parent.rmdir()
++    elif kind == "directory":
++        durable.mkdir()
++    elif kind == "broken_link":
++        durable.symlink_to("missing")
++    else:
++        real = os.lstat
++
++        def lstat(path, *args, **kwargs):
++            if os.fspath(path) == str(durable):
++                raise PermissionError(errno.EACCES, "fixture lookup denied")
++            return real(path, *args, **kwargs)
++
++        monkeypatch.setattr(os, "lstat", lstat)
++    result = ks._check_halt_file()
++    assert not result.passed and str(durable) in result.message
++
++
++def test_killed_reason_writer_leaves_flag(paths):
++    durable, legacy = paths
++    child = subprocess.run(
++        [sys.executable, "-c",
++         "import os, sys; from agents.safety import kill_switch as k; "
++         "k.LEGACY_HALT_PATH = sys.argv[1]; k.VOLATILE_ROOTS = (); "
++         "k.os.fsync = lambda fd: os._exit(71); "
++         "k.KillSwitch().create_halt_file('fixture stop')", str(legacy)],
++        timeout=10,
++    )
++    assert child.returncode == 71
++    assert durable.is_file() and halt.probe_halt().blocked
++    assert list(durable.parent.iterdir()) == [durable]
++
++
++@pytest.mark.parametrize("sync", ["file", "directory"])
++def test_sync_error_is_reported(paths, monkeypatch, sync):
++    import stat
++
++    durable, _ = paths
++    ks = halt.KillSwitch(halt_file_path=str(durable))
++    real = os.fsync
++
++    def fsync(fd):
++        kind = "directory" if stat.S_ISDIR(os.fstat(fd).st_mode) else "file"
++        if kind == sync:
++            raise OSError(errno.EIO, "fixture sync failure")
++        return real(fd)
++
++    monkeypatch.setattr(os, "fsync", fsync)
++    with pytest.raises(OSError, match="fixture sync failure"):
++        ks.create_halt_file("stop")
++    assert durable.is_file() and halt.probe_halt().blocked
++
++
++def test_failed_second_clear_keeps_durable_stop(paths, monkeypatch):
++    durable, legacy = paths
++    ks = halt.KillSwitch(halt_file_path=str(durable))
++    durable.write_text("durable")
++    legacy.write_text("old")
++    real = os.unlink
++
++    def unlink(path, *args, **kwargs):
++        if os.fspath(path) == str(durable):
++            raise PermissionError(errno.EACCES, "fixture clear denied")
++        return real(path, *args, **kwargs)
++
++    monkeypatch.setattr(os, "unlink", unlink)
++    with pytest.raises(PermissionError, match="fixture clear denied"):
++        ks.clear_halt_file()
++    assert not legacy.exists()
++    assert durable.read_text() == "durable"
++
++
++def test_launcher_checks_before_any_launch():
++    script = (Path(__file__).resolve().parents[1] / "gate12_launch.sh").read_text()
++    assert "--clear-halt" not in script
++    probe = script.index("from agents.safety.kill_switch import")
++    for launch in ("mkdir -p logs", "launch_fleet_manual.sh", "gate12_concurrency_sampler.py",
++                   "agents/watcher_agent.py --run-pipeline"):
++        assert probe < script.index(launch, script.index("set -u"))
++
++
++@pytest.mark.parametrize("writer", ["manual", "escalation", "b109"])
++def test_writer_round_trip(writer, paths, tmp_path, monkeypatch):
++    from types import SimpleNamespace
++
++    from agents import watcher_agent as wa
++
++    durable, legacy = paths
++    agent = wa.WatcherAgent.__new__(wa.WatcherAgent)
++    agent.kill_switch = halt.KillSwitch(halt_file_path=str(durable))
++    agent.retry_counts = {}
++    agent._lb_writer = True
++    log = []
++    alerts = []
++    agent._log_decision = log.append
++    agent._notify_escalation = lambda *args: None
++    monkeypatch.setattr(wa, "notify_telegram", alerts.append)
++    monkeypatch.setattr(sys, "argv", ["watcher_agent.py", "--halt", "manual fixture"])
++    assert agent.kill_switch.halt_file_path == str(durable)
++    if writer == "manual":
++        # BASE did not resolve CLI halt through WatcherConfig. Guard its default writer.
++        assert wa.WatcherConfig().halt_file == str(durable)
++        wa.main()
++    elif writer == "escalation":
++        decision = SimpleNamespace(reasoning="escalation fixture", warnings=[])
++        assert not agent._handle_escalate(3, decision, SimpleNamespace(results={}))
++        assert log[0]["action"] == "halt_written" and len(alerts) == 1
++    else:
++        agent._loopback_log_unwritable(3, OSError(errno.ENOSPC, "b109 fixture"))
++        assert len(alerts) == 1 and "durable halt confirmed" in alerts[0]
++    reason = durable.read_text()
++    assert f"{writer} fixture" in reason
++    legacy.parent.rmdir()
++    legacy.parent.mkdir()
++    env = dict(os.environ, PYTHONPATH=str(Path(__file__).resolve().parents[1]))
++    result = subprocess.run(
++        [sys.executable, "-c",
++         "import sys; from agents.safety import kill_switch as k; "
++          "k.LEGACY_HALT_PATH = sys.argv[1]; k.VOLATILE_ROOTS = (); "
++         "halt=k.probe_halt(); print(halt.message); raise SystemExit(int(halt.blocked))",
++         str(legacy)],
++        cwd=tmp_path, env=env, capture_output=True, text=True,
++    )
++    assert result.returncode == 1 and reason in result.stdout
++
++
++def test_failed_escalation_still_alerts_without_settlement(paths, monkeypatch):
++    from types import SimpleNamespace
++
++    from agents import watcher_agent as wa
++
++    agent = wa.WatcherAgent.__new__(wa.WatcherAgent)
++    agent.kill_switch = halt.KillSwitch(halt_file_path=str(paths[0]))
++    agent.retry_counts = {}
++    agent._lb_writer = True
++    log = []
++    alerts = []
++    agent._log_decision = log.append
++    agent._notify_escalation = lambda *args: None
++    monkeypatch.setattr(wa, "notify_telegram", alerts.append)
++
++    def fail(*args, **kwargs):
++        raise OSError(errno.EIO, "fixture write failed")
++
++    monkeypatch.setattr(os, "fsync", fail)
++    decision = SimpleNamespace(reasoning="fixture", warnings=[])
++    assert not agent._handle_escalate(3, decision, SimpleNamespace(results={}))
++    assert log[0]["action"] == "halt_write_failed"
++    assert len(alerts) == 1 and "restart hold" in alerts[0]
++
++
++def test_clear_is_standalone_and_failure_never_constructs_watcher(paths, monkeypatch):
++    from agents import watcher_agent as wa
++
++    durable, _ = paths
++    durable.write_text("fixture stop")
++    assert wa.WatcherConfig().halt_file == str(durable)
++    monkeypatch.setattr(wa, "WatcherAgent", lambda *args: pytest.fail("constructed WATCHER"))
++    monkeypatch.setattr(sys, "argv", ["watcher_agent.py", "--clear-halt", "--status"])
++    with pytest.raises(SystemExit) as failure:
++        wa.main()
++    assert failure.value.code == 2 and durable.read_text() == "fixture stop"
++
++    real = os.unlink
++
++    def unlink(path, *args, **kwargs):
++        if os.fspath(path) == str(durable):
++            raise PermissionError(errno.EACCES, "fixture clear denied")
++        return real(path, *args, **kwargs)
++
++    monkeypatch.setattr(os, "unlink", unlink)
++    monkeypatch.setattr(sys, "argv", ["watcher_agent.py", "--clear-halt"])
++    with pytest.raises(SystemExit) as failure:
++        wa.main()
++    assert failure.value.code == 1 and durable.read_text() == "fixture stop"
++
++
++@pytest.mark.parametrize("trigger", ["flag", "missing_parent"])
++def test_reader_matrix_on_flag_added_after_first_check(paths, monkeypatch, tmp_path, trigger):
++    from types import SimpleNamespace
++
++    from agents import walk_forward_gate_io as gate, watcher_agent as wa, watcher_dispatch as wd
++    from agents.watcher_loop import LoopRunner
++    from chapter_13_orchestrator import Chapter13Orchestrator
++
++    durable, _ = paths
++    monkeypatch.chdir(tmp_path)
++    monkeypatch.setattr(gate, "AGENT_HALT_PATH", str(durable))
++    monkeypatch.setattr(gate, "_dangling_sets", lambda paths: [])
++    agent = wa.WatcherAgent.__new__(wa.WatcherAgent)
++    agent.kill_switch = halt.KillSwitch(halt_file_path=str(durable))
++    agent.config = SimpleNamespace(halt_file=str(durable))
++    agent._pipeline_running = True
++    loop = LoopRunner.__new__(LoopRunner)
++    loop.watcher = agent
++    loop.out = lambda text: None
++    ch13 = Chapter13Orchestrator.__new__(Chapter13Orchestrator)
++    ch13.policies = {"test_mode": True}
++    gate_paths = SimpleNamespace(stop=tmp_path / "gate-stop")
++    monkeypatch.setattr(halt.KillSwitch, "_check_disk", lambda self: halt.SafetyCheck(name="disk", passed=True))
++    monkeypatch.setattr(halt.KillSwitch, "_check_memory", lambda self: halt.SafetyCheck(name="memory", passed=True))
++
++    assert not wd._halt_requested(agent)
++    assert not loop._halted()
++    assert gate.stop_present(gate_paths) is None
++    if trigger == "flag":
++        durable.write_text("matrix reason")
++    else:
++        durable.parent.rmdir()
++    default = halt.KillSwitch()
++    assert default.halt_file_path == str(durable)
++    assert not default._check_halt_file().passed
++    assert not agent._safety_ok()
++    expected = "stopped by the halt file" if trigger == "flag" else wa.LOOPBACK_SAFETY_STOP
++    monkeypatch.setattr(wa, "check_safety", lambda: True)
++    assert agent._loopback_stop() == expected
++    assert wd._halt_requested(agent) == str(durable)
++    assert loop._halted()
++    assert not ch13._check_safety()
++    assert gate.stop_present(gate_paths)["source"] == "agent_halt"
++
++
++def test_unreadable_reason_alerts_on_changes(paths, monkeypatch):
++    durable, _ = paths
++    durable.write_text("stop")
++    alerts = []
++    monkeypatch.setattr(halt, "_alert", alerts.append, raising=False)
++    real = os.open
++    detail = "first failure"
++
++    def open_file(path, *args, **kwargs):
++        if os.fspath(path) == str(durable):
++            raise PermissionError(errno.EACCES, detail)
++        return real(path, *args, **kwargs)
++
++    monkeypatch.setattr(os, "open", open_file)
++    ks = halt.KillSwitch(halt_file_path=str(durable))
++    for _ in range(2):
++        assert "first failure" in ks._check_halt_file().message
++    detail = "second failure"
++    result = ks._check_halt_file()
++    assert not result.passed and "second failure" in result.message
++    assert len(alerts) == 2
++
++
++def test_gate12_barrier_refuses_before_stub_launch(paths, tmp_path):
++    repo = Path(__file__).resolve().parents[1]
++    script = (repo / "gate12_launch.sh").read_text()
++    assert "check_watcher_halt || exit 1" in script
++    block = script[script.index("check_watcher_halt()"):script.index("STAMP=")]
++    env = dict(os.environ, PYTHONPATH=str(repo), TFM_WATCHER_HALT_LEGACY="off")
++    driver = ("import sys; from agents.safety import kill_switch as k; "
++              "k.LEGACY_HALT_PATH = sys.argv[1]; k.VOLATILE_ROOTS = (); exec(sys.stdin.read())")
++    env.update(TEST_PYTHON=sys.executable, TEST_DRIVER=driver, TEST_LEGACY=str(paths[1]))
++    shim = 'python3() { "$TEST_PYTHON" -c "$TEST_DRIVER" "$TEST_LEGACY"; };\n'
++    command = ["bash", "-c", shim + block + "\nprintf 'launch-stub\n'"]
++    result = subprocess.run(command, cwd=tmp_path, env=env, text=True, capture_output=True, timeout=10)
++    assert result.returncode == 0 and "launch-stub" in result.stdout
++    paths[0].write_text("fixture stop")
++    result = subprocess.run(command, cwd=tmp_path, env=env, text=True, capture_output=True, timeout=10)
++    assert result.returncode == 1 and "fixture stop" in result.stderr
++    assert "launch-stub" not in result.stdout
++    paths[0].unlink()
++    paths[0].parent.rmdir()
++    result = subprocess.run(command, cwd=tmp_path, env=env, text=True, capture_output=True, timeout=10)
++    assert result.returncode == 1 and "lookup failed" in result.stderr
++    assert "launch-stub" not in result.stdout
++
++
++def test_watcher_admission_and_status_use_private_writer_path(paths, monkeypatch, capsys):
++    from types import SimpleNamespace
++
++    from agents import watcher_agent as wa
++
++    durable, _ = paths
++    private = durable.with_name("private")
++    private.write_text("configured writer reason")
++    agent = wa.WatcherAgent.__new__(wa.WatcherAgent)
++    agent.config = wa.WatcherConfig(halt_file=str(private), poll_interval_seconds=0)
++    agent.kill_switch = halt.KillSwitch(halt_file_path=str(private))
++    agent.run_step = lambda *args, **kwargs: pytest.fail("started a step under halt")
++    monkeypatch.setattr(wa, "_why_run_start", lambda *args: None)
++    monkeypatch.setattr(halt.KillSwitch, "_check_disk", lambda self: halt.SafetyCheck(name="disk", passed=True))
++    monkeypatch.setattr(halt.KillSwitch, "_check_memory", lambda self: halt.SafetyCheck(name="memory", passed=True))
++
++    # Avoid BASE's default probe, which would inspect the live legacy path.
++    assert wa.WatcherConfig().halt_file == str(durable)
++    assert agent.run_pipeline(3, 3)["safety_start_blocked"]
++    assert "configured writer reason" in capsys.readouterr().out
++
++    daemon_states = []
++    agent._write_pid = lambda: True
++    agent._setup_signal_handlers = lambda: None
++    agent._load_daemon_state = dict
++    agent._remove_pid = lambda: None
++
++    def save():
++        daemon_states.append(agent._daemon_state)
++        if agent._daemon_state == "HALTED":
++            agent.running = False
++
++    agent._save_daemon_state = save
++    agent._scan_watcher_requests = lambda: pytest.fail("scanned for work under halt")
++    agent.config.results_dir = str(private.parent / "no-results")
++    monkeypatch.setattr(wa, "notify_telegram", lambda message: None)
++    agent.run_daemon()
++    assert daemon_states == ["WAITING", "HALTED", "STOPPED"]
++
++    agent.history = SimpleNamespace(runs=[], get_success_rate=lambda: 0.0)
++    agent.llm_router = None
++
++    def watcher(config):
++        return agent
++
++    watcher._read_pid = lambda path: None
++    monkeypatch.setattr(wa, "WatcherAgent", watcher)
++    monkeypatch.setattr(sys, "argv", ["watcher_agent.py", "--status"])
++    wa.main()
++    status = capsys.readouterr().out
++    assert "Safety: HALTED" in status and str(private) in status and "configured writer reason" in status
++
++    agent.kill_switch.clear_halt_file()
++    assert agent._safety_ok() and not private.exists() and not durable.exists()
++
++
++def test_cutover_surprise_legacy_blocks_and_is_reported(paths, monkeypatch, caplog):
++    durable, legacy = paths
++    monkeypatch.setenv("TFM_WATCHER_HALT_LEGACY", "off")
++    legacy.write_text("surprise stop")
++    status = halt.probe_halt()
++    assert status.blocked and status.path == str(legacy)
++    assert "after cutover" in status.message and "after cutover" in caplog.text
++    assert not durable.exists()
++
++
++def test_unset_setting_keeps_main_flag_and_message(paths, monkeypatch):
++    _, legacy = paths
++    monkeypatch.delenv("TFM_WATCHER_HALT_PATH")
++    assert halt.KillSwitch().halt_file_path == str(legacy)
++    assert halt.KillSwitch()._check_halt_file().message == "No halt file present"
++    legacy.write_text("legacy reason")
++    result = halt.KillSwitch()._check_halt_file()
++    assert not result.passed and result.message == "legacy reason"
++    assert halt.probe_halt().blocked
++
++
++def test_last_clear_sync_failure_restores_flag(paths, monkeypatch):
++    durable, _ = paths
++    switch = halt.KillSwitch()
++    switch.create_halt_file("keep this reason")
++    sync_parent = halt._sync_parent
++
++    def fail_after_unlink(path):
++        if path == str(durable) and not durable.exists():
++            raise OSError(errno.EIO, "fixture clear sync failure")
++        sync_parent(path)
++
++    monkeypatch.setattr(halt, "_sync_parent", fail_after_unlink)
++    with pytest.raises(OSError, match="fixture clear sync failure"):
++        switch.clear_halt_file()
++    assert durable.read_text() == "keep this reason"
++
++
++def test_legacy_writer_and_noarg_clear_are_isolated(paths):
++    durable, legacy = paths
++    durable.write_text("persistent stop")
++    halt.KillSwitch(halt_file_path=str(legacy)).create_halt_file("old writer")
++    assert legacy.read_text() == "old writer"
++    halt.clear_halt()
++    assert not legacy.exists() and durable.read_text() == "persistent stop"
++
++
++def test_failed_set_latches_even_after_folder_is_repaired(paths, monkeypatch, caplog):
++    durable, _ = paths
++    monkeypatch.setattr(halt, "_unconfirmed", {})
++    durable.parent.rmdir()
++    with pytest.raises(OSError):
++        halt.KillSwitch().create_halt_file("fixture stop")
++    durable.parent.mkdir()
++    assert halt.probe_halt().blocked
++    assert "restart" in halt.probe_halt().message.lower()
++    assert "Halt set could not be confirmed" in caplog.text
++
++
++@pytest.mark.parametrize("path", ["relative", ""])
++def test_invalid_setting_refuses(paths, monkeypatch, path):
++    monkeypatch.setenv("TFM_WATCHER_HALT_PATH", path)
++    assert "absolute" in halt.probe_halt().message
++
++
++def test_configured_volatile_path_refuses(paths, monkeypatch):
++    monkeypatch.setattr(halt, "VOLATILE_ROOTS", (str(paths[0].parent),))
++    assert "persistent" in halt.probe_halt().message
++
++
++@pytest.mark.parametrize("name", [
++    "sweep_test.sh", "sweep_run1.sh", "sweep_preprod.sh", "s145r1_smoke_tests.sh",
++])
++def test_hand_run_clear_line_leaves_durable_halt(name, paths):
++    repo = Path(__file__).resolve().parents[1]
++    durable, legacy = paths
++    durable.write_text("operator stop")
++    legacy.write_text("legacy stop")
++    line = next(line.strip() for line in (repo / name).read_text().splitlines()
++                if line.strip().startswith("PYTHONPATH=")
++                and ("--clear-halt" in line or "clear_halt()" in line))
++    # Execute just the script's clear line, mapping the historical flag to our
++    # fixture before entering either the script or the convenience helper.
++    driver = (
++        "import runpy, sys; from agents.safety import kill_switch as k; "
++        "k.LEGACY_HALT_PATH = sys.argv.pop(1); k.VOLATILE_ROOTS = (); "
++        "target = sys.argv.pop(1); sys.argv[0] = target; "
++        "exec(sys.argv[1]) if target == '-c' else "
++        "runpy.run_path(target, run_name='__main__')"
++    )
++    result = subprocess.run(
++        ["bash", "-c", 'python3() { "$TEST_PYTHON" -c "$TEST_DRIVER" "$TEST_LEGACY" "$@"; };\n' + line],
++        cwd=repo, env=dict(os.environ, TEST_PYTHON=sys.executable,
++                           TEST_DRIVER=driver, TEST_LEGACY=str(legacy)),
++        timeout=15, capture_output=True, text=True,
++    )
++    assert result.returncode == 0
++    assert durable.read_text() == "operator stop"
++    assert not legacy.exists()
++    if name != "s145r1_smoke_tests.sh":
++        assert "durable halt still stands" in result.stdout
++
++
++def test_overlapping_writer_keeps_the_winners_reason(paths, monkeypatch):
++    durable, _ = paths
++    real_open = os.open
++
++    def open_flag(path, flags, *args):
++        if path == str(durable) and flags & os.O_EXCL:
++            durable.write_text("earlier reason")
++        return real_open(path, flags, *args)
++
++    monkeypatch.setattr(os, "open", open_flag)
++    halt.KillSwitch().create_halt_file("overlapping reason")
++    assert durable.read_text() == "earlier reason"
++
++
++def test_clear_reports_flag_that_reappears(paths, monkeypatch):
++    durable, _ = paths
++    switch = halt.KillSwitch()
++    switch.create_halt_file("initial reason")
++    sync_parent = halt._sync_parent
++
++    def sync_and_set_again(path):
++        sync_parent(path)
++        if path == str(durable) and not durable.exists():
++            durable.write_text("new reason")
++
++    monkeypatch.setattr(halt, "_sync_parent", sync_and_set_again)
++    with pytest.raises(OSError, match="reappeared"):
++        switch.clear_halt_file()
++    assert durable.read_text() == "new reason"
++
++
++def test_legacy_flag_refused_as_configured_path(paths, monkeypatch):
++    _, legacy = paths
++    monkeypatch.setenv("TFM_WATCHER_HALT_PATH", str(legacy))
++    assert "persistent" in halt.probe_halt().message
++    with pytest.raises(ValueError, match="persistent"):
++        halt.KillSwitch().create_halt_file("fixture")
++    assert not legacy.exists()
++
++
++@pytest.mark.parametrize("failure", ["size_limit", "full_disk"])
++def test_reason_write_failure_leaves_fresh_process_halted(paths, failure, tmp_path):
++    durable, legacy = paths
++    setup = (
++        "signal.signal(signal.SIGXFSZ, signal.SIG_IGN); "
++        "resource.setrlimit(resource.RLIMIT_FSIZE, (0, 0));"
++        if failure == "size_limit" else
++        "\nfrom contextlib import contextmanager\n"
++        "from unittest.mock import Mock\n"
++        "real_fdopen = k.os.fdopen\n"
++        "@contextmanager\n"
++        "def fdopen(*args, **kwargs):\n"
++        "    with real_fdopen(*args, **kwargs):\n"
++        "        writer = Mock()\n"
++        "        writer.write.side_effect = OSError(errno.ENOSPC, 'fixture disk full')\n"
++        "        yield writer\n"
++        "k.os.fdopen = fdopen\n"
++    )
++    common = (
++        "import errno, signal, resource, sys; from agents.safety import kill_switch as k; "
++        "k.LEGACY_HALT_PATH = sys.argv[1]; k.VOLATILE_ROOTS = (); k._alert = k.logger.error; "
++    )
++    env = dict(os.environ, PYTHONPATH=str(Path(__file__).resolve().parents[1]))
++    child = subprocess.run(
++        [sys.executable, "-c", common + setup + "k.KillSwitch().create_halt_file('reason')",
++         str(legacy)],
++        env=env, cwd=tmp_path, timeout=10, capture_output=True, text=True,
++    )
++    assert child.returncode == 1 and durable.is_file()
++    status = subprocess.run(
++        [sys.executable, "-c", common + "raise SystemExit(42 if k.probe_halt().blocked else 0)",
++         str(legacy)],
++        env=env, cwd=tmp_path, timeout=10,
++    )
++    assert status.returncode == 42
++
++
++def test_gate_falls_back_to_legacy_flag_when_unset(paths, monkeypatch, tmp_path):
++    from types import SimpleNamespace
++    from agents import walk_forward_gate_io as gate
++
++    _, legacy = paths
++    monkeypatch.delenv("TFM_WATCHER_HALT_PATH")
++    monkeypatch.setattr(gate, "AGENT_HALT_PATH", str(legacy))
++    monkeypatch.setattr(gate, "_dangling_sets", lambda paths: [])
++    gate_paths = SimpleNamespace(stop=tmp_path / "gate-stop")
++    assert gate.stop_present(gate_paths) is None
++    legacy.write_text("legacy stop")
++    assert gate.stop_present(gate_paths) == {"source": "agent_halt", "path": str(legacy)}
++    monkeypatch.setenv("TFM_WATCHER_HALT_PATH", "")
++    monkeypatch.setattr(gate, "AGENT_HALT_PATH", "/tmp/agent_halt")
++    assert gate.stop_present(gate_paths)["source"] == "agent_halt"
++
++
++@pytest.mark.parametrize("args,final_reason", [
++    (["--clear-halt", "--status"], None),
++    (["--clear-halt"], None),
++    (["--clear-halt", "--halt", "new reason"], "new reason"),
++    (["--halt", "", "--status"], "old reason"),
++])
++def test_unset_cli_preserves_main_flow(paths, monkeypatch, capsys, args, final_reason):
++    from types import SimpleNamespace
++    from agents import watcher_agent as wa
++
++    _, legacy = paths
++    legacy.write_text("old reason")
++    monkeypatch.delenv(halt.HALT_PATH_SETTING)
++    constructed = []
++
++    def watcher(config):
++        constructed.append(config)
++        return SimpleNamespace(
++            llm_router=None, _safety_ok=lambda: not legacy.exists(),
++            history=SimpleNamespace(runs=[], get_success_rate=lambda: 0.0),
++        )
++
++    watcher._read_pid = lambda path: None
++    monkeypatch.setattr(wa, "WatcherAgent", watcher)
++    monkeypatch.setattr(sys, "argv", ["watcher_agent.py", *args])
++    wa.main()
++    output = capsys.readouterr().out
++    assert bool(constructed) == ("new reason" not in args)
++    if "--status" in args:
++        assert "Watcher Agent Status" in output
++    if final_reason is None:
++        assert not legacy.exists()
++    else:
++        assert legacy.read_text() == final_reason
++    if "new reason" in args:
++        assert "reboot" in output
++
++
++def test_noarg_set_and_legacy_only_clear_messages(paths, capsys):
++    durable, legacy = paths
++    halt.create_halt("operator reason")
++    assert durable.read_text() == "operator reason" and not legacy.exists()
++    assert "Durable halt confirmed" in capsys.readouterr().out
++    legacy.write_text("old stop")
++    halt.clear_halt()
++    assert not legacy.exists() and durable.read_text() == "operator reason"
++    output = capsys.readouterr().out
++    assert "durable halt still stands" in output
++    assert "python3 -m agents.watcher_agent --clear-halt" in output
++
++
++@pytest.mark.parametrize("standing", [False, True])
++def test_clear_during_final_set_sync_cannot_be_confirmed(paths, monkeypatch, standing):
++    durable, _ = paths
++    sync_parent = halt._sync_parent
++    switch = halt.KillSwitch()
++    for _ in range(150):
++        if standing:
++            durable.write_text("standing stop")
++
++        def clear_during_set(path):
++            monkeypatch.setattr(halt, "_sync_parent", sync_parent)
++            switch.clear_halt_file()
++            sync_parent(path)
++
++        monkeypatch.setattr(halt, "_sync_parent", clear_during_set)
++        with pytest.raises(OSError, match="disappeared"):
++            switch.create_halt_file("new stop")
++        assert not durable.exists()
++        halt._unconfirmed.clear()
++
++
++@pytest.mark.parametrize("read_only", [False, True])
++def test_failed_clear_preserves_reason_or_reports_read_only(paths, monkeypatch, caplog, read_only):
++    durable, _ = paths
++    durable.write_text("operator reason")
++    real_open = os.open
++
++    def fail_sync(fd):
++        raise OSError(errno.EIO, "fixture sync failure")
++
++    def open_file(path, flags, *args, **kwargs):
++        if read_only and path == str(durable) and flags & os.O_CREAT:
++            raise OSError(errno.EROFS, "fixture read-only filesystem")
++        return real_open(path, flags, *args, **kwargs)
++
++    monkeypatch.setattr(os, "fsync", fail_sync)
++    monkeypatch.setattr(os, "open", open_file)
++    with pytest.raises(OSError, match="read-only" if read_only else "fixture sync failure"):
++        halt.KillSwitch().clear_halt_file()
++    if read_only:
++        assert "read-only" in caplog.text
++    else:
++        assert durable.read_text() == "operator reason"
++
++
++@pytest.mark.parametrize("sync", ["file", "directory"])
++def test_repeated_set_requires_both_syncs(paths, monkeypatch, sync):
++    import stat
++
++    durable, _ = paths
++    durable.write_text("standing reason")
++    real_fsync = os.fsync
++
++    def fsync(fd):
++        kind = "directory" if stat.S_ISDIR(os.fstat(fd).st_mode) else "file"
++        if kind == sync:
++            raise OSError(errno.EIO, "fixture repeated-set sync failure")
++        real_fsync(fd)
++
++    monkeypatch.setattr(os, "fsync", fsync)
++    with pytest.raises(OSError, match="repeated-set sync failure"):
++        halt.KillSwitch().create_halt_file("later reason")
++    assert durable.read_text() == "standing reason"
++
++
++def test_clear_validates_both_paths_before_unlink(paths):
++    durable, legacy = paths
++    durable.mkdir()
++    legacy.write_text("old reason")
++    with pytest.raises(OSError, match="unexpected halt file type"):
++        halt.KillSwitch().clear_halt_file()
++    assert legacy.read_text() == "old reason"
++
++
++def test_noarg_clear_rejects_legacy_alias(paths, monkeypatch):
++    durable, legacy = paths
++    legacy.write_text("old reason")
++    durable.symlink_to(legacy)
++    with pytest.raises(ValueError, match="aliases the legacy halt"):
++        halt.clear_halt()
++    assert legacy.read_text() == "old reason"
++
++
++@pytest.mark.parametrize("root", ["/tmp", "/run", "/dev/shm"])
++def test_each_volatile_root_is_refused(paths, monkeypatch, root):
++    # Classify a synthetic resolution without referring to any live flag.
++    monkeypatch.setattr(halt, "VOLATILE_ROOTS", PRODUCTION_VOLATILE_ROOTS)
++    monkeypatch.setattr(os.path, "realpath", lambda path: root + "/fixture/halt")
++    assert "persistent" in halt.probe_halt().message
++
++
++def test_configured_parent_link_to_volatile_folder_is_refused(paths, monkeypatch, tmp_path):
++    _, legacy = paths
++    link = tmp_path / "state-link"
++    link.symlink_to(legacy.parent, target_is_directory=True)
++    monkeypatch.setenv(halt.HALT_PATH_SETTING, str(link / "another-flag"))
++    monkeypatch.setattr(halt, "VOLATILE_ROOTS", (str(legacy.parent),))
++    assert "persistent" in halt.probe_halt().message
++
++
++def test_unset_watcher_start_shows_reason(paths, monkeypatch, capsys):
++    from agents import watcher_agent as wa
++
++    _, legacy = paths
++    legacy.write_text("private operator reason")
++    monkeypatch.delenv(halt.HALT_PATH_SETTING)
++    agent = wa.WatcherAgent.__new__(wa.WatcherAgent)
++    agent._safety_ok = lambda: False
++    monkeypatch.setattr(wa, "_why_run_start", lambda *args: None)
++    agent.run_step = lambda *args: pytest.fail("started under halt")
++    assert agent.run_pipeline(3, 3)["safety_start_blocked"]
++    assert "private operator reason" in capsys.readouterr().out
++
++
++def test_unset_chapter13_refuses_legacy_flag(paths, monkeypatch, tmp_path):
++    import chapter_13_orchestrator as ch13
++
++    _, legacy = paths
++    monkeypatch.delenv(halt.HALT_PATH_SETTING)
++    monkeypatch.setattr(ch13, "HALT_FLAG", str(legacy))
++    monkeypatch.setattr(ch13, "CHAPTER_13_HALT", str(tmp_path / "chapter-halt"))
++    orchestrator = ch13.Chapter13Orchestrator.__new__(ch13.Chapter13Orchestrator)
++    orchestrator.policies = {"test_mode": True}
++    assert orchestrator._check_safety()
++    legacy.write_text("old reason")
++    assert not orchestrator._check_safety()

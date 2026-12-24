@@ -272,7 +272,14 @@ class Chapter13Orchestrator:
     def _check_safety(self) -> bool:
         """Check if it's safe to run."""
         # Check global halt
-        if os.path.exists(HALT_FLAG):
+        from agents.safety.kill_switch import configured_halt, probe_halt
+
+        if configured_halt():
+            halt = probe_halt()
+            if halt.blocked:
+                logger.warning("Global halt: %s", halt.message)
+                return False
+        elif os.path.exists(HALT_FLAG):
             logger.warning(f"Global halt file exists: {HALT_FLAG}")
             return False
         

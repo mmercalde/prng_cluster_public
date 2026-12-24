@@ -1,0 +1,54 @@
+# M1 item 45 landing set, brought up to date (s799a). Base ebb6f688efc8799fb95d4d133ac5dfed2c719c78.
+# Under it, in this order, land first: item 25 (new/package_i25_on_item20.diff) and item 7 (new/package_i7_on_item25.diff).
+# 33 repository paths in two commits, in this order. sha256 = the file after the commit, on ebb6f68 with items 25 and 7
+# applied (measured in a git archive tree; see REPORT_s799a.md step 1). Earlier list: s777a, 26 paths, on d563a51.
+# scripts/owner_land.py and scripts/gate12_parity_gate.py are unchanged since d563a51 (git diff --quiet, exit 0):
+#   HAND_LANDED_FILES = agents/watcher_agent.py, gate12_launch.sh, scripts/gate12_parity_gate.py (:86);
+#   HAND_LANDED_DIRS = miner/, agent_manifests/ (:87); GOVERNED_FILES (gate12_parity_gate.py:174-185): none of the 33.
+#   Allowed by owner_land.py (manifest mode): 31 paths. By the owner's hand: 2 (agents/watcher_agent.py, gate12_launch.sh).
+#   Both are in commit A, so commit A as a whole is landed by hand, as in s777a. The three paths of lw45 join commit A:
+#   tests/test_stage4_miner_launch.py pins gate12_launch.sh after item 45 (BASE_SHA256, :43), so it cannot land apart from it.
+#
+# B   exchange: X-M1-ITEM45 R1 (Gemini; documents only)  AS IT IS in s777a: same six paths, same sums.
+#     The ledger diff made on d563a51 still applies on ebb6f68 (git apply --check exit 0; GEMINI_LEDGER.md unchanged since d563a51).
+modify  d25c2e5616d64009324e7d9728c4dfd84a99361916def25196c30102926ef361  docs/exchange/GEMINI_LEDGER.md  <- exchange/gemini_ledger_i45_on_d563a51.diff (applies on d563a51 and on ebb6f68)
+new     cd518f0f099f18916681812b4ef9b253fe3848ebc8e6da1db58bd86f3a3fe35a  docs/exchange/to_gemini/X-M1-ITEM45_R1_ALPHA_REVIEW_REQUEST_persistent_halt.md  <- exchange/to_gemini/
+new     c167582e830bfbe1eaf8cf605e6995e918ed2a24897c86fda2a67167d2ea88bd  docs/exchange/from_gemini/X-M1-ITEM45_R1_GEMINI_REVIEW.md  <- exchange/from_gemini/
+new     64ac182113cd1b30033999a7dff5659d701c59086a509c7f872edc8cec779ebb  docs/drafts/item45_gemini_r1_20261224/package_lg45.diff  <- records/item45_gemini_r1_20261224/
+new     10e926c375d25958c6f1d52440272779e61ed4042e8a6513a7180e5a37294f00  docs/drafts/item45_gemini_r1_20261224/READY_lg45.md  <- records/item45_gemini_r1_20261224/
+new     d6d75cbc637d595153a8453f1cf803c41ce28446645813e64b40163bb290f5f2  docs/drafts/item45_gemini_r1_20261224/ATTACK_l056a.md  <- records/item45_gemini_r1_20261224/
+#
+# A   the landing commit (BY HAND): item 45's package, lw45's three paths, the to-do, this folder's top level
+#     "CHANGED" = the sum differs from s777a's list; the old sum is given.
+modify  dea13a6d04c620fc6a157f2364867999248c7abce5fed6e55c69173f30a193ef  agents/safety/kill_switch.py  <- package_i45_land.diff
+modify  47ad8eb24b56fca46d9e4f957d954d75977437b5c9cd00379b0e1bbfbbe69553  agents/walk_forward_gate_io.py  <- package_i45_land.diff
+modify  2e5cf0e305bce125a2a6025e3e24258da9be2440a9902ab0da1aed201b0d6b0b  agents/watcher_agent.py  <- package_i45_land.diff  [HAND_LANDED_FILES]
+modify  5f3548c67ef02e471afe555486376abdf1e4753b038a623b347cb2d4388a5170  agents/watcher_dispatch.py  <- package_i45_land.diff  CHANGED by item 25 under it; s777a: 3b07490f6bb8eb497e8380743c32404523d9c25506f425facd3463e6e1874dda
+modify  fe94eff43b289b33c8d207c1a301336e3deedc01833b7c4aca2b62b4059cceda  agents/watcher_loop.py  <- package_i45_land.diff
+modify  f2dccc03deed308c87103e77ba12c33953ae0f4b553dc98ebd0ecf4277252319  chapter_13_orchestrator.py  <- package_i45_land.diff  CHANGED by items 25 and 7 under it; s777a: 7274dd5575e99f145ce0de62a6146ae72de9f3cff1e31f129b67ed447bada0b1
+modify  e86463d27baefdeb22dd8c9aaaabaa10cd3ca926d9de7bfda8a2473ba3894aa2  gate12_launch.sh  <- package_i45_land.diff  [HAND_LANDED_FILES]
+modify  b8984adc8f09440be59a619cf199e71a91469f50e9b64cca7286ccd8d613b36b  tests/test_gate12_cleantree_admission.py  <- package_i45_land.diff
+modify  8b33ea0143d63954f56fa4359d348e1d8898f9ae15e08cdfee3fe332efd3c885  tests/test_watcher_b109_loopback.py  <- package_i45_land.diff
+modify  83e46fcf1af8cc3803205494a994c7e76e8c2f312f0dd809cc0435e17e8ea639  tests/test_why_report_flags.py  <- package_i45_land.diff
+new     3bcd15afa57030a35b54c751b4c4bb183fa96340fa3053954f1cfb71defb05f3  docs/WATCHER_HALT_RUNBOOK.md  <- package_i45_land.diff
+new     3b2f070dc7e633ed1f35e6f7f2d438cf88e30da79cfaf26d3d087902191ecb6e  tests/test_watcher_halt_persistence.py  <- package_i45_land.diff
+modify  132e65b8abee9eb0e011814fd766884b2209e6966638cea71f21fb17054eb5d9  docs/drafts/pwc_backup_stage4_v1/stage4_miner_launch.diff  <- package_lw45.diff  (equal to READY_lw45)
+modify  8026a691405995f5c8b0036df9733feaa97617ae8bbda80a7a9289a1cf15c15c  tests/test_stage4_miner_launch.py  <- package_lw45.diff  (equal to READY_lw45)
+modify  bf5771e6482084e0fb943805609c4c0e9fa53ed774c22a69dd183f22de9d378e  tests/test_why_report_auto.py  <- package_lw45.diff  (equal to READY_lw45)
+modify  76b23773af3102627a4950858e978f0fe4a404631bd13f1407d090f7b763a75c  docs/TODO_CONSOLIDATED.md  <- todo_edit.diff (valid on ebb6f68 only; after items 25 and 7, by hand from ROWS_i45.md, and the sum will differ)  CHANGED; s777a: a59e7232be492eaf71f5fab3844ddb2c8804fb8decb8f78b41ba235c6d8b7cb6 (on d563a51)
+new     see SHA256SUMS  docs/drafts/m1_item45_landing_set_s799a/READY_i45_land.md
+new     see SHA256SUMS  docs/drafts/m1_item45_landing_set_s799a/PROOF_LIST_i45.md
+new     see SHA256SUMS  docs/drafts/m1_item45_landing_set_s799a/REPORT_s799a.md
+new     see SHA256SUMS  docs/drafts/m1_item45_landing_set_s799a/CHANGES_s799a.md
+new     see SHA256SUMS  docs/drafts/m1_item45_landing_set_s799a/ROWS_i45.md
+new     see SHA256SUMS  docs/drafts/m1_item45_landing_set_s799a/landing_paths.txt
+new     see SHA256SUMS  docs/drafts/m1_item45_landing_set_s799a/package_i45_land.diff
+new     see SHA256SUMS  docs/drafts/m1_item45_landing_set_s799a/package_lw45.diff
+new     see SHA256SUMS  docs/drafts/m1_item45_landing_set_s799a/READY_lw45.md
+new     see SHA256SUMS  docs/drafts/m1_item45_landing_set_s799a/todo_edit.diff
+new     see SHA256SUMS  docs/drafts/m1_item45_landing_set_s799a/SHA256SUMS
+#
+# Not landed: this folder's exchange/ and records/ (sources for commit B; delete after their byte check, proof routine
+# item 5); the s777a folder docs/drafts/m1_item45_landing_set_s777a/ (never on main; this folder replaces it, and
+# REPORT_s777a.md is not carried: its findings are in READY_i45_land.md). READY_lw45.md's own hash list names
+# docs/drafts/m1_item45_two_tests_20261224/ for itself and package_lw45.diff; this set lands the same bytes here instead.

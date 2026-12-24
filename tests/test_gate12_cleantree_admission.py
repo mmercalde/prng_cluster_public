@@ -459,10 +459,17 @@ def build_sandbox(tmp, launch_text, dirty_entries=(), with_config=False):
 
     witness = Path(tmp) / "witness.txt"
     witness.write_text("")
+    halt_fixture = Path(tmp) / "halt_fixture"
+    halt_fixture.mkdir()
+    (halt_fixture / "sitecustomize.py").write_text(
+        "from agents.safety import kill_switch\n"
+        f"kill_switch.LEGACY_HALT_PATH = {str(halt_fixture / 'halt')!r}\n")
     env = dict(os.environ)
+    env.pop("TFM_WATCHER_HALT_PATH", None)
+    env.pop("TFM_WATCHER_HALT_LEGACY", None)
     env.update(HOME=str(home),
                PATH=f"{shims}:{env['PATH']}",
-               PYTHONPATH=str(REPO),
+               PYTHONPATH=f"{halt_fixture}:{REPO}",
                GATE12_WITNESS=str(witness))
     return repo, witness, env
 
@@ -888,7 +895,8 @@ def w_placement_precedes_everything():
     slate = first(lambda l: l.startswith("pkill "))
     rot = first(lambda l: "GATE12-CONFIG-ROTATION BEGIN" in l, code_only=False)
     samp = first(lambda l: "gate12_concurrency_sampler.py" in l)
-    watch = first(lambda l: "watcher_agent.py --clear-halt" in l)
+    watch = first(lambda l: "watcher_agent.py --run-pipeline" in l)
+    halt = first(lambda l: l == "check_watcher_halt || exit 1")
     fleet = first(lambda l: "launch_fleet_manual.sh" in l)
 
     # THE OWNED CHAIN — the clean-tree wall and everything that must precede the
@@ -909,7 +917,8 @@ def w_placement_precedes_everything():
         all(v != MISSING for v in fan.values()) and adm_exit != MISSING
 
     check("W-ADMISSION-FIRST",
-          found_ok and chain_ok and fan_ok and adm_exit < slate,
+          found_ok and chain_ok and fan_ok and halt < adm < slate and adm_exit < slate
+          and not any("--clear-halt" in line for line in lines),
           " < ".join(f"{n}({v})" for n, v in chain)
           + "; pre-dispatch precedes "
           + " · ".join(f"{n}({v})" for n, v in sorted(fan.items(),

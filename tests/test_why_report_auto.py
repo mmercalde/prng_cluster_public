@@ -1123,10 +1123,18 @@ def g_owner_patch(m, d):
 
 DRIVER = r'''
 import contextlib, io, json, logging, os, sys, types
-sc, root, mode, wpath = sys.argv[1:5]
+sc, root, mode, wpath, safety_source = sys.argv[1:6]
 sys.path[:0] = [sc]
 #@W2_NOTIFY_GUARD@
 import importlib.util as u
+os.environ.pop("TFM_WATCHER_HALT_PATH", None)
+os.environ.pop("TFM_WATCHER_HALT_LEGACY", None)
+if safety_source:
+    # The installed watcher and its halt API come from the same tree.
+    s = u.spec_from_file_location("agents.safety.kill_switch", safety_source)
+    safety = u.module_from_spec(s)
+    sys.modules[s.name] = safety
+    s.loader.exec_module(safety)
 import why_report_auto as wa
 calls = []
 def run_child(roots, timeout_s, n_open, root=None, out_root=None):
@@ -1186,7 +1194,7 @@ HOOK_MODES = ("off", "on", "raise", "hook_missing", "halt", "shutdown", "escalat
 HOOK_STEPS = {"halt": [5], "escalate": [5], "clean_stop": [5]}
 
 
-def run_driver(d, sc, wpath, mode, tag):
+def run_driver(d, sc, wpath, mode, tag, safety_source=None):
     drv = d / "watcher_driver.py"
     if not drv.exists():
         drv.write_text(DRIVER.replace(GUARD_MARK, NOTIFY_GUARD))
@@ -1195,7 +1203,8 @@ def run_driver(d, sc, wpath, mode, tag):
     open_flag_root(root)                                     # one open flag, so the hook has work
     if mode != "off":
         policy(root, {"why_report_auto": "on", "why_report_wf_roots": ["/wf"], "why_report_timeout_s": 9})
-    p = subprocess.run([sys.executable, "-B", str(drv), str(sc), str(root), mode, str(wpath)], cwd=str(sc),
+    p = subprocess.run([sys.executable, "-B", str(drv), str(sc), str(root), mode, str(wpath),
+                        str(safety_source) if safety_source else ""], cwd=str(sc),
                        env=dict(os.environ, CUDA_VISIBLE_DEVICES="", PYTHONDONTWRITEBYTECODE="1"),
                        capture_output=True, text=True, timeout=600)
     line = [l for l in p.stdout.splitlines() if l.startswith("RESULT ")]
@@ -1204,9 +1213,9 @@ def run_driver(d, sc, wpath, mode, tag):
     return json.loads(line[0][7:])
 
 
-def hook_behaviour(d, sc, wpath, tag, modes=HOOK_MODES, expected_outcomes=None):
+def hook_behaviour(d, sc, wpath, tag, modes=HOOK_MODES, expected_outcomes=None, safety_source=None):
     """(ok, detail): normal end -> one call after 'finished'; off/halt/shutdown/escalate/clean stop -> none."""
-    out = {mode: run_driver(d, sc, wpath, mode, tag) for mode in modes}
+    out = {mode: run_driver(d, sc, wpath, mode, tag, safety_source) for mode in modes}
     want_calls = {"on": 1, "raise": 1}
     bad = []
     for mode, r in out.items():
@@ -1262,7 +1271,7 @@ INSTALLED_MARKERS = {
 POLICY_KEYS = ("why_report_auto", "why_report_wf_roots", "why_report_timeout_s")
 
 
-def check_installed(d, sc, wpath, ppath, tag):
+def check_installed(d, sc, wpath, ppath, tag, safety_source=None):
     """(status, detail) for an installed watcher + policies: 'not_installed', True or False."""
     src = Path(wpath).read_text()
     have = {k: src.count(v) for k, v in INSTALLED_MARKERS.items()}
@@ -1303,7 +1312,7 @@ def check_installed(d, sc, wpath, ppath, tag):
             "shutdown": {"success": False},
         }
     ok, det = hook_behaviour(d, sc, run_path, f"inst_{tag}", modes=("on", "halt", "shutdown"),
-                             expected_outcomes=expected)
+                             expected_outcomes=expected, safety_source=safety_source)
     return ok, f"markers ok, policy keys ok; behaviour: {det}"
 
 
@@ -1316,7 +1325,8 @@ def g_installed(m, d):
     ppath = REPO / "watcher_policies.json"
     if m.get("installed"):                                    # mutant run: the mutated installed file's policies
         ppath = Path(m["installed_policies"])
-    st, det = check_installed(d, sc, wpath, ppath, "tree")
+    safety_source = ppath.parent / "agents" / "safety" / "kill_switch.py"
+    st, det = check_installed(d, sc, wpath, ppath, "tree", safety_source)
     # negative control: the same check on a copy with the hook call removed must be red
     ctl_src = wpath if st != "not_installed" else sc / "agents" / "watcher_agent.py"
     ctl_pol = ppath if st != "not_installed" else sc / "watcher_policies.json"
@@ -1325,7 +1335,8 @@ def g_installed(m, d):
     text = Path(ctl_src).read_text()
     ctl_path = sc / "agents" / "watcher_agent_ctl_no_hook.py"     # next to the scratch file: REPO_ROOT is the scratch
     ctl_path.write_text(text.replace(HOOK_CALL, "                pass\n"))
-    c_st, c_det = check_installed(d, sc, ctl_path, ctl_pol, "control")
+    c_st, c_det = check_installed(d, sc, ctl_path, ctl_pol, "control",
+                                  safety_source if st != "not_installed" else None)
     control_red = text.count(HOOK_CALL) == 1 and c_st is False
     if st == "not_installed":
         ref_st, ref_det = check_installed(d, sc, sc / "agents" / "watcher_agent.py", sc / "watcher_policies.json", "ref")

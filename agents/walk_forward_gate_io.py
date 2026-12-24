@@ -37,6 +37,8 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
+from agents.safety.kill_switch import configured_halt, default_halt_path, probe_halt
+
 SCHEMA_JOURNAL = "tfm.gate.journal.v1"
 SCHEMA_STOP = "tfm.gate.stop.v1"
 SCHEMA_ACTIVE = "tfm.gate.active.v1"
@@ -44,10 +46,7 @@ SCHEMA_LOCK_HOLDER = "tfm.gate.lock_holder.v1"
 
 GENESIS_PREV_SHA256 = "0" * 64
 
-# /tmp/agent_halt is honoured as a stop (plan v2 B.11). Value read from the landed kill switch's
-# default: agents/safety/kill_switch.py:60 `halt_file_path: str = "/tmp/agent_halt"`. A test
-# (tests/test_walk_forward_gate_apply.py G25 agent_halt) re-reads that default so a change there
-# turns this red instead of drifting.
+# Legacy halt and an override seam for gate callers and fixtures.
 AGENT_HALT_PATH = "/tmp/agent_halt"
 
 # Paths refused for durable gate state (brief 2.1 StateRootRefused; v2 B.11 "/tmp stop path refused").
@@ -738,9 +737,7 @@ def _read_json_file(p):
 
 
 def stop_present(paths, *, agent_halt=None):
-    """The gate STOP file or the WATCHER kill-switch file (/tmp/agent_halt,
-    agents/safety/kill_switch.py:60). Returns a dict naming which, or None. Fail closed: a STOP
-    that cannot be read (malformed, permission) still counts as present."""
+    """Return the gate STOP or shared WATCHER halt, in that order."""
     halt = AGENT_HALT_PATH if agent_halt is None else agent_halt
     try:
         exists = os.path.lexists(paths.stop)
@@ -761,7 +758,14 @@ def stop_present(paths, *, agent_halt=None):
         e = dangling[-1]
         return {"source": "gate_stop", "path": str(paths.stop), "no_stop_file": True,
                 **{k: e.get(k) for k in ("set_utc", "who", "reason", "epoch")}}
-    if halt and os.path.lexists(halt):
+    if configured_halt():
+        if halt != "":
+            if agent_halt is None and halt == "/tmp/agent_halt":
+                halt = default_halt_path()
+            status = probe_halt(halt)
+            if status.blocked:
+                return {"source": "agent_halt", "path": status.path, "reason": status.message}
+    elif halt and os.path.lexists(halt):
         return {"source": "agent_halt", "path": str(halt)}
     return None
 
@@ -889,7 +893,7 @@ def write_stop(paths, *, reason, who):
 
 def clear_stop(paths, *, reason, who="owner"):
     """Owner only (q6: only the owner removes it; no automatic clearing, P10). Removes the gate STOP
-    file and writes a CLEAR line with the epoch it ends. /tmp/agent_halt is not touched; if present
+    file and writes a CLEAR line with the epoch it ends. The shared WATCHER halt is not touched; if present
     the result says so. [s99f F-2] A STOP file with no SET line gets a recovered SET line before the
     CLEAR; an open SET interval with no STOP file (a crash after write_stop's first write) is closed
     by a CLEAR line."""
