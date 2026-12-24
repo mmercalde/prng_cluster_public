@@ -1,0 +1,150 @@
+"""Attack l020a on fix round 2 of item 25. Synthetic only, no real launch. Each test asserts the wanted or stated
+behaviour; tests named observe_* record behaviour that the report describes."""
+import json, os
+from pathlib import Path
+import pytest
+from test_watcher_trigger_approval import (rig, evidence, snapshot, authority, records, state, go, reasons)  # noqa
+from agents import watcher_dispatch as dispatch
+from agents import watcher_trigger_approval as A
+
+E = evidence
+def seq(*n, hits=()): return [E(i, hit=i in hits) for i in n]
+def lim(): return state()["limits"]["global"]
+def three(rig, mp):
+    for n in (1, 4, 7): go(rig, mp, seq(*range(1, n + 1)))
+    assert len(rig.calls) == 3 and lim()["streak"] == 3
+def see(rig, mp, *grades, **k): authority(mp, snapshot(*grades, **k)); rig.scan()
+
+# ---- the BREAK and variations
+def test_break_l016a_case(rig, monkeypatch):
+    three(rig, monkeypatch); see(rig, monkeypatch, *seq(*range(1, 9), hits=(8,))); assert lim()["streak"] == 0
+    go(rig, monkeypatch, seq(*range(1, 8), 9, 10, 11))
+    print("ENDS:", len(rig.calls), reasons(), [n["code"] for n in state()["notices"]])
+    assert len(rig.calls) == 3
+def test_break_var1_request_waiting_while_hit_is_withdrawn(rig, monkeypatch):
+    """The 4th request waits (runner busy) with the hit counted; the hit is withdrawn before the retry."""
+    three(rig, monkeypatch); rig.watcher._pipeline_running = True
+    go(rig, monkeypatch, seq(*range(1, 12), hits=(8,))); assert len(rig.calls) == 3 and "RUN_BUSY" in reasons()
+    rig.watcher._pipeline_running = False
+    see(rig, monkeypatch, *seq(*range(1, 8), 9, 10, 11)); assert len(rig.calls) == 3, reasons()
+@pytest.mark.parametrize("gone", [8, 9])
+def test_break_var2_two_hits_one_withdrawn(rig, monkeypatch, gone):
+    three(rig, monkeypatch); see(rig, monkeypatch, *seq(*range(1, 10), hits=(8, 9)))
+    go(rig, monkeypatch, [g for g in seq(*range(1, 13), hits=(8, 9)) if g["draw_id"] != E(gone)["draw_id"]])
+    assert len(rig.calls) == 3 and "AUTHORITY_UNAVAILABLE" in reasons()
+def test_break_var3_withdrawn_miss_and_stream_change(rig, monkeypatch):
+    three(rig, monkeypatch); see(rig, monkeypatch, *seq(*range(1, 9), hits=(8,)))
+    go(rig, monkeypatch, [dict(g, stream_id="other") for g in seq(*range(1, 8), 9, 10, 11)]); assert len(rig.calls) == 3
+def test_break_var4_hit_regraded_to_miss_closes_cap(rig, monkeypatch):
+    three(rig, monkeypatch); see(rig, monkeypatch, *seq(*range(1, 9), hits=(8,)))
+    go(rig, monkeypatch, seq(*range(1, 12))); assert len(rig.calls) == 3 and "CAP_REACHED" in reasons()
+def test_hold_ends_when_history_is_whole_again(rig, monkeypatch):
+    three(rig, monkeypatch); see(rig, monkeypatch, *seq(*range(1, 9), hits=(8,)))
+    go(rig, monkeypatch, seq(*range(1, 8), 9, 10, 11)); assert len(rig.calls) == 3
+    see(rig, monkeypatch, *seq(*range(1, 12), hits=(8,))); assert len(rig.calls) == 4
+def test_observe_hold_is_permanent_even_after_a_new_real_hit(rig, monkeypatch):
+    """Draw 2, a plain miss, is withdrawn after one retrain; 12 draws and a new hit later: still held."""
+    go(rig, monkeypatch, seq(1, 2))
+    for n in range(4, 16): go(rig, monkeypatch, seq(1, *range(3, n + 1), hits=(10,)))
+    assert len(rig.calls) == 1 and set(reasons()) == {"ELIGIBLE", "AUTHORITY_UNAVAILABLE"}, reasons()
+
+# ---- GAP 1 and 2
+def test_late_hit_inside_the_streak_is_counted_where_it_belongs(rig, monkeypatch):
+    for upto in (1, 5, 8): go(rig, monkeypatch, seq(*[i for i in range(1, upto + 1) if i != 3]))
+    assert len(rig.calls) == 3 and lim()["streak"] == 3
+    go(rig, monkeypatch, seq(*range(1, 12), hits=(3,)))      # retrains at 5 and 8 follow the hit: 2, so one more is allowed
+    assert len(rig.calls) == 4 and lim()["streak"] == 3 and lim()["charged_cycles"] == {"cycle-1": 0, "cycle-5": 4, "cycle-8": 7, "cycle-11": 10}
+    go(rig, monkeypatch, seq(*range(1, 16), hits=(3,))); assert len(rig.calls) == 4
+def test_two_late_draws_cannot_end_cooldown(rig, monkeypatch):
+    go(rig, monkeypatch, seq(1, 4, 6)); assert len(rig.calls) == 1
+    go(rig, monkeypatch, seq(1, 2, 3, 4, 5, 6, 7, 8)); assert len(rig.calls) == 1
+    go(rig, monkeypatch, seq(*range(1, 10))); assert len(rig.calls) == 2
+def test_same_day_sessions(rig, monkeypatch):
+    m, e = E(1), dict(E(2), draw_id="2030-01-01:evening")
+    see(rig, monkeypatch, e, m); assert not Path("watcher_trigger_approvals/state.json").exists() or not state()["limits"]
+    go(rig, monkeypatch, [m, e]); assert len(rig.calls) == 1
+def test_observe_one_draw_listed_under_two_streams(rig, monkeypatch):
+    """Round 1 took the later row for a repeated draw; round 2 holds. Also the same draw re-listed in a new cycle."""
+    go(rig, monkeypatch, [E(1), dict(E(1), stream_id="other", cycle_id="cycle-1b")])
+    print("CALLS", len(rig.calls), reasons()); assert rig.calls == [] and reasons() == ["AUTHORITY_UNAVAILABLE"]
+
+# ---- GAP 3
+def test_bad_entry_is_noticed_once(rig, monkeypatch):
+    bad = rig.write(rig.policy(), evidence=E(1), provenance="accepted"); bad.unlink(); bad.mkdir()
+    authority(monkeypatch, snapshot(E(1)))
+    for _ in range(4): rig.scan()
+    assert [n["code"] for n in state()["notices"]] == ["REQUEST_INVALID"]
+def test_pipe_with_a_request_name_does_not_hang(rig, monkeypatch):
+    if not hasattr(A, "S_ISREG"): pytest.fail("round 1 would open the pipe and wait forever; not run")
+    bad = rig.write(rig.policy(), evidence=E(1), provenance="accepted"); bad.unlink(); os.mkfifo(bad); os.utime(bad, (1, 1))
+    go(rig, monkeypatch, [E(1)]); assert len(rig.calls) == 1
+@pytest.mark.parametrize("which", ["request", "receipt"])
+def test_passing_read_error_does_not_lose_a_good_request(rig, monkeypatch, which):
+    p = rig.write(rig.policy(), evidence=E(1), provenance="accepted"); authority(monkeypatch, snapshot(E(1)))
+    broken = (p if which == "request" else p.with_suffix(".receipt")).resolve(); real = Path.read_bytes
+    def read(path):
+        if path.resolve() == broken: raise OSError(24, "Too many open files")
+        return real(path)
+    with monkeypatch.context() as m: m.setattr(Path, "read_bytes", read); rig.scan()
+    rig.scan(); assert len(rig.calls) == 1, reasons()
+
+# ---- GAP 5: fail each write of the first save in turn
+@pytest.mark.parametrize("nth", [1, 2, 3])
+def test_each_first_write_can_fail(rig, monkeypatch, nth):
+    rig.write(rig.policy(), evidence=E(1), provenance="accepted"); authority(monkeypatch, snapshot(E(1)))
+    real, n = A.write_json_atomic, []
+    def w(p, v):
+        n.append(Path(p).name)
+        if len(n) == nth: raise OSError("disk full")
+        return real(p, v)
+    with monkeypatch.context() as m: m.setattr(A, "write_json_atomic", w); rig.scan()
+    assert rig.calls == [] and len(n) == nth, n
+    rig.scan(); assert len(rig.calls) == 1
+def test_deleted_state_still_holds(rig, monkeypatch):
+    go(rig, monkeypatch, [E(1)]); Path("watcher_trigger_approvals/state.json").unlink()
+    go(rig, monkeypatch, seq(*range(1, 6))); assert len(rig.calls) == 1
+
+# ---- GAP 4: what does the journal say after a reboot?
+@pytest.mark.parametrize("step", [None, 3, 5])
+def test_limit_unknown_child_after_reboot(rig, monkeypatch, step):
+    def launch(a, scope, *, _approval_hook):
+        if step: _approval_hook.intent(step, ["x"])
+        raise SystemExit
+    with monkeypatch.context() as m:
+        m.setattr(dispatch, "dispatch_learning_loop", launch)
+        with pytest.raises(SystemExit): go(rig, m, [E(1)])
+    monkeypatch.setattr(A, "boot_id", lambda: "boot-2"); go(rig, monkeypatch, seq(1, 2, 3, 4))
+    j = list(Path("watcher_trigger_approvals").glob("children-*.jsonl"))
+    print("JOURNAL steps", [json.loads(l)["step"] for f in j for l in f.read_text().splitlines()], "reasons", reasons(), "streak", lim()["streak"])
+    assert rig.calls == [] and "LAUNCH_UNRESOLVED" in reasons()
+def test_limit_block_does_not_stop_selfplay(rig, monkeypatch):
+    monkeypatch.setattr(dispatch, "_validate_selfplay_request", lambda *a: True)
+    monkeypatch.setattr(dispatch, "dispatch_selfplay", lambda *a: rig.calls.append("selfplay") or True)
+    def launch(a, scope, *, _approval_hook): _approval_hook.intent(3, ["x"]); raise SystemExit
+    with monkeypatch.context() as m:
+        m.setattr(dispatch, "dispatch_learning_loop", launch)
+        with pytest.raises(SystemExit): go(rig, m, [E(1)])
+    Path("agents").mkdir(exist_ok=True); rig.queue(request_type="selfplay_retrain"); rig.scan(); assert rig.calls == ["selfplay"]
+
+# ---- NITs
+@pytest.mark.parametrize("mode,want", [("person", "WAITING_FOR_PERSON"), ("watcher", "REFUSED")])
+def test_real_audit_artifact_still_refused(rig, mode, want):
+    from chapter_13_triggers import AUDIT_ONLY_SCHEMA
+    rig.policy(mode); assert rig.process(rig.queue(request_type="x", status="audit_only", schema=AUDIT_ONLY_SCHEMA)) == want
+def test_observe_growth_of_kept_decisions(rig, monkeypatch):
+    rig.write(rig.policy(), evidence=E(1), provenance="accepted"); authority(monkeypatch, None)
+    for i in range(40): rig.watcher._pipeline_running = bool(i % 2); rig.scan()
+    s = state(); print("kept", len(s.get("prior_decisions", {})), "notices", len(s["notices"]), "bytes", Path("watcher_trigger_approvals/state.json").stat().st_size)
+    assert rig.calls == []
+
+# ---- behaviour changes of round 2 that no attack point asked for
+def test_observe_request_file_gone_before_the_claim(rig, monkeypatch):
+    """Two callers: the other one archived the file. Round 1: ALREADY_DECIDED, nothing recorded."""
+    rig.policy(); authority(monkeypatch, snapshot(E(1)))
+    out = A.process(Path.cwd(), "pending_approval.json", halted=lambda: False, busy=lambda: False, launch=None,
+                    request_path="watcher_requests/gone.json")
+    print("GONE", out, [n["code"] for n in state()["notices"]]); assert out == "REFUSED"
+def test_observe_hold_notice_does_not_name_the_missing_draw(rig, monkeypatch, caplog):
+    go(rig, monkeypatch, seq(1, 2)); go(rig, monkeypatch, seq(1, 3, 4, 5))
+    n = state()["notices"][-1]; print("NOTICE", n, "LOG", [r.getMessage() for r in caplog.records if "lost recorded" in r.getMessage()][:1])
+    assert n["code"] == "AUTHORITY_UNAVAILABLE" and "2030-01-02" not in json.dumps(n) + caplog.text

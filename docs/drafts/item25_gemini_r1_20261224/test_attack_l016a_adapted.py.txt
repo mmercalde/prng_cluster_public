@@ -1,0 +1,201 @@
+"""Attack l016a on fix round 1 of item 25. Synthetic only. Each test asserts the wanted behaviour: red = a finding."""
+import json, os, subprocess, sys, time
+from pathlib import Path
+from types import SimpleNamespace
+import pytest
+from test_watcher_trigger_approval import (rig, evidence, snapshot, authority, records, state, go, orch, reasons)  # noqa
+from agents import watcher_dispatch as dispatch
+from agents import watcher_trigger_approval as A
+
+
+def limits(): return next(iter(state()["limits"].values()))   # one block in the fix, per stream in the first build
+def streak(): return limits()["streak"]
+def three(rig, mp):
+    for n in (1, 4, 7):
+        go(rig, mp, [evidence(i) for i in range(1, n + 1)])
+    assert len(rig.calls) == 3 and streak() == 3
+def other(i, **k): return dict(evidence(i, **k), stream_id="other-arm")
+
+# B2: another live process holds the claim; and the request written during a retrain is recorded afterwards
+def test_b2_other_process_holds_claim(rig, monkeypatch):
+    from chapter_13_acceptance import ValidationResult as V
+    o = orch(rig, monkeypatch, V.ACCEPT, "RETRAIN")
+    Path("watcher_trigger_approvals").mkdir()
+    code = "import fcntl,sys\nf=open('watcher_trigger_approvals/claim.lock','a')\nfcntl.flock(f,fcntl.LOCK_EX)\nprint('held',flush=True)\nsys.stdin.read()"
+    p = subprocess.Popen([sys.executable, "-c", code], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    try:
+        assert p.stdout.readline().strip() == "held"
+        assert o.run_cycle()["outcome"] == "pending_approval"
+        rig.scan(); assert rig.calls == []
+    finally:
+        p.communicate("")
+    rig.scan(); assert rig.calls == ["steps_3_5_6"]
+def test_b2_request_written_during_retrain_gets_a_recorded_answer(rig, monkeypatch):
+    m = rig.policy(); g1, g2 = evidence(1), evidence(2)
+    def launch(a, scope, **k):
+        rig.calls.append(scope)
+        rig.write(m, evidence=g2, provenance="accepted"); return True
+    monkeypatch.setattr(dispatch, "dispatch_learning_loop", launch)
+    go(rig, monkeypatch, [g1]); authority(monkeypatch, snapshot(g1, g2)); rig.scan()
+    assert len(rig.calls) == 1 and sorted(reasons()) == ["COOLDOWN", "ELIGIBLE"]
+
+# B3
+def test_b3_streams_back_and_forth(rig, monkeypatch):
+    for n in range(1, 14):
+        g = [evidence(i) if i % 2 else other(i) for i in range(1, n + 1)]
+        go(rig, monkeypatch, g)
+    assert len(rig.calls) == 3
+def test_b3_new_stream_brings_its_own_older_draws_cap(rig, monkeypatch):
+    """The new stream's list holds older draws the state never saw, one an old hit."""
+    three(rig, monkeypatch)
+    old = [dict(other(i, hit=(i == 11)), draw_id=f"2029-12-{i}:midday") for i in (10, 11, 12)]
+    go(rig, monkeypatch, old + [evidence(i) for i in range(1, 8)] + [other(8)])
+    assert len(rig.calls) == 3, limits()
+def test_b3_new_stream_brings_its_own_older_draws_cooldown(rig, monkeypatch):
+    go(rig, monkeypatch, [evidence(1)])
+    old = [dict(other(i), draw_id=f"2029-12-{i}:midday") for i in (10, 11, 12)]
+    go(rig, monkeypatch, old + [evidence(1), other(2)])
+    assert len(rig.calls) == 1
+
+# G1
+@pytest.mark.parametrize("step,charge", [(3, 0), (5, 1)])
+def test_g1_real_killed_child(rig, monkeypatch, step, charge):
+    from agents import watcher_loop
+    import importlib
+    real = importlib.util.spec_from_file_location("wl", watcher_loop.__file__)
+    mod = importlib.util.module_from_spec(real); real.loader.exec_module(mod)
+    monkeypatch.setattr(watcher_loop, "proc_start_time", mod.proc_start_time)
+    seen = []
+    def launch(a, scope, *, _approval_hook):
+        p = subprocess.Popen(["sleep", "30"], start_new_session=True)
+        k = _approval_hook.intent(step, ["x"]); _approval_hook.started(k, p.pid)
+        seen.append([c["state"] for c in watcher_loop.child_states(next(Path("watcher_trigger_approvals").glob("children-*"))).values()])
+        p.kill(); p.wait(); return False
+    with monkeypatch.context() as m:
+        m.setattr(dispatch, "dispatch_learning_loop", launch); go(rig, m, [evidence(1)])
+    assert seen == [["alive"]] and streak() == charge
+    go(rig, monkeypatch, [evidence(i) for i in range(1, 5)]); assert len(rig.calls) == 1
+def test_g1_unknown_child_after_reboot_recovers(rig, monkeypatch):
+    """Intent without a started row, then a new boot: no child of the old boot can be alive."""
+    def launch(a, scope, *, _approval_hook):
+        _approval_hook.intent(3, ["x"]); raise SystemExit
+    with monkeypatch.context() as m:
+        m.setattr(dispatch, "dispatch_learning_loop", launch)
+        with pytest.raises(SystemExit): go(rig, m, [evidence(1)])
+    monkeypatch.setattr(A, "boot_id", lambda: "boot-2")
+    go(rig, monkeypatch, [evidence(i) for i in range(1, 5)]); assert len(rig.calls) == 1, reasons()
+
+# G2, G3
+def test_g2_accepted_full_reset(rig, monkeypatch):
+    from chapter_13_acceptance import ValidationResult as V
+    orch(rig, monkeypatch, V.ACCEPT, "FULL_RESET").run_cycle(); rig.scan()
+    assert rig.calls == [] and reasons() == ["PROPOSAL_ACTION_MISMATCH"]
+def test_g2_person_mode_wait_still_asks_person(rig, monkeypatch):
+    from chapter_13_acceptance import ValidationResult as V
+    orch(rig, monkeypatch, V.ACCEPT, "WAIT", setting="person").run_cycle()
+    assert Path("pending_approval.json").exists()
+def test_g3_llm_switched_off(rig, monkeypatch):
+    o = orch(rig, monkeypatch); o.use_llm = False; o.run_cycle(); rig.scan()
+    assert rig.calls == [] and records()[0]["outcome"] == "pending"
+
+# G4
+def test_g4_back_to_person_can_approve(rig, monkeypatch):
+    rig.write(rig.policy("person")); m = rig.policy("watcher"); assert m.approve_request() is False
+    m = rig.policy("person"); ran = []; monkeypatch.setattr(m, "execute_learning_loop", lambda s: ran.append(s) or True)
+    assert m.approve_request() and ran == [[3, 5, 6]]
+def test_g4_other_action_still_the_persons(rig, monkeypatch):
+    from chapter_13_triggers import TriggerAction
+    m = rig.policy("watcher"); rig.write(m, TriggerAction.FULL_PIPELINE); ran = []
+    monkeypatch.setattr(m, "execute_learning_loop", lambda s: ran.append(s) or True)
+    assert m.approve_request() and len(ran) == 1
+
+# G6
+def test_g6_marker_only_after_failed_first_save(rig, monkeypatch):
+    """First save fails after the marker is on disk: nothing was ever decided."""
+    real = A.write_json_atomic
+    def full(path, value):
+        if Path(path).name == "state.json": raise OSError("disk full")
+        return real(path, value)
+    with monkeypatch.context() as m:
+        m.setattr(A, "write_json_atomic", full); go(rig, m, [evidence(1)])
+    assert rig.calls == []
+    authority(monkeypatch, snapshot(evidence(1))); rig.scan(); assert len(rig.calls) == 1
+
+# G7: other ways one file can be bad
+@pytest.mark.parametrize("how", ["unreadable", "directory", "dangling", "receipt_unreadable", "receipt_garbage", "not_utf8"])
+def test_g7_bad_file_variants(rig, monkeypatch, how):
+    m = rig.policy(); bad = rig.write(m, evidence=evidence(1), provenance="accepted"); r = bad.with_suffix(".receipt")
+    if how == "unreadable": bad.chmod(0)
+    if how == "directory": bad.unlink(); bad.mkdir()
+    if how == "dangling": bad.unlink(); bad.symlink_to("nowhere")
+    if how == "receipt_unreadable": r.chmod(0)
+    if how == "receipt_garbage": r.write_bytes(b"{")
+    if how == "not_utf8": bad.write_bytes(b"\xff\xfe\xff")
+    if how != "dangling": os.utime(bad, (1, 1))
+    go(rig, monkeypatch, [evidence(1)]); assert len(rig.calls) == 1
+
+# G8
+def test_g8_pending_is_not_approved_for_a_later_draw_or_boot(rig, monkeypatch):
+    m = rig.policy(); rig.write(m, evidence=evidence(1), provenance="accepted")
+    authority(monkeypatch, None); rig.scan(); assert reasons() == ["AUTHORITY_UNAVAILABLE"]
+    authority(monkeypatch, snapshot(evidence(1), evidence(2))); rig.scan()
+    assert rig.calls == [] and reasons() == ["MISMATCH_CYCLE_ID"]
+    rig.write(m, evidence=evidence(2), provenance="accepted"); authority(monkeypatch, None); rig.scan()
+    monkeypatch.setattr(A, "boot_id", lambda: "b2"); authority(monkeypatch, snapshot(evidence(1), evidence(2))); rig.scan()
+    assert rig.calls == [] and "STALE_BOOT" in reasons()
+
+# G9
+def test_g9_hit_withdrawn_from_history(rig, monkeypatch):
+    """The draw that reopened the cap is no longer counted (the provider drops it)."""
+    three(rig, monkeypatch)
+    m7 = [evidence(i) for i in range(1, 8)]
+    authority(monkeypatch, snapshot(*m7, evidence(8, hit=True))); rig.scan(); rig.write(rig.policy(), evidence=evidence(1), provenance="accepted"); rig.scan()
+    assert streak() == 0
+    go(rig, monkeypatch, m7 + [evidence(9), evidence(10), evidence(11)])
+    assert len(rig.calls) == 3, limits()
+def test_g9_history_loses_recorded_draws(rig, monkeypatch):
+    """Item 26 returns only the last draw of the same stream: records went missing."""
+    go(rig, monkeypatch, [evidence(i) for i in range(1, 6)])
+    go(rig, monkeypatch, [evidence(i) for i in (9, 10, 11)])
+    assert len(rig.calls) == 1, reasons()
+
+# G10: other faults from the provider
+@pytest.mark.parametrize("fault", ["unknown_charge_draw", "out_of_order", "changed_charge"])
+def test_g10_bad_history_does_not_stop_selfplay(rig, monkeypatch, fault):
+    monkeypatch.setattr(dispatch, "_validate_selfplay_request", lambda *a: True)
+    monkeypatch.setattr(dispatch, "dispatch_selfplay", lambda *a: rig.calls.append("selfplay") or True)
+    c = {"id": "x", "kind": "refused_retrain", "cycle_id": "c", "draw_id": "draw-1"}
+    go(rig, monkeypatch, [evidence(1), evidence(2)]); rig.calls.clear()
+    gs, ch = {"unknown_charge_draw": ([evidence(1), evidence(2)], [dict(c, draw_id="nope")]),
+              "out_of_order": ([evidence(2), evidence(1)], []), "changed_charge": ([evidence(1), evidence(2)], [c, dict(c, cycle_id="z")])}[fault]
+    authority(monkeypatch, snapshot(*gs, charges=ch)); rig.queue(request_type="selfplay_retrain"); Path("agents").mkdir()
+    rig.scan(); assert rig.calls == ["selfplay"]
+
+# N1: the dispatch log line HEAD writes for a rejected audit-only selfplay file
+def test_n1_rejection_is_logged_as_head(rig, monkeypatch):
+    log = []; monkeypatch.setattr(dispatch, "_log_dispatch_decision", lambda *a, **k: log.append(a[3]))
+    rig.policy("person"); rig.process(rig.queue(request_type="selfplay_retrain", status="audit_only"))
+    assert log == ["REJECTED"]
+def test_person_audit_only_unknown_type_as_head(rig):
+    rig.policy("person"); assert rig.process(rig.queue(request_type="zzz", status="audit_only")) == "UNKNOWN_TYPE"
+
+# late grading: draw 3 is counted only after draw 4, and the list is chronological as READY's handoff asks
+def test_late_counted_draw_in_chronological_list(rig, monkeypatch):
+    go(rig, monkeypatch, [evidence(1), evidence(2), evidence(4)])
+    assert len(rig.calls) == 1
+    full = [evidence(i) for i in range(1, 9)]
+    go(rig, monkeypatch, full); assert len(rig.calls) == 2, reasons()
+# B1: a person cycle with the whole agents package unavailable
+def test_b1_person_cycle_without_agents_package(rig, monkeypatch):
+    from chapter_13_acceptance import ValidationResult as V
+    for up, res, act in ((True, V.ACCEPT, "RETRAIN"), (True, V.ESCALATE, "ESCALATE"), (False, None, None)):
+        o = orch(rig, monkeypatch, res, act, llm_up=up, setting="person")
+        with monkeypatch.context() as m:
+            for k in [k for k in sys.modules if k == "agents" or k.startswith("agents.")]: m.delitem(sys.modules, k)
+            m.setitem(sys.modules, "agents", None)
+            assert o.run_cycle()["outcome"] in ("pending_approval", "escalated")
+        assert Path("pending_approval.json").exists(); Path("pending_approval.json").unlink()
+def test_retry_keeps_the_record_its_notice_names(rig, monkeypatch):
+    m = rig.policy(); rig.write(m, evidence=evidence(1), provenance="accepted")
+    authority(monkeypatch, None); rig.scan(); authority(monkeypatch, snapshot(evidence(1))); rig.scan()
+    assert {n["approval_id"] for n in state()["notices"]} <= {r["approval_id"] for r in records()} | set(state().get("prior_decisions", {}))
