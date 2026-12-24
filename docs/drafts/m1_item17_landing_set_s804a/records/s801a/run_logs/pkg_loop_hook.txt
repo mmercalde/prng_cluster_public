@@ -1,0 +1,3 @@
+== pkg loop_hook rc=0
+17 passed, 4 warnings in 43.94s
+peak 517072 KB, 44.73 s

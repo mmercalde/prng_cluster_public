@@ -1,0 +1,11 @@
+control 0 35 passed, 4 warnings, 151 subtests passed in 2.04s
+CAUGHT     F1 no comma or semicolon behind a name | 2 failed, 35 passed, 4 warnings, 149 subtests passed in 2.07s | ['test_only_a_whole_released_name_by_itself_is_shown']
+CAUGHT     F2 no [ in front of a name | 1 failed, 35 passed, 4 warnings, 150 subtests passed in 1.80s | ['test_only_a_whole_released_name_by_itself_is_shown']
+CAUGHT     F3 the pair keeps the name without .json | 2 failed, 35 passed, 4 warnings, 149 subtests passed in 1.68s | ['test_a_held_pointer_digest_is_not_opened_by_a_second_damaged_block']
+CAUGHT     F4 the pair keeps the sum in small letters | 2 failed, 35 passed, 4 warnings, 149 subtests passed in 1.70s | ['test_a_held_pointer_digest_is_not_opened_by_a_second_damaged_block']
+CAUGHT     H1 _halted prints around the last check | 10 failed, 33 passed, 4 warnings, 143 subtests passed in 1.69s | ['test_7_every_site_is_listed', 'test_both_ways_out_go_through_the_last_check', 'test_the_reason_of_the_stop_file']
+CAUGHT     H2 LoopRunner.out no longer passes the last check | 6 failed, 33 passed, 4 warnings, 147 subtests passed in 1.78s | ['test_both_ways_out_go_through_the_last_check', 'test_every_printed_line_passes_the_last_check', 'test_the_reason_of_the_stop_file']
+CAUGHT     H3 _halted says nothing | 9 failed, 34 passed, 4 warnings, 143 subtests passed in 1.79s | ['test_7_every_site_is_listed', 'test_the_reason_of_the_stop_file']
+CAUGHT     H4 a cut released name is shown | 18 failed, 34 passed, 4 warnings, 134 subtests passed in 2.30s | ['test_a_released_name_opens_no_other_name_of_the_same_second', 'test_only_a_whole_released_name_by_itself_is_shown', 'test_stray_process_line', 'test_the_reason_of_the_stop_file']
+caught 8 of 8
+control again 0 35 passed, 4 warnings, 151 subtests passed in 3.22s

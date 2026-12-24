@@ -1,0 +1,3 @@
+loop's own line shows the staged name: False
+kill switch's log line shows it: True
+text handed to cluster_notify.sh shows it: True

@@ -1,0 +1,2 @@
+FAILED tests/test_b140_loop_staged_name.py::TestEverySite::test_7_every_site_is_listed
+1 failed, 33 passed, 136 subtests passed in 1.46s

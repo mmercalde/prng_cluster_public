@@ -35,6 +35,7 @@ if str(_REPO_ROOT) not in sys.path:
 
 import pool_contract as PC
 from miner.dataset_authority import read_pointer_manifest
+from scripts import stage_release as SR
 import utils.dataset_release as DR
 from utils.dataset_release import (
     GRADER,
@@ -1564,6 +1565,156 @@ class TestCheckReleased(unittest.TestCase):
                 with self.assertRaises(DatasetNotReleased) as ctx:
                     _sealed(DR.check_released, staged)
                 self.assertEqual(ctx.exception.reason, "file lies in staging directory")
+
+
+class TestRecordKinds(unittest.TestCase):
+    """The line kinds of REV9 sections 5.2 and 9.4 in ``check_released`` (M1 item 17)."""
+
+    @staticmethod
+    def _line(sha: str, **fields) -> dict:
+        return {"schema": _RECORD_SCHEMA, "sha256": sha, **fields}
+
+    def _old_version(self, td: str):
+        fx = _setup_stream(Path(td))
+        v_old, _vid, old_sha, _ = _write_version_file(fx["root"], _STAMP_B, _ROWS_A[:2])
+        return fx, v_old, old_sha
+
+    def test_reads_go_on_after_the_bootstrap_line(self):
+        with _sandbox() as td:
+            fx, v_old, old_sha = self._old_version(td)
+            _append_release_line(fx["record_path"], self._line(old_sha, kind="bootstrap", record_count=2))
+            for role in (READER, GRADER, RELEASE):
+                self.assertEqual(check_released(v_old, role=role, root=fx["root"]).admitted_as, "released")
+                self.assertEqual(check_released(fx["vpath"], role=role, root=fx["root"]).admitted_as, "released")
+
+    def test_a_bootstrap_line_copied_by_the_repair_step_stops_no_read(self):
+        """The real repair step, inside the real ``--stage``, on a made-up practice stream."""
+        with _sandbox() as td:
+            fx, v_old, old_sha = self._old_version(td)
+            # published before today, or --stage refuses: the clock would be behind the released version
+            _write_pointer(fx["ptr_path"], dict(fx["ptr_dict"], published_utc="2020-01-03T12:00:00.000000Z"))
+            vault = Path(td) / "vault.json"
+            vault.write_text(json.dumps(_ROWS_C), encoding="ascii")
+            line = self._line(fx["sha"], kind="bootstrap", record_count=3)
+            _append_release_line(fx["record_path"], line)
+            _append_release_line(fx["record_path"], self._line(old_sha, phase="released"))
+            argv = ["--root", str(fx["root"]), "--stream-id", "synthetic", "--stage", "--source", f"vault:{vault}"]
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(_sealed(SR.main, argv), 0)
+            last = json.loads(fx["record_path"].read_text(encoding="ascii").splitlines()[-1])
+            self.assertEqual(last, dict(line, phase="released", recovered=True, released_utc=last["released_utc"]))
+            staged = json.loads(fx["cand_ptr_path"].read_text())
+            cand = fx["root"] / staged["filename"]
+            self.assertNotEqual(staged["sha256"], fx["sha"])
+
+            def reads():
+                for role in (READER, GRADER, RELEASE):
+                    for target in (fx["vpath"], v_old):
+                        self.assertEqual(check_released(target, role=role, root=fx["root"]).admitted_as, "released")
+                for role in (GRADER, RELEASE):
+                    self.assertEqual(check_released(cand, role=role, root=fx["root"]).admitted_as, "candidate")
+                with self.assertRaises(DatasetNotReleased) as ctx:
+                    check_released(cand, role=READER, root=fx["root"])
+                self.assertFalse(ctx.exception.reason.startswith("release record"), ctx.exception.reason)
+
+            reads()
+            _append_release_line(fx["record_path"], last)  # the same copy a second time
+            reads()
+            _append_release_line(fx["record_path"], self._line(fx["sha"], kind="withdrawn"))
+            for role in (READER, GRADER, RELEASE):
+                with self.assertRaises(DatasetNotReleased) as ctx:
+                    check_released(fx["vpath"], role=role, root=fx["root"])
+                self.assertEqual(ctx.exception.reason, "dataset version is withdrawn")
+                self.assertEqual(check_released(v_old, role=role, root=fx["root"]).admitted_as, "released")
+
+    def test_only_a_completed_root_beside_is_released(self):
+        for phase, placement, admitted in (
+            ("completed", "beside", True),
+            ("intent", "beside", False),
+            ("completed", "main", False),
+            ("intent", "main", False),
+        ):
+            with self.subTest(phase=phase, placement=placement), _sandbox() as td:
+                fx, v_old, old_sha = self._old_version(td)
+                _append_release_line(fx["record_path"], self._line(old_sha, kind="pending_root"))
+                _append_release_line(fx["record_path"], self._line(old_sha, kind="root", phase=phase, placement=placement))
+                copy = fx["root"] / "plain_copy.json"
+                copy.write_bytes(v_old.read_bytes())
+                for target in (v_old, copy):
+                    for role in (READER, GRADER, RELEASE):
+                        if admitted:
+                            self.assertEqual(check_released(target, role=role, root=fx["root"]).admitted_as, "released")
+                            continue
+                        with self.assertRaises(DatasetNotReleased) as ctx:
+                            check_released(target, role=role, root=fx["root"])
+                        self.assertEqual(ctx.exception.reason, "dataset is a root that is not released")
+                self.assertEqual(check_released(fx["vpath"], role=READER, root=fx["root"]).admitted_as, "released")
+
+    def test_root_main_is_released_by_the_pointer_and_then_by_its_released_line(self):
+        with _sandbox() as td:
+            fx = _setup_stream(Path(td))
+            root_path, vid, sha, data = _write_version_file(fx["root"], _STAMP_B, _ROWS_B)
+            _append_release_line(fx["record_path"], self._line(sha, kind="pending_root"))
+            _append_release_line(fx["record_path"], self._line(sha, kind="root", phase="intent", placement="main"))
+            _write_pointer(fx["root"] / "daily3_candidate.json", _make_pointer_dict(vid, sha, data, _ROWS_B))
+            for role in (READER, GRADER, RELEASE):
+                with self.assertRaises(DatasetNotReleased):
+                    check_released(root_path, role=role, root=fx["root"])
+            _write_pointer(fx["ptr_path"], _make_pointer_dict(vid, sha, data, _ROWS_B))
+            self.assertEqual(check_released(root_path, role=READER, root=fx["root"]).admitted_as, "released")
+            _append_release_line(fx["record_path"], self._line(sha, phase="released"))
+            _p, vid3, sha3, data3 = _write_version_file(fx["root"], _STAMP_C, _ROWS_C)
+            _write_pointer(fx["ptr_path"], _make_pointer_dict(vid3, sha3, data3, _ROWS_C))
+            self.assertEqual(check_released(root_path, role=READER, root=fx["root"]).admitted_as, "released")
+
+    def test_withdrawn_wins_over_every_release_under_any_name(self):
+        with _sandbox() as td:
+            fx, v_old, old_sha = self._old_version(td)
+            copy = fx["root"] / "plain_copy.json"
+            copy.write_bytes(v_old.read_bytes())
+            self.assertEqual(check_released(copy, role=READER, root=fx["root"]).admitted_as, "old_keys")
+            for sha in (old_sha, fx["sha"]):
+                _append_release_line(fx["record_path"], self._line(sha, kind="withdrawn"))
+                _append_release_line(fx["record_path"], self._line(sha, phase="released"))
+            for target in (v_old, copy, fx["vpath"]):
+                for role in (READER, GRADER, RELEASE):
+                    with self.assertRaises(DatasetNotReleased) as ctx:
+                        check_released(target, role=role, root=fx["root"])
+                    self.assertEqual(ctx.exception.reason, "dataset version is withdrawn")
+
+    def test_damaged_kind_lines_stop_every_read(self):
+        sha = "a" * 64
+        lines = {
+            "unknown kind": self._line(sha, kind="note"),
+            "kind not text": self._line(sha, kind=["withdrawn"]),
+            "kind null": self._line(sha, kind=None, phase="released"),
+            "withdrawn with phase": self._line(sha, kind="withdrawn", phase="released"),
+            "pending root with phase": self._line(sha, kind="pending_root", phase="released"),
+            "bootstrap releasing": self._line(sha, kind="bootstrap", phase="releasing"),
+            "bootstrap unknown phase": self._line(sha, kind="bootstrap", phase="done"),
+            "bootstrap phase null": self._line(sha, kind="bootstrap", phase=None),
+            "bootstrap phase not text": self._line(sha, kind="bootstrap", phase=["released"]),
+            "root without phase": self._line(sha, kind="root", placement="beside"),
+            "root without placement": self._line(sha, kind="root", phase="completed"),
+            "root unknown phase": self._line(sha, kind="root", phase="complete", placement="beside"),
+            "root unknown placement": self._line(sha, kind="root", phase="completed", placement="side"),
+            "root placement not text": self._line(sha, kind="root", phase="completed", placement=["beside"]),
+            "kind word used as phase": self._line(sha, phase="withdrawn"),
+            "look-alike kind": self._line(sha, phase="released", Kind="withdrawn"),
+            "look-alike placement": self._line(sha, phase="released", **{"placement ": "main"}),
+        }
+        for kind in ("bootstrap", "pending_root", "withdrawn", "root"):
+            lines[f"{kind} without sha256"] = {
+                "schema": _RECORD_SCHEMA, "kind": kind, **({"phase": "completed", "placement": "beside"} if kind == "root" else {})
+            }
+        for label, line in lines.items():
+            with self.subTest(label), _sandbox() as td:
+                fx = _setup_stream(Path(td))
+                _append_release_line(fx["record_path"], line)
+                for role in (READER, GRADER, RELEASE):
+                    with self.assertRaises(DatasetNotReleased) as ctx:
+                        check_released(fx["vpath"], role=role, root=fx["root"])
+                    self.assertTrue(ctx.exception.reason.startswith("release record line has"), ctx.exception.reason)
 
 
 if __name__ == "__main__":

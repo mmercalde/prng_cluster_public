@@ -25,6 +25,7 @@ import fcntl
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -245,6 +246,10 @@ class Workspace:
         self.stream_id = st.get("stream_id")
         self.watch_pointer = _real(st["watch_pointer"]) if st.get("watch_pointer") else None
         self.ledger_dir = _real(st["ledger_dir"]) if st.get("ledger_dir") else None
+        # [item 17] what note_version learned; stays empty on a replay workspace
+        self.released_names = set()
+        self.withheld_digests = set()
+        self.withheld_beside = {}       # withheld digest -> (name, sha256) it stood beside, each pair
 
     @property
     def ledger(self):
@@ -514,6 +519,134 @@ def bind_stream(ws, watch_pointer_arg=None, ledger_dir_arg=None):
     return want, True
 
 
+# --------------------------------------------------------------------------- messages ----
+# [M1 item 17, row B140; owner 2026-12-11 9:17 AM and 9:52 AM; REV9 5.8.1] Outside replay no message
+# of this file shows the version id, file name, path or digest of a version that is not released, or
+# whose release state cannot be read: it shows the label staged-<time stamp>Z. The records in the
+# cycle folder keep the real values (REV9 5.8.1 rule 4). A replay workspace keeps every message as
+# it is and asks nothing about release (rule 6).
+NAME_WITHHELD = "VERSION_NAME_WITHHELD"
+_VERSION_IN_TEXT = re.compile(r"(daily3-[0-9]{8}T[0-9]{12}Z)-[0-9a-f]*(\.json)?", re.ASCII | re.I)
+# a whole version name standing by itself: only blanks, quotes and the marks of a path, an option or
+# a list may touch it
+_WHOLE_NAME = re.compile(r"""(?<![^\s'"/=(\[])(daily3-[0-9]{8}T[0-9]{12}Z-[0-9a-f]{12})(?:\.json)?"""
+                         r"""(?![^\s'",:;)\]])""", re.ASCII)
+# 5 is the shortest part of a digest that is looked for: runs of 4 are ordinary here (the year of a
+# draw key). A time stamp, alone or in a cycle id or label, is no digest and is stepped over.
+DIGEST_PART = 5
+_HEX_IN_TEXT = re.compile(r"((?:cyc_[0-9]{5}_)?[0-9]{8}T[0-9]{12}Z)|[0-9a-f]{%d,}" % DIGEST_PART,
+                          re.ASCII | re.I)
+
+
+def is_replay(ws):
+    return ws.marker.get("mode") == "replay"
+
+
+def version_released(ws, sha256):
+    """True only when the publication folder's current pointer or release record says so. That folder
+    is the one of the pointer the workspace marker declares (bind_stream: "publication dir")."""
+    from utils.dataset_release import release_status
+    return release_status(sha256, root=os.path.dirname(ws.watch_pointer)).released is True
+
+
+def note_version(ws, version_id, sha256, *more_digests):
+    """Remember for shown_text whether this version may be named. True when it may."""
+    if is_replay(ws):
+        return True
+    name = str(version_id)
+    digests = {d for d in (sha256, *more_digests) if isinstance(d, str) and d}
+    # a name counts as released only when it is a whole version name with its own digest: it ends in
+    # the first 12 characters
+    ok = (isinstance(sha256, str)
+          and re.fullmatch("daily3-[0-9]{8}T[0-9]{12}Z-" + re.escape(sha256[:12]), name) is not None
+          and version_released(ws, sha256))
+    if ok:
+        ws.released_names.add(name)
+        ws.withheld_beside.pop(sha256, None)
+        ws.withheld_digests.discard(sha256)
+        # another digest here is only claimed to be this version's: one that was withheld beside
+        # another pair of name and sha256 stays withheld until that pair is found released too. A
+        # damaged pair never is: nothing noted tells whose digest stood in it
+        for d in digests - {sha256}:
+            beside = ws.withheld_beside.get(d, set())
+            beside.discard((name, sha256))
+            if not beside:
+                ws.withheld_digests.discard(d)
+    else:
+        ws.released_names.discard(name)
+        ws.withheld_digests |= digests
+        for d in digests:
+            ws.withheld_beside.setdefault(d, set()).add((name, str(sha256)))
+    return ok
+
+
+def note_block(ws, block, *more_digests):
+    """note_version for a pointer manifest or a context's dataset block, whatever it holds."""
+    if not is_replay(ws) and isinstance(block, dict):
+        note_version(ws, block.get("version_id"), block.get("sha256"),
+                     block.get("manifest_sha256"), *more_digests)
+
+
+def shown_version(ws, name, sha256):
+    """`name` (a version id or version file name) as a message may show it."""
+    if is_replay(ws):
+        return name
+    from utils.staged_label import StagedLabelError, name_for_output
+    try:
+        return name_for_output(name, note_version(ws, str(name).removesuffix(".json"), sha256))
+    except StagedLabelError:
+        return NAME_WITHHELD
+
+
+def shown_text(ws, text):
+    """The last pass over every line this file prints. Outside replay a version name becomes its label
+    unless it is the whole name of a version found released, standing by itself. A run of hex digits
+    that shares DIGEST_PART digits in a row with a withheld digest becomes NAME_WITHHELD. Capitals
+    count as small letters in both. Before there is a workspace (ws None: a damaged marker is refused with its
+    own values in the text) no release can be asked about: every version name becomes its label and
+    every run of 64 or more hex digits NAME_WITHHELD."""
+    if ws is not None and is_replay(ws):
+        return text
+    released = ws.released_names if ws is not None else ()
+
+    def name(m):
+        whole = _WHOLE_NAME.match(m.string, m.start())
+        if whole and whole.group(1) in released:
+            return m.group(0)
+        return "staged-" + m.group(1)[len("daily3-"):]
+
+    withheld = [d.lower() for d in ws.withheld_digests] if ws is not None else []
+
+    def digest(m):
+        run = m.group(0).lower()
+        if ws is None and len(run) >= 64:
+            return NAME_WITHHELD
+        parts = () if m.group(1) else {run[i:i + DIGEST_PART] for i in range(len(run) - DIGEST_PART + 1)}
+        return NAME_WITHHELD if any(p in d for d in withheld for p in parts) else m.group(0)
+
+    return _HEX_IN_TEXT.sub(digest, _VERSION_IN_TEXT.sub(name, str(text)))
+
+
+def snapshot_changed_text(ws, fr, dataset):
+    """The refusal of _freeze: the frozen version against the pinned dataset block. The block holds
+    the version id, digests and path, so it is shown whole only when every version in it is
+    released and no digest in it is still withheld; else both labels and the names of the fields
+    that differ."""
+    whole = f"{fr.version_id} != {dataset}"
+    if is_replay(ws):
+        return whole
+    got, want = str(dataset.get("version_id")), dataset.get("sha256")
+    frozen, pinned = shown_version(ws, fr.version_id, fr.sha256), shown_version(ws, got, want)
+    pred = dataset.get("predecessor_sha256")
+    if frozen == fr.version_id and pinned == got and \
+            os.path.basename(str(dataset.get("path"))) in (got, f"{got}.json") and \
+            (pred is None or version_released(ws, pred)) and \
+            not any(d.lower() in whole.lower() for d in ws.withheld_digests):
+        return whole
+    differ = [k for k in ("version_id", "sha256") if getattr(fr, k) != dataset.get(k)]
+    return f"{frozen} != {pinned} (differs: {', '.join(differ)})"
+
+
 # --------------------------------------------------------------------------- children ----
 def proc_start_time(pid):
     """/proc/<pid>/stat field 22 (start time in clock ticks), or None."""
@@ -691,7 +824,15 @@ def assert_no_live_children(ws, cycle_dir):
     stray = scan_workspace_processes(ws)
     if stray:
         _refusal_line(cycle_dir, "CHILD_UNKNOWN", stray)
-        raise LoopRefusal("CHILD_UNKNOWN", f"processes in the workspace not in the journal: {stray}")
+        # [item 17] a stray command line can name the cycle's version file
+        if not is_replay(ws):
+            try:
+                ctx, _ = read_json(os.path.join(cycle_dir, "context.json"))
+                note_block(ws, ctx.get("dataset") if isinstance(ctx, dict) else None)
+            except Exception:  # noqa: BLE001 - e.g. RecursionError: the refusal below still comes
+                pass
+        raise LoopRefusal("CHILD_UNKNOWN", shown_text(
+            ws, f"processes in the workspace not in the journal: {stray}"))
 
 
 def _refusal_line(cycle_dir, code, detail):
@@ -1151,7 +1292,7 @@ class LoopRunner:
         self.histories = histories
         self.fixture = fixture
         self.c13_cmd = list(c13_cmd or [sys.executable, C13_SCRIPT])
-        self.out = out
+        self.out = lambda text: out(shown_text(ws, text))      # [item 17]
         self.max_cycles = max_cycles
         self.poll_seconds = poll_seconds
         self.claim = None
@@ -1253,12 +1394,13 @@ class LoopRunner:
         """Freeze this process on the cycle's snapshot (never the legacy alias, F37)."""
         from miner import dataset_authority as DA
         snap = ctx["snapshot_pointer"]
+        note_block(self.ws, ctx.get("dataset"))
         if sha256_file(snap["path"]) != snap["sha256"]:
             raise LoopRefusal("SNAPSHOT_CHANGED", snap["path"])
         DA.clear_frozen_dataset()
         fr = DA.freeze_run_dataset(DA.resolve_pointer(snap["path"]), run_label=ctx["cycle_id"])
         if fr.sha256 != ctx["dataset"]["sha256"] or fr.version_id != ctx["dataset"]["version_id"]:
-            raise LoopRefusal("SNAPSHOT_CHANGED", f"{fr.version_id} != {ctx['dataset']}")
+            raise LoopRefusal("SNAPSHOT_CHANGED", snapshot_changed_text(self.ws, fr, ctx["dataset"]))
         return fr
 
     def _pending_in_workspace(self):
@@ -1499,6 +1641,7 @@ class LoopRunner:
         if prev is not None and prev.get("watched_pointer_sha256") == wsha:
             return "wait", "pointer unchanged"
         manifest = json.loads(raw.decode("utf-8"))
+        note_block(self.ws, manifest, wsha)
         if prev is not None:
             exp_pred = prev["dataset"]["sha256"]
             if manifest.get("dataset_lineage_id") != prev["dataset"]["lineage_id"]:
@@ -1532,8 +1675,20 @@ class LoopRunner:
         DA.clear_frozen_dataset()
         fr = DA.freeze_run_dataset(DA.resolve_pointer(snap), run_label=cid)
         if not _inside(fr.path, self.ws.root):
-            raise LoopRefusal("STREAM_OUTSIDE_WORKSPACE", f"resolved version {fr.path}")
-        rows = PC.load_rows(fr.path)
+            name = os.path.basename(fr.path)
+            shown = shown_version(self.ws, name, fr.sha256)
+            raise LoopRefusal("STREAM_OUTSIDE_WORKSPACE",
+                              f"resolved version {fr.path if shown == name else shown}")
+        try:
+            rows = PC.load_rows(fr.path)
+        except Exception as e:  # noqa: BLE001 - [item 17] its text holds the version's full path
+            if is_replay(self.ws):
+                raise
+            unread = shown_text(self.ws, f"{type(e).__name__}: {e}")
+        else:
+            unread = None
+        if unread is not None:              # outside the except: the first error is not chained
+            raise LoopRefusal("DATASET_UNREADABLE", unread)
         gd = PC.latest_draw_key(rows)
         tg = PC.next_draw_key(gd)
         ck = load_checkpoint(self.ws)
@@ -2187,6 +2342,7 @@ def main_entry(watcher, args, *, c13_cmd=None, cwd=None):
     """WATCHER's --loop / --approve-loop / --reject-loop. Exit 0 done or waiting, 1 a cycle
     STOPPED, 2 refused."""
     modes = [m for m in ("loop", "approve_loop", "reject_loop") if getattr(args, m, None)]
+    ws = None
     try:
         if len(modes) != 1:
             raise LoopRefusal("LOOP_MODE", f"exactly one of --loop/--approve-loop/--reject-loop: "
@@ -2214,5 +2370,5 @@ def main_entry(watcher, args, *, c13_cmd=None, cwd=None):
             return r.approve(args.approve_loop, args.request_id, args.loop_runs_dir)
         return r.reject(args.reject_loop, args.request_id, args.reason, args.loop_runs_dir)
     except LoopRefusal as e:
-        print(f"[LOOP] REFUSED {e.code}: {e.detail}", flush=True)
+        print(shown_text(ws, f"[LOOP] REFUSED {e.code}: {e.detail}"), flush=True)
         return 2

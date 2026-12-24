@@ -1,0 +1,69 @@
+== base/package_i25_on_item20
+patching file agents/watcher_dispatch.py
+patching file agents/watcher_trigger_approval.py
+patching file chapter_13_orchestrator.py
+Hunk #1 succeeded at 49 with fuzz 1.
+Hunk #2 succeeded at 578 (offset 9 lines).
+Hunk #3 succeeded at 619 (offset 9 lines).
+Hunk #4 succeeded at 657 (offset 9 lines).
+Hunk #5 succeeded at 1522 (offset 19 lines).
+patching file chapter_13_triggers.py
+patching file docs/WATCHER_POLICIES_REFERENCE.md
+patching file tests/test_watcher_safety_repairs.py
+patching file tests/test_watcher_trigger_approval.py
+patching file watcher_policies.json
+rc=0
+== base/package_i7_on_item25
+patching file chapter_13_diagnostics.py
+patching file chapter_13_orchestrator.py
+Hunk #2 succeeded at 1336 (offset 34 lines).
+Hunk #3 succeeded at 1432 (offset 34 lines).
+patching file pool_contract.py
+patching file scripts/verify_dataset_publication.py
+patching file tests/test_u5_grading_output.py
+patching file tests/test_u5_verifier_chain.py
+patching file tests/test_u5_verifier_release_output.py
+rc=0
+== base/package_i45_land
+patching file agents/safety/kill_switch.py
+patching file agents/walk_forward_gate_io.py
+patching file agents/watcher_agent.py
+Hunk #6 succeeded at 3951 (offset 30 lines).
+Hunk #7 succeeded at 4094 (offset 30 lines).
+Hunk #8 succeeded at 4121 (offset 30 lines).
+Hunk #9 succeeded at 4209 (offset 30 lines).
+Hunk #10 succeeded at 4406 (offset 30 lines).
+Hunk #11 succeeded at 4454 (offset 30 lines).
+Hunk #12 succeeded at 4934 (offset 30 lines).
+Hunk #13 succeeded at 5261 (offset 30 lines).
+Hunk #14 succeeded at 5424 (offset 30 lines).
+Hunk #15 succeeded at 5469 (offset 30 lines).
+Hunk #16 succeeded at 5764 (offset 30 lines).
+patching file agents/watcher_dispatch.py
+patching file agents/watcher_loop.py
+patching file chapter_13_orchestrator.py
+Hunk #1 succeeded at 272 (offset 8 lines).
+patching file gate12_launch.sh
+patching file tests/test_gate12_cleantree_admission.py
+patching file tests/test_watcher_b109_loopback.py
+patching file tests/test_why_report_flags.py
+Hunk #1 succeeded at 1059 (offset 32 lines).
+patching file docs/WATCHER_HALT_RUNBOOK.md
+patching file tests/test_watcher_halt_persistence.py
+rc=0
+== base/package_lw45
+patching file docs/drafts/pwc_backup_stage4_v1/stage4_miner_launch.diff
+patching file tests/test_stage4_miner_launch.py
+patching file tests/test_why_report_auto.py
+rc=0
+== pkg/package_i17_s796a
+patching file agents/watcher_loop.py
+Hunk #6 succeeded at 1394 (offset 7 lines).
+Hunk #7 succeeded at 1641 (offset 7 lines).
+Hunk #8 succeeded at 1675 (offset 7 lines).
+Hunk #9 succeeded at 2342 (offset 7 lines).
+Hunk #10 succeeded at 2370 (offset 7 lines).
+patching file tests/test_b140_loop_staged_name.py
+patching file tests/test_dataset_release.py
+patching file tests/test_release_status.py
+patching file utils/dataset_release.py

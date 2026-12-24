@@ -1,0 +1,66 @@
+# M1 item 17 landing set (s804a). Base ebb6f688efc8799fb95d4d133ac5dfed2c719c78, AFTER items 25, 7 and 45.
+# 42 repository paths in ONE landing commit. Beta's exchange X-M1-ITEM17 R1 is already on main (e221909).
+# Form: kind, sha256 of the file after the commit, repository path, source in this folder.
+#
+# scripts/owner_land.py, by its checks: refuses none of the 42. None is in GOVERNED_FILES
+#   (scripts/gate12_parity_gate.py:174-185), in HAND_LANDED_FILES (agents/watcher_agent.py, gate12_launch.sh,
+#   scripts/gate12_parity_gate.py) or under HAND_LANDED_DIRS (miner/, agent_manifests/) (scripts/owner_land.py:86-87).
+#   agents/watcher_loop.py is not hand-landed. The package changes neither agents/watcher_agent.py nor
+#   miner/dataset_authority.py nor agents/safety/kill_switch.py (limits 1, 2 and 24 name them; not touched).
+# s801a's 12 logs stand in records/s801a/run_logs/, which .gitignore does not match: all 42 go through owner_land.py (lead, 2:52 PM).
+#
+# The to-do sum is valid on ebb6f68 only; after items 25, 7 and 45 change the to-do, it is rebuilt by ROW_B232.md
+#   and its sum is that file's on the landing day.
+
+modify  247a886c58555f9b9f289bd8c12d3f40042176b0ca9c2753ba232633ca8c575a  agents/watcher_loop.py  <- package_i17_land.diff
+modify  cf8c536b554308657e4288141be623280d0f49faf48437ee54857d5fa8f42922  utils/dataset_release.py  <- package_i17_land.diff
+modify  9e5bea50d37d6bcf3087f632393cec72f12b004d921091d58e4f44b459cd943a  tests/test_dataset_release.py  <- package_i17_land.diff
+new     30d79176837c129986da20092ce5c4a40484ef6ffc2856ec5c0edf8b8d3f28e2  tests/test_release_status.py  <- package_i17_land.diff
+new     c9f439d20e26f123ebf9d6eaa93bed8ae2d104a37f860ab2c20f099db4f33dff  tests/test_b140_loop_staged_name.py  <- package_i17_land.diff
+modify  9154c00f45b01474d11859029e5362b43ce024411ec18690500c60be9c370e24  docs/TODO_CONSOLIDATED.md  <- todo_edit.diff (on ebb6f68; see above)
+new     7f5943fd348897dd2be30010c45c0a65020d21cca48ff861ebd3e5c993244cee  docs/drafts/m1_item17_behind_s801a/READY_i17_s801a.md  <- land_elsewhere/READY_i17_s801a.md (the path the test file's comment names; not landed at its source path)
+new     d74e95b025c00ba1520f37cb1f68df4ab2bef1abd573fd9ac0d93ad31ae4f680  docs/drafts/m1_item17_landing_set_s804a/READY_i17_land.md
+new     a555455f7c54b72a9302eabb1f2b511beaa4b8b5f484e7c7d82344cfdb85ecf9  docs/drafts/m1_item17_landing_set_s804a/PROOF_LIST_i17.md
+new     see-SHA256SUMS                                                    docs/drafts/m1_item17_landing_set_s804a/REPORT_s804a.md
+new     459993e5788ad2d7df51c2c476dbbcc44e4b1df8492a6c2b038bc5124b09124d  docs/drafts/m1_item17_landing_set_s804a/ROW_B232.md
+new     see-SHA256SUMS                                                    docs/drafts/m1_item17_landing_set_s804a/landing_paths.txt
+new     1fca1630f28d2a8dd3b3fadcfa60ce56039d6c5b4f1a9fcd907168c5a43fed1c  docs/drafts/m1_item17_landing_set_s804a/package_i17_land.diff
+new     c8de481a8fd4ad97ee4c4fdc26cc796248e568bb0022d6a4d18bd4c418627f91  docs/drafts/m1_item17_landing_set_s804a/todo_edit.diff
+new     see-SHA256SUMS                                                    docs/drafts/m1_item17_landing_set_s804a/SHA256SUMS
+new     6ef95de5f9ebe8be4578e9ece3738c8a3e45711efe76553f250f5da3cc6b4ff8  docs/drafts/m1_item17_landing_set_s804a/records/ATTACK_l068a.md
+new     4ef674483d165a69f5408e439aefd09f80d114203200b48a3212c95c9389fda9  docs/drafts/m1_item17_landing_set_s804a/records/ATTACK_l079a.md
+new     b926c20feeddb0234a345941769f5e42a4d03706fdc1bde55b324fedb1069309  docs/drafts/m1_item17_landing_set_s804a/records/ATTACK_s791a.md
+new     b3d1335ccf46c8caef365e400641134091d8a554442583f9d3abeee329f4a7a5  docs/drafts/m1_item17_landing_set_s804a/records/CHANGES_s788a.md
+new     eb7e4050ea9699f8604774efe7838d79c5e4cb3d4df17f417eda93b1fe99d820  docs/drafts/m1_item17_landing_set_s804a/records/READY_i17_s788a.md
+new     ccd3acdf8fd6f07d7cb846dd5f055c6d264b6c07ba763b532884264af5629dac  docs/drafts/m1_item17_landing_set_s804a/records/READY_i17_s796a.md
+new     2c29552fe424cd6f76fff3b8ff4a5158dab845396e63c95e4aa417a5915995a3  docs/drafts/m1_item17_landing_set_s804a/records/READ_s800a.md
+new     62688648843f0bf7e98072df6a8640f3f32f4da96839c8027338b1fb2fa6f675  docs/drafts/m1_item17_landing_set_s804a/records/REPORT_s788a.md
+new     ea6a4fb4ef796f97137d947045c02680d5151cfb5d0338dd9d7cb23c46a7f0a4  docs/drafts/m1_item17_landing_set_s804a/records/REPORT_s796a.md
+new     dcae79ddfad9f3ceb7bd9cb02a48f5639354af158dc50982138b9b32abd36371  docs/drafts/m1_item17_landing_set_s804a/records/s801a/REPORT_s801a.md
+new     29c5e04e02b19d6ccdb5cba337f3dbc0fa99d732591c1141deae17b119650485  docs/drafts/m1_item17_landing_set_s804a/records/s801a/SHA256SUMS_s801a
+new     13ee2cee195eaad2a9c5e961e78c58a77d718527c28ab0fbcd909b518fb94dc2  docs/drafts/m1_item17_landing_set_s804a/records/s801a/checks/alert_probe.py
+new     6270903ad678a82117dc9d6c8776dab6c35fae46de9c49ad6fb4d9ff0612e29b  docs/drafts/m1_item17_landing_set_s804a/records/s801a/checks/plant_s801a.py
+new     a7b4279d9be76bb5f366216d31fa64498b73f9479b7110acccca694354dabf6d  docs/drafts/m1_item17_landing_set_s804a/records/s801a/checks/suite.sh
+new     fdd22839621d3247943a1f194d7d8f2f7ab07a402c3c63f9f1c9e3ca17531348  docs/drafts/m1_item17_landing_set_s804a/records/s801a/delta_since_s796a.diff
+new     c8246228ac4b8a67f32f15c107698bdaae367cd64cf57557329f4585884fd5df  docs/drafts/m1_item17_landing_set_s804a/records/s801a/run_logs/alert_probe.txt 
+new     7c78fdb66efdb4389b70e511fdee2e86031ab4d5583fec130c91956e960ab8cf  docs/drafts/m1_item17_landing_set_s804a/records/s801a/run_logs/apply.txt 
+new     aca4f01cbeff73e0afe83d4b94f3cc07546b23b871cbc9934db265cd75808ffc  docs/drafts/m1_item17_landing_set_s804a/records/s801a/run_logs/old_test_file_on_new_tree.txt 
+new     f1d7877acdfc1c8fde7af6c9c0b99672c1c91ab402d4bf20aa1690acb4fbadcf  docs/drafts/m1_item17_landing_set_s804a/records/s801a/run_logs/pkg_b140.txt 
+new     e8385d4a2c0648513fe809c032cced58b35bdb9a038af53ecde5f4dbe18136b8  docs/drafts/m1_item17_landing_set_s804a/records/s801a/run_logs/pkg_dataset_release.txt 
+new     593a443ae81f1509a8db54b64d993f1f14b94f9428600d2163caca69dee62b6c  docs/drafts/m1_item17_landing_set_s804a/records/s801a/run_logs/pkg_halt.txt 
+new     3ac853749b8add6f1a4c46d7fc885775caaf5a4ab77eee91cf8c515ef59c3fe6  docs/drafts/m1_item17_landing_set_s804a/records/s801a/run_logs/pkg_histories.txt 
+new     cb7a95268fe2c10476cc201baf73f73b38bf0ddd4c595db8db9d0fae2ccf5fe6  docs/drafts/m1_item17_landing_set_s804a/records/s801a/run_logs/pkg_lane_a.txt 
+new     6ad75e5d8e43d368e07c9ed47c132f1b79d119a602c2d4276b6610c58462073a  docs/drafts/m1_item17_landing_set_s804a/records/s801a/run_logs/pkg_loop_hook.txt 
+new     d26961fb2737512ece0ef7d75fa1e68119e16db5736dbfed6348f8567971f6ca  docs/drafts/m1_item17_landing_set_s804a/records/s801a/run_logs/pkg_release_status.txt 
+new     f3f643567772ff7a722ef7569143f4cfb0b792844ddde20d51365cac523c6fd7  docs/drafts/m1_item17_landing_set_s804a/records/s801a/run_logs/planted.txt 
+new     e95892903e0742accbbc1e753748aaa1f2ff76e103ff9212ef5efa496d8fd1c1  docs/drafts/m1_item17_landing_set_s804a/records/s801a/run_logs/same_lines.txt 
+
+# Count: 5 package + 1 to-do + 1 builder's READY + 8 set files + 27 records = 42 paths; by hand 0.
+# records/ holds, byte for byte the inputs given to s804a (~/s804a_inputs, sha256 checked):
+#   the attack s791a, the last round s796a (READY, REPORT), the last read s800a; s801a's REPORT, its own SHA256SUMS
+#   (as SHA256SUMS_s801a; its lines for READY_i17_s801a.md and package_i17_s801a.diff point at land_elsewhere/ and
+#   package_i17_land.diff here), its delta, checks/ and logs/; and from s793a's set the five records a document still
+#   names: READY_i17_s788a.md, REPORT_s788a.md, CHANGES_s788a.md, ATTACK_l068a.md, ATTACK_l079a.md.
+# Not landed (not given): package_i17_s796a.diff, delta_since_s788a.diff, s796a's logs and checks, s791a's
+#   logs/fault_effects.txt and probes, s800a's probes, s788a's checks and logs, the attack probes.
+# Not landed: ~/s804a_inputs (delete after the byte check, proof routine item 5).

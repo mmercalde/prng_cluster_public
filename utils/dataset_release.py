@@ -1,8 +1,10 @@
 """Stand-alone release-boundary check and pointer-only identity reader (M1 item 5 P1).
 
 Implements ``check_released`` and ``read_pointer_identity`` (REV6:303-314;
-REV10 section 5.2 and section 9.4). Nothing on main calls this module yet, and
-importing it performs no file I/O.
+REV10 section 5.2 and section 9.4), and ``release_status`` (M1 item 17), which
+says whether a digest is released without opening any version file. Only
+``agents/watcher_loop.py`` calls this module, for its messages, and only outside
+replay. Importing it performs no file I/O.
 
 Stated limits:
 - ``old_keys`` means only that every row's date and session, as read, lie at or
@@ -16,10 +18,15 @@ Stated limits:
   A file replaced by a rename at the moment of the open is refused; try again.
 - Another game's file containing dates after the frontier is refused here; the
   list that exempts it comes in P2.
-- Person-made roots and withdrawn versions (``bootstrap``, ``pending_root``,
-  ``root``, ``withdrawn``) are not known to this module yet. Until those record
-  lines are added, any closed line of such a kind stops every read, so this
-  module must not be switched on for real data before they are implemented.
+- No program writes the record lines ``bootstrap``, ``pending_root``, ``root`` and
+  ``withdrawn`` yet. Their form is set by ``_read_release_record``; the writer must
+  follow it, because a closed line in any other form stops every read.
+- ``release_status`` believes the digest the current pointer declares. It does not
+  open the version file, so it does not show that the file holds those bytes;
+  ``check_released`` does, on the bytes that are read.
+- A pending root or a withdrawn version is refused to every role, also to
+  ``grader`` and ``release`` when the candidate pointer names it. The design orders
+  this: "Rules 1, 2b and 5 bind them too" (REV9 5.2, lines 1251-1252).
 """
 
 from __future__ import annotations
@@ -45,8 +52,10 @@ __all__ = [
     "PointerIdentityError",
     "READER",
     "RELEASE",
+    "ReleaseStatus",
     "check_released",
     "read_pointer_identity",
+    "release_status",
 ]
 
 READER, GRADER, RELEASE = "reader", "grader", "release"
@@ -61,6 +70,14 @@ _UNSEEN_MARKER = "CONTAINS_UNSEEN"
 
 _RELEASE_RECORD_SCHEMA = "tfm.e2e.release_record.v1"
 _RELEASE_RECORD_PHASES = frozenset({"releasing", "released"})
+# Line kinds of REV9 section 5.2 and 9.4. A line without ``kind`` is a release line of today.
+_ROOT_KIND = "root"
+_OTHER_KINDS = frozenset({"bootstrap", "pending_root", "withdrawn"})
+# The one ``phase`` that _reconcile_release_record (scripts/stage_release.py) can add to a line.
+_REPAIRED_PHASE = "released"
+_ROOT_PHASES = frozenset({"intent", "completed"})
+_ROOT_PLACEMENTS = frozenset({"main", "beside"})
+_DECIDING_NAMES = frozenset({"schema", "sha256", "phase", "kind", "placement"})
 _TORN_CLOSER_BYTES = b"#TORN-TAIL-CLOSED"
 _MAX_JSON_DEPTH = 128
 
@@ -158,6 +175,27 @@ class Admission:
         return f"Admission(label={label!r}, admitted_as={self.admitted_as!r})"
 
 
+@dataclass(frozen=True)
+class ReleaseStatus:
+    """Answer of ``release_status``: fixed words only, never a name or a digest."""
+
+    state: str  # "released", "not_released" or "unknown"
+    reason: str
+
+    @property
+    def released(self) -> bool:
+        return self.state == "released"
+
+
+@dataclass(frozen=True, repr=False)
+class _ReleaseRecord:
+    """Digests by what the release record says of them."""
+
+    released: frozenset[str] = frozenset()
+    pending_root: frozenset[str] = frozenset()
+    withdrawn: frozenset[str] = frozenset()
+
+
 def _default_root() -> Path:
     return Path(__file__).resolve().parents[1]
 
@@ -178,7 +216,7 @@ def _coerce_path_text(value: Any) -> str | None:
         if isinstance(raw, os.PathLike):
             try:
                 raw = os.fspath(raw)
-            except (OSError, ValueError, TypeError):
+            except Exception:
                 return None
         else:
             return None
@@ -201,9 +239,13 @@ def _reject_json_constant(_value: str) -> None:
     raise ValueError("non-standard JSON constant")
 
 
+def _plain_name(name: str) -> str:
+    return name.replace("\x00", " ").strip().lower()
+
+
 def _reject_repeated_names(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     # Names that differ only in case or surrounding white space (NUL counts as white space) are repeats too.
-    if len({name.replace("\x00", " ").strip().lower() for name, _value in pairs}) != len(pairs):
+    if len({_plain_name(name) for name, _value in pairs}) != len(pairs):
         raise ValueError("repeated JSON name")
     return dict(pairs)
 
@@ -400,23 +442,33 @@ def read_pointer_identity(pointer_path: str | os.PathLike[str]) -> PointerIdenti
     )
 
 
-def _read_release_record(record_path: str) -> tuple[frozenset[str] | None, str | None]:
-    """Read ``predictions/release_record.jsonl`` and return released sha256 digests.
+def _read_release_record(record_path: str) -> tuple[_ReleaseRecord | None, str | None]:
+    """Read ``predictions/release_record.jsonl`` and return its digests by what they mean.
 
-    A missing record file yields an empty set (point 1 in section 4.3 and old-key
+    A missing record file yields empty sets (point 1 in section 4.3 and old-key
     checks still apply). An open trailing line without a newline and any closed
     line ending in ``#TORN-TAIL-CLOSED`` are ignored, as are closed lines with
     another schema. A line that gives a JSON name twice in one object, at any depth
     and under any schema, is damaged and stops every read. Two names that are the
     same after lower-casing and removing surrounding white space count as one name
-    given twice. Any other name this module does not know is ignored.
+    given twice. Any other name this module does not know is ignored, unless it is
+    a look-alike of a name that decides here.
 
-    The planned record kinds ``bootstrap``, ``pending_root``, ``root``, and
-    ``withdrawn`` (REV10 section 5.2, section 9.4) are not written by any program
-    yet and their exact form is not set. Until they are added here, any closed
-    line of such a kind (any ``phase`` other than ``'releasing'`` or ``'released'``
-    under ``tfm.e2e.release_record.v1``, or any unrecognised malformed line) is
-    treated as unreadable and stops every read, letting nothing through.
+    Every line of ``tfm.e2e.release_record.v1`` needs ``sha256``. What else decides:
+
+    - no ``kind``: a release line. ``phase`` is ``releasing`` (grants nothing) or
+      ``released`` (released);
+    - ``kind`` ``bootstrap``: released, also with ``phase`` ``released``, which the
+      repair step of ``scripts/stage_release.py`` adds when it copies such a line;
+    - ``kind`` ``pending_root``: refused until released in another way;
+    - ``kind`` ``root``: needs ``phase`` (``intent`` or ``completed``) and
+      ``placement`` (``main`` or ``beside``). Only ``completed`` with ``beside``
+      releases; ``main`` grants nothing, whatever its phase;
+    - ``kind`` ``withdrawn``: refused for good, whatever other lines say.
+
+    Any other ``phase`` on ``bootstrap``, and any ``phase`` on ``pending_root`` or
+    ``withdrawn``, is damage. So is a line that lacks one of these fields, or holds
+    another value in it. A damaged line stops every read.
     """
     missing = False
     stat_err = False
@@ -427,7 +479,7 @@ def _read_release_record(record_path: str) -> tuple[frozenset[str] | None, str |
     except (OSError, ValueError):
         stat_err = True
     if missing:
-        return frozenset(), None
+        return _ReleaseRecord(), None
     if stat_err:
         return None, "release record could not be accessed"
 
@@ -439,6 +491,8 @@ def _read_release_record(record_path: str) -> tuple[frozenset[str] | None, str |
     parts.pop()  # Drop trailing empty element or unterminated (torn) last line.
 
     released: set[str] = set()
+    pending_root: set[str] = set()
+    withdrawn: set[str] = set()
     for line in parts:
         if line.endswith(_TORN_CLOSER_BYTES):
             continue
@@ -467,15 +521,81 @@ def _read_release_record(record_path: str) -> tuple[frozenset[str] | None, str |
             continue
 
         sha = obj.get("sha256")
-        phase = obj.get("phase")
         if type(sha) is not str or _SHA256_RE.fullmatch(sha) is None:
             return None, "release record line has an invalid sha256"
-        if type(phase) is not str or phase not in _RELEASE_RECORD_PHASES:
-            return None, "release record line has an unsupported phase"
-        if phase == "released":
-            released.add(sha)
+        phase = obj.get("phase")
+        if "kind" not in obj:
+            if type(phase) is not str or phase not in _RELEASE_RECORD_PHASES:
+                return None, "release record line has an unsupported phase"
+            if phase == "released":
+                released.add(sha)
+        else:
+            kind = obj["kind"]
+            if type(kind) is not str or (kind != _ROOT_KIND and kind not in _OTHER_KINDS):
+                return None, "release record line has an unsupported kind"
+            if kind == _ROOT_KIND:
+                placement = obj.get("placement")
+                if type(phase) is not str or phase not in _ROOT_PHASES:
+                    return None, "release record line has an unsupported phase"
+                if type(placement) is not str or placement not in _ROOT_PLACEMENTS:
+                    return None, "release record line has an unsupported placement"
+                if phase == "completed" and placement == "beside":
+                    released.add(sha)
+            elif "phase" in obj and not (kind == "bootstrap" and phase == _REPAIRED_PHASE):
+                # A ``bootstrap`` line with ``phase: released`` is no damage. The repair step
+                # _reconcile_release_record of scripts/stage_release.py makes it: it copies the last
+                # line of the current version and adds that phase, and after the owner's first
+                # release line that last line is the ``bootstrap`` line. The copy means what the line
+                # means. The step writes no other phase. By the design it never copies a
+                # ``pending_root`` or ``withdrawn`` line: ``--release`` writes a ``releasing`` line
+                # after them before the pointer moves, and only a waiting candidate is withdrawn.
+                return None, "release record line has an unsupported phase"
+            elif kind == "bootstrap":
+                released.add(sha)
+            elif kind == "pending_root":
+                pending_root.add(sha)
+            else:
+                withdrawn.add(sha)
+        if any(name not in _DECIDING_NAMES and _plain_name(name) in _DECIDING_NAMES for name in obj):
+            return None, "release record line has a look-alike of a known name"
 
-    return frozenset(released), None
+    return _ReleaseRecord(frozenset(released), frozenset(pending_root), frozenset(withdrawn)), None
+
+
+def _status_in_record(sha256: str, pointer_sha256: str, record: _ReleaseRecord) -> ReleaseStatus:
+    """REV9 section 5.2 rules 2 and 2b for one digest."""
+    if sha256 in record.withdrawn:
+        return ReleaseStatus("not_released", "WITHDRAWN")
+    if sha256 == pointer_sha256:
+        return ReleaseStatus("released", "CURRENT_POINTER")
+    if sha256 in record.released:
+        return ReleaseStatus("released", "RELEASE_RECORD")
+    if sha256 in record.pending_root:
+        return ReleaseStatus("not_released", "PENDING_ROOT")
+    return ReleaseStatus("not_released", "NOT_RELEASED")
+
+
+def release_status(sha256: str, *, root: str | os.PathLike[str]) -> ReleaseStatus:
+    """Say whether the version with this digest is released, without opening it.
+
+    Opens ``daily3_current.json`` and ``predictions/release_record.jsonl`` under
+    ``root`` and nothing else. A bad argument, or a pointer or record that cannot
+    be read, gives ``unknown``; none of them raises. It writes and prints nothing.
+    """
+    root_text = _coerce_path_text(root)
+    if type(sha256) is not str or _SHA256_RE.fullmatch(sha256) is None or root_text is None:
+        return ReleaseStatus("unknown", "BAD_ARGUMENT")
+    try:
+        pointer_sha = read_pointer_identity(os.path.join(root_text, _CURRENT_POINTER_NAME)).sha256
+    except Exception:
+        return ReleaseStatus("unknown", "POINTER_UNREADABLE")
+    try:
+        record, record_err = _read_release_record(os.path.join(root_text, *_RELEASE_RECORD_REL))
+    except Exception:
+        return ReleaseStatus("unknown", "RELEASE_RECORD_UNREADABLE")
+    if record_err is not None or record is None:
+        return ReleaseStatus("unknown", "RELEASE_RECORD_UNREADABLE")
+    return _status_in_record(sha256, pointer_sha, record)
 
 
 def _validate_dataset_rows(raw_bytes: bytes) -> tuple[int, tuple[str, int] | None, str | None]:
@@ -630,12 +750,17 @@ def check_released(
         raise DatasetNotReleased("current version file failed row validation", label)
 
     # 6. Release record check
-    released_digests, record_err = _read_release_record(os.path.join(strict_root_str, *_RELEASE_RECORD_REL))
-    if record_err is not None or released_digests is None:
+    record, record_err = _read_release_record(os.path.join(strict_root_str, *_RELEASE_RECORD_REL))
+    if record_err is not None or record is None:
         raise DatasetNotReleased(record_err or "release record could not be read", label)
 
-    # 7. Admitted as released
-    if given_sha == cur_ident.sha256 or given_sha in released_digests:
+    # 7. Refused under any name (rule 2b), or admitted as released
+    status = _status_in_record(given_sha, cur_ident.sha256, record)
+    if status.reason == "WITHDRAWN":
+        raise DatasetNotReleased("dataset version is withdrawn", label)
+    if status.reason == "PENDING_ROOT":
+        raise DatasetNotReleased("dataset is a root that is not released", label)
+    if status.released:
         return Admission(
             real_path=real_path_obj,
             sha256=given_sha,

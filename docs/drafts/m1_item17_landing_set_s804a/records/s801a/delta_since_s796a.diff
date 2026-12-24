@@ -1,0 +1,117 @@
+diff --git a/tests/test_b140_loop_staged_name.py b/tests/test_b140_loop_staged_name.py
+index c0d2856..3bd9ad7 100644
+--- a/tests/test_b140_loop_staged_name.py
++++ b/tests/test_b140_loop_staged_name.py
+@@ -27,6 +27,7 @@ REPO = Path(__file__).resolve().parents[1]
+ if str(REPO) not in sys.path:
+     sys.path.insert(0, str(REPO))
+ 
++from agents.safety import kill_switch as KS
+ from miner import dataset_authority as DA
+ from utils import dataset_release as DR
+ from utils.staged_label import label_matches
+@@ -315,7 +316,7 @@ class TestRefusals(Base):
+         looks the same to the loop, so its pointer digest stays hidden too (READY, limit 11)."""
+         for own in (False, True):
+             for wrong in ({"version_id": "current"}, {"sha256": None}, {"sha256": 5},
+-                          {"sha256": "staged"}):
++                          {"sha256": "staged"}, {"version_id": "file"}, {"sha256": "capitals"}):
+                 with self.subTest(own=own, wrong=wrong):
+                     s = self.stream()
+                     third = s.version(STAMPS[2], ROWS, s.cur["sha256"])
+@@ -323,7 +324,8 @@ class TestRefusals(Base):
+                     claimed = dict(s.context(third)[1]["dataset"])
+                     if not own:
+                         claimed["manifest_sha256"] = s.context(s.cand)[1]["dataset"]["manifest_sha256"]
+-                    real = {"current": s.cur["version_id"], "staged": s.cand["sha256"]}
++                    real = {"current": s.cur["version_id"], "staged": s.cand["sha256"],
++                            "file": third["filename"], "capitals": third["sha256"].upper()}
+                     WL.note_block(s.ws, {**claimed, **{k: real.get(v, v) for k, v in wrong.items()}})
+                     self.assertIn(claimed["manifest_sha256"], s.ws.withheld_digests)
+                     for _again in range(2):
+@@ -331,7 +333,13 @@ class TestRefusals(Base):
+                         self.hidden((text, e.detail), [claimed["manifest_sha256"]])
+                         self.assertEqual(e.detail, f"{s.cur['version_id']} != {third['version_id']} "
+                                                    "(differs: version_id, sha256)")
+-                        self.assertIn(e.detail, text)
++                        line = e.detail
++                        if wrong == {"sha256": "capitals"}:     # noted as a digest of its own, and it
++                            twelve = third["sha256"][:12]       # hides the released one (limit 11)
++                            line = line.replace(twelve, WL.NAME_WITHHELD)
++                        self.assertIn(line, text)
++                        self.assertEqual(WL.shown_text(s.ws, claimed["manifest_sha256"]),
++                                         WL.NAME_WITHHELD)
+ 
+     def unknown_state(self, W):
+         def bad_record(s):
+@@ -417,6 +425,43 @@ class TestOtherMessages(Base):
+                     self.assertEqual(e.detail, want)
+                     self.assertIn(e.detail, text)
+ 
++    def test_the_reason_of_the_stop_file(self):
++        """_halted prints it. WATCHER writes the first 100 characters of a decision's reasoning into
++        it (_handle_escalate), and those may name files."""
++        for mode in ("real", "replay"):
++            for left in (None, 9, 3, 0):                    # characters of the digest before the cut
++                with self.subTest(mode=mode, left=left):
++                    s = self.stream(mode=mode)
++                    vid, label = s.cand["version_id"], f"staged-{STAMPS[1]}"
++                    shown = s.cand["filename"] if left is None else vid[:len(vid) - 12 + left]
++                    front = "File validation failed: ['"
++                    if left is not None:                    # a folder that puts the cut there
++                        front += "x" * (100 - len(front) - len(shown) - 1) + "/"
++                    reasoning = f"{front}{s.cand['filename']}: File missing']"
++                    reason = f"Escalated at step 3: {reasoning[:100]}"
++                    self.assertTrue(shown in reason if left is None else reason.endswith(shown))
++                    halt = s.root / "halt"
++                    halt.write_text(reason)
++                    lines = []
++                    runner = s.runner(out=lines.append)
++                    runner.watcher.config = types.SimpleNamespace(halt_file=str(halt))
++                    # the real probe; every path it looks at is made up, and it may send no alert
++                    with mock.patch.dict(os.environ, {KS.HALT_PATH_SETTING: str(halt)}), \
++                            mock.patch.object(KS, "LEGACY_HALT_PATH", str(s.root / "old_halt")), \
++                            mock.patch.object(KS, "VOLATILE_ROOTS", ()), \
++                            mock.patch.object(KS, "_alert", side_effect=AssertionError("alert")):
++                        self.assertTrue(runner._halted())
++                        s.release()
++                        WL.note_version(s.ws, vid, s.cand["sha256"])
++                        self.assertTrue(runner._halted())
++                    whole = f"[LOOP] {halt}: {reason}"
++                    hidden = whole.replace(shown, label)
++                    if mode == "replay":
++                        self.assertEqual(lines, [whole, whole])
++                    else:                                   # a cut name is no whole name
++                        self.hidden(lines[:1], s.secrets(s.cand))
++                        self.assertEqual(lines, [hidden, whole if left is None else hidden])
++
+     def test_stray_process_and_a_context_nested_too_deep(self):
+         """json.loads raises RecursionError on it; any other error of that read is no different. The
+         refusal comes in every mode; a replay workspace does not even read the file, as before item 17."""
+@@ -509,7 +554,8 @@ class TestOtherMessages(Base):
+         self.assertTrue(WL.note_version(s.ws, s.cand["version_id"], s.cand["sha256"]))
+         vid, label = s.cand["version_id"], f"staged-{STAMPS[1]}"
+         for text in (vid, f"{vid}.json", f"/x/{vid}.json", f"a={vid}.json b", f"{{'a': '{vid}'}}",
+-                     f'["{vid}", 1]', f"({vid})", f"{vid}: x"):
++                     f'["{vid}", 1]', f"({vid})", f"{vid}: x",
++                     f"{vid}, x", f"{vid}.json; x", f"[{vid}]"):
+             with self.subTest(text=text):
+                 self.assertEqual(WL.shown_text(s.ws, text), text)
+         for front, behind in (("", "abc"), ("", "0"), ("", "xyz"), ("", "-" + "f" * 12), ("", "_1"),
+@@ -702,7 +748,7 @@ class TestOtherMessages(Base):
+ 
+ # ------------------------------------------------------------- every message site of the file ----
+ # (function, code or call) -> number of sites. COVERED: a version value can reach it. The reason for
+-# every other one is in docs/drafts/m1_item17_last_s796a/READY_i17_s796a.md. A site that is new or gone
++# every other one is in docs/drafts/m1_item17_behind_s801a/READY_i17_s801a.md. A site that is new or gone
+ # fails the test: put it here, with its reason there. Every site is printed only by main_entry's
+ # print or LoopRunner.out, and both go through shown_text.
+ COVERED = {
+@@ -720,6 +766,7 @@ COVERED = {
+     ("check_runs_dir", "RUNS_DIR_NOT_CANONICAL"): 1,
+     ("_approval_preamble", "NO_SUCH_CYCLE"): 1,
+     ("_approval_refusal", "code"): 1,
++    ("_halted", "self.out"): 1,
+     ("main_entry", "print"): 1,
+ }
+ NO_VERSION_VALUE = {
