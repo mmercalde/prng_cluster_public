@@ -1,0 +1,31 @@
+New text for docs/TODO_CONSOLIDATED.md on the day B209 lands. Not applied by s753a. The number stays B209.
+Fill in <SHA>, <DATE>, <ATTACK> (the session that attacks this round, and its result) and <RECORD> (the landing READY).
+Do not use this text before that attack. Replaces todo_row_s740a.txt. Every OLD text is in the list at 684a012 exactly once.
+
+== 1. ROW B209, whole row ==
+OLD:
+| B209 / scraper, the owner-notice writer reports every memory or stack error as its one fixed write failure (choice A, 2026-12-23 11:17 AM; Beta X-NOTICE-WRITER R1 Q2, Q5, Q8 and additional finding 2) [track A; lane Scraper; M1] | Today `utils/owner_notice.py` turns a memory or stack error into `NOTICE_WRITE_FAILED` at some steps only; at the others it leaves raw, and a caller that catches the module's own errors would stop. Work: `append_owner_notice` and `read_owner_notices` turn every `MemoryError` or `RecursionError` into the fixed failure, with no cause or context and the lock freed. Three small fixes with it: (1) "file not found" means an empty file only when the open itself fails; a read or close that fails after the open gives `NOTICE_WRITE_FAILED` (Q2; `utils/owner_notice.py:1341-1349`); (2) a destination with about a thousand missing folders gives a fixed failure (Q5; `:1281-1296`); (3) `child_journal` stays out of the output until K4 sets its list (`:242`, `:1677-1679`; the assertion at `tests/test_owner_notice.py:2013-2035` changes with it). Test text to correct in the same change: the A4 docstring (`tests/test_owner_notice_attack_s581a.py:160`) says "non-string", but bytes give `NOTICE_BAD_PATH`. One build, one Claude attack; Beta reads it inside the scraper's first review | OPEN, not placed. Built after B205 lands; lands before the scraper is wired to the module | advisor ruling 2026-12-23 11:17 AM (choice A); `docs/exchange/from_beta/X-NOTICE-WRITER_R1_BETA_REVIEW.md` Q2, Q5, Q8 and "Additional finding"; rows B205, B206 |
+NEW:
+| B209 / scraper, the owner-notice writer reports memory and stack errors as its one fixed write failure (choice A, 2026-12-23 11:17 AM; owner-approved block 2026-12-23 12:39 PM; Beta X-NOTICE-WRITER R1 Q2, Q5, Q8 and additional finding 2) [track A; lane Scraper; M1] | `append_owner_notice` and `read_owner_notices` (`utils/owner_notice.py`) turn a `MemoryError` or `RecursionError` into `NOTICE_WRITE_FAILED`, with no cause or context and the lock freed; so also the `TypeError` or `RuntimeError` that Python makes of a memory failure inside the module's own `lstat`, `mkdir` and `open` calls. A failed append leaves the notice in the file at most once (before, one failed call could write it twice); whether it was written is unknown until the next call that succeeds (`False`: it was there; `True`: written now). With it: (1) "file not found" means an empty file only when the open itself fails; a look, read or close that fails after the open gives `NOTICE_WRITE_FAILED`; (2) a destination with about a thousand missing folders gives `NOTICE_WRITE_FAILED` and creates nothing; (3) `child_journal` is read but not output until K4 sets its list; (4) a memory or stack error while unlocking no longer leaves the lock held, and the same error in the look at a just-opened file no longer leaves it open (Ctrl-C there still does). Good notices are stored, read and output with the same bytes as before. New test file `tests/test_owner_notice_b209.py`; in `tests/test_owner_notice.py` one assertion replaced by two; one test changed in `tests/test_owner_notice_attack_s572a.py`; the A4 docstring corrected in `tests/test_owner_notice_attack_s581a.py`. Stated limits: with about 5 stack frames or fewer left, or almost no memory left, a raw error still leaves (making the fixed failure needs some itself); a memory failure in `os.fspath` on the caller's own path can leave as `TypeError`; a Ctrl-C followed by a memory error in the unlock or close is lost, and the caller gets `NOTICE_WRITE_FAILED`; an error exactly on a few lines between an open and its close can leave a file open or, on one line, the lock held (planted only, never seen in a real low-memory run); a short write fails at once and the next call repairs it; `build_notice`, `owner_notice_for_grade` and `notice_for_output` are not covered and can still raise raw. Built by s740a, attacked by s746a (one BREAK, two GAPs), fix round 1 by s753a; <ATTACK>; Beta reads it inside the scraper's first review | DONE `<SHA>` (<DATE>). Record <RECORD> | advisor ruling 2026-12-23 11:17 AM (choice A); owner-approved block 2026-12-23 12:39 PM; `docs/exchange/from_beta/X-NOTICE-WRITER_R1_BETA_REVIEW.md` Q2, Q5, Q8 and "Additional finding"; rows B205, B206 |
+
+== 2. ROW B205, the limits this change makes untrue (old -> new) ==
+a. OLD: `read_owner_notices` (v1 and v2 lines; a memory or stack error while a good line is parsed gives `NOTICE_WRITE_FAILED`, owner 9:42 PM, RF:5098)
+   NEW: `read_owner_notices` (v1 and v2 lines; a memory or stack error at any step gives `NOTICE_WRITE_FAILED`, owner 9:42 PM, RF:5098; limits in row B209)
+b. OLD: the near-empty caller stack;
+   NEW: the near-empty caller stack (about 5 frames or fewer left, was about 13; the same with almost no memory left; row B209);
+c. OLD: G2 (raw `MemoryError` from append's bracket scan, line building, write and sync steps); the reader's raw error from the path check with the open, the byte read, the bracket scan and the copy;
+   NEW: (taken out; closed by row B209)
+d. OLD: Q2 (a read failing with "file not found" after the open looks like an empty file),
+   NEW: (taken out; closed by row B209)
+e. OLD: Q5 (about a thousand missing folders); `child_journal` already shown on output.
+   NEW: (taken out; closed by row B209)
+f. OLD: **Left:** rows B206 and B209
+   NEW: **Left:** row B206
+Unchanged and still true: A2, A4, the A3 spellings, F9, Beta Q1, Q3 and Q4.
+
+== 3. ROW B206 ==
+OLD: Raw memory and stack errors are row B209, not this row | OPEN, after B209 |
+NEW: Memory and stack errors from append and read are closed, with the limits in row B209; `build_notice`, `owner_notice_for_grade` and `notice_for_output` can still raise them raw | OPEN |
+
+== 4. For the lead to decide, not edited here ==
+docs/exchange/DEFERRED.md lines 67 (Q2) and 69 (Q5) describe the two holes this change closes.

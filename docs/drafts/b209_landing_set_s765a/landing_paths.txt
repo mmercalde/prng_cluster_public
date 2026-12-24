@@ -1,0 +1,23 @@
+# B209 landing set (s765a, 2026-12-24). Base 16b1e35c5f96b47183c636a2ac045a73233a0820.
+# Columns: sha256, line count (grep -c ''), new or modify at the base, destination path.
+# One landing commit. All paths are outside scripts/owner_land.py's hand-landed set
+# (HAND_LANDED_FILES and HAND_LANDED_DIRS, scripts/owner_land.py:86-87; check_governed :535-550)
+# and outside GOVERNED_FILES (scripts/gate12_parity_gate.py:174-185, read by owner_land at run time).
+# No path is under docs/exchange/. By hand: 0.
+# A. Package (5) and to-do (1), as they read after applying package_b209_land.diff and todo_edit.diff to 16b1e35
+ee6e33e219f4c6c30a10bd6e007ab21d32b105f61e4ea9a008ea245ac5c56985    1777  modify  utils/owner_notice.py
+8b41ddb4b5c330a2624cc216ed6401c4b78b10f76d82713313110ef7c41bc216    2406  modify  tests/test_owner_notice.py
+db65fc45bf488947fd10fed92ab2718974b2332a1dee24bf9cd57c7839bd9974     357  modify  tests/test_owner_notice_attack_s572a.py
+ae3c71275d2bfeba3d9a2805f300b0af17d6e27ee16d1487b832e0c580b5e5c6     446  modify  tests/test_owner_notice_attack_s581a.py
+43bc3a26f92e7c4d9d918c552a5b78f4f287982a6e9550af29835d2052a2c4b9     485  new     tests/test_owner_notice_b209.py
+2ced25d898fe13ae667f711833664c65a9228a0ebd563eea9bfcf8c44aaed00e    1133  modify  docs/TODO_CONSOLIDATED.md
+# B. This folder, docs/drafts/b209_landing_set_s765a/, all new, hashes in its SHA256SUMS (this file cannot hold its own hash):
+#   READY_b209_land.md PROOF_LIST_b209.md REPORT_s765a.md landing_paths.txt package_b209_land.diff todo_edit.diff SHA256SUMS
+#   records/s753a_fix1/        READY_s753a.md DELTA_FOR_ATTACK.md delta_since_s740a.diff todo_rows_s753a.txt
+#   records/s746a_attack1/     ATTACK_s746a.md
+#   records/l062a_attack2/     ATTACK_b209_fix1.md hidden.py.txt
+#   records/l062a_attack2/out/ hidden_new.txt hidden_base.txt effect_of_L4.txt look_says_missing_new.txt open_file_why_new.txt suites_summary.txt
+#   records/s765a_checks/      apply_check.txt edit_todo.py.txt olds.py.txt
+#   Scripts are kept as .py.txt so that no untracked or tracked .py lands under docs/drafts.
+#   s753a's package_s753a.diff is not copied: package_b209_land.diff is the same bytes.
+# Total paths landed: A 6 + B 23 = 29. By hand: 0.

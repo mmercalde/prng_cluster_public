@@ -1,0 +1,34 @@
+# s765a apply check, 2026-12-24T18:12:12Z. Tree: git archive 16b1e35 in a temporary folder outside every repository, then git init.
+16b1e35c5f96b47183c636a2ac045a73233a0820
+## git apply --check package_b209_land.diff
+rc 0
+## git apply --check todo_edit.diff
+rc 0
+## cmp of the five package files with s753a's files/
+same utils/owner_notice.py
+same tests/test_owner_notice.py
+same tests/test_owner_notice_attack_s572a.py
+same tests/test_owner_notice_attack_s581a.py
+same tests/test_owner_notice_b209.py
+## cmp of package_b209_land.diff with s753a's package_s753a.diff
+byte-identical
+## the five package paths, 684a012 (s753a's base) against 16b1e35
+(nothing above = no change)
+## each OLD text of todo_rows_s753a.txt on 16b1e35: count, start
+1 | B209 / scraper, the owner-notice writer reports every memory or stack error as its one f
+1 `read_owner_notices` (v1 and v2 lines; a memory or stack error while a good line is parsed
+1 the near-empty caller stack;
+1 G2 (raw `MemoryError` from append's bracket scan, line building, write and sync steps); th
+1 Q2 (a read failing with "file not found" after the open looks like an empty file),
+1 Q5 (about a thousand missing folders); `child_journal` already shown on output.
+1 **Left:** rows B206 and B209
+1 Raw memory and stack errors are row B209, not this row | OPEN, after B209 |
+## rows saying 'this commit' after the edit (C2 reads table rows only)
+503:| B209 / scraper, the owner-notice writer reports memory
+## sha256 and line count after both diffs
+ee6e33e219f4c6c30a10bd6e007ab21d32b105f61e4ea9a008ea245ac5c56985 1777 utils/owner_notice.py
+8b41ddb4b5c330a2624cc216ed6401c4b78b10f76d82713313110ef7c41bc216 2406 tests/test_owner_notice.py
+db65fc45bf488947fd10fed92ab2718974b2332a1dee24bf9cd57c7839bd9974 357 tests/test_owner_notice_attack_s572a.py
+ae3c71275d2bfeba3d9a2805f300b0af17d6e27ee16d1487b832e0c580b5e5c6 446 tests/test_owner_notice_attack_s581a.py
+43bc3a26f92e7c4d9d918c552a5b78f4f287982a6e9550af29835d2052a2c4b9 485 tests/test_owner_notice_b209.py
+2ced25d898fe13ae667f711833664c65a9228a0ebd563eea9bfcf8c44aaed00e 1133 docs/TODO_CONSOLIDATED.md

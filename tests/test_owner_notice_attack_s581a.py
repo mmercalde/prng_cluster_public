@@ -157,7 +157,7 @@ class Faults(Base):
 
     @unittest.expectedFailure
     def test_FAULT_A4_pathlike_returning_a_non_string(self):
-        """Stated limit (A4): an os.PathLike returning a non-string from __fspath__ raises raw TypeError."""
+        """Stated limit (A4): an os.PathLike whose __fspath__ returns neither a string nor bytes raises raw TypeError (bytes give NOTICE_BAD_PATH)."""
         class P(os.PathLike):
             def __fspath__(self):
                 return 3

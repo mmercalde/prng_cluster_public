@@ -1,0 +1,67 @@
+"""s765a: apply the B209 to-do edit to a copy of docs/TODO_CONSOLIDATED.md. Each OLD text must occur exactly once."""
+import sys
+
+todo_path, rows_path = sys.argv[1], sys.argv[2]
+todo = open(todo_path, encoding="utf-8").read()
+rows = open(rows_path, encoding="utf-8").read().split("\n")
+
+REC = "`docs/drafts/b209_landing_set_s765a/READY_b209_land.md`"
+
+
+def once(old, new):
+    global todo
+    n = todo.count(old)
+    if n != 1:
+        sys.exit(f"OLD text found {n} times: {old[:80]!r}")
+    todo = todo.replace(old, new)
+
+
+# 1. Row B209: s753a's NEW text, placeholders filled, G1 and G2 added.
+i = rows.index("== 1. ROW B209, whole row ==")
+assert rows[i + 1] == "OLD:" and rows[i + 3] == "NEW:"
+old_b209, new_b209 = rows[i + 2], rows[i + 4]
+g1 = (" If a caller sets its own time limit and that raises a `RuntimeError` or `TypeError` while the module looks at a path"
+      " or makes a folder (`utils/owner_notice.py:1189`, `:1294`), the caller sees `NOTICE_WRITE_FAILED` and not its own error;"
+      " nothing on main does that, and no notice is lost or doubled (l062a G1).")
+g2 = " No test sees a short write of the closer that ends a cut line: the module fails it, as it should, but a change that accepted it would still pass every test (l062a G2)."
+anchor = " can still raise raw."
+assert new_b209.count(anchor) == 1
+new_b209 = new_b209.replace(anchor, anchor + g1 + g2)
+for ph, val in (("<ATTACK>", "attacked again by l062a (BREAK 0, GAP 2, NIT 5; ready to land); landing set s765a"),
+                ("DONE `<SHA>` (<DATE>)", "DONE this commit (2026-12-24)"),
+                ("<RECORD>", REC)):
+    assert new_b209.count(ph) == 1, ph
+    new_b209 = new_b209.replace(ph, val)
+assert not any(p in new_b209 for p in ("<SHA>", "<DATE>", "<ATTACK>", "<RECORD>"))
+once(old_b209, new_b209)
+
+# 2. Row B205 (s753a section 2, a to f; c, d, e taken out with their joining punctuation).
+once("`read_owner_notices` (v1 and v2 lines; a memory or stack error while a good line is parsed gives `NOTICE_WRITE_FAILED`, owner 9:42 PM, RF:5098)",
+     "`read_owner_notices` (v1 and v2 lines; a memory or stack error at any step gives `NOTICE_WRITE_FAILED`, owner 9:42 PM, RF:5098; limits in row B209)")
+once("the near-empty caller stack; G2 (raw `MemoryError` from append's bracket scan, line building, write and sync steps); the reader's raw error from the path check with the open, the byte read, the bracket scan and the copy; Beta Q1",
+     "the near-empty caller stack (about 5 frames or fewer left, was about 13; the same with almost no memory left; row B209); Beta Q1")
+once("lock), Q2 (a read failing with \"file not found\" after the open looks like an empty file), Q3", "lock), Q3")
+once(", Q5 (about a thousand missing folders); `child_journal` already shown on output. **Left:** rows B206 and B209 |",
+     ". **Left:** row B206 |")
+
+# 3. Row B206.
+once("Raw memory and stack errors are row B209, not this row | OPEN, after B209 |",
+     "Memory and stack errors from append and read are closed, with the limits in row B209; `build_notice`, `owner_notice_for_grade` and `notice_for_output` can still raise them raw | OPEN |")
+
+# 4. The previous landing's "this commit" (rows B135, B137, B208 and its header line) gets 16b1e35.
+once("| DONE this commit, with B137 (2026-12-24; owner 2026-12-11 08:57", "| DONE `16b1e35`, with B137 (2026-12-24; owner 2026-12-11 08:57")
+once("| DONE this commit (2026-12-24). The package `docs/drafts/b137_r4c_20261223/", "| DONE `16b1e35` (2026-12-24). The package `docs/drafts/b137_r4c_20261223/")
+once("| DONE this commit, with B137 (2026-12-23); Beta R2 Q6(iii)", "| DONE `16b1e35`, with B137 (2026-12-23); Beta R2 Q6(iii)")
+once("**Brought current 2026-12-24 at this commit** by the lead: row B137 DONE",
+     "**Brought current 2026-12-24 at `16b1e35`** by the lead: row B137 DONE")
+
+# 5. New header line.
+first = "**Brought current 2026-12-24 at `16b1e35`** by the lead: row B137 DONE"
+header = ("**Brought current 2026-12-24 at this commit** by the lead: row B209 DONE (the owner-notice writer turns memory and stack errors"
+          " in append and read into its one fixed write failure, and a failed append leaves a notice at most once; choice A,"
+          " 2026-12-23 11:17 AM; attacked by s746a and l062a, fix round 1 by s753a; record " + REC + "), with rows B205 and B206"
+          " changed to match. Rows B135, B137 and B208 got their landing hash `16b1e35`. No other row changes. Section 1 counts not recomputed.\n\n")
+once(first, header + first)
+
+open(todo_path, "w", encoding="utf-8").write(todo)
+print("edited")

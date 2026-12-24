@@ -311,8 +311,12 @@ class Holds(Base):
     def test_HOLD_interrupt_releases_the_lock(self):
         for exc in (KeyboardInterrupt, MemoryError):
             p = self.path(exc.__name__); ON.append_owner_notice(p, slot())
-            with mock.patch("os.fsync", side_effect=exc), self.assertRaises(exc):
-                ON.append_owner_notice(p, slot(1))
+            with mock.patch("os.fsync", side_effect=exc):
+                if exc is MemoryError:  # row B209: a memory error is the fixed write failure
+                    self.coded(lambda: ON.append_owner_notice(p, slot(1)), "NOTICE_WRITE_FAILED")
+                else:
+                    with self.assertRaises(exc):
+                        ON.append_owner_notice(p, slot(1))
             self.assertIs(ON.append_owner_notice(p, slot(1)), False)
             self.assertEqual(len(ON.read_owner_notices(p)), 2)
 

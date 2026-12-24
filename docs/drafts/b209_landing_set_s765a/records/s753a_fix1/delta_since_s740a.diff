@@ -1,0 +1,258 @@
+diff --git a/tests/test_owner_notice_b209.py b/tests/test_owner_notice_b209.py
+index edf950f..c36dc43 100644
+--- a/tests/test_owner_notice_b209.py
++++ b/tests/test_owner_notice_b209.py
+@@ -5,7 +5,7 @@ STEPS names each step of append_owner_notice and read_owner_notices and how a ra
+ The line sweep plants one error at the first and at the last pass of every module line a call runs.
+ OWNER_NOTICE_ROOT=<tree> runs the same checks on the module of another tree.
+ """
+-import errno, fcntl, json, os, stat, sys, tempfile, unittest
++import errno, fcntl, io, json, os, resource, stat, sys, tempfile, unittest
+ sys.dont_write_bytecode = True
+ from pathlib import Path
+ from unittest import mock
+@@ -78,6 +78,43 @@ def stream(mode, method, exc):
+     return mock.patch("builtins.open", f)
+ 
+ 
++def fail_after_the_disk_took_it(exc, nth):
++    """The nth raw write of an append reaches the disk whole, then raises exc once. Buffered or not is the module's own choice."""
++    real, n = open, []
++
++    class Raw(io.FileIO):
++        def write(self, b):
++            done = super().write(b)
++            n.append(1)
++            if len(n) == nth:
++                raise exc
++            return done
++
++    def f(file, m="r", *a, **k):
++        if m != "ab":
++            return real(file, m, *a, **k)
++        raw = Raw(file, "ab", opener=k["opener"])
++        return raw if k.get("buffering") == 0 else io.BufferedWriter(raw)
++    return mock.patch("builtins.open", f)
++
++
++def open_fails(mode, exc, opened):
++    """open() itself raises: before it calls the opener, or (opened=True) after the opener gave it a file."""
++    real = open
++
++    def f(file, m="r", *a, **k):
++        if m != mode:
++            return real(file, m, *a, **k)
++        if opened:
++            os.close(k["opener"](os.fspath(file), os.O_RDWR))  # the real open() closes it too
++        raise exc
++    return mock.patch("builtins.open", f)
++
++
++def copies(p, notice):
++    return sum(x.identity == notice.identity for x in ON.read_owner_notices(p))
++
++
+ def split(exc):
+     class B(bytes):
+         def split(self, *a): raise exc
+@@ -350,6 +387,90 @@ class B209(unittest.TestCase):
+         self.assertEqual(list(self.d.iterdir()), [])
+         self.assertEqual(ON.read_owner_notices(deep), [])
+ 
++    def test_a_write_that_fails_after_the_disk_took_the_line_leaves_one_copy(self):
++        two = slot(2)
++        # (file state, which write fails, copies right after the failed call); in "torn" the first write is the closer
++        for state, nth, now in (("one", 1, 1), ("none", 1, 1), ("torn", 1, 0), ("torn", 2, 1)):
++            for exc in (*RAW, OSError, KeyboardInterrupt):
++                with self.subTest(state=state, write=nth, error=exc.__name__), tempfile.TemporaryDirectory() as t:
++                    p, before = prepare(t, state), fds()
++                    with fail_after_the_disk_took_it(exc("planted"), nth):
++                        if exc is KeyboardInterrupt:
++                            with self.assertRaises(exc):
++                                ON.append_owner_notice(p, two)
++                        else:
++                            self.assertEqual(outcome(lambda: ON.append_owner_notice(p, two)), "fixed")
++                    self.assertEqual((copies(p, two), fds() - before, lock_free(p)), (now, 0, True))
++                    self.assertIs(ON.append_owner_notice(p, two), now == 0)
++                    self.assertEqual(copies(p, two), 1)
++
++    def test_a_short_write_fails_and_the_next_call_repairs(self):
++        """A real short write at every length: the system's file size limit stops the line part way."""
++        two = slot(2)
++        ON.append_owner_notice(self.p, slot(1))
++        start = self.p.read_bytes()
++        ON.append_owner_notice(self.p, two)
++        size = len(self.p.read_bytes()) - len(start)
++        soft, hard = resource.getrlimit(resource.RLIMIT_FSIZE)
++        with mock.patch("os.fsync", lambda fd: None):
++            for cut in range(size):
++                self.p.write_bytes(start)
++                resource.setrlimit(resource.RLIMIT_FSIZE, (len(start) + cut, hard))
++                try:
++                    out = outcome(lambda: ON.append_owner_notice(self.p, two))
++                finally:
++                    resource.setrlimit(resource.RLIMIT_FSIZE, (soft, hard))
++                self.assertEqual((out, len(self.p.read_bytes())), ("fixed", len(start) + cut))
++                self.assertIs(ON.append_owner_notice(self.p, two), True, cut)
++                self.assertEqual(copies(self.p, two), 1, cut)
++
++    def test_a_memory_failure_that_python_renamed_is_the_fixed_failure(self):
++        te, rt = TypeError("lstat: path should be string"), RuntimeError("can't allocate read lock")
++        lstats = []
++        with tempfile.TemporaryDirectory() as t:
++            p = prepare(t, "one")
++            with call_no(os, "lstat", te, lambda *a: lstats.append(1), nth=0):  # counts only
++                ON.append_owner_notice(p, slot(2))
++        plants = [("one", lambda k=k: call_no(os, "lstat", te, nth=k)) for k in range(1, len(lstats) + 1)]
++        plants += [("none", lambda: call_no(Path, "mkdir", te))]
++        plants += [("one", lambda m=m, e=e, o=o: open_fails(m, e, o)) for m in ("rb", "ab") for e, o in ((te, False), (rt, True))]
++        self.assertGreater(len(plants), 12)
++        for i, (state, plant) in enumerate(plants):
++            with self.subTest(append=i), tempfile.TemporaryDirectory() as t:
++                p, before = prepare(t, state), fds()
++                with plant():
++                    self.assertEqual(outcome(lambda: ON.append_owner_notice(p, slot(2))), "fixed")
++                self.assertEqual((fds() - before, lock_free(p)), (0, True))
++                ON.append_owner_notice(p, slot(2))
++                self.assertEqual(copies(p, slot(2)), 1)
++        ON.append_owner_notice(self.p, slot())
++        for i, plant in enumerate((call_no(os, "lstat", te), open_fails("rb", te, False), open_fails("rb", rt, True))):
++            with self.subTest(read=i), plant:
++                self.assertEqual(outcome(lambda: ON.read_owner_notices(self.p)), "fixed")
++
++    def test_a_type_error_of_the_caller_or_of_the_module_stays_raw(self):
++        class BadPath(os.PathLike):
++            def __fspath__(self): return 3
++        ON.append_owner_notice(self.p, slot())
++        append, read = (lambda: ON.append_owner_notice(self.p, slot(2))), (lambda: ON.read_owner_notices(self.p))
++        for exc in (TypeError("planted"), RuntimeError("planted")):
++            raw = f"raw {type(exc).__name__}"
++            for name, fn, plant in (
++                ("opener", append, call_no(ON, "_safe_open_fd", exc, on(N))),
++                ("opener for the write", append, call_no(ON, "_safe_open_fd", exc, on(N), nth=2)),
++                ("read", append, stream("rb", "read", exc)),
++                ("write", append, stream("ab", "write", exc)),
++                ("line building", append, call_no(ON, "_canonical_json", exc, lambda o: "schema" in o)),
++                ("reader, opener", read, call_no(ON, "_safe_open_fd", exc)),
++                ("reader, read", read, stream("rb", "read", exc)),
++                ("reader, parse", read, call_no(json, "loads", exc)),
++            ):
++                with self.subTest(step=name, error=raw), plant:
++                    self.assertEqual(outcome(fn), raw)
++                self.assertTrue(lock_free(self.p), name)
++        self.assertEqual(outcome(lambda: ON.append_owner_notice(BadPath(), slot(2))), "raw TypeError")
++        self.assertEqual(outcome(lambda: ON.read_owner_notices(BadPath())), "raw TypeError")
++
+     def test_child_journal_is_read_but_not_output(self):
+         self.p.parent.mkdir()
+         self.p.write_text(json.dumps(dict(slot().to_dict(), child_journal="x")) + "\n", encoding="ascii")
+diff --git a/utils/owner_notice.py b/utils/owner_notice.py
+index 8222b35..1566ec1 100644
+--- a/utils/owner_notice.py
++++ b/utils/owner_notice.py
+@@ -1186,6 +1186,8 @@ def _lstat_or_none(path: Path) -> os.stat_result | None:
+             err_kind = "bad_path"
+         else:
+             err_kind = "write_fail"
++    except (TypeError, RuntimeError):  # path is the module's own Path: a memory failure that Python renamed
++        err_kind = "write_fail"
+     if err_kind == "bad_path":
+         _fail_path()
+     _fail_write()
+@@ -1289,6 +1291,8 @@ def _ensure_parent_dir(parent: Path) -> None:
+             err_kind = "bad_path"
+         else:
+             err_kind = "write_fail"
++    except (TypeError, RuntimeError):  # as in _lstat_or_none
++        err_kind = "write_fail"
+     if err_kind == "bad_path":
+         _fail_path()
+     if err_kind == "write_fail":
+@@ -1340,15 +1344,19 @@ def _safe_open_fd(
+ def _read_closed_bytes(path: Path, *, missing_ok: bool = False) -> bytes | None:
+     err_kind: str | None = None
+     opened = False
++    in_open = True  # False while the module's own code runs (the opener, the read)
+ 
+     def _opener(p: str, f: int) -> int:
+-        nonlocal opened
++        nonlocal in_open, opened
++        in_open = False
+         fd = _safe_open_fd(p, f, missing_is_enoent=missing_ok)
++        in_open = True
+         opened = True
+         return fd
+ 
+     try:
+         with open(path, "rb", opener=_opener) as f:
++            in_open = False
+             return f.read()
+     except FileNotFoundError:
+         # "Not found" means an absent file only when the open itself failed.
+@@ -1357,6 +1365,10 @@ def _read_closed_bytes(path: Path, *, missing_ok: bool = False) -> bytes | None:
+         err_kind = "write_fail"
+     except (OSError, RecursionError, MemoryError):
+         err_kind = "write_fail"
++    except (TypeError, RuntimeError):
++        if not in_open:
++            raise
++        err_kind = "write_fail"  # open() on a checked path: a memory failure that Python renamed
+     if err_kind == "write_fail":
+         _fail_write()
+     return None
+@@ -1467,12 +1479,19 @@ def _fsync_dir_strict(parent: Path) -> None:
+ 
+ def _write_append_and_sync(path: Path, data: bytes) -> None:
+     err_kind: str | None = None
++    in_open = True  # False while the module's own code runs (the opener, the write)
++
++    def _opener(p: str, f: int) -> int:
++        nonlocal in_open
++        in_open = False
++        fd = _safe_open_fd(p, f)
++        in_open = True
++        return fd
++
+     try:
+-        with open(
+-            path,
+-            "ab",
+-            opener=lambda p, f: _safe_open_fd(p, f),
+-        ) as f:
++        # Unbuffered: a buffer whose write fails after the disk took the line writes it again on close.
++        with open(path, "ab", buffering=0, opener=_opener) as f:
++            in_open = False
+             written = f.write(data)
+             if written != len(data):
+                 err_kind = "write_fail"
+@@ -1481,6 +1500,10 @@ def _write_append_and_sync(path: Path, data: bytes) -> None:
+                 os.fsync(f.fileno())
+     except OSError:
+         err_kind = "write_fail"
++    except (TypeError, RuntimeError):
++        if not in_open:
++            raise
++        err_kind = "write_fail"  # open() on a checked path: a memory failure that Python renamed
+     if err_kind == "write_fail":
+         _fail_write()
+ 
+@@ -1608,8 +1631,8 @@ def _append_steps(path: Path, notice: ValidatedNotice) -> bool:
+ def append_owner_notice(path: Path, notice: ValidatedNotice) -> bool:
+     """Append one validated v2 notice line durably under <path>.lock.
+ 
+-    A memory or stack error at any step is NOTICE_WRITE_FAILED. After it, whether the line was
+-    written is unknown; the next call with the same notice settles it.
++    A memory or stack error at any step is NOTICE_WRITE_FAILED (limits: row B209). After it, whether
++    the line was written is unknown, but never twice; the next good call with the same notice settles it.
+     """
+     result = False
+     resource_error = False
+@@ -1634,7 +1657,7 @@ def _read_steps(path: Path) -> list[ValidatedNotice]:
+ def read_owner_notices(path: Path) -> list[ValidatedNotice]:
+     """Return well-formed closed v1 and v2 notices from path, unchanged.
+ 
+-    A memory or stack error at any step is NOTICE_WRITE_FAILED, never a partial list.
++    A memory or stack error at any step is NOTICE_WRITE_FAILED (limits: row B209), never a partial list.
+     """
+     result: list[ValidatedNotice] = []
+     resource_error = False

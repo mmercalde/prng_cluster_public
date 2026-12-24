@@ -202,6 +202,7 @@ _FILE_REF_RE = re.compile(r"^[A-Za-z0-9._/-]{1,255}$", re.ASCII)
 _BARE_NAME_RE = re.compile(r"^[A-Za-z0-9._-]{1,255}$", re.ASCII)
 _ERROR_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$", re.ASCII)
 
+# "child_journal" is not output until K4 sets its list (row B209).
 _OUTPUT_KEPT_SCALARS = frozenset(
     {
         "schema",
@@ -239,7 +240,6 @@ _OUTPUT_KEPT_SCALARS = frozenset(
         "mark_lines",
         "found_length",
         "found_lines",
-        "child_journal",
     }
 )
 _OUTPUT_VERSION_KEYS = frozenset({"grading_version_id", "candidate_version_id"})
@@ -1186,6 +1186,8 @@ def _lstat_or_none(path: Path) -> os.stat_result | None:
             err_kind = "bad_path"
         else:
             err_kind = "write_fail"
+    except (TypeError, RuntimeError):  # path is the module's own Path: a memory failure that Python renamed
+        err_kind = "write_fail"
     if err_kind == "bad_path":
         _fail_path()
     _fail_write()
@@ -1289,6 +1291,8 @@ def _ensure_parent_dir(parent: Path) -> None:
             err_kind = "bad_path"
         else:
             err_kind = "write_fail"
+    except (TypeError, RuntimeError):  # as in _lstat_or_none
+        err_kind = "write_fail"
     if err_kind == "bad_path":
         _fail_path()
     if err_kind == "write_fail":
@@ -1316,10 +1320,12 @@ def _safe_open_fd(
     except OSError as exc:
         if exc.errno in (errno.ELOOP, errno.EISDIR, errno.ENXIO, errno.ENOTDIR):
             err_kind = "bad_path"
-        elif missing_is_enoent and exc.errno == errno.ENOENT:
+        elif missing_is_enoent and fd is None and exc.errno == errno.ENOENT:
             err_kind = "enoent"
         else:
             err_kind = "write_fail"
+    except (RecursionError, MemoryError):
+        err_kind = "write_fail"
     if err_kind is not None:
         if fd is not None:
             try:
@@ -1337,24 +1343,32 @@ def _safe_open_fd(
 
 def _read_closed_bytes(path: Path, *, missing_ok: bool = False) -> bytes | None:
     err_kind: str | None = None
+    opened = False
+    in_open = True  # False while the module's own code runs (the opener, the read)
+
+    def _opener(p: str, f: int) -> int:
+        nonlocal in_open, opened
+        in_open = False
+        fd = _safe_open_fd(p, f, missing_is_enoent=missing_ok)
+        in_open = True
+        opened = True
+        return fd
+
     try:
-        with open(
-            path,
-            "rb",
-            opener=lambda p, f: _safe_open_fd(p, f, missing_is_enoent=missing_ok),
-        ) as f:
+        with open(path, "rb", opener=_opener) as f:
+            in_open = False
             return f.read()
     except FileNotFoundError:
-        if missing_ok:
+        # "Not found" means an absent file only when the open itself failed.
+        if missing_ok and not opened:
             return None
         err_kind = "write_fail"
-    except OSError:
+    except (OSError, RecursionError, MemoryError):
         err_kind = "write_fail"
-    except (RecursionError, MemoryError):
-        if not missing_ok:
-            err_kind = "write_fail"
-        else:
+    except (TypeError, RuntimeError):
+        if not in_open:
             raise
+        err_kind = "write_fail"  # open() on a checked path: a memory failure that Python renamed
     if err_kind == "write_fail":
         _fail_write()
     return None
@@ -1465,12 +1479,19 @@ def _fsync_dir_strict(parent: Path) -> None:
 
 def _write_append_and_sync(path: Path, data: bytes) -> None:
     err_kind: str | None = None
+    in_open = True  # False while the module's own code runs (the opener, the write)
+
+    def _opener(p: str, f: int) -> int:
+        nonlocal in_open
+        in_open = False
+        fd = _safe_open_fd(p, f)
+        in_open = True
+        return fd
+
     try:
-        with open(
-            path,
-            "ab",
-            opener=lambda p, f: _safe_open_fd(p, f),
-        ) as f:
+        # Unbuffered: a buffer whose write fails after the disk took the line writes it again on close.
+        with open(path, "ab", buffering=0, opener=_opener) as f:
+            in_open = False
             written = f.write(data)
             if written != len(data):
                 err_kind = "write_fail"
@@ -1479,6 +1500,10 @@ def _write_append_and_sync(path: Path, data: bytes) -> None:
                 os.fsync(f.fileno())
     except OSError:
         err_kind = "write_fail"
+    except (TypeError, RuntimeError):
+        if not in_open:
+            raise
+        err_kind = "write_fail"  # open() on a checked path: a memory failure that Python renamed
     if err_kind == "write_fail":
         _fail_write()
 
@@ -1491,8 +1516,7 @@ def _append_line(path: Path, line_bytes: bytes) -> None:
     _write_append_and_sync(path, line_bytes)
 
 
-def append_owner_notice(path: Path, notice: ValidatedNotice) -> bool:
-    """Append one validated v2 notice line durably under <path>.lock."""
+def _append_steps(path: Path, notice: ValidatedNotice) -> bool:
     if not isinstance(notice, ValidatedNotice):
         _fail_record()
     _validate_v2_record_dict(notice._data)
@@ -1597,20 +1621,53 @@ def append_owner_notice(path: Path, notice: ValidatedNotice) -> bool:
                 fcntl.flock(lock_fd, fcntl.LOCK_UN)
         except OSError:
             pass
-        try:
-            os.close(lock_fd)
-        except OSError:
-            pass
+        finally:
+            try:
+                os.close(lock_fd)
+            except OSError:
+                pass
 
 
-def read_owner_notices(path: Path) -> list[ValidatedNotice]:
-    """Return well-formed closed v1 and v2 notices from path, unchanged."""
+def append_owner_notice(path: Path, notice: ValidatedNotice) -> bool:
+    """Append one validated v2 notice line durably under <path>.lock.
+
+    A memory or stack error at any step is NOTICE_WRITE_FAILED (limits: row B209). After it, whether
+    the line was written is unknown, but never twice; the next good call with the same notice settles it.
+    """
+    result = False
+    resource_error = False
+    try:
+        result = _append_steps(path, notice)
+    except (RecursionError, MemoryError):
+        resource_error = True
+    if resource_error:
+        _fail_write()
+    return result
+
+
+def _read_steps(path: Path) -> list[ValidatedNotice]:
     p = _validate_read_path(path)
     raw = _read_closed_bytes(p, missing_ok=True)
     if raw is None:
         return []
     records, _has_open_tail = _parse_closed_lines(raw, fail_on_resource_error=True)
     return [ValidatedNotice._create(obj) for obj in records]
+
+
+def read_owner_notices(path: Path) -> list[ValidatedNotice]:
+    """Return well-formed closed v1 and v2 notices from path, unchanged.
+
+    A memory or stack error at any step is NOTICE_WRITE_FAILED (limits: row B209), never a partial list.
+    """
+    result: list[ValidatedNotice] = []
+    resource_error = False
+    try:
+        result = _read_steps(path)
+    except (RecursionError, MemoryError):
+        resource_error = True
+    if resource_error:
+        _fail_write()
+    return result
 
 
 def _scrub_output_nested(value: Any) -> Any:

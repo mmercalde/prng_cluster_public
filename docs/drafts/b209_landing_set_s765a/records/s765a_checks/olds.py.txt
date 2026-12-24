@@ -1,0 +1,12 @@
+import sys,re
+todo=open(sys.argv[1],encoding='utf-8').read()
+rows=open(sys.argv[2],encoding='utf-8').read().split('\n')
+olds=[]
+for i,l in enumerate(rows):
+    m=re.match(r'^(?:[a-f]\. )?\s*OLD: ?(.*)$',l)
+    if m:
+        t=m.group(1)
+        if t=='' : t=rows[i+1]
+        olds.append(t)
+for t in olds:
+    print(todo.count(t), t[:90])

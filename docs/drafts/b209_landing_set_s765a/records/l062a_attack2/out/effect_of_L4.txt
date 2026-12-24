@@ -1,0 +1,39 @@
+one: True, 47 libc calls: {'lstat': 18, 'mkdir': 1, 'stat': 1, 'open': 4, 'fstat': 7, 'lock': 1, 'ioctl': 2, 'lseek': 3, 'read': 2, 'close': 4, 'write': 1, 'fsync': 2, 'unlock': 1}
+none: True, 36 libc calls: {'lstat': 18, 'mkdir': 1, 'open': 3, 'fstat': 4, 'lock': 1, 'ioctl': 1, 'lseek': 1, 'write': 1, 'fsync': 2, 'close': 3, 'unlock': 1}
+torn: True, 55 libc calls: {'lstat': 18, 'mkdir': 1, 'stat': 1, 'open': 5, 'fstat': 9, 'lock': 1, 'ioctl': 3, 'lseek': 4, 'read': 2, 'close': 5, 'write': 2, 'fsync': 3, 'unlock': 1}
+own line without its end: True, 55 libc calls: {'lstat': 18, 'mkdir': 1, 'stat': 1, 'open': 5, 'fstat': 9, 'lock': 1, 'ioctl': 3, 'lseek': 4, 'read': 2, 'close': 5, 'write': 2, 'fsync': 3, 'unlock': 1}
+already there: False, 42 libc calls: {'lstat': 17, 'mkdir': 1, 'stat': 1, 'open': 4, 'fstat': 6, 'lock': 1, 'ioctl': 1, 'lseek': 2, 'read': 2, 'close': 4, 'fsync': 2, 'unlock': 1}
+runs 5872 answers {'fixed': 2449, 'True': 901, 'validation NOTICE_BAD_PATH': 9, 'RAW AssertionError: ': 4, 'Ctrl-C': 2448, 'False': 61} seconds 12.0
+ODD kinds 32
+   ('one', 'read', 'fails', 'RAW AssertionError: ') 1 e.g. [(30, 'EAGAIN', 0)]
+   ('one', 'open', 'Ctrl-C before', 'left open 1, lock free True') 4 e.g. [(19, 'EINTR', 0), (23, 'EINTR', 0), (33, 'EINTR', 0)]
+   ('one', 'open', 'Ctrl-C after', 'left open 1, lock free True') 4 e.g. [(19, 'EINTR', 0), (23, 'EINTR', 0), (33, 'EINTR', 0)]
+   ('one', 'fstat', 'Ctrl-C before', 'left open 1, lock free True') 3 e.g. [(20, 'EINTR', 0), (24, 'EINTR', 0), (34, 'EINTR', 0)]
+   ('one', 'fstat', 'Ctrl-C after', 'left open 1, lock free True') 3 e.g. [(20, 'EINTR', 0), (24, 'EINTR', 0), (34, 'EINTR', 0)]
+   ('none', 'open', 'Ctrl-C before', 'left open 1, lock free True') 3 e.g. [(18, 'EINTR', 0), (22, 'EINTR', 0), (31, 'EINTR', 0)]
+   ('none', 'open', 'Ctrl-C after', 'left open 1, lock free True') 3 e.g. [(18, 'EINTR', 0), (22, 'EINTR', 0), (31, 'EINTR', 0)]
+   ('none', 'fstat', 'Ctrl-C before', 'left open 1, lock free True') 2 e.g. [(19, 'EINTR', 0), (23, 'EINTR', 0)]
+   ('none', 'fstat', 'Ctrl-C after', 'left open 1, lock free True') 2 e.g. [(19, 'EINTR', 0), (23, 'EINTR', 0)]
+   ('torn', 'lstat', 'fails', 'wrong answer True, 0 there') 1 e.g. [(22, 'ENOENT', 0)]
+   ('torn', 'read', 'fails', 'RAW AssertionError: ') 1 e.g. [(30, 'EAGAIN', 0)]
+   ('torn', 'write', 'fails', 'wrong answer True, 0 there') 1 e.g. [(38, 'EAGAIN', 0)]
+   ('torn', 'open', 'Ctrl-C before', 'left open 1, lock free True') 5 e.g. [(19, 'EINTR', 0), (23, 'EINTR', 0), (33, 'EINTR', 0)]
+   ('torn', 'open', 'Ctrl-C after', 'left open 1, lock free True') 5 e.g. [(19, 'EINTR', 0), (23, 'EINTR', 0), (33, 'EINTR', 0)]
+   ('torn', 'fstat', 'Ctrl-C before', 'left open 1, lock free True') 4 e.g. [(20, 'EINTR', 0), (24, 'EINTR', 0), (34, 'EINTR', 0)]
+   ('torn', 'fstat', 'Ctrl-C after', 'left open 1, lock free True') 4 e.g. [(20, 'EINTR', 0), (24, 'EINTR', 0), (34, 'EINTR', 0)]
+   ('torn', 'write', 'cut', 'wrong answer True, 0 there') 18 e.g. [(38, 'cut', 0), (38, 'cut', 1), (38, 'cut', 2)]
+   ('own line without its end', 'lstat', 'fails', 'wrong answer True, 0 there') 1 e.g. [(22, 'ENOENT', 0)]
+   ('own line without its end', 'read', 'fails', 'RAW AssertionError: ') 1 e.g. [(30, 'EAGAIN', 0)]
+   ('own line without its end', 'write', 'fails', 'wrong answer True, 0 there') 1 e.g. [(38, 'EAGAIN', 0)]
+   ('own line without its end', 'open', 'Ctrl-C before', 'left open 1, lock free True') 5 e.g. [(19, 'EINTR', 0), (23, 'EINTR', 0), (33, 'EINTR', 0)]
+   ('own line without its end', 'open', 'Ctrl-C after', 'left open 1, lock free True') 5 e.g. [(19, 'EINTR', 0), (23, 'EINTR', 0), (33, 'EINTR', 0)]
+   ('own line without its end', 'fstat', 'Ctrl-C before', 'left open 1, lock free True') 4 e.g. [(20, 'EINTR', 0), (24, 'EINTR', 0), (34, 'EINTR', 0)]
+   ('own line without its end', 'fstat', 'Ctrl-C after', 'left open 1, lock free True') 4 e.g. [(20, 'EINTR', 0), (24, 'EINTR', 0), (34, 'EINTR', 0)]
+   ('own line without its end', 'write', 'cut', 'wrong answer True, 0 there') 18 e.g. [(38, 'cut', 0), (38, 'cut', 1), (38, 'cut', 2)]
+   ('already there', 'lstat', 'fails', 'copies 2 then 2') 1 e.g. [(22, 'ENOENT', 0)]
+   ('already there', 'lstat', 'fails', 'wrong answer True, 2 there') 1 e.g. [(22, 'ENOENT', 0)]
+   ('already there', 'read', 'fails', 'RAW AssertionError: ') 1 e.g. [(30, 'EAGAIN', 0)]
+   ('already there', 'open', 'Ctrl-C before', 'left open 1, lock free True') 4 e.g. [(19, 'EINTR', 0), (23, 'EINTR', 0), (33, 'EINTR', 0)]
+   ('already there', 'open', 'Ctrl-C after', 'left open 1, lock free True') 4 e.g. [(19, 'EINTR', 0), (23, 'EINTR', 0), (33, 'EINTR', 0)]
+   ('already there', 'fstat', 'Ctrl-C before', 'left open 1, lock free True') 3 e.g. [(20, 'EINTR', 0), (24, 'EINTR', 0), (34, 'EINTR', 0)]
+   ('already there', 'fstat', 'Ctrl-C after', 'left open 1, lock free True') 3 e.g. [(20, 'EINTR', 0), (24, 'EINTR', 0), (34, 'EINTR', 0)]

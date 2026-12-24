@@ -2031,7 +2031,8 @@ class TestWrapperAndEdgeContracts(OwnerNoticeTestBase):
             self._assert_true(len(loaded) == 1, "lenient read accepts ERROR_FIRST_SEAL_UNKNOWN")
             self._assert_true(loaded[0]["extra_read_field"] == "kept_on_read", "extra field kept on read")
             out = ON.notice_for_output(loaded[0], released=False, practice=False)
-            self._assert_true(out["child_journal"] == "FUTURE_LIST_VALUE", "child_journal kept on output")
+            self._assert_true(loaded[0]["child_journal"] == "FUTURE_LIST_VALUE", "child_journal kept on read")
+            self._assert_true("child_journal" not in out, "child_journal not on output until K4 sets its list")
             self._assert_true("extra_read_field" not in out, "extra field dropped on output")
             self._assert_raises_code(
                 ON.NoticeValidationError,

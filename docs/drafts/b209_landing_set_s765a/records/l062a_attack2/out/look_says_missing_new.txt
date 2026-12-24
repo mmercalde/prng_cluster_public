@@ -1,0 +1,2 @@
+already there -> answer True copies 2 ; retry False copies 2
+cut line -> answer True copies 0 ; retry True copies 1

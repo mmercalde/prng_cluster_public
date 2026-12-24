@@ -1,0 +1,31 @@
+NoticeWriteError bases ['NoticeWriteError', 'OSError', 'Exception', 'BaseException', 'object']
+A JobTimeout from a signal handler, append: 47 calls, hidden 20 at {'lstat': 18, 'mkdir': 1, 'stat': 1}, not one copy after a retry 0
+A JobTimeout from a signal handler, append, new folder: 36 calls, hidden 14 at {'lstat': 13, 'mkdir': 1}, not one copy after a retry 0
+A JobTimeout from a signal handler, read: 17 calls, hidden 7 at {'lstat': 7}, not one copy after a retry 0
+A Other from a signal handler, append: 47 calls, hidden 20 at {'lstat': 18, 'mkdir': 1, 'stat': 1}, not one copy after a retry 0
+A Other from a signal handler, append, new folder: 36 calls, hidden 14 at {'lstat': 13, 'mkdir': 1}, not one copy after a retry 0
+A Other from a signal handler, read: 17 calls, hidden 7 at {'lstat': 7}, not one copy after a retry 0
+A TimeoutError from a signal handler, append: 47 calls, hidden 47 at {'lstat': 18, 'mkdir': 1, 'stat': 1, 'open': 4, 'fstat': 7, 'lock': 1, 'ioctl': 2, 'lseek': 3, 'read': 2, 'close': 4, 'write': 1, 'fsync': 2, 'unlock': 1}, not one copy after a retry 0
+A TimeoutError from a signal handler, append, new folder: 36 calls, hidden 31 at {'lstat': 13, 'mkdir': 1, 'open': 3, 'fstat': 4, 'lock': 1, 'ioctl': 1, 'lseek': 1, 'write': 1, 'fsync': 2, 'close': 3, 'unlock': 1}, not one copy after a retry 0
+A TimeoutError from a signal handler, read: 17 calls, hidden 17 at {'lstat': 7, 'open': 1, 'fstat': 3, 'ioctl': 1, 'lseek': 2, 'read': 2, 'close': 1}, not one copy after a retry 0
+B open RuntimeError one -> RuntimeError caller's audit hook
+B open RuntimeError none -> RuntimeError caller's audit hook
+B open TypeError one -> TypeError caller's audit hook
+B open TypeError none -> TypeError caller's audit hook
+B os.mkdir RuntimeError one -> NoticeWriteError NOTICE_WRITE_FAILED
+B os.mkdir RuntimeError none -> NoticeWriteError NOTICE_WRITE_FAILED
+B os.mkdir TypeError one -> NoticeWriteError NOTICE_WRITE_FAILED
+B os.mkdir TypeError none -> NoticeWriteError NOTICE_WRITE_FAILED
+C planted 1940 hidden at 11 lines; lock held at {('_append_steps', 1619): 6}
+   (('_lstat_or_none', 1179), 'return os.lstat(path)', 'NoticeWriteError NOTICE_WRITE_FAILED') 8
+   (('_ensure_parent_dir', 1286), 'parent.mkdir(parents=True, exist_ok=True)', 'NoticeWriteError NOTICE_WRITE_FAILED') 6
+   (('_read_closed_bytes', 1358), 'with open(path, "rb", opener=_opener) as f:', 'NoticeWriteError NOTICE_WRITE_FAILED') 6
+   (('_opener', 1351), 'in_open = False', 'NoticeWriteError NOTICE_WRITE_FAILED') 6
+   (('_opener', 1354), 'opened = True', 'NoticeWriteError NOTICE_WRITE_FAILED') 6
+   (('_opener', 1355), 'return fd', 'NoticeWriteError NOTICE_WRITE_FAILED') 6
+   (('_read_closed_bytes', 1359), 'in_open = False', 'NoticeWriteError NOTICE_WRITE_FAILED') 6
+   (('_write_append_and_sync', 1493), 'with open(path, "ab", buffering=0, opener=_opener) as f:', 'NoticeWriteError NOTICE_WRITE_FAILED') 6
+   (('_opener', 1486), 'in_open = False', 'NoticeWriteError NOTICE_WRITE_FAILED') 6
+   (('_opener', 1489), 'return fd', 'NoticeWriteError NOTICE_WRITE_FAILED') 6
+   (('_write_append_and_sync', 1494), 'in_open = False', 'NoticeWriteError NOTICE_WRITE_FAILED') 6
+seconds 2.9

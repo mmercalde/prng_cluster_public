@@ -1,0 +1,20 @@
+NoticeWriteError bases ['NoticeWriteError', 'OSError', 'Exception', 'BaseException', 'object']
+A JobTimeout from a signal handler, append: 48 calls, hidden 0 at {}, not one copy after a retry 0
+A JobTimeout from a signal handler, append, new folder: 37 calls, hidden 0 at {}, not one copy after a retry 0
+A JobTimeout from a signal handler, read: 17 calls, hidden 0 at {}, not one copy after a retry 0
+A Other from a signal handler, append: 48 calls, hidden 0 at {}, not one copy after a retry 0
+A Other from a signal handler, append, new folder: 37 calls, hidden 0 at {}, not one copy after a retry 0
+A Other from a signal handler, read: 17 calls, hidden 0 at {}, not one copy after a retry 0
+A TimeoutError from a signal handler, append: 48 calls, hidden 48 at {'lstat': 18, 'mkdir': 1, 'stat': 1, 'open': 4, 'fstat': 7, 'lock': 1, 'ioctl': 2, 'lseek': 4, 'read': 2, 'close': 4, 'write': 1, 'fsync': 2, 'unlock': 1}, not one copy after a retry 0
+A TimeoutError from a signal handler, append, new folder: 37 calls, hidden 32 at {'lstat': 13, 'mkdir': 1, 'open': 3, 'fstat': 4, 'lock': 1, 'ioctl': 1, 'lseek': 2, 'write': 1, 'fsync': 2, 'close': 3, 'unlock': 1}, not one copy after a retry 0
+A TimeoutError from a signal handler, read: 17 calls, hidden 17 at {'lstat': 7, 'open': 1, 'fstat': 3, 'ioctl': 1, 'lseek': 2, 'read': 2, 'close': 1}, not one copy after a retry 0
+B open RuntimeError one -> RuntimeError caller's audit hook
+B open RuntimeError none -> RuntimeError caller's audit hook
+B open TypeError one -> TypeError caller's audit hook
+B open TypeError none -> TypeError caller's audit hook
+B os.mkdir RuntimeError one -> RuntimeError caller's audit hook
+B os.mkdir RuntimeError none -> RuntimeError caller's audit hook
+B os.mkdir TypeError one -> TypeError caller's audit hook
+B os.mkdir TypeError none -> TypeError caller's audit hook
+C planted 1856 hidden at 0 lines; lock held at {('append_owner_notice', 1595): 6, ('append_owner_notice', 1596): 6, ('append_owner_notice', 1597): 6}
+seconds 3.1

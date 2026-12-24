@@ -1,0 +1,9 @@
+base tests/test_owner_notice.py tmp=/tmp/l062a_work/tmp: Ran 23 tests in 0.187s OK PEAK_KB 46788 SECONDS 0.34 EXIT 0 
+base tests/test_owner_notice_attack_s572a.py tmp=/tmp/l062a_work/tmp: Ran 19 tests in 6.965s OK (skipped=1, expected failures=1) PEAK_KB 46060 SECONDS 7.15 EXIT 0 
+base tests/test_owner_notice_attack_s581a.py tmp=/tmp/l062a_work/tmp: Ran 21 tests in 3.883s OK (expected failures=2) PEAK_KB 42452 SECONDS 4.05 EXIT 0 
+new tests/test_owner_notice_b209.py tmp=/tmp/l062a_work/tmp: Ran 11 tests in 3.292s FAILED (failures=104, errors=1) PEAK_KB 46744 SECONDS 3.48 EXIT 1 
+new tests/test_owner_notice.py tmp=/tmp/l062a_work/tmp: Ran 23 tests in 0.237s OK PEAK_KB 47052 SECONDS 0.42 EXIT 0 
+new tests/test_owner_notice_attack_s572a.py tmp=/tmp/l062a_work/tmp: Ran 19 tests in 6.465s OK (skipped=1, expected failures=1) PEAK_KB 46188 SECONDS 6.64 EXIT 0 
+new tests/test_owner_notice_attack_s581a.py tmp=/tmp/l062a_work/tmp: Ran 21 tests in 3.403s OK (expected failures=2) PEAK_KB 42384 SECONDS 3.59 EXIT 0 
+new tests/test_owner_notice_b209.py tmp=/tmp/l062a_work/tmp: Ran 11 tests in 9.060s OK PEAK_KB 109132 SECONDS 9.20 EXIT 0 
+new tests/test_owner_notice_b209.py tmp=/dev/shm/l062a_tmp: Ran 11 tests in 8.730s OK PEAK_KB 109440 SECONDS 8.93 EXIT 0 

@@ -1,0 +1,64 @@
+"""Point 4: which TypeError / RuntimeError of the caller or of the module comes out as the fixed failure. Usage: LD_PRELOAD=shim.so hidden.py TREE TESTDIR
+A: the caller's own signal handler raises (a time limit), at every libc call. B: the caller's audit hook raises. C: planted on every module line."""
+import collections, ctypes, os, signal, sys, tempfile, time, shutil
+sys.dont_write_bytecode = True
+tree = sys.argv[1]; os.environ["OWNER_NOTICE_ROOT"] = tree; sys.path.insert(0, sys.argv[2])
+import test_owner_notice_b209 as B
+ON = B.ON; assert ON.__file__.startswith(tree); t0 = time.time()
+S = ctypes.PyDLL(os.environ["LD_PRELOAD"]); S.shim_log.restype = ctypes.c_char_p
+class JobTimeout(RuntimeError): pass
+class Other(TypeError): pass
+def out(fn):
+    try: return "returned " + repr(fn())[:20]
+    except BaseException as e: return f"{type(e).__name__} {e}"[:60]
+def fresh(d, st): shutil.rmtree(d + "/pred", ignore_errors=True); return B.prepare(d, st)
+def cp(p, n): return sum(x.identity == n.identity for x in ON.read_owner_notices(p))
+print("NoticeWriteError bases", [c.__name__ for c in ON.NoticeWriteError.__mro__])
+two = B.slot(2)
+with tempfile.TemporaryDirectory() as d:
+    for exc in (JobTimeout, Other, TimeoutError):
+        def handler(s, f): raise exc("caller's time limit")
+        old = signal.signal(signal.SIGINT, handler)
+        for what in ("append", "append, new folder", "read"):
+            st = "none" if "folder" in what else "one"; f = (lambda: ON.read_owner_notices(p)) if what == "read" else (lambda: ON.append_owner_notice(p, two))
+            p = fresh(d, st); S.shim_arm(0, 0, 0, 0); f(); cnt = S.shim_off(); names = S.shim_log().decode().split(); hid = collections.Counter(); seen = collections.Counter(); bad = 0
+            for k in range(1, cnt + 1):
+                p = fresh(d, st); S.shim_arm(k, 4, 0, 0); r = out(f); S.shim_off(); seen[r] += 1
+                if "caller" not in r: hid[names[k-1]] += 1
+                if what != "read": f(); bad += cp(p, two) != 1
+            print(f"A {exc.__name__} from a signal handler, {what}: {cnt} calls, hidden {sum(hid.values())} at {dict(hid)}, not one copy after a retry {bad}")
+        signal.signal(signal.SIGINT, old)
+    on = []
+    def hook(ev, a):
+        if on and ev == on[0]:
+            x = on.pop(0), on.pop(0); raise x[1]("caller's audit hook")
+    sys.addaudithook(hook)
+    for ev in ("open", "os.mkdir"):
+        for exc in (RuntimeError, TypeError):
+            for st in ("one", "none"):
+                p = fresh(d, st); on[:] = [ev, exc]; r = out(lambda: ON.append_owner_notice(p, two)); print("B", ev, exc.__name__, st, "->", r); on.clear()
+    # C: line sweep
+    def run(fn, stop=None):
+        seen = []
+        def local(fr, e, a):
+            if e == "line":
+                seen.append((fr.f_code.co_name, fr.f_lineno))
+                if stop and len(seen) == stop[0] + 1: raise stop[1]
+            return local
+        o = sys.gettrace(); sys.settrace(lambda fr, e, a: local if fr.f_code.co_filename == ON.__file__ else None)
+        try: r = out(fn)
+        finally: sys.settrace(o)
+        return r, seen
+    src = open(ON.__file__).read().splitlines(); hidden = collections.OrderedDict(); plants = 0; dirty = collections.Counter()
+    for what, st in (("append", "one"), ("append", "none"), ("append", "torn"), ("read", "one")):
+        f = (lambda: ON.read_owner_notices(p)) if what == "read" else (lambda: ON.append_owner_notice(p, two))
+        p = fresh(d, st); _, seen = run(f); pick = {}
+        for k, at in enumerate(seen): pick.setdefault(at, k)
+        for at, k in pick.items():
+            for exc in (TypeError, RuntimeError):
+                p = fresh(d, st); r, _ = run(f, (k, exc("planted"))); plants += 1
+                if "planted" not in r: hidden.setdefault((at, src[at[1]-1].strip()[:60], r), []).append(f"{what}/{st}/{exc.__name__}")
+                if not B.lock_free(p): dirty[at] += 1
+    print("C planted", plants, "hidden at", len(hidden), "lines; lock held at", dict(dirty))
+    for k, v in hidden.items(): print("  ", k, len(v))
+print("seconds", round(time.time() - t0, 1))

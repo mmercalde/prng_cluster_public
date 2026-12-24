@@ -1,0 +1,3 @@
+kinds 2
+   ('read', 'NoticeWriteError', '_read_closed_bytes line 1373 holds BufferedReader, closed False', 'open once the error is dropped: 0') 3 [(1, 343), (2, 343), (3, 343)]
+   ('append', 'NoticeWriteError', '_read_closed_bytes line 1373 holds BufferedReader, closed False', 'open once the error is dropped: 0') 4 [(0, 924), (1, 924), (2, 924)]
