@@ -1,0 +1,40 @@
+== base: kernel calls in order
+  newfstatat(AT_FDCWD, "/tmp/s748a_b/w/sealed_base/gl/c13/b161_who/.previous_diagnostics.json", {st_mode=S_IFREG|0664, s
+  newfstatat(AT_FDCWD, "/tmp/s748a_b/w/sealed_base/gl/c13/b161_who/.previous_diagnostics.json", {st_mode=S_IFREG|0664, s
+  newfstatat(AT_FDCWD, ".previous_diagnostics.json", {st_mode=S_IFREG|0664, st_size=64, ...}, 0) = 0
+  newfstatat(AT_FDCWD, ".previous_diagnostics.json", {st_mode=S_IFREG|0664, st_size=64, ...}, 0) = 0
+  openat(AT_FDCWD, ".previous_diagnostics.json", O_RDONLY|O_CLOEXEC) = 3
+  newfstatat(3, "", {st_mode=S_IFREG|0664, st_size=64, ...}, AT_EMPTY_PATH) = 0
+  newfstatat(3, "", {st_mode=S_IFREG|0664, st_size=64, ...}, AT_EMPTY_PATH) = 0
+  openat(AT_FDCWD, ".previous_diagnostics.json", O_WRONLY|O_CREAT|O_TRUNC|O_CLOEXEC, 0666) = 3
+  newfstatat(3, "", {st_mode=S_IFREG|0664, st_size=0, ...}, AT_EMPTY_PATH) = 0
+== base: looks seen from Python
+  LOOK 1 lstat _joinrealpath<realpath<resolve<__init__<load_sealed_grading
+  LOOK 2 stat exists<load_previous_diagnostics<generate_diagnostics<run_cycle<main
+  LOOK 3 stat exists<load_json_safe<load_previous_diagnostics<generate_diagnostics<run_cycle
+== outcome: ['  "outcome": "pending_approval",']
+== new: kernel calls in order
+  newfstatat(AT_FDCWD, ".previous_diagnostics.json", {st_mode=S_IFREG|0664, st_size=64, ...}, AT_SYMLINK_NOFOLLOW) = 0
+  newfstatat(AT_FDCWD, ".previous_diagnostics.json", {st_mode=S_IFREG|0664, st_size=64, ...}, AT_SYMLINK_NOFOLLOW) = 0
+  newfstatat(AT_FDCWD, "/tmp/s748a_b/w/sealed_new/gl/c13/b161_who/.previous_diagnostics.json", {st_mode=S_IFREG|0664, st
+  newfstatat(AT_FDCWD, "/tmp/s748a_b/w/sealed_new/gl/c13/b161_who/.previous_diagnostics.json", {st_mode=S_IFREG|0664, st
+  newfstatat(AT_FDCWD, ".previous_diagnostics.json", {st_mode=S_IFREG|0664, st_size=64, ...}, AT_SYMLINK_NOFOLLOW) = 0
+  newfstatat(AT_FDCWD, ".previous_diagnostics.json", {st_mode=S_IFREG|0664, st_size=64, ...}, 0) = 0
+  openat(AT_FDCWD, ".previous_diagnostics.json", O_RDONLY|O_CLOEXEC) = 4
+  newfstatat(4, "", {st_mode=S_IFREG|0664, st_size=64, ...}, AT_EMPTY_PATH) = 0
+  newfstatat(4, "", {st_mode=S_IFREG|0664, st_size=64, ...}, AT_EMPTY_PATH) = 0
+  newfstatat(AT_FDCWD, ".previous_diagnostics.json", {st_mode=S_IFREG|0664, st_size=64, ...}, AT_SYMLINK_NOFOLLOW) = 0
+  newfstatat(AT_FDCWD, ".previous_diagnostics.json", {st_mode=S_IFREG|0664, st_size=64, ...}, AT_SYMLINK_NOFOLLOW) = 0
+  newfstatat(AT_FDCWD, ".previous_diagnostics.json", {st_mode=S_IFREG|0664, st_size=64, ...}, AT_SYMLINK_NOFOLLOW) = 0
+  newfstatat(AT_FDCWD, ".previous_diagnostics.json", {st_mode=S_IFREG|0664, st_size=64, ...}, AT_SYMLINK_NOFOLLOW) = 0
+== new: looks seen from Python
+  LOOK 1 lstat _lstat_previous<_check_previous_paths<previous_diagnostics_lock<__enter__<run_cycle
+  LOOK 2 lstat _joinrealpath<realpath<_check_previous_paths<previous_diagnostics_lock<__enter__
+  LOOK 3 lstat _joinrealpath<realpath<resolve<__init__<load_sealed_grading
+  LOOK 4 lstat _lstat_previous<load_previous_diagnostics<generate_diagnostics<run_cycle<main
+  LOOK 5 stat exists<load_json_safe<load_previous_diagnostics<generate_diagnostics<run_cycle
+  LOOK 6 lstat _lstat_previous<_check_previous_paths<save_diagnostics<run_cycle<main
+  LOOK 7 lstat _joinrealpath<realpath<_check_previous_paths<save_diagnostics<run_cycle
+  LOOK 8 lstat _joinrealpath<realpath<_check_previous_paths<save_diagnostics<run_cycle
+  LOOK 9 lstat _lstat_previous<_replace_previous_diagnostics<save_diagnostics<run_cycle<main
+== outcome: ['  "outcome": "pending_approval",']

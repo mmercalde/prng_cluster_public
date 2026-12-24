@@ -1,0 +1,3 @@
+main | fault reached True | cycles ['pending_approval'] | flag left False | streak 0
+s729a | fault reached True | cycles ['pending_approval'] | flag left False | streak 0
+s743a | fault reached True | cycles ['error'] | flag left False | streak 4

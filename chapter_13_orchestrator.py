@@ -34,6 +34,7 @@ INTEGRATION:
 """
 
 import argparse
+import contextlib
 import hashlib
 import json
 import os
@@ -47,7 +48,8 @@ from pathlib import Path
 from typing import Dict, Any, Optional, List
 
 # Chapter 13 module imports
-from chapter_13_diagnostics import generate_diagnostics, save_diagnostics, load_json_safe
+from chapter_13_diagnostics import (generate_diagnostics, save_diagnostics, load_json_safe,
+                                    previous_diagnostics_lock, PreviousDiagnosticsError)
 from chapter_13_triggers import Chapter13TriggerManager, TriggerEvaluation, TriggerAction
 from chapter_13_llm_advisor import Chapter13LLMAdvisor
 from llm_proposal_schema import LLMProposal, RecommendedAction
@@ -397,7 +399,7 @@ class Chapter13Orchestrator:
     # MAIN CYCLE
     # =========================================================================
     
-    def run_cycle(self) -> Dict[str, Any]:
+    def run_cycle(self, held_lock: Optional[contextlib.ExitStack] = None) -> Dict[str, Any]:
         """
         Run a single Chapter 13 feedback cycle.
         
@@ -407,6 +409,10 @@ class Chapter13Orchestrator:
         3. If triggered, get LLM analysis (optional)
         4. Validate any proposals
         5. Execute if approved OR request human approval
+        
+        Args:
+            held_lock: the Chapter 13 lock when the caller (the daemon) already holds it; this
+                cycle releases it after the save. Default: the cycle takes the lock itself.
         
         Returns:
             Cycle result dict with all decisions
@@ -429,18 +435,21 @@ class Chapter13Orchestrator:
         try:
             # Step 1: Generate diagnostics
             logger.info("\nðŸ“Š Step 1: Generating diagnostics...")
-            # [grading link] legacy (and an object built without __init__) passes no argument
-            diagnostics = generate_diagnostics(**getattr(self, "_diag_kwargs", {}))
-            # [item 6 lane G] kept for --result-json (the selected sealed grade); not printed
-            self._last_sealed_grading = diagnostics.get("sealed_grading")
-            result["steps"]["diagnostics"] = {
-                "success": True,
-                "draw_id": diagnostics.get("draw_id"),
-                "flags": diagnostics.get("summary_flags", [])
-            }
+            # M1 item 20: one saving run at a time in this folder, from the read of the previous
+            # diagnostics to the save; released before the triggers. Refused: this cycle is an error.
+            with (held_lock or previous_diagnostics_lock()):
+                # [grading link] legacy (and an object built without __init__) passes no argument
+                diagnostics = generate_diagnostics(**getattr(self, "_diag_kwargs", {}))
+                # [item 6 lane G] kept for --result-json (the selected sealed grade); not printed
+                self._last_sealed_grading = diagnostics.get("sealed_grading")
+                result["steps"]["diagnostics"] = {
+                    "success": True,
+                    "draw_id": diagnostics.get("draw_id"),
+                    "flags": diagnostics.get("summary_flags", [])
+                }
             
-            # Save diagnostics
-            save_diagnostics(diagnostics)
+                # Save diagnostics
+                save_diagnostics(diagnostics)
 
             # [grading fix 4, F5] a sealed cycle feeds no legacy performance consumer: S140b's
             # rank score (near hits included) is never written back (so parallel Step 1 cannot
@@ -696,8 +705,18 @@ class Chapter13Orchestrator:
                 if flag_data:
                     logger.info(f"ðŸš¨ New draw detected!")
                     
-                    # Run cycle
-                    result = self.run_cycle()
+                    # M1 item 20: take the lock before the cycle starts. While it cannot be had, no
+                    # cycle starts, so new_draw.flag stays and the next poll tries this draw again.
+                    with contextlib.ExitStack() as lock:
+                        try:
+                            lock.enter_context(previous_diagnostics_lock())
+                        except (PreviousDiagnosticsError, OSError) as e:
+                            logger.warning(f"New draw kept, trying again in {poll_interval}s: {e}")
+                            time.sleep(poll_interval)
+                            continue
+                        
+                        # Run cycle
+                        result = self.run_cycle(lock)
                     
                     # Clear flag after processing
                     self._clear_new_draw_flag()

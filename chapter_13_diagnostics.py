@@ -29,12 +29,16 @@ OUTPUTS:
 """
 
 import argparse
+import contextlib
+import fcntl
 import hashlib
 import io
 import json
 import os
 import shutil
+import stat
 import sys
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Dict, Any, Optional, List, Tuple
@@ -457,13 +461,154 @@ def load_model_meta(path: str, sha_sink: Optional[Dict[str, Any]] = None) -> Dic
     }, sha_sink)
 
 
+# =============================================================================
+# PREVIOUS DIAGNOSTICS: ONE RUN AT A TIME, REPLACED IN ONE STEP (M1 item 20)
+# =============================================================================
+# The file each run compares itself with. A run that saves holds PREVIOUS_DIAGNOSTICS + ".lock"
+# from before it reads the file until after it has saved, so two runs cannot both add one miss to
+# the same old count, and the file is replaced by rename, so a crash leaves the old one or the new.
+
+class PreviousDiagnosticsError(ValueError):
+    """The previous diagnostics cannot be used or written safely: this run stops."""
+
+
+def _unusable_previous(why: str, repair: str = (
+        "move it away, then either put back a good copy from the diagnostics history or run again "
+        "without it (the comparison starts over)")) -> str:
+    return (f"previous diagnostics {os.path.abspath(PREVIOUS_DIAGNOSTICS)} cannot be used: {why}. "
+            f"The file was left as it is. To repair: {repair}")
+
+
+# The values the next run compares with: section, key, accepted types, their name, value if absent.
+_PREVIOUS_VALUES = (
+    ("pipeline_health", "consecutive_misses", (int, float), "a number", 0),
+    ("pipeline_health", "current_hit_rate", (int, float), "a number", 0),
+    ("pipeline_health", "survivor_count", (int, float), "a number", 0),
+    ("feature_diagnostics", "entropy", (int, float), "a number", 0),
+    ("feature_diagnostics", "top_features", (dict, type(None)), "an object", None),
+    ("survivor_performance", "hit_survivors", (list,), "a list", []),
+)
+
+
+_KEEP_PREVIOUS = ("the content may be good, so keep it; fix the permission or the disk fault, then run "
+                  "again")
+
+
+def _lstat_previous() -> Optional[os.stat_result]:
+    """Look the previous diagnostics up. None only when nothing has that name; a lookup that fails for
+    any other reason stops the run (os.path.exists would call it absent and start the count over)."""
+    try:
+        return os.lstat(PREVIOUS_DIAGNOSTICS)
+    except FileNotFoundError:
+        return None
+    except OSError as e:
+        raise OSError(_unusable_previous(
+            f"looking it up failed, {type(e).__name__}: {e}", _KEEP_PREVIOUS)) from e
+
+
 def load_previous_diagnostics(sha_sink: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
-    """Load previous diagnostics for comparison."""
-    if os.path.exists(PREVIOUS_DIAGNOSTICS):
-        return load_json_safe(PREVIOUS_DIAGNOSTICS, sha_sink=sha_sink)
+    """Load previous diagnostics for comparison (None when there is no file). A file that is there
+    but cannot be read as diagnostics stops the run, and the error names it."""
+    if _lstat_previous() is not None:
+        try:
+            data = load_json_safe(PREVIOUS_DIAGNOSTICS, sha_sink=sha_sink)
+        except (ValueError, RecursionError) as e:
+            raise PreviousDiagnosticsError(_unusable_previous(f"{type(e).__name__}: {e}")) from e
+        except OSError as e:           # "not found" too: the lookup above found it
+            raise OSError(_unusable_previous(f"{type(e).__name__}: {e}", _KEEP_PREVIOUS)) from e
+        if not isinstance(data, dict):
+            raise PreviousDiagnosticsError(_unusable_previous(
+                f"it holds a JSON {type(data).__name__}, not an object"))
+        for section in ("survivor_performance", "feature_diagnostics", "pipeline_health"):
+            if not isinstance(data.get(section, {}), dict):
+                raise PreviousDiagnosticsError(_unusable_previous(f"its {section!r} is not an object"))
+        for section, key, types, name, absent in _PREVIOUS_VALUES:
+            if not isinstance(data.get(section, {}).get(key, absent), types):
+                raise PreviousDiagnosticsError(_unusable_previous(
+                    f"its {section}.{key} is not {name}"))
+        return data
     if sha_sink is not None:
         sha_sink[PREVIOUS_DIAGNOSTICS] = None
     return None
+
+
+def _check_previous_paths(*outputs: str) -> None:
+    """Refuse, before anything is written, a previous-diagnostics path that is not a plain file and
+    an output that is the previous file or its lock (by name, symlink or hard link)."""
+    prev_st, lock_path = _lstat_previous(), PREVIOUS_DIAGNOSTICS + ".lock"
+    if prev_st is not None and not stat.S_ISREG(prev_st.st_mode):
+        raise PreviousDiagnosticsError(_unusable_previous("it is a link, a folder or a special file"))
+    lock_st = os.stat(lock_path) if os.path.exists(lock_path) else None
+    for out in outputs:
+        for own, own_st in ((PREVIOUS_DIAGNOSTICS, prev_st), (lock_path, lock_st)):
+            if os.path.realpath(out) == os.path.realpath(own) or (
+                    own_st is not None and os.path.exists(out) and os.path.samestat(os.stat(out), own_st)):
+                raise PreviousDiagnosticsError(
+                    f"output {out} is the same file as {own}, which Chapter 13 keeps for itself; "
+                    f"no diagnostics were written, choose another output")
+
+
+@contextlib.contextmanager
+def previous_diagnostics_lock(output_path: str = DEFAULT_OUTPUT):
+    """Hold this working folder's Chapter 13 lock for the block (generate, then save). Never waits:
+    while another run holds it, this one stops before it reads, grades or writes anything. The
+    kernel drops the lock when the holder ends, however it ends; the lock file stays."""
+    _check_previous_paths(output_path)
+    lock_path = PREVIOUS_DIAGNOSTICS + ".lock"
+    unusable = (f"Chapter 13 lock file {os.path.abspath(lock_path)} cannot be used; this run stopped "
+                f"before grading or saving anything. It must be a plain file this user can write: fix "
+                f"its owner or permissions, or remove it while no Chapter 13 run is active")
+    try:
+        fd = os.open(lock_path, os.O_RDWR | os.O_CREAT | os.O_CLOEXEC | os.O_NOFOLLOW, 0o644)
+    except OSError as e:
+        raise OSError(f"{unusable} ({type(e).__name__}: {e})") from e
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise OSError(f"{unusable} (it is a special file)")
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            holder = os.pread(fd, 200, 0).decode("utf-8", "replace").strip() or "holder not recorded yet"
+            raise PreviousDiagnosticsError(
+                f"another Chapter 13 run is using {os.path.abspath(PREVIOUS_DIAGNOSTICS)} ({holder}); "
+                f"this run stopped before grading or saving anything, run it again when that one "
+                f"has ended") from None
+        os.ftruncate(fd, 0)
+        os.pwrite(fd, f"pid {os.getpid()}, since {datetime.now(timezone.utc).isoformat()}\n".encode(), 0)
+        yield
+    finally:
+        os.close(fd)
+
+
+def _replace_previous_diagnostics(diagnostics: Dict[str, Any]) -> None:
+    """Write the previous diagnostics to a temporary file beside it, sync, rename over it, sync the
+    folder. Same bytes as json.dump(..., indent=2) into the file itself; permission bits kept."""
+    prev = Path(PREVIOUS_DIAGNOSTICS)
+    prev_st = _lstat_previous()
+    mode = None if prev_st is None else stat.S_IMODE(prev_st.st_mode)
+    tmp = prev.with_name(f"{prev.stem}.tmp.{os.getpid()}.{uuid.uuid4().hex[:8]}{prev.suffix}")
+    try:
+        with open(tmp, 'x') as f:
+            if mode is not None:
+                os.fchmod(f.fileno(), mode)
+            json.dump(diagnostics, f, indent=2)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, prev)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
+    try:
+        fd = os.open(prev.parent, os.O_RDONLY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+    except OSError as e:
+        raise OSError(f"{prev} was replaced by the new diagnostics, but the folder sync failed "
+                      f"({e}): a power loss now could bring the old file back. This run is already "
+                      f"counted in the new file; a legacy run repeated for the same draw counts it "
+                      f"twice") from e
 
 
 # =============================================================================
@@ -1127,7 +1272,8 @@ def generate_diagnostics(
     if previous:
         print(f"   ✅ Previous diagnostics: {previous.get('run_id', 'unknown')}")
     else:
-        print(f"   ⚠️  No previous diagnostics (first run)")
+        print(f"   ⚠️  No previous diagnostics to compare with ({PREVIOUS_DIAGNOSTICS} is missing or "
+              f"empty): a first run, or the file was removed")
     
     # Compute all metrics
     print("\n📊 Computing metrics...")
@@ -1252,29 +1398,30 @@ def save_diagnostics(
 ) -> Tuple[str, Optional[str]]:
     """
     Save diagnostics to file and optionally archive.
+    Call it inside the previous_diagnostics_lock() block that generated them.
     
     Returns:
         Tuple of (output_path, archive_path or None)
     """
+    archive_path = None
+    if archive:
+        # Archive with timestamp
+        timestamp = diagnostics.get("generated_at", datetime.now(timezone.utc).isoformat())
+        ts_clean = timestamp.replace(":", "").replace("-", "").replace("T", "_")[:15]
+        archive_path = os.path.join(history_dir, f"{ts_clean}_diagnostics.json")
+    _check_previous_paths(output_path, *([archive_path] if archive else []))
+
     # Save current diagnostics
     with open(output_path, 'w') as f:
         json.dump(diagnostics, f, indent=2)
     print(f"\n💾 Saved: {output_path}")
     
     # Save as previous for next comparison
-    with open(PREVIOUS_DIAGNOSTICS, 'w') as f:
-        json.dump(diagnostics, f, indent=2)
+    _replace_previous_diagnostics(diagnostics)
     
-    archive_path = None
     if archive:
         # Create history directory
         Path(history_dir).mkdir(exist_ok=True)
-        
-        # Archive with timestamp
-        timestamp = diagnostics.get("generated_at", datetime.now(timezone.utc).isoformat())
-        ts_clean = timestamp.replace(":", "").replace("-", "").replace("T", "_")[:15]
-        archive_name = f"{ts_clean}_diagnostics.json"
-        archive_path = os.path.join(history_dir, archive_name)
         
         shutil.copy(output_path, archive_path)
         print(f"📦 Archived: {archive_path}")
@@ -1419,36 +1566,38 @@ Examples:
             show_status(args.output, args.history_dir)
             return 0
         
-        # Generate diagnostics
-        diagnostics = generate_diagnostics(
-            prediction_pool_path=args.predictions,
-            confidence_map_path=args.confidence,
-            lottery_history_path=args.history,
-            model_meta_path=args.model_meta,
-            survivors_path=args.survivors,
-            policies_path=args.policies,
-            **({} if args.pool_source == "legacy" else dict(
-                pool_source=args.pool_source, dataset_pointer=args.dataset_pointer,
-                sealed_ledger=args.sealed_ledger, pool_grades=args.pool_grades,
-                sealed_arm=args.sealed_arm, producer_search_dirs=args.producer_dataset_dir,
-                outcome_known_log=args.outcome_known_log,
-                write_grades=not args.dry_run)),   # fix 2 (B4): a dry run writes no grade
-        )
+        # M1 item 20: one saving run at a time in this folder; a dry run writes nothing, so no lock
+        with (contextlib.nullcontext() if args.dry_run else previous_diagnostics_lock(args.output)):
+            # Generate diagnostics
+            diagnostics = generate_diagnostics(
+                prediction_pool_path=args.predictions,
+                confidence_map_path=args.confidence,
+                lottery_history_path=args.history,
+                model_meta_path=args.model_meta,
+                survivors_path=args.survivors,
+                policies_path=args.policies,
+                **({} if args.pool_source == "legacy" else dict(
+                    pool_source=args.pool_source, dataset_pointer=args.dataset_pointer,
+                    sealed_ledger=args.sealed_ledger, pool_grades=args.pool_grades,
+                    sealed_arm=args.sealed_arm, producer_search_dirs=args.producer_dataset_dir,
+                    outcome_known_log=args.outcome_known_log,
+                    write_grades=not args.dry_run)),   # fix 2 (B4): a dry run writes no grade
+            )
         
-        if args.dry_run:
-            print(f"\n{'='*60}")
-            print("DRY RUN — Diagnostics not saved")
-            print(f"{'='*60}")
-            print(json.dumps(diagnostics, indent=2))
-            return 0
+            if args.dry_run:
+                print(f"\n{'='*60}")
+                print("DRY RUN — Diagnostics not saved")
+                print(f"{'='*60}")
+                print(json.dumps(diagnostics, indent=2))
+                return 0
         
-        # Save and archive
-        save_diagnostics(
-            diagnostics,
-            output_path=args.output,
-            history_dir=args.history_dir,
-            archive=not args.no_archive
-        )
+            # Save and archive
+            save_diagnostics(
+                diagnostics,
+                output_path=args.output,
+                history_dir=args.history_dir,
+                archive=not args.no_archive
+            )
         
         print(f"\n✅ Diagnostics complete")
         return 0

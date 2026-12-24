@@ -50,6 +50,9 @@ window_candidates/
 # [Step 0 repair, fix pass 3] the context lock beside trse_context.json
 # (trse_context_io.context_lock_path); Step 0 and the landing refresh; never committed.
 trse_context*.json.lock
+# [M1 item 20] the Chapter 13 lock beside .previous_diagnostics.json; run-local, never committed
+# (an unignored one would make the tree dirty for the gate-12 clean-tree check).
+.previous_diagnostics.json.lock
 
 # [S172 Phase-5 D6.1] the incremental flush CHECKPOINT namespace. Run-local
 # crash-recovery state, rewritten every PRNG_FLUSH_EVERY survivors — never an

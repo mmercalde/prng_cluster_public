@@ -1,0 +1,4 @@
+GREEN    all A1 a stale network handle (ESTALE) counts as absent | [] | 89 passed in 34.27s
+GREEN    all A2 hard link to the lock no longer refused | [] | 89 passed in 31.64s
+GREEN    all A8 a dangling lock name crashes the check | [] | 89 passed in 32.87s
+GREEN    all A9 the output compared by lstat, not followed | [] | 89 passed in 36.34s

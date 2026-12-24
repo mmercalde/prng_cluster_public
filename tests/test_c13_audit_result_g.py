@@ -507,7 +507,16 @@ _DUR2 = re.compile(r"(Duration: )[0-9.]+s")
 _B133_ZERO = re.compile(r',\s*"(?:seal_damaged|ERROR_SEAL_DAMAGED)": 0(?=\s*[,}\]])')
 
 
+# M1 item 20: a run that saves leaves the Chapter 13 lock file beside .previous_diagnostics.json, which
+# the base does not have. Only this one name is set aside, and only a --once run may leave it.
+_ITEM20_LOCK = ".previous_diagnostics.json.lock"
+# and the one printed line it reworded: a missing file is no longer called a first run.
+_ITEM20_LINE = ("No previous diagnostics to compare with (.previous_diagnostics.json is missing or empty): "
+                "a first run, or the file was removed", "No previous diagnostics (first run)")
+
+
 def _norm(text):
+    text = text.replace(*_ITEM20_LINE)
     return _B133_ZERO.sub("", _DUR2.sub(r"\1<dur>s", _DUR.sub(r"\1<dur>", _TS.sub("<ts>", text))))
 
 
@@ -595,6 +604,8 @@ def test_GA2_default_parity():
                         {k: v.replace(str(d), "<d>") for k, v in tree.items()})
         n, b = res["new"], res["base"]
         check(n[0] == b[0], "GA2", f"(c) {leg}: rc {n[0]} != base {b[0]}")
+        locked = n[2].pop(_ITEM20_LOCK, None) is not None
+        check(locked == (leg != "status_json"), "GA2", f"(c) {leg}: lock file left: {locked}")
         check(sorted(n[2]) == sorted(b[2]), "GA2", f"(c) {leg}: file set differs {sorted(set(n[2]) ^ set(b[2]))}")
         diff = [k for k in n[2] if n[2][k] != b[2][k]]
         check(diff == [], "GA2", f"(c) {leg}: files differ after the time-stamp rule: {diff}")

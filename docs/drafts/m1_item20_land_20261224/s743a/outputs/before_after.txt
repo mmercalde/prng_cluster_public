@@ -1,0 +1,36 @@
+main   | dangling link | diagnostics  | exit  0 | outcome -                | link kept, target made | named in the text: False
+main   | dangling link | orchestrator | exit  0 | outcome pending_approval | link kept, target made | named in the text: False
+main   | dangling link | dry run      | exit  0 | outcome -                | link kept, target absent | named in the text: False
+main   | folder        | diagnostics  | exit 99 | outcome -                | folder kept | named in the text: False
+main   | folder        | orchestrator | exit  0 | outcome error            | folder kept | named in the text: False
+main   | folder        | dry run      | exit 99 | outcome -                | folder kept | named in the text: False
+main   | one EIO       | diagnostics  | exit  0 | outcome -                | file, streak 0 | named in the text: False
+main   | one EIO       | orchestrator | exit  0 | outcome pending_approval | file, streak 0 | named in the text: False
+main   | one EIO       | dry run      | exit  0 | outcome -                | file, streak 4 | named in the text: False
+main   | one EACCES    | diagnostics  | exit  0 | outcome -                | file, streak 0 | named in the text: False
+main   | one EACCES    | orchestrator | exit  0 | outcome pending_approval | file, streak 0 | named in the text: False
+main   | one EACCES    | dry run      | exit  0 | outcome -                | file, streak 4 | named in the text: False
+s729a  | dangling link | diagnostics  | exit  2 | outcome -                | link kept, target absent | named in the text: True
+s729a  | dangling link | orchestrator | exit  0 | outcome error            | link kept, target absent | named in the text: True
+s729a  | dangling link | dry run      | exit  0 | outcome -                | link kept, target absent | named in the text: False
+s729a  | folder        | diagnostics  | exit  2 | outcome -                | folder kept | named in the text: True
+s729a  | folder        | orchestrator | exit  0 | outcome error            | folder kept | named in the text: True
+s729a  | folder        | dry run      | exit 99 | outcome -                | folder kept | named in the text: True
+s729a  | one EIO       | diagnostics  | exit  0 | outcome -                | file, streak 0 | named in the text: False
+s729a  | one EIO       | orchestrator | exit  0 | outcome pending_approval | file, streak 0 | named in the text: False
+s729a  | one EIO       | dry run      | exit  0 | outcome -                | file, streak 4 | named in the text: False
+s729a  | one EACCES    | diagnostics  | exit  0 | outcome -                | file, streak 0 | named in the text: False
+s729a  | one EACCES    | orchestrator | exit  0 | outcome pending_approval | file, streak 0 | named in the text: False
+s729a  | one EACCES    | dry run      | exit  0 | outcome -                | file, streak 4 | named in the text: False
+s743a  | dangling link | diagnostics  | exit  2 | outcome -                | link kept, target absent | named in the text: True
+s743a  | dangling link | orchestrator | exit  0 | outcome error            | link kept, target absent | named in the text: True
+s743a  | dangling link | dry run      | exit 99 | outcome -                | link kept, target absent | named in the text: True
+s743a  | folder        | diagnostics  | exit  2 | outcome -                | folder kept | named in the text: True
+s743a  | folder        | orchestrator | exit  0 | outcome error            | folder kept | named in the text: True
+s743a  | folder        | dry run      | exit 99 | outcome -                | folder kept | named in the text: True
+s743a  | one EIO       | diagnostics  | exit 99 | outcome -                | file, streak 4 | named in the text: True
+s743a  | one EIO       | orchestrator | exit  0 | outcome error            | file, streak 4 | named in the text: True
+s743a  | one EIO       | dry run      | exit 99 | outcome -                | file, streak 4 | named in the text: True
+s743a  | one EACCES    | diagnostics  | exit 99 | outcome -                | file, streak 4 | named in the text: True
+s743a  | one EACCES    | orchestrator | exit  0 | outcome error            | file, streak 4 | named in the text: True
+s743a  | one EACCES    | dry run      | exit 99 | outcome -                | file, streak 4 | named in the text: True

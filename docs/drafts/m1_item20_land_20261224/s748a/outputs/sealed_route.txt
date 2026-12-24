@@ -1,0 +1,58 @@
+made-up previous file: streak 7; one due draw, a miss; 0 = no fault
+base write-back off, lookup 0 | exit 0 outcome pending_approval streak in file 1 | grade lines 1 new=True | triggers evaluated | credit rows 0 | reached=-
+           retry | exit 0 outcome no_counted_grade streak in file 1 | grade lines 1 new=False | triggers SKIPPED | credit rows 0 | reached=-
+base write-back off, lookup 1 | exit 0 outcome pending_approval streak in file 1 | grade lines 1 new=True | triggers evaluated | credit rows 0 | reached=True
+           retry | exit 0 outcome no_counted_grade streak in file 1 | grade lines 1 new=False | triggers SKIPPED | credit rows 0 | reached=-
+base write-back off, lookup 2 | exit 0 outcome pending_approval streak in file 1 | grade lines 1 new=True | triggers evaluated | credit rows 0 | reached=True
+           retry | exit 0 outcome no_counted_grade streak in file 1 | grade lines 1 new=False | triggers SKIPPED | credit rows 0 | reached=-
+base write-back off, lookup 3 | exit 0 outcome pending_approval streak in file 1 | grade lines 1 new=True | triggers evaluated | credit rows 0 | reached=True
+           retry | exit 0 outcome no_counted_grade streak in file 1 | grade lines 1 new=False | triggers SKIPPED | credit rows 0 | reached=-
+base write-back off, lookup 4 | exit 0 outcome error            streak in file 7 | grade lines 1 new=None | triggers not reached | credit rows 0 | reached=True | names file+repair=False
+           retry | exit 0 outcome no_counted_grade streak in file 1 | grade lines 1 new=False | triggers SKIPPED | credit rows 0 | reached=-
+base write-back off, lookup 5 | exit 0 outcome pending_approval streak in file 1 | grade lines 1 new=True | triggers evaluated | credit rows 0 | reached=True
+           retry | exit 0 outcome no_counted_grade streak in file 1 | grade lines 1 new=False | triggers SKIPPED | credit rows 0 | reached=-
+base write-back off, lookup 6 | exit 0 outcome pending_approval streak in file 1 | grade lines 1 new=True | triggers evaluated | credit rows 0 | reached=True
+           retry | exit 0 outcome no_counted_grade streak in file 1 | grade lines 1 new=False | triggers SKIPPED | credit rows 0 | reached=-
+base write-back on, lookup 0 | exit 0 outcome pending_approval streak in file 1 | grade lines 1 new=True | triggers evaluated | credit rows 3 | reached=-
+           retry | exit 0 outcome no_counted_grade streak in file 1 | grade lines 1 new=False | triggers SKIPPED | credit rows 3 | reached=-
+base write-back on, lookup 1 | exit 0 outcome pending_approval streak in file 1 | grade lines 1 new=True | triggers evaluated | credit rows 3 | reached=True
+           retry | exit 0 outcome no_counted_grade streak in file 1 | grade lines 1 new=False | triggers SKIPPED | credit rows 3 | reached=-
+base write-back on, lookup 2 | exit 0 outcome pending_approval streak in file 1 | grade lines 1 new=True | triggers evaluated | credit rows 3 | reached=True
+           retry | exit 0 outcome no_counted_grade streak in file 1 | grade lines 1 new=False | triggers SKIPPED | credit rows 3 | reached=-
+base write-back on, lookup 3 | exit 0 outcome pending_approval streak in file 1 | grade lines 1 new=True | triggers evaluated | credit rows 3 | reached=True
+           retry | exit 0 outcome no_counted_grade streak in file 1 | grade lines 1 new=False | triggers SKIPPED | credit rows 3 | reached=-
+base write-back on, lookup 4 | exit 0 outcome error            streak in file 7 | grade lines 1 new=None | triggers not reached | credit rows 0 | reached=True | names file+repair=False
+           retry | exit 0 outcome no_counted_grade streak in file 1 | grade lines 1 new=False | triggers SKIPPED | credit rows 0 | reached=-
+base write-back on, lookup 5 | exit 0 outcome pending_approval streak in file 1 | grade lines 1 new=True | triggers evaluated | credit rows 3 | reached=True
+           retry | exit 0 outcome no_counted_grade streak in file 1 | grade lines 1 new=False | triggers SKIPPED | credit rows 3 | reached=-
+base write-back on, lookup 6 | exit 0 outcome pending_approval streak in file 1 | grade lines 1 new=True | triggers evaluated | credit rows 3 | reached=True
+           retry | exit 0 outcome no_counted_grade streak in file 1 | grade lines 1 new=False | triggers SKIPPED | credit rows 3 | reached=-
+made-up previous file: streak 7; one due draw, a miss; 0 = no fault
+new write-back off, lookup 0 | exit 0 outcome pending_approval streak in file 1 | grade lines 1 new=True | triggers evaluated | credit rows 0 | reached=-
+           retry | exit 0 outcome no_counted_grade streak in file 1 | grade lines 1 new=False | triggers SKIPPED | credit rows 0 | reached=-
+new write-back off, lookup 1 | exit 0 outcome error            streak in file 7 | grade lines 0 new=None | triggers not reached | credit rows 0 | reached=True | names file+repair=True
+           retry | exit 0 outcome pending_approval streak in file 1 | grade lines 1 new=True | triggers evaluated | credit rows 0 | reached=-
+new write-back off, lookup 2 | exit 0 outcome pending_approval streak in file 1 | grade lines 1 new=True | triggers evaluated | credit rows 0 | reached=True
+           retry | exit 0 outcome no_counted_grade streak in file 1 | grade lines 1 new=False | triggers SKIPPED | credit rows 0 | reached=-
+new write-back off, lookup 3 | exit 0 outcome pending_approval streak in file 1 | grade lines 1 new=True | triggers evaluated | credit rows 0 | reached=True
+           retry | exit 0 outcome no_counted_grade streak in file 1 | grade lines 1 new=False | triggers SKIPPED | credit rows 0 | reached=-
+new write-back off, lookup 4 | exit 0 outcome pending_approval streak in file 1 | grade lines 1 new=True | triggers evaluated | credit rows 0 | reached=True
+           retry | exit 0 outcome no_counted_grade streak in file 1 | grade lines 1 new=False | triggers SKIPPED | credit rows 0 | reached=-
+new write-back off, lookup 5 | exit 0 outcome error            streak in file 7 | grade lines 1 new=None | triggers not reached | credit rows 0 | reached=True | names file+repair=True
+           retry | exit 0 outcome no_counted_grade streak in file 1 | grade lines 1 new=False | triggers SKIPPED | credit rows 0 | reached=-
+new write-back off, lookup 6 | exit 0 outcome error            streak in file 7 | grade lines 1 new=None | triggers not reached | credit rows 0 | reached=True | names file+repair=True
+           retry | exit 0 outcome no_counted_grade streak in file 1 | grade lines 1 new=False | triggers SKIPPED | credit rows 0 | reached=-
+new write-back on, lookup 0 | exit 0 outcome pending_approval streak in file 1 | grade lines 1 new=True | triggers evaluated | credit rows 3 | reached=-
+           retry | exit 0 outcome no_counted_grade streak in file 1 | grade lines 1 new=False | triggers SKIPPED | credit rows 3 | reached=-
+new write-back on, lookup 1 | exit 0 outcome error            streak in file 7 | grade lines 0 new=None | triggers not reached | credit rows 0 | reached=True | names file+repair=True
+           retry | exit 0 outcome pending_approval streak in file 1 | grade lines 1 new=True | triggers evaluated | credit rows 3 | reached=-
+new write-back on, lookup 2 | exit 0 outcome pending_approval streak in file 1 | grade lines 1 new=True | triggers evaluated | credit rows 3 | reached=True
+           retry | exit 0 outcome no_counted_grade streak in file 1 | grade lines 1 new=False | triggers SKIPPED | credit rows 3 | reached=-
+new write-back on, lookup 3 | exit 0 outcome pending_approval streak in file 1 | grade lines 1 new=True | triggers evaluated | credit rows 3 | reached=True
+           retry | exit 0 outcome no_counted_grade streak in file 1 | grade lines 1 new=False | triggers SKIPPED | credit rows 3 | reached=-
+new write-back on, lookup 4 | exit 0 outcome pending_approval streak in file 1 | grade lines 1 new=True | triggers evaluated | credit rows 3 | reached=True
+           retry | exit 0 outcome no_counted_grade streak in file 1 | grade lines 1 new=False | triggers SKIPPED | credit rows 3 | reached=-
+new write-back on, lookup 5 | exit 0 outcome error            streak in file 7 | grade lines 1 new=None | triggers not reached | credit rows 0 | reached=True | names file+repair=True
+           retry | exit 0 outcome no_counted_grade streak in file 1 | grade lines 1 new=False | triggers SKIPPED | credit rows 0 | reached=-
+new write-back on, lookup 6 | exit 0 outcome error            streak in file 7 | grade lines 1 new=None | triggers not reached | credit rows 0 | reached=True | names file+repair=True
+           retry | exit 0 outcome no_counted_grade streak in file 1 | grade lines 1 new=False | triggers SKIPPED | credit rows 0 | reached=-

@@ -1,0 +1,31 @@
+# M1 item 20 landing set (s752a), base c7f34e3ba1830764c59b691a24e822f14e24f060
+# sha256  lines  destination  new|modify  from (a diff applied on the base, or the file of this folder)
+# 28 paths. Lines = newline count. The two files that cannot hold their own hash point to SHA256SUMS.
+3333d4bbc07fbe216e972b4976cc81ab5d932c36c9d541a9825a42839aa38875  203  .gitignore  modify  package_i20_land.diff
+d2900a162871ca451361a72d3bfa96e8d0ea00539a0f9eecaa10abd1af3115b0  1619  chapter_13_diagnostics.py  modify  package_i20_land.diff
+efb0242d8d2d1de7a67dd574e59dc00783639a65558020d1c643e55eba777f6e  1532  chapter_13_orchestrator.py  modify  package_i20_land.diff
+ed8fe57e2e21b08a8c83a4926ddba2402a71143c64d6d3af4715679bb536e84d  1116  tests/test_c13_audit_result_g.py  modify  package_i20_land.diff
+e001fe2c4d57ea2f984a0e59ece59f6cf63d2253e95c72a9675bdb1e7f89e51e  660  tests/test_chapter13_previous_result.py  new  package_i20_land.diff
+00dff4d7b13571e26f88c8c29109a27cefd4838f59dfbb7c1f551324f80e6502  1117  docs/TODO_CONSOLIDATED.md  modify  todo_edit.diff
+22a3c2929651e34a7c97e068e7a6763c46765a544aa0bdab004c2c0f2c0ba020  62  docs/drafts/m1_item20_land_20261224/CHANGES_r_s752a.md  new  CHANGES_r_s752a.md
+2c7b6bd9ac2f515dd3e0e73f52dcb6cb6904d12b8e3dabfdc7da1804be9a19ef  97  docs/drafts/m1_item20_land_20261224/PROOF_LIST_i20.md  new  PROOF_LIST_i20.md
+cfda7f53956126706b2a27458c76b0e8287a646a5ef11abc66064178e2528acc  145  docs/drafts/m1_item20_land_20261224/READY_i20_s752a.md  new  READY_i20_s752a.md
+f459c6aa2c326cf41a1887c399a4592231591e82089a544ba305558677c4f5ef  70  docs/drafts/m1_item20_land_20261224/REPORT_s752a.md  new  REPORT_s752a.md
+10024f92f804379d397e3dd22177f404b8140e48e0fc39da2278a34f214b3a83  1105  docs/drafts/m1_item20_land_20261224/package_i20_land.diff  new  package_i20_land.diff
+7c09daa498a46c0afffcf126abdd6850528f25f359658788eb6a4e69007b2af5  75  docs/drafts/m1_item20_land_20261224/s743a/CHANGES_s743a.md  new  s743a/CHANGES_s743a.md
+aece8b81a809bf90e44835240518d7030ceb59004e5b4ee43013cc7dd3126c40  17  docs/drafts/m1_item20_land_20261224/s743a/DELTA_FOR_ATTACK.md  new  s743a/DELTA_FOR_ATTACK.md
+d0be0cdf4748cffa4c2a2c2c510e5fda289c00265dc8099ae49609ed760dd4e2  5  docs/drafts/m1_item20_land_20261224/s743a/LANDING_HASHES.txt  new  s743a/LANDING_HASHES.txt
+12d88b0db0322fba23a3027ff22e95fc248a9ce3c17e945cb46d1fb75cd2d50d  111  docs/drafts/m1_item20_land_20261224/s743a/READY_i20_s743a.md  new  s743a/READY_i20_s743a.md
+de67aaddb2cd5429573ebfbf715249fb02df3da9f6c595f07446acc75c1a083c  36  docs/drafts/m1_item20_land_20261224/s743a/outputs/before_after.txt  new  s743a/outputs/before_after.txt
+9cfc025286679c232216f1da686c04c55ea865eae6925b61362864314d124d06  3  docs/drafts/m1_item20_land_20261224/s743a/outputs/daemon_read_fault.txt  new  s743a/outputs/daemon_read_fault.txt
+3924b3d89df4623083a3b184b25734ac53d4207b6524e45c2467850c279804f1  10  docs/drafts/m1_item20_land_20261224/s743a/outputs/mutants.txt  new  s743a/outputs/mutants.txt
+33ded30fc952a9c4b2572d8aac17d514ba183d3e3b497f35b8199ec33cdf5674  1  docs/drafts/m1_item20_land_20261224/s743a/todo_row_s743a.txt  new  s743a/todo_row_s743a.txt
+eb68923a8430777ab4433300f2720b155923488b58b5a37d755559a6674b3bc7  133  docs/drafts/m1_item20_land_20261224/s748a/ATTACK_s748a.md  new  s748a/ATTACK_s748a.md
+9ac19b401a678b933e94a96e2cd99d7f3f3ad4710f9ef57e23ea8f09a9e0f4fa  10  docs/drafts/m1_item20_land_20261224/s748a/outputs/daemon.txt  new  s748a/outputs/daemon.txt
+95374d819c1260d300b151c7fa7a1cccad395067b0aecbf2123c4283b9a453d4  4  docs/drafts/m1_item20_land_20261224/s748a/outputs/mutants_full.txt  new  s748a/outputs/mutants_full.txt
+a30402ef118763000013ce75e0309a4c4b1f50b4d94115502bf8b3d86bfac9a0  58  docs/drafts/m1_item20_land_20261224/s748a/outputs/sealed_route.txt  new  s748a/outputs/sealed_route.txt
+282fccd262e8b7a385e8f7ebf1b6f1066240af8b3bfe8fda318bc27c3f4f4fb2  40  docs/drafts/m1_item20_land_20261224/s748a/outputs/sealed_who.txt  new  s748a/outputs/sealed_who.txt
+5efb8f4d77976a9f2448b8f85409161e8acbdedc01801c7dffc530214c3e5138  40  docs/drafts/m1_item20_land_20261224/todo_edit.diff  new  todo_edit.diff
+3199a605ac5f0f65bf60fd390afee3a2f3ee6cb3ce5f11c3769e2e9a1278d2b8  58  docs/drafts/m1_item20_land_20261224/todo_rows_s752a.md  new  todo_rows_s752a.md
+(see SHA256SUMS)  -  docs/drafts/m1_item20_land_20261224/landing_paths.txt  new  landing_paths.txt
+(made last)  -  docs/drafts/m1_item20_land_20261224/SHA256SUMS  new  SHA256SUMS
