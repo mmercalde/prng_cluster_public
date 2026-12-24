@@ -1,0 +1,218 @@
+--- /home/michael/s701a_inputs/r4c/X-B137-DEAD-RIG_R2_ALPHA_REVIEW_REQUEST_DRAFT_r4c.md	2026-12-23 15:30:24.000000000 -0800
++++ docs/drafts/b137_r2_request_20261223/X-B137-DEAD-RIG_R2_ALPHA_REVIEW_REQUEST.md	2026-12-23 16:56:45.567525415 -0800
+@@ -1,45 +1,15 @@
+ # X-B137-DEAD-RIG R2: Alpha review request, B137 fix rounds 3 and 4 (Beta R1's four LIVE points, F5, and Step 2's copy of the rig check)
+ 
+-DRAFT, not sent. From Team Alpha (round 3 by s562a, round 4 by s613a, completed by s634a and s672a), 2026-12-23.
+-Base: `d1ec02ecf90452ad57f00c345e705af469f375f8`. The package, its last part and `READY_b137_r4c.md` are in `docs/drafts/b137_r4c_20261223/`. The earlier papers
+-and probes named below (s556a, s567a, s543a, `r3_only.diff`, `ATTACK_s626a.md`, `ATTACK_s661a.md`) are not in that folder.
+-Under review: the cumulative package `package_b137_r4c.diff` (sha256 `cc710ad8cab50877f1cca5b5f62d83a2c7a1f650d3fd5ae97431e30795e88df1`). Its last part alone is `r4c_only.diff` (on top of
+-`package_b137_r4b.diff`, which attack s661a read).
+-Beta's review is not binding and does not approve; the owner decides (owner rulings 2026-11-11). Nothing here
+-measures hit rate.
+-
+-## Read this first: the package now changes Step 2's launch path
+-
+-**`run_scorer_meta_optimizer.sh` (Step 2) was not in the package you reviewed. It is now.** Step 2 and Step 3 each hold a copy of the block
+-that asks every rig for the sha256 of its copies just before the jobs go out (`ramdisk_use_recheck`). `R-SAME` in
+-`tests/test_step2_recheck_inputs_s109f.py` requires the two copies to be identical. Rounds 3 and 4 changed Step 3's copy only. The
+-block is now copied into Step 2: eleven lines change (`:335`, `:337`, `:339`, `:343`, `:347`, `:348`, `:352`, `:354`, `:356`, `:357`, `:359`), nothing outside the block,
+-639 lines before and after.
+-
+-**Correction.** Round 3's READY listed that test file as "red on main too, with the same names". **That was wrong.** On main only
+-`I-RUNTREE` is red (it needs a run folder that the test machine does not have). `R-SAME` is green on main, and round 3 turned it red. Round 4 found
+-this. With this package it is green again.
+-
+-What changes in Step 2, each time from "the rig is given jobs" to "the rig is left out" (if it is localhost, Step 2 stops before any job):
+-
+-| Reply of the rig, before the jobs | Step 2 on main | Step 2 now |
+-|---|---|---|
+-| cut right after `S109F_SHA `, or right after a sha256 and its space | bash error in the reader, nothing printed, read as "copies match" | left out |
+-| two lines for one file, other draws first, then the right sha256 | given jobs | left out |
+-| complete and right, plus an extra line that holds 64 hex characters (a login text) | given jobs | left out |
+-| complete and right, plus an extra short line that starts with `S109F_SHA `, after the probe's first line (`S109F_READY`) | given jobs | left out |
+-
+-A short line of that last kind BEFORE the probe's first line (a login text) is ignored, as on main.
+-
+-The first row is a wrong pass on main (attack s626a, A1). Step 3's copy on main has it too.
+-
+ ## Prior record
+ 
+-**Searches run** (round 3, at `ffdec6d`; the first two repeated on `eb11b1b` for round 4, on `aafa0c0` for its completion and on `d1ec02e` for the last fix):
+-- `grep -rlE 'B137|dead.rig|rescore.margin|X-B137' docs/PROJECT_FILE_CATALOG.md docs/TB_RULING_* docs/PROPOSAL_* docs/CHAPTER_* docs/*_AUDIT.md docs/BACKLOG.md docs/LEADS.md docs/TODO_CONSOLIDATED.md`: one hit, the to-do list.
+-- `ls docs/exchange/to_beta docs/exchange/from_beta | grep -i b137`: the R1 request and the R1 review.
+-- `grep -n -E '^\| *B137 ' docs/TODO_CONSOLIDATED.md` (row now `:407`); `grep -rn 'B208' docs/` (none); the
+-  to-do header `:21` (B195 to B199 reserved).
++**Searches run** (round 3, at `ffdec6d`; the first two repeated on `eb11b1b` for round 4, on `aafa0c0` for its completion and on `d1ec02e` for the last fix; every search
++below run again on `b6f5e60` for this request, and the counts are from that run):
++- `grep -rlE 'B137|dead.rig|rescore.margin|X-B137' docs/PROJECT_FILE_CATALOG.md docs/TB_RULING_* docs/PROPOSAL_* docs/CHAPTER_* docs/*_AUDIT.md docs/BACKLOG.md docs/LEADS.md docs/TODO_CONSOLIDATED.md`: one file, the to-do list.
++- `ls docs/exchange/to_beta docs/exchange/from_beta | grep -i b137`: two files, the R1 request and the R1 review.
++- `grep -n -E '^\| *B137 ' docs/TODO_CONSOLIDATED.md`: one row, `:407`. `grep -rn 'B208' docs/`: two lines, the to-do header `:5` and a copy of it
++  (`docs/drafts/nw_landing_set_20261223/todo_edit.diff:10`); both say that B208 is not on the list, so the number is free. The to-do header `:21` (B195 to B199 reserved).
++- `grep -rliE 'zero byte|NUL byte' docs/`: 11 files. The matching lines were read; none is about this reply reader.
++- `grep -rlE 'B145|P-Q3'` over the files of the first search and `docs/exchange/`: two files, the to-do list (row `:415`) and `docs/exchange/from_beta/X-ONE-DATASET_R2_BETA_REVIEW.md`.
+ - Read: Beta's R1 review (`docs/exchange/from_beta/X-B137-DEAD-RIG_R1_BETA_REVIEW.md`, Positions and Q1, Q3, Q6, Q7,
+   Q9); s556a's check (`CHECK_b137_r1.md`, `OWNER_POINTS.md`, its four probes); the owner's ruling of 3:56 PM
+   (approving the 3:58 PM block, point 1); `READY_s543a.md` sections 3, "For the owner", "Limits".
+@@ -63,6 +33,10 @@
+ - Advisor's ruling 2026-12-23 2:22 PM, same delegation: "B137, the two BREAKs: fix, not a limit. A damaged hash that ends in exit 0 with the rig's rows merged is
+   the wrong pass this item exists to prevent, on the launch path. [...] a hash field that is not exactly the expected characters, a space included, is a failed check
+   (the ruled rule already says so; the code does not). A test for it that is red today. The request states the comparison with rule C."
++- Advisor's ruling 2026-12-23 4:48 PM, same delegation: "B137, the extra zero byte: a stated limit, in full, with the attacker's evidence (it cannot hide other draws; the old reader did
++  the same), put to Beta in the same question as the two cut-line rules."
++- Alpha's attack s691a on the last fix (`r4c_only.diff`): B1 (an extra zero byte in the right hash), G1 and G2 (this request's words, corrected here), N1 to N3.
++- Row B145 `docs/TODO_CONSOLIDATED.md:415` and `docs/exchange/DEFERRED.md:48` (your X-ONE-DATASET R1 Q3): the subject of the last question, M1 item 36.
+ - Alpha's attack s661a on the completed round 4: B1 (a hash character damaged into a space or a line end), B2 (a login text that starts like a reply line).
+ - Alpha's attack s626a on round 4: A1 (Step 2's wrong pass), A2 (a line cut inside the hash) and a damaged character inside the hash.
+ - `docs/drafts/item7_v1/READY_STEP2_RECHECK_INPUTS_20261205.md:68-71`: the block is "inlined byte-identical in both scripts".
+@@ -77,6 +51,9 @@
+ | A line cut or damaged inside the hash (A2) | ALREADY RECORDED (s613a, s626a); ruling 10:40 AM |
+ | B1, B2: a hash damaged by a space or a line end; a login text that starts like a reply line | ALREADY RECORDED (s661a); ruling 2:22 PM |
+ | The stricter rule C, compared | ALREADY RECORDED (s634a; rulings 11:17 AM and 2:22 PM); question below |
++| An extra zero byte in the right hash is accepted | ALREADY RECORDED (s691a B1); a stated limit by the ruling of 4:48 PM, which settles it against the wording of 2:22 PM; same question |
++| A zero byte in place of the line end or the space next to the marker | NEW as a case (s701a); the same limit as a damaged marker, ALREADY RECORDED (`READY_b137_r4c.md` limit 3; s691a N1) |
++| Item 36's question 0 | ALREADY RECORDED (row B145; your X-ONE-DATASET R1 Q3) |
+ | F3: a refused real start keeps the earlier result | ALREADY RECORDED (attack s567a); a stated limit by the owner's word |
+ | Q7: the one-ERROR-line claim narrowed | ALREADY RECORDED (Beta R1 Q7); text only |
+ | Q2, Q5 | not changed; Q5 ALREADY RECORDED (`:204`) |
+@@ -85,9 +62,44 @@
+ **Not searched:** the host, ser8 archives, the private repository, the rigs, project files outside the repository,
+ `logs/e2e_session/` (git-ignored; the RF lines are as s556a cited them).
+ 
++## What is under review
++
++From Team Alpha (round 3 by s562a, round 4 by s613a, completed by s634a and s672a; this request corrected by s701a after attack s691a), 2026-12-23.
++Base: built on `d1ec02ecf90452ad57f00c345e705af469f375f8`. Main is now `b6f5e60f32ebf1e0a4fb5e0bbe83dd460153a2a5`; only files in `docs/exchange/` changed between the two, and the package applies to it cleanly. The package, its last part and `READY_b137_r4c.md` are in `docs/drafts/b137_r4c_20261223/`. The earlier papers
++and probes named below (s556a, s567a, s543a, `r3_only.diff`, `ATTACK_s626a.md`, `ATTACK_s661a.md`, `ATTACK_s691a.md`) are not in that folder.
++Under review: the cumulative package `package_b137_r4c.diff` (sha256 `cc710ad8cab50877f1cca5b5f62d83a2c7a1f650d3fd5ae97431e30795e88df1`). Its last part alone is `r4c_only.diff` (on top of
++`package_b137_r4b.diff`, which attack s661a read).
++Beta's review is not binding and does not approve; the owner decides (owner rulings 2026-11-11). Nothing here
++measures hit rate.
++
++## Read this first: the package now changes Step 2's launch path
++
++**`run_scorer_meta_optimizer.sh` (Step 2) was not in the package you reviewed. It is now.** Step 2 and Step 3 each hold a copy of the block
++that asks every rig for the sha256 of its copies just before the jobs go out (`ramdisk_use_recheck`). `R-SAME` in
++`tests/test_step2_recheck_inputs_s109f.py` requires the two copies to be identical. Rounds 3 and 4 changed Step 3's copy only. The
++block is now copied into Step 2: eleven lines change (`:335`, `:337`, `:339`, `:343`, `:347`, `:348`, `:352`, `:354`, `:356`, `:357`, `:359`), nothing outside the block,
++639 lines before and after.
++
++**Correction.** Round 3's READY listed that test file as "red on main too, with the same names". **That was wrong.** On main only
++`I-RUNTREE` is red (it needs a run folder that the test machine does not have). `R-SAME` is green on main, and round 3 turned it red. Round 4 found
++this. With this package it is green again.
++
++What changes in Step 2, each time from "the rig is given jobs" to "the rig is left out" (if it is localhost, Step 2 stops before any job):
++
++| Reply of the rig, before the jobs | Step 2 on main | Step 2 now |
++|---|---|---|
++| cut right after `S109F_SHA `, or right after a sha256 and its space | bash error in the reader, nothing printed, read as "copies match" | left out |
++| two lines for one file, other draws first, then the right sha256 | given jobs | left out |
++| complete and right, plus an extra line that holds 64 hex characters (a login text) | given jobs | left out |
++| complete and right, plus an extra short line that starts with `S109F_SHA `, after the probe's first line (`S109F_READY`) | given jobs | left out |
++
++A short line of that last kind BEFORE the probe's first line (a login text) is ignored, as on main.
++
++The first row is a wrong pass on main (attack s626a, A1). Step 3's copy on main has it too.
++
+ ## What changed when round 4 was completed (r4b, then r4c_only.diff)
+ 
+-- **Step 2** `run_scorer_meta_optimizer.sh:274-431`: Step 3's block, copied (see the top).
++- **Step 2** `run_scorer_meta_optimizer.sh:274-431`: Step 3's block, copied (see "Read this first").
+ - **The hash rule** `run_step3_full_scoring.sh:730`, and the same line in Step 2 (`:352`). A line that starts with `S109F_SHA `, holds no
+   64 hex characters in a row, and in which what follows the marker is not exactly the beginning of the expected sha256, is listed as
+   `<dir>: sha256 X (cut or damaged, and not how the source's Y goes) in a reply line that is incomplete or unreadable`. Round 3's code reads
+@@ -100,7 +112,9 @@
+ - **Which hash is expected.** A line with a whole file name: that file's. A line cut before its name: the probe prints one line per
+   file in a fixed order, so the reader counts the lines (`S109F_SHA` or `S109F_MISSING`) and takes the file at that place (`:713`, `:715`, `:730`).
+ - **Tests** `tests/test_b137_fix_r4c.py` (new, 55 cases, 11 of them mutants) for B1 and B2. `tests/test_b137_fix_r4b.py` (new, 57 cases, 13 of them mutants). In `tests/test_b137_fix_r4.py` three cases that asserted the old answer now use
+-  the right hash, and the every-position test expects the new line.
++  the right hash, and the every-position test expects the new line. The last fix (`r4c_only.diff`) also changed older cases that asserted the old answer. In `tests/test_b137_fix_r4b.py`: two cases, an empty
++  hash field with a whole name and 63 right characters with a whole name, are now failed checks; the anchors of eight mutants follow the new code; and the group `named` also checks which file's hash the message
++  names. In `tests/test_b137_fix_r4.py`: `len63` (63 right characters and a whole name) now has that line before the probe's first line, because after it the line must stop.
+ 
+ ## What changed in round 4 as s613a delivered it
+ 
+@@ -195,8 +209,8 @@
+ arrived, about 1 time in 16 after one character, 1 in 256 after two. (d) A short line with only right characters inside a complete reply (30 characters, then the
+ next line) now stops the run too; before the last fix the rig was discarded and re-scored.
+ 
+-**The ruled rule against rule C.** Rule C is the stricter rule that was considered and not built: stop whenever a line that starts with `S109F_SHA ` is not whole. By
+-comparing the two rules (C was never run), they differ in these replies only:
++**The ruled rule against rule C, and the zero byte (one question).** Rule C is the stricter rule that was considered and not built: stop whenever a line that starts with `S109F_SHA ` is not whole. By
++comparing the two rules (C was never run), they differ in the first three rows and the last row of this table:
+ 
+ | Reply line after the jobs | Ruled rule (built) | Rule C |
+ |---|---|---|
+@@ -205,10 +219,38 @@
+ | a login text that starts with `S109F_SHA `, before the probe's first line | goes on: ignored | **stops** |
+ | cut or damaged inside the hash, a character differs (a space or a line end included) | stops | stops |
+ | whole hash, file name cut or damaged | stops | stops |
++| a line that does not start with `S109F_SHA ` but holds 64 hex characters in a row (a login text, or a whole hash behind a damaged marker) | **stops** (the F5 rule) | not stopped by C as worded |
+ 
+-We know of no reply that the ruled rule stops and C does not. What C would add against a wrong pass is case (c) above: other draws, cut before the first differing character, and then a clean
++The last row is the one kind of reply we know of that the ruled rule stops and C, as worded above, does not: C looks only at lines that start with the marker. If C were built together with the F5 rule, that row would
++be the same for both. What C would add against a wrong pass is case (c) above: other draws, cut before the first differing character, and then a clean
+ answer; the ruled rule merges that rig's rows. What C would cost: a healthy rig whose connection drops inside the right hash ends the whole Step 3 run, which B137 would
+-otherwise finish. How often either happens on real rigs is not known. Alpha recommends the ruled rule. **Is it the right choice, or does case (c) call for C?**
++otherwise finish. How often either happens on real rigs is not known. Alpha recommends the ruled rule.
++
++The zero byte, a stated limit: **an extra zero byte anywhere in the reply is dropped by bash and not seen, so the right hash with a zero byte added is accepted as the right hash.** The ruling of 2:22 PM, as worded ("not exactly the
++expected characters"), would make it a failed check; the ruling of 4:48 PM makes it a stated limit. Attack s691a's evidence, copied:
++
++> Bash drops zero bytes from a captured reply before the reader sees it. So the right hash plus one zero byte reads as the right hash.
++>
++> | Reply after the jobs | Full Step 3 run |
++> |---|---|
++> | complete, right hash with a zero byte after character 30 | **exit 0, `matched`, rows merged** |
++> | 30 right characters and a zero byte, cut; then clean | **exit 0, `matched`, rows merged** (this one is a stated limit) |
++> | complete, right hash with a zero byte **in place of** character 31 | exit 3, `mismatch` |
++>
++> - The reader accepts it at all 65 places in the field, in both files' lines and in both scripts. r4b does the same.
++> - **What it costs:** in my cases with a whole line, never a wrong pass. Removing an added zero byte gives back the characters the rig sent, so a hash of other draws still differs and still stops.
++
++- **Why bash drops it.** The reader captures the reply with `out=$(...)` (`run_step3_full_scoring.sh:717`, `:721`), and a bash variable cannot hold a zero byte. It is gone before any rule reads the line, so rule C would accept a whole
++  line with an added zero byte too.
++- **The old reader did the same.** "r4b" above is the package before its last fix. Main's reader does it too: one zero byte added at each of the 213 places of a complete right reply was accepted 213 times out of 213, in both scripts,
++  on main, on r4b and on this package (s701a, the reader alone).
++- **It cannot hide other draws, for a zero byte that was ADDED.** Without it, the reply is the one the rig sent. With other draws in the reply, one zero byte added at every place gave a stop every time on this package: 213 of 213 for a complete
++  reply, 107 of 107 when it broke off after the train line, 53 of 53 when it broke off after 30 characters.
++- **What that does not cover.** A zero byte that REPLACES the line end before the marker, or the space after it, spoils the marker. When the reply breaks off there, fewer than 64 characters of other draws behind it are ignored, and a clean answer after that is accepted: exit 0,
++  the rig's rows merged (s701a, full Step 3 runs). Any other damage at those two places does the same; it is the marker limit (limit 4), not a new one. A whole hash there still stops.
++
++The other way out is to turn zero bytes into a visible character before the capture. It touches the launch path again. Alpha recommends the stated limit. **Is the ruled rule the right choice, or does case (c) call for C? And may the zero byte stay
++a stated limit under the rule you prefer?**
+ 
+ **Step 2.** Is there a reply, or a caller, for which the copied block makes Step 2 worse than main?
+ 
+@@ -230,14 +272,23 @@
+ **Q7 (narrowed, text only).** The claim of round 2 is narrowed to: "Each handled re-score refusal or stop gives one
+ `ERROR:` line, from the shell; other exit-2 paths of the coordinator (profile, set id) can still print their own."
+ 
++**Item 36, question 0.** This question belongs to M1 item 36 (row B145, `docs/TODO_CONSOLIDATED.md:415`, a job file of its own for each Step 3 run), not to B137.
++
++0. **Is B145 still wanted at full size, given the s295a lock?**
++   - (a) Build as drafted: a per-run file, a verified read in the coordinator and the merge, and two hashes.
++   - (b) Shell-only, per the original 15-line sizing: a per-run file plus a re-hash after the jobs. The coordinator open stays unchecked.
++   - (c) Do not build now. Narrow B145 to writers that ignore the lock, and retire or lock the old producers under `docs/TODO_CONSOLIDATED.md:206`.
++
++   Recommend (a) if counted runs must hold against any writer, otherwise (b).
++
+ ## Stated limits
+ 
+ 1. Nothing here measures hit rate. All runs are synthetic: fake ssh/scp, CPU worker, no rig.
+ 2. Q3: the fit check is unchanged (see Q3 (a)). The deadline check and the stop are the guarantee.
+ 3. F3 (owner's word: a stated limit): "A real Step 3 start refused for a missing, empty or option-like `--rescore-margin-s` (exit 2)
+    changes nothing: the earlier aggregate and its history record stay. Exit 2 from this refusal does not mean the old result was removed."
+-4. Q6, F5: a line in which the reply broke off inside the digest is still read as no answer when every character received agrees with the expected one. A zero byte is dropped by bash: as the last
+-   byte received it is not seen. If the marker `S109F_SHA ` itself is damaged, a digest of fewer than 64 characters behind it is ignored. A text that starts like a file line still stops the run when it comes
++4. Q6, F5: a line in which the reply broke off inside the digest is still read as no answer when every character received agrees with the expected one. A zero byte anywhere in the
++   reply is dropped by bash and not seen (in full under "The ruled rule against rule C, and the zero byte"). If the marker `S109F_SHA ` itself is damaged, or the line end before it, a digest of fewer than 64 characters behind it is ignored. A text that starts like a file line still stops the run when it comes
+    after the probe's first line, or when the reply breaks off before that line. Any line holding 64 hex characters in a
+    row that is not one of the expected lines stops the run, also if something else on the rig printed it (a login text, for example).
+ 5. Not changed: Q2 (the pid-reuse comment), Q5 (`docs/TODO_CONSOLIDATED.md:204`), Q8, round 2's limits.
+@@ -246,4 +297,4 @@
+    C1 (the to-do rows are applied at landing) and `tests/test_watcher_applied_record.py` N12 (red under load; 44 passed when
+    rerun alone). Now, on `d1ec02e`: only the suites listed in `READY_b137_r4c.md`; the landing proof is still to run.
+ 7. Six Step 2 suites cannot give a full answer on the machine used and must run on VM101; READY_b137_r4c.md lists them ("Suites").
+-8. Attack s661a read the completed round 4 except its last fix (`r4c_only.diff`). An attack that reads only that fix is ruled to come before this request is sent.
++8. Attack s661a read the completed round 4 except its last fix (`r4c_only.diff`). Attack s691a then read only that fix: one break (the zero byte, now a stated limit), two gaps in this request's words (corrected) and three small points.

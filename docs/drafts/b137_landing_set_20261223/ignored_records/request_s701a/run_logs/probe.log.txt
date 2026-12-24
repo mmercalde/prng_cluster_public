@@ -1,0 +1,112 @@
+== right, complete, one zero byte added at every place of the reply (ssh exit 0, 213 replies)
+   main     run_score {'pass': 213}
+   main     run_step3 {'pass': 213}
+   r4b      run_score {'pass': 213}
+   r4b      run_step3 {'pass': 213}
+   package  run_score {'pass': 213}
+   package  run_step3 {'pass': 213}
+== other draws, complete, one zero byte added at every place (ssh exit 0, 213 replies)
+   main     run_score {'STOP': 213}
+   main     run_step3 {'STOP': 213}
+   r4b      run_score {'STOP': 213}
+   r4b      run_step3 {'STOP': 213}
+   package  run_score {'STOP': 213}
+   package  run_step3 {'STOP': 213}
+== other draws, whole line then break, one zero byte added at every place (ssh exit 255, 107 replies)
+   main     run_score {'no_answer': 107}
+   main     run_step3 {'no_answer': 107}
+   r4b      run_score {'STOP': 107}
+   r4b      run_step3 {'STOP': 107}
+   package  run_score {'STOP': 107}
+   package  run_step3 {'STOP': 107}
+== other draws, cut after 30, one zero byte added at every place (ssh exit 255, 53 replies)
+   main     run_score {'no_answer': 53}
+   main     run_step3 {'no_answer': 53}
+   r4b      run_score {'STOP': 53}
+   r4b      run_step3 {'STOP': 53}
+   package  run_score {'STOP': 53}
+   package  run_step3 {'STOP': 53}
+== other draws, complete, zero byte IN PLACE OF each hash character (ssh exit 0, 64 replies)
+   main     run_score {'STOP': 64}
+   main     run_step3 {'STOP': 64}
+   r4b      run_score {'STOP': 64}
+   r4b      run_step3 {'STOP': 64}
+   package  run_score {'STOP': 64}
+   package  run_step3 {'STOP': 64}
+== other draws cut after 30, zero byte in place of the line end before the line (ssh exit 255, 1 replies)
+   main     run_score {'no_answer': 1}
+   main     run_step3 {'no_answer': 1}
+   r4b      run_score {'no_answer': 1}
+   r4b      run_step3 {'no_answer': 1}
+   package  run_score {'no_answer': 1}
+   package  run_step3 {'no_answer': 1}
+== other draws cut after 30, zero byte in place of the space after the marker (ssh exit 255, 1 replies)
+   main     run_score {'no_answer': 1}
+   main     run_step3 {'no_answer': 1}
+   r4b      run_score {'no_answer': 1}
+   r4b      run_step3 {'no_answer': 1}
+   package  run_score {'no_answer': 1}
+   package  run_step3 {'no_answer': 1}
+== other draws WHOLE, zero byte in place of the line end before the line (ssh exit 255, 1 replies)
+   main     run_score {'no_answer': 1}
+   main     run_step3 {'no_answer': 1}
+   r4b      run_score {'STOP': 1}
+   r4b      run_step3 {'STOP': 1}
+   package  run_score {'STOP': 1}
+   package  run_step3 {'STOP': 1}
+== other draws WHOLE, zero byte in place of the space after the marker (ssh exit 255, 1 replies)
+   main     run_score {'no_answer': 1}
+   main     run_step3 {'no_answer': 1}
+   r4b      run_score {'STOP': 1}
+   r4b      run_step3 {'STOP': 1}
+   package  run_score {'STOP': 1}
+   package  run_step3 {'STOP': 1}
+== right, cut after 30, then a zero byte (ssh exit 255, 1 replies)
+   main     run_score {'no_answer': 1}
+   main     run_step3 {'no_answer': 1}
+   r4b      run_score {'no_answer': 1}
+   r4b      run_step3 {'no_answer': 1}
+   package  run_score {'no_answer': 1}
+   package  run_step3 {'no_answer': 1}
+== right cut after 30, no zero byte (ssh exit 255, 1 replies)
+   main     run_score {'no_answer': 1}
+   main     run_step3 {'no_answer': 1}
+   r4b      run_score {'no_answer': 1}
+   r4b      run_step3 {'no_answer': 1}
+   package  run_score {'no_answer': 1}
+   package  run_step3 {'no_answer': 1}
+== login text holding 64 hex, marker not at its start, before a right complete reply (ssh exit 0, 1 replies)
+   main     run_score {'pass': 1}
+   main     run_step3 {'pass': 1}
+   r4b      run_score {'STOP': 1}
+   r4b      run_step3 {'STOP': 1}
+   package  run_score {'STOP': 1}
+   package  run_step3 {'STOP': 1}
+== the same after the first line (ssh exit 0, 1 replies)
+   main     run_score {'pass': 1}
+   main     run_step3 {'pass': 1}
+   r4b      run_score {'STOP': 1}
+   r4b      run_step3 {'STOP': 1}
+   package  run_score {'STOP': 1}
+   package  run_step3 {'STOP': 1}
+== right whole hash behind a damaged marker, complete (ssh exit 0, 1 replies)
+   main     run_score {'gone': 1}
+   main     run_step3 {'gone': 1}
+   r4b      run_score {'STOP': 1}
+   r4b      run_step3 {'STOP': 1}
+   package  run_score {'STOP': 1}
+   package  run_step3 {'STOP': 1}
+== glued: READY and other draws whole on one line (ssh exit 255, 1 replies)
+   main     run_score {'no_answer': 1}
+   main     run_step3 {'no_answer': 1}
+   r4b      run_score {'STOP': 1}
+   r4b      run_step3 {'STOP': 1}
+   package  run_score {'STOP': 1}
+   package  run_step3 {'STOP': 1}
+== glued: READY and 30 characters of other draws (ssh exit 255, 1 replies)
+   main     run_score {'no_answer': 1}
+   main     run_step3 {'no_answer': 1}
+   r4b      run_score {'no_answer': 1}
+   r4b      run_step3 {'no_answer': 1}
+   package  run_score {'no_answer': 1}
+   package  run_step3 {'no_answer': 1}

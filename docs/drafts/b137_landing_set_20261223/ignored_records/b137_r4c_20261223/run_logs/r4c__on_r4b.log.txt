@@ -1,0 +1,40 @@
+FAILED tests/test_b137_fix_r4c.py::test_e2e[space_inside_right_draws_then_clean]
+FAILED tests/test_b137_fix_r4c.py::test_rule[space-run_step3_full_scoring.sh]
+FAILED tests/test_b137_fix_r4c.py::test_rule[line_end-run_step3_full_scoring.sh]
+FAILED tests/test_b137_fix_r4c.py::test_rule[other_bytes-run_step3_full_scoring.sh]
+FAILED tests/test_b137_fix_r4c.py::test_rule[holdout-run_step3_full_scoring.sh]
+FAILED tests/test_b137_fix_r4c.py::test_rule[text_missing_first-run_step3_full_scoring.sh]
+FAILED tests/test_b137_fix_r4c.py::test_mutant_r4c[a_last_space_is_a_cut] - R...
+FAILED tests/test_b137_fix_r4c.py::test_mutant_r4c[text_is_counted] - Runtime...
+FAILED tests/test_b137_fix_r4c.py::test_e2e[space_first_other_draws_then_clean]
+FAILED tests/test_b137_fix_r4c.py::test_e2e[text_like_a_file_line_each_time]
+FAILED tests/test_b137_fix_r4c.py::test_rule[space_last-run_scorer_meta_optimizer.sh]
+FAILED tests/test_b137_fix_r4c.py::test_rule[line_end_last-run_scorer_meta_optimizer.sh]
+FAILED tests/test_b137_fix_r4c.py::test_rule[too_short_with_name-run_scorer_meta_optimizer.sh]
+FAILED tests/test_b137_fix_r4c.py::test_rule[text_sha_first-run_scorer_meta_optimizer.sh]
+FAILED tests/test_b137_fix_r4c.py::test_rule[text_then_not_ready-run_scorer_meta_optimizer.sh]
+FAILED tests/test_b137_fix_r4c.py::test_before_the_jobs[text_like_a_file_line-run_scorer_meta_optimizer.sh]
+FAILED tests/test_b137_fix_r4c.py::test_mutant_r4c[a_line_end_is_a_cut] - Run...
+FAILED tests/test_b137_fix_r4c.py::test_mutant_r4c[end_mark_not_put] - Runtim...
+FAILED tests/test_b137_fix_r4c.py::test_mutant_r4c[only_ready_starts_a_reply]
+FAILED tests/test_b137_fix_r4c.py::test_e2e[line_end_first_other_draws_then_clean]
+FAILED tests/test_b137_fix_r4c.py::test_e2e[text_like_a_file_line_then_right_cut_then_clean]
+FAILED tests/test_b137_fix_r4c.py::test_rule[space_last-run_step3_full_scoring.sh]
+FAILED tests/test_b137_fix_r4c.py::test_rule[line_end_last-run_step3_full_scoring.sh]
+FAILED tests/test_b137_fix_r4c.py::test_rule[too_short_with_name-run_step3_full_scoring.sh]
+FAILED tests/test_b137_fix_r4c.py::test_rule[text_sha_first-run_step3_full_scoring.sh]
+FAILED tests/test_b137_fix_r4c.py::test_rule[text_then_not_ready-run_step3_full_scoring.sh]
+FAILED tests/test_b137_fix_r4c.py::test_before_the_jobs[text_like_a_file_line-run_step3_full_scoring.sh]
+FAILED tests/test_b137_fix_r4c.py::test_mutant_r4c[a_last_line_end_is_a_cut]
+FAILED tests/test_b137_fix_r4c.py::test_mutant_r4c[exit_code_lost] - RuntimeE...
+FAILED tests/test_b137_fix_r4c.py::test_mutant_r4c[every_ready_clears] - Runt...
+FAILED tests/test_b137_fix_r4c.py::test_e2e[space_first_other_draws_then_silence]
+FAILED tests/test_b137_fix_r4c.py::test_rule[space-run_scorer_meta_optimizer.sh]
+FAILED tests/test_b137_fix_r4c.py::test_rule[line_end-run_scorer_meta_optimizer.sh]
+FAILED tests/test_b137_fix_r4c.py::test_rule[other_bytes-run_scorer_meta_optimizer.sh]
+FAILED tests/test_b137_fix_r4c.py::test_rule[holdout-run_scorer_meta_optimizer.sh]
+FAILED tests/test_b137_fix_r4c.py::test_rule[text_missing_first-run_scorer_meta_optimizer.sh]
+FAILED tests/test_b137_fix_r4c.py::test_mutant_r4c[compared_up_to_the_space]
+FAILED tests/test_b137_fix_r4c.py::test_mutant_r4c[text_is_evidence] - Runtim...
+FAILED tests/test_b137_fix_r4c.py::test_mutant_r4c[no_first_line_no_evidence]
+55 ids: 16 passed 39 failed  peak 2143 MB

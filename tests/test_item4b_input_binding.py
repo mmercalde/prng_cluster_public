@@ -832,7 +832,9 @@ COORD_RUN_STUB = "\n".join([
     "import importlib.util, json, os, re, subprocess, sys",
     "from pathlib import Path",
     "a = sys.argv[1:]",
-    "jobs_file, cfg = a[a.index('--jobs-file') + 1], a[a.index('--config') + 1]",
+    # [B137] the re-score call (--continue-manifest) names no --config: the real one reads it from the manifest
+    "jobs_file = a[a.index('--jobs-file') + 1]",
+    "cfg = a[a.index('--config') + 1] if '--config' in a else 'distributed_config.json'",
     "run = Path.cwd()",
     "spec = importlib.util.spec_from_file_location('real_coord', os.environ['REAL_COORD'])",
     "rc = importlib.util.module_from_spec(spec); spec.loader.exec_module(rc)",
@@ -841,6 +843,10 @@ COORD_RUN_STUB = "\n".join([
     "assign = sc.assign_jobs_to_nodes()",
     "rd = run / 'full_scoring_results' / 'full_scoring_results_stubrun'",
     "rd.mkdir(parents=True, exist_ok=True)",
+    # [B137] True: every node's result is written into the local results folder (no pull), so the job record
+    # names localhost as the machine of each file. False (sc_b137_on): a rig's result stays in its own folder
+    # under STUB_ROOT, as on a real rig, and must come by the pull.
+    "LOCAL_OUT = True",
     "shm = '/dev/shm/prng/step3/'",
     "def root(host):",
     "    return run if host == 'localhost' else Path(os.environ['STUB_ROOT']) / host",
@@ -849,7 +855,9 @@ COORD_RUN_STUB = "\n".join([
     "    base = args[args.index('--seeds-file') + 1].split('/scoring_chunks/')[0] + '/'",
     "    args = [re.sub(" + repr(ON_FLAT_RE) + ", shm, x) for x in args]  # [item 4c fix 3] T4B_FLAT_ON",
     "    args = [x.replace(shm, str(run) + '/').replace(base, str(root(host)) + '/') for x in args]",
-    "    out = rd / Path(job.expected_output).name",
+    "    out = (rd if LOCAL_OUT or host == 'localhost' else",
+    "           Path(os.environ['STUB_ROOT']) / host / 'full_scoring_results' / rd.name) / Path(job.expected_output).name",
+    "    out.parent.mkdir(parents=True, exist_ok=True)",
     "    args[args.index('--output-file') + 1] = str(out)",
     "    if out.exists():",
     "        out.unlink()",
@@ -863,6 +871,25 @@ COORD_RUN_STUB = "\n".join([
     "    return {'job_id': job.job_id, 'node': host, 'rc': r.get('rc'), 'output': out.is_file(),",
     "            'chunk_refused': 'Step 2 chunk refused' in text,",
     "            'seeds_file': args[args.index('--seeds-file') + 1].replace(str(run), '<R>')}",
+    # [B137] --continue-manifest: the jobs whose accepted machine is in --redo-nodes, again on localhost
+    "if '--continue-manifest' in a:",
+    "    mp = Path(a[a.index('--continue-manifest') + 1])",
+    "    man = json.loads(mp.read_text())",
+    "    redo = set(a[a.index('--redo-nodes') + 1].split())",
+    "    done, bad = [], []",
+    "    for j in sc.jobs:",
+    "        rec = man['jobs'][j.job_id]",
+    "        if rec['accepted_node'] not in redo:",
+    "            continue",
+    "        r = go('localhost', j, f'rescore_{j.job_id}')",
+    "        ok = r['rc'] == 0 and r['output']",
+    "        rec['attempts'].append({'phase': 'rescore', 'node': 'localhost', 'success': bool(ok)})",
+    "        rec['accepted_node'] = 'localhost' if ok else None",
+    "        (done if ok else bad).append(j.job_id)",
+    "    man.setdefault('rescored', []).append({'nodes': sorted(redo), 'machine': 'localhost',",
+    "                                           'jobs': done + bad, 'failed': bad})",
+    "    mp.write_text(json.dumps(man, indent=2))",
+    "    sys.exit(1 if bad else 0)",
     "log = {'argv': a, 'config': json.loads(Path(cfg).read_text()),",
     "       'assign': {h: [j.job_id for j in js] for h, js in assign.items()}, 'runs': []}",
     "failed = []",
@@ -877,16 +904,24 @@ COORD_RUN_STUB = "\n".join([
     "    r['retry'] = True",
     "    log['runs'].append(r)",
     "Path('COORD_LOG.json').write_text(json.dumps(log, indent=1))",
-    "(rd / 'scripts_run_manifest.json').write_text(json.dumps({'run_id': 'stubrun'}))  # the real one always does",
+    # [B137] the real one always writes it, with the job record (which job went to which machine)
+    "jrec = {j.job_id: {'output_file': Path(j.expected_output).name, 'planned_node': h, 'accepted_node': None,",
+    "                   'attempts': []} for h, js in assign.items() for j in js}",
+    "for r in log['runs']:",
+    "    ok = r.get('rc') == 0 and bool(r.get('output'))",
+    "    jrec[r['job_id']]['attempts'].append({'node': r['node'], 'success': ok})",
+    "    jrec[r['job_id']]['accepted_node'] = ('localhost' if LOCAL_OUT else r['node']) if ok else None",
+    "(rd / 'scripts_run_manifest.json').write_text(json.dumps({'run_id': 'stubrun', 'jobs_expected': len(sc.jobs),",
+    "                                                          'jobs': jrec}))",
     "Path('DISPATCHED').write_text(' '.join(sys.argv))",
     "print('[stub coordinator] ran', len(log['runs']), 'worker runs', flush=True)",
     ""])
 
 
-def down_tree(C, name, ov, nocopy="", stale_from=None, all_up=False):
+def down_tree(C, name, ov, nocopy="", stale_from=None, all_up=False, coord=None):
     """Run tree (gen B) with the 3-node config, stub ssh/scp and the run stub coordinator.
     all_up ([s85b]): downnode answers too, so every node copies (the clean off reference)."""
-    r = new_tree(C, name, ov, "B", remote_node=True, extra={"scripts_coordinator.py": COORD_RUN_STUB})
+    r = new_tree(C, name, ov, "B", remote_node=True, extra={"scripts_coordinator.py": coord or COORD_RUN_STUB})
     cfg = json.loads((r / "distributed_config.json").read_text())
     cfg["nodes"].insert(1, {"hostname": "downnode", "username": "michael", "gpu_count": 1, "gpu_type": "cpu",
                             "script_path": "/nowhere", "python_env": sys.executable})
@@ -921,6 +956,36 @@ def run_down_shell(r, env, mode):
     log = json.loads(cl.read_text()) if cl.is_file() else None
     calls = (r / "stub_calls.txt").read_text().splitlines() if (r / "stub_calls.txt").is_file() else []
     return p, log, calls
+
+
+def sc_b137_on(C, ov=None, tag="b137on"):
+    """[B137; owner 2026-12-11 12:11, answer 2: cover --step2-apply on too] on: stubnode runs its job, its result
+    stays in its own folder and never arrives (the pull fails: a rig dead after its jobs). G1.b137_on_rescored:
+    the rig is discarded, its job is re-scored on localhost, the aggregate's binding checks pass, and every row
+    carries {pin B, its chunk sha}; one WARNING names the rig. Before B137 this run stopped (rows missing)."""
+    pin_b = C.pins["B"]["digest"]
+    assert COORD_RUN_STUB.count("\nLOCAL_OUT = True\n") == 1
+    r, env = down_tree(C, tag, ov, coord=COORD_RUN_STUB.replace("\nLOCAL_OUT = True\n", "\nLOCAL_OUT = False\n"))
+    p, log, calls = run_down_shell(r, env, "on")
+    sc = r / SIDECAR
+    side = json.loads(sc.read_text()) if sc.is_file() else {}
+    mf = r / "full_scoring_results" / "full_scoring_results_stubrun" / "scripts_run_manifest.json"
+    man = json.loads(mf.read_text()) if mf.is_file() else {}
+    jobs = jobs_of(r) or []
+    rows = result_rows(r)
+    bound = bool(jobs) and len(rows) == len(jobs) and all(
+        all((x.get("metadata") or {}).get(BINDING_KEY) == {"pin_digest": pin_b, "chunk_sha256": j.get("chunk_sha256")}
+            for x in rows.get(Path(j["expected_output"]).name) or [None])
+        for j in jobs)
+    stub_jobs = sorted(j for j, x in (man.get("jobs") or {}).items() if x.get("planned_node") == "stubnode")
+    warned = [x for x in p.stdout.splitlines() if x.startswith("WARNING: [B137] Step 3 finishes without stubnode:")]
+    ok = (p.returncode == 0 and side.get("pin_digest") == pin_b and side.get("jobs") == len(jobs) == 2 and bound
+          and bool(stub_jobs) and [d.get("node") for d in man.get("discarded", [])] == ["stubnode"]
+          and (man.get("rescored") or [{}])[0].get("jobs") == stub_jobs and len(warned) == 1)
+    return {"G1.b137_on_rescored": (ok, f"rc {p.returncode}; sidecar jobs {side.get('jobs')}; bound {bound}; "
+                                        f"stubnode jobs {stub_jobs}; discarded {man.get('discarded')}; "
+                                        f"rescored {man.get('rescored')}; warnings {len(warned)}; "
+                                        f"{[l for l in p.stdout.splitlines() if 'ERROR' in l][-2:]}")}
 
 
 def result_rows(r):
@@ -1285,6 +1350,8 @@ def main():
         gate(k, *v)
     for k, v in sc_down_node(C).items():
         gate(k, *v)
+    for k, v in sc_b137_on(C).items():          # [B137]
+        gate(k, *v)
 
     # ---------------- mutants
     W, G, S, U, M = ("full_scoring_worker.py", "generate_step3_scoring_jobs.py",
@@ -1405,6 +1472,11 @@ def main():
          '        if ! _S81B_ERR=$(scp -q scoring_chunks/*.json ${REMOTE_USER}@${NODE}:${REMOTE_BASE}/scoring_chunks/ 2>&1); then\n',
          '        if false; then\n',
          "G0.down_node_off_drops_node", lambda ov, t: sc_down_node(C, ov, t, ("off",))["G0.down_node_off_drops_node"]),
+        # [B137] on: the discarded rig's job is not re-scored
+        ("CM_b137_on_no_rescore", S,
+         '        "$PYTHON_LOCAL" scripts_coordinator.py --jobs-file scoring_jobs.json --continue-manifest "$B137_MANIFEST" \\\n',
+         '        true \\\n',
+         "G1.b137_on_rescored", lambda ov, t: sc_b137_on(C, ov, t)["G1.b137_on_rescored"]),
     ]
     if not a.only_gates and hasattr(C, "agg_b"):
         for i, (mid, rel, old, new, target, fn) in enumerate(MUT):

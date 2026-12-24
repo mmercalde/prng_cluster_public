@@ -79,7 +79,10 @@ def _c5_run(tmp: Path, mutate=None, name_newest_is_also_mtime_newest=False, npz_
         (res / name).mkdir(parents=True)
         (res / name / "chunk_0000.json").write_text(json.dumps([{"seed": seed, "score": 0.5}]))
         # [s255a] the real coordinator always writes it; the guard adds its record and fails without it
-        (res / name / "scripts_run_manifest.json").write_text("{}")
+        # [B137] with its job record (which job went to which machine): here the one job is localhost's
+        (res / name / "scripts_run_manifest.json").write_text(json.dumps({"jobs_expected": 1, "jobs": {
+            "full_scoring_0000": {"output_file": "chunk_0000.json", "planned_node": "localhost",
+                                  "accepted_node": "localhost", "attempts": []}}}))
     for history in ("train_history.json", "holdout_history.json"):
         (tmp / history).write_text("[]")
     old = time.time() - 3600
@@ -97,6 +100,7 @@ def _c5_run(tmp: Path, mutate=None, name_newest_is_also_mtime_newest=False, npz_
     env.update(PYTHON_LOCAL=sys.executable, STEP2_APPLY="off", REMOTE_NODES="", STEP2_GOOD_NODES="",
                REMOTE_USER="nobody", REMOTE_BASE="/nonexistent", TRAIN_HISTORY="train_history.json", HOLDOUT_HISTORY="holdout_history.json",
                PYTHONPATH=str(REPO), PYTHONDONTWRITEBYTECODE="1", CUDA_VISIBLE_DEVICES="")
+    (tmp / "utils").symlink_to(REPO / "utils")   # [B137] Phase 4 calls utils/step3_results.py from the run folder
     (tmp / "_new").mkdir()
     (res / this_run).rename(tmp / "_new" / this_run)
     made = ("STEP3_DIRS_BEFORE=$(_step3_run_dirs)\n"

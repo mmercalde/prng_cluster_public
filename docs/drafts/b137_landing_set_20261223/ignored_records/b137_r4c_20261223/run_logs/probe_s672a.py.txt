@@ -1,0 +1,10 @@
+import sys; from pathlib import Path
+T=Path(sys.argv[1]); sys.path.insert(0,str(T/"tests"))
+import test_b137_fix_r4c as C, tempfile
+P,S,O,R=C.P,C.SRC,C.OTHER,C.R; k=next(i for i in range(64) if S[i]!=C.HOLD[i])
+c={"right 30 then NUL, cut":R+P+S[:30]+"\0","right hash with a NUL added inside, whole line":R+P+S[:30]+"\0"+S[30:]+" "+C.NAME+"\n",
+"marker damaged, other draws, 30":R+"S109F_SHX "+O[:30],"marker damaged, whole other hash":R+"S109F_SHX "+O+" "+C.NAME,
+"text like a file line, reply breaks off before the first line":P+"is my name\n","text like a file line after the first line, then right":R+P+"is my name\n"+C.T+C.H+"S109F_END\n",
+"right 30, line end, then the whole right line":R+P+S[:30]+"\n"+C.T+C.H+"S109F_END\n","right 30 cut":R+P+S[:30]}
+for rc in (255,0):
+  for n,x in C.R4.read_replies(tempfile.mkdtemp(),{k:v.encode() for k,v in c.items()},rc=rc,src=(T/C.STEP3).read_text()).items(): print(rc,"|",n,"|",x)

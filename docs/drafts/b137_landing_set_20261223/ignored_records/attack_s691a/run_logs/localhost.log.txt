@@ -1,0 +1,26 @@
+run_scorer_meta_optimizer.sh
+right, final line end | pass;
+
+right, no final line end | pass;
+
+right, exit 7 | UNAVAILABLE: no complete reply from the node (exit 7); copies not re-read;
+
+cut after 30 right | UNAVAILABLE: no complete reply from the node (exit 7); copies not re-read;
+
+30 right then line end | UNAVAILABLE: no complete reply from the node (exit 7); copies not re-read;/d: sha256 116f54c41d04 (cut or damaged, and not how the source's 116f54c41d04 goes) in a reply line 
+
+space for char 1 | /d: sha256  (cut or damaged, and not how the source's 116f54c41d04 goes) in a reply line that is incomplete or unreadable;/d/t: missing;
+
+run_step3_full_scoring.sh
+right, final line end | pass;
+
+right, no final line end | pass;
+
+right, exit 7 | UNAVAILABLE: no complete reply from the node (exit 7); copies not re-read;
+
+cut after 30 right | UNAVAILABLE: no complete reply from the node (exit 7); copies not re-read;
+
+30 right then line end | UNAVAILABLE: no complete reply from the node (exit 7); copies not re-read;/d: sha256 116f54c41d04 (cut or damaged, and not how the source's 116f54c41d04 goes) in a reply line 
+
+space for char 1 | /d: sha256  (cut or damaged, and not how the source's 116f54c41d04 goes) in a reply line that is incomplete or unreadable;/d/t: missing;
+

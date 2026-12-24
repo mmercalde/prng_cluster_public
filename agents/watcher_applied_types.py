@@ -122,6 +122,8 @@ REGISTRY = {
         "feature_extraction_depth": _i(1, 1024), "score_precision": _i(1, 16), "parallel_workers": _i(1, 256),
         # item 6 manifest keys (lane E; owner hand-lands): typed where the plan names a type.
         "step2_apply": B, "step2_config": P,
+        # [s444a] B137 re-score margin (owner 2026-12-19 19:28, point 2); bounds as parameter_registry.py.
+        "rescore_margin_s": _f(0.0, 1800.0),
     },
     4: {
         "window_results": P, "lottery_data": P, "mode": {"t": "pattern", "re": r"[a-z_]{1,32}"}, "apply": B,

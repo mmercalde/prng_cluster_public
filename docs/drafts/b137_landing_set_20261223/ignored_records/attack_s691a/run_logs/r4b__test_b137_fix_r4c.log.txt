@@ -1,0 +1,513 @@
+FFFFFFFFFFFFFFFFFFFF....FFFFFF......FF......FFFFFFFFFFF                  [100%]
+=================================== FAILURES ===================================
+E   AssertionError: space_first_other_draws_then_clean: rc 0, rigA matched
+      ors
+        ✓ chunk_0003.json: 3 survivors
+        [s81b] scored rows equal the NPZ (12 seeds)
+        Merging 14 global features into 12 survivors...
+      
+      ============================================================
+      AGGREGATION COMPLETE
+      ============================================================
+        Run directory: full_scoring_results/full_scoring_results_20261223_160249_9ebeafbf
+        Files processed: 4
+        Total survivors: 12
+        Errors: 0
+        Output: survivors_with_scores.json
+      
+      Sample survivor structure:
+        Keys: ['seed', 'score', 'features', 'metadata', 'holdout_hits', 'holdout_features', 'holdout_quality']
+        Per-seed features: 77
+        Global features: 14
+        Total features: 91
+      
+      Top 5 survivors by score:
+        1. Seed 3003: score=0.3333
+        2. Seed 6006: score=0.3333
+        3. Seed 1001: score=0.0000
+        4. Seed 2002: score=0.0000
+        5. Seed 4004: score=0.0000
+      ============================================================
+      
+      Phase 6: Validating output format...
+      ------------------------------------------------------------
+      ✅ VALIDATION PASSED
+         - 12 survivors
+         - 91 features per survivor
+         - All required keys present: ['seed', 'score', 'features']
+      
+      ============================================================
+      ✅ STEP 3 COMPLETE: Full Distributed Scoring
+      ============================================================
+        Output: survivors_with_scores.json
+      
+      Next: Run Step 4 (Adaptive Meta-Optimizer)
+        python3 adaptive_meta_optimizer.py --survivors survivors_with_scores.json
+      ============================================================
+      
+    assert (0, 'matched') == (3, 'mismatch')
+      
+      At index 0 diff: 0 != 3
+      Use -v to get more diff
+/tmp/s691a_Ji7b/r4b/tests/test_b137_fix_r4.py:126: AssertionError: space_first_other_draws_then_clean: rc 0, rigA matched
+E   AssertionError: line_end_first_other_draws_then_clean: rc 0, rigA matched
+      ors
+        ✓ chunk_0003.json: 3 survivors
+        [s81b] scored rows equal the NPZ (12 seeds)
+        Merging 14 global features into 12 survivors...
+      
+      ============================================================
+      AGGREGATION COMPLETE
+      ============================================================
+        Run directory: full_scoring_results/full_scoring_results_20261223_160259_55458cf9
+        Files processed: 4
+        Total survivors: 12
+        Errors: 0
+        Output: survivors_with_scores.json
+      
+      Sample survivor structure:
+        Keys: ['seed', 'score', 'features', 'metadata', 'holdout_hits', 'holdout_features', 'holdout_quality']
+        Per-seed features: 77
+        Global features: 14
+        Total features: 91
+      
+      Top 5 survivors by score:
+        1. Seed 3003: score=0.3333
+        2. Seed 6006: score=0.3333
+        3. Seed 1001: score=0.0000
+        4. Seed 2002: score=0.0000
+        5. Seed 4004: score=0.0000
+      ============================================================
+      
+      Phase 6: Validating output format...
+      ------------------------------------------------------------
+      ✅ VALIDATION PASSED
+         - 12 survivors
+         - 91 features per survivor
+         - All required keys present: ['seed', 'score', 'features']
+      
+      ============================================================
+      ✅ STEP 3 COMPLETE: Full Distributed Scoring
+      ============================================================
+        Output: survivors_with_scores.json
+      
+      Next: Run Step 4 (Adaptive Meta-Optimizer)
+        python3 adaptive_meta_optimizer.py --survivors survivors_with_scores.json
+      ============================================================
+      
+    assert (0, 'matched') == (3, 'mismatch')
+      
+      At index 0 diff: 0 != 3
+      Use -v to get more diff
+/tmp/s691a_Ji7b/r4b/tests/test_b137_fix_r4.py:126: AssertionError: line_end_first_other_draws_then_clean: rc 0, rigA matched
+E   AssertionError: space_first_other_draws_then_silence: rc 0, rigA no_answer
+      ors
+        ✓ chunk_0003.json: 3 survivors
+        [s81b] scored rows equal the NPZ (12 seeds)
+        Merging 14 global features into 12 survivors...
+      
+      ============================================================
+      AGGREGATION COMPLETE
+      ============================================================
+        Run directory: full_scoring_results/full_scoring_results_20261223_160308_3db53726
+        Files processed: 4
+        Total survivors: 12
+        Errors: 0
+        Output: survivors_with_scores.json
+      
+      Sample survivor structure:
+        Keys: ['seed', 'score', 'features', 'metadata', 'holdout_hits', 'holdout_features', 'holdout_quality']
+        Per-seed features: 77
+        Global features: 14
+        Total features: 91
+      
+      Top 5 survivors by score:
+        1. Seed 3003: score=0.3333
+        2. Seed 6006: score=0.3333
+        3. Seed 1001: score=0.0000
+        4. Seed 2002: score=0.0000
+        5. Seed 4004: score=0.0000
+      ============================================================
+      
+      Phase 6: Validating output format...
+      ------------------------------------------------------------
+      ✅ VALIDATION PASSED
+         - 12 survivors
+         - 91 features per survivor
+         - All required keys present: ['seed', 'score', 'features']
+      
+      ============================================================
+      ✅ STEP 3 COMPLETE: Full Distributed Scoring
+      ============================================================
+        Output: survivors_with_scores.json
+      
+      Next: Run Step 4 (Adaptive Meta-Optimizer)
+        python3 adaptive_meta_optimizer.py --survivors survivors_with_scores.json
+      ============================================================
+      
+    assert (0, 'no_answer') == (3, 'mismatch')
+      
+      At index 0 diff: 0 != 3
+      Use -v to get more diff
+/tmp/s691a_Ji7b/r4b/tests/test_b137_fix_r4.py:126: AssertionError: space_first_other_draws_then_silence: rc 0, rigA no_answer
+E   AssertionError: space_inside_right_draws_then_clean: rc 0, rigA matched
+      ors
+        ✓ chunk_0003.json: 3 survivors
+        [s81b] scored rows equal the NPZ (12 seeds)
+        Merging 14 global features into 12 survivors...
+      
+      ============================================================
+      AGGREGATION COMPLETE
+      ============================================================
+        Run directory: full_scoring_results/full_scoring_results_20261223_160326_4b96c057
+        Files processed: 4
+        Total survivors: 12
+        Errors: 0
+        Output: survivors_with_scores.json
+      
+      Sample survivor structure:
+        Keys: ['seed', 'score', 'features', 'metadata', 'holdout_hits', 'holdout_features', 'holdout_quality']
+        Per-seed features: 77
+        Global features: 14
+        Total features: 91
+      
+      Top 5 survivors by score:
+        1. Seed 3003: score=0.3333
+        2. Seed 6006: score=0.3333
+        3. Seed 1001: score=0.0000
+        4. Seed 2002: score=0.0000
+        5. Seed 4004: score=0.0000
+      ============================================================
+      
+      Phase 6: Validating output format...
+      ------------------------------------------------------------
+      ✅ VALIDATION PASSED
+         - 12 survivors
+         - 91 features per survivor
+         - All required keys present: ['seed', 'score', 'features']
+      
+      ============================================================
+      ✅ STEP 3 COMPLETE: Full Distributed Scoring
+      ============================================================
+        Output: survivors_with_scores.json
+      
+      Next: Run Step 4 (Adaptive Meta-Optimizer)
+        python3 adaptive_meta_optimizer.py --survivors survivors_with_scores.json
+      ============================================================
+      
+    assert (0, 'matched') == (3, 'mismatch')
+      
+      At index 0 diff: 0 != 3
+      Use -v to get more diff
+/tmp/s691a_Ji7b/r4b/tests/test_b137_fix_r4.py:126: AssertionError: space_inside_right_draws_then_clean: rc 0, rigA matched
+E   AssertionError: text_like_a_file_line_each_time: rc 3, rigA mismatch
+      ode": "rigA",
+            "gpu_id": 0,
+            "runtime": 2.7557249069213867,
+            "output_file": "full_scoring_results/full_scoring_results_20261223_160335_fd7b5f93/chunk_0002.json",
+            "error": null,
+            "failure_mode": null,
+            "timestamp": "2026-12-23T16:03:43.686589"
+          },
+          {
+            "job_id": "full_scoring_0003",
+            "success": true,
+            "node": "localhost",
+            "gpu_id": 0,
+            "runtime": 2.8490636348724365,
+            "output_file": "full_scoring_results/full_scoring_results_20261223_160335_fd7b5f93/chunk_0003.json",
+            "error": null,
+            "failure_mode": null,
+            "timestamp": "2026-12-23T16:03:44.793493"
+          }
+        ]
+      }
+      ✓ Job execution complete
+      
+      Phase 4: Pulling results from remote nodes...
+      ------------------------------------------------------------
+        Latest run: full_scoring_results/full_scoring_results_20261223_160335_fd7b5f93
+        ← rigA
+        ← localhost (already local)
+      ✓ Results pulled
+      ERROR: [one-dataset guard] Step 3 FAILED, nothing merged: the history copies on rigA are not the ones the jobs were sent to, or the reply was incomplete or unreadable, which counts the same. What to do: make sure no other run uses /tmp/s691a_Ji7b/bt/x/test_e2e_text_like_a_file_line0/run/_ramdisk/step3 on these machines, then start Step 3 again, which copies the files afresh. Details: rigA: /tmp/s691a_Ji7b/bt/x/test_e2e_text_like_a_file_line0/run/_ramdisk/step3: sha256  (cut or damaged, and not how the source's b0c4a13ebb7e goes) in a reply line that is incomplete or unreadable
+      
+    assert (3, 'mismatch') == (0, 'matched')
+      
+      At index 0 diff: 3 != 0
+      Use -v to get more diff
+/tmp/s691a_Ji7b/r4b/tests/test_b137_fix_r4.py:126: AssertionError: text_like_a_file_line_each_time: rc 3, rigA mismatch
+E   AssertionError: text_like_a_file_line_then_right_cut_then_clean: rc 3, rigA mismatch
+      45_2040f4e3/chunk_0002.json",
+            "error": null,
+            "failure_mode": null,
+            "timestamp": "2026-12-23T16:03:53.210302"
+          },
+          {
+            "job_id": "full_scoring_0003",
+            "success": true,
+            "node": "localhost",
+            "gpu_id": 0,
+            "runtime": 2.6879053115844727,
+            "output_file": "full_scoring_results/full_scoring_results_20261223_160345_2040f4e3/chunk_0003.json",
+            "error": null,
+            "failure_mode": null,
+            "timestamp": "2026-12-23T16:03:54.011770"
+          }
+        ]
+      }
+      ✓ Job execution complete
+      
+      Phase 4: Pulling results from remote nodes...
+      ------------------------------------------------------------
+        Latest run: full_scoring_results/full_scoring_results_20261223_160345_2040f4e3
+        ← rigA
+        ← localhost (already local)
+      ✓ Results pulled
+        [one-dataset guard] rigA did not answer (try 1 of 3); asking again in 5s
+      ERROR: [one-dataset guard] Step 3 FAILED, nothing merged: the history copies on rigA are not the ones the jobs were sent to, or the reply was incomplete or unreadable, which counts the same. What to do: make sure no other run uses /tmp/s691a_Ji7b/bt/x/test_e2e_text_like_a_file_line1/run/_ramdisk/step3 on these machines, then start Step 3 again, which copies the files afresh. Details: rigA: /tmp/s691a_Ji7b/bt/x/test_e2e_text_like_a_file_line1/run/_ramdisk/step3: sha256 b0c4a13ebb7e (cut or damaged, and not how the source's 0feea2de3565 goes) in a reply line that is incomplete or unreadable; a later reply did not show them, which does not clear them
+      
+    assert (3, 'mismatch') == (0, 'matched')
+      
+      At index 0 diff: 3 != 0
+      Use -v to get more diff
+/tmp/s691a_Ji7b/r4b/tests/test_b137_fix_r4.py:126: AssertionError: text_like_a_file_line_then_right_cut_then_clean: rc 3, rigA mismatch
+E   AssertionError: space ('right', 0, ' train_history.json\n'): ['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read']
+    assert (['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read'] and True and 0 == (1 - 1) and False is True)
+     +  where True = <built-in method startswith of str object at 0x787ea729cb30>('UNAVAILABLE:')
+     +    where <built-in method startswith of str object at 0x787ea729cb30> = 'UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read'.startswith
+     +  and   0 = len([])
+     +  and   1 = len(['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read'])
+     +  and   False = bool([])
+/tmp/s691a_Ji7b/r4b/tests/test_b137_fix_r4c.py:90: AssertionError: space ('right', 0, ' train_history.json\n'): ['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read']
+E   AssertionError: space ('right', 0, ' train_history.json\n'): ['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read']
+    assert (['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read'] and True and 0 == (1 - 1) and False is True)
+     +  where True = <built-in method startswith of str object at 0x787ea7244a30>('UNAVAILABLE:')
+     +    where <built-in method startswith of str object at 0x787ea7244a30> = 'UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read'.startswith
+     +  and   0 = len([])
+     +  and   1 = len(['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read'])
+     +  and   False = bool([])
+/tmp/s691a_Ji7b/r4b/tests/test_b137_fix_r4c.py:90: AssertionError: space ('right', 0, ' train_history.json\n'): ['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read']
+E   AssertionError: space_last 0: ['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read']
+    assert (['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read'] and True and 0 == (1 - 1) and False is True)
+     +  where True = <built-in method startswith of str object at 0x787ea7244db0>('UNAVAILABLE:')
+     +    where <built-in method startswith of str object at 0x787ea7244db0> = 'UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read'.startswith
+     +  and   0 = len([])
+     +  and   1 = len(['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read'])
+     +  and   False = bool([])
+/tmp/s691a_Ji7b/r4b/tests/test_b137_fix_r4c.py:90: AssertionError: space_last 0: ['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read']
+E   AssertionError: space_last 0: ['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read']
+    assert (['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read'] and True and 0 == (1 - 1) and False is True)
+     +  where True = <built-in method startswith of str object at 0x787ea7246db0>('UNAVAILABLE:')
+     +    where <built-in method startswith of str object at 0x787ea7246db0> = 'UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read'.startswith
+     +  and   0 = len([])
+     +  and   1 = len(['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read'])
+     +  and   False = bool([])
+/tmp/s691a_Ji7b/r4b/tests/test_b137_fix_r4c.py:90: AssertionError: space_last 0: ['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read']
+E   AssertionError: line_end ('right', 0, ' train_history.json\n'): ['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read']
+    assert (['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read'] and True and 0 == (1 - 1) and False is True)
+     +  where True = <built-in method startswith of str object at 0x787ea729fe30>('UNAVAILABLE:')
+     +    where <built-in method startswith of str object at 0x787ea729fe30> = 'UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read'.startswith
+     +  and   0 = len([])
+     +  and   1 = len(['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read'])
+     +  and   False = bool([])
+/tmp/s691a_Ji7b/r4b/tests/test_b137_fix_r4c.py:90: AssertionError: line_end ('right', 0, ' train_history.json\n'): ['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read']
+E   AssertionError: line_end ('right', 0, ' train_history.json\n'): ['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read']
+    assert (['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read'] and True and 0 == (1 - 1) and False is True)
+     +  where True = <built-in method startswith of str object at 0x787ea729cdb0>('UNAVAILABLE:')
+     +    where <built-in method startswith of str object at 0x787ea729cdb0> = 'UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read'.startswith
+     +  and   0 = len([])
+     +  and   1 = len(['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read'])
+     +  and   False = bool([])
+/tmp/s691a_Ji7b/r4b/tests/test_b137_fix_r4c.py:90: AssertionError: line_end ('right', 0, ' train_history.json\n'): ['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read']
+E   AssertionError: line_end_last 0: ['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read']
+    assert (['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read'] and True and 0 == (1 - 1) and False is True)
+     +  where True = <built-in method startswith of str object at 0x787ea729fdb0>('UNAVAILABLE:')
+     +    where <built-in method startswith of str object at 0x787ea729fdb0> = 'UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read'.startswith
+     +  and   0 = len([])
+     +  and   1 = len(['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read'])
+     +  and   False = bool([])
+/tmp/s691a_Ji7b/r4b/tests/test_b137_fix_r4c.py:90: AssertionError: line_end_last 0: ['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read']
+E   AssertionError: line_end_last 0: ['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read']
+    assert (['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read'] and True and 0 == (1 - 1) and False is True)
+     +  where True = <built-in method startswith of str object at 0x787ea729dd30>('UNAVAILABLE:')
+     +    where <built-in method startswith of str object at 0x787ea729dd30> = 'UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read'.startswith
+     +  and   0 = len([])
+     +  and   1 = len(['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read'])
+     +  and   False = bool([])
+/tmp/s691a_Ji7b/r4b/tests/test_b137_fix_r4c.py:90: AssertionError: line_end_last 0: ['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read']
+E   AssertionError: other_bytes (63, '\x00'): ['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read']
+    assert (['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read'] and True and 0 == (1 - 1) and False is True)
+     +  where True = <built-in method startswith of str object at 0x787ea7245b30>('UNAVAILABLE:')
+     +    where <built-in method startswith of str object at 0x787ea7245b30> = 'UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read'.startswith
+     +  and   0 = len([])
+     +  and   1 = len(['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read'])
+     +  and   False = bool([])
+/tmp/s691a_Ji7b/r4b/tests/test_b137_fix_r4c.py:90: AssertionError: other_bytes (63, '\x00'): ['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read']
+E   AssertionError: other_bytes (63, '\x00'): ['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read']
+    assert (['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read'] and True and 0 == (1 - 1) and False is True)
+     +  where True = <built-in method startswith of str object at 0x787ea7247d30>('UNAVAILABLE:')
+     +    where <built-in method startswith of str object at 0x787ea7247d30> = 'UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read'.startswith
+     +  and   0 = len([])
+     +  and   1 = len(['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read'])
+     +  and   False = bool([])
+/tmp/s691a_Ji7b/r4b/tests/test_b137_fix_r4c.py:90: AssertionError: other_bytes (63, '\x00'): ['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read']
+E   AssertionError: too_short_with_name 0: ['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read']
+    assert (['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read'] and True and 0 == (1 - 1) and False is True)
+     +  where True = <built-in method startswith of str object at 0x787ea71cb0b0>('UNAVAILABLE:')
+     +    where <built-in method startswith of str object at 0x787ea71cb0b0> = 'UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read'.startswith
+     +  and   0 = len([])
+     +  and   1 = len(['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read'])
+     +  and   False = bool([])
+/tmp/s691a_Ji7b/r4b/tests/test_b137_fix_r4c.py:90: AssertionError: too_short_with_name 0: ['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read']
+E   AssertionError: too_short_with_name 0: ['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read']
+    assert (['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read'] and True and 0 == (1 - 1) and False is True)
+     +  where True = <built-in method startswith of str object at 0x787ea71caeb0>('UNAVAILABLE:')
+     +    where <built-in method startswith of str object at 0x787ea71caeb0> = 'UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read'.startswith
+     +  and   0 = len([])
+     +  and   1 = len(['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read'])
+     +  and   False = bool([])
+/tmp/s691a_Ji7b/r4b/tests/test_b137_fix_r4c.py:90: AssertionError: too_short_with_name 0: ['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read']
+E   AssertionError: holdout space: ['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read']
+    assert (['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read'] and True and 0 == (1 - 1) and False is True)
+     +  where True = <built-in method startswith of str object at 0x787ea71cba30>('UNAVAILABLE:')
+     +    where <built-in method startswith of str object at 0x787ea71cba30> = 'UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read'.startswith
+     +  and   0 = len([])
+     +  and   1 = len(['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read'])
+     +  and   False = bool([])
+/tmp/s691a_Ji7b/r4b/tests/test_b137_fix_r4c.py:90: AssertionError: holdout space: ['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read']
+E   AssertionError: holdout space: ['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read']
+    assert (['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read'] and True and 0 == (1 - 1) and False is True)
+     +  where True = <built-in method startswith of str object at 0x787ea729c0b0>('UNAVAILABLE:')
+     +    where <built-in method startswith of str object at 0x787ea729c0b0> = 'UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read'.startswith
+     +  and   0 = len([])
+     +  and   1 = len(['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read'])
+     +  and   False = bool([])
+/tmp/s691a_Ji7b/r4b/tests/test_b137_fix_r4c.py:90: AssertionError: holdout space: ['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read']
+E   AssertionError: text_sha_first whole: ['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read', "/d: sha256  (cut or damaged, and not how the source's 116f54c41d04 goes) in a reply line that is incomplete or unreadable"]
+    assert (['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read', "/d: sha256  (cut or damaged, and not how the source's 116f54c41d04 goes) in a reply line that is incomplete or unreadable"] and True and 1 == (2 - 1) and True is False)
+     +  where True = <built-in method startswith of str object at 0x787ea71cb430>('UNAVAILABLE:')
+     +    where <built-in method startswith of str object at 0x787ea71cb430> = 'UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read'.startswith
+     +  and   1 = len(["/d: sha256  (cut or damaged, and not how the source's 116f54c41d04 goes) in a reply line that is incomplete or unreadable"])
+     +  and   2 = len(['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read', "/d: sha256  (cut or damaged, and not how the source's 116f54c41d04 goes) in a reply line that is incomplete or unreadable"])
+     +  and   True = bool(["/d: sha256  (cut or damaged, and not how the source's 116f54c41d04 goes) in a reply line that is incomplete or unreadable"])
+/tmp/s691a_Ji7b/r4b/tests/test_b137_fix_r4c.py:90: AssertionError: text_sha_first whole: ['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read', "/d: sha256  (cut or damaged, and not how the source's 116f54c41d04 goes) in a reply line that is incomplete or unreadable"]
+E   AssertionError: text_sha_first whole: ['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read', "/d: sha256  (cut or damaged, and not how the source's 116f54c41d04 goes) in a reply line that is incomplete or unreadable"]
+    assert (['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read', "/d: sha256  (cut or damaged, and not how the source's 116f54c41d04 goes) in a reply line that is incomplete or unreadable"] and True and 1 == (2 - 1) and True is False)
+     +  where True = <built-in method startswith of str object at 0x787ea71cba30>('UNAVAILABLE:')
+     +    where <built-in method startswith of str object at 0x787ea71cba30> = 'UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read'.startswith
+     +  and   1 = len(["/d: sha256  (cut or damaged, and not how the source's 116f54c41d04 goes) in a reply line that is incomplete or unreadable"])
+     +  and   2 = len(['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read', "/d: sha256  (cut or damaged, and not how the source's 116f54c41d04 goes) in a reply line that is incomplete or unreadable"])
+     +  and   True = bool(["/d: sha256  (cut or damaged, and not how the source's 116f54c41d04 goes) in a reply line that is incomplete or unreadable"])
+/tmp/s691a_Ji7b/r4b/tests/test_b137_fix_r4c.py:90: AssertionError: text_sha_first whole: ['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read', "/d: sha256  (cut or damaged, and not how the source's 116f54c41d04 goes) in a reply line that is incomplete or unreadable"]
+E   AssertionError: text_missing_first cut: ['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read', "/d: sha256 116f54c41d04 (cut or damaged, and not how the source's d179b28cc892 goes) in a reply line that is incomplete or unreadable"]
+    assert (['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read', "/d: sha256 116f54c41d04 (cut or damaged, and not how the source's d179b28cc892 goes) in a reply line that is incomplete or unreadable"] and True and 1 == (2 - 1) and True is False)
+     +  where True = <built-in method startswith of str object at 0x787ea729c030>('UNAVAILABLE:')
+     +    where <built-in method startswith of str object at 0x787ea729c030> = 'UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read'.startswith
+     +  and   1 = len(["/d: sha256 116f54c41d04 (cut or damaged, and not how the source's d179b28cc892 goes) in a reply line that is incomplete or unreadable"])
+     +  and   2 = len(['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read', "/d: sha256 116f54c41d04 (cut or damaged, and not how the source's d179b28cc892 goes) in a reply line that is incomplete or unreadable"])
+     +  and   True = bool(["/d: sha256 116f54c41d04 (cut or damaged, and not how the source's d179b28cc892 goes) in a reply line that is incomplete or unreadable"])
+/tmp/s691a_Ji7b/r4b/tests/test_b137_fix_r4c.py:90: AssertionError: text_missing_first cut: ['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read', "/d: sha256 116f54c41d04 (cut or damaged, and not how the source's d179b28cc892 goes) in a reply line that is incomplete or unreadable"]
+E   AssertionError: text_missing_first cut: ['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read', "/d: sha256 116f54c41d04 (cut or damaged, and not how the source's d179b28cc892 goes) in a reply line that is incomplete or unreadable"]
+    assert (['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read', "/d: sha256 116f54c41d04 (cut or damaged, and not how the source's d179b28cc892 goes) in a reply line that is incomplete or unreadable"] and True and 1 == (2 - 1) and True is False)
+     +  where True = <built-in method startswith of str object at 0x787ea729cc30>('UNAVAILABLE:')
+     +    where <built-in method startswith of str object at 0x787ea729cc30> = 'UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read'.startswith
+     +  and   1 = len(["/d: sha256 116f54c41d04 (cut or damaged, and not how the source's d179b28cc892 goes) in a reply line that is incomplete or unreadable"])
+     +  and   2 = len(['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read', "/d: sha256 116f54c41d04 (cut or damaged, and not how the source's d179b28cc892 goes) in a reply line that is incomplete or unreadable"])
+     +  and   True = bool(["/d: sha256 116f54c41d04 (cut or damaged, and not how the source's d179b28cc892 goes) in a reply line that is incomplete or unreadable"])
+/tmp/s691a_Ji7b/r4b/tests/test_b137_fix_r4c.py:90: AssertionError: text_missing_first cut: ['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read', "/d: sha256 116f54c41d04 (cut or damaged, and not how the source's d179b28cc892 goes) in a reply line that is incomplete or unreadable"]
+E   AssertionError: text_then_not_ready cut: ['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read', "/d: sha256  (cut or damaged, and not how the source's 116f54c41d04 goes) in a reply line that is incomplete or unreadable", "/d: sha256 116f54c41d04 (cut or damaged, and not how the source's d179b28cc892 goes) in a reply line that is incomplete or unreadable"]
+    assert (['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read', "/d: sha256  (cut or damaged, and not ...4c41d04 (cut or damaged, and not how the source's d179b28cc892 goes) in a reply line that is incomplete or unreadable"] and True and 2 == (3 - 1) and True is False)
+     +  where True = <built-in method startswith of str object at 0x787ea729c0b0>('UNAVAILABLE:')
+     +    where <built-in method startswith of str object at 0x787ea729c0b0> = 'UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read'.startswith
+     +  and   2 = len(["/d: sha256  (cut or damaged, and not how the source's 116f54c41d04 goes) in a reply line that is incomplete or unrea...4c41d04 (cut or damaged, and not how the source's d179b28cc892 goes) in a reply line that is incomplete or unreadable"])
+     +  and   3 = len(['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read', "/d: sha256  (cut or damaged, and not ...4c41d04 (cut or damaged, and not how the source's d179b28cc892 goes) in a reply line that is incomplete or unreadable"])
+     +  and   True = bool(["/d: sha256  (cut or damaged, and not how the source's 116f54c41d04 goes) in a reply line that is incomplete or unrea...4c41d04 (cut or damaged, and not how the source's d179b28cc892 goes) in a reply line that is incomplete or unreadable"])
+/tmp/s691a_Ji7b/r4b/tests/test_b137_fix_r4c.py:90: AssertionError: text_then_not_ready cut: ['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read', "/d: sha256  (cut or damaged, and not how the source's 116f54c41d04 goes) in a reply line that is incomplete or unreadable", "/d: sha256 116f54c41d04 (cut or damaged, and not how the source's d179b28cc892 goes) in a reply line that is incomplete or unreadable"]
+E   AssertionError: text_then_not_ready cut: ['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read', "/d: sha256  (cut or damaged, and not how the source's 116f54c41d04 goes) in a reply line that is incomplete or unreadable", "/d: sha256 116f54c41d04 (cut or damaged, and not how the source's d179b28cc892 goes) in a reply line that is incomplete or unreadable"]
+    assert (['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read', "/d: sha256  (cut or damaged, and not ...4c41d04 (cut or damaged, and not how the source's d179b28cc892 goes) in a reply line that is incomplete or unreadable"] and True and 2 == (3 - 1) and True is False)
+     +  where True = <built-in method startswith of str object at 0x787ea71cb430>('UNAVAILABLE:')
+     +    where <built-in method startswith of str object at 0x787ea71cb430> = 'UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read'.startswith
+     +  and   2 = len(["/d: sha256  (cut or damaged, and not how the source's 116f54c41d04 goes) in a reply line that is incomplete or unrea...4c41d04 (cut or damaged, and not how the source's d179b28cc892 goes) in a reply line that is incomplete or unreadable"])
+     +  and   3 = len(['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read', "/d: sha256  (cut or damaged, and not ...4c41d04 (cut or damaged, and not how the source's d179b28cc892 goes) in a reply line that is incomplete or unreadable"])
+     +  and   True = bool(["/d: sha256  (cut or damaged, and not how the source's 116f54c41d04 goes) in a reply line that is incomplete or unrea...4c41d04 (cut or damaged, and not how the source's d179b28cc892 goes) in a reply line that is incomplete or unreadable"])
+/tmp/s691a_Ji7b/r4b/tests/test_b137_fix_r4c.py:90: AssertionError: text_then_not_ready cut: ['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read', "/d: sha256  (cut or damaged, and not how the source's 116f54c41d04 goes) in a reply line that is incomplete or unreadable", "/d: sha256 116f54c41d04 (cut or damaged, and not how the source's d179b28cc892 goes) in a reply line that is incomplete or unreadable"]
+E   AssertionError: [INFO] [s109f ramdisk re-check] T: re-reading the sha256 of 2 copies in /tmp/s691a_Ji7b/bt/x/test_before_the_jobs_text_like0/rd on: localhost rigA
+        ✓ [s109f ramdisk re-check] T: localhost: 2 copies match the source files
+      WARNING: [s109f ramdisk re-check] T: ramdisk copies on rigA failed the use-time re-check; no jobs go to rigA: /tmp/s691a_Ji7b/bt/x/test_before_the_jobs_text_like0/rd: sha256  (cut or damaged, and not how the source's 116f54c41d04 goes) in a reply line that is incomplete or unreadable
+      [INFO] [s109f ramdisk re-check] T: dispatch nodes: localhost (refused: rigA)
+      RC=0 V=[localhost] D=[rigA]
+      
+    assert 'RC=0 V=[localhost rigA] D=[]' in '[INFO] [s109f ramdisk re-check] T: re-reading the sha256 of 2 copies in /tmp/s691a_Ji7b/bt/x/test_before_the_jobs_tex...nreadable\n[INFO] [s109f ramdisk re-check] T: dispatch nodes: localhost (refused: rigA)\nRC=0 V=[localhost] D=[rigA]\n'
+/tmp/s691a_Ji7b/r4b/tests/test_b137_fix_r4b.py:152: AssertionError: [INFO] [s109f ramdisk re-check] T: re-reading the sha256 of 2 copies in /tmp/s691a_Ji7b/bt/x/test_before_the_jobs_text_like0/rd on: localhost rigA
+E   AssertionError: [INFO] [s109f ramdisk re-check] T: re-reading the sha256 of 2 copies in /tmp/s691a_Ji7b/bt/x/test_before_the_jobs_text_like1/rd on: localhost rigA
+        ✓ [s109f ramdisk re-check] T: localhost: 2 copies match the source files
+      WARNING: [s109f ramdisk re-check] T: ramdisk copies on rigA failed the use-time re-check; no jobs go to rigA: /tmp/s691a_Ji7b/bt/x/test_before_the_jobs_text_like1/rd: sha256  (cut or damaged, and not how the source's 116f54c41d04 goes) in a reply line that is incomplete or unreadable
+      [INFO] [s109f ramdisk re-check] T: dispatch nodes: localhost (refused: rigA)
+      RC=0 V=[localhost] D=[rigA]
+      
+    assert 'RC=0 V=[localhost rigA] D=[]' in '[INFO] [s109f ramdisk re-check] T: re-reading the sha256 of 2 copies in /tmp/s691a_Ji7b/bt/x/test_before_the_jobs_tex...nreadable\n[INFO] [s109f ramdisk re-check] T: dispatch nodes: localhost (refused: rigA)\nRC=0 V=[localhost] D=[rigA]\n'
+/tmp/s691a_Ji7b/r4b/tests/test_b137_fix_r4b.py:152: AssertionError: [INFO] [s109f ramdisk re-check] T: re-reading the sha256 of 2 copies in /tmp/s691a_Ji7b/bt/x/test_before_the_jobs_text_like1/rd on: localhost rigA
+E   RuntimeError: a_line_end_is_a_cut: anchor found 0 times
+/tmp/s691a_Ji7b/r4b/tests/test_b137_fix_r4c.py:136: RuntimeError: a_line_end_is_a_cut: anchor found 0 times
+E   RuntimeError: a_last_line_end_is_a_cut: anchor found 0 times
+/tmp/s691a_Ji7b/r4b/tests/test_b137_fix_r4c.py:136: RuntimeError: a_last_line_end_is_a_cut: anchor found 0 times
+E   RuntimeError: compared_up_to_the_space: anchor found 0 times
+/tmp/s691a_Ji7b/r4b/tests/test_b137_fix_r4c.py:136: RuntimeError: compared_up_to_the_space: anchor found 0 times
+E   RuntimeError: a_last_space_is_a_cut: anchor found 0 times
+/tmp/s691a_Ji7b/r4b/tests/test_b137_fix_r4c.py:136: RuntimeError: a_last_space_is_a_cut: anchor found 0 times
+E   RuntimeError: end_mark_not_put: anchor found 0 times
+/tmp/s691a_Ji7b/r4b/tests/test_b137_fix_r4c.py:136: RuntimeError: end_mark_not_put: anchor found 0 times
+E   RuntimeError: exit_code_lost: anchor found 0 times
+/tmp/s691a_Ji7b/r4b/tests/test_b137_fix_r4c.py:136: RuntimeError: exit_code_lost: anchor found 0 times
+E   RuntimeError: text_is_evidence: anchor found 0 times
+/tmp/s691a_Ji7b/r4b/tests/test_b137_fix_r4c.py:136: RuntimeError: text_is_evidence: anchor found 0 times
+E   RuntimeError: text_is_counted: anchor found 0 times
+/tmp/s691a_Ji7b/r4b/tests/test_b137_fix_r4c.py:136: RuntimeError: text_is_counted: anchor found 0 times
+E   RuntimeError: only_ready_starts_a_reply: anchor found 0 times
+/tmp/s691a_Ji7b/r4b/tests/test_b137_fix_r4c.py:136: RuntimeError: only_ready_starts_a_reply: anchor found 0 times
+E   RuntimeError: every_ready_clears: anchor found 0 times
+/tmp/s691a_Ji7b/r4b/tests/test_b137_fix_r4c.py:136: RuntimeError: every_ready_clears: anchor found 0 times
+E   RuntimeError: no_first_line_no_evidence: anchor found 0 times
+/tmp/s691a_Ji7b/r4b/tests/test_b137_fix_r4c.py:136: RuntimeError: no_first_line_no_evidence: anchor found 0 times
+=========================== short test summary info ============================
+FAILED tests/test_b137_fix_r4c.py::test_e2e[space_first_other_draws_then_clean]
+FAILED tests/test_b137_fix_r4c.py::test_e2e[line_end_first_other_draws_then_clean]
+FAILED tests/test_b137_fix_r4c.py::test_e2e[space_first_other_draws_then_silence]
+FAILED tests/test_b137_fix_r4c.py::test_e2e[space_inside_right_draws_then_clean]
+FAILED tests/test_b137_fix_r4c.py::test_e2e[text_like_a_file_line_each_time]
+FAILED tests/test_b137_fix_r4c.py::test_e2e[text_like_a_file_line_then_right_cut_then_clean]
+FAILED tests/test_b137_fix_r4c.py::test_rule[space-run_scorer_meta_optimizer.sh]
+FAILED tests/test_b137_fix_r4c.py::test_rule[space-run_step3_full_scoring.sh]
+FAILED tests/test_b137_fix_r4c.py::test_rule[space_last-run_scorer_meta_optimizer.sh]
+FAILED tests/test_b137_fix_r4c.py::test_rule[space_last-run_step3_full_scoring.sh]
+FAILED tests/test_b137_fix_r4c.py::test_rule[line_end-run_scorer_meta_optimizer.sh]
+FAILED tests/test_b137_fix_r4c.py::test_rule[line_end-run_step3_full_scoring.sh]
+FAILED tests/test_b137_fix_r4c.py::test_rule[line_end_last-run_scorer_meta_optimizer.sh]
+FAILED tests/test_b137_fix_r4c.py::test_rule[line_end_last-run_step3_full_scoring.sh]
+FAILED tests/test_b137_fix_r4c.py::test_rule[other_bytes-run_scorer_meta_optimizer.sh]
+FAILED tests/test_b137_fix_r4c.py::test_rule[other_bytes-run_step3_full_scoring.sh]
+FAILED tests/test_b137_fix_r4c.py::test_rule[too_short_with_name-run_scorer_meta_optimizer.sh]
+FAILED tests/test_b137_fix_r4c.py::test_rule[too_short_with_name-run_step3_full_scoring.sh]
+FAILED tests/test_b137_fix_r4c.py::test_rule[holdout-run_scorer_meta_optimizer.sh]
+FAILED tests/test_b137_fix_r4c.py::test_rule[holdout-run_step3_full_scoring.sh]
+FAILED tests/test_b137_fix_r4c.py::test_rule[text_sha_first-run_scorer_meta_optimizer.sh]
+FAILED tests/test_b137_fix_r4c.py::test_rule[text_sha_first-run_step3_full_scoring.sh]
+FAILED tests/test_b137_fix_r4c.py::test_rule[text_missing_first-run_scorer_meta_optimizer.sh]
+FAILED tests/test_b137_fix_r4c.py::test_rule[text_missing_first-run_step3_full_scoring.sh]
+FAILED tests/test_b137_fix_r4c.py::test_rule[text_then_not_ready-run_scorer_meta_optimizer.sh]
+FAILED tests/test_b137_fix_r4c.py::test_rule[text_then_not_ready-run_step3_full_scoring.sh]
+FAILED tests/test_b137_fix_r4c.py::test_before_the_jobs[text_like_a_file_line-run_scorer_meta_optimizer.sh]
+FAILED tests/test_b137_fix_r4c.py::test_before_the_jobs[text_like_a_file_line-run_step3_full_scoring.sh]
+FAILED tests/test_b137_fix_r4c.py::test_mutant_r4c[a_line_end_is_a_cut] - Run...
+FAILED tests/test_b137_fix_r4c.py::test_mutant_r4c[a_last_line_end_is_a_cut]
+FAILED tests/test_b137_fix_r4c.py::test_mutant_r4c[compared_up_to_the_space]
+FAILED tests/test_b137_fix_r4c.py::test_mutant_r4c[a_last_space_is_a_cut] - R...
+FAILED tests/test_b137_fix_r4c.py::test_mutant_r4c[end_mark_not_put] - Runtim...
+FAILED tests/test_b137_fix_r4c.py::test_mutant_r4c[exit_code_lost] - RuntimeE...
+FAILED tests/test_b137_fix_r4c.py::test_mutant_r4c[text_is_evidence] - Runtim...
+FAILED tests/test_b137_fix_r4c.py::test_mutant_r4c[text_is_counted] - Runtime...
+FAILED tests/test_b137_fix_r4c.py::test_mutant_r4c[only_ready_starts_a_reply]
+FAILED tests/test_b137_fix_r4c.py::test_mutant_r4c[every_ready_clears] - Runt...
+FAILED tests/test_b137_fix_r4c.py::test_mutant_r4c[no_first_line_no_evidence]
+39 failed, 16 passed in 72.50s (0:01:12)

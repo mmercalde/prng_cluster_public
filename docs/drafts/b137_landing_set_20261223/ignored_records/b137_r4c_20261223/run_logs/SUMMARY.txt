@@ -1,0 +1,38 @@
+attack_unit__r4b | rc 0 | 64s | package passes without READY, END and both right lines: 0 []
+attack_e2e__r4b | rc 0 | 81s | text_plain_and_right30_then_clean | exit 0 | {'rigA': 'matched'} | own rows merged: ['rigA'] | ruled exit 0 | as ruled
+attack_unit__new | rc 0 | 66s | package passes without READY, END and both right lines: 0 []
+r4c__new | rc 1 | 30s | 55 ids: 54 passed 1 failed  peak 2148 MB
+r4b__new | rc 0 | 37s | 57 ids: 57 passed  peak 2143 MB
+r4c__new | rc 0 | 27s | 55 ids: 55 passed  peak 2143 MB
+r4c__on_r4b | rc 1 | 27s | 55 ids: 16 passed 39 failed  peak 2143 MB
+r4b__new | rc 0 | 35s | 57 ids: 57 passed  peak 2154 MB
+r4b__on_r4b | rc 1 | 32s | 57 ids: 45 passed 12 failed  peak 2130 MB
+r4__new | rc 0 | 156s | 47 ids: 47 passed  peak 2589 MB
+r4__on_r4b | rc 0 | 160s | 47 ids: 47 passed  peak 2225 MB
+r3__new | rc 0 | 88s | 24 ids: 24 passed  peak 1874 MB
+r2__new | rc 0 | 199s | 82 ids: 61 passed  peak 1829 MB
+dead_rig__new | rc 0 | 278s | 94 ids: 94 passed  peak 2385 MB
+s438a__new | rc 1 | 83s | 21 ids: 2 xfailed 19 passed  peak 897 MB
+history_guard__new | rc 0 | 313s | 139 ids: 139 passed  peak 1848 MB
+s50c__new | rc 0 | 4s | 8 ids: 8 passed  peak 378 MB
+s299a__new | rc 0 | 1s | 11 ids: 11 passed  peak 105 MB
+run_dir__new | rc 0 | 14s | 8 ids: 8 passed  peak 614 MB
+endpoints_build__new | rc 0 | 7s | 73 ids: 73 passed  peak 264 MB
+step2_provenance__new | rc 0 | 17s | 13 ids: 13 passed  peak 480 MB
+s57f_step23_fixup__new | rc 1 | 2s | 25 ids: 18 errors 7 passed  peak 444 MB
+s57f_step23_fixup__r4b | rc 1 | 2s | 25 ids: 18 errors 7 passed  peak 455 MB
+step23_auto_proof__new | rc 1 | 16s | 21 ids: 8 passed 13 failed  peak 2237 MB
+step23_auto_proof__r4b | rc 1 | 30s | 21 ids: 8 passed 13 failed  peak 2157 MB
+step23_runtree_endpoints_proof__new | rc 1 | 12s | 19 ids: 7 passed 12 failed  peak 1099 MB
+step23_runtree_endpoints_proof__r4b | rc 1 | 16s | 19 ids: 7 passed 12 failed  peak 1054 MB
+step2_recheck_inputs_s109f__new | rc 1 | 6s | COMPLETION SENTINEL: FAIL
+step2_recheck_inputs_s109f__r4b | rc 1 | 4s | COMPLETION SENTINEL: FAIL
+step3_stale_chunk_repro__new | rc 0 | 11s | SUMMARY 15/15 gates in 11 s (Case A and Case B assert the fault is ABSENT: RED pre-fix, GREEN on the fixed tree; Case C must always be green)
+step3_stale_chunk_repro__r4b | rc 0 | 11s | SUMMARY 15/15 gates in 11 s (Case A and Case B assert the fault is ABSENT: RED pre-fix, GREEN on the fixed tree; Case C must always be green)
+item4b_input_binding__new | rc 0 | 461s | SUMMARY gates 35/35 mutants 33/33 in 459 s
+item4b_input_binding__r4b | rc 0 | 297s | SUMMARY gates 35/35 mutants 33/33 in 296 s
+item4_step2_reach__new | rc 1 | 106s | 77/80 gates pass; 101 s; results /home/michael/s672a_scratch/new.1/logs/test_item4_step2_reach/run/results.json
+item4_step2_reach__r4b | rc 1 | 101s | 77/80 gates pass; 99 s; results /home/michael/s672a_scratch/r4b.1/logs/test_item4_step2_reach/run/results.json
+attack_e2e__new | rc 0 | 67s | text_plain_and_right30_then_clean | exit 0 | {'rigA': 'matched'} | own rows merged: ['rigA'] | ruled exit 0 | as ruled
+attack_unit__new | rc 0 | 61s | package passes without READY, END and both right lines: 0 []
+ALLDONE

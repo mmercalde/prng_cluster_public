@@ -350,31 +350,31 @@ _ramdisk_recheck_probe() {
 # Prints the problems (one per line, empty = node OK). Exit status always 0.
 _ramdisk_recheck_node() {
     local node="$1" dir="$2"; shift 2
-    local names=("$@") probe out rc=0 line n got ready=0 nodir=0 ended=0
+    local names=("$@") probe out rc=0 line n got ready=0 nodir=0 ended=0 odd="" short="" begun=0 eof eot="<s672a:end>" k=0 want wants=()   # [B137 r4, F5] odd: reply lines that fail the check without being whole; short: the same for lines without a full sha256; begun: the probe's first line was read; eot: put after the last byte received, eof=1: this line was still open there (cut); k: file lines so far; wants: the expected sha256 in the order the probe prints the files
     local -A seen=()
-    probe=$(_ramdisk_recheck_probe "$dir" "${names[@]}")
+    probe=$(_ramdisk_recheck_probe "$dir" "${names[@]}"); for n in "${names[@]}"; do wants+=("${_RC_WANT[$n]:-}"); done
     if [ "$node" = "localhost" ]; then
-        out=$(bash -c "$probe" 2>/dev/null) || rc=$?
+        out=$(bash -c "$probe" 2>/dev/null || rc=$?; printf %s "$eot"; exit "$rc") || rc=$?
     else
         # same call shape as ramdisk_preload.sh verify_ramdisk_files (ssh NODE "CMD"), so every
         # harness that models the preload's ssh also models this probe
-        out=$(ssh "$node" "$probe" 2>/dev/null) || rc=$?
+        out=$(ssh "$node" "$probe" 2>/dev/null || rc=$?; printf %s "$eot"; exit "$rc") || rc=$?
     fi
     # parsed in bash, no pipes: under the callers' set -o pipefail an early-exiting reader
     # (grep -q, awk exit) can fail a pipeline and turn a good reply into a refusal
-    while IFS= read -r line; do
-        case "$line" in
+    while IFS= read -r line; do eof=0; [[ "$line" != *"$eot" ]] || { eof=1; line=${line%"$eot"}; }
+        [[ "$begun" -eq 1 || "$line" != S109F_@(READY|NOREADY|NODIR) ]] || { begun=1; k=0; short=""; }; case "$line" in   # [r4c] a line before the probe's first line is a login text: no file line, and no evidence unless it holds a full sha256
             S109F_END)     ended=1 ;;
             S109F_READY)   ready=1 ;;
             S109F_NODIR)   nodir=1 ;;
-            "S109F_SHA "*) line=${line#S109F_SHA }; seen[${line#* }]=${line%% *} ;;
+            *) [[ "$line" != "S109F_"@(SHA|MISSING)" "* ]] || k=$((k+1)); want="${wants[k>0?k-1:0]:-}"; n=${line#S109F_SHA }; got=${n%% *}; n=${n#* }; if [[ "$line" == "S109F_SHA $got $n" && -n "$n" && -n "${_RC_WANT[$n]:-}" ]]; then [[ "${seen[$n]:-}" =~ ^[0-9a-f]{64}$ && "${seen[$n]}" != "${_RC_WANT[$n]}" ]] || seen[$n]=$got; want="${_RC_WANT[$n]:-}"; [[ ! "$got" =~ ^[0-9a-f]{64}$ ]] || continue; fi; [[ ! "$line" =~ [[:xdigit:]]{64} ]] || odd="${odd:+$odd$'\n'}$dir: sha256 ${BASH_REMATCH[0]:0:12} in a reply line that is incomplete or unreadable"; [[ "$line" != "S109F_SHA "* || "$line" =~ [[:xdigit:]]{64} || ( "$eof" -eq 1 && "$want" == "${line#S109F_SHA }"* ) ]] || { [[ "$got" =~ ^[[:xdigit:]]* ]]; short="${short:+$short$'\n'}$dir: sha256 ${BASH_REMATCH[0]:0:12} (cut or damaged, and not how the source's ${want:0:12} goes) in a reply line that is incomplete or unreadable"; } ;;   # [B137 r4, F5; owner 2026-12-23 8:54 AM] whole = a full sha256 and a complete expected name; a line that is not whole fails the check when it holds a full sha256, or [r4b, r4c; rulings 2026-12-23 10:40 AM, 2:22 PM] when it starts "S109F_SHA " and what follows is not exactly the expected characters (a space, a line end or a name too early included); only a line the reply broke off in, with every character received right (or none), is no answer; any other line: as before
         esac
-    done <<< "$out"
+    done <<< "$out"; odd="$odd${short:+${odd:+$'\n'}$short}"
     if [ "$rc" -ne 0 ] || [ "$ended" -ne 1 ]; then
-        echo "UNAVAILABLE: no complete reply from the node (exit $rc); copies not re-read"
-        return 0
+        echo "UNAVAILABLE: no complete reply from the node (exit $rc); copies not re-read"; for n in "${names[@]}"; do got="${seen[$n]:-}"; if [[ "$got" =~ ^[0-9a-f]{64}$ && "$got" != "${_RC_WANT[$n]}" ]]; then echo "$dir/$n: sha256 ${got:0:12} != source ${_RC_WANT[$n]:0:12} (in a reply that did not end, exit $rc)"; fi; done   # [B137 r3, Beta R1 Q6] a full digest of other bytes is still seen in a reply that did not end, listed after the UNAVAILABLE line (a digest of fewer than 64 hex is judged in the reader above)
+        [ -z "$odd" ] || echo "$odd"; return 0
     fi
-    if [ "$nodir" -eq 1 ]; then
+    [ -z "$odd" ] || echo "$odd"; if [ "$nodir" -eq 1 ]; then
         echo "$dir: directory missing (all copies gone)"
         return 0
     fi

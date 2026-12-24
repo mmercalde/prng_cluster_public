@@ -1,0 +1,52 @@
+WARNING:gpu_cleanup:[CLEANUP] rig-a: GPU health check found issues (non-blocking): UNAVAILABLE (binary_not_found)
+[93mnote[0m: TMPDIR is /home/michael/s672a_scratch/t/step2_recheck_inputs_s109f__new (set it inside the work folder)
+Q3  ramdisk_use_recheck
+  [[92mPASS[0m] R-OK          rc=0 V=['localhost', '192.168.3.120', '192.168.3.154', '192.168.3.162'] D=[]
+  [[92mPASS[0m] R-MISSING     rc=0 V=['localhost', '192.168.3.120', '192.168.3.162'] D=['192.168.3.154'] warn=['WARNING: [s109f ramdisk re-check] Step 2: ramdisk copies on 192.168.3.154 failed the use-time re-check; no jobs go to 192.168.3.154: /home/michael/s672a_scratch/t/step2_recheck_inputs_s109f__new/s109f_qedgm2sw/local_rd/train_history.json: missing']
+  [[92mPASS[0m] R-DIFF        rc=0 V=['localhost', '192.168.3.120', '192.168.3.154'] D=['192.168.3.162']
+  [[92mPASS[0m] R-NOREADY     rc=0 V=['localhost', '192.168.3.154', '192.168.3.162'] D=['192.168.3.120']
+  [[92mPASS[0m] R-NODIR       rc=0 V=['localhost'] D=['192.168.3.120', '192.168.3.154', '192.168.3.162'] warnings=3
+  [[92mPASS[0m] R-UNREACH     rc=0 V=['localhost', '192.168.3.120', '192.168.3.162'] D=['192.168.3.154']
+  [[92mPASS[0m] R-TRUNC       rc=0 V=['localhost', '192.168.3.154', '192.168.3.162'] D=['192.168.3.120']
+  [[92mPASS[0m] R-LOCAL       rc=1 V=['192.168.3.120', '192.168.3.154', '192.168.3.162'] D=['localhost']
+  [[92mPASS[0m] R-NONE        rc=1 probes=0
+  [[92mPASS[0m] R-ONLYVER     probed=['192.168.3.120', '192.168.3.162'] D=['192.168.3.154']
+  [[92mPASS[0m] R-PIPEFAIL    rc=0 kept=4 files=40
+  [[92mPASS[0m] R-NODATA      no file content in output
+  [[92mPASS[0m] R-STUB        rc=0 V=['localhost', '192.168.3.120', '192.168.3.154', '192.168.3.162'] D=[] note=True
+  [[92mPASS[0m] R-SAME        Step 2 and Step 3 blocks identical: True (158 lines)
+Q3  Step 2 / Step 3 script segments
+  [[92mPASS[0m] S2-GOOD       rc=0 coord=['COORD verified=[localhost 192.168.3.120 192.168.3.154 192.168.3.162] args=scripts_coordinator.py --jobs-file scorer_jobs.json --output-dir scorer_trial_results --preserve-paths --local-tree launch'] order=True
+  [[92mPASS[0m] S2-MISSING    rc=0 verified=['localhost', '192.168.3.120', '192.168.3.162'] dispatch_cfg=['localhost', '192.168.3.120', '192.168.3.162']
+  [[92mPASS[0m] S2-LOCAL      rc=3 coordinator_started=False
+  [[92mPASS[0m] S3-GOOD       rc=0 coord=['COORD verified=[localhost 192.168.3.120 192.168.3.154 192.168.3.162] args=scripts_coordinator.py --jobs-file scoring_jobs.json --config distributed_config.json'] order=True
+  [[92mPASS[0m] S3-MISSING    rc=0 verified=['localhost', '192.168.3.120', '192.168.3.154'] dispatch_cfg=['localhost', '192.168.3.120', '192.168.3.154']
+  [[92mPASS[0m] S3-ON-SKIP    rc=0 probes=0 coord=1
+F-1 preflight inputs, steps 2-6
+  [[92mPASS[0m] I-STEPS       2-6 lists exact; each missing file reported
+  [[92mPASS[0m] I-HARD        s2=HARD s3=HARD s4=HARD s5=HARD
+  [[92mPASS[0m] I-PRESENT     steps 2-6 pass with their inputs present (6: none listed)
+  [[92mPASS[0m] I-MANIFEST    (manifest-only, preflight-only)={2: ([], []), 3: ([], []), 4: ([], []), 5: (['reinforcement_engine_config.json'], []), 6: (['forward_survivors.json', 'models/reinforcement/best_model.meta.json', 'optimal_window_config.json', 'survivors_with_scores.json'], [])}
+  [[91mFAIL[0m] I-RUNTREE     /home/michael/run06r1b_20261205 absent (UNAVAILABLE)
+F-3 gpu_cleanup GPU probe
+  [[92mPASS[0m] G-OK          status=OK count=8
+  [[92mPASS[0m] G-NOBIN       status=UNAVAILABLE count=None reason=binary_not_found
+  [[92mPASS[0m] G-SSH         status=UNAVAILABLE reason=ssh_exit_255
+  [[92mPASS[0m] G-EXIT        status=UNAVAILABLE reason=rocm_smi_exit_2
+  [[92mPASS[0m] G-TEXT        '8 GPUs' / 'UNAVAILABLE (ssh_exit_255)'
+  [[92mPASS[0m] G-POSTBATCH   returned=True warning_has_UNAVAILABLE=True
+MUTANTS
+  [[92mPASS[0m] M-NOCMP       arm RED (detected): rc=0 V=['localhost', '192.168.3.120', '192.168.3.154', '192.168.3.162'] D=[]
+  [[92mPASS[0m] M-NOREADY     arm RED (detected): rc=0 V=['localhost', '192.168.3.120', '192.168.3.154', '192.168.3.162'] D=[]
+  [[92mPASS[0m] M-NOEND       arm RED (detected): rc=0 V=['localhost', '192.168.3.120', '192.168.3.154', '192.168.3.162'] D=[]
+  [[92mPASS[0m] M-NOMOVE      arm RED (detected): rc=0 V=['localhost', '192.168.3.120', '192.168.3.162'] D=[] warn=['WARNING: [s109f ramdisk re-check] Step 2: ramdisk copies on 192.168.3.154 failed the use-time re-check; no jobs go to 192.168.3.154: /home/michael/s672a_scratch/t/step2_recheck_inputs_s109f__new/s109f_v3c72w9e/local_rd/train_history.json: missing']
+  [[92mPASS[0m] M-SKIPALL     arm RED (detected): rc=0 V=['localhost', '192.168.3.120', '192.168.3.154', '192.168.3.162'] D=[] warn=[]
+  [[92mPASS[0m] M-NOGATE      arm RED (detected): rc=0 V=['localhost', '192.168.3.120', '192.168.3.162'] D=['192.168.3.154'] note=False
+  [[92mPASS[0m] M-S2-BASE     arm RED (detected): rc=0 verified=['localhost', '192.168.3.120', '192.168.3.154', '192.168.3.162'] dispatch_cfg=None
+  [[92mPASS[0m] M-S3-BASE     arm RED (detected): rc=0 verified=['localhost', '192.168.3.120', '192.168.3.154', '192.168.3.162'] dispatch_cfg=None
+  [[92mPASS[0m] M-OLD-INPUTS  arm RED (detected): bad=["step2:list=['bidirectional_survivors.json', 'optimal_window_config.json']", "step3:list=['bidirectional_survivors_binary.npz', 'optimal_scorer_config.json']", "step4:list=['survivors_with_scores.json']"]
+  [[92mPASS[0m] M-SOFTTEXT    arm RED (detected): s2=SOFT s3=SOFT s4=SOFT s5=SOFT
+  [[92mPASS[0m] M-OLD-VERIFY  arm RED (detected): status=None count=0 reason=None
+
+RESULT: 41/42
+COMPLETION SENTINEL: FAIL

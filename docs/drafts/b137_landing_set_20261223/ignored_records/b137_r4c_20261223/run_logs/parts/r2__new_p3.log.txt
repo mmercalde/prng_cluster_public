@@ -1,0 +1,21 @@
+.....................                                                    [100%]
+=============================== warnings summary ===============================
+tests/test_b137_fix_r2.py::test_mutant_r2[r2_own_session_watcher]
+  /home/michael/s672a_scratch/new.3/agents/history/analysis_history.py:182: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.12/migration/
+    class AnalysisHistory(BaseModel):
+
+tests/test_b137_fix_r2.py::test_mutant_r2[r2_own_session_watcher]
+  /home/michael/s672a_scratch/new.3/agents/contexts/base_agent_context.py:43: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.12/migration/
+    class BaseAgentContext(BaseModel, ABC):
+
+tests/test_b137_fix_r2.py::test_mutant_r2[r2_own_session_watcher]
+  /home/michael/s672a_scratch/new.3/agents/contexts/window_optimizer_context.py:27: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.12/migration/
+    class WindowOptimizerContext(BaseAgentContext):
+
+tests/test_b137_fix_r2.py::test_mutant_r2[r2_own_session_watcher]
+  /home/michael/s672a_scratch/new.3/agents/full_agent_context.py:26: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.12/migration/
+    class FullAgentContext(BaseModel):
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+21 passed, 4 warnings in 169.48s (0:02:49)
+  ✗ chunk_0000 → localhost:GPU0 (0.5s)

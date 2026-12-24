@@ -1,0 +1,44 @@
+== B1a right draws, train field damaged, line arrives whole, then the reply breaks off
+ r4b, ssh exit 255: {'no_answer': 321, 'STOP': 1317}; both scripts and both locales the same: True
+   no_answer: space for char 1, LF for char 1, space for char 2, LF for char 2, space for char 3, LF for char 3, space for char 4, LF for char 4, space for char 5, LF for char 5, ... (321)
+ package, ssh exit 255: {'STOP': 1573, 'no_answer': 65}; both scripts and both locales the same: True
+   no_answer: NUL inserted before char 1, NUL inserted before char 2, NUL inserted before char 3, NUL inserted before char 4, NUL inserted before char 5, NUL inserted before char 6, NUL inserted before char 7, NUL inserted before char 8, NUL inserted before char 9, NUL inserted before char 10, ... (65)
+== B1b right draws, train field damaged, the reply is COMPLETE
+ r4b, ssh exit 0: {'gone': 254, 'STOP': 1319, 'pass': 65}; both scripts and both locales the same: True
+   gone: space for char 1, LF for char 1, space for char 2, LF for char 2, space for char 3, LF for char 3, space for char 4, LF for char 4, space for char 5, LF for char 5, ... (254)
+   pass: NUL inserted before char 1, NUL inserted before char 2, NUL inserted before char 3, NUL inserted before char 4, NUL inserted before char 5, NUL inserted before char 6, NUL inserted before char 7, NUL inserted before char 8, NUL inserted before char 9, NUL inserted before char 10, ... (65)
+ package, ssh exit 0: {'STOP': 1573, 'pass': 65}; both scripts and both locales the same: True
+   pass: NUL inserted before char 1, NUL inserted before char 2, NUL inserted before char 3, NUL inserted before char 4, NUL inserted before char 5, NUL inserted before char 6, NUL inserted before char 7, NUL inserted before char 8, NUL inserted before char 9, NUL inserted before char 10, ... (65)
+== B1a other draws, train field damaged, line arrives whole, then the reply breaks off
+ r4b, ssh exit 255: {'no_answer': 2, 'STOP': 1640}; both scripts and both locales the same: True
+   no_answer: space for char 1, LF for char 1
+ package, ssh exit 255: {'STOP': 1642}; both scripts and both locales the same: True
+== B1b other draws, train field damaged, the reply is COMPLETE
+ r4b, ssh exit 0: {'gone': 2, 'STOP': 1640}; both scripts and both locales the same: True
+   gone: space for char 1, LF for char 1
+ package, ssh exit 0: {'STOP': 1642}; both scripts and both locales the same: True
+== B1c the same for the holdout field, complete
+ package, ssh exit 0: {'STOP': 1569, 'pass': 65}; both scripts and both locales the same: True
+   pass: NUL inserted before char 1, NUL inserted before char 2, NUL inserted before char 3, NUL inserted before char 4, NUL inserted before char 5, NUL inserted before char 6, NUL inserted before char 7, NUL inserted before char 8, NUL inserted before char 9, NUL inserted before char 10, ... (65)
+== B1d the same for the holdout field, breaks off
+ package, ssh exit 255: {'STOP': 1569, 'no_answer': 65}; both scripts and both locales the same: True
+   no_answer: NUL inserted before char 1, NUL inserted before char 2, NUL inserted before char 3, NUL inserted before char 4, NUL inserted before char 5, NUL inserted before char 6, NUL inserted before char 7, NUL inserted before char 8, NUL inserted before char 9, NUL inserted before char 10, ... (65)
+== B1e right draws, field damaged AND the reply breaks off inside it ('0' may be the right next character)
+ package, ssh exit 255: {'STOP': 88, 'no_answer': 8}; both scripts and both locales the same: True
+   no_answer: 1 chars then NUL as the last byte, 1 chars, NUL inserted before the last, 2 chars then NUL as the last byte, 2 chars, NUL inserted before the last, 30 chars then NUL as the last byte, 30 chars, NUL inserted before the last, 63 chars then NUL as the last byte, 63 chars, NUL inserted before the last
+== B1f damage next to the field, other draws
+ package, ssh exit 0: {'STOP': 1}; both scripts and both locales the same: True
+ package, ssh exit 255: {'STOP': 6, 'no_answer': 4}; both scripts and both locales the same: True
+   no_answer: space before the hash turned into LF, cut after 30, space before the hash turned into tab, cut after 30, LF before the line turned into a space, cut after 30, marker damaged, cut after 30
+== B2 text before the probe's first line, other draws in the reply
+ r4b, ssh exit 0: {'STOP': 6, 'pass': 2}; both scripts and both locales the same: True
+   pass: text right train line, then a space in the field, text right train line, then MISSING train
+ r4b, ssh exit 255: {'STOP': 8}; both scripts and both locales the same: True
+ package, ssh exit 0: {'STOP': 6, 'pass': 2}; both scripts and both locales the same: True
+   pass: damaged field BEFORE the first line (30 other), then right, complete, text right train line, then MISSING train
+ package, ssh exit 255: {'STOP': 7, 'no_answer': 1}; both scripts and both locales the same: True
+   no_answer: damaged field BEFORE the first line (30 other), then cut
+== the builder's end mark inside the reply, other draws / right
+ package, ssh exit 0: {'gone': 1}; both scripts and both locales the same: True
+   gone: mark after 30 right chars, LF, then the rest
+ package, ssh exit 255: {'STOP': 2}; both scripts and both locales the same: True

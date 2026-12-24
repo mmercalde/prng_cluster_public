@@ -1,0 +1,12 @@
+plain | test_step2_recheck_inputs_s109f | rc 1 | COMPLETION SENTINEL: FAIL | 2s
+pkg | test_step2_recheck_inputs_s109f | rc 1 | COMPLETION SENTINEL: FAIL | 3s
+plain | test_b137_fix_r4c | rc 2 | 1 error in 0.51s | 1s
+plain | test_b137_fix_r4b | rc 2 | 1 error in 0.50s | 0s
+plain | test_b137_fix_r4 | rc 2 | 1 error in 0.51s | 1s
+r4b | test_b137_fix_r4c | rc 1 | 39 failed, 16 passed in 72.50s (0:01:12) | 73s
+r4b | test_b137_fix_r4b | rc 1 | 12 failed, 45 passed in 79.34s (0:01:19) | 80s
+pkg | test_b137_fix_r4c | rc 0 | 55 passed in 64.24s (0:01:04) | 65s
+pkg | test_b137_fix_r4b | rc 0 | 57 passed in 79.61s (0:01:19) | 80s
+pkg | test_b137_fix_r4 | rc 0 | 47 passed in 439.02s (0:07:19) | 439s
+r4b | test_b137_fix_r4 | rc 0 | 47 passed in 429.79s (0:07:09) | 430s
+ALLDONE

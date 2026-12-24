@@ -1,0 +1,6 @@
+nul_ins_complete, then clean | exit 0 | rigA matched | rigA rows merged: True
+nul_last_cut, then clean | exit 0 | rigA matched | rigA rows merged: True
+nul_for_char_complete, then clean | exit 3 | rigA mismatch | rigA rows merged: False
+glued_other30, then clean | exit 0 | rigA matched | rigA rows merged: True
+tag_other30, then clean | exit 0 | rigA matched | rigA rows merged: True
+early_other30, then clean | exit 0 | rigA matched | rigA rows merged: True

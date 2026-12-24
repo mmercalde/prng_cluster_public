@@ -1,0 +1,274 @@
+FFFFF.F....FF                                                            [100%]
+=================================== FAILURES ===================================
+________________ test_e2e[space_inside_right_draws_then_clean] _________________
+
+case = 'space_inside_right_draws_then_clean'
+tmp_path = PosixPath('/home/michael/s672a_scratch/t/r4c__on_r4b/bt1/test_e2e_space_inside_right_dr0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x70f2501011b0>
+
+    @pytest.mark.parametrize("case", list(E2E))
+    def test_e2e(case, tmp_path, monkeypatch):
+        monkeypatch.setattr(R4, "SSH", SSH)
+        monkeypatch.setitem(R4.F5, case, (*E2E[case], E2E[case][1] == 3))
+>       R4.check_reply(tmp_path, case)
+
+tests/test_b137_fix_r4c.py:52: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+tmp = PosixPath('/home/michael/s672a_scratch/t/r4c__on_r4b/bt1/test_e2e_space_inside_right_dr0')
+case = 'space_inside_right_draws_then_clean'
+
+    def check_reply(tmp, case):
+        modes, rc, value, unreadable = {**F5, **CONTROLS, **F7_TABLE}[case]
+        run, p, val, man = after_jobs(tmp, {"rigA": modes})
+>       assert (p.returncode, val.get("rigA")) == (rc, value), f"{case}: rc {p.returncode}, rigA {val.get('rigA')}\n{B.text(p)[-1500:]}"
+E       AssertionError: space_inside_right_draws_then_clean: rc 0, rigA matched
+E         ors
+E           ✓ chunk_0003.json: 3 survivors
+E           [s81b] scored rows equal the NPZ (12 seeds)
+E           Merging 14 global features into 12 survivors...
+E         
+E         ============================================================
+E         AGGREGATION COMPLETE
+E         ============================================================
+E           Run directory: full_scoring_results/full_scoring_results_20261223_144619_b788c2ec
+E           Files processed: 4
+E           Total survivors: 12
+E           Errors: 0
+E           Output: survivors_with_scores.json
+E         
+E         Sample survivor structure:
+E           Keys: ['seed', 'score', 'features', 'metadata', 'holdout_hits', 'holdout_features', 'holdout_quality']
+E           Per-seed features: 77
+E           Global features: 14
+E           Total features: 91
+E         
+E         Top 5 survivors by score:
+E           1. Seed 3003: score=0.3333
+E           2. Seed 6006: score=0.3333
+E           3. Seed 1001: score=0.0000
+E           4. Seed 2002: score=0.0000
+E           5. Seed 4004: score=0.0000
+E         ============================================================
+E         
+E         Phase 6: Validating output format...
+E         ------------------------------------------------------------
+E         ✅ VALIDATION PASSED
+E            - 12 survivors
+E            - 91 features per survivor
+E            - All required keys present: ['seed', 'score', 'features']
+E         
+E         ============================================================
+E         ✅ STEP 3 COMPLETE: Full Distributed Scoring
+E         ============================================================
+E           Output: survivors_with_scores.json
+E         
+E         Next: Run Step 4 (Adaptive Meta-Optimizer)
+E           python3 adaptive_meta_optimizer.py --survivors survivors_with_scores.json
+E         ============================================================
+E         
+E       assert (0, 'matched') == (3, 'mismatch')
+E         
+E         At index 0 diff: 0 != 3
+E         Use -v to get more diff
+
+tests/test_b137_fix_r4.py:126: AssertionError
+__________________ test_rule[space-run_step3_full_scoring.sh] __________________
+
+group = 'space', script = 'run_step3_full_scoring.sh'
+tmp_path = PosixPath('/home/michael/s672a_scratch/t/r4c__on_r4b/bt1/test_rule_space_run_step3_full0')
+
+    @pytest.mark.parametrize("script", [STEP2, STEP3])
+    @pytest.mark.parametrize("group", list(RULE))
+    def test_rule(group, script, tmp_path):
+>       check_rule(tmp_path, group, (REPO / script).read_text())
+
+tests/test_b137_fix_r4c.py:96: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+tmp = PosixPath('/home/michael/s672a_scratch/t/r4c__on_r4b/bt1/test_rule_space_run_step3_full0')
+group = 'space'
+src = '#!/bin/bash\n# ============================================================================\n# Run Full Scoring - Ste...izer.py --survivors survivors_with_scores.json"\necho "============================================================"\n'
+
+    def check_rule(tmp, group, src=None):
+        for loc in ("C.UTF-8", "C"):
+            got = R4.read_replies(tmp, {k: v[0].encode() for k, v in RULE[group].items()}, src=src, locale=loc)
+            for k, x in got.items():
+                bad = [y for y in x[1:] if ": sha256 " in y and UNREADABLE in y]
+>               assert x and x[0].startswith("UNAVAILABLE:") and len(bad) == len(x) - 1 and bool(bad) is RULE[group][k][1], f"{group} {k}: {x}"
+E               AssertionError: space ('right', 0, ' train_history.json\n'): ['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read']
+E               assert (['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read'] and True and 0 == (1 - 1) and False is True)
+E                +  where True = <built-in method startswith of str object at 0x70f24f0ee930>('UNAVAILABLE:')
+E                +    where <built-in method startswith of str object at 0x70f24f0ee930> = 'UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read'.startswith
+E                +  and   0 = len([])
+E                +  and   1 = len(['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read'])
+E                +  and   False = bool([])
+
+tests/test_b137_fix_r4c.py:90: AssertionError
+________________ test_rule[line_end-run_step3_full_scoring.sh] _________________
+
+group = 'line_end', script = 'run_step3_full_scoring.sh'
+tmp_path = PosixPath('/home/michael/s672a_scratch/t/r4c__on_r4b/bt1/test_rule_line_end_run_step3_f0')
+
+    @pytest.mark.parametrize("script", [STEP2, STEP3])
+    @pytest.mark.parametrize("group", list(RULE))
+    def test_rule(group, script, tmp_path):
+>       check_rule(tmp_path, group, (REPO / script).read_text())
+
+tests/test_b137_fix_r4c.py:96: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+tmp = PosixPath('/home/michael/s672a_scratch/t/r4c__on_r4b/bt1/test_rule_line_end_run_step3_f0')
+group = 'line_end'
+src = '#!/bin/bash\n# ============================================================================\n# Run Full Scoring - Ste...izer.py --survivors survivors_with_scores.json"\necho "============================================================"\n'
+
+    def check_rule(tmp, group, src=None):
+        for loc in ("C.UTF-8", "C"):
+            got = R4.read_replies(tmp, {k: v[0].encode() for k, v in RULE[group].items()}, src=src, locale=loc)
+            for k, x in got.items():
+                bad = [y for y in x[1:] if ": sha256 " in y and UNREADABLE in y]
+>               assert x and x[0].startswith("UNAVAILABLE:") and len(bad) == len(x) - 1 and bool(bad) is RULE[group][k][1], f"{group} {k}: {x}"
+E               AssertionError: line_end ('right', 0, ' train_history.json\n'): ['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read']
+E               assert (['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read'] and True and 0 == (1 - 1) and False is True)
+E                +  where True = <built-in method startswith of str object at 0x70f24f0edfb0>('UNAVAILABLE:')
+E                +    where <built-in method startswith of str object at 0x70f24f0edfb0> = 'UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read'.startswith
+E                +  and   0 = len([])
+E                +  and   1 = len(['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read'])
+E                +  and   False = bool([])
+
+tests/test_b137_fix_r4c.py:90: AssertionError
+_______________ test_rule[other_bytes-run_step3_full_scoring.sh] _______________
+
+group = 'other_bytes', script = 'run_step3_full_scoring.sh'
+tmp_path = PosixPath('/home/michael/s672a_scratch/t/r4c__on_r4b/bt1/test_rule_other_bytes_run_step0')
+
+    @pytest.mark.parametrize("script", [STEP2, STEP3])
+    @pytest.mark.parametrize("group", list(RULE))
+    def test_rule(group, script, tmp_path):
+>       check_rule(tmp_path, group, (REPO / script).read_text())
+
+tests/test_b137_fix_r4c.py:96: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+tmp = PosixPath('/home/michael/s672a_scratch/t/r4c__on_r4b/bt1/test_rule_other_bytes_run_step0')
+group = 'other_bytes'
+src = '#!/bin/bash\n# ============================================================================\n# Run Full Scoring - Ste...izer.py --survivors survivors_with_scores.json"\necho "============================================================"\n'
+
+    def check_rule(tmp, group, src=None):
+        for loc in ("C.UTF-8", "C"):
+            got = R4.read_replies(tmp, {k: v[0].encode() for k, v in RULE[group].items()}, src=src, locale=loc)
+            for k, x in got.items():
+                bad = [y for y in x[1:] if ": sha256 " in y and UNREADABLE in y]
+>               assert x and x[0].startswith("UNAVAILABLE:") and len(bad) == len(x) - 1 and bool(bad) is RULE[group][k][1], f"{group} {k}: {x}"
+E               AssertionError: other_bytes (63, '\x00'): ['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read']
+E               assert (['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read'] and True and 0 == (1 - 1) and False is True)
+E                +  where True = <built-in method startswith of str object at 0x70f24f09f6b0>('UNAVAILABLE:')
+E                +    where <built-in method startswith of str object at 0x70f24f09f6b0> = 'UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read'.startswith
+E                +  and   0 = len([])
+E                +  and   1 = len(['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read'])
+E                +  and   False = bool([])
+
+tests/test_b137_fix_r4c.py:90: AssertionError
+_________________ test_rule[holdout-run_step3_full_scoring.sh] _________________
+
+group = 'holdout', script = 'run_step3_full_scoring.sh'
+tmp_path = PosixPath('/home/michael/s672a_scratch/t/r4c__on_r4b/bt1/test_rule_holdout_run_step3_fu0')
+
+    @pytest.mark.parametrize("script", [STEP2, STEP3])
+    @pytest.mark.parametrize("group", list(RULE))
+    def test_rule(group, script, tmp_path):
+>       check_rule(tmp_path, group, (REPO / script).read_text())
+
+tests/test_b137_fix_r4c.py:96: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+tmp = PosixPath('/home/michael/s672a_scratch/t/r4c__on_r4b/bt1/test_rule_holdout_run_step3_fu0')
+group = 'holdout'
+src = '#!/bin/bash\n# ============================================================================\n# Run Full Scoring - Ste...izer.py --survivors survivors_with_scores.json"\necho "============================================================"\n'
+
+    def check_rule(tmp, group, src=None):
+        for loc in ("C.UTF-8", "C"):
+            got = R4.read_replies(tmp, {k: v[0].encode() for k, v in RULE[group].items()}, src=src, locale=loc)
+            for k, x in got.items():
+                bad = [y for y in x[1:] if ": sha256 " in y and UNREADABLE in y]
+>               assert x and x[0].startswith("UNAVAILABLE:") and len(bad) == len(x) - 1 and bool(bad) is RULE[group][k][1], f"{group} {k}: {x}"
+E               AssertionError: holdout space: ['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read']
+E               assert (['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read'] and True and 0 == (1 - 1) and False is True)
+E                +  where True = <built-in method startswith of str object at 0x70f24f09fb30>('UNAVAILABLE:')
+E                +    where <built-in method startswith of str object at 0x70f24f09fb30> = 'UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read'.startswith
+E                +  and   0 = len([])
+E                +  and   1 = len(['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read'])
+E                +  and   False = bool([])
+
+tests/test_b137_fix_r4c.py:90: AssertionError
+___________ test_rule[text_missing_first-run_step3_full_scoring.sh] ____________
+
+group = 'text_missing_first', script = 'run_step3_full_scoring.sh'
+tmp_path = PosixPath('/home/michael/s672a_scratch/t/r4c__on_r4b/bt1/test_rule_text_missing_first_r0')
+
+    @pytest.mark.parametrize("script", [STEP2, STEP3])
+    @pytest.mark.parametrize("group", list(RULE))
+    def test_rule(group, script, tmp_path):
+>       check_rule(tmp_path, group, (REPO / script).read_text())
+
+tests/test_b137_fix_r4c.py:96: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+tmp = PosixPath('/home/michael/s672a_scratch/t/r4c__on_r4b/bt1/test_rule_text_missing_first_r0')
+group = 'text_missing_first'
+src = '#!/bin/bash\n# ============================================================================\n# Run Full Scoring - Ste...izer.py --survivors survivors_with_scores.json"\necho "============================================================"\n'
+
+    def check_rule(tmp, group, src=None):
+        for loc in ("C.UTF-8", "C"):
+            got = R4.read_replies(tmp, {k: v[0].encode() for k, v in RULE[group].items()}, src=src, locale=loc)
+            for k, x in got.items():
+                bad = [y for y in x[1:] if ": sha256 " in y and UNREADABLE in y]
+>               assert x and x[0].startswith("UNAVAILABLE:") and len(bad) == len(x) - 1 and bool(bad) is RULE[group][k][1], f"{group} {k}: {x}"
+E               AssertionError: text_missing_first cut: ['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read', "/d: sha256 116f54c41d04 (cut or damaged, and not how the source's d179b28cc892 goes) in a reply line that is incomplete or unreadable"]
+E               assert (['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read', "/d: sha256 116f54c41d04 (cut or damaged, and not how the source's d179b28cc892 goes) in a reply line that is incomplete or unreadable"] and True and 1 == (2 - 1) and True is False)
+E                +  where True = <built-in method startswith of str object at 0x70f24f09fc30>('UNAVAILABLE:')
+E                +    where <built-in method startswith of str object at 0x70f24f09fc30> = 'UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read'.startswith
+E                +  and   1 = len(["/d: sha256 116f54c41d04 (cut or damaged, and not how the source's d179b28cc892 goes) in a reply line that is incomplete or unreadable"])
+E                +  and   2 = len(['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read', "/d: sha256 116f54c41d04 (cut or damaged, and not how the source's d179b28cc892 goes) in a reply line that is incomplete or unreadable"])
+E                +  and   True = bool(["/d: sha256 116f54c41d04 (cut or damaged, and not how the source's d179b28cc892 goes) in a reply line that is incomplete or unreadable"])
+
+tests/test_b137_fix_r4c.py:90: AssertionError
+____________________ test_mutant_r4c[a_last_space_is_a_cut] ____________________
+
+name = 'a_last_space_is_a_cut'
+old = '"$eof" -eq 1 && "$want" == "${line#S109F_SHA }"* ) ]]'
+new = '"$eof" -eq 1 && "$want" == "$got"* ) ]]', group = 'space_last'
+tmp_path = PosixPath('/home/michael/s672a_scratch/t/r4c__on_r4b/bt1/test_mutant_r4c_a_last_space_i0')
+
+    @pytest.mark.parametrize("name,old,new,group", MUTANTS, ids=[m[0] for m in MUTANTS])
+    def test_mutant_r4c(name, old, new, group, tmp_path):
+        src = (REPO / STEP3).read_text()
+        if src.count(old) != 1:
+>           raise RuntimeError(f"{name}: anchor found {src.count(old)} times")
+E           RuntimeError: a_last_space_is_a_cut: anchor found 0 times
+
+tests/test_b137_fix_r4c.py:136: RuntimeError
+_______________________ test_mutant_r4c[text_is_counted] _______________________
+
+name = 'text_is_counted', old = '{ begun=1; k=0; short=""; }'
+new = '{ begun=1; short=""; }', group = 'text_missing_first'
+tmp_path = PosixPath('/home/michael/s672a_scratch/t/r4c__on_r4b/bt1/test_mutant_r4c_text_is_counte0')
+
+    @pytest.mark.parametrize("name,old,new,group", MUTANTS, ids=[m[0] for m in MUTANTS])
+    def test_mutant_r4c(name, old, new, group, tmp_path):
+        src = (REPO / STEP3).read_text()
+        if src.count(old) != 1:
+>           raise RuntimeError(f"{name}: anchor found {src.count(old)} times")
+E           RuntimeError: text_is_counted: anchor found 0 times
+
+tests/test_b137_fix_r4c.py:136: RuntimeError
+=========================== short test summary info ============================
+FAILED tests/test_b137_fix_r4c.py::test_e2e[space_inside_right_draws_then_clean]
+FAILED tests/test_b137_fix_r4c.py::test_rule[space-run_step3_full_scoring.sh]
+FAILED tests/test_b137_fix_r4c.py::test_rule[line_end-run_step3_full_scoring.sh]
+FAILED tests/test_b137_fix_r4c.py::test_rule[other_bytes-run_step3_full_scoring.sh]
+FAILED tests/test_b137_fix_r4c.py::test_rule[holdout-run_step3_full_scoring.sh]
+FAILED tests/test_b137_fix_r4c.py::test_rule[text_missing_first-run_step3_full_scoring.sh]
+FAILED tests/test_b137_fix_r4c.py::test_mutant_r4c[a_last_space_is_a_cut] - R...
+FAILED tests/test_b137_fix_r4c.py::test_mutant_r4c[text_is_counted] - Runtime...
+8 failed, 5 passed in 17.21s

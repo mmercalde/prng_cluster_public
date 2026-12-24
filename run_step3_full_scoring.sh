@@ -99,7 +99,7 @@ while [[ $_I4C_N -lt ${#_I4C_ARGS[@]} ]]; do
         --dry-run)
             _I4C_DRY=true
             _I4C_N=$((_I4C_N + 1))
-            ;;
+            ;; --rescore-margin-s) _I4C_V="${_I4C_ARGS[$((_I4C_N + 1))]-}"; if [[ $((_I4C_N + 1)) -ge ${#_I4C_ARGS[@]} || -z "$_I4C_V" || "$_I4C_V" == -* ]]; then echo "ERROR: [B137] Step 3 refused: --rescore-margin-s needs a number of seconds, got ${_I4C_V:+the option }'${_I4C_V}'${_I4C_V:+ (a value that starts with - is taken as an option, never as the margin)}; nothing was removed, generated or sent. What to do: give the margin as --rescore-margin-s SECONDS, or leave it out to use the registered setting rescore_margin_s"; exit 2; fi; _I4C_N=$((_I4C_N + 2)) ;;   # [B137 r3, Beta R1 Q1] a missing or option-like value is refused here, before the lock, the trap and any removal, so a mistyped command can never drop --dry-run
         *)
             _I4C_N=$((_I4C_N + 1))
             ;;
@@ -372,7 +372,7 @@ while [[ $# -gt 0 ]]; do
         --dry-run)
             DRY_RUN=true
             shift
-            ;;
+            ;; --rescore-margin-s) B137_MARGIN_ARG="$2"; shift 2 ;;   # [s444a] registered setting rescore_margin_s (B137 re-score)
         --step2-apply)
             STEP2_APPLY="$2"
             shift 2
@@ -710,31 +710,31 @@ _ramdisk_recheck_probe() {
 # Prints the problems (one per line, empty = node OK). Exit status always 0.
 _ramdisk_recheck_node() {
     local node="$1" dir="$2"; shift 2
-    local names=("$@") probe out rc=0 line n got ready=0 nodir=0 ended=0
+    local names=("$@") probe out rc=0 line n got ready=0 nodir=0 ended=0 odd="" short="" begun=0 eof eot="<s672a:end>" k=0 want wants=()   # [B137 r4, F5] odd: reply lines that fail the check without being whole; short: the same for lines without a full sha256; begun: the probe's first line was read; eot: put after the last byte received, eof=1: this line was still open there (cut); k: file lines so far; wants: the expected sha256 in the order the probe prints the files
     local -A seen=()
-    probe=$(_ramdisk_recheck_probe "$dir" "${names[@]}")
+    probe=$(_ramdisk_recheck_probe "$dir" "${names[@]}"); for n in "${names[@]}"; do wants+=("${_RC_WANT[$n]:-}"); done
     if [ "$node" = "localhost" ]; then
-        out=$(bash -c "$probe" 2>/dev/null) || rc=$?
+        out=$(bash -c "$probe" 2>/dev/null || rc=$?; printf %s "$eot"; exit "$rc") || rc=$?
     else
         # same call shape as ramdisk_preload.sh verify_ramdisk_files (ssh NODE "CMD"), so every
         # harness that models the preload's ssh also models this probe
-        out=$(ssh "$node" "$probe" 2>/dev/null) || rc=$?
+        out=$(ssh "$node" "$probe" 2>/dev/null || rc=$?; printf %s "$eot"; exit "$rc") || rc=$?
     fi
     # parsed in bash, no pipes: under the callers' set -o pipefail an early-exiting reader
     # (grep -q, awk exit) can fail a pipeline and turn a good reply into a refusal
-    while IFS= read -r line; do
-        case "$line" in
+    while IFS= read -r line; do eof=0; [[ "$line" != *"$eot" ]] || { eof=1; line=${line%"$eot"}; }
+        [[ "$begun" -eq 1 || "$line" != S109F_@(READY|NOREADY|NODIR) ]] || { begun=1; k=0; short=""; }; case "$line" in   # [r4c] a line before the probe's first line is a login text: no file line, and no evidence unless it holds a full sha256
             S109F_END)     ended=1 ;;
             S109F_READY)   ready=1 ;;
             S109F_NODIR)   nodir=1 ;;
-            "S109F_SHA "*) line=${line#S109F_SHA }; seen[${line#* }]=${line%% *} ;;
+            *) [[ "$line" != "S109F_"@(SHA|MISSING)" "* ]] || k=$((k+1)); want="${wants[k>0?k-1:0]:-}"; n=${line#S109F_SHA }; got=${n%% *}; n=${n#* }; if [[ "$line" == "S109F_SHA $got $n" && -n "$n" && -n "${_RC_WANT[$n]:-}" ]]; then [[ "${seen[$n]:-}" =~ ^[0-9a-f]{64}$ && "${seen[$n]}" != "${_RC_WANT[$n]}" ]] || seen[$n]=$got; want="${_RC_WANT[$n]:-}"; [[ ! "$got" =~ ^[0-9a-f]{64}$ ]] || continue; fi; [[ ! "$line" =~ [[:xdigit:]]{64} ]] || odd="${odd:+$odd$'\n'}$dir: sha256 ${BASH_REMATCH[0]:0:12} in a reply line that is incomplete or unreadable"; [[ "$line" != "S109F_SHA "* || "$line" =~ [[:xdigit:]]{64} || ( "$eof" -eq 1 && "$want" == "${line#S109F_SHA }"* ) ]] || { [[ "$got" =~ ^[[:xdigit:]]* ]]; short="${short:+$short$'\n'}$dir: sha256 ${BASH_REMATCH[0]:0:12} (cut or damaged, and not how the source's ${want:0:12} goes) in a reply line that is incomplete or unreadable"; } ;;   # [B137 r4, F5; owner 2026-12-23 8:54 AM] whole = a full sha256 and a complete expected name; a line that is not whole fails the check when it holds a full sha256, or [r4b, r4c; rulings 2026-12-23 10:40 AM, 2:22 PM] when it starts "S109F_SHA " and what follows is not exactly the expected characters (a space, a line end or a name too early included); only a line the reply broke off in, with every character received right (or none), is no answer; any other line: as before
         esac
-    done <<< "$out"
+    done <<< "$out"; odd="$odd${short:+${odd:+$'\n'}$short}"
     if [ "$rc" -ne 0 ] || [ "$ended" -ne 1 ]; then
-        echo "UNAVAILABLE: no complete reply from the node (exit $rc); copies not re-read"
-        return 0
+        echo "UNAVAILABLE: no complete reply from the node (exit $rc); copies not re-read"; for n in "${names[@]}"; do got="${seen[$n]:-}"; if [[ "$got" =~ ^[0-9a-f]{64}$ && "$got" != "${_RC_WANT[$n]}" ]]; then echo "$dir/$n: sha256 ${got:0:12} != source ${_RC_WANT[$n]:0:12} (in a reply that did not end, exit $rc)"; fi; done   # [B137 r3, Beta R1 Q6] a full digest of other bytes is still seen in a reply that did not end, listed after the UNAVAILABLE line (a digest of fewer than 64 hex is judged in the reader above)
+        [ -z "$odd" ] || echo "$odd"; return 0
     fi
-    if [ "$nodir" -eq 1 ]; then
+    [ -z "$odd" ] || echo "$odd"; if [ "$nodir" -eq 1 ]; then
         echo "$dir: directory missing (all copies gone)"
         return 0
     fi
@@ -919,12 +919,12 @@ fi
 for NODE in $PULL_NODES; do
     echo "  ← $NODE"
     
-    # Create local run directory if not exists
-    mkdir -p "$LATEST_RUN"
+    # [B137] a holding folder per rig, never the folder the merge reads (utils/step3_results.py decide)
+    mkdir -p "$LATEST_RUN/pulled/$NODE"
     
-    # Pull result files from run-scoped directory
+    # Pull result files from run-scoped directory; [B137] the decision takes only the files the job record gives it
     scp -q ${REMOTE_USER}@${NODE}:${REMOTE_BASE}/full_scoring_results/${RUN_NAME}/*.json \
-        "$LATEST_RUN/" 2>/dev/null || echo "    (no results from $NODE)"
+        "$LATEST_RUN/pulled/$NODE/" 2>/dev/null || echo "    (no results from $NODE)"
     
 done
 
@@ -996,12 +996,12 @@ SENT_JOBS_EOF
                     continue
                 fi
             fi
-            for (( R3_TRY = 1; ; R3_TRY++ )); do
-                R3_BAD=$(_ramdisk_recheck_node "$NODE" "$RAMDISK_DIR" train_history.json holdout_history.json)
+            R3_CONFLICT=""; for (( R3_TRY = 1; ; R3_TRY++ )); do      # [B137 r3, Beta R1 Q6] R3_CONFLICT: other bytes seen in any try's reply, kept across tries
+                R3_BAD=$(_ramdisk_recheck_node "$NODE" "$RAMDISK_DIR" train_history.json holdout_history.json); [[ "$R3_BAD" != "UNAVAILABLE:"*": sha256 "* ]] || R3_CONFLICT="${R3_CONFLICT:+$R3_CONFLICT$'\n'}${R3_BAD#*$'\n'}"
                 [[ "$R3_BAD" == "UNAVAILABLE:"* && "$R3_TRY" -lt "$R3_REREAD_TRIES" ]] || break
                 echo "  [one-dataset guard] $NODE did not answer (try $R3_TRY of $R3_REREAD_TRIES); asking again in ${R3_REREAD_WAIT_S}s"
                 sleep "$R3_REREAD_WAIT_S"
-            done
+            done; [[ "$R3_BAD" != "UNAVAILABLE:"* || -z "$R3_CONFLICT" ]] || R3_BAD="$R3_CONFLICT"   # [B137 r3, Beta R1 Q6 (i), (ii)] no complete answer, but other bytes were seen: a mismatch (stop), never "no answer" (which B137 discards and re-scores)
             R3_VALUE=matched
             if [[ "$R3_BAD" == "UNAVAILABLE:"* ]]; then
                 R3_VALUE=no_answer
@@ -1014,13 +1014,13 @@ SENT_JOBS_EOF
             elif [[ "$NODE" == "localhost" && "$(_r3_mark)" != "$R3_MARK" ]]; then
                 R3_VALUE=rewritten
                 R3_BAD="right sha256, but written to since the jobs were sent"
-            fi
+            fi; if [[ -n "$R3_CONFLICT" && " mismatch no_answer " != *" $R3_VALUE "* ]]; then R3_VALUE=mismatch; R3_BAD="$R3_CONFLICT; a later reply did not show them, which does not clear them"; fi   # [B137 r3, Beta R1 Q6 (iii); changes the one-dataset guard as it was on main before B137] a complete answer after a try that showed other bytes does not clear them: still a mismatch (stop)
             R3_COPIES="$R3_COPIES $NODE=$R3_VALUE"
-            R3_NODES[$R3_VALUE]="${R3_NODES[$R3_VALUE]:-} $NODE"
+            [[ "$NODE" != "localhost" && " no_answer copies_gone ready_gone " == *" $R3_VALUE "* ]] || R3_NODES[$R3_VALUE]="${R3_NODES[$R3_VALUE]:-} $NODE"   # [B137] such a rig is discarded below, not failed
             R3_SAID[$R3_VALUE]="${R3_SAID[$R3_VALUE]:+${R3_SAID[$R3_VALUE]}; }$NODE: ${R3_BAD//$'\n'/; }"
         done
         if [[ -n "${R3_NODES[mismatch]:-}" ]]; then
-            R3_WHAT="the history copies on $(_r3_names "${R3_NODES[mismatch]}") are not the ones the jobs were sent to"
+            R3_WHAT="the history copies on $(_r3_names "${R3_NODES[mismatch]}") are not the ones the jobs were sent to"; if [[ "${R3_SAID[mismatch]}" == *"incomplete or unreadable"* ]]; then R3_WHAT="$R3_WHAT, or the reply was incomplete or unreadable, which counts the same"; fi   # [B137 r4, F5]
             R3_MISMATCH="$R3_WHAT (${R3_SAID[mismatch]})"
             _r3_failed "$R3_WHAT" "make sure no other run uses $RAMDISK_DIR on these machines, then start Step 3 again, which copies the files afresh" "${R3_SAID[mismatch]}"
         fi
@@ -1103,6 +1103,90 @@ HISTORY_RECORD_EOF
         exit 3
     fi
 fi
+
+# [B137; owner 2026-12-11 08:57 and 12:11 (all five answers of SIZE_B137_s269a.md section 5)] in the check
+# above, a rig (never localhost, the checked machine) that is no_answer, copies_gone or ready_gone (owner
+# 2026-12-19 12:55, point 1) is left out of R3_NODES, so it does not fail the step there; mismatch, localhost
+# ready_gone, rewritten and a changed history file still stop the run (answer 1). The pulled
+# files are sorted by the job record of the manifest (which job went to which machine): a rig whose check
+# said matched (on, or no check: not asked) and whose files all arrived and parse is accepted, and only the
+# files given to it move into this run's folder (B135); a rig that is silent, lost its copies, or whose files
+# did not all arrive is discarded for this run (its files go to discarded/ with their sha256), and all its jobs
+# are re-scored on localhost, once, by scripts_coordinator.py --continue-manifest, which refuses (rc 4) when
+# they would not fit in what is left of WATCHER's Step 3 limit. Default mode then checks localhost's copies
+# and both history files again (answer 4: not the rigs already accepted). The run finishes with a WARNING
+# and the record (discarded, rescored, copies_after_rescore in the manifest); the Telegram text comes with
+# the next WATCHER change (answer 5). history_inputs.matched: true (written by the merge) now means: every
+# machine whose rows were merged was read again and matched.
+B137_MANIFEST="$LATEST_RUN/scripts_run_manifest.json"
+B137_STATES=()
+if [[ "$STEP2_APPLY" != "on" && -n "${R3_COPIES// /}" ]]; then B137_STATES=(--states "$R3_COPIES"); fi
+B137_RC=0
+B137_OUT=$("$PYTHON_LOCAL" utils/step3_results.py decide --manifest "$B137_MANIFEST" --run-dir "$LATEST_RUN" \
+    --pulled-nodes "$PULL_NODES" "${B137_STATES[@]}") || B137_RC=$?
+printf '%s\n' "$B137_OUT" | grep -v '^REDO ' || true
+if [[ $B137_RC -ne 0 ]]; then exit 3; fi
+B137_REDO=$(printf '%s\n' "$B137_OUT" | sed -n 's/^REDO //p')
+if [[ -n "$B137_REDO" && "$B137_REDO" != "-" ]]; then
+    B137_LIMIT_S=$("$PYTHON_LOCAL" utils/step3_results.py limit-s 2>/dev/null) || B137_LIMIT_S=""
+    if [[ ! "$B137_LIMIT_S" =~ ^[0-9]+$ ]]; then
+        echo "ERROR: [B137] Step 3 FAILED, nothing merged: the results of $B137_REDO were discarded and WATCHER's Step 3 time limit cannot be read, so whether their jobs fit is not known. What to do: run python3 utils/step3_results.py limit-s in this folder and remove the cause of its error, then start Step 3 again. Details: ${B137_LIMIT_S:-no output}"
+        exit 3
+    fi
+    # [s444a; owner 2026-12-19 19:28] the time left is WATCHER's limit less the seconds this shell has run
+    # (a limit of 0 is no limit, as WATCHER treats it: agents/watcher_agent.py:3768); the coordinator's stop
+    # comes the registered margin (rescore_margin_s; --rescore-margin-s overrides it) before that is used up.
+    # Its refusals and its stop print no ERROR line: the one ERROR line of each stop is printed here.
+    B137_LEFT="$((B137_LIMIT_S - SECONDS))"
+    if [[ "$B137_LIMIT_S" == "0" ]]; then B137_LEFT=none; fi
+    B137_MARGIN=()
+    if [[ -n "${B137_MARGIN_ARG:-}" ]]; then B137_MARGIN=(--rescore-margin-s "$B137_MARGIN_ARG"); fi
+    echo "  [B137] re-scoring the jobs of $B137_REDO on localhost (${SECONDS}s of ${B137_LIMIT_S}s used; time left passed: $B137_LEFT)"
+    if [[ "$STEP2_APPLY" == "on" ]]; then
+        "$PYTHON_LOCAL" scripts_coordinator.py --jobs-file scoring_jobs.json --continue-manifest "$B137_MANIFEST" \
+            --redo-nodes "$B137_REDO" --time-left-s "$B137_LEFT" "${B137_MARGIN[@]}" || B137_RC=$?
+    else
+        TFM_STEP23_VERIFIED_NODES="$_RAMDISK_VERIFIED_NODES" "$PYTHON_LOCAL" scripts_coordinator.py --jobs-file scoring_jobs.json \
+            --continue-manifest "$B137_MANIFEST" --redo-nodes "$B137_REDO" --time-left-s "$B137_LEFT" "${B137_MARGIN[@]}" || B137_RC=$?
+    fi
+    if [[ $B137_RC -eq 5 ]]; then           # [owner 2026-12-19 12:55, point 3] stopped while it ran
+        "$PYTHON_LOCAL" utils/step3_results.py overran --manifest "$B137_MANIFEST" --rigs "$B137_REDO" --limit-s "$B137_LIMIT_S" || true   # always one ERROR line, exit 3
+        exit 3
+    elif [[ $B137_RC -eq 4 ]]; then
+        echo "ERROR: [B137] Step 3 FAILED, nothing merged: the jobs of $B137_REDO, whose results were discarded, would not fit in WATCHER's Step 3 limit of ${B137_LIMIT_S}s on localhost, less the margin of the re-score's stop (owner 2026-12-11 12:11: the run stops). What to do: check these rigs, then start Step 3 again. Details: see the coordinator's \"[B137] re-score refused\" line above; record in $B137_MANIFEST"
+        exit 3
+    elif [[ $B137_RC -ne 0 ]]; then
+        "$PYTHON_LOCAL" utils/step3_results.py moves --manifest "$B137_MANIFEST" || true   # where each file it moved really is
+        echo "ERROR: [B137] Step 3 FAILED, nothing merged: the re-score on localhost of the jobs of $B137_REDO did not finish (coordinator exit $B137_RC). What to do: read the coordinator's lines above for the job or the refusal, then start Step 3 again. Details: $B137_MANIFEST"
+        exit 3
+    fi
+fi
+if [[ -n "$B137_REDO" && "$B137_REDO" != "-" && "$STEP2_APPLY" != "on" ]]; then
+    B137_COPIES=()
+    B137_WHAT=""
+    if declare -F verify_ramdisk_files >/dev/null; then
+        B137_BAD=$(_ramdisk_recheck_node localhost "$RAMDISK_DIR" train_history.json holdout_history.json)
+        B137_VALUE=matched
+        if [[ "$B137_BAD" == *": sha256 "* ]]; then
+            B137_VALUE=mismatch
+        elif [[ -n "$B137_BAD" ]]; then
+            B137_VALUE=copies_gone
+        elif [[ "$(_r3_mark)" != "$R3_MARK" ]]; then
+            B137_VALUE=rewritten
+            B137_BAD="right sha256, but written to since the jobs were sent"
+        fi
+        B137_COPIES=(--copies "localhost=$B137_VALUE")
+        if [[ "$B137_VALUE" != "matched" ]]; then B137_WHAT="localhost's history copies are $B137_VALUE after the re-score (${B137_BAD//$'\n'/; })"; fi
+    fi
+    _r3_compare "$TRAIN_HISTORY" "$HOLDOUT_HISTORY" "$(_r3_sha "$TRAIN_HISTORY")" "$(_r3_sha "$HOLDOUT_HISTORY")"
+    if [[ -n "$R3_CHANGED" ]]; then B137_WHAT="${B137_WHAT:+$B137_WHAT; }$R3_CHANGED while the re-score ran ($R3_CHANGED_SHA)"; fi
+    "$PYTHON_LOCAL" utils/step3_results.py after-rescore --manifest "$B137_MANIFEST" --quiet "${B137_COPIES[@]}" || B137_RC=$?
+    if [[ -n "$B137_WHAT" || $B137_RC -ne 0 ]]; then
+        echo "ERROR: [B137] Step 3 FAILED, nothing merged: the after-jobs check, run again after the re-score, did not match: ${B137_WHAT:-the record could not be written}. What to do: make sure no other run uses $RAMDISK_DIR or writes to the history files in this folder, then start Step 3 again. Details: $B137_MANIFEST"
+        exit 3
+    fi
+fi
+"$PYTHON_LOCAL" utils/step3_results.py after-rescore --manifest "$B137_MANIFEST"   # the WARNING, if a rig was discarded
 
 # ============================================================================
 # Phase 5: Aggregate Results

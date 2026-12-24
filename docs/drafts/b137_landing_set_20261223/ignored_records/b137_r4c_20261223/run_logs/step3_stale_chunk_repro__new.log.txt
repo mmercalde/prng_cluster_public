@@ -1,0 +1,22 @@
+
+=== Case A: a failed chunk copy, a stale chunk of the same name, scored, nothing fails. Assertions encode the fault being ABSENT (RED pre-fix, GREEN on the fixed tree).
+[PASS] A1.shell_refuses_or_drops_failed_node observed: shell rc 0; named WARNING printed -- a failed chunk copy changed nothing
+[PASS] A2.no_success_line_for_failed_node observed: no success line for the failed node
+[PASS] A3.failed_node_gets_no_jobs observed: real assign_jobs_to_nodes gave stubrig None -- the node was dropped from dispatch and got no jobs
+[PASS] A4.worker_scores_this_runs_seeds observed: the real worker main() scored [1001, 2002, 3003] -- this runs seeds
+[PASS] A5.no_foreign_seed_output_reaches_aggregate observed: worker output seeds [1001, 2002, 3003] -- this run
+[PASS] A6.aggregate_equals_input_seed_set observed: survivors_with_scores.json holds [1001, 2002, 3003] (3 rows) -- equal to the input seed set
+
+=== Case B: an aggregate with foreign or missing seeds. Assertions encode refusal (RED pre-fix, GREEN on the fixed tree).
+[PASS] B0.control_correct_rows_pass observed: aggregate rc 0, validation rc 0, seeds [1001, 2002, 3003]
+[PASS] B1.validation_refuses_foreign_seeds observed: aggregate rc 1 (refused: ['ERROR: [s81b] Step 3 aggregate refused (--step2-apply off): scored rows (3) or their seed set differ from the NPZ (3 seeds); refusing to write wrong rows']), validation rc 1, survivors written: False
+[PASS] B2.validation_refuses_missing_seeds observed: aggregate rc 1 (refused: ['ERROR: [s81b] Step 3 aggregate refused (--step2-apply off): scored rows (2) or their seed set differ from the NPZ (3 seeds); refusing to write wrong rows']), validation rc 1, survivors written: False
+
+=== Case C: a good run -- the copy works, the worker scores this run's chunk. GREEN today and must stay green.
+[PASS] C1.shell_completes observed: shell rc 0
+[PASS] C2.worker_scores_this_runs_seeds observed: worker scored [1001, 2002, 3003]
+[PASS] C3.aggregate_equals_input_seed_set observed: survivors_with_scores.json holds [3003, 1001, 2002] (3 rows)
+[PASS] C4.coordinator_accepts_correct_output observed: real _check_output success=True, error=None, failure_mode=None
+[PASS] Z.worktree_unchanged git status --porcelain equal before/after
+[PASS] Z.dev_shm_prng_unchanged /dev/shm/prng listing before == after (this suite never writes it)
+SUMMARY 15/15 gates in 11 s (Case A and Case B assert the fault is ABSENT: RED pre-fix, GREEN on the fixed tree; Case C must always be green)

@@ -1,0 +1,38 @@
+space_other_then_clean | exit 3 | {'rigA': 'mismatch'} | own rows merged: [] | ruled exit 3 | as ruled
+      ERROR: [one-dataset guard] Step 3 FAILED, nothing merged: the history copies on rigA are not the ones the jobs were sent to, or the reply was incomplete or unreadable, which counts the same. What to do: make sure no other run uses /home/michael/s672a_scratch/t/attack_e2e__new/elwad00bh/run/_ramdisk/step3 on these machines, then 
+newline_other_then_clean | exit 3 | {'rigA': 'mismatch'} | own rows merged: [] | ruled exit 3 | as ruled
+      ERROR: [one-dataset guard] Step 3 FAILED, nothing merged: the history copies on rigA are not the ones the jobs were sent to, or the reply was incomplete or unreadable, which counts the same. What to do: make sure no other run uses /home/michael/s672a_scratch/t/attack_e2e__new/e146feqcm/run/_ramdisk/step3 on these machines, then 
+space_other_then_silent | exit 3 | {'rigA': 'mismatch'} | own rows merged: [] | ruled exit 3 | as ruled
+      ERROR: [one-dataset guard] Step 3 FAILED, nothing merged: the history copies on rigA are not the ones the jobs were sent to, or the reply was incomplete or unreadable, which counts the same. What to do: make sure no other run uses /home/michael/s672a_scratch/t/attack_e2e__new/ecrwhev1j/run/_ramdisk/step3 on these machines, then 
+space_right_then_clean | exit 3 | {'rigA': 'mismatch'} | own rows merged: [] | ruled exit 3 | as ruled
+      ERROR: [one-dataset guard] Step 3 FAILED, nothing merged: the history copies on rigA are not the ones the jobs were sent to, or the reply was incomplete or unreadable, which counts the same. What to do: make sure no other run uses /home/michael/s672a_scratch/t/attack_e2e__new/esk9rza58/run/_ramdisk/step3 on these machines, then 
+letter_other_then_clean | exit 3 | {'rigA': 'mismatch'} | own rows merged: [] | ruled exit 3 | as ruled
+      ERROR: [one-dataset guard] Step 3 FAILED, nothing merged: the history copies on rigA are not the ones the jobs were sent to. What to do: make sure no other run uses /home/michael/s672a_scratch/t/attack_e2e__new/ewbl_wlgx/run/_ramdisk/step3 on these machines, then start Step 3 again, which copies the files afresh. Details: rigA: 
+letter_right_then_clean | exit 3 | {'rigA': 'mismatch'} | own rows merged: [] | ruled exit 3 | as ruled
+      ERROR: [one-dataset guard] Step 3 FAILED, nothing merged: the history copies on rigA are not the ones the jobs were sent to. What to do: make sure no other run uses /home/michael/s672a_scratch/t/attack_e2e__new/e9rqznhrx/run/_ramdisk/step3 on these machines, then start Step 3 again, which copies the files afresh. Details: rigA: 
+short_named_complete | exit 3 | {'rigA': 'mismatch'} | own rows merged: [] | ruled exit 0 | NOT AS RULED
+      ERROR: [one-dataset guard] Step 3 FAILED, nothing merged: the history copies on rigA are not the ones the jobs were sent to, or the reply was incomplete or unreadable, which counts the same. What to do: make sure no other run uses /home/michael/s672a_scratch/t/attack_e2e__new/evrnt0cgg/run/_ramdisk/step3 on these machines, then 
+short_line_complete | exit 3 | {'rigA': 'mismatch'} | own rows merged: [] | ruled exit 0 | NOT AS RULED
+      ERROR: [one-dataset guard] Step 3 FAILED, nothing merged: the history copies on rigA are not the ones the jobs were sent to, or the reply was incomplete or unreadable, which counts the same. What to do: make sure no other run uses /home/michael/s672a_scratch/t/attack_e2e__new/excx4a3oy/run/_ramdisk/step3 on these machines, then 
+right30_then_clean | exit 0 | {'rigA': 'matched'} | own rows merged: ['rigA'] | ruled exit 0 | as ruled
+right63_then_silent | exit 0 | {'rigA': 'no_answer'} | own rows merged: [] | ruled exit 0 | as ruled
+right64_then_clean | exit 3 | {'rigA': 'mismatch'} | own rows merged: [] | ruled exit 3 | as ruled
+      ERROR: [one-dataset guard] Step 3 FAILED, nothing merged: the history copies on rigA are not the ones the jobs were sent to, or the reply was incomplete or unreadable, which counts the same. What to do: make sure no other run uses /home/michael/s672a_scratch/t/attack_e2e__new/em19ojhqb/run/_ramdisk/step3 on these machines, then 
+other0_then_clean | exit 0 | {'rigA': 'matched'} | own rows merged: ['rigA'] | ruled exit 0 | as ruled
+other1_then_clean | exit 3 | {'rigA': 'mismatch'} | own rows merged: [] | ruled exit 3 | as ruled
+      ERROR: [one-dataset guard] Step 3 FAILED, nothing merged: the history copies on rigA are not the ones the jobs were sent to, or the reply was incomplete or unreadable, which counts the same. What to do: make sure no other run uses /home/michael/s672a_scratch/t/attack_e2e__new/ezmlnf3lh/run/_ramdisk/step3 on these machines, then 
+other30_then_clean | exit 3 | {'rigA': 'mismatch'} | own rows merged: [] | ruled exit 3 | as ruled
+      ERROR: [one-dataset guard] Step 3 FAILED, nothing merged: the history copies on rigA are not the ones the jobs were sent to, or the reply was incomplete or unreadable, which counts the same. What to do: make sure no other run uses /home/michael/s672a_scratch/t/attack_e2e__new/ez6hdauy9/run/_ramdisk/step3 on these machines, then 
+other30_then_silent | exit 3 | {'rigA': 'mismatch'} | own rows merged: [] | ruled exit 3 | as ruled
+      ERROR: [one-dataset guard] Step 3 FAILED, nothing merged: the history copies on rigA are not the ones the jobs were sent to, or the reply was incomplete or unreadable, which counts the same. What to do: make sure no other run uses /home/michael/s672a_scratch/t/attack_e2e__new/ego4w61_a/run/_ramdisk/step3 on these machines, then 
+middle_then_clean | exit 3 | {'rigA': 'mismatch'} | own rows merged: [] | ruled exit 3 | as ruled
+      ERROR: [one-dataset guard] Step 3 FAILED, nothing merged: the history copies on rigA are not the ones the jobs were sent to, or the reply was incomplete or unreadable, which counts the same. What to do: make sure no other run uses /home/michael/s672a_scratch/t/attack_e2e__new/epjagtiix/run/_ramdisk/step3 on these machines, then 
+hold_other30_then_clean | exit 3 | {'rigA': 'mismatch'} | own rows merged: [] | ruled exit 3 | as ruled
+      ERROR: [one-dataset guard] Step 3 FAILED, nothing merged: the history copies on rigA are not the ones the jobs were sent to, or the reply was incomplete or unreadable, which counts the same. What to do: make sure no other run uses /home/michael/s672a_scratch/t/attack_e2e__new/ev3sa3jhp/run/_ramdisk/step3 on these machines, then 
+hold_right30_then_clean | exit 0 | {'rigA': 'matched'} | own rows merged: ['rigA'] | ruled exit 0 | as ruled
+two_rigs_A_right30_B_other30 | exit 3 | {'rigA': 'matched', 'rigB': 'mismatch'} | own rows merged: [] | ruled exit 3 | as ruled
+      ERROR: [one-dataset guard] Step 3 FAILED, nothing merged: the history copies on rigB are not the ones the jobs were sent to, or the reply was incomplete or unreadable, which counts the same. What to do: make sure no other run uses /home/michael/s672a_scratch/t/attack_e2e__new/e7lo92ng0/run/_ramdisk/step3 on these machines, then 
+two_rigs_both_right30 | exit 0 | {'rigA': 'matched', 'rigB': 'no_answer'} | own rows merged: ['rigA'] | ruled exit 0 | as ruled
+text_sha_each_time | exit 0 | {'rigA': 'matched'} | own rows merged: ['rigA'] | ruled exit 0 | as ruled
+text_missing_and_right30_then_clean | exit 0 | {'rigA': 'matched'} | own rows merged: ['rigA'] | ruled exit 0 | as ruled
+text_plain_and_right30_then_clean | exit 0 | {'rigA': 'matched'} | own rows merged: ['rigA'] | ruled exit 0 | as ruled

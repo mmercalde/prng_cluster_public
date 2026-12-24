@@ -1,0 +1,5 @@
+nul_ins_complete, then clean | exit 0 | rigA matched | rigA rows merged: True
+nul_for_line_end_other30, then clean | exit 0 | rigA matched | rigA rows merged: True
+nul_for_space_other30, then clean | exit 0 | rigA matched | rigA rows merged: True
+nul_for_line_end_other_whole, then clean | exit 3 | rigA mismatch | rigA rows merged: False
+nul_added_other, then clean | exit 3 | rigA mismatch | rigA rows merged: False

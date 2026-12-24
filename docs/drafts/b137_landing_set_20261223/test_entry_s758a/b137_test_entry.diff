@@ -1,0 +1,22 @@
+--- a/tests/test_b35_step2_pin_default.py
++++ b/tests/test_b35_step2_pin_default.py
+@@ -426,6 +426,8 @@
+     b'    "apply_compare_k_folds": {\n      "type": "bool",\n      "default": false,\n'
+     b'      "description": "[B119] Pass the parent CV fold request to every Step 5 compare child"\n    },\n',
+     b'    "apply_compare_k_folds": false,\n')
++B137_MANIFEST_ENTRIES = (
++    b',\n    "rescore_margin_s": null',)
+ 
+ 
+ def test_keep_other_manifests_have_no_bool_flag_args_and_apply_off():
+@@ -436,6 +438,10 @@
+         assert m.get("default_params", {}).get("step2_apply") in (None, "off"), fn
+     for fn in ("full_scoring.json", "reinforcement.json", "prediction.json"):
+         now = (ROOT / "agent_manifests" / fn).read_bytes()
++        if fn == "full_scoring.json":    # [B137] its one entry out first, there exactly once, word for word
++            for entry in B137_MANIFEST_ENTRIES:
++                assert now.count(entry) == 1, entry
++                now = now.replace(entry, b"")
+         if fn == "reinforcement.json":   # [B119] its two entries out first, each there exactly once, word for word
+             for entry in B119_MANIFEST_ENTRIES:
+                 assert now.count(entry) == 1, entry

@@ -209,6 +209,117 @@ class LocalTreeError(RuntimeError):
     [s57f B-1] the Steps 2-3 verified-node list does not hold localhost."""
 
 
+class RescoreError(RuntimeError):
+    """[B137] the re-score of a discarded rig's jobs (--continue-manifest) is refused before any
+    file is moved or job is run; main() prints one ERROR line and returns 2."""
+
+
+class RescoreTooLongError(RescoreError):
+    """[B137; owner 2026-12-11 12:11, answer 3] the jobs to re-score would not fit in the time the
+    run has left; main() returns 4."""
+
+
+# [B137; owner 2026-12-19 12:55, point 3] main() returns this when the re-score ran past the time
+# the run had left and was stopped (its jobs' processes killed, its files set aside, nothing taken).
+RESCORE_OVERRAN_RC = 5
+# seconds between the stop signal (SIGTERM) and SIGKILL for a stopped re-score job and its children
+RESCORE_KILL_GRACE_S = 5.0
+# [s444a] seconds to wait for the processes to end after SIGKILL
+RESCORE_SIGKILL_WAIT_S = 2.0
+# [s444a; owner 2026-12-19 19:28, points 1 and 2] the stop comes this many seconds before the time left
+# is used up, so the stop's record and the shell's ERROR line, or the tail after a re-score that ended
+# in time (second check, merge, Phase 6), come before WATCHER's own kill of Step 3. A registered
+# setting: agents/registry/parameter_registry.py, registry 'scripts_coordinator.py' (default and
+# bounds there, read by rescore_margin_s() below); WATCHER reaches it through
+# agent_manifests/full_scoring.json default_params and run_step3_full_scoring.sh --rescore-margin-s.
+RESCORE_MARGIN_PARAM = 'rescore_margin_s'
+RESCORE_MARGIN_REGISTRY = 'scripts_coordinator.py'
+
+
+REGISTRY_REL = os.path.join('agents', 'registry', 'parameter_registry.py')
+
+
+def _registry_file() -> Optional[Path]:
+    """The parameter registry of this coordinator's tree, else of the working folder (the run tree
+    run_step3_full_scoring.sh runs in). Loaded by path: importing the `agents` package would import
+    WATCHER."""
+    for base in (Path(__file__).resolve().parent, Path.cwd()):
+        f = base / REGISTRY_REL
+        if f.is_file():
+            return f
+    return None
+
+
+def rescore_margin_s(value=None, source: Optional[Dict[str, Any]] = None) -> float:
+    """[owner 2026-12-19 19:28, point 2] the margin in seconds: `value` (the CLI's) when given, else the
+    registered default; checked against the registered bounds. RescoreError when the registry cannot be
+    read, the setting is not registered, or the value is not a finite number inside its bounds. `source`
+    (a dict) gets the registry file and its sha256 (CLAUDE.md section 1 rule 9)."""
+    import math
+    import importlib.util
+    f = _registry_file()
+    try:
+        if f is None:
+            raise FileNotFoundError(f"{REGISTRY_REL} is in neither {Path(__file__).resolve().parent} "
+                                    f"nor {Path.cwd()}")
+        spec_ = importlib.util.spec_from_file_location('_tfm_parameter_registry', f)
+        mod = importlib.util.module_from_spec(spec_)
+        spec_.loader.exec_module(mod)
+        reg = mod.get_registry(RESCORE_MARGIN_REGISTRY)
+        spec = reg.get_param(RESCORE_MARGIN_PARAM) if reg is not None else None
+    except Exception as e:      # any load failure: a refusal, never a fall-back number
+        raise RescoreError(f"the registered setting {RESCORE_MARGIN_PARAM} cannot be read from "
+                           f"{f or REGISTRY_REL}: {type(e).__name__}: {e}") from None
+    if source is not None:
+        source.update({"registry_file": str(f), "registry_sha256": _sha256_file(f),
+                       "registered_default": spec.default if spec is not None else None,
+                       "given": value})
+    if spec is None:
+        raise RescoreError(f"the setting {RESCORE_MARGIN_PARAM} is not registered in "
+                           f"agents/registry/parameter_registry.py ({RESCORE_MARGIN_REGISTRY})")
+    raw = spec.default if value is None else value
+    try:
+        v = float(raw)
+    except (TypeError, ValueError):
+        v = float('nan')
+    if isinstance(raw, bool) or not math.isfinite(v):
+        raise RescoreError(f"{RESCORE_MARGIN_PARAM} is {raw!r}, not a finite number of seconds")
+    ok, why = spec.validate_value(v)
+    if not ok:
+        raise RescoreError(f"{RESCORE_MARGIN_PARAM}: {why} (registered bounds "
+                           f"{spec.min_value}..{spec.max_value})")
+    return v
+
+
+# [B137] the per-job line file, beside the manifest in this run's results folder
+JOB_LOG_NAME = 'job_nodes.jsonl'
+
+
+def write_json_atomic(path, obj) -> None:
+    """[B137] write to a temporary file in the same folder, force it to disk, rename over `path`;
+    a failed write leaves no half file behind."""
+    path = Path(path)
+    tmp = path.with_name(path.name + '.tmp')
+    try:
+        with open(tmp, 'w') as f:
+            json.dump(obj, f, indent=2)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    finally:
+        if tmp.is_file():
+            tmp.unlink()
+
+
+def _sha256_file(path) -> str:
+    import hashlib
+    h = hashlib.sha256()
+    with open(path, 'rb') as f:
+        for block in iter(lambda: f.read(1 << 20), b''):
+            h.update(block)
+    return h.hexdigest()
+
+
 class RunDirExistsError(RuntimeError):
     """[s297a; attack s293a A1; owner 2026-12-11 20:29] this start's results folder
     already exists. Raised before any job is sent; nothing is written into the folder."""
@@ -507,6 +618,27 @@ class ScriptsCoordinator:
         self.results: List[JobResult] = []
         self.results_lock = threading.Lock()
         self.failed_jobs: List[Job] = []
+        # [B137; owner 2026-12-11 08:57: "the manifest records which job went to which machine"]
+        # per job: the machine it was planned for, every attempt (a failed one stays, with its
+        # machine), and the machine whose file is the job's result (accepted_node). Kept only for
+        # run-scoped jobs (Step 3); --preserve-paths (Step 2) and a dry run record nothing new.
+        self.job_record: Dict[str, Dict[str, Any]] = {}
+        self._job_log_path: Optional[Path] = None
+        self._phase = 'first'
+        self.jobs_file_sha256: Optional[str] = None
+        # [B137; owner 2026-12-19 12:55, point 3] the re-score's stop: set when its time is used up;
+        # localhost processes started by _run_local while it runs, by pid (each its own process group)
+        self._started_mono = time.monotonic()
+        self._rescore_stop: Optional[threading.Event] = None
+        self._rescore_deadline: Optional[float] = None   # [B137 r3, Beta R1 Q3] monotonic; set in rescore()
+        self._live_procs: Dict[int, subprocess.Popen] = {}
+        self._procs_started: List[int] = []
+        self._stopped_pids: List[int] = []
+        # [s444a; owner 2026-12-19 19:28, point 1] the re-score's job processes stay in Step 3's process
+        # group (WATCHER's kill of Step 3 reaches them); the stop ends each job's process and its children
+        # by pid. Per job leader: every process seen in its tree, pid -> start time (a reused pid is
+        # never signalled).
+        self._job_trees: Dict[int, Dict[int, str]] = {}
         
         # Log warning for preserve_paths (Team Beta recommendation)
         if preserve_paths:
@@ -672,8 +804,11 @@ class ScriptsCoordinator:
 
     def load_jobs(self) -> List[Job]:
         """Load jobs from jobs file (dynamic count)"""
-        with open(self.jobs_file) as f:
-            jobs_data = json.load(f)
+        with open(self.jobs_file, 'rb') as f:
+            _raw = f.read()
+        import hashlib
+        self.jobs_file_sha256 = hashlib.sha256(_raw).hexdigest()   # [B137; CLAUDE.md rule 9]
+        jobs_data = json.loads(_raw)
         
         self.jobs = []
         for job_data in jobs_data:
@@ -901,6 +1036,10 @@ class ScriptsCoordinator:
             }
         
         print("-" * 60)
+        if not self.preserve_paths:
+            # [B137] the plan, one line per job, on disk before the first job is sent
+            self._job_log_path = self._manifest_dir() / JOB_LOG_NAME
+            self._plan_record(assignments)
         # Clear HIP cache once per run (Team Beta: Jan 23, 2026)
         clear_hip_cache_on_nodes(self.nodes, self.run_id)
         warmup_rocm_on_nodes(self.nodes, self.run_id)
@@ -1085,6 +1224,13 @@ class ScriptsCoordinator:
             ],
             "nodes": results['nodes']
         }
+        # [B137] which job went to which machine, and the hashes of the two inputs that name them
+        # (CLAUDE.md section 1 rule 9). The fields above keep their meaning.
+        if self.job_record:
+            manifest["jobs_file_sha256"] = self.jobs_file_sha256
+            manifest["config_file_sha256"] = _sha256_file(self.config_file)
+            manifest["job_log"] = JOB_LOG_NAME
+            manifest["jobs"] = self.job_record
         
         # Write to run-scoped directory
         # [s36a B16] the local node's tree (the launch tree under --local-tree launch);
@@ -1092,11 +1238,396 @@ class ScriptsCoordinator:
         manifest_path = self._manifest_dir() / "scripts_run_manifest.json"
         manifest_path.parent.mkdir(parents=True, exist_ok=True)
         
-        with open(manifest_path, 'w') as f:
-            json.dump(manifest, f, indent=2)
+        write_json_atomic(manifest_path, manifest)     # [B137] temporary file, then rename
         
         print(f"  Manifest: {manifest_path}")
     
+    # ------------------------------------------------------------------ [B137] job record
+    def _job_log(self, line: Dict[str, Any]) -> None:
+        """[B137] one line in job_nodes.jsonl, forced to disk, so the record survives a coordinator
+        that dies half way (it is for tracing; such a run still stops)."""
+        if self._job_log_path is None:
+            return
+        with open(self._job_log_path, 'a') as f:
+            f.write(json.dumps(line, sort_keys=True) + '\n')
+            f.flush()
+            os.fsync(f.fileno())
+
+    def _plan_record(self, assignments: Dict[str, List[Job]]) -> None:
+        now = datetime.now().isoformat()
+        for host, jobs in assignments.items():
+            for job in jobs:
+                rec = self.job_record.setdefault(job.job_id, {
+                    "output_file": Path(job.expected_output).name,
+                    "planned_node": host, "accepted_node": None, "attempts": []})
+                self._job_log({"event": "plan", "phase": self._phase, "job_id": job.job_id,
+                               "node": host, "output_file": rec["output_file"], "time": now})
+
+    def _note_attempt(self, job: Job, result: JobResult, phase: Optional[str] = None) -> None:
+        """[B137] the caller holds results_lock. The job's accepted machine is the machine of its
+        last attempt when that attempt succeeded, else none."""
+        rec = self.job_record.get(job.job_id)
+        if rec is None:
+            return
+        att = {"phase": phase or self._phase, "node": result.node, "gpu_id": result.gpu_id,
+               "success": bool(result.success), "failure_mode": result.failure_mode,
+               "error": result.error[:500] if result.error else None,
+               "runtime": round(float(result.runtime), 3), "ended": result.timestamp}
+        rec["attempts"].append(att)
+        rec["accepted_node"] = result.node if result.success else None
+        self._job_log(dict(att, event="end", job_id=job.job_id))
+
+    # ------------------------------------------------------------------ [B137] re-score
+    def rescore(self, manifest_path: str, redo_nodes: List[str], time_left_s: Optional[float],
+                margin_s: Optional[float] = None) -> Dict[str, Any]:
+        """[B137; owner 2026-12-11 08:57 and 12:11] re-score on localhost every job whose result was
+        to come from one of `redo_nodes` (rigs whose results run_step3_full_scoring.sh discarded),
+        in this run's own results folder, and add the attempts to its manifest. Refused (RescoreError,
+        nothing moved, no job run) when the manifest is not this run's or has no job record, when
+        the job file or the config changed since the first pass (sha256), when localhost is not in
+        the config, when `time_left_s` is not a finite number (None = no limit: WATCHER's Step 3
+        limit is 0, s444a) or the margin is not a registered value, and (RescoreTooLongError) when
+        the jobs would not fit in `time_left_s` minus the margin: the estimate is the slowest job
+        localhost scored in this run, plus its stagger, per round of its workers (owner 2026-12-19
+        12:55, point 3: else the slowest job any rig scored); with no such job there is no
+        measurement, and the re-score is refused too. A file already at a re-scored job's localhost
+        path is moved aside first (a failed re-score must not pass on an old file); every move is
+        recorded "moving" before it and "moved" after it in job_nodes.jsonl (owner 2026-12-19 19:28,
+        point 4)."""
+        import math
+        no_limit = time_left_s is None
+        if not no_limit:
+            try:
+                ok_num = not isinstance(time_left_s, bool) and math.isfinite(float(time_left_s))
+            except (TypeError, ValueError):
+                ok_num = False
+            if not ok_num:          # [s444a; owner 2026-12-19 19:28, point 6] nan/inf: refused
+                raise RescoreError(f"--time-left-s is {time_left_s!r}, not a finite number of seconds")
+            time_left_s = float(time_left_s)
+        margin_from: Dict[str, Any] = {}
+        margin = 0.0 if no_limit else rescore_margin_s(margin_s, margin_from)
+        mpath = Path(manifest_path)
+        try:
+            with open(mpath) as f:
+                man = json.load(f)
+        except (OSError, ValueError) as e:
+            raise RescoreError(f"the run manifest {mpath} cannot be read: {e}") from None
+        rec = man.get("jobs") if isinstance(man, dict) else None
+        if not isinstance(rec, dict) or not rec or not man.get("run_id"):
+            raise RescoreError(f"{mpath} holds no per-job record (which job went to which machine)")
+        redo = sorted(set(redo_nodes))
+        if not redo or any(h in ('localhost', '127.0.0.1') for h in redo):
+            raise RescoreError(f"--redo-nodes must name the discarded rigs, not localhost; got {redo}")
+        self.config_file = man.get("config_file") or self.config_file
+        if _sha256_file(self.config_file) != man.get("config_file_sha256"):
+            raise RescoreError(f"the config {self.config_file} is not the one the jobs were sent with "
+                               f"(sha256 recorded {man.get('config_file_sha256')})")
+        self.run_id = man["run_id"]
+        self.output_dir = f"{self.output_base_dir}/{self.run_id}"
+        self.load_config()
+        self.load_jobs()
+        if self.jobs_file_sha256 != man.get("jobs_file_sha256"):
+            raise RescoreError(f"the job file {self.jobs_file} changed since the jobs were sent "
+                               f"(sha256 recorded {man.get('jobs_file_sha256')}, now {self.jobs_file_sha256})")
+        mine = self._manifest_dir() / "scripts_run_manifest.json"
+        if not mine.is_file() or mine.resolve() != mpath.resolve():
+            raise RescoreError(f"{mpath} is not this run's manifest ({mine})")
+        if set(rec) != {j.job_id for j in self.jobs}:
+            raise RescoreError(f"the job record in {mpath} does not name this job file's jobs")
+        loc = next((n for n in self.nodes if n.is_localhost), None)
+        if loc is None:
+            raise RescoreError(f"localhost is not in {self.config_file}; it is the checked machine")
+        redo_jobs = [j for j in self.jobs if rec[j.job_id].get("accepted_node") in redo]
+        workers = max(1, min(loc.gpu_count, loc.max_concurrent))      # as _node_executor
+        # [owner 2026-12-19 12:55, point 3] the slowest job localhost scored in this run; when localhost
+        # scored none, the slowest job any rig scored in this run (the rigs' own measured times), with
+        # localhost's staggers either way. A measurement is a successful attempt with a runtime > 0.
+        measured = {"localhost": [], "rigs": []}
+        for jid, r in rec.items():
+            for a in r.get("attempts", []):
+                try:
+                    secs = float(a.get("runtime"))
+                except (TypeError, ValueError):
+                    continue
+                if a.get("success") and math.isfinite(secs) and secs > 0:
+                    src = "localhost" if a.get("node") in (loc.hostname, 'localhost', '127.0.0.1') else "rigs"
+                    measured[src].append((secs, jid, a.get("node")))
+        source = "localhost" if measured["localhost"] else ("rigs" if measured["rigs"] else None)
+        slowest = max(measured[source]) if source else None
+        estimate = 0.0
+        budget = None if no_limit else time_left_s - margin
+        if redo_jobs and source is not None:
+            rounds = math.ceil(len(redo_jobs) / workers)
+            estimate = rounds * (slowest[0] + loc.stagger_delay) + (workers - 1) * loc.stagger_delay
+        if redo_jobs and not no_limit:
+            if source is None:
+                raise RescoreTooLongError(
+                    f"{len(redo_jobs)} job(s) to re-score, but no machine scored a job with a measured time "
+                    f"in this run, so there is no measured time to tell whether they fit in the "
+                    f"{time_left_s:.0f} s left")
+            if estimate > budget:
+                raise RescoreTooLongError(
+                    f"{len(redo_jobs)} job(s) to re-score would take about {estimate:.0f} s on localhost "
+                    f"({workers} worker(s), slowest job this run {slowest[0]:.1f} s, {slowest[1]} on "
+                    f"{slowest[2]}, source: {source}), more than the {time_left_s:.0f} s this run has left "
+                    f"less the {margin:.0f} s margin ({RESCORE_MARGIN_PARAM}, owner 2026-12-19 19:28)")
+        # nothing was moved or run above this line
+        self.job_record = rec
+        self.nodes = [loc]
+        self._phase = 'rescore'
+        self._job_log_path = self._manifest_dir() / JOB_LOG_NAME
+        set_aside = []
+        aside_dir = self._manifest_dir() / "set_aside_before_rescore"
+        for job in redo_jobs:
+            p = self._local_result_path(loc, job)
+            if p.exists():
+                aside_dir.mkdir(exist_ok=True)
+                dst = aside_dir / p.name
+                n = 1
+                while dst.exists():
+                    dst = aside_dir / f"{p.name}.{n}"
+                    n += 1
+                set_aside.append(self._move_recorded(job.job_id, p, dst, "set_aside_before_rescore"))
+        started = datetime.now().isoformat()
+        # [owner 2026-12-19 12:55, point 3] the limit is also a stop while the re-score runs: the time
+        # left is counted from this coordinator's start (main() builds it first). [owner 2026-12-19 19:28,
+        # point 1] the stop comes `margin` seconds before it is used up, so that the stop's record and the
+        # shell's ERROR line (or the tail after a re-score that ended in time) come before WATCHER's kill.
+        t_run = time.monotonic()
+        left_now = None if no_limit else float(time_left_s) - (t_run - self._started_mono)
+        stop_in = None if no_limit else max(0.0, left_now - margin)
+        # [B137 r3, Beta R1 Q3a] the deadline is fixed here, before the plan is written; the timer below
+        # counts to it, so the plan's writing time does not move the stop later, and no job starts or is
+        # taken after it (gpu_worker)
+        deadline = None if no_limit else t_run + stop_in      # = coordinator start + time left - margin
+        print(f"[B137] re-scoring {len(redo_jobs)} job(s) of {', '.join(redo)} on localhost "
+              f"({workers} worker(s); estimate {estimate:.0f} s of "
+              + ("no limit: WATCHER's Step 3 limit is 0" if no_limit else
+                 f"{time_left_s:.0f} s left, stop in {stop_in:.0f} s ({margin:.0f} s margin)") + ")")
+        self._plan_record({loc.hostname: redo_jobs})   # plan lines only: planned_node keeps the first plan
+        stop = self._rescore_stop = threading.Event()
+        self._rescore_deadline = deadline
+        timer = None if no_limit else threading.Timer(max(0.0, deadline - time.monotonic()), self._stop_rescore_jobs)
+        if timer is not None:
+            timer.daemon = True
+        if redo_jobs:
+            if timer is not None:
+                timer.start()
+            try:
+                self._node_executor(loc, redo_jobs)
+            finally:
+                if timer is not None:
+                    timer.cancel()
+        ran = time.monotonic() - t_run
+        overran = stop.is_set()
+        left = self._kill_rescore_procs() if overran else []
+        ok = [j.job_id for j in redo_jobs if rec[j.job_id].get("accepted_node") == loc.hostname]
+        failed = [j.job_id for j in redo_jobs if j.job_id not in ok]
+        entry = {
+            "nodes": redo, "machine": loc.hostname, "jobs": [j.job_id for j in redo_jobs],
+            "failed": failed, "started": started, "ended": datetime.now().isoformat(),
+            "estimate_seconds": round(estimate, 1),
+            "time_left_seconds": None if no_limit else round(float(time_left_s), 1),
+            "no_limit": no_limit, "margin_seconds": round(margin, 1), "margin_from": margin_from or None,
+            "estimate_source": source,
+            "estimate_slowest_job": ({"job_id": slowest[1], "node": slowest[2], "seconds": round(slowest[0], 3)}
+                                     if slowest else None),
+            "set_aside": set_aside, "overran": overran}
+        if overran:
+            # nothing of an overrun re-score is taken: every re-scored job's file at its result path
+            # (finished in time, or half written by a stopped job) is moved out of the run folder's
+            # results, renamed so no *.json reader takes it, and recorded with its sha256
+            stopped_dir = self._manifest_dir() / "stopped_rescore"
+            moved = []
+            for job in redo_jobs:
+                p = self._local_result_path(loc, job)
+                if p.exists():
+                    stopped_dir.mkdir(exist_ok=True)
+                    dst = stopped_dir / (p.name + '.stopped')
+                    n = 1
+                    while dst.exists():
+                        dst = stopped_dir / f"{p.name}.stopped.{n}"
+                        n += 1
+                    moved.append(self._move_recorded(job.job_id, p, dst, "stopped_rescore"))   # not a result
+                rec[job.job_id]["accepted_node"] = None
+            entry.update({"ran_seconds": round(ran, 1), "time_left_at_start_seconds": round(left_now, 1),
+                          "stop_after_seconds": round(stop_in, 1),
+                          "failed": [j.job_id for j in redo_jobs], "set_aside_after_stop": moved,
+                          "processes_started": len(self._procs_started), "processes_left": left})
+        man["jobs"] = rec
+        man.setdefault("rescored", []).append(entry)
+        write_json_atomic(mine, man)
+        if overran:
+            print(f"[B137] re-score STOPPED: it ran {ran:.0f} s, past the {left_now:.0f} s this run had left at its "
+                  f"start less the {margin:.0f} s margin (estimate {estimate:.0f} s); {len(self._procs_started)} "
+                  f"job process(es) stopped or ended, {len(entry['set_aside_after_stop'])} file(s) set aside, "
+                  f"none taken")
+            return {"rescored": len(redo_jobs), "successful": 0, "failed": len(redo_jobs), "overran": True,
+                    "estimate_seconds": round(estimate, 1), "time_left_at_start_seconds": round(left_now, 1),
+                    "margin_seconds": round(margin, 1),
+                    "ran_seconds": round(ran, 1), "processes_left": left}
+        print(f"[B137] re-score: {len(ok)} of {len(redo_jobs)} job(s) scored on localhost"
+              + (f"; failed: {', '.join(failed)}" if failed else ""))
+        return {"rescored": len(redo_jobs), "successful": len(ok), "failed": len(failed)}
+
+    def _local_result_path(self, loc: NodeConfig, job: Job) -> Path:
+        p = self._map_path_for_node(loc, job.expected_output)
+        return Path(p if p.startswith('/') else f"{loc.script_path}/{p}")
+
+    def _move_recorded(self, job_id: str, src: Path, dst: Path, kind: str) -> Dict[str, Any]:
+        """[s444a; owner 2026-12-19 19:28, point 4] one move of a re-score, recorded twice in
+        job_nodes.jsonl (each line forced to disk): "moving" (source, destination, sha256) before
+        os.replace, "moved" after it. A coordinator killed between the two leaves "moving" without
+        "moved"; os.replace is atomic, so the file is then at exactly one of the two paths, and the
+        reader (utils/step3_results.py moves) checks which. Returns the manifest's entry."""
+        digest = _sha256_file(src)
+        line = {"job_id": job_id, "kind": kind, "from": str(src), "file": str(dst), "sha256": digest,
+                "phase": self._phase}
+        self._job_log(dict(line, event="moving", time=datetime.now().isoformat()))
+        os.replace(src, dst)
+        self._job_log(dict(line, event="moved", time=datetime.now().isoformat()))
+        return {"job_id": job_id, "file": str(dst), "sha256": digest}
+
+    # ------------------------------------------------------------------ [B137] re-score stop
+    def _run_local(self, cmd, timeout, cwd=None, shell=True):
+        """[B137] start a localhost job's process and wait for it. Outside the re-score this is the
+        subprocess.run of _execute_job, unchanged. In the re-score (owner 2026-12-19 12:55, point 3) the
+        process is registered, so the re-score's stop (_stop_rescore_jobs) can end it and every process
+        it started; after the stop no process starts. [s444a; owner 2026-12-19 19:28, point 1] it stays
+        in Step 3's process group (no new session), as a first-pass job does, so WATCHER's kill of Step 3
+        reaches it; the coordinator's own stop ends it by pid and children (_kill_trees).
+        Returns a CompletedProcess; raises subprocess.TimeoutExpired as subprocess.run does."""
+        stop = self._rescore_stop
+        if stop is None:
+            return subprocess.run(cmd, shell=shell, capture_output=True, text=True, timeout=timeout, cwd=cwd)
+        with self.results_lock:
+            if stop.is_set():
+                return subprocess.CompletedProcess(cmd, -9, "", "not started: the re-score was stopped")
+            proc = subprocess.Popen(cmd, shell=shell, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                    text=True, cwd=cwd)
+            self._live_procs[proc.pid] = proc
+            self._procs_started.append(proc.pid)
+            self._job_trees[proc.pid] = {}
+            self._track_tree(proc.pid)
+        try:
+            out, err = proc.communicate(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            self._kill_trees([proc.pid])
+            proc.communicate()
+            raise
+        finally:
+            with self.results_lock:
+                self._live_procs.pop(proc.pid, None)
+        return subprocess.CompletedProcess(cmd, proc.returncode, out, err)
+
+    @staticmethod
+    def _proc_table() -> Dict[int, Tuple[int, str, str]]:
+        """pid -> (parent pid, start time, state), read from /proc."""
+        out = {}
+        for d in os.listdir('/proc'):
+            if not d.isdigit():
+                continue
+            try:
+                with open(f'/proc/{d}/stat') as f:
+                    rest = f.read().rsplit(')', 1)[1].split()
+                out[int(d)] = (int(rest[1]), rest[19], rest[0])
+            except (OSError, IndexError, ValueError):
+                continue
+        return out
+
+    def _track_tree(self, leader: int, table=None) -> Dict[int, str]:
+        """Add to the leader's tracked set every process now below the leader or below a tracked process
+        that is still the same process (same start time). Returns the tracked set."""
+        table = self._proc_table() if table is None else table
+        tracked = self._job_trees.setdefault(leader, {})
+        if not tracked and leader in table:
+            tracked[leader] = table[leader][1]
+        kids: Dict[int, List[int]] = {}
+        for pid, (ppid, _st, _state) in table.items():
+            kids.setdefault(ppid, []).append(pid)
+        stack = [p for p, st in tracked.items() if p in table and table[p][1] == st]
+        while stack:
+            p = stack.pop()
+            for c in kids.get(p, []):
+                if c not in tracked:
+                    tracked[c] = table[c][1]
+                    stack.append(c)
+        return tracked
+
+    def _alive_in(self, leaders: List[int], table=None) -> List[int]:
+        """Tracked processes of `leaders` still running (same start time, not a zombie)."""
+        table = self._proc_table() if table is None else table
+        out = []
+        for leader in leaders:
+            for pid, st in self._job_trees.get(leader, {}).items():
+                t = table.get(pid)
+                if t is not None and t[1] == st and t[2] != 'Z':
+                    out.append(pid)
+        return sorted(set(out))
+
+    def _kill_trees(self, leaders: List[int]) -> bool:
+        """[s444a] SIGTERM every process of each leader's tree (the job's process and its children, by pid),
+        SIGKILL after RESCORE_KILL_GRACE_S whatever is left, then wait RESCORE_SIGKILL_WAIT_S. Children
+        started meanwhile are found and signalled too. True when none is left."""
+        import signal
+        for sig, wait in ((signal.SIGTERM, RESCORE_KILL_GRACE_S), (signal.SIGKILL, RESCORE_SIGKILL_WAIT_S)):
+            signalled = set()
+            end = time.monotonic() + wait
+            while True:
+                table = self._proc_table()
+                for leader in leaders:
+                    self._track_tree(leader, table)
+                alive = self._alive_in(leaders, table)
+                for pid in alive:
+                    if pid not in signalled:
+                        try:
+                            os.kill(pid, sig)
+                        except (ProcessLookupError, PermissionError):
+                            pass
+                        signalled.add(pid)
+                for leader in leaders:
+                    proc = self._live_procs.get(leader)
+                    if proc is not None:
+                        proc.poll()                 # reap the leader
+                if not alive:
+                    return True
+                if time.monotonic() >= end:
+                    break
+                time.sleep(0.05)
+        return not self._alive_in(leaders)
+
+    def _stop_rescore_jobs(self) -> None:
+        """[owner 2026-12-19 12:55, point 3] the time left (less the margin, 19:28 point 1) is used up: no
+        job starts any more, and every job process the re-score started is stopped with its children
+        (only those: by pid)."""
+        with self.results_lock:
+            if self._rescore_stop is not None:
+                self._rescore_stop.set()
+            pids = list(self._live_procs)
+            self._stopped_pids = list(pids)
+        print(f"[B137] the time this run had left, less the margin, is used up: stopping {len(pids)} "
+              f"re-score job process(es) and their children", flush=True)
+        if pids:
+            self._kill_trees(pids)
+
+    def _past_rescore_deadline(self) -> bool:
+        """[B137 r3, Beta R1 Q3a] True once the re-score's deadline has passed; it then also sets the stop, so
+        the re-score is recorded as overran (the timer, counting to the same deadline, stops the processes)."""
+        d = self._rescore_deadline
+        if d is None or time.monotonic() < d:
+            return False
+        with self.results_lock:
+            if self._rescore_stop is not None:
+                self._rescore_stop.set()
+        return True
+
+    def _kill_rescore_procs(self) -> List[int]:
+        """After the stop: the processes of the jobs that were running at the stop are checked again and
+        ended; returns any still alive (pids)."""
+        if self._alive_in(self._stopped_pids):
+            self._kill_trees(self._stopped_pids)
+        return self._alive_in(self._stopped_pids)
+
     def _node_executor(self, node: NodeConfig, jobs: List[Job]):
         """Execute jobs in PARALLEL on a node (one worker per GPU)"""
         
@@ -1111,15 +1642,31 @@ class ScriptsCoordinator:
             for i, job in enumerate(job_list):
                 # Stagger delay between jobs on same GPU
                 if i > 0:
-                    time.sleep(node.stagger_delay)
+                    if self._rescore_stop is not None:       # [B137 r3, Beta R1 Q3b] the stop ends the wait
+                        self._rescore_stop.wait(node.stagger_delay)
+                    else:
+                        time.sleep(node.stagger_delay)
                 
-                # Execute job
-                result = self._execute_job(node, job, gpu_id)
+                # Execute job ([B137] not after the re-score's stop: recorded as not started)
+                if self._rescore_stop is not None and not self._rescore_stop.is_set():
+                    self._past_rescore_deadline()        # [B137 r3, Beta R1 Q3a] past the deadline: the stop
+                if self._rescore_stop is not None and self._rescore_stop.is_set():
+                    result = JobResult(job_id=job.job_id, success=False, node=node.hostname, gpu_id=gpu_id,
+                                       runtime=0.0, error="not started: the re-score overran the time left "
+                                       "(owner 2026-12-19 12:55)", failure_mode=FailureMode.TIMEOUT)
+                else:
+                    result = self._execute_job(node, job, gpu_id)
+                    if self._rescore_stop is not None and result.success and self._past_rescore_deadline():
+                        # [B137 r3, Beta R1 Q3a] ended after the deadline: not taken (the re-score overran)
+                        result = JobResult(job_id=job.job_id, success=False, node=node.hostname, gpu_id=gpu_id,
+                                           runtime=result.runtime, error="ended after the re-score's deadline: "
+                                           "not taken (owner 2026-12-19 12:55)", failure_mode=FailureMode.TIMEOUT)
                 
                 with self.results_lock:
                     self.results.append(result)
                     if not result.success:
                         self.failed_jobs.append(job)
+                    self._note_attempt(job, result)      # [B137]
                 
                 # Progress output
                 status = "✓" if result.success else "✗"
@@ -1143,7 +1690,10 @@ class ScriptsCoordinator:
                 # Stagger GPU worker startup to prevent HIP init collision
                 # Uses existing node.stagger_delay (STAGGER_REMOTE=2.0s)
                 if i < len(active_gpus) - 1:
-                    time.sleep(node.stagger_delay)
+                    if self._rescore_stop is not None:       # [B137 r3, Beta R1 Q3b] the stop ends this wait too
+                        self._rescore_stop.wait(node.stagger_delay)
+                    else:
+                        time.sleep(node.stagger_delay)
 
             for future in as_completed(futures):
                 try:
@@ -1159,13 +1709,13 @@ class ScriptsCoordinator:
             cmd = self._build_command(node, job, gpu_id)
             
             if node.is_localhost:
-                # Local execution
-                result = subprocess.run(
-                    cmd, shell=True,
-                    capture_output=True, text=True,
-                    timeout=job.timeout,
-                    cwd=node.script_path
-                )
+                # Local execution ([B137] through _run_local: unchanged outside the re-score)
+                result = self._run_local(cmd, timeout=job.timeout, cwd=node.script_path)
+                if self._rescore_stop is not None and self._rescore_stop.is_set():
+                    return JobResult(job_id=job.job_id, success=False, node=node.hostname, gpu_id=gpu_id,
+                                     runtime=time.time() - start_time,
+                                     error="stopped: the re-score overran the time left (owner 2026-12-19 12:55)",
+                                     failure_mode=FailureMode.TIMEOUT)
             else:
                 # Remote execution via SSH
                 result = subprocess.run(
@@ -1372,6 +1922,8 @@ class ScriptsCoordinator:
                 self.results = [r for r in self.results if r.job_id != job.job_id]
                 # Add retry result
                 self.results.append(result)
+                # [B137; to-do "_retry_on_localhost" row] the failed attempt stays in the job record
+                self._note_attempt(job, result, 'retry')
                 
                 if not result.success:
                     self.failed_jobs.append(job)
@@ -1388,6 +1940,18 @@ class ScriptsCoordinator:
 # =============================================================================
 # MAIN
 # =============================================================================
+
+def _time_left_arg(text):
+    """[s444a; owner 2026-12-19 19:28, point 6] --time-left-s: a finite number of seconds, or 'none'
+    (no limit). nan and inf are refused (argparse prints the error, rc 2)."""
+    import math
+    if str(text).strip().lower() == 'none':
+        return 'none'
+    v = float(text)
+    if not math.isfinite(v):
+        raise argparse.ArgumentTypeError(f"{text!r} is not a finite number of seconds")
+    return v
+
 
 def main():
     parser = argparse.ArgumentParser(
@@ -1456,6 +2020,24 @@ Examples:
                              "after mapping to the launch tree, still names the configured tree "
                              "(otherwise the run stops with an ERROR, rc 2, before any directory "
                              "is made or job dispatched).")
+    # [B137]
+    parser.add_argument('--continue-manifest', default=None,
+                        help="Re-score mode (run_step3_full_scoring.sh): the run manifest to continue. "
+                             "Re-scores on localhost, in that run's results folder, every job whose "
+                             "result was to come from a machine in --redo-nodes. The config is the one "
+                             "the manifest names (sha256 checked).")
+    parser.add_argument('--redo-nodes', default='',
+                        help="With --continue-manifest: the discarded rigs, space or comma separated.")
+    parser.add_argument('--time-left-s', type=_time_left_arg, default=None,
+                        help="With --continue-manifest: seconds the run may still use; the re-score "
+                             "is refused (rc 4) when its estimate is larger than them less the margin "
+                             "(--rescore-margin-s), and stopped (rc 5) the margin before they are used up. "
+                             "'none': no limit (WATCHER's Step 3 limit is 0, as WATCHER treats it). "
+                             "A value that is not a finite number is refused (rc 2).")
+    parser.add_argument('--rescore-margin-s', type=float, default=None,
+                        help="With --continue-manifest: seconds the re-score's stop comes before the time "
+                             "left is used up (owner 2026-12-19 19:28). Default and bounds: the registered "
+                             "setting rescore_margin_s (agents/registry/parameter_registry.py).")
     parser.add_argument('--fleet-config', default='distributed_config.json',
                         help="Fleet definition the execution set is resolved against (default: "
                              "distributed_config.json); --config may be a subset of it.")
@@ -1477,7 +2059,7 @@ Examples:
     
     # [s36a O-6] resolve the set before anything reads the node list
     resolved_set = None
-    _errs: Tuple[type, ...] = (LocalTreeError, RunDirExistsError)
+    _errs: Tuple[type, ...] = (LocalTreeError, RunDirExistsError, RescoreError)
     # [s42a] DEFAULT FOLLOW (owner ruling 2026-12-02, OWNER_RULING_step23_default_follow_20261202.txt):
     # --rig-profile beats TFM_RIG_PROFILE beats 'default' (the map's default_profile,
     # what WATCHER and Step 1 resolve). The one opt-out is the exact value 'config'
@@ -1500,7 +2082,7 @@ Examples:
                   f"step23_endpoints.py, which cannot be imported: {type(e).__name__}: {e}. "
                   f"TFM_RIG_PROFILE=config uses the --config addresses on purpose.")
             return 2
-        _errs = (LocalTreeError, RunDirExistsError, Step23EndpointError)
+        _errs = (LocalTreeError, RunDirExistsError, RescoreError, Step23EndpointError)
         _req = requested_profile(args.rig_profile)
         if _req is not None:
             try:
@@ -1525,9 +2107,32 @@ Examples:
             resolved_set=resolved_set,
             allow_unmapped_local_paths=args.allow_unmapped_local_paths,
         )
+        if args.continue_manifest:
+            # [B137] the re-score of discarded rigs' jobs: localhost only, this run's folder
+            if args.time_left_s is None or args.preserve_paths or args.dry_run:
+                print("ERROR: --continue-manifest needs --time-left-s, and takes neither "
+                      "--preserve-paths nor --dry-run")
+                return 2
+            out = coordinator.rescore(args.continue_manifest, args.redo_nodes.replace(',', ' ').split(),
+                                      None if args.time_left_s == 'none' else args.time_left_s,
+                                      margin_s=args.rescore_margin_s)
+            if out.get("overran"):
+                # [s444a; owner 2026-12-19 19:28, point 6] one ERROR line per stop: the shell's
+                # (utils/step3_results.py overran, with "What to do"); this line is not an ERROR line
+                print(f"[B137] the re-score overran the time this run had left (less the "
+                      f"{out['margin_seconds']:.0f} s margin) and was stopped (estimate "
+                      f"{out['estimate_seconds']:.0f} s, {out['time_left_at_start_seconds']:.0f} s left at its "
+                      f"start, ran {out['ran_seconds']:.0f} s); nothing of it is taken (exit {RESCORE_OVERRAN_RC})")
+                return RESCORE_OVERRAN_RC
+            return 0 if out["failed"] == 0 else 1
         results = coordinator.run()
+    except RescoreTooLongError as e:
+        # [s444a] in the re-score the shell prints the one ERROR line of the stop
+        print(f"[B137] re-score refused: {e}" if args.continue_manifest else f"ERROR: {e}")
+        return 4
     except _errs as e:
-        print(f"ERROR: {e}")
+        print(f"[B137] re-score refused: {e}" if args.continue_manifest and isinstance(e, RescoreError)
+              else f"ERROR: {e}")
         return 2
     
     # Output results JSON for pipeline integration

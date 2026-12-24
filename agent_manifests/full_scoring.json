@@ -125,7 +125,8 @@
     "mod": 1000,
     "batch_size": 100,
     "output_file": "survivors_with_scores.json",
-    "step2_apply": null
+    "step2_apply": null,
+    "rescore_margin_s": null
   },
   "evaluation_params": {
     "confidence_formula": "bit_length",

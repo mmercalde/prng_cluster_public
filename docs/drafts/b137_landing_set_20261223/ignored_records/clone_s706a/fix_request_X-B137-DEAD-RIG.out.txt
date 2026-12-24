@@ -1,0 +1,59 @@
+S1, searches re-run on main: at line 5
+S2, B137 row line: at line 8
+S3, B208 count: at line 8
+S4, header line: at line 8
+S5, B145 row line: at line 10
+L1, row B137: at line 16
+L2, row B145: at line 37
+L3, the multiset row: at line 41
+L4, label table: at line 57
+L5, item 36: at line 273
+L6, old producers: at line 278
+L7, limit 5: at line 292
+M1, main moved: at line 66
+P1, review clone (the folder is not on main): at line 66
+P2, review class: at line 66
+P3, allowed answers: at line 161
+--- /home/michael/s706a_inputs/b137/req/X-B137-DEAD-RIG_R2_ALPHA_REVIEW_REQUEST.md
++++ <copy>/b137_fixed.md
+@@ -5,2 +5 @@
+-**Searches run** (round 3, at `ffdec6d`; the first two repeated on `eb11b1b` for round 4, on `aafa0c0` for its completion and on `d1ec02e` for the last fix; every search
+-below run again on `b6f5e60` for this request, and the counts are from that run):
++**Searches run** (round 3, at `ffdec6d`; the first two repeated on `eb11b1b` for round 4, on `aafa0c0` for its completion and on `d1ec02e` for the last fix; every search below run again on `b6f5e60` for this request and again on `665e8b4`, main now, by s706a; the counts and line numbers are from the run on `665e8b4`):
+@@ -9,2 +8 @@
+-- `grep -n -E '^\| *B137 ' docs/TODO_CONSOLIDATED.md`: one row, `:407`. `grep -rn 'B208' docs/`: two lines, the to-do header `:5` and a copy of it
+-  (`docs/drafts/nw_landing_set_20261223/todo_edit.diff:10`); both say that B208 is not on the list, so the number is free. The to-do header `:21` (B195 to B199 reserved).
++- `grep -n -E '^\| *B137 ' docs/TODO_CONSOLIDATED.md`: one row, `:409`. `grep -rn 'B208' docs/`: four lines, the to-do header `:7` and three copies of it (`docs/drafts/nw_landing_set_20261223/todo_edit.diff:10`, `docs/drafts/b156_landing_set_20261223/todo_edit.diff:7` and `:10`); all four say that B208 is not on the list, so the number is free. The to-do header `:23` (B195 to B199 reserved).
+@@ -12 +10 @@
+-- `grep -rlE 'B145|P-Q3'` over the files of the first search and `docs/exchange/`: two files, the to-do list (row `:415`) and `docs/exchange/from_beta/X-ONE-DATASET_R2_BETA_REVIEW.md`.
++- `grep -rlE 'B145|P-Q3'` over the files of the first search and `docs/exchange/`: two files, the to-do list (row `:417`) and `docs/exchange/from_beta/X-ONE-DATASET_R2_BETA_REVIEW.md`.
+@@ -18 +16 @@
+-- Row B137 `docs/TODO_CONSOLIDATED.md:407`: the five recommendations accepted (owner 2026-12-11 12:11). Recommendation
++- Row B137 `docs/TODO_CONSOLIDATED.md:409`: the five recommendations accepted (owner 2026-12-11 12:11). Recommendation
+@@ -39 +37 @@
+-- Row B145 `docs/TODO_CONSOLIDATED.md:415` and `docs/exchange/DEFERRED.md:48` (your X-ONE-DATASET R1 Q3): the subject of the last question, M1 item 36.
++- Row B145 `docs/TODO_CONSOLIDATED.md:417` and `docs/exchange/DEFERRED.md:48` (your X-ONE-DATASET R1 Q3): the subject of the last question, M1 item 36.
+@@ -43 +41 @@
+-- The Q5 merge-read weakness: `docs/TODO_CONSOLIDATED.md:204` (the "multiset of seeds only" row).
++- The Q5 merge-read weakness: `docs/TODO_CONSOLIDATED.md:206` (the "multiset of seeds only" row).
+@@ -59 +57 @@
+-| Q2, Q5 | not changed; Q5 ALREADY RECORDED (`:204`) |
++| Q2, Q5 | not changed; Q5 ALREADY RECORDED (`:206`) |
+@@ -68 +66,2 @@
+-Base: built on `d1ec02ecf90452ad57f00c345e705af469f375f8`. Main is now `b6f5e60f32ebf1e0a4fb5e0bbe83dd460153a2a5`; only files in `docs/exchange/` changed between the two, and the package applies to it cleanly. The package, its last part and `READY_b137_r4c.md` are in `docs/drafts/b137_r4c_20261223/`. The earlier papers
++**Class.** Before commit: coordinator code (`scripts_coordinator.py`) and the launch path of runs that count (`run_step3_full_scoring.sh`, and now Step 2's `run_scorer_meta_optimizer.sh`), as in R1.
++Base: built on `d1ec02ecf90452ad57f00c345e705af469f375f8`. Main is now `665e8b4d3be0a844cdf8df8539c74acdbad36d39`. Between the two, the commits up to `b6f5e60` changed only files in `docs/exchange/`; the two after it changed `docs/TFM_DECLARED_TEST.md`, `docs/TODO_CONSOLIDATED.md` (rows added, so its line numbers in this request are those on `665e8b4`), one folder under `docs/drafts/`, and B156's `scripts/proof_lane.py`, its policy file and five test files. None of them is a file of the package, and the package applies to `665e8b4` cleanly. The package, its last part and `READY_b137_r4c.md` are in `docs/drafts/b137_r4c_20261223/` in the review clone `~/tfm_worktrees/b137-beta-r2-20261223` on VM101: HEAD `d1ec02ecf90452ad57f00c345e705af469f375f8`, no remote; the package is applied and not committed. That folder is not on main. Its `logs/` folder is git-ignored and is there as plain files. The earlier papers
+@@ -163,0 +163,2 @@
++Allowed answers: `NO OBJECTION` · `OBJECTION` (with `LIVE` or `THEORETICAL`) · `SUGGESTION` · `NEEDS EVIDENCE`.
++
+@@ -275 +276 @@
+-**Item 36, question 0.** This question belongs to M1 item 36 (row B145, `docs/TODO_CONSOLIDATED.md:415`, a job file of its own for each Step 3 run), not to B137.
++**Item 36, question 0.** This question belongs to M1 item 36 (row B145, `docs/TODO_CONSOLIDATED.md:417`, a job file of its own for each Step 3 run), not to B137.
+@@ -280 +281 @@
+-   - (c) Do not build now. Narrow B145 to writers that ignore the lock, and retire or lock the old producers under `docs/TODO_CONSOLIDATED.md:206`.
++   - (c) Do not build now. Narrow B145 to writers that ignore the lock, and retire or lock the old producers under `docs/TODO_CONSOLIDATED.md:208`.
+@@ -294 +295 @@
+-5. Not changed: Q2 (the pid-reuse comment), Q5 (`docs/TODO_CONSOLIDATED.md:204`), Q8, round 2's limits.
++5. Not changed: Q2 (the pid-reuse comment), Q5 (`docs/TODO_CONSOLIDATED.md:206`), Q8, round 2's limits.
+
+written <copy>/b137_fixed.md: sha256 3900fee9719246a89c15e8b51e121f8e7b2f7ce04f8381655544f69bbace572b, 301 lines

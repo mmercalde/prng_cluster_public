@@ -1,0 +1,46 @@
+== 1. every cut position of the line (0 = nothing of the line; 10 = right after 'S109F_SHA '; 74 = whole hash; whole line = 92 / 94)
+train, right hash: no_answer at 0-73,93; stop at 74-92 | Step 2 = Step 3, exit 255 = exit 0, both locales: True
+train, other draws: no_answer at 0-10; stop at 11-93 | Step 2 = Step 3, exit 255 = exit 0, both locales: True
+train, right but character 31 differs: no_answer at 0-40; stop at 41-93 | Step 2 = Step 3, exit 255 = exit 0, both locales: True
+holdout, right hash: no_answer at 0-73,95; stop at 74-94 | Step 2 = Step 3, exit 255 = exit 0, both locales: True
+holdout, other draws: no_answer at 0-11; stop at 12-95 | Step 2 = Step 3, exit 255 = exit 0, both locales: True
+== 2. a full-length line, ONE byte of the hash replaced by every other byte value; the reply breaks off after the line. Ruled: stop
+right draws, position 0, C.UTF-8: not a stop for byte ['0xa', '0x20']
+right draws, position 0, C: not a stop for byte ['0xa', '0x20']
+right draws, position 1, C.UTF-8: not a stop for byte ['0xa', '0x20']
+right draws, position 1, C: not a stop for byte ['0xa', '0x20']
+right draws, position 30, C.UTF-8: not a stop for byte ['0xa', '0x20']
+right draws, position 30, C: not a stop for byte ['0xa', '0x20']
+right draws, position 63, C.UTF-8: not a stop for byte ['0x0', '0xa', '0x20']
+right draws, position 63, C: not a stop for byte ['0x0', '0xa', '0x20']
+other draws, position 0, C.UTF-8: not a stop for byte ['0xa', '0x20']
+other draws, position 0, C: not a stop for byte ['0xa', '0x20']
+other draws, position 1, C.UTF-8: not a stop for byte []
+other draws, position 1, C: not a stop for byte []
+other draws, position 30, C.UTF-8: not a stop for byte []
+other draws, position 30, C: not a stop for byte []
+other draws, position 63, C.UTF-8: not a stop for byte []
+other draws, position 63, C: not a stop for byte []
+== 2b. that byte is a space, every position
+right draws, run_scorer_meta_optimizer.sh: not a stop at positions 0-63
+right draws, run_step3_full_scoring.sh: not a stop at positions 0-63
+other draws, run_scorer_meta_optimizer.sh: not a stop at positions 0
+other draws, run_step3_full_scoring.sh: not a stop at positions 0
+== 3. named replies: (exit 255 / exit 0) package Step 2, package Step 3, base Step 2, base Step 3
+whole and right: no_answer/pass | no_answer/pass | no_answer/pass | no_answer/pass
+complete reply, train hash 30 right characters, name whole: no_answer/stop | no_answer/stop | no_answer/stop | no_answer/stop
+complete reply, train line ends after 30 right characters: no_answer/gone | no_answer/gone | no_answer/gone | no_answer/gone
+complete reply, train line ends after 'S109F_SHA ': no_answer/gone | no_answer/gone | pass/pass | pass/pass
+text 'S109F_SHA is my name' + whole and right: stop/stop | stop/stop | no_answer/pass | no_answer/pass
+text 'S109F_SHA ' + whole and right: no_answer/pass | no_answer/pass | pass/pass | pass/pass
+text 'S109F_MISSING x' + train cut at 30 right: stop/stop | stop/stop | no_answer/no_answer | no_answer/no_answer
+text 'S109F_SHAKE' + train cut at 30 right: no_answer/no_answer | no_answer/no_answer | no_answer/no_answer | no_answer/no_answer
+tag of the train line damaged, train hash cut at 30, holdout cut at 30 right: stop/stop | stop/stop | no_answer/no_answer | no_answer/no_answer
+tag of the train line damaged, other draws, 30 characters: no_answer/no_answer | no_answer/no_answer | no_answer/no_answer | no_answer/no_answer
+30 right characters then CR: stop/stop | stop/stop | no_answer/no_answer | no_answer/no_answer
+30 right characters, END glued on: stop/stop | stop/stop | no_answer/no_answer | no_answer/no_answer
+== 4. 4000 random replies (seed 661): Step 2 against Step 3, and Step 2 on base against the package
+Step 2 and Step 3 differ: 0
+base Step 2 refused, package passes: 0
+base Step 2 passes, package refuses: 121 {'holds a full 64-hex line that is not whole, or two hashes for one file': 89, "only an extra SHORT line that starts 'S109F_SHA '": 31, 'no END (cut after a space)': 1}
+package passes without READY, END and both right lines: 0 []

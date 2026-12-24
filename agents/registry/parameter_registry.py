@@ -528,6 +528,23 @@ PARAMETER_REGISTRIES: Dict[str, ScriptParameterRegistry] = {
             ),
         ]
     ),
+    "scripts_coordinator.py": ScriptParameterRegistry(
+        script_name="scripts_coordinator.py",
+        description="Steps 2-3 job coordinator; its B137 re-score (--continue-manifest) is run by run_step3_full_scoring.sh",
+        parameters=[
+            ParameterSpec(
+                name='rescore_margin_s',
+                cli_flag='--rescore-margin-s',
+                param_type=ParamType.FLOAT,
+                description="[B137; owner 2026-12-19 19:28, points 1-2] seconds the re-score's stop comes before the Step 3 time left is used up, so its record and the one ERROR line, or the tail after a re-score that ended in time (second check, merge, Phase 6), come before WATCHER's kill. Also taken off the time left in the fit check. run_step3_full_scoring.sh --rescore-margin-s passes it on; unset = this default (measured parts: READY_s444a).",
+                min_value=0.0,
+                max_value=1800.0,
+                default=180.0,
+                affects_runtime=True,
+                # registered by s444a (B137 fix round 2); read by scripts_coordinator.py rescore_margin_s()
+            ),
+        ]
+    ),
 }
 
 

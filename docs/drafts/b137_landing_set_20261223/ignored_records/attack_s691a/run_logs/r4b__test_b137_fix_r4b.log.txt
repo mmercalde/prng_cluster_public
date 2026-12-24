@@ -1,0 +1,56 @@
+................FF......FF..................FFFFFFF.F....                [100%]
+=================================== FAILURES ===================================
+E   AssertionError: empty named: ['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read']
+    assert (True and 1 == (1 + True))
+     +  where True = <built-in method startswith of str object at 0x7cd15e0c5e30>('UNAVAILABLE:')
+     +    where <built-in method startswith of str object at 0x7cd15e0c5e30> = 'UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read'.startswith
+     +  and   1 = len(['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read'])
+/tmp/s691a_Ji7b/r4b/tests/test_b137_fix_r4b.py:103: AssertionError: empty named: ['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read']
+E   AssertionError: empty named: ['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read']
+    assert (True and 1 == (1 + True))
+     +  where True = <built-in method startswith of str object at 0x7cd15e0c6230>('UNAVAILABLE:')
+     +    where <built-in method startswith of str object at 0x7cd15e0c6230> = 'UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read'.startswith
+     +  and   1 = len(['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read'])
+/tmp/s691a_Ji7b/r4b/tests/test_b137_fix_r4b.py:103: AssertionError: empty named: ['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read']
+E   AssertionError: named holdout_first: ['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read']
+    assert (True and 1 == (1 + True))
+     +  where True = <built-in method startswith of str object at 0x7cd15e0c6230>('UNAVAILABLE:')
+     +    where <built-in method startswith of str object at 0x7cd15e0c6230> = 'UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read'.startswith
+     +  and   1 = len(['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read'])
+/tmp/s691a_Ji7b/r4b/tests/test_b137_fix_r4b.py:103: AssertionError: named holdout_first: ['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read']
+E   AssertionError: named holdout_first: ['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read']
+    assert (True and 1 == (1 + True))
+     +  where True = <built-in method startswith of str object at 0x7cd15e0c7f30>('UNAVAILABLE:')
+     +    where <built-in method startswith of str object at 0x7cd15e0c7f30> = 'UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read'.startswith
+     +  and   1 = len(['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read'])
+/tmp/s691a_Ji7b/r4b/tests/test_b137_fix_r4b.py:103: AssertionError: named holdout_first: ['UNAVAILABLE: no complete reply from the node (exit 255); copies not re-read']
+E   RuntimeError: rule_off: anchor found 0 times
+/tmp/s691a_Ji7b/r4b/tests/test_b137_fix_r4b.py:179: RuntimeError: rule_off: anchor found 0 times
+E   RuntimeError: agreeing_prefix_fails: anchor found 0 times
+/tmp/s691a_Ji7b/r4b/tests/test_b137_fix_r4b.py:179: RuntimeError: agreeing_prefix_fails: anchor found 0 times
+E   RuntimeError: first_character_not_compared: anchor found 0 times
+/tmp/s691a_Ji7b/r4b/tests/test_b137_fix_r4b.py:179: RuntimeError: first_character_not_compared: anchor found 0 times
+E   RuntimeError: only_the_first_character_compared: anchor found 0 times
+/tmp/s691a_Ji7b/r4b/tests/test_b137_fix_r4b.py:179: RuntimeError: only_the_first_character_compared: anchor found 0 times
+E   RuntimeError: last_received_character_not_compared: anchor found 0 times
+/tmp/s691a_Ji7b/r4b/tests/test_b137_fix_r4b.py:179: RuntimeError: last_received_character_not_compared: anchor found 0 times
+E   RuntimeError: empty_digest_fails: anchor found 0 times
+/tmp/s691a_Ji7b/r4b/tests/test_b137_fix_r4b.py:179: RuntimeError: empty_digest_fails: anchor found 0 times
+E   RuntimeError: case_ignored: anchor found 0 times
+/tmp/s691a_Ji7b/r4b/tests/test_b137_fix_r4b.py:179: RuntimeError: case_ignored: anchor found 0 times
+E   RuntimeError: any_file_will_do: anchor found 0 times
+/tmp/s691a_Ji7b/r4b/tests/test_b137_fix_r4b.py:179: RuntimeError: any_file_will_do: anchor found 0 times
+=========================== short test summary info ============================
+FAILED tests/test_b137_fix_r4b.py::test_rule[empty-run_scorer_meta_optimizer.sh]
+FAILED tests/test_b137_fix_r4b.py::test_rule[empty-run_step3_full_scoring.sh]
+FAILED tests/test_b137_fix_r4b.py::test_rule[named-run_scorer_meta_optimizer.sh]
+FAILED tests/test_b137_fix_r4b.py::test_rule[named-run_step3_full_scoring.sh]
+FAILED tests/test_b137_fix_r4b.py::test_mutant_r4b[rule_off] - RuntimeError: ...
+FAILED tests/test_b137_fix_r4b.py::test_mutant_r4b[agreeing_prefix_fails] - R...
+FAILED tests/test_b137_fix_r4b.py::test_mutant_r4b[first_character_not_compared]
+FAILED tests/test_b137_fix_r4b.py::test_mutant_r4b[only_the_first_character_compared]
+FAILED tests/test_b137_fix_r4b.py::test_mutant_r4b[last_received_character_not_compared]
+FAILED tests/test_b137_fix_r4b.py::test_mutant_r4b[empty_digest_fails] - Runt...
+FAILED tests/test_b137_fix_r4b.py::test_mutant_r4b[case_ignored] - RuntimeErr...
+FAILED tests/test_b137_fix_r4b.py::test_mutant_r4b[any_file_will_do] - Runtim...
+12 failed, 45 passed in 79.34s (0:01:19)

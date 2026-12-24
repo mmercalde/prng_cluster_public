@@ -1,0 +1,99 @@
+"""fix_request_X-B137-DEAD-RIG.py (s706a, 2026-12-23)
+
+Apply the corrections of RELAY_CHECK_X-B137-DEAD-RIG.md to a COPY of the final R2 request and
+print a unified diff. The input file is never written.
+
+Usage: python3 -I fix_request_X-B137-DEAD-RIG.py <request in> <corrected copy out>
+       (input: X-B137-DEAD-RIG_R2_ALPHA_REVIEW_REQUEST.md, sha256 77cdb1a8...; the output path
+       must not exist yet)
+Each old text must occur exactly once; spaces in it may be line breaks in the request.
+Line numbers of docs/TODO_CONSOLIDATED.md are those on main 665e8b4 (B156 added two header lines
+and three rows: :5 -> :7, :21 -> :23, :204 -> :206, :206 -> :208, :407 -> :409, :415 -> :417).
+"""
+import difflib, hashlib, re, sys
+from pathlib import Path
+
+IN_SHA = "77cdb1a86c65ce8916468021ebf5eebd4d591fe83cd44e5aad03543186a2e407"
+MAIN = "665e8b4d3be0a844cdf8df8539c74acdbad36d39"
+BASE = "d1ec02ecf90452ad57f00c345e705af469f375f8"
+
+EDITS = [
+    # The searches block: true of b6f5e60, re-run on 665e8b4 so it holds on main.
+    ("S1, searches re-run on main",
+     "every search below run again on `b6f5e60` for this request, and the counts are from that run):",
+     "every search below run again on `b6f5e60` for this request and again on `665e8b4`, main now, by s706a; the counts and line numbers are from"
+     " the run on `665e8b4`):"),
+    ("S2, B137 row line",
+     "one row, `:407`.",
+     "one row, `:409`."),
+    ("S3, B208 count",
+     "`grep -rn 'B208' docs/`: two lines, the to-do header `:5` and a copy of it (`docs/drafts/nw_landing_set_20261223/todo_edit.diff:10`); both say"
+     " that B208 is not on the list, so the number is free.",
+     "`grep -rn 'B208' docs/`: four lines, the to-do header `:7` and three copies of it (`docs/drafts/nw_landing_set_20261223/todo_edit.diff:10`,"
+     " `docs/drafts/b156_landing_set_20261223/todo_edit.diff:7` and `:10`); all four say that B208 is not on the list, so the number is free."),
+    ("S4, header line",
+     "The to-do header `:21` (B195 to B199 reserved).",
+     "The to-do header `:23` (B195 to B199 reserved)."),
+    ("S5, B145 row line",
+     "two files, the to-do list (row `:415`)",
+     "two files, the to-do list (row `:417`)"),
+    # Untrue on main 665e8b4: to-do line numbers read without a commit.
+    ("L1, row B137", "Row B137 `docs/TODO_CONSOLIDATED.md:407`", "Row B137 `docs/TODO_CONSOLIDATED.md:409`"),
+    ("L2, row B145", "Row B145 `docs/TODO_CONSOLIDATED.md:415`", "Row B145 `docs/TODO_CONSOLIDATED.md:417`"),
+    ("L3, the multiset row", "The Q5 merge-read weakness: `docs/TODO_CONSOLIDATED.md:204`",
+     "The Q5 merge-read weakness: `docs/TODO_CONSOLIDATED.md:206`"),
+    ("L4, label table", "Q5 ALREADY RECORDED (`:204`)", "Q5 ALREADY RECORDED (`:206`)"),
+    ("L5, item 36", "(row B145, `docs/TODO_CONSOLIDATED.md:415`,", "(row B145, `docs/TODO_CONSOLIDATED.md:417`,"),
+    ("L6, old producers", "retire or lock the old producers under `docs/TODO_CONSOLIDATED.md:206`.",
+     "retire or lock the old producers under `docs/TODO_CONSOLIDATED.md:208`."),
+    ("L7, limit 5", "Q5 (`docs/TODO_CONSOLIDATED.md:204`)", "Q5 (`docs/TODO_CONSOLIDATED.md:206`)"),
+    # Untrue on main 665e8b4: what changed since the base.
+    ("M1, main moved",
+     "Main is now `b6f5e60f32ebf1e0a4fb5e0bbe83dd460153a2a5`; only files in `docs/exchange/` changed between the two, and the package applies to it"
+     " cleanly.",
+     f"Main is now `{MAIN}`. Between the two, the commits up to `b6f5e60` changed only files in `docs/exchange/`; the two after it changed"
+     " `docs/TFM_DECLARED_TEST.md`, `docs/TODO_CONSOLIDATED.md` (rows added, so its line numbers in this request are those on `665e8b4`), one"
+     " folder under `docs/drafts/`, and B156's `scripts/proof_lane.py`, its policy file and five test files. None of them is a file of the"
+     " package, and the package applies to `665e8b4` cleanly."),
+    # Layout the protocol asks for and the request lacks.
+    ("P1, review clone (the folder is not on main)",
+     "The package, its last part and `READY_b137_r4c.md` are in `docs/drafts/b137_r4c_20261223/`.",
+     "The package, its last part and `READY_b137_r4c.md` are in `docs/drafts/b137_r4c_20261223/` in the review clone"
+     f" `~/tfm_worktrees/b137-beta-r2-20261223` on VM101: HEAD `{BASE}`, no remote; the package is applied and not committed. That folder is"
+     " not on main. Its `logs/` folder is git-ignored and is there as plain files."),
+    ("P2, review class",
+     f"Base: built on `{BASE}`.",
+     "**Class.** Before commit: coordinator code (`scripts_coordinator.py`) and the launch path of runs that count (`run_step3_full_scoring.sh`,"
+     f" and now Step 2's `run_scorer_meta_optimizer.sh`), as in R1.\nBase: built on `{BASE}`."),
+    ("P3, allowed answers",
+     "## Questions",
+     "## Questions\n\nAllowed answers: `NO OBJECTION` · `OBJECTION` (with `LIVE` or `THEORETICAL`) · `SUGGESTION` · `NEEDS EVIDENCE`."),
+]
+
+
+def main():
+    src, out = Path(sys.argv[1]), Path(sys.argv[2])
+    raw = src.read_bytes()
+    if hashlib.sha256(raw).hexdigest() != IN_SHA:
+        sys.exit(f"REFUSED: {src} is not the request this script was written for (sha256)")
+    if out.exists():
+        sys.exit(f"REFUSED: {out} exists")
+    old_text = raw.decode("utf-8")
+    text = old_text
+    for name, old, new in EDITS:
+        pat = r"\s+".join(map(re.escape, old.split()))
+        if name.startswith("P3"):
+            pat = r"^## Questions$"
+        hits = list(re.finditer(pat, text, re.M))
+        if len(hits) != 1:
+            sys.exit(f"REFUSED: {name}: old text found {len(hits)} times")
+        h = hits[0]
+        print(f"{name}: at line {text.count(chr(10), 0, h.start()) + 1}")
+        text = text[:h.start()] + new + text[h.end():]
+    out.write_text(text, encoding="utf-8")
+    sys.stdout.writelines(difflib.unified_diff(old_text.splitlines(True), text.splitlines(True),
+                                               str(src), str(out), n=0))
+    print(f"\nwritten {out}: sha256 {hashlib.sha256(text.encode()).hexdigest()}, {text.count(chr(10))} lines")
+
+
+main()

@@ -1,0 +1,314 @@
+diff --git a/run_scorer_meta_optimizer.sh b/run_scorer_meta_optimizer.sh
+index f63f3e4..c2c8b4b 100755
+--- a/run_scorer_meta_optimizer.sh
++++ b/run_scorer_meta_optimizer.sh
+@@ -332,26 +332,26 @@ _ramdisk_recheck_probe() {
+ # Prints the problems (one per line, empty = node OK). Exit status always 0.
+ _ramdisk_recheck_node() {
+     local node="$1" dir="$2"; shift 2
+-    local names=("$@") probe out rc=0 line n got ready=0 nodir=0 ended=0 odd="" k=0 want wants=()   # [B137 r4, F5] odd: reply lines that fail the check without being whole; k: file lines so far; wants: the expected sha256 in the order the probe prints the files
++    local names=("$@") probe out rc=0 line n got ready=0 nodir=0 ended=0 odd="" short="" begun=0 eof eot="<s672a:end>" k=0 want wants=()   # [B137 r4, F5] odd: reply lines that fail the check without being whole; short: the same for lines without a full sha256; begun: the probe's first line was read; eot: put after the last byte received, eof=1: this line was still open there (cut); k: file lines so far; wants: the expected sha256 in the order the probe prints the files
+     local -A seen=()
+     probe=$(_ramdisk_recheck_probe "$dir" "${names[@]}"); for n in "${names[@]}"; do wants+=("${_RC_WANT[$n]:-}"); done
+     if [ "$node" = "localhost" ]; then
+-        out=$(bash -c "$probe" 2>/dev/null) || rc=$?
++        out=$(bash -c "$probe" 2>/dev/null || rc=$?; printf %s "$eot"; exit "$rc") || rc=$?
+     else
+         # same call shape as ramdisk_preload.sh verify_ramdisk_files (ssh NODE "CMD"), so every
+         # harness that models the preload's ssh also models this probe
+-        out=$(ssh "$node" "$probe" 2>/dev/null) || rc=$?
++        out=$(ssh "$node" "$probe" 2>/dev/null || rc=$?; printf %s "$eot"; exit "$rc") || rc=$?
+     fi
+     # parsed in bash, no pipes: under the callers' set -o pipefail an early-exiting reader
+     # (grep -q, awk exit) can fail a pipeline and turn a good reply into a refusal
+-    while IFS= read -r line; do
+-        case "$line" in
++    while IFS= read -r line; do eof=0; [[ "$line" != *"$eot" ]] || { eof=1; line=${line%"$eot"}; }
++        [[ "$begun" -eq 1 || "$line" != S109F_@(READY|NOREADY|NODIR) ]] || { begun=1; k=0; short=""; }; case "$line" in   # [r4c] a line before the probe's first line is a login text: no file line, and no evidence unless it holds a full sha256
+             S109F_END)     ended=1 ;;
+             S109F_READY)   ready=1 ;;
+             S109F_NODIR)   nodir=1 ;;
+-            *) [[ "$line" != "S109F_"@(SHA|MISSING)" "* ]] || k=$((k+1)); want="${wants[k>0?k-1:0]:-}"; n=${line#S109F_SHA }; got=${n%% *}; n=${n#* }; if [[ "$line" == "S109F_SHA $got $n" && -n "$n" && -n "${_RC_WANT[$n]:-}" ]]; then [[ "${seen[$n]:-}" =~ ^[0-9a-f]{64}$ && "${seen[$n]}" != "${_RC_WANT[$n]}" ]] || seen[$n]=$got; want="${_RC_WANT[$n]:-}"; [[ ! "$got" =~ ^[0-9a-f]{64}$ ]] || continue; fi; [[ ! "$line" =~ [[:xdigit:]]{64} ]] || odd="${odd:+$odd$'\n'}$dir: sha256 ${BASH_REMATCH[0]:0:12} in a reply line that is incomplete or unreadable"; [[ "$line" != "S109F_SHA "* || "$line" =~ [[:xdigit:]]{64} || "$want" == "$got"* ]] || { [[ "$got" =~ ^[[:xdigit:]]* ]]; odd="${odd:+$odd$'\n'}$dir: sha256 ${BASH_REMATCH[0]:0:12} (cut or damaged, and not how the source's ${want:0:12} goes) in a reply line that is incomplete or unreadable"; } ;;   # [B137 r4, F5; owner 2026-12-23 8:54 AM] whole = a full sha256 and a complete expected name; a line that is not whole fails the check when it holds a full sha256, or [r4b; ruling 2026-12-23 10:40 AM] when it starts "S109F_SHA " and the characters received differ from the expected sha256 at any position; when all of them agree so far, and for any other line: as before
++            *) [[ "$line" != "S109F_"@(SHA|MISSING)" "* ]] || k=$((k+1)); want="${wants[k>0?k-1:0]:-}"; n=${line#S109F_SHA }; got=${n%% *}; n=${n#* }; if [[ "$line" == "S109F_SHA $got $n" && -n "$n" && -n "${_RC_WANT[$n]:-}" ]]; then [[ "${seen[$n]:-}" =~ ^[0-9a-f]{64}$ && "${seen[$n]}" != "${_RC_WANT[$n]}" ]] || seen[$n]=$got; want="${_RC_WANT[$n]:-}"; [[ ! "$got" =~ ^[0-9a-f]{64}$ ]] || continue; fi; [[ ! "$line" =~ [[:xdigit:]]{64} ]] || odd="${odd:+$odd$'\n'}$dir: sha256 ${BASH_REMATCH[0]:0:12} in a reply line that is incomplete or unreadable"; [[ "$line" != "S109F_SHA "* || "$line" =~ [[:xdigit:]]{64} || ( "$eof" -eq 1 && "$want" == "${line#S109F_SHA }"* ) ]] || { [[ "$got" =~ ^[[:xdigit:]]* ]]; short="${short:+$short$'\n'}$dir: sha256 ${BASH_REMATCH[0]:0:12} (cut or damaged, and not how the source's ${want:0:12} goes) in a reply line that is incomplete or unreadable"; } ;;   # [B137 r4, F5; owner 2026-12-23 8:54 AM] whole = a full sha256 and a complete expected name; a line that is not whole fails the check when it holds a full sha256, or [r4b, r4c; rulings 2026-12-23 10:40 AM, 2:22 PM] when it starts "S109F_SHA " and what follows is not exactly the expected characters (a space, a line end or a name too early included); only a line the reply broke off in, with every character received right (or none), is no answer; any other line: as before
+         esac
+-    done <<< "$out"
++    done <<< "$out"; odd="$odd${short:+${odd:+$'\n'}$short}"
+     if [ "$rc" -ne 0 ] || [ "$ended" -ne 1 ]; then
+         echo "UNAVAILABLE: no complete reply from the node (exit $rc); copies not re-read"; for n in "${names[@]}"; do got="${seen[$n]:-}"; if [[ "$got" =~ ^[0-9a-f]{64}$ && "$got" != "${_RC_WANT[$n]}" ]]; then echo "$dir/$n: sha256 ${got:0:12} != source ${_RC_WANT[$n]:0:12} (in a reply that did not end, exit $rc)"; fi; done   # [B137 r3, Beta R1 Q6] a full digest of other bytes is still seen in a reply that did not end, listed after the UNAVAILABLE line (a digest of fewer than 64 hex is judged in the reader above)
+         [ -z "$odd" ] || echo "$odd"; return 0
+diff --git a/run_step3_full_scoring.sh b/run_step3_full_scoring.sh
+index 034d695..e7e0ae8 100755
+--- a/run_step3_full_scoring.sh
++++ b/run_step3_full_scoring.sh
+@@ -710,26 +710,26 @@ _ramdisk_recheck_probe() {
+ # Prints the problems (one per line, empty = node OK). Exit status always 0.
+ _ramdisk_recheck_node() {
+     local node="$1" dir="$2"; shift 2
+-    local names=("$@") probe out rc=0 line n got ready=0 nodir=0 ended=0 odd="" k=0 want wants=()   # [B137 r4, F5] odd: reply lines that fail the check without being whole; k: file lines so far; wants: the expected sha256 in the order the probe prints the files
++    local names=("$@") probe out rc=0 line n got ready=0 nodir=0 ended=0 odd="" short="" begun=0 eof eot="<s672a:end>" k=0 want wants=()   # [B137 r4, F5] odd: reply lines that fail the check without being whole; short: the same for lines without a full sha256; begun: the probe's first line was read; eot: put after the last byte received, eof=1: this line was still open there (cut); k: file lines so far; wants: the expected sha256 in the order the probe prints the files
+     local -A seen=()
+     probe=$(_ramdisk_recheck_probe "$dir" "${names[@]}"); for n in "${names[@]}"; do wants+=("${_RC_WANT[$n]:-}"); done
+     if [ "$node" = "localhost" ]; then
+-        out=$(bash -c "$probe" 2>/dev/null) || rc=$?
++        out=$(bash -c "$probe" 2>/dev/null || rc=$?; printf %s "$eot"; exit "$rc") || rc=$?
+     else
+         # same call shape as ramdisk_preload.sh verify_ramdisk_files (ssh NODE "CMD"), so every
+         # harness that models the preload's ssh also models this probe
+-        out=$(ssh "$node" "$probe" 2>/dev/null) || rc=$?
++        out=$(ssh "$node" "$probe" 2>/dev/null || rc=$?; printf %s "$eot"; exit "$rc") || rc=$?
+     fi
+     # parsed in bash, no pipes: under the callers' set -o pipefail an early-exiting reader
+     # (grep -q, awk exit) can fail a pipeline and turn a good reply into a refusal
+-    while IFS= read -r line; do
+-        case "$line" in
++    while IFS= read -r line; do eof=0; [[ "$line" != *"$eot" ]] || { eof=1; line=${line%"$eot"}; }
++        [[ "$begun" -eq 1 || "$line" != S109F_@(READY|NOREADY|NODIR) ]] || { begun=1; k=0; short=""; }; case "$line" in   # [r4c] a line before the probe's first line is a login text: no file line, and no evidence unless it holds a full sha256
+             S109F_END)     ended=1 ;;
+             S109F_READY)   ready=1 ;;
+             S109F_NODIR)   nodir=1 ;;
+-            *) [[ "$line" != "S109F_"@(SHA|MISSING)" "* ]] || k=$((k+1)); want="${wants[k>0?k-1:0]:-}"; n=${line#S109F_SHA }; got=${n%% *}; n=${n#* }; if [[ "$line" == "S109F_SHA $got $n" && -n "$n" && -n "${_RC_WANT[$n]:-}" ]]; then [[ "${seen[$n]:-}" =~ ^[0-9a-f]{64}$ && "${seen[$n]}" != "${_RC_WANT[$n]}" ]] || seen[$n]=$got; want="${_RC_WANT[$n]:-}"; [[ ! "$got" =~ ^[0-9a-f]{64}$ ]] || continue; fi; [[ ! "$line" =~ [[:xdigit:]]{64} ]] || odd="${odd:+$odd$'\n'}$dir: sha256 ${BASH_REMATCH[0]:0:12} in a reply line that is incomplete or unreadable"; [[ "$line" != "S109F_SHA "* || "$line" =~ [[:xdigit:]]{64} || "$want" == "$got"* ]] || { [[ "$got" =~ ^[[:xdigit:]]* ]]; odd="${odd:+$odd$'\n'}$dir: sha256 ${BASH_REMATCH[0]:0:12} (cut or damaged, and not how the source's ${want:0:12} goes) in a reply line that is incomplete or unreadable"; } ;;   # [B137 r4, F5; owner 2026-12-23 8:54 AM] whole = a full sha256 and a complete expected name; a line that is not whole fails the check when it holds a full sha256, or [r4b; ruling 2026-12-23 10:40 AM] when it starts "S109F_SHA " and the characters received differ from the expected sha256 at any position; when all of them agree so far, and for any other line: as before
++            *) [[ "$line" != "S109F_"@(SHA|MISSING)" "* ]] || k=$((k+1)); want="${wants[k>0?k-1:0]:-}"; n=${line#S109F_SHA }; got=${n%% *}; n=${n#* }; if [[ "$line" == "S109F_SHA $got $n" && -n "$n" && -n "${_RC_WANT[$n]:-}" ]]; then [[ "${seen[$n]:-}" =~ ^[0-9a-f]{64}$ && "${seen[$n]}" != "${_RC_WANT[$n]}" ]] || seen[$n]=$got; want="${_RC_WANT[$n]:-}"; [[ ! "$got" =~ ^[0-9a-f]{64}$ ]] || continue; fi; [[ ! "$line" =~ [[:xdigit:]]{64} ]] || odd="${odd:+$odd$'\n'}$dir: sha256 ${BASH_REMATCH[0]:0:12} in a reply line that is incomplete or unreadable"; [[ "$line" != "S109F_SHA "* || "$line" =~ [[:xdigit:]]{64} || ( "$eof" -eq 1 && "$want" == "${line#S109F_SHA }"* ) ]] || { [[ "$got" =~ ^[[:xdigit:]]* ]]; short="${short:+$short$'\n'}$dir: sha256 ${BASH_REMATCH[0]:0:12} (cut or damaged, and not how the source's ${want:0:12} goes) in a reply line that is incomplete or unreadable"; } ;;   # [B137 r4, F5; owner 2026-12-23 8:54 AM] whole = a full sha256 and a complete expected name; a line that is not whole fails the check when it holds a full sha256, or [r4b, r4c; rulings 2026-12-23 10:40 AM, 2:22 PM] when it starts "S109F_SHA " and what follows is not exactly the expected characters (a space, a line end or a name too early included); only a line the reply broke off in, with every character received right (or none), is no answer; any other line: as before
+         esac
+-    done <<< "$out"
++    done <<< "$out"; odd="$odd${short:+${odd:+$'\n'}$short}"
+     if [ "$rc" -ne 0 ] || [ "$ended" -ne 1 ]; then
+         echo "UNAVAILABLE: no complete reply from the node (exit $rc); copies not re-read"; for n in "${names[@]}"; do got="${seen[$n]:-}"; if [[ "$got" =~ ^[0-9a-f]{64}$ && "$got" != "${_RC_WANT[$n]}" ]]; then echo "$dir/$n: sha256 ${got:0:12} != source ${_RC_WANT[$n]:0:12} (in a reply that did not end, exit $rc)"; fi; done   # [B137 r3, Beta R1 Q6] a full digest of other bytes is still seen in a reply that did not end, listed after the UNAVAILABLE line (a digest of fewer than 64 hex is judged in the reader above)
+         [ -z "$odd" ] || echo "$odd"; return 0
+diff --git a/tests/test_b137_fix_r4.py b/tests/test_b137_fix_r4.py
+index c441d25..af2d466 100644
+--- a/tests/test_b137_fix_r4.py
++++ b/tests/test_b137_fix_r4.py
+@@ -51,9 +51,9 @@ SSH = R3.SSH_Q6.replace(_SILENCE, _SILENCE + r'''    cut_after_*)      # the rep
+     holdout_name_cut) echo S109F_READY; printf '%s' "S109F_SHA $Q6_BAD holdout_his"; exit 255 ;;
+     byte_cut)         echo S109F_READY; printf 'S109F_SHA %s train_\xffistory.json\n' "$Q6_BAD"; exit 255 ;;
+     byte_end)         printf '%s\n' "$bad" | LC_ALL=C sed 's/train_history/train_\xffistory/'; exit 0 ;;
+-    right_len_*)      # that many characters of the right train sha256, then the whole name; the reply does not end
+-                      k=${mode#right_len_}; t=$(printf '%s\n' "$real" | /bin/grep train_history); echo S109F_READY
+-                      echo "${t:0:$((10 + k))} train_history.json"; exit 255 ;;
++    text_len_*)       # [s672a] before the probe's first line: that many characters of the right train sha256, then the whole name
++                      k=${mode#text_len_}; t=$(printf '%s\n' "$real" | /bin/grep train_history)
++                      echo "${t:0:$((10 + k))} train_history.json"; echo S109F_READY; exit 255 ;;
+     len_*)            d=${mode#len_}; echo S109F_READY; x=$(printf '%s0' "$Q6_BAD"); echo "S109F_SHA ${x:0:$d} train_history.json"; exit 255 ;;
+     source_cut)       printf '%s\n' "$real" | /bin/grep -v '^S109F_END'; exit 255 ;;
+     holdout_cut)      echo S109F_READY; echo "S109F_SHA $Q6_BAD holdout_history.json"; exit 255 ;;
+@@ -113,7 +113,7 @@ CONTROLS = {        # as in round 3
+     "right_cut_inside_digest_then_silence": ([f"right_cut_{FULL - 1}", SIL], 0, "no_answer", False),
+ }
+ F7_TABLE = {        # s567a's rows: a6 (len63), a7 (then_*), a9 (holdout_only)
+-    "len63": (["right_len_63", SIL], 0, "no_answer", False),
++    "len63": (["text_len_63", SIL], 0, "no_answer", False),
+     "then_ready_gone": (["conflict_cut", "ready_gone"], 3, "mismatch", False),
+     "then_copies_gone": (["conflict_cut", "copies_gone"], 3, "mismatch", False),
+     "holdout_only": (["holdout_cut", SIL], 3, "mismatch", False),
+diff --git a/tests/test_b137_fix_r4b.py b/tests/test_b137_fix_r4b.py
+index 59d63e6..3cd0655 100644
+--- a/tests/test_b137_fix_r4b.py
++++ b/tests/test_b137_fix_r4b.py
+@@ -10,6 +10,8 @@ scripts, cut out of the shipped files. FAKE: ssh, scp.
+   2  A reply line "S109F_SHA ..." whose sha256 is not whole: the characters received differ from the expected sha256 at
+      any position -> failed check, exit 3, like a full wrong sha256 (attack A2, and the damaged character); all of them
+      agree so far -> no answer, as before. A line that is not in the reply's format is ignored, as before.
++     [s672a; ruling 2:22 PM] No answer only while the reply broke off in that line: a short sha256 followed by a space, a
++     name or a line end is a failed check (tests/test_b137_fix_r4c.py).
+   test_mutant_r4b: each part of the rule, broken alone, turns its own test red with its own words.
+ 
+     python3 -B -m pytest -q tests/test_b137_fix_r4b.py
+@@ -80,12 +82,12 @@ RULE = {
+     "first": {n: (P + flip(SRC, 0)[:n], True) for n in range(1, 64)},
+     "middle": {n: (P + flip(SRC, n // 2)[:n], True) for n in range(3, 64)},
+     "last": {n: (P + flip(SRC, n - 1)[:n], True) for n in range(1, 64)},
+-    "empty": {"cut": (P, False), "second": (T + P, False), "named": (P + " " + NAME + "\n", False)},
++    "empty": {"cut": (P, False), "second": (T + P, False), "named": (P + " " + NAME + "\n", True)},
+     "upper": {"train": (P + upper(SRC), True), "holdout": (T + P + upper(HOLD), True)},
+     "which_file": {"holdout": (T + P + HOLD[:k0], False), "trains_digest_for_holdout": (T + P + SRC[:k0], True),
+                    "holdouts_digest_for_train": (P + HOLD[:k0], True)},
+     "train_missing": {"holdout": (f"S109F_MISSING {NAME}\n" + P + HOLD[:k0], False)},
+-    "named": {"holdout_first": (P + f"{HOLD[:63]} {HNAME}\n", False), "holdout_wrong": (P + f"{SRC[:63]} {HNAME}\n", True),
++    "named": {"holdout_first": (P + f"{HOLD[:63]} {HNAME}\n", True), "holdout_wrong": (P + f"{SRC[:63]} {HNAME}\n", True),
+               "damaged": (P + f"{SRC[:30]}?{SRC[31:]} {NAME}\n", True), "damaged_name_cut": (P + f"{SRC[:30]}?{SRC[31:]} trai", True)},
+     "one_line_too_many": {"cut": (T + H + P + "0", True)},
+     "not_a_reply_line": {i: (x, False) for i, x in enumerate(
+@@ -100,6 +102,8 @@ def check_rule(tmp, group, src=None):
+         for k, x in got.items():
+             assert x[0].startswith("UNAVAILABLE:") and len(x) == 1 + RULE[group][k][1] and all(
+                 ": sha256 " in y and UNREADABLE in y for y in x[1:]), f"{group} {k}: {x}"
++            if group == "named":        # the message names the expected sha256 of the file on the line
++                assert f"how the source's {(HOLD if k.startswith('holdout') else SRC)[:12]} goes" in x[1], f"{group} {k}: {x}"
+ 
+ 
+ @pytest.mark.parametrize("script", [STEP2, STEP3])
+@@ -150,17 +154,17 @@ def test_before_the_jobs(case, script, tmp_path):
+ 
+ 
+ # ------------------------------------------------------------------------------------------------- mutants
+-_CMP = '"$want" == "$got"* ]] ||'
++_CMP = '"$want" == "${line#S109F_SHA }"* ) ]] ||'
+ MUTANTS = [     # name, old, new, the group that must turn red
+-    ("rule_off", _CMP, "1 == 1 ]] ||", "first"),
+-    ("agreeing_prefix_fails", _CMP, '"$want" == "$got" ]] ||', "agrees"),
+-    ("first_character_not_compared", _CMP, '"${want:1}" == "${got:1}"* ]] ||', "first"),
+-    ("only_the_first_character_compared", _CMP, '"$want" == "${got:0:1}"* ]] ||', "middle"),
+-    ("last_received_character_not_compared", _CMP, '"$want" == "${got%?}"* ]] ||', "last"),
+-    ("empty_digest_fails", _CMP, '( -n "$got" && "$want" == "$got"* ) ]] ||', "empty"),
+-    ("case_ignored", _CMP, '"$want" == "${got,,}"* ]] ||', "upper"),
++    ("rule_off", _CMP, "1 == 1 ) ]] ||", "first"),
++    ("agreeing_prefix_fails", _CMP, '"$want" == "$got" ) ]] ||', "agrees"),
++    ("first_character_not_compared", _CMP, '"${want:1}" == "${got:1}"* ) ]] ||', "first"),
++    ("only_the_first_character_compared", _CMP, '"$want" == "${got:0:1}"* ) ]] ||', "middle"),
++    ("last_received_character_not_compared", _CMP, '"$want" == "${got%?}"* ) ]] ||', "last"),
++    ("empty_digest_fails", _CMP, '-n "$got" && "$want" == "$got"* ) ]] ||', "empty"),
++    ("case_ignored", _CMP, '"$want" == "${got,,}"* ) ]] ||', "upper"),
+     ("always_the_first_file", "|| k=$((k+1));", "|| k=1;", "which_file"),
+-    ("any_file_will_do", _CMP, '" ${wants[*]}" == *" $got"* ]] ||', "which_file"),
++    ("any_file_will_do", _CMP, '" ${wants[*]}" == *" $got"* ) ]] ||', "which_file"),
+     ("missing_line_not_counted", '"S109F_"@(SHA|MISSING)" "*', '"S109F_SHA "*', "train_missing"),
+     ("name_not_used", 'want="${_RC_WANT[$n]:-}"; ', "", "named"),
+     ("line_too_many_breaks_the_reader", "want=\"${wants[k>0?k-1:0]:-}\"", 'want="${wants[k>0?k-1:0]}"', "one_line_too_many"),
+diff --git a/tests/test_b137_fix_r4c.py b/tests/test_b137_fix_r4c.py
+new file mode 100644
+index 0000000..497dda4
+--- /dev/null
++++ b/tests/test_b137_fix_r4c.py
+@@ -0,0 +1,142 @@
++#!/usr/bin/env python3
++"""tests/test_b137_fix_r4c.py -- [s672a] B137 round 4, the two BREAKs of attack s661a (ruling 2026-12-23 2:22 PM). CPU
++only. No GPU, rig, network or real draw; every fixture is synthetic. Nothing here measures hit rate.
++
++REAL: run_step3_full_scoring.sh end to end, and the rig-check block of both step scripts, cut out of the shipped files.
++FAKE: ssh, scp.
++
++  B1  A sha256 field that is not exactly the expected characters is a failed check, a space or a line end in it
++      included. If this breaks: a rig that showed other draws in a damaged line is accepted after a clean answer, its rows
++      are merged and Step 3 ends with exit 0. Only a line in which the reply broke off, all characters right, is no answer.
++  B2  A line printed before the probe's first line (a login text) is not a reply line, also when it starts with the
++      reply's marker. If this breaks: a healthy rig with such a text costs the whole run.
++  test_mutant_r4c: each part of the rule, broken alone, turns its own test red with its own words.
++
++    python3 -B -m pytest -q tests/test_b137_fix_r4c.py
++"""
++import sys
++from pathlib import Path
++
++import pytest
++
++sys.path.insert(0, str(Path(__file__).resolve().parent))
++import test_b137_fix_r4b as R4B                # noqa: E402
++R4, REPO, STEP2, STEP3 = R4B.R4, R4B.REPO, R4B.STEP2, R4B.STEP3
++SRC, HOLD, OTHER, NAME, HNAME, UNREADABLE = R4B.SRC, R4B.HOLD, R4B.OTHER, R4B.NAME, R4B.HNAME, R4B.UNREADABLE
++P, T, H, SIL, REAL = R4B.P, R4B.T, R4B.H, R4B.SIL, R4B.REAL
++
++# ------------------------------------------------------------------------------ end to end, the check after the jobs
++_ANCHOR = '    silence)          exit 255 ;;\n'
++assert R4B.SSH.count(_ANCHOR) == 1
++SSH = R4B.SSH.replace(_ANCHOR, _ANCHOR + r'''    byte_*)           # byte_WHAT_WHICH_POS: the whole train line, the sha256 character at POS replaced; then the reply breaks off
++                      IFS=_ read -r _ what which pos <<< "$mode"; [ "$which" = right ] && t=$real || t=$bad
++                      t=$(printf '%s\n' "$t" | /bin/grep train_history); c=' '; [ "$what" = space ] || c=$'\n'
++                      echo S109F_READY; printf '%s%s%s\n' "${t:0:$((10 + pos))}" "$c" "${t:$((11 + pos))}"; exit 255 ;;
++    text_sha)         echo "S109F_SHA is my name"; printf '%s\n' "$real"; exit 0 ;;
++    text_missing_cut) echo "S109F_MISSING x"; echo S109F_READY; t=$(printf '%s\n' "$real" | /bin/grep train_history); printf '%s' "${t:0:40}"; exit 255 ;;
++''')
++E2E = {     # name: (replies of rigA, exit, value of rigA)
++    "space_first_other_draws_then_clean": (["byte_space_other_0", REAL], 3, "mismatch"),        # B1
++    "line_end_first_other_draws_then_clean": (["byte_end_other_0", REAL], 3, "mismatch"),       # B1
++    "space_first_other_draws_then_silence": (["byte_space_other_0", SIL], 3, "mismatch"),       # B1
++    "space_inside_right_draws_then_clean": (["byte_space_right_30", REAL], 3, "mismatch"),      # B1
++    "text_like_a_file_line_each_time": (["text_sha"], 0, "matched"),                            # B2
++    "text_like_a_file_line_then_right_cut_then_clean": (["text_missing_cut", REAL], 0, "matched"),   # B2
++}
++
++
++@pytest.mark.parametrize("case", list(E2E))
++def test_e2e(case, tmp_path, monkeypatch):
++    monkeypatch.setattr(R4, "SSH", SSH)
++    monkeypatch.setitem(R4.F5, case, (*E2E[case], E2E[case][1] == 3))
++    R4.check_reply(tmp_path, case)
++
++
++# ------------------------------------------------------------------------------------------- the reader alone
++def put(d, k, c):
++    return d[:k] + c + d[k + 1:]
++
++
++R, X = "S109F_READY\n", OTHER[:30]
++# group: {what: (the whole reply, the check fails)}; ssh exits 255
++RULE = {
++    "space": {(w, k, e): (R + P + put(d, k, " ") + e, True) for w, d in (("right", SRC), ("other", OTHER)) for k in range(64)
++              for e in (f" {NAME}\n", f" {NAME}\n{H}S109F_END\n", "")},
++    "space_last": {k: (R + P + SRC[:k] + " ", True) for k in range(64)},
++    "line_end": {(w, k, e): (R + P + put(d, k, "\n") + e, True) for w, d in (("right", SRC), ("other", OTHER)) for k in range(64)
++                 for e in (f" {NAME}\n", f" {NAME}\n{H}S109F_END\n")},
++    "line_end_last": {k: (R + P + SRC[:k] + "\n", True) for k in range(64)},
++    "other_bytes": {(k, b): (R + P + put(SRC, k, b) + f" {NAME}\n", True) for k in (0, 30, 63) for b in "\t\r\0*?[\\é"},
++    "too_short_with_name": {k: (R + P + SRC[:k] + f" {NAME}\n", True) for k in (0, 1, 30, 63)},
++    "holdout": {"space": (R + T + P + put(HOLD, 30, " ") + f" {HNAME}\n", True), "line_end": (R + T + P + put(HOLD, 30, "\n") + f" {HNAME}\n", True)},
++    "cut_right": {k: (R + P + SRC[:k], False) for k in range(64)},
++    "ended_but_exit_255": {"whole": (R + T + H + "S109F_END\n", False)},
++    "text_sha_first": {"whole": (P + "is my name\n" + R + T + H + "S109F_END\n", False), "cut": (P + "is my name\n" + R + P + SRC[:30], False),
++                       "empty": (P + "\n" + R + T, False), "named": (P + f"0123 {NAME}\n" + R, False)},
++    "text_missing_first": {"cut": ("S109F_MISSING x\n" + R + P + SRC[:30], False)},
++    "text_then_not_ready": {"cut": (P + "is my name\nS109F_NOREADY\n" + P + SRC[:30], False), "nodir": (P + "is my name\nS109F_NODIR\n", False)},
++    # the text rule hides no evidence
++    "text_then_other_draws": {"cut": (P + "is my name\n" + R + P + X, True)},
++    "first_line_damaged": {"cut": ("S109F_REA?Y\n" + P + X, True)},
++    "first_line_twice": {"cut": (R + P + X + "\n" + R, True)},
++}
++
++
++def check_rule(tmp, group, src=None):
++    for loc in ("C.UTF-8", "C"):
++        got = R4.read_replies(tmp, {k: v[0].encode() for k, v in RULE[group].items()}, src=src, locale=loc)
++        for k, x in got.items():
++            bad = [y for y in x[1:] if ": sha256 " in y and UNREADABLE in y]
++            assert x and x[0].startswith("UNAVAILABLE:") and len(bad) == len(x) - 1 and bool(bad) is RULE[group][k][1], f"{group} {k}: {x}"
++
++
++@pytest.mark.parametrize("script", [STEP2, STEP3])
++@pytest.mark.parametrize("group", list(RULE))
++def test_rule(group, script, tmp_path):
++    check_rule(tmp_path, group, (REPO / script).read_text())
++
++
++# ------------------------------------------------------------ the block before the jobs, called as the steps call it
++BEFORE = {      # name: (rigA's reply, ssh exit, rigA is given jobs)
++    "text_like_a_file_line": (P + "is my name\n" + R4B.GOOD, 0, True),
++    "text_like_a_file_line_other_draws": (P + "is my name\n" + R4B.GOOD.replace(SRC, OTHER), 0, False),
++    "space_in_the_digest": (R4B.GOOD.replace(SRC, put(SRC, 30, " ")), 0, False),
++    "line_end_in_the_digest": (R4B.GOOD.replace(SRC, put(SRC, 30, "\n")), 0, False),
++}
++
++
++@pytest.mark.parametrize("script", [STEP2, STEP3])
++@pytest.mark.parametrize("case", list(BEFORE))
++def test_before_the_jobs(case, script, tmp_path, monkeypatch):
++    monkeypatch.setitem(R4B.BEFORE, case, BEFORE[case])
++    R4B.test_before_the_jobs(case, script, tmp_path)
++
++
++# ------------------------------------------------------------------------------------------------- mutants
++_CUT, _FIRST = '"$eof" -eq 1 && "$want" == "${line#S109F_SHA }"* ) ]]', '{ begun=1; k=0; short=""; }'
++MUTANTS = [     # name, old, new, the group that must turn red
++    ("a_line_end_is_a_cut", _CUT, '"$want" == "${line#S109F_SHA }"* ) ]]', "line_end"),
++    ("a_last_line_end_is_a_cut", _CUT, '"$want" == "${line#S109F_SHA }"* ) ]]', "line_end_last"),
++    ("compared_up_to_the_space", _CUT, '"$eof" -eq 1 && "$want" == "$got"* ) ]]', "space"),
++    ("a_last_space_is_a_cut", _CUT, '"$eof" -eq 1 && "$want" == "$got"* ) ]]', "space_last"),
++    ("end_mark_not_put", '$(ssh "$node" "$probe" 2>/dev/null || rc=$?; printf %s "$eot"; ', '$(ssh "$node" "$probe" 2>/dev/null || rc=$?; ', "cut_right"),
++    ("exit_code_lost", '$(ssh "$node" "$probe" 2>/dev/null || rc=$?; printf %s "$eot"; exit "$rc")', '$(ssh "$node" "$probe" 2>/dev/null || rc=$?; printf %s "$eot"; exit 0)', "ended_but_exit_255"),
++    ("text_is_evidence", _FIRST, "{ begun=1; k=0; }", "text_sha_first"),
++    ("text_is_counted", _FIRST, '{ begun=1; short=""; }', "text_missing_first"),
++    ("only_ready_starts_a_reply", "S109F_@(READY|NOREADY|NODIR) ]] ||", "S109F_READY ]] ||", "text_then_not_ready"),
++    ("every_ready_clears", '[[ "$begun" -eq 1 || "$line" != S109F_@', '[[ "$line" != S109F_@', "first_line_twice"),
++    ("no_first_line_no_evidence", 'odd="$odd${short:+', '[ "$begun" -eq 1 ] || short=""; odd="$odd${short:+', "first_line_damaged"),
++]
++
++
++@pytest.mark.parametrize("name,old,new,group", MUTANTS, ids=[m[0] for m in MUTANTS])
++def test_mutant_r4c(name, old, new, group, tmp_path):
++    src = (REPO / STEP3).read_text()
++    if src.count(old) != 1:
++        raise RuntimeError(f"{name}: anchor found {src.count(old)} times")
++    try:
++        check_rule(tmp_path, group, src.replace(old, new))
++    except AssertionError as e:
++        assert str(e).startswith(f"{group} "), f"{name}: red, but not for its own words: {str(e)[:600]}"
++        return
++    raise AssertionError(f"mutant {name} survived {group}")

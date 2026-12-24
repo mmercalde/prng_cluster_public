@@ -82,8 +82,9 @@ def tree(tmp, script):
     # (R.RUN_NAME), so a second start in one tree is exactly the same-name collision the real run id now avoids.
     mk = "local_rd.mkdir(parents=True, exist_ok=True)"
     assert coord.count(mk) == 1
-    coord = coord.replace(mk, "try:\n    rc.claim_run_dir(local_rd)\nexcept rc.RunDirExistsError as e:\n"
-                              "    print(f'ERROR: {e}', flush=True)\n    sys.exit(2)")
+    # [B137] the re-score call (--continue-manifest) works in the folder the first call claimed
+    coord = coord.replace(mk, "if '--continue-manifest' not in a:\n  try:\n    rc.claim_run_dir(local_rd)\n"
+                              "  except rc.RunDirExistsError as e:\n    print(f'ERROR: {e}', flush=True)\n    sys.exit(2)")
     R.build_tree(run, {SCRIPT: script, "scripts_coordinator.py": coord,
                        "ramdisk_preload.sh": pre.replace(line, f'RAMDISK_BASE="{run}/_ramdisk"')})
     R.place_inputs(run)
@@ -336,15 +337,30 @@ def rig_run(tmp, script, name, silent=0, pinned=True, text="", prep=None, **env)
     return run, go(run, *hist, **env)
 
 
+def discarded(run, p, value):
+    """[B137; owner 2026-12-11 08:57, 12:11] the rig's results were discarded, its job re-scored on localhost,
+    the run passed with one WARNING naming it; the record keeps what the check saw there."""
+    assert p.returncode == 0 and "VALIDATION PASSED" in p.stdout, p.stdout[-2500:]
+    w = [x for x in p.stdout.splitlines() if x.startswith("WARNING: [B137] Step 3 finishes without stubrig:")]
+    assert len(w) == 1 and value in w[0], p.stdout[-2500:]
+    man = manifest(run)
+    assert [d["node"] for d in man["discarded"]] == ["stubrig"] and man["discarded"][0]["reason"] == value, man
+    assert man["rescored"][0]["nodes"] == ["stubrig"] and man["rescored"][0]["failed"] == [], man["rescored"]
+    rec = man["history_inputs"]
+    assert rec["matched"] is True and rec["copies_after_jobs"]["stubrig"] == value, rec
+    return man
+
+
 def check_rig_is_asked_again(script, tmp):
-    """B3: two lost ssh calls after the jobs do not fail a good pinned run; three do."""
+    """B3: two lost ssh calls after the jobs do not fail a good pinned run; after three the rig is no_answer.
+    [B137] Turned round: three no longer fail the run; the rig is discarded and its job re-scored on localhost."""
     run, p = rig_run(tmp, script, "two", silent=2)
     assert p.returncode == 0 and "VALIDATION PASSED" in p.stdout, p.stdout[-2500:]
     assert rereads(run) == (3, ["sleep 5"] * 2), rereads(run)
     rec = manifest(run)["history_inputs"]
     assert rec["matched"] is True and rec["copies_after_jobs"] == {"stubrig": "matched", "localhost": "matched"}, rec
     run, p = rig_run(tmp, script, "three", silent=3)
-    ends_failed(run, p)
+    discarded(run, p, "no_answer")
     assert rereads(run)[0] == 3, "a fourth try, or fewer than three"
 
 
@@ -352,24 +368,19 @@ TODO_NO_ANSWER = ("check these rigs, then start Step 3 again; WATCHER's prefligh
                   "unless the preflight is missing or stops on an error, and a start by hand leaves a "
                   "silent rig out but goes ahead only while localhost holds verified copies; another rig answering is "
                   "not enough.")   # [s287a, Beta R1 Q6] qualified; [s316a, Beta R2 Q4] localhost; both halves are tested:
-# test_watcher_blocks_step3_while_a_rig_is_silent, check_default_silent_rig_fails
+# test_watcher_blocks_step3_while_a_rig_is_silent, check_alert_names_the_rigs ([B137])
 
 
-def check_default_silent_rig_fails(script, tmp):
-    """Attack s268a D1 (owner 2026-12-11 08:53: "Not proven" stops a default run): no history named, a rig ran
-    the job and is silent. The advice is then followed by hand: the next start leaves the rig out and passes."""
+def check_default_silent_rig_is_discarded(script, tmp):
+    """Attack s268a D1: no history named, a rig ran the job and is silent. Until B137 this stopped the run (owner
+    2026-12-11 08:53: "Not proven" stops a default run) and the owner had to start again by hand. [B137] Turned
+    round (owner 2026-12-11 08:57, "a dead rig's results for the run are discarded, all of its jobs are re-scored
+    on a checked machine"): the run finishes, with a WARNING and the record, and merges nothing of the rig."""
     run, p = rig_run(tmp, script, "x", silent=99, pinned=False)
-    (what, todo), = ends_failed(run, p)
-    assert "no answer after the jobs from stubrig" in what and todo == TODO_NO_ANSWER, (what, todo)
-    rec = manifest(run)["history_inputs"]
-    assert rec["matched"] is None and rec["copies_after_jobs"] == {"stubrig": "no_answer", "localhost": "matched"}, rec
-    (run / "silent").write_text("99")
-    # [s295a; s297a] the real coordinator gives each start its own folder; the stand-in always uses one name,
-    # which its claim_run_dir refuses (attack s293a A1). Move the first start's folder aside.
-    (run / "full_scoring_results" / R.RUN_NAME).rename(run / "full_scoring_results" / (R.RUN_NAME + "_first"))
-    p = go(run, BASH_ENV=str(run / "bash_env"))
-    assert p.returncode == 0 and "dispatch nodes: localhost" in p.stdout, p.stdout[-2500:]
-    assert manifest(run)["history_inputs"]["copies_after_jobs"] == {"localhost": "matched"}
+    man = discarded(run, p, "no_answer")
+    assert man["history_inputs"]["copies_after_jobs"] == {"stubrig": "no_answer", "localhost": "matched"}
+    assert man["copies_after_rescore"] == {"localhost": "matched"}
+    assert not errors(p) and "ERROR" not in p.stdout
 
 
 def check_default_rig_mismatch_fails(script, tmp):
@@ -385,17 +396,16 @@ def check_default_rig_mismatch_fails(script, tmp):
 
 
 def check_no_answer_is_its_own_case(script, tmp):
-    """B4: a rig that ran the job and stays silent: failed, but never called a mismatch."""
+    """B4: a rig that ran the job and stays silent: never called a mismatch. [B137] Turned round: it no longer
+    fails the run (it is discarded and its job re-scored); a mismatch on localhost beside it still does, alone."""
     run, p = rig_run(tmp, script, "dead", silent=99)
-    (what, todo), = ends_failed(run, p)
-    assert "no answer after the jobs from stubrig" in what and "not proven" in what, what
-    assert "are not the ones" not in what and todo == TODO_NO_ANSWER, todo
-    rec = manifest(run)["history_inputs"]
-    assert rec["matched"] is None and "mismatch" not in rec and "no answer" in rec["not_confirmed"], rec
+    man = discarded(run, p, "no_answer")
+    rec = man["history_inputs"]
+    assert "mismatch" not in rec and "not_confirmed" not in rec, rec
     assert rec["copies_after_jobs"] == {"stubrig": "no_answer", "localhost": "matched"}, rec
-    # with a real mismatch beside it, both are said, each in its own words
+    # with a real mismatch beside it: the mismatch is said, the silent rig is not a failure
     run, p = rig_run(tmp, script, "both", silent=99, text=replacing(Path(tmp) / "both" / "run", DEFAULTS[1:]))
-    ends_failed(run, p, n=2)
+    ends_failed(run, p, n=1)
     rec = manifest(run)["history_inputs"]
     assert rec["matched"] is False and "localhost" in rec["mismatch"] and "stubrig" not in rec["mismatch"], rec
     assert rec["copies_after_jobs"] == {"stubrig": "no_answer", "localhost": "mismatch"}, rec
@@ -426,13 +436,14 @@ def check_rig_without_jobs_cannot_fail(script, tmp):
 
 
 def check_unknown_job_counts_read_every_rig(script, tmp):
-    """No count per node, or counts that are not this run's number of jobs: the rig is read."""
+    """No count per node, or counts that are not this run's number of jobs: the rig is read. [B137] Turned
+    round: it is silent, so it is discarded and its job re-scored, no longer a failure."""
     zero = NO_NODES.replace("del m['nodes']", "m['nodes'] = {'stubrig': {'jobs': 0}, 'localhost': {'jobs': 7}}")
     for name, text in (("none", NO_NODES), ("other_run", zero)):
         assert text != NO_NODES or name == "none"
         run, p = rig_run(tmp, script, name, silent=99, text=text)
-        ends_failed(run, p)
-        assert manifest(run)["history_inputs"]["copies_after_jobs"]["stubrig"] == "no_answer"
+        assert rereads(run)[0] == 3, rereads(run)
+        discarded(run, p, "no_answer")
 
 
 OLDER = "full_scoring_results_20991231_000000"       # sorts after this run's folder, and dated later
@@ -554,17 +565,19 @@ def check_changed_before_the_merge(script, tmp):
 def check_merge_uses_the_checked_bytes(script, tmp):
     """F2, the last gap: the train file replaced, or removed, between that check and the merge's own read.
     Given files and the folder's own (attack s268a D2)."""
-    for name, pinned, act, words in (
-            ("given", True, 'cp "{run}/other" "{t}"', "was changed just before"),
-            ("own", False, 'cp "{run}/other" "{t}"', "was changed just before"),
-            ("own_gone", False, 'rm "{t}"', "cannot be read for the merge"),
-            ("record_unwritable", False, 'mkdir "$2.tmp"', "the merge's history record was not written")):
+    # [B137] the record's writers after the check now include utils/step3_results.py (decide, after-rescore), so the
+    # unwritable record is made after its last call ("after-rescore"), just before the merge, as this case means
+    for name, pinned, act, words, when in (
+            ("given", True, 'cp "{run}/other" "{t}"', "was changed just before", "*scripts_run_manifest.json"),
+            ("own", False, 'cp "{run}/other" "{t}"', "was changed just before", "*scripts_run_manifest.json"),
+            ("own_gone", False, 'rm "{t}"', "cannot be read for the merge", "*scripts_run_manifest.json"),
+            ("record_unwritable", False, 'mkdir "$4.tmp"', "the merge's history record was not written", "after-rescore")):
         (Path(tmp) / name).mkdir()
         run = tree(Path(tmp) / name, script)
         hist = given(run) if pinned else DEFAULTS
         was = sha((run / hist[0]).read_bytes())
         py = run / "pylocal"
-        py.write_text(f'#!/bin/bash\n"{sys.executable}" "$@"; rc=$?\ncase "$2" in *scripts_run_manifest.json) '
+        py.write_text(f'#!/bin/bash\n"{sys.executable}" "$@"; rc=$?\ncase "$2" in {when}) '
                       + act.format(run=run, t=run / hist[0]) + f'; touch "{run}/hooked";; esac\nexit $rc\n')
         py.chmod(0o755)
         (run / "other").write_bytes(OTHER)
@@ -616,11 +629,18 @@ def check_copies_gone_is_not_a_mismatch(script, tmp):
     for name, pinned, text, node in (
             ("dir", True, "import shutil\n[shutil.rmtree(p) for p in (Path.cwd() / 'remote').rglob('step3')]\n", "stubrig"),
             ("ready", False, rig % ".ready", "stubrig"), ("file", False, rig % DEFAULTS[1], "stubrig"),
-            ("here", False, "import shutil\nshutil.rmtree('_ramdisk/step3')\n", "localhost")):
+            ("here", False, "import shutil\nshutil.rmtree('_ramdisk/step3')\n", "localhost"),
+            ("here_ready", False, "Path('_ramdisk/step3/.ready').unlink()\n", "localhost")):
         run, p = rig_run(tmp, script, name, pinned=pinned, text="from pathlib import Path\n" + text)
-        if name == "ready":       # [s287a, Beta R1 Q5] right bytes, only the ready mark gone: still refused,
-            (what, todo), = ends_failed(run, p)          # and said as it is
-            assert what.startswith("the ready mark of the history copies on stubrig is gone after the jobs; both "
+        if node == "stubrig":     # [B137] turned round: a rig that cannot be proven is discarded and its job
+            # re-scored; not a mismatch either. ready_gone on a rig: turned round by owner 2026-12-19 12:55
+            # (point 1), discarded and re-scored like copies_gone (s420a: it stopped)
+            discarded(run, p, "ready_gone" if name == "ready" else "copies_gone")
+            assert "mismatch" not in manifest(run)["history_inputs"]
+            continue
+        if name == "here_ready":  # [s287a, Beta R1 Q5] right bytes, only the ready mark gone: on localhost (the
+            (what, todo), = ends_failed(run, p)          # checked machine) still refused, and said as it is
+            assert what.startswith("the ready mark of the history copies on localhost is gone after the jobs; both "
                                    "copies there still hold the right bytes") and "not proven" in what, what
             assert "gone or incomplete" not in what and "restarted" in todo and "afresh" in todo, todo
             rec = manifest(run)["history_inputs"]
@@ -641,13 +661,14 @@ TODO_READY_GONE = ("see whether these machines restarted or their ramdisk was cl
 
 
 def check_ready_gone_names_the_hand_start(script, tmp):
-    """s321a: the ready_gone advice carries the hand-start sentence (localhost must hold verified copies)."""
+    """s321a: the ready_gone advice carries the hand-start sentence (localhost must hold verified copies).
+    Retargeted to localhost (owner 2026-12-19 12:55, point 1): a rig's ready_gone is discarded, not stopped."""
     run, p = rig_run(tmp, script, "ready_hand", pinned=False,
-                     text="from pathlib import Path\n[p.unlink() for p in (Path.cwd() / 'remote').rglob('step3/.ready')]\n")
+                     text="from pathlib import Path\nPath('_ramdisk/step3/.ready').unlink()\n")
     (what, todo), = ends_failed(run, p)
-    assert what.startswith("the ready mark of the history copies on stubrig"), what
+    assert what.startswith("the ready mark of the history copies on localhost"), what
     assert todo == TODO_READY_GONE, todo
-    assert manifest(run)["history_inputs"]["copies_after_jobs"]["stubrig"] == "ready_gone"
+    assert manifest(run)["history_inputs"]["copies_after_jobs"]["localhost"] == "ready_gone"
     # the longest form (7 rigs: 6 names and "and 1 more") still ends "What to do" inside WATCHER's 600
     body = script.split("_r3_names() {")[1].split("\nif [[ \"$STEP2_APPLY\" != \"on\" ]]; then\n")[0]
     a = script.index('        if [[ -n "${R3_NODES[ready_gone]:-}" ]]; then')
@@ -799,9 +820,18 @@ def check_alert_names_the_rigs(script, tmp):
             code = ("R3_REREAD_TRIES=3\nRAMDISK_DIR=/dev/shm/prng/step3\nR3_ERRORS=\n_r3_names() {" + body +
                     f"\ndeclare -A R3_NODES=([{value}]='{' '.join(names)}') R3_SAID=([{value}]='{'x' * 3000}')\n"
                     f"{text}\nprintf %s \"$R3_ERRORS\"\n")
-            p = subprocess.run(["bash", "-e"], input=code, text=True, capture_output=True)
-            what, _ = said(p.stdout.strip())
+            p = subprocess.run(["bash", "-e"], input=code + 'printf "\\nNC %s" "${R3_NOT_CONFIRMED:-}"\n',
+                               text=True, capture_output=True)
+            out, nc = p.stdout.rsplit("\nNC ", 1)
+            assert out.strip().startswith("ERROR: "), (value, p.stdout[-600:])   # the block said it at all
+            what, todo = said(out.strip())
             assert p.returncode == 0 and words in what and all(x in what for x in names[:6]), what
+            # [B137] a silent rig no longer reaches the no_answer line (it is discarded), so its advice and record
+            # text are held here, where the block runs alone
+            if value == "no_answer":
+                assert todo == TODO_NO_ANSWER and nc.startswith(what.rstrip(".")) and nc.endswith(f"({'x' * 3000})"), (todo, nc[:300])
+            elif value == "copies_gone":
+                assert nc.startswith(what.rstrip(".")), nc[:300]
             assert ("and %d more" % (n - 6) in what) == (n > 6) and (n < 7 or names[6] not in what), what
 
 
@@ -888,6 +918,9 @@ def check_normal_run_as_base(script, tmp):
         man = manifest(run)
         assert ("history_inputs" in man) == (tag == "new")
         man.pop("history_inputs", None)
+        for r in man.get("jobs", {}).values():         # [B137] each accepted file's sha256 goes into the job record
+            assert ("accepted_sha256" in r) == (tag == "new"), r
+            r.pop("accepted_sha256", None)
 
         def norm(s):
             s = s.replace(str(run), "<RUN>")
@@ -919,7 +952,7 @@ CHECKS = {f.__name__: f for f in (
     check_refuses_under_watcher, check_option_values_are_skipped, check_only_on_is_exempt,
     check_rig_is_asked_again, check_no_answer_is_its_own_case, check_rig_without_jobs_cannot_fail,
     check_unknown_job_counts_read_every_rig, check_default_reads_the_rigs_again, check_no_record_fails,
-    check_default_silent_rig_fails, check_default_rig_mismatch_fails,
+    check_default_silent_rig_is_discarded, check_default_rig_mismatch_fails,
     check_copies_gone_is_not_a_mismatch, check_local_put_back, check_what_to_do_at_the_start,
     check_what_to_do_later, check_no_manifest_names_the_affected_hashes, check_what_to_do_after_the_recheck,
     check_alert_names_the_rigs, check_failed_write_leaves_no_temporary_file,
@@ -1065,9 +1098,9 @@ MUTANTS = [           # (name, check that must go red, old text or a function of
     ("b4_no_answer_is_a_mismatch", "check_no_answer_is_its_own_case",
      '"UNAVAILABLE:"* ]]; then\n                R3_VALUE=no_answer',
      '"UNAVAILABLE:"* ]]; then\n                R3_VALUE=mismatch'),
-    ("b4_no_answer_passes", "check_no_answer_is_its_own_case",
+    ("b4_no_answer_passes", "check_alert_names_the_rigs",                         # [B137] retargeted
      '            _r3_failed "$R3_WHAT" "check these rigs', '            : "$R3_WHAT" "check these rigs'),
-    ("b4_recorded_as_matched", "check_no_answer_is_its_own_case",
+    ("b4_recorded_as_matched", "check_alert_names_the_rigs",                      # [B137] retargeted
      '$R3_WHAT (${R3_SAID[no_answer]})"', '"'),
     ("b2_default_not_read_again", "check_default_reads_the_rigs_again", _NO_JOBS,
      'if [[ "$TRAIN_HISTORY" != /* ]] ||\n' + _NO_JOBS.split("\n", 1)[1]),
@@ -1090,25 +1123,25 @@ MUTANTS = [           # (name, check that must go red, old text or a function of
     ("f2_merge_reads_unchecked", "check_merge_uses_the_checked_bytes",
      'R3_BOUND_TRAIN_SHA="${R3_TRAIN_SHA:-}"', 'R3_BOUND_TRAIN_SHA=""'),
     # s277a: the wrong builds that survived attack s268a
-    ("default_silent_rig_passes", "check_default_silent_rig_fails", _SILENT,
-     f'        [[ "$TRAIN_HISTORY" == /* ]] || unset "R3_NODES[no_answer]"\n{_SILENT}'),
+    # [B137] retired: "default_silent_rig_passes" (a silent rig left out of R3_NODES[no_answer]); B137 leaves every
+    # silent rig out of it on purpose and discards the rig (check_default_silent_rig_is_discarded)
     ("default_rig_mismatch_passes", "check_default_rig_mismatch_fails", _OTHER_BYTES,
      '        [[ "$TRAIN_HISTORY" == /* || "${R3_NODES[mismatch]:-}" == *localhost* ]] || unset "R3_NODES[mismatch]"\n'
      + _OTHER_BYTES),
-    ("todo_silent_rig_always_left_out", "check_default_silent_rig_fails",
+    ("todo_silent_rig_always_left_out", "check_alert_names_the_rigs",          # [B137] retargeted
      "WATCHER's preflight blocks Step 3 while a rig is silent unless the preflight is missing or stops on an error, "
      "and a start by hand leaves a silent rig out but goes ahead only while localhost holds verified "
      "copies; another rig answering is not enough",
      "a rig that does not answer at the start is left out"),
-    ("todo_silent_rig_unqualified", "check_default_silent_rig_fails",
+    ("todo_silent_rig_unqualified", "check_alert_names_the_rigs",          # [B137] retargeted
      " unless the preflight is missing or stops on an error, and a start by hand leaves a silent rig "
      "out but goes ahead only while localhost holds verified copies; another rig answering is not enough",
      ", a start without WATCHER leaves a silent rig out"),
     # s316a: Beta R2 Q4, the hand start (localhost) and the missing-manifest fallback (affected files only)
-    ("todo_hand_start_any_machine", "check_default_silent_rig_fails",
+    ("todo_hand_start_any_machine", "check_alert_names_the_rigs",          # [B137] retargeted
      "leaves a silent rig out but goes ahead only while localhost holds verified copies; another rig answering is "
      "not enough", "leaves a silent rig out when another machine answers"),
-    ("todo_hand_start_no_localhost", "check_default_silent_rig_fails",
+    ("todo_hand_start_no_localhost", "check_alert_names_the_rigs",          # [B137] retargeted
      "goes ahead only while localhost holds verified copies; another rig answering is not enough",
      "goes ahead while any machine holds verified copies"),
     ("no_manifest_todo_each_file", "check_no_manifest_names_the_affected_hashes",
