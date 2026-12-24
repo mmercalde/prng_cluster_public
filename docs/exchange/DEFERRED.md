@@ -70,3 +70,4 @@ Written only by `scripts/beta_relay.py`. One row per `OBJECTION` that Beta label
 | X-B35-PIN-DEFAULT | R1 | Q3 · Pair check | 2026-12-23 11:32 PST | The unchanged-pair case needs both a transient snapshot failure and a successful child that writes nothing, and I found no such normal exit in the reviewed pin-mode launcher. |
 | X-FETCH-TRANSPORT | R3 | Q2 Rewritten checks | 2026-12-23 17:47 PST | Losing the short successful lookup hides a premature deadline check that the submitted transport does not contain. |
 | X-FETCH-TRANSPORT | R3 | Q6 Restored catches | 2026-12-23 17:47 PST | A timeout adjustment conditional on a socket getter escapes the new checks in simulation and is absent from the submitted transport. |
+| X-B137-DEAD-RIG | R2 | Additional finding 2 · Conflicting digest with NODIR | 2026-12-23 18:25 PST | The probe cannot emit both in one reply and I found no current source of the extra protocol line. |
