@@ -72,3 +72,4 @@ Written only by `scripts/beta_relay.py`. One row per `OBJECTION` that Beta label
 | X-FETCH-TRANSPORT | R3 | Q6 Restored catches | 2026-12-23 17:47 PST | A timeout adjustment conditional on a socket getter escapes the new checks in simulation and is absent from the submitted transport. |
 | X-B137-DEAD-RIG | R2 | Additional finding 2 · Conflicting digest with NODIR | 2026-12-23 18:25 PST | The probe cannot emit both in one reply and I found no current source of the extra protocol line. |
 | X-M1-ITEM21 | R1 | Q4 · Reader paths | 2026-12-23 18:45 PST | A linked cycle directory exposes a hand-run record to intake, and I found no such layout in the current loop. |
+| X-M1-ITEM5 | R1 | Q6. Other limits | 2026-12-23 22:12 PST | A custom path object raising RecursionError can escape with its own text, and no current caller supplies one. |
