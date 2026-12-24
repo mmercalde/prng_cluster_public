@@ -223,6 +223,7 @@ def load_sealed_grading(
     write_grades: bool = True,
     outcome_known_log: str = DEFAULT_OUTCOME_KNOWN,
     carry_step1_generation: bool = False,
+    *, quiet: bool = False,
 ) -> Tuple[List[Dict[str, Any]], Dict[str, Any], Dict[str, Any]]:
     """[grading link] 'sealed' pool source.
 
@@ -250,7 +251,12 @@ def load_sealed_grading(
     from miner.dataset_authority import resolve_pointer
 
     frozen = resolve_pointer(dataset_pointer)
-    rows = PC.load_rows(frozen.path)
+    if quiet:
+        from utils.dataset_publication import _read_frozen_records
+
+        rows = _read_frozen_records(frozen)
+    else:
+        rows = PC.load_rows(frozen.path)
     dirs = [os.path.dirname(frozen.path)] + list(producer_search_dirs or [])
     due = PC.latest_draw_key(rows)
     if due is None:
@@ -258,11 +264,13 @@ def load_sealed_grading(
     # fix 1 (B1): the publication records (version files beside the pointer's target) decide
     # when the target was first published, when the grading version is not the direct successor
     pubs = PC.Publications([os.path.dirname(frozen.path)])
+    known = PC.OutcomeKnown(outcome_known_log)
     out = PC.grade_sealed_ledger(sealed_ledger, pool_grades, frozen, rows,
                                  search_dirs=dirs, due_targets=[due],
                                  arms=[sealed_arm] if sealed_arm else None,
                                  publications=pubs, write=write_grades,
-                                 outcome_known=PC.OutcomeKnown(outcome_known_log))
+                                 outcome_known=known,
+                                 **({"warn_torn": False} if quiet else {}))
     # fix 4 (F4): one primary arm, predeclared (or the ledger's only arm)
     seen = sorted({g.get("arm_id") for g in out["current"] if isinstance(g.get("arm_id"), str)})
     if sealed_arm:
@@ -329,6 +337,7 @@ def load_sealed_grading(
 
     due_record: Dict[str, Any] = {}      # [B161] from the graded record's one read below
     predictions: List[Dict[str, Any]] = []
+    counted_ledger_unreadable = False
     # B133 fix round 4 (owner 2026-12-20 1:05 PM, item 1, attack s474a F5): no prediction list
     # while the due answer is unsettled. The grade found then is another version's (history), and
     # the legacy prediction_validation block (exact_hits, hit_values, best_rank, pool_size) is
@@ -355,8 +364,10 @@ def load_sealed_grading(
         if isinstance(rec, dict) and isinstance(rec.get("pool"), list):
             predictions = [{"value": int(v), "rank": i + 1} for i, v in enumerate(rec["pool"])]
         else:
-            print("   ⚠️  the counted grade's ledger line can no longer be read; no prediction list "
-                  "(the grade stands, row B133)", flush=True)
+            counted_ledger_unreadable = True
+            if not quiet:
+                print("   ⚠️  the counted grade's ledger line can no longer be read; no prediction list "
+                      "(the grade stands, row B133)", flush=True)
 
     idx = next(i for i, r in enumerate(rows) if (r["date"], r["session"]) == due)
     value = rows[idx]["draw"]
@@ -405,10 +416,20 @@ def load_sealed_grading(
         "outcome_known_log": outcome_known_log,
         **due_record,                    # [B161] empty unless asked for and the record was read
     }
+    if quiet:
+        sealed_block["counted_ledger_unreadable"] = counted_ledger_unreadable
+        sealed_block["outcome_known_unreadable"] = bool(known.error)
+        # The grader's current view replaces earlier grades for the same line or target slot.
+        sealed_block["grade_error_states"] = sorted({
+            g["state"] for g in out["current"]
+            if isinstance(g.get("state"), str) and g["state"].startswith("ERROR_")
+        })
+        sealed_block["seal_file_damage"] = bool(out.get("seal_file_damage"))
     # fix round 3 (Beta R1 Q3): absent when the due key has a governing grade on this version
     if due_unsettled:
         sealed_block["due_unsettled"] = due_unsettled
-        print(f"   ⚠️  DUE GRADE UNSETTLED: {due_unsettled}", flush=True)
+        if not quiet:
+            print(f"   ⚠️  DUE GRADE UNSETTLED: {due_unsettled}", flush=True)
     # B133 fix round 1 (attack F6; owner 2026-12-19 answer 4): an owner notice that could not be
     # written is shown here (and so in the --result-json 'sealed' block WATCHER reads), not only
     # in a log; absent when there is none. The next grade run writes the notice again.
@@ -424,8 +445,9 @@ def load_sealed_grading(
     # release record cannot be read; told (owner notice) with no claim about counting; absent when none
     if out.get("seal_loss_seen"):
         sealed_block["seal_loss_seen"] = out["seal_loss_seen"]
-        print(f"   ⚠️  SEAL LOSS SEEN, COUNT UNSETTLED: {len(out['seal_loss_seen'])} key(s); owner notice "
-              "written (the release record cannot be read, so no count is claimed)", flush=True)
+        if not quiet:
+            print(f"   ⚠️  SEAL LOSS SEEN, COUNT UNSETTLED: {len(out['seal_loss_seen'])} key(s); owner notice "
+                  "written (the release record cannot be read, so no count is claimed)", flush=True)
     # owner 2026-12-19 answer 3: the release record (beside the grade file) could not be read;
     # absent when it was read
     if out.get("release_record_error"):
@@ -435,8 +457,9 @@ def load_sealed_grading(
         sealed_block["release_record_held"] = out.get("release_record_held") or []
         # fix round 5 (Q1): every key held unsettled (no counted answer) while the record is unreadable
         sealed_block["release_record_unsettled"] = out.get("release_record_unsettled") or []
-        print(f"   ⚠️  RELEASE RECORD UNREADABLE: {out['release_record_error'][:120]}; "
-              f"{len(sealed_block['release_record_held'])} key(s) not graded this run", flush=True)
+        if not quiet:
+            print(f"   ⚠️  RELEASE RECORD UNREADABLE: {out['release_record_error'][:120]}; "
+                  f"{len(sealed_block['release_record_held'])} key(s) not graded this run", flush=True)
     return predictions, actual_draw, sealed_block
 
 
@@ -1189,6 +1212,58 @@ def compute_data_fingerprint(
 # MAIN DIAGNOSTIC GENERATOR
 # =============================================================================
 
+PRE_RELEASE_UNAVAILABLE = "RELEASE STATUS UNAVAILABLE"
+GOVERNED_GRADING_UNAVAILABLE = "GOVERNED GRADING UNAVAILABLE"
+_PRE_RELEASE_CHECKED = "DATASET AND SEALED GRADING ONLY"
+_PRE_RELEASE_HEALTHY = ("GRADED_HIT", "GRADED_MISS", "ABSTAINED")
+_PRE_RELEASE_OTHER_STATES = (
+    "PENDING", "SUPERSEDED", "ERROR_MISSING", "ERROR_MALFORMED", "ERROR_VALUE",
+    "ERROR_STALE", "ERROR_NOT_FROZEN", "ERROR_SEAL_UNPROVEN", "ERROR_TARGET_MISMATCH",
+    "ERROR_SEAL_DAMAGED",
+)
+_PRE_RELEASE_WARNINGS = (
+    ("due_unsettled", "DUE GRADE UNSETTLED"),
+    ("seal_damaged_after_final", "SEAL OR LEDGER DAMAGED"),
+    ("counted_ledger_unreadable", "COUNTED LEDGER LINE UNREADABLE"),
+    ("seal_loss_seen", "SEAL LOSS SEEN, COUNT UNSETTLED"),
+    ("outcome_known_unreadable", "OUTCOME KNOWN LOG UNREADABLE"),
+    ("torn_grade_line", "GRADE FILE TORN LAST LINE"),
+    ("release_record_error", "RELEASE RECORD UNREADABLE"),
+)
+
+
+def _pre_release_preview(dataset_pointer, sealed_ledger, pool_grades, sealed_arm,
+                         producer_search_dirs, outcome_known_log):
+    from utils.staged_label import staged_label
+
+    _, _, sealed = load_sealed_grading(
+        dataset_pointer, sealed_ledger, pool_grades, sealed_arm, producer_search_dirs,
+        write_grades=False, outcome_known_log=outcome_known_log, quiet=True,
+    )
+    state = (sealed.get("due_grade") or {}).get("state")
+    statuses = []
+    if state not in _PRE_RELEASE_HEALTHY:
+        if type(state) is str and state in _PRE_RELEASE_OTHER_STATES:
+            statuses.append(state)
+        else:
+            statuses.append("DUE GRADE MISSING" if state is None else "UNKNOWN DUE GRADE STATE")
+    statuses.extend(word for flag, word in _PRE_RELEASE_WARNINGS if sealed.get(flag))
+    if not statuses:
+        for error in sealed.get("grade_error_states", ()):
+            word = error if error in _PRE_RELEASE_OTHER_STATES else "INVALID GRADING DATA"
+            if word not in statuses:
+                statuses.append(word)
+        if not statuses and sealed.get("seal_file_damage"):
+            statuses.append("SEAL OR LEDGER DAMAGED")
+        if not statuses and sealed.get("primary_arm") is None:
+            statuses.append("DUE GRADE UNSETTLED")
+    if statuses:
+        return {"status": "\n".join(statuses)}
+    return {"status": PRE_RELEASE_UNAVAILABLE,
+            "version": staged_label(sealed["grading_version_id"]),
+            "checked": _PRE_RELEASE_CHECKED}
+
+
 def generate_diagnostics(
     prediction_pool_path: str = DEFAULT_PREDICTION_POOL,
     confidence_map_path: str = DEFAULT_CONFIDENCE_MAP,
@@ -1205,6 +1280,7 @@ def generate_diagnostics(
     write_grades: bool = True,
     outcome_known_log: str = DEFAULT_OUTCOME_KNOWN,
     carry_step1_generation: bool = False,      # [B161] sealed only, see load_sealed_grading
+    *, pre_release: bool = False,
 ) -> Dict[str, Any]:
     """
     Generate complete post-draw diagnostics.
@@ -1216,6 +1292,12 @@ def generate_diagnostics(
     Returns:
         Full diagnostics structure per Chapter 13 schema
     """
+    if pre_release:
+        if pool_source != "sealed" or write_grades:
+            raise ValueError(GOVERNED_GRADING_UNAVAILABLE)
+        return _pre_release_preview(dataset_pointer, sealed_ledger, pool_grades, sealed_arm,
+                                    producer_search_dirs, outcome_known_log)
+
     timestamp = datetime.now(timezone.utc)
     run_id = f"chapter13_{timestamp.strftime('%Y%m%d_%H%M%S')}"
     
@@ -1476,8 +1558,19 @@ def show_status(
 # MAIN
 # =============================================================================
 
+class _PreReleaseParser(argparse.ArgumentParser):
+    def error(self, message):
+        self.exit(2, "INVALID DIAGNOSTICS ARGUMENTS\n")
+
+
+def _pre_release_requested(argv):
+    return any(arg.partition("=")[0] == "--pre-release" for arg in argv)
+
+
 def main():
-    parser = argparse.ArgumentParser(
+    pre_release = _pre_release_requested(sys.argv[1:])
+    parser_class = _PreReleaseParser if pre_release else argparse.ArgumentParser
+    parser = parser_class(
         description="Chapter 13 Diagnostics Engine — Compare predictions to reality",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
@@ -1559,7 +1652,44 @@ Examples:
                        help="[sealed] extra directory to search for producer datasets by sha256 "
                             "(the pointer's directory is always searched)")
     
+    if pre_release:
+        parser.add_argument("--pre-release", action="store_true",
+                            help="show only approved pre-release diagnostics")
     args = parser.parse_args()
+
+    if pre_release:
+        if args.status:
+            print(PRE_RELEASE_UNAVAILABLE)
+            return 0
+        if not args.dry_run or args.pool_source != "sealed":
+            print(GOVERNED_GRADING_UNAVAILABLE)
+            return 2
+        from miner.dataset_authority import DatasetAuthorityError, DatasetIdentityError
+
+        try:
+            public = generate_diagnostics(
+                pool_source="sealed", dataset_pointer=args.dataset_pointer,
+                sealed_ledger=args.sealed_ledger, pool_grades=args.pool_grades,
+                sealed_arm=args.sealed_arm, producer_search_dirs=args.producer_dataset_dir,
+                outcome_known_log=args.outcome_known_log, write_grades=False, pre_release=True,
+            )
+        except DatasetIdentityError:
+            print("DATASET VERSION INVALID")
+            return 99
+        except DatasetAuthorityError:
+            print("DATASET POINTER OR VERSION INVALID")
+            return 99
+        except FileNotFoundError:
+            print("GRADING INPUT MISSING")
+            return 1
+        except ValueError:
+            print("INVALID GRADING DATA")
+            return 2
+        except Exception:
+            print("GRADING FAILED")
+            return 99
+        print(json.dumps(public, indent=2) if "version" in public else public["status"])
+        return 0
     
     try:
         if args.status:

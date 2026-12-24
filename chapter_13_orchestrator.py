@@ -48,8 +48,11 @@ from pathlib import Path
 from typing import Dict, Any, Optional, List
 
 # Chapter 13 module imports
-from chapter_13_diagnostics import (generate_diagnostics, save_diagnostics, load_json_safe,
-                                    previous_diagnostics_lock, PreviousDiagnosticsError)
+from chapter_13_diagnostics import (
+    GOVERNED_GRADING_UNAVAILABLE, PRE_RELEASE_UNAVAILABLE, _PreReleaseParser,
+    _pre_release_requested, generate_diagnostics, save_diagnostics, load_json_safe,
+    previous_diagnostics_lock, PreviousDiagnosticsError,
+)
 from chapter_13_triggers import (
     Chapter13TriggerManager, TriggerEvaluation, TriggerAction,
     read_trigger_policy, select_trigger_approver,
@@ -1333,7 +1336,9 @@ def write_once_result(path: str, payload: Dict[str, Any]) -> str:
 
 
 def main():
-    parser = argparse.ArgumentParser(
+    pre_release = _pre_release_requested(sys.argv[1:])
+    parser_class = _PreReleaseParser if pre_release else argparse.ArgumentParser
+    parser = parser_class(
         description="Chapter 13 Orchestrator â€” Live feedback loop daemon",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
@@ -1427,7 +1432,17 @@ Examples:
                         help="[item 6 G] the caller's cycle id, echoed in --result-json and in an "
                              "audit-only request")
 
+    if pre_release:
+        parser.add_argument("--pre-release", action="store_true",
+                            help="request the governed pre-release mode")
     args = parser.parse_args()
+    if pre_release:
+        # The restricted WATCHER handoff must be approved before a governed cycle.
+        if args.status:
+            print(PRE_RELEASE_UNAVAILABLE)
+            return 0
+        print(GOVERNED_GRADING_UNAVAILABLE)
+        return 2
 
     # [item 6 lane G] the new settings are checked before anything runs or is written
     if args.approval_requests == "audit_only":

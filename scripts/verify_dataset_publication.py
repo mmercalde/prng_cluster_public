@@ -30,6 +30,7 @@ import hashlib
 import json
 import os
 import re
+import stat
 import sys
 
 # Anchored on __file__, never os.getcwd() — scoping §2.3 records __file__/absolute
@@ -80,12 +81,24 @@ _DIGEST12_RE = re.compile(r"[0-9a-f]{12}")
 # to ASCII [0-9] and fullmatch): importing miner.dataset_authority without
 # sys.path edits fails standalone script runs and pulls miner/__init__.py ->
 # range_miner_coordinator into this P0 tool.
-_VERSION_ID_RE = re.compile(r"daily3-[0-9]{8}T[0-9]{12}Z-([0-9a-f]{12})")
+_VERSION_ID_RE = re.compile(r"daily3-(?P<stamp>[0-9]{8}T[0-9]{12}Z)-([0-9a-f]{12})")
 _VERSION_FILENAME_RE = re.compile(r"daily3-[0-9]{8}T[0-9]{12}Z-[0-9a-f]{12}\.json")
 # Real lineage from schema §4; practice form from scripts/stage_release.py
 # (_lineage_ok + STREAM_ID_RE), tightened to ASCII [0-9]{3} + fullmatch.
 _REAL_LINEAGE_RE = re.compile(r"daily3-combined-L[0-9]{3}")
 _PRACTICE_LINEAGE_RE = re.compile(r"practice-[a-z0-9][a-z0-9_-]{0,63}-L[0-9]{3}")
+
+_RELEASE_UNAVAILABLE = "RELEASE STATUS UNAVAILABLE"
+_ROOT_UNAVAILABLE = "ROOT EVIDENCE UNAVAILABLE"
+_PRACTICE_UNAVAILABLE = "PRACTICE CHAIN UNAVAILABLE"
+_DIRECT_UNAVAILABLE = "PREDECESSOR EVIDENCE UNAVAILABLE"
+
+
+def _staged_label(name):
+    # Copy of the staged-label timestamp rule for the stdlib-only entry point.
+    match = _VERSION_ID_RE.fullmatch(name)
+    return "staged-" + match["stamp"] if match else None
+
 
 _READ_CHUNK = 1024 * 1024
 
@@ -188,6 +201,8 @@ _CHECKS = {
     "V7": "last record matches last_draw",
     "A0": "compatibility alias exists",
     "A1": "alias sha256 matches the published version",
+    "R0": _RELEASE_UNAVAILABLE,
+    "P6": "PUB_P6_PREDECESSOR (direct record prefix only)",
 }
 
 # The closed code list: check ids, their fixed texts, marks, terminal states and the
@@ -195,7 +210,8 @@ _CHECKS = {
 _CODES = frozenset(
     tuple(_CHECKS)
     + tuple(_CHECKS.values())
-    + ("PASS", "FAIL", "UNAVAILABLE")
+    + ("PASS", "FAIL", "UNAVAILABLE", _ROOT_UNAVAILABLE, _PRACTICE_UNAVAILABLE,
+       _DIRECT_UNAVAILABLE)
     + ("dict", "list", "str", "int", "float", "bool", "NoneType")
 )
 
@@ -395,6 +411,7 @@ _FIELDS = {
     "alias_target": (_is_valid_alias_target, _render_alias_target, _FIELD_FILENAME),
     "missing_fields": (_is_list_of_any, _render_missing, "missing_fields"),
     # Declared numbers: the renderers print fixed text only, never the content.
+    "staged_version": (_is_valid_version_id, _staged_label, _FIELD_VERSION_ID),
     _FIELD_SCHEMA_VERSION: (_always, _render_schema, _FIELD_SCHEMA_VERSION),
     _FIELD_SIZE_BYTES: (
         _is_declared_pair, _render_declared(_FIELD_SIZE_BYTES), _FIELD_SIZE_BYTES),
@@ -419,6 +436,12 @@ _LAYOUTS = {
         "  manifest: {}\n"
         "  alias:    {}\n"
     ),
+    "public_banner": (
+        "Phase 6-P0 dataset publication verifier (read-only)\n"
+        "  inputs: manifest and compatibility alias\n"
+        "  RELEASE STATUS UNAVAILABLE"
+    ),
+    "public_detail": "{}",
     "check_line": "  [{}] {:<6} {}",
     "check_line_detail": "  [{}] {:<6} {}\n           {}",
     "sentinel_header": "DATASET_PUBLICATION_VERIFIER — SENTINEL",
@@ -563,15 +586,20 @@ def _readlink_boundary(path):
 class _Report(object):
     """Accumulates check results.  Nothing here mutates the filesystem."""
 
-    def __init__(self, quiet=False):
+    def __init__(self, quiet=False, public=False):
+        self.public = public
         self.rows = []
         self.quiet = quiet
 
-    def check(self, cid, ok, diag_kind="", *diag_parts):
+    def check(self, cid, ok, diag_kind="", *diag_parts, unavailable=False):
         desc = _CHECKS.get(cid)
+        if self.public and diag_kind not in (
+            "missing_fields", "schema_version", "public_detail"
+        ):
+            diag_kind, diag_parts = "", ()
         # The detail is rendered with or without --quiet, so the wall holds for both.
         detail = _format_diagnostic(diag_kind, *diag_parts) if diag_kind else ""
-        mark = "PASS" if ok else "FAIL"
+        mark = "UNAVAILABLE" if unavailable else ("PASS" if ok else "FAIL")
         head = (_Code(cid), _Code(mark), _Code(desc))
         if diag_kind:
             line = _format_diagnostic(
@@ -588,7 +616,81 @@ class _Report(object):
         return [r for r in self.rows if not r[2]]
 
 
-def verify(manifest_path, alias_path, quiet=False):
+def _read_snapshot(path, *, follow_symlinks=False):
+    # Nonblocking open prevents a replacement FIFO from hanging the check.
+    open_flags = os.O_NONBLOCK | (0 if follow_symlinks else os.O_NOFOLLOW)
+    try:
+        with open(path, "rb", opener=lambda name, flags: os.open(
+            name, flags | open_flags
+        )) as stream:
+            if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+                raise OSError
+            return stream.read()
+    except (OSError, ValueError) as exc:
+        raise _BoundaryError(type(exc)) from None
+
+
+def _decode_snapshot(data, *, object_pairs_hook=None):
+    try:
+        return json.loads(data.decode("utf-8"), object_pairs_hook=object_pairs_hook)
+    except (ValueError, RecursionError) as exc:
+        raise _BoundaryError(type(exc)) from None
+
+
+def _unique_object(pairs):
+    obj = dict(pairs)
+    if len(obj) != len(pairs):
+        raise ValueError("duplicate object key")
+    return obj
+
+
+def _direct_predecessor(manifest, records, predecessor_path):
+    """Check one declared byte identity and its strict prefix."""
+    lineage = manifest[_FIELD_LINEAGE_ID]
+    if isinstance(lineage, str) and _PRACTICE_LINEAGE_RE.fullmatch(lineage):
+        return "UNAVAILABLE", _PRACTICE_UNAVAILABLE
+    predecessor = manifest[_FIELD_PREDECESSOR]
+    if predecessor is None:
+        return "UNAVAILABLE", _ROOT_UNAVAILABLE
+    if predecessor == manifest[_FIELD_SHA256]:
+        return "FAIL", None
+
+    try:
+        prior_bytes = _read_snapshot(predecessor_path)
+    except _BoundaryError:
+        return "UNAVAILABLE", _DIRECT_UNAVAILABLE
+    name = os.path.basename(os.fsdecode(predecessor_path))
+    match = _VERSION_ID_RE.fullmatch(name[:-5]) if name.endswith(".json") else None
+    if (not match or match.group(2) != predecessor[:12]
+            or hashlib.sha256(prior_bytes).hexdigest() != predecessor):
+        return "FAIL", None
+
+    current_stamp = _VERSION_ID_RE.fullmatch(manifest[_FIELD_VERSION_ID])["stamp"]
+    if match["stamp"] > current_stamp:
+        return "FAIL", None
+
+    # Only the opt-in direct check requires the project's U1 dependencies.
+    try:
+        from utils import dataset_publication as publication
+    except ImportError:
+        return "UNAVAILABLE", _DIRECT_UNAVAILABLE
+    try:
+        publication._require_fields(manifest)
+        publication._require_lineage(manifest, practice_root=False)
+        publication._require_endpoints(manifest, records)
+        publication._require_records(records)
+        publication._require_order(records)
+        prior = json.loads(prior_bytes.decode("utf-8"), object_pairs_hook=_unique_object)
+        if type(prior) is not list or not 0 < len(prior) < len(records):
+            return "FAIL", None
+        publication._require_records(prior)
+    except (publication.PublicationError, ValueError, RecursionError):
+        return "FAIL", None
+    return ("PASS" if prior == records[:len(prior)] else "FAIL"), None
+
+
+def verify(manifest_path, alias_path, quiet=False, *, release_safe=False,
+           predecessor_path=None):
     """Returns (terminal_state, report).  terminal_state in PASS/FAIL/UNAVAILABLE.
 
     Raises _FormatterMisuse (fixed message) if a call site hands the formatter
@@ -598,10 +700,14 @@ def verify(manifest_path, alias_path, quiet=False):
         manifest_path = os.fspath(manifest_path)
     if isinstance(alias_path, os.PathLike):
         alias_path = os.fspath(alias_path)
-    rep = _Report(quiet=quiet)
-    _register_cli_paths(manifest_path, alias_path)
+    public = release_safe or predecessor_path is not None
+    rep = _Report(quiet=quiet, public=public)
+    if not public:
+        _register_cli_paths(manifest_path, alias_path)
 
-    if not quiet:
+    if not quiet and public:
+        print(_format_diagnostic("public_banner"), flush=True)
+    elif not quiet:
         print(
             _format_diagnostic(
                 "banner", _Field("path", manifest_path), _Field("path", alias_path)),
@@ -620,7 +726,13 @@ def verify(manifest_path, alias_path, quiet=False):
     rep.check("M0", True)
 
     try:
-        manifest = _read_json_boundary(manifest_path)
+        if public:
+            manifest = _decode_snapshot(
+                _read_snapshot(manifest_path, follow_symlinks=True),
+                object_pairs_hook=_unique_object if predecessor_path is not None else None,
+            )
+        else:
+            manifest = _read_json_boundary(manifest_path)
     except _BoundaryError as err:
         rep.check("M1", False, "exc_type", _ExcType(err.exc_type))
         return "FAIL", rep
@@ -678,7 +790,7 @@ def verify(manifest_path, alias_path, quiet=False):
     rep.check("F2", bool(m), "got", _Field(_FIELD_VERSION_ID, version_id))
 
     if m and isinstance(declared_sha, str):
-        embedded = m.group(1)
+        embedded = m.group(2)
         rep.check(
             "F3",
             embedded == declared_sha[:12],
@@ -696,6 +808,9 @@ def verify(manifest_path, alias_path, quiet=False):
             "V0", False, "not_found", _Field("version_path", (manifest_dir, filename)))
         return "FAIL", rep
 
+    if public and not _is_valid_filename(filename):
+        rep.check("V0", False)
+        return "FAIL", rep
     version_path = os.path.join(manifest_dir, filename)
     try:
         version_exists = _is_file_boundary(version_path)
@@ -708,8 +823,16 @@ def verify(manifest_path, alias_path, quiet=False):
         return "FAIL", rep
     rep.check("V0", True, "version_path", _Field("version_path", (manifest_dir, filename)))
 
+    snapshot = None
+    if public:
+        try:
+            snapshot = _read_snapshot(version_path)
+        except _BoundaryError:
+            rep.check("V1", False)
+            return "FAIL", rep
+
     try:
-        actual_size = _file_size_boundary(version_path)
+        actual_size = len(snapshot) if public else _file_size_boundary(version_path)
     except _BoundaryError as err:
         rep.check("V1", False, "exc_type", _ExcType(err.exc_type))
     else:
@@ -722,7 +845,7 @@ def verify(manifest_path, alias_path, quiet=False):
         )
 
     try:
-        actual_sha = _sha256_file_boundary(version_path)
+        actual_sha = hashlib.sha256(snapshot).hexdigest() if public else _sha256_file_boundary(version_path)
     except _BoundaryError as err:
         rep.check("V2", False, "exc_type", _ExcType(err.exc_type))
     else:
@@ -735,7 +858,12 @@ def verify(manifest_path, alias_path, quiet=False):
         )
 
     try:
-        records = _read_json_boundary(version_path)
+        if public:
+            records = _decode_snapshot(
+                snapshot, object_pairs_hook=_unique_object if predecessor_path is not None else None,
+            )
+        else:
+            records = _read_json_boundary(version_path)
         parsed = True
     except _BoundaryError as err:
         rep.check("V3", False, "exc_type", _ExcType(err.exc_type))
@@ -782,6 +910,35 @@ def verify(manifest_path, alias_path, quiet=False):
                     _Field(_FIELD_LAST_DRAW, want_last),
                 )
 
+    version_ok = not rep.failed
+    if release_safe:
+        if version_ok:
+            rep.check("R0", False, "public_detail", _Field("staged_version", version_id))
+        else:
+            rep.check("R0", False)
+
+    _check_alias(rep, alias_path, declared_sha)
+
+    integrity_failed = any(row[0] != "R0" for row in rep.failed)
+    direct_state = "PASS"
+    if predecessor_path is not None:
+        if version_ok:
+            direct_state, detail = _direct_predecessor(manifest, records, predecessor_path)
+        else:
+            direct_state, detail = "FAIL", None
+        if detail:
+            rep.check("P6", False, "public_detail", _Code(detail), unavailable=True)
+        else:
+            rep.check("P6", direct_state == "PASS")
+
+    if integrity_failed or direct_state == "FAIL":
+        return "FAIL", rep
+    if release_safe or direct_state == "UNAVAILABLE":
+        return "UNAVAILABLE", rep
+    return "PASS", rep
+
+
+def _check_alias(rep, alias_path, declared_sha):
     # ---- the compatibility alias -------------------------------------------
     # The instruction's core requirement: the digest must agree with BOTH the
     # manifest and the alias.  The alias is what all 17 existing consumers open.
@@ -789,16 +946,16 @@ def verify(manifest_path, alias_path, quiet=False):
         alias_exists = _is_file_boundary(alias_path)
     except _BoundaryError as err:
         rep.check("A0", False, "exc_type", _ExcType(err.exc_type))
-        return "FAIL", rep
+        return
     if not alias_exists:
         rep.check("A0", False, "not_found", _Field("path", alias_path))
-        return "FAIL", rep
+        return
 
     try:
         is_link, link_target = _readlink_boundary(alias_path)
     except _BoundaryError as err:
         rep.check("A0", False, "exc_type", _ExcType(err.exc_type))
-        return "FAIL", rep
+        return
     if is_link:
         rep.check(
             "A0",
@@ -811,7 +968,11 @@ def verify(manifest_path, alias_path, quiet=False):
         rep.check("A0", True, "alias_regular", _Field("path", alias_path))
 
     try:
-        alias_sha = _sha256_file_boundary(alias_path)
+        if rep.public:
+            alias_bytes = _read_snapshot(alias_path, follow_symlinks=True)
+            alias_sha = hashlib.sha256(alias_bytes).hexdigest()
+        else:
+            alias_sha = _sha256_file_boundary(alias_path)
     except _BoundaryError as err:
         rep.check("A1", False, "exc_type", _ExcType(err.exc_type))
     else:
@@ -823,12 +984,9 @@ def verify(manifest_path, alias_path, quiet=False):
             _Field(_FIELD_SHA256, declared_sha),
         )
 
-    state = "FAIL" if rep.failed else "PASS"
-    return state, rep
-
-
 def _verify_and_sentinel(args):
-    state, rep = verify(args.manifest, args.alias, quiet=args.quiet)
+    state, rep = verify(args.manifest, args.alias, quiet=args.quiet,
+                        release_safe=args.release_safe, predecessor_path=args.predecessor)
 
     print("", flush=True)
     print(_format_diagnostic("sentinel_header"), flush=True)
@@ -844,8 +1002,17 @@ def _verify_and_sentinel(args):
     return {"PASS": 0, "FAIL": 1, "UNAVAILABLE": 2}[state]
 
 
+class _PublicArgumentParser(argparse.ArgumentParser):
+    def error(self, message):
+        self.exit(2, "INVALID VERIFIER ARGUMENTS\n")
+
+
 def main(argv=None):
-    ap = argparse.ArgumentParser(
+    argv = list(sys.argv[1:] if argv is None else argv)
+    public = any(arg.partition("=")[0] in ("--release-safe", "--predecessor")
+                 for arg in argv)
+    parser_class = _PublicArgumentParser if public else argparse.ArgumentParser
+    ap = parser_class(
         description="Read-only verifier for the Phase 6-P0 dataset publication.")
     ap.add_argument("--manifest", default=DEFAULT_MANIFEST,
                     help="pointer manifest path (default: <repo>/daily3_current.json)")
@@ -853,8 +1020,17 @@ def main(argv=None):
                     help="compatibility alias path (default: <repo>/daily3.json)")
     ap.add_argument("--quiet", action="store_true",
                     help="suppress per-check output; print the sentinel only")
+    ap.set_defaults(release_safe=False, predecessor=None)
+    if public:
+        ap.add_argument("--release-safe", action="store_true",
+                        help="show only details supported by release evidence")
+        ap.add_argument("--predecessor", metavar="FILE",
+                        help="check one retained predecessor's digest and strict record prefix")
     args = ap.parse_args(argv)
 
+    if args.predecessor is not None:
+        # The default and public-only CLI never import project dependencies.
+        sys.path.insert(0, _REPO_ROOT)
     try:
         return _verify_and_sentinel(args)
     except _FormatterMisuse:

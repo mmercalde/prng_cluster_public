@@ -1,0 +1,174 @@
+--- a/chapter_13_diagnostics.py
++++ b/chapter_13_diagnostics.py
+@@ -419,6 +419,12 @@
+     if quiet:
+         sealed_block["counted_ledger_unreadable"] = counted_ledger_unreadable
+         sealed_block["outcome_known_unreadable"] = bool(known.error)
++        # The grader's current view replaces earlier grades for the same line or target slot.
++        sealed_block["grade_error_states"] = sorted({
++            g["state"] for g in out["current"]
++            if isinstance(g.get("state"), str) and g["state"].startswith("ERROR_")
++        })
++        sealed_block["seal_file_damage"] = bool(out.get("seal_file_damage"))
+     # fix round 3 (Beta R1 Q3): absent when the due key has a governing grade on this version
+     if due_unsettled:
+         sealed_block["due_unsettled"] = due_unsettled
+@@ -1242,6 +1248,15 @@
+         else:
+             statuses.append("DUE GRADE MISSING" if state is None else "UNKNOWN DUE GRADE STATE")
+     statuses.extend(word for flag, word in _PRE_RELEASE_WARNINGS if sealed.get(flag))
++    if not statuses:
++        for error in sealed.get("grade_error_states", ()):
++            word = error if error in _PRE_RELEASE_OTHER_STATES else "INVALID GRADING DATA"
++            if word not in statuses:
++                statuses.append(word)
++        if not statuses and sealed.get("seal_file_damage"):
++            statuses.append("SEAL OR LEDGER DAMAGED")
++        if not statuses and sealed.get("primary_arm") is None:
++            statuses.append("DUE GRADE UNSETTLED")
+     if statuses:
+         return {"status": "\n".join(statuses)}
+     return {"status": PRE_RELEASE_UNAVAILABLE,
+--- a/tests/test_u5_grading_output.py
++++ b/tests/test_u5_grading_output.py
+@@ -13,6 +13,7 @@
+         assert kwargs["write_grades"] is False
+         assert kwargs["quiet"] is True
+         return [{"draw": 731}], {"raw_value": 731}, {
++            "primary_arm": "synthetic",
+             "grading_version_id": "daily3-20990101T020000000000Z-0123456789ab",
+             "due_grade": {"state": state, "reason": "private-marker"},
+         }
+@@ -300,6 +301,7 @@
+     for state in (*pc.STATES, None, "private-marker", ["private-marker"]):
+         monkeypatch.setattr(diagnostics, "load_sealed_grading", lambda *a, **kw: (
+             [], {}, {"grading_version_id": "daily3-20990101T020000000000Z-0123456789ab",
++                     "primary_arm": "synthetic",
+                      "due_grade": {"state": state}},
+         ))
+         result = diagnostics.generate_diagnostics(pool_source="sealed", write_grades=False,
+@@ -383,3 +385,124 @@
+     assert "ERROR_SEAL_UNPROVEN" in capsys.readouterr().out
+     assert _main(monkeypatch, diagnostics, [*dry, "--pre-release"]) == 0
+     assert capsys.readouterr() == ("ERROR_SEAL_UNPROVEN\nOUTCOME KNOWN LOG UNREADABLE\n", "")
++
++
++@pytest.mark.parametrize(("case", "expected"), [
++    ("unnamed-first", "DUE GRADE UNSETTLED"),
++    ("unnamed-reversed", "DUE GRADE UNSETTLED"),
++    ("abstained-ledger-lost", "ERROR_SEAL_DAMAGED"),
++    ("older-error", "ERROR_NOT_FROZEN"),
++    ("older-error-persisted", "ERROR_NOT_FROZEN"),
++    ("other-arm-error", "ERROR_NOT_FROZEN"),
++    ("regraded-older-error", None),
++    ("healthy-named", None),
++    ("healthy-unnamed", None),
++])
++def test_preview_checks_all_current_grades(tmp_path, monkeypatch, capsys, case, expected):
++    import json
++
++    import pool_contract as pc
++    from tests import test_c13_audit_result_g as fixture
++
++    monkeypatch.chdir(tmp_path)
++    paths, _, _, version = fixture.stream(tmp_path, sealed=False)
++    stream = paths["pointer"].parent
++    producer = json.loads(paths["pointer"].read_text())["predecessor_sha256"]
++    rows, target, draw = fixture.V1, fixture.TARGET, fixture.VAL[fixture.TARGET]
++    generated = fixture.T["gen"]
++    arm, other = fixture.ARM, "other_synthetic_arm"
++    late = "2000-01-11T20:30:00.000000Z"
++    older = case.startswith("older-error") or case == "regraded-older-error"
++    abstained = case == "abstained-ledger-lost"
++    unnamed = case.startswith("unnamed") or abstained or case == "healthy-unnamed"
++
++    def seal(arm_id, when, *, abstain=False):
++        record = pc.build_pool_record(
++            arm_id=arm_id, settings={"test": True}, dataset_sha256=producer,
++            history_rows=rows, target_date=target[0], target_session=target[1],
++            pool=[] if abstain else [draw], k_requested=1, generated_at_utc=generated,
++            **({"abstain": True, "abstain_reason": "synthetic"} if abstain else {}),
++        )
++        pc.append_sealed(paths["ledger"], [record], _now=lambda: when)
++
++    if case == "unnamed-reversed":
++        seal(other, fixture.T["seal"])
++    seal(arm, late if older and case != "regraded-older-error" else fixture.T["seal"],
++         abstain=abstained)
++    if case in {"unnamed-first", "other-arm-error", "abstained-ledger-lost"}:
++        seal(other, late if case == "other-arm-error" else fixture.T["seal"])
++
++    if older:
++        first_target = target
++        if case == "regraded-older-error":
++            known_bytes = paths["known"].read_bytes()
++            paths["known"].write_bytes(b"".join(
++                line for line in known_bytes.splitlines(keepends=True)
++                if first_target[0].encode() not in line
++            ))
++        producer = json.loads(paths["pointer"].read_text())["sha256"]
++        rows, target, draw = fixture.V2, (first_target[0], "evening"), 731
++        generated = "2000-01-11T21:30:00.000000Z"
++        seal(arm, "2000-01-11T21:30:01.000000Z")
++        _, version = fixture.publish(
++            stream, rows + [dict(date=target[0], session=target[1], draw=draw)],
++            "2000-01-11T23:30:00.000000Z", producer,
++        )
++        pc.append_outcome_known(paths["known"], [target], "2000-01-11T23:00:00.000000Z",
++                                source="practice:g", run_id="synthetic")
++
++    grading = dict(dataset_pointer=str(paths["pointer"]), sealed_ledger=str(paths["ledger"]),
++                   pool_grades=str(paths["grades"]), outcome_known_log=str(paths["known"]),
++                   sealed_arm=None if unnamed else arm)
++    if abstained or case in {"older-error-persisted", "regraded-older-error"}:
++        _, _, initial = diagnostics.load_sealed_grading(**grading, write_grades=True)
++        if abstained:
++            assert initial["due_grade"]["state"] == "ABSTAINED"
++            paths["ledger"].unlink()
++        elif case == "regraded-older-error":
++            assert initial["new_grades_by_state"]["ERROR_SEAL_UNPROVEN"] == 1
++            pc.append_outcome_known(paths["known"], [first_target], fixture.T["known"],
++                                    source="practice:g", run_id="restored")
++
++    before = fixture.tree_sha(tmp_path)
++    _, _, ordinary = diagnostics.load_sealed_grading(**grading, write_grades=False)
++    capsys.readouterr()
++    assert ordinary["primary_arm"] == (None if unnamed and case != "healthy-unnamed" else arm)
++    if expected and expected.startswith("ERROR_"):
++        if case == "older-error-persisted":
++            assert expected not in ordinary["new_grades_by_state"]
++            assert ordinary["summary_current"]["counts"][expected] == 1
++        else:
++            assert expected in ordinary["new_grades_by_state"]
++    assert ordinary["due_grade"]["state"] == ("ABSTAINED" if abstained else "GRADED_HIT")
++
++    args = ["--dry-run", "--pool-source", "sealed", "--pre-release"]
++    for key, value in grading.items():
++        if value is not None:
++            args.extend(["--" + key.replace("_", "-"), value])
++    assert _main(monkeypatch, diagnostics, args) == 0
++    out, err = capsys.readouterr()
++    if expected is None:
++        assert json.loads(out) == {
++            "status": "RELEASE STATUS UNAVAILABLE",
++            "version": "staged-" + version.split("-")[1],
++            "checked": "DATASET AND SEALED GRADING ONLY",
++        }
++    else:
++        assert out == expected + "\n"
++    assert err == ""
++    assert fixture.tree_sha(tmp_path) == before
++
++
++@pytest.mark.parametrize(("findings", "expected"), [
++    ({"seal_file_damage": True}, "SEAL OR LEDGER DAMAGED"),
++    ({"grade_error_states": {"ERROR_private-marker"}}, "INVALID GRADING DATA"),
++])
++def test_preview_uses_fixed_words_for_other_findings(monkeypatch, findings, expected):
++    monkeypatch.setattr(diagnostics, "load_sealed_grading", lambda *args, **kwargs: (
++        [], {}, dict(primary_arm="synthetic", due_grade={"state": "GRADED_HIT"},
++                     grading_version_id="daily3-20990101T020000000000Z-0123456789ab",
++                     **findings),
++    ))
++    assert diagnostics.generate_diagnostics(pool_source="sealed", write_grades=False,
++                                            pre_release=True) == {"status": expected}

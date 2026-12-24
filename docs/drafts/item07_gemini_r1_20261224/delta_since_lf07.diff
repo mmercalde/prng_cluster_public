@@ -1,0 +1,446 @@
+diff --git a/chapter_13_diagnostics.py b/chapter_13_diagnostics.py
+--- a/chapter_13_diagnostics.py
++++ b/chapter_13_diagnostics.py
+@@ -260,11 +260,12 @@
+     # fix 1 (B1): the publication records (version files beside the pointer's target) decide
+     # when the target was first published, when the grading version is not the direct successor
+     pubs = PC.Publications([os.path.dirname(frozen.path)])
++    known = PC.OutcomeKnown(outcome_known_log)
+     out = PC.grade_sealed_ledger(sealed_ledger, pool_grades, frozen, rows,
+                                  search_dirs=dirs, due_targets=[due],
+                                  arms=[sealed_arm] if sealed_arm else None,
+                                  publications=pubs, write=write_grades,
+-                                 outcome_known=PC.OutcomeKnown(outcome_known_log),
++                                 outcome_known=known,
+                                  **({"warn_torn": False} if quiet else {}))
+     # fix 4 (F4): one primary arm, predeclared (or the ledger's only arm)
+     seen = sorted({g.get("arm_id") for g in out["current"] if isinstance(g.get("arm_id"), str)})
+@@ -332,6 +333,7 @@
+ 
+     due_record: Dict[str, Any] = {}      # [B161] from the graded record's one read below
+     predictions: List[Dict[str, Any]] = []
++    counted_ledger_unreadable = False
+     # B133 fix round 4 (owner 2026-12-20 1:05 PM, item 1, attack s474a F5): no prediction list
+     # while the due answer is unsettled. The grade found then is another version's (history), and
+     # the legacy prediction_validation block (exact_hits, hit_values, best_rank, pool_size) is
+@@ -357,9 +359,11 @@
+                 "due_record_line_sha256": _lsha}
+         if isinstance(rec, dict) and isinstance(rec.get("pool"), list):
+             predictions = [{"value": int(v), "rank": i + 1} for i, v in enumerate(rec["pool"])]
+-        elif not quiet:
+-            print("   ⚠️  the counted grade's ledger line can no longer be read; no prediction list "
+-                  "(the grade stands, row B133)", flush=True)
++        else:
++            counted_ledger_unreadable = True
++            if not quiet:
++                print("   ⚠️  the counted grade's ledger line can no longer be read; no prediction list "
++                      "(the grade stands, row B133)", flush=True)
+ 
+     idx = next(i for i, r in enumerate(rows) if (r["date"], r["session"]) == due)
+     value = rows[idx]["draw"]
+@@ -408,6 +412,9 @@
+         "outcome_known_log": outcome_known_log,
+         **due_record,                    # [B161] empty unless asked for and the record was read
+     }
++    if quiet:
++        sealed_block["counted_ledger_unreadable"] = counted_ledger_unreadable
++        sealed_block["outcome_known_unreadable"] = bool(known.error)
+     # fix round 3 (Beta R1 Q3): absent when the due key has a governing grade on this version
+     if due_unsettled:
+         sealed_block["due_unsettled"] = due_unsettled
+@@ -1056,6 +1063,22 @@
+ 
+ PRE_RELEASE_UNAVAILABLE = "RELEASE STATUS UNAVAILABLE"
+ GOVERNED_GRADING_UNAVAILABLE = "GOVERNED GRADING UNAVAILABLE"
++_PRE_RELEASE_CHECKED = "DATASET AND SEALED GRADING ONLY"
++_PRE_RELEASE_HEALTHY = ("GRADED_HIT", "GRADED_MISS", "ABSTAINED")
++_PRE_RELEASE_OTHER_STATES = (
++    "PENDING", "SUPERSEDED", "ERROR_MISSING", "ERROR_MALFORMED", "ERROR_VALUE",
++    "ERROR_STALE", "ERROR_NOT_FROZEN", "ERROR_SEAL_UNPROVEN", "ERROR_TARGET_MISMATCH",
++    "ERROR_SEAL_DAMAGED",
++)
++_PRE_RELEASE_WARNINGS = (
++    ("due_unsettled", "DUE GRADE UNSETTLED"),
++    ("seal_damaged_after_final", "SEAL OR LEDGER DAMAGED"),
++    ("counted_ledger_unreadable", "COUNTED LEDGER LINE UNREADABLE"),
++    ("seal_loss_seen", "SEAL LOSS SEEN, COUNT UNSETTLED"),
++    ("outcome_known_unreadable", "OUTCOME KNOWN LOG UNREADABLE"),
++    ("torn_grade_line", "GRADE FILE TORN LAST LINE"),
++    ("release_record_error", "RELEASE RECORD UNREADABLE"),
++)
+ 
+ 
+ def _pre_release_preview(dataset_pointer, sealed_ledger, pool_grades, sealed_arm,
+@@ -1066,13 +1089,19 @@
+         dataset_pointer, sealed_ledger, pool_grades, sealed_arm, producer_search_dirs,
+         write_grades=False, outcome_known_log=outcome_known_log, quiet=True,
+     )
+-    if sealed.get("release_record_error"):
+-        return {"status": "RELEASE RECORD UNREADABLE"}
+-    if (sealed.get("seal_damaged_after_final")
+-            or (sealed.get("due_grade") or {}).get("state") == "ERROR_SEAL_DAMAGED"):
+-        return {"status": "SEAL OR LEDGER DAMAGED"}
++    state = (sealed.get("due_grade") or {}).get("state")
++    statuses = []
++    if state not in _PRE_RELEASE_HEALTHY:
++        if type(state) is str and state in _PRE_RELEASE_OTHER_STATES:
++            statuses.append(state)
++        else:
++            statuses.append("DUE GRADE MISSING" if state is None else "UNKNOWN DUE GRADE STATE")
++    statuses.extend(word for flag, word in _PRE_RELEASE_WARNINGS if sealed.get(flag))
++    if statuses:
++        return {"status": "\n".join(statuses)}
+     return {"status": PRE_RELEASE_UNAVAILABLE,
+-            "version": staged_label(sealed["grading_version_id"])}
++            "version": staged_label(sealed["grading_version_id"]),
++            "checked": _PRE_RELEASE_CHECKED}
+ 
+ 
+ def generate_diagnostics(
+diff --git a/scripts/verify_dataset_publication.py b/scripts/verify_dataset_publication.py
+--- a/scripts/verify_dataset_publication.py
++++ b/scripts/verify_dataset_publication.py
+@@ -591,7 +591,7 @@
+         self.rows = []
+         self.quiet = quiet
+ 
+-    def check(self, cid, ok, diag_kind="", *diag_parts):
++    def check(self, cid, ok, diag_kind="", *diag_parts, unavailable=False):
+         desc = _CHECKS.get(cid)
+         if self.public and diag_kind not in (
+             "missing_fields", "schema_version", "public_detail"
+@@ -599,7 +599,7 @@
+             diag_kind, diag_parts = "", ()
+         # The detail is rendered with or without --quiet, so the wall holds for both.
+         detail = _format_diagnostic(diag_kind, *diag_parts) if diag_kind else ""
+-        mark = "PASS" if ok else "FAIL"
++        mark = "UNAVAILABLE" if unavailable else ("PASS" if ok else "FAIL")
+         head = (_Code(cid), _Code(mark), _Code(desc))
+         if diag_kind:
+             line = _format_diagnostic(
+@@ -727,7 +727,10 @@
+ 
+     try:
+         if public:
+-            manifest = _decode_snapshot(_read_snapshot(manifest_path, follow_symlinks=True))
++            manifest = _decode_snapshot(
++                _read_snapshot(manifest_path, follow_symlinks=True),
++                object_pairs_hook=_unique_object if predecessor_path is not None else None,
++            )
+         else:
+             manifest = _read_json_boundary(manifest_path)
+     except _BoundaryError as err:
+@@ -924,7 +927,7 @@
+         else:
+             direct_state, detail = "FAIL", None
+         if detail:
+-            rep.check("P6", False, "public_detail", _Code(detail))
++            rep.check("P6", False, "public_detail", _Code(detail), unavailable=True)
+         else:
+             rep.check("P6", direct_state == "PASS")
+ 
+diff --git a/tests/test_u5_grading_output.py b/tests/test_u5_grading_output.py
+--- a/tests/test_u5_grading_output.py
++++ b/tests/test_u5_grading_output.py
+@@ -24,6 +24,7 @@
+     assert public == {
+         "status": "RELEASE STATUS UNAVAILABLE",
+         "version": "staged-20990101T020000000000Z",
++        "checked": "DATASET AND SEALED GRADING ONLY",
+     }
+     assert capsys.readouterr() == ("", "")
+ 
+@@ -111,7 +112,12 @@
+     assert ("ledger line can no longer be read" in capsys.readouterr().out) == (not ledger_readable)
+ 
+     public = diagnostics.generate_diagnostics(**options, pre_release=True, write_grades=False)
+-    assert public == {"status": "RELEASE STATUS UNAVAILABLE", "version": "staged-20990101T020000000000Z"}
++    if ledger_readable:
++        assert public == {"status": "RELEASE STATUS UNAVAILABLE",
++                          "version": "staged-20990101T020000000000Z",
++                          "checked": "DATASET AND SEALED GRADING ONLY"}
++    else:
++        assert public == {"status": "COUNTED LEDGER LINE UNREADABLE"}
+     assert write_modes == [True, False]
+     assert list(tmp_path.iterdir()) == []
+     assert capsys.readouterr() == ("", "")
+@@ -126,7 +132,7 @@
+     ("pointer", 99, "DATASET POINTER OR VERSION INVALID", None),
+     ("version", 99, "DATASET VERSION INVALID", None),
+     ("grades", 2, "INVALID GRADING DATA", None),
+-    ("ledger", 0, "SEAL OR LEDGER DAMAGED", "ERROR_SEAL_DAMAGED"),
++    ("ledger", 0, "ERROR_SEAL_DAMAGED", "ERROR_SEAL_DAMAGED"),
+     ("release", 0, "RELEASE RECORD UNREADABLE", "RELEASE RECORD UNREADABLE"),
+ ])
+ def test_preview_reports_damage(tmp_path, monkeypatch, capsys, fault, exit_code, status, warning):
+@@ -181,7 +187,9 @@
+     assert warning in normal.out + normal.err
+     assert _main(monkeypatch, diagnostics, [*args, "--pre-release"]) == 0
+     preview = capsys.readouterr()
+-    assert warning not in preview.out + preview.err
++    expected = ("DUE GRADE MISSING\nDUE GRADE UNSETTLED\n" if fault == "unsettled"
++                else "GRADE FILE TORN LAST LINE\n")
++    assert preview.out == expected
+     assert preview.err == ""
+ 
+ 
+@@ -232,3 +240,146 @@
+     assert _main(monkeypatch, orchestrator, [mode, "--pre-release"]) == 2
+     assert capsys.readouterr() == ("GOVERNED GRADING UNAVAILABLE\n", "")
+     assert list(tmp_path.iterdir()) == [halt]
++
++
++def test_preview_reports_damage_after_final(tmp_path, monkeypatch, capsys):
++    from tests import test_c13_audit_result_g as fixture
++
++    monkeypatch.chdir(tmp_path)
++    paths, _, _, _ = fixture.stream(tmp_path)
++    args = fixture.sealed_argv(paths, fixture.policies(tmp_path))[2:]
++    assert _main(monkeypatch, diagnostics, [*args, "--output", tmp_path / "result.json",
++                                          "--history-dir", tmp_path / "history"]) == 0
++    capsys.readouterr()
++    paths["ledger"].unlink()
++    for release_bad in (False, True):
++        if release_bad:
++            paths["grades"].with_name("release_record.jsonl").mkdir()
++        dry = [*args, "--dry-run"]
++        before = fixture.tree_sha(tmp_path)
++        assert _main(monkeypatch, diagnostics, dry) == 0
++        ordinary = capsys.readouterr()
++        if release_bad:
++            assert "SEAL LOSS SEEN, COUNT UNSETTLED" in ordinary.out
++            assert "RELEASE RECORD UNREADABLE" in ordinary.out
++            statuses = ("DUE GRADE MISSING\nDUE GRADE UNSETTLED\n"
++                        "SEAL LOSS SEEN, COUNT UNSETTLED\nRELEASE RECORD UNREADABLE\n")
++        else:
++            statuses = "SEAL OR LEDGER DAMAGED\nCOUNTED LEDGER LINE UNREADABLE\n"
++        assert _main(monkeypatch, diagnostics, [*dry, "--pre-release"]) == 0
++        assert capsys.readouterr() == (statuses, "")
++        assert fixture.tree_sha(tmp_path) == before
++
++
++@pytest.mark.parametrize(("error", "code", "status"), [
++    (RuntimeError, 99, "GRADING FAILED"),
++    (FileNotFoundError, 1, "GRADING INPUT MISSING"),
++])
++def test_preview_exception_boundary(tmp_path, monkeypatch, capsys, error, code, status):
++    monkeypatch.chdir(tmp_path)
++
++    def fail(*args, **kwargs):
++        raise error(str(tmp_path / "private-marker"))
++
++    monkeypatch.setattr(diagnostics, "load_sealed_grading", fail)
++    dry = ["--dry-run", "--pool-source", "sealed"]
++    assert _main(monkeypatch, diagnostics, dry) == code
++    assert "private-marker" in capsys.readouterr().out
++    assert _main(monkeypatch, diagnostics, [*dry, "--pre-release"]) == code
++    assert capsys.readouterr() == (status + "\n", "")
++
++
++def test_preview_classifies_every_grade_state(monkeypatch):
++    import pool_contract as pc
++
++    healthy = {"GRADED_HIT", "GRADED_MISS", "ABSTAINED"}
++    other = {"PENDING", "SUPERSEDED", "ERROR_MISSING", "ERROR_MALFORMED", "ERROR_VALUE",
++             "ERROR_STALE", "ERROR_NOT_FROZEN", "ERROR_SEAL_UNPROVEN", "ERROR_TARGET_MISMATCH",
++             "ERROR_SEAL_DAMAGED"}
++    assert set(pc.STATES) == healthy | other
++    for state in (*pc.STATES, None, "private-marker", ["private-marker"]):
++        monkeypatch.setattr(diagnostics, "load_sealed_grading", lambda *a, **kw: (
++            [], {}, {"grading_version_id": "daily3-20990101T020000000000Z-0123456789ab",
++                     "due_grade": {"state": state}},
++        ))
++        result = diagnostics.generate_diagnostics(pool_source="sealed", write_grades=False,
++                                                  pre_release=True)
++        if isinstance(state, str) and state in healthy:
++            assert result == {"status": "RELEASE STATUS UNAVAILABLE",
++                              "version": "staged-20990101T020000000000Z",
++                              "checked": "DATASET AND SEALED GRADING ONLY"}
++        else:
++            expected = state if isinstance(state, str) and state in other else (
++                "DUE GRADE MISSING" if state is None else "UNKNOWN DUE GRADE STATE"
++            )
++            assert result == {"status": expected}
++
++
++def test_preview_checks_the_resolved_version_bytes(tmp_path, monkeypatch, capsys):
++    from miner import dataset_authority
++    from tests import test_c13_audit_result_g as fixture
++
++    monkeypatch.chdir(tmp_path)
++    paths, _, _, version = fixture.stream(tmp_path)
++    resolve = dataset_authority.resolve_pointer
++
++    def resolve_then_replace(path):
++        frozen = resolve(path)
++        version_path = paths["pointer"].with_name(version + ".json")
++        version_path.write_bytes(version_path.read_bytes() + b" ")
++        return frozen
++
++    monkeypatch.setattr(dataset_authority, "resolve_pointer", resolve_then_replace)
++    args = fixture.sealed_argv(paths, fixture.policies(tmp_path))[2:]
++    assert _main(monkeypatch, diagnostics, [*args, "--dry-run", "--pre-release"]) == 99
++    assert capsys.readouterr() == ("DATASET VERSION INVALID\n", "")
++
++
++def test_preview_dry_run_refuses_legacy(tmp_path, monkeypatch, capsys):
++    monkeypatch.chdir(tmp_path)
++    monkeypatch.setattr(diagnostics, "generate_diagnostics", lambda **kw: pytest.fail("started grading"))
++    assert _main(monkeypatch, diagnostics, ["--dry-run", "--pre-release"]) == 2
++    assert capsys.readouterr() == ("GOVERNED GRADING UNAVAILABLE\n", "")
++
++
++@pytest.mark.parametrize("program", ["diagnostics", "orchestrator"])
++def test_preview_parser_rejects_attached_value(tmp_path, monkeypatch, capsys, program):
++    import chapter_13_orchestrator as orchestrator
++
++    monkeypatch.chdir(tmp_path)
++    module = diagnostics if program == "diagnostics" else orchestrator
++    with pytest.raises(SystemExit) as exc:
++        _main(monkeypatch, module, ["--pre-release=private-marker"])
++    assert exc.value.code == 2
++    assert capsys.readouterr() == ("", "INVALID DIAGNOSTICS ARGUMENTS\n")
++
++
++def test_orchestrator_preview_status_does_not_open_history(tmp_path, monkeypatch, capsys):
++    import chapter_13_orchestrator as orchestrator
++
++    monkeypatch.chdir(tmp_path)
++    monkeypatch.setattr(orchestrator, "Chapter13Orchestrator", lambda **kw: pytest.fail("opened history"))
++    assert _main(monkeypatch, orchestrator, ["--status", "--pre-release"]) == 0
++    assert capsys.readouterr() == ("RELEASE STATUS UNAVAILABLE\n", "")
++
++
++def test_preview_reports_unreadable_outcome_log(tmp_path, monkeypatch, capsys):
++    import pool_contract as pc
++    from tests import test_c13_audit_result_g as fixture
++
++    monkeypatch.chdir(tmp_path)
++    paths, _, _, _ = fixture.stream(tmp_path)
++
++    read_lines = pc._jsonl_closed_lines
++
++    def unreadable(path):
++        if Path(path) == paths["known"]:
++            raise PermissionError(str(path))
++        return read_lines(path)
++
++    monkeypatch.setattr(pc, "_jsonl_closed_lines", unreadable)
++    dry = fixture.sealed_argv(paths, fixture.policies(tmp_path))[2:] + ["--dry-run"]
++    assert _main(monkeypatch, diagnostics, dry) == 0
++    assert "ERROR_SEAL_UNPROVEN" in capsys.readouterr().out
++    assert _main(monkeypatch, diagnostics, [*dry, "--pre-release"]) == 0
++    assert capsys.readouterr() == ("ERROR_SEAL_UNPROVEN\nOUTCOME KNOWN LOG UNREADABLE\n", "")
+diff --git a/tests/test_u5_verifier_chain.py b/tests/test_u5_verifier_chain.py
+--- a/tests/test_u5_verifier_chain.py
++++ b/tests/test_u5_verifier_chain.py
+@@ -1,5 +1,11 @@
+ import hashlib
+ import json
++import os
++import stat
++import subprocess
++import sys
++from pathlib import Path
++from types import SimpleNamespace
+ 
+ import pytest
+ 
+@@ -23,7 +29,8 @@
+         prior_data = json.dumps([dict(first, draw=True)]).encode()
+     if variant == "equal":
+         prior_data += b" "
+-    prior, pred = version("090000000000" if variant == "later" else "010000000000", prior_data)
++    stamp = {"later": "090000000000", "equal-stamp": "020000000000"}
++    prior, pred = version(stamp.get(variant, "010000000000"), prior_data)
+     if variant == "digest-collision":
+         pred = pred[:12] + ("0" if pred[12] != "0" else "1") + pred[13:]
+     rows = [first, second]
+@@ -68,7 +75,7 @@
+     ("root", "UNAVAILABLE"), ("link", "UNAVAILABLE"),
+     ("duplicate", "FAIL"), ("later", "FAIL"), ("bool", "FAIL"),
+     ("order", "FAIL"), ("wrong-name", "FAIL"), ("digest-collision", "FAIL"),
+-    ("current-duplicate", "FAIL"),
++    ("current-duplicate", "FAIL"), ("equal-stamp", "PASS"),
+ ])
+ def test_direct_edge(tmp_path, variant, state):
+     pointer, current, prior = make_publication(tmp_path, variant)
+@@ -97,3 +104,78 @@
+     verdict, report = verifier.verify(pointer, alias, quiet=True, release_safe=True)
+     assert verdict == "FAIL"
+     assert any(row[0] == "A1" for row in report.failed)
++
++
++@pytest.mark.parametrize("key", ["notes", "predecessor_sha256", "dataset_lineage_id"])
++def test_predecessor_rejects_duplicate_manifest_key(tmp_path, key):
++    pointer, current, prior = make_publication(tmp_path, "append")
++    pointer.write_text('{"' + key + '": "private-marker", ' + pointer.read_text()[1:])
++    assert verifier.verify(pointer, current, quiet=True, predecessor_path=prior)[0] == "FAIL"
++
++
++@pytest.mark.parametrize("key", ["first_draw", "last_draw"])
++def test_predecessor_requires_manifest_endpoints(tmp_path, key):
++    pointer, current, prior = make_publication(tmp_path, "append")
++    manifest = json.loads(pointer.read_text())
++    manifest[key]["extra"] = "private-marker"
++    pointer.write_text(json.dumps(manifest))
++    assert verifier.verify(pointer, current, quiet=True, predecessor_path=prior)[0] == "FAIL"
++
++
++@pytest.mark.parametrize("linked", ["manifest", "alias"])
++def test_predecessor_accepts_compatibility_links(tmp_path, linked):
++    pointer, current, prior = make_publication(tmp_path, "append")
++    link = tmp_path / "synthetic-link"
++    link.symlink_to(pointer if linked == "manifest" else current)
++    assert verifier.verify(link if linked == "manifest" else pointer,
++                           link if linked == "alias" else current,
++                           quiet=True, predecessor_path=prior)[0] == "PASS"
++
++
++def test_unavailable_predecessor_line(tmp_path, capsys):
++    pointer, current, prior = make_publication(tmp_path, "missing")
++    assert verifier.main(["--manifest", str(pointer), "--alias", str(current),
++                          "--predecessor", str(prior)]) == 2
++    out = capsys.readouterr().out
++    assert "P6] UNAVAILABLE" in out
++    assert "P6] FAIL" not in out
++
++
++def test_predecessor_distinguishes_practice_lineage(tmp_path):
++    pointer, current, prior = make_publication(tmp_path, "append")
++    manifest = json.loads(pointer.read_text())
++    manifest["dataset_lineage_id"] = "practice-lg07-L001"
++    pointer.write_text(json.dumps(manifest))
++    verdict, report = verifier.verify(pointer, current, quiet=True, predecessor_path=prior)
++    assert verdict == "UNAVAILABLE"
++    assert "PRACTICE CHAIN UNAVAILABLE" in report.rows[-1][-1]
++
++
++def test_predecessor_fifo_returns_promptly(tmp_path):
++    pointer, current, prior = make_publication(tmp_path, "missing")
++    os.mkfifo(prior)
++    result = subprocess.run(
++        [sys.executable, str(Path(verifier.__file__).resolve()), "--manifest", str(pointer),
++         "--alias", str(current), "--predecessor", str(prior)],
++        cwd=tmp_path, capture_output=True, text=True, timeout=5,
++    )
++    assert result.returncode == 2
++    assert "PREDECESSOR EVIDENCE UNAVAILABLE" in result.stdout
++    assert result.stderr == ""
++
++
++def test_predecessor_snapshot_refuses_nonregular_file(tmp_path, monkeypatch):
++    path = tmp_path / "synthetic-version"
++    path.write_bytes(b"[]")
++    monkeypatch.setattr(verifier.os, "fstat", lambda fd: SimpleNamespace(st_mode=stat.S_IFIFO))
++    with pytest.raises(verifier._BoundaryError):
++        verifier._read_snapshot(path)
++
++
++def test_predecessor_attached_value_uses_private_parser(tmp_path, capsys):
++    pointer, current, prior = make_publication(tmp_path, "append")
++    with pytest.raises(SystemExit) as exc:
++        verifier.main(["--manifest", str(pointer), "--alias", str(current),
++                       f"--predecessor={prior}", "--private-marker"])
++    assert exc.value.code == 2
++    assert capsys.readouterr() == ("", "INVALID VERIFIER ARGUMENTS\n")

@@ -1727,7 +1727,7 @@ def _read_seal_files(ledger_path, rpath, existing_grades):
 def grade_sealed_ledger(ledger_path, grades_path, grading_identity, grading_rows, *,
                         search_dirs=(), due_targets=(), arms=None, publications=None,
                         write=True, outcome_known=None, receipts=None, notices=None,
-                        release_record=None):
+                        release_record=None, warn_torn=True):
     """Chapter 13 'sealed' driver. Grades every ledger line with no final grade yet, appends
     each new grade to grades_path (append-only), and adds nothing when run twice on the same
     grading version. Returns {"new": [...], "current": [...], "written": bool,
@@ -1803,7 +1803,7 @@ def grade_sealed_ledger(ledger_path, grades_path, grading_identity, grading_rows
 
     lock = file_lock(grades_path) if write else contextlib.nullcontext()
     with lock:
-        existing, torn = _read_grades_ex(grades_path)
+        existing, torn = _read_grades_ex(grades_path, warn=warn_torn)
         # row B193 fix round 1 (owner 2026-12-21 3:57 PM block item 2): the loss-seen evidence lines
         # are kept apart from the grades; nothing below that grades, pins, holds or counts reads them
         loss_lines = [g for g in existing if is_loss_seen_line(g)]
