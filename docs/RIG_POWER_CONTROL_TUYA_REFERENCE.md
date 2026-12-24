@@ -74,7 +74,7 @@ Built-in safeguards:
 
 - Accepts only `rig-6600`, `rig-6600b`, `rig-6600c`. Tested: `cycle Zeus`, `cycle switch_3` and `off zeus` are all refused.
 - Before every action it re-reads the outlet names from the Tuya service and refuses if the name-to-switch map differs from the table above (for example after renaming or re-pairing). Since 2026-12-16 this needs the cloud; see "Name check" below.
-- `off` refuses if the rig still answers on the network (its Ubuntu or Proxmox address pings). Shut the rig down cleanly first, then switch the outlet off.
+- `off` refuses if the rig still answers on the network (its Proxmox address pings). Shut the rig down cleanly first, then switch the outlet off.
 - The outlet-to-DPS map is fixed in the helper's code, not in `rigpower_local.json`, so an edited config file cannot point a rig command at Zeus's outlet.
 - The version before the `off` command is kept as `~/tuya-config/rigpower.py.bak_20261118`; the cloud-only version before the LAN route as `~/tuya-config/rigpower.py.bak-20261216`; the LAN-first version before route lines and `--lan-only` as `~/tuya-config/rigpower.py.bak-20261216b`.
 
@@ -124,7 +124,7 @@ Exit codes: `0` when every switch was confirmed (or `status` succeeded). `1` whe
 
 1. **Bring-up (`on`): only with Michael's explicit go for the bring-up itself, and only after he says the GPU PSUs are on.** Choosing a run option is not a go to power the rigs. (Alpha got this wrong on 2026-11-18.)
 2. **`cycle`: only on a rig confirmed frozen** (host does not answer, kernel recorder shows the fault or goes silent).
-3. **`off`: only after a clean shutdown** (`sudo -n poweroff` on the Ubuntu address, or `poweroff` on Proxmox), when Michael has asked for the rigs to be off.
+3. **`off`: only after a clean shutdown** (`poweroff` on the Proxmox host), when Michael has asked for the rigs to be off.
 4. Tell Michael which rig and when, each time.
 5. After `on` or `cycle`: the rig boots Proxmox and CT100 starts at boot; there is no `boot-proxmox` step. Re-arm netconsole (`dmesg -n 7`), stop `rig-power-telemetry.service`, and check CT100 is running (`pct start 100` only if it is not). [Corrected 2026-12-08: owner 2026-11-28 (lead-reported) and 2026-12-07 19:42 ("all rigs (and Zeus) are Proxmox only", `logs/e2e_session/OWNER_RULING_owner_questions_batch2_20261207.txt`); on 2026-12-08 the rigs ran Run 3 after `on` at 13:57 with no boot step. Was: "the rig boots Ubuntu; run `boot-proxmox` (`sudo -n grub-reboot "Proxmox VE" && sudo -n reboot`), then ... and `pct start 100`."]
 6. If the helper refuses, exits non-zero, prints `NOT CONFIRMED`, or both the LAN and the cloud call fail, stop and message Michael; he taps the outlet in his app.

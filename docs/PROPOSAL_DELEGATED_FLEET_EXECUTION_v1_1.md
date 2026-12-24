@@ -72,10 +72,10 @@ No authorization, run class or failure unlocks any of these.
    rig environment.
 2. **No kernel, GPU-driver, CUDA, PyTorch or OS change on VM101 or the Zeus host.** No
    `apt upgrade`, no `do-release-upgrade`.
-3. **No "repair" of an environment difference.** `rrig6600c` runs Python 3.10.12 against 3.10.4
-   on the other two. It is recorded in the baseline and left alone.
-4. **No reboot, power-off or boot-target change of any host.** A rebooted rig returns as Ubuntu
-   and needs `boot-proxmox`; that step is the owner's.
+3. **No "repair" of an environment difference.** All rig environments stay frozen; the three rigs
+   are clones with no difference (owner, 2026-12-23 5:29 PM).
+4. **No reboot, power-off or boot-target change of any host.** A rig boots Proxmox and starts
+   CT100 at boot; no rig boots Ubuntu (owner, 2026-12-23 5:29 PM).
 5. **No Proxmox configuration change** (`qm`, `pct`, passthrough, storage, network).
 6. **No commit and no push.**
 7. **No edit to a tracked file during a run session.**
@@ -218,7 +218,7 @@ eight-part contract and names five parts. The source document is not in the publ
 
 ## 11. Before the first delegated run
 
-1. Fleet powered on and `boot-proxmox` done **by the owner**.
+1. Fleet powered on **by the owner**, with all Proxmox hosts and CT100s up.
 2. Netconsole re-armed, one proof line confirmed per host.
 3. Environment baselines captured by the owner (§7.2).
 4. Restricted agent account and key installed (§5.1).

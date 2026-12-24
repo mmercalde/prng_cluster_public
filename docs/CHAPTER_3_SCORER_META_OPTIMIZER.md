@@ -1244,7 +1244,7 @@ cat ~/distributed_prng_analysis/scorer_trial_results/trial_0.json | jq .
 
 > **Corrected 2026-11-11 — §13.3.** Files are `trial_0000.json` etc. (§3.2 note), and the collector deletes
 > them after reading (§3.1 note), so an empty directory after a completed run is expected. `rig-6600` is an old
-> host name; the rig endpoints depend on the boot target (`CLAUDE.md` §3). DESCRIPTION-ONLY.
+> host name; the live rig endpoints are the CT100 addresses (`CLAUDE.md` §3). DESCRIPTION-ONLY.
 
 ---
 

@@ -374,8 +374,8 @@ ls -la /dev/shm/prng/step3/  # Zeus
 
 > **Corrected 2026-11-11 (D4).** These commands name `.120` and `.154` only, and label `.120` as
 > both "rig-6600" and "rig-6600c". `distributed_config.json` lists four nodes — localhost, `.120`,
-> `.154`, `.162` (the three rigs' default bare-Ubuntu addresses). When the rigs are booted into
-> Proxmox the worker endpoints are the CT100 addresses `.122`/`.156`/`.164` (`CLAUDE.md` §3), which
+> `.154`, `.162` (the three rigs' old bare-metal addresses). The rigs boot Proxmox only; the
+> worker endpoints are the CT100 addresses `.122`/`.156`/`.164` (`CLAUDE.md` §3), which
 > no Step-3 surface reads (Chapter 9 O-6). Run nothing here from an agent session; rig access is
 > Michael's.
 

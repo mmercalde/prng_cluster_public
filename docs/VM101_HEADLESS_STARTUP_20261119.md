@@ -16,7 +16,7 @@ qm set 101 --onboot 1
 
 ## Routine
 
-1. Zeus must be in Proxmox (`sudo boot-proxmox` from bare Ubuntu if needed).
+1. Confirm Zeus is up in Proxmox. Zeus and the rigs are Proxmox only (owner, 2026-12-07 19:42, `CLAUDE.md` §3).
 2. VM101 should now start by itself with Proxmox (see above). If it does not, on the Proxmox host (`ssh pve-zeus`): `qm start 101`.
 3. Wait about two minutes. VM101 logs in to its desktop automatically, unlocks the login keyring, starts the web terminal at `http://127.0.0.1:7681` and opens Chrome. Chrome's Claude extension then connects (browser deviceId `337d9ee9-34bf-4c11-b6a3-c487c96374e1`).
 

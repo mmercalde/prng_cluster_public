@@ -27,12 +27,12 @@ Six actions. It reaches machines through the SSH names in SER8's `~/.ssh/config`
 
 | Action | What it does | Changes anything? |
 |---|---|---|
-| `ping_rigs` | Pings every address (Ubuntu boots, Proxmox hosts, CT100 containers, VM101) | No |
+| `ping_rigs` | Pings every address (Ubuntu boots, Proxmox hosts, CT100 containers, VM101). As registered 2026-11-19; the rigs now boot Proxmox only, so the Ubuntu addresses do not answer (owner, 2026-12-23 5:29 PM) | No |
 | `gpu_status` | One rig: which system it is booted into, AMD card count from the PCI bus, CT100 status, worker process count | No |
 | `pve_list` | Lists containers and VMs on a Proxmox host | No |
 | `pve_start` | Starts a container or VM | Yes |
 | `pve_stop` | Shuts down a container or VM. Refuses a rig's CT100 while workers run; refuses VM101 while a coordinator runs or if VM101 cannot be checked | Yes |
-| `reboot_rig` | Reboots a rig. Refuses while workers run. From Ubuntu it reboots into Proxmox; from Proxmox it is a plain reboot (rig returns in Ubuntu). Does nothing on an unreachable rig | Yes |
+| `reboot_rig` | Reboots a rig. Refuses while workers run. As registered 2026-11-19: from Ubuntu it reboots into Proxmox; from Proxmox it is a plain reboot (rig returns in Ubuntu). The rigs now boot Proxmox and start CT100 at boot (owner, 2026-12-23 5:29 PM); the helper's current behavior is not checked here. Does nothing on an unreachable rig | Yes |
 
 Rules built in: no `rocm-smi` or any other GPU monitoring read; no power switching (outlets are `rigpower.py` on VM101 only).
 

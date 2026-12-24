@@ -3,7 +3,8 @@
 Owner rule 2026-12-15 18:00 (`CLAUDE.md`, "API-credit agents", proof routine). The core list is part of every
 targeted proof: the landing gate runs every test file that imports or names a changed path, plus this list, in
 NEW only, using every core; NEW reds are compared against the cached BASE results for the main commit. There is
-no full-proof trigger here: the full proof is the nightly unattended run on main.
+no full-proof trigger here. The full suite list runs on main on demand, with Michael's yes, until he decides
+where it runs; a new red there is traced to its landing and fixed forward.
 
 Each suite below guards a contract that several packages share. Times are the longest seen on VM101 on
 2026-12-11 under heavy load (agents' test logs), so they are upper bounds. Run with `~/venvs/torch`;

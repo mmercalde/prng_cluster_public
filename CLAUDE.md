@@ -255,9 +255,13 @@ Word for word, with the approval lines, in `logs/e2e_session/OWNER_RULING_four_t
   test suites or any heavy job on Kamrui: 1. Start it under a memory limit: systemd-run --user --scope -p
   MemoryMax=8G <the command> 2. Don't run more than a few suites at once. 3. If a job gets killed for hitting the
   limit, tell me. Don't raise the limit yourself." The numbers now (owner ruling, 2026-12-22 7:03 PM, the 7:04 PM
-  block, RF:4987-4996; they replace 8G, "a few" and the earlier 8 GB start line): `MemoryMax=4G` per job; at most
-  four test jobs at a time across proof and agents; a new job starts only with 6 GB available at that moment; jobs
-  already running keep the limit they started under and count in the four. A job killed at the limit is told to
+  block, RF:4987-4996, with the numbers of 2026-12-23 below; they replace 8G, "a few" and the earlier 8 GB start
+  line): `MemoryMax=4G` per job, with no swap (`-p MemorySwapMax=0`); at most six jobs at a time, agents and proof
+  jobs together; a new job starts only with 8 GB available at that moment; jobs already running keep the limit they
+  started under and count in the six. No swap: the advisor asked, 2026-12-23 8:35 AM, "add `MemorySwapMax=0` to
+  every Kamrui job?"; the owner, 8:36 AM: "yes" (RF:5217-5224). The numbers: the advisor asked, 2026-12-23 10:27 AM,
+  "I'd raise them to: Kamrui: six jobs, still 4 GB each with no swap, and a new job only with 8 GB available."; the
+  owner, 10:27 AM: "yes- what about codex- i have alot of subscription left" (RF:5430-5436). A job killed at the limit is told to
   the owner at once, in one line with the file name and the peak (owner ruling, 2026-12-22 5:42 PM, RF:4904). That
   file may be rerun on VM101 alone, and the record says so; never on the Kamrui with a higher limit (RF:4904, 4997).
 - **SER8** (owner ruling, 2026-12-22 5:12 PM, the 5:16 PM block, RF:4823-4825, on the 4:55 PM block, RF:4806-4807,
@@ -427,8 +431,8 @@ not the Ultra subscription. Read ~/claude-api-agents/README.md before first use.
      A cache stays valid across docs-only commits (no change outside docs/ and *.md files).
      `scripts/todo_landing_check.py`, and any suite that reads docs/ or git history, always runs in NEW;
      the cache never stands in for them.
-  3. **Full proof = a nightly unattended run on main** (nohup, CPU only), not tied to landings. A new red
-     there is traced to its landing and fixed forward.
+  3. **Full proof** (nohup, CPU only, not tied to landings): The full suite list runs on main on demand, with
+     Michael's yes, until he decides where it runs; a new red there is traced to its landing and fixed forward.
   4. **Each item gets at most two attack/fix rounds.** After that, the remaining findings go to the owner
      as one list: fix, or state as a limit.
   5. **Proof and scratch folders are removed at landing** (owner 2026-12-19 5:18 PM, row B178): "Going forward:
@@ -472,7 +476,9 @@ chooses (owner ruling, 2026-11-26). Beta stays the standing reviewer.
 - Never run it without Michael's yes for that item. The request must quote his approval.
 - Its reviews are not binding and hold nothing. Verify each finding yourself before
   reporting it.
-- Gemini writes no code that lands. A session never edits, moves or deletes anything
+- "Gemini may build (my 12-7 ruling)." (owner, 2026-12-19 10:11 AM, of his ruling of
+  2026-12-07.) "every package gets a Claude attack, then Beta, then the owner's landing"
+  (owner-approved block, 2026-12-21 5:48 PM). A session never edits, moves or deletes anything
   in `docs/exchange/from_gemini/`.
 - It spends the weekly Gemini quota (about 480k tokens for the first relay review).
   Keep it occasional.

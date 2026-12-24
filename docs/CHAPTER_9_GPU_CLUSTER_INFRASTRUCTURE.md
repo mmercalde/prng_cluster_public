@@ -87,7 +87,7 @@ read executable Step 2. Each such place carries a correction note rather than a 
 
 0. [How this chapter was produced](#0-how-this-chapter-was-produced-2026-11-11)
 13. [RANGE-MINER — the certifying Step-1 cluster engine](#13-range-miner--the-certifying-step-1-cluster-engine)
-14. [Topology, boot-selector and the Resolved Execution Set](#14-topology-boot-selector-and-the-resolved-execution-set)
+14. [Rig topology and the Resolved Execution Set](#14-rig-topology-and-the-resolved-execution-set)
 15. [Known gaps at a15b524](#15-known-gaps-at-a15b524)
 16. [Open items](#16-open-items)
 17. [Verification declaration (VIR-1…6)](#17-verification-declaration-vir-16)
@@ -941,11 +941,10 @@ cleanup: enabled                   # Best-effort GPU allocator cleanup between j
    > (Steps 2/3); the Step-1 launch-storm / `GCVM_L2_PROTECTION_FAULT` history that led to
    > RANGE-MINER is a separate matter (§13.1).*
 
-   > **Boot-selector note:** each rig is dual-boot. The `.120`/`.154`/`.162`
-   > addresses in this chapter are the **default** bare-Ubuntu endpoints, which is
-   > why `distributed_config.json` holds them. When a rig is booted into Proxmox
-   > instead, its worker endpoint is the CT100 address (`.122`/`.156`/`.164`). As of
-   > 2026-07-22 all three rigs are running under Proxmox. See `CLAUDE.md` §3.
+   > **Rig note:** each rig boots Proxmox and starts CT100 at boot; no rig boots Ubuntu (owner, 2026-12-23 5:29 PM).
+   > The worker endpoints are the CT100 addresses (`.122`/`.156`/`.164`). The
+   > `.120`/`.154`/`.162` addresses in this chapter and in `distributed_config.json` are
+   > old bare-metal entries. See `CLAUDE.md` §3.
    >
    > *Added 2026-11-11: that sentence is a point-in-time record. The boot-selector model is
    > now encoded in code: `rig_profiles_config.json` joins both address sets per node and
@@ -992,8 +991,8 @@ Step 3 (Full Scoring) requires ramdisk files on all nodes before distributed exe
 > `ramdisk_preload.sh` and calls `preload_ramdisk` with `RAMDISK_STEP_ID=3`, which reads node
 > hostnames from `distributed_config.json` (`ramdisk_preload.sh:30-33`). The manual loop and
 > verification script are retained as an operator fallback. The verification script omits
-> `192.168.3.162`. Both target the bare-metal addresses, which is correct for the default boot
-> target; under the Proxmox profile they would need the CT100 addresses (§14).*
+> `192.168.3.162`. Both target the old bare-metal addresses; the live rig workers use the CT100
+> addresses (§14).*
 
 ### Path Structure
 
@@ -1623,20 +1622,17 @@ interface, `serial_reference` default and `process_sharded` unpromoted (Chapter 
 
 ---
 
-## 14. Topology, boot-selector and the Resolved Execution Set
+## 14. Rig topology and the Resolved Execution Set
 
 *New section, 2026-11-11. Described from committed sources and read-only local checks; no rig
 was contacted.*
 
-**Boot-selector model.** Every rig boots its **default** target, bare Ubuntu on its original
-address (`.120` / `.154` / `.162`), **or** Proxmox, under which the worker runs in CT100 at
-`.122` / `.156` / `.164` — never both at once (`CLAUDE.md` §3). **Both address sets are valid and
-both are retained.** `distributed_config.json` holds the bare-metal addresses because they match
-the default boot target; **this is deliberate and not a bug** (`CLAUDE.md` §3;
-`rig_profiles_config.json` `_default_profile_note`). CT100s carry the rig's canonical hostname, so
-`socket.gethostname()` is `rrig6600` / `rrig6600b` / `rrig6600c` under either target
-(`rig_profiles_config.json` `_endpoint_note`). CLAUDE.md §3's "all three rigs booted into Proxmox"
-is a 2026-07-22 point-in-time record; current boot state was not observed this pass.
+**Rig model.** Every rig boots Proxmox and starts CT100 at boot; the worker runs in CT100 at
+`.122` / `.156` / `.164`. No rig boots Ubuntu, and the three rigs are clones with no difference
+(owner, 2026-12-23 5:29 PM; `CLAUDE.md` §3). `distributed_config.json` keeps the old bare-metal
+addresses (`.120` / `.154` / `.162`) on purpose; the rig profile selects the endpoints
+(`CLAUDE.md` §3). CT100s carry the rig's canonical hostname, so `socket.gethostname()` is
+`rrig6600` / `rrig6600b` / `rrig6600c` (`rig_profiles_config.json` `_endpoint_note`).
 
 **The selectable rig endpoint now exists.** `rig_profiles_config.json` is the join table naming
 both endpoints per logical node, `profiles: ["baremetal", "proxmox"]`, `default_profile:

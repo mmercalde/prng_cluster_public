@@ -996,10 +996,10 @@ paths plus `.s172_accumulator/` are ignored.
 ## 6.4 Whole-document staleness warnings
 
 - **`CHAPTER_9_GPU_CLUSTER_INFRASTRUCTURE.md`, `REMOTE_NODE_SETUP_CHECKLIST.md`, and every
-  `TODO_MASTER_*` / `S1xx_CHAT_PROMPT.md`** describe the **bare-metal** cluster. The rigs are
-  boot-selectors; when booted into Proxmox the worker endpoints are the CT100 addresses
-  `.122` / `.156` / `.164`. **`distributed_config.json`'s bare-metal addresses are deliberate**
-  (they match the *default* boot target) and **must not be "corrected".**
+  `TODO_MASTER_*` / `S1xx_CHAT_PROMPT.md`** describe the **bare-metal** cluster. The rigs boot
+  Proxmox only; the worker endpoints are the CT100 addresses `.122` / `.156` / `.164`.
+  **`distributed_config.json`'s old bare-metal addresses stay on purpose** (the rig profile selects
+  the endpoints) and **must not be "corrected".**
 - **Everything dated before 2026-07-07** predates RANGE-MINER replacing the Step-2 engine.
 - **Everything dated before 2026-08-01** predates dataset authority (P0/P0.5) and the Resolved
   Execution Set.

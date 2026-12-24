@@ -19,8 +19,8 @@ share the same bot but serve different purposes:
 **2026-07-19 topology note:** all rigs now boot into Proxmox. Boot notify runs
 in TWO places per rig — the Proxmox host (box survived POST + amdgpu load) and
 CT100 (worker container up, all 8 render nodes visible). Messages carry a
-`(HOST)` / `(CT)` role label. The bare-metal installs on the dormant TIMETEC
-Ubuntu drives remain but only fire if a rig is booted back to bare metal.
+`(HOST)` / `(CT)` role label. No rig boots Ubuntu (owner, 2026-12-23 5:29 PM), so the old bare-metal
+installs never fire.
 
 ---
 
@@ -235,7 +235,6 @@ Edit `watcher_policies.json` on Zeus:
 | rrig6600c CT100 | 192.168.3.164 | ✅ v2 2026-07-19 | ❌ N/A | /etc/cluster-boot-notify.conf (640) |
 | VM100 win11-gpu | (VM) | ❌ (Windows — no bash/systemd; Task Scheduler candidate) | ❌ N/A | N/A |
 | bare-metal Zeus | 192.168.3.127 | ✅ dormant (nvidia-smi, EXPECTED_GPUS=3; fires only when booted bare-metal) | — | FROZEN FALLBACK, hands-off |
-| bare-metal rigs (TIMETEC) | .120/.154/.162 | ⚠ dormant (fires only if booted bare-metal) | ❌ | old install retained |
 
 ---
 
@@ -254,7 +253,7 @@ ssh root@192.168.3.155 'pct exec 100 -- bash /usr/local/bin/cluster_boot_notify.
 If a CT test fails with `curl: (28) Resolving timed out` — check the CT
 gateway (see §5b) and that the CT is actually running (`pct status 100`).
 
-### Rig not sending boot notification (legacy bare-metal commands)
+### Historical bare-metal troubleshooting (retired; no rig boots Ubuntu)
 ```bash
 # Step 1: check the service ran
 ssh rrig6600b 'journalctl -u cluster-boot-notify.service -b 0 --no-pager'

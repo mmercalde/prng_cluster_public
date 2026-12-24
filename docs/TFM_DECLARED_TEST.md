@@ -1,3 +1,5 @@
+> **Historical. Withdrawn 2026-12-23; see `docs/TFM_SCORE.md`.**
+
 # TFM declared test, in force 2026-12-23 (ADVISOR RULING under the owner's delegation, after Beta's X-DECLARED-TEST R3)
 
 M1 list item 51: which draws count, which pool size decides, when the loop may abstain, and when the test is judged. **In force as the declared test from 2026-12-23** by ADVISOR RULING under the owner's delegation of 9:52 AM and 1:57 PM; the owner can overturn it. Beta read it three times (R1: two live objections; R2: stopped at the request's header; R3: "Both R1 LIVE objections are closed at design level", two suggestions, both taken below, no threshold changed). The reviews are on main at `6a0613e`, `2326a2d`, `b6f5e60`. **It starts nothing.** The first counted draw is the first draw after the practice run passes and M1 items 50 and 52 have landed; the advisor names the date and tells the owner before it. The seal check (item 53) is on once U7 has landed with a clean proof. The hashed declaration file of section 7 is written before that first target.

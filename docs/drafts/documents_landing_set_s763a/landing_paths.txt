@@ -1,0 +1,48 @@
+# Documents set s763a, base 6f70b93. Paths that land, by part. Documents only.
+# Every path is a repo-relative .md or .txt (or SHA256SUMS) file outside GOVERNED_FILES
+# (scripts/gate12_parity_gate.py:174-185), HAND_LANDED_FILES and HAND_LANDED_DIRS
+# (scripts/owner_land.py:86-87), and passes safe_rel (scripts/owner_land.py:242-249).
+# Allowed by owner_land.py: all 34. To land by hand: 0.
+# new = not tracked at 6f70b93; modify = tracked at 6f70b93.
+# part1_rigs.diff
+docs/CHAPTER_12_WATCHER_AGENT.md  modify
+docs/CHAPTER_1_WINDOW_OPTIMIZER.md  modify
+docs/CHAPTER_3_SCORER_META_OPTIMIZER.md  modify
+docs/CHAPTER_4_FULL_SCORING.md  modify
+docs/CHAPTER_9_GPU_CLUSTER_INFRASTRUCTURE.md  modify
+docs/COMPLETE_OPERATING_GUIDE_v2_0.md  modify
+docs/MCP_TOOLS_REGISTER_20261119.md  modify
+docs/PROJECT_FILE_CATALOG.md  modify
+docs/PROPOSAL_DELEGATED_FLEET_EXECUTION_v1_1.md  modify
+docs/RIG_POWER_CONTROL_TUYA_REFERENCE.md  modify
+docs/RUN4_LAUNCH_CHECKLIST.md  modify
+docs/S172_INFRASTRUCTURE_INTERFACE_v1_0.md  modify
+docs/TELEGRAM_NOTIFICATION_SYSTEM_REFERENCE.md  modify
+docs/VM101_HEADLESS_STARTUP_20261119.md  modify
+# part2_gemini.diff, part3_kamrui.diff and part6_nightly.diff
+CLAUDE.md  modify
+# part4_todo.diff (plus the finisher's one "Brought current" line, text in READY.md)
+docs/TODO_CONSOLIDATED.md  modify
+# part5_page.diff
+docs/TFM_DECLARED_TEST.md  modify
+# part6_nightly.diff
+docs/PROOF_CORE_LIST.md  modify
+# the scoring page, copied byte for byte from docs/drafts/documents_landing_set_s763a/TFM_SCORE.md
+docs/TFM_SCORE.md  new
+# the handoff archive, copied byte for byte from docs/drafts/documents_landing_set_s763a/archive/
+docs/TFM_HANDOFF_ARCHIVE_20261211_20261219.md  new
+# the record itself (14 files, all new)
+docs/drafts/documents_landing_set_s763a/part1_rigs.diff  new
+docs/drafts/documents_landing_set_s763a/part2_gemini.diff  new
+docs/drafts/documents_landing_set_s763a/part3_kamrui.diff  new
+docs/drafts/documents_landing_set_s763a/part4_todo.diff  new
+docs/drafts/documents_landing_set_s763a/part5_page.diff  new
+docs/drafts/documents_landing_set_s763a/part6_nightly.diff  new
+docs/drafts/documents_landing_set_s763a/TFM_SCORE.md  new
+docs/drafts/documents_landing_set_s763a/archive/TFM_HANDOFF_ARCHIVE_20261211_20261219.md  new
+docs/drafts/documents_landing_set_s763a/CHANGED_SENTENCES.md  new
+docs/drafts/documents_landing_set_s763a/LEFT_ALONE.md  new
+docs/drafts/documents_landing_set_s763a/landing_paths.txt  new
+docs/drafts/documents_landing_set_s763a/READY.md  new
+docs/drafts/documents_landing_set_s763a/REPORT_s763a.md  new
+docs/drafts/documents_landing_set_s763a/SHA256SUMS  new

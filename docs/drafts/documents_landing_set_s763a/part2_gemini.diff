@@ -1,0 +1,15 @@
+diff --git a/CLAUDE.md b/CLAUDE.md
+index f7ddb9b..cc4cd0e 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -472,7 +472,9 @@ chooses (owner ruling, 2026-11-26). Beta stays the standing reviewer.
+ - Never run it without Michael's yes for that item. The request must quote his approval.
+ - Its reviews are not binding and hold nothing. Verify each finding yourself before
+   reporting it.
+-- Gemini writes no code that lands. A session never edits, moves or deletes anything
++- "Gemini may build (my 12-7 ruling)." (owner, 2026-12-19 10:11 AM, of his ruling of
++  2026-12-07.) "every package gets a Claude attack, then Beta, then the owner's landing"
++  (owner-approved block, 2026-12-21 5:48 PM). A session never edits, moves or deletes anything
+   in `docs/exchange/from_gemini/`.
+ - It spends the weekly Gemini quota (about 480k tokens for the first relay review).
+   Keep it occasional.

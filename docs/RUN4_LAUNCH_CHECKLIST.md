@@ -15,7 +15,7 @@ labels for every item are in the report's Prior record. The governing records:
 |---|---|
 | `docs/CLAUDE_CODE_REPORT_MINER_ADMISSION_STALL.md:402-415` | The remaining steps and their order |
 | `docs/PROPOSAL_S172_COMPLETION_PLAN_v1_1.md:79-82` (A5–A8) | Power-on, netconsole, Run 4, then `G-PROD-SHAPE` |
-| `docs/PROPOSAL_DELEGATED_FLEET_EXECUTION_v1_1.md:59` (A6), `:77-78` | Ten governed files go from committed HEAD, verified 30/30; `boot-proxmox` is the owner's |
+| `docs/PROPOSAL_DELEGATED_FLEET_EXECUTION_v1_1.md:59` (A6), `:77-78` | Ten governed files go from committed HEAD, verified 30/30 |
 | `docs/PHASE6_PREREQS.md:121-129`; `docs/S172_PHASE_7_PREREQ_REPORT.md:505-526` | Rigs are deployment targets; `git archive` export, `mkdir -p`, `scp -p`, absolute paths |
 | `/home/michael/dashboard_work/R1_R4_FLEET_DEPLOY_RECORD.md` (host file, not in the repo) | The attempt-9 deploy: archive, stop check, deploy, parity before and after |
 | `docs/RUNBOOK_NETCONSOLE_REARM.md` | Netconsole receiver, sender `[RECONSTRUCTED]`, the `NCPROOF` proof |
@@ -58,18 +58,11 @@ run. Options are in step 13.
 
 ## 1. Rigs on, booted into Proxmox — OWNER
 
-Each rig default-boots bare Ubuntu (`.120`/`.154`/`.162`). `boot-proxmox` makes it a Proxmox host
-(`.121`/`.155`/`.163`) with its CT100 worker (`.122`/`.156`/`.164`). Sources: `CLAUDE.md` §3;
-fact file §6; `docs/RUNBOOK_NETCONSOLE_REARM.md:57-59`.
+Each rig boots Proxmox (`.121`/`.155`/`.163`) and starts its CT100 worker (`.122`/`.156`/`.164`)
+at boot; there is no boot step. No rig boots Ubuntu; the three rigs are clones with no
+difference (owner, 2026-12-23 5:29 PM). Source: `CLAUDE.md` §3.
 
-```bash
-# run on each rig console (rrig6600, rrig6600b, rrig6600c), after power-on
-boot-proxmox
-```
-The record names the command only (`docs/PROPOSAL_DELEGATED_FLEET_EXECUTION_v1_1.md:77-78`). How it
-is invoked (user, sudo) is not recorded.
-
-**Confirm each rig is in the right OS before anything else:**
+**Confirm CT100 is up on each rig before anything else:**
 
 ```bash
 # run on VM101 — each CT100 answers with its own rig name and ROCm
@@ -79,12 +72,10 @@ done
 ```
 Source: `docs/PHASE6_PREREQS.md` item 2 (the acceptance command), `CLAUDE.md:152`.
 
-- **Pass:** three answers, `rrig6600`, `rrig6600b`, `rrig6600c`, each followed by `ROCm_OK`. The
-  bare-metal addresses `.120`/`.154`/`.162` do not answer. (`CLAUDE.md:143` records this as a
-  "live ping sweep"; it gives no literal ping flags.) The Proxmox UI is at
+- **Pass:** three answers, `rrig6600`, `rrig6600b`, `rrig6600c`, each followed by `ROCm_OK`. The Proxmox UI is at
   `https://192.168.3.121:8006` (`CLAUDE.md` §3, "verified by").
-- **Fail:** a CT does not answer. That rig is most likely still in Ubuntu, not hung (fact file §6).
-  Run `boot-proxmox` on it. **Do not reboot a host to fix it**; a reboot returns it as Ubuntu.
+- **Fail:** a CT does not answer. Check its Proxmox host and CT100 status. **Do not reboot a host
+  without asking Michael.**
 
 ## 2. VM101 tree clean, HEAD recorded — OWNER or SESSION
 
@@ -196,8 +187,7 @@ done
   copy back into place (`R1_R4_FLEET_DEPLOY_RECORD.md` §6). Fix forward from committed HEAD; do not
   restore from any other backup (`CLAUDE.md` rule 4).
 - Do not touch any rig environment: no `pip`, `apt` or Python change
-  (`docs/PROPOSAL_DELEGATED_FLEET_EXECUTION_v1_1.md:69-76`). `rrig6600c`'s Python 3.10.12 is
-  recorded and left alone.
+  (`docs/PROPOSAL_DELEGATED_FLEET_EXECUTION_v1_1.md:69-76`).
 
 ## 7. Parity gate, 30 of 30 — OWNER or SESSION
 
@@ -569,6 +559,6 @@ correction (step 8); `docs/LEADS.md` L-4 and L-5 follow-ups (this is their first
 | **A gate refuses** (steps 2-12, or inside the harness) | REFUSE / UNAVAILABLE / ERROR, rc ≠ 0 | Read the reason. A refusal is a result. No downsizing, no bypass, no allowlist change | **Yes**, until the cause is understood |
 | **Halt file** | `/tmp/agent_halt` exists; WATCHER prints `PIPELINE HALTED - Cannot start` | The harness passes `--clear-halt` (`:377`). By hand: `python3 -m agents.watcher_agent --clear-halt` (the form WATCHER prints, `agents/watcher_agent.py:3079`). Absent tonight. It cannot stop a running step | Only if you did not create it — then find out who did |
 | **Hung run** | the log stops moving; `[S172-SL] window` lines stop; the sampler TSV stops growing | `serve_timeout` has no clock by design; admission (180 s), staging capacity (600 s) and lease (300 s) do. A real hang has none of their lines. Check with `ps` that the processes are alive and burning CPU before deciding. Never pipe to `tail` to check | **Yes** — capture state, then the hard stop in step 14 |
-| **A rig drops** | `WORKER_DISCONNECTED` for its eight workers; it stops answering | Constant phases (1, 2): the trial ends. Hybrid (3, 4): one retry on another worker, then terminal. **Do not reboot the host**: it would come back as Ubuntu and needs `boot-proxmox` (fact file §6). Rule out "booted into Ubuntu" before calling it a hang | **Yes.** The run is over or ending; one terminal event ends the session (delegation `:83`) |
+| **A rig drops** | `WORKER_DISCONNECTED` for its eight workers; it stops answering | Constant phases (1, 2): the trial ends. Hybrid (3, 4): one retry on another worker, then terminal. Check the Proxmox host and CT100 status. **Do not reboot the host without asking Michael** | **Yes.** The run is over or ending; one terminal event ends the session (delegation `:83`) |
 | **Credit refused** | `Step1NoCreditError`, S7 line | Fail-closed; nothing lost; cursor unmoved | **Yes** — bring the line back |
 | **Retrying after a failure** | — | **[UNVERIFIED]**: stage 1 runs one chunk per search; a failed trial consumes the budget, and a second try on the same search likely refuses before dispatch (stage-1 report `:23-26`; proposal §2.7). The recorded route is close the search and open a new one with `--search-repeat-of <old id>` (report `:410`). Not executed tonight | Your decision |

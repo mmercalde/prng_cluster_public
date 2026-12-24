@@ -1433,7 +1433,7 @@ lives in the §4.1 snapshot, never here.
 
 | flag | default | purpose | anchor |
 |---|---|---|---|
-| `--rig-profile` | `None` → `default_profile` in `rig_profiles_config.json` | `baremetal` \| `proxmox`. Every machine is a boot-selector (`CLAUDE.md` §3); **both topologies are retained** and this picks which endpoints enter the resolved execution set. It is a topology *selector*, not a correction — the bare-metal addresses in `distributed_config.json` are deliberate | `:1352-1360` |
+| `--rig-profile` | `None` → `default_profile` in `rig_profiles_config.json` | `baremetal` \| `proxmox`. `proxmox` is the running fleet (the rigs boot Proxmox only, `CLAUDE.md` §3); `baremetal` names the old endpoint profile. This picks which endpoints enter the resolved execution set. It is a topology *selector*, not a correction — the old addresses in `distributed_config.json` stay on purpose | `:1352-1360` |
 | `--execution-set-nodes` | `None` → the full declared fleet | comma-separated logical node ids (`localhost`, `rrig6600,rrig6600b`). **This is how a PARTIAL fleet is declared — explicitly, and frozen before the run.** A partial set is never inferred from which workers happen to answer, and a named node that does not exist is an error, never a silent drop | `:1361-1368` |
 
 > **Why these two are in a chapter about the window optimizer.** They are resolved and **frozen at

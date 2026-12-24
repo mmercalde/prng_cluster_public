@@ -1,0 +1,29 @@
+diff --git a/CLAUDE.md b/CLAUDE.md
+index f7ddb9b..24d2a55 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -427,8 +427,8 @@ not the Ultra subscription. Read ~/claude-api-agents/README.md before first use.
+      A cache stays valid across docs-only commits (no change outside docs/ and *.md files).
+      `scripts/todo_landing_check.py`, and any suite that reads docs/ or git history, always runs in NEW;
+      the cache never stands in for them.
+-  3. **Full proof = a nightly unattended run on main** (nohup, CPU only), not tied to landings. A new red
+-     there is traced to its landing and fixed forward.
++  3. **Full proof** (nohup, CPU only, not tied to landings): The full suite list runs on main on demand, with
++     Michael's yes, until he decides where it runs; a new red there is traced to its landing and fixed forward.
+   4. **Each item gets at most two attack/fix rounds.** After that, the remaining findings go to the owner
+      as one list: fix, or state as a limit.
+   5. **Proof and scratch folders are removed at landing** (owner 2026-12-19 5:18 PM, row B178): "Going forward:
+diff --git a/docs/PROOF_CORE_LIST.md b/docs/PROOF_CORE_LIST.md
+index af55b34..2a9e878 100644
+--- a/docs/PROOF_CORE_LIST.md
++++ b/docs/PROOF_CORE_LIST.md
+@@ -3,7 +3,8 @@
+ Owner rule 2026-12-15 18:00 (`CLAUDE.md`, "API-credit agents", proof routine). The core list is part of every
+ targeted proof: the landing gate runs every test file that imports or names a changed path, plus this list, in
+ NEW only, using every core; NEW reds are compared against the cached BASE results for the main commit. There is
+-no full-proof trigger here: the full proof is the nightly unattended run on main.
++no full-proof trigger here. The full suite list runs on main on demand, with Michael's yes, until he decides
++where it runs; a new red there is traced to its landing and fixed forward.
+ 
+ Each suite below guards a contract that several packages share. Times are the longest seen on VM101 on
+ 2026-12-11 under heavy load (agents' test logs), so they are upper bounds. Run with `~/venvs/torch`;

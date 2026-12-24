@@ -914,8 +914,8 @@ cat watcher_decisions.jsonl | jq .
 > remote node (`:130-150`). "Standalone mode" vs "WATCHER-managed mode" (`:86-87`) only decides whether
 > an existing ramdisk directory is cleared first (`:114`, `:136`). A remote copy failure is logged and
 > non-fatal for that node (`:150`). One live caveat, not a defect: `distributed_config.json` holds the
-> **bare-metal** rig addresses (the default boot target, CLAUDE.md §3); when the rigs are booted into
-> Proxmox those addresses are down and the remote copies fail. Ramdisk code was not traced further in
+> old **bare-metal** rig addresses; the rigs boot Proxmox only and run their workers in CT100 at
+> `.122`/`.156`/`.164` (CLAUDE.md §3), so those addresses are down and the remote copies fail. Ramdisk code was not traced further in
 > this pass. The original text is kept below.
 
 **Added: 2026-01-22**
