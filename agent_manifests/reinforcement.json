@@ -120,6 +120,11 @@
       "default": 20,
       "description": "[S100] K-fold CV splits. Sweet spot K=20 on 3080 Ti (0.60s/model). Runtime clamp pending S101."
     },
+    "apply_compare_k_folds": {
+      "type": "bool",
+      "default": false,
+      "description": "[B119] Pass the parent CV fold request to every Step 5 compare child"
+    },
     "diagnostics_level": {
       "type": "categorical",
       "values": [
@@ -190,6 +195,7 @@
     "persistent_workers": false,
     "enable_vmap": true,
     "k_folds": 20,
+    "apply_compare_k_folds": false,
     "exclude_features": null,
     "include_feature_groups": null,
     "exclude_feature_groups": null,

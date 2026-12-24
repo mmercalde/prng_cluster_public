@@ -636,7 +636,11 @@ def _drop_training_input(obj):
         obj["data_context"].pop("lottery_data", None)
         # [R1-6, 2026-12-05] data_context.holdout_data (the --holdout-history file) is new; the base never writes it (gated in tests/test_r16_holdout_window.py)
         obj["data_context"].pop("holdout_data", None)
+        # [B119] Compare sidecar provenance is checked in tests/test_b119_compare_k_folds.py.
+        obj["data_context"].pop("compare_k_folds", None)
     if isinstance(obj, dict):
+        if "models" in obj and "winner_best_effort" in obj:
+            obj.pop("compare_k_folds", None)  # [B119] The compare summary receipt.
         # [R-22, 2026-12-06] the sidecar's top-level final_fit_settings (best trial's settings next to the ones
         # the final NN / CatBoost model was built with) is new; BASE_REV never writes it. Gated in
         # tests/test_r22_nn_final_fit_settings.py and tests/test_r22_catboost_final_fit_settings.py

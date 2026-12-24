@@ -43,6 +43,38 @@ import pytest
 WORKTREE = Path(__file__).resolve().parents[1]
 CODE_ROOT = Path(os.environ.get("WHY_CODE_ROOT", str(WORKTREE))).resolve()
 BASE_REV = "7f28109"   # main the package is rebased on (agents/watcher_agent.py identical to 933a4a0)
+B119_RUN_STEP_LINES = [  # [B119] The owner-landed merge block, word for word.
+    '        if step == 5 and "k_folds" in final_params:\n',
+    '            from agents.watcher_applied_types import spec_for\n',
+    '\n',
+    '            fold_spec = spec_for(step, "k_folds")\n',
+    '            for index, folds in enumerate((final_params["k_folds"], default_params["k_folds"])):\n',
+    '                if folds is None:\n',
+    '                    final_params["k_folds"] = None\n',
+    '                    break\n',
+    '                if isinstance(folds, bool) or not isinstance(folds, int):\n',
+    '                    reason = "type_mismatch"\n',
+    '                elif fold_spec["min"] <= folds <= fold_spec["max"]:\n',
+    '                    final_params["k_folds"] = folds\n',
+    '                    break\n',
+    '                else:\n',
+    '                    reason = "out_of_bounds"\n',
+    '                logger.warning("Step 5: refusing k_folds (%s)", reason)\n',
+    '                if index == 0 and params and "k_folds" in params and _n1 is not None:\n',
+    '                    try:\n',
+    '                        if _n1._ctx is not None:\n',
+    '                            from agents.watcher_applied_record import _Offer\n',
+    '\n',
+    "                            # Point A resolves this offer and applies the recorder's normal redaction.\n",
+    '                            offers = _n1._ctx.offers\n',
+    '                            source = _n1.param_sources.get("k_folds", "operator")\n',
+    '                            offers.append(_Offer(f"{source}:{len(offers)}", source, "k_folds", folds, "bounds"))\n',
+    '                    except Exception as e:\n',
+    '                        _n1._internal(e, getattr(_n1, "_ctx", None))\n',
+    '            else:\n',
+    '                del final_params["k_folds"]\n',
+    '\n',
+]
 sys.path.insert(0, str(WORKTREE))
 sys.path.insert(0, str(CODE_ROOT))
 
@@ -1040,6 +1072,21 @@ def _b143_b144_undo(watcher_source):
 def test_argv_builders_unchanged(W, W_base, tmp_path):
     """Audit live argv builder source and allow only the recorded WATCHER edits."""
     watcher_source = (CODE_ROOT / "agents" / "watcher_agent.py").read_text()
+    lines = watcher_source.splitlines(keepends=True)
+    if B119_RUN_STEP_LINES[0] in lines:
+        assert lines.count(B119_RUN_STEP_LINES[0]) == 1
+        i = lines.index(B119_RUN_STEP_LINES[0])
+        j = i + len(B119_RUN_STEP_LINES)
+        assert lines[i:j] == B119_RUN_STEP_LINES
+        # G1 move (owner 2026-12-22 2:40 PM): watcher_agent.py lines 2637–2666 moved to 2681–2710.
+        assert lines[i - 4] == (
+            '            logger.info(f"Step {step}: {freshness_msg} - will execute")\n'
+        )
+        assert lines[j] == (
+            "        # [W3 2026-11-27] one run id per Step 5 dispatch, made here (after any freshness skip) when the manifest\n"
+        )
+        # B119 sits inside the B143/B144 patch context. Undo it first.
+        watcher_source = "".join(lines[:i] + lines[j:])
     if "def check_step3_history_freshness(" in watcher_source:
         watcher_source = _b143_b144_undo(watcher_source)
 
@@ -1048,7 +1095,7 @@ def test_argv_builders_unchanged(W, W_base, tmp_path):
     for name in ("run_step", "_build_retry_params", "_get_max_training_retries"):
         new = inspect.getsource(getattr(W.WatcherAgent, name)).splitlines(keepends=True)
         base = inspect.getsource(getattr(W_base.WatcherAgent, name)).splitlines(keepends=True)
-        if name == "run_step" and hasattr(W, "check_step3_history_freshness"):
+        if name == "run_step":
             new = _watcher_method(name, methods_source)
         if any(S109B_MARK in l or "[R1-5(c)" in l or "[R1-7" in l for l in new):
             new = _s109b_method(name, methods_source)   # [s109b 2026-12-05] its lines undone; the other undos follow

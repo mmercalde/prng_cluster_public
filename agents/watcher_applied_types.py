@@ -132,7 +132,8 @@ REGISTRY = {
         "nn_nan_fill": _e("on", "off"),  # [B150 r2 s475a] registered setting, default on (owner 2026-12-20)
         "nn_nan_fill_warn_fraction": _f(0.0, 1.0),  # [B150 r2 s481a] Beta condition 3, default 0.5
         "model_type": _e("neural_net", "xgboost", "lightgbm", "catboost", "random_forest"),
-        "persistent_workers": B, "enable_vmap": B, "k_folds": _i(2, 100),
+        "persistent_workers": B, "enable_vmap": B, "k_folds": _i(3, 20),
+        "apply_compare_k_folds": B,
         "exclude_features": O, "include_feature_groups": O, "exclude_feature_groups": O,
         "allow_target_columns_as_features": B, "binding_run_id": S5_RUN_ID, "binding_run_started_at": ISO_UTC,
         "train_history": P, "holdout_history": P, "step2_apply": B, "step2_config": P, "step3_binding": P,

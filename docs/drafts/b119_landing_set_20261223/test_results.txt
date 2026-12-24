@@ -1,0 +1,45 @@
+Tests run by s693a, 2026-12-23, on the Kamrui. One test file at a time, each in its own scope: MemoryMax=4G, no swap, 8192 MB free before each. No kill.
+tree|file|[sc = script form]|exit|result|scope record|seconds
+b35 = b6f5e60 + B35 r3. b35b119 = that + package_b119_land.diff. set = that + manifest_edit + tests_only_s467a. prop = set + proposal_b35_manifest_test.diff.
+
+b35|tests/test_attack_s467a_b143_b144.py|rc=0|26 passed, 4 warnings in 1.72s|scope oom_kill=0 peak=89MB|3s
+b35b119|tests/test_attack_s467a_b143_b144.py|rc=1|1 failed, 25 passed, 4 warnings in 1.75s|scope oom_kill=0 peak=86MB|2s
+set|tests/test_attack_s467a_b143_b144.py|rc=0|26 passed, 4 warnings in 1.62s|scope oom_kill=0 peak=86MB|2s
+set|tests/test_why_report_flags.py|rc=0|32 passed, 4 warnings in 1.85s|scope oom_kill=0 peak=73MB|3s
+set|tests/test_b119_compare_k_folds.py|rc=0|7 passed, 4 warnings in 1.64s|scope oom_kill=0 peak=113MB|2s
+set|tests/test_b119_attack_s548a.py|rc=0|9 passed in 7.90s|scope oom_kill=0 peak=156MB|9s
+set|tests/test_s453a_b119_attack.py|rc=0|10 passed, 4 warnings in 1.67s|scope oom_kill=0 peak=109MB|3s
+set|tests/test_s463a_b119_attack.py|rc=0|9 passed, 4 warnings in 1.65s|scope oom_kill=0 peak=109MB|2s
+set|tests/test_s468a_b119_attack.py|rc=0|17 passed, 1 xfailed, 4 warnings in 4.76s|scope oom_kill=0 peak=175MB|6s
+set|tests/test_s477a_b119_attack.py|rc=0|25 passed, 3 xfailed, 4 warnings in 9.58s|scope oom_kill=0 peak=172MB|10s
+set|tests/test_s484a_b119_attack.py|rc=0|17 passed in 11.38s|scope oom_kill=0 peak=157MB|12s
+set|tests/test_b35_step2_pin_default.py|rc=1|1 failed, 86 passed, 4 warnings in 1.57s|scope oom_kill=0 peak=76MB|2s
+set|tests/test_b35_attack_s566a.py|rc=0|28 passed, 4 warnings in 1.18s|scope oom_kill=0 peak=74MB|2s
+b35|tests/test_why_report_flags.py|rc=0|32 passed, 4 warnings in 1.22s|scope oom_kill=0 peak=72MB|2s
+b35|tests/test_r19_score_carryover.py|rc=0|17 passed in 0.76s|scope oom_kill=0 peak=98MB|1s
+set|tests/test_r19_score_carryover.py|rc=0|17 passed in 0.91s|scope oom_kill=0 peak=99MB|1s
+b35|tests/test_watcher_applied_record.py|rc=0|44 passed, 4 warnings in 39.99s|scope oom_kill=0 peak=149MB|41s
+set|tests/test_watcher_applied_record.py|rc=0|45 passed, 4 warnings in 48.03s|scope oom_kill=0 peak=151MB|48s
+b35|tests/test_flag_model_binding.py|rc=0|60 passed in 39.62s|scope oom_kill=0 peak=476MB|41s
+set|tests/test_flag_model_binding.py|rc=0|60 passed in 36.76s|scope oom_kill=0 peak=460MB|37s
+b35|tests/test_step5_old_vmap_guard.py|rc=0|33 passed in 101.44s (0:01:41)|scope oom_kill=0 peak=293MB|102s
+set|tests/test_step5_old_vmap_guard.py|rc=0|33 passed in 99.97s (0:01:39)|scope oom_kill=0 peak=289MB|100s
+prop|tests/test_b35_step2_pin_default.py|rc=0|87 passed, 4 warnings in 0.90s|scope oom_kill=0 peak=76MB|1s
+b35|tests/test_registry_ll_register.py|rc=1|1 failed, 8 passed, 4 warnings in 1.52s|scope oom_kill=0 peak=67MB|2s
+b35|tests/test_registry_repair.py|rc=0|5 passed in 0.45s|scope oom_kill=0 peak=39MB|0s
+b35|tests/test_switch_check.py|rc=0|15 passed in 0.72s|scope oom_kill=0 peak=48MB|1s
+b35|tests/test_switch_check_units.py|rc=0|5 passed in 0.12s|scope oom_kill=0 peak=31MB|1s
+b35|tests/test_watcher_fixes_r14_r15_r17_b21.py|rc=0|33 passed, 4 warnings in 0.71s|scope oom_kill=0 peak=71MB|1s
+b35|tests/test_walk_forward_gate_core.py|rc=0|28 passed, 4 warnings in 28.10s|scope oom_kill=0 peak=224MB|28s
+set|tests/test_registry_ll_register.py|rc=1|1 failed, 8 passed, 4 warnings in 1.82s|scope oom_kill=0 peak=66MB|3s
+set|tests/test_registry_repair.py|rc=0|5 passed in 0.47s|scope oom_kill=0 peak=39MB|0s
+set|tests/test_switch_check.py|rc=0|15 passed in 0.83s|scope oom_kill=0 peak=48MB|2s
+set|tests/test_switch_check_units.py|rc=0|5 passed in 0.14s|scope oom_kill=0 peak=31MB|0s
+set|tests/test_watcher_fixes_r14_r15_r17_b21.py|rc=0|33 passed, 4 warnings in 0.74s|scope oom_kill=0 peak=72MB|1s
+set|tests/test_walk_forward_gate_core.py|rc=0|28 passed, 4 warnings in 27.26s|scope oom_kill=0 peak=222MB|28s
+b35|tests/test_registry_diaglevel.py|sc|rc=0|3 passed, 0 failed|scope oom_kill=0 peak=35MB|0s
+b35|tests/test_watcher_loop_lane_a.py|sc|rc=0|30 passed, 0 failed; outputs ~/s693a_scratch/tmp/wl_b35|scope oom_kill=0 peak=604MB|37s
+b35|tests/test_why_report_auto.py|sc|rc=0|COMPLETION SENTINEL: PASS (24/24 gates, 0 skipped, 21/21 mutants killed)|scope oom_kill=0 peak=336MB|61s
+set|tests/test_registry_diaglevel.py|sc|rc=0|3 passed, 0 failed|scope oom_kill=0 peak=35MB|1s
+set|tests/test_watcher_loop_lane_a.py|sc|rc=0|30 passed, 0 failed; outputs ~/s693a_scratch/tmp/wl_set|scope oom_kill=0 peak=605MB|50s
+set|tests/test_why_report_auto.py|sc|rc=0|COMPLETION SENTINEL: PASS (24/24 gates, 0 skipped, 21/21 mutants killed)|scope oom_kill=0 peak=416MB|67s

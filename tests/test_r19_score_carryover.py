@@ -243,6 +243,7 @@ def _tree_bytes(root: Path, run_id: str):
 def _strip(s):
     s = dict(s)
     rid = s.pop("run_id"); s.pop("timestamp_utc")
+    s.pop("compare_k_folds", None)  # [B119] Fold provenance has its own compare tests.
     return json.dumps(s, indent=2, sort_keys=True).encode(), rid
 
 
@@ -256,7 +257,7 @@ PLANS = {
 @pytest.mark.parametrize("stale", [False, True], ids=["no_prior_sidecar", "prior_sidecar_rewritten"])
 @pytest.mark.parametrize("plan", sorted(PLANS))
 def test_compare_unchanged_when_each_child_writes_its_own(tmp_path, monkeypatch, base_mpo, plan, stale):
-    """Every child exits 0 and writes its own sidecar: summary (less run id/time) and every file under models/
+    """Every child exits 0 and writes its own sidecar: summary (less run id/time and fold provenance) and files under models/
     are byte-identical to the base revision's, with or without an earlier sidecar present at the start."""
     st = _stale_sidecar() if stale else None
     _, sa = _compare(base_mpo, tmp_path / "a", monkeypatch, PLANS[plan], stale=st)

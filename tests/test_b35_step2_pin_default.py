@@ -422,6 +422,12 @@ def test_p2_fresh_output_still_skips_without_a_pin(step2):
 
 
 # ----------------------------------------------------------------------------- KEEP
+B119_MANIFEST_ENTRIES = (
+    b'    "apply_compare_k_folds": {\n      "type": "bool",\n      "default": false,\n'
+    b'      "description": "[B119] Pass the parent CV fold request to every Step 5 compare child"\n    },\n',
+    b'    "apply_compare_k_folds": false,\n')
+
+
 def test_keep_other_manifests_have_no_bool_flag_args_and_apply_off():
     for fn in ("full_scoring.json", "reinforcement.json", "prediction.json", "ml_meta.json",
                "window_optimizer.json", "trse.json"):
@@ -430,6 +436,10 @@ def test_keep_other_manifests_have_no_bool_flag_args_and_apply_off():
         assert m.get("default_params", {}).get("step2_apply") in (None, "off"), fn
     for fn in ("full_scoring.json", "reinforcement.json", "prediction.json"):
         now = (ROOT / "agent_manifests" / fn).read_bytes()
+        if fn == "reinforcement.json":   # [B119] its two entries out first, each there exactly once, word for word
+            for entry in B119_MANIFEST_ENTRIES:
+                assert now.count(entry) == 1, entry
+                now = now.replace(entry, b"")
         base = subprocess.run(["git", "-C", str(ROOT), "show", f"ffdec6d:agent_manifests/{fn}"],
                               check=True, capture_output=True).stdout
         assert now == base, fn

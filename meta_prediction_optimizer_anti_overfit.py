@@ -886,12 +886,26 @@ def _s88_run_compare_models(args_dict):
     _r19_kept = os.path.join(baseline_backup, "best_model.meta.json")
     _b94_base_sha = _r19_sha256(_r19_kept) if _b94_base["best_model.meta.json"] else None  # [rule 9] checked on put-back
 
+    forward_k_folds = bool(args_dict.get("apply_compare_k_folds", False))
+    requested_k_folds = args_dict.get("k_folds")
+    fold_record = {
+        "forward_enabled": forward_k_folds,
+        "requested": requested_k_folds,
+        "passed": requested_k_folds if forward_k_folds else None,
+    }
+    effective_by_model = {}
+    effective_reason_by_model = {}
     summary = {
         "schema_version": "1.0.0",
         "run_id": run_id,
         "trials_per_model": trials,
         "total_expected_trials": trials * len(model_list),
         "models": {},
+        "compare_k_folds": {
+            **fold_record,
+            "effective_by_model": effective_by_model,
+            "effective_reason_by_model": effective_reason_by_model,
+        },
         "timestamp_utc": run_id.replace("S88_", ""),
         "note": "S88 hotfix: --compare-models now runs Optuna trials per model by invoking single-model path per model.",
     }
@@ -921,6 +935,8 @@ def _s88_run_compare_models(args_dict):
             "--model-type", m,
             "--trials", str(trials),
         ]
+        if fold_record["passed"] is not None:
+            cmd.extend(["--k-folds", str(fold_record["passed"])])
         # [R1-6] each child writes its own sidecar: give it the same holdout file (and check)
         if args_dict.get("holdout_history"):
             cmd.extend(["--holdout-history", str(args_dict["holdout_history"])])
@@ -964,6 +980,7 @@ def _s88_run_compare_models(args_dict):
         # (we're in single-model mode)
         env = os.environ.copy()
         env["S88_COMPARE_MODELS_CHILD"] = "1"
+        env["S88_COMPARE_FOLD_RECORD"] = json.dumps(fold_record)
         # [B94 R2 Q4] the child writes its sidecar into its family folder; only this process writes the canonical one
         _b94_side = os.path.join(model_out_dir, "best_model.meta.json")
         env["S88_COMPARE_CHILD_SIDECAR"] = os.path.abspath(_b94_side)
@@ -1021,7 +1038,11 @@ def _s88_run_compare_models(args_dict):
             _b136_kinds[m] = {"kind": _b136_kind, "reason": _b136_why}
         # [B94 R1 Q6] the outcome goes to disk before any file is archived or put back; the full record replaces it below
         summary["models"][m] = {"returncode": rc}
+        effective_by_model[m] = None
         if rc != 0:
+            effective_reason_by_model[m] = (
+                _b136_kind if _b136_kind in B136_FIT_KINDS else "child_failed"
+            )
             summary["models"][m]["failure_cause"] = f"rc {rc}, no output captured"
         _b94_write_summary(out_path, summary, incomplete=f"after the {m} child exited")
         if _w3_rid:  # [W3] a child's pair is publishable ONLY when the child exited 0 (Beta X-W3 R1 Q2)
@@ -1072,6 +1093,15 @@ def _s88_run_compare_models(args_dict):
         if isinstance(score, float) and not (score == score and abs(score) != float("inf")):
             _b94_nonfinite, score = repr(score), None
 
+        # Only successful children can supply their own fold count or reason.
+        if rc == 0:
+            try:
+                child_folds = json.loads(_b94_raw)["data_context"]["compare_k_folds"]
+                effective_by_model[m] = child_folds["effective"]
+                if effective_by_model[m] is None and child_folds.get("effective_reason") == "no_cv_single_shot":
+                    effective_reason_by_model[m] = "no_cv_single_shot"
+            except (TypeError, ValueError, KeyError):
+                effective_reason_by_model[m] = "no_fold_receipt"
         summary["models"][m] = {
             "returncode": rc,
             "archived_artifacts": produced,
@@ -2632,6 +2662,9 @@ class AntiOverfitMetaOptimizer:
             self.logger.warning("=" * 70)
             
             # Save degenerate sidecar so WATCHER can consume it
+            fold_record = self.data_context.get("compare_k_folds")
+            if fold_record is not None:
+                fold_record.update(effective=None, effective_reason="degenerate_signal")
             self._save_degenerate_sidecar()
             
             # Return early with empty config and degenerate metrics
@@ -4773,6 +4806,8 @@ def main():
                        help='Number of Optuna trials')
     parser.add_argument('--k-folds', type=int, default=5,
                        help='Number of CV folds')
+    parser.add_argument('--apply-compare-k-folds', action='store_true',
+                       help='[B119] Pass --k-folds to every compare-models child (default: off)')
     parser.add_argument('--test-holdout', type=float, default=0.2,
                        help='Test holdout percentage')
     parser.add_argument('--split-seed', type=int, default=None,
@@ -5006,6 +5041,8 @@ def main():
             'holdout_draws': args.holdout_draws,  # [R1-6] check only; None = not given
 
             'trials': getattr(args, 'trials', 1),
+            'k_folds': args.k_folds,
+            'apply_compare_k_folds': args.apply_compare_k_folds,
     
             'enable_diagnostics': getattr(args, 'enable_diagnostics', False),
     
@@ -5117,6 +5154,14 @@ def main():
                                               "file_sha256": hashlib.sha256(_lottery_raw).hexdigest()}
     # [R1-6] the holdout file the holdout_window was taken from (added after the fingerprint)
     optimizer.data_context['holdout_data'] = dict(_r16_holdout)
+    if os.environ.get("S88_COMPARE_MODELS_CHILD") and "S88_COMPARE_FOLD_RECORD" in os.environ:
+        fold_record = json.loads(os.environ["S88_COMPARE_FOLD_RECORD"])
+        if args.trials > 1:
+            fold_record["effective"] = optimizer._s115_effective_folds()
+        else:
+            fold_record["effective"] = None
+            fold_record["effective_reason"] = "no_cv_single_shot"
+        optimizer.data_context["compare_k_folds"] = fold_record
 
     # Category B Phase 2.1: Thread CLI flags into optimizer (Team Beta Mod D)
     optimizer._cli_dropout = getattr(args, 'dropout', None)

@@ -976,13 +976,22 @@ def g_absent_step5(m, d):
     for s in (sa, sb):
         s.pop("run_id")
         s.pop("timestamp_utc")
-    # [B94 U1] sidecar_sha256 is the one summary field added since BASE_REV: each family's must be the sha256 of its
+    # [B119] The stubbed, fold-agnostic caller can add only this fold record.
+    folds = sa.pop("compare_k_folds", None)
+    folds_ok = folds == {
+        "forward_enabled": False,
+        "requested": None,
+        "passed": None,
+        "effective_by_model": dict.fromkeys(sa["models"]),
+        "effective_reason_by_model": dict.fromkeys(sa["models"], "no_fold_receipt"),
+    }
+    # [B94 U1] Each family's sidecar_sha256 must be the sha256 of its
     # own archived sidecar (missing, null or wrong is red); it is then removed and the rest must equal the base
     arch = a["root"] / "models" / "reinforcement" / "compare_models" / a["summary"]["run_id"]
     sa["models"] = {f: dict(v) for f, v in sa["models"].items()}
     sha_bad = [f for f, v in sa["models"].items()
                if v.pop("sidecar_sha256", "missing") != sha(arch / f / "best_model.meta.json")]
-    compare_ok = (a["rc"] == b["rc"] == "0" and a["argv"] == b["argv"] and sa == sb and not sha_bad
+    compare_ok = (a["rc"] == b["rc"] == "0" and a["argv"] == b["argv"] and sa == sb and not sha_bad and folds_ok
                   and tree(a["root"]) == tree(b["root"]))
     # save_model: sidecar and checkpoint bytes, no binding
     mpo_new, lg = _mpo(m, "abs")

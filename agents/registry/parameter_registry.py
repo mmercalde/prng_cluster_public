@@ -374,8 +374,16 @@ PARAMETER_REGISTRIES: Dict[str, ScriptParameterRegistry] = {
                 param_type=ParamType.INT,
                 description="Number of cross-validation folds",
                 min_value=3,
-                max_value=10,
+                max_value=20,
                 default=5
+            ),
+            ParameterSpec(
+                name="apply_compare_k_folds",
+                cli_flag="--apply-compare-k-folds",
+                param_type=ParamType.BOOL,
+                description="[B119] Pass the parent CV fold request to every Step 5 compare child",
+                default=False,
+                affects_runtime=True
             ),
             # DROPPED 2026-11-24 (owner ruling #7): epochs --epochs (row 15 of docs/drafts/loop_v1/REGISTRY_REPAIR_20261124.md)
             # DROPPED 2026-11-24 (owner ruling #7): dropout_min --dropout-min (row 16 of docs/drafts/loop_v1/REGISTRY_REPAIR_20261124.md)

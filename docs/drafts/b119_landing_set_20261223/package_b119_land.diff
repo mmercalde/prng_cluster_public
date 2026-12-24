@@ -1,0 +1,1963 @@
+diff --git a/agents/registry/parameter_registry.py b/agents/registry/parameter_registry.py
+index a5d17e5..99a5682 100644
+--- a/agents/registry/parameter_registry.py
++++ b/agents/registry/parameter_registry.py
+@@ -374,9 +374,17 @@ PARAMETER_REGISTRIES: Dict[str, ScriptParameterRegistry] = {
+                 param_type=ParamType.INT,
+                 description="Number of cross-validation folds",
+                 min_value=3,
+-                max_value=10,
++                max_value=20,
+                 default=5
+             ),
++            ParameterSpec(
++                name="apply_compare_k_folds",
++                cli_flag="--apply-compare-k-folds",
++                param_type=ParamType.BOOL,
++                description="[B119] Pass the parent CV fold request to every Step 5 compare child",
++                default=False,
++                affects_runtime=True
++            ),
+             # DROPPED 2026-11-24 (owner ruling #7): epochs --epochs (row 15 of docs/drafts/loop_v1/REGISTRY_REPAIR_20261124.md)
+             # DROPPED 2026-11-24 (owner ruling #7): dropout_min --dropout-min (row 16 of docs/drafts/loop_v1/REGISTRY_REPAIR_20261124.md)
+             # DROPPED 2026-11-24 (owner ruling #7): dropout_max --dropout-max (row 17 of docs/drafts/loop_v1/REGISTRY_REPAIR_20261124.md)
+diff --git a/agents/watcher_agent.py b/agents/watcher_agent.py
+index 3e65a85..c330330 100644
+--- a/agents/watcher_agent.py
++++ b/agents/watcher_agent.py
+@@ -2678,6 +2678,36 @@ class WatcherAgent:
+ 
+ 
+ 
++        if step == 5 and "k_folds" in final_params:
++            from agents.watcher_applied_types import spec_for
++
++            fold_spec = spec_for(step, "k_folds")
++            for index, folds in enumerate((final_params["k_folds"], default_params["k_folds"])):
++                if folds is None:
++                    final_params["k_folds"] = None
++                    break
++                if isinstance(folds, bool) or not isinstance(folds, int):
++                    reason = "type_mismatch"
++                elif fold_spec["min"] <= folds <= fold_spec["max"]:
++                    final_params["k_folds"] = folds
++                    break
++                else:
++                    reason = "out_of_bounds"
++                logger.warning("Step 5: refusing k_folds (%s)", reason)
++                if index == 0 and params and "k_folds" in params and _n1 is not None:
++                    try:
++                        if _n1._ctx is not None:
++                            from agents.watcher_applied_record import _Offer
++
++                            # Point A resolves this offer and applies the recorder's normal redaction.
++                            offers = _n1._ctx.offers
++                            source = _n1.param_sources.get("k_folds", "operator")
++                            offers.append(_Offer(f"{source}:{len(offers)}", source, "k_folds", folds, "bounds"))
++                    except Exception as e:
++                        _n1._internal(e, getattr(_n1, "_ctx", None))
++            else:
++                del final_params["k_folds"]
++
+         # [W3 2026-11-27] one run id per Step 5 dispatch, made here (after any freshness skip) when the manifest
+         # declares binding_run_id; always overwrites a caller's value. Stamped on every result returned below.
+         _w3_run = None
+diff --git a/agents/watcher_applied_record.py b/agents/watcher_applied_record.py
+index b5a50f1..046e0b3 100644
+--- a/agents/watcher_applied_record.py
++++ b/agents/watcher_applied_record.py
+@@ -634,6 +634,8 @@ class AppliedRecorder:
+             else:
+                 disp = "superseded"
+             items.append(self._item(o.offer_id, o.source, o.key, o.value, disp, defaults, prev))
++            if o.source == "gate":
++                items[-1]["source_ref"] = self.param_source_refs.get(o.key)
+         for key, v in final.items():
+             if key in covered:
+                 continue
+diff --git a/agents/watcher_applied_types.py b/agents/watcher_applied_types.py
+index 6a8bd99..43a6763 100644
+--- a/agents/watcher_applied_types.py
++++ b/agents/watcher_applied_types.py
+@@ -132,7 +132,8 @@ REGISTRY = {
+         "nn_nan_fill": _e("on", "off"),  # [B150 r2 s475a] registered setting, default on (owner 2026-12-20)
+         "nn_nan_fill_warn_fraction": _f(0.0, 1.0),  # [B150 r2 s481a] Beta condition 3, default 0.5
+         "model_type": _e("neural_net", "xgboost", "lightgbm", "catboost", "random_forest"),
+-        "persistent_workers": B, "enable_vmap": B, "k_folds": _i(2, 100),
++        "persistent_workers": B, "enable_vmap": B, "k_folds": _i(3, 20),
++        "apply_compare_k_folds": B,
+         "exclude_features": O, "include_feature_groups": O, "exclude_feature_groups": O,
+         "allow_target_columns_as_features": B, "binding_run_id": S5_RUN_ID, "binding_run_started_at": ISO_UTC,
+         "train_history": P, "holdout_history": P, "step2_apply": B, "step2_config": P, "step3_binding": P,
+diff --git a/meta_prediction_optimizer_anti_overfit.py b/meta_prediction_optimizer_anti_overfit.py
+index 1a330c6..1eb2d3c 100644
+--- a/meta_prediction_optimizer_anti_overfit.py
++++ b/meta_prediction_optimizer_anti_overfit.py
+@@ -886,12 +886,26 @@ def _s88_run_compare_models(args_dict):
+     _r19_kept = os.path.join(baseline_backup, "best_model.meta.json")
+     _b94_base_sha = _r19_sha256(_r19_kept) if _b94_base["best_model.meta.json"] else None  # [rule 9] checked on put-back
+ 
++    forward_k_folds = bool(args_dict.get("apply_compare_k_folds", False))
++    requested_k_folds = args_dict.get("k_folds")
++    fold_record = {
++        "forward_enabled": forward_k_folds,
++        "requested": requested_k_folds,
++        "passed": requested_k_folds if forward_k_folds else None,
++    }
++    effective_by_model = {}
++    effective_reason_by_model = {}
+     summary = {
+         "schema_version": "1.0.0",
+         "run_id": run_id,
+         "trials_per_model": trials,
+         "total_expected_trials": trials * len(model_list),
+         "models": {},
++        "compare_k_folds": {
++            **fold_record,
++            "effective_by_model": effective_by_model,
++            "effective_reason_by_model": effective_reason_by_model,
++        },
+         "timestamp_utc": run_id.replace("S88_", ""),
+         "note": "S88 hotfix: --compare-models now runs Optuna trials per model by invoking single-model path per model.",
+     }
+@@ -921,6 +935,8 @@ def _s88_run_compare_models(args_dict):
+             "--model-type", m,
+             "--trials", str(trials),
+         ]
++        if fold_record["passed"] is not None:
++            cmd.extend(["--k-folds", str(fold_record["passed"])])
+         # [R1-6] each child writes its own sidecar: give it the same holdout file (and check)
+         if args_dict.get("holdout_history"):
+             cmd.extend(["--holdout-history", str(args_dict["holdout_history"])])
+@@ -964,6 +980,7 @@ def _s88_run_compare_models(args_dict):
+         # (we're in single-model mode)
+         env = os.environ.copy()
+         env["S88_COMPARE_MODELS_CHILD"] = "1"
++        env["S88_COMPARE_FOLD_RECORD"] = json.dumps(fold_record)
+         # [B94 R2 Q4] the child writes its sidecar into its family folder; only this process writes the canonical one
+         _b94_side = os.path.join(model_out_dir, "best_model.meta.json")
+         env["S88_COMPARE_CHILD_SIDECAR"] = os.path.abspath(_b94_side)
+@@ -1021,7 +1038,11 @@ def _s88_run_compare_models(args_dict):
+             _b136_kinds[m] = {"kind": _b136_kind, "reason": _b136_why}
+         # [B94 R1 Q6] the outcome goes to disk before any file is archived or put back; the full record replaces it below
+         summary["models"][m] = {"returncode": rc}
++        effective_by_model[m] = None
+         if rc != 0:
++            effective_reason_by_model[m] = (
++                _b136_kind if _b136_kind in B136_FIT_KINDS else "child_failed"
++            )
+             summary["models"][m]["failure_cause"] = f"rc {rc}, no output captured"
+         _b94_write_summary(out_path, summary, incomplete=f"after the {m} child exited")
+         if _w3_rid:  # [W3] a child's pair is publishable ONLY when the child exited 0 (Beta X-W3 R1 Q2)
+@@ -1072,6 +1093,15 @@ def _s88_run_compare_models(args_dict):
+         if isinstance(score, float) and not (score == score and abs(score) != float("inf")):
+             _b94_nonfinite, score = repr(score), None
+ 
++        # Only successful children can supply their own fold count or reason.
++        if rc == 0:
++            try:
++                child_folds = json.loads(_b94_raw)["data_context"]["compare_k_folds"]
++                effective_by_model[m] = child_folds["effective"]
++                if effective_by_model[m] is None and child_folds.get("effective_reason") == "no_cv_single_shot":
++                    effective_reason_by_model[m] = "no_cv_single_shot"
++            except (TypeError, ValueError, KeyError):
++                effective_reason_by_model[m] = "no_fold_receipt"
+         summary["models"][m] = {
+             "returncode": rc,
+             "archived_artifacts": produced,
+@@ -2632,6 +2662,9 @@ class AntiOverfitMetaOptimizer:
+             self.logger.warning("=" * 70)
+             
+             # Save degenerate sidecar so WATCHER can consume it
++            fold_record = self.data_context.get("compare_k_folds")
++            if fold_record is not None:
++                fold_record.update(effective=None, effective_reason="degenerate_signal")
+             self._save_degenerate_sidecar()
+             
+             # Return early with empty config and degenerate metrics
+@@ -4773,6 +4806,8 @@ def main():
+                        help='Number of Optuna trials')
+     parser.add_argument('--k-folds', type=int, default=5,
+                        help='Number of CV folds')
++    parser.add_argument('--apply-compare-k-folds', action='store_true',
++                       help='[B119] Pass --k-folds to every compare-models child (default: off)')
+     parser.add_argument('--test-holdout', type=float, default=0.2,
+                        help='Test holdout percentage')
+     parser.add_argument('--split-seed', type=int, default=None,
+@@ -5006,6 +5041,8 @@ def main():
+             'holdout_draws': args.holdout_draws,  # [R1-6] check only; None = not given
+ 
+             'trials': getattr(args, 'trials', 1),
++            'k_folds': args.k_folds,
++            'apply_compare_k_folds': args.apply_compare_k_folds,
+     
+             'enable_diagnostics': getattr(args, 'enable_diagnostics', False),
+     
+@@ -5117,6 +5154,14 @@ def main():
+                                               "file_sha256": hashlib.sha256(_lottery_raw).hexdigest()}
+     # [R1-6] the holdout file the holdout_window was taken from (added after the fingerprint)
+     optimizer.data_context['holdout_data'] = dict(_r16_holdout)
++    if os.environ.get("S88_COMPARE_MODELS_CHILD") and "S88_COMPARE_FOLD_RECORD" in os.environ:
++        fold_record = json.loads(os.environ["S88_COMPARE_FOLD_RECORD"])
++        if args.trials > 1:
++            fold_record["effective"] = optimizer._s115_effective_folds()
++        else:
++            fold_record["effective"] = None
++            fold_record["effective_reason"] = "no_cv_single_shot"
++        optimizer.data_context["compare_k_folds"] = fold_record
+ 
+     # Category B Phase 2.1: Thread CLI flags into optimizer (Team Beta Mod D)
+     optimizer._cli_dropout = getattr(args, 'dropout', None)
+@@ -5204,4 +5249,4 @@ def main():
+ 
+ 
+ if __name__ == "__main__":
+-    sys.exit(main() or 0)
+\ No newline at end of file
++    sys.exit(main() or 0)
+diff --git b/tests/test_b119_attack_s548a.py b/tests/test_b119_attack_s548a.py
+new file mode 100644
+index 0000000..90ebbd0
+--- /dev/null
++++ b/tests/test_b119_attack_s548a.py
+@@ -0,0 +1,114 @@
++"""[s548a] Claude attack on B119's refit (cx-b119k) after B143+B144. Ships as tests/test_s548a_b119_refit.py. CPU only, synthetic values only.
++
++WATCHER runs the real run_step with a stub child through the test_watcher_applied_record driver. Here the
++freshness check is set by the scenario, so a Step 5 whose output is fresh, or whose freshness check is a hard
++failure, can be driven. B143 moved the params merge above the freshness check, and the refit put B119's block right
++after the merge, so B119's refusal and its bounds offer now happen before a freshness skip.
++"""
++
++import pytest
++
++from tests import test_watcher_applied_record as AR
++from tests import test_s477a_b119_attack as S477
++
++ANCHOR = 'S = cfg["scenario"]\na = None\n'
++assert AR.DRIVER.count(ANCHOR) == 1
++DRIVER = AR.DRIVER.replace(ANCHOR, ANCHOR + (
++    'if S == "s548a":\n'
++    '    _fr = cfg["fresh"]\n'
++    '    W.check_output_freshness = lambda s: (tuple(_fr) if s == 5 else (False, "N1", False))\n'
++    '    a = mk_agent()\n'
++    '    if cfg.get("offer_raises"):\n'
++    '        def _boom(*_a, **_k):\n'
++    '            raise RuntimeError("s548a")\n'
++    '        R._Offer = _boom\n'
++    '    if cfg.get("sources"):\n'
++    '        a._n1_record.set_param_sources(cfg["sources"])\n'
++    '    for _p in cfg["calls"]:\n'
++    '        rs(a, 5, _p)\n'
++    '    S = "s548a_done"\n'))
++
++
++def run_watcher(tmp_path, calls, fresh, sources=None, tag="", offer_raises=False):
++    real = AR.DRIVER
++    AR.DRIVER = DRIVER
++    try:
++        out = AR.drive(tmp_path, "s548a", AR.paths(), extra={"calls": calls, "sources": sources, "fresh": fresh, "offer_raises": offer_raises},
++                       tag=tag)
++    finally:
++        AR.DRIVER = real
++    rows = [r for r in AR.rows_of(out) if r.get("key") == "k_folds"]
++    return out, rows
++
++
++FRESH = [True, "Fresh: s548a", False]
++HARD = [False, "HARD: s548a", True]
++
++
++def test_stale_output_still_launches_with_bound(tmp_path):
++    """Control: a stale Step 5 with request 21 launches with the fallback 20 and records one bounds row."""
++    out, rows = run_watcher(tmp_path, [{"k_folds": 21}], [False, "stale", False])
++    assert [S477.folds_arg(c["argv"]) for c in out["children"]] == ["20"]
++    assert [r["disposition"] for r in rows] == ["bounds"]
++
++
++def test_fresh_skip_result_is_unchanged(tmp_path):
++    """A fresh Step 5 with a refused request is still a plain skip: no child, success, skipped."""
++    out, _ = run_watcher(tmp_path, [{"k_folds": 21}], FRESH)
++    assert out["children"] == []
++    r, = out["results"]
++    assert r["success"] is True and r["skipped"] is True and "applied_record_error" not in r
++
++
++def test_hard_freshness_result_is_unchanged(tmp_path):
++    out, _ = run_watcher(tmp_path, [{"k_folds": 21}], HARD)
++    assert out["children"] == []
++    r, = out["results"]
++    assert r["success"] is False and r["blocked_by"] == "freshness_hard_failure"
++
++
++def test_fresh_skip_in_range_request_writes_no_row(tmp_path):
++    """An accepted request on a fresh skip makes no offer, so no row (as before B119)."""
++    _, rows = run_watcher(tmp_path, [{"k_folds": 7}], FRESH)
++    assert rows == []
++
++
++def test_fresh_skip_refused_request_writes_no_row(tmp_path):
++    """Round 4 ran its block after the freshness skip, so a skipped Step 5 wrote no k_folds row. The refit runs it
++    before, so the refused request becomes a row whose bounds word is overwritten by blocked:freshness_skip."""
++    _, rows = run_watcher(tmp_path, [{"k_folds": 21}], FRESH)
++    assert rows == []
++
++
++def test_fresh_skip_refused_request_leaves_record_empty(tmp_path):
++    """Round 4 wrote no row on a fresh skip, as restored by the owner's 2026-12-22 2:40 PM G1 ruling."""
++    out, _ = run_watcher(tmp_path, [{"k_folds": 21}], FRESH)
++    assert AR.rows_of(out) == []
++
++
++def test_fresh_skip_refused_gate_request_carries_source_ref(tmp_path):
++    """A gate request refused on a fresh skip: if a row is written, it names the gate decision (G4-1's rule)."""
++    _, rows = run_watcher(tmp_path, [{"k_folds": 21}], FRESH, sources={"k_folds": "gate:wf-s548a-1"})
++    for r in rows:
++        if r["source"] == "gate":
++            assert r.get("source_ref") == "gate:wf-s548a-1"
++
++
++def test_n4_1_guard_reports_an_offer_failure_and_still_launches(tmp_path):
++    """N4-1: if making the bounds offer raises, the step still launches at the fallback 20 and the result carries
++    the recorder's internal_error (kills: error swallowed with pass; the guard narrowed)."""
++    out, _ = run_watcher(tmp_path, [{"k_folds": 21}], [False, "stale", False], offer_raises=True)
++    assert [S477.folds_arg(c["argv"]) for c in out["children"]] == ["20"]
++    r, = out["results"]
++    err = r.get("applied_record_error")
++    assert err and err["code"] == "internal_error" and err["errno"] == "RuntimeError", r
++
++
++def test_explicit_null_request_is_recorded_not_dropped(tmp_path):
++    """An explicit null request suppresses --k-folds and stays visible in the record as the operator's null (kills a
++    mutant that deletes the key instead of keeping None: the argv is the same, the record loses the request)."""
++    out, rows = run_watcher(tmp_path, [{"k_folds": None}], [False, "stale", False])
++    assert [S477.folds_arg(c["argv"]) for c in out["children"]] == [None]
++    r, = rows
++    assert r["source"] == "operator" and r["value"] is None and r["applied"] is False
++    assert r["disposition"] == "filtered:empty", r
+diff --git b/tests/test_b119_compare_k_folds.py b/tests/test_b119_compare_k_folds.py
+new file mode 100644
+index 0000000..3a2dd56
+--- /dev/null
++++ b/tests/test_b119_compare_k_folds.py
+@@ -0,0 +1,165 @@
++"""Exercise the real compare and child CLI wiring with all fits stubbed."""
++
++import hashlib
++import inspect
++import json
++import os
++from pathlib import Path
++import subprocess
++import sys
++
++import pytest
++
++import meta_prediction_optimizer_anti_overfit as optimizer
++from agents.registry.parameter_registry import ParamType, get_registry
++
++
++ROWS = {"neural_net": 4, "lightgbm": 16, "xgboost": 14, "catboost": 30}
++SCORES = {model: index / 10 for index, model in enumerate(ROWS)}
++CHECKPOINTS = {
++    "neural_net": "best_model.pth",
++    "lightgbm": "best_model.txt",
++    "xgboost": "best_model.json",
++    "catboost": "best_model.cbm",
++}
++
++
++class FitStubbed(Exception):
++    pass
++
++
++@pytest.fixture
++def cli(tmp_path, monkeypatch):
++    monkeypatch.chdir(tmp_path)
++    monkeypatch.delenv("S88_COMPARE_MODELS_CHILD", raising=False)
++    monkeypatch.delenv("S88_COMPARE_FOLD_RECORD", raising=False)
++    monkeypatch.setattr(optimizer, "_item4_row_stamp_check", lambda *_: None)
++    monkeypatch.setattr(optimizer, "_b136_input_fault", lambda *_, **__: None)
++    monkeypatch.setattr(optimizer, "r16_holdout_record", lambda *_: {"draw_count": 1})
++    monkeypatch.setattr(optimizer, "initialize_cuda_early", lambda: False)
++    Path("history.json").write_text("[1]")
++    argv = ["optimizer.py", "--survivors", "stub.json", "--lottery-data", "history.json",
++            "--trials", "2", "--record-training-input", "off"]
++
++    cls = optimizer.AntiOverfitMetaOptimizer
++    constructor = inspect.signature(cls.__init__)
++
++    def init(self, **kwargs):
++        bound = constructor.bind(self, **kwargs)
++        self.model_type = bound.arguments["model_type"]
++        self.k_folds = bound.arguments["k_folds"]
++        self.X_train_val = [[0]] * ROWS[self.model_type]
++        self.data_context = {"fingerprint_hash": "stub"}
++
++    seen = {}
++
++    def run(self, *, n_trials):
++        assert n_trials == 2
++        seen[self.model_type] = self.k_folds, self.data_context.copy()
++        sidecar = os.environ.get("S88_COMPARE_CHILD_SIDECAR")
++        if sidecar:
++            model_path = Path("models/reinforcement", CHECKPOINTS[self.model_type])
++            model_path.write_bytes(f"{self.model_type}:{self.k_folds}".encode())
++            Path(sidecar).write_text(json.dumps({
++                "training_metrics": {"r2": SCORES[self.model_type]},
++                "data_context": self.data_context,
++            }))
++        raise FitStubbed
++
++    monkeypatch.setattr(cls, "__init__", init)
++    monkeypatch.setattr(cls, "run", run)
++    return argv, seen
++
++
++def compare(cli, monkeypatch, requested, enabled, missing=None):
++    argv, seen = cli
++    commands = {}
++
++    def child(cmd, *, env, **_):
++        model = cmd[cmd.index("--model-type") + 1]
++        commands[model] = cmd[2:]
++        if model == missing:
++            return subprocess.CompletedProcess(cmd, 1)
++        with monkeypatch.context() as child_patch:
++            child_patch.setattr(sys, "argv", cmd[1:])
++            for key, value in env.items():
++                child_patch.setenv(key, value)
++            with pytest.raises(FitStubbed):
++                optimizer.main()
++        return subprocess.CompletedProcess(cmd, 0)
++
++    monkeypatch.setattr(subprocess, "run", child)
++    compare_flag = "--compare-models" if enabled else "--compare"
++    argv = [*argv, compare_flag, "--enable-diagnostics", "--diagnostics-level", "full",
++            "--k-folds", str(requested)]
++    if enabled:
++        argv.append("--apply-compare-k-folds")
++    monkeypatch.setattr(sys, "argv", argv)
++    assert optimizer.main() == 0
++    path, = Path("diagnostics_outputs").glob("compare_models_summary_S88_*.json")
++    summary = json.loads(path.read_text())
++    latest = json.loads(Path("diagnostics_outputs/compare_models_summary_latest.json").read_text())
++    assert latest["compare_k_folds"] == summary["compare_k_folds"]
++    return commands, seen, summary
++
++
++@pytest.mark.parametrize(("requested", "enabled", "applied", "expected"), [
++    (22, False, 5, [4, 5, 5, 5]),
++    (22, True, 22, [4, 16, 14, 22]),
++    (0, True, 0, [2, 2, 2, 2]),
++])
++def test_compare_cli(cli, monkeypatch, requested, enabled, applied, expected):
++    commands, seen, summary = compare(cli, monkeypatch, requested, enabled)
++    effective = dict(zip(ROWS, expected))
++    fold_record = {"requested": requested, "passed": requested if enabled else None,
++                   "forward_enabled": enabled}
++    assert summary["compare_k_folds"] == {
++        **fold_record, "effective_by_model": effective, "effective_reason_by_model": {}}
++    assert commands.keys() == ROWS.keys() == seen.keys()
++    root = Path("models/reinforcement/compare_models", summary["run_id"])
++    for model, cmd in commands.items():
++        if enabled:
++            assert cmd[cmd.index("--k-folds") + 1] == str(requested)
++        else:
++            assert "--k-folds" not in cmd
++        assert seen[model][0] == applied
++        sidecar = (root / model / "best_model.meta.json").read_bytes()
++        assert json.loads(sidecar)["data_context"]["compare_k_folds"] == {
++            **fold_record, "effective": effective[model]}
++        assert summary["models"][model]["sidecar_sha256"] == hashlib.sha256(sidecar).hexdigest()
++        assert (root / model / CHECKPOINTS[model]).read_bytes() == f"{model}:{applied}".encode()
++    assert summary["winner_best_effort"]["model_type"] == "catboost"
++    assert Path("models/reinforcement/best_model.cbm").read_bytes() == f"catboost:{applied}".encode()
++
++
++def test_failed_child_without_sidecar(cli, monkeypatch):
++    _, _, summary = compare(cli, monkeypatch, 9, True, missing="lightgbm")
++    assert summary["compare_k_folds"]["effective_by_model"] == {
++        "neural_net": 4, "lightgbm": None, "xgboost": 9, "catboost": 9}
++    assert summary["models"]["lightgbm"]["returncode"] == 1
++    assert summary["compare_k_folds"]["effective_reason_by_model"] == {"lightgbm": "child_failed"}
++
++
++@pytest.mark.parametrize("child_marker", [False, True])
++def test_fold_record_requires_child_context(cli, monkeypatch, child_marker):
++    argv, seen = cli
++    if child_marker:
++        monkeypatch.setenv("S88_COMPARE_MODELS_CHILD", "1")
++    else:
++        monkeypatch.setenv("S88_COMPARE_FOLD_RECORD", "{}")
++    monkeypatch.setattr(sys, "argv", [*argv, "--k-folds", "7", "--apply-compare-k-folds"])
++    with pytest.raises(FitStubbed):
++        optimizer.main()
++    assert seen["catboost"] == (7, {"fingerprint_hash": "stub",
++                                    "lottery_data": {
++                                        "file": "history.json",
++                                        "file_sha256": hashlib.sha256(b"[1]").hexdigest(),
++                                    },
++                                    "holdout_data": {"draw_count": 1}})
++
++
++def test_switch_registry():
++    spec = get_registry("meta_prediction_optimizer_anti_overfit.py").get_param("apply_compare_k_folds")
++    assert spec.cli_flag == "--apply-compare-k-folds"
++    assert spec.param_type == ParamType.BOOL
++    assert spec.default is False
+diff --git a/tests/test_ch14_diag_land_defaults.py b/tests/test_ch14_diag_land_defaults.py
+index 50d337d..550abbd 100644
+--- a/tests/test_ch14_diag_land_defaults.py
++++ b/tests/test_ch14_diag_land_defaults.py
+@@ -636,7 +636,11 @@ def _drop_training_input(obj):
+         obj["data_context"].pop("lottery_data", None)
+         # [R1-6, 2026-12-05] data_context.holdout_data (the --holdout-history file) is new; the base never writes it (gated in tests/test_r16_holdout_window.py)
+         obj["data_context"].pop("holdout_data", None)
++        # [B119] Compare sidecar provenance is checked in tests/test_b119_compare_k_folds.py.
++        obj["data_context"].pop("compare_k_folds", None)
+     if isinstance(obj, dict):
++        if "models" in obj and "winner_best_effort" in obj:
++            obj.pop("compare_k_folds", None)  # [B119] The compare summary receipt.
+         # [R-22, 2026-12-06] the sidecar's top-level final_fit_settings (best trial's settings next to the ones
+         # the final NN / CatBoost model was built with) is new; BASE_REV never writes it. Gated in
+         # tests/test_r22_nn_final_fit_settings.py and tests/test_r22_catboost_final_fit_settings.py
+diff --git a/tests/test_flag_model_binding.py b/tests/test_flag_model_binding.py
+index 9ade65f..38c8783 100644
+--- a/tests/test_flag_model_binding.py
++++ b/tests/test_flag_model_binding.py
+@@ -976,13 +976,22 @@ def g_absent_step5(m, d):
+     for s in (sa, sb):
+         s.pop("run_id")
+         s.pop("timestamp_utc")
+-    # [B94 U1] sidecar_sha256 is the one summary field added since BASE_REV: each family's must be the sha256 of its
++    # [B119] The stubbed, fold-agnostic caller can add only this fold record.
++    folds = sa.pop("compare_k_folds", None)
++    folds_ok = folds == {
++        "forward_enabled": False,
++        "requested": None,
++        "passed": None,
++        "effective_by_model": dict.fromkeys(sa["models"]),
++        "effective_reason_by_model": dict.fromkeys(sa["models"], "no_fold_receipt"),
++    }
++    # [B94 U1] Each family's sidecar_sha256 must be the sha256 of its
+     # own archived sidecar (missing, null or wrong is red); it is then removed and the rest must equal the base
+     arch = a["root"] / "models" / "reinforcement" / "compare_models" / a["summary"]["run_id"]
+     sa["models"] = {f: dict(v) for f, v in sa["models"].items()}
+     sha_bad = [f for f, v in sa["models"].items()
+                if v.pop("sidecar_sha256", "missing") != sha(arch / f / "best_model.meta.json")]
+-    compare_ok = (a["rc"] == b["rc"] == "0" and a["argv"] == b["argv"] and sa == sb and not sha_bad
++    compare_ok = (a["rc"] == b["rc"] == "0" and a["argv"] == b["argv"] and sa == sb and not sha_bad and folds_ok
+                   and tree(a["root"]) == tree(b["root"]))
+     # save_model: sidecar and checkpoint bytes, no binding
+     mpo_new, lg = _mpo(m, "abs")
+diff --git a/tests/test_r19_score_carryover.py b/tests/test_r19_score_carryover.py
+index 6816d9c..c8308d0 100644
+--- a/tests/test_r19_score_carryover.py
++++ b/tests/test_r19_score_carryover.py
+@@ -243,6 +243,7 @@ def _tree_bytes(root: Path, run_id: str):
+ def _strip(s):
+     s = dict(s)
+     rid = s.pop("run_id"); s.pop("timestamp_utc")
++    s.pop("compare_k_folds", None)  # [B119] Fold provenance has its own compare tests.
+     return json.dumps(s, indent=2, sort_keys=True).encode(), rid
+ 
+ 
+@@ -256,7 +257,7 @@ PLANS = {
+ @pytest.mark.parametrize("stale", [False, True], ids=["no_prior_sidecar", "prior_sidecar_rewritten"])
+ @pytest.mark.parametrize("plan", sorted(PLANS))
+ def test_compare_unchanged_when_each_child_writes_its_own(tmp_path, monkeypatch, base_mpo, plan, stale):
+-    """Every child exits 0 and writes its own sidecar: summary (less run id/time) and every file under models/
++    """Every child exits 0 and writes its own sidecar: summary (less run id/time and fold provenance) and files under models/
+     are byte-identical to the base revision's, with or without an earlier sidecar present at the start."""
+     st = _stale_sidecar() if stale else None
+     _, sa = _compare(base_mpo, tmp_path / "a", monkeypatch, PLANS[plan], stale=st)
+diff --git b/tests/test_s453a_b119_attack.py b/tests/test_s453a_b119_attack.py
+new file mode 100644
+index 0000000..bf112bc
+--- /dev/null
++++ b/tests/test_s453a_b119_attack.py
+@@ -0,0 +1,210 @@
++"""[s453a] Claude attack on B119 (compare mode passes --k-folds to its children, behind a switch).
++
++Every fit is stubbed (the same stubbing as tests/test_b119_compare_k_folds.py); no real data, no GPU.
++Tests named test_finding_* fail on BASE_SHA 8c9d917 + package_cx_b119 and name the finding they show
++(ATTACK_s453a.md). The other tests pass and pin cases the shipped suite does not reach.
++"""
++
++import hashlib
++import inspect
++import json
++import os
++from pathlib import Path
++import subprocess
++import sys
++
++import pytest
++
++import meta_prediction_optimizer_anti_overfit as optimizer
++
++REPO = Path(__file__).resolve().parent.parent
++ROWS = {"neural_net": 4, "lightgbm": 16, "xgboost": 14, "catboost": 30}
++SCORES = {model: index / 10 for index, model in enumerate(ROWS)}
++CHECKPOINTS = {"neural_net": "best_model.pth", "lightgbm": "best_model.txt",
++               "xgboost": "best_model.json", "catboost": "best_model.cbm"}
++
++
++class FitStubbed(Exception):
++    pass
++
++
++@pytest.fixture
++def cli(tmp_path, monkeypatch):
++    monkeypatch.chdir(tmp_path)
++    for var in ("S88_COMPARE_MODELS_CHILD", "S88_COMPARE_FOLD_RECORD", "S88_COMPARE_CHILD_SIDECAR"):
++        monkeypatch.delenv(var, raising=False)
++    monkeypatch.setattr(optimizer, "_item4_row_stamp_check", lambda *_: None)
++    monkeypatch.setattr(optimizer, "_b136_input_fault", lambda *_, **__: None)
++    monkeypatch.setattr(optimizer, "r16_holdout_record", lambda *_: {"draw_count": 1})
++    monkeypatch.setattr(optimizer, "initialize_cuda_early", lambda: False)
++    Path("history.json").write_text("[1]")
++    argv = ["optimizer.py", "--survivors", "stub.json", "--lottery-data", "history.json",
++            "--trials", "2", "--record-training-input", "off"]
++    cls = optimizer.AntiOverfitMetaOptimizer
++    constructor = inspect.signature(cls.__init__)
++    behaviour = {"degenerate": set()}
++
++    def init(self, **kwargs):
++        bound = constructor.bind(self, **kwargs)
++        self.model_type = bound.arguments["model_type"]
++        self.k_folds = bound.arguments["k_folds"]
++        self.X_train_val = [[0]] * ROWS[self.model_type]
++        self.data_context = {"fingerprint_hash": "stub"}
++        self.signal_quality = {"signal_status": "degenerate"}
++
++    seen = {}
++
++    def run(self, *, n_trials):
++        seen[self.model_type] = self.k_folds, self.data_context.copy()
++        sidecar = os.environ.get("S88_COMPARE_CHILD_SIDECAR")
++        if sidecar:
++            Path(sidecar).write_text(json.dumps({"training_metrics": {"r2": SCORES[self.model_type]},
++                                                 "data_context": self.data_context}))
++            if self.model_type in behaviour["degenerate"]:
++                # the degenerate early-out: sidecar written, no KFold built, no fold run (optimizer :2340-2365)
++                self.degenerate_exit = True
++                return {}, None
++            Path("models/reinforcement", CHECKPOINTS[self.model_type]).write_bytes(
++                f"{self.model_type}:{self.k_folds}".encode())
++        raise FitStubbed
++
++    monkeypatch.setattr(cls, "__init__", init)
++    monkeypatch.setattr(cls, "run", run)
++    return argv, seen, behaviour
++
++
++def compare(cli, monkeypatch, extra, *, fail_after_sidecar=None):
++    argv, seen, _ = cli
++    commands, envs = {}, {}
++
++    def child(cmd, *, env, **_):
++        model = cmd[cmd.index("--model-type") + 1]
++        commands[model] = cmd[2:]
++        envs[model] = {k: v for k, v in env.items() if k.startswith(("S88_", "B136"))}
++        rc = 0
++        with monkeypatch.context() as cp:
++            cp.setattr(sys, "argv", cmd[1:])
++            for key, value in env.items():
++                cp.setenv(key, value)
++            try:
++                optimizer.main()
++            except FitStubbed:
++                rc = 0
++            except SystemExit as exc:
++                rc = exc.code if isinstance(exc.code, int) else 1
++        if model == fail_after_sidecar:
++            rc = 1  # the child wrote its sidecar, then died (killed, or a later error)
++        return subprocess.CompletedProcess(cmd, rc)
++
++    monkeypatch.setattr(subprocess, "run", child)
++    monkeypatch.setattr(sys, "argv", [*argv, "--compare-models", "--enable-diagnostics",
++                                      "--diagnostics-level", "full", *extra])
++    rc = optimizer.main()
++    path, = Path("diagnostics_outputs").glob("compare_models_summary_S88_*.json")
++    summary = json.loads(path.read_text())
++    return rc, commands, envs, seen, summary
++
++
++def test_negative_request_forwarded_and_clamped(cli, monkeypatch):
++    """--k-folds -3 with the switch on: every child gets -3, runs at the S124 floor 2, and records both."""
++    rc, commands, _, seen, summary = compare(cli, monkeypatch, ["--k-folds", "-3", "--apply-compare-k-folds"])
++    assert rc == 0
++    for model, cmd in commands.items():
++        assert cmd[cmd.index("--k-folds") + 1] == "-3"
++        assert seen[model][0] == -3
++    assert summary["compare_k_folds"] == {"forward_enabled": True, "requested": -3, "passed": -3,
++                                          "effective_by_model": dict.fromkeys(ROWS, 2),
++                                          "effective_reason_by_model": {}}
++
++
++def test_switch_on_without_k_folds_passes_the_parser_default(cli, monkeypatch):
++    """Switch on, no --k-folds: the parent's parser default (5) is requested, passed and forwarded."""
++    rc, commands, _, seen, summary = compare(cli, monkeypatch, ["--apply-compare-k-folds"])
++    assert rc == 0
++    assert all(cmd[cmd.index("--k-folds") + 1] == "5" for cmd in commands.values())
++    assert summary["compare_k_folds"]["requested"] == summary["compare_k_folds"]["passed"] == 5
++    assert summary["compare_k_folds"]["effective_by_model"] == {"neural_net": 4, "lightgbm": 5,
++                                                                 "xgboost": 5, "catboost": 5}
++
++
++def test_switch_off_env_record_reaches_every_child(cli, monkeypatch):
++    """Switch off (READY: recording is always on): each child still gets the fold record in its environment."""
++    _, commands, envs, _, _ = compare(cli, monkeypatch, ["--k-folds", "9"])
++    for model in ROWS:
++        assert "--k-folds" not in commands[model]
++        assert json.loads(envs[model]["S88_COMPARE_FOLD_RECORD"]) == {
++            "forward_enabled": False, "requested": 9, "passed": None}
++
++
++def test_degenerate_child_effective_recorded_without_cv(cli, monkeypatch):
++    """F1: a degenerate child exits 2 after writing its sidecar, so the summary records null effective folds."""
++    cli[2]["degenerate"].add("lightgbm")
++    rc, _, _, _, summary = compare(cli, monkeypatch, ["--k-folds", "9", "--apply-compare-k-folds"])
++    assert rc == 0
++    assert summary["models"]["lightgbm"]["returncode"] == 2
++    assert summary["compare_k_folds"]["effective_by_model"]["lightgbm"] is None
++
++
++def test_finding_failed_child_with_sidecar_gets_null_effective(cli, monkeypatch):
++    """F1 (fails on the package): a child that exited non-zero is not scored and cannot win
++    (meta_prediction_optimizer_anti_overfit.py:797), but its fold count is still read from the same
++    sidecar (:802-806) and recorded as effective. READY: 'A child without a readable fold record has null
++    effective folds' - the score's rc gate is not applied to the fold record."""
++    rc, _, _, _, summary = compare(cli, monkeypatch, ["--k-folds", "9", "--apply-compare-k-folds"],
++                                   fail_after_sidecar="lightgbm")
++    assert rc == 0
++    assert summary["models"]["lightgbm"]["returncode"] == 1
++    assert summary["models"]["lightgbm"]["score_best_effort"] is None
++    assert summary["compare_k_folds"]["effective_by_model"]["lightgbm"] is None
++
++
++def test_child_record_passed_is_the_parents_claim(cli, monkeypatch):
++    """The child copies 'passed' from the parent's environment and never compares it with its own parsed
++    --k-folds: a child given another value records the parent's. (Pins today's behaviour; F3.)"""
++    argv, seen, _ = cli
++    monkeypatch.setenv("S88_COMPARE_MODELS_CHILD", "1")
++    monkeypatch.setenv("S88_COMPARE_FOLD_RECORD",
++                       json.dumps({"forward_enabled": True, "requested": 22, "passed": 22}))
++    monkeypatch.setattr(sys, "argv", [*argv, "--k-folds", "7"])
++    with pytest.raises(FitStubbed):
++        optimizer.main()
++    k, ctx = seen["catboost"]
++    assert k == 7
++    assert ctx["compare_k_folds"] == {"forward_enabled": True, "requested": 22, "passed": 22, "effective": 7}
++
++
++def _ready_manifest_insertion():
++    """READY_cx_b119.md 'For the owner': default_params gains apply_compare_k_folds: false."""
++    dp = json.loads((REPO / "agent_manifests" / "reinforcement.json").read_text())["default_params"]
++    return {**dp, "apply_compare_k_folds": False}
++
++
++def test_finding_applied_types_lacks_the_switch():
++    """F2 (fails on the package): once the owner hand-lands READY's default_params insertion,
++    tests/test_watcher_applied_record.py::test_registry_covers_manifest_defaults (:903-922) goes red,
++    and every applied record writes the switch as '<unlisted>' (agents/watcher_applied_types.py:126-135)."""
++    from agents import watcher_applied_types as types
++    unlisted = [k for k in _ready_manifest_insertion() if types.spec_for(5, k) is None]
++    assert unlisted == []
++
++
++@pytest.mark.parametrize("value, emitted", [("absent", False), (False, False), (True, True)])
++def test_watcher_named_argument_rule(value, emitted):
++    """The named-argument bool rule in WatcherAgent.run_step: True emits the bare flag, False and
++    absent emit nothing; --k-folds 20 is emitted in every case. Re-stated here, not imported (the builder is
++    inline in run_step)."""
++    src = (REPO / "agents" / "watcher_agent.py").read_text().splitlines()
++    start = src.index("                # Boolean flag-only behavior")
++    rule = "\n".join(src[start:start + 7])
++    assert "isinstance(value, bool)" in rule and "continue" in rule
++    params = {"k_folds": 20} if value == "absent" else {"k_folds": 20, "apply_compare_k_folds": value}
++    cmd = []
++    for key, val in params.items():
++        cli_key = key.replace("_", "-")
++        if isinstance(val, bool):
++            if val:
++                cmd.append(f"--{cli_key}")
++            continue
++        cmd.extend([f"--{cli_key}", str(val)])
++    assert cmd[:2] == ["--k-folds", "20"]
++    assert ("--apply-compare-k-folds" in cmd) is emitted
+diff --git b/tests/test_s463a_b119_attack.py b/tests/test_s463a_b119_attack.py
+new file mode 100644
+index 0000000..892592c
+--- /dev/null
++++ b/tests/test_s463a_b119_attack.py
+@@ -0,0 +1,250 @@
++"""[s463a] Claude attack on B119 fix round 1 (cx-b119f): compare mode passes --k-folds to its children behind
++apply_compare_k_folds and records the fold counts.
++
++Every fit is stubbed (the stubbing of tests/test_b119_compare_k_folds.py and tests/test_s453a_b119_attack.py);
++no real data, no GPU. Tests named test_finding_* fail on BASE_SHA 53e19fc + package_cx_b119f and name the finding
++they show (docs/drafts/b119_fix_r1_attack_20261220/ATTACK_s463a.md). The other tests pass and kill mutants the
++shipped tests let through.
++"""
++
++import inspect
++import json
++import logging
++import os
++from pathlib import Path
++import subprocess
++import sys
++
++import pytest
++
++import meta_prediction_optimizer_anti_overfit as optimizer
++from agents.registry.parameter_registry import get_registry
++
++REPO = Path(__file__).resolve().parent.parent
++ROWS = {"neural_net": 4, "lightgbm": 16, "xgboost": 14, "catboost": 30}
++SCORES = {model: index / 10 for index, model in enumerate(ROWS)}
++CHECKPOINTS = {"neural_net": "best_model.pth", "lightgbm": "best_model.txt",
++               "xgboost": "best_model.json", "catboost": "best_model.cbm"}
++
++
++class FitStubbed(Exception):
++    pass
++
++
++def _base(tmp_path, monkeypatch):
++    monkeypatch.chdir(tmp_path)
++    for var in ("S88_COMPARE_MODELS_CHILD", "S88_COMPARE_FOLD_RECORD", "S88_COMPARE_CHILD_SIDECAR"):
++        monkeypatch.delenv(var, raising=False)
++    monkeypatch.setattr(optimizer, "_item4_row_stamp_check", lambda *_: None)
++    monkeypatch.setattr(optimizer, "_b136_input_fault", lambda *_, **__: None)
++    monkeypatch.setattr(optimizer, "r16_holdout_record", lambda *_: {"draw_count": 1})
++    monkeypatch.setattr(optimizer, "initialize_cuda_early", lambda: False)
++    Path("history.json").write_text("[1]")
++    return ["optimizer.py", "--survivors", "stub.json", "--lottery-data", "history.json",
++            "--record-training-input", "off"]
++
++
++@pytest.fixture
++def cli(tmp_path, monkeypatch):
++    """Constructor stubbed, run() stubbed: each child writes its sidecar and a checkpoint, then stops."""
++    argv = _base(tmp_path, monkeypatch) + ["--trials", "2"]
++    cls = optimizer.AntiOverfitMetaOptimizer
++    constructor = inspect.signature(cls.__init__)
++
++    def init(self, **kwargs):
++        bound = constructor.bind(self, **kwargs)
++        self.model_type = bound.arguments["model_type"]
++        self.k_folds = bound.arguments["k_folds"]
++        self.X_train_val = [[0]] * ROWS[self.model_type]
++        self.data_context = {"fingerprint_hash": "stub"}
++
++    def run(self, *, n_trials):
++        sidecar = os.environ.get("S88_COMPARE_CHILD_SIDECAR")
++        if sidecar:
++            Path(sidecar).write_text(json.dumps({"training_metrics": {"r2": SCORES[self.model_type]},
++                                                 "data_context": self.data_context}))
++            Path("models/reinforcement", CHECKPOINTS[self.model_type]).write_bytes(b"stub")
++        raise FitStubbed
++
++    monkeypatch.setattr(cls, "__init__", init)
++    monkeypatch.setattr(cls, "run", run)
++    return argv
++
++
++def compare(argv, monkeypatch, extra, *, after=None):
++    """Run the real compare parent; each child runs main() in-process. after(model, sidecar_path) may rewrite
++    the child's sidecar and returns the exit code the parent sees (None = the child's own)."""
++    def child(cmd, *, env, **_):
++        model = cmd[cmd.index("--model-type") + 1]
++        rc = 0
++        with monkeypatch.context() as cp:
++            cp.setattr(sys, "argv", cmd[1:])
++            for key, value in env.items():
++                cp.setenv(key, value)
++            try:
++                optimizer.main()
++            except FitStubbed:
++                rc = 0
++            except SystemExit as exc:
++                rc = exc.code if isinstance(exc.code, int) else 1
++        if after is not None:
++            forced = after(model, Path(env["S88_COMPARE_CHILD_SIDECAR"]))
++            rc = rc if forced is None else forced
++        return subprocess.CompletedProcess(cmd, rc)
++
++    monkeypatch.setattr(subprocess, "run", child)
++    monkeypatch.setattr(sys, "argv", [*argv, "--compare-models", "--enable-diagnostics",
++                                      "--diagnostics-level", "full", *extra])
++    rc = optimizer.main()
++    path, = Path("diagnostics_outputs").glob("compare_models_summary_S88_*.json")
++    return rc, json.loads(path.read_text())
++
++
++# --- BREAK A: a --trials 1 child runs the single-shot fit (no KFold) but records an effective fold count ------------
++
++def _child_real_run(tmp_path, monkeypatch, trials):
++    """Constructor stubbed, the REAL run() and _run_single_model(): the branch on n_trials decides whether CV runs.
++    The single-shot trainer and the Optuna (KFold) path are both stubbed to stop at their entry."""
++    argv = _base(tmp_path, monkeypatch)
++    cls = optimizer.AntiOverfitMetaOptimizer
++    constructor = inspect.signature(cls.__init__)
++    seen = {}
++
++    class Trainer:
++        def train_model(self_t, model_type, *a, **k):
++            seen["path"] = "single-shot (simple 80/20 split, no KFold)"
++            raise FitStubbed
++
++    def init(self, **kwargs):
++        bound = constructor.bind(self, **kwargs)
++        self.model_type = bound.arguments["model_type"]
++        self.k_folds = bound.arguments["k_folds"]
++        self.compare_models = False
++        self.X_train_val = [[0.0]] * 30
++        self.y_train_val = [0.0] * 30
++        self.data_context = {"fingerprint_hash": "stub"}
++        self.signal_quality = {"prediction_allowed": True}
++        self.logger = logging.getLogger("s463a")
++        self.trainer = Trainer()
++
++    def optuna_path(self, n_trials):
++        seen["path"] = f"optuna, {n_trials} trials, KFold n_splits={self._s115_effective_folds()}"
++        raise FitStubbed
++
++    monkeypatch.setattr(cls, "__init__", init)
++    monkeypatch.setattr(cls, "_run_optuna_optimization", optuna_path)
++
++    real_run = cls.run
++
++    def run(self, *, n_trials):
++        seen["record"] = dict(self.data_context.get("compare_k_folds") or {})
++        return real_run(self, n_trials=n_trials)
++
++    monkeypatch.setattr(cls, "run", run)
++    monkeypatch.setenv("S88_COMPARE_MODELS_CHILD", "1")
++    monkeypatch.setenv("S88_COMPARE_FOLD_RECORD",
++                       json.dumps({"forward_enabled": True, "requested": 9, "passed": 9}))
++    monkeypatch.setattr(sys, "argv", [*argv, "--model-type", "catboost", "--trials", str(trials), "--k-folds", "9"])
++    with pytest.raises(FitStubbed):
++        optimizer.main()
++    return seen
++
++
++def test_optuna_child_records_the_folds_it_splits_into(tmp_path, monkeypatch):
++    """Control: --trials 2 goes to the Optuna path, whose objective builds KFold(n_splits=9); effective 9 is true."""
++    seen = _child_real_run(tmp_path, monkeypatch, 2)
++    assert seen["path"].startswith("optuna, 2 trials, KFold n_splits=9")
++    assert seen["record"]["effective"] == 9
++
++
++def test_finding_single_shot_child_records_folds_it_never_ran(tmp_path, monkeypatch):
++    """A single-shot child takes a plain 80/20 split. Its sidecar must say why effective folds are null."""
++    seen = _child_real_run(tmp_path, monkeypatch, 1)
++    assert seen["path"].startswith("single-shot")
++    assert seen["record"]["effective"] is None
++    assert seen["record"]["effective_reason"] == "no_cv_single_shot"
++
++
++def test_compare_summary_distinguishes_single_shot_from_failure(cli, monkeypatch):
++    rc, summary = compare(cli, monkeypatch, ["--trials", "1", "--k-folds", "9", "--apply-compare-k-folds"],
++                          after=lambda model, _: 1 if model == "lightgbm" else None)
++    assert rc == 0
++    folds = summary["compare_k_folds"]
++    assert folds["effective_by_model"] == dict.fromkeys(ROWS)
++    assert folds["effective_reason_by_model"] == {
++        **dict.fromkeys(ROWS, "no_cv_single_shot"), "lightgbm": "child_failed"}
++
++
++# --- Kill S5 again: an exit-0 child whose sidecar is not JSON -------------------------------------------------------
++
++@pytest.mark.parametrize("bad", [b"{not json", b"\xff\xfe\x00"], ids=["malformed", "not_utf8"])
++def test_successful_child_with_unreadable_sidecar_gets_null_effective(cli, monkeypatch, bad):
++    """Round 1's rc gate made the B94 S5 killer unreachable (its malformed child exits non-zero). An exit-0
++    child can still leave bytes json.loads refuses (ValueError / UnicodeDecodeError): the compare must finish,
++    the family is unscored and its effective folds null."""
++    def after(model, sidecar):
++        if model == "lightgbm":
++            sidecar.write_bytes(bad)
++        return None
++    rc, summary = compare(cli, monkeypatch, ["--k-folds", "9", "--apply-compare-k-folds"], after=after)
++    assert rc == 0
++    assert summary["models"]["lightgbm"]["returncode"] == 0
++    assert summary["models"]["lightgbm"]["score_best_effort"] is None
++    assert summary["compare_k_folds"]["effective_by_model"] == {
++        "neural_net": 4, "lightgbm": None, "xgboost": 9, "catboost": 9}
++
++
++def test_successful_child_sidecar_without_fold_record_gets_null_effective(cli, monkeypatch):
++    """An exit-0 child whose sidecar has data_context but no compare_k_folds (KeyError branch) -> null."""
++    def after(model, sidecar):
++        if model == "xgboost":
++            doc = json.loads(sidecar.read_text())
++            doc["data_context"].pop("compare_k_folds")
++            sidecar.write_text(json.dumps(doc))
++        return None
++    rc, summary = compare(cli, monkeypatch, ["--k-folds", "9", "--apply-compare-k-folds"], after=after)
++    assert rc == 0
++    assert summary["compare_k_folds"]["effective_by_model"]["xgboost"] is None
++    assert summary["models"]["xgboost"]["score_best_effort"] == SCORES["xgboost"]
++
++
++def test_exit0_child_with_nonfinite_score_keeps_effective(cli, monkeypatch):
++    """B1 nulls effective only for a non-zero exit. An exit-0 child whose r2 is NaN ran its CV: it is unscored
++    (B94 F5) but its fold count stays. Kills a gate written `rc == 0 and _b94_nonfinite is None`, which every
++    shipped test lets through."""
++    def after(model, sidecar):
++        if model == "xgboost":
++            doc = json.loads(sidecar.read_text())
++            doc["training_metrics"]["r2"] = float("nan")
++            sidecar.write_text(json.dumps(doc))
++        return None
++    rc, summary = compare(cli, monkeypatch, ["--k-folds", "9", "--apply-compare-k-folds"], after=after)
++    assert rc == 0
++    assert summary["models"]["xgboost"]["score_best_effort"] is None
++    assert "not finite" in summary["models"]["xgboost"]["score_excluded"]
++    assert summary["compare_k_folds"]["effective_by_model"]["xgboost"] == 9
++
++
++# --- Kill `rc <= 0`: a child killed by a signal after writing its sidecar -------------------------------------------
++
++def test_signal_killed_child_with_sidecar_gets_null_effective(cli, monkeypatch):
++    """subprocess.run reports a child killed by SIGKILL as returncode -9. B1: any non-zero exit -> null. The
++    shipped tests use only exit 1 and 2, so a gate written `rc <= 0` passes them."""
++    rc, summary = compare(cli, monkeypatch, ["--k-folds", "9", "--apply-compare-k-folds"],
++                          after=lambda model, _: -9 if model == "catboost" else None)
++    assert rc == 0
++    assert summary["models"]["catboost"]["returncode"] == -9
++    assert summary["compare_k_folds"]["effective_by_model"]["catboost"] is None
++    assert summary["compare_k_folds"]["effective_by_model"]["xgboost"] == 9
++
++
++# --- B3 / N1: the registry range is the manifest range ---------------------------------------------------------------
++
++def test_registry_k_folds_bounds_equal_manifest_bounds():
++    """B3: the registry k_folds range is [3, 20], the manifest's parameter_bounds. No shipped test pins it (READY's
++    B3 check was scratch-only): max_value 10 or 21 passes every shipped suite."""
++    spec = get_registry("meta_prediction_optimizer_anti_overfit.py").get_param("k_folds")
++    bounds = json.loads((REPO / "agent_manifests" / "reinforcement.json").read_text())["parameter_bounds"]["k_folds"]
++    assert (spec.min_value, spec.max_value) == (bounds["min"], bounds["max"]) == (3, 20)
++    assert all(spec.validate_value(v)[0] for v in range(3, 21))
++    assert not spec.validate_value(2)[0] and not spec.validate_value(21)[0]
+diff --git b/tests/test_s468a_b119_attack.py b/tests/test_s468a_b119_attack.py
+new file mode 100644
+index 0000000..25329e2
+--- /dev/null
++++ b/tests/test_s468a_b119_attack.py
+@@ -0,0 +1,317 @@
++"""[s468a] Claude attack on B119 fix round 2 (cx-b119h): compare mode passes --k-folds to its children behind
++apply_compare_k_folds and records the fold counts, with a reason whenever no CV produced the score (owner ruling A,
++2026-12-20) and k_folds narrowed to 3-20 wherever WATCHER or the loop can set it (owner ruling N1).
++
++Every fit is stubbed or stopped at its entry; no real data, no GPU. The round-three regression tests cover
++the N1-a, D1 and G1 findings. The remaining N4 finding is an owner-accepted limit.
++"""
++
++import inspect
++import json
++import logging
++import os
++from pathlib import Path
++import subprocess
++import sys
++
++import pytest
++
++import meta_prediction_optimizer_anti_overfit as optimizer
++
++REPO = Path(__file__).resolve().parent.parent
++ROWS = {"neural_net": 4, "lightgbm": 16, "xgboost": 14, "catboost": 30}
++SCORES = {model: index / 10 for index, model in enumerate(ROWS)}
++CHECKPOINTS = {"neural_net": "best_model.pth", "lightgbm": "best_model.txt",
++               "xgboost": "best_model.json", "catboost": "best_model.cbm"}
++
++
++class FitStubbed(Exception):
++    pass
++
++
++def _base(tmp_path, monkeypatch):
++    monkeypatch.chdir(tmp_path)
++    for var in ("S88_COMPARE_MODELS_CHILD", "S88_COMPARE_FOLD_RECORD", "S88_COMPARE_CHILD_SIDECAR"):
++        monkeypatch.delenv(var, raising=False)
++    monkeypatch.setattr(optimizer, "_item4_row_stamp_check", lambda *_: None)
++    monkeypatch.setattr(optimizer, "_b136_input_fault", lambda *_, **__: None)
++    monkeypatch.setattr(optimizer, "r16_holdout_record", lambda *_: {"draw_count": 1})
++    monkeypatch.setattr(optimizer, "initialize_cuda_early", lambda: False)
++    Path("history.json").write_text("[1]")
++    return ["optimizer.py", "--survivors", "stub.json", "--lottery-data", "history.json",
++            "--record-training-input", "off"]
++
++
++# --- Child level: the REAL run() / _run_single_model() decide whether CV runs ----------------------------------------
++
++def _child(tmp_path, monkeypatch, trials, *, degenerate=False):
++    """Constructor stubbed; the real run() and _run_single_model(). The single-shot trainer, the Optuna (KFold) entry
++    and the degenerate sidecar writer are stubbed; each records the compare_k_folds receipt it would have written."""
++    argv = _base(tmp_path, monkeypatch)
++    cls = optimizer.AntiOverfitMetaOptimizer
++    constructor = inspect.signature(cls.__init__)
++    seen = {}
++
++    class Trainer:
++        def train_model(self_t, model_type, *a, **k):
++            seen["path"] = "single-shot"
++            raise FitStubbed
++
++    def init(self, **kwargs):
++        bound = constructor.bind(self, **kwargs)
++        self.model_type = bound.arguments["model_type"]
++        self.k_folds = bound.arguments["k_folds"]
++        self.compare_models = False
++        self.X_train_val = [[0.0]] * 30
++        self.y_train_val = [0.0] * 30
++        self.data_context = {"fingerprint_hash": "stub"}
++        self.signal_quality = ({"prediction_allowed": False, "signal_status": "degenerate",
++                                "unique_target_values": 1, "target_variance": 0.0,
++                                "nonzero_ratio": 0.0} if degenerate else {"prediction_allowed": True})
++        self.logger = logging.getLogger("s468a")
++        self.trainer = Trainer()
++
++    def optuna_path(self, n_trials):
++        seen["path"] = f"optuna n_splits={self._s115_effective_folds()}"
++        raise FitStubbed
++
++    def degenerate_sidecar(self):
++        seen["path"] = "degenerate"
++        seen["sidecar_record"] = dict(self.data_context.get("compare_k_folds") or {})
++
++    monkeypatch.setattr(cls, "__init__", init)
++    monkeypatch.setattr(cls, "_run_optuna_optimization", optuna_path)
++    monkeypatch.setattr(cls, "_save_degenerate_sidecar", degenerate_sidecar)
++    monkeypatch.setenv("S88_COMPARE_MODELS_CHILD", "1")
++    monkeypatch.setenv("S88_COMPARE_FOLD_RECORD", json.dumps({"forward_enabled": True, "requested": 9, "passed": 9}))
++    monkeypatch.setattr(sys, "argv", [*argv, "--model-type", "catboost", "--trials", str(trials), "--k-folds", "9"])
++    try:
++        optimizer.main()
++    except FitStubbed:
++        seen["exit"] = "stubbed"
++    except SystemExit as exc:
++        seen["exit"] = exc.code
++    return seen
++
++
++@pytest.mark.parametrize("trials,path,effective,reason", [
++    (0, "single-shot", None, "no_cv_single_shot"),
++    (1, "single-shot", None, "no_cv_single_shot"),
++    (-1, "single-shot", None, "no_cv_single_shot"),
++    (2, "optuna n_splits=9", 9, None),
++])
++def test_receipt_matches_the_branch_taken(tmp_path, monkeypatch, trials, path, effective, reason):
++    """Ruling A at --trials 0, 1, -1 (hand-run children; the compare parent refuses < 1) and 2: the receipt main()
++    stamps (:4694-4702, gate args.trials > 1) agrees with the branch the real _run_single_model takes (:3922)."""
++    cls = optimizer.AntiOverfitMetaOptimizer
++    real_run = cls.run
++    box = {}
++
++    def run(self, *, n_trials):
++        box["record"] = dict(self.data_context.get("compare_k_folds") or {})
++        return real_run(self, n_trials=n_trials)
++
++    monkeypatch.setattr(cls, "run", run)
++    seen = _child(tmp_path, monkeypatch, trials)
++    assert seen["path"] == path
++    assert box["record"]["effective"] == effective
++    assert box["record"].get("effective_reason") == reason
++
++
++def test_degenerate_child_receipt_records_degenerate_signal(tmp_path, monkeypatch):
++    """D1: the degenerate early exit takes precedence over the planned CV."""
++    seen = _child(tmp_path, monkeypatch, 2, degenerate=True)
++    assert seen["path"] == "degenerate"
++    assert seen["exit"] == 2
++    assert seen["sidecar_record"]["effective"] is None
++    assert seen["sidecar_record"]["effective_reason"] == "degenerate_signal"
++
++
++# --- Parent level: the real compare parent, children run main() in-process ------------------------------------------
++
++@pytest.fixture
++def cli(tmp_path, monkeypatch):
++    argv = _base(tmp_path, monkeypatch) + ["--trials", "2"]
++    cls = optimizer.AntiOverfitMetaOptimizer
++    constructor = inspect.signature(cls.__init__)
++    behaviour = {"degenerate": set(), "no_sidecar": set(), "receipt": {}}
++
++    def init(self, **kwargs):
++        bound = constructor.bind(self, **kwargs)
++        self.model_type = bound.arguments["model_type"]
++        self.k_folds = bound.arguments["k_folds"]
++        self.X_train_val = [[0]] * ROWS[self.model_type]
++        self.data_context = {"fingerprint_hash": "stub"}
++        self.signal_quality = {"signal_status": "degenerate"}
++
++    def run(self, *, n_trials):
++        sidecar = os.environ.get("S88_COMPARE_CHILD_SIDECAR")
++        if sidecar and self.model_type not in behaviour["no_sidecar"]:
++            dc = dict(self.data_context)
++            if self.model_type in behaviour["receipt"]:
++                dc["compare_k_folds"] = behaviour["receipt"][self.model_type]
++            Path(sidecar).write_text(json.dumps({"training_metrics": {"r2": SCORES[self.model_type]},
++                                                 "data_context": dc}))
++            if self.model_type in behaviour["degenerate"]:
++                self.degenerate_exit = True
++                return {}, None
++            Path("models/reinforcement", CHECKPOINTS[self.model_type]).write_bytes(b"stub")
++        raise FitStubbed
++
++    monkeypatch.setattr(cls, "__init__", init)
++    monkeypatch.setattr(cls, "run", run)
++    return argv, behaviour
++
++
++def compare(cli, monkeypatch, extra, *, rc_of=None, writes=None):
++    argv, _ = cli
++
++    def child(cmd, *, env, **_):
++        model = cmd[cmd.index("--model-type") + 1]
++        rc = 0
++        with monkeypatch.context() as cp:
++            cp.setattr(sys, "argv", cmd[1:])
++            for key, value in env.items():
++                cp.setenv(key, value)
++            try:
++                optimizer.main()
++            except FitStubbed:
++                rc = 0
++            except SystemExit as exc:
++                rc = exc.code if isinstance(exc.code, int) else 1
++        if rc_of and model in rc_of:
++            rc = rc_of[model]
++        return subprocess.CompletedProcess(cmd, rc)
++
++    if writes is not None:
++        real_write = optimizer._b94_write_summary
++
++        def spy(path, summary, *a, **k):
++            writes.append((k.get("incomplete", a[0] if a else None), json.loads(json.dumps(summary["compare_k_folds"]))))
++            return real_write(path, summary, *a, **k)
++
++        monkeypatch.setattr(optimizer, "_b94_write_summary", spy)
++    monkeypatch.setattr(subprocess, "run", child)
++    monkeypatch.setattr(sys, "argv", [*argv, "--compare-models", "--enable-diagnostics",
++                                      "--diagnostics-level", "full", *extra])
++    rc = optimizer.main()
++    path, = Path("diagnostics_outputs").glob("compare_models_summary_S88_*.json")
++    return rc, json.loads(path.read_text())
++
++
++def _family_sidecar(summary, model):
++    return json.loads(Path("models/reinforcement/compare_models", summary["run_id"], model,
++                           "best_model.meta.json").read_text())
++
++
++def test_signal_killed_child_is_child_failed(cli, monkeypatch):
++    rc, summary = compare(cli, monkeypatch, ["--k-folds", "9", "--apply-compare-k-folds"],
++                          rc_of={"xgboost": -9})
++    folds = summary["compare_k_folds"]
++    assert folds["effective_by_model"]["xgboost"] is None
++    assert folds["effective_reason_by_model"] == {"xgboost": "child_failed"}
++    assert folds["effective_by_model"]["catboost"] == 9
++
++
++def test_exit0_child_without_receipt_records_no_fold_receipt(cli, monkeypatch):
++    """G1: a successful child without a fold receipt records why the fold count is null."""
++    _, behaviour = cli
++    behaviour["no_sidecar"].add("lightgbm")
++    rc, summary = compare(cli, monkeypatch, ["--k-folds", "9", "--apply-compare-k-folds"])
++    folds = summary["compare_k_folds"]
++    assert summary["models"]["lightgbm"]["returncode"] == 0
++    assert folds["effective_by_model"]["lightgbm"] is None
++    assert folds["effective_reason_by_model"] == {"lightgbm": "no_fold_receipt"}
++
++
++def test_degenerate_child_family_sidecar_vs_summary(cli, monkeypatch):
++    """Pins D1 at parent level: summary null / degenerate_signal; the archived family sidecar of the same child keeps
++    the child's receipt (here the stub writes main()'s receipt, effective 9 at --trials 2)."""
++    _, behaviour = cli
++    behaviour["degenerate"].add("lightgbm")
++    rc, summary = compare(cli, monkeypatch, ["--k-folds", "9", "--apply-compare-k-folds"])
++    folds = summary["compare_k_folds"]
++    assert summary["models"]["lightgbm"]["returncode"] == 2
++    assert folds["effective_by_model"]["lightgbm"] is None
++    assert folds["effective_reason_by_model"] == {"lightgbm": "degenerate_signal"}
++    assert _family_sidecar(summary, "lightgbm")["data_context"]["compare_k_folds"]["effective"] == 9
++
++
++def test_summary_writes_before_and_after_each_child(cli, monkeypatch):
++    """Every write of the summary: a family absent before its child ran; null at the post-exit write (with
++    child_failed only for rc != 0); its final value only after the receipt is read."""
++    writes = []
++    rc, summary = compare(cli, monkeypatch, ["--k-folds", "9", "--apply-compare-k-folds"],
++                          rc_of={"lightgbm": 1}, writes=writes)
++    order = list(ROWS)
++    for i, model in enumerate(order):
++        exited = [w for w in writes if w[0] == f"after the {model} child exited"]
++        assert len(exited) == 1, writes
++        eff, why = exited[0][1]["effective_by_model"], exited[0][1]["effective_reason_by_model"]
++        assert eff[model] is None
++        assert why.get(model) == ("child_failed" if model == "lightgbm" else None)
++        assert all(m not in eff for m in order[i + 1:])
++        assert exited[0][0] is not None  # marked incomplete
++    final = summary["compare_k_folds"]
++    assert final["effective_by_model"] == {"neural_net": 4, "lightgbm": None, "xgboost": 9, "catboost": 9}
++    assert final["effective_reason_by_model"] == {"lightgbm": "child_failed"}
++
++
++@pytest.mark.xfail(strict=True, reason="N4: owner accepted the limit on external child receipts")
++def test_finding_parent_trusts_a_number_at_trials_one(cli, monkeypatch):
++    """NIT (fails on the package): the parent knows it ran every child with --trials 1 (single-shot, no CV), but
++    copies any number an exit-0 child's receipt carries (:809-814). Only matters for a child that is not this
++    main() (a wrapper or an older script)."""
++    _, behaviour = cli
++    behaviour["receipt"]["xgboost"] = {"forward_enabled": True, "requested": 9, "passed": 9, "effective": 9}
++    rc, summary = compare(cli, monkeypatch, ["--trials", "1", "--k-folds", "9", "--apply-compare-k-folds"])
++    assert summary["compare_k_folds"]["effective_by_model"]["xgboost"] is None
++
++
++def test_child_null_receipt_without_reason_copied_as_no_reason(cli, monkeypatch):
++    """Pins: an exit-0 receipt with effective null and no effective_reason leaves the reason map without the family
++    (:813); a non-null receipt never copies a reason."""
++    _, behaviour = cli
++    behaviour["receipt"]["xgboost"] = {"forward_enabled": True, "requested": 9, "passed": 9, "effective": None}
++    behaviour["receipt"]["catboost"] = {"forward_enabled": True, "requested": 9, "passed": 9, "effective": 9,
++                                        "effective_reason": "no_cv_single_shot"}
++    rc, summary = compare(cli, monkeypatch, ["--k-folds", "9", "--apply-compare-k-folds"])
++    folds = summary["compare_k_folds"]
++    assert folds["effective_by_model"]["xgboost"] is None and "xgboost" not in folds["effective_reason_by_model"]
++    assert folds["effective_by_model"]["catboost"] == 9 and "catboost" not in folds["effective_reason_by_model"]
++
++
++def test_trials_zero_refused_by_compare_parent(cli, monkeypatch):
++    with pytest.raises(ValueError, match="--trials must be >= 1"):
++        compare(cli, monkeypatch, ["--trials", "0", "--k-folds", "9", "--apply-compare-k-folds"])
++
++
++# --- N1: k_folds 3-20 wherever WATCHER or the loop sets it ------------------------------------------------------------
++
++def test_applied_types_range_is_exactly_3_to_20():
++    """Kills applied-types mutants _i(3, 21), _i(2, 20), _i(4, 20), _i(3, 19): the shipped N04 test only probes 21."""
++    from agents import watcher_applied_types as t
++    spec = t.spec_for(5, "k_folds")
++    assert spec == {"t": "int", "min": 3, "max": 20}
++
++
++def test_applied_types_bounds_equal_registry_and_manifest():
++    from agents import watcher_applied_types as t
++    from agents.registry.parameter_registry import get_registry
++    spec = t.spec_for(5, "k_folds")
++    reg = get_registry("meta_prediction_optimizer_anti_overfit.py").get_param("k_folds")
++    man = json.loads((REPO / "agent_manifests" / "reinforcement.json").read_text())["parameter_bounds"]["k_folds"]
++    assert (spec["min"], spec["max"]) == (reg.min_value, reg.max_value) == (man["min"], man["max"]) == (3, 20)
++    assert man["min"] <= json.loads((REPO / "agent_manifests" / "reinforcement.json").read_text())[
++        "default_params"]["k_folds"] <= man["max"]
++
++
++@pytest.mark.parametrize("retry_k_folds,expected", [(21, 20), (2, 20), (3, 3), (20, 20)])
++def test_watcher_retry_dispatches_only_in_range_k_folds(tmp_path, retry_k_folds, expected):
++    """N1-a: the retry inherits only an in-range override or the valid manifest default."""
++    from tests.test_watcher_applied_record import drive, paths
++
++    out = drive(tmp_path, "n04", paths(), extra={"retry_k_folds": retry_k_folds})
++    assert len(out["children"]) == 3, out["children"]
++    retry_argv = out["children"][1]["argv"]
++    assert retry_argv[retry_argv.index("--k-folds") + 1] == str(expected)
+diff --git b/tests/test_s477a_b119_attack.py b/tests/test_s477a_b119_attack.py
+new file mode 100644
+index 0000000..15c1555
+--- /dev/null
++++ b/tests/test_s477a_b119_attack.py
+@@ -0,0 +1,233 @@
++"""[s477a] Claude attack on B119 fix round 3 (cx-b119i): WATCHER bounds Step 5 k_folds to 3-20 at the run_step merge
++(N1-a), a degenerate child's own receipt says degenerate_signal (D1), and an exit-0 child without a receipt gets
++no_fold_receipt (G1). Owner block 2026-12-20 12:00 PM, item 2.
++
++CPU only, synthetic values only. WATCHER runs the real run_step with a stub child (the test_watcher_applied_record
++driver, one fresh interpreter per case); the optimizer runs main() with its fits stubbed (the s468a fixtures).
++Tests named test_finding_* assert the ruled behaviour a finding of docs/drafts/b119_r3_attack_20261220/ATTACK_s477a.md
++shows missing, and are strict expected failures under the owner's 2:05 PM limit. The test_pin_* cases cover
++the G-R1 and G-R3 fixes approved in the same ruling. The others kill mutants the shipped tests miss.
++"""
++
++import json
++import logging
++from pathlib import Path
++
++import pytest
++
++import meta_prediction_optimizer_anti_overfit as optimizer
++from tests.test_s468a_b119_attack import _child, cli, compare  # noqa: F401  (cli is a fixture)
++from tests import test_watcher_applied_record as AR
++
++ANCHOR = 'S = cfg["scenario"]\na = None\n'
++assert AR.DRIVER.count(ANCHOR) == 1
++DRIVER = AR.DRIVER.replace(ANCHOR, ANCHOR + (
++    'if S == "s477a":\n'
++    '    a = mk_agent(on=cfg.get("on", True))\n'
++    '    import logging as _lg\n'
++    '    _warn = []\n'
++    '    class _H(_lg.Handler):\n'
++    '        def emit(self, r):\n'
++    '            _warn.append(r.getMessage())\n'
++    '    _lg.getLogger().addHandler(_H(level=_lg.WARNING))\n'
++    '    for _p in cfg["calls"]:\n'
++    '        rs(a, 5, _p)\n'
++    '    OUT["warnings"] = [w for w in _warn if "k_folds" in w]\n'
++    '    S = "s477a_done"\n'))
++
++
++def run_watcher(tmp_path, calls, mdir=None, tag=""):
++    """Each element of calls is one run_step(5, params). Returns (argv of each child, k_folds record rows, warnings)."""
++    real = AR.DRIVER
++    AR.DRIVER = DRIVER
++    try:
++        out = AR.drive(tmp_path, "s477a", AR.paths(), mdir=mdir, extra={"calls": calls}, tag=tag)
++    finally:
++        AR.DRIVER = real
++    rows = [r for r in AR.rows_of(out) if r.get("key") == "k_folds"]
++    return [c["argv"] for c in out["children"]], rows, out.get("warnings", [])
++
++
++def folds_arg(argv):
++    return argv[argv.index("--k-folds") + 1] if "--k-folds" in argv else None
++
++
++def default_manifest(value):
++    def edit(m):
++        r = json.loads((m / "reinforcement.json").read_text())
++        r["default_params"]["k_folds"] = value
++        (m / "reinforcement.json").write_text(json.dumps(r, indent=1))
++    return edit
++
++
++# --- 1. Merge bound: every value a caller, loop, retry or params file can hand WATCHER --------------------------------
++
++# Real manifest default (20). 10**30 is a JSON integer; "9" a params-file string; 9.0 a float; True a bool.
++MERGE_CASES = [
++    (21, "20"), (2, "20"), (0, "20"), (-1, "20"), (3, "3"), (20, "20"), (4, "4"), (19, "19"),
++    (10 ** 30, "20"), ("9", "20"), (9.0, "20"), (True, "20"), (False, "20"), (None, None),
++]
++
++
++def test_merge_bound_every_input_type_one_driver(tmp_path):
++    """All MERGE_CASES through one interpreter: what reaches the child's argv. In-range ints pass; everything else is
++    refused and the manifest default 20 is dispatched; None suppresses the flag (child CLI default 5)."""
++    argvs, _, warns = run_watcher(tmp_path, [{"k_folds": v} for v, _ in MERGE_CASES])
++    assert len(argvs) == len(MERGE_CASES)
++    got = [folds_arg(a) for a in argvs]
++    assert got == [want for _, want in MERGE_CASES]
++    # one warning per refused override, worded by cause
++    assert warns.count("Step 5: refusing k_folds (out_of_bounds)") == 5   # 21, 2, 0, -1, 10**30
++    assert warns.count("Step 5: refusing k_folds (type_mismatch)") == 4   # "9", 9.0, True, False
++
++
++@pytest.mark.parametrize("override,want", [(7, "7"), (None, None), (21, None), ("7", None), (2, None)])
++def test_merge_with_invalid_manifest_default(tmp_path, override, want):
++    """Manifest default 99999999 (out of range): a valid override is used; anything invalid omits the flag; None
++    suppresses it. Never the invalid default."""
++    mdir = AR.manifests(tmp_path / "m", default_manifest(99999999))
++    argvs, _, _ = run_watcher(tmp_path, [{"k_folds": override}], mdir=mdir, tag=str(override))
++    assert folds_arg(argvs[0]) == want
++
++
++def test_merge_with_null_manifest_default(tmp_path):
++    """Manifest default null: an invalid override falls to the null default and the flag is suppressed (child 5)."""
++    mdir = AR.manifests(tmp_path / "m", default_manifest(None))
++    argvs, _, _ = run_watcher(tmp_path, [{"k_folds": 21}, {}, {"k_folds": 8}], mdir=mdir)
++    assert [folds_arg(a) for a in argvs] == [None, None, "8"]
++
++
++def test_merge_keeps_argv_order(tmp_path):
++    """The valid-key reinsertion keeps k_folds at the manifest's position in the command (READY note)."""
++    argvs, _, _ = run_watcher(tmp_path, [{"k_folds": 7}, {"k_folds": 21}])
++    strip = [[t for t in a if t not in ("7", "20") and not AR.W3_ID.fullmatch(t) and not AR.ISO.fullmatch(t)]
++             for a in argvs]
++    assert strip[0] == strip[1]
++
++
++def test_merge_bound_equals_applied_types_bound():
++    """The merge reads its range from the same table the record redacts with (spec_for): one source, one value."""
++    import inspect
++    from agents import watcher_agent, watcher_applied_types as T
++    src = inspect.getsource(watcher_agent.WatcherAgent.run_step)
++    assert 'spec_for(step, "k_folds")' in src and 'fold_spec["min"] <= folds <= fold_spec["max"]' in src
++    assert (T.spec_for(5, "k_folds")["min"], T.spec_for(5, "k_folds")["max"]) == (3, 20)
++
++
++def test_pin_refused_request_is_recorded_as_an_offer(tmp_path):
++    """The refused request is redacted using the applied-record fold bounds."""
++    argvs, rows, warns = run_watcher(tmp_path, [{"k_folds": 21}])
++    assert folds_arg(argvs[0]) == "20"
++    assert warns == ["Step 5: refusing k_folds (out_of_bounds)"]
++    refused, = rows
++    assert refused["offer_id"]
++    assert refused["disposition"] == "bounds"
++    assert refused["source"] == "operator"
++    assert refused["applied"] is False
++    assert refused["value"] is None
++    assert refused["redactions"] == {"value": "out_of_bounds"}
++    assert refused["manifest_default"] == 20
++
++
++# --- 2. Reason words: each cause gets its own word, null always has one --------------------------------------------
++
++def test_degenerate_child_at_trials_one_records_degenerate_signal(tmp_path, monkeypatch):
++    """D1 precedence also over the single-shot stamp: main() first writes no_cv_single_shot (trials 1); the degenerate
++    early exit must replace it."""
++    seen = _child(tmp_path, monkeypatch, 1, degenerate=True)
++    assert seen["path"] == "degenerate" and seen["exit"] == 2
++    assert seen["sidecar_record"]["effective"] is None
++    assert seen["sidecar_record"]["effective_reason"] == "degenerate_signal"
++
++
++def test_degenerate_receipt_keeps_request_fields(tmp_path, monkeypatch):
++    """D1 updates the receipt in place: forward_enabled / requested / passed survive (kills a replace-not-update)."""
++    seen = _child(tmp_path, monkeypatch, 2, degenerate=True)
++    assert seen["sidecar_record"] == {"forward_enabled": True, "requested": 9, "passed": 9,
++                                      "effective": None, "effective_reason": "degenerate_signal"}
++
++
++def test_degenerate_single_model_run_without_receipt(tmp_path, monkeypatch):
++    """A non-compare degenerate run has no compare_k_folds; the D1 lines must not add one or crash (exit 3)."""
++    monkeypatch.delenv("S88_COMPARE_FOLD_RECORD", raising=False)
++    real_setenv = monkeypatch.setenv
++
++    def setenv(name, value, *a, **k):
++        if name in ("S88_COMPARE_MODELS_CHILD", "S88_COMPARE_FOLD_RECORD"):
++            return None
++        return real_setenv(name, value, *a, **k)
++
++    monkeypatch.setattr(monkeypatch, "setenv", setenv)
++    seen = _child(tmp_path, monkeypatch, 2, degenerate=True)
++    assert seen["path"] == "degenerate"
++    assert seen["exit"] == optimizer.STEP5_ALL_FAMILIES_FAILED_EXIT
++    assert seen["sidecar_record"] == {}
++
++
++@pytest.mark.parametrize("reason", ["child_failed", "degenerate_signal", "no_fold_receipt", "anything"])
++def test_exit0_receipt_failure_reason_not_copied(cli, monkeypatch, reason):
++    """Round 3 copies only no_cv_single_shot from an exit-0 receipt (kills the round-2 unguarded copy)."""
++    _, behaviour = cli
++    behaviour["receipt"]["xgboost"] = {"forward_enabled": True, "requested": 9, "passed": 9, "effective": None,
++                                       "effective_reason": reason}
++    _, summary = compare(cli, monkeypatch, ["--k-folds", "9", "--apply-compare-k-folds"])
++    folds = summary["compare_k_folds"]
++    assert folds["effective_by_model"]["xgboost"] is None
++    assert folds["effective_reason_by_model"].get("xgboost") != reason
++
++
++def test_exit0_single_shot_receipt_copied(cli, monkeypatch):
++    """The real single-shot child receipt at --trials 1 reaches the summary as no_cv_single_shot for every family."""
++    _, summary = compare(cli, monkeypatch, ["--trials", "1", "--k-folds", "9", "--apply-compare-k-folds"])
++    folds = summary["compare_k_folds"]
++    assert set(folds["effective_by_model"].values()) == {None}
++    assert folds["effective_reason_by_model"] == dict.fromkeys(folds["effective_by_model"], "no_cv_single_shot")
++
++
++@pytest.mark.parametrize("receipt", [[], "x", None, {"effective_reason": "no_cv_single_shot"}, {}])
++def test_exit0_malformed_receipt_is_no_fold_receipt(cli, monkeypatch, receipt):
++    """Every unreadable receipt shape (list, string, null, missing 'effective') gets null / no_fold_receipt."""
++    _, behaviour = cli
++    behaviour["receipt"]["catboost"] = receipt
++    _, summary = compare(cli, monkeypatch, ["--k-folds", "9", "--apply-compare-k-folds"])
++    folds = summary["compare_k_folds"]
++    assert folds["effective_by_model"]["catboost"] is None
++    assert folds["effective_reason_by_model"] == {"catboost": "no_fold_receipt"}
++
++
++def test_normal_cv_run_has_numbers_and_no_reason(cli, monkeypatch):
++    _, summary = compare(cli, monkeypatch, ["--k-folds", "9", "--apply-compare-k-folds"])
++    folds = summary["compare_k_folds"]
++    assert folds["effective_by_model"] == {"neural_net": 4, "lightgbm": 9, "xgboost": 9, "catboost": 9}
++    assert folds["effective_reason_by_model"] == {}
++
++
++@pytest.mark.xfail(strict=True, reason="limit, owner 2:05 PM block")
++@pytest.mark.parametrize("reason", [None, "degenerate_signal", "child_failed"])
++def test_finding_exit0_null_receipt_without_copyable_reason_has_no_reason(cli, monkeypatch, reason):
++    """GAP R2: an exit-0 receipt with effective null and any reason other than no_cv_single_shot (or none) leaves the
++    family null with NO reason in the summary. Ruling A: null always carries a reason. Not reachable from this
++    main() (it never writes such a receipt and exits 0); reachable from an older or external child, as N4."""
++    _, behaviour = cli
++    rec = {"forward_enabled": True, "requested": 9, "passed": 9, "effective": None}
++    if reason is not None:
++        rec["effective_reason"] = reason
++    behaviour["receipt"]["xgboost"] = rec
++    _, summary = compare(cli, monkeypatch, ["--k-folds", "9", "--apply-compare-k-folds"])
++    assert "xgboost" in summary["compare_k_folds"]["effective_reason_by_model"]
++
++
++def test_pin_degenerate_and_crash_have_distinct_summary_reasons(cli, monkeypatch):
++    """The parent uses the known degenerate outcome in both summary writes."""
++    _, behaviour = cli
++    behaviour["degenerate"].add("lightgbm")
++    writes = []
++    _, summary = compare(cli, monkeypatch, ["--k-folds", "9", "--apply-compare-k-folds"],
++                         rc_of={"xgboost": 1}, writes=writes)
++    folds = summary["compare_k_folds"]
++    assert summary["models"]["lightgbm"]["returncode"] == 2 and summary["models"]["xgboost"]["returncode"] == 1
++    assert folds["effective_reason_by_model"] == {"lightgbm": "degenerate_signal", "xgboost": "child_failed"}
++    for family in ("lightgbm", "xgboost"):
++        exited, = [record for marker, record in writes if marker == f"after the {family} child exited"]
++        assert exited["effective_by_model"][family] is None
++        assert exited["effective_reason_by_model"][family] == folds["effective_reason_by_model"][family]
+diff --git b/tests/test_s484a_b119_attack.py b/tests/test_s484a_b119_attack.py
+new file mode 100644
+index 0000000..925f284
+--- /dev/null
++++ b/tests/test_s484a_b119_attack.py
+@@ -0,0 +1,219 @@
++"""[s484a] Claude attack on B119 fix round 4 (cx-b119j, Codex build), the last round. Owner block 2026-12-20 2:05 PM,
++item 2: G-R1 (a refused k_folds request is recorded as an offer), G-R3 (degenerate_signal is its own word), B-R1.
++
++CPU only, synthetic values only. WATCHER runs the real run_step with a stub child (the test_watcher_applied_record
++driver, one fresh interpreter per case, through the s477a wrapper); the optimizer runs main() with its fits stubbed
++(the s468a fixtures). The G4-1 and G4-2 finding tests assert the ruled fixes.
++The other tests pin round 4 behavior.
++"""
++
++import json
++from pathlib import Path
++
++import pytest
++
++import meta_prediction_optimizer_anti_overfit as optimizer
++from tests.test_s468a_b119_attack import cli, compare  # noqa: F401  (cli is a fixture)
++from tests import test_watcher_applied_record as AR
++from tests import test_s477a_b119_attack as S477
++
++ANCHOR = 'S = cfg["scenario"]\na = None\n'
++assert AR.DRIVER.count(ANCHOR) == 1
++DRIVER = AR.DRIVER.replace(ANCHOR, ANCHOR + (
++    'if S == "s484a":\n'
++    '    a = mk_agent()\n'
++    '    if cfg.get("sources"):\n'
++    '        a._n1_record.set_param_sources(cfg["sources"])\n'
++    '    for _p in cfg["calls"]:\n'
++    '        rs(a, 5, _p)\n'
++    '    S = "s484a_done"\n'))
++
++
++def run_watcher(tmp_path, calls, mdir=None, sources=None, tag=""):
++    """One run_step(5, params) per element of calls. Returns (argv of each child, every k_folds record row)."""
++    real = AR.DRIVER
++    AR.DRIVER = DRIVER
++    try:
++        out = AR.drive(tmp_path, "s484a", AR.paths(), mdir=mdir, extra={"calls": calls, "sources": sources}, tag=tag)
++    finally:
++        AR.DRIVER = real
++    rows = [r for r in AR.rows_of(out) if r.get("key") == "k_folds"]
++    return [c["argv"] for c in out["children"]], rows
++
++
++# --- G-R1: every refused request is one bounds offer, never applied ----------------------------------------------
++
++# (request, argv value, redaction of the refused offer or None when nothing is refused)
++REQUESTS = [
++    (2, "20", "out_of_bounds"), (21, "20", "out_of_bounds"), (0, "20", "out_of_bounds"), (-1, "20", "out_of_bounds"),
++    (-3, "20", "out_of_bounds"), (10 ** 30, "20", "out_of_bounds"),
++    ("9", "20", "type_mismatch"), ("21", "20", "type_mismatch"), (9.0, "20", "type_mismatch"),
++    (3.5, "20", "type_mismatch"), (True, "20", "type_mismatch"), (False, "20", "type_mismatch"),
++    ([7], "20", "type_mismatch"), ({"k": 7}, "20", "type_mismatch"),
++    (3, "3", None), (20, "20", None), (7, "7", None), (None, None, None),
++]
++
++
++def test_every_refused_request_is_one_bounds_offer(tmp_path):
++    """Each call is its own dispatch (attempt n). A refused request: exactly one k_folds row, disposition bounds,
++    applied false, value null, the recorder's redaction word, manifest default 20. An accepted request or None: no
++    bounds row at all."""
++    argvs, rows = run_watcher(tmp_path, [{"k_folds": v} for v, _, _ in REQUESTS])
++    assert [S477.folds_arg(a) for a in argvs] == [want for _, want, _ in REQUESTS]
++    attempts = sorted({r["attempt"] for r in rows} | set(range(len(REQUESTS))))
++    assert attempts == list(range(len(REQUESTS)))
++    for n, (req, _, red) in enumerate(REQUESTS):
++        mine = [r for r in rows if r["attempt"] == n]
++        bounds = [r for r in mine if r["disposition"] == "bounds"]
++        if red is None:
++            assert bounds == [], (req, mine)
++            assert all(r["applied"] in (True, False) for r in mine)
++            continue
++        assert len(bounds) == 1 and len(mine) == 1, (req, mine)   # the fallback 20 is the default: no second row
++        b, = bounds
++        assert b["applied"] is False and b["value"] is None, (req, b)
++        assert b["source"] == "operator" and b["offer_id"] == "operator:0", (req, b)
++        assert b["redactions"]["value"] == red and b["reason"] == red, (req, b)
++        assert b["manifest_default"] == 20 and b["value_redacted"] is True, (req, b)
++    assert not any(r["applied"] for r in rows if r["disposition"] == "bounds")
++
++
++def test_accepted_request_row_is_applied_with_its_value(tmp_path):
++    """An in-range request (3 and 7) is recorded in_argv, applied, with its own value (kills a mutant that records
++    every request as a bounds offer)."""
++    _, rows = run_watcher(tmp_path, [{"k_folds": 3}, {"k_folds": 7}])
++    got = sorted((r["attempt"], r["disposition"], r["applied"], r["value"]) for r in rows)
++    assert got == [(0, "in_argv", True, 3), (1, "in_argv", True, 7)]
++
++
++@pytest.mark.parametrize("default,want", [(2, None), (3, "3"), (20, "20"), (21, None)])
++def test_manifest_default_edges_without_a_request(tmp_path, default, want):
++    """Manifest default at the edges 2, 3, 20, 21 and no request: 3 and 20 reach argv, 2 and 21 drop the flag. A
++    refused manifest default is not a request: no bounds offer is recorded for it (kills a mutant that drops the
++    'k_folds in params' guard)."""
++    mdir = AR.manifests(tmp_path / "m", S477.default_manifest(default))
++    argvs, rows = run_watcher(tmp_path, [{}, {"trials": 5}], mdir=mdir, tag=str(default))
++    assert [S477.folds_arg(a) for a in argvs] == [want, want]
++    assert [r for r in rows if r["disposition"] == "bounds"] == []
++
++
++@pytest.mark.parametrize("default", [2, 21])
++def test_refused_request_and_refused_default_is_one_offer(tmp_path, default):
++    """Both the request (25) and the manifest default refused: one offer (the request), the flag is dropped, and
++    the offer's manifest_default is redacted, not written."""
++    mdir = AR.manifests(tmp_path / "m", S477.default_manifest(default))
++    argvs, rows = run_watcher(tmp_path, [{"k_folds": 25}], mdir=mdir, tag=str(default))
++    assert S477.folds_arg(argvs[0]) is None
++    b, = rows
++    assert b["disposition"] == "bounds" and b["applied"] is False and b["value"] is None
++    assert b["manifest_default"] is None and b["old_value"] is None
++    assert b["redactions"] == {"value": "out_of_bounds", "old_value": "out_of_bounds",
++                               "manifest_default": "out_of_bounds"}
++
++
++def test_refused_request_from_loop_context_keeps_its_source(tmp_path):
++    """The offer takes the key's source from set_param_sources (kills a hard-coded 'operator')."""
++    _, rows = run_watcher(tmp_path, [{"k_folds": 21}], sources={"k_folds": "loop_context"})
++    b, = rows
++    assert b["source"] == "loop_context" and b["offer_id"] == "loop_context:0" and b["disposition"] == "bounds"
++
++
++def test_gate_request_in_range_carries_its_source_ref(tmp_path):
++    """Control for the finding below: an accepted gate request has source gate and its decision id."""
++    _, rows = run_watcher(tmp_path, [{"k_folds": 7}], sources={"k_folds": "gate:wf-s484a-1"})
++    r, = rows
++    assert r["source"] == "gate" and r.get("source_ref") == "gate:wf-s484a-1" and r["applied"] is True
++
++
++def test_finding_refused_gate_request_carries_its_source_ref(tmp_path):
++    """The bounds row identifies the gate decision that asked for 21."""
++    _, rows = run_watcher(tmp_path, [{"k_folds": 21}], sources={"k_folds": "gate:wf-s484a-1"})
++    b, = rows
++    assert b["source"] == "gate" and b["disposition"] == "bounds"
++    assert b.get("source_ref") == "gate:wf-s484a-1"
++
++
++# --- G-R3: one word per cause ------------------------------------------------------------------------------------
++
++def _fit_failure(cli, monkeypatch, families):
++    """Families in `families` raise the real Step5FitFailure inside run(): main() writes the real fit_failure outcome
++    record and exits 3, as a real compare child does."""
++    cls = optimizer.AntiOverfitMetaOptimizer
++    real_run = cls.run
++
++    def run(self, *, n_trials):
++        if self.model_type in families:
++            raise optimizer.Step5FitFailure(f"[s484a] synthetic fit failure in {self.model_type}")
++        return real_run(self, n_trials=n_trials)
++
++    monkeypatch.setattr(cls, "run", run)
++
++
++def test_fit_failure_child_is_recorded_as_fit_failure_by_b136(cli, monkeypatch):
++    """Control: the parent does know a fit failure from a crash (its B136 outcome check reads fit_failure), so the
++    finding below is about the fold reason word only."""
++    _fit_failure(cli, monkeypatch, {"catboost"})
++    seen = {}
++    real = optimizer._b136_read_child_outcome
++
++    def spy(path, family, rc):
++        seen[family] = real(path, family, rc)
++        return seen[family]
++
++    monkeypatch.setattr(optimizer, "_b136_read_child_outcome", spy)
++    _, summary = compare(cli, monkeypatch, ["--k-folds", "9", "--apply-compare-k-folds"], rc_of={"xgboost": 1})
++    assert summary["models"]["catboost"]["returncode"] == optimizer.STEP5_ALL_FAMILIES_FAILED_EXIT
++    assert seen["catboost"][0] == "fit_failure" and seen["xgboost"][0] == "code_fault"
++    assert summary["compare_k_folds"]["effective_reason_by_model"]["xgboost"] == "child_failed"
++
++
++def test_finding_fit_failure_and_crash_have_distinct_reasons(cli, monkeypatch):
++    """A validated fit failure and a crash have distinct reason words."""
++    _fit_failure(cli, monkeypatch, {"catboost"})
++    _, summary = compare(cli, monkeypatch, ["--k-folds", "9", "--apply-compare-k-folds"], rc_of={"xgboost": 1})
++    reasons = summary["compare_k_folds"]["effective_reason_by_model"]
++    assert reasons["catboost"] == "fit_failure"
++    assert reasons["xgboost"] == "child_failed"
++
++
++def test_pointer_file_carries_the_same_words_as_the_summary(cli, monkeypatch):
++    """Level full also writes compare_models_summary_latest.json; it must carry the same distinct words."""
++    _, behaviour = cli
++    behaviour["degenerate"].add("lightgbm")
++    _, summary = compare(cli, monkeypatch, ["--k-folds", "9", "--apply-compare-k-folds"], rc_of={"xgboost": 1})
++    ptr = json.loads(Path("diagnostics_outputs", "compare_models_summary_latest.json").read_text())
++    assert ptr["compare_k_folds"] == summary["compare_k_folds"]
++    assert ptr["compare_k_folds"]["effective_reason_by_model"] == {"lightgbm": "degenerate_signal",
++                                                                   "xgboost": "child_failed"}
++
++
++def test_every_family_degenerate_all_say_degenerate_signal(cli, monkeypatch):
++    """Every family degenerate (the B136 all-failed path, run exit 3): every family's word is degenerate_signal,
++    in the per-family write and the final summary."""
++    _, behaviour = cli
++    behaviour["degenerate"].update({"neural_net", "lightgbm", "xgboost", "catboost"})
++    writes = []
++    rc, summary = compare(cli, monkeypatch, ["--k-folds", "9", "--apply-compare-k-folds"], writes=writes)
++    reasons = summary["compare_k_folds"]["effective_reason_by_model"]
++    assert reasons == dict.fromkeys(("neural_net", "lightgbm", "xgboost", "catboost"), "degenerate_signal")
++    assert rc == optimizer.STEP5_ALL_FAMILIES_FAILED_EXIT
++    for fam in reasons:
++        exited, = [r for marker, r in writes if marker == f"after the {fam} child exited"]
++        assert exited["effective_reason_by_model"][fam] == "degenerate_signal"
++
++
++def test_degenerate_child_whose_record_write_failed_is_child_failed(cli, monkeypatch):
++    """A degenerate child that could not write its outcome record exits 1 (by design) and is child_failed: the parent
++    only uses degenerate_signal for a validated record (kills a mutant that trusts the exit code 2 alone)."""
++    _, behaviour = cli
++    behaviour["degenerate"].add("lightgbm")
++    monkeypatch.setattr(optimizer, "_b136_write_child_outcome", lambda *a, **k: False)
++    _, summary = compare(cli, monkeypatch, ["--k-folds", "9", "--apply-compare-k-folds"])
++    assert summary["models"]["lightgbm"]["returncode"] == 1
++    assert summary["compare_k_folds"]["effective_reason_by_model"] == {"lightgbm": "child_failed"}
++
++
++def test_exit2_without_record_is_child_failed(cli, monkeypatch):
++    """Exit 2 with no outcome record (an older child, or an argparse refusal) is not degenerate_signal."""
++    _, summary = compare(cli, monkeypatch, ["--k-folds", "9", "--apply-compare-k-folds"], rc_of={"catboost": 2})
++    assert summary["compare_k_folds"]["effective_reason_by_model"] == {"catboost": "child_failed"}
+diff --git a/tests/test_step5_old_vmap_guard.py b/tests/test_step5_old_vmap_guard.py
+index 5c4af8b..33ca357 100644
+--- a/tests/test_step5_old_vmap_guard.py
++++ b/tests/test_step5_old_vmap_guard.py
+@@ -954,7 +954,10 @@ def _cmp_run(mpo_path, argv, tag):
+             rel = re.sub(r"\d{8}_\d{6}", lambda mm: f"<T{stamps.index(mm.group(0))}>", str(f.relative_to(root)))
+             b = f.read_bytes()
+             try:
+-                files[rel] = _flat(json.loads(b))
++                obj = json.loads(b)
++                if f.name.startswith("compare_models_summary"):
++                    obj.pop("compare_k_folds", None)  # [B119] Covered by the fold-specific suite.
++                files[rel] = _flat(obj)
+             except Exception:
+                 files[rel] = {"<bytes>": b.decode("latin-1")}
+     argvs = [json.loads(l) for l in log.read_text().splitlines()] if log.exists() else []
+diff --git a/tests/test_watcher_applied_record.py b/tests/test_watcher_applied_record.py
+index f778318..63317b9 100644
+--- a/tests/test_watcher_applied_record.py
++++ b/tests/test_watcher_applied_record.py
+@@ -161,7 +161,7 @@ elif S == "n04":
+               "exclude_features": ["S5512"], "compare_models": True, "model_type": {"a": "S5513"}})
+     suggest({})
+     llm([("n_estimators", 1733), ("learning_rate", 0.0917), ("draw_S6644", 5), ("dropout", "{'x': 'S9157'}")])
+-    rs(a, 5, retry(a, {"trials": 1733, "k_folds": 21}))
++    rs(a, 5, retry(a, {"trials": 1733, "k_folds": cfg.get("retry_k_folds", 15)}))
+     rs(a, 6, {"target_date": "2026-01-15", "target_session": "evening"})
+ elif S == "n06":
+     a = mk_agent()
+@@ -508,7 +508,7 @@ def g_n04(p, d):
+     kf = by_key(rows, "k_folds")
+     ok_(kf and all(r["manifest_default"] is None for r in kf), f"k_folds manifest_default {kf}")
+     kf1 = [r for r in kf if r["attempt"] == 1]
+-    ok_(kf1 and kf1[0]["old_value"] is None and kf1[0]["value"] == 21, f"old_value sentinel: {kf1}")
++    ok_(kf1 and kf1[0]["old_value"] is None and kf1[0]["value"] == 15, f"old_value sentinel: {kf1}")
+     un = by_key(rows, "<unlisted>")
+     ok_(un and all(r["reason"] == "not_allowlisted" and r["value"] is None for r in un), f"unlisted {un}")
+     sv = by_key(rows, "survivors")
+@@ -874,6 +874,17 @@ def test_gate(name, tmp_path):
+     assert ok is True, f"{name}: {detail}"
+ 
+ 
++def test_n04_refuses_out_of_bounds_fold_retry_and_default(tmp_path):
++    mdir = manifests(tmp_path / "m4", n04_manifest)
++    result = drive(tmp_path, "n04", paths(), mdir=mdir, extra={"retry_k_folds": 21})
++    assert len(result["children"]) == 3
++    assert "--k-folds" not in result["children"][1]["argv"]
++    refused, = by_key(rows_of(result), "k_folds", attempt=1)
++    assert refused["offer_id"] and refused["disposition"] == "bounds"
++    assert refused["applied"] is False and refused["value"] is None
++    assert refused["redactions"]["value"] == "out_of_bounds"
++
++
+ @pytest.mark.parametrize("name", list(GATES))
+ def test_red_on_old(name, tmp_path):
+     """Each gate is red on main 2eb65de: the old WATCHER with the new recorder attached (it never calls it), or, for
+diff --git a/tests/test_why_report_flags.py b/tests/test_why_report_flags.py
+index ffaa6d2..c555c33 100644
+--- a/tests/test_why_report_flags.py
++++ b/tests/test_why_report_flags.py
+@@ -43,6 +43,38 @@ import pytest
+ WORKTREE = Path(__file__).resolve().parents[1]
+ CODE_ROOT = Path(os.environ.get("WHY_CODE_ROOT", str(WORKTREE))).resolve()
+ BASE_REV = "7f28109"   # main the package is rebased on (agents/watcher_agent.py identical to 933a4a0)
++B119_RUN_STEP_LINES = [  # [B119] The owner-landed merge block, word for word.
++    '        if step == 5 and "k_folds" in final_params:\n',
++    '            from agents.watcher_applied_types import spec_for\n',
++    '\n',
++    '            fold_spec = spec_for(step, "k_folds")\n',
++    '            for index, folds in enumerate((final_params["k_folds"], default_params["k_folds"])):\n',
++    '                if folds is None:\n',
++    '                    final_params["k_folds"] = None\n',
++    '                    break\n',
++    '                if isinstance(folds, bool) or not isinstance(folds, int):\n',
++    '                    reason = "type_mismatch"\n',
++    '                elif fold_spec["min"] <= folds <= fold_spec["max"]:\n',
++    '                    final_params["k_folds"] = folds\n',
++    '                    break\n',
++    '                else:\n',
++    '                    reason = "out_of_bounds"\n',
++    '                logger.warning("Step 5: refusing k_folds (%s)", reason)\n',
++    '                if index == 0 and params and "k_folds" in params and _n1 is not None:\n',
++    '                    try:\n',
++    '                        if _n1._ctx is not None:\n',
++    '                            from agents.watcher_applied_record import _Offer\n',
++    '\n',
++    "                            # Point A resolves this offer and applies the recorder's normal redaction.\n",
++    '                            offers = _n1._ctx.offers\n',
++    '                            source = _n1.param_sources.get("k_folds", "operator")\n',
++    '                            offers.append(_Offer(f"{source}:{len(offers)}", source, "k_folds", folds, "bounds"))\n',
++    '                    except Exception as e:\n',
++    '                        _n1._internal(e, getattr(_n1, "_ctx", None))\n',
++    '            else:\n',
++    '                del final_params["k_folds"]\n',
++    '\n',
++]
+ sys.path.insert(0, str(WORKTREE))
+ sys.path.insert(0, str(CODE_ROOT))
+ 
+@@ -1040,6 +1072,21 @@ def _b143_b144_undo(watcher_source):
+ def test_argv_builders_unchanged(W, W_base, tmp_path):
+     """Audit live argv builder source and allow only the recorded WATCHER edits."""
+     watcher_source = (CODE_ROOT / "agents" / "watcher_agent.py").read_text()
++    lines = watcher_source.splitlines(keepends=True)
++    if B119_RUN_STEP_LINES[0] in lines:
++        assert lines.count(B119_RUN_STEP_LINES[0]) == 1
++        i = lines.index(B119_RUN_STEP_LINES[0])
++        j = i + len(B119_RUN_STEP_LINES)
++        assert lines[i:j] == B119_RUN_STEP_LINES
++        # G1 move (owner 2026-12-22 2:40 PM): watcher_agent.py lines 2637–2666 moved to 2681–2710.
++        assert lines[i - 4] == (
++            '            logger.info(f"Step {step}: {freshness_msg} - will execute")\n'
++        )
++        assert lines[j] == (
++            "        # [W3 2026-11-27] one run id per Step 5 dispatch, made here (after any freshness skip) when the manifest\n"
++        )
++        # B119 sits inside the B143/B144 patch context. Undo it first.
++        watcher_source = "".join(lines[:i] + lines[j:])
+     if "def check_step3_history_freshness(" in watcher_source:
+         watcher_source = _b143_b144_undo(watcher_source)
+ 
+@@ -1048,7 +1095,7 @@ def test_argv_builders_unchanged(W, W_base, tmp_path):
+     for name in ("run_step", "_build_retry_params", "_get_max_training_retries"):
+         new = inspect.getsource(getattr(W.WatcherAgent, name)).splitlines(keepends=True)
+         base = inspect.getsource(getattr(W_base.WatcherAgent, name)).splitlines(keepends=True)
+-        if name == "run_step" and hasattr(W, "check_step3_history_freshness"):
++        if name == "run_step":
+             new = _watcher_method(name, methods_source)
+         if any(S109B_MARK in l or "[R1-5(c)" in l or "[R1-7" in l for l in new):
+             new = _s109b_method(name, methods_source)   # [s109b 2026-12-05] its lines undone; the other undos follow

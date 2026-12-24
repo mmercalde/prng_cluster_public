@@ -2678,6 +2678,36 @@ class WatcherAgent:
 
 
 
+        if step == 5 and "k_folds" in final_params:
+            from agents.watcher_applied_types import spec_for
+
+            fold_spec = spec_for(step, "k_folds")
+            for index, folds in enumerate((final_params["k_folds"], default_params["k_folds"])):
+                if folds is None:
+                    final_params["k_folds"] = None
+                    break
+                if isinstance(folds, bool) or not isinstance(folds, int):
+                    reason = "type_mismatch"
+                elif fold_spec["min"] <= folds <= fold_spec["max"]:
+                    final_params["k_folds"] = folds
+                    break
+                else:
+                    reason = "out_of_bounds"
+                logger.warning("Step 5: refusing k_folds (%s)", reason)
+                if index == 0 and params and "k_folds" in params and _n1 is not None:
+                    try:
+                        if _n1._ctx is not None:
+                            from agents.watcher_applied_record import _Offer
+
+                            # Point A resolves this offer and applies the recorder's normal redaction.
+                            offers = _n1._ctx.offers
+                            source = _n1.param_sources.get("k_folds", "operator")
+                            offers.append(_Offer(f"{source}:{len(offers)}", source, "k_folds", folds, "bounds"))
+                    except Exception as e:
+                        _n1._internal(e, getattr(_n1, "_ctx", None))
+            else:
+                del final_params["k_folds"]
+
         # [W3 2026-11-27] one run id per Step 5 dispatch, made here (after any freshness skip) when the manifest
         # declares binding_run_id; always overwrites a caller's value. Stamped on every result returned below.
         _w3_run = None

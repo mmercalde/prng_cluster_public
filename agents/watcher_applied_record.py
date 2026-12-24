@@ -634,6 +634,8 @@ class AppliedRecorder:
             else:
                 disp = "superseded"
             items.append(self._item(o.offer_id, o.source, o.key, o.value, disp, defaults, prev))
+            if o.source == "gate":
+                items[-1]["source_ref"] = self.param_source_refs.get(o.key)
         for key, v in final.items():
             if key in covered:
                 continue

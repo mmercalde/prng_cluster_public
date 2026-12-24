@@ -954,7 +954,10 @@ def _cmp_run(mpo_path, argv, tag):
             rel = re.sub(r"\d{8}_\d{6}", lambda mm: f"<T{stamps.index(mm.group(0))}>", str(f.relative_to(root)))
             b = f.read_bytes()
             try:
-                files[rel] = _flat(json.loads(b))
+                obj = json.loads(b)
+                if f.name.startswith("compare_models_summary"):
+                    obj.pop("compare_k_folds", None)  # [B119] Covered by the fold-specific suite.
+                files[rel] = _flat(obj)
             except Exception:
                 files[rel] = {"<bytes>": b.decode("latin-1")}
     argvs = [json.loads(l) for l in log.read_text().splitlines()] if log.exists() else []

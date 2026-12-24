@@ -161,7 +161,7 @@ elif S == "n04":
               "exclude_features": ["S5512"], "compare_models": True, "model_type": {"a": "S5513"}})
     suggest({})
     llm([("n_estimators", 1733), ("learning_rate", 0.0917), ("draw_S6644", 5), ("dropout", "{'x': 'S9157'}")])
-    rs(a, 5, retry(a, {"trials": 1733, "k_folds": 21}))
+    rs(a, 5, retry(a, {"trials": 1733, "k_folds": cfg.get("retry_k_folds", 15)}))
     rs(a, 6, {"target_date": "2026-01-15", "target_session": "evening"})
 elif S == "n06":
     a = mk_agent()
@@ -508,7 +508,7 @@ def g_n04(p, d):
     kf = by_key(rows, "k_folds")
     ok_(kf and all(r["manifest_default"] is None for r in kf), f"k_folds manifest_default {kf}")
     kf1 = [r for r in kf if r["attempt"] == 1]
-    ok_(kf1 and kf1[0]["old_value"] is None and kf1[0]["value"] == 21, f"old_value sentinel: {kf1}")
+    ok_(kf1 and kf1[0]["old_value"] is None and kf1[0]["value"] == 15, f"old_value sentinel: {kf1}")
     un = by_key(rows, "<unlisted>")
     ok_(un and all(r["reason"] == "not_allowlisted" and r["value"] is None for r in un), f"unlisted {un}")
     sv = by_key(rows, "survivors")
@@ -872,6 +872,17 @@ def _mutant_paths(tmp, key, old, new):
 def test_gate(name, tmp_path):
     ok, detail = run_gate(name, paths(), tmp_path)
     assert ok is True, f"{name}: {detail}"
+
+
+def test_n04_refuses_out_of_bounds_fold_retry_and_default(tmp_path):
+    mdir = manifests(tmp_path / "m4", n04_manifest)
+    result = drive(tmp_path, "n04", paths(), mdir=mdir, extra={"retry_k_folds": 21})
+    assert len(result["children"]) == 3
+    assert "--k-folds" not in result["children"][1]["argv"]
+    refused, = by_key(rows_of(result), "k_folds", attempt=1)
+    assert refused["offer_id"] and refused["disposition"] == "bounds"
+    assert refused["applied"] is False and refused["value"] is None
+    assert refused["redactions"]["value"] == "out_of_bounds"
 
 
 @pytest.mark.parametrize("name", list(GATES))
