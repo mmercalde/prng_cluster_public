@@ -1,0 +1,35 @@
+--- a/tests/test_scraper_fetch_transport.py
++++ b/tests/test_scraper_fetch_transport.py
+@@ -3183,6 +3183,8 @@
+             self.assertEqual(res.status, 200)
+             self.assertEqual(res.body, b"ok")
+             self.assertEqual(timely_connects, [("127.0.0.1", 443)])
++            # The socket's own time limits: the asked-for 2 s was set, and never a longer one or none at all.
++            self.assertEqual({t for t in timely_timeouts if t is None or t >= 2.0}, {2.0})
+         finally:
+             install_network_tripwire()
+ 
+--- a/tests/test_scraper_fetch_transport_mutants.py
++++ b/tests/test_scraper_fetch_transport_mutants.py
+@@ -1070,6 +1070,21 @@
+             "            lookup_error[0] = exc\n"
+         ),
+     ),
++    (
++        "R3 s684a GAP 1: socket time limit 2 s too long, set before the connect",
++        "transport",
++        "                sock.settimeout(timeout)\n",
++        "                sock.settimeout(timeout + 2.0)\n",
++    ),
++    (
++        "R3 s684a GAP 1: socket time limit raised by 2 s just before the TLS handshake",
++        "transport",
++        "                    kwargs[\"suppress_ragged_eofs\"] = False\n",
++        (
++            "                    kwargs[\"suppress_ragged_eofs\"] = False\n"
++            "                    args[0].settimeout(timeout_seconds + 2.0)\n"
++        ),
++    ),
+ )
+ 
+ 

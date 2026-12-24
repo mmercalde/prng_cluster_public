@@ -1,0 +1,42 @@
+[00 control: the body made to fail (shows it runs)]
+    rc=1 |  | clean control (s536a): FAILED (26 run, first=TestRedirectFormsHeld.test_no_request_after_refused_location)
+[01 missing]
+    rc=1 |  | clean control (s536a): FAILED (25 run, first=NAME_MISMATCH:missing=TestRedirectFormsHeld.test_no_request_after_refused_location extra=none)
+[02 renamed]
+    rc=1 |  | clean control (s536a): FAILED (26 run, first=NAME_MISMATCH:missing=TestRedirectFormsHeld.test_no_request_after_refused_location extra=TestRedirectFormsHeld.test_no_request_after_refused_location_x)
+[03 the same method defined twice, second one empty (only lines ADDED)]
+    rc=0 | clean control: GREEN (main=65, s536a=26, s545a=41, s553a=46) | 
+[04 swapped for an empty one of the same name (stated limit)]
+    rc=0 | clean control: GREEN (main=65, s536a=26, s545a=41, s553a=46) | 
+[05 @unittest.skip]
+    rc=1 |  | clean control (s536a): UNAVAILABLE (25 executed, skipped=TestRedirectFormsHeld.test_no_request_after_refused_location)
+[06 class skipped]
+    rc=1 |  | clean control (s536a): UNAVAILABLE (23 executed, skipped=TestRedirectFormsHeld.test_accepted_forms_go_only_to_the_listed_page)
+[07 skipTest inside a subTest]
+    rc=1 |  | clean control (s536a): UNAVAILABLE (25 executed, skipped=TestRedirectFormsHeld.test_no_request_after_refused_location)
+[08 pytest mark skip (runner is not pytest: the body must still run)]
+    rc=1 |  | clean control (s536a): FAILED (26 run, first=TestRedirectFormsHeld.test_no_request_after_refused_location)
+[09 conftest + pytest.ini -k, PYTEST_ADDOPTS (body must still run)]
+    rc=1 |  | clean control (s536a): FAILED (26 run, first=TestRedirectFormsHeld.test_no_request_after_refused_location)
+[10 class of the same name imported from ANOTHER FILE, all tests empty]
+    rc=0 | clean control: GREEN (main=65, s536a=26, s545a=41, s553a=46) | 
+[11 load_tests returns fewer tests]
+    rc=1 |  | clean control (s536a): FAILED (25 run, first=NAME_MISMATCH:missing=TestRedirectFormsHeld.test_no_request_after_refused_location extra=none)
+[12 load_tests runs one test twice and drops the victim]
+    rc=1 |  | clean control (s536a): FAILED (26 run, first=NAME_MISMATCH:missing=TestRedirectFormsHeld.test_no_request_after_refused_location extra=TestHttpsSenderHeld.test_no_proxy_from_environment)
+[13 class run() overridden: starts and stops each test, runs no body]
+    rc=0 | clean control: GREEN (main=65, s536a=26, s545a=41, s553a=46) | 
+[14 same for ALL 26 tests, by one line at file end]
+    rc=0 | clean control: GREEN (main=65, s536a=26, s545a=41, s553a=46) | 
+[15 pinned test expected-failure and broken]
+    rc=1 |  | clean control (s536a): FAILED (26 run, first=XFAIL_MISMATCH:got=TestRedirectFormsHeld.test_no_request_after_refused_location)
+[16 test renamed into the left-out test_GAP3_ prefix (s553a)]
+    rc=1 |  | clean control (s553a): FAILED (45 run, first=NAME_MISMATCH:missing=TestNewSurfaceRobots.test_cases extra=none)
+[17 test_GAP3_ itself removed from s553a (stated limit)]
+    rc=0 | clean control: GREEN (main=65, s536a=26, s545a=41, s553a=46) | 
+[18 FT_TRANSPORT_PATH set in the caller's shell to a copy whose text is changed]
+    (0, 'clean control: GREEN (main=65, s536a=26, s545a=41, s553a=46)', '')
+[19 name AND count edited in the runner too (visible edit)]
+    rc=0 | clean control: GREEN (main=65, s536a=25, s545a=41, s553a=46) | 
+[20 extra test that runs only in mutant runs and fails (no-op row)]
+    (0, 'clean control: GREEN (s536a=26)\n#68 s645a: no-op: killed (s536a:TestLate.test_late)', '')

@@ -1,0 +1,42 @@
+$ python tests/test_scraper_fetch_transport_attack_s565a.py
+test_the_pair_tells_f2_from_no_f2_and_from_other_faults (__main__.TestF2PairOnChangedCopies) ... ok
+test_hanging_lookups_hold_one_thread_each_until_the_resolver_returns (__main__.TestG1LookupGuards)
+Characterization (stated limit, not a fault): each request whose lookup is cut ... ok
+test_huge_but_valid_deadline_pin_three_failed_attempts (__main__.TestG1LookupGuards)
+Pin F2's exact current behavior: at 1e10 the wait raises OverflowError and nothing ... ok
+test_huge_but_valid_deadline_still_connects (__main__.TestG1LookupGuards)
+FAULT (new in round 3, narrow): request_deadline_seconds above ... expected failure
+test_late_result_starts_no_connection_and_its_thread_ends (__main__.TestG1LookupGuards)
+A lookup that returns after the bound: SendDeadlineExceeded by the bound, no ... ok
+test_lookup_wait_is_never_longer_than_the_time_left (__main__.TestG1LookupGuards)
+Clock-free: the timeout handed to the wait is above 0 and at most the deadline. ... ok
+test_result_arriving_at_the_deadline_starts_no_connection (__main__.TestG1LookupGuards)
+The check after the wait (`elapsed >= request_deadline_seconds`) stops a lookup ... ok
+test_spent_deadline_starts_no_lookup_and_no_thread (__main__.TestG1LookupGuards)
+With no time left on entry, no lookup is started. Removing only the entry check ... ok
+test_neighbours_are_refused_with_the_fixed_code_and_nothing_sent (__main__.TestG2Paths) ... ok
+test_neighbours_that_round_2_fetched_still_fetch (__main__.TestG2Paths) ... ok
+test_random_paths_never_escape_uncoded (__main__.TestG2Paths)
+2,000 random paths over the characters that matter to urlsplit/unquote. Round 2 ... ok
+test_a_broken_tripwire_in_one_suite_leaves_the_others_green (__main__.TestG3Runner) ... ok
+test_a_control_that_ran_other_tests_is_never_green (__main__.TestG3Runner)
+Beta's own case first: a real test swapped for an empty one of another name, so the ... ok
+test_a_delay_in_main_on_an_unchanged_transport_is_never_a_kill (__main__.TestG3Runner)
+Beta's own example (the pause before the first assertion after the cut-off lookup, ... ok
+test_a_delay_in_s553a_on_an_unchanged_transport_is_never_a_kill (__main__.TestG3Runner)
+The same for s553a, all spots in one run: any one of them back on a clock is a red. ... ok
+test_bad_pattern_syntax_error_and_noop_are_never_kills (__main__.TestG3Runner) ... ok
+test_child_exit_code_must_match_status_line (__main__.TestG3Runner) ... ok
+test_error_in_test_is_not_a_kill_and_replays_clean (__main__.TestG3Runner) ... ok
+test_only_a_confirmed_failure_is_a_kill (__main__.TestG3Runner)
+The rule by table, with scripted child answers: mutant, clean, mutant again. ... ok
+test_row_55_is_a_problem_where_urlunsplit_keeps_an_empty_authority (__main__.TestG3Runner)
+Row 55 is declared equivalent for Python 3.10.12. Later Pythons (3.11.17) keep ... ok
+test_skips_and_count_or_xfail_mismatch_fail_clean_control (__main__.TestG3Runner) ... ok
+test_the_pinned_names_agree_with_the_pinned_counts (__main__.TestG3Runner) ... ok
+
+----------------------------------------------------------------------
+Ran 22 tests in 110.175s
+
+OK (expected failures=1)
+rc=0 secs=110

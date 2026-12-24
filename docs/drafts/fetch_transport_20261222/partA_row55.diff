@@ -1,0 +1,47 @@
+diff --git a/tests/test_scraper_fetch_transport_mutants.py b/tests/test_scraper_fetch_transport_mutants.py
+index 6f139dc..067e26e 100644
+--- a/tests/test_scraper_fetch_transport_mutants.py
++++ b/tests/test_scraper_fetch_transport_mutants.py
+@@ -60,6 +60,19 @@ _STATUS_EXIT_CODES: dict[str, int] = {
+     "XFAIL_MISMATCH": 9,
+ }
+ 
++# Rows declared known equivalent (owner ruling 2026-12-22 9:42 PM). Key: 1-based row id.
++# Value: (exact row name, one-line reason). A declared row is still applied and run.
++# SURVIVED is then expected and is not red. KILLED is a problem: the declaration is
++# false and must be removed. NOT-APPLIED (BAD_PATTERN), SYNTAX_ERROR, a timeout or any
++# other child status stays a problem. Only row 55 may be listed here.
++_DECLARED_EQUIVALENTS: dict[int, tuple[str, str]] = {
++    55: (
++        "r3 G2: malformed listed path '//' accepted",
++        "_robotparser_step1 refuses every '//', scheme and host path by itself; no answer differs on 2.6M paths"
++        " (docs/drafts/fetch_transport_attack6_20261222/ATTACK_s587a.md, B4)",
++    ),
++}
++
+ 
+ MUTANTS: tuple[tuple[str, str, str, str], ...] = (
+     (
+@@ -1158,9 +1171,21 @@ def main(argv: list[str] | None = None) -> int:
+                 problem_detail = f"{label}:{status}:{detail}"
+                 break
+ 
+-        if problem_detail is not None:
++        declared = _DECLARED_EQUIVALENTS.get(idx)
++        if declared is not None and declared[0] != name:
++            print(f"#{idx} {name}: PROBLEM (declared equivalent names {declared[0]!r}, row differs)", flush=True)
++            any_problem = True
++        elif problem_detail is not None:
+             print(f"#{idx} {name}: PROBLEM ({problem_detail})", flush=True)
+             any_problem = True
++        elif declared is not None and killed_by is not None:
++            print(
++                f"#{idx} {name}: PROBLEM (declared equivalent but KILLED by {killed_by}; remove the declaration)",
++                flush=True,
++            )
++            any_problem = True
++        elif declared is not None:
++            print(f"#{idx} {name}: SURVIVED, declared equivalent ({declared[1]})", flush=True)
+         elif killed_by is None:
+             print(f"#{idx} {name}: SURVIVED (none)", flush=True)
+             any_problem = True

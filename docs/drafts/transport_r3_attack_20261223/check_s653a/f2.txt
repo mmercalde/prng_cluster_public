@@ -1,0 +1,22 @@
+[fault present (as submitted) -> F2 F2]
+    allowed: {"xfail": "expected failure", "pin": "pass"} | refused: {"xfail": "expected failure", "pin": "pass"}
+[capped at 5 s -> F2 gone]
+    allowed: {"xfail": "unexpected success", "pin": "red"} | refused: {"xfail": "unexpected success", "pin": "red"}
+[capped at TIMEOUT_MAX -> F2 gone]
+    allowed: {"xfail": "unexpected success", "pin": "red"} | refused: {"xfail": "unexpected success", "pin": "red"}
+[no bound when too large -> F2 gone]
+    allowed: {"xfail": "unexpected success", "pin": "red"} | refused: {"xfail": "unexpected success", "pin": "red"}
+[OverflowError caught, then waits without bound -> F2 gone]
+    allowed: {"xfail": "red in setUp", "pin": "red in setUp"} | refused: {"xfail": "red in setUp", "pin": "red in setUp"}
+[waits in slices of 1 s -> F2 gone]
+    allowed: {"xfail": "unexpected success", "pin": "red"} | refused: {"xfail": "unexpected success", "pin": "red"}
+[join() instead of Event.wait -> F2 gone]
+    allowed: {"xfail": "red in setUp", "pin": "red in setUp"} | refused: {"xfail": "red in setUp", "pin": "red in setUp"}
+[settings refuse a deadline above TIMEOUT_MAX -> F2 gone]
+    allowed: {"xfail": "expected failure", "pin": "red"} | refused: {"xfail": "expected failure", "pin": "red"}
+[capped, but ANOTHER fault after the wait, huge deadline only -> F2 gone, other fault]
+    allowed: {"xfail": "expected failure", "pin": "red"} | refused: {"xfail": "expected failure", "pin": "red"}
+[capped, but an OverflowError raised by hand after the wait -> F2 gone, other fault]
+    allowed: {"xfail": "expected failure", "pin": "red"} | refused: {"xfail": "expected failure", "pin": "red"}
+[the lookup is skipped -> F2 not reached]
+    allowed: {"xfail": "red in setUp", "pin": "red in setUp"} | refused: {"xfail": "red in setUp", "pin": "red in setUp"}

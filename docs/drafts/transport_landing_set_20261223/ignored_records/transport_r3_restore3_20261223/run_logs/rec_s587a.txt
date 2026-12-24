@@ -1,0 +1,7 @@
+$ python docs/drafts/fetch_transport_attack6_20261222/tests_s587a.py
+................
+----------------------------------------------------------------------
+Ran 16 tests in 23.354s
+
+OK
+rc=0 secs=24

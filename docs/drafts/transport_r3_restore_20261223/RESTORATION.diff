@@ -1,0 +1,107 @@
+--- a/tests/test_scraper_fetch_transport_attack_s553a.py
++++ b/tests/test_scraper_fetch_transport_attack_s553a.py
+@@ -245,6 +245,47 @@
+ HAVE_OPENSSL = shutil.which("openssl") is not None
+ 
+ 
++class _WaitsAfterStop:
++    """Notes every call that can wait, made by this thread under the transport's own code, in
++    order. It reads no clock: a slow machine changes when the calls happen, not which are made."""
++
++    TLS = ("do_handshake", "read")  # the TLS object's own two calls; the stop comes out of one of them
++    OTHER = ("sleep", "acquire", "select", "poll", "recv", "recv_into", "shutdown", "pause", "sigtimedwait", "waitpid")
++
++    def __enter__(self):
++        self.calls: list[tuple[str, bool]] = []  # (name, is one of TLS)
++        self.first_raised = None  # index of the first TLS call that raised
++        self._old = sys.getprofile()
++        sys.setprofile(self._note)
++        return self
++
++    def __exit__(self, *_exc):
++        sys.setprofile(self._old)
++
++    def _note(self, frame, event, arg):
++        if event not in ("c_call", "c_exception"):
++            return
++        name = arg.__name__
++        tls = name in self.TLS and type(getattr(arg, "__self__", None)).__name__ == "_SSLSocket"
++        if not tls and name not in self.OTHER:
++            return
++        while frame is not None and frame.f_globals is not vars(T):
++            frame = frame.f_back
++        if frame is None:
++            return  # the test's own call, not the transport's
++        if event == "c_call":
++            self.calls.append((name, tls))
++        elif tls and self.first_raised is None:
++            self.first_raised = len(self.calls) - 1
++
++    def late(self) -> list[str]:
++        """The waits after the stop: after the first TLS call that raised, else after the last one."""
++        stop = self.first_raised
++        if stop is None:
++            stop = max((i for i, (_n, tls) in enumerate(self.calls) if tls), default=len(self.calls))
++        return [n for n, _tls in self.calls[stop + 1:]]
++
++
+ class TlsBase(unittest.TestCase):
+     @classmethod
+     def setUpClass(cls) -> None:
+@@ -683,10 +724,12 @@
+                 time.sleep(0.25)
+             sent_all.set()
+         port = self.serve([h])
+-        r, _ = self.call(port, timeout=10.0, deadline=1.5)
++        with _WaitsAfterStop() as waits:
++            r, _ = self.call(port, timeout=10.0, deadline=1.5)
+         # Order of events, not a clock: the call ended while the 5 s drip was still running.
+         self.assertFalse(sent_all.is_set(), "the call returned only after the server had sent everything")
+         self.assertIsInstance(r, T.SendDeadlineExceeded)
++        self.assertEqual(waits.late(), [], "the transport waited again after the deadline stop")
+ 
+     def test_GAP1_tls_handshake_is_not_bounded_by_the_deadline(self):
+         """G1 stated limit: the server accepts TCP and never answers the TLS handshake. With
+@@ -701,11 +744,13 @@
+             let_go.set()
+ 
+         port = self.serve([hold])
+-        r, el = self.call(port, timeout=2.0, deadline=0.5)
++        with _WaitsAfterStop() as waits:
++            r, el = self.call(port, timeout=2.0, deadline=0.5)
+         self.assertFalse(let_go.is_set(), "the call returned only after the server let go")
+         stop_srv.set()
+         self.assertIsInstance(r, T.SendTimeout)
+         self.assertGreaterEqual(el, 1.8)  # a delay can only make this longer
++        self.assertEqual(waits.late(), [], "the transport waited again after the handshake timed out")
+ 
+ 
+ def _robots(cd_lines: str) -> R:
+--- a/tests/test_scraper_fetch_transport_mutants.py
++++ b/tests/test_scraper_fetch_transport_mutants.py
+@@ -1018,6 +1018,25 @@
+         "    finished = lookup_done.wait(timeout=remaining_lookup)\n",
+         "    finished = lookup_done.wait()\n",
+     ),
++    (
++        "R3 GAP 1: handshake timeout handed back 2 s late",
++        "transport",
++        "            error_cls = SendTimeout\n",
++        (
++            "            __import__('time').sleep(2.0)\n"
++            "            error_cls = SendTimeout\n"
++        ),
++    ),
++    (
++        "R3 GAP 1: body deadline stop handed back 2 s late",
++        "transport",
++        "            err = error_cls()\n",
++        (
++            "            if headers_received and error_cls is SendDeadlineExceeded:\n"
++            "                __import__('time').sleep(2.0)\n"
++            "            err = error_cls()\n"
++        ),
++    ),
+ )
+ 
+ 

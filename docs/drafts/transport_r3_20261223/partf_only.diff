@@ -1,0 +1,365 @@
+diff -ruN a/docs/drafts/transport_test_fixes_20261223/LIMITS_TEXT_for_R3.md b/docs/drafts/transport_test_fixes_20261223/LIMITS_TEXT_for_R3.md
+--- a/docs/drafts/transport_test_fixes_20261223/LIMITS_TEXT_for_R3.md	2026-12-23 11:24:01.362457612 -0800
++++ b/docs/drafts/transport_test_fixes_20261223/LIMITS_TEXT_for_R3.md	2026-12-23 11:33:30.284118908 -0800
+@@ -33,3 +33,13 @@
+ 
+ A failure counts as a kill only if the clean source then passes and the mutant fails again at the same test. A slowdown that hits both mutant
+ runs of a test that still depends on a clock, and misses the clean run between them, can still give a kill.
++
++The clean control compares the names of the tests that ran with a pinned list for each suite. It checks names, not bodies:
++
++- A test emptied under its own name keeps the control green (measured). Two tests of one class that trade names do too, but then both still run.
++- `test_GAP3_` in s553a is outside the runner and outside its list, because it starts the runner itself.
++- Asked to run a test-file change on a suite other than main, the runner still prints `PASS` without running it (R2 limit B5). Its own loop never asks.
++
++A module change that makes the wait for the lookup 2 s too long passes all four suites of the runner. A test in s565a, which the runner does not run, catches it.
++The s553a checks of the slow body and of the handshake now allow a longer overrun than their old clock limits did. With the handshake's time limit
++2 s too long, s553a is green where the R2 form was red; the main suite is red in both. So the runner still sees it, by the main suite alone.
+diff -ruN a/tests/test_scraper_fetch_transport_attack_s565a.py b/tests/test_scraper_fetch_transport_attack_s565a.py
+--- a/tests/test_scraper_fetch_transport_attack_s565a.py	2026-12-23 11:24:01.363457625 -0800
++++ b/tests/test_scraper_fetch_transport_attack_s565a.py	2026-12-23 11:24:34.502879333 -0800
+@@ -23,6 +23,7 @@
+ import os
+ from pathlib import Path
+ import random
++import re
+ import shutil
+ import socket
+ import subprocess
+@@ -779,6 +780,56 @@
+         ))
+         self.assertIn("s565a: no-op: SURVIVED", out)
+ 
++    # --- Beta R2 Q5, last paragraph: which tests ran, not only how many --------------------
++
++    BETA_VICTIM = "test_no_request_after_refused_location"
++
++    def test_a_control_that_ran_other_tests_is_never_green(self):
++        """Beta's own case first: a real test swapped for an empty one of another name, so the
++        count stays 26. Then one removed, one added, two swapped, and a test moved to another
++        class. Every one must be red and must name the tests."""
++        name = "    def {}(self) -> None:\n"
++        empty = name + "        pass\n\n"
++        one, two = self.BETA_VICTIM, "test_sleep_that_raises_sends_nothing_more_and_frees_lock"
++        end = "\n\nif __name__ == \"__main__\":\n"
++        for case, edits, missing, extra in (
++            ("Beta's swap", [(name.format(one), empty.format("test_empty_a") + name.format("_off_a"))],
++             [one], ["test_empty_a"]),
++            ("one removed", [(name.format(one), name.format("_off_a"))], [one], []),
++            ("one added", [(name.format(one), empty.format("test_empty_a") + name.format(one))],
++             [], ["test_empty_a"]),
++            ("two swapped", [(name.format(one), empty.format("test_empty_a") + name.format("_off_a")),
++                             (name.format(two), empty.format("test_empty_b") + name.format("_off_b"))],
++             [one, two], ["test_empty_a", "test_empty_b"]),
++            ("moved to another class", [
++                (name.format(one), name.format("_off_a")),
++                (end, "\n\nclass TestElsewhere(unittest.TestCase):\n" + empty.format(one) + end)],
++             [one], [one]),
++        ):
++            with self.subTest(case=case):
++                d, _n = self._one_suite_runner("s536a", noop_row=False)
++                for old, new in edits:
++                    self._replace_once(d / "tests" / _SUITES[1], old, new)
++                r = self._runner(d, "--clean-only")
++                self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
++                self.assertNotIn("GREEN", r.stdout)
++                m = re.search(r"first=NAME_MISMATCH:missing=(\S+) extra=(\S+)\)", r.stderr)
++                self.assertIsNotNone(m, r.stderr)
++                got = [[] if g == "none" else [x.split(".")[1] for x in g.split(",")] for g in m.groups()]
++                self.assertEqual([sorted(g) for g in got], [sorted(missing), sorted(extra)])
++
++    def test_the_pinned_names_agree_with_the_pinned_counts(self):
++        mod = self._load_runner(REPO, "_s565a_runner_names")
++        self.assertEqual(set(mod._EXPECTED_TEST_NAMES), set(mod._SUITE_ORDER))
++        for label, names in mod._EXPECTED_TEST_NAMES.items():
++            with self.subTest(suite=label):
++                self.assertEqual(len(set(names)), len(names))
++                self.assertEqual(len(names), mod._EXPECTED_EXECUTED[label])
++                self.assertLessEqual(mod._EXPECTED_XFAIL_IDS[label], set(names))
++                self.assertIsNone(mod._name_mismatch(label, names))
++                self.assertIsNotNone(mod._name_mismatch(label, names[1:]))
++                self.assertIsNotNone(mod._name_mismatch(label, names[1:] + names[1:2]))
++
+     # --- the two A1 lines ------------------------------------------------------------------
+ 
+     def test_row_55_is_a_problem_where_urlunsplit_keeps_an_empty_authority(self):
+diff -ruN a/tests/test_scraper_fetch_transport_mutants.py b/tests/test_scraper_fetch_transport_mutants.py
+--- a/tests/test_scraper_fetch_transport_mutants.py	2026-12-23 11:24:01.363457625 -0800
++++ b/tests/test_scraper_fetch_transport_mutants.py	2026-12-23 11:24:28.518802138 -0800
+@@ -3,6 +3,7 @@
+ from __future__ import annotations
+ 
+ import argparse
++from collections import Counter
+ from collections.abc import Sequence
+ import importlib.util
+ import io
+@@ -35,6 +36,198 @@
+     "s545a": 41,
+     "s553a": 46,
+ }
++# Which tests must run, by name, in each suite (Beta R2 Q5; ruling 2026-12-23 10:56 AM). The
++# names of the tests that ran must equal this list: one missing, extra or renamed is
++# NAME_MISMATCH, never PASS. Adding or renaming a test means editing this list on purpose.
++# s553a's test_GAP3_ is left out here because the runner leaves it out.
++_EXPECTED_TEST_NAMES: dict[str, tuple[str, ...]] = {
++    "main": (
++        "TestNetworkTripwire.test_01_tripwire_trips_on_all_socket_primitives",
++        "TestNetworkTripwire.test_02_https_sender_hits_tripwire_without_mock",
++        "TestRound1FixesAndRules.test_c01_robots_redirect_to_listed_page_and_cross_host_loop",
++        "TestRound1FixesAndRules.test_c02_retry_after_long_digits_leading_zeros_and_multiple_headers",
++        "TestRound1FixesAndRules.test_c03_unexpected_send_errors_malformed_response_and_base_exceptions",
++        "TestRound1FixesAndRules.test_c04_robots_utf8_bom_stripped_and_invalid_utf8_refused",
++        "TestRound1FixesAndRules.test_c05_https_sender_maps_unexpected_exceptions_and_always_closes",
++        "TestRound1FixesAndRules.test_c06_fetch_run_constructor_validates_directly",
++        "TestRound1FixesAndRules.test_c07_hosts_dot_and_inet_aton_checked_without_socket",
++        "TestRound1FixesAndRules.test_c08_wait_loop_rechecks_clock_and_stops_on_clock_stuck",
++        "TestRound1FixesAndRules.test_c09_body_size_and_request_deadline_limits",
++        "TestRound1FixesAndRules.test_c10_relative_single_slash_redirects",
++        "TestRound1FixesAndRules.test_c11_crawl_delay_honoured_up_to_limit_and_over_limit_closes_host",
++        "TestRound1FixesAndRules.test_c12_body_cuts_short_body_and_tls_boundaries",
++        "TestRound1FixesAndRules.test_c13_and_attack_survivor_killers",
++        "TestRound2FixesAndRules.test_r2_c01_every_socket_read_timed_and_timeout_capped",
++        "TestRound2FixesAndRules.test_r2_c02_wire_bytes_counted_with_overhead_allowance",
++        "TestRound2FixesAndRules.test_r2_c03_fetchrun_deadline_checked_for_any_sender",
++        "TestRound2FixesAndRules.test_r2_c04_crawl_delay_decimal_longest_invalid_and_groups",
++        "TestRound2FixesAndRules.test_r2_c05_tls_cut_vs_proper_close_on_lengthless_body",
++        "TestRound2FixesAndRules.test_r2_c06_run_broken_on_clock_sleep_or_record_fault",
++        "TestRound2FixesAndRules.test_r2_c07_n1_no_body_bytes_in_frames_and_n4_no_backslash_path",
++        "TestRound2FixesAndRules.test_r2_c08_docstring_and_attack_mutant_killers",
++        "TestRound3FixesAndRules.test_r3_g1_bounded_name_lookup",
++        "TestRound3FixesAndRules.test_r3_g2_malformed_listed_path_refused",
++        "TestRound3FixesAndRules.test_r3_g4_42_pre_read_deadline_boundary",
++        "TestRound3FixesAndRules.test_r3_g4_m38_robots_group_boundary",
++        "TestRound4R1EncodedSeparators.test_r4_r1_refused_encoded_separators_and_paired_allowed_request_lines",
++        "TestRound4R2RobotsTracebackLeak.test_r4_r2_malformed_robots_rule_has_no_context_or_marker_and_closes_host",
++        "TestRound4R2RobotsTracebackLeak.test_r4_r2_timed_counting_reader_timeout_raises_outside_except",
++        "TestRound5Step1PathRuleAndProperty.test_r5_r51_fixed_refused_and_accepted_cases_with_real_reader_and_wire",
++        "TestRound5Step1PathRuleAndProperty.test_r5_r52_property_5000_random_paths_against_real_reader_and_wire",
++        "TestRound5Step1PathRuleAndProperty.test_r5_r53_x24_catch_does_not_swallow_unrelated_oserror",
++        "TestRule10Success200Only.test_only_status_200_succeeds_others_return_bad_status",
++        "TestRule11To13PageRecordAndLeakGuards.test_failed_request_records_zero_bytes_and_system_clock",
++        "TestRule11To13PageRecordAndLeakGuards.test_fetched_page_fields_sha256_dispatch_time_and_records",
++        "TestRule11To13PageRecordAndLeakGuards.test_marker_never_leaks_and_exception_chain_is_clean",
++        "TestRule14HttpsSender.test_https_sender_error_mappings_and_close_on_error",
++        "TestRule14HttpsSender.test_https_sender_has_no_tls_disable_switch",
++        "TestRule14HttpsSender.test_https_sender_method_headers_timeout_tls_and_close_on_success",
++        "TestRule1And2SettingsAndOpenFetchRun.test_missing_cap_or_timeout_fails_with_code_and_calls_nothing",
++        "TestRule1And2SettingsAndOpenFetchRun.test_refuses_bool_nan_inf_wrong_types_and_bounds",
++        "TestRule1And2SettingsAndOpenFetchRun.test_refuses_invalid_hosts_paths_and_user_agents",
++        "TestRule1And2SettingsAndOpenFetchRun.test_settings_and_allowed_page_have_no_defaults_and_are_frozen",
++        "TestRule1And2SettingsAndOpenFetchRun.test_valid_boundary_settings_accepted",
++        "TestRule3And4OrderLockAndGap.test_gap_measured_from_end_of_request_to_start_of_next_per_host",
++        "TestRule3And4OrderLockAndGap.test_not_listed_refused_before_closed_host_or_any_request",
++        "TestRule3And4OrderLockAndGap.test_single_run_lock_serializes_concurrent_fetch_calls",
++        "TestRule5Caps.test_host_cap_exact_boundary_blocks_host_while_other_host_works",
++        "TestRule5Caps.test_retries_and_redirects_count_even_when_cap_checked_later",
++        "TestRule5Caps.test_run_cap_exact_boundary_counts_robots_retries_and_redirects",
++        "TestRule6RetriesAndBackoff.test_backoff_ceiling_reached",
++        "TestRule6RetriesAndBackoff.test_no_retry_on_404_400_401_403_204_or_tls_error",
++        "TestRule6RetriesAndBackoff.test_owner_backoff_5_then_10_on_retryable_failures",
++        "TestRule6RetriesAndBackoff.test_retry_budget_shared_across_redirect_hops_and_separate_for_robots",
++        "TestRule7RetryAfter.test_longest_of_backoff_gap_retry_after_and_malformed_ignored",
++        "TestRule7RetryAfter.test_retry_after_120_allowed_and_121_closes_host_even_with_no_retry_left",
++        "TestRule7RetryAfter.test_retry_after_http_date_limits_and_next_page_carryover",
++        "TestRule8Robots.test_robots_disallowed_closes_host_for_run_while_other_host_works",
++        "TestRule8Robots.test_robots_read_once_404_and_410_allow_and_never_calls_read",
++        "TestRule8Robots.test_unreadable_robots_cases_close_host",
++        "TestRule9And10RedirectsAndStatus.test_cross_host_redirect_disallowed_by_target_robots_closes_only_target",
++        "TestRule9And10RedirectsAndStatus.test_redirect_refusals_not_listed_loop_and_bad_redirect",
++        "TestRule9And10RedirectsAndStatus.test_redirects_301_302_303_307_308_and_port_443_and_cross_host_robots",
++        "TestRule9And10RedirectsAndStatus.test_robots_redirect_to_listed_host_robots",
++    ),
++    "s536a": (
++        "TestHttpsSenderHeld.test_no_proxy_from_environment",
++        "TestHttpsSenderHeld.test_parse_failures_map_to_connection_error_without_text",
++        "TestHttpsSenderHeld.test_read_time_errors",
++        "TestHttpsSenderHeld.test_redirect_is_returned_not_followed",
++        "TestLockHeld.test_sleep_that_raises_sends_nothing_more_and_frees_lock",
++        "TestLockHeld.test_threads_serialise_and_lock_freed_after_failure",
++        "TestOpenFaults.test_F1_robots_redirect_to_listed_page_reads_robots_once",
++        "TestOpenFaults.test_F2_retry_after_309_digits_closes_host",
++        "TestOpenFaults.test_F2b_retry_after_4301_digits_closes_host",
++        "TestOpenFaults.test_F3_sender_exception_text_does_not_escape",
++        "TestOpenFaults.test_F3b_failed_send_still_keeps_the_gap_and_is_recorded",
++        "TestOpenFaults.test_F3c_plain_send_error_maps_to_a_code",
++        "TestOpenFaults.test_F4_robots_with_bom_is_honoured",
++        "TestOpenFaults.test_F5_https_sender_maps_any_read_error_without_text",
++        "TestOpenFaults.test_G1_fetchrun_constructor_validates",
++        "TestOpenFaults.test_G2_hex_ip_host_refused",
++        "TestOpenFaults.test_G3_gap_kept_when_sleep_returns_early",
++        "TestOpenFaults.test_N1_send_response_repr_has_no_header_text",
++        "TestRedirectFormsHeld.test_accepted_forms_go_only_to_the_listed_page",
++        "TestRedirectFormsHeld.test_no_request_after_refused_location",
++        "TestRedirectFormsHeld.test_two_location_headers_any_case",
++        "TestRetryAfterValuesHeld.test_values",
++        "TestSurvivorKillersHeld.test_dispatch_time_is_the_start_of_the_request",
++        "TestSurvivorKillersHeld.test_redirect_into_a_closed_host_sends_nothing_there",
++        "TestSurvivorKillersHeld.test_robots_chain_back_to_a_host_in_progress_is_a_loop",
++        "TestSurvivorKillersHeld.test_robots_group_for_our_agent_beats_star",
++    ),
++    "s545a": (
++        "TestOpenFaults.test_A1_trailer_flood_is_neither_sized_nor_timed",
++        "TestOpenFaults.test_A2_end_of_body_after_the_deadline_is_success",
++        "TestOpenFaults.test_A3_fetchrun_does_not_check_the_deadline",
++        "TestOpenFaults.test_A4_reads_continue_after_the_deadline_in_1xx_and_chunk_lines",
++        "TestOpenFaults.test_D1_decimal_crawl_delay_over_limit_is_ignored",
++        "TestOpenFaults.test_D2_decimal_crawl_delay_under_limit_is_ignored",
++        "TestOpenFaults.test_F1_clock_fault_after_send_loses_the_gap",
++        "TestOpenFaults.test_F2_partial_page_bytes_live_in_the_raised_exception",
++        "TestReadyAndBriefHeld.test_docstring_names_the_robots_limit",
++        "TestRuleASettingsHeld.test_bad_values_refused",
++        "TestRuleASettingsHeld.test_fetchrun_constructor_refuses_the_same",
++        "TestRuleASettingsHeld.test_missing_field_has_no_default",
++        "TestRuleASettingsHeld.test_none_is_cap_or_timeout_not_set",
++        "TestRuleASettingsHeld.test_send_receives_both_limits",
++        "TestRuleASizeHeld.test_fetchrun_body_over_limit_not_retried_and_counted_once",
++        "TestRuleASizeHeld.test_https_sender_boundary_content_length_and_lengthless",
++        "TestRuleASizeHeld.test_robots_over_limit_is_unreadable",
++        "TestRuleBRedirectsHeld.test_empty_and_two_locations",
++        "TestRuleBRedirectsHeld.test_followed",
++        "TestRuleBRedirectsHeld.test_loop_that_does_not_pass_the_first_page",
++        "TestRuleBRedirectsHeld.test_refused_without_a_further_request",
++        "TestRuleBRedirectsHeld.test_relative_hop_obeys_robots_caps_and_size",
++        "TestRuleBRedirectsHeld.test_relative_loop_and_leave_and_return",
++        "TestRuleBRedirectsHeld.test_robots_relative_redirect_to_listed_page_reads_robots_once",
++        "TestRuleDCrawlDelayHeld.test_integer_values",
++        "TestRuleDCrawlDelayHeld.test_limit_setting_is_the_bound",
++        "TestRuleDCrawlDelayHeld.test_other_agent_group_does_not_apply",
++        "TestRuleDCrawlDelayHeld.test_over_limit_closes_after_one_request",
++        "TestRuleERetryAfterHeld.test_a_later_longer_value_raises_the_wait",
++        "TestRuleERetryAfterHeld.test_any_value_over_limit_closes",
++        "TestRuleERetryAfterHeld.test_longer_wins_any_order_and_form",
++        "TestRuleFCutHeld.test_cut_is_retried_with_backoff_and_counted_once_per_try",
++        "TestRuleFCutHeld.test_cut_then_success_returns_only_the_full_page",
++        "TestRuleFCutHeld.test_https_sender_cuts_carry_no_page_bytes",
++        "TestRuleFCutHeld.test_odd_byte_counts_from_a_sender_record_zero",
++        "TestRuleGHostsHeld.test_listed_forms",
++        "TestRuleGHostsHeld.test_no_accepted_host_parses_as_an_address",
++        "TestStateHeld.test_keyboard_interrupt_in_send_stores_end_and_record",
++        "TestStateHeld.test_record_raising_keeps_end_time_and_frees_lock",
++        "TestStateHeld.test_two_threads_never_overlap",
++        "TestTlsCutOnLengthlessBody.test_F3_tls_cut_on_lengthless_body_returns_the_partial_page",
++    ),
++    "s553a": (
++        "TestFindings.test_GAP2_listed_path_with_bracket_authority_refused_invalid_path",
++        "TestFindings.test_NIT1_pin_returns_200_with_chunk_framing_in_page",
++        "TestFindings.test_NIT1_transfer_encoding_other_than_bare_chunked_returns_the_framing_as_the_page",
++        "TestFindings.test_NIT2_pin_returns_first_content_length_bytes",
++        "TestFindings.test_NIT2_two_different_content_lengths_return_a_page",
++        "TestFindings.test_NIT3_content_encoding_is_not_checked",
++        "TestFindings.test_NIT3_pin_returns_gzip_prefix_bytes_as_supplied",
++        "TestFindings.test_NIT4_other_base_exception_from_send_escapes_uncoded",
++        "TestFindings.test_NIT4_pin_other_base_exception_escapes_as_custom_exception",
++        "TestFindingsTls.test_NIT5_cut_before_the_headers_end_is_a_tls_error_and_never_retried",
++        "TestFindingsTls.test_NIT5_pin_partial_status_line_cut_gives_send_tls_error_and_one_attempt",
++        "TestNewSurfaceClockBackwards.test_clock_that_stops_during_a_wait_sends_nothing",
++        "TestNewSurfaceClockBackwards.test_gap_holds_when_the_clock_goes_back_between_fetches",
++        "TestNewSurfaceFraming.test_compressed_bodies_are_never_inflated",
++        "TestNewSurfaceFraming.test_content_length_cases",
++        "TestNewSurfaceFraming.test_header_floods",
++        "TestNewSurfaceFraming.test_hostile_chunk_sizes",
++        "TestNewSurfaceRedirects.test_chain_back_to_the_start_is_a_loop",
++        "TestNewSurfaceRedirects.test_followed",
++        "TestNewSurfaceRedirects.test_refused",
++        "TestNewSurfaceRobots.test_cases",
++        "TestPoint1HardStop.test_100_continue_flood_and_chunk_size_lines_are_timed",
++        "TestPoint1HardStop.test_G4_42_pre_read_deadline_boundary_attempts_no_read",
++        "TestPoint1HardStop.test_chunked_trailers_are_timed_and_counted",
++        "TestPoint1HardStop.test_fetchrun_checks_the_deadline_for_any_sender",
++        "TestPoint1HardStop.test_never_ending_headers_stop_at_the_deadline",
++        "TestPoint1HardStop.test_slow_drip_body_under_per_read_timeout_stops_at_the_deadline",
++        "TestPoint1HardStop.test_wire_bytes_over_the_allowance_fail_even_with_a_small_body",
++        "TestPoint1LookupBound.test_GAP1_lookup_phase_is_bounded_by_the_deadline",
++        "TestPoint1TlsLocal.test_GAP1_tls_handshake_is_not_bounded_by_the_deadline",
++        "TestPoint1TlsLocal.test_slow_drip_body_over_tls_stops_at_the_deadline",
++        "TestPoint2And3CrawlDelay.test_G4_M38_robots_group_boundary_uses_robotparser_chosen_delay",
++        "TestPoint2And3CrawlDelay.test_decimals_are_honoured",
++        "TestPoint2And3CrawlDelay.test_group_choice_matches_pythons_reader_on_random_files",
++        "TestPoint2And3CrawlDelay.test_hostile_forms_close_the_host",
++        "TestPoint2And3CrawlDelay.test_only_the_chosen_group_counts",
++        "TestPoint2And3CrawlDelay.test_over_sixty_closes_after_the_robots_read_only",
++        "TestPoint2And3CrawlDelay.test_two_values_in_one_group_take_the_longer",
++        "TestPoint4And5InFetchRun.test_cut_is_retried_with_waits_and_each_count_is_recorded",
++        "TestPoint4And5TlsCut.test_clean_tls_close_on_lengthless_page_is_a_page",
++        "TestPoint4And5TlsCut.test_cut_on_lengthless_page_fails_and_keeps_only_the_count",
++        "TestPoint4And5TlsCut.test_cut_short_of_content_length_fails",
++        "TestPoint4And5TlsCut.test_limit_is_stated_in_the_docstring",
++        "TestPoint6FailClosed.test_every_fault_position_breaks_the_run_with_one_fixed_code",
++        "TestPoint7OwnersYesNoSwitch.test_docstring_states_the_owners_yes_and_the_dry_run",
++        "TestPoint7OwnersYesNoSwitch.test_there_is_no_switch_in_the_code",
++    ),
++}
+ _EXPECTED_XFAIL_IDS: dict[str, frozenset[str]] = {
+     "main": frozenset(),
+     "s536a": frozenset(),
+@@ -58,6 +251,7 @@
+     "UNEXPECTED_SUCCESS": 7,
+     "COUNT_MISMATCH": 8,
+     "XFAIL_MISMATCH": 9,
++    "NAME_MISMATCH": 10,
+ }
+ 
+ # Rows declared known equivalent (owner ruling 2026-12-22 9:42 PM). Key: 1-based row id.
+@@ -859,12 +1053,24 @@
+     return filtered
+ 
+ 
++class _NamedResult(unittest.TextTestResult):
++    """Notes the name of every test that starts, so the runner can say WHICH tests ran."""
++
++    def __init__(self, *args, **kwargs) -> None:
++        super().__init__(*args, **kwargs)
++        self.started_names: list[str] = []
++
++    def startTest(self, test) -> None:
++        self.started_names.append(_test_id(test))
++        super().startTest(test)
++
++
+ def _run_suite(
+     test_mod: types.ModuleType,
+     *,
+     failfast: bool,
+     exclude_prefixes: tuple[str, ...] = (),
+-) -> unittest.TestResult:
++) -> _NamedResult:
+     suite = unittest.defaultTestLoader.loadTestsFromModule(test_mod)
+     if exclude_prefixes:
+         suite = _filter_suite(suite, exclude_prefixes=exclude_prefixes)
+@@ -872,6 +1078,7 @@
+         stream=io.StringIO(),
+         failfast=failfast,
+         verbosity=0,
++        resultclass=_NamedResult,
+     )
+     return runner.run(suite)
+ 
+@@ -905,6 +1112,16 @@
+     return assertion_failures, errors
+ 
+ 
++def _name_mismatch(label: str, ran: Sequence[str]) -> str | None:
++    """None when exactly the pinned tests ran, each once; otherwise which are missing or extra."""
++    want, got = Counter(_EXPECTED_TEST_NAMES[label]), Counter(ran)
++    if want == got:
++        return None
++    missing = ",".join(sorted((want - got).elements())) or "none"
++    extra = ",".join(sorted((got - want).elements())) or "none"
++    return f"missing={missing} extra={extra}"
++
++
+ def _first_item_name(items: Sequence[tuple[object, str]]) -> str:
+     if not items:
+         return "none"
+@@ -1018,6 +1235,10 @@
+         first = _first_item_name(assertion_failures)
+         print(f"FAIL {executed} {first}", flush=True)
+         return _STATUS_EXIT_CODES["FAIL"]
++    wrong_names = _name_mismatch(label, res.started_names)
++    if wrong_names is not None:
++        print(f"NAME_MISMATCH {executed} {wrong_names}", flush=True)
++        return _STATUS_EXIT_CODES["NAME_MISMATCH"]
+     expected_executed = _EXPECTED_EXECUTED[label]
+     if executed != expected_executed:
+         print(f"COUNT_MISMATCH {executed} expected={expected_executed}", flush=True)

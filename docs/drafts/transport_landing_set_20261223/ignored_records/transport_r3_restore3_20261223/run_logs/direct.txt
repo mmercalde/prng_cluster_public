@@ -1,0 +1,155 @@
+[1] ignore Retry-After | main:TestRound1FixesAndRules.test_c02_retry_after_long_digits_leading_zeros_and_multiple_headers | RED | AssertionError: Lists differ: [5.0, 5.0] != [5.0, 120.0]
+[2] exceed the run cap | main:TestRule5Caps.test_retries_and_redirects_count_even_when_cap_checked_later | RED | AssertionError: 'SEND_FAILED' != 'RUN_CAP_REACHED'
+[3] exceed the host cap | main:TestRule5Caps.test_host_cap_exact_boundary_blocks_host_while_other_host_works | RED | AssertionError: 'BAD_STATUS' != 'HOST_CAP_REACHED'
+[4] fetch a page that is not listed | main:TestRound1FixesAndRules.test_c13_and_attack_survivor_killers | RED | AssertionError: 'SEND_FAILED' != 'NOT_LISTED'
+[5] drop the timeout argument | main:TestRule14HttpsSender.test_https_sender_method_headers_timeout_tls_and_close_on_success | RED | AssertionError: None != 7.5
+[6] retry a 404 | main:TestRule10Success200Only.test_only_status_200_succeeds_others_return_bad_status | RED | AssertionError: 'SEND_FAILED' != 'BAD_STATUS'
+[7] skip robots.txt | main:TestRound1FixesAndRules.test_c01_robots_redirect_to_listed_page_and_cross_host_loop | RED | AssertionError: 'BAD_STATUS' != 'ROBOTS_UNREADABLE'
+[8] certificate check off | main:TestRound3FixesAndRules.test_r3_g1_bounded_name_lookup | RED | AssertionError: unexpected SendError: SendConnectionError
+[9] send POST | main:TestRound4R1EncodedSeparators.test_r4_r1_refused_encoded_separators_and_paired_allowed_request_lines | RED | AssertionError: Lists differ: ['POST /data/public HTTP/1.1'] != ['GET /data/public HTTP/1.1']
+[10] leave retries out of the cap | main:TestRule5Caps.test_host_cap_exact_boundary_blocks_host_while_other_host_works | RED | AssertionError: 'BAD_STATUS' != 'HOST_CAP_REACHED'
+[11] leave redirects out of the cap | main:TestRule5Caps.test_retries_and_redirects_count_even_when_cap_checked_later | RED | AssertionError: 'SEND_FAILED' != 'RUN_CAP_REACHED'
+[12] fetch with no cap set | main:TestRound1FixesAndRules.test_c06_fetch_run_constructor_validates_directly | RED | AssertionError: FetchConfigError not raised
+[13] fetch with no timeout set | main:TestRule1And2SettingsAndOpenFetchRun.test_missing_cap_or_timeout_fails_with_code_and_calls_nothing | RED | AssertionError: FetchConfigError not raised
+[14] drop the gap | main:TestRound1FixesAndRules.test_c02_retry_after_long_digits_leading_zeros_and_multiple_headers | RED | AssertionError: Lists differ: [120.0] != [5.0, 120.0]
+[15] follow a redirect without the list check | main:TestRound1FixesAndRules.test_c10_relative_single_slash_redirects | RED | AssertionError: 'SEND_FAILED' != 'REDIRECT_NOT_LISTED'
+[16] read an unreadable robots file as "no robots file" | main:TestRound1FixesAndRules.test_c01_robots_redirect_to_listed_page_and_cross_host_loop | RED | AssertionError: 'BAD_STATUS' != 'ROBOTS_UNREADABLE'
+[17] put the sender's exception text in FetchError | main:TestRound1FixesAndRules.test_c12_body_cuts_short_body_and_tls_boundaries | RED | AssertionError: Unexpected FetchError: CONNECTION_ERROR: 
+[18] no backoff ceiling | main:TestRule6RetriesAndBackoff.test_backoff_ceiling_reached | RED | AssertionError: Lists differ: [5.0, 5.0, 10.0] != [5.0, 5.0, 8.0]
+[19] ask a closed host again | main:TestRound1FixesAndRules.test_c01_robots_redirect_to_listed_page_and_cross_host_loop | RED | AssertionError: FetchError not raised
+[20] let a connection through the tripwire | main:TestNetworkTripwire.test_01_tripwire_trips_on_all_socket_primitives | RED | AssertionError: NetworkTripwireError not raised
+[21] redirect into a closed host | main:TestRound1FixesAndRules.test_c13_and_attack_survivor_killers | RED | AssertionError: 'SEND_FAILED' != 'RETRY_AFTER_TOO_LONG'
+[22] dispatch time set to end time | main:TestRound1FixesAndRules.test_c13_and_attack_survivor_killers | RED | AssertionError: datetime.datetime(2026, 12, 22, 18, 0, 11, tzinfo=datetime.timezone.utc) != datetime.datetime(2026, 12, 22, 18, 0, 8, tzinfo
+[23] robots checked for '*' | main:TestRound1FixesAndRules.test_c13_and_attack_survivor_killers | RED | AssertionError: 'SEND_FAILED' != 'ROBOTS_DISALLOWED'
+[24] robots loop not detected | main:TestRound1FixesAndRules.test_c01_robots_redirect_to_listed_page_and_cross_host_loop | RED | AssertionError: Lists differ: [('al[33 chars]eta.invalid', '/robots.txt'), ('alpha.example', '/robots.txt')] != [('al[33 chars]eta.invalid',
+[25] change 1: robots redirect to listed page re-reads robots | main:TestRound1FixesAndRules.test_c01_robots_redirect_to_listed_page_and_cross_host_loop | RED | AssertionError: 'SEND_FAILED' != 'ROBOTS_UNREADABLE'
+[26] change 2: Retry-After takes first valid header instead of longest | main:TestRound1FixesAndRules.test_c02_retry_after_long_digits_leading_zeros_and_multiple_headers | RED | AssertionError: Lists differ: [5.0, 15.0] != [5.0, 45.0]
+[27] change 3: unexpected send error mapped to CONNECTION_ERROR | main:TestRound1FixesAndRules.test_c03_unexpected_send_errors_malformed_response_and_base_exceptions | RED | AssertionError: FetchError not raised
+[28] change 4: robots decoded without BOM strip | main:TestRound1FixesAndRules.test_c04_robots_utf8_bom_stripped_and_invalid_utf8_refused | RED | AssertionError: 'SEND_FAILED' != 'ROBOTS_DISALLOWED'
+[29] change 5: HttpsSender leaks unexpected read error text | main:TestRound1FixesAndRules.test_c05_https_sender_maps_unexpected_exceptions_and_always_closes | RED | AssertionError: Tuples differ: ('ZZMARKZZ',) != ()
+[30] change 6: FetchRun constructor skips settings validation | main:TestRound1FixesAndRules.test_c06_fetch_run_constructor_validates_directly | RED | AssertionError: FetchConfigError not raised
+[31] change 7: host without a dot accepted | main:TestRound1FixesAndRules.test_c07_hosts_dot_and_inet_aton_checked_without_socket | RED | AssertionError: FetchConfigError not raised
+[32] change 8: stuck monotonic clock ignored in wait loop | main:TestRound1FixesAndRules.test_c08_wait_loop_rechecks_clock_and_stops_on_clock_stuck | RED | AssertionError: 'ROBOTS_UNREADABLE' != 'CLOCK_STUCK'
+[33] change 9: HttpsSender omits body size cap check | main:TestRound1FixesAndRules.test_c09_body_size_and_request_deadline_limits | RED | AssertionError: SendBodyTooLarge not raised
+[34] change 10: single-slash relative redirect refused | main:TestRound1FixesAndRules.test_c10_relative_single_slash_redirects | RED | AssertionError: Unexpected FetchError: REDIRECT_NOT_LISTED
+[35] change 11: Crawl-delay over limit accepted | main:TestRound1FixesAndRules.test_c11_crawl_delay_honoured_up_to_limit_and_over_limit_closes_host | RED | AssertionError: 'BAD_STATUS' != 'CRAWL_DELAY_TOO_LONG'
+[36] change 12: short body with Content-Length accepted as complete | main:TestRound1FixesAndRules.test_c12_body_cuts_short_body_and_tls_boundaries | RED | AssertionError: SendConnectionError not raised
+[37] s545a C9: FetchRun skips body size re-check | main:TestRound2FixesAndRules.test_r2_c08_docstring_and_attack_mutant_killers | RED | AssertionError: FetchError not raised
+[38] s545a X03: negative bytes_received accepted | main:TestRound2FixesAndRules.test_r2_c08_docstring_and_attack_mutant_killers | RED | AssertionError: -5 != 0
+[39] s545a X15: redirect hops not added to seen | main:TestRound2FixesAndRules.test_r2_c08_docstring_and_attack_mutant_killers | RED | AssertionError: 'SEND_FAILED' != 'REDIRECT_LOOP'
+[40] s545a X19: later longer Retry-After not kept | main:TestRound2FixesAndRules.test_r2_c08_docstring_and_attack_mutant_killers | RED | AssertionError: Lists differ: [5.0, 7.0, 10.0] != [5.0, 7.0, 20.0]
+[41] s545a X24: robotparser ValueError escapes | main:TestRound2FixesAndRules.test_r2_c08_docstring_and_attack_mutant_killers | RED | AssertionError: uncoded exception escaped: ValueError
+[42] r2 change 1: socket reader omits deadline check | main:TestRound3FixesAndRules.test_r3_g4_42_pre_read_deadline_boundary | RED | AssertionError: SendResponse(status=200) is not an instance of <class '_scraper_fetch_transport_under_test.SendDeadlineExceeded'>
+[43] r2 change 1b: socket timeout not capped to remaining deadline | main:TestRound2FixesAndRules.test_r2_c01_every_socket_read_timed_and_timeout_capped | RED | AssertionError: Lists differ: [1.0, 1.0, 1.0, 1.0] != [1.0, 1.0, 0.9, 0.3]
+[44] r2 change 2: socket reader omits wire byte limit | main:TestRound2FixesAndRules.test_r2_c02_wire_bytes_counted_with_overhead_allowance | RED | AssertionError: SendResponse(status=200) is not an instance of <class '_scraper_fetch_transport_under_test.SendBodyTooLarge'>
+[45] r2 change 3: FetchRun omits post-send deadline check | main:TestRound2FixesAndRules.test_r2_c03_fetchrun_deadline_checked_for_any_sender | RED | AssertionError: 'RETRY_AFTER_TOO_LONG' != 'REQUEST_TOO_LONG'
+[46] r2 change 4a: Crawl-delay takes last value instead of longest | main:TestRound2FixesAndRules.test_r2_c04_crawl_delay_decimal_longest_invalid_and_groups | RED | AssertionError: 'SEND_FAILED' != 'CRAWL_DELAY_TOO_LONG'
+[47] r2 change 4b: malformed Crawl-delay ignored instead of ROBOTS_UNREADABLE | main:TestRound2FixesAndRules.test_r2_c04_crawl_delay_decimal_longest_invalid_and_groups | RED | AssertionError: 'SEND_FAILED' != 'ROBOTS_UNREADABLE'
+[48] r2 change 4c: decimal Crawl-delay rejected | main:TestRound2FixesAndRules.test_r2_c04_crawl_delay_decimal_longest_invalid_and_groups | RED | AssertionError: 'ROBOTS_UNREADABLE' != 'CRAWL_DELAY_TOO_LONG'
+[49] r2 change 5: TLS suppress_ragged_eofs left True | main:TestRound2FixesAndRules.test_r2_c05_tls_cut_vs_proper_close_on_lengthless_body | RED | AssertionError: FetchError not raised
+[50] r2 change 6: broken run allowed to continue | main:TestRound2FixesAndRules.test_r2_c06_run_broken_on_clock_sleep_or_record_fault | RED | AssertionError: FetchError not raised
+[51] r2 change 6b: clock/record fault in send ignored instead of RUN_BROKEN | main:TestRound2FixesAndRules.test_r2_c06_run_broken_on_clock_sleep_or_record_fault | RED | AssertionError: FetchError not raised
+[52] r2 change 7a (N1): last body piece retained in frame | main:TestRound2FixesAndRules.test_r2_c07_n1_no_body_bytes_in_frames_and_n4_no_backslash_path | RED | AssertionError: b'ZZMARKZZ' unexpectedly found in b'ZZMARKZZZZMARKZZZZMARKZZZZMARKZZZZMARKZZZZMARKZZ' : leaked in __call__:chunk_bytes
+[53] r2 change 7b (N4): backslash accepted in listed path | main:TestRound2FixesAndRules.test_r2_c07_n1_no_body_bytes_in_frames_and_n4_no_backslash_path | RED | AssertionError: FetchConfigError not raised
+[54] r3 G1: lookup wait omits deadline bound | main:TestRound3FixesAndRules.test_r3_g1_bounded_name_lookup | RED | AssertionError: expected SendDeadlineExceeded, got SendConnectionError
+[56] r3 G4 (M38): robots group not ended on Allow/Disallow/Request-rate | main:TestRound3FixesAndRules.test_r3_g4_m38_robots_group_boundary | RED | AssertionError: Lists differ: [5.0, 5.0] != [15.0, 15.0]
+[57] r3 G4 (#42/M01 recheck): socket reader omits pre-read deadline check | main:TestRound3FixesAndRules.test_r3_g4_42_pre_read_deadline_boundary | RED | AssertionError: SendResponse(status=200) is not an instance of <class '_scraper_fetch_transport_under_test.SendDeadlineExceeded'>
+[58] r5 R5.1 (was r4 R1): step-1 unquote omitted (encoded-separator refusal removed) | main:TestRound3FixesAndRules.test_r3_g2_malformed_listed_path_refused | RED | AssertionError: FetchConfigError not raised
+[59] r4 R2: malformed robots raise moved back inside except ValueError | main:TestRound4R2RobotsTracebackLeak.test_r4_r2_malformed_robots_rule_has_no_context_or_marker_and_closes_host | RED | AssertionError: ValueError("'ROBOTS_MARKER' does not appear to be an IPv4 or IPv6 address") is not None
+[60] r5 R5.1 (was r4 R1b): step-1 check omits lowercase hex digits | main:TestRound3FixesAndRules.test_r3_g2_malformed_listed_path_refused | RED | AssertionError: FetchConfigError not raised
+[61] r5 R5.1 (was r4 R1c): step-1 check omits query and percent delimiters | main:TestRound4R1EncodedSeparators.test_r4_r1_refused_encoded_separators_and_paired_allowed_request_lines | RED | AssertionError: FetchConfigError not raised
+[62] r4 R2b: _TimedCountingRawReader raises SendDeadlineExceeded inside except | main:TestRound4R2RobotsTracebackLeak.test_r4_r2_timed_counting_reader_timeout_raises_outside_except | RED | AssertionError: TimeoutError('HOST_OR_PATH_MARKER') is not None
+[63] r5 R5.1: step-1 rule check removed | main:TestRound3FixesAndRules.test_r3_g2_malformed_listed_path_refused | RED | AssertionError: FetchConfigError not raised
+[64] r5 R5.1: step-1 rule replaced by round-4 list of eight | main:TestRound3FixesAndRules.test_r3_g2_malformed_listed_path_refused | RED | AssertionError: FetchConfigError not raised
+[65] r5 R5.1: step-1 computed without re-parse (unquote only) | main:TestRound5Step1PathRuleAndProperty.test_r5_r51_fixed_refused_and_accepted_cases_with_real_reader_and_wire | RED | AssertionError: FetchConfigError not raised : expected INVALID_PATH for '/a;?x=1'
+[66] r5 R5.3: X24 check catch widened back to Exception | main:TestRound5Step1PathRuleAndProperty.test_r5_r53_x24_catch_does_not_swallow_unrelated_oserror | RED | AssertionError: uncoded exception escaped: OSError
+[67] R2 Q5: lookup wait has no bound, later deadline check kept | main:TestRound3FixesAndRules.test_r3_g1_bounded_name_lookup | RED | AssertionError: True is not false : the sender returned only after the resolver did
+[68] R3 GAP 1: handshake timeout handed back 2 s late | s553a:TestPoint1TlsLocal.test_GAP1_tls_handshake_is_not_bounded_by_the_deadline | RED | AssertionError: Lists differ: ['sleep'] != []
+[69] R3 GAP 1: body deadline stop handed back 2 s late | s553a:TestPoint1TlsLocal.test_slow_drip_body_over_tls_stops_at_the_deadline | RED | AssertionError: Lists differ: ['sleep'] != []
+[70] R3 GAP 1: 2 s wait between the TCP connect and the TLS handshake | s553a:TestPoint1LookupBound.test_GAP1_lookup_phase_is_bounded_by_the_deadline | RED | AssertionError: Lists differ: ['sleep'] != []
+[71] R3 GAP 1: cut-off lookup handed back 2 s late | s553a:TestPoint1LookupBound.test_GAP1_lookup_phase_is_bounded_by_the_deadline | RED | AssertionError: Lists differ: ['sleep'] != []
+[72] R3 GAP 1: lookup wait 2 s longer than the time left | s553a:TestPoint1LookupBound.test_GAP1_lookup_phase_is_bounded_by_the_deadline | RED | AssertionError: Lists differ: ['lookup wait of 2.4990341880038613 s, deadline 0.5 s'] != []
+[73] R3 GAP 1: failed lookup handed over 2 s late by its own thread | s553a:TestPoint1LookupBound.test_GAP1_lookup_phase_is_bounded_by_the_deadline | RED | AssertionError: Lists differ: ['sleep'] != []
+[74] R3 s684a GAP 1: socket time limit 2 s too long, set before the connect | main:TestRound3FixesAndRules.test_r3_g1_bounded_name_lookup | RED | AssertionError: Items in the first set but not the second:
+[75] R3 s684a GAP 1: socket time limit raised by 2 s just before the TLS handshake | main:TestRound3FixesAndRules.test_r3_g1_bounded_name_lookup | RED | AssertionError: Items in the first set but not the second:
+[rec] lookup: sleep 2 s after the wait ran out (s645a, s655a, s665a) | s553a:TestPoint1LookupBound.test_GAP1_lookup_phase_is_bounded_by_the_deadline | RED | AssertionError: Lists differ: ['sleep'] != []
+[rec] lookup: a second wait of 2 s (s645a) | s553a:TestPoint1LookupBound.test_GAP1_lookup_phase_is_bounded_by_the_deadline | RED | AssertionError: Lists differ: ['another event wait, 2.0 s'] != []
+[rec] lookup: wait 2 s too long (s645a) | s553a:TestPoint1LookupBound.test_GAP1_lookup_phase_is_bounded_by_the_deadline | RED | AssertionError: Lists differ: ['lookup wait of 2.4989855070016347 s, deadline 0.5 s'] != []
+[rec] every deadline stop 2 s late (s645a) | s553a:TestPoint1LookupBound.test_GAP1_lookup_phase_is_bounded_by_the_deadline | RED | AssertionError: Lists differ: ['sleep'] != []
+[rec] wait 2 s after connect, before the handshake (s664a, s665a) | s553a:TestPoint1LookupBound.test_GAP1_lookup_phase_is_bounded_by_the_deadline | RED | AssertionError: Lists differ: ['sleep'] != []
+[rec] wait 2.5 s after the headers (s665a): not on the kill list as a kill, skipped
+[rec] wait 2 s in the body loop near the deadline (s665a): not on the kill list as a kill, skipped
+[rec] body deadline 2 s too long (s665a): not on the kill list as a kill, skipped
+[rec] drains the body 2 s after the deadline (s665a): not on the kill list as a kill, skipped
+[rec] handshake limit 2 s too long (R3 request, limits) | main:TestRule14HttpsSender.test_https_sender_method_headers_timeout_tls_and_close_on_success | RED | AssertionError: 9.5 != 7.5
+[rec] handshake stop 2 s late by sleep (s645a/s655a/s665a) | s553a:TestPoint1TlsLocal.test_GAP1_tls_handshake_is_not_bounded_by_the_deadline | RED | AssertionError: Lists differ: ['sleep'] != []
+[rec] body stop 2 s late by sleep (s645a/s655a/s665a) | s553a:TestPoint1TlsLocal.test_slow_drip_body_over_tls_stops_at_the_deadline | RED | AssertionError: Lists differ: ['sleep'] != []
+[rec] handshake stop 2 s late by Event.wait (s645a/s655a/s665a) | s553a:TestPoint1TlsLocal.test_GAP1_tls_handshake_is_not_bounded_by_the_deadline | RED | AssertionError: Lists differ: ['acquire', 'acquire', 'acquire', 'acquire'] != []
+[rec] body stop 2 s late by Event.wait (s645a/s655a/s665a) | s553a:TestPoint1TlsLocal.test_slow_drip_body_over_tls_stops_at_the_deadline | RED | AssertionError: Lists differ: ['acquire', 'acquire', 'acquire', 'acquire'] != []
+[rec] handshake stop 2 s late by select (s645a/s655a/s665a) | s553a:TestPoint1TlsLocal.test_GAP1_tls_handshake_is_not_bounded_by_the_deadline | RED | AssertionError: Lists differ: ['select'] != []
+[rec] body stop 2 s late by select (s645a/s655a/s665a) | s553a:TestPoint1TlsLocal.test_slow_drip_body_over_tls_stops_at_the_deadline | RED | AssertionError: Lists differ: ['select'] != []
+[rec] handshake stop 2 s late by thread join (s645a/s655a/s665a) | s553a:TestPoint1TlsLocal.test_GAP1_tls_handshake_is_not_bounded_by_the_deadline | RED | AssertionError: Lists differ: ['acquire', 'acquire', 'acquire', 'acquire', 'acquire'] != []
+[rec] body stop 2 s late by thread join (s645a/s655a/s665a) | s553a:TestPoint1TlsLocal.test_slow_drip_body_over_tls_stops_at_the_deadline | RED | AssertionError: Lists differ: ['acquire', 'acquire', 'acquire', 'acquire', 'acquire'] != []
+[rec] handshake stop 2 s late by lock acquire (s645a/s655a/s665a) | s553a:TestPoint1TlsLocal.test_GAP1_tls_handshake_is_not_bounded_by_the_deadline | RED | AssertionError: Lists differ: ['acquire', 'acquire'] != []
+[rec] body stop 2 s late by lock acquire (s645a/s655a/s665a) | s553a:TestPoint1TlsLocal.test_slow_drip_body_over_tls_stops_at_the_deadline | RED | AssertionError: Lists differ: ['acquire', 'acquire'] != []
+[rec] handshake stop 2 s late by subprocess (s645a/s655a/s665a) | s553a:TestPoint1TlsLocal.test_GAP1_tls_handshake_is_not_bounded_by_the_deadline | RED | AssertionError: Lists differ: ['waitpid'] != []
+[rec] body stop 2 s late by subprocess (s645a/s655a/s665a) | s553a:TestPoint1TlsLocal.test_slow_drip_body_over_tls_stops_at_the_deadline | RED | AssertionError: Lists differ: ['waitpid'] != []
+[rec] handshake stop 2 s late by busy loop (s645a/s655a/s665a) | s553a:TestPoint1TlsLocal.test_GAP1_tls_handshake_is_not_bounded_by_the_deadline | RED | AssertionError: Lists differ: ['a loop that reads the clock'] != []
+[rec] body stop 2 s late by busy loop (s645a/s655a/s665a): not on the kill list as a kill, skipped
+[rec] handshake stop 2 s late by with lock: (s645a/s655a/s665a) | s553a:TestPoint1TlsLocal.test_GAP1_tls_handshake_is_not_bounded_by_the_deadline | RED | AssertionError: Lists differ: ['acquire', 'acquire', 'acquire', 'acquire', 'acquire'] != []
+[rec] body stop 2 s late by with lock: (s645a/s655a/s665a) | s553a:TestPoint1TlsLocal.test_slow_drip_body_over_tls_stops_at_the_deadline | RED | AssertionError: Lists differ: ['acquire', 'acquire', 'acquire', 'acquire', 'acquire'] != []
+[rec] handshake stop late by 'with lock:' alone, timer started early (s665a purelock) | s553a:TestPoint1LookupBound.test_GAP1_lookup_phase_is_bounded_by_the_deadline | RED | AssertionError: Lists differ: ['acquire'] != []
+[rec] body stop late by 'with lock:' alone, timer started early (s665a purelock): not on the kill list as a kill, skipped
+[rec] socket time limit 2 s too long, set in `_connect_with_timeout` (s684a GAP 1) | main:TestRound3FixesAndRules.test_r3_g1_bounded_name_lookup | RED | AssertionError: Items in the first set but not the second:
+[rec] socket time limit raised by 2 s just before the handshake (s684a GAP 1) | main:TestRound3FixesAndRules.test_r3_g1_bounded_name_lookup | RED | AssertionError: Items in the first set but not the second:
+[rec] no socket time limit, `None` set in `_connect_with_timeout` (s695a) | main:TestRound3FixesAndRules.test_r3_g1_bounded_name_lookup | RED | AssertionError: Items in the first set but not the second:
+[rec] no socket time limit, `None` set just before the handshake (s695a) | main:TestRound3FixesAndRules.test_r3_g1_bounded_name_lookup | RED | AssertionError: Items in the first set but not the second:
+[rec] lookup: joins the lookup thread for 2 s after the cut-off (s684a) | s553a:TestPoint1LookupBound.test_GAP1_lookup_phase_is_bounded_by_the_deadline | RED | AssertionError: Lists differ: ['acquire'] != []
+[rec] `_read_via` raises in the handler (s579a own a) | main:TestRound4R2RobotsTracebackLeak.test_r4_r2_timed_counting_reader_timeout_raises_outside_except | RED | AssertionError: TimeoutError('HOST_OR_PATH_MARKER') is not None
+[rec] buffered `readinto` raises in the handler (s579a own b) | main:TestRound4R2RobotsTracebackLeak.test_r4_r2_timed_counting_reader_timeout_raises_outside_except | RED | AssertionError: TimeoutError('HOST_OR_PATH_MARKER') is not None
+[rec] encoded backslash not refused (s579a own c) | main:TestRound4R1EncodedSeparators.test_r4_r1_refused_encoded_separators_and_paired_allowed_request_lines | RED | AssertionError: FetchConfigError not raised
+[rec] only the first escape in a path is checked (s579a own d) | main:TestRound5Step1PathRuleAndProperty.test_r5_r52_property_5000_random_paths_against_real_reader_and_wire | RED | AssertionError: '/%25G0' != '/%25G0%3B'
+with fault: {'RED': 105}
+[no fault] main:TestNetworkTripwire.test_01_tripwire_trips_on_all_socket_primitives | green | OK
+[no fault] main:TestRound1FixesAndRules.test_c01_robots_redirect_to_listed_page_and_cross_host_loop | green | OK
+[no fault] main:TestRound1FixesAndRules.test_c02_retry_after_long_digits_leading_zeros_and_multiple_headers | green | OK
+[no fault] main:TestRound1FixesAndRules.test_c03_unexpected_send_errors_malformed_response_and_base_exceptions | green | OK
+[no fault] main:TestRound1FixesAndRules.test_c04_robots_utf8_bom_stripped_and_invalid_utf8_refused | green | OK
+[no fault] main:TestRound1FixesAndRules.test_c05_https_sender_maps_unexpected_exceptions_and_always_closes | green | OK
+[no fault] main:TestRound1FixesAndRules.test_c06_fetch_run_constructor_validates_directly | green | OK
+[no fault] main:TestRound1FixesAndRules.test_c07_hosts_dot_and_inet_aton_checked_without_socket | green | OK
+[no fault] main:TestRound1FixesAndRules.test_c08_wait_loop_rechecks_clock_and_stops_on_clock_stuck | green | OK
+[no fault] main:TestRound1FixesAndRules.test_c09_body_size_and_request_deadline_limits | green | OK
+[no fault] main:TestRound1FixesAndRules.test_c10_relative_single_slash_redirects | green | OK
+[no fault] main:TestRound1FixesAndRules.test_c11_crawl_delay_honoured_up_to_limit_and_over_limit_closes_host | green | OK
+[no fault] main:TestRound1FixesAndRules.test_c12_body_cuts_short_body_and_tls_boundaries | green | OK
+[no fault] main:TestRound1FixesAndRules.test_c13_and_attack_survivor_killers | green | OK
+[no fault] main:TestRound2FixesAndRules.test_r2_c01_every_socket_read_timed_and_timeout_capped | green | OK
+[no fault] main:TestRound2FixesAndRules.test_r2_c02_wire_bytes_counted_with_overhead_allowance | green | OK
+[no fault] main:TestRound2FixesAndRules.test_r2_c03_fetchrun_deadline_checked_for_any_sender | green | OK
+[no fault] main:TestRound2FixesAndRules.test_r2_c04_crawl_delay_decimal_longest_invalid_and_groups | green | OK
+[no fault] main:TestRound2FixesAndRules.test_r2_c05_tls_cut_vs_proper_close_on_lengthless_body | green | OK
+[no fault] main:TestRound2FixesAndRules.test_r2_c06_run_broken_on_clock_sleep_or_record_fault | green | OK
+[no fault] main:TestRound2FixesAndRules.test_r2_c07_n1_no_body_bytes_in_frames_and_n4_no_backslash_path | green | OK
+[no fault] main:TestRound2FixesAndRules.test_r2_c08_docstring_and_attack_mutant_killers | green | OK
+[no fault] main:TestRound3FixesAndRules.test_r3_g1_bounded_name_lookup | green | OK
+[no fault] main:TestRound3FixesAndRules.test_r3_g2_malformed_listed_path_refused | green | OK
+[no fault] main:TestRound3FixesAndRules.test_r3_g4_42_pre_read_deadline_boundary | green | OK
+[no fault] main:TestRound3FixesAndRules.test_r3_g4_m38_robots_group_boundary | green | OK
+[no fault] main:TestRound4R1EncodedSeparators.test_r4_r1_refused_encoded_separators_and_paired_allowed_request_lines | green | OK
+[no fault] main:TestRound4R2RobotsTracebackLeak.test_r4_r2_malformed_robots_rule_has_no_context_or_marker_and_closes_host | green | OK
+[no fault] main:TestRound4R2RobotsTracebackLeak.test_r4_r2_timed_counting_reader_timeout_raises_outside_except | green | OK
+[no fault] main:TestRound5Step1PathRuleAndProperty.test_r5_r51_fixed_refused_and_accepted_cases_with_real_reader_and_wire | green | OK
+[no fault] main:TestRound5Step1PathRuleAndProperty.test_r5_r52_property_5000_random_paths_against_real_reader_and_wire | green | OK
+[no fault] main:TestRound5Step1PathRuleAndProperty.test_r5_r53_x24_catch_does_not_swallow_unrelated_oserror | green | OK
+[no fault] main:TestRule10Success200Only.test_only_status_200_succeeds_others_return_bad_status | green | OK
+[no fault] main:TestRule14HttpsSender.test_https_sender_method_headers_timeout_tls_and_close_on_success | green | OK
+[no fault] main:TestRule1And2SettingsAndOpenFetchRun.test_missing_cap_or_timeout_fails_with_code_and_calls_nothing | green | OK
+[no fault] main:TestRule5Caps.test_host_cap_exact_boundary_blocks_host_while_other_host_works | green | OK
+[no fault] main:TestRule5Caps.test_retries_and_redirects_count_even_when_cap_checked_later | green | OK
+[no fault] main:TestRule6RetriesAndBackoff.test_backoff_ceiling_reached | green | OK
+[no fault] s553a:TestPoint1LookupBound.test_GAP1_lookup_phase_is_bounded_by_the_deadline | green | OK
+[no fault] s553a:TestPoint1TlsLocal.test_GAP1_tls_handshake_is_not_bounded_by_the_deadline | green | OK
+[no fault] s553a:TestPoint1TlsLocal.test_slow_drip_body_over_tls_stops_at_the_deadline | green | OK
+no fault: {'green': 41}
+rc=0

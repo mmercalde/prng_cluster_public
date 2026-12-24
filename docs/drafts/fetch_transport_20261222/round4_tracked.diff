@@ -1,0 +1,1367 @@
+diff --git a/tests/test_scraper_fetch_transport.py b/tests/test_scraper_fetch_transport.py
+index 72d16d5..124be74 100644
+--- a/tests/test_scraper_fetch_transport.py
++++ b/tests/test_scraper_fetch_transport.py
+@@ -24,6 +24,7 @@ import traceback
+ import types
+ import unittest
+ from unittest import mock
++import urllib.parse
+ import urllib.robotparser
+ 
+ 
+@@ -2494,8 +2495,11 @@ class TestRound2FixesAndRules(unittest.TestCase):
+                     crawl_delay_limit_seconds=limit,
+                     allowed_pages=(p1, p2),
+                 )
+-                self.assertEqual(run.fetch(p1).body, b"a1")
+-                self.assertEqual(run.fetch(p2).body, b"a2")
++                try:
++                    self.assertEqual(run.fetch(p1).body, b"a1")
++                    self.assertEqual(run.fetch(p2).body, b"a2")
++                except T.FetchError as exc:
++                    self.fail(f"unexpected FetchError: {exc.code}")
+                 self.assertEqual(sleep.calls, [want_gap, want_gap])
+                 self.assertEqual(len(sender.calls), 3)
+ 
+@@ -2969,6 +2973,11 @@ class TestRound2FixesAndRules(unittest.TestCase):
+             "crawl_delay_limit_seconds",
+             "60",
+             "label rule",
++            "not an enforced bound on the whole request",
++            "recorder callback after the final measurement",
++            "resolver thread's start",
++            "are not redacted",
++            "redaction is the caller's job",
+         ):
+             self.assertIn(phrase, doc)
+         self.assertNotIn("Slow-trickle response headers", doc)
+@@ -3032,9 +3041,13 @@ class TestRound2FixesAndRules(unittest.TestCase):
+             [_resp(200, b"User-agent: *\nRequest-rate: 1/" + b"9" * 5000 + b"\n")],
+             allowed_pages=(p1,),
+         )
+-        with self.assertRaises(T.FetchError) as ctx_x24:
++        try:
+             run_x24.fetch(p1)
+-        self.assertEqual(ctx_x24.exception.code, T.ROBOTS_UNREADABLE)
++            self.fail("expected FetchError(ROBOTS_UNREADABLE)")
++        except T.FetchError as ctx_x24:
++            self.assertEqual(ctx_x24.code, T.ROBOTS_UNREADABLE)
++        except Exception as exc:
++            self.fail(f"uncoded exception escaped: {type(exc).__name__}")
+         self.assertEqual(len(sender_x24.calls), 1)
+ 
+ 
+@@ -3118,8 +3131,13 @@ class TestRound3FixesAndRules(unittest.TestCase):
+                 mock.patch.object(socket, "create_connection", _REAL_CREATE_CONNECTION),
+                 mock.patch.object(ssl, "create_default_context", tracked_ctx),
+             ):
+-                with self.assertRaises(T.SendDeadlineExceeded):
+-                    T.HttpsSender()("alpha.example", "/p", "PlainFetcher/1.0", 2.0, 65536, 0.5)
++                try:
++                    res_dl = T.HttpsSender()("alpha.example", "/p", "PlainFetcher/1.0", 2.0, 65536, 0.5)
++                    self.fail(f"expected SendDeadlineExceeded, got {res_dl!r}")
++                except T.SendDeadlineExceeded:
++                    pass
++                except T.SendError as exc:
++                    self.fail(f"expected SendDeadlineExceeded, got {type(exc).__name__}")
+             el = time.monotonic() - t0
+             self.assertLess(el, 1.0)
+             self.assertEqual(connect_calls, [])
+@@ -3158,7 +3176,10 @@ class TestRound3FixesAndRules(unittest.TestCase):
+                 mock.patch.object(socket, "socket", fake_socket),
+                 mock.patch.object(ssl, "create_default_context", fake_ctx),
+             ):
+-                res = T.HttpsSender()("alpha.example", "/p", "PlainFetcher/1.0", 2.0, 65536, 1.0)
++                try:
++                    res = T.HttpsSender()("alpha.example", "/p", "PlainFetcher/1.0", 2.0, 65536, 1.0)
++                except T.SendError as exc:
++                    self.fail(f"unexpected SendError: {type(exc).__name__}")
+             self.assertEqual(res.status, 200)
+             self.assertEqual(res.body, b"ok")
+             self.assertEqual(timely_connects, [("127.0.0.1", 443)])
+@@ -3385,5 +3406,318 @@ class TestRound3FixesAndRules(unittest.TestCase):
+                 self.assertTrue(all(t is not None and t > 0 for t in sock.timeouts))
+ 
+ 
++class TestRound4R1EncodedSeparators(unittest.TestCase):
++    def test_r4_r1_refused_encoded_separators_and_paired_allowed_request_lines(self) -> None:
++        refused_paths = (
++            "/data%2Fpublic",
++            "/data%2fpublic",
++            "/data?key=1%26view=public",
++            "/redir%2Ftarget",
++            "/a%3Fb=1",
++            "/a%3fb=1",
++            "/a%23frag",
++            "/a?k%3D1",
++            "/a?k%3d1",
++            "/a%3Bfoo",
++            "/a%3bfoo",
++            "/a%25b",
++            "/data%252Fpublic",
++            "/a%5Cb",
++            "/a%5cb",
++        )
++        for bad_path in refused_paths:
++            with self.subTest(bad_path=bad_path):
++                called: list[str] = []
++                clock = mock.MagicMock()
++                clock.monotonic.side_effect = lambda: called.append("monotonic")
++                clock.utc_now.side_effect = lambda: called.append("utc_now")
++                for opener in (T.open_fetch_run, T.FetchRun):
++                    with self.assertRaises(T.FetchConfigError) as ctx:
++                        opener(
++                            _settings(allowed_pages=(T.AllowedPage("alpha.example", bad_path),)),
++                            send=lambda *a: called.append("send"),
++                            clock=clock,
++                            sleep=lambda s: called.append("sleep"),
++                            record=lambda r: called.append("record"),
++                        )
++                    self.assertEqual(ctx.exception.args, (T.INVALID_PATH,))
++                    self.assertIsNone(ctx.exception.__cause__)
++                    self.assertIsNone(ctx.exception.__context__)
++                    self.assertEqual(called, [])
++
++        # A listed redirect target carrying an encoded separator is also refused at validation.
++        called_redir: list[str] = []
++        with self.assertRaises(T.FetchConfigError) as ctx_redir:
++            T.open_fetch_run(
++                _settings(
++                    allowed_pages=(
++                        T.AllowedPage("alpha.example", "/start"),
++                        T.AllowedPage("alpha.example", "/redir%2Ftarget"),
++                    )
++                ),
++                send=lambda *a: called_redir.append("send"),
++                clock=FakeClock(),
++                sleep=lambda s: called_redir.append("sleep"),
++                record=lambda r: called_redir.append("record"),
++            )
++        self.assertEqual(ctx_redir.exception.args, (T.INVALID_PATH,))
++        self.assertIsNone(ctx_redir.exception.__cause__)
++        self.assertIsNone(ctx_redir.exception.__context__)
++        self.assertEqual(called_redir, [])
++
++        # Runtime redirect to an unlisted encoded-separator path is refused as REDIRECT_NOT_LISTED.
++        p_start = T.AllowedPage("alpha.example", "/start")
++        p_redir_ok = T.AllowedPage("alpha.example", "/redir/target")
++        run_unlisted, sender_unlisted, _, _, _ = _open(
++            [
++                _resp(404, b""),
++                _resp(302, b"", headers=(("Location", "/redir%2Ftarget"),)),
++            ],
++            allowed_pages=(p_start, p_redir_ok),
++        )
++        with self.assertRaises(T.FetchError) as ctx_unlisted:
++            run_unlisted.fetch(p_start)
++        self.assertEqual(ctx_unlisted.exception.code, T.REDIRECT_NOT_LISTED)
++        self.assertEqual(len(sender_unlisted.calls), 2)
++
++        # Paired allowed cases via real http.client on an in-memory socket, checking reader target == request line.
++        def fetch_with_real_http(
++            pages: tuple,
++            fetch_page,
++            robots_body: bytes,
++            wire_responses: dict[str, bytes],
++        ) -> tuple[object, list[str], list[str]]:
++            sent_request_lines: list[str] = []
++            compared_paths: list[str] = []
++            orig_applies = urllib.robotparser.RuleLine.applies_to
++
++            def spy_applies(rule_self, filename: str) -> bool:
++                compared_paths.append(filename)
++                return orig_applies(rule_self, filename)
++
++            class _MemCaptureSock:
++                def __init__(self, path_key: str) -> None:
++                    self._raw_buf = bytearray()
++                    self._path_key = path_key
++
++                def sendall(self, data: bytes | bytearray | memoryview) -> None:
++                    self._raw_buf.extend(data)
++
++                def makefile(self, *_a: object, **_k: object) -> io.BufferedReader:
++                    req_line = bytes(self._raw_buf).split(b"\r\n", 1)[0].decode("ascii")
++                    sent_request_lines.append(req_line)
++                    return io.BufferedReader(io.BytesIO(wire_responses[self._path_key]))
++
++                def settimeout(self, _val: float | None) -> None:
++                    return None
++
++                def close(self) -> None:
++                    return None
++
++            current_path = {"path": ""}
++
++            class _CaptureConn(http.client.HTTPConnection):
++                def __init__(self, host, port=None, timeout=None, context=None):
++                    super().__init__(host, port, timeout=timeout)
++
++                def connect(self):
++                    self.sock = _MemCaptureSock(current_path["path"])
++
++            real_sender = T.HttpsSender()
++
++            def dispatch_send(host, path, ua, timeout, max_body, deadline):
++                if path == "/robots.txt":
++                    return _resp(200, robots_body)
++                current_path["path"] = path
++                return real_sender(host, path, ua, timeout, max_body, deadline)
++
++            clock = FakeClock()
++            run = T.open_fetch_run(
++                _settings(allowed_pages=pages),
++                send=dispatch_send,
++                clock=clock,
++                sleep=FakeSleep(clock),
++                record=lambda r: None,
++            )
++            with (
++                mock.patch.object(http.client, "HTTPSConnection", _CaptureConn),
++                mock.patch.object(urllib.robotparser.RuleLine, "applies_to", spy_applies),
++            ):
++                page_out = run.fetch(fetch_page)
++            return page_out, sent_request_lines, compared_paths
++
++        # 1) Beta reproduction 1 (allowed pair): /data/public with Allow: /data/public + Disallow: /data
++        p_data_pub = T.AllowedPage("alpha.example", "/data/public")
++        page1, req_lines1, cmp1 = fetch_with_real_http(
++            (p_data_pub,),
++            p_data_pub,
++            b"User-agent: *\nAllow: /data/public\nDisallow: /data\n",
++            {"/data/public": b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok"},
++        )
++        self.assertEqual(page1.body, b"ok")
++        self.assertEqual(req_lines1, ["GET /data/public HTTP/1.1"])
++        self.assertEqual(cmp1, ["/data/public"])
++        self.assertEqual(req_lines1[0].split(" ")[1], cmp1[-1])
++
++        # With Allow removed, /data/public is ROBOTS_DISALLOWED and sends nothing for the page.
++        run_dis, sender_dis, _, _, _ = _open(
++            [_resp(200, b"User-agent: *\nDisallow: /data\n")],
++            allowed_pages=(p_data_pub,),
++        )
++        with self.assertRaises(T.FetchError) as ctx_dis:
++            run_dis.fetch(p_data_pub)
++        self.assertEqual(ctx_dis.exception.code, T.ROBOTS_DISALLOWED)
++        self.assertEqual(len(sender_dis.calls), 1)
++
++        # 2) Beta reproduction 2 (allowed pair): /data?key=1&view=public
++        p_query = T.AllowedPage("alpha.example", "/data?key=1&view=public")
++        page2, req_lines2, cmp2 = fetch_with_real_http(
++            (p_query,),
++            p_query,
++            b"User-agent: *\nAllow: /data?key=1&view=public\nDisallow: /data\n",
++            {"/data?key=1&view=public": b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nqk"},
++        )
++        self.assertEqual(page2.body, b"qk")
++        self.assertEqual(req_lines2, ["GET /data?key=1&view=public HTTP/1.1"])
++        self.assertEqual(cmp2, ["/data%3Fkey%3D1%26view%3Dpublic"])
++        self.assertEqual(urllib.parse.unquote(cmp2[-1]), req_lines2[0].split(" ")[1])
++
++        run_q_dis, sender_q_dis, _, _, _ = _open(
++            [_resp(200, b"User-agent: *\nDisallow: /data\n")],
++            allowed_pages=(p_query,),
++        )
++        with self.assertRaises(T.FetchError) as ctx_q_dis:
++            run_q_dis.fetch(p_query)
++        self.assertEqual(ctx_q_dis.exception.code, T.ROBOTS_DISALLOWED)
++        self.assertEqual(len(sender_q_dis.calls), 1)
++
++        # 3) Safe percent-escape (%20) sends exact path equal to reader comparison string.
++        p_space = T.AllowedPage("alpha.example", "/a/b%20c")
++        page_sp, req_lines_sp, cmp_sp = fetch_with_real_http(
++            (p_space,),
++            p_space,
++            b"User-agent: *\nAllow: /a/b%20c\nDisallow: /a\n",
++            {"/a/b%20c": b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nsp"},
++        )
++        self.assertEqual(page_sp.body, b"sp")
++        self.assertEqual(req_lines_sp, ["GET /a/b%20c HTTP/1.1"])
++        self.assertEqual(cmp_sp, ["/a/b%20c"])
++        self.assertEqual(req_lines_sp[0].split(" ")[1], cmp_sp[-1])
++
++        # 4) Listed redirect target (allowed pair): /start -> /redir/target
++        page_redir, req_lines_r, cmp_r = fetch_with_real_http(
++            (p_start, p_redir_ok),
++            p_start,
++            b"User-agent: *\nAllow: /start\nAllow: /redir/target\nDisallow: /redir\n",
++            {
++                "/start": b"HTTP/1.1 302 Found\r\nLocation: /redir/target\r\nContent-Length: 0\r\n\r\n",
++                "/redir/target": b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nfinal",
++            },
++        )
++        self.assertEqual(page_redir.path, "/redir/target")
++        self.assertEqual(page_redir.body, b"final")
++        self.assertEqual(
++            req_lines_r,
++            ["GET /start HTTP/1.1", "GET /redir/target HTTP/1.1"],
++        )
++        self.assertEqual(req_lines_r[0].split(" ")[1], "/start")
++        self.assertEqual(req_lines_r[1].split(" ")[1], "/redir/target")
++        self.assertIn("/start", cmp_r)
++        self.assertIn("/redir/target", cmp_r)
++
++
++class TestRound4R2RobotsTracebackLeak(unittest.TestCase):
++    def test_r4_r2_malformed_robots_rule_has_no_context_or_marker_and_closes_host(self) -> None:
++        p1 = T.AllowedPage("alpha.example", "/p")
++        p2 = T.AllowedPage("alpha.example", "/p2")
++        marker = "ROBOTS_MARKER"
++        robots_body = f"User-agent: *\nDisallow: //[{marker}]/\n".encode("utf-8")
++        run, sender, _, sleep, records = _open(
++            [_resp(200, robots_body), _resp(200, b"page")],
++            allowed_pages=(p1, p2),
++        )
++        tb_text = ""
++        try:
++            run.fetch(p1)
++            self.fail("expected FetchError(ROBOTS_UNREADABLE)")
++        except T.FetchError as exc:
++            tb_text = traceback.format_exc()
++            self.assertEqual(exc.code, T.ROBOTS_UNREADABLE)
++            self.assertEqual(exc.args, (T.ROBOTS_UNREADABLE,))
++            self.assertIsNone(exc.__cause__)
++            self.assertIsNone(exc.__context__)
++            self.assertNotIn(marker, repr(exc))
++            self.assertNotIn(marker, str(exc))
++        self.assertNotIn(marker, tb_text)
++        self.assertEqual([(h, p) for h, p, _, _ in sender.calls], [("alpha.example", "/robots.txt")])
++        self.assertEqual(sleep.calls, [])
++        self.assertEqual(len(records), 1)
++        self.assertNotIn(marker, repr(records))
++
++        # Host remains closed on a second call without sending anything.
++        try:
++            run.fetch(p2)
++            self.fail("expected FetchError(ROBOTS_UNREADABLE)")
++        except T.FetchError as exc2:
++            self.assertEqual(exc2.code, T.ROBOTS_UNREADABLE)
++            self.assertEqual(exc2.args, (T.ROBOTS_UNREADABLE,))
++            self.assertIsNone(exc2.__cause__)
++            self.assertIsNone(exc2.__context__)
++        self.assertEqual(len(sender.calls), 1)
++
++    def test_r4_r2_timed_counting_reader_timeout_raises_outside_except(self) -> None:
++        marker = "HOST_OR_PATH_MARKER"
++
++        class _TimeoutRaw(io.RawIOBase):
++            def readable(self) -> bool:
++                return True
++
++            def readinto(self, _b) -> int:
++                raise TimeoutError(marker)
++
++        class _TimeoutFp:
++            def read(self, _n: int = -1) -> bytes:
++                raise socket.timeout(marker)
++
++            def read1(self, _n: int = -1) -> bytes:
++                raise socket.timeout(marker)
++
++            def readline(self, _n: int = -1) -> bytes:
++                raise socket.timeout(marker)
++
++            def readinto(self, _b) -> int:
++                raise socket.timeout(marker)
++
++            def close(self) -> None:
++                return None
++
++        sock = mock.MagicMock()
++        state = T._ReadGuardState(
++            start_mono=time.monotonic(),
++            timeout_seconds=10.0,
++            request_deadline_seconds=1.0,
++            wire_limit_bytes=1024,
++        )
++        raw_reader = T._TimedCountingRawReader(sock, _TimeoutRaw(), state)
++        buf_reader = T._TimedCountingBufferedIO(_TimeoutFp(), sock, state)
++        for op in (
++            lambda: raw_reader.readinto(bytearray(4)),
++            lambda: buf_reader.read(4),
++            lambda: buf_reader.read1(4),
++            lambda: buf_reader.readline(4),
++            lambda: buf_reader.readinto(bytearray(4)),
++        ):
++            tb_text = ""
++            try:
++                op()
++                self.fail("expected SendDeadlineExceeded")
++            except T.SendDeadlineExceeded as exc:
++                tb_text = traceback.format_exc()
++                self.assertEqual(exc.args, ())
++                self.assertIsNone(exc.__cause__)
++                self.assertIsNone(exc.__context__)
++            self.assertNotIn(marker, tb_text)
++
++
+ if __name__ == "__main__":
+     unittest.main()
+diff --git a/tests/test_scraper_fetch_transport_attack_s553a.py b/tests/test_scraper_fetch_transport_attack_s553a.py
+index 233dd08..c29f99c 100644
+--- a/tests/test_scraper_fetch_transport_attack_s553a.py
++++ b/tests/test_scraper_fetch_transport_attack_s553a.py
+@@ -251,9 +251,13 @@ class TlsBase(unittest.TestCase):
+         cls.dir = tempfile.mkdtemp(prefix="s553a_tls_")
+         cls.key = os.path.join(cls.dir, "k.pem")
+         cls.crt = os.path.join(cls.dir, "c.pem")
+-        subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", cls.key,
+-                        "-out", cls.crt, "-days", "1", "-subj", "/CN=alpha.example",
+-                        "-addext", "subjectAltName=DNS:alpha.example"], check=True, capture_output=True)
++        try:
++            subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", cls.key,
++                            "-out", cls.crt, "-days", "1", "-subj", "/CN=alpha.example",
++                            "-addext", "subjectAltName=DNS:alpha.example"], check=True, capture_output=True)
++        except (OSError, subprocess.SubprocessError) as exc:
++            shutil.rmtree(cls.dir, ignore_errors=True)
++            raise unittest.SkipTest(f"openssl TLS setup unavailable: {exc}") from exc
+ 
+     @classmethod
+     def tearDownClass(cls) -> None:
+@@ -1015,6 +1019,37 @@ class TestNewSurfaceClockBackwards(unittest.TestCase):
+ # =======================================================================================
+ 
+ class TestFindings(unittest.TestCase):
++    def setUp(self) -> None:
++        super().setUp()
++        name = self._testMethodName
++        if name == "test_NIT1_transfer_encoding_other_than_bare_chunked_returns_the_framing_as_the_page":
++            ft = FakeTime()
++            self._n1_result = sender_call(
++                Raw(HEAD + b"Transfer-Encoding: gzip, chunked\r\n\r\n3\r\nabc\r\n0\r\n\r\n", ft),
++                ft,
++            )
++        elif name == "test_NIT2_two_different_content_lengths_return_a_page":
++            ft = FakeTime()
++            self._n2_result = sender_call(
++                Raw(HEAD + b"Content-Length: 3\r\nContent-Length: 10\r\n\r\nabcdefghij", ft),
++                ft,
++            )
++        elif name == "test_NIT3_content_encoding_is_not_checked":
++            ft = FakeTime()
++            self._n3_result = sender_call(
++                Raw(HEAD + b"Content-Encoding: gzip\r\nContent-Length: 4\r\n\r\n\x1f\x8b\x08\x00", ft),
++                ft,
++            )
++        elif name == "test_NIT4_other_base_exception_from_send_escapes_uncoded":
++            class Odd(BaseException):
++                pass
++            h = Harness([ROBOTS_OK, Odd()])
++            self._n4_raised: BaseException | None = None
++            try:
++                h.run.fetch(P(A1))
++            except BaseException as exc:  # noqa: BLE001
++                self._n4_raised = exc
++
+     def test_GAP2_listed_path_with_bracket_authority_refused_invalid_path(self):
+         """G2 (was test_GAP2_listed_path_with_bracket_authority_escapes_uncoded): a listed
+         path '//[x/' is refused during settings validation with FetchConfigError(INVALID_PATH),
+@@ -1056,56 +1091,148 @@ class TestFindings(unittest.TestCase):
+         self.assertIn("clean control: GREEN", p.stdout)
+         # s570a (owner 2026-12-22 5:21 PM, F7): pin the four counts, not only the labels,
+         # so a suite that collects 0 tests cannot leave the control green.
+-        self.assertIn("clean control: GREEN (main=59, s536a=26, s545a=41, s553a=41)", p.stdout)
++        self.assertIn("clean control: GREEN (main=62, s536a=26, s545a=41, s553a=46)", p.stdout)
+ 
+     @unittest.expectedFailure
+     def test_NIT1_transfer_encoding_other_than_bare_chunked_returns_the_framing_as_the_page(self):
+         """NIT: 'Transfer-Encoding: gzip, chunked' is not 'chunked' to http.client; the body is
+         read to the close and the chunk framing comes back as a 200 page."""
++        self.assertIsInstance(self._n1_result, T.SendError)
++
++    def test_NIT1_pin_returns_200_with_chunk_framing_in_page(self):
++        """Pin N1's exact current behavior: returns status 200 with raw chunk framing in body."""
+         ft = FakeTime()
+         r = sender_call(Raw(HEAD + b"Transfer-Encoding: gzip, chunked\r\n\r\n3\r\nabc\r\n0\r\n\r\n", ft), ft)
+-        self.assertIsInstance(r, T.SendError)
++        self.assertIsInstance(r, T.SendResponse)
++        self.assertEqual(r.status, 200)
++        self.assertEqual(r.body, b"3\r\nabc\r\n0\r\n\r\n")
+ 
+     @unittest.expectedFailure
+     def test_NIT2_two_different_content_lengths_return_a_page(self):
+         """NIT: two Content-Length headers (3 and 10) are not refused; http.client takes the
+         first and returns 3 bytes as a complete 200 page."""
++        self.assertIsInstance(self._n2_result, T.SendError)
++
++    def test_NIT2_pin_returns_first_content_length_bytes(self):
++        """Pin N2's exact current behavior: takes the first Content-Length and returns b'abc'."""
+         ft = FakeTime()
+         r = sender_call(Raw(HEAD + b"Content-Length: 3\r\nContent-Length: 10\r\n\r\nabcdefghij", ft), ft)
+-        self.assertIsInstance(r, T.SendError)
++        self.assertIsInstance(r, T.SendResponse)
++        self.assertEqual(r.status, 200)
++        self.assertEqual(r.body, b"abc")
+ 
+     @unittest.expectedFailure
+     def test_NIT3_content_encoding_is_not_checked(self):
+         """NIT: with Accept-Encoding: identity sent, a 'Content-Encoding: gzip' answer still
+         comes back as a 200 page of compressed bytes (never inflated, so no bomb)."""
++        self.assertIsInstance(self._n3_result, T.SendError)
++
++    def test_NIT3_pin_returns_gzip_prefix_bytes_as_supplied(self):
++        """Pin N3's exact current behavior: returns status 200 with raw gzip-prefix bytes."""
+         ft = FakeTime()
+         r = sender_call(Raw(HEAD + b"Content-Encoding: gzip\r\nContent-Length: 4\r\n\r\n\x1f\x8b\x08\x00", ft), ft)
+-        self.assertIsInstance(r, T.SendError)
++        self.assertIsInstance(r, T.SendResponse)
++        self.assertEqual(r.status, 200)
++        self.assertEqual(r.body, b"\x1f\x8b\x08\x00")
+ 
+     @unittest.expectedFailure
+     def test_NIT4_other_base_exception_from_send_escapes_uncoded(self):
+         """NIT: only KeyboardInterrupt and SystemExit are meant to pass; any other
+         BaseException subclass from a sender also leaves fetch() uncoded, after a record
+         that says SEND_FAILED, and the run stays open."""
++        self.assertIsInstance(self._n4_raised, T.FetchError)
++
++    def test_NIT4_pin_other_base_exception_escapes_as_custom_exception(self):
++        """Pin N4's exact current behavior: Odd(BaseException) escapes uncoded, records
++        SEND_FAILED, releases lock, and leaves run open."""
+         class Odd(BaseException):
+             pass
+-        h = Harness([ROBOTS_OK, Odd()])
+-        try:
++        h = Harness([ROBOTS_OK, Odd("odd-marker"), R(200, b"after")])
++        with self.assertRaises(Odd) as ctx:
+             h.run.fetch(P(A1))
+-        except T.FetchError:
+-            pass
++        self.assertEqual(ctx.exception.args, ("odd-marker",))
++        self.assertFalse(h.run._lock.locked())
++        self.assertFalse(h.run._run_broken)
++        self.assertEqual(
++            [(r.kind, r.attempt, r.status, r.failure_code, r.byte_count) for r in h.records],
++            [
++                (T.KIND_ROBOTS, 1, 200, None, len(ROBOTS_OK.body)),
++                (T.KIND_PAGE, 1, None, T.SEND_FAILED, 0),
++            ],
++        )
++        self.assertEqual(h.run.fetch(P(A1)).body, b"after")
+ 
+ 
+ @unittest.skipUnless(HAVE_OPENSSL, "openssl command not found")
+ class TestFindingsTls(TlsBase):
++    def setUp(self) -> None:
++        super().setUp()
++        self._n5_result = None
++        if self._testMethodName == "test_NIT5_cut_before_the_headers_end_is_a_tls_error_and_never_retried":
++            try:
++                port = self.serve([self.tls_reply(b"HTTP/1.1 200")])
++            except (PermissionError, OSError) as exc:
++                self.skipTest(f"local TLS socket environment unavailable: {exc}")
++            r, _ = self.call(port)
++            self._n5_result = r
++
+     @unittest.expectedFailure
+     def test_NIT5_cut_before_the_headers_end_is_a_tls_error_and_never_retried(self):
+         """NIT: a TCP close without close_notify in the middle of the status line maps to
+         SendTLSError (TLS_ERROR, never retried), not SendConnectionError as a cut after
+         the headers does."""
+-        port = self.serve([self.tls_reply(b"HTTP/1.1 200")])
+-        r, _ = self.call(port)
+-        self.assertIsInstance(r, T.SendConnectionError)
++        self.assertIsInstance(self._n5_result, T.SendConnectionError)
++
++    def test_NIT5_pin_partial_status_line_cut_gives_send_tls_error_and_one_attempt(self):
++        """Pin N5's exact current behavior: partial status line then EOF without close_notify
++        gives SendTLSError, and FetchRun records one page attempt with TLS_ERROR (no retry)."""
++        try:
++            port1 = self.serve([self.tls_reply(b"HTTP/1.1 200")])
++            port2 = self.serve([self.tls_reply(b"HTTP/1.1 200")])
++        except (PermissionError, OSError) as exc:
++            self.skipTest(f"local TLS socket environment unavailable: {exc}")
++        r, _ = self.call(port1)
++        self.assertIsInstance(r, T.SendTLSError)
++        self.assertEqual(r.args, ())
++        self.assertIsNone(r.__cause__)
++        self.assertIsNone(r.__context__)
++        self.assertEqual(r.bytes_received, 0)
++
++        clock = Clock()
++        records = []
++        sleeps = []
++
++        def send_fn(host, path, ua, timeout, max_body, deadline):
++            if path == "/robots.txt":
++                return T.SendResponse(status=200, headers=(), body=b"User-agent: *\nAllow: /\n", reason="r")
++            res, _ = self.call(port2, timeout=timeout, max_body=max_body, deadline=deadline)
++            if isinstance(res, BaseException):
++                raise res
++            return res
++
++        def sleep_fn(s):
++            sleeps.append(s)
++            clock.advance(s)
++
++        run = T.open_fetch_run(
++            settings(max_retries=2),
++            send=send_fn,
++            clock=clock,
++            sleep=sleep_fn,
++            record=records.append,
++        )
++        with self.assertRaises(T.FetchError) as ctx:
++            run.fetch(P(A1))
++        self.assertEqual(ctx.exception.code, T.TLS_ERROR)
++        self.assertEqual(ctx.exception.args, (T.TLS_ERROR,))
++        self.assertIsNone(ctx.exception.__cause__)
++        self.assertIsNone(ctx.exception.__context__)
++        page_records = [rec for rec in records if rec.kind == T.KIND_PAGE]
++        self.assertEqual(
++            [(rec.attempt, rec.status, rec.failure_code, rec.byte_count) for rec in page_records],
++            [(1, None, T.TLS_ERROR, 0)],
++        )
++        self.assertEqual(sleeps, [5.0])
+ 
+ 
+ if __name__ == "__main__":
+diff --git a/tests/test_scraper_fetch_transport_attack_s565a.py b/tests/test_scraper_fetch_transport_attack_s565a.py
+index 9f9aaa7..22b8979 100644
+--- a/tests/test_scraper_fetch_transport_attack_s565a.py
++++ b/tests/test_scraper_fetch_transport_attack_s565a.py
+@@ -119,6 +119,34 @@ class _FakeTime:
+ # =======================================================================================
+ 
+ class TestG1LookupGuards(unittest.TestCase):
++    def setUp(self) -> None:
++        super().setUp()
++        self._f2_connects: list[tuple[str, int]] = []
++        if self._testMethodName == "test_huge_but_valid_deadline_still_connects":
++            if 1e10 <= threading.TIMEOUT_MAX:
++                self.skipTest("threading.TIMEOUT_MAX >= 1e10 on this platform")
++            done = threading.Event()
++
++            def slowish(host, port, *a, **k):
++                time.sleep(0.05)
++                done.set()
++                return LOCAL_ADDR
++
++            def connect(self_sock, addr):
++                self._f2_connects.append(addr)
++                raise OSError("stub refused after connect was reached")
++
++            settings((T.AllowedPage("alpha.example", "/p"),), request_deadline_seconds=1e10)
++            try:
++                with mock.patch.object(socket, "getaddrinfo", slowish), \
++                     mock.patch.object(socket.socket, "connect", connect):
++                    with self.assertRaises(T.SendError):
++                        T.HttpsSender()("alpha.example", "/p", "PlainFetcher/1.0", 2.0, 1 << 20, 1e10)
++            finally:
++                done.wait(2.0)
++                time.sleep(0.02)
++                install_tripwire()
++
+     def tearDown(self) -> None:
+         install_tripwire()
+ 
+@@ -209,21 +237,75 @@ class TestG1LookupGuards(unittest.TestCase):
+         threading.TIMEOUT_MAX (about 9.2e9 s) passes the settings check, but
+         Event.wait(timeout=...) raises OverflowError. HttpsSender maps it to
+         SendConnectionError and never connects. Round 2 connected."""
++        self.assertEqual(self._f2_connects, [("127.0.0.1", 443)])
++
++    def test_huge_but_valid_deadline_pin_three_failed_attempts(self):
++        """Pin F2's exact current behavior: a 1e10 setting opens a FetchRun,
++        HttpsSender fails with SendConnectionError (no connects), and FetchRun
++        makes three failed page attempts before raising FetchError(CONNECTION_ERROR)."""
++        if 1e10 <= threading.TIMEOUT_MAX:
++            self.skipTest("threading.TIMEOUT_MAX >= 1e10 on this platform")
+         connects = []
++        dones: list[threading.Event] = []
+ 
+         def slowish(host, port, *a, **k):
+-            time.sleep(0.05)
++            ev = threading.Event()
++            dones.append(ev)
++            time.sleep(0.01)
++            ev.set()
+             return LOCAL_ADDR
+ 
+         def connect(self_sock, addr):
+             connects.append(addr)
+             raise OSError("stub refused after connect was reached")
+ 
+-        settings((T.AllowedPage("alpha.example", "/p"),), request_deadline_seconds=1e10)  # accepted
+-        with mock.patch.object(socket, "getaddrinfo", slowish), mock.patch.object(socket.socket, "connect", connect):
+-            with self.assertRaises(T.SendError):
+-                T.HttpsSender()("alpha.example", "/p", "PlainFetcher/1.0", 2.0, 1 << 20, 1e10)
+-        self.assertEqual(connects, [("127.0.0.1", 443)])
++        page = T.AllowedPage("alpha.example", "/p")
++        cfg = settings((page,), request_deadline_seconds=1e10, max_retries=2)
++        real_sender = T.HttpsSender()
++        clock = Clock()
++        records = []
++        sleeps = []
++
++        def send_fn(host, path, ua, timeout, max_body, deadline):
++            if path == "/robots.txt":
++                return T.SendResponse(status=200, headers=(), body=b"User-agent: *\nAllow: /\n", reason="r")
++            return real_sender(host, path, ua, timeout, max_body, deadline)
++
++        def sleep_fn(s):
++            sleeps.append(s)
++            clock.advance(s)
++
++        run = T.open_fetch_run(cfg, send=send_fn, clock=clock, sleep=sleep_fn, record=records.append)
++        try:
++            with mock.patch.object(socket, "getaddrinfo", slowish), \
++                 mock.patch.object(socket.socket, "connect", connect):
++                with self.assertRaises(T.SendConnectionError) as s_ctx:
++                    real_sender("alpha.example", "/p", "PlainFetcher/1.0", 2.0, 1 << 20, 1e10)
++                self.assertEqual(s_ctx.exception.args, ())
++                self.assertIsNone(s_ctx.exception.__cause__)
++                self.assertIsNone(s_ctx.exception.__context__)
++
++                with self.assertRaises(T.FetchError) as f_ctx:
++                    run.fetch(page)
++                self.assertEqual(f_ctx.exception.code, T.CONNECTION_ERROR)
++                self.assertEqual(f_ctx.exception.args, (T.CONNECTION_ERROR,))
++        finally:
++            for ev in dones:
++                ev.wait(2.0)
++            time.sleep(0.02)
++            install_tripwire()
++
++        self.assertEqual(connects, [])
++        self.assertEqual(sleeps, [5.0, 5.0, 10.0])
++        page_records = [r for r in records if r.kind == T.KIND_PAGE]
++        self.assertEqual(
++            [(r.attempt, r.status, r.failure_code, r.byte_count) for r in page_records],
++            [
++                (1, None, T.CONNECTION_ERROR, 0),
++                (2, None, T.CONNECTION_ERROR, 0),
++                (3, None, T.CONNECTION_ERROR, 0),
++            ],
++        )
+ 
+ 
+ # =======================================================================================
+@@ -254,8 +336,8 @@ def _run_path(path):
+ 
+ class TestG2Paths(unittest.TestCase):
+     REFUSED = ("//[x/", "//[", "//x]", "//[::1]/", "//a/b", "//", "/%2f[x/", "/%2Ffoo", "/%2Fprivate",
+-               "/a\x00b", "/a b")
+-    UNCHANGED_OK = ("/ok", "/a//[x/", "/[x/", "/%", "/%zz", "/%2F%2F[x/", "/%5B", "/a?b=//[x", "/%00",
++               "/%2F%2F[x/", "/a\x00b", "/a b")
++    UNCHANGED_OK = ("/ok", "/a//[x/", "/[x/", "/%", "/%zz", "/%5B", "/a?b=//[x", "/%00",
+                     "/%E2%82%AC", "/a:b", "/%3A//x", "/http://x/")
+ 
+     def test_neighbours_are_refused_with_the_fixed_code_and_nothing_sent(self):
+@@ -353,6 +435,123 @@ class TestG3Runner(unittest.TestCase):
+         self.assertEqual(r.returncode, 1)
+         self.assertIn("clean control (s545a): FAILED", r.stderr)
+ 
++    def test_child_exit_code_must_match_status_line(self):
++        d = self._copy_tree()
++        p = d / "tests" / "test_scraper_fetch_transport_mutants.py"
++        spec = importlib.util.spec_from_file_location("_s565a_runner_exit_check", p)
++        runner_mod = importlib.util.module_from_spec(spec)
++        spec.loader.exec_module(runner_mod)
++        for rc, stdout in (
++            (-9, "FAIL 1 SomeTest.test_name\n"),
++            (0, "FAIL 1 SomeTest.test_name\n"),
++            (-9, "PASS 26\n"),
++            (1, "PASS 26\n"),
++        ):
++            with self.subTest(rc=rc, stdout=stdout.strip()):
++                fake_proc = subprocess.CompletedProcess(
++                    args=["python"],
++                    returncode=rc,
++                    stdout=stdout,
++                    stderr="",
++                )
++                with mock.patch.object(runner_mod.subprocess, "run", return_value=fake_proc):
++                    status, _count, _detail = runner_mod._invoke_child("main", 1, failfast=True)
++                self.assertNotIn(status, ("FAIL", "PASS"))
++
++    def test_error_in_test_is_not_a_kill_and_replays_clean(self):
++        for exc_expr in ("OSError('unrelated fixture error')", "Tripped('network tripwire')"):
++            with self.subTest(exc_expr=exc_expr):
++                d = self._copy_tree()
++                s536a_p = d / "tests" / "test_scraper_fetch_transport_attack_s536a.py"
++                s536a_src = s536a_p.read_text()
++                target_fn = "    def test_no_request_after_refused_location(self) -> None:\n"
++                self.assertEqual(s536a_src.count(target_fn), 1)
++                injected = (
++                    target_fn
++                    + '        if T.__name__ != "_scraper_fetch_transport_clean_control":\n'
++                    + f"            raise {exc_expr}\n"
++                )
++                s536a_p.write_text(s536a_src.replace(target_fn, injected))
++
++                p = d / "tests" / "test_scraper_fetch_transport_mutants.py"
++                s = p.read_text()
++                anchor = "\n)\n\n\ndef _load_test_module"
++                self.assertEqual(s.count(anchor), 1)
++                spec = importlib.util.spec_from_file_location("_s565a_runner_err_copy", p)
++                runner_mod = importlib.util.module_from_spec(spec)
++                spec.loader.exec_module(runner_mod)
++                n = len(runner_mod.MUTANTS)
++                extra = (
++                    '\n    ("s565a: noop for error test", "transport",'
++                    ' "            context = ssl.create_default_context()\\n",'
++                    ' "            context = ssl.create_default_context()\\n"),'
++                )
++                s = s.replace(anchor, extra + anchor)
++                s = s.replace(
++                    '_SUITE_ORDER: tuple[str, ...] = ("main", "s536a", "s545a", "s553a")',
++                    '_SUITE_ORDER: tuple[str, ...] = ("s536a",)',
++                )
++                p.write_text(s)
++
++                rc_child = self._runner(d, "--child-suite", "s536a", "--mutant-id", str(n + 1), "--failfast")
++                self.assertNotEqual(rc_child.returncode, 1, rc_child.stdout + rc_child.stderr)
++                last_line = (rc_child.stdout.strip().splitlines() or [""])[-1]
++                self.assertTrue(last_line.startswith("TEST_ERROR "), last_line)
++
++                r = self._runner(d, "--mutants", str(n + 1), str(n + 1))
++                self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
++                self.assertIn("PROBLEM", r.stdout)
++                self.assertIn("TEST_ERROR", r.stdout)
++                self.assertIn("clean_replay=PASS", r.stdout)
++                self.assertNotIn("killed", r.stdout)
++
++    def test_skips_and_count_or_xfail_mismatch_fail_clean_control(self):
++        # 1) Hidden openssl causes skips -> UNAVAILABLE and clean control not green
++        d = self._copy_tree()
++        empty_bin = d / "empty_bin"
++        empty_bin.mkdir()
++        env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1", PATH=str(empty_bin))
++        r_skip = subprocess.run(
++            [sys.executable, str(d / "tests" / "test_scraper_fetch_transport_mutants.py"), "--clean-only"],
++            capture_output=True,
++            text=True,
++            timeout=150,
++            cwd=d,
++            env=env,
++        )
++        self.assertEqual(r_skip.returncode, 1, r_skip.stdout + r_skip.stderr)
++        self.assertNotIn("GREEN", r_skip.stdout)
++        self.assertIn("UNAVAILABLE", r_skip.stdout + r_skip.stderr)
++
++        # 2) Removed test in s536a (25 instead of 26) -> child does not PASS
++        d_cnt = self._copy_tree()
++        s536a_p = d_cnt / "tests" / "test_scraper_fetch_transport_attack_s536a.py"
++        s536a_src = s536a_p.read_text()
++        victim = "    def test_sleep_that_raises_sends_nothing_more_and_frees_lock(self) -> None:\n"
++        self.assertEqual(s536a_src.count(victim), 1)
++        s536a_p.write_text(s536a_src.replace(victim, "    def _disabled_sleep_test(self) -> None:\n"))
++        r_cnt = self._runner(d_cnt, "--child-suite", "s536a", "--mutant-id", "0")
++        self.assertNotEqual(r_cnt.returncode, 0, r_cnt.stdout + r_cnt.stderr)
++        self.assertFalse((r_cnt.stdout.strip().splitlines() or [""])[-1].startswith("PASS "))
++
++        # 3) Missing expected-failure identity in s553a (passes instead of xfail) -> child does not PASS
++        d_xf = self._copy_tree()
++        s553a_p = d_xf / "tests" / "test_scraper_fetch_transport_attack_s553a.py"
++        s553a_src = s553a_p.read_text()
++        old_n1 = (
++            "    @unittest.expectedFailure\n"
++            "    def test_NIT1_transfer_encoding_other_than_bare_chunked_returns_the_framing_as_the_page(self):\n"
++        )
++        self.assertEqual(s553a_src.count(old_n1), 1)
++        new_n1 = (
++            "    def test_NIT1_transfer_encoding_other_than_bare_chunked_returns_the_framing_as_the_page(self):\n"
++            "        return\n"
++        )
++        s553a_p.write_text(s553a_src.replace(old_n1, new_n1))
++        r_xf = self._runner(d_xf, "--child-suite", "s553a", "--mutant-id", "0")
++        self.assertNotEqual(r_xf.returncode, 0, r_xf.stdout + r_xf.stderr)
++        self.assertFalse((r_xf.stdout.strip().splitlines() or [""])[-1].startswith("PASS "))
++
+ 
+ if __name__ == "__main__":
+     unittest.main(verbosity=2)
+diff --git a/tests/test_scraper_fetch_transport_mutants.py b/tests/test_scraper_fetch_transport_mutants.py
+index b10cca8..4c752d6 100644
+--- a/tests/test_scraper_fetch_transport_mutants.py
++++ b/tests/test_scraper_fetch_transport_mutants.py
+@@ -3,6 +3,7 @@
+ from __future__ import annotations
+ 
+ import argparse
++from collections.abc import Sequence
+ import importlib.util
+ import io
+ import os
+@@ -28,6 +29,36 @@ _SUITE_PATHS: dict[str, Path] = {
+     "s545a": _S545A_PATH,
+     "s553a": _S553A_PATH,
+ }
++_EXPECTED_EXECUTED: dict[str, int] = {
++    "main": 62,
++    "s536a": 26,
++    "s545a": 41,
++    "s553a": 46,
++}
++_EXPECTED_XFAIL_IDS: dict[str, frozenset[str]] = {
++    "main": frozenset(),
++    "s536a": frozenset(),
++    "s545a": frozenset(),
++    "s553a": frozenset({
++        "TestFindings.test_NIT1_transfer_encoding_other_than_bare_chunked_returns_the_framing_as_the_page",
++        "TestFindings.test_NIT2_two_different_content_lengths_return_a_page",
++        "TestFindings.test_NIT3_content_encoding_is_not_checked",
++        "TestFindings.test_NIT4_other_base_exception_from_send_escapes_uncoded",
++        "TestFindingsTls.test_NIT5_cut_before_the_headers_end_is_a_tls_error_and_never_retried",
++    }),
++}
++_STATUS_EXIT_CODES: dict[str, int] = {
++    "PASS": 0,
++    "FAIL": 1,
++    "BAD_PATTERN": 2,
++    "SYNTAX_ERROR": 3,
++    "TRIPWIRE_LEAK": 4,
++    "UNAVAILABLE": 5,
++    "TEST_ERROR": 6,
++    "UNEXPECTED_SUCCESS": 7,
++    "COUNT_MISMATCH": 8,
++    "XFAIL_MISMATCH": 9,
++}
+ 
+ 
+ MUTANTS: tuple[tuple[str, str, str, str], ...] = (
+@@ -480,9 +511,12 @@ MUTANTS: tuple[tuple[str, str, str, str], ...] = (
+         "s545a X24: robotparser ValueError escapes",
+         "transport",
+         (
++            "        parse_ok = True\n"
+             "        try:\n"
+             "            parser.parse(sanitized_lines)\n"
+             "        except ValueError:\n"
++            "            parse_ok = False\n"
++            "        if not parse_ok:\n"
+             "            self._close_host(host, ROBOTS_UNREADABLE)\n"
+             "            raise FetchError(ROBOTS_UNREADABLE)\n"
+         ),
+@@ -661,6 +695,75 @@ MUTANTS: tuple[tuple[str, str, str, str], ...] = (
+             "            raise SendDeadlineExceeded()\n"
+         ),
+     ),
++    (
++        "r4 R1: encoded-separator refusal removed",
++        "transport",
++        (
++            "    if _has_forbidden_percent_escape(path):\n"
++            "        return False\n"
++        ),
++        (
++            "    if False:\n"
++            "        return False\n"
++        ),
++    ),
++    (
++        "r4 R2: malformed robots raise moved back inside except ValueError",
++        "transport",
++        (
++            "        parse_ok = True\n"
++            "        try:\n"
++            "            parser.parse(sanitized_lines)\n"
++            "        except ValueError:\n"
++            "            parse_ok = False\n"
++            "        if not parse_ok:\n"
++            "            self._close_host(host, ROBOTS_UNREADABLE)\n"
++            "            raise FetchError(ROBOTS_UNREADABLE)\n"
++        ),
++        (
++            "        try:\n"
++            "            parser.parse(sanitized_lines)\n"
++            "        except ValueError:\n"
++            "            self._close_host(host, ROBOTS_UNREADABLE)\n"
++            "            raise FetchError(ROBOTS_UNREADABLE)\n"
++        ),
++    ),
++    (
++        "r4 R1b: percent-escape check omits lowercase hex digits",
++        "transport",
++        '_PERCENT_ESCAPE_RE = re.compile(r"%([0-9a-fA-F]{2})")\n',
++        '_PERCENT_ESCAPE_RE = re.compile(r"%([0-9A-F]{2})")\n',
++    ),
++    (
++        "r4 R1c: percent-escape check omits query and percent delimiters",
++        "transport",
++        '_FORBIDDEN_ESCAPED_BYTES = frozenset(b"/?#&=;%\\\\")\n',
++        '_FORBIDDEN_ESCAPED_BYTES = frozenset(b"/")\n',
++    ),
++    (
++        "r4 R2b: _TimedCountingRawReader raises SendDeadlineExceeded inside except",
++        "transport",
++        (
++            "        try:\n"
++            "            n = self._raw.readinto(buffer)\n"
++            "        except (TimeoutError, socket.timeout):\n"
++            "            del buffer\n"
++            "            if not capped:\n"
++            "                raise\n"
++            "            timed_out_capped = True\n"
++            "        if timed_out_capped:\n"
++            "            raise SendDeadlineExceeded()\n"
++        ),
++        (
++            "        try:\n"
++            "            n = self._raw.readinto(buffer)\n"
++            "        except (TimeoutError, socket.timeout):\n"
++            "            del buffer\n"
++            "            if not capped:\n"
++            "                raise\n"
++            "            raise SendDeadlineExceeded()\n"
++        ),
++    ),
+ )
+ 
+ 
+@@ -713,11 +816,7 @@ def _run_suite(
+     return runner.run(suite)
+ 
+ 
+-def _first_failure_name(result: unittest.TestResult) -> str:
+-    items = result.failures or result.errors
+-    if not items:
+-        return "none"
+-    test_case = items[0][0]
++def _test_id(test_case: object) -> str:
+     base_id = test_case.id().split(" ", 1)[0]
+     parts = base_id.split(".")
+     if len(parts) >= 2:
+@@ -725,6 +824,33 @@ def _first_failure_name(result: unittest.TestResult) -> str:
+     return base_id
+ 
+ 
++def _is_tripwire_failure(tb_text: str) -> bool:
++    lines = [ln.strip() for ln in tb_text.splitlines() if ln.strip()]
++    if not lines:
++        return False
++    exc_type = lines[-1].split(":", 1)[0].strip()
++    return exc_type.rsplit(".", 1)[-1] in ("Tripped", "NetworkTripwireError")
++
++
++def _split_failures_and_errors(
++    result: unittest.TestResult,
++) -> tuple[list[tuple[object, str]], list[tuple[object, str]]]:
++    assertion_failures: list[tuple[object, str]] = []
++    errors: list[tuple[object, str]] = list(result.errors)
++    for test_case, tb_text in result.failures:
++        if _is_tripwire_failure(tb_text):
++            errors.append((test_case, tb_text))
++        else:
++            assertion_failures.append((test_case, tb_text))
++    return assertion_failures, errors
++
++
++def _first_item_name(items: Sequence[tuple[object, str]]) -> str:
++    if not items:
++        return "none"
++    return _test_id(items[0][0])
++
++
+ def _verify_tripwire_isolated(label: str, mod: types.ModuleType) -> str | None:
+     import socket
+ 
+@@ -768,7 +894,7 @@ def _run_child_suite(label: str, mutant_id: int, failfast: bool) -> int:
+             count = transport_src.count(old)
+             if count != 1:
+                 print(f"BAD_PATTERN {count}", flush=True)
+-                return 2
++                return _STATUS_EXIT_CODES["BAD_PATTERN"]
+             mutated_src = transport_src.replace(old, new, 1)
+             try:
+                 mut_mod = _compile_in_memory(
+@@ -778,18 +904,18 @@ def _run_child_suite(label: str, mutant_id: int, failfast: bool) -> int:
+                 )
+             except SyntaxError as exc:
+                 print(f"SYNTAX_ERROR {exc}", flush=True)
+-                return 3
++                return _STATUS_EXIT_CODES["SYNTAX_ERROR"]
+             test_mod = _load_test_module(suite_path, f"_child_suite_{label}")
+             test_mod.T = mut_mod
+         else:
+             if label != "main":
+-                print("PASS 0", flush=True)
+-                return 0
++                print(f"PASS {_EXPECTED_EXECUTED[label]}", flush=True)
++                return _STATUS_EXIT_CODES["PASS"]
+             test_src = _TEST_PATH.read_text(encoding="utf-8")
+             count = test_src.count(old)
+             if count != 1:
+                 print(f"BAD_PATTERN {count}", flush=True)
+-                return 2
++                return _STATUS_EXIT_CODES["BAD_PATTERN"]
+             mutated_src = test_src.replace(old, new, 1)
+             try:
+                 test_mod = _compile_in_memory(
+@@ -799,12 +925,12 @@ def _run_child_suite(label: str, mutant_id: int, failfast: bool) -> int:
+                 )
+             except SyntaxError as exc:
+                 print(f"SYNTAX_ERROR {exc}", flush=True)
+-                return 3
++                return _STATUS_EXIT_CODES["SYNTAX_ERROR"]
+ 
+     leak = _verify_tripwire_isolated(label, test_mod)
+     if leak is not None:
+         print(f"TRIPWIRE_LEAK {leak}", flush=True)
+-        return 4
++        return _STATUS_EXIT_CODES["TRIPWIRE_LEAK"]
+ 
+     exclude = ("test_GAP3_",) if label == "s553a" else ()
+     res = _run_suite(test_mod, failfast=failfast, exclude_prefixes=exclude)
+@@ -812,14 +938,38 @@ def _run_child_suite(label: str, mutant_id: int, failfast: bool) -> int:
+     leak_after = _verify_tripwire_isolated(label, test_mod)
+     if leak_after is not None:
+         print(f"TRIPWIRE_LEAK {leak_after}", flush=True)
+-        return 4
++        return _STATUS_EXIT_CODES["TRIPWIRE_LEAK"]
+ 
+-    if not res.wasSuccessful():
+-        first = _first_failure_name(res)
+-        print(f"FAIL {res.testsRun} {first}", flush=True)
+-        return 1
+-    print(f"PASS {res.testsRun}", flush=True)
+-    return 0
++    executed = res.testsRun - len(res.skipped)
++    assertion_failures, errors = _split_failures_and_errors(res)
++    if errors:
++        first = _first_item_name(errors)
++        print(f"TEST_ERROR {executed} {first}", flush=True)
++        return _STATUS_EXIT_CODES["TEST_ERROR"]
++    if res.skipped:
++        first = _first_item_name(res.skipped)
++        print(f"UNAVAILABLE {executed} {first}", flush=True)
++        return _STATUS_EXIT_CODES["UNAVAILABLE"]
++    if res.unexpectedSuccesses:
++        first = _test_id(res.unexpectedSuccesses[0])
++        print(f"UNEXPECTED_SUCCESS {executed} {first}", flush=True)
++        return _STATUS_EXIT_CODES["UNEXPECTED_SUCCESS"]
++    if assertion_failures:
++        first = _first_item_name(assertion_failures)
++        print(f"FAIL {executed} {first}", flush=True)
++        return _STATUS_EXIT_CODES["FAIL"]
++    expected_executed = _EXPECTED_EXECUTED[label]
++    if executed != expected_executed:
++        print(f"COUNT_MISMATCH {executed} expected={expected_executed}", flush=True)
++        return _STATUS_EXIT_CODES["COUNT_MISMATCH"]
++    xfail_ids = frozenset(_test_id(t) for t, _ in res.expectedFailures)
++    expected_xfails = _EXPECTED_XFAIL_IDS[label]
++    if xfail_ids != expected_xfails:
++        got_str = ",".join(sorted(xfail_ids)) or "none"
++        print(f"XFAIL_MISMATCH {executed} got={got_str}", flush=True)
++        return _STATUS_EXIT_CODES["XFAIL_MISMATCH"]
++    print(f"PASS {executed}", flush=True)
++    return _STATUS_EXIT_CODES["PASS"]
+ 
+ 
+ def _invoke_child(label: str, mutant_id: int, *, failfast: bool) -> tuple[str, int, str]:
+@@ -847,14 +997,23 @@ def _invoke_child(label: str, mutant_id: int, *, failfast: bool) -> tuple[str, i
+     lines = [ln.strip() for ln in proc.stdout.splitlines() if ln.strip()]
+     last = lines[-1] if lines else ""
+     parts = last.split(" ", 2)
+-    if not parts or parts[0] not in ("PASS", "FAIL", "BAD_PATTERN", "SYNTAX_ERROR", "TRIPWIRE_LEAK"):
++    if not parts or parts[0] not in _STATUS_EXIT_CODES:
+         detail = (proc.stderr or proc.stdout or f"rc={proc.returncode}").strip().splitlines()[-1:]
+         return ("ERROR", 0, detail[0] if detail else f"rc={proc.returncode}")
+     status = parts[0]
++    expected_rc = _STATUS_EXIT_CODES[status]
++    if proc.returncode != expected_rc:
++        return ("PROTOCOL_ERROR", 0, f"status={status} disagreed with rc={proc.returncode}")
+     if status == "PASS":
++        if len(parts) < 2 or not parts[1].isdigit():
++            return ("PROTOCOL_ERROR", 0, f"malformed PASS line: {last}")
+         return ("PASS", int(parts[1]), "")
+     if status == "FAIL":
+-        return ("FAIL", int(parts[1]), parts[2] if len(parts) > 2 else "unknown")
++        if len(parts) < 3 or not parts[1].isdigit() or not parts[2] or parts[2] == "none":
++            return ("PROTOCOL_ERROR", 0, f"malformed FAIL line: {last}")
++        return ("FAIL", int(parts[1]), parts[2])
++    if len(parts) >= 2 and parts[1].isdigit():
++        return (status, int(parts[1]), parts[2] if len(parts) > 2 else "")
+     return (status, 0, " ".join(parts[1:]))
+ 
+ 
+@@ -863,12 +1022,19 @@ def _run_clean_control() -> bool:
+     for label in _SUITE_ORDER:
+         status, run_count, detail = _invoke_child(label, 0, failfast=False)
+         if status != "PASS":
+-            first = detail if status == "FAIL" else f"{status}:{detail}"
+-            print(
+-                f"clean control ({label}): FAILED ({run_count} run, first={first})",
+-                file=sys.stderr,
+-                flush=True,
+-            )
++            if status == "UNAVAILABLE":
++                print(
++                    f"clean control ({label}): UNAVAILABLE ({run_count} executed, skipped={detail})",
++                    file=sys.stderr,
++                    flush=True,
++                )
++            else:
++                first = detail if status == "FAIL" else f"{status}:{detail}"
++                print(
++                    f"clean control ({label}): FAILED ({run_count} run, first={first})",
++                    file=sys.stderr,
++                    flush=True,
++                )
+             return False
+         counts.append(f"{label}={run_count}")
+     print(f"clean control: GREEN ({', '.join(counts)})", flush=True)
+@@ -942,6 +1108,11 @@ def main(argv: list[str] | None = None) -> int:
+             if status == "FAIL":
+                 killed_by = f"{label}:{detail}"
+                 break
++            if status == "TEST_ERROR":
++                clean_status, _clean_count, clean_detail = _invoke_child(label, 0, failfast=True)
++                clean_note = clean_status if not clean_detail else f"{clean_status}:{clean_detail}"
++                problem_detail = f"{label}:TEST_ERROR:{detail} (clean_replay={clean_note})"
++                break
+             if status != "PASS":
+                 problem_detail = f"{label}:{status}:{detail}"
+                 break
+diff --git a/utils/scraper_fetch_transport.py b/utils/scraper_fetch_transport.py
+index 357d933..22b7311 100644
+--- a/utils/scraper_fetch_transport.py
++++ b/utils/scraper_fetch_transport.py
+@@ -10,9 +10,10 @@ The rules, as built:
+    per-call timeout, `max_body_bytes`, or `request_deadline_seconds` (`None`) raises
+    `CAP_OR_TIMEOUT_NOT_SET`. Wrong types, `bool`, NaN/inf, invalid bounds, empty page
+    list, single-label hosts without a dot, `inet_aton`-parseable IPv4 forms, or
+-   non-ASCII/control-char hosts/paths/agent (and backslashes, leading '//', or
+-   unquoted authority forms in paths) fail in `FetchRun.__init__` and `open_fetch_run`
+-   before any dependency is called.
++   non-ASCII/control-char hosts/paths/agent (and backslashes, leading '//',
++   unquoted authority forms, or percent-escapes decoding to separators/delimiters in
++   paths) fail in `FetchRun.__init__` and `open_fetch_run` before any dependency is
++   called.
+ 2. `FetchRun.fetch(page)` fails closed with `RUN_BROKEN` if an earlier clock, sleep,
+    or record fault broke the run; otherwise requires `type(page) is AllowedPage`, then
+    checks in order: listed in `allowed_pages` (`NOT_LISTED`), host not closed for this
+@@ -63,7 +64,10 @@ The rules, as built:
+ 10. Success is status 200 only; any other terminal status is `BAD_STATUS`.
+ 11. Failures carry a fixed code only (`args == (code,)`, `__cause__ is None`,
+     `__context__ is None`, raised outside `except`). Bodies, headers, locations, status
+-    text, and sender exception text never leak into exceptions, records, or `repr`.
++    text, and sender or parser exception text never leak into exceptions, records, or
++    `repr`. `RequestRecord` objects are not redacted: they hold the configured `host`
++    and the whole configured `path`, and redaction is the caller's job at the log
++    boundary.
+ 12. `HttpsSender` uses `http.client.HTTPSConnection` with `ssl.create_default_context()`
+     and wraps the TLS socket with `suppress_ragged_eofs=False` so an unclean TLS close
+     is detected. GET only, explicit headers, no redirects, no proxy. Name lookup via
+@@ -105,6 +109,11 @@ Stated limits:
+   address tried) and TLS handshake use `timeout_seconds`. A connection-phase overrun
+   still fails closed in `FetchRun` as `REQUEST_TOO_LONG` (or `ROBOTS_UNREADABLE` for
+   robots) with no retry.
++- 60 s (`D=30`, `t=10`, `N=2`, from `D + (N+1)*t`) is an estimate for the named blocking
++  phases (lookup and reads sharing `D`, `N` connects of `t` each, and one TLS handshake
++  of `t`), not an enforced bound on the whole request. Outside that estimate: the
++  recorder callback after the final measurement, the resolver thread's start, the send,
++  response processing, and connection close.
+ """
+ from __future__ import annotations
+ 
+@@ -177,6 +186,8 @@ _OCT_LABEL_RE = re.compile(r"^0[0-7]*$")
+ _DEC_LABEL_RE = re.compile(r"^(?:0|[1-9][0-9]*)$")
+ _WHOLE_SECONDS_RE = re.compile(r"^[0-9]+$")
+ _PLAIN_DECIMAL_RE = re.compile(r"^[0-9]+(?:\.[0-9]+)?$", re.ASCII)
++_PERCENT_ESCAPE_RE = re.compile(r"%([0-9a-fA-F]{2})")
++_FORBIDDEN_ESCAPED_BYTES = frozenset(b"/?#&=;%\\")
+ _HTTP_DATE_IMF_RE = re.compile(
+     r"^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun), [0-9]{2} "
+     r"(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) "
+@@ -445,13 +456,17 @@ class _TimedCountingRawReader(io.RawIOBase):
+ 
+     def readinto(self, buffer: bytearray | memoryview) -> int | None:
+         capped = self._state.before_read(self._sock)
++        timed_out_capped = False
++        n: int | None = None
+         try:
+             n = self._raw.readinto(buffer)
+         except (TimeoutError, socket.timeout):
+             del buffer
+-            if capped:
+-                raise SendDeadlineExceeded()
+-            raise
++            if not capped:
++                raise
++            timed_out_capped = True
++        if timed_out_capped:
++            raise SendDeadlineExceeded()
+         del buffer
+         if n is not None:
+             self._state.after_read(n)
+@@ -482,12 +497,16 @@ class _TimedCountingBufferedIO(io.BufferedIOBase):
+ 
+     def _read_via(self, reader_fn: Callable[[int], bytes], size: int) -> bytes:
+         capped = self._state.before_read(self._sock)
++        timed_out_capped = False
++        data = b""
+         try:
+             data = reader_fn(size)
+         except (TimeoutError, socket.timeout):
+-            if capped:
+-                raise SendDeadlineExceeded()
+-            raise
++            if not capped:
++                raise
++            timed_out_capped = True
++        if timed_out_capped:
++            raise SendDeadlineExceeded()
+         n = len(data)
+         try:
+             self._state.after_read(n)
+@@ -507,13 +526,17 @@ class _TimedCountingBufferedIO(io.BufferedIOBase):
+ 
+     def readinto(self, buffer: bytearray | memoryview) -> int:
+         capped = self._state.before_read(self._sock)
++        timed_out_capped = False
++        n = 0
+         try:
+             n = self._fp.readinto(buffer)
+         except (TimeoutError, socket.timeout):
+             del buffer
+-            if capped:
+-                raise SendDeadlineExceeded()
+-            raise
++            if not capped:
++                raise
++            timed_out_capped = True
++        if timed_out_capped:
++            raise SendDeadlineExceeded()
+         del buffer
+         self._state.after_read(n)
+         return n
+@@ -873,6 +896,13 @@ def _is_valid_host(host: object) -> bool:
+     return True
+ 
+ 
++def _has_forbidden_percent_escape(path: str) -> bool:
++    for match in _PERCENT_ESCAPE_RE.finditer(path):
++        if int(match.group(1), 16) in _FORBIDDEN_ESCAPED_BYTES:
++            return True
++    return False
++
++
+ def _is_valid_path(path: object) -> bool:
+     if not isinstance(path, str) or not path.startswith("/"):
+         return False
+@@ -889,6 +919,8 @@ def _is_valid_path(path: object) -> bool:
+         return False
+     if parsed.scheme or parsed.netloc or parsed_unquoted.scheme or parsed_unquoted.netloc:
+         return False
++    if _has_forbidden_percent_escape(path):
++        return False
+     return True
+ 
+ 
+@@ -1638,9 +1670,12 @@ class FetchRun:
+             text.splitlines()
+         )
+         parser = urllib.robotparser.RobotFileParser()
++        parse_ok = True
+         try:
+             parser.parse(sanitized_lines)
+         except ValueError:
++            parse_ok = False
++        if not parse_ok:
+             self._close_host(host, ROBOTS_UNREADABLE)
+             raise FetchError(ROBOTS_UNREADABLE)
+ 

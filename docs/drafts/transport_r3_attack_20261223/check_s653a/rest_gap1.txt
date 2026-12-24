@@ -1,0 +1,162 @@
+[no fault | test_scraper_fetch_transport_attack_s565a.py TestG3Runner.test_bad_pattern_syntax_error_and_noop_are_never_kills]
+    rc=0 OK
+[no fault | test_scraper_fetch_transport_attack_s565a.py TestG3Runner.test_a_broken_tripwire_in_one_suite_leaves_the_others_green]
+    rc=0 OK
+[no fault | test_scraper_fetch_transport_attack_s565a.py TestG3Runner.test_child_exit_code_must_match_status_line]
+    rc=0 OK
+[no fault | test_scraper_fetch_transport_attack_s565a.py TestG3Runner.test_error_in_test_is_not_a_kill_and_replays_clean]
+    rc=0 OK
+[no fault | test_scraper_fetch_transport_attack_s565a.py TestG3Runner.test_no_request_after_refused_location]
+    rc=1 FAILED (errors=1)
+    ERROR: test_no_request_after_refused_location (unittest.loader._FailedTest)
+[no fault | test_scraper_fetch_transport_attack_s565a.py TestG3Runner.test_skips_and_count_or_xfail_mismatch_fail_clean_control]
+    rc=0 OK
+[no fault | test_scraper_fetch_transport_attack_s565a.py TestG3Runner.test_sleep_that_raises_sends_nothing_more_and_frees_lock]
+    rc=1 FAILED (errors=1)
+    ERROR: test_sleep_that_raises_sends_nothing_more_and_frees_lock (unittest.loader._FailedTest)
+[no fault | test_scraper_fetch_transport_attack_s565a.py TestG3Runner.test_NIT1_transfer_encoding_other_than_bare_chunked_returns_the_framing_as_the_page]
+    rc=1 FAILED (errors=1)
+    ERROR: test_NIT1_transfer_encoding_other_than_bare_chunked_returns_the_framing_as_the_page (unittest.loader._FailedTest)
+[no fault | test_scraper_fetch_transport_attack_s565a.py TestG3Runner.test_NIT1_transfer_encoding_other_than_bare_chunked_returns_the_framing_as_the_page]
+    rc=1 FAILED (errors=1)
+    ERROR: test_NIT1_transfer_encoding_other_than_bare_chunked_returns_the_framing_as_the_page (unittest.loader._FailedTest)
+[no fault | test_scraper_fetch_transport_attack_s565a.py TestG3Runner.test_only_a_confirmed_failure_is_a_kill]
+    rc=0 OK
+[no fault | test_scraper_fetch_transport_attack_s565a.py TestG3Runner.test_a_delay_in_main_on_an_unchanged_transport_is_never_a_kill]
+    rc=0 OK
+[no fault | test_scraper_fetch_transport_attack_s565a.py TestG3Runner.test_a_delay_in_s553a_on_an_unchanged_transport_is_never_a_kill]
+    rc=0 OK
+[no fault | test_scraper_fetch_transport_attack_s565a.py TestG3Runner.test_a_control_that_ran_other_tests_is_never_green]
+    rc=0 OK
+[no fault | test_scraper_fetch_transport_attack_s565a.py TestG3Runner.test_the_pinned_names_agree_with_the_pinned_counts]
+    rc=0 OK
+[no fault | test_scraper_fetch_transport_attack_s565a.py TestG3Runner.test_row_55_is_a_problem_where_urlunsplit_keeps_an_empty_authority]
+    rc=0 OK
+[no fault | test_scraper_fetch_transport_attack_s565a.py TestG1LookupGuards]
+    rc=0 OK (expected failures=1)
+[no fault | test_scraper_fetch_transport_attack_s565a.py TestF2PairOnChangedCopies]
+    rc=0 OK
+[no fault | test_scraper_fetch_transport_attack_s565a.py TestG2Paths]
+    rc=0 OK
+[no fault | test_scraper_fetch_transport.py]
+    rc=0 OK
+[no fault | test_scraper_fetch_transport_attack_s536a.py]
+    rc=0 OK
+[no fault | test_scraper_fetch_transport_attack_s545a.py]
+    rc=0 OK
+[no fault | test_scraper_fetch_transport_attack_s553a.py]
+    rc=0 OK (expected failures=5)
+[no fault | tests_s579a.py]
+    rc=0 OK
+[no fault | tests_s587a.py]
+    rc=0 OK
+[no fault | tests_s597a.py]
+    rc=0 OK (skipped=3)
+[handshake timeout reported 2 s late | test_scraper_fetch_transport_attack_s565a.py TestG3Runner.test_bad_pattern_syntax_error_and_noop_are_never_kills]
+    rc=0 OK
+[handshake timeout reported 2 s late | test_scraper_fetch_transport_attack_s565a.py TestG3Runner.test_a_broken_tripwire_in_one_suite_leaves_the_others_green]
+    rc=0 OK
+[handshake timeout reported 2 s late | test_scraper_fetch_transport_attack_s565a.py TestG3Runner.test_child_exit_code_must_match_status_line]
+    rc=0 OK
+[handshake timeout reported 2 s late | test_scraper_fetch_transport_attack_s565a.py TestG3Runner.test_error_in_test_is_not_a_kill_and_replays_clean]
+    rc=0 OK
+[handshake timeout reported 2 s late | test_scraper_fetch_transport_attack_s565a.py TestG3Runner.test_no_request_after_refused_location]
+    rc=1 FAILED (errors=1)
+    ERROR: test_no_request_after_refused_location (unittest.loader._FailedTest)
+[handshake timeout reported 2 s late | test_scraper_fetch_transport_attack_s565a.py TestG3Runner.test_skips_and_count_or_xfail_mismatch_fail_clean_control]
+    rc=0 OK
+[handshake timeout reported 2 s late | test_scraper_fetch_transport_attack_s565a.py TestG3Runner.test_sleep_that_raises_sends_nothing_more_and_frees_lock]
+    rc=1 FAILED (errors=1)
+    ERROR: test_sleep_that_raises_sends_nothing_more_and_frees_lock (unittest.loader._FailedTest)
+[handshake timeout reported 2 s late | test_scraper_fetch_transport_attack_s565a.py TestG3Runner.test_NIT1_transfer_encoding_other_than_bare_chunked_returns_the_framing_as_the_page]
+    rc=1 FAILED (errors=1)
+    ERROR: test_NIT1_transfer_encoding_other_than_bare_chunked_returns_the_framing_as_the_page (unittest.loader._FailedTest)
+[handshake timeout reported 2 s late | test_scraper_fetch_transport_attack_s565a.py TestG3Runner.test_NIT1_transfer_encoding_other_than_bare_chunked_returns_the_framing_as_the_page]
+    rc=1 FAILED (errors=1)
+    ERROR: test_NIT1_transfer_encoding_other_than_bare_chunked_returns_the_framing_as_the_page (unittest.loader._FailedTest)
+[handshake timeout reported 2 s late | test_scraper_fetch_transport_attack_s565a.py TestG3Runner.test_only_a_confirmed_failure_is_a_kill]
+    rc=0 OK
+[handshake timeout reported 2 s late | test_scraper_fetch_transport_attack_s565a.py TestG3Runner.test_a_delay_in_main_on_an_unchanged_transport_is_never_a_kill]
+    rc=0 OK
+[handshake timeout reported 2 s late | test_scraper_fetch_transport_attack_s565a.py TestG3Runner.test_a_delay_in_s553a_on_an_unchanged_transport_is_never_a_kill]
+    rc=0 OK
+[handshake timeout reported 2 s late | test_scraper_fetch_transport_attack_s565a.py TestG3Runner.test_a_control_that_ran_other_tests_is_never_green]
+    rc=0 OK
+[handshake timeout reported 2 s late | test_scraper_fetch_transport_attack_s565a.py TestG3Runner.test_the_pinned_names_agree_with_the_pinned_counts]
+    rc=0 OK
+[handshake timeout reported 2 s late | test_scraper_fetch_transport_attack_s565a.py TestG3Runner.test_row_55_is_a_problem_where_urlunsplit_keeps_an_empty_authority]
+    rc=0 OK
+[handshake timeout reported 2 s late | test_scraper_fetch_transport_attack_s565a.py TestG1LookupGuards]
+    rc=0 OK (expected failures=1)
+[handshake timeout reported 2 s late | test_scraper_fetch_transport_attack_s565a.py TestF2PairOnChangedCopies]
+    rc=0 OK
+[handshake timeout reported 2 s late | test_scraper_fetch_transport_attack_s565a.py TestG2Paths]
+    rc=0 OK
+[handshake timeout reported 2 s late | test_scraper_fetch_transport.py]
+    rc=0 OK
+[handshake timeout reported 2 s late | test_scraper_fetch_transport_attack_s536a.py]
+    rc=0 OK
+[handshake timeout reported 2 s late | test_scraper_fetch_transport_attack_s545a.py]
+    rc=0 OK
+[handshake timeout reported 2 s late | test_scraper_fetch_transport_attack_s553a.py]
+    rc=0 OK (expected failures=5)
+[handshake timeout reported 2 s late | tests_s579a.py]
+    rc=0 OK
+[handshake timeout reported 2 s late | tests_s587a.py]
+    rc=0 OK
+[handshake timeout reported 2 s late | tests_s597a.py]
+    rc=0 OK (skipped=3)
+[body deadline stop reported 2 s late | test_scraper_fetch_transport_attack_s565a.py TestG3Runner.test_bad_pattern_syntax_error_and_noop_are_never_kills]
+    rc=0 OK
+[body deadline stop reported 2 s late | test_scraper_fetch_transport_attack_s565a.py TestG3Runner.test_a_broken_tripwire_in_one_suite_leaves_the_others_green]
+    rc=0 OK
+[body deadline stop reported 2 s late | test_scraper_fetch_transport_attack_s565a.py TestG3Runner.test_child_exit_code_must_match_status_line]
+    rc=0 OK
+[body deadline stop reported 2 s late | test_scraper_fetch_transport_attack_s565a.py TestG3Runner.test_error_in_test_is_not_a_kill_and_replays_clean]
+    rc=0 OK
+[body deadline stop reported 2 s late | test_scraper_fetch_transport_attack_s565a.py TestG3Runner.test_no_request_after_refused_location]
+    rc=1 FAILED (errors=1)
+    ERROR: test_no_request_after_refused_location (unittest.loader._FailedTest)
+[body deadline stop reported 2 s late | test_scraper_fetch_transport_attack_s565a.py TestG3Runner.test_skips_and_count_or_xfail_mismatch_fail_clean_control]
+    rc=0 OK
+[body deadline stop reported 2 s late | test_scraper_fetch_transport_attack_s565a.py TestG3Runner.test_sleep_that_raises_sends_nothing_more_and_frees_lock]
+    rc=1 FAILED (errors=1)
+    ERROR: test_sleep_that_raises_sends_nothing_more_and_frees_lock (unittest.loader._FailedTest)
+[body deadline stop reported 2 s late | test_scraper_fetch_transport_attack_s565a.py TestG3Runner.test_NIT1_transfer_encoding_other_than_bare_chunked_returns_the_framing_as_the_page]
+    rc=1 FAILED (errors=1)
+    ERROR: test_NIT1_transfer_encoding_other_than_bare_chunked_returns_the_framing_as_the_page (unittest.loader._FailedTest)
+[body deadline stop reported 2 s late | test_scraper_fetch_transport_attack_s565a.py TestG3Runner.test_NIT1_transfer_encoding_other_than_bare_chunked_returns_the_framing_as_the_page]
+    rc=1 FAILED (errors=1)
+    ERROR: test_NIT1_transfer_encoding_other_than_bare_chunked_returns_the_framing_as_the_page (unittest.loader._FailedTest)
+[body deadline stop reported 2 s late | test_scraper_fetch_transport_attack_s565a.py TestG3Runner.test_only_a_confirmed_failure_is_a_kill]
+    rc=0 OK
+[body deadline stop reported 2 s late | test_scraper_fetch_transport_attack_s565a.py TestG3Runner.test_a_delay_in_main_on_an_unchanged_transport_is_never_a_kill]
+    rc=0 OK
+[body deadline stop reported 2 s late | test_scraper_fetch_transport_attack_s565a.py TestG3Runner.test_a_delay_in_s553a_on_an_unchanged_transport_is_never_a_kill]
+    rc=0 OK
+[body deadline stop reported 2 s late | test_scraper_fetch_transport_attack_s565a.py TestG3Runner.test_a_control_that_ran_other_tests_is_never_green]
+    rc=0 OK
+[body deadline stop reported 2 s late | test_scraper_fetch_transport_attack_s565a.py TestG3Runner.test_the_pinned_names_agree_with_the_pinned_counts]
+    rc=0 OK
+[body deadline stop reported 2 s late | test_scraper_fetch_transport_attack_s565a.py TestG3Runner.test_row_55_is_a_problem_where_urlunsplit_keeps_an_empty_authority]
+    rc=0 OK
+[body deadline stop reported 2 s late | test_scraper_fetch_transport_attack_s565a.py TestG1LookupGuards]
+    rc=0 OK (expected failures=1)
+[body deadline stop reported 2 s late | test_scraper_fetch_transport_attack_s565a.py TestF2PairOnChangedCopies]
+    rc=0 OK
+[body deadline stop reported 2 s late | test_scraper_fetch_transport_attack_s565a.py TestG2Paths]
+    rc=0 OK
+[body deadline stop reported 2 s late | test_scraper_fetch_transport.py]
+    rc=0 OK
+[body deadline stop reported 2 s late | test_scraper_fetch_transport_attack_s536a.py]
+    rc=0 OK
+[body deadline stop reported 2 s late | test_scraper_fetch_transport_attack_s545a.py]
+    rc=0 OK
+[body deadline stop reported 2 s late | test_scraper_fetch_transport_attack_s553a.py]
+    rc=0 OK (expected failures=5)
+[body deadline stop reported 2 s late | tests_s579a.py]
+    rc=0 OK
+[body deadline stop reported 2 s late | tests_s587a.py]
+    rc=0 OK
+[body deadline stop reported 2 s late | tests_s597a.py]
+    rc=0 OK (skipped=3)

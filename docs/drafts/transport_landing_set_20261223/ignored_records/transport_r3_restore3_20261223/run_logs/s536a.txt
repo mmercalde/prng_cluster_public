@@ -1,0 +1,7 @@
+$ python tests/test_scraper_fetch_transport_attack_s536a.py
+..........................
+----------------------------------------------------------------------
+Ran 26 tests in 0.104s
+
+OK
+rc=0 secs=0

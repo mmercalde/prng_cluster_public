@@ -1,0 +1,22 @@
+[R2 runner | handshake timeout reported 2 s late]
+    rc=0 #67 handshake timeout reported 2 s late: killed (s553a:TestPoint1TlsLocal.test_GAP1_tls_handshake_is_not_bounded_by_the_deadline) 
+[R3 runner | handshake timeout reported 2 s late]
+    rc=1 #68 handshake timeout reported 2 s late: SURVIVED (none) 
+[R2 runner | every deadline stop reported 2 s late]
+    rc=0 #67 every deadline stop reported 2 s late: killed (main:TestRound3FixesAndRules.test_r3_g1_bounded_name_lookup) 
+[R3 runner | every deadline stop reported 2 s late]
+    rc=1 #68 every deadline stop reported 2 s late: SURVIVED (none) 
+[R2 runner | body deadline stop reported 2 s late]
+    rc=0 #67 body deadline stop reported 2 s late: killed (s553a:TestPoint1TlsLocal.test_slow_drip_body_over_tls_stops_at_the_deadline) 
+[R3 runner | body deadline stop reported 2 s late]
+    rc=1 #68 body deadline stop reported 2 s late: SURVIVED (none) 
+[R3 s565a, G1 and G2 classes | handshake timeout reported 2 s late]
+    rc=1 FAILED (failures=1, expected failures=1)
+    FAIL: test_hanging_lookups_hold_one_thread_each_until_the_resolver_returns (__main__.TestG1LookupGuards)
+[R3 s565a, G1 and G2 classes | every deadline stop reported 2 s late]
+    rc=1 FAILED (failures=2, expected failures=1)
+    FAIL: test_hanging_lookups_hold_one_thread_each_until_the_resolver_returns (__main__.TestG1LookupGuards)
+    FAIL: test_late_result_starts_no_connection_and_its_thread_ends (__main__.TestG1LookupGuards)
+[R3 s565a, G1 and G2 classes | body deadline stop reported 2 s late]
+    rc=1 FAILED (failures=1, expected failures=1)
+    FAIL: test_hanging_lookups_hold_one_thread_each_until_the_resolver_returns (__main__.TestG1LookupGuards)

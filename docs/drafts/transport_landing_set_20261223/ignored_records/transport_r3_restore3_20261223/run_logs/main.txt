@@ -1,0 +1,8 @@
+$ python tests/test_scraper_fetch_transport.py
+...............................R5.2 property test: seed=20261222, drawn=6000, accepted=1961, refused=4039
+..................................
+----------------------------------------------------------------------
+Ran 65 tests in 3.043s
+
+OK
+rc=0 secs=4

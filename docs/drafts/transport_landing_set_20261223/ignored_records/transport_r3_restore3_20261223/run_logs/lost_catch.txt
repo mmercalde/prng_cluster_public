@@ -1,0 +1,10 @@
+[tests_restore2] [unchanged transport] rc=0 OK | 
+[tests_restore2] [+2 s in _connect_with_timeout] rc=0 OK | 
+[tests_restore2] [+2 s just before the handshake] rc=0 OK | 
+[tests_restore2] [no limit in _connect_with_timeout] rc=0 OK | 
+[tests_restore2] [no limit just before the handshake] rc=0 OK | 
+[new/tests] [unchanged transport] rc=0 OK | 
+[new/tests] [+2 s in _connect_with_timeout] rc=1 FAILED (failures=1) | FAIL: test_r3_g1_bounded_name_lookup (__main__.TestRound3FixesAndRules) AssertionError: Items in the first set but not the second:
+[new/tests] [+2 s just before the handshake] rc=1 FAILED (failures=1) | FAIL: test_r3_g1_bounded_name_lookup (__main__.TestRound3FixesAndRules) AssertionError: Items in the first set but not the second:
+[new/tests] [no limit in _connect_with_timeout] rc=1 FAILED (failures=1) | FAIL: test_r3_g1_bounded_name_lookup (__main__.TestRound3FixesAndRules) AssertionError: Items in the first set but not the second:
+[new/tests] [no limit just before the handshake] rc=1 FAILED (failures=1) | FAIL: test_r3_g1_bounded_name_lookup (__main__.TestRound3FixesAndRules) AssertionError: Items in the first set but not the second:

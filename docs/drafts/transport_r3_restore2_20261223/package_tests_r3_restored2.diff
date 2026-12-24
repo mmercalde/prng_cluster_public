@@ -1,0 +1,1203 @@
+--- a/tests/test_scraper_fetch_transport.py
++++ b/tests/test_scraper_fetch_transport.py
+@@ -3103,7 +3103,7 @@
+         self.addCleanup(release_stub.set)
+ 
+         def slow_getaddrinfo(host, port, *a, **k):
+-            release_stub.wait(1.5)
++            release_stub.wait(5.0)  # held until released; the 5 s only ends a sender with no bound
+             stub_done.set()
+             return [(socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_TCP, "", ("127.0.0.1", 443))]
+ 
+@@ -3124,7 +3124,6 @@
+             c.wrap_socket = wrap
+             return c
+ 
+-        t0 = time.monotonic()
+         try:
+             with (
+                 mock.patch.object(socket, "getaddrinfo", slow_getaddrinfo),
+@@ -3139,8 +3138,8 @@
+                     pass
+                 except T.SendError as exc:
+                     self.fail(f"expected SendDeadlineExceeded, got {type(exc).__name__}")
+-            el = time.monotonic() - t0
+-            self.assertLess(el, 1.0)
++            # Order of events, not a clock: the sender gave up while the resolver was still held.
++            self.assertFalse(stub_done.is_set(), "the sender returned only after the resolver did")
+             self.assertEqual(connect_calls, [])
+             self.assertEqual(handshake_calls, [])
+             release_stub.set()
+@@ -3178,7 +3177,7 @@
+                 mock.patch.object(ssl, "create_default_context", fake_ctx),
+             ):
+                 try:
+-                    res = T.HttpsSender()("alpha.example", "/p", "PlainFetcher/1.0", 2.0, 65536, 1.0)
++                    res = T.HttpsSender()("alpha.example", "/p", "PlainFetcher/1.0", 2.0, 65536, 30.0)
+                 except T.SendError as exc:
+                     self.fail(f"unexpected SendError: {type(exc).__name__}")
+             self.assertEqual(res.status, 200)
+@@ -3198,7 +3197,7 @@
+                 try:
+                     with mock.patch.object(socket, "getaddrinfo", failing_getaddrinfo):
+                         with self.assertRaises(T.SendConnectionError) as ctx_gai:
+-                            T.HttpsSender()("alpha.example", "/p", "PlainFetcher/1.0", 2.0, 65536, 1.0)
++                            T.HttpsSender()("alpha.example", "/p", "PlainFetcher/1.0", 2.0, 65536, 30.0)
+                     self.assertEqual(ctx_gai.exception.args, ())
+                     self.assertNotIn(
+                         "ZZMARKZZ",
+@@ -3217,9 +3216,11 @@
+                 fr_release = threading.Event()
+                 self.addCleanup(fr_release.set)
+                 fr_lookups: list = []
++                fr_noted = threading.Event()
+ 
+                 def fr_slow_getaddrinfo(host, port, *a, **k):
+                     fr_lookups.append((host, port))
++                    fr_noted.set()
+                     fr_release.wait(1.0)
+                     return [(socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_TCP, "", ("127.0.0.1", 443))]
+ 
+@@ -3244,6 +3245,7 @@
+                         with self.assertRaises(T.FetchError) as ctx_fr:
+                             run_fr.fetch(p1)
+                     self.assertEqual(ctx_fr.exception.code, want_code)
++                    self.assertTrue(fr_noted.wait(5.0), "the lookup was never called")
+                     self.assertEqual(len(fr_lookups), 1)
+                     self.assertEqual(len(fr_records), want_rec_count)
+                     self.assertEqual(fr_records[-1].failure_code, T.REQUEST_TOO_LONG)
+@@ -3270,7 +3272,7 @@
+                 self.assertEqual(records[-1].failure_code, T.REQUEST_TOO_LONG)
+ 
+     def test_r3_g2_malformed_listed_path_refused(self) -> None:
+-        bad_paths = ("//[x/", "//a/b", "//", "///", "///a/b", "/%2f[x/", "/%2Ffoo", "/a/b%20c?x=1&y=2")
++        bad_paths = ("//[x/", "////a", "//a/b", "//", "///", "///a/b", "/%2f[x/", "/%2Ffoo", "/a/b%20c?x=1&y=2")
+         for bad_path in bad_paths:
+             with self.subTest(bad_path=bad_path):
+                 called: list = []
+--- a/tests/test_scraper_fetch_transport_attack_s553a.py
++++ b/tests/test_scraper_fetch_transport_attack_s553a.py
+@@ -245,6 +245,90 @@
+ HAVE_OPENSSL = shutil.which("openssl") is not None
+ 
+ 
++class _WaitsAfterStop:
++    """Notes every call that can wait, made by this thread under the transport's own code, in
++    order. It reads no clock: a slow machine changes when the calls happen, not which are made.
++    unplanned() judges the whole call and the lookup's thread, late() only what comes after the stop."""
++
++    CLOCKS = ("monotonic", "monotonic_ns", "perf_counter", "perf_counter_ns", "time", "time_ns")
++    SPIN = 10_000  # clock reads in one call; the unchanged transport makes fewer than a hundred
++    TLS = ("do_handshake", "read")  # the TLS object's own two calls; the stop comes out of one of them
++    OTHER = ("sleep", "acquire", "select", "poll", "recv", "recv_into", "shutdown", "pause", "sigtimedwait", "waitpid")
++
++    def __enter__(self):
++        self.calls: list[tuple[str, bool]] = []  # (name, is one of TLS)
++        self.first_raised = None  # index of the first TLS call that raised
++        self.event_waits: list = []  # the timeout asked for by each wait on an event or condition
++        self.direct: list[str] = []  # every other wait that is not a TLS call
++        self.clock_reads = 0
++        self._thread = threading.get_ident()
++        threading.setprofile(self._note)  # the lookup's own thread, for unplanned() only
++        self._old = sys.getprofile()
++        sys.setprofile(self._note)
++        return self
++
++    def __exit__(self, *_exc):
++        sys.setprofile(self._old)
++        threading.setprofile(None)
++
++    @staticmethod
++    def _under_transport(frame) -> tuple[bool, bool]:
++        """(called from the transport's code, inside threading's own start, set or condition wait). A call
++        from a stub in this file is the test's, even when the transport called the stub."""
++        own = (threading.Thread.start.__code__, threading.Event.set.__code__, threading.Condition.wait.__code__)
++        inside = False
++        while frame is not None and frame.f_globals is not vars(T):
++            if frame.f_globals is globals():
++                return False, inside
++            inside = inside or frame.f_code in own
++            frame = frame.f_back
++        return frame is not None, inside
++
++    def _note(self, frame, event, arg):
++        if event == "call" and frame.f_code is threading.Condition.wait.__code__:
++            if self._under_transport(frame.f_back) == (True, False):
++                self.event_waits.append(frame.f_locals["timeout"])
++            return
++        if event not in ("c_call", "c_exception"):
++            return
++        name = arg.__name__
++        if event == "c_call" and name in self.CLOCKS and arg.__module__ == "time":
++            self.clock_reads += self._under_transport(frame)[0]
++            return
++        tls = name in self.TLS and type(getattr(arg, "__self__", None)).__name__ == "_SSLSocket"
++        if not tls and name not in self.OTHER:
++            return
++        by_transport, inside = self._under_transport(frame)
++        if not by_transport:
++            return  # the test's own call, not the transport's
++        if event == "c_call":
++            if threading.get_ident() == self._thread:
++                self.calls.append((name, tls))
++            if not tls and not inside:
++                self.direct.append(name)
++        elif tls and self.first_raised is None:
++            self.first_raised = len(self.calls) - 1
++
++    def late(self) -> list[str]:
++        """The waits after the stop: after the first TLS call that raised, else after the last one."""
++        stop = self.first_raised
++        if stop is None:
++            stop = max((i for i, (_n, tls) in enumerate(self.calls) if tls), default=len(self.calls))
++        return [n for n, _tls in self.calls[stop + 1:]]
++
++    def unplanned(self, deadline: float) -> list[str]:
++        """Every wait of the whole call but the two planned kinds: the TLS object's own calls, and one
++        wait for the name lookup that asks for no more than the deadline."""
++        found = list(self.direct)
++        planned = self.event_waits[:1]
++        if planned and (planned[0] is None or planned[0] > deadline):
++            found.append(f"lookup wait of {planned[0]} s, deadline {deadline} s")
++        found += [f"another event wait, {t} s" for t in self.event_waits[1:]]
++        if self.clock_reads > self.SPIN:
++            found.append("a loop that reads the clock")
++        return found
++
++
+ class TlsBase(unittest.TestCase):
+     @classmethod
+     def setUpClass(cls) -> None:
+@@ -527,7 +611,7 @@
+         a delaying local resolver stub stops by the remaining request_deadline_seconds with
+         SendDeadlineExceeded and starts no connect, handshake, or read even after a late
+         resolver returns; a timely stub result proceeds."""
+-        # 1) Expired lookup in HttpsSender: 1.5 s resolver delay vs 0.5 s deadline, 2.0 s timeout
++        # 1) Expired lookup in HttpsSender: resolver held by the test vs 0.5 s deadline, 2.0 s timeout
+         connect_calls = []
+         handshake_calls = []
+         create_conn_calls = []
+@@ -536,7 +620,7 @@
+         self.addCleanup(release_stub.set)
+ 
+         def slow_getaddrinfo(host, port, *a, **k):
+-            release_stub.wait(1.5)
++            release_stub.wait(5.0)  # held until released; the 5 s only ends a sender with no bound
+             stub_finished.set()
+             return [(socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_TCP, "", ("127.0.0.1", 443))]
+ 
+@@ -561,19 +645,20 @@
+             c.wrap_socket = wrap
+             return c
+ 
+-        t0 = time.monotonic()
+         try:
+             with mock.patch.object(socket, "getaddrinfo", slow_getaddrinfo), \
+                  mock.patch.object(socket.socket, "connect", stub_connect), \
+                  mock.patch.object(socket, "create_connection", tracked_create_connection), \
+                  mock.patch.object(ssl, "create_default_context", tracked_ctx):
+                 try:
+-                    r = T.HttpsSender()("alpha.example", "/p", "PlainFetcher/1.0", 2.0, 1 << 20, 0.5)
++                    with _WaitsAfterStop() as waits:
++                        r = T.HttpsSender()("alpha.example", "/p", "PlainFetcher/1.0", 2.0, 1 << 20, 0.5)
+                 except T.SendError as e:
+                     r = e
+-            el = time.monotonic() - t0
++            # Order of events, not a clock: the sender gave up while the resolver was still held.
++            self.assertFalse(stub_finished.is_set(), "the sender returned only after the resolver did")
+             self.assertIsInstance(r, T.SendDeadlineExceeded)
+-            self.assertLess(el, 1.0)
++            self.assertEqual(waits.unplanned(0.5), [], "the transport waited for more than the lookup")
+             self.assertEqual(connect_calls, [])
+             self.assertEqual(handshake_calls, [])
+             self.assertEqual(create_conn_calls, [])
+@@ -592,12 +677,14 @@
+         ):
+             with self.subTest(robots_via_sender=robots_via_sender):
+                 lookup_calls = []
++                lookup_noted = threading.Event()
+                 fr_connects = []
+                 fr_release = threading.Event()
+                 self.addCleanup(fr_release.set)
+ 
+                 def fr_slow_getaddrinfo(host, port, *a, **k):
+                     lookup_calls.append((host, port))
++                    lookup_noted.set()
+                     fr_release.wait(1.0)
+                     return [(socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_TCP, "", ("127.0.0.1", 443))]
+ 
+@@ -626,6 +713,7 @@
+                          mock.patch.object(socket.socket, "connect", fr_stub_connect), \
+                          mock.patch.object(socket, "create_connection", _REAL_CREATE_CONNECTION):
+                         self.assertEqual(code_of(lambda: run.fetch(P(A1))), want_code)
++                    self.assertTrue(lookup_noted.wait(5.0), "the lookup was never called")
+                     self.assertEqual(len(lookup_calls), 1)
+                     self.assertEqual(fr_connects, [])
+                     self.assertEqual(len(records), want_rec_count)
+@@ -656,18 +744,34 @@
+             with mock.patch.object(socket, "getaddrinfo", timely_getaddrinfo), \
+                  mock.patch.object(socket, "socket", fake_socket), \
+                  mock.patch.object(ssl, "create_default_context", fake_ctx):
+-                res = T.HttpsSender()("alpha.example", "/p", "PlainFetcher/1.0", 2.0, 1 << 20, 1.0)
++                with _WaitsAfterStop() as waits:
++                    res = T.HttpsSender()("alpha.example", "/p", "PlainFetcher/1.0", 2.0, 1 << 20, 30.0)
+             self.assertIsInstance(res, T.SendResponse)
++            self.assertEqual(waits.unplanned(30.0), [], "the transport waited for more than the lookup")
+             self.assertEqual(res.status, 200)
+             self.assertEqual(res.body, b"ok")
+             self.assertEqual(timely_connects, [("127.0.0.1", 443)])
+         finally:
+             install_tripwire()
+ 
++        # 4) A failed lookup is handed over at once: no wait here or in the lookup's own thread
++        def failing_getaddrinfo(*_a, **_k):
++            raise socket.gaierror("no such name")
++
++        try:
++            with mock.patch.object(socket, "getaddrinfo", failing_getaddrinfo), _WaitsAfterStop() as waits:
++                with self.assertRaises(T.SendConnectionError):
++                    T.HttpsSender()("alpha.example", "/p", "PlainFetcher/1.0", 2.0, 1 << 20, 30.0)
++            self.assertEqual(waits.unplanned(30.0), [], "the transport waited for more than the lookup")
++        finally:
++            install_tripwire()
++
+ 
+ @unittest.skipUnless(HAVE_OPENSSL, "openssl command not found")
+ class TestPoint1TlsLocal(TlsBase):
+     def test_slow_drip_body_over_tls_stops_at_the_deadline(self):
++        sent_all = threading.Event()
++
+         def h(c):
+             s = self.sctx().wrap_socket(c, server_side=True)
+             buf = b""
+@@ -677,22 +781,37 @@
+             for _ in range(20):
+                 s.sendall(b"x")
+                 time.sleep(0.25)
++            sent_all.set()
+         port = self.serve([h])
+-        r, el = self.call(port, timeout=1.0, deadline=1.5)
++        with _WaitsAfterStop() as waits:
++            r, _ = self.call(port, timeout=10.0, deadline=1.5)
++        # Order of events, not a clock: the call ended while the 5 s drip was still running.
++        self.assertFalse(sent_all.is_set(), "the call returned only after the server had sent everything")
+         self.assertIsInstance(r, T.SendDeadlineExceeded)
+-        self.assertLess(el, 2.2)
++        self.assertEqual(waits.late(), [], "the transport waited again after the deadline stop")
++        self.assertEqual(waits.unplanned(1.5), [], "the transport waited for more than the lookup and TLS")
+ 
+     def test_GAP1_tls_handshake_is_not_bounded_by_the_deadline(self):
+         """G1 stated limit: the server accepts TCP and never answers the TLS handshake. With
+         timeout 2.0 s and deadline 0.5 s, TLS handshake keeps timeout_seconds and HttpsSender
+-        returns SendTimeout around timeout_seconds (~2.0 s) within the outer wall-time bound."""
++        returns SendTimeout around timeout_seconds (~2.0 s), before the server lets go."""
+         stop_srv = threading.Event()
++        let_go = threading.Event()
+         self.addCleanup(stop_srv.set)
+-        port = self.serve([lambda c: stop_srv.wait(3)])
+-        r, el = self.call(port, timeout=2.0, deadline=0.5)
++
++        def hold(_c):
++            stop_srv.wait(6)
++            let_go.set()
++
++        port = self.serve([hold])
++        with _WaitsAfterStop() as waits:
++            r, el = self.call(port, timeout=2.0, deadline=0.5)
++        self.assertFalse(let_go.is_set(), "the call returned only after the server let go")
++        stop_srv.set()
+         self.assertIsInstance(r, T.SendTimeout)
+-        self.assertGreaterEqual(el, 1.8)
+-        self.assertLess(el, 2.8)
++        self.assertGreaterEqual(el, 1.8)  # a delay can only make this longer
++        self.assertEqual(waits.late(), [], "the transport waited again after the handshake timed out")
++        self.assertEqual(waits.unplanned(0.5), [], "the transport waited for more than the lookup and TLS")
+ 
+ 
+ def _robots(cd_lines: str) -> R:
+--- a/tests/test_scraper_fetch_transport_attack_s565a.py
++++ b/tests/test_scraper_fetch_transport_attack_s565a.py
+@@ -15,11 +15,15 @@
+ from __future__ import annotations
+ 
+ import _socket
++import contextlib
+ from datetime import datetime, timedelta, timezone
+ import importlib.util
++import io
++import json
+ import os
+ from pathlib import Path
+ import random
++import re
+ import shutil
+ import socket
+ import subprocess
+@@ -114,6 +118,73 @@
+         return self.now
+ 
+ 
++class _ThreadingWithEvent:
++    """Stands in for the module's `threading`: only Event is replaced."""
++
++    def __init__(self, event_cls) -> None:
++        self.Event = event_cls
++
++    def __getattr__(self, name):
++        return getattr(threading, name)
++
++
++def _observe_lookup(call):
++    """Run call() with a held resolver and note how far each send got. No socket is made.
++
++    The resolver answers only when the module has begun an ordinary wait for it. For a
++    timeout Python cannot wait for, it stays held, so CPython itself must judge the
++    timeout: no sleep, and no race between the lookup and the wait."""
++    seen = types.SimpleNamespace(lookups=0, wait_timeouts=[], wait_errors=[], connect_steps=0, result=None)
++    releases: list[threading.Event] = []
++
++    class WatchedEvent(threading.Event):
++        def __init__(self) -> None:
++            super().__init__()
++            self.release = threading.Event()
++            releases.append(self.release)
++
++        def wait(self, timeout=None):
++            seen.wait_timeouts.append(timeout)
++            if timeout is None or timeout <= threading.TIMEOUT_MAX:
++                self.release.set()
++            try:
++                return super().wait(timeout)
++            except BaseException as exc:
++                seen.wait_errors.append(type(exc))
++                raise
++
++    def held_resolver(*_a, **_k):
++        seen.lookups += 1
++        releases[-1].wait(10.0)
++        return LOCAL_ADDR
++
++    def connect_step(*_a, **_k):
++        seen.connect_steps += 1
++        raise OSError("stub: the connect step was entered")
++
++    before = set(threading.enumerate())
++    try:
++        with mock.patch.object(T, "threading", _ThreadingWithEvent(WatchedEvent)), \
++             mock.patch.object(socket, "getaddrinfo", held_resolver), \
++             mock.patch.object(T, "_connect_with_timeout", connect_step):
++            try:
++                seen.result = call()
++            except (T.SendError, T.FetchError) as exc:
++                seen.result = exc
++            finally:
++                for release in releases:
++                    release.set()
++                for thread in set(threading.enumerate()) - before:
++                    thread.join(5.0)
++    finally:
++        install_tripwire()
++    return seen
++
++
++def _send_with_deadline(deadline: float):
++    return lambda: T.HttpsSender()("alpha.example", "/p", "PlainFetcher/1.0", 2.0, 1 << 20, deadline)
++
++
+ # =======================================================================================
+ # G1: guards inside _resolve_with_deadline that no shipped suite pins
+ # =======================================================================================
+@@ -121,31 +192,17 @@
+ class TestG1LookupGuards(unittest.TestCase):
+     def setUp(self) -> None:
+         super().setUp()
+-        self._f2_connects: list[tuple[str, int]] = []
+-        if self._testMethodName == "test_huge_but_valid_deadline_still_connects":
+-            if 1e10 <= threading.TIMEOUT_MAX:
+-                self.skipTest("threading.TIMEOUT_MAX >= 1e10 on this platform")
+-            done = threading.Event()
+-
+-            def slowish(host, port, *a, **k):
+-                time.sleep(0.05)
+-                done.set()
+-                return LOCAL_ADDR
+-
+-            def connect(self_sock, addr):
+-                self._f2_connects.append(addr)
+-                raise OSError("stub refused after connect was reached")
+-
++        if self._testMethodName.startswith("test_huge_but_valid_deadline_"):
++            # Beta R2 Q6: prove here that both F2 tests reach the point they watch. A failure
++            # in setUp is a real red; inside an expected-failure body it would be swallowed.
++            self.assertGreater(1e10, threading.TIMEOUT_MAX, "1e10 s is no overflow here: F2 cannot be watched")
++            control = _observe_lookup(_send_with_deadline(30.0))
++            self.assertEqual((control.lookups, control.wait_errors, control.connect_steps), (1, [], 1),
++                             "positive control: a 30 s deadline did not reach the connect step")
+             settings((T.AllowedPage("alpha.example", "/p"),), request_deadline_seconds=1e10)
+-            try:
+-                with mock.patch.object(socket, "getaddrinfo", slowish), \
+-                     mock.patch.object(socket.socket, "connect", connect):
+-                    with self.assertRaises(T.SendError):
+-                        T.HttpsSender()("alpha.example", "/p", "PlainFetcher/1.0", 2.0, 1 << 20, 1e10)
+-            finally:
+-                done.wait(2.0)
+-                time.sleep(0.02)
+-                install_tripwire()
++            self._f2 = _observe_lookup(_send_with_deadline(1e10))
++            self.assertEqual((self._f2.lookups, len(self._f2.wait_timeouts)), (1, 1),
++                             "at 1e10 s the timed wait for the lookup was never entered")
+ 
+     def tearDown(self) -> None:
+         install_tripwire()
+@@ -165,6 +222,16 @@
+             with self.assertRaises(T.SendDeadlineExceeded):
+                 T._resolve_with_deadline("alpha.example", 443, start_mono=100.0, request_deadline_seconds=1.0)
+ 
++    def test_lookup_wait_is_never_longer_than_the_time_left(self):
++        """Clock-free: the timeout handed to the wait is above 0 and at most the deadline.
++        The order checks in main and s553a see a wait with no bound, but not a bound that is
++        only some seconds too long; their old one-second limit did."""
++        o = _observe_lookup(_send_with_deadline(30.0))
++        self.assertEqual(len(o.wait_timeouts), 1)
++        self.assertIsNotNone(o.wait_timeouts[0])
++        self.assertGreater(o.wait_timeouts[0], 0)
++        self.assertLessEqual(o.wait_timeouts[0], 30.0)
++
+     def test_spent_deadline_starts_no_lookup_and_no_thread(self):
+         """With no time left on entry, no lookup is started. Removing only the entry check
+         (hand mutant v8) passes every shipped suite, but then a lookup (a real DNS query in
+@@ -236,28 +303,19 @@
+         """FAULT (new in round 3, narrow): request_deadline_seconds above
+         threading.TIMEOUT_MAX (about 9.2e9 s) passes the settings check, but
+         Event.wait(timeout=...) raises OverflowError. HttpsSender maps it to
+-        SendConnectionError and never connects. Round 2 connected."""
+-        self.assertEqual(self._f2_connects, [("127.0.0.1", 443)])
++        SendConnectionError and never connects. Round 2 connected. setUp proves arrival."""
++        self.assertEqual(self._f2.connect_steps, 1)
+ 
+     def test_huge_but_valid_deadline_pin_three_failed_attempts(self):
+-        """Pin F2's exact current behavior: a 1e10 setting opens a FetchRun,
+-        HttpsSender fails with SendConnectionError (no connects), and FetchRun
+-        makes three failed page attempts before raising FetchError(CONNECTION_ERROR)."""
+-        if 1e10 <= threading.TIMEOUT_MAX:
+-            self.skipTest("threading.TIMEOUT_MAX >= 1e10 on this platform")
+-        connects = []
+-        dones: list[threading.Event] = []
+-
+-        def slowish(host, port, *a, **k):
+-            ev = threading.Event()
+-            dones.append(ev)
+-            time.sleep(0.01)
+-            ev.set()
+-            return LOCAL_ADDR
+-
+-        def connect(self_sock, addr):
+-            connects.append(addr)
+-            raise OSError("stub refused after connect was reached")
++        """Pin F2's exact current behavior: at 1e10 the wait raises OverflowError and nothing
++        else, the connect step is not entered, HttpsSender fails with SendConnectionError,
++        and FetchRun makes three failed page attempts before FetchError(CONNECTION_ERROR)."""
++        self.assertEqual(self._f2.wait_errors, [OverflowError])
++        self.assertEqual(self._f2.connect_steps, 0)
++        self.assertIsInstance(self._f2.result, T.SendConnectionError)
++        self.assertEqual(self._f2.result.args, ())
++        self.assertIsNone(self._f2.result.__cause__)
++        self.assertIsNone(self._f2.result.__context__)
+ 
+         page = T.AllowedPage("alpha.example", "/p")
+         cfg = settings((page,), request_deadline_seconds=1e10, max_retries=2)
+@@ -276,26 +334,11 @@
+             clock.advance(s)
+ 
+         run = T.open_fetch_run(cfg, send=send_fn, clock=clock, sleep=sleep_fn, record=records.append)
+-        try:
+-            with mock.patch.object(socket, "getaddrinfo", slowish), \
+-                 mock.patch.object(socket.socket, "connect", connect):
+-                with self.assertRaises(T.SendConnectionError) as s_ctx:
+-                    real_sender("alpha.example", "/p", "PlainFetcher/1.0", 2.0, 1 << 20, 1e10)
+-                self.assertEqual(s_ctx.exception.args, ())
+-                self.assertIsNone(s_ctx.exception.__cause__)
+-                self.assertIsNone(s_ctx.exception.__context__)
+-
+-                with self.assertRaises(T.FetchError) as f_ctx:
+-                    run.fetch(page)
+-                self.assertEqual(f_ctx.exception.code, T.CONNECTION_ERROR)
+-                self.assertEqual(f_ctx.exception.args, (T.CONNECTION_ERROR,))
+-        finally:
+-            for ev in dones:
+-                ev.wait(2.0)
+-            time.sleep(0.02)
+-            install_tripwire()
+-
+-        self.assertEqual(connects, [])
++        o = _observe_lookup(lambda: run.fetch(page))
++        self.assertIsInstance(o.result, T.FetchError)
++        self.assertEqual(o.result.code, T.CONNECTION_ERROR)
++        self.assertEqual(o.result.args, (T.CONNECTION_ERROR,))
++        self.assertEqual((o.lookups, o.wait_errors, o.connect_steps), (3, [OverflowError] * 3, 0))
+         self.assertEqual(sleeps, [5.0, 5.0, 10.0])
+         page_records = [r for r in records if r.kind == T.KIND_PAGE]
+         self.assertEqual(
+@@ -308,6 +351,74 @@
+         )
+ 
+ 
++# Runs the F2 pair on the module copy named by FT_TRANSPORT_PATH and prints one JSON line.
++_F2_CHILD = """
++import errno, importlib.util, json, socket, sys, unittest
++spec = importlib.util.spec_from_file_location("_f2_child", sys.argv[1])
++A = importlib.util.module_from_spec(spec)
++sys.modules["_f2_child"] = A
++spec.loader.exec_module(A)
++if sys.argv[2] == "refused":
++    class Refused(socket.socket):
++        def __init__(self, *a, **k):
++            raise PermissionError(errno.EPERM, "Operation not permitted")
++    socket.socket = Refused
++out = {}
++for key, name in (("xfail", "test_huge_but_valid_deadline_still_connects"),
++                  ("pin", "test_huge_but_valid_deadline_pin_three_failed_attempts")):
++    r = unittest.TestResult()
++    A.TestG1LookupGuards(name).run(r)
++    bad = r.failures + r.errors
++    if bad:
++        state = "red in setUp" if ", in setUp" in bad[0][1] else "red"
++    elif r.unexpectedSuccesses:
++        state = "unexpected success"
++    elif r.expectedFailures:
++        state = "expected failure"
++    else:
++        state = "skipped" if r.skipped else "pass"
++    out[key] = state
++print(json.dumps(out))
++"""
++
++
++class TestF2PairOnChangedCopies(unittest.TestCase):
++    """Beta R2 Q6: the F2 pair must go red when F2 is gone, or when it cannot get there."""
++
++    WAIT = "lookup_done.wait(timeout=remaining_lookup)"
++    LOOKUP = "    getaddrinfo_fn = socket.getaddrinfo\n"
++    PRESENT = {"xfail": "expected failure", "pin": "pass"}
++    GONE = {"xfail": "unexpected success", "pin": "red"}
++    NOT_REACHED = {"xfail": "red in setUp", "pin": "red in setUp"}
++    COPIES = (
++        ("as submitted", WAIT, WAIT, PRESENT),
++        ("wait capped at 5 s", WAIT, "lookup_done.wait(timeout=min(remaining_lookup, 5.0))", GONE),
++        ("wait capped at TIMEOUT_MAX", WAIT,
++         "lookup_done.wait(timeout=min(remaining_lookup, threading.TIMEOUT_MAX))", GONE),
++        ("OSError before every lookup", LOOKUP, "    raise OSError('other fault')\n" + LOOKUP, NOT_REACHED),
++        ("OSError before the lookup, huge deadline only", LOOKUP,
++         "    if request_deadline_seconds > 1e9:\n        raise OSError('other fault')\n" + LOOKUP, NOT_REACHED),
++    )
++
++    def test_the_pair_tells_f2_from_no_f2_and_from_other_faults(self):
++        src = MODULE_PATH.read_text(encoding="utf-8")
++        for name, old, new, want in self.COPIES:
++            self.assertEqual(src.count(old), 1, name)
++            d = Path(tempfile.mkdtemp(prefix="s565a_f2_", dir=os.environ.get("S565A_TMP")))
++            self.addCleanup(shutil.rmtree, d, True)
++            (d / "utils").mkdir()
++            copy = d / "utils" / "scraper_fetch_transport.py"
++            copy.write_text(src.replace(old, new), encoding="utf-8")
++            for sockets in ("allowed", "refused"):
++                with self.subTest(copy=name, sockets=sockets):
++                    r = subprocess.run(
++                        [sys.executable, "-c", _F2_CHILD, str(Path(__file__).resolve()), sockets],
++                        capture_output=True, text=True, timeout=60, cwd=d,
++                        env=dict(os.environ, PYTHONDONTWRITEBYTECODE="1", FT_TRANSPORT_PATH=str(copy)))
++                    self.assertEqual(r.returncode, 0, r.stderr)
++                    self.assertEqual(json.loads(r.stdout), want)
++
++
+ # =======================================================================================
+ # G2: listed paths
+ # =======================================================================================
+@@ -551,6 +662,203 @@
+         self.assertNotEqual(r_xf.returncode, 0, r_xf.stdout + r_xf.stderr)
+         self.assertFalse((r_xf.stdout.strip().splitlines() or [""])[-1].startswith("PASS "))
+ 
++    # --- Beta R2 Q5: a failure counts as a kill only when it is confirmed -------------------
++
++    ANCHOR = "\n)\n\n\ndef _load_test_module"
++    NOOP_ROW = (
++        '\n    ("s565a: no-op", "transport", "            context = ssl.create_default_context()\\n",'
++        ' "            context = ssl.create_default_context()\\n"),'
++    )
++    ORDER = '_SUITE_ORDER: tuple[str, ...] = ("main", "s536a", "s545a", "s553a")'
++    ON_MUTANT = 'T.__name__ != "_scraper_fetch_transport_clean_control"'
++
++    def _replace_once(self, path: Path, old: str, new: str) -> None:
++        s = path.read_text(encoding="utf-8")
++        self.assertEqual(s.count(old), 1, old)
++        path.write_text(s.replace(old, new), encoding="utf-8")
++
++    def _load_runner(self, d: Path, name: str):
++        spec = importlib.util.spec_from_file_location(name, d / "tests" / "test_scraper_fetch_transport_mutants.py")
++        mod = importlib.util.module_from_spec(spec)
++        spec.loader.exec_module(mod)
++        return mod
++
++    def _one_suite_runner(self, suite: str, *, noop_row: bool) -> tuple[Path, int]:
++        """A tree whose runner uses one suite. With noop_row, its last row changes nothing."""
++        d = self._copy_tree()
++        runner = d / "tests" / "test_scraper_fetch_transport_mutants.py"
++        self._replace_once(runner, self.ORDER, f'_SUITE_ORDER: tuple[str, ...] = ("{suite}",)')
++        if noop_row:
++            self._replace_once(runner, self.ANCHOR, self.NOOP_ROW + self.ANCHOR)
++        return d, len(self._load_runner(d, "_s565a_runner_one_suite").MUTANTS)
++
++    def test_only_a_confirmed_failure_is_a_kill(self):
++        """The rule by table, with scripted child answers: mutant, clean, mutant again."""
++        mod = self._load_runner(REPO, "_s565a_runner_table")
++        ok = ("PASS", 65, "")
++        x, y, t = ("FAIL", 3, "C.test_x"), ("FAIL", 3, "C.test_y"), ("TIMEOUT", 0, "child timed out")
++        err = ("TEST_ERROR", 3, "C.test_x")
++        for row, answers, want in (
++            (1, (x, ok, x), "killed (main:C.test_x)"),
++            (1, (x, ok, ok), "PROBLEM"),
++            (1, (x, ok, y), "PROBLEM"),
++            (1, (x, x, x), "PROBLEM"),
++            (1, (x, ok, t), "PROBLEM"),
++            (1, (x, ok, err), "PROBLEM"),
++            (1, (x, t, x), "PROBLEM"),
++            (55, (x, ok, ok), "PROBLEM (main:UNCONFIRMED:C.test_x"),
++            (55, (x, ok, x), "PROBLEM (declared equivalent but KILLED by main:C.test_x"),
++        ):
++            with self.subTest(row=row, answers=[a[0] + a[2] for a in answers]):
++                script, calls = list(answers), []
++
++                def fake_child(label, mutant_id, *, failfast):
++                    if not failfast:  # the clean control before the rows
++                        return ok
++                    calls.append((label, mutant_id))
++                    return script.pop(0)
++
++                out = io.StringIO()
++                with mock.patch.object(mod, "_invoke_child", fake_child), contextlib.redirect_stdout(out):
++                    rc = mod.main(["--mutants", str(row), str(row)])
++                line = out.getvalue().splitlines()[-1]
++                self.assertIn(f": {want}", line)
++                self.assertEqual(rc, 0 if want.startswith("killed") else 1)
++                self.assertNotIn("SURVIVED", line)
++                if not want.startswith("killed"):
++                    self.assertNotIn(": killed", line)
++                self.assertEqual(calls, [("main", row), ("main", 0), ("main", row)])
++
++    def _planted_delay_run(self, suite: str, plants, *, once: bool = False) -> str:
++        """Plant (anchor, indent, seconds) pauses that act only in mutant runs, then run a row
++        that changes nothing. Returns the runner's output; rc must be 1."""
++        d, n = self._one_suite_runner(suite, noop_row=True)
++        test_file = d / "tests" / {"main": _SUITES[0], "s553a": _SUITES[3]}[suite]
++        mark = d / "planted"
++        for anchor, indent, seconds in plants:
++            pad = " " * indent
++            cond = self.ON_MUTANT + (f" and not os.path.exists({str(mark)!r})" if once else "")
++            self._replace_once(test_file, anchor, (
++                f"{pad}if {cond}:\n"
++                f"{pad}    open({str(mark)!r}, 'a').close()\n"
++                f"{pad}    time.sleep({seconds})\n{anchor}"
++            ))
++        r = self._runner(d, "--mutants", str(n), str(n))
++        self.assertTrue(mark.exists(), "the planted delay was never reached: " + r.stdout + r.stderr)
++        self.assertIn("clean control: GREEN", r.stdout, r.stderr)
++        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
++        self.assertNotIn("killed", r.stdout)
++        return r.stdout
++
++    MAIN_ORDER = (
++        "            # Order of events, not a clock: the sender gave up while the resolver was still held.\n", 12, 0.65)
++    MAIN_TIMELY = ("            time.sleep(0.05)\n            return [(socket.AF_INET", 12, 1.2)
++    MAIN_FAILING = ("                    if isinstance(_out, BaseException):\n", 20, 1.2)
++    MAIN_NOTED = ("                    fr_lookups.append((host, port))\n", 20, 0.4)
++
++    def test_a_delay_in_main_on_an_unchanged_transport_is_never_a_kill(self):
++        """Beta's own example (the pause before the first assertion after the cut-off lookup,
++        on every mutant run), the same pause once, and the other spots that read a clock."""
++        for name, plant, once in (
++            ("before the order check, every mutant run", self.MAIN_ORDER, False),
++            ("before the order check, first mutant run only", self.MAIN_ORDER, True),
++            ("timely resolver", self.MAIN_TIMELY, False),
++            ("failing resolver", self.MAIN_FAILING, False),
++            ("before the lookup is noted", self.MAIN_NOTED, False),
++        ):
++            with self.subTest(plant=name):
++                self.assertIn("s565a: no-op: SURVIVED", self._planted_delay_run("main", (plant,), once=once))
++
++    def test_a_delay_in_s553a_on_an_unchanged_transport_is_never_a_kill(self):
++        """The same for s553a, all spots in one run: any one of them back on a clock is a red."""
++        out = self._planted_delay_run("s553a", (
++            self.MAIN_ORDER,
++            ("            time.sleep(0.05)\n            return [(socket.AF_INET", 12, 1.2),
++            ("                    lookup_calls.append((host, port))\n", 20, 0.4),
++            ("        # Order of events, not a clock: the call ended while the 5 s drip was still running.\n", 8, 0.8),
++            ('        self.assertFalse(let_go.is_set(), "the call returned only after the server let go")\n', 8, 0.9),
++        ))
++        self.assertIn("s565a: no-op: SURVIVED", out)
++
++    # --- Beta R2 Q5, last paragraph: which tests ran, not only how many --------------------
++
++    BETA_VICTIM = "test_no_request_after_refused_location"
++
++    def test_a_control_that_ran_other_tests_is_never_green(self):
++        """Beta's own case first: a real test swapped for an empty one of another name, so the
++        count stays 26. Then one removed, one added, two swapped, and a test moved to another
++        class. Every one must be red and must name the tests."""
++        name = "    def {}(self) -> None:\n"
++        empty = name + "        pass\n\n"
++        one, two = self.BETA_VICTIM, "test_sleep_that_raises_sends_nothing_more_and_frees_lock"
++        end = "\n\nif __name__ == \"__main__\":\n"
++        for case, edits, missing, extra in (
++            ("Beta's swap", [(name.format(one), empty.format("test_empty_a") + name.format("_off_a"))],
++             [one], ["test_empty_a"]),
++            ("one removed", [(name.format(one), name.format("_off_a"))], [one], []),
++            ("one added", [(name.format(one), empty.format("test_empty_a") + name.format(one))],
++             [], ["test_empty_a"]),
++            ("two swapped", [(name.format(one), empty.format("test_empty_a") + name.format("_off_a")),
++                             (name.format(two), empty.format("test_empty_b") + name.format("_off_b"))],
++             [one, two], ["test_empty_a", "test_empty_b"]),
++            ("moved to another class", [
++                (name.format(one), name.format("_off_a")),
++                (end, "\n\nclass TestElsewhere(unittest.TestCase):\n" + empty.format(one) + end)],
++             [one], [one]),
++        ):
++            with self.subTest(case=case):
++                d, _n = self._one_suite_runner("s536a", noop_row=False)
++                for old, new in edits:
++                    self._replace_once(d / "tests" / _SUITES[1], old, new)
++                r = self._runner(d, "--clean-only")
++                self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
++                self.assertNotIn("GREEN", r.stdout)
++                m = re.search(r"first=NAME_MISMATCH:missing=(\S+) extra=(\S+)\)", r.stderr)
++                self.assertIsNotNone(m, r.stderr)
++                got = [[] if g == "none" else [x.split(".")[1] for x in g.split(",")] for g in m.groups()]
++                self.assertEqual([sorted(g) for g in got], [sorted(missing), sorted(extra)])
++
++    def test_the_pinned_names_agree_with_the_pinned_counts(self):
++        mod = self._load_runner(REPO, "_s565a_runner_names")
++        self.assertEqual(set(mod._EXPECTED_TEST_NAMES), set(mod._SUITE_ORDER))
++        for label, names in mod._EXPECTED_TEST_NAMES.items():
++            with self.subTest(suite=label):
++                self.assertEqual(len(set(names)), len(names))
++                self.assertEqual(len(names), mod._EXPECTED_EXECUTED[label])
++                self.assertLessEqual(mod._EXPECTED_XFAIL_IDS[label], set(names))
++                self.assertIsNone(mod._name_mismatch(label, names))
++                self.assertIsNotNone(mod._name_mismatch(label, names[1:]))
++                self.assertIsNotNone(mod._name_mismatch(label, names[1:] + names[1:2]))
++
++    # --- the two A1 lines ------------------------------------------------------------------
++
++    def test_row_55_is_a_problem_where_urlunsplit_keeps_an_empty_authority(self):
++        """Row 55 is declared equivalent for Python 3.10.12. Later Pythons (3.11.17) keep
++        '////a' in urlunsplit; with that rule imitated the row must be a PROBLEM, which only
++        the '////a' entry of main's bad_paths shows."""
++        d, _n = self._one_suite_runner("main", noop_row=False)
++        self.assertIn("Python 3.10.12", self._load_runner(d, "_s565a_runner_row55")._DECLARED_EQUIVALENTS[55][1])
++        self._replace_once(d / "utils" / "scraper_fetch_transport.py", "\n\ndef _robotparser_step1(", """
++
++_old_urlunsplit = urllib.parse.urlunsplit
++
++
++def _later_urlunsplit(parts):
++    scheme, netloc, url, query, fragment = parts
++    if scheme or netloc or url[:2] != "//":
++        return _old_urlunsplit(parts)
++    return "//" + url + ("?" + query if query else "") + ("#" + fragment if fragment else "")
++
++
++urllib.parse.urlunsplit = _later_urlunsplit
++
++
++def _robotparser_step1(""")
++        r = self._runner(d, "--mutants", "55", "55")
++        self.assertIn("clean control: GREEN", r.stdout, r.stderr)
++        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
++        self.assertIn("PROBLEM (declared equivalent but KILLED by main:", r.stdout)
++
+ 
+ if __name__ == "__main__":
+     unittest.main(verbosity=2)
+--- a/tests/test_scraper_fetch_transport_mutants.py
++++ b/tests/test_scraper_fetch_transport_mutants.py
+@@ -3,6 +3,7 @@
+ from __future__ import annotations
+ 
+ import argparse
++from collections import Counter
+ from collections.abc import Sequence
+ import importlib.util
+ import io
+@@ -35,6 +36,198 @@
+     "s545a": 41,
+     "s553a": 46,
+ }
++# Which tests must run, by name, in each suite (Beta R2 Q5; ruling 2026-12-23 10:56 AM). The
++# names of the tests that ran must equal this list: one missing, extra or renamed is
++# NAME_MISMATCH, never PASS. Adding or renaming a test means editing this list on purpose.
++# s553a's test_GAP3_ is left out here because the runner leaves it out.
++_EXPECTED_TEST_NAMES: dict[str, tuple[str, ...]] = {
++    "main": (
++        "TestNetworkTripwire.test_01_tripwire_trips_on_all_socket_primitives",
++        "TestNetworkTripwire.test_02_https_sender_hits_tripwire_without_mock",
++        "TestRound1FixesAndRules.test_c01_robots_redirect_to_listed_page_and_cross_host_loop",
++        "TestRound1FixesAndRules.test_c02_retry_after_long_digits_leading_zeros_and_multiple_headers",
++        "TestRound1FixesAndRules.test_c03_unexpected_send_errors_malformed_response_and_base_exceptions",
++        "TestRound1FixesAndRules.test_c04_robots_utf8_bom_stripped_and_invalid_utf8_refused",
++        "TestRound1FixesAndRules.test_c05_https_sender_maps_unexpected_exceptions_and_always_closes",
++        "TestRound1FixesAndRules.test_c06_fetch_run_constructor_validates_directly",
++        "TestRound1FixesAndRules.test_c07_hosts_dot_and_inet_aton_checked_without_socket",
++        "TestRound1FixesAndRules.test_c08_wait_loop_rechecks_clock_and_stops_on_clock_stuck",
++        "TestRound1FixesAndRules.test_c09_body_size_and_request_deadline_limits",
++        "TestRound1FixesAndRules.test_c10_relative_single_slash_redirects",
++        "TestRound1FixesAndRules.test_c11_crawl_delay_honoured_up_to_limit_and_over_limit_closes_host",
++        "TestRound1FixesAndRules.test_c12_body_cuts_short_body_and_tls_boundaries",
++        "TestRound1FixesAndRules.test_c13_and_attack_survivor_killers",
++        "TestRound2FixesAndRules.test_r2_c01_every_socket_read_timed_and_timeout_capped",
++        "TestRound2FixesAndRules.test_r2_c02_wire_bytes_counted_with_overhead_allowance",
++        "TestRound2FixesAndRules.test_r2_c03_fetchrun_deadline_checked_for_any_sender",
++        "TestRound2FixesAndRules.test_r2_c04_crawl_delay_decimal_longest_invalid_and_groups",
++        "TestRound2FixesAndRules.test_r2_c05_tls_cut_vs_proper_close_on_lengthless_body",
++        "TestRound2FixesAndRules.test_r2_c06_run_broken_on_clock_sleep_or_record_fault",
++        "TestRound2FixesAndRules.test_r2_c07_n1_no_body_bytes_in_frames_and_n4_no_backslash_path",
++        "TestRound2FixesAndRules.test_r2_c08_docstring_and_attack_mutant_killers",
++        "TestRound3FixesAndRules.test_r3_g1_bounded_name_lookup",
++        "TestRound3FixesAndRules.test_r3_g2_malformed_listed_path_refused",
++        "TestRound3FixesAndRules.test_r3_g4_42_pre_read_deadline_boundary",
++        "TestRound3FixesAndRules.test_r3_g4_m38_robots_group_boundary",
++        "TestRound4R1EncodedSeparators.test_r4_r1_refused_encoded_separators_and_paired_allowed_request_lines",
++        "TestRound4R2RobotsTracebackLeak.test_r4_r2_malformed_robots_rule_has_no_context_or_marker_and_closes_host",
++        "TestRound4R2RobotsTracebackLeak.test_r4_r2_timed_counting_reader_timeout_raises_outside_except",
++        "TestRound5Step1PathRuleAndProperty.test_r5_r51_fixed_refused_and_accepted_cases_with_real_reader_and_wire",
++        "TestRound5Step1PathRuleAndProperty.test_r5_r52_property_5000_random_paths_against_real_reader_and_wire",
++        "TestRound5Step1PathRuleAndProperty.test_r5_r53_x24_catch_does_not_swallow_unrelated_oserror",
++        "TestRule10Success200Only.test_only_status_200_succeeds_others_return_bad_status",
++        "TestRule11To13PageRecordAndLeakGuards.test_failed_request_records_zero_bytes_and_system_clock",
++        "TestRule11To13PageRecordAndLeakGuards.test_fetched_page_fields_sha256_dispatch_time_and_records",
++        "TestRule11To13PageRecordAndLeakGuards.test_marker_never_leaks_and_exception_chain_is_clean",
++        "TestRule14HttpsSender.test_https_sender_error_mappings_and_close_on_error",
++        "TestRule14HttpsSender.test_https_sender_has_no_tls_disable_switch",
++        "TestRule14HttpsSender.test_https_sender_method_headers_timeout_tls_and_close_on_success",
++        "TestRule1And2SettingsAndOpenFetchRun.test_missing_cap_or_timeout_fails_with_code_and_calls_nothing",
++        "TestRule1And2SettingsAndOpenFetchRun.test_refuses_bool_nan_inf_wrong_types_and_bounds",
++        "TestRule1And2SettingsAndOpenFetchRun.test_refuses_invalid_hosts_paths_and_user_agents",
++        "TestRule1And2SettingsAndOpenFetchRun.test_settings_and_allowed_page_have_no_defaults_and_are_frozen",
++        "TestRule1And2SettingsAndOpenFetchRun.test_valid_boundary_settings_accepted",
++        "TestRule3And4OrderLockAndGap.test_gap_measured_from_end_of_request_to_start_of_next_per_host",
++        "TestRule3And4OrderLockAndGap.test_not_listed_refused_before_closed_host_or_any_request",
++        "TestRule3And4OrderLockAndGap.test_single_run_lock_serializes_concurrent_fetch_calls",
++        "TestRule5Caps.test_host_cap_exact_boundary_blocks_host_while_other_host_works",
++        "TestRule5Caps.test_retries_and_redirects_count_even_when_cap_checked_later",
++        "TestRule5Caps.test_run_cap_exact_boundary_counts_robots_retries_and_redirects",
++        "TestRule6RetriesAndBackoff.test_backoff_ceiling_reached",
++        "TestRule6RetriesAndBackoff.test_no_retry_on_404_400_401_403_204_or_tls_error",
++        "TestRule6RetriesAndBackoff.test_owner_backoff_5_then_10_on_retryable_failures",
++        "TestRule6RetriesAndBackoff.test_retry_budget_shared_across_redirect_hops_and_separate_for_robots",
++        "TestRule7RetryAfter.test_longest_of_backoff_gap_retry_after_and_malformed_ignored",
++        "TestRule7RetryAfter.test_retry_after_120_allowed_and_121_closes_host_even_with_no_retry_left",
++        "TestRule7RetryAfter.test_retry_after_http_date_limits_and_next_page_carryover",
++        "TestRule8Robots.test_robots_disallowed_closes_host_for_run_while_other_host_works",
++        "TestRule8Robots.test_robots_read_once_404_and_410_allow_and_never_calls_read",
++        "TestRule8Robots.test_unreadable_robots_cases_close_host",
++        "TestRule9And10RedirectsAndStatus.test_cross_host_redirect_disallowed_by_target_robots_closes_only_target",
++        "TestRule9And10RedirectsAndStatus.test_redirect_refusals_not_listed_loop_and_bad_redirect",
++        "TestRule9And10RedirectsAndStatus.test_redirects_301_302_303_307_308_and_port_443_and_cross_host_robots",
++        "TestRule9And10RedirectsAndStatus.test_robots_redirect_to_listed_host_robots",
++    ),
++    "s536a": (
++        "TestHttpsSenderHeld.test_no_proxy_from_environment",
++        "TestHttpsSenderHeld.test_parse_failures_map_to_connection_error_without_text",
++        "TestHttpsSenderHeld.test_read_time_errors",
++        "TestHttpsSenderHeld.test_redirect_is_returned_not_followed",
++        "TestLockHeld.test_sleep_that_raises_sends_nothing_more_and_frees_lock",
++        "TestLockHeld.test_threads_serialise_and_lock_freed_after_failure",
++        "TestOpenFaults.test_F1_robots_redirect_to_listed_page_reads_robots_once",
++        "TestOpenFaults.test_F2_retry_after_309_digits_closes_host",
++        "TestOpenFaults.test_F2b_retry_after_4301_digits_closes_host",
++        "TestOpenFaults.test_F3_sender_exception_text_does_not_escape",
++        "TestOpenFaults.test_F3b_failed_send_still_keeps_the_gap_and_is_recorded",
++        "TestOpenFaults.test_F3c_plain_send_error_maps_to_a_code",
++        "TestOpenFaults.test_F4_robots_with_bom_is_honoured",
++        "TestOpenFaults.test_F5_https_sender_maps_any_read_error_without_text",
++        "TestOpenFaults.test_G1_fetchrun_constructor_validates",
++        "TestOpenFaults.test_G2_hex_ip_host_refused",
++        "TestOpenFaults.test_G3_gap_kept_when_sleep_returns_early",
++        "TestOpenFaults.test_N1_send_response_repr_has_no_header_text",
++        "TestRedirectFormsHeld.test_accepted_forms_go_only_to_the_listed_page",
++        "TestRedirectFormsHeld.test_no_request_after_refused_location",
++        "TestRedirectFormsHeld.test_two_location_headers_any_case",
++        "TestRetryAfterValuesHeld.test_values",
++        "TestSurvivorKillersHeld.test_dispatch_time_is_the_start_of_the_request",
++        "TestSurvivorKillersHeld.test_redirect_into_a_closed_host_sends_nothing_there",
++        "TestSurvivorKillersHeld.test_robots_chain_back_to_a_host_in_progress_is_a_loop",
++        "TestSurvivorKillersHeld.test_robots_group_for_our_agent_beats_star",
++    ),
++    "s545a": (
++        "TestOpenFaults.test_A1_trailer_flood_is_neither_sized_nor_timed",
++        "TestOpenFaults.test_A2_end_of_body_after_the_deadline_is_success",
++        "TestOpenFaults.test_A3_fetchrun_does_not_check_the_deadline",
++        "TestOpenFaults.test_A4_reads_continue_after_the_deadline_in_1xx_and_chunk_lines",
++        "TestOpenFaults.test_D1_decimal_crawl_delay_over_limit_is_ignored",
++        "TestOpenFaults.test_D2_decimal_crawl_delay_under_limit_is_ignored",
++        "TestOpenFaults.test_F1_clock_fault_after_send_loses_the_gap",
++        "TestOpenFaults.test_F2_partial_page_bytes_live_in_the_raised_exception",
++        "TestReadyAndBriefHeld.test_docstring_names_the_robots_limit",
++        "TestRuleASettingsHeld.test_bad_values_refused",
++        "TestRuleASettingsHeld.test_fetchrun_constructor_refuses_the_same",
++        "TestRuleASettingsHeld.test_missing_field_has_no_default",
++        "TestRuleASettingsHeld.test_none_is_cap_or_timeout_not_set",
++        "TestRuleASettingsHeld.test_send_receives_both_limits",
++        "TestRuleASizeHeld.test_fetchrun_body_over_limit_not_retried_and_counted_once",
++        "TestRuleASizeHeld.test_https_sender_boundary_content_length_and_lengthless",
++        "TestRuleASizeHeld.test_robots_over_limit_is_unreadable",
++        "TestRuleBRedirectsHeld.test_empty_and_two_locations",
++        "TestRuleBRedirectsHeld.test_followed",
++        "TestRuleBRedirectsHeld.test_loop_that_does_not_pass_the_first_page",
++        "TestRuleBRedirectsHeld.test_refused_without_a_further_request",
++        "TestRuleBRedirectsHeld.test_relative_hop_obeys_robots_caps_and_size",
++        "TestRuleBRedirectsHeld.test_relative_loop_and_leave_and_return",
++        "TestRuleBRedirectsHeld.test_robots_relative_redirect_to_listed_page_reads_robots_once",
++        "TestRuleDCrawlDelayHeld.test_integer_values",
++        "TestRuleDCrawlDelayHeld.test_limit_setting_is_the_bound",
++        "TestRuleDCrawlDelayHeld.test_other_agent_group_does_not_apply",
++        "TestRuleDCrawlDelayHeld.test_over_limit_closes_after_one_request",
++        "TestRuleERetryAfterHeld.test_a_later_longer_value_raises_the_wait",
++        "TestRuleERetryAfterHeld.test_any_value_over_limit_closes",
++        "TestRuleERetryAfterHeld.test_longer_wins_any_order_and_form",
++        "TestRuleFCutHeld.test_cut_is_retried_with_backoff_and_counted_once_per_try",
++        "TestRuleFCutHeld.test_cut_then_success_returns_only_the_full_page",
++        "TestRuleFCutHeld.test_https_sender_cuts_carry_no_page_bytes",
++        "TestRuleFCutHeld.test_odd_byte_counts_from_a_sender_record_zero",
++        "TestRuleGHostsHeld.test_listed_forms",
++        "TestRuleGHostsHeld.test_no_accepted_host_parses_as_an_address",
++        "TestStateHeld.test_keyboard_interrupt_in_send_stores_end_and_record",
++        "TestStateHeld.test_record_raising_keeps_end_time_and_frees_lock",
++        "TestStateHeld.test_two_threads_never_overlap",
++        "TestTlsCutOnLengthlessBody.test_F3_tls_cut_on_lengthless_body_returns_the_partial_page",
++    ),
++    "s553a": (
++        "TestFindings.test_GAP2_listed_path_with_bracket_authority_refused_invalid_path",
++        "TestFindings.test_NIT1_pin_returns_200_with_chunk_framing_in_page",
++        "TestFindings.test_NIT1_transfer_encoding_other_than_bare_chunked_returns_the_framing_as_the_page",
++        "TestFindings.test_NIT2_pin_returns_first_content_length_bytes",
++        "TestFindings.test_NIT2_two_different_content_lengths_return_a_page",
++        "TestFindings.test_NIT3_content_encoding_is_not_checked",
++        "TestFindings.test_NIT3_pin_returns_gzip_prefix_bytes_as_supplied",
++        "TestFindings.test_NIT4_other_base_exception_from_send_escapes_uncoded",
++        "TestFindings.test_NIT4_pin_other_base_exception_escapes_as_custom_exception",
++        "TestFindingsTls.test_NIT5_cut_before_the_headers_end_is_a_tls_error_and_never_retried",
++        "TestFindingsTls.test_NIT5_pin_partial_status_line_cut_gives_send_tls_error_and_one_attempt",
++        "TestNewSurfaceClockBackwards.test_clock_that_stops_during_a_wait_sends_nothing",
++        "TestNewSurfaceClockBackwards.test_gap_holds_when_the_clock_goes_back_between_fetches",
++        "TestNewSurfaceFraming.test_compressed_bodies_are_never_inflated",
++        "TestNewSurfaceFraming.test_content_length_cases",
++        "TestNewSurfaceFraming.test_header_floods",
++        "TestNewSurfaceFraming.test_hostile_chunk_sizes",
++        "TestNewSurfaceRedirects.test_chain_back_to_the_start_is_a_loop",
++        "TestNewSurfaceRedirects.test_followed",
++        "TestNewSurfaceRedirects.test_refused",
++        "TestNewSurfaceRobots.test_cases",
++        "TestPoint1HardStop.test_100_continue_flood_and_chunk_size_lines_are_timed",
++        "TestPoint1HardStop.test_G4_42_pre_read_deadline_boundary_attempts_no_read",
++        "TestPoint1HardStop.test_chunked_trailers_are_timed_and_counted",
++        "TestPoint1HardStop.test_fetchrun_checks_the_deadline_for_any_sender",
++        "TestPoint1HardStop.test_never_ending_headers_stop_at_the_deadline",
++        "TestPoint1HardStop.test_slow_drip_body_under_per_read_timeout_stops_at_the_deadline",
++        "TestPoint1HardStop.test_wire_bytes_over_the_allowance_fail_even_with_a_small_body",
++        "TestPoint1LookupBound.test_GAP1_lookup_phase_is_bounded_by_the_deadline",
++        "TestPoint1TlsLocal.test_GAP1_tls_handshake_is_not_bounded_by_the_deadline",
++        "TestPoint1TlsLocal.test_slow_drip_body_over_tls_stops_at_the_deadline",
++        "TestPoint2And3CrawlDelay.test_G4_M38_robots_group_boundary_uses_robotparser_chosen_delay",
++        "TestPoint2And3CrawlDelay.test_decimals_are_honoured",
++        "TestPoint2And3CrawlDelay.test_group_choice_matches_pythons_reader_on_random_files",
++        "TestPoint2And3CrawlDelay.test_hostile_forms_close_the_host",
++        "TestPoint2And3CrawlDelay.test_only_the_chosen_group_counts",
++        "TestPoint2And3CrawlDelay.test_over_sixty_closes_after_the_robots_read_only",
++        "TestPoint2And3CrawlDelay.test_two_values_in_one_group_take_the_longer",
++        "TestPoint4And5InFetchRun.test_cut_is_retried_with_waits_and_each_count_is_recorded",
++        "TestPoint4And5TlsCut.test_clean_tls_close_on_lengthless_page_is_a_page",
++        "TestPoint4And5TlsCut.test_cut_on_lengthless_page_fails_and_keeps_only_the_count",
++        "TestPoint4And5TlsCut.test_cut_short_of_content_length_fails",
++        "TestPoint4And5TlsCut.test_limit_is_stated_in_the_docstring",
++        "TestPoint6FailClosed.test_every_fault_position_breaks_the_run_with_one_fixed_code",
++        "TestPoint7OwnersYesNoSwitch.test_docstring_states_the_owners_yes_and_the_dry_run",
++        "TestPoint7OwnersYesNoSwitch.test_there_is_no_switch_in_the_code",
++    ),
++}
+ _EXPECTED_XFAIL_IDS: dict[str, frozenset[str]] = {
+     "main": frozenset(),
+     "s536a": frozenset(),
+@@ -58,6 +251,7 @@
+     "UNEXPECTED_SUCCESS": 7,
+     "COUNT_MISMATCH": 8,
+     "XFAIL_MISMATCH": 9,
++    "NAME_MISMATCH": 10,
+ }
+ 
+ # Rows declared known equivalent (owner ruling 2026-12-22 9:42 PM). Key: 1-based row id.
+@@ -68,7 +262,7 @@
+ _DECLARED_EQUIVALENTS: dict[int, tuple[str, str]] = {
+     55: (
+         "r3 G2: malformed listed path '//' accepted",
+-        "_robotparser_step1 refuses every '//', scheme and host path by itself; no answer differs on 2.6M paths"
++        "on Python 3.10.12, _robotparser_step1 refuses every '//', scheme and host path by itself; no answer differs on 2.6M paths"
+         " (docs/drafts/fetch_transport_attack6_20261222/ATTACK_s587a.md, B4)",
+     ),
+ }
+@@ -818,6 +1012,64 @@
+             '            self.fail(f"uncoded exception escaped: {type(exc).__name__}")\n'
+         ),
+     ),
++    (
++        "R2 Q5: lookup wait has no bound, later deadline check kept",
++        "transport",
++        "    finished = lookup_done.wait(timeout=remaining_lookup)\n",
++        "    finished = lookup_done.wait()\n",
++    ),
++    (
++        "R3 GAP 1: handshake timeout handed back 2 s late",
++        "transport",
++        "            error_cls = SendTimeout\n",
++        (
++            "            __import__('time').sleep(2.0)\n"
++            "            error_cls = SendTimeout\n"
++        ),
++    ),
++    (
++        "R3 GAP 1: body deadline stop handed back 2 s late",
++        "transport",
++        "            err = error_cls()\n",
++        (
++            "            if headers_received and error_cls is SendDeadlineExceeded:\n"
++            "                __import__('time').sleep(2.0)\n"
++            "            err = error_cls()\n"
++        ),
++    ),
++    (
++        "R3 GAP 1: 2 s wait between the TCP connect and the TLS handshake",
++        "transport",
++        "            sock.connect(sa)\n",
++        (
++            "            sock.connect(sa)\n"
++            "            __import__('time').sleep(2.0)\n"
++        ),
++    ),
++    (
++        "R3 GAP 1: cut-off lookup handed back 2 s late",
++        "transport",
++        "    if not finished:\n",
++        (
++            "    if not finished:\n"
++            "        __import__('time').sleep(2.0)\n"
++        ),
++    ),
++    (
++        "R3 GAP 1: lookup wait 2 s longer than the time left",
++        "transport",
++        "    finished = lookup_done.wait(timeout=remaining_lookup)\n",
++        "    finished = lookup_done.wait(timeout=remaining_lookup + 2.0)\n",
++    ),
++    (
++        "R3 GAP 1: failed lookup handed over 2 s late by its own thread",
++        "transport",
++        "            lookup_error[0] = exc\n",
++        (
++            "            __import__('time').sleep(2.0)\n"
++            "            lookup_error[0] = exc\n"
++        ),
++    ),
+ )
+ 
+ 
+@@ -853,12 +1105,24 @@
+     return filtered
+ 
+ 
++class _NamedResult(unittest.TextTestResult):
++    """Notes the name of every test that starts, so the runner can say WHICH tests ran."""
++
++    def __init__(self, *args, **kwargs) -> None:
++        super().__init__(*args, **kwargs)
++        self.started_names: list[str] = []
++
++    def startTest(self, test) -> None:
++        self.started_names.append(_test_id(test))
++        super().startTest(test)
++
++
+ def _run_suite(
+     test_mod: types.ModuleType,
+     *,
+     failfast: bool,
+     exclude_prefixes: tuple[str, ...] = (),
+-) -> unittest.TestResult:
++) -> _NamedResult:
+     suite = unittest.defaultTestLoader.loadTestsFromModule(test_mod)
+     if exclude_prefixes:
+         suite = _filter_suite(suite, exclude_prefixes=exclude_prefixes)
+@@ -866,6 +1130,7 @@
+         stream=io.StringIO(),
+         failfast=failfast,
+         verbosity=0,
++        resultclass=_NamedResult,
+     )
+     return runner.run(suite)
+ 
+@@ -899,6 +1164,16 @@
+     return assertion_failures, errors
+ 
+ 
++def _name_mismatch(label: str, ran: Sequence[str]) -> str | None:
++    """None when exactly the pinned tests ran, each once; otherwise which are missing or extra."""
++    want, got = Counter(_EXPECTED_TEST_NAMES[label]), Counter(ran)
++    if want == got:
++        return None
++    missing = ",".join(sorted((want - got).elements())) or "none"
++    extra = ",".join(sorted((got - want).elements())) or "none"
++    return f"missing={missing} extra={extra}"
++
++
+ def _first_item_name(items: Sequence[tuple[object, str]]) -> str:
+     if not items:
+         return "none"
+@@ -1012,6 +1287,10 @@
+         first = _first_item_name(assertion_failures)
+         print(f"FAIL {executed} {first}", flush=True)
+         return _STATUS_EXIT_CODES["FAIL"]
++    wrong_names = _name_mismatch(label, res.started_names)
++    if wrong_names is not None:
++        print(f"NAME_MISMATCH {executed} {wrong_names}", flush=True)
++        return _STATUS_EXIT_CODES["NAME_MISMATCH"]
+     expected_executed = _EXPECTED_EXECUTED[label]
+     if executed != expected_executed:
+         print(f"COUNT_MISMATCH {executed} expected={expected_executed}", flush=True)
+@@ -1071,6 +1350,19 @@
+     return (status, 0, " ".join(parts[1:]))
+ 
+ 
++def _unconfirmed_kill(label: str, mutant_id: int, failed_test: str) -> str | None:
++    """Rerun a failure before it counts as a kill (Beta R2 Q5). The same suite, with the same
++    options, must pass on the clean source and then fail again on the mutant at the same test.
++    Returns None when it does, otherwise the text of the problem."""
++    clean_status, _count, clean_detail = _invoke_child(label, 0, failfast=True)
++    again_status, _count, again_detail = _invoke_child(label, mutant_id, failfast=True)
++    if clean_status == "PASS" and again_status == "FAIL" and again_detail == failed_test:
++        return None
++    clean_note = clean_status if not clean_detail else f"{clean_status}:{clean_detail}"
++    again_note = again_status if not again_detail else f"{again_status}:{again_detail}"
++    return f"{label}:UNCONFIRMED:{failed_test} (clean_replay={clean_note}, mutant_replay={again_note})"
++
++
+ def _run_clean_control() -> bool:
+     counts: list[str] = []
+     for label in _SUITE_ORDER:
+@@ -1160,7 +1452,9 @@
+         for label in target_suites:
+             status, _run_count, detail = _invoke_child(label, idx, failfast=True)
+             if status == "FAIL":
+-                killed_by = f"{label}:{detail}"
++                problem_detail = _unconfirmed_kill(label, idx, detail)
++                if problem_detail is None:
++                    killed_by = f"{label}:{detail}"
+                 break
+             if status == "TEST_ERROR":
+                 clean_status, _clean_count, clean_detail = _invoke_child(label, 0, failfast=True)

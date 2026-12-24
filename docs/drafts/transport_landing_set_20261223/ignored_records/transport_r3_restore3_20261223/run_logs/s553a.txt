@@ -1,0 +1,13 @@
+$ python tests/test_scraper_fetch_transport_attack_s553a.py
+...x.xx.x.x..................../home/michael/s695a_scratch/new/tests/test_scraper_fetch_transport_attack_s553a.py:369: ResourceWarning: unclosed <ssl.SSLSocket fd=5, family=AddressFamily.AF_INET, type=SocketKind.SOCK_STREAM, proto=0, laddr=('127.0.0.1', 50183)>
+  pass
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+........./home/michael/s695a_scratch/new/tests/test_scraper_fetch_transport_attack_s553a.py:369: ResourceWarning: unclosed <ssl.SSLSocket fd=5, family=AddressFamily.AF_INET, type=SocketKind.SOCK_STREAM, proto=0, laddr=('127.0.0.1', 47361), raddr=('127.0.0.1', 43540)>
+  pass
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+.......
+----------------------------------------------------------------------
+Ran 47 tests in 17.997s
+
+OK (expected failures=5)
+rc=0 secs=18

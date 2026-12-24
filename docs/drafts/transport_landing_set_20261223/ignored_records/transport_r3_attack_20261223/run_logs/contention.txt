@@ -1,0 +1,24 @@
+[lane 0, 1 busy processes on its core]
+    rc=1 clean control: GREEN (main=65, s536a=26, s545a=41, s553a=46)
+    #68 s645a: no-op: SURVIVED (none) 
+[lane 1, 1 busy processes on its core]
+    rc=1 clean control: GREEN (main=65, s536a=26, s545a=41, s553a=46)
+    #68 s645a: no-op: SURVIVED (none) 
+[lane 2, 2 busy processes on its core]
+    rc=1 clean control: GREEN (main=65, s536a=26, s545a=41, s553a=46)
+    #68 s645a: no-op: SURVIVED (none) 
+[lane 3, 2 busy processes on its core]
+    rc=1 clean control: GREEN (main=65, s536a=26, s545a=41, s553a=46)
+    #68 s645a: no-op: SURVIVED (none) 
+[lane 4, 3 busy processes on its core]
+    rc=1 clean control: GREEN (main=65, s536a=26, s545a=41, s553a=46)
+    #68 s645a: no-op: SURVIVED (none) 
+[lane 5, 3 busy processes on its core]
+    rc=1 clean control: GREEN (main=65, s536a=26, s545a=41, s553a=46)
+    #68 s645a: no-op: SURVIVED (none) 
+[lane 6, 5 busy processes on its core]
+    rc=1 clean control: GREEN (main=65, s536a=26, s545a=41, s553a=46)
+    #68 s645a: no-op: SURVIVED (none) 
+[lane 7, 5 busy processes on its core]
+    rc=1 clean control: GREEN (main=65, s536a=26, s545a=41, s553a=46)
+    #68 s645a: no-op: SURVIVED (none) 

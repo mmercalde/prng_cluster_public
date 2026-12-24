@@ -1,0 +1,1174 @@
+#!/usr/bin/env python3
+"""In-memory mutation suite for utils/scraper_fetch_transport.py and tripwire guard."""
+from __future__ import annotations
+
+import argparse
+from collections.abc import Sequence
+import importlib.util
+import io
+import os
+from pathlib import Path
+import subprocess
+import sys
+import types
+import unittest
+
+
+_REPO_ROOT = Path(__file__).resolve().parents[1]
+_THIS_PATH = Path(__file__).resolve()
+_TRANSPORT_PATH = _REPO_ROOT / "utils" / "scraper_fetch_transport.py"
+_TEST_PATH = _REPO_ROOT / "tests" / "test_scraper_fetch_transport.py"
+_S536A_PATH = _REPO_ROOT / "tests" / "test_scraper_fetch_transport_attack_s536a.py"
+_S545A_PATH = _REPO_ROOT / "tests" / "test_scraper_fetch_transport_attack_s545a.py"
+_S553A_PATH = _REPO_ROOT / "tests" / "test_scraper_fetch_transport_attack_s553a.py"
+
+_SUITE_ORDER: tuple[str, ...] = ("main", "s536a", "s545a", "s553a")
+_SUITE_PATHS: dict[str, Path] = {
+    "main": _TEST_PATH,
+    "s536a": _S536A_PATH,
+    "s545a": _S545A_PATH,
+    "s553a": _S553A_PATH,
+}
+_EXPECTED_EXECUTED: dict[str, int] = {
+    "main": 65,
+    "s536a": 26,
+    "s545a": 41,
+    "s553a": 46,
+}
+_EXPECTED_XFAIL_IDS: dict[str, frozenset[str]] = {
+    "main": frozenset(),
+    "s536a": frozenset(),
+    "s545a": frozenset(),
+    "s553a": frozenset({
+        "TestFindings.test_NIT1_transfer_encoding_other_than_bare_chunked_returns_the_framing_as_the_page",
+        "TestFindings.test_NIT2_two_different_content_lengths_return_a_page",
+        "TestFindings.test_NIT3_content_encoding_is_not_checked",
+        "TestFindings.test_NIT4_other_base_exception_from_send_escapes_uncoded",
+        "TestFindingsTls.test_NIT5_cut_before_the_headers_end_is_a_tls_error_and_never_retried",
+    }),
+}
+_STATUS_EXIT_CODES: dict[str, int] = {
+    "PASS": 0,
+    "FAIL": 1,
+    "BAD_PATTERN": 2,
+    "SYNTAX_ERROR": 3,
+    "TRIPWIRE_LEAK": 4,
+    "UNAVAILABLE": 5,
+    "TEST_ERROR": 6,
+    "UNEXPECTED_SUCCESS": 7,
+    "COUNT_MISMATCH": 8,
+    "XFAIL_MISMATCH": 9,
+}
+
+
+MUTANTS: tuple[tuple[str, str, str, str], ...] = (
+    (
+        "ignore Retry-After",
+        "transport",
+        (
+            "        too_long, delay = _parse_retry_after(\n"
+            "            headers,\n"
+            "            utc_end,\n"
+            "            float(self._settings.retry_after_limit_seconds),\n"
+            "        )\n"
+        ),
+        "        too_long, delay = (False, None)\n",
+    ),
+    (
+        "exceed the run cap",
+        "transport",
+        "        if self._run_requests_sent >= self._settings.run_request_cap:\n",
+        "        if self._run_requests_sent > self._settings.run_request_cap:\n",
+    ),
+    (
+        "exceed the host cap",
+        "transport",
+        "        if self._host_requests_sent.get(host, 0) >= self._settings.host_request_cap:\n",
+        "        if self._host_requests_sent.get(host, 0) > self._settings.host_request_cap:\n",
+    ),
+    (
+        "fetch a page that is not listed",
+        "transport",
+        (
+            "            if type(page) is not AllowedPage or page not in self._allowed_pages:\n"
+            "                raise FetchError(NOT_LISTED)\n"
+        ),
+        "            if False:\n                raise FetchError(NOT_LISTED)\n",
+    ),
+    (
+        "drop the timeout argument",
+        "transport",
+        "                timeout=timeout_seconds,\n",
+        "",
+    ),
+    (
+        "retry a 404",
+        "transport",
+        "    return status == 429 or 500 <= status <= 599\n",
+        "    return status in (404, 429) or 500 <= status <= 599\n",
+    ),
+    (
+        "skip robots.txt",
+        "transport",
+        (
+            "    def _ensure_allowed_by_robots(self, host: str, path: str) -> None:\n"
+            "        if host in self._robots_in_progress:\n"
+            "            raise FetchError(REDIRECT_LOOP)\n"
+            "        if host not in self._robots_parsers:\n"
+        ),
+        (
+            "    def _ensure_allowed_by_robots(self, host: str, path: str) -> None:\n"
+            "        return\n"
+            "        if host not in self._robots_parsers:\n"
+        ),
+    ),
+    (
+        "certificate check off",
+        "transport",
+        "            context = ssl.create_default_context()\n",
+        "            context = ssl._create_unverified_context()\n",
+    ),
+    (
+        "send POST",
+        "transport",
+        '                conn.request("GET", path, headers=headers)\n',
+        '                conn.request("POST", path, headers=headers)\n',
+    ),
+    (
+        "leave retries out of the cap",
+        "transport",
+        (
+            "            self._check_caps(current.host)\n"
+            "            self._wait_before_send(current.host, backoff_target_mono)\n"
+            "            backoff_target_mono = None\n"
+            "            self._charge_cap(current.host)\n"
+        ),
+        (
+            "            if attempt == 1:\n"
+            "                self._check_caps(current.host)\n"
+            "            self._wait_before_send(current.host, backoff_target_mono)\n"
+            "            backoff_target_mono = None\n"
+            "            if attempt == 1:\n"
+            "                self._charge_cap(current.host)\n"
+        ),
+    ),
+    (
+        "leave redirects out of the cap",
+        "transport",
+        (
+            "            self._check_caps(current.host)\n"
+            "            self._wait_before_send(current.host, backoff_target_mono)\n"
+            "            backoff_target_mono = None\n"
+            "            self._charge_cap(current.host)\n"
+        ),
+        (
+            "            if len(seen) == 1:\n"
+            "                self._check_caps(current.host)\n"
+            "            self._wait_before_send(current.host, backoff_target_mono)\n"
+            "            backoff_target_mono = None\n"
+            "            if len(seen) == 1:\n"
+            "                self._charge_cap(current.host)\n"
+        ),
+    ),
+    (
+        "fetch with no cap set",
+        "transport",
+        (
+            "def _validate_cap(value: object) -> None:\n"
+            "    if value is None:\n"
+            "        raise FetchConfigError(CAP_OR_TIMEOUT_NOT_SET)\n"
+        ),
+        (
+            "def _validate_cap(value: object) -> None:\n"
+            "    if value is None:\n"
+            "        return\n"
+        ),
+    ),
+    (
+        "fetch with no timeout set",
+        "transport",
+        (
+            "def _validate_timeout(value: object) -> None:\n"
+            "    if value is None:\n"
+            "        raise FetchConfigError(CAP_OR_TIMEOUT_NOT_SET)\n"
+        ),
+        (
+            "def _validate_timeout(value: object) -> None:\n"
+            "    if value is None:\n"
+            "        return\n"
+        ),
+    ),
+    (
+        "drop the gap",
+        "transport",
+        "                gap_target = last_end + float(host_gap)\n",
+        "                gap_target = last_end\n",
+    ),
+    (
+        "follow a redirect without the list check",
+        "transport",
+        (
+            "        if target not in self._allowed_pages and not is_allowed_robots:\n"
+            "            raise FetchError(REDIRECT_NOT_LISTED)\n"
+        ),
+        (
+            "        if False:\n"
+            "            raise FetchError(REDIRECT_NOT_LISTED)\n"
+        ),
+    ),
+    (
+        'read an unreadable robots file as "no robots file"',
+        "transport",
+        (
+            "        if caught_code is not None:\n"
+            "            if caught_code in (\n"
+            "                RUN_CAP_REACHED,\n"
+            "                HOST_CAP_REACHED,\n"
+            "                CLOCK_STUCK,\n"
+            "                RUN_BROKEN,\n"
+            "            ):\n"
+            "                raise FetchError(caught_code)\n"
+            "            closed_code = self._closed_hosts.get(host)\n"
+            "            if closed_code is not None:\n"
+            "                raise FetchError(closed_code)\n"
+            "            self._close_host(host, ROBOTS_UNREADABLE)\n"
+            "            raise FetchError(ROBOTS_UNREADABLE)\n"
+        ),
+        (
+            "        if caught_code is not None:\n"
+            "            self._robots_parsers[host] = None\n"
+            "            return\n"
+        ),
+    ),
+    (
+        "put the sender's exception text in FetchError",
+        "transport",
+        (
+            "            except (SendConnectionError, OSError, http.client.HTTPException) as exc:\n"
+            "                error_code = CONNECTION_ERROR\n"
+        ),
+        (
+            "            except (SendConnectionError, OSError, http.client.HTTPException) as exc:\n"
+            '                raise FetchError(f"{CONNECTION_ERROR}: {exc}")\n'
+        ),
+    ),
+    (
+        "no backoff ceiling",
+        "transport",
+        "        return min(raw, float(self._settings.backoff_ceiling_seconds))\n",
+        "        return raw\n",
+    ),
+    (
+        "ask a closed host again",
+        "transport",
+        (
+            "            closed_code = self._closed_hosts.get(page.host)\n"
+            "            if closed_code is not None:\n"
+            "                raise FetchError(closed_code)\n"
+        ),
+        (
+            "            closed_code = self._closed_hosts.get(page.host)\n"
+            "            if False:\n"
+            "                raise FetchError(closed_code)\n"
+        ),
+    ),
+    (
+        "let a connection through the tripwire",
+        "test",
+        (
+            "def _tripwire_create_connection(*args, **kwargs):\n"
+            '    raise NetworkTripwireError("G-NO-NETWORK-TRIPS: socket.create_connection blocked")\n'
+        ),
+        (
+            "def _tripwire_create_connection(*args, **kwargs):\n"
+            "    return None\n"
+        ),
+    ),
+    (
+        "redirect into a closed host",
+        "transport",
+        (
+            "                closed_code = self._closed_hosts.get(target.host)\n"
+            "                if closed_code is not None:\n"
+            "                    raise FetchError(closed_code)\n"
+        ),
+        (
+            "                closed_code = self._closed_hosts.get(target.host)\n"
+            "                if False:\n"
+            "                    raise FetchError(closed_code)\n"
+        ),
+    ),
+    (
+        "dispatch time set to end time",
+        "transport",
+        (
+            "        return _SendOutcome(\n"
+            "            response=response,\n"
+            "            error_code=error_code,\n"
+            "            dispatched_at=dispatch_utc,\n"
+            "            mono_end=mono_end,\n"
+            "            utc_end=utc_end,\n"
+            "        )\n"
+        ),
+        (
+            "        return _SendOutcome(\n"
+            "            response=response,\n"
+            "            error_code=error_code,\n"
+            "            dispatched_at=utc_end,\n"
+            "            mono_end=mono_end,\n"
+            "            utc_end=utc_end,\n"
+            "        )\n"
+        ),
+    ),
+    (
+        "robots checked for '*'",
+        "transport",
+        "        if parser is not None and not parser.can_fetch(self._settings.user_agent, path):\n",
+        '        if parser is not None and not parser.can_fetch("*", path):\n',
+    ),
+    (
+        "robots loop not detected",
+        "transport",
+        (
+            '                if kind == KIND_ROBOTS and target.path == "/robots.txt":\n'
+            "                    if target.host in self._robots_in_progress:\n"
+            "                        raise FetchError(REDIRECT_LOOP)\n"
+        ),
+        (
+            '                if kind == KIND_ROBOTS and target.path == "/robots.txt":\n'
+            "                    if False:\n"
+            "                        raise FetchError(REDIRECT_LOOP)\n"
+        ),
+    ),
+    (
+        "change 1: robots redirect to listed page re-reads robots",
+        "transport",
+        (
+            "    def _ensure_allowed_by_robots(self, host: str, path: str) -> None:\n"
+            "        if host in self._robots_in_progress:\n"
+            "            raise FetchError(REDIRECT_LOOP)\n"
+        ),
+        (
+            "    def _ensure_allowed_by_robots(self, host: str, path: str) -> None:\n"
+            "        if False:\n"
+            "            raise FetchError(REDIRECT_LOOP)\n"
+        ),
+    ),
+    (
+        "change 2: Retry-After takes first valid header instead of longest",
+        "transport",
+        "        if delay is not None and (best_delay is None or delay > best_delay):\n",
+        "        if delay is not None and best_delay is None:\n",
+    ),
+    (
+        "change 3: unexpected send error mapped to CONNECTION_ERROR",
+        "transport",
+        (
+            "            except Exception:\n"
+            "                error_code = SEND_FAILED\n"
+        ),
+        (
+            "            except Exception:\n"
+            "                error_code = CONNECTION_ERROR\n"
+        ),
+    ),
+    (
+        "change 4: robots decoded without BOM strip",
+        "transport",
+        '            text = robots_result.body.decode("utf-8-sig")\n',
+        '            text = robots_result.body.decode("utf-8")\n',
+    ),
+    (
+        "change 5: HttpsSender leaks unexpected read error text",
+        "transport",
+        (
+            "        except Exception:\n"
+            "            chunks.clear()\n"
+            "            error_cls = SendConnectionError\n"
+        ),
+        (
+            "        except Exception as exc:\n"
+            "            chunks.clear()\n"
+            "            raise SendConnectionError(str(exc))\n"
+        ),
+    ),
+    (
+        "change 6: FetchRun constructor skips settings validation",
+        "transport",
+        (
+            "        _validate_settings(settings)\n"
+            "        _validate_dependencies(send=send, clock=clock, sleep=sleep, record=record)\n"
+        ),
+        "        _validate_dependencies(send=send, clock=clock, sleep=sleep, record=record)\n",
+    ),
+    (
+        "change 7: host without a dot accepted",
+        "transport",
+        (
+            "    if len(labels) < 2:\n"
+            "        return False\n"
+        ),
+        (
+            "    if False:\n"
+            "        return False\n"
+        ),
+    ),
+    (
+        "change 8: stuck monotonic clock ignored in wait loop",
+        "transport",
+        (
+            "                if next_mono <= now_mono:\n"
+            "                    raise FetchError(CLOCK_STUCK)\n"
+        ),
+        (
+            "                if next_mono <= now_mono:\n"
+            "                    break\n"
+        ),
+    ),
+    (
+        "change 9: HttpsSender omits body size cap check",
+        "transport",
+        (
+            "                        if total_bytes > max_body_bytes:\n"
+            "                            chunks.clear()\n"
+            "                            error_cls = SendBodyTooLarge\n"
+            "                            break\n"
+        ),
+        (
+            "                        if False:\n"
+            "                            chunks.clear()\n"
+            "                            error_cls = SendBodyTooLarge\n"
+            "                            break\n"
+        ),
+    ),
+    (
+        "change 10: single-slash relative redirect refused",
+        "transport",
+        (
+            '        if raw_loc.startswith("/"):\n'
+            '            if raw_loc.startswith("//") or "\\\\" in raw_loc:\n'
+            "                raise FetchError(REDIRECT_NOT_LISTED)\n"
+            "            target = AllowedPage(host=current_host, path=raw_loc)\n"
+        ),
+        (
+            "        if False:\n"
+            "            target = AllowedPage(host=current_host, path=raw_loc)\n"
+        ),
+    ),
+    (
+        "change 11: Crawl-delay over limit accepted",
+        "transport",
+        (
+            "            if _cmp_decimal_tuples(best_tuple, limit_tuple) > 0:\n"
+            "                self._close_host(host, CRAWL_DELAY_TOO_LONG)\n"
+            "                raise FetchError(CRAWL_DELAY_TOO_LONG)\n"
+        ),
+        (
+            "            if False:\n"
+            "                self._close_host(host, CRAWL_DELAY_TOO_LONG)\n"
+            "                raise FetchError(CRAWL_DELAY_TOO_LONG)\n"
+        ),
+    ),
+    (
+        "change 12: short body with Content-Length accepted as complete",
+        "transport",
+        (
+            "                            if remaining is not None and remaining != 0:\n"
+            "                                chunks.clear()\n"
+            "                                error_cls = SendConnectionError\n"
+        ),
+        (
+            "                            if False:\n"
+            "                                chunks.clear()\n"
+            "                                error_cls = SendConnectionError\n"
+        ),
+    ),
+    (
+        "s545a C9: FetchRun skips body size re-check",
+        "transport",
+        "                elif len(validated.body) > int(self._settings.max_body_bytes):\n",
+        "                elif False:\n",
+    ),
+    (
+        "s545a X03: negative bytes_received accepted",
+        "transport",
+        "    if _is_plain_int(val) and val >= 0:\n",
+        "    if _is_plain_int(val):\n",
+    ),
+    (
+        "s545a X15: redirect hops not added to seen",
+        "transport",
+        "                seen.add(target)\n",
+        "                pass\n",
+    ),
+    (
+        "s545a X19: later longer Retry-After not kept",
+        "transport",
+        "            if prev is None or until_mono > prev:\n",
+        "            if prev is None:\n",
+    ),
+    (
+        "s545a X24: robotparser ValueError escapes",
+        "transport",
+        (
+            "        parse_ok = True\n"
+            "        try:\n"
+            "            parser.parse(sanitized_lines)\n"
+            "        except ValueError:\n"
+            "            parse_ok = False\n"
+            "        if not parse_ok:\n"
+            "            self._close_host(host, ROBOTS_UNREADABLE)\n"
+            "            raise FetchError(ROBOTS_UNREADABLE)\n"
+        ),
+        "        parser.parse(sanitized_lines)\n",
+    ),
+    (
+        "r2 change 1: socket reader omits deadline check",
+        "transport",
+        (
+            "        if time_left <= 0:\n"
+            "            raise SendDeadlineExceeded()\n"
+        ),
+        (
+            "        if False:\n"
+            "            raise SendDeadlineExceeded()\n"
+        ),
+    ),
+    (
+        "r2 change 1b: socket timeout not capped to remaining deadline",
+        "transport",
+        "            settimeout(min(self.timeout_seconds, time_left))\n",
+        "            settimeout(self.timeout_seconds)\n",
+    ),
+    (
+        "r2 change 2: socket reader omits wire byte limit",
+        "transport",
+        (
+            "        if self.wire_bytes > self.wire_limit_bytes:\n"
+            "            raise SendBodyTooLarge()\n"
+        ),
+        (
+            "        if False:\n"
+            "            raise SendBodyTooLarge()\n"
+        ),
+    ),
+    (
+        "r2 change 3: FetchRun omits post-send deadline check",
+        "transport",
+        "                and mono_end - mono_start > float(self._settings.request_deadline_seconds)\n",
+        "                and False\n",
+    ),
+    (
+        "r2 change 4a: Crawl-delay takes last value instead of longest",
+        "transport",
+        "            if best_tuple is None or _cmp_decimal_tuples(parsed, best_tuple) > 0:\n",
+        "            if True:\n",
+    ),
+    (
+        "r2 change 4b: malformed Crawl-delay ignored instead of ROBOTS_UNREADABLE",
+        "transport",
+        (
+            "            if parsed is None:\n"
+            "                self._close_host(host, ROBOTS_UNREADABLE)\n"
+            "                raise FetchError(ROBOTS_UNREADABLE)\n"
+        ),
+        (
+            "            if parsed is None:\n"
+            "                continue\n"
+        ),
+    ),
+    (
+        "r2 change 4c: decimal Crawl-delay rejected",
+        "transport",
+        "    if not _PLAIN_DECIMAL_RE.fullmatch(raw):\n",
+        "    if not _WHOLE_SECONDS_RE.fullmatch(raw):\n",
+    ),
+    (
+        "r2 change 5: TLS suppress_ragged_eofs left True",
+        "transport",
+        '                    kwargs["suppress_ragged_eofs"] = False\n',
+        '                    kwargs["suppress_ragged_eofs"] = True\n',
+    ),
+    (
+        "r2 change 6: broken run allowed to continue",
+        "transport",
+        (
+            "            if self._run_broken:\n"
+            "                raise FetchError(RUN_BROKEN)\n"
+        ),
+        (
+            "            if False:\n"
+            "                raise FetchError(RUN_BROKEN)\n"
+        ),
+    ),
+    (
+        "r2 change 6b: clock/record fault in send ignored instead of RUN_BROKEN",
+        "transport",
+        (
+            "        if broken:\n"
+            "            self._run_broken = True\n"
+            "            raise FetchError(RUN_BROKEN)\n"
+            "        return _SendOutcome(\n"
+        ),
+        (
+            "        if False:\n"
+            "            self._run_broken = True\n"
+            "            raise FetchError(RUN_BROKEN)\n"
+            "        return _SendOutcome(\n"
+        ),
+    ),
+    (
+        "r2 change 7a (N1): last body piece retained in frame",
+        "transport",
+        "            del chunk, chunk_bytes, chunks\n",
+        "            pass\n",
+    ),
+    (
+        "r2 change 7b (N4): backslash accepted in listed path",
+        "transport",
+        '    if " " in path or "#" in path or "\\\\" in path:\n',
+        '    if " " in path or "#" in path:\n',
+    ),
+    (
+        "r3 G1: lookup wait omits deadline bound",
+        "transport",
+        (
+            "    finished = lookup_done.wait(timeout=remaining_lookup)\n"
+            "    if not finished:\n"
+            "        raise SendDeadlineExceeded()\n"
+            "    err_exc = lookup_error[0]\n"
+            "    if err_exc is not None and not isinstance(err_exc, Exception):\n"
+            "        raise err_exc\n"
+            "    if time.monotonic() - start_mono >= request_deadline_seconds:\n"
+            "        raise SendDeadlineExceeded()\n"
+        ),
+        (
+            "    finished = lookup_done.wait()\n"
+            "    err_exc = lookup_error[0]\n"
+            "    if err_exc is not None and not isinstance(err_exc, Exception):\n"
+            "        raise err_exc\n"
+            "    if False:\n"
+            "        raise SendDeadlineExceeded()\n"
+        ),
+    ),
+    (
+        "r3 G2: malformed listed path '//' accepted",
+        "transport",
+        (
+            '    if path.startswith("//"):\n'
+            "        return False\n"
+            "    try:\n"
+            "        parsed = urllib.parse.urlsplit(path)\n"
+            "        parsed_unquoted = urllib.parse.urlsplit(urllib.parse.unquote(path))\n"
+            "    except ValueError:\n"
+            "        return False\n"
+            "    if parsed.scheme or parsed.netloc or parsed_unquoted.scheme or parsed_unquoted.netloc:\n"
+            "        return False\n"
+        ),
+        "    if False:\n        return False\n",
+    ),
+    (
+        "r3 G4 (M38): robots group not ended on Allow/Disallow/Request-rate",
+        "transport",
+        (
+            '            elif field_name in ("disallow", "allow", "request-rate"):\n'
+            "                if state != 0:\n"
+            "                    state = 2\n"
+        ),
+        (
+            '            elif field_name in ("disallow", "allow", "request-rate"):\n'
+            "                if state != 0:\n"
+            "                    pass\n"
+        ),
+    ),
+    (
+        "r3 G4 (#42/M01 recheck): socket reader omits pre-read deadline check",
+        "transport",
+        (
+            "        time_left = self.request_deadline_seconds - elapsed\n"
+            "        if time_left <= 0:\n"
+            "            raise SendDeadlineExceeded()\n"
+        ),
+        (
+            "        time_left = self.request_deadline_seconds - elapsed\n"
+            "        if False:\n"
+            "            raise SendDeadlineExceeded()\n"
+        ),
+    ),
+    (
+        "r5 R5.1 (was r4 R1): step-1 unquote omitted (encoded-separator refusal removed)",
+        "transport",
+        "    parsed_url = urllib.parse.urlparse(urllib.parse.unquote(path))\n",
+        "    parsed_url = urllib.parse.urlparse(path)\n",
+    ),
+    (
+        "r4 R2: malformed robots raise moved back inside except ValueError",
+        "transport",
+        (
+            "        parse_ok = True\n"
+            "        try:\n"
+            "            parser.parse(sanitized_lines)\n"
+            "        except ValueError:\n"
+            "            parse_ok = False\n"
+            "        if not parse_ok:\n"
+            "            self._close_host(host, ROBOTS_UNREADABLE)\n"
+            "            raise FetchError(ROBOTS_UNREADABLE)\n"
+        ),
+        (
+            "        try:\n"
+            "            parser.parse(sanitized_lines)\n"
+            "        except ValueError:\n"
+            "            self._close_host(host, ROBOTS_UNREADABLE)\n"
+            "            raise FetchError(ROBOTS_UNREADABLE)\n"
+        ),
+    ),
+    (
+        "r5 R5.1 (was r4 R1b): step-1 check omits lowercase hex digits",
+        "transport",
+        "    parsed_url = urllib.parse.urlparse(urllib.parse.unquote(path))\n",
+        '    parsed_url = urllib.parse.urlparse(urllib.parse.unquote(re.sub(r"%([0-9a-f]{2})", lambda m: "%25" + m.group(1), path)))\n',
+    ),
+    (
+        "r5 R5.1 (was r4 R1c): step-1 check omits query and percent delimiters",
+        "transport",
+        "    parsed_url = urllib.parse.urlparse(urllib.parse.unquote(path))\n",
+        '    parsed_url = urllib.parse.urlparse(urllib.parse.unquote(re.sub(r"(?i)%(3[fd]|26|25)", lambda m: "%25" + m.group(0)[1:], path)))\n',
+    ),
+    (
+        "r4 R2b: _TimedCountingRawReader raises SendDeadlineExceeded inside except",
+        "transport",
+        (
+            "        try:\n"
+            "            n = self._raw.readinto(buffer)\n"
+            "        except (TimeoutError, socket.timeout):\n"
+            "            del buffer\n"
+            "            if not capped:\n"
+            "                raise\n"
+            "            timed_out_capped = True\n"
+            "        if timed_out_capped:\n"
+            "            raise SendDeadlineExceeded()\n"
+        ),
+        (
+            "        try:\n"
+            "            n = self._raw.readinto(buffer)\n"
+            "        except (TimeoutError, socket.timeout):\n"
+            "            del buffer\n"
+            "            if not capped:\n"
+            "                raise\n"
+            "            raise SendDeadlineExceeded()\n"
+        ),
+    ),
+    (
+        "r5 R5.1: step-1 rule check removed",
+        "transport",
+        (
+            "    if step1_path != path:\n"
+            "        return False\n"
+        ),
+        (
+            "    if False:\n"
+            "        return False\n"
+        ),
+    ),
+    (
+        "r5 R5.1: step-1 rule replaced by round-4 list of eight",
+        "transport",
+        (
+            "    if step1_path != path:\n"
+            "        return False\n"
+        ),
+        (
+            '    if any(int(m.group(1), 16) in frozenset(b"/?#&=;%\\\\") for m in re.finditer(r"%([0-9a-fA-F]{2})", path)):\n'
+            "        return False\n"
+        ),
+    ),
+    (
+        "r5 R5.1: step-1 computed without re-parse (unquote only)",
+        "transport",
+        (
+            "    parsed_url = urllib.parse.urlparse(urllib.parse.unquote(path))\n"
+            "    return urllib.parse.urlunparse(\n"
+            '        ("", "", parsed_url.path, parsed_url.params, parsed_url.query, parsed_url.fragment)\n'
+            "    )\n"
+        ),
+        "    return urllib.parse.unquote(path)\n",
+    ),
+    (
+        "r5 R5.3: X24 check catch widened back to Exception",
+        "test",
+        (
+            "        except ValueError as exc:\n"
+            '            self.fail(f"uncoded exception escaped: {type(exc).__name__}")\n'
+        ),
+        (
+            "        except Exception as exc:\n"
+            '            self.fail(f"uncoded exception escaped: {type(exc).__name__}")\n'
+        ),
+    ),
+)
+
+
+def _load_test_module(path: Path, module_name: str):
+    spec = importlib.util.spec_from_file_location(module_name, path)
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[module_name] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _compile_in_memory(source: str, module_name: str, origin_path: Path) -> types.ModuleType:
+    mod = types.ModuleType(module_name)
+    mod.__file__ = str(origin_path)
+    sys.modules[module_name] = mod
+    code_obj = compile(source, str(origin_path), "exec")
+    exec(code_obj, mod.__dict__)
+    return mod
+
+
+def _filter_suite(suite: unittest.TestSuite, *, exclude_prefixes: tuple[str, ...]) -> unittest.TestSuite:
+    filtered = unittest.TestSuite()
+    for item in suite:
+        if isinstance(item, unittest.TestSuite):
+            sub = _filter_suite(item, exclude_prefixes=exclude_prefixes)
+            if sub.countTestCases() > 0:
+                filtered.addTest(sub)
+        else:
+            method_name = getattr(item, "_testMethodName", "")
+            if not any(method_name.startswith(prefix) for prefix in exclude_prefixes):
+                filtered.addTest(item)
+    return filtered
+
+
+def _run_suite(
+    test_mod: types.ModuleType,
+    *,
+    failfast: bool,
+    exclude_prefixes: tuple[str, ...] = (),
+) -> unittest.TestResult:
+    suite = unittest.defaultTestLoader.loadTestsFromModule(test_mod)
+    if exclude_prefixes:
+        suite = _filter_suite(suite, exclude_prefixes=exclude_prefixes)
+    runner = unittest.TextTestRunner(
+        stream=io.StringIO(),
+        failfast=failfast,
+        verbosity=0,
+    )
+    return runner.run(suite)
+
+
+def _test_id(test_case: object) -> str:
+    base_id = test_case.id().split(" ", 1)[0]
+    parts = base_id.split(".")
+    if len(parts) >= 2:
+        return ".".join(parts[-2:])
+    return base_id
+
+
+def _is_tripwire_failure(tb_text: str) -> bool:
+    lines = [ln.strip() for ln in tb_text.splitlines() if ln.strip()]
+    if not lines:
+        return False
+    exc_type = lines[-1].split(":", 1)[0].strip()
+    return exc_type.rsplit(".", 1)[-1] in ("Tripped", "NetworkTripwireError")
+
+
+def _split_failures_and_errors(
+    result: unittest.TestResult,
+) -> tuple[list[tuple[object, str]], list[tuple[object, str]]]:
+    assertion_failures: list[tuple[object, str]] = []
+    errors: list[tuple[object, str]] = list(result.errors)
+    for test_case, tb_text in result.failures:
+        if _is_tripwire_failure(tb_text):
+            errors.append((test_case, tb_text))
+        else:
+            assertion_failures.append((test_case, tb_text))
+    return assertion_failures, errors
+
+
+def _first_item_name(items: Sequence[tuple[object, str]]) -> str:
+    if not items:
+        return "none"
+    return _test_id(items[0][0])
+
+
+def _verify_tripwire_isolated(label: str, mod: types.ModuleType) -> str | None:
+    import socket
+
+    if label == "main":
+        expected = {
+            "socket.socket.connect": (socket.socket.connect, getattr(mod, "_tripwire_connect", None)),
+            "socket.socket.connect_ex": (socket.socket.connect_ex, getattr(mod, "_tripwire_connect_ex", None)),
+            "socket.create_connection": (socket.create_connection, getattr(mod, "_tripwire_create_connection", None)),
+            "socket.getaddrinfo": (socket.getaddrinfo, getattr(mod, "_tripwire_getaddrinfo", None)),
+            "socket.gethostbyname": (socket.gethostbyname, getattr(mod, "_tripwire_gethostbyname", None)),
+        }
+    else:
+        trip_fn = getattr(mod, "_trip", None)
+        expected = {
+            "socket.socket.connect": (socket.socket.connect, trip_fn),
+            "socket.socket.connect_ex": (socket.socket.connect_ex, trip_fn),
+            "socket.create_connection": (socket.create_connection, trip_fn),
+            "socket.getaddrinfo": (socket.getaddrinfo, trip_fn),
+            "socket.gethostbyname": (socket.gethostbyname, trip_fn),
+        }
+    for name, (actual, want) in expected.items():
+        if want is None or actual is not want:
+            return f"{name} mismatched for {label}"
+    return None
+
+
+def _run_child_suite(label: str, mutant_id: int, failfast: bool) -> int:
+    suite_path = _SUITE_PATHS[label]
+    if mutant_id == 0:
+        transport_src = _TRANSPORT_PATH.read_text(encoding="utf-8")
+        test_mod = _load_test_module(suite_path, f"_child_suite_{label}")
+        test_mod.T = _compile_in_memory(
+            transport_src,
+            "_scraper_fetch_transport_clean_control",
+            _TRANSPORT_PATH,
+        )
+    else:
+        _name, target_kind, old, new = MUTANTS[mutant_id - 1]
+        if target_kind == "transport":
+            transport_src = _TRANSPORT_PATH.read_text(encoding="utf-8")
+            count = transport_src.count(old)
+            if count != 1:
+                print(f"BAD_PATTERN {count}", flush=True)
+                return _STATUS_EXIT_CODES["BAD_PATTERN"]
+            mutated_src = transport_src.replace(old, new, 1)
+            try:
+                mut_mod = _compile_in_memory(
+                    mutated_src,
+                    f"_fetch_transport_mutant_{mutant_id}",
+                    _TRANSPORT_PATH,
+                )
+            except SyntaxError as exc:
+                print(f"SYNTAX_ERROR {exc}", flush=True)
+                return _STATUS_EXIT_CODES["SYNTAX_ERROR"]
+            test_mod = _load_test_module(suite_path, f"_child_suite_{label}")
+            test_mod.T = mut_mod
+        else:
+            if label != "main":
+                print(f"PASS {_EXPECTED_EXECUTED[label]}", flush=True)
+                return _STATUS_EXIT_CODES["PASS"]
+            test_src = _TEST_PATH.read_text(encoding="utf-8")
+            count = test_src.count(old)
+            if count != 1:
+                print(f"BAD_PATTERN {count}", flush=True)
+                return _STATUS_EXIT_CODES["BAD_PATTERN"]
+            mutated_src = test_src.replace(old, new, 1)
+            try:
+                test_mod = _compile_in_memory(
+                    mutated_src,
+                    f"_fetch_transport_test_mutant_{mutant_id}",
+                    _TEST_PATH,
+                )
+            except SyntaxError as exc:
+                print(f"SYNTAX_ERROR {exc}", flush=True)
+                return _STATUS_EXIT_CODES["SYNTAX_ERROR"]
+
+    leak = _verify_tripwire_isolated(label, test_mod)
+    if leak is not None:
+        print(f"TRIPWIRE_LEAK {leak}", flush=True)
+        return _STATUS_EXIT_CODES["TRIPWIRE_LEAK"]
+
+    exclude = ("test_GAP3_",) if label == "s553a" else ()
+    res = _run_suite(test_mod, failfast=failfast, exclude_prefixes=exclude)
+
+    leak_after = _verify_tripwire_isolated(label, test_mod)
+    if leak_after is not None:
+        print(f"TRIPWIRE_LEAK {leak_after}", flush=True)
+        return _STATUS_EXIT_CODES["TRIPWIRE_LEAK"]
+
+    executed = res.testsRun - len(res.skipped)
+    assertion_failures, errors = _split_failures_and_errors(res)
+    if errors:
+        first = _first_item_name(errors)
+        print(f"TEST_ERROR {executed} {first}", flush=True)
+        return _STATUS_EXIT_CODES["TEST_ERROR"]
+    if res.skipped:
+        first = _first_item_name(res.skipped)
+        print(f"UNAVAILABLE {executed} {first}", flush=True)
+        return _STATUS_EXIT_CODES["UNAVAILABLE"]
+    if res.unexpectedSuccesses:
+        first = _test_id(res.unexpectedSuccesses[0])
+        print(f"UNEXPECTED_SUCCESS {executed} {first}", flush=True)
+        return _STATUS_EXIT_CODES["UNEXPECTED_SUCCESS"]
+    if assertion_failures:
+        first = _first_item_name(assertion_failures)
+        print(f"FAIL {executed} {first}", flush=True)
+        return _STATUS_EXIT_CODES["FAIL"]
+    expected_executed = _EXPECTED_EXECUTED[label]
+    if executed != expected_executed:
+        print(f"COUNT_MISMATCH {executed} expected={expected_executed}", flush=True)
+        return _STATUS_EXIT_CODES["COUNT_MISMATCH"]
+    xfail_ids = frozenset(_test_id(t) for t, _ in res.expectedFailures)
+    expected_xfails = _EXPECTED_XFAIL_IDS[label]
+    if xfail_ids != expected_xfails:
+        got_str = ",".join(sorted(xfail_ids)) or "none"
+        print(f"XFAIL_MISMATCH {executed} got={got_str}", flush=True)
+        return _STATUS_EXIT_CODES["XFAIL_MISMATCH"]
+    print(f"PASS {executed}", flush=True)
+    return _STATUS_EXIT_CODES["PASS"]
+
+
+def _invoke_child(label: str, mutant_id: int, *, failfast: bool) -> tuple[str, int, str]:
+    cmd = [
+        sys.executable,
+        str(_THIS_PATH),
+        "--child-suite",
+        label,
+        "--mutant-id",
+        str(mutant_id),
+    ]
+    if failfast:
+        cmd.append("--failfast")
+    env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
+    try:
+        proc = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            timeout=75,
+            env=env,
+        )
+    except subprocess.TimeoutExpired:
+        return ("TIMEOUT", 0, "child timed out")
+    lines = [ln.strip() for ln in proc.stdout.splitlines() if ln.strip()]
+    last = lines[-1] if lines else ""
+    parts = last.split(" ", 2)
+    if not parts or parts[0] not in _STATUS_EXIT_CODES:
+        detail = (proc.stderr or proc.stdout or f"rc={proc.returncode}").strip().splitlines()[-1:]
+        return ("ERROR", 0, detail[0] if detail else f"rc={proc.returncode}")
+    status = parts[0]
+    expected_rc = _STATUS_EXIT_CODES[status]
+    if proc.returncode != expected_rc:
+        return ("PROTOCOL_ERROR", 0, f"status={status} disagreed with rc={proc.returncode}")
+    if status == "PASS":
+        if len(parts) < 2 or not parts[1].isdigit():
+            return ("PROTOCOL_ERROR", 0, f"malformed PASS line: {last}")
+        return ("PASS", int(parts[1]), "")
+    if status == "FAIL":
+        if len(parts) < 3 or not parts[1].isdigit() or not parts[2] or parts[2] == "none":
+            return ("PROTOCOL_ERROR", 0, f"malformed FAIL line: {last}")
+        return ("FAIL", int(parts[1]), parts[2])
+    if len(parts) >= 2 and parts[1].isdigit():
+        return (status, int(parts[1]), parts[2] if len(parts) > 2 else "")
+    return (status, 0, " ".join(parts[1:]))
+
+
+def _run_clean_control() -> bool:
+    counts: list[str] = []
+    for label in _SUITE_ORDER:
+        status, run_count, detail = _invoke_child(label, 0, failfast=False)
+        if status != "PASS":
+            if status == "UNAVAILABLE":
+                print(
+                    f"clean control ({label}): UNAVAILABLE ({run_count} executed, skipped={detail})",
+                    file=sys.stderr,
+                    flush=True,
+                )
+            else:
+                first = detail if status == "FAIL" else f"{status}:{detail}"
+                print(
+                    f"clean control ({label}): FAILED ({run_count} run, first={first})",
+                    file=sys.stderr,
+                    flush=True,
+                )
+            return False
+        counts.append(f"{label}={run_count}")
+    print(f"clean control: GREEN ({', '.join(counts)})", flush=True)
+    return True
+
+
+def _parse_args(argv: list[str]) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Isolated mutation runner for scraper_fetch_transport.")
+    parser.add_argument("--clean-only", action="store_true", help="Run clean control only and exit.")
+    parser.add_argument(
+        "--mutants",
+        nargs=2,
+        type=int,
+        metavar=("FIRST", "LAST"),
+        help="Inclusive 1-based range of mutant IDs to run.",
+    )
+    parser.add_argument("--child-suite", choices=_SUITE_ORDER, help=argparse.SUPPRESS)
+    parser.add_argument("--mutant-id", type=int, default=0, help=argparse.SUPPRESS)
+    parser.add_argument("--failfast", action="store_true", help=argparse.SUPPRESS)
+    args = parser.parse_args(argv)
+    if args.clean_only and args.mutants is not None:
+        parser.error("--clean-only and --mutants cannot be combined")
+    if args.mutants is not None:
+        first, last = args.mutants
+        if first < 1 or last < first or last > len(MUTANTS):
+            parser.error(f"--mutants range must satisfy 1 <= FIRST <= LAST <= {len(MUTANTS)}")
+    return args
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = _parse_args(sys.argv[1:] if argv is None else argv)
+    if args.child_suite is not None:
+        return _run_child_suite(args.child_suite, args.mutant_id, args.failfast)
+
+    if not _run_clean_control():
+        return 1
+    if args.clean_only:
+        return 0
+
+    if args.mutants is not None:
+        first, last = args.mutants
+    else:
+        first, last = 1, len(MUTANTS)
+
+    transport_src = _TRANSPORT_PATH.read_text(encoding="utf-8")
+    test_src = _TEST_PATH.read_text(encoding="utf-8")
+
+    any_problem = False
+    for idx in range(first, last + 1):
+        name, target_kind, old, new = MUTANTS[idx - 1]
+        src = transport_src if target_kind == "transport" else test_src
+        origin = _TRANSPORT_PATH if target_kind == "transport" else _TEST_PATH
+        count = src.count(old)
+        if count != 1:
+            print(f"#{idx} {name}: BAD_PATTERN (matched {count} times, expected 1)", flush=True)
+            any_problem = True
+            continue
+        mutated_src = src.replace(old, new, 1)
+        try:
+            compile(mutated_src, str(origin), "exec")
+        except SyntaxError as exc:
+            print(f"#{idx} {name}: SYNTAX_ERROR ({exc})", flush=True)
+            any_problem = True
+            continue
+
+        killed_by: str | None = None
+        problem_detail: str | None = None
+        target_suites = _SUITE_ORDER if target_kind == "transport" else ("main",)
+        for label in target_suites:
+            status, _run_count, detail = _invoke_child(label, idx, failfast=True)
+            if status == "FAIL":
+                killed_by = f"{label}:{detail}"
+                break
+            if status == "TEST_ERROR":
+                clean_status, _clean_count, clean_detail = _invoke_child(label, 0, failfast=True)
+                clean_note = clean_status if not clean_detail else f"{clean_status}:{clean_detail}"
+                problem_detail = f"{label}:TEST_ERROR:{detail} (clean_replay={clean_note})"
+                break
+            if status != "PASS":
+                problem_detail = f"{label}:{status}:{detail}"
+                break
+
+        if problem_detail is not None:
+            print(f"#{idx} {name}: PROBLEM ({problem_detail})", flush=True)
+            any_problem = True
+        elif killed_by is None:
+            print(f"#{idx} {name}: SURVIVED (none)", flush=True)
+            any_problem = True
+        else:
+            print(f"#{idx} {name}: killed ({killed_by})", flush=True)
+
+    return 1 if any_problem else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

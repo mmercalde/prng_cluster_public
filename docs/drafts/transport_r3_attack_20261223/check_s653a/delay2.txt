@@ -1,0 +1,32 @@
+[handshake test emptied | every thread starts late | 0.65 s]
+    rc=1 #68 s645a: no-op: SURVIVED (none) 
+[handshake test emptied | every thread starts late | 1.5 s]
+    rc=1 #68 s645a: no-op: SURVIVED (none) 
+[handshake test emptied | every finished Event.wait returns late | 0.65 s]
+    rc=1 #68 s645a: no-op: SURVIVED (none) 
+[handshake test emptied | every finished Event.wait returns late | 1.5 s]
+    rc=1 #68 s645a: no-op: SURVIVED (none) 
+[handshake test emptied | every time.sleep is longer | 0.65 s]
+    rc=1 #68 s645a: no-op: SURVIVED (none) 
+[handshake test emptied | every time.sleep is longer | 1.5 s]
+    rc=1 #68 s645a: no-op: SURVIVED (none) 
+[handshake test emptied | server accept late | 0.65 s]
+    rc=1 #68 s645a: no-op: SURVIVED (none) 
+[handshake test emptied | server accept late | 1.5 s]
+    rc=1 #68 s645a: no-op: SURVIVED (none) 
+[handshake test emptied | TLS handshake starts late, both ends | 0.65 s]
+    rc=1 #68 s645a: no-op: SURVIVED (none) 
+[handshake test emptied | TLS handshake starts late, both ends | 1.5 s]
+    rc=1 #68 s645a: no-op: SURVIVED (none) 
+[nothing emptied | ssl.create_default_context slow (reading the certificate store) | 0.55 s]
+    rc=0 #68 s645a: no-op: killed (s553a:TestPoint1LookupBound.test_GAP1_lookup_phase_is_bounded_by_the_deadline) 
+[nothing emptied | ssl.create_default_context slow (reading the certificate store) | 0.65 s]
+    rc=0 #68 s645a: no-op: killed (s553a:TestPoint1LookupBound.test_GAP1_lookup_phase_is_bounded_by_the_deadline) 
+[nothing emptied | lookup thread starts late (stated place) | 0.55 s]
+    rc=0 #68 s645a: no-op: killed (s553a:TestPoint1TlsLocal.test_GAP1_tls_handshake_is_not_bounded_by_the_deadline) 
+[nothing emptied | lookup thread starts late (stated place) | 0.65 s]
+    rc=0 #68 s645a: no-op: killed (s553a:TestPoint1TlsLocal.test_GAP1_tls_handshake_is_not_bounded_by_the_deadline) 
+[nothing emptied | handshake begins late (after connect) | 0.55 s]
+    rc=1 #68 s645a: no-op: SURVIVED (none) 
+[nothing emptied | handshake begins late (after connect) | 0.65 s]
+    rc=1 #68 s645a: no-op: SURVIVED (none) 

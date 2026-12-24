@@ -1,0 +1,60 @@
+[main | every thread starts late | 0.65 s]
+    rc=1 #68 s645a: no-op: SURVIVED (none) 
+[main | every thread starts late | 1.5 s]
+    rc=1 #68 s645a: no-op: SURVIVED (none) 
+[main | every finished Event.wait returns late | 0.65 s]
+    rc=1 #68 s645a: no-op: SURVIVED (none) 
+[main | every finished Event.wait returns late | 1.5 s]
+    rc=1 #68 s645a: no-op: SURVIVED (none) 
+[main | every time.sleep is longer | 0.65 s]
+    rc=1 #68 s645a: no-op: SURVIVED (none) 
+[main | every time.sleep is longer | 1.5 s]
+    rc=1 #68 s645a: no-op: SURVIVED (none) 
+[main | server accept late | 0.65 s]
+    rc=1 #68 s645a: no-op: SURVIVED (none) 
+[main | server accept late | 1.5 s]
+    rc=1 #68 s645a: no-op: SURVIVED (none) 
+[main | TLS handshake starts late, both ends | 0.65 s]
+    rc=1 #68 s645a: no-op: SURVIVED (none) 
+[main | TLS handshake starts late, both ends | 1.5 s]
+    rc=1 #68 s645a: no-op: SURVIVED (none) 
+[s553a | every thread starts late | 0.65 s]
+    rc=0 #68 s645a: no-op: killed (s553a:TestPoint1TlsLocal.test_GAP1_tls_handshake_is_not_bounded_by_the_deadline) 
+[s553a | every thread starts late | 1.5 s]
+    rc=0 #68 s645a: no-op: killed (s553a:TestPoint1TlsLocal.test_GAP1_tls_handshake_is_not_bounded_by_the_deadline) 
+[s553a | every finished Event.wait returns late | 0.65 s]
+    rc=0 #68 s645a: no-op: killed (s553a:TestPoint1TlsLocal.test_GAP1_tls_handshake_is_not_bounded_by_the_deadline) 
+[s553a | every finished Event.wait returns late | 1.5 s]
+    rc=0 #68 s645a: no-op: killed (s553a:TestPoint1TlsLocal.test_GAP1_tls_handshake_is_not_bounded_by_the_deadline) 
+[s553a | every time.sleep is longer | 0.65 s]
+    rc=0 #68 s645a: no-op: killed (s553a:TestPoint1TlsLocal.test_GAP1_tls_handshake_is_not_bounded_by_the_deadline) 
+[s553a | every time.sleep is longer | 1.5 s]
+    rc=0 #68 s645a: no-op: killed (s553a:TestPoint1TlsLocal.test_GAP1_tls_handshake_is_not_bounded_by_the_deadline) 
+[s553a | server accept late | 0.65 s]
+    rc=1 #68 s645a: no-op: SURVIVED (none) 
+[s553a | server accept late | 1.5 s]
+    rc=1 #68 s645a: no-op: SURVIVED (none) 
+[s553a | TLS handshake starts late, both ends | 0.65 s]
+    rc=1 #68 s645a: no-op: SURVIVED (none) 
+[s553a | TLS handshake starts late, both ends | 1.5 s]
+    rc=1 #68 s645a: no-op: SURVIVED (none) 
+[s545a | every thread starts late | 1.5 s]
+    rc=1 #68 s645a: no-op: SURVIVED (none) 
+[s545a | every finished Event.wait returns late | 1.5 s]
+    rc=1 #68 s645a: no-op: SURVIVED (none) 
+[s545a | every time.sleep is longer | 1.5 s]
+    rc=1 #68 s645a: no-op: SURVIVED (none) 
+[s545a | server accept late | 1.5 s]
+    rc=1 #68 s645a: no-op: SURVIVED (none) 
+[s545a | TLS handshake starts late, both ends | 1.5 s]
+    rc=1 #68 s645a: no-op: SURVIVED (none) 
+[s536a | every thread starts late | 1.5 s]
+    rc=1 #68 s645a: no-op: SURVIVED (none) 
+[s536a | every finished Event.wait returns late | 1.5 s]
+    rc=1 #68 s645a: no-op: SURVIVED (none) 
+[s536a | every time.sleep is longer | 1.5 s]
+    rc=1 #68 s645a: no-op: SURVIVED (none) 
+[s536a | server accept late | 1.5 s]
+    rc=1 #68 s645a: no-op: SURVIVED (none) 
+[s536a | TLS handshake starts late, both ends | 1.5 s]
+    rc=1 #68 s645a: no-op: SURVIVED (none) 

@@ -1,0 +1,2 @@
+clean control: GREEN (main=65, s536a=26, s545a=41, s553a=46)
+rc=0 secs=9

@@ -1,0 +1,7 @@
+$ python docs/drafts/fetch_transport_20261222/tests_s597a.py
+..xx.
+----------------------------------------------------------------------
+Ran 5 tests in 0.182s
+
+OK (expected failures=2)
+rc=0 secs=0

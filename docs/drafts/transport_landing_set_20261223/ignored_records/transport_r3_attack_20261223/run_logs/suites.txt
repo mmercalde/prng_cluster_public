@@ -1,0 +1,61 @@
+s565a tests: 22
+[TestG3Runner.test_bad_pattern_syntax_error_and_noop_are_never_kills]
+    rc=0 ['Ran 1 test in 19.385s'] OK
+[TestG3Runner.test_a_broken_tripwire_in_one_suite_leaves_the_others_green]
+    rc=0 ['Ran 1 test in 12.221s'] OK
+[TestG3Runner.test_child_exit_code_must_match_status_line]
+    rc=0 ['Ran 1 test in 0.010s'] OK
+[TestG3Runner.test_error_in_test_is_not_a_kill_and_replays_clean]
+    rc=0 ['Ran 1 test in 1.919s'] OK
+[TestG3Runner.test_skips_and_count_or_xfail_mismatch_fail_clean_control]
+    rc=0 ['Ran 1 test in 9.211s'] OK
+[TestG3Runner.test_only_a_confirmed_failure_is_a_kill]
+    rc=0 ['Ran 1 test in 0.117s'] OK
+[TestG3Runner.test_a_delay_in_main_on_an_unchanged_transport_is_never_a_kill]
+    rc=0 ['Ran 1 test in 32.715s'] OK
+[TestG3Runner.test_a_delay_in_s553a_on_an_unchanged_transport_is_never_a_kill]
+    rc=0 ['Ran 1 test in 15.536s'] OK
+[TestG3Runner.test_a_control_that_ran_other_tests_is_never_green]
+    rc=0 ['Ran 1 test in 1.431s'] OK
+[TestG3Runner.test_the_pinned_names_agree_with_the_pinned_counts]
+    rc=0 ['Ran 1 test in 0.008s'] OK
+[TestG3Runner.test_row_55_is_a_problem_where_urlunsplit_keeps_an_empty_authority]
+    rc=0 ['Ran 1 test in 8.936s'] OK
+[TestG1LookupGuards.test_result_arriving_at_the_deadline_starts_no_connection]
+    rc=0 ['Ran 1 test in 0.000s'] OK
+[TestG1LookupGuards.test_lookup_wait_is_never_longer_than_the_time_left]
+    rc=0 ['Ran 1 test in 0.003s'] OK
+[TestG1LookupGuards.test_spent_deadline_starts_no_lookup_and_no_thread]
+    rc=0 ['Ran 1 test in 0.050s'] OK
+[TestG1LookupGuards.test_late_result_starts_no_connection_and_its_thread_ends]
+    rc=0 ['Ran 1 test in 0.703s'] OK
+[TestG1LookupGuards.test_hanging_lookups_hold_one_thread_each_until_the_resolver_returns]
+    rc=0 ['Ran 1 test in 0.405s'] OK
+[TestG1LookupGuards.test_huge_but_valid_deadline_still_connects]
+    rc=0 ['Ran 1 test in 0.002s'] OK (expected failures=1)
+[TestG1LookupGuards.test_huge_but_valid_deadline_pin_three_failed_attempts]
+    rc=0 ['Ran 1 test in 0.004s'] OK
+[TestF2PairOnChangedCopies.test_the_pair_tells_f2_from_no_f2_and_from_other_faults]
+    rc=0 ['Ran 1 test in 1.071s'] OK
+[TestG2Paths.test_neighbours_are_refused_with_the_fixed_code_and_nothing_sent]
+    rc=0 ['Ran 1 test in 0.001s'] OK
+[TestG2Paths.test_neighbours_that_round_2_fetched_still_fetch]
+    rc=0 ['Ran 1 test in 0.002s'] OK
+[TestG2Paths.test_random_paths_never_escape_uncoded]
+    rc=0 ['Ran 1 test in 0.134s'] OK
+[main]
+    rc=0 ['Ran 65 tests in 2.694s'] OK
+[s536a]
+    rc=0 ['Ran 26 tests in 0.096s'] OK
+[s545a]
+    rc=0 ['Ran 41 tests in 0.437s'] OK
+[s553a]
+    rc=0 ['Ran 47 tests in 15.548s'] OK (expected failures=5)
+[fetch_transport_20261222/tests_s579a.py]
+    rc=1 ['Ran 25 tests in 0.025s'] FAILED (failures=18, unexpected successes=12)
+[fetch_transport_attack5_20261222/tests_s579a.py]
+    rc=0 ['Ran 25 tests in 0.025s'] OK
+[fetch_transport_attack6_20261222/tests_s587a.py]
+    rc=0 ['Ran 16 tests in 16.049s'] OK
+[fetch_transport_20261222/tests_s597a.py]
+    rc=0 ['Ran 5 tests in 0.035s'] OK (skipped=3)

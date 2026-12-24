@@ -1,0 +1,55 @@
+$ /home/michael/venvs/torch/bin/python checks.py /home/michael/s655a_scratch
+avail_mb=20770
+[1 r2 | handshake 2 s late] rc=1 FAILED (failures=1)
+    AssertionError: 4.007293563998246 not less than 2.8
+[1 r2 | body 2 s late] rc=1 FAILED (failures=1)
+    AssertionError: 3.503842969003017 not less than 2.2
+[1 r3 | handshake 2 s late] rc=0 OK
+[1 r3 | body 2 s late] rc=0 OK
+[1 new | handshake 2 s late] rc=1 FAILED (failures=1)
+    AssertionError: Lists differ: ['sleep'] != []
+[1 new | body 2 s late] rc=1 FAILED (failures=1)
+    AssertionError: Lists differ: ['sleep'] != []
+[1 new | handshake fault on the OTHER test (must be green)] rc=0 OK
+[1 new | body fault on the OTHER test (must be green)] rc=0 OK
+[2 new | handshake late by sleep] rc=1 FAILED (failures=1)
+    AssertionError: Lists differ: ['sleep'] != []
+[2 new | body late by sleep] rc=1 FAILED (failures=1)
+    AssertionError: Lists differ: ['sleep'] != []
+[2 new | handshake late by Event.wait] rc=1 FAILED (failures=1)
+    AssertionError: Lists differ: ['acquire', 'acquire', 'acquire', 'acquire'] != []
+[2 new | body late by Event.wait] rc=1 FAILED (failures=1)
+    AssertionError: Lists differ: ['acquire', 'acquire', 'acquire', 'acquire'] != []
+[2 new | handshake late by select] rc=1 FAILED (failures=1)
+    AssertionError: Lists differ: ['select'] != []
+[2 new | body late by select] rc=1 FAILED (failures=1)
+    AssertionError: Lists differ: ['select'] != []
+[2 new | handshake late by thread join] rc=1 FAILED (failures=1)
+    AssertionError: Lists differ: ['acquire', 'acquire', 'acquire', 'acquire', 'acquire'] != []
+[2 new | body late by thread join] rc=1 FAILED (failures=1)
+    AssertionError: Lists differ: ['acquire', 'acquire', 'acquire', 'acquire', 'acquire'] != []
+[2 new | handshake late by lock acquire] rc=1 FAILED (failures=1)
+    AssertionError: Lists differ: ['acquire', 'acquire'] != []
+[2 new | body late by lock acquire] rc=1 FAILED (failures=1)
+    AssertionError: Lists differ: ['acquire', 'acquire'] != []
+[2 new | handshake late by subprocess] rc=1 FAILED (failures=1)
+    AssertionError: Lists differ: ['waitpid'] != []
+[2 new | body late by subprocess] rc=1 FAILED (failures=1)
+    AssertionError: Lists differ: ['waitpid'] != []
+[2 new | handshake late by busy loop (stated limit)] rc=0 OK
+[2 new | body late by busy loop (stated limit)] rc=0 OK
+[3 unchanged | pause just before the sender | handshake] rc=0 OK
+[3 unchanged | pause just before the sender | drip] rc=0 OK
+[3 unchanged | pause in the certificate-store stub | drip] rc=0 OK
+[3 unchanged | pause in the connect stub | handshake] rc=0 OK
+[3 unchanged | pause in the connect stub | drip] rc=0 OK
+[3 unchanged | pause after the sender, inside the measured part | handshake] rc=0 OK
+[3 unchanged | pause after the sender, inside the measured part | drip] rc=0 OK
+[3 unchanged | pause in the helper's cleanup, inside the measured part | handshake] rc=0 OK
+[3 unchanged | pause in the helper's cleanup, inside the measured part | drip] rc=0 OK
+[3 unchanged | pause at the stop of the recording | handshake] rc=0 OK
+[3 unchanged | pause at the stop of the recording | drip] rc=0 OK
+[3 unchanged | lookup slower than the deadline | drip] rc=0 OK
+[3 unchanged | server slow to start TLS | drip] rc=0 OK
+[3 unchanged | 0.2 ms added to every C call seen | both] rc=0 OK
+rc=0 secs=28

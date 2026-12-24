@@ -1,0 +1,731 @@
+diff --git a/docs/drafts/fetch_transport_attack5_20261222/tests_s579a.py b/docs/drafts/fetch_transport_attack5_20261222/tests_s579a.py
+index b6a347e..4b1c55d 100644
+--- a/docs/drafts/fetch_transport_attack5_20261222/tests_s579a.py
++++ b/docs/drafts/fetch_transport_attack5_20261222/tests_s579a.py
+@@ -20,6 +20,7 @@ import sys
+ import traceback
+ import unittest
+ from unittest import mock
++import urllib.parse
+ import urllib.robotparser
+ 
+ ROOT = Path(os.environ.get("FETCH_TRANSPORT_ROOT") or Path(__file__).resolve().parents[3])
+@@ -133,46 +134,42 @@ class TestR1Refusals(unittest.TestCase):
+                 refused_silently(self, p)
+ 
+     def test_plain_paths_go_out_unchanged_and_are_the_string_compared(self):
+-        for p in ("/a", "/a/b.html", "/a-b_c~d", "/a%20b", "/a%C3%A9", "/a/../b", "/%00"):
++        for p in ("/a", "/a/b.html", "/a-b_c~d", "/a/../b", "/a%zz"):
+             with self.subTest(p=p):
+                 out, wire, cmp_ = drive([p], robots_for(None, "/zzz"))
+                 self.assertEqual((out, wire), ("FETCHED", [p]))
+-                self.assertEqual(set(cmp_), {p})
++                self.assertEqual(set(cmp_), {urllib.parse.quote(p)})
++        for p in ("/a%20b", "/a%C3%A9", "/%00"):
++            with self.subTest(moved_refused=p):
++                refused_silently(self, p)
+ 
+ 
+ class BorrowMixin:
+     CASES = ()
+ 
+     def test_pin_listed_path_borrows_the_other_paths_allow_line(self):
+-        for listed, other, dis in self.CASES:
++        for listed, _other, _dis in self.CASES:
+             with self.subTest(listed=listed):
+-                out, wire, cmp_ = drive([listed], robots_for(other, dis))
+-                self.assertEqual((out, wire), ("FETCHED", [listed]))
+-                self.assertNotEqual(listed, other)
+-                # The same site rules without the Allow line refuse it: the Allow line did it.
+-                self.assertEqual(drive([listed], robots_for(None, dis))[0], T.ROBOTS_DISALLOWED)
+-                # Both targets give the reader one and the same string.
+-                self.assertEqual(set(cmp_), set(drive([other], robots_for(other, dis))[2]))
++                refused_silently(self, listed)
+ 
+     def test_pin_same_through_a_listed_redirect_target(self):
+-        listed, other, dis = self.CASES[0]
+-        hop = {"/start": b"HTTP/1.1 302 F\r\nLocation: " + listed.encode() + b"\r\nContent-Length: 0\r\n\r\n"}
+-        out, wire, _ = drive(["/start", listed], robots_for(other, dis), hop)
+-        self.assertEqual((out, wire), ("FETCHED", ["/start", listed]))
++        for listed, _other, _dis in self.CASES:
++            with self.subTest(listed=listed):
++                refused_silently(self, listed, others=("/start",))
+ 
+ 
+ class TestBreakVanishingEscapes(BorrowMixin, unittest.TestCase):
+-    """BREAK: %09, %0A, %0D decode to characters urllib.parse deletes before the compare."""
++    """R5.1 closed: %09, %0A, %0D now refused as INVALID_PATH before any request."""
+     CASES = VANISH
+ 
+ 
+ class TestGapReservedEscapes(BorrowMixin, unittest.TestCase):
+-    """GAP: reserved characters outside the eight compare equal to their plain form."""
++    """R5.1 closed: reserved-character escapes now refused as INVALID_PATH."""
+     CASES = RESERVED
+ 
+ 
+ class TestGapInvalidUtf8(BorrowMixin, unittest.TestCase):
+-    """GAP: every escape that is not UTF-8 compares as the one replacement character."""
++    """R5.1 closed: non-UTF-8 escapes now refused as INVALID_PATH."""
+     CASES = BADUTF8
+ 
+ 
+@@ -180,20 +177,20 @@ def _accepted(path):
+     return T._is_valid_path(path)
+ 
+ 
+-def _xfail_refused(path):
+-    @unittest.expectedFailure
++def _refused_test(path):
+     def test(self):
+         self.assertFalse(_accepted(path))
++        refused_silently(self, path)
+     return test
+ 
+ 
+ class TestShouldBeRefused(unittest.TestCase):
+-    """One strict expected failure per case. Refusal by the validator is the wanted result."""
++    """One ordinary passing refusal check per case (round 5 closed all 12)."""
+ 
+ 
+ for _group, _cases in (("BREAK_vanish", VANISH), ("GAP_reserved", RESERVED), ("GAP_utf8", BADUTF8)):
+     for _i, (_p, _o, _d) in enumerate(_cases):
+-        setattr(TestShouldBeRefused, f"test_{_group}_{_i}", _xfail_refused(_p))
++        setattr(TestShouldBeRefused, f"test_{_group}_{_i}", _refused_test(_p))
+ 
+ 
+ class TestR2NoTextInRefusals(unittest.TestCase):
+diff --git a/tests/test_scraper_fetch_transport.py b/tests/test_scraper_fetch_transport.py
+index 124be74..e105699 100644
+--- a/tests/test_scraper_fetch_transport.py
++++ b/tests/test_scraper_fetch_transport.py
+@@ -13,6 +13,7 @@ import io
+ import math
+ import os
+ from pathlib import Path
++import random
+ import shutil
+ import socket
+ import ssl
+@@ -3046,7 +3047,7 @@ class TestRound2FixesAndRules(unittest.TestCase):
+             self.fail("expected FetchError(ROBOTS_UNREADABLE)")
+         except T.FetchError as ctx_x24:
+             self.assertEqual(ctx_x24.code, T.ROBOTS_UNREADABLE)
+-        except Exception as exc:
++        except ValueError as exc:
+             self.fail(f"uncoded exception escaped: {type(exc).__name__}")
+         self.assertEqual(len(sender_x24.calls), 1)
+ 
+@@ -3269,7 +3270,7 @@ class TestRound3FixesAndRules(unittest.TestCase):
+                 self.assertEqual(records[-1].failure_code, T.REQUEST_TOO_LONG)
+ 
+     def test_r3_g2_malformed_listed_path_refused(self) -> None:
+-        bad_paths = ("//[x/", "//a/b", "//", "/%2f[x/", "/%2Ffoo")
++        bad_paths = ("//[x/", "//a/b", "//", "///", "///a/b", "/%2f[x/", "/%2Ffoo", "/a/b%20c?x=1&y=2")
+         for bad_path in bad_paths:
+             with self.subTest(bad_path=bad_path):
+                 called: list = []
+@@ -3301,7 +3302,7 @@ class TestRound3FixesAndRules(unittest.TestCase):
+                 self.assertEqual(called, [])
+ 
+         # Normal valid paths continue to work
+-        for ok_path in ("/", "/draws?y=2026", "/a/b%20c?x=1&y=2"):
++        for ok_path in ("/", "/draws?y=2026", "/a/b_c?x=1&y=2"):
+             with self.subTest(ok_path=ok_path):
+                 run = T.open_fetch_run(
+                     _settings(allowed_pages=(T.AllowedPage("alpha.example", ok_path),)),
+@@ -3406,6 +3407,84 @@ class TestRound3FixesAndRules(unittest.TestCase):
+                 self.assertTrue(all(t is not None and t > 0 for t in sock.timeouts))
+ 
+ 
++def _run_real_http_with_robots_spy(
++    pages: tuple,
++    fetch_sequence: tuple,
++    robots_body: bytes,
++    wire_responses: dict[str, bytes] | None = None,
++) -> tuple[list, list[bytes], list[str]]:
++    """Fetch fetch_sequence via real HttpsSender/http.client on an in-memory socket and spy on RuleLine.applies_to."""
++    sent_request_lines: list[bytes] = []
++    compared_paths: list[str] = []
++    orig_applies = urllib.robotparser.RuleLine.applies_to
++
++    def spy_applies(rule_self, filename: str) -> bool:
++        compared_paths.append(filename)
++        return orig_applies(rule_self, filename)
++
++    class _MemCaptureSock:
++        def __init__(self, path_key: str) -> None:
++            self._raw_buf = bytearray()
++            self._path_key = path_key
++
++        def sendall(self, data: bytes | bytearray | memoryview) -> None:
++            self._raw_buf.extend(data)
++
++        def makefile(self, *_a: object, **_k: object) -> io.BufferedReader:
++            req_line = bytes(self._raw_buf).split(b"\r\n", 1)[0]
++            sent_request_lines.append(req_line)
++            if wire_responses is not None:
++                payload = wire_responses[self._path_key]
++            else:
++                payload = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok"
++            return io.BufferedReader(io.BytesIO(payload))
++
++        def settimeout(self, _val: float | None) -> None:
++            return None
++
++        def close(self) -> None:
++            return None
++
++    current_path = {"path": ""}
++
++    class _CaptureConn(http.client.HTTPConnection):
++        def __init__(self, host, port=None, timeout=None, context=None):
++            super().__init__(host, port, timeout=timeout)
++
++        def connect(self):
++            self.sock = _MemCaptureSock(current_path["path"])
++
++    real_sender = T.HttpsSender()
++
++    def dispatch_send(host, path, ua, timeout, max_body, deadline):
++        if path == "/robots.txt":
++            return _resp(200, robots_body)
++        current_path["path"] = path
++        return real_sender(host, path, ua, timeout, max_body, deadline)
++
++    clock = FakeClock()
++    cap = max(20, len(fetch_sequence) + 10)
++    run = T.open_fetch_run(
++        _settings(
++            allowed_pages=pages,
++            run_request_cap=cap,
++            host_request_cap=cap,
++        ),
++        send=dispatch_send,
++        clock=clock,
++        sleep=FakeSleep(clock),
++        record=lambda r: None,
++    )
++    results = []
++    with (
++        mock.patch.object(http.client, "HTTPSConnection", _CaptureConn),
++        mock.patch.object(urllib.robotparser.RuleLine, "applies_to", spy_applies),
++    ):
++        for fetch_page in fetch_sequence:
++            results.append(run.fetch(fetch_page))
++    return results, sent_request_lines, compared_paths
++
++
+ class TestRound4R1EncodedSeparators(unittest.TestCase):
+     def test_r4_r1_refused_encoded_separators_and_paired_allowed_request_lines(self) -> None:
+         refused_paths = (
+@@ -3424,6 +3503,7 @@ class TestRound4R1EncodedSeparators(unittest.TestCase):
+             "/data%252Fpublic",
+             "/a%5Cb",
+             "/a%5cb",
++            "/a/b%20c",
+         )
+         for bad_path in refused_paths:
+             with self.subTest(bad_path=bad_path):
+@@ -3487,64 +3567,13 @@ class TestRound4R1EncodedSeparators(unittest.TestCase):
+             robots_body: bytes,
+             wire_responses: dict[str, bytes],
+         ) -> tuple[object, list[str], list[str]]:
+-            sent_request_lines: list[str] = []
+-            compared_paths: list[str] = []
+-            orig_applies = urllib.robotparser.RuleLine.applies_to
+-
+-            def spy_applies(rule_self, filename: str) -> bool:
+-                compared_paths.append(filename)
+-                return orig_applies(rule_self, filename)
+-
+-            class _MemCaptureSock:
+-                def __init__(self, path_key: str) -> None:
+-                    self._raw_buf = bytearray()
+-                    self._path_key = path_key
+-
+-                def sendall(self, data: bytes | bytearray | memoryview) -> None:
+-                    self._raw_buf.extend(data)
+-
+-                def makefile(self, *_a: object, **_k: object) -> io.BufferedReader:
+-                    req_line = bytes(self._raw_buf).split(b"\r\n", 1)[0].decode("ascii")
+-                    sent_request_lines.append(req_line)
+-                    return io.BufferedReader(io.BytesIO(wire_responses[self._path_key]))
+-
+-                def settimeout(self, _val: float | None) -> None:
+-                    return None
+-
+-                def close(self) -> None:
+-                    return None
+-
+-            current_path = {"path": ""}
+-
+-            class _CaptureConn(http.client.HTTPConnection):
+-                def __init__(self, host, port=None, timeout=None, context=None):
+-                    super().__init__(host, port, timeout=timeout)
+-
+-                def connect(self):
+-                    self.sock = _MemCaptureSock(current_path["path"])
+-
+-            real_sender = T.HttpsSender()
+-
+-            def dispatch_send(host, path, ua, timeout, max_body, deadline):
+-                if path == "/robots.txt":
+-                    return _resp(200, robots_body)
+-                current_path["path"] = path
+-                return real_sender(host, path, ua, timeout, max_body, deadline)
+-
+-            clock = FakeClock()
+-            run = T.open_fetch_run(
+-                _settings(allowed_pages=pages),
+-                send=dispatch_send,
+-                clock=clock,
+-                sleep=FakeSleep(clock),
+-                record=lambda r: None,
++            results, raw_lines, compared_paths = _run_real_http_with_robots_spy(
++                pages,
++                (fetch_page,),
++                robots_body,
++                wire_responses,
+             )
+-            with (
+-                mock.patch.object(http.client, "HTTPSConnection", _CaptureConn),
+-                mock.patch.object(urllib.robotparser.RuleLine, "applies_to", spy_applies),
+-            ):
+-                page_out = run.fetch(fetch_page)
+-            return page_out, sent_request_lines, compared_paths
++            return results[0], [line.decode("ascii") for line in raw_lines], compared_paths
+ 
+         # 1) Beta reproduction 1 (allowed pair): /data/public with Allow: /data/public + Disallow: /data
+         p_data_pub = T.AllowedPage("alpha.example", "/data/public")
+@@ -3591,18 +3620,18 @@ class TestRound4R1EncodedSeparators(unittest.TestCase):
+         self.assertEqual(ctx_q_dis.exception.code, T.ROBOTS_DISALLOWED)
+         self.assertEqual(len(sender_q_dis.calls), 1)
+ 
+-        # 3) Safe percent-escape (%20) sends exact path equal to reader comparison string.
+-        p_space = T.AllowedPage("alpha.example", "/a/b%20c")
++        # 3) Non-decodable percent sequence (%zz) passes step 1 and sends exact path vs quoted reader target.
++        p_nondec = T.AllowedPage("alpha.example", "/a/b%zz")
+         page_sp, req_lines_sp, cmp_sp = fetch_with_real_http(
+-            (p_space,),
+-            p_space,
+-            b"User-agent: *\nAllow: /a/b%20c\nDisallow: /a\n",
+-            {"/a/b%20c": b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nsp"},
++            (p_nondec,),
++            p_nondec,
++            b"User-agent: *\nAllow: /a/b%zz\nDisallow: /a\n",
++            {"/a/b%zz": b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nsp"},
+         )
+         self.assertEqual(page_sp.body, b"sp")
+-        self.assertEqual(req_lines_sp, ["GET /a/b%20c HTTP/1.1"])
+-        self.assertEqual(cmp_sp, ["/a/b%20c"])
+-        self.assertEqual(req_lines_sp[0].split(" ")[1], cmp_sp[-1])
++        self.assertEqual(req_lines_sp, ["GET /a/b%zz HTTP/1.1"])
++        self.assertEqual(cmp_sp, ["/a/b%25zz"])
++        self.assertEqual(urllib.parse.quote(req_lines_sp[0].split(" ")[1]), cmp_sp[-1])
+ 
+         # 4) Listed redirect target (allowed pair): /start -> /redir/target
+         page_redir, req_lines_r, cmp_r = fetch_with_real_http(
+@@ -3719,5 +3748,201 @@ class TestRound4R2RobotsTracebackLeak(unittest.TestCase):
+             self.assertNotIn(marker, tb_text)
+ 
+ 
++class TestRound5Step1PathRuleAndProperty(unittest.TestCase):
++    def _assert_refused_silently(self, path: str, *, others: tuple[str, ...] = ()) -> None:
++        called: list[str] = []
++        clock = mock.MagicMock()
++        clock.monotonic.side_effect = lambda: called.append("monotonic")
++        clock.utc_now.side_effect = lambda: called.append("utc_now")
++        pages = tuple(T.AllowedPage("alpha.example", p) for p in (*others, path))
++        for opener in (T.open_fetch_run, T.FetchRun):
++            with self.assertRaises(T.FetchConfigError, msg=f"expected INVALID_PATH for {path!r}") as ctx:
++                opener(
++                    _settings(allowed_pages=pages),
++                    send=lambda *a: called.append("send"),
++                    clock=clock,
++                    sleep=lambda s: called.append("sleep"),
++                    record=lambda r: called.append("record"),
++                )
++            self.assertEqual(ctx.exception.args, (T.INVALID_PATH,))
++            self.assertIsNone(ctx.exception.__cause__)
++            self.assertIsNone(ctx.exception.__context__)
++            self.assertEqual(called, [])
++
++    def _assert_accepted_matches_reader_and_wire(
++        self,
++        paths: tuple[str, ...],
++        seen_compared: dict[str, str],
++    ) -> None:
++        unique_paths = tuple(dict.fromkeys(paths))
++        pages = tuple(T.AllowedPage("alpha.example", p) for p in unique_paths)
++        fetch_seq = tuple(T.AllowedPage("alpha.example", p) for p in paths)
++        results, req_lines, compared_paths = _run_real_http_with_robots_spy(
++            pages,
++            fetch_seq,
++            b"User-agent: *\nAllow: /\n",
++        )
++        self.assertEqual(len(results), len(paths))
++        self.assertEqual(len(req_lines), len(paths))
++        self.assertEqual(len(compared_paths), len(paths))
++        for path, res, wire_line, cmp_str in zip(paths, results, req_lines, compared_paths):
++            self.assertEqual(res.status, 200)
++            self.assertEqual(res.path, path)
++            # 1. Real reader comparison string equals urllib.parse.quote(path)
++            self.assertEqual(cmp_str, urllib.parse.quote(path), msg=f"reader mismatch for {path!r}")
++            # 2. Request line sent via real http.client carries path byte for byte
++            expected_wire = b"GET " + path.encode("ascii") + b" HTTP/1.1"
++            self.assertEqual(wire_line, expected_wire, msg=f"wire mismatch for {path!r}")
++            # 3. No two different accepted paths give the same compared string
++            prev = seen_compared.get(cmp_str)
++            if prev is not None:
++                self.assertEqual(prev, path, msg=f"collision {cmp_str!r}: {prev!r} vs {path!r}")
++            else:
++                seen_compared[cmp_str] = path
++
++    def test_r5_r51_fixed_refused_and_accepted_cases_with_real_reader_and_wire(self) -> None:
++        eight_escapes = tuple(
++            esc
++            for ch in "/?#&=;%\\"
++            for esc in sorted({f"%{ord(ch):02X}", f"%{ord(ch):02x}"})
++        )
++        refused_fixed = (
++            tuple(f"/a{esc}b" for esc in eight_escapes)
++            + (
++                "/pri%09vate",
++                "/pri%0Avate",
++                "/pri%0avate",
++                "/pri%0Dvate",
++                "/pri%0dvate",
++                "/d?key=1%0D%0A2",
++                "/q?x=a%2Bb",
++                "/a%3Ab",
++                "/a%40b",
++                "/a%2Cb",
++                "/a%5Bb",
++                "/a%5Db",
++                "/doc%ff",
++                "/doc%c0%af",
++                "/a%20b",
++                "/a%C3%A9",
++                "/pub/%2e%2e/private",
++                "/a%20b%2Fc",
++                "/a?",
++                "/?",
++                "/a;",
++                "/a;?x=1",
++            )
++        )
++        for bad_path in refused_fixed:
++            with self.subTest(refused=bad_path):
++                self._assert_refused_silently(bad_path)
++                self._assert_refused_silently(bad_path, others=("/start",))
++
++        accepted_fixed = (
++            "/p",
++            "/a/b.html",
++            "/d?date=12/22/2026&x=1",
++            "/a%zz",
++        )
++        seen_compared: dict[str, str] = {}
++        self._assert_accepted_matches_reader_and_wire(accepted_fixed, seen_compared)
++
++    def test_r5_r52_property_5000_random_paths_against_real_reader_and_wire(self) -> None:
++        seed = 20261222
++        num_draws = 6000
++        rng = random.Random(seed)
++        upper_escapes = [f"%{b:02X}" for b in range(256)]
++        lower_escapes = [f"%{b:02x}" for b in range(256)]
++        all_escapes = upper_escapes + lower_escapes
++        doubled_escapes = ("%252F", "%252f", "%2509", "%253F", "%253f", "%2525", "%25zz")
++        broken_escapes = ("%", "%z", "%zz", "%2", "%2z", "%G0", "%0g")
++        plain_segs = ("p", "a", "b.html", "pub", "private", "d", "12", "22", "2026", "a-b_c~d")
++        dot_segs = (".", "..", "v1.0", "a.b")
++        special_tokens = (":", "+", ";", "a:b", "a+b", "k=v")
++        query_vals = ("1", "12/22/2026", "a+b", "a:b", "x;1", "ok")
++
++        drawn: list[str] = []
++        seen_tokens: set[str] = set()
++        for _ in range(num_draws):
++            if rng.random() < 0.42:
++                prefix = "//" if rng.random() < 0.04 else "/"
++                seg_pool = plain_segs + dot_segs + special_tokens + broken_escapes
++                n_segs = 0 if rng.random() < 0.04 else rng.randint(1, 3)
++                parts = [rng.choice(seg_pool) for _ in range(n_segs)]
++                path = prefix + "/".join(parts)
++                if rng.random() < 0.15:
++                    path += rng.choice((";", ";p=1", ";k=v"))
++                if rng.random() < 0.35:
++                    if rng.random() < 0.28:
++                        path += "?"
++                    else:
++                        q_pairs = [
++                            f"{rng.choice(('k', 'x', 'date', 'p:1'))}={rng.choice(query_vals + broken_escapes)}"
++                            for _ in range(rng.randint(1, 2))
++                        ]
++                        path += "?" + "&".join(q_pairs)
++            else:
++                prefix = "//" if rng.random() < 0.03 else "/"
++                mixed_pool = plain_segs + dot_segs + special_tokens + broken_escapes + doubled_escapes
++                parts = []
++                for _ in range(rng.randint(1, 3)):
++                    esc = rng.choice(all_escapes)
++                    seen_tokens.add(esc)
++                    parts.append(rng.choice(mixed_pool) + esc + rng.choice(("", rng.choice(plain_segs))))
++                path = prefix + "/".join(parts)
++                if rng.random() < 0.40:
++                    if rng.random() < 0.20:
++                        path += "?"
++                    else:
++                        esc_q = rng.choice(all_escapes)
++                        seen_tokens.add(esc_q)
++                        path += f"?{rng.choice(('k', 'x'))}={rng.choice(query_vals)}{esc_q}"
++            drawn.append(path)
++
++        self.assertGreaterEqual(len(drawn), 5000)
++        self.assertTrue(set(all_escapes).issubset(seen_tokens))
++
++        accepted_paths: list[str] = []
++        refused_paths: list[str] = []
++        for path in drawn:
++            called: list[str] = []
++            try:
++                T.open_fetch_run(
++                    _settings(allowed_pages=(T.AllowedPage("alpha.example", path),)),
++                    send=lambda *a: called.append("send"),
++                    clock=FakeClock(),
++                    sleep=lambda s: called.append("sleep"),
++                    record=lambda r: called.append("record"),
++                )
++                accepted_paths.append(path)
++            except T.FetchConfigError as exc:
++                self.assertEqual(exc.args, (T.INVALID_PATH,), msg=f"bad error for {path!r}: {exc.args}")
++                self.assertIsNone(exc.__cause__)
++                self.assertIsNone(exc.__context__)
++                self.assertEqual(called, [])
++                refused_paths.append(path)
++
++        print(
++            f"R5.2 property test: seed={seed}, drawn={len(drawn)}, "
++            f"accepted={len(accepted_paths)}, refused={len(refused_paths)}",
++            flush=True,
++        )
++        self.assertGreaterEqual(len(accepted_paths), 500)
++        self.assertGreaterEqual(len(refused_paths), 500)
++
++        seen_compared: dict[str, str] = {}
++        self._assert_accepted_matches_reader_and_wire(tuple(accepted_paths), seen_compared)
++
++    def test_r5_r53_x24_catch_does_not_swallow_unrelated_oserror(self) -> None:
++        tc = TestRound2FixesAndRules("test_r2_c08_docstring_and_attack_mutant_killers")
++        with mock.patch.object(
++            urllib.robotparser.RobotFileParser,
++            "parse",
++            side_effect=OSError("unrelated error in X24"),
++        ):
++            with self.assertRaises(OSError):
++                tc.test_r2_c08_docstring_and_attack_mutant_killers()
++
++
+ if __name__ == "__main__":
+     unittest.main()
+diff --git a/tests/test_scraper_fetch_transport_attack_s553a.py b/tests/test_scraper_fetch_transport_attack_s553a.py
+index c29f99c..92d6461 100644
+--- a/tests/test_scraper_fetch_transport_attack_s553a.py
++++ b/tests/test_scraper_fetch_transport_attack_s553a.py
+@@ -1091,7 +1091,7 @@ class TestFindings(unittest.TestCase):
+         self.assertIn("clean control: GREEN", p.stdout)
+         # s570a (owner 2026-12-22 5:21 PM, F7): pin the four counts, not only the labels,
+         # so a suite that collects 0 tests cannot leave the control green.
+-        self.assertIn("clean control: GREEN (main=62, s536a=26, s545a=41, s553a=46)", p.stdout)
++        self.assertIn("clean control: GREEN (main=65, s536a=26, s545a=41, s553a=46)", p.stdout)
+ 
+     @unittest.expectedFailure
+     def test_NIT1_transfer_encoding_other_than_bare_chunked_returns_the_framing_as_the_page(self):
+diff --git a/tests/test_scraper_fetch_transport_attack_s565a.py b/tests/test_scraper_fetch_transport_attack_s565a.py
+index 22b8979..c052b6d 100644
+--- a/tests/test_scraper_fetch_transport_attack_s565a.py
++++ b/tests/test_scraper_fetch_transport_attack_s565a.py
+@@ -336,9 +336,8 @@ def _run_path(path):
+ 
+ class TestG2Paths(unittest.TestCase):
+     REFUSED = ("//[x/", "//[", "//x]", "//[::1]/", "//a/b", "//", "/%2f[x/", "/%2Ffoo", "/%2Fprivate",
+-               "/%2F%2F[x/", "/a\x00b", "/a b")
+-    UNCHANGED_OK = ("/ok", "/a//[x/", "/[x/", "/%", "/%zz", "/%5B", "/a?b=//[x", "/%00",
+-                    "/%E2%82%AC", "/a:b", "/%3A//x", "/http://x/")
++               "/%2F%2F[x/", "/a\x00b", "/a b", "/%5B", "/%00", "/%E2%82%AC", "/%3A//x")
++    UNCHANGED_OK = ("/ok", "/a//[x/", "/[x/", "/%", "/%zz", "/a?b=//[x", "/a:b", "/http://x/")
+ 
+     def test_neighbours_are_refused_with_the_fixed_code_and_nothing_sent(self):
+         for path in self.REFUSED:
+diff --git a/tests/test_scraper_fetch_transport_mutants.py b/tests/test_scraper_fetch_transport_mutants.py
+index 4c752d6..6f139dc 100644
+--- a/tests/test_scraper_fetch_transport_mutants.py
++++ b/tests/test_scraper_fetch_transport_mutants.py
+@@ -30,7 +30,7 @@ _SUITE_PATHS: dict[str, Path] = {
+     "s553a": _S553A_PATH,
+ }
+ _EXPECTED_EXECUTED: dict[str, int] = {
+-    "main": 62,
++    "main": 65,
+     "s536a": 26,
+     "s545a": 41,
+     "s553a": 46,
+@@ -696,16 +696,10 @@ MUTANTS: tuple[tuple[str, str, str, str], ...] = (
+         ),
+     ),
+     (
+-        "r4 R1: encoded-separator refusal removed",
++        "r5 R5.1 (was r4 R1): step-1 unquote omitted (encoded-separator refusal removed)",
+         "transport",
+-        (
+-            "    if _has_forbidden_percent_escape(path):\n"
+-            "        return False\n"
+-        ),
+-        (
+-            "    if False:\n"
+-            "        return False\n"
+-        ),
++        "    parsed_url = urllib.parse.urlparse(urllib.parse.unquote(path))\n",
++        "    parsed_url = urllib.parse.urlparse(path)\n",
+     ),
+     (
+         "r4 R2: malformed robots raise moved back inside except ValueError",
+@@ -729,16 +723,16 @@ MUTANTS: tuple[tuple[str, str, str, str], ...] = (
+         ),
+     ),
+     (
+-        "r4 R1b: percent-escape check omits lowercase hex digits",
++        "r5 R5.1 (was r4 R1b): step-1 check omits lowercase hex digits",
+         "transport",
+-        '_PERCENT_ESCAPE_RE = re.compile(r"%([0-9a-fA-F]{2})")\n',
+-        '_PERCENT_ESCAPE_RE = re.compile(r"%([0-9A-F]{2})")\n',
++        "    parsed_url = urllib.parse.urlparse(urllib.parse.unquote(path))\n",
++        '    parsed_url = urllib.parse.urlparse(urllib.parse.unquote(re.sub(r"%([0-9a-f]{2})", lambda m: "%25" + m.group(1), path)))\n',
+     ),
+     (
+-        "r4 R1c: percent-escape check omits query and percent delimiters",
++        "r5 R5.1 (was r4 R1c): step-1 check omits query and percent delimiters",
+         "transport",
+-        '_FORBIDDEN_ESCAPED_BYTES = frozenset(b"/?#&=;%\\\\")\n',
+-        '_FORBIDDEN_ESCAPED_BYTES = frozenset(b"/")\n',
++        "    parsed_url = urllib.parse.urlparse(urllib.parse.unquote(path))\n",
++        '    parsed_url = urllib.parse.urlparse(urllib.parse.unquote(re.sub(r"(?i)%(3[fd]|26|25)", lambda m: "%25" + m.group(0)[1:], path)))\n',
+     ),
+     (
+         "r4 R2b: _TimedCountingRawReader raises SendDeadlineExceeded inside except",
+@@ -764,6 +758,53 @@ MUTANTS: tuple[tuple[str, str, str, str], ...] = (
+             "            raise SendDeadlineExceeded()\n"
+         ),
+     ),
++    (
++        "r5 R5.1: step-1 rule check removed",
++        "transport",
++        (
++            "    if step1_path != path:\n"
++            "        return False\n"
++        ),
++        (
++            "    if False:\n"
++            "        return False\n"
++        ),
++    ),
++    (
++        "r5 R5.1: step-1 rule replaced by round-4 list of eight",
++        "transport",
++        (
++            "    if step1_path != path:\n"
++            "        return False\n"
++        ),
++        (
++            '    if any(int(m.group(1), 16) in frozenset(b"/?#&=;%\\\\") for m in re.finditer(r"%([0-9a-fA-F]{2})", path)):\n'
++            "        return False\n"
++        ),
++    ),
++    (
++        "r5 R5.1: step-1 computed without re-parse (unquote only)",
++        "transport",
++        (
++            "    parsed_url = urllib.parse.urlparse(urllib.parse.unquote(path))\n"
++            "    return urllib.parse.urlunparse(\n"
++            '        ("", "", parsed_url.path, parsed_url.params, parsed_url.query, parsed_url.fragment)\n'
++            "    )\n"
++        ),
++        "    return urllib.parse.unquote(path)\n",
++    ),
++    (
++        "r5 R5.3: X24 check catch widened back to Exception",
++        "test",
++        (
++            "        except ValueError as exc:\n"
++            '            self.fail(f"uncoded exception escaped: {type(exc).__name__}")\n'
++        ),
++        (
++            "        except Exception as exc:\n"
++            '            self.fail(f"uncoded exception escaped: {type(exc).__name__}")\n'
++        ),
++    ),
+ )
+ 
+ 
+diff --git a/utils/scraper_fetch_transport.py b/utils/scraper_fetch_transport.py
+index 22b7311..d3e68fa 100644
+--- a/utils/scraper_fetch_transport.py
++++ b/utils/scraper_fetch_transport.py
+@@ -10,10 +10,14 @@ The rules, as built:
+    per-call timeout, `max_body_bytes`, or `request_deadline_seconds` (`None`) raises
+    `CAP_OR_TIMEOUT_NOT_SET`. Wrong types, `bool`, NaN/inf, invalid bounds, empty page
+    list, single-label hosts without a dot, `inet_aton`-parseable IPv4 forms, or
+-   non-ASCII/control-char hosts/paths/agent (and backslashes, leading '//',
+-   unquoted authority forms, or percent-escapes decoding to separators/delimiters in
+-   paths) fail in `FetchRun.__init__` and `open_fetch_run` before any dependency is
+-   called.
++   non-ASCII/control-char hosts/paths/agent (and backslashes, leading '//', or
++   unquoted authority forms in paths) fail in `FetchRun.__init__` and `open_fetch_run`
++   before any dependency is called. A listed path (or listed redirect target) is
++   accepted only when `urllib.robotparser`'s decode-and-re-parse step (`unquote`,
++   `urlparse`, `urlunparse` of path/params/query/fragment) returns it unchanged,
++   otherwise `INVALID_PATH`; as a cost, no decodable percent-escape (such as `%20` or
++   `%C3%A9`) or trailing empty `?`/`;` can be listed, while non-decodable strings such
++   as `/a%zz` stay accepted.
+ 2. `FetchRun.fetch(page)` fails closed with `RUN_BROKEN` if an earlier clock, sleep,
+    or record fault broke the run; otherwise requires `type(page) is AllowedPage`, then
+    checks in order: listed in `allowed_pages` (`NOT_LISTED`), host not closed for this
+@@ -186,8 +190,6 @@ _OCT_LABEL_RE = re.compile(r"^0[0-7]*$")
+ _DEC_LABEL_RE = re.compile(r"^(?:0|[1-9][0-9]*)$")
+ _WHOLE_SECONDS_RE = re.compile(r"^[0-9]+$")
+ _PLAIN_DECIMAL_RE = re.compile(r"^[0-9]+(?:\.[0-9]+)?$", re.ASCII)
+-_PERCENT_ESCAPE_RE = re.compile(r"%([0-9a-fA-F]{2})")
+-_FORBIDDEN_ESCAPED_BYTES = frozenset(b"/?#&=;%\\")
+ _HTTP_DATE_IMF_RE = re.compile(
+     r"^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun), [0-9]{2} "
+     r"(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) "
+@@ -896,11 +898,11 @@ def _is_valid_host(host: object) -> bool:
+     return True
+ 
+ 
+-def _has_forbidden_percent_escape(path: str) -> bool:
+-    for match in _PERCENT_ESCAPE_RE.finditer(path):
+-        if int(match.group(1), 16) in _FORBIDDEN_ESCAPED_BYTES:
+-            return True
+-    return False
++def _robotparser_step1(path: str) -> str:
++    parsed_url = urllib.parse.urlparse(urllib.parse.unquote(path))
++    return urllib.parse.urlunparse(
++        ("", "", parsed_url.path, parsed_url.params, parsed_url.query, parsed_url.fragment)
++    )
+ 
+ 
+ def _is_valid_path(path: object) -> bool:
+@@ -919,7 +921,11 @@ def _is_valid_path(path: object) -> bool:
+         return False
+     if parsed.scheme or parsed.netloc or parsed_unquoted.scheme or parsed_unquoted.netloc:
+         return False
+-    if _has_forbidden_percent_escape(path):
++    try:
++        step1_path = _robotparser_step1(path)
++    except ValueError:
++        return False
++    if step1_path != path:
+         return False
+     return True
+ 

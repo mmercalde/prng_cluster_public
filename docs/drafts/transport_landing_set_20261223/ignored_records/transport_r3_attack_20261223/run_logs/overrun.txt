@@ -1,0 +1,149 @@
+[R2 | none | main]
+    rc=0 R5.2 property test: seed=20261222, drawn=6000, accepted=1961, refused=4039
+    PASS 65
+[R3 | none | main]
+    rc=0 R5.2 property test: seed=20261222, drawn=6000, accepted=1961, refused=4039
+    PASS 65
+[R2 | none | s536a]
+    rc=0 PASS 26
+[R3 | none | s536a]
+    rc=0 PASS 26
+[R2 | none | s545a]
+    rc=0 PASS 41
+[R3 | none | s545a]
+    rc=0 PASS 41
+[R2 | none | s553a]
+    rc=0 PASS 46
+[R3 | none | s553a]
+    rc=0 PASS 46
+[R2 | none | s565a]
+    rc=0 OK (expected failures=1)
+[R3 | none | s565a]
+    rc=0 OK (expected failures=1)
+[R2 | sleep 2 s after the lookup wait ran out | main]
+    rc=1 R5.2 property test: seed=20261222, drawn=6000, accepted=1961, refused=4039
+    FAIL 65 TestRound3FixesAndRules.test_r3_g1_bounded_name_lookup
+[R3 | sleep 2 s after the lookup wait ran out | main]
+    rc=0 R5.2 property test: seed=20261222, drawn=6000, accepted=1961, refused=4039
+    PASS 65
+[R2 | sleep 2 s after the lookup wait ran out | s536a]
+    rc=0 PASS 26
+[R3 | sleep 2 s after the lookup wait ran out | s536a]
+    rc=0 PASS 26
+[R2 | sleep 2 s after the lookup wait ran out | s545a]
+    rc=0 PASS 41
+[R3 | sleep 2 s after the lookup wait ran out | s545a]
+    rc=0 PASS 41
+[R2 | sleep 2 s after the lookup wait ran out | s553a]
+    rc=1 FAIL 46 TestPoint1LookupBound.test_GAP1_lookup_phase_is_bounded_by_the_deadline
+[R3 | sleep 2 s after the lookup wait ran out | s553a]
+    rc=0 PASS 46
+[R2 | sleep 2 s after the lookup wait ran out | s565a]
+    rc=1 FAILED (failures=2, expected failures=1)
+    FAIL: test_hanging_lookups_hold_one_thread_each_until_the_resolver_returns (__main__.TestG1LookupGuards)
+    FAIL: test_late_result_starts_no_connection_and_its_thread_ends (__main__.TestG1LookupGuards)
+[R3 | sleep 2 s after the lookup wait ran out | s565a]
+    rc=1 FAILED (failures=2, expected failures=1)
+    FAIL: test_hanging_lookups_hold_one_thread_each_until_the_resolver_returns (__main__.TestG1LookupGuards)
+    FAIL: test_late_result_starts_no_connection_and_its_thread_ends (__main__.TestG1LookupGuards)
+[R2 | second wait of 2 s after the first ran out | main]
+    rc=1 R5.2 property test: seed=20261222, drawn=6000, accepted=1961, refused=4039
+    FAIL 65 TestRound3FixesAndRules.test_r3_g1_bounded_name_lookup
+[R3 | second wait of 2 s after the first ran out | main]
+    rc=0 R5.2 property test: seed=20261222, drawn=6000, accepted=1961, refused=4039
+    PASS 65
+[R2 | second wait of 2 s after the first ran out | s536a]
+    rc=0 PASS 26
+[R3 | second wait of 2 s after the first ran out | s536a]
+    rc=0 PASS 26
+[R2 | second wait of 2 s after the first ran out | s545a]
+    rc=0 PASS 41
+[R3 | second wait of 2 s after the first ran out | s545a]
+    rc=0 PASS 41
+[R2 | second wait of 2 s after the first ran out | s553a]
+    rc=1 FAIL 46 TestPoint1LookupBound.test_GAP1_lookup_phase_is_bounded_by_the_deadline
+[R3 | second wait of 2 s after the first ran out | s553a]
+    rc=0 PASS 46
+[R2 | second wait of 2 s after the first ran out | s565a]
+    rc=1 FAILED (failures=2, expected failures=1)
+    FAIL: test_hanging_lookups_hold_one_thread_each_until_the_resolver_returns (__main__.TestG1LookupGuards)
+    FAIL: test_late_result_starts_no_connection_and_its_thread_ends (__main__.TestG1LookupGuards)
+[R3 | second wait of 2 s after the first ran out | s565a]
+    rc=1 FAILED (failures=2, expected failures=1)
+    FAIL: test_hanging_lookups_hold_one_thread_each_until_the_resolver_returns (__main__.TestG1LookupGuards)
+    FAIL: test_late_result_starts_no_connection_and_its_thread_ends (__main__.TestG1LookupGuards)
+[R2 | lookup wait 2 s too long (stated) | main]
+    rc=1 R5.2 property test: seed=20261222, drawn=6000, accepted=1961, refused=4039
+    FAIL 65 TestRound3FixesAndRules.test_r3_g1_bounded_name_lookup
+[R3 | lookup wait 2 s too long (stated) | main]
+    rc=0 R5.2 property test: seed=20261222, drawn=6000, accepted=1961, refused=4039
+    PASS 65
+[R2 | lookup wait 2 s too long (stated) | s536a]
+    rc=0 PASS 26
+[R3 | lookup wait 2 s too long (stated) | s536a]
+    rc=0 PASS 26
+[R2 | lookup wait 2 s too long (stated) | s545a]
+    rc=0 PASS 41
+[R3 | lookup wait 2 s too long (stated) | s545a]
+    rc=0 PASS 41
+[R2 | lookup wait 2 s too long (stated) | s553a]
+    rc=1 FAIL 46 TestPoint1LookupBound.test_GAP1_lookup_phase_is_bounded_by_the_deadline
+[R3 | lookup wait 2 s too long (stated) | s553a]
+    rc=0 PASS 46
+[R2 | lookup wait 2 s too long (stated) | s565a]
+    rc=1 FAILED (failures=2, expected failures=1)
+    FAIL: test_hanging_lookups_hold_one_thread_each_until_the_resolver_returns (__main__.TestG1LookupGuards)
+    FAIL: test_late_result_starts_no_connection_and_its_thread_ends (__main__.TestG1LookupGuards)
+[R3 | lookup wait 2 s too long (stated) | s565a]
+    rc=1 FAILED (failures=3, expected failures=1)
+    FAIL: test_hanging_lookups_hold_one_thread_each_until_the_resolver_returns (__main__.TestG1LookupGuards)
+    FAIL: test_late_result_starts_no_connection_and_its_thread_ends (__main__.TestG1LookupGuards)
+    FAIL: test_lookup_wait_is_never_longer_than_the_time_left (__main__.TestG1LookupGuards)
+[R2 | sleep 2 s on every timeout (handshake, read) | main]
+    rc=0 R5.2 property test: seed=20261222, drawn=6000, accepted=1961, refused=4039
+    PASS 65
+[R3 | sleep 2 s on every timeout (handshake, read) | main]
+    rc=0 R5.2 property test: seed=20261222, drawn=6000, accepted=1961, refused=4039
+    PASS 65
+[R2 | sleep 2 s on every timeout (handshake, read) | s536a]
+    rc=0 PASS 26
+[R3 | sleep 2 s on every timeout (handshake, read) | s536a]
+    rc=0 PASS 26
+[R2 | sleep 2 s on every timeout (handshake, read) | s545a]
+    rc=0 PASS 41
+[R3 | sleep 2 s on every timeout (handshake, read) | s545a]
+    rc=0 PASS 41
+[R2 | sleep 2 s on every timeout (handshake, read) | s553a]
+    rc=1 FAIL 46 TestPoint1TlsLocal.test_GAP1_tls_handshake_is_not_bounded_by_the_deadline
+[R3 | sleep 2 s on every timeout (handshake, read) | s553a]
+    rc=0 PASS 46
+[R2 | sleep 2 s on every timeout (handshake, read) | s565a]
+    rc=0 OK (expected failures=1)
+[R3 | sleep 2 s on every timeout (handshake, read) | s565a]
+    rc=0 OK (expected failures=1)
+[R2 | sleep 2 s when a read passes the deadline | main]
+    rc=6 R5.2 property test: seed=20261222, drawn=6000, accepted=1961, refused=4039
+    TEST_ERROR 65 TestRound2FixesAndRules.test_r2_c01_every_socket_read_timed_and_timeout_capped
+[R3 | sleep 2 s when a read passes the deadline | main]
+    rc=6 R5.2 property test: seed=20261222, drawn=6000, accepted=1961, refused=4039
+    TEST_ERROR 65 TestRound2FixesAndRules.test_r2_c01_every_socket_read_timed_and_timeout_capped
+[R2 | sleep 2 s when a read passes the deadline | s536a]
+    rc=0 PASS 26
+[R3 | sleep 2 s when a read passes the deadline | s536a]
+    rc=0 PASS 26
+[R2 | sleep 2 s when a read passes the deadline | s545a]
+    rc=6 TEST_ERROR 41 TestOpenFaults.test_A1_trailer_flood_is_neither_sized_nor_timed
+[R3 | sleep 2 s when a read passes the deadline | s545a]
+    rc=6 TEST_ERROR 41 TestOpenFaults.test_A1_trailer_flood_is_neither_sized_nor_timed
+[R2 | sleep 2 s when a read passes the deadline | s553a]
+    rc=6 TEST_ERROR 46 TestPoint1HardStop.test_100_continue_flood_and_chunk_size_lines_are_timed
+[R3 | sleep 2 s when a read passes the deadline | s553a]
+    rc=6 TEST_ERROR 46 TestPoint1HardStop.test_100_continue_flood_and_chunk_size_lines_are_timed
+[R2 | sleep 2 s when a read passes the deadline | s565a]
+    rc=1 FAILED (failures=2, expected failures=1)
+    FAIL: test_hanging_lookups_hold_one_thread_each_until_the_resolver_returns (__main__.TestG1LookupGuards)
+    FAIL: test_late_result_starts_no_connection_and_its_thread_ends (__main__.TestG1LookupGuards)
+[R3 | sleep 2 s when a read passes the deadline | s565a]
+    rc=1 FAILED (failures=2, expected failures=1)
+    FAIL: test_hanging_lookups_hold_one_thread_each_until_the_resolver_returns (__main__.TestG1LookupGuards)
+    FAIL: test_late_result_starts_no_connection_and_its_thread_ends (__main__.TestG1LookupGuards)

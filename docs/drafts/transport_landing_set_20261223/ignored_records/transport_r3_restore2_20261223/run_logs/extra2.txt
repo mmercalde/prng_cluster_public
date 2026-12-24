@@ -1,0 +1,15 @@
+$ python ../extra2.py /home/michael/s673a_scratch /home/michael/s673a_scratch/w  (in /home/michael/s673a_scratch/w) avail_mb=16670
+loop of 49462976 steps
+[handshake stop 2 s late by 'with lock:' on a lock taken without acquire()] r2: rc=0 killed (s553a:TestPoint1TlsLocal.test_GAP1_tls_handshake_is_not_bounded_by_the_deadline)
+[handshake stop 2 s late by 'with lock:' on a lock taken without acquire()] new: rc=1 SURVIVED (none)
+[body stop 2 s late by 'with lock:' on a lock taken without acquire()] r2: rc=0 killed (s553a:TestPoint1TlsLocal.test_slow_drip_body_over_tls_stops_at_the_deadline)
+[body stop 2 s late by 'with lock:' on a lock taken without acquire()] new: rc=1 SURVIVED (none)
+[handshake stop 2 s late by a loop that reads no clock] r2: rc=0 killed (s553a:TestPoint1TlsLocal.test_GAP1_tls_handshake_is_not_bounded_by_the_deadline)
+[handshake stop 2 s late by a loop that reads no clock] new: rc=1 SURVIVED (none)
+[body stop 2 s late by a loop that reads no clock] r2: rc=0 killed (s553a:TestPoint1TlsLocal.test_slow_drip_body_over_tls_stops_at_the_deadline)
+[body stop 2 s late by a loop that reads no clock] new: rc=1 SURVIVED (none)
+[handshake stop 2 s late by a C function not on the list, os.system('sleep 2')] r2: rc=0 killed (s553a:TestPoint1TlsLocal.test_GAP1_tls_handshake_is_not_bounded_by_the_deadline)
+[handshake stop 2 s late by a C function not on the list, os.system('sleep 2')] new: rc=1 SURVIVED (none)
+[body stop 2 s late by a C function not on the list, os.system('sleep 2')] r2: rc=0 killed (s553a:TestPoint1TlsLocal.test_slow_drip_body_over_tls_stops_at_the_deadline)
+[body stop 2 s late by a C function not on the list, os.system('sleep 2')] new: rc=1 SURVIVED (none)
+rc=0 secs=115

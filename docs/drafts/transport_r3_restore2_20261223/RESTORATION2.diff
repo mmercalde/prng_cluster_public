@@ -1,0 +1,196 @@
+--- a/tests/test_scraper_fetch_transport_attack_s553a.py
++++ b/tests/test_scraper_fetch_transport_attack_s553a.py
+@@ -247,34 +247,65 @@
+ 
+ class _WaitsAfterStop:
+     """Notes every call that can wait, made by this thread under the transport's own code, in
+-    order. It reads no clock: a slow machine changes when the calls happen, not which are made."""
++    order. It reads no clock: a slow machine changes when the calls happen, not which are made.
++    unplanned() judges the whole call and the lookup's thread, late() only what comes after the stop."""
+ 
++    CLOCKS = ("monotonic", "monotonic_ns", "perf_counter", "perf_counter_ns", "time", "time_ns")
++    SPIN = 10_000  # clock reads in one call; the unchanged transport makes fewer than a hundred
+     TLS = ("do_handshake", "read")  # the TLS object's own two calls; the stop comes out of one of them
+     OTHER = ("sleep", "acquire", "select", "poll", "recv", "recv_into", "shutdown", "pause", "sigtimedwait", "waitpid")
+ 
+     def __enter__(self):
+         self.calls: list[tuple[str, bool]] = []  # (name, is one of TLS)
+         self.first_raised = None  # index of the first TLS call that raised
++        self.event_waits: list = []  # the timeout asked for by each wait on an event or condition
++        self.direct: list[str] = []  # every other wait that is not a TLS call
++        self.clock_reads = 0
++        self._thread = threading.get_ident()
++        threading.setprofile(self._note)  # the lookup's own thread, for unplanned() only
+         self._old = sys.getprofile()
+         sys.setprofile(self._note)
+         return self
+ 
+     def __exit__(self, *_exc):
+         sys.setprofile(self._old)
++        threading.setprofile(None)
++
++    @staticmethod
++    def _under_transport(frame) -> tuple[bool, bool]:
++        """(called from the transport's code, inside threading's own start, set or condition wait). A call
++        from a stub in this file is the test's, even when the transport called the stub."""
++        own = (threading.Thread.start.__code__, threading.Event.set.__code__, threading.Condition.wait.__code__)
++        inside = False
++        while frame is not None and frame.f_globals is not vars(T):
++            if frame.f_globals is globals():
++                return False, inside
++            inside = inside or frame.f_code in own
++            frame = frame.f_back
++        return frame is not None, inside
+ 
+     def _note(self, frame, event, arg):
++        if event == "call" and frame.f_code is threading.Condition.wait.__code__:
++            if self._under_transport(frame.f_back) == (True, False):
++                self.event_waits.append(frame.f_locals["timeout"])
++            return
+         if event not in ("c_call", "c_exception"):
+             return
+         name = arg.__name__
++        if event == "c_call" and name in self.CLOCKS and arg.__module__ == "time":
++            self.clock_reads += self._under_transport(frame)[0]
++            return
+         tls = name in self.TLS and type(getattr(arg, "__self__", None)).__name__ == "_SSLSocket"
+         if not tls and name not in self.OTHER:
+             return
+-        while frame is not None and frame.f_globals is not vars(T):
+-            frame = frame.f_back
+-        if frame is None:
++        by_transport, inside = self._under_transport(frame)
++        if not by_transport:
+             return  # the test's own call, not the transport's
+         if event == "c_call":
+-            self.calls.append((name, tls))
++            if threading.get_ident() == self._thread:
++                self.calls.append((name, tls))
++            if not tls and not inside:
++                self.direct.append(name)
+         elif tls and self.first_raised is None:
+             self.first_raised = len(self.calls) - 1
+ 
+@@ -285,6 +316,18 @@
+             stop = max((i for i, (_n, tls) in enumerate(self.calls) if tls), default=len(self.calls))
+         return [n for n, _tls in self.calls[stop + 1:]]
+ 
++    def unplanned(self, deadline: float) -> list[str]:
++        """Every wait of the whole call but the two planned kinds: the TLS object's own calls, and one
++        wait for the name lookup that asks for no more than the deadline."""
++        found = list(self.direct)
++        planned = self.event_waits[:1]
++        if planned and (planned[0] is None or planned[0] > deadline):
++            found.append(f"lookup wait of {planned[0]} s, deadline {deadline} s")
++        found += [f"another event wait, {t} s" for t in self.event_waits[1:]]
++        if self.clock_reads > self.SPIN:
++            found.append("a loop that reads the clock")
++        return found
++
+ 
+ class TlsBase(unittest.TestCase):
+     @classmethod
+@@ -608,12 +651,14 @@
+                  mock.patch.object(socket, "create_connection", tracked_create_connection), \
+                  mock.patch.object(ssl, "create_default_context", tracked_ctx):
+                 try:
+-                    r = T.HttpsSender()("alpha.example", "/p", "PlainFetcher/1.0", 2.0, 1 << 20, 0.5)
++                    with _WaitsAfterStop() as waits:
++                        r = T.HttpsSender()("alpha.example", "/p", "PlainFetcher/1.0", 2.0, 1 << 20, 0.5)
+                 except T.SendError as e:
+                     r = e
+             # Order of events, not a clock: the sender gave up while the resolver was still held.
+             self.assertFalse(stub_finished.is_set(), "the sender returned only after the resolver did")
+             self.assertIsInstance(r, T.SendDeadlineExceeded)
++            self.assertEqual(waits.unplanned(0.5), [], "the transport waited for more than the lookup")
+             self.assertEqual(connect_calls, [])
+             self.assertEqual(handshake_calls, [])
+             self.assertEqual(create_conn_calls, [])
+@@ -699,14 +744,28 @@
+             with mock.patch.object(socket, "getaddrinfo", timely_getaddrinfo), \
+                  mock.patch.object(socket, "socket", fake_socket), \
+                  mock.patch.object(ssl, "create_default_context", fake_ctx):
+-                res = T.HttpsSender()("alpha.example", "/p", "PlainFetcher/1.0", 2.0, 1 << 20, 30.0)
++                with _WaitsAfterStop() as waits:
++                    res = T.HttpsSender()("alpha.example", "/p", "PlainFetcher/1.0", 2.0, 1 << 20, 30.0)
+             self.assertIsInstance(res, T.SendResponse)
++            self.assertEqual(waits.unplanned(30.0), [], "the transport waited for more than the lookup")
+             self.assertEqual(res.status, 200)
+             self.assertEqual(res.body, b"ok")
+             self.assertEqual(timely_connects, [("127.0.0.1", 443)])
+         finally:
+             install_tripwire()
+ 
++        # 4) A failed lookup is handed over at once: no wait here or in the lookup's own thread
++        def failing_getaddrinfo(*_a, **_k):
++            raise socket.gaierror("no such name")
++
++        try:
++            with mock.patch.object(socket, "getaddrinfo", failing_getaddrinfo), _WaitsAfterStop() as waits:
++                with self.assertRaises(T.SendConnectionError):
++                    T.HttpsSender()("alpha.example", "/p", "PlainFetcher/1.0", 2.0, 1 << 20, 30.0)
++            self.assertEqual(waits.unplanned(30.0), [], "the transport waited for more than the lookup")
++        finally:
++            install_tripwire()
++
+ 
+ @unittest.skipUnless(HAVE_OPENSSL, "openssl command not found")
+ class TestPoint1TlsLocal(TlsBase):
+@@ -730,6 +789,7 @@
+         self.assertFalse(sent_all.is_set(), "the call returned only after the server had sent everything")
+         self.assertIsInstance(r, T.SendDeadlineExceeded)
+         self.assertEqual(waits.late(), [], "the transport waited again after the deadline stop")
++        self.assertEqual(waits.unplanned(1.5), [], "the transport waited for more than the lookup and TLS")
+ 
+     def test_GAP1_tls_handshake_is_not_bounded_by_the_deadline(self):
+         """G1 stated limit: the server accepts TCP and never answers the TLS handshake. With
+@@ -751,6 +811,7 @@
+         self.assertIsInstance(r, T.SendTimeout)
+         self.assertGreaterEqual(el, 1.8)  # a delay can only make this longer
+         self.assertEqual(waits.late(), [], "the transport waited again after the handshake timed out")
++        self.assertEqual(waits.unplanned(0.5), [], "the transport waited for more than the lookup and TLS")
+ 
+ 
+ def _robots(cd_lines: str) -> R:
+--- a/tests/test_scraper_fetch_transport_mutants.py
++++ b/tests/test_scraper_fetch_transport_mutants.py
+@@ -1037,6 +1037,39 @@
+             "            err = error_cls()\n"
+         ),
+     ),
++    (
++        "R3 GAP 1: 2 s wait between the TCP connect and the TLS handshake",
++        "transport",
++        "            sock.connect(sa)\n",
++        (
++            "            sock.connect(sa)\n"
++            "            __import__('time').sleep(2.0)\n"
++        ),
++    ),
++    (
++        "R3 GAP 1: cut-off lookup handed back 2 s late",
++        "transport",
++        "    if not finished:\n",
++        (
++            "    if not finished:\n"
++            "        __import__('time').sleep(2.0)\n"
++        ),
++    ),
++    (
++        "R3 GAP 1: lookup wait 2 s longer than the time left",
++        "transport",
++        "    finished = lookup_done.wait(timeout=remaining_lookup)\n",
++        "    finished = lookup_done.wait(timeout=remaining_lookup + 2.0)\n",
++    ),
++    (
++        "R3 GAP 1: failed lookup handed over 2 s late by its own thread",
++        "transport",
++        "            lookup_error[0] = exc\n",
++        (
++            "            __import__('time').sleep(2.0)\n"
++            "            lookup_error[0] = exc\n"
++        ),
++    ),
+ )
+ 
+ 

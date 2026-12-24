@@ -1,0 +1,49 @@
+[R2 names 03 the same method defined twice, second one empty (only lines ADDED)]
+    rc=0 | clean control: GREEN (main=65, s536a=26, s545a=41, s553a=46) | 
+[R2 names 10 class of the same name imported from ANOTHER FILE, all tests empty]
+    rc=0 | clean control: GREEN (main=65, s536a=26, s545a=41, s553a=46) | 
+[R2 names 13 class run() overridden: starts and stops each test, runs no body]
+    rc=0 | clean control: GREEN (main=65, s536a=26, s545a=41, s553a=46) | 
+[R2 names 14 same for ALL 26 tests, by one line at file end]
+    rc=0 | clean control: GREEN (main=65, s536a=26, s545a=41, s553a=46) | 
+[R2 names 20 late extra test]
+    (0, 'clean control: GREEN (s536a=26)\n#67 s645a: no-op: killed (s536a:TestLate.test_late)', '')
+[R2 s553a pause | ssl.create_default_context slow (reading the certificate store) | 0.55 s]
+    rc=0 #67 s645a: no-op: killed (s553a:TestPoint1LookupBound.test_GAP1_lookup_phase_is_bounded_by_the_deadline) 
+[R2 s553a pause | lookup thread starts late (stated place) | 0.55 s]
+    rc=0 #67 s645a: no-op: killed (s553a:TestPoint1LookupBound.test_GAP1_lookup_phase_is_bounded_by_the_deadline) 
+[R2 s553a pause | handshake begins late (after connect) | 0.55 s]
+    rc=1 #67 s645a: no-op: SURVIVED (none) 
+[R2 F2 pair | fault present (as submitted)]
+    test_huge_but_valid_deadline_still_connects: rc=0 OK (expected failures=1)
+    test_huge_but_valid_deadline_pin_three_failed_attempts: rc=0 OK
+[R2 F2 pair | capped at 5 s]
+    test_huge_but_valid_deadline_still_connects: rc=1 FAILED (unexpected successes=1)
+    test_huge_but_valid_deadline_pin_three_failed_attempts: rc=1 FAILED (failures=1)
+[R2 F2 pair | capped at TIMEOUT_MAX]
+    test_huge_but_valid_deadline_still_connects: rc=1 FAILED (unexpected successes=1)
+    test_huge_but_valid_deadline_pin_three_failed_attempts: rc=1 FAILED (failures=1)
+[R2 F2 pair | no bound when too large]
+    test_huge_but_valid_deadline_still_connects: rc=1 FAILED (unexpected successes=1)
+    test_huge_but_valid_deadline_pin_three_failed_attempts: rc=1 FAILED (failures=1)
+[R2 F2 pair | OverflowError caught, then waits without bound]
+    test_huge_but_valid_deadline_still_connects: rc=1 FAILED (unexpected successes=1)
+    test_huge_but_valid_deadline_pin_three_failed_attempts: rc=1 FAILED (failures=1)
+[R2 F2 pair | waits in slices of 1 s]
+    test_huge_but_valid_deadline_still_connects: rc=1 FAILED (unexpected successes=1)
+    test_huge_but_valid_deadline_pin_three_failed_attempts: rc=1 FAILED (failures=1)
+[R2 F2 pair | join() instead of Event.wait]
+    test_huge_but_valid_deadline_still_connects: rc=1 FAILED (unexpected successes=1)
+    test_huge_but_valid_deadline_pin_three_failed_attempts: rc=1 FAILED (failures=1)
+[R2 F2 pair | settings refuse a deadline above TIMEOUT_MAX]
+    test_huge_but_valid_deadline_still_connects: rc=0 OK (expected failures=1)
+    test_huge_but_valid_deadline_pin_three_failed_attempts: rc=1 FAILED (errors=1)
+[R2 F2 pair | capped, but ANOTHER fault after the wait, huge deadline only]
+    test_huge_but_valid_deadline_still_connects: rc=0 OK (expected failures=1)
+    test_huge_but_valid_deadline_pin_three_failed_attempts: rc=0 OK
+[R2 F2 pair | capped, but an OverflowError raised by hand after the wait]
+    test_huge_but_valid_deadline_still_connects: rc=0 OK (expected failures=1)
+    test_huge_but_valid_deadline_pin_three_failed_attempts: rc=0 OK
+[R2 F2 pair | the lookup is skipped]
+    test_huge_but_valid_deadline_still_connects: rc=0 OK (expected failures=1)
+    test_huge_but_valid_deadline_pin_three_failed_attempts: rc=0 OK

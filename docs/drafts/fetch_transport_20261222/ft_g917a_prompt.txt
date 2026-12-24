@@ -1,0 +1,108 @@
+You are a BUILD agent for TFM (Gemini, through the guarded launcher). A policy gate checks every tool call. Your whole task is this brief.
+
+BASE_SHA = 7db8ba83102c098440d9ad9db694ba61bd66eb8f
+
+Your first command is `git rev-parse HEAD`. Its output must equal BASE_SHA in full. Stop and report if the command fails or the SHA differs. The lead checks quota and supplies the owner with the safe.directory line before the run.
+
+## Run rules
+
+Only these four tools exist for you: read_file, write_file, edit_file, run_command. You cannot ask questions. Give every run_command a WaitMsBeforeAsync of 90000. Run commands in the foreground and let them finish. Leave BypassSandbox out. No background &, nohup, disown, setsid, daemon, subagent, task, schedule, messaging, MCP, web or image tool. A refused action is final. Record it and go on. Never try another way to take the refused action.
+
+Work in your assigned worktree. Use absolute paths for read_file, write_file and edit_file. Outside that tree only read_file may read your own regular step and task output files whose resolved paths stay under your run's .system_generated/steps or .system_generated/tasks. For a ranged read use integer StartLine: 1 or higher and an integer EndLine. Never use ByteOffset. With edit_file use Path, Target and Replacement only. Omit Append. For write_file give Path and full Content, and use Overwrite: true for an existing file. Use edit_file for a large existing file. Split a large new file if the tool requires it. Write READY in one call within the tool limit.
+
+Keep command file paths in the worktree. Use the absolute installed venv Python and a named script for each suite, with the exact commands below. No python -c, stdin scripts or shell redirects. The gate also accepts the absolute venv pytest or venv Python with -m pytest, with worktree paths and only -q -qq -v -vv -s -x -ra --quiet --verbose --collect-only --disable-warnings --tb=short --tb=no --tb=long --maxfail=<digits>. Use only the script suites below for this brief. No argument files. Git allows only status, diff, ls-files, log, show and rev-parse with the subcommand right after git. Allowed options:
+- status: --short -s --branch -b --porcelain --porcelain=v1 --porcelain=v2 --untracked-files=no
+- diff: --cached --staged --stat --name-only --name-status --check --quiet --exit-code --no-index --no-ext-diff --no-textconv
+- ls-files: --cached --modified --others --exclude-standard --stage --deleted -z
+- log and show: --oneline --stat --name-only --name-status --no-ext-diff --no-textconv -p and -N or --max-count=N for numeric N. Log also accepts --no-merges --all.
+- rev-parse: --show-toplevel --show-prefix --show-cdup --is-inside-work-tree --short --verify
+
+Use grep -rn for search, never rg. Allowed grep options are -r -n -i -l -c -w -E -F -e --include=GLOB. Put every grep option before the pattern. Search only inside the worktree. Use timeout only as a prefix to one allowed command, with a whole number from 1 to 600 followed by s. No other timeout options or nested timeout. Use sha256sum in plain form or with -c on regular worktree files only. Use cd with one real worktree directory, joined to another command only with &&.
+
+Never commit, push, tag, stash or create a branch. Never write GEMINI.md, AGENTS.md or anything under .gemini, .agent, .agents or .git. No pipeline, training, GPU, fleet or worker run. No real network or real lookup. Local sockets and stubs only. Keep the network tripwires in all tests, including the mutant runner and any child. Use only loopback 127.0.0.1 for TLS tests and only .example or .invalid for test host names. Never write a real lottery site's address. Never open a real dataset, pointer, draw file, ledger or receipt.
+
+## Prior record
+
+Gemini built rounds 1 to 4 (g910a to g915a). Claude attacks s536a, s545a, s553a, s565a and s579a followed. Team Beta reviewed round 3 (X-FETCH-TRANSPORT R1); round 4 was the fix round for its four objections. The attack on round 4 (s579a) found one BREAK and two GAPs: A1, a listed path holding %09, %0A or %0D is compared by the robots reader without that character and sent with it; A2, about twenty more escapes and every non-UTF-8 byte compare as a different target; A3, one rewritten runner test turns any error into an assertion failure (tests/test_scraper_fetch_transport.py near line 3049, the X24 check: except Exception then self.fail). Its counts on round 4, which your first runs must reproduce: main 62 passed; s536a 26; s545a 41; s553a 47 run with 5 strict expected failures; s565a 14 run with 1 strict expected failure; clean control GREEN 62/26/41/46; mutants 1 to 62 all killed. The attack's own file docs/drafts/fetch_transport_attack5_20261222/tests_s579a.py: 25 run, 13 passed, 12 strict expected failures.
+
+The owner ruled on 2026-12-22 at 8:39 PM and 8:43 PM. Quoted word for word; add both to READY's list of governing rulings, with all rulings of the earlier rounds, which stand:
+
+> Transport: yes to a fifth Gemini round, option 1, and it is the last. Close the class by rule, not by a longer list: a listed path is accepted only when the target the robots check sees is identical to the target sent on the request line, otherwise INVALID_PATH. Add a property test over random paths asserting that for every accepted path. Fix the small runner gap in the same round. If the attack on this round finds a break, stop and bring me the design question.
+
+> Transport rule: reading (a). A listed path is accepted only when the decode-and-re-parse step changes nothing; otherwise INVALID_PATH. The round-4 list of eight goes, since the rule covers it. The property test runs against the real robots reader; if it fails under (a), Gemini stops and reports, it does not patch around it.
+
+This round is that round and nothing else. F5 stands: the owner's reader, urllib.robotparser, decides Allow and Disallow, unchanged.
+
+## Files you may change, and no others
+
+- utils/scraper_fetch_transport.py
+- tests/test_scraper_fetch_transport.py
+- tests/test_scraper_fetch_transport_attack_s536a.py
+- tests/test_scraper_fetch_transport_attack_s545a.py
+- tests/test_scraper_fetch_transport_attack_s553a.py
+- tests/test_scraper_fetch_transport_attack_s565a.py
+- tests/test_scraper_fetch_transport_mutants.py
+- docs/drafts/fetch_transport_attack5_20261222/tests_s579a.py
+- docs/drafts/fetch_transport_20261222/READY_fetch_transport_r5.md (new, write last)
+
+Stop and report if the module or any of the eight existing files is missing. Read the live files before editing. Edit prior attack tests only where this brief says so, or to keep a test aimed at the same behavior. List each edit and why. Keep all 13 required FetchSettings fields and their no-default contract. Add no public field, flag or code. Keep every ruled sentence and stated limit of the module docstring.
+
+## R5.1 The rule (replaces the round-4 list)
+
+Before it compares, the reader's can_fetch does two things to the path it is given. Step 1: it decodes percent-escapes and re-parses the result (unquote, then urlparse, then urlunparse of the path, params, query and fragment). Step 2: it re-encodes the result with urllib.parse.quote, the same way it re-encodes every rule line. The sender puts the listed string on the request line unchanged.
+
+The rule: a listed path is accepted only when step 1 changes nothing, that is, when the decode-and-re-parse of the listed string gives back the listed string exactly. Otherwise FetchConfigError(INVALID_PATH) at settings validation, as in rounds 3 and 4: args == ("INVALID_PATH",), no cause, no context, no request, no sleep, no record. The same rule applies to a listed redirect target. Then the reader sees exactly the target that is sent, and applies its one re-encoding to it and to the rules alike.
+
+Write step 1 once, in one small function, built from the same urllib.parse calls the reader itself uses, in the same order. Do not restate their behaviour by hand and do not list characters. Remove _FORBIDDEN_ESCAPED_BYTES and _has_forbidden_percent_escape: the rule covers the eight (the owner's words above). Keep every other check of _is_valid_path as it is (leading slash, control and non-ASCII characters, space, number sign, backslash, the double leading slash, scheme and host). A plain path with a query of plain ?, = and & must still be accepted. Known and intended costs, to state in READY under For the owner: no percent-escape that decodes can be listed at all, including %20 and encoded accented letters; a string such as /a%zz or /a% that does not decode is unchanged by step 1 and stays accepted, as in round 3.
+
+State in READY the Python version of /opt/tfm-gemini/venv/bin/python and quote the can_fetch lines of its urllib/robotparser.py that do steps 1 and 2 (print them with a small named script of yours under docs/drafts/fetch_transport_20261222/, using inspect; that script is not shipped as a test and you may create it there). If the installed reader does not do the two steps as described here, stop and report; do not adapt the rule yourself.
+
+## R5.2 The property test, against the real reader
+
+In tests/test_scraper_fetch_transport.py add a test class that draws at least 5,000 paths from a seeded random.Random (seed fixed and printed; no new dependency). The generator must mix plain segments, queries, every percent-escape %00 to %FF in both letter cases, doubled escapes such as %252F, broken escapes, dots and dot segments, semicolons, colons, plus signs, and empty query and parameter markers, so that both accepted and refused paths are common; assert that at least 500 of each occurred.
+
+For every path the validator accepts, assert with the real urllib.robotparser.RobotFileParser and no stand-in for it:
+1. the string the real reader compares for that path (capture it where the reader hands it to its rule matching, by a spy on the reader's own code path; do not recompute it) equals urllib.parse.quote of the listed string;
+2. the request line sent through the real http.client path on an in-memory socket (no real network) carries the listed string byte for byte;
+3. no two different accepted paths of the whole run give the same compared string.
+For every refused path assert INVALID_PATH with nothing sent. Add the fixed cases by name: the eight of round 4 in both letter cases; %09, %0A, %0D; %2B, %3A, %40, %2C, %5B, %5D; %ff and %c0%af; %20; %C3%A9; /pub/%2e%2e/private; /a%20b%2Fc (a harmless escape before a separator, attack point A4); a path ending in a bare ?; and accepted: /p, /a/b.html, /d?date=12/22/2026&x=1, /a%zz.
+
+**If any of the three assertions fails for an accepted path under the rule as written in R5.1, stop: write READY with the failing paths and the reader's lines, change nothing further, and do not patch around it (owner 8:43 PM).**
+
+Then in docs/drafts/fetch_transport_attack5_20261222/tests_s579a.py turn every pin of A1 and A2 into a refusal test and every strict expected failure into an ordinary passing test; none may stay an expected failure. Report its counts before and after.
+
+## R5.3 The runner gap (attack point A3)
+
+In the X24 check of tests/test_scraper_fetch_transport.py catch ValueError only, so an unrelated error there is an error and not a kill. Show mutant 41 still killed by an assertion failure in its named test. Show the attack's demonstration (an unrelated OSError planted there for a mutant run of a no-op row) now reported as a problem and not as killed.
+
+## Tests, counts and mutants
+
+Every existing test that lists a path with a decodable escape as accepted now meets a refusal. Move each to the refused side, keeping it aimed at the same behavior, and list each one in READY (file, test, old expectation, new). The UNCHANGED_OK list of the s565a file is one such place. Do not delete a case. Update the runner's expected executed-test counts and expected-failure identities to the new truth and say why each number moved. Keep mutant ids 1 to 62 with their meaning; rows 58 and 62 that named the list now name the rule. Add rows 63 and up: the rule check removed; the rule replaced by the old list of eight; step 1 computed without the re-parse (unquote only); the X24 catch widened back to Exception. Run every row and paste the actual table.
+
+Docstring: rule 1 states the rule of R5.1 in one or two sentences and its cost. Nothing else in the docstring changes.
+
+## Evidence and exact commands
+
+First run the suites on the unchanged round-4 source and record counts and exit codes; they must match the Prior record. Show red then green for R5.1 with the A1 and A2 cases. Run these from the root of the worktree, the same commands for red and green:
+
+```text
+timeout 80s /opt/tfm-gemini/venv/bin/python tests/test_scraper_fetch_transport.py
+timeout 80s /opt/tfm-gemini/venv/bin/python tests/test_scraper_fetch_transport_attack_s536a.py
+timeout 80s /opt/tfm-gemini/venv/bin/python tests/test_scraper_fetch_transport_attack_s545a.py
+timeout 80s /opt/tfm-gemini/venv/bin/python tests/test_scraper_fetch_transport_attack_s553a.py
+timeout 80s /opt/tfm-gemini/venv/bin/python tests/test_scraper_fetch_transport_attack_s565a.py
+timeout 80s /opt/tfm-gemini/venv/bin/python docs/drafts/fetch_transport_attack5_20261222/tests_s579a.py
+timeout 80s /opt/tfm-gemini/venv/bin/python tests/test_scraper_fetch_transport_mutants.py --clean-only
+timeout 80s /opt/tfm-gemini/venv/bin/python tests/test_scraper_fetch_transport_mutants.py --mutants FIRST LAST
+git status --short
+```
+
+Use inclusive mutant ranges that each fit the time limit and together cover every id from 1 to the last new row. If a range hits the limit, split it. Do not skip ranges. If the property test makes the main suite pass the 80 s limit, lower nothing: say so under Stopped on. A tool refusal is distinct from a timeout of an allowed command; record refusals under Refused tool calls. Run no other suite.
+
+## READY and stop
+
+Run git status --short before writing READY. Do not make a diff or SHA256SUMS; the lead makes them. Write READY last in one write_file call, then stop. Sections: `## Prior record` (with `Base:` and the checked full SHA, the rulings including the two quoted above, Beta's review, the s579a attack, what was searched); the Python version and the reader's quoted lines; changes with red and green evidence for R5.1, R5.2 and R5.3 with file:line; the property test's seed, how many paths were drawn, accepted and refused, and its three assertions' results; suites run with commands, exit codes and counts (passed, failed, skipped, expected failures, unexpected successes); every moved test; the mutant table for every id with its killing test or survival, and the clean control; refused tool calls or none; For the owner (the rule's costs in plain words with two examples of pages that can no longer be listed; earlier open points carried forward); Limits by name (the plain dot-segment path /a/../b is still fetched as listed, as recorded in round 3; the wall-time estimate; records are not redacted); Stopped on (every open point, or none).
+
+Your final message is one paragraph with what changed, test counts, mutants killed or surviving, and anything stopped on.
+
+Nothing here measures hit rate.
