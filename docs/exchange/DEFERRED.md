@@ -74,3 +74,6 @@ Written only by `scripts/beta_relay.py`. One row per `OBJECTION` that Beta label
 | X-M1-ITEM21 | R1 | Q4 · Reader paths | 2026-12-23 18:45 PST | A linked cycle directory exposes a hand-run record to intake, and I found no such layout in the current loop. |
 | X-M1-ITEM5 | R1 | Q6. Other limits | 2026-12-23 22:12 PST | A custom path object raising RecursionError can escape with its own text, and no current caller supplies one. |
 | X-B129-ROUND-A | R1 | Q1 · A1, approval consumed before work | 2026-12-24 08:23 PST | The wrong archive requires loop-back enabled, and the reviewed configuration has it off. |
+| X-M1-ITEM17 | R1 | Q1. Release and output | 2026-12-24 12:08 PST | Printing a staged pointer digest required a mismatched context that the normal pin did not produce. |
+| X-M1-ITEM17 | R1 | Q3. Message sites | 2026-12-24 12:08 PST | Three early refusals printed a version filename supplied in a malformed marker. |
+| X-M1-ITEM17 | R1 | Q6. Replay | 2026-12-24 12:08 PST | A stray process plus a 2,000-level context changed a replay refusal into an uncaught exception. |
