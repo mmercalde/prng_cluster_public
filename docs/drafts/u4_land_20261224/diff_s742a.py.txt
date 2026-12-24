@@ -1,0 +1,76 @@
+"""diff_s742a.py TREE OUT N: N made-up histories (seeded), 6 to 10 runs each: dry and --stage, releases, sites that differ, fail,
+drop rows or begin late, blocked notice file and record folder, damaged records, owed lists. Writes every visible result of every
+run. compare_s742a.py then sets the package before the fix beside the package after it."""
+import json, random, sys
+from pathlib import Path
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(sys.argv[1]).resolve()))
+from tests import test_scraper_u4 as T
+X, EV, D, M, E, at = T.X, T.EV, T.D, T.M, T.E, T.at
+O, NET, COR, EXT = D.SOURCES
+DIS = {"stage": "data/dataset_staging/disagreements", "dry": "data/dataset_staging/dry_runs/disagreements"}
+class B(T.Base):
+    def runTest(self): pass
+count = [0]
+def tok(n): count[0] += 1; return f"{count[0]:0{2 * n}x}"
+rnd = [0]
+def fixed(n): rnd[0] += 1; return rnd[0].to_bytes(n, "big")      # intent ids: the same in both trees
+def key_of(name): return tuple(Path(name).name.split("_")[:2])
+def snapshot(b, rc):
+    cur = json.loads((b.root / "daily3_current.json").read_text())
+    stored = sorted((r["date"], r["session"]) for r in json.loads((b.root / cur["filename"]).read_text()))
+    s = {"rc": rc, "out": b.out.getvalue(), "stored": stored, "handed": [[tuple(sorted(r.items())) for r in c.rows] for c in b.stager.calls]}
+    files = {}
+    for p in b.root.rglob("*"):
+        if p.is_file() and not p.is_symlink():
+            files[str(p.relative_to(b.root))] = p.read_bytes().decode("latin1").replace(str(b.root), "ROOT")
+    s["files"] = files
+    return s
+def history(seed):
+    r, b = random.Random(seed), B(); b.setUp(); count[0] = rnd[0] = 0; steps = []
+    last, blocked = 4, False
+    try:
+        for n in range(r.randint(6, 10)):
+            keys = [k for d in range(3, last + 1) for k in (M(d), E(d))]
+            b.set_pages(keys)
+            for s in D.SOURCES:
+                x = r.random()
+                if x < .30: b.set_pages(keys, src=s, tag=1)
+                elif x < .42: b.fail(s)
+                elif x < .60: b.set_pages([k for k in keys if r.random() > .25], src=s)
+                elif x < .72:
+                    late = keys[r.randrange(len(keys)):]
+                    if s != COR: b.pages[(T.HOSTS[s], T.PATHS[s])] = T.page(s, late)
+                    else:
+                        for ss in D.SESSIONS:
+                            b.pages[(T.HOSTS[s], T.PATHS[s] + "/" + ss)] = T.page(s, [k for k in late if k[1] == ss])
+                elif x < .80 and s == COR: b.pages[(T.HOSTS[s], T.PATHS[s] + "/midday")] = "TIMEOUT"
+            what = []
+            nf = b.root / X.NOTICES_REL
+            if r.random() < .15 and not nf.exists(): nf.mkdir(parents=True); blocked = True; what.append("notice file blocked")
+            elif blocked and r.random() < .5: nf.rmdir(); blocked = False; what.append("notice file back")
+            if r.random() < .15:
+                rec = sorted(p for d in DIS.values() for p in (b.root / d).glob("*"))
+                if rec:
+                    p = r.choice(rec); p.write_bytes(p.read_bytes() + r.choice([b"torn", b"[]\n", b'{"source": 1}\n'])); what.append("damaged " + "_".join(key_of(p.name)))
+            args = ["--stage"] if r.random() < .65 else []
+            b.out.truncate(0); b.out.seek(0)
+            before = snapshot(b, None)["files"]
+            rc = b.run_it(*args)
+            steps.append({"args": args, "what": what, "before": before, **snapshot(b, rc)})
+            c = b.root / "daily3_candidate.json"
+            if c.exists():
+                x = r.random()
+                if x < .6: b.release(); c.unlink()
+                elif x < .8: c.unlink()
+            y = r.random()
+            if y < .5 and last < 12: last += 1; b.clock.t = max(b.clock.t, at(E(last), 60))
+            elif y < .65: b.clock.t += 8 * T.DAY if last > 9 else T.DAY + 60; last = min(12, max(last, 2 + int((b.clock.t - at(E(2), 0)) // T.DAY)))
+            else: b.clock.t += 3600
+    finally:
+        b.doCleanups()
+    return steps
+with T.mock.patch.object(X.secrets, "token_hex", tok), T.mock.patch.object(T.PC.os, "urandom", fixed), \
+        T.mock.patch.object(T.PC.os, "getpid", lambda: 4242), open(sys.argv[2], "w") as f:
+    for seed in range(int(sys.argv[3])):
+        f.write(json.dumps(history(seed)) + "\n")

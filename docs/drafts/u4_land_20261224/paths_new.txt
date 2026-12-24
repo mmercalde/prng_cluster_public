@@ -1,0 +1,50 @@
+P1 the anchor is the recorded draw, and it is a midday (as the real one): evening of its date is undecided
+  dry: rc 0; stored draws compared 0 ; stored records opened 0; stored records changed 0 ; handed over 0; last line [dry-run] run scraper-20300305T030100000000Z-489b6936: 5 page(s), 5 new draw(s) seen, 5 accepted for append, 0
+  stage: rc 0; stored draws compared 0 ; stored records opened 0; stored records changed 0 ; handed over 5; last line [stage] run scraper-20300305T030205000000Z-3576bf5b: 5 page(s), 5 new draw(s) seen, 5 accepted for append, 0 h
+   handed over: ['2030-03-02 evening', '2030-03-03 evening', '2030-03-03 midday', '2030-03-04 evening', '2030-03-04 midday'] new lineage ('2030-03-02', 'evening')
+   a record for the evening: True
+  stage after its release: rc 0; stored draws compared 0 ; stored records opened 0; stored records changed 0 ; handed over 2; last line [stage] run scraper-20300306T023200000000Z-b65ac684: 4 page(s), 2 new draw(s) seen, 2 accepted for append, 0 h
+P2 released between two runs, records in both areas; dry and stage
+  dry: rc 0; stored draws compared 0 ; stored records opened 0; stored records changed 0 ; handed over 0; last line [dry-run] run scraper-20300306T023200000000Z-39c717f5: 4 page(s), 2 new draw(s) seen, 2 accepted for append, 0
+  stage: rc 0; stored draws compared 0 ; stored records opened 0; stored records changed 0 ; handed over 2; last line [stage] run scraper-20300306T023304000000Z-d05a4803: 4 page(s), 2 new draw(s) seen, 2 accepted for append, 0 h
+  anchor E4, M4 and M1 differ, stage: rc 0; stored draws compared 0 ; stored records opened 0; stored records changed 0 ; handed over 2; last line [stage] run scraper-20300306T023408000000Z-2b72704a: 4 page(s), 2 new draw(s) seen, 2 accepted for append, 0 h
+  dry: rc 0; stored draws compared 0 ; stored records opened 0; stored records changed 0 ; handed over 0; last line [dry-run] run scraper-20300306T023512000000Z-825b21e5: 4 page(s), 2 new draw(s) seen, 2 accepted for append, 0
+P3 the release lands while a DRY RUN is fetching (candidate waiting at its start)
+  dry, release at its first request: rc 0; stored draws compared 4 [('record', '2030-03-03 evening'), ('record', '2030-03-03 midday'), ('record', '2030-03-04 evening'), ('record', '2030-03-04 midday')]; stored records opened 4; stored records changed 4 ['data/dataset_staging/dry_runs/disagreements/2030-03-03_evening_CONTAINS_UNSEEN.jsonl', 'data/dataset_staging/dry_runs/disagreements/2030-03-03_midday_CONTAINS_UNSEEN.jsonl']; handed over 0; last line [dry-run] run scraper-20300305T030110000000Z-ae285c4c: 5 page(s), 4 new draw(s) seen, 4 accepted for append, 0
+  dry, the next run: rc 0; stored draws compared 0 ; stored records opened 0; stored records changed 0 ; handed over 0; last line [scraper] NOTHING_DUE: no page can hold a new draw; no request
+P3b the same, but the release lands before the dry run starts to read (inside its wait for the run lock)
+  dry: rc 0; stored draws compared 0 ; stored records opened 0; stored records changed 0 ; handed over 0; last line [scraper] NOTHING_DUE: no page can hold a new draw; no request
+P4 notices still owed when the draws are released
+  first rc 5
+  stage, notice file still blocked: rc 5; stored draws compared 0 ; stored records opened 0; stored records changed 0 ; handed over 2; last line [scraper] NOTICE_NOT_WRITTEN
+  stage, notice file is back: rc 0; stored draws compared 0 ; stored records opened 0; stored records changed 0 ; handed over 2; last line [stage] run scraper-20300306T023304000000Z-97675b58: 4 page(s), 2 new draw(s) seen, 2 accepted for append, 0 h
+   BACKUP_DIFFERS now 4
+P5 pointer and version file damaged or missing; release record damaged
+  current pointer gone: rc 2; stored draws compared 0 ; stored records opened 0; stored records changed 0 ; handed over 0; last line [scraper] AUTHORITY_REFUSED
+  current pointer gone, stage: rc 2; stored draws compared 0 ; stored records opened 0; stored records changed 0 ; handed over 0; last line [scraper] AUTHORITY_REFUSED
+   records same True
+  current pointer torn: rc 2; stored draws compared 0 ; stored records opened 0; stored records changed 0 ; handed over 0; last line [scraper] AUTHORITY_REFUSED
+  current pointer torn, stage: rc 2; stored draws compared 0 ; stored records opened 0; stored records changed 0 ; handed over 0; last line [scraper] AUTHORITY_REFUSED
+   records same True
+  version file changed: rc 2; stored draws compared 0 ; stored records opened 0; stored records changed 0 ; handed over 0; last line [scraper] AUTHORITY_REFUSED
+  version file changed, stage: rc 2; stored draws compared 0 ; stored records opened 0; stored records changed 0 ; handed over 0; last line [scraper] AUTHORITY_REFUSED
+   records same True
+  release record is '{', stage: rc 0; stored draws compared 0 ; stored records opened 0; stored records changed 0 ; handed over 2; last line [stage] run scraper-20300306T023200000000Z-ea35c9b0: 4 page(s), 2 new draw(s) seen, 2 accepted for append, 0 h
+  release record is '[]\n', stage: rc 0; stored draws compared 0 ; stored records opened 0; stored records changed 0 ; handed over 2; last line [stage] run scraper-20300306T023200000000Z-44b3ae6f: 4 page(s), 2 new draw(s) seen, 2 accepted for append, 0 h
+  release record is '', stage: rc 0; stored draws compared 0 ; stored records opened 0; stored records changed 0 ; handed over 2; last line [stage] run scraper-20300306T023200000000Z-5d09a071: 4 page(s), 2 new draw(s) seen, 2 accepted for append, 0 h
+P6 the pointer goes back to the older version (by hand): the four draws are not stored any more
+  stage: rc 0; stored draws compared 0 ; stored records opened 0; stored records changed 0 ; handed over 4; last line [stage] run scraper-20300305T030105000000Z-4c6e8a1a: 5 page(s), 4 new draw(s) seen, 4 accepted for append, 0 h
+P7 a dry run is started while a --stage run is fetching; the release comes while it waits
+   stage rc 0 dry waited for the lock True dry rc 0 records of the now stored draws unchanged True
+P8 a stored draw's record is a link, a folder, unreadable, or a file of another shape
+  link, stage: rc 0; stored draws compared 0 ; stored records opened 0; stored records changed 0 ; handed over 2; last line [stage] run scraper-20300306T023200000000Z-dcb2e8da: 4 page(s), 2 new draw(s) seen, 2 accepted for append, 0 h
+  folder, stage: rc 0; stored draws compared 0 ; stored records opened 0; stored records changed 0 ; handed over 2; last line [stage] run scraper-20300306T023200000000Z-bdf3f1ac: 4 page(s), 2 new draw(s) seen, 2 accepted for append, 0 h
+  mode 0: rc 0 handed over 2 mode still 0o0
+  binary, stage: rc 0; stored draws compared 0 ; stored records opened 0; stored records changed 0 ; handed over 2; last line [stage] run scraper-20300306T023200000000Z-7c7694a7: 4 page(s), 2 new draw(s) seen, 2 accepted for append, 0 h
+P9 one site shows two values for a stored draw on its own two pages (U2's page rule, landed)
+  stage: rc 0; stored draws compared 0 ; stored records opened 0; stored records changed 0 ; handed over 2; last line [stage] run scraper-20300306T023200000000Z-f3a0b573: 5 page(s), 2 new draw(s) seen, 2 accepted for append, 0 h
+   lottery.net pages: ['failed:SOURCE_CONFLICT', 'failed:SOURCE_CONFLICT'] conflicts [{'key': '2030-03-01 midday', 'source': 'lottery_net'}]
+P10 a run dies after the hand-over and before its step record (limit 16)
+  next stage, not released: rc 3
+  stage after the release: rc 0; stored draws compared 0 ; stored records opened 0; stored records changed 0 ; handed over 2; last line [stage] run scraper-20300306T023200000000Z-b9dbb9e4: 4 page(s), 2 new draw(s) seen, 2 accepted for append, 0 h
+   records named by any step record: 0 of 4

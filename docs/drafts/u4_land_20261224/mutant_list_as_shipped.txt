@@ -1,0 +1,15 @@
+## the whole list, as shipped
+clean tree: rc 0, 148 tests in 18 classes 
+KILLED   10               leave a failed page out and decide without it  [test_backup_fails]
+KILLED   18a              trust a wrong declared count  [test_short_page]
+KILLED   18b              take an empty page for a whole one  [test_empty_and_changed_layout]
+KILLED   19a              pass an error text on from the intake  [test_failed_run_leaves_three_files]
+KILLED   19b              pass an error text on from the stage  [test_values_in_errors_stay_hidden]
+KILLED   19c              let the option parser echo the rejected text  [test_values_in_errors_stay_hidden]
+KILLED   30               fetch outside the intake in a dry run  [test_order_in_every_mode]
+KILLED   31               write known lines only for draws the official site has  [test_held_draws_have_known_lines]
+KILLED   42               stop the run when a page fails  [test_backup_fails]
+KILLED   44               count a session not yet drawn as a failed page  [test_reach_is_measured]
+KILLED   46               remove the staging line from .gitignore  [test_staging_is_ignored]
+mutant N-config-ignored: its text is found 0 times in .gitignore
+exit 1

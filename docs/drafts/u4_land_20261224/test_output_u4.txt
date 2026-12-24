@@ -1,0 +1,158 @@
+test_a_run_without_a_page_closes_its_own_intent (__main__.TestFixRound1)
+10b: a failed page does not abort the intake. Only an older intent changes that. ... ok
+test_an_entry_that_does_not_fit_has_its_reason (__main__.TestFixRound1) ... ok
+test_approval_reaches_a_step_record_after_a_failed_run (__main__.TestFixRound1) ... ok
+test_approval_reaches_a_step_record_after_nothing_was_due (__main__.TestFixRound1) ... ok
+test_changed_floor_log_is_reported_by_a_run_that_stops_early (__main__.TestFixRound1) ... ok
+test_dry_run_logs_in_its_own_folder (__main__.TestFixRound1) ... ok
+test_error_log_cannot_be_written_either (__main__.TestFixRound1) ... ok
+test_every_kind_of_lost_notice_is_logged (__main__.TestFixRound1) ... ok
+test_known_since_survives_a_run_without_a_page (__main__.TestFixRound1) ... ok
+test_known_since_survives_a_window_closed_late (__main__.TestFixRound1) ... ok
+test_no_record_without_a_difference (__main__.TestFixRound1) ... ok
+test_owed_list_damaged_or_not_kept (__main__.TestFixRound1) ... ok
+test_owed_notice_is_written_after_the_release (__main__.TestFixRound1) ... ok
+test_owed_notices_by_period_and_once_each (__main__.TestFixRound1) ... ok
+test_pair_counts_compare_the_two_sites (__main__.TestFixRound1) ... ok
+test_record_gets_a_line_when_a_site_changes_its_row (__main__.TestFixRound1) ... ok
+test_record_with_a_torn_line (__main__.TestFixRound1) ... ok
+test_step_record_names_the_settings_file_that_was_read (__main__.TestFixRound1) ... ok
+test_window_by_one_sign_alone (__main__.TestFixRound1) ... ok
+test_window_when_the_receipts_are_lost (__main__.TestFixRound1) ... ok
+test_a_bad_owed_entry_stops_no_run (__main__.TestFixRound2) ... ok
+test_a_bad_owed_entry_that_cannot_be_put_aside (__main__.TestFixRound2) ... ok
+test_a_damaged_owed_list_is_not_a_clean_end (__main__.TestFixRound2) ... ok
+test_a_dry_run_tries_its_owed_notices_again (__main__.TestFixRound2) ... ok
+test_a_list_with_only_a_bad_owed_entry (__main__.TestFixRound2) ... ok
+test_a_lost_never_drawn_notice_is_kept_in_one_place (__main__.TestFixRound2) ... ok
+test_a_malformed_log_entry_of_the_transport (__main__.TestFixRound2) ... ok
+test_a_passed_draw_that_is_shown_again (__main__.TestFixRound2)
+Every site took the row back, so the slot was passed as never drawn and is not stored: ... ok
+test_a_record_that_is_a_link_is_refused (__main__.TestFixRound2) ... ok
+test_a_stored_draw_is_never_rechecked (__main__.TestFixRound2)
+The owner's source rule 1 (2026-12-21): after the release no site is compared with a ... ok
+test_added_lines_are_flushed (__main__.TestFixRound2) ... ok
+test_an_undecided_draw_that_no_page_shows (__main__.TestFixRound2)
+Not stored yet, so its record goes on, also while a staged version waits for release ... ok
+test_changed_log_and_a_guard_that_stops_the_run (__main__.TestFixRound2) ... ok
+test_changed_log_and_a_mark_that_fails_after_the_notice (__main__.TestFixRound2) ... ok
+test_changed_log_and_a_page_that_cannot_be_stored (__main__.TestFixRound2) ... ok
+test_changed_log_and_window_closed_inside_the_intake (__main__.TestFixRound2) ... ok
+test_entry_that_does_not_fit_is_reported_by_a_run_that_stops_early (__main__.TestFixRound2) ... ok
+test_error_log_mode_word_and_file_mode (__main__.TestFixRound2) ... ok
+test_every_lost_notice_of_a_guard_is_logged (__main__.TestFixRound2) ... ok
+test_reason_of_an_entry_with_two_open_findings (__main__.TestFixRound2) ... ok
+test_records_that_cannot_be_listed (__main__.TestFixRound2) ... ok
+test_window_by_the_receipts_mark_alone (__main__.TestFixRound2) ... ok
+test_cannot_open_repeats_and_ends (__main__.TestFloorLog) ... ok
+test_changed (__main__.TestFloorLog) ... ok
+test_crash_between_mark_and_line (__main__.TestFloorLog) ... ok
+test_dry_run_notices_stay_in_its_folder (__main__.TestFloorLog) ... ok
+test_entry_ends_one_finding (__main__.TestFloorLog) ... ok
+test_first_mark_and_report_numbers (__main__.TestFloorLog) ... ok
+test_handled (__main__.TestFloorLog) ... ok
+test_intent_cannot_be_made_durable (__main__.TestFloorLog) ... ok
+test_lock_file_and_busy (__main__.TestFloorLog) ... ok
+test_mark_lost_uses_the_report (__main__.TestFloorLog) ... ok
+test_not_a_case (__main__.TestFloorLog) ... ok
+test_notice_file_cannot_be_written_either (__main__.TestFloorLog) ... ok
+test_repeat_follows_the_setting (__main__.TestFloorLog) ... ok
+test_second_loss_and_mark_lost (__main__.TestFloorLog) ... ok
+test_cannot_tell (__main__.TestImage) ... ok
+test_checks_after_the_wait (__main__.TestImage) ... ok
+test_dry_run_does_not_look (__main__.TestImage) ... ok
+test_image_after_the_fetch (__main__.TestImage) ... ok
+test_no_lock_is_held_while_waiting (__main__.TestImage) ... ok
+test_notice_time_is_the_setting (__main__.TestImage) ... ok
+test_waits_tells_once_and_goes_on (__main__.TestImage) ... ok
+test_a_failed_page_does_not_abort (__main__.TestIntake) ... ok
+test_failed_run_leaves_three_files (__main__.TestIntake) ... ok
+test_held_draws_have_known_lines (__main__.TestIntake) ... ok
+test_order_in_every_mode (__main__.TestIntake) ... ok
+test_transport_fault_times (__main__.TestIntake) ... ok
+test_absent_files_are_not_made (__main__.TestNoSealYet) ... ok
+test_marker_is_only_in_the_staging_files (__main__.TestNoValue) ... ok
+test_requests_are_not_shown_with_values (__main__.TestNoValue) ... ok
+test_unlisted_address_in_the_log (__main__.TestNoValue) ... ok
+test_values_in_errors_stay_hidden (__main__.TestNoValue) ... ok
+test_destructive_path_gone (__main__.TestOldPathAndDryRun) ... ok
+test_dry_run_moves_nothing (__main__.TestOldPathAndDryRun) ... ok
+test_missing_parts_refuse_before_any_request (__main__.TestOldPathAndDryRun) ... ok
+test_plan_only_until_limits_are_set (__main__.TestOldPathAndDryRun) ... ok
+test_shipped_config_fetches_nothing (__main__.TestOldPathAndDryRun) ... ok
+test_socket_trips (__main__.TestOldPathAndDryRun) ... ok
+test_backup_fails (__main__.TestPages) ... ok
+test_before_and_after_the_wait (__main__.TestPages) ... ok
+test_empty_and_changed_layout (__main__.TestPages) ... ok
+test_every_parser_fails_closed (__main__.TestPages) ... ok
+test_last_request_time_is_the_run_clock (__main__.TestPages) ... ok
+test_lotteryextreme_only_past_the_wait (__main__.TestPages) ... ok
+test_nothing_due_asks_nothing (__main__.TestPages) ... ok
+test_official_page_fails (__main__.TestPages) ... ok
+test_reach_is_measured (__main__.TestPages) ... ok
+test_row_after_the_request (__main__.TestPages) ... ok
+test_run_across_a_draw_time (__main__.TestPages) ... ok
+test_session_not_yet_drawn (__main__.TestPages) ... ok
+test_short_page (__main__.TestPages) ... ok
+test_withheld_source (__main__.TestPages) ... ok
+test_short_skip_wait (__main__.TestReplay) ... ok
+test_shrinking_history (__main__.TestReplay) ... ok
+test_two_dry_runs_from_end_to_end (__main__.TestReplay) ... ok
+test_a_refused_stage_leaves_no_false_never_drawn (__main__.TestRowsAndNotices) ... ok
+test_an_unwritten_never_drawn_notice_is_not_lost (__main__.TestRowsAndNotices) ... ok
+test_binding_error_stages_nothing (__main__.TestRowsAndNotices) ... ok
+test_nothing_added_repeats_by_period (__main__.TestRowsAndNotices) ... ok
+test_notice_cannot_be_written (__main__.TestRowsAndNotices) ... ok
+test_record_fails_then_is_written (__main__.TestRowsAndNotices) ... ok
+test_record_failure_does_not_hold_the_draw (__main__.TestRowsAndNotices) ... ok
+test_record_folder_that_leads_out (__main__.TestRowsAndNotices) ... ok
+test_record_is_kept_and_notice_is_once (__main__.TestRowsAndNotices) ... ok
+test_retired_codes_are_not_used (__main__.TestRowsAndNotices) ... ok
+test_rows_do_not_depend_on_order (__main__.TestRowsAndNotices) ... ok
+test_slot_never_drawn_after_the_stage (__main__.TestRowsAndNotices) ... ok
+test_stage_is_checked_by_the_pointer (__main__.TestRowsAndNotices) ... ok
+test_stored_record_that_ends_on_a_midday (__main__.TestRowsAndNotices)
+REV9 4.5: the last stored date has its midday only; the evening opens a new lineage. ... ok
+test_the_winner_is_the_official_site (__main__.TestRowsAndNotices) ... ok
+test_each_file_has_its_own_clock (__main__.TestSealFiles) ... ok
+test_lock_file_is_the_ledgers_case (__main__.TestSealFiles) ... ok
+test_not_a_case (__main__.TestSealFiles) ... ok
+test_opens_shorter_does_not_end_it (__main__.TestSealFiles) ... ok
+test_repeat_follows_the_setting (__main__.TestSealFiles) ... ok
+test_each_missing_or_broken_value_refuses (__main__.TestSettings) ... ok
+test_repeated_name_and_subclass (__main__.TestSettings) ... ok
+test_ruled_limits_cannot_be_loosened (__main__.TestSettings) ... ok
+test_same_config_hash_in_both_records (__main__.TestSettings) ... ok
+test_step_record_names_every_file (__main__.TestSettings) ... ok
+test_transport_gets_the_limits_and_exact_addresses (__main__.TestSettings) ... ok
+test_not_a_real_stream (__main__.TestTree) ... ok
+test_staging_is_ignored (__main__.TestTree) ... ok
+test_unit_texts (__main__.TestTree) ... ok
+test_backup_page_without_a_first_date (__main__.TestUnnoticedFaults) ... ok
+test_every_file_is_for_this_account_only (__main__.TestUnnoticedFaults) ... ok
+test_files_are_flushed_before_they_are_in_place (__main__.TestUnnoticedFaults) ... ok
+test_free_text_of_the_transport (__main__.TestUnnoticedFaults) ... ok
+test_held_draws_are_in_their_file (__main__.TestUnnoticedFaults) ... ok
+test_never_drawn_wait_is_the_setting (__main__.TestUnnoticedFaults) ... ok
+test_one_run_at_a_time (__main__.TestUnnoticedFaults) ... ok
+test_provenance_word (__main__.TestUnnoticedFaults) ... ok
+test_repeated_page (__main__.TestUnnoticedFaults) ... ok
+test_robots_line_is_in_the_request_log (__main__.TestUnnoticedFaults) ... ok
+test_run_report_says_when_a_run_failed (__main__.TestUnnoticedFaults) ... ok
+test_shape_of_host_and_path (__main__.TestUnnoticedFaults) ... ok
+test_stored_rows_with_a_bad_value (__main__.TestUnnoticedFaults) ... ok
+test_two_tables_on_one_page (__main__.TestUnnoticedFaults) ... ok
+test_what_a_failed_first_run_leaves (__main__.TestUnnoticedFaults) ... ok
+test_closed_between_check_and_request (__main__.TestWindow) ... ok
+test_full_stage_closes_it (__main__.TestWindow) ... ok
+test_latest_due (__main__.TestWindow) ... ok
+test_open_while_the_backlog_is (__main__.TestWindow) ... ok
+test_partial_stage_leaves_it_open (__main__.TestWindow) ... ok
+test_waiting_candidate (__main__.TestWindow) ... ok
+
+----------------------------------------------------------------------
+Ran 146 tests in 3.080s
+
+OK
+peak 68000 KB, 3.32 s
+rc=0

@@ -1,0 +1,22 @@
+## new tests, new code
+----------------------------------------------------------------------
+Ran 146 tests in 3.995s
+
+OK
+peak 67932 KB
+## new tests, code before the fix
+FAIL: test_a_stored_draw_is_never_rechecked (__main__.TestFixRound2) [unchanged]
+FAIL: test_a_stored_draw_is_never_rechecked (__main__.TestFixRound2) [changed]
+FAIL: test_a_stored_draw_is_never_rechecked (__main__.TestFixRound2) [corrected]
+FAIL: test_a_stored_draw_is_never_rechecked (__main__.TestFixRound2) [gone]
+FAIL: test_a_stored_draw_is_never_rechecked (__main__.TestFixRound2) [back]
+FAIL: test_a_stored_draw_is_never_rechecked (__main__.TestFixRound2) [not read]
+FAIL: test_a_stored_draw_is_never_rechecked (__main__.TestFixRound2) [begins later]
+FAIL: test_a_stored_draw_is_never_rechecked (__main__.TestFixRound2) [only the new draws]
+FAIL: test_a_stored_draw_is_never_rechecked (__main__.TestFixRound2) [ends early]
+Ran 146 tests in 3.940s
+FAILED (failures=9)
+## old package
+Ran 145 tests in 3.899s
+
+OK

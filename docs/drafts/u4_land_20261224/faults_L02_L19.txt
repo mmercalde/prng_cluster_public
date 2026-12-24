@@ -1,0 +1,6 @@
+clean tree: (0, '', 146)
+NOT CAUGHT (rc 0, 146 tests) L02 an entry is dropped when memory runs out in the check 
+NOT CAUGHT (rc 0, 146 tests) L19 a lost notice of a guard is forgotten when its save fails 
+NOT CAUGHT (rc 0, 146 tests) L02 an entry is dropped when memory runs out in the check 
+NOT CAUGHT (rc 0, 146 tests) L19 a lost notice of a guard is forgotten when its save fails 
+caught 0 of 4; clean tree after: (0, '', 146)

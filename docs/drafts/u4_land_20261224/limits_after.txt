@@ -1,0 +1,8 @@
+6/20 undecided draw, lottery.net's page begins after it, other sites show it True: new lines [('lottery_net', 'no row')]
+6/20 undecided draw, lottery.net's page begins after it, other sites show it False: new lines [('official', 'no row'), ('lottery_net', 'no row'), ('lotterycorner', 'no row'), ('lotteryextreme', 'no row')]
+6 undecided draw, lotterycorner midday page fails, other sites show it True: new lines [('lotterycorner', 'no row')]
+6 undecided draw, lotterycorner midday page fails, other sites show it False: new lines [('official', 'no row'), ('lottery_net', 'no row'), ('lotteryextreme', 'no row')]
+7 released draw, row corrected: new lines [] | 16 its record in the step record: 0
+8 first differs after the release: rc 0 records 0 notices 0
+owed notices of released draws: rc [5, 0] BACKUP_DIFFERS written later 4
+10 RECORD_WRITTEN owed without its first notice, draw released: rc [5, 5, 5]

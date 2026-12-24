@@ -1,0 +1,38 @@
+"""faults_s739a.py TREE: faults that are not in the package's own list, planted one at a time in a throw-away tree; the
+whole U4 test file runs against each."""
+import os, re, subprocess, sys
+from pathlib import Path
+T = Path(sys.argv[1]).resolve()
+assert not (T / ".git").exists()
+X, EV, IGN = "daily3_scraper.py", "utils/scraper_evidence.py", ".gitignore"
+F = [
+ ("Q1-old", "the loop of s722a comes back whole, with the stored value", [
+   (X, " and k not in stored]", "]"), (X, "EV.words_now(k, fetched,", "EV.words_now(k, stored.get(k), fetched,"),
+   (EV, "def words_now(key, fetched, outcomes):", "def words_now(key, stored_value, fetched, outcomes):"),
+   (EV, "        if any(ss for _f, ss in live):\n            out[src] = D.ROW_SHOWN\n",
+    "        values = {s.value for _f, ss in live for s in ss}\n        if values:\n            out[src] = D.ROW_SHOWN if stored_value is None else \\\n"
+    "                D.AGREES if values == {stored_value} else D.DIFFERS\n")]),
+ ("Q1-only", "only the stored draws are looked at", [(X, " and k not in stored]", " and k in stored]")]),
+ ("Q1-quiet", "a stored draw is compared, nothing is written", [
+   (X, "k not in dec.key_decisions and k not in stored]", "k not in dec.key_decisions]"),
+   (X, "            if set(words.values()) != {D.NOT_READ}:", "            if k not in stored and set(words.values()) != {D.NOT_READ}:")]),
+ ("L09", "a staged, unreleased draw is taken for a stored one", [
+   (X, 'self.source_notices(dec, fetched, base["stored"])', 'self.source_notices(dec, fetched, base["newest"])')]),
+ ("shown", "a row that is shown again is called no row", [(EV, "        if any(ss for _f, ss in live):", "        if False:")]),
+ ("N-config-ignored*", "the package's mutant with its text fitted to main's line", [(IGN, "!/configs/scraper_6p2.json\n", "")]),
+]
+for i, what, edits in F:
+    old = {f: (T / f).read_bytes() for f, _, _ in edits}
+    try:
+        for f, a, b in edits:
+            t = (T / f).read_text()
+            assert t.count(a) == 1, (i, a)
+            (T / f).write_text(t.replace(a, b))
+        p = subprocess.run([sys.executable, "tests/test_scraper_u4.py"], cwd=T, capture_output=True, text=True,
+                           timeout=100, env=dict(os.environ, PYTHONDONTWRITEBYTECODE="1"))
+    finally:
+        for f, b in old.items():
+            (T / f).write_bytes(b)
+    n = re.search(r"^Ran (\d+)", p.stderr, re.M)
+    red = sorted(set(re.findall(r"^(?:FAIL|ERROR): (\w+)", p.stderr, re.M)))
+    print(f"{'CAUGHT    ' if red else 'NOT CAUGHT'} {i:18} {what} (rc {p.returncode}, {n and n.group(1)} tests) {red}", flush=True)

@@ -1,0 +1,43 @@
+"""limits_s739a.py TREE: the sentences of limits 6, 7, 8, 10, 16, 20 and 25 that the change touches. Made-up pages, injected transport."""
+import json, sys
+from pathlib import Path
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(sys.argv[1]).resolve()))
+from tests import test_scraper_u4 as T
+X, EV, D, M, E, at = T.X, T.EV, T.D, T.M, T.E, T.at
+O, NET, COR, EXT = D.SOURCES; ALL = [M(3), E(3), M(4), E(4)]; DIS = "data/dataset_staging/disagreements"
+class B(T.Base):
+    def runTest(self): pass
+def new():
+    b = B(); b.setUp(); return b
+def drop(b): (b.root / "daily3_candidate.json").unlink(missing_ok=True)
+def added(b, k, act):
+    p = EV.record_path(b.root / DIS, k); n = len(p.read_bytes()); act()
+    return [(x["source"], x["did"]) for x in map(json.loads, p.read_bytes()[n:].splitlines())]
+# 6 / 20: undecided draw, lottery.net's page begins after it
+for shown in (True, False):
+    b = new(); b.set_pages(ALL, src=NET, tag=1); b.stage(); drop(b); b.clock.t += 60
+    if not shown: b.set_pages([k for k in ALL if k != M(4)])
+    b.pages[(T.HOSTS[NET], T.PATHS[NET])] = T.page(NET, [E(4)])
+    print(f"6/20 undecided draw, lottery.net's page begins after it, other sites show it {shown}: new lines", added(b, M(4), b.stage)); b.doCleanups()
+# 6: undecided, corner midday page fails, evening page read; the draw shown by others, or by none
+for shown in (True, False):
+    b = new(); b.set_pages(ALL, src=COR, tag=1); b.stage(); drop(b); b.clock.t += 60
+    if not shown: b.set_pages([k for k in ALL if k != M(4)])
+    b.pages[(T.HOSTS[COR], T.PATHS[COR] + "/midday")] = "TIMEOUT"
+    print(f"6 undecided draw, lotterycorner midday page fails, other sites show it {shown}: new lines", added(b, M(4), b.stage)); b.doCleanups()
+# 7, 16: released draw, changed row, step record
+b = new(); b.set_pages(ALL, src=NET, tag=1); b.stage(); b.release(); drop(b); b.clock.t = at(E(5), 60); b.set_pages(ALL + [M(5), E(5)])
+print("7 released draw, row corrected: new lines", added(b, M(4), b.stage), "| 16 its record in the step record:", len(b.report("step_record")["disagreement_records"])); b.doCleanups()
+# 8: first differs after the release
+b = new(); b.stage(); b.release(); drop(b); b.clock.t = at(E(5), 60); b.set_pages(ALL + [M(5), E(5)])
+b.pages[(T.HOSTS[NET], T.PATHS[NET])] = T.page(NET, T.STORED + ALL + [M(5), E(5)], values={M(4): 777}); r = b.stage()
+print("8 first differs after the release: rc", r, "records", len(list((b.root / DIS).glob("*"))), "notices", len(b.notices("BACKUP_DIFFERS"))); b.doCleanups()
+# waiting notice of a draw that is released by then; 10: RECORD_WRITTEN without its first notice
+b = new(); (b.root / X.NOTICES_REL).mkdir(parents=True); b.set_pages(ALL, src=NET, tag=1); r = [b.stage()]; b.release(); drop(b)
+(b.root / X.NOTICES_REL).rmdir(); b.clock.t = at(E(5), 60); b.set_pages(ALL + [M(5), E(5)]); r.append(b.stage())
+print("owed notices of released draws: rc", r, "BACKUP_DIFFERS written later", len(b.notices("BACKUP_DIFFERS"))); b.doCleanups()
+b = new(); p = b.root / "data/dataset_staging/marks/notices_owed.json"; b.stage(); b.release(); drop(b); b.clock.t = at(E(5), 60); b.set_pages(ALL + [M(5), E(5)])
+p.write_text(json.dumps([["RECORD_WRITTEN", {"target": {"date": "2030-03-03", "session": "midday"}, "record": f"{DIS}/2030-03-03_midday_{EV.UNSEEN}.jsonl"}]])); r = []
+for _ in range(3): r.append(b.stage()); drop(b); b.clock.t += 60
+print("10 RECORD_WRITTEN owed without its first notice, draw released: rc", r); b.doCleanups()

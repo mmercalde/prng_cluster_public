@@ -1,0 +1,11 @@
+"""flaky_s742a.py TREE N: one named test N times in one process, unchanged tree."""
+import sys, unittest, io
+from pathlib import Path
+sys.dont_write_bytecode = True; sys.path.insert(0, str(Path(sys.argv[1]).resolve()))
+from tests import test_scraper_u4 as T
+bad = {}
+cls = next(c for c in vars(T).values() if isinstance(c, type) and hasattr(c, "test_marker_is_only_in_the_staging_files"))
+for i in range(int(sys.argv[2])):
+    r = unittest.TestResult(); cls("test_marker_is_only_in_the_staging_files").run(r)
+    for _t, tb in r.failures + r.errors: bad.setdefault(tb.strip().splitlines()[-1][:300], []).append(i)
+print(sys.argv[1].rsplit("/", 1)[-1], "runs", sys.argv[2], "red", sum(map(len, bad.values()))); [print("  ", len(v), k) for k, v in bad.items()]

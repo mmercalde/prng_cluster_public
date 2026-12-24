@@ -1,0 +1,12 @@
+   2696 NEW: records of draws not stored changed
+      0 NEW: stored records changed
+   2696 OLD: records of draws not stored changed
+   2074 OLD: stored records changed
+   1107 rc 0
+     57 rc 3
+     39 rc 5
+   3433 record differs, draw stored
+   1203 runs
+    768 runs --stage
+    435 runs dry
+   1476 step record: differs only in stored draws' records

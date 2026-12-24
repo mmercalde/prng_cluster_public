@@ -1,0 +1,14 @@
+clean tree: (0, 146, [])
+NOT CAUGHT L01 a bad owed entry is always logged as entry 0 (rc 0, 146 tests) []
+CAUGHT     L02 an entry is dropped when memory runs out in the check (rc 1, 146 tests) ['test_marker_is_only_in_the_staging_files']
+NOT CAUGHT L03 no early report once any file of the run is written (rc 0, 146 tests) []
+NOT CAUGHT L04 the early report always goes into a new folder (rc 0, 146 tests) []
+NOT CAUGHT L07* draws of this run are gone through a second time (rc 0, 146 tests) []
+NOT CAUGHT L08 records of draws no page covers are read too (rc 0, 146 tests) []
+CAUGHT     L10* a row with nothing to compare with is called differs (rc 1, 146 tests) ['test_a_passed_draw_that_is_shown_again']
+CAUGHT     L11 no row only when every row of the official page is older (rc 1, 146 tests) ['test_an_undecided_draw_that_no_page_shows']
+NOT CAUGHT L12 no row also for a date the page does not cover (rc 0, 146 tests) []
+NOT CAUGHT L13 a file of another name counts as a record (rc 0, 146 tests) []
+NOT CAUGHT L14 a record folder that cannot be listed counts as empty (rc 0, 146 tests) []
+NOT CAUGHT L15 records() that gives no list stops the report (rc 0, 146 tests) []
+clean tree after: (0, 146, [])

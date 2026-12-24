@@ -1,0 +1,119 @@
+"""probe_s739a.py TREE: Beta R1 of X-U4-SCRAPER, Q1 and Q2, on one tree. Made-up pages, the tests' injected transport and
+stand-in stager; every file lies in a temporary folder. It works on the tree before and after the fix.
+Q1: how often a stored draw is compared with the sites, and whether any record of a stored draw changes.
+Q2: what one run does with a damaged record of a released draw, and of an undecided draw."""
+import json
+import sys
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+tree = Path(sys.argv[1]).resolve()
+sys.path.insert(0, str(tree))
+from tests import test_scraper_u4 as T                              # noqa: E402
+
+X, EV, D, M, E, at, NET = T.X, T.EV, T.D, T.M, T.E, T.at, T.NET
+ALL, NEW = [M(3), E(3), M(4), E(4)], [M(5), E(5)]
+EVERY = T.STORED + ALL + NEW
+DIS = "data/dataset_staging/disagreements"
+
+
+class B(T.Base):
+    def runTest(self):
+        pass
+
+
+def start(released):
+    b = B()
+    b.setUp()
+    b.set_pages(ALL, src=NET, tag=1)          # lottery.net differs: each of the four draws gets a record
+    assert b.stage() == 0
+    if released:
+        b.release()
+        b.clock.t = at(E(5), 60)
+        b.set_pages(ALL + NEW)
+    (b.root / "daily3_candidate.json").unlink()
+    return b
+
+
+def run(b):
+    """One --stage run; the words_now and disagreement_record calls are counted, not changed."""
+    stored = set(X.read_authority(b.root)["stored"])
+    calls, seen = len(b.stager.calls), len(b.runs())
+    b.out.truncate(0)
+    b.out.seek(0)
+    b.clock.t += 60
+    with T.mock.patch.object(EV, "words_now", wraps=EV.words_now) as w, \
+            T.mock.patch.object(EV, "disagreement_record", wraps=EV.disagreement_record) as r:
+        rc = b.stage()
+    got = [c.args[0] for c in w.call_args_list]
+    recs = [c.args[2] for c in r.call_args_list]
+    rep = [d for d in b.runs()[seen:] if (d / "run_report.json").exists()]
+    probs = json.loads((rep[-1] / "run_report.json").read_text())["problems"] if rep else None
+    c = b.root / "daily3_candidate.json"
+    out = {"rc": rc, "requests": len(b.tr.asked), "stored compared": sum(k in stored for k in got),
+           "stored records opened": sum(k in stored for k in recs), "records opened": len(recs),
+           "draws handed over": sum(len(x.rows) for x in b.stager.calls[calls:]),
+           "candidate": c.exists(), "run reports": len(rep), "problems": probs,
+           "last line": b.out.getvalue().strip().splitlines()[-1].split(" run ")[0][:50]}
+    c.unlink(missing_ok=True)
+    return out
+
+
+print("Q1: four released draws with a record, two new draws on the pages")
+total = 0
+for name, body in (("rows unchanged", T.page(NET, EVERY, values={k: T.val(k, 1) for k in ALL})),
+                   ("one row changed", T.page(NET, EVERY, values={M(4): 777})),
+                   ("one row gone", T.page(NET, [k for k in EVERY if k != M(4)])),
+                   ("the row is back", T.page(NET, EVERY)),
+                   ("page begins at 03-04 evening", T.page(NET, [E(4), *NEW])),
+                   ("page ends on 03-03", T.page(NET, T.STORED + [M(3), E(3)]))):
+    b = start(True)
+    try:
+        def recs():
+            return {p.name: p.read_bytes() for p in (b.root / DIS).iterdir()}
+        old = {n: v for n, v in recs().items()}
+        b.pages[(T.HOSTS[NET], T.PATHS[NET])] = body
+        o = run(b)
+        now = recs()
+        total += o["stored compared"]
+        print(f"  {name}: rc {o['rc']}; stored draws compared {o['stored compared']}; their records opened "
+              f"{o['stored records opened']}; their records changed {sum(now[n] != v for n, v in old.items())}; "
+              f"requests {o['requests']}; draws handed over {o['draws handed over']}; "
+              f"BACKUP_DIFFERS notices in all {len(b.notices('BACKUP_DIFFERS'))}")
+    finally:
+        b.doCleanups()
+print(f"  stored draws compared, all runs: {total}")
+
+
+def line(src):
+    return lambda p: p.write_bytes(p.read_bytes() + (json.dumps(
+        {"source": src, "run_id": "r", "shown": None}) + "\n").encode())
+
+
+def folder(p):
+    p.unlink()
+    p.mkdir()
+
+
+print("Q2: one damaged record, of 2030-03-04 midday; two runs each")
+for when in ("released", "undecided"):
+    for name, damage in (("control, not damaged", None), ("a line with a list as `source`", line([])),
+                         ("a line with an object as `source`", line({})),
+                         ("a line that is no JSON", lambda p: p.write_bytes(p.read_bytes() + b"{x\n")),
+                         ("a folder in place of the file", folder)):
+        b = start(when == "released")
+        try:
+            if when == "undecided":
+                b.set_pages(ALL, src=NET, tag=1)
+            p = EV.record_path(b.root / DIS, M(4))
+            if damage:
+                damage(p)
+            raw = p.read_bytes() if p.is_file() else None
+            for n in (1, 2):
+                o = run(b)
+                kept = (p.is_dir() if raw is None else p.read_bytes().startswith(raw))
+                same = raw is None or p.read_bytes() == raw
+                print(f"  {when}; {name}; run {n}: " + "; ".join(f"{k} {v}" for k, v in o.items()
+                      if k != "stored compared") + f"; old bytes kept {kept}, nothing added {same}")
+        finally:
+            b.doCleanups()

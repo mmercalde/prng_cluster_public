@@ -1,0 +1,17 @@
+# REVIEWED TEXT, NOT INSTALLED (scraper unit U4; REV9 section 10). The owner installs and enables
+# it after the first controlled publication and a PASS of the verifier. One shot, --stage only,
+# never a release option, never Restart=.
+[Unit]
+Description=TFM Daily 3 scraper, one --stage run
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=michael
+WorkingDirectory=/home/michael/distributed_prng_analysis
+ExecStart=/home/michael/distributed_prng_analysis/python3_with_venv.sh /home/michael/distributed_prng_analysis/daily3_scraper.py --stage
+# 3 = wait, try again later (the timer does); it is not a failure of the unit
+SuccessExitStatus=3
+# the stage's wait for a running image has no end by time (REV9 section 5.8.2)
+TimeoutStartSec=infinity

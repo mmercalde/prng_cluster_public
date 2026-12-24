@@ -1,0 +1,234 @@
+diff --git a/daily3_scraper.py b/daily3_scraper.py
+index 4569cb207e8fac306d101086632c23564aca17ff..e958152158a0fa503bfde3e1f8903d3688846348 100644
+--- a/daily3_scraper.py
++++ b/daily3_scraper.py
+@@ -381,15 +381,16 @@ class Run:
+         for k, d in dec.key_decisions.items():
+             if k not in told and os.path.lexists(EV.record_path(self.area / "disagreements", k)):
+                 self.record(k, d.sources, dec, fetched)
+-        # REV9 3.3: also after the release, when the draw is in no decision any more
++        # REV9 3.3: also a draw that no page shows now. A stored draw is never rechecked (owner's
++        # source rule 1, 2026-12-21): its record stays as it is and is not read
+         try:
+             old = [k for k in EV.recorded_keys(self.area / "disagreements")
+-                   if k not in dec.key_decisions]
++                   if k not in dec.key_decisions and k not in stored]
+         except OSError:
+             self.problems.append("RECORD_NOT_WRITTEN")
+             return
+         for k in old:
+-            words = EV.words_now(k, stored.get(k), fetched, dec.unit_outcomes)
++            words = EV.words_now(k, fetched, dec.unit_outcomes)
+             if set(words.values()) != {D.NOT_READ}:
+                 self.record(k, words, dec, fetched)
+ 
+diff --git a/tests/scraper_u4_mutants.py b/tests/scraper_u4_mutants.py
+index 704c1f85b7bb8808157d1a7c026c5628fbf42de4..11c8ae97d867bc42b448b0e5fc9f36faed033ec3 100644
+--- a/tests/scraper_u4_mutants.py
++++ b/tests/scraper_u4_mutants.py
+@@ -460,7 +460,11 @@ MUTANTS = {
+         [(G, '            except GuardError:       # the notices are out: the run must still say what it found\n                pass\n',
+           '            except GuardError:\n                raise\n')],
+         'TestFixRound2'),
+-    'R-B2a': ('leave the record of a released draw as it is',
++    'R-Q1': ('compare the stored draws with the sites again',
++        [(X, 'if k not in dec.key_decisions and k not in stored]',
++          'if k not in dec.key_decisions]')],
++        'TestFixRound2'),
++    'R-B2a': ('leave the record of a draw that no page shows as it is',
+         [(X, '        for k in old:\n',
+           '        for k in ():\n')],
+         'TestFixRound2'),
+@@ -472,9 +476,9 @@ MUTANTS = {
+         [(EV, ' and f.page.session in (None, key[1])\n',
+           '\n')],
+         'TestFixRound2'),
+-    'R-B2d': ('compare with no stored value',
+-        [(X, 'stored.get(k), fetched',
+-          'None, fetched')],
++    'R-Q1-row': ('say no row for a passed draw that a site shows again',
++        [(EV, '        if any(ss for _f, ss in live):',
++          '        if False:')],
+         'TestFixRound2'),
+     'R-B2e': ('take a folder that cannot be listed for an empty one',
+         [(X, '            self.problems.append("RECORD_NOT_WRITTEN")\n            return\n        for k in old',
+diff --git a/tests/test_scraper_u4.py b/tests/test_scraper_u4.py
+index 533f68480db459c5ab7928b36588989270718cfa..7d0cdd09921df0d624b7aeb8a38eba949d557125 100644
+--- a/tests/test_scraper_u4.py
++++ b/tests/test_scraper_u4.py
+@@ -1856,62 +1856,108 @@ class TestFixRound2(Base):
+         self.assertEqual((fl["changed_cases"], fl["entry_reasons"]),
+                          ([], [{"entry": 0, "reason": "NO_OPEN_FINDING"}]))
+ 
+-    # .. B2 (G7) ..
+-    def test_record_goes_on_after_the_release(self):
++    # .. the records of old draws: B2 (G7), and Beta R1 Q1 ..
++    def test_a_stored_draw_is_never_rechecked(self):
++        """The owner's source rule 1 (2026-12-21): after the release no site is compared with a
++        stored draw, whatever its page shows, and the draw's record keeps its bytes."""
+         self.set_pages(self.ALL, src=NET, tag=1)
+         self.assertEqual(self.stage(), 0)
+         self.release()
+         (self.root / "daily3_candidate.json").unlink()
+         folder = self.root / "data/dataset_staging/disagreements"
+-        path = folder / f"2030-03-04_midday_{EV.UNSEEN}.jsonl"
+-        self.clock.t = at(M(5), 60)
+-        two = self.ALL + [M(5)]
+-        self.pages[(HOSTS[O], PATHS[O])] = page(O, [E(4)])       # the next draw is not there yet
+-        right, wrong = val(M(4)), val(M(4), 1)
+-        no_row = [k for k in STORED + two if k != M(4)]
+-
+-        def net(v):
+-            return page(NET, STORED + two, values={M(4): v})
+-        for name, body, more in (
+-                ("unchanged", net(wrong), []), ("corrected", net(right), [(right, D.AGREES)]),
+-                ("again", net(right), []), ("not read", "TIMEOUT", []),
+-                ("another", net(777), [(777, D.DIFFERS)]),
+-                ("row gone", page(NET, no_row), [(None, D.NO_ROW)]),
+-                ("still gone", page(NET, no_row), []), ("back", net(right), [(right, D.AGREES)])):
++        before = {p.name: p.read_bytes() for p in folder.iterdir()}
++        self.assertEqual(sorted(before), sorted(EV.record_path(folder, k).name for k in self.ALL))
++        stored = set(X.read_authority(self.root)["stored"])
++        self.assertEqual(stored, set(STORED + self.ALL))
++        new = [M(5), E(5)]
++        every = STORED + self.ALL + new
++        self.clock.t = at(E(5), 60)
++        self.set_pages(self.ALL + new)
++
++        def net(keys=every, **kw):
++            return page(NET, keys, **kw)
++        gone = [k for k in every if k != M(4)]
++        for name, body in (
++                ("unchanged", net(values={k: val(k, 1) for k in self.ALL})),
++                ("changed", net(values={M(4): 777})), ("corrected", net()),
++                ("gone", net(gone)), ("back", net()), ("not read", "TIMEOUT"),
++                ("begins later", net([E(4), *new])), ("only the new draws", net(new)),
++                ("ends early", net(STORED + [M(3)]))):
+             with self.subTest(name):
+-                before = path.read_bytes()
+                 self.pages[(HOSTS[NET], PATHS[NET])] = body
+                 self.clock.t += 60
+-                self.assertEqual(self.stage(), 0)
+-                now = path.read_bytes()
+-                self.assertTrue(now.startswith(before))
+-                new = [json.loads(x) for x in now[len(before):].splitlines()]
+-                self.assertEqual([(x["source"], (x["shown"] or {}).get("value"), x["did"])
+-                                  for x in new], [(NET, *m) for m in more])
+-                got = self.report("step_record")["disagreement_records"]
+-                self.assertEqual(got[str(path.relative_to(self.root))],
+-                                 hashlib.sha256(now).hexdigest())
+-        # lotteryextreme was never asked, and the official page now begins after the draw:
+-        # neither gets a line that says "no row"
+-        lines = [json.loads(x) for x in path.read_text().splitlines()]
+-        self.assertEqual([x["shown"] is not None for x in lines if x["source"] == O], [True])
++                n = len(self.stager.calls)
++                with mock.patch.object(EV, "words_now", wraps=EV.words_now) as words, \
++                        mock.patch.object(EV, "disagreement_record",
++                                          wraps=EV.disagreement_record) as record:
++                    rc = self.stage()
++                (self.root / "daily3_candidate.json").unlink(missing_ok=True)
++                self.assertEqual(rc, 0)
++                compared = [c.args[0] for c in words.call_args_list] \
++                    + [c.args[2] for c in record.call_args_list]
++                self.assertEqual([k for k in compared if k in stored], [])
++                self.assertEqual({p.name: p.read_bytes() for p in folder.iterdir()
++                                  if p.name in before}, before)
++                self.assertEqual([k for k in self.report("step_record")["disagreement_records"]
++                                  if Path(k).name in before], [])
++                self.assertEqual((len(self.stager.calls) - n, set(self.staged())), (1, set(new)))
++        self.assertEqual([n for n in self.notices() if (n["target"]["date"],
++                          n["target"]["session"]) in stored], self.notices("BACKUP_DIFFERS"))
+         self.assertEqual(len(self.notices("BACKUP_DIFFERS")), 4)
+-        self.assertEqual(sorted(p.name for p in folder.iterdir()), sorted(
+-            EV.record_path(folder, k).name for k in self.ALL))      # no record is begun
+ 
+-    def test_released_record_and_the_session_of_a_page(self):
+-        """A lotterycorner page lists one session: the other one's page says nothing."""
+-        self.set_pages(self.ALL, src=COR, tag=1)
++    def test_an_undecided_draw_that_no_page_shows(self):
++        """Not stored yet, so its record goes on, also while a staged version waits for release
++        (only a dry run goes on then)."""
++        self.set_pages(self.ALL, src=NET, tag=1)
++        self.assertEqual(self.run_it(), 0)
++        path = EV.record_path(self.root / "data/dataset_staging/dry_runs/disagreements", M(4))
++        self.assertEqual(self.stage(), 0)
++        self.assertTrue((self.root / "daily3_candidate.json").exists())     # staged, not released
++        rest = [k for k in self.ALL if k != M(4)]
++        self.set_pages(rest)
++        midday = (HOSTS[COR], PATHS[COR] + "/midday")
++        good, whole = self.pages[midday], self.pages[(HOSTS[O], PATHS[O])]
++        for name, official, cor, more in (
++                # one lotterycorner page lists one session: the other one's page says nothing
++                ("official begins later", page(O, [E(4)]), "TIMEOUT", [NET, EXT]),
++                ("official reaches back", whole, "TIMEOUT", [O]), ("all read", whole, good, [COR]),
++                ("again", whole, good, [])):
++            with self.subTest(name):
++                before = path.read_bytes()
++                self.pages[(HOSTS[O], PATHS[O])], self.pages[midday] = official, cor
++                self.clock.t += 60
++                self.assertEqual(self.run_it(), 0)
++                now = path.read_bytes()
++                self.assertTrue(now.startswith(before))
++                self.assertEqual([(x["source"], x["shown"], x["did"]) for x in map(
++                    json.loads, now[len(before):].splitlines())],
++                    [(s, None, D.NO_ROW) for s in more])
++                self.assertEqual(self.report("step_record", dry=True)["disagreement_records"][
++                    str(path.relative_to(self.root))], hashlib.sha256(now).hexdigest())
++
++    def test_a_passed_draw_that_is_shown_again(self):
++        """Every site took the row back, so the slot was passed as never drawn and is not stored:
++        its record still gets what a site shows later, with nothing to compare it with."""
++        self.set_pages(self.ALL, src=NET, tag=1)
+         self.assertEqual(self.stage(), 0)
++        (self.root / "daily3_candidate.json").unlink()
++        rest = [k for k in self.ALL if k != M(4)]
++        self.clock.t = at(M(4), 7 * DAY + 60)
++        self.set_pages(rest)
++        self.assertEqual(self.stage(), 0)
++        self.assertEqual(len(self.notices("SLOT_NEVER_DRAWN")), 1)
+         self.release()
+         (self.root / "daily3_candidate.json").unlink()
+-        self.clock.t = at(M(5), 60)
+-        self.set_pages(self.ALL + [M(5)], src=COR, tag=1)
+-        self.pages[(HOSTS[COR], PATHS[COR] + "/midday")] = "TIMEOUT"
++        self.assertNotIn(M(4), X.read_authority(self.root)["stored"])
+         path = self.root / f"data/dataset_staging/disagreements/2030-03-04_midday_{EV.UNSEEN}.jsonl"
+         before = path.read_bytes()
++        self.set_pages(self.ALL, src=NET)
++        self.clock.t += 60
+         self.assertEqual(self.stage(), 0)
+-        self.assertEqual(path.read_bytes(), before)
++        now = path.read_bytes()
++        self.assertTrue(now.startswith(before))
++        self.assertEqual([(x["source"], x["shown"]["value"], x["did"]) for x in map(
++            json.loads, now[len(before):].splitlines())], [(NET, val(M(4)), D.ROW_SHOWN)])
+ 
+     def test_records_that_cannot_be_listed(self):
+         real = EV.recorded_keys
+diff --git a/utils/scraper_evidence.py b/utils/scraper_evidence.py
+index cfbdca2e2e56968a066a3f8be7416cd2d790e040..c9ea54463c9bde3ca14934a35ab379f0482f76cf 100644
+--- a/utils/scraper_evidence.py
++++ b/utils/scraper_evidence.py
+@@ -134,16 +134,15 @@ def recorded_keys(folder):
+                    and n == record_path(folder, k).name), key=D.phys)
+ 
+ 
+-def words_now(key, stored_value, fetched, outcomes):
+-    """What each site does with a draw that U2 no longer decides, against the stored value. "no
+-    row" only when a page that was read lists the draw's session and reaches back to it."""
++def words_now(key, fetched, outcomes):
++    """What each site does with a draw that is not stored and not in this run's decisions. "no
++    row" only when a page that was read lists the draw's session and covers its date; only the
++    official page's oldest row is looked at. Never called for a stored draw (rule 1)."""
+     out = {}
+     for src in D.SOURCES:
+         live = list(_live(fetched, outcomes, src, key))
+-        values = {s.value for _f, ss in live for s in ss}
+-        if values:
+-            out[src] = D.ROW_SHOWN if stored_value is None else \
+-                D.AGREES if values == {stored_value} else D.DIFFERS
++        if any(ss for _f, ss in live):
++            out[src] = D.ROW_SHOWN
+         else:
+             out[src] = D.NO_ROW if any(
+                 key[0] in f.unit.dates and f.page.session in (None, key[1])

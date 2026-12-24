@@ -1,0 +1,11 @@
+new runs 300 red 0
+old runs 300 red 0
+a random sha256 text matches the test's search for 987: 0.002315
+new runs 1500 red 7
+   1 AssertionError: <re.Match object; span=(421, 424), match='987'> is not false : a hidden text is on run_report.json
+   1 AssertionError: <re.Match object; span=(398, 401), match='987'> is not false : a hidden text is on run_report.json
+   1 AssertionError: <re.Match object; span=(58, 61), match='987'> is not false : a hidden text is on outcome_known.jsonl
+   1 AssertionError: <re.Match object; span=(50, 53), match='987'> is not false : a hidden text is on outcome_known.jsonl
+   1 AssertionError: <re.Match object; span=(422, 425), match='987'> is not false : a hidden text is on run_report.json
+   1 AssertionError: <re.Match object; span=(430, 433), match='987'> is not false : a hidden text is on run_report.json
+   1 AssertionError: <re.Match object; span=(401, 404), match='987'> is not false : a hidden text is on run_report.json

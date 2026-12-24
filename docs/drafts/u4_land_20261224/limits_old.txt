@@ -1,0 +1,6 @@
+6: official page begins with the evening of the draw's day; other sites show the draw True: (0, [('official', 'no row'), ('lottery_net', 'row')])
+6: official page begins with the evening of the draw's day; other sites show the draw False: (0, [('lottery_net', 'no row'), ('lotterycorner', 'no row'), ('lotteryextreme', 'no row')])
+passed slot: stored False
+20: passed slot, shown again on all sites: (0, [('official', 'row'), ('lottery_net', 'row'), ('lotterycorner', 'row'), ('lotteryextreme', 'row')])
+   last word on lotterycorner (two pages, one shows it): row
+21: damaged record of a PASSED slot, four daily runs: rc [4, 4, 4, 4] hand-overs 0

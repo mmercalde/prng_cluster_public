@@ -1,0 +1,13 @@
+clean tree: (0, 146, [])
+NOT CAUGHT A01 a DRY RUN still compares stored draws (rc 0, 146 tests) []
+CAUGHT     A02 a draw is left out when only its DATE is stored (the evening of a midday anchor) (rc 1, 146 tests) ['test_a_passed_draw_that_is_shown_again']
+CAUGHT     A03 everything up to the anchor is left out, passed slots too (rc 1, 146 tests) ['test_a_passed_draw_that_is_shown_again']
+CAUGHT     A04 the anchor alone is compared (rc 1, 146 tests) ['test_a_stored_draw_is_never_rechecked']
+CAUGHT     A05 stored draws are compared by value; a difference goes only into the error log (rc 1, 146 tests) ['test_dry_run_logs_in_its_own_folder', 'test_owed_notice_is_written_after_the_release']
+NOT CAUGHT A06 stored draws are compared by value; a difference is printed (rc 0, 146 tests) []
+NOT CAUGHT A07 the record of a stored draw is opened and read (rc 0, 146 tests) []
+CAUGHT     A08 a stored draw's record is named again in the step record (rc 1, 146 tests) ['test_a_stored_draw_is_never_rechecked']
+NOT CAUGHT A09 a row shown on one of a site's two pages is called no row (rc 0, 146 tests) []
+CAUGHT     A10 a row that is shown is called agrees (rc 1, 146 tests) ['test_a_passed_draw_that_is_shown_again']
+CAUGHT     A11 a record folder that cannot be listed stops the run (rc 1, 146 tests) ['test_record_fails_then_is_written', 'test_record_failure_does_not_hold_the_draw', 'test_records_that_cannot_be_listed']
+clean tree after: (0, 146, [])

@@ -1,0 +1,37 @@
+"""compare_s742a.py OLD NEW: per run, everything must be equal except the records of draws stored at that moment and the
+names of those records in the step record. In NEW no stored draw's record may change in a run."""
+import json, re, sys, collections
+c, shown = collections.Counter(), 0
+key = lambda n: tuple(n.rsplit("/", 1)[-1].split("_")[:2])
+def say(*a):
+    global shown
+    shown += 1
+    if shown <= 12: print(*a)
+for seed, (a, b) in enumerate(zip(open(sys.argv[1]), open(sys.argv[2]))):
+    a, b = json.loads(a), json.loads(b)
+    if len(a) != len(b): say("length", seed); c["length differs"] += 1
+    for i, (x, y) in enumerate(zip(a, b)):
+        c["runs"] += 1; c["runs --stage" if x["args"] else "runs dry"] += 1; c[f"rc {y['rc']}"] += 1
+        st = {tuple(k) for k in x["stored"]}
+        for tag, z in (("OLD", x), ("NEW", y)):
+            ch = [n for n, t in z["files"].items() if "disagreements/" in n and key(n) in st and z["before"].get(n) != t]
+            c[f"{tag}: stored records changed"] += len(ch)
+            if tag == "NEW" and ch: say("STORED RECORD CHANGED", seed, i, ch[:2])
+            c[f"{tag}: records of draws not stored changed"] += sum("disagreements/" in n and key(n) not in st and z["before"].get(n) != t for n, t in z["files"].items())
+        for f in ("rc", "out", "handed", "stored"):
+            if x[f] != y[f]: c[f"differs: {f}"] += 1; say("DIFFERS", f, seed, i, x["what"], str(x[f])[-150:], "|", str(y[f])[-150:])
+        for n in sorted(set(x["files"]) | set(y["files"])):
+            p, q = x["files"].get(n), y["files"].get(n)
+            if n.endswith('owner_notices.jsonl') and p and q:      # the landed writer stamps each line with the real clock
+                p, q = (re.sub(r'"noted_at_utc":"[^"]*"', '', o) for o in (p, q))
+            if p == q: continue
+            if "disagreements/" in n:
+                c["record differs, draw " + ("stored" if key(n) in st else "NOT stored")] += 1
+                if key(n) not in st: say("RECORD OF A DRAW NOT STORED", seed, i, n)
+            elif n.endswith("step_record.json") and p and q:
+                p, q = json.loads(p), json.loads(q)
+                for o in (p, q): o["disagreement_records"] = {k: v for k, v in o["disagreement_records"].items() if key(k) not in {tuple(z) for z in b[-1]["stored"]}}
+                c["step record: differs only in stored draws' records" if p == q else "step record: OTHER difference"] += 1
+                if p != q: say("STEP RECORD", seed, i, n)
+            else: c["OTHER FILE differs"] += 1; say("FILE", seed, i, n)
+for k, v in sorted(c.items()): print(f"{v:7} {k}")

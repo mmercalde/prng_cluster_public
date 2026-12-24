@@ -1,0 +1,11 @@
+--- a/tests/scraper_u4_mutants.py
++++ b/tests/scraper_u4_mutants.py
+@@ -69,7 +69,7 @@
+     "46": ("remove the staging line from .gitignore",
+            [(IGN, "data/dataset_staging/\n", "")], "TestTree"),
+     "N-config-ignored": ("remove the settings' exception from .gitignore",
+-                         [(IGN, "!configs/scraper_6p2.json\n", "")], "TestTree"),
++                         [(IGN, "!/configs/scraper_6p2.json\n", "")], "TestTree"),
+     "48a": ("write a known line for a row after the request",
+             [(S, " and D.scheduled_epoch(s.key, sch) <= f.unit.request_time:", ":")], "TestPages"),
+     "48b": ("give the page a later request time",

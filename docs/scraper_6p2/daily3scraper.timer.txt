@@ -1,0 +1,14 @@
+# REVIEWED TEXT, NOT INSTALLED (scraper unit U4; REV9 section 10). It fetches in the evening only
+# (REV9 section 7.1). HOW OFTEN IT TRIES IN AN EVENING IS THE OWNER'S OPEN POINT (10b OPEN_POINTS,
+# "Evening timer cadence"): the line below is not a valid time, so this file cannot be started
+# before he sets one.
+[Unit]
+Description=TFM Daily 3 scraper timer (evening only)
+
+[Timer]
+OnCalendar=OWNER-TO-SET
+Persistent=false
+Unit=daily3scraper.service
+
+[Install]
+WantedBy=timers.target

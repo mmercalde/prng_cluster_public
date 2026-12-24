@@ -1,0 +1,27 @@
+"""limits_s742a.py TREE: sentences of limits 6, 16, 20 and 21 that the author's scripts do not run."""
+import json, sys
+from pathlib import Path
+sys.dont_write_bytecode = True; sys.path.insert(0, str(Path(sys.argv[1]).resolve()))
+from tests import test_scraper_u4 as T
+X, EV, D, M, E, at = T.X, T.EV, T.D, T.M, T.E, T.at
+O, NET, COR, EXT = D.SOURCES; ALL = [M(3), E(3), M(4), E(4)]; DIS = "data/dataset_staging/disagreements"
+class B(T.Base):
+    def runTest(self): pass
+def new(): b = B(); b.setUp(); return b
+def drop(b): (b.root / "daily3_candidate.json").unlink(missing_ok=True)
+def added(b, k, act):
+    p = EV.record_path(b.root / DIS, k); n = len(p.read_bytes()); rc = act()
+    return rc, [(x["source"], x["did"]) for x in map(json.loads, p.read_bytes()[n:].splitlines())]
+for shown in (True, False):
+    b = new(); b.set_pages(ALL, src=NET, tag=1); b.stage(); drop(b); b.clock.t += 60
+    b.set_pages(ALL if shown else [k for k in ALL if k != M(4)]); b.pages[(T.HOSTS[O], T.PATHS[O])] = T.page(O, [E(4)])
+    print(f"6: official page begins with the evening of the draw's day; other sites show the draw {shown}:", added(b, M(4), b.stage)); b.doCleanups()
+b = new(); b.set_pages(ALL, src=COR, tag=1); b.stage(); drop(b); rest = [k for k in ALL if k != M(4)]; b.clock.t = at(M(4), 7 * T.DAY + 60)
+b.set_pages(rest); b.stage(); b.release(); drop(b); b.clock.t += 60
+print("passed slot: stored", M(4) in X.read_authority(b.root)["stored"])
+b.set_pages(ALL); print("20: passed slot, shown again on all sites:", added(b, M(4), b.stage)); b.clock.t += 60
+print("   last word on lotterycorner (two pages, one shows it):", [json.loads(x)["did"] for x in EV.record_path(b.root / DIS, M(4)).read_text().splitlines() if '"lotterycorner"' in x][-1])
+p = EV.record_path(b.root / DIS, M(4)); p.write_bytes(p.read_bytes() + b'{"source": [1], "run_id": "x", "shown": null}\n')
+new2 = [M(10), E(10), M(11), E(11)]; b.clock.t = at(E(11), 60); b.set_pages(ALL + new2); n = len(b.stager.calls); r = []
+for _ in range(4): r.append(b.stage()); drop(b); b.clock.t += T.DAY
+print("21: damaged record of a PASSED slot, four daily runs: rc", r, "hand-overs", len(b.stager.calls) - n); b.doCleanups()

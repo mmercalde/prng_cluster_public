@@ -1,0 +1,6 @@
+CAUGHT     Q1-old             the loop of s722a comes back whole, with the stored value (rc 1, 146 tests) ['test_a_stored_draw_is_never_rechecked']
+CAUGHT     Q1-only            only the stored draws are looked at (rc 1, 146 tests) ['test_a_passed_draw_that_is_shown_again', 'test_a_stored_draw_is_never_rechecked', 'test_an_undecided_draw_that_no_page_shows']
+CAUGHT     Q1-quiet           a stored draw is compared, nothing is written (rc 1, 146 tests) ['test_a_stored_draw_is_never_rechecked']
+CAUGHT     L09                a staged, unreleased draw is taken for a stored one (rc 1, 146 tests) ['test_an_undecided_draw_that_no_page_shows']
+CAUGHT     shown              a row that is shown again is called no row (rc 1, 146 tests) ['test_a_passed_draw_that_is_shown_again']
+CAUGHT     N-config-ignored*  the package's mutant with its text fitted to main's line (rc 1, 146 tests) ['test_staging_is_ignored']

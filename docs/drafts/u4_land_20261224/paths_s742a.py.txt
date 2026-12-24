@@ -1,0 +1,153 @@
+"""paths_s742a.py TREE: every way I could think of for a stored draw to be compared or its record to change.
+Made-up pages, the tests' injected transport and stand-in stager, temporary folders only.
+"Compared" is measured in three ways that do not depend on the author's spies alone: calls of words_now and
+disagreement_record with a draw that the current pointer holds AT THAT MOMENT; every open() of such a draw's record (audit
+hook); and the bytes of the record files."""
+import json, os, sys, threading
+from pathlib import Path
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(sys.argv[1]).resolve()))
+from tests import test_scraper_u4 as T
+X, EV, D, G, M, E, at, ON = T.X, T.EV, T.D, T.G, T.M, T.E, T.at, T.ON
+O, NET, COR, EXT = D.SOURCES
+ALL, NEW = [M(3), E(3), M(4), E(4)], [M(5), E(5)]
+DIS, DRY = "data/dataset_staging/disagreements", "data/dataset_staging/dry_runs/disagreements"
+opened, watching = [], [False]
+def hook(ev, a):
+    if watching[0] and ev == "open" and isinstance(a[0], (str, os.PathLike)) and "disagreements/" in str(a[0]):
+        opened.append(Path(str(a[0])).name)
+sys.addaudithook(hook)
+class B(T.Base):
+    def runTest(self): pass
+def new():
+    b = B(); b.setUp(); return b
+def drop(b): (b.root / "daily3_candidate.json").unlink(missing_ok=True)
+def cur(b):
+    try:
+        c = json.loads((b.root / "daily3_current.json").read_text())
+        return {(r["date"], r["session"]) for r in json.loads((b.root / c["filename"]).read_text())}
+    except Exception: return set()
+def recs(b): return {str(p.relative_to(b.root)): p.read_bytes() for d in (DIS, DRY) for p in (b.root / d).glob("*") if p.is_file()}
+def run(b, name, *args, **kw):
+    if "stage" in name and not name.startswith("dry") and "--stage" not in args: args += ("--stage",)
+    hits, real_w, real_r = [], EV.words_now, EV.disagreement_record
+    def w(key, *a, **k):
+        if key in cur(b): hits.append(("words_now", D.key_text(key)))
+        return real_w(key, *a, **k)
+    def r(s, f, key, *a, **k):
+        if key in cur(b): hits.append(("record", D.key_text(key)))
+        return real_r(s, f, key, *a, **k)
+    before, n = recs(b), len(b.stager.calls)
+    opened.clear(); b.out.truncate(0); b.out.seek(0); b.clock.t += 60; watching[0] = True
+    with T.mock.patch.object(EV, "words_now", w), T.mock.patch.object(EV, "disagreement_record", r):
+        rc = b.run_it(*args, **kw)
+    watching[0] = False
+    stored, after = cur(b), recs(b)
+    def st(name): return tuple(Path(name).name.split("_")[:2]) in stored
+    ch = sorted(k for k in after if st(k) and after[k] != before.get(k))
+    print(f"  {name}: rc {rc}; stored draws compared {len(hits)} {sorted(set(hits))[:4] if hits else ''}; stored records opened "
+          f"{len({o for o in opened if st(o)})}; stored records changed {len(ch)} {ch[:2] if ch else ''}; "
+          f"handed over {len(b.stager.calls[-1].rows) if len(b.stager.calls) > n else 0}; last line {b.out.getvalue().strip().splitlines()[-1][:110] if b.out.getvalue().strip() else ''}")
+    return rc
+def released(dry_too=True):
+    b = new(); b.set_pages(ALL, src=NET, tag=1)
+    if dry_too: assert b.run_it() == 0
+    assert b.stage() == 0
+    b.release(); drop(b); b.clock.t = at(E(5), 60); b.set_pages(ALL + NEW); return b
+
+print("P1 the anchor is the recorded draw, and it is a midday (as the real one): evening of its date is undecided")
+b = new()
+rows = [{"date": k[0], "session": k[1], "draw": T.val(k)} for k in sorted([M(1), E(1), M(2)])]
+T.publish(b.root, rows); drop(b)
+for d in (DIS, DRY):
+    (b.root / d).mkdir(parents=True, mode=0o700)
+    for k in (M(1), M(2)): EV.record_path(b.root / d, k).write_text('{"made":"up"}\n')
+b.set_pages(ALL, src=NET, tag=1)
+run(b, "dry"); run(b, "stage"); print("   handed over:", [D.key_text(k) for k in b.staged()], "new lineage", b.stager.calls[-1].new_lineage)
+print("   a record for the evening:", EV.record_path(b.root / DIS, E(2)).exists())
+b.release(); drop(b); b.clock.t = at(E(5), 60); b.set_pages(ALL + NEW); run(b, "stage after its release"); b.doCleanups()
+
+print("P2 released between two runs, records in both areas; dry and stage")
+b = released(); run(b, "dry"); run(b, "stage"); drop(b)
+b.pages[(T.HOSTS[NET], T.PATHS[NET])] = T.page(NET, T.STORED + ALL + NEW, values={E(4): 5, M(4): 6, M(1): 7}); run(b, "anchor E4, M4 and M1 differ, stage"); run(b, "dry"); b.doCleanups()
+
+print("P3 the release lands while a DRY RUN is fetching (candidate waiting at its start)")
+b = new(); b.set_pages(ALL, src=NET, tag=1); b.run_it(); b.stage(); b.set_pages(ALL)
+done = []
+def rel(_):
+    if not done: b.release(); drop(b); done.append(1)
+run(b, "dry, release at its first request", trace=rel)
+run(b, "dry, the next run"); b.doCleanups()
+print("P3b the same, but the release lands before the dry run starts to read (inside its wait for the run lock)")
+b = new(); b.set_pages(ALL, src=NET, tag=1); b.run_it(); b.stage(); b.set_pages(ALL)
+real = X.fcntl.flock
+def fl(*a):
+    if not done2: b.release(); drop(b); done2.append(1)
+    return real(*a)
+done2 = []
+with T.mock.patch.object(X.fcntl, "flock", fl): run(b, "dry")
+b.doCleanups()
+
+print("P4 notices still owed when the draws are released")
+b = new(); (b.root / X.NOTICES_REL).mkdir(parents=True); b.set_pages(ALL, src=NET, tag=1); print("  first rc", b.stage())
+b.release(); drop(b); b.clock.t = at(E(5), 60); b.set_pages(ALL + NEW); run(b, "stage, notice file still blocked"); drop(b)
+(b.root / X.NOTICES_REL).rmdir(); run(b, "stage, notice file is back"); print("   BACKUP_DIFFERS now", len(b.notices("BACKUP_DIFFERS"))); b.doCleanups()
+
+print("P5 pointer and version file damaged or missing; release record damaged")
+for name, act in (("current pointer gone", lambda b: (b.root / "daily3_current.json").unlink()),
+                  ("current pointer torn", lambda b: (b.root / "daily3_current.json").write_text("{")),
+                  ("version file changed", lambda b: (b.root / json.loads((b.root / "daily3_current.json").read_text())["filename"]).write_text("[]"))):
+    b = released(); act(b); before = recs(b); run(b, name); run(b, name + ", stage"); print("   records same", recs(b) == before); b.doCleanups()
+from scripts.stage_release import RELEASE_RECORD_REL
+for txt in ("{", "[]\n", ""):
+    b = released(); p = b.root / RELEASE_RECORD_REL; p.parent.mkdir(parents=True, exist_ok=True); p.write_text(txt); run(b, f"release record is {txt!r}, stage"); b.doCleanups()
+
+print("P6 the pointer goes back to the older version (by hand): the four draws are not stored any more")
+b = new(); old = (b.root / "daily3_current.json").read_bytes(); b.set_pages(ALL, src=NET, tag=1); b.stage(); b.release(); drop(b)
+(b.root / "daily3_current.json").write_bytes(old); b.set_pages(ALL); run(b, "stage"); b.doCleanups()
+
+print("P7 a dry run is started while a --stage run is fetching; the release comes while it waits")
+b = new(); b.set_pages(ALL, src=NET, tag=1); b.run_it(); drop(b)
+out = {}
+def dry():
+    e = X.Env(now=b.clock, sleep=b.clock.sleep, transport=T.Transport(b.clock, b.pages), stager=None, out=T.io.StringIO())
+    out["rc"] = X.main(["--root", str(b.root)], e)
+th = []
+def go(_):
+    if not th: th.append(threading.Thread(target=dry)); th[0].start(); th[0].join(0.5); out["waits"] = th[0].is_alive()
+real_loc = X.Run.locked
+def loc(self):
+    r = real_loc(self)
+    if self.stage: b.release(); drop(b); out["before"] = recs(b)
+    return r
+with T.mock.patch.object(X.Run, "locked", loc): rc = b.stage(trace=go); th[0].join(20)
+print("   stage rc", rc, "dry waited for the lock", out["waits"], "dry rc", out["rc"], "records of the now stored draws unchanged", recs(b) == out["before"]); b.doCleanups()
+
+print("P8 a stored draw's record is a link, a folder, unreadable, or a file of another shape")
+for name in ("link", "folder", "mode 0", "binary"):
+    b = released(); p = EV.record_path(b.root / DIS, M(4))
+    if name == "link": q = b.root / "x"; q.write_bytes(p.read_bytes()); p.unlink(); p.symlink_to(q)
+    if name == "folder": p.unlink(); p.mkdir()
+    if name == "mode 0": p.chmod(0)
+    if name == "binary": p.write_bytes(b"\xff\x00[" * 50)
+    if name == "mode 0":
+        rc = b.stage(); print("  mode 0: rc", rc, "handed over", len(b.staged()), "mode still", oct(p.stat().st_mode & 0o777)); p.chmod(0o600)
+    else: run(b, name + ", stage")
+    b.doCleanups()
+
+print("P9 one site shows two values for a stored draw on its own two pages (U2's page rule, landed)")
+b = released(); cfg = b.config(); cfg["sources"][NET]["pages"].append({"path": "/daily-3/b", "from": "2030-01-01", "to": None, "session": None})
+b.pages[(T.HOSTS[NET], "/daily-3/b")] = T.page(NET, T.STORED + ALL + NEW, values={M(1): 1})
+run(b, "stage", "--stage", cfg=cfg); r = b.report(); print("   lottery.net pages:", [p["outcome"] for p in r["pages"] if p["source"] == NET], "conflicts", r["self_conflicts"]); b.doCleanups()
+
+print("P10 a run dies after the hand-over and before its step record (limit 16)")
+b = new(); b.set_pages(ALL, src=NET, tag=1); real_put = X.Run.put
+def put(self, name, data):
+    if name == "step_record.json": raise KeyboardInterrupt
+    return real_put(self, name, data)
+try:
+    with T.mock.patch.object(X.Run, "put", put): b.stage()
+except KeyboardInterrupt: pass
+b.clock.t += 60; print("  next stage, not released: rc", b.stage())
+b.release(); drop(b); b.clock.t = at(E(5), 60); b.set_pages(ALL + NEW); run(b, "stage after the release")
+print("   records named by any step record:", sum(len(json.loads(p.read_text())["disagreement_records"]) for p in b.root.rglob("step_record.json")), "of", len(recs(b))); b.doCleanups()

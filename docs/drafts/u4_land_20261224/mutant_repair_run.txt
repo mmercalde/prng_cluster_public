@@ -1,0 +1,11 @@
+clean tree: rc 0, 25 tests in 2 classes 
+KILLED   N-config-ignored remove the settings' exception from .gitignore  [test_staging_is_ignored]
+KILLED   46               remove the staging line from .gitignore  [test_staging_is_ignored]
+KILLED   R-Q1             compare the stored draws with the sites again  [test_a_stored_draw_is_never_rechecked]
+KILLED   R-Q1-row         say no row for a passed draw that a site shows again  [test_a_passed_draw_that_is_shown_again]
+KILLED   R-B2a            leave the record of a draw that no page shows as it is  [test_a_passed_draw_that_is_shown_again]
+KILLED   R-B2b            say no row for an official page that begins later  [test_an_undecided_draw_that_no_page_shows]
+KILLED   R-B2c            take a page of the other session for this one  [test_an_undecided_draw_that_no_page_shows]
+KILLED   R-B2e            take a folder that cannot be listed for an empty one  [test_records_that_cannot_be_listed]
+mutants killed: 8 of 8; clean tree after: rc 0, 25 tests
+exit 0
