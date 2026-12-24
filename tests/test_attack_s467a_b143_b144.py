@@ -235,7 +235,7 @@ def test_hold_c4_undo_gives_the_base_watcher_exactly(tmp_path):
     base = subprocess.check_output(
         ["git", "-C", str(ROOT), "show", "53e19fc774968e7b22d2963c0729bf22d156ee5a:agents/watcher_agent.py"],
         text=True)
-    assert T._b143_b144_undo(live) == base
+    assert T._b143_b144_undo(T._b35_undo(live)) == base
 
 
 @pytest.mark.parametrize("code,status", [(True, 1), (False, 1), (4, 1), (10 ** 6, 255), (-(10 ** 6), 1), (3.0, 1),

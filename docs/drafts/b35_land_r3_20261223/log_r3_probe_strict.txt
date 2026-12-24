@@ -1,0 +1,6 @@
+live file: equal
+one unmarked line added: NOT equal (test red)
+one extra line with the B35 mark: AssertionError (test red): a [B35 B8/P1] line not registered in B35_PLUS
+one B35 line missing: AssertionError (test red): ('B35 line not in the source once', '+            for arg_name, _b35_toks in (manifest_dat
+one B35 line altered: AssertionError (test red): ('B35 line not in the source once', '+            for arg_name, _b35_toks in (manifest_dat
+one B35 line doubled: AssertionError (test red): ('B35 line not in the source once', '+            for arg_name, _b35_toks in (manifest_dat

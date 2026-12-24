@@ -1,0 +1,84 @@
+........................................................................ [ 82%]
+......FFFFF.FF.                                                          [100%]
+=================================== FAILURES ===================================
+__________________ test_p2_step2_freshness_unchanged[missing] __________________
+/home/michael/s652a_scratch/new/tests/test_b35_step2_pin_default.py:403: in test_p2_step2_freshness_unchanged
+    base = _load_base_watcher(tmp_path_factory.mktemp("b35base"))
+/home/michael/s652a_scratch/new/tests/test_b35_step2_pin_default.py:391: in _load_base_watcher
+    src = subprocess.run(["git", "-C", str(ROOT), "show", "ffdec6d:agents/watcher_agent.py"],
+/usr/lib/python3.10/subprocess.py:526: in run
+    raise CalledProcessError(retcode, process.args,
+E   subprocess.CalledProcessError: Command '['git', '-C', '/home/michael/s652a_scratch/new', 'show', 'ffdec6d:agents/watcher_agent.py']' returned non-zero exit status 128.
+___________________ test_p2_step2_freshness_unchanged[fresh] ___________________
+/home/michael/s652a_scratch/new/tests/test_b35_step2_pin_default.py:403: in test_p2_step2_freshness_unchanged
+    base = _load_base_watcher(tmp_path_factory.mktemp("b35base"))
+/home/michael/s652a_scratch/new/tests/test_b35_step2_pin_default.py:391: in _load_base_watcher
+    src = subprocess.run(["git", "-C", str(ROOT), "show", "ffdec6d:agents/watcher_agent.py"],
+/usr/lib/python3.10/subprocess.py:526: in run
+    raise CalledProcessError(retcode, process.args,
+E   subprocess.CalledProcessError: Command '['git', '-C', '/home/michael/s652a_scratch/new', 'show', 'ffdec6d:agents/watcher_agent.py']' returned non-zero exit status 128.
+___________________ test_p2_step2_freshness_unchanged[stale] ___________________
+/home/michael/s652a_scratch/new/tests/test_b35_step2_pin_default.py:403: in test_p2_step2_freshness_unchanged
+    base = _load_base_watcher(tmp_path_factory.mktemp("b35base"))
+/home/michael/s652a_scratch/new/tests/test_b35_step2_pin_default.py:391: in _load_base_watcher
+    src = subprocess.run(["git", "-C", str(ROOT), "show", "ffdec6d:agents/watcher_agent.py"],
+/usr/lib/python3.10/subprocess.py:526: in run
+    raise CalledProcessError(retcode, process.args,
+E   subprocess.CalledProcessError: Command '['git', '-C', '/home/michael/s652a_scratch/new', 'show', 'ffdec6d:agents/watcher_agent.py']' returned non-zero exit status 128.
+_______________ test_p2_step2_freshness_unchanged[fresh_no_pin] ________________
+/home/michael/s652a_scratch/new/tests/test_b35_step2_pin_default.py:403: in test_p2_step2_freshness_unchanged
+    base = _load_base_watcher(tmp_path_factory.mktemp("b35base"))
+/home/michael/s652a_scratch/new/tests/test_b35_step2_pin_default.py:391: in _load_base_watcher
+    src = subprocess.run(["git", "-C", str(ROOT), "show", "ffdec6d:agents/watcher_agent.py"],
+/usr/lib/python3.10/subprocess.py:526: in run
+    raise CalledProcessError(retcode, process.args,
+E   subprocess.CalledProcessError: Command '['git', '-C', '/home/michael/s652a_scratch/new', 'show', 'ffdec6d:agents/watcher_agent.py']' returned non-zero exit status 128.
+_______________ test_p2_step2_freshness_unchanged[input_missing] _______________
+/home/michael/s652a_scratch/new/tests/test_b35_step2_pin_default.py:403: in test_p2_step2_freshness_unchanged
+    base = _load_base_watcher(tmp_path_factory.mktemp("b35base"))
+/home/michael/s652a_scratch/new/tests/test_b35_step2_pin_default.py:391: in _load_base_watcher
+    src = subprocess.run(["git", "-C", str(ROOT), "show", "ffdec6d:agents/watcher_agent.py"],
+/usr/lib/python3.10/subprocess.py:526: in run
+    raise CalledProcessError(retcode, process.args,
+E   subprocess.CalledProcessError: Command '['git', '-C', '/home/michael/s652a_scratch/new', 'show', 'ffdec6d:agents/watcher_agent.py']' returned non-zero exit status 128.
+________ test_keep_other_manifests_have_no_bool_flag_args_and_apply_off ________
+tests/test_b35_step2_pin_default.py:433: in test_keep_other_manifests_have_no_bool_flag_args_and_apply_off
+    base = subprocess.run(["git", "-C", str(ROOT), "show", f"ffdec6d:agent_manifests/{fn}"],
+/usr/lib/python3.10/subprocess.py:526: in run
+    raise CalledProcessError(retcode, process.args,
+E   subprocess.CalledProcessError: Command '['git', '-C', '/home/michael/s652a_scratch/new', 'show', 'ffdec6d:agent_manifests/full_scoring.json']' returned non-zero exit status 128.
+_________________________ test_keep_step3_argv_as_base _________________________
+tests/test_b35_step2_pin_default.py:442: in test_keep_step3_argv_as_base
+    base = _load_base_watcher(tmp_path_factory.mktemp("b35base3"))
+tests/test_b35_step2_pin_default.py:391: in _load_base_watcher
+    src = subprocess.run(["git", "-C", str(ROOT), "show", "ffdec6d:agents/watcher_agent.py"],
+/usr/lib/python3.10/subprocess.py:526: in run
+    raise CalledProcessError(retcode, process.args,
+E   subprocess.CalledProcessError: Command '['git', '-C', '/home/michael/s652a_scratch/new', 'show', 'ffdec6d:agents/watcher_agent.py']' returned non-zero exit status 128.
+=============================== warnings summary ===============================
+agents/history/analysis_history.py:182
+  /home/michael/s652a_scratch/new/agents/history/analysis_history.py:182: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.12/migration/
+    class AnalysisHistory(BaseModel):
+
+agents/contexts/base_agent_context.py:43
+  /home/michael/s652a_scratch/new/agents/contexts/base_agent_context.py:43: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.12/migration/
+    class BaseAgentContext(BaseModel, ABC):
+
+agents/contexts/window_optimizer_context.py:27
+  /home/michael/s652a_scratch/new/agents/contexts/window_optimizer_context.py:27: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.12/migration/
+    class WindowOptimizerContext(BaseAgentContext):
+
+agents/full_agent_context.py:26
+  /home/michael/s652a_scratch/new/agents/full_agent_context.py:26: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.12/migration/
+    class FullAgentContext(BaseModel):
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_b35_step2_pin_default.py::test_p2_step2_freshness_unchanged[missing]
+FAILED tests/test_b35_step2_pin_default.py::test_p2_step2_freshness_unchanged[fresh]
+FAILED tests/test_b35_step2_pin_default.py::test_p2_step2_freshness_unchanged[stale]
+FAILED tests/test_b35_step2_pin_default.py::test_p2_step2_freshness_unchanged[fresh_no_pin]
+FAILED tests/test_b35_step2_pin_default.py::test_p2_step2_freshness_unchanged[input_missing]
+FAILED tests/test_b35_step2_pin_default.py::test_keep_other_manifests_have_no_bool_flag_args_and_apply_off
+FAILED tests/test_b35_step2_pin_default.py::test_keep_step3_argv_as_base - su...
+7 failed, 80 passed, 4 warnings in 1.35s

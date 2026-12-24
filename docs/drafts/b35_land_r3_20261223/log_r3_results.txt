@@ -1,0 +1,7 @@
+plain test_attack_s467a_b143_b144 rc=0 secs=2 26 passed, 4 warnings in 1.77s
+r3 test_attack_s467a_b143_b144 rc=0 secs=2 26 passed, 4 warnings in 1.40s
+plain test_watcher_b109_loopback rc=0 secs=187 219 passed, 4 warnings in 139.05s (0:02:19)
+r3 test_watcher_b109_loopback rc=0 secs=141 219 passed, 4 warnings in 89.16s (0:01:29)
+plain test_b136_step5_all_families_failed rc=0 secs=259 210 passed, 4 warnings in 257.40s (0:04:17)
+r3 test_b136_step5_all_families_failed rc=0 secs=177 210 passed, 4 warnings in 175.78s (0:02:55)
+DONE

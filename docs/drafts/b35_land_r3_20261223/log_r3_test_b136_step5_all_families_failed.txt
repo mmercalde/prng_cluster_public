@@ -1,0 +1,22 @@
+........................................................................ [ 34%]
+........................................................................ [ 68%]
+..................................................................       [100%]
+=============================== warnings summary ===============================
+agents/history/analysis_history.py:182
+  /home/michael/s679a_scratch/r3/agents/history/analysis_history.py:182: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.12/migration/
+    class AnalysisHistory(BaseModel):
+
+agents/contexts/base_agent_context.py:43
+  /home/michael/s679a_scratch/r3/agents/contexts/base_agent_context.py:43: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.12/migration/
+    class BaseAgentContext(BaseModel, ABC):
+
+agents/contexts/window_optimizer_context.py:27
+  /home/michael/s679a_scratch/r3/agents/contexts/window_optimizer_context.py:27: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.12/migration/
+    class WindowOptimizerContext(BaseAgentContext):
+
+agents/full_agent_context.py:26
+  /home/michael/s679a_scratch/r3/agents/full_agent_context.py:26: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.12/migration/
+    class FullAgentContext(BaseModel):
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+210 passed, 4 warnings in 175.78s (0:02:55)

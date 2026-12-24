@@ -1,0 +1,341 @@
+FFFFFFFFFFFFFFFFFFFFFF.FFFFFFFFF..FFFFF...............F...............FF [ 82%]
+FFFFFF.........                                                          [100%]
+=================================== FAILURES ===================================
+______________________ test_p1_default_route_carries_pin _______________________
+/home/michael/.local/state/api-agents/worktrees/20261223-122920-s652a/tests/test_b35_step2_pin_default.py:96: in test_p1_default_route_carries_pin
+    assert step2.dispatched == [["bash", SCRIPT, "100"] + PIN_TOKENS]
+E   AssertionError: assert [['bash', 'ru...r.sh', '100']] == [['bash', 'ru...mode', 'pin']]
+E     
+E     At index 0 diff: ['bash', 'run_scorer_meta_optimizer.sh', '100'] != ['bash', 'run_scorer_meta_optimizer.sh', '100', '--step2-config-mode', 'pin']
+E     Use -v to get more diff
+____________________ test_p1_caller_true_is_the_same_route _____________________
+/home/michael/.local/state/api-agents/worktrees/20261223-122920-s652a/tests/test_b35_step2_pin_default.py:104: in test_p1_caller_true_is_the_same_route
+    assert step2.dispatched == [["bash", SCRIPT, "7"] + PIN_TOKENS]
+E   AssertionError: assert [['bash', 'ru...zer.sh', '7']] == [['bash', 'ru...mode', 'pin']]
+E     
+E     At index 0 diff: ['bash', 'run_scorer_meta_optimizer.sh', '7'] != ['bash', 'run_scorer_meta_optimizer.sh', '7', '--step2-config-mode', 'pin']
+E     Use -v to get more diff
+_________________ test_p1_manifest_declares_default_and_route __________________
+tests/test_b35_step2_pin_default.py:110: in test_p1_manifest_declares_default_and_route
+    assert m["default_params"]["step2_config_pin"] is True
+E   KeyError: 'step2_config_pin'
+________________ test_p1_route_gate_not_the_parameter[default] _________________
+/home/michael/.local/state/api-agents/worktrees/20261223-122920-s652a/tests/test_b35_step2_pin_default.py:118: in test_p1_route_gate_not_the_parameter
+    edit_manifest(step2, (lambda m: m["default_params"].pop("step2_config_pin")) if drop == "default"
+/home/michael/.local/state/api-agents/worktrees/20261223-122920-s652a/tests/test_b35_step2_pin_default.py:88: in edit_manifest
+    fn(m)
+/home/michael/.local/state/api-agents/worktrees/20261223-122920-s652a/tests/test_b35_step2_pin_default.py:118: in <lambda>
+    edit_manifest(step2, (lambda m: m["default_params"].pop("step2_config_pin")) if drop == "default"
+E   KeyError: 'step2_config_pin'
+_________________ test_p1_route_gate_not_the_parameter[route] __________________
+/home/michael/.local/state/api-agents/worktrees/20261223-122920-s652a/tests/test_b35_step2_pin_default.py:118: in test_p1_route_gate_not_the_parameter
+    edit_manifest(step2, (lambda m: m["default_params"].pop("step2_config_pin")) if drop == "default"
+/home/michael/.local/state/api-agents/worktrees/20261223-122920-s652a/tests/test_b35_step2_pin_default.py:88: in edit_manifest
+    fn(m)
+/home/michael/.local/state/api-agents/worktrees/20261223-122920-s652a/tests/test_b35_step2_pin_default.py:119: in <lambda>
+    else (lambda m: m.pop("bool_flag_args")))
+E   KeyError: 'bool_flag_args'
+__________________ test_p4_refused_before_dispatch[str_true] ___________________
+/home/michael/.local/state/api-agents/worktrees/20261223-122920-s652a/tests/test_b35_step2_pin_default.py:152: in test_p4_refused_before_dispatch
+    assert step2.dispatched == []
+E   AssertionError: assert [['bash', 'ru...r.sh', '100']] == []
+E     
+E     Left contains one more item: ['bash', 'run_scorer_meta_optimizer.sh', '100']
+E     Use -v to get more diff
+__________________ test_p4_refused_before_dispatch[str_false] __________________
+/home/michael/.local/state/api-agents/worktrees/20261223-122920-s652a/tests/test_b35_step2_pin_default.py:152: in test_p4_refused_before_dispatch
+    assert step2.dispatched == []
+E   AssertionError: assert [['bash', 'ru...r.sh', '100']] == []
+E     
+E     Left contains one more item: ['bash', 'run_scorer_meta_optimizer.sh', '100']
+E     Use -v to get more diff
+___________________ test_p4_refused_before_dispatch[int_one] ___________________
+/home/michael/.local/state/api-agents/worktrees/20261223-122920-s652a/tests/test_b35_step2_pin_default.py:152: in test_p4_refused_before_dispatch
+    assert step2.dispatched == []
+E   AssertionError: assert [['bash', 'ru...r.sh', '100']] == []
+E     
+E     Left contains one more item: ['bash', 'run_scorer_meta_optimizer.sh', '100']
+E     Use -v to get more diff
+_______________ test_p4_refused_before_dispatch[explicit_false] ________________
+/home/michael/.local/state/api-agents/worktrees/20261223-122920-s652a/tests/test_b35_step2_pin_default.py:152: in test_p4_refused_before_dispatch
+    assert step2.dispatched == []
+E   AssertionError: assert [['bash', 'ru...r.sh', '100']] == []
+E     
+E     Left contains one more item: ['bash', 'run_scorer_meta_optimizer.sh', '100']
+E     Use -v to get more diff
+________________ test_p4_refused_before_dispatch[manifest_str] _________________
+/home/michael/.local/state/api-agents/worktrees/20261223-122920-s652a/tests/test_b35_step2_pin_default.py:152: in test_p4_refused_before_dispatch
+    assert step2.dispatched == []
+E   AssertionError: assert [['bash', 'ru...r.sh', '100']] == []
+E     
+E     Left contains one more item: ['bash', 'run_scorer_meta_optimizer.sh', '100']
+E     Use -v to get more diff
+____________ test_p4_refused_before_dispatch[manifest_missing_key] _____________
+/home/michael/.local/state/api-agents/worktrees/20261223-122920-s652a/tests/test_b35_step2_pin_default.py:142: in test_p4_refused_before_dispatch
+    edit_manifest(step2, lambda m: m["default_params"].pop("step2_config_pin"))
+/home/michael/.local/state/api-agents/worktrees/20261223-122920-s652a/tests/test_b35_step2_pin_default.py:88: in edit_manifest
+    fn(m)
+/home/michael/.local/state/api-agents/worktrees/20261223-122920-s652a/tests/test_b35_step2_pin_default.py:142: in <lambda>
+    edit_manifest(step2, lambda m: m["default_params"].pop("step2_config_pin"))
+E   KeyError: 'step2_config_pin'
+_____________ test_p4_refused_before_dispatch[script_without_flag] _____________
+/home/michael/.local/state/api-agents/worktrees/20261223-122920-s652a/tests/test_b35_step2_pin_default.py:152: in test_p4_refused_before_dispatch
+    assert step2.dispatched == []
+E   AssertionError: assert [['bash', 'ru...r.sh', '100']] == []
+E     
+E     Left contains one more item: ['bash', 'run_scorer_meta_optimizer.sh', '100']
+E     Use -v to get more diff
+_______________ test_p4_refused_before_dispatch[script_missing] ________________
+/home/michael/.local/state/api-agents/worktrees/20261223-122920-s652a/tests/test_b35_step2_pin_default.py:152: in test_p4_refused_before_dispatch
+    assert step2.dispatched == []
+E   AssertionError: assert [['bash', 'ru...r.sh', '100']] == []
+E     
+E     Left contains one more item: ['bash', 'run_scorer_meta_optimizer.sh', '100']
+E     Use -v to get more diff
+_____________ test_p4_refused_before_dispatch[forced_bad_manifest] _____________
+/home/michael/.local/state/api-agents/worktrees/20261223-122920-s652a/tests/test_b35_step2_pin_default.py:152: in test_p4_refused_before_dispatch
+    assert step2.dispatched == []
+E   AssertionError: assert [['bash', 'ru...ptimizer.sh']] == []
+E     
+E     Left contains one more item: ['bash', 'run_scorer_meta_optimizer.sh']
+E     Use -v to get more diff
+----------------------------- Captured stdout call -----------------------------
+[FORCE-STEP] Bypassing freshness check for step 2 (--force-step)
+------------------------------ Captured log call -------------------------------
+WARNING  WatcherAgent:watcher_agent.py:2624 Could not load manifest defaults: Expecting property name enclosed in double quotes: line 1 column 2 (char 1)
+____________________ test_p4_fixed_text_is_the_module_text _____________________
+tests/test_b35_step2_pin_default.py:157: in test_p4_fixed_text_is_the_module_text
+    from agents import watcher_step2_pin as m
+E   ImportError: cannot import name 'watcher_step2_pin' from 'agents' (/home/michael/.local/state/api-agents/worktrees/20261223-122920-s652a/agents/__init__.py)
+________________________ test_p4_argv_check[cmd0-True] _________________________
+tests/test_b35_step2_pin_default.py:171: in test_p4_argv_check
+    from agents import watcher_step2_pin as m
+E   ImportError: cannot import name 'watcher_step2_pin' from 'agents' (/home/michael/.local/state/api-agents/worktrees/20261223-122920-s652a/agents/__init__.py)
+________________________ test_p4_argv_check[cmd1-False] ________________________
+tests/test_b35_step2_pin_default.py:171: in test_p4_argv_check
+    from agents import watcher_step2_pin as m
+E   ImportError: cannot import name 'watcher_step2_pin' from 'agents' (/home/michael/.local/state/api-agents/worktrees/20261223-122920-s652a/agents/__init__.py)
+________________________ test_p4_argv_check[cmd2-False] ________________________
+tests/test_b35_step2_pin_default.py:171: in test_p4_argv_check
+    from agents import watcher_step2_pin as m
+E   ImportError: cannot import name 'watcher_step2_pin' from 'agents' (/home/michael/.local/state/api-agents/worktrees/20261223-122920-s652a/agents/__init__.py)
+________________________ test_p4_argv_check[cmd3-False] ________________________
+tests/test_b35_step2_pin_default.py:171: in test_p4_argv_check
+    from agents import watcher_step2_pin as m
+E   ImportError: cannot import name 'watcher_step2_pin' from 'agents' (/home/michael/.local/state/api-agents/worktrees/20261223-122920-s652a/agents/__init__.py)
+________________________ test_p4_argv_check[cmd4-False] ________________________
+tests/test_b35_step2_pin_default.py:171: in test_p4_argv_check
+    from agents import watcher_step2_pin as m
+E   ImportError: cannot import name 'watcher_step2_pin' from 'agents' (/home/michael/.local/state/api-agents/worktrees/20261223-122920-s652a/agents/__init__.py)
+________________________ test_p4_argv_check[cmd5-False] ________________________
+tests/test_b35_step2_pin_default.py:171: in test_p4_argv_check
+    from agents import watcher_step2_pin as m
+E   ImportError: cannot import name 'watcher_step2_pin' from 'agents' (/home/michael/.local/state/api-agents/worktrees/20261223-122920-s652a/agents/__init__.py)
+________________________ test_p4_argv_check[cmd6-False] ________________________
+tests/test_b35_step2_pin_default.py:171: in test_p4_argv_check
+    from agents import watcher_step2_pin as m
+E   ImportError: cannot import name 'watcher_step2_pin' from 'agents' (/home/michael/.local/state/api-agents/worktrees/20261223-122920-s652a/agents/__init__.py)
+________________ test_failclosed_check_raises[argv_carries_pin] ________________
+/home/michael/.local/state/api-agents/worktrees/20261223-122920-s652a/tests/test_b35_step2_pin_default.py:186: in test_failclosed_check_raises
+    from agents import watcher_step2_pin as pinmod
+E   ImportError: cannot import name 'watcher_step2_pin' from 'agents' (/home/michael/.local/state/api-agents/worktrees/20261223-122920-s652a/agents/__init__.py)
+____________________ test_failclosed_check_raises[snapshot] ____________________
+/home/michael/.local/state/api-agents/worktrees/20261223-122920-s652a/tests/test_b35_step2_pin_default.py:186: in test_failclosed_check_raises
+    from agents import watcher_step2_pin as pinmod
+E   ImportError: cannot import name 'watcher_step2_pin' from 'agents' (/home/michael/.local/state/api-agents/worktrees/20261223-122920-s652a/agents/__init__.py)
+________________________ test_failclosed_module_missing ________________________
+/home/michael/.local/state/api-agents/worktrees/20261223-122920-s652a/tests/test_b35_step2_pin_default.py:209: in test_failclosed_module_missing
+    assert step2.dispatched == []
+E   AssertionError: assert [['bash', 'ru...r.sh', '100']] == []
+E     
+E     Left contains one more item: ['bash', 'run_scorer_meta_optimizer.sh', '100']
+E     Use -v to get more diff
+___________ test_p6_exit0_without_a_matching_pair_fails[None-no pin] ___________
+/home/michael/.local/state/api-agents/worktrees/20261223-122920-s652a/tests/test_b35_step2_pin_default.py:247: in test_p6_exit0_without_a_matching_pair_fails
+    assert res["success"] is False and res["error"].startswith("STEP2_PIN_PAIR_UNCHECKED: "), res
+E   AssertionError: {'success': True, 'return_code': 0, 'stdout': ''}
+E   assert (True is False)
+_______ test_p6_exit0_without_a_matching_pair_fails[_config_only-no pin] _______
+/home/michael/.local/state/api-agents/worktrees/20261223-122920-s652a/tests/test_b35_step2_pin_default.py:247: in test_p6_exit0_without_a_matching_pair_fails
+    assert res["success"] is False and res["error"].startswith("STEP2_PIN_PAIR_UNCHECKED: "), res
+E   KeyError: 'success'
+_____ test_p6_exit0_without_a_matching_pair_fails[_mismatch-do not match] ______
+/home/michael/.local/state/api-agents/worktrees/20261223-122920-s652a/tests/test_b35_step2_pin_default.py:247: in test_p6_exit0_without_a_matching_pair_fails
+    assert res["success"] is False and res["error"].startswith("STEP2_PIN_PAIR_UNCHECKED: "), res
+E   KeyError: 'success'
+___ test_p6_exit0_without_a_matching_pair_fails[_garbage_pin-not valid JSON] ___
+/home/michael/.local/state/api-agents/worktrees/20261223-122920-s652a/tests/test_b35_step2_pin_default.py:247: in test_p6_exit0_without_a_matching_pair_fails
+    assert res["success"] is False and res["error"].startswith("STEP2_PIN_PAIR_UNCHECKED: "), res
+E   KeyError: 'success'
+_ test_p6_exit0_without_a_matching_pair_fails[_edited_pin-digest does not match] _
+/home/michael/.local/state/api-agents/worktrees/20261223-122920-s652a/tests/test_b35_step2_pin_default.py:247: in test_p6_exit0_without_a_matching_pair_fails
+    assert res["success"] is False and res["error"].startswith("STEP2_PIN_PAIR_UNCHECKED: "), res
+E   KeyError: 'success'
+_____________________ test_p6_old_pair_left_in_place_fails _____________________
+/home/michael/.local/state/api-agents/worktrees/20261223-122920-s652a/tests/test_b35_step2_pin_default.py:259: in test_p6_old_pair_left_in_place_fails
+    assert res["success"] is False and "not rewritten by this run" in res["error"], res
+E   KeyError: 'success'
+_______________________ test_p6_other_steps_not_checked ________________________
+/home/michael/.local/state/api-agents/worktrees/20261223-122920-s652a/tests/test_b35_step2_pin_default.py:281: in test_p6_other_steps_not_checked
+    assert len(calls) == 2
+E   assert 0 == 2
+E    +  where 0 = len([])
+____________ test_p5_type_recorded_strict_bool_and_no_registry_spec ____________
+tests/test_b35_step2_pin_default.py:290: in test_p5_type_recorded_strict_bool_and_no_registry_spec
+    assert spec == {"t": "bool"}
+E   AssertionError: assert None == {'t': 'bool'}
+________ test_p5_applied_record_sees_the_route[True-cmd_tail0-in_argv] _________
+tests/test_b35_step2_pin_default.py:313: in test_p5_applied_record_sees_the_route
+    assert got == [disp], items
+E   AssertionError: [{'offer_id': 'o1', 'source': 'operator', 'key': 'step2_config_pin', 'value': True, ...}, {'offer_id': None, 'source': 'operator', 'key': 'step2_config_pin', 'value': True, ...}]
+E   assert ['filtered:no...not_declared'] == ['in_argv']
+E     
+E     At index 0 diff: 'filtered:not_declared' != 'in_argv'
+E     Left contains one more item: 'filtered:not_declared'
+E     Use -v to get more diff
+_______ test_p5_applied_record_sees_the_route[True-cmd_tail1-unresolved] _______
+tests/test_b35_step2_pin_default.py:313: in test_p5_applied_record_sees_the_route
+    assert got == [disp], items
+E   AssertionError: [{'offer_id': 'o1', 'source': 'operator', 'key': 'step2_config_pin', 'value': True, ...}, {'offer_id': None, 'source': 'operator', 'key': 'step2_config_pin', 'value': True, ...}]
+E   assert ['filtered:no...not_declared'] == ['unresolved']
+E     
+E     At index 0 diff: 'filtered:not_declared' != 'unresolved'
+E     Left contains one more item: 'filtered:not_declared'
+E     Use -v to get more diff
+____ test_p5_applied_record_sees_the_route[False-cmd_tail2-suppressed_flag] ____
+tests/test_b35_step2_pin_default.py:313: in test_p5_applied_record_sees_the_route
+    assert got == [disp], items
+E   AssertionError: [{'offer_id': 'o1', 'source': 'operator', 'key': 'step2_config_pin', 'value': False, ...}, {'offer_id': None, 'source': 'operator', 'key': 'step2_config_pin', 'value': False, ...}]
+E   assert ['filtered:no...not_declared'] == ['suppressed_flag']
+E     
+E     At index 0 diff: 'filtered:not_declared' != 'suppressed_flag'
+E     Left contains one more item: 'filtered:not_declared'
+E     Use -v to get more diff
+_ test_r1_block_reason_recorded_by_name[step2_pin_not_routed-step2_pin_not_routed] _
+tests/test_b35_step2_pin_default.py:334: in test_r1_block_reason_recorded_by_name
+    assert rows and {row["disposition"] for row in rows} == {"blocked:" + recorded}, rows
+E   AssertionError: [{'applied': False, 'argv_sha256': None, 'attempt': 0, 'batch_id': '4dee8bff64ec8e778d71720d06612f11b29aa538ee252c6ae1e75423f6e5ac18', ...}]
+E   assert ([{'applied': False, 'argv_sha256': None, 'attempt': 0, 'batch_id': '4dee8bff64ec8e778d71720d06612f11b29aa538ee252c6ae1e75423f6e5ac18', ...}] and {'blocked:other'} == {'blocked:ste...n_not_routed'}
+E     
+E     Extra items in the left set:
+E     'blocked:other'
+E     Extra items in the right set:
+E     'blocked:step2_pin_not_routed'
+E     Use -v to get more diff)
+_______________ test_p3_shell_usage_errors[args5-needs a value] ________________
+tests/test_b35_step2_pin_default.py:385: in test_p3_shell_usage_errors
+    assert r.returncode == 2, (r.returncode, r.stdout, r.stderr)
+E   AssertionError: (1, '', '/home/michael/s652a_scratch/t/full_base_plus_tests-test_b35_step2_pin_default/pt/test_p3_shell_usage_errors_arg5/parser_only.sh: line 57: $2: unbound variable
+E     ')
+E   assert 1 == 2
+E    +  where 1 = CompletedProcess(args=['bash', '/home/michael/s652a_scratch/t/full_base_plus_tests-test_b35_step2_pin_default/pt/test_...s_tests-test_b35_step2_pin_default/pt/test_p3_shell_usage_errors_arg5/parser_only.sh: line 57: $2: unbound variable\n').returncode
+_____ test_p3_shell_usage_errors[args6-given twice with different values] ______
+tests/test_b35_step2_pin_default.py:385: in test_p3_shell_usage_errors
+    assert r.returncode == 2, (r.returncode, r.stdout, r.stderr)
+E   AssertionError: (0, 'MODE=off TRIALS=100
+E     ', '')
+E   assert 0 == 2
+E    +  where 0 = CompletedProcess(args=['bash', '/home/michael/s652a_scratch/t/full_base_plus_tests-test_b35_step2_pin_default/pt/test_..., '--step2-config-mode', 'pin', '--step2-config-mode', 'off'], returncode=0, stdout='MODE=off TRIALS=100\n', stderr='').returncode
+_____ test_p3_shell_usage_errors[args7-given twice with different values] ______
+tests/test_b35_step2_pin_default.py:385: in test_p3_shell_usage_errors
+    assert r.returncode == 2, (r.returncode, r.stdout, r.stderr)
+E   AssertionError: (0, 'MODE=pin TRIALS=100
+E     ', '')
+E   assert 0 == 2
+E    +  where 0 = CompletedProcess(args=['bash', '/home/michael/s652a_scratch/t/full_base_plus_tests-test_b35_step2_pin_default/pt/test_..., '--step2-config-mode', 'off', '--step2-config-mode', 'pin'], returncode=0, stdout='MODE=pin TRIALS=100\n', stderr='').returncode
+_______________ test_p3_shell_usage_errors[args8-unknown option] _______________
+tests/test_b35_step2_pin_default.py:386: in test_p3_shell_usage_errors
+    assert text in r.stderr and "MODE=" not in r.stdout
+E   assert ('unknown option' in "ERROR: TRIALS must be a positive integer, got '--step2-config-mode=pin'\n")
+E    +  where "ERROR: TRIALS must be a positive integer, got '--step2-config-mode=pin'\n" = CompletedProcess(args=['bash', '/home/michael/s652a_scratch/t/full_base_plus_tests-test_b35_step2_pin_default/pt/test_...ode=pin'], returncode=2, stdout='', stderr="ERROR: TRIALS must be a positive integer, got '--step2-config-mode=pin'\n").stderr
+_______________ test_p3_shell_usage_errors[args9-unknown option] _______________
+tests/test_b35_step2_pin_default.py:385: in test_p3_shell_usage_errors
+    assert r.returncode == 2, (r.returncode, r.stdout, r.stderr)
+E   AssertionError: (0, 'MODE=off TRIALS=5
+E     ', '')
+E   assert 0 == 2
+E    +  where 0 = CompletedProcess(args=['bash', '/home/michael/s652a_scratch/t/full_base_plus_tests-test_b35_step2_pin_default/pt/test_...l_usage_errors_arg9/parser_only.sh', '5', '--step2-config-pin'], returncode=0, stdout='MODE=off TRIALS=5\n', stderr='').returncode
+______________ test_p3_shell_usage_errors[args10-unknown option] _______________
+tests/test_b35_step2_pin_default.py:385: in test_p3_shell_usage_errors
+    assert r.returncode == 2, (r.returncode, r.stdout, r.stderr)
+E   AssertionError: (0, 'MODE=off TRIALS=5
+E     ', '')
+E   assert 0 == 2
+E    +  where 0 = CompletedProcess(args=['bash', '/home/michael/s652a_scratch/t/full_base_plus_tests-test_b35_step2_pin_default/pt/test_...rrors_arg10/parser_only.sh', '5', '--step2_config_mode', 'pin'], returncode=0, stdout='MODE=off TRIALS=5\n', stderr='').returncode
+______________ test_p3_shell_usage_errors[args11-unknown option] _______________
+tests/test_b35_step2_pin_default.py:385: in test_p3_shell_usage_errors
+    assert r.returncode == 2, (r.returncode, r.stdout, r.stderr)
+E   AssertionError: (0, 'MODE=off TRIALS=5
+E     ', '')
+E   assert 0 == 2
+E    +  where 0 = CompletedProcess(args=['bash', '/home/michael/s652a_scratch/t/full_base_plus_tests-test_b35_step2_pin_default/pt/test_...errors_arg11/parser_only.sh', '5', '--step2-config-mod', 'pin'], returncode=0, stdout='MODE=off TRIALS=5\n', stderr='').returncode
+______________ test_p3_shell_usage_errors[args12-unknown option] _______________
+tests/test_b35_step2_pin_default.py:386: in test_p3_shell_usage_errors
+    assert text in r.stderr and "MODE=" not in r.stdout
+E   assert ('unknown option' in "ERROR: TRIALS must be a positive integer, got '--config-mode'\n")
+E    +  where "ERROR: TRIALS must be a positive integer, got '--config-mode'\n" = CompletedProcess(args=['bash', '/home/michael/s652a_scratch/t/full_base_plus_tests-test_b35_step2_pin_default/pt/test_...onfig-mode', 'pin'], returncode=2, stdout='', stderr="ERROR: TRIALS must be a positive integer, got '--config-mode'\n").stderr
+=============================== warnings summary ===============================
+agents/history/analysis_history.py:182
+  /home/michael/.local/state/api-agents/worktrees/20261223-122920-s652a/agents/history/analysis_history.py:182: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.12/migration/
+    class AnalysisHistory(BaseModel):
+
+agents/contexts/base_agent_context.py:43
+  /home/michael/.local/state/api-agents/worktrees/20261223-122920-s652a/agents/contexts/base_agent_context.py:43: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.12/migration/
+    class BaseAgentContext(BaseModel, ABC):
+
+agents/contexts/window_optimizer_context.py:27
+  /home/michael/.local/state/api-agents/worktrees/20261223-122920-s652a/agents/contexts/window_optimizer_context.py:27: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.12/migration/
+    class WindowOptimizerContext(BaseAgentContext):
+
+agents/full_agent_context.py:26
+  /home/michael/.local/state/api-agents/worktrees/20261223-122920-s652a/agents/full_agent_context.py:26: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.12/migration/
+    class FullAgentContext(BaseModel):
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_b35_step2_pin_default.py::test_p1_default_route_carries_pin
+FAILED tests/test_b35_step2_pin_default.py::test_p1_caller_true_is_the_same_route
+FAILED tests/test_b35_step2_pin_default.py::test_p1_manifest_declares_default_and_route
+FAILED tests/test_b35_step2_pin_default.py::test_p1_route_gate_not_the_parameter[default]
+FAILED tests/test_b35_step2_pin_default.py::test_p1_route_gate_not_the_parameter[route]
+FAILED tests/test_b35_step2_pin_default.py::test_p4_refused_before_dispatch[str_true]
+FAILED tests/test_b35_step2_pin_default.py::test_p4_refused_before_dispatch[str_false]
+FAILED tests/test_b35_step2_pin_default.py::test_p4_refused_before_dispatch[int_one]
+FAILED tests/test_b35_step2_pin_default.py::test_p4_refused_before_dispatch[explicit_false]
+FAILED tests/test_b35_step2_pin_default.py::test_p4_refused_before_dispatch[manifest_str]
+FAILED tests/test_b35_step2_pin_default.py::test_p4_refused_before_dispatch[manifest_missing_key]
+FAILED tests/test_b35_step2_pin_default.py::test_p4_refused_before_dispatch[script_without_flag]
+FAILED tests/test_b35_step2_pin_default.py::test_p4_refused_before_dispatch[script_missing]
+FAILED tests/test_b35_step2_pin_default.py::test_p4_refused_before_dispatch[forced_bad_manifest]
+FAILED tests/test_b35_step2_pin_default.py::test_p4_fixed_text_is_the_module_text
+FAILED tests/test_b35_step2_pin_default.py::test_p4_argv_check[cmd0-True] - I...
+FAILED tests/test_b35_step2_pin_default.py::test_p4_argv_check[cmd1-False] - ...
+FAILED tests/test_b35_step2_pin_default.py::test_p4_argv_check[cmd2-False] - ...
+FAILED tests/test_b35_step2_pin_default.py::test_p4_argv_check[cmd3-False] - ...
+FAILED tests/test_b35_step2_pin_default.py::test_p4_argv_check[cmd4-False] - ...
+FAILED tests/test_b35_step2_pin_default.py::test_p4_argv_check[cmd5-False] - ...
+FAILED tests/test_b35_step2_pin_default.py::test_p4_argv_check[cmd6-False] - ...
+FAILED tests/test_b35_step2_pin_default.py::test_failclosed_check_raises[argv_carries_pin]
+FAILED tests/test_b35_step2_pin_default.py::test_failclosed_check_raises[snapshot]
+FAILED tests/test_b35_step2_pin_default.py::test_failclosed_module_missing - ...
+FAILED tests/test_b35_step2_pin_default.py::test_p6_exit0_without_a_matching_pair_fails[None-no pin]
+FAILED tests/test_b35_step2_pin_default.py::test_p6_exit0_without_a_matching_pair_fails[_config_only-no pin]
+FAILED tests/test_b35_step2_pin_default.py::test_p6_exit0_without_a_matching_pair_fails[_mismatch-do not match]
+FAILED tests/test_b35_step2_pin_default.py::test_p6_exit0_without_a_matching_pair_fails[_garbage_pin-not valid JSON]
+FAILED tests/test_b35_step2_pin_default.py::test_p6_exit0_without_a_matching_pair_fails[_edited_pin-digest does not match]
+FAILED tests/test_b35_step2_pin_default.py::test_p6_old_pair_left_in_place_fails
+FAILED tests/test_b35_step2_pin_default.py::test_p6_other_steps_not_checked
+FAILED tests/test_b35_step2_pin_default.py::test_p5_type_recorded_strict_bool_and_no_registry_spec
+FAILED tests/test_b35_step2_pin_default.py::test_p5_applied_record_sees_the_route[True-cmd_tail0-in_argv]
+FAILED tests/test_b35_step2_pin_default.py::test_p5_applied_record_sees_the_route[True-cmd_tail1-unresolved]
+FAILED tests/test_b35_step2_pin_default.py::test_p5_applied_record_sees_the_route[False-cmd_tail2-suppressed_flag]
+FAILED tests/test_b35_step2_pin_default.py::test_r1_block_reason_recorded_by_name[step2_pin_not_routed-step2_pin_not_routed]
+FAILED tests/test_b35_step2_pin_default.py::test_p3_shell_usage_errors[args5-needs a value]
+FAILED tests/test_b35_step2_pin_default.py::test_p3_shell_usage_errors[args6-given twice with different values]
+FAILED tests/test_b35_step2_pin_default.py::test_p3_shell_usage_errors[args7-given twice with different values]
+FAILED tests/test_b35_step2_pin_default.py::test_p3_shell_usage_errors[args8-unknown option]
+FAILED tests/test_b35_step2_pin_default.py::test_p3_shell_usage_errors[args9-unknown option]
+FAILED tests/test_b35_step2_pin_default.py::test_p3_shell_usage_errors[args10-unknown option]
+FAILED tests/test_b35_step2_pin_default.py::test_p3_shell_usage_errors[args11-unknown option]
+FAILED tests/test_b35_step2_pin_default.py::test_p3_shell_usage_errors[args12-unknown option]
+45 failed, 42 passed, 4 warnings in 2.01s

@@ -547,6 +547,54 @@ B109_SHA256 = "4474c9b080b0178659714434636602d252bf909c4107f7aaf5bae21e21ca1427"
 B109_MARK = "[B109]"
 
 
+# [B35 B8/P1 2026-12-22, s564a] WATCHER runs Step 2 with its pin (owner 2026-12-22 3:12 PM, point 2;
+# docs/drafts/b35_pin_default_20261222/). Its owner-by-hand lines in run_step, word for word, each tagged
+# [B35 B8/P1]: the bool_flag_args route in the positional builder, the Step 2 refusal before dispatch and the
+# pair check after exit 0. Same handling as the patches above: each line must be present (checked) and only
+# those lines are removed; any other line still fails the comparison and the count.
+B35_MARK = "[B35 B8/P1]"
+B35_PLUS = [
+    '+            for arg_name, _b35_toks in (manifest_data.get("bool_flag_args") or {}).items():  # [B35 B8/P1] key exactly True -> its tokens',
+    '+                if final_params.get(arg_name) is True:  # [B35 B8/P1]',
+    '+                    cmd.extend(str(t) for t in _b35_toks)  # [B35 B8/P1]',
+    '+        _b35_pin_before = None  # [B35 B8/P1]',
+    '+        if step == 2:  # [B35 B8/P1] refuse before dispatch unless the built command carries the pin (owner 2026-12-22 3:12 PM, 2.4)',
+    '+            try:  # [B35 B8/P1]',
+    '+                from agents import watcher_step2_pin as _b35  # [B35 B8/P1]',
+    '+                _b35_ok = _b35.argv_carries_pin(cmd, cmd[1] if len(cmd) > 1 else None)  # [B35 B8/P1]',
+    '+                _b35_pin_before = _b35.snapshot() if _b35_ok else None  # [B35 B8/P1]',
+    '+            except Exception as _b35_e:  # [B35 B8/P1] the check could not run: refuse, fail closed',
+    '+                logger.error("Step 2 pin check did not run: %s", _b35_e)  # [B35 B8/P1]',
+    '+                _b35_ok = False  # [B35 B8/P1]',
+    '+            if not _b35_ok:  # [B35 B8/P1]',
+    '+                _msg = ("STEP2_PIN_NOT_ROUTED: the built Step 2 command does not carry "  # [B35 B8/P1]',
+    '+                        "--step2-config-mode pin, or its launcher does not declare that flag. "  # [B35 B8/P1]',
+    '+                        "A Step 2 run through WATCHER writes its pin; refused before dispatch.")  # [B35 B8/P1]',
+    '+                logger.error("Step %d blocked before dispatch: %s (argv %s)", step, _msg, cmd)  # [B35 B8/P1]',
+    '+                print(f"❌ {_msg}")  # [B35 B8/P1]',
+    '+                return {"success": False, "error": _msg, "blocked_by": "step2_pin_not_routed"}  # [B35 B8/P1]',
+    '+            if step == 2:  # [B35 B8/P1] the new config and its pin must match, this one file only (owner 2.6)',
+    '+                _b35_err = _b35.pair_error(_b35_pin_before)  # [B35 B8/P1]',
+    '+                if _b35_err:  # [B35 B8/P1]',
+    '+                    logger.error("Step %d failed after exit 0: %s", step, _b35_err)  # [B35 B8/P1]',
+    '+                    print(f"❌ {_b35_err}")  # [B35 B8/P1]',
+    '+                    return _step1_stamp_pin_provenance(_w3_stamp({"success": False, "error": _b35_err,  # [B35 B8/P1]',
+    '+                                                                   "reason_lines": [_b35_err]}), _step1_pin, cmd)  # [B35 B8/P1]',
+]
+
+
+def _b35_undo(source):
+    """[B35 B8/P1] the source with each B35 line taken out; each must be there exactly once when any is."""
+    lines = source.split("\n")
+    if not any(B35_MARK in l for l in lines):
+        return source
+    for l in B35_PLUS:
+        assert lines.count(l[1:]) == 1, ("B35 line not in the source once", l)
+        lines.remove(l[1:])
+    assert not any(B35_MARK in l for l in lines), "a [B35 B8/P1] line not registered in B35_PLUS"
+    return "\n".join(lines)
+
+
 def _b109_patch_lines():
     import hashlib
     raw = B109_PATCH.read_bytes()
@@ -996,13 +1044,14 @@ def test_argv_builders_unchanged(W, W_base, tmp_path):
         watcher_source = _b143_b144_undo(watcher_source)
 
     w3_plus, w3_minus = _w3_patch_lines()
+    methods_source = _b35_undo(watcher_source)   # [B35 B8/P1] its lines out first; the diff below still sees them
     for name in ("run_step", "_build_retry_params", "_get_max_training_retries"):
         new = inspect.getsource(getattr(W.WatcherAgent, name)).splitlines(keepends=True)
         base = inspect.getsource(getattr(W_base.WatcherAgent, name)).splitlines(keepends=True)
         if name == "run_step" and hasattr(W, "check_step3_history_freshness"):
-            new = _watcher_method(name, watcher_source)
+            new = _watcher_method(name, methods_source)
         if any(S109B_MARK in l or "[R1-5(c)" in l or "[R1-7" in l for l in new):
-            new = _s109b_method(name, watcher_source)   # [s109b 2026-12-05] its lines undone; the other undos follow
+            new = _s109b_method(name, methods_source)   # [s109b 2026-12-05] its lines undone; the other undos follow
         if name == "run_step" and any("[W3 2026-11-27]" in l for l in new):
             # [W3 2026-11-27, owner decisions 1-2] the W3 owner patch makes the Step 5 run id in run_step and
             # stamps it on every returned result; those lines are its own (+ lines out of new, - lines out of base),
@@ -1084,10 +1133,14 @@ def test_argv_builders_unchanged(W, W_base, tmp_path):
         for l in (ITEM7_U3_PLUS if u3_on else []):
             assert l in rest, ("item 7 U3 line not added as recorded", l)
             rest.remove(l)
+        b35_on = any(B35_MARK in l for l in added)   # [B35 B8/P1] its own lines, all of them
+        for l in (B35_PLUS if b35_on else []):
+            assert l in rest, ("B35 line not added as recorded", l)
+            rest.remove(l)
         assert len(rest) == 9, rest            # 7-line import block (with comment, blank line) + 2 calls
         w2_replaced = len([l for l in w3_minus if "+" + l[1:] in w2])   # W2 lines the W3 patch rewrites
         assert len(added) - len(s0_plus) - len(n1_plus) - len(a6_plus) - (len(WATCHER_V2_PLUS) if wv2_on else 0) \
-            - s109b_n - len(b109_plus) - (len(ITEM7_U3_PLUS) if u3_on else 0) \
+            - s109b_n - len(b109_plus) - (len(ITEM7_U3_PLUS) if u3_on else 0) - (len(B35_PLUS) if b35_on else 0) \
             in ((9 + len(w2) - w2_replaced + len(w3_plus),) if w3_on
                 else (9, 9 + len(w2))), added
 

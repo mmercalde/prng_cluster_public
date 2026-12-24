@@ -89,6 +89,7 @@ BLOCK_REASONS = frozenset({
     "execution_set", "preflight_hard_failure", "dataset_authority_p0_5", "freshness_hard_failure",
     "freshness_skip", "step1_search_lookup_failed", "step1_no_open_search", "step1_search_complete",
     "step1_search_mismatch", "seed_domain_preflight", "step1_search_id_not_routed",
+    "step2_pin_not_routed",
     "step1_unauthorized_warm_start_pin", "step1_partial_warm_start_pin", "exception", "other",
 })
 REASONS = frozenset({"not_allowlisted", "type_mismatch", "out_of_bounds", "unapplied_llm_value",
@@ -594,6 +595,13 @@ class AppliedRecorder:
                     if value:
                         return "in_argv" if flag in cmd else "unresolved"
                     return "suppressed_flag" if flag not in cmd else "unresolved"
+                bfa = manifest.get("bool_flag_args") or {}   # [B35 B8/P1] exactly True -> its tokens
+                if key in bfa:
+                    toks = [str(t) for t in bfa[key]]
+                    hit = any(cmd[i:i + len(toks)] == toks for i in range(len(cmd)))
+                    if value is True:
+                        return "in_argv" if hit else "unresolved"
+                    return "suppressed_flag" if not hit else "unresolved"
                 return "filtered:not_routed"
             flag = "--" + p2c.get(key, key.replace("_", "-"))
             if isinstance(value, bool):

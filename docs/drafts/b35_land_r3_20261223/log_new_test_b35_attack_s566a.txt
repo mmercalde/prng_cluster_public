@@ -1,0 +1,86 @@
+.........F.............FFFFF                                             [100%]
+=================================== FAILURES ===================================
+____________ test_a4_preexisting_workspace_old_manifest_is_refused _____________
+/home/michael/s652a_scratch/new/tests/test_b35_attack_s566a.py:126: in test_a4_preexisting_workspace_old_manifest_is_refused
+    (tree / "agent_manifests" / "scorer_meta.json").write_bytes(git_show("agent_manifests/scorer_meta.json"))
+/home/michael/s652a_scratch/new/tests/test_b35_attack_s566a.py:37: in git_show
+    return subprocess.run(["git", "-C", str(ROOT), "show", f"{BASE_SHA}:{path}"],
+/usr/lib/python3.10/subprocess.py:526: in run
+    raise CalledProcessError(retcode, process.args,
+E   subprocess.CalledProcessError: Command '['git', '-C', '/home/michael/s652a_scratch/new', 'show', 'ffdec6d21a755b3bac158caca93aa2f76d173315:agent_manifests/scorer_meta.json']' returned non-zero exit status 128.
+__________________ test_a1_other_steps_argv_byte_identical[3] __________________
+tests/test_b35_attack_s566a.py:294: in test_a1_other_steps_argv_byte_identical
+    base = _load_base_watcher(tmp_path_factory.mktemp(f"base{step}"))
+tests/test_b35_attack_s566a.py:273: in _load_base_watcher
+    p.write_bytes(git_show("agents/watcher_agent.py"))
+tests/test_b35_attack_s566a.py:37: in git_show
+    return subprocess.run(["git", "-C", str(ROOT), "show", f"{BASE_SHA}:{path}"],
+/usr/lib/python3.10/subprocess.py:526: in run
+    raise CalledProcessError(retcode, process.args,
+E   subprocess.CalledProcessError: Command '['git', '-C', '/home/michael/s652a_scratch/new', 'show', 'ffdec6d21a755b3bac158caca93aa2f76d173315:agents/watcher_agent.py']' returned non-zero exit status 128.
+__________________ test_a1_other_steps_argv_byte_identical[4] __________________
+tests/test_b35_attack_s566a.py:294: in test_a1_other_steps_argv_byte_identical
+    base = _load_base_watcher(tmp_path_factory.mktemp(f"base{step}"))
+tests/test_b35_attack_s566a.py:273: in _load_base_watcher
+    p.write_bytes(git_show("agents/watcher_agent.py"))
+tests/test_b35_attack_s566a.py:37: in git_show
+    return subprocess.run(["git", "-C", str(ROOT), "show", f"{BASE_SHA}:{path}"],
+/usr/lib/python3.10/subprocess.py:526: in run
+    raise CalledProcessError(retcode, process.args,
+E   subprocess.CalledProcessError: Command '['git', '-C', '/home/michael/s652a_scratch/new', 'show', 'ffdec6d21a755b3bac158caca93aa2f76d173315:agents/watcher_agent.py']' returned non-zero exit status 128.
+__________________ test_a1_other_steps_argv_byte_identical[5] __________________
+tests/test_b35_attack_s566a.py:294: in test_a1_other_steps_argv_byte_identical
+    base = _load_base_watcher(tmp_path_factory.mktemp(f"base{step}"))
+tests/test_b35_attack_s566a.py:273: in _load_base_watcher
+    p.write_bytes(git_show("agents/watcher_agent.py"))
+tests/test_b35_attack_s566a.py:37: in git_show
+    return subprocess.run(["git", "-C", str(ROOT), "show", f"{BASE_SHA}:{path}"],
+/usr/lib/python3.10/subprocess.py:526: in run
+    raise CalledProcessError(retcode, process.args,
+E   subprocess.CalledProcessError: Command '['git', '-C', '/home/michael/s652a_scratch/new', 'show', 'ffdec6d21a755b3bac158caca93aa2f76d173315:agents/watcher_agent.py']' returned non-zero exit status 128.
+__________________ test_a1_other_steps_argv_byte_identical[6] __________________
+tests/test_b35_attack_s566a.py:294: in test_a1_other_steps_argv_byte_identical
+    base = _load_base_watcher(tmp_path_factory.mktemp(f"base{step}"))
+tests/test_b35_attack_s566a.py:273: in _load_base_watcher
+    p.write_bytes(git_show("agents/watcher_agent.py"))
+tests/test_b35_attack_s566a.py:37: in git_show
+    return subprocess.run(["git", "-C", str(ROOT), "show", f"{BASE_SHA}:{path}"],
+/usr/lib/python3.10/subprocess.py:526: in run
+    raise CalledProcessError(retcode, process.args,
+E   subprocess.CalledProcessError: Command '['git', '-C', '/home/michael/s652a_scratch/new', 'show', 'ffdec6d21a755b3bac158caca93aa2f76d173315:agents/watcher_agent.py']' returned non-zero exit status 128.
+________________ test_a1_step2_argv_differs_only_by_pin_tokens _________________
+/home/michael/s652a_scratch/new/tests/test_b35_attack_s566a.py:324: in test_a1_step2_argv_differs_only_by_pin_tokens
+    base = _load_base_watcher(tmp_path_factory.mktemp("base2"))
+/home/michael/s652a_scratch/new/tests/test_b35_attack_s566a.py:273: in _load_base_watcher
+    p.write_bytes(git_show("agents/watcher_agent.py"))
+/home/michael/s652a_scratch/new/tests/test_b35_attack_s566a.py:37: in git_show
+    return subprocess.run(["git", "-C", str(ROOT), "show", f"{BASE_SHA}:{path}"],
+/usr/lib/python3.10/subprocess.py:526: in run
+    raise CalledProcessError(retcode, process.args,
+E   subprocess.CalledProcessError: Command '['git', '-C', '/home/michael/s652a_scratch/new', 'show', 'ffdec6d21a755b3bac158caca93aa2f76d173315:agents/watcher_agent.py']' returned non-zero exit status 128.
+=============================== warnings summary ===============================
+agents/history/analysis_history.py:182
+  /home/michael/s652a_scratch/new/agents/history/analysis_history.py:182: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.12/migration/
+    class AnalysisHistory(BaseModel):
+
+agents/contexts/base_agent_context.py:43
+  /home/michael/s652a_scratch/new/agents/contexts/base_agent_context.py:43: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.12/migration/
+    class BaseAgentContext(BaseModel, ABC):
+
+agents/contexts/window_optimizer_context.py:27
+  /home/michael/s652a_scratch/new/agents/contexts/window_optimizer_context.py:27: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.12/migration/
+    class WindowOptimizerContext(BaseAgentContext):
+
+agents/full_agent_context.py:26
+  /home/michael/s652a_scratch/new/agents/full_agent_context.py:26: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.12/migration/
+    class FullAgentContext(BaseModel):
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_b35_attack_s566a.py::test_a4_preexisting_workspace_old_manifest_is_refused
+FAILED tests/test_b35_attack_s566a.py::test_a1_other_steps_argv_byte_identical[3]
+FAILED tests/test_b35_attack_s566a.py::test_a1_other_steps_argv_byte_identical[4]
+FAILED tests/test_b35_attack_s566a.py::test_a1_other_steps_argv_byte_identical[5]
+FAILED tests/test_b35_attack_s566a.py::test_a1_other_steps_argv_byte_identical[6]
+FAILED tests/test_b35_attack_s566a.py::test_a1_step2_argv_differs_only_by_pin_tokens
+6 failed, 22 passed, 4 warnings in 0.97s

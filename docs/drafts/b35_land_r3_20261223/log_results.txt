@@ -1,0 +1,13 @@
+base test_why_report_flags rc=1 secs=2 1 failed, 27 passed, 4 warnings, 4 errors in 1.39s
+base test_b35_step2_pin_default ABSENT
+base test_b35_attack_s566a ABSENT
+new test_why_report_flags rc=1 secs=2 1 failed, 27 passed, 4 warnings, 4 errors in 1.30s
+new test_b35_step2_pin_default rc=1 secs=1 7 failed, 80 passed, 4 warnings in 1.35s
+new test_b35_attack_s566a rc=1 secs=2 6 failed, 22 passed, 4 warnings in 0.97s
+DONE
+full_new test_why_report_flags rc=0 secs=31 32 passed, 4 warnings in 27.34s
+full_new test_b35_step2_pin_default rc=0 secs=55 87 passed, 4 warnings in 21.04s
+full_new test_b35_attack_s566a rc=0 secs=7 28 passed, 4 warnings in 4.71s
+full_base test_why_report_flags rc=0 secs=2 32 passed, 4 warnings in 1.69s
+full_base_plus_tests test_b35_step2_pin_default rc=1 secs=2 45 failed, 42 passed, 4 warnings in 2.01s
+full_base_plus_tests test_b35_attack_s566a rc=2 secs=1 4 warnings, 1 error in 0.63s

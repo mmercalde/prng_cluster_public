@@ -3042,6 +3042,9 @@ class WatcherAgent:
             for arg_name in flag_args:
                 if final_params.get(arg_name):
                     cmd.append(f"--{arg_name.replace('_', '-')}")
+            for arg_name, _b35_toks in (manifest_data.get("bool_flag_args") or {}).items():  # [B35 B8/P1] key exactly True -> its tokens
+                if final_params.get(arg_name) is True:  # [B35 B8/P1]
+                    cmd.extend(str(t) for t in _b35_toks)  # [B35 B8/P1]
         else:
             # Python scripts with named args (--key value)
             # Build reverse lookup from actions[0].args_map: param_name -> cli-arg
@@ -3133,6 +3136,22 @@ class WatcherAgent:
                 return {"success": False, "error": _msg,
                         "blocked_by": "step1_search_id_not_routed"}
 
+        _b35_pin_before = None  # [B35 B8/P1]
+        if step == 2:  # [B35 B8/P1] refuse before dispatch unless the built command carries the pin (owner 2026-12-22 3:12 PM, 2.4)
+            try:  # [B35 B8/P1]
+                from agents import watcher_step2_pin as _b35  # [B35 B8/P1]
+                _b35_ok = _b35.argv_carries_pin(cmd, cmd[1] if len(cmd) > 1 else None)  # [B35 B8/P1]
+                _b35_pin_before = _b35.snapshot() if _b35_ok else None  # [B35 B8/P1]
+            except Exception as _b35_e:  # [B35 B8/P1] the check could not run: refuse, fail closed
+                logger.error("Step 2 pin check did not run: %s", _b35_e)  # [B35 B8/P1]
+                _b35_ok = False  # [B35 B8/P1]
+            if not _b35_ok:  # [B35 B8/P1]
+                _msg = ("STEP2_PIN_NOT_ROUTED: the built Step 2 command does not carry "  # [B35 B8/P1]
+                        "--step2-config-mode pin, or its launcher does not declare that flag. "  # [B35 B8/P1]
+                        "A Step 2 run through WATCHER writes its pin; refused before dispatch.")  # [B35 B8/P1]
+                logger.error("Step %d blocked before dispatch: %s (argv %s)", step, _msg, cmd)  # [B35 B8/P1]
+                print(f"❌ {_msg}")  # [B35 B8/P1]
+                return {"success": False, "error": _msg, "blocked_by": "step2_pin_not_routed"}  # [B35 B8/P1]
         if step == 5: self._step5_output_dir = final_params.get("output_dir")  # [W2 2026-11-27] for the why-report flag
         logger.info(f"EXEC CMD: {' '.join(cmd)}")
         try:
@@ -3158,6 +3177,13 @@ class WatcherAgent:
                     "error": result.stderr[:500],
                     "reason_lines": _reason,
                 }), _step1_pin, cmd)
+            if step == 2:  # [B35 B8/P1] the new config and its pin must match, this one file only (owner 2.6)
+                _b35_err = _b35.pair_error(_b35_pin_before)  # [B35 B8/P1]
+                if _b35_err:  # [B35 B8/P1]
+                    logger.error("Step %d failed after exit 0: %s", step, _b35_err)  # [B35 B8/P1]
+                    print(f"❌ {_b35_err}")  # [B35 B8/P1]
+                    return _step1_stamp_pin_provenance(_w3_stamp({"success": False, "error": _b35_err,  # [B35 B8/P1]
+                                                                   "reason_lines": [_b35_err]}), _step1_pin, cmd)  # [B35 B8/P1]
 
             # POST-STEP CLEANUP (Team Beta Item C)
             self._run_post_step_cleanup(step)

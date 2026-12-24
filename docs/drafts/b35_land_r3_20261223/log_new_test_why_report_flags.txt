@@ -1,0 +1,60 @@
+....F.EEEE......................                                         [100%]
+==================================== ERRORS ====================================
+__________ ERROR at setup of test_no_flags_identical_to_base[proceed] __________
+tests/test_why_report_flags.py:257: in W_base
+    src = subprocess.run(["git", "-C", str(WORKTREE), "show", f"{BASE_REV}:agents/watcher_agent.py"],
+/usr/lib/python3.10/subprocess.py:526: in run
+    raise CalledProcessError(retcode, process.args,
+E   subprocess.CalledProcessError: Command '['git', '-C', '/home/michael/s652a_scratch/new', 'show', '7f28109:agents/watcher_agent.py']' returned non-zero exit status 128.
+______ ERROR at setup of test_no_flags_identical_to_base[retry_exhausted] ______
+tests/test_why_report_flags.py:257: in W_base
+    src = subprocess.run(["git", "-C", str(WORKTREE), "show", f"{BASE_REV}:agents/watcher_agent.py"],
+/usr/lib/python3.10/subprocess.py:526: in run
+    raise CalledProcessError(retcode, process.args,
+E   subprocess.CalledProcessError: Command '['git', '-C', '/home/michael/s652a_scratch/new', 'show', '7f28109:agents/watcher_agent.py']' returned non-zero exit status 128.
+_ ERROR at setup of test_no_flags_identical_to_base[retry_retry_then_healthy] __
+tests/test_why_report_flags.py:257: in W_base
+    src = subprocess.run(["git", "-C", str(WORKTREE), "show", f"{BASE_REV}:agents/watcher_agent.py"],
+/usr/lib/python3.10/subprocess.py:526: in run
+    raise CalledProcessError(retcode, process.args,
+E   subprocess.CalledProcessError: Command '['git', '-C', '/home/michael/s652a_scratch/new', 'show', '7f28109:agents/watcher_agent.py']' returned non-zero exit status 128.
+________________ ERROR at setup of test_argv_builders_unchanged ________________
+tests/test_why_report_flags.py:257: in W_base
+    src = subprocess.run(["git", "-C", str(WORKTREE), "show", f"{BASE_REV}:agents/watcher_agent.py"],
+/usr/lib/python3.10/subprocess.py:526: in run
+    raise CalledProcessError(retcode, process.args,
+E   subprocess.CalledProcessError: Command '['git', '-C', '/home/michael/s652a_scratch/new', 'show', '7f28109:agents/watcher_agent.py']' returned non-zero exit status 128.
+=================================== FAILURES ===================================
+_______________________ test_state_files_are_git_ignored _______________________
+tests/test_why_report_flags.py:198: in test_state_files_are_git_ignored
+    assert r.returncode == 0, credit("GITIGNORE") + f" not ignored: {p}"
+E   AssertionError: [CREDIT:GITIGNORE] not ignored: diagnostics_outputs/why_report_flags.jsonl
+E   assert 128 == 0
+E    +  where 128 = CompletedProcess(args=['git', '-C', '/home/michael/s652a_scratch/new', 'check-ignore', '-q', '--no-index', 'diagnostics_outputs/why_report_flags.jsonl'], returncode=128).returncode
+----------------------------- Captured stderr call -----------------------------
+fatal: not a git repository (or any of the parent directories): .git
+=============================== warnings summary ===============================
+tests/test_why_report_flags.py::test_no_flags_identical_to_base[proceed]
+  /home/michael/s652a_scratch/new/agents/history/analysis_history.py:182: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.12/migration/
+    class AnalysisHistory(BaseModel):
+
+tests/test_why_report_flags.py::test_no_flags_identical_to_base[proceed]
+  /home/michael/s652a_scratch/new/agents/contexts/base_agent_context.py:43: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.12/migration/
+    class BaseAgentContext(BaseModel, ABC):
+
+tests/test_why_report_flags.py::test_no_flags_identical_to_base[proceed]
+  /home/michael/s652a_scratch/new/agents/contexts/window_optimizer_context.py:27: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.12/migration/
+    class WindowOptimizerContext(BaseAgentContext):
+
+tests/test_why_report_flags.py::test_no_flags_identical_to_base[proceed]
+  /home/michael/s652a_scratch/new/agents/full_agent_context.py:26: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.12/migration/
+    class FullAgentContext(BaseModel):
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_why_report_flags.py::test_state_files_are_git_ignored - Ass...
+ERROR tests/test_why_report_flags.py::test_no_flags_identical_to_base[proceed]
+ERROR tests/test_why_report_flags.py::test_no_flags_identical_to_base[retry_exhausted]
+ERROR tests/test_why_report_flags.py::test_no_flags_identical_to_base[retry_retry_then_healthy]
+ERROR tests/test_why_report_flags.py::test_argv_builders_unchanged - subproce...
+1 failed, 27 passed, 4 warnings, 4 errors in 1.30s

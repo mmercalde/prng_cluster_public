@@ -26,12 +26,16 @@ sys.path.insert(0, str(REPO))
 import agents.watcher_agent as WA  # noqa: E402
 from miner import dataset_authority as dsauth  # noqa: E402
 from utils import step1_search_ledger as ledger_mod  # noqa: E402
+from utils import step2_config  # noqa: E402
 
 SOURCE = (REPO / "agents" / "watcher_agent.py").read_text()
 PINS = dict(warm_start_window=12, warm_start_offset=25, warm_start_skip_min=6, warm_start_skip_max=99,
             warm_start_fwd_thresh=0.5, warm_start_rev_thresh=0.5, warm_start_session_idx=0)
 PARAMS = {"max_seeds": 1000, "window_trials": 1, "seed_start": 0}
 RANGE = (5000, 9000)
+SCORER = {"residue_mod_1": 8, "residue_mod_2": 100, "residue_mod_3": 1000, "max_offset": 5,
+          "temporal_window_size": 60, "temporal_num_windows": 4, "min_confidence_threshold": 0.1,
+          "hidden_layers": "128_64", "dropout": 0.2, "learning_rate": 0.001, "batch_size": 64}
 EXIT = 3
 SLEEP = time.sleep      # the rig replaces time.sleep; a process that must really wait uses this one
 
@@ -61,6 +65,8 @@ class Rig:
         self.texts, self.break_parent = [], False
         mp.chdir(tmp)
         (tmp / "results").mkdir()
+        launcher = "run_scorer_meta_optimizer.sh"      # [B35] WATCHER reads it for the pin flag; never run here
+        (tmp / launcher).write_bytes((REPO / launcher).read_bytes())
         if policy is not None:
             (tmp / "watcher_policies.json").write_text(json.dumps({"step1_loopback": policy}))
         frozen = types.SimpleNamespace(version_id="v1", sha256="d" * 64, manifest_sha256="m" * 64,
@@ -110,7 +116,10 @@ class Rig:
             Path("optimal_window_config.json").write_text(json.dumps(
                 {"window_size": 1, "offset": 2, "pad": "x" * 60}))
         elif step == 2:
-            Path("optimal_scorer_config.json").write_text(json.dumps({"residue_mod_1": 3, "pad": "x" * 60}))
+            step2_config.write_config_and_pin(          # [B35] a valid pair, a new study (so a new pin) each run
+                dict(SCORER), "optimal_scorer_config.json",
+                producer={"study_name": f"rig_{time.time_ns()}", "best_trial_number": 0},
+                inputs={"survivors_npz": {"sha256": "0" * 64}})
         elif step == 3:
             seeds = self.seeds[:len(self.seeds) - self.drop_scored]
             Path("survivors_with_scores.json").write_text(json.dumps([{"seed": int(x)} for x in seeds]))

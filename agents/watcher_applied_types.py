@@ -111,6 +111,9 @@ REGISTRY = {
         "chunk_size": _i(1, 1000000), "scorer_trials": _i(1, 100000),
         "match_weight": _f(0.0, 10.0), "residue_weight": _f(0.0, 10.0), "temporal_weight": _f(0.0, 10.0),
         "min_score_threshold": _f(0.0, 1.0),
+        # [B35 B8/P1] owner 2026-12-22 3:12 PM, 2.5: the pin setting's type now (strict bool); its
+        # ParameterSpec registers with B34 (agents/registry/parameter_registry.py is not changed here).
+        "step2_config_pin": B,
     },
     3: {
         "survivors": P, "config": P, "train_history": P, "holdout_history": P,

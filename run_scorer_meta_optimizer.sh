@@ -38,6 +38,10 @@ MIN_COLLECTED=""
 # switch off nothing new is written). pin = also write optimal_scorer_config.pin.json, binding
 # the config to this study and to the survivor NPZ (utils/step2_config.py).
 STEP2_CONFIG_MODE="off"
+# [B35 B8/P1] (owner 2026-12-22 3:12 PM, point 2.3) strict values, and two mode flags that disagree are a
+# usage error (exit 2, before any side effect). A misspelling of the flag is refused, not taken as TRIALS
+# or dropped; other unknown arguments behave as before.
+_B35_MODE_SEEN=""
 
 while [[ $# -gt 0 ]]; do
     case $1 in
@@ -54,8 +58,22 @@ while [[ $# -gt 0 ]]; do
             shift 2
             ;;
         --step2-config-mode)
+            if [[ $# -lt 2 ]]; then   # [B35 B8/P1] a missing value is a usage error, not 'unbound variable'
+                echo "ERROR: --step2-config-mode needs a value: off or pin" >&2
+                exit 2
+            fi
+            if [[ -n "$_B35_MODE_SEEN" && "$2" != "$STEP2_CONFIG_MODE" ]]; then   # [B35 B8/P1]
+                echo "ERROR: --step2-config-mode given twice with different values ('$STEP2_CONFIG_MODE', '$2')" >&2
+                exit 2
+            fi
             STEP2_CONFIG_MODE=$2
+            _B35_MODE_SEEN=1
             shift 2
+            ;;
+        --step2-config-mode=*|--step2[-_]*|--step2config*|--*config[-_]mode*|--*config[-_]pin*)
+            # [B35 B8/P1] looks like the mode flag misspelled; refused rather than ignored
+            echo "ERROR: unknown option '$1'; the Step 2 mode flag is: --step2-config-mode off|pin" >&2
+            exit 2
             ;;
         *)
             if [ -z "$TRIALS" ]; then

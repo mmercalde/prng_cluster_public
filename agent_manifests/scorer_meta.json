@@ -123,7 +123,8 @@
     "study_name": "scorer_meta_opt",
     "study_db": "sqlite:///optuna_studies/scorer_meta.db",
     "output": "scorer_jobs.json",
-    "sample_size": 450
+    "sample_size": 450,
+    "step2_config_pin": true
   },
   "evaluation_params": {
     "confidence_formula": "bit_length",
@@ -140,6 +141,13 @@
   "flag_args": [
     "legacy_scoring"
   ],
+  "bool_flag_args": {
+    "step2_config_pin": [
+      "--step2-config-mode",
+      "pin"
+    ]
+  },
+  "_bool_flag_args_note": "B35 B8/P1 (owner 2026-12-22 3:12 PM): WATCHER runs Step 2 with its pin. A bool_flag_args key whose value is exactly true adds its tokens to the command; any other value adds nothing, and WATCHER then refuses Step 2 before dispatch (STEP2_PIN_NOT_ROUTED). step2_apply stays off (Steps 3 and 5 manifests unchanged).",
   "evaluation_type": "file_exists",
   "disable_llm_parsing": true,
   "disable_heuristic_parsing": true,
