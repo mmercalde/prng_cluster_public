@@ -1,0 +1,29 @@
+# B156 on SER8, NEW only. Base aafa0c09e7b9eacc56762ff55225ef9f1540bbb7. Tab-separated run2.sh list.
+# Tree /home/michael/tfm_proofs/b156-20261223/NEW_0; output /home/michael/tfm_proofs/b156-20261223/OUT; self-tests /home/michael/tfm_proofs/b156-20261223/st.
+# See READY_B156.md for VM101 exclusions.
+script	scripts/todo_landing_check.py	--base	aafa0c09e7b9eacc56762ff55225ef9f1540bbb7	--include-untracked	CUDA_VISIBLE_DEVICES=	S88_FORCE_LGBM_CPU=1	NUMEXPR_NUM_THREADS=2	TIMEOUT=7200
+script	docs/drafts/ser8_proof_lists_20261223/B156/b156_driver.py	unittest	tests/test_b156_proof_lane.py	CUDA_VISIBLE_DEVICES=	S88_FORCE_LGBM_CPU=1	NUMEXPR_NUM_THREADS=2	TIMEOUT=7200
+script	docs/drafts/ser8_proof_lists_20261223/B156/b156_driver.py	pytest	tests/test_b156_proof_lane_attack_s455a.py	CUDA_VISIBLE_DEVICES=	S88_FORCE_LGBM_CPU=1	NUMEXPR_NUM_THREADS=2	TIMEOUT=7200
+script	docs/drafts/ser8_proof_lists_20261223/B156/b156_driver.py	pytest	tests/test_b156_proof_lane_attack_s464a.py	CUDA_VISIBLE_DEVICES=	S88_FORCE_LGBM_CPU=1	NUMEXPR_NUM_THREADS=2	TIMEOUT=7200
+script	docs/drafts/ser8_proof_lists_20261223/B156/b156_driver.py	pytest	tests/test_b156_proof_lane_attack_s469a.py	CUDA_VISIBLE_DEVICES=	S88_FORCE_LGBM_CPU=1	NUMEXPR_NUM_THREADS=2	TIMEOUT=7200
+script	docs/drafts/ser8_proof_lists_20261223/B156/b156_driver.py	pytest	tests/test_b156_proof_lane_attack_s480a.py	CUDA_VISIBLE_DEVICES=	S88_FORCE_LGBM_CPU=1	NUMEXPR_NUM_THREADS=2	TIMEOUT=7200
+pytest	tests/test_why_report_flags.py	CUDA_VISIBLE_DEVICES=	S88_FORCE_LGBM_CPU=1	NUMEXPR_NUM_THREADS=2	TIMEOUT=7200
+pytest	tests/test_switch_check.py	E2E_SELFTEST_DIR=/home/michael/tfm_proofs/b156-20261223/st/e2e_switch	CUDA_VISIBLE_DEVICES=	S88_FORCE_LGBM_CPU=1	NUMEXPR_NUM_THREADS=2	TIMEOUT=7200
+pytest	tests/test_registry_repair.py	CUDA_VISIBLE_DEVICES=	S88_FORCE_LGBM_CPU=1	NUMEXPR_NUM_THREADS=2	TIMEOUT=7200
+pytest	tests/test_registry_ll_register.py	E2E_SELFTEST_DIR=/home/michael/tfm_proofs/b156-20261223/st/e2e_llreg	CUDA_VISIBLE_DEVICES=	S88_FORCE_LGBM_CPU=1	NUMEXPR_NUM_THREADS=2	TIMEOUT=7200
+pytest	tests/test_b39_s149_no_alias_write.py	CUDA_VISIBLE_DEVICES=	S88_FORCE_LGBM_CPU=1	NUMEXPR_NUM_THREADS=2	TIMEOUT=7200
+pytest	tests/test_b106_finalizer_alias_guard.py	CUDA_VISIBLE_DEVICES=	S88_FORCE_LGBM_CPU=1	NUMEXPR_NUM_THREADS=2	TIMEOUT=7200
+pytest	tests/test_b107_trial_end_flush.py	CUDA_VISIBLE_DEVICES=	S88_FORCE_LGBM_CPU=1	NUMEXPR_NUM_THREADS=2	TIMEOUT=7200
+pytest	tests/test_watcher_dispatch_nollm_notify.py	CUDA_VISIBLE_DEVICES=	S88_FORCE_LGBM_CPU=1	NUMEXPR_NUM_THREADS=2	TIMEOUT=7200
+pytest	tests/test_watcher_retries_zero_r18.py	CUDA_VISIBLE_DEVICES=	S88_FORCE_LGBM_CPU=1	NUMEXPR_NUM_THREADS=2	TIMEOUT=7200
+pytest	tests/test_benching_switch.py	CUDA_VISIBLE_DEVICES=	S88_FORCE_LGBM_CPU=1	NUMEXPR_NUM_THREADS=2	TIMEOUT=7200
+pytest	tests/test_r19_score_carryover.py	CUDA_VISIBLE_DEVICES=	S88_FORCE_LGBM_CPU=1	NUMEXPR_NUM_THREADS=2	TIMEOUT=7200
+pytest	tests/test_walk_forward_gate_core.py	CUDA_VISIBLE_DEVICES=	S88_FORCE_LGBM_CPU=1	NUMEXPR_NUM_THREADS=2	TIMEOUT=7200
+pytest	tests/test_b136_step5_all_families_failed.py	CUDA_VISIBLE_DEVICES=	S88_FORCE_LGBM_CPU=1	NUMEXPR_NUM_THREADS=2	TIMEOUT=7200
+pytest	tests/test_proof_select.py	CUDA_VISIBLE_DEVICES=	S88_FORCE_LGBM_CPU=1	NUMEXPR_NUM_THREADS=2	TIMEOUT=7200
+pytest	tests/test_proof_select_measured.py	CUDA_VISIBLE_DEVICES=	S88_FORCE_LGBM_CPU=1	NUMEXPR_NUM_THREADS=2	TIMEOUT=7200
+script	tests/test_s81b_stale_chunk_off.py	--out	logs/proof_b156/s81b	CUDA_VISIBLE_DEVICES=	S88_FORCE_LGBM_CPU=1	NUMEXPR_NUM_THREADS=2	TIMEOUT=7200
+script	tests/test_selfplay_trend_record.py	CUDA_VISIBLE_DEVICES=	S88_FORCE_LGBM_CPU=1	NUMEXPR_NUM_THREADS=2	TIMEOUT=7200
+script	tests/test_step3_stale_chunk_repro.py	--out	logs/proof_b156/step3_stale_chunk_repro	CUDA_VISIBLE_DEVICES=	S88_FORCE_LGBM_CPU=1	NUMEXPR_NUM_THREADS=2	TIMEOUT=7200
+pytest	tests/test_step6_open_items_h2_s5_a6.py	CUDA_VISIBLE_DEVICES=	S88_FORCE_LGBM_CPU=1	NUMEXPR_NUM_THREADS=2	TIMEOUT=7200
+pytest	tests/test_todo_landing_check.py	CUDA_VISIBLE_DEVICES=	S88_FORCE_LGBM_CPU=1	NUMEXPR_NUM_THREADS=2	TIMEOUT=7200

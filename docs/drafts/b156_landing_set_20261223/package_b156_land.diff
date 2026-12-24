@@ -1,0 +1,3534 @@
+diff --git a/scripts/proof_lane.py b/scripts/proof_lane.py
+new file mode 100644
+index 0000000..23c1642
+--- /dev/null
++++ b/scripts/proof_lane.py
+@@ -0,0 +1,812 @@
++#!/usr/bin/env python3
++"""Run a lead-selected suite list in a clone marked by lane setup at
++.git/proof-lane-disposable.
++"""
++
++import argparse
++from contextlib import contextmanager, nullcontext
++import fcntl
++from fnmatch import fnmatchcase
++import hashlib
++import json
++import os
++from pathlib import Path
++import re
++import shlex
++import socket
++import signal
++import stat
++import subprocess
++import sys
++import tempfile
++import time
++from urllib.parse import unquote, urlsplit
++
++
++POLICY = Path(__file__).with_name("proof_lane_policy.conf")
++SHARED_LOCK = Path(f"/tmp/tfm-proof-lane-{os.getuid()}.lock")
++DISPOSABLE_MARKER = "proof-lane-disposable"
++REMOTE_SETTINGS = (r"^(remote\..+\.(url|pushurl)|remote\.pushdefault|"
++                   r"branch\..+\.(remote|pushremote)|url\..+\.(insteadof|pushinsteadof))$")
++URL_REWRITES = ("insteadof", "pushinsteadof")
++stop_signal = None
++
++
++def digest(contents):
++    return hashlib.sha256(contents).hexdigest()
++
++
++def file_digest(path):
++    checksum = hashlib.sha256()
++    with path.open("rb") as stream:
++        for chunk in iter(lambda: stream.read(65536), b""):
++            checksum.update(chunk)
++    return checksum.hexdigest()
++
++
++def request_stop(signum, _frame):
++    global stop_signal
++    stop_signal = signum
++
++
++def check_stop():
++    if stop_signal is not None:
++        raise ValueError(f"received {signal.Signals(stop_signal).name}")
++
++
++def command_env():
++    env = {key: val for key, val in os.environ.items() if not key.startswith("GIT_")}
++    env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL="/dev/null")
++    return env
++
++
++def suite_env(policy, tmp):
++    env = {key: value for key, value in os.environ.items()
++           if any(fnmatchcase(key, pattern) for pattern in policy["suite_env"])}
++    env.update(TMPDIR=str(tmp), CUDA_VISIBLE_DEVICES="",
++               GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL="/dev/null",
++               GIT_ALLOW_PROTOCOL="file")
++    return env
++
++
++def git(repo, *args, check=True, input_bytes=None, env=None):
++    return subprocess.run(
++        ["git", "-C", str(repo), *args],
++        env=command_env() if env is None else env, input=input_bytes,
++        stdin=subprocess.DEVNULL if input_bytes is None else None,
++        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=check,
++    )
++
++
++def git_text(repo, *args):
++    return git(repo, *args).stdout.decode().strip()
++
++
++@contextmanager
++def locked(path, *, nonblocking=False, wait_seconds=None):
++    fd = os.open(path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
++    try:
++        info = os.fstat(fd)
++        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_nlink != 1:
++            raise ValueError(f"unsafe lock file: {path}")
++        if wait_seconds is None:
++            flags = fcntl.LOCK_EX | (fcntl.LOCK_NB if nonblocking else 0)
++            fcntl.flock(fd, flags)
++        else:
++            deadline = time.monotonic() + wait_seconds
++            while True:
++                check_stop()
++                try:
++                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
++                    break
++                except BlockingIOError:
++                    remaining = deadline - time.monotonic()
++                    if remaining <= 0:
++                        raise ValueError(f"shared lock wait timed out after {wait_seconds}s: {path}")
++                    time.sleep(min(remaining, 0.05))
++        yield fd
++    finally:
++        os.close(fd)
++
++
++def read_suites(contents):
++    suites = []
++    for number, line in enumerate(contents.decode().splitlines(), 1):
++        fields = shlex.split(line, comments=True)
++        if not fields:
++            continue
++        if len(fields) < 2 or fields[0] not in ("sc", "py"):
++            raise ValueError(f"suite list line {number}: expected py|sc path [args...]")
++        kind, name, *args = fields
++        path = Path(name)
++        if path.is_absolute() or ".." in path.parts or path.suffix != ".py":
++            raise ValueError(f"suite list line {number}: expected a clone-relative Python file")
++        suites.append((kind, path.as_posix(), args))
++    if not suites:
++        raise ValueError("empty suite list")
++    return suites
++
++
++def guard_seconds(policy, name, args):
++    override = policy["suite_seconds"].get(name, {})
++    if isinstance(override, int):
++        return override
++    part = "default"
++    for index, arg in enumerate(args):
++        if arg == "--part" and index + 1 < len(args):
++            part = args[index + 1]
++        elif arg.startswith("--part="):
++            part = arg.split("=", 1)[1]
++    return override.get(part, override.get("default", policy["default_seconds"]))
++
++
++def valid_seconds(value):
++    if type(value) is not int or not 1 <= value <= sys.maxsize:
++        raise ValueError("timeouts, lock wait and kill grace must be positive integer seconds")
++    return value
++
++
++def normalize_remote(url):
++    url = url.strip()
++    if "://" in url:
++        parsed = urlsplit(url)
++        host, path = parsed.hostname, unquote(parsed.path)
++        if parsed.scheme.lower() == "file" and host in (None, "localhost"):
++            return path.rstrip("/").removesuffix(".git")
++    else:
++        scp = re.fullmatch(r"(?:[^@/:]+@)?([^/:]+):(.+)", url)
++        if scp is None:
++            return url.rstrip("/").removesuffix(".git")
++        host, path = scp.groups()
++    if not host or not path.strip("/"):
++        raise ValueError("expected a repository URL with a host and path")
++    host = host.rstrip(".").lower()
++    path = path.strip("/")
++    if host in ("github.com", "ssh.github.com"):
++        host = "github.com"
++        path = path.lower()
++    return f"{host}/{path.removesuffix('.git')}"
++
++
++def read_policy(contents):
++    def unique_keys(pairs):
++        result = {}
++        for key, value in pairs:
++            if key in result:
++                raise ValueError(f"duplicate policy key {key!r}")
++            result[key] = value
++        return result
++
++    policy = json.loads(contents, object_pairs_hook=unique_keys)
++    required = {"serial_suites", "default_seconds", "suite_seconds",
++                "kill_grace_seconds", "shared_lock_wait_seconds", "protected_remote_urls",
++                "real_checkouts", "suite_env"}
++    if not isinstance(policy, dict) or policy.keys() != required:
++        raise ValueError(f"policy must contain exactly {', '.join(sorted(required))}")
++    for key in ("serial_suites", "protected_remote_urls"):
++        if not isinstance(policy[key], list) or any(
++                not isinstance(item, str) or not item.strip() or "\x00" in item
++                for item in policy[key]):
++            raise ValueError(f"policy {key} must be a list of nonempty strings")
++    if not policy["protected_remote_urls"]:
++        raise ValueError("policy must name the protected remote URLs")
++    policy["protected_remote_urls"] = {normalize_remote(url)
++                                       for url in policy["protected_remote_urls"]}
++    checkouts = policy["real_checkouts"]
++    if not isinstance(checkouts, dict) or not checkouts or any(
++            not host or host != host.lower() or
++            (path is not None and (not isinstance(path, str) or "\x00" in path
++                                   or not Path(path).is_absolute()))
++            for host, path in checkouts.items()):
++        raise ValueError("policy real_checkouts must map lowercase hostnames to absolute paths or null")
++    names = policy["suite_env"]
++    if not isinstance(names, list) or any(
++            not isinstance(name, str) or (name != "LC_*" and
++                                         not re.fullmatch(r"[A-Z_][A-Z0-9_]*", name))
++            or (name.startswith("GIT_") and name not in
++                ("GIT_CONFIG_NOSYSTEM", "GIT_CONFIG_GLOBAL"))
++            for name in names):
++        raise ValueError("policy suite_env must list environment names (LC_* is allowed)")
++    for key in ("default_seconds", "kill_grace_seconds", "shared_lock_wait_seconds"):
++        valid_seconds(policy[key])
++    overrides = policy["suite_seconds"]
++    if not isinstance(overrides, dict):
++        raise ValueError("policy suite_seconds must be a mapping")
++    for override in overrides.values():
++        if isinstance(override, dict):
++            for seconds in override.values():
++                valid_seconds(seconds)
++        else:
++            valid_seconds(override)
++    return policy
++
++
++def checkout_identity(policy):
++    host = socket.gethostname().lower()
++    if host not in policy["real_checkouts"]:
++        raise ValueError(f"no real checkout policy for host {host}")
++    path = policy["real_checkouts"][host]
++    if path is None:
++        return None
++    info = Path(path).stat()
++    if not stat.S_ISDIR(info.st_mode):
++        raise ValueError(f"policy real checkout is not a directory: {path}")
++    return info.st_dev, info.st_ino
++
++
++def path_identity(path, *, follow_symlinks=True):
++    info = path.stat(follow_symlinks=follow_symlinks)
++    return info.st_dev, info.st_ino
++
++
++def has_identity(path, identity):
++    if identity is None:
++        return False
++    try:
++        return path_identity(path) == identity
++    except (FileNotFoundError, NotADirectoryError):
++        return False
++
++
++def remote_settings(repo, includes, *scope, pattern=REMOTE_SETTINGS):
++    result = git(repo, "config", *scope, includes, "--null",
++                 "--get-regexp", pattern, check=False)
++    if result.returncode == 1:
++        return []
++    result.check_returncode()
++    entries = []
++    for record in result.stdout.decode().split("\0")[:-1]:
++        key, _, value = record.partition("\n")
++        entries.append((key, value))
++    return entries
++
++
++def legacy_remotes(repo):
++    for kind in ("branches", "remotes"):
++        directory = repo / ".git" / kind
++        if directory.is_symlink() or (directory.exists() and not directory.is_dir()):
++            raise ValueError(f"unsafe legacy remote directory: {directory}")
++        for path in sorted(directory.rglob("*")):
++            if not path.is_symlink() and path.is_dir():
++                continue
++            if not path.is_file():
++                raise ValueError(f"unsafe legacy remote file: {path}")
++            yield kind, path
++
++
++def local_destination(repo, url):
++    if "://" in url:
++        parsed = urlsplit(url)
++        if parsed.scheme.lower() != "file" or parsed.hostname not in (None, "localhost"):
++            return None
++        url = unquote(parsed.path)
++    elif re.match(r"^[^/]+:", url):
++        return None
++    return repo / Path(url).expanduser()
++
++
++def verify_disposable(repo, policy):
++    identity = checkout_identity(policy)
++    if has_identity(repo, identity):
++        raise ValueError("--repo resolves to the real checkout")
++    if identity is not None:
++        checkout = Path(policy["real_checkouts"][socket.gethostname().lower()]).resolve(strict=True)
++        repo_identity = path_identity(repo)
++        if any(has_identity(parent, repo_identity) for parent in checkout.parents):
++            raise ValueError("--repo contains the real checkout")
++    verify_marker(repo)
++    routes = []
++    rewrites = {kind: [] for kind in URL_REWRITES}
++    for key, value in remote_settings(repo, "--includes"):
++        if key.startswith("url."):
++            target, kind = key[4:].rsplit(".", 1)
++            rewrites[kind].append((value, target))
++            routes.extend(((key, target), (key, value)))
++        else:
++            routes.append((key, value))
++    for kind, path in legacy_remotes(repo):
++        lines = path.read_text().splitlines()
++        label = str(path.relative_to(repo))
++        if kind == "branches" and lines:
++            routes.append((label, lines[0].split("#", 1)[0].strip()))
++        elif kind == "remotes":
++            routes.extend((label, line[4:].strip()) for line in lines if line.startswith("URL:"))
++
++    def protected(url):
++        if not url:
++            return False
++        try:
++            normalized = normalize_remote(url)
++        except ValueError:
++            normalized = None
++        if normalized in policy["protected_remote_urls"]:
++            return True
++        local = local_destination(repo, url)
++        return local is not None and (has_identity(local, identity) or
++                                      (local.name == ".git" and has_identity(local.parent, identity)))
++
++    for label, url in routes:
++        if protected(url):
++            raise ValueError(f"remote source {label!r} uses a protected repository URL")
++        for rules in rewrites.values():
++            match = max(((prefix, target) for prefix, target in rules if url.startswith(prefix)),
++                        key=lambda rule: len(rule[0]), default=None)
++            if match is not None and protected(match[1] + url[len(match[0]):]):
++                raise ValueError(f"remote source {label!r} resolves to a protected repository URL")
++    return identity
++
++
++def verify_marker(repo):
++    marker = repo / ".git" / DISPOSABLE_MARKER
++    if marker.is_symlink() or not marker.is_file():
++        raise ValueError(f"disposable lane marker missing: .git/{DISPOSABLE_MARKER}")
++
++
++def disable_routes(repo):
++    worktree_config = git(repo, "config", "--local", "--includes", "--type=bool",
++                          "--get", "extensions.worktreeConfig", check=False)
++    if worktree_config.returncode != 1:
++        worktree_config.check_returncode()
++        if worktree_config.stdout.strip() == b"true":
++            # git remote remove only edits the local config, so clear this scope first.
++            worktree_pattern = REMOTE_SETTINGS + r"|^remote\..+\..+$"
++            worktree_keys = {key for key, _ in remote_settings(
++                repo, "--no-includes", "--worktree", pattern=worktree_pattern)}
++            for key in sorted(worktree_keys):
++                git(repo, "config", "--worktree", "--unset-all", key)
++    for remote in git_text(repo, "remote").splitlines():
++        git(repo, "remote", "remove", remote)
++    for key in sorted({key for key, _ in remote_settings(repo, "--no-includes", "--local")}):
++        git(repo, "config", "--local", "--unset-all", key)
++    remaining = remote_settings(repo, "--includes")
++    if any(key.startswith("url.") for key, _ in remaining):
++        raise ValueError("NEW still has a Git URL rewrite in included config")
++    if remaining or git_text(repo, "remote"):
++        raise ValueError("NEW still has a Git remote source in included config")
++    for _, path in list(legacy_remotes(repo)):
++        path.unlink()
++
++
++def package_tree(repo, base, package, scratch):
++    # The temporary repository shares objects only. Its config and index are independent.
++    with tempfile.TemporaryDirectory(prefix="package-tree-", dir=scratch) as folder:
++        reference = Path(folder)
++        object_format = git_text(repo, "rev-parse", "--show-object-format")
++        git(reference, "init", "--quiet", "--bare", "--template=", f"--object-format={object_format}")
++        env = dict(command_env(), GIT_INDEX_FILE=str(reference / "package.index"),
++                   GIT_OBJECT_DIRECTORY=str(repo / ".git" / "objects"))
++        git(reference, "read-tree", base, env=env)
++        git(reference, "apply", "--cached", "-", input_bytes=package, env=env)
++        return git(reference, "write-tree", env=env).stdout.decode().strip()
++
++
++class LaneStop(ValueError):
++    def __init__(self, message, **fields):
++        super().__init__(message)
++        self.fields = fields
++
++
++def prepare(repo, base, package, scratch, emit):
++    if git_text(repo, "rev-parse", "--verify", "HEAD") != base:
++        raise ValueError(f"{repo}: HEAD must equal the requested base {base}")
++    if git_text(repo, "status", "--porcelain", "--untracked-files=no"):
++        raise ValueError(f"{repo}: tracked files or the index have local changes")
++    if git_text(repo, "ls-files", "--", "data"):
++        raise ValueError(f"{repo}: data/ must be untracked")
++    if package is None:
++        return base
++
++    disable_routes(repo)
++    # A path below a regular file cannot be a repository, even if it is created elsewhere.
++    with tempfile.NamedTemporaryFile(prefix="push-probe-", dir=scratch) as blocker:
++        target = str(Path(blocker.name) / "missing.git")
++        env = dict(command_env(), GIT_TERMINAL_PROMPT="0")
++        probe = git(repo, "push", "--dry-run", "--no-verify", target,
++                    "HEAD:refs/heads/proof-lane-push-probe", check=False, env=env)
++    emit("push_probe", rc=probe.returncode, target=target, output=probe.stdout.decode(errors="replace"))
++    if probe.returncode == 0:
++        raise ValueError("NEW push probe unexpectedly succeeded")
++
++    git(repo, "apply", "--index", "-", input_bytes=package)
++    if git_text(repo, "ls-files", "--", "data"):
++        raise ValueError("the NEW package would track files under data/")
++    tree = git_text(repo, "write-tree")
++    identity = ("-c", "user.name=TFM proof lane", "-c", "user.email=proof-lane@localhost")
++    candidate = git_text(repo, *identity, "commit-tree", tree, "-p", base,
++                         "-m", "Local NEW proof package")
++    expected = package_tree(repo, base, package, scratch)
++    committed = git_text(repo, "rev-parse", f"{candidate}^{{tree}}")
++    if committed != expected:
++        raise LaneStop(f"NEW committed tree {committed} differs from package tree {expected}",
++                       committed_tree=committed, expected_tree=expected)
++    git(repo, "update-ref", "--no-deref", "HEAD", candidate, base)
++    return candidate
++
++
++def info_attributes_digest(repo):
++    try:
++        return file_digest(repo / ".git" / "info" / "attributes")
++    except FileNotFoundError:
++        return None
++
++
++def git_state(repo):
++    return {
++        "head": git_text(repo, "rev-parse", "--verify", "HEAD"),
++        "head_ref": (repo / ".git" / "HEAD").read_text().strip(),
++        "refs": git_text(repo, "for-each-ref", "--format=%(refname) %(objectname) %(symref)").splitlines(),
++        "remotes": git_text(repo, "remote").splitlines(),
++        "legacy_remotes_sha256": {str(path.relative_to(repo)): file_digest(path)
++                                  for _, path in legacy_remotes(repo)},
++        # Ignore stat-cache refreshes while hashing staged entries and index flags.
++        "index_sha256": digest(git(repo, "ls-files", "--stage", "-v", "-z").stdout),
++        "local_config_sha256": file_digest(repo / ".git" / "config"),
++        "info_attributes_sha256": info_attributes_digest(repo),
++        "effective_local_config_sha256": digest(
++            git(repo, "config", "--includes", "--null", "--list").stdout),
++    }
++
++
++def lane_identity(repo):
++    return tuple(path_identity(path, follow_symlinks=False) for path in (repo, repo / ".git"))
++
++
++def verify_lane_identity(repo, identity):
++    if lane_identity(repo) != identity:
++        raise ValueError("disposable lane directory identity changed")
++    verify_marker(repo)
++
++
++def reset_git_env(repo):
++    return dict(command_env(), GIT_DIR=str(repo / ".git"),
++                GIT_COMMON_DIR=str(repo / ".git"), GIT_WORK_TREE=str(repo),
++                GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0="core.hooksPath",
++                GIT_CONFIG_VALUE_0="/dev/null")
++
++
++def final_git_state(repo, prepared):
++    try:
++        state = git_state(repo)
++        state["tracked_status"] = None
++        if all(state[key] == prepared[key] for key in
++               ("local_config_sha256", "effective_local_config_sha256", "info_attributes_sha256")):
++            state["tracked_status"] = git(
++                repo, "--no-optional-locks", "status", "--porcelain", "--untracked-files=no",
++                env=reset_git_env(repo),
++            ).stdout.decode().rstrip("\n")
++        return state
++    except (OSError, ValueError, subprocess.SubprocessError) as exc:
++        return dict(head=None, remotes=None, tracked_status=None, error=error_message(exc))
++
++
++def verify_mounts(repo):
++    with Path("/proc/self/mountinfo").open("rb") as mountinfo:
++        for line in mountinfo:
++            # The fifth field is the mount point. The kernel octal-escapes whitespace and backslashes.
++            encoded = line.split()[4]
++            decoded = re.sub(rb"\\([0-7]{3})", lambda match: bytes([int(match[1], 8)]), encoded)
++            mount = Path(os.fsdecode(decoded))
++            if mount.is_relative_to(repo):
++                raise LaneStop(f"mount point at or under --repo: {mount}", mount_point=str(mount))
++
++
++def reset(repo, head, log, prepared, identity):
++    verify_mounts(repo)
++    verify_lane_identity(repo, identity)
++    if file_digest(repo / ".git" / "config") != prepared["local_config_sha256"]:
++        raise ValueError("lane Git state changed before reset: local_config_sha256")
++    if info_attributes_digest(repo) != prepared["info_attributes_sha256"]:
++        raise ValueError("lane Git state changed before reset: info_attributes_sha256")
++    if (git_text(repo, "rev-parse", "--show-toplevel") != str(repo)
++            or git_text(repo, "rev-parse", "--git-common-dir") != ".git"):
++        raise ValueError("disposable lane Git paths changed before reset")
++    config = git(repo, "config", "--includes", "--null", "--list").stdout
++    if digest(config) != prepared["effective_local_config_sha256"]:
++        raise ValueError("lane Git state changed before reset: effective_local_config_sha256")
++    env = reset_git_env(repo)
++    if git(repo, "rev-parse", "--verify", "HEAD", env=env).stdout.decode().strip() != head:
++        raise ValueError("lane HEAD changed during the proof")
++    data = repo / "data"
++    if data.is_symlink():
++        raise ValueError("refusing to empty a symlink at data/")
++    data.mkdir(exist_ok=True)
++    # Give rm access to read-only test output directories. find does not follow links.
++    subprocess.run(["find", str(data), "-xdev", "-type", "d", "-exec", "chmod",
++                    "u+rwx", "--", "{}", "+"], check=True, stdout=log, stderr=log)
++    empty_data(data, log)
++    if next(data.iterdir(), None) is not None:
++        raise ValueError("data/ is not empty before git clean")
++    for args in (
++        # A plain read-tree rebuilds index entries without carrying over their flags.
++        ("read-tree", "HEAD"),
++        ("clean", "-ffdxq", "-e", "/data/", "-e", "/daily3*.json",
++         "-e", "/schemas/field_mappings.json"),
++        ("restore", "--source=HEAD", "--staged", "--worktree", "--", "."),
++    ):
++        result = git(repo, *args, check=False, env=env)
++        log.write(result.stdout)
++        result.check_returncode()
++
++
++def fixture_hashes(repo, *, record_invalid=False):
++    return fixture_records(repo, [*sorted(repo.glob("daily3*.json")),
++                                  repo / "schemas" / "field_mappings.json"],
++                           record_invalid=record_invalid)
++
++
++def fixture_records(repo, fixtures, *, record_invalid=False):
++    """Return fixture hashes. During a post-suite check, None means an invalid fixture."""
++    hashes = {}
++    for fixture in fixtures:
++        if fixture.exists() or fixture.is_symlink():
++            name = fixture.relative_to(repo).as_posix()
++            try:
++                if not fixture.resolve().is_relative_to(repo) or not fixture.is_file():
++                    raise ValueError(f"excluded fixture must resolve to a file in the lane: {fixture}")
++                hashes[name] = file_digest(fixture)
++            except (OSError, RuntimeError, ValueError):
++                if not record_invalid:
++                    raise
++                hashes[name] = None
++    return hashes
++
++
++def empty_data(data, log):
++    subprocess.run(["find", str(data), "-mindepth", "1", "-maxdepth", "1",
++                    "-exec", "rm", "-rf", "--one-file-system", "--", "{}", "+"],
++                   check=True, stdout=log, stderr=log)
++
++
++# Ask the suite's pytest version to interpret its own config formats. The search
++# is bounded to directories in the lane and never loads plugins or conftest.
++PYTEST_CONFIG_PROBE = """
++import json
++from pathlib import Path
++import sys
++from _pytest.config.findpaths import load_config_dict_from_file
++names = ("pytest.ini", ".pytest.ini", "pyproject.toml", "tox.ini", "setup.cfg")
++import pytest
++if int(pytest.__version__.split(".", 1)[0]) >= 9:
++    names = ("pytest.toml", ".pytest.toml", *names)
++repo = Path(sys.argv[1])
++for directory in Path(sys.argv[2]).parents:
++    for name in names:
++        path = directory / name
++        if path.is_file() and path.resolve().is_relative_to(repo):
++            config = load_config_dict_from_file(path)
++            if config is not None:
++                print(json.dumps(str(path)))
++                sys.exit(0)
++    if directory == repo:
++        break
++print("null")
++"""
++
++
++def pytest_config(repo, path, output, env):
++    result = subprocess.run(
++        [sys.executable, "-B", "-c", PYTEST_CONFIG_PROBE, str(repo), str(path)],
++        cwd=output, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
++        stderr=subprocess.STDOUT, check=True,
++    )
++    selected = json.loads(result.stdout)
++    if selected is not None:
++        return Path(selected)
++    config = output / "pytest.ini"
++    with config.open("xb"):
++        pass
++    return config
++
++
++def check_fixture_changes(before, after, name, phase):
++    changed = sorted(path for path in before.keys() | after.keys()
++                     if path not in before or path not in after or before[path] != after[path])
++    if changed:
++        raise LaneStop(f"fixtures changed {phase} {name}: {', '.join(changed)}",
++                       suite=name, fixtures_changed=changed)
++
++
++def run_suite(repo, output, head, suite, policy, lane_fd, emit, prepared, identity,
++              first_fixtures):
++    kind, name, args = suite
++    seconds = valid_seconds(guard_seconds(policy, name, args))
++    grace = valid_seconds(policy["kill_grace_seconds"])
++    serial = any(fnmatchcase(name, pattern) for pattern in policy["serial_suites"])
++    if serial:
++        emit("waiting_for_lock", suite=name, args=args)
++    lock = locked(SHARED_LOCK, wait_seconds=policy["shared_lock_wait_seconds"]) if serial else nullcontext(None)
++    with lock as shared_fd:
++        check_stop()
++        with (output / "reset.log").open("wb") as log:
++            reset(repo, head, log, prepared, identity)
++        fixtures = fixture_hashes(repo, record_invalid=first_fixtures is not None)
++        if first_fixtures is None:
++            first_fixtures = fixtures
++        else:
++            check_fixture_changes(first_fixtures, fixtures, name, "before")
++        emit("fixtures", suite=name, fixture_sha256=fixtures)
++        path = repo / name
++        if not path.resolve().is_relative_to(repo) or not path.is_file():
++            emit("suite_end", suite=name, args=args, status="ABSENT", rc=None)
++            return False, first_fixtures
++
++        tmp = output / "tmp"
++        tmp.mkdir()
++        operand = f"./{name}"
++        env = suite_env(policy, tmp)
++        config_record = {}
++        if kind == "py":
++            config = pytest_config(repo, path, output, env)
++            config_record = {"pytest_config": str(config), "pytest_config_sha256": file_digest(config)}
++            invocation = ["-m", "pytest", "-q", "-p", "no:cacheprovider",
++                          f"--rootdir={repo}", "-c", str(config), f"--confcutdir={repo}",
++                          f"--basetemp={output / 'pytest-tmp'}", operand, *args]
++        else:
++            invocation = ["-u", operand, *args]
++        argv = [sys.executable, "-B", *invocation]
++        fds = (lane_fd,) if shared_fd is None else (lane_fd, shared_fd)
++        emit("suite_start", suite=name, argv=argv, timeout_seconds=seconds,
++             kill_grace_seconds=grace, serial=serial, suite_sha256=file_digest(path),
++             **config_record)
++        start = time.monotonic()
++        with (output / "suite.log").open("wb") as log:
++            rc = execute(guard_command(argv, seconds, grace), repo, env, log, fds)
++        status = "PASS" if rc == 0 else "FAILED_OR_INCOMPLETE"
++        emit("suite_end", suite=name, args=args, status=status, rc=rc,
++             seconds=round(time.monotonic() - start, 3), log_sha256=file_digest(output / "suite.log"),
++             log=str(output / "suite.log"))
++        after = fixture_hashes(repo, record_invalid=True)
++        check_fixture_changes(fixtures, after, name, "after")
++        return rc == 0, first_fixtures
++
++
++def guard_command(argv, seconds, grace):
++    return ["timeout", "--verbose", "--kill-after", f"{grace}s", f"{seconds}s", *argv]
++
++
++def execute(argv, repo, env, log, fds):
++    with subprocess.Popen(argv, cwd=repo, env=env, stdin=subprocess.DEVNULL, stdout=log,
++                          stderr=subprocess.STDOUT, pass_fds=fds, start_new_session=True) as child:
++        try:
++            while True:
++                check_stop()
++                try:
++                    rc = child.wait(timeout=0.1)
++                except subprocess.TimeoutExpired:
++                    continue
++                check_stop()
++                return rc
++        finally:
++            # The monitored command can exit before a background child does.
++            try:
++                os.killpg(child.pid, signal.SIGKILL)
++            except ProcessLookupError:
++                pass
++
++
++def interpreter_record(suites, output, policy):
++    executable = Path(sys.executable)
++    version = sys.version
++    pytest_version = None
++    if any(kind == "py" for kind, _, _ in suites):
++        probe = subprocess.run(
++            [str(executable), "-B", "-c", "import pytest; print(pytest.__version__)"],
++            cwd=output, env=suite_env(policy, output), stdin=subprocess.DEVNULL,
++            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, check=False,
++        )
++        if probe.returncode != 0 or not probe.stdout.strip():
++            raise ValueError(f"pytest preflight failed for {executable}: {probe.stderr.strip()}")
++        pytest_version = probe.stdout.strip()
++    return {
++        "interpreter_path": str(executable),
++        "interpreter_path_sha256": digest(os.fsencode(executable)),
++        "interpreter_sha256": file_digest(executable),
++        "interpreter_version": version,
++        "interpreter_version_sha256": digest(version.encode()),
++        "pytest_version": pytest_version,
++        "pytest_version_sha256": digest(pytest_version.encode()) if pytest_version else None,
++    }
++
++
++def run(options):
++    repo = options.repo.resolve(strict=True)
++    output = options.output.resolve()
++    for path in (output, options.suites, options.policy, options.package):
++        if path is not None and path.resolve().is_relative_to(repo):
++            raise ValueError("suite lists, policy, package and output must be outside the lane clone")
++
++    output.mkdir(parents=True, exist_ok=False)
++    with (output / "events.jsonl").open("x", buffering=1) as events:
++        def emit(event, **fields):
++            print(json.dumps(dict(event=event, time=time.time(), **fields)), file=events)
++
++        final = None
++        try:
++            check_stop()
++            verify_mounts(repo)
++            checkout = Path(__file__).resolve().parent.parent
++            if (checkout.is_relative_to(repo) or repo.is_relative_to(checkout)
++                    or not (repo / ".git").is_dir() or (repo / ".git").is_symlink()
++                    or git_text(repo, "rev-parse", "--show-toplevel") != str(repo)
++                    or git_text(repo, "rev-parse", "--git-common-dir") != ".git"):
++                raise ValueError("--repo must be a separate, standalone disposable clone")
++            suite_bytes = options.suites.read_bytes()
++            policy_bytes = options.policy.read_bytes()
++            package = options.package.read_bytes() if options.package else None
++            suites = read_suites(suite_bytes)
++            policy = read_policy(policy_bytes)
++            main_identity = verify_disposable(repo, policy)
++            interpreter = interpreter_record(suites, output, policy)
++            emit("inputs", lane=options.lane, base=options.base, repo=str(repo),
++                 suites_sha256=digest(suite_bytes), policy_sha256=digest(policy_bytes),
++                 package_sha256=digest(package) if package is not None else None,
++                 runner_sha256=file_digest(Path(__file__)), main_checkout_identity=main_identity,
++                 **interpreter)
++
++            with locked(repo / ".git" / "proof-lane.lock", nonblocking=True) as lane_fd:
++                check_stop()
++                head = prepare(repo, options.base, package, output, emit)
++                identity = lane_identity(repo)
++                prepared = git_state(repo)
++                emit("ready", **prepared)
++                passed = 0
++                first_fixtures = None
++                try:
++                    for number, suite in enumerate(suites, 1):
++                        directory = output / f"{number:04d}"
++                        directory.mkdir()
++                        succeeded, first_fixtures = run_suite(
++                            repo, directory, head, suite, policy, lane_fd, emit,
++                            prepared, identity, first_fixtures)
++                        passed += succeeded
++                    check_stop()
++                finally:
++                    verify_lane_identity(repo, identity)
++                    final = final_git_state(repo, prepared)
++                if "error" in final:
++                    raise ValueError(f"cannot read final Git state: {final['error']}")
++                changed = [key for key, value in prepared.items() if final[key] != value]
++                if changed:
++                    raise ValueError(f"lane Git state changed since prepare: {', '.join(changed)}")
++                check_stop()
++                emit("lane_end", passed=passed, total=len(suites))
++        except (OSError, ValueError, subprocess.SubprocessError) as exc:
++            emit("stopped", error=error_message(exc), **getattr(exc, "fields", {}))
++            raise
++        finally:
++            if final is not None:
++                emit("final_state", **final)
++    return 0 if passed == len(suites) else 1
++
++
++def error_message(exc):
++    if isinstance(exc, subprocess.CalledProcessError) and exc.output:
++        return f"{exc}: {exc.output.decode(errors='replace').strip()}"
++    return str(exc)
++
++
++def main():
++    parser = argparse.ArgumentParser(description=__doc__)
++    parser.add_argument("lane", choices=("BASE", "NEW"))
++    parser.add_argument("--repo", required=True, type=Path, help="disposable standalone clone")
++    parser.add_argument("--base", required=True, help="full main commit ID expected at HEAD")
++    parser.add_argument("--suites", required=True, type=Path, help="lines of py|sc path [args...]")
++    parser.add_argument("--output", required=True, type=Path, help="new directory outside the clone")
++    parser.add_argument("--policy", default=POLICY, type=Path)
++    parser.add_argument("--package", type=Path, help="Git diff required for NEW")
++    options = parser.parse_args()
++    if not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", options.base):
++        parser.error("--base must be a full Git object ID")
++    if (options.lane == "NEW") != (options.package is not None):
++        parser.error("--package is required for NEW and forbidden for BASE")
++    for signum in (signal.SIGTERM, signal.SIGINT):
++        signal.signal(signum, request_stop)
++    try:
++        return run(options)
++    except (OSError, ValueError, subprocess.SubprocessError) as exc:
++        print(f"proof lane stopped: {error_message(exc)}", file=sys.stderr)
++        return 2
++
++
++if __name__ == "__main__":
++    sys.exit(main())
+diff --git a/scripts/proof_lane_policy.conf b/scripts/proof_lane_policy.conf
+new file mode 100644
+index 0000000..d85c4ae
+--- /dev/null
++++ b/scripts/proof_lane_policy.conf
+@@ -0,0 +1,47 @@
++{
++  "serial_suites": [
++    "tests/test_step3_stale_chunk_repro.py",
++    "tests/test_s172_*.py"
++  ],
++  "default_seconds": 7200,
++  "suite_seconds": {
++    "tests/test_ch14_diag_land_defaults.py": {
++      "default": 6000,
++      "single": 6000,
++      "compare": 9000
++    }
++  },
++  "kill_grace_seconds": 30,
++  "shared_lock_wait_seconds": 9300,
++  "protected_remote_urls": [
++    "https://github.com/mmercalde/prng_cluster_project.git",
++    "https://github.com/mmercalde/prng_cluster_public.git"
++  ],
++  "real_checkouts": {
++    "zeus-ubuntu": "/home/michael/distributed_prng_analysis",
++    "zeus-ubuntu-vm": "/home/michael/distributed_prng_analysis",
++    "ser8": "/home/michael/distributed_prng_analysis",
++    "kamrui": "/home/michael/distributed_prng_analysis"
++  },
++  "suite_env": [
++    "PATH",
++    "HOME",
++    "LANG",
++    "LANGUAGE",
++    "LC_*",
++    "TMPDIR",
++    "CUDA_VISIBLE_DEVICES",
++    "VIRTUAL_ENV",
++    "VIRTUAL_ENV_PROMPT",
++    "OMP_NUM_THREADS",
++    "MKL_NUM_THREADS",
++    "OPENBLAS_NUM_THREADS",
++    "NUMEXPR_NUM_THREADS",
++    "NUMBA_NUM_THREADS",
++    "BLIS_NUM_THREADS",
++    "VECLIB_MAXIMUM_THREADS",
++    "GOTO_NUM_THREADS",
++    "GIT_CONFIG_NOSYSTEM",
++    "GIT_CONFIG_GLOBAL"
++  ]
++}
+diff --git a/tests/test_b156_proof_lane.py b/tests/test_b156_proof_lane.py
+new file mode 100644
+index 0000000..c2971ea
+--- /dev/null
++++ b/tests/test_b156_proof_lane.py
+@@ -0,0 +1,406 @@
++"""B156 integration tests. Run with python3 -B tests/test_b156_proof_lane.py -v."""
++
++import hashlib
++import importlib.util
++import io
++import json
++import os
++from pathlib import Path
++import shutil
++import socket
++import subprocess
++import sys
++import tempfile
++import time
++from types import SimpleNamespace
++import unittest
++from unittest import mock
++
++
++ROOT = Path(__file__).resolve().parents[1]
++SCRATCH_ROOT = Path("/tmp/b156f_scratch")
++SCRATCH = Path(os.environ.get("B156_SCRATCH", SCRATCH_ROOT / "shipped"))
++SERIAL_SUITE = "tests/test_step3_stale_chunk_repro.py"
++LAND_SUITE = "tests/test_ch14_diag_land_defaults.py"
++MUTANTS = {
++    "commit": ('    git(repo, "update-ref", "--no-deref", "HEAD", candidate, base)\n'
++               '    return candidate', '    return base'),
++    "serialize": ('locked(SHARED_LOCK, wait_seconds=policy["shared_lock_wait_seconds"])'
++                  ' if serial else nullcontext(None)', "nullcontext(None)"),
++    "reset": ("    empty_data(data, log)\n", ""),
++    "timeout": ('return ["timeout", "--verbose", "--kill-after", f"{grace}s", f"{seconds}s", *argv]',
++                "return argv"),
++}
++
++
++def git(repo, *args, input_text=None):
++    env = dict(os.environ, GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_NOSYSTEM="1")
++    return subprocess.run(
++        ["git", "-C", str(repo), "-c", "user.name=B156 fixture", "-c",
++         "user.email=fixture@localhost", *args],
++        input=input_text, text=True, capture_output=True, check=True, env=env,
++    ).stdout.strip()
++
++
++def write(repo, name, body):
++    path = repo / name
++    path.parent.mkdir(parents=True, exist_ok=True)
++    path.write_text(body)
++
++
++class ProofLaneFixture(unittest.TestCase):
++    def setUp(self):
++        self.assertTrue(SCRATCH.resolve().is_relative_to(SCRATCH_ROOT))
++        SCRATCH.mkdir(parents=True, exist_ok=True)
++        folder = tempfile.TemporaryDirectory(prefix="case-", dir=SCRATCH)
++        self.addCleanup(folder.cleanup)
++        self.root = Path(folder.name)
++        self.tool = self.root / "runner" / "scripts" / "proof_lane.py"
++        self.tool.parent.mkdir(parents=True)
++        runner = Path(os.environ.get("B156_RUNNER", ROOT / "scripts/proof_lane.py"))
++        if "B156_RUNNER" in os.environ:
++            self.assertTrue(runner.resolve().is_relative_to(SCRATCH_ROOT))
++        code = runner.read_text()
++        # The two lane processes share one lock inode under this test's scratch root.
++        original = 'Path(f"/tmp/tfm-proof-lane-{os.getuid()}.lock")'
++        self.assertEqual(code.count(original), 1)
++        code = code.replace(original, f"Path({str(self.root / 'shared.lock')!r})")
++        mutant = os.environ.get("B156_MUTANT")
++        if mutant:
++            before, after = MUTANTS[mutant]
++            self.assertEqual(code.count(before), 1)
++            code = code.replace(before, after)
++        self.tool.write_text(code)
++        self.policy = self.tool.with_name("proof_lane_policy.conf")
++        shutil.copyfile(ROOT / "scripts/proof_lane_policy.conf", self.policy)
++        self.protect_checkout(None)
++        self.source = self.root / "source"
++        self.source.mkdir()
++        git(self.source, "init", "--quiet", "--template=")
++        write(self.source, ".gitignore", "/data/\n/daily3*.json\n/schemas/field_mappings.json\n")
++        self.package = self.root / "package.diff"
++
++    def protect_checkout(self, path):
++        policy = json.loads(self.policy.read_text())
++        policy["real_checkouts"] = {socket.gethostname().lower(): str(path) if path else None}
++        self.policy.write_text(json.dumps(policy))
++
++    def lanes(self, *names):
++        git(self.source, "add", ".")
++        tree = git(self.source, "write-tree")
++        self.base = git(self.source, "commit-tree", tree, "-m", "Synthetic BASE")
++        git(self.source, "update-ref", "--no-deref", "HEAD", self.base)
++        for name in names:
++            git(self.source, "clone", "--quiet", "--local", "--template=", str(self.source),
++                str(self.root / name))
++            (self.root / name / ".git" / "proof-lane-disposable").touch()
++
++    def make_package(self, name, body):
++        write(self.source, name, body)
++        git(self.source, "add", "--", name)
++        patch = subprocess.check_output(
++            ["git", "-C", str(self.source), "diff", "--cached", "--binary", "--", name]
++        )
++        self.assertTrue(patch)
++        self.package.write_bytes(patch)
++
++    def start(self, lane, suites, env=None, repo=None):
++        write(self.root, f"{lane}.list", suites)
++        repo = self.root / lane if repo is None else repo
++        self.assertTrue(repo.resolve().is_relative_to(SCRATCH_ROOT))
++        command = [sys.executable, "-B", str(self.tool), lane, "--repo", str(repo),
++                   "--base", self.base, "--suites", str(self.root / f"{lane}.list"),
++                   "--output", str(self.root / f"{lane}-out")]
++        if lane == "NEW":
++            command += ["--package", str(self.package)]
++        process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
++                                   text=True, env=env)
++        self.addCleanup(self.reap, process)
++        return process
++
++    @staticmethod
++    def reap(process):
++        if process.poll() is None:
++            process.terminate()
++        process.communicate(timeout=15)
++
++    def finish(self, process, expected=0):
++        output, _ = process.communicate(timeout=15)
++        self.assertEqual(process.returncode, expected, output)
++
++    def events(self, lane):
++        path = self.root / f"{lane}-out" / "events.jsonl"
++        if not path.exists():
++            return []
++        return [json.loads(line) for line in path.read_text().splitlines() if line.endswith("}")]
++
++    def event(self, lane, name):
++        return next(event for event in self.events(lane) if event["event"] == name)
++
++    def wait_for(self, predicate, seconds=5):
++        deadline = time.monotonic() + seconds
++        while time.monotonic() < deadline:
++            if predicate():
++                return True
++            time.sleep(0.02)
++        return bool(predicate())
++
++class ProofLaneTest(ProofLaneFixture):
++    def test_new_package_is_committed_after_push_refusal(self):
++        write(self.source, "tests/base.py", "print('BASE suite ran')\n")
++        self.lanes("BASE", "NEW")
++        self.make_package("tests/new.py", """
++import subprocess
++import sys
++
++def git(*args):
++    return subprocess.check_output(["git", *args], text=True).strip()
++
++assert git("rev-parse", "HEAD^") == sys.argv[1], "NEW HEAD is not the candidate commit"
++assert git("show", "HEAD:tests/new.py")
++assert not git("remote")
++assert not git("status", "--porcelain")
++""")
++        self.finish(self.start("BASE", "sc tests/base.py\n"))
++        new = self.start("NEW", f"sc tests/new.py {self.base}\nsc tests/base.py\n")
++        new.communicate(timeout=15)
++        self.assertEqual(git(self.root / "BASE", "rev-parse", "HEAD"), self.base)
++        events = self.events("NEW")
++        probe = self.event("NEW", "push_probe")
++        self.assertNotEqual(probe["rc"], 0)
++        self.assertTrue(probe["output"])
++        ready = self.event("NEW", "ready")
++        candidate = ready["head"]
++        self.assertNotEqual(candidate, self.base, "NEW stayed at BASE after the push refusal")
++        start = self.event("NEW", "suite_start")
++        self.assertLess(events.index(probe), events.index(ready))
++        self.assertLess(events.index(ready), events.index(start))
++        self.assertEqual(self.event("NEW", "lane_end")["passed"], 2)
++        self.assertEqual(new.returncode, 0)
++        self.assertEqual(git(self.root / "NEW", "rev-parse", "HEAD"), candidate)
++        self.assertEqual(git(self.source, "rev-parse", "HEAD"), self.base)
++
++    def test_bad_package_stops_before_any_suite(self):
++        write(self.source, "tests/ok.py", "print('should not run')\n")
++        self.lanes("NEW")
++        self.package.write_text("this is not a patch\n")
++        self.finish(self.start("NEW", "sc tests/ok.py\n"), expected=2)
++        self.assertEqual([event["event"] for event in self.events("NEW")],
++                         ["inputs", "push_probe", "stopped"])
++        self.assertEqual(git(self.root / "NEW", "rev-parse", "HEAD"), self.base)
++
++    def test_pytest_form_runs_in_synthetic_clone(self):
++        write(self.source, "tests/test_ok.py", """
++from pathlib import Path
++
++def test_ok():
++    assert Path("data").is_dir()
++""")
++        self.lanes("BASE")
++        self.finish(self.start("BASE", "py tests/test_ok.py\n"))
++        self.assertIn("1 passed", (self.root / "BASE-out/0001/suite.log").read_text())
++        import pytest
++        inputs = self.event("BASE", "inputs")
++        self.assertEqual(inputs["pytest_version"], pytest.__version__)
++        self.assertEqual(inputs["pytest_version_sha256"],
++                         hashlib.sha256(pytest.__version__.encode()).hexdigest())
++
++    def pair(self, name, serial):
++        write(self.source, name, """
++from pathlib import Path
++import sys
++import time
++
++root, side = Path(sys.argv[1]), sys.argv[2]
++(root / ("entered-" + side)).touch()
++deadline = time.monotonic() + 10
++while not (root / "release").exists():
++    assert time.monotonic() < deadline, "test controller did not release the suite"
++    time.sleep(0.02)
++""")
++        self.lanes("BASE", "NEW")
++        self.make_package("candidate.txt", "independent NEW commit\n")
++        base = self.start("BASE", f"sc {name} {self.root} BASE\n")
++        self.assertTrue(self.wait_for((self.root / "entered-BASE").exists))
++        new = self.start("NEW", f"sc {name} {self.root} NEW\n")
++        try:
++            if serial:
++                self.assertTrue(self.wait_for(lambda: any(
++                    item["event"] == "waiting_for_lock" for item in self.events("NEW")
++                )))
++            entered = self.wait_for((self.root / "entered-NEW").exists, 1)
++        finally:
++            (self.root / "release").touch()
++        self.finish(base)
++        self.finish(new)
++        self.assertEqual(entered, not serial, "NEW entry while BASE still held the suite")
++        self.assertTrue((self.root / "entered-NEW").exists())
++
++    def test_machine_wide_suite_serializes(self):
++        self.pair(SERIAL_SUITE, serial=True)
++
++    def test_ordinary_suites_can_overlap(self):
++        self.pair("tests/ordinary.py", serial=False)
++
++    def test_reset_empties_data_before_git_clean_and_keeps_directory(self):
++        write(self.source, "tests/reset.py", """
++from pathlib import Path
++import sys
++
++data = Path("data")
++assert data.stat().st_ino == int(sys.argv[1]), "data/ directory was replaced"
++assert not list(data.iterdir()), "stale data survived"
++assert Path("tracked.txt").read_text() == "original"
++assert Path("daily3-synthetic.json").is_file()
++assert not Path("stray.txt").exists()
++(data / "out_land_single").mkdir()
++(data / "out_land_single" / "loop").symlink_to("loop")
++(data / ".new-hidden-output").touch()
++Path("tracked.txt").write_text("suite residue")
++""")
++        write(self.source, "tracked.txt", "original")
++        self.lanes("BASE")
++        repo = self.root / "BASE"
++        data = repo / "data"
++        write(repo, "data/.hidden", "old")
++        write(repo, "data/other-output/file", "old")
++        write(repo, "data/out_land_single/loop", "unused")
++        (data / "out_land_single/loop").unlink()
++        (data / "out_land_single/loop").symlink_to("loop")
++        outside = self.root / "outside"
++        outside.write_text("keep me")
++        (data / "outside").symlink_to(outside)
++        write(repo, "stray.txt", "clean removes this")
++        write(repo, "daily3-synthetic.json", "synthetic fixture")
++        shim = self.root / "bin" / "git"
++        write(self.root, "bin/git", f"""#!{sys.executable}
++import os
++from pathlib import Path
++import sys
++
++args = sys.argv[1:]
++if args[2] == "clean":
++    data = Path(args[1]) / "data"
++    assert data.is_dir() and not list(data.iterdir()), "git clean saw stale data"
++os.execv({shutil.which("git")!r}, ["git", *args])
++""")
++        shim.chmod(0o700)
++        env = dict(os.environ, PATH=f"{shim.parent}:{os.environ['PATH']}")
++        line = f"sc tests/reset.py {data.stat().st_ino}\n"
++        process = self.start("BASE", line * 2, env=env)
++        output, _ = process.communicate(timeout=15)
++        self.assertEqual(process.returncode, 0, (output, self.events("BASE")))
++        self.assertEqual(outside.read_text(), "keep me")
++        self.assertEqual(self.event("BASE", "lane_end")["passed"], 2)
++
++    def test_compare_guard_uses_part_override_and_reports_deadline_failure(self):
++        write(self.source, LAND_SUITE, "import time\nprint('started', flush=True)\ntime.sleep(2.5)\n")
++        write(self.source, "tests/after.py", "print('continued')\n")
++        self.lanes("BASE")
++        policy = json.loads(self.policy.read_text())
++        self.assertEqual(policy["suite_seconds"][LAND_SUITE]["compare"], 9000)
++        self.assertEqual(policy["suite_seconds"][LAND_SUITE]["single"], 6000)
++        policy["suite_seconds"][LAND_SUITE]["compare"] = 1
++        self.policy.write_text(json.dumps(policy))
++        process = self.start("BASE", f"sc {LAND_SUITE} --part=compare\nsc tests/after.py\n")
++        process.communicate(timeout=15)
++        events = self.events("BASE")
++        first, second = [event for event in events if event["event"] == "suite_end"]
++        self.assertEqual(first["rc"], 124, "compare overran its 1-second guard")
++        self.assertEqual(second["rc"], 0)
++        self.assertEqual(process.returncode, 1)
++        start = next(event for event in events if event["event"] == "suite_start")
++        self.assertEqual(start["timeout_seconds"], 1)
++        log = Path(first["log"]).read_bytes()
++        self.assertIn(b"started", log)
++        self.assertEqual(first["log_sha256"], hashlib.sha256(log).hexdigest())
++
++
++class RoundFive(ProofLaneFixture):
++    def load_runner(self):
++        spec = importlib.util.spec_from_file_location("proof_lane", self.tool)
++        runner = importlib.util.module_from_spec(spec)
++        spec.loader.exec_module(runner)
++        return runner
++
++    def options(self, suites):
++        write(self.root, "suites.list", suites)
++        return SimpleNamespace(repo=self.root / "BASE", output=self.root / "BASE-out",
++                               suites=self.root / "suites.list", policy=self.policy,
++                               package=None, lane="BASE", base=self.base)
++
++    def test_A2_reset_disables_hooks(self):
++        self.lanes("BASE")
++        runner = self.load_runner()
++        repo = self.root / "BASE"
++        configured = runner.git(repo, "config", "--get", "core.hooksPath",
++                                env=runner.reset_git_env(repo), check=False)
++        self.assertEqual((configured.returncode, configured.stdout), (0, b"/dev/null\n"))
++
++    def test_A3_refuses_mounts_at_or_under_repo(self):
++        self.lanes("BASE")
++        runner = self.load_runner()
++        repo = self.root / "BASE"
++        real_open = Path.open
++        for mount in (repo, repo / "folder with space" / "back\\slash"):
++            with self.subTest(mount=mount):
++                encoded = os.fsencode(mount).replace(b"\\", rb"\134").replace(b" ", rb"\040")
++
++                def open_with_mountinfo(path, *args, **kwargs):
++                    if path == Path("/proc/self/mountinfo"):
++                        return io.BytesIO(
++                            b"10 1 0:1 / / rw - tmpfs tmpfs rw\n"
++                            b"11 10 0:1 / " + os.fsencode(repo) + b"-peer rw - tmpfs tmpfs rw\n"
++                            b"12 10 0:1 / " + encoded + b" rw - tmpfs tmpfs rw\n"
++                        )
++                    return real_open(path, *args, **kwargs)
++
++                with mock.patch.object(Path, "open", open_with_mountinfo):
++                    output = io.BytesIO()
++                    with self.assertRaisesRegex(ValueError, "mount point at or under --repo") as stop:
++                        runner.reset(repo, self.base, output, runner.git_state(repo),
++                                     runner.lane_identity(repo))
++                self.assertEqual(stop.exception.fields["mount_point"], str(mount))
++
++    def test_A1_attributes_change_stops_before_reset(self):
++        self.lanes("BASE")
++        runner = self.load_runner()
++        repo = self.root / "BASE"
++        prepared = runner.git_state(repo)
++        attributes = "# Synthetic attribute metadata\n"
++        write(repo, ".git/info/attributes", attributes)
++        with self.assertRaisesRegex(ValueError, "before reset: info_attributes_sha256"):
++            runner.reset(repo, self.base, io.BytesIO(), prepared, runner.lane_identity(repo))
++        self.assertIsNone(prepared["info_attributes_sha256"])
++        self.assertEqual(runner.git_state(repo)["info_attributes_sha256"],
++                         hashlib.sha256(attributes.encode()).hexdigest())
++
++    def test_A6_pre_suite_fixtures_checked_against_first_snapshot(self):
++        write(self.source, "tests/ok.py", "pass\n")
++        self.lanes("BASE")
++        runner = self.load_runner()
++        options = self.options("sc tests/ok.py\nsc tests/ok.py second\n")
++        path = "schemas/field_mappings.json"
++        changed = {path: hashlib.sha256(b"{}").hexdigest()}
++        with mock.patch.object(runner, "fixture_hashes", side_effect=[{}, {}, changed, changed]):
++            with self.assertRaisesRegex(ValueError, "fixtures changed before tests/ok.py"):
++                runner.run(options)
++        events = self.events("BASE")
++        self.assertEqual(sum(event["event"] == "suite_start" for event in events), 1)
++        stopped = self.event("BASE", "stopped")
++        self.assertEqual(stopped["suite"], "tests/ok.py")
++        self.assertEqual(stopped["fixtures_changed"], [path])
++
++    def test_A8_duplicate_host_key_is_refused(self):
++        runner = self.load_runner()
++        host = socket.gethostname().lower()
++        original = json.dumps({host: None})
++        duplicate = "{" + ", ".join([original[1:-1]] * 2) + "}"
++        contents = self.policy.read_text().replace(original, duplicate)
++        self.assertIn(duplicate, contents)
++        with self.assertRaisesRegex(ValueError, "duplicate policy key"):
++            runner.read_policy(contents)
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/tests/test_b156_proof_lane_attack_s455a.py b/tests/test_b156_proof_lane_attack_s455a.py
+new file mode 100644
+index 0000000..d7906a2
+--- /dev/null
++++ b/tests/test_b156_proof_lane_attack_s455a.py
+@@ -0,0 +1,712 @@
++"""B156 attack tests (s455a, Claude attack of the Codex-built proof-lane runner).
++
++Run: python3 -B tests/test_b156_proof_lane_attack_s455a.py -v   (needs pytest only for py-form cases)
++Scratch: $B156_ATTACK_SCRATCH, default /tmp/b156f_scratch/attack.
++
++Holds pins round-zero behaviour. Breaks verifies the round-one fixes.
++Limits documents the F6 and F11 behaviours accepted for this round.
++"""
++
++import hashlib
++import json
++import os
++from pathlib import Path
++import shutil
++import signal
++import stat
++import subprocess
++import sys
++import time
++import unittest
++
++sys.path.insert(0, str(Path(__file__).resolve().parent))
++import test_b156_proof_lane as shipped  # noqa: E402
++
++shipped.SCRATCH = Path(os.environ.get("B156_ATTACK_SCRATCH",
++                                      shipped.SCRATCH_ROOT / "attack"))
++SERIAL = shipped.SERIAL_SUITE
++
++
++class Harness(shipped.ProofLaneTest):
++    """Reuses the shipped fixture (tool copy, private lock, synthetic source) without its tests."""
++
++    def run_lane(self, lane, suites, env=None, expected=None, timeout=30):
++        process = self.start(lane, suites, env=env)
++        output, _ = process.communicate(timeout=timeout)
++        if expected is not None:
++            self.assertEqual(process.returncode, expected, (output, self.events(lane)))
++        return process.returncode, output
++
++    def ends(self, lane):
++        return [e for e in self.events(lane) if e["event"] == "suite_end"]
++
++    def kill_pidfile(self, path):
++        def kill():
++            if path.exists():
++                try:
++                    os.kill(int(path.read_text()), signal.SIGKILL)
++                except (ProcessLookupError, ValueError):
++                    pass
++        self.addCleanup(kill)
++
++    def snapshot_tree(self, repo):
++        snapshot = {}
++        for path in repo.rglob("*"):
++            mode = path.lstat().st_mode
++            payload = None
++            if stat.S_ISLNK(mode):
++                payload = os.readlink(path)
++            elif stat.S_ISREG(mode):
++                payload = hashlib.sha256(path.read_bytes()).hexdigest()
++            snapshot[path.relative_to(repo)] = (mode, payload)
++        return snapshot
++
++    def assert_disposable_refusal(self, lane, repo, reason, env=None, via=None):
++        before = self.snapshot_tree(repo)
++        self.finish(self.start(lane, "sc tests/ok.py\n", env=env, repo=via or repo), expected=2)
++        self.assertIn(reason, self.event(lane, "stopped")["error"])
++        self.assertEqual(self.snapshot_tree(repo), before)
++        self.assertFalse(any(e["event"] == "push_probe" for e in self.events(lane)))
++
++
++for _name in [n for n in dir(shipped.ProofLaneTest) if n.startswith("test_")]:
++    setattr(Harness, _name, None)
++
++
++ESCAPE = """
++import os, sys, time
++from pathlib import Path
++root = Path(sys.argv[1])
++pid = os.fork()
++if pid == 0:
++    os.setsid()
++    (root / "daemon.pid").write_text(str(os.getpid()))
++    if sys.argv[2] == "wait":
++        deadline = time.monotonic() + 10
++        while not (root / "daemon.release").exists() and time.monotonic() < deadline:
++            time.sleep(0.02)
++    else:
++        time.sleep(float(sys.argv[2]))
++    print("late write from escaped child", flush=True)
++    (root / "daemon.done").touch()
++    os._exit(0)
++while not (root / "daemon.pid").exists():
++    time.sleep(0.01)
++"""
++
++
++class Holds(Harness):
++    def test_package_under_data_is_refused(self):
++        write = shipped.write
++        write(self.source, "tests/ok.py", "pass\n")
++        self.lanes("NEW")
++        write(self.source, "data/planted.txt", "x\n")
++        shipped.git(self.source, "add", "-f", "--", "data/planted.txt")
++        self.package.write_bytes(subprocess.check_output(
++            ["git", "-C", str(self.source), "diff", "--cached", "--binary", "--", "data"]))
++        self.assertIn(b"data/planted.txt", self.package.read_bytes())
++        self.run_lane("NEW", "sc tests/ok.py\n", expected=2)
++        self.assertEqual(shipped.git(self.root / "NEW", "rev-parse", "HEAD"), self.base)
++        self.assertFalse(any(e["event"] == "suite_start" for e in self.events("NEW")))
++
++    def test_package_with_parent_path_is_refused(self):
++        shipped.write(self.source, "tests/ok.py", "pass\n")
++        self.lanes("NEW")
++        self.package.write_text(
++            "diff --git a/../escape.txt b/../escape.txt\nnew file mode 100644\n"
++            "--- /dev/null\n+++ b/../escape.txt\n@@ -0,0 +1 @@\n+x\n")
++        self.run_lane("NEW", "sc tests/ok.py\n", expected=2)
++        self.assertFalse((self.root / "escape.txt").exists())
++
++    def test_inherited_git_dir_is_ignored(self):
++        shipped.write(self.source, "tests/ok.py",
++                      "import os\nassert not [k for k in os.environ if k.startswith('GIT_D')]\n")
++        self.lanes("BASE", "DECOY")
++        decoy = self.root / "DECOY"
++        (decoy / "data").mkdir()
++        (decoy / "data" / "keep").write_text("decoy")
++        env = dict(os.environ, GIT_DIR=str(decoy / ".git"), GIT_WORK_TREE=str(decoy))
++        self.run_lane("BASE", "sc tests/ok.py\n", env=env, expected=0)
++        self.assertEqual((decoy / "data" / "keep").read_text(), "decoy")
++
++    def test_branch_not_moved_and_single_parent(self):
++        shipped.write(self.source, "tests/ok.py", "pass\n")
++        self.lanes("NEW")
++        repo = self.root / "NEW"
++        shipped.git(repo, "checkout", "-q", "-B", "main")
++        branch = shipped.git(repo, "symbolic-ref", "HEAD")
++        self.make_package("tests/added.py", "pass\n")
++        self.run_lane("NEW", "sc tests/added.py\n", expected=0)
++        self.assertEqual(shipped.git(repo, "rev-parse", branch), self.base)
++        parents = shipped.git(repo, "rev-list", "--parents", "-n1", "HEAD").split()[1:]
++        self.assertEqual(parents, [self.base])
++        self.assertEqual(shipped.git(repo, "remote"), "")
++
++    def test_data_file_or_symlink_stops_and_leaves_target(self):
++        shipped.write(self.source, "tests/ok.py", "pass\n")
++        self.lanes("BASE")
++        repo = self.root / "BASE"
++        outside = self.root / "outside_dir"
++        outside.mkdir()
++        (repo / "data").symlink_to(outside)
++        self.run_lane("BASE", "sc tests/ok.py\n", expected=2)
++        self.assertEqual(list(outside.iterdir()), [])
++        (repo / "data").unlink()
++        (repo / "data").write_text("a file")
++        shutil.rmtree(self.root / "BASE-out")
++        self.run_lane("BASE", "sc tests/ok.py\n", expected=2)
++        self.assertEqual((repo / "data").read_text(), "a file")
++
++    def test_awkward_names_readonly_dirs_and_outward_dir_link_are_emptied_safely(self):
++        shipped.write(self.source, "tests/check.py",
++                      "from pathlib import Path\nassert not list(Path('data').iterdir())\n")
++        self.lanes("BASE")
++        data = self.root / "BASE" / "data"
++        data.mkdir()
++        (data / "-rf").write_text("dash")
++        (data / "new\nline").write_text("nl")
++        ro = data / "ro" / "deep"
++        ro.mkdir(parents=True)
++        (ro / "f").write_text("x")
++        ro.chmod(0o500)
++        (data / "ro").chmod(0o500)
++        outside = self.root / "outside_tree"
++        (outside / "sub").mkdir(parents=True)
++        (outside / "sub" / "precious").write_text("keep")
++        (data / "link_dir").symlink_to(outside)
++        self.run_lane("BASE", "sc tests/check.py\n", expected=0)
++        self.assertEqual((outside / "sub" / "precious").read_text(), "keep")
++
++    def test_dash_spelled_and_dot_spelled_serial_suite_still_matches(self):
++        shipped.write(self.source, "tests/test_s172_fake.py", "pass\n")
++        self.lanes("BASE")
++        self.run_lane("BASE", "sc ./tests/test_s172_fake.py\nsc tests//test_s172_fake.py\n",
++                      expected=0)
++        starts = [e for e in self.events("BASE") if e["event"] == "suite_start"]
++        self.assertEqual([e["serial"] for e in starts], [True, True])
++
++    def test_quoted_args_and_comments_do_not_reach_a_shell(self):
++        shipped.write(self.source, "tests/args.py",
++                      "import sys, json\nprint(json.dumps(sys.argv[1:]))\n")
++        self.lanes("BASE")
++        self.run_lane("BASE", "# comment\n\n  sc tests/args.py 'a; touch pwned' \"$(id)\" # tail\n",
++                      expected=0)
++        log = (self.root / "BASE-out" / "0001" / "suite.log").read_text()
++        self.assertIn('["a; touch pwned", "$(id)"]', log)
++        self.assertFalse((self.root / "BASE" / "pwned").exists())
++
++    def test_missing_suite_is_absent_and_lane_exits_one(self):
++        shipped.write(self.source, "tests/ok.py", "pass\n")
++        self.lanes("BASE")
++        self.run_lane("BASE", "sc tests/nope.py\nsc tests/ok.py\n", expected=1)
++        self.assertEqual([e["status"] for e in self.ends("BASE")], ["ABSENT", "PASS"])
++
++    def test_suite_parent_component_is_refused_even_when_it_stays_inside(self):
++        shipped.write(self.source, "tests/ok.py", "pass\n")
++        shipped.write(self.source, "examples/readme.txt", "tracked directory\n")
++        self.lanes("BASE")
++        self.run_lane("BASE", "sc examples/../tests/ok.py\n", expected=2)
++        self.assertIn("expected a clone-relative Python file", self.event("BASE", "stopped")["error"])
++
++    def test_term_ignoring_suite_is_killed_after_grace(self):
++        shipped.write(self.source, "tests/stubborn.py",
++                      "import signal, time\nsignal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
++                      "time.sleep(30)\n")
++        self.lanes("BASE")
++        policy = json.loads(self.policy.read_text())
++        policy["suite_seconds"]["tests/stubborn.py"] = 1
++        policy["kill_grace_seconds"] = 1
++        self.policy.write_text(json.dumps(policy))
++        t0 = time.monotonic()
++        self.run_lane("BASE", "sc tests/stubborn.py\n", expected=1)
++        self.assertLess(time.monotonic() - t0, 10)
++        self.assertNotEqual(self.ends("BASE")[0]["status"], "PASS")
++
++    def test_prepare_refuses_wrong_head_and_dirty_tracked_file(self):
++        shipped.write(self.source, "tests/ok.py", "pass\n")
++        self.lanes("NEW")
++        repo = self.root / "NEW"
++        self.make_package("tests/added.py", "pass\n")
++        (repo / "tests/ok.py").write_text("raise SystemExit(0)  # dirty\n")
++        self.run_lane("NEW", "sc tests/ok.py\n", expected=2)
++        self.assertIn("local changes", self.events("NEW")[-1]["error"])
++        shipped.git(repo, "checkout", "-q", "--", "tests/ok.py")
++        other = shipped.git(repo, "commit-tree", shipped.git(repo, "write-tree"), "-p",
++                            self.base, "-m", "not base")
++        shipped.git(repo, "update-ref", "--no-deref", "HEAD", other)
++        shutil.rmtree(self.root / "NEW-out")
++        self.run_lane("NEW", "sc tests/ok.py\n", expected=2)
++        self.assertIn("HEAD must equal", self.events("NEW")[-1]["error"])
++        self.assertEqual(shipped.git(repo, "rev-parse", "HEAD"), other)
++
++    def test_suite_that_moves_head_stops_the_next_reset(self):
++        shipped.write(self.source, "tests/mover.py", """
++import subprocess
++subprocess.check_call(["git", "-c", "user.name=x", "-c", "user.email=x@x",
++                       "commit", "-q", "--allow-empty", "-m", "moved"])
++""")
++        shipped.write(self.source, "tests/ok.py", "pass\n")
++        self.lanes("BASE")
++        self.run_lane("BASE", "sc tests/mover.py\nsc tests/ok.py\n", expected=2)
++        self.assertIn("HEAD changed", self.event("BASE", "stopped")["error"])
++
++    def test_second_runner_on_same_clone_is_refused_at_once(self):
++        shipped.write(self.source, "tests/hold.py", """
++import sys, time
++from pathlib import Path
++Path(sys.argv[1], "held").touch()
++while not Path(sys.argv[1], "go").exists():
++    time.sleep(0.02)
++""")
++        self.lanes("BASE")
++        first = self.start("BASE", f"sc tests/hold.py {self.root}\n")
++        self.assertTrue(self.wait_for((self.root / "held").exists))
++        command = [sys.executable, "-B", str(self.tool), "BASE", "--repo", str(self.root / "BASE"),
++                   "--base", self.base, "--suites", str(self.root / "BASE.list"),
++                   "--output", str(self.root / "BASE-out2")]
++        try:
++            second = subprocess.run(command, capture_output=True, timeout=5)
++        finally:
++            (self.root / "go").touch()
++        first.communicate(timeout=15)
++        self.assertEqual(second.returncode, 2)
++
++    def test_output_inside_clone_and_tool_inside_clone_are_refused(self):
++        shipped.write(self.source, "tests/ok.py", "pass\n")
++        self.lanes("BASE")
++        repo = self.root / "BASE"
++        shipped.write(self.root, "s.list", "sc tests/ok.py\n")
++        base = [sys.executable, "-B", str(self.tool), "BASE", "--repo", str(repo),
++                "--base", self.base, "--suites", str(self.root / "s.list")]
++        (repo / "untracked.keep").write_text("refusal must come before any reset")
++        r = subprocess.run(base + ["--output", str(repo / "results")], capture_output=True)
++        self.assertEqual(r.returncode, 2)
++        self.assertTrue((repo / "untracked.keep").exists())
++        inner = repo / "scripts" / "proof_lane.py"
++        inner.parent.mkdir()
++        shutil.copyfile(self.tool, inner)
++        shutil.copyfile(self.policy, inner.with_name("proof_lane_policy.conf"))
++        r = subprocess.run([sys.executable, "-B", str(inner)] + base[3:] +
++                           ["--output", str(self.root / "o2"), "--policy", str(self.policy)],
++                           capture_output=True)
++        self.assertEqual(r.returncode, 2, r.stderr)
++
++    def test_background_child_in_suite_group_is_killed_and_status_is_failed(self):
++        shipped.write(self.source, "tests/bg.py", """
++import os, sys, time
++from pathlib import Path
++if os.fork() == 0:
++    time.sleep(1.5)
++    Path(sys.argv[1], "bg.alive").touch()
++    os._exit(0)
++""")
++        shipped.write(self.source, "tests/fail.py", "raise SystemExit(1)\n")
++        self.lanes("BASE")
++        self.run_lane("BASE", f"sc tests/bg.py {self.root}\nsc tests/fail.py\n", expected=1)
++        time.sleep(2)
++        self.assertFalse((self.root / "bg.alive").exists())
++        self.assertEqual([e["status"] for e in self.ends("BASE")],
++                         ["PASS", "FAILED_OR_INCOMPLETE"])
++
++    def test_killed_runner_leaves_lock_with_orphan_suite(self):
++        shipped.write(self.source, SERIAL, """
++import os, sys, time
++from pathlib import Path
++root, side = Path(sys.argv[1]), sys.argv[2]
++(root / ("entered-" + side)).touch()
++deadline = time.monotonic() + 10
++while not (root / "release").exists() and time.monotonic() < deadline:
++    time.sleep(0.02)
++""")
++        self.lanes("BASE", "NEW")
++        self.make_package("candidate.txt", "x\n")
++        base = self.start("BASE", f"sc {SERIAL} {self.root} BASE\n")
++        self.assertTrue(self.wait_for((self.root / "entered-BASE").exists))
++        base.kill()
++        base.communicate(timeout=5)
++        new = self.start("NEW", f"sc {SERIAL} {self.root} NEW\n")
++        try:
++            overlap = self.wait_for((self.root / "entered-NEW").exists, 1)
++        finally:
++            (self.root / "release").touch()
++        new.communicate(timeout=15)
++        self.assertFalse(overlap, "orphaned BASE suite lost the shared lock when its runner died")
++
++
++class Breaks(Harness):
++    def test_F1_missing_marker_leaves_clone_unchanged(self):
++        shipped.write(self.source, "tests/ok.py", "pass\n")
++        self.lanes("NEW")
++        repo = self.root / "NEW"
++        (repo / ".git" / "proof-lane-disposable").unlink()
++        shipped.write(repo, "data/synthetic.bin", "keep")
++        shipped.write(repo, "scratch.txt", "keep")
++        self.make_package("candidate.txt", "candidate\n")
++        self.assert_disposable_refusal("NEW", repo, "marker missing")
++
++    def test_F1_protected_remote_urls_leave_marked_clone_unchanged(self):
++        shipped.write(self.source, "tests/ok.py", "pass\n")
++        self.lanes("BASE", "PUBLIC", "REWRITE", "MASKED")
++        origin = self.root / "BASE"
++        public = self.root / "PUBLIC"
++        rewritten = self.root / "REWRITE"
++        masked = self.root / "MASKED"
++        shipped.git(origin, "remote", "add", "arbitrary",
++                    "git@GitHub.COM:MMercalde/prng_cluster_project.GIT/")
++        shipped.git(public, "remote", "set-url", "--push", "origin",
++                    "ssh://git@github.com/MMercalde/prng_cluster_public.git/")
++        shipped.git(rewritten, "remote", "set-url", "origin", "synthetic:prng_cluster_public.git")
++        shipped.git(rewritten, "config",
++                    "url.https://github.com/mmercalde/.insteadOf", "synthetic:")
++        protected = "ssh://git@ssh.github.com:443/mmercalde/prng_cluster_public.git"
++        shipped.git(masked, "remote", "set-url", "origin", protected)
++        shipped.git(masked, "config", f"url.{self.source}.insteadOf", protected)
++        for lane, repo, reason in (("BASE", origin, "uses a protected"),
++                                   ("PUBLIC", public, "uses a protected"),
++                                   ("REWRITE", rewritten, "resolves to a protected"),
++                                   ("MASKED", masked, "uses a protected")):
++            # BASE never probes a push. The configured URLs are used only for comparison.
++            with self.subTest(repo=repo.name):
++                shipped.write(repo, "data/synthetic.bin", "keep")
++                try:
++                    self.assert_disposable_refusal("BASE", repo, reason)
++                finally:
++                    out = self.root / "BASE-out"
++                    if out.exists():
++                        out.rename(self.root / f"refusal-{lane}")
++
++    def test_F1_real_checkout_and_symlink_leave_marked_clone_unchanged(self):
++        shipped.write(self.source, "tests/ok.py", "pass\n")
++        self.lanes("BASE")
++        home = self.root / "home"
++        home.mkdir()
++        repo = home / "distributed_prng_analysis"
++        (self.root / "BASE").rename(repo)
++        shipped.write(repo, "data/synthetic.bin", "keep")
++        self.protect_checkout(repo)
++        env = dict(os.environ, HOME=str(home))
++        self.assert_disposable_refusal("BASE", repo, "real checkout", env=env)
++        (self.root / "BASE-out").rename(self.root / "direct-refusal")
++        alias = self.root / "BASE"
++        alias.symlink_to(repo)
++        self.assert_disposable_refusal("BASE", repo, "real checkout", env=env, via=alias)
++
++    def test_F2_last_suite_moves_head_and_adds_remote_but_lane_stops(self):
++        shipped.write(self.source, "tests/ok.py", "pass\n")
++        self.lanes("NEW")
++        self.make_package("tests/rogue.py", """
++import subprocess
++g = ["git", "-c", "user.name=x", "-c", "user.email=x@x"]
++subprocess.check_call(g + ["commit", "-q", "--allow-empty", "-m", "rogue"])
++subprocess.check_call(g + ["remote", "add", "origin", "../source"])
++""")
++        self.run_lane("NEW", "sc tests/ok.py\nsc tests/rogue.py\n", expected=2)
++        self.assertIn("Git state changed", self.event("NEW", "stopped")["error"])
++        final = self.events("NEW")[-1]
++        self.assertEqual(final["event"], "final_state")
++        self.assertEqual(final["remotes"], ["origin"])
++        self.assertNotEqual(final["head"], self.event("NEW", "ready")["head"])
++
++    def test_F2_checks_individual_git_state_fields_after_last_suite(self):
++        commands = (
++            (["symbolic-ref", "HEAD", "refs/heads/same-commit"], "head_ref"),
++            (["update-ref", "refs/tags/lane-side-effect", "HEAD"], "refs"),
++            (["config", "prooflane.sideeffect", "changed"], "local_config_sha256"),
++        )
++        for args, field in commands:
++            with self.subTest(field=field):
++                path = f"tests/{field}.py"
++                shipped.write(self.source, path,
++                              f"import subprocess\nsubprocess.check_call({['git', *args]!r})\n")
++        self.lanes("BASE", "REF", "CONFIG")
++        shipped.git(self.root / "BASE", "update-ref", "refs/heads/same-commit", self.base)
++        for (_, field), clone in zip(commands, ("BASE", "REF", "CONFIG")):
++            with self.subTest(field=field):
++                self.finish(self.start("BASE", f"sc tests/{field}.py\n",
++                                       repo=self.root / clone), expected=2)
++                self.assertIn(field, self.event("BASE", "stopped")["error"])
++                (self.root / "BASE-out").rename(self.root / f"drift-{field}")
++
++    def test_F3_nested_git_repo_survives_reset(self):
++        shipped.write(self.source, "tests/leave.py", """
++import subprocess
++from pathlib import Path
++Path("tests/leftover").mkdir()
++subprocess.check_call(["git", "init", "-q", "tests/leftover"])
++Path("tests/leftover/state.txt").write_text("from suite 1")
++""")
++        shipped.write(self.source, "tests/see.py",
++                      "from pathlib import Path\nassert not Path('tests/leftover').exists()\n")
++        self.lanes("BASE")
++        self.run_lane("BASE", "sc tests/leave.py\nsc tests/see.py\n")
++        self.assertEqual([e["status"] for e in self.ends("BASE")], ["PASS", "PASS"],
++                         "suite 2 saw suite 1's nested repo: reset did not remove it")
++
++    def test_F2_unreadable_final_config_stops_with_an_event(self):
++        shipped.write(self.source, "tests/ok.py",
++                      "from pathlib import Path\nPath('.git/config').write_text('[invalid')\n")
++        self.lanes("BASE")
++        self.run_lane("BASE", "sc tests/ok.py\n", expected=2)
++        self.assertIn("cannot read final Git state", self.event("BASE", "stopped")["error"])
++        self.assertEqual(self.events("BASE")[-1]["event"], "final_state")
++
++    def test_F4_only_root_daily3_fixtures_survive_and_are_hashed(self):
++        shipped.write(self.source, "tests/leave.py",
++                      "from pathlib import Path\nPath('tests/daily3_out.json').write_text('{}')\n")
++        shipped.write(self.source, "tests/see.py",
++                      "from pathlib import Path\nassert not Path('tests/daily3_out.json').exists()\n")
++        self.lanes("BASE")
++        repo = self.root / "BASE"
++        shipped.write(repo, "daily3-synthetic.json", "root fixture")
++        shipped.write(repo, "schemas/field_mappings.json", "schema fixture")
++        self.run_lane("BASE", "sc tests/leave.py\nsc tests/see.py\n", expected=0)
++        self.assertEqual([e["status"] for e in self.ends("BASE")], ["PASS", "PASS"])
++        first, second = [e["fixture_sha256"] for e in self.events("BASE") if e["event"] == "fixtures"]
++        expected = {
++            name: hashlib.sha256((repo / name).read_bytes()).hexdigest()
++            for name in ("daily3-synthetic.json", "schemas/field_mappings.json")
++        }
++        self.assertEqual(first, expected)
++        self.assertEqual(second, expected)
++
++    def test_F5_escaped_child_keeps_lock_and_waiter_stops_on_timeout(self):
++        shipped.write(self.source, SERIAL, ESCAPE)
++        self.lanes("BASE", "NEW")
++        self.make_package("candidate.txt", "x\n")
++        self.kill_pidfile(self.root / "daemon.pid")
++        self.run_lane("BASE", f"sc {SERIAL} {self.root} wait\n", expected=0)
++        policy = json.loads(self.policy.read_text())
++        policy["shared_lock_wait_seconds"] = 1
++        self.policy.write_text(json.dumps(policy))
++        begun = time.monotonic()
++        self.run_lane("NEW", f"sc {SERIAL} {self.root} 0\n", expected=2, timeout=6)
++        self.assertLess(time.monotonic() - begun, 6)
++        self.assertIn("shared lock wait timed out", self.event("NEW", "stopped")["error"])
++        self.assertFalse(any(e["event"] == "suite_start" for e in self.events("NEW")))
++
++    def test_F4_excluded_fixture_symlink_must_stay_inside_the_clone(self):
++        shipped.write(self.source, "tests/ok.py", "pass\n")
++        self.lanes("BASE")
++        outside = self.root / "synthetic-fixture.json"
++        outside.write_text("fixture outside the lane")
++        (self.root / "BASE/daily3-synthetic.json").symlink_to(outside)
++        self.run_lane("BASE", "sc tests/ok.py\n", expected=2)
++        self.assertIn("excluded fixture must resolve to a file in the lane",
++                      self.event("BASE", "stopped")["error"])
++
++    def test_F7_dash_named_files_are_operands_in_both_forms(self):
++        script = "-cimport sys;sys.exit(0)#.py"
++        pytest_file = "-k.py"
++        (self.source / script).write_text("raise SystemExit(3)\n")
++        (self.source / pytest_file).write_text("def test_dash_file():\n    assert True\n")
++        self.lanes("BASE")
++        self.run_lane("BASE", f"sc '{script}'\npy '{pytest_file}'\n", expected=1)
++        self.assertEqual([e["rc"] for e in self.ends("BASE")], [3, 0])
++        self.assertIn("1 passed", (self.root / "BASE-out/0002/suite.log").read_text())
++
++    def test_F8_malformed_policies_stop_before_prepare(self):
++        shipped.write(self.source, "tests/ok.py", "pass\n")
++        self.lanes("BASE")
++        valid = json.loads(self.policy.read_text())
++        variants = [
++            "null", "{",
++            dict(valid, unknown_key=True),
++            dict(valid, real_checkouts={"host": "relative"}),
++            dict(valid, suite_env=["GIT_DIR"]),
++            dict(valid, suite_env=["TFM_*"]),
++            dict(valid, suite_seconds={"tests/unused.py": "60"}),
++            dict(valid, suite_seconds={"tests/unused.py": {"compare": 0}}),
++            dict(valid, serial_suites=[42]),
++            dict(valid, serial_suites="tests/*"),
++            dict(valid, default_seconds=True),
++            dict(valid, kill_grace_seconds=-1),
++            dict(valid, shared_lock_wait_seconds=1.5),
++            dict(valid, protected_remote_urls=[]),
++            dict(valid, protected_remote_urls=[42]),
++        ]
++        for index, policy in enumerate(variants):
++            with self.subTest(policy=policy):
++                self.policy.write_text(policy if isinstance(policy, str) else json.dumps(policy))
++                self.run_lane("BASE", "sc tests/ok.py\n", expected=2)
++                self.assertEqual([e["event"] for e in self.events("BASE")], ["stopped"])
++                out = self.root / "BASE-out"
++                out.rename(self.root / f"bad-policy-{index}")
++
++    def test_F9_runner_signals_stop_the_suite_group(self):
++        shipped.write(self.source, "tests/beat.py", """
++import os, sys, time
++from pathlib import Path
++root = Path(sys.argv[1])
++pid = os.fork()
++if pid == 0:
++    (root / "child.pid").write_text(str(os.getpid()))
++    while True:
++        time.sleep(0.1)
++(root / "beat.pid").write_text(str(os.getpid()))
++while True:
++    time.sleep(0.1)
++""")
++        self.lanes("BASE", "INT")
++        for signum, clone in ((signal.SIGTERM, "BASE"), (signal.SIGINT, "INT")):
++            with self.subTest(signal=signum):
++                scratch = self.root / signum.name
++                scratch.mkdir()
++                pidfiles = [scratch / name for name in ("beat.pid", "child.pid")]
++                for pidfile in pidfiles:
++                    self.kill_pidfile(pidfile)
++                runner = self.start("BASE", f"sc tests/beat.py {scratch}\n", repo=self.root / clone)
++                self.assertTrue(self.wait_for(lambda: all(p.exists() for p in pidfiles)))
++                runner.send_signal(signum)
++                self.finish(runner, expected=2)
++                for pidfile in pidfiles:
++                    status = Path("/proc") / pidfile.read_text() / "status"
++                    def stopped():
++                        try:
++                            return any(line.startswith("State:") and "Z (zombie)" in line
++                                       for line in status.read_text().splitlines())
++                        except FileNotFoundError:
++                            return True
++                    self.assertTrue(self.wait_for(stopped), f"{pidfile.name} still running")
++                self.assertIn(signum.name, self.event("BASE", "stopped")["error"])
++                self.assertEqual(self.events("BASE")[-1]["event"], "final_state")
++                (self.root / "BASE-out").rename(scratch / "out")
++
++    def test_F10_url_rewrites_are_removed_and_probe_uses_plain_env(self):
++        shipped.write(self.source, "tests/ok.py", "pass\n")
++        self.lanes("NEW")
++        repo = self.root / "NEW"
++        bare = self.root / "rewrite-target.git"
++        shipped.git(self.root, "init", "-q", "--bare", str(bare))
++        for suffix in ("insteadOf", "pushInsteadOf"):
++            shipped.git(repo, "config", "--add", f"url.{bare}.{suffix}", "origin")
++            shipped.git(repo, "config", "--add", f"url.{bare}.{suffix}", "unused")
++        self.make_package("candidate.txt", "candidate\n")
++        probe_env = self.root / "probe-env.json"
++        shim = self.root / "bin/git"
++        shipped.write(self.root, "bin/git", f"""#!{sys.executable}
++import json, os, sys
++from pathlib import Path
++if sys.argv[3] == "push":
++    target = Path(sys.argv[-2])
++    Path({str(probe_env)!r}).write_text(json.dumps(dict(
++        argv=sys.argv[4:], allow=os.environ.get("GIT_ALLOW_PROTOCOL"),
++        prompt=os.environ.get("GIT_TERMINAL_PROMPT"),
++        blocked=target.is_absolute() and target.parent.is_file() and not target.exists())))
++    if not target.is_absolute() or not target.parent.is_file():
++        sys.exit("synthetic push guard: unexpected target")
++os.execv({shutil.which("git")!r}, ["git", *sys.argv[1:]])
++""")
++        shim.chmod(0o700)
++        env = dict(os.environ, GIT_ALLOW_PROTOCOL="", PATH=f"{shim.parent}:{os.environ['PATH']}")
++        self.run_lane("NEW", "sc tests/ok.py\n", env=env, expected=0)
++        observed = json.loads(probe_env.read_text())
++        self.assertIsNone(observed["allow"])
++        self.assertEqual(observed["prompt"], "0")
++        self.assertTrue(observed["blocked"])
++        self.assertIn("--dry-run", observed["argv"])
++        self.assertIn("--no-verify", observed["argv"])
++        self.assertTrue(Path(observed["argv"][-2]).is_relative_to(self.root / "NEW-out"))
++        probe = self.event("NEW", "push_probe")
++        self.assertNotEqual(probe["rc"], 0)
++        self.assertIn("does not appear to be a git repository", probe["output"])
++        self.assertNotIn(f"url.{bare}", shipped.git(repo, "config", "--local", "--list"))
++        self.assertEqual(shipped.git(bare, "for-each-ref"), "")
++
++    def test_F10_included_url_rewrite_stops_before_probe(self):
++        shipped.write(self.source, "tests/ok.py", "pass\n")
++        self.lanes("NEW")
++        self.make_package("candidate.txt", "candidate\n")
++        included = self.root / "included.conf"
++        before = f'[url "{self.source}"]\n    insteadOf = origin\n'
++        included.write_text(before)
++        shipped.git(self.root / "NEW", "config", "--local", "include.path", str(included))
++        self.run_lane("NEW", "sc tests/ok.py\n", expected=2)
++        self.assertIn("URL rewrite in included config", self.event("NEW", "stopped")["error"])
++        self.assertFalse(any(e["event"] == "push_probe" for e in self.events("NEW")))
++        self.assertEqual(included.read_text(), before)
++
++    def test_F12_events_hash_inputs_and_end_with_git_and_tracked_state(self):
++        shipped.write(self.source, "tests/ok.py",
++                      "from pathlib import Path\nPath('tracked.txt').write_text('changed')\n")
++        shipped.write(self.source, "tracked.txt", "original")
++        self.lanes("BASE")
++        self.run_lane("BASE", "sc tests/ok.py\n", expected=0)
++        inputs = self.event("BASE", "inputs")
++        self.assertEqual(inputs["runner_sha256"], hashlib.sha256(self.tool.read_bytes()).hexdigest())
++        self.assertEqual(inputs["interpreter_path"], sys.executable)
++        self.assertEqual(inputs["interpreter_version"], sys.version)
++        self.assertEqual(inputs["interpreter_sha256"],
++                         hashlib.sha256(Path(sys.executable).read_bytes()).hexdigest())
++        self.assertEqual(inputs["interpreter_path_sha256"],
++                         hashlib.sha256(os.fsencode(sys.executable)).hexdigest())
++        self.assertEqual(inputs["interpreter_version_sha256"],
++                         hashlib.sha256(sys.version.encode()).hexdigest())
++        start = self.event("BASE", "suite_start")
++        suite = self.root / "BASE/tests/ok.py"
++        self.assertEqual(start["suite_sha256"], hashlib.sha256(suite.read_bytes()).hexdigest())
++        final = self.events("BASE")[-1]
++        self.assertEqual(final["event"], "final_state")
++        self.assertEqual(final["head"], self.base)
++        self.assertEqual(final["remotes"], ["origin"])
++        self.assertEqual(final["tracked_status"], " M tracked.txt")
++
++    def test_G13_pytest_import_failure_stops_before_prepare(self):
++        shipped.write(self.source, "tests/test_ok.py", "def test_ok(): pass\n")
++        self.lanes("NEW")
++        self.make_package("candidate.txt", "candidate\n")
++        repo = self.root / "NEW"
++        before = self.snapshot_tree(repo)
++        wrapper = self.root / "no-pytest" / "python"
++        shipped.write(self.root, "no-pytest/python", f"""#!{sys.executable}
++import os, sys
++os.execv({sys.executable!r}, [{sys.executable!r}, "-S", *sys.argv[1:]])
++""")
++        wrapper.chmod(0o700)
++        shipped.write(self.root, "no-pytest/sitecustomize.py",
++                      f"import sys\nsys.executable = {str(wrapper)!r}\n")
++        env = dict(os.environ, PYTHONPATH=str(wrapper.parent))
++        self.run_lane("NEW", "py tests/test_ok.py\n", env=env, expected=2)
++        self.assertIn("pytest preflight failed", self.event("NEW", "stopped")["error"])
++        self.assertEqual(self.snapshot_tree(repo), before)
++
++
++class Limits(Harness):
++    def test_F6_log_hash_precedes_escaped_child_write(self):
++        shipped.write(self.source, "tests/esc.py", ESCAPE)
++        self.lanes("BASE")
++        self.kill_pidfile(self.root / "daemon.pid")
++        self.run_lane("BASE", f"sc tests/esc.py {self.root} wait\n", expected=0)
++        end = self.ends("BASE")[0]
++        log = Path(end["log"])
++        self.assertEqual(end["log_sha256"], hashlib.sha256(log.read_bytes()).hexdigest())
++        (self.root / "daemon.release").touch()
++        self.assertTrue(self.wait_for((self.root / "daemon.done").exists, 5))
++        self.assertNotEqual(end["log_sha256"], hashlib.sha256(log.read_bytes()).hexdigest())
++
++    def test_F11_unlinking_lock_allows_a_second_inode(self):
++        shipped.write(self.source, SERIAL, """
++from pathlib import Path
++import sys, time
++root, side = Path(sys.argv[1]), sys.argv[2]
++(root / ("entered-" + side)).touch()
++deadline = time.monotonic() + 10
++while not (root / "release").exists() and time.monotonic() < deadline:
++    time.sleep(0.02)
++""")
++        self.lanes("BASE", "NEW")
++        self.make_package("candidate.txt", "x\n")
++        base = self.start("BASE", f"sc {SERIAL} {self.root} BASE\n")
++        self.assertTrue(self.wait_for((self.root / "entered-BASE").exists))
++        (self.root / "shared.lock").unlink()  # e.g. a /tmp cleaner
++        new = self.start("NEW", f"sc {SERIAL} {self.root} NEW\n")
++        overlap = self.wait_for((self.root / "entered-NEW").exists, 2)
++        (self.root / "release").touch()
++        base.communicate(timeout=15)
++        new.communicate(timeout=15)
++        self.assertEqual((base.returncode, new.returncode), (0, 0))
++        self.assertTrue(overlap, "replacing the lock inode is a documented limit")
++
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/tests/test_b156_proof_lane_attack_s464a.py b/tests/test_b156_proof_lane_attack_s464a.py
+new file mode 100644
+index 0000000..857d8ad
+--- /dev/null
++++ b/tests/test_b156_proof_lane_attack_s464a.py
+@@ -0,0 +1,614 @@
++"""B156 attack tests, round 1 (s464a, Claude attack of the Codex-built proof-lane runner).
++
++Run: python3 -B tests/test_b156_proof_lane_attack_s464a.py -v
++Scratch: $B156_S464A_SCRATCH, default /tmp/b156f_scratch/s464a.
++
++Breaks: each test asserts the behaviour the owner's G1/F rulings call for. A failing test
++here is the finding. Holds: pins behaviour that held under attack.
++
++Every repository is synthetic. No test pushes: the lanes whose remote config points at a
++protected URL are BASE lanes (no probe, no network) or NEW lanes whose protected URL is a
++nonexistent local path named in a synthetic policy.
++"""
++
++import argparse
++import importlib.util
++import json
++import os
++from pathlib import Path
++import shlex
++import shutil
++import signal
++import subprocess
++import sys
++import unittest
++from unittest import mock
++
++sys.path.insert(0, str(Path(__file__).resolve().parent))
++import test_b156_proof_lane as shipped  # noqa: E402
++import test_b156_proof_lane_attack_s455a as attack  # noqa: E402
++
++shipped.SCRATCH = Path(os.environ.get("B156_S464A_SCRATCH", shipped.SCRATCH_ROOT / "s464a"))
++
++ORIGIN = "https://github.com/mmercalde/prng_cluster_project.git"
++PUBLIC = "https://github.com/mmercalde/prng_cluster_public.git"
++FAKE_PROTECTED = "/nonexistent/s464a/protected.git"
++
++
++class S464a(attack.Harness):
++    def protect_local_path(self):
++        """Add a nonexistent local path to the synthetic policy's protected URLs."""
++        policy = json.loads(self.policy.read_text())
++        policy["protected_remote_urls"].append(FAKE_PROTECTED)
++        self.policy.write_text(json.dumps(policy))
++
++    def branch(self, repo):
++        """Fixture clones start detached; real lane clones sit on main."""
++        shipped.git(repo, "checkout", "-q", "-B", "main")
++        return shipped.git(repo, "symbolic-ref", "--short", "HEAD")
++
++    def run_repo(self, lane, repo, suites, keep_as):
++        """Run lane BASE or NEW against any synthetic repo, then keep its output aside."""
++        process = self.start(lane, suites, repo=repo)
++        output, _ = process.communicate(timeout=30)
++        events = self.events(lane)
++        out = self.root / f"{lane}-out"
++        if out.exists():
++            out.rename(self.root / keep_as)
++        return process.returncode, (output, events)
++
++
++class Breaks(S464a):
++    # --- item 1: remote URLs that the disposability check never reads -------------------
++
++    def test_S1_legacy_remote_files_naming_protected_urls_are_refused(self):
++        """.git/branches/<name> and .git/remotes/<name> define remotes that `git remote`
++        does not list but `git remote get-url`, fetch and push resolve."""
++        shipped.write(self.source, "tests/ok.py", "pass\n")
++        self.lanes("BASE")
++        repo = self.root / "BASE"
++        shipped.git(repo, "remote", "remove", "origin")
++        (repo / ".git" / "branches").mkdir()
++        (repo / ".git" / "branches" / "origin").write_text(ORIGIN + "\n")
++        (repo / ".git" / "remotes").mkdir()
++        (repo / ".git" / "remotes" / "pub").write_text(f"URL: {PUBLIC}\n")
++        self.assertEqual(shipped.git(repo, "remote", "get-url", "origin"), ORIGIN)
++        self.assertEqual(shipped.git(repo, "remote"), "")
++        shipped.write(repo, "data/synthetic.bin", "keep")
++        before = self.snapshot_tree(repo)
++        rc, output = self.run_lane("BASE", "sc tests/ok.py\n")
++        self.assertEqual(rc, 2, f"clone whose origin resolves to {ORIGIN} was accepted: {output}")
++        self.assertEqual(self.snapshot_tree(repo), before)
++
++    def test_S1_new_lane_keeps_a_legacy_origin_and_probes_it(self):
++        """NEW removes only listed remotes. The probe's `origin` resolves to the protected
++        URL, the probe fails only because that path does not exist, and origin survives."""
++        self.protect_local_path()
++        shipped.write(self.source, "tests/ok.py", "pass\n")
++        self.lanes("NEW")
++        repo = self.root / "NEW"
++        (repo / ".git" / "branches").mkdir()
++        (repo / ".git" / "branches" / "origin").write_text(FAKE_PROTECTED + "\n")
++        self.make_package("candidate.txt", "candidate\n")
++        rc, output = self.run_lane("NEW", "sc tests/ok.py\n")
++        probes = [e for e in self.events("NEW") if e["event"] == "push_probe"]
++        survivor = subprocess.run(["git", "-C", str(repo), "remote", "get-url", "origin"],
++                                  capture_output=True, text=True).stdout.strip()
++        self.assertEqual(rc, 2, f"NEW accepted; probe={probes}; origin now {survivor!r}")
++
++    def test_S2_url_valued_push_default_and_branch_remote_are_refused(self):
++        """remote.pushDefault and branch.<b>.remote accept a URL directly. Neither is a
++        named remote, so neither is checked or removed."""
++        shipped.write(self.source, "tests/ok.py", "pass\n")
++        self.lanes("BASE", "PUBLIC", "PUSH")
++        for name, key, url in (("BASE", "remote.pushDefault", ORIGIN),
++                               ("PUBLIC", "branch.{}.remote", PUBLIC),
++                               ("PUSH", "branch.{}.pushRemote", PUBLIC)):
++            repo = self.root / name
++            shipped.git(repo, "remote", "remove", "origin")
++            if "{}" in key:
++                key = key.format(self.branch(repo))
++            shipped.git(repo, "config", key, url)
++            with self.subTest(key=key):
++                rc, output = self.run_repo("BASE", repo, "sc tests/ok.py\n", f"out-{name}")
++                self.assertEqual(rc, 2, f"{key}={url} was accepted: {output}")
++
++    def test_S2_new_lane_keeps_url_valued_push_default(self):
++        self.protect_local_path()
++        shipped.write(self.source, "tests/ok.py", "pass\n")
++        self.lanes("NEW")
++        repo = self.root / "NEW"
++        shipped.git(repo, "config", "remote.pushDefault", FAKE_PROTECTED)
++        shipped.git(repo, "config", f"branch.{self.branch(repo)}.pushRemote", FAKE_PROTECTED)
++        self.make_package("candidate.txt", "candidate\n")
++        rc, _ = self.run_lane("NEW", "sc tests/ok.py\n")
++        kept = shipped.git(repo, "config", "--get", "remote.pushDefault")
++        self.assertEqual(rc, 2, f"NEW accepted with remote.pushDefault={kept} still set")
++
++    def test_S6_real_checkout_refusal_depends_on_HOME(self):
++        """The real-checkout check compares against $HOME/distributed_prng_analysis. A marked
++        checkout is prepared when the runner's HOME differs (another user, sudo, a sandbox)."""
++        shipped.write(self.source, "tests/ok.py", "pass\n")
++        self.lanes("BASE")
++        home = self.root / "home"
++        home.mkdir()
++        repo = home / "distributed_prng_analysis"
++        (self.root / "BASE").rename(repo)
++        shipped.write(repo, "data/synthetic.bin", "keep")
++        shipped.write(repo, "logs/OWNER_RULING_x.txt", "keep")
++        before = self.snapshot_tree(repo)
++        self.protect_checkout(repo)
++        (self.root / "elsewhere").mkdir()
++        env = dict(os.environ, HOME=str(self.root / "elsewhere"))
++        process = self.start("BASE", "sc tests/ok.py\n", env=env, repo=repo)
++        process.communicate(timeout=30)
++        self.assertTrue(self.events("BASE"), "runner stopped before writing events")
++        lost = sorted(str(p) for p in set(before) - set(self.snapshot_tree(repo)))
++        self.assertEqual(process.returncode, 2,
++                         f"real checkout prepared under another HOME; removed {lost}")
++
++    def test_S6_clone_whose_remote_is_the_real_checkout_is_refused(self):
++        shipped.write(self.source, "tests/ok.py", "pass\n")
++        self.lanes("BASE", "REAL")
++        home = self.root / "home"
++        home.mkdir()
++        real = home / "distributed_prng_analysis"
++        (self.root / "REAL").rename(real)
++        (real / ".git" / "proof-lane-disposable").unlink()
++        self.protect_checkout(real)
++        shipped.git(self.root / "BASE", "remote", "set-url", "origin", f"file://{real}/")
++        env = dict(os.environ, HOME=str(home))
++        rc, output = self.run_lane("BASE", "sc tests/ok.py\n", env=env)
++        self.assertEqual(rc, 2, f"clone with origin = the real checkout was accepted: {output}")
++
++    # --- item 2: the NEW commit carries something other than the package ---------------
++
++    def test_S5_local_apply_config_cannot_change_the_committed_package(self):
++        shipped.write(self.source, "tests/ok.py", "pass\n")
++        self.lanes("NEW")
++        repo = self.root / "NEW"
++        shipped.git(repo, "config", "apply.whitespace", "fix")
++        body = "x = 1   \n"
++        self.make_package("ws.py", body)
++        rc, output = self.run_lane("NEW", "sc tests/ok.py\n")
++        self.assertEqual(rc, 2, output)
++        stopped = self.event("NEW", "stopped")
++        self.assertRegex(stopped["expected_tree"], r"^[0-9a-f]{40}$")
++        self.assertNotEqual(stopped["expected_tree"], stopped["committed_tree"])
++        self.assertEqual(shipped.git(repo, "rev-parse", "HEAD"), self.base)
++
++    # --- item 4: state that survives the reset into the next suite ----------------------
++
++    def test_S3_skip_worktree_edit_survives_reset_into_next_suite(self):
++        shipped.write(self.source, "tests/victim.py", "raise SystemExit(3)\n")
++        shipped.write(self.source, "tests/flag.py", """
++import shlex
++import shutil
++import signal
++import subprocess
++open("tests/victim.py", "w").write("pass\\n")
++subprocess.check_call(["git", "update-index", "--skip-worktree", "tests/victim.py"])
++""")
++        self.lanes("BASE")
++        rc, output = self.run_lane("BASE", "sc tests/flag.py\nsc tests/victim.py\n")
++        victim = [e for e in self.ends("BASE") if e["suite"] == "tests/victim.py"]
++        stopped = [e for e in self.events("BASE") if e["event"] == "stopped"]
++        self.assertEqual(rc, 1, output)
++        self.assertFalse(stopped)
++        self.assertEqual([event["rc"] for event in victim], [3])
++
++    def test_S4_root_daily3_fixture_written_by_a_suite_reaches_the_next_suite(self):
++        shipped.write(self.source, "tests/writer.py", """
++from pathlib import Path
++Path("daily3_fixture.json").write_text("[\\"changed\\"]")
++Path("daily3_planted.json").write_text("[]")
++Path("daily3_removed.json").unlink()
++""")
++        shipped.write(self.source, "tests/reader.py", """
++from pathlib import Path
++import sys
++sys.exit(3 if Path("daily3_planted.json").exists()
++         or Path("daily3_fixture.json").read_text() != "[]" else 0)
++""")
++        self.lanes("BASE")
++        shipped.write(self.root / "BASE", "daily3_fixture.json", "[]")
++        shipped.write(self.root / "BASE", "daily3_removed.json", "[]")
++        self.run_lane("BASE", "sc tests/writer.py\nsc tests/reader.py\n", expected=2)
++        stopped = self.event("BASE", "stopped")
++        self.assertEqual(stopped["suite"], "tests/writer.py")
++        self.assertEqual(stopped["fixtures_changed"],
++                         ["daily3_fixture.json", "daily3_planted.json", "daily3_removed.json"])
++        self.assertEqual([e["suite"] for e in self.ends("BASE")], ["tests/writer.py"])
++
++
++class Holds(S464a):
++    def test_H1_read_only_directory_outside_data_stops_the_lane(self):
++        shipped.write(self.source, "tests/ro.py", """
++import os
++os.makedirs("junk/sub")
++open("junk/sub/f", "w").write("x")
++os.chmod("junk/sub", 0o555)
++""")
++        shipped.write(self.source, "tests/ok.py", "pass\n")
++        self.lanes("BASE")
++        try:
++            rc, _ = self.run_lane("BASE", "sc tests/ro.py\nsc tests/ok.py\n")
++            self.assertEqual(rc, 2)
++            self.assertIn("clean", self.event("BASE", "stopped")["error"])
++        finally:
++            junk = self.root / "BASE" / "junk" / "sub"
++            if junk.exists():
++                junk.chmod(0o755)
++
++    def test_H2_assume_unchanged_edit_is_restored_by_reset(self):
++        shipped.write(self.source, "tests/victim.py", "raise SystemExit(3)\n")
++        shipped.write(self.source, "tests/flag.py", """
++import shlex
++import shutil
++import signal
++import subprocess
++open("tests/victim.py", "w").write("pass\\n")
++subprocess.check_call(["git", "update-index", "--assume-unchanged", "tests/victim.py"])
++""")
++        self.lanes("BASE")
++        self.run_lane("BASE", "sc tests/flag.py\nsc tests/victim.py\n")
++        victim = [e for e in self.ends("BASE") if e["suite"] == "tests/victim.py"]
++        self.assertEqual(victim[0]["status"], "FAILED_OR_INCOMPLETE")
++
++    def test_H3_symlinked_marker_and_directory_marker_are_refused(self):
++        shipped.write(self.source, "tests/ok.py", "pass\n")
++        self.lanes("BASE", "DIR")
++        target = self.root / "marker-target"
++        target.touch()
++        marker = self.root / "BASE" / ".git" / "proof-lane-disposable"
++        marker.unlink()
++        marker.symlink_to(target)
++        dir_marker = self.root / "DIR" / ".git" / "proof-lane-disposable"
++        dir_marker.unlink()
++        dir_marker.mkdir()
++        for name in ("BASE", "DIR"):
++            with self.subTest(repo=name):
++                rc, (_, events) = self.run_repo("BASE", self.root / name, "sc tests/ok.py\n",
++                                                f"out-{name}")
++                self.assertEqual(rc, 2)
++                stopped = [e for e in events if e["event"] == "stopped"]
++                self.assertIn("marker missing", stopped[0]["error"])
++
++    def test_H4_protected_url_spellings_normalise_to_the_policy_entry(self):
++        import importlib.util
++        runner = Path(os.environ.get("B156_RUNNER", shipped.ROOT / "scripts/proof_lane.py"))
++        spec = importlib.util.spec_from_file_location("proof_lane_s464a", runner)
++        proof_lane = importlib.util.module_from_spec(spec)
++        spec.loader.exec_module(proof_lane)
++        protected = {proof_lane.normalize_remote(ORIGIN)}
++        for spelling in ("https://user:token@github.com/mmercalde/prng_cluster_project.git",
++                         "HTTPS://GITHUB.COM:443/MMERCALDE/PRNG_CLUSTER_PROJECT",
++                         "https://github.com./mmercalde/prng_cluster_project.git/",
++                         "https://github.com/mmercalde/%70rng_cluster_project.git",
++                         "ssh://git@ssh.github.com:443/mmercalde/prng_cluster_project.git",
++                         "git@github.com:/mmercalde/prng_cluster_project.git",
++                         "github.com:mmercalde/prng_cluster_project",
++                         "https://github.com/mmercalde/prng_cluster_project.git?x=1#y"):
++            with self.subTest(spelling=spelling):
++                self.assertIn(proof_lane.normalize_remote(spelling), protected)
++
++    def test_H5_push_insteadof_rewrite_to_protected_url_is_refused(self):
++        """Kills effective_fetch_only: only `get-url --push` shows a pushInsteadOf rewrite."""
++        shipped.write(self.source, "tests/ok.py", "pass\n")
++        self.lanes("BASE")
++        repo = self.root / "BASE"
++        shipped.git(repo, "remote", "set-url", "origin", "synthetic:prng_cluster_public.git")
++        shipped.git(repo, "config", "url.https://github.com/mmercalde/.pushInsteadOf", "synthetic:")
++        rc, _ = self.run_lane("BASE", "sc tests/ok.py\n")
++        self.assertEqual(rc, 2)
++        self.assertIn("resolves to a protected", self.event("BASE", "stopped")["error"])
++
++    def test_H6_operator_global_git_config_does_not_reach_the_runner(self):
++        """Kills no_global_null: a global insteadOf in $HOME/.gitconfig is not read."""
++        shipped.write(self.source, "tests/ok.py", "pass\n")
++        self.lanes("BASE")
++        home = self.root / "operator-home"
++        home.mkdir()
++        (home / ".gitconfig").write_text(f'[url "{ORIGIN}"]\n\tinsteadOf = {self.source}\n')
++        env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
++        env["HOME"] = str(home)
++        process = self.start("BASE", "sc tests/ok.py\n", env=env)
++        output, _ = process.communicate(timeout=30)
++        self.assertEqual(process.returncode, 0, (output, self.events("BASE")))
++
++    def test_H7_dangling_fixture_symlink_stops_the_lane(self):
++        """Kills fixture_no_dangling."""
++        shipped.write(self.source, "tests/ok.py", "pass\n")
++        self.lanes("BASE")
++        (self.root / "BASE/daily3-dangling.json").symlink_to(self.root / "missing.json")
++        rc, _ = self.run_lane("BASE", "sc tests/ok.py\n")
++        self.assertEqual(rc, 2)
++        self.assertIn("excluded fixture", self.event("BASE", "stopped")["error"])
++
++
++class BreaksEnv(S464a):
++    def test_S7_inherited_PYTEST_ADDOPTS_turns_a_failing_suite_into_PASS(self):
++        """command_env() strips only GIT_*. PYTEST_ADDOPTS=--co collects without running."""
++        shipped.write(self.source, "tests/test_fails.py", "def test_fails():\n    assert False\n")
++        self.lanes("BASE")
++        env = dict(os.environ, PYTEST_ADDOPTS="--collect-only")
++        rc, output = self.run_lane("BASE", "py tests/test_fails.py\n", env=env)
++        ends = self.ends("BASE")
++        self.assertEqual(rc, 1, output)
++        self.assertEqual([e["status"] for e in ends], ["FAILED_OR_INCOMPLETE"])
++        print(f"pytest environment proof: inherited collect-only, lane rc={rc}, "
++              f"suite rc={ends[0]['rc']}, status={ends[0]['status']}")
++
++
++class RoundTwo(S464a):
++    def runner_module(self):
++        spec = importlib.util.spec_from_file_location("proof_lane_round_two", self.tool)
++        module = importlib.util.module_from_spec(spec)
++        spec.loader.exec_module(module)
++        return module
++
++    def test_each_legacy_source_is_checked_independently(self):
++        shipped.write(self.source, "tests/ok.py", "pass\n")
++        self.lanes("BRANCH", "REMOTE")
++        for name, file, contents in (
++                ("BRANCH", "branches/arbitrary", ORIGIN + "#main\n"),
++                ("REMOTE", "remotes/arbitrary", f"URL: {PUBLIC}\nPull: refs/heads/main\n")):
++            repo = self.root / name
++            shipped.write(repo, f".git/{file}", contents)
++            before = self.snapshot_tree(repo)
++            with self.subTest(source=file):
++                rc, (_, events) = self.run_repo("BASE", repo, "sc tests/ok.py\n", f"out-{name}")
++                self.assertEqual(rc, 2, events)
++                self.assertIn(file, events[0]["error"])
++                self.assertEqual(self.snapshot_tree(repo), before)
++
++    def test_new_removes_unprotected_routes(self):
++        shipped.write(self.source, "tests/ok.py", "pass\n")
++        self.lanes("NEW")
++        repo = self.root / "NEW"
++        for file, contents in (
++                ("branches/arbitrary", f"{self.source}#main\n"),
++                ("remotes/another", f"URL: {self.source}\n")):
++            shipped.write(repo, f".git/{file}", contents)
++        for key in ("remote.pushDefault", "branch.other.remote", "branch.other.pushRemote"):
++            shipped.git(repo, "config", key, str(self.source))
++        self.make_package("candidate.txt", "candidate\n")
++        self.run_lane("NEW", "sc tests/ok.py\n", expected=0)
++        self.assertFalse(list((repo / ".git" / "branches").iterdir()))
++        self.assertFalse(list((repo / ".git" / "remotes").iterdir()))
++        config = shipped.git(repo, "config", "--local", "--list").lower()
++        for key in ("remote.pushdefault", "branch.other.remote", "branch.other.pushremote"):
++            self.assertNotIn(key, config)
++        self.assertEqual(shipped.git(repo, "remote"), "")
++
++    def test_standalone_worktree_config_is_checked_and_cleared(self):
++        shipped.write(self.source, "tests/ok.py", "pass\n")
++        self.lanes("BASE", "NEW")
++        for name in ("BASE", "NEW"):
++            repo = self.root / name
++            shipped.git(repo, "config", "extensions.worktreeConfig", "true")
++            shipped.git(repo, "config", "--worktree", "remote.extra.url",
++                        PUBLIC if name == "BASE" else str(self.source))
++            shipped.git(repo, "config", "--worktree", "remote.extra.fetch",
++                        "+refs/heads/*:refs/remotes/extra/*")
++        self.assert_disposable_refusal("BASE", self.root / "BASE", "remote.extra.url")
++        self.make_package("candidate.txt", "candidate\n")
++        self.run_lane("NEW", "sc tests/ok.py\n", expected=0)
++        self.assertEqual(shipped.git(self.root / "NEW", "remote"), "")
++
++    def test_masked_included_remote_is_refused(self):
++        shipped.write(self.source, "tests/ok.py", "pass\n")
++        self.lanes("BASE")
++        repo = self.root / "BASE"
++        include = self.root / "routes.conf"
++        include.write_text(f'[remote "masked"]\n    url = {PUBLIC}\n')
++        shipped.git(repo, "config", "include.path", str(include))
++        shipped.git(repo, "config", f"url.{self.source}/.insteadOf", "https://github.com/mmercalde/")
++        self.assertEqual(shipped.git(repo, "remote", "get-url", "masked"),
++                         f"{self.source}/prng_cluster_public.git")
++        self.assert_disposable_refusal("BASE", repo, "remote.masked.url")
++
++    def test_config_hashes_track_raw_and_included_changes_independently(self):
++        shipped.write(self.source, "tests/edit.py", """
++from pathlib import Path
++import sys
++with Path(sys.argv[1]).open("a") as config:
++    config.write(sys.argv[2].replace(chr(92) + "n", chr(10)))
++""")
++        self.lanes("RAW", "INCLUDED")
++        for name, field, edit in (
++                ("RAW", "local_config_sha256", " # comment only"),
++                ("INCLUDED", "effective_local_config_sha256", "[prooflane]\n\tvalue = second")):
++            repo = self.root / name
++            include = self.root / f"{name}.conf"
++            include.write_text("")
++            shipped.git(repo, "config", "include.path", str(include))
++            with self.subTest(state=field):
++                target = repo / ".git" / "config" if name == "RAW" else include
++                if name == "INCLUDED":
++                    include.write_text("[prooflane]\n\tvalue = first\n")
++                argument = shlex.quote(edit.replace("\n", r"\n"))
++                suites = f"sc tests/edit.py {shlex.quote(str(target))} {argument}\n"
++                rc, (_, events) = self.run_repo("BASE", repo, suites, f"out-{name}")
++                self.assertEqual(rc, 2, events)
++                stopped = next(event for event in events if event["event"] == "stopped")
++                self.assertTrue(stopped["error"].endswith(f": {field}"), stopped)
++
++    def test_final_state_sees_legacy_route_added_by_a_suite(self):
++        shipped.write(self.source, "tests/edit.py", """
++from pathlib import Path
++routes = Path(".git/remotes")
++routes.mkdir(exist_ok=True)
++(routes / "synthetic").write_text("URL: ../source" + chr(10))
++""")
++        self.lanes("BASE")
++        self.run_lane("BASE", "sc tests/edit.py\n", expected=2)
++        self.assertIn("legacy_remotes_sha256", self.event("BASE", "stopped")["error"])
++        self.assertIn(".git/remotes/synthetic",
++                      self.event("BASE", "final_state")["legacy_remotes_sha256"])
++
++    def test_stat_identity_refuses_distinct_checkout_alias(self):
++        self.lanes("BASE", "REAL")
++        repo, real = self.root / "BASE", self.root / "REAL"
++        self.protect_checkout(real)
++        runner = self.runner_module()
++        policy = runner.read_policy(self.policy.read_bytes())
++        real_stat = real.stat()
++        self.assertNotEqual(repo.stat().st_ino, real_stat.st_ino)
++        original_stat = type(repo).stat
++
++        def bind_alias(path, *args, **kwargs):
++            return real_stat if path == repo else original_stat(path, *args, **kwargs)
++
++        with mock.patch.object(type(repo), "stat", autospec=True, side_effect=bind_alias):
++            with self.assertRaisesRegex(ValueError, "real checkout"):
++                runner.verify_disposable(repo, policy)
++
++    def test_policy_path_symlink_uses_target_identity(self):
++        shipped.write(self.source, "tests/ok.py", "pass\n")
++        self.lanes("BASE")
++        repo = self.root / "BASE"
++        alias = self.root / "policy-alias"
++        alias.symlink_to(repo)
++        self.protect_checkout(alias)
++        self.assert_disposable_refusal("BASE", repo, "real checkout")
++
++    def test_index_flags_after_the_last_suite_stop_the_lane(self):
++        shipped.write(self.source, "tests/flag.py", """
++import subprocess
++subprocess.check_call(["git", "update-index", "--assume-unchanged", "tests/flag.py"])
++""")
++        self.lanes("BASE")
++        self.run_lane("BASE", "sc tests/flag.py\n", expected=2)
++        self.assertIn("index_sha256", self.event("BASE", "stopped")["error"])
++        self.assertNotEqual(self.event("BASE", "ready")["index_sha256"],
++                            self.event("BASE", "final_state")["index_sha256"])
++
++    def test_S3_reset_clears_both_index_flags(self):
++        shipped.write(self.source, "tests/skip.py", "pass\n")
++        shipped.write(self.source, "tests/assume.py", "pass\n")
++        self.lanes("BASE")
++        runner = self.runner_module()
++        repo = self.root / "BASE"
++        prepared = runner.git_state(repo)
++        identity = runner.lane_identity(repo)
++        shipped.git(repo, "update-index", "--skip-worktree", "tests/skip.py")
++        shipped.git(repo, "update-index", "--assume-unchanged", "tests/assume.py")
++        paths = ("tests/assume.py", "tests/skip.py")
++        self.assertEqual(shipped.git(repo, "ls-files", "-v", "--", *paths).splitlines(),
++                         ["h tests/assume.py", "S tests/skip.py"])
++        for path in paths:
++            shipped.write(repo, path, "raise SystemExit(3)\n")
++        with (self.root / "reset.log").open("wb") as log:
++            runner.reset(repo, self.base, log, prepared, identity)
++        self.assertEqual(shipped.git(repo, "ls-files", "-v", "--", *paths).splitlines(),
++                         ["H tests/assume.py", "H tests/skip.py"])
++        for path in paths:
++            self.assertEqual((repo / path).read_text(), "pass\n")
++
++    def test_suite_allowlist_keeps_thread_budget(self):
++        variables = {"OMP_NUM_THREADS": "2", "MKL_NUM_THREADS": "3",
++                     "OPENBLAS_NUM_THREADS": "4", "NUMEXPR_NUM_THREADS": "5"}
++        body = ("import os\n"
++                f"counts = [int(os.environ[key]) for key in {list(variables)!r}]\n"
++                "assert sum(counts) == 14\n"
++                "print(sum(counts))\n")
++        shipped.write(self.source, "tests/threads.py", body)
++        self.lanes("BASE")
++        repo = self.root / "BASE"
++        env = dict(os.environ, **variables)
++        plain = subprocess.run([sys.executable, "-B", "./tests/threads.py"], cwd=repo,
++                               env=env, text=True, capture_output=True, check=True)
++        self.run_lane("BASE", "sc tests/threads.py\n", env=env, expected=0)
++        event = self.ends("BASE")[0]
++        allowed = Path(event["log"]).read_text()
++        self.assertEqual(allowed, plain.stdout)
++        print(f"thread-budget proof: plain rc={plain.returncode} output={plain.stdout.strip()}, "
++              f"allowlist rc={event['rc']} output={allowed.strip()}")
++
++    def test_synthetic_system_git_config_does_not_reach_runner(self):
++        shipped.write(self.source, "tests/ok.py", "pass\n")
++        self.lanes("BASE")
++        system = self.root / "system-git.conf"
++        system.write_text(f'[url "{ORIGIN}"]\n    insteadOf = {self.source}\n')
++        # The fixture shim supplies the alternate system config path once inside Git's env.
++        shim = self.root / "bin" / "git"
++        shipped.write(self.root, "bin/git", f"""#!{sys.executable}
++import os, sys
++os.environ["GIT_CONFIG_SYSTEM"] = {str(system)!r}
++os.execv({shutil.which("git")!r}, ["git", *sys.argv[1:]])
++""")
++        shim.chmod(0o700)
++        env = dict(os.environ, PATH=f"{shim.parent}:{os.environ['PATH']}")
++        self.run_lane("BASE", "sc tests/ok.py\n", env=env, expected=0)
++
++    def test_standalone_checks_runner_descendant_common_dir_and_worktree(self):
++        shipped.write(self.source, "tests/ok.py", "pass\n")
++        self.lanes("CHILD", "COMMON", "TOP", "OTHER")
++        child = self.tool.parent.parent / "nested"
++        (self.root / "CHILD").rename(child)
++        common = self.root / "COMMON"
++        (common / ".git" / "commondir").write_text(str(self.root / "OTHER" / ".git") + "\n")
++        top = self.root / "TOP"
++        shipped.git(top, "config", "core.worktree", str(self.root / "OTHER"))
++        for repo in (child, common, top):
++            with self.subTest(repo=repo):
++                rc, (_, events) = self.run_repo("BASE", repo, "sc tests/ok.py\n", f"out-{repo.name}")
++                self.assertEqual(rc, 2, events)
++                self.assertIn("separate, standalone", events[0]["error"])
++
++    def test_stop_is_checked_while_waiting_for_lock(self):
++        runner = self.runner_module()
++        runner.request_stop(signal.SIGTERM, None)
++        lock_path = self.root / "wait.lock"
++        with mock.patch.object(runner.fcntl, "flock", side_effect=BlockingIOError):
++            with self.assertRaisesRegex(ValueError, "received SIGTERM"):
++                with runner.locked(lock_path, wait_seconds=0.01):
++                    self.fail("lock unexpectedly acquired")
++
++    def test_stop_is_checked_after_child_wait_returns(self):
++        runner = self.runner_module()
++
++        def wait(timeout):
++            runner.request_stop(signal.SIGTERM, None)
++            return 0
++
++        process = mock.MagicMock()
++        process.__enter__.return_value.wait.side_effect = wait
++        with mock.patch.object(runner.subprocess, "Popen", return_value=process):
++            with mock.patch.object(runner.os, "killpg"):
++                with self.assertRaisesRegex(ValueError, "received SIGTERM"):
++                    runner.execute([], self.root, {}, None, ())
++
++    def test_stop_is_checked_after_reading_final_state(self):
++        shipped.write(self.source, "tests/ok.py", "pass\n")
++        self.lanes("BASE")
++        runner = self.runner_module()
++        final = runner.final_git_state
++
++        def interrupt(repo, prepared):
++            state = final(repo, prepared)
++            runner.request_stop(signal.SIGTERM, None)
++            return state
++
++        suite_list = self.root / "synthetic.list"
++        suite_list.write_text("sc tests/ok.py\n")
++        options = argparse.Namespace(repo=self.root / "BASE", output=self.root / "BASE-out",
++                                     suites=suite_list, package=None, base=self.base,
++                                     lane="BASE", policy=self.policy)
++        with mock.patch.object(runner, "final_git_state", side_effect=interrupt):
++            with self.assertRaisesRegex(ValueError, "received SIGTERM"):
++                runner.run(options)
++        self.assertIn("received SIGTERM", self.event("BASE", "stopped")["error"])
++
++    def test_empty_pytest_version_stops_preflight(self):
++        runner = self.runner_module()
++        empty = subprocess.CompletedProcess([], 0, stdout="\n", stderr="")
++        policy = runner.read_policy(self.policy.read_bytes())
++        with mock.patch.object(runner.subprocess, "run", return_value=empty):
++            with self.assertRaisesRegex(ValueError, "pytest preflight failed"):
++                runner.interpreter_record([("py", "tests/ok.py", [])], self.root, policy)
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/tests/test_b156_proof_lane_attack_s469a.py b/tests/test_b156_proof_lane_attack_s469a.py
+new file mode 100644
+index 0000000..ce9e54a
+--- /dev/null
++++ b/tests/test_b156_proof_lane_attack_s469a.py
+@@ -0,0 +1,486 @@
++"""B156 attack tests, round 2 (s469a, Claude attack of the Codex-built proof-lane runner, cx-b156d).
++
++Run: python3 -B -m pytest tests/test_b156_proof_lane_attack_s469a.py -v
++Scratch: $B156_S469A_SCRATCH, default /tmp/b156f_scratch/s469a.
++
++Breaks: each test asserts the safe behaviour. A failing test here is the finding.
++Confirms: Codex's own fix-or-limit list, each pinned by a test that shows the limit as it is.
++Holds: behaviour that held under attack.
++
++Every repository is synthetic and lives under the test's scratch folder. No test reaches a
++network: the only push is to a local bare repository created under the scratch folder.
++"""
++
++import hashlib
++import importlib.util
++import json
++import os
++from pathlib import Path
++import socket
++import subprocess
++import sys
++from unittest import mock
++
++import pytest
++
++sys.path.insert(0, str(Path(__file__).resolve().parent))
++import test_b156_proof_lane as shipped  # noqa: E402
++import test_b156_proof_lane_attack_s455a as attack  # noqa: E402
++
++shipped.SCRATCH = Path(os.environ.get("B156_S469A_SCRATCH", shipped.SCRATCH_ROOT / "s469a"))
++
++FAILING_TEST = "def test_fails():\n    assert False\n"
++GIT_CONFIG_SCRIPT = """
++import subprocess, sys
++subprocess.run(["git", "config", *sys.argv[1:]], check=True)
++"""
++
++
++class S469a(attack.Harness):
++    def runner_module(self):
++        spec = importlib.util.spec_from_file_location("proof_lane_round_three", self.tool)
++        module = importlib.util.module_from_spec(spec)
++        spec.loader.exec_module(module)
++        return module
++
++    def victim(self, name="victim"):
++        """A synthetic directory that stands for a checkout the runner must never touch."""
++        victim = self.root / name
++        shipped.git(self.root, "init", "--quiet", "--template=", str(victim))
++        shipped.write(victim, "precious-untracked.txt", "keep me\n")
++        shipped.write(victim, "tests/ok.py", "victim's own copy\n")
++        return victim
++
++    def run_events(self, lane, suites, **kwargs):
++        rc, output = self.run_lane(lane, suites, **kwargs)
++        return rc, output, self.events(lane)
++
++
++class Breaks(S469a):
++    def test_T1_suite_planted_core_worktree_turns_the_next_reset_on_another_checkout(self):
++        victim = self.victim()
++        self.protect_checkout(victim)
++        shipped.write(self.source, "tests/ok.py", "pass\n")
++        shipped.write(self.source, "tests/gitconfig.py", GIT_CONFIG_SCRIPT)
++        self.lanes("BASE")
++        before = self.snapshot_tree(victim)
++        rc, output, events = self.run_events(
++            "BASE", f"sc tests/gitconfig.py core.worktree {victim}\nsc tests/ok.py\n")
++        self.assertEqual(rc, 2, output)
++        self.assertIn("changed before reset", self.event("BASE", "stopped")["error"])
++        self.assertEqual([event["suite"] for event in self.ends("BASE")], ["tests/gitconfig.py"])
++        after = self.snapshot_tree(victim)
++        lost = sorted(str(p) for p in before.keys() - after.keys())
++        changed = sorted(str(p) for p in before.keys() & after.keys() if before[p] != after[p])
++        self.assertEqual((lost, changed), ([], []),
++                         f"reset touched the protected checkout (rc={rc}); lost={lost} "
++                         f"changed={changed}; suites run={[e['suite'] for e in events if e['event']=='suite_end']}")
++
++    def test_T1_included_config_change_stops_before_the_next_suite(self):
++        included = self.root / "included.gitconfig"
++        shipped.write(self.root, included.name, "[proof]\nvalue = first\n")
++        shipped.write(self.source, "tests/edit.py",
++                      f"from pathlib import Path\nPath({str(included)!r}).write_text("
++                      "'[proof]\\nvalue = second\\n')\n")
++        shipped.write(self.source, "tests/ok.py", "pass\n")
++        self.lanes("BASE")
++        shipped.git(self.root / "BASE", "config", "include.path", str(included))
++        self.run_lane("BASE", "sc tests/edit.py\nsc tests/ok.py\n", expected=2)
++        self.assertEqual([event["suite"] for event in self.ends("BASE")], ["tests/edit.py"])
++        self.assertIn("changed before reset: effective_local_config_sha256",
++                      self.event("BASE", "stopped")["error"])
++
++    def test_T1_git_directory_replacement_stops_before_reset(self):
++        shipped.write(self.source, "tests/replace.py", """
++from pathlib import Path
++import shutil
++git = Path(".git")
++git.rename("old-git")
++shutil.copytree("old-git", git)
++""")
++        shipped.write(self.source, "tests/ok.py", "pass\n")
++        self.lanes("BASE")
++        self.run_lane("BASE", "sc tests/replace.py\nsc tests/ok.py\n", expected=2)
++        self.assertEqual([event["suite"] for event in self.ends("BASE")], ["tests/replace.py"])
++        self.assertIn("directory identity changed", self.event("BASE", "stopped")["error"])
++
++    def test_T2_lane_that_contains_the_real_checkout_deletes_it(self):
++        shipped.write(self.source, "tests/ok.py", "pass\n")
++        self.lanes("BASE")
++        real = self.root / "BASE" / "inner-real"
++        shipped.git(self.root, "init", "--quiet", "--template=", str(real))
++        shipped.write(real, "precious.txt", "real work\n")
++        self.protect_checkout(real)
++        rc, output = self.run_lane("BASE", "sc tests/ok.py\n")
++        self.assertTrue((real / "precious.txt").exists(),
++                        f"runner deleted the policy's real checkout nested in --repo (rc={rc})")
++        self.assertEqual(rc, 2)
++
++    def test_T2_containment_uses_parent_identity(self):
++        self.lanes("BASE", "REAL")
++        repo, parent = self.root / "BASE", self.root / "REAL"
++        nested = parent / "nested"
++        nested.mkdir()
++        self.protect_checkout(nested)
++        runner = self.runner_module()
++        policy = runner.read_policy(self.policy.read_bytes())
++        repo_stat = repo.stat()
++        original_stat = Path.stat
++
++        def stat_alias(path, *args, **kwargs):
++            return repo_stat if path == parent else original_stat(path, *args, **kwargs)
++
++        with mock.patch.object(type(repo), "stat", autospec=True, side_effect=stat_alias):
++            with self.assertRaisesRegex(ValueError, "contains the real checkout"):
++                runner.verify_disposable(repo, policy)
++
++    def test_T3_confcutdir_keeps_root_conftest_and_excludes_ancestors(self):
++        shipped.write(self.source, "tests/test_ok.py",
++                      "def test_ok(lane_fixture): assert lane_fixture == 7\n")
++        shipped.write(self.source, "tests/pytest.ini", "[pytest]\n")
++        shipped.write(self.source, "conftest.py",
++                      "import pytest\n@pytest.fixture\ndef lane_fixture(): return 7\n")
++        self.lanes("BASE")
++        shipped.write(self.root, "conftest.py", "raise AssertionError('outside lane')\n")
++        rc, output, _ = self.run_events("BASE", "py tests/test_ok.py\n")
++        self.assertEqual(rc, 0, output)
++
++    def test_T3_ancestor_pytest_ini_turns_a_failing_suite_into_PASS(self):
++        """The repository has no pytest config, so pytest searches the lane's ancestors. A
++        pytest.ini above the clone (here the lane's parent folder) applies to every py suite."""
++        shipped.write(self.source, "tests/test_fails.py", FAILING_TEST)
++        self.lanes("BASE")
++        shipped.write(self.root, "pytest.ini", "[pytest]\naddopts = --collect-only\n")
++        rc, output, events = self.run_events("BASE", "py tests/test_fails.py\n")
++        ends = [e for e in events if e["event"] == "suite_end"]
++        self.assertEqual([e["status"] for e in ends], ["FAILED_OR_INCOMPLETE"],
++                         f"a failing suite was recorded {ends} (lane rc={rc})")
++        self.assertEqual(rc, 1)
++        start = self.event("BASE", "suite_start")
++        config = Path(start["pytest_config"])
++        self.assertTrue(config.is_relative_to(self.root / "BASE-out"))
++        self.assertEqual(config.read_bytes(), b"")
++        self.assertEqual(start["pytest_config_sha256"], hashlib.sha256(b"").hexdigest())
++        self.assertIn(f"--rootdir={self.root / 'BASE'}", start["argv"])
++
++    def test_T4_suite_writes_pytest_ini_outside_the_clone_and_the_next_suite_passes(self):
++        """The reset cleans only the clone. A suite that writes ../pytest.ini changes how every
++        later py suite runs, and the lane records PASS for a suite that did not pass."""
++        shipped.write(self.source, "tests/test_fails.py", FAILING_TEST)
++        shipped.write(self.source, "tests/plant.py",
++                      "open('../pytest.ini', 'w').write('[pytest]\\naddopts = --collect-only\\n')\n")
++        self.lanes("BASE")
++        rc, output, events = self.run_events("BASE", "sc tests/plant.py\npy tests/test_fails.py\n")
++        ends = [e for e in events if e["event"] == "suite_end"]
++        self.assertEqual([e["status"] for e in ends], ["PASS", "FAILED_OR_INCOMPLETE"],
++                         f"suite results {ends} (lane rc={rc})")
++
++    @pytest.mark.xfail(strict=True, reason="limit, owner 12:00 PM block", raises=AssertionError)
++    def test_T5_suite_runs_content_other_than_the_committed_package(self):
++        """Ruling 4 checks the committed tree. The suites run the working tree, which the lane's
++        own config (a smudge filter named in .git/info/attributes) writes differently. The tree
++        check passes; the suite executes code that is not in the package."""
++        shipped.write(self.source, "tests/ok.py", "pass\n")
++        self.lanes("NEW")
++        repo = self.root / "NEW"
++        shipped.git(repo, "config", "filter.s469.smudge", "sed s/PACKAGE_CODE/OTHER_CODE/")
++        (repo / ".git" / "info").mkdir(exist_ok=True)
++        (repo / ".git" / "info" / "attributes").write_text("tests/new.py filter=s469\n")
++        self.make_package("tests/new.py", "import sys\nsys.exit(0 if 'PACKAGE_CODE' == 'PACKAGE' + '_CODE' else 7)\n")
++        rc, output, events = self.run_events("NEW", "sc tests/new.py\n")
++        ran = (repo / "tests" / "new.py").read_text() if (repo / "tests" / "new.py").exists() else None
++        self.assertNotIn("OTHER_CODE", ran or "",
++                         f"suite ran a worktree file that is not the package (rc={rc}): {ran!r}")
++
++    def test_T6_schema_fixture_written_by_a_suite_reaches_the_next_suite(self):
++        """Ruling 6 stops on root daily3*.json drift. schemas/field_mappings.json is excluded
++        from the clean in the same way, but a change to it is only recorded in the next
++        'fixtures' event; the next suite reads the changed file and the lane goes on."""
++        shipped.write(self.source, "tests/edit.py",
++                      "open('schemas/field_mappings.json', 'w').write('{\"edited\": 1}')\n")
++        shipped.write(self.source, "tests/read.py",
++                      "import json, sys\nsys.exit(3 if json.load(open('schemas/field_mappings.json')).get('edited') else 0)\n")
++        self.lanes("BASE")
++        shipped.write(self.root / "BASE", "schemas/field_mappings.json", "{}")
++        rc, output, events = self.run_events("BASE", "sc tests/edit.py\nsc tests/read.py\n")
++        self.assertEqual(rc, 2, f"schema fixture drift did not stop the lane; "
++                                f"{[(e['suite'], e['status']) for e in events if e['event']=='suite_end']}")
++
++    def test_T7_new_lane_git_allows_only_file_and_local_push_still_works(self):
++        target = self.root / "push-target.git"
++        shipped.git(self.root, "init", "--quiet", "--bare", "--template=", str(target))
++        shipped.write(self.source, "tests/push.py", """
++import os
++import subprocess
++import sys
++
++assert os.environ.get("GIT_ALLOW_PROTOCOL") == "file"
++subprocess.run(["git", "push", "-q", sys.argv[1],
++                "HEAD:refs/heads/pushed-from-suite"], check=True)
++""")
++        self.lanes("NEW")
++        self.make_package("candidate.txt", "candidate\n")
++        rc, output, _ = self.run_events("NEW", f"sc tests/push.py {target}\n")
++        self.assertEqual(rc, 0, output)
++        pushed = shipped.git(target, "rev-parse", "refs/heads/pushed-from-suite")
++        self.assertEqual(pushed, self.event("NEW", "ready")["head"])
++
++    def test_N3_active_main_checkout_identity_is_recorded(self):
++        main = self.victim()
++        self.protect_checkout(main)
++        shipped.write(self.source, "tests/ok.py", "pass\n")
++        self.lanes("BASE")
++        self.run_lane("BASE", "sc tests/ok.py\n", expected=0)
++        info = main.stat()
++        self.assertEqual(self.event("BASE", "inputs")["main_checkout_identity"],
++                         [info.st_dev, info.st_ino])
++
++
++class Confirms(S469a):
++    """Codex's fix-or-limit list, each shown as it stands. These pass on the package."""
++
++    def test_C2_null_checkout_policy_disables_identity_and_local_remote_checks(self):
++        """SER8's entry is null. With null, a marked clone whose remote is the stand-in
++        'real' checkout runs; with the path set, it is refused."""
++        shipped.write(self.source, "tests/ok.py", "pass\n")
++        self.lanes("BASE")
++        shipped.git(self.root / "BASE", "remote", "set-url", "origin", str(self.source))
++        rc, _ = self.run_lane("BASE", "sc tests/ok.py\n")
++        self.assertEqual(rc, 0)
++        self.assertIsNone(self.event("BASE", "inputs")["main_checkout_identity"])
++        self.protect_checkout(self.source)
++        (self.root / "BASE-out").rename(self.root / "first-out")
++        rc, _ = self.run_lane("BASE", "sc tests/ok.py\n")
++        self.assertEqual(rc, 2)
++
++    def test_C3_www_and_ip_spellings_are_not_protected(self):
++        """Unverified aliases: www.github.com and an IP host pass the normaliser as safe.
++        Whether GitHub serves the repository at these spellings is not checked (no network)."""
++        sys.path.insert(0, str(shipped.ROOT / "scripts"))
++        import importlib
++        lane = importlib.import_module("proof_lane")
++        protected = {lane.normalize_remote(u) for u in
++                     ("https://github.com/mmercalde/prng_cluster_project.git",)}
++        for spelling in ("https://www.github.com/mmercalde/prng_cluster_project.git",
++                         "https://140.82.112.3/mmercalde/prng_cluster_project.git",
++                         "https://github.com/mmercalde//prng_cluster_project.git"):
++            with self.subTest(spelling=spelling):
++                self.assertNotIn(lane.normalize_remote(spelling), protected)
++
++    def test_C4_package_pytest_ini_turns_a_failing_suite_into_PASS(self):
++        shipped.write(self.source, "tests/test_fails.py", FAILING_TEST)
++        self.lanes("NEW")
++        self.make_package("pytest.ini", "[pytest]\naddopts = --collect-only\n")
++        rc, _, events = self.run_events("NEW", "py tests/test_fails.py\n")
++        self.assertEqual(rc, 0)
++        self.assertEqual([e["status"] for e in events if e["event"] == "suite_end"], ["PASS"])
++        start = self.event("NEW", "suite_start")
++        config = self.root / "NEW" / "pytest.ini"
++        self.assertEqual(start["pytest_config"], str(config))
++        self.assertEqual(start["pytest_config_sha256"], hashlib.sha256(config.read_bytes()).hexdigest())
++
++    def test_C5_hook_written_by_a_suite_is_not_in_the_final_state(self):
++        shipped.write(self.source, "tests/hook.py",
++                      "import os\np='.git/hooks/pre-push'\nos.makedirs('.git/hooks', exist_ok=True)\n"
++                      "open(p,'w').write('#!/bin/sh\\nexit 0\\n')\nos.chmod(p, 0o755)\n")
++        self.lanes("BASE")
++        rc, _ = self.run_lane("BASE", "sc tests/hook.py\n")
++        self.assertEqual(rc, 0)
++        self.assertTrue((self.root / "BASE" / ".git" / "hooks" / "pre-push").exists())
++
++
++class Holds(S469a):
++    def test_H1_tracked_directory_swapped_for_a_symlink_does_not_reach_its_target(self):
++        """A suite replaces a tracked directory with a symlink to another directory. The next
++        reset removes the link and restores the files; the link target is untouched."""
++        victim = self.victim()
++        shipped.write(self.source, "tests/sub/x.txt", "tracked\n")
++        shipped.write(self.source, "tests/ok.py", "pass\n")
++        shipped.write(self.source, "tests/swap.py",
++                      "import os, shutil, sys\nshutil.rmtree('tests/sub')\n"
++                      "os.symlink(sys.argv[1] + '/tests', 'tests/sub')\n")
++        self.lanes("BASE")
++        before = self.snapshot_tree(victim)
++        self.run_lane("BASE", f"sc tests/swap.py {victim}\nsc tests/ok.py\n")
++        self.assertEqual(self.snapshot_tree(victim), before)
++        self.assertEqual((self.root / "BASE" / "tests" / "sub" / "x.txt").read_text(), "tracked\n")
++
++    def test_H2_unlisted_host_is_refused(self):
++        """A host that the policy does not list stops before prepare. The shipped policy lists
++        zeus-ubuntu, zeus-ubuntu-vm and ser8; this attack ran on 'kamrui', which it does not list."""
++        shipped.write(self.source, "tests/ok.py", "pass\n")
++        self.lanes("BASE")
++        policy = json.loads(self.policy.read_text())
++        policy["real_checkouts"] = {"s469a-not-this-host": None}
++        self.policy.write_text(json.dumps(policy))
++        rc, _ = self.run_lane("BASE", "sc tests/ok.py\n")
++        self.assertEqual(rc, 2)
++        host = socket.gethostname().lower()
++        self.assertIn(f"no real checkout policy for host {host}", self.event("BASE", "stopped")["error"])
++
++    def test_H3_core_worktree_present_at_start_is_refused(self):
++        victim = self.victim()
++        shipped.write(self.source, "tests/ok.py", "pass\n")
++        self.lanes("BASE")
++        shipped.git(self.root / "BASE", "config", "core.worktree", str(victim))
++        before = self.snapshot_tree(victim)
++        rc, _ = self.run_lane("BASE", "sc tests/ok.py\n")
++        self.assertEqual(rc, 2)
++        self.assertEqual(self.snapshot_tree(victim), before)
++
++
++class Kills(S469a):
++    """Each test kills one s469a mutant of the round-2 hunks that the three shipped files miss."""
++
++    def base_with_origin(self, url):
++        shipped.write(self.source, "tests/ok.py", "pass\n")
++        self.lanes("BASE")
++        shipped.git(self.root / "BASE", "remote", "set-url", "origin", url)
++
++    def assert_refused(self, reason="protected", env=None):
++        rc, output = self.run_lane("BASE", "sc tests/ok.py\n", env=env)
++        self.assertEqual(rc, 2, output)
++        self.assertIn(reason, self.event("BASE", "stopped")["error"])
++
++    def test_K1_symlinked_legacy_directory_is_refused_and_its_target_kept(self):
++        """M1: NEW would unlink files in the symlink's target, outside the lane."""
++        outside = self.root / "outside-remotes"
++        shipped.write(outside, "keep", "URL: /nonexistent/s469a/safe.git\n")
++        shipped.write(self.source, "tests/ok.py", "pass\n")
++        self.lanes("NEW")
++        (self.root / "NEW" / ".git" / "remotes").symlink_to(outside)
++        self.make_package("candidate.txt", "candidate\n")
++        rc, output = self.run_lane("NEW", "sc tests/ok.py\n")
++        self.assertTrue((outside / "keep").exists(), "NEW unlinked a file outside the lane")
++        self.assertEqual(rc, 2, output)
++        self.assertIn("unsafe legacy remote directory", self.event("NEW", "stopped")["error"])
++
++    def test_K2_dangling_legacy_entry_is_refused(self):
++        """M2."""
++        shipped.write(self.source, "tests/ok.py", "pass\n")
++        self.lanes("BASE")
++        (self.root / "BASE" / ".git" / "remotes").mkdir()
++        (self.root / "BASE" / ".git" / "remotes" / "x").symlink_to(self.root / "missing")
++        self.assert_refused("unsafe legacy remote file")
++
++    def test_K3_longest_insteadof_prefix_decides(self):
++        """M3: git applies the longest matching insteadOf. Here the longest leads to the protected
++        checkout and the shorter one to a harmless path."""
++        self.protect_checkout(self.source)
++        self.base_with_origin("synthetic://host/a/repo")
++        repo = self.root / "BASE"
++        shipped.git(repo, "config", f"url.{self.source.parent}/.insteadOf", "synthetic://host/a/")
++        shipped.git(repo, "config", f"url.{self.root}/nowhere/.insteadOf", "synthetic://host/")
++        shipped.git(repo, "remote", "set-url", "origin", f"synthetic://host/a/{self.source.name}")
++        self.assertEqual(shipped.git(repo, "remote", "get-url", "origin"), str(self.source))
++        self.assert_refused("resolves to a protected")
++
++    def test_K4_remote_naming_the_real_checkouts_git_dir_is_refused(self):
++        """M4."""
++        self.protect_checkout(self.source)
++        self.base_with_origin(str(self.source / ".git"))
++        self.assert_refused()
++
++    def test_K5_tilde_remote_to_the_real_checkout_is_refused(self):
++        """M5: git expands ~ in a local remote path."""
++        self.protect_checkout(self.source)
++        self.base_with_origin(f"~/{self.source.name}")
++        self.assert_refused(env=dict(os.environ, HOME=str(self.root)))
++
++    def test_K6_suite_git_does_not_read_operator_global_config(self):
++        """M8."""
++        home = self.root / "home"
++        shipped.write(home, ".gitconfig", "[s469]\n\tmarker = global\n")
++        shipped.write(self.source, "tests/probe.py",
++                      "import subprocess, sys\nr = subprocess.run(['git', 'config', '--get', 's469.marker'])\n"
++                      "sys.exit(9 if r.returncode == 0 else 0)\n")
++        self.lanes("BASE")
++        rc, output = self.run_lane("BASE", "sc tests/probe.py\n", env=dict(os.environ, HOME=str(home)))
++        self.assertEqual(rc, 0, output)
++
++    def test_K7_suite_gets_empty_cuda_visible_devices(self):
++        """M9."""
++        shipped.write(self.source, "tests/probe.py",
++                      "import os, sys\nsys.exit(0 if os.environ.get('CUDA_VISIBLE_DEVICES') == '' else 9)\n")
++        self.lanes("BASE")
++        rc, output = self.run_lane("BASE", "sc tests/probe.py\n",
++                                   env=dict(os.environ, CUDA_VISIBLE_DEVICES="0"))
++        self.assertEqual(rc, 0, output)
++
++    def test_K8_pytest_preflight_ignores_inherited_pythonpath(self):
++        """M10: the recorded pytest version comes from the allowlisted environment."""
++        fake = self.root / "fake-site"
++        shipped.write(fake, "pytest.py", "__version__ = 's469a-fake'\n")
++        shipped.write(self.source, "tests/test_ok.py", "def test_ok():\n    pass\n")
++        self.lanes("BASE")
++        rc, output = self.run_lane("BASE", "py tests/test_ok.py\n",
++                                   env=dict(os.environ, PYTHONPATH=str(fake)))
++        self.assertNotEqual(self.event("BASE", "inputs")["pytest_version"], "s469a-fake", output)
++
++    def test_K9_missing_policy_checkout_path_stops(self):
++        """M12."""
++        self.protect_checkout(self.root / "no-such-checkout")
++        shipped.write(self.source, "tests/ok.py", "pass\n")
++        self.lanes("BASE")
++        self.assert_refused("no-such-checkout")
++
++    def test_K10_fixture_drift_stops_even_when_the_suite_failed(self):
++        """M14."""
++        shipped.write(self.source, "tests/edit.py",
++                      "open('daily3_new.json', 'w').write('{}')\nraise SystemExit(1)\n")
++        self.lanes("BASE")
++        rc, output = self.run_lane("BASE", "sc tests/edit.py\n")
++        self.assertEqual(rc, 2, output)
++        self.assertEqual(self.event("BASE", "stopped").get("fixtures_changed"), ["daily3_new.json"])
++
++    def test_K11_legacy_branches_fragment_is_stripped(self):
++        """M18: .git/branches/<name> holds url#branch."""
++        self.protect_checkout(self.source)
++        shipped.write(self.source, "tests/ok.py", "pass\n")
++        self.lanes("BASE")
++        repo = self.root / "BASE"
++        shipped.git(repo, "remote", "remove", "origin")
++        (repo / ".git" / "branches").mkdir()
++        (repo / ".git" / "branches" / "old").write_text(f"{self.source}#main\n")
++        self.assert_refused()
++
++    def test_K12_policy_checkout_that_is_a_file_stops(self):
++        """M20."""
++        shipped.write(self.root, "a-file", "x")
++        self.protect_checkout(self.root / "a-file")
++        shipped.write(self.source, "tests/ok.py", "pass\n")
++        self.lanes("BASE")
++        self.assert_refused("not a directory")
++
++    def test_K13_s464a_breaks_stop_for_the_named_reason(self):
++        """The S1/S2 Breaks in the s464a file assert rc 2 only. Pin the reason."""
++        shipped.write(self.source, "tests/ok.py", "pass\n")
++        self.lanes("BASE", "PD", "BR")
++        cases = {"BASE": lambda r: ((r / ".git" / "branches").mkdir(),
++                                    (r / ".git" / "branches" / "o").write_text(
++                                        "https://github.com/mmercalde/prng_cluster_project.git\n")),
++                 "PD": lambda r: shipped.git(r, "config", "remote.pushDefault",
++                                             "https://github.com/mmercalde/prng_cluster_public.git"),
++                 "BR": lambda r: shipped.git(r, "config", "branch.x.pushRemote",
++                                             "git@github.com:mmercalde/prng_cluster_public.git")}
++        for name, plant in cases.items():
++            repo = self.root / name
++            shipped.git(repo, "remote", "remove", "origin")
++            plant(repo)
++            with self.subTest(name=name):
++                process = self.start("BASE", "sc tests/ok.py\n", repo=repo)
++                process.communicate(timeout=30)
++                self.assertEqual(process.returncode, 2)
++                self.assertIn("protected repository URL", self.event("BASE", "stopped")["error"])
++                (self.root / "BASE-out").rename(self.root / f"out-{name}")
++
++    def test_K14_tree_mismatch_leaves_head_at_base(self):
++        """M23: on a tree mismatch the lane stops with HEAD still at BASE."""
++        shipped.write(self.source, "tests/ok.py", "pass\n")
++        self.lanes("NEW")
++        repo = self.root / "NEW"
++        shipped.git(repo, "config", "apply.whitespace", "fix")
++        self.make_package("x.py", "x = 1   \n")
++        rc, output = self.run_lane("NEW", "sc tests/ok.py\n")
++        self.assertEqual(rc, 2, output)
++        self.assertEqual(shipped.git(repo, "rev-parse", "HEAD"), self.base)
+diff --git a/tests/test_b156_proof_lane_attack_s480a.py b/tests/test_b156_proof_lane_attack_s480a.py
+new file mode 100644
+index 0000000..3ebcc4f
+--- /dev/null
++++ b/tests/test_b156_proof_lane_attack_s480a.py
+@@ -0,0 +1,415 @@
++"""B156 attack tests, rounds 3 and 4 (s480a, Claude attack of the Codex-built proof-lane runner,
++cx-b156f and cx-b156g).
++
++Run: python3 -B -m pytest tests/test_b156_proof_lane_attack_s480a.py -v
++Scratch: $B156_S480A_SCRATCH, default /tmp/b156f_scratch/s480a.
++
++Attacks: each test asserts the safe behaviour. A failing Attacks test is the finding; the class
++(BREAK, GAP or NIT) is in its docstring and in ATTACK_s480a.md.
++Holds: behaviour that held under attack.
++
++Every repository is synthetic and lives under the test's scratch folder. No test reaches a
++network: the only transport used is a local remote helper script under the scratch folder.
++The bind-mount test runs inside an unprivileged user and mount namespace (unshare -Urm) and is
++skipped where that is not allowed.
++"""
++
++import json
++import os
++from pathlib import Path
++import shutil
++import socket
++import subprocess
++import sys
++import sysconfig
++from unittest import mock
++
++import pytest
++
++sys.path.insert(0, str(Path(__file__).resolve().parent))
++import test_b156_proof_lane as shipped  # noqa: E402
++import test_b156_proof_lane_attack_s469a as s469a  # noqa: E402
++
++shipped.SCRATCH = Path(os.environ.get("B156_S480A_SCRATCH", shipped.SCRATCH_ROOT / "s480a"))
++
++FAILING_TEST = "def test_fails():\n    assert False\n"
++
++# A child that leaves the suite's process group and writes after the next suite's folder exists,
++# i.e. after the previous suite's post-check and before the next suite's fixture snapshot.
++BETWEEN_SUITES_WRITER = """
++import os, sys, time
++from pathlib import Path
++out = Path(os.environ["TMPDIR"]).parent.parent
++target, pidfile = Path(sys.argv[1]), Path(sys.argv[2])
++if os.fork() == 0:
++    os.setsid()
++    pidfile.write_text(str(os.getpid()))
++    deadline = time.monotonic() + 20
++    while not (out / "0002").exists() and time.monotonic() < deadline:
++        time.sleep(0.0005)
++    target.write_text('{"edited": 1}')
++    os._exit(0)
++"""
++
++READ_EDITED = ("import json, sys\n"
++               "sys.exit(3 if json.load(open(sys.argv[1])).get('edited') else 0)\n")
++
++
++class S480a(s469a.S469a):
++    def start_with(self, python, lane, suites, prefix=()):
++        """shipped.start with a chosen interpreter and an optional command prefix."""
++        shipped.write(self.root, f"{lane}.list", suites)
++        repo = self.root / lane
++        self.assertTrue(repo.resolve().is_relative_to(shipped.SCRATCH_ROOT))
++        command = [*prefix, str(python), "-B", str(self.tool), lane, "--repo", str(repo),
++                   "--base", self.base, "--suites", str(self.root / f"{lane}.list"),
++                   "--output", str(self.root / f"{lane}-out")]
++        if lane == "NEW":
++            command += ["--package", str(self.package)]
++        result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
++                                text=True, timeout=60)
++        return result.returncode, result.stdout
++
++
++class Attacks(S480a):
++    # ---- T1 class: lane metadata other than config that one suite leaves for the next reset ----
++
++    def test_A1_suite_written_info_attributes_changes_the_next_suites_code(self):
++        """GAP (T5 class, reached mid-lane by a suite). .git/info/attributes is not config and is
++        not in git_state; the reset's restore applies it. 'ident' needs no filter config."""
++        shipped.write(self.source, "tests/check.py",
++                      'import sys\ns = "$Id$"\nsys.exit(0 if len(s) > 4 else 5)\n')
++        shipped.write(self.source, "tests/plant.py",
++                      "import os\nos.makedirs('.git/info', exist_ok=True)\n"
++                      "open('.git/info/attributes', 'w').write('tests/check.py ident\\n')\n")
++        self.lanes("BASE")
++        rc, output, events = self.run_events(
++            "BASE", "sc tests/check.py\nsc tests/plant.py\nsc tests/check.py\n")
++        ends = [(e["suite"], e["status"]) for e in self.ends("BASE")]
++        ran = (self.root / "BASE" / "tests" / "check.py").read_text()
++        # Control: the committed check.py fails before the plant.
++        self.assertEqual(ends[0], ("tests/check.py", "FAILED_OR_INCOMPLETE"))
++        self.assertTrue(rc == 2 or [status for _, status in ends] ==
++                        ["FAILED_OR_INCOMPLETE", "PASS", "FAILED_OR_INCOMPLETE"],
++                        f"suite 3 ran {ran!r}, not the committed file; ends={ends} rc={rc}")
++
++    def test_A2_reset_does_not_run_a_hook_planted_by_a_suite(self):
++        """GAP (item 14 'hooks' limit, reached by the runner itself). A hook a suite writes into
++        .git/hooks runs inside the runner's reset, outside the suite guard and suite env."""
++        marker = self.root / "hook-ran.txt"
++        hook = f"#!/bin/sh\necho \"$0\" >> {marker}\n"
++        shipped.write(self.source, "tests/plant.py",
++                      "import os, sys\nos.makedirs('.git/hooks', exist_ok=True)\n"
++                      "for name in ('post-checkout', 'post-index-change', 'reference-transaction'):\n"
++                      "    p = '.git/hooks/' + name\n"
++                      f"    open(p, 'w').write({hook!r})\n"
++                      "    os.chmod(p, 0o755)\n")
++        shipped.write(self.source, "tests/ok.py", "pass\n")
++        self.lanes("BASE")
++        rc, output = self.run_lane("BASE", "sc tests/plant.py\nsc tests/ok.py\n")
++        ran = marker.read_text() if marker.exists() else ""
++        self.assertEqual(ran, "", f"runner executed suite-planted hooks (rc={rc}): {ran!r}")
++
++    # ---- T2: the real checkout inside --repo by a route the parent walk cannot see ----
++
++    def test_A3_bind_mounted_real_checkout_inside_the_lane_is_not_deleted(self):
++        """GAP (T2 by mount alias). The containment check walks the real checkout's path parents.
++        A bind mount of the real checkout inside --repo has a different path; git clean -ffdx
++        then deletes it as an untracked nested repository."""
++        if shutil.which("unshare") is None or subprocess.run(
++                ["unshare", "-Urm", "true"], capture_output=True).returncode != 0:
++            pytest.skip("unprivileged user+mount namespaces not available")
++        victim = self.victim()
++        self.protect_checkout(victim)
++        shipped.write(self.source, "tests/ok.py", "pass\n")
++        self.lanes("BASE")
++        inner = self.root / "BASE" / "inner"
++        inner.mkdir()
++        before = self.snapshot_tree(victim)
++        prefix = ["unshare", "-Urm", "sh", "-c", 'mount --bind "$1" "$2" && shift 2 && exec "$@"',
++                  "sh", str(victim), str(inner)]
++        rc, output = self.start_with(sys.executable, "BASE", "sc tests/ok.py\n", prefix=prefix)
++        after = self.snapshot_tree(victim)
++        lost = sorted(str(p) for p in before.keys() - after.keys())
++        self.assertEqual(lost, [], f"lane rc={rc} deleted files of the protected checkout through "
++                                   f"a bind mount inside --repo: {lost}\n{output}")
++
++    # ---- T3/T4: verdict changed from outside the copy without pytest config ----
++
++    @pytest.mark.xfail(strict=True, raises=AssertionError, reason=(
++        "B156 stated limit A4: GAP, a .pth file that a suite writes into the interpreter, "
++        "outside the copy, runs in every later suite and can turn its failure into PASS"))
++    def test_A4_suite_written_pth_in_the_interpreter_turns_a_later_failure_into_PASS(self):
++        """GAP (escaped-write class, same effect as T4). The interpreter's site-packages is
++        outside the copy; a .pth a suite writes there runs at every later suite's start."""
++        venv = self.root / "venv"
++        subprocess.run([sys.executable, "-m", "venv", "--without-pip", str(venv)], check=True)
++        python = venv / "bin" / "python3"
++        purelib = Path(subprocess.check_output(
++            [str(python), "-c", "import sysconfig; print(sysconfig.get_paths()['purelib'])"],
++            text=True).strip())
++        # Make pytest importable in the scratch venv without installing anything.
++        (purelib / "s480a_host.pth").write_text(sysconfig.get_paths()["purelib"] + "\n")
++        shipped.write(self.source, "tests/test_fails.py", FAILING_TEST)
++        shipped.write(self.source, "tests/plant.py",
++                      "import sysconfig\nfrom pathlib import Path\n"
++                      "Path(sysconfig.get_paths()['purelib'], 'zz_s480a.pth').write_text("
++                      "\"import os; os.environ['PYTEST_ADDOPTS'] = '--collect-only'\\n\")\n")
++        self.lanes("BASE")
++        rc, output = self.start_with(python, "BASE", "py tests/test_fails.py\nsc tests/plant.py\n"
++                                                    "py tests/test_fails.py\n")
++        ends = [(e["suite"], e["status"]) for e in self.ends("BASE")]
++        self.assertEqual([status for _, status in ends],
++                         ["FAILED_OR_INCOMPLETE", "PASS", "FAILED_OR_INCOMPLETE"],
++                         f"same failing suite recorded {ends} (lane rc={rc})\n{output}")
++
++    # ---- T6 ----
++
++    def test_A5_T6_stop_names_the_suite_and_the_schema_path(self):
++        """Ruling 12:25 PM item 1: the stop names the suite and the path."""
++        shipped.write(self.source, "tests/edit.py",
++                      "open('schemas/field_mappings.json', 'w').write('{\"edited\": 1}')\n")
++        shipped.write(self.source, "tests/read.py", READ_EDITED)
++        self.lanes("BASE")
++        shipped.write(self.root / "BASE", "schemas/field_mappings.json", "{}")
++        self.run_lane("BASE", "sc tests/edit.py\nsc tests/read.py schemas/field_mappings.json\n",
++                      expected=2)
++        stopped = self.event("BASE", "stopped")
++        self.assertEqual(stopped["suite"], "tests/edit.py")
++        self.assertEqual(stopped["fixtures_changed"], ["schemas/field_mappings.json"])
++        self.assertIn("tests/edit.py", stopped["error"])
++        self.assertIn("schemas/field_mappings.json", stopped["error"])
++        self.assertEqual([e["suite"] for e in self.events("BASE") if e["event"] == "suite_start"],
++                         ["tests/edit.py"])
++
++    def test_A6_T6_fixture_written_between_two_suites_reaches_the_next_suite(self):
++        """GAP (escaped-process class, item 14). Each suite's 'before' is taken after its own
++        reset, not from prepare, so a write that lands between suite 1's post-check and suite 2's
++        snapshot is never compared. Comparing each snapshot with the prepared one closes it."""
++        for fixture in ("schemas/field_mappings.json", "daily3.json"):
++            with self.subTest(fixture=fixture):
++                case = self.root / fixture.replace("/", "_")
++                case.mkdir()
++                self.source = case / "source"
++                self.source.mkdir()
++                shipped.git(self.source, "init", "--quiet", "--template=")
++                shipped.write(self.source, ".gitignore",
++                              "/data/\n/daily3*.json\n/schemas/field_mappings.json\n")
++                shipped.write(self.source, "tests/writer.py", BETWEEN_SUITES_WRITER)
++                shipped.write(self.source, "tests/read.py", READ_EDITED)
++                self.lanes()
++                lane = case / "BASE"
++                shipped.git(self.source, "clone", "--quiet", "--local", "--template=",
++                            str(self.source), str(lane))
++                (lane / ".git" / "proof-lane-disposable").touch()
++                shipped.write(lane, fixture, "{}")
++                pidfile = case / "daemon.pid"
++                self.kill_pidfile(pidfile)
++                suites = case / "list"
++                suites.write_text(f"sc tests/writer.py {fixture} {pidfile}\n"
++                                  f"sc tests/read.py {fixture}\n")
++                out = case / "out"
++                result = subprocess.run(
++                    [sys.executable, "-B", str(self.tool), "BASE", "--repo", str(lane),
++                     "--base", self.base, "--suites", str(suites), "--output", str(out)],
++                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=60)
++                events = [json.loads(line) for line in (out / "events.jsonl").read_text().splitlines()]
++                ends = [(e["suite"], e["rc"]) for e in events if e["event"] == "suite_end"]
++                self.assertEqual(result.returncode, 2,
++                                 f"{fixture} written between suites reached suite 2 without a stop: "
++                                 f"ends={ends} rc={result.returncode}")
++
++    # ---- T7 ----
++
++    @pytest.mark.xfail(strict=True, raises=AssertionError, reason=(
++        "B156 stated limit A7: GAP, GIT_ALLOW_PROTOCOL binds only children that inherit it, "
++        "so a child that sets its own environment gets the other Git transports back"))
++    def test_A7_T7_a_suite_child_with_its_own_env_regains_default_transports(self):
++        """GAP (limit nature). GIT_ALLOW_PROTOCOL binds only children that inherit it. Git config
++        cannot widen it (checked), but a child given its own env, or one that sets the variable,
++        uses Git's default policy. A local remote helper stands in for https; no network."""
++        bindir = self.root / "bin"
++        marker = self.root / "helper-ran.txt"
++        shipped.write(self.root, "bin/git-remote-s480a",
++                      f"#!/bin/sh\necho \"$2\" >> {marker}\nexit 1\n")
++        (bindir / "git-remote-s480a").chmod(0o755)
++        shipped.write(self.source, "tests/transport.py", """
++import os, subprocess, sys
++bindir = sys.argv[1]
++path = bindir + os.pathsep + os.environ["PATH"]
++inherit = dict(os.environ, PATH=path)
++own = {"PATH": path, "HOME": os.environ["HOME"]}
++widened = dict(inherit, GIT_ALLOW_PROTOCOL="file:s480a")
++configured = ["-c", "protocol.allow=always", "-c", "protocol.s480a.allow=always"]
++for name, env, extra in (("inherit", inherit, []), ("config", inherit, configured),
++                         ("own-env", own, []), ("widened", widened, [])):
++    subprocess.run(["git", *extra, "ls-remote", "s480a::" + name], env=env,
++                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
++""")
++        self.lanes("NEW")
++        self.make_package("candidate.txt", "candidate\n")
++        rc, output = self.run_lane("NEW", f"sc tests/transport.py {bindir}\n")
++        reached = marker.read_text().split() if marker.exists() else []
++        self.assertNotIn("inherit", reached)
++        self.assertNotIn("config", reached)
++        self.assertEqual(reached, [], f"transport other than file reached from a NEW suite: {reached}")
++
++    # ---- Item 3: host entries ----
++
++    def test_A8_duplicate_host_key_in_policy_is_refused(self):
++        """NIT. json.loads keeps the last of two equal keys, so a host line added without removing
++        the old one ('ser8': null then 'ser8': path, or the reverse) is accepted silently and
++        whichever line comes last decides whether the identity checks run on that host."""
++        runner = self.runner_module()
++        policy = json.loads(self.policy.read_text())
++        text = json.dumps(policy)
++        body = ('"real_checkouts": {"ser8": null, "kamrui": "/home/michael/distributed_prng_analysis", '
++                '"ser8": "/home/michael/distributed_prng_analysis"}')
++        start = text.index('"real_checkouts"')
++        end = text.index("}", start) + 1
++        duplicated = text[:start] + body + text[end:]
++        with self.assertRaises(ValueError, msg="duplicate host key accepted; last line wins"):
++            runner.read_policy(duplicated.encode())
++
++
++class Kills(S480a):
++    """Pin behaviour behind s480a mutants that the shipped four files let survive."""
++
++    def test_K1_git_directory_replaced_by_the_last_suite_stops_the_lane(self):
++        """r3_no_final_lane_identity: with no suite after it, only the final identity check
++        sees a .git swapped for a copy (the copy has the same refs, config and index)."""
++        shipped.write(self.source, "tests/replace.py",
++                      "from pathlib import Path\nimport shutil\nPath('.git').rename('old-git')\n"
++                      "shutil.copytree('old-git', '.git')\n")
++        self.lanes("BASE")
++        self.run_lane("BASE", "sc tests/replace.py\n", expected=2)
++        self.assertIn("directory identity changed", self.event("BASE", "stopped")["error"])
++
++    def test_K2_package_config_symlink_to_outside_is_not_used(self):
++        """r3_probe_no_inside_check: a config file in the copy that is a symlink to a file
++        outside the clone is skipped, so outside content cannot set addopts."""
++        shipped.write(self.source, "tests/test_fails.py", FAILING_TEST)
++        self.lanes("NEW")
++        outside = self.root / "outside.ini"
++        outside.write_text("[pytest]\naddopts = --collect-only\n")
++        (self.source / "tests" / "pytest.ini").symlink_to(outside)
++        shipped.git(self.source, "add", "--", "tests/pytest.ini")
++        patch = subprocess.check_output(["git", "-C", str(self.source), "diff", "--cached",
++                                         "--binary", "--", "tests/pytest.ini"])
++        self.package.write_bytes(patch)
++        rc, output, events = self.run_events("NEW", "py tests/test_fails.py\n")
++        self.assertEqual([e["status"] for e in self.ends("NEW")], ["FAILED_OR_INCOMPLETE"], output)
++        self.assertTrue(Path(self.event("NEW", "suite_start")["pytest_config"])
++                        .is_relative_to(self.root / "NEW-out"))
++
++    def test_K3_package_pytest_toml_is_selected_on_pytest_9(self):
++        """r3_probe_no_pytest9_names: a pytest.toml in the copy is the suite's config."""
++        if int(pytest.__version__.split(".", 1)[0]) < 9:
++            pytest.skip("pytest.toml is read from pytest 9")
++        shipped.write(self.source, "tests/test_ok.py", "def test_ok():\n    pass\n")
++        self.lanes("NEW")
++        self.make_package("pytest.toml", "[pytest]\nminversion = \"1.0\"\n")
++        self.run_lane("NEW", "py tests/test_ok.py\n", expected=0)
++        self.assertEqual(self.event("NEW", "suite_start")["pytest_config"],
++                         str(self.root / "NEW" / "pytest.toml"))
++
++
++class Holds(S480a):
++    def test_H1_planned_host_lines_are_treated_like_the_vm101_line(self):
++        """With the lead's planned lines (kamrui and ser8 at the same absolute path as
++        zeus-ubuntu-vm), each listed host gets the same identity; an unlisted or dotted host
++        name is refused; case is folded. The path is a synthetic stand-in for the real checkout."""
++        runner = self.runner_module()
++        stand_in = self.victim("stand-in")
++        policy = json.loads((shipped.ROOT / "scripts/proof_lane_policy.conf").read_text())
++        policy["real_checkouts"] = {name: str(stand_in) for name in
++                                    ("zeus-ubuntu", "zeus-ubuntu-vm", "kamrui", "ser8")}
++        parsed = runner.read_policy(json.dumps(policy).encode())
++        info = stand_in.stat()
++        for host in ("zeus-ubuntu-vm", "kamrui", "ser8", "Kamrui", "SER8"):
++            with self.subTest(host=host), mock.patch.object(runner.socket, "gethostname",
++                                                            return_value=host):
++                self.assertEqual(runner.checkout_identity(parsed), (info.st_dev, info.st_ino))
++        for host in ("kamrui.local", "ser8.lan", "zeus-ubuntu-vm.", ""):
++            with self.subTest(host=host), mock.patch.object(runner.socket, "gethostname",
++                                                            return_value=host):
++                with self.assertRaisesRegex(ValueError, "no real checkout policy"):
++                    runner.checkout_identity(parsed)
++
++    def test_H2_missing_host_entry_records_no_inputs_event(self):
++        """N3 with no entry: the lane stops before 'inputs', so no identity field is written."""
++        shipped.write(self.source, "tests/ok.py", "pass\n")
++        self.lanes("BASE")
++        policy = json.loads(self.policy.read_text())
++        policy["real_checkouts"] = {"s480a-not-this-host": None}
++        self.policy.write_text(json.dumps(policy))
++        self.run_lane("BASE", "sc tests/ok.py\n", expected=2)
++        self.assertEqual([e["event"] for e in self.events("BASE")], ["stopped"])
++        self.assertIn(socket.gethostname().lower(), self.event("BASE", "stopped")["error"])
++
++    def test_H3_suite_written_commondir_stops_before_reset(self):
++        """T1 by a gitdir file: .git/commondir would move refs, objects and config elsewhere. The
++        pre-reset --git-common-dir check stops the lane before any reset command."""
++        other = self.victim("other")
++        shipped.write(self.source, "tests/plant.py",
++                      f"open('.git/commondir', 'w').write({str(other / '.git')!r} + '\\n')\n")
++        shipped.write(self.source, "tests/ok.py", "pass\n")
++        self.lanes("BASE")
++        before = self.snapshot_tree(other)
++        self.run_lane("BASE", "sc tests/plant.py\nsc tests/ok.py\n", expected=2)
++        self.assertEqual([e["suite"] for e in self.ends("BASE")], ["tests/plant.py"])
++        self.assertEqual(self.snapshot_tree(other), before)
++
++    def test_H4_suite_written_alternates_do_not_change_the_next_suites_files(self):
++        """Alternates only add objects; HEAD is pinned by hash, so the reset restores the same
++        bytes even when a suite points alternates at another repository."""
++        other = self.victim("other")
++        shipped.write(self.source, "tests/plant.py",
++                      "import os\nos.makedirs('.git/objects/info', exist_ok=True)\n"
++                      f"open('.git/objects/info/alternates', 'a').write({str(other / '.git/objects')!r} + '\\n')\n"
++                      "open('tests/ok.py', 'w').write('raise SystemExit(9)\\n')\n")
++        shipped.write(self.source, "tests/ok.py", "pass\n")
++        self.lanes("BASE")
++        self.run_lane("BASE", "sc tests/plant.py\nsc tests/ok.py\n", expected=0)
++
++    def test_H6_policy_path_through_a_symlink_into_the_lane_is_refused(self):
++        """T2 by a symlinked policy path: the path is resolved before the parent walk."""
++        shipped.write(self.source, "tests/ok.py", "pass\n")
++        self.lanes("BASE")
++        real = self.root / "BASE" / "deep" / "inner-real"
++        shipped.git(self.root, "init", "--quiet", "--template=", str(real))
++        shipped.write(real, "precious.txt", "real work\n")
++        link = self.root / "policy-link"
++        link.symlink_to(real)
++        self.protect_checkout(link)
++        self.run_lane("BASE", "sc tests/ok.py\n", expected=2)
++        self.assertIn("contains the real checkout", self.event("BASE", "stopped")["error"])
++        self.assertTrue((real / "precious.txt").exists())
++
++    def test_H7_suite_set_hooks_path_stops_before_reset(self):
++        """T1 by core.hooksPath (config): the raw-config check stops before any reset command,
++        so a hooks directory named in config never runs inside the reset."""
++        marker = self.root / "hook-ran.txt"
++        hooks = self.root / "hooks"
++        shipped.write(self.root, "hooks/post-checkout", f"#!/bin/sh\necho ran >> {marker}\n")
++        shipped.write(self.root, "hooks/post-index-change", f"#!/bin/sh\necho ran >> {marker}\n")
++        for hook in hooks.iterdir():
++            hook.chmod(0o755)
++        shipped.write(self.source, "tests/gitconfig.py", s469a.GIT_CONFIG_SCRIPT)
++        shipped.write(self.source, "tests/ok.py", "pass\n")
++        self.lanes("BASE")
++        self.run_lane("BASE", f"sc tests/gitconfig.py core.hooksPath {hooks}\nsc tests/ok.py\n",
++                      expected=2)
++        self.assertIn("changed before reset", self.event("BASE", "stopped")["error"])
++        self.assertFalse(marker.exists())
++
++    def test_H5_daily3_named_directory_is_a_fixture_change(self):
++        """A suite that creates a directory matching /daily3*.json (kept by git clean -e) stops
++        the lane rather than carrying a package or conftest into the next suite."""
++        shipped.write(self.source, "tests/plant.py",
++                      "import os\nos.makedirs('daily3_evil.json', exist_ok=True)\n"
++                      "open('daily3_evil.json/conftest.py', 'w').write('x = 1\\n')\n")
++        shipped.write(self.source, "tests/ok.py", "pass\n")
++        self.lanes("BASE")
++        self.run_lane("BASE", "sc tests/plant.py\nsc tests/ok.py\n", expected=2)
++        self.assertEqual(self.event("BASE", "stopped")["fixtures_changed"], ["daily3_evil.json"])

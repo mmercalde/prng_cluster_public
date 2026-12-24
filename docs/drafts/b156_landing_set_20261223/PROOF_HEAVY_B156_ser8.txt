@@ -1,0 +1,13 @@
+# Relative paths resolved inside NEW_0. run2.sh runs at most one matching job at a time.
+scripts/todo_landing_check.py
+tests/test_b136_step5_all_families_failed.py
+tests/test_b156_proof_lane.py
+tests/test_b156_proof_lane_attack_s455a.py
+tests/test_b156_proof_lane_attack_s464a.py
+tests/test_b156_proof_lane_attack_s469a.py
+tests/test_b156_proof_lane_attack_s480a.py
+tests/test_benching_switch.py
+tests/test_s81b_stale_chunk_off.py
+tests/test_step3_stale_chunk_repro.py
+tests/test_step6_open_items_h2_s5_a6.py
+tests/test_walk_forward_gate_core.py
