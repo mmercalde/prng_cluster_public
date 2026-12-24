@@ -1,0 +1,214 @@
+diff --git a/chapter_13_orchestrator.py b/chapter_13_orchestrator.py
+index 25f8525..f758e39 100644
+--- a/chapter_13_orchestrator.py
++++ b/chapter_13_orchestrator.py
+@@ -78,6 +78,7 @@ CHAPTER_13_HALT = ".chapter13_halt"
+ # Config files
+ DEFAULT_POLICIES = "watcher_policies.json"
+ DEFAULT_HISTORY = "lottery_history.json"
++STEP1_DATABASE = "prng_analysis.db"     # [B161] in the working folder, like the files above
+ 
+ # Output files
+ ORCHESTRATOR_LOG = "chapter13_orchestrator.log"
+@@ -364,10 +365,12 @@ class Chapter13Orchestrator:
+                 out["reason"] = "the graded record could not be read"
+             else:
+                 out["reason"] = _b161_field_problem(sg["due_record_step1_generation"])
++            if out["reason"] is None and not os.path.exists(STEP1_DATABASE):
++                out["reason"] = f"no {STEP1_DATABASE} in the working folder"    # never made here
+             if out["reason"] is None:
+                 from database_system import DistributedPRNGDatabase
+                 field = sg["due_record_step1_generation"]
+-                res = DistributedPRNGDatabase().write_sealed_grade(
++                res = DistributedPRNGDatabase(STEP1_DATABASE).write_sealed_grade(
+                     grade={
+                         "record_sha256": sg["due_record_sha256"],
+                         "ledger_line": sg["due_record_ledger_line"],
+diff --git a/database_system.py b/database_system.py
+index 8a85ea7..7c8359f 100755
+--- a/database_system.py
++++ b/database_system.py
+@@ -570,14 +570,20 @@ class DistributedPRNGDatabase:
+         step1_sealed_grade is append-only and created here only, under the write lock; trial rows
+         are never updated. grade: _SEALED_GRADE_KEYS. contributors: run_id, trial_number,
+         study_name, rows (the sealed record's step1_generation).
+-        A contributor that cannot be tied to a verified trial row is skipped and logged; the
+-        others are written. The first grade of a (record, target, arm) stands: a later grading
++        A contributor is tied only when run id, trial number and study name all match one verified
++        trial row; an empty study name never matches. The others are skipped and logged. A null
++        membership_hit writes nothing (the column is NOT NULL). The first grade of a (record, target, arm) stands: a later grading
+         version, or another result, is logged with both and writes nothing.
+         Returns {"rows_written", "contributors_skipped", "reason"}; never raises."""
+         logger = logging.getLogger(__name__)
+         skipped, reason = [], None
+         try:
+             g = {k: grade[k] for k in self._SEALED_GRADE_KEYS}
++            if g["membership_hit"] is None:             # unknown is not a miss
++                reason = "membership_hit is null"
++                logger.warning("[B161] sealed write-back skipped: %s record_sha256=%s state=%s",
++                               reason, g["record_sha256"], g["state"])
++                return {"rows_written": 0, "contributors_skipped": skipped, "reason": reason}
+             g["membership_hit"] = int(bool(g["membership_hit"]))
+             with sqlite3.connect(self.db_path) as conn:
+                 self._begin_step1_history_write(conn)
+@@ -588,13 +594,18 @@ class DistributedPRNGDatabase:
+                         why = "unverified_step1_run_id"
+                     elif c["trial_number"] is None:
+                         why = "trial_number_unavailable"
+-                    elif key in seen:
+-                        why = "same_run_and_trial_listed_twice"
+                     elif conn.execute("""
+                             SELECT 1 FROM step1_trial_history
+                             WHERE run_id=? AND trial_number=? AND run_id_verified=1
+                             """, key).fetchone() is None:
+                         why = "no_verified_trial_history_row"
++                    elif not c["study_name"] or conn.execute("""
++                            SELECT 1 FROM step1_trial_history
++                            WHERE run_id_verified=1 AND run_id=? AND trial_number=? AND study_name=?
++                            """, (*key, c["study_name"])).fetchone() is None:
++                        why = "study_name_mismatch"     # the rows are another study's trial's
++                    elif key in seen:
++                        why = "same_run_and_trial_listed_twice"
+                     else:
+                         seen.add(key)
+                         tied.append(c)
+diff --git a/tests/test_b161_sealed_write_back.py b/tests/test_b161_sealed_write_back.py
+index d71a07d..e8ddb2a 100644
+--- a/tests/test_b161_sealed_write_back.py
++++ b/tests/test_b161_sealed_write_back.py
+@@ -9,7 +9,7 @@ Owner 2026-12-19 12:06 PM: credit option (b), behind a setting, default off; ran
+ the Step 2-bound generation, and "a record whose two values disagree carries none, is skipped and
+ logged". Owner 2026-12-22 2:01 PM: "Yes to all twelve recommendations" (P1-P12).
+ 
+-Run:  pytest tests/test_b161_sealed_write_back.py                 gates g1-g25
++Run:  pytest tests/test_b161_sealed_write_back.py                 gates g1-g29
+       python3 tests/test_b161_sealed_write_back.py --mutants      every mutant against its gate
+       python3 tests/test_b161_sealed_write_back.py --mutants W1a,W4b
+ A mutant is one source text replaced in memory (never written as .py). KILLED = its gate fails and the
+@@ -121,6 +121,11 @@ MUTANTS = {
+     "W5b": (DB, "g22", "ORDER BY trial_score DESC, recorded_at DESC", "ORDER BY trial_score DESC", "tie-break dropped"),
+     "W5c": (DB, "g22", "                           downstream_score,run_id,seed_range_start,seed_range_end\n",
+             "                           run_id,seed_range_start,seed_range_end\n", "downstream_score not returned"),
++    "F1a": (DB, "g26", '                    elif not c["study_name"] or conn.execute("""\n', '                    elif False and conn.execute("""\n',
++            "the study name is not compared"),
++    "F1b": (DB, "g27", 'elif not c["study_name"] or conn', "elif conn", "two empty study names count as a match"),
++    "F2a": (DB, "g28", '            if g["membership_hit"] is None: ', "            if False: ", "a null membership_hit stored as 0"),
++    "F3a": (ORC, "g29", "not os.path.exists(STEP1_DATABASE)", "False", "an empty database made in the working folder"),
+     "W6a": (WOB, "g24", '"run_id": sc["run_id"],', '"run_id": tip["run_id"],', "every trial given the newest run"),
+ }
+ MUTANT = os.environ.get("B161_MUTANT") or None
+@@ -701,6 +706,7 @@ def test_g16_untied_contributor(caplog, monkeypatch):
+     assert len(msgs) == 5 and all(f"cause={why} " in m for m, (_b, why) in zip(msgs, bad))
+     # none tied: no row and no table
+     d = cdir("g16_none", [hit(bound(cs[:1]))])
++    add_history(d, [(R1, 0)])
+     caplog.clear()
+     not_written(cycle(d), caplog, "no contributor tied")
+     assert table(d) is None
+@@ -720,6 +726,64 @@ def test_g16_untied_contributor(caplog, monkeypatch):
+     assert out["rows_written"] == 0 and "write_sealed_grade failed" in out["reason"]
+ 
+ 
++def test_g27_study_name_is_part_of_the_match(tmp_path, caplog):
++    """Run id and trial number match; the study name decides. Empty or null never matches: such a row
++    or entry does not say which study it is (before fix round 1 each of these was written)."""
++    c0 = bound()["contributors"][0]
++    for i, (in_history, in_entry, written) in enumerate((
++            ("s", "s", 1), ("s", "other", 0), ("s", "S", 0), ("", "s", 0), ("", "", 0), ("", None, 0), ("s", "", 0),
++            ("s", None, 0))):
++        d = tmp_path / str(i)
++        d.mkdir()
++        db = database(d)
++        db.write_step1_trial(R3, in_history, 4, "java_lcg", 0, 9, {"window_size": 8}, 3.0, 1, 1, 3)
++        caplog.clear()
++        out = db.write_sealed_grade(grade_dict(), [dict(c0, study_name=in_entry)], 7)
++        assert out["rows_written"] == written, (in_history, in_entry, out)
++        if written:
++            assert out["contributors_skipped"] == [] and [r["study_name"] for r in table(d)] == ["s"]
++        else:
++            assert [s["reason"] for s in out["contributors_skipped"]] == ["study_name_mismatch"] and table(d) is None
++            assert sum("cause=study_name_mismatch " in r.getMessage() for r in caplog.records) == 1
++    # the column refuses a null study name, so a history row can only hold an empty one
++    with contextlib.closing(sqlite3.connect(db.db_path)) as c, pytest.raises(sqlite3.IntegrityError):
++        c.execute("UPDATE step1_trial_history SET study_name=NULL")
++
++
++@pytest.mark.parametrize("value,stored", [(None, None), (0, 0), (1, 1), (False, 0), (True, 1)])
++def test_g28_null_membership_hit(value, stored, tmp_path, caplog):
++    add_history(tmp_path, ALL3)
++    out = database(tmp_path).write_sealed_grade(grade_dict(membership_hit=value), bound()["contributors"], 40)
++    if stored is None:                                 # membership_hit is NOT NULL: skipped, not stored
++        assert out == {"rows_written": 0, "contributors_skipped": [], "reason": "membership_hit is null"}
++        assert table(tmp_path) is None
++        assert sum("membership_hit is null" in r.getMessage() for r in caplog.records) == 1
++    else:
++        assert out["rows_written"] == 3 and [r["membership_hit"] for r in table(tmp_path)] == [stored] * 3
++
++
++def test_g29_no_database_is_made(tmp_path, monkeypatch, caplog):
++    why = "no prng_analysis.db in the working folder"
++    on, off = cdir("g29_on", [hit(bound())]), cdir("g29_off", [hit(bound())])
++    res = cycle(on)
++    not_written(res, caplog, why)
++    assert res["sealed"]["counted_due_new"] is True and res["steps"]["s140b"]["reason"] == why
++    cycle(off, "off")
++    names = lambda d: sorted(p.name for p in d.iterdir())
++    assert names(on) == names(off) and not [n for n in names(on) if n.startswith("prng_analysis.db")]
++    # the write-back alone, from an empty folder: still empty after it
++    monkeypatch.chdir(on)
++    with contextlib.redirect_stdout(io.StringIO()):
++        o = orc_module().Chapter13Orchestrator(use_llm=False, pool_source="sealed", sealed_write_back="on")
++    empty = tmp_path / "elsewhere"
++    empty.mkdir()
++    monkeypatch.chdir(empty)
++    assert o._b161_write_back(res["sealed"])["reason"] == why and list(empty.iterdir()) == []
++    # the same call where the database is: written
++    add_history(empty, ALL3)
++    assert o._b161_write_back(res["sealed"])["rows_written"] == 3
++
++
+ def test_g17_join_by_optuna_number():
+     c = dict(bound()["contributors"][1], trial_number=5, row_trial_number=2)
+     d = cdir("g17", [hit(bound([c]))])
+@@ -938,6 +1002,41 @@ def test_g15_cumulative_chain(request):
+     assert gens[1][1] not in {r["run_id"] for r in table(d)}
+ 
+ 
++@pytest.mark.parametrize("own_rows", [0, 5])
++def test_g26_no_credit_to_another_studys_trial(root, own_rows, caplog):
++    """Attack s582a F1. Study S0 checkpoints 8 rows of its trial 1 in the pre-B160 format and is not
++    published. Study S1 resumes that checkpoint; its own next trial is also number 1."""
++    import test_step1_b123_published_trial_config as T
++    root.legacy_checkpoint = True
++    T._checkpoint_only(root, [(T.B, 0), (T.A2, 8)])
++    s0 = root.studies[-1]
++    T._checkpoint_only(root, [(T.B, 0)], run_id="other")
++    s1 = root.studies[-1]
++    cfg = root.run([(T.C, own_rows, {"first_seed": 700})], resume=s1, resume_checkpoint="crashed")
++    pg = load(PG, register=False)
++    conf = pg.PredictionConfig(survivor_source="scored")
++    conf._b161_upstream = {"sha256": C64, "published": {k: cfg.get(k) for k in pg._B161_CONFIG_KEYS}}
++    f = pg._step1_generation_record(conf, {"sha256": D64, "step2": {
++        "survivors_npz_sha256": cfg["published_artifact_sha256"], "pin_digest": E64}})
++    run, = {c["run_id"] for c in f["contributors"]}
++    assert s0 != s1 and [(c["trial_number"], c["study_name"], c["rows"]) for c in f["contributors"]] == (
++        [(1, s1, 5)] if own_rows else []) + [(1, s0, 8)]
++    d = cdir(f"g26_{own_rows}", [hit(f)])
++    shutil.copy(root.tmp / "prng_analysis.db", d / "prng_analysis.db")
++    with contextlib.closing(sqlite3.connect(d / "prng_analysis.db")) as c:
++        assert c.execute("SELECT study_name FROM step1_trial_history WHERE run_id=? AND trial_number=1 "
++                         "AND run_id_verified=1", (run,)).fetchall() == [(s1,)]
++    caplog.clear()
++    s = cycle(d)["steps"]["s140b"]
++    assert s["contributors_skipped"] == [{"run_id": run, "trial_number": 1, "rows": 8, "reason": "study_name_mismatch"}]
++    assert sum("cause=study_name_mismatch " in r.getMessage() for r in caplog.records) == 1
++    if own_rows:
++        assert [(r["trial_number"], r["study_name"], r["rows"], r["rows_total"], r["rows_skipped"])
++                for r in table(d)] == [(1, s1, 5, 13, 8)]
++    else:
++        assert s["written"] is False and "no contributor tied" in s["reason"] and table(d) is None
++
++
+ # ===================================================================================== mutants ====
+ def run_mutants(only=None):
+     """Each mutant in a forked child of this process, one after the other. The imports and the Step 6

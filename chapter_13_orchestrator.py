@@ -78,6 +78,7 @@ CHAPTER_13_HALT = ".chapter13_halt"
 # Config files
 DEFAULT_POLICIES = "watcher_policies.json"
 DEFAULT_HISTORY = "lottery_history.json"
+STEP1_DATABASE = "prng_analysis.db"     # [B161] in the working folder, like the files above
 
 # Output files
 ORCHESTRATOR_LOG = "chapter13_orchestrator.log"
@@ -107,6 +108,46 @@ LLM_SERVER_SCRIPT = "llm_services/start_llm_servers.sh"
 # =============================================================================
 # ORCHESTRATOR
 # =============================================================================
+
+def _b161_field_problem(field) -> Optional[str]:
+    """[B161] Why a carried step1_generation field gives no write-back; None = bound and whole."""
+    from chapter_13_diagnostics import STEP1_GENERATION_ABSENT
+
+    def text(v):
+        return isinstance(v, str) and v != ""
+
+    def sha(v):
+        return isinstance(v, str) and len(v) == 64 and all(c in "0123456789abcdef" for c in v)
+
+    def count(v):
+        return isinstance(v, int) and not isinstance(v, bool) and v >= 0
+
+    if field == STEP1_GENERATION_ABSENT:
+        return "the record was sealed before B161"
+    if not isinstance(field, dict) or field.get("schema") != "tfm.e2e.pool_step1_generation.v1":
+        return "malformed step1_generation: not a tfm.e2e.pool_step1_generation.v1 object"
+    if field.get("state") == "none":
+        return f"step1_generation none: {field.get('reason')}"
+    if field.get("state") != "bound":
+        return f"malformed step1_generation: state {field.get('state')!r}"
+    if not text(field.get("generation_id")) or not all(sha(field.get(k)) for k in (
+            "generation_artifact_sha256", "generation_sidecar_sha256",
+            "step2_bound_artifact_sha256", "upstream_config_sha256", "model_sidecar_sha256")):
+        return "malformed step1_generation: bound with a null or bad identity field"
+    if field["generation_artifact_sha256"] != field["step2_bound_artifact_sha256"]:
+        return "malformed step1_generation: bound with two values that disagree"
+    cs = field.get("contributors")
+    if not isinstance(cs, list) or not cs:
+        return "malformed step1_generation: contributors is empty or not a list"
+    for c in cs:
+        if not (isinstance(c, dict) and text(c.get("run_id")) and count(c.get("rows")) and c["rows"]
+                and (c.get("trial_number") is None or count(c["trial_number"]))
+                and (c.get("study_name") is None or isinstance(c["study_name"], str))):
+            return "malformed step1_generation: a contributor is malformed"
+    if not count(field.get("rows_total")) or field["rows_total"] != sum(c["rows"] for c in cs):
+        return "malformed step1_generation: rows_total is not the sum of the contributors' rows"
+    return None
+
 
 class Chapter13Orchestrator:
     """
@@ -142,10 +183,16 @@ class Chapter13Orchestrator:
         approval_requests: str = 'actionable',         # [item 6 G] 'actionable' = unchanged | 'audit_only'
         audit_request_path: Optional[str] = None,      # [item 6 G] audit_only: absolute record path
         loop_cycle_id: Optional[str] = None,           # [item 6 G] the caller's cycle id, echoed
+        sealed_write_back: str = 'off',                # [B161] 'off' = unchanged | 'on', sealed only
     ):
         from chapter_13_diagnostics import POOL_SOURCES, DEFAULT_DATASET_POINTER
         if pool_source not in POOL_SOURCES:
             raise ValueError(f"pool_source={pool_source!r} not in {POOL_SOURCES}")
+        if sealed_write_back not in ('off', 'on'):
+            raise ValueError(f"sealed_write_back={sealed_write_back!r} not in ('off', 'on')")
+        if sealed_write_back == 'on' and pool_source != 'sealed':
+            raise ValueError("sealed_write_back='on' needs pool_source='sealed'")
+        self.sealed_write_back = sealed_write_back
         self.pool_source = pool_source
         # legacy passes no argument at all, so generate_diagnostics() runs exactly as before
         self._diag_kwargs = ({} if pool_source == 'legacy' else
@@ -157,7 +204,9 @@ class Chapter13Orchestrator:
                               **{k: v for k, v in (("outcome_known_log", outcome_known_log),
                                                    ("sealed_ledger", sealed_ledger),
                                                    ("pool_grades", pool_grades))
-                                 if v is not None}})
+                                 if v is not None},
+                              **({"carry_step1_generation": True}        # [B161]
+                                 if sealed_write_back == 'on' else {})})
         if c13_model_loader not in C13_MODEL_LOADERS:
             raise ValueError(f"c13_model_loader={c13_model_loader!r} not in {C13_MODEL_LOADERS}")
         self.c13_model_loader = c13_model_loader
@@ -301,6 +350,49 @@ class Chapter13Orchestrator:
             f.write(f"{datetime.now(timezone.utc).isoformat()}: {reason}")
         logger.warning(f"Created halt file: {reason}")
     
+    def _b161_write_back(self, sg: Dict[str, Any]) -> Dict[str, Any]:
+        """[B161] Write this cycle's counted sealed grade to Step 1's database, one row per
+        contributing trial (switch on only). Only a counted grade of the primary arm that this
+        cycle wrote is written (OWNER P7). Every skip is logged. Never raises."""
+        out = {"written": False, "reason": None, "rows_written": 0, "contributors_skipped": []}
+        grade = {}
+        try:
+            grade = sg.get("due_grade") or {}
+            if sg.get("counted_due_new") is not True:
+                out["reason"] = ("no counted grade of the primary arm written this cycle "
+                                 f"(due state {grade.get('state')})")
+            elif "due_record_step1_generation" not in sg:
+                out["reason"] = "the graded record could not be read"
+            else:
+                out["reason"] = _b161_field_problem(sg["due_record_step1_generation"])
+            if out["reason"] is None and not os.path.exists(STEP1_DATABASE):
+                out["reason"] = f"no {STEP1_DATABASE} in the working folder"    # never made here
+            if out["reason"] is None:
+                from database_system import DistributedPRNGDatabase
+                field = sg["due_record_step1_generation"]
+                res = DistributedPRNGDatabase(STEP1_DATABASE).write_sealed_grade(
+                    grade={
+                        "record_sha256": sg["due_record_sha256"],
+                        "ledger_line": sg["due_record_ledger_line"],
+                        "line_sha256": sg["due_record_line_sha256"],
+                        "target_date": sg["due_target"]["date"],
+                        "target_session": sg["due_target"]["session"],
+                        **{k: sg[k] for k in ("grading_dataset_sha256", "grading_version_id")},
+                        **{k: grade[k] for k in ("arm_id", "state", "membership_hit",
+                                                 "k_distinct", "baseline_p")},
+                        **{k: field[k] for k in ("generation_id", "generation_artifact_sha256")}},
+                    contributors=field["contributors"], rows_total=field["rows_total"])
+                out.update(written=res["rows_written"] > 0, **res)
+        except Exception as e:
+            out.update(written=False, reason=f"write-back failed: {type(e).__name__}: {e}")
+        if out["written"]:
+            logger.info("[B161] sealed write-back: %d row(s) record_sha256=%s",
+                        out["rows_written"], grade.get("record_sha256"))
+        else:
+            logger.warning("[B161] sealed write-back skipped record_sha256=%s reason=%s",
+                           grade.get("record_sha256"), out["reason"])
+        return out
+
     # =========================================================================
     # MAIN CYCLE
     # =========================================================================
@@ -363,6 +455,9 @@ class Chapter13Orchestrator:
                     "reason": "sealed cycle: the S140b rank score is a legacy measure (near hits, "
                               "unavailable grades) and is not written back"}
                 logger.info("[S140b] downstream write-back skipped (sealed cycle)")
+                # [B161] the sealed grade itself, behind its own switch (default off)
+                if getattr(self, "sealed_write_back", "off") == "on":
+                    result["steps"]["s140b"] = self._b161_write_back(_sg)
             else:
                 reason = "legacy_pool_missing_step1_run_id"
                 result["steps"]["s140b"] = {"written": False, "reason": reason}
@@ -1256,6 +1351,10 @@ Examples:
     parser.add_argument("--pool-grades", default=None,
                         help="[K2] append-only grade file for --pool-source sealed (default: the "
                              "grader's, predictions/pool_grades.jsonl)")
+    parser.add_argument("--sealed-write-back", choices=["off", "on"], default="off",
+                        help="[B161] with --pool-source sealed: 'on' appends each counted due grade "
+                             "to step1_sealed_grade in prng_analysis.db, one row per Step 1 trial "
+                             "that contributed rows (default: off, nothing is written)")
     parser.add_argument("--json", action="store_true",
                        help="Output as JSON")
     parser.add_argument("--approval-requests", choices=["actionable", "audit_only"],
@@ -1333,6 +1432,7 @@ Examples:
            {"approval_requests": args.approval_requests,         # [item 6 G]
             "audit_request_path": args.audit_request_path,
             "loop_cycle_id": args.loop_cycle_id}),
+        **({"sealed_write_back": "on"} if args.sealed_write_back == "on" else {}),  # [B161]
     )
     
     try:

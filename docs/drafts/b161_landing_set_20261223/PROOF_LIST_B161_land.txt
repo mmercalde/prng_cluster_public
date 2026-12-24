@@ -1,0 +1,101 @@
+# B161 landing proof list (s694a, 2026-12-23). NEW only, on the staged tree (main after B156 + this landing set,
+# records folders included), every core; NEW reds compared with the BASE cache for B156's landed main sha.
+# Selection, on main b6f5e60 + B156: every file under tests/ that names chapter_13_diagnostics, chapter_13_orchestrator,
+# database_system, prediction_generator, window_optimizer_bayesian, TODO_CONSOLIDATED, todo_landing_check,
+# test_b161_sealed_write_back or test_discovery_boundary (grep -rlE with \b); every test_*.py that names a helper so
+# found (loop_replay, s418a_writes, b123_d4_lock_probe, e2e_vote_harness_rev4/5, run4_* fixtures, ll6_step6_runner,
+# phase6/sampler_control_arm, s552b_driver); the two package test files; docs/PROOF_CORE_LIST.md. 92 files.
+# Marks: [VM101] runs on VM101 only; [DATASET] reads the tree's dataset (copy the pointer files into the clone);
+# [PKG] added or changed by the package; [CORE] on docs/PROOF_CORE_LIST.md.
+scripts/todo_landing_check.py  # [CORE]
+tests/attack2_item7/test_res_leak.py  # [DATASET]
+tests/attack_s386a/test_attack_s386a_b160.py
+tests/attack_s387a/test_s387a_attacks.py
+tests/attack_s388a/test_attack_s388a_b160.py
+tests/attack_s390a/test_attack_s390a_b160.py
+tests/attack_s411a/test_s411a_lock_unit.py
+tests/attack_s411a/test_s411a_runs.py
+tests/attack_s418a/test_s418a_lock_unit.py
+tests/attack_s418a/test_s418a_p1_runs.py
+tests/attack_s418a/test_s418a_proc_locks.py
+tests/test_1b_step6_nn_refusal.py
+tests/test_b106_finalizer_alias_guard.py  # [CORE]
+tests/test_b107_trial_end_flush.py  # [CORE]
+tests/test_b120_default_obj_scratch.py
+tests/test_b136_step5_all_families_failed.py
+tests/test_b150_attack_s518a.py
+tests/test_b150_fix_s512a.py
+tests/test_b150_nn_nan_fill.py
+tests/test_b150_r2c_s481a.py
+tests/test_b160_step1_run_identity.py
+tests/test_b161_sealed_write_back.py  # [PKG] added by the package
+tests/test_b39_s149_no_alias_write.py  # [CORE]
+tests/test_b94_held_sidecar.py
+tests/test_benching_switch.py  # [CORE]
+tests/test_c13_audit_result_g.py
+tests/test_cache_policy_v7.py
+tests/test_chapter2_content_gate.py
+tests/test_d4_attack_s552b.py
+tests/test_discovery_boundary.py  # [VM101] VM101 only (brief; needs more than 4 GB); [PKG] changed by the package
+tests/test_e2e_vote_harness.py
+tests/test_e2e_vote_ll5.py
+tests/test_e2e_vote_ordering.py
+tests/test_gate12_cleantree_admission.py  # [VM101] VM101 only (s633a)
+tests/test_grading_code_gates.py
+tests/test_grading_link.py
+tests/test_hash_fields_b7_b9_b10_b11.py  # [VM101] VM101 only (killed at 4 GB on the Kamrui, s577a)
+tests/test_hash_policy_b1_b6.py
+tests/test_ll6_inference_bundle.py
+tests/test_ll7_signed_attribution.py
+tests/test_ll8_attribution_cycle.py
+tests/test_ll_feature_settings.py
+tests/test_loop_entry_replay.py  # [VM101] VM101 only (s633a)
+tests/test_loop_wiring.py  # [VM101] VM101 only (s633a)
+tests/test_miner_skip_switch.py
+tests/test_outcome_known_k125.py
+tests/test_practice_streams.py
+tests/test_proof_select_measured.py
+tests/test_proof_select.py
+tests/test_pwc_backup_stage3.py
+tests/test_r16_holdout_window.py
+tests/test_r19_score_carryover.py  # [CORE]
+tests/test_registry_ll_register.py  # [CORE]
+tests/test_registry_repair.py  # [CORE]
+tests/test_s172_d6_2_checkpoint_reconciliation.py
+tests/test_s172_miner_seed_start.py  # [DATASET]
+tests/test_s172_phase4_coordinator.py
+tests/test_s172_phase6_p05_dataset_authority.py  # [DATASET]
+tests/test_s172_run4_routing_patch.py
+tests/test_s81b_stale_chunk_off.py
+tests/test_seal_damaged_b133.py
+tests/test_seed_domain_cursor_amendment.py
+tests/test_selfplay_nn.py
+tests/test_selfplay_trend_record.py
+tests/test_stage_release_k3.py
+tests/test_step0_switches_item6c.py
+tests/test_step0_trse_repair.py
+tests/test_step1_b123_d4_s409a_lock.py
+tests/test_step1_b123_d4_s424a_ofd.py
+tests/test_step1_b123_d4_s434a_m10.py
+tests/test_step1_b123_d4_s550a_r5.py
+tests/test_step1_b123_published_trial_config.py
+tests/test_step1_b123_s370a_round.py
+tests/test_step1_bayes_storage_path.py
+tests/test_step1_random_screen.py
+tests/test_step1_screen.py
+tests/test_step1_search_record_stage1.py  # [DATASET]
+tests/test_step23_auto_proof.py  # [VM101] VM101 only (B156 READY, For the lead 1); [CORE]
+tests/test_step3_stale_chunk_repro.py
+tests/test_step6_open_items_h2_s5_a6.py
+tests/test_switch_check.py  # [CORE]
+tests/test_todo_landing_check.py
+tests/test_walk_forward_gate_attack_leak.py
+tests/test_walk_forward_gate_core.py  # [CORE]
+tests/test_walk_forward_gate_loop_hook.py
+tests/test_watcher_applied_record.py
+tests/test_watcher_b109_loopback.py
+tests/test_watcher_dispatch_nollm_notify.py  # [CORE]
+tests/test_watcher_loop_lane_a.py
+tests/test_watcher_retries_zero_r18.py  # [CORE]
+tests/test_why_report_flags.py  # [CORE]
+tests/test_window_anchor_brief2.py

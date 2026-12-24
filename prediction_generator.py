@@ -241,6 +241,7 @@ class PredictionConfig:
         # Try to inherit PRNG params from upstream config
         upstream_config = config_data.get('upstream_config_file', 'optimal_window_config.json')
         upstream_prng = {}
+        _b161_upstream = None  # [B161] the published_* fields of the one read below
         try:
             upstream, _up_sha = _read_json_hashed(upstream_config, "upstream config")
             if not isinstance(upstream, dict):
@@ -250,6 +251,8 @@ class PredictionConfig:
                 'mod': upstream.get('mod'),
             }
             _config_hash_inputs.append(("upstream_config", upstream_config, _up_sha))
+            _b161_upstream = {"sha256": _up_sha,
+                              "published": {k: upstream.get(k) for k in _B161_CONFIG_KEYS}}
         except FileNotFoundError:
             # [s125b, owner ruling 2026-12-07] an upstream config named as a dangling symlink or
             # an empty value keeps today's behaviour (no inheritance, the run's own settings,
@@ -305,6 +308,7 @@ class PredictionConfig:
             upstream_config_file=upstream_config
         )
         cfg._config_hash_inputs = _config_hash_inputs
+        cfg._b161_upstream = _b161_upstream
         return cfg
     
     def to_dict(self) -> Dict:
@@ -1531,7 +1535,7 @@ def _w2_training_input_binding(n_rows, dc, scored_path):
             "model_file_path": fp if isinstance(fp, str) else None, "file_path_match": path_match}
 
 
-def _w2_input_identity(rows, sidecar_path, n_history, scored_path=None):
+def _w2_input_identity(rows, sidecar_path, n_history, scored_path=None, step2_sink=None):
     """[grading fix 4, F6] survivor_source scored: the scored rows and the model must come from
     one generation, and the model's training/label history must end before the target.
       1. Step 2 identity of the rows: all unstamped (step2_apply off) or all one
@@ -1543,7 +1547,10 @@ def _w2_input_identity(rows, sidecar_path, n_history, scored_path=None):
          a 1-based draw count; it must be <= n_history, the draws before the target.
       5. [fix 5, attack-3 B2] the rows are the model's training input, Step 2 on or off
          (_w2_training_input_binding: data_context.training_input, else survivor_count).
+    [B161] step2_sink (a dict) receives {"sha256": of the sidecar bytes parsed here, "step2": its
+    data_context.step2 or None}; the returned record is unchanged.
     Returns the record written into each seal; raises ValueError with the refusal reason."""
+    import io
     from utils.step2_config import ROW_KEY, Step2ConfigError, check_row_stamps
     try:
         stamps = check_row_stamps(rows, "on")
@@ -1561,12 +1568,17 @@ def _w2_input_identity(rows, sidecar_path, n_history, scored_path=None):
         raise ValueError(f"model sidecar {sp} is missing; the model's Step 2 identity and label "
                          "history cannot be checked")
     try:
-        meta = json.loads(sp.read_text())
+        # [B161] one read, parsed as read_text() gave it (locale encoding) and hashed
+        _raw = sp.read_bytes()
+        meta = json.loads(io.TextIOWrapper(io.BytesIO(_raw)).read())
+        _meta_sha = hashlib.sha256(_raw).hexdigest()
     except (OSError, ValueError) as e:
         raise ValueError(f"model sidecar {sp} cannot be read: {e}")
     dc = meta.get("data_context") if isinstance(meta, dict) else None
     dc = dc if isinstance(dc, dict) else {}
     s2 = dc.get("step2")
+    if step2_sink is not None:
+        step2_sink.update({"sha256": _meta_sha, "step2": s2})
     model_ident = None
     if s2 is not None:
         if not isinstance(s2, dict) or not isinstance(s2.get("config_sha256"), str):
@@ -1600,6 +1612,93 @@ def _w2_input_identity(rows, sidecar_path, n_history, scored_path=None):
             "history_draws_before_target": n_history,
             "sidecar_sha256": __import__("pool_contract").sha256_file(sp),
             "rows_stamped": stamps["stamped"], "rows": stamps["rows"]}
+
+
+# [B161] The Step 1 generation a sealed pool was built from (row B161; owner 2026-12-19 12:06 PM).
+B161_SCHEMA = "tfm.e2e.pool_step1_generation.v1"
+_B161_CONFIG_KEYS = ("published_generation_id", "published_artifact_sha256",
+                     "published_sidecar_sha256", "published_generation_error", "published_trials")
+
+
+def _b161_is_sha256(v):
+    return isinstance(v, str) and len(v) == 64 and all(c in "0123456789abcdef" for c in v)
+
+
+def _b161_contributors(trials):
+    """(contributors, None) from the config's published_trials, or (None, why not)."""
+    def is_int(v):
+        return isinstance(v, int) and not isinstance(v, bool)
+    if not isinstance(trials, list) or not trials:
+        return None, "published_trials in the upstream config is empty or not a list"
+    out = []
+    for i, t in enumerate(trials):
+        if not isinstance(t, dict):
+            return None, f"published_trials[{i}] is not an object"
+        if not isinstance(t.get("run_id"), str) or not t["run_id"]:
+            return None, f"published_trials[{i}] has no run_id"
+        c = {"generation_id": t.get("generation_id"),
+             "generation_artifact_sha256": t.get("generation_artifact_sha256"),
+             "run_id": t["run_id"],
+             "trial_number": t.get("trial_number"),       # Optuna's number: the join key
+             "study_name": t.get("study_name"),
+             "row_trial_number": t.get("row_trial_number"),  # per-process ordinal: never a key
+             "rows": t.get("rows_in_published_generation")}
+        if not (isinstance(c["generation_id"], str) and c["generation_id"]
+                and _b161_is_sha256(c["generation_artifact_sha256"])
+                and is_int(c["rows"]) and c["rows"] > 0
+                and (c["trial_number"] is None or is_int(c["trial_number"]))
+                and (c["study_name"] is None or isinstance(c["study_name"], str))
+                and (c["row_trial_number"] is None or is_int(c["row_trial_number"]))):
+            return None, f"published_trials[{i}] is malformed"
+        out.append(c)
+    return out, None
+
+
+def _step1_generation_record(config, sidecar):
+    """[B161] The step1_generation object of every record of this run (OWNER P1-P5).
+    'bound' only when the upstream config's published_artifact_sha256 equals the model sidecar's
+    data_context.step2.survivors_npz_sha256; else 'none' with the reason. config carries
+    from_json's one read of the config; sidecar is _w2_input_identity's step2_sink (scored source
+    only). Reads no file, never raises for a bad value, never stops the seal."""
+    up = getattr(config, "_b161_upstream", None)
+    pub = up["published"] if up else {}
+    sidecar = sidecar or {}
+    s2 = sidecar.get("step2")
+    s2 = s2 if isinstance(s2, dict) else None
+    want = pub.get("published_artifact_sha256")
+    bound = s2.get("survivors_npz_sha256") if s2 else None
+    contributors, reason = None, None
+    if config.survivor_source != "scored":
+        reason = "intersection source: the pool is not built from the Step 2-bound rows"
+    elif up is None:
+        reason = f"no upstream config was read ({config.upstream_config_file!r})"
+    elif pub["published_generation_error"] is not None:
+        reason = ("the upstream config has a published_generation_error: "
+                  f"{str(pub['published_generation_error'])[:200]}")
+    elif not (isinstance(pub["published_generation_id"], str) and pub["published_generation_id"]
+              and _b161_is_sha256(want) and _b161_is_sha256(pub["published_sidecar_sha256"])):
+        reason = "the upstream config names no published generation (published_* null or malformed)"
+    elif s2 is None:
+        reason = "no Step 2 binding (the model sidecar has no data_context.step2)"
+    elif not _b161_is_sha256(bound):
+        reason = "no Step 2 binding (data_context.step2 has no survivors_npz_sha256)"
+    elif want != bound:
+        reason = (f"the two generation values disagree: config published_artifact_sha256 {want}, "
+                  f"sidecar data_context.step2.survivors_npz_sha256 {bound}")
+    else:
+        contributors, reason = _b161_contributors(pub["published_trials"])
+    ok = reason is None
+    pin = s2.get("pin_digest") if s2 else None
+    return {"schema": B161_SCHEMA, "state": "bound" if ok else "none", "reason": reason,
+            "generation_id": pub["published_generation_id"] if ok else None,
+            "generation_artifact_sha256": want if ok else None,
+            "generation_sidecar_sha256": pub["published_sidecar_sha256"] if ok else None,
+            "step2_bound_artifact_sha256": bound if ok else None,
+            "step2_pin_digest": pin if ok and isinstance(pin, str) else None,
+            "upstream_config_sha256": up["sha256"] if up else None,
+            "model_sidecar_sha256": sidecar.get("sha256"),
+            "contributors": contributors if ok else [],
+            "rows_total": sum(c["rows"] for c in contributors) if ok else None}
 
 
 def _git_state():
@@ -1642,6 +1741,12 @@ def _seal_records(args, config, result, generator, history_rows, history_path, s
     m = _re.match(r"^daily3-\d{8}T\d{12}Z-[0-9a-f]{12}\.json$", hist_name)
     version_id = hist_name[:-len('.json')] if m else None
     dataset_sha = PC.sha256_file(history_path)
+    # [B161] one object, the same on every record of this run; 'none' never stops the seal
+    generation = _step1_generation_record(config, getattr(args, '_b161_sidecar', None))
+    if generation["state"] == "none":
+        msg = f"[B161] step1_generation none: {generation['reason']}"
+        logging.getLogger(__name__).warning(msg)
+        print(msg, file=sys.stderr)
     recs = []
     for K in args.seal_k:
         settings = {
@@ -1668,6 +1773,7 @@ def _seal_records(args, config, result, generator, history_rows, history_path, s
         # [grading fix 4, F6] the scored-input and model identity checked before the vote
         w2x = ({"w2_input": args._w2_identity}
                if getattr(args, '_w2_identity', None) is not None else {})
+        w2x["step1_generation"] = generation  # [B161]
         if skipped:
             recs.append(PC.build_pool_record(
                 pool=[], abstain=True, abstain_reason="signal_gate",
@@ -1935,10 +2041,12 @@ def main():
             return EXIT_SEAL_REFUSED
     
     if config.survivor_source == 'scored':  # [grading fix 4, F6] refuse before any work
+        args._b161_sidecar = {}  # [B161] filled from the one parse of the sidecar
         try:
             args._w2_identity = _w2_input_identity(
                 survivors_forward, Path(config.models_dir) / "best_model.meta.json",
-                len(lottery_history), scored_path=args.survivors_scored)
+                len(lottery_history), scored_path=args.survivors_scored,
+                step2_sink=args._b161_sidecar)
         except ValueError as e:
             logger.error(f"STEP 6 REFUSED: {e}")
             print(f"STEP 6 REFUSED: {e}", file=sys.stderr)

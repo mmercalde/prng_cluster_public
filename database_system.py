@@ -500,6 +500,12 @@ class DistributedPRNGDatabase:
                 ADD COLUMN run_id_verified INTEGER NOT NULL DEFAULT 0
             """)
 
+    # [B161] what write_sealed_grade needs from the caller's grade
+    _SEALED_GRADE_KEYS = ("record_sha256", "ledger_line", "line_sha256", "arm_id", "target_date",
+                          "target_session", "grading_dataset_sha256", "grading_version_id",
+                          "state", "membership_hit", "k_distinct", "baseline_p",
+                          "generation_id", "generation_artifact_sha256")
+
     def write_step1_trial(self, run_id, study_name, trial_number, prng_type,
                           seed_range_start, seed_range_end, params,
                           trial_score, forward_survivors, reverse_survivors,
@@ -557,8 +563,117 @@ class DistributedPRNGDatabase:
             logger.warning("[TRIAL_HISTORY] write_downstream_score failed: %s", e)
             return 0
 
+    def write_sealed_grade(self, grade, contributors, rows_total):
+        """[B161] Append one counted sealed grade for every contributing (run, trial).
+
+        Credit is shared: each row carries the same grade and its trial's row share. The table
+        step1_sealed_grade is append-only and created here only, under the write lock; trial rows
+        are never updated. grade: _SEALED_GRADE_KEYS. contributors: run_id, trial_number,
+        study_name, rows (the sealed record's step1_generation).
+        A contributor is tied only when run id, trial number and study name all match one verified
+        trial row; an empty study name never matches. The others are skipped and logged. A null
+        membership_hit writes nothing (the column is NOT NULL). The first grade of a (record, target, arm) stands: a later grading
+        version, or another result, is logged with both and writes nothing.
+        Returns {"rows_written", "contributors_skipped", "reason"}; never raises."""
+        logger = logging.getLogger(__name__)
+        skipped, reason = [], None
+        try:
+            g = {k: grade[k] for k in self._SEALED_GRADE_KEYS}
+            if g["membership_hit"] is None:             # unknown is not a miss
+                reason = "membership_hit is null"
+                logger.warning("[B161] sealed write-back skipped: %s record_sha256=%s state=%s",
+                               reason, g["record_sha256"], g["state"])
+                return {"rows_written": 0, "contributors_skipped": skipped, "reason": reason}
+            g["membership_hit"] = int(bool(g["membership_hit"]))
+            with sqlite3.connect(self.db_path) as conn:
+                self._begin_step1_history_write(conn)
+                tied, seen = [], set()
+                for c in contributors:
+                    key = (c["run_id"], c["trial_number"])
+                    if not is_step1_run_id(c["run_id"]):
+                        why = "unverified_step1_run_id"
+                    elif c["trial_number"] is None:
+                        why = "trial_number_unavailable"
+                    elif conn.execute("""
+                            SELECT 1 FROM step1_trial_history
+                            WHERE run_id=? AND trial_number=? AND run_id_verified=1
+                            """, key).fetchone() is None:
+                        why = "no_verified_trial_history_row"
+                    elif not c["study_name"] or conn.execute("""
+                            SELECT 1 FROM step1_trial_history
+                            WHERE run_id_verified=1 AND run_id=? AND trial_number=? AND study_name=?
+                            """, (*key, c["study_name"])).fetchone() is None:
+                        why = "study_name_mismatch"     # the rows are another study's trial's
+                    elif key in seen:
+                        why = "same_run_and_trial_listed_twice"
+                    else:
+                        seen.add(key)
+                        tied.append(c)
+                        continue
+                    skipped.append({"run_id": c["run_id"], "trial_number": c["trial_number"],
+                                    "rows": c["rows"], "reason": why})
+                    logger.warning("[B161] sealed write-back contributor skipped cause=%s "
+                                   "record_sha256=%s run_id=%s trial_number=%s rows=%s", why,
+                                   g["record_sha256"], c["run_id"], c["trial_number"], c["rows"])
+                if not tied:
+                    return {"rows_written": 0, "contributors_skipped": skipped,
+                            "reason": "no contributor tied to a verified trial"}
+                conn.execute("""
+                    CREATE TABLE IF NOT EXISTS step1_sealed_grade (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        record_sha256 TEXT NOT NULL, ledger_line INTEGER, line_sha256 TEXT,
+                        arm_id TEXT NOT NULL, target_date TEXT NOT NULL,
+                        target_session TEXT NOT NULL, grading_dataset_sha256 TEXT NOT NULL,
+                        grading_version_id TEXT NOT NULL, state TEXT NOT NULL,
+                        membership_hit INTEGER NOT NULL, k_distinct INTEGER, baseline_p REAL,
+                        generation_id TEXT NOT NULL, generation_artifact_sha256 TEXT NOT NULL,
+                        run_id TEXT NOT NULL, trial_number INTEGER NOT NULL, study_name TEXT,
+                        rows INTEGER NOT NULL, rows_total INTEGER NOT NULL,
+                        rows_skipped INTEGER NOT NULL, written_at TEXT NOT NULL,
+                        UNIQUE(record_sha256, target_date, target_session, arm_id, run_id,
+                               trial_number)
+                    )
+                """)
+                first = conn.execute("""
+                    SELECT grading_version_id, grading_dataset_sha256, state, membership_hit
+                    FROM step1_sealed_grade
+                    WHERE record_sha256=? AND target_date=? AND target_session=? AND arm_id=?
+                    ORDER BY id LIMIT 1
+                    """, (g["record_sha256"], g["target_date"], g["target_session"],
+                          g["arm_id"])).fetchone()
+                now = (g["grading_version_id"], g["grading_dataset_sha256"], g["state"],
+                       g["membership_hit"])
+                if first is not None and tuple(first) != now:
+                    reason = "an earlier grade of this record and target stands"
+                    logger.warning("[B161] sealed write-back skipped: %s record_sha256=%s "
+                                   "first(version=%s dataset=%s state=%s hit=%s) "
+                                   "later(version=%s dataset=%s state=%s hit=%s)",
+                                   reason, g["record_sha256"], *first, *now)
+                    return {"rows_written": 0, "contributors_skipped": skipped, "reason": reason}
+                written, rows_skipped = 0, sum(s["rows"] for s in skipped)
+                for c in tied:
+                    row = {**g, "run_id": c["run_id"], "trial_number": c["trial_number"],
+                           "study_name": c["study_name"], "rows": c["rows"],
+                           "rows_total": rows_total, "rows_skipped": rows_skipped,
+                           "written_at": datetime.now().isoformat()}
+                    written += conn.execute(
+                        f"INSERT INTO step1_sealed_grade ({','.join(row)}) "
+                        f"VALUES ({','.join('?' * len(row))}) ON CONFLICT DO NOTHING",
+                        tuple(row.values())).rowcount
+            if written < len(tied):
+                reason = f"{len(tied) - written} row(s) already on record"
+            logger.info("[B161] sealed grade written record_sha256=%s rows=%d%s",
+                        g["record_sha256"], written, f" ({reason})" if reason else "")
+            return {"rows_written": written, "contributors_skipped": skipped, "reason": reason}
+        except Exception as e:
+            logger.warning("[B161] write_sealed_grade failed: %s: %s", type(e).__name__, e)
+            return {"rows_written": 0, "contributors_skipped": skipped,
+                    "reason": f"write_sealed_grade failed: {type(e).__name__}: {e}"}
+
     def get_best_step1_params(self, prng_type, limit=5):
-        """[S140b] Return best Step 1 params ordered by COALESCE(downstream_score,trial_score) DESC."""
+        """Return best Step 1 params ordered by trial_score DESC, newest first on a tie.
+
+        [B161] downstream_score is returned but does not rank (owner 2026-12-19, option (a))."""
         try:
             with sqlite3.connect(self.db_path) as conn:
                 conn.row_factory = sqlite3.Row
@@ -568,7 +683,7 @@ class DistributedPRNGDatabase:
                            downstream_score,run_id,seed_range_start,seed_range_end
                     FROM step1_trial_history
                     WHERE prng_type=? AND pruned=0 AND window_size IS NOT NULL
-                    ORDER BY COALESCE(downstream_score,trial_score) DESC, recorded_at DESC
+                    ORDER BY trial_score DESC, recorded_at DESC
                     LIMIT ?
                 ''', (prng_type, limit))
                 return [dict(row) for row in cursor.fetchall()]

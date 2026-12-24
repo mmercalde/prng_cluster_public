@@ -1570,6 +1570,7 @@ def describe_published_generation(output_root=".") -> Dict[str, Any]:
         trial_counts = settings.pop("execution_counts")
         out.append((g["age"], {
             **settings, "row_trial_number": g["row_trial_number"],
+            "run_id": sc["run_id"],     # [B161] the run that published this generation
             "generation_id": sc["generation_id"], "generation_created_at": sc["created_at"],
             "generation_artifact_sha256": sc["artifact_sha256"],
             "rows_in_published_generation": g["rows"],

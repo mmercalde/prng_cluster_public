@@ -1,0 +1,254 @@
+diff --git a/tests/test_discovery_boundary.py b/tests/test_discovery_boundary.py
+index 88e2e45..f96c307 100644
+--- a/tests/test_discovery_boundary.py
++++ b/tests/test_discovery_boundary.py
+@@ -1887,6 +1887,7 @@ def _nonscreen_live(rel):
+ # line offsets. Pin offsets exclude s95f, item 7 U4 and B161 (registered by text above), and
+ # include earlier registrations.
+ # Landed offsets come from the exact parent-to-commit diff with zero lines of context.
++_D4_THIS_COMMIT = "B166-d4-this-commit"   # [s550a] see _register_nonscreen_hunks
+ _NONSCREEN_HUNKS = {
+     "window_optimizer.py": (
+         # Land 8 70dedf8, B106/B107 and Run 3 option (i).
+@@ -1920,6 +1921,16 @@ _NONSCREEN_HUNKS = {
+         ("59256bdaa4520b7cdd8c84d724705e71462bcd90", (
+             (2087, 5, 2100, 7),
+         )),
++        # B166 d4 (checkpoint-folder lock), the landing of row B166. [s550a] Registered before its commit
++        # exists: _D4_THIS_COMMIT stands for "this commit" (see _register_nonscreen_hunks).
++        (_D4_THIS_COMMIT, (
++            (1180, 0, 1185, 2),
++            (1381, 0, 1396, 2),
++            (1416, 0, 1433, 2),
++            (1433, 0, 1452, 2),
++            (1482, 0, 1503, 2),
++            (1490, 1, 1513, 4),
++        )),
+     ),
+     "window_optimizer_bayesian.py": (
+         # B39 75b4e8c, remove the S149 per-trial alias writes.
+@@ -1977,6 +1988,27 @@ _NONSCREEN_HUNKS = {
+             (2324, 0, 2372, 4),
+             (2419, 0, 2471, 10),
+         )),
++        # B166 d4 (checkpoint-folder lock), the landing of row B166. [s550a] Registered before its commit
++        # exists: _D4_THIS_COMMIT stands for "this commit" (see _register_nonscreen_hunks).
++        # [s557a, s552b GAP-3; owner 2026-12-22 3:24 PM item 1] one hunk added, (1254, 0, 1284, 4):
++        # the guard before the settings-pair loop in write_published_trials_record; the landed
++        # starts after it move by 4. Recomputed against the pin and checked by replay.
++        # [s633a] B166 landed as aafa0c0: its lines are read from that commit, not from the working
++        # tree, where B161's line shifts every line after it by one. The offsets are unchanged.
++        ("aafa0c09e7b9eacc56762ff55225ef9f1540bbb7", (
++            (477, 1, 477, 9),
++            (481, 0, 489, 5),
++            (484, 3, 497, 20),
++            (1254, 0, 1284, 4),
++            (1615, 0, 1649, 5),
++            (1696, 0, 1735, 1),
++            (1715, 0, 1755, 2),
++            (2222, 0, 2264, 6),
++            (2347, 0, 2422, 2),
++            (2358, 0, 2435, 6),
++            (2366, 0, 2449, 1),
++            (2530, 0, 2614, 1),
++        )),
+     ),
+     "window_optimizer_integration_final.py": (
+         # Land 8 70dedf8, B106/B107 and Run 3 option (i).
+@@ -2057,13 +2089,49 @@ _NONSCREEN_HUNKS = {
+             (4118, 0, 4351, 5),
+             (4140, 0, 4378, 4),
+         )),
++        # B166 d4 (checkpoint-folder lock), the landing of row B166. [s550a] Registered before its commit
++        # exists: _D4_THIS_COMMIT stands for "this commit" (see _register_nonscreen_hunks).
++        (_D4_THIS_COMMIT, (
++            (807, 0, 807, 11),
++            (852, 0, 863, 8),
++            (940, 0, 959, 10),
++            (983, 0, 1012, 37),
++            (1130, 4, 1196, 7),
++            (1136, 2, 1205, 1),
++            (1165, 0, 1233, 4),
++            (2405, 0, 2477, 8),
++            (3429, 0, 3509, 12),
++            (4087, 0, 4179, 6),
++            (4143, 0, 4241, 4),
++            (4369, 0, 4484, 4),
++            (4450, 0, 4569, 3),
++            (4529, 0, 4651, 3),
++            (4551, 0, 4676, 4),
++            (4575, 0, 4704, 7),
++            (4621, 0, 4757, 2),
++            (4652, 0, 4790, 2),
++            (4662, 0, 4802, 2),
++            (4698, 0, 4840, 2),
++            (4726, 0, 4870, 5),
++        )),
+     ),
+ }
+ 
+ 
++# [s550a, row B166 d4; owner 2026-12-22 1:20 PM item 2] d4's hunks are registered in the same
++# landing as d4 itself, so the landed commit cannot be named in the file (a commit cannot carry its
++# own sha). _D4_THIS_COMMIT stands for "this commit": its landed lines are read from the working
++# tree, which at that commit is the committed file. NOTE FOR THE LEAD: after d4 lands, replace
++# _D4_THIS_COMMIT in the three d4 entries with the landed sha (the offsets stay as they are), and
++# then this branch and the name can go; until then a later edit inside one of d4's listed ranges
++# would be replayed from the live file, while any shift of lines still reds the exact comparison.
+ def _register_nonscreen_hunks(src, rel, commit, hunks):
+     """Replay only the listed landed hunks on the comparison base."""
+-    landed = subprocess.check_output(["git", "-C", ROOT, "show", f"{commit}:{rel}"])
++    if commit == _D4_THIS_COMMIT:
++        with open(os.path.join(ROOT, rel), "rb") as fh:
++            landed = fh.read()
++    else:
++        landed = subprocess.check_output(["git", "-C", ROOT, "show", f"{commit}:{rel}"])
+     landed_lines = landed.decode().splitlines(keepends=True)
+     lines = src.splitlines(keepends=True)
+     for start, removed, landed_start, added in reversed(hunks):
+diff --git a/window_optimizer_bayesian.py b/window_optimizer_bayesian.py
+index 8bd0ec1..be86fc9 100644
+--- a/window_optimizer_bayesian.py
++++ b/window_optimizer_bayesian.py
+@@ -475,16 +475,46 @@ def step1_row_run_binding(*, checkpoint_run_id, record_trial_number, run_identit
+ def write_row_run_binding(checkpoint_dir, binding) -> None:
+     """[B123 s326a, L-H] Store `binding` in the checkpoint folder, replacing the one of the same
+     row number (a run that reuses a row number after a lost flush writes those rows now). Written
+-    whole: temporary file, fsync, rename, fsync of the folder. Raises when that fails."""
++    whole: temporary file, fsync, rename, fsync of the folder. Raises when that fails.
++
++    [B123 d4, row B166; Gemini X-B123-D3 R1 finding 5; s384a, ported by s409a] The temporary
++    file is this writer's own: `.<row>.json.<pid>.<random>.tmp` in the same folder, created
++    O_EXCL (never an existing file, never another writer's), fsynced, then os.replace'd over
++    `<row>.json`. Two writers at one row number therefore never share a temporary file: each
++    installs a whole file, the last rename wins, and no damaged or interleaved JSON is ever
++    renamed in. The name does not end in `.json`, so `read_row_run_bindings` never reads a
++    temporary file. On any failure the temporary file is removed."""
+     from utils import run_finalizer as rf
+     if not checkpoint_dir:
+         raise ValueError("no checkpoint folder is known")
++    # [B123 d4, s414a P1] a folder taken under the lock is written only by a process that still
++    # holds it; else the process ends here, non-zero, having written nothing
++    from utils.checkpoint_folder_lock import folder_requires_lock, stop_unless_held
++    if folder_requires_lock(checkpoint_dir):
++        stop_unless_held(checkpoint_dir, where="row binding")
+     folder = _patch_Path(checkpoint_dir) / STEP1_ROW_RUNS_DIRNAME
+     folder.mkdir(parents=True, exist_ok=True)
+     target = folder / f"{binding['record_trial_number']}.json"
+-    tmp = target.with_suffix(".tmp")
+-    rf._write_and_fsync_bytes(tmp, _patch_json.dumps(binding, sort_keys=True).encode("utf-8"))
+-    tmp.rename(target)
++    data = _patch_json.dumps(binding, sort_keys=True).encode("utf-8")
++    tmp = folder / (f".{target.name}.{_storage_os.getpid()}."
++                    f"{_storage_os.urandom(8).hex()}.tmp")
++    fd = _storage_os.open(str(tmp), _storage_os.O_WRONLY | _storage_os.O_CREAT
++                          | _storage_os.O_EXCL | getattr(_storage_os, "O_CLOEXEC", 0), 0o644)
++    try:
++        try:
++            view = memoryview(data)
++            while view:
++                view = view[_storage_os.write(fd, view):]
++            _storage_os.fsync(fd)
++        finally:
++            _storage_os.close(fd)
++        _storage_os.replace(str(tmp), str(target))
++    except BaseException:
++        try:
++            _storage_os.unlink(str(tmp))
++        except OSError:
++            pass
++        raise
+     rf._fsync_dir(folder)
+ 
+ 
+@@ -1252,6 +1282,10 @@ def write_published_trials_record(artifact, trials, run_trial_numbers, *, study_
+         }, indent=2).encode("utf-8")
+     path, sha_path = _b123_settings_paths(output_root, artifact.generation_id)
+     sha_line = f"{hashlib.sha256(data).hexdigest()}  {path.name}\n".encode("ascii")
++    # [B123 d4, s557a; s552b GAP-3] the self-check right before the pair is written: the caller's
++    # check (WOIF) comes before the study snapshot read above. No run folder: no check.
++    from utils.checkpoint_folder_lock import guard_run_write as _d4_guard_p
++    _d4_guard_p("published-trial settings file")
+     for target, payload in ((path, data), (sha_path, sha_line)):
+         target.parent.mkdir(parents=True, exist_ok=True)
+         tmp = target.with_suffix(".tmp")
+@@ -1614,6 +1648,11 @@ def create_incremental_save_callback(
+     _published_fields = _b123_provisional_fields()   # [B123] read once: no trial changes it
+ 
+     def save_best_so_far(study, trial):
++        # [B123 d4, s414a P1] the trial-end writes (optimal_window_config.json, the forced flush,
++        # bidirectional_survivors.json, the trial history) happen only while the run still holds
++        # its checkpoint folder; else the process ends here, non-zero (no run folder: no check)
++        from utils.checkpoint_folder_lock import guard_run_write as _d4_guard
++        _d4_guard("trial-end optimal_window_config.json")
+         _run_finished = [t for t in study.trials
+                          if t.number not in _baseline and t.state.is_finished()]
+         completed = sum(1 for t in _run_finished if t.state.name == "COMPLETE")
+@@ -1695,6 +1734,7 @@ def create_incremental_save_callback(
+             if trial.number == study.best_trial.number:
+                 survivors = trial.user_attrs.get("bidirectional_survivors")
+                 if survivors and len(survivors) > 0:
++                    _d4_guard("trial-end bidirectional_survivors.json")   # [s414a P1]
+                     temp_surv = _patch_Path(output_survivors_path).with_suffix(".tmp")
+                     with open(temp_surv, "w") as f:
+                         _patch_json.dump(survivors, f)
+@@ -1714,6 +1754,8 @@ def create_incremental_save_callback(
+         # [S142] Skip when n_parallel>1 — _worker_obj owns writes with correct session strings.
+         # If we write here too, INSERT OR IGNORE silently blocks the NP2 write (same PK, NULL session).
+         if trial_history_context and not trial_history_context.get('n_parallel_gt1'):
++            # [s414a P1] outside the try below: its `except Exception` must not decide this
++            _d4_guard("trial-end trial history (prng_analysis.db)")
+             try:
+                 from database_system import DistributedPRNGDatabase as _DBTH
+                 _db_th = _DBTH()
+@@ -2221,6 +2263,12 @@ bounds.max_skip_max)
+                     continue
+                 _candidate_name = _os.path.splitext(_os.path.basename(_candidate_db))[0]
+                 _candidate_storage = f"sqlite:///{_OPTUNA_STORAGE_BASE}/{_candidate_db}"
++                # [B123 d4, s550a; Beta R5 Q5] the self-check before each candidate study file is
++                # opened: opening one can write it (Optuna creates its schema in an empty file), so
++                # a run that lost its checkpoint folder's lock opens no candidate. Outside the
++                # `try` below. No run folder: no check.
++                from utils.checkpoint_folder_lock import guard_run_write as _d4_guard_c
++                _d4_guard_c("Optuna resume candidate open")
+                 try:
+                     _candidate_study = optuna.load_study(
+                         study_name=_candidate_name,
+@@ -2373,6 +2421,8 @@ bounds.max_skip_max)
+ 
+         _persist_resume = _history.get("persist_checkpoint_resume")
+         if _persist_resume is not None:
++            from utils.checkpoint_folder_lock import guard_run_write as _d4_guard_r
++            _d4_guard_r("checkpoint resume record")          # [B123 d4, s414a P1]
+             _persist_resume()
+ 
+         if not _resume:
+@@ -2384,6 +2434,12 @@ bounds.max_skip_max)
+         # S115 M2: ThresholdPruner as secondary safety net
+         _pruner = optuna.pruners.ThresholdPruner(lower=1.0) if self.enable_pruning else optuna.pruners.NopPruner()
+ 
++        # [B123 d4, s414a P1] the run's study is written only while the run holds its checkpoint
++        # folder: checked before the study is created or loaded, and its storage is guarded for
++        # every later write (ask, tell, user attributes, run records, enqueue)
++        from utils.checkpoint_folder_lock import (guard_run_write as _d4_guard_s,
++                                                  guard_optuna_storage as _d4_guard_storage)
++        _d4_guard_s("Optuna create_study")
+         study = optuna.create_study(
+             study_name=study_name,
+             storage=storage_path,
+@@ -2392,6 +2448,7 @@ bounds.max_skip_max)
+             pruner=_pruner,
+             load_if_exists=_resume
+         )
++        _d4_guard_storage(study)
+         # [B123 s359a, owner 2026-12-12 13:57 item 3 / 16:24 item 3] the body's own wall for
+         # direct callers: the four skip bounds the sampler draws from, 0..2^31-2 (s363a F3), by THE one
+         # check (window_optimizer.SearchBounds.check_skip_bounds), before any trial is enqueued
+@@ -2556,6 +2613,7 @@ bounds.max_skip_max)
+         study.optimize(optuna_objective, n_trials=_trials_to_run,
+                        callbacks=[_incremental_callback, _prune_telemetry],
+                        n_jobs=1)  # S125: always 1 -- parallelism via multiprocessing.Process
++        _d4_guard_s("end of study.optimize")       # [B123 d4, s414a P1] before the final writes
+ 
+         _nt = len(study.trials); _np = sum(1 for t in study.trials if t.state.name=='PRUNED')
+         _nc = sum(1 for t in study.trials if t.state.name=='COMPLETE')

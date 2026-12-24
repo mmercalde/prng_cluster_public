@@ -1,0 +1,39 @@
+# path | sha256 | lines | the request's table row
+# Whole files the review clone holds on top of aafa0c09e7b9eacc56762ff55225ef9f1540bbb7. Paths from the repository root.
+chapter_13_diagnostics.py | 90280f7ef5804e3632197bf4fd45d3cb6b1032701b1aaa64be46ec58983cc79c | 1470 | Files table, request line 64: chapter_13_diagnostics.py
+chapter_13_orchestrator.py | 401d650460e21a8f78dcaf874c885784c4457247ad23cca79a13504871f0a06c | 1513 | Files table, request line 65: chapter_13_orchestrator.py
+database_system.py | 8c513b5a1e324a1ac4a87f115149d26d03a04adfcf10e2202facf90ecc7d8f54 | 830 | Files table, request line 66: database_system.py
+prediction_generator.py | 16dd95680f8c2a9616fb07ac59265f20590e8e66dcfcffcebb2eb1d1f113ebce | 2150 | Files table, request line 63: prediction_generator.py
+window_optimizer_bayesian.py | 11410b315da2d022515f4d6e3d4d60ee6d969eaa1b65b75ccf7abbf1bd359e3e | 3030 | Files table, request line 67: window_optimizer_bayesian.py
+docs/drafts/b161_landing_prep_20261223/records/ATTACK_s582a.md | d26c01a6b6adb12f59c1e5702ed27dcae8dbd1ce2951ded968a71d597d00494b | 194 | Records table, request line 86: ATTACK_s582a.md
+docs/drafts/b161_landing_prep_20261223/records/ATTACK_s589a.md | 709ebb49a49d18ddbc3c27f5927e4d23d55598fe01d156a2518c4d5bc2b4b2ab | 223 | Records table, request line 90: ATTACK_s589a.md
+docs/drafts/b161_landing_prep_20261223/records/BRIEF_b161.md | 39b1da78e77fa4a1734d2dff8f6e99f07ab4adeba906bba30cb724d0607fb137 | 281 | Records table, request line 92: BRIEF_b161.md
+docs/drafts/b161_landing_prep_20261223/records/OWNER_POINTS.md | a533149955ad6f69b0a83804c81afa0d0f2812f7d607968952bd17cdd16682ac | 21 | Records table, request line 94: OWNER_POINTS.md
+docs/drafts/b161_landing_prep_20261223/records/OWNER_RULINGS_b161.txt | 9dd5fddd1f801f74eefb23efb6c991b46a5bfe1a779aff94d717d8eaaa48b569 | 98 | Records table, request line 95: OWNER_RULINGS_b161.txt
+docs/drafts/b161_landing_prep_20261223/records/PRIOR_RECORD_b161.md | f57bcf894bebc9040980bcc220ddc04cbb82be36b29a5970e012ad29e142adbf | 168 | Records table, request line 93: PRIOR_RECORD_b161.md
+docs/drafts/b161_landing_prep_20261223/records/PROOF_NOTE2.md | fa079c2004ff7bd74963e30142e7ce9eb5f35e82c05f6a62392344ac7bc79fac | 6 | Records table, request line 97: PROOF_NOTE2.md
+docs/drafts/b161_landing_prep_20261223/records/READY_b161.md | 399362363b7ebb982a05d655e6845996f213ac689dbdb7ff4183a7e3c30b88e7 | 145 | Records table, request line 85: READY_b161.md
+docs/drafts/b161_landing_prep_20261223/records/READY_b161_fix1.md | e8ad1d19191eaeacaec1a5b78c6ad4a5c1dc2c2ba876e98bdcf16736f9377146 | 193 | Records table, request line 88: READY_b161_fix1.md
+docs/drafts/b161_landing_prep_20261223/records/READY_b161_fix2.md | 26918f3830071395bc4d925b52186d064bcd8d51194289c83cf0780e5fe1b74e | 119 | Records table, request line 89: READY_b161_fix2.md
+docs/drafts/b161_landing_prep_20261223/records/READY_b161_refit.md | 8c89c7a8ea658fc3b17563ea5306b76ed3d445ebe7bbf933caadf060a1cd6623 | 158 | Records table, request line 79: READY_b161_refit.md
+docs/drafts/b161_landing_prep_20261223/records/VERDICT_s620a.md | 10b3f1436272be1ca0fbf72208f1579e78c176c5f052017a16fdf839dc250792 | 72 | Records table, request line 96: VERDICT_s620a.md
+docs/drafts/b161_landing_prep_20261223/records/fix1_only.diff | dca209b7649da4244fd6d6a709f472f495f99868d9dd5c022883b6385a78fb2a | 214 | Records table, request line 83: fix1_only.diff
+docs/drafts/b161_landing_prep_20261223/records/package_b161.diff | 5ab7ce2eeeecc5bf95309a05a471562fd5864d4aa83fad6855a85d3f1feb8e44 | 1582 | Records table, request line 84: package_b161.diff
+docs/drafts/b161_landing_prep_20261223/records/package_b161_r1.diff | d8c1f897b12801d0b34bbd9920e6071cfa422fedebe4fc074d31c6e8235403df | 1702 | Records table, request line 82: package_b161_r1.diff
+docs/drafts/b161_landing_prep_20261223/records/package_b161_r2.diff | e910393fd47db5724158d392ea659e56aea4c151a459afeb4994d0ef33209858 | 1787 | Records table, request line 80: package_b161_r2.diff
+docs/drafts/b161_landing_prep_20261223/records/package_b161_r3refit.diff | aec51043c968eec526ec27d222197f1701e1d8cae5d824454c610fac15e4695f | 1798 | Records table, request line 77: package_b161_r3refit.diff
+docs/drafts/b161_landing_prep_20261223/records/r2_only.diff | e7cb424280f756413ddf32281bc05df4c3666954cb3f07594c5c58d3fa4e85a5 | 85 | Records table, request line 81: r2_only.diff
+docs/drafts/b161_landing_prep_20261223/records/refit_only.diff | 0cc45d82bc8445887de649a7fedd04a0b8af3a882930e2762dd5c1ba7afc2e5a | 254 | Records table, request line 78: refit_only.diff
+docs/drafts/b161_landing_prep_20261223/records/tests_s582a.py | 35dd635e7cf1ab978e3fd5a312a408d78c1d944404567ace85add7f9c48d688b | 473 | Records table, request line 87: tests_s582a.py
+docs/drafts/b161_landing_prep_20261223/records/tests_s589a.py | 1e92e2cc238e7df9534d5a5ecfbf8a5f974949d1045771007a30f74782fa6f36 | 413 | Records table, request line 91: tests_s589a.py
+tests/test_b161_sealed_write_back.py | ff4e0b8e38b8249e017fe38623f588b688aef42ddd695f2f9ed0440c39e70e9f | 1094 | Files table, request line 68: tests/test_b161_sealed_write_back.py
+tests/test_discovery_boundary.py | c0ae9b4c6bf305ec755367578573a57185eeaa6dcce620be913cb8f2c312ed94 | 2576 | Files table, request line 69: tests/test_discovery_boundary.py
+
+# Hashes in the request that are not a file in the clone
+not in the clone | aafa0c09e7b9eacc56762ff55225ef9f1540bbb7 | - | a git commit: the base, the clone's HEAD
+not in the clone | eb11b1b902b2fcd89317cd3c74960e6df0755d99 | - | a git commit: round 2's base
+not in the clone | e2d07d5921a57a596a4dd09ff298cf606cb2e880 | - | a git tree id: aafa0c0 plus package_b161_r3refit.diff, without the records
+not in the clone | c04c85cee153685842fa92fd3dd36cb6d180759d52cd321611c1073db2939829 | - | prediction_generator.py after round 1 on 9f3db39; the clone holds 16dd9568...
+not in the clone | dca209b7649d... (start only) | - | quoted from ATTACK_s589a.md; the start of fix1_only.diff's sum, which is in the clone
+not in the clone | 6b9853070d88... (start only) | - | window_optimizer_bayesian.py in round 2 on eb11b1b, before B166
+not in the clone | short git ids (aafa0c0, eb11b1b, 9f3db39, 7e99095, c265d3c, 2eb65de) | - | git commits, not file sums

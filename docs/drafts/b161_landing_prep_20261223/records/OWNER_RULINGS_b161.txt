@@ -1,0 +1,98 @@
+---- ruling file lines 1866 to 1896 ----
+L+1: === 2026-12-15 13:36 (owner, verbatim) — B160 identity-only; B161 ===
+L+2: B160: build the identity-only fix now.
+L+3: - Each run gets its own run id; no two runs merge.
+L+4: - No trial is dropped: Codex's throwaway case (4 trial inserts) must
+L+5:   store 4 rows.
+L+6: - No write-back overwrites another run's score.
+L+7: - A write-back that cannot be tied to a run is skipped and logged,
+L+8:   never guessed.
+L+9: Same contract as the B160 brief: acceptance tests, mutants, existing
+L+10: suites. Claude attack on the Kamrui when a slot frees.
+L+11: 
+L+12: Question 1 is not new. The Chapter 13 audit (docs/CHAPTER_13_AUDIT.md
+L+13: :26, :362) recorded that nothing writes prediction_pool.json, and the
+L+14: grading link (d1dfa3f) answered it: Step 6 seals the pool and Chapter
+L+15: 13 grades it in sealed mode. Legacy is the default only so that
+L+16: behaviour did not change when the link landed. So the positive
+L+17: write-back belongs on the sealed route: the sealed pool record carries
+L+18: the Step 1 generation it was built from, and the sealed grader writes
+L+19: back from that. Check whether the sealed record already carries a
+L+20: generation id (I found none in pool_contract.py). Add it as a new row
+L+21: after B160, normal priority, before the unattended loop. Questions 2
+L+22: (credit) and 3 (Route B ranking) are decided with that row, not now.
+L+23: 
+L+24: === 2026-12-15 13:45 (owner, verbatim) — B160 contract additions ===
+L+25: Agreed on all of it: the B160 brief, B161 as drafted (after B160, before the unattended loop; it cites CHAPTER_13_AUDIT.md:26, :362 and d1dfa3f), holding both VM101 writes until the proof ends, and B160 first on the Kamrui.
+L+26: 
+L+27: Your added line is correct and I accept what follows from it. Legacy is the default (chapter_13_orchestrator.py:135), and sealed cycles already skip the write-back (:359-364). So after B160 nothing writes downstream_score on any route until B161. The Step 1 warm-start reader (database_system.py:528-540) then falls back to trial_score. I accept that because the old write-back is the B160 bug itself: one UPDATE ... WHERE run_id=? (database_system.py:515-519) stamps one score on every trial of every run that shared the id, and it overwrites earlier scores. Small wording fix: the legacy target is step1_<prng>_<seed_start> (:376), not always _0.
+L+28: 
+L+29: Add to the B160 contract:
+L+30: 1. READY_ and the B160 row must say in plain words: "after B160, no route writes downstream_score until B161; get_best_step1_params ranks by trial_score".
+L+31: 2. A test that get_best_step1_params still returns rows, in trial_score order, when every downstream_score is NULL.
+---- ruling file lines 2505 to 2522 ----
+L+1: SER8 Codex 1: propose one item it can build with no Beta review and no network sockets. Look at B124 (runbook corrections) and B120 (Step 1 test isolation) first. Launch whichever collides with nothing and tell me in one line.
+L+2: 
+L+3: Claude queue order: F2 rebuild, B133 attack, B143 + B144 attack, d6 fix, then the B121, B119 and B149 + B150 attacks, then B167. M1 items first.
+L+4: 
+L+5: B133: bring me its eight points and the B161 options as one batch, with your recommendation on each.
+L+6: 
+L+7: Still owed, one line each:
+L+8: 1. Scraper point 4: can a raw fetched page containing an unseen draw reach the Zeus backup, the private GitHub repo or Drive before release?
+L+9: 2. Why the Gemini route cut g002a's turn, and whether it is the 12-8 failure again.
+L+10: 
+L+11: === OWNER 2026-12-19 12:06 PM (verbatim) ===
+L+12: B133: points 1, 3, 4, 5, 6, 7, 8 accepted as you recommend. Point 8 gets its own row now, HIGH, on the M1 list.
+L+13: Point 2: the wait is not silent or endless. A notice after a set time, then release as not counted, record it, and carry on. Both times are settings; start the notice at 24 hours and propose the release time.
+L+14: 
+L+15: B161: point 1, option (b), behind a setting, default off. Point 2, (a) now, (d) as the follow-up row. Point 3, the Step 2-bound generation, tracing first; a record whose two values disagree carries none, is skipped and logged. Point 4, after B133 or U7 lands on those files. It goes to Beta before commit, so Claude or Gemini builds it.
+L+16: 
+L+17: Scraper point 4: ruled YES. Raw fetched pages count as unreleased and start a hold. Also find where the old raw pages sit on VM101 and Zeus, by name and location only, never opening one, and tell me whether any copy has already left for GitHub or Drive.
+L+18: 
+---- ruling file lines 4553 to 4576 ----
+L+1: ## 2026-12-22 2:02 PM block — B150's stop; B161's twelve points
+L+2: 
+L+3: The owner's approval of this block is his answer to item 2 and item 7 of your 1:58 PM report.
+L+4: 
+L+5: ### A. B150: the two NEW-only reds
+L+6: 
+L+7: Read by the advisor on public main `5de7056`: `scaler_source="as_written"` is the replay mode that reproduces how Step 6 scored before 1b (the scaler looked up at the sidecar's stale path, so a relocated NN was scored unscaled). Its only caller outside the tests is `scripts/diagnostics/attribution_cycle.py:499`, which refuses "as_written" without saved Step 6 evidence. No model written before B150 has a sidecar that declares the NaN fill.
+L+8: 
+L+9: 1. **Keep B150's refusal as built.** A model whose sidecar declares the fill on is never scored without its training fill, in any mode.
+L+10: 2. **One tests-only round by a Claude agent, and it must not drop what the two gates measure.** `LL6.relocated_dir_bundle_keeps_scaler` and the LL8 q3 gates prove that an old run's unscaled scores can still be replayed. So:
+L+11:    - the replay gates keep their meaning with a fixture whose sidecar does not declare the fill (the state of every pre-B150 model): the "as written" load without a checkpoint still loads unscaled and matches the pre-1b scores;
+L+12:    - a new gate asserts the refusal, with its cause, for the same relocated model when the sidecar declares the fill on;
+L+13:    - a control shows the same sidecar loads when the checkpoint is readable.
+L+14:    Changing the two gates to assert only the refusal is not accepted.
+L+15: 3. READY lists every caller of an "as written" load and says in plain words what changes in reach: a relocated model trained with the fill on cannot be replayed "as written"; older models are unaffected.
+L+16: 4. Then the B150 proof again for every file that names `models/inference_bundle.py`, plus the two test files, on the first free proof machine. No Beta round: no reviewed code changes. If the agent finds that the code has to change to keep the replay for old sidecars, stop and report.
+L+17: 
+L+18: ### B. B161: P1 to P12
+L+19: 
+L+20: 5. **Yes to all twelve recommendations,** with three notes:
+L+21:    - **P3:** on WATCHER's default route (Step 2 off) nothing is written back until B35's pin default lands. Say that in the limits, and put B35 on the M1 path list with its status and next action in your next report.
+L+22:    - **P5:** the one line in a Step 1 file collides with B166's open package. Say which lands first and who refits.
+L+23:    - **P10:** the new switch (`--sealed-write-back`, default off, not wired into WATCHER's loop) goes into the switched-off register the day it lands, with what must hold before it is turned on.
+L+24: 6. **Builder (P12): a Claude build agent,** on the tree after B193 and B183, in the first Claude slot that frees after B119's attack and the B166 fix round. Then an attack by an agent that did not write it, then Beta before commit.
+---- ruling file lines 4981 to 4984 ----
+L+1: OWNER 6:58 PM: B179 no switch; B161 build does not wait on B203 and B204, only switching it on does
+L+2: 
+L+3: OWNER 2026-12-22 6:58 PM, in the lead's chat, verbatim: "B150 paths: option (a), land the 51; list the 50 ignored files with their sha256 in the record and confirm no landed test reads any of them. B179: no switch. B161: only switching it on waits on B203 and B204; the build does not. B161 option (d) and row B180: quote me my 12-19 ruling and the twelve points from 2:02 PM today before asking again."
+L+4: 
+---- ruling file lines 5002 to 5005 ----
+L+1: OWNER 2026-12-22 7:16 PM, in the lead's chat, verbatim: "Approved: act on ADVISOR_TO_LEAD, 7:04 PM block, all ten points including point 10 (two Gemini jobs at once on VM101). Start with point 8 (Gemini's transport fix brief) and point 7 (B161's build on the Kamrui)." (Points 1 to 6 are in the 7:03 PM entry above. The points added after it, verbatim:)
+L+2: 
+L+3: 7. **Added 7:07 PM, on your 7:08 PM update: B161's build takes the Kamrui's fourth job as soon as this block is approved.** It has no open owner question (your quote of RF:2519 and RF:4570-4576 settles it), a Claude build agent is ruled (P12), and its brief exists on VM101. Check the brief against main `bf44bc3` first and ship it with `PRIOR_RECORD_b161.md` and `OWNER_POINTS.md` to the Kamrui. It is built on main and refitted after B150 and B166, as you say. The second B150 lane of point 5 waits for the next free Kamrui job if both cannot start at once: the unbuilt M1 row comes before a faster proof.
+L+4: 8. **Gemini's transport fix brief (6:47 PM block, point 1c) has been "next" since the owner's 6:25 PM approval and is not started.** It is the only thing between an empty builder and Beta's four objections. It comes before the read of `BUILD_BRIEF_B179.md` and before any staging work: write it now, with the quota line.
+---- ruling file lines 5082 to 5086 ----
+L+1: B161 fix round 1; g918a line in; check gitconfig yourself
+L+2: 
+L+3: Owner, 9:13 PM (chat, word for word):
+L+4: B161: yes, one Claude fix round on the Kamrui now, before Beta: F1 (the study name must match in the look-up, with its own skip reason) and the two small items next to it. The safe.directory line for g918a is in; I ran it at 9:12 PM. Check /etc/gitconfig yourself next time and do not ask.
+L+5: 
+---- ruling file lines 5095 to 5099 ----
+L+1: row 55 (a); NW reader (a); B161 keep skip
+L+2: 
+L+3: Owner, 9:42 PM (chat, word for word):
+L+4: Transport row 55: (a), mark it a known equivalent so the runner ends green, then the Beta round-2 request with limits B1 to B6 stated and B1 put first. Notice writer reader: (a), report the fixed write failure, with a test on that line. B161 empty study name: keep the skip.
+L+5: 

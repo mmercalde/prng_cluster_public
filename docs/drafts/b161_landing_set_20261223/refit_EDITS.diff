@@ -1,0 +1,169 @@
+--- s624a/X-B161-SEALED-WRITE-BACK_R1_ALPHA_REVIEW_REQUEST_sealed_write_back.md
++++ s633a/X-B161-SEALED-WRITE-BACK_R1_ALPHA_REVIEW_REQUEST_sealed_write_back.md
+@@ -6,7 +6,7 @@
+ 
+ **Thread check.** X-B161-SEALED-WRITE-BACK is a new thread. No file name under `docs/exchange/` holds `B161`, `WRITE-BACK` or `SEALED`, and `LEDGER.md` and `DEFERRED.md` have no line with `B161` or `write-back`. Beta has met the subject twice: `from_beta/X-STEP1-SEARCH_R1_BETA_REVIEW.md:121` ("append a separate evaluation record ... leave trial evidence immutable") and `from_beta/X-GRADING-LINK_R1_BETA_REVIEW.md:43` (the sealed orchestrator sent unavailable grades to the S140b writer; since fixed).
+ 
+-**Searches run** (s600a, worktree at `eb11b1b`). Scope S = `docs/PROJECT_FILE_CATALOG.md docs/TB_RULING_* docs/PROPOSAL_* docs/CHAPTER_* docs/*_AUDIT.md docs/TODO_CONSOLIDATED.md docs/BACKLOG.md docs/LEADS.md docs/exchange docs/drafts` (`TB_RULING_*` covers `TB_RULING_REQUEST_*`). Command: `/bin/grep -rl -- "<term>" S`.
++**Searches run** (s600a, worktree at `eb11b1b`; run again by s633a at `aafa0c0`: the same counts). Scope S = `docs/PROJECT_FILE_CATALOG.md docs/TB_RULING_* docs/PROPOSAL_* docs/CHAPTER_* docs/*_AUDIT.md docs/TODO_CONSOLIDATED.md docs/BACKLOG.md docs/LEADS.md docs/exchange docs/drafts` (`TB_RULING_*` covers `TB_RULING_REQUEST_*`). Command: `/bin/grep -rl -- "<term>" S`.
+ 
+ | Term | Files | What they are |
+ |---|---|---|
+@@ -28,7 +28,7 @@
+ - RF:5085 (2026-12-22 9:13 PM): "B161: yes, one Claude fix round on the Kamrui now, before Beta: F1 (the study name must match in the look-up, with its own skip reason) and the two small items next to it."
+ - RF:5098 (2026-12-22 9:42 PM): "B161 empty study name: keep the skip."
+ - `docs/PROPOSAL_STEP1_SEARCH_RECORD_AND_RERUN_v1_1.md:259-269` (§2.8, accepted by the owner 2026-11-14 as `PRIOR_RECORD_b161.md` §2 records it): "A hit-rate result is a separate append-only record ... Trial rows are not updated ... It is not attribution to a trial."
+-- Rows B160 (`docs/TODO_CONSOLIDATED.md:426`), B161 (`:427`), B180 (`:446`), B166 (`:432`), B35 (`:300`), B186 (`:452`, the G-NONSCREEN re-pin).
++- Rows B160 (`docs/TODO_CONSOLIDATED.md:428`), B161 (`:429`), B180 (`:448`), B166 (`:434`), B35 (`:302`), B186 (`:454`, the G-NONSCREEN re-pin).
+ 
+ **Labels.**
+ 
+@@ -42,6 +42,7 @@
+ | F4, F5, F6 (s582a) and N1 to N5 (s589a), left as they are | NEW, stated limits |
+ | The `--result-json` fault on a damaged ledger line | NEW (s589a), on main, not made by B161 |
+ | Round 2: B161's line registered by text in `tests/test_discovery_boundary.py` | NEW (test only); the method is ALREADY RECORDED (`c265d3c`, row B186) |
++| The refit after B166: package moved, B166's marker for `window_optimizer_bayesian.py` replaced by its sha | ALREADY RECORDED: the refit in RF:5004, the marker's replacement in `docs/drafts/d4_landing_prep_20261222/READY_D4.md:186` |
+ | Anything that changes a ruling | none |
+ 
+ **Not searched:** the owner's ruling file itself, VM101, SER8, the private repository, the lead's board, the Codex and Gemini inboxes, project files outside the repository.
+@@ -49,13 +50,13 @@
+ ## Request
+ 
+ - **Review class: BEFORE COMMIT** (owner, RF:2519).
+-- **Base commit:** `eb11b1b902b2fcd89317cd3c74960e6df0755d99` (main). The package is `package_b161_r2.diff`: round 1, built on `9f3db39d86c9fb0d4250f2431c773d5e0c65ec4f`, plus the test-only round 2.
+-- **Does it still apply:** yes. `git apply --check package_b161_r2.diff` on `eb11b1b` returns 0. The two commits share one production file, `prediction_generator.py`: B150's hunks are at `:682`, `:716`, `:1160`, and seven of B161's ten hunks there move by 18 lines. The other four production files are the same blobs on both commits. B150's commit also changed `utils/step2_config.py`, but only `iter_rows`; `check_row_stamps`, which the function B161 edits calls (`_w2_input_identity`), is not changed. `git diff --name-only 9f3db39 eb11b1b` lists 59 files.
+-- **What was run where.** The counts under "Evidence" are on `9f3db39` plus round 1, or on `7e99095` for the first build. No `.py` file differs between those two commits. Runs on `eb11b1b` are under "Round 2 and the landing proof".
+-- **Where the work is:** `~/tfm_worktrees/b161-beta-r1-20261223` on VM101, HEAD `eb11b1b902b2fcd89317cd3c74960e6df0755d99`, no remote, `package_b161_r2.diff` applied and not committed (git tree of base plus package: `25b9a6e064fd953f9b1b451ff67dcbb225a30530`). Records are in that clone, in `docs/drafts/b161_landing_prep_20261223/records/`, and are read-only.
++- **Base commit:** `aafa0c09e7b9eacc56762ff55225ef9f1540bbb7` (main, B166 landed). The package is `package_b161_r3refit.diff`: round 2 (`package_b161_r2.diff`, on `eb11b1b902b2fcd89317cd3c74960e6df0755d99`) refitted. See "Refit after B166".
++- **Does it apply:** yes. `git apply --check package_b161_r3refit.diff` on `aafa0c0` returns 0. `package_b161_r2.diff` does not apply there. B150 (in `eb11b1b`) changed `prediction_generator.py` too, at `:682`, `:716` and `:1160`, away from B161's hunks, and `utils/step2_config.py`, but only `iter_rows`; `check_row_stamps`, which the function B161 edits calls (`_w2_input_identity`), is not changed. B166 changed none of the five production files except `window_optimizer_bayesian.py`.
++- **What was run where.** Reruns on `aafa0c0` are under "Refit after B166". Every other count in this request is from before the refit: under "Evidence" on `9f3db39` plus round 1, or on `7e99095` for the first build (no `.py` file differs between those two commits), and under "Round 2 and the landing proof" on `eb11b1b`.
++- **Where the work is:** `~/tfm_worktrees/b161-beta-r1-20261223` on VM101, HEAD `aafa0c09e7b9eacc56762ff55225ef9f1540bbb7`, no remote, `package_b161_r3refit.diff` applied and not committed (git tree of base plus package: `e2d07d5921a57a596a4dd09ff298cf606cb2e880`). Records are in that clone, in `docs/drafts/b161_landing_prep_20261223/records/`, and are read-only.
+ - **Boundary:** write nothing except your review file. Run anything under a temp directory. Synthetic fixtures and temporary databases only: no real ledger, receipt, grade file or `prng_analysis.db`.
+ 
+-**Files** (sha256 and lines after `package_b161_r2.diff` on `eb11b1b`). `+`/`-` from `git apply --numstat`.
++**Files** (sha256 and lines after `package_b161_r3refit.diff` on `aafa0c0`). `+`/`-` from `git apply --numstat`.
+ 
+ | File | +/- | Lines | sha256 |
+ |---|---|---|---|
+@@ -63,17 +64,20 @@
+ | `chapter_13_diagnostics.py` | 20/2 | 1470 | `90280f7ef5804e3632197bf4fd45d3cb6b1032701b1aaa64be46ec58983cc79c` |
+ | `chapter_13_orchestrator.py` | 101/1 | 1513 | `401d650460e21a8f78dcaf874c885784c4457247ad23cca79a13504871f0a06c` |
+ | `database_system.py` | 117/2 | 830 | `8c513b5a1e324a1ac4a87f115149d26d03a04adfcf10e2202facf90ecc7d8f54` |
+-| `window_optimizer_bayesian.py` | 1/0 | 2972 | `6b9853070d88d130410207b308c45eda401de020052aaccb32565c7e92707611` |
++| `window_optimizer_bayesian.py` | 1/0 | 3030 | `11410b315da2d022515f4d6e3d4d60ee6d969eaa1b65b75ccf7abbf1bd359e3e` |
+ | `tests/test_b161_sealed_write_back.py` (new) | 1094/0 | 1094 | `ff4e0b8e38b8249e017fe38623f588b688aef42ddd695f2f9ed0440c39e70e9f` |
+-| `tests/test_discovery_boundary.py` (round 2) | 44/2 | 2508 | `f409b1fed71bec7fac1c40c2d929c1160feddfdc474fa430beff0ed4f988dd87` |
++| `tests/test_discovery_boundary.py` (round 2, refitted) | 47/3 | 2576 | `c0ae9b4c6bf305ec755367578573a57185eeaa6dcce620be913cb8f2c312ed94` |
+ 
+-How the hashes were checked: the first build's sum file (s577a) lists the six files of round 1. s600a hashed the files again in the working folders of s588a and s589a on the Kamrui. Three equal the first build's sums (`prediction_generator.py`, `chapter_13_diagnostics.py`, `window_optimizer_bayesian.py`). The other three differ from them, because the fix round changed them. The fix round's own sum file lists only its three documents, so for these three there is no sum file to compare with; the two folders agree with each other, and the git blob ids equal the ids in the diff's `index` lines.
++How the hashes were checked: s633a computed all seven on `aafa0c0`. Five equal round 2's on `eb11b1b`; `window_optimizer_bayesian.py` and `tests/test_discovery_boundary.py` differ, because B166 changed both files. Before the refit: the first build's sum file (s577a) lists the six files of round 1. s600a hashed the files again in the working folders of s588a and s589a on the Kamrui. Three equal the first build's sums (`prediction_generator.py`, `chapter_13_diagnostics.py`, `window_optimizer_bayesian.py`). The other three differ from them, because the fix round changed them. The fix round's own sum file lists only its three documents, so for these three there is no sum file to compare with; the two folders agree with each other, and the git blob ids equal the ids in the diff's `index` lines.
+ 
+-**Records**, in `docs/drafts/b161_landing_prep_20261223/records/`. All 18 passed `sha256sum -c` against the lead's sum files (s624a).
++**Records**, in `docs/drafts/b161_landing_prep_20261223/records/`. The last 18 passed `sha256sum -c` against the lead's sum files (s624a). The first three are s633a's, in that job's `SHA256SUMS`.
+ 
+ | Record | sha256 |
+ |---|---|
+-| `package_b161_r2.diff` (the whole change: this is what you review) | `e910393fd47db5724158d392ea659e56aea4c151a459afeb4994d0ef33209858` |
++| `package_b161_r3refit.diff` (the whole change on `aafa0c0`: this is what you review) | `aec51043c968eec526ec27d222197f1701e1d8cae5d824454c610fac15e4695f` |
++| `refit_only.diff` (the two files that differ from round 2 on `eb11b1b`; it holds B166's own changes too) | `0cc45d82bc8445887de649a7fedd04a0b8af3a882930e2762dd5c1ba7afc2e5a` |
++| `READY_b161_refit.md` (s633a) | `8c89c7a8ea658fc3b17563ea5306b76ed3d445ebe7bbf933caadf060a1cd6623` |
++| `package_b161_r2.diff` (round 2, before the refit) | `e910393fd47db5724158d392ea659e56aea4c151a459afeb4994d0ef33209858` |
+ | `r2_only.diff` (round 2 alone, one test file) | `e7cb424280f756413ddf32281bc05df4c3666954cb3f07594c5c58d3fa4e85a5` |
+ | `package_b161_r1.diff` (round 1) | `d8c1f897b12801d0b34bbd9920e6071cfa422fedebe4fc074d31c6e8235403df` |
+ | `fix1_only.diff` (the fix round alone) | `dca209b7649da4244fd6d6a709f472f495f99868d9dd5c022883b6385a78fb2a` |
+@@ -92,13 +96,25 @@
+ | `VERDICT_s620a.md` (the check of round 2 and of this request's draft) | `10b3f1436272be1ca0fbf72208f1579e78c176c5f052017a16fdf839dc250792` |
+ | `PROOF_NOTE2.md` (the lead's proof facts, 2026-12-23 10:10 AM) | `fa079c2004ff7bd74963e30142e7ce9eb5f35e82c05f6a62392344ac7bc79fac` |
+ 
+-`ATTACK_s589a.md` prints the start of a wrong sum for `package_b161_r1.diff` in its header (`dca209b7649d...`, which is `fix1_only.diff`). The code it attacked is the package's: the six files in its working folder have the hashes in the file table above (for `prediction_generator.py`, the one on `9f3db39`).
++`ATTACK_s589a.md` prints the start of a wrong sum for `package_b161_r1.diff` in its header (`dca209b7649d...`, which is `fix1_only.diff`). The code it attacked is the package's: the six files in its working folder have the hashes in the file table above (for `prediction_generator.py`, the one on `9f3db39`; for `window_optimizer_bayesian.py`, `6b9853070d88...`, before B166).
++
++**Who did what.** Built by a Claude agent (s577a). Attacked by a Claude agent that wrote none of it (s582a: no BREAK). One fix round (s588a: F1, F2, F3). Attacked again by a Claude agent that wrote none of it (s589a: no BREAK, no GAP, "Ready for Beta: yes"). Round 2 (s616a, a Claude agent) changed one test file. s620a, a Claude agent that wrote none of it, checked it by reading: it holds. The refit (s633a, a Claude agent that wrote none of B161 or B166) moved the package onto `aafa0c0`; no other agent has checked the refit.
++
++## Refit after B166
++
++B166 landed as `aafa0c0`. It changed two files that B161 also changes: `window_optimizer_bayesian.py` and `tests/test_discovery_boundary.py`.
++
++- **What was redone in production code: nothing but the position of one hunk.** In all five production files the added and removed lines are round 2's, line for line. B161's line in `window_optimizer_bayesian.py` moved from `:1539` to `:1573`. The other four files have the same sha256 as in round 2, and `tests/test_b161_sealed_write_back.py` is unchanged.
++- **What was redone in `tests/test_discovery_boundary.py`.** Round 2's lines, its registration of B161's line and its three mutants L1 to L3 are carried over unchanged. One line of B166's registration had to change. B166 registered its own lines with a marker, `_D4_THIS_COMMIT`, that reads them from the working tree. B161's new line sits above eight of B166's twelve registered places in `window_optimizer_bayesian.py`, so with the marker the gate would read those eight one line too early and be red. The entry for that file now names the landed commit, `aafa0c0` (`:1996-1998`), as B166's own note asks (`:2121-2127`); its offsets are unchanged. The two entries for the other Step 1 files keep the marker, because B161 does not touch those files.
++- **How that was checked.** The gate's text comparison, run by a script on the test file's own functions and tables (the test file itself was not run): equal for all three Step 1 files; with the marker left in, different for `window_optimizer_bayesian.py`. Changes to that file which the comparison accepts: 0 of 264 one-character changes in B161's line, 0 of 6008 extra lines at every place in the file, and not the file with B161's line missing.
++- **Not run: `tests/test_discovery_boundary.py` itself.** It needs more than the Kamrui's 4 GB limit. Rerun on VM101 with this package: [LEAD: gates of 28, mutants of 86, sentinel].
++- **What was rerun** (Kamrui, on `aafa0c0` with the package and on `aafa0c0` alone, one file at a time, 4 GB limit, no swap): the 31 files of B161's Kamrui proof list that import or name a path B166 changed. `tests/test_b161_sealed_write_back.py`: 52 passed (not on `aafa0c0` alone). With the package 20 of the 31 end with exit 0 and 11 do not; one of the 11, `tests/test_step1_search_record_stage1.py`, is red only for want of a dataset and passes in both trees with a made-up one. Every red name is the same in both trees, except two that come from the package being uncommitted there: finding C1 of `scripts/todo_landing_check.py` (no to-do edit), and Gate 22 of `tests/test_s172_phase4_coordinator.py`, which refuses uncommitted `.py` files (the other 62 checks pass). The table is in `READY_b161_refit.md`.
++- **Limits of the rerun.** The real dataset was not opened. Three files that read it ran with a made-up one; one test of `tests/attack2_item7/test_res_leak.py` that reads the real file was left out. `tests/test_gate12_cleantree_admission.py`, `tests/test_loop_entry_replay.py` and `tests/test_loop_wiring.py` run on VM101 only and were not rerun. Four B166 test files that name a path B161 changes, one of them through a helper, are on no B161 list and were not run: `tests/attack_s411a/test_s411a_runs.py`, `tests/test_step1_b123_d4_s409a_lock.py`, `tests/test_step1_b123_d4_s434a_m10.py`, `tests/test_d4_attack_s552b.py`. B161's own mutants were not rerun.
+ 
+-**Who did what.** Built by a Claude agent (s577a). Attacked by a Claude agent that wrote none of it (s582a: no BREAK). One fix round (s588a: F1, F2, F3). Attacked again by a Claude agent that wrote none of it (s589a: no BREAK, no GAP, "Ready for Beta: yes"). Round 2 (s616a, a Claude agent) changed one test file. s620a, a Claude agent that wrote none of it, checked it by reading: it holds.
+ 
+ ## What the package does
+ 
+-Line numbers are in the tree after `package_b161_r2.diff` on `eb11b1b`.
++Line numbers are in the tree after `package_b161_r3refit.diff` on `aafa0c0`, unless a line says otherwise.
+ 
+ **W1. Step 6 records the generation: `prediction_generator.py`.**
+ - `PredictionConfig.from_json` keeps the config's five `published_*` fields and the config's hash from the one existing read (`:254-255`, `:311`), on a private attribute. `to_dict` is unchanged.
+@@ -113,9 +129,9 @@
+ 
+ **W4. The table and its writer: `database_system.py`.** `write_sealed_grade` (`:566-671`) appends one row per contributing (run, trial) to a new table, `step1_sealed_grade`. The table is created only there, after `BEGIN IMMEDIATE` (`:589`, `:621-636`). Insert only, `ON CONFLICT DO NOTHING` (`:659-662`). `step1_trial_history` is not updated and `downstream_score` is not written. A contributor is tied only when run id, trial number and study name match one verified history row (`:593-612`).
+ 
+-**W5. Ranking: `database_system.py:673-689`.** `get_best_step1_params` orders by `trial_score DESC, recorded_at DESC` (`:686`), where it was `COALESCE(downstream_score,trial_score) DESC, recorded_at DESC`. The returned keys are the same. Its one live caller found is the Route B warm start (`window_optimizer_integration_final.py:3444`).
++**W5. Ranking: `database_system.py:673-689`.** `get_best_step1_params` orders by `trial_score DESC, recorded_at DESC` (`:686`), where it was `COALESCE(downstream_score,trial_score) DESC, recorded_at DESC`. The returned keys are the same. Its one live caller found is the Route B warm start (`window_optimizer_integration_final.py:3536`).
+ 
+-**W6. The run id: `window_optimizer_bayesian.py:1539`.** Each `published_trials` entry in `optimal_window_config.json` gains `"run_id": sc["run_id"]`.
++**W6. The run id: `window_optimizer_bayesian.py:1573`.** Each `published_trials` entry in `optimal_window_config.json` gains `"run_id": sc["run_id"]`.
+ 
+ ## The switch, and what it does not cover
+ 
+@@ -136,11 +152,11 @@
+ With the switch off, Chapter 13's own files, log line and result equal BASE's (Evidence, "Switched off").
+ 
+ **B161 lands switched off. What must hold before it is turned on (owner, 2026-12-22):**
+-- Rows B203 and B204, by ruling. RF:4983, the owner's words: "B161: only switching it on waits on B203 and B204; the build does not." Neither is on `docs/TODO_CONSOLIDATED.md` at `eb11b1b`, so this request cannot say what they hold.
++- Rows B203 and B204, by ruling. RF:4983, the owner's words: "B161: only switching it on waits on B203 and B204; the build does not." Neither is on `docs/TODO_CONSOLIDATED.md` at `aafa0c0`, so this request cannot say what they hold.
+ - RF:4686 (2026-12-22 3:12 PM block), the same two rows by what they do: "Put on the M1 path list, each with its slot: the apply gate case and Step 6 reading `scored`. B161's sealed write-back waits on both." No ruling line makes B166 a condition of the switch-on (the lead searched the ruling file on 2026-12-23); B166 bears on B161 only through the landing order below.
+ - Owner note P10 (RF:4575): the switch "goes into the switched-off register the day it lands, with what must hold before it is turned on."
+ - Owner note P3 (RF:4573): "on WATCHER's default route (Step 2 off) nothing is written back until B35's pin default lands."
+-- Landing order (note P5, RF:4574: "Say which lands first and who refits"): B166 lands first and B161 is refitted after it. RF:5004 says of B161: "It is built on main and refitted after B150 and B166". B150 has landed; B166 is still OPEN at `eb11b1b` (`docs/TODO_CONSOLIDATED.md:432`). B161 is proved and reviewed first, which loses nothing: after B166 lands, a refit check is made, and every proof file that imports or names a path B166 changed is rerun in NEW (owner 2026-12-16 2:28 PM, the cache rule for a proof after another landing).
++- Landing order (note P5, RF:4574: "Say which lands first and who refits"): B166 lands first and B161 is refitted after it. RF:5004 says of B161: "It is built on main and refitted after B150 and B166". Both have landed (B150 in `eb11b1b`, B166 in `aafa0c0`), and this package is the refit. See "Refit after B166".
+ 
+ ## Findings of the two attacks
+ 
+@@ -206,7 +222,7 @@
+ 
+ **Round 2 and the landing proof.**
+ 
+-- **Round 2 is tests only** (s616a, a Claude agent). `tests/test_discovery_boundary.py` compares three Step 1 files with an old commit plus a list of registered changes. B161's one line in `window_optimizer_bayesian.py` (`:1539`) was not registered, so gate G-NONSCREEN was red. Round 2 registers that line by its exact text, between its two neighbours, once. It adds three mutants: the line changed by one character, an extra line beside it, an extra line elsewhere. No production file changed: the five production files are byte for byte those of round 1.
++- **Round 2 is tests only** (s616a, a Claude agent). `tests/test_discovery_boundary.py` compares three Step 1 files with an old commit plus a list of registered changes. B161's one line in `window_optimizer_bayesian.py` (`:1539` on `eb11b1b`, `:1573` now) was not registered, so gate G-NONSCREEN was red. Round 2 registers that line by its exact text, between its two neighbours, once. It adds three mutants: the line changed by one character, an extra line beside it, an extra line elsewhere. No production file changed: the five production files are byte for byte those of round 1.
+ - **Run by the builder on the Kamrui:** all 28 gates, one at a time, pass. Q2e, W4 and the three new mutants are detected. The other 81 of the 86 mutants were not run there.
+ - **Checked** by a Claude agent that did not write it (s620a, by reading): it holds (`VERDICT_s620a.md`, answer 8). **VM101 rerun of the file with round 2**, in a fresh clone (`PROOF_NOTE2.md`): 28 of 28 gates, 86 of 86 mutants detected, sentinel PASS.
+ - **The landing proof** ran on the Kamrui on `eb11b1b` plus round 1, NEW only, one file at a time, each with a 4 GB memory limit and no swap. It ended at 9:44 AM on 2026-12-23. The list has 74 lines: 63 ended zero, 1 was stopped at the memory limit, 10 ended not zero. No proof file other than `tests/test_discovery_boundary.py` was rerun with round 2.
+@@ -225,7 +241,7 @@
+ | `scripts/todo_landing_check.py` | 3 findings against base | not yet known |
+ | `tests/test_registry_ll_register.py` | 1 failed, 8 passed | not yet known |
+ 
+-  For the last six, no cause is claimed until their BASE runs end.
++  "Not yet known" is the state at 10:10 AM. All of these but `tests/test_grading_link.py` were run again after the refit, with and without the package; those results are under "Refit after B166".
+ - **The file stopped at the 4 GB limit there** is `tests/test_discovery_boundary.py`. That is neither a pass nor a red. Rerun alone on VM101, it was red with round 1 (G-NONSCREEN; 82 of 83 mutants) and green on `eb11b1b`. This is the red that round 2 answers. The file runs on VM101 only from now on.
+ - **The six host-dependent files, on VM101, with round 1:** `test_gate12_cleantree_admission` 31 of 31; `test_hash_fields_b7_b9_b10_b11` all pass, all mutants killed; `test_ll_feature_settings` 51 of 51 gates, 15 of 15 mutants; `test_step23_auto_proof` 21 passed; `test_loop_wiring` 10 of 10, the same as `eb11b1b`; `test_loop_entry_replay` 2 failed, 10 passed, the same two names as `eb11b1b` (E09, E28, known). The two loop files ran in a fresh clone each: in the runner's shared clone they had stopped in set-up on files `test_ll_feature_settings` left under `data/`.
+ 
+@@ -248,7 +264,7 @@
+ 15. A locked database holds the cycle about 5 seconds, then the grade is skipped (s582a).
+ 16. An empty or null study name never matches (owner RF:5098: "keep the skip").
+ 17. F4, F5, F6 and N1 to N5, above.
+-18. B166's open package changes the same Step 1 file, `window_optimizer_bayesian.py` (P5). s582a found that the two applied in either order; B166 lands first (RF:5004). After it lands, B161 gets a refit check, and every proof file that imports or names a path B166 changed is rerun in NEW (owner 2026-12-16 2:28 PM). See "The switch".
++18. B166 changed the same Step 1 file, `window_optimizer_bayesian.py`, and `tests/test_discovery_boundary.py` (P5; B166 first, RF:5004). B161 is refitted onto it. The proof files that import or name a path B166 changed were rerun on the Kamrui with the limits stated under "Refit after B166"; the files that run on VM101 only were not.
+ 19. **On main, not made by B161:** with `--result-json` and a damaged ledger line, Chapter 13 ends with exit 99 and writes no result file (`TypeError: '<' not supported between instances of 'str' and 'NoneType'` in `_canonical_sha256`). BASE does the same (s589a, "For the lead").
+ 
+ ## Questions
+@@ -267,11 +283,11 @@
+ 
+ **Q6. The table.** Is `step1_sealed_grade` append-only in every path, created by the writer only, and are trial rows left alone (`database_system.py:588-662`)? Does the unique key (`:633-634`) with "the first grade stands" (`:637-652`) keep a rerun or a later grading version from adding or changing a credit?
+ 
+-**Q7. Readers of what is always on.** Does any reader of a sealed record, of `optimal_window_config.json` or of `published_trials` on `eb11b1b` refuse or misread the new keys (W1, W6)? One such reader is an OBJECTION.
++**Q7. Readers of what is always on.** Does any reader of a sealed record, of `optimal_window_config.json` or of `published_trials` on `aafa0c0` refuse or misread the new keys (W1, W6)? One such reader is an OBJECTION.
+ 
+ **Q8. The sidecar read and B150.** `_w2_input_identity` now parses the sidecar from bytes with the locale's encoding (`prediction_generator.py:1571-1574`). Is that the same result as `read_text()` for every sidecar? Does anything in B150's change to `prediction_generator.py` or `utils/step2_config.py` alter what B161 relies on?
+ 
+-**Q9. Round 2.** Does the registration in `tests/test_discovery_boundary.py` (`:1237-1238`, `:1861-1883`) accept B161's one line and nothing else? Does `_nonscreen_live` leave every older mutant's check as it was?
++**Q9. Round 2 and the refit.** Does the registration in `tests/test_discovery_boundary.py` (`:1237-1238`, `:1861-1883`) accept B161's one line and nothing else? Does `_nonscreen_live` leave every older mutant's check as it was? Is B166's registration of `window_optimizer_bayesian.py` still exact now that it names the landed commit (`:1998`)?
+ 
+ ## Not asked
+ 

@@ -1,0 +1,85 @@
+diff --git a/tests/test_discovery_boundary.py b/tests/test_discovery_boundary.py
+index 714f886..88e2e45 100644
+--- a/tests/test_discovery_boundary.py
++++ b/tests/test_discovery_boundary.py
+@@ -110,6 +110,7 @@ Gates
+                    base only by blocks guarded by a screen objective or the screen study tag; a
+                    plain CLI run never calls the entry admission (sabotaged) and hands P0.5 and
+                    hop 2 the path as before; the screen capture's strategy carries the tag seam
++                   [s616a] B161's one line in window_optimizer_bayesian.py is registered by text
+   E1 is asserted in G-OW-BAYES / G-OW-RANDOM ({tag}-record): the saved results carry
+                    step1_screen.discovery_boundary (end_exclusive, settings and dataset sha256)
+ """
+@@ -1226,13 +1227,15 @@ def gate_nonscreen():
+         base = subprocess.check_output(["git", "-C", ROOT, "show", f"{BASE}:{rel}"]).decode()
+         for commit, hunks in _NONSCREEN_HUNKS[rel]:
+             base = _register_nonscreen_hunks(base, rel, commit, hunks)
+-        live = open(os.path.join(ROOT, rel)).read()
++        live = _nonscreen_live(rel)
+         if rel != "window_optimizer_integration_final.py":
+             # [s95f] the entry admission and the resume check: every new line sits in a block
+             # whose guard is a screen objective or the screen study tag (absent off a screen)
+             stripped, guards = _strip_s95f(live)
+             if rel == "window_optimizer.py":
+                 stripped = _strip_item7_u4(stripped)   # [s99f] registered: item 7 U4 split check
++            if rel == "window_optimizer_bayesian.py":
++                stripped = _strip_b161(stripped)       # [s616a] registered: B161 run id line
+             want = {"window_optimizer.py": 3, "window_optimizer_bayesian.py": 2}[rel]
+             check(base == stripped, "NS-text", f"{rel} differs from {BASE[:7]} outside the "
+                   f"s95f screen-guarded blocks")
+@@ -1851,8 +1854,38 @@ def _strip_item7_u4(src):
+     return "\n".join(lines)
+ 
+ 
++# [s616a] B161 (sealed write-back): describe_published_generation also names the run that
++# published each generation. Registered by text, as item 7 U4 is, because it lands in the same
++# commit as this registration and so has no sha to name here. Exactly this line, between exactly
++# these two neighbours, once: (line before, B161's line, line after).
++_B161_LINES = (
++    '            **settings, "row_trial_number": g["row_trial_number"],\n',
++    '            "run_id": sc["run_id"],     # [B161] the run that published this generation\n',
++    '            "generation_id": sc["generation_id"], "generation_created_at": sc["created_at"],\n',
++)
++
++
++def _strip_b161(src):
++    before, line, after = _B161_LINES
++    n = src.count("\n" + before + line + after)
++    check(n == 1, "NS-text", f"window_optimizer_bayesian.py: B161's registered line is there {n} "
++          f"times between its two neighbours, not once")
++    return src.replace("\n" + before + line + after, "\n" + before + after)
++
++
++def _nonscreen_live(rel):
++    """[s616a] The text the gate compares: the file on disk, or the mutated source when the
++    mutant being run is credited to NS-text on this file. Every other mutant leaves the text
++    check on the disk file, so it still reaches the assertion it is credited to (Q2e)."""
++    mut = MUTANTS.get(os.environ.get("S95A_MUT"))
++    if mut and mut[0] == rel and mut[2] == "NS-text":
++        return sys.modules[rel[:-3]].__mutated_source__
++    return open(os.path.join(ROOT, rel)).read()
++
++
+ # Each tuple is (pin start, removed count, landed start, added count), using zero-based
+-# line offsets. Pin offsets exclude s95f and item 7 U4, and include earlier registrations.
++# line offsets. Pin offsets exclude s95f, item 7 U4 and B161 (registered by text above), and
++# include earlier registrations.
+ # Landed offsets come from the exact parent-to-commit diff with zero lines of context.
+ _NONSCREEN_HUNKS = {
+     "window_optimizer.py": (
+@@ -2253,6 +2286,15 @@ MUTANTS = {
+             "        if False and (_p05_frozen.path != _dba_rec['admitted_path']"),
+     "Q2e": ("window_optimizer.py", "G-NONSCREEN", "NS-cli-not-called", "\n".join(ADM_BLOCK.split("\n")[:2]),
+             "    if True:\n" + ADM_BLOCK.split("\n")[1]),
++    # [s616a] the B161 registration accepts B161's line and nothing else
++    "L1": ("window_optimizer_bayesian.py", "G-NONSCREEN", "NS-text",   # one character changed
++           _B161_LINES[1], _B161_LINES[1].replace('"run_id": sc', '"run_iD": sc')),
++    "L2": ("window_optimizer_bayesian.py", "G-NONSCREEN", "NS-text",   # an extra line beside it
++           _B161_LINES[1], _B161_LINES[1] + '            "run_id_2": sc["run_id"],\n'),
++    "L3": ("window_optimizer_bayesian.py", "G-NONSCREEN", "NS-text",   # an extra line elsewhere
++           '            "rows_in_published_generation": g["rows"],\n',
++           '            "rows_in_published_generation": g["rows"],\n'
++           '            "rows_2": g["rows"],\n'),
+     "Q4a": ("window_optimizer_bayesian.py", "G-RESUME-SCREEN", "RESUME-named-other",
+             "                    if getattr(self, '_step1_screen_study_tag', None) is not None:\n"
+             "                        # [s95f SCREEN RESUME CHECK]",

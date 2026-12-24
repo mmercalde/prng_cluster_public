@@ -1,0 +1,77 @@
+scripts/todo_landing_check.py|new|1|16|0|0|todo landing check: 2 finding(s) against base aafa0c09e7b9eacc56762ff55225ef9f1540bbb7
+scripts/todo_landing_check.py|base|1|16|0|1|todo landing check: 1 finding(s) against base aafa0c09e7b9eacc56762ff55225ef9f1540bbb7
+tests/test_registry_repair.py|new|0|39|0|1|5 passed in 0.36s
+tests/test_registry_repair.py|base|0|39|0|0|5 passed in 0.39s
+tests/test_b160_step1_run_identity.py|new|0|130|0|2|20 passed in 1.53s
+tests/test_b160_step1_run_identity.py|base|0|128|0|2|20 passed in 1.70s
+tests/test_pwc_backup_stage3.py|new|1|146|0|2|VERIFICATION test_pwc_backup_stage3 COMPLETE
+tests/test_pwc_backup_stage3.py|base|1|145|0|3|VERIFICATION test_pwc_backup_stage3 COMPLETE
+tests/attack2_item7/test_res_leak.py|new|0|215|0|3|20 passed, 1 deselected, 4 warnings in 2.37s
+tests/attack2_item7/test_res_leak.py|base|0|160|0|3|20 passed, 1 deselected, 4 warnings in 2.17s
+tests/test_b106_finalizer_alias_guard.py|new|0|131|0|1|20 passed in 1.11s
+tests/test_b106_finalizer_alias_guard.py|base|0|129|0|2|20 passed in 1.26s
+tests/test_b107_trial_end_flush.py|new|0|177|0|8|26 passed in 7.36s
+tests/test_b107_trial_end_flush.py|base|0|168|0|8|26 passed in 7.42s
+tests/test_b120_default_obj_scratch.py|new|0|46|0|0|5 passed in 0.41s
+tests/test_b120_default_obj_scratch.py|base|0|46|0|1|5 passed in 0.35s
+tests/test_b161_sealed_write_back.py|new|0|517|0|21|52 passed, 4 warnings in 19.10s
+tests/test_b161_sealed_write_back.py|base|ABSENT|-|-|0|file not on aafa0c0
+tests/test_b39_s149_no_alias_write.py|new|0|131|0|1|4 passed in 1.17s
+tests/test_b39_s149_no_alias_write.py|base|0|130|0|2|4 passed in 1.06s
+tests/test_hash_policy_b1_b6.py|new|1|679|0|125|1 failed, 11 passed, 11 warnings in 124.14s (0:02:04)
+tests/test_hash_policy_b1_b6.py|base|1|679|0|123|1 failed, 11 passed, 11 warnings in 122.08s (0:02:02)
+tests/test_miner_skip_switch.py|new|0|295|0|33|VERIFICATION test_miner_skip_switch COMPLETE
+tests/test_miner_skip_switch.py|base|0|292|0|32|VERIFICATION test_miner_skip_switch COMPLETE
+tests/test_registry_ll_register.py|new|1|68|0|2|1 failed, 8 passed, 4 warnings in 1.31s
+tests/test_registry_ll_register.py|base|1|67|0|2|1 failed, 8 passed, 4 warnings in 1.30s
+tests/test_s172_d6_2_checkpoint_reconciliation.py|new|1|162|0|3|==============================================================================
+tests/test_s172_d6_2_checkpoint_reconciliation.py|base|1|162|0|4|==============================================================================
+tests/test_s172_phase4_coordinator.py|new|1|703|0|34|AssertionError: unexpected changed .py files: {'tests/test_discovery_boundary.py', 'chapter_13_diagnostics.py', 'prediction_generator.py', '
+tests/test_s172_phase4_coordinator.py|base|0|748|0|35|All checks green — S172 Phase 4 coordinator (incl. the real serve_trial path) is contract-validated (pending Team Alpha + Team Beta review
+tests/test_s172_phase6_p05_dataset_authority.py|new|1|140|0|2|RESULT: FAIL
+tests/test_s172_phase6_p05_dataset_authority.py|base|1|140|0|3|RESULT: FAIL
+tests/test_s172_run4_routing_patch.py|new|1|125|0|2|  25/26 PASS
+tests/test_s172_run4_routing_patch.py|base|1|124|0|2|  25/26 PASS
+tests/test_seed_domain_cursor_amendment.py|new|1|140|0|7|COMPLETION SENTINEL: FAIL — seed-domain cursor amendment red
+tests/test_seed_domain_cursor_amendment.py|base|1|137|0|6|COMPLETION SENTINEL: FAIL — seed-domain cursor amendment red
+tests/test_step0_switches_item6c.py|new|0|246|0|65|COMPLETION SENTINEL: PASS
+tests/test_step0_switches_item6c.py|base|0|240|0|152|COMPLETION SENTINEL: PASS
+tests/test_step1_bayes_storage_path.py|new|0|103|0|2|COMPLETION SENTINEL: PASS
+tests/test_step1_bayes_storage_path.py|base|0|103|0|1|COMPLETION SENTINEL: PASS
+tests/test_step1_screen.py|new|0|642|0|49|COMPLETION SENTINEL: PASS
+tests/test_step1_screen.py|base|0|640|0|48|COMPLETION SENTINEL: PASS
+tests/test_step1_search_record_stage1.py|new|1|141|0|2|COMPLETION SENTINEL: FAIL
+tests/test_step1_search_record_stage1.py|base|1|141|0|3|COMPLETION SENTINEL: FAIL
+tests/test_step6_open_items_h2_s5_a6.py|new|0|662|0|73|7 passed, 7 warnings in 71.87s (0:01:11)
+tests/test_step6_open_items_h2_s5_a6.py|base|0|662|0|72|7 passed, 7 warnings in 70.43s (0:01:10)
+tests/test_walk_forward_gate_attack_leak.py|new|0|244|0|8|11 passed, 4 warnings in 7.54s
+tests/test_walk_forward_gate_attack_leak.py|base|0|245|0|9|11 passed, 4 warnings in 8.89s
+tests/test_watcher_applied_record.py|new|0|146|0|43|44 passed, 4 warnings in 42.62s
+tests/test_watcher_applied_record.py|base|0|151|0|42|44 passed, 4 warnings in 41.58s
+tests/test_watcher_loop_lane_a.py|new|0|604|0|36|30 passed, 0 failed; outputs /home/michael/s633a_scratch/runs/tests__test_watcher_loop_lane_a__new/x/wl
+tests/test_watcher_loop_lane_a.py|base|0|605|0|34|30 passed, 0 failed; outputs /home/michael/s633a_scratch/runs/tests__test_watcher_loop_lane_a__base/x/wl
+tests/test_window_anchor_brief2.py|new|0|287|0|55|COMPLETION SENTINEL: PASS
+tests/test_window_anchor_brief2.py|base|0|287|0|63|COMPLETION SENTINEL: PASS
+tests/test_step0_trse_repair.py|new|0|235|0|177|COMPLETION SENTINEL: PASS
+tests/test_step0_trse_repair.py|base|0|231|0|177|COMPLETION SENTINEL: PASS
+tests/test_s172_miner_seed_start.py|new|1|156|0|41|COMPLETION SENTINEL: FAIL
+tests/test_s172_miner_seed_start.py|base|1|156|0|50|COMPLETION SENTINEL: FAIL
+ALL_DONE
+tests/test_step1_search_record_stage1.py|new-syn|0|297|0|33|COMPLETION SENTINEL: PASS
+tests/test_step1_search_record_stage1.py|base-syn|0|297|0|32|COMPLETION SENTINEL: PASS
+tests/test_s172_phase6_p05_dataset_authority.py|new-syn|1|142|0|2|RESULT: FAIL
+tests/test_s172_phase6_p05_dataset_authority.py|base-syn|1|141|0|2|RESULT: FAIL
+SYN_DONE
+tests/test_s172_miner_seed_start.py|new-syn|1|180|0|239|COMPLETION SENTINEL: FAIL
+tests/test_s172_miner_seed_start.py|base-syn|1|179|0|260|COMPLETION SENTINEL: FAIL
+tests/test_seed_domain_cursor_amendment.py|new-syn|1|139|0|6|COMPLETION SENTINEL: FAIL — seed-domain cursor amendment red
+tests/test_seed_domain_cursor_amendment.py|base-syn|1|137|0|7|COMPLETION SENTINEL: FAIL — seed-domain cursor amendment red
+tests/test_s172_d6_2_checkpoint_reconciliation.py|new-syn|1|162|0|5|==============================================================================
+tests/test_s172_d6_2_checkpoint_reconciliation.py|base-syn|1|162|0|4|==============================================================================
+tests/test_s172_run4_routing_patch.py|new-syn|1|125|0|2|  25/26 PASS
+tests/test_s172_run4_routing_patch.py|base-syn|1|125|0|2|  25/26 PASS
+SYN2_DONE
+tests/test_step1_random_screen.py|new|0|2047|0|268|COMPLETION SENTINEL: PASS
+tests/test_step1_random_screen.py|base|0|2047|0|262|COMPLETION SENTINEL: PASS
+tests/test_step1_b123_published_trial_config.py|new|0|413|0|894|530 passed, 650 warnings in 892.75s (0:14:52)
+tests/test_step1_b123_published_trial_config.py|base|0|476|0|900|530 passed, 650 warnings in 899.42s (0:14:59)

@@ -1,0 +1,9 @@
+# The two files the B161 round 1 relay saw (lead record)
+total 24
+-rw-rw-r-- 1 michael michael 20415 2026-12-23 13:43:07.776289233 -0800 parity_before.json
+-rw-rw-r-- 1 michael michael  2277 2026-12-23 13:43:07.788289199 -0800 parity_before.log
+6dcaae8eb488902b3364b269ff42c21b768a51ca6c57e6a878021b347cdf3662  /home/michael/distributed_prng_analysis/logs/rig_parity_20261223/parity_before.json
+2b8d52ff4323de70b937b5bbc730e78876eda026f9c8f65585dd42e2e5813179  /home/michael/distributed_prng_analysis/logs/rig_parity_20261223/parity_before.log
+8:log: logs/beta_relay/X-B161-SEALED-WRITE-BACK_R1.log  elapsed: 436.0s
+20:CHANGED OUTSIDE from_beta/: ignored file created: logs/rig_parity_20261223/parity_before.json
+21:CHANGED OUTSIDE from_beta/: ignored file created: logs/rig_parity_20261223/parity_before.log

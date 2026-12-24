@@ -206,6 +206,10 @@ def load_latest_draw(history_path: str, sha_sink: Optional[Dict[str, Any]] = Non
     }
 
 
+# [B161] sealed_block["due_record_step1_generation"] when the graded record has no such key
+STEP1_GENERATION_ABSENT = "absent"
+
+
 def load_sealed_grading(
     dataset_pointer: str = DEFAULT_DATASET_POINTER,
     sealed_ledger: str = DEFAULT_SEALED_LEDGER,
@@ -214,6 +218,7 @@ def load_sealed_grading(
     producer_search_dirs: Optional[List[str]] = None,
     write_grades: bool = True,
     outcome_known_log: str = DEFAULT_OUTCOME_KNOWN,
+    carry_step1_generation: bool = False,
 ) -> Tuple[List[Dict[str, Any]], Dict[str, Any], Dict[str, Any]]:
     """[grading link] 'sealed' pool source.
 
@@ -233,7 +238,10 @@ def load_sealed_grading(
     arm uses that arm; with several arms there is no primary and nothing is counted. The counted
     summary (summary_current) is the primary arm's only; summary_by_arm keeps every arm apart, and
     summary_arm_draw_pairs is the cross-arm total, labelled. The miss streak is derived in draw
-    order from the primary arm's durable grades (F8). outcome_known_log feeds the F1 check."""
+    order from the primary arm's durable grades (F8). outcome_known_log feeds the F1 check.
+
+    [B161] carry_step1_generation=True (the orchestrator, --sealed-write-back on) adds the graded
+    record's step1_generation and identity as due_record_* keys; False leaves the block as before."""
     import pool_contract as PC
     from miner.dataset_authority import resolve_pointer
 
@@ -315,6 +323,7 @@ def load_sealed_grading(
     counted_due = (grade is not None and primary is not None and grade.get("arm_id") == primary
                    and grade["state"] in PC.IN_HIT_RATE and due_unsettled is None)
 
+    due_record: Dict[str, Any] = {}      # [B161] from the graded record's one read below
     predictions: List[Dict[str, Any]] = []
     # B133 fix round 4 (owner 2026-12-20 1:05 PM, item 1, attack s474a F5): no prediction list
     # while the due answer is unsettled. The grade found then is another version's (history), and
@@ -333,6 +342,12 @@ def load_sealed_grading(
                     break
         except OSError:
             rec = None
+        if carry_step1_generation and isinstance(rec, dict):     # [B161] decides nothing here
+            due_record = {
+                "due_record_step1_generation": rec.get("step1_generation", STEP1_GENERATION_ABSENT),
+                "due_record_sha256": rec.get("record_sha256"),
+                "due_record_ledger_line": lineno,
+                "due_record_line_sha256": _lsha}
         if isinstance(rec, dict) and isinstance(rec.get("pool"), list):
             predictions = [{"value": int(v), "rank": i + 1} for i, v in enumerate(rec["pool"])]
         else:
@@ -384,6 +399,7 @@ def load_sealed_grading(
         "miss_streak": streak,
         "ledger_open_tail": out.get("ledger_open_tail"),
         "outcome_known_log": outcome_known_log,
+        **due_record,                    # [B161] empty unless asked for and the record was read
     }
     # fix round 3 (Beta R1 Q3): absent when the due key has a governing grade on this version
     if due_unsettled:
@@ -1043,6 +1059,7 @@ def generate_diagnostics(
     producer_search_dirs: Optional[List[str]] = None,
     write_grades: bool = True,
     outcome_known_log: str = DEFAULT_OUTCOME_KNOWN,
+    carry_step1_generation: bool = False,      # [B161] sealed only, see load_sealed_grading
 ) -> Dict[str, Any]:
     """
     Generate complete post-draw diagnostics.
@@ -1072,7 +1089,8 @@ def generate_diagnostics(
     if pool_source == "sealed":
         predictions, sealed_actual, sealed_block = load_sealed_grading(
             dataset_pointer, sealed_ledger, pool_grades, sealed_arm, producer_search_dirs,
-            write_grades=write_grades, outcome_known_log=outcome_known_log)
+            write_grades=write_grades, outcome_known_log=outcome_known_log,
+            carry_step1_generation=carry_step1_generation)
         _dg = sealed_block["due_grade"] or {}
         print(f"   ✅ Sealed pools: {sealed_block['new_grades']} new grade(s); due "
               f"{sealed_block['due_target']} -> {_dg.get('state')}")
