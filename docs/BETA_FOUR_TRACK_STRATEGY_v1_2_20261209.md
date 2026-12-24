@@ -1,3 +1,4 @@
+> **HISTORICAL.** Superseded as the governing execution strategy by v1.4a on 2026-12-23 (owner authorization of that date): `docs/TEAM_BETA_FOUR_TRACK_STRATEGY_v1_4a_EXECUTION_HANDOFF_20261223.md` and `docs/TEAM_BETA_ALPHA_WORKFLOW_LAYOUT_v1_4a_20261223.md`.
 # TEAM BETA → TEAM ALPHA
 ## TFM — Four-Track Parallel Development Strategy v1.2
 

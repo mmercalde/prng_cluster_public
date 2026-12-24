@@ -1,0 +1,117 @@
+
+==== OWNER 2026-12-23 7:31 PM, word for word, and his signed authorization of 2026-12-23 (Four-Track v1.4a), included byte for byte; appended by the lead ====
+
+Owner, 2026-12-23 7:31 PM, word for word: "once you have read and updated the repo we will begin fresh with all new sessions for advisor,lead and finisher. be prepared to compose their intros"
+
+Owner authorization, file OWNER_AUTHORIZATION_FOUR_TRACK_v1_4a_20261223.md (sha256 80bd6d8eebb9e357011ee3bbc1f23b0d5b5729c88f411e1b28e4a49a6dfaf9a8), word for word between the two marker lines. The two documents it approves are on main as docs/TEAM_BETA_FOUR_TRACK_STRATEGY_v1_4a_EXECUTION_HANDOFF_20261223.md (sha256 9f8067e194af8cb94498f4cafe092a9d0c26763815214164b0596d6a35e6c55d) and docs/TEAM_BETA_ALPHA_WORKFLOW_LAYOUT_v1_4a_20261223.md (sha256 d2067b98ef07007556ed75fe16958abbb2bc189280fe6e92a065f15911670615).
+---- begin OWNER_AUTHORIZATION_FOUR_TRACK_v1_4a_20261223.md ----
+# OWNER → TEAM ALPHA
+## Authorization — Four-Track Strategy and Workflow v1.4a
+
+**Date:** December 23, 2026  
+**Status:** OWNER APPROVED — GOVERNING DEVELOPMENT DIRECTION
+
+I have reviewed and approved the following two documents prepared by Team Beta:
+
+- `TEAM_BETA_FOUR_TRACK_STRATEGY_v1_4a_EXECUTION_HANDOFF_20261223.md`
+- `TEAM_BETA_ALPHA_WORKFLOW_LAYOUT_v1_4a_20261223.md`
+
+Together, these documents establish our revised direction for completing TFM.
+
+## 1. Repository preservation
+
+Prepare an authorized documentation landing containing both documents in the repository's `docs/` directory.
+
+Preserve the previous strategy documents as historical records and identify v1.4a as the current governing execution strategy.
+
+Update `CLAUDE.md`, `AGENTS.md` and the relevant handoff and master-list references so that existing and future agents operate under the revised direction.
+
+Record this owner authorization in the existing rulings file.
+
+Provide me with the landing command through our established procedure.
+
+## 2. Implementation
+
+Apply both documents to the existing organization:
+
+- Advisor
+- Lead
+- Finisher
+- Launcher
+- Claude, Codex and Gemini workers
+- Team Beta review
+
+Do not establish additional management sessions, tracking systems or administrative processes.
+
+Revise the existing execution board to reflect the necessity review, consolidated assignments and actual operational dependencies.
+
+Continue necessary authorized work without interruption.
+
+## 3. Resource allocation
+
+The objective is no longer to keep every available agent occupied.
+
+Allocate resources according to the actual bottlenecks preventing M1 completion.
+
+Prioritize finishing, integration, independent attacks, proofs and landings when these constrain progress.
+
+Reduce avoidable re-pinning, conflicting assignments, duplicated implementations and communication delays.
+
+Existing machine limits and authorization boundaries remain in force unless I explicitly change them.
+
+## 4. Necessity before development
+
+Every development assignment must establish:
+
+- The existing owner requirement.
+- What TFM already provides.
+- The exact remaining operational gap.
+- Why configuration or reuse is insufficient.
+- The smallest sufficient action.
+
+No agent or advisor may introduce a new gate, mandatory wait, authority mechanism or definition of success without my explicit approval.
+
+This applies equally to Alpha and Beta.
+
+## 5. Completion priorities
+
+M1 remains the first operational priority. M2 continues independently under our existing resource-allocation rules.
+
+Use the existing practice infrastructure, production components and evaluation mechanisms.
+
+Do not recreate existing functionality.
+
+Do not introduce additional scientific acceptance systems or arbitrary waiting periods.
+
+Retain necessary engineering verification and all existing scientific integrity requirements.
+
+Complete the outstanding necessity-review confirmations and apply the agreed dispositions. Do not turn those confirmations into another extensive investigation.
+
+## 6. Measure of progress
+
+Our dominant measure of progress is now:
+
+**How much closer is TFM to operating and learning independently?**
+
+Report operational blockers eliminated, unnecessary work prevented, existing components integrated and remaining acceptance requirements.
+
+Commits, test counts, agent utilization and review rounds are supporting evidence—not the objective.
+
+## 7. Immediate action
+
+Distribute this direction to all three execution sessions and obtain acknowledgment before assigning further work under v1.4a.
+
+Prepare the documentation landing, update the existing execution board and proceed.
+
+No further strategy proposal or approval cycle is required.
+
+All existing restrictions concerning hardware access, production execution, repository changes and switch activation remain in force.
+
+**NOTHING GETS OMITTED does not mean EVERYTHING MUST BE BUILT.**
+
+We have invested considerable time, computing resources and development capacity into TFM. Our responsibility now is to complete the system we designed.
+
+**Keep the organization. Eliminate unnecessary work. Integrate what exists. Finish TFM.**
+
+— Michael, Project Owner
+---- end OWNER_AUTHORIZATION_FOUR_TRACK_v1_4a_20261223.md ----

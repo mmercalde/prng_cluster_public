@@ -1,0 +1,570 @@
+diff --git a/AGENTS.md b/AGENTS.md
+index 81de2e567b5aacefb94a6a4b90d917763035c777..a849ef383f7bd8d170b9b888744552d52d138ddb 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -84,6 +84,57 @@ Measured problems are still reported with full force, and the yardstick is uncha
+ 
+ Full text: `docs/TFM_RESEARCH_PHILOSOPHY_AND_MINDSET.md`.
+ 
++## Governing execution strategy: Four-Track v1.4a (owner, 2026-12-23)
++
++The current governing execution strategy is v1.4a, in two files: `docs/TEAM_BETA_FOUR_TRACK_STRATEGY_v1_4a_EXECUTION_HANDOFF_20261223.md` and `docs/TEAM_BETA_ALPHA_WORKFLOW_LAYOUT_v1_4a_20261223.md`. The owner approved both on 2026-12-23: "OWNER APPROVED — GOVERNING DEVELOPMENT DIRECTION" (his authorization, word for word, in `logs/e2e_session/OWNER_RULING_four_track_lanes_20261209.txt`, git-ignored). `docs/BETA_FOUR_TRACK_STRATEGY_v1_2_20261209.md` is historical.
++
++**Necessity before development** (owner, 2026-12-23, his authorization section 4, his words):
++
++> Every development assignment must establish:
++>
++> - The existing owner requirement.
++> - What TFM already provides.
++> - The exact remaining operational gap.
++> - Why configuration or reuse is insufficient.
++> - The smallest sufficient action.
++>
++> No agent or advisor may introduce a new gate, mandatory wait, authority mechanism or definition of success without my explicit approval.
++>
++> This applies equally to Alpha and Beta.
++
++**Measure of progress** (owner, 2026-12-23, his authorization section 6, his words):
++
++> Our dominant measure of progress is now:
++>
++> **How much closer is TFM to operating and learning independently?**
++>
++> Report operational blockers eliminated, unnecessary work prevented, existing components integrated and remaining acceptance requirements.
++>
++> Commits, test counts, agent utilization and review rounds are supporting evidence—not the objective.
++
++**The four roles** (four of the rows of section 3 of the workflow layout, the four sessions; section 3 has the rest, and their full duties are there):
++
++| Role | Primary responsibility | Delivers | Does not do |
++|---|---|---|---|
++| **Advisor** | Decide which necessary work should proceed and in what order | Scoped orders, resolved dependencies, one consolidated owner report | Run terminals, agents, commits, pushes or landings; invent new requirements |
++| **Lead** | Own technical execution and independent review coordination | Reviewed implementation packages, clear technical dispositions, canonical repository records | Duplicate Finisher proofs, compete with its staging, or exceed delegated authority |
++| **Finisher** | Turn reviewed work into verified, ready-to-land changes | Proof records, staging, precise owner landing commands, post-land verification | Redesign features, launch independent implementation efforts, or execute landings |
++| **Launcher** | Allocate existing compute and agent slots to ready work | Actual launches, resource-safe scheduling, Kamrui proof support | Invent work to fill slots, change technical scope, or override host limits |
++
++**Resource allocation** (owner, 2026-12-23, his authorization section 3, his words):
++
++> The objective is no longer to keep every available agent occupied.
++>
++> Allocate resources according to the actual bottlenecks preventing M1 completion.
++>
++> Prioritize finishing, integration, independent attacks, proofs and landings when these constrain progress.
++>
++> Reduce avoidable re-pinning, conflicting assignments, duplicated implementations and communication delays.
++>
++> Existing machine limits and authorization boundaries remain in force unless I explicitly change them.
++
++The workflow layout he approved, section 1: "An unused agent slot is not a defect when no necessary, independent assignment is ready."
++
+ ## 2. Who decides (owner rulings, 2026-11-11)
+ 
+ - **Michael is the final authority.**
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 0fa8cba12dffc5e7701166f05397a922aa2fdbc8..f3a3e826a353f7542233559fdb62e5a7ba4ad7d6 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -92,6 +92,57 @@ Measured problems are still reported with full force, and the yardstick is uncha
+ 
+ Full text: `docs/TFM_RESEARCH_PHILOSOPHY_AND_MINDSET.md`.
+ 
++## Governing execution strategy: Four-Track v1.4a (owner, 2026-12-23)
++
++The current governing execution strategy is v1.4a, in two files: `docs/TEAM_BETA_FOUR_TRACK_STRATEGY_v1_4a_EXECUTION_HANDOFF_20261223.md` and `docs/TEAM_BETA_ALPHA_WORKFLOW_LAYOUT_v1_4a_20261223.md`. The owner approved both on 2026-12-23: "OWNER APPROVED — GOVERNING DEVELOPMENT DIRECTION" (his authorization, word for word, in `logs/e2e_session/OWNER_RULING_four_track_lanes_20261209.txt`, git-ignored). `docs/BETA_FOUR_TRACK_STRATEGY_v1_2_20261209.md` is historical.
++
++**Necessity before development** (owner, 2026-12-23, his authorization section 4, his words):
++
++> Every development assignment must establish:
++>
++> - The existing owner requirement.
++> - What TFM already provides.
++> - The exact remaining operational gap.
++> - Why configuration or reuse is insufficient.
++> - The smallest sufficient action.
++>
++> No agent or advisor may introduce a new gate, mandatory wait, authority mechanism or definition of success without my explicit approval.
++>
++> This applies equally to Alpha and Beta.
++
++**Measure of progress** (owner, 2026-12-23, his authorization section 6, his words):
++
++> Our dominant measure of progress is now:
++>
++> **How much closer is TFM to operating and learning independently?**
++>
++> Report operational blockers eliminated, unnecessary work prevented, existing components integrated and remaining acceptance requirements.
++>
++> Commits, test counts, agent utilization and review rounds are supporting evidence—not the objective.
++
++**The four roles** (four of the rows of section 3 of the workflow layout, the four sessions; section 3 has the rest, and their full duties are there):
++
++| Role | Primary responsibility | Delivers | Does not do |
++|---|---|---|---|
++| **Advisor** | Decide which necessary work should proceed and in what order | Scoped orders, resolved dependencies, one consolidated owner report | Run terminals, agents, commits, pushes or landings; invent new requirements |
++| **Lead** | Own technical execution and independent review coordination | Reviewed implementation packages, clear technical dispositions, canonical repository records | Duplicate Finisher proofs, compete with its staging, or exceed delegated authority |
++| **Finisher** | Turn reviewed work into verified, ready-to-land changes | Proof records, staging, precise owner landing commands, post-land verification | Redesign features, launch independent implementation efforts, or execute landings |
++| **Launcher** | Allocate existing compute and agent slots to ready work | Actual launches, resource-safe scheduling, Kamrui proof support | Invent work to fill slots, change technical scope, or override host limits |
++
++**Resource allocation** (owner, 2026-12-23, his authorization section 3, his words):
++
++> The objective is no longer to keep every available agent occupied.
++>
++> Allocate resources according to the actual bottlenecks preventing M1 completion.
++>
++> Prioritize finishing, integration, independent attacks, proofs and landings when these constrain progress.
++>
++> Reduce avoidable re-pinning, conflicting assignments, duplicated implementations and communication delays.
++>
++> Existing machine limits and authorization boundaries remain in force unless I explicitly change them.
++
++The workflow layout he approved, section 1: "An unused agent slot is not a defect when no necessary, independent assignment is ready."
++
+ ## Prior record first (READ BEFORE WRITING ANY PROPOSAL, BRIEF, REPORT OR REVIEW REQUEST)
+ 
+ Owner rule, 2026-11-13. It binds Team Alpha in chat, every Claude Code session, and Beta.
+diff --git a/docs/BETA_FOUR_TRACK_STRATEGY_v1_2_20261209.md b/docs/BETA_FOUR_TRACK_STRATEGY_v1_2_20261209.md
+index 48866230246152fd3d4453b22cdfafe080eea20c..1a72bb8e7240043af51fe65d4bf44f8dce640ebe 100644
+--- a/docs/BETA_FOUR_TRACK_STRATEGY_v1_2_20261209.md
++++ b/docs/BETA_FOUR_TRACK_STRATEGY_v1_2_20261209.md
+@@ -1,3 +1,4 @@
++> **HISTORICAL.** Superseded as the governing execution strategy by v1.4a on 2026-12-23 (owner authorization of that date): `docs/TEAM_BETA_FOUR_TRACK_STRATEGY_v1_4a_EXECUTION_HANDOFF_20261223.md` and `docs/TEAM_BETA_ALPHA_WORKFLOW_LAYOUT_v1_4a_20261223.md`.
+ # TEAM BETA → TEAM ALPHA
+ ## TFM — Four-Track Parallel Development Strategy v1.2
+ 
+diff --git a/docs/TEAM_BETA_ALPHA_WORKFLOW_LAYOUT_v1_4a_20261223.md b/docs/TEAM_BETA_ALPHA_WORKFLOW_LAYOUT_v1_4a_20261223.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..d920f948b24cdb6dc6249d79648239d7fce0ba2f
+--- /dev/null
++++ b/docs/TEAM_BETA_ALPHA_WORKFLOW_LAYOUT_v1_4a_20261223.md
+@@ -0,0 +1,250 @@
++# TEAM BETA → TEAM ALPHA
++## TFM v1.4a — Parallel Execution Workflow and Role Layout (deployment reconciliation)
++
++**Date:** December 23, 2026 (PST)  
++**Companion document:** `TEAM_BETA_FOUR_TRACK_STRATEGY_v1_4a_EXECUTION_HANDOFF_20261223.md`  
++**Basis:** Original v1.4 workflow; Alpha's 7:13–7:19 PM deployment and workload snapshot, December 23, 2026 PST; consolidated M1 necessity review. This revision replaces the earlier workflow document, not the organizational structure.  
++**Disposition:** Proposed operating layout for Michael's approval. Apply to existing sessions and records, not a new management system. No new production, host, repository-write or hardware authority is granted.
++
++---
++
++## 1. Objective
++
++Use the existing development organization to finish TFM, not to maximize the number of assignments in progress.
++
++The companion v1.4 document specifies **what remains to be completed**. This document specifies **who owns each part of the workflow and how necessary work moves to operational completion**.
++
++Retain the four existing Alpha roles. Do not add a supervisor, fifth management session, separate orchestrator, new dashboard or another review stage. Keep the existing four engineering tracks and M1/M2 priorities. M1 does not wait for M2.
++
++The central change: give completion, integration and acceptance capacity priority over starting additional packages. An unused agent slot is not a defect when no necessary, independent assignment is ready.
++
++## 2. Organizational layout
++
++```mermaid
++flowchart TD
++    O[Michael — owner and final authority]
++    A[Alpha Advisor — single owner contact and priorities]
++    L[Lead — implementation, attacks and review relays]
++    F[Finisher — proof, integration staging and landing preparation]
++    R[Launcher — scheduling and resource allocation]
++    W[Claude / Codex / Gemini workers]
++    B[Team Beta — independent review]
++    Q[Existing M1 table and execution board]
++    O <--> A
++    A --> L
++    A --> F
++    A --> R
++    L --> W
++    R --> W
++    L <--> B
++    L --> F
++    R --> F
++    L --> Q
++    F --> Q
++    R --> Q
++    Q --> A
++    F --> A
++```
++
++The diagram represents responsibilities, not a new messaging or software implementation. Existing session-to-session orders and reporting channels remain in use. Michael continues to receive the consolidated report from the Advisor, not four separate reports.
++
++## 3. Role responsibilities
++
++| Role | Primary responsibility | Delivers | Does not do |
++|---|---|---|---|
++| **Michael** | Own architecture, priorities, authority and operational decisions | Decisions and explicitly authorized actions | Routine coordination that the Advisor can resolve under existing delegation |
++| **Advisor** | Decide which necessary work should proceed and in what order | Scoped orders, resolved dependencies, one consolidated owner report | Run terminals, agents, commits, pushes or landings; invent new requirements |
++| **Lead** | Own technical execution and independent review coordination | Reviewed implementation packages, clear technical dispositions, canonical repository records | Duplicate Finisher proofs, compete with its staging, or exceed delegated authority |
++| **Finisher** | Turn reviewed work into verified, ready-to-land changes | Proof records, staging, precise owner landing commands, post-land verification | Redesign features, launch independent implementation efforts, or execute landings |
++| **Launcher** | Allocate existing compute and agent slots to ready work | Actual launches, resource-safe scheduling, Kamrui proof support | Invent work to fill slots, change technical scope, or override host limits |
++| **Team Beta** | Independent necessity, architectural-fit, correctness and evidence review | Specific objections, suggestions and dispositions | Introduce binding requirements or replace owner authority; duplicate existing review without cause |
++
++### Advisor — owner intent and completion priorities
++
++- Remain Michael's single point of contact. Continue using `claude/ADVISOR_TO_LEAD.md` and existing owner-ruling records.
++- Prioritize the necessary operational gaps in the existing M1 table. Apply the v1.4 necessity dispositions and maintain the hold on unresolved excess work.
++- Before a new assignment is issued, require the brief to identify the governing owner requirement, existing equivalent, exact gap and minimum sufficient action. Use the already-agreed two opening lines in briefs; no new approval form.
++- Resolve ordinary execution questions under existing delegation. Bring Michael only decisions reserved to him, including new gates, waits, authority mechanisms, definitions of success, scope changes requiring approval and costly or irreversible actions. State any added time in days or draws in plain language.
++- Pass owner commands intact, with the machine, working directory and prerequisites. Never present a stale command as ready.
++- Derive the consolidated update from the existing board and master records. Do not independently reconstruct them each cycle.
++
++### Lead — technical ownership and review
++
++- Retain responsibility for technical scope, build/fix/attack coordination, Gemini's guarded builder route, and Beta/Gemini review relays as already authorized.
++- Issue narrow implementation briefs. One implementation owner per shared component or file family. If two requirements touch the same seam, consolidate the implementation or explicitly order the patches.
++- Prefer reuse, configuration and integration. Send actual residual defects to a builder, not a broad mandate to improve a subsystem.
++- Keep independent attacks separate from the implementation author. Preserve the existing review classifications, fix-or-limit decisions and proof obligations; do not silently downgrade an outstanding blocker.
++- Send reviewed, complete packages directly to the Finisher with the existing evidence and scope. Avoid another review of the same bytes unless required by a ruling, changed scope or demonstrated defect.
++- Keep the canonical owner-ruling and master TODO records, and existing repository forwarding after landings. Coordinate with the Finisher so a landing-specific TODO edit is not independently rewritten.
++- Prepare any required review-record landing command through the existing procedure. Do not commit, push, land, start a pipeline or contact hardware without the established authority.
++
++### Finisher — completion and integration throughput
++
++- Own the landing-ready queue, scratch staging, base/new proofs, landing-specific TODO changes, dry-run/ignore/conflict-marker/tree checks, and owner commands.
++- Finish the highest-value necessary package that is actually ready, especially one whose landing unblocks multiple assignments. Preserve mandatory landing order and existing proof/relay rules.
++- Use the existing measured targeted/full proof policy. A BASE failure is not automatically proof of equivalence: confirm the required assertions were reached on both sides. Retain named limits and incomplete results accurately.
++- Coordinate the VM101 portion of proofs with the Launcher, which supplies the authorized Kamrui portion. Keep the existing one-file-at-a-time and machine-specific restrictions where they apply; no new blanket parallelism or proof limits.
++- Report one actionable state: proof running, blocked with exact reason, ready for owner command, or landed and verified. A reviewed patch is not a landed capability.
++- Present Michael the exact authorized landing commands only after checks are complete and the host is clear. Do not combine unrelated packages merely to save owner commands; batch only if the existing rules and evidence permit it.
++- Byte-check the actual landing, retain required evidence and clean scratch files only under existing preservation and retirement authority. Never infer permission to remove unique verification evidence.
++
++### Launcher — ready-work scheduling, not slot filling
++
++- Maintain the existing job count and machine-capacity view. Use the latest owner-authorized memory, CPU, concurrency, isolation and Gemini rules; do not infer new quotas from the number of sessions.
++- Assign free places to necessary **ready** work in the M1-first order below. Coordinate Claude and Codex launches with the Lead so there is one launch owner per job and no duplicate launch.
++- Reserve capacity for attacks, proofs and integration when those are the actual bottleneck. A builder is not automatically the highest-value use of a free slot.
++- Keep VM101 proof windows and the applicable Gemini restrictions intact. The Launcher owns the Kamrui proof scheduling already assigned to it.
++- If nothing independent and necessary is ready, leave the slot empty or perform already-authorized M2 work under the existing priority rule. Do not start held, redundant, nonblocking or speculative work merely to show utilization.
++- Report jobs waiting on dependencies separately from jobs waiting on resources. If a resource limit blocks a critical-path job, identify the exact constraint to the Advisor rather than inventing a workaround.
++
++## 4. The work-to-completion flow
++
++```text
++Existing M1 requirement / owner ruling
++                |
++      Advisor: necessity + reuse + priority
++                |
++        Is the next action ready?
++          /                  \
++        no                    yes
++ record actual dependency     |
++                         Lead: scoped assignment
++                              |
++                      Launcher: reserve capacity
++                              |
++                 reuse / configure / integrate / fix / build
++                              |
++                    existing required attack / review
++                              |
++                  Finisher: proof and landing preparation
++                              |
++                    Advisor: exact owner command
++                              |
++                    Michael: authorized landing
++                              |
++                Finisher: verify; Lead: forward/update
++                              |
++           existing authorized configuration / acceptance
++                              |
++                    operational blocker eliminated
++```
++
++Not every item traverses every step. A setting, existing acceptance run or owner decision must not be sent through a new code-build cycle. A code change still follows its existing required verification route. A landed-but-disabled component remains unaccepted until its applicable authorization and operational evidence are satisfied.
++
++### Handoff rule — use the existing package and board
++
++The originating role updates the existing job entry and passes the information already available:
++
++| Handoff | Minimum information |
++|---|---|
++| Advisor → Lead | Existing item ID, authority, exact gap, minimum action, blocking dependency |
++| Lead → Launcher | Ready brief, base SHA, worktree/file ownership, required resources, next action |
++| Builder/attack → Lead | Package location and identity, result, actual defects or limits, existing evidence |
++| Lead → Finisher | Reviewed package identity, landing order, proof scope, unresolved limitations and approvals |
++| Finisher → Advisor | Exact ready command or exact blocker; proof/staging identity |
++| Owner landing → Finisher/Lead | Actual landed SHA, verification, forwarding and existing row update |
++
++These are handoff contents, not new files, forms or approval steps. Reuse existing evidence references instead of copying full reports into several sessions.
++
++## 5. Allocation order for available resources
++
++Choose the highest-impact **ready** action under existing dependencies, not simply the oldest task or the first category below. All independent actions may proceed concurrently.
++
++1. **Finish necessary work already near completion.** Proofs, reviews, refits and landings that clear dependencies (for example, B161's pending proof and the B109 activation chain in the reported board).
++2. **Connect and configure existing functionality.** Dataset authority, existing decision paths, practice integration, scored-survivor settings and applicable deployment work.
++3. **Correct demonstrated operational defects.** Narrow fixes for actual failure cases, including the outstanding B109/B137 and input/evidence consistency requirements.
++4. **Execute existing acceptance and activation obligations.** Do not confuse readiness to run with owner authorization to run.
++5. **Build the genuinely missing minimum.** Only where the necessity check establishes that the existing system cannot satisfy an authorized requirement.
++6. **Advance existing M2 work** where M1 does not need the available slot, subject to the established owner rules.
++
++The list is not a serial phase plan. Ingestion, WATCHER recovery, learning feedback, prediction integrity, deployment and practice integration can continue in parallel. Avoid competing edits and respect the companion handoff's specific holds, dependencies and existing acceptance obligations.
++
++## 6. Prevent the completion queue from becoming the bottleneck
++
++Use the existing board to distinguish ready-to-build, building, awaiting independent attack/review, awaiting proof, ready for owner landing, landed, awaiting activation and operationally accepted. These may be represented by the board's existing equivalent states; no status-system redesign is requested.
++
++At each existing coordination check, the Advisor, Lead, Finisher and Launcher should identify the **actual constraint**:
++
++| Observed situation | Response |
++|---|---|
++| Reviewed packages waiting for proof | Give available compatible capacity to the existing proof queue rather than launch more builders. |
++| Packages waiting for a review relay | Send the highest-priority eligible review under existing relay rules; do not start overlapping packages. |
++| Proofs complete, owner landing pending | Advisor presents the exact ready command and prerequisites; continue independent work. |
++| Several jobs share one file family | Assign one owner or sequence the patches; do not create a preventable merge queue. |
++| No ready M1 job due to dependency | Complete the dependency if authorized; otherwise advance eligible M2 or leave capacity available. |
++| A proposed change duplicates landed functionality | Stop the excess work, retain its evidence, and apply the approved reuse disposition. |
++
++Do not presume that the Lead or Finisher is currently overloaded: that was Beta's structural hypothesis, not measured fact. Use actual waiting reasons on the existing board to decide where to allocate resources. No fixed new work-in-progress caps, reporting cadence, test shortcuts or agent quotas are proposed.
++
++## 6a. Actual deployment and bottleneck corrections — December 23, 7:19 PM snapshot
++
++This section reconciles the workflow with reported deployment facts and supersedes any earlier assumption about current workloads. The snapshot is not a live host inspection. It does not authorize changes to the existing resource rules.
++
++| Location | Existing allocation and constraints | Completion-oriented use |
++|---|---|---|
++| Anthropic cloud | Advisor; project documents only; no terminal | Issue scoped orders and owner decisions through the existing channel; no launch or terminal work |
++| VM101 (Zeus) | Lead, Launcher, Finisher; 22 cores / 22 GB reported; two document-only worker places; one proof under 8 GB cap; Gemini and proof/landing activities conflict | Prioritize current necessary proofs and landing preparation; use document-only agents for ready briefs, package/identity comparison and records; no repository execution by those agents |
++| Kamrui | Six places shared by independent Claude attacks and proof work; 4 GB cap/job, no swap, 8 GB available before new start; solar and market services coexist | Give necessary attacks and the proof queue priority; no launch that exceeds actual memory admission rules; do not treat six places as six guaranteed simultaneous maximum-memory jobs |
++| SER8 | Five Codex clone places; proof lane two jobs at 6 GB each, 6 GB kept free; reported ~18 GB available at snapshot | Finish small scoped builds only when there is downstream review capacity; use compatible existing proof lane and read-only integration work; no assumption that five builders plus two proof jobs are simultaneously admissible |
++| VM101 Gemini gate | One job at a time; 120,000-byte prompt limit; owner sudo for builder; no overlap with active proof | Use existing authorized windows; do not start a builder that displaces a necessary landing proof |
++| Rigs and other GPUs | Rigs unavailable for TFM while owner works on them; second 3080 Ti and 1660 Ti not configured | No new GPU allocation, rig contact, configuration, or installation. CPU-side completion can continue. |
++
++Preserve the reported review routes: Codex-built code receives independent Claude attack and Gemini review (not Beta); Gemini-built code receives independent Claude attack and Beta review; other packages follow their existing authorized review classification. Do not silently substitute a reviewer to clear a queue.
++
++### A. Make stop and hold orders reliable with the existing channel
++
++Five launches occurred before the latest stop instruction was read, including a held item 47. This is a real admission-control problem, not a reason to create another orchestrator.
++
++Proposed operating convention for owner approval as part of this workflow: before **every** new launch, the responsible Lead or Launcher reads the complete current `claude/ADVISOR_TO_LEAD.md` (not merely the newest heading), checks applicable holds, and records acknowledgment of the latest relevant order identifier or timestamp on its existing board. If the order source is inaccessible, stale/ambiguous, or the job's scope conflicts with a hold, do not admit the job until clarified. On receiving a stop, identify affected running jobs, acknowledge promptly, stop those specifically ordered stopped by the existing authorized procedure, preserve their evidence, and do not launch successors. No promise of instantaneous propagation through project docs; for an urgent stop the owner can use an already available direct session interface. Do not kill unrelated jobs or invent a new messaging service.
++
++Lead and Launcher coordinate one launch owner per item and patch, using the same current board and orders. A slot left idle because the order is unclear is preferable to violating the hold. Existing authorized work not covered by the hold continues.
++
++### B. Schedule attacks first when the attack queue is the constraint
++
++Alpha reports Codex builds in 5–10 minutes, independent attacks in 20–75 minutes, and 23 builds today. This indicates an attack-capacity mismatch, not a measured optimal worker count. Do not add more packages to that queue simply because five Codex places are empty. Use existing free Kamrui capacity for ready M1 attacks and proofs first. Order the queue by dependencies unlocked, not by number of tests, age alone, or preference for a particular provider. Assign a downstream attack/review destination before starting more code in a shared component family. No fixed new WIP limit; use actual waiting reasons and existing board.
++
++The 4 GB cap has killed one file twice. Do not repeat identical runs indefinitely or raise the cap by fiat. Record the resource failure as incomplete, not a passing comparison. First use the authorized existing VM101 or SER8 proof lane if the test is compatible; re-run BASE and NEW on the same compatible environment. Where the actual *attack* cannot run under existing limits, ask Michael once for a specific resource-safe alternative. If the attack queue remains the bottleneck after ordinary scheduling, the existing SER8 capacity is a candidate for a narrowly authorized Claude-attack pilot, **not a deployment instruction**: first establish whether the current launcher supports it, its isolation and resource budget, and whether it would displace proofs or user workloads. No installation, migration or new service without approval. Do not make this pilot a prerequisite to M1.
++
++### C. Protect the single VM101 completion lane from avoidable base churn
++
++Alpha reports B161 has waited since 2:52 PM and has been re-pinned four times while review-record landings advanced main. This is the observed throughput constraint, not evidence that the Finisher is at fault.
++
++Finish B161's necessary comparison and landing checks before consuming VM101 on unrelated Gemini work. While a proof runs, Lead can prepare independent review records and next reviewed packages without changing the proof base. Coordinate an existing proof/landing window so Michael receives a current ready command as soon as the existing proof clears. **Ask Michael for one narrow decision if current rules do not already allow it:** may unrelated review-record-only landings wait until the active code proof/landing completes, or be grouped when their existing evidence and landing rules permit? No unauthorized batching, skip, or proof reuse. Where main changes, preserve the current base-SHA rules; any reuse across a docs-only change must be explicitly allowed by those rules, with the relevant code/test and evidence identities checked. Otherwise refit/re-prove as required. Never call changed bytes reviewed because the commit was documentation-labelled.
++
++Kamrui environment differences are not automatically code defects. Classify a result as environment/setup, known baseline failure, genuine differential failure, or incomplete, using existing proof records. Compare both trees on the same machine and ensure assertions actually execute; move an unsuitable comparison to an authorized compatible lane rather than re-run a known setup failure repeatedly. SER8's existing proof lane can be used for compatible CPU proofs under current rules; do not move VM101-specific evidence elsewhere and call it equivalent.
++
++### D. Daily board and file-transfer discipline
++
++Use the existing three boards and owner orders file. Record exact queue state and blockers: waiting attack, review, proof, owner command or dependency. No extra dashboard or periodic report. Reuse package paths, hashes, and evidence references instead of repeatedly re-entering whole documents; when the project-doc channel cannot transfer an exact file, flag the limitation and use the existing owner-approved transfer route with an identity check. Do not assume a new connector or shared mount exists.
++
++The owner remains the execution point for landings, sudo, first real reads, hardware, activation and installation. Do not increase the owner's workload through unrelated record-only commands while a critical package waits, where the current rules permit coordination. This does not delegate any additional authority.
++
++## 7. One authoritative report, no duplicated administration
++
++The master TODO remains the authoritative requirement inventory. The existing M1 table and execution board represent operational priority and current execution. Owner rulings remain authoritative for scope and permission. They serve different purposes; do not replace them with another document or maintain independent copies of the same status.
++
++- Lead owns canonical technical status and requirement references.
++- Finisher supplies proof/landing status and the coordinated landing-specific record edit.
++- Launcher supplies actual job/resource status.
++- Advisor resolves priority and presents the single consolidated report to Michael.
++
++The next report should answer: what operational blocker was eliminated; what remains in the necessary critical path; which packages are ready for proof or owner landing; what is waiting and why; what next action each available agent can execute; and what owner decision is actually required.
++
++Distinguish routine practice operation, complete autonomous practice learning, live operation and M2. Do not invent new acceptance thresholds or report a percentage complete from the M1 item count. A cancelled duplicate reduces work; it is not evidence that a capability has passed operational acceptance.
++
++## 8. Immediate application
++
++- Apply this workflow to the existing sessions without restarting them or suspending productive authorized jobs.
++- Use the companion v1.4 handoff for specific item dispositions, workstream ownership and the current execution board. Its narrow unresolved checks and declared-test cleanup still apply; this document does not release holds independently.
++- Advisor identifies the next ready M1 work; Lead and Launcher coordinate its actual execution; Finisher moves existing reviewed packages to completion. No new general review team or strategy discussion is required.
++- Preserve all existing verification and authorization requirements, including any applicable GPU parity, host access, rig power, installation, real web reads, production execution, repository landings and switch-on controls. Michael retains final authority.
++
++---
++
++**BETA DISPOSITION: KEEP THE FOUR ROLES. REBALANCE AVAILABLE CAPACITY TOWARD INTEGRATION, PROOF, LANDING AND OPERATIONAL ACCEPTANCE.**
++
++**The goal is not to keep every agent busy. The goal is to get TFM working as designed.**
++
++**NOTHING GETS OMITTED does not mean EVERYTHING MUST BE BUILT.**
++
++*Review boundary: this layout is based on Alpha's supplied role descriptions and the agreed v1.4 strategy, including the reported attack durations, base re-pins and order-channel delay; not direct observation of sessions, an independent benchmark or a new repository/runtime audit. The proposed division clarifies existing responsibilities; it does not grant additional authority or require new tooling.*
+diff --git a/docs/TEAM_BETA_FOUR_TRACK_STRATEGY_v1_4a_EXECUTION_HANDOFF_20261223.md b/docs/TEAM_BETA_FOUR_TRACK_STRATEGY_v1_4a_EXECUTION_HANDOFF_20261223.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..df3d0a9d9d0a97ad1349105f01dee31712caeec1
+--- /dev/null
++++ b/docs/TEAM_BETA_FOUR_TRACK_STRATEGY_v1_4a_EXECUTION_HANDOFF_20261223.md
+@@ -0,0 +1,155 @@
++# TEAM BETA → TEAM ALPHA
++## TFM Four-Track Strategy v1.4a — Completion and Integration Handoff (deployment reconciliation)
++
++**Date:** December 23, 2026 (PST)  
++**Basis:** Four-Track v1.2/v1.3; M1/M2 owner priority; Alpha's consolidated 60-item necessity review; Beta's independent review and final disposition; Alpha's 7:05–7:09 PM execution board and newer 7:13–7:19 PM deployment snapshot. This revision replaces the earlier execution handoff; scope and M1/M2 strategy are unchanged.  
++**Latest reported main:** `ea7e1b2` (Alpha reports matching tree check; not independently fetched for this handoff).  
++**Status:** Owner agreed to the v1.4 strategy in principle. v1.4a deployment reconciliation proposed for owner authorization. Existing authorized work remains governed by the latest owner orders and holds; no new hardware, deployment, landing or activation authority.
++
++---
++
++## 1. Objective and governing strategy
++
++Finish the TFM system Michael designed. Shift the emphasis from commissioning new components to integrating, configuring, correcting and operating the components that already exist.
++
++The Four-Track organization remains intact:
++
++| Track | Responsibility | Immediate emphasis |
++|---|---|---|
++| A — Production TFM | Production reliability and autonomous operation | WATCHER recovery, real-mode integration, ingestion, release and deployment |
++| B — Selfplay | Independent experimental learning (M2) | Existing approved work; do not block M1 |
++| C — ML | Model correctness, scientific evaluation and learning feedback | B119/B121 as applicable, B161, existing gate and training/prediction identity |
++| D — Console | Scientific observation | Maintain existing functionality; independent acceptance; not an M1 dependency |
++
++**M1 first remains the governing allocation rule. M1 does not wait for M2.** Free slots go to executable M1 work before M2, subject to dependencies, machine budgets and shared-file ownership. No fixed percentages, new agent quotas, blanket reductions in parallelism or additional strategy review are proposed.
++
++M1 means unattended production learning: ingest, grade, release, decide, retrain or search, predict, seal, repeat. It is not a new scientific trial. Preserve the owner's existing scoring and walk-forward rules. Do not restore the withdrawn 365/730-draw declared test, its schedule, commitment list, fixed looks, or associated new conditions of success.
++
++## 2. What the necessity review changes
++
++Alpha's consolidated inventory contains 5 implemented/done, 15 settings/runs/decisions, 13 integrations, 12 corrections, 6 new implementations, 5 nonblocking, 3 redundant and 1 disputed item (60 total). These are working classifications, not a completion percentage. Several are based on agent readings rather than inspection of the unlanded packages.
++
++Beta recommends retaining B161 as an M1 learning requirement; it is not a prerequisite to a limited smoke test. Consolidate duplicate assignments without deleting their evidence or silently waiving existing acceptance requirements.
++
++Use Alpha's existing M1 table and lane board as the execution records. Record dispositions on the existing rows. Do not create a second backlog, new tracking system or fresh comprehensive audit.
++
++## 3. Immediate instructions for the current board (7:13–7:19 PM snapshot)
++
++The latest Alpha snapshot supersedes the earlier seven-job list. Refresh the existing board once when applying this handoff; do not assume a job is still running or that a reported proof is still incomplete. Alpha reports five launches occurred before the stop order was read, including item 47 which was ordered stopped. Other four launches are permitted to finish by Alpha's latest account; no successors until the owner's instruction and current holds are acknowledged. This handoff does not itself lift that order.
++
++| Job or queue | Direction once the owner's authorization is received |
++|---|---|
++| B161 — VM101 proof and landing | Last reported waiting since 2:52 PM, four re-pins. Confirm actual current status. Finish required BASE/NEW comparisons, then prioritize the exact owner landing command if ready. Keep separate activation conditions. Do not start another B161 build. |
++| Kamrui — round A attack (34) | Finish the existing attack; close actual defects; prepare round B's refit under existing dependencies. |
++| Kamrui — scraper fix round 2 (4) | Finish scoped fix; independent attack/review under existing rules. No new scraper design. |
++| Kamrui — setup command attack (19) | Keep existing result; finish the necessary minimal setup route once dependencies permit. |
++| Kamrui — rig-power builder (47) | Respect stop order. Confirm stopped and preserve work. No relaunch until the minimal existing-helper scope and explicit owner release of the hold are confirmed. No hardware contact. |
++| VM101 document-only worker — B137 landing set | Finish existing landing preparation, then proof and landing according to current review and base rules. No repository-code execution by this worker. |
++| SER8 — five Codex places empty | Do not fill with five fresh builds. First use existing capacity for ready, authorized proof or integration work as compatible; otherwise wait until actual necessary builds can clear downstream attack/review capacity. |
++| Ready attack queue — 8, 45, 27, 24, 16/17, 7, 18, 6 | Allocate available compatible Kamrui attack places by dependencies cleared (B109/loop and common dataset identity, routine practice and live ingestion as ready); maintain separate shared-file ownership. Clean affected briefs/packages of withdrawn-test obligations before acting on those portions. No duplicate rebuild. |
++| Beta review queue — 20, 5, design question | Lead releases/advances under existing relay and owner rules; verify whether the design question is actually necessary before spending a relay round. Do not delay required code reviews for another strategy review. |
++| Other packages from earlier board — B179, B35, fetch transport, approver (25), 43/58 attacks | Confirm current proof/review/landing state from existing board. Advance necessary ready packages; preserve 58 attack evidence under its hold until minimal deployment and persistent halt disposition. No stale restart or duplicate assignment. |
++
++Priority change: **the observed downstream constraint is independent attacks and the single VM101 proof/landing lane, not builder supply.** Keep the existing role structure. Apply the companion workflow's order acknowledgment, capacity and base-stability provisions. Do not change per-host caps, reviewer assignments or repo/host permissions; no rig contact. Where a scheduling or base-SHA policy exception would help, ask Michael once rather than assume approval. Use existing CPU proof capacity on SER8 where compatible. A Claude attack on SER8 is only a possible separate owner-authorized pilot if existing launcher support and isolation are established; not a new task on the M1 critical path.
++
++The current 17-item hold remains until the specific dispositions in section 5 are applied with the owner's authority; the earlier 12-item wording is not a release of the added holds. All pending necessary work outside those holds continues according to the current authorized scope. No new launch based on an old order or stale board.
++
++## 4. Workstreams and next executable assignments
++
++These seven workstreams are responsibilities, not seven new permanent agents or a replacement for the existing lane board. Alpha chooses the actual agent placement and honors the current landing sequence.
++
++| Workstream | Next executable action | Completion condition |
++|---|---|---|
++| 1. WATCHER activation | Finish 34; refit/review 35 after 34; advance B35 (40), B119 (33) and B137 (39) through their existing queues. Keep the B129 activation matrix current. | All applicable existing B129 requirements satisfied, 34 acceptance cases accounted for under item 38, applicable all-family failure recovery evidence established; owner decides switch-on. |
++| 2. Learning-loop integration | Finish B161 proof; land B179 (23) through its existing proof/landing route; advance the approver (25) and full-search route (27). Reuse the existing dataset authority for 42/43/59. | Grades reach the correct search history; retraining/search operate on the intended input identity; decisions follow the existing authority and acceptance rules. |
++| 3. Live ingestion and release | Land reviewed fetch (1) when ready; finish scraper (4), existing release-boundary guard (5), real staging/release (6), publication check (7), backup guard (8), and remaining actual same-read gap (9). Advance real-mode integration (16/17), first-seal/setup (18/19) and ruled late-release handling (24). | Existing publication/release machinery is connected, unreleased data stays outside learner access, and owner-approved ingestion checks/deployment can proceed. |
++| 4. Prediction and evidence integrity | Resolve 49 with existing parameters on the route that lacks them; complete only the actual-byte consistency defect in 50. Preserve 52/53 as the minimal existing live-only cutoff extension subject to owner ruling. | The intended inputs and model are used consistently across the existing prediction and seal path. No parallel seal, commitment or grading system. |
++| 5. Operational deployment | Persistent halt path (45), minimal restart unit (58), existing rig power helper (47) and post-boot readiness (62). Prepare commands for owner review. | Existing recovery is reused; stop state survives restart; authorized fleet startup and service configuration are demonstrably correct. No installation or rig action without permission. |
++| 6. Practice integration | Compare 54's built patch to existing practice generator/publisher/workspace/loop; integrate only missing connection. Prepare learner isolation (61) and existing configuration. | Practice workspace works without access to withheld answers or live state; ready for bounded owner-authorized engineering acceptance. |
++| 7. Proof, review and landing | Clear B161, B179, B35 and other ready M1 packages per actual proof/landing status. Move configuration/run-only tasks to deployment/acceptance queue. | Each necessary package has the required evidence and is landed or recorded with the precise remaining blocker. No invented new test regime. |
++
++### Available-slot order
++
++1. Existing necessary work that is ready for proof, review or landing and is blocking another package (B161, B179, B35 as applicable).
++2. B109 critical path: round A/B, B119, B137, B35 and its existing acceptance dependencies.
++3. Missing integration that is actionable now: shared dataset identity, real loop, scraper/release, artifact consistency and practice connection.
++4. Small deployment and configuration tasks only where authorized, or read-only preparation of the owner's required commands.
++5. Existing M2 assignments only when no suitable M1 assignment can progress in that slot.
++
++This is an available-slot priority, not a serial build order. Ingestion, recovery, learning integration and practice preparation proceed concurrently when their file/dependency boundaries permit. Do not interrupt an already-running, necessary job solely to enforce this ordering.
++
++## 5. Disposition of the development hold
++
++Do not release the seventeen held items as separate new assignments (the twelve original items plus 21, 36, 37, 41 and 47). Apply the following decisions to the existing packages and records. Where a route, patch or owner ruling remains uncertain, the hold remains **only on that disputed work**, not on the rest of the project.
++
++| Item(s) | Disposition / smallest sufficient action |
++|---|---|
++| 26 | Keep held until the existing gate and the actual built per-swap package are compared to the recorded December 10 requirement. Distinguish historical retrain eligibility from accepting a particular replacement model. Reuse existing staging/comparison; no second gate unless Michael explicitly approves the missing rule. |
++| 29 | Existing gate case: configuration and acceptance run, not another implementation. Schedule under existing prerequisites and owner authorization. |
++| 30 | No new build. Preserve the existing 300-draw historical test queued behind the per-swap check as ruled. Do not introduce a live waiting period or silently cancel the recorded test. |
++| 42 + 43 + 59 | One identity requirement, shared implementation owner. Use `--loop-histories pinned` / `derive_histories()` and existing dataset authority. Compare the built 43 and 59 patches; correct only missing parent/child binding or the request/rebuild route. Verify the configured histories reach the correct consumers. Preserve intended train/holdout separation. |
++| 44 | Remove from the mandatory M1 execution path under the agreed disposition: one window per search is sufficient absent a contrary owner requirement. Keep U-34/M2 and B32's original requirements recorded separately. |
++| 49 | Existing scored-survivor route is already present in the loop. For the pipeline route, use the existing `survivor_source=scored` and appropriate `survivors_scored` path. Verify the actual patch and all applicable routes; cancel any excess implementation. |
++| 50 | Retain the demonstrated actual-byte identity correction, not a second seal or commitment mechanism. Before resuming, confirm the brief and patch contain no withdrawn declared-test obligation. Hashes must identify the bytes actually consumed. |
++| 52 + 53 | Preserve the owner-approved live-only scheduled cutoff extension in the existing seal machinery; it is not required before the first practice runs. Resolve the conflicting activation records with Michael once. No standalone new U7 architecture inferred from the withdrawn document. |
++| 54 | Reuse the existing practice library, publisher, workspace builder and replay/loop machinery. Inspect the built patch; retain only the missing connection. Do not create another generator or scorer. |
++| 58 | One ordinary service unit using existing recovery and halt behavior. Resolve persistent stop state (45) first. Inspect completed attack, keep useful minimal deployment work, and present installation to Michael. |
++| 21 | Existing audit-only handling is the reuse candidate. Verify real-mode request routing, then cancel the duplicate package if no gap. Preserve required record-only semantics. |
++| 36 (B145) | Hold the built package until the existing B109 round B shared-write/ownership dependency is resolved. If no requirement for a private job file remains, defer it. Do not waive B129 evidence. |
++| 37 | Fold its 34 acceptance cases into item 38. Remove duplicate tracking, not the acceptance tests. |
++| 41 | Existing historical gate checks the pin and read-back. Reuse item 29's test; verify coverage of WATCHER's actual Step 2 dispatch. Retain any narrowly necessary missing assertion, not a new independent gate. |
++| 47 | Existing owner-authorized rig-power integration remains live work. Reuse the helper and ruled conditions; clear the hold on the minimal integration once the scope is confirmed. Do not confuse code preparation with permission to power or contact rigs. |
++| 55 | Use a bounded, existing integrated engineering practice run. No arbitrary draw count, calendar wait, or newly invented scientific success threshold. Michael decides authorization and whether it is a prerequisite to live operation. |
++| 3, 56, 60 | 3 is answered; carry its answers into the existing scraper work. 56/60 are withdrawn from M1 with the declared test. Preserve the historical record; do not rebuild them. |
++
++The four specific off-main package comparisons (26, 49, 54, 59), item 21's real route, and the two source/dependency clarifications (36, 41) are the remaining narrow checks needed to release or cancel those assignments. Complete them using the existing worktrees/reports, with no new general-purpose review team. Record the smallest action and stop when the issue is settled.
++
++## 6. Remove the withdrawn declared-test requirements from active briefs
++
++Alpha's last supplied brief check found four suspect lines in 50, two in each of two briefs for 18, four in 16/17, one in 24 and one in 52; zero in 54 and the lead's own briefs. A line-by-line classification is already ordered. Finish that check, including any generated patches or tests that actually implement the affected wording.
++
++Keep legitimate existing `not counted`, seal damage, exclusion, grade/release and input identity behavior. Remove only requirements introduced solely by the withdrawn test (new governing commitment, independent calendar/schedule, frozen declaration, fixed looks, disqualification rules, or derivative obligations without existing authority).
++
++Do not reflexively rebuild an entire package because a brief contains stale text. If code and tests already meet the original requirement, correct the brief and record the disposition. If a new mechanism actually entered a patch, isolate that excess and remove it before landing using the normal scoped verification route. Continue unaffected portions of real-mode and release work. Do not land a declared-test-derived requirement by accident.
++
++## 7. Operational acceptance — use the existing machinery
++
++These are engineering execution stages, not new gates or a change to the owner-defined measure of scientific success. No artificial live draw count or calendar wait.
++
++| Stage | Minimum objective and existing requirements |
++|---|---|
++| A — Routine controlled practice | Connect the existing practice stream (54), enforce learner/answer isolation (61), configure 42/49, finish applicable corrections 9/20/23/50, and exercise the existing cycle with authorized settings. B161 is not required for a limited smoke test. |
++| B — Complete M1 practice learning | Extend the same authorized exercise to the existing search/retrain routes: 25/26 as ruled, 27, 33–35, 38–40, 43, 45 and applicable B129 acceptance requirements; include B161 feedback for full learning acceptance. Use existing walk-forward/evaluation where required. Do not claim a full autonomous learning pass from a routine smoke test. |
++| C — Live operation | Continue live ingestion/release, real mode, setup, rig-control/deployment, persistent restart and applicable owner-ruled seal and decision requirements in parallel. Complete the existing authorization and acceptance conditions before enabling live operation. |
++
++Preserve hardware authorization, applicable parity/deployment and isolation requirements for **any** GPU-based acceptance run, including practice. The earlier parity item is reported done; this is not permission to start a new GPU run or confirmation that every future configuration is certified. Do not make live-only scraper or scheduled seal requirements block the first controlled practice exercise unless an existing specific dependency is demonstrated.
++
++The history-from-first-date idea is recorded separately. The latest report found a block walk-forward driver and a one-draw replay workspace, but no automated first-date feeder/full per-origin search or established initial selfplay candidate. Do not commission those missing capabilities under M1. Keep the approved M2 runner in its existing queue; the history investigation blocks nothing here.
++
++## 8. Permanent execution rule
++
++Apply the already-agreed brief rule: identify the existing component that does the same or similar work and state whether the change is reuse, configuration, integration, correction, replacement or new. Justify why the smallest option is insufficient if more is proposed.
++
++Beta reviews necessity and owner intent before correctness. Alpha assigns a single implementation owner to each shared seam. No agent or reviewer may add a mandatory gate, waiting period, new authority mechanism or definition of success without Michael's explicit approval. Present any such change in plain language, including cost in days/draws where applicable. No new administrative machinery is needed to implement this rule.
++
++Retain every legitimate finding in the master inventory. Do not equate keeping a record with requiring implementation before M1. Do not silently close a genuine dependency as redundant. Follow existing owner-authorized verification and landing rules; do not add reviews merely because this plan has been revised.
++
++## 9. Next report — one updated execution board
++
++Alpha is requested to apply the above to the current board, resume executable necessary work and give Michael one concise update from the existing records:
++
++- Current jobs and next free-slot assignments, with concrete dependencies.
++- Held assignments released, reduced, consolidated or cancelled, with the evidence for each decision and any unresolved owner choice.
++- B109 numbered requirements closed and remaining; B161 proof/landing status.
++- Readiness of the existing routine practice cycle, full autonomous practice learning and live operation, separately.
++- Confirmation that the five affected brief families and actual landing packages do not inherit the withdrawn test.
++
++No additional proposal, comprehensive audit, strategy approval loop or separate tracking artifact is requested. If a decision is already recorded and remains in force, execute the authorized next action; if not, bring only the actual unresolved decision to Michael.
++
++---
++
++**BETA DISPOSITION: CONTINUE THE FOUR-TRACK PLAN, REVISED FOR COMPLETION. M1 FIRST. REUSE BEFORE BUILDING. CONCENTRATE PARALLEL RESOURCES ON THE ACTUAL REMAINING GAPS.**
++
++**NOTHING GETS OMITTED does not mean EVERYTHING MUST BE BUILT.**
++
++Michael retains authority over master-list removals, new requirements, production activation, real web reads, GPU execution, rig power, service installation and all other host changes. This handoff authorizes none of those independently.
+diff --git a/docs/TODO_CONSOLIDATED.md b/docs/TODO_CONSOLIDATED.md
+index 0c9889e027fe86d3498e0f90aca14381120d26d0..da2afa69f3ae0b84f6ee430054239ce03010ceb0 100644
+--- a/docs/TODO_CONSOLIDATED.md
++++ b/docs/TODO_CONSOLIDATED.md
+@@ -2,6 +2,7 @@
+ 
+ State of the public clone `/tmp/repos/prng_cluster_public` at commit `a15b524` (2026-08-28). Compiled 2026-11-11, read-only. The clone has one commit, so git history was not available as a surface.
+ 
++**Brought current 2026-12-23 at this commit** by the lead: the governing execution strategy is now Four-Track v1.4a (owner authorization of 2026-12-23, "OWNER APPROVED"; his words and the authorization in `logs/e2e_session/OWNER_RULING_four_track_lanes_20261209.txt`, block 7:31 PM): `docs/TEAM_BETA_FOUR_TRACK_STRATEGY_v1_4a_EXECUTION_HANDOFF_20261223.md` and `docs/TEAM_BETA_ALPHA_WORKFLOW_LAYOUT_v1_4a_20261223.md` copied unchanged; v1.2 marked historical; CLAUDE.md and AGENTS.md carry his sections 3, 4 and 6 and the four roles (record `docs/drafts/v14a_docs_landing_set_20261223/READY_v14a_docs.md`). No row changes. Section 1 counts not recomputed.
+ **Brought current 2026-12-23 at this commit** by the lead: row B156 DONE (the proof-lane tool, with its four review files; limits A4 and A7 pinned as strict expected-failure; record `docs/drafts/b156_landing_set_20261223/READY_b156_land.md`); new rows B211 (serial list) and B212 (BOUNDARY scan). Row B205 got its landing hash `b11ce2f`. No other row changes. Section 1 counts not recomputed.
+ 
+ **Brought current 2026-12-23 at `b11ce2f`** by the lead: new rows B205 (the owner-notice writer `utils/owner_notice.py`, DONE), B206 (moving its callers), B207 (the v1 reader's deep-line hole) and B209 (memory and stack errors as the one fixed failure); record `docs/drafts/nw_landing_set_20261223/READY_nw_land.md`. Row B166 got its landing hash `aafa0c0`. B202 to B204 and B208 are not on this list. No other row changes. Section 1 counts not recomputed.
+@@ -229,6 +230,7 @@ Standing rulings of 2026-12-15 (owner; his words in `logs/e2e_session/OWNER_RULI
+ 
+ Standing rulings of 2026-12-15 18:00 (owner; his words in `logs/e2e_session/OWNER_RULING_four_track_lanes_20261209.txt`, block 18:00; binding as its own docs landing, owner 18:08): the proof routine. (1) **Landing gate = targeted proof:** every test file that imports or names a changed path, plus `docs/PROOF_CORE_LIST.md`, run in NEW only, using every core; land_defaults runs only when Step 5 or the landing path changes. (2) **BASE is run once per main commit and cached** (results and per-suite times, keyed by main sha); NEW reds are compared against that cache; a red not in the cache is rerun alone in both. A cache stays valid across docs-only commits (no change outside docs/ and *.md files). (3) **Full proof = a nightly unattended run on main** (nohup, CPU only), not tied to landings; a new red there is traced to its landing and fixed forward. (4) **Each item gets at most two attack/fix rounds**; after that, the remaining findings go to the owner as one list: fix, or state as a limit. **RETIRED (18:00):** the fresh-copy full/short proof rule of 2026-12-11 22:05 (shared-path list no longer a gate) and the every-3rd-code-landing full proof on main of 2026-12-14 10:11. Reason (owner): 7-8 h proofs and 3-day debug cycles stop. Design of the BASE cache and the nightly run: Codex design note + one Claude attack round (owner 18:00 item c). **Amended 2026-12-15 20:30 (owner, block 20:30; Beta X-PROOF-ROUTINE R1 Q1, Q2, Q6):** rule 1: the targeted list always includes every test file the package adds or changes; rule 2: `scripts/todo_landing_check.py`, and any suite that reads docs/ or git history, always runs in NEW, and the cache never stands in for them; one-form rule: each test file runs in one form, and a file keeps its script form whenever its pytest form collects nothing.
+ 
++Governing execution strategy of 2026-12-23 (owner; his words and his authorization in `logs/e2e_session/OWNER_RULING_four_track_lanes_20261209.txt`, block 7:31 PM): Four-Track v1.4a, `docs/TEAM_BETA_FOUR_TRACK_STRATEGY_v1_4a_EXECUTION_HANDOFF_20261223.md` and `docs/TEAM_BETA_ALPHA_WORKFLOW_LAYOUT_v1_4a_20261223.md`. `docs/BETA_FOUR_TRACK_STRATEGY_v1_2_20261209.md` is historical. His sections 3 (resource allocation), 4 (necessity before development) and 6 (measure of progress) are quoted in CLAUDE.md and AGENTS.md.
+ Observation Console (owner 2026-11-30): a required separate research track, hosted on SER8, reading copied finished files; it must not delay the build order (`OWNER_RULING_observation_console_20261130.txt`). Proposal (Beta v1.0, copied unchanged 2026-12-06): `docs/research/console/TFM_SCIENTIFIC_OBSERVATION_CONSOLE_PROPOSAL_v1_0.md` (sha256 `e0112e52b3725c26…`). Phase O0 source reconciliation: `docs/drafts/console_v1/O0_RECONCILIATION_20261130.md` (sha256 `1f486926…`). Phases O1-O5 and the owner questions: rows B110-B115 (owner 2026-12-06 18:14: "get into the repo and on the todo list"). Process (owner 2026-11-30): after an item lands, its temp folders and test copies are deleted and its `*_logs` folders and reports are kept; result files are copied into the logs first (`OWNER_RULING_scratch_cleanup_20261130.txt`).
+ 
+ ## 0b. Unlanded work and unlisted items found by the 2026-12-04 audit

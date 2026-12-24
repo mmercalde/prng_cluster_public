@@ -1,0 +1,11 @@
+AGENTS.md
+CLAUDE.md
+docs/BETA_FOUR_TRACK_STRATEGY_v1_2_20261209.md
+docs/TEAM_BETA_ALPHA_WORKFLOW_LAYOUT_v1_4a_20261223.md
+docs/TEAM_BETA_FOUR_TRACK_STRATEGY_v1_4a_EXECUTION_HANDOFF_20261223.md
+docs/TODO_CONSOLIDATED.md
+docs/drafts/v14a_docs_landing_set_20261223/READY_v14a_docs.md
+docs/drafts/v14a_docs_landing_set_20261223/CHANGED_SENTENCES.md
+docs/drafts/v14a_docs_landing_set_20261223/RULING_APPEND.txt
+docs/drafts/v14a_docs_landing_set_20261223/package_v14a_docs.diff
+docs/drafts/v14a_docs_landing_set_20261223/landing_paths.txt

@@ -84,6 +84,57 @@ Measured problems are still reported with full force, and the yardstick is uncha
 
 Full text: `docs/TFM_RESEARCH_PHILOSOPHY_AND_MINDSET.md`.
 
+## Governing execution strategy: Four-Track v1.4a (owner, 2026-12-23)
+
+The current governing execution strategy is v1.4a, in two files: `docs/TEAM_BETA_FOUR_TRACK_STRATEGY_v1_4a_EXECUTION_HANDOFF_20261223.md` and `docs/TEAM_BETA_ALPHA_WORKFLOW_LAYOUT_v1_4a_20261223.md`. The owner approved both on 2026-12-23: "OWNER APPROVED — GOVERNING DEVELOPMENT DIRECTION" (his authorization, word for word, in `logs/e2e_session/OWNER_RULING_four_track_lanes_20261209.txt`, git-ignored). `docs/BETA_FOUR_TRACK_STRATEGY_v1_2_20261209.md` is historical.
+
+**Necessity before development** (owner, 2026-12-23, his authorization section 4, his words):
+
+> Every development assignment must establish:
+>
+> - The existing owner requirement.
+> - What TFM already provides.
+> - The exact remaining operational gap.
+> - Why configuration or reuse is insufficient.
+> - The smallest sufficient action.
+>
+> No agent or advisor may introduce a new gate, mandatory wait, authority mechanism or definition of success without my explicit approval.
+>
+> This applies equally to Alpha and Beta.
+
+**Measure of progress** (owner, 2026-12-23, his authorization section 6, his words):
+
+> Our dominant measure of progress is now:
+>
+> **How much closer is TFM to operating and learning independently?**
+>
+> Report operational blockers eliminated, unnecessary work prevented, existing components integrated and remaining acceptance requirements.
+>
+> Commits, test counts, agent utilization and review rounds are supporting evidence—not the objective.
+
+**The four roles** (four of the rows of section 3 of the workflow layout, the four sessions; section 3 has the rest, and their full duties are there):
+
+| Role | Primary responsibility | Delivers | Does not do |
+|---|---|---|---|
+| **Advisor** | Decide which necessary work should proceed and in what order | Scoped orders, resolved dependencies, one consolidated owner report | Run terminals, agents, commits, pushes or landings; invent new requirements |
+| **Lead** | Own technical execution and independent review coordination | Reviewed implementation packages, clear technical dispositions, canonical repository records | Duplicate Finisher proofs, compete with its staging, or exceed delegated authority |
+| **Finisher** | Turn reviewed work into verified, ready-to-land changes | Proof records, staging, precise owner landing commands, post-land verification | Redesign features, launch independent implementation efforts, or execute landings |
+| **Launcher** | Allocate existing compute and agent slots to ready work | Actual launches, resource-safe scheduling, Kamrui proof support | Invent work to fill slots, change technical scope, or override host limits |
+
+**Resource allocation** (owner, 2026-12-23, his authorization section 3, his words):
+
+> The objective is no longer to keep every available agent occupied.
+>
+> Allocate resources according to the actual bottlenecks preventing M1 completion.
+>
+> Prioritize finishing, integration, independent attacks, proofs and landings when these constrain progress.
+>
+> Reduce avoidable re-pinning, conflicting assignments, duplicated implementations and communication delays.
+>
+> Existing machine limits and authorization boundaries remain in force unless I explicitly change them.
+
+The workflow layout he approved, section 1: "An unused agent slot is not a defect when no necessary, independent assignment is ready."
+
 ## 2. Who decides (owner rulings, 2026-11-11)
 
 - **Michael is the final authority.**
