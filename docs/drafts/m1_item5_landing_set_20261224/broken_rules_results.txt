@@ -1,0 +1,106 @@
+python: /home/michael/venvs/torch/bin/python
+worktree_module_start_sha256: 0bdba7f79c7f71c4ebbed56cd8295013e401efd388b2fe0fc21e855208668152
+worktree_test_start_sha256: 889f6f6032558c29d8f9aa539dbdf99a62ee93683d465056566d8ef30aeb8d06
+compile_check: PASS
+rules_checked_count_eq_1: 92/92
+
+baseline: exit 0, 40 passed, 204 subtests passed
+baseline_status: PASS
+
+| Rule | What is broken | exit | Counts | Tests that went red | Result |
+|---|---|---|---|---|---|
+| R01 | read_pointer_identity stats version file when absent | 1 | 4 failed, 37 passed, 184 subtests passed | test_broken_current_pointer_refuses_for_every_role, test_bad_pointer_inputs_fields_and_depths_refuse, test_pointer_read_with_version_absent_and_open_spy_sees_only_pointer, test_stage_runcut_and_loop_workspace_pointer_forms_read | CAUGHT |
+| R02 | endpoint validation allows extra fields in first_draw/last_draw | 1 | 1 failed, 39 passed, 204 subtests passed | test_extra_field_in_last_draw_or_first_draw_refuses_without_leak | CAUGHT |
+| R03 | published_utc requires trailing Z (breaks run-cut pointer) | 1 | 1 failed, 39 passed, 204 subtests passed | test_stage_runcut_and_loop_workspace_pointer_forms_read | CAUGHT |
+| R04 | filename != version_id + .json allowed | 1 | 1 failed, 40 passed, 203 subtests passed | test_bad_pointer_inputs_fields_and_depths_refuse | CAUGHT |
+| R05 | filename 12-hex digest mismatch with sha256 allowed | 1 | 1 failed, 40 passed, 203 subtests passed | test_bad_pointer_inputs_fields_and_depths_refuse | CAUGHT |
+| R06 | boolean accepted as size_bytes int | 1 | 1 failed, 40 passed, 203 subtests passed | test_bad_pointer_inputs_fields_and_depths_refuse | CAUGHT |
+| R07 | staging directory check disabled | 1 | 9 failed, 39 passed, 196 subtests passed | test_default_root_is_the_module_repo_root_and_is_used_when_no_root_is_given, test_staging_folder_and_marker_refuse_directly_and_via_symlink_for_all_roles, test_staging_subfolder_and_linked_staging_folder_refuse | CAUGHT |
+| R08 | CONTAINS_UNSEEN checked on real name only (misses symlink given name) | 1 | 3 failed, 40 passed, 201 subtests passed | test_staging_folder_and_marker_refuse_directly_and_via_symlink_for_all_roles | CAUGHT |
+| R09 | staging check uses given path instead of realpath | 1 | 4 failed, 40 passed, 200 subtests passed | test_staging_folder_and_marker_refuse_directly_and_via_symlink_for_all_roles, test_staging_subfolder_and_linked_staging_folder_refuse | CAUGHT |
+| R10 | version-name 12-hex digest check skipped (Row 4) | 1 | 9 failed, 40 passed, 195 subtests passed | test_released_bytes_under_a_wrong_version_name_refuse | CAUGHT |
+| R11 | unreleased version-named file allowed to fall through (Row 9) | 1 | 14 failed, 37 passed, 193 subtests passed | test_no_record_current_admitted_other_version_and_late_key_refused, test_refusals_leak_no_secrets_and_module_writes_no_output_or_logs, test_release_and_crash_transitions, test_release_record_table_rows, test_unreleased_version_file_refuses_even_when_all_keys_are_old, test_unreleased_version_refuses_when_only_the_given_or_only_the_real_name_is_a_version_name | CAUGHT |
+| R12 | candidate check matches sha256 without real_path containment | 1 | 2 failed, 40 passed, 202 subtests passed | test_candidate_access_by_role_copy_and_pointer_refusal | CAUGHT |
+| R13 | reader admitted on candidate path | 1 | 1 failed, 39 passed, 192 subtests passed | test_candidate_access_by_role_copy_and_pointer_refusal | CAUGHT |
+| R14 | role check accepts case-folded or subclass strings | 1 | 4 failed, 40 passed, 200 subtests passed | test_invalid_role_and_bad_path_or_root_refuse | CAUGHT |
+| R15 | key order ignores session rank (midday vs evening) | 1 | 5 failed, 38 passed, 201 subtests passed | test_candidate_access_by_role_copy_and_pointer_refusal, test_frontier_order_and_stored_last_draw_vs_rows, test_key_order_and_validity_agree_with_pool_contract | CAUGHT |
+| R16 | frontier uses pointer last_draw instead of rows max | 1 | 1 failed, 39 passed, 204 subtests passed | test_frontier_order_and_stored_last_draw_vs_rows | CAUGHT |
+| R17 | row check keeps only last row order instead of max across rows | 1 | 1 failed, 39 passed, 204 subtests passed | test_frontier_order_and_stored_last_draw_vs_rows | CAUGHT |
+| R18 | missing release record stops all reads | 1 | 24 failed, 27 passed, 179 subtests passed | test_candidate_access_by_role_copy_and_pointer_refusal, test_candidate_whose_digest_differs_after_the_name_part_refuses, test_damaged_candidate_pointer_allows_reader_released_and_refuses_grader_candidate, test_damaged_record_also_stops_an_ordinary_file_with_old_keys, test_default_root_is_the_module_repo_root_and_is_used_when_no_root_is_given, test_every_row_is_checked_and_a_very_deep_file_refuses, test_fifo_refuses_without_blocking_and_given_file_opened_once, test_frontier_order_and_stored_last_draw_vs_rows, test_key_order_and_validity_agree_with_pool_contract, test_no_record_current_admitted_other_version_and_late_key_refused, test_path_changed_between_the_check_and_the_open_refuses, test_real_path_names_the_file_behind_a_link, test_refusals_leak_no_secrets_and_module_writes_no_output_or_logs, test_released_bytes_under_a_wrong_version_name_refuse, test_unreleased_version_refuses_when_only_the_given_or_only_the_real_name_is_a_version_name | CAUGHT |
+| R19 | empty version file allowed to resolve | 1 | 1 failed, 40 passed, 203 subtests passed | test_broken_current_pointer_refuses_for_every_role | CAUGHT |
+| R20 | current version target outside root allowed | 1 | 2 failed, 40 passed, 202 subtests passed | test_broken_current_pointer_refuses_for_every_role | CAUGHT |
+| R21 | releasing phase treated as released in release record | 1 | 1 failed, 39 passed, 204 subtests passed | test_release_and_crash_transitions | CAUGHT |
+| R22 | closed #TORN-TAIL-CLOSED line treated as damaged | 1 | 2 failed, 39 passed, 184 subtests passed | test_release_record_table_rows | CAUGHT |
+| R23 | unknown phase under release record schema ignored instead of refused | 1 | 9 failed, 38 passed, 197 subtests passed | test_damaged_record_also_stops_an_ordinary_file_with_old_keys, test_record_line_with_two_look_alike_names_stops_every_read, test_release_record_table_rows | CAUGHT |
+| R24 | another schema in release record stops reads instead of ignored | 1 | 1 failed, 39 passed, 204 subtests passed | test_release_record_table_rows | CAUGHT |
+| R25 | current version file opened twice when passed directly | 1 | 1 failed, 39 passed, 204 subtests passed | test_fifo_refuses_without_blocking_and_given_file_opened_once | CAUGHT |
+| R26 | default root falls back to cwd instead of module repository root | 1 | 1 failed, 39 passed, 204 subtests passed | test_default_root_is_the_module_repo_root_and_is_used_when_no_root_is_given | CAUGHT |
+| R27 | exception raised inside except block leaks __context__ | 1 | 3 failed, 40 passed, 201 subtests passed | test_bad_pointer_inputs_fields_and_depths_refuse | CAUGHT |
+| R28 | DatasetNotReleased label exposes raw basename instead of staged_label | 1 | 41 failed, 37 passed, 154 subtests passed | test_candidate_access_by_role_copy_and_pointer_refusal, test_fifo_refuses_without_blocking_and_given_file_opened_once, test_invalid_role_and_bad_path_or_root_refuse, test_path_changed_between_the_check_and_the_open_refuses, test_refusals_leak_no_secrets_and_module_writes_no_output_or_logs, test_staging_folder_and_marker_refuse_directly_and_via_symlink_for_all_roles, test_unreleased_version_file_refuses_even_when_all_keys_are_old | CAUGHT |
+| M01 | unterminated last record line is read as a line | 1 | 1 failed, 39 passed, 183 subtests passed | test_release_record_table_rows | CAUGHT |
+| M02 | record line decoded as UTF-8, not ASCII | 1 | 1 failed, 40 passed, 203 subtests passed | test_release_record_table_rows | CAUGHT |
+| M03 | a released line grants nothing | 1 | 7 failed, 36 passed, 180 subtests passed | test_later_record_lines_take_no_release_away, test_record_line_that_gives_a_name_twice_stops_every_read, test_record_line_with_two_look_alike_names_stops_every_read, test_release_and_crash_transitions, test_release_record_table_rows | CAUGHT |
+| M04 | unreadable record treated as empty | 1 | 46 failed, 37 passed, 161 subtests passed | test_damaged_record_also_stops_an_ordinary_file_with_old_keys, test_record_in_a_closed_folder_stops_every_read, test_record_line_that_gives_a_name_twice_stops_every_read, test_record_line_with_two_look_alike_names_stops_every_read, test_release_record_table_rows | CAUGHT |
+| M05 | current version size not checked | 1 | 1 failed, 40 passed, 203 subtests passed | test_broken_current_pointer_refuses_for_every_role | CAUGHT |
+| M06 | current version sha256 not checked | 1 | 2 failed, 40 passed, 202 subtests passed | test_broken_current_pointer_refuses_for_every_role | CAUGHT |
+| M07 | current version row count not checked | 1 | 1 failed, 40 passed, 203 subtests passed | test_broken_current_pointer_refuses_for_every_role | CAUGHT |
+| M08 | O_NONBLOCK dropped | 1 | 3 failed, 39 passed, 202 subtests passed | test_fifo_refuses_without_blocking_and_given_file_opened_once, test_release_record_table_rows, test_bad_pointer_inputs_fields_and_depths_refuse | CAUGHT |
+| M09 | regular-file check dropped | 1 | 1 failed, 40 passed, 203 subtests passed | test_release_record_table_rows | CAUGHT |
+| M10 | candidate digest not compared | 1 | 2 failed, 40 passed, 202 subtests passed | test_candidate_whose_digest_differs_after_the_name_part_refuses | CAUGHT |
+| M11 | reader opens the candidate pointer (still refused) | 1 | 1 failed, 39 passed, 192 subtests passed | test_candidate_access_by_role_copy_and_pointer_refusal | CAUGHT |
+| M12 | row 9 looks at the given name only | 1 | 3 failed, 40 passed, 201 subtests passed | test_unreleased_version_refuses_when_only_the_given_or_only_the_real_name_is_a_version_name | CAUGHT |
+| M13 | row 9 looks at the real name only | 1 | 3 failed, 40 passed, 201 subtests passed | test_unreleased_version_refuses_when_only_the_given_or_only_the_real_name_is_a_version_name | CAUGHT |
+| M14 | marker looked for in the given name only | 1 | 3 failed, 40 passed, 201 subtests passed | test_staging_folder_and_marker_refuse_directly_and_via_symlink_for_all_roles | CAUGHT |
+| M15 | frontier compare is >= | 1 | 3 failed, 37 passed, 204 subtests passed | test_damaged_candidate_pointer_allows_reader_released_and_refuses_grader_candidate, test_fifo_refuses_without_blocking_and_given_file_opened_once, test_frontier_order_and_stored_last_draw_vs_rows | CAUGHT |
+| M16 | frontier check off | 1 | 9 failed, 35 passed, 198 subtests passed | test_candidate_access_by_role_copy_and_pointer_refusal, test_every_row_is_checked_and_a_very_deep_file_refuses, test_frontier_order_and_stored_last_draw_vs_rows, test_key_order_and_validity_agree_with_pool_contract, test_no_record_current_admitted_other_version_and_late_key_refused, test_refusals_leak_no_secrets_and_module_writes_no_output_or_logs | CAUGHT |
+| M17 | refusal text carries the path | 1 | 12 failed, 39 passed, 193 subtests passed | test_refusals_leak_no_secrets_and_module_writes_no_output_or_logs, test_release_record_table_rows, test_unreleased_version_file_refuses_even_when_all_keys_are_old, test_unreleased_version_refuses_when_only_the_given_or_only_the_real_name_is_a_version_name | CAUGHT |
+| M18 | Admission repr shows the path | 1 | 1 failed, 39 passed, 192 subtests passed | test_candidate_access_by_role_copy_and_pointer_refusal | CAUGHT |
+| M19 | UTF-8 BOM accepted | 1 | 1 failed, 40 passed, 203 subtests passed | test_bad_pointer_inputs_fields_and_depths_refuse | CAUGHT |
+| M20 | closer marker anywhere in the line | 1 | 1 failed, 40 passed, 203 subtests passed | test_release_record_table_rows | CAUGHT |
+| M21 | bad sha256 in a record line ignored | 1 | 2 failed, 40 passed, 202 subtests passed | test_release_record_table_rows | CAUGHT |
+| M22 | NaN accepted in dataset and pointer | 1 | 3 failed, 40 passed, 201 subtests passed | test_rows_without_keys_and_bad_dataset_shapes_refuse, test_bad_pointer_inputs_fields_and_depths_refuse | CAUGHT |
+| M23 | row 4 checks nothing for a wrong digest under the given name | 1 | 3 failed, 40 passed, 201 subtests passed | test_released_bytes_under_a_wrong_version_name_refuse | CAUGHT |
+| M24 | missing-schema line ignored | 1 | 3 failed, 40 passed, 201 subtests passed | test_release_record_table_rows | CAUGHT |
+| M25 | calendar not checked | 1 | 3 failed, 39 passed, 202 subtests passed | test_broken_current_pointer_refuses_for_every_role, test_key_order_and_validity_agree_with_pool_contract, test_bad_pointer_inputs_fields_and_depths_refuse | CAUGHT |
+| M26 | root taken from an environment variable | 1 | 2 failed, 38 passed, 204 subtests passed | test_default_root_is_the_module_repo_root_and_is_used_when_no_root_is_given, test_module_reads_no_environment_or_command_line | CAUGHT |
+| M27 | candidate admitted before the current pointer is needed | 1 | 1 failed, 40 passed, 203 subtests passed | test_broken_current_pointer_refuses_for_every_role | CAUGHT |
+| M28 | module prints | 1 | 1 failed, 39 passed, 204 subtests passed | test_refusals_leak_no_secrets_and_module_writes_no_output_or_logs | CAUGHT |
+| F01 | a repeated JSON name in a record line is accepted | 1 | 20 failed, 40 passed, 184 subtests passed | test_record_line_that_gives_a_name_twice_stops_every_read, test_record_line_with_two_look_alike_names_stops_every_read | CAUGHT |
+| F02 | path is not resolved again after the open | 1 | 1 failed, 40 passed, 203 subtests passed | test_path_changed_between_the_check_and_the_open_refuses | CAUGHT |
+| F03 | open file is not compared with the resolved file | 1 | 1 failed, 40 passed, 203 subtests passed | test_path_changed_between_the_check_and_the_open_refuses | CAUGHT |
+| F04 | row 4 looks at the given name only | 1 | 3 failed, 40 passed, 201 subtests passed | test_released_bytes_under_a_wrong_version_name_refuse | CAUGHT |
+| F05 | a whole last line without its newline is read | 1 | 1 failed, 40 passed, 203 subtests passed | test_release_record_table_rows | CAUGHT |
+| F06 | a whole line closed as torn is read | 1 | 1 failed, 40 passed, 203 subtests passed | test_release_record_table_rows | CAUGHT |
+| F07 | a bad root falls back to the repository | 1 | 6 failed, 40 passed, 198 subtests passed | test_invalid_role_and_bad_path_or_root_refuse | CAUGHT |
+| F08 | NaN accepted in a record line | 1 | 1 failed, 40 passed, 203 subtests passed | test_release_record_table_rows | CAUGHT |
+| T01 | the test helper lets a None or missing root through | 1 | 4 failed, 39 passed, 201 subtests passed | test_none_missing_or_outside_root_or_path_is_refused_before_the_module_runs | CAUGHT |
+| T02 | the test helper lets an outside path or root through | 1 | 7 failed, 39 passed, 198 subtests passed | test_none_missing_or_outside_root_or_path_is_refused_before_the_module_runs | CAUGHT |
+| T03 | the seal lets outside opens through | 1 | 6 failed, 39 passed, 199 subtests passed | test_a_default_root_that_is_the_repository_opens_nothing, test_seal_stops_opens_and_listings_outside_the_temporary_folder | CAUGHT |
+| A01 | staging: only files directly in the folder are refused, not in subfolders | 1 | 2 failed, 40 passed, 202 subtests passed | test_staging_subfolder_and_linked_staging_folder_refuse | CAUGHT |
+| A10 | record that cannot be reached (folder closed) counts as missing | 1 | 1 failed, 39 passed, 204 subtests passed | test_record_in_a_closed_folder_stops_every_read | CAUGHT |
+| A11 | record line with empty schema ignored | 1 | 1 failed, 40 passed, 203 subtests passed | test_release_record_table_rows | CAUGHT |
+| A12 | record line whose schema is not text ignored | 1 | 1 failed, 40 passed, 203 subtests passed | test_release_record_table_rows | CAUGHT |
+| A13 | record line phase of a list type not checked | 1 | 1 failed, 40 passed, 203 subtests passed | test_release_record_table_rows | CAUGHT |
+| A14 | a damaged record does not stop an ordinary file with old keys | 1 | 11 failed, 39 passed, 194 subtests passed | test_damaged_record_also_stops_an_ordinary_file_with_old_keys, test_record_line_with_two_look_alike_names_stops_every_read | CAUGHT |
+| A15 | a later releasing line takes a release away | 1 | 2 failed, 40 passed, 202 subtests passed | test_later_record_lines_take_no_release_away | CAUGHT |
+| A16 | only the last released line counts | 1 | 1 failed, 40 passed, 203 subtests passed | test_later_record_lines_take_no_release_away | CAUGHT |
+| A17 | real_path in the result is the given path, not the resolved one | 1 | 1 failed, 40 passed, 203 subtests passed | test_real_path_names_the_file_behind_a_link | CAUGHT |
+| A18 | same for a released file | 1 | 1 failed, 40 passed, 203 subtests passed | test_real_path_names_the_file_behind_a_link | CAUGHT |
+| A20 | deep dataset file raises RecursionError instead of a refusal | 1 | 2 failed, 39 passed, 203 subtests passed | test_every_row_is_checked_and_a_very_deep_file_refuses | CAUGHT |
+| A32 | rows after the first 1000 not checked | 1 | 2 failed, 39 passed, 201 subtests passed | test_every_row_is_checked_and_a_very_deep_file_refuses | CAUGHT |
+| A33 | bad rows: only the key of the first row is validated | 1 | 2 failed, 39 passed, 202 subtests passed | test_every_row_is_checked_and_a_very_deep_file_refuses | CAUGHT |
+| A35 | staging link: staging folder itself not resolved | 1 | 1 failed, 40 passed, 203 subtests passed | test_staging_subfolder_and_linked_staging_folder_refuse | CAUGHT |
+| A02 | path text not UTF-8 is let through | 1 | 2 failed, 40 passed, 202 subtests passed | test_invalid_role_and_bad_path_or_root_refuse | CAUGHT |
+| A03 | depth limit 128 -> 100 | 1 | 2 failed, 38 passed, 185 subtests passed | test_release_record_table_rows, test_bad_pointer_inputs_fields_and_depths_refuse | CAUGHT |
+| A23 | results can be changed after the check (Admission not frozen) | 1 | 2 failed, 40 passed, 202 subtests passed | test_real_path_names_the_file_behind_a_link | CAUGHT |
+| A37 | module writes to the disk beside the file | 1 | 2 failed, 40 passed, 202 subtests passed | test_real_path_names_the_file_behind_a_link | CAUGHT |
+| TA4 | prefix compare without the separator | 1 | 2 failed, 39 passed, 203 subtests passed | test_none_missing_or_outside_root_or_path_is_refused_before_the_module_runs | CAUGHT |
+| L01 | only exact repeats are refused in a record line | 1 | 10 failed, 40 passed, 194 subtests passed | test_record_line_with_two_look_alike_names_stops_every_read | CAUGHT |
+| L02 | look-alike names: white space not removed | 1 | 5 failed, 40 passed, 199 subtests passed | test_record_line_with_two_look_alike_names_stops_every_read | CAUGHT |
+| L03 | look-alike names: case not ignored | 1 | 6 failed, 40 passed, 198 subtests passed | test_record_line_with_two_look_alike_names_stops_every_read | CAUGHT |
+| L04 | look-alike names: NUL not treated as white space | 1 | 1 failed, 40 passed, 203 subtests passed | test_record_line_with_two_look_alike_names_stops_every_read | CAUGHT |
+| L05 | a look-alike name alone stands for the real name | 1 | 1 failed, 39 passed, 204 subtests passed | test_record_line_with_two_look_alike_names_stops_every_read | CAUGHT |
+| L06 | look-alike names compared by their first five letters | 1 | 1 failed, 39 passed, 204 subtests passed | test_record_line_with_two_look_alike_names_stops_every_read | CAUGHT |
+
+caught: 92/92; not caught: []
+worktree module and test file unchanged: True

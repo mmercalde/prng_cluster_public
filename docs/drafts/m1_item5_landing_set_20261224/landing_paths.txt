@@ -1,0 +1,13 @@
+docs/TODO_CONSOLIDATED.md
+docs/drafts/m1_item5_landing_set_20261224/ATTACK_s692a.md
+docs/drafts/m1_item5_landing_set_20261224/ATTACK_s700a.md
+docs/drafts/m1_item5_landing_set_20261224/PROOF_RECORD.md
+docs/drafts/m1_item5_landing_set_20261224/READY_s708a.md
+docs/drafts/m1_item5_landing_set_20261224/READY_s733a.md
+docs/drafts/m1_item5_landing_set_20261224/READ_s710a.md
+docs/drafts/m1_item5_landing_set_20261224/READ_s738a.md
+docs/drafts/m1_item5_landing_set_20261224/SHA256SUMS
+docs/drafts/m1_item5_landing_set_20261224/broken_rules_results.txt
+docs/drafts/m1_item5_landing_set_20261224/landing_paths.txt
+tests/test_dataset_release.py
+utils/dataset_release.py
