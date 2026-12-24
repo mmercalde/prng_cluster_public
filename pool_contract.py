@@ -17,7 +17,11 @@ Hit rule (WP-3, the grader's, e2e_grader.py validate_pool_values / grade_draw):
 
 Grade states (plan §3.2):
   GRADED_HIT / GRADED_MISS   outcome of the target (date, session) is in / not in the pool
-  PENDING                    the target is not yet in the grading version
+  PENDING                    the target is not yet in the grading version. Row B179: a record that
+                             names a valid target is never given a final state before the
+                             target's row is in the grading version; it is PENDING where a
+                             final state was due (ERROR_STALE and ERROR_SEAL_DAMAGED, which
+                             are not final, can still be given)
   ABSTAINED                  abstain: true (signal gate, empty pool)
   ERROR_MISSING              no record for a target that was due
   ERROR_MALFORMED            bad JSON, bad shape, bad record_sha256 / pool_sha256
@@ -132,6 +136,9 @@ IN_HIT_RATE = (GRADED_HIT, GRADED_MISS)
 # grading dataset sha256). ERROR_TARGET_MISMATCH is final: once the grading version holds a
 # draw before the target that the producer did not have, every later version (a superset)
 # holds it too.
+# Row B179 (owner 2026-12-19 11:08 PM, option (a); 2026-12-22 6:58 PM, no switch): a record that names
+# a valid target gets none of these before the target's row is in the grading version. Where one was due
+# it is PENDING until then (_hold_until_target); a state that is not final is left as it is.
 FINAL_STATES = (GRADED_HIT, GRADED_MISS, ABSTAINED, SUPERSEDED, ERROR_MALFORMED, ERROR_VALUE,
                 ERROR_NOT_FROZEN, ERROR_TARGET_MISMATCH)
 GRADE_MODES = ("live", "replay")
@@ -1308,6 +1315,21 @@ def _grade_one(record, gidx, identity, prod_rows, prod_idx_cache, mode, publicat
                   grading_row_index=hit[1], **base, **extra)
 
 
+def _hold_until_target(g, record, gidx, identity):
+    """Row B179: g, or PENDING in its place when g is final, the record names a valid target and that
+    target is not in the grading version. A final line is never graded again on any version, so one
+    made this early would leave the target's own version with no grade line and its release waiting
+    for ever. ERROR_SEAL_DAMAGED is not final and is never held."""
+    if g["state"] not in FINAL_STATES or not isinstance(record, dict):
+        return g
+    tgt = record.get("target")
+    if not isinstance(tgt, dict) or not valid_target(tgt.get("date"), tgt.get("session")) \
+            or (tgt["date"], tgt["session"]) in gidx.by_key:
+        return g
+    return _grade(PENDING, f"target not yet in the grading version; {g['state']} is held until it is "
+                  f"({g['reason']})", record, identity)
+
+
 def grade_record(record, grading_rows, grading_identity, producer_rows, *, mode="live",
                  publications=None, sealed_utc=None, outcome_known=None):
     """Grade one tfm.e2e.pool.v1 record (plan §3.2).
@@ -1334,8 +1356,10 @@ def grade_record(record, grading_rows, grading_identity, producer_rows, *, mode=
     """
     if isinstance(outcome_known, dict):
         outcome_known = OutcomeKnown(outcome_known)
-    return _grade_one(record, _RowIndex(grading_rows), grading_identity, producer_rows, {}, mode,
-                      publications, sealed_utc, outcome_known)
+    gidx = _RowIndex(grading_rows)
+    g = _grade_one(record, gidx, grading_identity, producer_rows, {}, mode,
+                   publications, sealed_utc, outcome_known)
+    return _hold_until_target(g, record, gidx, grading_identity)
 
 
 def _line_key(obj):
@@ -1503,6 +1527,7 @@ def grade_ledger(entries, grading_rows, grading_identity, producer_rows_for, *,
                                grading_identity,
                                damage={"evidence": [{"code": DMG_RECORD_MALFORMED,
                                                      "ledger_line": lineno, "line_sha256": lsha}]})
+        g = _hold_until_target(g, obj, gidx, grading_identity)       # row B179
         g["ledger_line"] = lineno
         g["line_sha256"] = lsha
         g["first_for_key"] = first_for_key

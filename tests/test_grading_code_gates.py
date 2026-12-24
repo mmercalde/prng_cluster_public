@@ -58,8 +58,10 @@ def check(cond, msg):
 
 def load_mutant(path, old, new, name):
     src = Path(path).read_text()
-    assert src.count(old) >= 1, f"mutant {name}: pattern not found"
-    src = src.replace(old, new)
+    assert isinstance(old, str) or len(old) == len(new), f"mutant {name}: {len(old)} old texts, {len(new)} new"
+    for o, n in ([(old, new)] if isinstance(old, str) else zip(old, new)):   # row B179: or several edits
+        assert src.count(o) >= 1, f"mutant {name}: pattern not found"
+        src = src.replace(o, n)
     mod = types.ModuleType(name)
     mod.__file__ = str(path)
     exec(compile(src, str(path), "exec"), mod.__dict__)
@@ -625,8 +627,14 @@ def main():
         ("U1", u1_states, [("stale check skipped", "        why = _producer_inside(prod_rows, cutoff, gidx)\n",
                             "        why = None\n"),
                            ("frozen check skipped", "        if seal_t >= pub:", "        if False:"),
-                           ("pending graded as miss", 'return _grade(PENDING, "target not yet in the grading version"',
-                            'return _grade(GRADED_MISS, "target not yet in the grading version"'),
+                           # row B179: the hold (_hold_until_target) is a second guard on this, so the
+                           # mutant also lets a counted state through it
+                           ("pending graded as miss",
+                            ('return _grade(PENDING, "target not yet in the grading version"',
+                             '    if g["state"] not in FINAL_STATES or not isinstance(record, dict):\n'),
+                            ('return _grade(GRADED_MISS, "target not yet in the grading version"',
+                             '    if g["state"] not in FINAL_STATES or g["state"] in IN_HIT_RATE '
+                             'or not isinstance(record, dict):\n')),
                            ("record sha not checked", '        if r["record_sha256"] != record_sha256(r):',
                             '        if False:')]),
         ("U2", u2_index_shift, [("lookup by row index", "    hit = gidx.by_key.get(tkey)\n",

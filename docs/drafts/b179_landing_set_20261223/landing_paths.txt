@@ -1,0 +1,11 @@
+pool_contract.py
+tests/test_b179_no_final_before_target.py
+tests/test_grading_code_gates.py
+docs/TODO_CONSOLIDATED.md
+docs/drafts/b179_landing_set_20261223/READY_b179_land.md
+docs/drafts/b179_landing_set_20261223/VERIFY_GEMINI_s656a.md
+docs/drafts/b179_landing_set_20261223/PROOF_LIST_B179.md
+docs/drafts/b179_landing_set_20261223/package_b179_land.diff
+docs/drafts/b179_landing_set_20261223/todo_edit.diff
+docs/drafts/b179_landing_set_20261223/landing_paths.txt
+docs/drafts/b179_landing_set_20261223/SHA256SUMS
