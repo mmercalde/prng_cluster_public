@@ -436,6 +436,14 @@ not the Ultra subscription. Read ~/claude-api-agents/README.md before first use.
      location goes in each READY." A guarded clone gets `chmod -R u+w` on its exact path before `rm -rf`
      (owner 6:12 PM). A removal list puts the in-use check in its own block and the deletes in a second block,
      pasted only after the check prints nothing (owner 7:11 PM).
+     (owner 2026-12-21) "Finished work lives in GitHub. When an item lands and its byte check passes, delete
+     everything of that item outside git, on every machine: its staging, proof clones, scratch, inbox
+     deliverables, evidence copies and agent worktrees. Keep the proof logs that its READY cites until the
+     landing commit records the proof result, then delete those too."
+  6. (owner 2026-12-23 11:05 PM; advisor 11:08 PM) "every script that copies, moves or deletes:
+     `set -euo pipefail` in the first line; source and target typed as full paths; a stop if either is empty,
+     is `/`, or is `/home/michael` itself; no `cd` before a copy; the list of what will be copied and its size
+     is read first; the size is checked after."
 - **Base sha (owner rules, 2026-12-19 9:47 PM).**
   1. Every brief names BASE_SHA; the agent's first command checks its worktree HEAD equals it and stops if not.
   2. Every launch report line states "base <sha>, main <sha>".
