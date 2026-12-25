@@ -1,0 +1,13 @@
+docs/TODO_CONSOLIDATED.md
+docs/drafts/m1_stage_release_env_s841a/LANDING_s841a.md
+docs/drafts/m1_stage_release_env_s841a/PROOF_LIST_s841a.md
+docs/drafts/m1_stage_release_env_s841a/READY_s841a.md
+docs/drafts/m1_stage_release_env_s841a/SHA256SUMS
+docs/drafts/m1_stage_release_env_s841a/landing_list.txt
+docs/drafts/m1_stage_release_env_s841a/landing_paths.txt
+docs/drafts/m1_stage_release_env_s841a/package_s841a.diff
+docs/drafts/m1_stage_release_env_s841a/records/ATTACK_s843a.md
+docs/drafts/m1_stage_release_env_s841a/todo_edit.diff
+docs/drafts/m1_stage_release_env_s841a/todo_edit_hash_filled.diff
+scripts/stage_release.py
+tests/test_stage_release_k3.py

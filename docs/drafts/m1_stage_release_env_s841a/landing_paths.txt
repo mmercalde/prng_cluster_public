@@ -1,0 +1,26 @@
+# Landing set of the card setting of the stage tool (s844a, 2026-12-25). Base = e08f9ba644ac26539ce91c08cf7dad38e92a5394 (main) + item 6 (package_i6_land.diff).
+# 13 repository paths in ONE commit, the ordinary way (scripts/owner_land.py): none is in HAND_LANDED_FILES or HAND_LANDED_DIRS
+#   (scripts/owner_land.py:86-87) or GOVERNED_FILES (scripts/gate12_parity_gate.py:174-185); none is under docs/exchange/.
+# sha256 and line count = the file after the commit, made on git archive trees. "was" = first 8 on the base.
+#
+# Package (two paths; source package_s841a.diff), on the base: no offset; the same sums behind items 6, 18 and 16
+modify  cbe8c94e0afd60f9a1fbd0fa0ec5813f74b2f8a7ae5855e85d42779c22653c93    1494  was 491d222d scripts/stage_release.py
+modify  0dcab404764a59b1e451cfebb38747b19fcb13b46355e35b4002b77016c84c48    1264  was 60f575d1 tests/test_stage_release_k3.py
+#
+# The to-do (source todo_edit.diff or todo_edit_hash_filled.diff, the same result). The sum is on plain e08f9ba, before @DATE@ and @HASH@
+#   are filled in. Item 6's own to-do edit does not apply there and has to be remade, so the sum at the landing will be another one.
+modify  df1d91049b26101ac4aa773ac1e53997674315729865a8fe4b59ef304429b3af    1181  was 75b4a3bb docs/TODO_CONSOLIDATED.md
+#
+# This folder (sums in SHA256SUMS; records/ATTACK_s843a.md is a one-line place holder until the lead puts the attack there)
+new     in SHA256SUMS  docs/drafts/m1_stage_release_env_s841a/LANDING_s841a.md
+new     in SHA256SUMS  docs/drafts/m1_stage_release_env_s841a/PROOF_LIST_s841a.md
+new     in SHA256SUMS  docs/drafts/m1_stage_release_env_s841a/READY_s841a.md
+new     in SHA256SUMS  docs/drafts/m1_stage_release_env_s841a/SHA256SUMS
+new     in SHA256SUMS  docs/drafts/m1_stage_release_env_s841a/landing_list.txt
+new     in SHA256SUMS  docs/drafts/m1_stage_release_env_s841a/landing_paths.txt
+new     in SHA256SUMS  docs/drafts/m1_stage_release_env_s841a/package_s841a.diff
+new     in SHA256SUMS  docs/drafts/m1_stage_release_env_s841a/records/ATTACK_s843a.md
+new     in SHA256SUMS  docs/drafts/m1_stage_release_env_s841a/todo_edit.diff
+new     in SHA256SUMS  docs/drafts/m1_stage_release_env_s841a/todo_edit_hash_filled.diff
+#
+# A PROOF_RECORD.md added by the finisher is one path more.

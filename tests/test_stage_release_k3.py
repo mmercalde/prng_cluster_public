@@ -27,6 +27,8 @@ Owner:  grade before release (logs/e2e_session/OWNER_RULING_next_work_20261126.t
                    before any retry: stage finishes the record under the lock; one completed
                    record per moved pointer, grade refs kept
   KE7  lane A interface candidate_status(); Publications sees the candidate's version file
+  KE8  a step that WATCHER starts in a practice workspace has the card setting WATCHER was given
+  KE9  the tool run as a program hides the card before the project modules load
   KX0  CONTROL (not a gate): default byte-identity against the base pool_contract
 
 Run:  python3 -u tests/test_stage_release_k3.py                 all gates
@@ -1054,6 +1056,95 @@ def test_KE7_lane_a_interface():
     return {"pending_after_stage": s1["pending"], "pending_after_release": s2["pending"]}
 
 
+_KE8_WATCHER = '''
+import json, sys
+from pathlib import Path
+from types import SimpleNamespace
+code, ws, probe = sys.argv[1:4]
+sys.path.insert(0, code)
+from agents import watcher_agent as A, watcher_loop as L
+import pool_contract
+A.REPO_ROOT, L.__file__ = ws, ws + "/agents/watcher_loop.py"
+L.load_workspace = lambda *a, **k: SimpleNamespace(root=ws)
+L.require_practice_running = lambda root: None
+
+class Watcher(A.WatcherAgent):
+    def __init__(self, config):
+        pass
+
+    def _write_progress_atomic(self, *a, **k):
+        pass
+
+def approved(watcher, args):
+    # main() has imported the practice runner itself by now; this is the start of a real step.
+    assert "scripts.practice.run_practice_loop" in sys.modules
+    return watcher._run_step_streaming([sys.executable, probe], 5, 60).returncode
+
+A.WatcherAgent, L.main_entry = Watcher, approved
+
+class Finder:
+    """The runner's workspace check is not under test: replaced as soon as main() has loaded it."""
+    def find_spec(self, name, path=None, target=None):
+        if name != "scripts.practice.run_practice_loop":
+            return None
+        sys.meta_path.remove(self)
+        import importlib.util
+        spec = importlib.util.find_spec(name)
+        run = spec.loader.exec_module
+        def load(module):
+            run(module)
+            module.receivers = lambda out: None
+        spec.loader.exec_module = load
+        return spec
+
+sys.meta_path.insert(0, Finder())
+sys.argv = ["watcher_agent", "--approve-loop", "made-up", "--request-id", "made-up"]
+A.main()
+'''
+_CARD_PROBE = ("import json, os\nfrom pathlib import Path\n"
+               "Path(__file__).with_name('seen.json').write_text("
+               "json.dumps(os.environ.get('CUDA_VISIBLE_DEVICES')))\n")
+
+
+def _card_env(value):
+    env = {k: v for k, v in os.environ.items() if k != "CUDA_VISIBLE_DEVICES"}
+    return env if value is None else dict(env, CUDA_VISIBLE_DEVICES=value)
+
+
+def test_KE8_step_keeps_watchers_card_setting():
+    """WATCHER's own main() approves a retrain in a made-up practice workspace and starts a small
+    program as the step: not set stays not set, 0 stays 0, empty stays empty."""
+    w = fresh("ke8")
+    (w / "loop_workspace.json").write_text(json.dumps({"practice": {}}))
+    (w / "watcher.py").write_text(_KE8_WATCHER)
+    (w / "step.py").write_text(_CARD_PROBE)
+    got = {}
+    for name, value in (("not set", None), ("0", "0"), ("empty", "")):
+        (w / "seen.json").unlink(missing_ok=True)
+        r = subprocess.run([PY, "-B", str(w / "watcher.py"), str(CODE), str(w), str(w / "step.py")],
+                           capture_output=True, text=True, cwd=w, env=_card_env(value), timeout=120)
+        check(r.returncode == 0 and (w / "seen.json").exists(), "KE8",
+              f"{name}: no step ran, rc {r.returncode} {r.stdout[-300:]} {r.stderr[-300:]}")
+        got[name] = json.loads((w / "seen.json").read_text())
+        check(got[name] == value, "KE8", f"WATCHER was started with {name}, the step got {got[name]!r}")
+    return got
+
+
+def test_KE9_program_hides_card_first():
+    """Run as a program, the tool hides the card before the first project module (here a made-up
+    pool_contract that writes down what it sees and stops)."""
+    w = fresh("ke9")
+    (w / "scripts").mkdir()
+    shutil.copy(CODE / SRF, w / SRF)
+    (w / "pool_contract.py").write_text(_CARD_PROBE + "raise SystemExit(7)\n")
+    r = subprocess.run([PY, "-B", str(w / SRF), "--root", str(w), "--stream-id", "made-up"],
+                       capture_output=True, text=True, cwd=w, env=_card_env(None), timeout=120)
+    check(r.returncode == 7, "KE9", f"rc {r.returncode} {r.stderr[-300:]}")
+    seen = json.loads((w / "seen.json").read_text())
+    check(seen == "", "KE9", f"the project module saw {seen!r}")
+    return {"seen": seen}
+
+
 def control_KX0_default_parity():
     """CONTROL, not a gate (green on base and candidate by design): the base pool_contract
     (BASELINE_REV) and this one give identical bytes for K1 first writes, identical
@@ -1101,6 +1192,7 @@ GATES = [test_KD1_retry_after_failed_file_fsync, test_KD2_directory_fsync_error_
          test_KD5_malformed_publication_key, test_KD6_intakes_serialised,
          test_KE1_dry_run_default, test_KE2_write_ahead_order, test_KE3_no_values,
          test_KE4_loop_one_draw, test_KE5_refusals, test_KE6_release_crash, test_KE7_lane_a_interface,
+         test_KE8_step_keeps_watchers_card_setting, test_KE9_program_hides_card_first,
          control_KX0_default_parity]
 
 

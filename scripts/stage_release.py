@@ -127,9 +127,8 @@ if __name__ == "__main__":
     if _cli_args.real and not os.path.lexists(Path(__file__).resolve().parents[1] / REAL_CONFIG_REL):
         print("REFUSED: REAL_DISABLED", file=sys.stderr, flush=True)
         sys.exit(EXIT_REFUSED)
-
-
-os.environ.setdefault("CUDA_VISIBLE_DEVICES", "")
+    # Only for this command line: an importer (WATCHER) hands its environment to every step.
+    os.environ.setdefault("CUDA_VISIBLE_DEVICES", "")
 
 _REPO = Path(__file__).resolve().parents[1]
 if str(_REPO) not in sys.path:

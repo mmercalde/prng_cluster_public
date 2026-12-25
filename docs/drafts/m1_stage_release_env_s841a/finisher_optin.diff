@@ -1,0 +1,12 @@
+diff --git a/tests/test_practice_streams.py b/tests/test_practice_streams.py
+index f5c4557..0cac7e7 100644
+--- a/tests/test_practice_streams.py
++++ b/tests/test_practice_streams.py
+@@ -830,6 +830,7 @@ def test_opt_in_no_importer():
+              "--", "*.py", "*.sh", "agent_manifests", "configs", ":!docs",
+              ":!scripts/practice/practice_streams.py", ":!tests/test_practice_streams.py",
+              ":!tests/test_practice_loop_item54.py", ":!tests/test_why_report_flags.py",
++             ":!tests/test_stage_release_k3.py",
+              ":!data", ":!logs", ":!inputs_launcher")
+     A(p.returncode in (0, 1), "A-OPTIN", p.stderr)
+     A(p.stdout.split() == ["agents/watcher_agent.py", runner],
