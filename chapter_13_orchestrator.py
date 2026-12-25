@@ -412,6 +412,19 @@ class Chapter13Orchestrator:
     # MAIN CYCLE
     # =========================================================================
     
+    def _request_approval(self, evaluation):
+        from agents.watcher_dispatch import RETRAIN_STEPS, publish_request_binding
+
+        manager = self.trigger_manager
+        policy = self.policies.get("retrain_histories")
+        if (isinstance(policy, dict) and policy.get("mode") == "on"
+                and getattr(manager, "approval_requests", "actionable") == "actionable"
+                and manager._get_steps_for_action(evaluation.action) == RETRAIN_STEPS):
+            ref = publish_request_binding(self._last_sealed_grading, Path.cwd())
+            if ref is not None:
+                return manager.request_approval(evaluation, retrain_grade=ref)
+        return manager.request_approval(evaluation)
+
     def run_cycle(self, held_lock: Optional[contextlib.ExitStack] = None) -> Dict[str, Any]:
         """
         Run a single Chapter 13 feedback cycle.
@@ -612,7 +625,7 @@ class Chapter13Orchestrator:
                         "evidence": approval.grade_reference(binding_cycle, _sg) if _sealed_cycle else None,
                     }
                 try:
-                    manager.request_approval(trigger_eval)
+                    self._request_approval(trigger_eval)
                 finally:
                     if bind_draw:
                         del manager.trigger_approval_context

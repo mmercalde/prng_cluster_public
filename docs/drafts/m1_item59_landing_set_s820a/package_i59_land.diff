@@ -1,0 +1,2093 @@
+diff --git a/agents/watcher_agent.py b/agents/watcher_agent.py
+index 6a0b6ec..da9beda 100644
+--- a/agents/watcher_agent.py
++++ b/agents/watcher_agent.py
+@@ -5339,11 +5339,10 @@ class WatcherAgent:
+                 % (request_id, steps_to_run)
+             )
+ 
+-            # Dispatch via existing run_pipeline()
+-            start_step = min(steps_to_run)
+-            end_step = max(steps_to_run)
+             try:
+-                result = self.run_pipeline(start_step, end_step)
++                from agents.watcher_dispatch import run_pending
++
++                result = run_pending(self, steps_to_run, request)
+             except Exception:
+                 logger.exception("[WATCHER][APPROVAL] Pipeline raised for %s", request_id)
+                 result = {"success": False}
+@@ -5358,7 +5357,8 @@ class WatcherAgent:
+                     "pending. Once the block named in the text before this one is lifted: "
+                     "watcher_agent.py --approve")
+                 return True
+-            if isinstance(result, dict) and result.get("safety_start_blocked"):
++            if isinstance(result, dict) and (result.get("safety_start_blocked")
++                                             or result.get("retrain_approval_refused")):
+                 self._approval_stays_pending(request, approval_path)
+                 return True
+ 
+@@ -5597,6 +5597,8 @@ def main(*, legacy_clear=False):
+     parser.add_argument("--dispatch-learning-loop", type=str, nargs="?",
+                         const="steps_3_5_6", metavar="SCOPE",
+                         help="Dispatch learning loop (default: steps_3_5_6)")
++    parser.add_argument("--retrain-request", metavar="JSON_FILE",
++                        help="Already version-bound request for --dispatch-learning-loop")
+     parser.add_argument("--process-requests", action="store_true",
+                         help="Process pending watcher_requests/*.json")
+     parser.add_argument("--dry-run", action="store_true",
+@@ -5640,6 +5642,18 @@ def main(*, legacy_clear=False):
+     parser.add_argument("--applied-record-dir", type=str, default="logs/watcher_applied", help="[N1] directory of the applied-values record (used only with --applied-record on)")
+     parser.add_argument("--applied-record-lock-timeout-s", type=float, default=5.0, help="[N1] seconds to wait for the record lock; on timeout that write is skipped and reported, the step is not changed")
+     args = parser.parse_args()
++    if args.retrain_request is not None:
++        from agents.watcher_dispatch import retrain_option_error
++
++        reason = retrain_option_error(args.retrain_request, args.dispatch_learning_loop, args.dry_run)
++        if (args.status or args.stop or args.explain is not None or args.approve or args.evaluate
++                or args.run_pipeline or args.daemon or args.dispatch_selfplay or args.process_requests
++                or args.step1_search_open or args.step1_search_close or args.step1_search_status
++                or args.halt or args.clear_halt or _watcher_loop.loop_mode_requested(args)):
++            reason = "cannot be combined with another command"
++        if reason:
++            print(f"ERROR: --retrain-request {reason}", flush=True)
++            sys.exit(2)
+ 
+     # [R-2 WATCHER SAFETY 2026-11-11] --dry-run must never launch. Only the
+     # three dispatch modes honour it; these three modes start real work and
+@@ -5919,9 +5933,10 @@ def main(*, legacy_clear=False):
+         print(f"Dispatching pipeline: step {min(steps)} → {max(steps)}")
+         print()
+ 
+-        # Dispatch
+         try:
+-            result = watcher.run_pipeline(min(steps), max(steps))
++            from agents.watcher_dispatch import run_pending
++
++            result = run_pending(watcher, steps, request)
+         except Exception:
+             logger.exception("[WATCHER][APPROVAL] Pipeline raised for %s", request_id)
+             result = {"success": False}
+@@ -5934,6 +5949,9 @@ def main(*, legacy_clear=False):
+             print(f"NOT RUN: {result['error']}\nThe request stays pending.")
+             sys.exit(3)
+ 
++        if isinstance(result, dict) and result.get("retrain_approval_refused"):
++            print(f"ERROR: {result['error']}")
++            sys.exit(2)
+         if isinstance(result, dict) and result.get("safety_start_blocked"):
+             print(f"NOT RUN: {result['error']}\nThe request stays pending.")
+             sys.exit(APPROVAL_HALT_EXIT_CODE)
+@@ -6024,8 +6042,10 @@ def main(*, legacy_clear=False):
+         sys.exit(0 if ok else 1)
+     elif hasattr(args, "dispatch_learning_loop") and args.dispatch_learning_loop:
+         dry = getattr(args, "dry_run", False)
+-        ok = watcher.dispatch_learning_loop(
+-            scope=args.dispatch_learning_loop, dry_run=dry)
++        from agents.watcher_dispatch import dispatch_learning_entry
++
++        ok = dispatch_learning_entry(
++            watcher, args.dispatch_learning_loop, dry, args.retrain_request, parser)
+         sys.exit(0 if ok else 1)
+     elif hasattr(args, "process_requests") and args.process_requests:
+         dry = getattr(args, "dry_run", False)
+diff --git a/agents/watcher_dispatch.py b/agents/watcher_dispatch.py
+index e3e259d..e71a139 100644
+--- a/agents/watcher_dispatch.py
++++ b/agents/watcher_dispatch.py
+@@ -58,11 +58,41 @@ import shutil
+ import subprocess
+ import sys
+ import time
++import tempfile
+ from datetime import datetime
+ from typing import Optional
+ 
++from miner.dataset_authority import DatasetAuthorityError
++from utils import dataset_histories as histories
++from utils.step2_config import Step2ConfigError
++
+ logger = logging.getLogger("watcher_dispatch")
+ 
++RETRAIN_STEPS = [3, 5, 6]
++
++
++class Refused(RuntimeError):
++    """The request has no verified history handoff."""
++
++
++class RepairableRefusal(Refused):
++    """The same request can run after its workspace is repaired."""
++
++
++class RetrainHalted(RuntimeError):
++    """A person can submit the same approval after the stop is lifted."""
++
++    def __init__(self):
++        super().__init__("No step ran. Give the request again after the safety halt is lifted.")
++
++
++def _retrain_refusals():
++    """utils.gate_reservation is loaded when a retrain is refused, not when WATCHER is loaded."""
++    from utils.gate_reservation import ReservationError
++    return (Refused, OSError, ValueError, KeyError, TypeError, DatasetAuthorityError,
++            histories.HistoryBuildError, ReservationError, Step2ConfigError)
++
++
+ # ---------------------------------------------------------------------------
+ # Lazy import for bundle_factory — avoids circular imports at module load
+ # ---------------------------------------------------------------------------
+@@ -285,9 +315,224 @@ def dispatch_selfplay(self, request: dict, dry_run: bool = False) -> bool:
+ # B2: dispatch_learning_loop()  (~65 lines)
+ # ===========================================================================
+ 
++def read_object(path):
++    obj = json.loads(Path(path).read_bytes())
++    if not isinstance(obj, dict):
++        raise Refused(f"{path} must contain a JSON object")
++    return obj
++
++
++def enabled_policy(root=".", *, settings=None):
++    from chapter_13_triggers import read_retrain_histories_policy
++
++    try:
++        return read_retrain_histories_policy(root, settings=settings)
++    except ValueError as exc:
++        raise Refused(str(exc)) from exc
++
++
++def _request_input_path(path, root, field):
++    if not isinstance(path, (str, Path)) or not path:
++        raise Refused(f"{field} must name a file")
++    path = Path(path)
++    if not path.is_absolute() or not path.resolve().is_relative_to(root):
++        raise Refused(f"{field}: {path} must resolve inside {root}")
++    return path
++
++
++def _check_requested_draw(frozen, ref):
++    from pool_contract import draw_key, load_rows
++
++    if (ref.get("version_id"), ref.get("dataset_sha256")) != (frozen.version_id, frozen.sha256):
++        raise Refused("request binding is for a different frozen version")
++    target = ref.get("target")
++    if not isinstance(target, dict) or not all(
++            isinstance(target.get(key), str) and target[key] for key in ("date", "session")):
++        raise Refused("target must contain date and session strings")
++    date, session = target["date"], target["session"]
++    if not any(draw_key(row) == (date, session) for row in load_rows(frozen.path)):
++        raise Refused(f"{frozen.version_id} does not contain requested draw {date}:{session}")
++
++
++def publish_request_binding(source, root):
++    """Snapshot the dataset pointer for the version and draw named by Chapter 13."""
++    from agents.watcher_loop import write_json_atomic
++    from miner import dataset_authority as DA
++
++    if not source:
++        return None
++    try:
++        pointer_value = source.get("dataset_pointer")
++        if not isinstance(pointer_value, str) or not pointer_value:
++            raise Refused("dataset_pointer must name a file")
++        pointer = _request_input_path(Path(pointer_value).absolute(), root, "dataset_pointer")
++        with tempfile.NamedTemporaryFile(dir=pointer.parent, prefix="retrain_snapshot_",
++                                         suffix=".json", delete=False) as dst:
++            snapshot = Path(dst.name)
++        try:
++            write_json_atomic(snapshot, read_object(pointer))
++            frozen = DA.resolve_pointer(str(snapshot))
++            _request_input_path(frozen.path, root, "frozen dataset")
++            ref = {"snapshot_pointer": {"path": str(snapshot), "sha256": frozen.manifest_sha256},
++                   "version_id": source.get("grading_version_id"),
++                   "dataset_sha256": source.get("grading_dataset_sha256"),
++                   "target": source.get("due_target")}
++            _check_requested_draw(frozen, ref)
++        except _retrain_refusals():
++            snapshot.unlink(missing_ok=True)
++            raise
++        return ref
++    except _retrain_refusals() as exc:
++        logger.warning("Chapter 13 retrain request has no version binding: %s", exc)
++        return None
++
++
++def _request_dataset(request, root):
++    from miner import dataset_authority as DA
++
++    ref = request.get("retrain_grade") if isinstance(request, dict) else None
++    if not isinstance(ref, dict):
++        raise Refused("enabled retrain requires a version binding in retrain_grade")
++    snap = ref.get("snapshot_pointer")
++    if not isinstance(snap, dict) or not isinstance(snap.get("sha256"), str):
++        raise Refused("snapshot_pointer must contain path and sha256 strings")
++    pointer = _request_input_path(snap.get("path"), root, "snapshot_pointer.path")
++    frozen = DA.resolve_pointer(str(pointer))
++    if frozen.manifest_sha256 != snap["sha256"]:
++        raise Refused("snapshot hash does not match the request")
++    _request_input_path(frozen.path, root, "frozen dataset")
++    _check_requested_draw(frozen, ref)
++    return frozen
++
++
++def run_pending(watcher, steps, request, params=None, *, manager=False):
++    """Keep the legacy pipeline call when the request route is disabled."""
++    try:
++        enabled = steps == RETRAIN_STEPS and enabled_policy() is not None
++    except Refused as exc:
++        logger.warning("Retrain request %s refused: %s", (request or {}).get("request_id"), exc)
++        return {"success": False, "error": str(exc)}
++    if enabled:
++        from agents.safety import check_safety
++        from chapter_13_triggers import read_trigger_policy, select_trigger_approver
++
++        if select_trigger_approver(read_trigger_policy(Path("watcher_policies.json"))) == "watcher":
++            logger.error("Retrain approval requires the WATCHER approval store in watcher mode")
++            return {"success": False,
++                    "error": "Retrain approval requires the WATCHER approval store in watcher mode",
++                    "retrain_approval_refused": True}
++
++        try:
++            if _halt_requested(watcher) or not check_safety():
++                raise RetrainHalted()
++            return {"success": watcher.dispatch_learning_loop(
++                scope="steps_3_5_6", request=request, _person_approval=True)}
++        except RetrainHalted as exc:
++            if manager:
++                raise
++            logger.warning("%s", exc)
++            return {"success": False, "safety_start_blocked": True, "error": str(exc)}
++    if params is None and not manager:
++        return watcher.run_pipeline(min(steps), max(steps))
++    return watcher.run_pipeline(min(steps), max(steps), params)
++
++
++def _request_step_params(watcher, frozen, folder):
++    from agents.watcher_agent import STEP_MANIFESTS
++    from utils.step2_config import load_pinned
++
++    paths = {part: str(folder / name) for part, name in
++             (("train", histories.TRAIN_NAME), ("holdout", histories.HOLDOUT_NAME))}
++    params = {
++        3: {"train_history": paths["train"], "holdout_history": paths["holdout"]},
++        5: {"lottery_data": paths["train"], "holdout_history": paths["holdout"]},
++        6: {"lottery_history": frozen.path},
++    }
++    manifests_dir = Path(watcher.config.manifests_dir)
++    defaults_by_step = {}
++    for step, overrides in params.items():
++        manifest = manifests_dir / STEP_MANIFESTS[step]
++        defaults = read_object(manifest).get("default_params")
++        if not isinstance(defaults, dict):
++            raise Refused(f"Step {step} {manifest}: default_params must be an object")
++        defaults_by_step[step] = defaults
++        missing = overrides.keys() - defaults.keys()
++        if missing:
++            raise Refused(f"Step {step} {manifest} lacks {', '.join(sorted(missing))}")
++    score_defaults = defaults_by_step[3]
++    fit_defaults = defaults_by_step[5]
++    # On is the existing worker transport for non-default paths. Off jobs
++    # read the shared copies even if the scoring launcher takes both flags.
++    if score_defaults.get("step2_apply") != "on":
++        raise Refused("Step 3 needs step2_apply=on to dispatch the request histories")
++    if fit_defaults.get("step2_apply") != "on":
++        raise Refused("Step 5 needs step2_apply=on to accept Step 3's stamped rows")
++    for field in ("config", "survivors"):
++        if not isinstance(score_defaults.get(field), str) or not score_defaults[field]:
++            raise Refused(f"Step 3 default_params.{field} must name a file")
++    score_pin = load_pinned(score_defaults["config"], expect_npz=score_defaults["survivors"])
++    fit_config = fit_defaults.get("step2_config")
++    if fit_config is None:
++        fit_config = "optimal_scorer_config.json"  # Step 5's CLI default
++    try:
++        fit_pin = load_pinned(fit_config)
++    except (Step2ConfigError, OSError, ValueError, TypeError) as exc:
++        raise Refused(f"Step 5 step2_config: {exc}") from exc
++    if fit_pin.digest != score_pin.digest:
++        raise Refused("Step 5 step2_config pin differs from Step 3 config")
++    return params
++
++
++def _verify_request_histories(folder, frozen, built):
++    from miner.dataset_authority import sha256_file
++
++    if sha256_file(frozen.path) != frozen.sha256:
++        raise Refused(f"{frozen.path}: frozen dataset hash changed after preparation")
++    check = histories.verify_histories(str(folder), frozen.sha256)
++    if not check.ok:
++        raise Refused(check.reason)
++    if check.record != built:
++        raise Refused(f"{folder}: history build record changed after preparation")
++
++
++def _dispatch_bound_request(watcher, request, steps, scope, run_id, build_context, approval_hook):
++    from miner import dataset_authority as DA
++
++    root = Path.cwd()
++    try:
++        frozen = _request_dataset(request, root)
++        requests = root / "watcher_requests"
++        requests.mkdir(exist_ok=True)
++        folder = Path(tempfile.mkdtemp(dir=requests, prefix=f"{run_id}_"))
++        built = histories.build_from_frozen(frozen, str(folder))
++        try:
++            _verify_request_histories(folder, frozen, built)
++            params = _request_step_params(watcher, frozen, folder)
++            previous_force = getattr(watcher.config, "force_steps", None)
++            previous_freeze = DA.get_frozen_dataset()
++            DA.freeze_run_dataset(frozen, run_label=run_id)
++        except _retrain_refusals() as exc:
++            raise RepairableRefusal(str(exc)) from exc
++    except _retrain_refusals():
++        if _halt_requested(watcher):
++            raise RetrainHalted() from None
++        raise
++    try:
++        watcher.config.force_steps = set(steps)
++        return _dispatch_learning_steps(
++            watcher, steps, scope, run_id, build_context, params,
++            verify=lambda: _verify_request_histories(folder, frozen, built),
++            _approval_hook=approval_hook)
++    finally:
++        watcher.config.force_steps = previous_force
++        if previous_freeze is None:
++            DA.clear_frozen_dataset()
++
++
+ def dispatch_learning_loop(self, scope: str = "steps_3_5_6",
+                            request: Optional[dict] = None,
+-                           dry_run: bool = False, *, _approval_hook=None) -> bool:
++                           dry_run: bool = False, *, _approval_hook=None,
++                           _person_approval=False) -> bool:
+     """Execute partial or full pipeline rerun.
+ 
+     Default scope is Steps 3→5→6 (scoring → anti-overfit → prediction).
+@@ -308,9 +553,6 @@ def dispatch_learning_loop(self, scope: str = "steps_3_5_6",
+     Returns:
+         True if all steps completed successfully, False otherwise.
+     """
+-    # Import here to avoid circular reference at top level
+-    from agents.watcher_agent import STEP_MANIFESTS
+-
+     build_llm_context = _get_build_llm_context()
+     run_id = f"learning_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
+ 
+@@ -350,14 +592,62 @@ def dispatch_learning_loop(self, scope: str = "steps_3_5_6",
+         logger.warning(f"[{run_id}] Halt flag present ({_halt}) — aborting learning loop")
+         if _approval_hook is not None:
+             _approval_hook.prevented = "HALTED_AT_DISPATCH"
++        elif _person_approval:
++            raise RetrainHalted()
+         return False
+ 
++    if steps == RETRAIN_STEPS:
++        try:
++            settings = None if _approval_hook is None else _approval_hook.policies
++            if enabled_policy(settings=settings) is not None:
++                if _approval_hook is not None:
++                    request = _approval_hook.request
++                return _dispatch_bound_request(self, request, steps, scope, run_id,
++                                               build_llm_context, _approval_hook)
++            if request is not None:
++                raise Refused("retrain_histories.mode changed before dispatch")
++        except RetrainHalted as exc:
++            if _approval_hook is not None:
++                _approval_hook.prevented = "HALTED_BEFORE_STEP"
++            elif _person_approval:
++                raise
++            else:
++                logger.warning("%s", exc)
++            return False
++        except _retrain_refusals() as exc:
++            name = request.get("request_id") if isinstance(request, dict) else None
++            _log_dispatch_decision(self, run_id, "learning_loop", "STEP_FAILED", {"error": str(exc)})
++            if _approval_hook is not None and _approval_hook.first:
++                from utils.gate_reservation import ReservationError
++                retryable = isinstance(exc, (RepairableRefusal, ReservationError, OSError))
++                _approval_hook.retrain_refusal = (str(exc), retryable)
++            else:
++                logger.warning("[%s] Retrain request %s refused: %s", run_id, name or run_id, exc)
++            return False
++    return _dispatch_learning_steps(self, steps, scope, run_id, build_llm_context,
++                                    _approval_hook=_approval_hook)
++
++
++def _dispatch_learning_steps(self, steps, scope, run_id, build_llm_context,
++                             params=None, *, verify=None, _approval_hook=None):
++    from agents.watcher_agent import STEP_MANIFESTS
++
+     completed_steps = []
+     gpu_heavy_steps = {3, 4, 5}  # Steps that benefit from freed VRAM
+ 
+     for step in steps:
+-        logger.info(f"[{run_id}] ═══ Step {step} starting ═══")
++        if verify is not None:
++            verify()
++            halt = _halt_requested(self)
++            if halt:
++                logger.warning("[%s] Halt flag present (%s) before Step %s", run_id, halt, step)
++                if _approval_hook is not None:
++                    _approval_hook.prevented = "HALTED_BEFORE_STEP"
++                elif not completed_steps:
++                    raise RetrainHalted()
++                return False
+ 
++        logger.info(f"[{run_id}] ═══ Step {step} starting ═══")
+         is_gpu_heavy = step in gpu_heavy_steps
+ 
+         # ── Free VRAM for GPU-heavy steps ────────────────────────
+@@ -366,8 +656,9 @@ def dispatch_learning_loop(self, scope: str = "steps_3_5_6",
+ 
+         # ── Execute step ─────────────────────────────────────────
+         try:
+-            results = (self.run_step(step) if _approval_hook is None
+-                       else self.run_step(step, _loop=_approval_hook))
++            args = (step,) if params is None else (step, params[step])
++            results = (self.run_step(*args) if _approval_hook is None
++                       else self.run_step(*args, _loop=_approval_hook))
+         except Exception as e:
+             logger.error(f"[{run_id}] Step {step} exception: {e}")
+             results = None
+@@ -925,6 +1216,51 @@ def bind_to_watcher(watcher_cls):
+ # Standalone CLI (for independent testing)
+ # ===========================================================================
+ 
++def retrain_option_error(path, scope, dry_run):
++    if path is None:
++        return None
++    if dry_run:
++        return "cannot be used with --dry-run"
++    if scope != "steps_3_5_6":
++        return "requires --dispatch-learning-loop with scope steps_3_5_6"
++    try:
++        if enabled_policy() is None:
++            return "requires retrain_histories.mode=on"
++        from chapter_13_triggers import read_trigger_policy, select_trigger_approver
++
++        if select_trigger_approver(read_trigger_policy(Path("watcher_policies.json"))) == "watcher":
++            return "requires the WATCHER approval store in watcher mode"
++    except Refused as exc:
++        return str(exc)
++    return None
++
++
++def dispatch_learning_entry(watcher, scope, dry_run, request_path, parser):
++    if request_path is None:
++        return watcher.dispatch_learning_loop(scope=scope, dry_run=dry_run)
++    reason = retrain_option_error(request_path, scope, dry_run)
++    if reason:
++        print(f"ERROR: --retrain-request {reason}", flush=True)
++        return False
++    try:
++        request = read_object(request_path)
++    except (OSError, ValueError, Refused) as exc:
++        if Path(request_path).is_file():
++            _archive_request(None, request_path, "FAILED")
++        parser.error(f"cannot read retrain request {request_path}: {exc}")
++    if request.get("bound_schema") is not None or request.get("status") != "pending":
++        print("ERROR: --retrain-request requires a pending person-mode request", flush=True)
++        return False
++    try:
++        ok = watcher.dispatch_learning_loop(scope=scope, dry_run=dry_run, request=request,
++                                            _person_approval=True)
++    except RetrainHalted as exc:
++        print(str(exc), flush=True)
++        return False
++    _archive_request(watcher, request_path, "COMPLETED" if ok else "FAILED")
++    return ok
++
++
+ def _standalone_cli():
+     """Standalone CLI for testing dispatch without modifying watcher_agent.py.
+ 
+@@ -947,6 +1283,8 @@ def _standalone_cli():
+                         const="steps_3_5_6", metavar="SCOPE",
+                         help="Dispatch learning loop "
+                              "(default: steps_3_5_6)")
++    parser.add_argument("--retrain-request", metavar="JSON_FILE",
++                        help="Already version-bound request for --dispatch-learning-loop")
+     parser.add_argument("--process-requests", action="store_true",
+                         help="Process pending watcher_requests/*.json")
+     parser.add_argument("--episodes", type=int, default=5,
+@@ -956,6 +1294,12 @@ def _standalone_cli():
+     parser.add_argument("--self-test", action="store_true",
+                         help="Run self-test (verify imports + binding)")
+     args = parser.parse_args()
++    reason = retrain_option_error(args.retrain_request, args.dispatch_learning_loop, args.dry_run)
++    if args.retrain_request is not None and (args.dispatch_selfplay or args.process_requests or args.self_test):
++        reason = "cannot be combined with another command"
++    if reason:
++        print(f"ERROR: --retrain-request {reason}", flush=True)
++        sys.exit(2)
+ 
+     logging.basicConfig(
+         level=logging.INFO,
+@@ -985,9 +1329,8 @@ def _standalone_cli():
+         print(f"dispatch_selfplay: {'OK' if ok else 'FAILED'}")
+ 
+     elif args.dispatch_learning_loop:
+-        ok = watcher.dispatch_learning_loop(
+-            scope=args.dispatch_learning_loop, dry_run=args.dry_run
+-        )
++        ok = dispatch_learning_entry(
++            watcher, args.dispatch_learning_loop, args.dry_run, args.retrain_request, parser)
+         print(f"dispatch_learning_loop: {'OK' if ok else 'FAILED'}")
+ 
+     elif args.process_requests:
+diff --git a/agents/watcher_trigger_approval.py b/agents/watcher_trigger_approval.py
+index 568b2f9..83dc6fb 100644
+--- a/agents/watcher_trigger_approval.py
++++ b/agents/watcher_trigger_approval.py
+@@ -15,7 +15,8 @@ from agents.watcher_loop import ChildJournal, StepHook, child_states, fsync_dir,
+ from chapter_13_triggers import (
+     APPROVAL_REQUEST_FILE, TRIGGER_HISTORY_FILE,
+     WATCHER_APPROVAL_DIRECTORY as DIRECTORY,
+-    read_trigger_policy as load_policy, select_trigger_approver as selected,
++    read_retrain_histories_policy, read_trigger_policy as load_policy,
++    select_trigger_approver as selected,
+ )
+ from pool_contract import SESSIONS, time_order_key
+ 
+@@ -28,6 +29,8 @@ POLICY_UNAVAILABLE = "POLICY_UNAVAILABLE"
+ PERSON_UNAVAILABLE = "PERSON_ANSWER_UNAVAILABLE"
+ PERSON_REFUSALS = ("PERSON_REJECTED_DRAW", "PERSON_RETRAIN_APPROVED")
+ RETRY_DEFERRED = "RETRY_DEFERRED"
++HISTORIES_PREPARING = "HISTORIES_PREPARING"
++RETRAIN_REFUSED = "RETRAIN_REFUSED"
+ EVIDENCE = ("cycle_id", "stream_id", "dataset_version", "dataset_sha256",
+             "draw_id", "grade_id", "grade_state")
+ REFERENCES = ("grade_ref", "seal_ref", "seal_sha256", "receipt_ref", "receipt_sha256")
+@@ -390,11 +393,13 @@ def _publish(directory, state, previous_notices):
+         logger.warning("Trigger approval owner notice %s", json.dumps(notice, sort_keys=True))
+ 
+ 
+-def notice_once(state, decision, reason, **fields):
++def notice_once(state, decision, reason, *, detail=None, **fields):
+     if decision is not None:
+         fields["approval_id"] = decision["approval_id"]
+     if not any(row["code"] == reason and all(row.get(key) == value for key, value in fields.items())
+                for row in state["notices"]):
++        if detail is not None:
++            fields["detail"] = detail
+         _notice(state, reason, **fields)
+ 
+ 
+@@ -408,9 +413,21 @@ def _notice_person_unavailable(state, path):
+                 action="Repair the answer file so WATCHER can read it.")
+ 
+ 
++def _prepares_histories(policies):
++    try:
++        return read_retrain_histories_policy(settings=policies) is not None
++    except ValueError:
++        return True  # Dispatch will name the invalid setting before any child.
++
++
++def _history_approval(launch):
++    reason = launch.get("reason") or ""
++    return reason == HISTORIES_PREPARING or reason.startswith(RETRAIN_REFUSED + ": ")
++
++
+ def _close_kept(directory, state, decision, reason):
+     count = len(state["notices"])
+-    if reason == "POLICY_CHANGED":
++    if reason == "POLICY_CHANGED" and not _history_approval(decision["launch"]):
+         limits = state["limits"]["global"]
+         limits["approved_at_draw"] = len(limits["draws"])
+     decision["launch"].update(outcome="prevented", reason=reason, time_utc=now())
+@@ -533,19 +550,36 @@ def _refresh_streak(limits):
+                            for ordinal in limits["charged_cycles"].values())
+ 
+ 
+-def _reconcile(directory, state, cap):
++def _reconcile(directory, state, cap, *, histories_enabled=False):
+     blocker = None
+     for decision in state["decisions"].values():
+         launch = decision.get("launch")
+         if not launch or launch["outcome"] in ("completed", "failed", "prevented", "interrupted"):
+             continue
+-        if launch["outcome"] == "approved" and decision["boot_id"] == boot_id():
++        history_approval = histories_enabled or _history_approval(launch)
++        same_boot = decision["boot_id"] == boot_id()
++        if launch["outcome"] == "approved" and same_boot and not history_approval:
+             continue  # No launch intent was written. Revalidate the request before retrying.
+-        children = _child_states(directory, decision)
+-        if decision["boot_id"] == boot_id() and any(c["state"] == "alive" for c in children.values()):
++        try:
++            if history_approval:
++                journal = _journal(directory, decision)
++                try:
++                    stat = journal.lstat()
++                except FileNotFoundError:
++                    if launch["outcome"] == "approved" and same_boot:
++                        continue
++                else:
++                    if not S_ISREG(stat.st_mode):
++                        raise ValueError(f"Expected a regular child journal: {journal}")
++            children = _child_states(directory, decision)
++        except (OSError, ValueError, KeyError, TypeError, RecursionError):
++            if not history_approval:
++                raise
++            children = {"unreadable": {"state": "unknown"}}
++        if same_boot and any(c["state"] == "alive" for c in children.values()):
+             blocker = "CHILD_RUNNING"
+             continue
+-        if launch["outcome"] == "approved":
++        if launch["outcome"] == "approved" and (not history_approval or not children):
+             launch.update(outcome="prevented", reason="INTERRUPTED_BEFORE_HANDOFF", time_utc=now())
+         elif children and all(c["state"] in ("ended", "launch_failed", "dead")
+                               or (c["state"] == "alive" and decision["boot_id"] != boot_id())
+@@ -555,7 +589,14 @@ def _reconcile(directory, state, cap):
+                 _charge(state, decision, cap)
+         else:
+             if launch["outcome"] != "attention":
+-                _notice(state, "LAUNCH_UNRESOLVED", approval_id=decision["approval_id"])
++                fields = {}
++                if history_approval:
++                    fields["journal"] = str(_journal(directory, decision))
++                    fields["action"] = (
++                        "Inspect the child journal and process state for this approval. "
++                        "Have the owner reconcile the existing approval before submitting a fresh request."
++                    )
++                _notice(state, "LAUNCH_UNRESOLVED", approval_id=decision["approval_id"], **fields)
+                 launch.update(outcome="attention", reason="LAUNCH_UNRESOLVED", time_utc=now())
+             blocker = "LAUNCH_UNRESOLVED"
+     return blocker
+@@ -626,7 +667,10 @@ def _reason(root, directory, request, raw_sha, config_pending, halted, busy, pol
+             return "MISMATCH_" + key.upper()
+     if limits["streak"] >= cap:
+         return "CAP_REACHED"
+-    if any(row["outcome"] == "approved" and row["evidence"]["stream_id"] == binding["stream_id"]
++    if any(row["outcome"] == "approved"
++           and not (row["launch"]["outcome"] == "prevented"
++                    and _history_approval(row["launch"]))
++           and row["evidence"]["stream_id"] == binding["stream_id"]
+            and (row["evidence"]["cycle_id"] == binding["cycle_id"]
+                 or row["evidence"]["draw_id"] == binding["draw_id"])
+            for row in decisions.values()):
+@@ -641,16 +685,25 @@ class ApprovalStepHook(StepHook):
+     # The normal dispatch defaults remain in effect; use only the child journal hooks.
+     list_keys = ()
+ 
+-    def __init__(self, journal, prevention):
++    def __init__(self, journal, prevention, *, request, policies, begin=None):
+         super().__init__(journal)
++        self.request = request
++        self.policies = policies
+         self.prevention = prevention
+         self.prevented = None
+         self.first = True
++        self.begin = begin
++        self.retrain_refusal = None
+ 
+     def intent(self, step, argv):
+         self.prevented = self.prevention(check_person=self.first)
+         if self.prevented:
+             raise RuntimeError(self.prevented)
++        if self.first and self.begin is not None:
++            self.begin()
++            self.prevented = self.prevention()
++            if self.prevented:
++                raise RuntimeError(self.prevented)
+         self.first = False
+         return super().intent(step, ["sha256:" + digest([str(arg) for arg in argv])])
+ 
+@@ -689,7 +742,8 @@ def _decide(root, directory, state, request_path, request, raw_sha, pending_path
+             return RETRY_DEFERRED
+         if reason != "ELIGIBLE":
+             return _close_kept(directory, state, prior, reason)
+-        return _launch(directory, state, prior, cap, halted, busy, launch, policy_path, grade)
++        return _launch(directory, state, prior, cap, halted, busy, launch, policy_path, grade,
++                       request=request, policies=policies)
+     approved = reason == "ELIGIBLE"
+     waiting = reason in RETRYABLE or reason == "HUMAN_CHECK_UNAVAILABLE"
+     if prior and prior["reason"] == reason:
+@@ -722,12 +776,19 @@ def _decide(root, directory, state, request_path, request, raw_sha, pending_path
+     decision["authoritative_evidence"] = {key: current[key] for key in EVIDENCE + REFERENCES}
+     decision["approved_at"] = now()
+     decision["launch"] = {"outcome": "approved", "time_utc": now()}
++    if _prepares_histories(policies):
++        decision["launch"]["reason"] = HISTORIES_PREPARING
+     _publish(directory, state, count)
+-    return _launch(directory, state, decision, cap, halted, busy, launch, policy_path, grade)
++    return _launch(directory, state, decision, cap, halted, busy, launch, policy_path, grade,
++                   request=request, policies=policies)
+ 
+ 
+-def _launch(directory, state, decision, cap, halted, busy, launch, policy_path, grade):
++def _launch(directory, state, decision, cap, halted, busy, launch, policy_path, grade,
++            *, request, policies):
+     count = len(state["notices"])
++    prepare = _prepares_histories(policies)
++    if prepare:
++        decision["launch"].setdefault("reason", HISTORIES_PREPARING)
+ 
+     def prevention(*, check_person=True):
+         try:
+@@ -745,7 +806,7 @@ def _launch(directory, state, decision, cap, halted, busy, launch, policy_path,
+                                       lambda path: _notice_person_unavailable(state, path))
+         return None
+ 
+-    temporary = ("HALTED_AT_HANDOFF", "RUN_BUSY_AT_HANDOFF", "HALTED_AT_DISPATCH",
++    temporary = ("HALTED_AT_HANDOFF", "RUN_BUSY_AT_HANDOFF", "HALTED_AT_DISPATCH", "HALTED_BEFORE_STEP",
+                  PERSON_UNAVAILABLE)
+     reason = prevention()
+     if reason in temporary:
+@@ -773,17 +834,23 @@ def _launch(directory, state, decision, cap, halted, busy, launch, policy_path,
+         return POLICY_UNAVAILABLE if reason == POLICY_UNAVAILABLE else RETRY_DEFERRED
+ 
+     journal = _journal(directory, decision)
+-    decision["launch"].update(outcome="intent", journal=journal.name, time_utc=now())
+-    limits["approved_at_draw"] = len(limits["draws"])
+-    _save(directory, state)
+-    reason = reason or prevention()
+-    if reason == POLICY_UNAVAILABLE or reason in temporary:
+-        return defer(reason)
+-    if reason:
+-        if reason in PERSON_REFUSALS:
+-            limits["approved_at_draw"] = previous_draw
+-        return _close_kept(directory, state, decision, reason)
+-    hook = ApprovalStepHook(ChildJournal(journal), prevention)
++
++    def begin():
++        decision["launch"].update(outcome="intent", journal=journal.name, time_utc=now())
++        limits["approved_at_draw"] = len(limits["draws"])
++        _save(directory, state)
++
++    if not prepare:
++        begin()
++        reason = prevention()
++        if reason == POLICY_UNAVAILABLE or reason in temporary:
++            return defer(reason)
++        if reason:
++            if reason in PERSON_REFUSALS:
++                limits["approved_at_draw"] = previous_draw
++            return _close_kept(directory, state, decision, reason)
++    hook = ApprovalStepHook(ChildJournal(journal), prevention, request=request, policies=policies,
++                            begin=begin if prepare else None)
+     try:
+         ok, run_id = launch(hook)
+     except Exception:
+@@ -800,9 +867,22 @@ def _launch(directory, state, decision, cap, halted, busy, launch, policy_path,
+         if not children and reason in PERSON_REFUSALS:
+             limits["approved_at_draw"] = previous_draw
+             return _close_kept(directory, state, decision, reason)
++        if prepare and not children and reason == "POLICY_CHANGED":
++            limits["approved_at_draw"] = previous_draw
++            return _close_kept(directory, state, decision, reason)
+         if not children:
+             outcome = "prevented"
+         notice_once(state, decision, reason)
++    elif prepare and not children:
++        if decision["launch"]["outcome"] == "intent":
++            return "UNRESOLVED"
++        detail, retryable = hook.retrain_refusal or ("The first step did not reach launch.", True)
++        reason = f"{RETRAIN_REFUSED}: {detail}"
++        decision["launch"].update(outcome="approved" if retryable else "prevented",
++                                  reason=reason, time_utc=now())
++        notice_once(state, decision, RETRAIN_REFUSED, detail=detail)
++        _publish(directory, state, count)
++        return RETRY_DEFERRED if retryable else "REFUSED"
+     elif any(c["state"] == "dead" for c in children.values()):
+         reason = "CHILD_EXIT_UNRECORDED"
+     decision["launch"].update(outcome=outcome, n1_run_id=run_id, time_utc=now(), reason=reason)
+@@ -913,7 +993,8 @@ def process(root, pending_path, *, halted, busy, launch, request_path=None, poli
+             cap, cooldown = _limits(policies)
+             count = len(state["notices"])
+             before = digest(state)
+-            blocker = _reconcile(directory, state, cap) if cap is not None else "INVALID_LIMITS"
++            blocker = (_reconcile(directory, state, cap, histories_enabled=_prepares_histories(policies))
++                       if cap is not None else "INVALID_LIMITS")
+             snapshot = None
+             limits = None
+             if cap is not None and not (policies.get("test_mode") or policies.get("auto_approve_in_test_mode")):
+diff --git a/chapter_13_orchestrator.py b/chapter_13_orchestrator.py
+index 2566c3d..676ede1 100644
+--- a/chapter_13_orchestrator.py
++++ b/chapter_13_orchestrator.py
+@@ -412,6 +412,19 @@ class Chapter13Orchestrator:
+     # MAIN CYCLE
+     # =========================================================================
+     
++    def _request_approval(self, evaluation):
++        from agents.watcher_dispatch import RETRAIN_STEPS, publish_request_binding
++
++        manager = self.trigger_manager
++        policy = self.policies.get("retrain_histories")
++        if (isinstance(policy, dict) and policy.get("mode") == "on"
++                and getattr(manager, "approval_requests", "actionable") == "actionable"
++                and manager._get_steps_for_action(evaluation.action) == RETRAIN_STEPS):
++            ref = publish_request_binding(self._last_sealed_grading, Path.cwd())
++            if ref is not None:
++                return manager.request_approval(evaluation, retrain_grade=ref)
++        return manager.request_approval(evaluation)
++
+     def run_cycle(self, held_lock: Optional[contextlib.ExitStack] = None) -> Dict[str, Any]:
+         """
+         Run a single Chapter 13 feedback cycle.
+@@ -612,7 +625,7 @@ class Chapter13Orchestrator:
+                         "evidence": approval.grade_reference(binding_cycle, _sg) if _sealed_cycle else None,
+                     }
+                 try:
+-                    manager.request_approval(trigger_eval)
++                    self._request_approval(trigger_eval)
+                 finally:
+                     if bind_draw:
+                         del manager.trigger_approval_context
+diff --git a/chapter_13_triggers.py b/chapter_13_triggers.py
+index 098aabb..961b231 100644
+--- a/chapter_13_triggers.py
++++ b/chapter_13_triggers.py
+@@ -87,6 +87,24 @@ APPROVAL_REQUEST_FILE = "pending_approval.json"
+ WATCHER_APPROVAL_DIRECTORY = "watcher_trigger_approvals"
+ 
+ 
++def read_retrain_histories_policy(root=".", *, settings=None):
++    """Return enabled retrain settings, checking malformed policies explicitly."""
++    if settings is None:
++        path = Path(root) / DEFAULT_POLICIES
++        try:
++            settings = json.loads(path.read_bytes())
++            if not isinstance(settings, dict):
++                raise ValueError("expected a JSON object")
++        except FileNotFoundError:
++            return None
++        except (OSError, ValueError, RecursionError) as exc:
++            raise ValueError(f"cannot read retrain policy {path}: {exc}") from exc
++    policy = settings.get("retrain_histories", {})
++    if not isinstance(policy, dict) or policy.get("mode", "off") not in ("off", "on"):
++        raise ValueError("retrain_histories.mode must be 'off' or 'on'")
++    return policy if policy.get("mode") == "on" else None
++
++
+ def watcher_store_holds_request():
+     root = Path(APPROVAL_REQUEST_FILE).resolve().parent
+     try:
+@@ -534,7 +552,7 @@ class Chapter13TriggerManager:
+     # APPROVAL HANDLING (v1)
+     # =========================================================================
+     
+-    def request_approval(self, evaluation: TriggerEvaluation) -> str:
++    def request_approval(self, evaluation: TriggerEvaluation, *, retrain_grade=None) -> str:
+         """
+         Create approval request for human review.
+         
+@@ -560,6 +578,9 @@ class Chapter13TriggerManager:
+             "approval_instructions": self._get_approval_instructions(evaluation)
+         }
+         
++        if retrain_grade is not None and request["steps_to_run"] == [3, 5, 6]:
++            request["retrain_grade"] = retrain_grade
++
+         if evaluation.action == TriggerAction.LEARNING_LOOP:
+             context = getattr(self, "trigger_approval_context", {})
+             policies = read_trigger_policy(getattr(self, "policies_path", None) or resolve_policy_path(None, __file__))
+@@ -725,7 +746,25 @@ To view full diagnostics:
+         
+         # Execute the learning loop
+         steps = request.get("steps_to_run", [3, 5, 6])
+-        success = self.execute_learning_loop(steps)
++        try:
++            bind_histories = steps == [3, 5, 6] and read_retrain_histories_policy() is not None
++        except ValueError as exc:
++            logger.warning("Retrain request %s refused: %s", request.get("request_id"), exc)
++            success = False
++        else:
++            if bind_histories:
++                from agents.watcher_dispatch import RetrainHalted
++
++                try:
++                    success = self.execute_learning_loop(steps, approval_request=request)
++                except RetrainHalted as exc:
++                    request["status"] = "pending"
++                    request.pop("approved_at", None)
++                    self._write_person_request(request)
++                    print(str(exc))
++                    return False
++            else:
++                success = self.execute_learning_loop(steps)
+         
+         # Update request with result
+         request["status"] = "completed" if success else "failed"
+@@ -772,7 +811,9 @@ To view full diagnostics:
+     def execute_learning_loop(
+         self,
+         steps: List[int] = None,
+-        params: Dict[str, Any] = None
++        params: Dict[str, Any] = None,
++        *,
++        approval_request=None
+     ) -> bool:
+         """
+         Execute the learning loop (partial pipeline rerun).
+@@ -806,7 +847,12 @@ To view full diagnostics:
+             end_step = max(steps)
+             
+             logger.info(f"Executing learning loop: steps {start_step} to {end_step}")
+-            outcome = self.watcher_agent.run_pipeline(start_step, end_step, params)
++            if approval_request is None:
++                outcome = self.watcher_agent.run_pipeline(start_step, end_step, params)
++            else:
++                from agents.watcher_dispatch import run_pending
++
++                outcome = run_pending(self.watcher_agent, steps, approval_request, params, manager=True)
+             if not isinstance(outcome, dict) or outcome.get("success") is not True:
+                 logger.warning("Learning loop did not complete: %s", outcome)
+                 return False
+@@ -820,6 +866,11 @@ To view full diagnostics:
+             return True
+             
+         except Exception as e:
++            if approval_request is not None:
++                from agents.watcher_dispatch import RetrainHalted
++
++                if isinstance(e, RetrainHalted):
++                    raise
+             logger.error(f"Learning loop failed: {e}")
+             return False
+     
+diff --git a/tests/test_attack_s467a_b143_b144.py b/tests/test_attack_s467a_b143_b144.py
+index 1c7dc91..c24dacb 100644
+--- a/tests/test_attack_s467a_b143_b144.py
++++ b/tests/test_attack_s467a_b143_b144.py
+@@ -239,7 +239,7 @@ def test_hold_c4_undo_gives_the_base_watcher_exactly(tmp_path):
+     live = T._b109_round_a_undo(live)   # [B109 round A] its recorded hunks out first
+     b119 = "".join(T.B119_RUN_STEP_LINES)   # [B119] its 30 registered lines, one block, out first
+     assert live.count(b119) == 1
+-    assert T._b143_b144_undo(T._b35_undo(live.replace(b119, ""))) == base
++    assert T._b143_b144_undo(T._b35_undo(T._lg59_undo(live.replace(b119, "")))) == base
+ 
+ 
+ @pytest.mark.parametrize("code,status", [(True, 1), (False, 1), (4, 1), (10 ** 6, 255), (-(10 ** 6), 1), (3.0, 1),
+diff --git a/tests/test_retrain_histories.py b/tests/test_retrain_histories.py
+new file mode 100644
+index 0000000..b80d9bd
+--- /dev/null
++++ b/tests/test_retrain_histories.py
+@@ -0,0 +1,956 @@
++"""Synthetic exact-list dispatch regressions. All child launches are test doubles."""
++
++import hashlib
++import json
++from pathlib import Path
++from types import SimpleNamespace
++
++import pytest
++
++from agents import watcher_dispatch as dispatch
++from miner import dataset_authority as authority
++from utils import gate_reservation
++
++
++# Capture the rule before the legacy fixture substitutes it.
++_real_check_range = gate_reservation.check_range
++
++
++def digest(path):
++    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
++
++
++def write(path, obj):
++    Path(path).write_text(json.dumps(obj))
++
++
++@pytest.fixture
++def retrain(tmp_path, monkeypatch):
++    monkeypatch.chdir(tmp_path)
++    monkeypatch.setattr(dispatch, "_log_dispatch_decision", lambda *args: None)
++    monkeypatch.setattr(dispatch, "_get_build_llm_context", lambda: lambda **kw: (None, None, None))
++    from utils import step2_config
++    params = {"residue_mod_1": 8, "residue_mod_2": 100, "residue_mod_3": 1000, "max_offset": 5,
++              "temporal_window_size": 60, "temporal_num_windows": 4, "min_confidence_threshold": 0.1,
++              "hidden_layers": "128_64", "dropout": 0.2, "learning_rate": 0.001, "batch_size": 64}
++    space = {key: {"type": "categorical", "choices": [value]} for key, value in params.items()}
++    monkeypatch.setattr(step2_config, "declared_search_space", lambda: space)
++    survivors = tmp_path / "survivors.npz"
++    survivors.write_bytes(b"synthetic survivor identity")
++    step2_config.write_config_and_pin(
++        params, tmp_path / "config.json", producer={"study_name": "fixture", "best_trial_number": 0},
++        inputs={"survivors_npz": step2_config.file_identity(survivors)})
++    authority.clear_frozen_dataset()
++    rows = [{"date": f"2024-01-{i + 1:02d}", "session": "midday", "draw": i}
++            for i in range(9)]
++    rows.append({"date": "2024-01-10", "session": "midday", "draw": 999})
++    raw = json.dumps(rows).encode()
++    sha = hashlib.sha256(raw).hexdigest()
++    vid = f"daily3-20240110T000000000000Z-{sha[:12]}"
++    dataset = tmp_path / (vid + ".json")
++    dataset.write_bytes(raw)
++    snapshot = tmp_path / "snapshot.json"
++    write(snapshot, dict(manifest_schema_version=1, version_id=vid, filename=dataset.name,
++                         sha256=sha, size_bytes=len(raw), record_count=len(rows)))
++    target = {key: rows[-1][key] for key in ("date", "session")}
++    policy = {"mode": "on"}
++    write("watcher_policies.json", {"retrain_histories": policy, "trigger_approver": {"retrain": "person"}})
++    manifests = tmp_path / "agent_manifests"
++    manifests.mkdir()
++    manifest = manifests / "full_scoring.json"
++    write(manifest, {"default_params": {"step2_apply": "on", "config": "config.json",
++                                        "survivors": "survivors.npz",
++                                        "train_history": "train_history.json",
++                                        "holdout_history": "holdout_history.json"}})
++    write(manifests / "prediction.json", {"default_params": {"lottery_history": "daily3.json"}})
++    write(manifests / "reinforcement.json", {"default_params": {"holdout_history": None, "lottery_data": "train_history.json", "step2_apply": "on", "step2_config": "config.json"}})
++    request = {"retrain_grade": {"snapshot_pointer": {"path": str(snapshot), "sha256": digest(snapshot)},
++                                 "version_id": vid, "dataset_sha256": sha, "target": target}}
++    from utils import gate_reservation
++    monkeypatch.setattr(gate_reservation, "check_range", lambda *a, **k: {"config_sha256": None})
++    from agents import safety, watcher_agent as wa
++    monkeypatch.setattr(safety, "check_safety", lambda: True)
++    monkeypatch.setattr(wa, "notify_telegram", lambda *args: None)
++    watcher = object.__new__(wa.WatcherAgent)
++    pending = tmp_path / "pending.json"
++    watcher.config = SimpleNamespace(use_llm=False, halt_file=str(tmp_path / "halt"),
++                                     manifests_dir=str(manifests), force_steps={4},
++                                     pending_approval_file=str(pending))
++    calls = []
++    watcher.run_step = lambda *args: calls.append(args) or {"success": True}
++    watcher.run_pipeline = lambda *args: calls.append(args) or {"success": True}
++    watcher.evaluate_results = lambda *args: (SimpleNamespace(recommended_action="proceed"), None)
++    request.update(status="pending", request_id="synthetic", steps_to_run=[3, 5, 6])
++    settings = dict(retrain_histories=policy, trigger_approver={"retrain": "person"}, test_mode=True, auto_approve_in_test_mode=True)
++    write("watcher_policies.json", settings)
++    yield SimpleNamespace(watcher=watcher, workspace=tmp_path, calls=calls, request=request,
++                          pending=pending, rows=rows, dataset=dataset, settings=settings,
++                          manifest_dir=manifests)
++    authority.clear_frozen_dataset()
++
++
++def run(case):
++    return dispatch.dispatch_learning_loop(case.watcher, request=case.request)
++
++
++def cli(case, monkeypatch, *args):
++    import sys
++    from agents import watcher_agent as wa
++
++    monkeypatch.setattr(sys, "argv", ["watcher_agent.py", "--no-llm", *args])
++    monkeypatch.setattr(wa, "WatcherAgent", lambda config: case.watcher)
++    monkeypatch.setattr(wa, "WatcherConfig", lambda **kwargs: case.watcher.config)
++    try:
++        wa.main()
++    except SystemExit as exc:
++        return exc.code
++    return 0
++
++
++def test_dispatch_binds_both_histories_from_one_build(retrain, monkeypatch):
++    from utils import dataset_histories as histories
++
++    real_build = histories.build_from_frozen
++    builds = []
++
++    def build(frozen, folder):
++        builds.append(frozen.path)
++        return real_build(frozen, folder)
++
++    monkeypatch.setattr(histories, "build_from_frozen", build)
++    assert run(retrain)
++    assert builds == [str(retrain.dataset)]
++    assert [step for step, _ in retrain.calls] == [3, 5, 6]
++    score, fit, predict = [params for _, params in retrain.calls]
++    train, holdout = Path(score["train_history"]), Path(score["holdout_history"])
++    assert train.parent == holdout.parent and train.parent.is_relative_to(retrain.workspace)
++    assert fit["lottery_data"] == str(train)
++    assert fit["holdout_history"] == str(holdout)
++    assert predict["lottery_history"] == str(retrain.dataset)
++    split, expected_train, expected_holdout = histories.split_history([row["draw"] for row in retrain.rows])
++    assert json.loads(train.read_text()) == expected_train
++    assert json.loads(holdout.read_text()) == expected_holdout
++    assert retrain.watcher.config.force_steps == {4}
++    assert authority.get_frozen_dataset() is None
++
++
++@pytest.mark.parametrize("fault", ["missing", "version", "step5", "transport", "tamper"])
++def test_refusal_before_any_child(retrain, monkeypatch, caplog, fault):
++    from utils import dataset_histories as histories
++
++    if fault == "missing":
++        retrain.request.pop("retrain_grade")
++        expected = "retrain_grade"
++    elif fault == "version":
++        retrain.request["retrain_grade"]["dataset_sha256"] = "f" * 64
++        expected = "different frozen version"
++    elif fault == "step5":
++        write(retrain.manifest_dir / "reinforcement.json",
++              {"default_params": {"lottery_data": "train_history.json"}})
++        expected = "holdout_history"
++    elif fault == "transport":
++        path = retrain.manifest_dir / "full_scoring.json"
++        manifest = json.loads(path.read_text())
++        manifest["default_params"]["step2_apply"] = "off"
++        write(path, manifest)
++        expected = "step2_apply"
++    else:
++        real_build = histories.build_from_frozen
++
++        def build(frozen, folder):
++            record = real_build(frozen, folder)
++            (Path(folder) / histories.TRAIN_NAME).unlink()
++            return record
++
++        monkeypatch.setattr(histories, "build_from_frozen", build)
++        expected = histories.TRAIN_NAME
++    assert not run(retrain)
++    assert not retrain.calls
++    assert expected in caplog.text
++
++
++@pytest.mark.parametrize("entry", ["cli", "daemon", "dispatch"])
++@pytest.mark.parametrize("mode", ["off", "on"])
++def test_entry_output_and_archive(retrain, monkeypatch, capsys, entry, mode):
++    retrain.settings["retrain_histories"]["mode"] = mode
++    write("watcher_policies.json", retrain.settings)
++    retrain.request.pop("retrain_grade")
++    write(retrain.pending, retrain.request)
++    if entry == "cli":
++        assert cli(retrain, monkeypatch, "--approve") == (0 if mode == "off" else 1)
++        assert f"Pipeline {'complete' if mode == 'off' else 'failed'}." in capsys.readouterr().out
++    elif entry == "daemon":
++        assert retrain.watcher._poll_pending_approval()
++    else:
++        assert cli(retrain, monkeypatch, "--dispatch-learning-loop",
++                   "--retrain-request", str(retrain.pending)) == (2 if mode == "off" else 1)
++    if mode == "on":
++        assert not retrain.calls
++        assert not retrain.pending.exists()
++        archived = list(retrain.workspace.rglob("*failed*.json")) + list(retrain.workspace.rglob("FAILED*.json"))
++        if entry != "dispatch":
++            archived = list(retrain.workspace.rglob("pending_approval_*.json"))
++            assert json.loads(archived[0].read_text())["status"] == f"failed_by_{entry if entry == 'cli' else 'watcher'}"
++        assert len(archived) == 1
++    elif entry == "dispatch":
++        assert not retrain.calls
++        assert "--retrain-request" in capsys.readouterr().out
++        assert retrain.pending.exists()
++    else:
++        assert retrain.calls == [(3, 6)]
++
++
++def test_chapter13_manager_carries_failed_binding(retrain, monkeypatch):
++    import chapter_13_triggers as c13
++
++    manager = object.__new__(c13.Chapter13TriggerManager)
++    manager.watcher_agent = retrain.watcher
++    monkeypatch.setattr(c13, "APPROVAL_REQUEST_FILE", str(retrain.pending))
++    monkeypatch.setattr(manager, "check_approval", lambda: retrain.request)
++    archived = []
++    monkeypatch.setattr(manager, "_record_trigger", lambda record: archived.append(record.copy()))
++    retrain.request.pop("retrain_grade")
++    assert not manager.approve_request()
++    assert archived[0]["status"] == "failed"
++    assert not retrain.calls
++
++
++@pytest.mark.parametrize("fault", [None, "uncounted", "other_grade_file", "damaged_grade", "off"])
++def test_chapter13_publishes_request_for_the_graded_version(retrain, monkeypatch, fault):
++    import chapter_13_triggers as c13
++    from chapter_13_orchestrator import Chapter13Orchestrator
++
++    manager = object.__new__(c13.Chapter13TriggerManager)
++    manager.diagnostics_path = str(retrain.workspace / "diagnostics.json")
++    manager._get_steps_for_action = lambda action: [3, 5, 6]
++    manager._get_approval_instructions = lambda evaluation: "synthetic instructions"
++    manager._display_approval_request = lambda request: None
++    monkeypatch.setattr(c13, "APPROVAL_REQUEST_FILE", str(retrain.pending))
++
++    orch = object.__new__(Chapter13Orchestrator)
++    orch.trigger_manager = manager
++    orch.policies = retrain.settings
++    ref = retrain.request["retrain_grade"]
++    live_pointer = Path(ref["snapshot_pointer"]["path"])
++    orch._last_sealed_grading = {
++        "counted_due": True,
++        "dataset_pointer": str(live_pointer),
++        "grading_version_id": ref["version_id"],
++        "grading_dataset_sha256": ref["dataset_sha256"],
++        "due_target": ref["target"],
++    }
++    if fault == "uncounted":
++        orch._last_sealed_grading["counted_due"] = False
++    elif fault in ("other_grade_file", "damaged_grade"):
++        grades = retrain.workspace / "other.jsonl"
++        grades.write_text("[]\n" if fault == "damaged_grade" else "")
++        orch._last_sealed_grading["pool_grades"] = str(grades)
++    elif fault == "off":
++        orch.policies["retrain_histories"]["mode"] = "off"
++    evaluation = SimpleNamespace(action=None, to_dict=lambda: {})
++    orch._request_approval(evaluation)
++    published = json.loads(retrain.pending.read_text())
++    if fault == "off":
++        assert "retrain_grade" not in published
++        assert not list(retrain.workspace.glob("retrain_snapshot_*.json"))
++        return
++    binding = published["retrain_grade"]
++    assert set(binding) == {"snapshot_pointer", "version_id", "dataset_sha256", "target"}
++    assert binding["snapshot_pointer"]["path"] != str(live_pointer)
++    assert binding["dataset_sha256"] == ref["dataset_sha256"]
++
++    # The live alias no longer resolves to the requested version.
++    write(live_pointer, {})
++    retrain.request = published
++    assert run(retrain)
++    assert retrain.calls[-1][1]["lottery_history"] == str(retrain.dataset)
++
++
++def approved_entry(case, monkeypatch, entry):
++    write(case.pending, case.request)
++    if entry == "dispatch":
++        return (cli(case, monkeypatch, "--dispatch-learning-loop",
++                    "--retrain-request", str(case.pending)) == 0,
++                list(case.workspace.glob("archive/*.json")))
++    if entry == "cli":
++        ok = cli(case, monkeypatch, "--approve") == 0
++    elif entry == "daemon":
++        assert case.watcher._poll_pending_approval()
++        ok = case.calls == [(3, 6)] or len(case.calls) == 3
++    else:
++        import chapter_13_triggers as c13
++
++        manager = object.__new__(c13.Chapter13TriggerManager)
++        manager.watcher_agent = case.watcher
++        manager.cooldown = SimpleNamespace(save=lambda: None)
++        monkeypatch.setattr(c13, "APPROVAL_REQUEST_FILE", str(case.pending))
++        records = []
++        manager._record_trigger = lambda request: records.append(request.copy())
++        ok = manager.approve_request()
++        assert [record["status"] for record in records] == ["completed" if ok else "failed"]
++        return ok, records
++    records = list(case.workspace.glob("watcher_requests/archive/pending_approval_*.json"))
++    for path in records:
++        assert json.loads(path.read_text())["status"] == (
++            ("completed" if ok else "failed") + ("_by_cli" if entry == "cli" else "_by_watcher"))
++    return ok, records
++
++
++@pytest.mark.parametrize("entry", ["cli", "daemon", "manager", "dispatch"])
++def test_success_at_entry(retrain, monkeypatch, entry):
++    def step(number, params):
++        assert retrain.watcher.config.force_steps == {3, 5, 6}
++        frozen = authority.get_frozen_dataset()
++        assert frozen.path == str(retrain.dataset)
++        assert frozen.sha256 == digest(retrain.dataset)
++        retrain.calls.append((number, params))
++        return {"success": True}
++
++    retrain.watcher.run_step = step
++    ok, records = approved_entry(retrain, monkeypatch, entry)
++    assert ok and len(records) == 1
++    assert [number for number, _ in retrain.calls] == [3, 5, 6]
++
++
++@pytest.mark.parametrize("entry", ["cli", "daemon", "manager", "dispatch"])
++@pytest.mark.parametrize("field", ["snapshot_pointer", "target", "default_params",
++                                  "step2_apply", "step2_config"])
++def test_named_refusal_at_entry(retrain, monkeypatch, caplog, entry, field):
++    if field in ("snapshot_pointer", "target"):
++        retrain.request["retrain_grade"][field] = []
++    else:
++        path = retrain.manifest_dir / "reinforcement.json"
++        manifest = json.loads(path.read_text())
++        if field == "default_params":
++            manifest[field] = []
++        elif field == "step2_apply":
++            manifest["default_params"][field] = "off"
++        else:
++            from utils import step2_config
++
++            step2_config.write_config_and_pin(
++                json.loads(Path("config.json").read_text()), "other.json",
++                producer={"study_name": "different fixture", "best_trial_number": 0},
++                inputs={"survivors_npz": step2_config.file_identity("survivors.npz")})
++            manifest["default_params"][field] = "other.json"
++        write(path, manifest)
++    ok, records = approved_entry(retrain, monkeypatch, entry)
++    assert not ok and len(records) == 1
++    assert not retrain.calls
++    assert field in caplog.text
++    assert not list(retrain.workspace.glob("retrain_snapshot_*.json"))
++
++
++@pytest.mark.parametrize("step", [3, 5])
++@pytest.mark.parametrize("changed", ["train_history.json", "holdout_history.json",
++                                    "history_build.json", "frozen"])
++def test_between_steps(retrain, caplog, step, changed):
++    def run_step(number, params):
++        retrain.calls.append(number)
++        if number == step:
++            if changed == "frozen":
++                path = retrain.dataset
++            else:
++                train = params["train_history" if number == 3 else "lottery_data"]
++                path = Path(train).with_name(changed)
++            path.write_text("[]")
++        return {"success": True}
++    retrain.watcher.run_step = run_step
++    assert not run(retrain)
++    assert retrain.calls == ([3] if step == 3 else [3, 5])
++    assert (retrain.dataset.name if changed == "frozen" else changed) in caplog.text
++
++
++@pytest.mark.parametrize("switch,scope,flags,reason", [
++    ("off", "steps_3_5_6", [], "retrain_histories.mode"),
++    ("on", "steps_3_5_6", ["--dry-run"], "--dry-run"),
++    ("on", "full", [], "scope"),
++])
++def test_request_option_refused(retrain, monkeypatch, capsys, switch, scope, flags, reason):
++    retrain.settings["retrain_histories"]["mode"] = switch
++    write("watcher_policies.json", retrain.settings)
++    write(retrain.pending, retrain.request)
++    original = retrain.pending.read_bytes()
++    assert cli(retrain, monkeypatch, "--dispatch-learning-loop", scope,
++               "--retrain-request", str(retrain.pending), *flags) == 2
++    out = capsys.readouterr().out.splitlines()
++    assert len(out) == 1 and out[0].startswith("ERROR:")
++    assert "--retrain-request" in out[0] and reason in out[0]
++    assert retrain.pending.read_bytes() == original
++    assert not retrain.calls
++
++
++def test_bound_dispatch_leaves_loopback_to_pipeline(retrain, monkeypatch):
++    from agents import watcher_agent as wa
++
++    log = retrain.workspace / "loopback.jsonl"
++    watcher = retrain.watcher
++    watcher.config.log_file = str(log)
++    search_id, old_owner = "s" * 64, "4194305:0"
++    watcher._lb_writer, watcher._step1_search_id = old_owner, search_id
++    watcher._log_window("window_started", 1, None,
++                        {"why": "fixture", "watcher": old_owner, "end_step": 6,
++                         "before_generation_id": "older"})
++    retrain.settings["step1_loopback"] = {"mode": "on", "max_loopbacks": 3,
++                                        "step5_all_families_failed_exit_code": 3}
++    write("watcher_policies.json", retrain.settings)
++    monkeypatch.setattr(watcher, "_loopback_selected", lambda params: SimpleNamespace(
++        search=SimpleNamespace(search_id=search_id)))
++    monkeypatch.setattr(watcher, "_loopback_other_running", lambda window: None)
++    monkeypatch.setattr(watcher, "_loopback_why_short", lambda *args: None)
++    before = log.read_bytes()
++    assert wa.unfinished_loopback(str(log), search_id)["watcher"] == old_owner
++    assert run(retrain)
++    assert log.read_bytes() == before
++
++    # Main's dispatch path with the histories switch off also leaves the window alone.
++    retrain.settings["retrain_histories"]["mode"] = "off"
++    write("watcher_policies.json", retrain.settings)
++    assert watcher.dispatch_learning_loop()
++    assert log.read_bytes() == before
++
++
++@pytest.mark.parametrize("fault,reason", [
++    ("snapshot", "snapshot hash"), ("outside", "inside"),
++    ("survivors", "survivor NPZ"), ("policy", "cannot read retrain policy"),
++    ("mode", "retrain_histories.mode must be"),
++])
++def test_invalid_binding_or_policy(retrain, caplog, fault, reason):
++    ref = retrain.request["retrain_grade"]
++    if fault == "snapshot":
++        ref["snapshot_pointer"]["sha256"] = "0" * 64
++    elif fault == "outside":
++        # The same valid snapshot, expressed as a forbidden relative path.
++        ref["snapshot_pointer"]["path"] = "snapshot.json"
++    elif fault == "survivors":
++        Path("survivors.npz").write_bytes(b"changed")
++    elif fault == "policy":
++        Path("watcher_policies.json").write_text("[")
++    else:
++        retrain.settings["retrain_histories"]["mode"] = "typo"
++        write("watcher_policies.json", retrain.settings)
++    assert not run(retrain)
++    assert reason in caplog.text
++    assert not retrain.calls
++
++
++@pytest.mark.parametrize("entry", ["cli", "daemon"])
++def test_halted_approval_stays_pending(retrain, monkeypatch, entry):
++    from agents import safety, watcher_agent as wa
++
++    monkeypatch.setattr(safety, "check_safety", lambda: False)
++    write(retrain.pending, retrain.request)
++    if entry == "cli":
++        assert cli(retrain, monkeypatch, "--approve") == wa.APPROVAL_HALT_EXIT_CODE
++    else:
++        assert retrain.watcher._poll_pending_approval()
++    assert json.loads(retrain.pending.read_text())["status"] == "pending"
++    assert not retrain.calls
++
++
++def test_halt_appears_during_verification(retrain, monkeypatch, caplog):
++    verify = dispatch._verify_request_histories
++    seen = []
++
++    def verify_then_halt(*args):
++        verify(*args)
++        seen.append(None)
++        if len(seen) == 3:
++            Path(retrain.watcher.config.halt_file).touch()
++    monkeypatch.setattr(dispatch, "_verify_request_histories", verify_then_halt)
++    assert not run(retrain)
++    assert [step for step, _ in retrain.calls] == [3]
++    assert "before Step 5" in caplog.text
++
++
++def test_unreadable_explicit_request_is_archived(retrain, monkeypatch):
++    retrain.pending.write_text("[")
++    assert cli(retrain, monkeypatch, "--dispatch-learning-loop",
++               "--retrain-request", str(retrain.pending)) == 2
++    assert list(retrain.workspace.glob("archive/FAILED*.json"))
++    assert not retrain.pending.exists()
++    assert not retrain.calls
++
++
++def watcher_request(case, monkeypatch, *, evidence_ref=None):
++    from agents import watcher_trigger_approval as approval
++
++    monkeypatch.setattr(dispatch, "_project_root", lambda: case.workspace)
++    monkeypatch.setattr(approval, "boot_id", lambda: "synthetic-boot")
++    settings = case.settings
++    settings.update(trigger_approver={"retrain": "watcher"}, test_mode=False,
++                    auto_approve_in_test_mode=False,
++                    trigger_approval_limits={"max_streak": 3, "cooldown_graded_draws": 3})
++    write("watcher_policies.json", settings)
++    ref = evidence_ref or case.request.get("retrain_grade")
++    grade = dict(cycle_id="synthetic-cycle", stream_id="synthetic-stream",
++                 dataset_version=ref["version_id"], dataset_sha256=ref["dataset_sha256"],
++                 draw_id=f"{ref['target']['date']}:{ref['target']['session']}",
++                 grade_id="a" * 64, grade_state="GRADED_MISS")
++    current = dict(grade, grade_ref="synthetic-grade", seal_ref="synthetic-seal",
++                   seal_sha256="b" * 64, receipt_ref="synthetic-receipt", receipt_sha256="c" * 64)
++    monkeypatch.setattr(approval, "read_authority",
++                        lambda root: {"grades": [grade], "current": current, "charges": []})
++    request = dict(case.request, evaluation={"should_trigger": True, "action": "learning_loop"})
++    path, _, sha = approval.write_bound(case.workspace, request,
++                                        {"provenance": "accepted", "evidence": grade}, settings)
++    return path, sha
++
++
++def watcher_records():
++    state = json.loads(Path("watcher_trigger_approvals/state.json").read_text())
++    return list(state["decisions"].values())
++
++
++@pytest.mark.parametrize("entry", ["cli", "daemon", "manager", "dispatch", "watcher"])
++@pytest.mark.parametrize("condition", ["off", "good", "missing_draw", "history", "draw_file"])
++def test_request_matrix(retrain, monkeypatch, caplog, entry, condition):
++    ref = retrain.request["retrain_grade"]
++    if condition == "missing_draw":
++        ref["target"]["date"] = "2024-01-11"
++    if condition == "off":
++        retrain.settings["retrain_histories"]["mode"] = "off"
++        write("watcher_policies.json", retrain.settings)
++        retrain.request.pop("retrain_grade")
++
++    def step(number, params=None, *, _loop=None):
++        retrain.calls.append((number, params))
++        if condition == "off":
++            assert params is None
++        else:
++            assert authority.get_frozen_dataset().path == str(retrain.dataset)
++            if number in (3, 5):
++                train = Path(params["train_history" if number == 3 else "lottery_data"])
++                holdout = Path(params["holdout_history"])
++                actual = json.loads(train.read_text()) + json.loads(holdout.read_text())
++                assert actual == [row["draw"] for row in retrain.rows]
++            else:
++                assert params["lottery_history"] == str(retrain.dataset)
++            if number == 3 and condition in ("history", "draw_file"):
++                (train if condition == "history" else retrain.dataset).write_text("[]")
++        if _loop is not None:
++            key = _loop.intent(number, ["synthetic", str(params)])
++            _loop.started(key, 99999999)
++            _loop.ended(key, 0)
++        return {"success": True}
++
++    retrain.watcher.run_step = step
++    if entry == "watcher":
++        watcher_request(retrain, monkeypatch, evidence_ref=ref)
++        dispatch._scan_watcher_requests(retrain.watcher)
++        outcome = watcher_records()[0]["launch"]["outcome"]
++        expected_outcomes = {"off": "completed", "good": "completed", "missing_draw": "prevented",
++                             "history": "failed", "draw_file": "failed"}
++        assert outcome == expected_outcomes[condition]
++    elif condition == "off" and entry == "dispatch":
++        assert cli(retrain, monkeypatch, "--dispatch-learning-loop") == 0
++    else:
++        ok, archived = approved_entry(retrain, monkeypatch, entry)
++        assert len(archived) == 1
++        assert ok == (condition in ("off", "good"))
++
++    if condition == "off" and entry in ("cli", "daemon", "manager"):
++        assert len(retrain.calls) == 1 and retrain.calls[0][:2] == (3, 6)
++    else:
++        expected = {"off": [3, 5, 6], "good": [3, 5, 6], "missing_draw": [],
++                    "history": [3], "draw_file": [3]}
++        assert [number for number, _ in retrain.calls] == expected[condition]
++    if condition == "missing_draw":
++        assert "requested draw 2024-01-11:midday" in caplog.text
++    if condition == "history":
++        assert "train_history.json" in caplog.text
++    if condition == "draw_file":
++        assert retrain.dataset.name in caplog.text
++
++
++@pytest.mark.parametrize("interrupt", ["replace", "kill", "kill_then_replace"])
++def test_watcher_handoff_uses_approved_request(retrain, monkeypatch, interrupt):
++    import os
++    import signal
++
++    from agents import watcher_trigger_approval as approval
++
++    path, sha = watcher_request(retrain, monkeypatch)
++    approved = path.read_bytes()
++    publish = approval._publish
++
++    def replace_request():
++        replacement = json.loads(approved)
++        ref = replacement["retrain_grade"]
++        rows = json.loads(retrain.dataset.read_bytes())
++        rows[0]["draw"] = 444
++        raw = json.dumps(rows).encode()
++        other_sha = hashlib.sha256(raw).hexdigest()
++        version_id = f"daily3-20240110T000000000000Z-{other_sha[:12]}"
++        dataset = retrain.workspace / f"{version_id}.json"
++        dataset.write_bytes(raw)
++        pointer = retrain.workspace / "replacement_snapshot.json"
++        write(pointer, dict(manifest_schema_version=1, version_id=version_id,
++                            filename=dataset.name, sha256=other_sha,
++                            size_bytes=len(raw), record_count=len(rows)))
++        ref.update(version_id=version_id, dataset_sha256=other_sha,
++                   snapshot_pointer={"path": str(pointer), "sha256": digest(pointer)})
++        write(path.with_suffix(".new"), replacement)
++        path.with_suffix(".new").replace(path)
++
++    def at_approval(directory, state, count):
++        publish(directory, state, count)
++        if not any(row["launch"]["outcome"] == "approved" for row in state["decisions"].values()):
++            return
++        if interrupt == "replace":
++            replace_request()
++        else:
++            os.kill(os.getpid(), signal.SIGKILL)
++
++    def step(number, params=None, *, _loop):
++        assert authority.get_frozen_dataset().path == str(retrain.dataset)
++        retrain.calls.append(number)
++        key = _loop.intent(number, ["synthetic", str(params)])
++        _loop.started(key, 99999999)
++        _loop.ended(key, 0)
++        return {"success": True}
++
++    retrain.watcher.run_step = step
++    with monkeypatch.context() as patch:
++        patch.setattr(approval, "_publish", at_approval)
++        if interrupt == "replace":
++            dispatch._scan_watcher_requests(retrain.watcher)
++        else:
++            pid = os.fork()
++            if pid == 0:
++                try:
++                    dispatch._scan_watcher_requests(retrain.watcher)
++                finally:
++                    os._exit(2)
++            assert os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]) == -signal.SIGKILL
++    if interrupt != "replace":
++        assert not retrain.calls
++        assert watcher_records()[0]["launch"]["outcome"] == "approved"
++        if interrupt == "kill_then_replace":
++            replace_request()
++        dispatch._scan_watcher_requests(retrain.watcher)
++
++    decision, = watcher_records()
++    assert decision["request_sha256"] == sha
++    if interrupt == "kill_then_replace":
++        assert decision["launch"]["reason"] == "REQUEST_CHANGED"
++        assert not retrain.calls
++    else:
++        assert decision["launch"]["outcome"] == "completed"
++        assert retrain.calls == [3, 5, 6]
++
++
++def test_history_route_does_not_depend_on_grade_file(retrain, monkeypatch):
++    grades = retrain.workspace / "grades.jsonl"
++    grades.write_text("[]\n")
++    retrain.settings["retrain_histories"].update(pool_grades=str(grades), primary_arm="different")
++    write("watcher_policies.json", retrain.settings)
++    ok, archived = approved_entry(retrain, monkeypatch, "dispatch")
++    assert ok and len(archived) == 1
++    assert [number for number, _ in retrain.calls] == [3, 5, 6]
++
++
++def approval_state():
++    return json.loads(Path("watcher_trigger_approvals/state.json").read_text())
++
++
++def journal_steps(case):
++    def step(number, params=None, *, _loop=None):
++        if _loop is not None:
++            key = _loop.intent(number, ["synthetic"])
++            _loop.started(key, 99999999)
++        case.calls.append(number)
++        if _loop is not None:
++            _loop.ended(key, 0)
++        return {"success": True}
++
++    case.watcher.run_step = step
++
++
++def next_watcher_request(case, monkeypatch, request):
++    from agents import watcher_trigger_approval as approval
++
++    old = approval.read_authority(case.workspace)
++    grade = dict(old["grades"][-1], cycle_id="next-synthetic-cycle",
++                 grade_id="d" * 64, draw_id="2024-01-10:midday")
++    current = dict(old["current"], **{k: grade[k] for k in ("cycle_id", "grade_id", "draw_id")})
++    monkeypatch.setattr(approval, "read_authority",
++                        lambda root: dict(old, current=current, grades=[*old["grades"], grade]))
++    request = dict(request, evaluation={"should_trigger": True, "action": "learning_loop"})
++    approval.write_bound(case.workspace, request,
++                         {"provenance": "accepted", "evidence": grade}, case.settings)
++
++
++@pytest.mark.parametrize("entry", ["cli", "daemon", "manager", "dispatch", "watcher"])
++def test_real_reservation_refusal(retrain, monkeypatch, caplog, entry):
++    reservation = retrain.workspace / "reservation.json"
++    config = {
++        "slices": {"synthetic": {"range": [9, 10], "state": "sealed"}},
++        "reservation": {
++            "dataset_sha256": digest(retrain.dataset), "record_count": len(retrain.rows),
++            "date_session_map_sha256": gate_reservation.date_session_map_sha256(retrain.rows),
++        },
++    }
++    write(reservation, config)
++    monkeypatch.setattr(gate_reservation, "default_config_path", lambda: reservation)
++    monkeypatch.setattr(gate_reservation, "check_range", _real_check_range)
++    if entry == "watcher":
++        good = json.loads(json.dumps(retrain.request))
++        retrain.request["retrain_grade"]["target"]["date"] = "2024-01-09"
++        watcher_request(retrain, monkeypatch)
++        journal_steps(retrain)
++        dispatch._scan_watcher_requests(retrain.watcher)
++        decision, = watcher_records()
++        assert decision["launch"]["outcome"] == "approved"
++        assert "RESERVATION_OVERLAP" in decision["launch"]["reason"]
++        assert not retrain.calls
++        assert approval_state()["limits"]["global"]["approved_at_draw"] is None
++        config["slices"]["synthetic"]["state"] = "released"
++        write(reservation, config)
++        next_watcher_request(retrain, monkeypatch, good)
++        dispatch._scan_watcher_requests(retrain.watcher)
++        assert retrain.calls == [3, 5, 6]
++    else:
++        ok, archived = approved_entry(retrain, monkeypatch, entry)
++        assert not ok and len(archived) == 1
++        assert not retrain.calls
++        assert "Retrain request" in caplog.text
++    assert "RESERVATION_OVERLAP" in caplog.text
++    assert "Traceback" not in caplog.text
++
++
++@pytest.mark.parametrize("fault,phrase,phase", [
++    ("draw", "does not contain requested draw", "prevented"),
++    ("binding", "requires a version binding", "prevented"),
++    ("settings", "step2_apply=on", "approved"),
++])
++def test_refusal_uses_no_cooldown(retrain, monkeypatch, caplog, fault, phrase, phase):
++    good = json.loads(json.dumps(retrain.request))
++    ref = retrain.request["retrain_grade"]
++    ref["target"]["date"] = "2024-01-09"
++    evidence = json.loads(json.dumps(ref))
++    manifest = retrain.manifest_dir / "reinforcement.json"
++    saved = manifest.read_bytes()
++    if fault == "draw":
++        ref["target"]["session"] = "evening"
++    elif fault == "binding":
++        retrain.request.pop("retrain_grade")
++    else:
++        write(manifest, {"default_params": dict(json.loads(saved)["default_params"], step2_apply="off")})
++
++    watcher_request(retrain, monkeypatch, evidence_ref=evidence)
++    journal_steps(retrain)
++    for _ in range(2):
++        dispatch._scan_watcher_requests(retrain.watcher)
++    row, = watcher_records()
++    assert row["launch"]["outcome"] == phase
++    assert phrase in row["launch"]["reason"]
++    state = approval_state()
++    assert state["limits"]["global"]["approved_at_draw"] is None
++    assert state["limits"]["global"]["charged_cycles"] == {}
++    assert len([n for n in state["notices"] if n["approval_id"] == row["approval_id"]]) == 1
++    assert sum("owner notice" in r.message and phrase in r.message for r in caplog.records) == 1
++    assert sum(phrase in r.message for r in caplog.records) == 1
++    assert not retrain.calls
++
++    manifest.write_bytes(saved)
++    next_watcher_request(retrain, monkeypatch, good)
++    dispatch._scan_watcher_requests(retrain.watcher)
++    assert retrain.calls == [3, 5, 6]
++
++
++def test_new_binding_can_run_for_same_draw_after_permanent_refusal(retrain, monkeypatch):
++    good = retrain.request.pop("retrain_grade")
++    watcher_request(retrain, monkeypatch, evidence_ref=good)
++    journal_steps(retrain)
++    dispatch._scan_watcher_requests(retrain.watcher)
++    assert not retrain.calls
++    retrain.request["retrain_grade"] = good
++    watcher_request(retrain, monkeypatch)
++    dispatch._scan_watcher_requests(retrain.watcher)
++    assert retrain.calls == [3, 5, 6]
++    assert {r["launch"]["outcome"] for r in watcher_records()} == {"prevented", "completed"}
++
++
++@pytest.mark.parametrize("rejected", [False, True])
++def test_repair_retries_but_person_rejection_still_wins(retrain, monkeypatch, rejected):
++    from agents import watcher_trigger_approval as approval
++
++    path, _ = watcher_request(retrain, monkeypatch)
++    manifest = retrain.manifest_dir / "reinforcement.json"
++    saved = manifest.read_bytes()
++    write(manifest, {"default_params": {}})
++    journal_steps(retrain)
++    dispatch._scan_watcher_requests(retrain.watcher)
++    first, = watcher_records()
++    assert first["launch"]["outcome"] == "approved"
++    if rejected:
++        write(approval.APPROVAL_REQUEST_FILE, {
++            "status": "rejected", "action_required": "learning_loop", "steps_to_run": [3, 5, 6],
++            "draw": approval.person_draw(json.loads(path.read_bytes())["evidence"]),
++            "rejected_at": "2024-01-10T23:00:00+00:00",
++        })
++    manifest.write_bytes(saved)
++    dispatch._scan_watcher_requests(retrain.watcher)
++    dispatch._scan_watcher_requests(retrain.watcher)
++    decision, = watcher_records()
++    assert decision["approval_id"] == first["approval_id"]
++    if rejected:
++        assert not retrain.calls
++        assert decision["launch"]["reason"] == "PERSON_REJECTED_DRAW"
++        assert approval_state()["limits"]["global"]["approved_at_draw"] is None
++    else:
++        assert retrain.calls == [3, 5, 6]
++        assert decision["launch"]["outcome"] == "completed"
++
++
++@pytest.mark.parametrize("entry", ["cli", "daemon", "manager", "dispatch", "watcher"])
++def test_halt_during_history_build(retrain, monkeypatch, capsys, caplog, entry):
++    from chapter_13_triggers import Chapter13TriggerManager
++
++    build = dispatch.histories.build_from_frozen
++    halt = Path(retrain.watcher.config.halt_file)
++    if entry == "watcher":
++        watcher_request(retrain, monkeypatch)
++
++    def build_and_halt(*args):
++        result = build(*args)
++        halt.touch()
++        return result
++
++    journal_steps(retrain)
++    with monkeypatch.context() as patch:
++        patch.setattr(dispatch.histories, "build_from_frozen", build_and_halt)
++        if entry == "watcher":
++            dispatch._scan_watcher_requests(retrain.watcher)
++            first, = watcher_records()
++            assert first["launch"]["outcome"] == "approved"
++            assert approval_state()["limits"]["global"]["approved_at_draw"] is None
++            assert approval_state()["notices"] == []
++        else:
++            write(retrain.pending, retrain.request)
++            if entry == "manager":
++                patch.setattr("chapter_13_triggers.APPROVAL_REQUEST_FILE", str(retrain.pending))
++                manager = object.__new__(Chapter13TriggerManager)
++                manager.watcher_agent = retrain.watcher
++                manager._record_trigger = lambda request: None
++                assert not manager.approve_request()
++            elif entry == "daemon":
++                assert retrain.watcher._poll_pending_approval()
++            else:
++                args = ("--approve",) if entry == "cli" else (
++                    "--dispatch-learning-loop", "--retrain-request", str(retrain.pending))
++                assert cli(retrain, patch, *args) != 0
++            assert retrain.pending.exists()
++            assert json.loads(retrain.pending.read_text())["status"] == "pending"
++            assert "No step ran" in (capsys.readouterr().out + caplog.text)
++        assert not retrain.calls
++
++    halt.unlink()
++    if entry == "watcher":
++        dispatch._scan_watcher_requests(retrain.watcher)
++        dispatch._scan_watcher_requests(retrain.watcher)
++        assert retrain.calls == [3, 5, 6]
++        assert watcher_records()[0]["approval_id"] == first["approval_id"]
++
++
++@pytest.mark.parametrize("boundary", ["build", "intent", "cut_journal", "old_approval_cut_journal"])
++def test_recover_after_kill_at_first_step_boundary(retrain, monkeypatch, caplog, boundary):
++    import os
++    import signal
++
++    from agents import watcher_loop, watcher_trigger_approval as approval
++
++    watcher_request(retrain, monkeypatch)
++    journal_steps(retrain)
++
++    def kill_after(real):
++        def run_then_kill(*args, **kwargs):
++            real(*args, **kwargs)
++            os.kill(os.getpid(), signal.SIGKILL)
++        return run_then_kill
++
++    with monkeypatch.context() as patch:
++        if boundary in ("build", "old_approval_cut_journal"):
++            patch.setattr(dispatch.histories, "build_from_frozen", kill_after(dispatch.histories.build_from_frozen))
++        else:
++            patch.setattr(watcher_loop.ChildJournal, "intent", kill_after(watcher_loop.ChildJournal.intent))
++        pid = os.fork()
++        if pid == 0:
++            try:
++                dispatch._scan_watcher_requests(retrain.watcher)
++            finally:
++                os._exit(2)
++        assert os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]) == -signal.SIGKILL
++    if boundary == "cut_journal":
++        journal, = Path("watcher_trigger_approvals").glob("children-*.jsonl")
++        journal.write_bytes(b'{"event":')
++    if boundary == "old_approval_cut_journal":
++        directory = retrain.workspace / "watcher_trigger_approvals"
++        state = approval._state(directory)
++        decision, = state["decisions"].values()
++        decision["launch"] = {"outcome": "approved", "time_utc": decision["approved_at"]}
++        approval._save(directory, state)
++        approval._journal(directory, decision).write_bytes(b'{"event":')
++    for _ in range(2):
++        dispatch._scan_watcher_requests(retrain.watcher)
++    if boundary == "build":
++        assert retrain.calls == [3, 5, 6]
++        assert watcher_records()[0]["launch"]["outcome"] == "completed"
++    else:
++        assert not retrain.calls
++        assert watcher_records()[0]["launch"]["reason"] == "LAUNCH_UNRESOLVED"
++        notices = [n for n in approval_state()["notices"] if n["code"] == "LAUNCH_UNRESOLVED"]
++        assert len(notices) == 1 and "child journal" in notices[0]["action"]
++        assert caplog.text.count("Trigger approval owner notice") == 1
++
++
++@pytest.mark.parametrize("entry", ["cli", "daemon", "manager", "dispatch"])
++def test_person_entries_refuse_when_watcher_approves(retrain, monkeypatch, entry):
++    import chapter_13_triggers as c13
++
++    retrain.settings["trigger_approver"]["retrain"] = "watcher"
++    write("watcher_policies.json", retrain.settings)
++    write(retrain.pending, retrain.request)
++    if entry == "manager":
++        monkeypatch.setattr(c13, "APPROVAL_REQUEST_FILE", str(retrain.pending))
++        manager = object.__new__(c13.Chapter13TriggerManager)
++        manager.watcher_agent = retrain.watcher
++        manager.policies_path = "watcher_policies.json"
++        assert not manager.approve_request()
++    elif entry == "daemon":
++        retrain.watcher._poll_pending_approval()
++    else:
++        args = ("--approve",) if entry == "cli" else (
++            "--dispatch-learning-loop", "--retrain-request", str(retrain.pending))
++        assert cli(retrain, monkeypatch, *args) == 2
++    assert not retrain.calls
++    assert json.loads(retrain.pending.read_text())["status"] == "pending"
++
++
++@pytest.mark.parametrize("status,bound", [("completed", False), ("rejected", False), ("pending", True)])
++def test_explicit_dispatch_requires_unused_person_request(retrain, monkeypatch, status, bound):
++    retrain.request["status"] = status
++    if bound:
++        retrain.request["bound_schema"] = 1
++    write(retrain.pending, retrain.request)
++    original = retrain.pending.read_bytes()
++    assert cli(retrain, monkeypatch, "--dispatch-learning-loop",
++               "--retrain-request", str(retrain.pending)) == 1
++    assert not retrain.calls
++    assert retrain.pending.read_bytes() == original
++
++
++def test_mode_off_after_entry_validation_refuses_dispatch(retrain, monkeypatch, caplog):
++    original = retrain.watcher.dispatch_learning_loop
++
++    def turn_off_then_dispatch(*args, **kwargs):
++        retrain.settings["retrain_histories"]["mode"] = "off"
++        write("watcher_policies.json", retrain.settings)
++        return original(*args, **kwargs)
++
++    monkeypatch.setattr(retrain.watcher, "dispatch_learning_loop", turn_off_then_dispatch)
++    ok, archived = approved_entry(retrain, monkeypatch, "dispatch")
++    assert not ok and len(archived) == 1
++    assert not retrain.calls
++    assert "mode changed before dispatch" in caplog.text
+diff --git a/tests/test_switch_check.py b/tests/test_switch_check.py
+index d27e070..f298a2f 100644
+--- a/tests/test_switch_check.py
++++ b/tests/test_switch_check.py
+@@ -28,6 +28,8 @@ import traceback
+ from pathlib import Path
+ 
+ sys.dont_write_bytecode = True     # lead note 2026-11-23: never leave a __pycache__ beside loaded code
++for _k in [k for k in os.environ if k.startswith("GIT_")]:
++    del os.environ[_k]             # a caller's GIT_DIR must never point the fixture's git at a real repository
+ 
+ REPO = Path(__file__).resolve().parents[1]
+ SC_PATH = Path(os.environ.get("E2E_SWITCH_CHECK_PATH", REPO / "scripts" / "diagnostics" / "switch_check.py"))
+diff --git a/tests/test_watcher_safety_repairs.py b/tests/test_watcher_safety_repairs.py
+index 4de4f07..1db0f8b 100644
+--- a/tests/test_watcher_safety_repairs.py
++++ b/tests/test_watcher_safety_repairs.py
+@@ -616,7 +616,9 @@ def r3_scan():
+     calls = [n.lineno for n in ast.walk(tree) if isinstance(n, ast.Call)
+              and isinstance(n.func, ast.Name) and n.func.id == "_halt_requested"]
+     # B129 supplies the same halt helper to the trigger approval claim and handoff.
+-    ok = bool(occ) and not outside and not other_literals and len(calls) == 4
++    # Item 59 checks it before person-approved retrain dispatch, when preparation
++    # refuses, and before each step that uses the verified retrain histories.
++    ok = bool(occ) and not outside and not other_literals and len(calls) == 7
+     return ok, (f"'watcher_halt.flag' on lines {occ}, helper spans {lo}-{hi}, outside={outside}; "
+                 f"other halt literals={other_literals}; helper call sites={calls}")
+ 
+diff --git a/tests/test_why_report_flags.py b/tests/test_why_report_flags.py
+index f12173e..9081336 100644
+--- a/tests/test_why_report_flags.py
++++ b/tests/test_why_report_flags.py
+@@ -2027,6 +2027,113 @@ def _lp54_undo(watcher_source):
+         lines[at:at + len(new)] = old
+     return '\n'.join(lines)
+ 
++
++# Exact WATCHER request-route hunks from item 59.
++LG59_HUNKS = [
++    '@@ -5050,11 +5050,10 @@ class WatcherAgent:',
++    '                 % (request_id, steps_to_run)',
++    '             )',
++    ' ',
++    '-            # Dispatch via existing run_pipeline()',
++    '-            start_step = min(steps_to_run)',
++    '-            end_step = max(steps_to_run)',
++    '             try:',
++    '-                result = self.run_pipeline(start_step, end_step)',
++    '+                from agents.watcher_dispatch import run_pending',
++    '+',
++    '+                result = run_pending(self, steps_to_run, request)',
++    '             except Exception:',
++    '                 logger.exception("[WATCHER][APPROVAL] Pipeline raised for %s", request_id)',
++    '                 result = {"success": False}',
++    '@@ -5067,7 +5066,8 @@ class WatcherAgent:',
++    '                     "pending. Once the block named in the text before this one is lifted: "',
++    '                     "watcher_agent.py --approve")',
++    '                 return True',
++    '-            if isinstance(result, dict) and result.get("safety_start_blocked"):',
++    '+            if isinstance(result, dict) and (result.get("safety_start_blocked")',
++    '+                                             or result.get("retrain_approval_refused")):',
++    '                 self._approval_stays_pending(request, approval_path)',
++    '                 return True',
++    ' ',
++    '@@ -5299,6 +5299,8 @@ def main():',
++    '     parser.add_argument("--dispatch-learning-loop", type=str, nargs="?",',
++    '                         const="steps_3_5_6", metavar="SCOPE",',
++    '                         help="Dispatch learning loop (default: steps_3_5_6)")',
++    '+    parser.add_argument("--retrain-request", metavar="JSON_FILE",',
++    '+                        help="Already version-bound request for --dispatch-learning-loop")',
++    '     parser.add_argument("--process-requests", action="store_true",',
++    '                         help="Process pending watcher_requests/*.json")',
++    '     parser.add_argument("--dry-run", action="store_true",',
++    '@@ -5341,6 +5343,18 @@ def main():',
++    '     parser.add_argument("--applied-record-dir", type=str, default="logs/watcher_applied", help="[N1] directory of the applied-values record (used only with --applied-record on)")',
++    '     parser.add_argument("--applied-record-lock-timeout-s", type=float, default=5.0, help="[N1] seconds to wait for the record lock; on timeout that write is skipped and reported, the step is not changed")',
++    '     args = parser.parse_args()',
++    '+    if args.retrain_request is not None:',
++    '+        from agents.watcher_dispatch import retrain_option_error',
++    '+',
++    '+        reason = retrain_option_error(args.retrain_request, args.dispatch_learning_loop, args.dry_run)',
++    '+        if (args.status or args.stop or args.explain is not None or args.approve or args.evaluate',
++    '+                or args.run_pipeline or args.daemon or args.dispatch_selfplay or args.process_requests',
++    '+                or args.step1_search_open or args.step1_search_close or args.step1_search_status',
++    '+                or args.halt or args.clear_halt or _watcher_loop.loop_mode_requested(args)):',
++    '+            reason = "cannot be combined with another command"',
++    '+        if reason:',
++    '+            print(f"ERROR: --retrain-request {reason}", flush=True)',
++    '+            sys.exit(2)',
++    ' ',
++    '     # [R-2 WATCHER SAFETY 2026-11-11] --dry-run must never launch. Only the',
++    '     # three dispatch modes honour it; these three modes start real work and',
++    '@@ -5579,9 +5593,10 @@ def main():',
++    '         print(f"Dispatching pipeline: step {min(steps)} → {max(steps)}")',
++    '         print()',
++    ' ',
++    '-        # Dispatch',
++    '         try:',
++    '-            result = watcher.run_pipeline(min(steps), max(steps))',
++    '+            from agents.watcher_dispatch import run_pending',
++    '+',
++    '+            result = run_pending(watcher, steps, request)',
++    '         except Exception:',
++    '             logger.exception("[WATCHER][APPROVAL] Pipeline raised for %s", request_id)',
++    '             result = {"success": False}',
++    '@@ -5589,6 +5604,9 @@ def main():',
++    '             print(f"NOT RUN: {result[\'error\']}\\nThe request stays pending.")',
++    '             sys.exit(3)',
++    ' ',
++    '+        if isinstance(result, dict) and result.get("retrain_approval_refused"):',
++    '+            print(f"ERROR: {result[\'error\']}")',
++    '+            sys.exit(2)',
++    '         if isinstance(result, dict) and result.get("safety_start_blocked"):',
++    '             print(f"NOT RUN: {result[\'error\']}\\nThe request stays pending.")',
++    '             sys.exit(APPROVAL_HALT_EXIT_CODE)',
++    '@@ -5676,8 +5694,10 @@ def main():',
++    '         sys.exit(0 if ok else 1)',
++    '     elif hasattr(args, "dispatch_learning_loop") and args.dispatch_learning_loop:',
++    '         dry = getattr(args, "dry_run", False)',
++    '-        ok = watcher.dispatch_learning_loop(',
++    '-            scope=args.dispatch_learning_loop, dry_run=dry)',
++    '+        from agents.watcher_dispatch import dispatch_learning_entry',
++    '+',
++    '+        ok = dispatch_learning_entry(',
++    '+            watcher, args.dispatch_learning_loop, dry, args.retrain_request, parser)',
++    '         sys.exit(0 if ok else 1)',
++    '     elif hasattr(args, "process_requests") and args.process_requests:',
++    '         dry = getattr(args, "dry_run", False)',
++]
++
++
++def _lg59_undo(watcher_source):
++    if 'parser.add_argument("--retrain-request"' not in watcher_source:
++        return watcher_source
++    lines = watcher_source.split("\n")
++    for old, new in reversed(_patch_hunks(LG59_HUNKS)):
++        matches = [i for i in range(len(lines) - len(new) + 1) if lines[i:i + len(new)] == new]
++        assert len(matches) == 1, ("item 59 hunk not in live WATCHER as recorded", new)
++        at, = matches
++        lines[at:at + len(new)] = old
++    return "\n".join(lines)
++
++
+ def test_argv_builders_unchanged(W, W_base, tmp_path):
+     """Audit live argv builder source and allow only the recorded WATCHER edits."""
+     watcher_source = (CODE_ROOT / "agents" / "watcher_agent.py").read_text()
+@@ -2048,6 +2155,7 @@ def test_argv_builders_unchanged(W, W_base, tmp_path):
+         )
+         # B119 sits inside the B143/B144 patch context. Undo it first.
+         watcher_source = "".join(lines[:i] + lines[j:])
++    watcher_source = _lg59_undo(watcher_source)
+     if "def check_step3_history_freshness(" in watcher_source:
+         watcher_source = _b143_b144_undo(watcher_source)
+ 
+diff --git a/watcher_policies.json b/watcher_policies.json
+index fe8096b..7883c9c 100644
+--- a/watcher_policies.json
++++ b/watcher_policies.json
+@@ -14,6 +14,10 @@
+     "interval_seconds": 60,
+     "_interval_note": "Seconds between daemon-mode injections"
+   },
++  "retrain_histories": {
++    "_description": "Opt in to Steps 3, 5, 6 retrains using histories from the request's dataset version.",
++    "mode": "off"
++  },
+   "retrain_triggers": {
+     "_description": "Conditions that trigger Steps 3\u21925\u21926 rerun (v1: requires approval)",
+     "retrain_after_n_draws": 10,

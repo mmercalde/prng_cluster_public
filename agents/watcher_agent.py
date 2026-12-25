@@ -5339,11 +5339,10 @@ class WatcherAgent:
                 % (request_id, steps_to_run)
             )
 
-            # Dispatch via existing run_pipeline()
-            start_step = min(steps_to_run)
-            end_step = max(steps_to_run)
             try:
-                result = self.run_pipeline(start_step, end_step)
+                from agents.watcher_dispatch import run_pending
+
+                result = run_pending(self, steps_to_run, request)
             except Exception:
                 logger.exception("[WATCHER][APPROVAL] Pipeline raised for %s", request_id)
                 result = {"success": False}
@@ -5358,7 +5357,8 @@ class WatcherAgent:
                     "pending. Once the block named in the text before this one is lifted: "
                     "watcher_agent.py --approve")
                 return True
-            if isinstance(result, dict) and result.get("safety_start_blocked"):
+            if isinstance(result, dict) and (result.get("safety_start_blocked")
+                                             or result.get("retrain_approval_refused")):
                 self._approval_stays_pending(request, approval_path)
                 return True
 
@@ -5597,6 +5597,8 @@ def main(*, legacy_clear=False):
     parser.add_argument("--dispatch-learning-loop", type=str, nargs="?",
                         const="steps_3_5_6", metavar="SCOPE",
                         help="Dispatch learning loop (default: steps_3_5_6)")
+    parser.add_argument("--retrain-request", metavar="JSON_FILE",
+                        help="Already version-bound request for --dispatch-learning-loop")
     parser.add_argument("--process-requests", action="store_true",
                         help="Process pending watcher_requests/*.json")
     parser.add_argument("--dry-run", action="store_true",
@@ -5640,6 +5642,18 @@ def main(*, legacy_clear=False):
     parser.add_argument("--applied-record-dir", type=str, default="logs/watcher_applied", help="[N1] directory of the applied-values record (used only with --applied-record on)")
     parser.add_argument("--applied-record-lock-timeout-s", type=float, default=5.0, help="[N1] seconds to wait for the record lock; on timeout that write is skipped and reported, the step is not changed")
     args = parser.parse_args()
+    if args.retrain_request is not None:
+        from agents.watcher_dispatch import retrain_option_error
+
+        reason = retrain_option_error(args.retrain_request, args.dispatch_learning_loop, args.dry_run)
+        if (args.status or args.stop or args.explain is not None or args.approve or args.evaluate
+                or args.run_pipeline or args.daemon or args.dispatch_selfplay or args.process_requests
+                or args.step1_search_open or args.step1_search_close or args.step1_search_status
+                or args.halt or args.clear_halt or _watcher_loop.loop_mode_requested(args)):
+            reason = "cannot be combined with another command"
+        if reason:
+            print(f"ERROR: --retrain-request {reason}", flush=True)
+            sys.exit(2)
 
     # [R-2 WATCHER SAFETY 2026-11-11] --dry-run must never launch. Only the
     # three dispatch modes honour it; these three modes start real work and
@@ -5919,9 +5933,10 @@ def main(*, legacy_clear=False):
         print(f"Dispatching pipeline: step {min(steps)} → {max(steps)}")
         print()
 
-        # Dispatch
         try:
-            result = watcher.run_pipeline(min(steps), max(steps))
+            from agents.watcher_dispatch import run_pending
+
+            result = run_pending(watcher, steps, request)
         except Exception:
             logger.exception("[WATCHER][APPROVAL] Pipeline raised for %s", request_id)
             result = {"success": False}
@@ -5934,6 +5949,9 @@ def main(*, legacy_clear=False):
             print(f"NOT RUN: {result['error']}\nThe request stays pending.")
             sys.exit(3)
 
+        if isinstance(result, dict) and result.get("retrain_approval_refused"):
+            print(f"ERROR: {result['error']}")
+            sys.exit(2)
         if isinstance(result, dict) and result.get("safety_start_blocked"):
             print(f"NOT RUN: {result['error']}\nThe request stays pending.")
             sys.exit(APPROVAL_HALT_EXIT_CODE)
@@ -6024,8 +6042,10 @@ def main(*, legacy_clear=False):
         sys.exit(0 if ok else 1)
     elif hasattr(args, "dispatch_learning_loop") and args.dispatch_learning_loop:
         dry = getattr(args, "dry_run", False)
-        ok = watcher.dispatch_learning_loop(
-            scope=args.dispatch_learning_loop, dry_run=dry)
+        from agents.watcher_dispatch import dispatch_learning_entry
+
+        ok = dispatch_learning_entry(
+            watcher, args.dispatch_learning_loop, dry, args.retrain_request, parser)
         sys.exit(0 if ok else 1)
     elif hasattr(args, "process_requests") and args.process_requests:
         dry = getattr(args, "dry_run", False)

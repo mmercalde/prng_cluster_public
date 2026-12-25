@@ -58,10 +58,40 @@ import shutil
 import subprocess
 import sys
 import time
+import tempfile
 from datetime import datetime
 from typing import Optional
 
+from miner.dataset_authority import DatasetAuthorityError
+from utils import dataset_histories as histories
+from utils.step2_config import Step2ConfigError
+
 logger = logging.getLogger("watcher_dispatch")
+
+RETRAIN_STEPS = [3, 5, 6]
+
+
+class Refused(RuntimeError):
+    """The request has no verified history handoff."""
+
+
+class RepairableRefusal(Refused):
+    """The same request can run after its workspace is repaired."""
+
+
+class RetrainHalted(RuntimeError):
+    """A person can submit the same approval after the stop is lifted."""
+
+    def __init__(self):
+        super().__init__("No step ran. Give the request again after the safety halt is lifted.")
+
+
+def _retrain_refusals():
+    """utils.gate_reservation is loaded when a retrain is refused, not when WATCHER is loaded."""
+    from utils.gate_reservation import ReservationError
+    return (Refused, OSError, ValueError, KeyError, TypeError, DatasetAuthorityError,
+            histories.HistoryBuildError, ReservationError, Step2ConfigError)
+
 
 # ---------------------------------------------------------------------------
 # Lazy import for bundle_factory — avoids circular imports at module load
@@ -285,9 +315,224 @@ def dispatch_selfplay(self, request: dict, dry_run: bool = False) -> bool:
 # B2: dispatch_learning_loop()  (~65 lines)
 # ===========================================================================
 
+def read_object(path):
+    obj = json.loads(Path(path).read_bytes())
+    if not isinstance(obj, dict):
+        raise Refused(f"{path} must contain a JSON object")
+    return obj
+
+
+def enabled_policy(root=".", *, settings=None):
+    from chapter_13_triggers import read_retrain_histories_policy
+
+    try:
+        return read_retrain_histories_policy(root, settings=settings)
+    except ValueError as exc:
+        raise Refused(str(exc)) from exc
+
+
+def _request_input_path(path, root, field):
+    if not isinstance(path, (str, Path)) or not path:
+        raise Refused(f"{field} must name a file")
+    path = Path(path)
+    if not path.is_absolute() or not path.resolve().is_relative_to(root):
+        raise Refused(f"{field}: {path} must resolve inside {root}")
+    return path
+
+
+def _check_requested_draw(frozen, ref):
+    from pool_contract import draw_key, load_rows
+
+    if (ref.get("version_id"), ref.get("dataset_sha256")) != (frozen.version_id, frozen.sha256):
+        raise Refused("request binding is for a different frozen version")
+    target = ref.get("target")
+    if not isinstance(target, dict) or not all(
+            isinstance(target.get(key), str) and target[key] for key in ("date", "session")):
+        raise Refused("target must contain date and session strings")
+    date, session = target["date"], target["session"]
+    if not any(draw_key(row) == (date, session) for row in load_rows(frozen.path)):
+        raise Refused(f"{frozen.version_id} does not contain requested draw {date}:{session}")
+
+
+def publish_request_binding(source, root):
+    """Snapshot the dataset pointer for the version and draw named by Chapter 13."""
+    from agents.watcher_loop import write_json_atomic
+    from miner import dataset_authority as DA
+
+    if not source:
+        return None
+    try:
+        pointer_value = source.get("dataset_pointer")
+        if not isinstance(pointer_value, str) or not pointer_value:
+            raise Refused("dataset_pointer must name a file")
+        pointer = _request_input_path(Path(pointer_value).absolute(), root, "dataset_pointer")
+        with tempfile.NamedTemporaryFile(dir=pointer.parent, prefix="retrain_snapshot_",
+                                         suffix=".json", delete=False) as dst:
+            snapshot = Path(dst.name)
+        try:
+            write_json_atomic(snapshot, read_object(pointer))
+            frozen = DA.resolve_pointer(str(snapshot))
+            _request_input_path(frozen.path, root, "frozen dataset")
+            ref = {"snapshot_pointer": {"path": str(snapshot), "sha256": frozen.manifest_sha256},
+                   "version_id": source.get("grading_version_id"),
+                   "dataset_sha256": source.get("grading_dataset_sha256"),
+                   "target": source.get("due_target")}
+            _check_requested_draw(frozen, ref)
+        except _retrain_refusals():
+            snapshot.unlink(missing_ok=True)
+            raise
+        return ref
+    except _retrain_refusals() as exc:
+        logger.warning("Chapter 13 retrain request has no version binding: %s", exc)
+        return None
+
+
+def _request_dataset(request, root):
+    from miner import dataset_authority as DA
+
+    ref = request.get("retrain_grade") if isinstance(request, dict) else None
+    if not isinstance(ref, dict):
+        raise Refused("enabled retrain requires a version binding in retrain_grade")
+    snap = ref.get("snapshot_pointer")
+    if not isinstance(snap, dict) or not isinstance(snap.get("sha256"), str):
+        raise Refused("snapshot_pointer must contain path and sha256 strings")
+    pointer = _request_input_path(snap.get("path"), root, "snapshot_pointer.path")
+    frozen = DA.resolve_pointer(str(pointer))
+    if frozen.manifest_sha256 != snap["sha256"]:
+        raise Refused("snapshot hash does not match the request")
+    _request_input_path(frozen.path, root, "frozen dataset")
+    _check_requested_draw(frozen, ref)
+    return frozen
+
+
+def run_pending(watcher, steps, request, params=None, *, manager=False):
+    """Keep the legacy pipeline call when the request route is disabled."""
+    try:
+        enabled = steps == RETRAIN_STEPS and enabled_policy() is not None
+    except Refused as exc:
+        logger.warning("Retrain request %s refused: %s", (request or {}).get("request_id"), exc)
+        return {"success": False, "error": str(exc)}
+    if enabled:
+        from agents.safety import check_safety
+        from chapter_13_triggers import read_trigger_policy, select_trigger_approver
+
+        if select_trigger_approver(read_trigger_policy(Path("watcher_policies.json"))) == "watcher":
+            logger.error("Retrain approval requires the WATCHER approval store in watcher mode")
+            return {"success": False,
+                    "error": "Retrain approval requires the WATCHER approval store in watcher mode",
+                    "retrain_approval_refused": True}
+
+        try:
+            if _halt_requested(watcher) or not check_safety():
+                raise RetrainHalted()
+            return {"success": watcher.dispatch_learning_loop(
+                scope="steps_3_5_6", request=request, _person_approval=True)}
+        except RetrainHalted as exc:
+            if manager:
+                raise
+            logger.warning("%s", exc)
+            return {"success": False, "safety_start_blocked": True, "error": str(exc)}
+    if params is None and not manager:
+        return watcher.run_pipeline(min(steps), max(steps))
+    return watcher.run_pipeline(min(steps), max(steps), params)
+
+
+def _request_step_params(watcher, frozen, folder):
+    from agents.watcher_agent import STEP_MANIFESTS
+    from utils.step2_config import load_pinned
+
+    paths = {part: str(folder / name) for part, name in
+             (("train", histories.TRAIN_NAME), ("holdout", histories.HOLDOUT_NAME))}
+    params = {
+        3: {"train_history": paths["train"], "holdout_history": paths["holdout"]},
+        5: {"lottery_data": paths["train"], "holdout_history": paths["holdout"]},
+        6: {"lottery_history": frozen.path},
+    }
+    manifests_dir = Path(watcher.config.manifests_dir)
+    defaults_by_step = {}
+    for step, overrides in params.items():
+        manifest = manifests_dir / STEP_MANIFESTS[step]
+        defaults = read_object(manifest).get("default_params")
+        if not isinstance(defaults, dict):
+            raise Refused(f"Step {step} {manifest}: default_params must be an object")
+        defaults_by_step[step] = defaults
+        missing = overrides.keys() - defaults.keys()
+        if missing:
+            raise Refused(f"Step {step} {manifest} lacks {', '.join(sorted(missing))}")
+    score_defaults = defaults_by_step[3]
+    fit_defaults = defaults_by_step[5]
+    # On is the existing worker transport for non-default paths. Off jobs
+    # read the shared copies even if the scoring launcher takes both flags.
+    if score_defaults.get("step2_apply") != "on":
+        raise Refused("Step 3 needs step2_apply=on to dispatch the request histories")
+    if fit_defaults.get("step2_apply") != "on":
+        raise Refused("Step 5 needs step2_apply=on to accept Step 3's stamped rows")
+    for field in ("config", "survivors"):
+        if not isinstance(score_defaults.get(field), str) or not score_defaults[field]:
+            raise Refused(f"Step 3 default_params.{field} must name a file")
+    score_pin = load_pinned(score_defaults["config"], expect_npz=score_defaults["survivors"])
+    fit_config = fit_defaults.get("step2_config")
+    if fit_config is None:
+        fit_config = "optimal_scorer_config.json"  # Step 5's CLI default
+    try:
+        fit_pin = load_pinned(fit_config)
+    except (Step2ConfigError, OSError, ValueError, TypeError) as exc:
+        raise Refused(f"Step 5 step2_config: {exc}") from exc
+    if fit_pin.digest != score_pin.digest:
+        raise Refused("Step 5 step2_config pin differs from Step 3 config")
+    return params
+
+
+def _verify_request_histories(folder, frozen, built):
+    from miner.dataset_authority import sha256_file
+
+    if sha256_file(frozen.path) != frozen.sha256:
+        raise Refused(f"{frozen.path}: frozen dataset hash changed after preparation")
+    check = histories.verify_histories(str(folder), frozen.sha256)
+    if not check.ok:
+        raise Refused(check.reason)
+    if check.record != built:
+        raise Refused(f"{folder}: history build record changed after preparation")
+
+
+def _dispatch_bound_request(watcher, request, steps, scope, run_id, build_context, approval_hook):
+    from miner import dataset_authority as DA
+
+    root = Path.cwd()
+    try:
+        frozen = _request_dataset(request, root)
+        requests = root / "watcher_requests"
+        requests.mkdir(exist_ok=True)
+        folder = Path(tempfile.mkdtemp(dir=requests, prefix=f"{run_id}_"))
+        built = histories.build_from_frozen(frozen, str(folder))
+        try:
+            _verify_request_histories(folder, frozen, built)
+            params = _request_step_params(watcher, frozen, folder)
+            previous_force = getattr(watcher.config, "force_steps", None)
+            previous_freeze = DA.get_frozen_dataset()
+            DA.freeze_run_dataset(frozen, run_label=run_id)
+        except _retrain_refusals() as exc:
+            raise RepairableRefusal(str(exc)) from exc
+    except _retrain_refusals():
+        if _halt_requested(watcher):
+            raise RetrainHalted() from None
+        raise
+    try:
+        watcher.config.force_steps = set(steps)
+        return _dispatch_learning_steps(
+            watcher, steps, scope, run_id, build_context, params,
+            verify=lambda: _verify_request_histories(folder, frozen, built),
+            _approval_hook=approval_hook)
+    finally:
+        watcher.config.force_steps = previous_force
+        if previous_freeze is None:
+            DA.clear_frozen_dataset()
+
+
 def dispatch_learning_loop(self, scope: str = "steps_3_5_6",
                            request: Optional[dict] = None,
-                           dry_run: bool = False, *, _approval_hook=None) -> bool:
+                           dry_run: bool = False, *, _approval_hook=None,
+                           _person_approval=False) -> bool:
     """Execute partial or full pipeline rerun.
 
     Default scope is Steps 3→5→6 (scoring → anti-overfit → prediction).
@@ -308,9 +553,6 @@ def dispatch_learning_loop(self, scope: str = "steps_3_5_6",
     Returns:
         True if all steps completed successfully, False otherwise.
     """
-    # Import here to avoid circular reference at top level
-    from agents.watcher_agent import STEP_MANIFESTS
-
     build_llm_context = _get_build_llm_context()
     run_id = f"learning_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
 
@@ -350,14 +592,62 @@ def dispatch_learning_loop(self, scope: str = "steps_3_5_6",
         logger.warning(f"[{run_id}] Halt flag present ({_halt}) — aborting learning loop")
         if _approval_hook is not None:
             _approval_hook.prevented = "HALTED_AT_DISPATCH"
+        elif _person_approval:
+            raise RetrainHalted()
         return False
+
+    if steps == RETRAIN_STEPS:
+        try:
+            settings = None if _approval_hook is None else _approval_hook.policies
+            if enabled_policy(settings=settings) is not None:
+                if _approval_hook is not None:
+                    request = _approval_hook.request
+                return _dispatch_bound_request(self, request, steps, scope, run_id,
+                                               build_llm_context, _approval_hook)
+            if request is not None:
+                raise Refused("retrain_histories.mode changed before dispatch")
+        except RetrainHalted as exc:
+            if _approval_hook is not None:
+                _approval_hook.prevented = "HALTED_BEFORE_STEP"
+            elif _person_approval:
+                raise
+            else:
+                logger.warning("%s", exc)
+            return False
+        except _retrain_refusals() as exc:
+            name = request.get("request_id") if isinstance(request, dict) else None
+            _log_dispatch_decision(self, run_id, "learning_loop", "STEP_FAILED", {"error": str(exc)})
+            if _approval_hook is not None and _approval_hook.first:
+                from utils.gate_reservation import ReservationError
+                retryable = isinstance(exc, (RepairableRefusal, ReservationError, OSError))
+                _approval_hook.retrain_refusal = (str(exc), retryable)
+            else:
+                logger.warning("[%s] Retrain request %s refused: %s", run_id, name or run_id, exc)
+            return False
+    return _dispatch_learning_steps(self, steps, scope, run_id, build_llm_context,
+                                    _approval_hook=_approval_hook)
+
+
+def _dispatch_learning_steps(self, steps, scope, run_id, build_llm_context,
+                             params=None, *, verify=None, _approval_hook=None):
+    from agents.watcher_agent import STEP_MANIFESTS
 
     completed_steps = []
     gpu_heavy_steps = {3, 4, 5}  # Steps that benefit from freed VRAM
 
     for step in steps:
-        logger.info(f"[{run_id}] ═══ Step {step} starting ═══")
+        if verify is not None:
+            verify()
+            halt = _halt_requested(self)
+            if halt:
+                logger.warning("[%s] Halt flag present (%s) before Step %s", run_id, halt, step)
+                if _approval_hook is not None:
+                    _approval_hook.prevented = "HALTED_BEFORE_STEP"
+                elif not completed_steps:
+                    raise RetrainHalted()
+                return False
 
+        logger.info(f"[{run_id}] ═══ Step {step} starting ═══")
         is_gpu_heavy = step in gpu_heavy_steps
 
         # ── Free VRAM for GPU-heavy steps ────────────────────────
@@ -366,8 +656,9 @@ def dispatch_learning_loop(self, scope: str = "steps_3_5_6",
 
         # ── Execute step ─────────────────────────────────────────
         try:
-            results = (self.run_step(step) if _approval_hook is None
-                       else self.run_step(step, _loop=_approval_hook))
+            args = (step,) if params is None else (step, params[step])
+            results = (self.run_step(*args) if _approval_hook is None
+                       else self.run_step(*args, _loop=_approval_hook))
         except Exception as e:
             logger.error(f"[{run_id}] Step {step} exception: {e}")
             results = None
@@ -925,6 +1216,51 @@ def bind_to_watcher(watcher_cls):
 # Standalone CLI (for independent testing)
 # ===========================================================================
 
+def retrain_option_error(path, scope, dry_run):
+    if path is None:
+        return None
+    if dry_run:
+        return "cannot be used with --dry-run"
+    if scope != "steps_3_5_6":
+        return "requires --dispatch-learning-loop with scope steps_3_5_6"
+    try:
+        if enabled_policy() is None:
+            return "requires retrain_histories.mode=on"
+        from chapter_13_triggers import read_trigger_policy, select_trigger_approver
+
+        if select_trigger_approver(read_trigger_policy(Path("watcher_policies.json"))) == "watcher":
+            return "requires the WATCHER approval store in watcher mode"
+    except Refused as exc:
+        return str(exc)
+    return None
+
+
+def dispatch_learning_entry(watcher, scope, dry_run, request_path, parser):
+    if request_path is None:
+        return watcher.dispatch_learning_loop(scope=scope, dry_run=dry_run)
+    reason = retrain_option_error(request_path, scope, dry_run)
+    if reason:
+        print(f"ERROR: --retrain-request {reason}", flush=True)
+        return False
+    try:
+        request = read_object(request_path)
+    except (OSError, ValueError, Refused) as exc:
+        if Path(request_path).is_file():
+            _archive_request(None, request_path, "FAILED")
+        parser.error(f"cannot read retrain request {request_path}: {exc}")
+    if request.get("bound_schema") is not None or request.get("status") != "pending":
+        print("ERROR: --retrain-request requires a pending person-mode request", flush=True)
+        return False
+    try:
+        ok = watcher.dispatch_learning_loop(scope=scope, dry_run=dry_run, request=request,
+                                            _person_approval=True)
+    except RetrainHalted as exc:
+        print(str(exc), flush=True)
+        return False
+    _archive_request(watcher, request_path, "COMPLETED" if ok else "FAILED")
+    return ok
+
+
 def _standalone_cli():
     """Standalone CLI for testing dispatch without modifying watcher_agent.py.
 
@@ -947,6 +1283,8 @@ def _standalone_cli():
                         const="steps_3_5_6", metavar="SCOPE",
                         help="Dispatch learning loop "
                              "(default: steps_3_5_6)")
+    parser.add_argument("--retrain-request", metavar="JSON_FILE",
+                        help="Already version-bound request for --dispatch-learning-loop")
     parser.add_argument("--process-requests", action="store_true",
                         help="Process pending watcher_requests/*.json")
     parser.add_argument("--episodes", type=int, default=5,
@@ -956,6 +1294,12 @@ def _standalone_cli():
     parser.add_argument("--self-test", action="store_true",
                         help="Run self-test (verify imports + binding)")
     args = parser.parse_args()
+    reason = retrain_option_error(args.retrain_request, args.dispatch_learning_loop, args.dry_run)
+    if args.retrain_request is not None and (args.dispatch_selfplay or args.process_requests or args.self_test):
+        reason = "cannot be combined with another command"
+    if reason:
+        print(f"ERROR: --retrain-request {reason}", flush=True)
+        sys.exit(2)
 
     logging.basicConfig(
         level=logging.INFO,
@@ -985,9 +1329,8 @@ def _standalone_cli():
         print(f"dispatch_selfplay: {'OK' if ok else 'FAILED'}")
 
     elif args.dispatch_learning_loop:
-        ok = watcher.dispatch_learning_loop(
-            scope=args.dispatch_learning_loop, dry_run=args.dry_run
-        )
+        ok = dispatch_learning_entry(
+            watcher, args.dispatch_learning_loop, args.dry_run, args.retrain_request, parser)
         print(f"dispatch_learning_loop: {'OK' if ok else 'FAILED'}")
 
     elif args.process_requests:

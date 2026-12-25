@@ -28,6 +28,8 @@ import traceback
 from pathlib import Path
 
 sys.dont_write_bytecode = True     # lead note 2026-11-23: never leave a __pycache__ beside loaded code
+for _k in [k for k in os.environ if k.startswith("GIT_")]:
+    del os.environ[_k]             # a caller's GIT_DIR must never point the fixture's git at a real repository
 
 REPO = Path(__file__).resolve().parents[1]
 SC_PATH = Path(os.environ.get("E2E_SWITCH_CHECK_PATH", REPO / "scripts" / "diagnostics" / "switch_check.py"))

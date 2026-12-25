@@ -87,6 +87,24 @@ APPROVAL_REQUEST_FILE = "pending_approval.json"
 WATCHER_APPROVAL_DIRECTORY = "watcher_trigger_approvals"
 
 
+def read_retrain_histories_policy(root=".", *, settings=None):
+    """Return enabled retrain settings, checking malformed policies explicitly."""
+    if settings is None:
+        path = Path(root) / DEFAULT_POLICIES
+        try:
+            settings = json.loads(path.read_bytes())
+            if not isinstance(settings, dict):
+                raise ValueError("expected a JSON object")
+        except FileNotFoundError:
+            return None
+        except (OSError, ValueError, RecursionError) as exc:
+            raise ValueError(f"cannot read retrain policy {path}: {exc}") from exc
+    policy = settings.get("retrain_histories", {})
+    if not isinstance(policy, dict) or policy.get("mode", "off") not in ("off", "on"):
+        raise ValueError("retrain_histories.mode must be 'off' or 'on'")
+    return policy if policy.get("mode") == "on" else None
+
+
 def watcher_store_holds_request():
     root = Path(APPROVAL_REQUEST_FILE).resolve().parent
     try:
@@ -534,7 +552,7 @@ class Chapter13TriggerManager:
     # APPROVAL HANDLING (v1)
     # =========================================================================
     
-    def request_approval(self, evaluation: TriggerEvaluation) -> str:
+    def request_approval(self, evaluation: TriggerEvaluation, *, retrain_grade=None) -> str:
         """
         Create approval request for human review.
         
@@ -560,6 +578,9 @@ class Chapter13TriggerManager:
             "approval_instructions": self._get_approval_instructions(evaluation)
         }
         
+        if retrain_grade is not None and request["steps_to_run"] == [3, 5, 6]:
+            request["retrain_grade"] = retrain_grade
+
         if evaluation.action == TriggerAction.LEARNING_LOOP:
             context = getattr(self, "trigger_approval_context", {})
             policies = read_trigger_policy(getattr(self, "policies_path", None) or resolve_policy_path(None, __file__))
@@ -725,7 +746,25 @@ To view full diagnostics:
         
         # Execute the learning loop
         steps = request.get("steps_to_run", [3, 5, 6])
-        success = self.execute_learning_loop(steps)
+        try:
+            bind_histories = steps == [3, 5, 6] and read_retrain_histories_policy() is not None
+        except ValueError as exc:
+            logger.warning("Retrain request %s refused: %s", request.get("request_id"), exc)
+            success = False
+        else:
+            if bind_histories:
+                from agents.watcher_dispatch import RetrainHalted
+
+                try:
+                    success = self.execute_learning_loop(steps, approval_request=request)
+                except RetrainHalted as exc:
+                    request["status"] = "pending"
+                    request.pop("approved_at", None)
+                    self._write_person_request(request)
+                    print(str(exc))
+                    return False
+            else:
+                success = self.execute_learning_loop(steps)
         
         # Update request with result
         request["status"] = "completed" if success else "failed"
@@ -772,7 +811,9 @@ To view full diagnostics:
     def execute_learning_loop(
         self,
         steps: List[int] = None,
-        params: Dict[str, Any] = None
+        params: Dict[str, Any] = None,
+        *,
+        approval_request=None
     ) -> bool:
         """
         Execute the learning loop (partial pipeline rerun).
@@ -806,7 +847,12 @@ To view full diagnostics:
             end_step = max(steps)
             
             logger.info(f"Executing learning loop: steps {start_step} to {end_step}")
-            outcome = self.watcher_agent.run_pipeline(start_step, end_step, params)
+            if approval_request is None:
+                outcome = self.watcher_agent.run_pipeline(start_step, end_step, params)
+            else:
+                from agents.watcher_dispatch import run_pending
+
+                outcome = run_pending(self.watcher_agent, steps, approval_request, params, manager=True)
             if not isinstance(outcome, dict) or outcome.get("success") is not True:
                 logger.warning("Learning loop did not complete: %s", outcome)
                 return False
@@ -820,6 +866,11 @@ To view full diagnostics:
             return True
             
         except Exception as e:
+            if approval_request is not None:
+                from agents.watcher_dispatch import RetrainHalted
+
+                if isinstance(e, RetrainHalted):
+                    raise
             logger.error(f"Learning loop failed: {e}")
             return False
     

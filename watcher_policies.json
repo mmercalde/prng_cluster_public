@@ -14,6 +14,10 @@
     "interval_seconds": 60,
     "_interval_note": "Seconds between daemon-mode injections"
   },
+  "retrain_histories": {
+    "_description": "Opt in to Steps 3, 5, 6 retrains using histories from the request's dataset version.",
+    "mode": "off"
+  },
   "retrain_triggers": {
     "_description": "Conditions that trigger Steps 3\u21925\u21926 rerun (v1: requires approval)",
     "retrain_after_n_draws": 10,

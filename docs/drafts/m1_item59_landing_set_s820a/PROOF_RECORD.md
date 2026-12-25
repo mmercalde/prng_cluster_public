@@ -1,0 +1,9 @@
+# M1 item 59: proof record (finisher, 2026-12-24)
+
+**Tests:** **SER8, 2026-12-25, ended 9:44 AM (launcher), 110 files: 95 green, 15 red.** 14 are red on main with the same failure: `attack_s299a/test_s299a_attacks`, `test_hash_fields_b7_b9_b10_b11`, `test_pwc_backup_stage3`, `test_registry_ll_register`, `test_s172_admission_binding`, `test_s172_d6_2_checkpoint_reconciliation`, `test_s172_phase6_p05_dataset_authority`, `test_s172_resolved_execution_set`, `test_s172_run4_routing_patch`, `test_seed_domain_cursor_amendment`, `test_step1_search_record_stage1`, `test_step2_recheck_inputs_s109f`, `test_watcher_agent.py`, `ch14_wave2_mutants`. The fifteenth, `test_step5_old_vmap_guard`, was red once (`G.default_vs_base`) and green on the second try and the day before; this package touches neither it nor the program it tests.
+
+**VM101, 2026-12-25, 1:40 to 1:55 PM, 13 files on `0d4f19c` plus this package (the staged tree of that head; the card fix, `534cc49`, came between and shares no code file with it):** green: `test_step23_auto_proof` 21, `test_loop_wiring` 10, `test_gate12_gpu_gate` 9 of 9, `test_s172_d6_liveness_gate`, `test_todo_landing_check` 23, `test_ll6_inference_bundle` 16 of 16 and 17 of 17, `why_flags_mutants` 25 of 25, `test_why_report_flags` 32, `test_why_report_auto`, `test_b140_loop_staged_name` 35. Red with the failure recorded on main: `test_loop_entry_replay` (E09, E28, the regime route that waits), `test_grading_link` (G61), `mutate_e2e_grader` (stands on main's red `A-LL-ARGV`).
+
+**`tests/test_switch_check.py` with its two lines, 8:42 AM:** 15 of 15 plain, 15 of 15 with `GIT_DIR` of a scratch clone, and that clone unchanged.
+
+**What forbids it to be on:** the check before a retrained model goes live (item 26) and the three refusal points that go with it (row B225). **Which run turns it on:** the second practice run, with items 25, 26 and this one on together, on the owner's yes.

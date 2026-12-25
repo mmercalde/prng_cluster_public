@@ -239,7 +239,7 @@ def test_hold_c4_undo_gives_the_base_watcher_exactly(tmp_path):
     live = T._b109_round_a_undo(live)   # [B109 round A] its recorded hunks out first
     b119 = "".join(T.B119_RUN_STEP_LINES)   # [B119] its 30 registered lines, one block, out first
     assert live.count(b119) == 1
-    assert T._b143_b144_undo(T._b35_undo(live.replace(b119, ""))) == base
+    assert T._b143_b144_undo(T._b35_undo(T._lg59_undo(live.replace(b119, "")))) == base
 
 
 @pytest.mark.parametrize("code,status", [(True, 1), (False, 1), (4, 1), (10 ** 6, 255), (-(10 ** 6), 1), (3.0, 1),

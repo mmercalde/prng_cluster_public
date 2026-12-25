@@ -15,7 +15,8 @@ from agents.watcher_loop import ChildJournal, StepHook, child_states, fsync_dir,
 from chapter_13_triggers import (
     APPROVAL_REQUEST_FILE, TRIGGER_HISTORY_FILE,
     WATCHER_APPROVAL_DIRECTORY as DIRECTORY,
-    read_trigger_policy as load_policy, select_trigger_approver as selected,
+    read_retrain_histories_policy, read_trigger_policy as load_policy,
+    select_trigger_approver as selected,
 )
 from pool_contract import SESSIONS, time_order_key
 
@@ -28,6 +29,8 @@ POLICY_UNAVAILABLE = "POLICY_UNAVAILABLE"
 PERSON_UNAVAILABLE = "PERSON_ANSWER_UNAVAILABLE"
 PERSON_REFUSALS = ("PERSON_REJECTED_DRAW", "PERSON_RETRAIN_APPROVED")
 RETRY_DEFERRED = "RETRY_DEFERRED"
+HISTORIES_PREPARING = "HISTORIES_PREPARING"
+RETRAIN_REFUSED = "RETRAIN_REFUSED"
 EVIDENCE = ("cycle_id", "stream_id", "dataset_version", "dataset_sha256",
             "draw_id", "grade_id", "grade_state")
 REFERENCES = ("grade_ref", "seal_ref", "seal_sha256", "receipt_ref", "receipt_sha256")
@@ -390,11 +393,13 @@ def _publish(directory, state, previous_notices):
         logger.warning("Trigger approval owner notice %s", json.dumps(notice, sort_keys=True))
 
 
-def notice_once(state, decision, reason, **fields):
+def notice_once(state, decision, reason, *, detail=None, **fields):
     if decision is not None:
         fields["approval_id"] = decision["approval_id"]
     if not any(row["code"] == reason and all(row.get(key) == value for key, value in fields.items())
                for row in state["notices"]):
+        if detail is not None:
+            fields["detail"] = detail
         _notice(state, reason, **fields)
 
 
@@ -408,9 +413,21 @@ def _notice_person_unavailable(state, path):
                 action="Repair the answer file so WATCHER can read it.")
 
 
+def _prepares_histories(policies):
+    try:
+        return read_retrain_histories_policy(settings=policies) is not None
+    except ValueError:
+        return True  # Dispatch will name the invalid setting before any child.
+
+
+def _history_approval(launch):
+    reason = launch.get("reason") or ""
+    return reason == HISTORIES_PREPARING or reason.startswith(RETRAIN_REFUSED + ": ")
+
+
 def _close_kept(directory, state, decision, reason):
     count = len(state["notices"])
-    if reason == "POLICY_CHANGED":
+    if reason == "POLICY_CHANGED" and not _history_approval(decision["launch"]):
         limits = state["limits"]["global"]
         limits["approved_at_draw"] = len(limits["draws"])
     decision["launch"].update(outcome="prevented", reason=reason, time_utc=now())
@@ -533,19 +550,36 @@ def _refresh_streak(limits):
                            for ordinal in limits["charged_cycles"].values())
 
 
-def _reconcile(directory, state, cap):
+def _reconcile(directory, state, cap, *, histories_enabled=False):
     blocker = None
     for decision in state["decisions"].values():
         launch = decision.get("launch")
         if not launch or launch["outcome"] in ("completed", "failed", "prevented", "interrupted"):
             continue
-        if launch["outcome"] == "approved" and decision["boot_id"] == boot_id():
+        history_approval = histories_enabled or _history_approval(launch)
+        same_boot = decision["boot_id"] == boot_id()
+        if launch["outcome"] == "approved" and same_boot and not history_approval:
             continue  # No launch intent was written. Revalidate the request before retrying.
-        children = _child_states(directory, decision)
-        if decision["boot_id"] == boot_id() and any(c["state"] == "alive" for c in children.values()):
+        try:
+            if history_approval:
+                journal = _journal(directory, decision)
+                try:
+                    stat = journal.lstat()
+                except FileNotFoundError:
+                    if launch["outcome"] == "approved" and same_boot:
+                        continue
+                else:
+                    if not S_ISREG(stat.st_mode):
+                        raise ValueError(f"Expected a regular child journal: {journal}")
+            children = _child_states(directory, decision)
+        except (OSError, ValueError, KeyError, TypeError, RecursionError):
+            if not history_approval:
+                raise
+            children = {"unreadable": {"state": "unknown"}}
+        if same_boot and any(c["state"] == "alive" for c in children.values()):
             blocker = "CHILD_RUNNING"
             continue
-        if launch["outcome"] == "approved":
+        if launch["outcome"] == "approved" and (not history_approval or not children):
             launch.update(outcome="prevented", reason="INTERRUPTED_BEFORE_HANDOFF", time_utc=now())
         elif children and all(c["state"] in ("ended", "launch_failed", "dead")
                               or (c["state"] == "alive" and decision["boot_id"] != boot_id())
@@ -555,7 +589,14 @@ def _reconcile(directory, state, cap):
                 _charge(state, decision, cap)
         else:
             if launch["outcome"] != "attention":
-                _notice(state, "LAUNCH_UNRESOLVED", approval_id=decision["approval_id"])
+                fields = {}
+                if history_approval:
+                    fields["journal"] = str(_journal(directory, decision))
+                    fields["action"] = (
+                        "Inspect the child journal and process state for this approval. "
+                        "Have the owner reconcile the existing approval before submitting a fresh request."
+                    )
+                _notice(state, "LAUNCH_UNRESOLVED", approval_id=decision["approval_id"], **fields)
                 launch.update(outcome="attention", reason="LAUNCH_UNRESOLVED", time_utc=now())
             blocker = "LAUNCH_UNRESOLVED"
     return blocker
@@ -626,7 +667,10 @@ def _reason(root, directory, request, raw_sha, config_pending, halted, busy, pol
             return "MISMATCH_" + key.upper()
     if limits["streak"] >= cap:
         return "CAP_REACHED"
-    if any(row["outcome"] == "approved" and row["evidence"]["stream_id"] == binding["stream_id"]
+    if any(row["outcome"] == "approved"
+           and not (row["launch"]["outcome"] == "prevented"
+                    and _history_approval(row["launch"]))
+           and row["evidence"]["stream_id"] == binding["stream_id"]
            and (row["evidence"]["cycle_id"] == binding["cycle_id"]
                 or row["evidence"]["draw_id"] == binding["draw_id"])
            for row in decisions.values()):
@@ -641,16 +685,25 @@ class ApprovalStepHook(StepHook):
     # The normal dispatch defaults remain in effect; use only the child journal hooks.
     list_keys = ()
 
-    def __init__(self, journal, prevention):
+    def __init__(self, journal, prevention, *, request, policies, begin=None):
         super().__init__(journal)
+        self.request = request
+        self.policies = policies
         self.prevention = prevention
         self.prevented = None
         self.first = True
+        self.begin = begin
+        self.retrain_refusal = None
 
     def intent(self, step, argv):
         self.prevented = self.prevention(check_person=self.first)
         if self.prevented:
             raise RuntimeError(self.prevented)
+        if self.first and self.begin is not None:
+            self.begin()
+            self.prevented = self.prevention()
+            if self.prevented:
+                raise RuntimeError(self.prevented)
         self.first = False
         return super().intent(step, ["sha256:" + digest([str(arg) for arg in argv])])
 
@@ -689,7 +742,8 @@ def _decide(root, directory, state, request_path, request, raw_sha, pending_path
             return RETRY_DEFERRED
         if reason != "ELIGIBLE":
             return _close_kept(directory, state, prior, reason)
-        return _launch(directory, state, prior, cap, halted, busy, launch, policy_path, grade)
+        return _launch(directory, state, prior, cap, halted, busy, launch, policy_path, grade,
+                       request=request, policies=policies)
     approved = reason == "ELIGIBLE"
     waiting = reason in RETRYABLE or reason == "HUMAN_CHECK_UNAVAILABLE"
     if prior and prior["reason"] == reason:
@@ -722,12 +776,19 @@ def _decide(root, directory, state, request_path, request, raw_sha, pending_path
     decision["authoritative_evidence"] = {key: current[key] for key in EVIDENCE + REFERENCES}
     decision["approved_at"] = now()
     decision["launch"] = {"outcome": "approved", "time_utc": now()}
+    if _prepares_histories(policies):
+        decision["launch"]["reason"] = HISTORIES_PREPARING
     _publish(directory, state, count)
-    return _launch(directory, state, decision, cap, halted, busy, launch, policy_path, grade)
+    return _launch(directory, state, decision, cap, halted, busy, launch, policy_path, grade,
+                   request=request, policies=policies)
 
 
-def _launch(directory, state, decision, cap, halted, busy, launch, policy_path, grade):
+def _launch(directory, state, decision, cap, halted, busy, launch, policy_path, grade,
+            *, request, policies):
     count = len(state["notices"])
+    prepare = _prepares_histories(policies)
+    if prepare:
+        decision["launch"].setdefault("reason", HISTORIES_PREPARING)
 
     def prevention(*, check_person=True):
         try:
@@ -745,7 +806,7 @@ def _launch(directory, state, decision, cap, halted, busy, launch, policy_path, 
                                       lambda path: _notice_person_unavailable(state, path))
         return None
 
-    temporary = ("HALTED_AT_HANDOFF", "RUN_BUSY_AT_HANDOFF", "HALTED_AT_DISPATCH",
+    temporary = ("HALTED_AT_HANDOFF", "RUN_BUSY_AT_HANDOFF", "HALTED_AT_DISPATCH", "HALTED_BEFORE_STEP",
                  PERSON_UNAVAILABLE)
     reason = prevention()
     if reason in temporary:
@@ -773,17 +834,23 @@ def _launch(directory, state, decision, cap, halted, busy, launch, policy_path, 
         return POLICY_UNAVAILABLE if reason == POLICY_UNAVAILABLE else RETRY_DEFERRED
 
     journal = _journal(directory, decision)
-    decision["launch"].update(outcome="intent", journal=journal.name, time_utc=now())
-    limits["approved_at_draw"] = len(limits["draws"])
-    _save(directory, state)
-    reason = reason or prevention()
-    if reason == POLICY_UNAVAILABLE or reason in temporary:
-        return defer(reason)
-    if reason:
-        if reason in PERSON_REFUSALS:
-            limits["approved_at_draw"] = previous_draw
-        return _close_kept(directory, state, decision, reason)
-    hook = ApprovalStepHook(ChildJournal(journal), prevention)
+
+    def begin():
+        decision["launch"].update(outcome="intent", journal=journal.name, time_utc=now())
+        limits["approved_at_draw"] = len(limits["draws"])
+        _save(directory, state)
+
+    if not prepare:
+        begin()
+        reason = prevention()
+        if reason == POLICY_UNAVAILABLE or reason in temporary:
+            return defer(reason)
+        if reason:
+            if reason in PERSON_REFUSALS:
+                limits["approved_at_draw"] = previous_draw
+            return _close_kept(directory, state, decision, reason)
+    hook = ApprovalStepHook(ChildJournal(journal), prevention, request=request, policies=policies,
+                            begin=begin if prepare else None)
     try:
         ok, run_id = launch(hook)
     except Exception:
@@ -800,9 +867,22 @@ def _launch(directory, state, decision, cap, halted, busy, launch, policy_path, 
         if not children and reason in PERSON_REFUSALS:
             limits["approved_at_draw"] = previous_draw
             return _close_kept(directory, state, decision, reason)
+        if prepare and not children and reason == "POLICY_CHANGED":
+            limits["approved_at_draw"] = previous_draw
+            return _close_kept(directory, state, decision, reason)
         if not children:
             outcome = "prevented"
         notice_once(state, decision, reason)
+    elif prepare and not children:
+        if decision["launch"]["outcome"] == "intent":
+            return "UNRESOLVED"
+        detail, retryable = hook.retrain_refusal or ("The first step did not reach launch.", True)
+        reason = f"{RETRAIN_REFUSED}: {detail}"
+        decision["launch"].update(outcome="approved" if retryable else "prevented",
+                                  reason=reason, time_utc=now())
+        notice_once(state, decision, RETRAIN_REFUSED, detail=detail)
+        _publish(directory, state, count)
+        return RETRY_DEFERRED if retryable else "REFUSED"
     elif any(c["state"] == "dead" for c in children.values()):
         reason = "CHILD_EXIT_UNRECORDED"
     decision["launch"].update(outcome=outcome, n1_run_id=run_id, time_utc=now(), reason=reason)
@@ -913,7 +993,8 @@ def process(root, pending_path, *, halted, busy, launch, request_path=None, poli
             cap, cooldown = _limits(policies)
             count = len(state["notices"])
             before = digest(state)
-            blocker = _reconcile(directory, state, cap) if cap is not None else "INVALID_LIMITS"
+            blocker = (_reconcile(directory, state, cap, histories_enabled=_prepares_histories(policies))
+                       if cap is not None else "INVALID_LIMITS")
             snapshot = None
             limits = None
             if cap is not None and not (policies.get("test_mode") or policies.get("auto_approve_in_test_mode")):

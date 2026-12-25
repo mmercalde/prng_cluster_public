@@ -1,0 +1,78 @@
+# M1 item 59 landing set (s820a, 2026-12-24). Base 7569cf91bf116aca399faae009f5898c01c10da6 PLUS item 25 part b.
+# REFITTED by the lead, 2026-12-24 8:41 PM, on main 376c101 PLUS item 54 (READY, "The refit behind item 54"): the sums of the
+# files named there and of the package are those of the refit.
+# 31 repository paths in ONE commit, BY THE OWNER'S HAND (HAND_LANDING_i59.md), the Gemini exchange inside it.
+# sha256 and line count (grep -c '') = the file after the commit, made on a `git archive 7569cf9` tree after `git init`
+# with part b's package_i25b_land.diff, then package_i59_land.diff (git apply --check -v --whitespace=error-all:
+# no offset, no fuzz).
+# scripts/owner_land.py: refuses agents/watcher_agent.py (HAND_LANDED_FILES, :86; check_governed :536-551), and so,
+#   since it refuses the whole plan on any failed check ("Refuse, changing nothing", its ORDER step 2), the set cannot
+#   go through it. No other path is in GOVERNED_FILES (scripts/gate12_parity_gate.py:174-185), in HAND_LANDED_FILES or
+#   under HAND_LANDED_DIRS (miner/, agent_manifests/; :87). The exchange is outside its --exchange mode (Beta only,
+#   :26-29, :89-92) in any case.
+#
+# Package (eleven paths; source package_i59_land.diff)
+modify  61d6c7159b733cee8e7c35ff8fc710d89c3eedd768341785c4e38f110b58da4c  6066  agents/watcher_agent.py  (BY HAND ONLY, owner_land.py:86)
+modify  9096026b1e897415ee66c7d424a4a3a1f31307cb46b9969486ba8236250ea897  1402  agents/watcher_dispatch.py
+modify  362ade373ffa6c495197ca1b51d06a800963f7cd3cc553b65b16c117a4112744  1031  agents/watcher_trigger_approval.py
+modify  b1f81dff35d012c876a794f21c087714bab6ebc73eeea2f6f1d91d7acb17dae0  1606  chapter_13_orchestrator.py
+modify  9a71fd5481d448b298bbe4974b1666a47aa799f5b6d227380ab6b02622205bbf  1238  chapter_13_triggers.py
+modify  57f298df0193f25271b219ee6ea5d9e107eddbda0cd52803e572d1045f8e77f2   251  tests/test_attack_s467a_b143_b144.py
+new     e595742142a15e9ef0f29b213df18971af5faa401f0ef474b346d4fb301d29ed   956  tests/test_retrain_histories.py
+modify b8b2d35aea823979fdca3a1b3d5e7f2d81f32921d96aac370144ad47d53831b7 621 tests/test_switch_check.py (12-25: two lines, READY, "The two lines of test_switch_check.py")
+modify  c402b51e6b0fa714eed99b08e20b05acd356d92c565d1188deecee38f2ca151b   681  tests/test_watcher_safety_repairs.py
+modify  31f9e61265b466c75dbbb74584a99ddeccf422299aca7f9957132733bdf96785  2482  tests/test_why_report_flags.py
+modify  648cd144c2a1198e8485204d0d4d2dc7dbc9126e54ce29643d8ac26b78101f84   223  watcher_policies.json
+#   not a path of this commit, checked only: 86fbff8a9eaecfbdb63ec0eff7fb001d50e8f53b8b26a86ab7769eb1dff136d9  2529  tests/test_watcher_trigger_approval.py (part b's)
+#
+# The to-do (source todo_edit.diff; valid on 7569cf9 + part b's to-do edit as rebuilt in ref/; sha256 recorded at landing,
+#   after the three <LEAD: part b sha> are filled)
+modify  at landing  docs/TODO_CONSOLIDATED.md
+#
+# The Gemini exchange, X-M1-ITEM59 R1 and R2 (documents only)
+modify  at landing  docs/exchange/GEMINI_LEDGER.md  <- ledger_edit.diff (valid while X-M1-ITEM9 is the last line; else the two lines go last)
+new     25bb0e4582494bf513eea3b3a4b38ef0001bfe11e16a3473b846c41c5dacfc63  docs/exchange/to_gemini/X-M1-ITEM59_R1_ALPHA_REVIEW_REQUEST_request_route.md  <- exchange/to_gemini/
+new     d6a6dea52bdf8932d388c23338f06c084d1aa86e949b463a8765caf4954f1201  docs/exchange/from_gemini/X-M1-ITEM59_R1_GEMINI_REVIEW.md  <- exchange/from_gemini/
+new     49a5cade8f64f24ff87a5527bcbf4e832a37838000b867aa53ae89ad97a1730b  docs/exchange/to_gemini/X-M1-ITEM59_R2_ALPHA_REVIEW_REQUEST_refusals_and_histories.md  <- exchange/to_gemini/
+new     6fc924b43d814207181c3f92e7c4a3d2d88a26d792d87bccf847cf7b4a0de3ae  docs/exchange/from_gemini/X-M1-ITEM59_R2_GEMINI_REVIEW.md  <- from the lead (the relay's file, byte for byte)
+#
+# Records (the folder the R2 request names for them, and the folder READY_lo59 names for itself)
+new     b76a976f5be4815b238d46d280f0a04adf2b16b471b27ec353022a92e0b32d0e  docs/drafts/item59_gemini_r2_20261224/READY_la59.md  <- records/item59_gemini_r2_20261224/
+new     6fe8525e590a6ed7c4e7fdee8214115d10f4f7d68465f335a85086f6e609ab22  docs/drafts/item59_gemini_r2_20261224/ATTACK_l114a.md  <- records/item59_gemini_r2_20261224/
+new     d4202379de78efdaf5b6a338d7d2602c516229bcf9361c4e82395cc9f757ba20  docs/drafts/item59_gemini_r2_20261224/ATTACK_l123a.md  <- records/item59_gemini_r2_20261224/
+new     eb06b297a20b15e8be3e5a13b92ea1826e32819bb6ba486c1574d4eac00bf063  docs/drafts/m1_item59_test_20261224/READY_lo59.md  <- records/m1_item59_test_20261224/
+#
+# This folder, top-level files only
+new     see SHA256SUMS  docs/drafts/m1_item59_landing_set_s820a/READY_i59_land.md
+new     see SHA256SUMS  docs/drafts/m1_item59_landing_set_s820a/HAND_LANDING_i59.md
+new     see SHA256SUMS  docs/drafts/m1_item59_landing_set_s820a/PROOF_LIST_i59.md
+new     see SHA256SUMS  docs/drafts/m1_item59_landing_set_s820a/REPORT_s820a.md
+new     see SHA256SUMS  docs/drafts/m1_item59_landing_set_s820a/landing_paths.txt
+new     see SHA256SUMS  docs/drafts/m1_item59_landing_set_s820a/landing_list.txt  (the same 31 paths, one per line, for git add)
+new     6ff84efce433364419d64f2045196db19ef6eaa3619be9cca79ff874fc316d6d  docs/drafts/m1_item59_landing_set_s820a/package_i59_land.diff
+new     see SHA256SUMS  docs/drafts/m1_item59_landing_set_s820a/todo_edit.diff
+new     see SHA256SUMS  docs/drafts/m1_item59_landing_set_s820a/ledger_edit.diff
+new     see SHA256SUMS  docs/drafts/m1_item59_landing_set_s820a/SHA256SUMS
+#
+# Total: 11 + 1 + 5 + 4 + 10 = 31 paths, one commit, by the owner's hand.
+#
+# Not landed: this folder's exchange/, records/ (byte sources for the paths above) and ref/ (part b's to-do edit
+# rebuilt on 7569cf9, used only to make todo_edit.diff); delete after their byte check (proof routine item 5).
+# Not given to s820a, so not landed: the R1 records (package_lr59.diff, READY_lg59.md, READY_lr43.md, ATTACK_l046a.md)
+# and the R2 diffs (delta_since_r1.diff, delta_since_r1_tests.diff, r1_refit_on_25b.diff, test_correction_safety_repairs.diff),
+# package_lo59.diff and delta_since_la59.diff (READY "Records not on main"). The lead decides.
+#
+# How to see whether a landing before this one moves a line (B196, 50, 25 part b, 6, 24, 27, 43, 47), on main M:
+#   git diff --stat 7569cf9 M -- agents/watcher_agent.py agents/watcher_dispatch.py agents/watcher_trigger_approval.py \
+#     chapter_13_orchestrator.py chapter_13_triggers.py tests/test_attack_s467a_b143_b144.py tests/test_watcher_trigger_approval.py \
+#     tests/test_why_report_flags.py watcher_policies.json tests/test_retrain_histories.py tests/test_watcher_safety_repairs.py
+#   Expected: part b's five files only, at part b's sums. Anything else: a landing moved a line; then
+#   `git apply --check -v --whitespace=error-all package_i59_land.diff` on a fresh `git archive M` tree after `git init`,
+#   and a context-only refit with a +/- line comparison if a hunk fails.
+#   Also, for the places READY cites but does not change: git diff --stat 7569cf9 M -- agents/watcher_loop.py pool_contract.py \
+#     utils/dataset_histories.py utils/dataset_release.py agent_manifests/full_scoring.json agent_manifests/reinforcement.json \
+#     agent_manifests/prediction.json tests/test_b35_step2_pin_default.py
+#   By reading on main: item 47 changes agents/watcher_agent.py, tests/test_attack_s467a_b143_b144.py,
+#   tests/test_why_report_flags.py and watcher_policies.json; item 27 changes watcher_policies.json and agents/watcher_loop.py;
+#   B196 changes agent_manifests/reinforcement.json and tests/test_b35_step2_pin_default.py (cited, not changed here).
+#   B196, item 50, M1 item 6: none of the eleven. Items 24 and 43: no record on main read.
