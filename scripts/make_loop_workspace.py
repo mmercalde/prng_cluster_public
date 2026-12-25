@@ -23,12 +23,14 @@ Subcommands (each exits 0 on success, 2 on a refusal; a refusal writes nothing):
         * loop_workspace.json marker (schema tfm.loop.workspace.v1), written last.
 
   import-checkpoint --workspace DIR --scored FILE --sidecar FILE --model FILE
+                    [--survivors FINISHED_STEP1_NPZ]
       Copies the three files into DIR/loop_runs/checkpoint_import/, checks the sidecar's
       data_context.training_input names the scored file's sha256 and row count, and that the
       sidecar's checkpoint_path names the model file; rewrites the COPIED sidecar's
       checkpoint_path to the copied model; writes DIR/loop_runs/training_checkpoint.json
       (origin "imported", the source paths and every sha256). Refused if the marker is missing,
-      a checkpoint already exists, or any check fails.
+      a checkpoint already exists, or any check fails. With --survivors, also installs the
+      finished Step 1 NPZ at the workspace root and records its source, sha256 and size.
 
   publish           --workspace DIR --history FILE --upto N [--published-utc ISO]
                     [--lineage-id ID] [--no-outcome-known]
@@ -54,10 +56,12 @@ import hashlib
 import json
 import os
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
 from datetime import datetime, timezone
+from pathlib import Path
 
 MARKER = "loop_workspace.json"
 MARKER_SCHEMA = "tfm.loop.workspace.v1"
@@ -96,7 +100,7 @@ def _fsync_dir(d):
         os.close(fd)
 
 
-def write_json_atomic(path, obj):
+def write_json_atomic(path, obj, *, before_replace=None):
     d = os.path.dirname(os.path.abspath(path))
     os.makedirs(d, exist_ok=True)
     fd, tmp = tempfile.mkstemp(prefix=".tmp_", dir=d)
@@ -106,6 +110,8 @@ def write_json_atomic(path, obj):
             f.write("\n")
             f.flush()
             os.fsync(f.fileno())
+        if before_replace is not None:
+            before_replace(tmp)
         os.replace(tmp, path)
     except BaseException:
         if os.path.exists(tmp):
@@ -192,7 +198,7 @@ def _merge_default_params(root, path, add, deltas, why):
                    "why": why})
 
 
-def cmd_create(a):
+def cmd_create(a, *, prepare_practice=None):
     src = os.path.realpath(a.source)
     ws = os.path.abspath(a.workspace)
     if _inside(ws, src) or _inside(src, ws):
@@ -272,6 +278,8 @@ def cmd_create(a):
         chk = resolve_in_clone(stage, a.execution_set_nodes)
         if not chk["offline"]:
             raise Refused(f"OFFLINE_CHECK_FAILED: {json.dumps(chk)[:600]}")
+        if prepare_practice is not None:
+            os.chmod(stage, 0o700)
         os.rename(stage, ws)
         marker = {"schema": MARKER_SCHEMA, "mode": "replay", "workspace": ws, "source": src,
                   "source_head": _git(["rev-parse", "HEAD"], cwd=src), "clone_head": head,
@@ -289,7 +297,10 @@ def cmd_create(a):
                              "watch_pointer": os.path.join(ws, PUB_DIR, POINTER),
                              "ledger_dir": os.path.join(ws, LEDGER_DIR)},
                   "created_utc": _now()}
-        write_json_atomic(os.path.join(ws, MARKER), marker)
+        if prepare_practice is not None:
+            prepare_practice(marker)
+        else:
+            write_json_atomic(os.path.join(ws, MARKER), marker)
     except BaseException:
         if os.path.exists(stage):
             shutil.rmtree(stage)
@@ -308,9 +319,94 @@ def _count_rows(path):
     return len(doc)
 
 
-def cmd_import_checkpoint(a):
+SURVIVORS = "bidirectional_survivors_binary.npz"
+
+
+def inspect_survivors_source(source):
+    if not os.fspath(source) or ".." in Path(source).parts:
+        raise Refused(f"survivors source must have a name and no parent traversal: {source!r}")
+    source = Path(source).absolute()
+    try:
+        initial = source.lstat()
+    except OSError as exc:
+        raise Refused(f"invalid survivors file {source}: {exc}") from exc
+    if (source.resolve() != source or not stat.S_ISREG(initial.st_mode)
+            or initial.st_nlink != 1):
+        raise Refused(f"survivors source is linked or not a regular file: {source}")
+    return source, initial
+
+
+def stage_survivors(source, stage):
+    """Copy an explicitly supplied Step 1 result and validate the staged bytes."""
+    import numpy as np
+
+    from utils.run_finalizer import _load_prior_arrays, _validate_prior_numeric_domains
+
+    source, initial = inspect_survivors_source(source)
+    dest = Path(stage) / SURVIVORS
+    try:
+        fd = os.open(source, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, "rb") as original:
+            if os.fstat(original.fileno()) != initial:
+                raise Refused(f"survivors source changed: {source}")
+            digest = hashlib.sha256()
+            for chunk in iter(lambda: original.read(1 << 20), b""):
+                digest.update(chunk)
+            original.seek(0)
+            with dest.open("xb") as copied:
+                os.fchmod(copied.fileno(), 0o600)
+                shutil.copyfileobj(original, copied)
+                copied.flush()
+                os.fsync(copied.fileno())
+            # Reading may change atime. Compare identity and write metadata.
+            for current in (os.fstat(original.fileno()), source.lstat()):
+                fields = ("st_dev", "st_ino", "st_mode", "st_nlink",
+                          "st_size", "st_mtime_ns", "st_ctime_ns")
+                if any(getattr(current, key) != getattr(initial, key) for key in fields):
+                    raise Refused(f"survivors source changed: {source}")
+        sha = digest.hexdigest()
+        if dest.stat().st_size != initial.st_size or sha256_file(dest) != sha:
+            raise Refused(f"survivors copy changed bytes: {source}")
+        arrays = _load_prior_arrays(Path(stage))
+        _validate_prior_numeric_domains(arrays, str(source))
+        seeds = arrays["seeds"]
+        if np.unique(seeds).size != seeds.size:
+            raise Refused(f"survivors seeds must be unique: {source}")
+    except Refused:
+        raise
+    except Exception as exc:
+        raise Refused(f"invalid survivors file {source}: {exc}") from exc
+    return {"source": str(source), "sha256": sha, "size_bytes": initial.st_size}
+
+
+
+def remove_owned_file(path, identity, digest):
+    try:
+        current = os.lstat(path)
+        if (stat.S_ISREG(current.st_mode) and os.path.samestat(current, identity)
+                and sha256_file(path) == digest
+                and os.path.samestat(os.lstat(path), identity)):
+            os.unlink(path)
+            return
+    except FileNotFoundError:
+        return
+    print(f"Import rollback left a changed file: {path}", file=sys.stderr)
+
+
+def cmd_import_checkpoint(a, *, practice_setup=False, practice_marker=None):
     ws = os.path.abspath(a.workspace)
-    load_marker(ws)
+    marker = practice_marker
+    if not practice_setup:
+        marker = load_marker(ws)
+        if "practice" in marker:
+            raise Refused("practice checkpoints are registered during setup only")
+    survivors = getattr(a, "survivors", None)
+    survivors_out = os.path.join(ws, SURVIVORS)
+    if survivors is not None:
+        if marker is None:
+            raise Refused("survivors import requires the workspace marker")
+        if os.path.lexists(survivors_out) or "survivors" in marker:
+            raise Refused(f"survivors already present: {survivors_out}")
     out = os.path.join(ws, CHECKPOINT)
     if os.path.exists(out):
         raise Refused(f"CHECKPOINT_EXISTS: {out}; an import never overwrites")
@@ -340,7 +436,18 @@ def cmd_import_checkpoint(a):
         raise Refused(f"{final} exists; an import never overwrites")
     os.makedirs(os.path.join(ws, "loop_runs"), exist_ok=True)
     stage = tempfile.mkdtemp(prefix=".import_", dir=os.path.join(ws, "loop_runs"))
+    survivors_stage = None
+    installed_survivors = False
+    installed_import = False
+    checkpoint_file = None
+
+    def remember_checkpoint(path):
+        nonlocal checkpoint_file
+        checkpoint_file = (os.lstat(path), sha256_file(path))
     try:
+        if survivors is not None:
+            survivors_stage = tempfile.mkdtemp(prefix=".survivors_", dir=stage)
+            survivors_record = stage_survivors(survivors, survivors_stage)
         names = {}
         for role, p in (("scored", a.scored), ("model", a.model)):
             dst = os.path.join(stage, os.path.basename(p))
@@ -354,7 +461,18 @@ def cmd_import_checkpoint(a):
         if sha256_file(os.path.join(stage, names["scored"])) != scored_sha or \
                 sha256_file(os.path.join(stage, names["model"])) != model_sha:
             raise Refused("copy changed bytes")
+        if survivors_stage is not None:
+            try:
+                staged_file = os.path.join(survivors_stage, SURVIVORS)
+                survivors_identity = os.lstat(staged_file)
+                os.link(staged_file, survivors_out)
+            except FileExistsError as exc:
+                raise Refused(f"survivors already present: {survivors_out}") from exc
+            installed_survivors = True
+            shutil.rmtree(survivors_stage)
+            _fsync_dir(ws)
         os.rename(stage, final)
+        installed_import = True
         _fsync_dir(os.path.dirname(final))
         rec = {"schema": CHECKPOINT_SCHEMA, "origin": "imported", "cycle_id": None,
                "scored": {"path": os.path.join(final, names["scored"]), "sha256": scored_sha, "rows": rows},
@@ -365,11 +483,30 @@ def cmd_import_checkpoint(a):
                "source": {"scored": os.path.abspath(a.scored), "sidecar": os.path.abspath(a.sidecar),
                           "sidecar_sha256": sha256_file(a.sidecar), "model": os.path.abspath(a.model)},
                "training_input": ti, "created_utc": _now()}
-        write_json_atomic(out, rec)
+        if installed_survivors:
+            if not practice_setup:
+                rec["source"]["survivors"] = survivors_record["source"]
+            write_json_atomic(out, rec, before_replace=remember_checkpoint)
+            updated = dict(marker, survivors={
+                "name": SURVIVORS,
+                "size_bytes": survivors_record["size_bytes"],
+                "sha256": survivors_record["sha256"],
+            })
+            if practice_setup:
+                marker.update(updated)
+            else:
+                write_json_atomic(os.path.join(ws, MARKER), updated)
+        else:
+            write_json_atomic(out, rec)
     except BaseException:
+        if installed_survivors:
+            remove_owned_file(survivors_out, survivors_identity, survivors_record["sha256"])
+            if checkpoint_file is not None:
+                remove_owned_file(out, *checkpoint_file)
+            _fsync_dir(ws)
         if os.path.exists(stage):
             shutil.rmtree(stage)
-        if os.path.exists(final) and not os.path.exists(out):
+        if installed_import and not os.path.exists(out):
             shutil.rmtree(final)
         raise
     print(json.dumps({"imported": out, "scored_sha256": scored_sha, "rows": rows, "model_sha256": model_sha}))
@@ -398,14 +535,17 @@ def _release_key(key):
     return (key[0], SESSIONS.index(key[1]))
 
 
-def _workspace_pool_contract(ws):
+def _workspace_pool_contract(ws, *, bootstrap=False):
     """The workspace's own pool_contract (the one its loop and grader import)."""
     if not os.path.isfile(os.path.join(ws, "pool_contract.py")):
         raise Refused(f"{ws}/pool_contract.py is missing; the workspace cannot write K1 lines")
-    if ws not in sys.path:
+    if not bootstrap and ws not in sys.path:
         sys.path.insert(0, ws)
     import pool_contract as PC
-    if os.path.realpath(os.path.dirname(PC.__file__)) != os.path.realpath(ws):
+    if bootstrap:
+        if sha256_file(PC.__file__) != sha256_file(os.path.join(ws, "pool_contract.py")):
+            raise Refused("practice bootstrap pool_contract differs from the workspace")
+    elif os.path.realpath(os.path.dirname(PC.__file__)) != os.path.realpath(ws):
         raise Refused(f"pool_contract imported from {PC.__file__}, not from the workspace {ws}")
     return PC
 
@@ -440,12 +580,18 @@ def _utc(PC, s, what):
     return t
 
 
-def cmd_publish(a):
+def cmd_publish(a, *, practice_marker=None):
     ws = os.path.abspath(a.workspace)
-    m = load_marker(ws)
-    PC = _workspace_pool_contract(ws)
+    m = load_marker(ws) if practice_marker is None else practice_marker
+    if "practice" in m and practice_marker is None:
+        raise Refused("practice publications advance through K3 only")
+    PC = _workspace_pool_contract(ws, bootstrap=practice_marker is not None)
     pub = os.path.join(ws, PUB_DIR)
     st = m.get("stream") or {}
+    if practice_marker is not None:
+        pub = os.path.dirname(st["watch_pointer"])
+        if os.path.lexists(st["watch_pointer"]):
+            raise Refused("practice bootstrap requires a fresh current pointer")
     known_log = os.path.join(st.get("ledger_dir") or os.path.join(ws, LEDGER_DIR), "outcome_known.jsonl")
     if not _inside(known_log, ws):
         raise Refused(f"the stream's known log {known_log} is not inside the workspace")
@@ -563,6 +709,7 @@ def main(argv=None):
     i.add_argument("--scored", required=True)
     i.add_argument("--sidecar", required=True)
     i.add_argument("--model", required=True)
+    i.add_argument("--survivors", help="finished Step 1 survivors NPZ")
     p = sub.add_parser("publish")
     p.add_argument("--workspace", required=True)
     p.add_argument("--history", required=True)
@@ -581,6 +728,8 @@ def main(argv=None):
     if args_in and args_in[0] == "--import-checkpoint":
         args_in[0] = "import-checkpoint"
     a = ap.parse_args(args_in)
+    if getattr(a, "survivors", None) is not None and not __package__:
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
     try:
         return {"create": cmd_create, "import-checkpoint": cmd_import_checkpoint,
                 "publish": cmd_publish, "check-offline": cmd_check_offline}[a.cmd](a)

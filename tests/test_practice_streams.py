@@ -25,6 +25,7 @@ Env: PRACTICE_SELFTEST_DIR   scratch folder under data/, kept (default: a temp f
      PRACTICE_PRISTINE_REV   revision the additive gate probes (default PINNED_BASE)
 No real draw is read. Seeds are vehicles; no gate judges a seed. Nothing here measures hit rate.
 """
+import ast
 import atexit
 import contextlib
 import hashlib
@@ -822,13 +823,34 @@ def _git(*args):
 
 @gate
 def test_opt_in_no_importer():
-    """Nothing outside the tool and its test names it: Steps 0-6, WATCHER, agent manifests and
-    the loop never import or call it (tracked and untracked files; docs excluded)."""
-    p = _git("grep", "--untracked", "-l", "-I", "-E", r"practice_streams|scripts/practice",
-             "--", ".", ":!docs", ":!scripts/practice/practice_streams.py", ":!tests/test_practice_streams.py",
-             ":!data", ":!logs")
+    """Allow the practice runner and the workspace-guarded approval caller."""
+    runner = "scripts/practice/run_practice_loop.py"
+    p = _git("grep", "--untracked", "-l", "-I", "-E",
+             r"practice_streams|scripts/practice|run_practice_loop",
+             "--", "*.py", "*.sh", "agent_manifests", "configs", ":!docs",
+             ":!scripts/practice/practice_streams.py", ":!tests/test_practice_streams.py",
+             ":!tests/test_practice_loop_item54.py", ":!tests/test_why_report_flags.py",
+             ":!data", ":!logs", ":!inputs_launcher")
     A(p.returncode in (0, 1), "A-OPTIN", p.stderr)
-    A(p.stdout.strip() == "", "A-OPTIN", f"named by: {p.stdout.split()}")
+    A(p.stdout.split() == ["agents/watcher_agent.py", runner],
+      "A-OPTIN", f"named by: {p.stdout.split()}")
+    tree = ast.parse((REPO / runner).read_text())
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            names = [alias.name for alias in node.names]
+            if isinstance(node, ast.ImportFrom):
+                names.append(node.module or "")
+            A(all("practice_streams" not in name.split(".") for name in names),
+              "A-OPTIN", "direct practice_streams import")
+    generate = next(node for node in tree.body if isinstance(node, ast.FunctionDef)
+                    and node.name == "generate")
+    setup = next(node for node in tree.body if isinstance(node, ast.FunctionDef)
+                 and node.name == "setup")
+    nodes = [node for node in ast.walk(tree) if isinstance(node, ast.Name) and node.id == "load_generator"]
+    A(len(nodes) == 1 and nodes[0] in ast.walk(generate), "A-OPTIN", "generator load outside setup")
+    loads = [node for node in ast.walk(tree)
+             if isinstance(node, ast.Name) and node.id == "generate"]
+    A(len(loads) == 1 and loads[0] in ast.walk(setup), "A-OPTIN", "generator can run outside setup")
 
 
 # Fix pass 1 (attack s90ax #10): the build's base, pinned. HEAD would contain the landing after
@@ -899,7 +921,7 @@ def test_default_path_unchanged():
     under = p.stdout.split()
     if _r_mut("PR2"):                         # an extra module added beside the library
         under = under + ["scripts/practice/extra_tool.py"]
-    extra = sorted(f for f in under if f not in landing)
+    extra = sorted(f for f in under if f not in (*landing, "scripts/practice/run_practice_loop.py"))
     A(extra == [], "A-PRISTINE", f"files under scripts/practice/ not on the landing list: {extra}")
 
 

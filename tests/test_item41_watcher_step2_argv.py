@@ -44,7 +44,7 @@ def check_watcher_step2_argv(config_path, binding_path, *, manifests_dir, bare_o
         get_step_timeout_minutes=lambda step: 1,
     )
     agent._ensure_execution_set = lambda params: None
-    agent._run_preflight_check = lambda step: (True, "argv check")
+    agent._run_preflight_check = lambda step, params=None: (True, "argv check")
     agent._hand_down_rig_profile = lambda env, step: None
 
     mode = "off" if config_path is None else "on"

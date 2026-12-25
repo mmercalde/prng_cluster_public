@@ -1,0 +1,61 @@
+# M1 item 54 landing set (s825a, 2026-12-24). Base 376c101 (main, item 50 in; made anew by the lead from the set for 1b618e0).
+# 40 repository paths in ONE commit, BY THE OWNER'S HAND (HAND_LANDING_i54.md), the Gemini exchange inside it.
+# sha256 and line count (grep -c '') = the file after the commit, made on a `git archive 1b618e0` tree after `git init`
+# with package_i54_land.diff (git apply --check -v --whitespace=error-all: no offset, no fuzz).
+# scripts/owner_land.py refuses agents/watcher_agent.py (HAND_LANDED_FILES, :86), and it refuses a whole plan on any
+#   failed check, so the set cannot go through it. agent_manifests/reinforcement.json is refused too (:87); no path is under miner/.
+# If item 59 lands first, the three shared files are refitted (REFIT_BEHIND_59.md) and their sums below change.
+#
+# Package (nineteen paths; source package_i54_land.diff). Column 3: sha256 on 1b618e0 (first 8) or new.
+modify  fa96256738524331f5baa2041967c69e4e10513cf790a130d2b66e2018094ea7   6046  was 6b97418a agents/watcher_agent.py  (BY HAND ONLY, owner_land.py:86; item 59 changes it too)
+modify  a0bbc7762cb80275f3e1a3b2bde718edc1b316eaa66fb805c0a50e3f40c18d3c   2623  was 247a886c agents/watcher_loop.py
+modify  53898f5ec1a96ce0e9855ac1a0dfa04559ab23994ae5aafde3b2ec5ad66e21c0   1048  was 0376fd13 preflight_check.py
+modify  bc0801b25a0c2dcec54c24d7feedcaace64b5dd9d58be1be35280c193eefbe0d    742  was cd2e5199 scripts/make_loop_workspace.py
+modify  2d6a625d498357a2746733739a841e4fe2a4eac09eaaae349fcfc8453f312ea9    276  was 08c77703 step23_endpoints.py
+modify  72e00cad88bc708eb8ce83006228a00701779c8c5b6f3ce2822a1448c0810a8e    251  was 2d6aec88 tests/test_attack_s467a_b143_b144.py  (item 59 changes it too)
+modify  a4ca331e51f1df7f43e64b8330dd369a49354118a8a3064c6f565786b0e4f740    919  was c9f439d2 tests/test_b140_loop_staged_name.py
+modify  21dcc17c9ee22bfdc8f15999f5032353b62193616d55684f31507ccfa0a6a8e2   1236  was 84fc7109 tests/test_practice_streams.py
+modify  902f2046bfb5219b314e52659c267fbece8836c15fd0d7e4c9ad2579905163c2    934  was caa23fa9 tests/test_watcher_applied_record.py
+modify  9bf74d17f38fb8ec0f0b8b03021ef3175b14594e65da09ea46854ec0e139c6d0    405  was 077c20ed tests/test_watcher_b143_b144.py
+modify  81bbc57b9e08d865ae22fa2a4112d50ac10105bcfbd0e479d7f47f8ee0a7afcc     93  was 67772c5c tests/test_watcher_b143_b144_proposal.py
+modify  0746fe0b0c2d21d4b85c73065969f121c697248159d564bda36a56fdf9aa1a8d   2119  was 9f14fece tests/test_watcher_loop_lane_a.py
+modify  cab4570dbb0fdfee84cfe73f816ae95199df132469e4235dbb5f82a0736e7b75   2373  was bee74017 tests/test_why_report_flags.py  (item 59 changes it too)
+modify 59495edcb4980eda8425374b7a57fc4f12a7cd857b7a1811b22a13d9a38d1e1b 214 was 10f5159b agent_manifests/reinforcement.json (BY HAND ONLY, owner_land.py:87; one line, lead 2026-12-24)
+modify 249d13a2461cd1391a1663d9453b8b20b9efe7c52330a001e914f2c05611db2d 225 was 3822ec89 tests/test_item41_watcher_step2_argv.py (one stand-in, lead 2026-12-24)
+modify 2ee6822d4393b7d0abbfb83deb76ecf172ef17b3a132da8cf5188270dab01803 493 was 6482f4c0 tests/test_b35_step2_pin_default.py (the manifest line registered, lead 2026-12-24; item 50 changes it too)
+new     bccc9a8b77884db0581f48dcb4a45540871bf1941922e71d8ff35488cb25bfcf    673  new          scripts/practice/run_practice_loop.py
+new     6c98cbed397e0878066b68f6fe029c03d76d8edb55500f23ce168860b243df55    725  new          tests/test_item54_inputs.py
+new     bb0a7d4953e4680b84713583fe30562878e1e89c14ce3b8bdda582f2b20327f7   1399  new          tests/test_practice_loop_item54.py
+#
+# The to-do (source todo_edit.diff; valid on 1b618e0; sha256 recorded at landing)
+modify  at landing  docs/TODO_CONSOLIDATED.md
+#
+# The Gemini exchange, X-M1-ITEM54 R1 and R2 (documents only)
+modify  at landing  docs/exchange/GEMINI_LEDGER.md  <- ledger_edit.diff (valid while X-M1-ITEM25B R2 is the last line; else the two lines go last)
+new     43210c4aff12056285b8700a954c399677c9cc829240aec8c68a3e4b14a414e9  docs/exchange/to_gemini/X-M1-ITEM54_R1_ALPHA_REVIEW_REQUEST_practice_loop.md  <- exchange/to_gemini/
+new     d7d4c2ae2a5bad16cbe5dd1e77e4d522e533c3652e1f9f7de234f117ae6df882  docs/exchange/from_gemini/X-M1-ITEM54_R1_GEMINI_REVIEW.md  <- exchange/from_gemini/
+new     1f6a91ea7626b6ca3aed122a4eee8db5fdc318cd6d6403ad867dbd5e141a7d52  docs/exchange/to_gemini/X-M1-ITEM54_R2_ALPHA_REVIEW_REQUEST_practice_loop_final.md  <- exchange/to_gemini/
+new 1c04be2ecc376989e12b58654096f7a4485a4605a52dcb84797c39cc535e817c docs/exchange/from_gemini/X-M1-ITEM54_R2_GEMINI_REVIEW.md <- exchange/from_gemini/
+#
+# Records (the folder the R2 request names for them; READ_l148a.md is the read of the final text, not named by the request)
+new     6a3951b54f5ea413c634fc34dfc3874c208df847eb00da27cfe90a66adbf583c  docs/drafts/item54_gemini_r2_20261224/READY_lr54.md  <- records/item54_gemini_r2_20261224/
+new     13b8f935feabf98d0d58dd3e3b1f629fc0d38475650125384e7349f90e2d309a  docs/drafts/item54_gemini_r2_20261224/ATTACK_l115a.md  <- records/item54_gemini_r2_20261224/
+new     0e333ce007dff3573bcdd048a9496bf4a14ce0f7a1e345d6b9003d6f31426fb8  docs/drafts/item54_gemini_r2_20261224/READ_l135a.md  <- records/item54_gemini_r2_20261224/
+new     135a950f35d0c7eee316e98e2bafab314f8d04f484ead35bc9e323d65c6e74cc  docs/drafts/item54_gemini_r2_20261224/READ_l148a.md  <- records/item54_gemini_r2_20261224/
+#
+# This folder (sha256 in its SHA256SUMS; records/ and exchange/ are copied, not landed here)
+new     in SHA256SUMS  docs/drafts/m1_item54_landing_set_s825a/HAND_LANDING_i54.md
+new     in SHA256SUMS  docs/drafts/m1_item54_landing_set_s825a/landing_list.txt
+new     in SHA256SUMS  docs/drafts/m1_item54_landing_set_s825a/landing_paths.txt
+new     in SHA256SUMS  docs/drafts/m1_item54_landing_set_s825a/ledger_edit.diff
+new     in SHA256SUMS  docs/drafts/m1_item54_landing_set_s825a/package_i54_land.diff
+new     in SHA256SUMS  docs/drafts/m1_item54_landing_set_s825a/PROOF_LIST_i54.md
+new     in SHA256SUMS  docs/drafts/m1_item54_landing_set_s825a/READY_i54_land.md
+new     in SHA256SUMS  docs/drafts/m1_item54_landing_set_s825a/REFIT_BEHIND_59.md
+new     in SHA256SUMS  docs/drafts/m1_item54_landing_set_s825a/REPORT_s825a.md
+new     in SHA256SUMS  docs/drafts/m1_item54_landing_set_s825a/SHA256SUMS
+new     in SHA256SUMS  docs/drafts/m1_item54_landing_set_s825a/todo_edit.diff
+#
+# Not landed: package_lh54.diff, READY_lh54.md, ATTACK_l080a.md (named by the R1 request in docs/drafts/item54_gemini_r1_20261224/),
+#   delta_since_r1.diff, delta_since_r1_tests.diff, r1_refit_on_head.diff, READY_lo54.md (named by the R2 request in
+#   docs/drafts/item54_gemini_r2_20261224/): not given to s825a. ATTACK_l102a.md was given and is not on the brief's records list.

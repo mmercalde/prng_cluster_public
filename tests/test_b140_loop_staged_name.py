@@ -752,6 +752,10 @@ class TestOtherMessages(Base):
 # fails the test: put it here, with its reason there. Every site is printed only by main_entry's
 # print or LoopRunner.out, and both go through shown_text.
 COVERED = {
+    ("run_steps", "self.out"): 1,
+    ("grade_practice_candidate", "PRACTICE_GRADE_FAILED"): 1,
+    ("grade_practice_candidate", "PRACTICE_GRADE_STATE"): 2,
+    ("require_practice_running", "PRACTICE_STOP"): 1,
     ("load_workspace", "WORKSPACE_MODE"): 1,
     ("load_workspace", "WORKSPACE_PATH_MISMATCH"): 1,
     ("require_execution_set", "WORKSPACE_EXECUTION_SET_UNDECLARED"): 1,
@@ -784,7 +788,16 @@ NO_VERSION_VALUE = {
     ("validate_seal_k", "SEAL_K_INVALID"): 5,
     ("load_checkpoint", "NO_TRAINING_CHECKPOINT"): 1,
     ("load_checkpoint", "CHECKPOINT_MISMATCH"): 1,
-    ("checkpoint_from_step5", "CHECKPOINT_MISMATCH"): 1,
+    ("checkpoint_from_step5", "CHECKPOINT_MISMATCH"): 2,
+    # Practice-only stop path, binding, grading and Chapter 13 interface.
+    ("start", "PRACTICE_REQUEST_REQUIRED"): 1,
+    ("start", "PRACTICE_BINDING"): 3,
+    ("start", "PRACTICE_CANDIDATE_PENDING"): 1,
+    ("_freeze", "PRACTICE_BINDING"): 1,
+    ("pin", "PRACTICE_RELEASE_UNSETTLED"): 1,
+    ("grade_practice_candidate", "PRACTICE_GRADE_INTERRUPTED"): 2,
+    ("grade_practice_candidate", "PRACTICE_AUDIT_REQUIRED"): 1,
+    ("run", "PRACTICE_AUDIT_REQUIRED"): 1,
     ("c13_interface", "C13_INTERFACE_UNREADABLE"): 1,
     ("validate_steps", "STEPS_NOT_ALLOWED_V1"): 1,
     ("_gate_open", "GATE_MODULE_MISSING"): 1,

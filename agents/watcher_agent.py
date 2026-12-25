@@ -86,7 +86,7 @@ except ImportError:
     STEP_PROMPTS_AVAILABLE = False
 # Preflight Check Integration (Team Beta Item A)
 try:
-    from preflight_check import PreflightChecker
+    from preflight_check import PreflightChecker, named_step_inputs
     PREFLIGHT_AVAILABLE = True
 except ImportError:
     PREFLIGHT_AVAILABLE = False
@@ -2563,7 +2563,7 @@ class WatcherAgent:
         logger.info("[EXEC-SET] %s", s.describe())
         return s
 
-    def _run_preflight_check(self, step: int) -> Tuple[bool, str]:
+    def _run_preflight_check(self, step: int, params: Optional[Dict] = None) -> Tuple[bool, str]:
         """
         Run preflight checks before executing a step.
         
@@ -2576,7 +2576,8 @@ class WatcherAgent:
         
         try:
             checker = PreflightChecker()
-            result = checker.check_all(step)
+            result = (checker.check_all(step, params=params) if step != 1 and params
+                      else checker.check_all(step))
 
             # DISPLAY FIX: Print preflight results visibly BEFORE Rich display
             print("\n" + "="*70)
@@ -2692,8 +2693,45 @@ class WatcherAgent:
         if isinstance(_xset_result, dict):
             return _xset_result                    # blocked — fleet unestablished
 
+        # Try to load default params from manifest
+        default_params = {}
+        manifest_data = {}
+        manifest_log = []
+        manifest_name = STEP_MANIFESTS.get(step)
+        if manifest_name:
+            manifest_path = os.path.join(self.config.manifests_dir, manifest_name)
+            if os.path.exists(manifest_path):
+                try:
+                    with open(manifest_path) as f:
+                        manifest_data = json.load(f)
+                    default_params = manifest_data.get("default_params", {})
+                    manifest_log.append((logging.DEBUG, f"Loaded default params: {list(default_params.keys())}"))
+                except Exception as e:
+                    manifest_log.append((logging.WARNING, f"Could not load manifest defaults: {e}"))
+
+        # Merge declared values for preflight. A malformed default mapping reaches
+        # the same preflight and manifest error as the ordinary step path.
+        valid_defaults = isinstance(default_params, dict)
+        final_params = default_params.copy() if valid_defaults else {}
+        if params and valid_defaults:
+            # Only merge params that this step's manifest declares (Team Beta: step-scoped filtering)
+            allowed_params = set(default_params.keys())
+            for key, value in params.items():
+                if key in allowed_params:
+                    final_params[key] = value
+                else:
+                    manifest_log.append((logging.DEBUG, f"Skipping param '{key}' - not declared in step {step} manifest"))
+
+        preflight_params = final_params
+        if step == 5 and _os_module.path.basename(str(final_params.get("lottery_data"))) == "daily3.json":
+            # Dataset authority handles this alias at its usual point after freshness.
+            preflight_params = {**final_params, "lottery_data": None}
+
         # PREFLIGHT CHECK (Team Beta Item A)
-        preflight_passed, preflight_msg = self._run_preflight_check(step)
+        if PREFLIGHT_AVAILABLE and named_step_inputs(step, preflight_params):
+            preflight_passed, preflight_msg = self._run_preflight_check(step, preflight_params)
+        else:
+            preflight_passed, preflight_msg = self._run_preflight_check(step)
         if not preflight_passed:
             failure_type = classify_preflight_failure(preflight_msg)
             if failure_type == "HARD":
@@ -2728,31 +2766,11 @@ class WatcherAgent:
                 return {"success": False, "error": f"HARD: {_s0e}",
                         "blocked_by": "freshness_hard_failure"}
 
-        # Try to load default params from manifest
-        default_params = {}
-        manifest_data = {}
-        manifest_name = STEP_MANIFESTS.get(step)
-        if manifest_name:
-            manifest_path = os.path.join(self.config.manifests_dir, manifest_name)
-            if os.path.exists(manifest_path):
-                try:
-                    with open(manifest_path) as f:
-                        manifest_data = json.load(f)
-                    default_params = manifest_data.get("default_params", {})
-                    logger.debug(f"Loaded default params: {list(default_params.keys())}")
-                except Exception as e:
-                    logger.warning(f"Could not load manifest defaults: {e}")
-
-        # Merge params: user params override defaults (STEP-SCOPED)
-        final_params = {**default_params}
-        if params:
-            # Only merge params that this step's manifest declares (Team Beta: step-scoped filtering)
-            allowed_params = set(default_params.keys())
-            for key, value in params.items():
-                if key in allowed_params:
-                    final_params[key] = value
-                else:
-                    logger.debug(f"Skipping param '{key}' - not declared in step {step} manifest")
+        # Keep manifest messages in their original position relative to preflight.
+        for level, message in manifest_log:
+            logger.log(level, message)
+        if not valid_defaults:
+            raise TypeError(f"'{type(default_params).__name__}' object is not a mapping")
 
         # FRESHNESS CHECK (Phase 1 Patch v1.1.2)
         # [S152] --force-step bypass: treat output as stale for forced steps
@@ -3877,10 +3895,13 @@ class WatcherAgent:
             logger.warning("[s42a O-6] Step %d: TFM_RIG_PROFILE=%r in WATCHER's environment "
                            "replaced by the frozen set's profile %r", step, prev, xs.rig_profile)
         env["TFM_RIG_PROFILE"] = xs.rig_profile
+        env.pop("TFM_EXECUTION_SET_NODES", None)
         env.pop("TFM_RIG_SET_ID", None)  # [s45f H1] never pass on a stale inherited id
         try:
             from step23_endpoints import handdown_set_id
             env["TFM_RIG_SET_ID"] = handdown_set_id(xs)
+            if xs.partial:
+                env["TFM_EXECUTION_SET_NODES"] = ",".join(xs.node_ids())
         except Exception as e:  # the child cannot resolve without step23_endpoints either
             logger.error("[s45f H1] Step %d: set id not handed down (%s: %s); the child "
                          "checks the profile name only", step, type(e).__name__, e)
@@ -5649,6 +5670,27 @@ def main(*, legacy_clear=False):
         # [S121] Step 0 TRSE is fast (~5s) — explicit override prevents default 120min wait
         step_timeout_overrides={0: 1, 1: 0, 5: 360}  # [S147 Q1] 1:0 → S145 guard fires (<=0 → inf)
     )
+
+    if args.approve_loop or args.reject_loop:
+        marker, _ = _watcher_loop.read_json(Path.cwd() / _watcher_loop.MARKER_NAME)
+        if isinstance(marker, dict) and "practice" in marker:
+            try:
+                ws = _watcher_loop.load_workspace()
+                if (Path(REPO_ROOT).resolve() != Path(ws.root)
+                        or Path(_watcher_loop.__file__).resolve().parent.parent != Path(ws.root)):
+                    raise _watcher_loop.LoopRefusal(
+                        "PRACTICE_WORKSPACE_PROGRAM", f"use the WATCHER program inside {ws.root}")
+                _watcher_loop.configure_practice_watcher(config, ws.root)
+                _watcher_loop.require_practice_running(ws.root)
+                from scripts.practice import run_practice_loop
+                try:
+                    run_practice_loop.receivers(Path(ws.root))
+                except (ValueError, KeyError, TypeError, OSError) as exc:
+                    raise _watcher_loop.LoopRefusal("PRACTICE_WORKSPACE", str(exc)) from exc
+            except _watcher_loop.LoopRefusal as exc:
+                print(f"[LOOP] REFUSED {exc.code}: {exc.detail}", flush=True)
+                sys.exit(2)
+            sys.exit(_watcher_loop.main_entry(WatcherAgent(config), args))
 
     # Handle halt commands
     if configured_halt() and (args.clear_halt or args.halt is not None):

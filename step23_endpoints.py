@@ -127,13 +127,9 @@ def resolve_for_steps23(request: str, *, consumer: str,
                         profile_map_path: Optional[str] = None,
                         provisioning_manifest_path: Optional[str] = None,
                         repo_root: Optional[str] = None):
-    """Resolve the full set with the same resolver WATCHER and Step 1 call.
+    """Resolve WATCHER's frozen subset or the default fleet for a hand run.
 
-    The full declared fleet is resolved (no declared_nodes): WATCHER never
-    declares a partial set for Steps 1-6 (`execution_set_nodes` is not a
-    declared Step 1 manifest key). Backend `legacy`: Steps 2-3 dispatch over
-    ssh through scripts_coordinator.py. The backend changes `set_id`, not the
-    nodes or endpoints.
+    Steps 2-3 use the legacy backend through scripts_coordinator.py.
     """
     try:
         from execution_set import ExecutionSetError, resolve_execution_set
@@ -143,8 +139,10 @@ def resolve_for_steps23(request: str, *, consumer: str,
             f"{consumer}: the resolver execution_set.py cannot be imported ({e}); "
             f"Steps 2-3 follow rig_profiles_config.json through it. Set "
             f"{ENV_VAR}={CONFIG_TOKEN} only to use the config's own addresses on purpose") from e
+    names = os.environ.get("TFM_EXECUTION_SET_NODES") if os.environ.get(SET_ID_ENV_VAR, "").strip() else None
     try:
         resolved = resolve_execution_set(
+            declared_nodes=names.split(",") if names is not None else None,
             backend="legacy",
             invoked_by=f"step23:{consumer}",
             rig_profile=None if request == DEFAULT_TOKEN else request,

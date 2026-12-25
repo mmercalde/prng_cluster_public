@@ -239,7 +239,7 @@ def watcher_step3(monkeypatch, tmp_path):
     agent.config = SimpleNamespace(force_steps=set(), manifests_dir=str(tmp_path / "agent_manifests"),
                                    get_step_timeout_minutes=lambda step: 1)
     agent._ensure_execution_set = lambda params: None
-    agent._run_preflight_check = lambda step: (True, "fixture")
+    agent._run_preflight_check = lambda step, params=None: (True, "fixture")
     dispatched = []
 
     def stop_at_dispatch(cmd, step, timeout):

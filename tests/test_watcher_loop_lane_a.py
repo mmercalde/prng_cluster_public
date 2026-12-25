@@ -1409,7 +1409,7 @@ def g40_step5_diagnostics_level_full():
         w.config = WAm.WatcherConfig(manifests_dir=str(mdir), use_llm=False, force_steps={step})
         got = {}
         w._ensure_execution_set = lambda p=None: None
-        w._run_preflight_check = lambda s: (True, "")
+        w._run_preflight_check = lambda s, params=None: (True, "")
         w._run_post_step_cleanup = lambda s: None
         w._find_results = lambda s: None
         w._run_step_streaming = lambda cmd, s, t: (got.__setitem__("cmd", list(cmd)),

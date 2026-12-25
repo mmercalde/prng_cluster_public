@@ -48,7 +48,7 @@ import sys
 import logging
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import List, Dict, Optional, Any
+from typing import List, Dict, Optional, Any, Union
 
 logger = logging.getLogger(__name__)
 
@@ -438,6 +438,12 @@ class PreflightChecker:
         6: [],
     }
     
+    # Step 2's positional shell uses fixed files. Step 6 has no preflight inputs.
+    STEP_INPUT_PARAMS = {
+        3: dict(zip(STEP_INPUTS[3], ("survivors", "config", "train_history", "holdout_history"))),
+        5: dict(zip(STEP_INPUTS[5], ("survivors", "lottery_data"))),
+    }
+
     def __init__(self, config_file: str = "distributed_config.json",
                  repo_root: Optional[str] = None):
         self.config_file = config_file
@@ -965,11 +971,20 @@ class PreflightChecker:
         params = params or {}
         if step == 1:
             return self._check_step1_dataset(params)
-        required = list(self.STEP_INPUTS.get(step, []))
+        names = named_step_inputs(step, params)
+        present, missing = [], []
+        for filename in self.STEP_INPUTS.get(step, []):
+            if names.get(filename) is True:
+                key = self.STEP_INPUT_PARAMS[step][filename].replace("_", "-")
+                missing.append(f"--{key} requires a filename")
+                continue
+            if filename in names:
+                filename = names[filename]
+                exists = os.path.isfile(filename)
+            else:
+                exists = Path(filename).exists()
+            (present if exists else missing).append(filename)
 
-        present = [f for f in required if Path(f).exists()]
-        missing = [f for f in required if not Path(f).exists()]
-        
         return {"all_present": len(missing) == 0, "present": present, "missing": missing}
     
     def save_result(self, result: PreflightResult, output_file: str = "preflight_result.json"):
@@ -977,6 +992,21 @@ class PreflightChecker:
         with open(output_file, "w") as f:
             json.dump(result.to_dict(), f, indent=2)
         logger.info(f"[PREFLIGHT] Saved to {output_file}")
+
+
+def named_step_inputs(step: int, params: Dict) -> Dict[str, Union[str, bool]]:
+    """Return the preflight slots whose filenames differ from the defaults."""
+    names = {}
+    for default, key in PreflightChecker.STEP_INPUT_PARAMS.get(step, {}).items():
+        value = params.get(key)
+        if step == 3 and value is True:
+            # WATCHER emits a flag without a filename for this value.
+            names[default] = True
+        elif value is not None and value != "" and not isinstance(value, bool):
+            name = str(value)
+            if name != default:
+                names[default] = name
+    return names
 
 
 # ════════════════════════════════════════════════════════════════════════════════

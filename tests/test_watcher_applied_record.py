@@ -108,7 +108,7 @@ def mk_agent(on=True, rec_dir=None, timeout=2.0):
     a.llm_lifecycle = a.llm_router = None
     a.config.use_llm = True   # [s109b R1-7] the retry LLM runs only with use_llm on; here it is a stub (llm_offers)
     a._ensure_execution_set = lambda p=None: object()
-    a._run_preflight_check = lambda s: (True, "N1")
+    a._run_preflight_check = lambda s, params=None: (True, "N1")
     a._write_progress_atomic = lambda *x, **k: None
     a._run_post_step_cleanup = lambda *x, **k: None
     a._find_results = lambda *x, **k: None

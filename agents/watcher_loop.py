@@ -364,6 +364,67 @@ def step5_argv_problem(argv):
     return f"Step 5 argv lacks --diagnostics-level {LOOP_DIAGNOSTICS_LEVEL}"
 
 
+PRACTICE_SCHEMA = "tfm.practice_loop.v1"
+PRACTICE_GRADE_RECOVERY = (
+    "Start a new practice workspace with made-up draws and leave the old workspace as it is."
+)
+
+
+def practice_stop_path(root):
+    return str(Path(root) / "STOP")
+
+
+def require_practice_running(root):
+    from agents.safety.kill_switch import probe_halt
+
+    for path in (practice_stop_path(root), None):
+        status = probe_halt(path)
+        if status.blocked:
+            raise LoopRefusal("PRACTICE_STOP", status.message)
+
+
+def configure_practice_watcher(config, root):
+    config.use_llm = False
+    config.halt_file = practice_stop_path(root)
+    return config
+
+
+def practice_pregrade(ctx, ws):
+    """Return the checked grade already written against this released practice version."""
+    import pool_contract as PC
+    exp = ctx["expected_seal"]
+    if not ctx.get("practice_request") or exp["kind"] == "none":
+        return None
+    ds, target = ctx["dataset"], ctx["graded_draw"]
+    if ws.marker.get("practice", {}).get("schema") != PRACTICE_SCHEMA:
+        return None
+    grades = PC.key_grade_lines(PC._read_grades(ws.grades), target["date"], target["session"],
+                                ctx["primary_arm"], ds["version_id"], ds["sha256"])
+    grade = PC.governing_grade(grades)
+    if not grade or grade.get("state") not in ("GRADED_HIT", "GRADED_MISS", "ABSTAINED"):
+        return None
+    if any(grade.get(k) != exp[k] for k in ("ledger_line", "line_sha256", "record_sha256")):
+        return None
+    match = (exp["ledger_line"], exp["line_sha256"])
+    if (match not in PC.read_receipts(ws.receipts)
+            or not any((n, digest) == match and err is None
+                       for n, digest, _, err in PC.read_ledger(ws.ledger))):
+        return None
+    from scripts.stage_release import _release_lines
+
+    for release in _release_lines(Path(ws.ledger_dir) / "release_record.jsonl"):
+        if (release.get("phase") == "released" and release.get("stream_id") == ws.stream_id
+                and release.get("sha256") == ds["sha256"] and release.get("version_id") == ds["version_id"]
+                and release.get("dataset_lineage_id") == ds["lineage_id"]
+                and release.get("predecessor_sha256") == ds["predecessor_sha256"]
+                and release.get("candidate_pointer_sha256") == ctx["watched_pointer"]["sha256"]
+                and release.get("primary_arm") == ctx["primary_arm"] and release.get("keys") == [target]
+                and {"grade_key": grade["grade_key"], "state": grade["state"],
+                     "arm_id": ctx["primary_arm"]} in release.get("grade_refs", [])):
+            return grade
+    return None
+
+
 def decision_unbound(ctx, dec, marker):
     """Attack s26e R1, N-b, N-c (ii): the one check that a saved decision may become steps. Used by
     _advance (resume 'run', run6_after_reject), write_pending, and _pending_unbound (reconcile with
@@ -1016,7 +1077,7 @@ def load_checkpoint(ws):
     return ck
 
 
-def checkpoint_from_step5(ws, cycle_id, scored_path, models_dir):
+def checkpoint_from_step5(ws, cycle_id, scored_path, models_dir, *, practice=False):
     """After a successful Step 5 in an approved run: the new checkpoint from the sidecar."""
     sd = os.path.join(models_dir, "best_model.meta.json")
     side = json.loads(Path(sd).read_text())
@@ -1024,6 +1085,15 @@ def checkpoint_from_step5(ws, cycle_id, scored_path, models_dir):
     rows = json.loads(Path(scored_path).read_text())
     model = next((os.path.join(models_dir, f) for f in MODEL_FILES
                   if os.path.isfile(os.path.join(models_dir, f))), None)
+    if practice:
+        declared = side.get("checkpoint_path")
+        if declared is None and side.get("prediction_allowed") is False:
+            model = None
+        else:
+            choices = {name: os.path.join(models_dir, name) for name in MODEL_FILES}
+            model = choices.get(os.path.basename(declared or ""))
+            if not model or not os.path.isfile(model) or _real(declared) != _real(model):
+                raise LoopRefusal("CHECKPOINT_MISMATCH", "Step 5 sidecar names no local model")
     ck = {"schema": SCHEMA_CHECKPOINT, "origin": f"step5:{cycle_id}", "cycle_id": cycle_id,
           "scored": {"path": _real(scored_path), "sha256": sha256_file(scored_path),
                      "rows": len(rows)},
@@ -1282,9 +1352,12 @@ def _key(k):
 class LoopRunner:
     """One process of --loop, --approve-loop or --reject-loop. Takes the claim first."""
 
+    practice_request = None
+
     def __init__(self, watcher, ws, *, primary_k=None, seal_k=None, histories="step1",
                  fixture=None, c13_cmd=None, out=print, max_cycles=1, poll_seconds=0.0,
-                 gate_settings=None, gate_config=None):
+                 gate_settings=None, gate_config=None, practice_request=None):
+        self.practice_request = practice_request
         self.watcher = watcher
         self.ws = ws
         self.primary_k = primary_k
@@ -1363,6 +1436,35 @@ class LoopRunner:
     def start(self, role, watch_pointer_arg=None, ledger_dir_arg=None, runs_dir_arg=None):
         """claim, then validate. Nothing is written before the claim; nothing but the claim file
         before every refusal below."""
+        if "practice" in self.ws.marker:
+            require_practice_running(self.ws.root)
+            if not self.practice_request or self.gate_settings \
+                    or self.max_cycles != 1:
+                raise LoopRefusal("PRACTICE_REQUEST_REQUIRED", "use the explicit practice runner")
+            from scripts import stage_release as K3
+            paths = K3.guard_root(Path(self.ws.watch_pointer).parent, self.ws.stream_id)
+            cur = K3.read_pointer(paths["current"], self.ws.stream_id)
+            grading_candidate = role == "practice_grade"
+            watched = paths["candidate"] if grading_candidate else paths["current"]
+            expected = f"practice-{self.ws.stream_id}-L001"
+            if (self.ws.marker["practice"].get("schema") != PRACTICE_SCHEMA
+                    or cur.dataset_lineage_id != expected
+                    or str(paths["current"]) != self.ws.watch_pointer
+                    or self.ws.watch_pointer != str(Path(self.ws.root) / "data" / "practice"
+                                                     / self.ws.stream_id / paths["current"].name)
+                    or self.ws.ledger_dir != str(paths["grades"].parent)
+                    or sha256_file(watched) != self.practice_request):
+                raise LoopRefusal("PRACTICE_BINDING", "practice request does not match current")
+            if paths["candidate"].exists():
+                candidate = K3.read_pointer(paths["candidate"], self.ws.stream_id)
+                if grading_candidate:
+                    if (candidate.dataset_lineage_id != expected
+                            or candidate.predecessor_sha256 != cur.sha256):
+                        raise LoopRefusal("PRACTICE_BINDING", "candidate is not the next practice draw")
+                elif candidate.sha256 != cur.sha256:
+                    raise LoopRefusal("PRACTICE_CANDIDATE_PENDING", "candidate has not been released")
+        elif self.practice_request:
+            raise LoopRefusal("PRACTICE_BINDING", "workspace lacks the practice marker")
         self.claim = WorkspaceClaim(self.ws).acquire(role)
         try:
             check_runs_dir(self.ws, runs_dir_arg)
@@ -1383,6 +1485,9 @@ class LoopRunner:
         hf = getattr(cfg, "halt_file", None)
         from agents.safety.kill_switch import configured_halt, probe_halt
 
+        if self.practice_request:
+            require_practice_running(self.ws.root)
+            return False
         if configured_halt():
             status = probe_halt(hf)
             if status.blocked:
@@ -1399,6 +1504,16 @@ class LoopRunner:
             raise LoopRefusal("SNAPSHOT_CHANGED", snap["path"])
         DA.clear_frozen_dataset()
         fr = DA.freeze_run_dataset(DA.resolve_pointer(snap["path"]), run_label=ctx["cycle_id"])
+        if self.practice_request and (
+                ctx.get("practice_request") != self.practice_request
+                or ctx.get("context_sha256") != _ctx_digest(ctx)
+                or snap["sha256"] != self.practice_request or fr.path != ctx["dataset"]["path"]
+                or not _inside(fr.path, self.ws.root)
+                or any(ctx["stream"].get(k) != self.binding[k] for k in (
+                    "stream_id", "watch_pointer", "ledger_dir", "sealed_ledger", "pool_grades",
+                    "outcome_known_log", "receipts"))
+                or ctx["params"] != self._params(ctx)):
+            raise LoopRefusal("PRACTICE_BINDING", "saved cycle does not match the practice request")
         if fr.sha256 != ctx["dataset"]["sha256"] or fr.version_id != ctx["dataset"]["version_id"]:
             raise LoopRefusal("SNAPSHOT_CHANGED", snapshot_changed_text(self.ws, fr, ctx["dataset"]))
         return fr
@@ -1438,8 +1553,11 @@ class LoopRunner:
             st = cy.get("state")
             if st in HANDING_STATES or st == ABANDONED_BEFORE_GRADE:
                 return "new", None
+            reason = cy.get("reason")
+            advice = (PRACTICE_GRADE_RECOVERY if self.practice_request and reason in ("grade_without_decision", "step_failed", "interrupted")
+                      else "operator decides")
             raise LoopRefusal("LATEST_CYCLE_STOPPED",
-                              f"{os.path.basename(cdir)} STOPPED {cy.get('reason')}; operator decides")
+                              f"{os.path.basename(cdir)} STOPPED {reason}; {advice}")
         if cerr != "missing":
             raise LoopRefusal("CYCLE_RECORD_UNREADABLE", f"{cdir}/cycle.json {cerr}")
         assert_no_live_children(self.ws, cdir)
@@ -1511,6 +1629,13 @@ class LoopRunner:
         if sc["class"] == UNSEALED:
             return "resume", "run"
         if sc["class"] in (SEALED, SEALED_ABSTAINED):
+            if self.practice_request:
+                if self._decision_refused(cdir, ctx, dec):
+                    return "stop", "binding_mismatch"
+                sc, why = self.readback(cdir, ctx, recovering=True)
+                if why:
+                    self._terminal(cdir, ctx, STOPPED, why, seal=sc)
+                    return "stop", why
             st = COMPLETE_ABSTAINED_RECOVERED if sc["class"] == SEALED_ABSTAINED \
                 else COMPLETE_RECOVERED
             self._complete(cdir, ctx, st, sc, dec)
@@ -1545,6 +1670,13 @@ class LoopRunner:
             if cls == UNSEALED:
                 self._terminal(cdir, ctx, STOPPED, "interrupted", seal=sc, approval=st)
                 return "stop", "interrupted"
+            if self.practice_request:
+                if self._decision_refused(cdir, ctx, dec):
+                    return "stop", "binding_mismatch"
+                sc, why = self.readback(cdir, ctx, recovering=True, steps=dec["steps"])
+                if why:
+                    self._terminal(cdir, ctx, STOPPED, why, seal=sc, approval=st)
+                    return "stop", why
             self._complete(cdir, ctx, sealed_state, sc, dec, approval=st)
             return "new", None
         if st == A_REJECTED:
@@ -1560,7 +1692,7 @@ class LoopRunner:
                            sc, dec, approval=st)
             return "new", None
         if st == A_FAILED:
-            if cls == UNSEALED:
+            if cls == UNSEALED or self.practice_request:
                 self._terminal(cdir, ctx, STOPPED, "step_failed", seal=sc, approval=st,
                                failed=ap.get("failed"))
                 return "stop", "step_failed"
@@ -1629,14 +1761,14 @@ class LoopRunner:
         fsync_dir(self.ws.runs_dir)
         return d
 
-    def pin(self):
+    def pin(self, *, candidate=None):
         """Pin one context (plan §3.1, §3.4). Returns (cycle_dir, ctx) or ('wait', reason)."""
         import pool_contract as PC
         from miner import dataset_authority as DA
         prev, blocked = self.last_handing()
         if blocked:
             raise LoopRefusal("NO_HANDING_CYCLE", "the newest terminal cycle hands nothing on")
-        raw = Path(self.ws.watch_pointer).read_bytes()
+        raw = Path(candidate or self.ws.watch_pointer).read_bytes()
         wsha = sha256_bytes(raw)
         if prev is not None and prev.get("watched_pointer_sha256") == wsha:
             return "wait", "pointer unchanged"
@@ -1730,6 +1862,10 @@ class LoopRunner:
                "c13_interface": self.c13_iface, "labels": labels}
         if gate_out is not None:
             ctx["gate"] = self._gate_ctx(gate_out)
+        if self.practice_request:
+            ctx["practice_request"] = self.practice_request
+            if candidate is None and prev is not None and practice_pregrade(ctx, self.ws) is None:
+                raise LoopRefusal("PRACTICE_RELEASE_UNSETTLED", "prior grade or release is unproven")
         ctx["params"] = self._params(ctx)
         ctx["context_sha256"] = _ctx_digest(ctx)
         if self._binding_new:
@@ -1765,6 +1901,9 @@ class LoopRunner:
         if h.get("mode") == "pinned":
             p.update(train_history=h["train"]["path"], holdout_history=h["holdout"]["path"],
                      lottery_data=h["train"]["path"])
+        apply = (self.ws.marker or {}).get("practice", {}).get("step2_apply")
+        if apply is not None:
+            p["step2_apply"] = apply
         return p
 
     # ----------------------------------------------------------- phases ----
@@ -1792,6 +1931,47 @@ class LoopRunner:
         if rc != 0:
             return "c13_rc", {"rc": rc}
         return None
+
+    def grade_practice_candidate(self, candidate):
+        """Pin and grade the next cycle without dispatching its learner."""
+        self.start("practice_grade")
+        try:
+            self._halted()
+            latest = self.latest()
+            what, phase = self.reconcile(latest)
+            if what == "stop":
+                advice = PRACTICE_GRADE_RECOVERY if phase == "grade_without_decision" else "operator decides"
+                raise LoopRefusal("PRACTICE_GRADE_INTERRUPTED", f"{latest}: {phase}; {advice}")
+            if what == "resume":
+                ctx, _ = read_json(Path(latest) / "context.json")
+                if ctx.get("practice_request") != self.practice_request or phase not in ("grade", "decide"):
+                    raise LoopRefusal("PRACTICE_GRADE_STATE", f"{latest}: {phase}")
+                self._freeze(ctx)
+                if phase == "decide":
+                    return latest, ctx
+            else:
+                self.pool_size = effective_step6_pool_size(self._step6_config_path())
+                self.seal_k = validate_seal_k(self.seal_k_arg, self.primary_k, self.pool_size)
+                self.c13_iface = c13_interface(self.ws, self.c13_cmd)
+                if not all(self.c13_iface.values()):
+                    raise LoopRefusal("PRACTICE_AUDIT_REQUIRED",
+                                      "Chapter 13 must support results and audit-only requests")
+                if self.fixture:
+                    load_fixture(self.fixture)
+                latest, ctx = self.pin(candidate=candidate)
+                if latest in ("wait", "stop"):
+                    raise LoopRefusal("PRACTICE_GRADE_STATE", ctx)
+                self._freeze(ctx)
+            bad = self.grade(latest, ctx)
+            if bad:
+                what, phase = self.reconcile(latest)
+                if (what, phase) == ("stop", "grade_without_decision"):
+                    raise LoopRefusal("PRACTICE_GRADE_INTERRUPTED",
+                                      f"{latest}: {phase}; {PRACTICE_GRADE_RECOVERY}")
+                raise LoopRefusal("PRACTICE_GRADE_FAILED", f"{latest}: {bad}")
+            return latest, ctx
+        finally:
+            self.claim.release()
 
     def check_and_decide(self, cdir, ctx):
         rp = os.path.join(cdir, "c13_result.json")
@@ -1853,7 +2033,13 @@ class LoopRunner:
         params = dict(ctx["params"])
         rc6 = None
         for step in steps:
-            if self._halted():
+            try:
+                if self._halted():
+                    return False, step, "halt"
+            except LoopRefusal as exc:
+                if not approval or exc.code != "PRACTICE_STOP":
+                    raise
+                self.out(f"[LOOP] {exc.code}: {exc.detail}")
                 return False, step, "halt"
             if step == 6:
                 st = _ledger_stats(self.ws.ledger)
@@ -1861,8 +2047,24 @@ class LoopRunner:
                     # R3 Finding 2: an open tail nobody explains is classified before any seal
                     return False, 6, "open_tail_before_seal"
                 write_pre_seal_boundary(cdir, self.ws)
+            if step == 5 and approval and self.practice_request:
+                model_dir = Path(self.ws.root) / "models" / "reinforcement"
+                before_step5 = {}
+                for path in (model_dir / name for name in ("best_model.meta.json", *MODEL_FILES)):
+                    if path.exists():
+                        st = path.stat()
+                        before_step5[path] = (st.st_ino, st.st_ctime_ns)
             try:
-                res = self.watcher.run_step(step, dict(params), _loop=hook)
+                step_params = dict(params)
+                if self.practice_request:
+                    if step == 5 and step_params.get("step2_apply") == "on":
+                        manifest, _ = read_json(Path(self.ws.root) / "agent_manifests" / "full_scoring.json")
+                        config = (((manifest or {}).get("default_params") or {}).get("config")
+                                  or "optimal_scorer_config.json")
+                        step_params["step2_config"] = os.path.join(self.ws.root, config)
+                    elif step not in (3, 5):
+                        step_params.pop("step2_apply", None)
+                res = self.watcher.run_step(step, step_params, _loop=hook)
             except LoopRefusal:
                 if hook.refusal is None:
                     raise
@@ -1875,10 +2077,24 @@ class LoopRunner:
             if rc != 0:
                 return False, step, rc
             if step == 5 and approval:
+                if self.practice_request:
+                    side = model_dir / "best_model.meta.json"
+                    metadata, _ = read_json(side)
+                    if metadata is None:
+                        return False, step, "practice_step5_missing_sidecar"
+                    declared = metadata.get("checkpoint_path")
+                    outputs = [side]
+                    if declared is not None:
+                        outputs.append(model_dir / os.path.basename(declared))
+                    if any(not p.is_file() or p.is_symlink() or p.stat().st_nlink != 1
+                           or (p.stat().st_ino, p.stat().st_ctime_ns) == before_step5.get(p)
+                           for p in outputs):
+                        return False, step, "practice_step5_stale"
                 ck = checkpoint_from_step5(
                     self.ws, ctx["cycle_id"],
                     os.path.join(self.ws.root, "survivors_with_scores.json"),
-                    os.path.join(self.ws.root, "models", "reinforcement"))
+                    os.path.join(self.ws.root, "models", "reinforcement"),
+                    practice=bool(self.practice_request))
                 params.update(survivors_scored=ck["scored"]["path"],
                               models_dir=os.path.dirname(ck["sidecar"]["path"]))
         return True, None, rc6
@@ -2054,7 +2270,7 @@ class LoopRunner:
             return "gate_readback_mismatch"
         return why
 
-    def readback(self, cdir, ctx, rc6=0):
+    def readback(self, cdir, ctx, rc6=0, *, recovering=False, steps=(6,)):
         """After Step 6: the seal class, the w2 input and the logged Step 6 argv (L17)."""
         bnd, _ = read_json(os.path.join(cdir, "pre_seal.json"))
         sc = seal_class(self.ws, ctx, bnd)
@@ -2063,11 +2279,28 @@ class LoopRunner:
                         "readback_mismatch" if sc["class"] == FOREIGN_SEAL else "step_failed")
         if rc6 == 3 and sc["class"] != SEALED_ABSTAINED:
             return sc, "step_failed"       # exit 3 is an abstention only with abstain records
-        st6 = [e for e in child_states(os.path.join(cdir, "children.jsonl")).values()
-               if e.get("kind") == "step" and e.get("step") == 6]
+        events = [e for e in child_states(os.path.join(cdir, "children.jsonl")).values()
+                  if e.get("kind") == "step"]
+        st6 = [e for e in events if e.get("step") == 6]
         if not st6 or argv_seal_k(st6[-1].get("argv") or []) != [str(k) for k in ctx["seal_k"]]:
             return sc, "seal_k_argv_mismatch"
-        ck, _ = read_json(self.ws.checkpoint_path)
+        if self.practice_request:
+            latest = {event["step"]: event for event in events}
+            accepted_rc6 = (0, 3) if sc["class"] == SEALED_ABSTAINED else (0,)
+            final = latest[6]
+            # Reconcile has already excluded live and unknown children. A durable,
+            # bound seal can outlive the journal writer after the Step 6 child exits.
+            recovered_seal = recovering and final["state"] == "dead"
+            if (any(latest.get(step, {}).get("state") != "ended" or latest[step].get("rc") != 0
+                    for step in steps[:-1])
+                    or not (recovered_seal or
+                            (final["state"] == "ended" and final.get("rc") in accepted_rc6))):
+                return sc, "practice_step_exit_unproven"
+            ck = load_checkpoint(self.ws)
+            if 5 in steps and ck.get("cycle_id") != ctx["cycle_id"]:
+                return sc, "practice_checkpoint_unbound"
+        else:
+            ck, _ = read_json(self.ws.checkpoint_path)
         for a, v in sc["arms"].items():
             w2 = v[0].get("w2_input") or {}
             tib = w2.get("training_input_binding") or {}
@@ -2094,6 +2327,8 @@ class LoopRunner:
             if _c0 is not None and not os.path.exists(os.path.join(_c0, "cycle.json")):
                 assert_no_live_children(self.ws, _c0)
             self.c13_iface = c13_interface(self.ws, self.c13_cmd)
+            if self.practice_request and not self.c13_iface["audit_only"]:
+                raise LoopRefusal("PRACTICE_AUDIT_REQUIRED", "Chapter 13 must support audit-only requests")
             if not self.c13_iface["result_json"]:
                 raise LoopRefusal("C13_RESULT_INTERFACE_MISSING",
                                   f"{C13_SCRIPT} has no {C13_FLAG_RESULT}/{C13_FLAG_RESULT_ID} "
@@ -2143,6 +2378,11 @@ class LoopRunner:
         """Drive one cycle from `phase`. None = the cycle completed; an int = stop the loop."""
         if phase in ("grade", "decide", "run", "run6_after_reject"):
             self._freeze(ctx)
+        if self.practice_request and (ctx.get("practice_request") != self.practice_request
+                or (ctx["expected_seal"]["kind"] != "none"
+                    and (phase == "grade" or practice_pregrade(ctx, self.ws) is None))):
+            self._terminal(cdir, ctx, STOPPED, "practice_release_unsettled")
+            return 1
         if phase == "grade":
             bad = self.grade(cdir, ctx)
             if bad:
@@ -2207,6 +2447,9 @@ class LoopRunner:
         if bad:
             # attack s26e R1: STEPS_NOT_ALLOWED_V1 when only the list is wrong (as v3 approve gave)
             self._approval_refusal(cdir, unbound_code(bad), bad)
+        if self.practice_request and (ctx.get("practice_request") != self.practice_request
+                or (ctx["expected_seal"]["kind"] != "none" and practice_pregrade(ctx, self.ws) is None)):
+            self._approval_refusal(cdir, "PRACTICE_RELEASE_UNSETTLED", {})
         return cdir, ctx, dec, pend
 
     def _approval_refusal(self, cdir, code, detail):
@@ -2249,7 +2492,7 @@ class LoopRunner:
                 write_json_atomic(os.path.join(cdir, "approval.json"), ap)
                 self._reconcile_approval(cdir, ctx, ap)
                 return 1
-            sc, why = self.readback(cdir, ctx, frc)
+            sc, why = self.readback(cdir, ctx, frc, steps=dec["steps"])
             if why:
                 ap.update(state=A_FAILED, failed={"step": 6, "readback": why}, time_utc=utc_now())
                 write_json_atomic(os.path.join(cdir, "approval.json"), ap)
@@ -2365,10 +2608,16 @@ def main_entry(watcher, args, *, c13_cmd=None, cwd=None):
             raise LoopRefusal("GATE_LOOP_ONLY", "--loop-gate-settings is read by --loop only")
         if not args.request_id:
             raise LoopRefusal("REQUEST_ID_REQUIRED", "--request-id")
-        r = LoopRunner(watcher, ws, c13_cmd=c13_cmd)
-        if args.approve_loop:
-            return r.approve(args.approve_loop, args.request_id, args.loop_runs_dir)
-        return r.reject(args.reject_loop, args.request_id, args.reason, args.loop_runs_dir)
+        practice_request = sha256_file(ws.watch_pointer) if "practice" in ws.marker else None
+        r = LoopRunner(watcher, ws, c13_cmd=c13_cmd, practice_request=practice_request)
+        old_umask = os.umask(0o077) if practice_request else None
+        try:
+            if args.approve_loop:
+                return r.approve(args.approve_loop, args.request_id, args.loop_runs_dir)
+            return r.reject(args.reject_loop, args.request_id, args.reason, args.loop_runs_dir)
+        finally:
+            if old_umask is not None:
+                os.umask(old_umask)
     except LoopRefusal as e:
         print(shown_text(ws, f"[LOOP] REFUSED {e.code}: {e.detail}"), flush=True)
         return 2

@@ -76,7 +76,7 @@ def test_p3_step3_not_skipped_for_other_histories(monkeypatch, tmp_path):
     agent = wa.WatcherAgent.__new__(wa.WatcherAgent)
     agent.config = types.SimpleNamespace(force_steps=set(), manifests_dir=str(root / "agent_manifests"))
     monkeypatch.setattr(agent, "_ensure_execution_set", lambda params: None, raising=False)
-    monkeypatch.setattr(agent, "_run_preflight_check", lambda step: (True, "stub"), raising=False)
+    monkeypatch.setattr(agent, "_run_preflight_check", lambda step, params=None: (True, "stub"), raising=False)
     real_fresh, asked = wa.check_output_freshness, []
     monkeypatch.setattr(wa, "check_output_freshness", lambda s: asked.append(s) or real_fresh(s))
     ran = []

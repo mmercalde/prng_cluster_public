@@ -1,0 +1,12 @@
+--- a/tests/test_why_report_flags.py
++++ b/tests/test_why_report_flags.py
+@@ -2030,7 +2030,8 @@
+ def test_argv_builders_unchanged(W, W_base, tmp_path):
+     """Audit live argv builder source and allow only the recorded WATCHER edits."""
+     watcher_source = (CODE_ROOT / "agents" / "watcher_agent.py").read_text()
+-    watcher_source = _lp54_undo(watcher_source)
++    if "PRACTICE_WORKSPACE_PROGRAM" in watcher_source:  # [item 54] not in the scratch copy that test_why_report_auto makes
++        watcher_source = _lp54_undo(watcher_source)
+     watcher_source = _b109_round_a_undo(watcher_source)   # [B109 round A] on top of the others: out first
+     lines = watcher_source.splitlines(keepends=True)
+     if B119_RUN_STEP_LINES[0] in lines:
