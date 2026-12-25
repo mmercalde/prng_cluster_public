@@ -25,10 +25,18 @@ from test_watcher_b109_loopback import (PARAMS, SLEEP, Rig, complete, die, earli
                                         killed_in, left_in_step3, lines, on, resync, switch)
 
 
-def take(r, start=1, stop=5):
-    """A person's hand run with --take-over-window; what it did."""
+def owner(r):
+    """The name (`pid:start time`) of the process that has the window now, as a refusal prints it."""
+    w = W.unfinished_loopback("watcher_decisions.jsonl", r.first.search_id) or {}
+    return (w.get("watcher") if "end_step" in w else w.get("handler")) or ""
+
+
+def take(r, start=1, stop=5, name=None):
+    """A person's hand run with --take-over-window; what it did. Item 7 (s719a): the option names the process;
+    `name` None: the present owner's."""
     n, c, t = len(r.argv), len(r.chain()), len(r.texts)
-    r.restart().agent.run_pipeline(start, stop, dict(PARAMS), _operator_take_over=True)
+    name = owner(r) if name is None else name
+    r.restart().agent.run_pipeline(start, stop, dict(PARAMS), _operator_take_over=name)
     return dict(children=r.steps[n:], new=len(r.chain()) - c, halted=r.halted, texts=r.texts[t:])
 
 
@@ -237,9 +245,9 @@ def test_fact_start_beside_a_hand_run_that_left_the_window_open(tmp_path, monkey
 # ============================================================ 2: --take-over-window
 def test_only_the_command_line_can_cause_it(tmp_path, monkeypatch):
     """Request files with the word in every place, --approve and --daemon with the option, and params: none
-    lifts the block of an idle WATCHER."""
+    lifts the block of a hung WATCHER (corrected after round A: an idle one blocks nobody)."""
     r = rig(tmp_path, monkeypatch, [60] * 4, step5=[0] * 4)
-    p = left_in_step3(r, "idle", done=False)
+    p = left_in_step3(r, "hung", done=False)
     words = {"take_over_window": True, "_operator_take_over": True, "take-over-window": True}
     try:
         resync(r, [60] * 3)
@@ -282,13 +290,14 @@ def test_no_code_in_the_repo_starts_watcher_with_the_option():
 
 
 def test_take_over_only_takes_the_named_process(tmp_path, monkeypatch):
-    """The refusal names idle process P. Before the person acts P ends, and D starts by itself and works on
-    the window. The person's command was about P: it must not take the window from D, which is working."""
+    """The refusal names hung process P (an idle one blocks nobody since round A, P1). Before the person
+    acts P ends, and D starts by itself and works on the window. The person's command was about P: it must not take the window from D, which is working."""
     r = rig(tmp_path, monkeypatch, [60] * 4, step5=[0] * 4)
-    p = left_in_step3(r, "idle", done=False)
+    p = left_in_step3(r, "hung", done=False)
     resync(r, [60] * 3)
     f = again(r)
     assert f"process {p.pid}" in f["texts"][0]
+    name = W._loopback_process(p.pid)
     end(p)
 
     def d(ready):
@@ -300,32 +309,40 @@ def test_take_over_only_takes_the_named_process(tmp_path, monkeypatch):
         r.restart().run(start=3, end=5)
     q = other(d)
     try:
-        f = take(r)
+        f = take(r, name=name)
         print(f)
         assert not f["halted"], "D, at work in Step 4, is stopped by the halt file"
+        assert f["children"] == [] and W._loopback_process(q.pid) in f["texts"][0]
     finally:
         end(q)
 
 
 @pytest.mark.parametrize("start", [2, 5])
 def test_the_text_holds_for_a_window_with_a_shorter_range(start, tmp_path, monkeypatch):
-    """Window of a run from 1 to 3, its WATCHER idle. The text offers --start-step 2 to 5. Each must lift the
-    block, or say that it did not."""
+    """Window of a run from 1 to 3, its WATCHER hung in Step 2. The text offers --start-step 2 to 3. Such a start
+    lifts the block; one from 5 is refused and says so. (Corrected after round A: the text said "2 to 5", item
+    10; an idle WATCHER blocks nobody any more, owner 2026-12-22 on P1.)"""
     r = rig(tmp_path, monkeypatch, [60] * 4, step5=[0] * 4)
     earlier_files(r)
 
     def a(ready):
-        T.stop_in_step(r, 2, "halt_file")
+        def child(cmd, step):
+            if step == 2:
+                ready.set(); [SLEEP(1) for _ in range(120)]
+            return Rig.child(r, cmd, step)
+        r.child = child
         r.run(end=3)
     p = other(a)
     try:
         resync(r, [60] * 3)
         t = again(r)["texts"][0]
-        assert "--start-step 2 to 5" in t
+        assert "--start-step 2 to 3 " in t and "2 to 5" not in t
         f = take(r, start)
         print(f)
+        lifted = start <= 3
+        assert lifted or (f["children"] == [] and "does not lift this block" in f["texts"][0]), f
         f = again(r)
-        assert not any("START REFUSED" in x for x in f["texts"]), f
+        assert any("START REFUSED" in x for x in f["texts"]) != lifted, f
     finally:
         end(p)
 
@@ -360,10 +377,12 @@ def test_fact_taken_while_the_daemon_is_mid_step(own, tmp_path, monkeypatch):
 
 
 def test_fact_two_hand_runs_with_the_option(tmp_path, monkeypatch):
-    """H1 takes the window from an idle process and is in Step 4. H2, with the option too, takes it from H1
-    without a word about H1. Only H2's lines settle it."""
+    """H1 takes the window from a hung process P and is in Step 4. H2, with P's name too, is refused and is told
+    H1's name (item 7; before, it took the window from H1 without a word). With H1's name it takes it, and only
+    H2's lines settle it."""
     r = rig(tmp_path, monkeypatch, [60] * 3, step5=[0] * 3)
-    p = left_in_step3(r, "idle")
+    p = left_in_step3(r, "hung")
+    name = W._loopback_process(p.pid)
     resync(r, [60])
 
     def h1(ready):
@@ -372,10 +391,12 @@ def test_fact_two_hand_runs_with_the_option(tmp_path, monkeypatch):
                 ready.set(); [SLEEP(1) for _ in range(120)]
             return Rig.child(r, cmd, step)
         r.child = child
-        r.restart().agent.run_pipeline(3, 5, dict(PARAMS), _operator_take_over=True)
+        r.restart().agent.run_pipeline(3, 5, dict(PARAMS), _operator_take_over=name)
     q = other(h1)
     try:
-        f = take(r, 3)
+        f = take(r, 3, name=name)
+        assert f["children"] == [] and W._loopback_process(q.pid) in f["texts"][0], f
+        f = take(r, 3, name=W._loopback_process(q.pid))
         notes = [x for x in r.log if x["action"] == "window_started"]
         print(f, [x["watcher"] for x in notes])
         assert f["children"] == [3, 4, 5] and not f["texts"] and len({x["watcher"] for x in notes}) == 3
@@ -386,9 +407,10 @@ def test_fact_two_hand_runs_with_the_option(tmp_path, monkeypatch):
 
 
 def test_two_hand_runs_with_the_option_at_the_same_moment(tmp_path, monkeypatch):
-    """Both from Step 1, on a short window of an idle process: one new search, and it ends in a text or a run."""
+    """Both from Step 1, on a short window of a hung process, by its name: one new search, and it ends in a text or a run."""
     r = rig(tmp_path, monkeypatch, [60, 60, 60], step5=[0] * 3)
-    p = left_in_step3(r, "idle")
+    p = left_in_step3(r, "hung")
+    name = W._loopback_process(p.pid)
     resync(r, [70])
     (tmp_path / "watcher_policies.json").write_text(json.dumps({"step1_loopback": on(min_own_survivors=61)}))
     bar = CTX.Barrier(2)
@@ -402,7 +424,7 @@ def test_two_hand_runs_with_the_option_at_the_same_moment(tmp_path, monkeypatch)
                 done.append(1); bar.wait(60)
             return got
         W.unfinished_loopback = both
-        r.agent.run_pipeline(1, 5, dict(PARAMS), _operator_take_over=True)
+        r.agent.run_pipeline(1, 5, dict(PARAMS), _operator_take_over=name)
         os._exit(0)
     (tmp_path / "halt").unlink(missing_ok=True)
     r.restart()
@@ -426,7 +448,7 @@ def test_limit_three_holds_also_with_the_option(option, tmp_path, monkeypatch):
             n = len(r.argv)
             r.child = lambda cmd, step: (Rig.child(r, cmd, step), len(r.argv) - n >= 1 and die())[0]
             r.restart()
-            r.agent.run_pipeline(1, 5, dict(PARAMS), **({"_operator_take_over": True} if option else {}))
+            r.agent.run_pipeline(1, 5, dict(PARAMS), **({"_operator_take_over": owner(r)} if option else {}))
             os._exit(0)
         p = CTX.Process(target=go); p.start(); p.join(60)
     print(lines(r), p.exitcode)

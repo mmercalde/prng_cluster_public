@@ -135,7 +135,7 @@
  # ---------- 5. WAIT FOR BIND, THEN RELEASE THE PARKED FLEET ----------
  # [ATTEMPT-6 §8.4.3] steps 4-6 of the launch order. The fleet is already up and
  # already proved its log channel; what happens here is only the RELEASE, and it
-@@ -534,4 +563,4 @@
+@@ -547,4 +576,4 @@
  echo "SAMPLOG: $SAMPLOG"
  echo "EVID:    $EVID"
  echo

@@ -40,7 +40,7 @@ sys.path.insert(0, ROOT)
 os.chdir(ROOT)
 DIFF = os.path.join(ROOT, "docs", "drafts", "pwc_backup_stage4_v1", "stage4_miner_launch.diff")
 BASE = os.path.join(ROOT, "gate12_launch.sh")
-BASE_SHA256 = "e86463d27baefdeb22dd8c9aaaabaa10cd3ca926d9de7bfda8a2473ba3894aa2"
+BASE_SHA256 = "4e7b427e75bee4bcbba59c092ea5855b2eb82fbee97fcd917657c04b294e3e7a"
 MANIFEST = os.path.join(ROOT, "agent_manifests", "window_optimizer.json")
 
 LIVE_STAGING = json.load(open(MANIFEST))["default_params"]["staging_dir"]
@@ -65,8 +65,8 @@ def g_apply():
     r = subprocess.run(["bash", "-n", DERIVED], capture_output=True, text=True, timeout=60)
     assert r.returncode == 0, r.stderr
     assert hashlib.sha256(Path(BASE).read_bytes()).hexdigest() == BASE_SHA256, (
-        "gate12_launch.sh differs from the recorded item 45 base")
-    return f"patch applied ({len(src.splitlines())} lines), bash -n ok, exact item 45 base"
+        "gate12_launch.sh differs from the recorded B129 round A base")
+    return f"patch applied ({len(src.splitlines())} lines), bash -n ok, exact B129 round A base"
 
 
 def _code_lines(src):

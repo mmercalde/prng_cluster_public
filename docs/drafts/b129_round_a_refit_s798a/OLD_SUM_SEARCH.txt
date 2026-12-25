@@ -1,0 +1,56 @@
+## e86463d27baefdeb22dd8c9aaaabaa10cd3ca926d9de7bfda8a2473ba3894aa2
+tests/test_stage4_miner_launch.py:43:BASE_SHA256 = "e86463d27baefdeb22dd8c9aaaabaa10cd3ca926d9de7bfda8a2473ba3894aa2"
+## e86463d2
+tests/test_stage4_miner_launch.py:43:BASE_SHA256 = "e86463d27baefdeb22dd8c9aaaabaa10cd3ca926d9de7bfda8a2473ba3894aa2"
+## 081a13863e8333d28527b7d9feac63bae997e1ea
+## 081a1386
+## 2e5cf0e305bce125a2a6025e3e24258da9be2440a9902ab0da1aed201b0d6b0b
+## 2e5cf0e3
+## ffa01489559454c8395ff7f4a4871d051f4f02f4
+## ffa01489
+## 4c51bfa499feef2aca1c2778f08f3a9a24ddc101f5f24f47f7efd57c5c73f942
+docs/drafts/scratch_records_v1/MANIFEST.txt:6353:C22	git+dup+src	/mnt/scratch/s91	beta-s90d/gate12_launch.sh	file	28407	4c51bfa499feef2aca1c2778f08f3a9a24ddc101f5f24f47f7efd57c5c73f942	fd16d4ebf34fca9
+docs/drafts/scratch_records_v1/MANIFEST.txt:7535:C22	git+dup+src	/mnt/scratch/s92	beta-r2/gate12_launch.sh	file	28407	4c51bfa499feef2aca1c2778f08f3a9a24ddc101f5f24f47f7efd57c5c73f942	fd16d4ebf34fca989
+docs/drafts/scratch_records_v1/MANIFEST.txt:8718:C22	git+dup+src	/mnt/scratch/s92	dev1/gate12_launch.sh	file	28407	4c51bfa499feef2aca1c2778f08f3a9a24ddc101f5f24f47f7efd57c5c73f942	fd16d4ebf34fca989c3e
+docs/drafts/scratch_records_v1/MANIFEST.txt:9901:C22	git+dup+src	/mnt/scratch/s92	fix-s90d/gate12_launch.sh	file	28407	4c51bfa499feef2aca1c2778f08f3a9a24ddc101f5f24f47f7efd57c5c73f942	fd16d4ebf34fca98
+docs/drafts/scratch_records_v1/MANIFEST.txt:11089:C22	git+dup+src	/mnt/scratch/s92	old-proof/gate12_launch.sh	file	28407	4c51bfa499feef2aca1c2778f08f3a9a24ddc101f5f24f47f7efd57c5c73f942	fd16d4ebf34fca
+docs/drafts/scratch_records_v1/MANIFEST.txt:12272:C22	git+dup+src	/mnt/scratch/s92	s92i_pre/gate12_launch.sh	file	28407	4c51bfa499feef2aca1c2778f08f3a9a24ddc101f5f24f47f7efd57c5c73f942	fd16d4ebf34fca9
+## 4c51bfa4
+docs/drafts/scratch_records_v1/MANIFEST.txt:6353:C22	git+dup+src	/mnt/scratch/s91	beta-s90d/gate12_launch.sh	file	28407	4c51bfa499feef2aca1c2778f08f3a9a24ddc101f5f24f47f7efd57c5c73f942	fd16d4ebf34fca9
+docs/drafts/scratch_records_v1/MANIFEST.txt:7535:C22	git+dup+src	/mnt/scratch/s92	beta-r2/gate12_launch.sh	file	28407	4c51bfa499feef2aca1c2778f08f3a9a24ddc101f5f24f47f7efd57c5c73f942	fd16d4ebf34fca989
+docs/drafts/scratch_records_v1/MANIFEST.txt:8718:C22	git+dup+src	/mnt/scratch/s92	dev1/gate12_launch.sh	file	28407	4c51bfa499feef2aca1c2778f08f3a9a24ddc101f5f24f47f7efd57c5c73f942	fd16d4ebf34fca989c3e
+docs/drafts/scratch_records_v1/MANIFEST.txt:9901:C22	git+dup+src	/mnt/scratch/s92	fix-s90d/gate12_launch.sh	file	28407	4c51bfa499feef2aca1c2778f08f3a9a24ddc101f5f24f47f7efd57c5c73f942	fd16d4ebf34fca98
+docs/drafts/scratch_records_v1/MANIFEST.txt:11089:C22	git+dup+src	/mnt/scratch/s92	old-proof/gate12_launch.sh	file	28407	4c51bfa499feef2aca1c2778f08f3a9a24ddc101f5f24f47f7efd57c5c73f942	fd16d4ebf34fca
+docs/drafts/scratch_records_v1/MANIFEST.txt:12272:C22	git+dup+src	/mnt/scratch/s92	s92i_pre/gate12_launch.sh	file	28407	4c51bfa499feef2aca1c2778f08f3a9a24ddc101f5f24f47f7efd57c5c73f942	fd16d4ebf34fca9
+## fd16d4ebf34fca989c3e18fdced5ac9635878612
+docs/drafts/scratch_records_v1/MANIFEST.txt:6353:C22	git+dup+src	/mnt/scratch/s91	beta-s90d/gate12_launch.sh	file	28407	4c51bfa499feef2aca1c2778f08f3a9a24ddc101f5f24f47f7efd57c5c73f942	fd16d4ebf34fca9
+docs/drafts/scratch_records_v1/MANIFEST.txt:7535:C22	git+dup+src	/mnt/scratch/s92	beta-r2/gate12_launch.sh	file	28407	4c51bfa499feef2aca1c2778f08f3a9a24ddc101f5f24f47f7efd57c5c73f942	fd16d4ebf34fca989
+docs/drafts/scratch_records_v1/MANIFEST.txt:8718:C22	git+dup+src	/mnt/scratch/s92	dev1/gate12_launch.sh	file	28407	4c51bfa499feef2aca1c2778f08f3a9a24ddc101f5f24f47f7efd57c5c73f942	fd16d4ebf34fca989c3e
+docs/drafts/scratch_records_v1/MANIFEST.txt:9901:C22	git+dup+src	/mnt/scratch/s92	fix-s90d/gate12_launch.sh	file	28407	4c51bfa499feef2aca1c2778f08f3a9a24ddc101f5f24f47f7efd57c5c73f942	fd16d4ebf34fca98
+docs/drafts/scratch_records_v1/MANIFEST.txt:11089:C22	git+dup+src	/mnt/scratch/s92	old-proof/gate12_launch.sh	file	28407	4c51bfa499feef2aca1c2778f08f3a9a24ddc101f5f24f47f7efd57c5c73f942	fd16d4ebf34fca
+docs/drafts/scratch_records_v1/MANIFEST.txt:12272:C22	git+dup+src	/mnt/scratch/s92	s92i_pre/gate12_launch.sh	file	28407	4c51bfa499feef2aca1c2778f08f3a9a24ddc101f5f24f47f7efd57c5c73f942	fd16d4ebf34fca9
+## fd16d4eb
+docs/drafts/scratch_records_v1/MANIFEST.txt:6353:C22	git+dup+src	/mnt/scratch/s91	beta-s90d/gate12_launch.sh	file	28407	4c51bfa499feef2aca1c2778f08f3a9a24ddc101f5f24f47f7efd57c5c73f942	fd16d4ebf34fca9
+docs/drafts/scratch_records_v1/MANIFEST.txt:7535:C22	git+dup+src	/mnt/scratch/s92	beta-r2/gate12_launch.sh	file	28407	4c51bfa499feef2aca1c2778f08f3a9a24ddc101f5f24f47f7efd57c5c73f942	fd16d4ebf34fca989
+docs/drafts/scratch_records_v1/MANIFEST.txt:8718:C22	git+dup+src	/mnt/scratch/s92	dev1/gate12_launch.sh	file	28407	4c51bfa499feef2aca1c2778f08f3a9a24ddc101f5f24f47f7efd57c5c73f942	fd16d4ebf34fca989c3e
+docs/drafts/scratch_records_v1/MANIFEST.txt:9901:C22	git+dup+src	/mnt/scratch/s92	fix-s90d/gate12_launch.sh	file	28407	4c51bfa499feef2aca1c2778f08f3a9a24ddc101f5f24f47f7efd57c5c73f942	fd16d4ebf34fca98
+docs/drafts/scratch_records_v1/MANIFEST.txt:11089:C22	git+dup+src	/mnt/scratch/s92	old-proof/gate12_launch.sh	file	28407	4c51bfa499feef2aca1c2778f08f3a9a24ddc101f5f24f47f7efd57c5c73f942	fd16d4ebf34fca
+docs/drafts/scratch_records_v1/MANIFEST.txt:12272:C22	git+dup+src	/mnt/scratch/s92	s92i_pre/gate12_launch.sh	file	28407	4c51bfa499feef2aca1c2778f08f3a9a24ddc101f5f24f47f7efd57c5c73f942	fd16d4ebf34fca9
+## 27bb23b735a632c9d742d3fa861cc713255cf15c2fed2d27d20cfee86b3089a9
+docs/drafts/b119_landing_set_20261223/HAND_LANDING.md:51:| `agents/watcher_agent.py` | changed | **by hand only** | `27bb23b735a632c9d742d3fa861cc713255cf15c2fed2d27d20cfee86b3089a9` |
+docs/drafts/b119_landing_set_20261223/landing_sha256.txt:2:27bb23b735a632c9d742d3fa861cc713255cf15c2fed2d27d20cfee86b3089a9  agents/watcher_agent.py
+docs/drafts/b119_landing_set_20261223/run_b119_proof.sh:226:chk agents/watcher_agent.py 27bb23b735a632c9d742d3fa861cc713255cf15c2fed2d27d20cfee86b3089a9
+docs/exchange/from_beta/X-B129-ROUND-A_R1_BETA_REVIEW.md:114:**Ran** in a selective `git archive HEAD` scratch tree under `/tmp` with applied files and the torch environment. All 43 request hashes and
+## 27bb23b7
+docs/drafts/b119_landing_set_20261223/HAND_LANDING.md:51:| `agents/watcher_agent.py` | changed | **by hand only** | `27bb23b735a632c9d742d3fa861cc713255cf15c2fed2d27d20cfee86b3089a9` |
+docs/drafts/b119_landing_set_20261223/landing_sha256.txt:2:27bb23b735a632c9d742d3fa861cc713255cf15c2fed2d27d20cfee86b3089a9  agents/watcher_agent.py
+docs/drafts/b119_landing_set_20261223/run_b119_proof.sh:226:chk agents/watcher_agent.py 27bb23b735a632c9d742d3fa861cc713255cf15c2fed2d27d20cfee86b3089a9
+docs/exchange/from_beta/X-B129-ROUND-A_R1_BETA_REVIEW.md:114:**Ran** in a selective `git archive HEAD` scratch tree under `/tmp` with applied files and the torch environment. All 43 request hashes and
+## c33033089e743e5ff6cff22f9a92a63532156126
+## c3303308
+## 132e65b8abee9eb0e011814fd766884b2209e6966638cea71f21fb17054eb5d9
+## 132e65b8
+## 2c213d489a0055adf2eec78cb5ca6923b302f921
+## 2c213d48
+## 3169d5531be4ae11eb6fe6eb8a72d66e72626c32677b10d9929e6475f0bbac5f
+## 3169d553

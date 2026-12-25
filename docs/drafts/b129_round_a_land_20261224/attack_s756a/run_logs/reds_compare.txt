@@ -1,0 +1,16 @@
+attack5_s211a 54 54 same names True | different text: 0
+attack6_s220a 28 28 same names True | different text: 4
+   test_off_equals_main[cli_option_late-off]
+     old E           AssertionError: ('files', ['-   "digest": "<H>",', '+   "digest": "c9c20c...<H>"', '-   "study_name": "rig_1798132483408776568",', '+   "study_name": "rig_1798132483445691903",']) 
+     new E           AssertionError: ('files', ['-   "digest": "<H>",', '+   "digest": "bdc060...<H>"', '-   "study_name": "rig_1798132507075460584",', '+   "study_name": "rig_1798132507121534854",'])
+   test_off_equals_main[cli_option_late-shipped]
+     old E           AssertionError: ('files', ['-   "digest": "<H>",', '+   "digest": "b16c55...<H>"', '-   "study_name": "rig_1798132483498828164",', '+   "study_name": "rig_1798132483533220134",']) 
+     new E           AssertionError: ('files', ['-   "digest": "<H>",', '+   "digest": "6a7920...<H>"', '-   "study_name": "rig_1798132507173253630",', '+   "study_name": "rig_1798132507212742926",'])
+   test_off_equals_main[r5_lines_start3-off]
+     old E           AssertionError: ('files', ['-   "digest": "<H>",', '+   "digest": "30793d...<H>"', '-   "study_name": "rig_1798132485096658253",', '+   "study_name": "rig_1798132485120754066",']) 
+     new E           AssertionError: ('files', ['-   "digest": "<H>",', '+   "digest": "7b7912...<H>"', '-   "study_name": "rig_1798132509110296598",', '+   "study_name": "rig_1798132509133789223",'])
+   test_off_equals_main[r5_lines_start3-shipped]
+     old E           AssertionError: ('files', ['-   "digest": "<H>",', '+   "digest": "210cc7...<H>"', '-   "study_name": "rig_1798132485161827212",', '+   "study_name": "rig_1798132485186552050",']) 
+     new E           AssertionError: ('files', ['-   "digest": "<H>",', '+   "digest": "dd657d...<H>"', '-   "study_name": "rig_1798132509174247811",', '+   "study_name": "rig_1798132509197902374",'])
+attack5_s211a 55 FAILED lines, names equal: yes
+attack6_s220a 28 FAILED lines, names equal: yes

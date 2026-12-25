@@ -1,0 +1,25 @@
+# s798a own text check: does round A's word-for-word record of its WATCHER hunks (B109_ROUND_A_HUNKS in
+# tests/test_why_report_flags.py) still match the WATCHER of a tree, and does undoing it give the WATCHER before round A?
+# Reimplements the test's _patch_hunks / undo logic by reading; imports nothing of the repository.
+import ast, sys
+tree, base = sys.argv[1], sys.argv[2]
+t = open(f"{tree}/tests/test_why_report_flags.py").read()
+mod = ast.parse(t)
+lst = next(n.value for n in mod.body if isinstance(n, ast.Assign) and getattr(n.targets[0], "id", "") == "B109_ROUND_A_HUNKS")
+H = ast.literal_eval(lst)
+def hunks(lines):
+    out, cur = [], None
+    for l in lines:
+        if l.startswith("@@"): cur = ([], []); out.append(cur)
+        elif cur is not None and l[:1] in (" ", "+", "-") and not l.startswith(("+++", "---")):
+            if l[:1] in (" ", "-"): cur[0].append(l[1:])
+            if l[:1] in (" ", "+"): cur[1].append(l[1:])
+    return out
+src = open(f"{tree}/agents/watcher_agent.py").read().split("\n")
+bad = []
+for k, (old, new) in reversed(list(enumerate(hunks(H), 1))):
+    m = [i for i in range(len(src) - len(new) + 1) if src[i:i + len(new)] == new]
+    if len(m) != 1: bad.append((k, len(m))); continue
+    src[m[0]:m[0] + len(new)] = old
+print("hunks recorded:", len(hunks(H)), "not matching once (hunk, matches):", bad)
+print("undo equals the WATCHER before round A:", "\n".join(src) == open(f"{base}/agents/watcher_agent.py").read())

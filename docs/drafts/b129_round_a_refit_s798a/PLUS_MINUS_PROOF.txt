@@ -1,0 +1,52 @@
+s798a: added and removed lines of each refitted diff against the s749a original, as ordered lists (one line per +/- line: file<TAB>line), by sha256.
+Context lines and @@ headers are left out of the lists; they are what moved.
+
+== package_A-W_s749a.diff -> package_A-W_s798a.diff
+whole list: 2146ed2bc3350d667e772f4f23a67b24b21aadc4f85578732f92c23c5d77e42a 2482 lines | 2146ed2bc3350d667e772f4f23a67b24b21aadc4f85578732f92c23c5d77e42a 2482 lines
+  a/agents/watcher_agent.py  571c9e0e0211c1df  571c9e0e0211c1df  equal
+  a/docs/drafts/watcher_b109_20261210/attack5_s211a.py  1475bc9ee2afa343  1475bc9ee2afa343  equal
+  a/docs/drafts/watcher_b109_20261210/attack6_aux_s220a.py  18639dad4f682215  18639dad4f682215  equal
+  a/docs/drafts/watcher_b109_20261210/attack6_s220a.py  28264f0959a2e93f  28264f0959a2e93f  equal
+  a/tests/test_attack_s467a_b143_b144.py  6dd2a1027585e101  6dd2a1027585e101  equal
+  a/tests/test_watcher_b109_loopback.py  d2599551e832abb2  d2599551e832abb2  equal
+  a/tests/test_watcher_b109_round_a.py  a1d358e77b108946  a1d358e77b108946  equal
+  a/tests/test_why_report_flags.py  c4e909ea0e4f5fd6  c4e909ea0e4f5fd6  equal
+hunks: 55 -> 55
+
+== package_A-G_s749a.diff -> package_A-G_s798a.diff
+whole list: 69868b966d2c35c644e325025bee4ec6122d948a3de51b94c1c867023c79466b 493 lines | 69868b966d2c35c644e325025bee4ec6122d948a3de51b94c1c867023c79466b 493 lines
+  a/gate12_launch.sh  dc3ef07c2ea9b7d0  dc3ef07c2ea9b7d0  equal
+  a/scripts/gate12_coordinator_witness.py  c8cec641d8827c2d  c8cec641d8827c2d  equal
+  a/tests/test_gate12_b109_round_a.py  9bbc6d2dd086592c  9bbc6d2dd086592c  equal
+hunks: 4 -> 4
+
+== hand_landed_s749a.diff -> hand_landed_s798a.diff
+whole list: 8ec3db5104fcad2eb26d4790ffd0c8321452b72255b3e4a0e99041be0980c2c6 358 lines | 8ec3db5104fcad2eb26d4790ffd0c8321452b72255b3e4a0e99041be0980c2c6 358 lines
+  a/agents/watcher_agent.py  571c9e0e0211c1df  571c9e0e0211c1df  equal
+  a/gate12_launch.sh  dc3ef07c2ea9b7d0  dc3ef07c2ea9b7d0  equal
+hunks: 24 -> 24
+
+Changed context, by file (diff of the two diffs, + and - lines only removed from view):
+-- package_A-W_s749a.diff vs package_A-W_s798a.diff: 10 lines differ outside @@ headers
+285,286c285,286
+<      def _loopback_log_unwritable(self, step, err):
+<          """A file WATCHER needs (the decision log, the history) cannot be written, or another system
+---
+>      def _safety_ok(self):
+>          if configured_halt():
+2910,2912c2910,2912
+<  def _b143_b144_undo(watcher_source):
+<      lines = watcher_source.split("\n")
+<      for old, new in reversed(_patch_hunks(B143_B144_HUNKS)):
+---
+>  
+>  # B97 changed halt control and its operator text. Reverse those exact hunks
+>  # before checking the historical B143/B144 and argv-builder pins.
+-- package_A-G_s749a.diff vs package_A-G_s798a.diff: 0 lines differ outside @@ headers
+-- hand_landed_s749a.diff vs hand_landed_s798a.diff: 4 lines differ outside @@ headers
+285,286c285,286
+<      def _loopback_log_unwritable(self, step, err):
+<          """A file WATCHER needs (the decision log, the history) cannot be written, or another system
+---
+>      def _safety_ok(self):
+>          if configured_halt():

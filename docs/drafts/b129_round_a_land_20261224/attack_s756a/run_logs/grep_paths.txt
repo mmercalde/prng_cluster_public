@@ -1,0 +1,26 @@
+== tests/test_attack_s467a_b143_b144.py
+122:        io.StringIO("fixture halt") if path == "/tmp/agent_halt"
+== tests/test_attack_s478a_b143_b144.py
+== tests/test_attack_s488a_b143_b144.py
+== tests/test_attack_s451a_b143_b144.py
+107:        io.StringIO("fixture halt") if path == "/tmp/agent_halt"
+== tests/test_watcher_b143_b144.py
+== tests/test_watcher_b143_b144_proposal.py
+== tests/test_watcher_b109_round_a.py
+1027:    npz, real = Path(".s172_accumulator/current/bidirectional_survivors_binary.npz"), W.count_own_survivors
+== tests/test_watcher_b109_loopback.py
+139:        gid, gens = f"gen-{self.n}", Path(".s172_accumulator/generations")
+151:        cur = Path(".s172_accumulator/current")
+179:        with sqlite3.connect(f"file:{self.ledger.db_path}?mode=ro", uri=True) as c:
+839:        with np.load(".s172_accumulator/current/bidirectional_survivors_binary.npz") as z:
+1140:    cur = Path(".s172_accumulator/current")
+1143:        r.n = len(list(Path(".s172_accumulator/generations").iterdir()))
+== tests/test_gate12_b109_round_a.py
+== tests/test_why_report_flags.py
+== docs/drafts/watcher_b109_20261210/attack5_s211a.py
+2:except names starting test_fact_, which pin what happens today. No real /tmp/agent_halt is touched.
+634:    with sqlite3.connect(f"file:{r.ledger.db_path}?mode=ro", uri=True) as c:
+681:        led, s = mod.Step1SearchLedger(r.ledger.db_path), r.first
+== docs/drafts/watcher_b109_20261210/attack6_s220a.py
+581:    with sqlite3.connect(f"file:{r.ledger.db_path}?mode=ro", uri=True) as c:
+== docs/drafts/watcher_b109_20261210/attack6_aux_s220a.py

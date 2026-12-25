@@ -1,0 +1,561 @@
+diff --git a/agents/watcher_agent.py b/agents/watcher_agent.py
+--- a/agents/watcher_agent.py
++++ b/agents/watcher_agent.py
+@@ -40,6 +40,7 @@
+ """
+ 
+ import argparse
++import contextlib
+ import json
+ import os
+ import sys
+@@ -1143,6 +1144,75 @@
+     return f"{pid}:gone" if stat[0] in "ZX" else f"{pid}:{stat[19]}"
+ 
+ 
++def _loopback_run_lock_path(log_file, process) -> Path:
++    """The lock file of one WATCHER process, beside the decision log, in logs/ (git ignores it)."""
++    return Path(log_file).resolve().parent / "logs" / "watcher_runs" / f"{process.replace(':', '-')}.lock"
++
++
++def _loopback_run_start(log_file, process):
++    """Hold this process's lock file while its run lasts; the open file, or None if that failed. Letting go
++    of it needs no disk write, so another start can see that a run has ended although a full disk kept
++    that out of the decision log. A POSIX lock: child processes do not hold it, forked ones neither.
++    Lock files of processes that are gone are removed here: nobody asks for them any more."""
++    import fcntl
++    path = _loopback_run_lock_path(log_file, process)
++    held = None
++    try:
++        path.parent.mkdir(parents=True, exist_ok=True)
++        for old in path.parent.glob("*.lock"):
++            if _loopback_process(old.stem.partition("-")[0]) != old.stem.replace("-", ":"):
++                old.unlink(missing_ok=True)
++        held = open(path, "ab")
++        for attempt in range(40):  # another start that looks at the lock has it for an instant
++            try:
++                fcntl.lockf(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
++                return held
++            except (BlockingIOError, PermissionError):
++                time.sleep(0.05)
++        raise LoopbackError("the lock was not free")
++    except Exception as e:
++        logger.error("[B109] no lock file for this run, a start beside it is refused as long as this "
++                     "process exists: %s: %s", type(e).__name__, e)
++        try:
++            if held:
++                held.close()
++            path.unlink(missing_ok=True)  # a free lock file would say that this run has ended
++        except OSError as err:
++            logger.error("[B109] %s was not removed: %s", path, err)
++        return None
++
++
++@contextlib.contextmanager
++def _loopback_one_take_over(log_file):
++    """One --take-over-window at a time, from the last look at the owner to the note that names the new
++    one. The file stays (it is no *.lock, so no run removes it). LoopbackError if it is not free in 10 s."""
++    import fcntl
++    path = Path(log_file).resolve().parent / "logs" / "watcher_runs" / "take-over"
++    path.parent.mkdir(parents=True, exist_ok=True)
++    with open(path, "ab") as turn:
++        for attempt in range(200):
++            try:
++                fcntl.lockf(turn, fcntl.LOCK_EX | fcntl.LOCK_NB)
++                break
++            except (BlockingIOError, PermissionError):
++                time.sleep(0.05)
++        else:
++            raise LoopbackError("another take-over did not end")
++        yield
++
++
++def _loopback_run_ended(log_file, process) -> bool:
++    """Has the run of that WATCHER process ended? True only if its lock file is there and free. Held, no
++    file, or any doubt: False."""
++    import fcntl
++    try:
++        with open(_loopback_run_lock_path(log_file, process), "rb") as f:
++            fcntl.lockf(f, fcntl.LOCK_SH | fcntl.LOCK_NB)
++            return True
++    except OSError:
++        return False
++
++
+ def _step5_sidecar() -> Path:
+     """The model sidecar WATCHER's file check judges Step 5 by (working directory, as that check)."""
+     manifest = Path(REPO_ROOT) / "agent_manifests" / STEP_MANIFESTS[5]
+@@ -1260,6 +1330,40 @@
+             "evidence": evidence}
+ 
+ 
++def own_seeds_scored() -> Tuple[bool, List[Dict[str, str]]]:
++    """Does Step 3's file hold any seed of the current generation's own interval, and the files read.
++    None: Step 3 has not run for this generation. (Which search a scored row belongs to is not known.)"""
++    import io
++    import numpy as np
++    gen = read_current_generation()
++    side = gen["sidecar"]
++    raw, ref = _loopback_hashed_read(gen["npz"])
++    if ref["sha256"] != side["artifact_sha256"]:
++        raise LoopbackError(f"{gen['npz']} sha256 {ref['sha256']} is not the sidecar's")
++    with np.load(io.BytesIO(raw)) as npz:
++        own = {int(x) for x in npz["seeds"] if side["seed_start"] <= x < side["seed_end_exclusive"]}
++    raw, scored_ref = _loopback_hashed_read("survivors_with_scores.json")
++    return (any(int(row["seed"]) in own for row in json.loads(raw)), [gen["ref"], ref, scored_ref])
++
++
++def loopback_work_text(work) -> str:
++    """What this run did before it was refused, for a person; '' if it did nothing."""
++    parts = []
++    if work["steps"]:
++        steps = list(dict.fromkeys(work["steps"]))
++        parts.append(f"Step{'s' if len(steps) > 1 else ''} {', '.join(map(str, steps))} ran")
++    parts += [f"Step 1 search {old} was closed and replaced by {new}"
++              for old, new in work["searches_replaced"]]
++    return "; ".join(parts)
++
++
++def loopback_valid_starts(window) -> str:
++    """The --start-step values from which a run can take this window, besides Step 1; '' if none. A failed
++    window (no end_step) can be taken from Steps 2 to 5."""
++    last = min(window.get("end_step", 5), 5)
++    return "" if last < 2 else "2" if last == 2 else f"2 to {last}"
++
++
+ def open_loopback_search(watcher, params, failed_search_id, seed_start, why) -> Dict[str, Any]:
+     """Close the failed Step 1 search and open a new one with no pins, over the seeds of the
+     failing run and the rest of the failed search's declared range, in one ledger transaction:
+@@ -3954,9 +4058,42 @@
+             test_both_modes=bool(final.get("test_both_modes", False)))
+ 
+     def _loopback_other_running(self, window) -> Optional[str]:
+-        """The pid of another, still running WATCHER that has this started window, or None."""
++        """The name (`pid:start time`) of another WATCHER that has this window and whose run still lasts, or
++        None. A process that exists but whose run has ended is idle: it has let its window go."""
+         pid = window["watcher"].partition(":")[0]
+-        return pid if pid != str(os.getpid()) and window["watcher"] == _loopback_process(pid) else None
++        pid = pid if pid != str(os.getpid()) and window["watcher"] == _loopback_process(pid) else None
++        if pid and _loopback_run_ended(self.config.log_file, window["watcher"]):
++            logger.warning("[B109] WATCHER process %s still exists, but its run has ended: it no longer has "
++                           "its window", pid)
++            return None
++        return pid and window["watcher"]
++
++    def _loopback_claim(self, window, name):
++        """(owner, window): the other WATCHER that has the window and whose run lasts, or None. `name`: a
++        person's --take-over-window. Only if that is still the owner is the window taken, by a note under
++        this process's name, and there is no owner any more. Two starts with the same name: one gets it."""
++        def holder(w):  # of a failed window: the process that deals with it
++            return self._loopback_other_running(w if "end_step" in w else {"watcher": w.get("handler", "")})
++        owner = holder(window)
++        if name is not None and not owner:
++            logger.warning("[B109] --take-over-window %s: no other running WATCHER has the window of search "
++                           "%s, so there is nothing to take over", name, self._step1_search_id)
++        if not owner or name is None:
++            return owner, window
++        try:
++            with _loopback_one_take_over(self.config.log_file):
++                window = unfinished_loopback(self.config.log_file, self._step1_search_id)  # as it is now
++                owner = window and holder(window)
++                if owner and owner == name:
++                    if "end_step" in window:
++                        self._loopback_take_over(window)
++                    else:  # a failed window stays failed
++                        self._loopback_note_failed(window)
++                    return None, unfinished_loopback(self.config.log_file, self._step1_search_id)
++        except (OSError, LoopbackError) as e:
++            logger.error("[B109] the window was not taken from %s: %s: %s", name, type(e).__name__, e)
++            return name, window
++        return owner, window
+ 
+     def _loopback_take_over(self, window):
+         """The note again under this process's name: from now on this run's lines settle the window."""
+@@ -4005,18 +4142,32 @@
+         note over, so that its own steps settle it, and returns the window. Too few own survivors, or
+         not countable: the window is left open, the run goes on all the same, and the next start from
+         Step 1 judges it. `take_over`: a person's --take-over-window, the only way to take a window
+-        from a WATCHER that still exists."""
++        from a WATCHER whose run still lasts: from the one it names. Another one has it, or that cannot
++        be looked up: refused."""
++        looked = False
+         try:
+             sel = self._loopback_selected(params)
+             window = sel.search and unfinished_loopback(self.config.log_file, sel.search.search_id)
+-            if window and take_over and "end_step" not in window:  # a failed window stays failed
++            looked = True
++            if window and "end_step" in window and start_step > min(window["end_step"], 5):
++                pid = None if take_over is None else self._loopback_other_running(window)
++                if pid:  # a take-over that would lift nothing: no step runs
++                    self._step1_search_id = sel.search.search_id
++                    return self._loopback_refuse_start(pid, window, start_step=start_step, asked=take_over)
++                starts = loopback_valid_starts(window)
++                logger.warning("[B109] this run starts at Step %d, after the last step of the window of "
++                               "search %s: it does not settle that window and does not lift its block. "
++                               "Starts that do: Step 1%s", start_step, sel.search.search_id,
++                               f", or --start-step {starts}" if starts else "")
++            elif window and take_over is not None:
+                 self._step1_search_id = sel.search.search_id
+-                self._loopback_note_failed(window)
+-                self._step1_search_id = None  # only a start from Step 1 deals with it
+-                return None
++                owner, window = self._loopback_claim(window, take_over)
++                if owner:
++                    return self._loopback_refuse_start(owner, window, asked=take_over)
++                self._step1_search_id = None  # of a failed window: only a start from Step 1 deals with it
+             if not window or start_step > min(window.get("end_step", 0), 5):
+                 return None
+-            pid = None if take_over else self._loopback_other_running(window)
++            pid = self._loopback_other_running(window)
+             if pid:
+                 logger.warning("[B109] WATCHER process %s still has this window, not taken over", pid)
+                 return None
+@@ -4039,6 +4190,8 @@
+             self._step1_search_id = None
+             logger.error("[B109] the window was not taken over, the next start from Step 1 judges it: "
+                          "%s: %s", type(e).__name__, e)
++            if take_over is not None and not looked:  # a person asked for a take-over: no silent run without it
++                return self._loopback_refuse_start(None, None, asked=take_over, unread=f"{type(e).__name__}: {e}")
+             return None
+ 
+     def _loopback_hand_check(self, step, window, policy) -> Optional[Dict[str, Any]]:
+@@ -4051,27 +4204,59 @@
+             self._loopback_leave_open(window, short, step >= 3)
+         return None if short else window
+ 
+-    def _loopback_refuse_start(self, pid) -> Dict[str, Any]:
++    def _loopback_refuse_start(self, owner, window, work=None, start_step=None, asked=None,
++                               unread=None) -> Dict[str, Any]:
+         """Another WATCHER has this search's window: a text and a log line, and this run ends. No halt
+-        file (it would stop the other one) and no note."""
++        file (it would stop the other one) and no note. `work`: what this run did before; if it did
++        anything the answer carries it as `work_done`, and the run counts as failed at Step 1.
++        `start_step`: of a take-over that starts after the window's last step. `owner`: that WATCHER's name,
++        as --take-over-window wants it. `asked`: the name this run was given. `unread`: why the window could
++        not be looked up; there is no owner and no window to name then."""
++        if unread:
++            return self._loopback_refused(
++                f"--take-over-window was given, but the window could not be looked up: {unread}. Nothing was "
++                "taken", "", None, "find the cause (is the decision log or the search database readable?), then give "
++                "the same command again. Without the option the run goes on and takes nothing")
++        pid = owner.partition(":")[0]
+         why = (f"WATCHER process {pid} is still running and has the window of Step 1 search "
+-               f"{self._step1_search_id[:16]}. It is working on it, or it hangs, or it is idle after a "
+-               f"stopped run")
++               f"{self._step1_search_id[:16]}. It is working on it, or it hangs, or it is idle and "
++               f"left no lock file that shows it. Its name for --take-over-window is {owner}")
++        if asked is not None and asked != owner:
++            why += (f". This run was given {asked or 'no name'}: that is not the process that has the "
++                    "window, so nothing was taken")
++        elif asked is not None and not start_step:
++            why += ". This run named it, but the take-over could not be noted (see the WATCHER log): nothing was taken"
++        starts = loopback_valid_starts(window)
++        if start_step:
++            why += (f". --take-over-window with --start-step {start_step} does not lift this block: use it "
++                    f"from Step 1{f' or with --start-step {starts}' if starts else ''}")
++        done = loopback_work_text(work) if work else ""
++        if done:
++            why += f". Before this refusal this run did work: {done}"
++        return self._loopback_refused(why, done, work, (
++            f"none if process {pid} is working. If it hangs or is idle, end it and start "
++            "again: the window is then judged. Or lift this block by hand and leave the "
++            f"process alone: watcher_agent.py --run-pipeline --take-over-window {owner} (the "
++            "window is judged now)"
++            + (f", or the same with --start-step {starts} (the run goes on with it). " if starts else ". ") +
++            f"Never do that while process {pid} is working"))
++
++    def _loopback_refused(self, why, done, work, next_action) -> Dict[str, Any]:
++        """The text, the log line and the answer of a refused start."""
+         logger.error("[B109] start refused: %s", why)
+         notify_telegram(safe_text(lambda: build_step_message(
+             "START REFUSED][ACTION REQUIRED", 1, why,
+-            changed="nothing: no step was started, no search closed or opened, no halt file written",
+-            next_action=(f"none if process {pid} is working. If it hangs or is idle, end it and start "
+-                         "again: the window is then judged. Or lift this block by hand and leave the "
+-                         "process alone: watcher_agent.py --run-pipeline --take-over-window (the window "
+-                         "is judged now), or the same with --start-step 2 to 5 (the run goes on with it). "
+-                         f"Never do that while process {pid} is working"))))
++            changed=(f"{done}. No halt file written" if done else
++                     "nothing: no step was started, no search closed or opened, no halt file written"),
++            next_action=next_action)))
+         try:
+             self._log_decision({"step": 1, "step_name": STEP_NAMES[1], "action": "start_refused",
+-                                "reasoning": why, "search_id": self._step1_search_id})
++                                "reasoning": why, "search_id": self._step1_search_id,
++                                **({"work_done": work} if done else {})})
+         except OSError as e:  # the text went out; a halt here would stop the other WATCHER
+             logger.error("[B109] start_refused is not in the decision log: %s", e)
+-        return {"success": False, "error": f"start refused: {why}", "loopback_start_refused": True}
++        return {"success": False, "error": f"start refused: {why}", "loopback_start_refused": True,
++                **({"work_done": work, "failed_step": 1, "return_code": None} if done else {})}
+ 
+     def _loopback_log_unwritable(self, step, err):
+         """A file WATCHER needs (the decision log, the history) cannot be written, or another system
+@@ -4108,22 +4293,24 @@
+             self._step1_search_id = sel.search.search_id
+             complete = sel.state == SEL_SEARCH_COMPLETE
+             window = unfinished_loopback(self.config.log_file, self._step1_search_id)
+-            take_over, lb["take_over"] = lb["take_over"], False  # only for the window found at the start
++            asked, lb["take_over"] = lb["take_over"], None  # only for the window found at the start
+             if window and "end_step" in window:
+                 if lb["noted"] == self._step1_search_id and window["watcher"] == self._lb_writer:
+                     window = None  # this run noted it, judged Step 1 and runs it again (a retry)
+-                else:
+-                    running = None if take_over else self._loopback_other_running(window)
+-                    if not running:
+-                        started, window = window, self._loopback_judge_started(window, complete, lb)
+-                        if window:
+-                            self._loopback_take_over(started)
++            if window:
++                running, window = self._loopback_claim(window, asked)
++            if running:
++                pass  # refused below
++            elif window and "end_step" in window:
++                started, window = window, self._loopback_judge_started(window, complete, lb)
++                if window:
++                    self._loopback_take_over(started)
+             elif window:  # it failed: refused only while another WATCHER is dealing with it
+-                handler = window.pop("handler", None)
+-                if handler and not take_over:
+-                    running = self._loopback_other_running({"watcher": handler})
+-                if not running:
+-                    self._loopback_note_failed(window)
++                window.pop("handler", None)
++                self._loopback_note_failed(window)
++            stop = None if running or window else self._loopback_stop()
++            if stop:  # its owner may have halted since the first look: Step 1 does not run beside a halt file
++                return {"success": False, "error": f"Step 1 was not started: {stop}", "loopback_stopped": True}
+             if not window and not complete:
+                 self._log_window("window_started", 1, None, {
+                     "why": "Step 1 is about to run", "end_step": lb["end_step"],
+@@ -4134,7 +4321,7 @@
+             return {"success": False, "error": "STEP1_SEARCH_LOOKUP_FAILED: before Step 1 the search or "
+                                                f"the window's note failed: {type(e).__name__}: {e}"}
+         if running:
+-            return self._loopback_refuse_start(running)
++            return self._loopback_refuse_start(running, window, lb["work"], asked=asked)
+         if not window:
+             return None
+         logger.warning("[B109] unfinished window of search %s: %s", self._step1_search_id, window["why"])
+@@ -4155,7 +4342,14 @@
+         else:
+             try:
+                 steps = (1, 3) if window.get("step3_counted") or (passed and last >= 3) else (1,)
+-                trigger = self._loopback_short(window, steps, lb["policy"])
++                trigger = self._loopback_short(window, steps[:1], lb["policy"])
++                if not trigger and steps[1:]:
++                    scored, files = (True, None) if window.get("step3_counted") else own_seeds_scored()
++                    if scored:
++                        trigger = self._loopback_short(window, steps[1:], lb["policy"])
++                    else:  # Step 1 published after those steps ran: they passed on older survivors
++                        logger.warning("[B109] Step 3 has scored none of this window's own seeds: %s", files)
++                        passed = False
+                 if trigger:
+                     return {**trigger, "resumed_from": window["resumed_from"]}
+                 if passed:
+@@ -4275,6 +4469,7 @@
+                 success_condition_met=False, confidence=0.0, reasoning=why[:500],
+                 recommended_action="escalate", parse_method="step1_loopback")
+         lb["params"], lb["pins"] = params, None
++        lb["work"]["searches_replaced"].append([search["failed_search_id"], search["new_search_id"]])
+         record = {"step": step, "step_name": STEP_NAMES.get(step, "Unknown"),
+                   "run_number": context.run_number, "action": "loopback_to_step1",
+                   "reasoning": trigger["why"], "attempt": attempt, "max_loopbacks": limit,
+@@ -4294,7 +4489,7 @@
+         return True, decision
+ 
+     def run_pipeline(self, start_step: int = 1, end_step: int = 6, params: Dict[str, Any] = None,
+-                     *, _operator_pin_params: Dict[str, Any] = None, _operator_take_over: bool = False):
++                     *, _operator_pin_params: Dict[str, Any] = None, _operator_take_over: Optional[str] = None):
+         """
+         Run the full pipeline from start_step to end_step.
+ 
+@@ -4312,7 +4507,8 @@
+                 any change to its call. Populated ONLY by the real CLI
+                 `--run-pipeline --params` seam via `split_operator_pin_params`.
+             _operator_take_over: [B109] a person's --take-over-window, populated ONLY by the real CLI:
+-                this run takes the window from a WATCHER that still exists. Loop-back switch on only.
++                this run takes the window from the WATCHER process it names (`pid:start time`), if that
++                still has it. Loop-back switch on only.
+         """
+         logger.info(f"Starting pipeline from step {start_step} to {end_step}")
+         _why_run_start(logger)  # [BENCHING] open why-report flags, top of summary and log
+@@ -4389,10 +4585,17 @@
+         _lb = _lb_policy and {"policy": _lb_policy, "params": params, "pins": _pin_bundle,
+                               "before_generation_id": None, "seed_start": None,
+                               "end_step": end_step, "model_before": None, "noted": None,
+-                              "take_over": _operator_take_over}
++                              "take_over": _operator_take_over,
++                              "work": {"steps": [], "searches_replaced": []}}
++        _lb_lock = self._lb_writer and _loopback_run_start(self.config.log_file, self._lb_writer)
+         _lb_hand, _lb_refused = None, None  # the window this run took over; the answer of a refused start
+         if _lb_on and start_step > 1:
+             _lb_hand = self._loopback_continue(start_step, params, _lb_on, _operator_take_over)
++            if _lb_hand and _lb_hand.get("loopback_start_refused"):  # before any step
++                self._pipeline_running, self._step1_search_id = False, None
++                if _lb_lock:
++                    _lb_lock.close()
++                return _lb_hand
+ 
+         # Use progress display if available
+         progress = None
+@@ -4437,8 +4640,12 @@
+ 
+                 # Run the step ([B109] or first settle the window an earlier stop or kill left)
+                 step_started = True
+-                results = (_lb and step == 1 and self._loopback_resume(_lb)) or self.run_step(
++                _lb_resumed = _lb and step == 1 and self._loopback_resume(_lb)
++                results = _lb_resumed or self.run_step(
+                     step, params, _pin_bundle=_pin_bundle)
++                if _lb and not _lb_resumed and isinstance(results, dict) and not (
++                        results.get("skipped") or results.get("blocked_by")):
++                    _lb["work"]["steps"].append(step)  # [B109] its child was started: work done
+ 
+                 if results is None:
+                     results = {"success": False, "error": "No results returned"}
+@@ -4447,6 +4654,14 @@
+                     _lb_refused = results
+                     break  # [B109] another WATCHER has this window; the text went out
+ 
++                if _lb and isinstance(results, dict) and results.get("loopback_stopped"):
++                    logger.error("Safety halt detected - stopping pipeline: %s", results["error"])
++                    if self._pipeline_running:  # [B109] as at the top of the loop; not after a shutdown request
++                        outcome["blocked_by"] = "safety_halt"
++                        if not any(_lb["work"].values()):  # nothing was done: an approved request stays pending
++                            outcome.update(safety_start_blocked=True, error=results["error"])
++                    break
++
+                 # [F-1 WATCHER FOLLOW-UP 2026-11-11] A finished sweep is a clean
+                 # stop, not a failure. (History: run_step's S145 §6 COMPLETE return
+                 # carried success=False plus seed_domain_complete=True; superseded below.)
+@@ -4636,10 +4851,12 @@
+             if progress:
+                 progress.__exit__(None, None, None)
+             self._step1_search_id = None  # [B109] what this process does next settles no window of this run
++            if _lb_lock:  # [B109] this run has ended; closing the file needs no disk write
++                _lb_lock.close()
+ 
+         self._pipeline_running = False
+         logger.info("Pipeline execution finished")
+-        if _lb_refused:  # [B109] no step ran: the caller must not count this as a run
++        if _lb_refused:  # [B109] the caller must not count this as a run; `work_done`: it did part of one
+             return _lb_refused
+         if _why_normal_end and getattr(self, "_daemon_state", None) != "SHUTTING_DOWN":
+             try:  # [W2 2026-11-27] automatic why-report (why_report_auto.py); off by default; never changes the run
+@@ -5059,7 +5276,9 @@
+                 logger.exception("[WATCHER][APPROVAL] Pipeline raised for %s", request_id)
+                 result = {"success": False}
+ 
+-            if isinstance(result, dict) and result.get("loopback_start_refused"):  # [B109]
++            refused_after_work = isinstance(result, dict) and result.get("work_done")  # [B109]
++            if (isinstance(result, dict) and result.get("loopback_start_refused")  # [B109]
++                    and not refused_after_work):
+                 self._lb_refused_requests = {*getattr(self, "_lb_refused_requests", ()), request_id}
+                 self._approval_stays_pending(request, approval_path)
+                 notify_telegram(
+@@ -5073,8 +5292,15 @@
+ 
+             completed = isinstance(result, dict) and result.get("success") is True
+             archive_status = "completed_by_watcher" if completed else "failed_by_watcher"
++            if refused_after_work:  # [B109]
++                request["work_done"] = refused_after_work
+             self._archive_pending_approval(request, approval_path, archive_status)
+-            if not completed:
++            if refused_after_work:  # [B109]
++                notify_telegram(
++                    f"[WATCHER][START REFUSED] approved request {request_id} did part of its work "
++                    f"({loopback_work_text(refused_after_work)}) and is archived as failed. It is not run "
++                    "again by itself: a new request is needed")
++            elif not completed:
+                 notify_telegram(f"[WATCHER][APPROVAL] Pipeline failed for approved request {request_id}")
+             return True
+ 
+@@ -5308,10 +5534,11 @@
+                         help="Stop running daemon (sends SIGTERM via PID file)")
+     parser.add_argument("--explain", type=int, nargs="?", const=5, metavar="N",
+                         help="Show last N decision records (default: 5)")
+-    parser.add_argument("--take-over-window", action="store_true",
+-                        help="[B109] with --run-pipeline, by a person only: take the Step 1 window from a "
+-                             "WATCHER process that still exists but hangs or is idle (lifts START "
+-                             "REFUSED). Does nothing while step1_loopback.mode is off")
++    parser.add_argument("--take-over-window", nargs="?", const="", metavar="PID:START_TIME",
++                        help="[B109] with --run-pipeline, by a person only: take the Step 1 window from the "
++                             "WATCHER process of this name, which still exists but hangs or is idle (lifts "
++                             "START REFUSED, whose text gives the name). Refused if another WATCHER has the "
++                             "window, or without a name. Does nothing while step1_loopback.mode is off")
+     parser.add_argument("--approve", action="store_true",
+                         help="Approve pending Chapter 13 request and execute pipeline")
+     # [STEP1-SEARCH stage 1 — S2] The operator's ONLY route to open, close or read a Step
+@@ -5585,7 +5812,12 @@
+         except Exception:
+             logger.exception("[WATCHER][APPROVAL] Pipeline raised for %s", request_id)
+             result = {"success": False}
+-        if isinstance(result, dict) and result.get("loopback_start_refused"):  # [B109] no step ran
++        refused_after_work = isinstance(result, dict) and result.get("work_done")  # [B109]
++        if refused_after_work:
++            request["work_done"] = refused_after_work
++            print(f"REFUSED AFTER WORK: {result['error']}\nThe request is archived as failed and is not run "
++                  "again by itself: a new request is needed.")
++        elif isinstance(result, dict) and result.get("loopback_start_refused"):  # [B109] no step ran
+             print(f"NOT RUN: {result['error']}\nThe request stays pending.")
+             sys.exit(3)
+ 
+@@ -5651,8 +5883,11 @@
+             )
+         result = watcher.run_pipeline(args.start_step, args.end_step, override_params,
+                                       _operator_pin_params=_operator_pin,
+-                                      **({"_operator_take_over": True} if args.take_over_window else {}))
+-        if isinstance(result, dict) and result.get("loopback_start_refused"):  # [B109] no step ran
++                                      **({} if args.take_over_window is None else
++                                         {"_operator_take_over": args.take_over_window}))
++        if isinstance(result, dict) and result.get("work_done"):  # [B109] exits 1 below, by failed_step
++            print(f"REFUSED AFTER WORK: {result['error']}")
++        elif isinstance(result, dict) and result.get("loopback_start_refused"):  # [B109] no step ran
+             print(f"NOT RUN: {result['error']}")
+             sys.exit(3)
+         if isinstance(result, dict):
+diff --git a/gate12_launch.sh b/gate12_launch.sh
+--- a/gate12_launch.sh
++++ b/gate12_launch.sh
+@@ -489,8 +489,19 @@
+ # already proved its log channel; what happens here is only the RELEASE, and it
+ # happens only once the coordinator is actually listening — so registration lands
+ # inside a freshly armed admission window instead of racing it.
+-for i in $(seq 1 40); do ss -ltn | grep -q 5700 && break; sleep 1; done
+-if ss -ltn | grep -q 5700; then
++#
++# [B109 round A, owner 2026-12-22, P5] "Listening" is not enough: another run's
++# coordinator can have the port while this launch's WATCHER was refused. The witness
++# passes only if every holder of exactly port 5700 (not 57000) is this WATCHER or
++# below it. Anything else: no release, exit 1, and no worker is killed here, because
++# the only pattern this script has would also kill another run's workers. The parked
++# workers of this launch close by themselves at their release deadline.
++WITNESS=scripts/gate12_coordinator_witness.py
++sha256sum "$WITNESS" 2>&1 | tee -a "$EVID"
++python3 -u "$WITNESS" --watcher-pid "$WATCHER" --port 5700 --wait-seconds 40 2>&1 \
++  | tee -a "$EVID"
++WITNESS_RC=${PIPESTATUS[0]}
++if [ "$WITNESS_RC" -eq 0 ]; then
+   python3 -u scripts/gate12_sentinel_gate.py --phase release \
+     --run-nonce "$RUN_NONCE" --local-log-dir "$PWD/logs/miner_workers" 2>&1 \
+     | tee -a "$EVID"
+@@ -503,12 +514,14 @@
+     exit 1
+   fi
+ else
+-  echo "COORDINATOR NEVER BOUND — not releasing the fleet"
++  echo "NO COORDINATOR OF THIS LAUNCH (witness rc=$WITNESS_RC) — not releasing the fleet" \
++    | tee -a "$EVID"
++  if [ "$WITNESS_RC" -eq 10 ]; then      # it has ended, so this returns at once
++    wait "$WATCHER"; echo "watcher exit status: $?" | tee -a "$EVID"
++  fi
++  echo "no worker was killed; the parked workers close at their release deadline" \
++    | tee -a "$EVID"
+   kill -TERM "$SAMPLER" 2>/dev/null
+-  pkill -f "[r]ange_miner_worker"
+-  for ip in 192.168.3.122 192.168.3.156 192.168.3.164; do
+-    ssh -n michael@$ip 'pkill -f "[r]ange_miner_worker"' 2>/dev/null
+-  done
+   tail -30 "$LOG"; exit 1
+ fi
+ 

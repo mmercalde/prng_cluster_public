@@ -1,0 +1,32 @@
+2026-12-24 09:07:53 [INFO] Dispatch methods bound to WatcherAgent: dispatch_selfplay, dispatch_learning_loop, process_chapter_13_request, _scan_watcher_requests, _validate_selfplay_request, _evaluate_step_via_bundle, _archive_request, _log_dispatch_decision
+## check false at loop top | approve
+   1st: children [] code 4 request PENDING halt file False log [] texts []
+   2nd: children [1, 2, 3] code 0 request ['completed_by_cli'] halt file False log ['proceed', 'proceed', 'proceed'] texts []
+## check false at loop top | poll
+   1st: children [] code True request PENDING halt file False log [] texts ['🤖 WATCHER auto-approved r1 (test_mode) — steps [1, 2, 3]']
+   2nd: children [1, 2, 3] code True request ['completed_by_watcher'] halt file False log ['proceed', 'proceed', 'proceed'] texts ['🤖 WATCHER auto-approved r1 (test_mode) — steps [1, 2, 3]']
+## L21 Step 0 skipped, halt before the top | approve
+   1st: children [] code 1 request ['failed_by_cli'] halt file True log ['proceed'] texts []
+   2nd: -
+## L21 Step 0 skipped, halt before the top | poll
+   1st: children [] code True request ['failed_by_watcher'] halt file True log ['proceed'] texts ['🤖 WATCHER auto-approved r1 (test_mode) — steps [0, 1, 2, 3]', '[WATCHER][APPROVAL] Pipeline failed for approved request r1']
+   2nd: -
+## Step 2 skipped, halt before Step 3 | approve
+   1st: children [] code 1 request ['failed_by_cli'] halt file True log ['proceed'] texts []
+   2nd: -
+## Step 2 skipped, halt before Step 3 | poll
+   1st: children [] code True request ['failed_by_watcher'] halt file True log ['proceed'] texts ['🤖 WATCHER auto-approved r1 (test_mode) — steps [2, 3]', '[WATCHER][APPROVAL] Pipeline failed for approved request r1']
+   2nd: -
+## Steps 2 to 4 skipped, halt before Step 5 | approve
+   1st: children [] code 1 request ['failed_by_cli'] halt file True log ['proceed', 'proceed', 'proceed'] texts []
+   2nd: -
+## Steps 2 to 4 skipped, halt before Step 5 | poll
+   1st: children [] code True request ['failed_by_watcher'] halt file True log ['proceed', 'proceed', 'proceed'] texts ['🤖 WATCHER auto-approved r1 (test_mode) — steps [2, 3, 4, 5]', '[WATCHER][APPROVAL] Pipeline failed for approved request r1']
+   2nd: -
+## preflight blocks Step 1 (no halt of a person) | approve
+   1st: children [1, 2, 3] code 0 request ['completed_by_cli'] halt file False log ['proceed', 'proceed', 'proceed'] texts []
+   2nd: -
+## preflight blocks Step 1 (no halt of a person) | poll
+   1st: children [1, 2, 3] code True request ['completed_by_watcher'] halt file False log ['proceed', 'proceed', 'proceed'] texts ['🤖 WATCHER auto-approved r1 (test_mode) — steps [1, 2, 3]']
+   2nd: -
+maxrss_kb=173876 wall=2.17s

@@ -1,0 +1,122 @@
+s798a apply check, 2026-12-24. HEAD ebb6f68 (ebb6f688efc8799fb95d4d133ac5dfed2c719c78).
+Tree T: git archive HEAD outside every repository, git init, then items 25, 7, 45, lw45, 17 (apply_base_log.txt). Each check below on a fresh copy of T.
+sha256 of T's files that round A changes: 2e5cf0e305bce125a2a6025e3e24258da9be2440a9902ab0da1aed201b0d6b0b  agents/watcher_agent.py;e86463d27baefdeb22dd8c9aaaabaa10cd3ca926d9de7bfda8a2473ba3894aa2  gate12_launch.sh;8b33ea0143d63954f56fa4359d348e1d8898f9ae15e08cdfee3fe332efd3c885  tests/test_watcher_b109_loopback.py;83e46fcf1af8cc3803205494a994c7e76e8c2f312f0dd809cc0435e17e8ea639  tests/test_why_report_flags.py;7030eda816695de4c9db5549469e8c890a3799ff858f693f9d1ad37509d09a7a  tests/test_attack_s467a_b143_b144.py;0101571104fe5c5ac5ec2cad5bc79eb9a3663c981f14ea6fe0c7122615a0fd7b  docs/drafts/watcher_b109_20261210/attack5_s211a.py;f7a17ee0fe199578387f052ab589ae4f7705acde0c057a51147217dc8b99ae98  docs/drafts/watcher_b109_20261210/attack6_s220a.py;5e6ca1058017e6ffe3bb75528167d6766f5d15d960a74973c10b1fec96745b7f  docs/drafts/watcher_b109_20261210/attack6_aux_s220a.py;
+
+$ git apply -v --check package_A-G_s749a.diff   (s749a original, on T)
+Hunk #1 succeeded at 503 (offset 14 lines).
+Hunk #2 succeeded at 528 (offset 14 lines).
+rc=0
+
+$ git apply -v --check package_A-W_s749a.diff   (s749a original, on T)
+Hunk #2 succeeded at 1145 (offset 1 line).
+Hunk #3 succeeded at 1331 (offset 1 line).
+Hunk #4 succeeded at 4079 (offset 21 lines).
+Hunk #5 succeeded at 4163 (offset 21 lines).
+Hunk #6 succeeded at 4211 (offset 21 lines).
+error: while searching for:
+error: patch failed: agents/watcher_agent.py:4051
+error: agents/watcher_agent.py: patch does not apply
+error: while searching for:
+]
+def _b143_b144_undo(watcher_source):
+error: patch failed: tests/test_why_report_flags.py:1059
+error: tests/test_why_report_flags.py: patch does not apply
+rc=1
+
+$ git apply -v --check hand_landed_s749a.diff   (s749a original, on T)
+Hunk #2 succeeded at 1145 (offset 1 line).
+Hunk #3 succeeded at 1331 (offset 1 line).
+Hunk #4 succeeded at 4079 (offset 21 lines).
+Hunk #5 succeeded at 4163 (offset 21 lines).
+Hunk #6 succeeded at 4211 (offset 21 lines).
+error: while searching for:
+error: patch failed: agents/watcher_agent.py:4051
+error: agents/watcher_agent.py: patch does not apply
+Hunk #1 succeeded at 503 (offset 14 lines).
+Hunk #2 succeeded at 528 (offset 14 lines).
+rc=1
+
+$ git apply -v package_A-G_s798a.diff; git apply -v package_A-W_s798a.diff   (refitted, on T)
+Checking patch gate12_launch.sh...
+Checking patch scripts/gate12_coordinator_witness.py...
+Checking patch tests/test_gate12_b109_round_a.py...
+Applied patch gate12_launch.sh cleanly.
+Applied patch scripts/gate12_coordinator_witness.py cleanly.
+Applied patch tests/test_gate12_b109_round_a.py cleanly.
+Checking patch agents/watcher_agent.py...
+Checking patch docs/drafts/watcher_b109_20261210/attack5_s211a.py...
+Checking patch docs/drafts/watcher_b109_20261210/attack6_aux_s220a.py...
+Checking patch docs/drafts/watcher_b109_20261210/attack6_s220a.py...
+Checking patch tests/test_attack_s467a_b143_b144.py...
+Checking patch tests/test_watcher_b109_loopback.py...
+Checking patch tests/test_watcher_b109_round_a.py...
+Checking patch tests/test_why_report_flags.py...
+Applied patch agents/watcher_agent.py cleanly.
+Applied patch docs/drafts/watcher_b109_20261210/attack5_s211a.py cleanly.
+Applied patch docs/drafts/watcher_b109_20261210/attack6_aux_s220a.py cleanly.
+Applied patch docs/drafts/watcher_b109_20261210/attack6_s220a.py cleanly.
+Applied patch tests/test_attack_s467a_b143_b144.py cleanly.
+Applied patch tests/test_watcher_b109_loopback.py cleanly.
+Applied patch tests/test_watcher_b109_round_a.py cleanly.
+Applied patch tests/test_why_report_flags.py cleanly.
+rc=0
+
+$ git apply -v package_A-W_s798a.diff; git apply -v package_A-G_s798a.diff   (refitted, on T)
+Checking patch agents/watcher_agent.py...
+Checking patch docs/drafts/watcher_b109_20261210/attack5_s211a.py...
+Checking patch docs/drafts/watcher_b109_20261210/attack6_aux_s220a.py...
+Checking patch docs/drafts/watcher_b109_20261210/attack6_s220a.py...
+Checking patch tests/test_attack_s467a_b143_b144.py...
+Checking patch tests/test_watcher_b109_loopback.py...
+Checking patch tests/test_watcher_b109_round_a.py...
+Checking patch tests/test_why_report_flags.py...
+Applied patch agents/watcher_agent.py cleanly.
+Applied patch docs/drafts/watcher_b109_20261210/attack5_s211a.py cleanly.
+Applied patch docs/drafts/watcher_b109_20261210/attack6_aux_s220a.py cleanly.
+Applied patch docs/drafts/watcher_b109_20261210/attack6_s220a.py cleanly.
+Applied patch tests/test_attack_s467a_b143_b144.py cleanly.
+Applied patch tests/test_watcher_b109_loopback.py cleanly.
+Applied patch tests/test_watcher_b109_round_a.py cleanly.
+Applied patch tests/test_why_report_flags.py cleanly.
+Checking patch gate12_launch.sh...
+Checking patch scripts/gate12_coordinator_witness.py...
+Checking patch tests/test_gate12_b109_round_a.py...
+Applied patch gate12_launch.sh cleanly.
+Applied patch scripts/gate12_coordinator_witness.py cleanly.
+Applied patch tests/test_gate12_b109_round_a.py cleanly.
+rc=0
+
+diff -r of the two orders: identical
+
+$ git apply -v hand_landed_s798a.diff   (on T)
+Checking patch agents/watcher_agent.py...
+Checking patch gate12_launch.sh...
+Applied patch agents/watcher_agent.py cleanly.
+Applied patch gate12_launch.sh cleanly.
+cmp agents/watcher_agent.py with the A-G + A-W tree: equal
+cmp gate12_launch.sh with the A-G + A-W tree: equal
+
+$ git apply -v package_A-S_s798a.diff   (after A-G and A-W)
+Checking patch docs/drafts/pwc_backup_stage4_v1/stage4_miner_launch.diff...
+Checking patch tests/test_stage4_miner_launch.py...
+Applied patch docs/drafts/pwc_backup_stage4_v1/stage4_miner_launch.diff cleanly.
+Applied patch tests/test_stage4_miner_launch.py cleanly.
+rc=0
+
+sha256 lines path, on T with A-G, A-W and A-S:
+6b97418a136ed2e1edd3dfefeb0f8845407945b52e39d41ede743988673899d9 6004 agents/watcher_agent.py
+4e7b427e75bee4bcbba59c092ea5855b2eb82fbee97fcd917657c04b294e3e7a 550 gate12_launch.sh
+a7ad4683b80fa229c8c39de7dca5a8c5fa921f341e0857e24d03d0330a4e1064 114 scripts/gate12_coordinator_witness.py
+99e4d6efcdb6d605407cd2302034b2854ab21c65b486f7372e09db5519814cec 352 tests/test_gate12_b109_round_a.py
+9ba6ba24dc50bacaa7a14d96233d4aa07a65d5b6d5b0e4ef43a58c707401b411 1455 tests/test_watcher_b109_round_a.py
+b2f4f71915412fadeb29db81f73f7646884df899ebce91dc5a705a3bed0ea52f 2452 tests/test_watcher_b109_loopback.py
+bc5e7c7d882dd22a5b293b6ca9f5f893f0972b2c34621a1e51465a29e5786b59 2215 tests/test_why_report_flags.py
+2d6aec889e992160c1cdda9dcfdf15b02e8fa6a16180be340ca6861c3024a021 250 tests/test_attack_s467a_b143_b144.py
+856876b1f9a3f6f24a4917480a525bc18e808c81caabe8a4c8705fbbbebd7ec7 740 docs/drafts/watcher_b109_20261210/attack5_s211a.py
+823ee948b89cc474c02a5789afd17b9d7290af063841954edf6278ebfccdaf94 615 docs/drafts/watcher_b109_20261210/attack6_s220a.py
+94dff24be4c1169350fb8d37611d60452b99b85dbd51ebb1faa30f8a9491ed90 166 docs/drafts/watcher_b109_20261210/attack6_aux_s220a.py
+bc5d2e49518a1f6d8e8c7dd1ca112972f56c2fea74afa9cc2b68ee069d88d1c8 458 tests/test_stage4_miner_launch.py
+a85325420a0a598103b547ad0b93e7b4461f0739d2158025b71b5da8866532e5 143 docs/drafts/pwc_backup_stage4_v1/stage4_miner_launch.diff
+
+Files the five base packages change that round A also changes: agents/watcher_agent.py, gate12_launch.sh, tests/test_watcher_b109_loopback.py, tests/test_why_report_flags.py (all item 45).
+Item 17 changes agents/watcher_loop.py, tests/test_dataset_release.py, utils/dataset_release.py, tests/test_b140_loop_staged_name.py, tests/test_release_status.py; round A changes none of them (its 11 paths above), so item 17's last round on agents/watcher_loop.py does not touch round A.

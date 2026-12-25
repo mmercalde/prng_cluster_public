@@ -1,0 +1,8 @@
+2026-12-24 09:21:51 [INFO] Dispatch methods bound to WatcherAgent: dispatch_selfplay, dispatch_learning_loop, process_chapter_13_request, _scan_watcher_requests, _validate_selfplay_request, _evaluate_step_via_bundle, _archive_request, _log_dispatch_decision
+## Step 0 ran, its results file is a JSON list, halt | approve
+   1st: children [0] code 1 request ['failed_by_cli'] halt file False log [] texts []
+   2nd: -
+## Step 0 ran, its results file is a JSON list, halt | poll
+   1st: children [0] code True request ['failed_by_watcher'] halt file False log [] texts ['🤖 WATCHER auto-approved r1 (test_mode) — steps [0, 1, 2, 3]', '[WATCHER][APPROVAL] Pipeline failed for approved request r1']
+   2nd: -
+maxrss_kb=172956 wall=1.75s

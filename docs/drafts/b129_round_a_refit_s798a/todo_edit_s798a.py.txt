@@ -1,0 +1,57 @@
+# s798a: make the round A to-do edit on HEAD's docs/TODO_CONSOLIDATED.md (own text script; reads two files, writes one).
+import sys
+src_path, ra_edit, out_path, rows_out = sys.argv[1:5]
+lines = open(src_path).read().split("\n")
+ra = open(ra_edit).read().split("\n")
+# 1. top lines
+i5 = 4
+old5 = lines[i5]
+assert old5.startswith("**Brought current 2026-12-24 at this commit** by the lead: row B204 DONE"), old5[:80]
+new_top = ("**Brought current 2026-12-24 at this commit** by the lead: loop-back round A landed, the switch "
+    "`step1_loopback` stays off (WATCHER packages A-W and A-G, refitted by s798a behind M1 items 25, 7, 45 and 17 "
+    "with no added or removed line changed; package A-S brings `tests/test_stage4_miner_launch.py` and the recorded "
+    "Stage 4 patch to the new launcher; record `docs/drafts/b129_round_a_refit_s798a/READY_round_a_r6.md`): noted in "
+    "row B129, whose list \"before switch-on\" has items (3) and (5) to (10) closed and items (15) to (17) added; new "
+    "rows B227 (round A's limit L21, on main, needs no switch) and B228 (the other worker-kill lines of "
+    "`gate12_launch.sh`). Row B204 got its landing hash `ebb6f68`. No other row changes. Section 1 counts not recomputed.")
+lines[i5] = old5.replace("**Brought current 2026-12-24 at this commit**", "**Brought current 2026-12-24 at `ebb6f68`**", 1)
+lines[i5:i5] = [new_top, ""]
+# 2. row B204: its "this commit"
+j = next(k for k, l in enumerate(lines) if l.startswith("| B204 "))
+assert lines[j].count("DONE this commit (2026-12-24)") == 1
+lines[j] = lines[j].replace("DONE this commit (2026-12-24)", "DONE `ebb6f68` (2026-12-24)")
+# 3. row B129: round A's note, from s760a's edit, with the numbers and the record
+ra_b129 = next(l[1:] for l in ra if l.startswith("+| B129 "))
+k = next(k for k, l in enumerate(lines) if l.startswith("| B129 "))
+head = "[2026-12-21: B193 is on the activation checklist."
+a = ra_b129.index("[2026-12-24 (s760a;"); b = ra_b129.index(head)
+note = ra_b129[a:b]
+assert lines[k].count(head) == 1 and note.count("row Bxxx") == 1
+note = note.replace("(s760a; loop-back round A landed this commit, the switch `step1_loopback` off; record `docs/drafts/b129_round_a_land_20261224/`)",
+    "(s760a, s798a; loop-back round A landed this commit, the switch `step1_loopback` off; record `docs/drafts/b129_round_a_land_20261224/` and its refit `docs/drafts/b129_round_a_refit_s798a/READY_round_a_r6.md`)")
+assert "s798a" in note
+note = note.replace("needs no switch: row Bxxx.]", "needs no switch: row B227. The other worker-kill lines of `gate12_launch.sh`: row B228.]")
+assert "Bxxx" not in note
+lines[k] = lines[k].replace(head, note + head, 1)
+# 4. rows B227, B228 after B226
+ra_bxxx = next(l[1:] for l in ra if l.startswith("+| Bxxx "))
+b227 = ra_bxxx.replace("| Bxxx /", "| B227 /", 1)
+old_cite = "(`step_started`, `agents/watcher_agent.py:4612` with round A)"
+assert b227.count(old_cite) == 1
+b227 = b227.replace(old_cite, "(`step_started`, `agents/watcher_agent.py:4663` with round A on the landed tree; `:4612` on `6f70b93`)")
+b227 = b227.replace("| OPEN 2026-12-24 (s760a, from s756a A1).", "| OPEN 2026-12-24 (s760a, from s756a A1; number given at the refit, s798a).")
+b228 = ("| B228 / Gate 12 launcher, the other worker-kill lines (from B129 item 5; `READY_s716a.md:62`, checked by s721a) "
+    "[track A; lane WATCHER] | `gate12_launch.sh` section 5 no longer kills workers. The other kill lines stay by ruling. "
+    "The builder's words: \"`:203-205` (clean slate before the launch, also WATCHER and Step 1 on VM101) and the abort paths "
+    "at `:323-325`, `:351-353`, `:398-400` and `:433-435` use the same pattern and reach another run's workers too.\" and "
+    "\"So a launch beside another run still stops that run's workers at `:203`, before section 5 is reached.\" "
+    "[2026-12-24 (s798a): those line numbers are of the launcher before M1 item 45, which added 14 lines above them; on the "
+    "landed tree the same lines are `:217-219`, `:337-339`, `:365-367`, `:412-414` and `:447-449`] | OPEN, no build ordered | "
+    "`docs/drafts/loopback_round_a_fix1_s727a/READY_s727a.md`; 2026-12-24: `docs/drafts/round_a_request_s736a/READY_round_a_r2.md` "
+    "(s731a's findings added); `docs/drafts/b129_round_a_land_20261224/READY_round_a_r3.md` (the row as text); "
+    "`docs/drafts/b129_round_a_refit_s798a/READY_round_a_r6.md` |")
+m = next(k for k, l in enumerate(lines) if l.startswith("| B226 "))
+assert lines[m + 1].startswith("| B230 ")
+lines[m + 1:m + 1] = [b227, b228]
+open(out_path, "w").write("\n".join(lines))
+open(rows_out, "w").write(b227 + "\n" + b228 + "\n")

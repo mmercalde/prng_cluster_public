@@ -216,8 +216,8 @@ def test_two_hand_runs_take_the_same_dead_window(tmp_path, monkeypatch):
 
 
 def test_live_watcher_is_never_taken_over(tmp_path, monkeypatch):
-    """Hung, suspended, idle: a hand run at every later step leaves the note alone."""
-    for how in ("hung", "suspended", "idle"):
+    """Hung, suspended (an idle one lets its window go since round A): a hand run at every later step leaves the note alone."""
+    for how in ("hung", "suspended"):
         r = rig(tmp_path / how, monkeypatch, [60] * 9, step5=[0] * 9)
         p = left_in_step3(r, how)
         try:
@@ -383,26 +383,20 @@ def request(tmp, steps, rid="r1"):
         {"status": "pending", "request_id": rid, "steps_to_run": steps, "action_required": "x"}))
 
 
-def test_fact_idle_daemon_blocks_step1_until_it_ends(tmp_path, monkeypatch):
+def test_fact_idle_daemon_lets_its_window_go(tmp_path, monkeypatch):
+    """Was "blocks Step 1 until it ends". Since round A (owner 2026-12-22, P1 and P9) the next start from Step 1
+    judges the window while the daemon still lives, and the start after that is silent."""
     r = rig(tmp_path, monkeypatch, [60] * 9, step5=[0] * 9)
     p = daemon(r, tmp_path, [1, 2, 3, 4, 5], 3, [])
     try:
         resync(r, [60] * 5)
-        t0, starts = T.time.monotonic(), 0
-        while T.time.monotonic() - t0 < 20:    # ~1000 daemon polls
-            f = again(r)
-            starts += 1
-            assert f["children"] == [] and not f["halted"] and len(f["texts"]) == 1, (starts, f, lines(r), p.is_alive())
-            SLEEP(0.4)
-        assert "START REFUSED" in f["texts"][0] and str(p.pid) in f["texts"][0]
-        print(f"\nrefused {starts} of {starts} starts in 20 s, one text each\n" + f["texts"][0])
-        print("a hand run at Step 2:", again(r, start=2)["children"])
-        print("Step 1 after it:", again(r)["texts"][0][:60])
+        f = again(r)
+        assert f["halted"] and f["children"] == [] and not any("START REFUSED" in t for t in f["texts"]), f
+        assert p.is_alive()
+        assert again(r)["texts"] == []
         os.kill(p.pid, signal.SIGTERM)          # what --stop sends
         p.join(30)
         assert p.exitcode == 0
-        assert again(r)["halted"], "judged once the daemon has ended"
-        assert again(r)["texts"] == []
     finally:
         end(p)
 
@@ -460,10 +454,10 @@ def test_idle_daemon_whose_halt_kept_the_window_then_text_route_works(tmp_path, 
 
 
 def test_refused_start_does_not_use_up_the_approved_request(tmp_path, monkeypatch):
-    """An approval for Steps 1-5 is run by another process while the idle one lives. Nothing ran: the request
+    """An approval for Steps 1-5 is run by another process while a hung one lives. Nothing ran: the request
     must not be archived as completed."""
     r = rig(tmp_path, monkeypatch, [60] * 3, step5=[0] * 3)
-    p = left_in_step3(r, "idle")
+    p = left_in_step3(r, "hung")
     try:
         resync(r, [60])
         pol = json.loads((tmp_path / "watcher_policies.json").read_text())
@@ -482,7 +476,7 @@ def test_refused_start_does_not_use_up_the_approved_request(tmp_path, monkeypatc
 
 def test_fact_new_operator_search_goes_around_the_block(tmp_path, monkeypatch):
     r = rig(tmp_path, monkeypatch, [60] * 3, step5=[0] * 3)
-    p = left_in_step3(r, "idle", done=False)
+    p = left_in_step3(r, "hung", done=False)
     try:
         resync(r, [60])
         assert "START REFUSED" in again(r)["texts"][0]

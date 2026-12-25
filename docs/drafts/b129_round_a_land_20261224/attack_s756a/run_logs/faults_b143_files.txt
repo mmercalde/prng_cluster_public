@@ -1,0 +1,57 @@
+mut_X1_attack_s467a rc=1 maxrss_kb=107440 wall=1.36s
+FAILED tests/test_attack_s467a_b143_b144.py::test_hold_c4_undo_gives_the_base_watcher_exactly
+1 failed, 25 passed, 4 warnings in 1.08s
+mut_X1_attack_s478a rc=0 maxrss_kb=77908 wall=0.98s
+27 passed, 1 xfailed, 4 warnings in 0.66s
+mut_X1_attack_s488a rc=0 maxrss_kb=78324 wall=0.89s
+4 passed, 1 xfailed, 4 warnings in 0.58s
+mut_X1_attack_s451a rc=0 maxrss_kb=85820 wall=1.50s
+15 passed, 4 warnings in 1.19s
+mut_X1_watcher rc=0 maxrss_kb=95568 wall=5.35s
+61 passed, 4 warnings in 4.96s
+mut_X7_attack_s467a rc=1 maxrss_kb=108128 wall=3.41s
+FAILED tests/test_attack_s467a_b143_b144.py::test_hold_c4_undo_gives_the_base_watcher_exactly
+1 failed, 25 passed, 4 warnings in 2.70s
+mut_X7_attack_s478a rc=1 maxrss_kb=78236 wall=3.00s
+        assert not _archived(tmp_path) and not any("Pipeline failed" in n for n in notices)
+FAILED tests/test_attack_s478a_b143_b144.py::test_hold_daemon_halt_blocked_request_is_retried_once_halt_is_cleared
+1 failed, 26 passed, 1 xfailed, 4 warnings in 2.54s
+mut_X7_attack_s488a rc=0 maxrss_kb=78452 wall=1.30s
+4 passed, 1 xfailed, 4 warnings in 0.99s
+mut_X7_attack_s451a rc=0 maxrss_kb=86124 wall=3.01s
+15 passed, 4 warnings in 2.45s
+mut_X7_watcher rc=0 maxrss_kb=94664 wall=5.23s
+61 passed, 4 warnings in 4.85s
+mut_X8_attack_s467a rc=1 maxrss_kb=107320 wall=1.60s
+FAILED tests/test_attack_s467a_b143_b144.py::test_hold_c4_undo_gives_the_base_watcher_exactly
+1 failed, 25 passed, 4 warnings in 1.23s
+mut_X8_attack_s478a rc=0 maxrss_kb=78216 wall=0.92s
+27 passed, 1 xfailed, 4 warnings in 0.61s
+mut_X8_attack_s488a rc=0 maxrss_kb=78092 wall=0.90s
+4 passed, 1 xfailed, 4 warnings in 0.60s
+mut_X8_attack_s451a rc=0 maxrss_kb=86132 wall=1.58s
+15 passed, 4 warnings in 1.27s
+mut_X8_watcher rc=0 maxrss_kb=95136 wall=5.31s
+61 passed, 4 warnings in 5.00s
+mut_X9_attack_s467a rc=1 maxrss_kb=108956 wall=2.25s
+FAILED tests/test_attack_s467a_b143_b144.py::test_hold_c4_undo_gives_the_base_watcher_exactly
+1 failed, 25 passed, 4 warnings in 1.92s
+mut_X9_attack_s478a rc=0 maxrss_kb=78556 wall=0.90s
+27 passed, 1 xfailed, 4 warnings in 0.59s
+mut_X9_attack_s488a rc=0 maxrss_kb=78460 wall=0.88s
+4 passed, 1 xfailed, 4 warnings in 0.59s
+mut_X9_attack_s451a rc=0 maxrss_kb=86160 wall=1.80s
+15 passed, 4 warnings in 1.54s
+mut_X9_watcher rc=0 maxrss_kb=94852 wall=6.47s
+61 passed, 4 warnings in 6.18s
+mut_X11_attack_s467a rc=1 maxrss_kb=107652 wall=1.96s
+FAILED tests/test_attack_s467a_b143_b144.py::test_hold_c4_undo_gives_the_base_watcher_exactly
+1 failed, 25 passed, 4 warnings in 1.64s
+mut_X11_attack_s478a rc=0 maxrss_kb=78192 wall=0.94s
+27 passed, 1 xfailed, 4 warnings in 0.62s
+mut_X11_attack_s488a rc=0 maxrss_kb=78072 wall=0.95s
+4 passed, 1 xfailed, 4 warnings in 0.64s
+mut_X11_attack_s451a rc=0 maxrss_kb=86144 wall=2.13s
+15 passed, 4 warnings in 1.82s
+mut_X11_watcher rc=0 maxrss_kb=95204 wall=6.36s
+61 passed, 4 warnings in 6.06s

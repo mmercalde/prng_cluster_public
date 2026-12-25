@@ -1,0 +1,20 @@
+s798a: the recorded Stage 4 patch and round A's launcher (patch and bash -n only; no test run).
+Recorded patch on T (item 45's launcher, sha256 e86463d2...): 132e65b8abee9eb0e011814fd766884b2209e6966638cea71f21fb17054eb5d9
+$ patch -s --fuzz=0 -o derived_before.sh <T>/gate12_launch.sh <recorded patch>: rc 0; derived_before sha256 3169d5531be4ae11eb6fe6eb8a72d66e72626c32677b10d9929e6475f0bbac5f (equals the derived-script sum in item 45's READY_lw45.md, 3169d553...)
+$ patch --dry-run --fuzz=0 on round A's launcher (sha256 4e7b427e...) with the old recorded patch:
+checking file /dev/null (read from FULL/gate12_launch.sh)
+Hunk #4 succeeded at 576 (offset 13 lines).
+So the old patch already applies with fuzz 0; only hunk 4 moves 13 lines. A-S renumbers that one header: @@ -534,4 +563,4 @@ -> @@ -547,4 +576,4 @@ (no other byte; diff below).
+138c138
+< @@ -534,4 +563,4 @@
+---
+> @@ -547,4 +576,4 @@
+$ patch --dry-run --fuzz=0 with the refreshed patch:
+checking file /dev/null (read from FULL/gate12_launch.sh)
+rc=0
+$ patch -s --fuzz=0 -o derived_after.sh: rc 0; derived_after sha256 57919d39ed23970760d9b6ac3d6b3b0d6a4b4a713e1d6b21f408cf300e1944c6; bash -n derived_after.sh: rc 0; bash -n derived_before.sh: rc 0; bash -n round A's launcher: rc 0
+derived_before -> derived_after, added and removed lines: ad37537387c3ca57586533136723efead619b98fa1ab28c9ba8bfc6fd574c976 (27 lines)
+launcher before -> after round A (round A's own lines):     ad37537387c3ca57586533136723efead619b98fa1ab28c9ba8bfc6fd574c976 (27 lines)
+Equal: the two derived launchers differ only by round A's lines (the diff is stage4_derived_before_after_round_a.diff).
+
+Text check of g_structure's markers on derived_after (own grep, code lines only): params validated at code line 64, before cleantree admission 92, gpu gate 100, parity gate 109, pkill watcher 119, fleet 188; --clear-halt 0, gate12_concurrency_sampler.py 0, --params "$STAGE4_PARAMS" 1, inline cat 0, SAMPLER="" 1. Same numbers as derived_before.

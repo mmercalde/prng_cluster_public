@@ -1,0 +1,30 @@
+2026-12-24 09:08:43 [INFO] Dispatch methods bound to WatcherAgent: dispatch_selfplay, dispatch_learning_loop, process_chapter_13_request, _scan_watcher_requests, _validate_selfplay_request, _evaluate_step_via_bundle, _archive_request, _log_dispatch_decision
+2026-12-24 09:08:43 [INFO] Dispatch methods bound to WatcherAgent: dispatch_selfplay, dispatch_learning_loop, process_chapter_13_request, _scan_watcher_requests, _validate_selfplay_request, _evaluate_step_via_bundle, _archive_request, _log_dispatch_decision
+2026-12-24 09:08:43 [INFO] Dispatch methods bound to WatcherAgent: dispatch_selfplay, dispatch_learning_loop, process_chapter_13_request, _scan_watcher_requests, _validate_selfplay_request, _evaluate_step_via_bundle, _archive_request, _log_dispatch_decision
+2026-12-24 09:08:43 [INFO] Dispatch methods bound to WatcherAgent: dispatch_selfplay, dispatch_learning_loop, process_chapter_13_request, _scan_watcher_requests, _validate_selfplay_request, _evaluate_step_via_bundle, _archive_request, _log_dispatch_decision
+420 switch-off cases, each against HEAD+B119 and against s727a: 0 differences
+control, switch on: s749a differs from s727a in 0 of 84
+   20 x children [1, 2, 3] code 0
+   8 x children [1, 2, 3] code True
+   88 x children [] code True
+   10 x children [0, 1, 2, 3] code 0
+   60 x children [2, 3] code 0
+   35 x children [1] code 1
+   16 x children [1] code True
+   15 x children [0, 1] code 1
+   10 x children [1, 2] code 1
+   8 x children [1, 2] code True
+   5 x children [0, 1, 2] code 1
+   10 x children [2] code 1
+   5 x children [1] code 0
+   10 x children [] code 7
+   5 x children [0] code 7
+   10 x children [1, 2] code 7
+   5 x children [0, 1, 2] code 7
+   10 x children [2] code 7
+   50 x children [] code 1
+   30 x children [] code 4
+   5 x children [0] code 1
+   5 x children [] code 0
+   66 x control: s749a differs from HEAD+B119
+maxrss_kb=179464 wall=90.20s

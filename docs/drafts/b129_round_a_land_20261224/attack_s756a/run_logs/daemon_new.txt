@@ -1,0 +1,48 @@
+2026-12-24 09:08:17 [INFO] Dispatch methods bound to WatcherAgent: dispatch_selfplay, dispatch_learning_loop, process_chapter_13_request, _scan_watcher_requests, _validate_selfplay_request, _evaluate_step_via_bundle, _archive_request, _log_dispatch_decision
+## halt file after the look, stays
+   8 cycles, starts of run_pipeline in cycles [0], children [], request PENDING
+   texts 1x ✅ WATCHER daemon started (PID 3163034)
+         1x 🤖 WATCHER auto-approved r1 (test_mode) — steps [1, 2, 3]
+         1x 🛑 WATCHER daemon stopped cleanly (PID 3163034)
+## halt file after the look, lifted in cycle 4
+   8 cycles, starts of run_pipeline in cycles [0, 4], children [1, 2, 3], request ['completed_by_watcher']
+   texts 1x ✅ WATCHER daemon started (PID 3163034)
+         2x 🤖 WATCHER auto-approved r1 (test_mode) — steps [1, 2, 3]
+         1x 🛑 WATCHER daemon stopped cleanly (PID 3163034)
+## safety check fails after the look and stays so, no halt file
+   8 cycles, starts of run_pipeline in cycles [0], children [], request PENDING
+   texts 1x ✅ WATCHER daemon started (PID 3163034)
+         1x 🤖 WATCHER auto-approved r1 (test_mode) — steps [1, 2, 3]
+         1x 🛑 WATCHER daemon stopped cleanly (PID 3163034)
+## safety check fails after the look, good again in cycle 4
+   8 cycles, starts of run_pipeline in cycles [0, 4], children [1, 2, 3], request ['completed_by_watcher']
+   texts 1x ✅ WATCHER daemon started (PID 3163034)
+         2x 🤖 WATCHER auto-approved r1 (test_mode) — steps [1, 2, 3]
+         1x 🛑 WATCHER daemon stopped cleanly (PID 3163034)
+## safety check false in every start, only at the read before Step 1
+   8 cycles, starts of run_pipeline in cycles [0, 1, 2, 3, 4, 5, 6, 7], children [], request PENDING
+   texts 1x ✅ WATCHER daemon started (PID 3163034)
+         8x 🤖 WATCHER auto-approved r1 (test_mode) — steps [1, 2, 3]
+         1x 🛑 WATCHER daemon stopped cleanly (PID 3163034)
+## safety check false in every start, only at the top of the loop (main's check)
+   8 cycles, starts of run_pipeline in cycles [0, 1, 2, 3, 4, 5, 6, 7], children [], request PENDING
+   texts 1x ✅ WATCHER daemon started (PID 3163034)
+         8x 🤖 WATCHER auto-approved r1 (test_mode) — steps [1, 2, 3]
+         1x 🛑 WATCHER daemon stopped cleanly (PID 3163034)
+## complete search, halt after the look, lifted in cycle 4
+   8 cycles, starts of run_pipeline in cycles [0, 4], children [], request ['failed_by_watcher']
+   texts 1x ✅ WATCHER daemon started (PID 3163034)
+         2x 🤖 WATCHER auto-approved r1 (test_mode) — steps [1, 2, 3]
+         1x [WATCHER][APPROVAL] Pipeline failed for approved request r1
+         1x 🛑 WATCHER daemon stopped cleanly (PID 3163034)
+## complete search, halt after the look, stays
+   8 cycles, starts of run_pipeline in cycles [0], children [], request PENDING
+   texts 1x ✅ WATCHER daemon started (PID 3163034)
+         1x 🤖 WATCHER auto-approved r1 (test_mode) — steps [1, 2, 3]
+         1x 🛑 WATCHER daemon stopped cleanly (PID 3163034)
+## production mode (no auto-approval)
+   8 cycles, starts of run_pipeline in cycles [], children [], request PENDING
+   texts 1x ✅ WATCHER daemon started (PID 3163034)
+         1x 📋 PENDING APPROVAL: r1 — action=unknown steps=[1, 2, 3]
+         1x 🛑 WATCHER daemon stopped cleanly (PID 3163034)
+maxrss_kb=168448 wall=2.34s

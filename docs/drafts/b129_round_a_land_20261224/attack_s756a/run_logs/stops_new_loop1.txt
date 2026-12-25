@@ -1,0 +1,116 @@
+2026-12-24 09:07:43 [INFO] Dispatch methods bound to WatcherAgent: dispatch_selfplay, dispatch_learning_loop, process_chapter_13_request, _scan_watcher_requests, _validate_selfplay_request, _evaluate_step_via_bundle, _archive_request, _log_dispatch_decision
+## ordinary start, halt after the look | approve
+   1st: children [] code 4 request PENDING halt file True log [] texts []
+   2nd: children [1, 2, 3] code 0 request ['completed_by_cli'] halt file False log ['window_started', 'proceed', 'proceed', 'proceed'] texts []
+## ordinary start, halt after the look | poll
+   1st: children [] code True request PENDING halt file True log [] texts ['🤖 WATCHER auto-approved r1 (test_mode) — steps [1, 2, 3]']
+   2nd: children [1, 2, 3] code True request ['completed_by_watcher'] halt file False log ['window_started', 'proceed', 'proceed', 'proceed'] texts ['🤖 WATCHER auto-approved r1 (test_mode) — steps [1, 2, 3]']
+## ordinary start, check false after the look | approve
+   1st: children [] code 4 request PENDING halt file False log [] texts []
+   2nd: children [1, 2, 3] code 0 request ['completed_by_cli'] halt file False log ['window_started', 'proceed', 'proceed', 'proceed'] texts []
+## ordinary start, check false after the look | poll
+   1st: children [] code True request PENDING halt file False log [] texts ['🤖 WATCHER auto-approved r1 (test_mode) — steps [1, 2, 3]']
+   2nd: children [1, 2, 3] code True request ['completed_by_watcher'] halt file False log ['window_started', 'proceed', 'proceed', 'proceed'] texts ['🤖 WATCHER auto-approved r1 (test_mode) — steps [1, 2, 3]']
+## real freshness skip of Step 0, halt after the look | approve
+   1st: children [] code 4 request PENDING halt file True log ['proceed'] texts []
+   2nd: children [0, 1, 2, 3] code 0 request ['completed_by_cli'] halt file False log ['proceed', 'window_started', 'proceed', 'proceed', 'proceed'] texts []
+## real freshness skip of Step 0, halt after the look | poll
+   1st: children [] code True request PENDING halt file True log ['proceed'] texts ['🤖 WATCHER auto-approved r1 (test_mode) — steps [0, 1, 2, 3]']
+   2nd: children [0, 1, 2, 3] code True request ['completed_by_watcher'] halt file False log ['proceed', 'window_started', 'proceed', 'proceed', 'proceed'] texts ['🤖 WATCHER auto-approved r1 (test_mode) — steps [0, 1, 2, 3]']
+## window SETTLED in this run, then halt | approve
+   1st: children [] code 4 request PENDING halt file True log ['window_settled'] texts []
+   2nd: children [1, 2, 3] code 0 request ['completed_by_cli'] halt file False log ['window_started', 'proceed', 'proceed', 'proceed'] texts []
+## window SETTLED in this run, then halt | poll
+   1st: children [] code True request PENDING halt file True log ['window_settled'] texts ['🤖 WATCHER auto-approved r1 (test_mode) — steps [1, 2, 3]']
+   2nd: children [1, 2, 3] code True request ['completed_by_watcher'] halt file False log ['window_started', 'proceed', 'proceed', 'proceed'] texts ['🤖 WATCHER auto-approved r1 (test_mode) — steps [1, 2, 3]']
+## dead window, Step 1 published nothing, then halt | approve
+   1st: children [] code 4 request PENDING halt file True log [] texts []
+   2nd: children [1, 2, 3] code 0 request ['completed_by_cli'] halt file False log ['window_started', 'proceed', 'proceed', 'proceed'] texts []
+## dead window, Step 1 published nothing, then halt | poll
+   1st: children [] code True request PENDING halt file True log [] texts ['🤖 WATCHER auto-approved r1 (test_mode) — steps [1, 2, 3]']
+   2nd: children [1, 2, 3] code True request ['completed_by_watcher'] halt file False log ['window_started', 'proceed', 'proceed', 'proceed'] texts ['🤖 WATCHER auto-approved r1 (test_mode) — steps [1, 2, 3]']
+## L22 dead window too short, halt | approve
+   1st: children [] code 1 request ['failed_by_cli'] halt file True log ['window_started', 'loopback_skipped_stop'] texts []
+   2nd: -
+## L22 dead window too short, halt | poll
+   1st: children [] code True request ['failed_by_watcher'] halt file True log ['window_started', 'loopback_skipped_stop'] texts ['🤖 WATCHER auto-approved r1 (test_mode) — steps [1, 2, 3]', '[WATCHER][APPROVAL] Pipeline failed for approved request r1']
+   2nd: -
+## L22b dead window too short, check false, no file | approve
+   1st: children [] code 1 request ['failed_by_cli'] halt file True log ['window_started', 'loopback_skipped_stop', 'halt_written'] texts ['[WATCHER][CRITICAL][ACTION REQUIRED] run tmp_ht2xqge']
+   2nd: -
+## L22b dead window too short, check false, no file | poll
+   1st: children [] code True request ['failed_by_watcher'] halt file True log ['window_started', 'loopback_skipped_stop', 'halt_written'] texts ['🤖 WATCHER auto-approved r1 (test_mode) — steps [1, 2, 3]', '[WATCHER][CRITICAL][ACTION REQUIRED] run tmpw13px8eq', '[WATCHER][APPROVAL] Pipeline failed for approved request r1']
+   2nd: -
+## L22c dead window, enough but no verdict, halt | approve
+   1st: children [] code 1 request ['failed_by_cli'] halt file True log ['window_started', 'window_failed', 'loopback_skipped_stop'] texts []
+   2nd: -
+## L22c dead window, enough but no verdict, halt | poll
+   1st: children [] code True request ['failed_by_watcher'] halt file True log ['window_started', 'window_failed', 'loopback_skipped_stop'] texts ['🤖 WATCHER auto-approved r1 (test_mode) — steps [1, 2, 3]', '[WATCHER][APPROVAL] Pipeline failed for approved request r1']
+   2nd: -
+## Step 0 child cannot be started | approve
+   1st: children [] code 1 request ['failed_by_cli'] halt file True log ['proceed'] texts []
+   2nd: -
+## Step 0 child cannot be started | poll
+   1st: children [] code True request ['failed_by_watcher'] halt file True log ['proceed'] texts ['🤖 WATCHER auto-approved r1 (test_mode) — steps [0, 1, 2, 3]', '[WATCHER][APPROVAL] Pipeline failed for approved request r1']
+   2nd: -
+## Step 0 ran, a results file says skipped: 2, halt | approve
+   1st: children [0] code 4 request PENDING halt file True log ['proceed'] texts []
+   2nd: children [0, 1, 2, 3] code 0 request ['completed_by_cli'] halt file False log ['proceed', 'window_started', 'proceed', 'proceed', 'proceed'] texts []
+## Step 0 ran, a results file says skipped: 2, halt | poll
+   1st: children [0] code True request PENDING halt file True log ['proceed'] texts ['🤖 WATCHER auto-approved r1 (test_mode) — steps [0, 1, 2, 3]']
+   2nd: children [0, 1, 2, 3] code True request ['completed_by_watcher'] halt file False log ['proceed', 'window_started', 'proceed', 'proceed', 'proceed'] texts ['🤖 WATCHER auto-approved r1 (test_mode) — steps [0, 1, 2, 3]']
+## Step 0 ran, a results file says blocked_by, halt | approve
+   1st: children [0] code 4 request PENDING halt file True log ['proceed'] texts []
+   2nd: children [0, 1, 2, 3] code 0 request ['completed_by_cli'] halt file False log ['proceed', 'window_started', 'proceed', 'proceed', 'proceed'] texts []
+## Step 0 ran, a results file says blocked_by, halt | poll
+   1st: children [0] code True request PENDING halt file True log ['proceed'] texts ['🤖 WATCHER auto-approved r1 (test_mode) — steps [0, 1, 2, 3]']
+   2nd: children [0, 1, 2, 3] code True request ['completed_by_watcher'] halt file False log ['proceed', 'window_started', 'proceed', 'proceed', 'proceed'] texts ['🤖 WATCHER auto-approved r1 (test_mode) — steps [0, 1, 2, 3]']
+## shutdown after the look (L23) | approve
+   1st: children [] code 1 request ['failed_by_cli'] halt file False log [] texts []
+   2nd: -
+## shutdown after the look (L23) | poll
+   1st: children [] code True request ['failed_by_watcher'] halt file False log [] texts ['🤖 WATCHER auto-approved r1 (test_mode) — steps [1, 2, 3]', '[WATCHER][APPROVAL] Pipeline failed for approved request r1']
+   2nd: -
+## halt AND shutdown after the look | approve
+   1st: children [] code 1 request ['failed_by_cli'] halt file True log [] texts []
+   2nd: -
+## halt AND shutdown after the look | poll
+   1st: children [] code True request ['failed_by_watcher'] halt file True log [] texts ['🤖 WATCHER auto-approved r1 (test_mode) — steps [1, 2, 3]', '[WATCHER][APPROVAL] Pipeline failed for approved request r1']
+   2nd: -
+## a dead window taken over by a start at Step 2, check false at loop top | approve
+   1st: children [] code 4 request PENDING halt file False log ['window_started'] texts []
+   2nd: children [2, 3] code 0 request ['completed_by_cli'] halt file False log ['proceed', 'proceed'] texts []
+## a dead window taken over by a start at Step 2, check false at loop top | poll
+   1st: children [] code True request PENDING halt file False log ['window_started'] texts ['🤖 WATCHER auto-approved r1 (test_mode) — steps [2, 3]']
+   2nd: children [2, 3] code True request ['completed_by_watcher'] halt file False log ['proceed', 'proceed'] texts ['🤖 WATCHER auto-approved r1 (test_mode) — steps [2, 3]']
+## check false at loop top | approve
+   1st: children [] code 4 request PENDING halt file False log [] texts []
+   2nd: children [1, 2, 3] code 0 request ['completed_by_cli'] halt file False log ['window_started', 'proceed', 'proceed', 'proceed'] texts []
+## check false at loop top | poll
+   1st: children [] code True request PENDING halt file False log [] texts ['🤖 WATCHER auto-approved r1 (test_mode) — steps [1, 2, 3]']
+   2nd: children [1, 2, 3] code True request ['completed_by_watcher'] halt file False log ['window_started', 'proceed', 'proceed', 'proceed'] texts ['🤖 WATCHER auto-approved r1 (test_mode) — steps [1, 2, 3]']
+## L21 Step 0 skipped, halt before the top | approve
+   1st: children [] code 1 request ['failed_by_cli'] halt file True log ['proceed'] texts []
+   2nd: -
+## L21 Step 0 skipped, halt before the top | poll
+   1st: children [] code True request ['failed_by_watcher'] halt file True log ['proceed'] texts ['🤖 WATCHER auto-approved r1 (test_mode) — steps [0, 1, 2, 3]', '[WATCHER][APPROVAL] Pipeline failed for approved request r1']
+   2nd: -
+## Step 2 skipped, halt before Step 3 | approve
+   1st: children [] code 1 request ['failed_by_cli'] halt file True log ['proceed'] texts []
+   2nd: -
+## Step 2 skipped, halt before Step 3 | poll
+   1st: children [] code True request ['failed_by_watcher'] halt file True log ['proceed'] texts ['🤖 WATCHER auto-approved r1 (test_mode) — steps [2, 3]', '[WATCHER][APPROVAL] Pipeline failed for approved request r1']
+   2nd: -
+## Steps 2 to 4 skipped, halt before Step 5 | approve
+   1st: children [] code 1 request ['failed_by_cli'] halt file True log ['proceed', 'proceed', 'proceed'] texts []
+   2nd: -
+## Steps 2 to 4 skipped, halt before Step 5 | poll
+   1st: children [] code True request ['failed_by_watcher'] halt file True log ['proceed', 'proceed', 'proceed'] texts ['🤖 WATCHER auto-approved r1 (test_mode) — steps [2, 3, 4, 5]', '[WATCHER][APPROVAL] Pipeline failed for approved request r1']
+   2nd: -
+## preflight blocks Step 1 (no halt of a person) | approve
+   1st: children [1, 2, 3] code 0 request ['completed_by_cli'] halt file False log ['window_started', 'proceed', 'proceed', 'proceed'] texts []
+   2nd: -
+## preflight blocks Step 1 (no halt of a person) | poll
+   1st: children [1, 2, 3] code True request ['completed_by_watcher'] halt file False log ['window_started', 'proceed', 'proceed', 'proceed'] texts ['🤖 WATCHER auto-approved r1 (test_mode) — steps [1, 2, 3]']
+   2nd: -
+maxrss_kb=174172 wall=4.08s

@@ -1015,6 +1015,7 @@ def g_running_watcher_is_not_dead(W, tmp, mp):
         r.child = lambda cmd, step: Rig.child(r, cmd, step) if step == 1 else (_ for _ in ()).throw(Die())
         with pytest.raises(Die):
             r.run(end=3)
+        run_still_lasts(r)
         mp.setattr(W.os, "getpid", real)
         r.child = types.MethodType(Rig.child, r)
         complete(r)
@@ -1205,6 +1206,13 @@ def left_in_step3(r, how, done=True):
     return p
 
 
+def run_still_lasts(r):
+    """[B109 round A] The run above ended in this process, so its lock is free. Without the lock file a start
+    cannot see that, and goes by the process alone, as it does for a run that still lasts."""
+    for lock in r.tmp.glob("logs/watcher_runs/*.lock"):
+        lock.unlink()
+
+
 def end(p):
     p.kill()
     p.join()
@@ -1243,6 +1251,8 @@ def g_start_beside_a_live_watcher(W, tmp, mp):
             d.mkdir()
             r = Rig(W, d, mp, own=[60, 60], policy=on(), pins=None)
             p = left_in_step3(r, how, done)
+            if how == "idle":       # [B109 round A] one that has its lock file lets the window go
+                run_still_lasts(r)
             try:
                 resync(r, [60])
                 notes = lines(r).count("window_started")
@@ -1266,6 +1276,7 @@ def g_zombie_is_dead(W, tmp, mp):
     """A killed WATCHER whose parent has not collected it yet is not running: its window is judged."""
     r = Rig(W, tmp, mp, own=[60, 60], policy=on(), pins=None)
     p = left_in_step3(r, "zombie")
+    run_still_lasts(r)      # [B109 round A] by the process state alone
     try:
         resync(r, [60])
         r.restart().run(end=5)
@@ -1794,6 +1805,8 @@ def g_stopped_loop_back_does_not_refuse(W, tmp, mp):
     p.start()
     try:
         assert ready.wait(60) and lines(r)[-1] == "loopback_skipped_stop"
+        for lock in tmp.glob("logs/watcher_runs/*.lock"):   # [B109 round A] by the log line alone
+            lock.unlink()
         resync(r, [60])
         r.restart().run(end=5)
         assert len(r.chain()) == 1 and r.steps == [1, 2, 3, 4, 5], (r.steps, r.texts)
@@ -1805,7 +1818,7 @@ def g_refused_start_is_not_a_run(W, tmp, mp):
     """No step ran, so the approved request is not archived: it stays pending, is told once and waits for
     --approve. The command line says NOT RUN and ends with exit code 3."""
     r = Rig(W, tmp, mp, own=[60, 60], policy=on(), pins=None, step5=[0])
-    p = left_in_step3(r, "idle")
+    p = left_in_step3(r, "hung")
     request = tmp / "pending_approval.json"
     try:
         resync(r, [60])
@@ -1871,21 +1884,22 @@ def g_system_error_is_named(W, tmp, mp):
 
 
 def g_block_lifted_by_hand(W, tmp, mp):
-    """An idle WATCHER blocks every start from Step 1, and the text says how a person lifts that. A run
+    """A hung WATCHER blocks every start from Step 1, and the text says how a person lifts that. A run
     without the person's word does not lift it. With it the run has the window, the block is gone while
     that process still lives, and nothing the old process writes later settles the window."""
     for start in (1, 3):
         r = Rig(W, sub(tmp, str(start)), mp, own=[60, 60], policy=on(), pins=None, step5=[0, 0])
-        p = left_in_step3(r, "idle", done=False)
+        p = left_in_step3(r, "hung", done=False)
         try:
             resync(r, [60])
             r.step5 = [0, 0, 0]
             r.restart().run(start=3, end=5)             # no word of a person: as before
             r.restart().run(end=5)
-            assert r.steps == [3, 4, 5] and "--take-over-window" in r.texts[-1]
+            name = W._loopback_process(p.pid)           # item 7: the text gives the whole command
+            assert r.steps == [3, 4, 5] and f"--run-pipeline --take-over-window {name} (the" in r.texts[-1]
             assert f"process {p.pid}" in r.texts[-1]
             r.argv.clear()
-            r.restart().agent.run_pipeline(start, 5, dict(PARAMS), _operator_take_over=True)
+            r.restart().agent.run_pipeline(start, 5, dict(PARAMS), _operator_take_over=name)
             assert r.steps == ([] if start == 1 else [3, 4, 5]) and r.halted == (start == 1)
             r.argv.clear()
             r.restart().run(end=5)
@@ -1893,14 +1907,14 @@ def g_block_lifted_by_hand(W, tmp, mp):
         finally:
             end(p)
     r = Rig(W, sub(tmp, "old_owner"), mp, own=[60, 60], policy=on(), pins=None, step5=[0])
-    p = left_in_step3(r, "idle")
+    p = left_in_step3(r, "hung")
     old = W._loopback_process(p.pid)
     try:
         resync(r, [60])
 
         def hand():
             r.child = lambda cmd, step: die()
-            r.restart().agent.run_pipeline(3, 5, dict(PARAMS), _operator_take_over=True)
+            r.restart().agent.run_pipeline(3, 5, dict(PARAMS), _operator_take_over=old)
         in_process(hand, -9)
         for late in ({"step": 5, "action": "proceed"}, {"step": 3, "action": "halt_written", "window_kept": False}):
             r.agent._log_decision({**late, "watcher": old, "search_id": r.first.search_id})
@@ -1933,7 +1947,9 @@ def g_failed_window_lifted_by_hand(W, tmp, mp):
             resync(r, [60])
             r.restart().run(end=5)
             assert r.steps == [] and "START REFUSED" in r.texts[-1]
-            r.restart().agent.run_pipeline(start, 5, dict(PARAMS), _operator_take_over=True)
+            name = W._loopback_process(p.pid)
+            assert f"--take-over-window {name} " in r.texts[-1]
+            r.restart().agent.run_pipeline(start, 5, dict(PARAMS), _operator_take_over=name)
             if start == 3:
                 assert r.steps == [3, 4, 5] and not r.chain()
                 r.restart().run(end=5)
@@ -1959,11 +1975,12 @@ def g_take_over_comes_from_the_command_line(W, tmp, mp):
             pass
     mp.setattr(W, "WatcherAgent", Agent)
     (tmp / "p.json").write_text(json.dumps({"status": "pending", "steps_to_run": [1, 2]}))
-    for argv in (["--run-pipeline"], ["--run-pipeline", "--take-over-window"], ["--approve", "--take-over-window"]):
+    word = ["--take-over-window", "12:34"]
+    for argv in (["--run-pipeline"], ["--run-pipeline", *word], ["--run-pipeline", word[0]], ["--approve", *word]):
         with mp.context() as m:
             m.setattr(sys, "argv", ["watcher_agent.py", *argv])
             W.main()
-    assert [k.get("_operator_take_over") for k in calls] == [None, True, None]
+    assert [k.get("_operator_take_over") for k in calls] == [None, "12:34", "", None]
 
 
 def g_unwritable_files_in_a_late_run(W, tmp, mp):
@@ -2101,7 +2118,8 @@ def g_lines_before_the_note_do_not_count(W, tmp, mp):
         r.child = lambda cmd, step: (Rig.child(r, cmd, step), die())
         r.restart().run(end=5)
     in_process(second, -9)
-    resync(r, [60])
+    resync(r, [60])                     # [B109 round A] its own seeds are scored: only the order of the lines tells
+    Path("survivors_with_scores.json").write_text(json.dumps([{"seed": int(x)} for x in r.seeds]))
     r.restart().run(end=5)
     assert r.halted and r.steps == [] and "before it judged" in r.log[-1]["reasoning"], lines(r)
 
@@ -2204,7 +2222,7 @@ MUTANTS = [
     ("g_operator_search_starts_count", "if rec is None or rec.opened_reason != LOOPBACK_OPEN_REASON:", "if rec is None:"),
     ("g_stopped_window_is_not_a_pass", 'if action == "loopback_refused":\n                refused = rec["watcher"]', 'if action == "loopback_skipped_stop" or not last_step:\n                found = None'),
     ("g_cleared_stop_is_not_silent", STOPPED, STOPPED + "                return False, decision\n"),
-    ("g_stop_then_next_start_loops", "(_lb and step == 1 and self._loopback_resume(_lb)) or ", ""),
+    ("g_stop_then_next_start_loops", "results = _lb_resumed or self", "results = self"),
     ("g_uncountable_window_under_a_stop", 'self._log_window("window_failed", step, context, {"why": why})', "pass"),
     ("g_stop_then_next_start_loops", 'self._log_window("window_failed", step, context, trigger)', "pass"),
     ("g_killed_anywhere_next_start_continues", "rec, _ = ledger.open_search(", TWO_STEPS),
@@ -2245,7 +2263,7 @@ MUTANTS = [
     ("g_note_after_a_cut_line", r'''cut = "" if f.read(1) == b"\n" else "\n"''', 'cut = ""'),
     ("g_note_after_a_cut_line", r'''cut = "" if f.read(1) == b"\n" else "\n"''', r'cut = "\n"'),
     # fix round 4: a WATCHER that still exists, and whose line settles what
-    ("g_start_beside_a_live_watcher", "if running:\n            return self._loopback_refuse_start(running)", "if False:\n            return None"),
+    ("g_start_beside_a_live_watcher", "if running:\n            return self._loopback_refuse_start(running, window, lb[\"work\"], asked=asked)", "if False:\n            return None"),
     ("g_start_beside_a_live_watcher", 'if _lb and isinstance(results, dict) and results.get("loopback_start_refused"):', "if False:"),
     ("g_start_beside_a_live_watcher", "except OSError as e:  # the text went out", "except ZeroDivisionError as e:  # the text went out"),
     ("g_start_beside_a_live_watcher", NOTED, "if not complete:"),
@@ -2291,7 +2309,7 @@ MUTANTS = [
     ("g_retry_after_a_take_over", NOTE_IS_OURS, 'if lb["noted"] == self._step1_search_id:'),
     # fix round 5: a second start while a failed window is dealt with; a refused start is not a run
     ("g_second_start_during_a_loop_back", 'found["handler"] = rec["watcher"]', "pass"),
-    ("g_second_start_during_a_loop_back", "if not running:\n                    self._loopback_note_failed(window)", "pass"),
+    ("g_second_start_during_a_loop_back", "window.pop(\"handler\", None)\n                self._loopback_note_failed(window)", "pass"),
     ("g_stopped_loop_back_does_not_refuse", 'found.pop("handler", None)', "pass"),
     ("g_refused_start_is_not_a_run", "_lb_refused = results\n", "pass\n"),
     ("g_refused_start_is_not_a_run", 'if request_id in getattr(self, "_lb_refused_requests", ()):', "if False:"),
@@ -2299,15 +2317,15 @@ MUTANTS = [
     ("g_refused_start_is_not_a_run", NOT_RUN + '")\n            sys.exit(3)', "pass"),
     ("g_system_error_is_named", 'the run ended" if files else', 'the run ended" if True else'),
     # fix round 5: a person lifts the block, nobody else does
-    ("g_block_lifted_by_hand", "pid = None if take_over else self", "pid = self"),
-    ("g_block_lifted_by_hand", "running = None if take_over else self", "running = self"),
-    ("g_block_lifted_by_hand", "pid = None if take_over else self", "pid = None and self"),
-    ("g_block_lifted_by_hand", "--run-pipeline --take-over-window (the window", "--run-pipeline (the window"),
+    ("g_block_lifted_by_hand", "if not owner or name is None:", "if True:"),
+    ("g_block_lifted_by_hand", 'if "end_step" in window:\n                        self._loopback_take_over(window)', 'if False:\n                        pass'),
+    ("g_block_lifted_by_hand", "return self._loopback_other_running(w if", "return None and self._loopback_other_running(w if"),
+    ("g_block_lifted_by_hand", "--run-pipeline --take-over-window {owner} (the", "--run-pipeline (the"),
     ("g_block_lifted_by_hand", 'own = owner is not None and rec.get("watcher") == owner', "own = True"),
-    ("g_failed_window_lifted_by_hand", 'if window and take_over and "end_step" not in window:', "if False:"),
-    ("g_failed_window_lifted_by_hand", "if handler and not take_over:", "if handler:"),
-    ("g_take_over_comes_from_the_command_line", '{"_operator_take_over": True} if args.take_over_window else {}', "{}"),
-    ("g_take_over_comes_from_the_command_line", '{"_operator_take_over": True} if args.take_over_window else {}', '{"_operator_take_over": True}'),
+    ("g_failed_window_lifted_by_hand", "else:  # a failed window stays failed\n                        self._loopback_note_failed(window)", "else:\n                        pass"),
+    ("g_failed_window_lifted_by_hand", 'else {"watcher": w.get("handler", "")}', 'else {"watcher": ""}'),
+    ("g_take_over_comes_from_the_command_line", '{"_operator_take_over": args.take_over_window}', "{}"),
+    ("g_take_over_comes_from_the_command_line", '{"_operator_take_over": args.take_over_window}', '{"_operator_take_over": True}'),
     # fix round 5: missing gates the fifth attack found (its other three mutants are above)
     ("g_unwritable_files_in_a_late_run", "if self._lb_writer:  # [B109] a full disk", "if _lb:  # [B109] a full disk"),
     ("g_switch_works_in_a_daemon", "_lb = _lb_policy and {", "_lb = (None if getattr(self, '_daemon_state', None) else _lb_policy) and {"),

@@ -1,0 +1,48 @@
+....xF......................                                             [100%]
+=================================== FAILURES ===================================
+____ test_hold_daemon_halt_blocked_request_is_retried_once_halt_is_cleared _____
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x726ac78b74f0>
+tmp_path = PosixPath('/tmp/s756a.dBsi/tmp/pt/test_hold_daemon_halt_blocked_0')
+
+    def test_hold_daemon_halt_blocked_request_is_retried_once_halt_is_cleared(monkeypatch, tmp_path):
+        """F4 daemon route: blocked by the halt -> pending, no archive, no failure notice; the next poll
+        (halt cleared) runs it and archives once."""
+        outcomes = iter([{"success": False, "blocked_by": "safety_halt", "safety_start_blocked": True},
+                         {"success": True}])
+        agent = _auto_agent(monkeypatch, tmp_path, {})
+        agent.run_pipeline = lambda *a, **k: next(outcomes)
+        notices = []
+        monkeypatch.setattr(wa, "notify_telegram", notices.append)
+        assert agent._poll_pending_approval() is True
+        assert json.loads((tmp_path / "pending_approval.json").read_text())["status"] == "pending"
+        assert not _archived(tmp_path) and not any("Pipeline failed" in n for n in notices)
+>       assert agent._poll_pending_approval() is True
+E       assert False is True
+E        +  where False = _poll_pending_approval()
+E        +    where _poll_pending_approval = <agents.watcher_agent.WatcherAgent object at 0x726ac78b68f0>._poll_pending_approval
+
+/tmp/s756a.dBsi/mut/tests/test_attack_s478a_b143_b144.py:125: AssertionError
+=============================== warnings summary ===============================
+agents/history/analysis_history.py:182
+  /tmp/s756a.dBsi/mut/agents/history/analysis_history.py:182: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.12/migration/
+    class AnalysisHistory(BaseModel):
+
+agents/contexts/base_agent_context.py:43
+  /tmp/s756a.dBsi/mut/agents/contexts/base_agent_context.py:43: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.12/migration/
+    class BaseAgentContext(BaseModel, ABC):
+
+agents/contexts/window_optimizer_context.py:27
+  /tmp/s756a.dBsi/mut/agents/contexts/window_optimizer_context.py:27: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.12/migration/
+    class WindowOptimizerContext(BaseAgentContext):
+
+agents/full_agent_context.py:26
+  /tmp/s756a.dBsi/mut/agents/full_agent_context.py:26: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.12/migration/
+    class FullAgentContext(BaseModel):
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_attack_s478a_b143_b144.py::test_hold_daemon_halt_blocked_request_is_retried_once_halt_is_cleared
+1 failed, 26 passed, 1 xfailed, 4 warnings in 2.54s
+Command exited with non-zero status 1
+maxrss_kb=78236 wall=3.00s

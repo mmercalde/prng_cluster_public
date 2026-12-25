@@ -1,0 +1,19 @@
+s798a: own text check (embedded_check_s798a.py.txt, run as python3 -I on two git archive trees; it imports nothing of the repository).
+Question: tests/test_why_report_flags.py keeps round A's hunks of agents/watcher_agent.py word for word (B109_ROUND_A_HUNKS) and undoes them in test_argv_builders_unchanged (_b109_round_a_undo asserts each hunk is found once). Does that still hold on the refitted tree?
+
+1. Tree T + package_A-G_s798a.diff + package_A-W_s798a.diff, as delivered (the test's added lines unchanged):
+hunks recorded: 22 not matching once (hunk, matches): [(7, 0)]
+undo equals the WATCHER before round A: False
+
+2. The same, with the two context strings of recorded hunk 7 (test file lines 1353-1354) changed to follow the refit:
+1353,1354c1353,1354
+<     '     def _loopback_log_unwritable(self, step, err):',
+<     '         """A file WATCHER needs (the decision log, the history) cannot be written, or another system',
+---
+>     '     def _safety_ok(self):',
+>     '         if configured_halt():',
+hunks recorded: 22 not matching once (hunk, matches): []
+undo equals the WATCHER before round A: True
+
+sha256 of tests/test_why_report_flags.py: as delivered bc5e7c7d882dd22a5b293b6ca9f5f893f0972b2c34621a1e51465a29e5786b59; with the two strings changed bee74017418c6fd8689f7c65d43fe135b17c1b9404af5bc9299af3753bae7c38
+Reading: in case 1 the assert of _b109_round_a_undo ("B109 round A hunk not in live WATCHER as recorded") fires on hunk 7, so test_argv_builders_unchanged is expected red. Not run: s798a runs no test.

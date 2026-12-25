@@ -1,0 +1,44 @@
+--- der_base.sh	2026-12-24 13:57:18.389266643 -0800
++++ der_full.sh	2026-12-24 13:57:28.671253630 -0800
+@@ -532,8 +532,19 @@
+ # already proved its log channel; what happens here is only the RELEASE, and it
+ # happens only once the coordinator is actually listening — so registration lands
+ # inside a freshly armed admission window instead of racing it.
+-for i in $(seq 1 40); do ss -ltn | grep -q 5700 && break; sleep 1; done
+-if ss -ltn | grep -q 5700; then
++#
++# [B109 round A, owner 2026-12-22, P5] "Listening" is not enough: another run's
++# coordinator can have the port while this launch's WATCHER was refused. The witness
++# passes only if every holder of exactly port 5700 (not 57000) is this WATCHER or
++# below it. Anything else: no release, exit 1, and no worker is killed here, because
++# the only pattern this script has would also kill another run's workers. The parked
++# workers of this launch close by themselves at their release deadline.
++WITNESS=scripts/gate12_coordinator_witness.py
++sha256sum "$WITNESS" 2>&1 | tee -a "$EVID"
++python3 -u "$WITNESS" --watcher-pid "$WATCHER" --port 5700 --wait-seconds 40 2>&1 \
++  | tee -a "$EVID"
++WITNESS_RC=${PIPESTATUS[0]}
++if [ "$WITNESS_RC" -eq 0 ]; then
+   python3 -u scripts/gate12_sentinel_gate.py --phase release \
+     --run-nonce "$RUN_NONCE" --local-log-dir "$PWD/logs/miner_workers" 2>&1 \
+     | tee -a "$EVID"
+@@ -546,12 +557,14 @@
+     exit 1
+   fi
+ else
+-  echo "COORDINATOR NEVER BOUND — not releasing the fleet"
++  echo "NO COORDINATOR OF THIS LAUNCH (witness rc=$WITNESS_RC) — not releasing the fleet" \
++    | tee -a "$EVID"
++  if [ "$WITNESS_RC" -eq 10 ]; then      # it has ended, so this returns at once
++    wait "$WATCHER"; echo "watcher exit status: $?" | tee -a "$EVID"
++  fi
++  echo "no worker was killed; the parked workers close at their release deadline" \
++    | tee -a "$EVID"
+   kill -TERM "$SAMPLER" 2>/dev/null
+-  pkill -f "[r]ange_miner_worker"
+-  for ip in 192.168.3.122 192.168.3.156 192.168.3.164; do
+-    ssh -n michael@$ip 'pkill -f "[r]ange_miner_worker"' 2>/dev/null
+-  done
+   tail -30 "$LOG"; exit 1
+ fi
+ 

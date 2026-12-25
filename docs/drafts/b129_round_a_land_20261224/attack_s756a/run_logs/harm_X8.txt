@@ -1,0 +1,5 @@
+2026-12-24 09:13:50 [INFO] Dispatch methods bound to WatcherAgent: dispatch_selfplay, dispatch_learning_loop, process_chapter_13_request, _scan_watcher_requests, _validate_selfplay_request, _evaluate_step_via_bundle, _archive_request, _log_dispatch_decision
+   shutdown before Step 1, --approve: (1, ['failed_by_cli'])
+   same daemon after the halt is lifted: ('PENDING', [1, 2, 3], ['completed_by_watcher'])
+   same daemon, second request stopped before any work: ('steps of 2nd', [], ['failed_by_watcher'])
+maxrss_kb=173836 wall=2.71s

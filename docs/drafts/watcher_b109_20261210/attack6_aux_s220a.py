@@ -138,7 +138,7 @@ def test_the_persons_word_holds_for_one_window_only(tmp_path, monkeypatch):
 def test_two_refused_requests_are_told_once_each(tmp_path, monkeypatch):
     """Mutant 12."""
     r = rig(tmp_path, monkeypatch, [60, 60], step5=[0])
-    idle = T.left_in_step3(r, "idle")
+    idle = T.left_in_step3(r, "hung")
     try:
         resync(r, [60])
         (tmp_path / "watcher_policies.json").write_text(A6.json.dumps(

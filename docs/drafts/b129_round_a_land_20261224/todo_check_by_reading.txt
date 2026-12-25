@@ -1,0 +1,10 @@
+# s760a's own reading of scripts/todo_landing_check.py (C2, C3, C4, C6) on the rows todo_edit.diff changes.
+# A small script of s760a's, not the repository's program; the real check runs in HAND_LANDING.md section 4.
+# Edit as in todo_edit.diff, except that row Bxxx has no number yet.
+changed table rows: 3
+C6 status has NOT BUILT/NOT STARTED: False
+C3 ref 6ccc4f3 resolves
+C6 status has NOT BUILT/NOT STARTED: False
+C6 status has NOT BUILT/NOT STARTED: False
+C2 unchanged rows saying 'this commit': []
+C4 line 7 6f70b93 resolves True ancestor True

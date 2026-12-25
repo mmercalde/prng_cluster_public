@@ -1,0 +1,52 @@
+diff --git a/docs/drafts/pwc_backup_stage4_v1/stage4_miner_launch.diff b/docs/drafts/pwc_backup_stage4_v1/stage4_miner_launch.diff
+index 2c213d4..c7e6072 100644
+--- a/docs/drafts/pwc_backup_stage4_v1/stage4_miner_launch.diff
++++ b/docs/drafts/pwc_backup_stage4_v1/stage4_miner_launch.diff
+@@ -135,7 +135,7 @@
+  # ---------- 5. WAIT FOR BIND, THEN RELEASE THE PARKED FLEET ----------
+  # [ATTEMPT-6 §8.4.3] steps 4-6 of the launch order. The fleet is already up and
+  # already proved its log channel; what happens here is only the RELEASE, and it
+-@@ -534,4 +563,4 @@
++@@ -547,4 +576,4 @@
+  echo "SAMPLOG: $SAMPLOG"
+  echo "EVID:    $EVID"
+  echo
+diff --git a/tests/test_stage4_miner_launch.py b/tests/test_stage4_miner_launch.py
+index 7ba1418..727e970 100644
+--- a/tests/test_stage4_miner_launch.py
++++ b/tests/test_stage4_miner_launch.py
+@@ -40,7 +40,7 @@ sys.path.insert(0, ROOT)
+ os.chdir(ROOT)
+ DIFF = os.path.join(ROOT, "docs", "drafts", "pwc_backup_stage4_v1", "stage4_miner_launch.diff")
+ BASE = os.path.join(ROOT, "gate12_launch.sh")
+-BASE_SHA256 = "e86463d27baefdeb22dd8c9aaaabaa10cd3ca926d9de7bfda8a2473ba3894aa2"
++BASE_SHA256 = "4e7b427e75bee4bcbba59c092ea5855b2eb82fbee97fcd917657c04b294e3e7a"
+ MANIFEST = os.path.join(ROOT, "agent_manifests", "window_optimizer.json")
+ 
+ LIVE_STAGING = json.load(open(MANIFEST))["default_params"]["staging_dir"]
+@@ -65,8 +65,8 @@ def g_apply():
+     r = subprocess.run(["bash", "-n", DERIVED], capture_output=True, text=True, timeout=60)
+     assert r.returncode == 0, r.stderr
+     assert hashlib.sha256(Path(BASE).read_bytes()).hexdigest() == BASE_SHA256, (
+-        "gate12_launch.sh differs from the recorded item 45 base")
+-    return f"patch applied ({len(src.splitlines())} lines), bash -n ok, exact item 45 base"
++        "gate12_launch.sh differs from the recorded B129 round A base")
++    return f"patch applied ({len(src.splitlines())} lines), bash -n ok, exact B129 round A base"
+ 
+ 
+ def _code_lines(src):
+diff --git a/tests/test_why_report_flags.py b/tests/test_why_report_flags.py
+index 323e7e6..ef2e4f0 100644
+--- a/tests/test_why_report_flags.py
++++ b/tests/test_why_report_flags.py
+@@ -1350,8 +1350,8 @@ B109_ROUND_A_HUNKS = [
+     '+        return {"success": False, "error": f"start refused: {why}", "loopback_start_refused": True,',
+     '+                **({"work_done": work, "failed_step": 1, "return_code": None} if done else {})}',
+     ' ',
+-    '     def _loopback_log_unwritable(self, step, err):',
+-    '         """A file WATCHER needs (the decision log, the history) cannot be written, or another system',
++    '     def _safety_ok(self):',
++    '         if configured_halt():',
+     '@@ -4108,22 +4293,24 @@',
+     '             self._step1_search_id = sel.search.search_id',
+     '             complete = sel.state == SEL_SEARCH_COMPLETE',
