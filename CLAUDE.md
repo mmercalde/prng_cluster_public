@@ -14,6 +14,31 @@ rulings, 2026-11-11).** Claude is never Team Beta and never speaks for it.
 
 ---
 
+## PERMANENT OWNER DIRECTIVE: TFM DEVELOPMENT (owner, 2026-12-24, 7:14 PM; his words)
+
+> The primary objective is functional completion of M1 and M2, not the accumulation of code, tests, documents or commits.
+>
+> The following principles govern all development agents and sessions:
+>
+> 1. **Functionality over landings.** An implementation that remains disabled is not completed operational functionality. Prioritize resolving its activation requirements.
+> 2. **Reuse before building.** Before writing new code, examine existing implementations, previous designs, branches, worktrees and owner decisions. Build only what is genuinely missing.
+> 3. **Integration means integration.** Stop turning integration tasks into development projects. Connect and extend existing components wherever practical.
+> 4. **Proportionate testing.** Tests must establish correctness and reliability. Do not turn testing tasks into independent development projects.
+> 5. **Prevent scope creep.** Do not expand an approved task beyond its intended objective without owner authorization.
+> 6. **Complete existing functionality.** Do not continually transfer unresolved defects to subsequent development items or leave implemented capabilities dormant indefinitely.
+> 7. **Measure actual progress.** Report what TFM can now do that it could not do previously. Commit counts and lines of code are secondary.
+> 8. **Preserve project knowledge.** Nothing gets omitted. Previously implemented, planned or discussed functionality must not be forgotten or unnecessarily rebuilt.
+> 9. **Exercise engineering judgment.** These principles do not authorize compromising correctness, stability or scientific integrity. Neither do they justify creating additional administrative frameworks.
+> 10. **Maintain the mission.** M1 first. M2 in parallel where resources permit. The system must ultimately operate, experiment and learn autonomously.
+>
+> Incorporate this directive into the existing governing project instructions. All current and future development sessions must follow it.
+>
+> Team Beta will independently evaluate development progress against these principles.
+>
+> Complete. Integrate. Operate. Learn.
+>
+> Michael, Project Owner
+
 ## The yardstick (READ BEFORE EVALUATING ANY PART OF TFM)
 
 **TFM is judged by one thing: whether its prediction pools hit more often than `k/1000` on
@@ -256,9 +281,10 @@ Word for word, with the approval lines, in `logs/e2e_session/OWNER_RULING_four_t
   MemoryMax=8G <the command> 2. Don't run more than a few suites at once. 3. If a job gets killed for hitting the
   limit, tell me. Don't raise the limit yourself." The numbers now (owner ruling, 2026-12-22 7:03 PM, the 7:04 PM
   block, RF:4987-4996, with the numbers of 2026-12-23 below; they replace 8G, "a few" and the earlier 8 GB start
-  line): `MemoryMax=4G` per job, with no swap (`-p MemorySwapMax=0`); at most six jobs at a time, agents and proof
+  line): `MemoryMax=4G` per job, with no swap (`-p MemorySwapMax=0`); at most five jobs at a time, agents and proof
   jobs together; a new job starts only with 8 GB available at that moment; jobs already running keep the limit they
-  started under and count in the six. No swap: the advisor asked, 2026-12-23 8:35 AM, "add `MemorySwapMax=0` to
+  started under and count in the five. **Five since 2026-12-24 6:07 PM** (it was six; the owner had to reset the
+  machine by its power button at 5:58 PM, frozen with six jobs on it): "i recall 6 jobs running lets cap it at 5". No swap: the advisor asked, 2026-12-23 8:35 AM, "add `MemorySwapMax=0` to
   every Kamrui job?"; the owner, 8:36 AM: "yes" (RF:5217-5224). The numbers: the advisor asked, 2026-12-23 10:27 AM,
   "I'd raise them to: Kamrui: six jobs, still 4 GB each with no swap, and a new job only with 8 GB available."; the
   owner, 10:27 AM: "yes- what about codex- i have alot of subscription left" (RF:5430-5436). A job killed at the limit is told to

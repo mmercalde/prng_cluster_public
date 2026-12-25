@@ -5,6 +5,31 @@ role of **Team Beta**. Claude Code reads `CLAUDE.md` instead; where `CLAUDE.md` 
 document disagrees with this file about Beta's authority, this file and the owner's rulings of
 2026-11-11 win.
 
+## PERMANENT OWNER DIRECTIVE: TFM DEVELOPMENT (owner, 2026-12-24, 7:14 PM; his words)
+
+> The primary objective is functional completion of M1 and M2, not the accumulation of code, tests, documents or commits.
+>
+> The following principles govern all development agents and sessions:
+>
+> 1. **Functionality over landings.** An implementation that remains disabled is not completed operational functionality. Prioritize resolving its activation requirements.
+> 2. **Reuse before building.** Before writing new code, examine existing implementations, previous designs, branches, worktrees and owner decisions. Build only what is genuinely missing.
+> 3. **Integration means integration.** Stop turning integration tasks into development projects. Connect and extend existing components wherever practical.
+> 4. **Proportionate testing.** Tests must establish correctness and reliability. Do not turn testing tasks into independent development projects.
+> 5. **Prevent scope creep.** Do not expand an approved task beyond its intended objective without owner authorization.
+> 6. **Complete existing functionality.** Do not continually transfer unresolved defects to subsequent development items or leave implemented capabilities dormant indefinitely.
+> 7. **Measure actual progress.** Report what TFM can now do that it could not do previously. Commit counts and lines of code are secondary.
+> 8. **Preserve project knowledge.** Nothing gets omitted. Previously implemented, planned or discussed functionality must not be forgotten or unnecessarily rebuilt.
+> 9. **Exercise engineering judgment.** These principles do not authorize compromising correctness, stability or scientific integrity. Neither do they justify creating additional administrative frameworks.
+> 10. **Maintain the mission.** M1 first. M2 in parallel where resources permit. The system must ultimately operate, experiment and learn autonomously.
+>
+> Incorporate this directive into the existing governing project instructions. All current and future development sessions must follow it.
+>
+> Team Beta will independently evaluate development progress against these principles.
+>
+> Complete. Integrate. Operate. Learn.
+>
+> Michael, Project Owner
+
 ## 1. What this project is
 
 TFM (Triangulated Functional Mimicry) is a white-hat research system for **functional mimicry
