@@ -1,0 +1,89 @@
+--- a/tests/test_b181_dataset_single_read.py
++++ b/tests/test_b181_dataset_single_read.py
+@@ -120,18 +120,18 @@
+     assert frozen.identity_key() == (str(path), _sha(OLD), len(OLD), -1)
+ 
+ 
+-def test_same_inode_rewritten_after_read(tmp_path, monkeypatch):
++@pytest.mark.parametrize("old", [OLD, OLD.ljust(len(NEW))], ids=["different_size", "same_size"])
++def test_same_inode_rewritten_after_read(tmp_path, monkeypatch, old):
+     path = tmp_path / "other.json"
+-    padded_old = OLD.ljust(len(NEW))
+-    path.write_bytes(padded_old)
++    path.write_bytes(old)
+     inode = path.stat().st_ino
+-    hits = _after_direct_read(monkeypatch, path, padded_old, lambda: path.write_bytes(NEW))
++    hits = _after_direct_read(monkeypatch, path, old, lambda: path.write_bytes(NEW))
+ 
+     frozen = da.resolve_dataset_path(str(path))
+ 
+-    assert hits == [padded_old]
++    assert hits == [old]
+     assert path.stat().st_ino == inode and path.read_bytes() == NEW
+-    assert frozen.identity_key() == (str(path), _sha(padded_old), len(NEW), 1)
++    assert frozen.identity_key() == (str(path), _sha(old), len(old), 1)
+ 
+ 
+ @pytest.mark.parametrize("entry", ["freeze", "run_start"])
+@@ -214,6 +214,60 @@
+         return _ReadHook(real_open(path, pointer_path), rewrite_before_read, lambda data: None)
+ 
+     monkeypatch.setattr(da, "_open_named_version", open_then_rewrite)
+-    with pytest.raises(da.DatasetIdentityError, match="manifest claims"):
++    with pytest.raises(da.DatasetIdentityError) as caught:
+         da.resolve_pointer(str(pointer))
++    assert str(caught.value) == (
++        f"published version {str(target)!r}: read {len(OLD)} bytes, "
++        f"manifest claims {len(NEW)}"
++    )
+     assert hits == [1]
++
++
++def test_pointer_refuses_size_mismatch_before_read(tmp_path, monkeypatch):
++    pointer, target = _pointer(tmp_path, OLD, len(NEW), 1)
++    target.write_bytes(OLD)
++    real_open = da._open_named_version
++
++    def unexpected_read():
++        pytest.fail("descriptor size mismatch must be refused before reading")
++
++    def open_with_read_guard(path, pointer_path):
++        return _ReadHook(real_open(path, pointer_path), unexpected_read, lambda data: None)
++
++    monkeypatch.setattr(da, "_open_named_version", open_with_read_guard)
++    with pytest.raises(da.DatasetIdentityError) as caught:
++        da.resolve_pointer(str(pointer))
++
++    assert str(caught.value) == (
++        f"published version {str(target)!r} is {len(OLD)} bytes, manifest "
++        f"claims {len(NEW)}. Size is the cheap truncation check and it "
++        "failed; refusing before any digest work."
++    )
++
++
++def test_pointer_refuses_digest_mismatch_at_equal_size(tmp_path):
++    version_bytes = OLD.ljust(len(NEW))
++    pointer, target = _pointer(tmp_path, version_bytes, len(version_bytes), 1)
++    replacement = b"[2]".ljust(len(version_bytes))
++    target.write_bytes(replacement)
++
++    with pytest.raises(da.DatasetIdentityError) as caught:
++        da.resolve_pointer(str(pointer))
++
++    assert str(caught.value) == (
++        f"published version {str(target)!r} sha256 {_sha(replacement)} does not match "
++        f"the pointer manifest's {_sha(version_bytes)}. The immutable version file "
++        "has been altered, or the manifest points at the wrong bytes."
++    )
++
++
++def test_pointer_refuses_record_count_mismatch(tmp_path):
++    pointer, target = _pointer(tmp_path, OLD, len(OLD), 2)
++    target.write_bytes(OLD)
++
++    with pytest.raises(da.DatasetIdentityError) as caught:
++        da.resolve_pointer(str(pointer))
++
++    assert str(caught.value) == (
++        f"published version {str(target)!r} holds 1 records, manifest claims 2"
++    )

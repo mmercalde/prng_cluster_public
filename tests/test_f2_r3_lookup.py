@@ -12,9 +12,10 @@ by an explicit `os.stat` at the two sites:
   absence still gives no pointer evidence; any other lookup error raises before a record
   is returned (stated limit L9: "case 2 raises, as on f7546c4").
 
-Every test goes through the real lookup: an `OSError(EIO)` is injected into `os.stat` /
-`os.lstat` for one path at one call number, or a real `PermissionError` / `ELOOP` is
-produced by a synthetic folder or link. Every fixture is synthetic (a counter pattern)
+Lookup tests inject `OSError(EIO)` into `os.stat` / `os.lstat` for one path at one call
+number, or produce a real `PermissionError` / `ELOOP` with a synthetic folder or link.
+The explicit open and the checked descriptor's size probe cover the B181 I/O stages
+that replaced the two path size probes. Every fixture is synthetic (a counter pattern)
 under pytest's tmp_path. Nothing here measures hit rate.
 
 Also here (item 6): an open count that does not depend on the module's names (an audit
@@ -126,15 +127,12 @@ def _assert_check_error(lay, fr):
 # ============================================================ the stat calls, numbered
 # Each `os.stat` call on that exact path during one resolve, in order (healthy tree):
 #   case 2, v1:      #1 exists(abs_path)   resolve_dataset_path, explicit file exists
-#                    #2 getsize(abs_path)  resolve_dataset_path, explicit file size
-#                    #3 _stat_says_present(target)  _frozen_from_pointer_manifest (item 1)
-#                    #4 getsize(target)    _frozen_from_pointer_manifest, size check
+#                    #2 _stat_says_present(target)  _frozen_from_pointer_manifest (item 1)
 #   case 2, pointer: #1 _stat_says_present(pointer)  resolve_dataset_path (item 2)
 #   case 1, pointer: #1 exists(pointer)    resolve_dataset_path, alias branch
 #                    #2 exists(pointer)    _read_pointer_manifest_once
-#   case 1, v1:      #1 _stat_says_present(target)  (item 1, shared with case 2's #3)
-#                    #2 getsize(target)
-STAT_CALLS = {("case2", "v1"): 4, ("case2", "ptr"): 1, ("case1", "ptr"): 2, ("case1", "v1"): 2}
+#   case 1, v1:      #1 _stat_says_present(target)  (item 1, shared with case 2's #2)
+STAT_CALLS = {("case2", "v1"): 2, ("case2", "ptr"): 1, ("case1", "ptr"): 2, ("case1", "v1"): 1}
 
 
 @pytest.mark.parametrize("case,which", sorted(STAT_CALLS))
@@ -150,14 +148,11 @@ def test_stat_call_numbering_pinned(lay, monkeypatch, case, which):
 # round 2 (s442a), for the READY table. "unchanged" rows are outside the owner's items 1-2.
 STAT_ROWS = {
     "case2 v1 #1 explicit exists (unchanged)": ("case2", "v1", 1, ("raise", da.PointerResolutionError, "does not exist")),
-    "case2 v1 #2 explicit size (unchanged)": ("case2", "v1", 2, ("raise", OSError, "injected")),
-    "case2 v1 #3 named-file lookup (item 1)": ("case2", "v1", 3, ("status", "check_error")),
-    "case2 v1 #4 named-file size (unchanged)": ("case2", "v1", 4, ("status", "check_error")),
+    "case2 v1 #2 named-file lookup (item 1)": ("case2", "v1", 2, ("status", "check_error")),
     "case2 ptr #1 beside-pointer lookup (item 2)": ("case2", "ptr", 1, ("raise", OSError, "injected")),
     "case1 ptr #1 alias pointer exists (unchanged)": ("case1", "ptr", 1, ("raise", da.PointerResolutionError, "refusing to dispatch")),
     "case1 ptr #2 read-once exists (unchanged)": ("case1", "ptr", 2, ("raise", da.PointerResolutionError, "not found")),
     "case1 v1 #1 named-file lookup (item 1, class unchanged)": ("case1", "v1", 1, ("raise", _LOOKUP_ERR, "looking up")),
-    "case1 v1 #2 named-file size (unchanged)": ("case1", "v1", 2, ("raise", OSError, "injected")),
 }
 
 
@@ -177,6 +172,53 @@ def test_injected_eio_at_each_stat_call(lay, monkeypatch, row):
     if want[1] is OSError:
         assert type(ei.value) is OSError and ei.value.errno == errno.EIO
         assert not isinstance(ei.value, da.DatasetAuthorityError)
+
+
+def test_injected_eio_at_explicit_open(lay, monkeypatch):
+    hits = []
+    failure = _eio()
+
+    def open_with_eio(path, mode):
+        assert (path, mode) == (lay["ex"], "rb")
+        hits.append(path)
+        raise failure
+
+    monkeypatch.setattr(da, "open", open_with_eio, raising=False)
+    with pytest.raises(OSError, match="injected") as ei:
+        _resolve(lay, "case2")
+    assert hits == [lay["ex"]]
+    assert ei.value is failure and ei.value.errno == errno.EIO
+
+
+@pytest.mark.parametrize("case", ["case1", "case2"])
+def test_injected_eio_at_named_file_size_probe(lay, monkeypatch, case):
+    checked_fds = []
+    hits = []
+    failure = _eio()
+    real_open = da._open_named_version
+    real_fstat = os.fstat
+
+    def remember_checked_open(path, pointer):
+        assert path == lay["ex"]
+        stream = real_open(path, pointer)
+        checked_fds.append(stream.fileno())
+        return stream
+
+    def fstat_with_eio(fd):
+        if fd in checked_fds:
+            hits.append(fd)
+            raise failure
+        return real_fstat(fd)
+
+    monkeypatch.setattr(da, "_open_named_version", remember_checked_open)
+    monkeypatch.setattr(os, "fstat", fstat_with_eio)
+    if case == "case2":
+        _assert_check_error(lay, _resolve(lay, case))
+    else:
+        with pytest.raises(OSError, match="injected") as ei:
+            _resolve(lay, case)
+        assert ei.value is failure and ei.value.errno == errno.EIO
+    assert len(hits) == 1 and hits == checked_fds
 
 
 def test_item1_case1_keeps_its_class_and_chains_the_lookup_error(lay, monkeypatch):

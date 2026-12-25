@@ -231,6 +231,42 @@ def _count_records_stream(f, path: str) -> int:
     return len(data)
 
 
+def _sha256_bytes(data: bytes, path: str) -> str:
+    with io.BytesIO(data) as stream:
+        stream.name = path
+        return _sha256_stream(stream)
+
+
+def _count_records_bytes(data: bytes, path: str) -> int:
+    # Use the same default encoding and newline handling as open(path, "r").
+    with io.TextIOWrapper(io.BytesIO(data)) as text:
+        return _count_records_stream(text, path)
+
+
+class _SizedRead:
+    """Count bytes delivered to the digester, including on non-seekable files."""
+
+    def __init__(self, stream):
+        self.stream = stream
+        self.name = stream.name
+        self.size = 0
+
+    def read(self, size: int) -> bytes:
+        chunk = self.stream.read(size)
+        self.size += len(chunk)
+        return chunk
+
+
+def _read_direct_identity(path: str, verify_record_count: bool) -> tuple[int, str, Optional[bytes]]:
+    with open(path, "rb") as f:
+        if not verify_record_count:
+            reader = _SizedRead(f)
+            sha = _sha256_stream(reader)
+            return reader.size, sha, None
+        data = f.read()
+    return len(data), _sha256_bytes(data, path), data
+
+
 def local_node_identity() -> str:
     """The node name used in every failure message.
 
@@ -613,43 +649,43 @@ def _frozen_from_pointer_manifest(
     _require_containment(publication_dir, target, pointer_path, strict_lookup=strict_lookup)
 
     # ---- re-derive identity from the bytes on disk --------------------------
-    actual_size = os.path.getsize(target)
-    claimed_size = int(manifest["size_bytes"])
-    if actual_size != claimed_size:
-        raise DatasetIdentityError(
-            f"published version {target!r} is {actual_size} bytes, manifest "
-            f"claims {claimed_size}. Size is the cheap truncation check and it "
-            f"failed; refusing before any digest work."
-        )
-
     # F2 fix round 2 (ATTACK_s440a BREAK-1; owner 2026-12-19 18:46 point 1):
     # one non-blocking open, the open fd fstat'ed, anything but a regular file
-    # refused before a byte is read; the digest and the record count are read
-    # from that same open, so a FIFO swapped in after the check cannot block.
+    # refused before a byte is read, so a FIFO swapped in after the check cannot block.
     with _open_named_version(target, pointer_path) as f:
-        actual_sha = _sha256_stream(f)
-        if actual_sha != manifest_sha:
+        opened_size = os.fstat(f.fileno()).st_size
+        claimed_size = int(manifest["size_bytes"])
+        if opened_size != claimed_size:
             raise DatasetIdentityError(
-                f"published version {target!r} sha256 {actual_sha} does not match "
-                f"the pointer manifest's {manifest_sha}. The immutable version file "
-                f"has been altered, or the manifest points at the wrong bytes."
+                f"published version {target!r} is {opened_size} bytes, manifest "
+                f"claims {claimed_size}. Size is the cheap truncation check and it "
+                f"failed; refusing before any digest work."
             )
+        data = f.read()
 
-        claimed_records = int(manifest["record_count"])
-        if verify_record_count:
-            f.seek(0)
-            text = io.TextIOWrapper(f)      # as open(target, "r"): same decode
-            try:
-                actual_records = _count_records_stream(text, target)
-            finally:
-                text.detach()
-            if actual_records != claimed_records:
-                raise DatasetIdentityError(
-                    f"published version {target!r} holds {actual_records} records, "
-                    f"manifest claims {claimed_records}"
-                )
-        else:
-            actual_records = claimed_records
+    actual_size = len(data)
+    if actual_size != claimed_size:
+        raise DatasetIdentityError(
+            f"published version {target!r}: read {actual_size} bytes, "
+            f"manifest claims {claimed_size}"
+        )
+    actual_sha = _sha256_bytes(data, target)
+    if actual_sha != manifest_sha:
+        raise DatasetIdentityError(
+            f"published version {target!r} sha256 {actual_sha} does not match "
+            f"the pointer manifest's {manifest_sha}. The immutable version file "
+            f"has been altered, or the manifest points at the wrong bytes."
+        )
+
+    claimed_records = int(manifest["record_count"])
+    actual_records = claimed_records
+    if verify_record_count:
+        actual_records = _count_records_bytes(data, target)
+        if actual_records != claimed_records:
+            raise DatasetIdentityError(
+                f"published version {target!r} holds {actual_records} records, "
+                f"manifest claims {claimed_records}"
+            )
 
     return FrozenDataset(
         dataset_logical_name="daily3",
@@ -864,8 +900,7 @@ def resolve_dataset_path(
                 f"dataset version {abs_path!r} does not exist on node "
                 f"{local_node_identity()!r}"
             )
-        size = os.path.getsize(abs_path)
-        sha = sha256_file(abs_path)
+        size, sha, data = _read_direct_identity(abs_path, verify_record_count)
         digest12 = VERSION_FILENAME_RE.match(basename).group("digest12")
         if sha[:12] != digest12:
             raise DatasetIdentityError(
@@ -873,7 +908,7 @@ def resolve_dataset_path(
                 f"the content digest starts {digest12!r}. The file is not the "
                 f"version its name says it is."
             )
-        records = count_records(abs_path) if verify_record_count else -1
+        records = _count_records_bytes(data, abs_path) if data is not None else -1
         pointer = pointer_manifest or os.path.join(parent, POINTER_MANIFEST_NAME)
         manifest_sha = beside_sha = beside_status = None
         # F2 fix round 3 (owner 2026-12-19 9:02 PM, item 2; L9): an explicit stat.
@@ -907,13 +942,14 @@ def resolve_dataset_path(
             f"dataset {abs_path!r} does not exist on node "
             f"{local_node_identity()!r}"
         )
+    size, sha, data = _read_direct_identity(abs_path, verify_record_count)
     return FrozenDataset(
         dataset_logical_name=os.path.splitext(basename)[0],
         path=abs_path,
         filename=basename,
-        sha256=sha256_file(abs_path),
-        size_bytes=os.path.getsize(abs_path),
-        record_count=count_records(abs_path) if verify_record_count else -1,
+        sha256=sha,
+        size_bytes=size,
+        record_count=_count_records_bytes(data, abs_path) if data is not None else -1,
         resolution_source="explicit",
         frozen_utc=_utc_now_iso(),
         frozen_on_node=local_node_identity(),

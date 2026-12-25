@@ -269,31 +269,29 @@ def test_break1_case1_refuses_promptly_when_pointer_names_a_fifo(tmp_path):
 
 # ------------------------------------------------------------------ item 2: version file
 
-@pytest.mark.xfail(strict=True, reason="GAP-3 (s440a), master-list row 'F2 GAP-3: size and record "
-                   "count from other bytes' (not in round 2, owner 2026-12-19 18:46 point 4); "
-                   "pre-existing at f7546c4: the record's "
-                   "size_bytes is read before the digest; the round-1 check re-derives size but "
-                   "does not compare it with the record, so a manifest is recorded beside a size "
-                   "taken from other bytes")
 def test_gap3_manifest_never_recorded_beside_a_size_from_other_bytes(lay, monkeypatch):
-    A = lay["v1"][3]
-    B = A + b" " * 7
+    original = lay["v1"][3]
+    other = b"[0]"
+    assert len(other) != len(original)
     with open(lay["ex"], "wb") as f:
-        f.write(B)
-    real = os.path.getsize
+        f.write(other)
+    replacement = lay["ex"] + ".replacement"
+    with open(replacement, "wb") as f:
+        f.write(original)
+    hits = []
 
-    def getsize(p):
-        r = real(p)
-        if p == lay["ex"]:
-            with open(p, "rb") as f:
-                if f.read() == B:
-                    with open(p, "wb") as g:
-                        g.write(A)
-        return r
-    monkeypatch.setattr(os.path, "getsize", getsize)
+    def open_after_swap(path, mode="r"):
+        if path == lay["ex"] and mode == "rb" and not hits:
+            os.replace(replacement, path)
+            hits.append(path)
+        return open(path, mode)
+
+    monkeypatch.setattr(da, "open", open_after_swap, raising=False)
     fr = da.resolve_dataset_path(lay["ex"])
-    assert not (fr.manifest_sha256 is not None and fr.size_bytes != len(A)), (
-        fr.size_bytes, len(A), fr.manifest_sha256)
+    assert hits == [lay["ex"]]
+    with open(lay["ptr"], "rb") as f:
+        assert fr.manifest_sha256 == _sha(f.read())
+    assert fr.size_bytes == len(original)
 
 
 # ------------------------------------------------------------------ item 4: today's table

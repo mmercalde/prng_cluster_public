@@ -1,0 +1,45 @@
+# M1 item 9 landing set (s803a). Base ebb6f688efc8799fb95d4d133ac5dfed2c719c78.
+# 22 repository paths in ONE commit, made by the owner's hand. sha256 = the file after the commit, on ebb6f68.
+# scripts/owner_land.py refuses 1: miner/dataset_authority.py (under HAND_LANDED_DIRS "miner/", :87, and in
+#   GOVERNED_FILES, scripts/gate12_parity_gate.py:179; check_governed :536-550). It refuses the whole plan on
+#   any failed check (:31-35), so the whole commit is made by hand, the exchange inside it (decided).
+#   The other 21 are not refused by that check. The exchange files are outside owner_land.py's --exchange mode,
+#   which takes only Beta's LEDGER.md, DEFERRED.md, to_beta/ and from_beta/ (:26-29, :89-92).
+#
+# the package (source: package_i09_land.diff, byte for byte package_lx09.diff)
+modify  28f63220982db2d0d3ff2fec4c359be75ad73caba61800273de332d69ab3fc80  miner/dataset_authority.py   BY HAND (refused by owner_land.py)
+modify  933543ab713de07058ad9a5eba6b5ca6fb36d3593200c2894a9e0d9aeab80482  tests/attack_s440a/test_s440a_f2_attack2.py
+modify  0c8c808c7b21b63b2587ea57836babba6524efd3606e6dc390798593b3613f0e  tests/test_f2_r3_lookup.py
+new     ad5e3c50f4f1eca8ab8cc72ad26b22162edb890409429e2e20de27bd5bd98374  tests/test_b181_dataset_single_read.py
+#
+# the to-do (source: todo_edit.diff; valid on ebb6f68 only, see READY "Landing order")
+modify  8b6c829ed3835d5c192d57a9856de44e651ec80e35ffc2f7f0d0369982143ff6  docs/TODO_CONSOLIDATED.md
+#
+# the exchange (source: exchange/ in this folder)
+modify  5dda594f7f41252c99698b116ae943eb42fb57e4a6359a829cb8c26116495e34  docs/exchange/GEMINI_LEDGER.md  <- exchange/gemini_ledger_i09.diff (valid while the X-M1-ITEM19 line is the last)
+new     7c13da6e5000584f27a404d41f69662547edd82b7b7de846ea07b5e13c7b18d7  docs/exchange/to_gemini/X-M1-ITEM9_R1_ALPHA_REVIEW_REQUEST_dataset_record.md  <- exchange/to_gemini/
+new     afd2ad19d0bf85de7260aac553021764d91543e2b50b816ef30f4a9e259c1515  docs/exchange/from_gemini/X-M1-ITEM9_R1_GEMINI_REVIEW.md  <- exchange/from_gemini/
+#
+# the records (source: records/m1_item9_fix1_20261224/; the folder READY_lx09's own SHA256SUMS names)
+new     0a8132a12ce5c318f07c65ce5298534afe8eea3d8ec5735810db65fc30f329d5  docs/drafts/m1_item9_fix1_20261224/package_lx09.diff
+new     7881550eb2ddb04b3c3d3242491ab7bd3821bbb74ce7994e80d7baca3df43e5d  docs/drafts/m1_item9_fix1_20261224/delta_since_lb09.diff
+new     cae4fc23aae0d511f13160624937f50b19b3679b7cf574cc6a93d0fbb30e695c  docs/drafts/m1_item9_fix1_20261224/READY_lx09.md
+new     2db9a7349c9a9ba0745382ce2f4dd8801a77f269f5355c97b84cb1d0aefe0b25  docs/drafts/m1_item9_fix1_20261224/SHA256SUMS
+new     2d889ee555e7c4aee73d5a231a55a7d7333639ecb555159ee77325570c677880  docs/drafts/m1_item9_fix1_20261224/ATTACK_l013a_item9.md
+new     8d7d2cb6085c815c2f5005f7e5f10438bdf2d29e060b172cd149f02240c78f70  docs/drafts/m1_item9_fix1_20261224/ATTACK_l099a.md
+#
+# this folder's top level
+new     see SHA256SUMS  docs/drafts/m1_item9_landing_set_s803a/READY_i09_land.md
+new     see SHA256SUMS  docs/drafts/m1_item9_landing_set_s803a/PROOF_LIST_i09.md
+new     see SHA256SUMS  docs/drafts/m1_item9_landing_set_s803a/HAND_LANDING_i09.md
+new     see SHA256SUMS  docs/drafts/m1_item9_landing_set_s803a/REPORT_s803a.md
+new     see SHA256SUMS  docs/drafts/m1_item9_landing_set_s803a/landing_paths.txt
+new     see SHA256SUMS  docs/drafts/m1_item9_landing_set_s803a/package_i09_land.diff
+new     see SHA256SUMS  docs/drafts/m1_item9_landing_set_s803a/todo_edit.diff
+new     see SHA256SUMS  docs/drafts/m1_item9_landing_set_s803a/SHA256SUMS
+#
+# Not landed: this folder's exchange/ and records/ (sources; delete after their byte check, proof routine
+# item 5). Not given and not landed: READY_lb09.md (the first package's READY; the Gemini request's copy folder
+# docs/drafts/item9_gemini_r1_20261224/ is cited by Gemini and is not on main), l013a's compare_records_item9.py
+# and test_l013a_item9.py, l099a's probes and logs (probe_l099a.py, mut.py, rt.sh, cli_compare_l099a.sh, logs/),
+# the builder's scratch /tmp/lx09-ebb6f68 on SER8. No .py file outside the package's own is landed.
