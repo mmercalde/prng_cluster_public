@@ -13,8 +13,9 @@ utils/draw_source_decide.py; this program never repeats them.
                      later passed as never drawn (U4_CHECKLIST_LINES, U4-1).
 
 It never releases, never moves a pointer, never changes a stored draw, starts no pipeline run.
-Two parts are not on main and are passed in: the fetch transport and U3's writer. Without them
-every run that would fetch is refused before any request.
+The fetch transport is passed in; the command itself has none yet. The real stage
+(scripts/stage_release.py) is used only while configs/real_stream.json is there. Without a
+transport, and for --stage without the real stage, a run is refused before any request.
 
 Every fetch happens inside pool_contract.outcome_known_intake: the time and the intent line come
 first, the pages stay in memory, the known lines are durable before any page byte reaches disk.
@@ -30,6 +31,7 @@ import fcntl
 import hashlib
 import json
 import os
+import re
 import secrets
 import sys
 import time
@@ -80,7 +82,7 @@ class NothingSeen(Exception):
 
 @dataclass(frozen=True)
 class StageRequest:
-    """What U4 hands to U3. U3's own contract is not on main: a stand-in until it lands."""
+    """What U4 hands to U3 (scripts/stage_release.py, RealStager.stage)."""
     root: str
     rows: tuple = field(repr=False)    # new records in stored order: date, session, draw
     base_version_id: str = field(repr=False)
@@ -90,7 +92,7 @@ class StageRequest:
     run_id: str
     stage_report_path: str
     stage_report_sha256: str
-    image_look: object                 # U3 looks again directly before a version file
+    image_look: object                 # U3 looks again, under its lock, before a version file
 
 
 @dataclass(frozen=True)
@@ -179,6 +181,7 @@ class Run:
         self.status = {}
         self.folder = self.run_id = self.link = None
         self.written, self.records = {}, {}
+        self.stage_code = {}         # the stage's own word, when it says more than its status
 
     # .. guards ..
     def _trial(self, rel, floor, locks):
@@ -605,6 +608,13 @@ class Run:
         info, fetched = self.intake(plan, base)
         # only from here on may a byte of a page reach disk
         self.store_pages(fetched)
+        # a release can land while the pages are fetched. Stored draws are never rechecked (owner
+        # 2026-12-21): from here on the run goes by the version that is released now
+        try:
+            base = read_authority(self.root)
+        except Stop as e:
+            self.finish(e.code)
+            raise
         try:
             dec = D.decide(D.DecisionInput(
                 units=tuple(f.unit for f in fetched), published=base["stored"],
@@ -630,7 +640,7 @@ class Run:
         result, label = "DRY_RUN", None
         if self.stage:
             result, label = self.hand_over(dec, rows, base, info, path, report)
-        self.finish("OK", stage_result=result, staged=label, append=len(rows))
+        self.finish("OK", stage_result=result, staged=label, append=len(rows), **self.stage_code)
         approvals = self.floor.approval_sha
         self.put("step_record.json", G.dump({
             "schema": "tfm.scraper_6p2.step_record.v1", "run_id": self.run_id,
@@ -670,10 +680,14 @@ class Run:
                 base_sha256=base["id"].sha256, new_lineage=dec.new_lineage,
                 known_utc=info["known_utc"], run_id=self.run_id, stage_report_path=str(path),
                 stage_report_sha256=hashlib.sha256(report).hexdigest(),
-                image_look=self.image.look))
+                image_look=self.image.look_held))
             status, name = res.status, res.version_id
         except Exception:                      # its message can name a staged file
             status, name = "REFUSED", None
+        else:                                  # a fixed word only: no name, digest or value
+            code = getattr(res, "code", None)
+            if type(code) is str and code != status and re.fullmatch(r"[A-Z_]{1,40}", code):
+                self.stage_code = {"stage_code": code}
         if status not in ("STAGED", "NO_CHANGE", "WAITS"):
             return "REFUSED", None
         if status != "STAGED":
@@ -739,8 +753,24 @@ def parse_args(argv):
     return a
 
 
+def real_stager(root):
+    """The real stage, or None while the owner's config of the real stream is absent. The stage asks
+    the config again after the fetch; one that is damaged or is for another stream ends the run here,
+    before any request."""
+    from scripts import stage_release as SR
+    if not os.path.lexists(REPO / SR.REAL_CONFIG_REL):
+        return None
+    try:
+        binding = SR.load_real_binding(REPO)
+    except SR.Refused as e:                    # a fixed word
+        raise Stop(str(e)) from None
+    if (binding.root, binding.lineage) != (root, read_authority(root)["id"].dataset_lineage_id):
+        raise Stop("REAL_BINDING_MISMATCH")
+    return SR.RealStager(REPO)
+
+
 def main(argv=None, env=None):
-    env = env or Env()
+    own, env = env is None, env or Env()
     run = None
     try:
         a = parse_args(argv)
@@ -749,6 +779,8 @@ def main(argv=None, env=None):
         path = a.config or Path(a.root) / CONFIG_REL
         cfg = load_config(path)
         run = Run(env, a.root, cfg, a.stage, a.withhold, EV.input_name(path, a.root))
+        if own and a.stage:
+            env.stager = real_stager(run.root)
         return run.go()
     except ConfigError as e:
         stop = Stop("CONFIG_REFUSED", names=e.problems)

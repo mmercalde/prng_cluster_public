@@ -55,8 +55,23 @@ Modes (one at a time; --dry-run is the default):
 
 Writes are for practice streams only: --source vault:<path> (the vault outside the root), a stream
 lineage 'practice-<stream_id>-L<nnn>', and a root that holds no legacy alias daily3.json and is
-not the repository root. Real read-only status requires an explicit mode and an owner binding
-from the trusted caller. Real writes remain disabled. Nothing prints a draw value.
+not the repository root. Nothing prints a draw value.
+
+The real stream (M1 item 6) is off while configs/real_stream.json is absent: every real mode then
+answers REAL_DISABLED before any stream file is opened. The owner lands that file by hand. With it:
+    --real              the read-only status. NOT READY: STAGE_AT_WORK (exit 3) in the moment in which
+                        a stage writes its version file; --release answers the same then. What a
+                        killed stage left is named, with the command that clears it.
+    --real --release    the same release as above (one way through, do_release) with the real
+                        pointer reader, the bounds of _append_bounds, and the stage report with
+                        its source decision checked again. The first release needs --backlog and
+                        the owner's approval file from data/dataset_staging/approvals/;
+                        --backlog releases without grades. The delay and the arm come from the
+                        config, never from the command line.
+    RealStager.stage    the real stage, called in process by the scraper only. --real --stage on the
+                        command line stays REAL_WRITES_DISABLED.
+In real mode every printed line passes _LastCheck: no version name or digest of an unreleased
+version is shown, and an unexpected error is one fixed code.
 
 Exit codes: 0 done (or nothing to do), 2 refused (usage, guard, bad state, --release with no
 --primary-arm or an empty or whitespace-only one, an owner notice that cannot be written), 3 not ready (a pending candidate on
@@ -64,18 +79,22 @@ Exit codes: 0 done (or nothing to do), 2 refused (usage, guard, bad state, --rel
 settled (PENDING, ERROR_STALE, ERROR_SEAL_UNPROVEN, unknown, none), or the delay).
 """
 import argparse
+import base64
 import contextlib
+import fcntl
 import io
 import json
 import os
 import re
 import stat
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from pathlib import Path
 
 SCHEMA_DELAY = "tfm.e2e.release_delay.v1"
 EXIT_OK, EXIT_REFUSED, EXIT_NOT_READY = 0, 2, 3
+REAL_CONFIG_REL = "configs/real_stream.json"           # landed by the owner by hand
 
 
 def build_parser():
@@ -87,7 +106,12 @@ def build_parser():
     m.add_argument("--release", "--re", action="store_true", help="release a graded candidate")
     ap.add_argument("--root", required=True, help="the stream root (practice only in v1)")
     ap.add_argument("--stream-id", required=True, help="practice stream id ([a-z0-9_-])")
-    ap.add_argument("--real", action="store_true", help="request owner-bound real status")
+    ap.add_argument("--real", action="store_true", help="the real stream: status, or --release "
+                    f"(off while {REAL_CONFIG_REL} is absent)")
+    ap.add_argument("--backlog", action="store_true", help="--real --release without grades")
+    ap.add_argument("--owner-approval", default=None, help="the owner's approval file (the first "
+                    "real release only)")
+    ap.add_argument("--owner-approval-sha256", default=None, help="the sha256 of that file")
     ap.add_argument("--source", default=None, help="vault:<path> (--stage)")
     ap.add_argument("--delay-config", default=None, help=f"JSON {{schema: {SCHEMA_DELAY}, "
                     "release_delay_seconds}} (--release, and --dry-run readiness)")
@@ -96,11 +120,11 @@ def build_parser():
     return ap
 
 
-# The standalone CLI has no binding provider. Refuse before loading project modules.
+# With no real config the CLI refuses before loading project modules.
 _cli_args = None
 if __name__ == "__main__":
     _cli_args = build_parser().parse_args()
-    if _cli_args.real:
+    if _cli_args.real and not os.path.lexists(Path(__file__).resolve().parents[1] / REAL_CONFIG_REL):
         print("REFUSED: REAL_DISABLED", file=sys.stderr, flush=True)
         sys.exit(EXIT_REFUSED)
 
@@ -123,10 +147,16 @@ POOL_GRADES_REL = "predictions/pool_grades.jsonl"
 RELEASE_RECORD_REL = "predictions/release_record.jsonl"
 OWNER_NOTICES_REL = "predictions/" + PC.OWNER_NOTICES_NAME          # row B133
 STAGE_LOCK_REL = "predictions/stage_release"
+STAGING_REL = "data/dataset_staging"
+APPROVALS_REL = STAGING_REL + "/approvals"
+SCRAPER_CONFIG_REL = "configs/scraper_6p2.json"        # under the root: the draw times
+SCHEMA_REAL_STREAM = "tfm.e2e.real_stream.v1"
+SCHEMA_STAGE_REPORT = "tfm.scraper_6p2.stage_report.v1"
+FIRST_DRAW_KEY = ("2000-01-01", "evening")
 SCHEMA_RELEASE = "tfm.e2e.release_record.v1"
 STREAM_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 REAL_LINEAGE_RE = re.compile(r"daily3-combined-L[0-9]{3}")
-STRICT_VERSION_FILE_RE = re.compile(r"daily3-[0-9]{8}T[0-9]{12}Z-[0-9a-f]{12}\.json")
+STRICT_VERSION_FILE_RE = re.compile(r"daily3-([0-9]{8}T[0-9]{12})Z-([0-9a-f]{12})\.json")
 
 
 class Refused(Exception):
@@ -138,6 +168,18 @@ class NotReady(Exception):
 
 
 @dataclass(frozen=True)
+class RealReleaseSettings:
+    """What a real release or stage needs besides the binding (load_real_binding fills it)."""
+
+    delay_config: Path
+    primary_arm: str
+    bootstrap_sha256: str
+    bootstrap_count: int
+    reservation_config_sha256: str
+    real_config_sha256: str
+
+
+@dataclass(frozen=True)
 class RealStreamBinding:
     """Owner binding supplied by trusted Python configuration, never by CLI arguments."""
 
@@ -146,6 +188,7 @@ class RealStreamBinding:
     stream_id: str
     lineage: str
     root_digests: frozenset[str]
+    settings: RealReleaseSettings | None = None       # None: status only, real writes refused
 
     def __post_init__(self):
         digests = frozenset(self.root_digests)
@@ -161,10 +204,11 @@ class RealStreamBinding:
         object.__setattr__(self, "root_digests", digests)
 
     @classmethod
-    def for_root(cls, root, *, stream_id, lineage, root_digests):
+    def for_root(cls, root, *, stream_id, lineage, root_digests, settings=None):
         root = Path(root).resolve(strict=True)
         identity = root.stat()
-        return cls(root, (identity.st_dev, identity.st_ino), stream_id, lineage, root_digests)
+        return cls(root, (identity.st_dev, identity.st_ino), stream_id, lineage, root_digests,
+                   settings)
 
     def verify_root(self):
         try:
@@ -174,6 +218,117 @@ class RealStreamBinding:
         if (not stat.S_ISDIR(info.st_mode) or (info.st_dev, info.st_ino) != self.root_identity
                 or self.root.resolve() != self.root):
             raise Refused("STREAM_ISOLATION")
+
+
+def load_real_binding(repo_root):
+    """The one loader of the real stream's config, for the release and the stage. Absent:
+    REAL_DISABLED. Anything wrong in it, or in the reservation it leans on: REAL_BINDING_INVALID.
+    The root digest is read from the committed reservation, by its own reader, never copied here."""
+    from utils import gate_reservation
+
+    repo = Path(repo_root).resolve()
+    path = repo / REAL_CONFIG_REL
+    if not os.path.lexists(path):
+        raise Refused("REAL_DISABLED")
+    names = {"schema", "root", "stream_id", "lineage", "delay_config", "primary_arm"}
+    binding = None
+    try:
+        raw = path.read_bytes()
+        o = json.loads(raw.decode("ascii"), object_pairs_hook=_unique_pointer_fields)
+        committed = gate_reservation.load_reservation(repo / gate_reservation.DEFAULT_CONFIG_REL)
+        reserved = committed["reservation"]
+        delay = (repo / o["delay_config"]).resolve(strict=True)
+        if (set(o) == names and all(type(v) is str and v.strip() for v in o.values())
+                and o["schema"] == SCHEMA_REAL_STREAM and os.path.isabs(o["root"])
+                and os.path.realpath(o["root"]) == o["root"]
+                and not os.path.isabs(o["delay_config"]) and repo in delay.parents and delay.is_file()):
+            binding = RealStreamBinding.for_root(
+                o["root"], stream_id=o["stream_id"], lineage=o["lineage"],
+                root_digests={reserved["dataset_sha256"]},
+                settings=RealReleaseSettings(delay, o["primary_arm"], reserved["dataset_sha256"],
+                                             reserved["record_count"], committed["config_sha256"],
+                                             PC.sha256_bytes(raw)))
+    except Exception:                          # its text could quote the file
+        binding = None
+    if binding is None:
+        raise Refused("REAL_BINDING_INVALID")
+    return binding
+
+
+class _LastCheck:
+    """Real mode: stdout and stderr both go through one of these, whole lines at a time. A version
+    name becomes its staged label until open_name() says that it is released; a noted digest, and
+    its first 12 digits, become the label too."""
+
+    NAME = re.compile(r"daily3-[0-9]{8}T[0-9]{12}Z-[0-9a-f]{12}(?:\.json)?")
+
+    def __init__(self):
+        self.digests, self.released = {}, set()
+
+    def note(self, version):
+        self.note_name(version.version_id, version.sha256, version.manifest_sha256)
+
+    def note_name(self, version_id, sha256, *more):
+        for digest in (sha256, *more, sha256[:12]):
+            self.digests[digest] = (self.label(version_id), version_id)
+
+    def open_name(self, version):
+        self.released.add(version.version_id)
+
+    @staticmethod
+    def label(name):
+        from utils.staged_label import staged_label
+        return staged_label(name)
+
+    def clean(self, text):
+        text = self.NAME.sub(lambda m: m[0] if m[0].removesuffix(".json") in self.released
+                             else self.label(m[0]), text)
+        for digest, (label, version_id) in self.digests.items():
+            if version_id not in self.released:
+                text = re.sub(digest, label, text, flags=re.IGNORECASE)
+        return text
+
+    def clean_notice(self, notice):
+        """An owner notice written before the release: the version's label in the place of its name
+        and digest. notice_key stays the grader's, so one key still has one notice."""
+        out = {k: v for k, v in notice.items()
+               if k not in ("grading_version_id", "grading_dataset_sha256")}
+        out = json.loads(self.clean(json.dumps(out)))
+        return dict(out, notice_key=notice["notice_key"],
+                    staged_label=self.label(notice["grading_version_id"]))
+
+    @contextlib.contextmanager
+    def on_output(self):
+        with contextlib.redirect_stdout(_CheckedLines(self, sys.stdout)) as out, \
+                contextlib.redirect_stderr(_CheckedLines(self, sys.stderr)) as err:
+            try:
+                yield self
+            finally:
+                out.end()
+                err.end()
+
+
+class _CheckedLines(io.TextIOBase):
+    def __init__(self, check, stream):
+        self.check, self.stream, self.kept = check, stream, ""
+
+    def writable(self):
+        return True
+
+    def write(self, text):
+        *lines, self.kept = (self.kept + text).split("\n")
+        for line in lines:
+            self.stream.write(self.check.clean(line) + "\n")
+        return len(text)
+
+    def flush(self):                           # an unfinished line waits: a name could be cut in two
+        self.stream.flush()
+
+    def end(self):
+        if self.kept:
+            self.stream.write(self.check.clean(self.kept))
+            self.kept = ""
+        self.stream.flush()
 
 
 def say(msg):
@@ -228,7 +383,24 @@ def _check_version_file(path, *, real=False):
         raise Refused("NOT_A_VERSION_NAME" if real else "STREAM_ISOLATION")
 
 
-def _check_stream_files(p, *, real=False):
+def _own_part(path):
+    """The second name that _write_new_file gives a version file for a moment, and leaves there when
+    it is killed in that moment: `.<name>.<pid>.part`, in the same folder, on the same file, and no
+    third name. Anything else: None."""
+    info = path.lstat()
+    if stat.S_ISREG(info.st_mode) and info.st_nlink == 2:
+        own = re.compile(rf"\.{re.escape(path.name)}\.[0-9]+\.part")
+        for f in path.parent.iterdir():
+            try:
+                if own.fullmatch(f.name) and os.path.samestat(f.lstat(), info):
+                    return f
+            except FileNotFoundError:                  # its stage has just taken it away
+                pass
+    return None
+
+
+def _check_stream_files(p, *, parts, real=False):
+    """`parts`, a list, takes the names that _own_part finds."""
     paths = [path for key, path in p.items() if key != "root"]
     paths += [PC.lock_path(p[key]) for key in ("lock", "known", "grades", "notices")]
     paths.append(PC.lock_path(PC.intake_lock_path(p["known"])))
@@ -236,7 +408,11 @@ def _check_stream_files(p, *, real=False):
         _isolated_file(path)
     for path in p["root"].iterdir():
         if VERSION_FILENAME_RE.match(path.name):
-            _check_version_file(path, real=real)
+            part = _own_part(path) if STRICT_VERSION_FILE_RE.fullmatch(path.name) else None
+            if part is None:
+                _check_version_file(path, real=real)
+            else:
+                parts.append(part)
 
 
 def _lineage_ok(lineage, stream_id):
@@ -298,35 +474,195 @@ def _read_real_pointer(path, binding):
     return frozen, rows
 
 
+def _real_paths(binding, parts):
+    """The binding still holds and every stream file is a plain file of the root. `parts` takes the
+    second names of a write of ours that is at work now, or was killed."""
+    binding.verify_root()
+    p = stream_paths(binding.root)
+    _check_stream_files(p, real=True, parts=parts)
+    return p
+
+
+def _settle_real_paths(binding):
+    """The same, for a caller that holds the stage lock. No stage is at work then, so such a second
+    name is what a killed one left: it is taken away."""
+    parts = []
+    _real_paths(binding, parts)
+    for part in parts:
+        os.unlink(part)                        # lost in a power cut: the next caller does it again
+
+
+def _stage_at_work(p):
+    """Somebody holds the stage lock now. Asked without waiting; the lock is let go at once."""
+    try:
+        fd = os.open(PC.lock_path(p["lock"]), os.O_RDONLY)
+    except FileNotFoundError:
+        return False
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return False
+    except BlockingIOError:
+        return True
+    finally:
+        os.close(fd)
+
+
+def _same_config(binding, repo_root):
+    """The config again, once a lock is held: the wait for it has no end. Gone: REAL_DISABLED.
+    Damaged, or changed in any way: REAL_BINDING_INVALID."""
+    if load_real_binding(repo_root) != binding:
+        raise Refused("REAL_BINDING_INVALID")
+
+
+def _require_successor(current, candidate):
+    if candidate.predecessor_sha256 != current.sha256:
+        raise Refused("REAL_LINEAGE_UNPROVEN")
+    if _published_before(candidate.published_utc, current.published_utc):
+        raise Refused("REAL_STATUS_INVALID")
+
+
+def _append_bounds(current_rows, candidate_rows):
+    """REV9 5.5: what a real version may add to the released one. Called at the stage, when a file
+    left by a crash is taken over, and at the release, each time on the exact rows. Stored order has
+    the evening of a date before its midday, so "ends on an evening" is asked in time order."""
+    from utils import dataset_publication as publication
+
+    n = len(current_rows)
+    new = candidate_rows[n:]
+    good = False
+    try:
+        publication._require_records(new)
+        publication._require_order(candidate_rows)
+        keys = [PC.draw_key(r) for r in new]
+        good = (n > 0 and new and candidate_rows[:n] == current_rows
+                and min(k[0] for k in keys) > current_rows[-1]["date"]
+                and max(keys, key=PC.time_order_key)[1] == "evening"
+                and all(PC.time_order_key(k) >= PC.time_order_key(FIRST_DRAW_KEY) for k in keys))
+    except (DatasetAuthorityError, ValueError, TypeError, KeyError, AttributeError):
+        good = False
+    if not good:
+        raise Refused("REAL_LINEAGE_UNPROVEN")
+    return keys
+
+
+def _check_source_decision(p, report, released, keys):
+    """The owner's source rules (2026-12-21; utils/draw_source_decide.py), read back from the bound
+    stage report; no site is asked. Every added draw has one accepted decision that the rules allow,
+    was held when its pages were asked for, and every calendar slot between the last released draw
+    and the last added one is added or written down as never drawn."""
+    from utils import draw_source_decide as D
+    from utils.scraper_config import ConfigError, load_config
+
+    try:
+        schedule = load_config(p["root"] / SCRAPER_CONFIG_REL).settings.schedule
+    except ConfigError:
+        raise Refused("SCRAPER_CONFIG_INVALID") from None
+    decided = {}
+    for d in report["key_decisions"]:
+        decided.setdefault(d["key"], []).append(d)
+    never = set(report["never_drawn"])
+    not_added = never | set(report["waiting"]) | {x["key"] for x in report["held"] + report["deferred"]}
+    waited = {x["key"] for x in report["log"] if x["code"] == D.BACKUPS_AFTER_WAIT}
+    reach = min((g["first_date"] for g in report["pages"] if g["source"] == D.SRC_O), default="")
+
+    def deciders(key, text):
+        """The sites whose row counts for this draw: the official one alone (rule 2), or lottery.net
+        and a second backup (rule 5), before the official pages begin or after the wait (3, 4)."""
+        if len(decided.get(text, ())) != 1 or text in not_added:
+            return ()
+        words = decided[text][0]["sources"]
+        if decided[text][0]["code"] != D.ACCEPTED or set(words) != set(D.SOURCES):
+            return ()
+        if words[D.SRC_O] == D.AGREES:
+            return (D.SRC_O,)
+        pair = tuple(s for s in D.BACKUPS if words[s] == D.AGREES)
+        good = (words[D.SRC_O] in (D.NO_ROW, D.NOT_READ) and D.SRC_NET in pair and len(pair) > 1
+                and (key[0] < reach or text in waited))
+        return pair if good else ()
+
+    for key in keys:
+        # by the time of the page's own request: known_utc can come from an older adopted intent
+        asked = [[g["request_time"] for g in report["pages"]
+                  if g["source"] == site and g["outcome"] == "read"
+                  and g["first_date"] <= key[0] <= g["last_date"]]
+                 for site in deciders(key, _key_txt(key))]
+        if not asked or not all(asked):
+            raise Refused("DRAW_NOT_ACCEPTED")
+        if any(max(times) < D.scheduled_epoch(key, schedule) for times in asked):
+            raise Refused("DRAW_BEFORE_ITS_TIME")
+    slot, last = max(map(PC.draw_key, released), key=D.phys), max(keys, key=D.phys)
+    while D.phys(slot) < D.phys(last):
+        slot = D.next_slot(slot)
+        if slot not in keys and (_key_txt(slot) not in never or _key_txt(slot) in decided):
+            raise Refused("SLOT_NOT_WRITTEN_DOWN")
+
+
+def _check_stage_report(p, path, sha256, keys, run_id, released=None):
+    """The one stage report of the run that staged these keys. With the `released` rows its source
+    decision is read too. Returns its path under the root."""
+    good = False
+    try:
+        path = Path(path)
+        _isolated_file(path, required=True)
+        raw = path.read_bytes()
+        o = json.loads(raw)
+        good = (p["root"] / STAGING_REL in path.parents and PC.sha256_bytes(raw) == sha256
+                and o["schema"] == SCHEMA_STAGE_REPORT and type(run_id) is str and run_id
+                and o["run_id"] == run_id and o["append"] == [_key_txt(k) for k in keys])
+    except (Refused, OSError, ValueError, TypeError, KeyError, RecursionError):
+        good = False
+    if not good:
+        raise Refused("STAGE_REPORT_MISMATCH")
+    if released is not None:
+        try:
+            _check_source_decision(p, o, released, keys)
+        except (ValueError, TypeError, KeyError, AttributeError, OverflowError):
+            raise Refused("STAGE_REPORT_MISMATCH") from None       # a field is missing or not of its kind
+    return path.relative_to(p["root"]).as_posix()
+
+
+LEFT_OVER = "[dry-run] a stage that was killed left a second name of its version file; "
+
+
 def _real_status(a):
     binding = a.real_binding
-    if binding is None:
-        raise Refused("REAL_DISABLED")
     if a.stage or a.release:
         raise Refused("REAL_WRITES_DISABLED")
     if a.source is not None:
         raise Refused("REAL_STATUS_SOURCE")
+    if a.backlog or a.owner_approval is not None or a.owner_approval_sha256 is not None:
+        raise Refused("REAL_BINDING_MISMATCH")
     if Path(a.root).absolute() != binding.root or a.stream_id != binding.stream_id:
         raise Refused("REAL_BINDING_MISMATCH")
-    binding.verify_root()
-    p = stream_paths(binding.root)
-    _check_stream_files(p, real=True)
+    parts, still = [], []
+    p = _real_paths(binding, parts)
+    if parts:
+        # A second name that stands before and after a moment in which nobody held the stage lock was
+        # left by a killed stage. Taking it away is for the next command under the lock, not for a look.
+        if _stage_at_work(p):
+            raise NotReady("STAGE_AT_WORK")
+        _real_paths(binding, still)
+        if set(still) - set(parts):
+            raise NotReady("STAGE_AT_WORK")
     current, _ = _read_real_pointer(p["current"], binding)
     if not p["candidate"].exists():
         say("[dry-run] verified current; no candidate")
+        if still:
+            say(LEFT_OVER + "the next stage or --real --release clears it")
         return EXIT_OK
     candidate, _ = _read_real_pointer(p["candidate"], binding)
     if candidate.manifest_sha256 == current.manifest_sha256:
         say("[dry-run] candidate equals current")
-    elif candidate.predecessor_sha256 == current.sha256:
-        if _published_before(candidate.published_utc, current.published_utc):
-            raise Refused("REAL_STATUS_INVALID")
+    else:
+        _require_successor(current, candidate)
         from utils.staged_label import name_for_output
 
         label = name_for_output(candidate.version_id, None)
         say(f"[dry-run] {label} pending")
-    else:
-        raise Refused("REAL_LINEAGE_UNPROVEN")
+    if still:
+        say(LEFT_OVER + ("the next stage or --real --release clears it"
+                         if candidate.manifest_sha256 == current.manifest_sha256 else
+                         "the next --real --release clears it"))
     return EXIT_OK
 
 
@@ -499,6 +835,31 @@ def do_dry_run(a):
     return EXIT_OK
 
 
+def _version_of(rows, stamp):
+    """(body, sha256, version_id, filename) of a version file holding `rows`."""
+    body = json.dumps(rows, separators=(",", ":")).encode("ascii")
+    sha = PC.sha256_bytes(body)
+    version_id = f"daily3-{stamp}Z-{sha[:12]}"
+    filename = version_id + ".json"
+    if not VERSION_FILENAME_RE.match(filename):
+        raise Refused(f"version name {filename} fails the schema §2 grammar")
+    return body, sha, version_id, filename
+
+
+def _write_candidate(p, cur, filename, body, count, first, last, published, notes):
+    """The candidate pointer for a version file that is on disk."""
+    manifest = {
+        "manifest_schema_version": 1, "version_id": filename[:-5], "filename": filename,
+        "sha256": PC.sha256_bytes(body), "size_bytes": len(body), "record_count": count,
+        "first_draw": {"date": first[0], "session": first[1]},
+        "last_draw": {"date": last[0], "session": last[1]},
+        "published_utc": published, "dataset_lineage_id": cur.dataset_lineage_id,
+        "predecessor_sha256": cur.sha256,
+        "notes": notes,
+    }
+    _replace_file(p["candidate"], (json.dumps(manifest, indent=2, sort_keys=True) + "\n").encode("ascii"))
+
+
 def do_stage(a):
     p = guard_root(a.root, a.stream_id)
     vault = _vault_path(a.source, p["root"])
@@ -533,26 +894,13 @@ def do_stage(a):
             raise Refused("the clock is behind the known time or the released version; nothing "
                           "value-bearing was written")
         stamp, published = _stamp(pub_t)
-        body = json.dumps(rows + [row], separators=(",", ":")).encode("ascii")
-        sha = PC.sha256_bytes(body)
-        version_id = f"daily3-{stamp}Z-{sha[:12]}"
-        filename = version_id + ".json"
-        if not VERSION_FILENAME_RE.match(filename):
-            raise Refused(f"version name {filename} fails the schema §2 grammar")
+        body, sha, version_id, filename = _version_of(rows + [row], stamp)
         _write_new_file(p["root"] / filename, body)
         keys_all = ckeys + [key]
         first = min(keys_all, key=PC.time_order_key)
-        manifest = {
-            "manifest_schema_version": 1, "version_id": version_id, "filename": filename,
-            "sha256": sha, "size_bytes": len(body), "record_count": len(rows) + 1,
-            "first_draw": {"date": first[0], "session": first[1]},
-            "last_draw": {"date": key[0], "session": key[1]},
-            "published_utc": published, "dataset_lineage_id": cur.dataset_lineage_id,
-            "predecessor_sha256": cur.sha256,
-            "notes": {"k3_stage_run_id": info["run_id"], "source": f"practice:{a.stream_id}",
-                      "outcome_known_utc": info["known_utc"]},
-        }
-        _replace_file(p["candidate"], (json.dumps(manifest, indent=2, sort_keys=True) + "\n").encode("ascii"))
+        _write_candidate(p, cur, filename, body, len(rows) + 1, first, key, published,
+                         {"k3_stage_run_id": info["run_id"], "source": f"practice:{a.stream_id}",
+                          "outcome_known_utc": info["known_utc"]})
         chk = read_pointer(p["candidate"], a.stream_id)
         if chk.sha256 != sha:
             raise Refused("the candidate pointer does not resolve to the version just written")
@@ -562,6 +910,137 @@ def do_stage(a):
         f"{', adopted ' + str(len(info['adopted'])) + ' open intake(s)' if info['adopted'] else ''}); "
         f"grade it with --dataset-pointer {p['candidate']}")
     return EXIT_OK
+
+
+class _Waits(NotReady):
+    """The real stage cannot run now; nothing was written."""
+
+
+@dataclass(frozen=True)
+class RealStageResult:
+    """status: STAGED, NO_CHANGE, WAITS or REFUSED (the scraper's StageResult). version_id is for
+    the caller's memory only. code: a fixed word, never a name or a value."""
+
+    status: str
+    version_id: object = field(default=None, repr=False)
+    code: object = None
+
+
+class RealStager:
+    """The real stage: the scraper's one door (Env.stager). It moves no release pointer, makes no
+    fetch and no intake, and changes no version file. No exception leaves stage()."""
+
+    def __init__(self, repo_root=None):
+        self.repo = _REPO if repo_root is None else Path(repo_root)
+
+    def stage(self, req):
+        with _LastCheck().on_output() as check:
+            try:
+                status, version = self._stage(req, check)
+                if status == "STAGED":
+                    say(f"[stage] staged {check.label(version)}")
+                    return RealStageResult(status, version, status)
+                say("[stage] this version is the candidate already; nothing written")
+                return RealStageResult(status, None, status)
+            except NotReady as e:
+                status, text = "WAITS", str(e)
+                print(f"NOT READY: {text}", file=sys.stderr, flush=True)
+            except Refused as e:
+                status, text = "REFUSED", str(e)
+                print(f"REFUSED: {text}", file=sys.stderr, flush=True)
+            except Exception:                  # its text can name a staged file or quote a row
+                status, text = "REFUSED", "REAL_STATUS_INVALID"
+                print("REFUSED: REAL_STATUS_INVALID", file=sys.stderr, flush=True)
+            return RealStageResult(status, None, text if re.fullmatch(r"[A-Z_]+", text)
+                                   else "REAL_STATUS_INVALID")
+
+    def _stage(self, req, check):
+        from utils.scraper_guards import CLEAR
+
+        binding = load_real_binding(self.repo)
+        if Path(req.root).absolute() != binding.root:
+            raise Refused("REAL_BINDING_MISMATCH")
+        if req.new_lineage is not None:
+            raise Refused("REAL_LINEAGE")             # a root is not staged here
+
+        def read(path):
+            frozen, rows = _read_real_pointer(path, binding)
+            check.note(frozen)
+            return frozen, rows
+
+        new = [dict(r) for r in req.rows]
+        read(_real_paths(binding, [])["current"])      # refuse before the lock file is created
+        p = stream_paths(binding.root)
+        keys = [(r.get("date"), r.get("session")) for r in new]
+        report = _check_stage_report(p, req.stage_report_path, req.stage_report_sha256, keys,
+                                     req.run_id)
+        with PC.file_lock(p["lock"]):
+            _same_config(binding, self.repo)
+            _settle_real_paths(binding)
+            cur, rows = read(p["current"])
+            if req.base_sha256 != cur.sha256 or req.base_version_id != cur.version_id:
+                raise Refused("REAL_LINEAGE_UNPROVEN")
+            keys = _append_bounds(rows, rows + new)
+            # again under the lock, now with the decision: also for a file left by a crash (below)
+            _check_stage_report(p, req.stage_report_path, req.stage_report_sha256, keys, req.run_id,
+                                rows)
+            new = [{"date": r["date"], "session": r["session"], "draw": r["draw"]} for r in new]
+            now = PC.parse_utc(PC.utc_now_z())
+            stamp, published = _stamp(now)
+            body, sha, version_id, filename = _version_of(rows + new, stamp)
+            check.note_name(version_id, sha)
+            if p["candidate"].exists():
+                cand, _ = read(p["candidate"])
+                if cand.sha256 == sha:
+                    return "NO_CHANGE", None
+                if cand.sha256 != cur.sha256:
+                    raise _Waits("CANDIDATE_NOT_RELEASED")
+            # the practice checks in the practice order: the released version's own record first
+            if _reconcile_release_record(p, cur):
+                check.open_name(cur)
+                say(f"[stage] recovered the release record of {cur.version_id} before staging")
+            known = _require_known(p, keys)
+            known_t, before = PC.parse_utc(req.known_utc), PC.parse_utc(cur.published_utc)
+            if now < max([known_t, *known]) or now <= before:
+                raise Refused("the clock is behind the known time or the released version; nothing "
+                              "value-bearing was written")
+            left = self._left_by_a_crash(p, rows, sha, max(known), before)
+            known_text = req.known_utc
+            if left is not None:
+                filename, published = left
+                version_id, known_text = filename[:-5], _stamp(max(known))[1]
+            elif any(check.label(f.name) == check.label(filename) for f in p["root"].iterdir()
+                     if STRICT_VERSION_FILE_RE.fullmatch(f.name)):
+                raise Refused("LABEL_IN_USE")          # row B201
+            if req.image_look() != CLEAR:
+                raise _Waits("IMAGE_RUNNING_OR_NOT_KNOWN")
+            if left is None:
+                _write_new_file(p["root"] / filename, body)
+            _write_candidate(p, cur, filename, body, len(rows) + len(new), PC.draw_key(rows[0]),
+                             PC.draw_key(new[-1]), published,
+                             {"source": f"fetch:{req.run_id}", "outcome_known_utc": known_text,
+                              "stage_report_sha256": req.stage_report_sha256,
+                              "stage_report_path": report})
+            if read(p["candidate"])[0].sha256 != sha:
+                raise Refused("REAL_STATUS_INVALID")
+        return "STAGED", version_id
+
+    @staticmethod
+    def _left_by_a_crash(p, rows, sha, earliest, before):
+        """(filename, published_utc) of a version file with exactly these bytes that a crash left
+        before the pointer moved. Its own time stamp must fit: not before the draws were known, and
+        after the released version. No pointer names it (the caller has looked at both)."""
+        for f in sorted(p["root"].iterdir(), reverse=True):
+            name = STRICT_VERSION_FILE_RE.fullmatch(f.name)
+            if name is None or name[2] != sha[:12]:
+                continue
+            _isolated_file(f, required=True)
+            raw = f.read_bytes()
+            t = datetime.strptime(name[1], "%Y%m%dT%H%M%S%f").replace(tzinfo=timezone.utc)
+            if PC.sha256_bytes(raw) == sha and t >= earliest and t > before:
+                _append_bounds(rows, json.loads(raw))
+                return f.name, _stamp(t)[1]
+        return None
 
 
 def _load_delay(path):
@@ -589,6 +1068,18 @@ RELEASE_WITH_NOTICE = (PC.ERROR_SEAL_DAMAGED, PC.ERROR_MALFORMED)
 
 
 
+def _require_known(p, new):
+    """Every new key has an outcome-known line. Returns the times."""
+    known = PC.OutcomeKnown(p["known"])
+    if known.error:
+        raise Refused(f"outcome-known log cannot be read ({known.error[:120]})")
+    nk = [k for k in new if known.known(k) is None]
+    if nk:
+        raise Refused(f"no outcome-known line for {', '.join(_key_txt(k) for k in nk)} "
+                      "(the intake order cannot be shown)")
+    return [known.known(k) for k in new]
+
+
 def _release_checks(a, p, cur, cand):
     """Every check of --release; raises Refused or NotReady; returns the release facts."""
     if not (a.primary_arm or "").strip():
@@ -611,18 +1102,15 @@ def _release_checks(a, p, cur, cand):
     new = sorted(set(nkeys) - set(ckeys), key=PC.time_order_key)
     if not new:
         raise Refused(f"candidate {cand.version_id} adds no draw")
-    known = PC.OutcomeKnown(p["known"])
-    if known.error:
-        raise Refused(f"outcome-known log cannot be read ({known.error[:120]})")
-    nk = [k for k in new if known.known(k) is None]
-    if nk:
-        raise Refused(f"no outcome-known line for {', '.join(_key_txt(k) for k in nk)} "
-                      "(the intake order cannot be shown)")
+    _require_known(p, new)
     grades, _torn = PC._read_grades_ex(p["grades"], warn=False)
     # row B193 fix round 1 (item 2): the grader's loss-seen evidence lines are not grades
     grades = [x for x in grades if not PC.is_loss_seen_line(x)]
+    # M1 item 6: --real --release --backlog releases without grades (REV9 5.5), and only that does.
+    # Item 24's wait for a missing grade belongs to the graded route: here, where `missing` is asked.
+    to_grade = [] if getattr(a, "backlog", False) else new
     refs, missing = [], []
-    for k in new:
+    for k in to_grade:
         g = [x for x in grades
              if (x.get("target") or {}).get("date") == k[0] and (x.get("target") or {}).get("session") == k[1]
              and x.get("grading_version_id") == cand.version_id
@@ -639,7 +1127,7 @@ def _release_checks(a, p, cur, cand):
                        f"{' (arm ' + a.primary_arm + ')' if a.primary_arm else ''}; grade before release")
     # row B133: the governing grade per new key and arm decides (RELEASE_STATES)
     damaged, unsettled, not_counted, disproved = [], [], [], []
-    for k in new:
+    for k in to_grade:
         # fix round 2 (owner 2026-12-19 10:41 PM item 8): the same list Chapter 13 hands
         # governing_grade (every grade line, file order, for the key and the primary arm on the
         # candidate's grading version)
@@ -713,8 +1201,11 @@ def _reconcile_release_record(p, cur):
     to cur now) and the step stopped before its end line. The end line is copied from that
     'releasing' line, so it keeps the grade refs that _release_checks found before the move; no
     grade is made or changed here. Called by --release (same-version retry) and by --stage before
-    it replaces the candidate (Beta X-ITEM6 R1 Finding 3). Returns True if a line was written."""
-    mine = [r for r in _release_lines(p["release"]) if r.get("sha256") == cur.sha256]
+    it replaces the candidate (Beta X-ITEM6 R1 Finding 3). Returns True if a line was written.
+    A line with a 'kind' (bootstrap, root, pending_root, withdrawn) is no release line: it is never
+    copied, wherever it stands (attack l079a D1: a copy with a 'phase' would stop every read)."""
+    mine = [r for r in _release_lines(p["release"]) if r.get("sha256") == cur.sha256
+            and "kind" not in r and r.get("phase") in ("releasing", "released")]
     if not mine or any(r.get("phase") == "released" for r in mine):
         return False
     _append_line(p["release"], dict(mine[-1], phase="released", recovered=True,
@@ -722,17 +1213,150 @@ def _reconcile_release_record(p, cur):
     return True
 
 
-def do_release(a):
-    p = guard_root(a.root, a.stream_id)
-    read_pointer(p["current"], a.stream_id)        # refuse before the lock file is created
+class _RealRelease:
+    """What the release of the real stream does besides do_release's own steps."""
+
+    def __init__(self, a, check):
+        self.a, self.binding, self.check = a, a.real_binding, check
+        self.settings = a.real_binding.settings
+        self.rows, self.facts = {}, {}
+
+    def admit(self):
+        """Every check that can refuse before the lock file is made. Writes nothing."""
+        parts = []
+        p = _real_paths(self.binding, parts)
+        if parts and _stage_at_work(p):
+            raise NotReady("STAGE_AT_WORK")
+        cur = self.read(p["current"])
+        if p["candidate"].exists():
+            cand = self.read(p["candidate"])
+            if cand.sha256 != cur.sha256:
+                self.successor(p, cur, cand)
+        return p
+
+    def same_config(self):
+        if self.a.config_was_read:             # a binding handed in by Python has no file
+            _same_config(self.binding, _REPO)
+
+    def read(self, path, _stream_id=None):
+        frozen, rows = _read_real_pointer(path, self.binding)
+        self.check.note(frozen)
+        self.rows[frozen.sha256] = rows
+        return frozen
+
+    def successor(self, p, cur, cand):
+        """The candidate follows from the released version, the report that staged it is the same
+        file still, and its source decision carries every added draw."""
+        _require_successor(cur, cand)
+        keys = _append_bounds(self.rows[cur.sha256], self.rows[cand.sha256])
+        raw = self.pointer_bytes(p, cand)
+        notes = json.loads(raw).get("notes")
+        notes = notes if isinstance(notes, dict) else {}
+        source, rel = notes.get("source"), notes.get("stage_report_path")
+        if type(source) is not str or not source.startswith("fetch:") or type(rel) is not str:
+            raise Refused("STAGE_REPORT_MISMATCH")
+        _check_stage_report(p, p["root"] / rel, notes.get("stage_report_sha256"), keys, source[6:],
+                            self.rows[cur.sha256])
+        self.report_sha256 = notes["stage_report_sha256"]
+
+    @staticmethod
+    def pointer_bytes(p, cand):
+        raw = p["candidate"].read_bytes()
+        if PC.sha256_bytes(raw) != cand.manifest_sha256:
+            raise Refused("REAL_STATUS_INVALID")
+        return raw
+
+    def authorise(self, p, cur, cand):
+        """Caller holds the stage lock. The first release is the owner's: a backlog release with his
+        approval of exactly this candidate and its stage report. A later one takes no approval."""
+        a, lines = self.a, _release_lines(p["release"])
+        given = a.owner_approval is not None or a.owner_approval_sha256 is not None
+        self.first = not any(r.get("phase") == "released" and "kind" not in r for r in lines)
+        self.facts = {"route": "backlog" if a.backlog else "graded",
+                      "real_stream_config_sha256": self.settings.real_config_sha256}
+        if self.first:
+            if not a.backlog or not self._approved(p, cand):
+                raise Refused("RELEASE_NOT_AUTHORISED")
+            if (cur.sha256 != self.settings.bootstrap_sha256
+                    or cur.record_count != self.settings.bootstrap_count):
+                raise Refused("REAL_STATUS_INVALID")
+            self.facts.update(owner_approval_path=str(a.owner_approval),
+                              owner_approval_sha256=a.owner_approval_sha256)
+        elif given:
+            raise Refused("RELEASE_NOT_AUTHORISED")
+        # BACKLOG_CLOSED (REV9 5.5) is not asked here yet: it needs item 18's
+        # PC.classify_first_seal. Its one place is this line, its one call
+        #     if a.backlog and PC.classify_first_seal(...) says closed: raise Refused("BACKLOG_CLOSED")
+        # Until then --backlog also releases after the first real seal (a stated limit).
+
+    def _approved(self, p, cand):
+        """REV9 5.3 and 8: a file of its own in the approvals folder, with the owner's words."""
+        a = self.a
+        if not a.owner_approval or not a.owner_approval_sha256:
+            return False
+        try:
+            path = Path(a.owner_approval).absolute()
+            if path.parent != p["root"] / APPROVALS_REL:
+                return False
+            _isolated_file(path, required=True)
+            raw = path.read_bytes()
+            o = json.loads(raw.decode("ascii"), object_pairs_hook=_unique_pointer_fields)
+            return (PC.sha256_bytes(raw) == a.owner_approval_sha256 and type(o) is dict
+                    and type(o.get("words")) is str and o["words"].strip() != ""
+                    and o.get("version_id") == cand.version_id and o.get("sha256") == cand.sha256
+                    and o.get("stage_report_sha256") == self.report_sha256)
+        except (Refused, OSError, ValueError, RecursionError):
+            return False
+
+    def bootstrap(self, p, cur):
+        """Once, before the first release: the version the stream began with counts as released."""
+        if not self.first or any(r.get("kind") == "bootstrap" and r.get("sha256") == cur.sha256
+                                 for r in _release_lines(p["release"])):
+            return
+        _append_line(p["release"], {
+            "schema": SCHEMA_RELEASE, "kind": "bootstrap", "sha256": self.settings.bootstrap_sha256,
+            "record_count": self.settings.bootstrap_count, "stream_id": self.a.stream_id,
+            "dataset_lineage_id": cur.dataset_lineage_id, "at_utc": PC.utc_now_z(),
+            "reservation_config_sha256": self.settings.reservation_config_sha256})
+
+    @staticmethod
+    def standing(p, base):
+        """The 'releasing' line an earlier try left with the same facts and no end line: it is not
+        written twice. With other facts (a grade changed since) the new line is needed."""
+        lines = [r for r in _release_lines(p["release"]) if "kind" not in r
+                 and r.get("sha256") == base["sha256"]]
+        if not lines or any(r.get("phase") == "released" for r in lines):
+            return None
+        own = ("phase", "at_utc", "run_id")
+        same = {k: v for k, v in lines[-1].items() if k not in own} \
+            == {k: v for k, v in json.loads(json.dumps(base)).items() if k not in own}
+        return lines[-1] if same else None
+
+
+def do_release(a, real=None):
+    """One way through for both kinds of stream; `real` (a _RealRelease) swaps the pointer reader
+    and adds the real stream's own checks and record fields."""
+    if real is None:
+        p, read = guard_root(a.root, a.stream_id), read_pointer
+    else:
+        p, read = real.admit(), real.read
+    read(p["current"], a.stream_id)        # refuse before the lock file is created
     with PC.file_lock(p["lock"]), contextlib.ExitStack() as grade_lock:
-        cur = read_pointer(p["current"], a.stream_id)
+        if real is not None:
+            real.same_config()
+            _settle_real_paths(real.binding)
+        cur = read(p["current"], a.stream_id)
         if not p["candidate"].exists():
             say("[release] no candidate pointer; nothing to release")
             return EXIT_OK
-        cand = read_pointer(p["candidate"], a.stream_id)
+        cand = read(p["candidate"], a.stream_id)
+        if real is not None and cand.sha256 != cur.sha256:
+            real.successor(p, cur, cand)
+            real.authorise(p, cur, cand)
         if cand.sha256 == cur.sha256:
             if _reconcile_release_record(p, cur):
+                if real is not None:
+                    real.check.open_name(cur)
                 say(f"[release] recovered the release record of {cur.version_id}")
             else:
                 say("[release] the candidate is already released; nothing to release")
@@ -743,12 +1367,19 @@ def do_release(a):
         # finishes before that read (this release sees its grade) or starts after the 'releasing'
         # line (it sees the hold: its line grade of a key released as not counted is recorded only)
         grade_lock.enter_context(PC.file_lock(p["grades"]))
+        if real is not None:
+            # this lock is waited for too: what was read before the wait is read again
+            real.same_config()
+            real.successor(p, cur, cand)
+            real.authorise(p, cur, cand)
         info = _release_checks(a, p, cur, cand)
         # row B133: the owner notice of each damaged key is on disk (fsynced) before the release
         # moves anything; the grader normally wrote it already (same notice_key, so no second line)
         not_counted = []
         for g in info["seal_damaged"]:
             n = PC.owner_notice_for_grade(g, written_by="release")
+            if real is not None:
+                n = real.check.clean_notice(n)
             PC.append_owner_notice(p["notices"], n)
             t = g.get("target") or {}
             not_counted.append({"arm_id": g.get("arm_id"), "date": t.get("date"),
@@ -759,7 +1390,7 @@ def do_release(a):
                 # row B193 fix round 1 (item 1): the checked grade that disproved 'missing' (no draw
                 # value); the grader's next call on this version reads it and writes the matching grade
                 not_counted[-1]["missing_disproved"] = g["missing_disproved"]
-        cand_bytes = p["candidate"].read_bytes()
+        cand_bytes = p["candidate"].read_bytes() if real is None else real.pointer_bytes(p, cand)
         base = {"schema": SCHEMA_RELEASE, "stream_id": a.stream_id, "version_id": cand.version_id,
                 "sha256": cand.sha256, "predecessor_sha256": cand.predecessor_sha256,
                 "dataset_lineage_id": cand.dataset_lineage_id, "published_utc": cand.published_utc,
@@ -772,13 +1403,23 @@ def do_release(a):
             base["seal_damaged_not_counted"] = not_counted          # row B133
         if info["not_counted"]:
             base["not_counted"] = info["not_counted"]               # fix round 3 (Beta R1 Q2)
-        _append_line(p["release"], dict(base, phase="releasing", at_utc=PC.utc_now_z()))
+        standing = None
+        if real is not None:
+            base.update(real.facts, candidate_pointer_b64=base64.b64encode(cand_bytes).decode("ascii"))
+            real.bootstrap(p, cur)
+            standing = real.standing(p, base)
+        if standing is None:
+            _append_line(p["release"], dict(base, phase="releasing", at_utc=PC.utc_now_z()))
+            standing = base
+        base["run_id"] = standing["run_id"]         # the end line belongs to the line that stands
         grade_lock.close()          # fix round 3 (Q10): the 'releasing' line is durable; the hold is on disk
         _replace_file(p["current"], cand_bytes)
-        chk = read_pointer(p["current"], a.stream_id)
+        chk = read(p["current"], a.stream_id)
         if chk.sha256 != cand.sha256:
             raise Refused("the release pointer does not resolve to the candidate after the move")
         _append_line(p["release"], dict(base, phase="released", released_utc=PC.utc_now_z()))
+        if real is not None:
+            real.check.open_name(cand)
     say(f"[release] released {cand.version_id}: {', '.join(_key_txt(k) for k in info['keys'])} "
         f"({len(info['grade_refs'])} grade line(s) against it)")
     for x in not_counted:
@@ -797,19 +1438,43 @@ def main(argv=None, *, real_binding=None):
     return _run(build_parser().parse_args(argv), real_binding)
 
 
-def _run(a, real_binding):
-    a.real_binding = real_binding
-    if a.real:
+def _real_release(a, check):
+    binding = a.real_binding
+    if binding.settings is None:
+        raise Refused("REAL_WRITES_DISABLED")
+    if a.source is not None:
+        raise Refused("REAL_STATUS_SOURCE")
+    if (Path(a.root).absolute() != binding.root or a.stream_id != binding.stream_id
+            or a.delay_config is not None or a.primary_arm is not None):
+        raise Refused("REAL_BINDING_MISMATCH")
+    a.delay_config, a.primary_arm = binding.settings.delay_config, binding.settings.primary_arm
+    return do_release(a, _RealRelease(a, check))
+
+
+def _run_real(a, real_binding):
+    with _LastCheck().on_output() as check:
         try:
-            return _real_status(a)
+            a.config_was_read = real_binding is None
+            a.real_binding = real_binding if real_binding is not None else load_real_binding(_REPO)
+            return _real_release(a, check) if a.release else _real_status(a)
         except Refused as e:
             print(f"REFUSED: {e}", file=sys.stderr, flush=True)
-        except (DatasetAuthorityError, OSError, ValueError, RuntimeError, TypeError):
+        except NotReady as e:
+            print(f"NOT READY: {e}", file=sys.stderr, flush=True)
+            return EXIT_NOT_READY
+        except Exception:                      # its text can name a file or quote a row
             print("REFUSED: REAL_STATUS_INVALID", file=sys.stderr, flush=True)
         return EXIT_REFUSED
+
+
+def _run(a, real_binding):
+    if a.real:
+        return _run_real(a, real_binding)
     try:
         if real_binding is not None:
             raise Refused("REAL_BINDING_MISMATCH")
+        if a.backlog or a.owner_approval is not None or a.owner_approval_sha256 is not None:
+            raise Refused("--backlog and --owner-approval belong to --real --release")
         if a.stage:
             return do_stage(a)
         if a.release:

@@ -5,7 +5,7 @@ STEPS names each step of append_owner_notice and read_owner_notices and how a ra
 The line sweep plants one error at the first and at the last pass of every module line a call runs.
 OWNER_NOTICE_ROOT=<tree> runs the same checks on the module of another tree.
 """
-import errno, fcntl, io, json, os, resource, stat, sys, tempfile, unittest
+import errno, fcntl, io, json, os, resource, stat, sys, tempfile, threading, time, unittest
 sys.dont_write_bytecode = True
 from pathlib import Path
 from unittest import mock
@@ -337,6 +337,24 @@ class B209(unittest.TestCase):
                 planted += 1
                 self.assertEqual((out, lock_free(p)), ("fixed", True), (kind, name, line, src[line - 1].strip()))
         self.assertGreater(planted, 300)
+
+    def test_a_held_lock_ends_in_the_fixed_failure(self):
+        """The owner's point of 2026-12-24 12:02 PM: at most 30 seconds, then NOTICE_WRITE_FAILED."""
+        self.assertEqual(ON.LOCK_WAIT_S, 30.0)
+        ON.append_owner_notice(self.p, slot(1))
+        before = self.p.read_bytes()
+        held = open(ON._lock_path(self.p), "w")
+        self.addCleanup(held.close)
+        fcntl.flock(held, fcntl.LOCK_EX)
+        with mock.patch.object(ON, "LOCK_WAIT_S", 0.3):
+            start, open_before = time.monotonic(), fds()
+            self.assertEqual(outcome(lambda: ON.append_owner_notice(self.p, slot(2))), "fixed")
+            self.assertTrue(0.3 <= time.monotonic() - start < 5)
+        self.assertEqual((self.p.read_bytes(), fds()), (before, open_before))
+        # a lock that is let go in time costs nothing but the wait
+        threading.Timer(0.2, held.close).start()
+        self.assertIs(ON.append_owner_notice(self.p, slot(2)), True)
+        self.assertEqual(len(ON.read_owner_notices(self.p)), 2)
 
     def test_low_stack_is_the_fixed_failure_and_never_a_duplicate(self):
         """Raw only when a plain chain of PROBE calls fails too: making the fixed failure needs a few frames itself."""

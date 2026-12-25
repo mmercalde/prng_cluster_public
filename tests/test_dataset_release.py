@@ -1601,8 +1601,10 @@ class TestRecordKinds(unittest.TestCase):
             argv = ["--root", str(fx["root"]), "--stream-id", "synthetic", "--stage", "--source", f"vault:{vault}"]
             with contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual(_sealed(SR.main, argv), 0)
-            last = json.loads(fx["record_path"].read_text(encoding="ascii").splitlines()[-1])
-            self.assertEqual(last, dict(line, phase="released", recovered=True, released_utc=last["released_utc"]))
+            # M1 item 6: the step copies a releasing line only. The copy main made before is made by hand
+            self.assertEqual(len(fx["record_path"].read_text(encoding="ascii").splitlines()), 2)
+            last = dict(line, phase="released", recovered=True, released_utc="2040-01-04T12:00:00.000000Z")
+            _append_release_line(fx["record_path"], last)
             staged = json.loads(fx["cand_ptr_path"].read_text())
             cand = fx["root"] / staged["filename"]
             self.assertNotEqual(staged["sha256"], fx["sha"])

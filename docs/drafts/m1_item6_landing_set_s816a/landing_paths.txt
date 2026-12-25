@@ -1,0 +1,45 @@
+# M1 item 6 landing set (s816a). Base 7569cf9.
+# 22 repository paths in ONE commit. sha256 = the file after the commit, on 7569cf9.
+# scripts/owner_land.py: all 22 allowed (manifest mode). By the owner's hand: 0.
+#   None of them is in GOVERNED_FILES (scripts/gate12_parity_gate.py:174-185), in HAND_LANDED_FILES
+#   or under HAND_LANDED_DIRS (scripts/owner_land.py:86-87; check_governed :536-551). The package
+#   changes no file of agents/watcher_agent.py, gate12_launch.sh, agent_manifests/ or miner/.
+#   Beta's X-M1-ITEM6 R1 request, review and ledger line are already on main (a2341e6): no exchange path here.
+#   configs/real_stream.json is NOT on this list and does not exist: the real stream ships off.
+#
+# the package: nine paths                                    source: package_i6_land.diff (= package_l120a.diff, e3cd3708...)
+modify  d618ab7d07e28cf92f3f55530ef49a532a242eedb2858535ab1dea6a0c431e75  daily3_scraper.py
+modify  491d222d178b4bbf6dcf1c2c145dce64288242c7fd2a44ac8ad54eab8230e756  scripts/stage_release.py
+modify  5bd5d54a4aae71460ead746cda8f0ceb847597867705f30e20f2578b8cc72677  tests/scraper_u4_mutants.py
+modify  ea9a4f4e306743f50328c48da63cd13ce542d5dd5d123d3ae623f7e2e52f1de4  tests/test_dataset_release.py
+modify  c76e43454e905649e24ab06f383cad60aad0dd671ad7a2d33ea5cc65403f906f  tests/test_owner_notice_b209.py
+modify  6145caefcdb5ce64b79eeefb77a6ebf0a38b6f30ab40ae977e7e9e92ec15d1bd  tests/test_scraper_u4.py
+modify  8257b4b8d93497b9ae6728bde89e2afd923b01aecc8e875edef0a554cea236da  tests/test_stage_release_u3.py
+modify  c05034e87e0956e5191c8e60b59e7296d0f19b21d5ac2f2190ddd143298dc707  utils/owner_notice.py
+modify  6daf356e6f1f87f265175aa326bd1c9f4a57b8b151cbddab0459ac72d213dbc7  utils/scraper_guards.py
+#
+# the to-do                                                  source: todo_edit.diff (valid on 7569cf9 only; see READY "Landing order")
+modify  8c18fa6ad26a66ce47efaefacd717cf1b24fe5c2944d0ded4117d2d42abad981  docs/TODO_CONSOLIDATED.md
+#
+# the records                                                source: records/ in this folder
+#   the attacks go where Beta's request says they lie (X-M1-ITEM6_R1 request :53, "attack/");
+#   READY_l120a goes in a folder named like l100a's (m1_item6_fix1_l100a); the lead may rename it
+new     4de13bb8fcb03d47bec763f19b3f520c83daa8eb01fee19fd98f4c98b9fb56d5  docs/drafts/m1_item6_beta_r1_20261224/attack/ATTACK_l094a.md  <- records/m1_item6_beta_r1_20261224/attack/
+new     5389aaa059987b4f329cb4aea42cb2c7bbb4c32baf875d2bac7b8df6a92ec8d4  docs/drafts/m1_item6_beta_r1_20261224/attack/ATTACK_l103a.md  <- records/m1_item6_beta_r1_20261224/attack/
+new     b2e411908a92b68fa53792583fdb67199dd471d828ea286a2b62bfc7f331d214  docs/drafts/m1_item6_fix2_l120a/READY_l120a.md  <- records/m1_item6_fix2_l120a/
+#
+# this folder's top level
+new     see SHA256SUMS  docs/drafts/m1_item6_landing_set_s816a/READY_i6_land.md
+new     see SHA256SUMS  docs/drafts/m1_item6_landing_set_s816a/APPROVAL_PAGE.md
+new     see SHA256SUMS  docs/drafts/m1_item6_landing_set_s816a/PROOF_LIST_i6.md
+new     see SHA256SUMS  docs/drafts/m1_item6_landing_set_s816a/REPORT_s816a.md
+new     see SHA256SUMS  docs/drafts/m1_item6_landing_set_s816a/landing_paths.txt
+new     see SHA256SUMS  docs/drafts/m1_item6_landing_set_s816a/package_i6_land.diff
+new     see SHA256SUMS  docs/drafts/m1_item6_landing_set_s816a/todo_edit.diff
+new     see SHA256SUMS  docs/drafts/m1_item6_landing_set_s816a/SHA256SUMS
+#
+# Not landed: this folder's records/ (the sources of the three record paths above). Delete it after
+# their byte check (proof routine item 5). Not given and not landed: READY_l100a and the attacks'
+# out/ files, which Beta's review and the attacks cite; package_l100a.diff and delta_since_l100a.diff.
+# l127a's attack was added by the lead, 2026-12-24.
+new 08bd2c830f6ea5ad6cb38565cb7cef67dad9792eb51fc1c87dccb7639b16b8a7 docs/drafts/m1_item6_fix2_l120a/ATTACK_l127a.md <- records/m1_item6_fix2_l120a/

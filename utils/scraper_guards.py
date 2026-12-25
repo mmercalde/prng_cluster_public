@@ -456,7 +456,7 @@ CLEAR, RUNNING, CANNOT_TELL = "CLEAR", "RUNNING", "CANNOT_TELL"
 
 class ImageWait:
     """REV9 5.8.2: the mark `image_running` is looked for under the stage's own lock, and the lock
-    is let go at once. U3 uses the same `look` directly before a version file."""
+    is let go at once. U3 looks again directly before a version file, inside that lock: `look_held`."""
 
     def __init__(self, root, stage_lock, marks, notices, notice_seconds):
         self.root, self.marks = Path(root), Path(marks)
@@ -473,6 +473,15 @@ class ImageWait:
             return CANNOT_TELL
         try:
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return self.look_held()
+        except OSError:
+            return CANNOT_TELL
+        finally:
+            os.close(fd)
+
+    def look_held(self):
+        """The same look for a caller that holds the stage lock already (U3's stage)."""
+        try:
             # the folder is listed, not only the name asked for: a folder that cannot be read
             # must not look like one without a mark
             names = os.listdir(self.marks)
@@ -480,8 +489,6 @@ class ImageWait:
             return CLEAR
         except OSError:
             return CANNOT_TELL
-        finally:
-            os.close(fd)
         return RUNNING if IMAGE_MARK in names else CLEAR
 
     def _load(self):

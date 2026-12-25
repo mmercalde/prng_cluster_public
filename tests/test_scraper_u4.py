@@ -24,6 +24,7 @@ sys.path.insert(0, str(ROOT))
 
 import daily3_scraper as X                                      # noqa: E402
 import pool_contract as PC                                      # noqa: E402
+from scripts import stage_release as SR                          # noqa: E402
 from utils import draw_source_decide as D                       # noqa: E402
 from utils import owner_notice as ON                            # noqa: E402
 from utils import scraper_config as C                           # noqa: E402
@@ -2301,6 +2302,329 @@ class TestUnnoticedFaults(Base):
             # state files, written before the first request; nothing of a page is in them
             "first_run.json", "outcome_known.jsonl.mark.json", "sealed_pools.jsonl.mark.json",
             "sealed_pools.receipts.jsonl.mark.json"})
+
+
+class RealStage(Base):
+    """What the tests of the real stage share: a made-up repository with its config."""
+    ALL = [M(3), E(3), M(4), E(4)]
+
+    def setUp(self):
+        super().setUp()
+        self.marks = self.root / "data/dataset_staging/marks"
+        self.marks.mkdir(parents=True)
+
+    def real_stager(self):
+        return SR.RealStager(self.made_up_repo())
+
+    def made_up_repo(self):
+        repo = Path(tempfile.mkdtemp(prefix="u4repo_"))
+        self.addCleanup(shutil.rmtree, repo)
+        (repo / "configs").mkdir()
+        (repo / "configs/delay.json").write_text("{}")
+        (repo / "configs/walk_forward_gate.json").write_text(json.dumps(
+            {"slices": {"A": {"start": 0, "end": 1, "state": "active", "dates": ["2026-01-01", "2026-01-01"]}},
+             "reservation": {"dataset_sha256": self.sha, "record_count": len(STORED),
+                             "date_session_map_sha256": "0" * 64}}))
+        (repo / "configs/real_stream.json").write_text(json.dumps({
+            "schema": "tfm.e2e.real_stream.v1", "root": str(self.root.resolve()), "stream_id": "test",
+            "lineage": "daily3-combined-L001", "delay_config": "configs/delay.json",
+            "primary_arm": "arm_a"}))
+        p = mock.patch.object(PC, "utc_now_z", lambda: G.utc_text(self.clock.t))
+        p.start()
+        self.addCleanup(p.stop)
+        return repo
+
+
+class TestRealStager(RealStage):
+    """M1 item 6: the hand-over to the real stage (scripts/stage_release.py), and a version that is
+    released while a run fetches (the owner's rule of 2026-12-21)."""
+
+    def test_look_under_the_lock(self):
+        w = G.ImageWait(self.root, self.root / X.STAGE_LOCK_REL, self.marks, self.root / X.NOTICES_REL, 9)
+        mark = self.marks / "image_running"
+        for name, want in (("no mark", G.CLEAR), ("mark", G.RUNNING), ("folder", G.CANNOT_TELL),
+                           ("no folder", G.CLEAR)):
+            with self.subTest(name):
+                if name == "mark":
+                    mark.write_text("{}")
+                elif name == "folder":
+                    mark.unlink()
+                    self.marks.chmod(0)
+                elif name == "no folder":
+                    self.marks.chmod(0o700)
+                    self.marks.rmdir()
+                self.assertEqual(w.look(), want)
+                with PC.file_lock(self.root / X.STAGE_LOCK_REL):
+                    self.assertEqual(w.look(), G.CANNOT_TELL)     # the scraper's own look needs it
+                    self.assertEqual(w.look_held(), want)
+
+    def test_the_real_stage_from_end_to_end(self):
+        stager, out = self.real_stager(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            stage = stager.stage
+            mark = self.marks / "image_running"
+
+            def image_first(req):
+                mark.write_text("{}")
+                try:
+                    return stage(req)
+                finally:
+                    mark.unlink()
+            stager.stage = image_first
+            self.assertEqual(self.stage(stager=stager), X.EXIT_WAIT)
+            self.assertFalse((self.root / "daily3_candidate.json").exists())
+            stager.stage = stage
+            self.clock.t += 60
+            self.assertEqual(self.stage(stager=stager), 0)
+            self.clock.t += 60
+            self.assertEqual(self.stage(stager=stager), X.EXIT_WAIT)      # its candidate waits
+        cand = json.loads((self.root / "daily3_candidate.json").read_text())
+        self.assertEqual(set(X.read_authority(self.root)["newest"]), set(STORED + self.ALL))
+        text = out.getvalue() + self.out.getvalue()
+        self.assertIn("[stage] staged staged-", text)
+        self.assertIn("result STAGED staged-", text)
+        for word in (cand["version_id"], cand["sha256"], cand["sha256"][:12]):
+            self.assertNotIn(word, text)
+
+    def test_the_real_stage_while_the_config_is_absent(self):
+        stager, out = self.real_stager(), io.StringIO()
+        (stager.repo / "configs/real_stream.json").unlink()
+        with contextlib.redirect_stderr(out):
+            self.assertEqual(self.stage(stager=stager), X.EXIT_REFUSED)
+        self.assertEqual(out.getvalue(), "REFUSED: REAL_DISABLED\n")
+        self.assertIn("STAGE_REFUSED", self.out.getvalue())
+        self.assertFalse((self.root / "daily3_candidate.json").exists())
+
+    def test_a_release_while_a_dry_run_fetches(self):
+        """Limit 27 of U4's landing record: no site is compared with a draw that is stored by now."""
+        folder = self.root / "data/dataset_staging/dry_runs/disagreements"
+        for first in (True, False):                               # without and with older records
+            with self.subTest(first_run=first):
+                self.clock.t = at(E(4), 1800)
+                self.set_pages(self.ALL)
+                self.set_pages(self.ALL, src=NET, tag=1)
+                (self.root / "daily3_candidate.json").unlink(missing_ok=True)
+                publish(self.root, [{"date": k[0], "session": k[1], "draw": val(k)}
+                                    for k in sorted(STORED)])
+                if not first:
+                    self.assertEqual(self.run_it(), 0)
+                self.assertEqual(self.stage(), 0)                 # a candidate waits
+                self.clock.t = at(E(5), 60)
+                self.set_pages(self.ALL + [M(5), E(5)])
+                self.set_pages(self.ALL + [M(5), E(5)], src=NET, tag=2)
+                key = (HOSTS[O], PATHS[O])
+                body = self.pages[key]
+
+                def lands(t, body=body):
+                    self.release()
+                    return body
+                self.pages[key] = lands
+                before = {p.name: p.read_bytes() for p in folder.iterdir()} if folder.exists() else {}
+                self.assertEqual(len(before), 0 if first else 4)
+                told = len(self.notices(dry=True))
+                with mock.patch.object(EV, "words_now", wraps=EV.words_now) as words, \
+                        mock.patch.object(EV, "disagreement_record", wraps=EV.disagreement_record) as rec:
+                    self.assertEqual(self.run_it(), 0)
+                stored = set(X.read_authority(self.root)["stored"])
+                self.assertEqual(stored, set(STORED + self.ALL))
+                compared = [c.args[0] for c in words.call_args_list] + [c.args[2] for c in rec.call_args_list]
+                self.assertEqual([k for k in compared if k in stored], [])
+                now = {p.name: p.read_bytes() for p in folder.iterdir()}
+                self.assertEqual({k: v for k, v in now.items() if k in before}, before)
+                self.assertEqual(sorted(set(now) - set(before)),
+                                 sorted(EV.record_path(folder, k).name for k in (M(5), E(5))))
+                new = self.notices(dry=True)[told:]
+                self.assertEqual({(n["target"]["date"], n["target"]["session"]) for n in new}, {M(5), E(5)})
+                rep = self.report(dry=True)                       # the rest of the run: the new version
+                self.assertEqual((rep["base_records"], rep["frontier"]), (8, D.key_text(E(4))))
+                self.assertEqual({d["key"] for d in rep["key_decisions"]}, {D.key_text(M(5)), D.key_text(E(5))})
+                self.assertEqual(rep["append"], [D.key_text(E(5)), D.key_text(M(5))])
+                shutil.rmtree(self.root / "data/dataset_staging")
+                self.marks.mkdir(parents=True)
+
+    def test_a_release_while_a_stage_fetches(self):
+        """The same second reading for --stage (attack l094a, N24): what is handed over follows the
+        version that is released by now. A run that finds a candidate stops before the fetch, so the
+        candidate is made and released while the pages come."""
+        stager, seen = Stager(self.clock), []
+        real_stage = stager.stage
+
+        def records(req):
+            seen.append((req.base_sha256, [(r["date"], r["session"]) for r in req.rows]))
+            return real_stage(req)
+        stager.stage = records
+        self.set_pages(self.ALL)
+        self.set_pages(self.ALL, src=NET, tag=1)
+        key = (HOSTS[O], PATHS[O])
+
+        def lands(t, body=self.pages[key]):
+            self.vid, self.sha = publish(self.root, [{"date": k[0], "session": k[1], "draw": val(k)}
+                                                     for k in sorted(STORED + [M(3), E(3)])])
+            return body
+        self.pages[key] = lands
+        self.assertEqual(self.stage(stager=stager), 0)
+        self.assertEqual(seen, [(self.sha, [E(4), M(4)])])
+        rep = self.report()
+        self.assertEqual((rep["base_records"], rep["append"]), (6, [D.key_text(E(4)), D.key_text(M(4))]))
+
+    def test_the_stages_own_word_is_in_the_run_report(self):
+        """Attack l094a, G8. A fixed word only; nothing is added when there is none to add."""
+        def answers(status, code):
+            return mock.Mock(stage=lambda req: SR.RealStageResult(status, None, code))
+
+        def raises(req):
+            raise ValueError("daily3-x")
+        for stager, result, want in (
+                (answers("REFUSED", "STREAM_ISOLATION"), "REFUSED", "STREAM_ISOLATION"),
+                (answers("WAITS", "CANDIDATE_NOT_RELEASED"), "WAITS", "CANDIDATE_NOT_RELEASED"),
+                (answers("REFUSED", "REFUSED"), "REFUSED", None), (answers("REFUSED", None), "REFUSED", None),
+                (answers("REFUSED", "daily3-20260105"), "REFUSED", None),
+                (answers("REFUSED", "STAGED daily3-20260105"), "REFUSED", None),      # M22 of l103a
+                (answers("REFUSED", "draw 986"), "REFUSED", None), (answers("REFUSED", 986), "REFUSED", None),
+                (mock.Mock(stage=raises), "REFUSED", None)):
+            with self.subTest(want=want):
+                self.clock.t += 60
+                self.assertNotEqual(self.stage(stager=stager), 0)
+                rep = self.report("run_report")
+                self.assertEqual((rep["stage_result"], rep.get("stage_code", None)), (result, want))
+                self.assertEqual("stage_code" in rep, want is not None)
+
+    def test_the_real_stages_refusal_is_in_the_run_report(self):
+        stager = self.real_stager()
+        (stager.repo / "configs/real_stream.json").unlink()
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(self.stage(stager=stager), X.EXIT_REFUSED)
+        self.assertEqual(self.report("run_report")["stage_code"], "REAL_DISABLED")
+
+    def test_the_released_version_cannot_be_read_after_the_fetch(self):
+        def breaks(t, body=self.pages[(HOSTS[O], PATHS[O])]):
+            (self.root / "daily3_current.json").write_text("{")
+            return body
+        self.pages[(HOSTS[O], PATHS[O])] = breaks
+        self.assertEqual(self.run_it(), X.EXIT_REFUSED)
+        self.assertEqual(self.report("run_report", dry=True)["code"], "AUTHORITY_REFUSED")
+        self.assertEqual(self.notices(dry=True), [])
+
+    def test_a_notice_behind_a_held_lock_is_kept_and_sent_by_the_next_run(self):
+        self.set_pages(self.ALL, src=NET, tag=1)
+        lock = PC.lock_path(self.root / X.NOTICES_REL)
+        lock.parent.mkdir()
+        with mock.patch.object(ON, "LOCK_WAIT_S", 0.05):
+            with open(lock, "w") as f:
+                fcntl.flock(f, fcntl.LOCK_EX)
+                self.assertEqual(self.stage(), X.EXIT_NOTICE)
+                self.assertFalse((self.root / X.NOTICES_REL).exists())
+            self.assertEqual(len(self.staged()), 4)               # the draws go on
+            self.assertEqual(len(json.loads((self.marks / "notices_owed.json").read_text())), 4)
+            self.clock.t += 60
+            self.assertEqual(self.stage(), X.EXIT_WAIT)           # its candidate waits; the notices go out
+        self.assertEqual(len(self.notices("BACKUP_DIFFERS")), 4)
+        self.assertEqual(json.loads((self.marks / "notices_owed.json").read_text()), [])
+
+
+class TestCommandGetsTheRealStage(RealStage):
+    """M1 item 6: main() with no surroundings passed in, as the command line calls it. The repository
+    is made up; the clock, the output and a stand-in transport are the defaults of Env here."""
+
+    def setUp(self):
+        super().setUp()
+        self.repo = self.made_up_repo()
+        self.config_file = self.repo / SR.REAL_CONFIG_REL
+        self.text = io.StringIO()
+
+    def command(self, *args, cfg=None, transport=True):
+        (self.root / "configs").mkdir(exist_ok=True)
+        (self.root / "configs/scraper_6p2.json").write_text(json.dumps(cfg or self.cfg))
+        self.tr, self.envs, self.out, real_env = Transport(self.clock, self.pages), [], io.StringIO(), X.Env
+
+        def defaults(**given):
+            self.given = given
+            self.envs.append(real_env(**{"now": self.clock, "sleep": self.clock.sleep, "out": self.out,
+                                         "transport": self.tr if transport else None, **given}))
+            return self.envs[-1]
+        with mock.patch.object(X, "Env", defaults), mock.patch.object(X, "REPO", self.repo), \
+                contextlib.redirect_stdout(self.text), contextlib.redirect_stderr(self.text):
+            return X.main(["--root", str(self.root), *args])
+
+    def nothing_fetched(self, before):
+        self.assertEqual((self.tr.opened, self.tr.asked), ([], []))
+        after = self.files()
+        self.assertEqual({k: v for k, v in after.items() if k != "configs/scraper_6p2.json"}, before)
+
+    def test_config_absent_the_refusals_stay_as_they_were(self):
+        self.config_file.unlink()
+        shipped = json.loads((ROOT / "configs/scraper_6p2.json").read_text())
+        before = self.files()
+        for cfg, transport, want in (
+                (shipped, False, "[scraper] SETTINGS_NOT_SET: "), (self.cfg, False, "[scraper] TRANSPORT_NOT_LANDED\n"),
+                (self.cfg, True, "[scraper] STAGER_NOT_LANDED\n")):
+            with self.subTest(want):
+                self.assertEqual(self.command("--stage", cfg=cfg, transport=transport), X.EXIT_REFUSED)
+                self.assertTrue(self.out.getvalue().startswith(want), self.out.getvalue())
+                self.assertEqual(self.out.getvalue().count("\n"), 1)
+                self.assertIsNone(self.envs[0].stager)
+                self.nothing_fetched(before)
+        self.assertEqual(self.text.getvalue(), "")
+
+    def test_config_there_a_stage_goes_through_to_a_candidate(self):
+        self.assertEqual(self.command("--stage"), 0)
+        self.assertIsInstance(self.envs[0].stager, SR.RealStager)
+        self.assertEqual(self.envs[0].stager.repo, self.repo)
+        self.assertEqual(set(X.read_authority(self.root)["newest"]), set(STORED + self.ALL))
+        self.assertIn("[stage] staged staged-", self.text.getvalue())
+        cand = json.loads((self.root / "daily3_candidate.json").read_text())
+        for word in (cand["version_id"], cand["sha256"], cand["sha256"][:12]):
+            self.assertNotIn(word, self.text.getvalue() + self.out.getvalue())
+
+    def test_config_there_no_transport_is_given(self):
+        before = self.files()
+        self.assertEqual(self.command("--stage", transport=False), X.EXIT_REFUSED)
+        self.assertEqual(self.out.getvalue(), "[scraper] TRANSPORT_NOT_LANDED\n")
+        self.assertIsNone(self.envs[0].transport)
+        self.nothing_fetched(before)
+
+    def test_config_damaged_is_refused_before_a_request(self):
+        good = json.loads(self.config_file.read_text())
+        other = Path(tempfile.mkdtemp(prefix="u4other_")).resolve()
+        self.addCleanup(shutil.rmtree, other)
+
+        def link():
+            self.config_file.unlink()
+            self.config_file.symlink_to(self.repo / "nowhere")
+
+        def shut():                                               # nobody can tell: no real stage
+            self.config_file.parent.chmod(0)
+        self.addCleanup(self.config_file.parent.chmod, 0o700)
+        bad, off = "REAL_BINDING_INVALID", "REAL_BINDING_MISMATCH"
+        for name, damage, want in (
+                ("half a file", '{"schema": ', bad), ("empty", "", bad),
+                ("a field missing", {k: v for k, v in good.items() if k != "primary_arm"}, bad),
+                ("no delay file", {**good, "delay_config": "configs/none.json"}, bad),
+                ("another root", {**good, "root": str(other)}, off),
+                ("another lineage", {**good, "lineage": "daily3-combined-L002"}, off),
+                ("a broken link", link, bad), ("a folder that cannot be read", shut, "STAGER_NOT_LANDED")):
+            with self.subTest(name):
+                if callable(damage):
+                    damage()
+                else:
+                    self.config_file.write_text(damage if type(damage) is str else json.dumps(damage))
+                before = self.files()
+                before.pop("configs/scraper_6p2.json", None)
+                self.assertEqual(self.command("--stage"), X.EXIT_REFUSED)
+                self.assertEqual(self.out.getvalue(), f"[scraper] {want}\n")
+                self.nothing_fetched(before)
+
+    def test_a_dry_run_does_not_ask_the_config(self):
+        self.config_file.write_text("{")
+        self.assertEqual(self.command(), 0)
+        self.assertIsNone(self.envs[0].stager)
+        self.assertFalse((self.root / "daily3_candidate.json").exists())
+
+    def test_surroundings_that_are_passed_in_are_left_alone(self):
+        with mock.patch.object(X, "REPO", self.repo):
+            self.assertEqual(self.stage(stager=None), X.EXIT_REFUSED)
+        self.assertEqual(self.out.getvalue(), "[scraper] STAGER_NOT_LANDED\n")
+        self.assertEqual(self.tr.asked, [])
 
 
 class TestTree(Base):

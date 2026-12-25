@@ -12,6 +12,7 @@ import os
 import re
 import stat
 import sys
+import time
 from collections.abc import Mapping
 from datetime import datetime, timezone
 from pathlib import Path
@@ -1516,6 +1517,11 @@ def _append_line(path: Path, line_bytes: bytes) -> None:
     _write_append_and_sync(path, line_bytes)
 
 
+# The wait for the lock ends (owner 2026-12-24 12:02 PM), as in agents/walk_forward_gate_io.py journal_lock.
+LOCK_WAIT_S = 30.0
+LOCK_POLL_S = 0.01
+
+
 def _append_steps(path: Path, notice: ValidatedNotice) -> bool:
     if not isinstance(notice, ValidatedNotice):
         _fail_record()
@@ -1531,11 +1537,16 @@ def _append_steps(path: Path, notice: ValidatedNotice) -> bool:
     locked = False
     try:
         flock_failed = False
-        try:
-            fcntl.flock(lock_fd, fcntl.LOCK_EX)
-            locked = True
-        except OSError:
-            flock_failed = True
+        deadline = time.monotonic() + LOCK_WAIT_S
+        while not locked and not flock_failed:
+            try:
+                fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                locked = True
+            except OSError as exc:
+                busy = exc.errno in (errno.EWOULDBLOCK, errno.EAGAIN, errno.EACCES)
+                flock_failed = not busy or time.monotonic() >= deadline
+            if not locked and not flock_failed:
+                time.sleep(LOCK_POLL_S)
         if flock_failed:
             _fail_write()
 
@@ -1631,6 +1642,7 @@ def _append_steps(path: Path, notice: ValidatedNotice) -> bool:
 def append_owner_notice(path: Path, notice: ValidatedNotice) -> bool:
     """Append one validated v2 notice line durably under <path>.lock.
 
+    A lock that another process holds for LOCK_WAIT_S seconds is NOTICE_WRITE_FAILED; nothing is written then.
     A memory or stack error at any step is NOTICE_WRITE_FAILED (limits: row B209). After it, whether
     the line was written is unknown, but never twice; the next good call with the same notice settles it.
     """

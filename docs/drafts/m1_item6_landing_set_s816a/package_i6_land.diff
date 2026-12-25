@@ -1,0 +1,3340 @@
+diff --git a/daily3_scraper.py b/daily3_scraper.py
+index e958152158..8448a274d8 100644
+--- a/daily3_scraper.py
++++ b/daily3_scraper.py
+@@ -13,8 +13,9 @@ utils/draw_source_decide.py; this program never repeats them.
+                      later passed as never drawn (U4_CHECKLIST_LINES, U4-1).
+ 
+ It never releases, never moves a pointer, never changes a stored draw, starts no pipeline run.
+-Two parts are not on main and are passed in: the fetch transport and U3's writer. Without them
+-every run that would fetch is refused before any request.
++The fetch transport is passed in; the command itself has none yet. The real stage
++(scripts/stage_release.py) is used only while configs/real_stream.json is there. Without a
++transport, and for --stage without the real stage, a run is refused before any request.
+ 
+ Every fetch happens inside pool_contract.outcome_known_intake: the time and the intent line come
+ first, the pages stay in memory, the known lines are durable before any page byte reaches disk.
+@@ -30,6 +31,7 @@ import fcntl
+ import hashlib
+ import json
+ import os
++import re
+ import secrets
+ import sys
+ import time
+@@ -80,7 +82,7 @@ class NothingSeen(Exception):
+ 
+ @dataclass(frozen=True)
+ class StageRequest:
+-    """What U4 hands to U3. U3's own contract is not on main: a stand-in until it lands."""
++    """What U4 hands to U3 (scripts/stage_release.py, RealStager.stage)."""
+     root: str
+     rows: tuple = field(repr=False)    # new records in stored order: date, session, draw
+     base_version_id: str = field(repr=False)
+@@ -90,7 +92,7 @@ class StageRequest:
+     run_id: str
+     stage_report_path: str
+     stage_report_sha256: str
+-    image_look: object                 # U3 looks again directly before a version file
++    image_look: object                 # U3 looks again, under its lock, before a version file
+ 
+ 
+ @dataclass(frozen=True)
+@@ -179,6 +181,7 @@ class Run:
+         self.status = {}
+         self.folder = self.run_id = self.link = None
+         self.written, self.records = {}, {}
++        self.stage_code = {}         # the stage's own word, when it says more than its status
+ 
+     # .. guards ..
+     def _trial(self, rel, floor, locks):
+@@ -605,6 +608,13 @@ class Run:
+         info, fetched = self.intake(plan, base)
+         # only from here on may a byte of a page reach disk
+         self.store_pages(fetched)
++        # a release can land while the pages are fetched. Stored draws are never rechecked (owner
++        # 2026-12-21): from here on the run goes by the version that is released now
++        try:
++            base = read_authority(self.root)
++        except Stop as e:
++            self.finish(e.code)
++            raise
+         try:
+             dec = D.decide(D.DecisionInput(
+                 units=tuple(f.unit for f in fetched), published=base["stored"],
+@@ -630,7 +640,7 @@ class Run:
+         result, label = "DRY_RUN", None
+         if self.stage:
+             result, label = self.hand_over(dec, rows, base, info, path, report)
+-        self.finish("OK", stage_result=result, staged=label, append=len(rows))
++        self.finish("OK", stage_result=result, staged=label, append=len(rows), **self.stage_code)
+         approvals = self.floor.approval_sha
+         self.put("step_record.json", G.dump({
+             "schema": "tfm.scraper_6p2.step_record.v1", "run_id": self.run_id,
+@@ -670,10 +680,14 @@ class Run:
+                 base_sha256=base["id"].sha256, new_lineage=dec.new_lineage,
+                 known_utc=info["known_utc"], run_id=self.run_id, stage_report_path=str(path),
+                 stage_report_sha256=hashlib.sha256(report).hexdigest(),
+-                image_look=self.image.look))
++                image_look=self.image.look_held))
+             status, name = res.status, res.version_id
+         except Exception:                      # its message can name a staged file
+             status, name = "REFUSED", None
++        else:                                  # a fixed word only: no name, digest or value
++            code = getattr(res, "code", None)
++            if type(code) is str and code != status and re.fullmatch(r"[A-Z_]{1,40}", code):
++                self.stage_code = {"stage_code": code}
+         if status not in ("STAGED", "NO_CHANGE", "WAITS"):
+             return "REFUSED", None
+         if status != "STAGED":
+@@ -739,8 +753,24 @@ def parse_args(argv):
+     return a
+ 
+ 
++def real_stager(root):
++    """The real stage, or None while the owner's config of the real stream is absent. The stage asks
++    the config again after the fetch; one that is damaged or is for another stream ends the run here,
++    before any request."""
++    from scripts import stage_release as SR
++    if not os.path.lexists(REPO / SR.REAL_CONFIG_REL):
++        return None
++    try:
++        binding = SR.load_real_binding(REPO)
++    except SR.Refused as e:                    # a fixed word
++        raise Stop(str(e)) from None
++    if (binding.root, binding.lineage) != (root, read_authority(root)["id"].dataset_lineage_id):
++        raise Stop("REAL_BINDING_MISMATCH")
++    return SR.RealStager(REPO)
++
++
+ def main(argv=None, env=None):
+-    env = env or Env()
++    own, env = env is None, env or Env()
+     run = None
+     try:
+         a = parse_args(argv)
+@@ -749,6 +779,8 @@ def main(argv=None, env=None):
+         path = a.config or Path(a.root) / CONFIG_REL
+         cfg = load_config(path)
+         run = Run(env, a.root, cfg, a.stage, a.withhold, EV.input_name(path, a.root))
++        if own and a.stage:
++            env.stager = real_stager(run.root)
+         return run.go()
+     except ConfigError as e:
+         stop = Stop("CONFIG_REFUSED", names=e.problems)
+diff --git a/scripts/stage_release.py b/scripts/stage_release.py
+index dc48c03bcb..bce1d79d18 100644
+--- a/scripts/stage_release.py
++++ b/scripts/stage_release.py
+@@ -55,8 +55,23 @@ Modes (one at a time; --dry-run is the default):
+ 
+ Writes are for practice streams only: --source vault:<path> (the vault outside the root), a stream
+ lineage 'practice-<stream_id>-L<nnn>', and a root that holds no legacy alias daily3.json and is
+-not the repository root. Real read-only status requires an explicit mode and an owner binding
+-from the trusted caller. Real writes remain disabled. Nothing prints a draw value.
++not the repository root. Nothing prints a draw value.
++
++The real stream (M1 item 6) is off while configs/real_stream.json is absent: every real mode then
++answers REAL_DISABLED before any stream file is opened. The owner lands that file by hand. With it:
++    --real              the read-only status. NOT READY: STAGE_AT_WORK (exit 3) in the moment in which
++                        a stage writes its version file; --release answers the same then. What a
++                        killed stage left is named, with the command that clears it.
++    --real --release    the same release as above (one way through, do_release) with the real
++                        pointer reader, the bounds of _append_bounds, and the stage report with
++                        its source decision checked again. The first release needs --backlog and
++                        the owner's approval file from data/dataset_staging/approvals/;
++                        --backlog releases without grades. The delay and the arm come from the
++                        config, never from the command line.
++    RealStager.stage    the real stage, called in process by the scraper only. --real --stage on the
++                        command line stays REAL_WRITES_DISABLED.
++In real mode every printed line passes _LastCheck: no version name or digest of an unreleased
++version is shown, and an unexpected error is one fixed code.
+ 
+ Exit codes: 0 done (or nothing to do), 2 refused (usage, guard, bad state, --release with no
+ --primary-arm or an empty or whitespace-only one, an owner notice that cannot be written), 3 not ready (a pending candidate on
+@@ -64,18 +79,22 @@ Exit codes: 0 done (or nothing to do), 2 refused (usage, guard, bad state, --rel
+ settled (PENDING, ERROR_STALE, ERROR_SEAL_UNPROVEN, unknown, none), or the delay).
+ """
+ import argparse
++import base64
+ import contextlib
++import fcntl
+ import io
+ import json
+ import os
+ import re
+ import stat
+ import sys
+-from dataclasses import dataclass
++from dataclasses import dataclass, field
++from datetime import datetime, timezone
+ from pathlib import Path
+ 
+ SCHEMA_DELAY = "tfm.e2e.release_delay.v1"
+ EXIT_OK, EXIT_REFUSED, EXIT_NOT_READY = 0, 2, 3
++REAL_CONFIG_REL = "configs/real_stream.json"           # landed by the owner by hand
+ 
+ 
+ def build_parser():
+@@ -87,7 +106,12 @@ def build_parser():
+     m.add_argument("--release", "--re", action="store_true", help="release a graded candidate")
+     ap.add_argument("--root", required=True, help="the stream root (practice only in v1)")
+     ap.add_argument("--stream-id", required=True, help="practice stream id ([a-z0-9_-])")
+-    ap.add_argument("--real", action="store_true", help="request owner-bound real status")
++    ap.add_argument("--real", action="store_true", help="the real stream: status, or --release "
++                    f"(off while {REAL_CONFIG_REL} is absent)")
++    ap.add_argument("--backlog", action="store_true", help="--real --release without grades")
++    ap.add_argument("--owner-approval", default=None, help="the owner's approval file (the first "
++                    "real release only)")
++    ap.add_argument("--owner-approval-sha256", default=None, help="the sha256 of that file")
+     ap.add_argument("--source", default=None, help="vault:<path> (--stage)")
+     ap.add_argument("--delay-config", default=None, help=f"JSON {{schema: {SCHEMA_DELAY}, "
+                     "release_delay_seconds}} (--release, and --dry-run readiness)")
+@@ -96,11 +120,11 @@ def build_parser():
+     return ap
+ 
+ 
+-# The standalone CLI has no binding provider. Refuse before loading project modules.
++# With no real config the CLI refuses before loading project modules.
+ _cli_args = None
+ if __name__ == "__main__":
+     _cli_args = build_parser().parse_args()
+-    if _cli_args.real:
++    if _cli_args.real and not os.path.lexists(Path(__file__).resolve().parents[1] / REAL_CONFIG_REL):
+         print("REFUSED: REAL_DISABLED", file=sys.stderr, flush=True)
+         sys.exit(EXIT_REFUSED)
+ 
+@@ -123,10 +147,16 @@ POOL_GRADES_REL = "predictions/pool_grades.jsonl"
+ RELEASE_RECORD_REL = "predictions/release_record.jsonl"
+ OWNER_NOTICES_REL = "predictions/" + PC.OWNER_NOTICES_NAME          # row B133
+ STAGE_LOCK_REL = "predictions/stage_release"
++STAGING_REL = "data/dataset_staging"
++APPROVALS_REL = STAGING_REL + "/approvals"
++SCRAPER_CONFIG_REL = "configs/scraper_6p2.json"        # under the root: the draw times
++SCHEMA_REAL_STREAM = "tfm.e2e.real_stream.v1"
++SCHEMA_STAGE_REPORT = "tfm.scraper_6p2.stage_report.v1"
++FIRST_DRAW_KEY = ("2000-01-01", "evening")
+ SCHEMA_RELEASE = "tfm.e2e.release_record.v1"
+ STREAM_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
+ REAL_LINEAGE_RE = re.compile(r"daily3-combined-L[0-9]{3}")
+-STRICT_VERSION_FILE_RE = re.compile(r"daily3-[0-9]{8}T[0-9]{12}Z-[0-9a-f]{12}\.json")
++STRICT_VERSION_FILE_RE = re.compile(r"daily3-([0-9]{8}T[0-9]{12})Z-([0-9a-f]{12})\.json")
+ 
+ 
+ class Refused(Exception):
+@@ -137,6 +167,18 @@ class NotReady(Exception):
+     """The step cannot run yet (exit 3)."""
+ 
+ 
++@dataclass(frozen=True)
++class RealReleaseSettings:
++    """What a real release or stage needs besides the binding (load_real_binding fills it)."""
++
++    delay_config: Path
++    primary_arm: str
++    bootstrap_sha256: str
++    bootstrap_count: int
++    reservation_config_sha256: str
++    real_config_sha256: str
++
++
+ @dataclass(frozen=True)
+ class RealStreamBinding:
+     """Owner binding supplied by trusted Python configuration, never by CLI arguments."""
+@@ -146,6 +188,7 @@ class RealStreamBinding:
+     stream_id: str
+     lineage: str
+     root_digests: frozenset[str]
++    settings: RealReleaseSettings | None = None       # None: status only, real writes refused
+ 
+     def __post_init__(self):
+         digests = frozenset(self.root_digests)
+@@ -161,10 +204,11 @@ class RealStreamBinding:
+         object.__setattr__(self, "root_digests", digests)
+ 
+     @classmethod
+-    def for_root(cls, root, *, stream_id, lineage, root_digests):
++    def for_root(cls, root, *, stream_id, lineage, root_digests, settings=None):
+         root = Path(root).resolve(strict=True)
+         identity = root.stat()
+-        return cls(root, (identity.st_dev, identity.st_ino), stream_id, lineage, root_digests)
++        return cls(root, (identity.st_dev, identity.st_ino), stream_id, lineage, root_digests,
++                   settings)
+ 
+     def verify_root(self):
+         try:
+@@ -176,6 +220,117 @@ class RealStreamBinding:
+             raise Refused("STREAM_ISOLATION")
+ 
+ 
++def load_real_binding(repo_root):
++    """The one loader of the real stream's config, for the release and the stage. Absent:
++    REAL_DISABLED. Anything wrong in it, or in the reservation it leans on: REAL_BINDING_INVALID.
++    The root digest is read from the committed reservation, by its own reader, never copied here."""
++    from utils import gate_reservation
++
++    repo = Path(repo_root).resolve()
++    path = repo / REAL_CONFIG_REL
++    if not os.path.lexists(path):
++        raise Refused("REAL_DISABLED")
++    names = {"schema", "root", "stream_id", "lineage", "delay_config", "primary_arm"}
++    binding = None
++    try:
++        raw = path.read_bytes()
++        o = json.loads(raw.decode("ascii"), object_pairs_hook=_unique_pointer_fields)
++        committed = gate_reservation.load_reservation(repo / gate_reservation.DEFAULT_CONFIG_REL)
++        reserved = committed["reservation"]
++        delay = (repo / o["delay_config"]).resolve(strict=True)
++        if (set(o) == names and all(type(v) is str and v.strip() for v in o.values())
++                and o["schema"] == SCHEMA_REAL_STREAM and os.path.isabs(o["root"])
++                and os.path.realpath(o["root"]) == o["root"]
++                and not os.path.isabs(o["delay_config"]) and repo in delay.parents and delay.is_file()):
++            binding = RealStreamBinding.for_root(
++                o["root"], stream_id=o["stream_id"], lineage=o["lineage"],
++                root_digests={reserved["dataset_sha256"]},
++                settings=RealReleaseSettings(delay, o["primary_arm"], reserved["dataset_sha256"],
++                                             reserved["record_count"], committed["config_sha256"],
++                                             PC.sha256_bytes(raw)))
++    except Exception:                          # its text could quote the file
++        binding = None
++    if binding is None:
++        raise Refused("REAL_BINDING_INVALID")
++    return binding
++
++
++class _LastCheck:
++    """Real mode: stdout and stderr both go through one of these, whole lines at a time. A version
++    name becomes its staged label until open_name() says that it is released; a noted digest, and
++    its first 12 digits, become the label too."""
++
++    NAME = re.compile(r"daily3-[0-9]{8}T[0-9]{12}Z-[0-9a-f]{12}(?:\.json)?")
++
++    def __init__(self):
++        self.digests, self.released = {}, set()
++
++    def note(self, version):
++        self.note_name(version.version_id, version.sha256, version.manifest_sha256)
++
++    def note_name(self, version_id, sha256, *more):
++        for digest in (sha256, *more, sha256[:12]):
++            self.digests[digest] = (self.label(version_id), version_id)
++
++    def open_name(self, version):
++        self.released.add(version.version_id)
++
++    @staticmethod
++    def label(name):
++        from utils.staged_label import staged_label
++        return staged_label(name)
++
++    def clean(self, text):
++        text = self.NAME.sub(lambda m: m[0] if m[0].removesuffix(".json") in self.released
++                             else self.label(m[0]), text)
++        for digest, (label, version_id) in self.digests.items():
++            if version_id not in self.released:
++                text = re.sub(digest, label, text, flags=re.IGNORECASE)
++        return text
++
++    def clean_notice(self, notice):
++        """An owner notice written before the release: the version's label in the place of its name
++        and digest. notice_key stays the grader's, so one key still has one notice."""
++        out = {k: v for k, v in notice.items()
++               if k not in ("grading_version_id", "grading_dataset_sha256")}
++        out = json.loads(self.clean(json.dumps(out)))
++        return dict(out, notice_key=notice["notice_key"],
++                    staged_label=self.label(notice["grading_version_id"]))
++
++    @contextlib.contextmanager
++    def on_output(self):
++        with contextlib.redirect_stdout(_CheckedLines(self, sys.stdout)) as out, \
++                contextlib.redirect_stderr(_CheckedLines(self, sys.stderr)) as err:
++            try:
++                yield self
++            finally:
++                out.end()
++                err.end()
++
++
++class _CheckedLines(io.TextIOBase):
++    def __init__(self, check, stream):
++        self.check, self.stream, self.kept = check, stream, ""
++
++    def writable(self):
++        return True
++
++    def write(self, text):
++        *lines, self.kept = (self.kept + text).split("\n")
++        for line in lines:
++            self.stream.write(self.check.clean(line) + "\n")
++        return len(text)
++
++    def flush(self):                           # an unfinished line waits: a name could be cut in two
++        self.stream.flush()
++
++    def end(self):
++        if self.kept:
++            self.stream.write(self.check.clean(self.kept))
++            self.kept = ""
++        self.stream.flush()
++
++
+ def say(msg):
+     print(msg, flush=True)
+ 
+@@ -228,7 +383,24 @@ def _check_version_file(path, *, real=False):
+         raise Refused("NOT_A_VERSION_NAME" if real else "STREAM_ISOLATION")
+ 
+ 
+-def _check_stream_files(p, *, real=False):
++def _own_part(path):
++    """The second name that _write_new_file gives a version file for a moment, and leaves there when
++    it is killed in that moment: `.<name>.<pid>.part`, in the same folder, on the same file, and no
++    third name. Anything else: None."""
++    info = path.lstat()
++    if stat.S_ISREG(info.st_mode) and info.st_nlink == 2:
++        own = re.compile(rf"\.{re.escape(path.name)}\.[0-9]+\.part")
++        for f in path.parent.iterdir():
++            try:
++                if own.fullmatch(f.name) and os.path.samestat(f.lstat(), info):
++                    return f
++            except FileNotFoundError:                  # its stage has just taken it away
++                pass
++    return None
++
++
++def _check_stream_files(p, *, parts, real=False):
++    """`parts`, a list, takes the names that _own_part finds."""
+     paths = [path for key, path in p.items() if key != "root"]
+     paths += [PC.lock_path(p[key]) for key in ("lock", "known", "grades", "notices")]
+     paths.append(PC.lock_path(PC.intake_lock_path(p["known"])))
+@@ -236,7 +408,11 @@ def _check_stream_files(p, *, real=False):
+         _isolated_file(path)
+     for path in p["root"].iterdir():
+         if VERSION_FILENAME_RE.match(path.name):
+-            _check_version_file(path, real=real)
++            part = _own_part(path) if STRICT_VERSION_FILE_RE.fullmatch(path.name) else None
++            if part is None:
++                _check_version_file(path, real=real)
++            else:
++                parts.append(part)
+ 
+ 
+ def _lineage_ok(lineage, stream_id):
+@@ -298,35 +474,195 @@ def _read_real_pointer(path, binding):
+     return frozen, rows
+ 
+ 
++def _real_paths(binding, parts):
++    """The binding still holds and every stream file is a plain file of the root. `parts` takes the
++    second names of a write of ours that is at work now, or was killed."""
++    binding.verify_root()
++    p = stream_paths(binding.root)
++    _check_stream_files(p, real=True, parts=parts)
++    return p
++
++
++def _settle_real_paths(binding):
++    """The same, for a caller that holds the stage lock. No stage is at work then, so such a second
++    name is what a killed one left: it is taken away."""
++    parts = []
++    _real_paths(binding, parts)
++    for part in parts:
++        os.unlink(part)                        # lost in a power cut: the next caller does it again
++
++
++def _stage_at_work(p):
++    """Somebody holds the stage lock now. Asked without waiting; the lock is let go at once."""
++    try:
++        fd = os.open(PC.lock_path(p["lock"]), os.O_RDONLY)
++    except FileNotFoundError:
++        return False
++    try:
++        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
++        return False
++    except BlockingIOError:
++        return True
++    finally:
++        os.close(fd)
++
++
++def _same_config(binding, repo_root):
++    """The config again, once a lock is held: the wait for it has no end. Gone: REAL_DISABLED.
++    Damaged, or changed in any way: REAL_BINDING_INVALID."""
++    if load_real_binding(repo_root) != binding:
++        raise Refused("REAL_BINDING_INVALID")
++
++
++def _require_successor(current, candidate):
++    if candidate.predecessor_sha256 != current.sha256:
++        raise Refused("REAL_LINEAGE_UNPROVEN")
++    if _published_before(candidate.published_utc, current.published_utc):
++        raise Refused("REAL_STATUS_INVALID")
++
++
++def _append_bounds(current_rows, candidate_rows):
++    """REV9 5.5: what a real version may add to the released one. Called at the stage, when a file
++    left by a crash is taken over, and at the release, each time on the exact rows. Stored order has
++    the evening of a date before its midday, so "ends on an evening" is asked in time order."""
++    from utils import dataset_publication as publication
++
++    n = len(current_rows)
++    new = candidate_rows[n:]
++    good = False
++    try:
++        publication._require_records(new)
++        publication._require_order(candidate_rows)
++        keys = [PC.draw_key(r) for r in new]
++        good = (n > 0 and new and candidate_rows[:n] == current_rows
++                and min(k[0] for k in keys) > current_rows[-1]["date"]
++                and max(keys, key=PC.time_order_key)[1] == "evening"
++                and all(PC.time_order_key(k) >= PC.time_order_key(FIRST_DRAW_KEY) for k in keys))
++    except (DatasetAuthorityError, ValueError, TypeError, KeyError, AttributeError):
++        good = False
++    if not good:
++        raise Refused("REAL_LINEAGE_UNPROVEN")
++    return keys
++
++
++def _check_source_decision(p, report, released, keys):
++    """The owner's source rules (2026-12-21; utils/draw_source_decide.py), read back from the bound
++    stage report; no site is asked. Every added draw has one accepted decision that the rules allow,
++    was held when its pages were asked for, and every calendar slot between the last released draw
++    and the last added one is added or written down as never drawn."""
++    from utils import draw_source_decide as D
++    from utils.scraper_config import ConfigError, load_config
++
++    try:
++        schedule = load_config(p["root"] / SCRAPER_CONFIG_REL).settings.schedule
++    except ConfigError:
++        raise Refused("SCRAPER_CONFIG_INVALID") from None
++    decided = {}
++    for d in report["key_decisions"]:
++        decided.setdefault(d["key"], []).append(d)
++    never = set(report["never_drawn"])
++    not_added = never | set(report["waiting"]) | {x["key"] for x in report["held"] + report["deferred"]}
++    waited = {x["key"] for x in report["log"] if x["code"] == D.BACKUPS_AFTER_WAIT}
++    reach = min((g["first_date"] for g in report["pages"] if g["source"] == D.SRC_O), default="")
++
++    def deciders(key, text):
++        """The sites whose row counts for this draw: the official one alone (rule 2), or lottery.net
++        and a second backup (rule 5), before the official pages begin or after the wait (3, 4)."""
++        if len(decided.get(text, ())) != 1 or text in not_added:
++            return ()
++        words = decided[text][0]["sources"]
++        if decided[text][0]["code"] != D.ACCEPTED or set(words) != set(D.SOURCES):
++            return ()
++        if words[D.SRC_O] == D.AGREES:
++            return (D.SRC_O,)
++        pair = tuple(s for s in D.BACKUPS if words[s] == D.AGREES)
++        good = (words[D.SRC_O] in (D.NO_ROW, D.NOT_READ) and D.SRC_NET in pair and len(pair) > 1
++                and (key[0] < reach or text in waited))
++        return pair if good else ()
++
++    for key in keys:
++        # by the time of the page's own request: known_utc can come from an older adopted intent
++        asked = [[g["request_time"] for g in report["pages"]
++                  if g["source"] == site and g["outcome"] == "read"
++                  and g["first_date"] <= key[0] <= g["last_date"]]
++                 for site in deciders(key, _key_txt(key))]
++        if not asked or not all(asked):
++            raise Refused("DRAW_NOT_ACCEPTED")
++        if any(max(times) < D.scheduled_epoch(key, schedule) for times in asked):
++            raise Refused("DRAW_BEFORE_ITS_TIME")
++    slot, last = max(map(PC.draw_key, released), key=D.phys), max(keys, key=D.phys)
++    while D.phys(slot) < D.phys(last):
++        slot = D.next_slot(slot)
++        if slot not in keys and (_key_txt(slot) not in never or _key_txt(slot) in decided):
++            raise Refused("SLOT_NOT_WRITTEN_DOWN")
++
++
++def _check_stage_report(p, path, sha256, keys, run_id, released=None):
++    """The one stage report of the run that staged these keys. With the `released` rows its source
++    decision is read too. Returns its path under the root."""
++    good = False
++    try:
++        path = Path(path)
++        _isolated_file(path, required=True)
++        raw = path.read_bytes()
++        o = json.loads(raw)
++        good = (p["root"] / STAGING_REL in path.parents and PC.sha256_bytes(raw) == sha256
++                and o["schema"] == SCHEMA_STAGE_REPORT and type(run_id) is str and run_id
++                and o["run_id"] == run_id and o["append"] == [_key_txt(k) for k in keys])
++    except (Refused, OSError, ValueError, TypeError, KeyError, RecursionError):
++        good = False
++    if not good:
++        raise Refused("STAGE_REPORT_MISMATCH")
++    if released is not None:
++        try:
++            _check_source_decision(p, o, released, keys)
++        except (ValueError, TypeError, KeyError, AttributeError, OverflowError):
++            raise Refused("STAGE_REPORT_MISMATCH") from None       # a field is missing or not of its kind
++    return path.relative_to(p["root"]).as_posix()
++
++
++LEFT_OVER = "[dry-run] a stage that was killed left a second name of its version file; "
++
++
+ def _real_status(a):
+     binding = a.real_binding
+-    if binding is None:
+-        raise Refused("REAL_DISABLED")
+     if a.stage or a.release:
+         raise Refused("REAL_WRITES_DISABLED")
+     if a.source is not None:
+         raise Refused("REAL_STATUS_SOURCE")
++    if a.backlog or a.owner_approval is not None or a.owner_approval_sha256 is not None:
++        raise Refused("REAL_BINDING_MISMATCH")
+     if Path(a.root).absolute() != binding.root or a.stream_id != binding.stream_id:
+         raise Refused("REAL_BINDING_MISMATCH")
+-    binding.verify_root()
+-    p = stream_paths(binding.root)
+-    _check_stream_files(p, real=True)
++    parts, still = [], []
++    p = _real_paths(binding, parts)
++    if parts:
++        # A second name that stands before and after a moment in which nobody held the stage lock was
++        # left by a killed stage. Taking it away is for the next command under the lock, not for a look.
++        if _stage_at_work(p):
++            raise NotReady("STAGE_AT_WORK")
++        _real_paths(binding, still)
++        if set(still) - set(parts):
++            raise NotReady("STAGE_AT_WORK")
+     current, _ = _read_real_pointer(p["current"], binding)
+     if not p["candidate"].exists():
+         say("[dry-run] verified current; no candidate")
++        if still:
++            say(LEFT_OVER + "the next stage or --real --release clears it")
+         return EXIT_OK
+     candidate, _ = _read_real_pointer(p["candidate"], binding)
+     if candidate.manifest_sha256 == current.manifest_sha256:
+         say("[dry-run] candidate equals current")
+-    elif candidate.predecessor_sha256 == current.sha256:
+-        if _published_before(candidate.published_utc, current.published_utc):
+-            raise Refused("REAL_STATUS_INVALID")
++    else:
++        _require_successor(current, candidate)
+         from utils.staged_label import name_for_output
+ 
+         label = name_for_output(candidate.version_id, None)
+         say(f"[dry-run] {label} pending")
+-    else:
+-        raise Refused("REAL_LINEAGE_UNPROVEN")
++    if still:
++        say(LEFT_OVER + ("the next stage or --real --release clears it"
++                         if candidate.manifest_sha256 == current.manifest_sha256 else
++                         "the next --real --release clears it"))
+     return EXIT_OK
+ 
+ 
+@@ -499,6 +835,31 @@ def do_dry_run(a):
+     return EXIT_OK
+ 
+ 
++def _version_of(rows, stamp):
++    """(body, sha256, version_id, filename) of a version file holding `rows`."""
++    body = json.dumps(rows, separators=(",", ":")).encode("ascii")
++    sha = PC.sha256_bytes(body)
++    version_id = f"daily3-{stamp}Z-{sha[:12]}"
++    filename = version_id + ".json"
++    if not VERSION_FILENAME_RE.match(filename):
++        raise Refused(f"version name {filename} fails the schema §2 grammar")
++    return body, sha, version_id, filename
++
++
++def _write_candidate(p, cur, filename, body, count, first, last, published, notes):
++    """The candidate pointer for a version file that is on disk."""
++    manifest = {
++        "manifest_schema_version": 1, "version_id": filename[:-5], "filename": filename,
++        "sha256": PC.sha256_bytes(body), "size_bytes": len(body), "record_count": count,
++        "first_draw": {"date": first[0], "session": first[1]},
++        "last_draw": {"date": last[0], "session": last[1]},
++        "published_utc": published, "dataset_lineage_id": cur.dataset_lineage_id,
++        "predecessor_sha256": cur.sha256,
++        "notes": notes,
++    }
++    _replace_file(p["candidate"], (json.dumps(manifest, indent=2, sort_keys=True) + "\n").encode("ascii"))
++
++
+ def do_stage(a):
+     p = guard_root(a.root, a.stream_id)
+     vault = _vault_path(a.source, p["root"])
+@@ -533,26 +894,13 @@ def do_stage(a):
+             raise Refused("the clock is behind the known time or the released version; nothing "
+                           "value-bearing was written")
+         stamp, published = _stamp(pub_t)
+-        body = json.dumps(rows + [row], separators=(",", ":")).encode("ascii")
+-        sha = PC.sha256_bytes(body)
+-        version_id = f"daily3-{stamp}Z-{sha[:12]}"
+-        filename = version_id + ".json"
+-        if not VERSION_FILENAME_RE.match(filename):
+-            raise Refused(f"version name {filename} fails the schema §2 grammar")
++        body, sha, version_id, filename = _version_of(rows + [row], stamp)
+         _write_new_file(p["root"] / filename, body)
+         keys_all = ckeys + [key]
+         first = min(keys_all, key=PC.time_order_key)
+-        manifest = {
+-            "manifest_schema_version": 1, "version_id": version_id, "filename": filename,
+-            "sha256": sha, "size_bytes": len(body), "record_count": len(rows) + 1,
+-            "first_draw": {"date": first[0], "session": first[1]},
+-            "last_draw": {"date": key[0], "session": key[1]},
+-            "published_utc": published, "dataset_lineage_id": cur.dataset_lineage_id,
+-            "predecessor_sha256": cur.sha256,
+-            "notes": {"k3_stage_run_id": info["run_id"], "source": f"practice:{a.stream_id}",
+-                      "outcome_known_utc": info["known_utc"]},
+-        }
+-        _replace_file(p["candidate"], (json.dumps(manifest, indent=2, sort_keys=True) + "\n").encode("ascii"))
++        _write_candidate(p, cur, filename, body, len(rows) + 1, first, key, published,
++                         {"k3_stage_run_id": info["run_id"], "source": f"practice:{a.stream_id}",
++                          "outcome_known_utc": info["known_utc"]})
+         chk = read_pointer(p["candidate"], a.stream_id)
+         if chk.sha256 != sha:
+             raise Refused("the candidate pointer does not resolve to the version just written")
+@@ -564,6 +912,137 @@ def do_stage(a):
+     return EXIT_OK
+ 
+ 
++class _Waits(NotReady):
++    """The real stage cannot run now; nothing was written."""
++
++
++@dataclass(frozen=True)
++class RealStageResult:
++    """status: STAGED, NO_CHANGE, WAITS or REFUSED (the scraper's StageResult). version_id is for
++    the caller's memory only. code: a fixed word, never a name or a value."""
++
++    status: str
++    version_id: object = field(default=None, repr=False)
++    code: object = None
++
++
++class RealStager:
++    """The real stage: the scraper's one door (Env.stager). It moves no release pointer, makes no
++    fetch and no intake, and changes no version file. No exception leaves stage()."""
++
++    def __init__(self, repo_root=None):
++        self.repo = _REPO if repo_root is None else Path(repo_root)
++
++    def stage(self, req):
++        with _LastCheck().on_output() as check:
++            try:
++                status, version = self._stage(req, check)
++                if status == "STAGED":
++                    say(f"[stage] staged {check.label(version)}")
++                    return RealStageResult(status, version, status)
++                say("[stage] this version is the candidate already; nothing written")
++                return RealStageResult(status, None, status)
++            except NotReady as e:
++                status, text = "WAITS", str(e)
++                print(f"NOT READY: {text}", file=sys.stderr, flush=True)
++            except Refused as e:
++                status, text = "REFUSED", str(e)
++                print(f"REFUSED: {text}", file=sys.stderr, flush=True)
++            except Exception:                  # its text can name a staged file or quote a row
++                status, text = "REFUSED", "REAL_STATUS_INVALID"
++                print("REFUSED: REAL_STATUS_INVALID", file=sys.stderr, flush=True)
++            return RealStageResult(status, None, text if re.fullmatch(r"[A-Z_]+", text)
++                                   else "REAL_STATUS_INVALID")
++
++    def _stage(self, req, check):
++        from utils.scraper_guards import CLEAR
++
++        binding = load_real_binding(self.repo)
++        if Path(req.root).absolute() != binding.root:
++            raise Refused("REAL_BINDING_MISMATCH")
++        if req.new_lineage is not None:
++            raise Refused("REAL_LINEAGE")             # a root is not staged here
++
++        def read(path):
++            frozen, rows = _read_real_pointer(path, binding)
++            check.note(frozen)
++            return frozen, rows
++
++        new = [dict(r) for r in req.rows]
++        read(_real_paths(binding, [])["current"])      # refuse before the lock file is created
++        p = stream_paths(binding.root)
++        keys = [(r.get("date"), r.get("session")) for r in new]
++        report = _check_stage_report(p, req.stage_report_path, req.stage_report_sha256, keys,
++                                     req.run_id)
++        with PC.file_lock(p["lock"]):
++            _same_config(binding, self.repo)
++            _settle_real_paths(binding)
++            cur, rows = read(p["current"])
++            if req.base_sha256 != cur.sha256 or req.base_version_id != cur.version_id:
++                raise Refused("REAL_LINEAGE_UNPROVEN")
++            keys = _append_bounds(rows, rows + new)
++            # again under the lock, now with the decision: also for a file left by a crash (below)
++            _check_stage_report(p, req.stage_report_path, req.stage_report_sha256, keys, req.run_id,
++                                rows)
++            new = [{"date": r["date"], "session": r["session"], "draw": r["draw"]} for r in new]
++            now = PC.parse_utc(PC.utc_now_z())
++            stamp, published = _stamp(now)
++            body, sha, version_id, filename = _version_of(rows + new, stamp)
++            check.note_name(version_id, sha)
++            if p["candidate"].exists():
++                cand, _ = read(p["candidate"])
++                if cand.sha256 == sha:
++                    return "NO_CHANGE", None
++                if cand.sha256 != cur.sha256:
++                    raise _Waits("CANDIDATE_NOT_RELEASED")
++            # the practice checks in the practice order: the released version's own record first
++            if _reconcile_release_record(p, cur):
++                check.open_name(cur)
++                say(f"[stage] recovered the release record of {cur.version_id} before staging")
++            known = _require_known(p, keys)
++            known_t, before = PC.parse_utc(req.known_utc), PC.parse_utc(cur.published_utc)
++            if now < max([known_t, *known]) or now <= before:
++                raise Refused("the clock is behind the known time or the released version; nothing "
++                              "value-bearing was written")
++            left = self._left_by_a_crash(p, rows, sha, max(known), before)
++            known_text = req.known_utc
++            if left is not None:
++                filename, published = left
++                version_id, known_text = filename[:-5], _stamp(max(known))[1]
++            elif any(check.label(f.name) == check.label(filename) for f in p["root"].iterdir()
++                     if STRICT_VERSION_FILE_RE.fullmatch(f.name)):
++                raise Refused("LABEL_IN_USE")          # row B201
++            if req.image_look() != CLEAR:
++                raise _Waits("IMAGE_RUNNING_OR_NOT_KNOWN")
++            if left is None:
++                _write_new_file(p["root"] / filename, body)
++            _write_candidate(p, cur, filename, body, len(rows) + len(new), PC.draw_key(rows[0]),
++                             PC.draw_key(new[-1]), published,
++                             {"source": f"fetch:{req.run_id}", "outcome_known_utc": known_text,
++                              "stage_report_sha256": req.stage_report_sha256,
++                              "stage_report_path": report})
++            if read(p["candidate"])[0].sha256 != sha:
++                raise Refused("REAL_STATUS_INVALID")
++        return "STAGED", version_id
++
++    @staticmethod
++    def _left_by_a_crash(p, rows, sha, earliest, before):
++        """(filename, published_utc) of a version file with exactly these bytes that a crash left
++        before the pointer moved. Its own time stamp must fit: not before the draws were known, and
++        after the released version. No pointer names it (the caller has looked at both)."""
++        for f in sorted(p["root"].iterdir(), reverse=True):
++            name = STRICT_VERSION_FILE_RE.fullmatch(f.name)
++            if name is None or name[2] != sha[:12]:
++                continue
++            _isolated_file(f, required=True)
++            raw = f.read_bytes()
++            t = datetime.strptime(name[1], "%Y%m%dT%H%M%S%f").replace(tzinfo=timezone.utc)
++            if PC.sha256_bytes(raw) == sha and t >= earliest and t > before:
++                _append_bounds(rows, json.loads(raw))
++                return f.name, _stamp(t)[1]
++        return None
++
++
+ def _load_delay(path):
+     if not path:
+         raise Refused("--release needs --delay-config <file> (the stream's committed delay)")
+@@ -589,6 +1068,18 @@ RELEASE_WITH_NOTICE = (PC.ERROR_SEAL_DAMAGED, PC.ERROR_MALFORMED)
+ 
+ 
+ 
++def _require_known(p, new):
++    """Every new key has an outcome-known line. Returns the times."""
++    known = PC.OutcomeKnown(p["known"])
++    if known.error:
++        raise Refused(f"outcome-known log cannot be read ({known.error[:120]})")
++    nk = [k for k in new if known.known(k) is None]
++    if nk:
++        raise Refused(f"no outcome-known line for {', '.join(_key_txt(k) for k in nk)} "
++                      "(the intake order cannot be shown)")
++    return [known.known(k) for k in new]
++
++
+ def _release_checks(a, p, cur, cand):
+     """Every check of --release; raises Refused or NotReady; returns the release facts."""
+     if not (a.primary_arm or "").strip():
+@@ -611,18 +1102,15 @@ def _release_checks(a, p, cur, cand):
+     new = sorted(set(nkeys) - set(ckeys), key=PC.time_order_key)
+     if not new:
+         raise Refused(f"candidate {cand.version_id} adds no draw")
+-    known = PC.OutcomeKnown(p["known"])
+-    if known.error:
+-        raise Refused(f"outcome-known log cannot be read ({known.error[:120]})")
+-    nk = [k for k in new if known.known(k) is None]
+-    if nk:
+-        raise Refused(f"no outcome-known line for {', '.join(_key_txt(k) for k in nk)} "
+-                      "(the intake order cannot be shown)")
++    _require_known(p, new)
+     grades, _torn = PC._read_grades_ex(p["grades"], warn=False)
+     # row B193 fix round 1 (item 2): the grader's loss-seen evidence lines are not grades
+     grades = [x for x in grades if not PC.is_loss_seen_line(x)]
++    # M1 item 6: --real --release --backlog releases without grades (REV9 5.5), and only that does.
++    # Item 24's wait for a missing grade belongs to the graded route: here, where `missing` is asked.
++    to_grade = [] if getattr(a, "backlog", False) else new
+     refs, missing = [], []
+-    for k in new:
++    for k in to_grade:
+         g = [x for x in grades
+              if (x.get("target") or {}).get("date") == k[0] and (x.get("target") or {}).get("session") == k[1]
+              and x.get("grading_version_id") == cand.version_id
+@@ -639,7 +1127,7 @@ def _release_checks(a, p, cur, cand):
+                        f"{' (arm ' + a.primary_arm + ')' if a.primary_arm else ''}; grade before release")
+     # row B133: the governing grade per new key and arm decides (RELEASE_STATES)
+     damaged, unsettled, not_counted, disproved = [], [], [], []
+-    for k in new:
++    for k in to_grade:
+         # fix round 2 (owner 2026-12-19 10:41 PM item 8): the same list Chapter 13 hands
+         # governing_grade (every grade line, file order, for the key and the primary arm on the
+         # candidate's grading version)
+@@ -713,8 +1201,11 @@ def _reconcile_release_record(p, cur):
+     to cur now) and the step stopped before its end line. The end line is copied from that
+     'releasing' line, so it keeps the grade refs that _release_checks found before the move; no
+     grade is made or changed here. Called by --release (same-version retry) and by --stage before
+-    it replaces the candidate (Beta X-ITEM6 R1 Finding 3). Returns True if a line was written."""
+-    mine = [r for r in _release_lines(p["release"]) if r.get("sha256") == cur.sha256]
++    it replaces the candidate (Beta X-ITEM6 R1 Finding 3). Returns True if a line was written.
++    A line with a 'kind' (bootstrap, root, pending_root, withdrawn) is no release line: it is never
++    copied, wherever it stands (attack l079a D1: a copy with a 'phase' would stop every read)."""
++    mine = [r for r in _release_lines(p["release"]) if r.get("sha256") == cur.sha256
++            and "kind" not in r and r.get("phase") in ("releasing", "released")]
+     if not mine or any(r.get("phase") == "released" for r in mine):
+         return False
+     _append_line(p["release"], dict(mine[-1], phase="released", recovered=True,
+@@ -722,17 +1213,150 @@ def _reconcile_release_record(p, cur):
+     return True
+ 
+ 
+-def do_release(a):
+-    p = guard_root(a.root, a.stream_id)
+-    read_pointer(p["current"], a.stream_id)        # refuse before the lock file is created
++class _RealRelease:
++    """What the release of the real stream does besides do_release's own steps."""
++
++    def __init__(self, a, check):
++        self.a, self.binding, self.check = a, a.real_binding, check
++        self.settings = a.real_binding.settings
++        self.rows, self.facts = {}, {}
++
++    def admit(self):
++        """Every check that can refuse before the lock file is made. Writes nothing."""
++        parts = []
++        p = _real_paths(self.binding, parts)
++        if parts and _stage_at_work(p):
++            raise NotReady("STAGE_AT_WORK")
++        cur = self.read(p["current"])
++        if p["candidate"].exists():
++            cand = self.read(p["candidate"])
++            if cand.sha256 != cur.sha256:
++                self.successor(p, cur, cand)
++        return p
++
++    def same_config(self):
++        if self.a.config_was_read:             # a binding handed in by Python has no file
++            _same_config(self.binding, _REPO)
++
++    def read(self, path, _stream_id=None):
++        frozen, rows = _read_real_pointer(path, self.binding)
++        self.check.note(frozen)
++        self.rows[frozen.sha256] = rows
++        return frozen
++
++    def successor(self, p, cur, cand):
++        """The candidate follows from the released version, the report that staged it is the same
++        file still, and its source decision carries every added draw."""
++        _require_successor(cur, cand)
++        keys = _append_bounds(self.rows[cur.sha256], self.rows[cand.sha256])
++        raw = self.pointer_bytes(p, cand)
++        notes = json.loads(raw).get("notes")
++        notes = notes if isinstance(notes, dict) else {}
++        source, rel = notes.get("source"), notes.get("stage_report_path")
++        if type(source) is not str or not source.startswith("fetch:") or type(rel) is not str:
++            raise Refused("STAGE_REPORT_MISMATCH")
++        _check_stage_report(p, p["root"] / rel, notes.get("stage_report_sha256"), keys, source[6:],
++                            self.rows[cur.sha256])
++        self.report_sha256 = notes["stage_report_sha256"]
++
++    @staticmethod
++    def pointer_bytes(p, cand):
++        raw = p["candidate"].read_bytes()
++        if PC.sha256_bytes(raw) != cand.manifest_sha256:
++            raise Refused("REAL_STATUS_INVALID")
++        return raw
++
++    def authorise(self, p, cur, cand):
++        """Caller holds the stage lock. The first release is the owner's: a backlog release with his
++        approval of exactly this candidate and its stage report. A later one takes no approval."""
++        a, lines = self.a, _release_lines(p["release"])
++        given = a.owner_approval is not None or a.owner_approval_sha256 is not None
++        self.first = not any(r.get("phase") == "released" and "kind" not in r for r in lines)
++        self.facts = {"route": "backlog" if a.backlog else "graded",
++                      "real_stream_config_sha256": self.settings.real_config_sha256}
++        if self.first:
++            if not a.backlog or not self._approved(p, cand):
++                raise Refused("RELEASE_NOT_AUTHORISED")
++            if (cur.sha256 != self.settings.bootstrap_sha256
++                    or cur.record_count != self.settings.bootstrap_count):
++                raise Refused("REAL_STATUS_INVALID")
++            self.facts.update(owner_approval_path=str(a.owner_approval),
++                              owner_approval_sha256=a.owner_approval_sha256)
++        elif given:
++            raise Refused("RELEASE_NOT_AUTHORISED")
++        # BACKLOG_CLOSED (REV9 5.5) is not asked here yet: it needs item 18's
++        # PC.classify_first_seal. Its one place is this line, its one call
++        #     if a.backlog and PC.classify_first_seal(...) says closed: raise Refused("BACKLOG_CLOSED")
++        # Until then --backlog also releases after the first real seal (a stated limit).
++
++    def _approved(self, p, cand):
++        """REV9 5.3 and 8: a file of its own in the approvals folder, with the owner's words."""
++        a = self.a
++        if not a.owner_approval or not a.owner_approval_sha256:
++            return False
++        try:
++            path = Path(a.owner_approval).absolute()
++            if path.parent != p["root"] / APPROVALS_REL:
++                return False
++            _isolated_file(path, required=True)
++            raw = path.read_bytes()
++            o = json.loads(raw.decode("ascii"), object_pairs_hook=_unique_pointer_fields)
++            return (PC.sha256_bytes(raw) == a.owner_approval_sha256 and type(o) is dict
++                    and type(o.get("words")) is str and o["words"].strip() != ""
++                    and o.get("version_id") == cand.version_id and o.get("sha256") == cand.sha256
++                    and o.get("stage_report_sha256") == self.report_sha256)
++        except (Refused, OSError, ValueError, RecursionError):
++            return False
++
++    def bootstrap(self, p, cur):
++        """Once, before the first release: the version the stream began with counts as released."""
++        if not self.first or any(r.get("kind") == "bootstrap" and r.get("sha256") == cur.sha256
++                                 for r in _release_lines(p["release"])):
++            return
++        _append_line(p["release"], {
++            "schema": SCHEMA_RELEASE, "kind": "bootstrap", "sha256": self.settings.bootstrap_sha256,
++            "record_count": self.settings.bootstrap_count, "stream_id": self.a.stream_id,
++            "dataset_lineage_id": cur.dataset_lineage_id, "at_utc": PC.utc_now_z(),
++            "reservation_config_sha256": self.settings.reservation_config_sha256})
++
++    @staticmethod
++    def standing(p, base):
++        """The 'releasing' line an earlier try left with the same facts and no end line: it is not
++        written twice. With other facts (a grade changed since) the new line is needed."""
++        lines = [r for r in _release_lines(p["release"]) if "kind" not in r
++                 and r.get("sha256") == base["sha256"]]
++        if not lines or any(r.get("phase") == "released" for r in lines):
++            return None
++        own = ("phase", "at_utc", "run_id")
++        same = {k: v for k, v in lines[-1].items() if k not in own} \
++            == {k: v for k, v in json.loads(json.dumps(base)).items() if k not in own}
++        return lines[-1] if same else None
++
++
++def do_release(a, real=None):
++    """One way through for both kinds of stream; `real` (a _RealRelease) swaps the pointer reader
++    and adds the real stream's own checks and record fields."""
++    if real is None:
++        p, read = guard_root(a.root, a.stream_id), read_pointer
++    else:
++        p, read = real.admit(), real.read
++    read(p["current"], a.stream_id)        # refuse before the lock file is created
+     with PC.file_lock(p["lock"]), contextlib.ExitStack() as grade_lock:
+-        cur = read_pointer(p["current"], a.stream_id)
++        if real is not None:
++            real.same_config()
++            _settle_real_paths(real.binding)
++        cur = read(p["current"], a.stream_id)
+         if not p["candidate"].exists():
+             say("[release] no candidate pointer; nothing to release")
+             return EXIT_OK
+-        cand = read_pointer(p["candidate"], a.stream_id)
++        cand = read(p["candidate"], a.stream_id)
++        if real is not None and cand.sha256 != cur.sha256:
++            real.successor(p, cur, cand)
++            real.authorise(p, cur, cand)
+         if cand.sha256 == cur.sha256:
+             if _reconcile_release_record(p, cur):
++                if real is not None:
++                    real.check.open_name(cur)
+                 say(f"[release] recovered the release record of {cur.version_id}")
+             else:
+                 say("[release] the candidate is already released; nothing to release")
+@@ -743,12 +1367,19 @@ def do_release(a):
+         # finishes before that read (this release sees its grade) or starts after the 'releasing'
+         # line (it sees the hold: its line grade of a key released as not counted is recorded only)
+         grade_lock.enter_context(PC.file_lock(p["grades"]))
++        if real is not None:
++            # this lock is waited for too: what was read before the wait is read again
++            real.same_config()
++            real.successor(p, cur, cand)
++            real.authorise(p, cur, cand)
+         info = _release_checks(a, p, cur, cand)
+         # row B133: the owner notice of each damaged key is on disk (fsynced) before the release
+         # moves anything; the grader normally wrote it already (same notice_key, so no second line)
+         not_counted = []
+         for g in info["seal_damaged"]:
+             n = PC.owner_notice_for_grade(g, written_by="release")
++            if real is not None:
++                n = real.check.clean_notice(n)
+             PC.append_owner_notice(p["notices"], n)
+             t = g.get("target") or {}
+             not_counted.append({"arm_id": g.get("arm_id"), "date": t.get("date"),
+@@ -759,7 +1390,7 @@ def do_release(a):
+                 # row B193 fix round 1 (item 1): the checked grade that disproved 'missing' (no draw
+                 # value); the grader's next call on this version reads it and writes the matching grade
+                 not_counted[-1]["missing_disproved"] = g["missing_disproved"]
+-        cand_bytes = p["candidate"].read_bytes()
++        cand_bytes = p["candidate"].read_bytes() if real is None else real.pointer_bytes(p, cand)
+         base = {"schema": SCHEMA_RELEASE, "stream_id": a.stream_id, "version_id": cand.version_id,
+                 "sha256": cand.sha256, "predecessor_sha256": cand.predecessor_sha256,
+                 "dataset_lineage_id": cand.dataset_lineage_id, "published_utc": cand.published_utc,
+@@ -772,13 +1403,23 @@ def do_release(a):
+             base["seal_damaged_not_counted"] = not_counted          # row B133
+         if info["not_counted"]:
+             base["not_counted"] = info["not_counted"]               # fix round 3 (Beta R1 Q2)
+-        _append_line(p["release"], dict(base, phase="releasing", at_utc=PC.utc_now_z()))
++        standing = None
++        if real is not None:
++            base.update(real.facts, candidate_pointer_b64=base64.b64encode(cand_bytes).decode("ascii"))
++            real.bootstrap(p, cur)
++            standing = real.standing(p, base)
++        if standing is None:
++            _append_line(p["release"], dict(base, phase="releasing", at_utc=PC.utc_now_z()))
++            standing = base
++        base["run_id"] = standing["run_id"]         # the end line belongs to the line that stands
+         grade_lock.close()          # fix round 3 (Q10): the 'releasing' line is durable; the hold is on disk
+         _replace_file(p["current"], cand_bytes)
+-        chk = read_pointer(p["current"], a.stream_id)
++        chk = read(p["current"], a.stream_id)
+         if chk.sha256 != cand.sha256:
+             raise Refused("the release pointer does not resolve to the candidate after the move")
+         _append_line(p["release"], dict(base, phase="released", released_utc=PC.utc_now_z()))
++        if real is not None:
++            real.check.open_name(cand)
+     say(f"[release] released {cand.version_id}: {', '.join(_key_txt(k) for k in info['keys'])} "
+         f"({len(info['grade_refs'])} grade line(s) against it)")
+     for x in not_counted:
+@@ -797,19 +1438,43 @@ def main(argv=None, *, real_binding=None):
+     return _run(build_parser().parse_args(argv), real_binding)
+ 
+ 
+-def _run(a, real_binding):
+-    a.real_binding = real_binding
+-    if a.real:
++def _real_release(a, check):
++    binding = a.real_binding
++    if binding.settings is None:
++        raise Refused("REAL_WRITES_DISABLED")
++    if a.source is not None:
++        raise Refused("REAL_STATUS_SOURCE")
++    if (Path(a.root).absolute() != binding.root or a.stream_id != binding.stream_id
++            or a.delay_config is not None or a.primary_arm is not None):
++        raise Refused("REAL_BINDING_MISMATCH")
++    a.delay_config, a.primary_arm = binding.settings.delay_config, binding.settings.primary_arm
++    return do_release(a, _RealRelease(a, check))
++
++
++def _run_real(a, real_binding):
++    with _LastCheck().on_output() as check:
+         try:
+-            return _real_status(a)
++            a.config_was_read = real_binding is None
++            a.real_binding = real_binding if real_binding is not None else load_real_binding(_REPO)
++            return _real_release(a, check) if a.release else _real_status(a)
+         except Refused as e:
+             print(f"REFUSED: {e}", file=sys.stderr, flush=True)
+-        except (DatasetAuthorityError, OSError, ValueError, RuntimeError, TypeError):
++        except NotReady as e:
++            print(f"NOT READY: {e}", file=sys.stderr, flush=True)
++            return EXIT_NOT_READY
++        except Exception:                      # its text can name a file or quote a row
+             print("REFUSED: REAL_STATUS_INVALID", file=sys.stderr, flush=True)
+         return EXIT_REFUSED
++
++
++def _run(a, real_binding):
++    if a.real:
++        return _run_real(a, real_binding)
+     try:
+         if real_binding is not None:
+             raise Refused("REAL_BINDING_MISMATCH")
++        if a.backlog or a.owner_approval is not None or a.owner_approval_sha256 is not None:
++            raise Refused("--backlog and --owner-approval belong to --real --release")
+         if a.stage:
+             return do_stage(a)
+         if a.release:
+diff --git a/tests/scraper_u4_mutants.py b/tests/scraper_u4_mutants.py
+index 86a43ddeb9..de96825343 100644
+--- a/tests/scraper_u4_mutants.py
++++ b/tests/scraper_u4_mutants.py
+@@ -215,7 +215,7 @@ MUTANTS = {
+                         "type(e[k])\n                                          or a[k] != e[k] for k in "
+                         "four) \\\n                or not (", "        if not (")], "TestFloorLog"),
+     "265": ("hand U3 no look of its own",
+-            [(X, "image_look=self.image.look))", "image_look=lambda: G.CLEAR))")], "TestImage"),
++            [(X, "image_look=self.image.look_held))", "image_look=lambda: G.CLEAR))")], "TestImage"),
+     "266": ("look only before the version file",
+             [(X, "            if self.stage:\n                self.wait_for_image()\n", ""),
+              (X, "                if self.stage and self.image.look() != G.CLEAR:\n"
+@@ -235,8 +235,8 @@ MUTANTS = {
+             [(G, "    def waiting(self, now):\n        self._load()\n",
+               "    def waiting(self, now):\n")], "TestImage"),
+     "272": ("hold the stage lock while waiting",
+-            [(G, "            os.close(fd)\n        return RUNNING", "            pass\n"
+-                                                                    "        return RUNNING")],
++            [(G, "            os.close(fd)\n\n    def look_held", "            pass\n"
++                                                                 "\n    def look_held")],
+             "TestImage.test_no_lock_is_held_while_waiting"),
+     "273": ("skip the checks after the wait",
+             [(X, "        while True:\n            if self.stage:\n                self.wait",
+@@ -245,11 +245,11 @@ MUTANTS = {
+              (X, "        base = read_authority(self.root)\n        self.trials()",
+               "        base = self.early\n        self.trials()")], "TestImage"),
+     "274": ("look without the stage lock",
+-            [(G, "            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)\n            # the folder",
+-              "            # the folder")], "TestImage"),
++            [(G, "            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)\n            return self.look_held()",
++              "            return self.look_held()")], "TestImage"),
+     "284": ("go ahead when the mark cannot be read",
+-            [(G, "        except OSError:\n            return CANNOT_TELL\n        finally:",
+-              "        except OSError:\n            return CLEAR\n        finally:")], "TestImage"),
++            [(G, "        except OSError:\n            return CANNOT_TELL\n        return RUNNING",
++              "        except OSError:\n            return CLEAR\n        return RUNNING")], "TestImage"),
+     "285": ("remove a mark after a fixed time",
+             [(G, LOOK, "        self.n = getattr(self, 'n', 0) + 1\n        if self.n == 100:\n"
+                        "            os.unlink(self.marks / IMAGE_MARK)\n" + LOOK)], "TestImage"),
+diff --git a/tests/test_dataset_release.py b/tests/test_dataset_release.py
+index 115748d1fe..ee8f320841 100644
+--- a/tests/test_dataset_release.py
++++ b/tests/test_dataset_release.py
+@@ -1601,8 +1601,10 @@ class TestRecordKinds(unittest.TestCase):
+             argv = ["--root", str(fx["root"]), "--stream-id", "synthetic", "--stage", "--source", f"vault:{vault}"]
+             with contextlib.redirect_stdout(io.StringIO()):
+                 self.assertEqual(_sealed(SR.main, argv), 0)
+-            last = json.loads(fx["record_path"].read_text(encoding="ascii").splitlines()[-1])
+-            self.assertEqual(last, dict(line, phase="released", recovered=True, released_utc=last["released_utc"]))
++            # M1 item 6: the step copies a releasing line only. The copy main made before is made by hand
++            self.assertEqual(len(fx["record_path"].read_text(encoding="ascii").splitlines()), 2)
++            last = dict(line, phase="released", recovered=True, released_utc="2040-01-04T12:00:00.000000Z")
++            _append_release_line(fx["record_path"], last)
+             staged = json.loads(fx["cand_ptr_path"].read_text())
+             cand = fx["root"] / staged["filename"]
+             self.assertNotEqual(staged["sha256"], fx["sha"])
+diff --git a/tests/test_owner_notice_b209.py b/tests/test_owner_notice_b209.py
+index c36dc43f77..2916af94ca 100644
+--- a/tests/test_owner_notice_b209.py
++++ b/tests/test_owner_notice_b209.py
+@@ -5,7 +5,7 @@ STEPS names each step of append_owner_notice and read_owner_notices and how a ra
+ The line sweep plants one error at the first and at the last pass of every module line a call runs.
+ OWNER_NOTICE_ROOT=<tree> runs the same checks on the module of another tree.
+ """
+-import errno, fcntl, io, json, os, resource, stat, sys, tempfile, unittest
++import errno, fcntl, io, json, os, resource, stat, sys, tempfile, threading, time, unittest
+ sys.dont_write_bytecode = True
+ from pathlib import Path
+ from unittest import mock
+@@ -338,6 +338,24 @@ class B209(unittest.TestCase):
+                 self.assertEqual((out, lock_free(p)), ("fixed", True), (kind, name, line, src[line - 1].strip()))
+         self.assertGreater(planted, 300)
+ 
++    def test_a_held_lock_ends_in_the_fixed_failure(self):
++        """The owner's point of 2026-12-24 12:02 PM: at most 30 seconds, then NOTICE_WRITE_FAILED."""
++        self.assertEqual(ON.LOCK_WAIT_S, 30.0)
++        ON.append_owner_notice(self.p, slot(1))
++        before = self.p.read_bytes()
++        held = open(ON._lock_path(self.p), "w")
++        self.addCleanup(held.close)
++        fcntl.flock(held, fcntl.LOCK_EX)
++        with mock.patch.object(ON, "LOCK_WAIT_S", 0.3):
++            start, open_before = time.monotonic(), fds()
++            self.assertEqual(outcome(lambda: ON.append_owner_notice(self.p, slot(2))), "fixed")
++            self.assertTrue(0.3 <= time.monotonic() - start < 5)
++        self.assertEqual((self.p.read_bytes(), fds()), (before, open_before))
++        # a lock that is let go in time costs nothing but the wait
++        threading.Timer(0.2, held.close).start()
++        self.assertIs(ON.append_owner_notice(self.p, slot(2)), True)
++        self.assertEqual(len(ON.read_owner_notices(self.p)), 2)
++
+     def test_low_stack_is_the_fixed_failure_and_never_a_duplicate(self):
+         """Raw only when a plain chain of PROBE calls fails too: making the fixed failure needs a few frames itself."""
+         def at(left, fn):
+diff --git a/tests/test_scraper_u4.py b/tests/test_scraper_u4.py
+index 7d0cdd0992..477a878c75 100644
+--- a/tests/test_scraper_u4.py
++++ b/tests/test_scraper_u4.py
+@@ -24,6 +24,7 @@ sys.path.insert(0, str(ROOT))
+ 
+ import daily3_scraper as X                                      # noqa: E402
+ import pool_contract as PC                                      # noqa: E402
++from scripts import stage_release as SR                          # noqa: E402
+ from utils import draw_source_decide as D                       # noqa: E402
+ from utils import owner_notice as ON                            # noqa: E402
+ from utils import scraper_config as C                           # noqa: E402
+@@ -2303,6 +2304,329 @@ class TestUnnoticedFaults(Base):
+             "sealed_pools.receipts.jsonl.mark.json"})
+ 
+ 
++class RealStage(Base):
++    """What the tests of the real stage share: a made-up repository with its config."""
++    ALL = [M(3), E(3), M(4), E(4)]
++
++    def setUp(self):
++        super().setUp()
++        self.marks = self.root / "data/dataset_staging/marks"
++        self.marks.mkdir(parents=True)
++
++    def real_stager(self):
++        return SR.RealStager(self.made_up_repo())
++
++    def made_up_repo(self):
++        repo = Path(tempfile.mkdtemp(prefix="u4repo_"))
++        self.addCleanup(shutil.rmtree, repo)
++        (repo / "configs").mkdir()
++        (repo / "configs/delay.json").write_text("{}")
++        (repo / "configs/walk_forward_gate.json").write_text(json.dumps(
++            {"slices": {"A": {"start": 0, "end": 1, "state": "active", "dates": ["2026-01-01", "2026-01-01"]}},
++             "reservation": {"dataset_sha256": self.sha, "record_count": len(STORED),
++                             "date_session_map_sha256": "0" * 64}}))
++        (repo / "configs/real_stream.json").write_text(json.dumps({
++            "schema": "tfm.e2e.real_stream.v1", "root": str(self.root.resolve()), "stream_id": "test",
++            "lineage": "daily3-combined-L001", "delay_config": "configs/delay.json",
++            "primary_arm": "arm_a"}))
++        p = mock.patch.object(PC, "utc_now_z", lambda: G.utc_text(self.clock.t))
++        p.start()
++        self.addCleanup(p.stop)
++        return repo
++
++
++class TestRealStager(RealStage):
++    """M1 item 6: the hand-over to the real stage (scripts/stage_release.py), and a version that is
++    released while a run fetches (the owner's rule of 2026-12-21)."""
++
++    def test_look_under_the_lock(self):
++        w = G.ImageWait(self.root, self.root / X.STAGE_LOCK_REL, self.marks, self.root / X.NOTICES_REL, 9)
++        mark = self.marks / "image_running"
++        for name, want in (("no mark", G.CLEAR), ("mark", G.RUNNING), ("folder", G.CANNOT_TELL),
++                           ("no folder", G.CLEAR)):
++            with self.subTest(name):
++                if name == "mark":
++                    mark.write_text("{}")
++                elif name == "folder":
++                    mark.unlink()
++                    self.marks.chmod(0)
++                elif name == "no folder":
++                    self.marks.chmod(0o700)
++                    self.marks.rmdir()
++                self.assertEqual(w.look(), want)
++                with PC.file_lock(self.root / X.STAGE_LOCK_REL):
++                    self.assertEqual(w.look(), G.CANNOT_TELL)     # the scraper's own look needs it
++                    self.assertEqual(w.look_held(), want)
++
++    def test_the_real_stage_from_end_to_end(self):
++        stager, out = self.real_stager(), io.StringIO()
++        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
++            stage = stager.stage
++            mark = self.marks / "image_running"
++
++            def image_first(req):
++                mark.write_text("{}")
++                try:
++                    return stage(req)
++                finally:
++                    mark.unlink()
++            stager.stage = image_first
++            self.assertEqual(self.stage(stager=stager), X.EXIT_WAIT)
++            self.assertFalse((self.root / "daily3_candidate.json").exists())
++            stager.stage = stage
++            self.clock.t += 60
++            self.assertEqual(self.stage(stager=stager), 0)
++            self.clock.t += 60
++            self.assertEqual(self.stage(stager=stager), X.EXIT_WAIT)      # its candidate waits
++        cand = json.loads((self.root / "daily3_candidate.json").read_text())
++        self.assertEqual(set(X.read_authority(self.root)["newest"]), set(STORED + self.ALL))
++        text = out.getvalue() + self.out.getvalue()
++        self.assertIn("[stage] staged staged-", text)
++        self.assertIn("result STAGED staged-", text)
++        for word in (cand["version_id"], cand["sha256"], cand["sha256"][:12]):
++            self.assertNotIn(word, text)
++
++    def test_the_real_stage_while_the_config_is_absent(self):
++        stager, out = self.real_stager(), io.StringIO()
++        (stager.repo / "configs/real_stream.json").unlink()
++        with contextlib.redirect_stderr(out):
++            self.assertEqual(self.stage(stager=stager), X.EXIT_REFUSED)
++        self.assertEqual(out.getvalue(), "REFUSED: REAL_DISABLED\n")
++        self.assertIn("STAGE_REFUSED", self.out.getvalue())
++        self.assertFalse((self.root / "daily3_candidate.json").exists())
++
++    def test_a_release_while_a_dry_run_fetches(self):
++        """Limit 27 of U4's landing record: no site is compared with a draw that is stored by now."""
++        folder = self.root / "data/dataset_staging/dry_runs/disagreements"
++        for first in (True, False):                               # without and with older records
++            with self.subTest(first_run=first):
++                self.clock.t = at(E(4), 1800)
++                self.set_pages(self.ALL)
++                self.set_pages(self.ALL, src=NET, tag=1)
++                (self.root / "daily3_candidate.json").unlink(missing_ok=True)
++                publish(self.root, [{"date": k[0], "session": k[1], "draw": val(k)}
++                                    for k in sorted(STORED)])
++                if not first:
++                    self.assertEqual(self.run_it(), 0)
++                self.assertEqual(self.stage(), 0)                 # a candidate waits
++                self.clock.t = at(E(5), 60)
++                self.set_pages(self.ALL + [M(5), E(5)])
++                self.set_pages(self.ALL + [M(5), E(5)], src=NET, tag=2)
++                key = (HOSTS[O], PATHS[O])
++                body = self.pages[key]
++
++                def lands(t, body=body):
++                    self.release()
++                    return body
++                self.pages[key] = lands
++                before = {p.name: p.read_bytes() for p in folder.iterdir()} if folder.exists() else {}
++                self.assertEqual(len(before), 0 if first else 4)
++                told = len(self.notices(dry=True))
++                with mock.patch.object(EV, "words_now", wraps=EV.words_now) as words, \
++                        mock.patch.object(EV, "disagreement_record", wraps=EV.disagreement_record) as rec:
++                    self.assertEqual(self.run_it(), 0)
++                stored = set(X.read_authority(self.root)["stored"])
++                self.assertEqual(stored, set(STORED + self.ALL))
++                compared = [c.args[0] for c in words.call_args_list] + [c.args[2] for c in rec.call_args_list]
++                self.assertEqual([k for k in compared if k in stored], [])
++                now = {p.name: p.read_bytes() for p in folder.iterdir()}
++                self.assertEqual({k: v for k, v in now.items() if k in before}, before)
++                self.assertEqual(sorted(set(now) - set(before)),
++                                 sorted(EV.record_path(folder, k).name for k in (M(5), E(5))))
++                new = self.notices(dry=True)[told:]
++                self.assertEqual({(n["target"]["date"], n["target"]["session"]) for n in new}, {M(5), E(5)})
++                rep = self.report(dry=True)                       # the rest of the run: the new version
++                self.assertEqual((rep["base_records"], rep["frontier"]), (8, D.key_text(E(4))))
++                self.assertEqual({d["key"] for d in rep["key_decisions"]}, {D.key_text(M(5)), D.key_text(E(5))})
++                self.assertEqual(rep["append"], [D.key_text(E(5)), D.key_text(M(5))])
++                shutil.rmtree(self.root / "data/dataset_staging")
++                self.marks.mkdir(parents=True)
++
++    def test_a_release_while_a_stage_fetches(self):
++        """The same second reading for --stage (attack l094a, N24): what is handed over follows the
++        version that is released by now. A run that finds a candidate stops before the fetch, so the
++        candidate is made and released while the pages come."""
++        stager, seen = Stager(self.clock), []
++        real_stage = stager.stage
++
++        def records(req):
++            seen.append((req.base_sha256, [(r["date"], r["session"]) for r in req.rows]))
++            return real_stage(req)
++        stager.stage = records
++        self.set_pages(self.ALL)
++        self.set_pages(self.ALL, src=NET, tag=1)
++        key = (HOSTS[O], PATHS[O])
++
++        def lands(t, body=self.pages[key]):
++            self.vid, self.sha = publish(self.root, [{"date": k[0], "session": k[1], "draw": val(k)}
++                                                     for k in sorted(STORED + [M(3), E(3)])])
++            return body
++        self.pages[key] = lands
++        self.assertEqual(self.stage(stager=stager), 0)
++        self.assertEqual(seen, [(self.sha, [E(4), M(4)])])
++        rep = self.report()
++        self.assertEqual((rep["base_records"], rep["append"]), (6, [D.key_text(E(4)), D.key_text(M(4))]))
++
++    def test_the_stages_own_word_is_in_the_run_report(self):
++        """Attack l094a, G8. A fixed word only; nothing is added when there is none to add."""
++        def answers(status, code):
++            return mock.Mock(stage=lambda req: SR.RealStageResult(status, None, code))
++
++        def raises(req):
++            raise ValueError("daily3-x")
++        for stager, result, want in (
++                (answers("REFUSED", "STREAM_ISOLATION"), "REFUSED", "STREAM_ISOLATION"),
++                (answers("WAITS", "CANDIDATE_NOT_RELEASED"), "WAITS", "CANDIDATE_NOT_RELEASED"),
++                (answers("REFUSED", "REFUSED"), "REFUSED", None), (answers("REFUSED", None), "REFUSED", None),
++                (answers("REFUSED", "daily3-20260105"), "REFUSED", None),
++                (answers("REFUSED", "STAGED daily3-20260105"), "REFUSED", None),      # M22 of l103a
++                (answers("REFUSED", "draw 986"), "REFUSED", None), (answers("REFUSED", 986), "REFUSED", None),
++                (mock.Mock(stage=raises), "REFUSED", None)):
++            with self.subTest(want=want):
++                self.clock.t += 60
++                self.assertNotEqual(self.stage(stager=stager), 0)
++                rep = self.report("run_report")
++                self.assertEqual((rep["stage_result"], rep.get("stage_code", None)), (result, want))
++                self.assertEqual("stage_code" in rep, want is not None)
++
++    def test_the_real_stages_refusal_is_in_the_run_report(self):
++        stager = self.real_stager()
++        (stager.repo / "configs/real_stream.json").unlink()
++        with contextlib.redirect_stderr(io.StringIO()):
++            self.assertEqual(self.stage(stager=stager), X.EXIT_REFUSED)
++        self.assertEqual(self.report("run_report")["stage_code"], "REAL_DISABLED")
++
++    def test_the_released_version_cannot_be_read_after_the_fetch(self):
++        def breaks(t, body=self.pages[(HOSTS[O], PATHS[O])]):
++            (self.root / "daily3_current.json").write_text("{")
++            return body
++        self.pages[(HOSTS[O], PATHS[O])] = breaks
++        self.assertEqual(self.run_it(), X.EXIT_REFUSED)
++        self.assertEqual(self.report("run_report", dry=True)["code"], "AUTHORITY_REFUSED")
++        self.assertEqual(self.notices(dry=True), [])
++
++    def test_a_notice_behind_a_held_lock_is_kept_and_sent_by_the_next_run(self):
++        self.set_pages(self.ALL, src=NET, tag=1)
++        lock = PC.lock_path(self.root / X.NOTICES_REL)
++        lock.parent.mkdir()
++        with mock.patch.object(ON, "LOCK_WAIT_S", 0.05):
++            with open(lock, "w") as f:
++                fcntl.flock(f, fcntl.LOCK_EX)
++                self.assertEqual(self.stage(), X.EXIT_NOTICE)
++                self.assertFalse((self.root / X.NOTICES_REL).exists())
++            self.assertEqual(len(self.staged()), 4)               # the draws go on
++            self.assertEqual(len(json.loads((self.marks / "notices_owed.json").read_text())), 4)
++            self.clock.t += 60
++            self.assertEqual(self.stage(), X.EXIT_WAIT)           # its candidate waits; the notices go out
++        self.assertEqual(len(self.notices("BACKUP_DIFFERS")), 4)
++        self.assertEqual(json.loads((self.marks / "notices_owed.json").read_text()), [])
++
++
++class TestCommandGetsTheRealStage(RealStage):
++    """M1 item 6: main() with no surroundings passed in, as the command line calls it. The repository
++    is made up; the clock, the output and a stand-in transport are the defaults of Env here."""
++
++    def setUp(self):
++        super().setUp()
++        self.repo = self.made_up_repo()
++        self.config_file = self.repo / SR.REAL_CONFIG_REL
++        self.text = io.StringIO()
++
++    def command(self, *args, cfg=None, transport=True):
++        (self.root / "configs").mkdir(exist_ok=True)
++        (self.root / "configs/scraper_6p2.json").write_text(json.dumps(cfg or self.cfg))
++        self.tr, self.envs, self.out, real_env = Transport(self.clock, self.pages), [], io.StringIO(), X.Env
++
++        def defaults(**given):
++            self.given = given
++            self.envs.append(real_env(**{"now": self.clock, "sleep": self.clock.sleep, "out": self.out,
++                                         "transport": self.tr if transport else None, **given}))
++            return self.envs[-1]
++        with mock.patch.object(X, "Env", defaults), mock.patch.object(X, "REPO", self.repo), \
++                contextlib.redirect_stdout(self.text), contextlib.redirect_stderr(self.text):
++            return X.main(["--root", str(self.root), *args])
++
++    def nothing_fetched(self, before):
++        self.assertEqual((self.tr.opened, self.tr.asked), ([], []))
++        after = self.files()
++        self.assertEqual({k: v for k, v in after.items() if k != "configs/scraper_6p2.json"}, before)
++
++    def test_config_absent_the_refusals_stay_as_they_were(self):
++        self.config_file.unlink()
++        shipped = json.loads((ROOT / "configs/scraper_6p2.json").read_text())
++        before = self.files()
++        for cfg, transport, want in (
++                (shipped, False, "[scraper] SETTINGS_NOT_SET: "), (self.cfg, False, "[scraper] TRANSPORT_NOT_LANDED\n"),
++                (self.cfg, True, "[scraper] STAGER_NOT_LANDED\n")):
++            with self.subTest(want):
++                self.assertEqual(self.command("--stage", cfg=cfg, transport=transport), X.EXIT_REFUSED)
++                self.assertTrue(self.out.getvalue().startswith(want), self.out.getvalue())
++                self.assertEqual(self.out.getvalue().count("\n"), 1)
++                self.assertIsNone(self.envs[0].stager)
++                self.nothing_fetched(before)
++        self.assertEqual(self.text.getvalue(), "")
++
++    def test_config_there_a_stage_goes_through_to_a_candidate(self):
++        self.assertEqual(self.command("--stage"), 0)
++        self.assertIsInstance(self.envs[0].stager, SR.RealStager)
++        self.assertEqual(self.envs[0].stager.repo, self.repo)
++        self.assertEqual(set(X.read_authority(self.root)["newest"]), set(STORED + self.ALL))
++        self.assertIn("[stage] staged staged-", self.text.getvalue())
++        cand = json.loads((self.root / "daily3_candidate.json").read_text())
++        for word in (cand["version_id"], cand["sha256"], cand["sha256"][:12]):
++            self.assertNotIn(word, self.text.getvalue() + self.out.getvalue())
++
++    def test_config_there_no_transport_is_given(self):
++        before = self.files()
++        self.assertEqual(self.command("--stage", transport=False), X.EXIT_REFUSED)
++        self.assertEqual(self.out.getvalue(), "[scraper] TRANSPORT_NOT_LANDED\n")
++        self.assertIsNone(self.envs[0].transport)
++        self.nothing_fetched(before)
++
++    def test_config_damaged_is_refused_before_a_request(self):
++        good = json.loads(self.config_file.read_text())
++        other = Path(tempfile.mkdtemp(prefix="u4other_")).resolve()
++        self.addCleanup(shutil.rmtree, other)
++
++        def link():
++            self.config_file.unlink()
++            self.config_file.symlink_to(self.repo / "nowhere")
++
++        def shut():                                               # nobody can tell: no real stage
++            self.config_file.parent.chmod(0)
++        self.addCleanup(self.config_file.parent.chmod, 0o700)
++        bad, off = "REAL_BINDING_INVALID", "REAL_BINDING_MISMATCH"
++        for name, damage, want in (
++                ("half a file", '{"schema": ', bad), ("empty", "", bad),
++                ("a field missing", {k: v for k, v in good.items() if k != "primary_arm"}, bad),
++                ("no delay file", {**good, "delay_config": "configs/none.json"}, bad),
++                ("another root", {**good, "root": str(other)}, off),
++                ("another lineage", {**good, "lineage": "daily3-combined-L002"}, off),
++                ("a broken link", link, bad), ("a folder that cannot be read", shut, "STAGER_NOT_LANDED")):
++            with self.subTest(name):
++                if callable(damage):
++                    damage()
++                else:
++                    self.config_file.write_text(damage if type(damage) is str else json.dumps(damage))
++                before = self.files()
++                before.pop("configs/scraper_6p2.json", None)
++                self.assertEqual(self.command("--stage"), X.EXIT_REFUSED)
++                self.assertEqual(self.out.getvalue(), f"[scraper] {want}\n")
++                self.nothing_fetched(before)
++
++    def test_a_dry_run_does_not_ask_the_config(self):
++        self.config_file.write_text("{")
++        self.assertEqual(self.command(), 0)
++        self.assertIsNone(self.envs[0].stager)
++        self.assertFalse((self.root / "daily3_candidate.json").exists())
++
++    def test_surroundings_that_are_passed_in_are_left_alone(self):
++        with mock.patch.object(X, "REPO", self.repo):
++            self.assertEqual(self.stage(stager=None), X.EXIT_REFUSED)
++        self.assertEqual(self.out.getvalue(), "[scraper] STAGER_NOT_LANDED\n")
++        self.assertEqual(self.tr.asked, [])
++
++
+ class TestTree(Base):
+     def test_staging_is_ignored(self):                  # G-STAGING-IGNORED, mutant 46
+         self.pages[(HOSTS[NET], PATHS[NET])] = page(
+diff --git a/tests/test_stage_release_u3.py b/tests/test_stage_release_u3.py
+index f1c9fc0b83..d56b6d625a 100644
+--- a/tests/test_stage_release_u3.py
++++ b/tests/test_stage_release_u3.py
+@@ -368,3 +368,1651 @@ def test_round2_equal_candidate(streams, capsys):
+     (real / sr.CANDIDATE_POINTER_NAME).write_bytes((real / sr.POINTER_MANIFEST_NAME).read_bytes())
+     assert sr.main(args(real, "--real"), real_binding=binding) == sr.EXIT_OK
+     assert capsys.readouterr().out == "[dry-run] candidate equals current\n"
++
++
++# ---- M1 item 6: the real release and the real stage. Everything below is made up under tmp_path. ----
++import base64                                                                    # noqa: E402
++import fcntl                                                                     # noqa: E402
++import multiprocessing                                                           # noqa: E402
++import re                                                                        # noqa: E402
++import subprocess                                                                # noqa: E402
++from types import SimpleNamespace                                                # noqa: E402
++
++from utils import draw_source_decide as source                                   # noqa: E402
++from utils import scraper_evidence as evidence                                   # noqa: E402
++from utils import scraper_guards as guards                                       # noqa: E402
++from utils.dataset_release import release_status                                 # noqa: E402
++from utils.staged_label import staged_label                                      # noqa: E402
++
++ARM = "arm_a"
++APPROVAL = "data/dataset_staging/approvals/first_release.json"
++SCRAPER_CONFIG = (Path(sr.__file__).resolve().parents[1] / sr.SCRAPER_CONFIG_REL).read_bytes()
++SCHEDULE = json.loads(SCRAPER_CONFIG)["schedule"]
++BASE_ROWS, NEW_ROWS, LATER_ROWS = day("2026-01-01"), day("2026-01-02"), day("2026-01-03")
++
++
++def epoch(text):
++    """2026-01-05T12:00, in UTC, as the scraper writes a request time."""
++    return sr.datetime.fromisoformat(text + "+00:00").timestamp()
++
++
++class Crash(BaseException):
++    """The process ends here: nothing in the program may catch it."""
++
++
++class World:
++    """A repository folder with the two configs, a stream root beside it, and a clock."""
++
++    def __init__(self, base, monkeypatch, delay=0):
++        self.repo, self.root, self.mp = base / "repo", base / "root", monkeypatch
++        (self.repo / "configs").mkdir(parents=True)
++        self.first = publish(self.root, BASE_ROWS)
++        self.config = {"schema": "tfm.e2e.real_stream.v1", "root": str(self.root), "stream_id": "test",
++                       "lineage": "daily3-combined-L001", "delay_config": "configs/delay.json",
++                       "primary_arm": ARM}
++        self.write("real_stream", self.config)
++        self.write("delay", {"schema": sr.SCHEMA_DELAY, "release_delay_seconds": delay})
++        self.reserve(self.first["sha256"], 2)
++        self.micro, self.n, self.start = 0, 0, "2026-01-05T12:00"
++        (self.root / "configs").mkdir()
++        (self.root / sr.SCRAPER_CONFIG_REL).write_bytes(SCRAPER_CONFIG)
++        monkeypatch.setattr(sr, "_REPO", self.repo)
++        monkeypatch.setattr(sr.PC, "utc_now_z", self.now)
++        (self.root / "data/dataset_staging/marks").mkdir(parents=True)
++        self.image = guards.ImageWait(self.root, self.root / sr.STAGE_LOCK_REL,
++                                      self.root / "data/dataset_staging/marks",
++                                      self.root / sr.OWNER_NOTICES_REL, 1800)
++
++    def now(self):
++        self.micro += 1
++        return f"{self.start}:{self.micro // 10**6:02d}.{self.micro % 10**6:06d}Z"
++
++    def write(self, name, obj):
++        (self.repo / f"configs/{name}.json").write_text(json.dumps(obj))
++
++    def reserve(self, sha256, count):
++        self.write("walk_forward_gate", {
++            "slices": {"A": {"start": 0, "end": 1, "state": "active", "dates": ["2026-01-01", "2026-01-01"]}},
++            "reservation": {"dataset_sha256": sha256, "record_count": count,
++                            "date_session_map_sha256": "0" * 64}})
++
++    def pointer(self, candidate=False):
++        name = sr.CANDIDATE_POINTER_NAME if candidate else sr.POINTER_MANIFEST_NAME
++        return json.loads((self.root / name).read_text())
++
++    def report(self, rows, run_id, never=(), written=None):
++        """A stage report in the scraper's form: every row seen on the official page. `written`: the
++        report to bind instead (source_report makes one with the scraper's own writer)."""
++        path = self.root / f"data/dataset_staging/runs/{run_id}/stage_report.json"
++        path.parent.mkdir(parents=True, exist_ok=True)
++        keys = [f"{r['date']} {r['session']}" for r in rows]
++        only = {**dict.fromkeys(source.SOURCES, "not read"), "official": "agrees"}
++        raw = json.dumps({"schema": "tfm.scraper_6p2.stage_report.v1", "append": keys,
++                          "key_decisions": [{"key": k, "code": "ACCEPTED", "sources": only} for k in keys],
++                          "pages": [{"source": "official", "outcome": "read", "request_time": epoch(self.start),
++                                     "first_date": "2026-01-01", "last_date": "2026-01-05"}],
++                          "never_drawn": list(never), "waiting": [], "held": [], "deferred": [], "log": [],
++                          **(written or {}), "run_id": run_id}).encode()
++        path.write_bytes(raw)
++        return path, hashlib.sha256(raw).hexdigest()
++
++    def request(self, rows=NEW_ROWS, never=(), written=None, known=None, **change):
++        self.n += 1
++        run_id, known = f"scraper-{self.n}", known or self.now()
++        path, sha = self.report(rows, run_id, never, written)
++        sr.PC.append_outcome_known(self.root / sr.OUTCOME_KNOWN_REL,
++                                   [(r["date"], r["session"]) for r in rows
++                                    if sr.PC.valid_target(r["date"], r["session"])],
++                                   known, source="fetch:test", run_id=run_id)
++        cur = self.pointer()
++        return SimpleNamespace(**{**dict(
++            root=str(self.root), rows=tuple(rows), base_version_id=cur["version_id"],
++            base_sha256=cur["sha256"], new_lineage=None, known_utc=known, run_id=run_id,
++            stage_report_path=str(path), stage_report_sha256=sha,
++            image_look=self.image.look_held), **change})
++
++    def stage(self, rows=NEW_ROWS, **change):
++        return sr.RealStager().stage(self.request(rows, **change))
++
++    def approve(self, **change):
++        cand = self.pointer(True)
++        path = self.root / APPROVAL
++        path.parent.mkdir(exist_ok=True)
++        raw = json.dumps({"words": "yes, release this one", "version_id": cand["version_id"], "sha256": cand["sha256"],
++                          "stage_report_sha256": cand["notes"]["stage_report_sha256"], **change}).encode()
++        path.write_bytes(raw)
++        return ["--backlog", "--owner-approval", str(path),
++                "--owner-approval-sha256", hashlib.sha256(raw).hexdigest()]
++
++    def release(self, *more):
++        return sr.main(args(self.root, "--real", "--release", *more))
++
++    def grade(self, state="GRADED_HIT", rows=NEW_ROWS):
++        cand = self.pointer(True)
++        path = self.root / sr.POOL_GRADES_REL
++        path.parent.mkdir(exist_ok=True)
++        with open(path, "a") as f:
++            for r in rows:
++                f.write(json.dumps({"schema": sr.PC.SCHEMA_GRADE, "state": state, "arm_id": ARM,
++                                    "target": {"date": r["date"], "session": r["session"]},
++                                    "grading_version_id": cand["version_id"], "ledger_line": None,
++                                    "grading_dataset_sha256": cand["sha256"]}) + "\n")
++
++    def lines(self):
++        path = self.root / sr.RELEASE_RECORD_REL
++        return [json.loads(x) for x in path.read_text().splitlines()] if path.exists() else []
++
++    def shape(self):
++        return [(x.get("kind") or x["phase"], x["sha256"][:12]) for x in self.lines()]
++
++    def versions(self):
++        return sorted(p.name for p in self.root.glob("daily3-*.json"))
++
++    def files(self):
++        """Every byte of the stream; lock files count by name."""
++        return {str(p.relative_to(self.root)): p.read_bytes()
++                for p in self.root.rglob("*") if p.is_file()}
++
++    def first_release(self):
++        assert self.stage().status == "STAGED"
++        assert self.release(*self.approve()) == sr.EXIT_OK
++
++
++@pytest.fixture
++def world(tmp_path, monkeypatch):
++    return World(tmp_path, monkeypatch)
++
++
++def hidden(world, text):
++    """No name, digest or value of an unreleased version, or of any staged one, in `text`."""
++    for path in world.root.glob("daily3-*.json"):
++        sha = hashlib.sha256(path.read_bytes()).hexdigest()
++        for word in (path.name, path.stem, sha, sha[:12]):
++            assert word not in text
++    assert not re.search(r"\b(986|137)\b", text)
++
++
++def refused(world, capsys, code, *more, exit_code=sr.EXIT_REFUSED):
++    assert world.release(*more) == exit_code
++    out, err = capsys.readouterr()
++    hidden(world, out + err)
++    assert err == f"REFUSED: {code}\n" and not out
++
++
++def crash_after(monkeypatch, n):
++    """The process dies right after its n-th durable write. n None: only counts."""
++    seen = []
++    for name in ("_append_line", "_replace_file", "_write_new_file"):
++        def wrapped(*a, _real=getattr(sr, name), _name=name):
++            _real(*a)
++            seen.append(_name)
++            if len(seen) == n:
++                raise Crash
++        monkeypatch.setattr(sr, name, wrapped)
++    return seen
++
++
++# ---- step 1: the config ----
++
++@pytest.mark.parametrize("mode", [[], ["--release"], ["--stage"]])
++def test_i6_no_config_refuses_before_any_stream_file(world, monkeypatch, capsys, mode):
++    (world.repo / "configs/real_stream.json").unlink()
++    before = world.files()
++    monkeypatch.setattr(sr, "stream_paths", lambda root: pytest.fail("entered the stream"))
++    assert sr.main(args(world.root, "--real", *mode)) == sr.EXIT_REFUSED
++    assert capsys.readouterr() == ("", "REFUSED: REAL_DISABLED\n")
++    assert sr.RealStager().stage(SimpleNamespace()).code == "REAL_DISABLED"
++    assert world.files() == before
++
++
++@pytest.mark.parametrize("change", [
++    {"schema": None}, {"root": None}, {"stream_id": None}, {"lineage": None}, {"delay_config": None},
++    {"primary_arm": None}, {"extra": "x"}, {"schema": "other"}, {"root": "relative"},
++    {"root": "/not/there"}, {"lineage": "practice-test-L001"}, {"stream_id": "A!"},
++    {"primary_arm": " "}, {"delay_config": "configs/none.json"}, {"delay_config": "../root/x"},
++    {"primary_arm": 3}, "not json", "[]", "gate", "gate count",
++])
++def test_i6_a_bad_config_is_refused(world, capsys, change):
++    if change == "gate":
++        world.write("walk_forward_gate", {"reservation": {}})
++    elif change == "gate count":
++        world.reserve(world.first["sha256"], True)
++    elif isinstance(change, str):
++        (world.repo / "configs/real_stream.json").write_text(change)
++    else:
++        world.write("real_stream", {k: v for k, v in {**world.config, **change}.items() if v is not None})
++    before = world.files()
++    refused(world, capsys, "REAL_BINDING_INVALID", "--backlog")
++    assert sr.RealStager().stage(SimpleNamespace()).code == "REAL_BINDING_INVALID"
++    assert world.files() == before
++
++
++def test_i6_status_from_the_config_and_a_binding_for_status_only(world, capsys):
++    assert sr.main(args(world.root, "--real")) == sr.EXIT_OK
++    assert capsys.readouterr().out == "[dry-run] verified current; no candidate\n"
++    world.stage()
++    capsys.readouterr()
++    assert sr.main(args(world.root, "--real")) == sr.EXIT_OK
++    assert capsys.readouterr().out == f"[dry-run] {staged_label(world.pointer(True)['version_id'])} pending\n"
++    assert sr.main(args(world.root, "--real", "--stage")) == sr.EXIT_REFUSED
++    assert capsys.readouterr().err == "REFUSED: REAL_WRITES_DISABLED\n"
++    only = replace(sr.load_real_binding(world.repo), settings=None)
++    assert sr.main(args(world.root, "--real", "--release"), real_binding=only) == sr.EXIT_REFUSED
++    assert capsys.readouterr().err == "REFUSED: REAL_WRITES_DISABLED\n"
++
++
++def test_i6_command_line_with_a_config(world):
++    """The script itself, as the loop will start it: a copy of the program in the made-up repository."""
++    source = Path(sr.__file__).resolve().parents[1]
++    for name in ("scripts/stage_release.py", "pool_contract.py"):
++        (world.repo / name).parent.mkdir(exist_ok=True)
++        (world.repo / name).write_bytes((source / name).read_bytes())
++    for name in ("miner", "utils", "prng_registry.py"):
++        (world.repo / name).symlink_to(source / name)
++    run = [sys.executable, "-B", str(world.repo / "scripts/stage_release.py"),
++           *args(world.root, "--real")]
++    got = subprocess.run(run, capture_output=True, text=True)
++    assert (got.returncode, got.stdout, got.stderr) == (0, "[dry-run] verified current; no candidate\n", "")
++    got = subprocess.run([*run, "--release"], capture_output=True, text=True)
++    assert (got.returncode, got.stdout) == (0, "[release] no candidate pointer; nothing to release\n")
++
++
++@pytest.mark.parametrize(("more", "code"), [
++    (["--delay-config", "x"], "REAL_BINDING_MISMATCH"), (["--primary-arm", ARM], "REAL_BINDING_MISMATCH"),
++    (["--source", "vault:x"], "REAL_STATUS_SOURCE"),
++])
++def test_i6_release_takes_nothing_from_the_command_line(world, capsys, more, code):
++    refused(world, capsys, code, *more)
++
++
++def test_i6_the_new_options_are_not_for_practice(streams, capsys):
++    for more in (["--backlog"], ["--owner-approval", "x"], ["--owner-approval-sha256", "x"]):
++        assert sr.main(args(streams[1], *more)) == sr.EXIT_REFUSED
++        assert "--real --release" in capsys.readouterr().err
++
++
++# ---- step 1: the release ----
++
++def test_i6_first_release_then_a_graded_one(world, capsys):
++    assert world.stage().status == "STAGED"
++    cand, raw = world.pointer(True), (world.root / sr.CANDIDATE_POINTER_NAME).read_bytes()
++    approval = world.approve()
++    capsys.readouterr()
++    assert world.release(*approval) == sr.EXIT_OK
++    assert cand["version_id"] in capsys.readouterr().out                 # released: the name may show
++    assert (world.root / sr.POINTER_MANIFEST_NAME).read_bytes() == raw
++    boot, ing, ed = world.lines()
++    assert boot == {"schema": sr.SCHEMA_RELEASE, "kind": "bootstrap", "sha256": world.first["sha256"],
++                    "record_count": 2, "stream_id": "test", "dataset_lineage_id": "daily3-combined-L001",
++                    "at_utc": boot["at_utc"], "reservation_config_sha256": hashlib.sha256(
++                        (world.repo / "configs/walk_forward_gate.json").read_bytes()).hexdigest()}
++    for line, phase in ((ing, "releasing"), (ed, "released")):
++        assert (line["phase"], line["route"], line["sha256"]) == (phase, "backlog", cand["sha256"])
++        assert base64.b64decode(line["candidate_pointer_b64"]) == raw
++        assert line["candidate_pointer_sha256"] == hashlib.sha256(raw).hexdigest()
++        assert line["owner_approval_path"] == approval[2]
++        assert line["owner_approval_sha256"] == approval[4]
++        assert line["real_stream_config_sha256"] == hashlib.sha256(
++            (world.repo / "configs/real_stream.json").read_bytes()).hexdigest()
++        assert "kind" not in line and line["primary_arm"] == ARM
++    assert ing["run_id"] == ed["run_id"]
++    for sha in (world.first["sha256"], cand["sha256"]):
++        assert release_status(sha, root=world.root).state == "released"
++    before = world.files()
++    assert world.release(*approval) == sr.EXIT_OK                        # again: nothing to do
++    assert world.files() == before
++
++    assert world.stage(LATER_ROWS).status == "STAGED"
++    capsys.readouterr()
++    pointer = world.pointer()
++    assert world.release() == sr.EXIT_NOT_READY                          # no grade yet
++    out, err = capsys.readouterr()
++    hidden(world, out + err)
++    assert staged_label(world.pointer(True)["version_id"]) in err
++    assert (world.pointer(), len(world.lines())) == (pointer, 3)
++    world.grade(rows=LATER_ROWS)
++    assert world.release() == sr.EXIT_OK
++    assert [x[0] for x in world.shape()] == ["bootstrap"] + ["releasing", "released"] * 2
++    last = world.lines()[-1]
++    assert last["route"] == "graded" and len(last["grade_refs"]) == 2 and "owner_approval_path" not in last
++
++
++def test_i6_first_release_needs_the_owners_approval(world, capsys):
++    world.stage()
++    capsys.readouterr()
++    before = {**world.files(), "predictions/stage_release.lock": b""}
++    good = world.approve()
++    altered = [*good[:4], "0" * 64]
++    cases = [[], ["--backlog"], good[:3], good[1:], altered,
++             world.approve(version_id="daily3-20260102T000000000000Z-" + "0" * 12),
++             world.approve(sha256="0" * 64), world.approve(stage_report_sha256="0" * 64)]
++    contents = [None] * 5 + [{"version_id": "daily3-20260102T000000000000Z-" + "0" * 12},
++                             {"sha256": "0" * 64}, {"stage_report_sha256": "0" * 64}]
++    for case, change in zip(cases, contents):
++        world.approve(**(change or {}))
++        refused(world, capsys, "RELEASE_NOT_AUTHORISED", *case)
++    good = world.approve()
++    Path(good[2]).write_bytes(Path(good[2]).read_bytes() + b" ")         # altered after he gave the sum
++    refused(world, capsys, "RELEASE_NOT_AUTHORISED", *good)
++    after = world.files()
++    after.pop(APPROVAL)
++    after.pop("predictions/pool_grades.jsonl.lock", None)
++    assert after == before
++
++
++def test_i6_a_later_release_takes_no_approval(world, capsys):
++    world.first_release()
++    world.stage(LATER_ROWS)
++    capsys.readouterr()
++    refused(world, capsys, "RELEASE_NOT_AUTHORISED", *world.approve())
++    assert world.release("--backlog") == sr.EXIT_OK
++    assert world.lines()[-1]["route"] == "backlog" and world.lines()[-1]["grade_refs"] == []
++
++
++@pytest.mark.parametrize("change", [{"dataset_sha256": "0" * 64}, {"record_count": 3}])
++def test_i6_the_first_version_must_be_the_reserved_one(world, monkeypatch, capsys, change):
++    world.stage()
++    binding = sr.load_real_binding(world.repo)
++    settings = replace(binding.settings, **{
++        {"dataset_sha256": "bootstrap_sha256"}.get(k, "bootstrap_count"): v for k, v in change.items()})
++    monkeypatch.setattr(sr, "load_real_binding", lambda repo: replace(binding, settings=settings))
++    capsys.readouterr()
++    refused(world, capsys, "REAL_STATUS_INVALID", *world.approve())
++    assert world.lines() == []
++
++
++@pytest.mark.parametrize(("fault", "code"), [
++    ("lineage", "REAL_LINEAGE"), ("prefix", "REAL_LINEAGE_UNPROVEN"), ("not current", "REAL_LINEAGE_UNPROVEN"),
++    ("midday last", "REAL_LINEAGE_UNPROVEN"), ("no notes", "STAGE_REPORT_MISMATCH"),
++    ("report", "STAGE_REPORT_MISMATCH"), ("report gone", "STAGE_REPORT_MISMATCH"),
++])
++def test_i6_what_does_not_follow_is_not_released(world, capsys, fault, code):
++    path, sha = world.report(NEW_ROWS, "scraper-x")
++    notes = {"source": "fetch:scraper-x", "stage_report_sha256": sha,
++             "stage_report_path": str(path.relative_to(world.root))}
++    rows, options, pred = BASE_ROWS + NEW_ROWS, {"notes": notes}, world.first["sha256"]
++    if fault == "lineage":
++        options["dataset_lineage_id"] = "daily3-combined-L002"
++    elif fault == "prefix":
++        rows = [dict(rows[0], draw=1), *rows[1:]]
++    elif fault == "not current":
++        pred = publish(world.root, rows, stamp="20260103", candidate=None, predecessor=pred)["sha256"]
++        rows = rows + LATER_ROWS
++    elif fault == "midday last":
++        rows = BASE_ROWS + NEW_ROWS[1:]
++    elif fault == "no notes":
++        options = {}
++    elif fault == "report":
++        path.write_bytes(path.read_bytes() + b" ")
++    else:
++        path.unlink()
++    publish(world.root, rows, candidate=True, stamp="20260104", predecessor=pred, **options)
++    before = world.files()
++    refused(world, capsys, code, "--backlog")
++    assert world.files() == before                                       # no lock file either
++
++
++@pytest.mark.parametrize("repeat_with", ["same", "new grades"])
++def test_i6_release_crash_after_every_write(tmp_path, monkeypatch, repeat_with):
++    graded = repeat_with == "new grades"
++    total = 3 if graded else 4
++    for n in [*range(1, total + 1), None]:
++        with monkeypatch.context() as mp:
++            w = World(tmp_path / f"{graded}{n}", mp)
++            w.stage()
++            more = w.approve()
++            if graded:
++                assert w.release(*more) == sr.EXIT_OK
++                w.stage(LATER_ROWS)
++                w.grade(rows=LATER_ROWS)
++                more = []
++            old = len(w.lines())
++            with mp.context() as inner:
++                seen = crash_after(inner, n)
++                if n is None:
++                    assert w.release(*more) == sr.EXIT_OK
++                    assert len(seen) == total
++                else:
++                    with pytest.raises(Crash):
++                        w.release(*more)
++            cand = w.pointer(True)
++            if graded and n == 1:                                        # the facts have changed since
++                w.grade("ERROR_SEAL_DAMAGED", LATER_ROWS)
++            assert w.release(*more) == sr.EXIT_OK
++            assert w.pointer() == cand
++            want = ["releasing", "released"] if graded else ["bootstrap", "releasing", "released"]
++            if graded and n == 1:
++                want = ["releasing"] + want                              # the new facts need their line
++                assert len(w.lines()[-2]["not_counted"]) == len(w.lines()[-1]["not_counted"]) == 2
++            assert [x[0] for x in w.shape()[old:]] == want
++            assert release_status(cand["sha256"], root=w.root).reason == "CURRENT_POINTER"
++            before = w.files()
++            assert w.release(*more) == sr.EXIT_OK
++            assert w.files() == before
++
++
++@pytest.mark.parametrize("kind", [
++    {"kind": "root", "phase": "completed", "placement": "main"},
++    {"kind": "root", "phase": "intent", "placement": "beside"},
++    {"kind": "pending_root"}, {"kind": "withdrawn"}, {"kind": "bootstrap"},
++])
++@pytest.mark.parametrize("where", ["after", "alone"])
++def test_i6_the_repair_copies_a_releasing_line_only(world, kind, where):
++    """Attack l079a D1: a root line behind 'releasing', then a crash behind the pointer move."""
++    from utils.dataset_release import _read_release_record as read
++
++    world.stage()
++    if where == "after":
++        with world.mp.context() as mp:
++            crash_after(mp, 3)
++            with pytest.raises(Crash):
++                world.release(*world.approve())
++    else:
++        (world.root / sr.POINTER_MANIFEST_NAME).write_bytes((world.root / sr.CANDIDATE_POINTER_NAME).read_bytes())
++    sha = world.pointer()["sha256"]
++    sr._append_line(world.root / sr.RELEASE_RECORD_REL, {"schema": sr.SCHEMA_RELEASE, "sha256": sha, **kind})
++    before = world.lines()
++    assert world.release() == sr.EXIT_OK
++    added = world.lines()[len(before):]
++    if where == "after":
++        (line,) = added
++        assert line["phase"] == "released" and line["recovered"] is True and "kind" not in line
++        assert line["run_id"] == before[1]["run_id"]
++    else:
++        assert added == []
++    record, error = read(str(world.root / sr.RELEASE_RECORD_REL))
++    assert error is None and (sha in record.released) == (where == "after" or kind["kind"] == "bootstrap")
++    assert release_status(sha, root=world.root).state == (
++        "not_released" if kind["kind"] == "withdrawn" else "released")
++    # the grader's own reader of the same record
++    assert sr.PC.released_not_counted(world.root / sr.RELEASE_RECORD_REL)[1] is None
++
++
++def test_i6_delay_and_a_seal_damaged_draw(tmp_path, monkeypatch, capsys):
++    world = World(tmp_path, monkeypatch, delay=1)
++    world.stage()
++    capsys.readouterr()
++    assert world.release(*world.approve()) == sr.EXIT_NOT_READY
++    assert "release delay 1 s" in capsys.readouterr().err
++    assert world.lines() == []                                           # no bootstrap line either
++    world.micro += 10**6
++    assert world.release(*world.approve()) == sr.EXIT_OK
++    world.stage(LATER_ROWS)
++    world.grade("ERROR_SEAL_DAMAGED", LATER_ROWS)
++    world.micro += 10**6
++    cand = world.pointer(True)
++    with world.mp.context() as mp:                                       # stop before the release
++        mp.setattr(sr, "_append_line", lambda *a: (_ for _ in ()).throw(Crash()))
++        with pytest.raises(Crash):
++            world.release()
++    notices = (world.root / sr.OWNER_NOTICES_REL).read_text()
++    hidden(world, notices)
++    lines = [json.loads(x) for x in notices.splitlines()]
++    assert [x["staged_label"] for x in lines] == [staged_label(cand["version_id"])] * 2
++    # the grader's notice of the same key is the same notice: no second line from either side
++    g = json.loads((world.root / sr.POOL_GRADES_REL).read_text().splitlines()[-1])
++    assert not sr.PC.append_owner_notice(world.root / sr.OWNER_NOTICES_REL,
++                                         sr.PC.owner_notice_for_grade(g, written_by="grader"))
++    assert world.release() == sr.EXIT_OK
++    assert len(world.lines()[-1]["seal_damaged_not_counted"]) == 2
++    assert (world.root / sr.OWNER_NOTICES_REL).read_text() == notices
++
++
++def test_i6_the_pointer_that_is_released_is_the_one_that_was_checked(world, monkeypatch, capsys):
++    world.stage()
++    more = world.approve()
++    checks = sr._release_checks
++
++    def swapped(*a):
++        info = checks(*a)
++        path = world.root / sr.CANDIDATE_POINTER_NAME
++        path.write_bytes(path.read_bytes() + b"\n")
++        return info
++    monkeypatch.setattr(sr, "_release_checks", swapped)
++    capsys.readouterr()
++    refused(world, capsys, "REAL_STATUS_INVALID", *more)
++    assert world.pointer() == world.first and world.lines() == []
++
++
++# ---- step 2: the stage ----
++
++def test_i6_stage(world, capsys):
++    before = world.files()
++    req = world.request()
++    got = sr.RealStager().stage(req)
++    cand = world.pointer(True)
++    assert (got.status, got.version_id) == ("STAGED", cand["version_id"])
++    assert cand["version_id"] not in repr(got)
++    out, err = capsys.readouterr()
++    assert (out, err) == (f"[stage] staged {staged_label(cand['version_id'])}\n", "")
++    body = (world.root / cand["filename"]).read_bytes()
++    assert json.loads(body) == BASE_ROWS + NEW_ROWS and hashlib.sha256(body).hexdigest() == cand["sha256"]
++    assert cand["notes"] == {"source": f"fetch:{req.run_id}", "outcome_known_utc": req.known_utc,
++                             "stage_report_sha256": req.stage_report_sha256,
++                             "stage_report_path": f"data/dataset_staging/runs/{req.run_id}/stage_report.json"}
++    assert (cand["last_draw"], cand["predecessor_sha256"]) == (
++        {"date": "2026-01-02", "session": "midday"}, world.first["sha256"])
++    after = world.files()
++    assert {k: after[k] for k in before} == before and world.lines() == []
++
++    held = world.files()                                                 # the same rows again
++    got = world.stage()
++    assert (got.status, got.version_id) == ("NO_CHANGE", None)
++    got = world.stage(NEW_ROWS + LATER_ROWS)                             # another candidate stands
++    assert (got.status, got.code) == ("WAITS", "CANDIDATE_NOT_RELEASED")
++    now = world.files()
++    assert {k: now[k] for k in held if "outcome_known" not in k} == {
++        k: v for k, v in held.items() if "outcome_known" not in k}
++    assert len(world.versions()) == 2
++    out, err = capsys.readouterr()
++    hidden(world, out + err)
++
++
++def test_i6_stage_binding(world, capsys):
++    before = world.files()
++    for change, code in (({"root": str(world.repo)}, "REAL_BINDING_MISMATCH"),
++                         ({"new_lineage": ("2026-01-01", "evening")}, "REAL_LINEAGE")):
++        assert world.stage(**change).code == code
++    after = world.files()
++    assert "predictions/stage_release.lock" not in after
++    assert world.versions() == [world.first["filename"]] and before.items() <= after.items()
++
++
++@pytest.mark.parametrize("fault", ["sum", "outside", "run", "append", "order", "link", "gone", "schema"])
++def test_i6_stage_report(world, tmp_path, fault):
++    req = world.request()
++    path = Path(req.stage_report_path)
++    if fault == "sum":
++        path.write_bytes(path.read_bytes() + b" ")
++    elif fault == "outside":
++        other = world.root / "stage_report.json"
++        other.write_bytes(path.read_bytes())
++        req.stage_report_path = str(other)
++    elif fault == "run":
++        req.run_id = "scraper-other"
++    elif fault == "append":
++        req.rows = req.rows + tuple(LATER_ROWS)
++    elif fault == "order":
++        req.rows = req.rows[::-1]
++    elif fault == "link":
++        real = path.rename(path.with_name("real.json"))
++        path.symlink_to(real)
++    elif fault == "gone":
++        path.unlink()
++    else:
++        raw = path.read_bytes().replace(b"stage_report.v1", b"stage_report.v2")
++        path.write_bytes(raw)
++        req.stage_report_sha256 = hashlib.sha256(raw).hexdigest()
++    got = sr.RealStager().stage(req)
++    assert (got.status, got.code) == ("REFUSED", "STAGE_REPORT_MISMATCH")
++    assert len(world.versions()) == 1 and not (world.root / "predictions/stage_release.lock").exists()
++
++
++@pytest.mark.parametrize("fault", ["base", "base name", "midday last", "date split", "old", "field", "value",
++                                   "none", "twice"])
++def test_i6_stage_bounds(world, capsys, fault):
++    rows, change = NEW_ROWS, {}
++    if fault == "base":
++        change["base_sha256"] = "0" * 64
++    elif fault == "base name":
++        change["base_version_id"] = "daily3-20260102T000000000000Z-" + "0" * 12
++    elif fault == "midday last":
++        rows = NEW_ROWS + LATER_ROWS[1:]
++    elif fault == "date split":
++        world.first = publish(world.root, BASE_ROWS[:1])                 # ends on an evening
++        world.reserve(world.first["sha256"], 1)
++        rows = BASE_ROWS[1:] + NEW_ROWS
++    elif fault == "old":
++        world.first = publish(world.root, day("1999-12-30"))
++        world.reserve(world.first["sha256"], 2)
++        rows = day("1999-12-31")
++    elif fault == "field":
++        rows = [dict(NEW_ROWS[0], note="x"), NEW_ROWS[1]]
++    elif fault == "value":
++        rows = [dict(NEW_ROWS[0], draw=1000), NEW_ROWS[1]]
++    elif fault == "none":
++        rows = []
++    else:
++        rows = [NEW_ROWS[0], *NEW_ROWS]
++    versions = world.versions()
++    got = world.stage(rows, **change)
++    assert (got.status, got.code) == ("REFUSED", "REAL_LINEAGE_UNPROVEN")
++    assert world.versions() == versions and not (world.root / sr.CANDIDATE_POINTER_NAME).exists()
++    out, err = capsys.readouterr()
++    hidden(world, out + err)
++
++
++def test_i6_bounds_function_alone():
++    keys = [("2026-01-02", "evening"), ("2026-01-02", "midday")]
++    assert sr._append_bounds(BASE_ROWS, BASE_ROWS + NEW_ROWS) == keys
++    changed = [dict(BASE_ROWS[0], draw=1), BASE_ROWS[1]]
++    for old, new in ((BASE_ROWS, changed + NEW_ROWS), (BASE_ROWS, NEW_ROWS), (BASE_ROWS, BASE_ROWS),
++                     ([], NEW_ROWS), (BASE_ROWS, BASE_ROWS + ["x"])):
++        with pytest.raises(sr.Refused, match="^REAL_LINEAGE_UNPROVEN$"):
++            sr._append_bounds(old, new)
++
++
++def test_i6_stage_needs_the_known_line_and_the_clock(world, capsys):
++    req = world.request()
++    (world.root / sr.OUTCOME_KNOWN_REL).unlink()
++    assert sr.RealStager().stage(req).status == "REFUSED"
++    assert "no outcome-known line" in capsys.readouterr().err
++    req = world.request(known_utc="2026-01-06T00:00:00.000000Z")
++    assert sr.RealStager().stage(req).status == "REFUSED"
++    assert "clock is behind" in capsys.readouterr().err
++    assert len(world.versions()) == 1
++
++
++def test_i6_stage_label_in_use(world, monkeypatch):
++    req = world.request()
++    monkeypatch.setattr(sr.PC, "utc_now_z", lambda: "2026-01-05T12:00:09.000000Z")
++    publish(world.root, [dict(r, draw=5) for r in BASE_ROWS], candidate=None)
++    (world.root / f"daily3-20260105T120009000000Z-{'0' * 12}.json").write_text("[]")
++    versions = world.versions()
++    assert sr.RealStager().stage(req).code == "LABEL_IN_USE"
++    assert world.versions() == versions
++
++
++def test_i6_stage_looks_for_an_image_under_its_own_lock(world):
++    """The real ImageWait. Its plain look() takes the stage lock and could only say 'cannot tell'."""
++    marks = world.root / "data/dataset_staging/marks"
++    assert world.stage(image_look=world.image.look).status == "WAITS"    # what every stage did before
++    (marks / "image_running").write_text("{}")
++    assert world.stage().code == "IMAGE_RUNNING_OR_NOT_KNOWN"
++    (marks / "image_running").unlink()
++    marks.chmod(0)
++    try:
++        if os.access(marks, os.R_OK):
++            pytest.skip("this account reads every folder")
++        assert world.stage().status == "WAITS"
++    finally:
++        marks.chmod(0o700)
++    assert len(world.versions()) == 1 and not (world.root / sr.CANDIDATE_POINTER_NAME).exists()
++    assert world.stage().status == "STAGED"
++
++
++def test_i6_stage_crash_after_every_write(tmp_path, monkeypatch, capsys):
++    for n in (1, 2, 3, None):
++        with monkeypatch.context() as mp:
++            w = World(tmp_path / str(n), mp)
++            w.stage()
++            with mp.context() as inner:                                  # the release's end line is lost
++                crash_after(inner, 3)
++                with pytest.raises(Crash):
++                    w.release(*w.approve())
++            assert w.shape()[-1][0] == "releasing"
++            with mp.context() as inner:
++                seen = crash_after(inner, n)
++                if n is None:
++                    assert w.stage(LATER_ROWS).status == "STAGED"
++                    assert seen == ["_append_line", "_write_new_file", "_replace_file"]
++                else:
++                    with pytest.raises(Crash):
++                        w.stage(LATER_ROWS)
++            versions = w.versions()
++            got = w.stage(LATER_ROWS)
++            assert got.status == ("NO_CHANGE" if n in (3, None) else "STAGED")
++            assert [x[0] for x in w.shape()] == ["bootstrap", "releasing", "released"]
++            assert len(w.versions()) == 3 and (n == 1 or w.versions() == versions)
++            cand = w.pointer(True)
++            assert cand["filename"] == w.versions()[-1]
++            assert cand["published_utc"] == sr._stamp(sr.datetime.strptime(
++                cand["version_id"][7:28], "%Y%m%dT%H%M%S%f"))[1]
++            assert cand["notes"]["outcome_known_utc"] < cand["published_utc"]
++            w.grade(rows=LATER_ROWS)
++            assert w.release() == sr.EXIT_OK
++
++
++def test_i6_a_left_file_older_than_the_released_version_is_not_taken_over(world):
++    """Four rows staged, a crash before the pointer; then two of them are released on their own."""
++    with world.mp.context() as mp:
++        crash_after(mp, 1)
++        with pytest.raises(Crash):
++            world.stage(NEW_ROWS + LATER_ROWS)
++    old = world.versions()[-1]
++    world.first_release()
++    assert world.stage(LATER_ROWS).status == "STAGED"
++    cand = world.pointer(True)
++    assert cand["filename"] != old and cand["filename"][30:] == old[30:]
++    assert cand["published_utc"] > world.pointer()["published_utc"]
++
++
++def test_i6_no_exception_leaves_the_stage(world, monkeypatch, capsys):
++    for error in (ValueError, OSError, MemoryError, KeyError, RecursionError):
++        def bad(final, data):
++            raise error(f"{final} {data!r}")
++        monkeypatch.setattr(sr, "_write_new_file", bad)
++        got = world.stage()
++        assert (got.status, got.version_id, got.code) == ("REFUSED", None, "REAL_STATUS_INVALID")
++        assert capsys.readouterr() == ("", "REFUSED: REAL_STATUS_INVALID\n")
++
++
++def test_i6_nothing_leaves_before_the_release(world, tmp_path, monkeypatch, capfd):
++    """Names, digests and values: in everything printed, also by a module that prints a name itself,
++    in two pieces, and in every file outside the root."""
++    monkeypatch.setattr(sys, "stdout", os.fdopen(os.dup(1), "w"))
++    monkeypatch.setattr(sys, "stderr", os.fdopen(os.dup(2), "w"))
++    write = sr._write_new_file
++
++    def loud(final, data):
++        write(final, data)
++        name, sha = final.name, hashlib.sha256(data).hexdigest()
++        sys.stdout.write(f"wrote {name[:20]}")
++        sys.stdout.flush()
++        print(name[20:], sha, sha.upper(), flush=True)
++        print(final.stem, sha[:12], file=sys.stderr, end="")
++    monkeypatch.setattr(sr, "_write_new_file", loud)
++    assert world.stage().status == "STAGED"
++    sr.main(args(world.root, "--real"))
++    world.release()
++    world.first_release_args = world.approve()
++    checks = sr._release_checks
++
++    def refuses(a, p, cur, cand):
++        raise sr.NotReady(f"{cand.path} {cand.sha256} {cur.version_id}")
++    monkeypatch.setattr(sr, "_release_checks", refuses)
++    assert world.release(*world.first_release_args) == sr.EXIT_NOT_READY
++    monkeypatch.setattr(sr, "_release_checks", checks)
++    sys.stdout.flush()
++    sys.stderr.flush()
++    out, err = capfd.readouterr()
++    label = staged_label(world.pointer(True)["version_id"])
++    assert f"wrote {label}" in out and label in err
++    sha = world.pointer(True)["sha256"]
++    for text in (out + err, (out + err).lower()):
++        hidden(world, text)
++        assert sha not in text
++    for path in tmp_path.rglob("*"):
++        if path.is_file() and world.root not in path.parents:
++            text = path.read_text()
++            if path.name == "walk_forward_gate.json":
++                text = text.replace(world.first["sha256"], "")           # the first version's own config
++            hidden(world, text)
++
++
++# ---- two processes at once ----
++
++def _child(world, what, more, gate, done):
++    sys.stdout = sys.stderr = open(os.devnull, "w")
++    gate.wait()
++    if what == "stage":
++        done.put((what, sr.RealStager().stage(more).status))
++    else:
++        done.put((what, world.release(*more)))
++
++
++@pytest.mark.parametrize("pair", ["release beside release", "stage beside release"])
++def test_i6_two_processes(tmp_path, monkeypatch, pair):
++    ctx = multiprocessing.get_context("fork")
++    for n in range(6):
++        with monkeypatch.context() as mp:
++            w = World(tmp_path / str(n), mp)
++            w.first_release()
++            w.stage(LATER_ROWS)
++            w.grade(rows=LATER_ROWS)
++            cand = w.pointer(True)
++            jobs = [("release", [])]
++            jobs.append(("release", []) if pair.startswith("release") else
++                        ("stage", w.request(LATER_ROWS + day("2026-01-04"))))
++            gate, done = ctx.Event(), ctx.Queue()
++            kids = [ctx.Process(target=_child, args=(w, *job, gate, done)) for job in jobs]
++            for kid in kids:
++                kid.start()
++            gate.set()
++            got = sorted((done.get(timeout=60) for _ in kids), key=str)
++            for kid in kids:
++                kid.join(60)
++            assert ("release", 0) in got
++            assert w.pointer() == cand
++            assert [x[0] for x in w.shape()] == ["bootstrap"] + ["releasing", "released"] * 2
++            if pair.startswith("stage"):                                 # it waits, or its base has moved
++                assert dict(got)["stage"] in ("WAITS", "REFUSED")
++                assert w.pointer(True) == cand
++
++
++# ---- item 6, fix round 1 (attack l094a) ----
++
++def killed_between_the_names(w, do):
++    """The process dies after a version file has its final name and before the first name is gone."""
++    with w.mp.context() as mp:
++        unlink = os.unlink
++
++        def dies(path, *a, **k):
++            if os.fspath(path).endswith(".part"):
++                raise Crash
++            return unlink(path, *a, **k)
++        mp.setattr(os, "unlink", dies)
++        with pytest.raises(Crash):
++            do()
++    left = [f for f in w.root.iterdir() if f.name.endswith(".part")]
++    assert len(left) == 1 and left[0].lstat().st_nlink == 2
++    return left[0]
++
++
++def kill_world(base, mp, kind):
++    """A stream whose first stage, later stage, or later stage that repairs the record was killed
++    there. Returns the world and the rows of that stage."""
++    w = World(base, mp)
++    rows = NEW_ROWS
++    if kind != "first stage":
++        w.stage()
++        rows = LATER_ROWS
++        if kind == "later stage":
++            assert w.release(*w.approve()) == sr.EXIT_OK
++        else:                                                            # the release's end line is lost
++            with mp.context() as inner:
++                crash_after(inner, 3)
++                with pytest.raises(Crash):
++                    w.release(*w.approve())
++    killed_between_the_names(w, lambda: w.stage(rows))
++    return w, rows
++
++
++@pytest.mark.parametrize("kind", ["first stage", "later stage", "stage that repairs the record"])
++@pytest.mark.parametrize("order", ["same", "status first", "more rows", "release first", "other rows"])
++def test_i6_fix1_a_kill_between_the_two_names_shuts_nothing(tmp_path, monkeypatch, capsys, kind, order):
++    w, rows = kill_world(tmp_path, monkeypatch, kind)
++    old, never = w.versions()[-1], ()
++    capsys.readouterr()
++    if order == "status first":
++        before = w.files()
++        assert sr.main(args(w.root, "--real")) == sr.EXIT_OK             # nobody is at work
++        out, err = capsys.readouterr()
++        assert out.endswith(sr.LEFT_OVER + "the next stage or --real --release clears it\n") and not err
++        assert w.files() == before
++    elif order == "release first":
++        assert w.release() == sr.EXIT_OK                                 # nothing to release, and healed
++        assert "nothing to release" in capsys.readouterr().out
++        assert not list(w.root.glob(".daily3-*.part"))
++        assert sr.main(args(w.root, "--real")) == sr.EXIT_OK
++    elif order == "more rows":
++        rows = rows + day("2026-01-04")
++        if kind == "first stage":                                       # the 3rd is not among them
++            never = [f"2026-01-03 {s}" for s in source.SESSIONS]
++    elif order == "other rows":
++        rows = day("2026-01-04")                                        # what lies between: never drawn
++        never = [f"2026-01-{d} {s}" for d in ("02", "03") for s in source.SESSIONS]
++    assert w.stage(rows, never=never).status == "STAGED"
++    assert not list(w.root.glob(".daily3-*.part"))
++    assert all(f.lstat().st_nlink == 1 for f in w.root.glob("daily3-*.json"))
++    assert (w.pointer(True)["filename"] == old) == (order not in ("more rows", "other rows"))
++    w.grade(rows=rows)
++    assert w.release(*([] if kind != "first stage" else w.approve())) == sr.EXIT_OK
++    assert w.pointer() == w.pointer(True)
++    assert [x[0] for x in w.shape()] == ["bootstrap"] + ["releasing", "released"] * (1 + (kind != "first stage"))
++
++
++@pytest.mark.parametrize("fault", ["another name", "another folder", "another version's name", "a third name",
++                                   "a like name on another file", "no number", "on the pointer", "no version name"])
++def test_i6_fix1_any_other_second_name_is_refused(world, capsys, fault):
++    world.first_release()
++    version = world.root / world.pointer()["filename"]
++    own = world.root / f".{version.name}.123.part"
++    more = [own]
++    if fault == "another name":
++        more = [world.root / "copy.json"]
++    elif fault == "another folder":
++        more = [world.root / "data" / own.name]
++    elif fault == "another version's name":
++        more = [world.root / f".{world.first['filename']}.123.part"]
++    elif fault == "a third name":
++        more = [own, world.root / f".{version.name}.124.part"]
++    elif fault == "a like name on another file":
++        own.write_bytes(version.read_bytes())
++        more = [world.root / "copy.json"]
++    elif fault == "no number":
++        more = [world.root / f".{version.name}.x.part"]
++    elif fault == "on the pointer":
++        version = world.root / sr.CANDIDATE_POINTER_NAME
++        more = [world.root / f".{version.name}.123.part"]
++    elif fault == "no version name":
++        old = version.read_bytes()
++        version = world.root / version.name.replace("2", "\u0662", 1)
++        version.write_bytes(old)
++        more = [world.root / f".{version.name}.123.part"]
++    for name in more:
++        os.link(version, name)
++    req = world.request(LATER_ROWS)
++    before = world.files()
++    capsys.readouterr()
++    refused(world, capsys, "STREAM_ISOLATION")
++    assert sr.main(args(world.root, "--real")) == sr.EXIT_REFUSED
++    assert sr.RealStager().stage(req).code == "STREAM_ISOLATION"
++    assert world.files() == before
++
++
++def test_i6_fix1_a_look_while_a_stage_writes_says_wait(world, capsys):
++    """Status and release in the moment in which the version file has two names, the stage held there."""
++    world.first_release()
++    req, unlink, got = world.request(LATER_ROWS), os.unlink, []
++    capsys.readouterr()
++
++    def looks(path, *a, **k):
++        if os.fspath(path).endswith(".part") and not got:
++            got.append(None)
++            before = world.files()
++            with world.mp.context() as mp:                               # a wait here would never end
++                mp.setattr(sr.PC, "file_lock", lambda path: pytest.fail("waits for the stage"))
++                for mode in ([], ["--release"]):
++                    got.append((sr.main(args(world.root, "--real", *mode)), capsys.readouterr()))
++            assert world.files() == before
++        return unlink(path, *a, **k)
++    world.mp.setattr(os, "unlink", looks)
++    assert sr.RealStager().stage(req).status == "STAGED"
++    assert got[1:] == [(sr.EXIT_NOT_READY, ("", "NOT READY: STAGE_AT_WORK\n"))] * 2
++    assert sr.main(args(world.root, "--real")) == sr.EXIT_OK
++    assert world.release() == sr.EXIT_NOT_READY                          # no grade yet
++
++
++@pytest.mark.parametrize("change", ["gone", "damaged", "arm", "spaces"])
++@pytest.mark.parametrize("what", ["stage", "release", "release at the grades"])
++def test_i6_fix1_the_config_is_read_again_under_the_lock(world, monkeypatch, capsys, what, change):
++    world.first_release()
++    req = world.request(LATER_ROWS)
++    if what != "stage":
++        assert sr.RealStager().stage(req).status == "STAGED"
++        world.grade(rows=LATER_ROWS)
++    config = world.repo / "configs/real_stream.json"
++    good, lock, before = config.read_text(), sr.PC.file_lock, world.files()
++    waits_at = sr.POOL_GRADES_REL if what.endswith("grades") else sr.STAGE_LOCK_REL
++
++    @sr.contextlib.contextmanager
++    def after_a_wait(path):
++        with lock(path):
++            if path == world.root / waits_at:
++                if change == "gone":
++                    config.unlink()
++                else:
++                    config.write_text({"damaged": "{", "arm": good.replace(ARM, "arm_b"),
++                                       "spaces": good + "\n"}[change])
++            yield
++    capsys.readouterr()
++    with monkeypatch.context() as mp:
++        mp.setattr(sr.PC, "file_lock", after_a_wait)
++        want = "REAL_DISABLED" if change == "gone" else "REAL_BINDING_INVALID"
++        if what == "stage":
++            assert sr.RealStager().stage(req).code == want
++        else:
++            refused(world, capsys, want)
++    after = world.files()
++    after.pop(sr.POOL_GRADES_REL + ".lock", None)                        # an empty lock file, no more
++    before.pop(sr.POOL_GRADES_REL + ".lock", None)
++    assert after == before
++    config.write_text(good)
++    if what == "stage":
++        assert world.stage(LATER_ROWS).status == "STAGED"
++    else:
++        assert world.release() == sr.EXIT_OK
++
++
++def test_i6_fix1_nothing_is_taken_away_when_the_config_is_gone(world):
++    """The left-over second name too is touched only after the config was read again."""
++    part = killed_between_the_names(world, world.stage)
++    config, lock = world.repo / "configs/real_stream.json", sr.PC.file_lock
++    req = world.request()
++
++    @sr.contextlib.contextmanager
++    def after_a_wait(path):
++        with lock(path):
++            config.unlink()
++            yield
++    world.mp.setattr(sr.PC, "file_lock", after_a_wait)
++    assert sr.RealStager().stage(req).code == "REAL_DISABLED"
++    assert part.exists()
++
++
++def test_i6_fix1_a_record_is_not_repaired_when_the_config_is_gone(world, capsys):
++    """The release that only writes a lost end line does not come as far as the grades."""
++    world.stage()
++    more = world.approve()
++    with world.mp.context() as mp:
++        crash_after(mp, 3)
++        with pytest.raises(Crash):
++            world.release(*more)
++    config, lock, before = world.repo / "configs/real_stream.json", sr.PC.file_lock, world.files()
++
++    @sr.contextlib.contextmanager
++    def after_a_wait(path):
++        with lock(path):
++            config.unlink()
++            yield
++    world.mp.setattr(sr.PC, "file_lock", after_a_wait)
++    capsys.readouterr()
++    refused(world, capsys, "REAL_DISABLED")
++    assert world.files() == before
++
++
++def test_i6_fix1_a_binding_handed_in_by_python_has_no_file(world):
++    world.stage()
++    more, binding = world.approve(), sr.load_real_binding(world.repo)
++    (world.repo / "configs/real_stream.json").unlink()
++    assert sr.main(args(world.root, "--real", "--release", *more), real_binding=binding) == sr.EXIT_OK
++
++
++# the planted faults that nothing caught (l094a, point 17); N24 stands in test_scraper_u4.py
++
++def test_i6_fix1_a_config_field_given_twice(world, capsys):                                     # N1
++    config = world.repo / "configs/real_stream.json"
++    config.write_text(config.read_text().replace("{", '{"primary_arm": "arm_b", ', 1))
++    refused(world, capsys, "REAL_BINDING_INVALID")
++
++
++def test_i6_fix1_a_delay_file_outside_the_repository(world, capsys):                            # N2
++    (world.repo.parent / "delay.json").write_text((world.repo / "configs/delay.json").read_text())
++    world.write("real_stream", {**world.config, "delay_config": "../delay.json"})
++    refused(world, capsys, "REAL_BINDING_INVALID")
++
++
++def test_i6_fix1_a_root_behind_a_link(world, capsys):                                           # N3
++    link = world.root.parent / "link"
++    link.symlink_to(world.root)
++    world.write("real_stream", {**world.config, "root": str(link)})
++    refused(world, capsys, "REAL_BINDING_INVALID")
++
++
++@pytest.mark.parametrize("what", ["stage", "release"])
++def test_i6_fix1_the_files_are_looked_at_again_under_the_lock(world, monkeypatch, capsys, what):  # N4, N5
++    """While the caller waits, an older version file gets a second name that is not ours."""
++    world.first_release()
++    req, lock = world.request(LATER_ROWS), sr.PC.file_lock
++    if what == "release":
++        assert sr.RealStager().stage(req).status == "STAGED"
++        world.grade(rows=LATER_ROWS)
++    before = (world.pointer(), world.pointer(True), world.lines(), world.versions())
++
++    @sr.contextlib.contextmanager
++    def after_a_wait(path):
++        with lock(path):
++            if not (world.root / "copy").exists():
++                os.link(world.root / world.first["filename"], world.root / "copy")
++            yield
++    capsys.readouterr()
++    monkeypatch.setattr(sr.PC, "file_lock", after_a_wait)
++    if what == "stage":
++        assert sr.RealStager().stage(req).code == "STREAM_ISOLATION"
++    else:
++        refused(world, capsys, "STREAM_ISOLATION")
++    assert (world.pointer(), world.pointer(True), world.lines(), world.versions()) == before
++
++
++def test_i6_fix1_the_successor_is_asked_again_under_the_lock(world, monkeypatch, capsys):       # N6
++    """While the release waits, the report that staged the candidate changes."""
++    world.first_release()
++    world.stage(LATER_ROWS)
++    world.grade(rows=LATER_ROWS)
++    lock, before = sr.PC.file_lock, world.lines()
++
++    @sr.contextlib.contextmanager
++    def after_a_wait(path):
++        with lock(path):
++            (world.root / world.pointer(True)["notes"]["stage_report_path"]).write_text("{}")
++            yield
++    capsys.readouterr()
++    monkeypatch.setattr(sr.PC, "file_lock", after_a_wait)
++    refused(world, capsys, "STAGE_REPORT_MISMATCH")
++    assert world.lines() == before
++
++
++def test_i6_fix1_the_pointers_digest_is_hidden_too(world, capsys):                              # N9
++    world.stage()
++    raw = (world.root / sr.CANDIDATE_POINTER_NAME).read_bytes()
++    sha = hashlib.sha256(raw).hexdigest()
++
++    def shows(*a):
++        raise sr.NotReady(f"pointer {sha}")
++    world.mp.setattr(sr, "_release_checks", shows)
++    capsys.readouterr()
++    assert world.release(*world.approve()) == sr.EXIT_NOT_READY
++    text = "".join(capsys.readouterr())
++    assert text.startswith("NOT READY: pointer staged-") and sha not in text
++
++
++def test_i6_fix1_the_end_line_belongs_to_the_line_that_stands(world):                           # N10
++    world.stage()
++    more = world.approve()
++    with world.mp.context() as mp:
++        crash_after(mp, 2)
++        with pytest.raises(Crash):
++            world.release(*more)
++    world.mp.setattr(os, "getpid", lambda: 999999999)                    # the repeat is another process
++    assert world.release(*more) == sr.EXIT_OK
++    start, end = world.lines()[-2:]
++    assert (start["phase"], end["phase"]) == ("releasing", "released")
++    assert start["run_id"] == end["run_id"] and not end["run_id"].endswith("-999999999")
++
++
++def test_i6_fix1_the_same_moment_as_the_last_publication(world):                                # N12
++    world.first_release()
++    world.request(LATER_ROWS)                                            # its known lines are older
++    path, sha = world.report(LATER_ROWS, "scraper-same")
++    published = world.pointer()["published_utc"]
++    req = world.request(LATER_ROWS, run_id="scraper-same", stage_report_path=str(path),
++                        stage_report_sha256=sha, known_utc="2026-01-05T12:00:00.000001Z")
++    log = world.root / sr.OUTCOME_KNOWN_REL
++    log.write_text(re.sub(r"2026-01-05T[0-9:.]+Z", "2026-01-05T12:00:00.000001Z", log.read_text()))
++    versions = world.versions()
++    world.mp.setattr(sr.PC, "utc_now_z", lambda: published)
++    got = sr.RealStager().stage(req)                                     # the clock, not LABEL_IN_USE
++    assert (got.status, got.code) == ("REFUSED", "REAL_STATUS_INVALID")
++    assert world.versions() == versions
++    later = published[:-2] + str(int(published[-2]) + 1) + "Z"
++    world.mp.setattr(sr.PC, "utc_now_z", lambda: later)
++    assert sr.RealStager().stage(req).status == "STAGED"
++
++
++def test_i6_fix1_a_left_file_with_the_same_twelve_digits_only(world):                           # N13
++    with world.mp.context() as mp:
++        crash_after(mp, 1)
++        with pytest.raises(Crash):
++            world.stage()
++    left = world.root / world.versions()[-1]
++    other = json.loads(left.read_text())
++    other[-1]["draw"] = 5
++    left.write_text(json.dumps(other, separators=(",", ":")))            # its name keeps the digits
++    assert world.stage().status == "STAGED"
++    cand = world.pointer(True)
++    assert cand["filename"] != left.name
++    assert json.loads((world.root / cand["filename"]).read_text())[-1]["draw"] == NEW_ROWS[-1]["draw"]
++
++
++def test_i6_fix1_the_grade_lock_is_held_until_the_releasing_line(world, monkeypatch):           # N18
++    """At every write of a release: may a grader start now? Not before 'releasing' is on disk."""
++    world.stage()
++    more = world.approve()
++    lock, seen = sr.PC.lock_path(world.root / sr.POOL_GRADES_REL), []
++
++    def free():
++        with open(lock) as f:
++            try:
++                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
++                return True
++            except BlockingIOError:
++                return False
++    for name in ("_append_line", "_replace_file"):
++        def wrapped(path, data, _real=getattr(sr, name)):
++            seen.append((data.get("kind") or data["phase"] if type(data) is dict else "pointer", free()))
++            _real(path, data)
++            seen.append(("written", free()))
++        monkeypatch.setattr(sr, name, wrapped)
++    assert world.release(*more) == sr.EXIT_OK
++    assert seen == [("bootstrap", False), ("written", False), ("releasing", False), ("written", False),
++                    ("pointer", True), ("written", True), ("released", True), ("written", True)]
++
++
++def test_i6_fix1_the_candidate_is_read_back(world, monkeypatch):                                # N22
++    """The pointer that stands after the write is not the one of this stage."""
++    replace = sr._replace_file
++
++    def lost(final, data):
++        manifest = json.loads(data)
++        first = json.loads((world.root / sr.POINTER_MANIFEST_NAME).read_text())
++        replace(final, json.dumps(first).encode() if final.name == sr.CANDIDATE_POINTER_NAME else data)
++        assert manifest["sha256"] != first["sha256"]
++    monkeypatch.setattr(sr, "_replace_file", lost)
++    got = world.stage()
++    assert (got.status, got.version_id, got.code) == ("REFUSED", None, "REAL_STATUS_INVALID")
++
++
++# ---- item 6, fix round 2 (Beta X-M1-ITEM6 R1, attack l103a) ----
++
++O, NET, CORNER, EXTREME = source.SOURCES
++
++
++def source_report(released, shown, asked, *, first=None, differs=()):
++    """A stage report as the scraper makes it: made-up pages, U2's own decision, U4's own writer.
++    shown: {site: the draws its page shows, or None: the page failed}. asked: when the pages were asked
++    for (UTC). first: the first date the official page covers. differs: rows with another value. Returns (the rows to add, the report)."""
++    settings = json.loads(SCRAPER_CONFIG)
++    settings = source.Settings(settings["schedule"], *(settings[k] for k in (
++        "official_late_notice_seconds", "official_late_repeat_seconds", "stall_notice_seconds",
++        "never_drawn_wait_seconds")))
++    stored = {(r["date"], r["session"]): r["draw"] for r in released}
++    fetched = []
++    for site, draws in shown.items():
++        start = sr.datetime.fromisoformat(first if site == O and first else "2026-01-01")
++        t = epoch(asked)
++        dates = tuple((start + sr_days(n)).date().isoformat() for n in range(40)
++                      if (start + sr_days(n)).date().isoformat() <= asked[:10])
++        unit = source.SourceUnit(f"{site}-1", site, "failed" if draws is None else "ok", t,
++                                 draws is not None, dates, tuple(
++            source.Sighting(site, d, s, 7 if (site, d, s) in differs else 137) for d, s in draws or ()))
++        fetched.append(SimpleNamespace(unit=unit, detail=None, page=SimpleNamespace(
++            host="site.example", path="/" + site, session=None, first=None)))
++    now = max(f.unit.request_time for f in fetched)
++    decision = source.decide(source.DecisionInput(
++        units=tuple(f.unit for f in fetched), published=stored, settings=settings, now=now,
++        last_added_at=now, first_run_at=now))
++    rows = evidence.bind_rows(decision, fetched)
++    report = evidence.stage_report(
++        mode="stage", run_id="", config_sha256="0" * 64, plan=fetched, fetched=fetched, decision=decision,
++        base={"records": len(stored), "frontier": max(stored, key=source.phys)}, schedule=SCHEDULE,
++        info={"known_utc": "", "keys_read": [], "keys_written": [], "adopted": []})
++    return rows, json.loads(json.dumps(report))
++
++
++def sr_days(n):
++    from datetime import timedelta
++    return timedelta(days=n)
++
++
++def on(n):
++    return [(f"2026-01-{n:02d}", s) for s in source.SESSIONS]
++
++
++EVE = [("2026-01-01", "midday")]                 # a released version that ends on a midday
++GOOD = {
++    # name: (released, pages, asked, more, the draws added, the slots named as never drawn)
++    "one evening draw": (None, {O: [on(2)[1]]}, "2026-01-12T12:00", {}, 1, 1),
++    "a midday and an evening": (None, {O: on(2)}, "2026-01-03T03:00", {}, 2, 0),
++    "evening-only days": (None, {O: [on(2)[1], on(3)[1], on(4)[1]]}, "2026-01-14T12:00", {}, 3, 3),
++    "a day never drawn": (None, {O: on(3)}, "2026-01-12T12:00", {}, 2, 2),
++    "official, no other page": (None, {O: on(2) + on(3)}, "2026-01-04T03:00", {}, 4, 0),
++    "official and a backup that agrees": (None, {O: on(2), NET: on(2)}, "2026-01-03T03:00", {}, 2, 0),
++    "official and a backup that differs": (None, {O: on(2) + on(3), NET: on(2) + on(3)}, "2026-01-04T03:00",
++                                           {"differs": [(NET, "2026-01-03", "evening")]}, 4, 0),
++    "a day late, official": (None, {O: on(2)}, "2026-01-04T12:00", {}, 2, 0),
++    "a day late, two backups": (None, {O: [on(2)[0]], NET: on(2), CORNER: on(2)}, "2026-01-04T12:00", {}, 2, 0),
++    "a day late, the official page failed": (None, {O: None, NET: on(2), CORNER: on(2)}, "2026-01-04T12:00",
++                                             {}, 2, 0),
++    "a day late, the third site differs": (None, {O: [], NET: on(2), CORNER: on(2), EXTREME: on(2)},
++                                           "2026-01-04T12:00",
++                                           {"differs": [(EXTREME, "2026-01-02", "midday")]}, 2, 0),
++    "older than the official page": (None, {O: on(3), NET: on(2), EXTREME: on(2)}, "2026-01-04T03:00",
++                                     {"first": "2026-01-03"}, 4, 0),
++    "the evening of the released day never drawn": (EVE, {O: on(2)}, "2026-01-12T12:00", {}, 2, 1),
++    "the last second": (None, {O: on(2)}, "2026-01-03T02:30", {}, 2, 0),
++}
++
++
++def source_world(base, mp, case):
++    released, shown, asked, more, *_ = GOOD[case]
++    w = World(base, mp)
++    rows = BASE_ROWS
++    if released:
++        rows = BASE_ROWS[1:]
++        w.first = publish(w.root, rows)
++        w.reserve(w.first["sha256"], 1)
++    w.start = f"2026-01-{int(asked[8:10]) + 1:02d}T12:00"                # the stage: some hours later
++    return w, *source_report(rows, shown, asked, **more)
++
++
++@pytest.mark.parametrize("case", GOOD)
++@pytest.mark.parametrize("intent", ["of this run", "older than the draws"])
++def test_i6_fix2_a_good_day_goes_through(tmp_path, monkeypatch, case, intent):
++    """The stage, the adoption of a file left by a crash, and the release, on the scraper's own report.
++    An older adopted intent gives a known time before the draw; that day is as good (Beta Q1)."""
++    w, rows, report = source_world(tmp_path, monkeypatch, case)
++    assert (len(rows), len(report["never_drawn"])) == GOOD[case][4:]
++    more = {} if intent == "of this run" else {"known": "2026-01-02T00:00:00.000001Z"}
++    with w.mp.context() as mp:
++        crash_after(mp, 1)                                               # the version file, no pointer
++        with pytest.raises(Crash):
++            w.stage(rows, written=report, **more)
++    left = w.versions()[-1]
++    assert w.stage(rows, written=report, **more).status == "STAGED"
++    assert w.pointer(True)["filename"] == left
++    assert w.release(*w.approve()) == sr.EXIT_OK
++    assert w.pointer()["filename"] == left
++
++
++def spoil(report, fault):
++    """One contradiction inside a report that is bound with its right sum."""
++    first, last = report["key_decisions"][0], report["key_decisions"][-1]
++
++    def backups(*sites, official="no row", waited=True):
++        """The last draw rests on these sites; each has its page, and the wait has passed."""
++        last["sources"] = {**dict.fromkeys(source.SOURCES, "no row"), "official": official,
++                           **dict.fromkeys(sites, "agrees")}
++        report["pages"] += [dict(report["pages"][0], source=s) for s in sites]
++        if waited:
++            report["log"].append({"code": "BACKUPS_AFTER_WAIT", "key": last["key"], "source": None})
++    if fault == "still waiting":                                         # Beta's probe
++        last.update(code="OFFICIAL_NOT_YET", sources=dict.fromkeys(source.SOURCES, "not read"))
++        report["waiting"].append(last["key"])
++    elif fault == "code only":
++        last["code"] = "OFFICIAL_NOT_YET"
++    elif fault == "one backup only":
++        backups(NET)
++    elif fault == "two that count as one":
++        backups(CORNER, EXTREME)
++    elif fault == "backups before the wait":
++        backups(NET, CORNER, waited=False)
++    elif fault == "the official row differs":
++        backups(NET, CORNER, official="differs")
++    elif fault == "a site missing":
++        del last["sources"]["lottery_net"]
++    elif fault in ("held", "deferred"):
++        report[fault].append({"key": last["key"], "code": "DEFERRED"})
++    elif fault == "waiting":
++        report["waiting"].append(first["key"])
++    elif fault == "never drawn and added":
++        report["never_drawn"].append(first["key"])
++    elif fault == "no decision":
++        report["key_decisions"].remove(first)
++    elif fault == "two decisions":
++        report["key_decisions"].append(dict(last, code="OFFICIAL_NOT_YET"))
++    elif fault == "the same decision twice":
++        report["key_decisions"].append(dict(last))
++    elif fault == "page not read":
++        report["pages"][0]["outcome"] = "failed:PAGE_INCOMPLETE"
++    elif fault == "page of other dates":
++        report["pages"][0]["last_date"] = "2026-01-01"
++    elif fault == "one second early":
++        report["pages"][0]["request_time"] = source.scheduled_epoch(("2026-01-03", "evening"), SCHEDULE) - 1
++    elif fault == "the hole not written down":
++        report["never_drawn"].remove("2026-01-02 evening")
++    elif fault == "the hole has a decision":
++        report["key_decisions"].insert(0, dict(last, key="2026-01-02 evening", code="SINGLE_SOURCE"))
++    elif fault == "no list of skipped slots":
++        report["never_drawn"] = None
++    elif fault == "no request time":
++        report["pages"][0]["request_time"] = None
++    return report
++
++
++BAD = {
++    **dict.fromkeys(["still waiting", "code only", "one backup only", "two that count as one",
++                     "backups before the wait", "the official row differs", "a site missing", "held",
++                     "deferred", "waiting", "never drawn and added", "no decision", "two decisions",
++                     "the same decision twice", "page not read", "page of other dates"], "DRAW_NOT_ACCEPTED"),
++    "one second early": "DRAW_BEFORE_ITS_TIME",
++    **dict.fromkeys(["the hole not written down", "the hole has a decision"], "SLOT_NOT_WRITTEN_DOWN"),
++    **dict.fromkeys(["no list of skipped slots", "no request time"], "STAGE_REPORT_MISMATCH"),
++}
++
++
++def rebind(w, report):
++    """The waiting candidate names this report, with its right sum."""
++    path = w.root / sr.CANDIDATE_POINTER_NAME
++    cand = json.loads(path.read_text())
++    file, sha = w.report([], cand["notes"]["source"][6:], written=report)
++    cand["notes"]["stage_report_sha256"] = sha
++    path.write_text(json.dumps(cand))
++
++
++@pytest.mark.parametrize("fault", BAD)
++@pytest.mark.parametrize("where", ["stage", "left-over", "release"])
++def test_i6_fix2_a_report_that_does_not_carry_the_draws(tmp_path, monkeypatch, capsys, fault, where):
++    w, rows, good = source_world(tmp_path, monkeypatch, "a day never drawn")
++    bad = spoil(json.loads(json.dumps(good)), fault)
++    if where == "left-over":
++        with w.mp.context() as mp:
++            crash_after(mp, 1)
++            with pytest.raises(Crash):
++                w.stage(rows, written=good)
++    if where != "release":
++        req = w.request(rows, written=bad)
++        before = {**w.files(), "predictions/stage_release.lock": b""}
++        capsys.readouterr()
++        got = sr.RealStager().stage(req)
++        assert (got.status, got.version_id, got.code) == ("REFUSED", None, BAD[fault])
++        assert capsys.readouterr() == ("", f"REFUSED: {BAD[fault]}\n")
++        assert w.files() == before                                       # nothing moved, nothing made
++        assert w.stage(rows, written=good).status == "STAGED"            # the next run's report is good
++        return
++    assert w.stage(rows, written=good).status == "STAGED"
++    rebind(w, bad)
++    more = w.approve()
++    before = w.files()
++    capsys.readouterr()
++    refused(w, capsys, BAD[fault], *more)
++    assert w.files() == before
++    rebind(w, good)
++    assert w.release(*w.approve()) == sr.EXIT_OK
++
++
++@pytest.mark.parametrize("session", ["one midday", "a whole day"])
++def test_i6_fix2_a_hole_between_two_draws(world, session):
++    """Beta's second probe: 3 January after 1 January, nothing written down about the 2nd."""
++    never = [] if session == "a whole day" else ["2026-01-02 midday"]
++    assert world.stage(LATER_ROWS, never=never).code == "SLOT_NOT_WRITTEN_DOWN"
++    assert world.stage(LATER_ROWS, never=never, written={"never_drawn": [
++        f"2026-01-02 {s}" for s in source.SESSIONS]}).status == "STAGED"
++
++
++def test_i6_fix2_the_evening_of_the_released_day(world):
++    world.first = publish(world.root, BASE_ROWS[1:])                     # it ends on the midday
++    world.reserve(world.first["sha256"], 1)
++    assert world.stage().code == "SLOT_NOT_WRITTEN_DOWN"
++    assert world.stage(never=["2026-01-01 evening"]).status == "STAGED"
++
++
++def test_i6_fix2_a_backup_page_asked_for_too_early(tmp_path, monkeypatch):
++    """Rule 5 needs both pages after the draw, whatever the official page's time is."""
++    for site in (NET, CORNER):
++        with monkeypatch.context() as mp:
++            w, rows, report = source_world(tmp_path / site, mp, "a day late, two backups")
++            early = json.loads(json.dumps(report))
++            page = next(g for g in early["pages"] if g["source"] == site)
++            page["request_time"] = epoch("2026-01-03T02:29")
++            assert w.stage(rows, written=early).code == "DRAW_BEFORE_ITS_TIME"
++            assert w.stage(rows, written=report).status == "STAGED"
++
++
++@pytest.mark.parametrize("damage", ["gone", "damaged"])
++def test_i6_fix2_the_draw_times_cannot_be_read(world, capsys, damage):
++    """They stand in the scraper's settings. With them back the same candidate goes."""
++    config = world.root / sr.SCRAPER_CONFIG_REL
++    world.stage()
++    more = world.approve()
++    config.unlink() if damage == "gone" else config.write_text("{")
++    before = world.files()
++    capsys.readouterr()
++    refused(world, capsys, "SCRAPER_CONFIG_INVALID", *more)
++    assert world.files() == before
++    config.write_bytes(SCRAPER_CONFIG)
++    assert world.release(*more) == sr.EXIT_OK
++
++
++def test_i6_fix2_the_report_is_read_again_under_the_stage_lock(world, monkeypatch):
++    req, lock = world.request(), sr.PC.file_lock
++
++    @sr.contextlib.contextmanager
++    def after_a_wait(path):
++        with lock(path):
++            Path(req.stage_report_path).unlink()
++            yield
++    monkeypatch.setattr(sr.PC, "file_lock", after_a_wait)
++    assert sr.RealStager().stage(req).code == "STAGE_REPORT_MISMATCH"
++    assert len(world.versions()) == 1
++
++
++# point 2
++
++@pytest.mark.parametrize("fault", ["identifiers alone", "empty words", "words of another kind", "elsewhere",
++                                   "a folder below", "outside the root", "a link", "a second name",
++                                   "a folder that is a link", "gone"])
++def test_i6_fix2_the_approval_is_his_own_file_with_his_words(world, tmp_path, capsys, fault):
++    world.stage()
++    good = world.approve()
++    path = Path(good[2])
++    more, other = list(good), None
++    if fault == "identifiers alone":
++        o = json.loads(path.read_text())
++        del o["words"]
++        path.write_text(json.dumps(o))
++    elif fault in ("empty words", "words of another kind"):
++        more = world.approve(words=" \n" if fault == "empty words" else True)
++    elif fault == "gone":
++        path.unlink()
++    elif fault == "a second name":
++        os.link(path, tmp_path / "second")
++    elif fault == "a folder that is a link":
++        path.parent.rename(tmp_path / "moved")
++        path.parent.symlink_to(tmp_path / "moved")
++    else:
++        other = {"elsewhere": path.parent.parent, "a folder below": path.parent / "old",
++                 "outside the root": tmp_path, "a link": tmp_path}[fault] / path.name
++        other.parent.mkdir(exist_ok=True)
++        path.rename(other)
++        if fault == "a link":
++            path.symlink_to(other)
++        else:
++            more[2] = str(other)
++    if fault != "gone":
++        more[4] = hashlib.sha256(Path(more[2]).read_bytes()).hexdigest()
++    before = {**world.files(), "predictions/stage_release.lock": b""}
++    capsys.readouterr()
++    refused(world, capsys, "RELEASE_NOT_AUTHORISED", *more)
++    assert world.files() == before and world.lines() == []
++    if fault == "a second name":
++        (tmp_path / "second").unlink()
++    elif fault == "a folder that is a link":
++        path.parent.unlink()
++    elif fault == "a link":
++        path.unlink()
++    assert world.release(*world.approve()) == sr.EXIT_OK                 # the whole file, in its place
++
++
++# point 3
++
++@pytest.mark.parametrize("change", ["nothing", "report gone", "report says waiting", "approval changed",
++                                    "approval gone"])
++def test_i6_fix2_what_changes_while_the_release_waits_for_the_grader(world, monkeypatch, capsys, change):
++    world.stage()
++    more, lock = world.approve(), sr.PC.file_lock
++    report = world.root / world.pointer(True)["notes"]["stage_report_path"]
++
++    @sr.contextlib.contextmanager
++    def after_a_wait(path):
++        with lock(path):
++            if path == world.root / sr.POOL_GRADES_REL:
++                if change == "report gone":
++                    report.unlink()
++                elif change == "report says waiting":
++                    report.write_bytes(report.read_bytes().replace(b"ACCEPTED", b"NOT_YET"))
++                elif change == "approval changed":
++                    Path(more[2]).write_text("{}")
++                elif change == "approval gone":
++                    Path(more[2]).unlink()
++            yield
++    monkeypatch.setattr(sr.PC, "file_lock", after_a_wait)
++    capsys.readouterr()
++    if change == "nothing":
++        assert world.release(*more) == sr.EXIT_OK
++        return
++    refused(world, capsys, "STAGE_REPORT_MISMATCH" if change.startswith("report") else "RELEASE_NOT_AUTHORISED",
++            *more)
++    assert world.pointer() == world.first and world.lines() == []
++
++
++# point 4
++
++def listing(root):
++    """Every file with its sum, its size and its time of change."""
++    return {str(p.relative_to(root)): (hashlib.sha256(p.read_bytes()).hexdigest(), p.stat().st_size,
++                                       p.stat().st_mtime_ns) for p in root.rglob("*") if p.is_file()}
++
++
++@pytest.mark.parametrize("state", ["no candidate", "candidate waits", "released", "stage at work",
++                                   "killed, no candidate", "killed, released before", "killed, candidate waits",
++                                   "killed, current damaged", "killed, candidate damaged",
++                                   "left name on the released version", "work begins during the look",
++                                   "work ends during the look"])
++def test_i6_fix2_the_status_tells_work_from_what_was_left(world, capsys, state):
++    current, candidate = world.root / sr.POINTER_MANIFEST_NAME, world.root / sr.CANDIDATE_POINTER_NAME
++    clears, held = sr.LEFT_OVER + "the next stage or --real --release clears it\n", None
++    want = (sr.EXIT_OK, "[dry-run] verified current; no candidate\n", "")
++    if state not in ("no candidate", "candidate waits", "killed, no candidate"):
++        world.first_release()
++        want = (sr.EXIT_OK, "[dry-run] candidate equals current\n", "")
++    if state == "candidate waits":
++        world.stage()
++    part = None
++    if state.startswith("killed") or state.startswith("work"):
++        rows = NEW_ROWS if state == "killed, no candidate" else LATER_ROWS
++        part = killed_between_the_names(world, lambda: world.stage(rows))
++        want = (want[0], want[1] + clears, "")
++    if state in ("candidate waits", "killed, candidate waits"):
++        if state.startswith("killed"):
++            other = world.root / world.versions()[-1]                    # the left-over stays beside it
++            data = other.read_bytes()
++            part.unlink()
++            other.unlink()
++            assert world.stage(LATER_ROWS + day("2026-01-04")).status == "STAGED"
++            other.write_bytes(data)
++            os.link(other, part)
++        want = (sr.EXIT_OK, f"[dry-run] {staged_label(world.pointer(True)['version_id'])} pending\n", "")
++        if part:
++            want = (want[0], want[1] + sr.LEFT_OVER + "the next --real --release clears it\n", "")
++    elif state.endswith("damaged"):
++        (current if "current" in state else candidate).write_text("{")
++        want = (sr.EXIT_REFUSED, "", "REFUSED: REAL_STATUS_INVALID\n")
++    elif state == "left name on the released version":
++        version = world.root / world.pointer()["filename"]
++        os.link(version, world.root / f".{version.name}.7.part")
++        want = (sr.EXIT_REFUSED, "", "REFUSED: STREAM_ISOLATION\n")
++    elif state == "stage at work":
++        part = killed_between_the_names(world, lambda: world.stage(LATER_ROWS))
++        held = sr.PC.file_lock(world.root / sr.STAGE_LOCK_REL)
++        held.__enter__()
++        want = (sr.EXIT_NOT_READY, "", "NOT READY: STAGE_AT_WORK\n")
++    elif state.startswith("work"):
++        at_work, data = sr._stage_at_work, part.read_bytes()
++
++        def moves(p):
++            found = at_work(p)
++            part.unlink()                                                # the first one is done
++            if "begins" in state:                                        # and another has begun
++                name = world.root / f"daily3-20260105T130000000000Z-{'0' * 12}.json"
++                name.write_bytes(data)
++                os.link(name, world.root / f".{name.name}.8.part")
++            return found
++        world.mp.setattr(sr, "_stage_at_work", moves)
++        want = ((sr.EXIT_NOT_READY, "", "NOT READY: STAGE_AT_WORK\n") if "begins" in state else
++                (sr.EXIT_OK, "[dry-run] candidate equals current\n", ""))
++    capsys.readouterr()
++    before = listing(world.root)
++    got = (sr.main(args(world.root, "--real")), *capsys.readouterr())
++    if held:
++        held.__exit__(None, None, None)
++    assert got == want
++    if not state.startswith("work"):
++        assert listing(world.root) == before
++
++
++def test_i6_fix2_the_command_the_status_names_clears_it(world, capsys):
++    killed_between_the_names(world, world.stage)
++    assert world.release() == sr.EXIT_OK                                 # nothing to release
++    capsys.readouterr()
++    assert sr.main(args(world.root, "--real")) == sr.EXIT_OK
++    assert capsys.readouterr().out == "[dry-run] verified current; no candidate\n"
++
++
++# point 5: M13 and M16 of attack l103a; M22 stands in test_scraper_u4.py
++
++@pytest.mark.parametrize("what", ["stage", "release"])
++def test_i6_fix2_a_changed_reservation_is_noticed_under_the_lock(world, monkeypatch, capsys, what):   # M13
++    """The real stream's own config is the same to the byte; what it leans on is not."""
++    if what == "release":
++        world.stage()
++    more = world.approve() if what == "release" else []
++    req, lock = world.request(), sr.PC.file_lock
++
++    @sr.contextlib.contextmanager
++    def after_a_wait(path):
++        with lock(path):
++            world.reserve(world.first["sha256"], 3)
++            yield
++    monkeypatch.setattr(sr.PC, "file_lock", after_a_wait)
++    capsys.readouterr()
++    if what == "stage":
++        assert sr.RealStager().stage(req).code == "REAL_BINDING_INVALID"
++    else:
++        refused(world, capsys, "REAL_BINDING_INVALID", *more)
++    assert world.pointer() == world.first and world.lines() == []
++
++
++def test_i6_fix2_a_release_takes_nothing_away_when_the_config_is_gone(world, capsys):               # M16
++    part = killed_between_the_names(world, world.stage)
++    config, lock = world.repo / "configs/real_stream.json", sr.PC.file_lock
++
++    @sr.contextlib.contextmanager
++    def after_a_wait(path):
++        with lock(path):
++            config.unlink()
++            yield
++    world.mp.setattr(sr.PC, "file_lock", after_a_wait)
++    capsys.readouterr()
++    refused(world, capsys, "REAL_DISABLED")
++    assert part.exists()
+diff --git a/utils/owner_notice.py b/utils/owner_notice.py
+index 1566ec1650..81c79866fa 100644
+--- a/utils/owner_notice.py
++++ b/utils/owner_notice.py
+@@ -12,6 +12,7 @@ import os
+ import re
+ import stat
+ import sys
++import time
+ from collections.abc import Mapping
+ from datetime import datetime, timezone
+ from pathlib import Path
+@@ -1516,6 +1517,11 @@ def _append_line(path: Path, line_bytes: bytes) -> None:
+     _write_append_and_sync(path, line_bytes)
+ 
+ 
++# The wait for the lock ends (owner 2026-12-24 12:02 PM), as in agents/walk_forward_gate_io.py journal_lock.
++LOCK_WAIT_S = 30.0
++LOCK_POLL_S = 0.01
++
++
+ def _append_steps(path: Path, notice: ValidatedNotice) -> bool:
+     if not isinstance(notice, ValidatedNotice):
+         _fail_record()
+@@ -1531,11 +1537,16 @@ def _append_steps(path: Path, notice: ValidatedNotice) -> bool:
+     locked = False
+     try:
+         flock_failed = False
+-        try:
+-            fcntl.flock(lock_fd, fcntl.LOCK_EX)
+-            locked = True
+-        except OSError:
+-            flock_failed = True
++        deadline = time.monotonic() + LOCK_WAIT_S
++        while not locked and not flock_failed:
++            try:
++                fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
++                locked = True
++            except OSError as exc:
++                busy = exc.errno in (errno.EWOULDBLOCK, errno.EAGAIN, errno.EACCES)
++                flock_failed = not busy or time.monotonic() >= deadline
++            if not locked and not flock_failed:
++                time.sleep(LOCK_POLL_S)
+         if flock_failed:
+             _fail_write()
+ 
+@@ -1631,6 +1642,7 @@ def _append_steps(path: Path, notice: ValidatedNotice) -> bool:
+ def append_owner_notice(path: Path, notice: ValidatedNotice) -> bool:
+     """Append one validated v2 notice line durably under <path>.lock.
+ 
++    A lock that another process holds for LOCK_WAIT_S seconds is NOTICE_WRITE_FAILED; nothing is written then.
+     A memory or stack error at any step is NOTICE_WRITE_FAILED (limits: row B209). After it, whether
+     the line was written is unknown, but never twice; the next good call with the same notice settles it.
+     """
+diff --git a/utils/scraper_guards.py b/utils/scraper_guards.py
+index 719fa4ce63..ac380f0ebb 100644
+--- a/utils/scraper_guards.py
++++ b/utils/scraper_guards.py
+@@ -456,7 +456,7 @@ CLEAR, RUNNING, CANNOT_TELL = "CLEAR", "RUNNING", "CANNOT_TELL"
+ 
+ class ImageWait:
+     """REV9 5.8.2: the mark `image_running` is looked for under the stage's own lock, and the lock
+-    is let go at once. U3 uses the same `look` directly before a version file."""
++    is let go at once. U3 looks again directly before a version file, inside that lock: `look_held`."""
+ 
+     def __init__(self, root, stage_lock, marks, notices, notice_seconds):
+         self.root, self.marks = Path(root), Path(marks)
+@@ -473,6 +473,15 @@ class ImageWait:
+             return CANNOT_TELL
+         try:
+             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
++            return self.look_held()
++        except OSError:
++            return CANNOT_TELL
++        finally:
++            os.close(fd)
++
++    def look_held(self):
++        """The same look for a caller that holds the stage lock already (U3's stage)."""
++        try:
+             # the folder is listed, not only the name asked for: a folder that cannot be read
+             # must not look like one without a mark
+             names = os.listdir(self.marks)
+@@ -480,8 +489,6 @@ class ImageWait:
+             return CLEAR
+         except OSError:
+             return CANNOT_TELL
+-        finally:
+-            os.close(fd)
+         return RUNNING if IMAGE_MARK in names else CLEAR
+ 
+     def _load(self):

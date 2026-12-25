@@ -215,7 +215,7 @@ MUTANTS = {
                         "type(e[k])\n                                          or a[k] != e[k] for k in "
                         "four) \\\n                or not (", "        if not (")], "TestFloorLog"),
     "265": ("hand U3 no look of its own",
-            [(X, "image_look=self.image.look))", "image_look=lambda: G.CLEAR))")], "TestImage"),
+            [(X, "image_look=self.image.look_held))", "image_look=lambda: G.CLEAR))")], "TestImage"),
     "266": ("look only before the version file",
             [(X, "            if self.stage:\n                self.wait_for_image()\n", ""),
              (X, "                if self.stage and self.image.look() != G.CLEAR:\n"
@@ -235,8 +235,8 @@ MUTANTS = {
             [(G, "    def waiting(self, now):\n        self._load()\n",
               "    def waiting(self, now):\n")], "TestImage"),
     "272": ("hold the stage lock while waiting",
-            [(G, "            os.close(fd)\n        return RUNNING", "            pass\n"
-                                                                    "        return RUNNING")],
+            [(G, "            os.close(fd)\n\n    def look_held", "            pass\n"
+                                                                 "\n    def look_held")],
             "TestImage.test_no_lock_is_held_while_waiting"),
     "273": ("skip the checks after the wait",
             [(X, "        while True:\n            if self.stage:\n                self.wait",
@@ -245,11 +245,11 @@ MUTANTS = {
              (X, "        base = read_authority(self.root)\n        self.trials()",
               "        base = self.early\n        self.trials()")], "TestImage"),
     "274": ("look without the stage lock",
-            [(G, "            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)\n            # the folder",
-              "            # the folder")], "TestImage"),
+            [(G, "            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)\n            return self.look_held()",
+              "            return self.look_held()")], "TestImage"),
     "284": ("go ahead when the mark cannot be read",
-            [(G, "        except OSError:\n            return CANNOT_TELL\n        finally:",
-              "        except OSError:\n            return CLEAR\n        finally:")], "TestImage"),
+            [(G, "        except OSError:\n            return CANNOT_TELL\n        return RUNNING",
+              "        except OSError:\n            return CLEAR\n        return RUNNING")], "TestImage"),
     "285": ("remove a mark after a fixed time",
             [(G, LOOK, "        self.n = getattr(self, 'n', 0) + 1\n        if self.n == 100:\n"
                        "            os.unlink(self.marks / IMAGE_MARK)\n" + LOOK)], "TestImage"),
