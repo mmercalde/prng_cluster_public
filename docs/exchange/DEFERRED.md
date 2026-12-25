@@ -77,3 +77,4 @@ Written only by `scripts/beta_relay.py`. One row per `OBJECTION` that Beta label
 | X-M1-ITEM17 | R1 | Q1. Release and output | 2026-12-24 12:08 PST | Printing a staged pointer digest required a mismatched context that the normal pin did not produce. |
 | X-M1-ITEM17 | R1 | Q3. Message sites | 2026-12-24 12:08 PST | Three early refusals printed a version filename supplied in a malformed marker. |
 | X-M1-ITEM17 | R1 | Q6. Replay | 2026-12-24 12:08 PST | A stray process plus a 2,000-level context changed a replay refusal into an uncaught exception. |
+| X-M1-ITEM6 | R1 | Q7b · Item 18 lock interval | 2026-12-24 16:31 PST | The proposed interval ends before the pointer move and item 18 is not wired here. |
