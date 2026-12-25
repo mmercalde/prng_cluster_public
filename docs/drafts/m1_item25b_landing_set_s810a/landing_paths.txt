@@ -1,0 +1,50 @@
+# M1 item 25 part b landing set (s810a, 2026-12-24). Base aaea577a (full sha in READY_i25b_land.md, "What lands").
+# 21 repository paths in ONE commit, the Gemini exchange inside it. sha256 and line count (grep -c '') = the file after
+# the commit, on aaea577, made on a `git archive aaea577` tree after `git init` with package_i25b_land.diff,
+# todo_edit.diff and exchange/gemini_ledger_i25b.diff applied (git apply --check -v: no offset, no fuzz).
+# scripts/owner_land.py: all 21 allowed (manifest mode). By the owner's hand: 0.
+#   None is in GOVERNED_FILES (scripts/gate12_parity_gate.py:174-185), in HAND_LANDED_FILES or under HAND_LANDED_DIRS
+#   (scripts/owner_land.py:86-87; check_governed :536-551). The package changes no file of agents/watcher_agent.py,
+#   agent_manifests/ or miner/. No HAND_LANDING file is needed.
+#   The exchange is outside owner_land.py's --exchange mode, which takes only Beta's LEDGER.md, DEFERRED.md, to_beta/
+#   and from_beta/ (:26-29, :89-92). It goes by --manifest, in the same commit, as item 41's (c72540e) and item 45's
+#   Gemini records did.
+#
+# Package (five files, all modify on aaea577)   source: package_i25b_land.diff (= package_lm25.diff byte for byte)
+modify  6340a8e54c98978c78fcfeec69b94eb6d9eecdf4ff20a232c114d7b805319440  1059  agents/watcher_dispatch.py
+modify  283d2a1add0716a7dfbfcbb66605a3b64b8b08a157f2cf72bfb3d65af817031d   950  agents/watcher_trigger_approval.py
+modify  0e66480f71cf574f862ff00881abfa89fb4f6cfc35d914c712cae8579c3d886d  1593  chapter_13_orchestrator.py
+modify  a4b7ae86fb02ff126afc709c2faafcffc1ac6fa19c131bdea88a548272ca3ee8  1187  chapter_13_triggers.py
+modify  86fbff8a9eaecfbdb63ec0eff7fb001d50e8f53b8b26a86ab7769eb1dff136d9  2529  tests/test_watcher_trigger_approval.py
+#
+# The to-do                                      source: todo_edit.diff (valid on aaea577 only; READY "Landing order")
+modify  e470737839768131d0fac5e9c375b8659186060d513caac6131e7363a5ac03cf  1164  docs/TODO_CONSOLIDATED.md
+#
+# The Gemini exchange, X-M1-ITEM25B R1 and R2 (documents only)
+modify  27eff57afc51d720e91e5864ba0d98571f76a97c859f7a544446f4399753aa75    15  docs/exchange/GEMINI_LEDGER.md  <- exchange/gemini_ledger_i25b.diff (valid while the X-M1-ITEM41 line is the last)
+new     5587b5cb2f3f55ece3b77ea8105dcb3d2fadd6b741c4b3cda6e363d23d77ac65  docs/exchange/to_gemini/X-M1-ITEM25B_R1_ALPHA_REVIEW_REQUEST_approver_fixes.md  <- exchange/to_gemini/
+new     c59649b2aa5c3e5cfd88cdeaadec1d0fd3627a9ca3784ccba4e1af67363e9d2e  docs/exchange/from_gemini/X-M1-ITEM25B_R1_GEMINI_REVIEW.md  <- exchange/from_gemini/
+new     4f9eb67fcc5a3ffc974a24b20a635ccfdb287bc1f8f5c37704130fba163fb2fa  docs/exchange/to_gemini/X-M1-ITEM25B_R2_ALPHA_REVIEW_REQUEST_person_answers.md  <- exchange/to_gemini/
+new     fec95322f1af49cc5e32e1d3aa3b18e32669e2752260e54843d6dc88e6854b0c  docs/exchange/from_gemini/X-M1-ITEM25B_R2_GEMINI_REVIEW.md  <- exchange/from_gemini/
+#
+# Records (the folder the R2 request names, docs/drafts/item25b_gemini_r2_20261224/)
+new     277999a66f2922e532081f282c3ac6ae310609758eecf9be6bbbe84d1d989a8d  docs/drafts/item25b_gemini_r2_20261224/READY_lm25.md  <- records/item25b_gemini_r2_20261224/
+new     bd89f53431675803264d0702f83855086e87b7e5ce9215249f21b4703376c8d2  docs/drafts/item25b_gemini_r2_20261224/ATTACK_l101a.md  <- records/item25b_gemini_r2_20261224/
+new     1f534066a22f05c872d5b49c8387134325c4387827fdb56655e0c3360fc9bafd  docs/drafts/item25b_gemini_r2_20261224/ATTACK_l109a.md  <- records/item25b_gemini_r2_20261224/
+#
+# This folder, top-level files only
+new     see SHA256SUMS  docs/drafts/m1_item25b_landing_set_s810a/READY_i25b_land.md
+new     see SHA256SUMS  docs/drafts/m1_item25b_landing_set_s810a/PROOF_LIST_i25b.md
+new     see SHA256SUMS  docs/drafts/m1_item25b_landing_set_s810a/REPORT_s810a.md
+new     see SHA256SUMS  docs/drafts/m1_item25b_landing_set_s810a/landing_paths.txt
+new     111955dc7ea83c969c8ea549d541405ed026ca74e5d5befc052461b6b416092c  docs/drafts/m1_item25b_landing_set_s810a/package_i25b_land.diff
+new     see SHA256SUMS  docs/drafts/m1_item25b_landing_set_s810a/todo_edit.diff
+new     see SHA256SUMS  docs/drafts/m1_item25b_landing_set_s810a/SHA256SUMS
+#
+# Total: 5 + 1 + 5 + 3 + 7 = 21 paths, one commit. By hand: 0.
+#
+# Not landed: this folder's exchange/ and records/ (byte sources for the paths above; delete after their byte check,
+# proof routine item 5), including exchange/as_given/ (the two ledger diffs as the relay rounds made them; they no
+# longer apply on aaea577 and are kept only to show the rebuilt diff's two lines are theirs word for word).
+# Not given to s810a, so not landed: delta_since_r1.diff (the R2 diff under review), R1's records READY_lp25.md and
+# ATTACK_l065a.md, l087a's records and the round delta delta_since_ly25.diff (READY "Records not on main").

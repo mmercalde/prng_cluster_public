@@ -55,7 +55,7 @@ from chapter_13_diagnostics import (
 )
 from chapter_13_triggers import (
     Chapter13TriggerManager, TriggerEvaluation, TriggerAction,
-    read_trigger_policy, select_trigger_approver,
+    read_trigger_policy, resolve_policy_path, select_trigger_approver, watcher_store_holds_request,
 )
 from chapter_13_llm_advisor import Chapter13LLMAdvisor
 from llm_proposal_schema import LLMProposal, RecommendedAction
@@ -177,7 +177,7 @@ class Chapter13Orchestrator:
     
     def __init__(
         self,
-        policies_path: str = DEFAULT_POLICIES,
+        policies_path: Optional[str] = None,
         use_llm: bool = True,
         auto_start_llm: bool = False,
         c13_model_loader: str = 'legacy',              # [LL-6] 'legacy' = unchanged | 'canonical'
@@ -219,7 +219,7 @@ class Chapter13Orchestrator:
             raise ValueError(f"c13_model_loader={c13_model_loader!r} not in {C13_MODEL_LOADERS}")
         self.c13_model_loader = c13_model_loader
         self.c13_models_dir = c13_models_dir
-        self.policies_path = policies_path
+        self.policies_path = resolve_policy_path(policies_path, __file__)
         self.use_llm = use_llm
         self.auto_start_llm = auto_start_llm
         
@@ -237,12 +237,12 @@ class Chapter13Orchestrator:
         # Initialize sub-modules
         self.trigger_manager = Chapter13TriggerManager(
             watcher_agent=None,  # Standalone mode
-            policies_path=policies_path,
+            policies_path=self.policies_path,
             **_req_kwargs
         )
         
         self.acceptance_engine = Chapter13AcceptanceEngine(
-            policies_path=policies_path
+            policies_path=self.policies_path
         )
         
         self.llm_advisor = None
@@ -256,7 +256,7 @@ class Chapter13Orchestrator:
         
         logger.info("Chapter13Orchestrator initialized")
         logger.info(f"  LLM: {'enabled' if use_llm else 'disabled'}")
-        logger.info(f"  Policies: {policies_path}")
+        logger.info(f"  Policies: {policies_path if policies_path is not None else DEFAULT_POLICIES}")
     
     def _load_policies(self) -> Dict[str, Any]:
         """Load watcher policies."""
@@ -593,11 +593,17 @@ class Chapter13Orchestrator:
                 getattr(manager, "approval_requests", "actionable") == "actionable"
                 and getattr(trigger_eval.action, "value", None) == "learning_loop"
                 and select_trigger_approver(read_trigger_policy(
-                    getattr(self, "policies_path", DEFAULT_POLICIES))) == "watcher"
+                    getattr(self, "policies_path", None) or resolve_policy_path(None, __file__))) == "watcher"
             )
 
             def write_trigger_request(provenance):
-                if watcher_retrain:
+                bind_draw = watcher_retrain or (
+                    getattr(manager, "approval_requests", "actionable") == "actionable"
+                    and getattr(trigger_eval.action, "value", None) == "learning_loop"
+                    and _sealed_cycle
+                    and watcher_store_holds_request()
+                )
+                if bind_draw:
                     from agents import watcher_trigger_approval as approval
 
                     binding_cycle = getattr(self, "loop_cycle_id", None) or result["started_at"]
@@ -608,7 +614,7 @@ class Chapter13Orchestrator:
                 try:
                     manager.request_approval(trigger_eval)
                 finally:
-                    if watcher_retrain:
+                    if bind_draw:
                         del manager.trigger_approval_context
 
             # Step 4: Validate proposal (if we have one)
@@ -1387,7 +1393,7 @@ Examples:
                        help="Auto-start LLM server if not running")
     parser.add_argument("--poll-interval", type=int, default=None,
                        help="Poll interval in seconds (default: from policies)")
-    parser.add_argument("--policies", type=str, default=DEFAULT_POLICIES,
+    parser.add_argument("--policies", type=str, default=None,
                        help=f"Policies file (default: {DEFAULT_POLICIES})")
     parser.add_argument("--reason", type=str, default="Manually rejected",
                        help="Rejection reason (for --reject)")

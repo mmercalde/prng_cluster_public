@@ -53,6 +53,7 @@ import json
 import glob
 import logging
 import os
+from pathlib import Path
 import shutil
 import subprocess
 import sys
@@ -483,19 +484,23 @@ def dispatch_learning_loop(self, scope: str = "steps_3_5_6",
 # B3: process_chapter_13_request()  (~75 lines)
 # ===========================================================================
 
+def _project_root():
+    return Path(os.path.abspath(__file__)).parent / ".."
+
+
 def _trigger_approval(self, request_path=None):
-    from pathlib import Path
     from chapter_13_triggers import read_trigger_policy, select_trigger_approver
 
-    root = Path.cwd()
-    if select_trigger_approver(read_trigger_policy(root / "watcher_policies.json")) != "watcher":
+    policy_path = _project_root().resolve() / "watcher_policies.json"
+    from agents import watcher_trigger_approval as approval
+
+    if (select_trigger_approver(read_trigger_policy(policy_path)) != "watcher"
+            and not approval.has_kept(Path.cwd())):
         if request_path is not None:
             logger.info("Queue request waits for person mode approval through a fresh Chapter 13 request: %s",
                         request_path)
             return "WAITING_FOR_PERSON"
         return 0
-
-    from agents import watcher_trigger_approval as approval
 
     pending = getattr(self.config, "pending_approval_file", None) or "pending_approval.json"
 
@@ -504,7 +509,7 @@ def _trigger_approval(self, request_path=None):
         recorder = getattr(self, "_n1_record", None)
         return ok, getattr(recorder, "run_id", None)
 
-    return approval.process(root, pending, request_path=request_path,
+    return approval.process(Path.cwd(), pending, request_path=request_path, policy_path=policy_path,
                             halted=lambda: _halt_requested(self),
                             busy=lambda: getattr(self, "_pipeline_running", False),
                             launch=launch)
@@ -541,7 +546,10 @@ def process_chapter_13_request(self, request_path: str,
             request = json.load(f)
         if not isinstance(request, dict):
             raise ValueError("request is not a JSON object")
-    except (ValueError, OSError) as e:
+    except OSError as e:
+        logger.warning("[%s] Will retry unreadable request %s: %s", run_id, request_path, e)
+        return "REQUEST_UNAVAILABLE"
+    except (ValueError, RecursionError) as e:
         logger.error(f"[{run_id}] Failed to load request: {e}")
         if not dry_run:
             _archive_request(self, request_path, "INVALID")
@@ -553,6 +561,8 @@ def process_chapter_13_request(self, request_path: str,
 
     audit_only = request.get("status") == "audit_only" or request.get("record_only") is True
     if request_type == "selfplay_retrain" and audit_only:
+        if dry_run:
+            return "DRY_RUN_OK"
         _archive_request(self, request_path, "REJECTED")
         _log_dispatch_decision(self, run_id, f"ch13_request_{request_type}",
                                "REJECTED", {"request_path": request_path,
@@ -681,10 +691,7 @@ def _scan_watcher_requests(self, dry_run: bool = False) -> int:
         Number of requests processed.
     """
     processed = 0 if dry_run else _trigger_approval(self)
-    project_root = os.path.join(
-        os.path.dirname(os.path.abspath(__file__)), ".."
-    )
-    requests_dir = os.path.join(project_root, "watcher_requests")
+    requests_dir = _project_root() / "watcher_requests"
 
     if not os.path.isdir(requests_dir):
         return processed
@@ -702,7 +709,8 @@ def _scan_watcher_requests(self, dry_run: bool = False) -> int:
     for request_file in request_files:
         status = process_chapter_13_request(self, request_file,
                                             dry_run=dry_run)
-        processed += status not in ("WAITING_FOR_PERSON", "ALREADY_DECIDED", "CLAIM_BUSY", "PENDING")
+        processed += status not in ("WAITING_FOR_PERSON", "ALREADY_DECIDED", "CLAIM_BUSY",
+                                    "PENDING", "REQUEST_UNAVAILABLE", "POLICY_UNAVAILABLE")
         logger.info(f"Request {os.path.basename(request_file)}: {status}")
 
     return processed
@@ -1016,10 +1024,7 @@ def _run_self_test():
 
     # Test 3: Request directory
     print("[Test 3] watcher_requests/ directory... ", end="")
-    project_root = os.path.join(
-        os.path.dirname(os.path.abspath(__file__)), ".."
-    )
-    requests_dir = os.path.join(project_root, "watcher_requests")
+    requests_dir = _project_root() / "watcher_requests"
     if os.path.isdir(requests_dir):
         pending = glob.glob(os.path.join(requests_dir, "*.json"))
         pending = [f for f in pending if "archive" not in f]

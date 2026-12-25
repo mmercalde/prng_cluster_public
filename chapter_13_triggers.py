@@ -54,6 +54,12 @@ DEFAULT_DIAGNOSTICS = "post_draw_diagnostics.json"
 DEFAULT_POLICIES = "watcher_policies.json"
 
 
+def resolve_policy_path(path, program_file):
+    if path is None:
+        path = Path(program_file).absolute().with_name(DEFAULT_POLICIES)
+    return os.path.abspath(path)
+
+
 def select_trigger_approver(policies):
     """Read the policy without loading WATCHER or its dependencies."""
     block = policies.get("trigger_approver")
@@ -68,6 +74,9 @@ def read_trigger_policy(path):
     try:
         with open(path) as policy_file:
             policies = json.load(policy_file)
+    except RecursionError:
+        logger.error("Policy nesting is too deep in %s", path)
+        return {}
     except (OSError, ValueError):
         return {}
     return policies if isinstance(policies, dict) else {}
@@ -75,6 +84,20 @@ def read_trigger_policy(path):
 TRIGGER_HISTORY_FILE = "retrain_history.json"
 COOLDOWN_STATE_FILE = ".chapter13_cooldown_state.json"
 APPROVAL_REQUEST_FILE = "pending_approval.json"
+WATCHER_APPROVAL_DIRECTORY = "watcher_trigger_approvals"
+
+
+def watcher_store_holds_request():
+    root = Path(APPROVAL_REQUEST_FILE).resolve().parent
+    try:
+        (root / WATCHER_APPROVAL_DIRECTORY).lstat()
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True
+    from agents.watcher_trigger_approval import holds_request_or_approval
+
+    return holds_request_or_approval(root)
 
 # [item 6 lane G, owner Q12 2026-11-30] How request_approval writes a request.
 #   actionable (default): today, unchanged: pending_approval.json in the cwd, status "pending".
@@ -226,7 +249,7 @@ class Chapter13TriggerManager:
     def __init__(
         self,
         watcher_agent=None,  # Reference to WatcherAgent for pipeline execution
-        policies_path: str = DEFAULT_POLICIES,
+        policies_path: Optional[str] = None,
         diagnostics_path: str = DEFAULT_DIAGNOSTICS,
         approval_requests: str = "actionable",           # [item 6 G] default = today
         audit_request_path: Optional[str] = None,        # [item 6 G] audit_only only
@@ -243,7 +266,7 @@ class Chapter13TriggerManager:
         self.audit_context = dict(audit_context or {})
         self.last_request: Optional[Dict[str, Any]] = None   # [item 6 G] this process's request
         self.watcher_agent = watcher_agent
-        self.policies_path = policies_path
+        self.policies_path = resolve_policy_path(policies_path, __file__)
         self.diagnostics_path = diagnostics_path
 
         self.policies = self._load_policies()
@@ -275,13 +298,19 @@ class Chapter13TriggerManager:
                 return data.get("triggers", [])
         return []
     
-    def _save_trigger_history(self) -> None:
+    def _save_trigger_history(self, *, durable=False) -> None:
         """Save trigger history."""
+        record = {
+            "triggers": self.trigger_history,
+            "last_updated": datetime.now(timezone.utc).isoformat()
+        }
+        if durable:
+            from agents.watcher_loop import write_bytes_atomic
+
+            write_bytes_atomic(TRIGGER_HISTORY_FILE, json.dumps(record, indent=2).encode("ascii"))
+            return
         with open(TRIGGER_HISTORY_FILE, 'w') as f:
-            json.dump({
-                "triggers": self.trigger_history,
-                "last_updated": datetime.now(timezone.utc).isoformat()
-            }, f, indent=2)
+            json.dump(record, f, indent=2)
     
     # =========================================================================
     # TRIGGER EVALUATION
@@ -532,20 +561,23 @@ class Chapter13TriggerManager:
         }
         
         if evaluation.action == TriggerAction.LEARNING_LOOP:
-            policies = read_trigger_policy(getattr(self, "policies_path", DEFAULT_POLICIES))
+            context = getattr(self, "trigger_approval_context", {})
+            policies = read_trigger_policy(getattr(self, "policies_path", None) or resolve_policy_path(None, __file__))
             if select_trigger_approver(policies) == "watcher":
                 from agents import watcher_trigger_approval as approval
 
                 root = Path(APPROVAL_REQUEST_FILE).resolve().parent
-                context = getattr(self, "trigger_approval_context", {})
                 path, bound, sha = approval.write_bound(root, request, context, policies)
                 self.last_request = {"mode": "actionable", "path": str(path), "sha256": sha,
                                      "request_id": bound["request_id"], "status": "pending"}
                 logger.info("Bound WATCHER retrain request recorded at %s", path)
                 return str(path)
+            if watcher_store_holds_request():
+                from agents.watcher_trigger_approval import person_draw
 
-        with open(APPROVAL_REQUEST_FILE, 'w') as f:
-            json.dump(request, f, indent=2)
+                request["draw"] = person_draw(context.get("person_evidence", context.get("evidence")))
+
+        self._write_person_request(request)
         
         logger.info(f"Approval request created: {APPROVAL_REQUEST_FILE}")
         self._display_approval_request(request)
@@ -648,12 +680,26 @@ To view full diagnostics:
         return None
     
     def _manual_retrain_blocked(self, request):
-        policies = read_trigger_policy(getattr(self, "policies_path", DEFAULT_POLICIES))
+        policies = read_trigger_policy(getattr(self, "policies_path", None) or resolve_policy_path(None, __file__))
         if request is None:
             return select_trigger_approver(policies) == "watcher"
         return (request.get("bound_schema") is not None
                 or (select_trigger_approver(policies) == "watcher"
                     and request.get("action_required", "learning_loop") == "learning_loop"))
+
+    def _write_person_request(self, request):
+        if "draw" in request:
+            from agents.watcher_loop import write_bytes_atomic
+
+            write_bytes_atomic(APPROVAL_REQUEST_FILE, json.dumps(request, indent=2).encode("ascii"))
+            return
+        with open(APPROVAL_REQUEST_FILE, 'w') as f:
+            json.dump(request, f, indent=2)
+
+    def _bind_person_answer(self, request):
+        if (request.get("action_required") == "learning_loop" and "draw" not in request
+                and watcher_store_holds_request()):
+            request["draw"] = None
 
     def approve_request(self) -> bool:
         """
@@ -671,11 +717,11 @@ To view full diagnostics:
             return False
         
         # Update request status
+        self._bind_person_answer(request)
         request["status"] = "approved"
         request["approved_at"] = datetime.now(timezone.utc).isoformat()
         
-        with open(APPROVAL_REQUEST_FILE, 'w') as f:
-            json.dump(request, f, indent=2)
+        self._write_person_request(request)
         
         # Execute the learning loop
         steps = request.get("steps_to_run", [3, 5, 6])
@@ -685,8 +731,7 @@ To view full diagnostics:
         request["status"] = "completed" if success else "failed"
         request["completed_at"] = datetime.now(timezone.utc).isoformat()
         
-        with open(APPROVAL_REQUEST_FILE, 'w') as f:
-            json.dump(request, f, indent=2)
+        self._write_person_request(request)
         
         # Archive to history
         self._record_trigger(request)
@@ -708,12 +753,12 @@ To view full diagnostics:
             print("No pending approval request")
             return
         
+        self._bind_person_answer(request)
         request["status"] = "rejected"
         request["rejected_at"] = datetime.now(timezone.utc).isoformat()
         request["rejection_reason"] = reason
         
-        with open(APPROVAL_REQUEST_FILE, 'w') as f:
-            json.dump(request, f, indent=2)
+        self._write_person_request(request)
         
         # Archive to history
         self._record_trigger(request)
@@ -866,18 +911,25 @@ To view full diagnostics:
     
     def _record_trigger(self, request: Dict[str, Any]) -> None:
         """Record trigger to history."""
-        self.trigger_history.append({
+        row = {
             "request_id": request.get("request_id"),
             "timestamp": datetime.now(timezone.utc).isoformat(),
             "trigger_type": request.get("evaluation", {}).get("trigger_type"),
             "action": request.get("action_required"),
             "status": request.get("status"),
             "steps": request.get("steps_to_run", [])
-        })
+        }
+        store_holds = request.get("action_required") == "learning_loop" and watcher_store_holds_request()
+        durable = "draw" in request or store_holds
+        if store_holds:
+            row["draw"] = request.get("draw")
+        if durable:
+            self.trigger_history = self._load_trigger_history()
+        self.trigger_history.append(row)
         
         # Keep last 100 triggers
         self.trigger_history = self.trigger_history[-100:]
-        self._save_trigger_history()
+        self._save_trigger_history(durable=durable)
     
     def get_status(self) -> Dict[str, Any]:
         """Get current trigger manager status."""
@@ -1037,7 +1089,7 @@ Examples:
                        help="Steps to run (for --execute, default: 3 5 6)")
     parser.add_argument("--diagnostics", type=str, default=DEFAULT_DIAGNOSTICS,
                        help=f"Diagnostics file (default: {DEFAULT_DIAGNOSTICS})")
-    parser.add_argument("--policies", type=str, default=DEFAULT_POLICIES,
+    parser.add_argument("--policies", type=str, default=None,
                        help=f"Policies file (default: {DEFAULT_POLICIES})")
     parser.add_argument("--request-approval", action="store_true",
                        help="Create approval request if trigger fires")
@@ -1082,8 +1134,11 @@ Examples:
             success = manager.execute_standalone(args.steps)
             return 0 if success else 1
         
-        # Default: evaluate triggers
-        evaluation = manager.evaluate_triggers()
+        # Keep the evaluated diagnostics available when this CLI can write a person draw.
+        diagnostics = None
+        if args.request_approval and watcher_store_holds_request():
+            diagnostics = manager._load_diagnostics()
+        evaluation = manager.evaluate_triggers() if diagnostics is None else manager.evaluate_triggers(diagnostics)
         
         print(f"\n{'='*60}")
         print("CHAPTER 13 TRIGGER EVALUATION")
@@ -1105,6 +1160,12 @@ Examples:
         
         # Create approval request if triggered and requested
         if evaluation.should_trigger and args.request_approval:
+            if diagnostics is not None:
+                from agents.watcher_trigger_approval import grade_reference
+
+                manager.trigger_approval_context = {
+                    "person_evidence": grade_reference(None, diagnostics.get("sealed_grading") or {})
+                }
             manager.request_approval(evaluation)
         elif evaluation.should_trigger:
             print(f"\n⚠️  Trigger fired! Run with --request-approval to create approval request")
