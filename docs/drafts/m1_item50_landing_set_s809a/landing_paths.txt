@@ -1,0 +1,49 @@
+# M1 item 50 landing set (s809a). Base c72540e3bd1280c4d78203f8b63880cf7452d542.
+# 24 repository paths in ONE commit BY THE OWNER'S HAND, the exchange inside it. sha256 = the file after the commit, on 7fae296.
+#   The Gemini files are outside owner_land.py's --exchange mode, which takes only Beta's LEDGER.md,
+#   DEFERRED.md, to_beta/ and from_beta/ (:89-92). They go by --manifest, as item 41's did (c72540e).
+#
+# the package: ten paths                          source: package_i50_land.diff (cx-lm50 plus the lines that switch it on; lead, 2026-12-24)
+# agent_manifests/prediction.json is hand-landed (scripts/owner_land.py:87): the whole commit goes by the owner's hand
+modify 0b8c38404b2df4d116cf87bf67b7a44bfe88a0c1abf452c1607fa8f2e01dd48c  .gitignore
+modify 090ade0d3d560039e0a5171226003afccdc3d20643384d9cd6fad325399046c9  agent_manifests/prediction.json
+modify e205feb71eb83db6b3f217e3c086cfa15ff2461070a054659113b8ed72ef6732  agents/watcher_applied_types.py
+modify 41da7b58b2c6bac93146f3ff4cb118999e99aeb45bb4e619fe8774b51022fbd2  models/model_factory.py
+modify 2d22cd349f1a8e9ec907a9e2ce6448d5309fad997891d1d399340dcebf718a70  prediction_generator.py
+modify 44fa119bde93e58ea3c7ee867e6d4167f80fcbd1a6960adbceadf16d62e3dedd  tests/test_1b_step6_nn_refusal.py
+modify 6482f4c07081cf2a03b6ef4649797e3c009567e6ec9351fdc46a030cbe9275b0  tests/test_b35_step2_pin_default.py
+modify 715592aec9b386cadd1fe7cfc1c82eea05bab7f9089ed4c52df3fc3ff4ed1f1e  tests/test_grading_link.py
+modify 87ba49209de075a830b61cfd0ff070cfb6dba86ce79dccfbcd1d349832df04b4  tests/test_hash_policy_b1_b6.py
+new    105cc9b04d1ffb4b9a85e635713eb8a8af6e94243f8c7d7dd368267f9f864b54  tests/test_item50a_step6_same_bytes.py
+#
+# the to-do                                                  source: todo_edit.diff (valid on c72540e only; see READY "Landing order")
+modify  297256313a9d462d12d08a38645c41353783c7922664d9cd2d379c68de23947a  docs/TODO_CONSOLIDATED.md
+#
+# the exchange: X-M1-ITEM50 R1 (Gemini; documents only)    source: exchange/ in this folder
+modify  4874038591888542fb362e8e5c9ca9f9df1c06216f422b5779345bb394de7304  docs/exchange/GEMINI_LEDGER.md  <- exchange/gemini_ledger_i50.diff (valid while the X-M1-ITEM41 line is the last)
+new     7c0dc940220c336822425d69baabf4442b2d40ee72147c30e6179e1230cf1d72  docs/exchange/to_gemini/X-M1-ITEM50_R1_ALPHA_REVIEW_REQUEST_actual_bytes.md  <- exchange/to_gemini/
+new     178b9fef3bc9307d8a3916cdeed464861cf11a408a458f35c7570f04a06c2c70  docs/exchange/from_gemini/X-M1-ITEM50_R1_GEMINI_REVIEW.md  <- exchange/from_gemini/
+#
+# the records                                                source: records/ in this folder
+#   the attack goes in the folder the Gemini request cites for it (request :54-58); the last READY and the
+#   last read go in the folder READY_lm50 names for itself (:66-67)
+new     ac8cb9f5cab8e42a086a17b69c56de2e2d729a02834b877acfa00150968fbb53  docs/drafts/item50_gemini_r1_20261224/ATTACK_l081a.md  <- records/item50_gemini_r1_20261224/
+new     8e4d95716365e724ae074a9811f783302201d75856ed8304ba7074d6de604b36  docs/drafts/m1_item50_fix3_20261224/READY_lm50.md  <- records/m1_item50_fix3_20261224/
+new     4c390bc55006ae0a3154f10907dc6a79a451470fad8ba5d95ae979727ef1a338  docs/drafts/m1_item50_fix3_20261224/ATTACK_l108a.md  <- records/m1_item50_fix3_20261224/
+#
+# this folder's top level
+new     see SHA256SUMS  docs/drafts/m1_item50_landing_set_s809a/READY_i50_land.md
+new     see SHA256SUMS  docs/drafts/m1_item50_landing_set_s809a/PROOF_LIST_i50.md
+new     see SHA256SUMS  docs/drafts/m1_item50_landing_set_s809a/REPORT_s809a.md
+new     see SHA256SUMS  docs/drafts/m1_item50_landing_set_s809a/landing_paths.txt
+new     see SHA256SUMS  docs/drafts/m1_item50_landing_set_s809a/package_i50_land.diff
+new     see SHA256SUMS  docs/drafts/m1_item50_landing_set_s809a/todo_edit.diff
+new     see SHA256SUMS  docs/drafts/m1_item50_landing_set_s809a/SHA256SUMS
+#
+# Not landed: this folder's exchange/ and records/ (sources for the paths above; delete after their byte
+# check, proof routine item 5). READY_lm50 also names package_lm50.diff and delta_since_lh50.diff in
+# docs/drafts/m1_item50_fix3_20261224/: the package lands here as package_i50_land.diff, the same bytes;
+# the delta and the earlier rounds' READYs (lb50, lc50, lf50, lh50) are not landed.
+# The Gemini request also names package_lh50.diff (4a7534d8...) and READY_lh50.md (1a2209e9...) in
+# docs/drafts/item50_gemini_r1_20261224/. package_lh50.diff was not given to s809a; READY_lh50.md was
+# (inputs i50/older/, same sha256). Neither is on this list: the lead decides (READY "Open").

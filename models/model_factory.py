@@ -262,7 +262,8 @@ def save_model_with_sidecar(model, output_dir: str,
 
 def load_model_from_sidecar(models_dir: str, device: Optional[str] = None,
                             survivors_file: Optional[str] = None,
-                            strict: bool = True):
+                            strict: bool = True, *, metadata: Optional[Dict] = None,
+                            checkpoint_path: Optional[str] = None):
     """
     Load model using sidecar metadata (Step 6 pattern).
     
@@ -278,6 +279,8 @@ def load_model_from_sidecar(models_dir: str, device: Optional[str] = None,
         device: Device to load model to
         survivors_file: Optional path to survivors for schema validation
         strict: If True, raise on validation failures (default: True)
+        metadata: Already parsed sidecar, supplied together with checkpoint_path.
+        checkpoint_path: Verified copy to load when metadata is supplied.
     
     Returns:
         Tuple of (model, metadata)
@@ -288,17 +291,22 @@ def load_model_from_sidecar(models_dir: str, device: Optional[str] = None,
     """
     meta_path = Path(models_dir) / "best_model.meta.json"
     
-    # FATAL: Missing sidecar
-    if not meta_path.exists():
-        raise FileNotFoundError(
-            f"FATAL: Missing metadata sidecar: {meta_path}\n"
-            "Step 5 MUST generate best_model.meta.json.\n"
-            "Model type CANNOT be inferred from file extension."
-        )
-    
-    with open(meta_path) as f:
-        meta = json.load(f)
-    
+    if (metadata is None) != (checkpoint_path is None):
+        raise ValueError("metadata and checkpoint_path must be supplied together")
+    if metadata is None:
+        # FATAL: Missing sidecar
+        if not meta_path.exists():
+            raise FileNotFoundError(
+                f"FATAL: Missing metadata sidecar: {meta_path}\n"
+                "Step 5 MUST generate best_model.meta.json.\n"
+                "Model type CANNOT be inferred from file extension."
+            )
+
+        with open(meta_path) as f:
+            meta = json.load(f)
+    else:
+        meta = metadata
+
     # FATAL: model_type missing
     if "model_type" not in meta:
         raise ValueError(
@@ -315,21 +323,22 @@ def load_model_from_sidecar(models_dir: str, device: Optional[str] = None,
             "Sidecar is malformed. Re-run Step 5."
         )
     
-    checkpoint_path = meta["checkpoint_path"]
-    
-    # Validate checkpoint exists
-    if not Path(checkpoint_path).exists():
-        # Try relative to models_dir
-        alt_path = Path(models_dir) / Path(checkpoint_path).name
-        if alt_path.exists():
-            checkpoint_path = str(alt_path)
-        else:
-            raise FileNotFoundError(
-                f"FATAL: Checkpoint not found: {checkpoint_path}\n"
-                f"Also tried: {alt_path}\n"
-                f"Referenced in: {meta_path}"
-            )
-    
+    if checkpoint_path is None:
+        checkpoint_path = meta["checkpoint_path"]
+
+        # Validate checkpoint exists
+        if not Path(checkpoint_path).exists():
+            # Try relative to models_dir
+            alt_path = Path(models_dir) / Path(checkpoint_path).name
+            if alt_path.exists():
+                checkpoint_path = str(alt_path)
+            else:
+                raise FileNotFoundError(
+                    f"FATAL: Checkpoint not found: {checkpoint_path}\n"
+                    f"Also tried: {alt_path}\n"
+                    f"Referenced in: {meta_path}"
+                )
+
     # Schema validation (if survivors_file provided)
     if survivors_file and strict:
         try:

@@ -179,6 +179,7 @@ launch_s173_*.sh
 
 # Crash dumps
 crash_dumps/
+.step6-checkpoint-*/
 models/
 tmp/
 

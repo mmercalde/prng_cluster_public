@@ -564,7 +564,10 @@ SRC_PATCHES = {
     "M45": ("    if config.survivor_source == 'intersection' and args.survivors_scored:  # fix 1 (N7)\n",
             "    if False:\n"),
     # fix 5
-    "M73": ("    binding = _w2_training_input_binding(len(rows), dc, scored_path)\n", "    binding = None\n"),
+    # Strict mode passes the consumed digest to the same training-input binding.
+    "M73": ("    binding = (_w2_training_input_binding(len(rows), dc, scored_path) if scored_sha256 is None\n"
+            "               else _w2_training_input_binding(len(rows), dc, scored_path, "
+            "scored_sha256=scored_sha256))\n", "    binding = None\n"),
     "M74": ('        if fsha != ti["file_sha256"] or n_rows != ti["rows"]:\n',
             '        if n_rows != ti["rows"]:\n'),
     "M75": ("    if cnt != n_rows:\n", "    if False:\n"),

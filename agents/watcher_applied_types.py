@@ -147,6 +147,7 @@ REGISTRY = {
         # item 6 manifest keys (lane E; owner hand-lands).
         "seal_pool_ledger": P, "target_date": DRAW_DATE, "target_session": DRAW_SESSION,
         "survivors_scored": P, "seal_k": O, "survivor_source": O,
+        "strict_inputs": _e("on", "off"),  # [item 50] Step 6 reads and hashes the same bytes
     },
 }
 

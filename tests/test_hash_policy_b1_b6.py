@@ -65,7 +65,8 @@ Step 5 recorded is missing). Every gate runs the real code path, CPU only:
       R2 fix) goes through one helper per module;
       each helper, on 14 inputs in 2 locales, parses or raises exactly what 75dc413's text-mode
       json.load(open(p)) did, and returns the raw bytes / their sha256. 75dc413 is checked to
-      have had those 9 text-mode reads, and the current files to call the helper at 9 sites
+      have had those 9 text-mode reads. The helper site counts include the holdout read in Step 5
+      and the three strict scored-input reads in Step 6
       (window_optimizer: _read_json_bytes, which parses with _parse_json_bytes; the split parses the
       pre-dispatch bytes with _parse_json_bytes). End to end (s58h, attack s56y MZ4): Step 6 with a
       BOM-prefixed --lottery-history, --survivors-forward, --survivors-reverse and model sidecar,
@@ -114,7 +115,9 @@ _B5_CALL = "        _b5_refusal = _b5_checkpoint_refusal(generator, _ck_path, _c
 _B5_PRE_CMP = "                if _pre_ck_sha is not None and _pre_ck_sha != _want_pre:\n"
 # R3 fix, attack s66x A1/A2: the boundary hash goes through _boundary_checkpoint_sha256
 _B5_PRE_SHA = "                    _pre_ck_sha = _boundary_checkpoint_sha256(_pre_ck_path)\n"
-_B5_BOUNDARY_REFUSAL = "        return _checkpoint_boundary_refusal(logger, str(e))\n"
+_B5_BOUNDARY_REFUSAL = (
+    "        return _checkpoint_boundary_refusal(logger, str(e))\n"
+    "    except NNNormalisationError as e:\n")  # Strict W2 also calls the refusal helper.
 
 # [R3 fix, attack s66x A3] a child that runs Step 6 with load_model_from_sidecar wrapped: on
 # entry it replaces the checkpoint (which passed the boundary hash) with a loadable foreign file
@@ -273,8 +276,9 @@ MUTANTS = {
                      "            pass\n            logger.error(f\"STEP 6 REFUSED: {_b5_refusal}\")",
                      "W4", "earlier canonical file left in place on a B5 refusal"),
     "MB6_missing": (PG, "            ] + _read,", "            ],", "B6", "read files not listed"),
-    "MB6_wrong": (PG, '    _hash_inputs.append(("lottery_history", args.lottery_history, _sha))',
-                  '    _hash_inputs.append(("lottery_history", args.lottery_history, '
+    # History has a dedicated digest shared by the strict seal and the input record.
+    "MB6_wrong": (PG, '        _hash_inputs.append(("lottery_history", args.lottery_history, history_sha))',
+                  '        _hash_inputs.append(("lottery_history", args.lottery_history, '
                   '_read_json_hashed(survivors_path)[1]))',
                   "B6", "history entry carries the survivors file's hash"),
     "MX1_dup": (PG, "            ] + _read,", "            ] + _read + _read,",
@@ -320,9 +324,10 @@ MUTANTS = {
                         "        survivors_forward = data if isinstance(data, list) else data.get('survivors', data)\n"
                         "        survivors_path = args.survivors_forward\n",
                         "ENC", "(attack s56y MZ4) forward site reparses the bytes after the helper"),
-    "MW5_site": (PG, "    data, _sha = _read_json_hashed(args.lottery_history)",
-                 "    with open(args.lottery_history, 'rb') as _f:\n        _rb = _f.read()\n"
-                 "    data, _sha = json.loads(_rb), hashlib.sha256(_rb).hexdigest()",
+    # The parity case takes the off branch of the history read.
+    "MW5_site": (PG, "            data, history_sha = _read_json_hashed(args.lottery_history)",
+                 "            with open(args.lottery_history, 'rb') as _f:\n                _rb = _f.read()\n"
+                 "            data, history_sha = json.loads(_rb), hashlib.sha256(_rb).hexdigest()",
                  "ENC", "one site bypasses the helper"),
     # R2 fix, Beta Q13 / s60x P2-1: a frozen dataset removed right after the freeze must fail
     # before dispatch; with the raise removed the split reads the missing file after the search
@@ -337,7 +342,7 @@ MUTANTS = {
         "if _pre_ck_sha is not None and _pre_ck_sha != _want_pre:", "if False:"),
         "W4", "(R2 fix) boundary comparison removed: a truncated recorded checkpoint segfaults "
         "(rc -11), on the CPU-forced env too"),
-    "MT3_no_retire": (PG, _B5_BOUNDARY_REFUSAL, "        return 1\n",
+    "MT3_no_retire": (PG, _B5_BOUNDARY_REFUSAL, "        return 1\n    except NNNormalisationError as e:\n",
                       "W4", "(R2 fix) the named boundary refusal is removed (plain rc 1): killed by the "
                       "missing STEP 6 REFUSED line; the earlier canonical file also stays in place"),
     # R3 fix, attack s66x A1/A2: a checkpoint that exists but cannot be hashed (unreadable, a
@@ -1420,15 +1425,15 @@ def test_B6_step6_inputs():
 # ---------------------------------------------------------------------------------------------
 # ENC (attack W5): the bytes reads parse and fail exactly as 75dc413's text-mode reads
 # ---------------------------------------------------------------------------------------------
-# helper per module and the number of call sites it must have (the reads the build changed:
-# 9 = the 7 of s58h plus the two config reads of the R2 fix)
-ENC_HELPERS = {PG: ("_read_json_hashed", 6), WO: ("_read_json_bytes", 2), MPO: ("_read_json_bytes", 2)}  # R1-6: r16_holdout_record reads the holdout file through the helper
+# Step 6 strict mode adds helper sites for the scored rows, history and sidecar.
+ENC_HELPERS = {PG: ("_read_json_hashed", 9), WO: ("_read_json_bytes", 2), MPO: ("_read_json_bytes", 2)}
 # [s58h] helpers the helper above calls, cut with it, and their own call-site counts: window_optimizer's
 # _read_json_bytes parses with _parse_json_bytes, which the split also calls on the pre-dispatch bytes
 ENC_EXTRA = {WO: (("_parse_json_bytes", 2),)}
 # [R1-9] json.load calls the build removed outright, not replaced by a helper: Step 5's
 # stale best_model.meta.json sidecar fallback for r2 (L-16 score carry-over)
-ENC_REMOVED = {MPO: 1}
+# Step 6's config peek already shares _load_main_config_section on main.
+ENC_REMOVED = {PG: 1, MPO: 1}
 # the text-mode reads at BASE (each a `with open(...)` line followed by a json.load line)
 ENC_BASE_READS = {
     PG: [("with open(path, 'r') as f:", "data = json.load(f)"),
@@ -1537,8 +1542,8 @@ def test_ENC_text_mode_parity():
         src, calls = helper_source(rel)
         check("ENC", calls == nsites, f"{rel}: {name}( called at {calls} sites, want {nsites}")
         # [s58h, attack s56y MZ4] no parse beside the helpers: the module has the json.load/json.loads calls
-        # BASE had, minus the text-mode reads the helpers replaced, plus the one inside the helper. A site that
-        # calls the helper and then parses the bytes again (or parses inline) adds one and reds here.
+        # BASE had, minus the reads replaced or consolidated, plus the helper's own parse.
+        # An extra parse alongside the helper increases this count.
         want_parses = json_parse_calls(base_text) - len(ENC_BASE_READS[rel]) + 1 - ENC_REMOVED.get(rel, 0)
         got_parses = json_parse_calls(src_text(rel))
         check("ENC", got_parses == want_parses,

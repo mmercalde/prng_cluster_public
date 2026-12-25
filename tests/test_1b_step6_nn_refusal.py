@@ -32,7 +32,7 @@ Gates (each must pass):
 Mutants (each must be KILLED: the text change was applied exactly once, the changed line ran where it can
 be counted, and the credited gate's own assertion failed):
   M1 load-time check does nothing          -> S6NN.refuses_at_load
-  M2 refusal is a FileNotFoundError        -> S6NN.refuses_at_load   (the constructor would swallow it)
+  M2 refusal is a FileNotFoundError        -> S6NN.refuses_at_load
   M3 scoring-time width check off          -> S6NN.refuses_at_scoring
   M4 scoring-time no-scaler check off      -> S6NN.refuses_at_scoring
   M5 y_mean/y_std presence check off       -> S6NN.refuses_at_load
@@ -461,8 +461,9 @@ MUTANTS = [
        f"        {HIT}\n        return\n", 1)], True, "S6NN.refuses_at_load"),
     ("M2 refusal is a FileNotFoundError",
      [("class NNNormalisationError(RuntimeError):", "class NNNormalisationError(FileNotFoundError):", 1),
-      ('                self.logger.warning(f"  Model not found: {e}")',
-       f'                {HIT}; self.logger.warning(f"  Model not found: {{e}}")', 1)], True, "S6NN.refuses_at_load"),
+      ('            except NNNormalisationError as e:\n                self.logger.error("=" * 60)',
+       f'            except NNNormalisationError as e:\n                {HIT}\n                self.logger.error("=" * 60)',
+       1)], True, "S6NN.refuses_at_load"),
     ("M3 scoring-time width check off",
      [("            if X.shape[1] != len(self._scaler_mean):", f"            if {HIT} and False:", 1)],
      True, "S6NN.refuses_at_scoring"),
@@ -479,8 +480,8 @@ MUTANTS = [
      # this anchor on the [1b] call alone
      [("\n        _retire_canonical_prediction(logger)\n", "\n        pass\n", 1)], False, "S6NN.cli_exit_codes"),
     ("M8 scaler read from the written path",
-     [("                        self._load_nn_scaler(self.model_checkpoint_resolved)",
-       f"                        {HIT}; self._load_nn_scaler(self.model_checkpoint_path)", 1)],
+     [("self._load_nn_scaler(private_path or self.model_checkpoint_resolved)",
+       f"{HIT}; self._load_nn_scaler(self.model_checkpoint_path)", 1)],
      True, "S6NN.relocated_nn_scored"),
     ("M9 damaged-scale check off",
      [("        if n_clamped:\n", f"        if {HIT} and False:\n", 1)], True, "S6NN.refuses_at_load"),

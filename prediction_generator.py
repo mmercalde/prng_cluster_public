@@ -43,7 +43,10 @@ import hashlib  # [hash policy B5/B6]
 import os  # [hash policy B6]
 import stat  # [R3 fix, attack s66x A1/A2] regular-file test at the checkpoint boundary
 import contextlib  # [s124b R1] one-open config reads (_open_config_checked)
+import signal
+import threading
 from datetime import datetime
+from tempfile import TemporaryDirectory
 
 import numpy as np
 from integration.metadata_writer import inject_agent_metadata
@@ -376,7 +379,7 @@ class _CheckpointIdentityRefusal(Exception):
     before the loader reads the file; the post-load B5 check stays as the second line."""
 
 
-def _boundary_checkpoint_sha256(path):
+def _boundary_checkpoint_sha256(path, *, copy_to=None):
     """[hash policy B5-F2, attack s66x A1/A2] sha256 of the checkpoint bytes at the boundary. The
     B9 emit check's pattern (selfplay_orchestrator.py:1461-1489): O_NONBLOCK open, regular-file
     test, then the hash — so a FIFO, a device or a socket at the checkpoint path is refused by
@@ -402,6 +405,12 @@ def _boundary_checkpoint_sha256(path):
         h = hashlib.sha256()
         with open(fd, "rb", closefd=False) as f:
             for chunk in iter(lambda: f.read(1 << 20), b""):
+                if copy_to is not None:
+                    try:
+                        copy_to.write(chunk)
+                    except OSError as e:
+                        raise _CheckpointIdentityRefusal(
+                            f"could not write the private copy of {path} ({e.strerror or e})") from e
                 h.update(chunk)
     except OSError as e:
         raise _CheckpointIdentityRefusal(
@@ -410,6 +419,64 @@ def _boundary_checkpoint_sha256(path):
     finally:
         os.close(fd)
     return h.hexdigest()
+
+
+@contextlib.contextmanager
+def _verified_checkpoint_copy(path, expected_sha256):
+    """Keep the verified file private through both weight and scaler loading."""
+    pending_signals = []
+    can_interrupt = False
+
+    def raise_signal(signum):
+        if signum == signal.SIGINT:
+            raise KeyboardInterrupt
+        raise SystemExit(128 + signum)
+
+    def interrupt(signum, _frame):
+        if not pending_signals:
+            pending_signals.append(signum)
+            if can_interrupt:
+                raise_signal(signum)
+
+    with contextlib.ExitStack() as cleanup:
+        # Defer the default interrupts during folder creation and removal.
+        # Leave any disposition already set by an embedder in place.
+        if threading.current_thread() is threading.main_thread():
+            for sig, default in ((signal.SIGINT, signal.default_int_handler),
+                                 (signal.SIGTERM, signal.SIG_DFL)):
+                if signal.getsignal(sig) == default:
+                    cleanup.callback(signal.signal, sig, default)
+                    signal.signal(sig, interrupt)
+        try:
+            folder = cleanup.enter_context(
+                TemporaryDirectory(prefix=".step6-checkpoint-", dir=os.getcwd()))
+        except OSError as e:
+            raise _CheckpointIdentityRefusal(
+                f"could not create the private copy of {path} ({e.strerror or e})") from e
+        try:
+            can_interrupt = True
+            if pending_signals:
+                raise_signal(pending_signals[0])
+            copy_path = Path(folder) / Path(path).name
+            try:
+                with copy_path.open("xb") as dest:
+                    sha = _boundary_checkpoint_sha256(path, copy_to=dest)
+            except FileNotFoundError:
+                raise
+            except OSError as e:
+                raise _CheckpointIdentityRefusal(
+                    f"could not write the private copy of {path} ({e.strerror or e})") from e
+            if expected_sha256 is not None and sha != expected_sha256:
+                raise _CheckpointIdentityRefusal(
+                    f"the model checkpoint ({path}, sha256 {sha[:12]}...) and its sidecar "
+                    f"are from different generations (step5_identity.checkpoint_sha256 "
+                    f"{expected_sha256[:12]}...)")
+            yield str(copy_path), sha
+        finally:
+            # Defer before ExitStack enters __exit__, so a signal cannot skip its callbacks.
+            can_interrupt = False
+    if pending_signals:
+        raise_signal(pending_signals[0])
 
 
 class PredictionGenerator:
@@ -430,6 +497,9 @@ class PredictionGenerator:
     """
 
     def __init__(self, config: PredictionConfig, logger: logging.Logger):
+        sidecar_input = vars(config).pop("_step6_sidecar_input", None)
+        strict_inputs = sidecar_input is not None
+        self._consumed_checkpoint = (None, None)
         self.config = config
         self.logger = logger
         
@@ -460,29 +530,35 @@ class PredictionGenerator:
         self._normalize_features = False
         self._scaler_absent_reason = None  # [1b] why load_nn_scaler returned no scaler
         self._scaler_n_clamped = 0         # [1b] stored scale values the loader's clamp replaced
-        self.model_checkpoint_resolved = None  # [1b] the file the weights were loaded from
+        self.model_checkpoint_resolved = None  # [1b] resolved checkpoint source for diagnostics
 
         if MULTI_MODEL_AVAILABLE:
             # === STEP 1: Load sidecar metadata FIRST (no model yet) ===
             sidecar_path = Path(config.models_dir) / "best_model.meta.json"
             
-            if not sidecar_path.exists():
-                self.logger.error(f"Sidecar not found: {sidecar_path}")
-                raise FileNotFoundError(f"Required sidecar missing: {sidecar_path}")
-            
-            # [hash policy B6] parsed and hashed from one read (parsed as the text-mode read was)
-            self.model_meta, self.model_meta_sha256 = _read_json_hashed(sidecar_path)
-            
+            if strict_inputs:
+                self.model_meta, self.model_meta_sha256 = sidecar_input
+            else:
+                if not sidecar_path.exists():
+                    self.logger.error(f"Sidecar not found: {sidecar_path}")
+                    raise FileNotFoundError(f"Required sidecar missing: {sidecar_path}")
+                # [hash policy B6] parsed and hashed from one read
+                self.model_meta, self.model_meta_sha256 = _read_json_hashed(sidecar_path)
+
             self.logger.info(f"  Sidecar loaded: {sidecar_path}")
             
             # === STEP 2a: Extract parent_run_id FIRST (before gate check) ===
             agent_meta = self.model_meta.get('agent_metadata', {})
+            if strict_inputs and not isinstance(agent_meta, dict):
+                raise _CheckpointIdentityRefusal("model sidecar agent_metadata must be an object")
             self.parent_run_id = agent_meta.get('run_id', None)
             if self.parent_run_id:
                 self.logger.info(f"  Parent run ID: {self.parent_run_id}")
             
             # === STEP 2b: Check signal gate BEFORE model load ===
             sq = self.model_meta.get("signal_quality", {})
+            if strict_inputs and not isinstance(sq, dict):
+                raise _CheckpointIdentityRefusal("model sidecar signal_quality must be an object")
             prediction_allowed = sq.get("prediction_allowed", True)
             signal_status = sq.get("signal_status", "unknown")
             
@@ -520,7 +596,7 @@ class PredictionGenerator:
             
             # === STEP 4: Signal OK - now load model ===
             checkpoint_path = self.model_meta.get("checkpoint_path")
-            if checkpoint_path is None:
+            if checkpoint_path is None and not strict_inputs:
                 raise ValueError("checkpoint_path is null but prediction_allowed is True - sidecar inconsistent")
             # [s117a H2 + non-path checkpoint] refuse a checkpoint_path the loader cannot open as
             # spelled, before any read, whether or not the sidecar records step5_identity: a
@@ -573,6 +649,10 @@ class PredictionGenerator:
             _pre_ck_sha = None
             _s5id = self.model_meta.get("step5_identity")
             _want_pre = _s5id.get("checkpoint_sha256") if isinstance(_s5id, dict) else None
+            if strict_inputs and isinstance(_s5id, dict) and "checkpoint_sha256" in _s5id \
+                    and not _b161_is_sha256(_want_pre):
+                raise _CheckpointIdentityRefusal(
+                    "model sidecar requires step5_identity.checkpoint_sha256")
             # [R4 fix, attack s68x S1] the import sits in its own try: the BundleError
             # clauses below are only evaluated once it succeeded, so an ImportError
             # reaches the named refusal instead of UnboundLocalError
@@ -586,10 +666,13 @@ class PredictionGenerator:
                     f"models.inference_bundle is not importable ({type(e).__name__}: {e})")
             try:
                 _pre_ck_path = resolve_checkpoint_path(config.models_dir, self.model_meta)
-                _pre_ck_sha = _boundary_checkpoint_sha256(_pre_ck_path)
+                if not strict_inputs:
+                    _pre_ck_sha = _boundary_checkpoint_sha256(_pre_ck_path)
             except _CheckpointIdentityRefusal:
                 raise
-            except (BundleError, FileNotFoundError):
+            except (BundleError, FileNotFoundError) as e:
+                if strict_inputs:
+                    raise _CheckpointIdentityRefusal(f"model checkpoint cannot be resolved: {e}") from e
                 # a missing checkpoint keeps the W3 "no model was loaded" path
                 _pre_ck_path = None
                 _pre_ck_sha = None
@@ -607,32 +690,45 @@ class PredictionGenerator:
                     f"step5_identity.checkpoint_sha256 {_want_pre[:12]}...); the model file "
                     f"and its sidecar are from different generations")
 
+            private_path = None
             try:
-                self.model, _ = load_model_from_sidecar(
-                    models_dir=config.models_dir,
-                    device="cuda" if GPU_AVAILABLE else "cpu"
-                )
-                self.logger.info(f"  Model loaded: {self.model_meta.get('model_type', 'unknown')}")
-                self.model_checkpoint_path = checkpoint_path
-                
-                # Category B: Load scaler for NN normalization (Phase 3)
-                # Fix 3A-1: use self.model_checkpoint_path (the actual loaded path)
-                # Fix 3A-4: only for neural_net model type
-                # [1b] the scaler is read from the file the weights came from: the written
-                # path if it exists, else models_dir/<name> (the factory's own rule,
-                # models/model_factory.py). A moved models directory keeps its scaler.
-                model_type_loaded = self.model_meta.get('model_type', 'unknown')
-                if model_type_loaded == 'neural_net':
-                    from models.inference_bundle import resolve_checkpoint_path
-                    self.model_checkpoint_resolved = resolve_checkpoint_path(
-                        config.models_dir, self.model_meta)
-                    try:
-                        self._load_nn_scaler(self.model_checkpoint_resolved)
-                    except Exception as e:
-                        raise self._nn_refusal(
-                            "the input scaler could not be read from the checkpoint "
-                            f"({type(e).__name__}: {e}).")
-                
+                if strict_inputs:
+                    checkpoint_input = _verified_checkpoint_copy(_pre_ck_path, _want_pre)
+                else:
+                    checkpoint_input = contextlib.nullcontext((None, None))
+                with checkpoint_input as (private_path, private_sha):
+                    load_options = {"metadata": self.model_meta, "checkpoint_path": private_path} \
+                        if strict_inputs else {}
+                    self.model, _ = load_model_from_sidecar(
+                        models_dir=config.models_dir,
+                        device="cuda" if GPU_AVAILABLE else "cpu",
+                        **load_options
+                    )
+                    model_type_loaded = self.model_meta.get('model_type', 'unknown')
+                    source = f" from {_pre_ck_path}" if strict_inputs else ""
+                    self.logger.info(f"  Model loaded: {model_type_loaded}{source}")
+                    self.model_checkpoint_path = checkpoint_path
+                    if model_type_loaded == 'neural_net':
+                        # [1b] Read the scaler from the file the weights came from.
+                        if private_path is None:
+                            from models.inference_bundle import resolve_checkpoint_path
+                            self.model_checkpoint_resolved = resolve_checkpoint_path(
+                                config.models_dir, self.model_meta)
+                        else:
+                            self.model_checkpoint_resolved = _pre_ck_path
+                        try:
+                            self._load_nn_scaler(private_path or self.model_checkpoint_resolved)
+                        except Exception as e:
+                            detail = str(e)
+                            if strict_inputs:
+                                detail = detail.replace(private_path, _pre_ck_path)
+                            raise self._nn_refusal(
+                                "the input scaler could not be read from the checkpoint "
+                                f"({type(e).__name__}: {detail}).")
+                if strict_inputs:
+                    # Keep the public source path for provenance and the digest of the copy.
+                    self._consumed_checkpoint = (_pre_ck_path, private_sha)
+
                 # v6.0: Extract and validate feature schema
                 fs = self.model_meta.get("feature_schema", {})
                 self.feature_names = fs.get("per_seed_feature_names", fs.get("feature_names", []))
@@ -648,8 +744,6 @@ class PredictionGenerator:
                 if model_type_loaded == 'neural_net':
                     self._require_nn_normalisation()
                     
-            except FileNotFoundError as e:
-                self.logger.warning(f"  Model not found: {e}")
             except NNNormalisationError as e:
                 self.logger.error("=" * 60)
                 self.logger.error("STEP 6 REFUSED - NEURAL NET NORMALISATION")
@@ -658,9 +752,21 @@ class PredictionGenerator:
                     self.logger.error(f"  {line}")
                 self.logger.error("=" * 60)
                 raise
-            except Exception as e:
-                self.logger.error(f"  Model loading failed: {e}")
+            except _CheckpointIdentityRefusal:
                 raise
+            except Exception as e:
+                if strict_inputs:
+                    detail = str(e)
+                    if private_path is not None:
+                        detail = detail.replace(private_path, _pre_ck_path)
+                    raise _CheckpointIdentityRefusal(
+                        f"model checkpoint ({_pre_ck_path}) could not be loaded "
+                        f"({type(e).__name__}: {detail})") from e
+                if isinstance(e, FileNotFoundError):
+                    self.logger.warning(f"  Model not found: {e}")
+                else:
+                    self.logger.error(f"  Model loading failed: {e}")
+                    raise
 
     # =========================================================================
     # SIGNAL QUALITY GATE (v6.0 - Team Beta Approved)
@@ -671,8 +777,7 @@ class PredictionGenerator:
         Category B Phase 3: Load scaler parameters from NN checkpoint.
         
         Args:
-            checkpoint_path: Path to the .pth checkpoint that was actually loaded.
-                             NOT guessed — passed from self.model_checkpoint_path.
+            checkpoint_path: Resolved checkpoint or verified copy used by the model loader.
         
         [LL-6] The body moved, unchanged, to models.inference_bundle.load_nn_scaler
         so Step 6 and the Chapter 13 attribution path read the scaler with ONE
@@ -1295,6 +1400,11 @@ class PredictionGenerator:
         else:
             reasoning = f"Generated {num_predictions} predictions with avg confidence {avg_conf:.4f}"
 
+        if self._consumed_checkpoint[1] is not None:
+            step5_identity = self.model_meta.get("step5_identity")
+            if not isinstance(step5_identity, dict) or "checkpoint_sha256" not in step5_identity:
+                reasoning += ". The model sidecar has no Step 5 checkpoint SHA-256."
+
         # [hash policy B6] the files this run actually read, each with its sha256, after the two
         # legacy entries (kept unchanged). Set by main(); an in-process caller adds nothing.
         # [R2 fix, Finding 3] the first entries are the config files from_json parsed
@@ -1389,9 +1499,8 @@ def _read_json_hashed(path, role=None):
     [hash policy W5] Parsed exactly as the text-mode json.load(open(path)) it replaces: an
     io.TextIOWrapper over the same bytes (locale encoding, strict errors, universal newlines), so
     the same files load and the same errors are raised; the hash is taken on the raw bytes.
-    [s124b R1, attack s122c risk 1] role is given only for the two config reads (from_json): the
-    bytes are then read through _open_config_checked, the one-open checkpoint pattern, so the
-    regular-file check and the read are the same open and a FIFO swapped in cannot block Step 6."""
+    When role is supplied (config, or strict scored rows, history and model sidecar), the bytes
+    are read through _open_config_checked so the regular-file check and read share one open."""
     import io
     if role is None:
         with open(path, 'rb') as f:
@@ -1454,12 +1563,15 @@ def _b5_checkpoint_refusal(generator, ck_path, ck_sha):
     return None
 
 
-def _load_scored_rows(path):
+def _load_scored_rows(path, *, with_sha256=False):
     """[W2] survivors_with_scores.json: a list, or {"survivors": [...]}. Every row must be a dict
     with an integer 'seed' and a 'features' dict (stored Step 3 features; no re-extraction).
     Raises ValueError naming the first bad row."""
-    with open(path, 'r') as f:
-        data = json.load(f)
+    if with_sha256:
+        data, sha = _read_json_hashed(path, "scored survivors")
+    else:
+        with open(path, 'r') as f:
+            data = json.load(f)
     rows = data if isinstance(data, list) else (data.get('survivors') if isinstance(data, dict) else None)
     if not isinstance(rows, list) or not rows:
         raise ValueError(f"scored survivors {path}: expected a non-empty list of rows")
@@ -1476,10 +1588,10 @@ def _load_scored_rows(path):
             raise ValueError(f"scored survivors row {i}: seed {r['seed']!r} is not an integer")
         if not isinstance(r.get('features'), dict):
             raise ValueError(f"scored survivors row {i} (seed {r['seed']}): no 'features' dict")
-    return rows
+    return (rows, sha) if with_sha256 else rows
 
 
-def _w2_training_input_binding(n_rows, dc, scored_path):
+def _w2_training_input_binding(n_rows, dc, scored_path, *, scored_sha256=None):
     """[grading fix 5, attack-3 B2] survivor_source scored: bind the scored rows to the input the
     model was trained on, whatever step2_apply is (the Step 2 check in _w2_input_identity is kept
     for the on case).
@@ -1493,10 +1605,12 @@ def _w2_training_input_binding(n_rows, dc, scored_path):
       c. neither: refused (the model's training input cannot be shown).
     Returns the binding record; raises ValueError with the refusal reason."""
     from utils.training_input import SCHEMA as TI_SCHEMA, file_sha256
-    try:
-        fsha = file_sha256(scored_path)
-    except (OSError, TypeError) as e:
-        raise ValueError(f"scored survivors file {scored_path!r} cannot be read for its sha256: {e}")
+    fsha = scored_sha256
+    if fsha is None:
+        try:
+            fsha = file_sha256(scored_path)
+        except (OSError, TypeError) as e:
+            raise ValueError(f"scored survivors file {scored_path!r} cannot be read for its sha256: {e}")
     ti = dc.get("training_input")
     if ti is not None:
         if not isinstance(ti, dict) or ti.get("schema") != TI_SCHEMA \
@@ -1535,7 +1649,8 @@ def _w2_training_input_binding(n_rows, dc, scored_path):
             "model_file_path": fp if isinstance(fp, str) else None, "file_path_match": path_match}
 
 
-def _w2_input_identity(rows, sidecar_path, n_history, scored_path=None, step2_sink=None):
+def _w2_input_identity(rows, sidecar_path, n_history, scored_path=None, step2_sink=None, *,
+                       sidecar_input=None, scored_sha256=None):
     """[grading fix 4, F6] survivor_source scored: the scored rows and the model must come from
     one generation, and the model's training/label history must end before the target.
       1. Step 2 identity of the rows: all unstamped (step2_apply off) or all one
@@ -1564,16 +1679,19 @@ def _w2_input_identity(rows, sidecar_path, n_history, scored_path=None, step2_si
             raise ValueError(f"scored rows: metadata.{ROW_KEY} is not an applied Step 2 stamp")
         row_ident = rec["config_sha256"]
     sp = Path(sidecar_path)
-    if not sp.is_file():
-        raise ValueError(f"model sidecar {sp} is missing; the model's Step 2 identity and label "
-                         "history cannot be checked")
-    try:
-        # [B161] one read, parsed as read_text() gave it (locale encoding) and hashed
-        _raw = sp.read_bytes()
-        meta = json.loads(io.TextIOWrapper(io.BytesIO(_raw)).read())
-        _meta_sha = hashlib.sha256(_raw).hexdigest()
-    except (OSError, ValueError) as e:
-        raise ValueError(f"model sidecar {sp} cannot be read: {e}")
+    if sidecar_input is not None:
+        meta, _meta_sha = sidecar_input
+    else:
+        if not sp.is_file():
+            raise ValueError(f"model sidecar {sp} is missing; the model's Step 2 identity and label "
+                             "history cannot be checked")
+        try:
+            # [B161] one read, parsed as read_text() gave it (locale encoding) and hashed
+            _raw = sp.read_bytes()
+            meta = json.loads(io.TextIOWrapper(io.BytesIO(_raw)).read())
+            _meta_sha = hashlib.sha256(_raw).hexdigest()
+        except (OSError, ValueError) as e:
+            raise ValueError(f"model sidecar {sp} cannot be read: {e}")
     dc = meta.get("data_context") if isinstance(meta, dict) else None
     dc = dc if isinstance(dc, dict) else {}
     s2 = dc.get("step2")
@@ -1604,13 +1722,15 @@ def _w2_input_identity(rows, sidecar_path, n_history, scored_path=None, step2_si
         raise ValueError(f"the model's label history ends at draw {end} ({which}), but the "
                          f"history before the target has {n_history} draws; the model may have "
                          f"seen the target")
-    binding = _w2_training_input_binding(len(rows), dc, scored_path)
+    binding = (_w2_training_input_binding(len(rows), dc, scored_path) if scored_sha256 is None
+               else _w2_training_input_binding(len(rows), dc, scored_path, scored_sha256=scored_sha256))
     return {"scored_rows_step2_config_sha256": row_ident,
             "training_input_binding": binding,
             "model_step2_config_sha256": model_ident,
             "model_label_end_draw": end, "model_label_end_field": which,
             "history_draws_before_target": n_history,
-            "sidecar_sha256": __import__("pool_contract").sha256_file(sp),
+            "sidecar_sha256": (_meta_sha if sidecar_input is not None
+                               else __import__("pool_contract").sha256_file(sp)),
             "rows_stamped": stamps["stamped"], "rows": stamps["rows"]}
 
 
@@ -1717,7 +1837,8 @@ def _git_state():
         return None, None
 
 
-def _seal_records(args, config, result, generator, history_rows, history_path, survivors_path):
+def _seal_records(args, config, result, generator, history_rows, history_path, survivors_path,
+                  *, consumed_digests=None):
     """[grading link] Build the tfm.e2e.pool.v1 records for this run (one per --seal-k).
     Signal-gate skip -> abstain 'signal_gate'; empty pool -> abstain 'empty_pool'.
     The pool of record k is the first k votes of the ranked pool (pool_size votes)."""
@@ -1740,7 +1861,8 @@ def _seal_records(args, config, result, generator, history_rows, history_path, s
     # pointer-named immutable version (miner/dataset_authority.py VERSION_FILENAME_RE)
     m = _re.match(r"^daily3-\d{8}T\d{12}Z-[0-9a-f]{12}\.json$", hist_name)
     version_id = hist_name[:-len('.json')] if m else None
-    dataset_sha = PC.sha256_file(history_path)
+    dataset_sha = (PC.sha256_file(history_path) if consumed_digests is None
+                   else consumed_digests["history"])
     # [B161] one object, the same on every record of this run; 'none' never stops the seal
     generation = _step1_generation_record(config, getattr(args, '_b161_sidecar', None))
     if generation["state"] == "none":
@@ -1751,10 +1873,12 @@ def _seal_records(args, config, result, generator, history_rows, history_path, s
     for K in args.seal_k:
         settings = {
             "survivor_source": config.survivor_source,
-            "survivors_sha256": PC.sha256_file(survivors_path),
+            "survivors_sha256": (PC.sha256_file(survivors_path) if consumed_digests is None
+                                 else consumed_digests["scored"]),
             "survivors_reverse_sha256": (PC.sha256_file(args.survivors_reverse)
                                          if (not scored and args.survivors_reverse) else None),
-            "sidecar_sha256": PC.sha256_file(sidecar) if sidecar.is_file() else None,
+            "sidecar_sha256": ((PC.sha256_file(sidecar) if sidecar.is_file() else None)
+                               if consumed_digests is None else consumed_digests["sidecar"]),
             "pool_size": config.pool_size,
             "seal_k": K,
             "skip_rule": skip_rule,
@@ -1842,6 +1966,8 @@ def main():
                             "--survivors-reverse, dual-sieve intersection) or 'scored' (Step 3's "
                             "--survivors-scored rows, stored features, no intersection, Step 3 skip "
                             "rule). Default: the config's value, else 'intersection'")
+    parser.add_argument('--strict-inputs', choices=['on', 'off'], default='off',
+                        help='In scored mode, verify and reuse the exact inputs consumed')
     parser.add_argument('--survivors-scored', type=str, default=None,
                        help='[W2] Step 3 scored survivors (survivors_with_scores.json); '
                             'required by --survivor-source scored')
@@ -1970,6 +2096,11 @@ def main():
         if bad or len(set(args.seal_k)) != len(args.seal_k):
             parser.error(f"--seal-k {args.seal_k}: each k once, in [1, pool_size={config.pool_size}]")
     
+    strict_inputs = args.strict_inputs == 'on' and config.survivor_source == 'scored'
+    if args.strict_inputs == 'on' and not strict_inputs:
+        print(f"WARNING: --strict-inputs on does not cover survivor_source "
+              f"{config.survivor_source!r}; continuing without strict input checks", file=sys.stderr)
+
     if args.dry_run:
         print("="*70)
         print("DRY RUN - Configuration (v6.0)")
@@ -1980,14 +2111,21 @@ def main():
     
     logger = setup_logging(config)
     logger.info("=== Prediction Generator v6.1 Started ===")
+    scored_sha = None
+    sidecar_input = None
     
     if config.survivor_source == 'scored':  # [W2]
         if args.survivors_forward or args.survivors_reverse:
             logger.info("[W2] survivor_source scored: --survivors-forward/--survivors-reverse "
                         "are not read")
         try:
-            survivors_forward = _load_scored_rows(args.survivors_scored)
-        except (OSError, ValueError) as e:
+            if strict_inputs:
+                survivors_forward, scored_sha = _load_scored_rows(args.survivors_scored, with_sha256=True)
+            else:
+                survivors_forward = _load_scored_rows(args.survivors_scored)
+        except (OSError, ValueError, _ConfigRefusal) as e:
+            if strict_inputs:
+                return _checkpoint_boundary_refusal(logger, f"scored survivors: {e}")
             logger.error(f"STEP 6 REFUSED: {e}")
             print(f"STEP 6 REFUSED: {e}", file=sys.stderr)
             return 1
@@ -2007,12 +2145,25 @@ def main():
         survivors_reverse = data if isinstance(data, list) else data.get('survivors', data)
         _hash_inputs.append(("survivors_reverse", args.survivors_reverse, _sha))
     
-    data, _sha = _read_json_hashed(args.lottery_history)
-    _hash_inputs.append(("lottery_history", args.lottery_history, _sha))
-    lottery_history = data if isinstance(data, list) else data.get('draws', data)
-    history_rows = lottery_history  # [grading link] kept with date/session for the record
-    if lottery_history and isinstance(lottery_history[0], dict):
-        lottery_history = [d['draw'] for d in lottery_history]
+    try:
+        if strict_inputs:
+            data, history_sha = _read_json_hashed(args.lottery_history, "history")
+            if not isinstance(data, (list, dict)):
+                raise ValueError("expected a list of draws")
+        else:
+            data, history_sha = _read_json_hashed(args.lottery_history)
+        _hash_inputs.append(("lottery_history", args.lottery_history, history_sha))
+        lottery_history = data if isinstance(data, list) else data.get('draws', data)
+        if strict_inputs and not isinstance(lottery_history, list):
+            raise ValueError("expected a list of draws")
+        history_rows = lottery_history  # [grading link] kept with date/session for the record
+        if lottery_history and isinstance(lottery_history[0], dict):
+            lottery_history = [d['draw'] for d in lottery_history]
+
+    except (OSError, ValueError, KeyError, TypeError, _ConfigRefusal) as e:
+        if strict_inputs:
+            return _checkpoint_boundary_refusal(logger, f"history: {e}")
+        raise
 
     if args.seal_pool_ledger is not None:  # [grading link] refuse before any work
         if not isinstance(history_rows, list) or not all(
@@ -2042,12 +2193,24 @@ def main():
     
     if config.survivor_source == 'scored':  # [grading fix 4, F6] refuse before any work
         args._b161_sidecar = {}  # [B161] filled from the one parse of the sidecar
+        sidecar_path = Path(config.models_dir) / "best_model.meta.json"
         try:
+            w2_options = {}
+            if strict_inputs:
+                if not MULTI_MODEL_AVAILABLE:
+                    raise ValueError("model factory is unavailable")
+                sidecar_input = _read_json_hashed(sidecar_path, "model sidecar")
+                if not isinstance(sidecar_input[0], dict):
+                    raise ValueError("model sidecar must be a JSON object")
+                w2_options = {"sidecar_input": sidecar_input, "scored_sha256": scored_sha}
             args._w2_identity = _w2_input_identity(
-                survivors_forward, Path(config.models_dir) / "best_model.meta.json",
-                len(lottery_history), scored_path=args.survivors_scored,
-                step2_sink=args._b161_sidecar)
-        except ValueError as e:
+                survivors_forward, sidecar_path, len(lottery_history),
+                scored_path=args.survivors_scored, step2_sink=args._b161_sidecar, **w2_options)
+        except (OSError, ValueError, _ConfigRefusal) as e:
+            if strict_inputs:
+                return _checkpoint_boundary_refusal(logger, str(e))
+            if not isinstance(e, ValueError):
+                raise
             logger.error(f"STEP 6 REFUSED: {e}")
             print(f"STEP 6 REFUSED: {e}", file=sys.stderr)
             return 1
@@ -2060,6 +2223,8 @@ def main():
     
     generator = None
     try:
+        if strict_inputs:
+            config._step6_sidecar_input = sidecar_input
         generator = PredictionGenerator(config, logger)
 
         # [hash policy B5] the checkpoint actually loaded, by sha256. With survivor_source scored it
@@ -2067,7 +2232,10 @@ def main():
         # 11:20), it must equal the sidecar's step5_identity.checkpoint_sha256 when the sidecar
         # records one; otherwise refused before the vote, exit 1, nothing written.
         try:
-            _ck_path, _ck_sha = _loaded_checkpoint_sha256(generator, config.models_dir)
+            if strict_inputs:
+                _ck_path, _ck_sha = generator._consumed_checkpoint
+            else:
+                _ck_path, _ck_sha = _loaded_checkpoint_sha256(generator, config.models_dir)
         except Exception as e:
             _ck_path, _ck_sha = None, None
             logger.warning(f"[hash policy B5] loaded checkpoint not hashed: {type(e).__name__}: {e}")
@@ -2114,8 +2282,14 @@ def main():
     if args.seal_pool_ledger is not None:  # [grading link] after the canonical file
         try:
             import pool_contract as _PC
+            seal_options = {}
+            if strict_inputs:
+                seal_options["consumed_digests"] = {
+                    "scored": scored_sha, "sidecar": sidecar_input[1],
+                    "history": history_sha,
+                }
             recs = _seal_records(args, config, result, generator, history_rows,
-                                 args.lottery_history, survivors_path)
+                                 args.lottery_history, survivors_path, **seal_options)
             # [grading fix 4, F1] durable seal: records fsynced, then their receipts
             _PC.append_sealed(args.seal_pool_ledger, recs)
             logger.info(f"[grading link] sealed {len(recs)} record(s) to {args.seal_pool_ledger} "

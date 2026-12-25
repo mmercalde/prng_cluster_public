@@ -453,6 +453,9 @@ def test_keep_other_manifests_have_no_bool_flag_args_and_apply_off():
             assert base.count(old) == 1
             base = base.replace(old, b'"survivor_source": "scored",\n'
                                 b'        "survivors_scored": "survivors_with_scores.json"\n')
+            entry = b',\n        "strict_inputs": "on"'  # [item 50] on since its landing; out first, word for word
+            assert now.count(entry) == 1
+            now = now.replace(entry, b"")
         assert now == base, fn
     gate = json.loads((ROOT / "configs" / "walk_forward_gate.json").read_text())
     assert gate.get("apply") == "off"
