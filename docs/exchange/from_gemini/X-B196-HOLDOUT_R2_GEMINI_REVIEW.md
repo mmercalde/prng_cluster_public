@@ -1,0 +1,110 @@
+# X-B196-HOLDOUT · R2 · GEMINI REVIEW
+
+Filed by `scripts/gemini_relay.py` from Gemini's answer, unedited below the line. Not binding; holds nothing (owner ruling, 2026-11-26).
+
+- Reviewer: Gemini `gemini-4-hydrogen-xhigh`, Antigravity CLI, mode `plan`, read-only on a copy
+- Date: 2026-12-24 16:40 PST
+- Request: `docs/exchange/to_gemini/X-B196-HOLDOUT_R2_ALPHA_REVIEW_REQUEST_upper_end_and_warning.md` (sha256 `116d792fef6cde86b10570fb94f77f3b8237828409142cf82efb7fc9125a002d`)
+- Copy reviewed: working tree at HEAD `cbe9799d3a51be7a298faf45ee37637747223e10` with 13 uncommitted or untracked entries, 5103 files; left out: `docs/exchange/from_beta/`, `docs/exchange/from_gemini/`, `docs/exchange/LEDGER.md`, `docs/exchange/DEFERRED.md`, `docs/exchange/GEMINI_LEDGER.md`
+- Owner approval (from the request): Michael, 2026-12-23 10:31 AM, "yes to both- after sending post the m1 list"
+- Run: conversation `b67201e8-e218-4c74-a281-fe50caebee52`, 413 s, tokens 448262, commands run 18, denied actions 0
+- Copy changed during the run: no
+
+---
+
+### 1. Positions
+
+| Question | Position | Severity |
+|---|---|---|
+| Q1 | NO OBJECTION | — |
+| Q2 | NO OBJECTION | — |
+| Q3 | NO OBJECTION | — |
+| Q4 | NO OBJECTION | — |
+
+---
+
+### 2. Reasoning
+
+#### Q1 — The upper end (`NO OBJECTION`)
+- **Window floor (`rows <= 5`):** `_b136_split_can_work(rows)` (`meta_prediction_optimizer_anti_overfit.py:190-197`) tests `train_val = rows - 1` and `n_val = int(train_val * 0.2)`, returning `False` for `rows <= 5` and `True` for `rows >= 6`. Thus `0`-row (`meta_prediction_optimizer_anti_overfit.py:576-577`, `:1528`, `:1540`) and `1..5`-row files skip `meta_prediction_optimizer_anti_overfit.py:600-611` and stay on the fit-failure exit-3 path as pinned by `tests/test_b136_step5_all_families_failed.py:470,516-543,630,783-791`.
+- **Parity between pre-flight and split arithmetic (`rows >= 6`):**
+  - `_b136_input_fault` validates `0.0 < th < 1.0` where `th = float(test_holdout)` (`meta_prediction_optimizer_anti_overfit.py:514-518`) and verifies every item in the list is a JSON object with finite numeric `holdout_quality` (`meta_prediction_optimizer_anti_overfit.py:575-599`), so `len(self.X) == rows` in `load_survivors_with_features` (`meta_prediction_optimizer_anti_overfit.py:1592-1625`).
+  - Under `meta_prediction_optimizer_anti_overfit.py:600-611`, `n_test = int(rows * th)`, `train_val = rows - n_test`, and `n_val = int(train_val * 0.2)`. In single-model mode, `args.test_holdout` (`meta_prediction_optimizer_anti_overfit.py:4833`) is passed directly (`meta_prediction_optimizer_anti_overfit.py:5140`) to `_create_splits` (`meta_prediction_optimizer_anti_overfit.py:2606`), giving identical `n_test` and `len(self.X_train_val) == train_val` (`meta_prediction_optimizer_anti_overfit.py:2630`). In compare mode, values `!= 0.2` (`meta_prediction_optimizer_anti_overfit.py:4984`) pass via `str(test_holdout)` (`meta_prediction_optimizer_anti_overfit.py:960`), which round-trips identically through Python `float` (`meta_prediction_optimizer_anti_overfit.py:4833`), while `0.2` omits the flag and uses child default `0.2`.
+- **No valid share refused, no invalid share admitted (`rows >= 6`):**
+  - Refusal (`n_val == 0 or train_val - n_val == 0`, `meta_prediction_optimizer_anti_overfit.py:607`) triggers if and only if `train_val <= 4` (for `train_val` in `0..4`, `int(train_val * 0.2) == 0`; for `train_val >= 5`, `n_val >= 1` and `train_val - n_val >= 4`). Every refused share (`train_val <= 4`) would either fail `KFold(n_splits=2)` (`meta_prediction_optimizer_anti_overfit.py:3102,3410`) when `train_val <= 1` and `n_trials > 1`, or slice `self.X_train_val[:-0]` to `0` training rows in final fit (`meta_prediction_optimizer_anti_overfit.py:2941-2945,4384-4388`) and hit `_b136_check_fit_rows` (`meta_prediction_optimizer_anti_overfit.py:100-107,1872,3925`).
+  - Every allowed share has `n_test >= 1` (`meta_prediction_optimizer_anti_overfit.py:602-604`), `train_val >= 5`, `n_val >= 1`, and `train_val - n_val >= 4`: `_s115_effective_folds` (`meta_prediction_optimizer_anti_overfit.py:3102`) returns a fold count in `[2, train_val]` so `KFold` (`meta_prediction_optimizer_anti_overfit.py:3410`) yields `>= 1` train row and `>= 1` val row per fold, and final splits (`meta_prediction_optimizer_anti_overfit.py:2941-2945,4384-4388`) yield `>= 4` train rows and `>= 1` val row.
+  - Pre-flight exit occurs at `meta_prediction_optimizer_anti_overfit.py:5024-5036` with `sys.exit(1)` before `_s88_run_compare_models` (`meta_prediction_optimizer_anti_overfit.py:5056`) or `AntiOverfitMetaOptimizer` (`meta_prediction_optimizer_anti_overfit.py:5136`).
+
+#### Q2 — The warning (`NO OBJECTION`)
+- **No effect on scores, studies, identities, or records:**
+  - `meta_prediction_optimizer_anti_overfit.py:2892-2898` runs inside `_run_optuna_optimization` *after* `_s115_open_study` (`meta_prediction_optimizer_anti_overfit.py:2888-2889`, which has already computed `self._s115_identity = self._s115_fit_identity()` at `:3159-3160` and opened/created the study and `self.study_reuse_record`) and *before* `study.optimize` (`meta_prediction_optimizer_anti_overfit.py:2916`).
+  - It reads only `len(self.X_train_val)` and `self._s115_effective_folds()` (`meta_prediction_optimizer_anti_overfit.py:3102`) and calls `self.logger.warning(...)` once per family optimizer run when `n_trials > 1` (single-shot mode skips `_run_optuna_optimization`, `meta_prediction_optimizer_anti_overfit.py:4372-4388`). Neither sidecar builders (`meta_prediction_optimizer_anti_overfit.py:2340-2392,4515-4595,4620-4680`) nor `compare_models_summary_*.json` (`meta_prediction_optimizer_anti_overfit.py:1048`) read or record logger output.
+- **Truth of the warning text:**
+  - Condition `train_rows < 2 * effective_folds` (`meta_prediction_optimizer_anti_overfit.py:2894`) uses the exact same `_s115_effective_folds()` (`meta_prediction_optimizer_anti_overfit.py:3102`) as `_optuna_objective` (`meta_prediction_optimizer_anti_overfit.py:3404,3410`). For `train_rows >= 2`, `KFold(n_splits=effective_folds)` splits `train_rows` into fold validation sizes `train_rows // effective_folds` and `+1`, so at least one fold has validation size `1` if and only if `train_rows < 2 * effective_folds`. (Two minor phrasing notes that do not make the statement false: `"training rows"` refers to `len(self.X_train_val)` — called `"train+val rows"` at `meta_prediction_optimizer_anti_overfit.py:609,3098` — and `"some folds"` also triggers when `train_rows == effective_folds`, where *every* fold has 1 validation row. On `rows <= 5` with `train_rows == 1` and `n_trials > 1`, `KFold` raises `ValueError` right after; see Finding 3.)
+  - `"Each such fold scores 0."`: In every CV trainer — inline NN (`meta_prediction_optimizer_anti_overfit.py:1976-1977`), XGBoost (`:2025-2026`), LightGBM (`:2070-2071`), CatBoost (`:2141-2142` and `:2099-2112`), and subprocess NN (`train_single_trial.py:814-815`, routed via `meta_prediction_optimizer_anti_overfit.py:1295,3481`; likewise `train_single_trial.py:288-289,385-386,466-467`) — `len(y_val) == 1` produces `ss_tot = np.sum((y_val - np.mean(y_val)) ** 2) == 0.0`, returning `r2 = 0.0` (and `SurvivorQualityNet` at `models/wrappers/neural_net_wrapper.py:67` evaluates `BatchNorm1d` in `model.eval()` mode during validation).
+
+#### Q3 — The two strengthened tests (`NO OBJECTION`)
+- `tests/test_b196_compare_test_holdout.py:159-160` (`test_precise_fraction_and_study_identity`): asserts `baseline.rc == requested.rc == same_rows.rc == 0` and `requested.children.keys() == baseline.children.keys() == same_rows.children.keys() == CHECKPOINTS.keys()` before iterating `requested.children.items()` (`tests/test_b196_compare_test_holdout.py:161`). This closes R1 Q5 Defect 2: a failing or 0-child run can no longer exit the loop vacuously.
+- `tests/test_b196_compare_test_holdout.py:287-293` (`test_requested_fraction_below_default`): asserts `child.data_context["compare_test_holdout"] == {"passed": 0.1379}` inside the 4-family loop (`tests/test_b196_compare_test_holdout.py:281-287`) and reads all four archived `best_model.meta.json` sidecars under `compare_models/<run_id>/<name>/` to assert the same (`tests/test_b196_compare_test_holdout.py:290-293`). This closes R1 Q5 Defect 1: requiring `compare_test_holdout > 0.2` at `meta_prediction_optimizer_anti_overfit.py:5189` fails both assertions.
+
+#### Q4 — Off (`NO OBJECTION`)
+- When a direct CLI run passes neither `--apply-compare-k-folds` nor `--test-holdout`:
+  - `args.apply_compare_k_folds` defaults to `False` (`meta_prediction_optimizer_anti_overfit.py:4831`) and `args.test_holdout` defaults to `0.2` (`meta_prediction_optimizer_anti_overfit.py:4833`), so `compare_test_holdout` is `None` (`meta_prediction_optimizer_anti_overfit.py:4984`).
+  - In `_b136_input_fault` (`meta_prediction_optimizer_anti_overfit.py:600-611`) at `th = 0.2`: `rows == 0` returns `None` (`:576-577`), `1 <= rows <= 5` skips `:600` (`_b136_split_can_work` is `False` at `:195-197`), and for every `rows >= 6`, `n_test = int(rows * 0.2) >= 1`, `train_val = rows - n_test >= 5`, `n_val = int(train_val * 0.2) >= 1`, and `train_val - n_val >= 4 >= 1` — so `meta_prediction_optimizer_anti_overfit.py:600-611` never refuses at `0.2`.
+  - `meta_prediction_optimizer_anti_overfit.py:5056-5069` passes `'apply_compare_k_folds': False` and `'test_holdout': None`; `summary["compare_test_holdout"]` (`meta_prediction_optimizer_anti_overfit.py:922`), child `--test-holdout` (`meta_prediction_optimizer_anti_overfit.py:960`), and child `data_context["compare_test_holdout"]` (`meta_prediction_optimizer_anti_overfit.py:5189-5190`) are all omitted.
+  - Nothing differs from main beyond the `[S124]` warning line (`meta_prediction_optimizer_anti_overfit.py:2892-2898`), which fires when `n_trials > 1` and `train_rows < 2 * effective_folds` (at default `5` folds and `0.2`, when `1 <= rows <= 11`; or up to `rows <= 48` in single-model mode if `--k-folds 20` is passed; WATCHER's 50-row minimum at `agents/watcher_agent.py:268,318` gives `>= 40` train+val rows).
+- (Note: Under WATCHER runs reading the package manifest `agent_manifests/reinforcement.json:125,198`, `apply_compare_k_folds: true` does emit `--apply-compare-k-folds`, per the owner approval recorded in Request (d).)
+
+---
+
+### 3. Non-vacuity
+
+- **R2 delta in `tests/test_b196_compare_test_holdout.py`:**
+  - `test_precise_fraction_and_study_identity` (`tests/test_b196_compare_test_holdout.py:155-173`): compares `rc == 0` across `3` runs (`baseline`, `precise`, `same_rows`), child key sets across `3 × 4` families against `CHECKPOINTS.keys()`, and per-family `test_holdout_pct`, `study_name`, 1-element `problems` unpack (`"n_test 40 -> 61"` and `"train_val_sha256"`), empty `problems` on `previous`, and `identity == same_rows` identity across all `4` families (`:159-160` removes the earlier vacuity risk).
+  - `test_requested_fraction_below_default` (`tests/test_b196_compare_test_holdout.py:277-294`): compares `rc == 0`, `4` child keys vs `CHECKPOINTS`, `4` `(cmd, child)` pairs (`--test-holdout` count `1`, `"0.1379"`, `test_holdout_pct`, `n_test == 27`, `27` `test_indices`, `child.data_context["compare_test_holdout"]`), `1` summary `compare_test_holdout`, and `4` archived `best_model.meta.json` sidecar `data_context["compare_test_holdout"]` objects.
+  - `test_holdout_cut_before_any_family` (`tests/test_b196_compare_test_holdout.py:322-364`): runs `2` modes × `7` `(rows, share, n_test, reason)` cases (`14` runs). Compares `int(rows * share) == n_test` on all `14`; on `6` allowed cases (`reason is None`) asserts `FitBoundary` and `started == [mode]` (`1` entry); on `8` refused cases (`reason is not None`) asserts `SystemExit(1)`, `started == []`, and `1` `[B136]` stderr line (`line, = ...`) matching exact prefix (`reason`, `rows`, `share`) and suffix. Does not compare the middle parenthesized counts (`train_val`, `n_val`).
+  - `test_single_row_fold_warning` (`tests/test_b196_compare_test_holdout.py:367-440`): runs `3` parametrized cases (`(17, 17, 17)`, `(39, 20, 1)`, `(40, 20, 0)`). Asserts `(n_trials, n_jobs) == (2, 1)` (`:413`), counts `1`-row validation folds across `2 * folds` CV fits (`34`, `40`, `40` items) against `2 * singletons` (`34`, `2`, `0`), checks total `validation_sizes` length `2 * folds + 1` (`35`, `41`, `41` including final fit), and compares filtered `"one validation row"` `caplog` records against `[expected]` (`rows=17, 39`) or `[]` (`rows=40`). Note: `train_model` is stubbed with `LinearRegression` (`:391-404`) and `job.X = job.X_train_val` (`:377`).
+- **Remaining unchanged tests in the 6-file package (`package_ld196.diff`):**
+  - `tests/test_b196_compare_test_holdout.py` earlier 7 tests (`:135-152,176-209,231-275,296-319`): `test_every_family_splits_and_records_requested_fraction` checks `4` children, `4` `X_test` lengths (`60`), `4` `(cmd, child)` pairs, `1` summary, `4` archived sidecars; `test_default_command_and_files` checks `2` runs, `8` child commands, `8` `n_test == 40`, `8` `"compare_test_holdout"` absences, `4` `study_name`s, and full relative-path `bytes` equality; `test_nn_boundary_perturbation_leaves_all_scalers_equal` checks `6` real CPU `train_neural_net` checkpoints (`5` folds + `1` final); `test_invalid_parent_never_starts_child` checks `1` invalid input (`"1.0"`); `test_failure_does_not_restart_a_child_and_later_families_get_fraction` checks `4` commands, `3` surviving children (`n_test == 60`), `1` failed returncode; `test_requested_fraction_with_watcher_fold_and_diagnostics_defaults` checks `4` `(cmd, child)` pairs + `1` summary; `test_single_model_record_has_split_without_compare_fraction` checks `1` real sidecar (`n_test == 27`). None of these checks compares zero items.
+  - `tests/test_b136_step5_all_families_failed.py:1216-1221,1252-1264` (`test_c3`): checks `cmd.count("--apply-compare-k-folds") == 1` (`1` command), removes `1` token for `c832b4f` only, and compares exit `0`, `"No winner determined"`, `steps == [1, 2, 3, 4, 5]`, `not r.halted`, `not r.loops()`. Skips (`0` comparisons) when `c832b4f` is absent from git history (`:1258-1259`).
+  - `tests/test_step5_old_vmap_guard.py:986-1041` (`g_default_vs_base`): checks `argv.count("--apply-compare-k-folds") == 1`, `len(an) == 4`, `4` child occurrences each of `--record-training-input`, `--holdout-history`, and `["--k-folds", "20"]` (`12` flag checks), remaining child argvs across `3` runs (`an == ab1 == ab2`), file-set equality, scrubbed key/value equality across all generated files, and `4` archived `sidecar_sha256` digests.
+  - `tests/test_b35_step2_pin_default.py:425-456`: checks `6` manifests for `bool_flag_args` absence and `step2_apply`, `3` manifests byte-for-byte against `ffdec6d` after removing `1` `B137` entry (`full_scoring.json`), `2` `B119` entries (`reinforcement.json`), and replacing `1` `B204` block (`prediction.json`), plus `1` `walk_forward_gate.json` `apply == "off"`.
+
+---
+
+### 4. Findings
+
+1. **Prior record omissions (AGENTS.md Finding 1):**
+   - **What goes wrong:** `docs/exchange/to_gemini/X-B196-HOLDOUT_R2_ALPHA_REVIEW_REQUEST_upper_end_and_warning.md:7-34` searches only `B196`, R2 identifiers, and two literal phrases (`S1`–`S3`), so even after R1 Finding 1 (`docs/drafts/b196_gemini_r2_20261224/X-B196-HOLDOUT_R1_GEMINI_REVIEW.md:83`) it still omits governing documents from `## Prior record`: `docs/TEAM_BETA_FOUR_TRACK_STRATEGY_v1_4a_EXECUTION_HANDOFF_20261223.md:21,63,74` (governing v1.4a strategy), `docs/TODO_CONSOLIDATED.md:455` (row B136, governing `[B136]` exit-1 vs exit-3 pre-flight refusals and `_b136_split_can_work` that Q1 extends), `docs/TODO_CONSOLIDATED.md:864` (the open S124 `k_folds` clamp row), and `docs/CHAPTER_6_ANTI_OVERFIT_TRAINING.md:726,985,1257`. (Also note `docs/TODO_CONSOLIDATED.md:514,436` and `agents/watcher_agent.py:5423` from `aaea577` sit at `docs/TODO_CONSOLIDATED.md:516,438` and `agents/watcher_agent.py:5643-5650` on base `cbe9799`.)
+   - **Concrete input:** Running only `S1`–`S3` (`docs/exchange/to_gemini/X-B196-HOLDOUT_R2_ALPHA_REVIEW_REQUEST_upper_end_and_warning.md:10-12`) against the record set misses all `B136` and `S124` entries.
+   - **Confidence:** high.
+   - **Smallest fix:** Search the record set for `B136`, `S124`, and `test_holdout`/`test-holdout`, and list `docs/TEAM_BETA_FOUR_TRACK_STRATEGY_v1_4a_EXECUTION_HANDOFF_20261223.md:21,63,74`, `docs/TODO_CONSOLIDATED.md:455,864`, and `docs/CHAPTER_6_ANTI_OVERFIT_TRAINING.md:726,985,1257` in `## Prior record`.
+
+2. **`test_single_row_fold_warning` stubs out Step 5's real trainers on 1-row folds (`tests/test_b196_compare_test_holdout.py:391-404`):**
+   - **What goes wrong:** `test_single_row_fold_warning` replaces `job.trainer.train_model` (`tests/test_b196_compare_test_holdout.py:404`) with a local `LinearRegression` stub that itself hardcodes `score = fit.score(X_val, y_val) if len(y_val) > 1 else 0.0` (`tests/test_b196_compare_test_holdout.py:394`). None of the four production R² branches (`meta_prediction_optimizer_anti_overfit.py:1977,2026,2071,2142`; `train_single_trial.py:289,386,467,815`) is exercised on a 1-row validation fold, so a mutation breaking `ss_tot > 0 else 0.0` in production would make the warning's `"Each such fold scores 0."` claim (`meta_prediction_optimizer_anti_overfit.py:2897`) false while all 26 tests pass.
+   - **Concrete input:** Replacing `else 0.0` with `else -999.0` at `meta_prediction_optimizer_anti_overfit.py:2026` or `train_single_trial.py:815` leaves `test_single_row_fold_warning` (`tests/test_b196_compare_test_holdout.py:367-440`) passing.
+   - **Confidence:** high.
+   - **Smallest fix:** Add a unit assertion in `tests/test_b196_compare_test_holdout.py` calling `train_neural_net` (`train_single_trial.py:515,815`) and a real `MultiModelTrainer.train_model` family (`meta_prediction_optimizer_anti_overfit.py:1872,2026`) with a 1-row `X_val`/`y_val` and verifying `r2 == 0.0`.
+
+3. **`[S124]` warning prints before `KFold` crashes when `rows <= 5`, `train_rows == 1`, and `n_trials > 1` (`meta_prediction_optimizer_anti_overfit.py:2892-2898`):**
+   - **What goes wrong:** For `rows <= 5`, `_b136_split_can_work` (`meta_prediction_optimizer_anti_overfit.py:190-197`) skips the upper-end refusal (`meta_prediction_optimizer_anti_overfit.py:600-611`). If a CLI run leaves `train_rows == 1`, `_s115_effective_folds()` (`meta_prediction_optimizer_anti_overfit.py:3102`) returns `2`, `1 < 2 * 2` (`meta_prediction_optimizer_anti_overfit.py:2894`) logs `"[S124] 1 training rows across 2 folds leave some folds with one validation row. Each such fold scores 0."`, and `KFold(n_splits=2)` (`meta_prediction_optimizer_anti_overfit.py:3410`) immediately raises `ValueError` without running any fold (`THEORETICAL` in WATCHER runs, which enforce `>= 50` rows at `agents/watcher_agent.py:268,318`).
+   - **Concrete input:** 5 survivor rows with `--model-type xgboost --trials 2 --test-holdout 0.8` (`n_test = 4`, `train_rows = 1`, `effective_folds = 2`).
+   - **Confidence:** high.
+   - **Smallest fix:** Change the warning guard at `meta_prediction_optimizer_anti_overfit.py:2894` to `if 2 <= train_rows < 2 * effective_folds:`.
+
+4. **`test_holdout_cut_before_any_family` never exercises the 5-row allowed boundary past the `run` / compare stub (`tests/test_b196_compare_test_holdout.py:344-353`):**
+   - **What goes wrong:** On `reason is None` (specifically `nextafter(0.6, 0)` on `10` rows leaving `train_val = 5`), `test_holdout_cut_before_any_family` replaces `_s88_run_compare_models` and `AntiOverfitMetaOptimizer.run` with `start_family` raising `FitBoundary` (`tests/test_b196_compare_test_holdout.py:344-353`), so neither compare float forwarding (`meta_prediction_optimizer_anti_overfit.py:960`) + child `_create_splits` (`:2606`) nor the `n_val = int(len(self.X_train_val) * 0.2)` final split (`:2941-2945,:4384-4388`) and `KFold` (`:3410`) is executed at the `5`-row minimum.
+   - **Concrete input:** Changing `n_val = int(len(self.X_train_val) * 0.2)` at `meta_prediction_optimizer_anti_overfit.py:2941` or `:4384` to `n_val = 0` for `len <= 5` leaves all 14 cases of `test_holdout_cut_before_any_family` (`tests/test_b196_compare_test_holdout.py:322-364`) passing.
+   - **Confidence:** high.
+   - **Smallest fix:** Add one assertion path in `tests/test_b196_compare_test_holdout.py` running `_run_single_model` (`meta_prediction_optimizer_anti_overfit.py:4384-4388`) on the 5-row `X_train_val` boundary (`10` rows, `nextafter(0.6, 0)`) with a stub trainer to confirm `len(X_train) == 4` and `len(X_val) == 1`.
+
+**Status of already-recorded items (not counted as findings):** `l106a` GAP A1 (`tests/test_b196_compare_test_holdout.py:377`), GAP A2 (`tests/test_b196_compare_test_holdout.py:360-364`), GAP A3 (`meta_prediction_optimizer_anti_overfit.py:2894` on small direct runs without new options), NIT T1 (`"some folds"` at `17/17`), NIT T2 (`READY_ld196.md` line numbers); R1/l075a/l106a items G4, G8, `agents/watcher_dispatch.py:971` timeout default, `tests/test_registry_ll_register.py` known main red (`scripts/proof_main_reds.json:5-19`), stale documentation (`docs/TODO_CONSOLIDATED.md:438,516`; `docs/CHAPTER_6_ANTI_OVERFIT_TRAINING.md:985,1257`), and unrun landing proof (`CLAUDE.md:425-434`; `docs/PROOF_CORE_LIST.md:1-33`) are already recorded in `docs/exchange/to_gemini/X-B196-HOLDOUT_R2_ALPHA_REVIEW_REQUEST_upper_end_and_warning.md` and `docs/drafts/b196_gemini_r2_20261224/ATTACK_l106a.md`.
+
+---
+
+### 5. Not handled
+
+- Executing any tests, proof scripts, or Python code (prohibited by the review hard rules).
+- Reading the remaining ~50 test suites referenced by the landing proof rule outside the 6 package files and the suites explicitly referenced in the review request.
+- Measuring real-row 20-fold GPU/CPU runtime (`G8`) or hit-rate impact on unseen draws (not present in this repository copy; out of scope per request).
+- Inspecting git commit history, external proof logs, SER8, live rigs, or git-ignored `logs/` ruling files (not present in this review copy).

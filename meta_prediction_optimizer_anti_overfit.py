@@ -597,9 +597,17 @@ def _b136_input_fault(survivors_file, test_holdout, where=None):
         if feat_msg:
             return f"{feat_msg}; and {target_msg}: an input or code fault; Step 5 does not fill it with 0.0"
         return f"{target_msg}: an input or code fault; Step 5 does not fill it with 0.0"
-    if int(rows * th) == 0 and _b136_split_can_work(rows):
-        return (f"--test-holdout {test_holdout!r} leaves an empty test split on {rows} survivor rows "
-                f"(int({rows} * {test_holdout!r}) = 0): a command fault, not a fit failure")
+    if _b136_split_can_work(rows):
+        n_test = int(rows * th)
+        if n_test == 0:
+            return (f"--test-holdout {test_holdout!r} leaves an empty test split on {rows} survivor rows "
+                    f"(int({rows} * {test_holdout!r}) = 0): a command fault, not a fit failure")
+        train_val = rows - n_test
+        n_val = int(train_val * 0.2)
+        if n_val == 0 or train_val - n_val == 0:
+            return (f"--test-holdout {test_holdout!r} leaves an empty final training or validation split "
+                    f"on {rows} survivor rows ({train_val} train+val rows, {n_val} final validation rows)"
+                    ": a command fault, not a fit failure")
     return None
 
 
@@ -893,6 +901,7 @@ def _s88_run_compare_models(args_dict):
         "requested": requested_k_folds,
         "passed": requested_k_folds if forward_k_folds else None,
     }
+    test_holdout = args_dict.get("test_holdout")
     effective_by_model = {}
     effective_reason_by_model = {}
     summary = {
@@ -909,6 +918,8 @@ def _s88_run_compare_models(args_dict):
         "timestamp_utc": run_id.replace("S88_", ""),
         "note": "S88 hotfix: --compare-models now runs Optuna trials per model by invoking single-model path per model.",
     }
+    if test_holdout is not None:
+        summary["compare_test_holdout"] = {"passed": test_holdout}
     out_path = os.path.join(diag_root, f"compare_models_summary_{run_id}.json")
 
     # Build common argv for subprocess calls
@@ -945,6 +956,8 @@ def _s88_run_compare_models(args_dict):
         # [S115] a given split seed goes to every child (none given: each child uses the same fixed default)
         if args_dict.get("split_seed") is not None:
             cmd.extend(["--split-seed", str(int(args_dict["split_seed"]))])
+        if test_holdout is not None:
+            cmd.extend(["--test-holdout", str(test_holdout)])
         if enable_diagnostics:
             cmd.append("--enable-diagnostics")
             # [CH14-DIAG waves 1-2] thread report options to the child (legacy = no flags);
@@ -2874,6 +2887,15 @@ class AntiOverfitMetaOptimizer:
         # message, no halt; OWNER_RULING_r22_r1_no_halt_20261207.txt)
         study, study_name, storage, storage_label = self._s115_open_study(
             optuna, TPESampler, study_name, storage, storage_label, n_jobs)
+
+        # [S124] Use the same clamped fold count as the objective. Warn once before trials start.
+        train_rows = len(self.X_train_val)
+        effective_folds = self._s115_effective_folds()
+        if train_rows < 2 * effective_folds:
+            self.logger.warning(
+                f"[S124] {train_rows} training rows across {effective_folds} folds leave some folds with "
+                "one validation row. Each such fold scores 0."
+            )
 
         self.logger.info(f"\nRunning {n_trials} Optuna trials...")
         # [S96B] Spawn persistent workers if --persistent-workers active (NN only)
@@ -4959,6 +4981,7 @@ def main():
                              "the scored file must be its aggregate and the rows its histories")
     
     args = parser.parse_args()
+    compare_test_holdout = args.test_holdout if args.test_holdout != parser.get_default("test_holdout") else None
 
     # [STEP5-VMAP-GUARD] REV2 point 1: refuse before any input is read or any file is
     # written, single-family and compare alike. Exit 1: the step executor reads 2 as success.
@@ -5043,6 +5066,7 @@ def main():
             'trials': getattr(args, 'trials', 1),
             'k_folds': args.k_folds,
             'apply_compare_k_folds': args.apply_compare_k_folds,
+            'test_holdout': compare_test_holdout,
     
             'enable_diagnostics': getattr(args, 'enable_diagnostics', False),
     
@@ -5162,6 +5186,8 @@ def main():
             fold_record["effective"] = None
             fold_record["effective_reason"] = "no_cv_single_shot"
         optimizer.data_context["compare_k_folds"] = fold_record
+    if os.environ.get("S88_COMPARE_MODELS_CHILD") and compare_test_holdout is not None:
+        optimizer.data_context["compare_test_holdout"] = {"passed": compare_test_holdout}
 
     # Category B Phase 2.1: Thread CLI flags into optimizer (Team Beta Mod D)
     optimizer._cli_dropout = getattr(args, 'dropout', None)

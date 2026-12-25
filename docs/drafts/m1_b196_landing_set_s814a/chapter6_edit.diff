@@ -1,0 +1,36 @@
+diff --git a/docs/CHAPTER_6_ANTI_OVERFIT_TRAINING.md b/docs/CHAPTER_6_ANTI_OVERFIT_TRAINING.md
+index 803e06d..22edd9b 100644
+--- a/docs/CHAPTER_6_ANTI_OVERFIT_TRAINING.md
++++ b/docs/CHAPTER_6_ANTI_OVERFIT_TRAINING.md
+@@ -734,6 +734,9 @@ def _objective(self, trial: optuna.Trial) -> float:
+ >   Host: `logs/s112_step5_4models.log` 12 of 12 children and `logs/s120_step4_6.log` 3 of 3 log
+ >   "K-Fold CV: 5 folds"; the single-model run `logs/s121_ynorm_smoke.log` logs 20.
+ >   `--output-dir`, `--enable-vmap` and `--persistent-workers` are dropped the same way.
++>   *Changed 2026-12-24 (rows B119, B196):* the switch `apply_compare_k_folds` is on in WATCHER's manifest
++>   (`agent_manifests/reinforcement.json:198`), so the parent's `--k-folds` now reaches every child
++>   (`mpo:949-950`); the other three flags still do not (`mpo:942-1047`).
+ > - The final model is not chosen by CV: after the search it is refit on the first 80 % of train+val and
+ >   validated on the last 20 % (`:1818-1838`); compare mode then picks the family with the highest
+ >   `training_metrics.r2` from that single split (`:94-139`, `:288-311`).
+@@ -982,8 +985,10 @@ python3 meta_prediction_optimizer_anti_overfit.py \
+ >   `self.storage` (`:1440-1441`) and never read. Optuna names the study
+ >   `step5_{model}_{schema_hash[:10]}_{fingerprint[:10]}` (+ `_catb22` for the NN) and picks its own
+ >   SQLite or journal storage under `optuna_studies/` (`:1737-1767`).
+-> - *BROKEN, B2:* in compare mode the parent's `--k-folds`, `--output-dir`, `--enable-vmap` and
+->   `--persistent-workers` are not forwarded to the per-family children (`:230-259`); see §7.2 note.
++> - *BROKEN, B2:* in compare mode the parent's `--output-dir`, `--enable-vmap` and `--persistent-workers`
++>   are not forwarded to the per-family children (`:230-259` at `a15b524`; `mpo:942-1047` on 2026-12-24); see
++>   §7.2 note. `--k-folds` was on this list until 2026-12-24: a WATCHER run now passes it to every child
++>   (rows B119, B196; `agent_manifests/reinforcement.json:198`, `mpo:949-950`).
+ >
+ > **What WATCHER actually runs** (`agent_manifests/reinforcement.json:173-184` →
+ > `agents/watcher_agent.py:1815`, `:2141-2154` at `a15b524`; host log `logs/s120_step4_6.log`):
+@@ -1254,7 +1259,7 @@ the BROKEN items was found in the governance trail.
+ | # | Chapter says | Where the code stops | A repair would have to |
+ |---|---|---|---|
+ | B1 | A 20 % holdout test set guards against overfitting; `is_overfitting()` on test/val/train metrics (§6.1, §6.2, §7.3, §9.2) | `X_test` never read; `_compute_final_metrics` returns constants (`mpo:2782-2797`), so `is_overfitting()` is always False (`:1352-1358`, `:3219-3223`) | Score the saved model on the test split and compute the overfit quantities from real errors |
+-| B2 | `--k-folds` sets CV splits (§10.2); manifest asks 20 | Compare-mode child command omits it (`mpo:230-259`); host logs 15/15 children at 5 folds | Forward every Step-5 parameter to each child and show it in the child log |
++| B2 | `--k-folds` sets CV splits (§10.2); manifest asks 20 | Compare-mode child command omitted it (`mpo:230-259` at `a15b524`); host logs 15/15 children at 5 folds. *2026-12-24 (rows B119, B196):* a WATCHER run now passes it to every child (switch `apply_compare_k_folds` on, `agent_manifests/reinforcement.json:198`; `mpo:949-950`), and a `--test-holdout` other than 0.2 as well (`mpo:959-960`); `--output-dir`, `--enable-vmap` and `--persistent-workers` still are not (`mpo:942-1047`) | Forward every Step-5 parameter to each child and show it in the child log |
+ | B3 | Optuna's best NN config is what gets saved (§6.2, §8.1) | `best_config = dict(study.best_trial.params)` (`mpo:1813`) has no `hidden_layers` / `early_stopping_patience`, which `tst:522`, `:601` read; host checkpoint 256-128-64 vs sidecar 84-45-35-32 | Rebuild the training config from the best trial; prove checkpoint = sidecar |
+ | B4 | Sampled hyperparameters drive training (§8) | CatBoost samples `iterations`/`depth` (`mpo:2497-2502`); trainer reads `n_estimators`/`max_depth` (`mpo:1105-1106`; `tst:381-382`) | One key vocabulary; sidecar records the parameters actually used |
+ | B5 | Step 6 validates the schema hash (§9.3) | `prediction_generator.py:350-353` passes no `survivors_file`; check gated at `models/model_factory.py:334` | Compare runtime schema with the sidecar before predicting; fail on mismatch |

@@ -423,9 +423,9 @@ def test_p2_fresh_output_still_skips_without_a_pin(step2):
 
 # ----------------------------------------------------------------------------- KEEP
 B119_MANIFEST_ENTRIES = (
-    b'    "apply_compare_k_folds": {\n      "type": "bool",\n      "default": false,\n'
+    b'    "apply_compare_k_folds": {\n      "type": "bool",\n      "default": true,\n'
     b'      "description": "[B119] Pass the parent CV fold request to every Step 5 compare child"\n    },\n',
-    b'    "apply_compare_k_folds": false,\n')
+    b'    "apply_compare_k_folds": true,\n')
 B137_MANIFEST_ENTRIES = (
     b',\n    "rescore_margin_s": null',)
 

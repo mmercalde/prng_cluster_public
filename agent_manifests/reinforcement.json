@@ -122,7 +122,7 @@
     },
     "apply_compare_k_folds": {
       "type": "bool",
-      "default": false,
+      "default": true,
       "description": "[B119] Pass the parent CV fold request to every Step 5 compare child"
     },
     "diagnostics_level": {
@@ -195,7 +195,7 @@
     "persistent_workers": false,
     "enable_vmap": true,
     "k_folds": 20,
-    "apply_compare_k_folds": false,
+    "apply_compare_k_folds": true,
     "exclude_features": null,
     "include_feature_groups": null,
     "exclude_feature_groups": null,

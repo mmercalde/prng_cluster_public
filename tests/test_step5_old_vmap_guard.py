@@ -988,8 +988,13 @@ def g_default_vs_base(code):
     base.write_bytes(subprocess.run(["git", "-C", str(REPO), "show", f"{BASE_REV}:{MPO}"], check=True,
                                     capture_output=True).stdout)
     argv = watcher_argv()["default"]
-    rb1, ab1, fb1, _ = _cmp_run(base, argv, "cmp_base1")
-    rb2, ab2, fb2, _ = _cmp_run(base, argv, "cmp_base2")
+    # BASE_REV predates the shipped B119 switch. Keep WATCHER's full argv for the new script.
+    switch = "--apply-compare-k-folds"
+    assert argv.count(switch) == 1, argv
+    base_argv = argv.copy()
+    base_argv.remove(switch)
+    rb1, ab1, fb1, _ = _cmp_run(base, base_argv, "cmp_base1")
+    rb2, ab2, fb2, _ = _cmp_run(base, base_argv, "cmp_base2")
     rn, an, fn, reason_new = _cmp_run(code / MPO, argv, "cmp_new")
     sha_ok, sha_bad = _take_sidecar_sha(fn, _CMP_ROOT["cmp_new"])   # [B94 U1]
     run_dep = {}
@@ -1018,6 +1023,12 @@ def g_default_vs_base(code):
                                                     (i > 0 and a[i - 1] == "--holdout-history"))]
     hold_on = bool(an) and all(any(a[i:i + 2] == ["--holdout-history", hold_abs] for i in range(len(a))) for a in an)
     an = [_no_hold(a) for a in an]
+    # B119 forwards the shipped fold count to each new child. Check the pair before removing it.
+    for a in an:
+        assert a.count("--k-folds") == 1, a
+        i = a.index("--k-folds")
+        assert a[i + 1:i + 2] == ["20"], a
+        del a[i:i + 2]
     det = {"rc_base": rb1, "rc_new": rn, "reason_on_stderr_new": reason_new, "children": len(an), "families": fams,
            "child_argv_equal": an == ab1 == ab2, "file_set_equal": set(fn) == set(fb1),
            "contents_equal_after_scrub": scrub(fn) == scrub(fb1), "run_dependent_fields_excluded": run_dep,

@@ -1213,6 +1213,11 @@ class RealStep5Rig(B109.Rig):
         lot.write_text("[1, 2, 3]")
         i = next(j for j, a in enumerate(cmd) if a.endswith("meta_prediction_optimizer_anti_overfit.py"))
         argv = [sys.executable, "-B", str(self.script)] + list(cmd[i + 1:])
+        if self.script != MPO_PATH:
+            # The pre-B136 script predates the shipped B119 switch.
+            switch = "--apply-compare-k-folds"
+            assert cmd.count(switch) == 1, cmd
+            argv.remove(switch)
         p = subprocess.run(argv, cwd=str(self.tmp), env=_env(), capture_output=True, text=True, timeout=600)
         self.real.append((list(cmd), p))
         lot.write_bytes(self.lottery_before)                       # the rig's own dataset again
