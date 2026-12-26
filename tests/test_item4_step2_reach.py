@@ -703,6 +703,9 @@ def dc_core(side):
     dc.pop("lottery_data", None)
     # [R1-6, 2026-12-05] data_context.holdout_data (the --holdout-history file) is new; the base never writes it (gated in tests/test_r16_holdout_window.py)
     dc.pop("holdout_data", None)
+    # [item 26, 2026-12-26] data_context.retrain_recipe is new: it names the Step 2 pin, so on and off differ (gated in
+    # tests/test_retrain_histories.py); it is added after the fingerprint, and fingerprint_hash is still compared here
+    dc.pop("retrain_recipe", None)
     src = dict(dc.get("survivor_source") or {})
     src.pop("file_path", None)
     dc["survivor_source"] = src

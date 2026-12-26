@@ -82,13 +82,14 @@ class RepairableRefusal(Refused):
 class RetrainHalted(RuntimeError):
     """A person can submit the same approval after the stop is lifted."""
 
-    def __init__(self):
-        super().__init__("No step ran. Give the request again after the safety halt is lifted.")
+    def __init__(self, words="No step ran. Give the request again after the safety halt is lifted."):
+        super().__init__(words)
 
 
 def _retrain_refusals():
-    """utils.gate_reservation is loaded when a retrain is refused, not when WATCHER is loaded."""
+    # Loaded where it is used: a stand-in put in place after this module was loaded still counts.
     from utils.gate_reservation import ReservationError
+
     return (Refused, OSError, ValueError, KeyError, TypeError, DatasetAuthorityError,
             histories.HistoryBuildError, ReservationError, Step2ConfigError)
 
@@ -141,8 +142,10 @@ def _halt_requested(self) -> Optional[str]:
             logger.warning("%s", status.message)
             return status.path
         _ks_path = None
+    # [item 26] while a training runs in a clone, a relative stop file is still the live folder's
+    _live_root = getattr(self, "_live_root", None) or ""
     for _path in (_ks_path, "watcher_halt.flag"):
-        if _path and os.path.exists(_path):
+        if _path and os.path.exists(os.path.join(_live_root, _path)):
             return _path
     return None
     # <<< R3_HALT_HELPER_BODY_END
@@ -322,11 +325,11 @@ def read_object(path):
     return obj
 
 
-def enabled_policy(root=".", *, settings=None):
+def enabled_policy(root=".", *, settings=None, policy_path=None):
     from chapter_13_triggers import read_retrain_histories_policy
 
     try:
-        return read_retrain_histories_policy(root, settings=settings)
+        return read_retrain_histories_policy(root, settings=settings, policy_path=policy_path)
     except ValueError as exc:
         raise Refused(str(exc)) from exc
 
@@ -405,28 +408,37 @@ def _request_dataset(request, root):
     return frozen
 
 
-def run_pending(watcher, steps, request, params=None, *, manager=False):
+def run_pending(watcher, steps, request, params=None, *, manager=False, policy_path=None):
     """Keep the legacy pipeline call when the request route is disabled."""
+    from chapter_13_triggers import select_trigger_approver
+
+    path = Path(policy_path) if policy_path is not None else Path("watcher_policies.json")
     try:
-        enabled = steps == RETRAIN_STEPS and enabled_policy() is not None
-    except Refused as exc:
+        enabled = False
+        if steps == RETRAIN_STEPS:
+            try:
+                settings = read_object(path)
+            except FileNotFoundError:
+                if policy_path is not None:
+                    raise
+                settings = {}
+            enabled = enabled_policy(settings=settings) is not None
+            # [item 26] a retrain that WATCHER handed back to the person is his to approve
+            if (enabled and select_trigger_approver(settings) == "watcher"
+                    and (request or {}).get("asked_by_watcher") is not True):
+                raise Refused("Retrain approval requires the WATCHER approval store in watcher mode")
+    except (Refused, OSError, ValueError, RecursionError) as exc:
         logger.warning("Retrain request %s refused: %s", (request or {}).get("request_id"), exc)
-        return {"success": False, "error": str(exc)}
+        return {"success": False, "error": str(exc), "retrain_approval_refused": True}
+
     if enabled:
         from agents.safety import check_safety
-        from chapter_13_triggers import read_trigger_policy, select_trigger_approver
-
-        if select_trigger_approver(read_trigger_policy(Path("watcher_policies.json"))) == "watcher":
-            logger.error("Retrain approval requires the WATCHER approval store in watcher mode")
-            return {"success": False,
-                    "error": "Retrain approval requires the WATCHER approval store in watcher mode",
-                    "retrain_approval_refused": True}
-
         try:
             if _halt_requested(watcher) or not check_safety():
                 raise RetrainHalted()
             return {"success": watcher.dispatch_learning_loop(
-                scope="steps_3_5_6", request=request, _person_approval=True)}
+                scope="steps_3_5_6", request=request, _person_approval=True,
+                _policy_path=policy_path)}
         except RetrainHalted as exc:
             if manager:
                 raise
@@ -437,36 +449,38 @@ def run_pending(watcher, steps, request, params=None, *, manager=False):
     return watcher.run_pipeline(min(steps), max(steps), params)
 
 
+def _step_defaults(watcher):
+    from agents.watcher_agent import STEP_MANIFESTS
+
+    found = {}
+    for step in RETRAIN_STEPS:
+        manifest = Path(watcher.config.manifests_dir) / STEP_MANIFESTS[step]
+        found[step] = read_object(manifest).get("default_params")
+        if not isinstance(found[step], dict):
+            raise Refused(f"Step {step} {manifest}: default_params must be an object")
+    return found
+
+
 def _request_step_params(watcher, frozen, folder):
     from agents.watcher_agent import STEP_MANIFESTS
     from utils.step2_config import load_pinned
 
     paths = {part: str(folder / name) for part, name in
              (("train", histories.TRAIN_NAME), ("holdout", histories.HOLDOUT_NAME))}
+    # step2_apply=on carries histories at non-default paths to the workers. The request's own
+    # command says so; the manifests keep their value for every other run.
     params = {
-        3: {"train_history": paths["train"], "holdout_history": paths["holdout"]},
-        5: {"lottery_data": paths["train"], "holdout_history": paths["holdout"]},
+        3: {"train_history": paths["train"], "holdout_history": paths["holdout"], "step2_apply": "on"},
+        5: {"lottery_data": paths["train"], "holdout_history": paths["holdout"], "step2_apply": "on"},
         6: {"lottery_history": frozen.path},
     }
-    manifests_dir = Path(watcher.config.manifests_dir)
-    defaults_by_step = {}
+    defaults_by_step = _step_defaults(watcher)
     for step, overrides in params.items():
-        manifest = manifests_dir / STEP_MANIFESTS[step]
-        defaults = read_object(manifest).get("default_params")
-        if not isinstance(defaults, dict):
-            raise Refused(f"Step {step} {manifest}: default_params must be an object")
-        defaults_by_step[step] = defaults
-        missing = overrides.keys() - defaults.keys()
+        missing = overrides.keys() - defaults_by_step[step].keys()
         if missing:
+            manifest = Path(watcher.config.manifests_dir) / STEP_MANIFESTS[step]
             raise Refused(f"Step {step} {manifest} lacks {', '.join(sorted(missing))}")
-    score_defaults = defaults_by_step[3]
-    fit_defaults = defaults_by_step[5]
-    # On is the existing worker transport for non-default paths. Off jobs
-    # read the shared copies even if the scoring launcher takes both flags.
-    if score_defaults.get("step2_apply") != "on":
-        raise Refused("Step 3 needs step2_apply=on to dispatch the request histories")
-    if fit_defaults.get("step2_apply") != "on":
-        raise Refused("Step 5 needs step2_apply=on to accept Step 3's stamped rows")
+    score_defaults, fit_defaults = defaults_by_step[3], defaults_by_step[5]
     for field in ("config", "survivors"):
         if not isinstance(score_defaults.get(field), str) or not score_defaults[field]:
             raise Refused(f"Step 3 default_params.{field} must name a file")
@@ -495,13 +509,69 @@ def _verify_request_histories(folder, frozen, built):
         raise Refused(f"{folder}: history build record changed after preparation")
 
 
+def _dispatch_checked_request(watcher, request, scope, run_id, build_context, hook):
+    """[item 26] The held-back check, the last training and going live, for one approved request."""
+    from agents import retrain_check
+    from miner import dataset_authority as DA
+    from utils.gate_reservation import check_range
+    from window_optimizer import step1_holdout_split_point
+
+    previous_force = getattr(watcher.config, "force_steps", None)
+    previous_freeze = DA.get_frozen_dataset()
+    defaults = {5: {}}
+    try:
+        frozen = _request_dataset(request, Path.cwd())
+        check_range(step1_holdout_split_point(frozen.record_count), frozen.record_count,
+                    purpose="step1_split", dataset_path=frozen.path, dataset_sha256=frozen.sha256)
+        try:
+            _request_step_params(watcher, frozen, Path.cwd())
+            defaults = _step_defaults(watcher)
+            DA.freeze_run_dataset(frozen, run_label=run_id)
+        except _retrain_refusals() as exc:
+            raise RepairableRefusal(str(exc)) from exc
+        watcher.config.force_steps = set(RETRAIN_STEPS)
+
+        def steps(numbers, params, verify):
+            return _dispatch_learning_steps(watcher, numbers, scope, run_id, build_context, params,
+                                            verify=verify, _approval_hook=hook)
+
+        return retrain_check.run(watcher, hook, frozen, steps, manifest_defaults=defaults,
+                                 step_params=lambda folder: _request_step_params(watcher, frozen, folder))
+    except _retrain_refusals() as exc:
+        if not hook.first:
+            raise retrain_check.CheckRefused(f"{exc}; the live model stays") from exc
+        if not retrain_check.has_live_model(Path.cwd(), defaults[5]):
+            raise
+        raise retrain_check.CheckRefused(
+            f"No comparison at {hook.policies['retrain_swap']['k_worse']} numbers was possible: {exc}. "
+            "Nothing was trained; the live model stays.") from exc
+    finally:
+        watcher.config.force_steps = previous_force
+        if previous_freeze is None:
+            DA.clear_frozen_dataset()
+
+
 def _dispatch_bound_request(watcher, request, steps, scope, run_id, build_context, approval_hook):
     from miner import dataset_authority as DA
 
     root = Path.cwd()
+    folder = None
+    started = False
     try:
         frozen = _request_dataset(request, root)
         requests = root / "watcher_requests"
+        if approval_hook is not None:
+            from utils.gate_reservation import check_range
+            from window_optimizer import step1_holdout_split_point
+
+            # The builder uses the same range. Refuse before allocating a
+            # folder on paths where the existing approval will be retried.
+            check_range(step1_holdout_split_point(frozen.record_count), frozen.record_count,
+                        purpose="step1_split", dataset_path=frozen.path, dataset_sha256=frozen.sha256)
+            try:
+                _request_step_params(watcher, frozen, requests)
+            except _retrain_refusals() as exc:
+                raise RepairableRefusal(str(exc)) from exc
         requests.mkdir(exist_ok=True)
         folder = Path(tempfile.mkdtemp(dir=requests, prefix=f"{run_id}_"))
         built = histories.build_from_frozen(frozen, str(folder))
@@ -512,27 +582,54 @@ def _dispatch_bound_request(watcher, request, steps, scope, run_id, build_contex
             previous_freeze = DA.get_frozen_dataset()
             DA.freeze_run_dataset(frozen, run_label=run_id)
         except _retrain_refusals() as exc:
-            raise RepairableRefusal(str(exc)) from exc
+            detail = str(exc).replace(str(folder), "prepared histories")
+            raise RepairableRefusal(detail) from exc
+        try:
+            watcher.config.force_steps = set(steps)
+            result = _dispatch_learning_steps(
+                watcher, steps, scope, run_id, build_context, params,
+                verify=lambda: _verify_request_histories(folder, frozen, built),
+                _approval_hook=approval_hook)
+            started = (approval_hook is None or not approval_hook.first)
+            return result
+        finally:
+            watcher.config.force_steps = previous_force
+            if previous_freeze is None:
+                DA.clear_frozen_dataset()
     except _retrain_refusals():
         if _halt_requested(watcher):
             raise RetrainHalted() from None
         raise
-    try:
-        watcher.config.force_steps = set(steps)
-        return _dispatch_learning_steps(
-            watcher, steps, scope, run_id, build_context, params,
-            verify=lambda: _verify_request_histories(folder, frozen, built),
-            _approval_hook=approval_hook)
     finally:
-        watcher.config.force_steps = previous_force
-        if previous_freeze is None:
-            DA.clear_frozen_dataset()
+        if folder is not None and not started and (approval_hook is None or approval_hook.first):
+            shutil.rmtree(folder)
+
+
+def _needs_check(hook):
+    """True when this approved retrain is checked on held-back draws before it goes live."""
+    block = hook.policies.get("retrain_swap")
+    evidence = hook.request.get("evidence")
+    if block is None and not (isinstance(evidence, dict) and evidence.get("pool_grades")):
+        return False  # Requests used before the counted-grade handoff cannot use the new check.
+    from agents.retrain_swap import missing_thresholds, settings_error
+
+    settings = block if isinstance(block, dict) else {}
+    missing = missing_thresholds(settings.get("loss_margin"), settings.get("broken_floor"))
+    if missing:
+        raise Refused("RETRAIN_SWAP_UNDECIDED: missing " + " and ".join(missing))
+    wrong = settings_error(settings)
+    if wrong:
+        raise Refused(f"RETRAIN_SWAP_UNDECIDED: in watcher_policies.json, retrain_swap: {wrong}. "
+                      "Nothing was trained; the live model stays.")
+    if enabled_policy(settings=hook.policies) is None:
+        raise Refused("RETRAIN_SWAP_UNDECIDED: the check needs retrain_histories.mode=on")
+    return True
 
 
 def dispatch_learning_loop(self, scope: str = "steps_3_5_6",
                            request: Optional[dict] = None,
                            dry_run: bool = False, *, _approval_hook=None,
-                           _person_approval=False) -> bool:
+                           _person_approval=False, _policy_path=None) -> bool:
     """Execute partial or full pipeline rerun.
 
     Default scope is Steps 3→5→6 (scoring → anti-overfit → prediction).
@@ -598,8 +695,28 @@ def dispatch_learning_loop(self, scope: str = "steps_3_5_6",
 
     if steps == RETRAIN_STEPS:
         try:
+            if _approval_hook is None:
+                from agents.retrain_check import going_live
+                from agents.watcher_trigger_approval import DIRECTORY
+
+                if going_live(Path.cwd() / DIRECTORY):
+                    raise RetrainHalted("No step ran. Another retrain is still going live; WATCHER finishes it "
+                                        "at its next look. Give the request again after that.")
+            if _approval_hook is not None and _needs_check(_approval_hook):
+                from agents.retrain_check import CheckRefused, Unfinished, WaitsForPerson
+
+                try:
+                    return _dispatch_checked_request(self, _approval_hook.request, scope, run_id,
+                                                     build_llm_context, _approval_hook)
+                except (CheckRefused, WaitsForPerson) as exc:
+                    _log_dispatch_decision(self, run_id, "learning_loop", "NOT_PUT_LIVE",
+                                           {"reason": str(exc)})
+                    _approval_hook.retrain_refusal = (str(exc), False)
+                    _approval_hook.asked_person = isinstance(exc, WaitsForPerson)
+                    _approval_hook.unfinished = exc.action if isinstance(exc, Unfinished) else None
+                    return False
             settings = None if _approval_hook is None else _approval_hook.policies
-            if enabled_policy(settings=settings) is not None:
+            if enabled_policy(settings=settings, policy_path=_policy_path) is not None:
                 if _approval_hook is not None:
                     request = _approval_hook.request
                 return _dispatch_bound_request(self, request, steps, scope, run_id,
@@ -619,10 +736,16 @@ def dispatch_learning_loop(self, scope: str = "steps_3_5_6",
             _log_dispatch_decision(self, run_id, "learning_loop", "STEP_FAILED", {"error": str(exc)})
             if _approval_hook is not None and _approval_hook.first:
                 from utils.gate_reservation import ReservationError
+
                 retryable = isinstance(exc, (RepairableRefusal, ReservationError, OSError))
                 _approval_hook.retrain_refusal = (str(exc), retryable)
             else:
                 logger.warning("[%s] Retrain request %s refused: %s", run_id, name or run_id, exc)
+            return False
+        except Exception as exc:
+            if _approval_hook is None or not _approval_hook.first:
+                raise
+            _approval_hook.retrain_refusal = (f"{type(exc).__name__}: {exc}", False)
             return False
     return _dispatch_learning_steps(self, steps, scope, run_id, build_llm_context,
                                     _approval_hook=_approval_hook)
@@ -655,15 +778,20 @@ def _dispatch_learning_steps(self, steps, scope, run_id, build_llm_context,
             self.llm_lifecycle.stop()
 
         # ── Execute step ─────────────────────────────────────────
+        raised = ""
         try:
             args = (step,) if params is None else (step, params[step])
             results = (self.run_step(*args) if _approval_hook is None
                        else self.run_step(*args, _loop=_approval_hook))
         except Exception as e:
             logger.error(f"[{run_id}] Step {step} exception: {e}")
-            results = None
+            results, raised = None, f" ({type(e).__name__}: {e})"
 
         if results is None:
+            if _approval_hook is not None and _approval_hook.first and not _approval_hook.prevented:
+                _approval_hook.retrain_refusal = (f"Step {step} returned no result before launch.", False)
+            if _approval_hook is not None:
+                _approval_hook.step_failure = f"Step {step} returned no result{raised}"
             logger.error(f"[{run_id}] Step {step} returned no results — "
                          f"aborting loop")
             _log_dispatch_decision(self, run_id, "learning_loop",
@@ -681,6 +809,12 @@ def _dispatch_learning_steps(self, steps, scope, run_id, build_llm_context,
         # on to evaluation and the next step.
         # >>> F2_STEP_FAILED_BEGIN
         if isinstance(results, dict) and results.get("success") is False:
+            if _approval_hook is not None and _approval_hook.first and not _approval_hook.prevented:
+                detail = str(results.get("error") or "step failed before launch")
+                _approval_hook.retrain_refusal = (f"Step {step}: {detail}", False)
+            if _approval_hook is not None:      # the last line of the step's own log
+                lines = results.get("reason_lines") or [results.get("error") or "no reason was given"]
+                _approval_hook.step_failure = f"Step {step}: {lines[-1]}"
             logger.error(f"[{run_id}] Step {step} reported success=False "
                          f"(return_code={results.get('return_code')}, "
                          f"error={str(results.get('error', ''))[:200]}) — aborting loop")
@@ -724,6 +858,8 @@ def _dispatch_learning_steps(self, steps, scope, run_id, build_llm_context,
                 if action != "proceed":
                     logger.warning(f"[{run_id}] Step {step}: {action} — "
                                    f"stopping learning loop")
+                    if _approval_hook is not None:
+                        _approval_hook.step_failure = f"Step {step} was judged: {action}"
                     _log_dispatch_decision(
                         self, run_id, "learning_loop", "STEP_HALTED",
                         {"halted_step": step, "action": action,
@@ -740,6 +876,8 @@ def _dispatch_learning_steps(self, steps, scope, run_id, build_llm_context,
                 if action not in ("proceed",):
                     logger.warning(f"[{run_id}] Step {step} heuristic: "
                                    f"{action} — stopping")
+                    if _approval_hook is not None:
+                        _approval_hook.step_failure = f"Step {step} was judged: {action}"
                     _log_dispatch_decision(
                         self, run_id, "learning_loop", "STEP_HALTED",
                         {"halted_step": step, "action": action,
@@ -785,8 +923,11 @@ def _trigger_approval(self, request_path=None):
     policy_path = _project_root().resolve() / "watcher_policies.json"
     from agents import watcher_trigger_approval as approval
 
+    from agents import retrain_check
+
     if (select_trigger_approver(read_trigger_policy(policy_path)) != "watcher"
-            and not approval.has_kept(Path.cwd())):
+            and not approval.has_kept(Path.cwd())
+            and not retrain_check.unfinished(Path.cwd() / approval.DIRECTORY)):
         if request_path is not None:
             logger.info("Queue request waits for person mode approval through a fresh Chapter 13 request: %s",
                         request_path)
@@ -803,7 +944,9 @@ def _trigger_approval(self, request_path=None):
     return approval.process(Path.cwd(), pending, request_path=request_path, policy_path=policy_path,
                             halted=lambda: _halt_requested(self),
                             busy=lambda: getattr(self, "_pipeline_running", False),
-                            launch=launch)
+                            launch=launch,
+                            recover=lambda root, directory, state: retrain_check.recover(
+                                self, root, directory, state, lambda: _halt_requested(self)))
 
 
 def process_chapter_13_request(self, request_path: str,

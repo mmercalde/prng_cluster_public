@@ -618,7 +618,8 @@ def r3_scan():
     # B129 supplies the same halt helper to the trigger approval claim and handoff.
     # Item 59 checks it before person-approved retrain dispatch, when preparation
     # refuses, and before each step that uses the verified retrain histories.
-    ok = bool(occ) and not outside and not other_literals and len(calls) == 7
+    # Item 26 checks it before the Step 6 that follows a promotion finished after a kill.
+    ok = bool(occ) and not outside and not other_literals and len(calls) == 8
     return ok, (f"'watcher_halt.flag' on lines {occ}, helper spans {lo}-{hi}, outside={outside}; "
                 f"other halt literals={other_literals}; helper call sites={calls}")
 

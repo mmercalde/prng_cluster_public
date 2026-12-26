@@ -4739,6 +4739,17 @@ def _item4_row_stamp_check(mode, survivors_path):
         return
 
 
+def _item26_recipe(args, step2_record, parser):
+    """[item 26] the fingerprint of how this model is made (agents/retrain_swap.py recipe_of), or
+    None. It never stops a training."""
+    try:
+        from agents.retrain_swap import recipe_of_run
+    except Exception as e:
+        print(f"[item 26] the recipe of this model is not kept: {type(e).__name__}: {e}")
+        return None
+    return recipe_of_run(Path(__file__).resolve().parent, args, step2_record, parser.get_default)
+
+
 def _item4_step2_check(config_path, survivors_path, step3_binding=None):
     """[item 4] step2_apply on: load the Step 2 pin and require every scored row to carry
     metadata.step2.config_sha256 equal to it. Returns the data_context record; on any
@@ -5052,6 +5063,8 @@ def main():
     # S88 HOTFIX: --compare-models must run Optuna trials per model (4*N total)
     
     if getattr(args, 'compare_models', False) and not os.environ.get('S88_COMPARE_MODELS_CHILD'):
+        # [item 26] every child writes this run's recipe into its sidecar
+        os.environ["S88_RETRAIN_RECIPE"] = _item26_recipe(args, _step2_record, parser) or ""
     
         return _s88_run_compare_models({
     
@@ -5167,6 +5180,11 @@ def main():
     # (added after the fingerprint is computed, so fingerprint_hash is unchanged)
     if _step2_record is not None:
         optimizer.data_context['step2'] = _step2_record
+    # [item 26] a compare child carries the compare run's recipe, not one of its own flags
+    _i26 = (os.environ.get("S88_RETRAIN_RECIPE") if os.environ.get("S88_COMPARE_MODELS_CHILD")
+            else _item26_recipe(args, _step2_record, parser))
+    if _i26:
+        optimizer.data_context['retrain_recipe'] = _i26
     # [grading fix 5, attack-3 B2] behind --record-training-input (fix 6: default on; off adds
     # nothing; added after the fingerprint is computed, so fingerprint_hash is unchanged)
     if getattr(args, 'record_training_input', 'on') == 'on':

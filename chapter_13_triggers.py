@@ -89,15 +89,17 @@ APPROVAL_REQUEST_FILE = "pending_approval.json"
 WATCHER_APPROVAL_DIRECTORY = "watcher_trigger_approvals"
 
 
-def read_retrain_histories_policy(root=".", *, settings=None):
+def read_retrain_histories_policy(root=".", *, settings=None, policy_path=None):
     """Return enabled retrain settings, checking malformed policies explicitly."""
     if settings is None:
-        path = Path(root) / DEFAULT_POLICIES
+        path = Path(policy_path) if policy_path is not None else Path(root) / DEFAULT_POLICIES
         try:
             settings = json.loads(path.read_bytes())
             if not isinstance(settings, dict):
                 raise ValueError("expected a JSON object")
-        except FileNotFoundError:
+        except FileNotFoundError as exc:
+            if policy_path is not None:
+                raise ValueError(f"cannot read retrain policy {path}: {exc}") from exc
             return None
         except (OSError, ValueError, RecursionError) as exc:
             raise ValueError(f"cannot read retrain policy {path}: {exc}") from exc
@@ -781,6 +783,8 @@ To view full diagnostics:
         policies = read_trigger_policy(getattr(self, "policies_path", None) or resolve_policy_path(None, __file__))
         if request is None:
             return select_trigger_approver(policies) == "watcher"
+        if request.get("asked_by_watcher") is True:  # [item 26] WATCHER handed it back to the person
+            return False
         return (request.get("bound_schema") is not None
                 or (select_trigger_approver(policies) == "watcher"
                     and request.get("action_required", "learning_loop") == "learning_loop"))
@@ -813,6 +817,14 @@ To view full diagnostics:
         if not request:
             print("No pending approval request")
             return False
+
+        steps = request.get("steps_to_run", [3, 5, 6])
+        try:
+            bind_histories = (steps == [3, 5, 6] and read_retrain_histories_policy(
+                policy_path=getattr(self, "policies_path", None)) is not None)
+        except ValueError as exc:
+            logger.warning("Retrain request %s refused: %s", request.get("request_id"), exc)
+            return False
         
         # Update request status
         self._bind_person_answer(request)
@@ -822,26 +834,19 @@ To view full diagnostics:
         self._write_person_request(request)
         
         # Execute the learning loop
-        steps = request.get("steps_to_run", [3, 5, 6])
-        try:
-            bind_histories = steps == [3, 5, 6] and read_retrain_histories_policy() is not None
-        except ValueError as exc:
-            logger.warning("Retrain request %s refused: %s", request.get("request_id"), exc)
-            success = False
-        else:
-            if bind_histories:
-                from agents.watcher_dispatch import RetrainHalted
+        if bind_histories:
+            from agents.watcher_dispatch import RepairableRefusal, RetrainHalted
 
-                try:
-                    success = self.execute_learning_loop(steps, approval_request=request)
-                except RetrainHalted as exc:
-                    request["status"] = "pending"
-                    request.pop("approved_at", None)
-                    self._write_person_request(request)
-                    print(str(exc))
-                    return False
-            else:
-                success = self.execute_learning_loop(steps)
+            try:
+                success = self.execute_learning_loop(steps, approval_request=request)
+            except (RepairableRefusal, RetrainHalted) as exc:
+                request["status"] = "pending"
+                request.pop("approved_at", None)
+                self._write_person_request(request)
+                print(str(exc))
+                return False
+        else:
+            success = self.execute_learning_loop(steps)
         
         # Update request with result
         request["status"] = "completed" if success else "failed"
@@ -927,9 +932,12 @@ To view full diagnostics:
             if approval_request is None:
                 outcome = self.watcher_agent.run_pipeline(start_step, end_step, params)
             else:
-                from agents.watcher_dispatch import run_pending
+                from agents.watcher_dispatch import RepairableRefusal, run_pending
 
-                outcome = run_pending(self.watcher_agent, steps, approval_request, params, manager=True)
+                outcome = run_pending(self.watcher_agent, steps, approval_request, params, manager=True,
+                                      policy_path=getattr(self, "policies_path", None))
+                if isinstance(outcome, dict) and outcome.get("retrain_approval_refused"):
+                    raise RepairableRefusal(outcome["error"])
             if not isinstance(outcome, dict) or outcome.get("success") is not True:
                 logger.warning("Learning loop did not complete: %s", outcome)
                 return False
@@ -944,9 +952,9 @@ To view full diagnostics:
             
         except Exception as e:
             if approval_request is not None:
-                from agents.watcher_dispatch import RetrainHalted
+                from agents.watcher_dispatch import RepairableRefusal, RetrainHalted
 
-                if isinstance(e, RetrainHalted):
+                if isinstance(e, (RepairableRefusal, RetrainHalted)):
                     raise
             logger.error(f"Learning loop failed: {e}")
             return False
@@ -1068,7 +1076,7 @@ To view full diagnostics:
         }
         store_holds = request.get("action_required") == "learning_loop" and watcher_store_holds_request()
         durable = "draw" in request or store_holds
-        if store_holds:
+        if durable:
             row["draw"] = request.get("draw")
         if durable:
             self.trigger_history = self._load_trigger_history()

@@ -78,7 +78,7 @@ def records():
 
 
 def draw_id(index):
-    return f"2030-01-{index:02d}:midday"
+    return f"1999-01-{index:02d}:midday"
 
 
 def evidence(index=1, *, hit=False):
@@ -94,7 +94,7 @@ def authority(monkeypatch, snapshot):
         from agents import watcher_trigger_approval as approval
     except ImportError:
         return
-    monkeypatch.setattr(approval, "read_authority", lambda root: snapshot)
+    monkeypatch.setattr(approval, "read_authority", lambda root, request=None: snapshot)
 
 
 def snapshot(*grades, charges=(), **overrides):
@@ -458,7 +458,7 @@ def test_orchestrator_counted_origin_and_legacy_synthetic_control(rig, monkeypat
         return result, manager.last_request
 
     sealed = {"counted_due_new": True, "primary_arm": "primary", "dataset_pointer": "pointer-ref",
-              "sealed_ledger": "ledger-ref", "grading_version_id": "v1",
+              "sealed_ledger": "ledger-ref", "pool_grades": "grades-ref", "grading_version_id": "v1",
               "grading_dataset_sha256": "a" * 64, "due_target": {"date": "2026-01-01", "session": "am"},
               "due_grade": {"arm_id": "primary", "state": "GRADED_MISS", "ledger_line": 1,
                             "record_sha256": "b" * 64, "membership_hit": False}}
@@ -679,8 +679,8 @@ def orch(rig, monkeypatch, result=None, action=None, llm_up=True, setting="watch
         result=result, reason="fixture", violations=[], to_dict=lambda: {}))
     cycle.loop_cycle_id = "cycle-1"
     sealed = {"counted_due_new": True, "primary_arm": "a", "dataset_pointer": "p",
-              "sealed_ledger": "l", "grading_version_id": "v", "grading_dataset_sha256": "f" * 64,
-              "due_target": {"date": "2030-01-01", "session": "midday"},
+              "sealed_ledger": "l", "pool_grades": "g", "grading_version_id": "v", "grading_dataset_sha256": "f" * 64,
+              "due_target": {"date": "1999-01-01", "session": "midday"},
               "due_grade": {"state": "GRADED_MISS", "arm_id": "a", "record_sha256": "e" * 64,
                             "ledger_line": 1, "membership_hit": False}}
     monkeypatch.setattr(orchestrator, "generate_diagnostics", lambda **kwargs: {
@@ -777,7 +777,7 @@ def test_damaged_request_file_does_not_block_later_requests(rig, monkeypatch):
 def test_provider_unexpected_error_is_contained(rig, monkeypatch):
     from agents import watcher_trigger_approval as approval
 
-    def unavailable(root):
+    def unavailable(root, request=None):
         raise RuntimeError("fixture provider failure")
 
     monkeypatch.setattr(approval, "read_authority", unavailable)
@@ -849,8 +849,8 @@ def test_stream_id_same_file_other_spelling():
     from agents.watcher_trigger_approval import grade_reference
 
     sealed = {"counted_due_new": True, "primary_arm": "a", "dataset_pointer": "p.json",
-              "sealed_ledger": "l", "grading_version_id": "v", "grading_dataset_sha256": "f" * 64,
-              "due_target": {"date": "2030-01-01", "session": "midday"},
+              "sealed_ledger": "l", "pool_grades": "g", "grading_version_id": "v", "grading_dataset_sha256": "f" * 64,
+              "due_target": {"date": "1999-01-01", "session": "midday"},
               "due_grade": {"state": "GRADED_MISS", "arm_id": "a",
                             "record_sha256": "e" * 64, "ledger_line": 1}}
     original = grade_reference("c", sealed)
@@ -1010,7 +1010,7 @@ def test_stream_change_with_older_draws_cannot_advance_limits(rig, monkeypatch, 
     for end in ((1, 4, 7) if at_cap else (1,)):
         go(rig, monkeypatch, grades[:end])
     expected = len(rig.calls)
-    older = [dict(evidence(1, hit=i == 2), draw_id=f"2029-12-2{i}:midday")
+    older = [dict(evidence(1, hit=i == 2), draw_id=f"1998-12-2{i}:midday")
              for i in (1, 2, 3)]
     end = 8 if at_cap else 2
     current = dict(grades[end - 1], stream_id="other-arm")
@@ -1289,7 +1289,7 @@ def test_dispatch_handoff_rereads_program_policy(rig, tmp_path, monkeypatch, swi
         assert records()[0]["launch"]["reason"] == "POLICY_CHANGED"
         assert records()[0]["launch"]["outcome"] == "prevented"
         assert [row["code"] for row in state()["notices"]] == ["POLICY_CHANGED"]
-        assert state()["limits"]["global"]["approved_at_draw"] == 1
+        assert state()["limits"]["global"]["approved_at_draw"] is None
         assert state()["limits"]["global"]["streak"] == 0
 
 
@@ -1528,7 +1528,7 @@ def test_outer_recursion_error_releases_claim(rig, monkeypatch, caplog):
 
     request = rig.write(rig.policy(), evidence=evidence(), provenance="accepted")
 
-    def too_deep(root):
+    def too_deep(root, request):
         raise RecursionError("fixture traversal exhausted")
 
     with monkeypatch.context() as patch:
@@ -1677,7 +1677,7 @@ def test_retry_readable_policy_change_closes_approval(rig, monkeypatch, caplog, 
     assert rig.calls == []
     assert records()[0]["launch"]["outcome"] == "prevented"
     assert records()[0]["launch"]["reason"] == "POLICY_CHANGED"
-    assert state()["limits"]["global"]["approved_at_draw"] == 1
+    assert state()["limits"]["global"]["approved_at_draw"] is None
     assert [n["code"] for n in state()["notices"] if n.get("approval_id") == approval_id] == [
         "POLICY_UNAVAILABLE", "POLICY_CHANGED"]
     assert sum("owner notice" in line and "POLICY_CHANGED" in line
@@ -1895,7 +1895,10 @@ def test_retry_approved_row_from_earlier_boot_is_reconciled(rig, monkeypatch):
     monkeypatch.setattr(approval, "boot_id", lambda: "different-fixture-boot")
     assert rig.process(request) == "ALREADY_DECIDED"
     assert records()[0]["launch"]["reason"] == "INTERRUPTED_BEFORE_HANDOFF"
-    assert [row["code"] for row in state()["notices"]] == ["POLICY_UNAVAILABLE"]
+    assert rig.process(request) == "ALREADY_DECIDED"
+    assert [row["code"] for row in state()["notices"]] == [
+        "POLICY_UNAVAILABLE", "INTERRUPTED_BEFORE_HANDOFF"]
+    assert state()["limits"]["global"]["approved_at_draw"] is None
     assert rig.calls == []
 
 
@@ -2009,7 +2012,7 @@ def test_person_draw_history_matching(rig, monkeypatch, case):
     if case == "other-stream":
         row["draw"] = {"stream_id": "other", "draw_id": draw_id(1)}
     if case == "other-session":
-        row["draw"] = {"stream_id": "primary", "draw_id": "2030-01-01:evening"}
+        row["draw"] = {"stream_id": "primary", "draw_id": "1999-01-01:evening"}
     if case == "other-action":
         row["action"] = "full_pipeline"
     if case == "other-steps":
@@ -2029,7 +2032,7 @@ def test_person_draw_history_matching(rig, monkeypatch, case):
         assert after["notices"][-1]["code"] == "PERSON_ANSWER_UNAVAILABLE"
         history.unlink()
     rig.scan()
-    if case in ("current", "rejected-after-approved"):
+    if case in ("current", "rejected-after-approved", "old", "other-stream"):
         assert rig.calls == [] and records()[0]["launch"]["reason"] == "PERSON_REJECTED_DRAW"
     else:
         assert rig.calls == ["steps_3_5_6"]
@@ -2320,7 +2323,7 @@ def test_person_orchestrator_propagates_sealed_draw_existing_store(rig, monkeypa
     assert cycle.run_cycle()["outcome"] == "pending_approval"
     slot = Path("pending_approval.json")
     assert json.loads(slot.read_bytes())["draw"] == {
-        "stream_id": hashlib.sha256(b'["p","l","a"]').hexdigest(),
+        "stream_id": hashlib.sha256(json.dumps([str(Path(name).resolve()) for name in ("p", "l", "g")] + ["a"], separators=(",", ":")).encode()).hexdigest(),
         "draw_id": draw_id(1),
     }
 
@@ -2523,7 +2526,193 @@ def test_person_answer_uses_grade_time_and_recovers(rig, monkeypatch, caplog, ca
         assert sum("PERSON_ANSWER_UNAVAILABLE" in r.message for r in caplog.records) == 1
         history.write_text('{"triggers": []}')
         assert rig.scan() == 1 and len(rig.calls) == 1
-    elif case in ("next-draw", "hundred", "other-draw", "other-action"):
+    elif case in ("other-draw", "other-action"):
         assert len(rig.calls) == 1
     else:
         assert not rig.calls and "PERSON_REJECTED_DRAW" in reasons()
+
+
+def test_rejection_without_a_draw_does_not_stop_a_later_draw(rig, monkeypatch):
+    grade = dict(evidence(), graded_at_utc="2020-01-01T00:00:00Z")
+    authority(monkeypatch, snapshot(grade))
+    rig.write(rig.policy(), evidence=grade, provenance="accepted")
+    Path("retrain_history.json").write_text(json.dumps({"triggers": [
+        {"action": "learning_loop", "steps": [3, 5, 6], "status": "rejected",
+         "timestamp": "1998-12-31T00:00:00Z"}]}))
+    rig.scan()
+    assert len(rig.calls) == 1
+
+
+@pytest.mark.parametrize("prior_draw", ["unknown", "changed-stream", "same-stream"])
+def test_rejection_survives_regraded_draw(rig, monkeypatch, prior_draw):
+    grade = dict(evidence(), graded_at_utc="2020-01-01T00:00:00Z")
+    authority(monkeypatch, snapshot(grade))
+    rig.write(rig.policy(), evidence=grade, provenance="accepted")
+    previous = {"action": "learning_loop", "steps": [3, 5, 6], "status": "rejected",
+                "timestamp": "2010-01-01T00:00:00Z"}
+    if prior_draw != "unknown":
+        previous["draw"] = {"draw_id": grade["draw_id"],
+                            "stream_id": "old-stream" if prior_draw == "changed-stream" else grade["stream_id"]}
+    Path("retrain_history.json").write_text(json.dumps({"triggers": [previous]}))
+    rig.scan()
+    assert not rig.calls
+    assert "PERSON_REJECTED_DRAW" in reasons()
+
+
+def test_damaged_person_slot_noticed_once(rig, monkeypatch):
+    grade = evidence()
+    authority(monkeypatch, snapshot(grade))
+    rig.write(rig.policy(), evidence=grade, provenance="accepted")
+    Path("pending_approval.json").write_text("{")
+    rig.scan()
+    rig.scan()
+    assert not rig.calls
+    notices = [n for n in state()["notices"] if n["code"] == "PERSON_ANSWER_UNAVAILABLE"]
+    assert len(notices) == 1
+    assert Path(notices[0]["path"]).name == "pending_approval.json"
+
+
+@pytest.mark.parametrize("damage", [None, "after-request", "draw", "arm", "path"])
+def test_grade_handover_reads_counted_grader_line(rig, monkeypatch, damage):
+    from agents import watcher_trigger_approval as approval
+    import pool_contract as pc
+
+    root = Path.cwd()
+    target = {"date": "1999-01-01", "session": "midday"}
+    stamp = "2020-01-01T00:00:00Z"
+    version = "synthetic-graded-version"
+    dataset_sha = "f" * 64
+    seal = {"record_sha256": "a" * 64, "target": target, "arm_id": "primary"}
+    seal_bytes = json.dumps(seal).encode()
+    seal_sha = hashlib.sha256(seal_bytes).hexdigest()
+    Path("fixture-seals.jsonl").write_bytes(seal_bytes + b"\n")
+    pc.receipts_path("fixture-seals.jsonl").write_text(json.dumps({
+        "schema": pc.SCHEMA_SEAL_RECEIPT, "ledger_line": 1,
+        "line_sha256": seal_sha, "durable_utc": "2019-01-01T00:00:00Z"}) + "\n")
+    grade = dict(schema=pc.SCHEMA_GRADE, state="GRADED_MISS", arm_id="primary",
+                 record_sha256=seal["record_sha256"], ledger_line=1, membership_hit=False,
+                 line_sha256=seal_sha, grade_key=["line", 1, seal_sha, dataset_sha],
+                 first_for_key=True, seal_durable_utc="2019-01-01T00:00:00Z",
+                 target=target, grading_version_id=version, grading_dataset_sha256=dataset_sha,
+                 graded_at_utc=stamp)
+    source = dict(counted_due_new=True, due_grade=grade.copy(), due_target=target,
+                  dataset_pointer="fixture-pointer.json", sealed_ledger="fixture-seals.jsonl",
+                  pool_grades="fixture-grades.jsonl", primary_arm="primary",
+                  grading_version_id=version, grading_dataset_sha256=dataset_sha)
+    binding = approval.grade_reference("fixture-cycle", source)
+    if damage == "after-request":
+        grade["graded_at_utc"] = "2099-01-01T00:00:00Z"
+    elif damage == "draw":
+        grade["target"] = dict(target, session="evening")
+    elif damage == "arm":
+        grade["arm_id"] = "other"
+    elif damage == "path":
+        binding["pool_grades"] = "other-grades.jsonl"
+    Path("fixture-grades.jsonl").write_text(json.dumps(grade) + "\n")
+    (root / "fixture-pointer.json").touch()
+    monkeypatch.setattr(approval, "_grading_dataset", lambda pointer: (version, dataset_sha, tuple(target.values())),
+                        raising=False)
+    path = rig.write(rig.policy(), evidence=binding, provenance="accepted")
+    result = rig.process(path)
+    if damage is None:
+        assert result == "COMPLETED"
+        assert records()[0]["authoritative_evidence"]["graded_at_utc"] == stamp
+    else:
+        assert result != "COMPLETED"
+        assert not rig.calls
+
+
+@pytest.mark.parametrize("case", ["archive-damaged", "slot-moved-to-archive"])
+def test_person_archive_is_checked_after_slot(rig, monkeypatch, case):
+    from agents import watcher_trigger_approval as approval
+
+    grade = evidence()
+    authority(monkeypatch, snapshot(grade))
+    manager = rig.policy()
+    rig.write(manager, evidence=grade, provenance="accepted")
+    archive = Path("watcher_requests/archive")
+    archive.mkdir(parents=True, exist_ok=True)
+    archived = archive / "pending_approval_completed_fixture.json"
+    if case == "archive-damaged":
+        archived.write_text("{")
+    else:
+        read_record = approval._person_record
+        written = False
+
+        def move_during_slot_read(path):
+            nonlocal written
+            result = read_record(path)
+            if Path(path).name == approval.APPROVAL_REQUEST_FILE and not written:
+                # The live slot was absent when _reason read it. Move the answer
+                # only when _person_prevention reads the slot after history.
+                if Path("retrain_history.json").exists():
+                    archived.write_text(json.dumps({
+                        "action_required": "learning_loop", "steps_to_run": [3, 5, 6],
+                        "status": "completed_by_cli", "approved_at": "2019-01-01T00:00:00Z",
+                        "draw": approval.person_draw(grade),
+                    }))
+                    written = True
+            if Path(path).name == "retrain_history.json":
+                Path("retrain_history.json").write_text('{"triggers":[]}')
+            return result
+
+        monkeypatch.setattr(approval, "_person_record", move_during_slot_read)
+    rig.scan()
+    assert not rig.calls
+    if case == "archive-damaged":
+        assert any(n["code"] == "PERSON_ANSWER_UNAVAILABLE" for n in state()["notices"])
+    else:
+        assert "PERSON_RETRAIN_APPROVED" in reasons()
+
+
+@pytest.mark.parametrize("snapshot_state", ["unavailable", "next-draw"])
+def test_old_answer_is_not_read_before_the_grade_is_known(rig, monkeypatch, snapshot_state):
+    path = _kept_approval(rig, monkeypatch)
+    # An answer without a draw, older than the grade: with the grade's time it does not count.
+    Path("retrain_history.json").write_text(json.dumps({"triggers": [
+        {"action": "learning_loop", "steps": [3, 5, 6], "status": "completed",
+         "timestamp": "1990-01-01T00:00:00Z"}]}))
+    Path("pending_approval.json").write_text(json.dumps({"status": "pending"}))
+    graded = dict(evidence(), graded_at_utc="2020-01-01T00:00:00Z")
+    authority(monkeypatch, None if snapshot_state == "unavailable" else snapshot(evidence(), evidence(2)))
+    for _ in range(2):
+        rig.scan()
+    assert records()[0]["launch"]["outcome"] == "approved" and not rig.calls
+    Path("pending_approval.json").unlink()
+    if snapshot_state == "next-draw":       # closed because the draw has passed, not for an answer of his
+        rig.scan()
+        assert not rig.calls and records()[0]["launch"]["reason"].startswith("MISMATCH_")
+        return
+    authority(monkeypatch, snapshot(graded))
+    assert rig.process(path) == "COMPLETED" and len(rig.calls) == 1
+
+
+def test_pending_slot_is_looked_at_again_at_the_hand_over(rig, monkeypatch):
+    from agents import watcher_trigger_approval as approval
+
+    path = _kept_approval(rig, monkeypatch)
+    slot, reason = Path("pending_approval.json"), approval._reason
+
+    def then_a_request_arrives(*args):
+        found = reason(*args)
+        slot.write_text(json.dumps({"status": "pending"}))
+        return found
+
+    with monkeypatch.context() as patch:
+        patch.setattr(approval, "_reason", then_a_request_arrives)
+        rig.scan()
+    assert not rig.calls and records()[0]["launch"]["outcome"] == "approved"
+    slot.unlink()
+    assert rig.process(path) == "COMPLETED" and len(rig.calls) == 1
+
+
+def test_his_answer_keeps_its_draw_when_the_store_has_emptied(rig):
+    requests = Path("watcher_trigger_approvals/requests")
+    requests.mkdir(parents=True)
+    (requests / "fixture.json").write_text("{}")
+    manager = rig.policy("person")
+    rig.write(manager, evidence=evidence())
+    (requests / "fixture.json").unlink()
+    manager.reject_request()
+    row, = json.loads(Path("retrain_history.json").read_bytes())["triggers"]
+    assert row["draw"] == {"stream_id": "primary", "draw_id": draw_id(1)}

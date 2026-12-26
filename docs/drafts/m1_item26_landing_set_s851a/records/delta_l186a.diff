@@ -1,0 +1,89 @@
+--- a/agents/retrain_check.py
++++ b/agents/retrain_check.py
+@@ -18,7 +18,7 @@
+ import sys
+ 
+ from agents import retrain_swap as swap
+-from agents.watcher_loop import StepHook, append_jsonl, fsync_dir, read_jsonl
++from agents.watcher_loop import MODEL_FILES, StepHook, append_jsonl, fsync_dir, read_jsonl
+ from pool_contract import draw_key, load_rows, sha256_file, time_order_key
+ from utils import dataset_histories as histories
+ 
+@@ -395,11 +395,13 @@
+ 
+ 
+ def has_live_model(root, fit):
+-    """Only a record that is not there at all is a first deployment; a damaged one is a live model."""
++    """Only a folder with neither a record nor a model file is a first deployment. A damaged record, or
++    a model whose record is missing, is a live model that cannot be compared."""
++    record = _live_record(root, fit)
+     try:
+-        _live_record(root, fit).lstat()
++        record.lstat()
+     except FileNotFoundError:
+-        return False
++        return any(os.path.lexists(record.with_name(name)) for name in MODEL_FILES)
+     except OSError:
+         pass
+     return True
+@@ -413,6 +415,8 @@
+         kept = data.get("retrain_recipe")
+         ends = [(data.get(name) or {}).get("end_draw") for name in ("training_window", "holdout_window")]
+         sums = [(data.get(name) or {}).get("file_sha256") for name in ("lottery_data", "holdout_data")]
++    except FileNotFoundError as exc:
++        raise ValueError("the live model's record is missing") from exc
+     except (OSError, ValueError, AttributeError, RecursionError) as exc:
+         raise ValueError(f"the live model's record cannot be read ({type(exc).__name__}: {exc})") from exc
+     if not kept:
+--- a/tests/test_retrain_histories.py
++++ b/tests/test_retrain_histories.py
+@@ -1447,6 +1447,7 @@
+     from agents import watcher_trigger_approval as approval
+ 
+     Path(RECORD).unlink()
++    Path(MODEL).unlink()
+     checked.plan["hits"] = hits
+     launch = look(checked)
+     check = launch["check"]
+@@ -1465,6 +1466,32 @@
+         assert notice["code"] == "RETRAIN_REFUSED" and notice["detail"].endswith("no model goes live")
+ 
+ 
++@pytest.mark.parametrize("name", ["best_model.cbm", "best_model.pt", "best_model.pth", "best_model.txt",
++                                  "best_model.json"])
++def test_model_without_its_record_is_a_live_model_that_cannot_be_compared(checked, name):
++    """Step 5 by hand that was cut off can leave this. The new model would pass the floor."""
++    Path(RECORD).unlink()
++    Path(MODEL).rename(Path(MODEL).with_name(name))
++    folder = lambda: {path.name: digest(path) for path in Path(MODEL).parent.iterdir()}
++    before, rows = folder(), digest(SCORED)
++    launch = look(checked)
++    look(checked)
++    assert launch["outcome"] == "prevented" and launch["reason"].endswith(
++        "No comparison at 100 numbers was possible: the live model's record is missing. "
++        "Nothing was trained; the live model stays.")
++    notice, = approval_state()["notices"]
++    assert notice["code"] == "RETRAIN_REFUSED" and "the live model's record is missing" in notice["detail"]
++    assert not checked.steps() and not checked.votes() and not checked.clones()
++    assert list(before) == [name] and folder() == before and digest(SCORED) == rows
++
++
++def test_live_model_that_ends_at_the_first_held_back_draw_is_compared(checked):
++    checked.live_model(1210)        # the check holds back from draw 1,211 on
++    check = look(checked)["check"]
++    assert check["verdict"] == "not refused" and [vote[0] for vote in checked.votes()] == ["live", "new"]
++    assert check["live_model"]["made_with_draws"] == check["new_model"]["made_with_draws"] == 1210
++
++
+ @pytest.mark.parametrize("new,live,verdict", [(80, 90, "not refused"), (80, 91, "refused: worse"),
+                                               (75, 0, "not refused"), (74, 0, "refused: broken")])
+ def test_live_model_that_has_not_seen_them_is_compared(checked, new, live, verdict):
+@@ -2198,6 +2225,7 @@
+     write(clone / RECORD, side)
+     live = vote("live")
+     assert sorted(live) == sorted(votes) and live != votes
+-    assert codes == [0, 0] and "--allow-gpu" in argvs[0]       # e2e_walk_forward.py asks the same of a neural net
++    assert codes == [0, 0]
++    assert all("--allow-gpu" in argv for argv in argvs)        # e2e_walk_forward.py asks the same of a neural net
+     assert sorted(votes) == sorted((row["date"], row["session"]) for row in rows[first:])
+     assert all(len(set(order)) == 300 for order in votes.values())

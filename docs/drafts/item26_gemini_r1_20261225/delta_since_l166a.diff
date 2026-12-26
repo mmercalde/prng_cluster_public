@@ -1,0 +1,507 @@
+diff --git a/agents/retrain_check.py b/agents/retrain_check.py
+index 6a3cfa0..8fd290e 100644
+--- a/agents/retrain_check.py
++++ b/agents/retrain_check.py
+@@ -30,7 +30,12 @@ class CheckRefused(RuntimeError):
+ 
+ 
+ class Unfinished(CheckRefused):
+-    """Going live broke off and is still open. The next look takes it up; the clone stays."""
++    """Going live broke off and is still open, or it is done and Step 6 did not run."""
++    action = "WATCHER tries again at each look; repair what is named here."
++
++    def __init__(self, words, action=None):
++        super().__init__(words)
++        self.action = action or self.action
+ 
+ 
+ class WaitsForPerson(RuntimeError):
+@@ -70,6 +75,11 @@ def unfinished(directory):
+     return any(any(_phase(read_jsonl(path))) for path in Path(directory).glob("swap-*.jsonl"))
+ 
+ 
++def going_live(directory):
++    """A PROMOTING line without PROMOTED or REFUSED: no other retrain starts meanwhile."""
++    return any(_phase(read_jsonl(path))[0] for path in Path(directory).glob("swap-*.jsonl"))
++
++
+ def _remove_clone(root, directory, approval_id):
+     """Only the folder and the copies beside the live files that this request made, by full name."""
+     clone = _clone_path(root, approval_id)
+@@ -138,9 +148,11 @@ def _copy_beside(root, clone, files, old):
+         fsync_dir(target.parent)
+ 
+ 
+-def _promote(root, files):
++def _promote(root, files, old):
+     """Model, scored rows, record last: renames only. Until the record is in, Step 6 refuses the
+     folder, because the record names the sums of both others."""
++    if any(_sum(Path(root) / name) not in (want, old[name]) for name, want in files):
++        raise OSError("another model or other rows were made in the live folder right before going live")
+     for name, want in files:
+         live = Path(root) / name
+         if _sum(live) != want:
+@@ -189,11 +201,16 @@ def _finish(root, directory, approval_id, row):
+             except OSError as exc:
+                 raise Unfinished(f"{exc}; the live folder holds newer files beside files of this retrain; "
+                                  "WATCHER tries again at its next look") from exc
++        elif now[record] == files[-1][1]:
++            newer = ", ".join(name for name, want in files if now[name] not in (want, old[name]))
++            close(f"the live folder is mixed: this retrain's record is live, but these files were made after it: "
++                  f"{newer}. Step 6 refuses the folder. Step 5 by hand on the rows that are there makes it whole "
++                  "again, and so does the next retrain that goes live")
+         close("the live folder holds files that are neither the old model's nor this retrain's; "
+               "the newer live files stay and this retrain does not go live")
+     try:
+         _copy_beside(root, clone, files, old)
+-        _promote(root, files)
++        _promote(root, files, old)
+     except OSError as exc:
+         try:
+             _put_back(root, files, old)
+@@ -219,13 +236,14 @@ def _finish(root, directory, approval_id, row):
+ 
+ def recover(watcher, root, directory, state, halted):
+     """After a kill: finish a started promotion, start its Step 6 once, remove a leftover clone.
+-    Returns what a person must hear about: (approval, words, is it closed)."""
+-    from agents.watcher_trigger_approval import _child_states
++    Returns what a person must hear about: (approval, words, what happens next or None if closed)."""
++    from agents.watcher_trigger_approval import HISTORIES_PREPARING, PROMOTION_UNFINISHED, _child_states
+ 
+     problems = []
+     for path in sorted(Path(directory).glob("swap-*.jsonl")):
+         approval_id = path.stem[len("swap-"):]
+-        promoting, clone, _ = _phase(read_jsonl(path))
++        rows = read_jsonl(path)
++        promoting, clone, _ = _phase(rows)
+         launches = [decision["launch"] for decision in state["decisions"].values()
+                     if decision["approval_id"] == approval_id and decision.get("launch")]
+         try:
+@@ -236,27 +254,54 @@ def recover(watcher, root, directory, state, halted):
+                 except Unfinished:
+                     raise
+                 except CheckRefused as exc:
+-                    problems.append((approval_id, str(exc), True))
++                    problems.append((approval_id, str(exc), None))
+                     late = {"reason": f"RETRAIN_REFUSED: {exc}"}
+                 for launch in launches:         # the look that broke off had written "not finished"
+-                    if launch["outcome"] == "failed":
+-                        launch.update(late)
+-            if clone and all(child["state"] in ("ended", "launch_failed", "dead") for child in
+-                             _child_states(Path(directory), {"approval_id": approval_id}).values()):
+-                _remove_clone(root, directory, approval_id)
++                    launch.update(late if launch["outcome"] == "failed" else {"reason": late["reason"]})
++            # Cut off by a kill before PROMOTING, or right after REFUSED: nobody has been told yet.
++            cut = [] if promoting or any(row.get("event") == "PROMOTED" for row in rows) else [
++                launch for launch in launches if launch["outcome"] in ("intent", "interrupted")
++                and launch.get("reason") in (HISTORIES_PREPARING, "CHILDREN_RECONCILED")]
++            if clone or cut:
++                children = _child_states(Path(directory), {"approval_id": approval_id}).values()
++                over = all(child["state"] in ("ended", "launch_failed", "dead") for child in children)
++                if cut and children and over:
++                    why = next((row["reason"] for row in reversed(rows) if row.get("event") == "REFUSED"),
++                               "this retrain was cut off (a kill, a restart or a program error) before it went "
++                               "live and is not started again; the live model stays")
++                    problems.append((approval_id, why, None))
++                    for launch in cut:
++                        launch["reason"] = f"RETRAIN_REFUSED: {why}"
++                if clone and over:
++                    _remove_clone(root, directory, approval_id)
+         except (OSError, ValueError, KeyError, TypeError, Unfinished) as exc:
+             words = str(exc) if isinstance(exc, Unfinished) else f"{type(exc).__name__}: {exc}"
+-            problems.append((approval_id, words, False))
++            problems.append((approval_id, words, Unfinished.action))
+             continue
+         for decision in state["decisions"].values():
+             if decision["approval_id"] == approval_id and decision.get("launch"):
+                 keep_result(directory, decision)
+         row = _phase(read_jsonl(path))[2]
+         if row and watcher is not None and not halted():
+-            _step6_after_kill(watcher, path, row)
++            missing = _step6_after_kill(watcher, path, row)
++            if missing:
++                problems.append((approval_id, str(missing), missing.action))
++            for launch in launches:
++                launch["reason"] = (f"{PROMOTION_UNFINISHED}: {missing}" if missing else
++                                    "the new model is live and Step 6 ran at a later look")
++                if launch["outcome"] in ("completed", "failed", "interrupted"):
++                    launch["outcome"] = "failed" if missing else "completed"
+     return problems
+ 
+ 
++def _step6_missing(begun, why):
++    if begun:
++        return Unfinished(f"the new model is live, but Step 6 failed ({why}), so there is no new prediction",
++                          "WATCHER does not start this Step 6 again; repair what is named here and run Step 6 by hand.")
++    return Unfinished(f"the new model is live, but Step 6 did not start ({why}), so there is no new prediction",
++                      "WATCHER starts Step 6 again at each look; repair what is named here.")
++
++
+ def _step6_begun(journal):
+     """Written when Step 6's process is there. Without the line the next look starts Step 6 again."""
+     try:
+@@ -268,11 +313,13 @@ def _step6_begun(journal):
+ class _Step6Hook(StepHook):
+     """Step 6 at a later look: only its start is written, into this request's journal."""
+     list_keys = ()
++    begun = False
+ 
+     def intent(self, step, argv):
+         return "step6"
+ 
+     def started(self, key, pid):
++        self.begun = True
+         _step6_begun(self.journal)
+ 
+     def ended(self, key, rc):
+@@ -283,15 +330,24 @@ class _Step6Hook(StepHook):
+ 
+ 
+ def _step6_after_kill(watcher, path, row):
++    """None when Step 6 ran, else what he must hear."""
+     from miner import dataset_authority as DA
+ 
+     previous, force = DA.get_frozen_dataset(), getattr(watcher.config, "force_steps", None)
++    hook = _Step6Hook(path)
+     try:
+         DA.freeze_run_dataset(DA.resolve_pointer(row["snapshot"]), run_label="retrain_step6")
+         watcher.config.force_steps = {6}
+-        watcher.run_step(6, row["step6"], _loop=_Step6Hook(path))
+-    except Exception:
++        result = watcher.run_step(6, row["step6"], _loop=hook)
++        if result is None:
++            return _step6_missing(hook.begun, "Step 6 returned no result")
++        if isinstance(result, dict) and result.get("success") is False:
++            lines = result.get("reason_lines") or [result.get("error") or "no reason was given"]
++            return _step6_missing(hook.begun, f"Step 6: {lines[-1]}")
++        return None
++    except Exception as exc:
+         logger.exception("Step 6 after a finished promotion failed")
++        return _step6_missing(hook.begun, f"{type(exc).__name__}: {exc}")
+     finally:
+         watcher.config.force_steps = force
+         if previous is None:
+@@ -582,11 +638,16 @@ def run(watcher, hook, frozen, steps, *, manifest_defaults, step_params):
+     if reason:                  # Step 6 follows at the next look, when the stop is lifted.
+         hook.prevented = reason
+         return False
+-    started = hook.started
++    started, begun = hook.started, []
+ 
+-    def begun(key, pid):
++    def begin(key, pid):
++        begun.append(pid)
+         started(key, pid)
+         _step6_begun(journal)
+ 
+-    hook.started = begun
+-    return steps([6], {6: step6}, None)
++    hook.started = begin
++    if steps([6], {6: step6}, None):
++        return True
++    if hook.prevented:
++        return False
++    raise _step6_missing(begun, hook.step_failure)
+diff --git a/agents/watcher_dispatch.py b/agents/watcher_dispatch.py
+index 950bb28..ec2485d 100644
+--- a/agents/watcher_dispatch.py
++++ b/agents/watcher_dispatch.py
+@@ -82,8 +82,8 @@ class RepairableRefusal(Refused):
+ class RetrainHalted(RuntimeError):
+     """A person can submit the same approval after the stop is lifted."""
+ 
+-    def __init__(self):
+-        super().__init__("No step ran. Give the request again after the safety halt is lifted.")
++    def __init__(self, words="No step ran. Give the request again after the safety halt is lifted."):
++        super().__init__(words)
+ 
+ 
+ def _retrain_refusals():
+@@ -695,6 +695,13 @@ def dispatch_learning_loop(self, scope: str = "steps_3_5_6",
+ 
+     if steps == RETRAIN_STEPS:
+         try:
++            if _approval_hook is None:
++                from agents.retrain_check import going_live
++                from agents.watcher_trigger_approval import DIRECTORY
++
++                if going_live(Path.cwd() / DIRECTORY):
++                    raise RetrainHalted("No step ran. Another retrain is still going live; WATCHER finishes it "
++                                        "at its next look. Give the request again after that.")
+             if _approval_hook is not None and _needs_check(_approval_hook):
+                 from agents.retrain_check import CheckRefused, Unfinished, WaitsForPerson
+ 
+@@ -706,7 +713,7 @@ def dispatch_learning_loop(self, scope: str = "steps_3_5_6",
+                                            {"reason": str(exc)})
+                     _approval_hook.retrain_refusal = (str(exc), False)
+                     _approval_hook.asked_person = isinstance(exc, WaitsForPerson)
+-                    _approval_hook.unfinished = isinstance(exc, Unfinished)
++                    _approval_hook.unfinished = exc.action if isinstance(exc, Unfinished) else None
+                     return False
+             settings = None if _approval_hook is None else _approval_hook.policies
+             if enabled_policy(settings=settings, policy_path=_policy_path) is not None:
+@@ -771,19 +778,20 @@ def _dispatch_learning_steps(self, steps, scope, run_id, build_llm_context,
+             self.llm_lifecycle.stop()
+ 
+         # ── Execute step ─────────────────────────────────────────
++        raised = ""
+         try:
+             args = (step,) if params is None else (step, params[step])
+             results = (self.run_step(*args) if _approval_hook is None
+                        else self.run_step(*args, _loop=_approval_hook))
+         except Exception as e:
+             logger.error(f"[{run_id}] Step {step} exception: {e}")
+-            results = None
++            results, raised = None, f" ({type(e).__name__}: {e})"
+ 
+         if results is None:
+             if _approval_hook is not None and _approval_hook.first and not _approval_hook.prevented:
+                 _approval_hook.retrain_refusal = (f"Step {step} returned no result before launch.", False)
+             if _approval_hook is not None:
+-                _approval_hook.step_failure = f"Step {step} returned no result"
++                _approval_hook.step_failure = f"Step {step} returned no result{raised}"
+             logger.error(f"[{run_id}] Step {step} returned no results — "
+                          f"aborting loop")
+             _log_dispatch_decision(self, run_id, "learning_loop",
+diff --git a/agents/watcher_trigger_approval.py b/agents/watcher_trigger_approval.py
+index e1c4a47..f65485a 100644
+--- a/agents/watcher_trigger_approval.py
++++ b/agents/watcher_trigger_approval.py
+@@ -37,7 +37,7 @@ EVIDENCE = ("cycle_id", "stream_id", "dataset_version", "dataset_sha256",
+             "draw_id", "grade_id", "grade_state")
+ REFERENCES = ("grade_ref", "seal_ref", "seal_sha256", "receipt_ref", "receipt_sha256")
+ RETRYABLE = ("AUTHORITY_UNAVAILABLE", "RUN_BUSY", "HALTED", "CHILD_RUNNING",
+-             "REQUEST_RECEIPT_UNAVAILABLE")
++             "REQUEST_RECEIPT_UNAVAILABLE", PROMOTION_UNFINISHED)
+ 
+ 
+ def now():
+@@ -667,7 +667,9 @@ def _reconcile(directory, state, cap, *, histories_enabled=False):
+         elif children and all(c["state"] in ("ended", "launch_failed", "dead")
+                               or (c["state"] == "alive" and decision["boot_id"] != boot_id())
+                               for c in children.values()):
+-            launch.update(outcome="interrupted", reason="CHILDREN_RECONCILED", time_utc=now())
++            told = launch.get("reason")         # [item 26] what recover found out about this retrain
++            launch.update(outcome="interrupted", time_utc=now(), reason=(
++                "CHILDREN_RECONCILED" if told in (None, HISTORIES_PREPARING) else told))
+             if any(c["step"] == 5 and c["state"] != "launch_failed" for c in children.values()):
+                 _charge(state, decision, cap)
+         else:
+@@ -782,7 +784,7 @@ class ApprovalStepHook(StepHook):
+         self.begin = begin
+         self.retrain_refusal = None
+         self.asked_person = False
+-        self.unfinished = False
++        self.unfinished = None
+         self.step_failure = "no reason was given"
+ 
+     def intent(self, step, argv):
+@@ -969,7 +971,8 @@ def _launch(directory, state, decision, cap, halted, busy, launch, policy_path,
+             return _close_kept(directory, state, decision, reason)
+         if not children:
+             outcome = "prevented"
+-        notice_once(state, decision, reason)
++        notice_once(state, decision, reason, detail="This retrain is closed and did not go live; the live model "
++                    "stays." if reason == PERSON_UNAVAILABLE else None)
+     elif not children and (prepare or hook.retrain_refusal is not None):
+         if hook.retrain_refusal is None and decision["launch"]["outcome"] == "intent":
+             return "UNRESOLVED"
+@@ -990,7 +993,8 @@ def _launch(directory, state, decision, cap, halted, busy, launch, policy_path,
+         detail = hook.retrain_refusal[0]
+         code = PROMOTION_UNFINISHED if hook.unfinished else RETRAIN_REFUSED
+         reason = f"{code}: {detail}"
+-        notice_once(state, decision, code, detail=detail)
++        notice_once(state, decision, code, detail=detail,
++                    **({"action": hook.unfinished} if hook.unfinished else {}))
+     elif any(c["state"] == "dead" for c in children.values()):
+         reason = "CHILD_EXIT_UNRECORDED"
+     decision["launch"].update(outcome=outcome, n1_run_id=run_id, time_utc=now(), reason=reason)
+@@ -1092,12 +1096,11 @@ def _recover_swaps(root, directory, recover):
+     """[item 26] A promotion that a kill broke off is finished whoever approves now."""
+     state = _state(directory)
+     count, before = len(state["notices"]), digest(state)
+-    for approval_id, detail, closed in recover(root, directory, state):
+-        if closed:
++    for approval_id, detail, action in recover(root, directory, state):
++        if action is None:
+             notice_once(state, {"approval_id": approval_id}, RETRAIN_REFUSED, detail=detail)
+         else:
+-            notice_once(state, {"approval_id": approval_id}, PROMOTION_UNFINISHED, detail=detail,
+-                        action="WATCHER tries again at each look; repair what is named here.")
++            notice_once(state, {"approval_id": approval_id}, PROMOTION_UNFINISHED, detail=detail, action=action)
+     if digest(state) != before:
+         _publish(directory, state, count)
+ 
+@@ -1135,6 +1138,10 @@ def process(root, pending_path, *, halted, busy, launch, request_path=None, poli
+             before = digest(state)
+             blocker = (_reconcile(directory, state, cap, histories_enabled=_prepares_histories(policies))
+                        if cap is not None else "INVALID_LIMITS")
++            from agents.retrain_check import going_live
++
++            if blocker is None and going_live(directory):
++                blocker = PROMOTION_UNFINISHED
+             if digest(state) != before:
+                 _publish(directory, state, count)
+             if _legacy_pending(Path(pending_path)) or _legacy_pending(root / APPROVAL_REQUEST_FILE):
+diff --git a/tests/test_retrain_histories.py b/tests/test_retrain_histories.py
+index fd1662c..5a88ddd 100644
+--- a/tests/test_retrain_histories.py
++++ b/tests/test_retrain_histories.py
+@@ -1713,6 +1713,147 @@ def test_newer_live_model_is_not_overwritten(checked, monkeypatch, at, made):
+     notice, = approval_state()["notices"]
+     assert notice["code"] == "RETRAIN_REFUSED" and "newer live files stay" in notice["detail"]
+     assert "6 live" not in checked.steps()
++    assert not retrain_check.unfinished("watcher_trigger_approvals")    # REFUSED closes the promotion
++
++
++def test_rows_made_by_hand_beside_this_retrains_record_are_told_as_mixed(checked, monkeypatch):
++    from agents import retrain_check
++
++    seen = []
++    killed(checked, monkeypatch, retrain_check.os, "replace",
++           lambda args: str(args[0]).endswith(".promote") and (seen.append(1) or len(seen) == 4))
++    write("later.json", [9, 9, 9])
++    checked.watcher.run_step(3, {"step2_apply": "on", "holdout_history": "later.json"})
++    for _ in range(2):
++        look(checked)
++    notice, = approval_state()["notices"]
++    assert "the live folder is mixed" in notice["detail"] and SCORED in notice["detail"]
++    assert "Step 6 refuses the folder. Step 5 by hand" in notice["detail"]
++    assert "does not go live" not in notice["detail"] and "6 live" not in checked.steps()
++    assert notice["detail"] in watcher_records()[0]["launch"]["reason"]
++
++
++def test_model_made_right_before_the_first_rename_stays(checked, monkeypatch):
++    from agents import retrain_check
++
++    real, calls = retrain_check._copy_beside, []
++
++    def copy(*args):
++        real(*args)
++        calls.append(1)
++        if len(calls) == 2:
++            record = json.loads(Path(RECORD).read_text())
++            write(RECORD, dict(record, made="by hand"))
++            checked.old = checked.live()
++
++    monkeypatch.setattr(retrain_check, "_copy_beside", copy)
++    assert "right before going live; the live model stays" in look(checked)["reason"]
++    assert checked.live() == checked.old and not checked.clones() and not leftovers()
++
++
++@pytest.mark.parametrize("killed_first", [False, True])
++@pytest.mark.parametrize("how", ["raises", "refused", "fails"])
++def test_step6_that_does_not_run_is_told_once(checked, monkeypatch, how, killed_first):
++    from agents import retrain_check
++
++    if killed_first:
++        killed(checked, monkeypatch, retrain_check, "append_jsonl", lambda args: args[1]["event"] == "PROMOTED")
++    real, tries = checked.watcher.run_step, []
++
++    def step(number, params=None, *, _loop=None):
++        if number != 6:
++            return real(number, params, _loop=_loop)
++        tries.append(1)
++        if how == "raises":
++            raise RuntimeError("made-up reason")
++        if how == "fails":
++            key = _loop.intent(6, ["synthetic"])
++            _loop.started(key, 99999999)
++            _loop.ended(key, 1)
++        return {"success": False, "error": "made-up reason"}
++
++    checked.watcher.run_step = step
++    for _ in range(3):
++        launch = look(checked)
++    words = "Step 6 failed" if how == "fails" else "Step 6 did not start"
++    notice, = approval_state()["notices"]
++    for text in (notice["detail"], launch["reason"]):
++        assert f"the new model is live, but {words}" in text and "made-up reason" in text
++    assert len(tries) == (1 if how == "fails" else 3)
++    assert_whole(checked)
++    checked.watcher.run_step = real
++    launch = look(checked)
++    if how != "fails":
++        assert checked.steps() == FULL and launch["outcome"] == "completed"
++        assert launch["reason"] == "the new model is live and Step 6 ran at a later look"
++    assert len(approval_state()["notices"]) == 1
++
++
++@pytest.mark.parametrize("person", [False, True])
++def test_no_second_retrain_starts_while_one_is_going_live(checked, monkeypatch, person):
++    from agents import retrain_check
++    from agents import watcher_trigger_approval as approval
++
++    real, seen = retrain_check.os.replace, []
++
++    def replace(source, target):
++        if str(source).endswith(".promote"):
++            seen.append(1)
++        if (len(seen) >= 3 and str(source).endswith(".promote")) or str(source).endswith(".before"):
++            raise OSError(5, "made-up disk error")
++        return real(source, target)
++
++    with monkeypatch.context() as patch:
++        patch.setattr(retrain_check.os, "replace", replace)
++        look(checked)
++        half = checked.live()
++        if person:
++            with pytest.raises(dispatch.RetrainHalted, match="Another retrain is still going live"):
++                dispatch.dispatch_learning_loop(checked.watcher, "steps_3_5_6", _person_approval=True)
++        else:
++            authority = approval.read_authority(Path("."))
++            grade = dict(authority["grades"][0], cycle_id="cycle-2", draw_id="2022-01-26:midday")
++            patch.setattr(approval, "read_authority", lambda root, request=None: {
++                "grades": [authority["grades"][0], grade], "charges": [],
++                "current": dict(authority["current"], cycle_id="cycle-2", draw_id="2022-01-26:midday")})
++            approval.write_bound(checked.workspace, dict(checked.request, request_id="second", evaluation={
++                "should_trigger": True, "action": "learning_loop"}),
++                {"provenance": "accepted", "evidence": grade}, checked.settings)
++            for _ in range(2):
++                look(checked)
++            first, second = watcher_records()
++            assert second["outcome"] == "pending" and second["reason"] == "RETRAIN_PROMOTION_UNFINISHED"
++            assert [row["code"] for row in approval_state()["notices"]] == ["RETRAIN_PROMOTION_UNFINISHED"] * 2
++        assert checked.steps() == FULL[:4] and checked.live() == half and leftovers() and checked.clones()
++        patch.setattr(retrain_check.os, "replace", real)
++        look(checked)
++        assert not retrain_check.going_live("watcher_trigger_approvals")
++        assert_whole(checked)
++        assert checked.steps()[:5] == FULL
++        if not person:              # the disk works again: the second one is no longer held for this
++            assert watcher_records()[1]["reason"] != "RETRAIN_PROMOTION_UNFINISHED"
++
++
++@pytest.mark.parametrize("at", ["twin", "COPIES", "REFUSED"])
++def test_retrain_cut_off_before_it_went_live_is_told_once(checked, monkeypatch, at):
++    from agents import retrain_check
++
++    if at == "twin":
++        killed(checked, monkeypatch, retrain_check, "_bundle", lambda args: True)
++    elif at == "COPIES":
++        killed(checked, monkeypatch, retrain_check, "append_jsonl", lambda args: args[1]["event"] == "COPIES")
++    else:                           # the refusal was written down, but he had not been told
++        with monkeypatch.context() as patch:
++            patch.setattr(retrain_check, "_promote", lambda *args: (_ for _ in ()).throw(OSError("made-up fault")))
++            killed(checked, patch, retrain_check, "append_jsonl", lambda args: args[1]["event"] == "REFUSED")
++    for _ in range(3):
++        launch = look(checked)
++    notice, = approval_state()["notices"]
++    assert notice["code"] == "RETRAIN_REFUSED" and notice["detail"].endswith("the live model stays")
++    assert ("made-up fault" if at == "REFUSED" else "was cut off") in notice["detail"]
++    assert launch["outcome"] == "interrupted" and launch["reason"] == f"RETRAIN_REFUSED: {notice['detail']}"
++    assert approval_state()["limits"]["global"]["streak"] == 1      # it still counts, as before
++    assert checked.live() == checked.old and not checked.clones() and not leftovers()
+ 
+ 
+ def after(case, count, act):
+diff --git a/tests/test_retrain_swap.py b/tests/test_retrain_swap.py
+index 9b7dda0..e50815b 100644
+--- a/tests/test_retrain_swap.py
++++ b/tests/test_retrain_swap.py
+@@ -396,3 +396,5 @@ def test_recipe_names_every_program_the_step3_script_starts():
+     assert "generate_step3_scoring_jobs.py" in started
+     assert started - {"step23_endpoints.py"} <= set(rs.PROGRAMS)     # that one only finds the rigs' addresses
+     assert all(list(root.glob(name)) for name in rs.PROGRAMS)
++    # What those programs load themselves: the training target, and the trials of a neural net.
++    assert {"holdout_quality.py", "subprocess_trial_coordinator.py"} <= set(rs.PROGRAMS)

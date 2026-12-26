@@ -1,0 +1,2055 @@
+diff --git a/tests/test_retrain_histories.py b/tests/test_retrain_histories.py
+index b80d9bd..5a88ddd 100644
+--- a/tests/test_retrain_histories.py
++++ b/tests/test_retrain_histories.py
+@@ -151,9 +151,9 @@ def test_refusal_before_any_child(retrain, monkeypatch, caplog, fault):
+     elif fault == "transport":
+         path = retrain.manifest_dir / "full_scoring.json"
+         manifest = json.loads(path.read_text())
+-        manifest["default_params"]["step2_apply"] = "off"
++        del manifest["default_params"]["step2_apply"]   # WATCHER would drop the request's value
+         write(path, manifest)
+-        expected = "step2_apply"
++        expected = "lacks step2_apply"
+     else:
+         real_build = histories.build_from_frozen
+ 
+@@ -324,7 +324,7 @@ def test_named_refusal_at_entry(retrain, monkeypatch, caplog, entry, field):
+         if field == "default_params":
+             manifest[field] = []
+         elif field == "step2_apply":
+-            manifest["default_params"][field] = "off"
++            del manifest["default_params"][field]
+         else:
+             from utils import step2_config
+ 
+@@ -490,7 +490,7 @@ def watcher_request(case, monkeypatch, *, evidence_ref=None):
+     current = dict(grade, grade_ref="synthetic-grade", seal_ref="synthetic-seal",
+                    seal_sha256="b" * 64, receipt_ref="synthetic-receipt", receipt_sha256="c" * 64)
+     monkeypatch.setattr(approval, "read_authority",
+-                        lambda root: {"grades": [grade], "current": current, "charges": []})
++                        lambda root, request=None: {"grades": [grade], "current": current, "charges": []})
+     request = dict(case.request, evaluation={"should_trigger": True, "action": "learning_loop"})
+     path, _, sha = approval.write_bound(case.workspace, request,
+                                         {"provenance": "accepted", "evidence": grade}, settings)
+@@ -675,7 +675,7 @@ def next_watcher_request(case, monkeypatch, request):
+                  grade_id="d" * 64, draw_id="2024-01-10:midday")
+     current = dict(old["current"], **{k: grade[k] for k in ("cycle_id", "grade_id", "draw_id")})
+     monkeypatch.setattr(approval, "read_authority",
+-                        lambda root: dict(old, current=current, grades=[*old["grades"], grade]))
++                        lambda root, request=None: dict(old, current=current, grades=[*old["grades"], grade]))
+     request = dict(request, evaluation={"should_trigger": True, "action": "learning_loop"})
+     approval.write_bound(case.workspace, request,
+                          {"provenance": "accepted", "evidence": grade}, case.settings)
+@@ -722,7 +722,7 @@ def test_real_reservation_refusal(retrain, monkeypatch, caplog, entry):
+ @pytest.mark.parametrize("fault,phrase,phase", [
+     ("draw", "does not contain requested draw", "prevented"),
+     ("binding", "requires a version binding", "prevented"),
+-    ("settings", "step2_apply=on", "approved"),
++    ("settings", "lacks step2_apply", "approved"),
+ ])
+ def test_refusal_uses_no_cooldown(retrain, monkeypatch, caplog, fault, phrase, phase):
+     good = json.loads(json.dumps(retrain.request))
+@@ -736,7 +736,8 @@ def test_refusal_uses_no_cooldown(retrain, monkeypatch, caplog, fault, phrase, p
+     elif fault == "binding":
+         retrain.request.pop("retrain_grade")
+     else:
+-        write(manifest, {"default_params": dict(json.loads(saved)["default_params"], step2_apply="off")})
++        write(manifest, {"default_params": {key: value for key, value in
++                                            json.loads(saved)["default_params"].items() if key != "step2_apply"}})
+ 
+     watcher_request(retrain, monkeypatch, evidence_ref=evidence)
+     journal_steps(retrain)
+@@ -954,3 +955,1062 @@ def test_mode_off_after_entry_validation_refuses_dispatch(retrain, monkeypatch,
+     assert not ok and len(archived) == 1
+     assert not retrain.calls
+     assert "mode changed before dispatch" in caplog.text
++
++
++def test_repeated_preflight_refusal_does_not_build_histories(retrain, monkeypatch):
++    from utils import dataset_histories
++
++    builds = []
++    build = dataset_histories.build_from_frozen
++
++    def record_build(*args, **kwargs):
++        builds.append(args)
++        return build(*args, **kwargs)
++
++    monkeypatch.setattr(dataset_histories, "build_from_frozen", record_build)
++    watcher_request(retrain, monkeypatch)
++    journal_steps(retrain)
++    for name in ("reinforcement.json", "full_scoring.json"):
++        manifest = retrain.manifest_dir / name
++        saved = manifest.read_bytes()
++        write(manifest, {"default_params": {key: value for key, value in
++                                            json.loads(saved)["default_params"].items() if key != "step2_apply"}})
++        for _ in range(2):
++            dispatch._scan_watcher_requests(retrain.watcher)
++        manifest.write_bytes(saved)
++    assert not builds
++    assert not list((retrain.workspace / "watcher_requests").glob("learning_*"))
++    notices = [n for n in approval_state()["notices"] if n["code"] == "RETRAIN_REFUSED"]
++    assert len(notices) == 2
++    assert all(n["action"] for n in notices)
++    assert {n["detail"].split()[1] for n in notices} == {"3", "5"}
++
++
++def test_unlisted_preflight_error_holds_without_silent_retry(retrain, monkeypatch):
++    watcher_request(retrain, monkeypatch)
++    journal_steps(retrain)
++    attempts = []
++
++    def fail(*args):
++        attempts.append(args)
++        raise RecursionError("synthetic nested manifest")
++
++    monkeypatch.setattr(dispatch, "_request_step_params", fail)
++    for _ in range(3):
++        dispatch._scan_watcher_requests(retrain.watcher)
++    assert len(attempts) == 1
++    assert not retrain.calls
++    notices = [n for n in approval_state()["notices"] if n["code"] == "RETRAIN_REFUSED"]
++    assert len(notices) == 1 and "RecursionError" in notices[0]["detail"]
++    assert "new" in notices[0]["action"]
++
++
++@pytest.mark.parametrize(("margin", "floor", "reason"), [
++    (None, None, "missing loss margin and broken hit floor"),
++    (None, 1, "missing loss margin"),
++    (0, None, "missing broken hit floor"),
++])
++def test_missing_replay_handoff_preserves_incumbent(retrain, monkeypatch, margin, floor, reason):
++    retrain.settings["retrain_swap"] = {"holdback_draws": 300, "watch_draws": 300,
++                                        "k_record": 20, "k_worse": 100, "k_broken": 300,
++                                        "broken_floor": floor, "loss_margin": margin}
++    watcher_request(retrain, monkeypatch)
++    journal_steps(retrain)
++    live = retrain.workspace / "synthetic-incumbent.bin"
++    live.write_bytes(b"incumbent")
++    dispatch._scan_watcher_requests(retrain.watcher)
++    assert not retrain.calls
++    assert live.read_bytes() == b"incumbent"
++    row, = watcher_records()
++    assert f"RETRAIN_SWAP_UNDECIDED: {reason}" in row["launch"]["reason"]
++    dispatch._scan_watcher_requests(retrain.watcher)
++    notices = [notice for notice in approval_state()["notices"] if notice["code"] == "RETRAIN_REFUSED"]
++    assert len(notices) == 1
++    assert reason in notices[0]["detail"]
++
++
++@pytest.mark.parametrize("entry", ["cli", "daemon", "manager"])
++def test_damaged_pending_approval_policy_preserves_request(retrain, monkeypatch, entry):
++    import chapter_13_triggers as c13
++
++    policy = Path("watcher_policies.json")
++    write(retrain.pending, retrain.request)
++    if entry == "daemon":
++        run_pending = dispatch.run_pending
++
++        def damage_at_handoff(*args, **kwargs):
++            policy.write_text("{")
++            return run_pending(*args, **kwargs)
++
++        monkeypatch.setattr(dispatch, "run_pending", damage_at_handoff)
++    else:
++        policy.write_text("{")
++    if entry == "cli":
++        assert cli(retrain, monkeypatch, "--approve") == 2
++    elif entry == "daemon":
++        assert retrain.watcher._poll_pending_approval()
++    else:
++        monkeypatch.setattr(c13, "APPROVAL_REQUEST_FILE", str(retrain.pending))
++        manager = object.__new__(c13.Chapter13TriggerManager)
++        manager.policies_path = "watcher_policies.json"
++        manager.watcher_agent = retrain.watcher
++        manager._record_trigger = lambda *_: pytest.fail("approval archived")
++        assert not manager.approve_request()
++    assert not retrain.calls
++    assert json.loads(retrain.pending.read_bytes()) == retrain.request
++
++
++def test_manager_uses_configured_retrain_histories_policy(retrain, monkeypatch):
++    import chapter_13_triggers as c13
++
++    custom = retrain.workspace / "chapter-policy.json"
++    write(custom, retrain.settings)
++    write("watcher_policies.json", {"retrain_histories": {"mode": "off"},
++                                     "trigger_approver": {"retrain": "watcher"}})
++    write(retrain.pending, retrain.request)
++    monkeypatch.setattr(c13, "APPROVAL_REQUEST_FILE", str(retrain.pending))
++    manager = object.__new__(c13.Chapter13TriggerManager)
++    manager.policies_path = custom
++    manager.watcher_agent = retrain.watcher
++    manager.cooldown = SimpleNamespace(save=lambda: None)
++    manager._record_trigger = lambda _: None
++    assert manager.approve_request()
++    assert [step for step, _ in retrain.calls] == [3, 5, 6]
++    assert retrain.calls[-1][1]["lottery_history"] == str(retrain.dataset)
++
++
++@pytest.mark.parametrize("failure", ["io", "invalid-mode"])
++def test_watcher_preparation_failures_keep_approval(retrain, monkeypatch, failure):
++    if failure == "invalid-mode":
++        retrain.settings["retrain_histories"]["mode"] = "invalid"
++    watcher_request(retrain, monkeypatch)
++    journal_steps(retrain)
++    if failure == "io":
++        def unreadable(*args, **kwargs):
++            raise OSError("fixture history temporarily unreadable")
++
++        monkeypatch.setattr(dispatch.histories, "build_from_frozen", unreadable)
++    dispatch._scan_watcher_requests(retrain.watcher)
++    row, = watcher_records()
++    assert row["launch"]["outcome"] == ("approved" if failure == "io" else "prevented")
++    detail = row["launch"]["reason"]
++    assert ("fixture history temporarily unreadable" if failure == "io"
++            else "retrain_histories.mode must be") in detail
++    assert approval_state()["limits"]["global"]["approved_at_draw"] is None
++    assert not retrain.calls
++
++
++@pytest.mark.parametrize("stop", ["before-dispatch", "after-step-3"])
++def test_watcher_stop_distinguishes_unstarted_approval(retrain, monkeypatch, stop):
++    watcher_request(retrain, monkeypatch)
++    journal_steps(retrain)
++    halt = Path(retrain.watcher.config.halt_file)
++    if stop == "before-dispatch":
++        original = dispatch.dispatch_learning_loop
++
++        def halt_before_dispatch(*args, **kwargs):
++            halt.touch()
++            return original(*args, **kwargs)
++
++        monkeypatch.setattr(dispatch, "dispatch_learning_loop", halt_before_dispatch)
++    else:
++        step = retrain.watcher.run_step
++
++        def halt_after_step(*args, **kwargs):
++            result = step(*args, **kwargs)
++            halt.touch()
++            return result
++
++        retrain.watcher.run_step = halt_after_step
++    dispatch._scan_watcher_requests(retrain.watcher)
++    row, = watcher_records()
++    if stop == "before-dispatch":
++        assert row["launch"]["outcome"] == "approved"
++        assert approval_state()["limits"]["global"]["approved_at_draw"] is None
++        assert not retrain.calls
++    else:
++        assert row["launch"]["outcome"] == "failed"
++        assert retrain.calls == [3]
++        assert approval_state()["limits"]["global"]["approved_at_draw"] == 1
++        assert all("No step ran" not in str(notice) for notice in approval_state()["notices"])
++
++
++def test_watcher_dispatch_uses_approval_policy_snapshot(retrain, monkeypatch):
++    watcher_request(retrain, monkeypatch)
++    journal_steps(retrain)
++    read_policy = dispatch.enabled_policy
++
++    def require_snapshot(*args, **kwargs):
++        assert kwargs.get("settings") is not None
++        return read_policy(*args, **kwargs)
++
++    monkeypatch.setattr(dispatch, "enabled_policy", require_snapshot)
++    dispatch._scan_watcher_requests(retrain.watcher)
++    assert retrain.calls == [3, 5, 6]
++
++
++def test_bound_request_preserves_existing_freeze(retrain):
++    pointer = retrain.request["retrain_grade"]["snapshot_pointer"]["path"]
++    existing = authority.resolve_pointer(pointer)
++    authority.freeze_run_dataset(existing)
++    assert run(retrain)
++    assert authority.get_frozen_dataset() is existing
++
++
++def test_refused_request_binding_removes_new_snapshot(retrain):
++    ref = retrain.request["retrain_grade"]
++    assert dispatch.publish_request_binding({
++        "dataset_pointer": ref["snapshot_pointer"]["path"],
++        "grading_version_id": ref["version_id"],
++        "grading_dataset_sha256": ref["dataset_sha256"],
++        "due_target": {"date": "2024-01-10", "session": "evening"},
++    }, retrain.workspace) is None
++    assert not list(retrain.workspace.glob("retrain_snapshot_*.json"))
++
++
++# ------------------------------------------------------------------ M1 item 26: check, then live
++VOTES = """import json, sys
++at = sys.argv.index("--history")
++assert "--allow-gpu" not in sys.argv
++arg = dict(zip(sys.argv[1:at:2], sys.argv[2:at:2]))
++assert arg["--seal-from"] == arg["--data-cutoff-index"] == arg["--block-start"]
++assert sum(len(json.load(open(name))) for name in sys.argv[at + 1:]) == int(arg["--seal-from"])
++rows, first = json.load(open(arg["--dataset"])), int(arg["--block-start"])
++plan = json.load(open("plan.json"))
++import os
++os.mkdir(arg["--out-dir"])
++with open(arg["--out-dir"] + "/pools.jsonl", "w") as out:
++    for i in range(first, int(arg["--block-end"])):
++        order = [v for v in range(1000) if v != rows[i]["draw"]]
++        order.insert(0 if len(rows) - i <= plan["hits"] else 600, rows[i]["draw"])
++        votes = [-(5001)] * 1000
++        for rank, value in enumerate(order[:plan["voted"]], 1):
++            votes[value] = -rank
++        out.write(json.dumps({"target": {k: rows[i][k] for k in ("date", "session")}, "abstain": False,
++                              "dataset_sha256": plan["dataset_sha256"], "value_scores": votes}) + "\\n")
++"""
++MODEL, RECORD = "models/reinforcement/best_model.txt", "models/reinforcement/best_model.meta.json"
++SCORED, BINDING = "survivors_with_scores.json", "survivors_with_scores.step2_binding.json"
++
++
++@pytest.fixture
++def checked(retrain, monkeypatch):
++    """The retrain fixture with 1,511 draws, the shipped limits and stand-ins for Steps 3, 5, 6,
++    the harness and the clone maker. Every file is under tmp_path; the clone sits beside it."""
++    import datetime
++    import shutil
++
++    from agents import retrain_check, retrain_swap
++
++    root = retrain.workspace / "live"
++    root.mkdir()
++    for path in list(retrain.workspace.iterdir()):
++        if path != root:
++            path.rename(root / path.name)
++    monkeypatch.chdir(root)
++    retrain.workspace, retrain.manifest_dir = root, root / "agent_manifests"
++    retrain.pending = root / "pending.json"
++    retrain.watcher.config.manifests_dir = str(root / "agent_manifests")
++    retrain.watcher.config.halt_file = "relative_halt"
++    retrain.watcher.config.pending_approval_file = str(retrain.pending)
++    # Evening stands before midday in the file; the last date has a midday only.
++    rows = []
++    for i in range(755):
++        day = str(datetime.date(2020, 1, 1) + datetime.timedelta(days=i))
++        rows += [{"date": day, "session": s, "draw": (7 * i + n) % 1000} for n, s in enumerate(("evening", "midday"))]
++    rows.append({"date": "2022-01-25", "session": "midday", "draw": 5})
++    raw = json.dumps(rows).encode()
++    sha = hashlib.sha256(raw).hexdigest()
++    vid = f"daily3-20240110T000000000000Z-{sha[:12]}"
++    retrain.dataset = root / f"{vid}.json"
++    retrain.dataset.write_bytes(raw)
++    snapshot = root / "snapshot.json"
++    write(snapshot, dict(manifest_schema_version=1, version_id=vid, filename=retrain.dataset.name,
++                         sha256=sha, size_bytes=len(raw), record_count=len(rows)))
++    retrain.request["retrain_grade"] = {
++        "snapshot_pointer": {"path": str(snapshot), "sha256": digest(snapshot)}, "version_id": vid,
++        "dataset_sha256": sha, "target": {"date": "2022-01-25", "session": "midday"}}
++    for name in ("full_scoring", "reinforcement"):      # as shipped: the manifests do not say "on"
++        path = root / "agent_manifests" / f"{name}.json"
++        write(path, {"default_params": dict(json.loads(path.read_text())["default_params"], step2_apply=None)})
++    for name in retrain_swap.PROGRAMS:
++        path = root / name.replace("*", "fixture")
++        path.parent.mkdir(parents=True, exist_ok=True)
++        path.write_text(f"synthetic {name}")
++    write("reinforcement_engine_config.json", {})
++    retrain.settings["retrain_swap"] = json.loads(
++        (Path(__file__).resolve().parents[1] / "watcher_policies.json").read_text())["retrain_swap"]
++    retrain.plan = {"hits": 75, "voted": 700, "dataset_sha256": sha}
++    retrain.log, retrain.step5_fault = root / "steps.log", None
++
++    def make_clone(source, clone):
++        shutil.copytree(source / "agent_manifests", clone / "agent_manifests")
++        for name in retrain_swap.PROGRAMS:
++            name = name.replace("*", "fixture")
++            (clone / name).parent.mkdir(parents=True, exist_ok=True)
++            shutil.copyfile(source / name, clone / name)
++        (clone / "scripts/diagnostics").mkdir(parents=True)
++        (clone / "scripts/diagnostics/e2e_vote_harness.py").write_text(VOTES)
++        write(clone / "plan.json", retrain.plan)
++
++    def step(number, params, *, _loop):
++        from utils.step2_config import load_pinned
++
++        here = Path.cwd()
++        with open(retrain.log, "a") as log:
++            log.write(f"{number} {'live' if here == root else 'clone'}\n")
++        key = _loop.intent(number, ["synthetic"]) if _loop else None
++        if key:
++            _loop.started(key, 99999999)
++        train(number, params, load_pinned("config.json").step5_record())
++        if number == 5 and here != root and retrain.step5_fault:
++            record = json.loads(Path(RECORD).read_text())
++            retrain.step5_fault(record["data_context"])
++            write(RECORD, record)
++        if key:
++            _loop.ended(key, 0)
++        return {"success": True}
++
++    def train(number, params, step2):
++        if number == 3:
++            assert params["step2_apply"] == "on"
++            write(SCORED, [{"seed": 1, "labels": digest(params["holdout_history"])}])
++            write(BINDING, {"scored": digest(SCORED)})
++        elif number == 5:
++            Path(MODEL).parent.mkdir(parents=True, exist_ok=True)
++            Path(MODEL).write_text("model of " + digest(SCORED))
++            recipe = retrain_swap.recipe_of(Path.cwd(), step2, {"step2_apply": params["step2_apply"]})
++            write(RECORD, {"checkpoint_path": MODEL, "step5_identity": {"checkpoint_sha256": digest(MODEL)},
++                           "data_context": {"retrain_recipe": recipe,
++                                            "training_input": {"file_sha256": digest(SCORED), "rows": 1},
++                                            "lottery_data": {"file_sha256": digest(params["lottery_data"])},
++                                            "holdout_data": {"file_sha256": digest(params["holdout_history"])}}})
++        else:
++            assert params == {"lottery_history": str(retrain.dataset)}
++            write("prediction.txt", {"model": digest(MODEL)})
++
++    monkeypatch.setattr(retrain_check, "_make_clone", make_clone)
++    monkeypatch.setattr(retrain_swap, "verify_step6_bundle", lambda where, names, sums, timeout:
++                        retrain_swap.verify_bundle(where, names, sums, lambda paths: True))
++    monkeypatch.setattr(retrain_swap, "ordering_from_value_scores",
++                        lambda votes, _, size, real=retrain_swap.ordering_from_value_scores: real(votes, 5000, size))
++    retrain.watcher.run_step = lambda number, params=None, *, _loop=None: step(number, params, _loop=_loop)
++    # The live model: made by the same recipe, on older draws.
++    history = root / "old.json"
++    write(history, [1, 2])
++    from utils.step2_config import load_pinned
++    for number in (3, 5):
++        train(number, {"step2_apply": "on", "holdout_history": history, "lottery_data": history},
++              load_pinned("config.json").step5_record())
++    watcher_request(retrain, monkeypatch)
++    retrain.live = lambda: {name: digest(root / name) for name in (MODEL, BINDING, SCORED, RECORD)}
++    retrain.old = retrain.live()
++    retrain.clones = lambda: list(root.parent.glob("live_retrain_*"))
++    retrain.steps = lambda: retrain.log.read_text().splitlines() if retrain.log.exists() else []
++    return retrain
++
++
++def look(case):
++    dispatch._scan_watcher_requests(case.watcher)
++    return watcher_records()[0]["launch"]
++
++
++def assert_whole(case):
++    record = json.loads(Path(RECORD).read_text())
++    live = case.live()
++    assert record["step5_identity"]["checkpoint_sha256"] == live[MODEL]
++    assert record["data_context"]["training_input"]["file_sha256"] == live[SCORED]
++    assert json.loads(Path(BINDING).read_text())["scored"] == live[SCORED]
++
++
++TWIN, FULL = ["3 clone", "5 clone"], ["3 clone", "5 clone", "3 clone", "5 clone", "6 live"]
++
++
++def test_checked_retrain_goes_live_by_itself(checked, capsys):
++    launch = look(checked)
++    assert launch["outcome"] == "completed", launch
++    assert checked.steps() == FULL                       # two trainings
++    assert_whole(checked)
++    assert all(new != old for new, old in zip(checked.live().values(), checked.old.values()))
++    check = launch["check"]
++    assert check["verdict"] == "not refused"
++    assert check["totals"]["300"]["challenger_hits"] == 75
++    assert check["totals"]["100"]["incumbent_hits"] == check["totals"]["100"]["challenger_hits"]
++    assert check["totals"]["100"]["difference"] == 0
++    assert "difference 0 by construction" in check["incumbent"]
++    assert check["last_held_back"] == ["2022-01-25", "midday"] and check["held_back_draws"] == 300
++    assert "not known" in check["search"]
++    assert dict(launch["promoted"]["files"]) == checked.live()
++    assert not checked.clones()
++    printed = capsys.readouterr().out
++    assert "300-number pool: 75 of 300 (floor 75)" in printed and "twin trained without the last 301" in printed
++    assert "better" not in printed and "improved" not in printed
++    look(checked)
++    assert checked.steps() == FULL
++
++
++@pytest.mark.parametrize("hits,voted,words", [(74, 700, "refused: broken"), (80, 299, "Only 299")])
++def test_refused_or_undecided_keeps_live(checked, hits, voted, words):
++    checked.plan.update(hits=hits, voted=voted)
++    launch = look(checked)
++    assert words in launch["reason"]
++    assert launch["outcome"] == "failed"
++    assert checked.steps() == TWIN                        # one training
++    assert checked.live() == checked.old and not checked.clones()
++    if hits == 74:
++        assert launch["check"]["totals"]["300"]["challenger_hits"] == 74
++    state = approval_state()
++    assert [n["code"] for n in state["notices"]] == ["RETRAIN_REFUSED"]
++    assert state["limits"]["global"]["streak"] == 1
++
++
++@pytest.mark.parametrize("change,why", [
++    ("not-kept", "the live model's recipe is not kept"),
++    ("step5-setting", "the recipe has changed since the live model was made"),
++    ("damaged-record", "the live model's record cannot be read"),
++    ("other-pin", "pin"),
++    ("clone", "the clone was not made: disk full"),
++])
++def test_no_comparison_possible_keeps_live(checked, monkeypatch, change, why):
++    from agents import retrain_check
++    from agents import watcher_trigger_approval as approval
++
++    record = Path(RECORD).read_bytes()
++    manifest = checked.manifest_dir / "reinforcement.json"
++    settings = manifest.read_bytes()
++    pin = Path("config.json").read_bytes()
++    make_clone = retrain_check._make_clone
++    if change == "not-kept":
++        kept = json.loads(record)
++        del kept["data_context"]["retrain_recipe"]
++        write(RECORD, kept)
++    elif change == "damaged-record":
++        Path(RECORD).write_text("{")
++    elif change == "other-pin":
++        write("config.json", {"another": "choice"})
++    elif change == "clone":
++        def full(source, clone):
++            raise OSError("the clone was not made: disk full")
++        monkeypatch.setattr(retrain_check, "_make_clone", full)
++    else:
++        write(manifest, {"default_params": dict(json.loads(settings)["default_params"], trials=21)})
++    before = checked.live()
++    launch = look(checked)
++    assert launch["outcome"] == "prevented"
++    assert "No comparison at 100 numbers was possible: " in launch["reason"] and why in launch["reason"]
++    assert launch["reason"].endswith("Nothing was trained; the live model stays.")
++    notice, = approval_state()["notices"]
++    assert notice["code"] == "RETRAIN_REFUSED" and why in notice["detail"]
++    assert "--approve" not in notice["action"]
++    # The same request is not taken up again, also when the cause is gone.
++    assert checked.live() == before
++    Path(RECORD).write_bytes(record)
++    manifest.write_bytes(settings)
++    Path("config.json").write_bytes(pin)
++    monkeypatch.setattr(retrain_check, "_make_clone", make_clone)
++    look(checked)
++    assert len(approval_state()["notices"]) == 1
++    assert not checked.steps() and checked.live() == checked.old and not checked.clones()
++    assert not Path(approval.APPROVAL_REQUEST_FILE).exists()
++
++
++def test_no_live_model_waits_for_the_person(checked):
++    from agents import retrain_check
++    from agents import watcher_trigger_approval as approval
++
++    Path(RECORD).unlink()
++    for _ in range(2):
++        launch = look(checked)
++    assert launch["outcome"] == "prevented" and "There is no live model" in launch["reason"]
++    assert not checked.steps() and not Path(RECORD).exists() and not checked.clones()
++    notice, = approval_state()["notices"]
++    assert notice["detail"] == retrain_check.WAITS and "--approve" in notice["action"]
++    # His own approval works while the switch stays at watcher.
++    slot = Path(approval.APPROVAL_REQUEST_FILE)
++    request = json.loads(slot.read_text())
++    assert request["status"] == "pending"
++    checked.watcher.config.pending_approval_file = str(slot.resolve())
++    assert dispatch.run_pending(checked.watcher, [3, 5, 6], request)["success"]
++    assert checked.steps() == ["3 live", "5 live", "6 live"]
++    assert json.loads(Path(RECORD).read_text())["data_context"]["retrain_recipe"]
++
++
++def test_uncommitted_live_program_starts_no_training(checked, monkeypatch):
++    from agents import retrain_check
++
++    real = retrain_check._make_clone
++
++    def committed(source, clone):
++        real(source, clone)
++        (clone / "survivor_scorer.py").write_text("the committed text")
++
++    monkeypatch.setattr(retrain_check, "_make_clone", committed)
++    launch = look(checked)
++    look(checked)
++    assert "Nothing was trained" in json.dumps([launch, approval_state()["notices"]])
++    assert not checked.steps() and checked.live() == checked.old and not checked.clones()
++
++
++@pytest.mark.parametrize("after,seen", [(2, TWIN), (4, FULL[:4])])
++def test_stop_between_parts_keeps_live(checked, after, seen):
++    real = checked.watcher.run_step
++
++    def step(*args, **kwargs):
++        result = real(*args, **kwargs)
++        if len(checked.steps()) == after:
++            (checked.workspace / "relative_halt").touch()     # a relative stop file, WATCHER is in the clone
++        return result
++
++    checked.watcher.run_step = step
++    launch = look(checked)
++    assert checked.steps() == seen and "HALTED" in launch["reason"]
++    assert checked.live() == checked.old and not checked.clones()
++
++
++@pytest.mark.parametrize("part", ["clone", "twin", "votes", "refit", "PROMOTING", "copy1", "copy2", "copy3",
++                                  "copy4", "PROMOTED", "removed", "STEP6"])
++def test_kill_in_each_part_then_second_start(checked, monkeypatch, part):
++    import os
++    import signal
++
++    from agents import retrain_check, watcher_loop
++
++    def die_after(real, when):
++        seen = []
++
++        def call(*args, **kwargs):
++            result = real(*args, **kwargs)
++            seen.append(args)
++            if when(seen):
++                os.kill(os.getpid(), signal.SIGKILL)
++            return result
++        return call
++
++    with monkeypatch.context() as patch:
++        if part == "clone":
++            patch.setattr(retrain_check, "_make_clone", die_after(retrain_check._make_clone, bool))
++        elif part in ("twin", "refit"):
++            want = 2 if part == "twin" else 4
++            patch.setattr(checked.watcher, "run_step", die_after(checked.watcher.run_step,
++                                                                  lambda seen: len(checked.steps()) == want))
++        elif part == "votes":
++            patch.setattr(watcher_loop.ChildJournal, "started", die_after(
++                watcher_loop.ChildJournal.started, lambda seen: seen[-1][2] != 99999999))
++        elif part.startswith("copy"):
++            patch.setattr(retrain_check.os, "replace", die_after(os.replace, lambda seen: sum(
++                str(args[0]).endswith(".promote") for args in seen) == int(part[4:])))
++        else:
++            event = "REMOVED" if part == "removed" else part
++            patch.setattr(retrain_check, "append_jsonl", die_after(
++                retrain_check.append_jsonl, lambda seen: seen[-1][1]["event"] == event))
++        pid = os.fork()
++        if pid == 0:
++            try:
++                dispatch._scan_watcher_requests(checked.watcher)
++            finally:
++                os._exit(2)
++        assert os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]) == -signal.SIGKILL
++    torn = checked.live()
++    if part in ("PROMOTING", "copy1", "copy2", "copy3"):    # the record goes live last
++        assert torn[RECORD] == checked.old[RECORD]
++    live = part not in ("clone", "twin", "votes", "refit")
++    if not live:
++        assert torn == checked.old
++    if part == "PROMOTING" or part.startswith("copy"):    # also with the switch back at the person
++        checked.settings["trigger_approver"]["retrain"] = "person"
++        write("watcher_policies.json", checked.settings)
++    if part == "votes":
++        import time
++        time.sleep(1)       # the harness child outlives its parent; it must be gone first
++    launch = look(checked)
++    look(checked)
++    assert not checked.clones()
++    if part == "clone":     # nothing had started: the kept approval runs again, whole
++        assert launch["outcome"] == "completed" and checked.steps() == FULL
++    elif live:
++        journal, = Path("watcher_trigger_approvals").glob("swap-*.jsonl")
++        want, = [row["files"] for row in map(json.loads, journal.read_text().splitlines())
++                 if row["event"] == "PROMOTING"]
++        assert checked.live() == dict(want) != checked.old
++        assert launch["check"]["verdict"] == "not refused" and dict(launch["promoted"]["files"]) == dict(want)
++        assert checked.steps() == FULL
++        if part != "STEP6":
++            assert json.loads(Path("prediction.txt").read_text())["model"] == checked.live()[MODEL]
++    else:
++        assert checked.live() == checked.old and checked.steps() == (TWIN if part != "refit" else FULL[:4])
++    assert_whole(checked)
++    assert not leftovers()
++
++
++def leftovers():
++    return [str(path) for path in Path(".").rglob(".*") if path.suffix in (".promote", ".before")]
++
++
++def killed(case, monkeypatch, module, name, when):
++    """One look in a child process that dies right after the first call of module.name that `when` picks."""
++    import os
++    import signal
++
++    real = getattr(module, name)
++
++    def call(*args, **kwargs):
++        result = real(*args, **kwargs)
++        if when(args):
++            os.kill(os.getpid(), signal.SIGKILL)
++        return result
++
++    pid = os.fork()
++    if pid == 0:
++        try:
++            monkeypatch.setattr(module, name, call)
++            dispatch._scan_watcher_requests(case.watcher)
++        finally:
++            os._exit(2)
++    assert os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]) == -signal.SIGKILL
++
++
++def test_twin_leaves_the_held_back_draws_out_and_the_last_training_does_not(checked):
++    from utils import dataset_histories as histories
++
++    launch = look(checked)
++    draws = [row["draw"] for row in json.loads(checked.dataset.read_text())]
++    twin, full = ([hashlib.sha256(histories.encode_history(part)).hexdigest()
++                   for part in histories.split_history(draws, leave_out)[1:]] for leave_out in (301, 0))
++    assert [launch["check"]["histories"][part] for part in ("train", "holdout")] == twin
++    data = json.loads(Path(RECORD).read_text())["data_context"]
++    assert [data[key]["file_sha256"] for key in ("lottery_data", "holdout_data")] == full != twin
++
++
++@pytest.mark.parametrize("fault,why", [
++    ("recipe", "another recipe"), ("lottery_data", "not trained on the train history"),
++    ("holdout_data", "not trained on the holdout history"), ("votes", "no vote for")])
++def test_what_was_trained_and_voted_is_checked(checked, fault, why):
++    if fault == "votes":
++        checked.plan["dataset_sha256"] = "0" * 64
++    elif fault == "recipe":
++        checked.step5_fault = lambda data: data.update(retrain_recipe="0" * 64)
++    else:
++        checked.step5_fault = lambda data: data[fault].update(file_sha256="0" * 64)
++    launch = look(checked)
++    assert why in launch["reason"] and "the live model stays" in launch["reason"]
++    assert checked.live() == checked.old and checked.steps() == TWIN and not checked.clones()
++
++
++@pytest.mark.parametrize("fault", ["full-1", "full-3", "full-6", "full-8", "too-small", "damaged"])
++def test_fault_before_the_first_replacing_leaves_the_old_model_whole(checked, monkeypatch, fault):
++    from agents import retrain_check
++
++    real, seen = retrain_check.shutil.copyfile, []
++
++    def copyfile(source, target, **more):
++        if str(target).endswith((".promote", ".before")):
++            seen.append(target)
++            if fault.startswith("full") and len(seen) == int(fault[5:]):
++                Path(target).write_bytes(b"cut")
++                raise OSError(28, "No space left on device")
++            if fault == "damaged" and str(target).endswith(".json.promote"):
++                return Path(target).write_bytes(b"damaged")
++        return real(source, target, **more)
++
++    monkeypatch.setattr(retrain_check.shutil, "copyfile", copyfile)
++    if fault == "too-small":
++        monkeypatch.setattr(retrain_check.shutil, "disk_usage", lambda path: SimpleNamespace(free=10))
++    launch = look(checked)
++    assert (not seen) == (fault == "too-small")
++    assert launch["reason"].endswith("the live model stays")
++    look(checked)
++    assert checked.live() == checked.old and not checked.clones() and not leftovers()
++    assert checked.steps() == FULL[:4]
++    assert [row["code"] for row in approval_state()["notices"]] == ["RETRAIN_REFUSED"]
++
++
++@pytest.mark.parametrize("at", [1, 2, 3, 4])
++@pytest.mark.parametrize("back", [True, False])
++def test_failed_replacing_is_put_back_or_told_as_unfinished(checked, monkeypatch, at, back):
++    from agents import retrain_check
++
++    real, seen = retrain_check.os.replace, []
++
++    def replace(source, target):
++        if str(source).endswith(".promote"):
++            seen.append(source)
++            if len(seen) == at:
++                raise OSError(5, "made-up disk error")
++        if str(source).endswith(".before") and not back:
++            raise OSError(5, "made-up disk error")
++        return real(source, target)
++
++    with monkeypatch.context() as patch:
++        patch.setattr(retrain_check.os, "replace", replace)
++        launch = look(checked)
++    if back or at == 1:
++        assert checked.live() == checked.old and not checked.clones() and not leftovers()
++        assert launch["reason"].startswith("RETRAIN_REFUSED") and launch["reason"].endswith("the live model stays")
++        return
++    assert launch["reason"].startswith("RETRAIN_PROMOTION_UNFINISHED")
++    assert f"{at - 1} of 4 live files are new" in launch["reason"]
++    assert "the live model stays" not in json.dumps([launch, approval_state()["notices"]])
++    launch = look(checked)              # the disk works again
++    assert launch["outcome"] == "completed" and dict(launch["promoted"]["files"]) == checked.live()
++    assert checked.steps() == FULL and not checked.clones() and not leftovers()
++    assert [row["code"] for row in approval_state()["notices"]] == ["RETRAIN_PROMOTION_UNFINISHED"]
++
++
++def test_clone_damaged_after_a_kill_puts_the_old_model_back(checked, monkeypatch):
++    from agents import retrain_check
++
++    killed(checked, monkeypatch, retrain_check.os, "replace", lambda args: str(args[0]).endswith(".promote"))
++    assert checked.live() != checked.old
++    clone, = checked.clones()
++    for path in [clone / SCORED, Path(f".{SCORED}.promote")]:
++        path.write_bytes(b"damaged on disk")
++    for _ in range(2):
++        look(checked)
++    assert checked.live() == checked.old and not checked.clones() and not leftovers()
++    notice, = approval_state()["notices"]
++    assert notice["code"] == "RETRAIN_REFUSED" and notice["detail"].endswith("the live model stays")
++    assert checked.steps() == FULL[:4]
++
++
++def test_disk_full_at_the_last_line_says_the_new_model_stands(checked, monkeypatch):
++    from agents import retrain_check
++
++    real = retrain_check.append_jsonl
++
++    def append(path, row):
++        if row["event"] == "PROMOTED":
++            raise OSError(28, "No space left on device")
++        real(path, row)
++
++    with monkeypatch.context() as patch:
++        patch.setattr(retrain_check, "append_jsonl", append)
++        launch = look(checked)
++    assert "the new model stands whole" in launch["reason"] and "stays" not in launch["reason"]
++    assert_whole(checked)
++    assert checked.live() != checked.old and checked.steps() == FULL[:4]
++    assert look(checked)["outcome"] == "completed" and checked.steps() == FULL
++
++
++@pytest.mark.parametrize("at", ["PROMOTING", "copy1"])
++@pytest.mark.parametrize("made", ["whole", "scored-only"])
++def test_newer_live_model_is_not_overwritten(checked, monkeypatch, at, made):
++    from agents import retrain_check
++
++    if at == "copy1":
++        killed(checked, monkeypatch, retrain_check.os, "replace", lambda args: str(args[0]).endswith(".promote"))
++    else:
++        killed(checked, monkeypatch, retrain_check, "append_jsonl", lambda args: args[1]["event"] == "PROMOTING")
++    write("later.json", [9, 9, 9])
++    later = {"step2_apply": "on", "holdout_history": "later.json", "lottery_data": "later.json"}
++    for number in (3, 5) if made == "whole" else (3,):
++        checked.watcher.run_step(number, later)
++    newer = checked.live()
++    if made == "scored-only":           # the old model stands beside the newer rows, as without the retrain
++        newer[MODEL] = checked.old[MODEL]
++    for _ in range(3):
++        look(checked)
++    assert checked.live() == newer and not checked.clones() and not leftovers()
++    notice, = approval_state()["notices"]
++    assert notice["code"] == "RETRAIN_REFUSED" and "newer live files stay" in notice["detail"]
++    assert "6 live" not in checked.steps()
++    assert not retrain_check.unfinished("watcher_trigger_approvals")    # REFUSED closes the promotion
++
++
++def test_rows_made_by_hand_beside_this_retrains_record_are_told_as_mixed(checked, monkeypatch):
++    from agents import retrain_check
++
++    seen = []
++    killed(checked, monkeypatch, retrain_check.os, "replace",
++           lambda args: str(args[0]).endswith(".promote") and (seen.append(1) or len(seen) == 4))
++    write("later.json", [9, 9, 9])
++    checked.watcher.run_step(3, {"step2_apply": "on", "holdout_history": "later.json"})
++    for _ in range(2):
++        look(checked)
++    notice, = approval_state()["notices"]
++    assert "the live folder is mixed" in notice["detail"] and SCORED in notice["detail"]
++    assert "Step 6 refuses the folder. Step 5 by hand" in notice["detail"]
++    assert "does not go live" not in notice["detail"] and "6 live" not in checked.steps()
++    assert notice["detail"] in watcher_records()[0]["launch"]["reason"]
++
++
++def test_model_made_right_before_the_first_rename_stays(checked, monkeypatch):
++    from agents import retrain_check
++
++    real, calls = retrain_check._copy_beside, []
++
++    def copy(*args):
++        real(*args)
++        calls.append(1)
++        if len(calls) == 2:
++            record = json.loads(Path(RECORD).read_text())
++            write(RECORD, dict(record, made="by hand"))
++            checked.old = checked.live()
++
++    monkeypatch.setattr(retrain_check, "_copy_beside", copy)
++    assert "right before going live; the live model stays" in look(checked)["reason"]
++    assert checked.live() == checked.old and not checked.clones() and not leftovers()
++
++
++@pytest.mark.parametrize("killed_first", [False, True])
++@pytest.mark.parametrize("how", ["raises", "refused", "fails"])
++def test_step6_that_does_not_run_is_told_once(checked, monkeypatch, how, killed_first):
++    from agents import retrain_check
++
++    if killed_first:
++        killed(checked, monkeypatch, retrain_check, "append_jsonl", lambda args: args[1]["event"] == "PROMOTED")
++    real, tries = checked.watcher.run_step, []
++
++    def step(number, params=None, *, _loop=None):
++        if number != 6:
++            return real(number, params, _loop=_loop)
++        tries.append(1)
++        if how == "raises":
++            raise RuntimeError("made-up reason")
++        if how == "fails":
++            key = _loop.intent(6, ["synthetic"])
++            _loop.started(key, 99999999)
++            _loop.ended(key, 1)
++        return {"success": False, "error": "made-up reason"}
++
++    checked.watcher.run_step = step
++    for _ in range(3):
++        launch = look(checked)
++    words = "Step 6 failed" if how == "fails" else "Step 6 did not start"
++    notice, = approval_state()["notices"]
++    for text in (notice["detail"], launch["reason"]):
++        assert f"the new model is live, but {words}" in text and "made-up reason" in text
++    assert len(tries) == (1 if how == "fails" else 3)
++    assert_whole(checked)
++    checked.watcher.run_step = real
++    launch = look(checked)
++    if how != "fails":
++        assert checked.steps() == FULL and launch["outcome"] == "completed"
++        assert launch["reason"] == "the new model is live and Step 6 ran at a later look"
++    assert len(approval_state()["notices"]) == 1
++
++
++@pytest.mark.parametrize("person", [False, True])
++def test_no_second_retrain_starts_while_one_is_going_live(checked, monkeypatch, person):
++    from agents import retrain_check
++    from agents import watcher_trigger_approval as approval
++
++    real, seen = retrain_check.os.replace, []
++
++    def replace(source, target):
++        if str(source).endswith(".promote"):
++            seen.append(1)
++        if (len(seen) >= 3 and str(source).endswith(".promote")) or str(source).endswith(".before"):
++            raise OSError(5, "made-up disk error")
++        return real(source, target)
++
++    with monkeypatch.context() as patch:
++        patch.setattr(retrain_check.os, "replace", replace)
++        look(checked)
++        half = checked.live()
++        if person:
++            with pytest.raises(dispatch.RetrainHalted, match="Another retrain is still going live"):
++                dispatch.dispatch_learning_loop(checked.watcher, "steps_3_5_6", _person_approval=True)
++        else:
++            authority = approval.read_authority(Path("."))
++            grade = dict(authority["grades"][0], cycle_id="cycle-2", draw_id="2022-01-26:midday")
++            patch.setattr(approval, "read_authority", lambda root, request=None: {
++                "grades": [authority["grades"][0], grade], "charges": [],
++                "current": dict(authority["current"], cycle_id="cycle-2", draw_id="2022-01-26:midday")})
++            approval.write_bound(checked.workspace, dict(checked.request, request_id="second", evaluation={
++                "should_trigger": True, "action": "learning_loop"}),
++                {"provenance": "accepted", "evidence": grade}, checked.settings)
++            for _ in range(2):
++                look(checked)
++            first, second = watcher_records()
++            assert second["outcome"] == "pending" and second["reason"] == "RETRAIN_PROMOTION_UNFINISHED"
++            assert [row["code"] for row in approval_state()["notices"]] == ["RETRAIN_PROMOTION_UNFINISHED"] * 2
++        assert checked.steps() == FULL[:4] and checked.live() == half and leftovers() and checked.clones()
++        patch.setattr(retrain_check.os, "replace", real)
++        look(checked)
++        assert not retrain_check.going_live("watcher_trigger_approvals")
++        assert_whole(checked)
++        assert checked.steps()[:5] == FULL
++        if not person:              # the disk works again: the second one is no longer held for this
++            assert watcher_records()[1]["reason"] != "RETRAIN_PROMOTION_UNFINISHED"
++
++
++@pytest.mark.parametrize("at", ["twin", "COPIES", "REFUSED"])
++def test_retrain_cut_off_before_it_went_live_is_told_once(checked, monkeypatch, at):
++    from agents import retrain_check
++
++    if at == "twin":
++        killed(checked, monkeypatch, retrain_check, "_bundle", lambda args: True)
++    elif at == "COPIES":
++        killed(checked, monkeypatch, retrain_check, "append_jsonl", lambda args: args[1]["event"] == "COPIES")
++    else:                           # the refusal was written down, but he had not been told
++        with monkeypatch.context() as patch:
++            patch.setattr(retrain_check, "_promote", lambda *args: (_ for _ in ()).throw(OSError("made-up fault")))
++            killed(checked, patch, retrain_check, "append_jsonl", lambda args: args[1]["event"] == "REFUSED")
++    for _ in range(3):
++        launch = look(checked)
++    notice, = approval_state()["notices"]
++    assert notice["code"] == "RETRAIN_REFUSED" and notice["detail"].endswith("the live model stays")
++    assert ("made-up fault" if at == "REFUSED" else "was cut off") in notice["detail"]
++    assert launch["outcome"] == "interrupted" and launch["reason"] == f"RETRAIN_REFUSED: {notice['detail']}"
++    assert approval_state()["limits"]["global"]["streak"] == 1      # it still counts, as before
++    assert checked.live() == checked.old and not checked.clones() and not leftovers()
++
++
++def after(case, count, act):
++    real = case.watcher.run_step
++
++    def step(*args, **kwargs):
++        result = real(*args, **kwargs)
++        if len(case.steps()) == count:
++            act()
++        return result
++
++    case.watcher.run_step = step
++
++
++def test_model_made_by_hand_during_the_training_stays(checked):
++    def by_hand():
++        record = json.loads((checked.workspace / RECORD).read_text())
++        write(checked.workspace / RECORD, dict(record, made="by hand"))
++        checked.old = checked.live()
++
++    after(checked, 3, by_hand)
++    launch = look(checked)
++    assert "the newer live model stays" in launch["reason"]
++    assert checked.live() == checked.old and "6 live" not in checked.steps()
++
++
++@pytest.mark.parametrize("count", [2, 4])
++def test_his_no_during_a_training_keeps_live(checked, count):
++    from datetime import datetime, timezone
++
++    after(checked, count, lambda: write(checked.workspace / "retrain_history.json", {"triggers": [
++        {"action": "learning_loop", "steps": [3, 5, 6], "status": "rejected",
++         "timestamp": datetime.now(timezone.utc).isoformat()}]}))
++    launch = look(checked)
++    assert launch["reason"] == "PERSON_REJECTED_DRAW" and "6 live" not in checked.steps()
++    assert checked.live() == checked.old and not checked.clones() and not leftovers()
++
++
++def test_stop_while_going_live_holds_step6_until_it_is_lifted(checked, monkeypatch):
++    from agents import retrain_check
++
++    real, halt = retrain_check.append_jsonl, checked.workspace / "relative_halt"
++
++    def append(path, row):
++        real(path, row)
++        if row["event"] == "PROMOTING":
++            halt.touch()
++
++    monkeypatch.setattr(retrain_check, "append_jsonl", append)
++    for _ in range(2):
++        look(checked)
++        assert_whole(checked)
++        assert checked.live() != checked.old and checked.steps() == FULL[:4]
++    halt.unlink()
++    for _ in range(2):
++        look(checked)
++        assert checked.steps() == FULL
++
++
++@pytest.mark.parametrize("second", [False, True])
++def test_step6_that_never_started_is_started_again(checked, monkeypatch, second):
++    from agents import retrain_check
++    from agents import watcher_trigger_approval as approval
++
++    killed(checked, monkeypatch, approval.ApprovalStepHook, "intent", lambda args: args[1] == 6)
++    if second:                          # a second kill at the same place
++        killed(checked, monkeypatch, retrain_check._Step6Hook, "intent", lambda args: True)
++    Path("steps.log").unlink()
++    for _ in range(2):
++        look(checked)
++    assert checked.steps() == ["6 live"]
++    assert json.loads(Path("prediction.txt").read_text())["model"] == checked.live()[MODEL]
++
++
++def test_failed_training_names_the_last_line_of_its_log(checked):
++    real = checked.watcher.run_step
++
++    def step(number, params=None, *, _loop=None):
++        result = real(number, params, _loop=_loop)
++        return result if number != 5 else {"success": False, "return_code": 1, "error": "",
++                                           "reason_lines": ["first", "ERROR: made-up last line"]}
++
++    checked.watcher.run_step = step
++    launch = look(checked)
++    assert "a training in the clone failed (Step 5: ERROR: made-up last line)" in launch["reason"]
++    assert checked.live() == checked.old
++
++
++@pytest.mark.parametrize("name,value,why", [
++    ("k_worse", None, "k_worse is None; it must be a whole number"),
++    ("k_worse", 500, "must rise from k_record over k_worse to k_broken"),
++    ("loss_margin", "10", "loss_margin is '10'; it must be a whole number"),
++    ("holdback_draws", 0, "holdback_draws is 0; it must be a whole number above 0"),
++    ("vote-config", None, "the vote needs reinforcement_engine_config.json, which is not there")])
++def test_wrong_limit_is_told_before_any_training(checked, monkeypatch, name, value, why):
++    if name == "vote-config":
++        Path("reinforcement_engine_config.json").unlink()
++    else:
++        checked.settings["retrain_swap"][name] = value
++        for path in Path("watcher_trigger_approvals/requests").iterdir():
++            path.unlink()
++        watcher_request(checked, monkeypatch)
++    launch = look(checked)
++    assert why in launch["reason"] and launch["reason"].endswith("Nothing was trained; the live model stays.")
++    assert not checked.steps() and checked.live() == checked.old and not checked.clones()
++
++
++def test_real_vote_harness_takes_the_command(tmp_path, monkeypatch):
++    """scripts/diagnostics/e2e_vote_harness.py itself, on the CPU, with a made-up model, rows and draws."""
++    import datetime
++
++    torch = pytest.importorskip("torch")
++    from agents import retrain_check
++    from models.wrappers.neural_net_wrapper import SurvivorQualityNet
++    from utils import dataset_histories as histories
++    from utils.training_input import SCHEMA
++
++    no_cupy = tmp_path / "no_cupy"      # Step 6 loads a neural net on the GPU wherever cupy can be imported
++    no_cupy.mkdir()
++    (no_cupy / "cupy.py").write_text("raise ImportError('kept out by this test')")
++    monkeypatch.setenv("PYTHONPATH", str(no_cupy))
++    monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "")
++    monkeypatch.setattr(gate_reservation, "check_range", lambda *a, **k: {"config_sha256": None})
++    repository, clone = Path(__file__).resolve().parents[1], tmp_path / "clone"
++    (clone / "scripts").mkdir(parents=True)
++    (clone / "scripts/diagnostics").symlink_to(repository / "scripts/diagnostics")
++    rows = [{"date": str(datetime.date(2020, 1, 1) + datetime.timedelta(days=i)), "session": session,
++             "draw": (37 * i + n) % 1000} for i in range(40) for n, session in enumerate(("evening", "midday"))]
++    data = tmp_path / "made_up_draws.json"
++    write(data, rows)
++    first = len(rows) - 6
++    histories.build_histories(str(data), digest(data), str(clone), leave_out_last=6)
++    survivors = [{"seed": 104729 * i + 7, "features": {"synthetic": i / 3000}, "metadata": {"skip": 0}}
++                 for i in range(3000)]
++    write(clone / SCORED, survivors)
++    models, model = "models/reinforcement", "models/reinforcement/best_model.pth"
++    (clone / models).mkdir(parents=True)
++    net = SurvivorQualityNet(input_size=1, hidden_layers=[4], dropout=0.0)
++    torch.save({"state_dict": net.state_dict(), "feature_count": 1, "hidden_layers": [4], "dropout": 0.0,
++                "normalize_features": True, "scaler_mean": [0.0], "scaler_scale": [1.0], "y_mean": 0.0,
++                "y_std": 1.0}, clone / model)
++    side = {"model_type": "neural_net", "checkpoint_path": model,
++            "feature_schema": {"per_seed_feature_names": ["synthetic"], "feature_count": 1},
++            "step5_identity": {"checkpoint_sha256": digest(clone / model)},
++            "signal_quality": {"prediction_allowed": True},
++            "data_context": {"training_input": {"schema": SCHEMA, "file_sha256": digest(clone / SCORED),
++                                                "rows": len(survivors)}}}
++    write(clone / RECORD, side)
++    write(clone / "engine.json", {})
++    names = {"model": model, "scored": SCORED, "sidecar": RECORD}
++    codes, argvs = [], []
++    hook = SimpleNamespace(intent=lambda step, argv: argvs.append(argv) or step, started=lambda key, pid: None,
++                           ended=lambda key, code: codes.append(code))
++    votes, _ = retrain_check._orderings(
++        hook, clone, SimpleNamespace(path=str(data), sha256=digest(data)), first, len(rows),
++        (names, {role: digest(clone / name) for role, name in names.items()}, side), SCORED, models,
++        {"config": "engine.json", "k": 20, "pool_size": 20}, 300)
++    assert codes == [0] and "--allow-gpu" in argvs[0]       # e2e_walk_forward.py asks the same of a neural net
++    assert sorted(votes) == sorted((row["date"], row["session"]) for row in rows[first:])
++    assert all(len(set(order)) == 300 for order in votes.values())
+diff --git a/tests/test_retrain_swap.py b/tests/test_retrain_swap.py
+new file mode 100644
+index 0000000..e50815b
+--- /dev/null
++++ b/tests/test_retrain_swap.py
+@@ -0,0 +1,400 @@
++"""Synthetic fixtures for the unwired per-retrain comparison and file check."""
++
++from datetime import date, timedelta
++import json
++from pathlib import Path
++
++import pytest
++
++from agents import retrain_swap as rs
++from pool_contract import sha256_file
++
++
++KEYS = tuple(((date(2000, 1, 1) + timedelta(days=i)).isoformat(), "midday") for i in range(310))
++TARGETS = KEYS[-300:]
++KS = (20, 100, 300)
++POOL = list(range(300))
++MISS_20 = [*range(1, 21), 0, *range(21, 300)]
++MISS_100 = [*range(99), 100, 99, *range(101, 300)]
++MISS_300 = [*range(299), 300]
++REORDER = [1, 0, *range(2, 300)]
++
++
++@pytest.mark.parametrize(
++    "case, pool, outcome, count, floor, expected, differences",
++    [
++        ("equal", POOL, 0, 300, 300, "pass", (0, 0, 0)),
++        ("equal without a floor", POOL, 0, 300, None, "not decided", (0, 0, 0)),
++        ("one fewer at 100", MISS_100, 99, 300, 300, "worse", (0, -1, 0)),
++        ("one fewer at 100, floor unset", MISS_100, 99, 300, None, "not decided", (0, -1, 0)),
++        ("one fewer at 300 above or at floor", MISS_300, 299, 300, 299, "pass", (0, 0, -1)),
++        ("floor crossed", MISS_300, 299, 300, 300, "broken", (0, 0, -1)),
++        ("one fewer at 300, floor unset", MISS_300, 299, 300, None,
++         "not decided", (0, 0, -1)),
++        ("one fewer at 20 only", MISS_20, 0, 300, 300, "pass", (-1, 0, 0)),
++        ("short block", POOL, 0, 299, 299, "not decided", None),
++        ("missing pool", None, 0, 300, 300, "not decided", None),
++        ("empty pool", [], 0, 300, 300, "not decided", None),
++        ("empty hits with no floor", POOL, 999, 300, None, "not decided", (0, 0, 0)),
++        ("empty hits below floor", POOL, 999, 300, 1, "broken", (0, 0, 0)),
++        ("different order with same top-k membership", REORDER, 0, 300, 300, "pass", (0, 0, 0)),
++    ],
++)
++def test_owner_cases(case, pool, outcome, count, floor, expected, differences):
++    targets = TARGETS[:count]
++    paired = [(key, outcome, POOL, POOL) for key in targets]
++    paired[-1] = (targets[-1], outcome, POOL, pool)
++    result = rs.compare_pools(_frame(targets), paired, ks=KS, holdback_draws=300, loss_margin=0, broken_floor=floor)
++    assert result["status"] == expected, (case, result.get("reason"))
++    if differences is not None:
++        assert tuple(result["totals"][k]["difference"] for k in KS) == differences
++    if expected == "not decided":
++        assert result["reason"]
++
++
++def _frame(targets):
++    cutoff = KEYS[KEYS.index(targets[-1]) + 1] if targets[-1] != KEYS[-1] else None
++    return rs.freeze_frame(KEYS, cutoff=cutoff, targets=targets, reserved=(),
++                           trained_keys=KEYS[:10], incumbent_trained_keys=KEYS[:10])
++
++
++def test_pool_rows_must_match_frame():
++    rows = [(key, 0, POOL, POOL) for key in TARGETS]
++    for paired in (rows[:-1], rows[::-1], rows[:-1] + [(TARGETS[-1], 0, POOL, [0] * 300)]):
++        result = rs.compare_pools(_frame(TARGETS), paired, ks=KS, holdback_draws=300, loss_margin=0, broken_floor=300)
++        assert result["status"] == "not decided"
++        assert result["reason"]
++
++
++def test_explicit_margin_and_floor_boundaries():
++    paired = [(key, 99, POOL, POOL) for key in TARGETS[:-1]]
++    paired.append((TARGETS[-1], 99, POOL, MISS_100))
++    for margin, expected in ((0, "worse"), (1, "pass")):
++        result = rs.compare_pools(_frame(TARGETS), paired, ks=KS, holdback_draws=300,
++                                  loss_margin=margin, broken_floor=300)
++        assert result["status"] == expected
++
++
++def test_shifted_holdback_and_corrected_history():
++    # A correction changes the payload, not the identity of its draw.
++    original = {key: 12 for key in KEYS[:9]}
++    corrected = {**original, KEYS[8]: 42}
++    shifted = KEYS[9:-1]
++    frame = rs.freeze_frame(KEYS, cutoff=KEYS[-1], targets=shifted, reserved=(),
++                            trained_keys=original, incumbent_trained_keys=original)
++    updated = rs.freeze_frame(KEYS, cutoff=KEYS[-1], targets=shifted, reserved=(),
++                              trained_keys=corrected, incumbent_trained_keys=original)
++    assert frame == updated
++    assert frame.training == KEYS[:9]
++    assert frame.targets == shifted
++    assert frame.full == KEYS
++
++
++@pytest.mark.parametrize("corrected_value", [12, 42])
++def test_overlapping_history_names_the_draw(corrected_value):
++    history = {key: 12 for key in KEYS[:10]}
++    history[TARGETS[0]] = corrected_value
++    with pytest.raises(rs.SwapRefusal, match=rf"FRAME_INVALID:.*{TARGETS[0][0]}"):
++        rs.freeze_frame(KEYS, cutoff=None, targets=TARGETS, reserved=(), trained_keys=history, incumbent_trained_keys=KEYS[:10])
++
++
++def test_end_of_release_includes_newest_draw():
++    frame = _frame(TARGETS)
++    assert frame.training == KEYS[:10]
++    assert frame.targets[-1] == frame.full[-1] == KEYS[-1]
++
++
++@pytest.mark.parametrize("reserved_gap", [False, True])
++def test_only_reserved_gap_is_allowed(reserved_gap):
++    args = dict(cutoff=None, targets=KEYS[5:-1], reserved={KEYS[-1]} if reserved_gap else (),
++                trained_keys=KEYS[:5], incumbent_trained_keys=KEYS[:5])
++    if reserved_gap:
++        assert rs.freeze_frame(KEYS, **args).targets == KEYS[5:-1]
++    else:
++        with pytest.raises(rs.SwapRefusal, match="contiguous unreserved block"):
++            rs.freeze_frame(KEYS, **args)
++
++
++def test_real_key_chronology():
++    keys = (("2026-01-01", "midday"), ("2026-01-01", "evening"), ("2026-01-02", "midday"))
++    assert rs.freeze_frame(keys, cutoff=None, targets=keys[1:], reserved=(),
++                           trained_keys=keys[:1], incumbent_trained_keys=keys[:1]).full == keys
++    with pytest.raises(rs.SwapRefusal, match="strictly increasing"):
++        rs.freeze_frame(keys[::-1], cutoff=None, targets=keys[1:], reserved=(), trained_keys=keys[:1], incumbent_trained_keys=keys[:1])
++
++
++def _bundle(root):
++    names = {"model": "model.pth", "scored": "scored.json",
++             "sidecar": "best_model.meta.json", "preprocess": "preprocess.json"}
++    (root / names["model"]).write_bytes(b"synthetic model")
++    (root / names["scored"]).write_text('[{"seed":1,"features":{"synthetic":0.0}}]')
++    (root / names["preprocess"]).write_text("{}")
++    sidecar = {"checkpoint_path": names["model"],
++               "step5_identity": {"checkpoint_sha256": sha256_file(root / names["model"])},
++               "data_context": {"training_input": {
++                   "file_sha256": sha256_file(root / names["scored"]), "rows": 1}}}
++    (root / names["sidecar"]).write_text(json.dumps(sidecar))
++    return names, sidecar
++
++
++def _hashes(root, names):
++    return {role: sha256_file(root / name) for role, name in names.items()}
++
++
++def test_bundle_good(tmp_path):
++    names, _ = _bundle(tmp_path)
++    assert len(rs.verify_bundle(tmp_path, names, _hashes(tmp_path, names), lambda paths: True)) == 64
++
++
++@pytest.mark.parametrize("failure, reason", [
++    ("disabled", "sidecar forbids prediction"),
++    ("no scored", "incomplete bundle manifest"),
++    ("redirect", "redirected artifact"),
++    ("digest", "bundle digest mismatch"),
++    ("mutated", "artifact changed during probe"),
++    ("error", "LibraryError"),
++    ("truthy", "reader probe failed"),
++])
++def test_bundle_faults(tmp_path, failure, reason):
++    class LibraryError(Exception):
++        pass
++
++    names, sidecar = _bundle(tmp_path)
++    if failure == "disabled":
++        sidecar["signal_quality"] = {"prediction_allowed": False}
++        (tmp_path / names["sidecar"]).write_text(json.dumps(sidecar))
++    if failure == "no scored":
++        del names["scored"]
++    hashes = _hashes(tmp_path, names)
++    if failure == "redirect":
++        path = tmp_path / names["model"]
++        path.rename(tmp_path / "another-model")
++        path.symlink_to(tmp_path / "another-model")
++    if failure == "digest":
++        hashes["model"] = "0" * 64
++
++    def probe(paths):
++        if failure == "error":
++            raise LibraryError("bad model file")
++        if failure == "mutated":
++            paths["preprocess"].write_text("changed")
++            return True
++        if failure == "truthy":
++            return 1
++        pytest.fail("invalid manifest reached the reader")
++
++    with pytest.raises(rs.SwapRefusal, match=rf"BUNDLE_INVALID:.*{reason}"):
++        rs.verify_bundle(tmp_path, names, hashes, probe)
++
++
++@pytest.mark.parametrize("damage", [None, "model", "scored", "scaler"])
++def test_step6_loads_cpu_fixture(tmp_path, damage):
++    import torch
++    from models.wrappers.neural_net_wrapper import SurvivorQualityNet
++    from utils.training_input import SCHEMA
++
++    names, sidecar = _bundle(tmp_path)
++    net = SurvivorQualityNet(input_size=1, hidden_layers=[4], dropout=0.0)
++    checkpoint = {
++        "state_dict": net.state_dict(), "feature_count": 1, "hidden_layers": [4],
++        "dropout": 0.0, "normalize_features": True, "scaler_mean": [0.0],
++        "scaler_scale": [0.0 if damage == "scaler" else 1.0], "y_mean": 0.0, "y_std": 1.0,
++    }
++    model_path = tmp_path / names["model"]
++    torch.save(checkpoint, model_path)
++    if damage == "model":
++        model_path.write_bytes(b"invalid checkpoint")
++    scored_path = tmp_path / names["scored"]
++    if damage == "scored":
++        scored_path.write_text("[{}]")
++    sidecar.update(model_type="neural_net", feature_schema={"per_seed_feature_names": ["synthetic"]})
++    sidecar["step5_identity"]["checkpoint_sha256"] = sha256_file(model_path)
++    sidecar["data_context"]["training_input"].update(schema=SCHEMA, file_sha256=sha256_file(scored_path))
++    (tmp_path / names["sidecar"]).write_text(json.dumps(sidecar))
++    hashes = _hashes(tmp_path, names)
++    if damage:
++        with pytest.raises(rs.SwapRefusal, match="BUNDLE_INVALID"):
++            rs.verify_step6_bundle(tmp_path, names, hashes, timeout=30)
++    else:
++        assert len(rs.verify_step6_bundle(tmp_path, names, hashes, timeout=30)) == 64
++
++
++@pytest.mark.parametrize("role", ["challenger", "incumbent"])
++@pytest.mark.parametrize("leak", [
++    ("2026-1-1", "Midday"),
++    "2026-01-01 midday",
++    ("2026-01-01", "midday", 42),
++    ("2026-01-02", "midday"),
++    ("2026-01-03", "midday"),
++])
++def test_both_training_histories_reject_ineligible_keys(role, leak):
++    keys = (("2025-12-31", "evening"), ("2026-01-01", "midday"),
++            ("2026-01-01", "evening"), ("2026-01-02", "midday"))
++    training = {"trained_keys": keys[:1], "incumbent_trained_keys": keys[:1]}
++    field = "trained_keys" if role == "challenger" else "incumbent_trained_keys"
++    training[field] += (leak,)
++    with pytest.raises(rs.SwapRefusal, match=rf"FRAME_INVALID:.*{role}.*{leak[0] if isinstance(leak, tuple) else leak}"):
++        rs.freeze_frame(keys, cutoff=keys[-1], targets=keys[1:-1], reserved=(), **training)
++
++
++def test_comparison_reads_frozen_frame():
++    frame = _frame(TARGETS)
++    rows = [(key, 0, POOL, POOL) for key in TARGETS]
++    assert rs.compare_pools(frame, rows, ks=KS, holdback_draws=300, loss_margin=0, broken_floor=1)["status"] == "pass"
++
++
++def test_step5_three_artifact_bundle_accepts_path_objects(tmp_path):
++    from pathlib import Path
++
++    names, _ = _bundle(tmp_path)
++    del names["preprocess"]
++    names = {role: Path(name) for role, name in names.items()}
++    assert len(rs.verify_bundle(tmp_path, names, _hashes(tmp_path, names), lambda paths: True)) == 64
++
++
++@pytest.mark.parametrize("names", [[], ["model", "scored", "sidecar", "preprocess"]])
++def test_malformed_bundle_names_have_a_named_refusal(tmp_path, names):
++    original, _ = _bundle(tmp_path)
++    with pytest.raises(rs.SwapRefusal, match="BUNDLE_INVALID"):
++        rs.verify_bundle(tmp_path, names, _hashes(tmp_path, original), lambda paths: True)
++
++
++@pytest.mark.parametrize(("margin", "floor", "missing"), [
++    (None, 300, "loss margin"), (0, None, "broken hit floor"),
++    (None, None, "loss margin"),
++])
++def test_missing_owner_threshold_holds_even_when_pools_lose(margin, floor, missing):
++    paired = [(key, 99, POOL, MISS_100) for key in TARGETS]
++    result = rs.compare_pools(_frame(TARGETS), paired, ks=KS, holdback_draws=300,
++                              loss_margin=margin, broken_floor=floor)
++    assert result["status"] == "not decided"
++    assert missing in result["reason"]
++
++
++@pytest.mark.parametrize("hits, loss, verdict", [
++    (74, 0, "broken"), (75, 0, "pass"), (75, 11, "worse"), (75, 10, "pass"),
++])
++def test_shipped_retrain_edges(hits, loss, verdict):
++    from pathlib import Path
++
++    settings = json.loads((Path(__file__).resolve().parents[1] /
++                           "watcher_policies.json").read_text())["retrain_swap"]
++    frame = rs.freeze_frame(KEYS, cutoff=None, targets=TARGETS, reserved=(),
++                            trained_keys=KEYS[:-300], incumbent_trained_keys=KEYS[:-300])
++    observations = [(key, 99 if i < hits else 999, POOL,
++                     MISS_100 if i < loss else POOL) for i, key in enumerate(TARGETS)]
++    result = rs.compare_pools(frame, observations, ks=KS,
++                              holdback_draws=settings["holdback_draws"],
++                              broken_floor=settings["broken_floor"], loss_margin=settings["loss_margin"])
++    assert result["status"] == verdict
++    assert result["totals"][300]["challenger_hits"] == hits
++    assert result["totals"][100]["difference"] == -loss
++
++
++@pytest.mark.parametrize("count", [299, 300])
++def test_full_vote_order_excludes_values_without_a_vote(count):
++    votes = [-(701 + 1)] * 1000
++    for rank, value in enumerate(range(999, 999 - count, -1), 1):
++        votes[value] = -rank
++    if count < 300:
++        with pytest.raises(rs.SwapRefusal, match="Only 299 numbers received a vote"):
++            rs.ordering_from_value_scores(votes, 701, 300)
++    else:
++        assert rs.ordering_from_value_scores(votes, 701, 300) == list(range(999, 699, -1))
++
++
++def test_recipe_tracks_settings_program_bytes_and_pinned_survivors(tmp_path):
++    programs = [name.replace("*", "one") for name in rs.PROGRAMS]
++    for name in programs:
++        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
++        (tmp_path / name).write_text("synthetic program")
++    manifests = tmp_path / "agent_manifests"
++    manifests.mkdir()
++    score = manifests / "full_scoring.json"
++    score.write_text('{"default_params":{"chunk_size":10}}')
++    (manifests / "reinforcement.json").write_text(
++        '{"default_params":{"trials":1,"step2_apply":null,"output_dir":"one"}}')
++    step2 = {"pin_digest": "1" * 64, "survivors_npz_sha256": "2" * 64}
++    used = {"step2_apply": "on"}
++    receipt = rs.recipe_of(tmp_path, step2, used)
++    assert len(receipt) == 64
++    assert rs.recipe_of(tmp_path, step2, dict(used, trials=1, output_dir="two")) == receipt
++    for other in ({}, dict(used, trials=2), dict(used, test_holdout=0.3)):
++        assert rs.recipe_of(tmp_path, step2, other) != receipt
++    assert rs.recipe_of(tmp_path, dict(step2, pin_digest="3" * 64), used) != receipt
++    assert rs.recipe_of(tmp_path, dict(step2, survivors_npz_sha256="4" * 64), used) != receipt
++    score.write_text('{"description":"new words","default_params":{"chunk_size":10}}')
++    assert rs.recipe_of(tmp_path, step2, used) == receipt
++    score.write_text('{"default_params":{"chunk_size":11}}')
++    assert rs.recipe_of(tmp_path, step2, used) != receipt
++    score.write_text('{"default_params":{"chunk_size":10}}')
++    (tmp_path / programs[-1]).write_text("different synthetic program")
++    assert rs.recipe_of(tmp_path, step2, used) != receipt
++    score.unlink()
++    assert rs.recipe_of(tmp_path, step2, used) is None
++
++
++@pytest.mark.parametrize("extra, same", [((), True), (("--test-holdout", "0.3"), False)])
++def test_step5_records_the_recipe_watcher_expects(tmp_path, monkeypatch, extra, same):
++    """Step 5's real main(), called as run_step calls it from the shipped manifest, stopped at the fit."""
++    import os
++    from pathlib import Path
++    import sys
++
++    import meta_prediction_optimizer_anti_overfit as step5
++
++    repository = Path(step5.__file__).resolve().parent
++    defaults = json.loads((repository / "agent_manifests" / "reinforcement.json").read_bytes())["default_params"]
++    defaults.update(step2_apply="on", survivors="rows.json", lottery_data="train.json", output_dir="made")
++    argv = ["step5"]
++    for key, value in defaults.items():
++        flag = "--" + key.replace("_", "-")
++        argv += [flag] if value is True else [] if value in (None, False, "") else [flag, str(value)]
++    monkeypatch.chdir(tmp_path)
++    rows = [{"seed": i, "features": {"a": float(i), "holdout_quality": i / 40}} for i in range(40)]
++    Path("rows.json").write_text(json.dumps(rows))
++    Path("train.json").write_text("[1, 2, 3]")
++    Path("holdout_history.json").write_text("[4]")
++    step2 = {"pin_digest": "1" * 64, "survivors_npz_sha256": "2" * 64}
++    monkeypatch.setattr(step5, "_item4_row_stamp_check", lambda *a: None)
++    monkeypatch.setattr(step5, "_item4_step2_check", lambda *a: dict(step2))
++    monkeypatch.setattr(step5, "initialize_cuda_early", lambda: False)
++    monkeypatch.setenv("S88_RETRAIN_RECIPE", "")
++    monkeypatch.delenv("S88_COMPARE_MODELS_CHILD", raising=False)
++    seen = []
++    monkeypatch.setattr(step5, "_s88_run_compare_models",
++                        lambda *a, **k: seen.append(os.environ["S88_RETRAIN_RECIPE"]))
++    monkeypatch.setattr(sys, "argv", argv + list(extra))
++    try:
++        step5.main()
++    except SystemExit:
++        pass
++    expected = rs.recipe_of(repository, step2, {"step2_apply": "on"})
++    assert len(seen) == 1 and len(expected) == 64
++    assert (seen[0] == expected) is same
++
++    # a compare child writes that recipe into its record, not one of its own flags
++    class Fit(Exception):
++        pass
++
++    def fit(self, **_):
++        assert self.data_context["retrain_recipe"] == seen[0]
++        raise Fit
++
++    monkeypatch.setattr(step5.AntiOverfitMetaOptimizer, "run", fit)
++    monkeypatch.setenv("S88_COMPARE_MODELS_CHILD", "1")
++    monkeypatch.setattr(sys, "argv", [a for a in argv if a != "--compare-models"] + ["--trials", "2"])
++    with pytest.raises(Fit):
++        step5.main()
++
++
++def test_recipe_names_every_program_the_step3_script_starts():
++    import re
++
++    root = Path(__file__).resolve().parents[1]
++    started = set(re.findall(r'"\$PYTHON_LOCAL"\s+([\w/]+\.py)', (root / "run_step3_full_scoring.sh").read_text()))
++    assert "generate_step3_scoring_jobs.py" in started
++    assert started - {"step23_endpoints.py"} <= set(rs.PROGRAMS)     # that one only finds the rigs' addresses
++    assert all(list(root.glob(name)) for name in rs.PROGRAMS)
++    # What those programs load themselves: the training target, and the trials of a neural net.
++    assert {"holdout_quality.py", "subprocess_trial_coordinator.py"} <= set(rs.PROGRAMS)
+diff --git a/tests/test_watcher_safety_repairs.py b/tests/test_watcher_safety_repairs.py
+index 1db0f8b..d0780fc 100644
+--- a/tests/test_watcher_safety_repairs.py
++++ b/tests/test_watcher_safety_repairs.py
+@@ -618,7 +618,8 @@ def r3_scan():
+     # B129 supplies the same halt helper to the trigger approval claim and handoff.
+     # Item 59 checks it before person-approved retrain dispatch, when preparation
+     # refuses, and before each step that uses the verified retrain histories.
+-    ok = bool(occ) and not outside and not other_literals and len(calls) == 7
++    # Item 26 checks it before the Step 6 that follows a promotion finished after a kill.
++    ok = bool(occ) and not outside and not other_literals and len(calls) == 8
+     return ok, (f"'watcher_halt.flag' on lines {occ}, helper spans {lo}-{hi}, outside={outside}; "
+                 f"other halt literals={other_literals}; helper call sites={calls}")
+ 
+diff --git a/tests/test_watcher_trigger_approval.py b/tests/test_watcher_trigger_approval.py
+index 5877c1a..8f1c3ab 100644
+--- a/tests/test_watcher_trigger_approval.py
++++ b/tests/test_watcher_trigger_approval.py
+@@ -78,7 +78,7 @@ def records():
+ 
+ 
+ def draw_id(index):
+-    return f"2030-01-{index:02d}:midday"
++    return f"1999-01-{index:02d}:midday"
+ 
+ 
+ def evidence(index=1, *, hit=False):
+@@ -94,7 +94,7 @@ def authority(monkeypatch, snapshot):
+         from agents import watcher_trigger_approval as approval
+     except ImportError:
+         return
+-    monkeypatch.setattr(approval, "read_authority", lambda root: snapshot)
++    monkeypatch.setattr(approval, "read_authority", lambda root, request=None: snapshot)
+ 
+ 
+ def snapshot(*grades, charges=(), **overrides):
+@@ -458,7 +458,7 @@ def test_orchestrator_counted_origin_and_legacy_synthetic_control(rig, monkeypat
+         return result, manager.last_request
+ 
+     sealed = {"counted_due_new": True, "primary_arm": "primary", "dataset_pointer": "pointer-ref",
+-              "sealed_ledger": "ledger-ref", "grading_version_id": "v1",
++              "sealed_ledger": "ledger-ref", "pool_grades": "grades-ref", "grading_version_id": "v1",
+               "grading_dataset_sha256": "a" * 64, "due_target": {"date": "2026-01-01", "session": "am"},
+               "due_grade": {"arm_id": "primary", "state": "GRADED_MISS", "ledger_line": 1,
+                             "record_sha256": "b" * 64, "membership_hit": False}}
+@@ -679,8 +679,8 @@ def orch(rig, monkeypatch, result=None, action=None, llm_up=True, setting="watch
+         result=result, reason="fixture", violations=[], to_dict=lambda: {}))
+     cycle.loop_cycle_id = "cycle-1"
+     sealed = {"counted_due_new": True, "primary_arm": "a", "dataset_pointer": "p",
+-              "sealed_ledger": "l", "grading_version_id": "v", "grading_dataset_sha256": "f" * 64,
+-              "due_target": {"date": "2030-01-01", "session": "midday"},
++              "sealed_ledger": "l", "pool_grades": "g", "grading_version_id": "v", "grading_dataset_sha256": "f" * 64,
++              "due_target": {"date": "1999-01-01", "session": "midday"},
+               "due_grade": {"state": "GRADED_MISS", "arm_id": "a", "record_sha256": "e" * 64,
+                             "ledger_line": 1, "membership_hit": False}}
+     monkeypatch.setattr(orchestrator, "generate_diagnostics", lambda **kwargs: {
+@@ -777,7 +777,7 @@ def test_damaged_request_file_does_not_block_later_requests(rig, monkeypatch):
+ def test_provider_unexpected_error_is_contained(rig, monkeypatch):
+     from agents import watcher_trigger_approval as approval
+ 
+-    def unavailable(root):
++    def unavailable(root, request=None):
+         raise RuntimeError("fixture provider failure")
+ 
+     monkeypatch.setattr(approval, "read_authority", unavailable)
+@@ -849,8 +849,8 @@ def test_stream_id_same_file_other_spelling():
+     from agents.watcher_trigger_approval import grade_reference
+ 
+     sealed = {"counted_due_new": True, "primary_arm": "a", "dataset_pointer": "p.json",
+-              "sealed_ledger": "l", "grading_version_id": "v", "grading_dataset_sha256": "f" * 64,
+-              "due_target": {"date": "2030-01-01", "session": "midday"},
++              "sealed_ledger": "l", "pool_grades": "g", "grading_version_id": "v", "grading_dataset_sha256": "f" * 64,
++              "due_target": {"date": "1999-01-01", "session": "midday"},
+               "due_grade": {"state": "GRADED_MISS", "arm_id": "a",
+                             "record_sha256": "e" * 64, "ledger_line": 1}}
+     original = grade_reference("c", sealed)
+@@ -1010,7 +1010,7 @@ def test_stream_change_with_older_draws_cannot_advance_limits(rig, monkeypatch,
+     for end in ((1, 4, 7) if at_cap else (1,)):
+         go(rig, monkeypatch, grades[:end])
+     expected = len(rig.calls)
+-    older = [dict(evidence(1, hit=i == 2), draw_id=f"2029-12-2{i}:midday")
++    older = [dict(evidence(1, hit=i == 2), draw_id=f"1998-12-2{i}:midday")
+              for i in (1, 2, 3)]
+     end = 8 if at_cap else 2
+     current = dict(grades[end - 1], stream_id="other-arm")
+@@ -1289,7 +1289,7 @@ def test_dispatch_handoff_rereads_program_policy(rig, tmp_path, monkeypatch, swi
+         assert records()[0]["launch"]["reason"] == "POLICY_CHANGED"
+         assert records()[0]["launch"]["outcome"] == "prevented"
+         assert [row["code"] for row in state()["notices"]] == ["POLICY_CHANGED"]
+-        assert state()["limits"]["global"]["approved_at_draw"] == 1
++        assert state()["limits"]["global"]["approved_at_draw"] is None
+         assert state()["limits"]["global"]["streak"] == 0
+ 
+ 
+@@ -1528,7 +1528,7 @@ def test_outer_recursion_error_releases_claim(rig, monkeypatch, caplog):
+ 
+     request = rig.write(rig.policy(), evidence=evidence(), provenance="accepted")
+ 
+-    def too_deep(root):
++    def too_deep(root, request):
+         raise RecursionError("fixture traversal exhausted")
+ 
+     with monkeypatch.context() as patch:
+@@ -1677,7 +1677,7 @@ def test_retry_readable_policy_change_closes_approval(rig, monkeypatch, caplog,
+     assert rig.calls == []
+     assert records()[0]["launch"]["outcome"] == "prevented"
+     assert records()[0]["launch"]["reason"] == "POLICY_CHANGED"
+-    assert state()["limits"]["global"]["approved_at_draw"] == 1
++    assert state()["limits"]["global"]["approved_at_draw"] is None
+     assert [n["code"] for n in state()["notices"] if n.get("approval_id") == approval_id] == [
+         "POLICY_UNAVAILABLE", "POLICY_CHANGED"]
+     assert sum("owner notice" in line and "POLICY_CHANGED" in line
+@@ -1895,7 +1895,10 @@ def test_retry_approved_row_from_earlier_boot_is_reconciled(rig, monkeypatch):
+     monkeypatch.setattr(approval, "boot_id", lambda: "different-fixture-boot")
+     assert rig.process(request) == "ALREADY_DECIDED"
+     assert records()[0]["launch"]["reason"] == "INTERRUPTED_BEFORE_HANDOFF"
+-    assert [row["code"] for row in state()["notices"]] == ["POLICY_UNAVAILABLE"]
++    assert rig.process(request) == "ALREADY_DECIDED"
++    assert [row["code"] for row in state()["notices"]] == [
++        "POLICY_UNAVAILABLE", "INTERRUPTED_BEFORE_HANDOFF"]
++    assert state()["limits"]["global"]["approved_at_draw"] is None
+     assert rig.calls == []
+ 
+ 
+@@ -2009,7 +2012,7 @@ def test_person_draw_history_matching(rig, monkeypatch, case):
+     if case == "other-stream":
+         row["draw"] = {"stream_id": "other", "draw_id": draw_id(1)}
+     if case == "other-session":
+-        row["draw"] = {"stream_id": "primary", "draw_id": "2030-01-01:evening"}
++        row["draw"] = {"stream_id": "primary", "draw_id": "1999-01-01:evening"}
+     if case == "other-action":
+         row["action"] = "full_pipeline"
+     if case == "other-steps":
+@@ -2029,7 +2032,7 @@ def test_person_draw_history_matching(rig, monkeypatch, case):
+         assert after["notices"][-1]["code"] == "PERSON_ANSWER_UNAVAILABLE"
+         history.unlink()
+     rig.scan()
+-    if case in ("current", "rejected-after-approved"):
++    if case in ("current", "rejected-after-approved", "old", "other-stream"):
+         assert rig.calls == [] and records()[0]["launch"]["reason"] == "PERSON_REJECTED_DRAW"
+     else:
+         assert rig.calls == ["steps_3_5_6"]
+@@ -2320,7 +2323,7 @@ def test_person_orchestrator_propagates_sealed_draw_existing_store(rig, monkeypa
+     assert cycle.run_cycle()["outcome"] == "pending_approval"
+     slot = Path("pending_approval.json")
+     assert json.loads(slot.read_bytes())["draw"] == {
+-        "stream_id": hashlib.sha256(b'["p","l","a"]').hexdigest(),
++        "stream_id": hashlib.sha256(json.dumps([str(Path(name).resolve()) for name in ("p", "l", "g")] + ["a"], separators=(",", ":")).encode()).hexdigest(),
+         "draw_id": draw_id(1),
+     }
+ 
+@@ -2523,7 +2526,140 @@ def test_person_answer_uses_grade_time_and_recovers(rig, monkeypatch, caplog, ca
+         assert sum("PERSON_ANSWER_UNAVAILABLE" in r.message for r in caplog.records) == 1
+         history.write_text('{"triggers": []}')
+         assert rig.scan() == 1 and len(rig.calls) == 1
+-    elif case in ("next-draw", "hundred", "other-draw", "other-action"):
++    elif case in ("other-draw", "other-action"):
+         assert len(rig.calls) == 1
+     else:
+         assert not rig.calls and "PERSON_REJECTED_DRAW" in reasons()
++
++
++def test_rejection_without_a_draw_does_not_stop_a_later_draw(rig, monkeypatch):
++    grade = dict(evidence(), graded_at_utc="2020-01-01T00:00:00Z")
++    authority(monkeypatch, snapshot(grade))
++    rig.write(rig.policy(), evidence=grade, provenance="accepted")
++    Path("retrain_history.json").write_text(json.dumps({"triggers": [
++        {"action": "learning_loop", "steps": [3, 5, 6], "status": "rejected",
++         "timestamp": "1998-12-31T00:00:00Z"}]}))
++    rig.scan()
++    assert len(rig.calls) == 1
++
++
++@pytest.mark.parametrize("prior_draw", ["unknown", "changed-stream", "same-stream"])
++def test_rejection_survives_regraded_draw(rig, monkeypatch, prior_draw):
++    grade = dict(evidence(), graded_at_utc="2020-01-01T00:00:00Z")
++    authority(monkeypatch, snapshot(grade))
++    rig.write(rig.policy(), evidence=grade, provenance="accepted")
++    previous = {"action": "learning_loop", "steps": [3, 5, 6], "status": "rejected",
++                "timestamp": "2010-01-01T00:00:00Z"}
++    if prior_draw != "unknown":
++        previous["draw"] = {"draw_id": grade["draw_id"],
++                            "stream_id": "old-stream" if prior_draw == "changed-stream" else grade["stream_id"]}
++    Path("retrain_history.json").write_text(json.dumps({"triggers": [previous]}))
++    rig.scan()
++    assert not rig.calls
++    assert "PERSON_REJECTED_DRAW" in reasons()
++
++
++def test_damaged_person_slot_noticed_once(rig, monkeypatch):
++    grade = evidence()
++    authority(monkeypatch, snapshot(grade))
++    rig.write(rig.policy(), evidence=grade, provenance="accepted")
++    Path("pending_approval.json").write_text("{")
++    rig.scan()
++    rig.scan()
++    assert not rig.calls
++    notices = [n for n in state()["notices"] if n["code"] == "PERSON_ANSWER_UNAVAILABLE"]
++    assert len(notices) == 1
++    assert Path(notices[0]["path"]).name == "pending_approval.json"
++
++
++@pytest.mark.parametrize("damage", [None, "after-request", "draw", "arm", "path"])
++def test_grade_handover_reads_counted_grader_line(rig, monkeypatch, damage):
++    from agents import watcher_trigger_approval as approval
++    import pool_contract as pc
++
++    root = Path.cwd()
++    target = {"date": "1999-01-01", "session": "midday"}
++    stamp = "2020-01-01T00:00:00Z"
++    version = "synthetic-graded-version"
++    dataset_sha = "f" * 64
++    seal = {"record_sha256": "a" * 64, "target": target, "arm_id": "primary"}
++    seal_bytes = json.dumps(seal).encode()
++    seal_sha = hashlib.sha256(seal_bytes).hexdigest()
++    Path("fixture-seals.jsonl").write_bytes(seal_bytes + b"\n")
++    pc.receipts_path("fixture-seals.jsonl").write_text(json.dumps({
++        "schema": pc.SCHEMA_SEAL_RECEIPT, "ledger_line": 1,
++        "line_sha256": seal_sha, "durable_utc": "2019-01-01T00:00:00Z"}) + "\n")
++    grade = dict(schema=pc.SCHEMA_GRADE, state="GRADED_MISS", arm_id="primary",
++                 record_sha256=seal["record_sha256"], ledger_line=1, membership_hit=False,
++                 line_sha256=seal_sha, grade_key=["line", 1, seal_sha, dataset_sha],
++                 first_for_key=True, seal_durable_utc="2019-01-01T00:00:00Z",
++                 target=target, grading_version_id=version, grading_dataset_sha256=dataset_sha,
++                 graded_at_utc=stamp)
++    source = dict(counted_due_new=True, due_grade=grade.copy(), due_target=target,
++                  dataset_pointer="fixture-pointer.json", sealed_ledger="fixture-seals.jsonl",
++                  pool_grades="fixture-grades.jsonl", primary_arm="primary",
++                  grading_version_id=version, grading_dataset_sha256=dataset_sha)
++    binding = approval.grade_reference("fixture-cycle", source)
++    if damage == "after-request":
++        grade["graded_at_utc"] = "2099-01-01T00:00:00Z"
++    elif damage == "draw":
++        grade["target"] = dict(target, session="evening")
++    elif damage == "arm":
++        grade["arm_id"] = "other"
++    elif damage == "path":
++        binding["pool_grades"] = "other-grades.jsonl"
++    Path("fixture-grades.jsonl").write_text(json.dumps(grade) + "\n")
++    (root / "fixture-pointer.json").touch()
++    monkeypatch.setattr(approval, "_grading_dataset", lambda pointer: (version, dataset_sha, tuple(target.values())),
++                        raising=False)
++    path = rig.write(rig.policy(), evidence=binding, provenance="accepted")
++    result = rig.process(path)
++    if damage is None:
++        assert result == "COMPLETED"
++        assert records()[0]["authoritative_evidence"]["graded_at_utc"] == stamp
++    else:
++        assert result != "COMPLETED"
++        assert not rig.calls
++
++
++@pytest.mark.parametrize("case", ["archive-damaged", "slot-moved-to-archive"])
++def test_person_archive_is_checked_after_slot(rig, monkeypatch, case):
++    from agents import watcher_trigger_approval as approval
++
++    grade = evidence()
++    authority(monkeypatch, snapshot(grade))
++    manager = rig.policy()
++    rig.write(manager, evidence=grade, provenance="accepted")
++    archive = Path("watcher_requests/archive")
++    archive.mkdir(parents=True, exist_ok=True)
++    archived = archive / "pending_approval_completed_fixture.json"
++    if case == "archive-damaged":
++        archived.write_text("{")
++    else:
++        read_record = approval._person_record
++        written = False
++
++        def move_during_slot_read(path):
++            nonlocal written
++            result = read_record(path)
++            if Path(path).name == approval.APPROVAL_REQUEST_FILE and not written:
++                # The live slot was absent when _reason read it. Move the answer
++                # only when _person_prevention reads the slot after history.
++                if Path("retrain_history.json").exists():
++                    archived.write_text(json.dumps({
++                        "action_required": "learning_loop", "steps_to_run": [3, 5, 6],
++                        "status": "completed_by_cli", "approved_at": "2019-01-01T00:00:00Z",
++                        "draw": approval.person_draw(grade),
++                    }))
++                    written = True
++            if Path(path).name == "retrain_history.json":
++                Path("retrain_history.json").write_text('{"triggers":[]}')
++            return result
++
++        monkeypatch.setattr(approval, "_person_record", move_during_slot_read)
++    rig.scan()
++    assert not rig.calls
++    if case == "archive-damaged":
++        assert any(n["code"] == "PERSON_ANSWER_UNAVAILABLE" for n in state()["notices"])
++    else:
++        assert "PERSON_RETRAIN_APPROVED" in reasons()
+diff --git a/tests/test_why_report_flags.py b/tests/test_why_report_flags.py
+index 9081336..ae60968 100644
+--- a/tests/test_why_report_flags.py
++++ b/tests/test_why_report_flags.py
+@@ -1860,6 +1860,112 @@ def _b97_undo(source):
+     return "\n".join(lines)
+ 
+ 
++# Exact WATCHER request-route hunks from item 59.
++LG59_HUNKS = [
++    '@@ -5050,11 +5050,10 @@ class WatcherAgent:',
++    '                 % (request_id, steps_to_run)',
++    '             )',
++    ' ',
++    '-            # Dispatch via existing run_pipeline()',
++    '-            start_step = min(steps_to_run)',
++    '-            end_step = max(steps_to_run)',
++    '             try:',
++    '-                result = self.run_pipeline(start_step, end_step)',
++    '+                from agents.watcher_dispatch import run_pending',
++    '+',
++    '+                result = run_pending(self, steps_to_run, request)',
++    '             except Exception:',
++    '                 logger.exception("[WATCHER][APPROVAL] Pipeline raised for %s", request_id)',
++    '                 result = {"success": False}',
++    '@@ -5067,7 +5066,8 @@ class WatcherAgent:',
++    '                     "pending. Once the block named in the text before this one is lifted: "',
++    '                     "watcher_agent.py --approve")',
++    '                 return True',
++    '-            if isinstance(result, dict) and result.get("safety_start_blocked"):',
++    '+            if isinstance(result, dict) and (result.get("safety_start_blocked")',
++    '+                                             or result.get("retrain_approval_refused")):',
++    '                 self._approval_stays_pending(request, approval_path)',
++    '                 return True',
++    ' ',
++    '@@ -5299,6 +5299,8 @@ def main():',
++    '     parser.add_argument("--dispatch-learning-loop", type=str, nargs="?",',
++    '                         const="steps_3_5_6", metavar="SCOPE",',
++    '                         help="Dispatch learning loop (default: steps_3_5_6)")',
++    '+    parser.add_argument("--retrain-request", metavar="JSON_FILE",',
++    '+                        help="Already version-bound request for --dispatch-learning-loop")',
++    '     parser.add_argument("--process-requests", action="store_true",',
++    '                         help="Process pending watcher_requests/*.json")',
++    '     parser.add_argument("--dry-run", action="store_true",',
++    '@@ -5341,6 +5343,18 @@ def main():',
++    '     parser.add_argument("--applied-record-dir", type=str, default="logs/watcher_applied", help="[N1] directory of the applied-values record (used only with --applied-record on)")',
++    '     parser.add_argument("--applied-record-lock-timeout-s", type=float, default=5.0, help="[N1] seconds to wait for the record lock; on timeout that write is skipped and reported, the step is not changed")',
++    '     args = parser.parse_args()',
++    '+    if args.retrain_request is not None:',
++    '+        from agents.watcher_dispatch import retrain_option_error',
++    '+',
++    '+        reason = retrain_option_error(args.retrain_request, args.dispatch_learning_loop, args.dry_run)',
++    '+        if (args.status or args.stop or args.explain is not None or args.approve or args.evaluate',
++    '+                or args.run_pipeline or args.daemon or args.dispatch_selfplay or args.process_requests',
++    '+                or args.step1_search_open or args.step1_search_close or args.step1_search_status',
++    '+                or args.halt or args.clear_halt or _watcher_loop.loop_mode_requested(args)):',
++    '+            reason = "cannot be combined with another command"',
++    '+        if reason:',
++    '+            print(f"ERROR: --retrain-request {reason}", flush=True)',
++    '+            sys.exit(2)',
++    ' ',
++    '     # [R-2 WATCHER SAFETY 2026-11-11] --dry-run must never launch. Only the',
++    '     # three dispatch modes honour it; these three modes start real work and',
++    '@@ -5579,9 +5593,10 @@ def main():',
++    '         print(f"Dispatching pipeline: step {min(steps)} → {max(steps)}")',
++    '         print()',
++    ' ',
++    '-        # Dispatch',
++    '         try:',
++    '-            result = watcher.run_pipeline(min(steps), max(steps))',
++    '+            from agents.watcher_dispatch import run_pending',
++    '+',
++    '+            result = run_pending(watcher, steps, request)',
++    '         except Exception:',
++    '             logger.exception("[WATCHER][APPROVAL] Pipeline raised for %s", request_id)',
++    '             result = {"success": False}',
++    '@@ -5589,6 +5604,9 @@ def main():',
++    '             print(f"NOT RUN: {result[\'error\']}\\nThe request stays pending.")',
++    '             sys.exit(3)',
++    ' ',
++    '+        if isinstance(result, dict) and result.get("retrain_approval_refused"):',
++    '+            print(f"ERROR: {result[\'error\']}")',
++    '+            sys.exit(2)',
++    '         if isinstance(result, dict) and result.get("safety_start_blocked"):',
++    '             print(f"NOT RUN: {result[\'error\']}\\nThe request stays pending.")',
++    '             sys.exit(APPROVAL_HALT_EXIT_CODE)',
++    '@@ -5676,8 +5694,10 @@ def main():',
++    '         sys.exit(0 if ok else 1)',
++    '     elif hasattr(args, "dispatch_learning_loop") and args.dispatch_learning_loop:',
++    '         dry = getattr(args, "dry_run", False)',
++    '-        ok = watcher.dispatch_learning_loop(',
++    '-            scope=args.dispatch_learning_loop, dry_run=dry)',
++    '+        from agents.watcher_dispatch import dispatch_learning_entry',
++    '+',
++    '+        ok = dispatch_learning_entry(',
++    '+            watcher, args.dispatch_learning_loop, dry, args.retrain_request, parser)',
++    '         sys.exit(0 if ok else 1)',
++    '     elif hasattr(args, "process_requests") and args.process_requests:',
++    '         dry = getattr(args, "dry_run", False)',
++]
++
++
++def _lg59_undo(watcher_source):
++    if 'parser.add_argument("--retrain-request"' not in watcher_source:
++        return watcher_source
++    lines = watcher_source.split("\n")
++    for old, new in reversed(_patch_hunks(LG59_HUNKS)):
++        matches = [i for i in range(len(lines) - len(new) + 1) if lines[i:i + len(new)] == new]
++        assert len(matches) == 1, ("item 59 hunk not in live WATCHER as recorded", new)
++        at, = matches
++        lines[at:at + len(new)] = old
++    return "\n".join(lines)
++
++
+ def _b143_b144_undo(watcher_source):
+     lines = _b97_undo(watcher_source).split("\n")
+     for old, new in reversed(_patch_hunks(B143_B144_HUNKS)):
+@@ -2027,113 +2133,6 @@ def _lp54_undo(watcher_source):
+         lines[at:at + len(new)] = old
+     return '\n'.join(lines)
+ 
+-
+-# Exact WATCHER request-route hunks from item 59.
+-LG59_HUNKS = [
+-    '@@ -5050,11 +5050,10 @@ class WatcherAgent:',
+-    '                 % (request_id, steps_to_run)',
+-    '             )',
+-    ' ',
+-    '-            # Dispatch via existing run_pipeline()',
+-    '-            start_step = min(steps_to_run)',
+-    '-            end_step = max(steps_to_run)',
+-    '             try:',
+-    '-                result = self.run_pipeline(start_step, end_step)',
+-    '+                from agents.watcher_dispatch import run_pending',
+-    '+',
+-    '+                result = run_pending(self, steps_to_run, request)',
+-    '             except Exception:',
+-    '                 logger.exception("[WATCHER][APPROVAL] Pipeline raised for %s", request_id)',
+-    '                 result = {"success": False}',
+-    '@@ -5067,7 +5066,8 @@ class WatcherAgent:',
+-    '                     "pending. Once the block named in the text before this one is lifted: "',
+-    '                     "watcher_agent.py --approve")',
+-    '                 return True',
+-    '-            if isinstance(result, dict) and result.get("safety_start_blocked"):',
+-    '+            if isinstance(result, dict) and (result.get("safety_start_blocked")',
+-    '+                                             or result.get("retrain_approval_refused")):',
+-    '                 self._approval_stays_pending(request, approval_path)',
+-    '                 return True',
+-    ' ',
+-    '@@ -5299,6 +5299,8 @@ def main():',
+-    '     parser.add_argument("--dispatch-learning-loop", type=str, nargs="?",',
+-    '                         const="steps_3_5_6", metavar="SCOPE",',
+-    '                         help="Dispatch learning loop (default: steps_3_5_6)")',
+-    '+    parser.add_argument("--retrain-request", metavar="JSON_FILE",',
+-    '+                        help="Already version-bound request for --dispatch-learning-loop")',
+-    '     parser.add_argument("--process-requests", action="store_true",',
+-    '                         help="Process pending watcher_requests/*.json")',
+-    '     parser.add_argument("--dry-run", action="store_true",',
+-    '@@ -5341,6 +5343,18 @@ def main():',
+-    '     parser.add_argument("--applied-record-dir", type=str, default="logs/watcher_applied", help="[N1] directory of the applied-values record (used only with --applied-record on)")',
+-    '     parser.add_argument("--applied-record-lock-timeout-s", type=float, default=5.0, help="[N1] seconds to wait for the record lock; on timeout that write is skipped and reported, the step is not changed")',
+-    '     args = parser.parse_args()',
+-    '+    if args.retrain_request is not None:',
+-    '+        from agents.watcher_dispatch import retrain_option_error',
+-    '+',
+-    '+        reason = retrain_option_error(args.retrain_request, args.dispatch_learning_loop, args.dry_run)',
+-    '+        if (args.status or args.stop or args.explain is not None or args.approve or args.evaluate',
+-    '+                or args.run_pipeline or args.daemon or args.dispatch_selfplay or args.process_requests',
+-    '+                or args.step1_search_open or args.step1_search_close or args.step1_search_status',
+-    '+                or args.halt or args.clear_halt or _watcher_loop.loop_mode_requested(args)):',
+-    '+            reason = "cannot be combined with another command"',
+-    '+        if reason:',
+-    '+            print(f"ERROR: --retrain-request {reason}", flush=True)',
+-    '+            sys.exit(2)',
+-    ' ',
+-    '     # [R-2 WATCHER SAFETY 2026-11-11] --dry-run must never launch. Only the',
+-    '     # three dispatch modes honour it; these three modes start real work and',
+-    '@@ -5579,9 +5593,10 @@ def main():',
+-    '         print(f"Dispatching pipeline: step {min(steps)} → {max(steps)}")',
+-    '         print()',
+-    ' ',
+-    '-        # Dispatch',
+-    '         try:',
+-    '-            result = watcher.run_pipeline(min(steps), max(steps))',
+-    '+            from agents.watcher_dispatch import run_pending',
+-    '+',
+-    '+            result = run_pending(watcher, steps, request)',
+-    '         except Exception:',
+-    '             logger.exception("[WATCHER][APPROVAL] Pipeline raised for %s", request_id)',
+-    '             result = {"success": False}',
+-    '@@ -5589,6 +5604,9 @@ def main():',
+-    '             print(f"NOT RUN: {result[\'error\']}\\nThe request stays pending.")',
+-    '             sys.exit(3)',
+-    ' ',
+-    '+        if isinstance(result, dict) and result.get("retrain_approval_refused"):',
+-    '+            print(f"ERROR: {result[\'error\']}")',
+-    '+            sys.exit(2)',
+-    '         if isinstance(result, dict) and result.get("safety_start_blocked"):',
+-    '             print(f"NOT RUN: {result[\'error\']}\\nThe request stays pending.")',
+-    '             sys.exit(APPROVAL_HALT_EXIT_CODE)',
+-    '@@ -5676,8 +5694,10 @@ def main():',
+-    '         sys.exit(0 if ok else 1)',
+-    '     elif hasattr(args, "dispatch_learning_loop") and args.dispatch_learning_loop:',
+-    '         dry = getattr(args, "dry_run", False)',
+-    '-        ok = watcher.dispatch_learning_loop(',
+-    '-            scope=args.dispatch_learning_loop, dry_run=dry)',
+-    '+        from agents.watcher_dispatch import dispatch_learning_entry',
+-    '+',
+-    '+        ok = dispatch_learning_entry(',
+-    '+            watcher, args.dispatch_learning_loop, dry, args.retrain_request, parser)',
+-    '         sys.exit(0 if ok else 1)',
+-    '     elif hasattr(args, "process_requests") and args.process_requests:',
+-    '         dry = getattr(args, "dry_run", False)',
+-]
+-
+-
+-def _lg59_undo(watcher_source):
+-    if 'parser.add_argument("--retrain-request"' not in watcher_source:
+-        return watcher_source
+-    lines = watcher_source.split("\n")
+-    for old, new in reversed(_patch_hunks(LG59_HUNKS)):
+-        matches = [i for i in range(len(lines) - len(new) + 1) if lines[i:i + len(new)] == new]
+-        assert len(matches) == 1, ("item 59 hunk not in live WATCHER as recorded", new)
+-        at, = matches
+-        lines[at:at + len(new)] = old
+-    return "\n".join(lines)
+-
+-
+ def test_argv_builders_unchanged(W, W_base, tmp_path):
+     """Audit live argv builder source and allow only the recorded WATCHER edits."""
+     watcher_source = (CODE_ROOT / "agents" / "watcher_agent.py").read_text()

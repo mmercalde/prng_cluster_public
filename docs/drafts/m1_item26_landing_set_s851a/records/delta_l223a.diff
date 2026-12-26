@@ -1,0 +1,161 @@
+diff --git a/agents/retrain_check.py b/agents/retrain_check.py
+index f2a4571..b9918cd 100644
+--- a/agents/retrain_check.py
++++ b/agents/retrain_check.py
+@@ -490,12 +490,17 @@ def _orderings(hook, clone, frozen, first, total, bundle, scored, models, predic
+         tail = printed.read_text(errors="replace").strip()[-300:]
+         raise ValueError(f"the vote harness ended with {code} for the {who} model: {tail}")
+     survivors = side["data_context"]["training_input"]["rows"]
++    # Vote t was made with t draws before it: it is for the draw at place t in time, not for row t of the file.
++    in_file = [draw_key(row) for row in load_rows(frozen.path)]
++    in_time, rows = sorted(in_file, key=time_order_key), read_jsonl(out / "pools.jsonl")
++    if [row["target"]["combined_index"] for row in rows] != list(range(first, total)):
++        raise ValueError(f"the {who} model's votes are not one for each draw from {first} to {total - 1}")
+     result = {}
+-    for row in read_jsonl(out / "pools.jsonl"):
++    for at, row in enumerate(rows, first):
+         target = (row["target"]["date"], row["target"]["session"])
+-        if row.get("dataset_sha256") != frozen.sha256 or row.get("abstain"):
++        if row.get("dataset_sha256") != frozen.sha256 or row.get("abstain") or target != in_file[at]:
+             raise ValueError(f"no vote for {target} by the {who} model: {row.get('abstain_reason')}")
+-        result[target] = swap.ordering_from_value_scores(row.get("value_scores"), survivors, pool_size)
++        result[in_time[at]] = swap.ordering_from_value_scores(row.get("value_scores"), survivors, pool_size)
+     return result, sha256_file(out / "pools.jsonl")
+ 
+ 
+diff --git a/tests/test_retrain_histories.py b/tests/test_retrain_histories.py
+index 6e150ec..2a7eda1 100644
+--- a/tests/test_retrain_histories.py
++++ b/tests/test_retrain_histories.py
+@@ -1176,6 +1176,7 @@ arg = dict(zip(sys.argv[1:at:2], sys.argv[2:at:2]))
+ assert arg["--seal-from"] == arg["--data-cutoff-index"] == arg["--block-start"]
+ assert sum(len(json.load(open(name))) for name in sys.argv[at + 1:]) == int(arg["--seal-from"])
+ rows, first = json.load(open(arg["--dataset"])), int(arg["--block-start"])
++in_time = sorted(rows, key=lambda row: (row["date"], row["session"] == "evening"))      # vote i is for draw i in time
+ plan = json.load(open("plan.json"))
+ import hashlib, os
+ def digest(path):
+@@ -1193,14 +1194,22 @@ if who == "live":
+ os.mkdir(arg["--out-dir"])
+ with open(arg["--out-dir"] + "/pools.jsonl", "w") as out:
+     for i in range(first, int(arg["--block-end"])):
+-        order = [v for v in range(1000) if v != rows[i]["draw"]]
+-        order.insert(0 if len(rows) - i <= hits else 600, rows[i]["draw"])
++        order = [v for v in range(1000) if v != in_time[i]["draw"]]
++        order.insert(0 if len(rows) - i <= hits else 600, in_time[i]["draw"])
+         votes = [-(5001)] * 1000
+         for rank, value in enumerate(order[:voted], 1):
+             votes[value] = -rank
+-        out.write(json.dumps({"target": {k: rows[i][k] for k in ("date", "session")}, "abstain": False,
++        out.write(json.dumps({"target": {"combined_index": i, "date": rows[i]["date"], "session": rows[i]["session"]},
++                              "abstain": False,
+                               "dataset_sha256": plan["dataset_sha256"] if who == "new" else digest(arg["--dataset"]),
+                               "value_scores": votes}) + "\\n")
++if who == "new" and plan.get("new_fault"):
++    lines = open(arg["--out-dir"] + "/pools.jsonl").read().splitlines()
++    if plan["new_fault"] == "other-row":
++        lines[9] = lines[9].replace(rows[first + 9]["date"], "2019-01-01")
++    else:
++        lines[9:10] = [] if plan["new_fault"] == "missing" else [lines[9]] * 2
++    open(arg["--out-dir"] + "/pools.jsonl", "w").write("\\n".join(lines) + "\\n")
+ """
+ MODEL, RECORD = "models/reinforcement/best_model.txt", "models/reinforcement/best_model.meta.json"
+ SCORED, BINDING = "survivors_with_scores.json", "survivors_with_scores.step2_binding.json"
+@@ -1781,10 +1790,13 @@ def test_a_file_changed_after_the_vote_does_not_go_live(checked, monkeypatch, na
+ 
+ @pytest.mark.parametrize("fault,why", [
+     ("recipe", "another recipe"), ("lottery_data", "not trained on the train history"),
+-    ("holdout_data", "not trained on the holdout history"), ("votes", "no vote for")])
++    ("holdout_data", "not trained on the holdout history"), ("votes", "no vote for"),
++    ("missing", "not one for each draw"), ("doubled", "not one for each draw"), ("other-row", "no vote for")])
+ def test_what_was_trained_and_voted_is_checked(checked, fault, why):
+     if fault == "votes":
+         checked.plan["dataset_sha256"] = "0" * 64
++    elif fault in ("missing", "doubled", "other-row"):
++        checked.plan["new_fault"] = fault
+     elif fault == "recipe":
+         checked.step5_fault = lambda data: data.update(retrain_recipe="0" * 64)
+     else:
+@@ -2161,9 +2173,26 @@ def test_wrong_limit_is_told_before_any_training(checked, monkeypatch, name, val
+     assert not checked.steps() and checked.live() == checked.old and not checked.clones()
+ 
+ 
+-def test_real_vote_harness_takes_the_command(tmp_path, monkeypatch):
+-    """scripts/diagnostics/e2e_vote_harness.py itself, on the CPU, with a made-up model, rows and draws."""
++STEP6 = """import json, sys
++sys.path.insert(0, sys.argv[1])
++import logging
++import prediction_generator as step6
++config = step6.PredictionConfig.from_json("engine.json")
++config.models_dir, config.k, config.pool_size, config.save_predictions = "models/reinforcement", 3000, 3000, False
++generator = step6.PredictionGenerator(config, logging.getLogger("step6"))
++rows = json.load(open("survivors_with_scores.json"))
++pools = [generator.generate_predictions(rows, history, None)["predictions"] for history in json.load(open("before.json"))]
++json.dump(pools, open("step6.json", "w"))
++"""
++
++
++@pytest.mark.parametrize("file_order", ["evening first", "midday first", "mixed", "last date midday only"])
++def test_real_vote_harness_votes_as_step6_does(tmp_path, monkeypatch, file_order):
++    """scripts/diagnostics/e2e_vote_harness.py itself, on the CPU, with a made-up model, rows and draws. Whatever
++    the order of the file, a draw's votes are those Step 6 gives with exactly the draws before it in time."""
+     import datetime
++    import subprocess
++    import sys
+ 
+     torch = pytest.importorskip("torch")
+     from agents import retrain_check
+@@ -2180,12 +2209,18 @@ def test_real_vote_harness_takes_the_command(tmp_path, monkeypatch):
+     repository, clone = Path(__file__).resolve().parents[1], tmp_path / "clone"
+     (clone / "scripts").mkdir(parents=True)
+     (clone / "scripts/diagnostics").symlink_to(repository / "scripts/diagnostics")
++    evening_first = {"midday first": 0, "mixed": 38}.get(file_order, 40)      # "mixed" changes within the held-back draws
+     rows = [{"date": str(datetime.date(2020, 1, 1) + datetime.timedelta(days=i)), "session": session,
+-             "draw": (37 * i + n) % 1000} for i in range(40) for n, session in enumerate(("evening", "midday"))]
++             "draw": (37 * i + n) % 1000} for i in range(40)
++            for n, session in enumerate(("evening", "midday") if i < evening_first else ("midday", "evening"))]
++    if file_order == "last date midday only":
++        del rows[-2]
+     data = tmp_path / "made_up_draws.json"
+     write(data, rows)
+-    first = len(rows) - 6
+-    histories.build_histories(str(data), digest(data), str(clone), leave_out_last=6)
++    left_out, targets = retrain_check.held_back(rows, 6)
++    assert left_out == (7 if file_order == "last date midday only" else 6)
++    first = len(rows) - left_out
++    histories.build_histories(str(data), digest(data), str(clone), leave_out_last=left_out)
+     survivors = [{"seed": 104729 * i + 7, "features": {"synthetic": i / 3000}, "metadata": {"skip": 0}}
+                  for i in range(3000)]
+     write(clone / SCORED, survivors)
+@@ -2208,6 +2243,15 @@ def test_real_vote_harness_takes_the_command(tmp_path, monkeypatch):
+     hook = SimpleNamespace(intent=lambda step, argv: argvs.append(argv) or step, started=lambda key, pid: None,
+                            ended=lambda key, code: codes.append(code))
+ 
++    when = {"midday": 0, "evening": 1}
++    write(clone / "before.json", [[row["draw"] for row in sorted(rows, key=lambda row: (row["date"], when[row["session"]]))
++                                   if (row["date"], when[row["session"]]) < (date, when[session])] for date, session in targets])
++
++    def step6():
++        subprocess.run([sys.executable, "-c", STEP6, str(repository)], cwd=clone, check=True, capture_output=True)
++        pools = json.loads((clone / "step6.json").read_text())
++        return {target: list(dict.fromkeys(pool))[:300] for target, pool in zip(targets, pools, strict=True)}
++
+     def vote(who):
+         return retrain_check._orderings(
+             hook, clone, SimpleNamespace(path=str(data), sha256=digest(data)), first, len(rows),
+@@ -2215,6 +2259,7 @@ def test_real_vote_harness_takes_the_command(tmp_path, monkeypatch):
+             {"config": "engine.json", "k": 20, "pool_size": 20}, 300, who)[0]
+ 
+     votes = vote("new")
++    assert {target: votes[target] for target in targets} == step6()
+     # A live model has other histories than the files beside it. The harness takes it all the same.
+     saved = torch.load(clone / model, weights_only=False)
+     saved["state_dict"] = {key: -value for key, value in saved["state_dict"].items()}
+@@ -2224,6 +2269,7 @@ def test_real_vote_harness_takes_the_command(tmp_path, monkeypatch):
+                                 training_window={"end_draw": 50}, holdout_window={"end_draw": 60})
+     write(clone / RECORD, side)
+     live = vote("live")
++    assert {target: live[target] for target in targets} == step6()
+     assert sorted(live) == sorted(votes) and live != votes
+     assert codes == [0, 0]
+     assert all("--allow-gpu" in argv for argv in argvs)        # e2e_walk_forward.py asks the same of a neural net

@@ -58,6 +58,16 @@
     "escalate_on_regime_shift": true,
     "_regime_note": "v1 requires human approval for full pipeline reruns"
   },
+  "retrain_swap": {
+    "_description": "Draw counts, pool sizes and initial rejection safeguards for per-retrain comparison.",
+    "holdback_draws": 300,
+    "watch_draws": 300,
+    "k_record": 20,
+    "k_worse": 100,
+    "k_broken": 300,
+    "broken_floor": 75,
+    "loss_margin": 10
+  },
   "v1_approval_required": {
     "_description": "Actions requiring human approval in v1 (autonomous in future)",
     "retrain_execution": true,

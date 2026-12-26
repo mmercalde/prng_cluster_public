@@ -1,0 +1,62 @@
+# M1 item 26 landing set (s851a, 2026-12-25). With l223a and l225a. Base: main c6ed5ce.
+# 43 repository paths in one commit, 0 by hand (HAND_LANDING_i26.md).
+# NOT COUNTED: PROOF_RECORD.md (the finisher). With it: 44.
+# Columns: new|modify, sha256 and line count (newlines) of the file AFTER the landing, path.
+# FINISHER = the file still changes or is made last; its sum is taken then.
+#
+# Package (12)
+new     40e8c6bca9e2e7ca45e191fbbaa11496dc5d052000801dcff2a7499963dab918    685  agents/retrain_check.py
+new     5c76726f5b4328b36db20eb4238c844d715ff6977da2090aae1334451c9f34fa    411  agents/retrain_swap.py
+modify  041769ac0f8ee69b22faa9d7c7510faece05133fc93d50d29583d7392c8803fb   1545  agents/watcher_dispatch.py
+modify  d20e4f06b609dd36ca6f3b475fd1fd67ad78c483c1252e8faec185f534dc0935   1173  agents/watcher_trigger_approval.py
+modify  7d3b0ce12c02827606806821f05561bf5703890ae4dd04872563a4e8635a0cf5   1342  chapter_13_triggers.py
+modify  4d34c320f3842675f47957ed686746aafda02d651fbbd0a98f0760c44e68cef6   5296  meta_prediction_optimizer_anti_overfit.py
+modify  a068778dac005d3525c106d4ad505a6c136a74783b37dae7e80426c2debc30c3   2277  tests/test_retrain_histories.py
+new     eb6e5c020a8e24691d0fee0f7dd17d565339d0f8f8aa02f566a4ca9e655d7e96    416  tests/test_retrain_swap.py
+modify  9e0f7b3815880baf39996e94dd527e0bff4e159ced19a6429128d81f7bf8bdbd    682  tests/test_watcher_safety_repairs.py
+modify  d28a0ffd028d2a507568659d1d3b46b733ba49e4752662220eea9bad76a041a4   2718  tests/test_watcher_trigger_approval.py
+modify  0cba8cac943768129a0514c366023bc25959c39dae8a6cd09a52319bd702d884   2481  tests/test_why_report_flags.py
+modify  a749325e2493bf26be2933ef78ef2109b2b4594e1ff33065f9280cd80d3020a8    233  watcher_policies.json
+#
+# To-do list (1): todo_edit.diff
+modify  FINISHER                                                              -  docs/TODO_CONSOLIDATED.md
+#
+# Gemini exchange (3). The ledger: the sum holds only if no other line was added after c6ed5ce.
+modify  966b583ed8c31510bd85e88e89077a24c2b220487c3b52a0ff7b8ef6b196cc15     24  docs/exchange/GEMINI_LEDGER.md
+new     a55b534049d9694bbd40eb04eaf5a0691c99153194bb28d224b0693b14136199    139  docs/exchange/to_gemini/X-M1-ITEM26_R1_ALPHA_REVIEW_REQUEST_checked_retrain_goes_live.md
+new     cb9dc578ce7cb32686f71d1fd3eada7c98aaf463d313a873a00483866e511ce9    196  docs/exchange/from_gemini/X-M1-ITEM26_R1_GEMINI_REVIEW.md
+#
+# Records named in the Gemini request (8), from records_gemini/
+new     ffb32ab24fcf45ebd8d8932400151724927c6bd33aa004c9d70c80941d717767    255  docs/drafts/item26_gemini_r1_20261225/ATTACK_l162a.md
+new     9e596784d8be8a5ef2265a84c0343b7a832270e3e1dd777c2bfbd5decdb67000    228  docs/drafts/item26_gemini_r1_20261225/ATTACK_l166a.md
+new     62ca0d5ce57c055d4de19a99be99ea57e2e2429b92b34ad43ac7d71c978def96    127  docs/drafts/item26_gemini_r1_20261225/READY_l164a.md
+new     84a853e8319493baba7c8590ec49dc5da06107be871fc5ebe8e22b320529b17c    116  docs/drafts/item26_gemini_r1_20261225/READY_l169a.md
+new     0d3043a4c95de4074a5875eabbe400011ef9952fd5cb6be1e777f5cf3fc65434    507  docs/drafts/item26_gemini_r1_20261225/delta_since_l166a.diff
+new     23779d0b37ebbcb60a22f431c32cbf3bca69be06267a3cbe6fbb1a527912fe1d   4314  docs/drafts/item26_gemini_r1_20261225/package_i26_behind_59.diff
+new     28d67233ce716af3a0c310f479e402780960be0c9cd53bf767ff4c7e8c8acab2   2259  docs/drafts/item26_gemini_r1_20261225/package_programs.diff
+new     3ff65f623c3cfda6dc697a5faf0a894b6cbeb1a2f2e3fd25031fb3c9f5c6ab5f   2055  docs/drafts/item26_gemini_r1_20261225/package_tests.diff
+#
+# Records of the builder and the way for real draws, the attack l182a, the read l225a (10)
+new     7ac0c13953272748dc9fcd731b01a50fbe0173759d54d91c60c86c4bbbfbea6a    101  docs/drafts/m1_item26_landing_set_s851a/records/READY_l158a.md
+new     447be41b18fd30ca4ccc5c8aa3e9a83c3ecdf2211cb0311cff3180d10414cc56    115  docs/drafts/m1_item26_landing_set_s851a/records/READY_l160a.md
+new     9c9dd191b20306e91f45c5f7cb443edf30681e2b4aa6eef9a646e5776044b56f    154  docs/drafts/m1_item26_landing_set_s851a/records/READY_l177a.md
+new     08bb94a6bf87ce467c7ead26ead4af7e75da574e6e6c8324cd25f32072fa13bd   1160  docs/drafts/m1_item26_landing_set_s851a/records/delta_l177a.diff
+new     23779d0b37ebbcb60a22f431c32cbf3bca69be06267a3cbe6fbb1a527912fe1d   4314  docs/drafts/m1_item26_landing_set_s851a/records/way_for_real_draws_s847a.diff
+new c98ea819b38741f36a30390c8c5d4436c159f796954db37659151b09d10baba8 85 docs/drafts/m1_item26_landing_set_s851a/records/READY_l186a.md
+new f50f0c819139d6bbd854852ac700f720a322009e6d90b49c900c7a9100f995ea 89 docs/drafts/m1_item26_landing_set_s851a/records/delta_l186a.diff
+new     31f8f529dac11ca40f63896509b5087d5875c952f895b1015ebac313c443587b    161  docs/drafts/m1_item26_landing_set_s851a/records/delta_l223a.diff
+new e3809dfcd0fccd1a783c1022ab433cd6139898b85edb42a46860b0d4db1f78d1 163 docs/drafts/m1_item26_landing_set_s851a/records/ATTACK_l182a.md
+new     acf3be7007746a8ebfc6fac75a2fd0508dcff4789c7612c2577163fc27011981    115  docs/drafts/m1_item26_landing_set_s851a/records/READ_l225a.md
+#
+# This folder (9)
+new     0770926d387c066e746b783b0931e8ff0ba805db274fcfa78de0b350c8339eac   4714  docs/drafts/m1_item26_landing_set_s851a/package_i26_land.diff
+new     2e18fa4aaf691fb0c634bd9adf779b9c658b1adbec29eb03e9452f761df48af2    125  docs/drafts/m1_item26_landing_set_s851a/PROOF_LIST_i26.md
+new     FINISHER                                                              -  docs/drafts/m1_item26_landing_set_s851a/HAND_LANDING_i26.md
+new     FINISHER                                                              -  docs/drafts/m1_item26_landing_set_s851a/READY_i26_land.md
+new     FINISHER                                                              -  docs/drafts/m1_item26_landing_set_s851a/REPORT_s851a.md
+new     FINISHER                                                              -  docs/drafts/m1_item26_landing_set_s851a/SHA256SUMS
+new     FINISHER                                                              -  docs/drafts/m1_item26_landing_set_s851a/landing_list.txt
+new     FINISHER                                                              -  docs/drafts/m1_item26_landing_set_s851a/landing_paths.txt
+new     FINISHER                                                              -  docs/drafts/m1_item26_landing_set_s851a/todo_edit.diff
+modify d34f6a29e1228b742e0e4c39da8beb2277e35f88c7e45ef92cb88cd520ad4cb7 1440 tests/test_item4_step2_reach.py
+new FINISHER - docs/drafts/m1_item26_landing_set_s851a/PROOF_RECORD.md

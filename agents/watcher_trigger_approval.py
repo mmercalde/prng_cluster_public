@@ -18,6 +18,7 @@ from chapter_13_triggers import (
     read_retrain_histories_policy, read_trigger_policy as load_policy,
     select_trigger_approver as selected,
 )
+import pool_contract as pool
 from pool_contract import SESSIONS, time_order_key
 
 logger = logging.getLogger(__name__)
@@ -31,11 +32,12 @@ PERSON_REFUSALS = ("PERSON_REJECTED_DRAW", "PERSON_RETRAIN_APPROVED")
 RETRY_DEFERRED = "RETRY_DEFERRED"
 HISTORIES_PREPARING = "HISTORIES_PREPARING"
 RETRAIN_REFUSED = "RETRAIN_REFUSED"
+PROMOTION_UNFINISHED = "RETRAIN_PROMOTION_UNFINISHED"
 EVIDENCE = ("cycle_id", "stream_id", "dataset_version", "dataset_sha256",
             "draw_id", "grade_id", "grade_state")
 REFERENCES = ("grade_ref", "seal_ref", "seal_sha256", "receipt_ref", "receipt_sha256")
 RETRYABLE = ("AUTHORITY_UNAVAILABLE", "RUN_BUSY", "HALTED", "CHILD_RUNNING",
-             "REQUEST_RECEIPT_UNAVAILABLE")
+             "REQUEST_RECEIPT_UNAVAILABLE", PROMOTION_UNFINISHED)
 
 
 def now():
@@ -64,39 +66,114 @@ def boot_id():
     return value
 
 
+GRADE_SOURCE = ("dataset_pointer", "sealed_ledger", "pool_grades", "primary_arm")
+GRADE_IDENTITY = ("state", "arm_id", "record_sha256", "ledger_line", "membership_hit")
+
+
+def _stream(source):
+    return digest([os.path.abspath(source[key]) for key in GRADE_SOURCE[:-1]]
+                  + [source["primary_arm"]])
+
+
+def _grade_evidence(grade, cycle_id, stream_id):
+    target = grade["target"]
+    return {
+        "cycle_id": cycle_id,
+        "stream_id": stream_id,
+        "dataset_version": grade["grading_version_id"],
+        "dataset_sha256": grade["grading_dataset_sha256"],
+        "draw_id": f"{target['date']}:{target['session']}",
+        "grade_id": digest({key: grade.get(key) for key in GRADE_IDENTITY}),
+        "grade_state": grade["state"],
+    }
+
+
 def grade_reference(cycle_id, sealed):
-    """Project the grade that fired the trigger, for comparison with item 26."""
+    """Bind the request to the grading source selected by Chapter 13."""
     grade = sealed.get("due_grade") or {}
     target = sealed.get("due_target") or {}
     if not (sealed.get("counted_due_new") is True and grade.get("state") in FINAL
             and grade.get("arm_id") == sealed.get("primary_arm")
             and all(target.get(key) for key in ("date", "session"))
             and grade.get("record_sha256") and grade.get("ledger_line") is not None
-            and all(sealed.get(key) for key in ("dataset_pointer", "sealed_ledger", "primary_arm",
-                                                "grading_version_id", "grading_dataset_sha256"))):
+            and all(sealed.get(key) for key in GRADE_SOURCE + ("grading_version_id",
+                                                              "grading_dataset_sha256"))):
         return None
+    source = {key: os.path.realpath(sealed[key]) for key in GRADE_SOURCE[:-1]}
+    source["primary_arm"] = sealed["primary_arm"]
+    line = dict(grade, target=target, grading_version_id=sealed["grading_version_id"],
+                grading_dataset_sha256=sealed["grading_dataset_sha256"])
+    return dict(_grade_evidence(line, cycle_id, _stream(source)), **source)
+
+
+def _grading_dataset(pointer):
+    from miner.dataset_authority import resolve_pointer
+
+    frozen = resolve_pointer(str(pointer))
+    return frozen.version_id, frozen.sha256, pool.latest_draw_key(pool.load_rows(frozen.path))
+
+
+def read_authority(root, request=None):
+    """Re-read the governing counted line, bound to the request's source and time."""
+    if request is None:
+        return None
+    binding = request.get("evidence")
+    if not _evidence_valid(binding) or not all(
+            isinstance(binding.get(key), str) and binding[key] for key in GRADE_SOURCE):
+        return None
+    if _stream(binding) != binding["stream_id"]:
+        return None
+    pointer, ledger, grades_path = (Path(binding[key]).resolve(strict=True)
+                                    for key in GRADE_SOURCE[:-1])
+    if any(path != Path(binding[key]) or not path.is_relative_to(root) or not path.is_file()
+           for key, path in zip(GRADE_SOURCE, (pointer, ledger, grades_path))):
+        return None
+    version, dataset_sha, target = _grading_dataset(pointer)
+    if target is None or f"{target[0]}:{target[1]}" != binding["draw_id"]:
+        return None
+    arm = binding["primary_arm"]
+    grades = pool._read_grades(grades_path)
+    line = pool.governing_grade(pool.key_grade_lines(grades, *target, arm, version, dataset_sha))
+    if (line is None or line.get("schema") != pool.SCHEMA_GRADE
+            or not pool.grade_shows_checked_seal(line)):
+        return None
+    graded_at = _answer_time(line.get("graded_at_utc"))
+    if graded_at > _answer_time(request.get("created_at")):
+        return None
+    current = _grade_evidence(line, binding["cycle_id"], binding["stream_id"])
+    if any(current[key] != binding[key] for key in EVIDENCE):
+        return None
+
+    receipt = pool.receipts_path(ledger).resolve(strict=True)
+    if not receipt.is_relative_to(root) or not receipt.is_file():
+        return None
+    seal_key = (line["ledger_line"], line["line_sha256"])
+    receipt_time = pool.read_receipts(receipt).get(seal_key)
+    seal = next((obj for number, sha, obj, error in pool.read_ledger(ledger)
+                 if not error and (number, sha) == seal_key), None)
+    if not (receipt_time and isinstance(seal, dict) and seal.get("arm_id") == arm
+            and seal.get("record_sha256") == line["record_sha256"]
+            and all(seal.get("target", {}).get(key) == val
+                    for key, val in zip(("date", "session"), target))):
+        return None
+
+    ordered = {}
+    for row in pool.counted_view([row for row in grades if row.get("arm_id") == arm],
+                                 {(arm, *target): line}):
+        if pool.grade_shows_checked_seal(row):
+            evidence = _grade_evidence(row, f"grade:{row['line_sha256']}", binding["stream_id"])
+            ordered[evidence["draw_id"]] = evidence
+    ordered[current["draw_id"]] = current
+    history = sorted(ordered.values(), key=lambda row: _draw_order(row["draw_id"]))
     return {
-        "cycle_id": cycle_id,
-        "stream_id": digest([os.path.normpath(sealed["dataset_pointer"]),
-                             os.path.normpath(sealed["sealed_ledger"]), sealed["primary_arm"]]),
-        "dataset_version": sealed["grading_version_id"],
-        "dataset_sha256": sealed["grading_dataset_sha256"],
-        "draw_id": f"{target['date']}:{target['session']}",
-        "grade_id": digest({key: grade.get(key) for key in
-                            ("state", "arm_id", "record_sha256", "ledger_line", "membership_hit")}),
-        "grade_state": grade["state"],
+        "current": dict(current, graded_at_utc=line["graded_at_utc"],
+                        grade_ref=f"{grades_path}#{digest(line)}",
+                        seal_ref=f"{ledger}#{seal_key[0]}", seal_sha256=seal_key[1],
+                        receipt_ref=f"{receipt}#{seal_key[0]}",
+                        receipt_sha256=digest([*seal_key, receipt_time])),
+        "grades": history,
+        "charges": [],
     }
-
-
-def read_authority(root):
-    """Item 26 must verify authoritative current grading and return its ordered evidence."""
-    try:
-        from agents.watcher_retrain_grade import read_trigger_authority
-    except ModuleNotFoundError as exc:
-        if exc.name != "agents.watcher_retrain_grade":
-            raise
-        return None
-    return read_trigger_authority(root=root)
 
 
 def is_retrain(request):
@@ -104,7 +181,10 @@ def is_retrain(request):
 
 
 def _legacy_pending(path):
-    request = _person_record(path)
+    try:
+        request = _person_record(path)
+    except (OSError, ValueError, TypeError, RecursionError):
+        return False  # The person-answer reader will hold and notify.
     if request is None:
         return False
     return (request.get("status") in ("pending", "processing", "processing_by_watcher", "approved")
@@ -188,24 +268,30 @@ def _matching_answer(row, draw, graded_at, *, slot=False, archive=False):
         return None
     raw_draw = row.get("draw")
     answer_draw = person_draw(raw_draw)
+    rejected = status == "rejected"
     if answer_draw is not None and answer_draw != draw:
-        return None
+        if not (rejected and draw is not None and answer_draw["draw_id"] == draw["draw_id"]):
+            return None
     if raw_draw is not None and answer_draw is None:
         raise ValueError("Invalid Chapter 13 draw")
     if status not in (statuses if archive else ("rejected", "approved", "completed", "failed")):
         raise ValueError("Expected a Chapter 13 answer status")
     if action != "learning_loop" or steps != STEPS or any(type(step) is not int for step in steps):
         raise ValueError("Expected Chapter 13 answer action and steps")
-    rejected = status == "rejected"
     field = ("rejected_at" if rejected else "approved_at") if slot else "timestamp"
     when = _answer_time(row.get(field), archive=archive)
-    # Without a time there is no evidence that this draw came after the answer.
-    if answer_draw is None and graded_at is not None and when < graded_at:
-        return None
+    if answer_draw is None:
+        # Regrading can move the grade time of the very draw a person rejected, never the draw's date.
+        # A rejection says nothing about a draw of a later date (UTC runs ahead of the draw's clock).
+        if rejected:
+            if draw is not None and draw["draw_id"][:10] > when.astimezone(timezone.utc).date().isoformat():
+                return None
+        elif graded_at is not None and when < graded_at:
+            return None
     return when, rejected
 
 
-def _person_prevention(root, evidence, grade, unavailable=None):
+def _person_prevention(root, evidence, grade, unavailable=None, *, pending_path=None):
     draw = person_draw(evidence)
     graded_at = _grading_time(grade) if isinstance(grade, dict) else None
     answers = []
@@ -219,10 +305,11 @@ def _person_prevention(root, evidence, grade, unavailable=None):
 
         # Read the live answer after history. Then check the archive so a slot
         # removed by --approve already has its replacement visible here.
-        path = root / APPROVAL_REQUEST_FILE
-        slot = _person_record(path)
-        if slot is not None:
-            answers.append(_matching_answer(slot, draw, graded_at, slot=True))
+        default_slot = root / APPROVAL_REQUEST_FILE
+        for path in dict.fromkeys((default_slot, (root / pending_path) if pending_path else default_slot)):
+            slot = _person_record(path)
+            if slot is not None:
+                answers.append(_matching_answer(slot, draw, graded_at, slot=True))
         archive = root / "watcher_requests" / "archive"
         path = archive
         try:
@@ -310,9 +397,9 @@ def _draw_order(draw_id):
     return time_order_key((day, session))
 
 
-def _verified_snapshot(root):
+def _verified_snapshot(root, request):
     try:
-        snapshot = read_authority(root)
+        snapshot = read_authority(root, request)
     except Exception as exc:
         logger.error("Trigger grade authority unreadable: %s", exc)
         return None
@@ -420,16 +507,18 @@ def _prepares_histories(policies):
         return True  # Dispatch will name the invalid setting before any child.
 
 
-def _history_approval(launch):
-    reason = launch.get("reason") or ""
-    return reason == HISTORIES_PREPARING or reason.startswith(RETRAIN_REFUSED + ": ")
+def _has_child_journal(directory, decision):
+    try:
+        _journal(directory, decision).lstat()
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True  # An unreadable journal cannot prove that nothing started.
+    return True
 
 
 def _close_kept(directory, state, decision, reason):
     count = len(state["notices"])
-    if reason == "POLICY_CHANGED" and not _history_approval(decision["launch"]):
-        limits = state["limits"]["global"]
-        limits["approved_at_draw"] = len(limits["draws"])
     decision["launch"].update(outcome="prevented", reason=reason, time_utc=now())
     notice_once(state, decision, reason)
     _publish(directory, state, count)
@@ -556,41 +645,37 @@ def _reconcile(directory, state, cap, *, histories_enabled=False):
         launch = decision.get("launch")
         if not launch or launch["outcome"] in ("completed", "failed", "prevented", "interrupted"):
             continue
-        history_approval = histories_enabled or _history_approval(launch)
         same_boot = decision["boot_id"] == boot_id()
-        if launch["outcome"] == "approved" and same_boot and not history_approval:
+        journalled = _has_child_journal(directory, decision)
+        if launch["outcome"] == "approved" and same_boot and not journalled:
             continue  # No launch intent was written. Revalidate the request before retrying.
         try:
-            if history_approval:
-                journal = _journal(directory, decision)
-                try:
-                    stat = journal.lstat()
-                except FileNotFoundError:
-                    if launch["outcome"] == "approved" and same_boot:
-                        continue
-                else:
-                    if not S_ISREG(stat.st_mode):
-                        raise ValueError(f"Expected a regular child journal: {journal}")
+            journal = _journal(directory, decision)
+            if journalled and not S_ISREG(journal.lstat().st_mode):
+                raise ValueError(f"Expected a regular child journal: {journal}")
             children = _child_states(directory, decision)
         except (OSError, ValueError, KeyError, TypeError, RecursionError):
-            if not history_approval:
+            if not (histories_enabled or launch["outcome"] == "approved"):
                 raise
             children = {"unreadable": {"state": "unknown"}}
         if same_boot and any(c["state"] == "alive" for c in children.values()):
             blocker = "CHILD_RUNNING"
             continue
-        if launch["outcome"] == "approved" and (not history_approval or not children):
+        if launch["outcome"] == "approved" and not children:
             launch.update(outcome="prevented", reason="INTERRUPTED_BEFORE_HANDOFF", time_utc=now())
+            notice_once(state, decision, launch["reason"])
         elif children and all(c["state"] in ("ended", "launch_failed", "dead")
                               or (c["state"] == "alive" and decision["boot_id"] != boot_id())
                               for c in children.values()):
-            launch.update(outcome="interrupted", reason="CHILDREN_RECONCILED", time_utc=now())
+            told = launch.get("reason")         # [item 26] what recover found out about this retrain
+            launch.update(outcome="interrupted", time_utc=now(), reason=(
+                "CHILDREN_RECONCILED" if told in (None, HISTORIES_PREPARING) else told))
             if any(c["step"] == 5 and c["state"] != "launch_failed" for c in children.values()):
                 _charge(state, decision, cap)
         else:
             if launch["outcome"] != "attention":
                 fields = {}
-                if history_approval:
+                if histories_enabled or journalled:
                     fields["journal"] = str(_journal(directory, decision))
                     fields["action"] = (
                         "Inspect the child journal and process state for this approval. "
@@ -602,8 +687,7 @@ def _reconcile(directory, state, cap, *, histories_enabled=False):
     return blocker
 
 
-def _reason(root, directory, request, raw_sha, config_pending, halted, busy, policies,
-            snapshot, limits, cap, cooldown, blocker, decisions):
+def _request_refusal(directory, request, raw_sha, policies):
     steps = request.get("steps_to_run")
     if request.get("status") == "audit_only" or request.get("record_only") is True:
         return "MODE_NOT_ACTIONABLE"
@@ -646,6 +730,11 @@ def _reason(root, directory, request, raw_sha, config_pending, halted, busy, pol
     if not (isinstance(evaluation, dict) and evaluation.get("should_trigger") is True
             and evaluation.get("action") == "learning_loop"):
         return "TRIGGER_INELIGIBLE"
+    return None
+
+
+def _reason(root, request, config_pending, halted, busy, snapshot, limits, cap, cooldown,
+            blocker, decisions):
     if _legacy_pending(config_pending) or _legacy_pending(root / APPROVAL_REQUEST_FILE):
         return "LEGACY_PENDING"
     if halted():
@@ -669,7 +758,7 @@ def _reason(root, directory, request, raw_sha, config_pending, halted, busy, pol
         return "CAP_REACHED"
     if any(row["outcome"] == "approved"
            and not (row["launch"]["outcome"] == "prevented"
-                    and _history_approval(row["launch"]))
+                    and not _has_child_journal(root / DIRECTORY, row))
            and row["evidence"]["stream_id"] == binding["stream_id"]
            and (row["evidence"]["cycle_id"] == binding["cycle_id"]
                 or row["evidence"]["draw_id"] == binding["draw_id"])
@@ -694,6 +783,9 @@ class ApprovalStepHook(StepHook):
         self.first = True
         self.begin = begin
         self.retrain_refusal = None
+        self.asked_person = False
+        self.unfinished = None
+        self.step_failure = "no reason was given"
 
     def intent(self, step, argv):
         self.prevented = self.prevention(check_person=self.first)
@@ -709,7 +801,7 @@ class ApprovalStepHook(StepHook):
 
 
 def _decide(root, directory, state, request_path, request, raw_sha, pending_path, policies, policy_path,
-            snapshot, limits, cap, cooldown, blocker, halted, busy, launch):
+            snapshot, limits, cap, cooldown, blocker, halted, busy, launch, request_refusal):
     request_id = request.get("request_id")
     if not isinstance(request_id, str) or not request_id:
         request_id = None
@@ -722,16 +814,17 @@ def _decide(root, directory, state, request_path, request, raw_sha, pending_path
     if prior and not resume and prior["reason"] not in RETRYABLE:
         return "ALREADY_DECIDED"
     count = len(state["notices"])
-    reason = _reason(root, directory, request, raw_sha, pending_path, halted, busy, policies,
-                     snapshot, limits, cap, cooldown, blocker,
+    reason = request_refusal or _reason(root, request, pending_path, halted, busy,
+                                         snapshot, limits, cap, cooldown, blocker,
                      {k: row for k, row in decisions.items() if k != key} if resume else decisions)
     binding = request.get("evidence")
     grade = {}
     if snapshot is not None and binding and person_draw(binding) == person_draw(snapshot["current"]):
         grade = dict(snapshot["grades"][-1], **snapshot["current"])
-    if reason in ("ELIGIBLE", "LEGACY_PENDING"):
+    if grade and reason in ("ELIGIBLE", "LEGACY_PENDING"):     # an answer is read against the grade's time
         answer = _person_prevention(root, binding, grade,
-                                    lambda path: _notice_person_unavailable(state, path))
+                                    lambda path: _notice_person_unavailable(state, path),
+                                    pending_path=pending_path)
         if answer == PERSON_UNAVAILABLE:
             if len(state["notices"]) != count:
                 _publish(directory, state, count)
@@ -743,7 +836,7 @@ def _decide(root, directory, state, request_path, request, raw_sha, pending_path
         if reason != "ELIGIBLE":
             return _close_kept(directory, state, prior, reason)
         return _launch(directory, state, prior, cap, halted, busy, launch, policy_path, grade,
-                       request=request, policies=policies)
+                       request=request, policies=policies, pending_path=pending_path)
     approved = reason == "ELIGIBLE"
     waiting = reason in RETRYABLE or reason == "HUMAN_CHECK_UNAVAILABLE"
     if prior and prior["reason"] == reason:
@@ -774,17 +867,19 @@ def _decide(root, directory, state, request_path, request, raw_sha, pending_path
 
     current = snapshot["current"]
     decision["authoritative_evidence"] = {key: current[key] for key in EVIDENCE + REFERENCES}
+    if "graded_at_utc" in current:
+        decision["authoritative_evidence"]["graded_at_utc"] = current["graded_at_utc"]
     decision["approved_at"] = now()
     decision["launch"] = {"outcome": "approved", "time_utc": now()}
     if _prepares_histories(policies):
         decision["launch"]["reason"] = HISTORIES_PREPARING
     _publish(directory, state, count)
     return _launch(directory, state, decision, cap, halted, busy, launch, policy_path, grade,
-                   request=request, policies=policies)
+                   request=request, policies=policies, pending_path=pending_path)
 
 
 def _launch(directory, state, decision, cap, halted, busy, launch, policy_path, grade,
-            *, request, policies):
+            *, request, policies, pending_path):
     count = len(state["notices"])
     prepare = _prepares_histories(policies)
     if prepare:
@@ -802,12 +897,16 @@ def _launch(directory, state, decision, cap, halted, busy, launch, policy_path, 
         if busy():
             return "RUN_BUSY_AT_HANDOFF"
         if check_person:
+            if decision["launch"]["outcome"] == "approved" and (        # nothing has started yet
+                    _legacy_pending(Path(pending_path)) or _legacy_pending(directory.parent / APPROVAL_REQUEST_FILE)):
+                return "LEGACY_PENDING"
             return _person_prevention(directory.parent, decision["evidence"], grade,
-                                      lambda path: _notice_person_unavailable(state, path))
+                                      lambda path: _notice_person_unavailable(state, path),
+                                    pending_path=pending_path)
         return None
 
     temporary = ("HALTED_AT_HANDOFF", "RUN_BUSY_AT_HANDOFF", "HALTED_AT_DISPATCH", "HALTED_BEFORE_STEP",
-                 PERSON_UNAVAILABLE)
+                 "LEGACY_PENDING", PERSON_UNAVAILABLE)
     reason = prevention()
     if reason in temporary:
         if len(state["notices"]) != count:
@@ -846,16 +945,19 @@ def _launch(directory, state, decision, cap, halted, busy, launch, policy_path, 
         if reason == POLICY_UNAVAILABLE or reason in temporary:
             return defer(reason)
         if reason:
-            if reason in PERSON_REFUSALS:
+            if reason in PERSON_REFUSALS or reason == "POLICY_CHANGED":
                 limits["approved_at_draw"] = previous_draw
             return _close_kept(directory, state, decision, reason)
     hook = ApprovalStepHook(ChildJournal(journal), prevention, request=request, policies=policies,
                             begin=begin if prepare else None)
     try:
         ok, run_id = launch(hook)
-    except Exception:
-        logger.exception("Trigger launch outcome unresolved for %s", decision["approval_id"])
-        return "UNRESOLVED"
+    except Exception as exc:
+        if not prepare or not hook.first or decision["launch"]["outcome"] == "intent":
+            logger.exception("Trigger launch outcome unresolved for %s", decision["approval_id"])
+            return "UNRESOLVED"
+        hook.retrain_refusal = (f"{type(exc).__name__}: {exc}", False)
+        ok, run_id = False, None
     children = _child_states(directory, decision)
     if any(c["state"] not in ("ended", "launch_failed", "dead") for c in children.values()):
         return "UNRESOLVED"
@@ -872,20 +974,36 @@ def _launch(directory, state, decision, cap, halted, busy, launch, policy_path, 
             return _close_kept(directory, state, decision, reason)
         if not children:
             outcome = "prevented"
-        notice_once(state, decision, reason)
-    elif prepare and not children:
-        if decision["launch"]["outcome"] == "intent":
+        notice_once(state, decision, reason, detail="This retrain is closed and did not go live; the live model "
+                    "stays." if reason == PERSON_UNAVAILABLE else None)
+    elif not children and (prepare or hook.retrain_refusal is not None):
+        if hook.retrain_refusal is None and decision["launch"]["outcome"] == "intent":
             return "UNRESOLVED"
-        detail, retryable = hook.retrain_refusal or ("The first step did not reach launch.", True)
+        detail, retryable = hook.retrain_refusal or ("The first step did not reach launch.", False)
+        limits["approved_at_draw"] = previous_draw
         reason = f"{RETRAIN_REFUSED}: {detail}"
         decision["launch"].update(outcome="approved" if retryable else "prevented",
                                   reason=reason, time_utc=now())
-        notice_once(state, decision, RETRAIN_REFUSED, detail=detail)
+        action = ("Approve with python3 agents/watcher_agent.py --approve, or reject with "
+                  "python3 chapter_13_triggers.py --reject." if hook.asked_person
+                  else "Repair the named prerequisite and WATCHER will recheck this request."
+                  if retryable else "Resolve the named problem before submitting a new request.")
+        notice_once(state, decision, RETRAIN_REFUSED, detail=detail,
+                    refusal=detail, action=action)
         _publish(directory, state, count)
         return RETRY_DEFERRED if retryable else "REFUSED"
+    elif hook.retrain_refusal is not None:      # [item 26] trained, checked and not put live
+        detail = hook.retrain_refusal[0]
+        code = PROMOTION_UNFINISHED if hook.unfinished else RETRAIN_REFUSED
+        reason = f"{code}: {detail}"
+        notice_once(state, decision, code, detail=detail,
+                    **({"action": hook.unfinished} if hook.unfinished else {}))
     elif any(c["state"] == "dead" for c in children.values()):
         reason = "CHILD_EXIT_UNRECORDED"
     decision["launch"].update(outcome=outcome, n1_run_id=run_id, time_utc=now(), reason=reason)
+    from agents.retrain_check import keep_result
+
+    keep_result(directory, decision)
     if ok or any(c["step"] == 5 and c["state"] != "launch_failed" for c in children.values()):
         _charge(state, decision, cap)
     _publish(directory, state, count)
@@ -893,7 +1011,7 @@ def _launch(directory, state, decision, cap, halted, busy, launch, policy_path, 
 
 
 def _process_request(root, directory, state, path, pending_path, policies, policy_path,
-                     snapshot, limits, cap, cooldown, blocker, halted, busy, launch):
+                     cap, cooldown, blocker, halted, busy, launch):
     kept = None
     for row in state["decisions"].values():
         phase = row.get("launch", {}).get("outcome")
@@ -939,8 +1057,21 @@ def _process_request(root, directory, state, path, pending_path, policies, polic
         _notice(state, "REQUEST_INVALID", request_path=str(path), approval_id=decision["approval_id"])
         _publish(directory, state, count)
         return "REFUSED"
+    request_refusal = _request_refusal(directory, request, raw_sha, policies)
+    snapshot = None
+    limits = None
+    if cap is not None and request_refusal is None:
+        snapshot = _verified_snapshot(root, request)
+        if snapshot is not None:
+            count = len(state["notices"])
+            before = digest(state)
+            limits = _track(state, snapshot, cap)
+            if limits is None:
+                snapshot = None
+            if digest(state) != before:
+                _publish(directory, state, count)
     return _decide(root, directory, state, path, request, raw_sha, pending_path, policies, policy_path,
-                   snapshot, limits, cap, cooldown, blocker, halted, busy, launch)
+                   snapshot, limits, cap, cooldown, blocker, halted, busy, launch, request_refusal)
 
 
 def _request_order(path):
@@ -964,15 +1095,30 @@ def has_kept(root):
         return False
 
 
-def process(root, pending_path, *, halted, busy, launch, request_path=None, policy_path=None):
+def _recover_swaps(root, directory, recover):
+    """[item 26] A promotion that a kill broke off is finished whoever approves now."""
+    state = _state(directory)
+    count, before = len(state["notices"]), digest(state)
+    for approval_id, detail, action in recover(root, directory, state):
+        if action is None:
+            notice_once(state, {"approval_id": approval_id}, RETRAIN_REFUSED, detail=detail)
+        else:
+            notice_once(state, {"approval_id": approval_id}, PROMOTION_UNFINISHED, detail=detail, action=action)
+    if digest(state) != before:
+        _publish(directory, state, count)
+
+
+def process(root, pending_path, *, halted, busy, launch, request_path=None, policy_path=None, recover=None):
     """One claim for direct queue callers, daemon scans and process-requests scans."""
     root = Path(root).resolve()
     policy_path = Path(policy_path).absolute() if policy_path is not None else root / POLICY
     off = "WAITING_FOR_PERSON" if request_path is not None else 0
-    if selected(load_policy(policy_path)) != "watcher" and not has_kept(root):
+    if selected(load_policy(policy_path)) != "watcher" and not has_kept(root) and recover is None:
         return off
     try:
         with claim(root) as directory:
+            if recover is not None and not busy():
+                _recover_swaps(root, directory, recover)
             try:
                 policies = read_object(policy_path)
                 policy_sha = digest(policies)
@@ -995,14 +1141,10 @@ def process(root, pending_path, *, halted, busy, launch, request_path=None, poli
             before = digest(state)
             blocker = (_reconcile(directory, state, cap, histories_enabled=_prepares_histories(policies))
                        if cap is not None else "INVALID_LIMITS")
-            snapshot = None
-            limits = None
-            if cap is not None and not (policies.get("test_mode") or policies.get("auto_approve_in_test_mode")):
-                snapshot = _verified_snapshot(root)
-                if snapshot is not None:
-                    limits = _track(state, snapshot, cap)
-                    if limits is None:
-                        snapshot = None
+            from agents.retrain_check import going_live
+
+            if blocker is None and going_live(directory):
+                blocker = PROMOTION_UNFINISHED
             if digest(state) != before:
                 _publish(directory, state, count)
             if _legacy_pending(Path(pending_path)) or _legacy_pending(root / APPROVAL_REQUEST_FILE):
@@ -1015,7 +1157,7 @@ def process(root, pending_path, *, halted, busy, launch, request_path=None, poli
                 if path.absolute() in closed:
                     continue
                 result = _process_request(root, directory, state, path, Path(pending_path), policies,
-                                          policy_path, snapshot, limits, cap, cooldown, blocker, halted, busy, launch)
+                                          policy_path, cap, cooldown, blocker, halted, busy, launch)
                 if request_path is not None:
                     return "PENDING" if result == RETRY_DEFERRED else result
                 processed += result not in ("ALREADY_DECIDED", RETRY_DEFERRED,

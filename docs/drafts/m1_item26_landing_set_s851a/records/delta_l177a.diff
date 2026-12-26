@@ -1,0 +1,1160 @@
+diff --git a/agents/retrain_check.py b/agents/retrain_check.py
+index 8fd290e..9629c0e 100644
+--- a/agents/retrain_check.py
++++ b/agents/retrain_check.py
+@@ -1,5 +1,8 @@
+ """M1 item 26: a retrain that WATCHER approved is checked on held-back draws, then goes live whole.
+ 
++One model is trained, without the held-back draws. It and the live model vote on the same draws, and
++the files that were judged are the files that go live.
++
+ Everything is trained in a clone made by scripts/make_loop_workspace.py. The live folder is written
+ only by _promote and _put_back, from the three (with the Step 2 binding four) sums, new and old, in the
+ PROMOTING line of this request's journal, so a start after a kill can finish it or keep a newer model. TFM is judged by its hit rate against
+@@ -21,10 +24,6 @@ from utils import dataset_histories as histories
+ 
+ logger = logging.getLogger("watcher_dispatch")
+ 
+-WAITS = ("There is no live model, so the 100-number comparison cannot be made; "
+-         "this retrain waits for your approval by hand.")
+-
+-
+ class CheckRefused(RuntimeError):
+     """The retrain is not put live, or was not started. The live model stays."""
+ 
+@@ -39,7 +38,7 @@ class Unfinished(CheckRefused):
+ 
+ 
+ class WaitsForPerson(RuntimeError):
+-    """No step ran. The request is in the person's slot."""
++    """Not raised since a first deployment is decided by the floor alone; watcher_dispatch imports it."""
+ 
+ 
+ # ------------------------------------------------------------------ this request's journal and clone
+@@ -206,8 +205,11 @@ def _finish(root, directory, approval_id, row):
+             close(f"the live folder is mixed: this retrain's record is live, but these files were made after it: "
+                   f"{newer}. Step 6 refuses the folder. Step 5 by hand on the rows that are there makes it whole "
+                   "again, and so does the next retrain that goes live")
+-        close("the live folder holds files that are neither the old model's nor this retrain's; "
+-              "the newer live files stay and this retrain does not go live")
++        other = ", ".join(name for name, want in files if now[name] not in (want, old[name]))
++        close(f"these live files were changed or removed after the check: {other}. The newer live files stay and "
++              "this retrain does not go live" + ("" if now[record] != old[record] else
++              ". The live record is still the old model's; if it does not name these files, Step 6 refuses the "
++              "folder until Step 5 has run on them"))
+     try:
+         _copy_beside(root, clone, files, old)
+         _promote(root, files, old)
+@@ -237,7 +239,8 @@ def _finish(root, directory, approval_id, row):
+ def recover(watcher, root, directory, state, halted):
+     """After a kill: finish a started promotion, start its Step 6 once, remove a leftover clone.
+     Returns what a person must hear about: (approval, words, what happens next or None if closed)."""
+-    from agents.watcher_trigger_approval import HISTORIES_PREPARING, PROMOTION_UNFINISHED, _child_states
++    from agents.watcher_trigger_approval import (HISTORIES_PREPARING, PROMOTION_UNFINISHED, _charge_cycle,
++                                                 _child_states, _refresh_streak)
+ 
+     problems = []
+     for path in sorted(Path(directory).glob("swap-*.jsonl")):
+@@ -289,8 +292,12 @@ def recover(watcher, root, directory, state, halted):
+             for launch in launches:
+                 launch["reason"] = (f"{PROMOTION_UNFINISHED}: {missing}" if missing else
+                                     "the new model is live and Step 6 ran at a later look")
+-                if launch["outcome"] in ("completed", "failed", "interrupted"):
+-                    launch["outcome"] = "failed" if missing else "completed"
++                if launch["outcome"] == "intent":       # left by a kill: it counts, as in _reconcile
++                    binding, limits = next((row["evidence"], state["limits"]["global"]) for row in
++                                           state["decisions"].values() if row.get("launch") is launch)
++                    _charge_cycle(limits, binding["cycle_id"], binding["draw_id"])
++                    _refresh_streak(limits)
++                launch["outcome"] = "failed" if missing else "completed"
+     return problems
+ 
+ 
+@@ -398,36 +405,65 @@ def has_live_model(root, fit):
+     return True
+ 
+ 
+-def _live_recipe(root, fit):
++def _live_seen(root, fit, rows, first, recipe):
++    """How many draws from the file's start the live model was made with. Refused: another recipe, a
++    record that does not say it, draws from `first` on, or other draws than today's file starts with."""
+     try:
+-        kept = (json.loads(_live_record(root, fit).read_bytes()).get("data_context") or {}).get("retrain_recipe")
++        data = json.loads(_live_record(root, fit).read_bytes()).get("data_context") or {}
++        kept = data.get("retrain_recipe")
++        ends = [(data.get(name) or {}).get("end_draw") for name in ("training_window", "holdout_window")]
++        sums = [(data.get(name) or {}).get("file_sha256") for name in ("lottery_data", "holdout_data")]
+     except (OSError, ValueError, AttributeError, RecursionError) as exc:
+         raise ValueError(f"the live model's record cannot be read ({type(exc).__name__}: {exc})") from exc
+     if not kept:
+         raise ValueError("the live model's recipe is not kept")
+-    return kept
++    if kept != recipe:
++        raise ValueError("the recipe has changed since the live model was made")
++    split, end = ends
++    if any(type(value) is not int for value in ends) or not 0 < split < end:
++        raise ValueError("the live model's record does not say up to which draw it was made")
++    if end > first:
++        raise ValueError(f"the live model was made with the first {end} draws of the file and the held-back draws "
++                         f"start after draw {first}, so it has seen {end - first} of them")
++    draws = [row["draw"] for row in rows[:end]]
++    if sums != [swap.sha256_bytes(histories.encode_history(part)) for part in (draws[:split], draws[split:])]:
++        raise ValueError("the draws the live model was made with are not the beginning of today's file")
++    return end
++
++
++def _names(folder, models, scored):
++    """(role to file, record) of the model that stands in a folder. In this order the files go live."""
++    from utils.step2_config import sidecar_path_for
++
++    record, binding = f"{models}/best_model.meta.json", str(sidecar_path_for(scored))
++    side = json.loads((folder / record).read_bytes())
++    model = f"{models}/{Path(side['checkpoint_path']).name}"
++    if side["checkpoint_path"] != model:
++        raise ValueError(f"the record names its model as {side['checkpoint_path']}")
++    names = {"model": model, "binding": binding, "scored": scored, "sidecar": record}
++    if not (folder / binding).is_file():
++        del names["binding"]
++    return names, side
+ 
+ 
+ def _bundle(clone, models, scored, built, recipe):
+     """The files Step 5 left, with their sums, after checking they are this training's."""
+-    record = f"{models}/best_model.meta.json"
+-    side = json.loads((clone / record).read_bytes())
++    names, side = _names(clone, models, scored)
+     data = side["data_context"]
+-    model = f"{models}/{Path(side['checkpoint_path']).name}"
+-    if side["checkpoint_path"] != model:
+-        raise ValueError(f"the record names its model as {side['checkpoint_path']}")
+     if data.get("retrain_recipe") != recipe:
+         raise ValueError("the clone trained with another recipe than the live folder holds")
+     for key, part in (("lottery_data", "train"), ("holdout_data", "holdout")):
+         if data[key]["file_sha256"] != built[part]["sha256"]:
+             raise ValueError(f"the model was not trained on the {part} history built for it")
+-    names = {"model": model, "scored": scored, "sidecar": record}
+     return names, {role: sha256_file(clone / name) for role, name in names.items()}, side
+ 
+ 
+-def _orderings(hook, clone, frozen, first, total, bundle, scored, models, predict, pool_size):
++def _orderings(hook, clone, frozen, first, total, bundle, scored, models, predict, pool_size, who="new"):
++    """One model's votes on the held-back draws. Both models are called with the same command: only
++    the sums, the model's own files and the output folder differ."""
+     names, sums, side = bundle
+-    out = clone / "retrain_check_votes"
++    out = clone / f"retrain_check_votes_{who}"
++    printed = out.with_suffix(".log")
+     argv = [sys.executable, "scripts/diagnostics/e2e_vote_harness.py", "--survivors", scored,
+             "--dataset", frozen.path, "--seal-from", str(first), "--data-cutoff-index", str(first),
+             "--block-start", str(first), "--block-end", str(total),
+@@ -435,26 +471,26 @@ def _orderings(hook, clone, frozen, first, total, bundle, scored, models, predic
+             "--k", str(predict["k"]), "--pool-size", str(predict["pool_size"]),
+             "--expect-sidecar-sha256", sums["sidecar"], "--expect-checkpoint-sha256", sums["model"],
+             "--emit-value-ordering", "full_vote", "--out-dir", str(out),
+-            # The harness's rule for a sealed dataset: the draws before the seal, from the twin's own files.
++            # The harness's rule for a sealed dataset: exactly the draws before the seal.
+             "--history", histories.TRAIN_NAME, histories.HOLDOUT_NAME]
+     if side.get("model_type") == "neural_net":      # it is loaded on the GPU, which the harness hides
+         argv.append("--allow-gpu")
+     key = hook.intent("vote_harness", argv)
+-    with open(clone / "retrain_check_votes.log", "wb") as log:
++    with open(printed, "wb") as log:
+         child = subprocess.Popen(argv, cwd=clone, stdout=log, stderr=subprocess.STDOUT,
+                                  stdin=subprocess.DEVNULL, start_new_session=True)
+         hook.started(key, child.pid)
+         code = child.wait()
+     hook.ended(key, code)
+     if code:
+-        tail = (clone / "retrain_check_votes.log").read_text(errors="replace").strip()[-300:]
+-        raise ValueError(f"the vote harness ended with {code}: {tail}")
++        tail = printed.read_text(errors="replace").strip()[-300:]
++        raise ValueError(f"the vote harness ended with {code} for the {who} model: {tail}")
+     survivors = side["data_context"]["training_input"]["rows"]
+     result = {}
+     for row in read_jsonl(out / "pools.jsonl"):
+         target = (row["target"]["date"], row["target"]["session"])
+         if row.get("dataset_sha256") != frozen.sha256 or row.get("abstain"):
+-            raise ValueError(f"no vote for {target}: {row.get('abstain_reason')}")
++            raise ValueError(f"no vote for {target} by the {who} model: {row.get('abstain_reason')}")
+         result[target] = swap.ordering_from_value_scores(row.get("value_scores"), survivors, pool_size)
+     return result, sha256_file(out / "pools.jsonl")
+ 
+@@ -471,24 +507,10 @@ def _working_in(watcher, root, clone):
+         del watcher._live_root
+ 
+ 
+-def _ask_person(root, hook):
+-    from agents.watcher_trigger_approval import person_draw
+-    from chapter_13_triggers import APPROVAL_REQUEST_FILE
+-
+-    request = {key: value for key, value in hook.request.items()
+-               if key not in ("bound_schema", "payload_sha256", "boot_id", "mode")}
+-    request.update(status="pending", draw=person_draw(hook.request.get("evidence")),
+-                   asked_by_watcher=True, why=WAITS)
+-    from agents.watcher_loop import write_json_atomic
+-
+-    write_json_atomic(root / APPROVAL_REQUEST_FILE, request)
+-    raise WaitsForPerson(WAITS)
+-
+-
+ def run(watcher, hook, frozen, steps, *, manifest_defaults, step_params):
+     """The approved request from the recipe to Step 6. `steps(numbers, params, verify)` is WATCHER's
+     own step loop; `step_params(folder)` its parameters for histories in that folder."""
+-    from utils.step2_config import load_pinned, pin_path_for, sidecar_path_for
++    from utils.step2_config import load_pinned, pin_path_for
+ 
+     root = Path.cwd().resolve()
+     directory = Path(hook.journal.path).parent
+@@ -501,42 +523,26 @@ def run(watcher, hook, frozen, steps, *, manifest_defaults, step_params):
+     predict = {"config": predict.get("config") or "reinforcement_engine_config.json",
+                "k": predict.get("k") or 20, "pool_size": predict.get("pool_size") or 20}
+ 
+-    if not has_live_model(root, fit):
+-        _ask_person(root, hook)
+     pin = load_pinned(score["config"], expect_npz=score["survivors"])
+     recipe = swap.recipe_of(root, pin.step5_record(), {"step2_apply": "on"})
+     if recipe is None:
+         raise ValueError("the recipe of this retrain cannot be told")
+-    if _live_recipe(root, fit) != recipe:
+-        raise ValueError("the recipe has changed since the live model was made")
+-    if not (root / predict["config"]).is_file():
+-        raise ValueError(f"the vote needs {predict['config']}, which is not there")
+-    record_sum = _sum(_live_record(root, fit))
+-
+     rows = load_rows(frozen.path)
+     left_out, targets = held_back(rows, limits["holdback_draws"])
++    first = len(rows) - left_out
++    live, record_sum = has_live_model(root, fit), _sum(_live_record(root, fit))
++    stays = "the live model stays" if live else "no model goes live"
++    seen = _live_seen(root, fit, rows, first, recipe) if live else None
++    if not (root / predict["config"]).is_file():
++        raise ValueError(f"the vote needs {predict['config']}, which is not there")
+     if clone.exists():
+         raise ValueError(f"{clone} exists and is not of this request")
+     append_jsonl(journal, {"event": "CLONE", "clone": str(clone), "recipe": recipe})
+ 
+-    def train(leave_out):
+-        shutil.rmtree(clone / "diagnostics_outputs", ignore_errors=True)
+-        built = histories.build_from_frozen(frozen, str(clone), leave_out_last=leave_out)
+-
+-        def verify():
+-            check = histories.verify_histories(str(clone), frozen.sha256, leave_out_last=leave_out)
+-            if not check.ok:
+-                raise ValueError(check.reason)
+-
+-        with _working_in(watcher, root, clone):
+-            done = steps([3, 5], step_params(clone), verify)
+-        if not done:
+-            if not hook.prevented:
+-                if hook.first:
+-                    raise ValueError((hook.retrain_refusal or ("the first step did not start",))[0])
+-                raise CheckRefused(f"a training in the clone failed ({hook.step_failure}); the live model stays")
+-            return None
+-        return built, _bundle(clone, models, scored, built, recipe)
++    def verify():
++        check = histories.verify_histories(str(clone), frozen.sha256, leave_out_last=left_out)
++        if not check.ok:
++            raise ValueError(check.reason)
+ 
+     promoting = False
+     try:
+@@ -548,58 +554,75 @@ def run(watcher, hook, frozen, steps, *, manifest_defaults, step_params):
+         if swap.recipe_of(clone, pin.step5_record(), {"step2_apply": "on"}) != recipe:
+             raise ValueError("the clone holds the committed programs and settings of Steps 3 and 5, the live "
+                              "folder holds others")
+-        twin = train(left_out)
+-        if twin is None:
+-            return False
+-        built, bundle = twin
+-        votes, votes_sha = _orderings(hook, clone, frozen, len(rows) - left_out, len(rows), bundle, scored,
+-                                      models, predict, limits["k_broken"])
++        built = histories.build_from_frozen(frozen, str(clone), leave_out_last=left_out)
++
++        def vote(bundle, who):
++            return _orderings(hook, clone, frozen, first, len(rows), bundle, scored, models, predict,
++                              limits["k_broken"], who)
++
++        old_votes = old_votes_sha = old_sums = None
++        if live:        # It votes before the training: if it cannot, no training is spent.
++            old_names, side = _names(root, models, scored)
++            old_sums = {role: _copy_checked(root / name, clone / name) for role, name in old_names.items()}
++            if old_sums["sidecar"] != record_sum:
++                raise ValueError("the live model changed while it was read")
++            swap.verify_bundle(clone, old_names, old_sums, lambda paths: True)
++            old_votes, old_votes_sha = vote((old_names, old_sums, side), "live")
++            for name in old_names.values():         # Step 5 starts without the old model's files
++                (clone / name).unlink()
++
++        reports = clone / "diagnostics_outputs"
++        shutil.rmtree(reports, ignore_errors=True)
++        with _working_in(watcher, root, clone):
++            done = steps([3, 5], step_params(clone), verify)
++        kept = directory / f"training-{approval_id}"
++        if reports.is_dir():        # the four families' scores and Chapter 14's files outlive the clone
++            shutil.copytree(reports, kept, dirs_exist_ok=True)
++        if not done:
++            if hook.prevented:
++                return False
++            if hook.first:
++                raise ValueError((hook.retrain_refusal or ("the first step did not start",))[0])
++            raise CheckRefused(f"a training in the clone failed ({hook.step_failure}); {stays}")
++        names, sums, side = _bundle(clone, models, scored, built, recipe)
++        votes, votes_sha = vote((names, sums, side), "new")
+         keys = [draw_key(row) for row in rows]
+-        trained = keys[:len(rows) - left_out]
+         frame = swap.freeze_frame(sorted(keys, key=time_order_key), cutoff=None, targets=targets, reserved=(),
+-                                  trained_keys=trained, incumbent_trained_keys=trained)
++                                  trained_keys=keys[:first], incumbent_trained_keys=keys[:seen] if live else None)
+         outcome = {draw_key(row): row["draw"] for row in rows}
+         verdict = swap.compare_pools(
+-            frame, [(key, outcome[key], votes[key], votes[key]) for key in targets],
++            frame, [(key, outcome[key], old_votes[key] if live else None, votes[key]) for key in targets],
+             ks=(limits["k_record"], limits["k_worse"], limits["k_broken"]),
+             holdback_draws=limits["holdback_draws"], loss_margin=limits["loss_margin"],
+             broken_floor=limits["broken_floor"])
+         totals = verdict["totals"]
+-        compared = "same recipe, difference 0 by construction"
++        broken, worse = (totals.get(limits[name], {}) for name in ("k_broken", "k_worse"))
++        why = verdict.get("reason") or (
++            f"{limits['k_broken']}-number pool {broken['challenger_hits']} of {len(targets)}, floor "
++            f"{limits['broken_floor']}; {limits['k_worse']}-number pool {worse['challenger_hits']}, " +
++            (f"live model {worse['incumbent_hits']}, at most {limits['loss_margin']} fewer allowed" if live
++             else "no live model to compare with"))
+         words = {"pass": "not refused", "broken": "refused: broken", "worse": "refused: worse"}
+-        check = {"verdict": words.get(verdict["status"], "not decided"), "reason": verdict.get("reason"),
+-                 "incumbent": compared, "recipe": recipe, "held_back_draws": len(targets),
+-                 "first_held_back": list(targets[0]), "last_held_back": list(targets[-1]),
+-                 "totals": {str(k): row for k, row in totals.items()},
++        check = {"verdict": words.get(verdict["status"], "not decided"), "reason": why, "recipe": recipe,
++                 "held_back_draws": len(targets), "first_held_back": list(targets[0]),
++                 "last_held_back": list(targets[-1]), "totals": {str(k): row for k, row in totals.items()},
+                  "broken_floor": limits["broken_floor"], "loss_margin": limits["loss_margin"],
+                  "search": _search_sentence(root), "dataset_sha256": frozen.sha256, "inputs": copied,
+                  "histories": {part: built[part]["sha256"] for part in ("train", "holdout")},
+-                 "twin": bundle[1], "votes_sha256": votes_sha}
++                 "new_model": {"files": sums, "made_with_draws": first, "votes_sha256": votes_sha},
++                 "live_model": {"files": old_sums, "made_with_draws": seen, "votes_sha256": old_votes_sha}
++                 if live else None,
++                 "training_reports": kept.name if kept.is_dir() else None}
+         append_jsonl(journal, dict(check, event="CHECK"))
+-        broken, worse = (totals.get(limits[name], {}) for name in ("k_broken", "k_worse"))
+-        text = (f"check: recipe same as live (sha {recipe[:12]}) | "
+-                f"twin trained without the last {left_out} draws | "
+-                f"{limits['k_broken']}-number pool: {broken.get('challenger_hits')} of {len(targets)} "
+-                f"(floor {limits['broken_floor']}) | {limits['k_worse']}-number pool: "
+-                f"{worse.get('challenger_hits')} of {len(targets)}, {compared} | verdict: {check['verdict']}")
++        text = f"check: trained without the last {left_out} draws | {why} | verdict: {check['verdict']}"
+         logger.info("[item 26] %s", text)
+         print(text)
+         if verdict["status"] != "pass":
+-            raise CheckRefused(f"{check['verdict']}"
+-                               f"{': ' + verdict['reason'] if verdict.get('reason') else ''}; "
+-                               f"{limits['k_broken']}-number pool {broken.get('challenger_hits')} of "
+-                               f"{len(targets)}, floor {limits['broken_floor']}; the live model stays")
++            raise CheckRefused(f"{check['verdict']}: {why}; {stays}")
+ 
+-        last = train(0)
+-        if last is None:
+-            return False
+-        names, sums, _ = last[1]
++        # The sums were taken before the vote: what goes live is what was judged.
+         swap.verify_step6_bundle(clone, names, sums, timeout=900)
+-        files = [(names["model"], sums["model"])]
+-        binding = str(sidecar_path_for(scored))
+-        if (clone / binding).is_file():
+-            files.append((binding, sha256_file(clone / binding)))
+-        files += [(names["scored"], sums["scored"]), (names["sidecar"], sums["sidecar"])]
++        files = [(name, sums[role]) for role, name in names.items()]
+         step6 = step_params(clone)[6]
+         old = [(name, _sum(root / name)) for name, _ in files]
+         if dict(old)[names["sidecar"]] != record_sum:
+diff --git a/agents/retrain_swap.py b/agents/retrain_swap.py
+index d79263e..0d5df9e 100644
+--- a/agents/retrain_swap.py
++++ b/agents/retrain_swap.py
+@@ -224,6 +224,7 @@ class ReplayFrame:
+     training: tuple
+     targets: tuple
+     full: tuple
++    incumbent: bool = True          # False: a first deployment, there is no live model to compare with
+ 
+     @property
+     def target_sha256(self):
+@@ -252,7 +253,8 @@ def _draw_key(value):
+ 
+ 
+ def freeze_frame(ordered_keys, *, cutoff, targets, reserved, trained_keys, incumbent_trained_keys):
+-    """Freeze the release and confirm both fits used only pre-holdback draws."""
++    """Freeze the release and confirm both fits used only pre-holdback draws. No live model:
++    incumbent_trained_keys is None."""
+     try:
+         keys, targets = tuple(map(_draw_key, ordered_keys)), tuple(map(_draw_key, targets))
+         reserved = set(map(_draw_key, reserved))
+@@ -269,6 +271,8 @@ def freeze_frame(ordered_keys, *, cutoff, targets, reserved, trained_keys, incum
+         held_back = set(targets)
+         release = set(keys)
+         for role, history in (("challenger", trained_keys), ("incumbent", incumbent_trained_keys)):
++            if role == "incumbent" and history is None:
++                continue
+             training = tuple(history)
+             if not training:
+                 raise ValueError(f"{role} training draws are missing")
+@@ -285,7 +289,8 @@ def freeze_frame(ordered_keys, *, cutoff, targets, reserved, trained_keys, incum
+                     raise ValueError(f"{role} used later draw {raw!r}")
+     except (IndexError, TypeError, ValueError, MemoryError) as exc:
+         raise SwapRefusal("FRAME_INVALID", str(exc)) from exc
+-    return ReplayFrame(training=keys[:start], targets=targets, full=keys)
++    return ReplayFrame(training=keys[:start], targets=targets, full=keys,
++                       incumbent=incumbent_trained_keys is not None)
+ 
+ 
+ def missing_thresholds(loss_margin, broken_floor):
+@@ -327,7 +332,8 @@ def ordering_from_value_scores(scores, survivor_count, pool_size):
+ 
+ 
+ def compare_pools(frame, paired, *, ks, holdback_draws, loss_margin=None, broken_floor=None):
+-    """Score paired pools and require both owner thresholds for a verdict."""
++    """Score paired pools and require both owner thresholds for a verdict. In a frame without a live
++    model every incumbent ordering is None and the broken floor alone decides."""
+     def undecided(reason):
+         return {"status": "not decided", "reason": reason, "totals": {}, "observations": []}
+ 
+@@ -362,7 +368,9 @@ def compare_pools(frame, paired, *, ks, holdback_draws, loss_margin=None, broken
+             if key != target:
+                 raise ValueError("observation does not match the frozen target order")
+             validate_pool_values([outcome])
+-            for ordering in (incumbent, challenger):
++            if (incumbent is None) == frame.incumbent:
++                raise ValueError("the live model's ordering does not fit the frame")
++            for ordering in (incumbent, challenger) if frame.incumbent else (challenger,):
+                 _, length, duplicates = validate_pool_values(ordering)
+                 if length < ks[-1] or duplicates:
+                     raise ValueError("each arm needs a complete distinct ordering")
+@@ -371,8 +379,8 @@ def compare_pools(frame, paired, *, ks, holdback_draws, loss_margin=None, broken
+ 
+         comparison = {}
+         for k in ks:
+-            left, right = incumbent[:k], challenger[:k]
+-            left_hit, right_hit = grade_draw(left, outcome), grade_draw(right, outcome)
++            left, right = (incumbent or [])[:k], challenger[:k]
++            left_hit, right_hit = grade_draw(left, outcome) if left else 0, grade_draw(right, outcome)
+             totals[k]["incumbent_hits"] += left_hit
+             totals[k]["challenger_hits"] += right_hit
+             comparison[k] = {"incumbent": left, "challenger": right,
+@@ -382,7 +390,9 @@ def compare_pools(frame, paired, *, ks, holdback_draws, loss_margin=None, broken
+         observations.append({"target": target, "outcome": outcome, "pools": comparison})
+ 
+     for row in totals.values():
+-        row["difference"] = row["challenger_hits"] - row["incumbent_hits"]
++        row["difference"] = row["challenger_hits"] - row["incumbent_hits"] if frame.incumbent else None
++        if not frame.incumbent:
++            row["incumbent_hits"] = None
+     _, k_worse, k_broken = ks
+     reason = None
+     missing = missing_thresholds(loss_margin, broken_floor)
+@@ -391,7 +401,7 @@ def compare_pools(frame, paired, *, ks, holdback_draws, loss_margin=None, broken
+         reason = "missing " + " and ".join(missing)
+     elif totals[k_broken]["challenger_hits"] < broken_floor:
+         status = "broken"
+-    elif totals[k_worse]["difference"] < -loss_margin:
++    elif frame.incumbent and totals[k_worse]["difference"] < -loss_margin:
+         status = "worse"
+     else:
+         status = "pass"
+diff --git a/agents/watcher_trigger_approval.py b/agents/watcher_trigger_approval.py
+index f65485a..9eac1c2 100644
+--- a/agents/watcher_trigger_approval.py
++++ b/agents/watcher_trigger_approval.py
+@@ -821,7 +821,7 @@ def _decide(root, directory, state, request_path, request, raw_sha, pending_path
+     grade = {}
+     if snapshot is not None and binding and person_draw(binding) == person_draw(snapshot["current"]):
+         grade = dict(snapshot["grades"][-1], **snapshot["current"])
+-    if reason in ("ELIGIBLE", "LEGACY_PENDING"):
++    if grade and reason in ("ELIGIBLE", "LEGACY_PENDING"):     # an answer is read against the grade's time
+         answer = _person_prevention(root, binding, grade,
+                                     lambda path: _notice_person_unavailable(state, path),
+                                     pending_path=pending_path)
+@@ -897,13 +897,16 @@ def _launch(directory, state, decision, cap, halted, busy, launch, policy_path,
+         if busy():
+             return "RUN_BUSY_AT_HANDOFF"
+         if check_person:
++            if decision["launch"]["outcome"] == "approved" and (        # nothing has started yet
++                    _legacy_pending(Path(pending_path)) or _legacy_pending(directory.parent / APPROVAL_REQUEST_FILE)):
++                return "LEGACY_PENDING"
+             return _person_prevention(directory.parent, decision["evidence"], grade,
+                                       lambda path: _notice_person_unavailable(state, path),
+                                     pending_path=pending_path)
+         return None
+ 
+     temporary = ("HALTED_AT_HANDOFF", "RUN_BUSY_AT_HANDOFF", "HALTED_AT_DISPATCH", "HALTED_BEFORE_STEP",
+-                 PERSON_UNAVAILABLE)
++                 "LEGACY_PENDING", PERSON_UNAVAILABLE)
+     reason = prevention()
+     if reason in temporary:
+         if len(state["notices"]) != count:
+diff --git a/chapter_13_triggers.py b/chapter_13_triggers.py
+index 81a0c0f..7c6eca4 100644
+--- a/chapter_13_triggers.py
++++ b/chapter_13_triggers.py
+@@ -980,7 +980,7 @@ To view full diagnostics:
+         }
+         store_holds = request.get("action_required") == "learning_loop" and watcher_store_holds_request()
+         durable = "draw" in request or store_holds
+-        if store_holds:
++        if durable:
+             row["draw"] = request.get("draw")
+         if durable:
+             self.trigger_history = self._load_trigger_history()
+diff --git a/tests/test_retrain_histories.py b/tests/test_retrain_histories.py
+index 5a88ddd..57a5a45 100644
+--- a/tests/test_retrain_histories.py
++++ b/tests/test_retrain_histories.py
+@@ -499,7 +499,7 @@ def watcher_request(case, monkeypatch, *, evidence_ref=None):
+ 
+ def watcher_records():
+     state = json.loads(Path("watcher_trigger_approvals/state.json").read_text())
+-    return list(state["decisions"].values())
++    return sorted(state["decisions"].values(), key=lambda row: row["time_utc"])     # the file sorts by a random id
+ 
+ 
+ @pytest.mark.parametrize("entry", ["cli", "daemon", "manager", "dispatch", "watcher"])
+@@ -1177,17 +1177,30 @@ assert arg["--seal-from"] == arg["--data-cutoff-index"] == arg["--block-start"]
+ assert sum(len(json.load(open(name))) for name in sys.argv[at + 1:]) == int(arg["--seal-from"])
+ rows, first = json.load(open(arg["--dataset"])), int(arg["--block-start"])
+ plan = json.load(open("plan.json"))
+-import os
++import hashlib, os
++def digest(path):
++    return hashlib.sha256(open(path, "rb").read()).hexdigest()
++record = arg["--models-dir"] + "/best_model.meta.json"
++model = json.load(open(record))["checkpoint_path"]
++assert (digest(record), digest(model)) == (arg["--expect-sidecar-sha256"], arg["--expect-checkpoint-sha256"])
++assert json.load(open(record))["data_context"]["training_input"]["file_sha256"] == digest(arg["--survivors"])
++who = "live" if digest(model) == plan["live_model"] else "new"
++with open(plan["log"], "a") as log:
++    log.write(json.dumps([who, arg["--out-dir"], sys.argv]) + "\\n")
++hits, voted = plan["hits"], plan["voted"]
++if who == "live":
++    hits, voted = plan["live_hits"], plan["live_voted"]
+ os.mkdir(arg["--out-dir"])
+ with open(arg["--out-dir"] + "/pools.jsonl", "w") as out:
+     for i in range(first, int(arg["--block-end"])):
+         order = [v for v in range(1000) if v != rows[i]["draw"]]
+-        order.insert(0 if len(rows) - i <= plan["hits"] else 600, rows[i]["draw"])
++        order.insert(0 if len(rows) - i <= hits else 600, rows[i]["draw"])
+         votes = [-(5001)] * 1000
+-        for rank, value in enumerate(order[:plan["voted"]], 1):
++        for rank, value in enumerate(order[:voted], 1):
+             votes[value] = -rank
+         out.write(json.dumps({"target": {k: rows[i][k] for k in ("date", "session")}, "abstain": False,
+-                              "dataset_sha256": plan["dataset_sha256"], "value_scores": votes}) + "\\n")
++                              "dataset_sha256": plan["dataset_sha256"] if who == "new" else digest(arg["--dataset"]),
++                              "value_scores": votes}) + "\\n")
+ """
+ MODEL, RECORD = "models/reinforcement/best_model.txt", "models/reinforcement/best_model.meta.json"
+ SCORED, BINDING = "survivors_with_scores.json", "survivors_with_scores.step2_binding.json"
+@@ -1201,6 +1214,8 @@ def checked(retrain, monkeypatch):
+     import shutil
+ 
+     from agents import retrain_check, retrain_swap
++    from utils import dataset_histories as histories
++    from utils.training_input import record_for_file
+ 
+     root = retrain.workspace / "live"
+     root.mkdir()
+@@ -1240,7 +1255,8 @@ def checked(retrain, monkeypatch):
+     write("reinforcement_engine_config.json", {})
+     retrain.settings["retrain_swap"] = json.loads(
+         (Path(__file__).resolve().parents[1] / "watcher_policies.json").read_text())["retrain_swap"]
+-    retrain.plan = {"hits": 75, "voted": 700, "dataset_sha256": sha}
++    retrain.plan = {"hits": 75, "voted": 700, "live_hits": 75, "live_voted": 700, "dataset_sha256": sha,
++                    "log": str(root / "votes.log")}
+     retrain.log, retrain.step5_fault = root / "steps.log", None
+ 
+     def make_clone(source, clone):
+@@ -1251,7 +1267,7 @@ def checked(retrain, monkeypatch):
+             shutil.copyfile(source / name, clone / name)
+         (clone / "scripts/diagnostics").mkdir(parents=True)
+         (clone / "scripts/diagnostics/e2e_vote_harness.py").write_text(VOTES)
+-        write(clone / "plan.json", retrain.plan)
++        write(clone / "plan.json", dict(retrain.plan, live_model=digest(root / MODEL) if (root / MODEL).exists() else None))
+ 
+     def step(number, params, *, _loop):
+         from utils.step2_config import load_pinned
+@@ -1277,12 +1293,17 @@ def checked(retrain, monkeypatch):
+             write(SCORED, [{"seed": 1, "labels": digest(params["holdout_history"])}])
+             write(BINDING, {"scored": digest(SCORED)})
+         elif number == 5:
++            split, held = (len(json.loads(Path(params[key]).read_text())) for key in ("lottery_data", "holdout_history"))
++            Path("diagnostics_outputs").mkdir(exist_ok=True)
++            write("diagnostics_outputs/compare_models_summary_latest.json", {"models": {"catboost": {"score": 0.5}}})
+             Path(MODEL).parent.mkdir(parents=True, exist_ok=True)
+             Path(MODEL).write_text("model of " + digest(SCORED))
+             recipe = retrain_swap.recipe_of(Path.cwd(), step2, {"step2_apply": params["step2_apply"]})
+             write(RECORD, {"checkpoint_path": MODEL, "step5_identity": {"checkpoint_sha256": digest(MODEL)},
+                            "data_context": {"retrain_recipe": recipe,
+-                                            "training_input": {"file_sha256": digest(SCORED), "rows": 1},
++                                            "training_input": record_for_file(SCORED, 1),
++                                            "training_window": {"start_draw": 1, "end_draw": split},
++                                            "holdout_window": {"start_draw": split + 1, "end_draw": split + held},
+                                             "lottery_data": {"file_sha256": digest(params["lottery_data"])},
+                                             "holdout_data": {"file_sha256": digest(params["holdout_history"])}}})
+         else:
+@@ -1295,16 +1316,24 @@ def checked(retrain, monkeypatch):
+     monkeypatch.setattr(retrain_swap, "ordering_from_value_scores",
+                         lambda votes, _, size, real=retrain_swap.ordering_from_value_scores: real(votes, 5000, size))
+     retrain.watcher.run_step = lambda number, params=None, *, _loop=None: step(number, params, _loop=_loop)
+-    # The live model: made by the same recipe, on older draws.
+-    history = root / "old.json"
+-    write(history, [1, 2])
++    # The live model: made by the same recipe, with the first 1,150 draws; the check holds back from 1,211 on.
++    def live_model(count, change=lambda draws: draws):
++        _, *parts = histories.split_history(change([row["draw"] for row in rows[:count]]))
++        for name, part in zip(("old_train.json", "old_holdout.json"), parts):
++            (root / name).write_bytes(histories.encode_history(part))
++        for number in (3, 5):
++            train(number, {"step2_apply": "on", "holdout_history": root / "old_holdout.json",
++                           "lottery_data": root / "old_train.json"}, load_pinned("config.json").step5_record())
++        shutil.rmtree(root / "diagnostics_outputs")
++        retrain.old = retrain.live()
++
+     from utils.step2_config import load_pinned
+-    for number in (3, 5):
+-        train(number, {"step2_apply": "on", "holdout_history": history, "lottery_data": history},
+-              load_pinned("config.json").step5_record())
+-    watcher_request(retrain, monkeypatch)
+     retrain.live = lambda: {name: digest(root / name) for name in (MODEL, BINDING, SCORED, RECORD)}
+-    retrain.old = retrain.live()
++    retrain.live_model = live_model
++    live_model(1150)
++    watcher_request(retrain, monkeypatch)
++    retrain.votes = lambda: [json.loads(line) for line in Path(retrain.plan["log"]).read_text().splitlines()
++                             ] if Path(retrain.plan["log"]).exists() else []
+     retrain.clones = lambda: list(root.parent.glob("live_retrain_*"))
+     retrain.steps = lambda: retrain.log.read_text().splitlines() if retrain.log.exists() else []
+     return retrain
+@@ -1323,13 +1352,13 @@ def assert_whole(case):
+     assert json.loads(Path(BINDING).read_text())["scored"] == live[SCORED]
+ 
+ 
+-TWIN, FULL = ["3 clone", "5 clone"], ["3 clone", "5 clone", "3 clone", "5 clone", "6 live"]
++TRAINED, FULL = ["3 clone", "5 clone"], ["3 clone", "5 clone", "6 live"]
+ 
+ 
+ def test_checked_retrain_goes_live_by_itself(checked, capsys):
+     launch = look(checked)
+     assert launch["outcome"] == "completed", launch
+-    assert checked.steps() == FULL                       # two trainings
++    assert checked.steps() == FULL                       # one training
+     assert_whole(checked)
+     assert all(new != old for new, old in zip(checked.live().values(), checked.old.values()))
+     check = launch["check"]
+@@ -1337,13 +1366,12 @@ def test_checked_retrain_goes_live_by_itself(checked, capsys):
+     assert check["totals"]["300"]["challenger_hits"] == 75
+     assert check["totals"]["100"]["incumbent_hits"] == check["totals"]["100"]["challenger_hits"]
+     assert check["totals"]["100"]["difference"] == 0
+-    assert "difference 0 by construction" in check["incumbent"]
+     assert check["last_held_back"] == ["2022-01-25", "midday"] and check["held_back_draws"] == 300
+     assert "not known" in check["search"]
+     assert dict(launch["promoted"]["files"]) == checked.live()
+     assert not checked.clones()
+     printed = capsys.readouterr().out
+-    assert "300-number pool: 75 of 300 (floor 75)" in printed and "twin trained without the last 301" in printed
++    assert "300-number pool 75 of 300, floor 75" in printed and "trained without the last 301 draws" in printed
+     assert "better" not in printed and "improved" not in printed
+     look(checked)
+     assert checked.steps() == FULL
+@@ -1355,7 +1383,7 @@ def test_refused_or_undecided_keeps_live(checked, hits, voted, words):
+     launch = look(checked)
+     assert words in launch["reason"]
+     assert launch["outcome"] == "failed"
+-    assert checked.steps() == TWIN                        # one training
++    assert checked.steps() == TRAINED
+     assert checked.live() == checked.old and not checked.clones()
+     if hits == 74:
+         assert launch["check"]["totals"]["300"]["challenger_hits"] == 74
+@@ -1414,25 +1442,135 @@ def test_no_comparison_possible_keeps_live(checked, monkeypatch, change, why):
+     assert not Path(approval.APPROVAL_REQUEST_FILE).exists()
+ 
+ 
+-def test_no_live_model_waits_for_the_person(checked):
+-    from agents import retrain_check
++@pytest.mark.parametrize("hits", [75, 74])
++def test_without_a_live_model_the_floor_alone_decides(checked, hits):
+     from agents import watcher_trigger_approval as approval
+ 
+     Path(RECORD).unlink()
+-    for _ in range(2):
+-        launch = look(checked)
+-    assert launch["outcome"] == "prevented" and "There is no live model" in launch["reason"]
+-    assert not checked.steps() and not Path(RECORD).exists() and not checked.clones()
++    checked.plan["hits"] = hits
++    launch = look(checked)
++    check = launch["check"]
++    assert [vote[0] for vote in checked.votes()] == ["new"] and check["live_model"] is None
++    assert check["totals"]["300"]["challenger_hits"] == hits
++    assert check["totals"]["100"]["incumbent_hits"] is check["totals"]["100"]["difference"] is None
++    assert "no live model to compare with" in check["reason"]
++    assert not Path(approval.APPROVAL_REQUEST_FILE).exists() and not checked.clones()
++    if hits == 75:
++        assert launch["outcome"] == "completed" and checked.steps() == FULL
++        assert_whole(checked)
++        assert not approval_state()["notices"]
++    else:
++        assert launch["outcome"] == "failed" and checked.steps() == TRAINED and not Path(RECORD).exists()
++        notice, = approval_state()["notices"]
++        assert notice["code"] == "RETRAIN_REFUSED" and notice["detail"].endswith("no model goes live")
++
++
++@pytest.mark.parametrize("new,live,verdict", [(80, 90, "not refused"), (80, 91, "refused: worse"),
++                                              (75, 0, "not refused"), (74, 0, "refused: broken")])
++def test_live_model_that_has_not_seen_them_is_compared(checked, new, live, verdict):
++    checked.plan.update(hits=new, live_hits=live)
++    old = checked.old
++    launch = look(checked)
++    check = launch["check"]
++    assert check["verdict"] == verdict
++    for k in ("20", "100", "300"):
++        assert (check["totals"][k]["challenger_hits"], check["totals"][k]["incumbent_hits"]) == (new, live)
++    assert f"300-number pool {new} of 300, floor 75; 100-number pool {new}, live model {live}" in check["reason"]
++    # Two models, the live one first, each with its own rows and folder; every other argument is the same.
++    votes = checked.votes()
++    assert [vote[0] for vote in votes] == ["live", "new"] and votes[0][1] != votes[1][1]
++    own = ("--expect-sidecar-sha256", "--expect-checkpoint-sha256", "--out-dir")
++    first, second = ([value for at, value in enumerate(vote[2]) if vote[2][at - 1] not in own] for vote in votes)
++    assert first == second
++    assert check["live_model"]["files"] == {"model": old[MODEL], "binding": old[BINDING], "scored": old[SCORED],
++                                            "sidecar": old[RECORD]}
++    assert (check["live_model"]["made_with_draws"], check["new_model"]["made_with_draws"]) == (1150, 1210)
++    assert (checked.live() == old) == (verdict != "not refused")
++    # The scores of the training outlive the clone, also after a refusal.
++    kept = Path("watcher_trigger_approvals") / check["training_reports"]
++    assert json.loads((kept / "compare_models_summary_latest.json").read_text())["models"]
++
++
++@pytest.mark.parametrize("fault,why", [
++    ("one-draw", "the live model was made with the first 1211 draws of the file and the held-back draws start after "
++                 "draw 1210, so it has seen 1 of them"),
++    ("all-draws", "so it has seen 301 of them"),
++    ("other-draws", "are not the beginning of today's file"),
++    ("no-window", "does not say up to which draw"),
++    ("vote", "for the live model: "), ("few-votes", "Only 299"), ("rows", "sidecar does not bind the scored rows")])
++def test_live_model_that_cannot_be_compared_stays(checked, fault, why):
++    if fault in ("one-draw", "all-draws"):
++        checked.live_model(1211 if fault == "one-draw" else 1511)
++    elif fault == "other-draws":
++        checked.live_model(1150, lambda draws: [*draws[:7], 999, *draws[8:]])
++    elif fault == "no-window":
++        record = json.loads(Path(RECORD).read_text())
++        del record["data_context"]["holdout_window"]["end_draw"]
++        write(RECORD, record)
++    elif fault == "rows":
++        write(SCORED, [{"seed": 2}])
++    else:
++        checked.plan["live_voted"] = 299 if fault == "few-votes" else "no number"
++    old = checked.live()
++    launch = look(checked)
++    look(checked)
++    assert why in launch["reason"] and launch["reason"].rstrip(".").endswith("the live model stays")
+     notice, = approval_state()["notices"]
+-    assert notice["detail"] == retrain_check.WAITS and "--approve" in notice["action"]
+-    # His own approval works while the switch stays at watcher.
+-    slot = Path(approval.APPROVAL_REQUEST_FILE)
+-    request = json.loads(slot.read_text())
+-    assert request["status"] == "pending"
+-    checked.watcher.config.pending_approval_file = str(slot.resolve())
+-    assert dispatch.run_pending(checked.watcher, [3, 5, 6], request)["success"]
+-    assert checked.steps() == ["3 live", "5 live", "6 live"]
+-    assert json.loads(Path(RECORD).read_text())["data_context"]["retrain_recipe"]
++    assert notice["code"] == "RETRAIN_REFUSED" and why in notice["detail"]
++    assert not checked.steps() and checked.live() == old and not checked.clones()     # no training is spent
++
++
++def test_step6_and_the_next_retrain_accept_the_model_that_went_live(checked, monkeypatch):
++    """Its history ends 301 draws before the dataset does. 50 draws later it is a live model that has
++    not seen the held-back draws, and the second retrain is decided by both rules."""
++    import datetime
++
++    from agents import watcher_trigger_approval as approval
++    from prediction_generator import _w2_input_identity
++
++    assert look(checked)["outcome"] == "completed"
++    scored = json.loads(Path(SCORED).read_text())
++    seal = _w2_input_identity(scored, Path(RECORD), 1511, SCORED)
++    assert (seal["model_label_end_draw"], seal["model_label_end_field"]) == (1210, "holdout_window")
++    assert seal["training_input_binding"]["binding"] == "training_input"
++    with pytest.raises(ValueError, match="may have seen the target"):
++        _w2_input_identity(scored, Path(RECORD), 1209, SCORED)
++
++    rows = json.loads(checked.dataset.read_text())
++    rows.insert(-1, {"date": "2022-01-25", "session": "evening", "draw": 6})      # it stands before the midday
++    for i in range(49):
++        day = str(datetime.date(2022, 1, 26) + datetime.timedelta(days=i // 2))
++        rows.insert(len(rows) - i % 2, {"date": day, "session": ("midday", "evening")[i % 2], "draw": i})
++    raw = json.dumps(rows).encode()
++    sha = hashlib.sha256(raw).hexdigest()
++    vid = f"daily3-20240111T000000000000Z-{sha[:12]}"
++    checked.dataset = checked.workspace / f"{vid}.json"
++    checked.dataset.write_bytes(raw)
++    snapshot = checked.workspace / "snapshot2.json"
++    write(snapshot, dict(manifest_schema_version=1, version_id=vid, filename=checked.dataset.name, sha256=sha,
++                         size_bytes=len(raw), record_count=len(rows)))
++    target = {"date": "2022-02-19", "session": "midday"}
++    checked.request["retrain_grade"] = {"snapshot_pointer": {"path": str(snapshot), "sha256": digest(snapshot)},
++                                        "version_id": vid, "dataset_sha256": sha, "target": target}
++    checked.request["request_id"] = "second"
++    checked.plan.update(dataset_sha256=sha, hits=80, live_hits=91)
++    monkeypatch.setattr(approval, "_limits", lambda policies: (3, 0))       # the pause is not what is tested
++    first = checked.live()
++    read = approval.read_authority(Path("."))["grades"]
++    watcher_request(checked, monkeypatch)
++    now = approval.read_authority(Path("."))
++    monkeypatch.setattr(approval, "read_authority", lambda root, request=None: dict(
++        now, current=dict(now["current"], cycle_id="cycle-2"), grades=[*read, dict(now["grades"][0], cycle_id="cycle-2")]))
++    for path in Path("watcher_trigger_approvals/requests").iterdir():
++        path.unlink()
++    approval.write_bound(checked.workspace, dict(checked.request, evaluation={
++        "should_trigger": True, "action": "learning_loop"}),
++        {"provenance": "accepted", "evidence": dict(now["grades"][0], cycle_id="cycle-2")}, checked.settings)
++    look(checked)
++    check = watcher_records()[1]["launch"]["check"]
++    assert check["verdict"] == "refused: worse" and checked.live() == first
++    assert check["live_model"]["files"]["model"] == first[MODEL]
++    assert (check["live_model"]["made_with_draws"], check["new_model"]["made_with_draws"]) == (1210, 1260)
+ 
+ 
+ def test_uncommitted_live_program_starts_no_training(checked, monkeypatch):
+@@ -1451,7 +1589,7 @@ def test_uncommitted_live_program_starts_no_training(checked, monkeypatch):
+     assert not checked.steps() and checked.live() == checked.old and not checked.clones()
+ 
+ 
+-@pytest.mark.parametrize("after,seen", [(2, TWIN), (4, FULL[:4])])
++@pytest.mark.parametrize("after,seen", [(1, TRAINED[:1]), (2, TRAINED)])
+ def test_stop_between_parts_keeps_live(checked, after, seen):
+     real = checked.watcher.run_step
+ 
+@@ -1467,7 +1605,7 @@ def test_stop_between_parts_keeps_live(checked, after, seen):
+     assert checked.live() == checked.old and not checked.clones()
+ 
+ 
+-@pytest.mark.parametrize("part", ["clone", "twin", "votes", "refit", "PROMOTING", "copy1", "copy2", "copy3",
++@pytest.mark.parametrize("part", ["clone", "live vote", "training", "new vote", "PROMOTING", "copy1", "copy2", "copy3",
+                                   "copy4", "PROMOTED", "removed", "STEP6"])
+ def test_kill_in_each_part_then_second_start(checked, monkeypatch, part):
+     import os
+@@ -1489,13 +1627,13 @@ def test_kill_in_each_part_then_second_start(checked, monkeypatch, part):
+     with monkeypatch.context() as patch:
+         if part == "clone":
+             patch.setattr(retrain_check, "_make_clone", die_after(retrain_check._make_clone, bool))
+-        elif part in ("twin", "refit"):
+-            want = 2 if part == "twin" else 4
++        elif part == "training":
+             patch.setattr(checked.watcher, "run_step", die_after(checked.watcher.run_step,
+-                                                                  lambda seen: len(checked.steps()) == want))
+-        elif part == "votes":
++                                                                  lambda seen: len(checked.steps()) == 2))
++        elif part.endswith("vote"):
+             patch.setattr(watcher_loop.ChildJournal, "started", die_after(
+-                watcher_loop.ChildJournal.started, lambda seen: seen[-1][2] != 99999999))
++                watcher_loop.ChildJournal.started,
++                lambda seen: sum(args[2] != 99999999 for args in seen) == (1 if part == "live vote" else 2)))
+         elif part.startswith("copy"):
+             patch.setattr(retrain_check.os, "replace", die_after(os.replace, lambda seen: sum(
+                 str(args[0]).endswith(".promote") for args in seen) == int(part[4:])))
+@@ -1513,13 +1651,13 @@ def test_kill_in_each_part_then_second_start(checked, monkeypatch, part):
+     torn = checked.live()
+     if part in ("PROMOTING", "copy1", "copy2", "copy3"):    # the record goes live last
+         assert torn[RECORD] == checked.old[RECORD]
+-    live = part not in ("clone", "twin", "votes", "refit")
++    live = part not in ("clone", "live vote", "training", "new vote")
+     if not live:
+         assert torn == checked.old
+     if part == "PROMOTING" or part.startswith("copy"):    # also with the switch back at the person
+         checked.settings["trigger_approver"]["retrain"] = "person"
+         write("watcher_policies.json", checked.settings)
+-    if part == "votes":
++    if part.endswith("vote"):
+         import time
+         time.sleep(1)       # the harness child outlives its parent; it must be gone first
+     launch = look(checked)
+@@ -1534,10 +1672,12 @@ def test_kill_in_each_part_then_second_start(checked, monkeypatch, part):
+         assert checked.live() == dict(want) != checked.old
+         assert launch["check"]["verdict"] == "not refused" and dict(launch["promoted"]["files"]) == dict(want)
+         assert checked.steps() == FULL
++        assert launch["outcome"] == ("interrupted" if part == "STEP6" else "completed"), launch
++        assert approval_state()["limits"]["global"]["streak"] == 1
+         if part != "STEP6":
+             assert json.loads(Path("prediction.txt").read_text())["model"] == checked.live()[MODEL]
+     else:
+-        assert checked.live() == checked.old and checked.steps() == (TWIN if part != "refit" else FULL[:4])
++        assert checked.live() == checked.old and checked.steps() == ([] if part == "live vote" else TRAINED)
+     assert_whole(checked)
+     assert not leftovers()
+ 
+@@ -1569,16 +1709,47 @@ def killed(case, monkeypatch, module, name, when):
+     assert os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]) == -signal.SIGKILL
+ 
+ 
+-def test_twin_leaves_the_held_back_draws_out_and_the_last_training_does_not(checked):
++def test_the_judged_bytes_go_live(checked, monkeypatch):
++    """Trained without the last 301 draws, judged on the last 300, and live byte for byte."""
++    from agents import retrain_check
+     from utils import dataset_histories as histories
+ 
++    judged, real = [], retrain_check._orderings
++
++    def orderings(hook, clone, *args):
++        result = real(hook, clone, *args)
++        judged.append({name: digest(clone / name) for name in (MODEL, BINDING, SCORED, RECORD)})
++        return result
++
++    monkeypatch.setattr(retrain_check, "_orderings", orderings)
+     launch = look(checked)
++    assert judged == [checked.old, checked.live()] and judged[0] != judged[1]
++    check, live = launch["check"], checked.live()
++    assert check["new_model"]["files"] == {"model": live[MODEL], "binding": live[BINDING], "scored": live[SCORED],
++                                           "sidecar": live[RECORD]}
+     draws = [row["draw"] for row in json.loads(checked.dataset.read_text())]
+-    twin, full = ([hashlib.sha256(histories.encode_history(part)).hexdigest()
+-                   for part in histories.split_history(draws, leave_out)[1:]] for leave_out in (301, 0))
+-    assert [launch["check"]["histories"][part] for part in ("train", "holdout")] == twin
++    want = [hashlib.sha256(histories.encode_history(part)).hexdigest() for part in histories.split_history(draws, 301)[1:]]
+     data = json.loads(Path(RECORD).read_text())["data_context"]
+-    assert [data[key]["file_sha256"] for key in ("lottery_data", "holdout_data")] == full != twin
++    assert [data[key]["file_sha256"] for key in ("lottery_data", "holdout_data")] == want
++    assert [check["histories"][part] for part in ("train", "holdout")] == want
++
++
++@pytest.mark.parametrize("name", [MODEL, BINDING, SCORED, RECORD])
++def test_a_file_changed_after_the_vote_does_not_go_live(checked, monkeypatch, name):
++    from agents import retrain_check
++
++    real = retrain_check._orderings
++
++    def orderings(hook, clone, *args):
++        result = real(hook, clone, *args)
++        if args[-1] == "new":
++            (clone / name).write_bytes((clone / name).read_bytes() + b" ")
++        return result
++
++    monkeypatch.setattr(retrain_check, "_orderings", orderings)
++    launch = look(checked)
++    assert "bundle digest mismatch" in launch["reason"] and launch["reason"].endswith("the live model stays")
++    assert checked.live() == checked.old and not checked.clones()
+ 
+ 
+ @pytest.mark.parametrize("fault,why", [
+@@ -1593,7 +1764,7 @@ def test_what_was_trained_and_voted_is_checked(checked, fault, why):
+         checked.step5_fault = lambda data: data[fault].update(file_sha256="0" * 64)
+     launch = look(checked)
+     assert why in launch["reason"] and "the live model stays" in launch["reason"]
+-    assert checked.live() == checked.old and checked.steps() == TWIN and not checked.clones()
++    assert checked.live() == checked.old and checked.steps() == TRAINED and not checked.clones()
+ 
+ 
+ @pytest.mark.parametrize("fault", ["full-1", "full-3", "full-6", "full-8", "too-small", "damaged"])
+@@ -1620,7 +1791,7 @@ def test_fault_before_the_first_replacing_leaves_the_old_model_whole(checked, mo
+     assert launch["reason"].endswith("the live model stays")
+     look(checked)
+     assert checked.live() == checked.old and not checked.clones() and not leftovers()
+-    assert checked.steps() == FULL[:4]
++    assert checked.steps() == TRAINED
+     assert [row["code"] for row in approval_state()["notices"]] == ["RETRAIN_REFUSED"]
+ 
+ 
+@@ -1669,7 +1840,7 @@ def test_clone_damaged_after_a_kill_puts_the_old_model_back(checked, monkeypatch
+     assert checked.live() == checked.old and not checked.clones() and not leftovers()
+     notice, = approval_state()["notices"]
+     assert notice["code"] == "RETRAIN_REFUSED" and notice["detail"].endswith("the live model stays")
+-    assert checked.steps() == FULL[:4]
++    assert checked.steps() == TRAINED
+ 
+ 
+ def test_disk_full_at_the_last_line_says_the_new_model_stands(checked, monkeypatch):
+@@ -1687,7 +1858,7 @@ def test_disk_full_at_the_last_line_says_the_new_model_stands(checked, monkeypat
+         launch = look(checked)
+     assert "the new model stands whole" in launch["reason"] and "stays" not in launch["reason"]
+     assert_whole(checked)
+-    assert checked.live() != checked.old and checked.steps() == FULL[:4]
++    assert checked.live() != checked.old and checked.steps() == TRAINED
+     assert look(checked)["outcome"] == "completed" and checked.steps() == FULL
+ 
+ 
+@@ -1712,6 +1883,8 @@ def test_newer_live_model_is_not_overwritten(checked, monkeypatch, at, made):
+     assert checked.live() == newer and not checked.clones() and not leftovers()
+     notice, = approval_state()["notices"]
+     assert notice["code"] == "RETRAIN_REFUSED" and "newer live files stay" in notice["detail"]
++    assert SCORED in notice["detail"].split("The newer live files")[0]
++    assert ("Step 6 refuses the folder" in notice["detail"]) == (made == "scored-only")
+     assert "6 live" not in checked.steps()
+     assert not retrain_check.unfinished("watcher_trigger_approvals")    # REFUSED closes the promotion
+ 
+@@ -1824,21 +1997,21 @@ def test_no_second_retrain_starts_while_one_is_going_live(checked, monkeypatch,
+             first, second = watcher_records()
+             assert second["outcome"] == "pending" and second["reason"] == "RETRAIN_PROMOTION_UNFINISHED"
+             assert [row["code"] for row in approval_state()["notices"]] == ["RETRAIN_PROMOTION_UNFINISHED"] * 2
+-        assert checked.steps() == FULL[:4] and checked.live() == half and leftovers() and checked.clones()
++        assert checked.steps() == TRAINED and checked.live() == half and leftovers() and checked.clones()
+         patch.setattr(retrain_check.os, "replace", real)
+         look(checked)
+         assert not retrain_check.going_live("watcher_trigger_approvals")
+         assert_whole(checked)
+-        assert checked.steps()[:5] == FULL
++        assert checked.steps()[:3] == FULL
+         if not person:              # the disk works again: the second one is no longer held for this
+             assert watcher_records()[1]["reason"] != "RETRAIN_PROMOTION_UNFINISHED"
+ 
+ 
+-@pytest.mark.parametrize("at", ["twin", "COPIES", "REFUSED"])
++@pytest.mark.parametrize("at", ["training", "COPIES", "REFUSED"])
+ def test_retrain_cut_off_before_it_went_live_is_told_once(checked, monkeypatch, at):
+     from agents import retrain_check
+ 
+-    if at == "twin":
++    if at == "training":
+         killed(checked, monkeypatch, retrain_check, "_bundle", lambda args: True)
+     elif at == "COPIES":
+         killed(checked, monkeypatch, retrain_check, "append_jsonl", lambda args: args[1]["event"] == "COPIES")
+@@ -1874,13 +2047,13 @@ def test_model_made_by_hand_during_the_training_stays(checked):
+         write(checked.workspace / RECORD, dict(record, made="by hand"))
+         checked.old = checked.live()
+ 
+-    after(checked, 3, by_hand)
++    after(checked, 1, by_hand)
+     launch = look(checked)
+     assert "the newer live model stays" in launch["reason"]
+     assert checked.live() == checked.old and "6 live" not in checked.steps()
+ 
+ 
+-@pytest.mark.parametrize("count", [2, 4])
++@pytest.mark.parametrize("count", [1, 2])
+ def test_his_no_during_a_training_keeps_live(checked, count):
+     from datetime import datetime, timezone
+ 
+@@ -1906,7 +2079,7 @@ def test_stop_while_going_live_holds_step6_until_it_is_lifted(checked, monkeypat
+     for _ in range(2):
+         look(checked)
+         assert_whole(checked)
+-        assert checked.live() != checked.old and checked.steps() == FULL[:4]
++        assert checked.live() != checked.old and checked.steps() == TRAINED
+     halt.unlink()
+     for _ in range(2):
+         look(checked)
+@@ -2007,10 +2180,24 @@ def test_real_vote_harness_takes_the_command(tmp_path, monkeypatch):
+     codes, argvs = [], []
+     hook = SimpleNamespace(intent=lambda step, argv: argvs.append(argv) or step, started=lambda key, pid: None,
+                            ended=lambda key, code: codes.append(code))
+-    votes, _ = retrain_check._orderings(
+-        hook, clone, SimpleNamespace(path=str(data), sha256=digest(data)), first, len(rows),
+-        (names, {role: digest(clone / name) for role, name in names.items()}, side), SCORED, models,
+-        {"config": "engine.json", "k": 20, "pool_size": 20}, 300)
+-    assert codes == [0] and "--allow-gpu" in argvs[0]       # e2e_walk_forward.py asks the same of a neural net
++
++    def vote(who):
++        return retrain_check._orderings(
++            hook, clone, SimpleNamespace(path=str(data), sha256=digest(data)), first, len(rows),
++            (names, {role: digest(clone / name) for role, name in names.items()}, side), SCORED, models,
++            {"config": "engine.json", "k": 20, "pool_size": 20}, 300, who)[0]
++
++    votes = vote("new")
++    # A live model has other histories than the files beside it. The harness takes it all the same.
++    saved = torch.load(clone / model, weights_only=False)
++    saved["state_dict"] = {key: -value for key, value in saved["state_dict"].items()}
++    torch.save(saved, clone / model)
++    side["step5_identity"]["checkpoint_sha256"] = digest(clone / model)
++    side["data_context"].update(lottery_data={"file_sha256": "1" * 64}, holdout_data={"file_sha256": "2" * 64},
++                                training_window={"end_draw": 50}, holdout_window={"end_draw": 60})
++    write(clone / RECORD, side)
++    live = vote("live")
++    assert sorted(live) == sorted(votes) and live != votes
++    assert codes == [0, 0] and "--allow-gpu" in argvs[0]       # e2e_walk_forward.py asks the same of a neural net
+     assert sorted(votes) == sorted((row["date"], row["session"]) for row in rows[first:])
+     assert all(len(set(order)) == 300 for order in votes.values())
+diff --git a/tests/test_retrain_swap.py b/tests/test_retrain_swap.py
+index e50815b..df1ac51 100644
+--- a/tests/test_retrain_swap.py
++++ b/tests/test_retrain_swap.py
+@@ -123,6 +123,22 @@ def test_real_key_chronology():
+         rs.freeze_frame(keys[::-1], cutoff=None, targets=keys[1:], reserved=(), trained_keys=keys[:1], incumbent_trained_keys=keys[:1])
+ 
+ 
++@pytest.mark.parametrize("hits,status", [(75, "pass"), (74, "broken")])
++def test_without_a_live_model_only_the_floor_decides(hits, status):
++    frame = rs.freeze_frame(KEYS, cutoff=None, targets=TARGETS, reserved=(), trained_keys=KEYS[:10],
++                            incumbent_trained_keys=None)
++    rows = [(key, 0 if i < hits else 999, None, POOL) for i, key in enumerate(TARGETS)]
++    settings = dict(ks=KS, holdback_draws=300, loss_margin=0, broken_floor=75)
++    result = rs.compare_pools(frame, rows, **settings)
++    assert result["status"] == status
++    assert result["totals"][100] == {"incumbent_hits": None, "challenger_hits": hits, "denominator": 300,
++                                     "reference": 0.1, "difference": None}
++    # A missing vote of a live model is not a first deployment, and the other way round.
++    assert rs.compare_pools(_frame(TARGETS), rows, **settings)["status"] == "not decided"
++    rows = [(key, outcome, POOL, new) for key, outcome, _, new in rows]
++    assert rs.compare_pools(frame, rows, **settings)["status"] == "not decided"
++
++
+ def _bundle(root):
+     names = {"model": "model.pth", "scored": "scored.json",
+              "sidecar": "best_model.meta.json", "preprocess": "preprocess.json"}
+diff --git a/tests/test_watcher_trigger_approval.py b/tests/test_watcher_trigger_approval.py
+index 8f1c3ab..77de23d 100644
+--- a/tests/test_watcher_trigger_approval.py
++++ b/tests/test_watcher_trigger_approval.py
+@@ -2663,3 +2663,56 @@ def test_person_archive_is_checked_after_slot(rig, monkeypatch, case):
+         assert any(n["code"] == "PERSON_ANSWER_UNAVAILABLE" for n in state()["notices"])
+     else:
+         assert "PERSON_RETRAIN_APPROVED" in reasons()
++
++
++@pytest.mark.parametrize("snapshot_state", ["unavailable", "next-draw"])
++def test_old_answer_is_not_read_before_the_grade_is_known(rig, monkeypatch, snapshot_state):
++    path = _kept_approval(rig, monkeypatch)
++    # An answer without a draw, older than the grade: with the grade's time it does not count.
++    Path("retrain_history.json").write_text(json.dumps({"triggers": [
++        {"action": "learning_loop", "steps": [3, 5, 6], "status": "completed",
++         "timestamp": "1990-01-01T00:00:00Z"}]}))
++    Path("pending_approval.json").write_text(json.dumps({"status": "pending"}))
++    graded = dict(evidence(), graded_at_utc="2020-01-01T00:00:00Z")
++    authority(monkeypatch, None if snapshot_state == "unavailable" else snapshot(evidence(), evidence(2)))
++    for _ in range(2):
++        rig.scan()
++    assert records()[0]["launch"]["outcome"] == "approved" and not rig.calls
++    Path("pending_approval.json").unlink()
++    if snapshot_state == "next-draw":       # closed because the draw has passed, not for an answer of his
++        rig.scan()
++        assert not rig.calls and records()[0]["launch"]["reason"].startswith("MISMATCH_")
++        return
++    authority(monkeypatch, snapshot(graded))
++    assert rig.process(path) == "COMPLETED" and len(rig.calls) == 1
++
++
++def test_pending_slot_is_looked_at_again_at_the_hand_over(rig, monkeypatch):
++    from agents import watcher_trigger_approval as approval
++
++    path = _kept_approval(rig, monkeypatch)
++    slot, reason = Path("pending_approval.json"), approval._reason
++
++    def then_a_request_arrives(*args):
++        found = reason(*args)
++        slot.write_text(json.dumps({"status": "pending"}))
++        return found
++
++    with monkeypatch.context() as patch:
++        patch.setattr(approval, "_reason", then_a_request_arrives)
++        rig.scan()
++    assert not rig.calls and records()[0]["launch"]["outcome"] == "approved"
++    slot.unlink()
++    assert rig.process(path) == "COMPLETED" and len(rig.calls) == 1
++
++
++def test_his_answer_keeps_its_draw_when_the_store_has_emptied(rig):
++    requests = Path("watcher_trigger_approvals/requests")
++    requests.mkdir(parents=True)
++    (requests / "fixture.json").write_text("{}")
++    manager = rig.policy("person")
++    rig.write(manager, evidence=evidence())
++    (requests / "fixture.json").unlink()
++    manager.reject_request()
++    row, = json.loads(Path("retrain_history.json").read_bytes())["triggers"]
++    assert row["draw"] == {"stream_id": "primary", "draw_id": draw_id(1)}
