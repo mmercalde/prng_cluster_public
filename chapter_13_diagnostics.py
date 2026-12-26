@@ -66,6 +66,8 @@ LEARNING_TELEMETRY_FILE = "telemetry/learning_health_latest.json"
 
 # Previous diagnostics for comparison
 PREVIOUS_DIAGNOSTICS = ".previous_diagnostics.json"
+# How often this process has replaced that file: the daemon's proof that its cycle counted the draw
+PREVIOUS_SAVES = [0]
 
 # [grading link 2026-11-28] where the graded pool comes from. 'legacy' (default) = today's
 # prediction_pool.json + lottery_history.json draws[-1], unchanged. 'sealed' = Step 6's sealed
@@ -92,21 +94,63 @@ def _text_mode_str(raw: bytes) -> str:
     return io.TextIOWrapper(io.BytesIO(raw)).read()
 
 
+def look_up(path: str) -> Optional[os.stat_result]:
+    """Look a file up. None only when nothing has that name; a look that fails for any other reason
+    raises and names the file (os.path.exists would call the file absent)."""
+    try:
+        return os.stat(path)
+    except (FileNotFoundError, NotADirectoryError):
+        return None
+    except OSError as e:
+        raise OSError(f"looking up {os.path.abspath(path)} failed ({type(e).__name__}: {e}), so it is "
+                      f"not known whether it is there. If this happens again, fix the permission or the "
+                      f"disk fault") from e
+
+
+# A running daemon may still try the draw itself, so there its own next line says what to do
+RUN_AGAIN = "then run the same command again; in a running daemon, do only what its next line says"
+
+
+@contextlib.contextmanager
+def storage(path: str, then: str = f"Fix the permission or the disk fault, {RUN_AGAIN}",
+            broken: Optional[str] = None):
+    """A storage error in the block still stops the run; its message names the file and says what a
+    person does. The kind of error stays the same, so exit codes do too. `broken` is given where the
+    block reads the file: what a person does when its content is cut short or damaged."""
+    try:
+        yield
+    except OSError as e:
+        why = e.__cause__ or e         # look_up's own cause
+        raise type(e)(f"{os.path.abspath(path)} cannot be used: {type(why).__name__}: {why}. {then}") from why
+    except (ValueError, TypeError) as e:
+        if broken is None:
+            raise
+        raise ValueError(f"{os.path.abspath(path)} cannot be used, it is cut short or damaged: "
+                         f"{type(e).__name__}: {e}. {broken}") from e
+
+
+PUT_BACK = f"Put back a good copy, or have it written again, {RUN_AGAIN}"
+
+
 def load_json_safe(path: str, default: Any = None, sha_sink: Optional[Dict[str, Any]] = None) -> Any:
     """Load JSON file with graceful fallback.
 
     [hash policy B10] sha_sink, when given, gets sha_sink[path] = sha256 of the bytes parsed
     (None when the file is absent and the default is used)."""
-    if not os.path.exists(path):
+    with storage(path):
+        there = os.path.exists(path) if default is not None else look_up(path)
+        if there:
+            with open(path, 'rb') as f:
+                raw = f.read()
+    if not there:
         if default is not None:
             if sha_sink is not None:
                 sha_sink[path] = None
             return default
         raise FileNotFoundError(f"Required file not found: {path}")
     
-    with open(path, 'rb') as f:
-        raw = f.read()
-    data = json.loads(_text_mode_str(raw))
+    with storage(path, broken=PUT_BACK):
+        data = json.loads(_text_mode_str(raw))
     if sha_sink is not None:
         sha_sink[path] = hashlib.sha256(raw).hexdigest()
     return data
@@ -151,8 +195,20 @@ def load_predictions(path: str, sha_sink: Optional[Dict[str, Any]] = None) -> Di
         "pool_size": 20,
         "generated_at": "..."
     }
+
+    Only a pool that is truly absent is an empty pool. One that cannot be looked up or read stops
+    the run: counted as empty, it would turn a hit into a miss.
     """
-    data = load_json_safe(path, {"predictions": [], "pool_size": 0}, sha_sink)
+    try:
+        if look_up(path) is None:
+            data = load_json_safe(path, {"predictions": [], "pool_size": 0}, sha_sink)
+        else:                          # no default: it is there, so "not found" is an error too
+            data = load_json_safe(path, sha_sink=sha_sink)
+    except OSError as e:
+        why = e.__cause__ or e         # the storage error itself
+        raise OSError(f"prediction pool {os.path.abspath(path)} cannot be read: {type(why).__name__}: {why}. "
+                      f"This run stopped and this draw is not counted. To repair: fix the permission or "
+                      f"the disk fault, {RUN_AGAIN}") from e
     
     # Handle alternate formats
     if "predictions" not in data and isinstance(data, list):
@@ -536,9 +592,11 @@ def load_previous_diagnostics(sha_sink: Optional[Dict[str, Any]] = None) -> Opti
         try:
             data = load_json_safe(PREVIOUS_DIAGNOSTICS, sha_sink=sha_sink)
         except (ValueError, RecursionError) as e:
-            raise PreviousDiagnosticsError(_unusable_previous(f"{type(e).__name__}: {e}")) from e
+            why = e.__cause__ or e
+            raise PreviousDiagnosticsError(_unusable_previous(f"{type(why).__name__}: {why}")) from e
         except OSError as e:           # "not found" too: the lookup above found it
-            raise OSError(_unusable_previous(f"{type(e).__name__}: {e}", _KEEP_PREVIOUS)) from e
+            why = e.__cause__ or e
+            raise OSError(_unusable_previous(f"{type(why).__name__}: {why}", _KEEP_PREVIOUS)) from e
         if not isinstance(data, dict):
             raise PreviousDiagnosticsError(_unusable_previous(
                 f"it holds a JSON {type(data).__name__}, not an object"))
@@ -561,11 +619,12 @@ def _check_previous_paths(*outputs: str) -> None:
     prev_st, lock_path = _lstat_previous(), PREVIOUS_DIAGNOSTICS + ".lock"
     if prev_st is not None and not stat.S_ISREG(prev_st.st_mode):
         raise PreviousDiagnosticsError(_unusable_previous("it is a link, a folder or a special file"))
-    lock_st = os.stat(lock_path) if os.path.exists(lock_path) else None
+    seen = lambda p: look_up(p) if os.path.exists(p) else None      # noqa: E731
+    lock_st = seen(lock_path)
     for out in outputs:
         for own, own_st in ((PREVIOUS_DIAGNOSTICS, prev_st), (lock_path, lock_st)):
             if os.path.realpath(out) == os.path.realpath(own) or (
-                    own_st is not None and os.path.exists(out) and os.path.samestat(os.stat(out), own_st)):
+                    own_st is not None and (out_st := seen(out)) and os.path.samestat(out_st, own_st)):
                 raise PreviousDiagnosticsError(
                     f"output {out} is the same file as {own}, which Chapter 13 keeps for itself; "
                     f"no diagnostics were written, choose another output")
@@ -590,14 +649,16 @@ def previous_diagnostics_lock(output_path: str = DEFAULT_OUTPUT):
             raise OSError(f"{unusable} (it is a special file)")
         try:
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            os.ftruncate(fd, 0)
+            os.pwrite(fd, f"pid {os.getpid()}, since {datetime.now(timezone.utc).isoformat()}\n".encode(), 0)
         except BlockingIOError:
             holder = os.pread(fd, 200, 0).decode("utf-8", "replace").strip() or "holder not recorded yet"
             raise PreviousDiagnosticsError(
                 f"another Chapter 13 run is using {os.path.abspath(PREVIOUS_DIAGNOSTICS)} ({holder}); "
                 f"this run stopped before grading or saving anything, run it again when that one "
                 f"has ended") from None
-        os.ftruncate(fd, 0)
-        os.pwrite(fd, f"pid {os.getpid()}, since {datetime.now(timezone.utc).isoformat()}\n".encode(), 0)
+        except OSError as e:
+            raise OSError(f"{unusable} ({type(e).__name__}: {e})") from e
         yield
     finally:
         os.close(fd)
@@ -618,9 +679,12 @@ def _replace_previous_diagnostics(diagnostics: Dict[str, Any]) -> None:
             f.flush()
             os.fsync(f.fileno())
         os.replace(tmp, prev)
-    except BaseException:
+        PREVIOUS_SAVES[0] += 1
+    except BaseException as e:
         tmp.unlink(missing_ok=True)
-        raise
+        with storage(PREVIOUS_DIAGNOSTICS, "The new diagnostics could not take its place; the old file "
+                     f"is unchanged. Fix the permission or the disk fault, {RUN_AGAIN}"):
+            raise e
     try:
         fd = os.open(prev.parent, os.O_RDONLY)
         try:
@@ -1494,7 +1558,7 @@ def save_diagnostics(
     _check_previous_paths(output_path, *([archive_path] if archive else []))
 
     # Save current diagnostics
-    with open(output_path, 'w') as f:
+    with storage(output_path), open(output_path, 'w') as f:
         json.dump(diagnostics, f, indent=2)
     print(f"\n💾 Saved: {output_path}")
     
@@ -1503,9 +1567,10 @@ def save_diagnostics(
     
     if archive:
         # Create history directory
-        Path(history_dir).mkdir(exist_ok=True)
-        
-        shutil.copy(output_path, archive_path)
+        with storage(archive_path, f"This run is already saved: do not run again for this draw. Fix "
+                     f"the permission or the disk fault, then copy {output_path} there by hand"):
+            Path(history_dir).mkdir(exist_ok=True)
+            shutil.copy(output_path, archive_path)
         print(f"📦 Archived: {archive_path}")
     
     return output_path, archive_path

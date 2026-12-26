@@ -595,6 +595,8 @@ def enc_child(srcdir, casesdir, outp):
                         r["cls"] = f"ok({len(v)})"
             except Exception as e:  # the class is what the caller's except clause sees
                 # s54f (s52x V6): the message too; AMO prints it ("Could not load config: {e}")
+                if ln == "c13.load_json_safe" and " cannot be used, it is cut short or damaged: " in str(e):
+                    e = e.__cause__  # M1 item 20 part b names the file and keeps the loader's own error as the cause
                 r = {"cls": type(e).__name__, "value": None, "msg": str(e)}
             res[f"{cf.stem}|{ln}"] = r
     Path(outp).write_text(json.dumps(res))

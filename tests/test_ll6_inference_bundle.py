@@ -876,6 +876,7 @@ def main():
             pass
         o = object.__new__(c13.Chapter13Orchestrator)
         o.c13_model_loader, o.c13_models_dir = "canonical", str(dirs["neural_net"])
+        o.trigger_manager = None  # built without __init__; run_cycle reads its cooldown first (M1 item 20 part b)
         o._detect_hit_regression = lambda d: True
         o.load_predictions_from_disk = lambda expected_draw_id=None: preds
 

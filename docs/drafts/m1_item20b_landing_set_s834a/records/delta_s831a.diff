@@ -1,0 +1,269 @@
+--- a/chapter_13_orchestrator.py
++++ b/chapter_13_orchestrator.py
+@@ -336,9 +336,6 @@
+     
+     def _check_new_draw_flag(self) -> Optional[Dict[str, Any]]:
+         """Check for new_draw.flag and return its contents."""
+-        if not os.path.exists(NEW_DRAW_FLAG):
+-            return None
+-        
+         try:
+             with open(NEW_DRAW_FLAG, 'r') as f:
+                 content = f.read().strip()
+@@ -350,6 +347,8 @@
+             # Plain text flag
+             return {"source": "flag", "content": content}
+             
++        except FileNotFoundError:
++            return None
+         except Exception as e:
+             logger.warning(f"Error reading flag: {e}")
+             return {"source": "flag", "error": str(e)}
+@@ -382,7 +381,7 @@
+             text = (f"{at} is there. If a daemon runs here, {waits}. If none runs, remove that flag first. "
+                     f"{by_hand}")
+         logger.error(f"This cycle stopped before it saved: a legacy draw is not counted. {text}")
+-    
++
+     def _create_halt(self, reason: str) -> None:
+         """Create Chapter 13 halt file."""
+         with open(CHAPTER_13_HALT, 'w') as f:
+@@ -468,6 +467,7 @@
+             "outcome": None
+         }
+         self._last_sealed_grading = None   # [item 6 lane G] set from this cycle's diagnostics only
++        self._read_failed = False          # a storage error stopped this legacy cycle before its grade
+         saves = PREVIOUS_SAVES[0]
+ 
+         # Another program may have recorded a retrain since the last cycle: read the cooldown again, so
+@@ -713,7 +713,10 @@
+             
+         except Exception as e:
+             logger.error(f"Cycle error: {e}")
+-            if PREVIOUS_SAVES[0] == saves:     # the daemon says it itself, once it has cleared the flag
++            # generate_diagnostics() did not return, and on the legacy route it writes nothing
++            self._read_failed = (isinstance(e, OSError) and "diagnostics" not in result["steps"]
++                                 and getattr(self, "_diag_kwargs", {}).get("pool_source") != "sealed")
++            if PREVIOUS_SAVES[0] == saves:     # the daemon says it itself, once it is done with the flag
+                 if held_lock is None and not isinstance(e, PreviousDiagnosticsError):
+                     self._advise_not_saved(daemon=False)
+             else:
+@@ -836,8 +839,9 @@
+                             if not unsaved:
+                                 counted = flag
+                     
+-                    # Clear flag after processing
+-                    self._clear_new_draw_flag()
++                    # Clear flag after processing; it stays, for the next poll, only where nothing was written
++                    if not self._read_failed:
++                        self._clear_new_draw_flag()
+                     counted = None
+                     if unsaved:
+                         unsaved = False
+--- a/chapter_13_triggers.py
++++ b/chapter_13_triggers.py
+@@ -239,12 +239,22 @@
+             state._order()                 # a value of a wrong kind is damage too
+             state.whole = {"last_retrain_at", "runs_since_retrain"} <= set(data)
+             return state
+-    
++
+     def _order(self) -> Tuple[str, int]:
+         """Which of two states is older: the earlier last retrain (none is the earliest; every writer
+         writes UTC in one form), then, after the same retrain, the smaller count."""
+         return (self.last_retrain_at or "") + "", self.runs_since_retrain + 0
+-    
++
++    def _reset_after(self, held: 'CooldownState') -> bool:
++        """The clock was ahead when `held` was recorded: this retrain is the later one although its time
++        is the earlier. A reset starts the count over, so a larger count is an older copy."""
++        try:
++            at, ahead = (datetime.fromisoformat(s.last_retrain_at) for s in (self, held))
++            return (at <= datetime.now(timezone.utc) < ahead
++                    and self.runs_since_retrain <= held.runs_since_retrain)
++        except (TypeError, ValueError):    # no retrain, or a time that no writer writes
++            return False
++
+     @staticmethod
+     def _stamp() -> Optional[tuple]:
+         """Same file, size and time; () when it is absent, None when it cannot be looked up."""
+@@ -253,7 +263,7 @@
+         except OSError:
+             return None
+         return (st.st_ino, st.st_size, st.st_mtime_ns) if st else ()
+-    
++
+     def newest(self) -> 'CooldownState':
+         """The file's state, or this one where the file is gone, not whole or older: a process never
+         forgets a retrain it knew. A storage error raises, and so does a damaged file, unless it is
+@@ -267,7 +277,7 @@
+             now = self.cut_short
+             text = f"{path} is cut short by this process's own save that failed ({e.__cause__})"
+         else:
+-            if now.whole and now._order() >= self._order():
++            if now.whole and (now._order() >= self._order() or now._reset_after(self)):
+                 return now
+             if now == self:                # nothing differs, for example a first start without a file
+                 return self
+@@ -970,7 +980,7 @@
+         
+         Call this after each new draw is processed. The state is read once more just before the save, so
+         that a retrain recorded during the cycle is kept.
+-        
++
+         Returns:
+             The cooldown such a retrain started: it replaces the evaluation made before. Else None
+         """
+--- a/tests/test_chapter13_storage_errors.py
++++ b/tests/test_chapter13_storage_errors.py
+@@ -26,6 +26,7 @@
+ import signal
+ import subprocess
+ import sys
++from datetime import datetime, timedelta, timezone
+ from pathlib import Path
+ from types import SimpleNamespace
+ 
+@@ -230,15 +231,15 @@
+ 
+ 
+ def test_no_single_failed_look_at_the_flag_counts_twice_or_loses_the_draw(tmp_path):
+-    """The 1st, 2nd ... look at the flag fails. A processed draw makes three: the poll, the reading,
+-    the removal; the 4th is the next poll's."""
+-    for nth in (1, 2, 3, 4):
++    """The 1st, 2nd ... look at the flag fails, and the log says so. A processed draw makes two: the
++    poll, the removal; the 3rd is the next poll's."""
++    for nth in (1, 2, 3):
+         d = make_folder(tmp_path / f"w{nth}", 4)
+         new_draw(d)
+         with Daemon(d, [dict(call="stat", file=FLAG, err=errno.EIO, nth=nth)]) as p:
+             until(lambda: cycles(d) and not (d / FLAG).exists())
+             p.polls_on()
+-        assert (d / "fault_reached").exists(), nth
++        assert (d / "fault_reached").exists() and "Input/output error" in p.said(), (nth, p.said()[-1500:])
+         assert streak(d) == 5 and graded(d) == ["NEW"] and not (d / FLAG).exists(), (nth, p.said()[-1500:])
+ 
+ 
+@@ -339,17 +340,23 @@
+     assert f"prediction pool {d / POOL} cannot be read" in out
+ 
+ 
+-def test_pool_with_a_storage_error_in_the_daemon(tmp_path):
+-    """The cycle is an error, nothing is saved, the log names the file; a run by hand counts the hit."""
++@pytest.mark.parametrize("call", ("stat", "read"))
++def test_pool_with_a_storage_error_in_the_daemon(tmp_path, call):
++    """Beta's sequence: four misses, a hit whose pool fails once, then the next draw, a miss; nobody runs
++    anything by hand. Broken rule: the flag is thrown away, the hit is never counted, the streak goes 4, 5."""
+     d = hit_folder(tmp_path)
+     (d / FLAG).write_text("x")
+-    with Daemon(d, [dict(call="stat", file=POOL, err=errno.EIO)]) as p:
++    with Daemon(d, [dict(call=call, file=POOL, err=errno.EIO)]) as p:
+         until(lambda: cycles(d) and not (d / FLAG).exists())
+         p.polls_on()
+-    assert [c["outcome"] for c in cycles(d)] == ["error"] and streak(d) == 4, p.said()[-1500:]
++        assert streak(d) == 0 and [c["outcome"] == "error" for c in cycles(d)] == [True, False], p.said()[-1500:]
++        next_draw(d)
++        (d / FLAG).write_text("next")
++        until(lambda: len(cycles(d)) == 3 and not (d / FLAG).exists())
++        p.polls_on()
++    assert streak(d) == 1 and graded(d) == [None, "draw_1", "NEXT"], p.said()[-1500:]
+     assert f"Cycle error: prediction pool {d / POOL} cannot be read" in p.said()
+-    rc, out = plain_run("orchestrator", d)
+-    assert not failed("orchestrator", d, rc) and streak(d) == 0, out[-800:]
++    assert p.said().count("is still there, so do nothing for this draw: the daemon tries it again") == 1
+ 
+ 
+ def test_dry_run_with_a_pool_storage_error_stops(tmp_path):
+@@ -435,7 +442,7 @@
+     """X7. Broken rule: the failed look reads as "no flag", the mark is dropped, the draw counts twice."""
+     d = one_draw(tmp_path)
+     with Daemon(d, [dict(call="remove", file=FLAG, err=errno.EIO),
+-                    dict(call="stat", file=FLAG, err=errno.EIO, nth=4)]) as p:
++                    dict(call="stat", file=FLAG, err=errno.EIO, nth=3)]) as p:
+         until(lambda: (d / "fault_reached").exists() and not (d / FLAG).exists())
+         p.polls_on()
+     assert (d / "fault_reached").read_text().split() == ["remove", "stat"], p.said()[-1500:]
+@@ -560,10 +567,12 @@
+         until(lambda: cycles(d) and not (d / FLAG).exists())
+         p.polls_on()
+     said = [x for x in p.said().splitlines() if "Cycle error" in x]
+-    assert (d / "fault_reached").exists() and streak(d) == 4 and len(said) == 1, p.said()[-1500:]
++    read = file not in (OUT, LOCK, PREV)             # before the grade: the next poll counts the draw
++    assert (d / "fault_reached").exists() and streak(d) == 4 + read and len(said) == 1, p.said()[-1500:]
+     assert str(d / file) in said[0] and "ix the permission or the disk fault" in said[0], said
+     assert "Input/output error" in said[0]
+-    assert "a legacy draw is not counted. Fix the cause named above, then run Chapter 13 again" in p.said()
++    assert ("a legacy draw is not counted. Fix the cause named above, then run Chapter 13 again" in p.said()) is not read
++    assert (f"{d / FLAG} is still there, so do nothing for this draw" in p.said()) is read
+ 
+ 
+ def test_a_failed_history_write_says_that_the_line_is_missing(tmp_path):
+@@ -617,7 +626,8 @@
+     "the pool, then the flag's removal": ([NO_POOL, dict(call="remove", file=FLAG, err=errno.EIO)], False),
+     "the draw history, then the cycle history": (
+         [dict(call="open", file="lottery_history.json", err=errno.EIO), dict(call="open", file=HISTORY, err=errno.EIO)], False),
+-    "the pool alone": ([NO_POOL], True)}
++    "the pool alone": ([NO_POOL], False),
++    "the save alone": ([dict(call="replace", file=PREV, err=errno.ENOSPC)], True)}
+ 
+ 
+ @pytest.mark.parametrize("case", ADVICE)
+@@ -829,6 +839,49 @@
+     assert STAYS not in said and not (d / "pending_approval.json").exists()
+ 
+ 
++def test_the_count_of_a_run_beside_the_daemon_is_used_at_once(tmp_path):
++    """l139a G2. Runs by hand ended the cooldown, so the request comes at cycle 2. Broken rules: it comes a
++    draw late; the log speaks of a retrain "during this cycle" at any cooling draw."""
++    d = cooling_folder(tmp_path)
++    said = two_cycles(d, lambda: (d / COOLDOWN).write_text(json.dumps(dict(COOLING, runs_since_retrain=3))))
++    assert (d / "pending_approval.json").exists() and state(d)["runs_since_retrain"] == 4, said[-1500:]
++    assert "Cooldown active: 3 runs remaining" in json.dumps(cycles(d)[0])
++    assert "A retrain was recorded during this cycle" not in said, said[-1500:]
++
++
++@pytest.mark.parametrize("where", ("between", "increment_run_counter"))
++def test_a_retrain_after_the_clock_was_ahead_is_kept(tmp_path, monkeypatch, where):
++    """l139a G1. The held time is an hour ahead; then a true retrain, between two cycles or inside the
++    second. Broken rule: it is called older and written over, and a request goes out in its cooldown."""
++    d, ahead = one_draw(tmp_path), (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat()
++    (d / COOLDOWN).write_text(json.dumps(dict(COOLING, last_retrain_at=ahead, runs_since_retrain=4)))
++    if where == "between":
++        said = two_cycles(d, lambda: retrain(d, "record_cooldown"))
++    else:
++        monkeypatch.setenv("RETRAIN", json.dumps(dict(COOLING, last_retrain_at=LATER)))
++        with Daemon(d, [], f"retrain_at={where}") as p:
++            until(lambda: cycles(d) and not (d / FLAG).exists())
++        said = p.said()
++    at = state(d)["last_retrain_at"]
++    assert streak(d) == 5 and LATER <= at < ahead and state(d)["runs_since_retrain"] == 1, said[-1500:]
++    assert STAYS not in said and not (d / "pending_approval.json").exists(), said[-1500:]
++    (d / FLAG).write_text("after a restart")
++    n = len(cycles(d))
++    with Daemon(d, []) as p:
++        until(lambda: len(cycles(d)) == n + 1 and not (d / FLAG).exists())
++    assert streak(d) == 6 and state(d)["last_retrain_at"] == at and state(d)["runs_since_retrain"] == 2, p.said()[-1500:]
++    assert not (d / "pending_approval.json").exists()
++
++
++def test_an_older_copy_is_not_taken_for_a_retrain_after_the_clock_was_ahead(tmp_path):
++    """The held time is an hour ahead, and a copy from before that retrain, with its larger count, comes back."""
++    d, ahead = one_draw(tmp_path), (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat()
++    (d / COOLDOWN).write_text(json.dumps(dict(COOLING, last_retrain_at=ahead)))
++    said = two_cycles(d, lambda: (d / COOLDOWN).write_text(OLDER["an older copy, an earlier retrain"]))
++    assert state(d) == dict(COOLING, last_retrain_at=ahead, runs_since_retrain=2, runs_since_param_change=9), said[-1500:]
++    assert said.count(STAYS) == 1 and not (d / "pending_approval.json").exists()
++
++
+ def test_a_first_start_without_a_file_says_nothing(tmp_path):
+     """Control (green before too): nothing was known, so nothing is kept and nothing is said."""
+     d = one_draw(tmp_path)
+@@ -961,7 +1014,7 @@
+ def test_the_unsaved_mark_ends_with_its_cycle(tmp_path):
+     """P11 of l112a. Broken rule: a later error, with no cycle behind it, says again that a draw was not counted."""
+     d = one_draw(tmp_path)
+-    with Daemon(d, [NO_POOL, dict(call="remove", file=FLAG, err=errno.EIO),
++    with Daemon(d, [dict(call="replace", file=PREV, err=errno.EIO), dict(call="remove", file=FLAG, err=errno.EIO),
+                     dict(call="stat", file="agent_halt", err=errno.EIO, **{"while": HISTORY})]) as p:
+         until(lambda: p.said().count("A halt cannot be ruled out") >= 3)
+         assert p.said().count("stopped before it saved") == 1, p.said()[-1500:]

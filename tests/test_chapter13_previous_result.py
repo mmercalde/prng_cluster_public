@@ -98,6 +98,7 @@ elif hook in ("daemon", "daemon_lookup"):
             fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)      # an error here fails the cycle
         return real_t(self, *a, **k)
     P.Chapter13TriggerManager.evaluate_triggers = triggers
+    P.HALT_FLAG = "agent_halt"                          # a stand-in: never the real /tmp name
     P.Chapter13Orchestrator(use_llm=False).run_daemon(poll_interval=0.2)
     sys.exit(0)
 elif hook.startswith("lookup"):
@@ -289,7 +290,7 @@ def cycles(d):
     return [json.loads(x) for x in f.read_text().splitlines()] if f.exists() else []
 
 
-def until(what, seconds=10):
+def until(what, seconds=60):                         # ends at once when it is so; long, for a busy machine
     end = time.time() + seconds
     while not what() and time.time() < end:
         time.sleep(0.05)

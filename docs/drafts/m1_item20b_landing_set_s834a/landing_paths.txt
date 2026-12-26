@@ -1,0 +1,39 @@
+# M1 item 20 part b landing set (s834a, 2026-12-25). Base (a) = e08f9ba644ac26539ce91c08cf7dad38e92a5394 (main).
+# Base (b) = base (a) + before_1_i06.diff, before_2_i59.diff, before_3_i47.diff, before_4_i27.diff, in that order.
+# 19 repository paths in ONE commit, the ordinary way (scripts/owner_land.py): none is in HAND_LANDED_FILES or HAND_LANDED_DIRS
+#   (scripts/owner_land.py:86-87) or GOVERNED_FILES (scripts/gate12_parity_gate.py:174-185); none is under docs/exchange/.
+# sha256 and line count (grep -c '') = the file after the commit, made on git archive trees. "was" = first 8 on e08f9ba.
+#
+# Package (five paths; source package_i20b_land.diff), on base (a): no offset
+modify  eb91952c5a289439ec2aaf94fa55cd79198f563917fa8e87d11a8686653f1214    1814  was 6d067a5d chapter_13_diagnostics.py
+modify  98721c72ac7febe5f7f37ed9e182f7faa486627d0e632d682be8d071cb3c028f    1685  was 0e66480f chapter_13_orchestrator.py
+modify  24aaf1b7952420cbd94eab8003b3f98c34b276633c2aa064e17b0e1a587e327d    1283  was a4b7ae86 chapter_13_triggers.py
+modify  e9a95abab3db144ad7da9cc0daf5a0b2ead28f2227a301410768299ce234d2ea     661  was e001fe2c tests/test_chapter13_previous_result.py
+new     5b7e962ecb77ec2533342507b7859a9db2990bbddaedd79681c8fb3faf55c178    1180  new tests/test_chapter13_storage_errors.py
+#
+# The same five on base (b): offsets only (item 59 also changes the orchestrator and the triggers)
+#   modify  eb91952c5a289439ec2aaf94fa55cd79198f563917fa8e87d11a8686653f1214    1814  was 6d067a5d chapter_13_diagnostics.py
+#   modify  5bd12b7b5f3bd54f9f1addbb8dc34c7de9bb7456dce9e864ca3d918c5ed432aa    1698  was 0e66480f chapter_13_orchestrator.py
+#   modify  09f96c687e695fb5afe44ca121c6c5bfd2049b0c5aeb9a4e412a53b8072e9625    1334  was a4b7ae86 chapter_13_triggers.py
+#   modify  e9a95abab3db144ad7da9cc0daf5a0b2ead28f2227a301410768299ce234d2ea     661  was e001fe2c tests/test_chapter13_previous_result.py
+#   new     5b7e962ecb77ec2533342507b7859a9db2990bbddaedd79681c8fb3faf55c178    1180  new tests/test_chapter13_storage_errors.py
+#
+# The to-do (source todo_edit.diff; the sum is on e08f9ba, before @DATE@ and @HASH@ are filled in; it changes with them and with any earlier to-do edit)
+modify  b49a8ed1d1b1bca829e52077f676855c5e47c9c2df942b9f7e6c23e106aae618    1183  was 75b4a3bb docs/TODO_CONSOLIDATED.md
+#
+# This folder (sums in SHA256SUMS)
+new     in SHA256SUMS  docs/drafts/m1_item20b_landing_set_s834a/PROOF_LIST_i20b.md
+new     in SHA256SUMS  docs/drafts/m1_item20b_landing_set_s834a/READY_i20b_land.md
+new     in SHA256SUMS  docs/drafts/m1_item20b_landing_set_s834a/REPORT_s834a.md
+new     in SHA256SUMS  docs/drafts/m1_item20b_landing_set_s834a/SHA256SUMS
+new     in SHA256SUMS  docs/drafts/m1_item20b_landing_set_s834a/landing_list.txt
+new     in SHA256SUMS  docs/drafts/m1_item20b_landing_set_s834a/landing_paths.txt
+new     in SHA256SUMS  docs/drafts/m1_item20b_landing_set_s834a/package_i20b_land.diff
+new     in SHA256SUMS  docs/drafts/m1_item20b_landing_set_s834a/records/ATTACK_l139a.md
+new     in SHA256SUMS  docs/drafts/m1_item20b_landing_set_s834a/records/READY_i20b_s831a.md
+new in SHA256SUMS docs/drafts/m1_item20b_landing_set_s834a/records/READY_l118a.md
+new     in SHA256SUMS  docs/drafts/m1_item20b_landing_set_s834a/records/READ_i20b_s832a.md
+new     in SHA256SUMS  docs/drafts/m1_item20b_landing_set_s834a/records/delta_s831a.diff
+new     in SHA256SUMS  docs/drafts/m1_item20b_landing_set_s834a/todo_edit.diff
+#
+# A PROOF_RECORD.md added by the finisher is a 20th path.

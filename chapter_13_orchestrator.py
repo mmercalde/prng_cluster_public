@@ -51,7 +51,8 @@ from typing import Dict, Any, Optional, List
 from chapter_13_diagnostics import (
     GOVERNED_GRADING_UNAVAILABLE, PRE_RELEASE_UNAVAILABLE, _PreReleaseParser,
     _pre_release_requested, generate_diagnostics, save_diagnostics, load_json_safe,
-    previous_diagnostics_lock, PreviousDiagnosticsError,
+    previous_diagnostics_lock, PreviousDiagnosticsError, look_up, storage, PREVIOUS_SAVES,
+    PUT_BACK,
 )
 from chapter_13_triggers import (
     Chapter13TriggerManager, TriggerEvaluation, TriggerAction,
@@ -261,7 +262,7 @@ class Chapter13Orchestrator:
     def _load_policies(self) -> Dict[str, Any]:
         """Load watcher policies."""
         if os.path.exists(self.policies_path):
-            with open(self.policies_path, 'r') as f:
+            with storage(self.policies_path, broken=PUT_BACK), open(self.policies_path, 'r') as f:
                 return json.load(f)
         return {}
     
@@ -279,12 +280,12 @@ class Chapter13Orchestrator:
             if halt.blocked:
                 logger.warning("Global halt: %s", halt.message)
                 return False
-        elif os.path.exists(HALT_FLAG):
+        elif look_up(HALT_FLAG):       # a failed look raises: the daemon waits for the next poll
             logger.warning(f"Global halt file exists: {HALT_FLAG}")
             return False
         
         # Check chapter 13 specific halt
-        if os.path.exists(CHAPTER_13_HALT):
+        if look_up(CHAPTER_13_HALT):
             logger.warning(f"Chapter 13 halt file exists: {CHAPTER_13_HALT}")
             return False
         
@@ -335,9 +336,6 @@ class Chapter13Orchestrator:
     
     def _check_new_draw_flag(self) -> Optional[Dict[str, Any]]:
         """Check for new_draw.flag and return its contents."""
-        if not os.path.exists(NEW_DRAW_FLAG):
-            return None
-        
         try:
             with open(NEW_DRAW_FLAG, 'r') as f:
                 content = f.read().strip()
@@ -349,16 +347,41 @@ class Chapter13Orchestrator:
             # Plain text flag
             return {"source": "flag", "content": content}
             
+        except FileNotFoundError:
+            return None
         except Exception as e:
             logger.warning(f"Error reading flag: {e}")
             return {"source": "flag", "error": str(e)}
     
     def _clear_new_draw_flag(self) -> None:
-        """Remove the new_draw.flag after processing."""
-        if os.path.exists(NEW_DRAW_FLAG):
+        """Remove the new_draw.flag after processing. A removal that fails raises."""
+        if look_up(NEW_DRAW_FLAG):
             os.remove(NEW_DRAW_FLAG)
             logger.debug("Cleared new_draw.flag")
     
+    def _advise_not_saved(self, daemon: bool) -> None:
+        """A cycle stopped before it saved: say who counts its draw now, so that it is counted once.
+        The daemon tries it again for as long as the flag is there."""
+        at = os.path.abspath(NEW_DRAW_FLAG)
+        by_hand = "Fix the cause named above, then run Chapter 13 again by hand before the next draw"
+        waits = ("do nothing for this draw: the daemon tries it again by itself, at its next poll or, after "
+                 "a stop, when it is started again; a run by hand as well would count a legacy draw twice")
+        try:
+            there, why = look_up(NEW_DRAW_FLAG) is not None, None
+        except OSError as e:
+            there, why = None, e
+        if there is None:
+            text = (f"It is not known whether {at} is still there ({why}). Look for it: if it is there and a "
+                    f"daemon runs here, {waits}. If it is gone: {by_hand}")
+        elif not there:
+            text = by_hand
+        elif daemon:
+            text = f"{at} is still there, so {waits}. Fix the cause named above"
+        else:
+            text = (f"{at} is there. If a daemon runs here, {waits}. If none runs, remove that flag first. "
+                    f"{by_hand}")
+        logger.error(f"This cycle stopped before it saved: a legacy draw is not counted. {text}")
+
     def _create_halt(self, reason: str) -> None:
         """Create Chapter 13 halt file."""
         with open(CHAPTER_13_HALT, 'w') as f:
@@ -457,6 +480,14 @@ class Chapter13Orchestrator:
             "outcome": None
         }
         self._last_sealed_grading = None   # [item 6 lane G] set from this cycle's diagnostics only
+        self._read_failed = False          # a storage error stopped this legacy cycle before its grade
+        saves = PREVIOUS_SAVES[0]
+
+        # Another program may have recorded a retrain since the last cycle: read the cooldown again, so
+        # that this cycle's trigger stands on it. An error stops here, before the grading; the flag stays.
+        held = getattr(self.trigger_manager, "cooldown", None)
+        if held is not None:
+            self.trigger_manager.cooldown = held.newest()
 
         try:
             # Step 1: Generate diagnostics
@@ -572,7 +603,11 @@ class Chapter13Orchestrator:
             result["steps"]["triggers"] = trigger_eval.to_dict()
             
             # Increment run counter
-            self.trigger_manager.increment_run_counter()
+            cooling = self.trigger_manager.increment_run_counter()
+            if cooling:        # a retrain was recorded since the evaluation: no request during its cooldown
+                logger.info(f"A retrain was recorded during this cycle. {cooling.reasoning}")
+                trigger_eval = cooling
+                result["steps"]["triggers"] = cooling.to_dict()
             
             if not trigger_eval.should_trigger:
                 logger.info("âœ… No triggers fired - system healthy")
@@ -691,6 +726,16 @@ class Chapter13Orchestrator:
             
         except Exception as e:
             logger.error(f"Cycle error: {e}")
+            # generate_diagnostics() did not return, and on the legacy route it writes nothing
+            self._read_failed = (isinstance(e, OSError) and "diagnostics" not in result["steps"]
+                                 and getattr(self, "_diag_kwargs", {}).get("pool_source") != "sealed")
+            if PREVIOUS_SAVES[0] == saves:     # the daemon says it itself, once it is done with the flag
+                if held_lock is None and not isinstance(e, PreviousDiagnosticsError):
+                    self._advise_not_saved(daemon=False)
+            else:
+                logger.error(
+                    "This cycle had already saved: do not run Chapter 13 again for this draw, a legacy "
+                    "draw would count twice. Fix the cause named above; its triggers may be missing")
             result["outcome"] = "error"
             result["error"] = str(e)
             import traceback
@@ -717,8 +762,10 @@ class Chapter13Orchestrator:
     
     def _log_cycle(self, result: Dict[str, Any]) -> None:
         """Log cycle to history file."""
-        with open(CYCLE_HISTORY, 'a') as f:
-            f.write(json.dumps(result) + "\n")
+        with storage(CYCLE_HISTORY, f"The line of {result.get('cycle_id')} may be missing there or cut "
+                     f"short, and no later cycle writes it. Fix the permission or the disk fault"):
+            with open(CYCLE_HISTORY, 'a') as f:
+                f.write(json.dumps(result) + "\n")
     
     # =========================================================================
     # DAEMON MODE
@@ -746,24 +793,41 @@ class Chapter13Orchestrator:
         
         self.running = True
         
-        # Handle graceful shutdown
+        # Handle graceful shutdown. Only the mark: a log line written here fails with "reentrant call"
+        # when the signal lands inside another one, and the running draw is lost
+        stopped_by = []
         def signal_handler(sig, frame):
-            logger.info("\nShutdown signal received...")
             self.running = False
+            stopped_by.append(sig)
         
         signal.signal(signal.SIGINT, signal_handler)
         signal.signal(signal.SIGTERM, signal_handler)
         
+        counted = None     # the flag whose draw is already counted but which is still in place
         while self.running:
+            unsaved = False    # a cycle ran and stopped before it saved its draw
             try:
                 # Safety check
-                if not self._check_safety():
+                try:
+                    safe = self._check_safety()
+                except OSError as e:
+                    raise OSError(f"{e}. A halt cannot be ruled out, so no cycle runs until this look "
+                                  f"works. A draw that waits is not counted if a newer one comes first: "
+                                  f"a cycle grades the newest draw only") from e
+                if not safe:
                     logger.warning("Safety check failed, waiting...")
                     time.sleep(poll_interval)
                     continue
                 
-                # Check for new draw flag
-                flag_data = self._check_new_draw_flag()
+                # Check for new draw flag. Raised again, it has another time: that is a new draw.
+                flag_st = look_up(NEW_DRAW_FLAG)
+                flag = flag_st and (flag_st.st_ino, flag_st.st_mtime_ns, flag_st.st_size)
+                if counted and flag == counted:
+                    self._clear_new_draw_flag()
+                    logger.info("new_draw.flag removed; its cycle was already saved, no new cycle")
+                    flag = None
+                counted = None
+                flag_data = flag and self._check_new_draw_flag()
                 
                 if flag_data:
                     logger.info(f"ðŸš¨ New draw detected!")
@@ -774,15 +838,27 @@ class Chapter13Orchestrator:
                         try:
                             lock.enter_context(previous_diagnostics_lock())
                         except (PreviousDiagnosticsError, OSError) as e:
-                            logger.warning(f"New draw kept, trying again in {poll_interval}s: {e}")
+                            logger.warning(f"New draw kept, trying again in {poll_interval}s: {e}. The daemon does "
+                                           f"this by itself, so do nothing for this draw")
                             time.sleep(poll_interval)
                             continue
                         
                         # Run cycle
-                        result = self.run_cycle(lock)
+                        saves = PREVIOUS_SAVES[0]
+                        try:
+                            result = self.run_cycle(lock)
+                        finally:       # also when it fails after the save (the cycle history)
+                            unsaved = PREVIOUS_SAVES[0] == saves
+                            if not unsaved:
+                                counted = flag
                     
-                    # Clear flag after processing
-                    self._clear_new_draw_flag()
+                    # Clear flag after processing; it stays, for the next poll, only where nothing was written
+                    if not self._read_failed:
+                        self._clear_new_draw_flag()
+                    counted = None
+                    if unsaved:
+                        unsaved = False
+                        self._advise_not_saved(daemon=True)
                     
                     logger.info(f"Cycle complete: {result.get('outcome', 'unknown')}")
                 
@@ -791,8 +867,24 @@ class Chapter13Orchestrator:
                 
             except Exception as e:
                 logger.error(f"Daemon error: {e}")
+                if counted:
+                    at = os.path.abspath(NEW_DRAW_FLAG)
+                    logger.error(
+                        (f"The draw of {at} is already counted" if self.pool_source == "legacy" else
+                         f"The cycle of {at} is already saved. If it logged 'no counted sealed grade', no "
+                         f"grade was counted: once the dataset has the outcome, remove the flag and raise "
+                         f"it again")
+                        + ". The next poll tries to remove the flag and does not repeat its cycle. If this "
+                          "repeats, fix the permission or the disk fault. Do not touch or rewrite the flag: "
+                          "with another time or size it is taken for a new draw and counted, with the same "
+                          "ones it is not. Before restarting the daemon, remove the flag by hand, or its "
+                          "cycle runs again (a legacy draw then counts twice)")
+                elif unsaved:
+                    self._advise_not_saved(daemon=True)
                 time.sleep(poll_interval)
         
+        if stopped_by:
+            logger.info("\nShutdown signal received...")
         logger.info("Daemon stopped")
     
     # =========================================================================
@@ -1258,8 +1350,8 @@ class Chapter13Orchestrator:
             "running": self.running,
             "cycles_completed": self.cycles_completed,
             "last_cycle": self.last_cycle_time.isoformat() if self.last_cycle_time else None,
-            "new_draw_flag_present": os.path.exists(NEW_DRAW_FLAG),
-            "halt_active": os.path.exists(CHAPTER_13_HALT),
+            "new_draw_flag_present": look_up(NEW_DRAW_FLAG) is not None,    # a failed look raises
+            "halt_active": look_up(CHAPTER_13_HALT) is not None,
             "llm_enabled": self.use_llm,
             "llm_server_available": self._check_llm_server() if self.use_llm else None,
             "total_cycles_logged": len(recent_cycles),

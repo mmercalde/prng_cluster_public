@@ -38,6 +38,8 @@ from typing import Dict, Any, Optional, List, Tuple
 from dataclasses import dataclass, field, asdict
 from enum import Enum
 
+from chapter_13_diagnostics import PUT_BACK, RUN_AGAIN, look_up, storage
+
 # Configure logging
 logging.basicConfig(
     level=logging.INFO,
@@ -227,6 +229,10 @@ class CooldownState:
     last_parameter_change_at: Optional[str] = None
     runs_since_param_change: int = 0
     consecutive_triggers_blocked: int = 0
+    # Marks in memory, no fields, never written to the file:
+    cut_short = None       # what this object's own failed save left: _stamp() of the file, noted at once
+    whole = False          # read from a file that holds both fields that every writer writes
+    told = None            # what the last "held values stay" line was about, so that it is said once
     
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
@@ -237,14 +243,83 @@ class CooldownState:
     
     @classmethod
     def load(cls) -> 'CooldownState':
-        if os.path.exists(COOLDOWN_STATE_FILE):
+        """Only a file that is truly absent means "no cooldown". One that cannot be looked up or read
+        stops the run before it grades: taken for absent, a trigger could fire early."""
+        stopped = "The cooldown is not known, so this run stopped before it graded anything. "
+        keep = f"{RUN_AGAIN}. Do not remove the file: that forgets the cooldown"
+        with storage(COOLDOWN_STATE_FILE, f"{stopped}Fix the permission or the disk fault, {keep}",
+                     f"{stopped}Make it hold the right values by hand (a failed save logs them), {keep}"):
+            if look_up(COOLDOWN_STATE_FILE) is None:
+                return cls()
             with open(COOLDOWN_STATE_FILE, 'r') as f:
-                return cls.from_dict(json.load(f))
-        return cls()
+                data = json.load(f)
+            state = cls.from_dict(data)
+            state._order()                 # a value of a wrong kind is damage too
+            state.whole = {"last_retrain_at", "runs_since_retrain"} <= set(data)
+            return state
+
+    def _order(self) -> Tuple[str, int]:
+        """Which of two states is older: the earlier last retrain (none is the earliest; every writer
+        writes UTC in one form), then, after the same retrain, the smaller count."""
+        return (self.last_retrain_at or "") + "", self.runs_since_retrain + 0
+
+    def _reset_after(self, held: 'CooldownState') -> bool:
+        """The clock was ahead when `held` was recorded: this retrain is the later one although its time
+        is the earlier. A reset starts the count over, so a larger count is an older copy."""
+        try:
+            at, ahead = (datetime.fromisoformat(s.last_retrain_at) for s in (self, held))
+            return (at <= datetime.now(timezone.utc) < ahead
+                    and self.runs_since_retrain <= held.runs_since_retrain)
+        except (TypeError, ValueError):    # no retrain, or a time that no writer writes
+            return False
+
+    @staticmethod
+    def _stamp() -> Optional[tuple]:
+        """Same file, size and time; () when it is absent, None when it cannot be looked up."""
+        try:
+            st = look_up(COOLDOWN_STATE_FILE)
+        except OSError:
+            return None
+        return (st.st_ino, st.st_size, st.st_mtime_ns) if st else ()
+
+    def newest(self) -> 'CooldownState':
+        """The file's state, or this one where the file is gone, not whole or older: a process never
+        forgets a retrain it knew. A storage error raises, and so does a damaged file, unless it is
+        still exactly what this object's own failed save left."""
+        path = os.path.abspath(COOLDOWN_STATE_FILE)
+        try:
+            now = self.load()
+        except ValueError as e:
+            if self.cut_short is None or self.cut_short != self._stamp():
+                raise
+            now = self.cut_short
+            text = f"{path} is cut short by this process's own save that failed ({e.__cause__})"
+        else:
+            if now.whole and (now._order() >= self._order() or now._reset_after(self)):
+                return now
+            if now == self:                # nothing differs, for example a first start without a file
+                return self
+            text = (f"{path} holds an older state, {json.dumps(now.to_dict())}" if now.whole else
+                    f"{path} is gone or lacks last_retrain_at or runs_since_retrain")
+        if now != self.told:
+            self.told = now
+            logger.warning(f"{text}. The values this process holds stay, and its next save writes them, with "
+                           f"the draws counted by then: {json.dumps(self.to_dict())}. If they are right, do "
+                           f"nothing. If not, stop this process, correct the file and start it again")
+        return self
     
     def save(self) -> None:
-        with open(COOLDOWN_STATE_FILE, 'w') as f:
-            json.dump(self.to_dict(), f, indent=2)
+        try:
+            with storage(COOLDOWN_STATE_FILE, "The file may now be cut short or hold older values, and every "
+                         "run and every daemon cycle reads it again. Fix the permission or the disk fault; "
+                         "before the next draw, unless the file was written again since, make it hold this "
+                         f"by hand: {json.dumps(self.to_dict())}"):
+                with open(COOLDOWN_STATE_FILE, 'w') as f:
+                    json.dump(self.to_dict(), f, indent=2)
+        except OSError:
+            self.cut_short = self._stamp()
+            raise
+        self.told = None
 
 
 # =============================================================================
@@ -296,7 +371,7 @@ class Chapter13TriggerManager:
     def _load_policies(self) -> Dict[str, Any]:
         """Load watcher policies."""
         if os.path.exists(self.policies_path):
-            with open(self.policies_path, 'r') as f:
+            with storage(self.policies_path, broken=PUT_BACK), open(self.policies_path, 'r') as f:
                 return json.load(f)
         logger.warning(f"Policies not found at {self.policies_path}, using defaults")
         return {}
@@ -311,7 +386,7 @@ class Chapter13TriggerManager:
     def _load_trigger_history(self) -> List[Dict[str, Any]]:
         """Load trigger history."""
         if os.path.exists(TRIGGER_HISTORY_FILE):
-            with open(TRIGGER_HISTORY_FILE, 'r') as f:
+            with storage(TRIGGER_HISTORY_FILE, broken=PUT_BACK), open(TRIGGER_HISTORY_FILE, 'r') as f:
                 data = json.load(f)
                 return data.get("triggers", [])
         return []
@@ -322,13 +397,14 @@ class Chapter13TriggerManager:
             "triggers": self.trigger_history,
             "last_updated": datetime.now(timezone.utc).isoformat()
         }
-        if durable:
-            from agents.watcher_loop import write_bytes_atomic
+        with storage(TRIGGER_HISTORY_FILE, "Fix the permission or the disk fault"):
+            if durable:
+                from agents.watcher_loop import write_bytes_atomic
 
-            write_bytes_atomic(TRIGGER_HISTORY_FILE, json.dumps(record, indent=2).encode("ascii"))
-            return
-        with open(TRIGGER_HISTORY_FILE, 'w') as f:
-            json.dump(record, f, indent=2)
+                write_bytes_atomic(TRIGGER_HISTORY_FILE, json.dumps(record, indent=2).encode("ascii"))
+                return
+            with open(TRIGGER_HISTORY_FILE, 'w') as f:
+                json.dump(record, f, indent=2)
     
     # =========================================================================
     # TRIGGER EVALUATION
@@ -598,7 +674,8 @@ class Chapter13TriggerManager:
 
                 request["draw"] = person_draw(context.get("person_evidence", context.get("evidence")))
 
-        self._write_person_request(request)
+        with storage(APPROVAL_REQUEST_FILE, "Fix the permission or the disk fault"):
+            self._write_person_request(request)
         
         logger.info(f"Approval request created: {APPROVAL_REQUEST_FILE}")
         self._display_approval_request(request)
@@ -948,17 +1025,36 @@ To view full diagnostics:
     # STATE MANAGEMENT
     # =========================================================================
     
-    def increment_run_counter(self) -> None:
+    def increment_run_counter(self) -> Optional[TriggerEvaluation]:
         """
         Increment the runs-since-retrain counter.
         
-        Call this after each new draw is processed.
+        Call this after each new draw is processed. The state is read once more just before the save, so
+        that a retrain recorded during the cycle is kept.
+
+        Returns:
+            The cooldown such a retrain started: it replaces the evaluation made before. Else None
         """
+        held, failed, cooling = self.cooldown, None, None
+        try:
+            self.cooldown = held.newest()
+        except (OSError, ValueError) as e:
+            failed = e.__cause__ or e      # the loader's own advice is for a run that graded nothing yet
+        if self.cooldown.last_retrain_at != held.last_retrain_at:
+            cooling = self._check_cooldown()
         self.cooldown.runs_since_retrain += 1
         self.cooldown.runs_since_param_change += 1
+        if failed:
+            then = ("The draw is counted, but this file was not written: it may hold a retrain that this "
+                    "process does not know. Fix the permission or the disk fault; before the next draw, "
+                    "unless the file holds a later last_retrain_at, make it hold this by hand: "
+                    f"{json.dumps(self.cooldown.to_dict())}")
+            with storage(COOLDOWN_STATE_FILE, then, then):
+                raise failed
         self.cooldown.save()
         
         logger.debug(f"Run counter: {self.cooldown.runs_since_retrain} since retrain")
+        return cooling if cooling and cooling.cooldown_remaining > 0 else None
     
     def _record_trigger(self, request: Dict[str, Any]) -> None:
         """Record trigger to history."""
