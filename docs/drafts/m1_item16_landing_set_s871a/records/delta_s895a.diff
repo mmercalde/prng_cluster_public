@@ -1,0 +1,63 @@
+diff --git a/chapter_13_diagnostics.py b/chapter_13_diagnostics.py
+--- a/chapter_13_diagnostics.py
++++ b/chapter_13_diagnostics.py
+@@ -279,6 +279,7 @@
+     write_grades: bool = True,
+     outcome_known_log: str = DEFAULT_OUTCOME_KNOWN,
+     carry_step1_generation: bool = False,
++    all_new_draws: bool = False,
+     *, quiet: bool = False,
+ ) -> Tuple[List[Dict[str, Any]], Dict[str, Any], Dict[str, Any]]:
+     """[grading link] 'sealed' pool source.
+@@ -302,7 +303,10 @@
+     order from the primary arm's durable grades (F8). outcome_known_log feeds the F1 check.
+ 
+     [B161] carry_step1_generation=True (the orchestrator, --sealed-write-back on) adds the graded
+-    record's step1_generation and identity as due_record_* keys; False leaves the block as before."""
++    record's step1_generation and identity as due_record_* keys; False leaves the block as before.
++
++    [M1 item 16] all_new_draws=True (the orchestrator, --loop-cycle-id given) asks for a grade of every
++    draw that is new since the predecessor version; False asks for the due draw only, as before."""
+     import pool_contract as PC
+     from miner.dataset_authority import resolve_pointer
+ 
+@@ -316,7 +320,7 @@
+     dirs = [os.path.dirname(frozen.path)] + list(producer_search_dirs or [])
+     due = PC.latest_draw_key(rows)
+     new_keys = [due] if due else []
+-    pred = frozen.predecessor_sha256
++    pred = frozen.predecessor_sha256 if all_new_draws else None
+     # the search passes over a file it cannot read, so one that finds nothing is made a second time
+     before = (PC.find_dataset_by_sha256(pred, dirs) or PC.find_dataset_by_sha256(pred, dirs)) if pred else None
+     if before:
+@@ -1355,6 +1359,7 @@
+     write_grades: bool = True,
+     outcome_known_log: str = DEFAULT_OUTCOME_KNOWN,
+     carry_step1_generation: bool = False,      # [B161] sealed only, see load_sealed_grading
++    all_new_draws: bool = False,               # [M1 item 16] sealed only, see load_sealed_grading
+     *, pre_release: bool = False,
+ ) -> Dict[str, Any]:
+     """
+@@ -1392,7 +1397,7 @@
+         predictions, sealed_actual, sealed_block = load_sealed_grading(
+             dataset_pointer, sealed_ledger, pool_grades, sealed_arm, producer_search_dirs,
+             write_grades=write_grades, outcome_known_log=outcome_known_log,
+-            carry_step1_generation=carry_step1_generation)
++            carry_step1_generation=carry_step1_generation, all_new_draws=all_new_draws)
+         _dg = sealed_block["due_grade"] or {}
+         print(f"   ✅ Sealed pools: {sealed_block['new_grades']} new grade(s); due "
+               f"{sealed_block['due_target']} -> {_dg.get('state')}")
+diff --git a/chapter_13_orchestrator.py b/chapter_13_orchestrator.py
+--- a/chapter_13_orchestrator.py
++++ b/chapter_13_orchestrator.py
+@@ -217,7 +217,9 @@
+                                                    ("pool_grades", pool_grades))
+                                  if v is not None},
+                               **({"carry_step1_generation": True}        # [B161]
+-                                 if sealed_write_back == 'on' else {})})
++                                 if sealed_write_back == 'on' else {}),
++                              # [M1 item 16] only the loop's call has every new draw graded
++                              **({"all_new_draws": True} if loop_cycle_id is not None else {})})
+         if c13_model_loader not in C13_MODEL_LOADERS:
+             raise ValueError(f"c13_model_loader={c13_model_loader!r} not in {C13_MODEL_LOADERS}")
+         self.c13_model_loader = c13_model_loader

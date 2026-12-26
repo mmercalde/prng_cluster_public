@@ -7,7 +7,7 @@ Probe that shaped the offline part: docs/drafts/item6_v1/PROBE_OFFLINE_D_2026113
 Subcommands (each exits 0 on success, 2 on a refusal; a refusal writes nothing):
 
   create            --source REPO --workspace DIR [--rev REV] [--execution-set-nodes localhost]
-                    [--manifest-fragments DIR] [--overlay-uncommitted] [--shared]
+                    [--manifest-fragments DIR] [--overlay-uncommitted] [--shared] [--real]
       `git clone --no-hardlinks` of REPO into DIR (DIR must not exist or be empty, and must not be
       inside REPO). The source is only read. Then, in the CLONE only:
         * dataset_provisioning.json declaring zero nodes (git-ignored; P0.5 manifest of this clone);
@@ -21,6 +21,10 @@ Subcommands (each exits 0 on success, 2 on a refusal; a refusal writes nothing):
         * the real resolver (execution_set.resolve_execution_set, run in a fresh process in the
           clone) must return only local nodes for the declared set, else refused;
         * loop_workspace.json marker (schema tfm.loop.workspace.v1), written last.
+      --real (M1 item 16): the marker says mode real and names the real stream of the clone's
+      configs/real_stream.json (read by item 6's load_real_binding; refused without it): the root's
+      real path and the config's sha256, which the loop compares at every start, and the root's
+      device and inode as a note that nothing compares. Nothing of the stream is opened or written.
 
   import-checkpoint --workspace DIR --scored FILE --sidecar FILE --model FILE
                     [--survivors FINISHED_STEP1_NPZ]
@@ -174,6 +178,44 @@ def resolve_in_clone(clone, nodes_csv):
     return out
 
 
+# ---------------------------------------------------------------------------- real stream ----
+def stage_release():
+    """scripts/stage_release.py. Its import hides the GPUs of its own process; the loop hands its
+    environment on to its steps, so that setting is taken back here."""
+    unset = "CUDA_VISIBLE_DEVICES" not in os.environ
+    from scripts import stage_release as SR
+    if unset:
+        os.environ.pop("CUDA_VISIBLE_DEVICES", None)
+    return SR
+
+
+def real_marker(binding):
+    """[M1 item 16] What a real workspace's marker says about its stream. `create --real` writes it;
+    the loop makes it again from the config at each start and compares (agents/watcher_loop.py
+    require_real_binding)."""
+    p = stage_release().stream_paths(binding.root)
+    device, inode = binding.root_identity
+    pointer = str(p["current"])
+    return {"mode": "real", "publication_dir": str(binding.root), "watched_pointer": pointer,
+            "stream": {"stream_id": binding.stream_id, "watch_pointer": pointer,
+                       "ledger_dir": str(p["grades"].parent)},
+            "real": {"root": str(binding.root),
+                     "config_sha256": binding.settings.real_config_sha256,
+                     "note": {"root_device": device, "root_inode": inode}}}
+
+
+def real_marker_of(clone):
+    """real_marker for the config committed in `clone`."""
+    repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    if repo not in sys.path:
+        sys.path.insert(0, repo)
+    SR = stage_release()
+    try:
+        return real_marker(SR.load_real_binding(clone))
+    except SR.Refused as e:
+        raise Refused(f"{e}: {SR.REAL_CONFIG_REL} of the clone") from None
+
+
 # -------------------------------------------------------------------------------- create ----
 def _merge_default_params(root, path, add, deltas, why):
     before = sha256_file(path)
@@ -207,6 +249,9 @@ def cmd_create(a, *, prepare_practice=None):
         raise Refused(f"workspace {ws} exists and is not empty")
     if not os.path.isdir(os.path.join(src, ".git")) and not os.path.isfile(os.path.join(src, ".git")):
         raise Refused(f"source {src} is not a git checkout")
+    real = getattr(a, "real", False)
+    if real and a.stream_id:
+        raise Refused("--stream-id is for replay; --real takes it from configs/real_stream.json")
     stage = ws + ".partial"
     if os.path.exists(stage):
         raise Refused(f"{stage} exists (an earlier create did not finish); remove it first")
@@ -275,6 +320,7 @@ def cmd_create(a, *, prepare_practice=None):
                                       f"manifest fragment {fn}")
         _merge_default_params(stage, os.path.join(stage, STEP1_MANIFEST), {"execution_set_nodes": None},
                               deltas, "explicit local-only execution set (PROBE_OFFLINE_D W-3)")
+        real_part = real_marker_of(stage) if real else {}
         chk = resolve_in_clone(stage, a.execution_set_nodes)
         if not chk["offline"]:
             raise Refused(f"OFFLINE_CHECK_FAILED: {json.dumps(chk)[:600]}")
@@ -297,6 +343,7 @@ def cmd_create(a, *, prepare_practice=None):
                              "watch_pointer": os.path.join(ws, PUB_DIR, POINTER),
                              "ledger_dir": os.path.join(ws, LEDGER_DIR)},
                   "created_utc": _now()}
+        marker.update(real_part)
         if prepare_practice is not None:
             prepare_practice(marker)
         else:
@@ -699,6 +746,8 @@ def main(argv=None):
     c.add_argument("--stream-id", default=None,
                    help="[ITEM6 sync] declared stream id (default replay-<workspace dir name>)")
     c.add_argument("--manifest-fragments", default=None)
+    c.add_argument("--real", action="store_true",
+                   help="[M1 item 16] a workspace on the real stream of configs/real_stream.json")
     c.add_argument("--shared", action="store_true",
                    help="borrow the source's git objects (git clone --shared); for test workspaces. "
                         "Default: an independent copy (--no-hardlinks)")

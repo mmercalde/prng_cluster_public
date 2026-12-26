@@ -57,6 +57,7 @@ from chapter_13_diagnostics import (
 from chapter_13_triggers import (
     Chapter13TriggerManager, TriggerEvaluation, TriggerAction,
     read_trigger_policy, resolve_policy_path, select_trigger_approver, watcher_store_holds_request,
+    AUDIT_ONLY_SCHEMA, AUDIT_ONLY_STATUS,
 )
 from chapter_13_llm_advisor import Chapter13LLMAdvisor
 from llm_proposal_schema import LLMProposal, RecommendedAction
@@ -193,6 +194,7 @@ class Chapter13Orchestrator:
         audit_request_path: Optional[str] = None,      # [item 6 G] audit_only: absolute record path
         loop_cycle_id: Optional[str] = None,           # [item 6 G] the caller's cycle id, echoed
         sealed_write_back: str = 'off',                # [B161] 'off' = unchanged | 'on', sealed only
+        loop_cycle_retry: bool = False,                # [M1 item 16] a cut grade of this loop cycle goes on
     ):
         from chapter_13_diagnostics import POOL_SOURCES, DEFAULT_DATASET_POINTER
         if pool_source not in POOL_SOURCES:
@@ -215,7 +217,9 @@ class Chapter13Orchestrator:
                                                    ("pool_grades", pool_grades))
                                  if v is not None},
                               **({"carry_step1_generation": True}        # [B161]
-                                 if sealed_write_back == 'on' else {})})
+                                 if sealed_write_back == 'on' else {}),
+                              # [M1 item 16] only the loop's call has every new draw graded
+                              **({"all_new_draws": True} if loop_cycle_id is not None else {})})
         if c13_model_loader not in C13_MODEL_LOADERS:
             raise ValueError(f"c13_model_loader={c13_model_loader!r} not in {C13_MODEL_LOADERS}")
         self.c13_model_loader = c13_model_loader
@@ -229,6 +233,7 @@ class Chapter13Orchestrator:
         
         # [item 6 lane G] passed only when not the default, so the default call is unchanged
         self.loop_cycle_id = loop_cycle_id
+        self.loop_cycle_retry = loop_cycle_retry
         _req_kwargs = ({} if approval_requests == 'actionable' and audit_request_path is None
                        and loop_cycle_id is None else
                        {"approval_requests": approval_requests,
@@ -584,7 +589,9 @@ class Chapter13Orchestrator:
             
             # [grading fix 4, F5] sealed: an unavailable grade (ERROR_*, abstain, pending, missing,
             # stale, superseded), a grade of another arm or an old grade fires no trigger
-            if _sealed_cycle and not _sg.get("counted_due_new"):
+            # [M1 item 16] a retry decides on the grade the cut run of this loop cycle wrote
+            _retry = getattr(self, "loop_cycle_retry", False)
+            if _sealed_cycle and not _sg.get("counted_due_new") and not (_retry and _sg.get("counted_due")):
                 _dg = _sg.get("due_grade") or {}
                 result["steps"]["triggers"] = {
                     "skipped": True, "should_trigger": False,
@@ -594,6 +601,15 @@ class Chapter13Orchestrator:
                 logger.info("Triggers not evaluated: no counted sealed grade this cycle "
                             f"(due state {_dg.get('state')})")
                 result["outcome"] = "no_counted_grade"
+                self._log_cycle(result)
+                return result
+
+            _kept = self._request_of_this_cycle() if _retry else None
+            if _kept is not None:                       # decided before the cut: no second request
+                result["steps"]["triggers"] = _kept["evaluation"]
+                result["approval_request_record_only"] = dict(self.trigger_manager.last_request,
+                                                              approval_requested=False)
+                result["outcome"] = "pending_approval"
                 self._log_cycle(result)
                 return result
 
@@ -760,6 +776,22 @@ class Chapter13Orchestrator:
         
         return result
     
+    def _request_of_this_cycle(self) -> Optional[Dict[str, Any]]:
+        """[M1 item 16] The audit request a cut grade of this same loop cycle left behind, or None.
+        Another cycle's file is an error, as it is without a retry."""
+        tm = self.trigger_manager
+        path = tm.audit_request_path
+        if path is None or not os.path.lexists(path):
+            return None
+        raw = Path(path).read_bytes()
+        old = json.loads(raw)
+        if (old.get("schema"), old.get("status"), old.get("audit_context")) != (
+                AUDIT_ONLY_SCHEMA, AUDIT_ONLY_STATUS, {"loop_cycle_id": self.loop_cycle_id}):
+            raise ValueError("the audit request that is there already is not of this loop cycle")
+        tm.last_request = {"mode": AUDIT_ONLY_STATUS, "path": path, "sha256": hashlib.sha256(raw).hexdigest(),
+                           "request_id": old["request_id"], "status": AUDIT_ONLY_STATUS}
+        return old
+
     def _log_cycle(self, result: Dict[str, Any]) -> None:
         """Log cycle to history file."""
         with storage(CYCLE_HISTORY, f"The line of {result.get('cycle_id')} may be missing there or cut "
@@ -1416,6 +1448,7 @@ def build_once_result(orchestrator: "Chapter13Orchestrator", result: Dict[str, A
         "approval_request": getattr(tm, "last_request", None),
         "result": result,
     }
+    payload = json.loads(json.dumps(payload, default=str))
     payload["payload_sha256"] = _canonical_sha256(payload)
     return payload
 
@@ -1451,6 +1484,33 @@ def write_once_result(path: str, payload: Dict[str, Any]) -> str:
     """Write the payload once (temp, fsync, no-clobber link, dir fsync). Returns its sha256."""
     from chapter_13_triggers import write_json_once
     return write_json_once(path, payload)
+
+
+WITHHELD = "the graded version is not released yet; its draw and its grade are not shown"
+
+
+def _is_staged(pointer: Optional[str]) -> bool:
+    """[M1 item 16] The stream's staged pointer names a version that is not released (or it cannot be told)."""
+    if os.path.basename(pointer or "") != "daily3_candidate.json":
+        return False
+    from utils.dataset_release import PointerIdentityError, read_pointer_identity, release_status
+    try:
+        sha = read_pointer_identity(pointer).sha256
+    except PointerIdentityError:
+        return True
+    return release_status(sha, root=os.path.dirname(os.path.abspath(pointer))).released is not True
+
+
+@contextlib.contextmanager
+def _silence():
+    """Nothing this process prints or logs goes out; an error's text stands in the result file."""
+    before = logging.root.manager.disable
+    logging.disable(logging.CRITICAL)
+    try:
+        with open(os.devnull, "w") as null, contextlib.redirect_stdout(null), contextlib.redirect_stderr(null):
+            yield
+    finally:
+        logging.disable(before)
 
 
 def main():
@@ -1549,6 +1609,10 @@ Examples:
     parser.add_argument("--loop-cycle-id", default=None,
                         help="[item 6 G] the caller's cycle id, echoed in --result-json and in an "
                              "audit-only request")
+    parser.add_argument("--loop-cycle-retry", action="store_true",
+                        help="[M1 item 16] the loop starts the grade of this same cycle again: a grade "
+                             "written before the cut still gets its trigger decision, and an audit "
+                             "request of this cycle that is there already is kept")
 
     if pre_release:
         parser.add_argument("--pre-release", action="store_true",
@@ -1569,7 +1633,7 @@ Examples:
             check_audit_request_path(args.audit_request_path)
         except ValueError as e:
             parser.error(str(e))
-        if os.path.lexists(args.audit_request_path):
+        if os.path.lexists(args.audit_request_path) and not args.loop_cycle_retry:
             parser.error(f"--audit-request-path already exists: {args.audit_request_path}")
         if not args.once:
             parser.error("--approval-requests audit_only is only used with --once")
@@ -1588,6 +1652,8 @@ Examples:
             parser.error("--result-json and --audit-request-path are the same file")
     if args.loop_cycle_id is not None and args.result_json is None and args.approval_requests != "audit_only":
         parser.error("--loop-cycle-id is only used with --result-json or --approval-requests audit_only")
+    if args.loop_cycle_retry and args.loop_cycle_id is None:
+        parser.error("--loop-cycle-retry is only used with --loop-cycle-id")
     _invocation = {"pid": os.getpid(), "started_utc": datetime.now(timezone.utc).isoformat(),
                    "argv": list(sys.argv), "cwd": os.getcwd()}
 
@@ -1618,6 +1684,7 @@ Examples:
            {"approval_requests": args.approval_requests,         # [item 6 G]
             "audit_request_path": args.audit_request_path,
             "loop_cycle_id": args.loop_cycle_id}),
+        **({"loop_cycle_retry": True} if args.loop_cycle_retry else {}),
         **({"sealed_write_back": "on"} if args.sealed_write_back == "on" else {}),  # [B161]
     )
     
@@ -1658,11 +1725,17 @@ Examples:
             return 1 if orchestrator.trigger_manager.reject_request(args.reason) is False else 0
         
         if args.once:
-            result = orchestrator.run_cycle()
+            withheld = args.pool_source == "sealed" and _is_staged(args.dataset_pointer)
+            with _silence() if withheld else contextlib.nullcontext():
+                result = orchestrator.run_cycle()
             if args.result_json is not None:    # [item 6 lane G]
                 write_once_result(args.result_json,
                                   build_once_result(orchestrator, result, _invocation))
-            if args.json:
+            if withheld:
+                print(json.dumps({"cycle_id": result.get("cycle_id"),
+                                  "outcome": "error" if result.get("outcome") == "error" else "finished",
+                                  "withheld": WITHHELD}))
+            elif args.json:
                 print(json.dumps(result, indent=2))
             else:
                 print(f"\n{'='*60}")

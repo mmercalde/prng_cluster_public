@@ -65,7 +65,7 @@ def test_b161_identity_in_normal_output_and_no_pre_release_writes(
     monkeypatch.chdir(tmp_path)
     frozen = SimpleNamespace(
         path=str(tmp_path / "synthetic-version.json"), sha256="a" * 64,
-        version_id="daily3-20990101T020000000000Z-0123456789ab",
+        version_id="daily3-20990101T020000000000Z-0123456789ab", predecessor_sha256=None,
     )
     target = {"date": "2099-01-01", "session": "midday"}
     rows = [dict(target, draw=731)]

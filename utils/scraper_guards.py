@@ -327,11 +327,14 @@ class FileTrial:
         return snap
 
     # .. one trial ..
-    def run(self, now):
-        """One trial, under the state's own lock. Returns the status for the report."""
+    def run(self, now, busy_is_shut=False):
+        """One trial, under the state's own lock. Returns the status for the report. busy_is_shut: a lock that
+        another program holds counts as a file that does not open."""
         with self._state_lock():
             s = self._load()
             state, x = self._probe(s["mark"] is not None)
+            if state == BUSY and busy_is_shut:
+                state, x = NOT_OPEN, "lock"
             status = {"file": self.rel, "state": state, "compared": None, "entry": None}
             if state == BUSY:
                 return self._status(s, status)

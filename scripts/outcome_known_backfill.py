@@ -240,13 +240,14 @@ def _date_limit():
         raise Refusal(K4_INVALID_ARGUMENT, "The registered K4 date limit is invalid.") from None
 
 
-def _frontier_date(path, today):
+def _frontier_date(path, today, *, lineage=None):
     try:
         _require_file(path)
         manifest = read_pointer_manifest(str(path))
         strict = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=_unique_keys)
         key = _key_from(manifest.get("last_draw"))
-        if strict != manifest or key is None:
+        if (strict != manifest or key is None
+                or (lineage is not None and manifest.get("dataset_lineage_id") != lineage)):
             raise ValueError
         frontier = date.fromisoformat(key[0])
         if frontier > today:
@@ -314,9 +315,251 @@ def _check_setup_record(root):
         raise Refusal(ERROR_BACKLOG_STATE_UNKNOWN, str(exc)) from None
 
 
-def _run(args, paths, ledger, clock):
+def _seal_snapshot_file(path, *, optional=False):
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, "rb") as stream:
+            info = os.fstat(stream.fileno())
+            if stat.S_ISREG(info.st_mode) and info.st_nlink == 1:
+                return stream.read()
+    except FileNotFoundError:
+        return b""
+    except OSError:
+        pass
+    return None if optional else b""
+
+
+def _closed_grade_rows(raw):
+    """Apply the grader's physical-line and byte-hash repair markers."""
+    *lines, tail = raw.split(b"\n")
+    if tail:
+        raise ValueError("open grade tail")
+    rows, bad = [], {}
+    for number, line in enumerate(lines, 1):
+        try:
+            row = PC._seal_strict_object(line)
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            bad[number] = PC.sha256_bytes(line)
+            continue
+        if row.get("schema") == PC.SCHEMA_GRADE_TORN:
+            repaired = row.get("torn_line")
+            digest = row.get("torn_line_sha256")
+            if type(repaired) is not int or not PC._seal_digest(digest) or bad.get(repaired) != digest:
+                raise ValueError("grade repair does not name a torn line")
+            del bad[repaired]
+        else:
+            rows.append((number, line, row))
+    if bad:
+        raise ValueError("unrepaired grade line")
+    return rows
+
+
+_RECEIPT_STATES = {PC.GRADED_HIT, PC.GRADED_MISS, PC.ERROR_NOT_FROZEN, PC.SUPERSEDED}
+
+
+def _cut_notice_blocks(tail, stream_id):
+    from utils import owner_notice  # here, not above: utils/__init__.py needs numpy
+    if not tail.startswith(b"{") or not tail.isascii():
+        return True
+    if tail.startswith(b'{"arm_id"') or b'{"arm_id"'.startswith(tail):
+        return True
+    for field, value, quote in re.findall(rb'"(code|stream_id)"\s*:\s*"((?:[^"\\]|\\.)*)("|$)', tail):
+        name = json.loads(b'"' + value + b'"')
+        if field == b"code" and (name in owner_notice.SEAL_CODES or (
+                not quote and name and any(code.startswith(name) for code in owner_notice.SEAL_CODES))):
+            return True
+        if field == b"stream_id" and name == stream_id:
+            return True
+    return (re.search(rb'"(?:ledger_line|line_sha256|record_sha256)"\s*:', tail) is not None
+            or b"sealed_pools.jsonl" in tail or b"sealed_pools.receipts.jsonl" in tail)
+
+
+def _sibling_seal_evidence(paths, stream_id, *, interrupted=None, ledger=b""):
+    """Return the first unreadable record or independent evidence against opening."""
+    from utils import owner_notice  # here, not above: utils/__init__.py needs numpy
+
+    cuts = {}
+    pools, _ = PC._seal_closed_rows(ledger if interrupted else b"", header=True, cuts=cuts)
+    indexed = {(n, PC.sha256_bytes(raw)): row for n, raw, row in pools}
+    indexed.update(((n, PC.sha256_bytes(raw)), None)
+                   for n, variants in cuts.items() for raw in variants)
+
+    def names_pool(number, digest):
+        return type(number) is int and PC._seal_digest(digest) and (number, digest) in indexed
+
+    def grade_blocks(row):
+        state = row.get("state")
+        if (state not in PC.STATES or state in _RECEIPT_STATES or PC.is_loss_seen_line(row)
+                or row.get("first_for_key") is True or row.get("seal_durable_utc") is not None):
+            return True
+        number, digest = row.get("ledger_line"), row.get("line_sha256")
+        if state == PC.ERROR_MISSING:
+            return (number is not None or digest is not None
+                    or _key_from(row.get("target")) is None)
+        if state == PC.ERROR_SEAL_DAMAGED:
+            damage = row.get("damage")
+            refs = damage.get("evidence") if isinstance(damage, dict) else None
+            if (number is not None or digest is not None or _key_from(row.get("target")) is None
+                    or not isinstance(refs, list) or not refs):
+                return True
+        else:
+            refs = [row]
+        for ref in refs:
+            if not isinstance(ref, dict) or not names_pool(ref.get("ledger_line"), ref.get("line_sha256")):
+                return True
+            pool = indexed[ref["ledger_line"], ref["line_sha256"]]
+            if state == PC.ERROR_SEAL_DAMAGED:
+                code = PC.DMG_LINE_UNREADABLE if pool is None else PC.DMG_LINE_NO_RECEIPT
+                if ref.get("code") != code:
+                    return True
+                if pool is None:
+                    continue
+            if pool is None:
+                if state != PC.ERROR_MALFORMED or row.get("arm_id") is not None:
+                    return True
+            elif (row.get("arm_id") != pool["arm_id"]
+                  or _key_from(row.get("target")) != _key_from(pool["target"])):
+                return True
+        return False
+
+    def release_blocks(row):
+        refs = row.get("grade_refs")
+        if row.get("phase") not in PC.RELEASE_HOLD_PHASES or not isinstance(refs, list) or not refs:
+            return True
+        for ref in refs:
+            state, key = (ref.get("state"), ref.get("grade_key")) if isinstance(ref, dict) else (None, None)
+            if state not in PC.STATES or state in _RECEIPT_STATES or not isinstance(key, list) or not key:
+                return True
+            if not PC._seal_digest(key[-1]) or (row.get("sha256") is not None and key[-1] != row["sha256"]):
+                return True
+            if key[0] == "line" and len(key) == 4:
+                if state == PC.ERROR_MISSING or not names_pool(*key[1:3]):
+                    return True
+                pool = indexed.get((key[1], key[2]))
+                if pool is not None and ref.get("arm_id") != pool["arm_id"]:
+                    return True
+            elif key[0] == "missing" and len(key) == 5:
+                if key[1] != ref.get("arm_id") or not PC.valid_target(*key[2:4]):
+                    return True
+                if state == PC.ERROR_MISSING:
+                    continue
+                # A target-only damage reference carries no digest. Cuts may
+                # affect any draw, whereas whole pools identify a draw and arm.
+                if state != PC.ERROR_SEAL_DAMAGED or (not cuts and not any(
+                        (pool["arm_id"], *_key_from(pool["target"])) == tuple(key[1:4])
+                        for _, _, pool in pools)):
+                    return True
+            else:
+                return True
+        return PC._release_line_evidence(row) or any(
+            not isinstance(item, dict) or item.get("state") not in PC.STATES
+            or item["state"] in _RECEIPT_STATES | {PC.ERROR_VALUE, PC.ABSTAINED}
+            for item in row.get("not_counted", []))
+
+    schemas = {"grades": (PC.SCHEMA_GRADE,),
+               "notices": (owner_notice.SCHEMA_V1, owner_notice.SCHEMA_V2),
+               "release": (PC.SCHEMA_RELEASE_RECORD,)}
+    for name, allowed in schemas.items():
+        raw = _seal_snapshot_file(paths[name], optional=True)
+        if raw == b"":
+            continue
+        if raw is None:
+            return name
+        try:
+            if name == "grades":
+                rows = _closed_grade_rows(raw)
+            else:
+                if name == "notices" and not raw.endswith(b"\n"):
+                    closed, newline, tail = raw.rpartition(b"\n")
+                    if _cut_notice_blocks(tail, stream_id):
+                        return name
+                    raw = closed + newline
+                    if not raw:
+                        continue
+                rows, fault = PC._seal_closed_rows(raw, floor=True)
+                if fault:
+                    return name
+                # A writer can close a line that lost only its final newline.
+                for number, line in enumerate(raw.split(b"\n")[:-1], 1):
+                    if line.endswith(PC.TORN_CLOSER[:-1]):
+                        prefix = line.removesuffix(PC.TORN_CLOSER[:-1])
+                        try:
+                            rows.append((number, prefix, PC._seal_strict_object(prefix)))
+                        except (json.JSONDecodeError, UnicodeDecodeError):
+                            pass
+            for number, line, row in rows:
+                if number == 1 and PC.is_setup_header(line):
+                    continue
+                if row.get("schema") not in allowed:
+                    return name
+                if name == "grades" and grade_blocks(row):
+                    return name
+                if name == "notices":
+                    code = row.get("code")
+                    if not isinstance(code, str) or (code in owner_notice.SEAL_CODES
+                            and (row["schema"] != owner_notice.SCHEMA_V1
+                                 or code != PC.NOTICE_SEAL_DAMAGED or grade_blocks(row))):
+                        return name
+                if name == "release":
+                    stream = row.get("stream_id")
+                    if not isinstance(stream, str) or not stream or (stream == stream_id and release_blocks(row)):
+                        return name
+        except (ValueError, TypeError, RecursionError):
+            return name
+    return None
+
+
+def _first_seal_decision(context, paths, ledger, attempt_reader):
+    binding = context.binding
+    if (not isinstance(binding, PC.FirstSealBinding)
+            or binding.workspace != paths["root"] or binding.role != "practice"
+            or not isinstance(binding.stream_id, str) or not binding.stream_id
+            or not isinstance(binding.lineage, str) or not binding.lineage):
+        raise Refusal(ERROR_BACKLOG_STATE_UNKNOWN, "The first-seal stream binding is invalid.")
+    if attempt_reader is None:
+        raise Refusal(ERROR_BACKLOG_STATE_UNKNOWN, "The first-seal attempt reader is missing.")
+    try:
+        reference = {"attempt": attempt_reader()}
+    except Exception:
+        reference = {}
+    ledger_bytes = _seal_snapshot_file(ledger)
+    choice = PC.classify_first_seal(
+        context, ledger=ledger_bytes,
+        receipts=_seal_snapshot_file(PC.receipts_path(ledger)),
+        floor=_seal_snapshot_file(paths["known"]),
+        **reference,
+    )
+    if choice.backlog == "closed":
+        return choice
+    if not reference:
+        raise Refusal(ERROR_BACKLOG_STATE_UNKNOWN,
+                      "The first-seal cycle reference cannot be read.")
+    if reference and "attempt_binding_missing" in choice.faults:
+        raise Refusal(ERROR_BACKLOG_STATE_UNKNOWN, "The first-seal attempt binding is missing.")
+    if "attempt_binding_mismatch" in choice.faults:
+        raise Refusal(ERROR_BACKLOG_STATE_UNKNOWN,
+                      "The first-seal attempt binding contradicts the stream binding.")
+    for fault, field in (("attempt_arms", "arms"), ("attempt_journal", "journal")):
+        if fault in choice.faults:
+            raise Refusal(ERROR_BACKLOG_STATE_UNKNOWN, f"The first-seal attempt {field} is invalid.")
+    if choice.backlog == "open":
+        sibling = _sibling_seal_evidence(paths, binding.stream_id, ledger=ledger_bytes,
+                                         interrupted=choice.finding == "interrupted")
+        if sibling:
+            raise Refusal(ERROR_BACKLOG_STATE_UNKNOWN,
+                          f"The {sibling} file shows prior seal evidence or cannot be read.")
+    return choice
+
+
+def _run(args, paths, ledger, clock, *, first_seal_context=None, first_seal_attempt=None):
     root, log = paths["root"], paths["known"]
-    _check_seam(_closing_line_state(root), f"the closing line for {str(root)!r}")
+    if first_seal_context is not None and not isinstance(first_seal_context, PC.FirstSealContext):
+        raise Refusal(K4_INVALID_ARGUMENT, "The first-seal context is invalid.")
+    enabled = first_seal_context is not None and first_seal_context.enabled
+    if type(enabled) is not bool:
+        raise Refusal(K4_INVALID_ARGUMENT, "First-seal enabled must be a boolean.")
+    if not enabled:
+        _check_seam(_closing_line_state(root), f"the closing line for {str(root)!r}")
     receipts = PC.receipts_path(ledger)
     end = _whole_date(args.to_date)
     if end is None:
@@ -331,16 +574,25 @@ def _run(args, paths, ledger, clock):
     if not run_id:
         raise Refusal(K4_INVALID_ARGUMENT, "--run-id must be nonempty.")
 
-    _check_seam(_first_seal_state(root, ledger), f"first-seal evidence for {str(ledger)!r}")
-    targets = _ledger_targets(ledger)
-    if _has_receipts(receipts):
-        raise Refusal(BACKLOG_CLOSED, f"The receipts file {str(receipts)!r} contains a seal receipt.")
+    if enabled:
+        choice = _first_seal_decision(first_seal_context, paths, ledger, first_seal_attempt)
+        state = "absent" if choice.backlog == "open" else choice.backlog
+        _check_seam(state, "stream-bound first-seal evidence")
+        targets, known = choice.ledger_targets, choice.known
+    else:
+        _check_seam(_first_seal_state(root, ledger), f"first-seal evidence for {str(ledger)!r}")
+        targets = _ledger_targets(ledger)
+        if _has_receipts(receipts):
+            raise Refusal(BACKLOG_CLOSED, f"The receipts file {str(receipts)!r} contains a seal receipt.")
     if targets and end >= date.fromisoformat(min(targets)[0]):
         raise Refusal(K4_END_AT_OR_AFTER_SEAL,
                       f"--to-date reaches a target date in the sealed ledger {str(ledger)!r}.")
     _check_floor_lock(PC.lock_path(log))
-    known = _read_floor_log(log)
-    frontier = _frontier_date(paths["current"], today)
+    if enabled:
+        frontier = _frontier_date(paths["current"], today, lineage=first_seal_context.binding.lineage)
+    else:
+        known = _read_floor_log(log)
+        frontier = _frontier_date(paths["current"], today)
     if (end - frontier).days > _date_limit():
         raise Refusal(K4_DATE_LIMIT_EXCEEDED, "The requested date range exceeds the K4 date limit.")
 
@@ -364,7 +616,25 @@ def _run(args, paths, ledger, clock):
     return result
 
 
-def main(argv=None, *, clock=lambda: datetime.now(timezone.utc)):
+def main(argv=None, *, clock=lambda: datetime.now(timezone.utc),
+         first_seal_context=None, first_seal_attempt=None):
+    """The enabled caller supplies a verified context and a callable attempt reader.
+
+    The reader supplies all Step 6 starts in every cycle that could write this
+    stream, with verified stream, lineage, draw, journal, child and argv digest.
+    Supply a tuple of FirstSealAttempt references, or None for verified absence.
+    Step 6 must write first_seal_binding, and the caller must supply draw-specific
+    entry close times and setup headers for ledger, receipts and floor. Restore
+    the enabled closing-line check and use the snapshot and sibling checks together.
+    Refuse both closed and unknown. Persist the unknown notice through a writer
+    that accepts its code. Resolve the practice-stream restriction and the item 6
+    bootstrap and backlog release lines before enabling that caller. The release
+    caller takes stage, grade and ledger locks in that order, even when the
+    ledger file does not exist, and holds them through the pointer move and
+    the sync of its directory. Integrate the sibling reader without a circular import.
+    Under the held ledger lock, call `_first_seal_decision` and `_sibling_seal_evidence`
+    directly because `main()` takes the same lock again and would wait for itself.
+    """
     parser = Parser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--root", required=True, type=Path)
     parser.add_argument("--to-date", required=True)
@@ -379,10 +649,15 @@ def main(argv=None, *, clock=lambda: datetime.now(timezone.utc)):
         if (not root.is_dir() or root == _REPO or root in _REPO.parents
                 or (root / LEGACY_ALIAS_NAME).exists() or log.parent.is_symlink()):
             raise Refusal(K4_INVALID_ARGUMENT, f"The stream root {str(root)!r} is not eligible for K4.")
-        if _resolve_path(ledger) != log.parent / "sealed_pools.jsonl":
+        if (isinstance(first_seal_context, PC.FirstSealContext)
+                and first_seal_context.enabled is True and ledger.is_symlink()):
+            raise Refusal(ERROR_BACKLOG_STATE_UNKNOWN, "The sealed ledger path is a symbolic link.")
+        ledger_location = _resolve_path(ledger)
+        if ledger_location != log.parent / "sealed_pools.jsonl":
             raise Refusal(K4_INVALID_ARGUMENT,
                           "--sealed-ledger must resolve to predictions/sealed_pools.jsonl under --root.")
-        single_link_paths = (log, ledger, PC.receipts_path(ledger), PC.lock_path(log))
+        data_paths = (log, ledger, PC.receipts_path(ledger))
+        single_link_paths = (*data_paths, PC.lock_path(log))
         with ExitStack() as stack:
             try:
                 _check_paths((paths["current"], PC.lock_path(ledger), *single_link_paths),
@@ -393,7 +668,8 @@ def main(argv=None, *, clock=lambda: datetime.now(timezone.utc)):
                 _check_setup_record(root)
                 raise
             _check_setup_record(root)
-            result = _run(args, paths, ledger, clock)
+            result = _run(args, paths, ledger, clock, first_seal_context=first_seal_context,
+                          first_seal_attempt=first_seal_attempt)
     except Refusal as exc:
         notice = _owner_notice_preview() if exc.code == ERROR_BACKLOG_STATE_UNKNOWN else ""
         print(f"{exc.code}{notice} {exc}", file=sys.stderr)

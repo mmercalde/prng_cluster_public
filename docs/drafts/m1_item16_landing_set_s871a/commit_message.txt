@@ -1,0 +1,3 @@
+M1 item 16 with item 18: the learning loop can take a real draw by itself from the check to the next sealed pool, OFF (loop_real_mode); one failed look at a file costs one look and no second seal, and no backlog version is released by the loop after the first seal (Claude l167a, l171a, l172a, l174a, l199a, Codex item 18; attacks l163a, l170a, l173a; Beta X-M1-ITEM16 R1, its five LIVE objections closed; read l205a BREAK 0; two fixes l215a: a whole seal wins when two records are lost, a missing grade is known with item 24 on; only the loop's own call has every new draw graded, a plain Chapter 13 call stays as on main, s895a; new row B238, rows B8, B176, B226 noted; record docs/drafts/m1_item16_landing_set_s871a)
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>

@@ -89,6 +89,9 @@ import json
 import os
 import re
 import sys
+from collections import Counter
+from collections.abc import Mapping
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from functools import lru_cache
 from pathlib import Path
@@ -506,6 +509,10 @@ def read_receipts(path):
     """fix 4 (F1): {(ledger_line, line_sha256): earliest durable_utc} from a receipt file. The open
     tail and every line that is not a well-formed receipt are not receipts (they are ignored)."""
     closed, _tail = _jsonl_closed_lines(path)
+    return _receipt_times(closed)
+
+
+def _receipt_times(closed):
     out = {}
     for _n, line in closed:
         try:
@@ -521,6 +528,10 @@ def read_receipts(path):
         if k not in out or parse_utc(du) < parse_utc(out[k]):
             out[k] = du
     return out
+
+
+def _effective_seal_time(sealed, generated):
+    return max(sealed, generated)
 
 
 # ------------------------------------------------------------ owner notice (row B133) ----
@@ -1227,6 +1238,398 @@ def _check_shape(r, mode):
     return None
 
 
+# U8 package A. Callers take the seal lock before building the snapshot.
+@dataclass(frozen=True)
+class FirstSealBinding:
+    stream_id: str
+    role: str
+    workspace: Path
+    lineage: str
+
+    def identity(self):
+        return {"stream_id": self.stream_id, "role": self.role,
+                "workspace": str(self.workspace), "lineage": self.lineage}
+
+
+@dataclass(frozen=True)
+class FirstSealContext:
+    """Verified stream identity and target-specific entry-close times from the caller."""
+    binding: FirstSealBinding
+    entry_close: Mapping
+    enabled: bool = False
+
+
+@dataclass(frozen=True)
+class FirstSealAttempt:
+    """Verified child, cycle journal and its stream, draw, arms and argv digest.
+
+    The caller verifies the journal path and starting boundary and that argv
+    names the ledger and pointer. Use journal=None for an unavailable journal.
+    """
+    binding: FirstSealBinding
+    cycle: str
+    target: tuple
+    arms: tuple
+    child: str
+    argv_sha256: str
+    journal: bytes | None
+
+
+@dataclass(frozen=True)
+class FirstSealDecision:
+    backlog: str
+    finding: str
+    target: tuple | None = None
+    arm: str | None = None
+    faults: tuple = ()
+    ledger_targets: tuple = ()
+    known: OutcomeKnown | None = None
+    evidence: str | None = None
+
+
+def _seal_strict_object(raw):
+    def unique(pairs):
+        obj = dict(pairs)
+        if len(obj) != len(pairs):
+            raise ValueError("duplicate JSON key")
+        return obj
+
+    def invalid_constant(value):
+        raise ValueError(f"invalid JSON constant {value}")
+
+    obj = json.loads(raw.decode("ascii"), object_pairs_hook=unique,
+                     parse_constant=invalid_constant)
+    if not isinstance(obj, dict):
+        raise ValueError("expected a JSON object")
+    return obj
+
+
+def _seal_closed_rows(raw, *, header=False, floor=False, cuts=None):
+    """Keep physical line numbers and retain faults alongside still-readable rows."""
+    if not raw:
+        return [], "missing"
+    *lines, tail = raw.split(b"\n")
+    fault = "torn" if tail else None
+    if header and (not lines or not is_setup_header(lines[0])):
+        fault = "setup"
+    rows = []
+    for number, line in enumerate(lines, 1):
+        if header and number == 1 and is_setup_header(line):
+            continue
+        prefix, marker, remainder = line.partition(TORN_CLOSER[:-1])
+        if marker and not remainder and prefix.startswith(b"{") and prefix.isascii():
+            if cuts is not None and number > 1:
+                cuts[number] = (prefix, line)
+            elif not floor:
+                fault = "malformed"
+            continue
+        try:
+            rows.append((number, line, _seal_strict_object(line)))
+        except (ValueError, RecursionError):
+            fault = "malformed"
+    if cuts is not None and tail.startswith(b"{") and tail.isascii() and fault == "torn":
+        cuts[len(lines) + 1] = (tail,)
+        fault = None
+    return rows, fault
+
+
+def _seal_target(value):
+    if isinstance(value, (list, tuple)) and len(value) == 2 and valid_target(*value):
+        return tuple(value)
+    return None
+
+
+def _seal_digest(value):
+    return isinstance(value, str) and _SHA_RE.fullmatch(value) is not None
+
+
+def _seal_time(value):
+    try:
+        return parse_utc(value)
+    except OverflowError:
+        return None
+
+
+def _seal_receipt_time(row):
+    if (isinstance(row, dict) and row.get("schema") == SCHEMA_SEAL_RECEIPT
+            and type(row.get("ledger_line")) is int and row["ledger_line"] >= 1
+            and _seal_digest(row.get("line_sha256")) and _seal_digest(row.get("record_sha256"))):
+        return _seal_time(row.get("durable_utc"))
+    return None
+
+
+def _seal_receipt_prefix(prefix, number, digest, pool):
+    # append_records writes canonical JSON. The clock is the first field and
+    # may itself be cut before the receipt identifies its pool.
+    start = b'{"durable_utc":"'
+    if len(prefix) <= len(start):
+        return start.startswith(prefix)
+    if not prefix.startswith(start):
+        return False
+    stamp, quote, _ = prefix[len(start):].partition(b'"')
+    if not quote:
+        shape = re.sub(rb"[0-9]", b"0", stamp)
+        return any(form.startswith(shape) for form in
+                   (b"0000-00-00T00:00:00Z", b"0000-00-00T00:00:00.000000Z"))
+    when = stamp.decode("ascii")
+    if _seal_time(when) is None:
+        return False
+    row = dict(schema=SCHEMA_SEAL_RECEIPT, ledger_line=number, line_sha256=digest,
+               record_sha256=pool["record_sha256"], durable_utc=when)
+    return canonical_json(row).encode("ascii").startswith(prefix)
+
+
+def _seal_pool(row, binding):
+    try:
+        if (_check_shape(row, "live")
+                or ("first_seal_binding" in row and row["first_seal_binding"] != binding)):
+            return None
+        if not row.get("abstain"):
+            values, _, _ = validate_pool_values(row["pool"])
+            if not values or row.get("k_distinct", len(values)) != len(values):
+                return None
+        return row["target"]["date"], row["target"]["session"]
+    except (PoolValueError, ValueError, TypeError, OverflowError, RecursionError):
+        return None
+
+
+def _seal_child_end(events, cutoff, *, expected_digest=None):
+    intent = events[0]
+    argv = intent.get("argv")
+    digest = intent.get("argv_sha256")
+    if (intent.get("event") != "intent"
+            or intent.get("kind") != "step" or intent.get("step") != 6
+            or not isinstance(argv, list) or not argv
+            or not all(isinstance(arg, str) for arg in argv)
+            or (expected_digest is not None and digest != expected_digest)
+            or sha256_bytes(json.dumps(argv, sort_keys=True, separators=(",", ":"),
+                                       ensure_ascii=True).encode("ascii")) != digest
+            or type(intent.get("parent_pid")) is not int or intent["parent_pid"] <= 0):
+        return None
+    times = [_seal_time(row.get("time_utc")) for row in events]
+    if any(stamp is None for stamp in times) or times != sorted(times):
+        return None
+    sequence = [row.get("event") for row in events]
+    if sequence == ["intent", "launch_failed"]:
+        return "launch_failed"
+    if sequence != ["intent", "started", "ended"]:
+        return None
+    _, start, end = events
+    if (any(type(start.get(field)) is not int or start[field] <= 0
+            for field in ("pid", "pgid"))
+            or not isinstance(start.get("start"), str) or not start["start"].isdigit()
+            or type(end.get("rc")) is not int):
+        return None
+    if end["rc"] == 5:
+        return 5
+    if end["rc"] in (0, 3) and times[-1] < cutoff:
+        return end["rc"]
+    return None
+
+
+def _seal_attempt_end(attempt, cutoff):
+    rows, fault = _seal_closed_rows(attempt.journal)
+    if fault or any(row.get("schema") != "tfm.loop.child.v1"
+                    or not isinstance(row.get("key"), str) for _, _, row in rows):
+        return None
+    children = {}
+    for _, _, row in rows:
+        children.setdefault(row["key"], []).append(row)
+    if attempt.child not in children:
+        return None
+
+    return {child: _seal_child_end(events, cutoff, expected_digest=(
+                attempt.argv_sha256 if child == attempt.child else None))
+            for child, events in children.items()
+            if child == attempt.child or events[0].get("event") != "intent"
+            or (events[0].get("kind"), events[0].get("step")) == ("step", 6)}
+
+
+_ATTEMPT_UNAVAILABLE = object()
+
+
+def classify_first_seal(context, *, ledger, receipts, floor, attempt=_ATTEMPT_UNAVAILABLE):
+    """Classify a consistent snapshot without file I/O.
+
+    Pass a tuple of references, one per Step 6 child in every cycle journal.
+    A single reference describes a journal whose children share a draw and arms.
+    Pass attempt=None only when a working reader verifies no attempt exists.
+    Omit attempt when the reader is absent or unable to read its evidence.
+    """
+    if (not isinstance(context, FirstSealContext) or context.enabled is not True
+            or not isinstance(context.entry_close, Mapping)
+            or any(not _seal_target(key) or not _seal_time(stamp)
+                   for key, stamp in context.entry_close.items())):
+        return FirstSealDecision("unknown", "none", faults=("context",))
+    if not isinstance(context.binding, FirstSealBinding):
+        return FirstSealDecision("unknown", "first_seal_unknown", faults=("stream_binding_missing",))
+    identity = context.binding.identity()
+    cuts = {}
+    ledger_rows, ledger_fault = _seal_closed_rows(ledger, header=True, cuts=cuts)
+    pools = {}
+    for number, raw, row in ledger_rows:
+        target = _seal_pool(row, identity)
+        if target is None:
+            ledger_fault = "malformed"
+        else:
+            pools[number] = (sha256_bytes(raw), row, target)
+
+    floor_rows, floor_fault = _seal_closed_rows(floor, header=True, floor=True)
+    known_stamps = {}
+    intents, resolved = set(), set()
+    for _, _, row in floor_rows:
+        schema = row.get("schema")
+        if schema == SCHEMA_OUTCOME_KNOWN_INTENT:
+            run_id, source = row.get("run_id"), row.get("source")
+            if (isinstance(run_id, str) and run_id and _seal_time(row.get("t_req"))
+                    and isinstance(source, str) and INTAKE_SOURCE_RE.fullmatch(source)):
+                intents.add(run_id)
+            else:
+                floor_fault = "malformed"
+            continue
+        if schema == SCHEMA_OUTCOME_KNOWN_DONE:
+            run_id, resolves = row.get("run_id"), row.get("resolves")
+            if (isinstance(run_id, str) and run_id and isinstance(resolves, list)
+                    and all(isinstance(item, str) and item for item in resolves)
+                    and run_id in resolves and all(type(row.get(field)) is int and row[field] >= 0
+                                                   for field in ("keys_read", "keys_written"))):
+                resolved.update(resolves)
+            else:
+                floor_fault = "malformed"
+            continue
+        key = _seal_target((row.get("date"), row.get("session")))
+        when = _seal_time(row.get("known_utc"))
+        if (row.get("schema") != SCHEMA_OUTCOME_KNOWN or not key or not when
+                or row.keys() - OUTCOME_KNOWN_FIELDS
+                or any(not isinstance(row[field], str) or not row[field]
+                       for field in ("source", "run_id") if field in row)):
+            floor_fault = "malformed"
+        elif key not in known_stamps or when < _seal_time(known_stamps[key]):
+            known_stamps[key] = row["known_utc"]
+    if intents - resolved:
+        floor_fault = "malformed"
+    known = OutcomeKnown(known_stamps)
+
+    receipt_cuts = {}
+    receipt_rows, receipts_fault = _seal_closed_rows(receipts, header=True, cuts=receipt_cuts)
+    matched_rows = []
+    for line_number, raw, row in receipt_rows:
+        if _seal_receipt_time(row) is None:
+            receipts_fault = "malformed"
+            continue
+        pool_line = pools.get(row["ledger_line"])
+        if pool_line is None or (pool_line[0], pool_line[1]["record_sha256"]) != (
+                row["line_sha256"], row["record_sha256"]):
+            receipts_fault = "unmatched"
+        else:
+            matched_rows.append((line_number, raw))
+
+    intact = {}
+    for (number, _), durable in _receipt_times(matched_rows).items():
+        _, pool, target = pools[number]
+        stamp = _effective_seal_time(_seal_time(durable), _seal_time(pool["generated_at_utc"]))
+        cutoff, floor_bound = _seal_time(context.entry_close.get(target)), known.known(target)
+        finding = "proved"
+        if (cutoff and stamp >= cutoff) or (floor_bound and stamp >= floor_bound):
+            finding = "late"
+        elif floor_fault:
+            finding = "backlog_unreadable"
+        elif not cutoff:
+            finding = "missing_entry_close"
+        intact[number] = (finding, target, pool["arm_id"])
+
+    unreceipted = Counter((target, pool["arm_id"]) for number, (_, pool, target) in pools.items()
+                          if number not in intact)
+    if any("first_seal_binding" not in pool for number, (_, pool, _) in pools.items()
+           if number not in intact):
+        ledger_fault = "malformed"
+    faults = [name for name, fault in (("ledger", ledger_fault), ("receipts", receipts_fault),
+                                       ("floor", floor_fault)) if fault]
+    targets = {target for _, _, target in pools.values()}
+    refs = attempt if isinstance(attempt, tuple) else (() if attempt is None else (attempt,))
+    cycles, capacity = {}, Counter()
+    interrupted = 0
+    completed = key = None
+    for ref in refs:
+        if not isinstance(ref, FirstSealAttempt) or ref.binding is None:
+            faults.append("attempt_binding_missing")
+            continue
+        if ref.binding != context.binding:
+            faults.append("attempt_binding_mismatch")
+            continue
+        if not isinstance(ref.arms, tuple) or not ref.arms or any(
+                not isinstance(arm, str) or not arm for arm in ref.arms):
+            faults.append("attempt_arms")
+            continue
+        target = _seal_target(ref.target)
+        key = target
+        cutoff = _seal_time(context.entry_close.get(target))
+        ends = None
+        if (cutoff and isinstance(ref.cycle, str) and ref.cycle
+                and isinstance(ref.child, str) and ref.child and _seal_digest(ref.argv_sha256)
+                and isinstance(ref.journal, bytes)):
+            ends = _seal_attempt_end(ref, cutoff)
+        if ends is None:
+            faults.append("attempt_journal")
+            continue
+        if isinstance(attempt, tuple):
+            journal, children, supplied = cycles.setdefault(ref.cycle, (ref.journal, ends.keys(), set()))
+            if journal != ref.journal or ref.child in supplied:
+                faults.append("attempt_journal")
+            supplied.add(ref.child)
+            ends = {ref.child: ends[ref.child]}
+        for rc in ends.values():
+            if rc == "launch_failed":
+                continue
+            targets.add(target)
+            if rc in (0, 3):
+                completed = target
+            elif rc == 5:
+                interrupted += 1
+                capacity.update((target, arm) for arm in set(ref.arms))
+            else:
+                faults.append("attempt_journal")
+    incomplete = any(children != supplied for _, children, supplied in cycles.values())
+    if incomplete:
+        faults.append("attempt_journal")
+
+    def result(backlog, finding, target=None, arm=None, evidence=None):
+        return FirstSealDecision(backlog, finding, target, arm, tuple(faults),
+                                 tuple(sorted(targets)), known, evidence)
+
+    # A start can write whole lines before its cut. Writing behind that
+    # cut takes another start.
+    unmatched_cut = bool(cuts) and len(cuts) + (max(pools, default=0) > max(cuts)) > interrupted
+    if unmatched_cut and "ledger" not in faults:
+        faults.append("ledger")
+    if receipt_cuts and "receipts" not in faults:
+        # Each interrupted append can leave a cut in one file. Receipt
+        # prefixes must follow ledger order and name distinct unsealed pools.
+        candidates = ((n, digest, pool) for n, (digest, pool, _) in pools.items()
+                      if n not in intact)
+        if (len(cuts) + len(receipt_cuts) > interrupted
+                or not all(any(_seal_receipt_prefix(variants[0], n, digest, pool)
+                               for n, digest, pool in candidates)
+                           for variants in receipt_cuts.values())):
+            faults.append("receipts")
+    if intact:
+        first = next((item for item in intact.values() if item[0] == "proved"), next(iter(intact.values())))
+        return result("closed", *first, "receipt")
+    if completed is not None and not incomplete:
+        return result("closed", "damaged", completed, evidence="step6_end")
+    excess = [pair for pair, count in unreceipted.items() if count > capacity[pair]]
+    if excess:
+        target, arm = excess[0] if len(excess) == 1 else (None, None)
+        return result("unknown", "first_seal_unknown", target, arm, "unreceipted_pool")
+    if interrupted and "attempt_journal" not in faults:
+        return result("unknown" if faults else "open", "interrupted", key, evidence="step6_end")
+    if not faults and not unmatched_cut:
+        return result("open", "none", evidence="no_attempt")
+    return result("unknown", "backlog_unreadable" if key is None and
+                  (ledger_fault or receipts_fault or floor_fault) else "first_seal_unknown",
+                  key, evidence="step6_attempt")
+
+
 def _grade_one(record, gidx, identity, prod_rows, prod_idx_cache, mode, publications=None,
                sealed_utc=None, outcome_known=None):
     if mode not in GRADE_MODES:
@@ -1302,7 +1705,7 @@ def _grade_one(record, gidx, identity, prod_rows, prod_idx_cache, mode, publicat
         if sealed is None:
             return _grade(ERROR_SEAL_UNPROVEN, "no durable seal receipt for this ledger line (the "
                           "append was not shown to have reached disk)", record, identity, **base)
-        seal_t = max(sealed, gen)
+        seal_t = _effective_seal_time(sealed, gen)
         if seal_t >= pub:
             return _grade(ERROR_NOT_FROZEN, "the durable seal time is not before the grading "
                           "version's published_utc", record, identity, **base)
@@ -1724,6 +2127,14 @@ def _end_whole_grade_tail(path):
     return raw.count(b"\n") + 1
 
 
+def _second_try(read, path):
+    """One failed read of a file is a passing fault; what the second one says stands."""
+    try:
+        return read(path)
+    except OSError:
+        return read(path)
+
+
 def _read_seal_files(ledger_path, rpath, existing_grades):
     """row B133: (ledger entries, receipts, file-level damage evidence). A ledger or receipts file
     that cannot be read is evidence, not a crash; so is a receipt naming a line the ledger does not
@@ -1734,7 +2145,7 @@ def _read_seal_files(ledger_path, rpath, existing_grades):
     try:
         if lp.exists() and not lp.is_file():
             raise IsADirectoryError(f"{lp.name} is not a regular file")
-        entries = read_ledger(lp)
+        entries = _second_try(read_ledger, lp)
     except OSError as e:
         entries = []
         damage.append({"code": DMG_LEDGER_UNREADABLE, "file": lp.name, "error": type(e).__name__})
@@ -1742,7 +2153,7 @@ def _read_seal_files(ledger_path, rpath, existing_grades):
     try:
         if rpath.exists() and not rpath.is_file():
             raise IsADirectoryError(f"{rpath.name} is not a regular file")
-        rc = read_receipts(rpath)
+        rc = _second_try(read_receipts, rpath)
     except OSError as e:
         damage.append({"code": DMG_RECEIPTS_UNREADABLE, "file": rpath.name,
                        "error": type(e).__name__})
@@ -2146,6 +2557,10 @@ def grade_sealed_ledger(ledger_path, grades_path, grading_identity, grading_rows
     return {"new": new, "current": [g for _i, g in sorted(latest.values(), key=lambda t: t[0])],
             "all": existing_r + new, "written": bool(write),
             "torn_grade_line": torn, "ledger_open_tail": open_tail,
+            # (arm, date, session) of every whole line of the ledger, as it was read for these grades
+            "sealed_targets": {(o.get("arm_id"), *draw_key(o["target"])) for _n, _s, o, bad in entries
+                               if bad is None and isinstance(o.get("arm_id"), str) and isinstance(o.get("target"), dict)
+                               and valid_target(o["target"].get("date"), o["target"].get("session"))},
             "grade_tail_closed": tail_closed, "seal_file_damage": file_damage,
             "owner_notices_written": len(notices_written),
             "owner_notice_failures": notice_failures,

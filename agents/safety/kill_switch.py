@@ -10,7 +10,7 @@ Version: 3.2.0
 
 from pydantic import BaseModel, Field
 from typing import Dict, Any, List, Optional
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from enum import Enum
 import os
@@ -131,8 +131,17 @@ def _report_lookup(status):
         _alert(f"[WATCHER][HALT] {status.message}")
 
 
-def probe_halt(path=None):
-    """Inspect the durable and transition flags without running resource checks."""
+def _withheld(status):
+    """The same status without what the stop file or the system said: its path and the fixed words."""
+    return replace(status, reason="", error=status.error.partition(":")[0])
+
+
+def probe_halt(path=None, *, withhold_reason=False):
+    """Inspect the durable and transition flags without running resource checks.
+
+    withhold_reason (the loop on a real stream): the reason can name an unreleased draw file, so the
+    alert, the log and the returned status carry the path and the fixed error kind only."""
+    shown = _withheld if withhold_reason else (lambda status: status)
     if path is None:
         path = default_halt_path()
     if _legacy_mode(path):
@@ -140,7 +149,7 @@ def probe_halt(path=None):
     try:
         paths = _halt_paths(path)
     except ValueError as exc:
-        result = HaltStatus(path or HALT_PATH_SETTING, error=str(exc))
+        result = shown(HaltStatus(path or HALT_PATH_SETTING, error=str(exc)))
         _report_lookup(result)
         return result
     results = [_inspect(candidate) for candidate in paths]
@@ -148,11 +157,12 @@ def probe_halt(path=None):
         legacy = results[1]
         results[1] = HaltStatus(legacy.path, present=True, reason=legacy.reason,
                                 error=f"Legacy halt found after cutover: {legacy.message}")
+    results = [shown(result) for result in results]
     for result in results:
         _report_lookup(result)
     if path in _unconfirmed:
-        return HaltStatus(path, present=any(result.present for result in results),
-                          error=_unconfirmed[path])
+        return shown(HaltStatus(path, present=any(result.present for result in results),
+                                error=_unconfirmed[path]))
     return next((result for result in results if result.blocked), results[0])
 
 

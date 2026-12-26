@@ -229,6 +229,10 @@
     "max_streak": 3,
     "cooldown_graded_draws": 3
   },
+  "loop_real_mode": {
+    "description": "[M1 item 16] The loop (--loop) on the real stream. mode on: works only together with configs/real_stream.json and a workspace made by scripts/make_loop_workspace.py create --real. off (default): the loop runs replay workspaces only.",
+    "mode": "off"
+  },
   "step1_loopback": {
     "description": "[B109] A failing window gets a new window search. mode on: when Step 1 or Step 3 ends with fewer than min_own_survivors of the run's OWN survivors (never the cumulative file), or Step 5 exits with step5_all_families_failed_exit_code, WATCHER replaces the failed Step 1 search by a new one with no pins and returns to Step 1, at most max_loopbacks times in a chain (only a search opened by the operator, or a window that passed Step 5, starts a new count), then escalates. With step1_manifest_pin true, WATCHER opens the successor on the newest release. Off or missing mode: loop-back disabled.",
     "mode": "on",

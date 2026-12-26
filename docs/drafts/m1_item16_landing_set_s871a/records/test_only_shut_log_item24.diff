@@ -1,0 +1,35 @@
+--- a/tests/test_loop_real_cycle.py
++++ b/tests/test_loop_real_cycle.py
+@@ -952,10 +952,13 @@
+     assert not blocked and stream.last()["reason"] == "step_failed" and stream.codes() == ["LOOP_CYCLE_STOPPED"]
+ 
+ 
++@pytest.mark.parametrize("stream", ["item 24 off", "item 24 on"], indirect=True)
+ @pytest.mark.parametrize("again", [False, True])
+ def test_a_grade_without_the_outcome_known_log_is_made_again(stream, monkeypatch, again):
+     """The log could not be read during one grade: while that lasts the loop waits, then the version is
+-    graded again. The same fault in that grade too: it stops, he is told, and the written step helps."""
++    graded again. The same fault in that grade too: it stops, he is told, and the written step helps.
++    With item 24 on the release program refuses while the log is shut: the loop ends, he is told, the next start goes on."""
++    refused = not again and (stream.world.repo / "configs/release_wait.json").exists()
+     stream.go()
+     cand, child = stream.stage("2026-01-03"), WL.LoopRunner._run_child
+     log, faults = stream.root / "predictions/outcome_known.jsonl", [1, 1] if again else [1]
+@@ -974,7 +977,7 @@
+         assert stream.last()["reason"] == "outcome_known_log_unreadable" and stream.codes() == ["LOOP_CYCLE_STOPPED"]
+         put_aside(stream, stream.notices()[0]["message"])
+     else:
+-        stream.go()
++        stream.go(expect=2 if refused else 0)
+         assert stream.released() != cand["sha256"] and (stream.cycles()[-1] / "c13_result.json").exists()
+         log.chmod(0o644)
+         stream.go()
+@@ -982,7 +985,7 @@
+     assert stream.last()["state"] == WL.COMPLETE and stream.released() == cand["sha256"]
+     assert dict((k, st) for k, st, _ in stream.grades())[("2026-01-03", "midday")] in ("GRADED_HIT", "GRADED_MISS")
+     assert stream.last("c13_result")["outcome"] == "pending_approval" and len(stream.seals()) == 2
+-    assert len(stream.codes()) == again
++    assert [c for c in stream.codes() if c != "RELEASE_EVIDENCE_FAULT"] == ["LOOP_CYCLE_STOPPED"] * again + ["LOOP_REAL_REFUSED"] * refused
+ 
+ 
+ @pytest.mark.parametrize("how", ["exit 1", "the loop died"])

@@ -26,16 +26,19 @@ open tail classified before any seal retry (Finding 2), and the stream bound at 
 
 Nothing here measures hit rate. Every cycle is labelled DEVELOPMENT_DATA.
 """
+import errno
 import fcntl
 import hashlib
 import json
 import os
 import re
 import shlex
+import signal
 import subprocess
 import sys
+import threading
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 # --------------------------------------------------------------------------- names ----
@@ -93,6 +96,7 @@ C13_FLAG_RESULT = "--result-json"
 C13_FLAG_RESULT_ID = "--loop-cycle-id"
 C13_FLAG_REQUESTS = "--approval-requests"
 C13_FLAG_AUDIT_PATH = "--audit-request-path"
+C13_FLAG_RETRY = "--loop-cycle-retry"
 C13_RESULT_SCHEMA = "tfm.c13.once_result.v1"   # lane G draft, 2026-11-30
 C13_AUDIT_STATUS = "audit_only"
 
@@ -107,8 +111,11 @@ COMPLETE_ABSTAINED_RECOVERED = "COMPLETE_ABSTAINED_RECOVERED"
 STOPPED = "STOPPED"
 ABANDONED_BEFORE_GRADE = "ABANDONED_BEFORE_GRADE"
 APPROVAL_STALE = "APPROVAL_STALE"
+# [M1 item 16] real mode only: the cycle is over without a whole seal (too late for the draw, or a
+# seal cut short), and the next version goes on
+COMPLETE_UNSEALED = "COMPLETE_UNSEALED"
 HANDING_STATES = (COMPLETE, COMPLETE_ABSTAINED, COMPLETE_RECOVERED, COMPLETE_ABSTAINED_RECOVERED,
-                  APPROVAL_STALE)
+                  APPROVAL_STALE, COMPLETE_UNSEALED)
 TERMINAL_STATES = HANDING_STATES + (STOPPED, ABANDONED_BEFORE_GRADE)
 
 # approval.json states
@@ -128,6 +135,25 @@ FOREIGN_SEAL = "FOREIGN_SEAL"
 
 LABEL_DEV = "DEVELOPMENT_DATA"
 LABEL_DEMO = "DISPATCH_DEMONSTRATION"
+LABEL_REAL = "REAL_STREAM"
+
+# [M1 item 16] the switch of real mode: watcher_policies.json, block "loop_real_mode", "mode": "on"
+POLICIES_NAME = "watcher_policies.json"
+REAL_SWITCH = "loop_real_mode"
+VERIFY_SCRIPT = os.path.join("scripts", "verify_dataset_publication.py")    # item 7's two checks
+PREVIEW_SCRIPT = "chapter_13_diagnostics.py"
+RELEASE_SCRIPT = os.path.join("scripts", "stage_release.py")                # item 6: status, release
+CHILD_MARK = "TFM_LOOP_CHILD"                   # real mode, in every child's environment: which loop process started it
+MARKS_NAME = "marks"                            # <workspace>/loop_runs: the file look's own marks
+STEP6_ENDED = "ended_by_the_loop"               # the loop ended it: Step 6 at the draw time, a silent rebuild step at its limit
+STANDING_NAME = "real_standing.json"            # <workspace>/loop_runs: since when a fault or a wait stands
+REAL_STOPS = {                                  # what the release program refuses -> (code, what he reads)
+    "REAL_LINEAGE": ("lineage_correction", "the staged version belongs to another lineage"),
+    "REAL_LINEAGE_UNPROVEN": ("lineage_unproven", "the staged version does not follow from the released one"),
+    "STAGE_REPORT_MISMATCH": ("STAGE_REPORT_MISMATCH",
+                              "the stage report of the staged version is missing or changed; by hand: put the "
+                              "report back that the candidate pointer names in its notes, with the same sha256"),
+}
 
 
 class LoopRefusal(Exception):
@@ -137,6 +163,11 @@ class LoopRefusal(Exception):
         super().__init__(f"{code}: {detail}" if detail else code)
         self.code = code
         self.detail = detail
+
+
+class Waiting(Exception):
+    """[M1 item 16] Real mode: nothing more to do now ("halt", or what is waited for). The open cycle
+    stays as it is, and the next look goes on with it."""
 
 
 # --------------------------------------------------------------------------- I/O ----
@@ -266,6 +297,8 @@ class Workspace:
         self.released_names = set()
         self.withheld_digests = set()
         self.withheld_beside = {}       # withheld digest -> (name, sha256) it stood beside, each pair
+        # [M1 item 16] item 6's binding of the real stream; None on a replay workspace
+        self.real = None
 
     @property
     def ledger(self):
@@ -299,8 +332,10 @@ def load_workspace(cwd=None):
                           "scripts/make_loop_workspace.py, never by --loop")
     if not isinstance(marker, dict) or marker.get("schema") != SCHEMA_WORKSPACE:
         raise LoopRefusal("NOT_A_LOOP_WORKSPACE", f"marker schema is not {SCHEMA_WORKSPACE}")
-    if marker.get("mode") != "replay":
-        raise LoopRefusal("WORKSPACE_MODE", f"mode {marker.get('mode')!r}; v1 runs replay only")
+    real = real_binding(root, marker)
+    if marker.get("mode") != "replay" and real is None:
+        raise LoopRefusal("WORKSPACE_MODE", f"mode {marker.get('mode')!r}; " + (
+            real_fault(root) if real_switch_on(root, marker) else "v1 runs replay only"))
     if not marker.get("workspace") or _real(marker["workspace"]) != root:
         raise LoopRefusal("WORKSPACE_PATH_MISMATCH",
                           f"marker names {marker.get('workspace')!r}, cwd is {root}")
@@ -310,7 +345,218 @@ def load_workspace(cwd=None):
         raise LoopRefusal("WORKSPACE_STREAM_UNDECLARED",
                           "marker 'stream' must name stream_id, watch_pointer and ledger_dir")
     require_execution_set(marker)
-    return Workspace(root, marker)
+    ws = Workspace(root, marker)
+    ws.real = real
+    return ws
+
+
+# --------------------------------------------------------------------------- real stream ----
+# [M1 item 16, part 1] Real mode is on only when all three hold: the switch, configs/real_stream.json
+# as item 6 reads it, and a marker that scripts/make_loop_workspace.py create --real wrote. A replay
+# marker asks none of this, and nothing below is imported for it.
+def real_binding(root, marker):
+    """Item 6's binding (scripts/stage_release.py load_real_binding) when real mode is on, else None."""
+    if not real_switch_on(root, marker):
+        return None
+    from scripts.make_loop_workspace import stage_release
+    SR = stage_release()
+    try:
+        return SR.load_real_binding(root)
+    except SR.Refused:
+        return None
+
+
+def real_switch_on(root, marker):
+    if marker.get("mode") != "real":
+        return False
+    from chapter_13_triggers import read_trigger_policy
+    block = read_trigger_policy(os.path.join(root, POLICIES_NAME)).get(REAL_SWITCH)
+    return isinstance(block, dict) and block.get("mode") == "on"
+
+
+def real_fault(root):
+    """The switch is on and item 6's loader refused: what is wrong, in one sentence. Only words and
+    fixed names, never the text of a file."""
+    from scripts.make_loop_workspace import stage_release
+    from utils import gate_reservation
+    SR = stage_release()
+    path = os.path.join(root, SR.REAL_CONFIG_REL)
+    said = f"the switch {REAL_SWITCH} is on, but "
+    if not os.path.lexists(path):
+        return said + f"{SR.REAL_CONFIG_REL} is not there"
+    doc, _ = read_json(path)
+    if not isinstance(doc, dict):
+        return said + f"{SR.REAL_CONFIG_REL} cannot be read"
+    home, delay = doc.get("root"), doc.get("delay_config")
+    if isinstance(home, str) and os.path.isabs(home):
+        if not os.path.lexists(home):
+            return said + "the stream's root folder is not there"
+        if os.path.realpath(home) != home:
+            return said + "the stream's root folder is reached through a link"
+        if not os.path.isdir(home):
+            return said + "the stream's root is no folder"
+    if isinstance(delay, str) and not os.path.isfile(os.path.join(root, delay)):
+        return said + "the delay file it names is not there"
+    try:
+        gate_reservation.load_reservation(os.path.join(root, gate_reservation.DEFAULT_CONFIG_REL))
+    except Exception:  # noqa: BLE001 - its text could quote the file
+        return said + f"the reservation in {gate_reservation.DEFAULT_CONFIG_REL} is missing or cannot be read"
+    return said + f"a field of {SR.REAL_CONFIG_REL} is missing or wrong"
+
+
+def require_real_binding(ws):
+    """The marker against the config of this start: the config's sha256 and the root's real path, then
+    every stream path. Device and inode are not compared (a restart or a restore changes them)."""
+    from scripts.make_loop_workspace import real_marker
+    now = real_marker(ws.real)
+    pinned = ws.marker.get("real")
+    if not isinstance(pinned, dict) or any(pinned.get(k) != now["real"][k]
+                                           for k in ("root", "config_sha256")):
+        raise LoopRefusal("REAL_BINDING_CHANGED",
+                          "configs/real_stream.json or the stream's root is not the one this workspace "
+                          "was set up with; set up a new one with make_loop_workspace.py create --real")
+    if ws.marker["stream"] != now["stream"]:
+        raise LoopRefusal("STREAM_CROSSED", "the marker's stream is not the one of configs/real_stream.json")
+    require_plain_files(ws)
+
+
+def require_plain_files(ws):
+    """The three files that say what is released are plain files of the root, by item 6's own rule
+    (_isolated_file); the readers of utils/dataset_release.py would follow a link. A file that is
+    not there passes."""
+    from scripts.make_loop_workspace import stage_release
+    SR = stage_release()
+    p = SR.stream_paths(ws.real.root)
+    for path in (p["current"], p["candidate"], p["release"]):
+        try:
+            SR._isolated_file(path)
+        except (SR.Refused, OSError, RuntimeError):
+            text = f"{path.name} is a link, has a second name or is no plain file; it was not read"
+            write_notice(ws, "LOOP_STREAM_FILE_NOT_PLAIN", text, file=path.name,
+                         since=standing_since(ws, f"not_plain:{path.name}"))
+            raise LoopRefusal("STREAM_FILE_NOT_PLAIN", text) from None
+        standing_over(ws, f"not_plain:{path.name}")
+
+
+def require_set_up(ws):
+    """The ledger, the receipts file and the floor log each begin with the set-up header line (row B176). A
+    file that does not open, or that is gone after the loop has known it, is the file look's (_need_files)."""
+    import pool_contract as PC
+    for path in (ws.ledger, ws.receipts, ws.known_log):
+        name = os.path.basename(path)
+        try:
+            with open(path, "rb") as f:
+                line = f.readline(PC.SETUP_HEADER_LEN + 1)
+        except FileNotFoundError:
+            if os.path.exists(os.path.join(ws.runs_dir, MARKS_NAME, name + ".mark.json")):
+                continue
+            line = b""
+        except OSError:
+            continue
+        if line.endswith(b"\n") and PC.is_setup_header(line[:-1]):
+            standing_over(ws, f"not_set_up:{name}")
+            continue
+        text = f"{name} does not begin with the set-up header line, so " + (
+            "it is damaged, for the loop has worked on this stream before; repair the file and do not run the set-up command"
+            if any(os.path.exists(x) for x in (os.path.join(ws.runs_dir, MARKS_NAME, name + ".mark.json"),
+                                               os.path.join(ws.ledger_dir, BINDING_NAME)))
+            else "it is not set up; the set-up command of row B176 writes it, once, before the first stage")
+        write_notice(ws, "LOOP_REAL_REFUSED", f"The loop does not go on: {text}.", fault="STREAM_FILES_NOT_SET_UP",
+                     file=name, since=standing_since(ws, f"not_set_up:{name}"))
+        raise LoopRefusal("STREAM_FILES_NOT_SET_UP", text)
+
+
+def standing_since(ws, what, about=None):
+    """Since when this fault or wait stands (about the same thing). With it in a notice, one event has
+    one notice, and the same fault after a repair is a new event."""
+    import pool_contract as PC
+    path = os.path.join(ws.runs_dir, STANDING_NAME)
+    doc, _ = read_json(path)
+    doc = doc if isinstance(doc, dict) else {}
+    one = doc.get(what)
+    if not (isinstance(one, dict) and one.get("about") == about and PC.parse_utc(one.get("since"))):
+        doc[what] = one = {"about": about, "since": PC.utc_now_z()}
+        os.makedirs(ws.runs_dir, exist_ok=True)
+        write_json_atomic(path, doc)
+    return one["since"]
+
+
+def standing_about(ws, what):
+    """What this standing fault is about, or "" when none stands."""
+    doc, _ = read_json(os.path.join(ws.runs_dir, STANDING_NAME))
+    one = doc.get(what) if isinstance(doc, dict) else None
+    return one.get("about") if isinstance(one, dict) else ""
+
+
+def standing_over(ws, what):
+    path = os.path.join(ws.runs_dir, STANDING_NAME)
+    doc, _ = read_json(path)
+    if isinstance(doc, dict) and doc.pop(what, None) is not None:
+        write_json_atomic(path, doc)
+
+
+def require_released(ws, sha256):
+    """Real mode: this process opens no version that is not released; unknown is not released."""
+    if not version_released(ws, sha256):
+        raise LoopRefusal("VERSION_NOT_RELEASED", "the loop opens a version after its release only")
+
+
+def write_notice(ws, code, message, **facts):
+    """One line in the stream's owner notices, through the writer the release uses
+    (pool_contract.append_owner_notice; the same facts give no second line). The line keeps real
+    names (item 16, L2). Returns its notice_key, or None when it could not be written."""
+    import pool_contract as PC
+    from scripts.make_loop_workspace import stage_release
+    SR = stage_release()
+    core = dict(facts, code=code)
+    path = SR.stream_paths(ws.real.root)["notices"]
+    notice = dict(core, schema=PC.SCHEMA_OWNER_NOTICE, notice_key=sha256_obj(core),
+                  noted_at_utc=PC.utc_now_z(), written_by="watcher", message=message)
+    try:
+        for f in (path, Path(PC.lock_path(path))):
+            SR._isolated_file(f)
+        ws.notice_is_new = PC.append_owner_notice(path, notice)
+    except (SR.Refused, OSError, RuntimeError):
+        return None
+    return notice["notice_key"]
+
+
+def shown_notice(ws, key, released):
+    """The written notice as it may be shown: a version that is not released goes by its label."""
+    from utils import owner_notice as ON
+    path = os.path.join(ws.ledger_dir, ON.OWNER_NOTICES_NAME)
+    try:
+        for n in ON.read_owner_notices(Path(path)):
+            if n.get("notice_key") == key:
+                return canonical(ON.notice_for_output(n, released=released, practice=False))
+    except (ON.NoticeValidationError, ON.NoticeWriteError):
+        pass
+    return "written, and it cannot be shown"
+
+
+def real_of(ws):
+    """The real stream's binding, or None (replay, or an object that knows no real mode)."""
+    return getattr(ws, "real", None)
+
+
+def stream_home(ws):
+    """The folder that must hold every stream file: the real root, or the workspace itself."""
+    return ws.root if real_of(ws) is None else str(ws.real.root)
+
+
+def stream_label(ws):
+    return LABEL_DEV if real_of(ws) is None else LABEL_REAL
+
+
+def require_manual_route(ws):
+    """--approve-loop and --reject-loop in real mode are the person's route: they follow Chapter 13's
+    approver switch (trigger_approver, item 25). The stop is not asked here and always remains."""
+    if ws.real is None:
+        return
+    from chapter_13_triggers import read_trigger_policy, select_trigger_approver
+    if select_trigger_approver(read_trigger_policy(os.path.join(ws.root, POLICIES_NAME))) != "person":
+        raise LoopRefusal("MANUAL_ROUTE_CLOSED", "trigger_approver says WATCHER approves; "
+                                                 "--approve-loop and --reject-loop are the person's")
 
 
 def require_execution_set(marker):
@@ -571,7 +817,11 @@ def bind_stream(ws, watch_pointer_arg=None, ledger_dir_arg=None):
     and grade output to the declared stream, before any file changes (R3 Finding 1; K125 Q3).
     Refused: a pointer or ledger dir that is not the marker's (partly crossed), both from another
     stream (fully crossed), anything outside the workspace, a ledger dir bound to another stream,
-    or a ledger with records and no binding. Returns the binding to write on success."""
+    or a ledger with records and no binding. Returns the binding to write on success.
+    [M1 item 16] On a real workspace the marker must first match the real stream of this start, and
+    the files must lie inside the real root instead of the workspace."""
+    if real_of(ws) is not None:
+        require_real_binding(ws)
     crossed = []
     if watch_pointer_arg is not None and _real(watch_pointer_arg) != ws.watch_pointer:
         crossed.append(f"--loop-watch-pointer {watch_pointer_arg!r} != declared {ws.watch_pointer}")
@@ -582,8 +832,10 @@ def bind_stream(ws, watch_pointer_arg=None, ledger_dir_arg=None):
     for name, p in (("watch pointer", ws.watch_pointer), ("publication dir",
                                                          os.path.dirname(ws.watch_pointer)),
                     ("ledger dir", ws.ledger_dir)):
-        if not _inside(p, ws.root):
-            raise LoopRefusal("STREAM_OUTSIDE_WORKSPACE", f"{name} {p} is not inside {ws.root}")
+        if not _inside(p, stream_home(ws)):
+            raise LoopRefusal("STREAM_OUTSIDE_WORKSPACE", f"{name} {p} is not inside {stream_home(ws)}")
+    if real_of(ws) is not None:
+        require_set_up(ws)
     want = {"schema": SCHEMA_BINDING, "stream_id": ws.stream_id, "workspace": ws.root,
             "watch_pointer": ws.watch_pointer, "ledger_dir": ws.ledger_dir,
             "sealed_ledger": ws.ledger, "receipts": ws.receipts, "pool_grades": ws.grades,
@@ -638,6 +890,8 @@ def version_released(ws, sha256):
     """True only when the publication folder's current pointer or release record says so. That folder
     is the one of the pointer the workspace marker declares (bind_stream: "publication dir")."""
     from utils.dataset_release import release_status
+    if ws.real is not None:
+        require_plain_files(ws)
     return release_status(sha256, root=os.path.dirname(ws.watch_pointer)).released is True
 
 
@@ -768,6 +1022,7 @@ class ChildJournal:
     def intent(self, kind, step, argv):
         key = f"{kind}:{step}:{time.time_ns()}:{os.getpid()}"
         append_jsonl(self.path, {"schema": SCHEMA_CHILD, "event": "intent", "key": key,
+                                 **({"mark": os.environ[CHILD_MARK]} if CHILD_MARK in os.environ else {}),
                                  "kind": kind, "step": step, "argv": [str(a) for a in argv],
                                  "argv_sha256": sha256_obj([str(a) for a in argv]),
                                  "parent_pid": os.getpid(), "time_utc": utc_now()})
@@ -791,6 +1046,8 @@ class StepHook:
     """What run_step(_loop=...) receives: the child journal hooks (wa _run_step_streaming) and the
     loop-scoped list keys (wa run_step encoder)."""
     list_keys = LOOP_LIST_KEYS
+    ends_at = timer = None              # real mode: when the step is ended, on time.monotonic()'s clock
+    ended_by_loop = False
 
     def __init__(self, journal, ws=None):
         self.journal = journal
@@ -815,8 +1072,24 @@ class StepHook:
 
     def started(self, key, pid):
         self.journal.started(key, pid)
+        self.ended_by_loop = False
+        if self.ends_at is not None:        # WATCHER looks at its limit only when the step prints a line
+            self.timer = threading.Timer(max(0, self.ends_at - time.monotonic()), self._end, (pid, proc_start_time(pid)))
+            self.timer.daemon = True
+            self.timer.start()
+
+    def _end(self, pid, start):
+        """The time is over and this very child still runs: it and its group are ended."""
+        if start is not None and pid_alive(pid, start):
+            self.ended_by_loop = True
+            try:
+                os.killpg(pid, signal.SIGKILL)
+            except OSError:
+                self.ended_by_loop = False
 
     def ended(self, key, rc):
+        if self.timer is not None:
+            self.timer.cancel()
         self.journal.ended(key, rc)
 
     def launch_failed(self, key, err=""):
@@ -827,10 +1100,39 @@ class StepHook:
         self.refusal = LoopRefusal(code, detail)
 
 
+def _group_lives(pgid, mark):
+    """The child is gone; does its group still work? A group number alone says nothing, for it is given out again.
+    With a mark (real mode) a program in the group must carry it; one that hides counts when it is a step program.
+    Without a mark: a leader there is now another program (the child's start time did not fit)."""
+    try:
+        os.killpg(pgid, 0)
+    except OSError:
+        return False
+    if not mark:
+        return proc_start_time(pgid) is None
+    for d in Path("/proc").iterdir():
+        if not d.name.isdigit():
+            continue
+        cmd = b""
+        try:
+            stat = (d / "stat").read_text()
+            if int(stat[stat.rindex(")") + 2:].split()[2]) != pgid:
+                continue
+            cmd = (d / "cmdline").read_bytes()
+            if f"{CHILD_MARK}={mark}".encode() in (d / "environ").read_bytes().split(b"\0"):
+                return True
+        except PermissionError:
+            if any(x.encode() in cmd for x in _CHILD_SCRIPTS + (RELEASE_SCRIPT,)):
+                return True
+        except (OSError, ValueError, IndexError):
+            continue                # it ended while it was looked at
+    return False
+
+
 def child_states(journal_path):
     """{key: {kind, step, argv, state}} with state ended | launch_failed | alive | dead | unknown.
-    alive: /proc/<pid> with the recorded start time, or the recorded process group still has a
-    member. unknown: an intent with no started line (killed between the two)."""
+    alive: /proc/<pid> with the recorded start time, or a program of the child in the recorded process
+    group (_group_lives). unknown: an intent with no started line (killed between the two)."""
     out = {}
     for o in read_jsonl(journal_path):
         if o.get("schema") != SCHEMA_CHILD or not o.get("key"):
@@ -840,6 +1142,8 @@ def child_states(journal_path):
         ev = o.get("event")
         if ev == "intent":
             e.update(kind=o.get("kind"), step=o.get("step"), argv=o.get("argv"))
+            if o.get("mark"):
+                e["mark"] = str(o["mark"])
         elif ev == "started":
             e.update(pid=o.get("pid"), pgid=o.get("pgid"), start=o.get("start"))
             if e["state"] == "unknown":
@@ -853,11 +1157,7 @@ def child_states(journal_path):
             continue
         alive = pid_alive(e.get("pid"), e.get("start"))
         if not alive and isinstance(e.get("pgid"), int):
-            try:
-                os.killpg(e["pgid"], 0)
-                alive = True
-            except (ProcessLookupError, PermissionError, OSError):
-                alive = False
+            alive = _group_lives(e["pgid"], e.get("mark"))
         e["state"] = "alive" if alive else "dead"
     return out
 
@@ -866,6 +1166,9 @@ _CHILD_SCRIPTS = ("trse_step0.py", "window_optimizer.py", "run_scorer_meta_optim
                   "run_step3_full_scoring.sh", "adaptive_meta_optimizer.py",
                   "meta_prediction_optimizer_anti_overfit.py", "prediction_generator.py",
                   C13_SCRIPT)
+
+
+CHILD_END_SECONDS = 30          # how long an ended child may take to go; one that stays is told, not waited for
 
 
 def _ancestors():
@@ -894,18 +1197,41 @@ def scan_workspace_processes(ws):
             cmd = (d / "cmdline").read_bytes().replace(b"\0", b" ").decode("utf-8", "replace")
         except OSError:
             continue
-        if _inside(cwd, ws.root) and any(s in cmd for s in _CHILD_SCRIPTS):
+        if _inside(cwd, ws.root) and any(os.path.basename(x.strip("'\";")) in _CHILD_SCRIPTS for x in cmd.split()):
             hits.append({"pid": int(d.name), "cmd": cmd[:200]})
     return hits
 
 
-def assert_no_live_children(ws, cycle_dir):
-    """Refuse (and change no record) while any recorded child is alive or unknown."""
+def marked_child_gone(ws, mark):
+    """The loop died between a child's first journal line and its second. True only when no process on this
+    machine carries that loop's mark: it never started, or it has ended. False: one does, or it cannot be told
+    (a step program that does not show its environment, or a copy of the loop that is not its program yet)."""
+    mine, want = _ancestors(), f"{CHILD_MARK}={mark}".encode()
+    for d in Path("/proc").iterdir():
+        if not d.name.isdigit() or int(d.name) in mine:
+            continue
+        cmd = b""
+        try:
+            cmd = (d / "cmdline").read_bytes()
+            if want in (d / "environ").read_bytes().split(b"\0") or (
+                    b"--loop" in cmd.split(b"\0") and _inside(os.readlink(str(d / "cwd")), ws.root)):
+                return False
+        except PermissionError:
+            if any(x.encode() in cmd for x in _CHILD_SCRIPTS + (RELEASE_SCRIPT,)):
+                return False
+        except OSError:
+            continue                # it ended while it was looked at
+    return True
+
+
+def assert_no_live_children(ws, cycle_dir, *, scan=True):
+    """Refuse (and change no record) while any recorded child is alive or unknown. scan: look for others too."""
     if cycle_dir is None:
         return
     states = child_states(os.path.join(cycle_dir, "children.jsonl"))
     alive = [e for e in states.values() if e["state"] == "alive"]
-    unknown = [e for e in states.values() if e["state"] == "unknown"]
+    unknown = [e for e in states.values() if e["state"] == "unknown"
+               and not (e.get("mark") and marked_child_gone(ws, e["mark"]))]
     if alive or unknown:
         code = "CHILD_STILL_RUNNING" if alive else "CHILD_UNKNOWN"
         _refusal_line(cycle_dir, code, [{k: e.get(k) for k in ("key", "kind", "step", "pid",
@@ -913,7 +1239,7 @@ def assert_no_live_children(ws, cycle_dir):
                                         for e in alive + unknown])
         raise LoopRefusal(code, f"{len(alive)} alive, {len(unknown)} unknown in "
                                 f"{cycle_dir}/children.jsonl; nothing is killed, operator decides")
-    stray = scan_workspace_processes(ws)
+    stray = scan_workspace_processes(ws) if scan else None
     if stray:
         _refusal_line(cycle_dir, "CHILD_UNKNOWN", stray)
         # [item 17] a stray command line can name the cycle's version file
@@ -993,6 +1319,8 @@ def write_pre_seal_boundary(cycle_dir, ws):
     after it that are not this cycle's receipt-backed records are unexplained."""
     b = {"ledger": _ledger_stats(ws.ledger), "receipts": _ledger_stats(ws.receipts),
          "time_utc": utc_now()}
+    if real_of(ws) is not None and not b["ledger"]["ends_newline"]:
+        b["ledger"]["lines"] += 1       # an earlier seal was cut there; the writer closes that line
     write_json_atomic(os.path.join(cycle_dir, "pre_seal.json"), b)
     return b
 
@@ -1223,7 +1551,10 @@ def check_grade(ctx, res, ws, workspace_pending=False):
         return "c13_result_malformed", {"sealed_grading": type(sg).__name__}
     ident = {k: (gi.get(k), sg.get(k), want) for k, want in (
         ("grading_version_id", ds["version_id"]), ("grading_dataset_sha256", ds["sha256"]),
-        ("due_target", ctx["graded_draw"]), ("primary_arm", ctx["primary_arm"]),
+        # [M1 item 16] real mode takes the draw from the grader's result: before the release this
+        # process does not open the version, so it cannot name the draw itself
+        ("due_target", ctx["graded_draw"] if real_of(ws) is None else sg.get("due_target")),
+        ("primary_arm", ctx["primary_arm"]),
         ("dataset_pointer", ctx["snapshot_pointer"]["path"]),
         ("sealed_ledger", ctx["stream"]["sealed_ledger"]),
         ("pool_grades", ctx["stream"]["pool_grades"]))}
@@ -1235,7 +1566,11 @@ def check_grade(ctx, res, ws, workspace_pending=False):
         return "identity_mismatch", bad
     dg = sg.get("due_grade")
     exp = ctx["expected_seal"]
-    if exp["kind"] == "none":
+    if real_of(ws) is not None:
+        bad = real_seal_grade(ctx, ws, sg)[1]
+        if bad:
+            return bad
+    elif exp["kind"] == "none":
         # R3 Q2: exactly the expected absence (ERROR_MISSING, primary arm, no ledger line, written
         # by this call) for the pinned identity and due target checked above; nothing else
         ok = (isinstance(dg, dict) and dg.get("state") == "ERROR_MISSING"
@@ -1277,6 +1612,30 @@ def check_grade(ctx, res, ws, workspace_pending=False):
     if workspace_pending:
         return "actionable_request_created", {"path": PENDING_APPROVAL_NAME}
     return None
+
+
+def real_seal_grade(ctx, ws, sealed):
+    """[M1 item 16, REV9 5.4.7 rule 4] The grade of the draw this stream's last seal was for, on this
+    cycle's version: (grade or None, None or (reason, detail)). Odd days do not stop the loop: a draw
+    that is not in the version is PENDING and the loop carries on. Whether a grade may be released is
+    asked by the release program only."""
+    import pool_contract as PC
+    due, exp, ds = sealed.get("due_target"), ctx["expected_seal"], ctx["dataset"]
+    if not isinstance(due, dict) or not PC.valid_target(due.get("date"), due.get("session")):
+        return None, ("c13_result_malformed", {"due_target": due})
+    if exp["kind"] not in ("record", "abstain"):
+        return None, None
+    t = exp["target"]
+    g = PC.governing_grade(PC.key_grade_lines(PC._read_grades(ws.grades), t["date"], t["session"],
+                                              ctx["primary_arm"], ds["version_id"], ds["sha256"]))
+    if g is None:
+        return None, ("grade_not_counted", {"expected": exp, "why": "no governing grade on this version"})
+    # a grade of the whole draw (a damaged seal) names no line
+    if g.get("ledger_line") is not None and any(
+            g.get(k) != exp[k] for k in ("ledger_line", "line_sha256", "record_sha256")):
+        return g, ("identity_mismatch", {"selected": {k: (g.get(k), exp[k]) for k in (
+            "ledger_line", "line_sha256", "record_sha256")}})
+    return g, None
 
 
 def decide(ctx, res, fixture_req, result_sha256=None, *, regime=None,
@@ -1489,7 +1848,7 @@ def _key(k):
 class LoopRunner:
     """One process of --loop, --approve-loop or --reject-loop. Takes the claim first."""
 
-    practice_request = None
+    practice_request = role = None
 
     def __init__(self, watcher, ws, *, primary_k=None, seal_k=None, histories="step1",
                  fixture=None, c13_cmd=None, out=print, max_cycles=1, poll_seconds=0.0,
@@ -1511,6 +1870,8 @@ class LoopRunner:
         self.gate_settings = gate_settings
         self.gate_config = gate_config
         self.gate = None
+        self._hung = None               # real mode: the last short program, when the loop had to end it
+        self._step6_minutes = None      # real mode: WATCHER's own limit for Step 6, before _limit_step6
 
     # ----------------------------------------------------------- gate (ITEM7 U3) ----
     def _gate_open(self):
@@ -1602,7 +1963,7 @@ class LoopRunner:
                     raise LoopRefusal("PRACTICE_CANDIDATE_PENDING", "candidate has not been released")
         elif self.practice_request:
             raise LoopRefusal("PRACTICE_BINDING", "workspace lacks the practice marker")
-        self.claim = WorkspaceClaim(self.ws).acquire(role)
+        self.claim, self.role = WorkspaceClaim(self.ws).acquire(role), role
         try:
             check_runs_dir(self.ws, runs_dir_arg)
             require_execution_set(self.ws.marker)      # attack s26c N4: not only in load_workspace
@@ -1616,6 +1977,12 @@ class LoopRunner:
         if cfg is not None:
             cfg.progress_file = os.path.join(self.ws.runs_dir, "cluster_progress.json")
         Path(self.ws.runs_dir).mkdir(exist_ok=True)
+        if self.ws.real is not None:
+            os.environ[CHILD_MARK] = f"{os.getpid()}:{time.time_ns()}"      # a later start can look for our children
+            # a note of what this start saw; device and inode are written down, never compared
+            from scripts.make_loop_workspace import real_marker
+            write_json_atomic(os.path.join(self.ws.runs_dir, "real_root.json"),
+                              dict(real_marker(self.ws.real)["real"], time_utc=utc_now()))
 
     def _halted(self):
         cfg = getattr(self.watcher, "config", None)
@@ -1626,7 +1993,8 @@ class LoopRunner:
             require_practice_running(self.ws.root)
             return False
         if configured_halt():
-            status = probe_halt(hf)
+            real = real_of(getattr(self, "ws", None))
+            status = probe_halt(hf, withhold_reason=real is not None)
             if status.blocked:
                 self.out(f"[LOOP] {status.message}")
             return status.blocked
@@ -1637,6 +2005,10 @@ class LoopRunner:
         from miner import dataset_authority as DA
         snap = ctx["snapshot_pointer"]
         note_block(self.ws, ctx.get("dataset"))
+        if self.ws.real is not None:
+            require_released(self.ws, ctx["dataset"]["sha256"])
+            # the pinned bytes now stand in the current pointer; the candidate pointer may move on
+            snap = dict(snap, path=self.ws.watch_pointer)
         if sha256_file(snap["path"]) != snap["sha256"]:
             raise LoopRefusal("SNAPSHOT_CHANGED", snap["path"])
         DA.clear_frozen_dataset()
@@ -1692,13 +2064,15 @@ class LoopRunner:
                 return "new", None
             reason = cy.get("reason")
             advice = (PRACTICE_GRADE_RECOVERY if self.practice_request and reason in PRACTICE_RECOVERY_REASONS
-                      else "operator decides")
+                      else "operator decides" if real_of(self.ws) is None else self._way_back(cdir))
             raise LoopRefusal("LATEST_CYCLE_STOPPED",
                               f"{os.path.basename(cdir)} STOPPED {reason}; {advice}")
         if cerr != "missing":
             raise LoopRefusal("CYCLE_RECORD_UNREADABLE", f"{cdir}/cycle.json {cerr}")
         assert_no_live_children(self.ws, cdir)
-        ctx, err = read_json(os.path.join(cdir, "context.json"))
+        if real_of(self.ws) is not None:
+            self._reopened(cdir)
+        ctx = self._context_of(cdir)
         if ctx is None:
             self._terminal(cdir, None, ABANDONED_BEFORE_GRADE, "no context")
             return "new", None
@@ -1731,12 +2105,16 @@ class LoopRunner:
                 return "stop", "binding_mismatch"
             return self._reconcile_seal(cdir, ctx, dec)
         sealed = self._seal_without_decision(cdir, ctx)
+        if sealed == "in the ledger":           # real mode: the seal's own evidence decides, Step 6 does not run
+            return self._reconcile_seal(cdir, ctx, {"audit_request_ref": self._audit_ref(cdir)})
         if sealed:
             return "stop", sealed
         res = self._read_or_refuse(cdir, "c13_result.json")
         if res is not None:
             return "resume", "decide"
         if os.path.isfile(os.path.join(cdir, "grade_call.json")):
+            if real_of(self.ws) is not None:
+                return "resume", "grade"        # the grader adds nothing twice to one version
             hits = find_durable_grade(ctx, self.ws.grades)
             if hits:
                 self._terminal(cdir, ctx, STOPPED, "grade_without_decision",
@@ -1746,6 +2124,9 @@ class LoopRunner:
                                audit_request_ref=self._audit_ref(cdir))
                 return "stop", "grade_without_decision"
             return "resume", "grade"
+        snap = ctx["snapshot_pointer"]
+        if real_of(self.ws) is not None and os.path.isfile(snap["path"]) and sha256_file(snap["path"]) == snap["sha256"]:
+            return "resume", "grade"            # checked and pinned, and still the version there is
         self._terminal(cdir, ctx, ABANDONED_BEFORE_GRADE, "pinned only")
         return "new", None
 
@@ -1754,11 +2135,14 @@ class LoopRunner:
         malformed; an error of the reading is refused, not "lost" (Beta X-M1-ITEM27 R1, finding 2)."""
         p = Path(cdir, name)
         try:
-            return json.loads(p.read_bytes().decode("utf-8")) if p.is_file() else None
-        except ValueError:
-            return None
+            raw = p.read_bytes() if p.is_file() else b""
         except OSError as e:
             raise self._record_refused(cdir, p, e)
+        self._record_read(p)
+        try:
+            return json.loads(raw.decode("utf-8"))
+        except ValueError:
+            return None
 
     def _c13_or_refuse(self, cdir):
         """read_owned_json of c13_result.json, with the refusal of _read_or_refuse (limit 35)."""
@@ -1768,12 +2152,42 @@ class LoopRunner:
         except OSError as e:
             raise self._record_refused(cdir, p, e)
 
+    def _context_of(self, cdir):
+        """A cycle's context, or None when it has none. Real mode: one that is there and cannot be read is
+        asked again at the next look; the second time in a row the loop ends and he is told."""
+        ctx, err = read_json(os.path.join(cdir, "context.json"))
+        if real_of(self.ws) is None:
+            return ctx
+        what = f"context:{os.path.basename(cdir)}"
+        if isinstance(ctx, dict) or err == "missing":
+            standing_over(self.ws, what)
+            standing_over(self.ws, f"refused:{what}")
+            if err == "missing":        # moved out by the written step below: made again from its first part
+                first = self._read_or_refuse(cdir, "context_pinned.json")
+                if not isinstance(first, dict):
+                    return None
+                if os.path.exists(os.path.join(cdir, "c13_result.json")) and version_released(
+                        self.ws, first["dataset"]["sha256"]):
+                    return self._whole_context(cdir, first)
+                write_json_atomic(os.path.join(cdir, "context.json"), first)    # before the release: the same cycle goes on
+                return first
+            return ctx
+        if standing_about(self.ws, what) == "":
+            standing_since(self.ws, what)
+            raise Waiting(f"context.json of {os.path.basename(cdir)} could not be read; the next look reads it again")
+        raise self._refused_by(what, "CONTEXT_UNREADABLE", (
+            f"context.json of {os.path.basename(cdir)} cannot be read. If it is only shut, make it open. If it is damaged, "
+            f"move context.json out of {RUNS_NAME}/{os.path.basename(cdir)} (do not delete). Then start --loop again; it "
+            "goes on where it was"))
+
     def _audit_ref(self, cdir):
         p = os.path.join(cdir, "c13_request_audit_only.json")
         try:
-            return {"path": p, "sha256": sha256_file(p)} if os.path.isfile(p) else None
+            ref = {"path": p, "sha256": sha256_file(p)} if os.path.isfile(p) else None
         except OSError as e:                    # before the terminal record (finding 4)
             raise self._record_refused(cdir, p, e)
+        self._record_read(p)
+        return ref
 
     def _pending_unbound(self, cdir, ctx, dec, pend, *, check_policy=False):
         if pend is None:
@@ -1828,19 +2242,23 @@ class LoopRunner:
     def _reconcile_seal(self, cdir, ctx, dec):
         bnd = self._read_or_refuse(cdir, "pre_seal.json")
         sc = seal_class(self.ws, ctx, bnd)
-        if sc["class"] == UNSEALED:
+        if sc["class"] == UNSEALED or (sc["class"] not in (SEALED, SEALED_ABSTAINED)       # a whole seal wins
+                                       and real_of(self.ws) is not None and self._step6_never_sent(cdir)):
             return "resume", "run"
         if sc["class"] in (SEALED, SEALED_ABSTAINED):
-            if self.practice_request:
-                if self._decision_refused(cdir, ctx, dec):
+            if self.practice_request or real_of(self.ws) is not None:
+                if self.practice_request and self._decision_refused(cdir, ctx, dec):
                     return "stop", "binding_mismatch"
                 sc, why = self.readback(cdir, ctx, recovering=True)
-                if why:
+                if why and why != self._tries(cdir)[1]:     # a stop for it, told and reopened, was the word
                     self._terminal(cdir, ctx, STOPPED, why, seal=sc)
                     return "stop", why
             st = COMPLETE_ABSTAINED_RECOVERED if sc["class"] == SEALED_ABSTAINED \
                 else COMPLETE_RECOVERED
             self._complete(cdir, ctx, st, sc, dec)
+            return "new", None
+        if real_of(self.ws) is not None and sc["class"] == PARTIAL_SEAL:
+            self._unsealed(cdir, ctx, "partial_seal", seal=sc)
             return "new", None
         self._terminal(cdir, ctx, STOPPED, "partial_seal" if sc["class"] == PARTIAL_SEAL
                        else "readback_mismatch", seal=sc)
@@ -1850,6 +2268,9 @@ class LoopRunner:
         """decision.json is lost: ask seal_class before the decision is made again, so that no draw is
         sealed twice (attack s776a B2), also when pre_seal.json is lost (read s792a B1). Returns None
         when nothing was sealed (the restart goes on as before), else the reason of the stop."""
+        never = real_of(self.ws) is not None and self._step6_never_sent(cdir)
+        if never and ctx.get("target_draw") is None:
+            return None                 # before the release the draw to seal is not even known here
         bad, bnd = os.path.join(cdir, "pre_seal.json"), None
         try:
             if os.path.lexists(bad):
@@ -1857,15 +2278,19 @@ class LoopRunner:
                 if not bnd:
                     raise ValueError(berr or "is empty")
             sc = seal_class(self.ws, ctx, bnd)
-            if sc["class"] == UNSEALED:
+            if sc["class"] == UNSEALED or (never and sc["class"] not in (SEALED, SEALED_ABSTAINED)):
                 grown = _ledger_stats(self.ws.receipts)["bytes"] - bnd["receipts"]["bytes"] if bnd else 0
                 if grown:
                     bad = self.ws.ledger if grown > 0 else self.ws.receipts
                     raise ValueError("the receipts file changed after Step 6 was started, but the "
                                      "ledger shows no seal")
+                self._record_read()
                 return None
         except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
             raise self._record_refused(cdir, getattr(e, "filename", None) or bad, e)
+        self._record_read()
+        if real_of(self.ws) is not None:
+            return "in the ledger"
         reason, what = {
             PARTIAL_SEAL: ("partial_seal", "the ledger does not show one clean seal for this cycle"),
             FOREIGN_SEAL: ("readback_mismatch",
@@ -1884,8 +2309,30 @@ class LoopRunner:
                  + go_on)
         return reason
 
+    def _record_read(self, path=None):
+        """Real mode: this record can be read again; without a path: nothing of the cycle is asked any more."""
+        if real_of(self.ws) is not None and (path is None or standing_about(self.ws, "record") == "/".join(
+                Path(path).parts[-2:])):
+            standing_over(self.ws, "record")
+            standing_over(self.ws, "refused:record")
+
+    def _step6_never_sent(self, cdir):
+        """No boundary and no Step 6 in the cycle's journal: no line of the ledger can be this cycle's."""
+        return not os.path.lexists(os.path.join(cdir, "pre_seal.json")) and not any(
+            e.get("step") == 6 for e in child_states(os.path.join(cdir, "children.jsonl")).values())
+
     def _record_refused(self, cdir, path, e):
-        """The refusal for a record that must be put right first; names the file. Nothing is written."""
+        """The refusal for a record that must be put right first; names the file. Nothing is written.
+        Real mode: as at _context_of, the next look reads it again; the second time in a row he is told."""
+        if real_of(self.ws) is not None and self.role == "loop":
+            cid, name = os.path.basename(cdir), os.path.basename(path)
+            first = standing_about(self.ws, "record") == ""
+            standing_since(self.ws, "record", f"{cid}/{name}")
+            if first:
+                return Waiting(f"{name}, needed for {cid}, could not be read; the next look reads it again")
+            return self._refused_by("record", "CYCLE_RECORD_UNREADABLE", (
+                f"{name}, needed for {cid}, cannot be read. If it is only shut, make it open. If it is damaged, put "
+                "it back as it was (do not delete it). Then start --loop again; it goes on where it was"))
         again, otherwise = "start --loop again", ""
         if self.practice_request:                 # --loop refuses a practice workspace
             again = "run scripts/practice/run_practice_loop.py run again"
@@ -1976,7 +2423,7 @@ class LoopRunner:
     # ----------------------------------------------------------- terminal ----
     def _terminal(self, cdir, ctx, state, reason, **kw):
         rec = {"schema": SCHEMA_CYCLE, "cycle_id": os.path.basename(cdir), "state": state,
-               "reason": reason, "labels": (ctx or {}).get("labels", [LABEL_DEV]),
+               "reason": reason, "labels": (ctx or {}).get("labels", [stream_label(self.ws)]),
                "context_sha256": (ctx or {}).get("context_sha256"),
                "graded_draw": (ctx or {}).get("graded_draw"),
                "target_draw": (ctx or {}).get("target_draw"),
@@ -1996,12 +2443,112 @@ class LoopRunner:
                 rec["applied_record_error"] = _n1err
         rec.update(kw)
         write_json_atomic(os.path.join(cdir, "cycle.json"), rec)
+        self._record_read()
         self.out(f"[LOOP] {rec['cycle_id']} {state} {reason}")
         if reason == "sealed":                  # only _complete says so
             self._explain(cdir)
+        if self.ws.real is not None and state == STOPPED:
+            try:
+                since = standing_since(self.ws, "stopped", f"{rec['cycle_id']} {reason}")
+            except OSError:
+                since = None
+            self._tell("LOOP_CYCLE_STOPPED", f"The loop stopped in cycle {rec['cycle_id']}: {reason}. It does "
+                       f"not go on by itself: {self._way_back(cdir)}.", ctx, cycle_id=rec["cycle_id"], reason=reason,
+                       since=since)
         return rec
 
+    def _reopened(self, cdir):
+        """The cycle was stopped and its end record is gone: the person did the written step. A line in the
+        cycle's journal says so; the tries count from there, and a next stop is a new event to tell."""
+        cid, _, reason = str(standing_about(self.ws, "stopped")).partition(" ")
+        if cid == os.path.basename(cdir):
+            j = ChildJournal(os.path.join(cdir, "children.jsonl"))
+            j.launch_failed(j.intent("reopened", "reopened", [reason]))
+            standing_over(self.ws, "stopped")
+
+    def _tries(self, cdir, step=None):
+        """The journalled tries of this step since the last written step, and the stop that one was for."""
+        tries, stop = [], None
+        for e in child_states(os.path.join(cdir, "children.jsonl")).values():
+            if e.get("kind") == "reopened":
+                tries, stop = [], e["argv"][0]
+            elif e.get("step") == step:
+                tries.append(e)
+        return tries, stop
+
+    def _once_more(self, cdir, step):
+        """Real mode: the first failure of Chapter 13 ("grade") or Step 6 leaves the cycle open; the next
+        look takes it up as after a kill. A second try in this cycle's journal: it stops as before."""
+        if self.ws.real is not None and len(self._tries(cdir, step)[0]) == 1:
+            result = os.path.join(cdir, "c13_result.json")
+            if step == "grade" and os.path.exists(result):          # it holds the error: read no more
+                os.replace(result, os.path.join(cdir, "c13_result_first.json"))
+            raise Waiting(f"{'Chapter 13' if step == 'grade' else 'Step 6'} failed once; the next look tries it again")
+
+    def _way_back(self, cdir):
+        """Real mode, for the person: how a stopped cycle is opened again. Without its end record the next
+        start takes it up as after a kill, so nothing is graded or sealed twice. A result that led to
+        no decision goes too, or the same answer would be read again."""
+        def there(name):
+            return os.path.exists(os.path.join(cdir, name))
+        files = "cycle.json" + (" and c13_result.json" if there("c13_result.json") and not there("decision.json")
+                                else "")
+        cy, _ = read_json(os.path.join(cdir, "cycle.json"))
+        if there("approval.json") and (cy or {}).get("reason") in ("interrupted", "step_failed", "approved_without_seal"):
+            # nothing was sealed: without its request the cycle decides anew, and Step 6 runs with the live model
+            files = ", ".join(["cycle.json", "approval.json"] + ["pending.json"] * there("pending.json")) + " and decision.json"
+        return (f"when the cause is gone, move {files} out of {RUNS_NAME}/{os.path.basename(cdir)} (do not "
+                "delete); the next --loop takes the cycle up where it stopped")
+
+    def _unsealed(self, cdir, ctx, reason, **kw):
+        """Real mode: this cycle ends without a whole seal in time and hands no seal on. Its draw is
+        graded for what it is by the grader (item 18, row B133), and the loop carries on."""
+        lines = ((kw.get("seal") or {}).get("arms") or {}).get(ctx["primary_arm"]) or ()
+        by_rule = "the grader decides by its own rule whether it counts."
+        self._tell("LOOP_NO_SEAL", ({
+            "seal_too_late": "The pool of this draw was sealed at or after the draw's entry close; " + by_rule,
+            "partial_seal": "The seal of this draw was cut short, but the primary arm's pool is whole; " + by_rule,
+        } if any(v["receipt"] for v in lines) else {
+            "seal_too_late": "The entry close of the next draw has passed, so no pool was sealed for it." + (
+                " Step 6 was still running then, and the loop ended it." if kw.get("step6") else ""),
+            "partial_seal": "The seal of this draw was cut short; it is graded as damaged, not counted.",
+        })[reason], ctx, cycle_id=ctx["cycle_id"], target=ctx["target_draw"], reason=reason)
+        return self._terminal(cdir, ctx, COMPLETE_UNSEALED, reason,
+                              hand_on={"kind": "none", "reason": reason}, **kw)
+
+    def _tell(self, code, message, ctx=None, **facts):
+        """One notice to the owner, and the same words on the terminal, both without a name before its
+        release. A notice that cannot be written does not hide the words."""
+        ds, released = (ctx or {}).get("dataset"), False
+        if ds:
+            facts.update(grading_version_id=ds["version_id"], grading_dataset_sha256=ds["sha256"])
+            released = note_version(self.ws, ds["version_id"], ds["sha256"])
+        key = write_notice(self.ws, code, message, **facts)
+        if key is not None and not self.ws.notice_is_new:
+            return                                  # told already
+        self.out(f"[LOOP] notice {message if key is None else shown_notice(self.ws, key, released)}"
+                 + (" (it could not be written)" if key is None else ""))
+
+    def _system_error(self, e):
+        """Real mode: a full disk, a file that cannot be read, or any other error. The loop ends; he is told once, by the
+        error's fixed name and the line of this file, never by its text (that can hold a path)."""
+        name, line, tb = (errno.errorcode.get(e.errno, "unknown") if isinstance(e, OSError)
+                          else type(e).__name__), None, e.__traceback__
+        while tb is not None:
+            line = tb.tb_lineno if tb.tb_frame.f_code.co_filename == __file__ else line
+            tb = tb.tb_next
+        text = (f"The loop ended on a system error ({name}, line {line} of watcher_loop.py). When the cause is "
+                "gone, start --loop again; it goes on where it was")
+        try:
+            since = standing_since(self.ws, "system_error", name)
+        except OSError:
+            since = None
+        self._tell("LOOP_SYSTEM_ERROR", text + ".", fault=name, since=since)
+        return LoopRefusal("SYSTEM_ERROR", text)
+
     def _complete(self, cdir, ctx, state, sc, dec, **kw):
+        if self.ws.real is not None and self._sealed_late(ctx, sc):
+            return self._unsealed(cdir, ctx, "seal_too_late", seal=sc)
         refs = seal_refs(sc)
         prim = refs[ctx["primary_arm"]]
         hand = dict(prim, arm=ctx["primary_arm"], target=ctx["target_draw"])
@@ -2058,7 +2605,10 @@ class LoopRunner:
             return "wait", "pointer unchanged"
         manifest = json.loads(raw.decode("utf-8"))
         note_block(self.ws, manifest, wsha)
-        if prev is not None:
+        if self.ws.real is not None and candidate is None:
+            require_released(self.ws, manifest.get("sha256"))
+        # real mode: the release program proves the chain, and a gap to the last cycle is an odd day
+        if prev is not None and self.ws.real is None:
             exp_pred = prev["dataset"]["sha256"]
             if manifest.get("dataset_lineage_id") != prev["dataset"]["lineage_id"]:
                 why = "lineage_correction"
@@ -2085,12 +2635,14 @@ class LoopRunner:
             gate_out = self._gate_hook(load_checkpoint(self.ws))
         cdir = self._new_cycle_dir()
         cid = os.path.basename(cdir)
+        if self.ws.real is not None:
+            return cdir, self._pin_real(cdir, str(candidate or self.ws.watch_pointer), wsha, prev, gate_out)
         pubdir = os.path.dirname(self.ws.watch_pointer)
         snap = os.path.join(pubdir, f"loop_snapshot_{cid}.json")
         write_bytes_atomic(snap, raw)
         DA.clear_frozen_dataset()
         fr = DA.freeze_run_dataset(DA.resolve_pointer(snap), run_label=cid)
-        if not _inside(fr.path, self.ws.root):
+        if not _inside(fr.path, stream_home(self.ws)):
             name = os.path.basename(fr.path)
             shown = shown_version(self.ws, name, fr.sha256)
             raise LoopRefusal("STREAM_OUTSIDE_WORKSPACE",
@@ -2108,7 +2660,6 @@ class LoopRunner:
         gd = PC.latest_draw_key(rows)
         tg = PC.next_draw_key(gd)
         ck = load_checkpoint(self.ws)
-        pool_size, seal_k = self.pool_size, self.seal_k
         exp = ({"kind": "none", "reason": "genesis"} if prev is None else dict(prev["hand_on"]))
         if prev is not None and exp.get("kind") in ("record", "abstain") and \
                 exp.get("target") != _key(gd):
@@ -2120,30 +2671,13 @@ class LoopRunner:
             write_bytes_atomic(fpin, fxb)
             fx = {"source": _real(self.fixture), "pinned_path": fpin, "sha256": sha256_bytes(fxb)}
         hist = {"mode": "step1"}
-        labels = [LABEL_DEV]
+        labels = [stream_label(self.ws)]
         if self.histories == "pinned":
             hist = derive_histories(cdir, rows)
         else:
             labels.append(LABEL_DEMO)
-        stream = {k: self.binding[k] for k in ("stream_id", "watch_pointer", "ledger_dir",
-                                                 "sealed_ledger", "receipts", "pool_grades",
-                                                 "outcome_known_log")}
-        ctx = {"schema": SCHEMA_CONTEXT, "cycle_id": cid, "started_utc": utc_now(),
-               "repository_commit": _git_head(self.ws.root), "workspace": self.ws.root,
-               "stream": stream,
-               "watched_pointer": {"path": self.ws.watch_pointer, "sha256": wsha},
-               "snapshot_pointer": {"path": snap, "sha256": sha256_bytes(raw)},
-               "dataset": {"version_id": fr.version_id, "sha256": fr.sha256,
-                           "manifest_sha256": fr.manifest_sha256,
-                           "lineage_id": fr.dataset_lineage_id,
-                           "predecessor_sha256": fr.predecessor_sha256, "path": fr.path,
-                           "record_count": fr.record_count},
-               "graded_draw": _key(gd), "target_draw": _key(tg),
-               "primary_k": self.primary_k, "primary_arm": f"step6_k{self.primary_k}",
-               "seal_k": seal_k, "step6_pool_size": pool_size,
-               "expected_seal": exp, "histories": hist,
-               "training_checkpoint": ck, "fixture": fx,
-               "c13_interface": self.c13_iface, "labels": labels}
+        ctx = self._context(cid, snap, wsha, fr, fr.path, exp, ck, labels)
+        ctx.update(graded_draw=_key(gd), target_draw=_key(tg), histories=hist, fixture=fx)
         if gate_out is not None:
             ctx["gate"] = self._gate_ctx(gate_out)
         if self.practice_request:
@@ -2155,11 +2689,364 @@ class LoopRunner:
             ctx["regime_policy"] = regime_policy
         ctx["params"] = self._params(ctx)
         ctx["context_sha256"] = _ctx_digest(ctx)
-        if self._binding_new:
+        if self._binding_new:        # real mode: _claim_root has written it
             write_json_atomic(os.path.join(self.ws.ledger_dir, BINDING_NAME), self.binding)
             self._binding_new = False
         write_json_atomic(os.path.join(cdir, "context.json"), ctx)
         return cdir, ctx
+
+    def _context(self, cid, pointer, wsha, version, path, exp, ck, labels):
+        """What every cycle's context holds; graded_draw, target_draw and histories come from the rows."""
+        stream = {k: self.binding[k] for k in ("stream_id", "watch_pointer", "ledger_dir",
+                                                 "sealed_ledger", "receipts", "pool_grades",
+                                                 "outcome_known_log")}
+        return {"schema": SCHEMA_CONTEXT, "cycle_id": cid, "started_utc": utc_now(),
+                "repository_commit": _git_head(self.ws.root), "workspace": self.ws.root,
+                "stream": stream,
+                "watched_pointer": {"path": self.ws.watch_pointer, "sha256": wsha},
+                "snapshot_pointer": {"path": pointer, "sha256": wsha},
+                "dataset": {"version_id": version.version_id, "sha256": version.sha256,
+                            "manifest_sha256": version.manifest_sha256,
+                            "lineage_id": version.dataset_lineage_id,
+                            "predecessor_sha256": version.predecessor_sha256, "path": path,
+                            "record_count": version.record_count},
+                "graded_draw": None, "target_draw": None,
+                "primary_k": self.primary_k, "primary_arm": f"step6_k{self.primary_k}",
+                "seal_k": self.seal_k, "step6_pool_size": self.pool_size,
+                "expected_seal": exp, "histories": None,
+                "training_checkpoint": ck, "fixture": None,
+                "c13_interface": self.c13_iface, "labels": labels}
+
+    # ----------------------------------------------------------- the real stream (item 16) ----
+    # The one order is run -> pin -> grade -> judge -> release -> _advance (decide, Step 6), for
+    # practice and for real. Real mode differs in four places: item 7's check stands before the grade;
+    # this process opens the version after the release only; the loop asks for the release itself (in
+    # practice the coordinator does); the graded draw comes from the grader's result.
+    def _pin_real(self, cdir, pointer, wsha, prev, gate_out):
+        """The first part of the context: what the pointer says. The version file is not opened."""
+        from utils.dataset_release import PointerIdentityError, read_pointer_identity
+        try:
+            v = read_pointer_identity(pointer)
+        except PointerIdentityError as e:
+            raise LoopRefusal("POINTER_UNREADABLE", str(e)) from None
+        if v.manifest_sha256 != wsha:
+            raise LoopRefusal("POINTER_UNREADABLE", "the pointer changed while it was read")
+        ctx = self._context(os.path.basename(cdir), pointer, wsha, v, os.path.join(stream_home(self.ws), v.filename),
+                            {"kind": "none", "reason": "genesis"} if prev is None else dict(prev["hand_on"]),
+                            load_checkpoint(self.ws), [stream_label(self.ws)])
+        ctx.update({} if gate_out is None else {"gate": self._gate_ctx(gate_out)})
+        ctx["context_sha256"] = _ctx_digest(ctx)
+        write_json_atomic(os.path.join(cdir, "context_pinned.json"), ctx)      # kept beside it: _context_of
+        write_json_atomic(os.path.join(cdir, "context.json"), ctx)
+        return ctx
+
+    def _open_released(self, cdir, ctx):
+        """The second part, after the release: the draw to seal, the histories, Step 6's parameters,
+        from the very bytes whose digest was released."""
+        self._freeze(ctx)
+        return ctx if ctx["target_draw"] is not None else self._whole_context(cdir, ctx)
+
+    def _whole_context(self, cdir, ctx):
+        """context.json from its first part, the released version and the grader's result: the same each time."""
+        import pool_contract as PC
+        from utils.dataset_release import READER, DatasetNotReleased, check_released
+        path = ctx["dataset"]["path"]
+        try:
+            check_released(path, READER, root=stream_home(self.ws))
+        except DatasetNotReleased as e:
+            raise LoopRefusal("VERSION_NOT_RELEASED", str(e)) from None
+        raw = Path(path).read_bytes()
+        if sha256_bytes(raw) != ctx["dataset"]["sha256"]:
+            raise LoopRefusal("SNAPSHOT_CHANGED", "the version file changed while it was read")
+        rows = json.loads(raw)
+        res, _ = read_json(os.path.join(cdir, "c13_result.json"))
+        ctx = dict(ctx, pinned_context_sha256=ctx["context_sha256"], graded_draw=res["sealed"]["due_target"],
+                   target_draw=_key(PC.next_draw_key(PC.latest_draw_key(rows))),
+                   histories=derive_histories(cdir, rows))
+        ctx["params"] = self._params(ctx)
+        ctx["context_sha256"] = _ctx_digest(ctx)
+        write_json_atomic(os.path.join(cdir, "context.json"), ctx)
+        return ctx
+
+    def _claim_root(self):
+        """Two workspaces on one real root: the stream's own binding file names the one that works on
+        it, written here before the first check, grade or release, and never over another."""
+        if not self._binding_new:
+            return
+        from scripts.make_loop_workspace import stage_release
+        path = Path(self.ws.ledger_dir) / BINDING_NAME
+        try:
+            stage_release()._write_new_file(path, (canonical(self.binding) + "\n").encode("ascii"))
+        except FileExistsError:
+            have, _ = read_json(path)
+            if have != self.binding:
+                raise LoopRefusal("STREAM_CROSSED", f"{path} binds the stream to another workspace") from None
+        self._binding_new = False
+
+    def _scraper_settings(self):
+        """The draw times and the repeat of a notice, from the stream's own scraper config."""
+        return self._scraper_config().settings
+
+    def _scraper_config(self):
+        from scripts.make_loop_workspace import stage_release
+        from utils.scraper_config import ConfigError, load_config
+        try:
+            got = load_config(Path(stream_home(self.ws)) / stage_release().SCRAPER_CONFIG_REL)
+        except ConfigError:
+            raise self._refused_by("scraper_config", "SCRAPER_CONFIG_INVALID", "the stream's scraper config cannot be read") from None
+        standing_over(self.ws, "refused:scraper_config")
+        return got
+
+    def _need_files(self, what):
+        """The scraper's file trial (utils/scraper_guards.py FileTrial) on the ledger, the receipts file and the
+        floor log, with the loop's own marks. While one does not open, or another program holds the ledger
+        locked, the loop waits and does not stop; the trial writes the notices, one in each repeat time of the scraper's config."""
+        import pool_contract as PC
+        from scripts.make_loop_workspace import stage_release
+        from utils import scraper_guards as G
+        cfg, home, shut = self._scraper_config(), stream_home(self.ws), []
+        SR = stage_release()
+        now = PC.parse_utc(PC.utc_now_z()).timestamp()
+        known, held = self.ws.known_log, standing_about(self.ws, "ledger_held") != ""
+        for path, locks in ((self.ws.ledger, [PC.lock_path(self.ws.ledger)]), (self.ws.receipts, []),
+                            (known, [PC.lock_path(PC.intake_lock_path(known)), PC.lock_path(known)])):
+            got = G.FileTrial(home, os.path.relpath(path, home), locks=locks, floor=path == known,
+                              marks=os.path.join(self.ws.runs_dir, MARKS_NAME), notices=SR.stream_paths(home)["notices"],
+                              repeat_seconds=cfg.settings.official_late_repeat_seconds, handled=cfg.handled,
+                              approvals=Path(home, SR.APPROVALS_REL)).run(
+                                  now, busy_is_shut=held and path == self.ws.ledger)
+            if path == self.ws.ledger and got["state"] == G.BUSY:       # the notice comes at the second look in a row
+                standing_since(self.ws, "ledger_held")
+                shut.append(os.path.basename(path))
+            elif path == self.ws.ledger and got["state"] != G.NOT_OPEN:
+                standing_over(self.ws, "ledger_held")
+            if got["state"] in (G.NOT_OPEN, G.ABSENT):
+                shut.append(os.path.basename(path))
+        if shut:
+            raise Waiting(f"{what}: {' and '.join(shut)} cannot be opened")
+
+    def _refused_by(self, step, code, text):
+        """The refusal to raise when a step of the real stream says no: he is told once per event (the
+        event ends when that step passes)."""
+        self._tell("LOOP_REAL_REFUSED", f"The loop does not go on: {text}.", fault=code,
+                   since=standing_since(self.ws, f"refused:{step}", code))
+        return LoopRefusal(code, text)
+
+    def _release_program(self, step, folder, *more):
+        """Item 6's program as a child: its words when it exits 0. Exit 3 is "ask again", not a fault."""
+        argv = [sys.executable, RELEASE_SCRIPT, "--real", "--root", stream_home(self.ws),
+                "--stream-id", self.ws.stream_id, *more]
+        rc, said = self._ask(step, folder, argv)
+        m = re.search(r"^REFUSED: ([A-Z0-9_]+)$", said, re.M)
+        self._answered(step, rc, rc in (0, 3) or m is not None)
+        if rc not in (0, 3):
+            code, text = ("RELEASE_PROGRAM_FAILED", f"the release program gave no answer: {self._exit(rc)}") if m is None else \
+                REAL_STOPS.get(m.group(1), (m.group(1), "the release program refused with this code"))
+            raise self._refused_by(step, code, text)
+        standing_over(self.ws, f"refused:{step}")
+        if rc == 3:
+            self._not_ready(step, said)
+        standing_over(self.ws, f"not_ready:{step}")
+        return said
+
+    def _ask(self, step, folder, argv):
+        log = f"real_{step}.log"
+        rc = self._run_child(folder, "real", step, argv, log, "wb")
+        return rc, Path(folder, log).read_text("utf-8", "replace")
+
+    def _answered(self, step, rc, answer):
+        """A program that died without an answer is asked again at the next look, as after exit 3. The
+        second time in a row about the same candidate the caller ends the loop and tells him."""
+        from scripts.make_loop_workspace import stage_release
+        path = stage_release().stream_paths(self.ws.real.root)["candidate"]
+        what, about = f"died:{step}", sha256_file(path) if path.is_file() else None
+        if not answer and standing_about(self.ws, what) != about:
+            standing_since(self.ws, what, about)
+            raise Waiting(f"the {step} program died once ({rc}); the next look asks it again")
+        standing_over(self.ws, what)
+
+    def _not_ready(self, step, said):
+        """No stop and no number of its own here: the release program holds the delay. When the same
+        answer about the same candidate has stood for the scraper's repeat time he gets one notice,
+        then one in each such time."""
+        import pool_contract as PC
+        from scripts.make_loop_workspace import stage_release
+        path = stage_release().stream_paths(self.ws.real.root)["candidate"]
+        since = standing_since(self.ws, f"not_ready:{step}", sha256_file(path) if path.is_file() else None)
+        every = self._scraper_settings().official_late_repeat_seconds
+        n = int((PC.parse_utc(PC.utc_now_z()) - PC.parse_utc(since)).total_seconds() // every)
+        text = " ".join(x for x in said.splitlines() if x.startswith("NOT READY: "))[:400]
+        if n >= 1:
+            text = shown_text(self.ws, text)
+            self._tell("LOOP_RELEASE_WAITS", f"The staged version is not released since {since}: {text}",
+                       since=since, period=n)
+        raise Waiting(f"the release program says {text or 'not ready'}")
+
+    def _next_version(self):
+        """Real mode: what there is to do now. Pins the staged version (or, before the first seal, the
+        released one) and returns (cycle folder, context); raises Waiting when there is nothing."""
+        from scripts.make_loop_workspace import stage_release
+        SR = stage_release()
+        p = SR.stream_paths(self.ws.real.root)
+        said = self._release_program("status", self.ws.runs_dir)
+        if not any(x.get("phase") == "released" and "kind" not in x for x in SR._release_lines(p["release"])):
+            raise Waiting("the first release of the stream is the owner's")
+        if re.search(r"^\[dry-run\] staged-[0-9]{8}T[0-9]{12}Z pending$", said, re.M):
+            backlog = self._backlog_open()
+            self._claim_root()
+            raw = p["candidate"].read_bytes()
+            note_block(self.ws, json.loads(raw), sha256_bytes(raw))
+            self._check_candidate(p["candidate"])
+            if not backlog:
+                return self.pin(candidate=p["candidate"])
+            self._release_program("release", self.ws.runs_dir, "--release", "--backlog")
+        self._claim_root()
+        return self.pin()
+
+    def _backlog_open(self):
+        """Item 18's answer (PC.classify_first_seal): open until the first seal of this stream."""
+        import pool_contract as PC
+        from utils.draw_source_decide import scheduled_epoch
+        real, attempts, targets, sealed = self.ws.real, [], set(), False
+        me = PC.FirstSealBinding(real.stream_id, "real", real.root, real.lineage)
+        for d in _cycle_dirs(self.ws):
+            end = read_json(d / "cycle.json")[0] or {}
+            if end.get("seal_refs") or (end.get("seal") or {}).get("class") in (SEALED, SEALED_ABSTAINED):
+                sealed = True               # the cycle's own end record says so, whatever else is lost
+            path, ctx = d / "children.jsonl", self._context_of(str(d))
+            for o in read_jsonl(path) if path.is_file() else ():
+                if (o.get("event"), o.get("kind"), o.get("step")) == ("intent", "step", 6):
+                    target = PC.draw_key(ctx["target_draw"])
+                    targets.add(target)
+                    attempts.append(PC.FirstSealAttempt(
+                        me, d.name, target, tuple(f"step6_k{k}" for k in ctx["seal_k"]), o["key"],
+                        o["argv_sha256"], path.read_bytes()))
+        targets |= {PC.draw_key(o["target"]) for _, _, o, bad in PC.read_ledger(self.ws.ledger)
+                    if bad is None and isinstance(o.get("target"), dict)
+                    and PC.valid_target(o["target"].get("date"), o["target"].get("session"))}
+        schedule = self._scraper_settings().schedule
+        close = {k: datetime.fromtimestamp(scheduled_epoch(k, schedule), timezone.utc).strftime(
+            "%Y-%m-%dT%H:%M:%SZ") for k in targets}
+        raw = {k: Path(v).read_bytes() if os.path.isfile(v) else None for k, v in (
+            ("ledger", self.ws.ledger), ("receipts", self.ws.receipts), ("floor", self.ws.known_log))}
+        got = PC.classify_first_seal(PC.FirstSealContext(me, close, enabled=True), **raw,
+                                     attempt=tuple(attempts) or None)
+        if got.backlog == "unknown" and not targets and not sealed:
+            raise self._refused_by("backlog", "STREAM_FILES_NOT_SET_UP", "whether the stream has a first seal cannot be read; "
+                                   "repair the file named here: " + ", ".join(got.faults))
+        standing_over(self.ws, "refused:backlog")
+        return got.backlog == "open" and not sealed
+
+    def _check_candidate(self, pointer):
+        """Item 7's two checks on the staged version. The first one never ends with 0 before a release:
+        a sound version gives 2 and names R0 (release status) as the only check that failed."""
+        from utils.dataset_release import read_pointer_identity
+        root, folder, ws = stream_home(self.ws), self.ws.runs_dir, self.ws
+        rc, said = self._ask("check", folder, [
+            sys.executable, VERIFY_SCRIPT, "--release-safe", "--manifest", str(pointer),
+            "--alias", os.path.join(root, read_pointer_identity(pointer).filename)])
+        failed = re.findall(r"^    - \[([A-Z0-9]+)\]", said, re.M)
+        self._answered("check", rc, rc == 0 or (rc in (1, 2) and bool(failed)))
+        if rc not in (0, 2) or failed not in ([], ["R0"]) or (rc == 2 and not failed):
+            raise self._refused_by("check", "CHECK_FAILED", "the check of the staged version failed: "
+                                   + (", ".join(failed) or self._exit(rc)))
+        rc, said = self._ask("preview", folder, [
+            sys.executable, PREVIEW_SCRIPT, "--pre-release", "--dry-run", "--pool-source", "sealed",
+            "--dataset-pointer", str(pointer), "--sealed-ledger", ws.ledger, "--pool-grades", ws.grades,
+            "--sealed-arm", f"step6_k{self.primary_k}", "--outcome-known-log", ws.known_log])
+        # its answers are fixed words in capitals on the last line; a Python error is none
+        self._answered("preview", rc, rc == 0 or (rc in (1, 2, 99) and re.search(
+            r"^[A-Z][A-Z ,_]*\Z", said.strip(), re.M) is not None))
+        if rc != 0:
+            raise self._refused_by("check", "CHECK_FAILED", "the check before the grade failed: "
+                                   + (re.sub(r"[^A-Z ,_]", "", said.strip().splitlines()[-1]) if said.strip()
+                                      else self._exit(rc)))
+        standing_over(ws, "refused:check")
+
+    def _judge(self, cdir, ctx):
+        """Chapter 13's diagnosis and trigger decision on the staged version, checked before its
+        release (in practice the coordinator's advance asks the same check_grade)."""
+        import pool_contract as PC
+        res, err = read_json(os.path.join(cdir, "c13_result.json"))
+        bad = ("c13_result_malformed", {"error": err}) if res is None else \
+            check_grade(ctx, res, self.ws, workspace_pending=bool(self._pending_in_workspace()))
+        if bad:
+            if bad[0] == "c13_error":
+                self._once_more(cdir, "grade")
+            self._terminal(cdir, ctx, STOPPED, bad[0], detail=bad[1])
+            return False
+        if res["sealed"].get("predecessor_not_found"):      # the grader could not tell which draws are new
+            self._once_more(cdir, "grade")
+            self._terminal(cdir, ctx, STOPPED, "predecessor_not_found")
+            return False
+        exp = ctx["expected_seal"]
+        g = real_seal_grade(ctx, self.ws, res["sealed"])[0]
+        if g is not None and g.get("state") == "PENDING":
+            self._tell("LOOP_SEALED_DRAW_ABSENT", "The draw a pool was sealed for is not in the new version; the "
+                       "grade stays pending and the loop carries on.", ctx, target=exp["target"], state="PENDING")
+        if (g is not None and g.get("state") == PC.ERROR_SEAL_UNPROVEN
+                and "the outcome-known log cannot be read" in str(g.get("reason"))
+                and PC.OutcomeKnown(self.ws.known_log).error is None):
+            self._once_more(cdir, "grade")          # it can be read again: this version is graded again
+            self._terminal(cdir, ctx, STOPPED, "outcome_known_log_unreadable")
+            return False
+        return True
+
+    def _release_version(self, cdir, ctx):
+        """After check, grade and judge, before anything reads the version. A second call finds the
+        release done and changes nothing."""
+        from scripts.make_loop_workspace import stage_release
+        SR = stage_release()
+        ds, wsha = ctx["dataset"], ctx["watched_pointer"]["sha256"]
+        lines = SR._release_lines(SR.stream_paths(self.ws.real.root)["release"])
+        asked = not any(x.get("phase") == "released" and x.get("sha256") == ds["sha256"] for x in lines)
+        if asked:
+            try:
+                self._release_program("release", cdir, "--release")
+            except Waiting as w:        # it waits for a grade, and not for its delay: the version is graded again, once
+                if any(x in str(w) for x in (
+                        "no grade line made against", "grade state not settled against",        # item 24 off, then on
+                        "grade still waiting for", "seal needs grading first", "checked final grade exists")):
+                    self._once_more(cdir, "grade")
+                raise
+        if sha256_file(self.ws.watch_pointer) != wsha:
+            raise self._refused_by("pointer", "RELEASE_NOT_SEEN", "the release pointer does not name the graded version")
+        standing_over(self.ws, "refused:pointer")
+        if note_version(self.ws, ds["version_id"], ds["sha256"], wsha) and asked:
+            self.out(f"[LOOP] {ctx['cycle_id']} released {ds['version_id']}")
+
+    def _too_late(self, ctx):
+        """The next draw's time has come (the committed draw times; no earlier entry close is
+        written down anywhere): no pool is sealed for it any more."""
+        return self._seconds_left(ctx) <= 0
+
+    def _seconds_left(self, ctx, stamp=None):
+        """From now (or from this time) to the entry close of the draw to seal."""
+        import pool_contract as PC
+        from utils.draw_source_decide import scheduled_epoch
+        close = scheduled_epoch(PC.draw_key(ctx["target_draw"]), self._scraper_settings().schedule)
+        return close - PC.parse_utc(stamp or PC.utc_now_z()).timestamp()
+
+    def _limit_step6(self, ctx, hook):
+        """Real mode, right before Step 6: it gets no more time than is left, through WATCHER's own limit
+        for a step. False: none is left. (WATCHER looks at the limit when the step prints a line; a
+        silent step is ended by the hook a second after the draw time.)"""
+        if real_of(self.ws) is None:
+            return True
+        cfg, left = self.watcher.config, self._seconds_left(ctx) / 60
+        if self._step6_minutes is None:
+            self._step6_minutes = cfg.get_step_timeout_minutes(6)
+        own = self._step6_minutes
+        cfg.step_timeout_overrides = {**(cfg.step_timeout_overrides or {}), 6: min(own, left) if own > 0 else left}
+        hook.ends_at = time.monotonic() + left * 60 + 1
+        return left > 0
+
+    def _sealed_late(self, ctx, sc):
+        """The finished seal's own time (its receipt) against the entry close, as item 18 judges it."""
+        import pool_contract as PC
+        times = PC.read_receipts(self.ws.receipts)
+        return any(self._seconds_left(ctx, times[(v["ledger_line"], v["line_sha256"])]) <= 0
+                   for lines in sc["arms"].values() for v in lines)
 
     def _step6_config_path(self):
         man, _ = read_json(os.path.join(self.ws.root, "agent_manifests", "prediction.json"))
@@ -2196,28 +3083,82 @@ class LoopRunner:
     # ----------------------------------------------------------- phases ----
     def grade(self, cdir, ctx):
         argv = grade_argv(ctx, cdir, self.c13_cmd)
+        if self.ws.real is not None and os.path.isfile(os.path.join(cdir, "grade_call.json")):
+            argv.append(C13_FLAG_RETRY)         # the grade of this cycle was cut: Chapter 13 finishes it
         write_json_atomic(os.path.join(cdir, "grade_call.json"),
                           {"argv": argv, "argv_sha256": sha256_obj(argv), "no_llm": True,
                            "time_utc": utc_now()})
-        j = ChildJournal(os.path.join(cdir, "children.jsonl"))
-        key = j.intent("c13", "grade", argv)
-        log = open(os.path.join(cdir, "c13_stdout.log"), "ab")
+        rc = self._run_child(cdir, "c13", "grade", argv, "c13_stdout.log", "ab")
+        if isinstance(rc, str):
+            return "c13_launch_failed", {"error": rc}
+        if rc != 0:
+            return "c13_rc", {"rc": rc}
+        return None
+
+    def _run_child(self, folder, kind, step, argv, log_name, log_mode):
+        """One child, journalled and waited for. Its exit code, or the error's name (never started)."""
+        if self.ws.real is not None and self._halted():
+            raise Waiting("halt")
+        self._hung = None
+        seconds = self._child_seconds(step)         # it reads the scraper's config: before anything is started
+        # the looks outside a cycle (status, check) have no journal: they come at every poll and change nothing
+        j = None if folder == self.ws.runs_dir and step != "release" else ChildJournal(os.path.join(folder, "children.jsonl"))
+        key = j and j.intent(kind, step, argv)
+        log = open(os.path.join(folder, log_name), log_mode)
+        p = None
         try:
             try:
                 p = subprocess.Popen(argv, cwd=self.ws.root, stdout=log, stderr=subprocess.STDOUT,
                                      stdin=subprocess.DEVNULL, start_new_session=True,
                                      close_fds=True)
             except OSError as e:
-                j.launch_failed(key, type(e).__name__)
-                return "c13_launch_failed", {"error": type(e).__name__}
-            j.started(key, p.pid)
-            rc = p.wait()
-            j.ended(key, rc)
+                if j:
+                    j.launch_failed(key, type(e).__name__)
+                return type(e).__name__
+            if j:
+                j.started(key, p.pid)
+            try:
+                rc = p.wait(seconds)
+            except subprocess.TimeoutExpired:
+                rc, by_loop = self._end_child(j, p, step)
+                if by_loop:
+                    self._hung = step
+                    self.out(f"[LOOP] the {step} program did not end in its time; the loop ended it")
+            if j:
+                j.ended(key, rc)
+        except Exception:                   # an error of the loop's own after the start leaves no program behind
+            if real_of(self.ws) is not None and p is not None and p.returncode is None:
+                self._end_child(j, p, step)
+            raise
         finally:
             log.close()
-        if rc != 0:
-            return "c13_rc", {"rc": rc}
-        return None
+        return rc
+
+    def _end_child(self, j, p, step):
+        """Ends this very child and its group and takes its exit code: (code, whether the loop ended it)."""
+        hook = StepHook(j)
+        hook._end(p.pid, proc_start_time(p.pid))
+        try:
+            return p.wait(CHILD_END_SECONDS), hook.ended_by_loop
+        except subprocess.TimeoutExpired:
+            raise self._refused_by("child", "CHILD_STILL_RUNNING", (
+                f"the {step} program (pid {p.pid}) could not be ended and still runs")) from None
+
+    def _child_seconds(self, step):
+        """Real mode: how long one of the short programs may take. WATCHER's own limit for a child
+        (agents/watcher_agent.py step_timeout_minutes), and never past the next midday's draw time, as at Step 6."""
+        if real_of(self.ws) is None:
+            return None
+        import pool_contract as PC
+        from utils.draw_source_decide import scheduled_epoch
+        now, schedule = PC.parse_utc(PC.utc_now_z()), self._scraper_settings().schedule
+        left = min(x for x in (scheduled_epoch(((now + timedelta(days=n)).date().isoformat(), "midday"), schedule)
+                               - now.timestamp() for n in (-1, 0, 1, 2)) if x > 0) + 1
+        own = self.watcher.config.get_step_timeout_minutes(step) * 60
+        return min(own, left) if own > 0 else left
+
+    def _exit(self, rc):
+        return f"exit {rc}" if self._hung is None else "it did not end in its time and the loop ended it"
 
     def grade_practice_candidate(self, candidate):
         """Pin and grade the next cycle without dispatching its learner."""
@@ -2524,10 +3465,12 @@ class LoopRunner:
                 return False, step, "halt"
             if step == 6:
                 st = _ledger_stats(self.ws.ledger)
-                if not st["ends_newline"]:
+                if not st["ends_newline"] and self.ws.real is None:
                     # R3 Finding 2: an open tail nobody explains is classified before any seal
                     return False, 6, "open_tail_before_seal"
                 write_pre_seal_boundary(cdir, self.ws)
+                if not self._limit_step6(ctx, hook):
+                    return False, 6, "seal_too_late"
             if step == 5 and approval and self.practice_request:
                 model_dir = Path(self.ws.root) / "models" / "reinforcement"
                 before_step5 = {}
@@ -2553,7 +3496,7 @@ class LoopRunner:
                     raise
             if hook.refusal is not None:                  # attack s26e N-c (i): no child started
                 return False, step, hook.refusal.code
-            rc = _result_rc(res)
+            rc = STEP6_ENDED if hook.ended_by_loop else _result_rc(res)
             if step == 6 and rc in (0, 3):
                 rc6 = rc
                 continue
@@ -2781,6 +3724,10 @@ class LoopRunner:
                     if not st["ends_newline"]:
                         return False, 6, "open_tail_before_seal"
                     write_pre_seal_boundary(cdir, self.ws)
+                    if not self._limit_step6(ctx, hook):
+                        return False, 6, "seal_too_late"
+                elif real_of(self.ws) is not None and cfg.get_step_timeout_minutes(step) > 0:
+                    hook.ends_at = time.monotonic() + cfg.get_step_timeout_minutes(step) * 60 + 1
                 try:
                     res = self.watcher.run_step(step, sp, _loop=hook)
                 except LoopRefusal:
@@ -2793,7 +3740,7 @@ class LoopRunner:
                         hook.refusal = None
                         continue
                     return False, step, code
-                rc = _result_rc(res)
+                rc = STEP6_ENDED if hook.ended_by_loop else _result_rc(res)
                 if step == 6 and rc in (0, 3):
                     rc6 = rc
                     continue
@@ -2928,8 +3875,17 @@ class LoopRunner:
             self.seal_k = validate_seal_k(self.seal_k_arg or [self.pool_size], self.primary_k,
                                           self.pool_size)
             load_checkpoint(self.ws)
+            if self.ws.real is not None:
+                if self.ws.real.settings.primary_arm != f"step6_k{self.primary_k}":
+                    raise LoopRefusal("PRIMARY_ARM", "--loop-primary-k is not the primary_arm of configs/"
+                                                     "real_stream.json, so no grade could ever be released")
+                self.histories = "pinned"
+                if self.max_cycles < 1:
+                    self.out("[LOOP] --loop-max-cycles is below 1: nothing was done")
             # [ITEM6 sync] R3 Q1: refuse on a live child of an unfinished cycle before ANY Chapter 13
             # process (the --help probe below included) starts; reconcile repeats the same check
+            if self.ws.real is not None:        # a backlog release belongs to no cycle; it has its own journal
+                assert_no_live_children(self.ws, self.ws.runs_dir, scan=False)
             _c0 = self.latest()
             if _c0 is not None and not os.path.exists(os.path.join(_c0, "cycle.json")):
                 assert_no_live_children(self.ws, _c0)
@@ -2955,26 +3911,40 @@ class LoopRunner:
                 if self._halted():
                     self.out("[LOOP] halt")
                     return 0
-                cdir = self.latest()
-                what, arg = self.reconcile(cdir)
-                if what == "stop":
-                    return 1
-                if what == "resume":
-                    ctx, _ = read_json(os.path.join(cdir, "context.json"))
-                    rc = self._advance(cdir, ctx, arg)
-                else:
-                    pinned = self.pin()
-                    if pinned[0] == "wait":
-                        if self.poll_seconds <= 0:
-                            self.out(f"[LOOP] WAIT {pinned[1]}")
-                            return 0
-                        time.sleep(self.poll_seconds)
-                        continue
-                    if pinned[0] == "stop":
-                        return 1
-                    rc = self._advance(pinned[0], pinned[1], "grade")
+                try:
+                    try:
+                        if self.ws.real is not None:
+                            self._need_files("nothing is graded or sealed")
+                        cdir = self.latest()
+                        what, arg = self.reconcile(cdir)
+                        if what == "stop":
+                            return 1
+                        if what == "resume":
+                            rc = self._advance(cdir, self._context_of(cdir), arg)
+                        else:
+                            pinned = self.pin() if self.ws.real is None else self._next_version()
+                            if pinned[0] == "wait":
+                                raise Waiting(pinned[1])
+                            if pinned[0] == "stop":
+                                return 1
+                            rc = self._advance(pinned[0], pinned[1], "grade")
+                    except OSError:         # a file that shut while the loop worked is waited for, as at the look
+                        if self.ws.real is not None:
+                            self._need_files("the loop could not go on")
+                        raise
+                except Waiting as w:
+                    if str(w) == "halt":
+                        self.out("[LOOP] halt")
+                        return 0
+                    standing_over(self.ws, "system_error")
+                    if self.poll_seconds <= 0:
+                        self.out(f"[LOOP] WAIT {w}")
+                        return 0
+                    time.sleep(self.poll_seconds)
+                    continue
                 if rc is not None:
                     return rc
+                standing_over(self.ws, "system_error")
                 done += 1
             return 0
         finally:
@@ -2986,7 +3956,8 @@ class LoopRunner:
 
     def _advance(self, cdir, ctx, phase):
         """Drive one cycle from `phase`. None = the cycle completed; an int = stop the loop."""
-        if phase in ("grade", "decide", "run", "run6_after_reject"):
+        real = self.ws.real is not None
+        if phase in ("grade", "decide", "run", "run6_after_reject") and not real:
             self._freeze(ctx)
         if self.practice_request and (ctx.get("practice_request") != self.practice_request
                 or (ctx["expected_seal"]["kind"] != "none"
@@ -2996,9 +3967,16 @@ class LoopRunner:
         if phase == "grade":
             bad = self.grade(cdir, ctx)
             if bad:
+                self._once_more(cdir, "grade")
                 self._terminal(cdir, ctx, STOPPED, bad[0], detail=bad[1])
                 return 1
             phase = "decide"
+        if real and phase == "decide":
+            if not self._judge(cdir, ctx):
+                return 1
+            self._release_version(cdir, ctx)
+        if real:
+            ctx = self._open_released(cdir, ctx)
         if phase == "decide":
             if self.check_and_decide(cdir, ctx) is not None:
                 return 1
@@ -3010,8 +3988,31 @@ class LoopRunner:
         if self._decision_refused(cdir, ctx, dec):         # attack s26e R1 (resume 'run', reject)
             return 1
         steps = [6] if phase == "run6_after_reject" else dec["steps"]
+        if real:
+            if self._halted():
+                raise Waiting("halt")           # the cycle stays open; Step 6 runs when the stop is gone
+            if self._too_late(ctx):
+                self._unsealed(cdir, ctx, "seal_too_late")
+                return None
+            self._need_files("no pool is sealed")
+        tried = len(self._tries(cdir, 6)[0])
         ok, fstep, frc = self.run_steps(cdir, ctx, steps)
+        # Step 6 failed, or was blocked before its child: not a stop file, no time left or an open tail
+        failed = not ok and fstep == 6 and frc not in ("halt", "STOP_PRESENT", "seal_too_late", "open_tail_before_seal")
+        if real and not ok and fstep == 6 and (isinstance(frc, int) or (
+                (failed or frc == "seal_too_late") and self._too_late(ctx))):
+            why = self.readback(cdir, ctx)[1]
+            if why == "step_failed" and not isinstance(frc, int):   # stopped at the entry close
+                self._unsealed(cdir, ctx, "seal_too_late", **({"step6": frc} if frc == STEP6_ENDED else {}))
+                return None
+            # Step 6 died while it sealed, or was stopped with its seal made (its time is compared)
+            ok = why == "partial_seal" or (why is None and not isinstance(frc, int))
         if not ok:
+            if failed:
+                if real and len(self._tries(cdir, 6)[0]) == tried:      # no child was journalled: count it
+                    j = ChildJournal(os.path.join(cdir, "children.jsonl"))
+                    j.launch_failed(j.intent("blocked", 6, []), str(frc))
+                self._once_more(cdir, 6)
             self._terminal(cdir, ctx, STOPPED, "halt" if frc == "halt" else
                            frc if frc in STEP_HOOK_REFUSALS else "step_failed",
                            failed={"step": fstep, "rc": frc})
@@ -3019,6 +4020,9 @@ class LoopRunner:
         sc, why = self.readback(cdir, ctx, frc)
         if self.gate is not None and isinstance(ctx.get("gate"), dict):
             why = self._gate_readback(cdir, ctx, sc, why)          # [ITEM7 U3]
+        if real and why == "partial_seal":
+            self._unsealed(cdir, ctx, why, seal=sc)
+            return None
         if why:
             self._terminal(cdir, ctx, STOPPED, why, seal=sc)
             return 1
@@ -3070,7 +4074,27 @@ class LoopRunner:
         if self.practice_request and (ctx.get("practice_request") != self.practice_request
                 or (ctx["expected_seal"]["kind"] != "none" and practice_pregrade(ctx, self.ws) is None)):
             self._approval_refusal(cdir, "PRACTICE_RELEASE_UNSETTLED", {})
+        if self.ws.real is not None:
+            # the same two questions the loop's own way asks before a step, before anything is written
+            note_block(self.ws, ctx.get("dataset"))
+            require_released(self.ws, ctx["dataset"]["sha256"])
+            if role == "approve" and self._halted():
+                raise LoopRefusal("STOP_PRESENT", "the stop is set; nothing was approved")
         return cdir, ctx, dec, pend
+
+    def _note_manual_route(self, role, ctx, request_id):
+        """Real mode: the person used --approve-loop or --reject-loop. One notice, written before the
+        request is acted on; the record of the use is the cycle's approval.json."""
+        ds = ctx["dataset"]
+        key = write_notice(self.ws, "LOOP_MANUAL_ROUTE_USED",
+                           f"A person used --{role}-loop on a cycle of the real stream.",
+                           cycle_id=ctx["cycle_id"], request_id=request_id, action=role,
+                           grading_version_id=ds["version_id"], grading_dataset_sha256=ds["sha256"])
+        if key is None:
+            raise LoopRefusal("NOTICE_NOT_WRITTEN", "the notice of this use could not be written; "
+                                                    "nothing was approved or rejected")
+        released = note_version(self.ws, ds["version_id"], ds["sha256"])
+        self.out(f"[LOOP] notice {shown_notice(self.ws, key, released)}")
 
     def _approval_refusal(self, cdir, code, detail):
         try:
@@ -3103,6 +4127,8 @@ class LoopRunner:
                 self._approval_refusal(cdir, REGIME_DISPATCH_UNAVAILABLE,
                                        "a full rerun cannot be started yet; the request still "
                                        "waits, see the commands printed above")
+            if self.ws.real is not None:
+                self._note_manual_route("approve", ctx, request_id)
             ap = {"schema": SCHEMA_APPROVAL, "state": A_RUNNING, "request_id": request_id,
                   "request_sha256": pend["request_sha256"], "steps": dec["steps"],
                   "pid": os.getpid(), "pid_start": proc_start_time(os.getpid()),
@@ -3135,6 +4161,8 @@ class LoopRunner:
         try:
             cdir, ctx, dec, pend = self._approval_preamble("reject", cycle_id, request_id,
                                                            runs_dir_arg)
+            if self.ws.real is not None:
+                self._note_manual_route("reject", ctx, request_id)
             write_json_atomic(os.path.join(cdir, "approval.json"),
                               {"schema": SCHEMA_APPROVAL, "state": A_REJECTED,
                                "request_id": request_id, "reason": str(reason or "")[:500],
@@ -3178,9 +4206,10 @@ def record_cooldown(ws, cycle_id):
 # --------------------------------------------------------------------------- CLI ----
 def add_arguments(parser):
     """The --loop* / --approve-loop / --reject-loop flags, added to WATCHER's parser."""
-    g = parser.add_argument_group("[ITEM6] loop (replay workspace only)")
+    g = parser.add_argument_group("[ITEM6] loop (a loop workspace: replay, or the real stream)")
     g.add_argument("--loop", action="store_true",
-                   help="[ITEM6] run the loop in the current loop workspace (replay)")
+                   help="[ITEM6] run the loop in the current loop workspace (replay, or real while its "
+                        "switch loop_real_mode is on)")
     g.add_argument("--loop-max-cycles", type=int, default=1)
     g.add_argument("--loop-poll-seconds", type=float, default=0.0,
                    help="seconds between pointer reads while waiting; 0 = exit when no new draw")
@@ -3226,13 +4255,23 @@ def main_entry(watcher, args, *, c13_cmd=None, cwd=None):
         if args.loop:
             if args.loop_primary_k is None:
                 raise LoopRefusal("PRIMARY_K_REQUIRED", "--loop needs --loop-primary-k")
+            if ws.real is not None and args.loop_replay_approval_fixture:
+                raise LoopRefusal("FIXTURE_REPLAY_ONLY", "--loop-replay-approval-fixture is for replay")
             r = LoopRunner(watcher, ws, primary_k=args.loop_primary_k, seal_k=args.loop_seal_k,
                            histories=args.loop_histories,
                            fixture=args.loop_replay_approval_fixture, c13_cmd=c13_cmd,
                            max_cycles=args.loop_max_cycles, poll_seconds=args.loop_poll_seconds,
                            gate_settings=getattr(args, "loop_gate_settings", None),
                            gate_config=getattr(args, "loop_gate_config", None))
-            return r.run(args.loop_watch_pointer, args.loop_ledger_dir, args.loop_runs_dir)
+            try:
+                return r.run(args.loop_watch_pointer, args.loop_ledger_dir, args.loop_runs_dir)
+            except LoopRefusal:
+                raise
+            except Exception as e:  # noqa: BLE001 - told by its fixed name and line, never by its text
+                if ws.real is None:
+                    raise
+                raise r._system_error(e) from None
+        require_manual_route(ws)
         if getattr(args, "loop_gate_settings", None):
             raise LoopRefusal("GATE_LOOP_ONLY", "--loop-gate-settings is read by --loop only")
         if not args.request_id:

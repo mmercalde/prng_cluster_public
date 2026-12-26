@@ -826,7 +826,17 @@ COVERED = {
     ("check_runs_dir", "RUNS_DIR_NOT_CANONICAL"): 1,
     ("_approval_preamble", "NO_SUCH_CYCLE"): 1,
     ("_approval_refusal", "code"): 1,
+    ("_run_child", "self.out"): 1,              # item 16: the name of the step only
     ("_halted", "self.out"): 1,
+    ("_note_manual_route", "self.out"): 1,      # item 16: the notice, through notice_for_output
+    # item 16, part 2: what a child or the dataset code said, and the notices; tests/test_loop_real_cycle.py
+    # looks for the name and the digest in all that is printed and told before a release
+    ("_pin_real", "POINTER_UNREADABLE"): 2,
+    ("_whole_context", "VERSION_NOT_RELEASED"): 1,
+    ("_refused_by", "code"): 1,
+    ("_tell", "self.out"): 1,
+    ("_release_version", "self.out"): 1,        # says the name of the version it has just released
+    ("run", "self.out"): 5,                     # one of them: [LOOP] WAIT and the release program's reason; one item 27's
     ("main_entry", "print"): 1,
     # item 27: a path and an error's text; the request's lines (the path of the Python, and a link to
     # an earlier request read from a saved record)
@@ -844,6 +854,7 @@ NO_VERSION_VALUE = {
     ("bind_stream", "STREAM_OUTSIDE_WORKSPACE"): 1,
     ("bind_stream", "STREAM_BINDING_UNREADABLE"): 1,
     ("bind_stream", "STREAM_UNBOUND_LEDGER"): 1,
+    ("require_set_up", "STREAM_FILES_NOT_SET_UP"): 1,       # item 16, part 3: a fixed name and fixed words
     ("intent", "STEP5_DIAGNOSTICS_ARGV"): 1,
     ("refuse", "code"): 1,
     ("assert_no_live_children", "code"): 1,
@@ -866,6 +877,7 @@ NO_VERSION_VALUE = {
     ("_gate_open", "GATE_MODULE_MISSING"): 1,
     ("_gate_open", "GATE_STATE_ROOT_MISMATCH"): 1,
     ("reconcile", "LATEST_CYCLE_STOPPED"): 1,
+    ("_system_error", "SYSTEM_ERROR"): 1,
     ("reconcile", "CYCLE_RECORD_UNREADABLE"): 1,
     ("_reconcile_approval", "APPROVAL_STILL_RUNNING"): 1,
     ("_reconcile_approval", "APPROVAL_RECORD_UNKNOWN"): 1,
@@ -875,7 +887,6 @@ NO_VERSION_VALUE = {
     ("pin", "EXPECTED_SEAL_TARGET"): 1,
     ("run", "ACTIONABLE_REQUEST_PENDING"): 1,
     ("run", "C13_RESULT_INTERFACE_MISSING"): 1,
-    ("run", "self.out"): 3,
     ("_approval_preamble", "NOT_LATEST_CYCLE"): 1,
     ("_approval_preamble", "NOT_WAITING_APPROVAL"): 2,
     ("reject", "self.out"): 1,
@@ -895,8 +906,20 @@ NO_VERSION_VALUE = {
     ("_replay_decision", "hold"): 1,
     ("_replay_decision", "REGIME_HISTORIES_CHANGED"): 1,
     ("_replay_decision", "self.out"): 2,
-    ("_approval_preamble", "STOP_PRESENT"): 1,
     ("_explain", "self.out"): 1,        # practice only; the cycle's name and the report program's last line
+    # item 16, part 1: fixed text; require_plain_files adds the fixed name of one of three files
+    ("require_real_binding", "REAL_BINDING_CHANGED"): 1,
+    ("require_real_binding", "STREAM_CROSSED"): 1,
+    ("require_plain_files", "STREAM_FILE_NOT_PLAIN"): 1,
+    ("require_released", "VERSION_NOT_RELEASED"): 1,
+    ("require_manual_route", "MANUAL_ROUTE_CLOSED"): 1,
+    ("_note_manual_route", "NOTICE_NOT_WRITTEN"): 1,
+    # item 16, part 2: fixed text; STREAM_CROSSED adds the path of the binding file
+    ("run", "PRIMARY_ARM"): 1,
+    ("_claim_root", "STREAM_CROSSED"): 1,
+    ("_whole_context", "SNAPSHOT_CHANGED"): 1,
+    ("_approval_preamble", "STOP_PRESENT"): 2,        # one of them item 27's
+    ("main_entry", "FIXTURE_REPLAY_ONLY"): 1,
 }
 # raised and caught inside load_checkpoint; the text goes out as CHECKPOINT_MISMATCH
 CAUGHT_VALUE_ERRORS = 6
@@ -905,6 +928,10 @@ CAUGHT_VALUE_ERRORS = 6
 RECORD_REFUSED = [("_read_or_refuse", "self._record_refused"), ("_c13_or_refuse", "self._record_refused"),
                   ("_audit_ref", "self._record_refused"), *[("_seal_without_decision", "ValueError")] * 2,
                   ("_seal_without_decision", "self._record_refused")]
+# item 16, part 2: _refused_by returns the LoopRefusal listed above; run() catches Waiting and prints it
+# (part 3: a context or a file that cannot be read, by its fixed name; the round after Beta's R1: a program that
+# could not be ended, by the fixed name of its step and its pid)
+RAISED_BY_NAME = {"r._system_error": 1, "self._refused_by": 8, "Waiting": 9}
 
 
 def message_sites(source):
@@ -939,8 +966,10 @@ class TestEverySite(unittest.TestCase):
         sites, others = message_sites(SOURCE)
         self.assertEqual(dict(sites), {**COVERED, **NO_VERSION_VALUE})
         self.assertFalse(set(COVERED) & set(NO_VERSION_VALUE))
+        named = collections.Counter(name for _, name in others if name in RAISED_BY_NAME)
+        self.assertEqual(dict(named), RAISED_BY_NAME)
         # The three of a practice retrain are caught in _watcher_retrain, which says them once.
-        self.assertEqual(sorted(others), sorted(
+        self.assertEqual(sorted(x for x in others if x[1] not in RAISED_BY_NAME), sorted(
             [("load_checkpoint", "ValueError")] * CAUGHT_VALUE_ERRORS
             + [(name, "ValueError") for name in ("_watcher_retrain", "_retrain_request", "_adopt_live_model")]
             + RECORD_REFUSED))

@@ -279,6 +279,7 @@ def load_sealed_grading(
     write_grades: bool = True,
     outcome_known_log: str = DEFAULT_OUTCOME_KNOWN,
     carry_step1_generation: bool = False,
+    all_new_draws: bool = False,
     *, quiet: bool = False,
 ) -> Tuple[List[Dict[str, Any]], Dict[str, Any], Dict[str, Any]]:
     """[grading link] 'sealed' pool source.
@@ -302,7 +303,10 @@ def load_sealed_grading(
     order from the primary arm's durable grades (F8). outcome_known_log feeds the F1 check.
 
     [B161] carry_step1_generation=True (the orchestrator, --sealed-write-back on) adds the graded
-    record's step1_generation and identity as due_record_* keys; False leaves the block as before."""
+    record's step1_generation and identity as due_record_* keys; False leaves the block as before.
+
+    [M1 item 16] all_new_draws=True (the orchestrator, --loop-cycle-id given) asks for a grade of every
+    draw that is new since the predecessor version; False asks for the due draw only, as before."""
     import pool_contract as PC
     from miner.dataset_authority import resolve_pointer
 
@@ -315,6 +319,13 @@ def load_sealed_grading(
         rows = PC.load_rows(frozen.path)
     dirs = [os.path.dirname(frozen.path)] + list(producer_search_dirs or [])
     due = PC.latest_draw_key(rows)
+    new_keys = [due] if due else []
+    pred = frozen.predecessor_sha256 if all_new_draws else None
+    # the search passes over a file it cannot read, so one that finds nothing is made a second time
+    before = (PC.find_dataset_by_sha256(pred, dirs) or PC.find_dataset_by_sha256(pred, dirs)) if pred else None
+    if before:
+        old = {PC.draw_key(r) for r in PC.load_rows(before)}
+        new_keys = sorted({PC.draw_key(r) for r in rows} - old, key=PC.time_order_key) or new_keys
     if due is None:
         raise ValueError(f"No draws found in {frozen.path}")
     # fix 1 (B1): the publication records (version files beside the pointer's target) decide
@@ -322,11 +333,13 @@ def load_sealed_grading(
     pubs = PC.Publications([os.path.dirname(frozen.path)])
     known = PC.OutcomeKnown(outcome_known_log)
     out = PC.grade_sealed_ledger(sealed_ledger, pool_grades, frozen, rows,
-                                 search_dirs=dirs, due_targets=[due],
+                                 search_dirs=dirs, due_targets=new_keys,
                                  arms=[sealed_arm] if sealed_arm else None,
                                  publications=pubs, write=write_grades,
                                  outcome_known=known,
                                  **({"warn_torn": False} if quiet else {}))
+    if before:      # the newest new draw that is sealed for the arm, by the grader's own read of the ledger
+        due = next((k for k in reversed(new_keys) if (sealed_arm, *k) in out.get("sealed_targets", ())), due)
     # fix 4 (F4): one primary arm, predeclared (or the ledger's only arm)
     seen = sorted({g.get("arm_id") for g in out["current"] if isinstance(g.get("arm_id"), str)})
     if sealed_arm:
@@ -481,6 +494,8 @@ def load_sealed_grading(
             if isinstance(g.get("state"), str) and g["state"].startswith("ERROR_")
         })
         sealed_block["seal_file_damage"] = bool(out.get("seal_file_damage"))
+    if pred and not before:         # only the newest draw was asked for: the loop grades again
+        sealed_block["predecessor_not_found"] = True
     # fix round 3 (Beta R1 Q3): absent when the due key has a governing grade on this version
     if due_unsettled:
         sealed_block["due_unsettled"] = due_unsettled
@@ -1344,6 +1359,7 @@ def generate_diagnostics(
     write_grades: bool = True,
     outcome_known_log: str = DEFAULT_OUTCOME_KNOWN,
     carry_step1_generation: bool = False,      # [B161] sealed only, see load_sealed_grading
+    all_new_draws: bool = False,               # [M1 item 16] sealed only, see load_sealed_grading
     *, pre_release: bool = False,
 ) -> Dict[str, Any]:
     """
@@ -1381,7 +1397,7 @@ def generate_diagnostics(
         predictions, sealed_actual, sealed_block = load_sealed_grading(
             dataset_pointer, sealed_ledger, pool_grades, sealed_arm, producer_search_dirs,
             write_grades=write_grades, outcome_known_log=outcome_known_log,
-            carry_step1_generation=carry_step1_generation)
+            carry_step1_generation=carry_step1_generation, all_new_draws=all_new_draws)
         _dg = sealed_block["due_grade"] or {}
         print(f"   ✅ Sealed pools: {sealed_block['new_grades']} new grade(s); due "
               f"{sealed_block['due_target']} -> {_dg.get('state')}")
