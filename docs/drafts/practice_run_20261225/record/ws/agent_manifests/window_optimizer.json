@@ -1,0 +1,375 @@
+{
+  "agent_name": "window_optimizer_agent",
+  "description": "Step 1: Bayesian window optimization using Optuna TPE. Runs real forward/reverse sieves across 26 GPUs to find optimal window_size, offset, and skip_range parameters.",
+  "pipeline_step": 1,
+  "version": "1.8.0",
+  "required_inputs": [
+    "daily3.json"
+  ],
+  "primary_output": "optimal_window_config.json",
+  "feature_registry": "config_manifests/feature_registry.json",
+  "inputs": [
+    "lottery_file",
+    "seed_count",
+    "prng_type"
+  ],
+  "outputs": [
+    "bidirectional_survivors.json",
+    "optimal_window_config.json"
+  ],
+  "actions": [
+    {
+      "type": "run_script",
+      "script": "window_optimizer.py",
+      "args_map": {
+        "lottery-file": "lottery_file",
+        "trials": "window_trials",
+        "max-seeds": "seed_count",
+        "prng-type": "prng_type",
+        "strategy": "search_strategy",
+        "forward-threshold": "forward_threshold",
+        "reverse-threshold": "reverse_threshold",
+        "test-both-modes": "test_both_modes",
+        "enable-pruning": "enable_pruning",
+        "n-parallel": "n_parallel",
+        "resume-study": "resume_study",
+        "study-name": "study_name",
+        "use-persistent-workers": "use_persistent_workers",
+        "worker-pool-size": "worker_pool_size",
+        "seed-cap-nvidia": "seed_cap_nvidia",
+        "seed-cap-amd": "seed_cap_amd",
+        "seed-start": "seed_start",
+        "use-zmq-sqlite": "use_zmq_sqlite",
+        "pwc-transport": "pwc_transport",
+        "pwc-coordinator-address": "pwc_coordinator_address",
+        "warm-start-window": "warm_start_window",
+        "warm-start-offset": "warm_start_offset",
+        "warm-start-skip-min": "warm_start_skip_min",
+        "warm-start-skip-max": "warm_start_skip_max",
+        "warm-start-fwd-thresh": "warm_start_fwd_thresh",
+        "warm-start-rev-thresh": "warm_start_rev_thresh",
+        "warm-start-session-idx": "warm_start_session_idx",
+        "min-workers": "min_workers",
+        "use-range-miner": "use_range_miner",
+        "miner-stripe-size": "miner_stripe_size",
+        "miner-substripes": "miner_substripes",
+        "miner-output-dir": "miner_output_dir",
+        "staging-dir": "staging_dir",
+        "staging-workers": "staging_workers",
+        "staging-queue-depth": "staging_queue_depth",
+        "staging-deferred-max": "staging_deferred_max",
+        "staging-capacity-timeout": "staging_capacity_timeout",
+        "staging-high-water-files": "staging_high_water_files",
+        "staging-high-water-bytes": "staging_high_water_bytes",
+        "resume-checkpoint": "resume_checkpoint",
+        "step1-search-id": "step1_search_id",
+        "derived-anchor-domain": "derived_anchor_domain",
+        "anchor-holdout-guard": "anchor_holdout_guard",
+        "rule-a-cap": "rule_a_cap"
+      },
+      "distributed": true,
+      "timeout_minutes": 1440
+    }
+  ],
+  "follow_up_agents": [
+    "scorer_meta_agent"
+  ],
+  "success_condition": [
+    "optimal_window_config.json"
+  ],
+  "retry": 2,
+  "parameter_bounds": {
+    "window_size": {
+      "type": "int",
+      "min": 2,
+      "max": 50,
+      "default": 12,
+      "description": "Size of the temporal window (number of draws) for PRNG matching.",
+      "optimized_by": "Optuna TPE",
+      "effect": "Short-term temporal regime confirmed (167-trial run S138). TRSE Rule A caps at 32 when short_persistence active. Config ceiling 50 provides buffer. W2 dominant empirically.",
+      "_calibration_note": "S148 Run-1 ruling: W12 promoted as production default. Bounds [2,50] unchanged \u2014 Optuna explores freely."
+    },
+    "offset": {
+      "type": "int",
+      "min": 0,
+      "max": 2000,
+      "default": 0,
+      "description": "Time offset from current draw position.",
+      "optimized_by": "Optuna TPE",
+      "effect": "Non-zero offset may capture periodic PRNG reseeding patterns."
+    },
+    "skip_min": {
+      "type": "int",
+      "min": 0,
+      "max": 50,
+      "default": 0,
+      "description": "Minimum skip value for variable skip PRNG patterns.",
+      "optimized_by": "Optuna TPE",
+      "effect": "Controls lower bound of skip range search."
+    },
+    "skip_max": {
+      "type": "int",
+      "min": 20,
+      "max": 500,
+      "default": 100,
+      "description": "Maximum skip value for variable skip PRNG patterns.",
+      "optimized_by": "Optuna TPE",
+      "effect": "Controls upper bound of skip range search. Higher = more flexibility."
+    },
+    "forward_threshold": {
+      "type": "float",
+      "default": 0.3,
+      "description": "Forward sieve match threshold. Higher = stricter filtering.",
+      "optimized_by": "Optuna TPE",
+      "effect": "Controls false positive rate in forward sieve.",
+      "_note": "Bounds are INFORMATIONAL ONLY. Runtime bounds defined in distributed_config.json",
+      "_bounds_reference": "[0.30, 0.75] - see distributed_config.json (S148 empirical calibration)"
+    },
+    "reverse_threshold": {
+      "type": "float",
+      "default": 0.3,
+      "description": "Reverse sieve match threshold. Controls historical consistency.",
+      "optimized_by": "Optuna TPE",
+      "effect": "Controls historical consistency check.",
+      "_note": "Bounds are INFORMATIONAL ONLY. Runtime bounds defined in distributed_config.json",
+      "_bounds_reference": "[0.30, 0.75] - see distributed_config.json (S148 empirical calibration)"
+    },
+    "window_trials": {
+      "type": "int",
+      "min": 10,
+      "max": 200,
+      "default": 50,
+      "description": "Number of NEW Optuna trial attempts this run adds, fresh or resumed (a pruned attempt uses one without completing).",
+      "optimized_by": "Manual",
+      "effect": "More trials = better exploration but longer runtime. 50-100 typical."
+    },
+    "seed_count": {
+      "type": "int",
+      "min": 1000000,
+      "max": 5000000000,
+      "default": 50000000,
+      "description": "Number of candidate seeds to test per trial.",
+      "optimized_by": "Manual",
+      "effect": "More seeds = higher recall but O(n) slower. 10M-100M for testing, 1B+ for production."
+    },
+    "search_strategy": {
+      "type": "choice",
+      "choices": [
+        "bayesian",
+        "random",
+        "grid",
+        "evolutionary"
+      ],
+      "default": "bayesian",
+      "description": "Optuna search strategy for parameter space exploration.",
+      "optimized_by": "Fixed",
+      "effect": "bayesian (TPE) is most sample-efficient. Use random for quick sanity checks."
+    },
+    "test_both_modes": {
+      "type": "bool",
+      "default": true,
+      "description": "Test BOTH constant AND variable skip patterns (V2.0 feature).",
+      "optimized_by": "Manual",
+      "effect": "Doubles search space but discovers variable skip patterns."
+    },
+    "use_persistent_workers": {
+      "type": "bool",
+      "default": false,
+      "description": "[S130] Use persistent GPU sieve workers (sieve_gpu_worker.py) instead of per-job subprocess launch. Eliminates per-job ROCm init overhead. Requires soak test validation before enabling in production.",
+      "optimized_by": "Manual",
+      "effect": "Expected 4-5x throughput gain on AMD rigs by keeping ROCm initialized across jobs."
+    },
+    "worker_pool_size": {
+      "type": "int",
+      "min": 1,
+      "max": 8,
+      "default": 8,
+      "description": "[S130] Number of persistent worker processes to spawn per AMD rig (1 per GPU). Zeus always uses execute_local_job regardless of this setting.",
+      "optimized_by": "Manual",
+      "effect": "Set to 8 for full rig utilization. Reduce for debugging or partial-rig testing."
+    },
+    "seed_cap_nvidia": {
+      "type": "int",
+      "min": 100000,
+      "max": 10000000,
+      "default": 5000000,
+      "description": "[S129B-A] Max seeds per job chunk for NVIDIA GPUs (RTX 3080 Ti). Measured hardware ceiling ~2.2M sps.",
+      "optimized_by": "Manual",
+      "effect": "Controls chunk sizing for Zeus GPUs. 5M = safe production value at ~2.2M sps measured throughput."
+    },
+    "seed_cap_amd": {
+      "type": "int",
+      "min": 100000,
+      "max": 5000000,
+      "default": 2000000,
+      "description": "[S129B-A] Max seeds per job chunk for AMD GPUs (RX 6600). Measured hardware ceiling ~787k sps.",
+      "optimized_by": "Manual",
+      "effect": "Controls chunk sizing for rig GPUs. 2M = safe production value at ~788k sps measured throughput."
+    },
+    "seed_start": {
+      "type": "int",
+      "min": 0,
+      "max": 4294967295,
+      "default": 0,
+      "description": "[S140] Starting seed for search range. Set automatically by WATCHER coverage tracker to advance into unexplored seed space. Manual override allowed.",
+      "optimized_by": "WATCHER"
+    },
+    "use_range_miner": {
+      "type": "bool",
+      "default": true,
+      "description": "[S172] RANGE-MINER stripe backend: the default Step 1 engine (owner ruling 2026-11-20 15:53 PST, \"Yes, range miner is the new default\"; docs/PWC_BACKUP_OWNER_RULINGS_20261119.md). Mutually exclusive with use_persistent_workers and use_zmq_sqlite: a PWC run sets use_persistent_workers true AND use_range_miner false.",
+      "optimized_by": "Manual",
+      "effect": "Replaces chunk-dispatch Step 1 with miner-style long-lived GPU daemons (v1.4.4 \u00a73)."
+    },
+    "miner_stripe_size": {
+      "type": "int",
+      "min": 1048576,
+      "max": 1073741824,
+      "default": 67108864,
+      "description": "[S172 \u00a76.2] Seeds per stripe per GPU. Default 64M. Used only when use_range_miner=true.",
+      "optimized_by": "Manual"
+    },
+    "miner_substripes": {
+      "type": "int",
+      "min": 1,
+      "max": 64,
+      "default": 8,
+      "description": "[S172 \u00a76.2] Sub-stripe count per stripe. Default 8 (sized to fit lockup_timeout=30000). Used only when use_range_miner=true.",
+      "optimized_by": "Manual"
+    },
+    "miner_output_dir": {
+      "type": "string",
+      "default": null,
+      "description": "[S172 Phase 1, infra-neutral] Miner NPZ output directory. null = auto: /dev/shm/prng/miner/ if writable (LXC ramdisk-bind case), else ~/miner_output/ (VM/bare metal). Explicit path overrides auto-detect. Used only when use_range_miner=true.",
+      "optimized_by": "Manual"
+    }
+  },
+  "success_metrics": {
+    "min_bidirectional_survivors": 1,
+    "target_forward_survivors": 100,
+    "target_reverse_survivors": 100,
+    "max_false_positive_ratio": 0.1
+  },
+  "default_params": {
+    "lottery_file": "daily3.json",
+    "strategy": "bayesian",
+    "max_seeds": 1073741824,
+    "prng_type": "java_lcg",
+    "output": "optimal_window_config.json",
+    "test_both_modes": true,
+    "resume_study": false,
+    "window_trials": 3,
+    "study_name": "",
+    "trse_context": "trse_context.json",
+    "enable_pruning": true,
+    "n_parallel": 1,
+    "use_persistent_workers": false,
+    "worker_pool_size": 8,
+    "seed_cap_nvidia": 5000000,
+    "seed_cap_amd": 2000000,
+    "seed_start": 0,
+    "use_zmq_sqlite": false,
+    "pwc_transport": "tcp",
+    "pwc_coordinator_address": null,
+    "min_workers": 24,
+    "use_range_miner": true,
+    "deliver_skip_range": false,
+    "derived_anchor_domain": false,
+    "anchor_holdout_guard": false,
+    "miner_stripe_size": 67108864,
+    "miner_substripes": 8,
+    "miner_output_dir": null,
+    "staging_dir": "/home/michael/miner_staging",
+    "staging_workers": 4,
+    "staging_queue_depth": 2,
+    "staging_deferred_max": null,
+    "staging_capacity_timeout": 600.0,
+    "staging_high_water_files": null,
+    "staging_high_water_bytes": 17179869184,
+    "resume_checkpoint": "",
+    "step1_search_id": "",
+    "rule_a_cap": null,
+    "execution_set_nodes": null
+  },
+  "evaluation_params": {
+    "confidence_formula": "bit_length",
+    "confidence_base": 0.7,
+    "confidence_divisor": 64.0,
+    "confidence_cap": 0.95,
+    "zero_survivors_confidence": 0.5
+  },
+  "evaluation_type": "file_exists",
+  "disable_llm_parsing": true,
+  "disable_heuristic_parsing": true,
+  "retry_policy": "none",
+  "args_map": {
+    "study-name": "study_name",
+    "seed-start": "seed_start"
+  },
+  "param_docs": {
+    "study_name": {
+      "type": "str",
+      "default": "",
+      "description": "Optuna study DB name to resume (e.g. window_opt_1772507547). Empty string, serial runs (--n-parallel 1) = auto-select the most recent eligible study holding a COMPLETE trial whose recorded dataset / PRNG / seed-range identity matches this run and that no named resume under another identity has marked mixed; the run refuses (naming each study) if studies were checked and none matches, and starts fresh if there was none to check. --n-parallel > 1 auto-selects by sampler record only (no identity check). A named study is resumed as given. Only used when --resume-study is set.",
+      "optimized_by": "Manual"
+    },
+    "use_zmq_sqlite": {
+      "type": "bool",
+      "default": false,
+      "description": "S158D: Use ZMQ+SQLite coordinator instead of PWC. Eliminates persistent SSH pipes. Workers launched once per run, pull jobs via ZMQ TCP."
+    },
+    "staging_workers": {
+      "type": "int",
+      "default": 4,
+      "description": "[S172-BP] Bounded staging-executor size. Beta did NOT rule a new number \u2014 'tune after measurement'; this is today's value made REACHABLE, not a retune.",
+      "optimized_by": "Manual"
+    },
+    "staging_queue_depth": {
+      "type": "int",
+      "default": 2,
+      "description": "[S172-BP] Extra staging admission slots beyond the executor size. The staging admission bound is (staging_workers + staging_queue_depth) \u2014 6 today.",
+      "optimized_by": "Manual"
+    },
+    "staging_deferred_max": {
+      "type": "int",
+      "default": null,
+      "description": "[S172-BP] OPERATOR OVERRIDE of the DERIVED deferred-queue bound (conservative burst + resume margin, sized from the resolved execution set, stripe geometry, phase and per-worker VRAM seed caps). null = derived, which is the production shape and the reason the old constant 64 was deleted. A value BELOW the derived bound logs a WARNING naming both numbers. NOTE: WATCHER skips null-valued params when building the command, so null emits no flag \u2014 which is exactly the intended 'use the derivation' behaviour.",
+      "optimized_by": "Manual"
+    },
+    "staging_capacity_timeout": {
+      "type": "float",
+      "default": 600.0,
+      "description": "[S172-BP \u00a71.5] Bounded wait in seconds, measured from the OLDEST paused connection's pause-entry time, after which the trial terminates with a coordinator_staging_capacity_timeout reason via a DIRECT fail_trial \u2014 never the phase-specific worker retry matrix. Same class as staging_timeout; the default is FLAGGED FOR BETA.",
+      "optimized_by": "Manual"
+    },
+    "resume_checkpoint": {
+      "type": "str",
+      "default": "",
+      "description": "[S172 D6.2] Canonical 24-field accumulator checkpoint to resume. THE VALUE IS A CHECKPOINT RUN ID, never a path: a single opaque component matching [A-Za-z0-9._-]+, resolved only beneath .s172_checkpoint/<run_id>/. Empty = no resume. Must be declared HERE or WATCHER's step-scoped filter (watcher_agent.py:1312) drops the key before the command is built. Requires resume_study=true.",
+      "optimized_by": "Manual"
+    },
+    "step1_search_id": {
+      "type": "str",
+      "default": "",
+      "description": "[STEP1-SEARCH stage 1] The Step 1 search this chunk belongs to (utils/step1_search_ledger.py). NEVER supplied by the operator for a run: WATCHER sets it from the one open search for the family and mode set, and refuses a different value. Declared HERE because WATCHER's step-scoped filter drops an undeclared key; hop 1 of 3 (hop 2 window_optimizer.py --step1-search-id, hop 3 optimize_window(step1_search_id=...)). Opening a search is NOT a parameter: only the operator's WATCHER CLI (--step1-search-open) opens one.",
+      "optimized_by": "Manual"
+    },
+    "derived_anchor_domain": {
+      "type": "bool",
+      "default": false,
+      "description": "[WINDOW-ANCHOR BRIEF II] false (default) = Optuna samples the window anchor from search_bounds.offset, as before. true = it samples from the domain derived from the data after the session filter, [min, N_filtered - window_size] (search_bounds.window_anchor, declared defaults min 0, max_cap null), and every trial, sampled or operator-pinned, is validated against that domain and against search_bounds.window_size, never clamped. Hop 1 of 3 (hop 2 window_optimizer.py --derived-anchor-domain, hop 3 optimize_window(derived_anchor_domain=...)). Bool: true emits the flag, false omits it, so a default run's argv is unchanged. A search or study opened in one mode refuses the other. generator_phase stays 0 and is not touched.",
+      "optimized_by": "Manual"
+    },
+    "anchor_holdout_guard": {
+      "type": "bool",
+      "default": false,
+      "description": "[WINDOW-ANCHOR BRIEF II] Only with derived_anchor_domain true (refused otherwise). true = the anchor is capped so the whole sieve window [anchor, anchor + window_size) ends before the first holdout record of Step 1's train/holdout split for that session filter: effective_max = min(effective_max, N_train(sessions) - window_size), with the split from window_optimizer.step1_holdout_split_point. Validated, never clamped; recorded in the run and trial records; a guarded search or study refuses an unguarded run and the reverse. Hop 1 of 3 (hop 2 --anchor-holdout-guard, hop 3 optimize_window(anchor_holdout_guard=...)).",
+      "optimized_by": "Manual"
+    },
+    "rule_a_cap": {
+      "type": "string",
+      "default": null,
+      "description": "[ITEM 6 LANE C, Step 0 switch b] null or 'on' (default, today): TRSE Rule A may narrow the window_size ceiling to 32. 'off': Rule A is not applied in either Step 1 path (single-process and n_parallel partitions); the run records it (results and optimal_window_config.json key rule_a_cap). A search opened with 'off' carries search_space.rule_a_cap='off' and refuses a cap-on run, and the reverse. Hop 1 of 3 (hop 2 window_optimizer.py --rule-a-cap, hop 3 optimize_window(rule_a_cap=...)). Using 'off' on a counted run changes the S122 Rule A policy and is the owner's call."
+    }
+  }
+}

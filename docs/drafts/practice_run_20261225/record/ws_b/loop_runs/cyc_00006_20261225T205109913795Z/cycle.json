@@ -1,0 +1,67 @@
+{
+  "approval": null,
+  "audit_request_ref": {
+    "mode": "audit_only",
+    "path": "/home/michael/practice_first/ws_b/loop_runs/cyc_00006_20261225T205109913795Z/c13_request_audit_only.json",
+    "request_id": "ch13_20261225_205110",
+    "sha256": "c13634000d78244df38ebfe9e8981d9a45f7a2840e74f8f66655e8d6313adc84",
+    "status": "audit_only"
+  },
+  "context_sha256": "b017e1185cd6dea1731be89211c5862fc5422e4f8c1778990dd3280bfc1c5eb4",
+  "cycle_id": "cyc_00006_20261225T205109913795Z",
+  "dataset": {
+    "lineage_id": "practice-lr54-skip3-L001",
+    "sha256": "d4b235e36696b1752f479ef7b0bd9d186013ecab997c5b42557b53acfc6f9bc1",
+    "version_id": "daily3-20261225T205109579933Z-d4b235e36696"
+  },
+  "decision_sha256": "3db20336b48f584f5d40760a0cb2671ee7318bc31e378f245fbca90f8245fd3c",
+  "due_grade": {
+    "arm_id": "step6_k20",
+    "baseline_p": 0.02,
+    "frozen_check": "exact",
+    "k_distinct": 20,
+    "ledger_line": 5,
+    "membership_hit": false,
+    "newly_written": true,
+    "reason": null,
+    "record_sha256": "4b58a262b7919d06b1cb361c0d58db58cb6861a8514bc74bd000792ac4dbbe77",
+    "state": "GRADED_MISS"
+  },
+  "graded_draw": {
+    "date": "2022-07-05",
+    "session": "midday"
+  },
+  "hand_on": {
+    "arm": "step6_k20",
+    "dataset_version_id": "daily3-20261225T205109579933Z-d4b235e36696",
+    "kind": "record",
+    "ledger_line": 6,
+    "line_sha256": "91437def3fcec7acf9db867e899d24e2fc86a5ca0966a7138058053a5c4dd8b0",
+    "record_sha256": "abc183b17682622cd40a524c57572937081cfde6f61cf311c70f9b6c4937f763",
+    "target": {
+      "date": "2022-07-05",
+      "session": "evening"
+    }
+  },
+  "labels": [
+    "DEVELOPMENT_DATA"
+  ],
+  "reason": "sealed",
+  "schema": "tfm.loop.cycle.v1",
+  "seal_refs": {
+    "step6_k20": {
+      "dataset_version_id": "daily3-20261225T205109579933Z-d4b235e36696",
+      "kind": "record",
+      "ledger_line": 6,
+      "line_sha256": "91437def3fcec7acf9db867e899d24e2fc86a5ca0966a7138058053a5c4dd8b0",
+      "record_sha256": "abc183b17682622cd40a524c57572937081cfde6f61cf311c70f9b6c4937f763"
+    }
+  },
+  "state": "COMPLETE",
+  "target_draw": {
+    "date": "2022-07-05",
+    "session": "evening"
+  },
+  "time_utc": "2026-12-25T20:51:19.327939Z",
+  "watched_pointer_sha256": "da01a47e305a95d8be2db7c7bb7e72f1f8305f66d1aa42aa07b718ed3ec260ae"
+}

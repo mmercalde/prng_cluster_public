@@ -1,0 +1,17 @@
+{
+  "ledger": {
+    "bytes": 8720,
+    "ends_newline": true,
+    "exists": true,
+    "lines": 3,
+    "prefix_sha256": "d107227419704c3d0c46e38da41e37c8fd448578d4fe7257f9019bf01495405c"
+  },
+  "receipts": {
+    "bytes": 798,
+    "ends_newline": true,
+    "exists": true,
+    "lines": 3,
+    "prefix_sha256": "eb180c7f0684cd7db324899c9d4800b54ef5773aa53948afb24abf5d88197ba3"
+  },
+  "time_utc": "2026-12-25T19:56:37.494124Z"
+}

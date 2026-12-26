@@ -1,0 +1,514 @@
+{
+  "agent_metadata": {
+    "exit_code": 0,
+    "outcome": "SUCCESS",
+    "parent_run_id": null,
+    "pipeline_step": 5,
+    "pipeline_step_name": "anti_overfit_training",
+    "run_id": "step5_20261225_115927"
+  },
+  "checkpoint_format": "pth",
+  "checkpoint_path": "/home/michael/practice_first/ws_b/loop_runs/checkpoint_import/best_model.pth",
+  "data_context": {
+    "compare_k_folds": {
+      "effective": 20,
+      "forward_enabled": true,
+      "passed": 20,
+      "requested": 20
+    },
+    "derived_by": "step5_anti_overfit",
+    "fingerprint_hash": "c06f3656",
+    "fingerprint_version": "v2_data_only",
+    "holdout_data": {
+      "draw_count": 159,
+      "file": "holdout_history.json",
+      "file_sha256": "72967e51ba243bc4bd43d69bd9d2201475cf3cfed993b4d0cf0542030e2df705"
+    },
+    "holdout_window": {
+      "draw_count": 159,
+      "end_draw": 793,
+      "start_draw": 635
+    },
+    "lottery_data": {
+      "file": "train_history.json",
+      "file_sha256": "c98e05b35275003704fdc4447371676a35fb97a4beb2fcb00db80194cac73185"
+    },
+    "prng_hypothesis": {
+      "mod": 1000,
+      "prng_type": "java_lcg"
+    },
+    "step2": {
+      "best_trial_number": 47,
+      "config_sha256": "524ce177e9a6fbf9871b9c9ffcea58fd57021b22cd61bcd268992cec0882ce84",
+      "nn_keys_applied_in_step5": [],
+      "params": {
+        "batch_size": 128,
+        "dropout": 0.10391176729813126,
+        "hidden_layers": "256_128_64",
+        "learning_rate": 0.00010282256919692584,
+        "max_offset": 13,
+        "min_confidence_threshold": 0.18429195868019638,
+        "residue_mod_1": 14,
+        "residue_mod_2": 144,
+        "residue_mod_3": 1365,
+        "temporal_num_windows": 3,
+        "temporal_window_size": 87
+      },
+      "pin_digest": "42d4fd2b7c914220fd92dd635d0beb26b020ad7e4cef6ea1e80f8fb53d786514",
+      "rows_bound_chunks": 2,
+      "rows_holdout_history_sha256": "72967e51ba243bc4bd43d69bd9d2201475cf3cfed993b4d0cf0542030e2df705",
+      "rows_pin_digest": "42d4fd2b7c914220fd92dd635d0beb26b020ad7e4cef6ea1e80f8fb53d786514",
+      "rows_train_history_sha256": "c98e05b35275003704fdc4447371676a35fb97a4beb2fcb00db80194cac73185",
+      "scorer_keys_applied_in_step3": [
+        "residue_mod_1",
+        "residue_mod_2",
+        "residue_mod_3",
+        "temporal_window_size",
+        "temporal_num_windows",
+        "min_confidence_threshold"
+      ],
+      "scorer_keys_inactive": [
+        "max_offset"
+      ],
+      "search_space_matches_current": true,
+      "step2_apply": "on",
+      "step3_aggregate_sha256": "217a4239bd2e275017a40a1de8ec2d0aabc1ee2b4cd62b3ae74684f046b205be",
+      "step3_binding_record": "survivors_with_scores.step2_binding.json",
+      "study_name": "scorer_meta_opt_1798218253",
+      "survivors_npz_sha256": "d872fc5bcb05dd659673d562d2f936412580193ad0c0e9e4dc15d0ff1f1b4e4a"
+    },
+    "survivor_source": {
+      "file": "survivors_with_scores.json",
+      "file_path": "/home/michael/practice_first/ws/survivors_with_scores.json",
+      "survivor_count": 1096
+    },
+    "timestamp": "2026-12-25T11:59:27.260504",
+    "training_input": {
+      "file": "survivors_with_scores.json",
+      "file_sha256": "217a4239bd2e275017a40a1de8ec2d0aabc1ee2b4cd62b3ae74684f046b205be",
+      "rows": 1096,
+      "schema": "tfm.step5.training_input.v1"
+    },
+    "training_window": {
+      "draw_count": 634,
+      "end_draw": 634,
+      "start_draw": 1
+    }
+  },
+  "feature_schema": {
+    "excluded_features": [
+      "score",
+      "confidence",
+      "holdout_hits",
+      "holdout_quality"
+    ],
+    "feature_count": 89,
+    "feature_names": [
+      "actual_mean",
+      "actual_std",
+      "batt_ac_decay_rate",
+      "batt_ac_lag_01",
+      "batt_ac_lag_02",
+      "batt_ac_lag_03",
+      "batt_ac_lag_04",
+      "batt_ac_lag_05",
+      "batt_ac_lag_06",
+      "batt_ac_lag_07",
+      "batt_ac_lag_08",
+      "batt_ac_lag_09",
+      "batt_ac_lag_10",
+      "batt_ac_sig_lag_count",
+      "batt_bf_hamming_mean",
+      "batt_bf_hamming_std",
+      "batt_bf_popcount_bias",
+      "batt_cs_max_excursion",
+      "batt_cs_mean_excursion",
+      "batt_cs_zero_crossings",
+      "batt_fft_diff_conc",
+      "batt_fft_diff_peak",
+      "batt_fft_peak_mag",
+      "batt_fft_secondary_peak",
+      "batt_fft_spectral_conc",
+      "best_offset",
+      "bidirectional_count",
+      "bidirectional_selectivity",
+      "exact_matches",
+      "expected_digit_match_count",
+      "forward_count",
+      "forward_only_count",
+      "global_frequency_bias_ratio",
+      "global_high_variance_count",
+      "global_marker_390_variance",
+      "global_marker_575_variance",
+      "global_marker_804_variance",
+      "global_power_of_two_bias",
+      "global_regime_age",
+      "global_regime_change_detected",
+      "global_reseed_probability",
+      "global_residue_1000_entropy",
+      "global_residue_125_entropy",
+      "global_residue_8_entropy",
+      "global_suspicious_gap_percentage",
+      "global_temporal_stability",
+      "hundreds_digit_agreement",
+      "intersection_count",
+      "intersection_ratio",
+      "intersection_weight",
+      "lane_agreement_125",
+      "lane_agreement_8",
+      "lane_consistency",
+      "ones_digit_agreement",
+      "pred_max",
+      "pred_mean",
+      "pred_min",
+      "pred_std",
+      "residual_abs_mean",
+      "residual_max_abs",
+      "residual_mean",
+      "residual_std",
+      "residue_1365_coherence",
+      "residue_1365_kl_divergence",
+      "residue_1365_match_rate",
+      "residue_144_coherence",
+      "residue_144_kl_divergence",
+      "residue_144_match_rate",
+      "residue_14_coherence",
+      "residue_14_kl_divergence",
+      "residue_14_match_rate",
+      "reverse_count",
+      "reverse_only_count",
+      "skip_entropy",
+      "skip_max",
+      "skip_mean",
+      "skip_min",
+      "skip_range",
+      "skip_std",
+      "survivor_overlap_ratio",
+      "survivor_velocity",
+      "temporal_stability_max",
+      "temporal_stability_mean",
+      "temporal_stability_min",
+      "temporal_stability_std",
+      "temporal_stability_trend",
+      "tens_digit_agreement",
+      "total_predictions",
+      "velocity_acceleration"
+    ],
+    "feature_schema_hash": "b77934dc842a86eb",
+    "ordering": "lexicographic_by_key",
+    "source_file": "/home/michael/practice_first/ws/survivors_with_scores.json"
+  },
+  "final_fit_settings": {
+    "built_with": {
+      "batch_size": 256,
+      "dropout": 0.2071847502459278,
+      "early_stopping_patience": 30,
+      "epochs": 194,
+      "full_batch": true,
+      "hidden_layers": [
+        134,
+        114
+      ],
+      "learning_rate": 0.008947153396715703,
+      "optimizer": "adam",
+      "weight_decay": 1e-05
+    },
+    "chosen": {
+      "batch_size": 256,
+      "dropout": 0.2071847502459278,
+      "early_stopping_patience": 30,
+      "epochs": 194,
+      "hidden_layers": [
+        134,
+        114
+      ],
+      "learning_rate": 0.008947153396715703
+    },
+    "match": true,
+    "mismatched_keys": [],
+    "optuna_params": {
+      "batch_size": 256,
+      "dropout": 0.2071847502459278,
+      "epochs": 194,
+      "layer_0": 134,
+      "layer_1": 114,
+      "learning_rate": 0.008947153396715703,
+      "n_layers": 2,
+      "patience": 30
+    },
+    "source": "optuna_best_trial"
+  },
+  "hardware": {
+    "cuda_available": false,
+    "device_requested": "cuda:0"
+  },
+  "hyperparameters": {
+    "batch_size": 256,
+    "dropout": 0.2071847502459278,
+    "epochs": 194,
+    "layer_0": 134,
+    "layer_1": 114,
+    "learning_rate": 0.008947153396715703,
+    "n_layers": 2,
+    "patience": 30
+  },
+  "model_type": "neural_net",
+  "nn_nan_fill": {
+    "cells_filled_listed": 0,
+    "cells_filled_nonfinite": 0,
+    "cells_finite_zeroed": 0,
+    "columns_named_by": "feature_schema.feature_names (index -> name)",
+    "cv_counts_differ_across_trials": false,
+    "cv_fits_seen": 400,
+    "cv_folds": {
+      "0": {
+        "columns": {},
+        "first_trial": 0,
+        "policy": "train_mean",
+        "rows_train": 833,
+        "rows_val": 44,
+        "trials": 20
+      },
+      "1": {
+        "columns": {},
+        "first_trial": 0,
+        "policy": "train_mean",
+        "rows_train": 833,
+        "rows_val": 44,
+        "trials": 20
+      },
+      "10": {
+        "columns": {},
+        "first_trial": 0,
+        "policy": "train_mean",
+        "rows_train": 833,
+        "rows_val": 44,
+        "trials": 20
+      },
+      "11": {
+        "columns": {},
+        "first_trial": 0,
+        "policy": "train_mean",
+        "rows_train": 833,
+        "rows_val": 44,
+        "trials": 20
+      },
+      "12": {
+        "columns": {},
+        "first_trial": 0,
+        "policy": "train_mean",
+        "rows_train": 833,
+        "rows_val": 44,
+        "trials": 20
+      },
+      "13": {
+        "columns": {},
+        "first_trial": 0,
+        "policy": "train_mean",
+        "rows_train": 833,
+        "rows_val": 44,
+        "trials": 20
+      },
+      "14": {
+        "columns": {},
+        "first_trial": 0,
+        "policy": "train_mean",
+        "rows_train": 833,
+        "rows_val": 44,
+        "trials": 20
+      },
+      "15": {
+        "columns": {},
+        "first_trial": 0,
+        "policy": "train_mean",
+        "rows_train": 833,
+        "rows_val": 44,
+        "trials": 20
+      },
+      "16": {
+        "columns": {},
+        "first_trial": 0,
+        "policy": "train_mean",
+        "rows_train": 833,
+        "rows_val": 44,
+        "trials": 20
+      },
+      "17": {
+        "columns": {},
+        "first_trial": 0,
+        "policy": "train_mean",
+        "rows_train": 834,
+        "rows_val": 43,
+        "trials": 20
+      },
+      "18": {
+        "columns": {},
+        "first_trial": 0,
+        "policy": "train_mean",
+        "rows_train": 834,
+        "rows_val": 43,
+        "trials": 20
+      },
+      "19": {
+        "columns": {},
+        "first_trial": 0,
+        "policy": "train_mean",
+        "rows_train": 834,
+        "rows_val": 43,
+        "trials": 20
+      },
+      "2": {
+        "columns": {},
+        "first_trial": 0,
+        "policy": "train_mean",
+        "rows_train": 833,
+        "rows_val": 44,
+        "trials": 20
+      },
+      "3": {
+        "columns": {},
+        "first_trial": 0,
+        "policy": "train_mean",
+        "rows_train": 833,
+        "rows_val": 44,
+        "trials": 20
+      },
+      "4": {
+        "columns": {},
+        "first_trial": 0,
+        "policy": "train_mean",
+        "rows_train": 833,
+        "rows_val": 44,
+        "trials": 20
+      },
+      "5": {
+        "columns": {},
+        "first_trial": 0,
+        "policy": "train_mean",
+        "rows_train": 833,
+        "rows_val": 44,
+        "trials": 20
+      },
+      "6": {
+        "columns": {},
+        "first_trial": 0,
+        "policy": "train_mean",
+        "rows_train": 833,
+        "rows_val": 44,
+        "trials": 20
+      },
+      "7": {
+        "columns": {},
+        "first_trial": 0,
+        "policy": "train_mean",
+        "rows_train": 833,
+        "rows_val": 44,
+        "trials": 20
+      },
+      "8": {
+        "columns": {},
+        "first_trial": 0,
+        "policy": "train_mean",
+        "rows_train": 833,
+        "rows_val": 44,
+        "trials": 20
+      },
+      "9": {
+        "columns": {},
+        "first_trial": 0,
+        "policy": "train_mean",
+        "rows_train": 833,
+        "rows_val": 44,
+        "trials": 20
+      }
+    },
+    "cv_folds_omitted": 0,
+    "fill": "train-fold mean (0 after scaling); NaN/Infinity cells; statistics on the train fold only",
+    "fill_records_missing": [],
+    "final_fit": {
+      "columns": {},
+      "policy": "train_mean",
+      "rows_train": 702,
+      "rows_val": 175
+    },
+    "fold_bound": 100,
+    "setting": "on",
+    "warn_fraction": 0.5,
+    "warnings": [],
+    "warnings_complete": true,
+    "warnings_total": 0
+  },
+  "optuna": {
+    "best_trial_number": 10,
+    "best_value": -0.0011930465698242188,
+    "enabled": true,
+    "n_jobs": 1,
+    "n_trials": 20,
+    "storage": "sqlite:///optuna_studies/step5_neural_net_b77934dc84_c06f3656_catb22_r22.db",
+    "study_name": "step5_neural_net_b77934dc84_c06f3656_catb22_r22"
+  },
+  "optuna_study_reuse": {
+    "reopened_study": null,
+    "reused": null
+  },
+  "provenance": {
+    "checkpoint_path": "/home/michael/practice_first/ws/models/reinforcement/best_model.pth",
+    "compare_models_used": true,
+    "duration_seconds": 1731.897178,
+    "model_type": "neural_net",
+    "n_survivors": 1096,
+    "outcome": "SUCCESS",
+    "run_id": "step5_20261225_115927",
+    "started_at": "2026-12-25T11:59:27.261499",
+    "survivors_file": "/home/michael/practice_first/ws/survivors_with_scores.json"
+  },
+  "schema_version": "3.4.0",
+  "signal_quality": {
+    "nonzero_count": 1096,
+    "nonzero_ratio": 1.0,
+    "prediction_allowed": true,
+    "sample_size": 1096,
+    "signal_confidence": 0.4,
+    "signal_status": "weak",
+    "target_mean": 0.140022,
+    "target_name": "holdout_quality",
+    "target_std": 0.005683,
+    "target_variance": 3.2298e-05,
+    "unique_target_values": 1096
+  },
+  "step5_identity": {
+    "checkpoint_file": "best_model.pth",
+    "checkpoint_sha256": "675bcd375e4069b5f5f5af0e4b9030e46ba3cd84cc1e84630fe4b696f9a0b80a",
+    "model_id": "cmp-neural_net",
+    "model_type": "neural_net",
+    "report_file": "neural_net_diagnostics.json",
+    "report_sha256": "332fa24e4961df1c767834274081da6039945ae3cfbd91e862bb821fa4e6554f",
+    "run_id": "s5-20261225T195922Z-dafca873",
+    "run_started_at": "2026-12-25T19:59:22.582629+00:00",
+    "schema": "w3/1",
+    "stage_dir": "/home/michael/practice_first/ws/diagnostics_outputs/s5-20261225T195922Z-dafca873/cmp-neural_net"
+  },
+  "step5_split": {
+    "generator": "numpy.random.RandomState(seed).permutation",
+    "n_test": 219,
+    "n_total": 1096,
+    "permutation_sha256": "5e63d81973938fbbf37599aa3bc456a671f3ba91d874ada9cc2466837df5e3bd",
+    "seed": 42,
+    "seed_source": "default"
+  },
+  "step5_study_marker": "_r22",
+  "training_info": {
+    "completed_at": "2026-12-25T12:28:19.158815",
+    "duration_seconds": 1731.897178,
+    "outcome": "SUCCESS",
+    "started_at": "2026-12-25T11:59:27.261499"
+  },
+  "training_metrics": {
+    "overfit_ratio": 1.0,
+    "r2": 0.00045490264892578125,
+    "status": "success",
+    "test_mae": 0.0,
+    "train_mae": 0.005732907159639788,
+    "val_mae": 0.005609416344738153
+  }
+}

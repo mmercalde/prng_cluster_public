@@ -1,0 +1,15 @@
+{
+  "checkpoint_file": "best_model.json",
+  "checkpoint_sha256": "f0f472e8bda1f0f6181260e679fa3408dd1ccf1001e3511a9cffdc60123d9fa5",
+  "model_id": "cmp-xgboost",
+  "model_type": "xgboost",
+  "published_at": "2026-12-25T20:33:07.000707Z",
+  "recorded_at": "2026-12-25T20:33:06.322517Z",
+  "report_checkpoint_sha256": null,
+  "report_file": "xgboost_diagnostics.json",
+  "report_sha256": "daebd18371656e9c0aad5e099025f2398b1cdc84a00601c603e8fd33e1fdd810",
+  "run_id": "s5-20261225T195922Z-dafca873",
+  "run_started_at": "2026-12-25T19:59:22.582629+00:00",
+  "schema": "w3/1",
+  "stage_dir": "/home/michael/practice_first/ws/diagnostics_outputs/s5-20261225T195922Z-dafca873/cmp-xgboost"
+}

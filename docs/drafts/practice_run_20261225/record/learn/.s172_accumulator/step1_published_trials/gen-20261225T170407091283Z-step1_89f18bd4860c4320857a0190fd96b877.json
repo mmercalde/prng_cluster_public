@@ -1,0 +1,36 @@
+{
+  "schema": "tfm.step1_published_trials.v1",
+  "generation_id": "gen-20261225T170407091283Z-step1_89f18bd4860c4320857a0190fd96b877",
+  "artifact_sha256": "d872fc5bcb05dd659673d562d2f936412580193ad0c0e9e4dc15d0ff1f1b4e4a",
+  "sidecar_sha256": "a3a6e3b826c6355d9b312bded1f303ff71e1fcee6fd982a205df3a9255235209",
+  "trials": [
+    {
+      "row_trial_number": 1,
+      "window_size": 12,
+      "offset": 25,
+      "skip_min": 0,
+      "skip_max": 16,
+      "trial_number": 0,
+      "study_name": "window_opt_1798218214",
+      "score": 1096.0,
+      "sessions": [
+        "midday"
+      ],
+      "forward_threshold": 0.3,
+      "reverse_threshold": 0.3,
+      "trial_started_at": "2026-12-25T17:03:35.576310+00:00",
+      "settings_study_file_sha256": "58f6749740527e03fabb0beb3f0040594d15de77c56c212ee3e9b0ab1d79e434",
+      "execution_counts": {
+        "forward_count": 0,
+        "reverse_count": 0,
+        "bidirectional_count": 1096
+      }
+    }
+  ],
+  "unavailable": [],
+  "run_record_failures": {},
+  "lookup_study_files_sha256": null,
+  "own_study_files_sha256": {
+    "window_opt_1798218214.db": "58f6749740527e03fabb0beb3f0040594d15de77c56c212ee3e9b0ab1d79e434"
+  }
+}

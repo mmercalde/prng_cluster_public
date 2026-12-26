@@ -1,0 +1,108 @@
+{
+  "strategy": "optuna_bayesian",
+  "sampler": {
+    "strategy": "optuna_bayesian",
+    "sampler_class": "TPESampler",
+    "sampler_module": "optuna.samplers._tpe.sampler",
+    "optuna_version": "4.4.0",
+    "sampler_seed": null,
+    "n_startup_trials": 3,
+    "multivariate": true
+  },
+  "best_config": {
+    "window_size": 12,
+    "offset": 25,
+    "sessions": [
+      "midday"
+    ],
+    "skip_min": 0,
+    "skip_max": 16,
+    "forward_threshold": 0.3,
+    "reverse_threshold": 0.3
+  },
+  "best_result": {
+    "config": {
+      "window_size": 12,
+      "offset": 25,
+      "sessions": [
+        "midday"
+      ],
+      "skip_min": 0,
+      "skip_max": 16,
+      "forward_threshold": 0.3,
+      "reverse_threshold": 0.3
+    },
+    "forward_count": 0,
+    "reverse_count": 0,
+    "bidirectional_count": 1096,
+    "precision": 0,
+    "recall": 0,
+    "iteration": 0
+  },
+  "best_score": 1096.0,
+  "latest_trial": {
+    "trial_number": 0,
+    "state": "COMPLETE",
+    "score": 1096.0,
+    "params": {
+      "window_size": 12,
+      "offset": 25,
+      "session_idx": 1,
+      "skip_min": 0,
+      "skip_max": 16,
+      "forward_threshold": 0.3,
+      "reverse_threshold": 0.3
+    },
+    "seed_start": 0,
+    "seed_count": 16777216,
+    "test_both_modes": true,
+    "window_size": 12,
+    "offset": 25,
+    "skip_min": 0,
+    "skip_max": 16,
+    "sessions": [
+      "midday"
+    ],
+    "forward_threshold": 0.3,
+    "reverse_threshold": 0.3,
+    "forward_count": 0,
+    "reverse_count": 0,
+    "bidirectional_count": 1096
+  },
+  "all_results": [
+    {
+      "config": {
+        "window_size": 12,
+        "offset": 25,
+        "sessions": [
+          "midday"
+        ],
+        "skip_min": 0,
+        "skip_max": 16,
+        "forward_threshold": 0.3,
+        "reverse_threshold": 0.3
+      },
+      "forward_count": 0,
+      "reverse_count": 0,
+      "bidirectional_count": 1096,
+      "precision": 0,
+      "recall": 0,
+      "iteration": 0
+    }
+  ],
+  "iterations": 1,
+  "optuna_study": {
+    "study_name": "window_opt_1798218214",
+    "best_trial": 0,
+    "best_value": 1096.0,
+    "best_params": {
+      "window_size": 12,
+      "offset": 25,
+      "session_idx": 1,
+      "skip_min": 0,
+      "skip_max": 16,
+      "forward_threshold": 0.3,
+      "reverse_threshold": 0.3
+    }
+  }
+}

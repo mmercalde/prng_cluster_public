@@ -1,0 +1,162 @@
+{
+  "status": "success",
+  "predictions": [
+    508,
+    323,
+    131,
+    72,
+    576,
+    242,
+    336,
+    153,
+    362,
+    689,
+    67,
+    574,
+    640,
+    766,
+    997,
+    400,
+    76,
+    943,
+    598,
+    75
+  ],
+  "raw_scores": [
+    0.1419114504897152,
+    0.1419001678514178,
+    0.1419001678514178,
+    0.1419001678514178,
+    0.14189209204459985,
+    0.14189209204459985,
+    0.14189209204459985,
+    0.14189209204459985,
+    0.1418893238842429,
+    0.14187320233850187,
+    0.14187309857879882,
+    0.14187309857879882,
+    0.14187309857879882,
+    0.14187309857879882,
+    0.14187309857879882,
+    0.14187309857879882,
+    0.1418667260222719,
+    0.1418453561068418,
+    0.1418453561068418,
+    0.14184239335008897
+  ],
+  "confidence_scores": [
+    0.840946158429471,
+    0.7474671691912939,
+    0.7474671691912939,
+    0.7474671691912939,
+    0.6614815891500511,
+    0.6614815891500511,
+    0.6614815891500511,
+    0.6614815891500511,
+    0.6289159795202771,
+    0.42522121840858673,
+    0.4239177843184749,
+    0.4239177843184749,
+    0.4239177843184749,
+    0.4239177843184749,
+    0.4239177843184749,
+    0.4239177843184749,
+    0.3465185446371358,
+    0.15018054796343405,
+    0.15018054796343405,
+    0.13175542882556493
+  ],
+  "confidence_scores_normalized": [
+    1.0,
+    0.9999204952224893,
+    0.9999204952224893,
+    0.9999204952224893,
+    0.9998635878567335,
+    0.9998635878567335,
+    0.9998635878567335,
+    0.9998635878567335,
+    0.9998440816058469,
+    0.9997304787521983,
+    0.9997297475941227,
+    0.9997297475941227,
+    0.9997297475941227,
+    0.9997297475941227,
+    0.9997297475941227,
+    0.9997297475941227,
+    0.9996848424331584,
+    0.999534256167171,
+    0.999534256167171,
+    0.9995133786640336
+  ],
+  "metadata": {
+    "method": "scored_rows",
+    "pool_size": 20,
+    "k": 20,
+    "forward_count": 1096,
+    "reverse_count": 0,
+    "intersection_count": 1096,
+    "prng_type": "java_lcg",
+    "mod": 1000,
+    "default_skip": 0,
+    "dual_sieve": true,
+    "gpu_available": true,
+    "model_type": "catboost",
+    "feature_count": 89,
+    "timestamp": "2026-12-25T11:56:17.837756",
+    "score_stats": {
+      "raw_min": 0.14184239335008897,
+      "raw_max": 0.1419114504897152,
+      "raw_mean": 0.1418790635751975,
+      "raw_std": 1.944827189363713e-05,
+      "raw_unique": 9
+    },
+    "version": "6.0",
+    "survivor_source": "scored"
+  },
+  "agent_metadata": {
+    "inputs": [
+      {
+        "file": "/home/michael/practice_first/ws/loop_runs/checkpoint_import/best_model.cbm",
+        "required": true
+      },
+      {
+        "file": "survivors_with_scores.json",
+        "required": true
+      },
+      {
+        "file": "loop_runs/checkpoint_import/survivors_with_scores.json",
+        "hash": "sha256:6efcec4c6c9c97ddce88ca92f112e8b2ca88ece9c16bf5c510f65584dff0faf6",
+        "required": true,
+        "role": "scored_survivors"
+      },
+      {
+        "file": "data/practice/lr54-skip3/daily3-20261225T195605922539Z-29dd9fbbbfaf.json",
+        "hash": "sha256:29dd9fbbbfaf1889f0787b21fcd29f08b46b0c8953bb60612778f7aca08a44fe",
+        "required": true,
+        "role": "lottery_history"
+      },
+      {
+        "file": "loop_runs/checkpoint_import/best_model.meta.json",
+        "hash": "sha256:1934d9c782a04927e8906d647431b741790820c3dd3b6fec1fd35d9f4b28510a",
+        "required": true,
+        "role": "model_sidecar"
+      },
+      {
+        "file": "loop_runs/checkpoint_import/best_model.cbm",
+        "hash": "sha256:7f86ceafee14a82738802dd3768090ba0a8c0d85fb57e701a4758b9140780baf",
+        "required": true,
+        "role": "model_checkpoint"
+      }
+    ],
+    "outputs": [
+      "predictions/next_draw_prediction.json"
+    ],
+    "parent_run_id": "step5_20261225_091908",
+    "pipeline_step": 6,
+    "pipeline_step_name": "prediction",
+    "follow_up_agent": null,
+    "confidence": 0.5052776497916417,
+    "reasoning": "Generated 20 predictions with avg confidence 0.5053. The model sidecar has no Step 5 checkpoint SHA-256.",
+    "timestamp_injected": "2026-12-25T19:56:17.838308+00:00"
+  }
+}

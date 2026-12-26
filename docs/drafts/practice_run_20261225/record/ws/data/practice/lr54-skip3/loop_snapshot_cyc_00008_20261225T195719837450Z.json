@@ -1,0 +1,24 @@
+{
+  "dataset_lineage_id": "practice-lr54-skip3-L001",
+  "filename": "daily3-20261225T195719506343Z-888003b1b28a.json",
+  "first_draw": {
+    "date": "2021-06-01",
+    "session": "midday"
+  },
+  "last_draw": {
+    "date": "2022-07-02",
+    "session": "midday"
+  },
+  "manifest_schema_version": 1,
+  "notes": {
+    "k3_stage_run_id": "intake-20261225T195719472643Z-14195-57fe0154b108",
+    "outcome_known_utc": "2026-12-25T19:57:19.472643Z",
+    "source": "practice:lr54-skip3"
+  },
+  "predecessor_sha256": "beb0d2a079293eac04620f7233ef8e3e66c0572555a34e98f94bab77c9762cec",
+  "published_utc": "2026-12-25T19:57:19.506343Z",
+  "record_count": 793,
+  "sha256": "888003b1b28aea1706d89dc7cb2bcaf785a950004f28d277915e5d386d011238",
+  "size_bytes": 41567,
+  "version_id": "daily3-20261225T195719506343Z-888003b1b28a"
+}

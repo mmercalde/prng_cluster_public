@@ -1,0 +1,104 @@
+2026-12-25 11:57:08 [INFO] Chapter13TriggerManager initialized
+2026-12-25 11:57:08 [INFO] Chapter13AcceptanceEngine initialized
+2026-12-25 11:57:08 [INFO] Chapter13Orchestrator initialized
+2026-12-25 11:57:08 [INFO]   LLM: disabled
+2026-12-25 11:57:08 [INFO]   Policies: watcher_policies.json
+2026-12-25 11:57:08 [INFO] 
+============================================================
+2026-12-25 11:57:08 [INFO] CHAPTER 13 CYCLE â€” cycle_20261225_195708
+2026-12-25 11:57:08 [INFO] ============================================================
+2026-12-25 11:57:08 [INFO] 
+ðŸ“Š Step 1: Generating diagnostics...
+2026-12-25 11:57:08 [INFO] [S140b] downstream write-back skipped (sealed cycle)
+2026-12-25 11:57:08 [INFO] 
+ðŸ” Step 2: Evaluating triggers...
+2026-12-25 11:57:08 [INFO] âš ï¸ Trigger fired: hit_rate_collapse
+2026-12-25 11:57:08 [INFO] 
+ðŸ¤– Step 3: LLM analysis skipped (disabled)
+2026-12-25 11:57:08 [INFO] 
+âœ“ Step 4: Using trigger-based action (no LLM proposal)
+2026-12-25 11:57:08 [INFO] Audit-only request recorded (not actionable): /home/michael/practice_first/ws/loop_runs/cyc_00007_20261225T195707543371Z/c13_request_audit_only.json
+
+============================================================
+CHAPTER 13 DIAGNOSTICS — chapter13_20261225_195708
+============================================================
+
+📂 Loading inputs...
+   ✅ Sealed pools: 1 new grade(s); due {'date': '2022-07-01', 'session': 'evening'} -> GRADED_MISS
+   ✅ Predictions: 20 loaded
+   ✅ Confidence map: 0 entries
+   ✅ Actual draw: [8, 8, 6] (ID: 2022-07-01_evening)
+   ✅ Model meta: unknown
+   ✅ Survivors: 0 loaded
+   ✅ Policies: loaded
+   ⚠️  Learning telemetry: not available (selfplay not run)
+   ✅ Previous diagnostics: chapter13_20261225_195655
+
+📊 Computing metrics...
+   ✅ Prediction validation: 0 hits
+   ✅ Confidence calibration: mean=0.0
+   ✅ Survivor performance: 0 hits
+   ✅ Feature diagnostics: turnover=0.0
+   ✅ Pipeline health: degraded
+
+🚩 Generating flags...
+   Flags: ['CONFIDENCE_DRIFT', 'CONSECUTIVE_MISS_LIMIT', 'MODEL_DEGRADED', 'NO_EXACT_HITS', 'NO_SURVIVOR_HITS', 'RETRAIN_RECOMMENDED', 'WEAK_SIGNAL']
+   Actions: retrain=True, step3=True, step1=False
+
+💾 Saved: post_draw_diagnostics.json
+📦 Archived: diagnostics_history/20261225_195708_diagnostics.json
+{
+  "cycle_id": "cycle_20261225_195708",
+  "started_at": "2026-12-25T19:57:08.057838+00:00",
+  "steps": {
+    "diagnostics": {
+      "success": true,
+      "draw_id": "2022-07-01_evening",
+      "flags": [
+        "CONFIDENCE_DRIFT",
+        "CONSECUTIVE_MISS_LIMIT",
+        "MODEL_DEGRADED",
+        "NO_EXACT_HITS",
+        "NO_SURVIVOR_HITS",
+        "RETRAIN_RECOMMENDED",
+        "WEAK_SIGNAL"
+      ]
+    },
+    "s140b": {
+      "written": false,
+      "reason": "sealed cycle: the S140b rank score is a legacy measure (near hits, unavailable grades) and is not written back"
+    },
+    "triggers": {
+      "should_trigger": true,
+      "trigger_type": "hit_rate_collapse",
+      "action": "learning_loop",
+      "confidence": 0.95,
+      "reasoning": "Hit rate (0.0000) < collapse threshold (0.01)",
+      "metrics": {
+        "consecutive_misses": 6,
+        "correlation": 0.0,
+        "hit_rate": 0.0,
+        "draws_since_retrain": 5,
+        "all_triggers": [
+          "hit_rate_collapse",
+          "consecutive_misses",
+          "confidence_drift",
+          "llm_proposed"
+        ]
+      },
+      "requires_approval": true,
+      "cooldown_remaining": 0
+    }
+  },
+  "outcome": "pending_approval",
+  "approval_request_record_only": {
+    "mode": "audit_only",
+    "path": "/home/michael/practice_first/ws/loop_runs/cyc_00007_20261225T195707543371Z/c13_request_audit_only.json",
+    "sha256": "4dc40efc1007590a948394dfb54367f6661a5f4af6df7a3caa64fd391a4c0c82",
+    "request_id": "ch13_20261225_195708",
+    "status": "audit_only",
+    "approval_requested": false
+  },
+  "completed_at": "2026-12-25T19:57:08.157769+00:00",
+  "duration_seconds": 0.099941
+}

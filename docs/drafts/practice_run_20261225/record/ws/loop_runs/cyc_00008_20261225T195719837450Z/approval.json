@@ -1,0 +1,15 @@
+{
+  "cooldown_recorded": true,
+  "pid": 15849,
+  "pid_start": "245276",
+  "request_id": "lr54-r1",
+  "request_sha256": "26b20914c245585da269a322c65f50385af302b39e667dfcb95aaee39b85c97b",
+  "schema": "tfm.loop.approval.v1",
+  "state": "APPROVED_COMPLETE",
+  "steps": [
+    3,
+    5,
+    6
+  ],
+  "time_utc": "2026-12-25T20:46:39.433415Z"
+}

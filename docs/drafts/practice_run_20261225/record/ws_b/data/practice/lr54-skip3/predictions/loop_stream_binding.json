@@ -1,0 +1,11 @@
+{
+  "ledger_dir": "/home/michael/practice_first/ws_b/data/practice/lr54-skip3/predictions",
+  "outcome_known_log": "/home/michael/practice_first/ws_b/data/practice/lr54-skip3/predictions/outcome_known.jsonl",
+  "pool_grades": "/home/michael/practice_first/ws_b/data/practice/lr54-skip3/predictions/pool_grades.jsonl",
+  "receipts": "/home/michael/practice_first/ws_b/data/practice/lr54-skip3/predictions/sealed_pools.receipts.jsonl",
+  "schema": "tfm.loop.stream_binding.v1",
+  "sealed_ledger": "/home/michael/practice_first/ws_b/data/practice/lr54-skip3/predictions/sealed_pools.jsonl",
+  "stream_id": "lr54-skip3",
+  "watch_pointer": "/home/michael/practice_first/ws_b/data/practice/lr54-skip3/daily3_current.json",
+  "workspace": "/home/michael/practice_first/ws_b"
+}

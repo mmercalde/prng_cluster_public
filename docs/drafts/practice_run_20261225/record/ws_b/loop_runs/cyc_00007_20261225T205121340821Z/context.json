@@ -1,0 +1,137 @@
+{
+  "c13_interface": {
+    "audit_only": true,
+    "result_json": true
+  },
+  "context_sha256": "9612a740c7572a7d59e7ccd7e947260264385e58b6fe03d3d04d6d64a8a90512",
+  "cycle_id": "cyc_00007_20261225T205121340821Z",
+  "dataset": {
+    "lineage_id": "practice-lr54-skip3-L001",
+    "manifest_sha256": "e7a66c2ff544d255eb96c04e60e906fedd5154a40a532f7cc2a91ede95b87d23",
+    "path": "/home/michael/practice_first/ws_b/data/practice/lr54-skip3/daily3-20261225T205121012025Z-528b5c78bc46.json",
+    "predecessor_sha256": "d4b235e36696b1752f479ef7b0bd9d186013ecab997c5b42557b53acfc6f9bc1",
+    "record_count": 800,
+    "sha256": "528b5c78bc4670402dd12b2201da2363a537211471ec2e5d63ad862f2f495b49",
+    "version_id": "daily3-20261225T205121012025Z-528b5c78bc46"
+  },
+  "expected_seal": {
+    "arm": "step6_k20",
+    "dataset_version_id": "daily3-20261225T205109579933Z-d4b235e36696",
+    "kind": "record",
+    "ledger_line": 6,
+    "line_sha256": "91437def3fcec7acf9db867e899d24e2fc86a5ca0966a7138058053a5c4dd8b0",
+    "record_sha256": "abc183b17682622cd40a524c57572937081cfde6f61cf311c70f9b6c4937f763",
+    "target": {
+      "date": "2022-07-05",
+      "session": "evening"
+    }
+  },
+  "fixture": {
+    "pinned_path": "/home/michael/practice_first/ws_b/loop_runs/cyc_00007_20261225T205121340821Z/fixture_pinned.json",
+    "sha256": "3a52be9658dbff8851961af27436db48d1d0fb89bf35710905cda305920c208d",
+    "source": "/home/michael/practice_first/requests.json"
+  },
+  "graded_draw": {
+    "date": "2022-07-05",
+    "session": "evening"
+  },
+  "histories": {
+    "cutoff_key": {
+      "date": "2022-04-16",
+      "session": "midday"
+    },
+    "holdout": {
+      "path": "/home/michael/practice_first/ws_b/loop_runs/cyc_00007_20261225T205121340821Z/holdout_history.json",
+      "rows": 160,
+      "sha256": "d085f49e6d4d146d9d12ebe17988c70a818b51f9dc4faa0e49231987f0bb10c0"
+    },
+    "mode": "pinned",
+    "rows": 800,
+    "split_index": 640,
+    "train": {
+      "path": "/home/michael/practice_first/ws_b/loop_runs/cyc_00007_20261225T205121340821Z/train_history.json",
+      "rows": 640,
+      "sha256": "b0879876c4c91d84c990e59ac0d7c6344d1de13b32dd0762e13a8b9a085dd855"
+    }
+  },
+  "labels": [
+    "DEVELOPMENT_DATA"
+  ],
+  "params": {
+    "diagnostics_level": "full",
+    "execution_set_nodes": "localhost",
+    "holdout_history": "/home/michael/practice_first/ws_b/loop_runs/cyc_00007_20261225T205121340821Z/holdout_history.json",
+    "lottery_data": "/home/michael/practice_first/ws_b/loop_runs/cyc_00007_20261225T205121340821Z/train_history.json",
+    "lottery_history": "/home/michael/practice_first/ws_b/data/practice/lr54-skip3/daily3-20261225T205121012025Z-528b5c78bc46.json",
+    "models_dir": "/home/michael/practice_first/ws_b/loop_runs/checkpoint_import",
+    "seal_k": [
+      20
+    ],
+    "seal_pool_ledger": "/home/michael/practice_first/ws_b/data/practice/lr54-skip3/predictions/sealed_pools.jsonl",
+    "step2_apply": "on",
+    "survivor_source": "scored",
+    "survivors_scored": "/home/michael/practice_first/ws_b/loop_runs/checkpoint_import/survivors_with_scores.json",
+    "target_date": "2022-07-06",
+    "target_session": "midday",
+    "train_history": "/home/michael/practice_first/ws_b/loop_runs/cyc_00007_20261225T205121340821Z/train_history.json"
+  },
+  "practice_request": "e7a66c2ff544d255eb96c04e60e906fedd5154a40a532f7cc2a91ede95b87d23",
+  "primary_arm": "step6_k20",
+  "primary_k": 20,
+  "repository_commit": "e08f9ba644ac26539ce91c08cf7dad38e92a5394",
+  "schema": "tfm.loop.context.v1",
+  "seal_k": [
+    20
+  ],
+  "snapshot_pointer": {
+    "path": "/home/michael/practice_first/ws_b/data/practice/lr54-skip3/loop_snapshot_cyc_00007_20261225T205121340821Z.json",
+    "sha256": "e7a66c2ff544d255eb96c04e60e906fedd5154a40a532f7cc2a91ede95b87d23"
+  },
+  "started_utc": "2026-12-25T20:51:21.477708Z",
+  "step6_pool_size": 20,
+  "stream": {
+    "ledger_dir": "/home/michael/practice_first/ws_b/data/practice/lr54-skip3/predictions",
+    "outcome_known_log": "/home/michael/practice_first/ws_b/data/practice/lr54-skip3/predictions/outcome_known.jsonl",
+    "pool_grades": "/home/michael/practice_first/ws_b/data/practice/lr54-skip3/predictions/pool_grades.jsonl",
+    "receipts": "/home/michael/practice_first/ws_b/data/practice/lr54-skip3/predictions/sealed_pools.receipts.jsonl",
+    "sealed_ledger": "/home/michael/practice_first/ws_b/data/practice/lr54-skip3/predictions/sealed_pools.jsonl",
+    "stream_id": "lr54-skip3",
+    "watch_pointer": "/home/michael/practice_first/ws_b/data/practice/lr54-skip3/daily3_current.json"
+  },
+  "target_draw": {
+    "date": "2022-07-06",
+    "session": "midday"
+  },
+  "training_checkpoint": {
+    "checkpoint_sha256": "153939be63a15c0602d2fb2b4541511a92db698767390ce269e00b3d2b605c89",
+    "created_utc": "2026-12-25T20:49:58.635214Z",
+    "cycle_id": null,
+    "model": {
+      "path": "/home/michael/practice_first/ws_b/loop_runs/checkpoint_import/best_model.pth",
+      "sha256": "675bcd375e4069b5f5f5af0e4b9030e46ba3cd84cc1e84630fe4b696f9a0b80a"
+    },
+    "models_dir": "/home/michael/practice_first/ws_b/loop_runs/checkpoint_import",
+    "origin": "imported",
+    "schema": "tfm.loop.training_checkpoint.v1",
+    "scored": {
+      "path": "/home/michael/practice_first/ws_b/loop_runs/checkpoint_import/survivors_with_scores.json",
+      "rows": 1096,
+      "sha256": "217a4239bd2e275017a40a1de8ec2d0aabc1ee2b4cd62b3ae74684f046b205be"
+    },
+    "sidecar": {
+      "path": "/home/michael/practice_first/ws_b/loop_runs/checkpoint_import/best_model.meta.json",
+      "sha256": "9e7ad2f516321eaccbf3ab475e5249498dbef7fd9ac9ed694037dbe0ec5dc3d1"
+    },
+    "training_input": {
+      "file": "survivors_with_scores.json",
+      "file_sha256": "217a4239bd2e275017a40a1de8ec2d0aabc1ee2b4cd62b3ae74684f046b205be",
+      "rows": 1096,
+      "schema": "tfm.step5.training_input.v1"
+    }
+  },
+  "watched_pointer": {
+    "path": "/home/michael/practice_first/ws_b/data/practice/lr54-skip3/daily3_current.json",
+    "sha256": "e7a66c2ff544d255eb96c04e60e906fedd5154a40a532f7cc2a91ede95b87d23"
+  },
+  "workspace": "/home/michael/practice_first/ws_b"
+}

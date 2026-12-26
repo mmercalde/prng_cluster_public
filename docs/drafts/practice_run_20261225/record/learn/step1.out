@@ -1,0 +1,181 @@
+📌 [EXEC-SET] execution set a76bee48d461 backend=miner profile=proxmox PARTIAL nodes=['localhost'] gpus=1 remote=False admission=1
+📌 [P0.5] dataset FROZEN for this run: <unversioned> sha256=9894153834dc… 60066 bytes / 786 records at /home/michael/practice_first/learn/data/practice_lr54/prefix/daily3_practice.json
+
+================================================================================
+BAYESIAN WINDOW OPTIMIZATION WITH REAL SIEVES
+================================================================================
+Lottery file: /home/michael/practice_first/learn/data/practice_lr54/prefix/daily3_practice.json
+Trials: 1
+Seed count: 16,777,216
+PRNG type: java_lcg
+Mode: TESTING BOTH CONSTANT AND VARIABLE SKIP
+  - Will test java_lcg (constant)
+  - Will test java_lcg_hybrid (variable)
+Output: optimal_window_config.json
+================================================================================
+
+🔧 Initializing 26-GPU coordinator...
+2026-12-25 09:03:34,639 - execution_set - INFO - [EXEC-SET] MultiGPUCoordinator: node 192.168.3.120 not in the resolved execution set — dropped
+2026-12-25 09:03:34,639 - execution_set - INFO - [EXEC-SET] MultiGPUCoordinator: node 192.168.3.154 not in the resolved execution set — dropped
+2026-12-25 09:03:34,639 - execution_set - INFO - [EXEC-SET] MultiGPUCoordinator: node 192.168.3.162 not in the resolved execution set — dropped
+Configured node localhost: 1x RTX 3080 Ti
+2026-12-25 09:03:34,639 - MultiGPUCoordinator - INFO - Node localhost: max_concurrent_script_jobs=2
+   [S172 Phase 1] RANGE-MINER backend ENABLED (stripe=67108864, substripes=8)
+   [S172 Phase 1] Worker output dir (auto-detect allowed): auto (/dev/shm/prng/miner/ if writable, else ~/miner_output/)
+   [S172 Part B] Coordinator staging_dir (canonical, NO auto-detect): /home/michael/practice_first/st1
+   [S172-BP] Staging capacity: workers=4 queue_depth=2 deferred_max=DERIVED capacity_timeout=600.0s
+   [S172-CAP] Staging high-water: files=DERIVED (whole-trial retention) bytes=17179869184 (runtime-enforced; no authoritative max shard-size contract exists to derive it from)
+✅ Window optimizer integrated into MultiGPUCoordinator
+
+🚀 Starting Bayesian optimization with real sieve execution...
+
+
+================================================================================
+WINDOW OPTIMIZATION WITH SURVIVOR ACCUMULATION
+Dataset: /home/michael/practice_first/learn/data/practice_lr54/prefix/daily3_practice.json
+PRNG: java_lcg
+Mode: TESTING BOTH CONSTANT AND VARIABLE SKIP
+Seed range: 0 → 16,777,216
+Strategy: bayesian
+Max iterations: 1
+================================================================================
+
+[SINGLE] ENTER SINGLE-PROCESS SEARCH PATH
+[B123-D4-LOCK] checkpoint folder held by this process until it ends: dir=/home/michael/practice_first/learn/.s172_checkpoint/step1_89f18bd4860c4320857a0190fd96b877 run_id=step1_89f18bd4860c4320857a0190fd96b877 role=fresh pid=63914 filesystem=ext4
+[S172-D6.2-CHECKPOINT] fresh run context: run_id=step1_89f18bd4860c4320857a0190fd96b877 context=42aa49971ea6… dir=/home/michael/practice_first/learn/.s172_checkpoint/step1_89f18bd4860c4320857a0190fd96b877
+
+================================================================================
+🎯 OPTUNA WINDOW OPTIMIZATION
+   Sampler: TPESampler (optuna 4.4.0)
+   Strategy label: optuna_bayesian
+   Sampler seed: None
+   Total trials: 1
+================================================================================
+
+[TRSE] No context found — running Step 1 with default bounds
+   📊 Optuna study: optuna_studies/window_opt_1798218214.db
+   🌡️  Warm-start: enqueued step1_trial_history (W12_O25) as trial 0
+2026-12-25 09:03:35,582 - range_miner_coordinator - INFO - [S172 Part B] coordinator staging VALIDATED: /home/michael/practice_first/st1 (fstype=ext4, disk-backed, avail=62.96 GiB, high_water=16.00 GiB, headroom=1.60 GiB, atomic-rename proven)
+2026-12-25 09:03:35,594 - execution_set - INFO - [EXEC-SET] miner: expected_workers=1, bound to the frozen set a76bee48d461 (agrees with the requested pool size).
+2026-12-25 09:03:35,594 - range_miner_coordinator - INFO - [ADMISSION] run distributed_config_t1_987dd441: expected_workers=1 (source=execution_set(a76bee48d461))
+2026-12-25 09:03:35,796 - range_miner_coordinator - WARNING - [S172-SL] window {"connections": {"connections": [], "error": null, "live_count": 0, "serviced_count": 0, "status": "OK", "unserviced_count": 0}, "drain": {"conns_live_max": 0, "conns_serviced_max": 0, "conns_serviced_min": 0, "frames": 0, "passes": 1, "passes_partial": 0, "stop": {"count_guard": 0, "deadline": 0, "empty": 1}}, "event": "SERVE_LOOP_WINDOW", "frame_classes": {"counts": {}, "error": null, "status": "OK"}, "frame_classes_run": {"counts": {}, "error": null, "status": "OK"}, "inbound_qsize": 0, "inbound_qsize_high_water": 0, "iterations": 0, "phase_attribution": [], "phase_max": {"accept": 0.0, "admission": 0.0, "advance": 0.0, "deadline": 0.0, "dispatch": 0.0, "drain": 0.0, "expiry": 0.0, "iteration": 0.0, "msg": 0.0, "pump": 0.0, "schedule": 0.0, "stage_setup": 0.0, "staging": 0.0}, "phases": {"accept": 0.0, "admission": 0.0, "advance": 0.0, "deadline": 0.0, "dispatch": 0.0, "drain": 0.0, "expiry": 0.0, "iteration": 0.0, "msg": 0.0, "pump": 0.0, "schedule": 0.0, "stage_setup": 0.0, "staging": 0.0}, "remainder": {"drain": 0.0, "loop": 0.0, "msg": 0.0}, "remainder_max": {"drain": 0.0, "loop": 0.0, "msg": 0.0}, "run_id": "distributed_config_t1_987dd441", "stage_idx": 0, "staging_jobs_delta": null, "staging_jobs_total": 0, "window_seconds": null}
+2026-12-25 09:03:41,841 - range_miner_coordinator - WARNING - [MINER-SESSION] WORKER_REGISTERED {"eligible_count_after_register": 1, "event": "WORKER_REGISTERED", "obs_status": "OBSERVED", "quarantined": false, "registration_generation": 1, "worker_id": "zeus-ubuntu-vm:gpu0"}
+2026-12-25 09:03:41,945 - range_miner_coordinator - INFO - [S172-CAP] cohort frozen run=distributed_config_t1_987dd441 stages={'java_lcg/1': ['zeus-ubuntu-vm:gpu0'], 'java_lcg_reverse/2': ['zeus-ubuntu-vm:gpu0'], 'java_lcg_hybrid/3': ['zeus-ubuntu-vm:gpu0'], 'java_lcg_hybrid_reverse/4': ['zeus-ubuntu-vm:gpu0']}
+2026-12-25 09:03:41,945 - range_miner_coordinator - INFO - [S172-CAP] retention preflight run=distributed_config_t1_987dd441 mode=derived required=22 resolved=22 stages=4 stripes=1 per_stage=[('java_lcg', 1, 1, 4), ('java_lcg_reverse', 2, 1, 4), ('java_lcg_hybrid', 3, 1, 7), ('java_lcg_hybrid_reverse', 4, 1, 7)]
+2026-12-25 09:03:41,951 - range_miner_coordinator - INFO - [S172-BP] derived_bound stage phase=1 family=java_lcg slots=1 eligible_workers=1 burst_conservative=4 resume_margin=1 bound=5
+2026-12-25 09:03:41,951 - range_miner_coordinator - INFO - [S172-BP] burst_exact stage=0 family=java_lcg phase=1 exact=4 conservative=4 claimed=1 queued=0
+2026-12-25 09:03:41,955 - range_miner_coordinator - WARNING - [H1H2] active_stripes {"active_count": 1, "error": null, "event": "ACTIVE_STRIPES", "run_id": "distributed_config_t1_987dd441", "stage_idx": 0, "status": "OK", "stripes": [{"age_since_claim_s": 0.0, "age_since_last_accepted_frame_s": null, "age_since_last_accepted_progress_s": null, "age_since_last_subresult_s": null, "attempt": 0, "claim_precision": "reconciled", "frames_deferred": 0, "frames_dequeued": 0, "frames_enqueued": 0, "frames_pending": 0, "frames_received": 0, "heartbeats_accepted": 0, "lease_remaining_s": 299.994, "oldest_pending_age_s": null, "residency_max_s": null, "stripe_id": "distributed_config_t1_987dd441__st0_s0", "subresults_accepted": 0, "worker_id": "zeus-ubuntu-vm:gpu0"}]}
+2026-12-25 09:03:44,417 - range_miner_coordinator - WARNING - [H1H2] stripe_rx {"age_since_claim_s": 2.462, "age_since_last_accepted_frame_s": 0.003, "age_since_last_accepted_progress_s": 0.005, "age_since_last_subresult_s": 0.014, "claim_precision": "reconciled", "deferred_seconds_total": 0.0, "disposition": "stripe_complete", "early_dequeue_events": 0, "event": "STRIPE_RX_SUMMARY", "frames_deferred": 0, "frames_dequeued": 5, "frames_enqueued": 5, "frames_pending": 0, "frames_received": 5, "frames_untokened": 0, "heartbeats_accepted": 0, "heartbeats_renewed": 0, "oldest_pending_age_s": null, "residency_count": 5, "residency_max_s": 0.077305, "residency_mean_s": 0.041187, "residency_sum_s": 0.205936, "run_id": "distributed_config_t1_987dd441", "status": "OK", "stripe_id": "distributed_config_t1_987dd441__st0_s0", "subresults_accepted": 4, "terminal_frames_accepted": 1, "worker_id": "zeus-ubuntu-vm:gpu0"}
+2026-12-25 09:03:44,839 - range_miner_coordinator - INFO - [S172-BP] derived_bound stage phase=2 family=java_lcg_reverse slots=1 eligible_workers=1 burst_conservative=4 resume_margin=1 bound=5
+2026-12-25 09:03:44,839 - range_miner_coordinator - INFO - [S172-BP] burst_exact stage=1 family=java_lcg_reverse phase=2 exact=4 conservative=4 claimed=1 queued=0
+2026-12-25 09:03:45,426 - range_miner_coordinator - WARNING - [H1H2] stripe_rx {"age_since_claim_s": null, "age_since_last_accepted_frame_s": 0.003, "age_since_last_accepted_progress_s": 0.005, "age_since_last_subresult_s": 0.019, "claim_precision": null, "deferred_seconds_total": 0.0, "disposition": "stripe_complete", "early_dequeue_events": 0, "event": "STRIPE_RX_SUMMARY", "frames_deferred": 0, "frames_dequeued": 5, "frames_enqueued": 5, "frames_pending": 0, "frames_received": 5, "frames_untokened": 0, "heartbeats_accepted": 0, "heartbeats_renewed": 0, "oldest_pending_age_s": null, "residency_count": 5, "residency_max_s": 0.103638, "residency_mean_s": 0.054283, "residency_sum_s": 0.271415, "run_id": "distributed_config_t1_987dd441", "status": "OK", "stripe_id": "distributed_config_t1_987dd441__st1_s0", "subresults_accepted": 4, "terminal_frames_accepted": 1, "worker_id": "zeus-ubuntu-vm:gpu0"}
+2026-12-25 09:03:45,840 - range_miner_coordinator - WARNING - [S172-SL] window {"connections": {"connections": [{"connection_id": "distributed_config_t1_987dd441:conn1", "frames_total": 10, "frames_window": 10, "last_pass": 51, "last_position": 2, "live": true, "passes_total": 6, "passes_window": 6, "position_max": 2, "position_mean": 1.4, "position_min": 1, "status": "OK", "worker_id": "zeus-ubuntu-vm:gpu0"}], "error": null, "live_count": 1, "serviced_count": 1, "status": "OK", "unserviced_count": 0}, "drain": {"conns_live_max": 1, "conns_serviced_max": 1, "conns_serviced_min": 0, "frames": 10, "passes": 52, "passes_partial": 39, "stop": {"count_guard": 0, "deadline": 0, "empty": 52}}, "event": "SERVE_LOOP_WINDOW", "frame_classes": {"counts": {"stripe_complete": 2, "sub_stripe_result": 8}, "error": null, "status": "OK"}, "frame_classes_run": {"counts": {"stripe_complete": 2, "sub_stripe_result": 8}, "error": null, "status": "OK"}, "inbound_qsize": 0, "inbound_qsize_high_water": 2, "iterations": 52, "phase_attribution": [{"calls": 6, "exclusive_s": 0.0036669500013886136, "inclusive_s": 0.0036669500013886136, "phase": "pump", "status": "OK", "thread_id": 138203256178240, "thread_name": "miner-staging_1"}, {"calls": 10, "exclusive_s": 0.0067311540005903225, "inclusive_s": 0.0067311540005903225, "phase": "pump", "status": "OK", "thread_id": 138203264570944, "thread_name": "miner-staging_0"}, {"calls": 8, "exclusive_s": 0.012257699998372118, "inclusive_s": 0.012257699998372118, "phase": "staging", "status": "OK", "thread_id": 138205830764352, "thread_name": "MainThread"}], "phase_max": {"accept": 0.100198, "admission": 0.008354, "advance": 0.002302, "deadline": 7e-06, "dispatch": 0.000985, "drain": 0.10023, "expiry": 0.003628, "iteration": 0.223918, "msg": 0.022108, "pump": 0.0, "schedule": 0.002624, "stage_setup": 0.007085, "staging": 0.002823}, "phases": {"accept": 5.107828, "admission": 0.008698, "advance": 0.017842, "deadline": 0.000213, "dispatch": 0.013783, "drain": 4.775631, "expiry": 0.016332, "iteration": 10.044509, "msg": 0.113126, "pump": 0.0, "schedule": 0.020563, "stage_setup": 0.013926, "staging": 0.012258}, "remainder": {"drain": 4.662506, "loop": 0.069692, "msg": 0.100868}, "remainder_max": {"drain": 0.10023, "loop": 0.006954, "msg": 0.020417}, "run_id": "distributed_config_t1_987dd441", "stage_idx": 2, "staging_jobs_delta": 8, "staging_jobs_total": 8, "window_seconds": 10.044}
+2026-12-25 09:03:45,848 - range_miner_coordinator - INFO - [S172-BP] derived_bound stage phase=3 family=java_lcg_hybrid slots=1 eligible_workers=1 burst_conservative=7 resume_margin=1 bound=8
+2026-12-25 09:03:45,849 - range_miner_coordinator - INFO - [S172-BP] burst_exact stage=2 family=java_lcg_hybrid phase=3 exact=7 conservative=7 claimed=1 queued=0
+2026-12-25 09:03:52,042 - range_miner_coordinator - WARNING - [H1H2] active_stripes {"active_count": 1, "error": null, "event": "ACTIVE_STRIPES", "run_id": "distributed_config_t1_987dd441", "stage_idx": 2, "status": "OK", "stripes": [{"age_since_claim_s": null, "age_since_last_accepted_frame_s": 1.719, "age_since_last_accepted_progress_s": 1.712, "age_since_last_subresult_s": 1.719, "attempt": 0, "claim_precision": null, "frames_deferred": 0, "frames_dequeued": 2, "frames_enqueued": 2, "frames_pending": 0, "frames_received": 2, "heartbeats_accepted": 0, "lease_remaining_s": 298.285, "oldest_pending_age_s": null, "residency_max_s": 0.107642, "stripe_id": "distributed_config_t1_987dd441__st2_s0", "subresults_accepted": 2, "worker_id": "zeus-ubuntu-vm:gpu0"}]}
+2026-12-25 09:03:55,975 - range_miner_coordinator - WARNING - [S172-SL] window {"connections": {"connections": [{"connection_id": "distributed_config_t1_987dd441:conn1", "frames_total": 14, "frames_window": 4, "last_pass": 94, "last_position": 1, "live": true, "passes_total": 10, "passes_window": 4, "position_max": 1, "position_mean": 1.0, "position_min": 1, "status": "OK", "worker_id": "zeus-ubuntu-vm:gpu0"}], "error": null, "live_count": 1, "serviced_count": 1, "status": "OK", "unserviced_count": 0}, "drain": {"conns_live_max": 1, "conns_serviced_max": 1, "conns_serviced_min": 0, "frames": 4, "passes": 49, "passes_partial": 45, "stop": {"count_guard": 0, "deadline": 0, "empty": 49}}, "event": "SERVE_LOOP_WINDOW", "frame_classes": {"counts": {"sub_stripe_result": 4}, "error": null, "status": "OK"}, "frame_classes_run": {"counts": {"stripe_complete": 2, "sub_stripe_result": 12}, "error": null, "status": "OK"}, "inbound_qsize": 0, "inbound_qsize_high_water": 2, "iterations": 49, "phase_attribution": [{"calls": 10, "exclusive_s": 0.006025707001754199, "inclusive_s": 0.006025707001754199, "phase": "pump", "status": "OK", "thread_id": 138203256178240, "thread_name": "miner-staging_1"}, {"calls": 14, "exclusive_s": 0.009108961000492855, "inclusive_s": 0.009108961000492855, "phase": "pump", "status": "OK", "thread_id": 138203264570944, "thread_name": "miner-staging_0"}, {"calls": 12, "exclusive_s": 0.018135561997041805, "inclusive_s": 0.018135561997041805, "phase": "staging", "status": "OK", "thread_id": 138205830764352, "thread_name": "MainThread"}], "phase_max": {"accept": 0.177795, "admission": 1.4e-05, "advance": 0.000797, "deadline": 4e-06, "dispatch": 0.000865, "drain": 0.116499, "expiry": 0.067876, "iteration": 0.267837, "msg": 0.009793, "pump": 0.0, "schedule": 0.076715, "stage_setup": 0.008311, "staging": 0.001874}, "phases": {"accept": 5.026647, "admission": 0.00025, "advance": 0.030524, "deadline": 0.000135, "dispatch": 0.031827, "drain": 4.620192, "expiry": 0.096074, "iteration": 10.13459, "msg": 0.035395, "pump": 0.0, "schedule": 0.257112, "stage_setup": 0.008311, "staging": 0.005878}, "remainder": {"drain": 4.584797, "loop": 0.06352, "msg": 0.029517}, "remainder_max": {"drain": 0.116499, "loop": 0.002033, "msg": 0.007919}, "run_id": "distributed_config_t1_987dd441", "stage_idx": 2, "staging_jobs_delta": 4, "staging_jobs_total": 12, "window_seconds": 10.135}
+2026-12-25 09:03:59,700 - range_miner_coordinator - WARNING - [H1H2] stripe_rx {"age_since_claim_s": null, "age_since_last_accepted_frame_s": 0.051, "age_since_last_accepted_progress_s": 0.054, "age_since_last_subresult_s": 0.06, "claim_precision": null, "deferred_seconds_total": 0.0, "disposition": "stripe_complete", "early_dequeue_events": 0, "event": "STRIPE_RX_SUMMARY", "frames_deferred": 0, "frames_dequeued": 8, "frames_enqueued": 8, "frames_pending": 0, "frames_received": 8, "frames_untokened": 0, "heartbeats_accepted": 0, "heartbeats_renewed": 0, "oldest_pending_age_s": null, "residency_count": 8, "residency_max_s": 0.107642, "residency_mean_s": 0.029654, "residency_sum_s": 0.23723, "run_id": "distributed_config_t1_987dd441", "status": "OK", "stripe_id": "distributed_config_t1_987dd441__st2_s0", "subresults_accepted": 7, "terminal_frames_accepted": 1, "worker_id": "zeus-ubuntu-vm:gpu0"}
+2026-12-25 09:04:00,120 - range_miner_coordinator - INFO - [S172-BP] derived_bound stage phase=4 family=java_lcg_hybrid_reverse slots=1 eligible_workers=1 burst_conservative=7 resume_margin=1 bound=8
+2026-12-25 09:04:00,121 - range_miner_coordinator - INFO - [S172-BP] burst_exact stage=3 family=java_lcg_hybrid_reverse phase=4 exact=7 conservative=7 claimed=1 queued=0
+2026-12-25 09:04:02,200 - range_miner_coordinator - WARNING - [H1H2] active_stripes {"active_count": 1, "error": null, "event": "ACTIVE_STRIPES", "run_id": "distributed_config_t1_987dd441", "stage_idx": 3, "status": "OK", "stripes": [{"age_since_claim_s": null, "age_since_last_accepted_frame_s": 0.23, "age_since_last_accepted_progress_s": 0.224, "age_since_last_subresult_s": 0.23, "attempt": 0, "claim_precision": null, "frames_deferred": 0, "frames_dequeued": 3, "frames_enqueued": 3, "frames_pending": 0, "frames_received": 3, "heartbeats_accepted": 0, "lease_remaining_s": 299.774, "oldest_pending_age_s": null, "residency_max_s": 0.105485, "stripe_id": "distributed_config_t1_987dd441__st3_s0", "subresults_accepted": 3, "worker_id": "zeus-ubuntu-vm:gpu0"}]}
+2026-12-25 09:04:03,628 - range_miner_coordinator - WARNING - [H1H2] stripe_rx {"age_since_claim_s": null, "age_since_last_accepted_frame_s": 0.013, "age_since_last_accepted_progress_s": 0.015, "age_since_last_subresult_s": 0.022, "claim_precision": null, "deferred_seconds_total": 0.0, "disposition": "stripe_complete", "early_dequeue_events": 0, "event": "STRIPE_RX_SUMMARY", "frames_deferred": 0, "frames_dequeued": 8, "frames_enqueued": 8, "frames_pending": 0, "frames_received": 8, "frames_untokened": 0, "heartbeats_accepted": 0, "heartbeats_renewed": 0, "oldest_pending_age_s": null, "residency_count": 8, "residency_max_s": 0.105485, "residency_mean_s": 0.050749, "residency_sum_s": 0.405988, "run_id": "distributed_config_t1_987dd441", "status": "OK", "stripe_id": "distributed_config_t1_987dd441__st3_s0", "subresults_accepted": 7, "terminal_frames_accepted": 1, "worker_id": "zeus-ubuntu-vm:gpu0"}
+2026-12-25 09:04:06,577 - range_miner_coordinator - INFO - [S172-CAP] trial distributed_config_t1_987dd441 commit cleanup done — released 22 trial-owned reservation(s), deleted 22 staged file(s); held_files=0 held_bytes=0
+2026-12-25 09:04:06,577 - range_miner_coordinator - WARNING - [S172-SL] window {"connections": {"connections": [{"connection_id": "distributed_config_t1_987dd441:conn1", "frames_total": 26, "frames_window": 12, "last_pass": 141, "last_position": 2, "live": true, "passes_total": 20, "passes_window": 10, "position_max": 2, "position_mean": 1.167, "position_min": 1, "status": "OK", "worker_id": "zeus-ubuntu-vm:gpu0"}], "error": null, "live_count": 1, "serviced_count": 1, "status": "OK", "unserviced_count": 0}, "drain": {"conns_live_max": 1, "conns_serviced_max": 1, "conns_serviced_min": 0, "frames": 12, "passes": 40, "passes_partial": 30, "stop": {"count_guard": 0, "deadline": 0, "empty": 40}}, "event": "SERVE_LOOP_WINDOW", "frame_classes": {"counts": {"stripe_complete": 2, "sub_stripe_result": 10}, "error": null, "status": "OK"}, "frame_classes_run": {"counts": {"stripe_complete": 4, "sub_stripe_result": 22}, "error": null, "status": "OK"}, "inbound_qsize": 0, "inbound_qsize_high_water": 2, "iterations": 41, "phase_attribution": [{"calls": 20, "exclusive_s": 0.011441215001468663, "inclusive_s": 0.011441215001468663, "phase": "pump", "status": "OK", "thread_id": 138203256178240, "thread_name": "miner-staging_1"}, {"calls": 24, "exclusive_s": 0.014513195999825257, "inclusive_s": 0.014513195999825257, "phase": "pump", "status": "OK", "thread_id": 138203264570944, "thread_name": "miner-staging_0"}, {"calls": 23, "exclusive_s": 0.00021152300087123876, "inclusive_s": 0.00021152300087123876, "phase": "pump", "status": "OK", "thread_id": 138205830764352, "thread_name": "MainThread"}, {"calls": 22, "exclusive_s": 0.03247784999439318, "inclusive_s": 0.03247784999439318, "phase": "staging", "status": "OK", "thread_id": 138205830764352, "thread_name": "MainThread"}], "phase_max": {"accept": 0.130762, "admission": 1.3e-05, "advance": 0.001634, "deadline": 1.6e-05, "dispatch": 0.000905, "drain": 0.145316, "expiry": 0.068207, "iteration": 2.941041, "msg": 0.062766, "pump": 0.0, "schedule": 0.069544, "stage_setup": 0.007587, "staging": 0.001907}, "phases": {"accept": 4.143424, "admission": 0.000256, "advance": 0.028688, "deadline": 0.000143, "dispatch": 0.026479, "drain": 3.515264, "expiry": 0.151542, "iteration": 10.803059, "msg": 0.157862, "pump": 0.0, "schedule": 0.133655, "stage_setup": 0.007587, "staging": 0.014342}, "remainder": {"drain": 3.357403, "loop": 2.796022, "msg": 0.14352}, "remainder_max": {"drain": 0.145316, "loop": 2.738099, "msg": 0.061348}, "run_id": "distributed_config_t1_987dd441", "stage_idx": 4, "staging_jobs_delta": 10, "staging_jobs_total": 22, "window_seconds": 10.603}
+2026-12-25 09:04:06,578 - range_miner_coordinator - WARNING - [MINER-SESSION] READER_EXIT {"connection_id": "distributed_config_t1_987dd441:conn1", "coordinator_close_intent": null, "drop_origin": "reader", "event": "READER_EXIT", "held_envelope_discarded": false, "inbound_saturation_spent_s": 0.0, "reader_exit_at": 1798218246.5782816, "reader_exit_exc_class": "ConnectionError", "reader_exit_reason": "SHUTDOWN_STOP", "worker_id": "zeus-ubuntu-vm:gpu0"}
+2026-12-25 09:04:06,582 - range_miner_coordinator - INFO - [S172-BP] summary run=distributed_config_t1_987dd441 inbound_qsize_high_water=2 deferred_high_water=0 derived_bound=8 bound_in_force=8 paused_high_water=0 pause_events=0 pause_seconds_total=0.000 pause_seconds_max=0.000 staging_jobs_completed=22 staging_jobs_per_sec=0.710 capacity_timeout_terminations=0 capacity_invariant_terminations=0 inbound_saturation_seconds_total=0.000 inbound_saturation_events=0 emergency_events_total=0 emergency_events_acted_on=0 admission_queue_high_water=1 admission_dispositions_total=1 admission_dispositions_max_per_iteration=1 deferred_distinct_attempts_high_water=UNOBSERVED pump_liveness_probes_high_water=UNOBSERVED
+2026-12-25 09:04:06,582 - range_miner_coordinator - INFO - [S172-SL] summary run=distributed_config_t1_987dd441 loop_seconds=30.988 iterations=142 iteration_max=2.941 iteration_max_at=1798218243.637 loop_now_age_max=0.246 loop_now_age_at=1798218241.619 accept_max=0.178 drain_max=0.145 msg_max=0.054 deadline_max=0.000 stage_setup_max=0.008 schedule_max=0.077 dispatch_max=0.001 expiry_max=0.068 advance_max=0.002 drain_total=12.911 msg_total=0.306 schedule_total=0.411 dispatch_total=0.072 expiry_total=0.264 advance_total=0.077 unattributed_total=2.929 exit_seconds=0.001 admission_max=0.008 admission_total=0.009 control_block_max=0.079 control_block_at=1798218228.099 drain_stop_empty=142 drain_stop_deadline=0 drain_stop_count_guard=0 drain_deadline_hits=0 slow_msg_events=0 slow_control_events=0 admission_dispositions_max_per_iteration=1 staging_total=0.032 staging_max=0.002 pump_total=0.000 pump_max=0.000 loop_remainder_total=2.929 loop_remainder_max=2.738 drain_remainder_total=12.605 msg_remainder_total=0.274 remainder_negative_loop=0 remainder_negative_drain=0 remainder_negative_msg=0 drain_passes=142 drain_frames_total=26 drain_pass_frames_max=2 drain_pass_conns_max=1 drain_pass_conns_min=0 drain_pass_live_max=1 drain_passes_partial=114 drain_seconds_per_frame=0.496580 msg_seconds_per_frame=0.011784
+2026-12-25 09:04:06,582 - range_miner_coordinator - WARNING - [S172-SL] iteration_profile {"event": "SERVE_LOOP_ITERATION_PROFILE", "frame_classes_run": {"counts": {"stripe_complete": 4, "sub_stripe_result": 22}, "error": null, "status": "OK"}, "iteration_max": 2.941041, "iteration_max_at": 1798218243.636665, "parts": {"accept": 0.100183, "admission": 1.1e-05, "advance": 0.000635, "deadline": 1.6e-05, "dispatch": 0.000652, "drain": 0.100166, "expiry": 0.000578, "iteration": 2.941041, "msg": 0.0, "pump": 0.0, "remainder_loop": 2.738099, "schedule": 0.000701, "stage_setup": 0.0, "staging": 0.0}, "phase_attribution": [{"calls": 20, "exclusive_s": 0.011441215001468663, "inclusive_s": 0.011441215001468663, "phase": "pump", "status": "OK", "thread_id": 138203256178240, "thread_name": "miner-staging_1"}, {"calls": 24, "exclusive_s": 0.014513195999825257, "inclusive_s": 0.014513195999825257, "phase": "pump", "status": "OK", "thread_id": 138203264570944, "thread_name": "miner-staging_0"}, {"calls": 23, "exclusive_s": 0.00021152300087123876, "inclusive_s": 0.00021152300087123876, "phase": "pump", "status": "OK", "thread_id": 138205830764352, "thread_name": "MainThread"}, {"calls": 22, "exclusive_s": 0.03247784999439318, "inclusive_s": 0.03247784999439318, "phase": "staging", "status": "OK", "thread_id": 138205830764352, "thread_name": "MainThread"}], "remainder_max": {"drain": 0.145316, "loop": 2.738099, "msg": 0.061348}, "remainder_max_at": {"drain": 1798218241.6187148, "loop": 1798218243.636665, "msg": 1798218239.5367687}, "run_id": "distributed_config_t1_987dd441"}
+[S172-D6.2-CHECKPOINT] [chunk/trial-1] canonical checkpoint written: 1,096 canonical records (+1096 raw this flush, threshold=10, seq=1, state=f1a009d98909…, cleared=yes)
+✨ NEW BEST [Trial 1]: W12_O25_midday_S0-16_FT0.3_RT0.3
+   Score: 1096.00 (Bidirectional: 1096)
+   Forward: 0, Reverse: 0
+
+[SAVE] Trial 0: config saved (best=1096 @ trial 0)
+
+PRUNING SUMMARY
+  Total: 1  Pruned: 0 (0.0%)  Complete: 1
+[SAVE] Finalized optimal_window_config.json (status=complete)
+
+================================================================================
+🏆 OPTIMIZATION COMPLETE
+   Best score: 1096.00
+   Best config: W12_O25_midday_S0-16_FT0.3_RT0.3
+   Bidirectional survivors: 1096
+   📊 Optuna-optimized thresholds:
+      Forward threshold: 0.3
+      Reverse threshold: 0.3
+================================================================================
+
+
+================================================================================
+OPTIMIZATION COMPLETE
+  Window size: 12
+  Offset: 25
+  Sessions: midday
+  Skip range: [0, 16]
+  Bidirectional survivors: 1,096
+================================================================================
+
+
+================================================================================
+SAVING ALL ACCUMULATED SURVIVORS WITH METADATA
+================================================================================
+
+[CANDIDATES] fwd=148,165 (count only)  rev=33,331 (count only)  raw bidirectional candidates=1,096
+⚠️  forward_survivors.json: summary only (148,165) — canonical NPZ carries the full data
+⚠️  reverse_survivors.json: summary only (33,331) — canonical NPZ carries the full data
+
+📊 Sample raw candidate:
+   seed: 8470
+   forward_match_rate: 0.3333333432674408
+   reverse_match_rate: 0.3333333432674408
+   score: 0.3333333432674408
+   window_size: 12, trial: 1
+
+📈 Raw candidate skip-mode distribution:
+   Constant skip: 0 candidates
+   Variable skip: 1096 candidates
+   [STEP1-SEARCH S7] credited: trials [0] completed every required phase over [0, 16777216]
+   [B123] settings file: .s172_accumulator/step1_published_trials/gen-20261225T170407091283Z-step1_89f18bd4860c4320857a0190fd96b877.json
+
+[S172 D3.5][GENERATION PUBLISHED] 1,096 rows now current
+   Generation:   gen-20261225T170407091283Z-step1_89f18bd4860c4320857a0190fd96b877
+   Directory:    /home/michael/practice_first/learn/.s172_accumulator/generations/gen-20261225T170407091283Z-step1_89f18bd4860c4320857a0190fd96b877--a3a6e3b826c6355d9b312bded1f303ff71e1fcee6fd982a205df3a9255235209
+   Raw candidates: 1,096
+   L2 winners:     1,096
+   Prior rows:     0
+   Artifact sha256: d872fc5bcb05dd659673d562d2f936412580193ad0c0e9e4dc15d0ff1f1b4e4a
+   Sidecar  sha256: a3a6e3b826c6355d9b312bded1f303ff71e1fcee6fd982a205df3a9255235209
+   Parent generation: None
+✅ bidirectional_survivors_binary.npz now resolves to the certified generation (1,096 seeds, 22 fields)
+   [S145 COVERAGE] certified [0, 16,777,216) for java_lcg modes={constant,variable} — coverage_id b13421e6958e5bda
+✅ bidirectional_survivors.json written as a post-success summary
+================================================================================
+
+✅ ResultsManager initialized
+   Schema version: 1.0.3
+   Analysis types: 27
+
+✅ Results saved successfully!
+   Run ID: window_opt_java_lcg_bayesian
+   Analysis: bidirectional_sieve
+   summary   : /home/michael/practice_first/learn/results/summaries/window_opt_java_lcg_bayesian_summary.txt
+   csv       : /home/michael/practice_first/learn/results/csv/window_opt_java_lcg_bayesian.csv
+   json      : /home/michael/practice_first/learn/results/json/window_opt_java_lcg_bayesian_top100.json
+   detailed  : /home/michael/practice_first/learn/results/detailed/window_opt_java_lcg_bayesian_detailed.json
+   config    : /home/michael/practice_first/learn/results/configs/window_opt_java_lcg_bayesian_config.json
+✅ New results format saved: window_opt_java_lcg_bayesian
+   agent_metadata: injected ✓
+   pipeline_step: 1
+   follow_up_agent: scorer_meta_agent
+   [COVERAGE] Logged range 0 → 16,777,216 for java_lcg (best_seed=None)
+
+📊 Splitting lottery data for train/holdout...
+✅ Saved 628 training draws to train_history.json
+✅ Saved 158 holdout draws to holdout_history.json
+
+✅ Optimal configuration saved to: optimal_window_config.json
+
+✅ Bayesian optimization complete!
+   Best score: 1096.00
+   Survivors generated for BOTH constant and variable skip

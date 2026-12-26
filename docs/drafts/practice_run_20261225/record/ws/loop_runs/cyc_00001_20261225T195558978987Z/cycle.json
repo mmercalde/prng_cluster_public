@@ -1,0 +1,61 @@
+{
+  "approval": null,
+  "audit_request_ref": null,
+  "context_sha256": "d8563e518af2b396d128b1a466979dd79c6dd971ac589014543b43fec281201c",
+  "cycle_id": "cyc_00001_20261225T195558978987Z",
+  "dataset": {
+    "lineage_id": "practice-lr54-skip3-L001",
+    "sha256": "01593bd80b54e9398c26056a94a7cda1cd04471a289ce8b3fcc68038c7735740",
+    "version_id": "daily3-20261225T195543492482Z-01593bd80b54"
+  },
+  "decision_sha256": "485977002eb65a9b0bea715cb63b72999374534f32c4c94a52776e494eb99e0a",
+  "due_grade": {
+    "arm_id": "step6_k20",
+    "baseline_p": null,
+    "frozen_check": null,
+    "k_distinct": null,
+    "ledger_line": null,
+    "membership_hit": null,
+    "newly_written": true,
+    "reason": "no sealed record for a target that was due",
+    "record_sha256": null,
+    "state": "ERROR_MISSING"
+  },
+  "graded_draw": {
+    "date": "2022-06-28",
+    "session": "evening"
+  },
+  "hand_on": {
+    "arm": "step6_k20",
+    "dataset_version_id": "daily3-20261225T195543492482Z-01593bd80b54",
+    "kind": "record",
+    "ledger_line": 1,
+    "line_sha256": "9517706eb129d9bb55fb7243e413c9eb6e7e303cf1ab7d16646f635869cb16a4",
+    "record_sha256": "8381dbc2af454002a56ba9e81459e767b1325167ac42413d60f7d10373f36637",
+    "target": {
+      "date": "2022-06-29",
+      "session": "midday"
+    }
+  },
+  "labels": [
+    "DEVELOPMENT_DATA"
+  ],
+  "reason": "sealed",
+  "schema": "tfm.loop.cycle.v1",
+  "seal_refs": {
+    "step6_k20": {
+      "dataset_version_id": "daily3-20261225T195543492482Z-01593bd80b54",
+      "kind": "record",
+      "ledger_line": 1,
+      "line_sha256": "9517706eb129d9bb55fb7243e413c9eb6e7e303cf1ab7d16646f635869cb16a4",
+      "record_sha256": "8381dbc2af454002a56ba9e81459e767b1325167ac42413d60f7d10373f36637"
+    }
+  },
+  "state": "COMPLETE",
+  "target_draw": {
+    "date": "2022-06-29",
+    "session": "midday"
+  },
+  "time_utc": "2026-12-25T19:56:04.178272Z",
+  "watched_pointer_sha256": "d15bf1e5b7aa8d2f133a1848cba3165cf0fd15adf9e6b05e106c1dc36797bd1b"
+}

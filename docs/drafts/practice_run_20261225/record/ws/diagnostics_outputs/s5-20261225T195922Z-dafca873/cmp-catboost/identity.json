@@ -1,0 +1,15 @@
+{
+  "checkpoint_file": "best_model.cbm",
+  "checkpoint_sha256": "a8b8dea19c65f9f423698e6a1fda679c05e0aa728d17e6e275bbb4ece38670ea",
+  "model_id": "cmp-catboost",
+  "model_type": "catboost",
+  "published_at": "2026-12-25T20:46:35.440129Z",
+  "recorded_at": "2026-12-25T20:46:34.768594Z",
+  "report_checkpoint_sha256": null,
+  "report_file": "catboost_diagnostics.json",
+  "report_sha256": "f46e2a6e0a0e116541c3b6e4c4324dba857e86d2bb1910625122f4fb79948f5c",
+  "run_id": "s5-20261225T195922Z-dafca873",
+  "run_started_at": "2026-12-25T19:59:22.582629+00:00",
+  "schema": "w3/1",
+  "stage_dir": "/home/michael/practice_first/ws/diagnostics_outputs/s5-20261225T195922Z-dafca873/cmp-catboost"
+}

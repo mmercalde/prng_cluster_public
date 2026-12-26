@@ -1,0 +1,18 @@
+{
+  "detail": null,
+  "due_grade": {
+    "arm_id": "step6_k20",
+    "baseline_p": null,
+    "frozen_check": null,
+    "k_distinct": null,
+    "ledger_line": null,
+    "membership_hit": null,
+    "newly_written": true,
+    "reason": "no sealed record for a target that was due",
+    "record_sha256": null,
+    "state": "ERROR_MISSING"
+  },
+  "ok": true,
+  "outcome": "no_counted_grade",
+  "reason": null
+}

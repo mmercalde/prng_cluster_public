@@ -323,7 +323,7 @@ python3 -c "import json;[json.load(open(p)) for p in ('$TM/logs/stage4/params.js
 ```
 
 **A4. The RANGE-MINER launcher.** It is `gate12_launch.sh` with the reviewed patch
-`docs/drafts/pwc_backup_stage4_v1/stage4_miner_launch.diff` (sha256 `4c2d41c85f88b00f034167a9085b166c1dc1e17bf7e9d899c642cc12daa8bc50`). It is kept outside the repository, as
+`docs/drafts/pwc_backup_stage4_v1/stage4_miner_launch.diff` (sha256 `a85325420a0a598103b547ad0b93e7b4461f0739d2158025b71b5da8866532e5` [corrected 2026-12-24 on `7569cf9`: the diff was refitted in `8b4c015` and again in `cbe9799`; was `4c2d41c8…`]). It is kept outside the repository, as
 Run 4's was (`/home/michael/run4_launch.sh`). Revised after Beta X-PWC-STAGE4 R1 Q8. The patch:
 1. **`:79`:** `cd ~/distributed_prng_analysis` becomes `cd /home/michael/stage4_run_miner`. This is the only main-tree
    path in the script.
@@ -360,7 +360,7 @@ Run 4's was (`/home/michael/run4_launch.sh`). Revised after Beta X-PWC-STAGE4 R1
 cp $TM/gate12_launch.sh /home/michael/stage4_launch_base.sh
 patch -o /home/michael/stage4_miner_launch.sh /home/michael/stage4_launch_base.sh \
   <tree holding the diff>/docs/drafts/pwc_backup_stage4_v1/stage4_miner_launch.diff   # $TM once landed, else this worktree
-sha256sum /home/michael/stage4_miner_launch.sh    # must be fe964b04fe3ea431986835ff2fff934349864751f8974da5ccebb6b1a62bf5d3
+sha256sum /home/michael/stage4_miner_launch.sh    # must be 57919d39ed23970760d9b6ac3d6b3b0d6a4b4a713e1d6b21f408cf300e1944c6 (corrected 2026-12-24 on 7569cf9: gate12_launch.sh of cbe9799; was fe964b04…)
 chmod +x /home/michael/stage4_miner_launch.sh && bash -n /home/michael/stage4_miner_launch.sh && echo "syntax ok"
 ```
 - `tests/test_stage4_miner_launch.py` applies the same diff to `gate12_launch.sh` at HEAD. It checks that the params

@@ -1,0 +1,156 @@
+{
+  "best_trial_number": 47,
+  "config_file": "optimal_scorer_config.json",
+  "config_sha256": "524ce177e9a6fbf9871b9c9ffcea58fd57021b22cd61bcd268992cec0882ce84",
+  "digest": "42d4fd2b7c914220fd92dd635d0beb26b020ad7e4cef6ea1e80f8fb53d786514",
+  "inputs": {
+    "holdout_history": {
+      "path": "holdout_history.json",
+      "realpath": "/home/michael/practice_first/learn/holdout_history.json",
+      "sha256": "bc8a6cb7cb52618c989c1c6d641bc4b67e168081e37696da883438c2cf2008b6",
+      "size": 1094
+    },
+    "survivors_npz": {
+      "artifact_sha256": "d872fc5bcb05dd659673d562d2f936412580193ad0c0e9e4dc15d0ff1f1b4e4a",
+      "copies_checked": [],
+      "generation_id": "gen-20261225T170407091283Z-step1_89f18bd4860c4320857a0190fd96b877",
+      "npz_realpath": "/home/michael/practice_first/learn/.s172_accumulator/generations/gen-20261225T170407091283Z-step1_89f18bd4860c4320857a0190fd96b877--a3a6e3b826c6355d9b312bded1f303ff71e1fcee6fd982a205df3a9255235209/bidirectional_survivors_binary.npz",
+      "path": "bidirectional_survivors_binary.npz",
+      "row_count": 1096,
+      "run_id": "step1_89f18bd4860c4320857a0190fd96b877",
+      "sha256": "d872fc5bcb05dd659673d562d2f936412580193ad0c0e9e4dc15d0ff1f1b4e4a",
+      "sidecar_sha256": "a3a6e3b826c6355d9b312bded1f303ff71e1fcee6fd982a205df3a9255235209"
+    },
+    "train_history": {
+      "path": "train_history.json",
+      "realpath": "/home/michael/practice_first/learn/train_history.json",
+      "sha256": "0b7e7843d8a55430dfa8f4c5118c3c6d12c9bea3c470fbec4971923b647170b6",
+      "size": 4346
+    }
+  },
+  "params": {
+    "batch_size": 128,
+    "dropout": 0.10391176729813126,
+    "hidden_layers": "256_128_64",
+    "learning_rate": 0.00010282256919692584,
+    "max_offset": 13,
+    "min_confidence_threshold": 0.18429195868019638,
+    "residue_mod_1": 14,
+    "residue_mod_2": 144,
+    "residue_mod_3": 1365,
+    "temporal_num_windows": 3,
+    "temporal_window_size": 87
+  },
+  "producer": {
+    "accepted": 100,
+    "best_trial_number": 47,
+    "best_value": 0.199999999,
+    "finite": 100,
+    "min_collected": 100,
+    "sample_size": 450,
+    "search_space_source_sha256": "0c3c84c436606fb2dae97b4fb492ed0523714bfc86ddd5731d67d6da7abcde1b",
+    "step": 2,
+    "study_db": "sqlite:///./optuna_studies/scorer_meta_opt_1798218253.db",
+    "study_name": "scorer_meta_opt_1798218253",
+    "trials": 100,
+    "worker_sha256": "07cae2c51db3234cf55c7b11af383866175c495fa42eb2aebb337bc53ab09411",
+    "worker_sha256_by_host": {
+      "rrig6600": [
+        "07cae2c51db3234cf55c7b11af383866175c495fa42eb2aebb337bc53ab09411"
+      ],
+      "rrig6600b": [
+        "07cae2c51db3234cf55c7b11af383866175c495fa42eb2aebb337bc53ab09411"
+      ],
+      "rrig6600c": [
+        "07cae2c51db3234cf55c7b11af383866175c495fa42eb2aebb337bc53ab09411"
+      ],
+      "zeus-ubuntu-vm": [
+        "07cae2c51db3234cf55c7b11af383866175c495fa42eb2aebb337bc53ab09411"
+      ]
+    }
+  },
+  "schema_version": "step2_pin/1",
+  "search_space": {
+    "batch_size": {
+      "choices": [
+        32,
+        64,
+        128
+      ],
+      "type": "categorical"
+    },
+    "dropout": {
+      "high": 0.5,
+      "log": false,
+      "low": 0.1,
+      "step": null,
+      "type": "float"
+    },
+    "hidden_layers": {
+      "choices": [
+        "128_64",
+        "256_128_64",
+        "512_256_128"
+      ],
+      "type": "categorical"
+    },
+    "learning_rate": {
+      "high": 0.01,
+      "log": true,
+      "low": 0.0001,
+      "step": null,
+      "type": "float"
+    },
+    "max_offset": {
+      "high": 15,
+      "log": false,
+      "low": 1,
+      "step": 1,
+      "type": "int"
+    },
+    "min_confidence_threshold": {
+      "high": 0.25,
+      "log": false,
+      "low": 0.05,
+      "step": null,
+      "type": "float"
+    },
+    "residue_mod_1": {
+      "high": 20,
+      "log": false,
+      "low": 5,
+      "step": 1,
+      "type": "int"
+    },
+    "residue_mod_2": {
+      "high": 150,
+      "log": false,
+      "low": 50,
+      "step": 1,
+      "type": "int"
+    },
+    "residue_mod_3": {
+      "high": 1500,
+      "log": false,
+      "low": 500,
+      "step": 1,
+      "type": "int"
+    },
+    "temporal_num_windows": {
+      "high": 10,
+      "log": false,
+      "low": 3,
+      "step": 1,
+      "type": "int"
+    },
+    "temporal_window_size": {
+      "high": 100,
+      "log": false,
+      "low": 50,
+      "step": 1,
+      "type": "int"
+    }
+  },
+  "study_name": "scorer_meta_opt_1798218253",
+  "survivors_npz_sha256": "d872fc5bcb05dd659673d562d2f936412580193ad0c0e9e4dc15d0ff1f1b4e4a"
+}

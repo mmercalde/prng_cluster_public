@@ -1,0 +1,15 @@
+{
+  "ledger": {
+    "bytes": 0,
+    "ends_newline": true,
+    "exists": false,
+    "lines": 0
+  },
+  "receipts": {
+    "bytes": 0,
+    "ends_newline": true,
+    "exists": false,
+    "lines": 0
+  },
+  "time_utc": "2026-12-25T20:50:16.078884Z"
+}

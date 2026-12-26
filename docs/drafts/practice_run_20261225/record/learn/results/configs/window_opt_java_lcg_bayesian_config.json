@@ -1,0 +1,20 @@
+{
+  "run_id": "window_opt_java_lcg_bayesian",
+  "timestamp": "2026-12-25T09:04:07.439190",
+  "analysis_parameters": {
+    "prng_type": "java_lcg",
+    "seed_start": 0,
+    "seed_end": 16777216,
+    "total_seeds_tested": 16777216,
+    "window_size": 12,
+    "window_offset": 25,
+    "skip_min": 0,
+    "skip_max": 16,
+    "threshold": 0.0,
+    "dataset_file": "/home/michael/practice_first/learn/data/practice_lr54/prefix/daily3_practice.json",
+    "sessions_analyzed": [
+      "midday"
+    ]
+  },
+  "schema_version": "1.0.3"
+}

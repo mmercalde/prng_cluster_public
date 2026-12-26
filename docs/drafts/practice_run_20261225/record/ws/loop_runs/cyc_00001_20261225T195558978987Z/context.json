@@ -1,0 +1,129 @@
+{
+  "c13_interface": {
+    "audit_only": true,
+    "result_json": true
+  },
+  "context_sha256": "d8563e518af2b396d128b1a466979dd79c6dd971ac589014543b43fec281201c",
+  "cycle_id": "cyc_00001_20261225T195558978987Z",
+  "dataset": {
+    "lineage_id": "practice-lr54-skip3-L001",
+    "manifest_sha256": "d15bf1e5b7aa8d2f133a1848cba3165cf0fd15adf9e6b05e106c1dc36797bd1b",
+    "path": "/home/michael/practice_first/ws/data/practice/lr54-skip3/daily3-20261225T195543492482Z-01593bd80b54.json",
+    "predecessor_sha256": null,
+    "record_count": 786,
+    "sha256": "01593bd80b54e9398c26056a94a7cda1cd04471a289ce8b3fcc68038c7735740",
+    "version_id": "daily3-20261225T195543492482Z-01593bd80b54"
+  },
+  "expected_seal": {
+    "kind": "none",
+    "reason": "genesis"
+  },
+  "fixture": {
+    "pinned_path": "/home/michael/practice_first/ws/loop_runs/cyc_00001_20261225T195558978987Z/fixture_pinned.json",
+    "sha256": "3a52be9658dbff8851961af27436db48d1d0fb89bf35710905cda305920c208d",
+    "source": "/home/michael/practice_first/requests.json"
+  },
+  "graded_draw": {
+    "date": "2022-06-28",
+    "session": "evening"
+  },
+  "histories": {
+    "cutoff_key": {
+      "date": "2022-04-10",
+      "session": "midday"
+    },
+    "holdout": {
+      "path": "/home/michael/practice_first/ws/loop_runs/cyc_00001_20261225T195558978987Z/holdout_history.json",
+      "rows": 158,
+      "sha256": "bc8a6cb7cb52618c989c1c6d641bc4b67e168081e37696da883438c2cf2008b6"
+    },
+    "mode": "pinned",
+    "rows": 786,
+    "split_index": 628,
+    "train": {
+      "path": "/home/michael/practice_first/ws/loop_runs/cyc_00001_20261225T195558978987Z/train_history.json",
+      "rows": 628,
+      "sha256": "0b7e7843d8a55430dfa8f4c5118c3c6d12c9bea3c470fbec4971923b647170b6"
+    }
+  },
+  "labels": [
+    "DEVELOPMENT_DATA"
+  ],
+  "params": {
+    "diagnostics_level": "full",
+    "execution_set_nodes": "localhost",
+    "holdout_history": "/home/michael/practice_first/ws/loop_runs/cyc_00001_20261225T195558978987Z/holdout_history.json",
+    "lottery_data": "/home/michael/practice_first/ws/loop_runs/cyc_00001_20261225T195558978987Z/train_history.json",
+    "lottery_history": "/home/michael/practice_first/ws/data/practice/lr54-skip3/daily3-20261225T195543492482Z-01593bd80b54.json",
+    "models_dir": "/home/michael/practice_first/ws/loop_runs/checkpoint_import",
+    "seal_k": [
+      20
+    ],
+    "seal_pool_ledger": "/home/michael/practice_first/ws/data/practice/lr54-skip3/predictions/sealed_pools.jsonl",
+    "step2_apply": "on",
+    "survivor_source": "scored",
+    "survivors_scored": "/home/michael/practice_first/ws/loop_runs/checkpoint_import/survivors_with_scores.json",
+    "target_date": "2022-06-29",
+    "target_session": "midday",
+    "train_history": "/home/michael/practice_first/ws/loop_runs/cyc_00001_20261225T195558978987Z/train_history.json"
+  },
+  "practice_request": "d15bf1e5b7aa8d2f133a1848cba3165cf0fd15adf9e6b05e106c1dc36797bd1b",
+  "primary_arm": "step6_k20",
+  "primary_k": 20,
+  "repository_commit": "e08f9ba644ac26539ce91c08cf7dad38e92a5394",
+  "schema": "tfm.loop.context.v1",
+  "seal_k": [
+    20
+  ],
+  "snapshot_pointer": {
+    "path": "/home/michael/practice_first/ws/data/practice/lr54-skip3/loop_snapshot_cyc_00001_20261225T195558978987Z.json",
+    "sha256": "d15bf1e5b7aa8d2f133a1848cba3165cf0fd15adf9e6b05e106c1dc36797bd1b"
+  },
+  "started_utc": "2026-12-25T19:55:59.579785Z",
+  "step6_pool_size": 20,
+  "stream": {
+    "ledger_dir": "/home/michael/practice_first/ws/data/practice/lr54-skip3/predictions",
+    "outcome_known_log": "/home/michael/practice_first/ws/data/practice/lr54-skip3/predictions/outcome_known.jsonl",
+    "pool_grades": "/home/michael/practice_first/ws/data/practice/lr54-skip3/predictions/pool_grades.jsonl",
+    "receipts": "/home/michael/practice_first/ws/data/practice/lr54-skip3/predictions/sealed_pools.receipts.jsonl",
+    "sealed_ledger": "/home/michael/practice_first/ws/data/practice/lr54-skip3/predictions/sealed_pools.jsonl",
+    "stream_id": "lr54-skip3",
+    "watch_pointer": "/home/michael/practice_first/ws/data/practice/lr54-skip3/daily3_current.json"
+  },
+  "target_draw": {
+    "date": "2022-06-29",
+    "session": "midday"
+  },
+  "training_checkpoint": {
+    "checkpoint_sha256": "afae81a8b638553f25c805b81f3f7929789184d72c232b619e99e7b62cb1dacd",
+    "created_utc": "2026-12-25T19:55:42.485980Z",
+    "cycle_id": null,
+    "model": {
+      "path": "/home/michael/practice_first/ws/loop_runs/checkpoint_import/best_model.cbm",
+      "sha256": "7f86ceafee14a82738802dd3768090ba0a8c0d85fb57e701a4758b9140780baf"
+    },
+    "models_dir": "/home/michael/practice_first/ws/loop_runs/checkpoint_import",
+    "origin": "imported",
+    "schema": "tfm.loop.training_checkpoint.v1",
+    "scored": {
+      "path": "/home/michael/practice_first/ws/loop_runs/checkpoint_import/survivors_with_scores.json",
+      "rows": 1096,
+      "sha256": "6efcec4c6c9c97ddce88ca92f112e8b2ca88ece9c16bf5c510f65584dff0faf6"
+    },
+    "sidecar": {
+      "path": "/home/michael/practice_first/ws/loop_runs/checkpoint_import/best_model.meta.json",
+      "sha256": "1934d9c782a04927e8906d647431b741790820c3dd3b6fec1fd35d9f4b28510a"
+    },
+    "training_input": {
+      "file": "survivors_with_scores.json",
+      "file_sha256": "6efcec4c6c9c97ddce88ca92f112e8b2ca88ece9c16bf5c510f65584dff0faf6",
+      "rows": 1096,
+      "schema": "tfm.step5.training_input.v1"
+    }
+  },
+  "watched_pointer": {
+    "path": "/home/michael/practice_first/ws/data/practice/lr54-skip3/daily3_current.json",
+    "sha256": "d15bf1e5b7aa8d2f133a1848cba3165cf0fd15adf9e6b05e106c1dc36797bd1b"
+  },
+  "workspace": "/home/michael/practice_first/ws"
+}

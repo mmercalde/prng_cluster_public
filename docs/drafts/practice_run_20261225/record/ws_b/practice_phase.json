@@ -1,0 +1,32 @@
+{
+  "arm": "step6_k20",
+  "candidate": "528b5c78bc4670402dd12b2201da2363a537211471ec2e5d63ad862f2f495b49",
+  "candidate_pointer": "e7a66c2ff544d255eb96c04e60e906fedd5154a40a532f7cc2a91ede95b87d23",
+  "cycle": "cyc_00006_20261225T205109913795Z",
+  "grade": {
+    "arm_id": "step6_k20",
+    "grade_key": [
+      "line",
+      6,
+      "91437def3fcec7acf9db867e899d24e2fc86a5ca0966a7138058053a5c4dd8b0",
+      "528b5c78bc4670402dd12b2201da2363a537211471ec2e5d63ad862f2f495b49"
+    ],
+    "state": "GRADED_MISS"
+  },
+  "hand": {
+    "arm": "step6_k20",
+    "dataset_version_id": "daily3-20261225T205109579933Z-d4b235e36696",
+    "kind": "record",
+    "ledger_line": 6,
+    "line_sha256": "91437def3fcec7acf9db867e899d24e2fc86a5ca0966a7138058053a5c4dd8b0",
+    "record_sha256": "abc183b17682622cd40a524c57572937081cfde6f61cf311c70f9b6c4937f763",
+    "target": {
+      "date": "2022-07-05",
+      "session": "evening"
+    }
+  },
+  "learner_isolation": "separate_folders",
+  "predecessor": "d4b235e36696b1752f479ef7b0bd9d186013ecab997c5b42557b53acfc6f9bc1",
+  "request": "da01a47e305a95d8be2db7c7bb7e72f1f8305f66d1aa42aa07b718ed3ec260ae",
+  "state": "released"
+}

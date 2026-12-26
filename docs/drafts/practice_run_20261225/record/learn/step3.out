@@ -1,0 +1,271 @@
+[INFO] TFM_RIG_PROFILE='' (unset = default) resolved to 'proxmox'; pinned for this run
+[INFO] Ramdisk preload for Step 3 (4 files)...
+[INFO] Target: /dev/shm/prng/step3
+[INFO] Standalone mode
+  → localhost
+    ✓ Preloaded (4 files)
+  → 192.168.3.122
+    ✓ Preloaded (4 files)
+  → 192.168.3.156
+    ✓ Preloaded (4 files)
+  → 192.168.3.164
+    ✓ Preloaded (4 files)
+[INFO] Ramdisk preload complete
+[INFO] Using Python interpreter: /home/michael/venvs/torch/bin/python
+[INFO] Execution set: profile=proxmox endpoints=localhost->localhost,192.168.3.120->192.168.3.122,192.168.3.154->192.168.3.156,192.168.3.162->192.168.3.164
+============================================================
+STEP 3: FULL DISTRIBUTED SCORING (v2.0.0)
+============================================================
+  Survivors: bidirectional_survivors_binary.npz
+  Train History: train_history.json
+  Config: optimal_scorer_config.json
+  Chunk Size: 1000
+  Dry Run: false
+  Step 2 apply: on
+============================================================
+
+Phase 1: Generating job specifications...
+------------------------------------------------------------
+Running: /home/michael/venvs/torch/bin/python generate_step3_scoring_jobs.py     --survivors bidirectional_survivors_binary.npz     --train-history train_history.json     --holdout-history holdout_history.json     --chunk-size 1000     --output-file scoring_jobs.json --config optimal_scorer_config.json --step2-apply on
+============================================================
+GENERATE FULL SCORING JOBS - Step 3
+============================================================
+  Survivors: bidirectional_survivors_binary.npz
+  Train History: train_history.json
+  Config: optimal_scorer_config.json
+  Chunk Size: 1000 (manual)
+  Num GPUs: 26
+  PRNG Type: java_lcg
+  Mod: 1000
+  Output: scoring_jobs.json
+============================================================
+  Step 2 config pinned: config_sha256 524ce177e9a6fbf9871b9c9ffcea58fd57021b22cd61bcd268992cec0882ce84 (study scorer_meta_opt_1798218253, trial 47; search space matches current: True); delivering 7 scorer settings to every job
+  Loaded 1,096 survivors from npz (fallback=False)
+  Total chunks: 2 (target: ~39 for 26 GPUs)
+Loading survivors from bidirectional_survivors_binary.npz...
+  Loaded 1096 survivors with metadata
+  Fields per survivor: 22
+  Sample keys: ['seed', 'forward_matches', 'reverse_matches', 'window_size', 'offset', 'trial_number']
+Loading optimal config from optimal_scorer_config.json...
+  Using prng_type=java_lcg, mod=1000
+Split 1096 survivors into 2 chunks of ~1000 each
+  Generated jobs: 2/2
+  Step 2 binding: 2 jobs bound to their chunk sha256 and pin digest 42d4fd2b7c914220fd92dd635d0beb26b020ad7e4cef6ea1e80f8fb53d786514
+  Step 2 history binding: train 0b7e7843d8a55430dfa8f4c5118c3c6d12c9bea3c470fbec4971923b647170b6, holdout bc8a6cb7cb52618c989c1c6d641bc4b67e168081e37696da883438c2cf2008b6
+  Step 2 history dir (on only, step2_on_history/0b7e7843d8a55430dfa8f4c5118c3c6d12c9bea3c470fbec4971923b647170b6_bc8a6cb7cb52618c989c1c6d641bc4b67e168081e37696da883438c2cf2008b6): /dev/shm/prng/step3/step2_on_history/0b7e7843d8a55430dfa8f4c5118c3c6d12c9bea3c470fbec4971923b647170b6_bc8a6cb7cb52618c989c1c6d641bc4b67e168081e37696da883438c2cf2008b6/
+
+============================================================
+JOB GENERATION COMPLETE
+============================================================
+  Total Jobs: 2
+  Total Seeds: 1,096
+  Output File: scoring_jobs.json
+
+Next steps:
+  1. Copy chunk files to remote nodes
+  2. Run: python3 coordinator.py --jobs-file scoring_jobs.json
+  3. Aggregate results from full_scoring_results/
+============================================================
+✓ Generated 2 jobs
+
+Phase 2: Distributing chunk files to remote nodes...
+------------------------------------------------------------
+  (Static files preloaded via ramdisk - skipping SCP)
+  [item 4c] localhost on-only history dir holds the CLI-named train and holdout bytes
+  → 192.168.3.122
+    Copying chunk files...
+    ✓ Chunks distributed to 192.168.3.122
+  → 192.168.3.156
+    Copying chunk files...
+    ✓ Chunks distributed to 192.168.3.156
+  → 192.168.3.164
+    Copying chunk files...
+    ✓ Chunks distributed to 192.168.3.164
+✓ Chunk distribution complete
+  [item 4b] dispatch nodes: ['localhost', '192.168.3.120', '192.168.3.154', '192.168.3.162']; left out: []
+
+Phase 3: Executing distributed jobs...
+------------------------------------------------------------
+============================================================
+SCRIPTS COORDINATOR v1.4.0 - Universal ML Orchestrator
+============================================================
+  Run ID: full_scoring_results_20261225_090929_d2e1780d
+  Output: full_scoring_results/full_scoring_results_20261225_090929_d2e1780d
+  Preserve Paths: False
+  Local tree: launch (job base: /home/michael/distributed_prng_analysis)
+    node localhost: tree /home/michael/practice_first/learn
+    node 192.168.3.122 (config 192.168.3.120): tree /home/michael/distributed_prng_analysis ROCm
+    node 192.168.3.156 (config 192.168.3.154): tree /home/michael/distributed_prng_analysis ROCm
+    node 192.168.3.164 (config 192.168.3.162): tree /home/michael/distributed_prng_analysis ROCm
+  Execution set: execution set a247b4331814 backend=legacy profile=proxmox full nodes=['localhost', 'rrig6600', 'rrig6600b', 'rrig6600c'] gpus=25 remote=True
+  Nodes: 4
+  Total GPUs: 25
+  Jobs: 2
+============================================================
+  Creating output directories: full_scoring_results/full_scoring_results_20261225_090929_d2e1780d
+Job Distribution:
+  localhost (1 GPUs): 1 jobs
+  192.168.3.122 (8 GPUs): 1 jobs
+  192.168.3.156 (8 GPUs): 0 jobs
+  192.168.3.164 (8 GPUs): 0 jobs
+------------------------------------------------------------
+[PRE-FLIGHT] HIP cache clear for run_id=full_scoring_results_20261225_090929_d2e1780d
+[PRE-FLIGHT] Clearing HIP cache (once per run) on: 192.168.3.122, 192.168.3.156, 192.168.3.164
+[PRE-FLIGHT] 192.168.3.122: cleared (ok)
+[PRE-FLIGHT] 192.168.3.156: cleared (ok)
+[PRE-FLIGHT] 192.168.3.164: cleared (ok)
+[PRE-FLIGHT] ROCm warm-up barrier for run_id=full_scoring_results_20261225_090929_d2e1780d
+[PRE-FLIGHT] Warming GPUs sequentially on: 192.168.3.122, 192.168.3.156, 192.168.3.164
+[PRE-FLIGHT] 192.168.3.122: warmup ok
+[PRE-FLIGHT] 192.168.3.156: warmup ok
+[PRE-FLIGHT] 192.168.3.164: warmup ok
+Executing jobs...
+------------------------------------------------------------
+  🔀 PARALLEL: localhost | 1 GPU workers | 1 jobs | distribution: {0: 1}
+  🔀 PARALLEL: 192.168.3.122 | 1 GPU workers | 1 jobs | distribution: {0: 1}
+  ✓ full_scoring_0001 → 192.168.3.122:GPU0 (8.8s)
+  ✓ full_scoring_0000 → localhost:GPU0 (9.4s)
+  Manifest: /home/michael/practice_first/learn/full_scoring_results/full_scoring_results_20261225_090929_d2e1780d/scripts_run_manifest.json
+============================================================
+EXECUTION COMPLETE
+============================================================
+  Run ID: full_scoring_results_20261225_090929_d2e1780d
+  Total jobs: 2
+  Successful: 2
+  Failed: 0
+  Runtime: 43.2s
+  Output: full_scoring_results/full_scoring_results_20261225_090929_d2e1780d
+============================================================
+
+Results JSON:
+{
+  "status": "complete",
+  "run_id": "full_scoring_results_20261225_090929_d2e1780d",
+  "total_jobs": 2,
+  "successful": 2,
+  "failed": 0,
+  "runtime_seconds": 43.2,
+  "timestamp": "2026-12-25T09:10:13.047648",
+  "output_dir": "full_scoring_results/full_scoring_results_20261225_090929_d2e1780d",
+  "preserve_paths": false,
+  "nodes": {
+    "localhost": {
+      "jobs": 1,
+      "successful": 1,
+      "failed": 0,
+      "gpu_count": 1,
+      "gpu_type": "RTX 3080 Ti"
+    },
+    "192.168.3.122": {
+      "jobs": 1,
+      "successful": 1,
+      "failed": 0,
+      "gpu_count": 8,
+      "gpu_type": "RX 6600"
+    },
+    "192.168.3.156": {
+      "jobs": 0,
+      "successful": 0,
+      "failed": 0,
+      "gpu_count": 8,
+      "gpu_type": "RX 6600"
+    },
+    "192.168.3.164": {
+      "jobs": 0,
+      "successful": 0,
+      "failed": 0,
+      "gpu_count": 8,
+      "gpu_type": "RX 6600"
+    }
+  },
+  "jobs": [
+    {
+      "job_id": "full_scoring_0001",
+      "success": true,
+      "node": "192.168.3.122",
+      "gpu_id": 0,
+      "runtime": 8.832682609558105,
+      "output_file": "full_scoring_results/full_scoring_results_20261225_090929_d2e1780d/chunk_0001.json",
+      "error": null,
+      "failure_mode": null,
+      "timestamp": "2026-12-25T09:10:12.496816"
+    },
+    {
+      "job_id": "full_scoring_0000",
+      "success": true,
+      "node": "localhost",
+      "gpu_id": 0,
+      "runtime": 9.442957162857056,
+      "output_file": "full_scoring_results/full_scoring_results_20261225_090929_d2e1780d/chunk_0000.json",
+      "error": null,
+      "failure_mode": null,
+      "timestamp": "2026-12-25T09:10:13.046004"
+    }
+  ]
+}
+✓ Job execution complete
+
+Phase 4: Pulling results from remote nodes...
+------------------------------------------------------------
+  Latest run: full_scoring_results/full_scoring_results_20261225_090929_d2e1780d
+  ← 192.168.3.122
+  ← 192.168.3.156
+    (no results from 192.168.3.156)
+  ← 192.168.3.164
+    (no results from 192.168.3.164)
+  ← localhost (already local)
+✓ Results pulled
+
+Phase 5: Aggregating results...
+------------------------------------------------------------
+Scanning full_scoring_results/full_scoring_results_20261225_090929_d2e1780d for result files...
+  Run ID: full_scoring_results_20261225_090929_d2e1780d
+  Jobs expected: 2
+  Jobs completed: 2
+  [item 4b] 2 results bound to their chunks and pin 42d4fd2b7c914220fd92dd635d0beb26b020ad7e4cef6ea1e80f8fb53d786514
+  Loading lottery history: 628 draws from train_history.json
+  ✅ Global features computed: 14 features
+  ✓ chunk_0000.json: 1000 survivors
+  ✓ chunk_0001.json: 96 survivors
+  Merging 14 global features into 1096 survivors...
+  [item 4b] binding record pending Phase 6: survivors_with_scores.step2_binding.json.pending
+
+============================================================
+AGGREGATION COMPLETE
+============================================================
+  Run directory: full_scoring_results/full_scoring_results_20261225_090929_d2e1780d
+  Files processed: 2
+  Total survivors: 1096
+  Errors: 0
+  Output: survivors_with_scores.json
+
+Sample survivor structure:
+  Keys: ['seed', 'score', 'features', 'metadata', 'holdout_hits', 'holdout_features', 'holdout_quality']
+  Per-seed features: 77
+  Global features: 14
+  Total features: 91
+
+Top 5 survivors by score:
+  1. Seed 804106: score=0.6369
+  2. Seed 1202728: score=0.6369
+  3. Seed 3075900: score=0.6369
+  4. Seed 4069213: score=0.6369
+  5. Seed 13906683: score=0.6369
+============================================================
+
+Phase 6: Validating output format...
+------------------------------------------------------------
+✅ VALIDATION PASSED
+   - 1096 survivors
+   - 91 features per survivor
+   - All required keys present: ['seed', 'score', 'features']
+  [item 4c] binding record published after Phase 6: /home/michael/practice_first/learn/survivors_with_scores.step2_binding.json
+
+============================================================
+✅ STEP 3 COMPLETE: Full Distributed Scoring
+============================================================
+  Output: survivors_with_scores.json
+
+Next: Run Step 4 (Adaptive Meta-Optimizer)
+  python3 adaptive_meta_optimizer.py --survivors survivors_with_scores.json
+============================================================

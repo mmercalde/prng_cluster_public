@@ -13,8 +13,8 @@ before landing. All times PST. Anything not checked is marked UNVERIFIED or attr
   parity-pinned files".
 - **PWC still earns no search credit and still refuses a nonzero seed start.** Both are done in the shared launch
   files, which is Stage 3, and Stage 3 is not started (plan only).
-- **No runs today.** TODO-ALPHA: the rigs are powered off at the outlets, the GPU PSUs are on, and Zeus rebooted after
-  a generator glitch (time, and what was checked afterwards).
+- **No runs today.** TODO-ALPHA: the rigs are powered off at the outlets, the GPU PSUs are on, and Zeus restarted
+  (time, and what was checked afterwards).
 
 ## Landed
 

@@ -1,0 +1,21 @@
+{
+  "audit_request_ref": {
+    "mode": "audit_only",
+    "path": "/home/michael/practice_first/ws/loop_runs/cyc_00002_20261225T195608774493Z/c13_request_audit_only.json",
+    "request_id": "ch13_20261225_195609",
+    "sha256": "183661ea41770a4e1352e9609aad4a970f091c2fdf00f4083afbbe9fee171c03",
+    "status": "audit_only"
+  },
+  "c13_outcome": "pending_approval",
+  "c13_result_sha256": "98045cf10e072ff514feb89c9917fab0ec63354d94f8e275b75975401c1869d0",
+  "context_sha256": "200f33d84096132611738bf176db01dcc067a4dd88dbc4e48726dcb35a56c4af",
+  "cycle_id": "cyc_00002_20261225T195608774493Z",
+  "decision_sha256": "3c5cc42163de8089d6938ea098f98f7b22958ea2b2026931571c8716074d0f18",
+  "needs_approval": false,
+  "origin": "routine",
+  "request_id": null,
+  "schema": "tfm.loop.decision.v1",
+  "steps": [
+    6
+  ]
+}

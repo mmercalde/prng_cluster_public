@@ -1,0 +1,76 @@
+{
+  "schema_version": "1.0.3",
+  "run_metadata": {
+    "run_id": "window_opt_java_lcg_bayesian",
+    "analysis_type": "bidirectional_sieve",
+    "timestamp_start": "2026-12-25T09:04:07.437500",
+    "execution_time_seconds": null,
+    "schema_version": "1.0.3",
+    "hostname": "zeus-ubuntu-vm",
+    "python_version": "3.10.12"
+  },
+  "analysis_parameters": {
+    "prng_type": "java_lcg",
+    "seed_start": 0,
+    "seed_end": 16777216,
+    "total_seeds_tested": 16777216,
+    "window_size": 12,
+    "window_offset": 25,
+    "skip_min": 0,
+    "skip_max": 16,
+    "threshold": 0.0,
+    "dataset_file": "/home/michael/practice_first/learn/data/practice_lr54/prefix/daily3_practice.json",
+    "sessions_analyzed": [
+      "midday"
+    ]
+  },
+  "results_summary": {
+    "total_survivors": 0,
+    "survival_rate": 0.0,
+    "analysis_complete": true,
+    "bidirectional_survivors": 0,
+    "forward_survivors": 0,
+    "reverse_survivors": 0
+  },
+  "performance_metrics": {},
+  "agent_metadata": {
+    "inputs": [
+      {
+        "file": "/home/michael/practice_first/learn/data/practice_lr54/prefix/daily3_practice.json",
+        "required": true
+      }
+    ],
+    "outputs": [
+      "bidirectional_survivors.json",
+      "optimal_window_config.json"
+    ],
+    "parent_run_id": null,
+    "pipeline_step": 1,
+    "pipeline_step_name": "window_optimizer",
+    "follow_up_agent": "scorer_meta_agent",
+    "confidence": 0.3,
+    "suggested_params": {
+      "threshold": 0.012,
+      "window_size": 12,
+      "skip_range": [
+        0,
+        16
+      ]
+    },
+    "reasoning": "Bidirectional sieve found 0 survivors from 16,777,216 seeds tested. No survivors found - consider adjusting parameters.",
+    "success_criteria_met": false,
+    "cluster_resources": {
+      "nodes": [
+        "zeus",
+        "rig-6600",
+        "rig-6600b",
+        "rig-6600c"
+      ],
+      "total_gpus": 26,
+      "total_tflops": 285.69,
+      "platform": "Mixed CUDA/ROCm"
+    },
+    "timestamp_injected": "2026-12-25T17:04:07.437527+00:00"
+  },
+  "survivors": []
+}

@@ -1,0 +1,512 @@
+2026-12-25 12:50:07 [INFO] Dispatch methods bound to WatcherAgent: dispatch_selfplay, dispatch_learning_loop, process_chapter_13_request, _scan_watcher_requests, _validate_selfplay_request, _evaluate_step_via_bundle, _archive_request, _log_dispatch_decision
+2026-12-25 12:50:10 [INFO] Dispatch methods bound to WatcherAgent: dispatch_selfplay, dispatch_learning_loop, process_chapter_13_request, _scan_watcher_requests, _validate_selfplay_request, _evaluate_step_via_bundle, _archive_request, _log_dispatch_decision
+2026-12-25 12:50:12 [INFO] LLMLifecycleManager initialized: port=8080, ctx_size=32768, idle_timeout=0s
+2026-12-25 12:50:12 [INFO] LLM lifecycle manager initialized
+2026-12-25 12:50:12 [INFO] WatcherAgent v2.0.0 initialized with config: {'auto_proceed_threshold': 0.7, 'escalate_threshold': 0.5, 'max_retries_per_step': 3, 'max_total_retries': 10, 'poll_interval_seconds': 30, 'step_timeout_minutes': 120, 'step_timeout_overrides': None, 'use_llm': False, 'use_grammar': True, 'pid_file': 'watcher_daemon.pid', 'daemon_state_file': 'daemon_state.json'}
+2026-12-25 12:50:16 [WARNING] [EXEC-SET] ADMISSION CLAMPED: requested 8, but the resolved set contains 1 worker identity (localhost:1) — this run admits 1. The clamp is recorded in provenance (requested_admission_count/admission_count) and in set_id.
+
+======================================================================
+PREFLIGHT CHECK - Step 6
+======================================================================
+Preflight Check: ✅ PASSED
+Checks: 3/3 passed
+Duration: 0.0s
+======================================================================
+
+[FORCE-STEP] Bypassing freshness check for step 6 (--force-step)
+Warning: Could not load config: [Errno 2] No such file or directory: 'reinforcement_engine_config.json'
+2026-12-25 12:50:18,728 - __main__ - INFO - === Prediction Generator v6.1 Started ===
+2026-12-25 12:50:18,729 - __main__ - INFO - [W2] survivor_source scored: --survivors-forward/--survivors-reverse are not read
+2026-12-25 12:50:18,863 - __main__ - INFO - Loaded 1096 forward survivors
+2026-12-25 12:50:18,863 - __main__ - INFO - Loaded 794 lottery draws
+2026-12-25 12:50:18,868 - __main__ - INFO - PredictionGenerator initialized (v6.1)
+2026-12-25 12:50:18,868 - __main__ - INFO -   PRNG: java_lcg, mod=1000
+2026-12-25 12:50:18,868 - __main__ - INFO -   Pool size: 20, Top-K: 20
+2026-12-25 12:50:18,868 - __main__ - INFO -   Dual-sieve: True
+2026-12-25 12:50:18,868 - __main__ - INFO -   GPU: True
+2026-12-25 12:50:18,868 - __main__ - INFO -   Feature schema required: True
+2026-12-25 12:50:18,868 - __main__ - INFO -   Sidecar loaded: /home/michael/practice_first/ws_b/loop_runs/checkpoint_import/best_model.meta.json
+2026-12-25 12:50:18,868 - __main__ - INFO -   Parent run ID: step5_20261225_115927
+2026-12-25 12:50:18,868 - __main__ - INFO -   Signal quality: weak
+2026-12-25 12:50:18,868 - __main__ - INFO -   Prediction allowed: True
+2026-12-25 12:50:18,873 - models.model_factory - INFO - Loading model: neural_net from /home/michael/practice_first/ws_b/.step6-checkpoint-ve9_gquw/best_model.pth
+/home/michael/practice_first/ws_b/models/wrappers/neural_net_wrapper.py:402: FutureWarning: You are using `torch.load` with `weights_only=False` (the current default value), which uses the default pickle module implicitly. It is possible to construct malicious pickle data which will execute arbitrary code during unpickling (See https://github.com/pytorch/pytorch/blob/main/SECURITY.md#untrusted-models for more details). In a future release, the default value for `weights_only` will be flipped to `True`. This limits the functions that could be executed during unpickling. Arbitrary objects will no longer be allowed to be loaded via this mode unless they are explicitly allowlisted by the user via `torch.serialization.add_safe_globals`. We recommend you start setting `weights_only=True` for any use case where you don't have full control of the loaded file. Please open an issue on GitHub for any issues related to this experimental feature.
+checkpoint = torch.load(path, map_location='cpu')
+2026-12-25 12:50:18,878 - models.wrappers.neural_net_wrapper - INFO - NeuralNetWrapper initialized on cuda
+2026-12-25 12:50:19,020 - models.wrappers.neural_net_wrapper - INFO - Y normalization loaded: mean=0.140024 std=0.005826
+2026-12-25 12:50:19,020 - models.wrappers.neural_net_wrapper - INFO - Neural network loaded from /home/michael/practice_first/ws_b/.step6-checkpoint-ve9_gquw/best_model.pth (features: 89)
+2026-12-25 12:50:19,020 - models.model_factory - INFO - Loaded neural_net from /home/michael/practice_first/ws_b/.step6-checkpoint-ve9_gquw/best_model.pth
+2026-12-25 12:50:19,020 - __main__ - INFO -   Model loaded: neural_net from /home/michael/practice_first/ws_b/loop_runs/checkpoint_import/best_model.pth
+/home/michael/practice_first/ws_b/models/inference_bundle.py:104: FutureWarning: You are using `torch.load` with `weights_only=False` (the current default value), which uses the default pickle module implicitly. It is possible to construct malicious pickle data which will execute arbitrary code during unpickling (See https://github.com/pytorch/pytorch/blob/main/SECURITY.md#untrusted-models for more details). In a future release, the default value for `weights_only` will be flipped to `True`. This limits the functions that could be executed during unpickling. Arbitrary objects will no longer be allowed to be loaded via this mode unless they are explicitly allowlisted by the user via `torch.serialization.add_safe_globals`. We recommend you start setting `weights_only=True` for any use case where you don't have full control of the loaded file. Please open an issue on GitHub for any issues related to this experimental feature.
+checkpoint = torch.load(checkpoint_path, map_location='cpu')
+2026-12-25 12:50:19,022 - __main__ - INFO - [CAT-B] NN scaler loaded: 89 features
+2026-12-25 12:50:19,022 - __main__ - INFO - [CAT-B]   scale range: [0.0000, 3725.0117]
+2026-12-25 12:50:19,022 - __main__ - INFO - [CAT-B]   use_leaky_relu: True
+2026-12-25 12:50:19,022 - __main__ - INFO -   Feature schema: 89 features
+2026-12-25 12:50:19,023 - __main__ - DEBUG -   [1b] NN normalisation present: scaler 89 features, y_mean=0.140024 y_std=0.005826
+2026-12-25 12:50:19,023 - __main__ - INFO - Signal quality gate PASSED: weak
+2026-12-25 12:50:19,023 - __main__ - INFO -   Confidence: 0.4
+2026-12-25 12:50:19,023 - __main__ - INFO -   Non-zero ratio: 1.0
+2026-12-25 12:50:19,023 - __main__ - INFO - Generating 20 predictions from 1096 survivors
+2026-12-25 12:50:19,023 - __main__ - INFO - Survivor source: scored (1096 rows, no intersection)
+2026-12-25 12:50:19,024 - __main__ - INFO - Building prediction pool...
+2026-12-25 12:50:19,065 - __main__ - DEBUG - Feature matrix shape: (1096, 89)
+2026-12-25 12:50:19,065 - __main__ - DEBUG - [CAT-B] Applied input normalization to 1096 samples
+2026-12-25 12:50:19,133 - __main__ - INFO - Pool generated 20 predictions
+2026-12-25 12:50:19,135 - __main__ - INFO - Saved predictions to predictions/next_draw_prediction.json
+2026-12-25 12:50:19,135 - __main__ - DEBUG - Archived to predictions/history/predictions_20261225_125019.json
+2026-12-25 12:50:19,302 - __main__ - WARNING - [B161] step1_generation none: no upstream config was read ('optimal_window_config.json')
+[B161] step1_generation none: no upstream config was read ('optimal_window_config.json')
+2026-12-25 12:50:19,305 - __main__ - INFO - [grading link] sealed 1 record(s) to /home/michael/practice_first/ws_b/data/practice/lr54-skip3/predictions/sealed_pools.jsonl for (2022-07-03, midday)
+2026-12-25 12:50:19,305 - __main__ - INFO - === PREDICTIONS ===
+2026-12-25 12:50:19,305 - __main__ - INFO - 1. 042 (confidence: 0.9157)
+2026-12-25 12:50:19,305 - __main__ - INFO - 2. 271 (confidence: 0.9083)
+2026-12-25 12:50:19,305 - __main__ - INFO - 3. 974 (confidence: 0.7284)
+2026-12-25 12:50:19,305 - __main__ - INFO - 4. 378 (confidence: 0.7199)
+2026-12-25 12:50:19,305 - __main__ - INFO - 5. 249 (confidence: 0.6162)
+2026-12-25 12:50:19,305 - __main__ - INFO - 6. 456 (confidence: 0.5998)
+2026-12-25 12:50:19,305 - __main__ - INFO - 7. 415 (confidence: 0.5707)
+2026-12-25 12:50:19,305 - __main__ - INFO - 8. 911 (confidence: 0.5169)
+2026-12-25 12:50:19,305 - __main__ - INFO - 9. 981 (confidence: 0.4242)
+2026-12-25 12:50:19,305 - __main__ - INFO - 10. 360 (confidence: 0.4077)
+2026-12-25 12:50:19,305 - __main__ - INFO - 11. 035 (confidence: 0.3921)
+2026-12-25 12:50:19,305 - __main__ - INFO - 12. 863 (confidence: 0.3860)
+2026-12-25 12:50:19,305 - __main__ - INFO - 13. 307 (confidence: 0.3735)
+2026-12-25 12:50:19,305 - __main__ - INFO - 14. 431 (confidence: 0.3451)
+2026-12-25 12:50:19,306 - __main__ - INFO - 15. 201 (confidence: 0.3318)
+2026-12-25 12:50:19,306 - __main__ - INFO - 16. 913 (confidence: 0.3179)
+2026-12-25 12:50:19,306 - __main__ - INFO - 17. 409 (confidence: 0.3115)
+2026-12-25 12:50:19,306 - __main__ - INFO - 18. 036 (confidence: 0.2857)
+2026-12-25 12:50:19,306 - __main__ - INFO - 19. 614 (confidence: 0.2768)
+2026-12-25 12:50:19,306 - __main__ - INFO - 20. 206 (confidence: 0.2756)
+2026-12-25 12:50:19,306 - __main__ - INFO - === Complete ===
+[LOOP] cyc_00001_20261225T205015044980Z COMPLETE sealed
+[stage] staged 2022-07-03 midday as candidate daily3-20261225T205021645353Z-5e267c8cf268 (known_utc 2026-12-25T20:50:21.611885Z); grade it with --dataset-pointer /home/michael/practice_first/ws_b/data/practice/lr54-skip3/daily3_candidate.json
+[release] released daily3-20261225T205021645353Z-5e267c8cf268: 2022-07-03 midday (1 grade line(s) against it)
+2026-12-25 12:50:26 [INFO] Dispatch methods bound to WatcherAgent: dispatch_selfplay, dispatch_learning_loop, process_chapter_13_request, _scan_watcher_requests, _validate_selfplay_request, _evaluate_step_via_bundle, _archive_request, _log_dispatch_decision
+2026-12-25 12:50:27 [INFO] LLMLifecycleManager initialized: port=8080, ctx_size=32768, idle_timeout=0s
+2026-12-25 12:50:27 [INFO] LLM lifecycle manager initialized
+2026-12-25 12:50:27 [INFO] WatcherAgent v2.0.0 initialized with config: {'auto_proceed_threshold': 0.7, 'escalate_threshold': 0.5, 'max_retries_per_step': 3, 'max_total_retries': 10, 'poll_interval_seconds': 30, 'step_timeout_minutes': 120, 'step_timeout_overrides': None, 'use_llm': False, 'use_grammar': True, 'pid_file': 'watcher_daemon.pid', 'daemon_state_file': 'daemon_state.json'}
+2026-12-25 12:50:30 [WARNING] [EXEC-SET] ADMISSION CLAMPED: requested 8, but the resolved set contains 1 worker identity (localhost:1) — this run admits 1. The clamp is recorded in provenance (requested_admission_count/admission_count) and in set_id.
+
+======================================================================
+PREFLIGHT CHECK - Step 6
+======================================================================
+Preflight Check: ✅ PASSED
+Checks: 3/3 passed
+Duration: 0.0s
+======================================================================
+
+[FORCE-STEP] Bypassing freshness check for step 6 (--force-step)
+Warning: Could not load config: [Errno 2] No such file or directory: 'reinforcement_engine_config.json'
+2026-12-25 12:50:32,859 - __main__ - INFO - === Prediction Generator v6.1 Started ===
+2026-12-25 12:50:32,859 - __main__ - INFO - [W2] survivor_source scored: --survivors-forward/--survivors-reverse are not read
+2026-12-25 12:50:32,993 - __main__ - INFO - Loaded 1096 forward survivors
+2026-12-25 12:50:32,993 - __main__ - INFO - Loaded 795 lottery draws
+2026-12-25 12:50:32,997 - __main__ - INFO - PredictionGenerator initialized (v6.1)
+2026-12-25 12:50:32,998 - __main__ - INFO -   PRNG: java_lcg, mod=1000
+2026-12-25 12:50:32,998 - __main__ - INFO -   Pool size: 20, Top-K: 20
+2026-12-25 12:50:32,998 - __main__ - INFO -   Dual-sieve: True
+2026-12-25 12:50:32,998 - __main__ - INFO -   GPU: True
+2026-12-25 12:50:32,998 - __main__ - INFO -   Feature schema required: True
+2026-12-25 12:50:32,998 - __main__ - INFO -   Sidecar loaded: /home/michael/practice_first/ws_b/loop_runs/checkpoint_import/best_model.meta.json
+2026-12-25 12:50:32,998 - __main__ - INFO -   Parent run ID: step5_20261225_115927
+2026-12-25 12:50:32,998 - __main__ - INFO -   Signal quality: weak
+2026-12-25 12:50:32,998 - __main__ - INFO -   Prediction allowed: True
+2026-12-25 12:50:33,003 - models.model_factory - INFO - Loading model: neural_net from /home/michael/practice_first/ws_b/.step6-checkpoint-heu__a6q/best_model.pth
+/home/michael/practice_first/ws_b/models/wrappers/neural_net_wrapper.py:402: FutureWarning: You are using `torch.load` with `weights_only=False` (the current default value), which uses the default pickle module implicitly. It is possible to construct malicious pickle data which will execute arbitrary code during unpickling (See https://github.com/pytorch/pytorch/blob/main/SECURITY.md#untrusted-models for more details). In a future release, the default value for `weights_only` will be flipped to `True`. This limits the functions that could be executed during unpickling. Arbitrary objects will no longer be allowed to be loaded via this mode unless they are explicitly allowlisted by the user via `torch.serialization.add_safe_globals`. We recommend you start setting `weights_only=True` for any use case where you don't have full control of the loaded file. Please open an issue on GitHub for any issues related to this experimental feature.
+checkpoint = torch.load(path, map_location='cpu')
+2026-12-25 12:50:33,008 - models.wrappers.neural_net_wrapper - INFO - NeuralNetWrapper initialized on cuda
+2026-12-25 12:50:33,149 - models.wrappers.neural_net_wrapper - INFO - Y normalization loaded: mean=0.140024 std=0.005826
+2026-12-25 12:50:33,149 - models.wrappers.neural_net_wrapper - INFO - Neural network loaded from /home/michael/practice_first/ws_b/.step6-checkpoint-heu__a6q/best_model.pth (features: 89)
+2026-12-25 12:50:33,150 - models.model_factory - INFO - Loaded neural_net from /home/michael/practice_first/ws_b/.step6-checkpoint-heu__a6q/best_model.pth
+2026-12-25 12:50:33,150 - __main__ - INFO -   Model loaded: neural_net from /home/michael/practice_first/ws_b/loop_runs/checkpoint_import/best_model.pth
+/home/michael/practice_first/ws_b/models/inference_bundle.py:104: FutureWarning: You are using `torch.load` with `weights_only=False` (the current default value), which uses the default pickle module implicitly. It is possible to construct malicious pickle data which will execute arbitrary code during unpickling (See https://github.com/pytorch/pytorch/blob/main/SECURITY.md#untrusted-models for more details). In a future release, the default value for `weights_only` will be flipped to `True`. This limits the functions that could be executed during unpickling. Arbitrary objects will no longer be allowed to be loaded via this mode unless they are explicitly allowlisted by the user via `torch.serialization.add_safe_globals`. We recommend you start setting `weights_only=True` for any use case where you don't have full control of the loaded file. Please open an issue on GitHub for any issues related to this experimental feature.
+checkpoint = torch.load(checkpoint_path, map_location='cpu')
+2026-12-25 12:50:33,151 - __main__ - INFO - [CAT-B] NN scaler loaded: 89 features
+2026-12-25 12:50:33,151 - __main__ - INFO - [CAT-B]   scale range: [0.0000, 3725.0117]
+2026-12-25 12:50:33,151 - __main__ - INFO - [CAT-B]   use_leaky_relu: True
+2026-12-25 12:50:33,151 - __main__ - INFO -   Feature schema: 89 features
+2026-12-25 12:50:33,153 - __main__ - DEBUG -   [1b] NN normalisation present: scaler 89 features, y_mean=0.140024 y_std=0.005826
+2026-12-25 12:50:33,153 - __main__ - INFO - Signal quality gate PASSED: weak
+2026-12-25 12:50:33,153 - __main__ - INFO -   Confidence: 0.4
+2026-12-25 12:50:33,153 - __main__ - INFO -   Non-zero ratio: 1.0
+2026-12-25 12:50:33,153 - __main__ - INFO - Generating 20 predictions from 1096 survivors
+2026-12-25 12:50:33,153 - __main__ - INFO - Survivor source: scored (1096 rows, no intersection)
+2026-12-25 12:50:33,153 - __main__ - INFO - Building prediction pool...
+2026-12-25 12:50:33,194 - __main__ - DEBUG - Feature matrix shape: (1096, 89)
+2026-12-25 12:50:33,195 - __main__ - DEBUG - [CAT-B] Applied input normalization to 1096 samples
+2026-12-25 12:50:33,264 - __main__ - INFO - Pool generated 20 predictions
+2026-12-25 12:50:33,266 - __main__ - INFO - Saved predictions to predictions/next_draw_prediction.json
+2026-12-25 12:50:33,266 - __main__ - DEBUG - Archived to predictions/history/predictions_20261225_125033.json
+2026-12-25 12:50:33,274 - __main__ - WARNING - [B161] step1_generation none: no upstream config was read ('optimal_window_config.json')
+[B161] step1_generation none: no upstream config was read ('optimal_window_config.json')
+2026-12-25 12:50:33,277 - __main__ - INFO - [grading link] sealed 1 record(s) to /home/michael/practice_first/ws_b/data/practice/lr54-skip3/predictions/sealed_pools.jsonl for (2022-07-03, evening)
+2026-12-25 12:50:33,277 - __main__ - INFO - === PREDICTIONS ===
+2026-12-25 12:50:33,277 - __main__ - INFO - 1. 644 (confidence: 0.9157)
+2026-12-25 12:50:33,277 - __main__ - INFO - 2. 617 (confidence: 0.9083)
+2026-12-25 12:50:33,277 - __main__ - INFO - 3. 736 (confidence: 0.7284)
+2026-12-25 12:50:33,277 - __main__ - INFO - 4. 263 (confidence: 0.7199)
+2026-12-25 12:50:33,277 - __main__ - INFO - 5. 659 (confidence: 0.6162)
+2026-12-25 12:50:33,277 - __main__ - INFO - 6. 519 (confidence: 0.5998)
+2026-12-25 12:50:33,278 - __main__ - INFO - 7. 597 (confidence: 0.5707)
+2026-12-25 12:50:33,278 - __main__ - INFO - 8. 773 (confidence: 0.5169)
+2026-12-25 12:50:33,278 - __main__ - INFO - 9. 925 (confidence: 0.4242)
+2026-12-25 12:50:33,278 - __main__ - INFO - 10. 372 (confidence: 0.4077)
+2026-12-25 12:50:33,278 - __main__ - INFO - 11. 151 (confidence: 0.3921)
+2026-12-25 12:50:33,278 - __main__ - INFO - 12. 214 (confidence: 0.3860)
+2026-12-25 12:50:33,278 - __main__ - INFO - 13. 236 (confidence: 0.3735)
+2026-12-25 12:50:33,278 - __main__ - INFO - 14. 391 (confidence: 0.3451)
+2026-12-25 12:50:33,278 - __main__ - INFO - 15. 048 (confidence: 0.3318)
+2026-12-25 12:50:33,278 - __main__ - INFO - 16. 086 (confidence: 0.3179)
+2026-12-25 12:50:33,278 - __main__ - INFO - 17. 056 (confidence: 0.3115)
+2026-12-25 12:50:33,278 - __main__ - INFO - 18. 812 (confidence: 0.2857)
+2026-12-25 12:50:33,278 - __main__ - INFO - 19. 844 (confidence: 0.2768)
+2026-12-25 12:50:33,278 - __main__ - INFO - 20. 801 (confidence: 0.2756)
+2026-12-25 12:50:33,278 - __main__ - INFO - === Complete ===
+[LOOP] cyc_00002_20261225T205024506575Z COMPLETE sealed
+[practice] released: GRADED_MISS
+[stage] staged 2022-07-03 evening as candidate daily3-20261225T205035579978Z-0fe2220ec82f (known_utc 2026-12-25T20:50:35.545077Z); grade it with --dataset-pointer /home/michael/practice_first/ws_b/data/practice/lr54-skip3/daily3_candidate.json
+[release] released daily3-20261225T205035579978Z-0fe2220ec82f: 2022-07-03 evening (1 grade line(s) against it)
+2026-12-25 12:50:37 [INFO] Dispatch methods bound to WatcherAgent: dispatch_selfplay, dispatch_learning_loop, process_chapter_13_request, _scan_watcher_requests, _validate_selfplay_request, _evaluate_step_via_bundle, _archive_request, _log_dispatch_decision
+2026-12-25 12:50:38 [INFO] LLMLifecycleManager initialized: port=8080, ctx_size=32768, idle_timeout=0s
+2026-12-25 12:50:38 [INFO] LLM lifecycle manager initialized
+2026-12-25 12:50:38 [INFO] WatcherAgent v2.0.0 initialized with config: {'auto_proceed_threshold': 0.7, 'escalate_threshold': 0.5, 'max_retries_per_step': 3, 'max_total_retries': 10, 'poll_interval_seconds': 30, 'step_timeout_minutes': 120, 'step_timeout_overrides': None, 'use_llm': False, 'use_grammar': True, 'pid_file': 'watcher_daemon.pid', 'daemon_state_file': 'daemon_state.json'}
+2026-12-25 12:50:41 [WARNING] [EXEC-SET] ADMISSION CLAMPED: requested 8, but the resolved set contains 1 worker identity (localhost:1) — this run admits 1. The clamp is recorded in provenance (requested_admission_count/admission_count) and in set_id.
+
+======================================================================
+PREFLIGHT CHECK - Step 6
+======================================================================
+Preflight Check: ✅ PASSED
+Checks: 3/3 passed
+Duration: 0.0s
+======================================================================
+
+[FORCE-STEP] Bypassing freshness check for step 6 (--force-step)
+Warning: Could not load config: [Errno 2] No such file or directory: 'reinforcement_engine_config.json'
+2026-12-25 12:50:43,861 - __main__ - INFO - === Prediction Generator v6.1 Started ===
+2026-12-25 12:50:43,861 - __main__ - INFO - [W2] survivor_source scored: --survivors-forward/--survivors-reverse are not read
+2026-12-25 12:50:43,995 - __main__ - INFO - Loaded 1096 forward survivors
+2026-12-25 12:50:43,995 - __main__ - INFO - Loaded 796 lottery draws
+2026-12-25 12:50:44,000 - __main__ - INFO - PredictionGenerator initialized (v6.1)
+2026-12-25 12:50:44,000 - __main__ - INFO -   PRNG: java_lcg, mod=1000
+2026-12-25 12:50:44,000 - __main__ - INFO -   Pool size: 20, Top-K: 20
+2026-12-25 12:50:44,000 - __main__ - INFO -   Dual-sieve: True
+2026-12-25 12:50:44,000 - __main__ - INFO -   GPU: True
+2026-12-25 12:50:44,000 - __main__ - INFO -   Feature schema required: True
+2026-12-25 12:50:44,000 - __main__ - INFO -   Sidecar loaded: /home/michael/practice_first/ws_b/loop_runs/checkpoint_import/best_model.meta.json
+2026-12-25 12:50:44,000 - __main__ - INFO -   Parent run ID: step5_20261225_115927
+2026-12-25 12:50:44,000 - __main__ - INFO -   Signal quality: weak
+2026-12-25 12:50:44,000 - __main__ - INFO -   Prediction allowed: True
+2026-12-25 12:50:44,005 - models.model_factory - INFO - Loading model: neural_net from /home/michael/practice_first/ws_b/.step6-checkpoint-m6m_nzyc/best_model.pth
+/home/michael/practice_first/ws_b/models/wrappers/neural_net_wrapper.py:402: FutureWarning: You are using `torch.load` with `weights_only=False` (the current default value), which uses the default pickle module implicitly. It is possible to construct malicious pickle data which will execute arbitrary code during unpickling (See https://github.com/pytorch/pytorch/blob/main/SECURITY.md#untrusted-models for more details). In a future release, the default value for `weights_only` will be flipped to `True`. This limits the functions that could be executed during unpickling. Arbitrary objects will no longer be allowed to be loaded via this mode unless they are explicitly allowlisted by the user via `torch.serialization.add_safe_globals`. We recommend you start setting `weights_only=True` for any use case where you don't have full control of the loaded file. Please open an issue on GitHub for any issues related to this experimental feature.
+checkpoint = torch.load(path, map_location='cpu')
+2026-12-25 12:50:44,010 - models.wrappers.neural_net_wrapper - INFO - NeuralNetWrapper initialized on cuda
+2026-12-25 12:50:44,149 - models.wrappers.neural_net_wrapper - INFO - Y normalization loaded: mean=0.140024 std=0.005826
+2026-12-25 12:50:44,149 - models.wrappers.neural_net_wrapper - INFO - Neural network loaded from /home/michael/practice_first/ws_b/.step6-checkpoint-m6m_nzyc/best_model.pth (features: 89)
+2026-12-25 12:50:44,149 - models.model_factory - INFO - Loaded neural_net from /home/michael/practice_first/ws_b/.step6-checkpoint-m6m_nzyc/best_model.pth
+2026-12-25 12:50:44,149 - __main__ - INFO -   Model loaded: neural_net from /home/michael/practice_first/ws_b/loop_runs/checkpoint_import/best_model.pth
+/home/michael/practice_first/ws_b/models/inference_bundle.py:104: FutureWarning: You are using `torch.load` with `weights_only=False` (the current default value), which uses the default pickle module implicitly. It is possible to construct malicious pickle data which will execute arbitrary code during unpickling (See https://github.com/pytorch/pytorch/blob/main/SECURITY.md#untrusted-models for more details). In a future release, the default value for `weights_only` will be flipped to `True`. This limits the functions that could be executed during unpickling. Arbitrary objects will no longer be allowed to be loaded via this mode unless they are explicitly allowlisted by the user via `torch.serialization.add_safe_globals`. We recommend you start setting `weights_only=True` for any use case where you don't have full control of the loaded file. Please open an issue on GitHub for any issues related to this experimental feature.
+checkpoint = torch.load(checkpoint_path, map_location='cpu')
+2026-12-25 12:50:44,150 - __main__ - INFO - [CAT-B] NN scaler loaded: 89 features
+2026-12-25 12:50:44,150 - __main__ - INFO - [CAT-B]   scale range: [0.0000, 3725.0117]
+2026-12-25 12:50:44,150 - __main__ - INFO - [CAT-B]   use_leaky_relu: True
+2026-12-25 12:50:44,151 - __main__ - INFO -   Feature schema: 89 features
+2026-12-25 12:50:44,152 - __main__ - DEBUG -   [1b] NN normalisation present: scaler 89 features, y_mean=0.140024 y_std=0.005826
+2026-12-25 12:50:44,152 - __main__ - INFO - Signal quality gate PASSED: weak
+2026-12-25 12:50:44,152 - __main__ - INFO -   Confidence: 0.4
+2026-12-25 12:50:44,152 - __main__ - INFO -   Non-zero ratio: 1.0
+2026-12-25 12:50:44,152 - __main__ - INFO - Generating 20 predictions from 1096 survivors
+2026-12-25 12:50:44,152 - __main__ - INFO - Survivor source: scored (1096 rows, no intersection)
+2026-12-25 12:50:44,152 - __main__ - INFO - Building prediction pool...
+2026-12-25 12:50:44,203 - __main__ - DEBUG - Feature matrix shape: (1096, 89)
+2026-12-25 12:50:44,204 - __main__ - DEBUG - [CAT-B] Applied input normalization to 1096 samples
+2026-12-25 12:50:44,279 - __main__ - INFO - Pool generated 20 predictions
+2026-12-25 12:50:44,281 - __main__ - INFO - Saved predictions to predictions/next_draw_prediction.json
+2026-12-25 12:50:44,281 - __main__ - DEBUG - Archived to predictions/history/predictions_20261225_125044.json
+2026-12-25 12:50:44,290 - __main__ - WARNING - [B161] step1_generation none: no upstream config was read ('optimal_window_config.json')
+[B161] step1_generation none: no upstream config was read ('optimal_window_config.json')
+2026-12-25 12:50:44,293 - __main__ - INFO - [grading link] sealed 1 record(s) to /home/michael/practice_first/ws_b/data/practice/lr54-skip3/predictions/sealed_pools.jsonl for (2022-07-04, midday)
+2026-12-25 12:50:44,293 - __main__ - INFO - === PREDICTIONS ===
+2026-12-25 12:50:44,293 - __main__ - INFO - 1. 291 (confidence: 0.9157)
+2026-12-25 12:50:44,293 - __main__ - INFO - 2. 604 (confidence: 0.9083)
+2026-12-25 12:50:44,293 - __main__ - INFO - 3. 042 (confidence: 0.7284)
+2026-12-25 12:50:44,293 - __main__ - INFO - 4. 414 (confidence: 0.7199)
+2026-12-25 12:50:44,293 - __main__ - INFO - 5. 993 (confidence: 0.6162)
+2026-12-25 12:50:44,294 - __main__ - INFO - 6. 485 (confidence: 0.5998)
+2026-12-25 12:50:44,294 - __main__ - INFO - 7. 234 (confidence: 0.5707)
+2026-12-25 12:50:44,294 - __main__ - INFO - 8. 432 (confidence: 0.5169)
+2026-12-25 12:50:44,294 - __main__ - INFO - 9. 194 (confidence: 0.4242)
+2026-12-25 12:50:44,294 - __main__ - INFO - 10. 403 (confidence: 0.4077)
+2026-12-25 12:50:44,294 - __main__ - INFO - 11. 272 (confidence: 0.3921)
+2026-12-25 12:50:44,294 - __main__ - INFO - 12. 900 (confidence: 0.3860)
+2026-12-25 12:50:44,294 - __main__ - INFO - 13. 374 (confidence: 0.3735)
+2026-12-25 12:50:44,294 - __main__ - INFO - 14. 794 (confidence: 0.3451)
+2026-12-25 12:50:44,294 - __main__ - INFO - 15. 814 (confidence: 0.3318)
+2026-12-25 12:50:44,294 - __main__ - INFO - 16. 645 (confidence: 0.3179)
+2026-12-25 12:50:44,294 - __main__ - INFO - 17. 804 (confidence: 0.3115)
+2026-12-25 12:50:44,294 - __main__ - INFO - 18. 253 (confidence: 0.2857)
+2026-12-25 12:50:44,294 - __main__ - INFO - 19. 872 (confidence: 0.2768)
+2026-12-25 12:50:44,294 - __main__ - INFO - 20. 087 (confidence: 0.2756)
+2026-12-25 12:50:44,294 - __main__ - INFO - === Complete ===
+[LOOP] cyc_00003_20261225T205035920246Z COMPLETE sealed
+[practice] released: GRADED_MISS
+[stage] staged 2022-07-04 midday as candidate daily3-20261225T205046554288Z-f430e5dfbd22 (known_utc 2026-12-25T20:50:46.521010Z); grade it with --dataset-pointer /home/michael/practice_first/ws_b/data/practice/lr54-skip3/daily3_candidate.json
+[release] released daily3-20261225T205046554288Z-f430e5dfbd22: 2022-07-04 midday (1 grade line(s) against it)
+2026-12-25 12:50:48 [INFO] Dispatch methods bound to WatcherAgent: dispatch_selfplay, dispatch_learning_loop, process_chapter_13_request, _scan_watcher_requests, _validate_selfplay_request, _evaluate_step_via_bundle, _archive_request, _log_dispatch_decision
+2026-12-25 12:50:49 [INFO] LLMLifecycleManager initialized: port=8080, ctx_size=32768, idle_timeout=0s
+2026-12-25 12:50:49 [INFO] LLM lifecycle manager initialized
+2026-12-25 12:50:49 [INFO] WatcherAgent v2.0.0 initialized with config: {'auto_proceed_threshold': 0.7, 'escalate_threshold': 0.5, 'max_retries_per_step': 3, 'max_total_retries': 10, 'poll_interval_seconds': 30, 'step_timeout_minutes': 120, 'step_timeout_overrides': None, 'use_llm': False, 'use_grammar': True, 'pid_file': 'watcher_daemon.pid', 'daemon_state_file': 'daemon_state.json'}
+2026-12-25 12:50:52 [WARNING] [EXEC-SET] ADMISSION CLAMPED: requested 8, but the resolved set contains 1 worker identity (localhost:1) — this run admits 1. The clamp is recorded in provenance (requested_admission_count/admission_count) and in set_id.
+
+======================================================================
+PREFLIGHT CHECK - Step 6
+======================================================================
+Preflight Check: ✅ PASSED
+Checks: 3/3 passed
+Duration: 0.0s
+======================================================================
+
+[FORCE-STEP] Bypassing freshness check for step 6 (--force-step)
+Warning: Could not load config: [Errno 2] No such file or directory: 'reinforcement_engine_config.json'
+2026-12-25 12:50:55,462 - __main__ - INFO - === Prediction Generator v6.1 Started ===
+2026-12-25 12:50:55,463 - __main__ - INFO - [W2] survivor_source scored: --survivors-forward/--survivors-reverse are not read
+2026-12-25 12:50:55,596 - __main__ - INFO - Loaded 1096 forward survivors
+2026-12-25 12:50:55,596 - __main__ - INFO - Loaded 797 lottery draws
+2026-12-25 12:50:55,601 - __main__ - INFO - PredictionGenerator initialized (v6.1)
+2026-12-25 12:50:55,601 - __main__ - INFO -   PRNG: java_lcg, mod=1000
+2026-12-25 12:50:55,601 - __main__ - INFO -   Pool size: 20, Top-K: 20
+2026-12-25 12:50:55,601 - __main__ - INFO -   Dual-sieve: True
+2026-12-25 12:50:55,601 - __main__ - INFO -   GPU: True
+2026-12-25 12:50:55,601 - __main__ - INFO -   Feature schema required: True
+2026-12-25 12:50:55,601 - __main__ - INFO -   Sidecar loaded: /home/michael/practice_first/ws_b/loop_runs/checkpoint_import/best_model.meta.json
+2026-12-25 12:50:55,601 - __main__ - INFO -   Parent run ID: step5_20261225_115927
+2026-12-25 12:50:55,601 - __main__ - INFO -   Signal quality: weak
+2026-12-25 12:50:55,601 - __main__ - INFO -   Prediction allowed: True
+2026-12-25 12:50:55,606 - models.model_factory - INFO - Loading model: neural_net from /home/michael/practice_first/ws_b/.step6-checkpoint-b8g_g4fq/best_model.pth
+/home/michael/practice_first/ws_b/models/wrappers/neural_net_wrapper.py:402: FutureWarning: You are using `torch.load` with `weights_only=False` (the current default value), which uses the default pickle module implicitly. It is possible to construct malicious pickle data which will execute arbitrary code during unpickling (See https://github.com/pytorch/pytorch/blob/main/SECURITY.md#untrusted-models for more details). In a future release, the default value for `weights_only` will be flipped to `True`. This limits the functions that could be executed during unpickling. Arbitrary objects will no longer be allowed to be loaded via this mode unless they are explicitly allowlisted by the user via `torch.serialization.add_safe_globals`. We recommend you start setting `weights_only=True` for any use case where you don't have full control of the loaded file. Please open an issue on GitHub for any issues related to this experimental feature.
+checkpoint = torch.load(path, map_location='cpu')
+2026-12-25 12:50:55,611 - models.wrappers.neural_net_wrapper - INFO - NeuralNetWrapper initialized on cuda
+2026-12-25 12:50:55,752 - models.wrappers.neural_net_wrapper - INFO - Y normalization loaded: mean=0.140024 std=0.005826
+2026-12-25 12:50:55,752 - models.wrappers.neural_net_wrapper - INFO - Neural network loaded from /home/michael/practice_first/ws_b/.step6-checkpoint-b8g_g4fq/best_model.pth (features: 89)
+2026-12-25 12:50:55,752 - models.model_factory - INFO - Loaded neural_net from /home/michael/practice_first/ws_b/.step6-checkpoint-b8g_g4fq/best_model.pth
+2026-12-25 12:50:55,752 - __main__ - INFO -   Model loaded: neural_net from /home/michael/practice_first/ws_b/loop_runs/checkpoint_import/best_model.pth
+/home/michael/practice_first/ws_b/models/inference_bundle.py:104: FutureWarning: You are using `torch.load` with `weights_only=False` (the current default value), which uses the default pickle module implicitly. It is possible to construct malicious pickle data which will execute arbitrary code during unpickling (See https://github.com/pytorch/pytorch/blob/main/SECURITY.md#untrusted-models for more details). In a future release, the default value for `weights_only` will be flipped to `True`. This limits the functions that could be executed during unpickling. Arbitrary objects will no longer be allowed to be loaded via this mode unless they are explicitly allowlisted by the user via `torch.serialization.add_safe_globals`. We recommend you start setting `weights_only=True` for any use case where you don't have full control of the loaded file. Please open an issue on GitHub for any issues related to this experimental feature.
+checkpoint = torch.load(checkpoint_path, map_location='cpu')
+2026-12-25 12:50:55,753 - __main__ - INFO - [CAT-B] NN scaler loaded: 89 features
+2026-12-25 12:50:55,753 - __main__ - INFO - [CAT-B]   scale range: [0.0000, 3725.0117]
+2026-12-25 12:50:55,753 - __main__ - INFO - [CAT-B]   use_leaky_relu: True
+2026-12-25 12:50:55,754 - __main__ - INFO -   Feature schema: 89 features
+2026-12-25 12:50:55,755 - __main__ - DEBUG -   [1b] NN normalisation present: scaler 89 features, y_mean=0.140024 y_std=0.005826
+2026-12-25 12:50:55,755 - __main__ - INFO - Signal quality gate PASSED: weak
+2026-12-25 12:50:55,755 - __main__ - INFO -   Confidence: 0.4
+2026-12-25 12:50:55,755 - __main__ - INFO -   Non-zero ratio: 1.0
+2026-12-25 12:50:55,755 - __main__ - INFO - Generating 20 predictions from 1096 survivors
+2026-12-25 12:50:55,755 - __main__ - INFO - Survivor source: scored (1096 rows, no intersection)
+2026-12-25 12:50:55,755 - __main__ - INFO - Building prediction pool...
+2026-12-25 12:50:55,807 - __main__ - DEBUG - Feature matrix shape: (1096, 89)
+2026-12-25 12:50:55,807 - __main__ - DEBUG - [CAT-B] Applied input normalization to 1096 samples
+2026-12-25 12:50:55,878 - __main__ - INFO - Pool generated 20 predictions
+2026-12-25 12:50:55,879 - __main__ - INFO - Saved predictions to predictions/next_draw_prediction.json
+2026-12-25 12:50:55,880 - __main__ - DEBUG - Archived to predictions/history/predictions_20261225_125055.json
+2026-12-25 12:50:55,889 - __main__ - WARNING - [B161] step1_generation none: no upstream config was read ('optimal_window_config.json')
+[B161] step1_generation none: no upstream config was read ('optimal_window_config.json')
+2026-12-25 12:50:55,892 - __main__ - INFO - [grading link] sealed 1 record(s) to /home/michael/practice_first/ws_b/data/practice/lr54-skip3/predictions/sealed_pools.jsonl for (2022-07-04, evening)
+2026-12-25 12:50:55,892 - __main__ - INFO - === PREDICTIONS ===
+2026-12-25 12:50:55,892 - __main__ - INFO - 1. 372 (confidence: 0.9157)
+2026-12-25 12:50:55,892 - __main__ - INFO - 2. 646 (confidence: 0.9083)
+2026-12-25 12:50:55,892 - __main__ - INFO - 3. 356 (confidence: 0.7284)
+2026-12-25 12:50:55,892 - __main__ - INFO - 4. 065 (confidence: 0.7199)
+2026-12-25 12:50:55,892 - __main__ - INFO - 5. 889 (confidence: 0.6162)
+2026-12-25 12:50:55,892 - __main__ - INFO - 6. 273 (confidence: 0.5998)
+2026-12-25 12:50:55,892 - __main__ - INFO - 7. 393 (confidence: 0.5707)
+2026-12-25 12:50:55,892 - __main__ - INFO - 8. 796 (confidence: 0.5169)
+2026-12-25 12:50:55,892 - __main__ - INFO - 9. 376 (confidence: 0.4242)
+2026-12-25 12:50:55,892 - __main__ - INFO - 10. 908 (confidence: 0.4077)
+2026-12-25 12:50:55,892 - __main__ - INFO - 11. 783 (confidence: 0.3921)
+2026-12-25 12:50:55,892 - __main__ - INFO - 12. 724 (confidence: 0.3860)
+2026-12-25 12:50:55,892 - __main__ - INFO - 13. 403 (confidence: 0.3735)
+2026-12-25 12:50:55,892 - __main__ - INFO - 14. 330 (confidence: 0.3451)
+2026-12-25 12:50:55,892 - __main__ - INFO - 15. 464 (confidence: 0.3318)
+2026-12-25 12:50:55,892 - __main__ - INFO - 16. 408 (confidence: 0.3179)
+2026-12-25 12:50:55,893 - __main__ - INFO - 17. 885 (confidence: 0.3115)
+2026-12-25 12:50:55,893 - __main__ - INFO - 18. 771 (confidence: 0.2857)
+2026-12-25 12:50:55,893 - __main__ - INFO - 19. 946 (confidence: 0.2768)
+2026-12-25 12:50:55,893 - __main__ - INFO - 20. 098 (confidence: 0.2756)
+2026-12-25 12:50:55,893 - __main__ - INFO - === Complete ===
+[LOOP] cyc_00004_20261225T205046885801Z COMPLETE sealed
+[practice] released: GRADED_MISS
+[stage] staged 2022-07-04 evening as candidate daily3-20261225T205058327006Z-c44a41f3d810 (known_utc 2026-12-25T20:50:58.294132Z); grade it with --dataset-pointer /home/michael/practice_first/ws_b/data/practice/lr54-skip3/daily3_candidate.json
+[release] released daily3-20261225T205058327006Z-c44a41f3d810: 2022-07-04 evening (1 grade line(s) against it)
+2026-12-25 12:50:59 [INFO] Dispatch methods bound to WatcherAgent: dispatch_selfplay, dispatch_learning_loop, process_chapter_13_request, _scan_watcher_requests, _validate_selfplay_request, _evaluate_step_via_bundle, _archive_request, _log_dispatch_decision
+2026-12-25 12:51:01 [INFO] LLMLifecycleManager initialized: port=8080, ctx_size=32768, idle_timeout=0s
+2026-12-25 12:51:01 [INFO] LLM lifecycle manager initialized
+2026-12-25 12:51:01 [INFO] WatcherAgent v2.0.0 initialized with config: {'auto_proceed_threshold': 0.7, 'escalate_threshold': 0.5, 'max_retries_per_step': 3, 'max_total_retries': 10, 'poll_interval_seconds': 30, 'step_timeout_minutes': 120, 'step_timeout_overrides': None, 'use_llm': False, 'use_grammar': True, 'pid_file': 'watcher_daemon.pid', 'daemon_state_file': 'daemon_state.json'}
+2026-12-25 12:51:03 [WARNING] [EXEC-SET] ADMISSION CLAMPED: requested 8, but the resolved set contains 1 worker identity (localhost:1) — this run admits 1. The clamp is recorded in provenance (requested_admission_count/admission_count) and in set_id.
+
+======================================================================
+PREFLIGHT CHECK - Step 6
+======================================================================
+Preflight Check: ✅ PASSED
+Checks: 3/3 passed
+Duration: 0.0s
+======================================================================
+
+[FORCE-STEP] Bypassing freshness check for step 6 (--force-step)
+Warning: Could not load config: [Errno 2] No such file or directory: 'reinforcement_engine_config.json'
+2026-12-25 12:51:06,860 - __main__ - INFO - === Prediction Generator v6.1 Started ===
+2026-12-25 12:51:06,860 - __main__ - INFO - [W2] survivor_source scored: --survivors-forward/--survivors-reverse are not read
+2026-12-25 12:51:06,994 - __main__ - INFO - Loaded 1096 forward survivors
+2026-12-25 12:51:06,994 - __main__ - INFO - Loaded 798 lottery draws
+2026-12-25 12:51:06,999 - __main__ - INFO - PredictionGenerator initialized (v6.1)
+2026-12-25 12:51:06,999 - __main__ - INFO -   PRNG: java_lcg, mod=1000
+2026-12-25 12:51:06,999 - __main__ - INFO -   Pool size: 20, Top-K: 20
+2026-12-25 12:51:06,999 - __main__ - INFO -   Dual-sieve: True
+2026-12-25 12:51:06,999 - __main__ - INFO -   GPU: True
+2026-12-25 12:51:06,999 - __main__ - INFO -   Feature schema required: True
+2026-12-25 12:51:06,999 - __main__ - INFO -   Sidecar loaded: /home/michael/practice_first/ws_b/loop_runs/checkpoint_import/best_model.meta.json
+2026-12-25 12:51:06,999 - __main__ - INFO -   Parent run ID: step5_20261225_115927
+2026-12-25 12:51:06,999 - __main__ - INFO -   Signal quality: weak
+2026-12-25 12:51:06,999 - __main__ - INFO -   Prediction allowed: True
+2026-12-25 12:51:07,004 - models.model_factory - INFO - Loading model: neural_net from /home/michael/practice_first/ws_b/.step6-checkpoint-fvrqu8jm/best_model.pth
+/home/michael/practice_first/ws_b/models/wrappers/neural_net_wrapper.py:402: FutureWarning: You are using `torch.load` with `weights_only=False` (the current default value), which uses the default pickle module implicitly. It is possible to construct malicious pickle data which will execute arbitrary code during unpickling (See https://github.com/pytorch/pytorch/blob/main/SECURITY.md#untrusted-models for more details). In a future release, the default value for `weights_only` will be flipped to `True`. This limits the functions that could be executed during unpickling. Arbitrary objects will no longer be allowed to be loaded via this mode unless they are explicitly allowlisted by the user via `torch.serialization.add_safe_globals`. We recommend you start setting `weights_only=True` for any use case where you don't have full control of the loaded file. Please open an issue on GitHub for any issues related to this experimental feature.
+checkpoint = torch.load(path, map_location='cpu')
+2026-12-25 12:51:07,009 - models.wrappers.neural_net_wrapper - INFO - NeuralNetWrapper initialized on cuda
+2026-12-25 12:51:07,148 - models.wrappers.neural_net_wrapper - INFO - Y normalization loaded: mean=0.140024 std=0.005826
+2026-12-25 12:51:07,148 - models.wrappers.neural_net_wrapper - INFO - Neural network loaded from /home/michael/practice_first/ws_b/.step6-checkpoint-fvrqu8jm/best_model.pth (features: 89)
+2026-12-25 12:51:07,149 - models.model_factory - INFO - Loaded neural_net from /home/michael/practice_first/ws_b/.step6-checkpoint-fvrqu8jm/best_model.pth
+2026-12-25 12:51:07,149 - __main__ - INFO -   Model loaded: neural_net from /home/michael/practice_first/ws_b/loop_runs/checkpoint_import/best_model.pth
+/home/michael/practice_first/ws_b/models/inference_bundle.py:104: FutureWarning: You are using `torch.load` with `weights_only=False` (the current default value), which uses the default pickle module implicitly. It is possible to construct malicious pickle data which will execute arbitrary code during unpickling (See https://github.com/pytorch/pytorch/blob/main/SECURITY.md#untrusted-models for more details). In a future release, the default value for `weights_only` will be flipped to `True`. This limits the functions that could be executed during unpickling. Arbitrary objects will no longer be allowed to be loaded via this mode unless they are explicitly allowlisted by the user via `torch.serialization.add_safe_globals`. We recommend you start setting `weights_only=True` for any use case where you don't have full control of the loaded file. Please open an issue on GitHub for any issues related to this experimental feature.
+checkpoint = torch.load(checkpoint_path, map_location='cpu')
+2026-12-25 12:51:07,150 - __main__ - INFO - [CAT-B] NN scaler loaded: 89 features
+2026-12-25 12:51:07,150 - __main__ - INFO - [CAT-B]   scale range: [0.0000, 3725.0117]
+2026-12-25 12:51:07,150 - __main__ - INFO - [CAT-B]   use_leaky_relu: True
+2026-12-25 12:51:07,150 - __main__ - INFO -   Feature schema: 89 features
+2026-12-25 12:51:07,152 - __main__ - DEBUG -   [1b] NN normalisation present: scaler 89 features, y_mean=0.140024 y_std=0.005826
+2026-12-25 12:51:07,152 - __main__ - INFO - Signal quality gate PASSED: weak
+2026-12-25 12:51:07,152 - __main__ - INFO -   Confidence: 0.4
+2026-12-25 12:51:07,152 - __main__ - INFO -   Non-zero ratio: 1.0
+2026-12-25 12:51:07,152 - __main__ - INFO - Generating 20 predictions from 1096 survivors
+2026-12-25 12:51:07,152 - __main__ - INFO - Survivor source: scored (1096 rows, no intersection)
+2026-12-25 12:51:07,152 - __main__ - INFO - Building prediction pool...
+2026-12-25 12:51:07,203 - __main__ - DEBUG - Feature matrix shape: (1096, 89)
+2026-12-25 12:51:07,204 - __main__ - DEBUG - [CAT-B] Applied input normalization to 1096 samples
+2026-12-25 12:51:07,275 - __main__ - INFO - Pool generated 20 predictions
+2026-12-25 12:51:07,276 - __main__ - INFO - Saved predictions to predictions/next_draw_prediction.json
+2026-12-25 12:51:07,277 - __main__ - DEBUG - Archived to predictions/history/predictions_20261225_125107.json
+2026-12-25 12:51:07,285 - __main__ - WARNING - [B161] step1_generation none: no upstream config was read ('optimal_window_config.json')
+[B161] step1_generation none: no upstream config was read ('optimal_window_config.json')
+2026-12-25 12:51:07,288 - __main__ - INFO - [grading link] sealed 1 record(s) to /home/michael/practice_first/ws_b/data/practice/lr54-skip3/predictions/sealed_pools.jsonl for (2022-07-05, midday)
+2026-12-25 12:51:07,288 - __main__ - INFO - === PREDICTIONS ===
+2026-12-25 12:51:07,288 - __main__ - INFO - 1. 804 (confidence: 0.9157)
+2026-12-25 12:51:07,288 - __main__ - INFO - 2. 034 (confidence: 0.9083)
+2026-12-25 12:51:07,288 - __main__ - INFO - 3. 631 (confidence: 0.7284)
+2026-12-25 12:51:07,288 - __main__ - INFO - 4. 803 (confidence: 0.7199)
+2026-12-25 12:51:07,288 - __main__ - INFO - 5. 457 (confidence: 0.6162)
+2026-12-25 12:51:07,288 - __main__ - INFO - 6. 874 (confidence: 0.5998)
+2026-12-25 12:51:07,288 - __main__ - INFO - 7. 581 (confidence: 0.5707)
+2026-12-25 12:51:07,288 - __main__ - INFO - 8. 059 (confidence: 0.5169)
+2026-12-25 12:51:07,288 - __main__ - INFO - 9. 145 (confidence: 0.4242)
+2026-12-25 12:51:07,288 - __main__ - INFO - 10. 757 (confidence: 0.4077)
+2026-12-25 12:51:07,288 - __main__ - INFO - 11. 714 (confidence: 0.3921)
+2026-12-25 12:51:07,288 - __main__ - INFO - 12. 896 (confidence: 0.3860)
+2026-12-25 12:51:07,288 - __main__ - INFO - 13. 964 (confidence: 0.3735)
+2026-12-25 12:51:07,288 - __main__ - INFO - 14. 810 (confidence: 0.3451)
+2026-12-25 12:51:07,289 - __main__ - INFO - 15. 313 (confidence: 0.3318)
+2026-12-25 12:51:07,289 - __main__ - INFO - 16. 601 (confidence: 0.3179)
+2026-12-25 12:51:07,289 - __main__ - INFO - 17. 648 (confidence: 0.3115)
+2026-12-25 12:51:07,289 - __main__ - INFO - 18. 376 (confidence: 0.2857)
+2026-12-25 12:51:07,289 - __main__ - INFO - 19. 508 (confidence: 0.2768)
+2026-12-25 12:51:07,289 - __main__ - INFO - 20. 352 (confidence: 0.2756)
+2026-12-25 12:51:07,289 - __main__ - INFO - === Complete ===
+[LOOP] cyc_00005_20261225T205058632165Z COMPLETE sealed
+[practice] released: GRADED_MISS
+[stage] staged 2022-07-05 midday as candidate daily3-20261225T205109579933Z-d4b235e36696 (known_utc 2026-12-25T20:51:09.546892Z); grade it with --dataset-pointer /home/michael/practice_first/ws_b/data/practice/lr54-skip3/daily3_candidate.json
+[release] released daily3-20261225T205109579933Z-d4b235e36696: 2022-07-05 midday (1 grade line(s) against it)
+2026-12-25 12:51:11 [INFO] Dispatch methods bound to WatcherAgent: dispatch_selfplay, dispatch_learning_loop, process_chapter_13_request, _scan_watcher_requests, _validate_selfplay_request, _evaluate_step_via_bundle, _archive_request, _log_dispatch_decision
+2026-12-25 12:51:12 [INFO] LLMLifecycleManager initialized: port=8080, ctx_size=32768, idle_timeout=0s
+2026-12-25 12:51:12 [INFO] LLM lifecycle manager initialized
+2026-12-25 12:51:12 [INFO] WatcherAgent v2.0.0 initialized with config: {'auto_proceed_threshold': 0.7, 'escalate_threshold': 0.5, 'max_retries_per_step': 3, 'max_total_retries': 10, 'poll_interval_seconds': 30, 'step_timeout_minutes': 120, 'step_timeout_overrides': None, 'use_llm': False, 'use_grammar': True, 'pid_file': 'watcher_daemon.pid', 'daemon_state_file': 'daemon_state.json'}
+2026-12-25 12:51:15 [WARNING] [EXEC-SET] ADMISSION CLAMPED: requested 8, but the resolved set contains 1 worker identity (localhost:1) — this run admits 1. The clamp is recorded in provenance (requested_admission_count/admission_count) and in set_id.
+
+======================================================================
+PREFLIGHT CHECK - Step 6
+======================================================================
+Preflight Check: ✅ PASSED
+Checks: 3/3 passed
+Duration: 0.0s
+======================================================================
+
+[FORCE-STEP] Bypassing freshness check for step 6 (--force-step)
+Warning: Could not load config: [Errno 2] No such file or directory: 'reinforcement_engine_config.json'
+2026-12-25 12:51:18,322 - __main__ - INFO - === Prediction Generator v6.1 Started ===
+2026-12-25 12:51:18,322 - __main__ - INFO - [W2] survivor_source scored: --survivors-forward/--survivors-reverse are not read
+2026-12-25 12:51:18,455 - __main__ - INFO - Loaded 1096 forward survivors
+2026-12-25 12:51:18,455 - __main__ - INFO - Loaded 799 lottery draws
+2026-12-25 12:51:18,460 - __main__ - INFO - PredictionGenerator initialized (v6.1)
+2026-12-25 12:51:18,460 - __main__ - INFO -   PRNG: java_lcg, mod=1000
+2026-12-25 12:51:18,460 - __main__ - INFO -   Pool size: 20, Top-K: 20
+2026-12-25 12:51:18,460 - __main__ - INFO -   Dual-sieve: True
+2026-12-25 12:51:18,460 - __main__ - INFO -   GPU: True
+2026-12-25 12:51:18,460 - __main__ - INFO -   Feature schema required: True
+2026-12-25 12:51:18,460 - __main__ - INFO -   Sidecar loaded: /home/michael/practice_first/ws_b/loop_runs/checkpoint_import/best_model.meta.json
+2026-12-25 12:51:18,460 - __main__ - INFO -   Parent run ID: step5_20261225_115927
+2026-12-25 12:51:18,460 - __main__ - INFO -   Signal quality: weak
+2026-12-25 12:51:18,460 - __main__ - INFO -   Prediction allowed: True
+2026-12-25 12:51:18,465 - models.model_factory - INFO - Loading model: neural_net from /home/michael/practice_first/ws_b/.step6-checkpoint-we2u46pb/best_model.pth
+/home/michael/practice_first/ws_b/models/wrappers/neural_net_wrapper.py:402: FutureWarning: You are using `torch.load` with `weights_only=False` (the current default value), which uses the default pickle module implicitly. It is possible to construct malicious pickle data which will execute arbitrary code during unpickling (See https://github.com/pytorch/pytorch/blob/main/SECURITY.md#untrusted-models for more details). In a future release, the default value for `weights_only` will be flipped to `True`. This limits the functions that could be executed during unpickling. Arbitrary objects will no longer be allowed to be loaded via this mode unless they are explicitly allowlisted by the user via `torch.serialization.add_safe_globals`. We recommend you start setting `weights_only=True` for any use case where you don't have full control of the loaded file. Please open an issue on GitHub for any issues related to this experimental feature.
+checkpoint = torch.load(path, map_location='cpu')
+2026-12-25 12:51:18,470 - models.wrappers.neural_net_wrapper - INFO - NeuralNetWrapper initialized on cuda
+2026-12-25 12:51:18,612 - models.wrappers.neural_net_wrapper - INFO - Y normalization loaded: mean=0.140024 std=0.005826
+2026-12-25 12:51:18,612 - models.wrappers.neural_net_wrapper - INFO - Neural network loaded from /home/michael/practice_first/ws_b/.step6-checkpoint-we2u46pb/best_model.pth (features: 89)
+2026-12-25 12:51:18,612 - models.model_factory - INFO - Loaded neural_net from /home/michael/practice_first/ws_b/.step6-checkpoint-we2u46pb/best_model.pth
+2026-12-25 12:51:18,612 - __main__ - INFO -   Model loaded: neural_net from /home/michael/practice_first/ws_b/loop_runs/checkpoint_import/best_model.pth
+/home/michael/practice_first/ws_b/models/inference_bundle.py:104: FutureWarning: You are using `torch.load` with `weights_only=False` (the current default value), which uses the default pickle module implicitly. It is possible to construct malicious pickle data which will execute arbitrary code during unpickling (See https://github.com/pytorch/pytorch/blob/main/SECURITY.md#untrusted-models for more details). In a future release, the default value for `weights_only` will be flipped to `True`. This limits the functions that could be executed during unpickling. Arbitrary objects will no longer be allowed to be loaded via this mode unless they are explicitly allowlisted by the user via `torch.serialization.add_safe_globals`. We recommend you start setting `weights_only=True` for any use case where you don't have full control of the loaded file. Please open an issue on GitHub for any issues related to this experimental feature.
+checkpoint = torch.load(checkpoint_path, map_location='cpu')
+2026-12-25 12:51:18,613 - __main__ - INFO - [CAT-B] NN scaler loaded: 89 features
+2026-12-25 12:51:18,613 - __main__ - INFO - [CAT-B]   scale range: [0.0000, 3725.0117]
+2026-12-25 12:51:18,613 - __main__ - INFO - [CAT-B]   use_leaky_relu: True
+2026-12-25 12:51:18,614 - __main__ - INFO -   Feature schema: 89 features
+2026-12-25 12:51:18,615 - __main__ - DEBUG -   [1b] NN normalisation present: scaler 89 features, y_mean=0.140024 y_std=0.005826
+2026-12-25 12:51:18,615 - __main__ - INFO - Signal quality gate PASSED: weak
+2026-12-25 12:51:18,615 - __main__ - INFO -   Confidence: 0.4
+2026-12-25 12:51:18,615 - __main__ - INFO -   Non-zero ratio: 1.0
+2026-12-25 12:51:18,615 - __main__ - INFO - Generating 20 predictions from 1096 survivors
+2026-12-25 12:51:18,615 - __main__ - INFO - Survivor source: scored (1096 rows, no intersection)
+2026-12-25 12:51:18,615 - __main__ - INFO - Building prediction pool...
+2026-12-25 12:51:18,666 - __main__ - DEBUG - Feature matrix shape: (1096, 89)
+2026-12-25 12:51:18,667 - __main__ - DEBUG - [CAT-B] Applied input normalization to 1096 samples
+2026-12-25 12:51:18,737 - __main__ - INFO - Pool generated 20 predictions
+2026-12-25 12:51:18,739 - __main__ - INFO - Saved predictions to predictions/next_draw_prediction.json
+2026-12-25 12:51:18,739 - __main__ - DEBUG - Archived to predictions/history/predictions_20261225_125118.json
+2026-12-25 12:51:18,748 - __main__ - WARNING - [B161] step1_generation none: no upstream config was read ('optimal_window_config.json')
+[B161] step1_generation none: no upstream config was read ('optimal_window_config.json')
+2026-12-25 12:51:18,751 - __main__ - INFO - [grading link] sealed 1 record(s) to /home/michael/practice_first/ws_b/data/practice/lr54-skip3/predictions/sealed_pools.jsonl for (2022-07-05, evening)
+2026-12-25 12:51:18,751 - __main__ - INFO - === PREDICTIONS ===
+2026-12-25 12:51:18,751 - __main__ - INFO - 1. 495 (confidence: 0.9157)
+2026-12-25 12:51:18,751 - __main__ - INFO - 2. 451 (confidence: 0.9083)
+2026-12-25 12:51:18,751 - __main__ - INFO - 3. 890 (confidence: 0.7284)
+2026-12-25 12:51:18,751 - __main__ - INFO - 4. 286 (confidence: 0.7199)
+2026-12-25 12:51:18,752 - __main__ - INFO - 5. 181 (confidence: 0.6162)
+2026-12-25 12:51:18,752 - __main__ - INFO - 6. 448 (confidence: 0.5998)
+2026-12-25 12:51:18,752 - __main__ - INFO - 7. 557 (confidence: 0.5707)
+2026-12-25 12:51:18,752 - __main__ - INFO - 8. 766 (confidence: 0.5169)
+2026-12-25 12:51:18,752 - __main__ - INFO - 9. 503 (confidence: 0.4242)
+2026-12-25 12:51:18,752 - __main__ - INFO - 10. 004 (confidence: 0.4077)
+2026-12-25 12:51:18,752 - __main__ - INFO - 11. 177 (confidence: 0.3921)
+2026-12-25 12:51:18,752 - __main__ - INFO - 12. 208 (confidence: 0.3860)
+2026-12-25 12:51:18,752 - __main__ - INFO - 13. 935 (confidence: 0.3735)
+2026-12-25 12:51:18,752 - __main__ - INFO - 14. 539 (confidence: 0.3451)
+2026-12-25 12:51:18,752 - __main__ - INFO - 15. 804 (confidence: 0.3318)
+2026-12-25 12:51:18,752 - __main__ - INFO - 16. 036 (confidence: 0.3179)
+2026-12-25 12:51:18,752 - __main__ - INFO - 17. 669 (confidence: 0.3115)
+2026-12-25 12:51:18,752 - __main__ - INFO - 18. 985 (confidence: 0.2857)
+2026-12-25 12:51:18,752 - __main__ - INFO - 19. 868 (confidence: 0.2768)
+2026-12-25 12:51:18,752 - __main__ - INFO - 20. 381 (confidence: 0.2756)
+2026-12-25 12:51:18,752 - __main__ - INFO - === Complete ===
+[LOOP] cyc_00006_20261225T205109913795Z COMPLETE sealed
+[practice] released: GRADED_MISS
+[stage] staged 2022-07-05 evening as candidate daily3-20261225T205121012025Z-528b5c78bc46 (known_utc 2026-12-25T20:51:20.979101Z); grade it with --dataset-pointer /home/michael/practice_first/ws_b/data/practice/lr54-skip3/daily3_candidate.json
+[release] released daily3-20261225T205121012025Z-528b5c78bc46: 2022-07-05 evening (1 grade line(s) against it)
+[practice] released: GRADED_MISS
+[practice] exhausted

@@ -1,0 +1,7 @@
+{
+  "arm": "step6_k20",
+  "learner_isolation": "separate_folders",
+  "predecessor": "ccb9551c3cbc19ee68617942829e0fae2af5f1f7f477a5bf169c9b7b8c47c569",
+  "request": "460fb17919b6445d15c7a7091784e4030bb99ce4fdf45c03030b7c7a4c182c5d",
+  "state": "learning"
+}

@@ -1,0 +1,145 @@
+{
+  "prng_type": "java_lcg",
+  "window_size": 12,
+  "offset": 25,
+  "skip_min": 0,
+  "skip_max": 16,
+  "sessions": [
+    "midday"
+  ],
+  "forward_count": 0,
+  "reverse_count": 0,
+  "bidirectional_count": 1096,
+  "seed_count": 16777216,
+  "test_both_modes": true,
+  "optimization_score": 1096.0,
+  "window_fields_describe": "newest_published_trial",
+  "published_generation_id": "gen-20261225T170407091283Z-step1_89f18bd4860c4320857a0190fd96b877",
+  "published_artifact_sha256": "d872fc5bcb05dd659673d562d2f936412580193ad0c0e9e4dc15d0ff1f1b4e4a",
+  "published_sidecar_sha256": "a3a6e3b826c6355d9b312bded1f303ff71e1fcee6fd982a205df3a9255235209",
+  "published_trials": [
+    {
+      "trial_number": 0,
+      "study_name": "window_opt_1798218214",
+      "score": 1096.0,
+      "sessions": [
+        "midday"
+      ],
+      "forward_threshold": 0.3,
+      "reverse_threshold": 0.3,
+      "trial_started_at": "2026-12-25T17:03:35.576310+00:00",
+      "settings_study_file_sha256": "58f6749740527e03fabb0beb3f0040594d15de77c56c212ee3e9b0ab1d79e434",
+      "row_trial_number": 1,
+      "run_id": "step1_89f18bd4860c4320857a0190fd96b877",
+      "generation_id": "gen-20261225T170407091283Z-step1_89f18bd4860c4320857a0190fd96b877",
+      "generation_created_at": "2026-12-25T17:04:07.091283Z",
+      "generation_artifact_sha256": "d872fc5bcb05dd659673d562d2f936412580193ad0c0e9e4dc15d0ff1f1b4e4a",
+      "rows_in_published_generation": 1096,
+      "rows_by_skip_mode": {
+        "variable": 1096
+      },
+      "seed_start": 0,
+      "seed_count": 16777216,
+      "test_both_modes": true,
+      "window_size": 12,
+      "offset": 25,
+      "skip_min": 0,
+      "skip_max": 16,
+      "forward_count": 0,
+      "reverse_count": 0,
+      "bidirectional_count": 1096,
+      "counts_source": "trial_record",
+      "counts_unavailable_reason": null,
+      "settings_source": "settings_file",
+      "settings_record_sha256": "53a607afc6265f20b5e631e2c9fe05900cf306680d35a3151b1c1bcc6602974f",
+      "settings_lookup_study_files_sha256": null,
+      "settings_file_problem": null,
+      "settings_unavailable_reason": null
+    }
+  ],
+  "this_run_contributed_survivors": true,
+  "latest_trial": {
+    "trial_number": 0,
+    "state": "COMPLETE",
+    "score": 1096.0,
+    "params": {
+      "window_size": 12,
+      "offset": 25,
+      "session_idx": 1,
+      "skip_min": 0,
+      "skip_max": 16,
+      "forward_threshold": 0.3,
+      "reverse_threshold": 0.3
+    },
+    "seed_start": 0,
+    "seed_count": 16777216,
+    "test_both_modes": true,
+    "window_size": 12,
+    "offset": 25,
+    "skip_min": 0,
+    "skip_max": 16,
+    "sessions": [
+      "midday"
+    ],
+    "forward_threshold": 0.3,
+    "reverse_threshold": 0.3,
+    "forward_count": 0,
+    "reverse_count": 0,
+    "bidirectional_count": 1096
+  },
+  "status": "complete",
+  "completed_trials": 1,
+  "total_trials": 1,
+  "trial_count_scope": "this_run",
+  "attempted_trials": 1,
+  "study_completed_trials": 1,
+  "study_finished_trials_before_run": 0,
+  "best_trial_number": 0,
+  "best_value": 1096.0,
+  "best_bidirectional_count": 1096,
+  "last_updated": "2026-12-25T09:04:06.867345",
+  "last_trial_number": 0,
+  "last_trial_value": 1096.0,
+  "completed_at": "2026-12-25T09:04:07.450670",
+  "executed_thresholds": {
+    "forward_threshold": 0.3,
+    "reverse_threshold": 0.3,
+    "source": "newest_published_trial",
+    "resolver": "window_optimizer_integration_final.resolve_directional_threshold"
+  },
+  "agent_metadata": {
+    "inputs": [
+      {
+        "file": "/home/michael/practice_first/learn/data/practice_lr54/prefix/daily3_practice.json",
+        "required": true,
+        "hash": "sha256:9894153834dc8071fc8fab6c9c744138cb316c5f9a52ebf7f3292415ecbffb29",
+        "hash_source": "run_freeze",
+        "split_read_hash": "sha256:9894153834dc8071fc8fab6c9c744138cb316c5f9a52ebf7f3292415ecbffb29"
+      }
+    ],
+    "outputs": [
+      "optimal_window_config.json",
+      "bidirectional_survivors.json",
+      "train_history.json",
+      "holdout_history.json"
+    ],
+    "parent_run_id": null,
+    "pipeline_step": 1,
+    "pipeline_step_name": "window_optimizer",
+    "follow_up_agent": "scorer_meta_agent",
+    "confidence": 0.95,
+    "suggested_params": {
+      "window_size": 12,
+      "k_folds": 5,
+      "forward_threshold": 0.3,
+      "reverse_threshold": 0.3
+    },
+    "reasoning": "Optimization found N/A survivors with score 1096.0000",
+    "timestamp_injected": "2026-12-25T17:04:07.469718+00:00",
+    "output_hashes": {
+      "train_history.json": "sha256:0b7e7843d8a55430dfa8f4c5118c3c6d12c9bea3c470fbec4971923b647170b6",
+      "holdout_history.json": "sha256:bc8a6cb7cb52618c989c1c6d641bc4b67e168081e37696da883438c2cf2008b6"
+    }
+  },
+  "run_id": "step1_20261225_090407_53452"
+}

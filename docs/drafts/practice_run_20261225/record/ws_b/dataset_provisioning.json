@@ -1,0 +1,10 @@
+{
+  "manifest_schema_version": 1,
+  "_what": "loop replay workspace: zero nodes",
+  "datasets": [
+    {
+      "dataset_logical_name": "daily3",
+      "nodes": []
+    }
+  ]
+}

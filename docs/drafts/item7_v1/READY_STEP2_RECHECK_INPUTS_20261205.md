@@ -1,7 +1,7 @@
 # READY — Step 2/3 use-time ramdisk re-check, Steps 2-6 preflight inputs, cleanup GPU probe (2026-12-05)
 
 **This is a restart after a crash.** The first run of this task died at about 23:08 on 2026-12-05
-when the Zeus host lost power. On restart (2026-12-05 23:20) I checked the folder: every file that
+when the Zeus host restarted. On restart (2026-12-05 23:20) I checked the folder: every file that
 run wrote was whole (`py_compile` and `bash -n` clean, ends intact), s109c's three hashes still
 matched, and the report had two unfilled tables. The earlier test results were discarded (kept
 apart in `tmp/results_precrash/`, not used). They also showed a regression the first run had not

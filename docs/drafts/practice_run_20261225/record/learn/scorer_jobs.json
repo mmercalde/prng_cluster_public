@@ -1,0 +1,1902 @@
+[
+  {
+    "job_id": "scorer_trial_0",
+    "analysis_type": "script",
+    "script": "scorer_trial_worker.py",
+    "args": [
+      "/dev/shm/prng/step2/bidirectional_survivors_binary.npz",
+      "/dev/shm/prng/step2/train_history.json",
+      "/dev/shm/prng/step2/holdout_history.json",
+      "0",
+      "{\"residue_mod_1\": 9, \"residue_mod_2\": 132, \"residue_mod_3\": 670, \"max_offset\": 3, \"temporal_window_size\": 58, \"temporal_num_windows\": 7, \"min_confidence_threshold\": 0.07726984554021142, \"hidden_layers\": \"128_64\", \"dropout\": 0.33623502402983596, \"learning_rate\": 0.0001076148393228852, \"batch_size\": 64, \"sample_size\": 450, \"optuna_trial_number\": 0}",
+      "--optuna-study-name",
+      "scorer_meta_opt_1798218253",
+      "--optuna-study-db",
+      "sqlite:///./optuna_studies/scorer_meta_opt_1798218253.db",
+      "--per-study-results"
+    ],
+    "expected_output": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0000.json",
+    "timeout": 3600
+  },
+  {
+    "job_id": "scorer_trial_1",
+    "analysis_type": "script",
+    "script": "scorer_trial_worker.py",
+    "args": [
+      "/dev/shm/prng/step2/bidirectional_survivors_binary.npz",
+      "/dev/shm/prng/step2/train_history.json",
+      "/dev/shm/prng/step2/holdout_history.json",
+      "1",
+      "{\"residue_mod_1\": 5, \"residue_mod_2\": 95, \"residue_mod_3\": 803, \"max_offset\": 4, \"temporal_window_size\": 81, \"temporal_num_windows\": 8, \"min_confidence_threshold\": 0.09826323478450144, \"hidden_layers\": \"128_64\", \"dropout\": 0.25527111836215644, \"learning_rate\": 0.007944848131140337, \"batch_size\": 64, \"sample_size\": 450, \"optuna_trial_number\": 1}",
+      "--optuna-study-name",
+      "scorer_meta_opt_1798218253",
+      "--optuna-study-db",
+      "sqlite:///./optuna_studies/scorer_meta_opt_1798218253.db",
+      "--per-study-results"
+    ],
+    "expected_output": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0001.json",
+    "timeout": 3600
+  },
+  {
+    "job_id": "scorer_trial_2",
+    "analysis_type": "script",
+    "script": "scorer_trial_worker.py",
+    "args": [
+      "/dev/shm/prng/step2/bidirectional_survivors_binary.npz",
+      "/dev/shm/prng/step2/train_history.json",
+      "/dev/shm/prng/step2/holdout_history.json",
+      "2",
+      "{\"residue_mod_1\": 18, \"residue_mod_2\": 66, \"residue_mod_3\": 1383, \"max_offset\": 13, \"temporal_window_size\": 72, \"temporal_num_windows\": 3, \"min_confidence_threshold\": 0.18942917349451593, \"hidden_layers\": \"256_128_64\", \"dropout\": 0.11929643704067386, \"learning_rate\": 0.0027306943307650712, \"batch_size\": 64, \"sample_size\": 450, \"optuna_trial_number\": 2}",
+      "--optuna-study-name",
+      "scorer_meta_opt_1798218253",
+      "--optuna-study-db",
+      "sqlite:///./optuna_studies/scorer_meta_opt_1798218253.db",
+      "--per-study-results"
+    ],
+    "expected_output": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0002.json",
+    "timeout": 3600
+  },
+  {
+    "job_id": "scorer_trial_3",
+    "analysis_type": "script",
+    "script": "scorer_trial_worker.py",
+    "args": [
+      "/dev/shm/prng/step2/bidirectional_survivors_binary.npz",
+      "/dev/shm/prng/step2/train_history.json",
+      "/dev/shm/prng/step2/holdout_history.json",
+      "3",
+      "{\"residue_mod_1\": 15, \"residue_mod_2\": 107, \"residue_mod_3\": 1452, \"max_offset\": 13, \"temporal_window_size\": 71, \"temporal_num_windows\": 6, \"min_confidence_threshold\": 0.22945396781345268, \"hidden_layers\": \"128_64\", \"dropout\": 0.1482941742738346, \"learning_rate\": 0.005386904462751973, \"batch_size\": 128, \"sample_size\": 450, \"optuna_trial_number\": 3}",
+      "--optuna-study-name",
+      "scorer_meta_opt_1798218253",
+      "--optuna-study-db",
+      "sqlite:///./optuna_studies/scorer_meta_opt_1798218253.db",
+      "--per-study-results"
+    ],
+    "expected_output": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0003.json",
+    "timeout": 3600
+  },
+  {
+    "job_id": "scorer_trial_4",
+    "analysis_type": "script",
+    "script": "scorer_trial_worker.py",
+    "args": [
+      "/dev/shm/prng/step2/bidirectional_survivors_binary.npz",
+      "/dev/shm/prng/step2/train_history.json",
+      "/dev/shm/prng/step2/holdout_history.json",
+      "4",
+      "{\"residue_mod_1\": 17, \"residue_mod_2\": 123, \"residue_mod_3\": 546, \"max_offset\": 2, \"temporal_window_size\": 70, \"temporal_num_windows\": 9, \"min_confidence_threshold\": 0.07709511825456183, \"hidden_layers\": \"512_256_128\", \"dropout\": 0.3863192865448627, \"learning_rate\": 0.00010669919200960668, \"batch_size\": 64, \"sample_size\": 450, \"optuna_trial_number\": 4}",
+      "--optuna-study-name",
+      "scorer_meta_opt_1798218253",
+      "--optuna-study-db",
+      "sqlite:///./optuna_studies/scorer_meta_opt_1798218253.db",
+      "--per-study-results"
+    ],
+    "expected_output": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0004.json",
+    "timeout": 3600
+  },
+  {
+    "job_id": "scorer_trial_5",
+    "analysis_type": "script",
+    "script": "scorer_trial_worker.py",
+    "args": [
+      "/dev/shm/prng/step2/bidirectional_survivors_binary.npz",
+      "/dev/shm/prng/step2/train_history.json",
+      "/dev/shm/prng/step2/holdout_history.json",
+      "5",
+      "{\"residue_mod_1\": 8, \"residue_mod_2\": 136, \"residue_mod_3\": 899, \"max_offset\": 7, \"temporal_window_size\": 91, \"temporal_num_windows\": 9, \"min_confidence_threshold\": 0.1440797955579948, \"hidden_layers\": \"128_64\", \"dropout\": 0.3969085855667065, \"learning_rate\": 0.001695650397332341, \"batch_size\": 128, \"sample_size\": 450, \"optuna_trial_number\": 5}",
+      "--optuna-study-name",
+      "scorer_meta_opt_1798218253",
+      "--optuna-study-db",
+      "sqlite:///./optuna_studies/scorer_meta_opt_1798218253.db",
+      "--per-study-results"
+    ],
+    "expected_output": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0005.json",
+    "timeout": 3600
+  },
+  {
+    "job_id": "scorer_trial_6",
+    "analysis_type": "script",
+    "script": "scorer_trial_worker.py",
+    "args": [
+      "/dev/shm/prng/step2/bidirectional_survivors_binary.npz",
+      "/dev/shm/prng/step2/train_history.json",
+      "/dev/shm/prng/step2/holdout_history.json",
+      "6",
+      "{\"residue_mod_1\": 20, \"residue_mod_2\": 121, \"residue_mod_3\": 847, \"max_offset\": 13, \"temporal_window_size\": 83, \"temporal_num_windows\": 10, \"min_confidence_threshold\": 0.15191186861929368, \"hidden_layers\": \"128_64\", \"dropout\": 0.2721100284492906, \"learning_rate\": 0.0028597233236520086, \"batch_size\": 64, \"sample_size\": 450, \"optuna_trial_number\": 6}",
+      "--optuna-study-name",
+      "scorer_meta_opt_1798218253",
+      "--optuna-study-db",
+      "sqlite:///./optuna_studies/scorer_meta_opt_1798218253.db",
+      "--per-study-results"
+    ],
+    "expected_output": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0006.json",
+    "timeout": 3600
+  },
+  {
+    "job_id": "scorer_trial_7",
+    "analysis_type": "script",
+    "script": "scorer_trial_worker.py",
+    "args": [
+      "/dev/shm/prng/step2/bidirectional_survivors_binary.npz",
+      "/dev/shm/prng/step2/train_history.json",
+      "/dev/shm/prng/step2/holdout_history.json",
+      "7",
+      "{\"residue_mod_1\": 16, \"residue_mod_2\": 101, \"residue_mod_3\": 1407, \"max_offset\": 1, \"temporal_window_size\": 92, \"temporal_num_windows\": 8, \"min_confidence_threshold\": 0.2061187638595564, \"hidden_layers\": \"512_256_128\", \"dropout\": 0.3186690786106833, \"learning_rate\": 0.00964055177153744, \"batch_size\": 64, \"sample_size\": 450, \"optuna_trial_number\": 7}",
+      "--optuna-study-name",
+      "scorer_meta_opt_1798218253",
+      "--optuna-study-db",
+      "sqlite:///./optuna_studies/scorer_meta_opt_1798218253.db",
+      "--per-study-results"
+    ],
+    "expected_output": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0007.json",
+    "timeout": 3600
+  },
+  {
+    "job_id": "scorer_trial_8",
+    "analysis_type": "script",
+    "script": "scorer_trial_worker.py",
+    "args": [
+      "/dev/shm/prng/step2/bidirectional_survivors_binary.npz",
+      "/dev/shm/prng/step2/train_history.json",
+      "/dev/shm/prng/step2/holdout_history.json",
+      "8",
+      "{\"residue_mod_1\": 15, \"residue_mod_2\": 61, \"residue_mod_3\": 1044, \"max_offset\": 1, \"temporal_window_size\": 60, \"temporal_num_windows\": 5, \"min_confidence_threshold\": 0.16466905613382987, \"hidden_layers\": \"512_256_128\", \"dropout\": 0.15750326845154025, \"learning_rate\": 0.0017894004555750879, \"batch_size\": 64, \"sample_size\": 450, \"optuna_trial_number\": 8}",
+      "--optuna-study-name",
+      "scorer_meta_opt_1798218253",
+      "--optuna-study-db",
+      "sqlite:///./optuna_studies/scorer_meta_opt_1798218253.db",
+      "--per-study-results"
+    ],
+    "expected_output": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0008.json",
+    "timeout": 3600
+  },
+  {
+    "job_id": "scorer_trial_9",
+    "analysis_type": "script",
+    "script": "scorer_trial_worker.py",
+    "args": [
+      "/dev/shm/prng/step2/bidirectional_survivors_binary.npz",
+      "/dev/shm/prng/step2/train_history.json",
+      "/dev/shm/prng/step2/holdout_history.json",
+      "9",
+      "{\"residue_mod_1\": 15, \"residue_mod_2\": 77, \"residue_mod_3\": 864, \"max_offset\": 5, \"temporal_window_size\": 78, \"temporal_num_windows\": 9, \"min_confidence_threshold\": 0.23692812812248465, \"hidden_layers\": \"128_64\", \"dropout\": 0.44478959318358835, \"learning_rate\": 0.00917234243210909, \"batch_size\": 128, \"sample_size\": 450, \"optuna_trial_number\": 9}",
+      "--optuna-study-name",
+      "scorer_meta_opt_1798218253",
+      "--optuna-study-db",
+      "sqlite:///./optuna_studies/scorer_meta_opt_1798218253.db",
+      "--per-study-results"
+    ],
+    "expected_output": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0009.json",
+    "timeout": 3600
+  },
+  {
+    "job_id": "scorer_trial_10",
+    "analysis_type": "script",
+    "script": "scorer_trial_worker.py",
+    "args": [
+      "/dev/shm/prng/step2/bidirectional_survivors_binary.npz",
+      "/dev/shm/prng/step2/train_history.json",
+      "/dev/shm/prng/step2/holdout_history.json",
+      "10",
+      "{\"residue_mod_1\": 12, \"residue_mod_2\": 128, \"residue_mod_3\": 563, \"max_offset\": 11, \"temporal_window_size\": 100, \"temporal_num_windows\": 5, \"min_confidence_threshold\": 0.11262078729797904, \"hidden_layers\": \"256_128_64\", \"dropout\": 0.17765081480506636, \"learning_rate\": 0.0008376731403386707, \"batch_size\": 128, \"sample_size\": 450, \"optuna_trial_number\": 10}",
+      "--optuna-study-name",
+      "scorer_meta_opt_1798218253",
+      "--optuna-study-db",
+      "sqlite:///./optuna_studies/scorer_meta_opt_1798218253.db",
+      "--per-study-results"
+    ],
+    "expected_output": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0010.json",
+    "timeout": 3600
+  },
+  {
+    "job_id": "scorer_trial_11",
+    "analysis_type": "script",
+    "script": "scorer_trial_worker.py",
+    "args": [
+      "/dev/shm/prng/step2/bidirectional_survivors_binary.npz",
+      "/dev/shm/prng/step2/train_history.json",
+      "/dev/shm/prng/step2/holdout_history.json",
+      "11",
+      "{\"residue_mod_1\": 9, \"residue_mod_2\": 117, \"residue_mod_3\": 717, \"max_offset\": 2, \"temporal_window_size\": 59, \"temporal_num_windows\": 4, \"min_confidence_threshold\": 0.2231064981699642, \"hidden_layers\": \"256_128_64\", \"dropout\": 0.4510363509182559, \"learning_rate\": 0.003985561514360711, \"batch_size\": 64, \"sample_size\": 450, \"optuna_trial_number\": 11}",
+      "--optuna-study-name",
+      "scorer_meta_opt_1798218253",
+      "--optuna-study-db",
+      "sqlite:///./optuna_studies/scorer_meta_opt_1798218253.db",
+      "--per-study-results"
+    ],
+    "expected_output": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0011.json",
+    "timeout": 3600
+  },
+  {
+    "job_id": "scorer_trial_12",
+    "analysis_type": "script",
+    "script": "scorer_trial_worker.py",
+    "args": [
+      "/dev/shm/prng/step2/bidirectional_survivors_binary.npz",
+      "/dev/shm/prng/step2/train_history.json",
+      "/dev/shm/prng/step2/holdout_history.json",
+      "12",
+      "{\"residue_mod_1\": 16, \"residue_mod_2\": 65, \"residue_mod_3\": 500, \"max_offset\": 7, \"temporal_window_size\": 71, \"temporal_num_windows\": 6, \"min_confidence_threshold\": 0.08083259438281475, \"hidden_layers\": \"256_128_64\", \"dropout\": 0.4364862122641119, \"learning_rate\": 0.000819427575983935, \"batch_size\": 64, \"sample_size\": 450, \"optuna_trial_number\": 12}",
+      "--optuna-study-name",
+      "scorer_meta_opt_1798218253",
+      "--optuna-study-db",
+      "sqlite:///./optuna_studies/scorer_meta_opt_1798218253.db",
+      "--per-study-results"
+    ],
+    "expected_output": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0012.json",
+    "timeout": 3600
+  },
+  {
+    "job_id": "scorer_trial_13",
+    "analysis_type": "script",
+    "script": "scorer_trial_worker.py",
+    "args": [
+      "/dev/shm/prng/step2/bidirectional_survivors_binary.npz",
+      "/dev/shm/prng/step2/train_history.json",
+      "/dev/shm/prng/step2/holdout_history.json",
+      "13",
+      "{\"residue_mod_1\": 18, \"residue_mod_2\": 83, \"residue_mod_3\": 678, \"max_offset\": 2, \"temporal_window_size\": 99, \"temporal_num_windows\": 7, \"min_confidence_threshold\": 0.050384965247021365, \"hidden_layers\": \"256_128_64\", \"dropout\": 0.3475697235358607, \"learning_rate\": 0.005290997892104383, \"batch_size\": 128, \"sample_size\": 450, \"optuna_trial_number\": 13}",
+      "--optuna-study-name",
+      "scorer_meta_opt_1798218253",
+      "--optuna-study-db",
+      "sqlite:///./optuna_studies/scorer_meta_opt_1798218253.db",
+      "--per-study-results"
+    ],
+    "expected_output": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0013.json",
+    "timeout": 3600
+  },
+  {
+    "job_id": "scorer_trial_14",
+    "analysis_type": "script",
+    "script": "scorer_trial_worker.py",
+    "args": [
+      "/dev/shm/prng/step2/bidirectional_survivors_binary.npz",
+      "/dev/shm/prng/step2/train_history.json",
+      "/dev/shm/prng/step2/holdout_history.json",
+      "14",
+      "{\"residue_mod_1\": 19, \"residue_mod_2\": 105, \"residue_mod_3\": 1166, \"max_offset\": 11, \"temporal_window_size\": 74, \"temporal_num_windows\": 5, \"min_confidence_threshold\": 0.15715771146689564, \"hidden_layers\": \"512_256_128\", \"dropout\": 0.214748525953028, \"learning_rate\": 0.0001379732556196327, \"batch_size\": 128, \"sample_size\": 450, \"optuna_trial_number\": 14}",
+      "--optuna-study-name",
+      "scorer_meta_opt_1798218253",
+      "--optuna-study-db",
+      "sqlite:///./optuna_studies/scorer_meta_opt_1798218253.db",
+      "--per-study-results"
+    ],
+    "expected_output": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0014.json",
+    "timeout": 3600
+  },
+  {
+    "job_id": "scorer_trial_15",
+    "analysis_type": "script",
+    "script": "scorer_trial_worker.py",
+    "args": [
+      "/dev/shm/prng/step2/bidirectional_survivors_binary.npz",
+      "/dev/shm/prng/step2/train_history.json",
+      "/dev/shm/prng/step2/holdout_history.json",
+      "15",
+      "{\"residue_mod_1\": 11, \"residue_mod_2\": 111, \"residue_mod_3\": 1236, \"max_offset\": 14, \"temporal_window_size\": 71, \"temporal_num_windows\": 9, \"min_confidence_threshold\": 0.06986799213512924, \"hidden_layers\": \"256_128_64\", \"dropout\": 0.10286577593573597, \"learning_rate\": 0.001126499774380428, \"batch_size\": 32, \"sample_size\": 450, \"optuna_trial_number\": 15}",
+      "--optuna-study-name",
+      "scorer_meta_opt_1798218253",
+      "--optuna-study-db",
+      "sqlite:///./optuna_studies/scorer_meta_opt_1798218253.db",
+      "--per-study-results"
+    ],
+    "expected_output": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0015.json",
+    "timeout": 3600
+  },
+  {
+    "job_id": "scorer_trial_16",
+    "analysis_type": "script",
+    "script": "scorer_trial_worker.py",
+    "args": [
+      "/dev/shm/prng/step2/bidirectional_survivors_binary.npz",
+      "/dev/shm/prng/step2/train_history.json",
+      "/dev/shm/prng/step2/holdout_history.json",
+      "16",
+      "{\"residue_mod_1\": 11, \"residue_mod_2\": 121, \"residue_mod_3\": 944, \"max_offset\": 1, \"temporal_window_size\": 50, \"temporal_num_windows\": 6, \"min_confidence_threshold\": 0.21287513394270013, \"hidden_layers\": \"128_64\", \"dropout\": 0.1420662650496214, \"learning_rate\": 0.00038550814451838116, \"batch_size\": 64, \"sample_size\": 450, \"optuna_trial_number\": 16}",
+      "--optuna-study-name",
+      "scorer_meta_opt_1798218253",
+      "--optuna-study-db",
+      "sqlite:///./optuna_studies/scorer_meta_opt_1798218253.db",
+      "--per-study-results"
+    ],
+    "expected_output": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0016.json",
+    "timeout": 3600
+  },
+  {
+    "job_id": "scorer_trial_17",
+    "analysis_type": "script",
+    "script": "scorer_trial_worker.py",
+    "args": [
+      "/dev/shm/prng/step2/bidirectional_survivors_binary.npz",
+      "/dev/shm/prng/step2/train_history.json",
+      "/dev/shm/prng/step2/holdout_history.json",
+      "17",
+      "{\"residue_mod_1\": 6, \"residue_mod_2\": 125, \"residue_mod_3\": 1147, \"max_offset\": 6, \"temporal_window_size\": 93, \"temporal_num_windows\": 5, \"min_confidence_threshold\": 0.08688501568328735, \"hidden_layers\": \"256_128_64\", \"dropout\": 0.18278455455037151, \"learning_rate\": 0.001370634753731199, \"batch_size\": 32, \"sample_size\": 450, \"optuna_trial_number\": 17}",
+      "--optuna-study-name",
+      "scorer_meta_opt_1798218253",
+      "--optuna-study-db",
+      "sqlite:///./optuna_studies/scorer_meta_opt_1798218253.db",
+      "--per-study-results"
+    ],
+    "expected_output": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0017.json",
+    "timeout": 3600
+  },
+  {
+    "job_id": "scorer_trial_18",
+    "analysis_type": "script",
+    "script": "scorer_trial_worker.py",
+    "args": [
+      "/dev/shm/prng/step2/bidirectional_survivors_binary.npz",
+      "/dev/shm/prng/step2/train_history.json",
+      "/dev/shm/prng/step2/holdout_history.json",
+      "18",
+      "{\"residue_mod_1\": 15, \"residue_mod_2\": 147, \"residue_mod_3\": 1403, \"max_offset\": 1, \"temporal_window_size\": 73, \"temporal_num_windows\": 6, \"min_confidence_threshold\": 0.11138261281307459, \"hidden_layers\": \"512_256_128\", \"dropout\": 0.16015363289486353, \"learning_rate\": 0.0004952329614439874, \"batch_size\": 128, \"sample_size\": 450, \"optuna_trial_number\": 18}",
+      "--optuna-study-name",
+      "scorer_meta_opt_1798218253",
+      "--optuna-study-db",
+      "sqlite:///./optuna_studies/scorer_meta_opt_1798218253.db",
+      "--per-study-results"
+    ],
+    "expected_output": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0018.json",
+    "timeout": 3600
+  },
+  {
+    "job_id": "scorer_trial_19",
+    "analysis_type": "script",
+    "script": "scorer_trial_worker.py",
+    "args": [
+      "/dev/shm/prng/step2/bidirectional_survivors_binary.npz",
+      "/dev/shm/prng/step2/train_history.json",
+      "/dev/shm/prng/step2/holdout_history.json",
+      "19",
+      "{\"residue_mod_1\": 8, \"residue_mod_2\": 140, \"residue_mod_3\": 944, \"max_offset\": 10, \"temporal_window_size\": 97, \"temporal_num_windows\": 10, \"min_confidence_threshold\": 0.09679439154206214, \"hidden_layers\": \"512_256_128\", \"dropout\": 0.10156288985142092, \"learning_rate\": 0.0001107184368263238, \"batch_size\": 32, \"sample_size\": 450, \"optuna_trial_number\": 19}",
+      "--optuna-study-name",
+      "scorer_meta_opt_1798218253",
+      "--optuna-study-db",
+      "sqlite:///./optuna_studies/scorer_meta_opt_1798218253.db",
+      "--per-study-results"
+    ],
+    "expected_output": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0019.json",
+    "timeout": 3600
+  },
+  {
+    "job_id": "scorer_trial_20",
+    "analysis_type": "script",
+    "script": "scorer_trial_worker.py",
+    "args": [
+      "/dev/shm/prng/step2/bidirectional_survivors_binary.npz",
+      "/dev/shm/prng/step2/train_history.json",
+      "/dev/shm/prng/step2/holdout_history.json",
+      "20",
+      "{\"residue_mod_1\": 5, \"residue_mod_2\": 129, \"residue_mod_3\": 726, \"max_offset\": 6, \"temporal_window_size\": 62, \"temporal_num_windows\": 8, \"min_confidence_threshold\": 0.2434077986160751, \"hidden_layers\": \"512_256_128\", \"dropout\": 0.2722743889754465, \"learning_rate\": 0.00011207503484669668, \"batch_size\": 64, \"sample_size\": 450, \"optuna_trial_number\": 20}",
+      "--optuna-study-name",
+      "scorer_meta_opt_1798218253",
+      "--optuna-study-db",
+      "sqlite:///./optuna_studies/scorer_meta_opt_1798218253.db",
+      "--per-study-results"
+    ],
+    "expected_output": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0020.json",
+    "timeout": 3600
+  },
+  {
+    "job_id": "scorer_trial_21",
+    "analysis_type": "script",
+    "script": "scorer_trial_worker.py",
+    "args": [
+      "/dev/shm/prng/step2/bidirectional_survivors_binary.npz",
+      "/dev/shm/prng/step2/train_history.json",
+      "/dev/shm/prng/step2/holdout_history.json",
+      "21",
+      "{\"residue_mod_1\": 8, \"residue_mod_2\": 84, \"residue_mod_3\": 1177, \"max_offset\": 2, \"temporal_window_size\": 70, \"temporal_num_windows\": 8, \"min_confidence_threshold\": 0.09347798187194722, \"hidden_layers\": \"256_128_64\", \"dropout\": 0.22193330381159326, \"learning_rate\": 0.009497290012578723, \"batch_size\": 64, \"sample_size\": 450, \"optuna_trial_number\": 21}",
+      "--optuna-study-name",
+      "scorer_meta_opt_1798218253",
+      "--optuna-study-db",
+      "sqlite:///./optuna_studies/scorer_meta_opt_1798218253.db",
+      "--per-study-results"
+    ],
+    "expected_output": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0021.json",
+    "timeout": 3600
+  },
+  {
+    "job_id": "scorer_trial_22",
+    "analysis_type": "script",
+    "script": "scorer_trial_worker.py",
+    "args": [
+      "/dev/shm/prng/step2/bidirectional_survivors_binary.npz",
+      "/dev/shm/prng/step2/train_history.json",
+      "/dev/shm/prng/step2/holdout_history.json",
+      "22",
+      "{\"residue_mod_1\": 6, \"residue_mod_2\": 103, \"residue_mod_3\": 688, \"max_offset\": 3, \"temporal_window_size\": 73, \"temporal_num_windows\": 4, \"min_confidence_threshold\": 0.2092989528930861, \"hidden_layers\": \"512_256_128\", \"dropout\": 0.2974374915227206, \"learning_rate\": 0.008672211689402156, \"batch_size\": 32, \"sample_size\": 450, \"optuna_trial_number\": 22}",
+      "--optuna-study-name",
+      "scorer_meta_opt_1798218253",
+      "--optuna-study-db",
+      "sqlite:///./optuna_studies/scorer_meta_opt_1798218253.db",
+      "--per-study-results"
+    ],
+    "expected_output": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0022.json",
+    "timeout": 3600
+  },
+  {
+    "job_id": "scorer_trial_23",
+    "analysis_type": "script",
+    "script": "scorer_trial_worker.py",
+    "args": [
+      "/dev/shm/prng/step2/bidirectional_survivors_binary.npz",
+      "/dev/shm/prng/step2/train_history.json",
+      "/dev/shm/prng/step2/holdout_history.json",
+      "23",
+      "{\"residue_mod_1\": 18, \"residue_mod_2\": 90, \"residue_mod_3\": 1032, \"max_offset\": 2, \"temporal_window_size\": 71, \"temporal_num_windows\": 6, \"min_confidence_threshold\": 0.18737719916004286, \"hidden_layers\": \"256_128_64\", \"dropout\": 0.3991511213316642, \"learning_rate\": 0.00016175002286115056, \"batch_size\": 32, \"sample_size\": 450, \"optuna_trial_number\": 23}",
+      "--optuna-study-name",
+      "scorer_meta_opt_1798218253",
+      "--optuna-study-db",
+      "sqlite:///./optuna_studies/scorer_meta_opt_1798218253.db",
+      "--per-study-results"
+    ],
+    "expected_output": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0023.json",
+    "timeout": 3600
+  },
+  {
+    "job_id": "scorer_trial_24",
+    "analysis_type": "script",
+    "script": "scorer_trial_worker.py",
+    "args": [
+      "/dev/shm/prng/step2/bidirectional_survivors_binary.npz",
+      "/dev/shm/prng/step2/train_history.json",
+      "/dev/shm/prng/step2/holdout_history.json",
+      "24",
+      "{\"residue_mod_1\": 12, \"residue_mod_2\": 130, \"residue_mod_3\": 941, \"max_offset\": 10, \"temporal_window_size\": 62, \"temporal_num_windows\": 6, \"min_confidence_threshold\": 0.2228451655092853, \"hidden_layers\": \"512_256_128\", \"dropout\": 0.3046497318411543, \"learning_rate\": 0.0003865456382017191, \"batch_size\": 64, \"sample_size\": 450, \"optuna_trial_number\": 24}",
+      "--optuna-study-name",
+      "scorer_meta_opt_1798218253",
+      "--optuna-study-db",
+      "sqlite:///./optuna_studies/scorer_meta_opt_1798218253.db",
+      "--per-study-results"
+    ],
+    "expected_output": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0024.json",
+    "timeout": 3600
+  },
+  {
+    "job_id": "scorer_trial_25",
+    "analysis_type": "script",
+    "script": "scorer_trial_worker.py",
+    "args": [
+      "/dev/shm/prng/step2/bidirectional_survivors_binary.npz",
+      "/dev/shm/prng/step2/train_history.json",
+      "/dev/shm/prng/step2/holdout_history.json",
+      "25",
+      "{\"residue_mod_1\": 5, \"residue_mod_2\": 122, \"residue_mod_3\": 1410, \"max_offset\": 8, \"temporal_window_size\": 98, \"temporal_num_windows\": 9, \"min_confidence_threshold\": 0.11943936050478979, \"hidden_layers\": \"128_64\", \"dropout\": 0.2888021226909958, \"learning_rate\": 0.0012563163285772643, \"batch_size\": 64, \"sample_size\": 450, \"optuna_trial_number\": 25}",
+      "--optuna-study-name",
+      "scorer_meta_opt_1798218253",
+      "--optuna-study-db",
+      "sqlite:///./optuna_studies/scorer_meta_opt_1798218253.db",
+      "--per-study-results"
+    ],
+    "expected_output": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0025.json",
+    "timeout": 3600
+  },
+  {
+    "job_id": "scorer_trial_26",
+    "analysis_type": "script",
+    "script": "scorer_trial_worker.py",
+    "args": [
+      "/dev/shm/prng/step2/bidirectional_survivors_binary.npz",
+      "/dev/shm/prng/step2/train_history.json",
+      "/dev/shm/prng/step2/holdout_history.json",
+      "26",
+      "{\"residue_mod_1\": 20, \"residue_mod_2\": 118, \"residue_mod_3\": 744, \"max_offset\": 4, \"temporal_window_size\": 56, \"temporal_num_windows\": 9, \"min_confidence_threshold\": 0.20259609855142263, \"hidden_layers\": \"128_64\", \"dropout\": 0.22510749441723688, \"learning_rate\": 0.0009788074419855592, \"batch_size\": 32, \"sample_size\": 450, \"optuna_trial_number\": 26}",
+      "--optuna-study-name",
+      "scorer_meta_opt_1798218253",
+      "--optuna-study-db",
+      "sqlite:///./optuna_studies/scorer_meta_opt_1798218253.db",
+      "--per-study-results"
+    ],
+    "expected_output": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0026.json",
+    "timeout": 3600
+  },
+  {
+    "job_id": "scorer_trial_27",
+    "analysis_type": "script",
+    "script": "scorer_trial_worker.py",
+    "args": [
+      "/dev/shm/prng/step2/bidirectional_survivors_binary.npz",
+      "/dev/shm/prng/step2/train_history.json",
+      "/dev/shm/prng/step2/holdout_history.json",
+      "27",
+      "{\"residue_mod_1\": 17, \"residue_mod_2\": 115, \"residue_mod_3\": 935, \"max_offset\": 3, \"temporal_window_size\": 91, \"temporal_num_windows\": 10, \"min_confidence_threshold\": 0.13368451956888364, \"hidden_layers\": \"512_256_128\", \"dropout\": 0.28522291635260055, \"learning_rate\": 0.0008677818207148481, \"batch_size\": 128, \"sample_size\": 450, \"optuna_trial_number\": 27}",
+      "--optuna-study-name",
+      "scorer_meta_opt_1798218253",
+      "--optuna-study-db",
+      "sqlite:///./optuna_studies/scorer_meta_opt_1798218253.db",
+      "--per-study-results"
+    ],
+    "expected_output": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0027.json",
+    "timeout": 3600
+  },
+  {
+    "job_id": "scorer_trial_28",
+    "analysis_type": "script",
+    "script": "scorer_trial_worker.py",
+    "args": [
+      "/dev/shm/prng/step2/bidirectional_survivors_binary.npz",
+      "/dev/shm/prng/step2/train_history.json",
+      "/dev/shm/prng/step2/holdout_history.json",
+      "28",
+      "{\"residue_mod_1\": 11, \"residue_mod_2\": 62, \"residue_mod_3\": 1445, \"max_offset\": 1, \"temporal_window_size\": 82, \"temporal_num_windows\": 10, \"min_confidence_threshold\": 0.14299142213030938, \"hidden_layers\": \"256_128_64\", \"dropout\": 0.4794687100465608, \"learning_rate\": 0.0001430978663445839, \"batch_size\": 128, \"sample_size\": 450, \"optuna_trial_number\": 28}",
+      "--optuna-study-name",
+      "scorer_meta_opt_1798218253",
+      "--optuna-study-db",
+      "sqlite:///./optuna_studies/scorer_meta_opt_1798218253.db",
+      "--per-study-results"
+    ],
+    "expected_output": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0028.json",
+    "timeout": 3600
+  },
+  {
+    "job_id": "scorer_trial_29",
+    "analysis_type": "script",
+    "script": "scorer_trial_worker.py",
+    "args": [
+      "/dev/shm/prng/step2/bidirectional_survivors_binary.npz",
+      "/dev/shm/prng/step2/train_history.json",
+      "/dev/shm/prng/step2/holdout_history.json",
+      "29",
+      "{\"residue_mod_1\": 7, \"residue_mod_2\": 107, \"residue_mod_3\": 720, \"max_offset\": 7, \"temporal_window_size\": 75, \"temporal_num_windows\": 9, \"min_confidence_threshold\": 0.1679209148223743, \"hidden_layers\": \"256_128_64\", \"dropout\": 0.1064527823396762, \"learning_rate\": 0.00024413061898629886, \"batch_size\": 32, \"sample_size\": 450, \"optuna_trial_number\": 29}",
+      "--optuna-study-name",
+      "scorer_meta_opt_1798218253",
+      "--optuna-study-db",
+      "sqlite:///./optuna_studies/scorer_meta_opt_1798218253.db",
+      "--per-study-results"
+    ],
+    "expected_output": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0029.json",
+    "timeout": 3600
+  },
+  {
+    "job_id": "scorer_trial_30",
+    "analysis_type": "script",
+    "script": "scorer_trial_worker.py",
+    "args": [
+      "/dev/shm/prng/step2/bidirectional_survivors_binary.npz",
+      "/dev/shm/prng/step2/train_history.json",
+      "/dev/shm/prng/step2/holdout_history.json",
+      "30",
+      "{\"residue_mod_1\": 15, \"residue_mod_2\": 105, \"residue_mod_3\": 542, \"max_offset\": 11, \"temporal_window_size\": 99, \"temporal_num_windows\": 6, \"min_confidence_threshold\": 0.08634994615979548, \"hidden_layers\": \"128_64\", \"dropout\": 0.4249399816091157, \"learning_rate\": 0.0030995257189564375, \"batch_size\": 128, \"sample_size\": 450, \"optuna_trial_number\": 30}",
+      "--optuna-study-name",
+      "scorer_meta_opt_1798218253",
+      "--optuna-study-db",
+      "sqlite:///./optuna_studies/scorer_meta_opt_1798218253.db",
+      "--per-study-results"
+    ],
+    "expected_output": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0030.json",
+    "timeout": 3600
+  },
+  {
+    "job_id": "scorer_trial_31",
+    "analysis_type": "script",
+    "script": "scorer_trial_worker.py",
+    "args": [
+      "/dev/shm/prng/step2/bidirectional_survivors_binary.npz",
+      "/dev/shm/prng/step2/train_history.json",
+      "/dev/shm/prng/step2/holdout_history.json",
+      "31",
+      "{\"residue_mod_1\": 11, \"residue_mod_2\": 148, \"residue_mod_3\": 1408, \"max_offset\": 8, \"temporal_window_size\": 74, \"temporal_num_windows\": 9, \"min_confidence_threshold\": 0.05812733248580526, \"hidden_layers\": \"256_128_64\", \"dropout\": 0.4461148558163558, \"learning_rate\": 0.00016488311703060548, \"batch_size\": 128, \"sample_size\": 450, \"optuna_trial_number\": 31}",
+      "--optuna-study-name",
+      "scorer_meta_opt_1798218253",
+      "--optuna-study-db",
+      "sqlite:///./optuna_studies/scorer_meta_opt_1798218253.db",
+      "--per-study-results"
+    ],
+    "expected_output": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0031.json",
+    "timeout": 3600
+  },
+  {
+    "job_id": "scorer_trial_32",
+    "analysis_type": "script",
+    "script": "scorer_trial_worker.py",
+    "args": [
+      "/dev/shm/prng/step2/bidirectional_survivors_binary.npz",
+      "/dev/shm/prng/step2/train_history.json",
+      "/dev/shm/prng/step2/holdout_history.json",
+      "32",
+      "{\"residue_mod_1\": 13, \"residue_mod_2\": 88, \"residue_mod_3\": 699, \"max_offset\": 11, \"temporal_window_size\": 93, \"temporal_num_windows\": 4, \"min_confidence_threshold\": 0.06988500682927029, \"hidden_layers\": \"256_128_64\", \"dropout\": 0.14727926177855055, \"learning_rate\": 0.0058588077247605005, \"batch_size\": 128, \"sample_size\": 450, \"optuna_trial_number\": 32}",
+      "--optuna-study-name",
+      "scorer_meta_opt_1798218253",
+      "--optuna-study-db",
+      "sqlite:///./optuna_studies/scorer_meta_opt_1798218253.db",
+      "--per-study-results"
+    ],
+    "expected_output": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0032.json",
+    "timeout": 3600
+  },
+  {
+    "job_id": "scorer_trial_33",
+    "analysis_type": "script",
+    "script": "scorer_trial_worker.py",
+    "args": [
+      "/dev/shm/prng/step2/bidirectional_survivors_binary.npz",
+      "/dev/shm/prng/step2/train_history.json",
+      "/dev/shm/prng/step2/holdout_history.json",
+      "33",
+      "{\"residue_mod_1\": 15, \"residue_mod_2\": 87, \"residue_mod_3\": 664, \"max_offset\": 12, \"temporal_window_size\": 68, \"temporal_num_windows\": 5, \"min_confidence_threshold\": 0.15306861631258312, \"hidden_layers\": \"512_256_128\", \"dropout\": 0.15458266392644593, \"learning_rate\": 0.0009872216019253554, \"batch_size\": 64, \"sample_size\": 450, \"optuna_trial_number\": 33}",
+      "--optuna-study-name",
+      "scorer_meta_opt_1798218253",
+      "--optuna-study-db",
+      "sqlite:///./optuna_studies/scorer_meta_opt_1798218253.db",
+      "--per-study-results"
+    ],
+    "expected_output": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0033.json",
+    "timeout": 3600
+  },
+  {
+    "job_id": "scorer_trial_34",
+    "analysis_type": "script",
+    "script": "scorer_trial_worker.py",
+    "args": [
+      "/dev/shm/prng/step2/bidirectional_survivors_binary.npz",
+      "/dev/shm/prng/step2/train_history.json",
+      "/dev/shm/prng/step2/holdout_history.json",
+      "34",
+      "{\"residue_mod_1\": 18, \"residue_mod_2\": 131, \"residue_mod_3\": 1388, \"max_offset\": 8, \"temporal_window_size\": 61, \"temporal_num_windows\": 5, \"min_confidence_threshold\": 0.11329323188106968, \"hidden_layers\": \"512_256_128\", \"dropout\": 0.2003965399530106, \"learning_rate\": 0.000701593279797493, \"batch_size\": 32, \"sample_size\": 450, \"optuna_trial_number\": 34}",
+      "--optuna-study-name",
+      "scorer_meta_opt_1798218253",
+      "--optuna-study-db",
+      "sqlite:///./optuna_studies/scorer_meta_opt_1798218253.db",
+      "--per-study-results"
+    ],
+    "expected_output": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0034.json",
+    "timeout": 3600
+  },
+  {
+    "job_id": "scorer_trial_35",
+    "analysis_type": "script",
+    "script": "scorer_trial_worker.py",
+    "args": [
+      "/dev/shm/prng/step2/bidirectional_survivors_binary.npz",
+      "/dev/shm/prng/step2/train_history.json",
+      "/dev/shm/prng/step2/holdout_history.json",
+      "35",
+      "{\"residue_mod_1\": 12, \"residue_mod_2\": 95, \"residue_mod_3\": 907, \"max_offset\": 11, \"temporal_window_size\": 62, \"temporal_num_windows\": 8, \"min_confidence_threshold\": 0.1667067283863266, \"hidden_layers\": \"128_64\", \"dropout\": 0.41710842946696103, \"learning_rate\": 0.00010339418840103837, \"batch_size\": 128, \"sample_size\": 450, \"optuna_trial_number\": 35}",
+      "--optuna-study-name",
+      "scorer_meta_opt_1798218253",
+      "--optuna-study-db",
+      "sqlite:///./optuna_studies/scorer_meta_opt_1798218253.db",
+      "--per-study-results"
+    ],
+    "expected_output": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0035.json",
+    "timeout": 3600
+  },
+  {
+    "job_id": "scorer_trial_36",
+    "analysis_type": "script",
+    "script": "scorer_trial_worker.py",
+    "args": [
+      "/dev/shm/prng/step2/bidirectional_survivors_binary.npz",
+      "/dev/shm/prng/step2/train_history.json",
+      "/dev/shm/prng/step2/holdout_history.json",
+      "36",
+      "{\"residue_mod_1\": 12, \"residue_mod_2\": 139, \"residue_mod_3\": 1074, \"max_offset\": 13, \"temporal_window_size\": 75, \"temporal_num_windows\": 5, \"min_confidence_threshold\": 0.23359224227756176, \"hidden_layers\": \"256_128_64\", \"dropout\": 0.1643686541412051, \"learning_rate\": 0.0008937287516840947, \"batch_size\": 32, \"sample_size\": 450, \"optuna_trial_number\": 36}",
+      "--optuna-study-name",
+      "scorer_meta_opt_1798218253",
+      "--optuna-study-db",
+      "sqlite:///./optuna_studies/scorer_meta_opt_1798218253.db",
+      "--per-study-results"
+    ],
+    "expected_output": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0036.json",
+    "timeout": 3600
+  },
+  {
+    "job_id": "scorer_trial_37",
+    "analysis_type": "script",
+    "script": "scorer_trial_worker.py",
+    "args": [
+      "/dev/shm/prng/step2/bidirectional_survivors_binary.npz",
+      "/dev/shm/prng/step2/train_history.json",
+      "/dev/shm/prng/step2/holdout_history.json",
+      "37",
+      "{\"residue_mod_1\": 18, \"residue_mod_2\": 133, \"residue_mod_3\": 755, \"max_offset\": 5, \"temporal_window_size\": 77, \"temporal_num_windows\": 5, \"min_confidence_threshold\": 0.09309221242154947, \"hidden_layers\": \"256_128_64\", \"dropout\": 0.35086093086652603, \"learning_rate\": 0.0002114437167582958, \"batch_size\": 128, \"sample_size\": 450, \"optuna_trial_number\": 37}",
+      "--optuna-study-name",
+      "scorer_meta_opt_1798218253",
+      "--optuna-study-db",
+      "sqlite:///./optuna_studies/scorer_meta_opt_1798218253.db",
+      "--per-study-results"
+    ],
+    "expected_output": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0037.json",
+    "timeout": 3600
+  },
+  {
+    "job_id": "scorer_trial_38",
+    "analysis_type": "script",
+    "script": "scorer_trial_worker.py",
+    "args": [
+      "/dev/shm/prng/step2/bidirectional_survivors_binary.npz",
+      "/dev/shm/prng/step2/train_history.json",
+      "/dev/shm/prng/step2/holdout_history.json",
+      "38",
+      "{\"residue_mod_1\": 10, \"residue_mod_2\": 148, \"residue_mod_3\": 1037, \"max_offset\": 10, \"temporal_window_size\": 93, \"temporal_num_windows\": 5, \"min_confidence_threshold\": 0.17146465616958823, \"hidden_layers\": \"512_256_128\", \"dropout\": 0.47100956429775553, \"learning_rate\": 0.00022787498081772463, \"batch_size\": 32, \"sample_size\": 450, \"optuna_trial_number\": 38}",
+      "--optuna-study-name",
+      "scorer_meta_opt_1798218253",
+      "--optuna-study-db",
+      "sqlite:///./optuna_studies/scorer_meta_opt_1798218253.db",
+      "--per-study-results"
+    ],
+    "expected_output": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0038.json",
+    "timeout": 3600
+  },
+  {
+    "job_id": "scorer_trial_39",
+    "analysis_type": "script",
+    "script": "scorer_trial_worker.py",
+    "args": [
+      "/dev/shm/prng/step2/bidirectional_survivors_binary.npz",
+      "/dev/shm/prng/step2/train_history.json",
+      "/dev/shm/prng/step2/holdout_history.json",
+      "39",
+      "{\"residue_mod_1\": 15, \"residue_mod_2\": 120, \"residue_mod_3\": 748, \"max_offset\": 2, \"temporal_window_size\": 75, \"temporal_num_windows\": 9, \"min_confidence_threshold\": 0.16452378388244374, \"hidden_layers\": \"128_64\", \"dropout\": 0.36775967231021167, \"learning_rate\": 0.00013178040168201387, \"batch_size\": 128, \"sample_size\": 450, \"optuna_trial_number\": 39}",
+      "--optuna-study-name",
+      "scorer_meta_opt_1798218253",
+      "--optuna-study-db",
+      "sqlite:///./optuna_studies/scorer_meta_opt_1798218253.db",
+      "--per-study-results"
+    ],
+    "expected_output": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0039.json",
+    "timeout": 3600
+  },
+  {
+    "job_id": "scorer_trial_40",
+    "analysis_type": "script",
+    "script": "scorer_trial_worker.py",
+    "args": [
+      "/dev/shm/prng/step2/bidirectional_survivors_binary.npz",
+      "/dev/shm/prng/step2/train_history.json",
+      "/dev/shm/prng/step2/holdout_history.json",
+      "40",
+      "{\"residue_mod_1\": 10, \"residue_mod_2\": 63, \"residue_mod_3\": 1074, \"max_offset\": 4, \"temporal_window_size\": 89, \"temporal_num_windows\": 3, \"min_confidence_threshold\": 0.1824131491296177, \"hidden_layers\": \"256_128_64\", \"dropout\": 0.2982515991732846, \"learning_rate\": 0.004110911782996526, \"batch_size\": 32, \"sample_size\": 450, \"optuna_trial_number\": 40}",
+      "--optuna-study-name",
+      "scorer_meta_opt_1798218253",
+      "--optuna-study-db",
+      "sqlite:///./optuna_studies/scorer_meta_opt_1798218253.db",
+      "--per-study-results"
+    ],
+    "expected_output": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0040.json",
+    "timeout": 3600
+  },
+  {
+    "job_id": "scorer_trial_41",
+    "analysis_type": "script",
+    "script": "scorer_trial_worker.py",
+    "args": [
+      "/dev/shm/prng/step2/bidirectional_survivors_binary.npz",
+      "/dev/shm/prng/step2/train_history.json",
+      "/dev/shm/prng/step2/holdout_history.json",
+      "41",
+      "{\"residue_mod_1\": 5, \"residue_mod_2\": 53, \"residue_mod_3\": 1143, \"max_offset\": 15, \"temporal_window_size\": 64, \"temporal_num_windows\": 3, \"min_confidence_threshold\": 0.061827733897174, \"hidden_layers\": \"128_64\", \"dropout\": 0.16384061261443988, \"learning_rate\": 0.0008539035941347692, \"batch_size\": 128, \"sample_size\": 450, \"optuna_trial_number\": 41}",
+      "--optuna-study-name",
+      "scorer_meta_opt_1798218253",
+      "--optuna-study-db",
+      "sqlite:///./optuna_studies/scorer_meta_opt_1798218253.db",
+      "--per-study-results"
+    ],
+    "expected_output": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0041.json",
+    "timeout": 3600
+  },
+  {
+    "job_id": "scorer_trial_42",
+    "analysis_type": "script",
+    "script": "scorer_trial_worker.py",
+    "args": [
+      "/dev/shm/prng/step2/bidirectional_survivors_binary.npz",
+      "/dev/shm/prng/step2/train_history.json",
+      "/dev/shm/prng/step2/holdout_history.json",
+      "42",
+      "{\"residue_mod_1\": 19, \"residue_mod_2\": 105, \"residue_mod_3\": 896, \"max_offset\": 8, \"temporal_window_size\": 54, \"temporal_num_windows\": 10, \"min_confidence_threshold\": 0.14443804248667685, \"hidden_layers\": \"256_128_64\", \"dropout\": 0.389947170350215, \"learning_rate\": 0.001839215153077644, \"batch_size\": 128, \"sample_size\": 450, \"optuna_trial_number\": 42}",
+      "--optuna-study-name",
+      "scorer_meta_opt_1798218253",
+      "--optuna-study-db",
+      "sqlite:///./optuna_studies/scorer_meta_opt_1798218253.db",
+      "--per-study-results"
+    ],
+    "expected_output": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0042.json",
+    "timeout": 3600
+  },
+  {
+    "job_id": "scorer_trial_43",
+    "analysis_type": "script",
+    "script": "scorer_trial_worker.py",
+    "args": [
+      "/dev/shm/prng/step2/bidirectional_survivors_binary.npz",
+      "/dev/shm/prng/step2/train_history.json",
+      "/dev/shm/prng/step2/holdout_history.json",
+      "43",
+      "{\"residue_mod_1\": 19, \"residue_mod_2\": 77, \"residue_mod_3\": 1208, \"max_offset\": 12, \"temporal_window_size\": 79, \"temporal_num_windows\": 5, \"min_confidence_threshold\": 0.2156899643440663, \"hidden_layers\": \"128_64\", \"dropout\": 0.33351872555840534, \"learning_rate\": 0.0011696162198758123, \"batch_size\": 128, \"sample_size\": 450, \"optuna_trial_number\": 43}",
+      "--optuna-study-name",
+      "scorer_meta_opt_1798218253",
+      "--optuna-study-db",
+      "sqlite:///./optuna_studies/scorer_meta_opt_1798218253.db",
+      "--per-study-results"
+    ],
+    "expected_output": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0043.json",
+    "timeout": 3600
+  },
+  {
+    "job_id": "scorer_trial_44",
+    "analysis_type": "script",
+    "script": "scorer_trial_worker.py",
+    "args": [
+      "/dev/shm/prng/step2/bidirectional_survivors_binary.npz",
+      "/dev/shm/prng/step2/train_history.json",
+      "/dev/shm/prng/step2/holdout_history.json",
+      "44",
+      "{\"residue_mod_1\": 13, \"residue_mod_2\": 137, \"residue_mod_3\": 1231, \"max_offset\": 4, \"temporal_window_size\": 100, \"temporal_num_windows\": 5, \"min_confidence_threshold\": 0.18934398519565482, \"hidden_layers\": \"512_256_128\", \"dropout\": 0.2556418980045672, \"learning_rate\": 0.0001306922626143569, \"batch_size\": 128, \"sample_size\": 450, \"optuna_trial_number\": 44}",
+      "--optuna-study-name",
+      "scorer_meta_opt_1798218253",
+      "--optuna-study-db",
+      "sqlite:///./optuna_studies/scorer_meta_opt_1798218253.db",
+      "--per-study-results"
+    ],
+    "expected_output": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0044.json",
+    "timeout": 3600
+  },
+  {
+    "job_id": "scorer_trial_45",
+    "analysis_type": "script",
+    "script": "scorer_trial_worker.py",
+    "args": [
+      "/dev/shm/prng/step2/bidirectional_survivors_binary.npz",
+      "/dev/shm/prng/step2/train_history.json",
+      "/dev/shm/prng/step2/holdout_history.json",
+      "45",
+      "{\"residue_mod_1\": 13, \"residue_mod_2\": 140, \"residue_mod_3\": 1039, \"max_offset\": 1, \"temporal_window_size\": 85, \"temporal_num_windows\": 7, \"min_confidence_threshold\": 0.16227895763359426, \"hidden_layers\": \"128_64\", \"dropout\": 0.3272131058217192, \"learning_rate\": 0.0007912153518704988, \"batch_size\": 128, \"sample_size\": 450, \"optuna_trial_number\": 45}",
+      "--optuna-study-name",
+      "scorer_meta_opt_1798218253",
+      "--optuna-study-db",
+      "sqlite:///./optuna_studies/scorer_meta_opt_1798218253.db",
+      "--per-study-results"
+    ],
+    "expected_output": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0045.json",
+    "timeout": 3600
+  },
+  {
+    "job_id": "scorer_trial_46",
+    "analysis_type": "script",
+    "script": "scorer_trial_worker.py",
+    "args": [
+      "/dev/shm/prng/step2/bidirectional_survivors_binary.npz",
+      "/dev/shm/prng/step2/train_history.json",
+      "/dev/shm/prng/step2/holdout_history.json",
+      "46",
+      "{\"residue_mod_1\": 5, \"residue_mod_2\": 136, \"residue_mod_3\": 1490, \"max_offset\": 1, \"temporal_window_size\": 66, \"temporal_num_windows\": 3, \"min_confidence_threshold\": 0.23754067258949457, \"hidden_layers\": \"512_256_128\", \"dropout\": 0.3279389540393714, \"learning_rate\": 0.0005419478904824744, \"batch_size\": 128, \"sample_size\": 450, \"optuna_trial_number\": 46}",
+      "--optuna-study-name",
+      "scorer_meta_opt_1798218253",
+      "--optuna-study-db",
+      "sqlite:///./optuna_studies/scorer_meta_opt_1798218253.db",
+      "--per-study-results"
+    ],
+    "expected_output": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0046.json",
+    "timeout": 3600
+  },
+  {
+    "job_id": "scorer_trial_47",
+    "analysis_type": "script",
+    "script": "scorer_trial_worker.py",
+    "args": [
+      "/dev/shm/prng/step2/bidirectional_survivors_binary.npz",
+      "/dev/shm/prng/step2/train_history.json",
+      "/dev/shm/prng/step2/holdout_history.json",
+      "47",
+      "{\"residue_mod_1\": 14, \"residue_mod_2\": 144, \"residue_mod_3\": 1365, \"max_offset\": 13, \"temporal_window_size\": 87, \"temporal_num_windows\": 3, \"min_confidence_threshold\": 0.18429195868019638, \"hidden_layers\": \"256_128_64\", \"dropout\": 0.10391176729813126, \"learning_rate\": 0.00010282256919692584, \"batch_size\": 128, \"sample_size\": 450, \"optuna_trial_number\": 47}",
+      "--optuna-study-name",
+      "scorer_meta_opt_1798218253",
+      "--optuna-study-db",
+      "sqlite:///./optuna_studies/scorer_meta_opt_1798218253.db",
+      "--per-study-results"
+    ],
+    "expected_output": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0047.json",
+    "timeout": 3600
+  },
+  {
+    "job_id": "scorer_trial_48",
+    "analysis_type": "script",
+    "script": "scorer_trial_worker.py",
+    "args": [
+      "/dev/shm/prng/step2/bidirectional_survivors_binary.npz",
+      "/dev/shm/prng/step2/train_history.json",
+      "/dev/shm/prng/step2/holdout_history.json",
+      "48",
+      "{\"residue_mod_1\": 14, \"residue_mod_2\": 113, \"residue_mod_3\": 1369, \"max_offset\": 6, \"temporal_window_size\": 56, \"temporal_num_windows\": 6, \"min_confidence_threshold\": 0.1512859610382119, \"hidden_layers\": \"256_128_64\", \"dropout\": 0.4002153276132283, \"learning_rate\": 0.00018706547357789615, \"batch_size\": 64, \"sample_size\": 450, \"optuna_trial_number\": 48}",
+      "--optuna-study-name",
+      "scorer_meta_opt_1798218253",
+      "--optuna-study-db",
+      "sqlite:///./optuna_studies/scorer_meta_opt_1798218253.db",
+      "--per-study-results"
+    ],
+    "expected_output": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0048.json",
+    "timeout": 3600
+  },
+  {
+    "job_id": "scorer_trial_49",
+    "analysis_type": "script",
+    "script": "scorer_trial_worker.py",
+    "args": [
+      "/dev/shm/prng/step2/bidirectional_survivors_binary.npz",
+      "/dev/shm/prng/step2/train_history.json",
+      "/dev/shm/prng/step2/holdout_history.json",
+      "49",
+      "{\"residue_mod_1\": 7, \"residue_mod_2\": 133, \"residue_mod_3\": 622, \"max_offset\": 3, \"temporal_window_size\": 56, \"temporal_num_windows\": 7, \"min_confidence_threshold\": 0.10262133984179118, \"hidden_layers\": \"256_128_64\", \"dropout\": 0.36496584195198967, \"learning_rate\": 0.0003233880445770729, \"batch_size\": 64, \"sample_size\": 450, \"optuna_trial_number\": 49}",
+      "--optuna-study-name",
+      "scorer_meta_opt_1798218253",
+      "--optuna-study-db",
+      "sqlite:///./optuna_studies/scorer_meta_opt_1798218253.db",
+      "--per-study-results"
+    ],
+    "expected_output": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0049.json",
+    "timeout": 3600
+  },
+  {
+    "job_id": "scorer_trial_50",
+    "analysis_type": "script",
+    "script": "scorer_trial_worker.py",
+    "args": [
+      "/dev/shm/prng/step2/bidirectional_survivors_binary.npz",
+      "/dev/shm/prng/step2/train_history.json",
+      "/dev/shm/prng/step2/holdout_history.json",
+      "50",
+      "{\"residue_mod_1\": 6, \"residue_mod_2\": 121, \"residue_mod_3\": 1176, \"max_offset\": 7, \"temporal_window_size\": 90, \"temporal_num_windows\": 3, \"min_confidence_threshold\": 0.16902060349731476, \"hidden_layers\": \"256_128_64\", \"dropout\": 0.22321744882594713, \"learning_rate\": 0.00019966551183761498, \"batch_size\": 64, \"sample_size\": 450, \"optuna_trial_number\": 50}",
+      "--optuna-study-name",
+      "scorer_meta_opt_1798218253",
+      "--optuna-study-db",
+      "sqlite:///./optuna_studies/scorer_meta_opt_1798218253.db",
+      "--per-study-results"
+    ],
+    "expected_output": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0050.json",
+    "timeout": 3600
+  },
+  {
+    "job_id": "scorer_trial_51",
+    "analysis_type": "script",
+    "script": "scorer_trial_worker.py",
+    "args": [
+      "/dev/shm/prng/step2/bidirectional_survivors_binary.npz",
+      "/dev/shm/prng/step2/train_history.json",
+      "/dev/shm/prng/step2/holdout_history.json",
+      "51",
+      "{\"residue_mod_1\": 7, \"residue_mod_2\": 130, \"residue_mod_3\": 1449, \"max_offset\": 1, \"temporal_window_size\": 72, \"temporal_num_windows\": 8, \"min_confidence_threshold\": 0.2089032863400816, \"hidden_layers\": \"128_64\", \"dropout\": 0.4102728313794145, \"learning_rate\": 0.0008603935064113863, \"batch_size\": 64, \"sample_size\": 450, \"optuna_trial_number\": 51}",
+      "--optuna-study-name",
+      "scorer_meta_opt_1798218253",
+      "--optuna-study-db",
+      "sqlite:///./optuna_studies/scorer_meta_opt_1798218253.db",
+      "--per-study-results"
+    ],
+    "expected_output": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0051.json",
+    "timeout": 3600
+  },
+  {
+    "job_id": "scorer_trial_52",
+    "analysis_type": "script",
+    "script": "scorer_trial_worker.py",
+    "args": [
+      "/dev/shm/prng/step2/bidirectional_survivors_binary.npz",
+      "/dev/shm/prng/step2/train_history.json",
+      "/dev/shm/prng/step2/holdout_history.json",
+      "52",
+      "{\"residue_mod_1\": 14, \"residue_mod_2\": 112, \"residue_mod_3\": 1022, \"max_offset\": 10, \"temporal_window_size\": 99, \"temporal_num_windows\": 8, \"min_confidence_threshold\": 0.08994697710639757, \"hidden_layers\": \"512_256_128\", \"dropout\": 0.4174782871706454, \"learning_rate\": 0.00021405108789676673, \"batch_size\": 64, \"sample_size\": 450, \"optuna_trial_number\": 52}",
+      "--optuna-study-name",
+      "scorer_meta_opt_1798218253",
+      "--optuna-study-db",
+      "sqlite:///./optuna_studies/scorer_meta_opt_1798218253.db",
+      "--per-study-results"
+    ],
+    "expected_output": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0052.json",
+    "timeout": 3600
+  },
+  {
+    "job_id": "scorer_trial_53",
+    "analysis_type": "script",
+    "script": "scorer_trial_worker.py",
+    "args": [
+      "/dev/shm/prng/step2/bidirectional_survivors_binary.npz",
+      "/dev/shm/prng/step2/train_history.json",
+      "/dev/shm/prng/step2/holdout_history.json",
+      "53",
+      "{\"residue_mod_1\": 15, \"residue_mod_2\": 134, \"residue_mod_3\": 1324, \"max_offset\": 10, \"temporal_window_size\": 90, \"temporal_num_windows\": 7, \"min_confidence_threshold\": 0.16835516668196152, \"hidden_layers\": \"128_64\", \"dropout\": 0.24032466216519938, \"learning_rate\": 0.0016629593023159627, \"batch_size\": 64, \"sample_size\": 450, \"optuna_trial_number\": 53}",
+      "--optuna-study-name",
+      "scorer_meta_opt_1798218253",
+      "--optuna-study-db",
+      "sqlite:///./optuna_studies/scorer_meta_opt_1798218253.db",
+      "--per-study-results"
+    ],
+    "expected_output": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0053.json",
+    "timeout": 3600
+  },
+  {
+    "job_id": "scorer_trial_54",
+    "analysis_type": "script",
+    "script": "scorer_trial_worker.py",
+    "args": [
+      "/dev/shm/prng/step2/bidirectional_survivors_binary.npz",
+      "/dev/shm/prng/step2/train_history.json",
+      "/dev/shm/prng/step2/holdout_history.json",
+      "54",
+      "{\"residue_mod_1\": 9, \"residue_mod_2\": 117, \"residue_mod_3\": 560, \"max_offset\": 3, \"temporal_window_size\": 100, \"temporal_num_windows\": 7, \"min_confidence_threshold\": 0.07523644445937612, \"hidden_layers\": \"128_64\", \"dropout\": 0.12254051155288842, \"learning_rate\": 0.00024117894202993769, \"batch_size\": 64, \"sample_size\": 450, \"optuna_trial_number\": 54}",
+      "--optuna-study-name",
+      "scorer_meta_opt_1798218253",
+      "--optuna-study-db",
+      "sqlite:///./optuna_studies/scorer_meta_opt_1798218253.db",
+      "--per-study-results"
+    ],
+    "expected_output": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0054.json",
+    "timeout": 3600
+  },
+  {
+    "job_id": "scorer_trial_55",
+    "analysis_type": "script",
+    "script": "scorer_trial_worker.py",
+    "args": [
+      "/dev/shm/prng/step2/bidirectional_survivors_binary.npz",
+      "/dev/shm/prng/step2/train_history.json",
+      "/dev/shm/prng/step2/holdout_history.json",
+      "55",
+      "{\"residue_mod_1\": 16, \"residue_mod_2\": 114, \"residue_mod_3\": 1339, \"max_offset\": 4, \"temporal_window_size\": 86, \"temporal_num_windows\": 7, \"min_confidence_threshold\": 0.09612320323592344, \"hidden_layers\": \"512_256_128\", \"dropout\": 0.18388013376151446, \"learning_rate\": 0.00017055871444518172, \"batch_size\": 128, \"sample_size\": 450, \"optuna_trial_number\": 55}",
+      "--optuna-study-name",
+      "scorer_meta_opt_1798218253",
+      "--optuna-study-db",
+      "sqlite:///./optuna_studies/scorer_meta_opt_1798218253.db",
+      "--per-study-results"
+    ],
+    "expected_output": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0055.json",
+    "timeout": 3600
+  },
+  {
+    "job_id": "scorer_trial_56",
+    "analysis_type": "script",
+    "script": "scorer_trial_worker.py",
+    "args": [
+      "/dev/shm/prng/step2/bidirectional_survivors_binary.npz",
+      "/dev/shm/prng/step2/train_history.json",
+      "/dev/shm/prng/step2/holdout_history.json",
+      "56",
+      "{\"residue_mod_1\": 16, \"residue_mod_2\": 54, \"residue_mod_3\": 1216, \"max_offset\": 7, \"temporal_window_size\": 94, \"temporal_num_windows\": 10, \"min_confidence_threshold\": 0.12714241391146391, \"hidden_layers\": \"256_128_64\", \"dropout\": 0.476965407238496, \"learning_rate\": 0.00024833604652320623, \"batch_size\": 64, \"sample_size\": 450, \"optuna_trial_number\": 56}",
+      "--optuna-study-name",
+      "scorer_meta_opt_1798218253",
+      "--optuna-study-db",
+      "sqlite:///./optuna_studies/scorer_meta_opt_1798218253.db",
+      "--per-study-results"
+    ],
+    "expected_output": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0056.json",
+    "timeout": 3600
+  },
+  {
+    "job_id": "scorer_trial_57",
+    "analysis_type": "script",
+    "script": "scorer_trial_worker.py",
+    "args": [
+      "/dev/shm/prng/step2/bidirectional_survivors_binary.npz",
+      "/dev/shm/prng/step2/train_history.json",
+      "/dev/shm/prng/step2/holdout_history.json",
+      "57",
+      "{\"residue_mod_1\": 9, \"residue_mod_2\": 133, \"residue_mod_3\": 1366, \"max_offset\": 9, \"temporal_window_size\": 71, \"temporal_num_windows\": 9, \"min_confidence_threshold\": 0.2426658416528374, \"hidden_layers\": \"256_128_64\", \"dropout\": 0.27926989810611924, \"learning_rate\": 0.0002357032317177682, \"batch_size\": 32, \"sample_size\": 450, \"optuna_trial_number\": 57}",
+      "--optuna-study-name",
+      "scorer_meta_opt_1798218253",
+      "--optuna-study-db",
+      "sqlite:///./optuna_studies/scorer_meta_opt_1798218253.db",
+      "--per-study-results"
+    ],
+    "expected_output": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0057.json",
+    "timeout": 3600
+  },
+  {
+    "job_id": "scorer_trial_58",
+    "analysis_type": "script",
+    "script": "scorer_trial_worker.py",
+    "args": [
+      "/dev/shm/prng/step2/bidirectional_survivors_binary.npz",
+      "/dev/shm/prng/step2/train_history.json",
+      "/dev/shm/prng/step2/holdout_history.json",
+      "58",
+      "{\"residue_mod_1\": 11, \"residue_mod_2\": 74, \"residue_mod_3\": 1381, \"max_offset\": 14, \"temporal_window_size\": 51, \"temporal_num_windows\": 10, \"min_confidence_threshold\": 0.15345658380602184, \"hidden_layers\": \"256_128_64\", \"dropout\": 0.37059440996454207, \"learning_rate\": 0.0008327326083611064, \"batch_size\": 128, \"sample_size\": 450, \"optuna_trial_number\": 58}",
+      "--optuna-study-name",
+      "scorer_meta_opt_1798218253",
+      "--optuna-study-db",
+      "sqlite:///./optuna_studies/scorer_meta_opt_1798218253.db",
+      "--per-study-results"
+    ],
+    "expected_output": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0058.json",
+    "timeout": 3600
+  },
+  {
+    "job_id": "scorer_trial_59",
+    "analysis_type": "script",
+    "script": "scorer_trial_worker.py",
+    "args": [
+      "/dev/shm/prng/step2/bidirectional_survivors_binary.npz",
+      "/dev/shm/prng/step2/train_history.json",
+      "/dev/shm/prng/step2/holdout_history.json",
+      "59",
+      "{\"residue_mod_1\": 14, \"residue_mod_2\": 86, \"residue_mod_3\": 808, \"max_offset\": 10, \"temporal_window_size\": 89, \"temporal_num_windows\": 3, \"min_confidence_threshold\": 0.0958231992308417, \"hidden_layers\": \"128_64\", \"dropout\": 0.38080644121678275, \"learning_rate\": 0.004523903482587095, \"batch_size\": 64, \"sample_size\": 450, \"optuna_trial_number\": 59}",
+      "--optuna-study-name",
+      "scorer_meta_opt_1798218253",
+      "--optuna-study-db",
+      "sqlite:///./optuna_studies/scorer_meta_opt_1798218253.db",
+      "--per-study-results"
+    ],
+    "expected_output": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0059.json",
+    "timeout": 3600
+  },
+  {
+    "job_id": "scorer_trial_60",
+    "analysis_type": "script",
+    "script": "scorer_trial_worker.py",
+    "args": [
+      "/dev/shm/prng/step2/bidirectional_survivors_binary.npz",
+      "/dev/shm/prng/step2/train_history.json",
+      "/dev/shm/prng/step2/holdout_history.json",
+      "60",
+      "{\"residue_mod_1\": 6, \"residue_mod_2\": 88, \"residue_mod_3\": 519, \"max_offset\": 13, \"temporal_window_size\": 82, \"temporal_num_windows\": 3, \"min_confidence_threshold\": 0.16401835501929535, \"hidden_layers\": \"256_128_64\", \"dropout\": 0.3274401112878388, \"learning_rate\": 0.0007128861914694883, \"batch_size\": 128, \"sample_size\": 450, \"optuna_trial_number\": 60}",
+      "--optuna-study-name",
+      "scorer_meta_opt_1798218253",
+      "--optuna-study-db",
+      "sqlite:///./optuna_studies/scorer_meta_opt_1798218253.db",
+      "--per-study-results"
+    ],
+    "expected_output": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0060.json",
+    "timeout": 3600
+  },
+  {
+    "job_id": "scorer_trial_61",
+    "analysis_type": "script",
+    "script": "scorer_trial_worker.py",
+    "args": [
+      "/dev/shm/prng/step2/bidirectional_survivors_binary.npz",
+      "/dev/shm/prng/step2/train_history.json",
+      "/dev/shm/prng/step2/holdout_history.json",
+      "61",
+      "{\"residue_mod_1\": 5, \"residue_mod_2\": 137, \"residue_mod_3\": 1225, \"max_offset\": 12, \"temporal_window_size\": 66, \"temporal_num_windows\": 3, \"min_confidence_threshold\": 0.24518938553939584, \"hidden_layers\": \"256_128_64\", \"dropout\": 0.4530490878590909, \"learning_rate\": 0.005235594442504817, \"batch_size\": 64, \"sample_size\": 450, \"optuna_trial_number\": 61}",
+      "--optuna-study-name",
+      "scorer_meta_opt_1798218253",
+      "--optuna-study-db",
+      "sqlite:///./optuna_studies/scorer_meta_opt_1798218253.db",
+      "--per-study-results"
+    ],
+    "expected_output": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0061.json",
+    "timeout": 3600
+  },
+  {
+    "job_id": "scorer_trial_62",
+    "analysis_type": "script",
+    "script": "scorer_trial_worker.py",
+    "args": [
+      "/dev/shm/prng/step2/bidirectional_survivors_binary.npz",
+      "/dev/shm/prng/step2/train_history.json",
+      "/dev/shm/prng/step2/holdout_history.json",
+      "62",
+      "{\"residue_mod_1\": 18, \"residue_mod_2\": 83, \"residue_mod_3\": 534, \"max_offset\": 8, \"temporal_window_size\": 62, \"temporal_num_windows\": 5, \"min_confidence_threshold\": 0.2090069429879033, \"hidden_layers\": \"512_256_128\", \"dropout\": 0.4902327248795971, \"learning_rate\": 0.0001991967639574246, \"batch_size\": 32, \"sample_size\": 450, \"optuna_trial_number\": 62}",
+      "--optuna-study-name",
+      "scorer_meta_opt_1798218253",
+      "--optuna-study-db",
+      "sqlite:///./optuna_studies/scorer_meta_opt_1798218253.db",
+      "--per-study-results"
+    ],
+    "expected_output": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0062.json",
+    "timeout": 3600
+  },
+  {
+    "job_id": "scorer_trial_63",
+    "analysis_type": "script",
+    "script": "scorer_trial_worker.py",
+    "args": [
+      "/dev/shm/prng/step2/bidirectional_survivors_binary.npz",
+      "/dev/shm/prng/step2/train_history.json",
+      "/dev/shm/prng/step2/holdout_history.json",
+      "63",
+      "{\"residue_mod_1\": 12, \"residue_mod_2\": 75, \"residue_mod_3\": 1130, \"max_offset\": 7, \"temporal_window_size\": 77, \"temporal_num_windows\": 4, \"min_confidence_threshold\": 0.22825129414217799, \"hidden_layers\": \"512_256_128\", \"dropout\": 0.12319550139858007, \"learning_rate\": 0.0031577039406425387, \"batch_size\": 128, \"sample_size\": 450, \"optuna_trial_number\": 63}",
+      "--optuna-study-name",
+      "scorer_meta_opt_1798218253",
+      "--optuna-study-db",
+      "sqlite:///./optuna_studies/scorer_meta_opt_1798218253.db",
+      "--per-study-results"
+    ],
+    "expected_output": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0063.json",
+    "timeout": 3600
+  },
+  {
+    "job_id": "scorer_trial_64",
+    "analysis_type": "script",
+    "script": "scorer_trial_worker.py",
+    "args": [
+      "/dev/shm/prng/step2/bidirectional_survivors_binary.npz",
+      "/dev/shm/prng/step2/train_history.json",
+      "/dev/shm/prng/step2/holdout_history.json",
+      "64",
+      "{\"residue_mod_1\": 13, \"residue_mod_2\": 73, \"residue_mod_3\": 1154, \"max_offset\": 15, \"temporal_window_size\": 65, \"temporal_num_windows\": 7, \"min_confidence_threshold\": 0.06281149823197574, \"hidden_layers\": \"512_256_128\", \"dropout\": 0.20719945338055235, \"learning_rate\": 0.0036677363436240546, \"batch_size\": 64, \"sample_size\": 450, \"optuna_trial_number\": 64}",
+      "--optuna-study-name",
+      "scorer_meta_opt_1798218253",
+      "--optuna-study-db",
+      "sqlite:///./optuna_studies/scorer_meta_opt_1798218253.db",
+      "--per-study-results"
+    ],
+    "expected_output": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0064.json",
+    "timeout": 3600
+  },
+  {
+    "job_id": "scorer_trial_65",
+    "analysis_type": "script",
+    "script": "scorer_trial_worker.py",
+    "args": [
+      "/dev/shm/prng/step2/bidirectional_survivors_binary.npz",
+      "/dev/shm/prng/step2/train_history.json",
+      "/dev/shm/prng/step2/holdout_history.json",
+      "65",
+      "{\"residue_mod_1\": 12, \"residue_mod_2\": 70, \"residue_mod_3\": 957, \"max_offset\": 3, \"temporal_window_size\": 88, \"temporal_num_windows\": 7, \"min_confidence_threshold\": 0.07850823003687753, \"hidden_layers\": \"128_64\", \"dropout\": 0.15609149162223984, \"learning_rate\": 0.0010320826485666224, \"batch_size\": 32, \"sample_size\": 450, \"optuna_trial_number\": 65}",
+      "--optuna-study-name",
+      "scorer_meta_opt_1798218253",
+      "--optuna-study-db",
+      "sqlite:///./optuna_studies/scorer_meta_opt_1798218253.db",
+      "--per-study-results"
+    ],
+    "expected_output": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0065.json",
+    "timeout": 3600
+  },
+  {
+    "job_id": "scorer_trial_66",
+    "analysis_type": "script",
+    "script": "scorer_trial_worker.py",
+    "args": [
+      "/dev/shm/prng/step2/bidirectional_survivors_binary.npz",
+      "/dev/shm/prng/step2/train_history.json",
+      "/dev/shm/prng/step2/holdout_history.json",
+      "66",
+      "{\"residue_mod_1\": 13, \"residue_mod_2\": 121, \"residue_mod_3\": 938, \"max_offset\": 3, \"temporal_window_size\": 94, \"temporal_num_windows\": 7, \"min_confidence_threshold\": 0.19796313593421322, \"hidden_layers\": \"256_128_64\", \"dropout\": 0.46776510149737194, \"learning_rate\": 0.0017353114604923754, \"batch_size\": 128, \"sample_size\": 450, \"optuna_trial_number\": 66}",
+      "--optuna-study-name",
+      "scorer_meta_opt_1798218253",
+      "--optuna-study-db",
+      "sqlite:///./optuna_studies/scorer_meta_opt_1798218253.db",
+      "--per-study-results"
+    ],
+    "expected_output": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0066.json",
+    "timeout": 3600
+  },
+  {
+    "job_id": "scorer_trial_67",
+    "analysis_type": "script",
+    "script": "scorer_trial_worker.py",
+    "args": [
+      "/dev/shm/prng/step2/bidirectional_survivors_binary.npz",
+      "/dev/shm/prng/step2/train_history.json",
+      "/dev/shm/prng/step2/holdout_history.json",
+      "67",
+      "{\"residue_mod_1\": 11, \"residue_mod_2\": 115, \"residue_mod_3\": 1156, \"max_offset\": 3, \"temporal_window_size\": 84, \"temporal_num_windows\": 4, \"min_confidence_threshold\": 0.08845427857376534, \"hidden_layers\": \"128_64\", \"dropout\": 0.26290597676958255, \"learning_rate\": 0.0010098700101678147, \"batch_size\": 32, \"sample_size\": 450, \"optuna_trial_number\": 67}",
+      "--optuna-study-name",
+      "scorer_meta_opt_1798218253",
+      "--optuna-study-db",
+      "sqlite:///./optuna_studies/scorer_meta_opt_1798218253.db",
+      "--per-study-results"
+    ],
+    "expected_output": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0067.json",
+    "timeout": 3600
+  },
+  {
+    "job_id": "scorer_trial_68",
+    "analysis_type": "script",
+    "script": "scorer_trial_worker.py",
+    "args": [
+      "/dev/shm/prng/step2/bidirectional_survivors_binary.npz",
+      "/dev/shm/prng/step2/train_history.json",
+      "/dev/shm/prng/step2/holdout_history.json",
+      "68",
+      "{\"residue_mod_1\": 6, \"residue_mod_2\": 87, \"residue_mod_3\": 709, \"max_offset\": 6, \"temporal_window_size\": 80, \"temporal_num_windows\": 4, \"min_confidence_threshold\": 0.23590745817748776, \"hidden_layers\": \"512_256_128\", \"dropout\": 0.10119163476859683, \"learning_rate\": 0.007439940074045259, \"batch_size\": 128, \"sample_size\": 450, \"optuna_trial_number\": 68}",
+      "--optuna-study-name",
+      "scorer_meta_opt_1798218253",
+      "--optuna-study-db",
+      "sqlite:///./optuna_studies/scorer_meta_opt_1798218253.db",
+      "--per-study-results"
+    ],
+    "expected_output": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0068.json",
+    "timeout": 3600
+  },
+  {
+    "job_id": "scorer_trial_69",
+    "analysis_type": "script",
+    "script": "scorer_trial_worker.py",
+    "args": [
+      "/dev/shm/prng/step2/bidirectional_survivors_binary.npz",
+      "/dev/shm/prng/step2/train_history.json",
+      "/dev/shm/prng/step2/holdout_history.json",
+      "69",
+      "{\"residue_mod_1\": 20, \"residue_mod_2\": 87, \"residue_mod_3\": 835, \"max_offset\": 7, \"temporal_window_size\": 68, \"temporal_num_windows\": 7, \"min_confidence_threshold\": 0.21788805761063557, \"hidden_layers\": \"512_256_128\", \"dropout\": 0.41495666360143924, \"learning_rate\": 0.005869721359044859, \"batch_size\": 64, \"sample_size\": 450, \"optuna_trial_number\": 69}",
+      "--optuna-study-name",
+      "scorer_meta_opt_1798218253",
+      "--optuna-study-db",
+      "sqlite:///./optuna_studies/scorer_meta_opt_1798218253.db",
+      "--per-study-results"
+    ],
+    "expected_output": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0069.json",
+    "timeout": 3600
+  },
+  {
+    "job_id": "scorer_trial_70",
+    "analysis_type": "script",
+    "script": "scorer_trial_worker.py",
+    "args": [
+      "/dev/shm/prng/step2/bidirectional_survivors_binary.npz",
+      "/dev/shm/prng/step2/train_history.json",
+      "/dev/shm/prng/step2/holdout_history.json",
+      "70",
+      "{\"residue_mod_1\": 12, \"residue_mod_2\": 116, \"residue_mod_3\": 1194, \"max_offset\": 8, \"temporal_window_size\": 77, \"temporal_num_windows\": 3, \"min_confidence_threshold\": 0.17439615172707967, \"hidden_layers\": \"256_128_64\", \"dropout\": 0.1570345711536275, \"learning_rate\": 0.00393625113530303, \"batch_size\": 32, \"sample_size\": 450, \"optuna_trial_number\": 70}",
+      "--optuna-study-name",
+      "scorer_meta_opt_1798218253",
+      "--optuna-study-db",
+      "sqlite:///./optuna_studies/scorer_meta_opt_1798218253.db",
+      "--per-study-results"
+    ],
+    "expected_output": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0070.json",
+    "timeout": 3600
+  },
+  {
+    "job_id": "scorer_trial_71",
+    "analysis_type": "script",
+    "script": "scorer_trial_worker.py",
+    "args": [
+      "/dev/shm/prng/step2/bidirectional_survivors_binary.npz",
+      "/dev/shm/prng/step2/train_history.json",
+      "/dev/shm/prng/step2/holdout_history.json",
+      "71",
+      "{\"residue_mod_1\": 13, \"residue_mod_2\": 138, \"residue_mod_3\": 986, \"max_offset\": 9, \"temporal_window_size\": 60, \"temporal_num_windows\": 3, \"min_confidence_threshold\": 0.15052423991036096, \"hidden_layers\": \"128_64\", \"dropout\": 0.2187290937598183, \"learning_rate\": 0.00025615761789173004, \"batch_size\": 64, \"sample_size\": 450, \"optuna_trial_number\": 71}",
+      "--optuna-study-name",
+      "scorer_meta_opt_1798218253",
+      "--optuna-study-db",
+      "sqlite:///./optuna_studies/scorer_meta_opt_1798218253.db",
+      "--per-study-results"
+    ],
+    "expected_output": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0071.json",
+    "timeout": 3600
+  },
+  {
+    "job_id": "scorer_trial_72",
+    "analysis_type": "script",
+    "script": "scorer_trial_worker.py",
+    "args": [
+      "/dev/shm/prng/step2/bidirectional_survivors_binary.npz",
+      "/dev/shm/prng/step2/train_history.json",
+      "/dev/shm/prng/step2/holdout_history.json",
+      "72",
+      "{\"residue_mod_1\": 11, \"residue_mod_2\": 81, \"residue_mod_3\": 649, \"max_offset\": 14, \"temporal_window_size\": 92, \"temporal_num_windows\": 3, \"min_confidence_threshold\": 0.09973732334979885, \"hidden_layers\": \"512_256_128\", \"dropout\": 0.2523198250414588, \"learning_rate\": 0.0006149570682195378, \"batch_size\": 32, \"sample_size\": 450, \"optuna_trial_number\": 72}",
+      "--optuna-study-name",
+      "scorer_meta_opt_1798218253",
+      "--optuna-study-db",
+      "sqlite:///./optuna_studies/scorer_meta_opt_1798218253.db",
+      "--per-study-results"
+    ],
+    "expected_output": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0072.json",
+    "timeout": 3600
+  },
+  {
+    "job_id": "scorer_trial_73",
+    "analysis_type": "script",
+    "script": "scorer_trial_worker.py",
+    "args": [
+      "/dev/shm/prng/step2/bidirectional_survivors_binary.npz",
+      "/dev/shm/prng/step2/train_history.json",
+      "/dev/shm/prng/step2/holdout_history.json",
+      "73",
+      "{\"residue_mod_1\": 6, \"residue_mod_2\": 55, \"residue_mod_3\": 1197, \"max_offset\": 1, \"temporal_window_size\": 53, \"temporal_num_windows\": 5, \"min_confidence_threshold\": 0.14762179834018263, \"hidden_layers\": \"512_256_128\", \"dropout\": 0.4741882862689554, \"learning_rate\": 0.0018623774036175518, \"batch_size\": 64, \"sample_size\": 450, \"optuna_trial_number\": 73}",
+      "--optuna-study-name",
+      "scorer_meta_opt_1798218253",
+      "--optuna-study-db",
+      "sqlite:///./optuna_studies/scorer_meta_opt_1798218253.db",
+      "--per-study-results"
+    ],
+    "expected_output": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0073.json",
+    "timeout": 3600
+  },
+  {
+    "job_id": "scorer_trial_74",
+    "analysis_type": "script",
+    "script": "scorer_trial_worker.py",
+    "args": [
+      "/dev/shm/prng/step2/bidirectional_survivors_binary.npz",
+      "/dev/shm/prng/step2/train_history.json",
+      "/dev/shm/prng/step2/holdout_history.json",
+      "74",
+      "{\"residue_mod_1\": 19, \"residue_mod_2\": 135, \"residue_mod_3\": 565, \"max_offset\": 14, \"temporal_window_size\": 60, \"temporal_num_windows\": 9, \"min_confidence_threshold\": 0.07413685674834687, \"hidden_layers\": \"256_128_64\", \"dropout\": 0.1992266168527741, \"learning_rate\": 0.00021151915215063033, \"batch_size\": 128, \"sample_size\": 450, \"optuna_trial_number\": 74}",
+      "--optuna-study-name",
+      "scorer_meta_opt_1798218253",
+      "--optuna-study-db",
+      "sqlite:///./optuna_studies/scorer_meta_opt_1798218253.db",
+      "--per-study-results"
+    ],
+    "expected_output": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0074.json",
+    "timeout": 3600
+  },
+  {
+    "job_id": "scorer_trial_75",
+    "analysis_type": "script",
+    "script": "scorer_trial_worker.py",
+    "args": [
+      "/dev/shm/prng/step2/bidirectional_survivors_binary.npz",
+      "/dev/shm/prng/step2/train_history.json",
+      "/dev/shm/prng/step2/holdout_history.json",
+      "75",
+      "{\"residue_mod_1\": 17, \"residue_mod_2\": 95, \"residue_mod_3\": 1184, \"max_offset\": 10, \"temporal_window_size\": 99, \"temporal_num_windows\": 9, \"min_confidence_threshold\": 0.07587492650273864, \"hidden_layers\": \"128_64\", \"dropout\": 0.46099336616242015, \"learning_rate\": 0.00010601334587071056, \"batch_size\": 128, \"sample_size\": 450, \"optuna_trial_number\": 75}",
+      "--optuna-study-name",
+      "scorer_meta_opt_1798218253",
+      "--optuna-study-db",
+      "sqlite:///./optuna_studies/scorer_meta_opt_1798218253.db",
+      "--per-study-results"
+    ],
+    "expected_output": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0075.json",
+    "timeout": 3600
+  },
+  {
+    "job_id": "scorer_trial_76",
+    "analysis_type": "script",
+    "script": "scorer_trial_worker.py",
+    "args": [
+      "/dev/shm/prng/step2/bidirectional_survivors_binary.npz",
+      "/dev/shm/prng/step2/train_history.json",
+      "/dev/shm/prng/step2/holdout_history.json",
+      "76",
+      "{\"residue_mod_1\": 5, \"residue_mod_2\": 66, \"residue_mod_3\": 1018, \"max_offset\": 9, \"temporal_window_size\": 95, \"temporal_num_windows\": 10, \"min_confidence_threshold\": 0.13232196802439278, \"hidden_layers\": \"512_256_128\", \"dropout\": 0.12269938515664194, \"learning_rate\": 0.00037643348038781136, \"batch_size\": 64, \"sample_size\": 450, \"optuna_trial_number\": 76}",
+      "--optuna-study-name",
+      "scorer_meta_opt_1798218253",
+      "--optuna-study-db",
+      "sqlite:///./optuna_studies/scorer_meta_opt_1798218253.db",
+      "--per-study-results"
+    ],
+    "expected_output": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0076.json",
+    "timeout": 3600
+  },
+  {
+    "job_id": "scorer_trial_77",
+    "analysis_type": "script",
+    "script": "scorer_trial_worker.py",
+    "args": [
+      "/dev/shm/prng/step2/bidirectional_survivors_binary.npz",
+      "/dev/shm/prng/step2/train_history.json",
+      "/dev/shm/prng/step2/holdout_history.json",
+      "77",
+      "{\"residue_mod_1\": 12, \"residue_mod_2\": 59, \"residue_mod_3\": 1106, \"max_offset\": 15, \"temporal_window_size\": 70, \"temporal_num_windows\": 7, \"min_confidence_threshold\": 0.12225997680777748, \"hidden_layers\": \"128_64\", \"dropout\": 0.24150503405270154, \"learning_rate\": 0.00046856365158288614, \"batch_size\": 128, \"sample_size\": 450, \"optuna_trial_number\": 77}",
+      "--optuna-study-name",
+      "scorer_meta_opt_1798218253",
+      "--optuna-study-db",
+      "sqlite:///./optuna_studies/scorer_meta_opt_1798218253.db",
+      "--per-study-results"
+    ],
+    "expected_output": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0077.json",
+    "timeout": 3600
+  },
+  {
+    "job_id": "scorer_trial_78",
+    "analysis_type": "script",
+    "script": "scorer_trial_worker.py",
+    "args": [
+      "/dev/shm/prng/step2/bidirectional_survivors_binary.npz",
+      "/dev/shm/prng/step2/train_history.json",
+      "/dev/shm/prng/step2/holdout_history.json",
+      "78",
+      "{\"residue_mod_1\": 13, \"residue_mod_2\": 111, \"residue_mod_3\": 747, \"max_offset\": 3, \"temporal_window_size\": 50, \"temporal_num_windows\": 8, \"min_confidence_threshold\": 0.10581231362277531, \"hidden_layers\": \"128_64\", \"dropout\": 0.23484538254747084, \"learning_rate\": 0.0005598687978979729, \"batch_size\": 128, \"sample_size\": 450, \"optuna_trial_number\": 78}",
+      "--optuna-study-name",
+      "scorer_meta_opt_1798218253",
+      "--optuna-study-db",
+      "sqlite:///./optuna_studies/scorer_meta_opt_1798218253.db",
+      "--per-study-results"
+    ],
+    "expected_output": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0078.json",
+    "timeout": 3600
+  },
+  {
+    "job_id": "scorer_trial_79",
+    "analysis_type": "script",
+    "script": "scorer_trial_worker.py",
+    "args": [
+      "/dev/shm/prng/step2/bidirectional_survivors_binary.npz",
+      "/dev/shm/prng/step2/train_history.json",
+      "/dev/shm/prng/step2/holdout_history.json",
+      "79",
+      "{\"residue_mod_1\": 15, \"residue_mod_2\": 147, \"residue_mod_3\": 667, \"max_offset\": 4, \"temporal_window_size\": 92, \"temporal_num_windows\": 5, \"min_confidence_threshold\": 0.19387772466353143, \"hidden_layers\": \"512_256_128\", \"dropout\": 0.20233499437525163, \"learning_rate\": 0.0010139001693719714, \"batch_size\": 128, \"sample_size\": 450, \"optuna_trial_number\": 79}",
+      "--optuna-study-name",
+      "scorer_meta_opt_1798218253",
+      "--optuna-study-db",
+      "sqlite:///./optuna_studies/scorer_meta_opt_1798218253.db",
+      "--per-study-results"
+    ],
+    "expected_output": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0079.json",
+    "timeout": 3600
+  },
+  {
+    "job_id": "scorer_trial_80",
+    "analysis_type": "script",
+    "script": "scorer_trial_worker.py",
+    "args": [
+      "/dev/shm/prng/step2/bidirectional_survivors_binary.npz",
+      "/dev/shm/prng/step2/train_history.json",
+      "/dev/shm/prng/step2/holdout_history.json",
+      "80",
+      "{\"residue_mod_1\": 19, \"residue_mod_2\": 104, \"residue_mod_3\": 951, \"max_offset\": 12, \"temporal_window_size\": 70, \"temporal_num_windows\": 5, \"min_confidence_threshold\": 0.19961454080314628, \"hidden_layers\": \"128_64\", \"dropout\": 0.3486299175999036, \"learning_rate\": 0.00026358025571104063, \"batch_size\": 128, \"sample_size\": 450, \"optuna_trial_number\": 80}",
+      "--optuna-study-name",
+      "scorer_meta_opt_1798218253",
+      "--optuna-study-db",
+      "sqlite:///./optuna_studies/scorer_meta_opt_1798218253.db",
+      "--per-study-results"
+    ],
+    "expected_output": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0080.json",
+    "timeout": 3600
+  },
+  {
+    "job_id": "scorer_trial_81",
+    "analysis_type": "script",
+    "script": "scorer_trial_worker.py",
+    "args": [
+      "/dev/shm/prng/step2/bidirectional_survivors_binary.npz",
+      "/dev/shm/prng/step2/train_history.json",
+      "/dev/shm/prng/step2/holdout_history.json",
+      "81",
+      "{\"residue_mod_1\": 19, \"residue_mod_2\": 134, \"residue_mod_3\": 698, \"max_offset\": 4, \"temporal_window_size\": 83, \"temporal_num_windows\": 10, \"min_confidence_threshold\": 0.16502801893476132, \"hidden_layers\": \"256_128_64\", \"dropout\": 0.35616634262614166, \"learning_rate\": 0.00032518306274628353, \"batch_size\": 128, \"sample_size\": 450, \"optuna_trial_number\": 81}",
+      "--optuna-study-name",
+      "scorer_meta_opt_1798218253",
+      "--optuna-study-db",
+      "sqlite:///./optuna_studies/scorer_meta_opt_1798218253.db",
+      "--per-study-results"
+    ],
+    "expected_output": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0081.json",
+    "timeout": 3600
+  },
+  {
+    "job_id": "scorer_trial_82",
+    "analysis_type": "script",
+    "script": "scorer_trial_worker.py",
+    "args": [
+      "/dev/shm/prng/step2/bidirectional_survivors_binary.npz",
+      "/dev/shm/prng/step2/train_history.json",
+      "/dev/shm/prng/step2/holdout_history.json",
+      "82",
+      "{\"residue_mod_1\": 13, \"residue_mod_2\": 51, \"residue_mod_3\": 1457, \"max_offset\": 12, \"temporal_window_size\": 57, \"temporal_num_windows\": 10, \"min_confidence_threshold\": 0.20235991704224676, \"hidden_layers\": \"256_128_64\", \"dropout\": 0.11443832570409365, \"learning_rate\": 0.00010293961169923983, \"batch_size\": 128, \"sample_size\": 450, \"optuna_trial_number\": 82}",
+      "--optuna-study-name",
+      "scorer_meta_opt_1798218253",
+      "--optuna-study-db",
+      "sqlite:///./optuna_studies/scorer_meta_opt_1798218253.db",
+      "--per-study-results"
+    ],
+    "expected_output": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0082.json",
+    "timeout": 3600
+  },
+  {
+    "job_id": "scorer_trial_83",
+    "analysis_type": "script",
+    "script": "scorer_trial_worker.py",
+    "args": [
+      "/dev/shm/prng/step2/bidirectional_survivors_binary.npz",
+      "/dev/shm/prng/step2/train_history.json",
+      "/dev/shm/prng/step2/holdout_history.json",
+      "83",
+      "{\"residue_mod_1\": 10, \"residue_mod_2\": 77, \"residue_mod_3\": 901, \"max_offset\": 13, \"temporal_window_size\": 53, \"temporal_num_windows\": 4, \"min_confidence_threshold\": 0.22389642280758532, \"hidden_layers\": \"256_128_64\", \"dropout\": 0.4245593059124032, \"learning_rate\": 0.003889419109827622, \"batch_size\": 32, \"sample_size\": 450, \"optuna_trial_number\": 83}",
+      "--optuna-study-name",
+      "scorer_meta_opt_1798218253",
+      "--optuna-study-db",
+      "sqlite:///./optuna_studies/scorer_meta_opt_1798218253.db",
+      "--per-study-results"
+    ],
+    "expected_output": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0083.json",
+    "timeout": 3600
+  },
+  {
+    "job_id": "scorer_trial_84",
+    "analysis_type": "script",
+    "script": "scorer_trial_worker.py",
+    "args": [
+      "/dev/shm/prng/step2/bidirectional_survivors_binary.npz",
+      "/dev/shm/prng/step2/train_history.json",
+      "/dev/shm/prng/step2/holdout_history.json",
+      "84",
+      "{\"residue_mod_1\": 14, \"residue_mod_2\": 88, \"residue_mod_3\": 553, \"max_offset\": 11, \"temporal_window_size\": 84, \"temporal_num_windows\": 7, \"min_confidence_threshold\": 0.22258242448154314, \"hidden_layers\": \"256_128_64\", \"dropout\": 0.18132035943765776, \"learning_rate\": 0.0013714784885010215, \"batch_size\": 64, \"sample_size\": 450, \"optuna_trial_number\": 84}",
+      "--optuna-study-name",
+      "scorer_meta_opt_1798218253",
+      "--optuna-study-db",
+      "sqlite:///./optuna_studies/scorer_meta_opt_1798218253.db",
+      "--per-study-results"
+    ],
+    "expected_output": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0084.json",
+    "timeout": 3600
+  },
+  {
+    "job_id": "scorer_trial_85",
+    "analysis_type": "script",
+    "script": "scorer_trial_worker.py",
+    "args": [
+      "/dev/shm/prng/step2/bidirectional_survivors_binary.npz",
+      "/dev/shm/prng/step2/train_history.json",
+      "/dev/shm/prng/step2/holdout_history.json",
+      "85",
+      "{\"residue_mod_1\": 10, \"residue_mod_2\": 134, \"residue_mod_3\": 1500, \"max_offset\": 4, \"temporal_window_size\": 56, \"temporal_num_windows\": 7, \"min_confidence_threshold\": 0.2355672612649916, \"hidden_layers\": \"128_64\", \"dropout\": 0.17553750132371865, \"learning_rate\": 0.00011445895749484396, \"batch_size\": 128, \"sample_size\": 450, \"optuna_trial_number\": 85}",
+      "--optuna-study-name",
+      "scorer_meta_opt_1798218253",
+      "--optuna-study-db",
+      "sqlite:///./optuna_studies/scorer_meta_opt_1798218253.db",
+      "--per-study-results"
+    ],
+    "expected_output": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0085.json",
+    "timeout": 3600
+  },
+  {
+    "job_id": "scorer_trial_86",
+    "analysis_type": "script",
+    "script": "scorer_trial_worker.py",
+    "args": [
+      "/dev/shm/prng/step2/bidirectional_survivors_binary.npz",
+      "/dev/shm/prng/step2/train_history.json",
+      "/dev/shm/prng/step2/holdout_history.json",
+      "86",
+      "{\"residue_mod_1\": 20, \"residue_mod_2\": 83, \"residue_mod_3\": 1216, \"max_offset\": 8, \"temporal_window_size\": 92, \"temporal_num_windows\": 6, \"min_confidence_threshold\": 0.15399983100089004, \"hidden_layers\": \"128_64\", \"dropout\": 0.25183392482055733, \"learning_rate\": 0.00015019832869303084, \"batch_size\": 64, \"sample_size\": 450, \"optuna_trial_number\": 86}",
+      "--optuna-study-name",
+      "scorer_meta_opt_1798218253",
+      "--optuna-study-db",
+      "sqlite:///./optuna_studies/scorer_meta_opt_1798218253.db",
+      "--per-study-results"
+    ],
+    "expected_output": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0086.json",
+    "timeout": 3600
+  },
+  {
+    "job_id": "scorer_trial_87",
+    "analysis_type": "script",
+    "script": "scorer_trial_worker.py",
+    "args": [
+      "/dev/shm/prng/step2/bidirectional_survivors_binary.npz",
+      "/dev/shm/prng/step2/train_history.json",
+      "/dev/shm/prng/step2/holdout_history.json",
+      "87",
+      "{\"residue_mod_1\": 18, \"residue_mod_2\": 54, \"residue_mod_3\": 1277, \"max_offset\": 7, \"temporal_window_size\": 90, \"temporal_num_windows\": 3, \"min_confidence_threshold\": 0.05667978265552645, \"hidden_layers\": \"256_128_64\", \"dropout\": 0.3107275425834498, \"learning_rate\": 0.003087145458870477, \"batch_size\": 32, \"sample_size\": 450, \"optuna_trial_number\": 87}",
+      "--optuna-study-name",
+      "scorer_meta_opt_1798218253",
+      "--optuna-study-db",
+      "sqlite:///./optuna_studies/scorer_meta_opt_1798218253.db",
+      "--per-study-results"
+    ],
+    "expected_output": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0087.json",
+    "timeout": 3600
+  },
+  {
+    "job_id": "scorer_trial_88",
+    "analysis_type": "script",
+    "script": "scorer_trial_worker.py",
+    "args": [
+      "/dev/shm/prng/step2/bidirectional_survivors_binary.npz",
+      "/dev/shm/prng/step2/train_history.json",
+      "/dev/shm/prng/step2/holdout_history.json",
+      "88",
+      "{\"residue_mod_1\": 6, \"residue_mod_2\": 112, \"residue_mod_3\": 1092, \"max_offset\": 13, \"temporal_window_size\": 58, \"temporal_num_windows\": 3, \"min_confidence_threshold\": 0.06810878226003705, \"hidden_layers\": \"256_128_64\", \"dropout\": 0.36381194810941764, \"learning_rate\": 0.00571746241983583, \"batch_size\": 128, \"sample_size\": 450, \"optuna_trial_number\": 88}",
+      "--optuna-study-name",
+      "scorer_meta_opt_1798218253",
+      "--optuna-study-db",
+      "sqlite:///./optuna_studies/scorer_meta_opt_1798218253.db",
+      "--per-study-results"
+    ],
+    "expected_output": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0088.json",
+    "timeout": 3600
+  },
+  {
+    "job_id": "scorer_trial_89",
+    "analysis_type": "script",
+    "script": "scorer_trial_worker.py",
+    "args": [
+      "/dev/shm/prng/step2/bidirectional_survivors_binary.npz",
+      "/dev/shm/prng/step2/train_history.json",
+      "/dev/shm/prng/step2/holdout_history.json",
+      "89",
+      "{\"residue_mod_1\": 9, \"residue_mod_2\": 97, \"residue_mod_3\": 1037, \"max_offset\": 10, \"temporal_window_size\": 97, \"temporal_num_windows\": 4, \"min_confidence_threshold\": 0.11539448978955232, \"hidden_layers\": \"256_128_64\", \"dropout\": 0.3173558990050632, \"learning_rate\": 0.0066225774223227125, \"batch_size\": 32, \"sample_size\": 450, \"optuna_trial_number\": 89}",
+      "--optuna-study-name",
+      "scorer_meta_opt_1798218253",
+      "--optuna-study-db",
+      "sqlite:///./optuna_studies/scorer_meta_opt_1798218253.db",
+      "--per-study-results"
+    ],
+    "expected_output": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0089.json",
+    "timeout": 3600
+  },
+  {
+    "job_id": "scorer_trial_90",
+    "analysis_type": "script",
+    "script": "scorer_trial_worker.py",
+    "args": [
+      "/dev/shm/prng/step2/bidirectional_survivors_binary.npz",
+      "/dev/shm/prng/step2/train_history.json",
+      "/dev/shm/prng/step2/holdout_history.json",
+      "90",
+      "{\"residue_mod_1\": 18, \"residue_mod_2\": 134, \"residue_mod_3\": 1322, \"max_offset\": 4, \"temporal_window_size\": 63, \"temporal_num_windows\": 5, \"min_confidence_threshold\": 0.11101264304588782, \"hidden_layers\": \"512_256_128\", \"dropout\": 0.26688471953373677, \"learning_rate\": 0.0005778070214711958, \"batch_size\": 64, \"sample_size\": 450, \"optuna_trial_number\": 90}",
+      "--optuna-study-name",
+      "scorer_meta_opt_1798218253",
+      "--optuna-study-db",
+      "sqlite:///./optuna_studies/scorer_meta_opt_1798218253.db",
+      "--per-study-results"
+    ],
+    "expected_output": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0090.json",
+    "timeout": 3600
+  },
+  {
+    "job_id": "scorer_trial_91",
+    "analysis_type": "script",
+    "script": "scorer_trial_worker.py",
+    "args": [
+      "/dev/shm/prng/step2/bidirectional_survivors_binary.npz",
+      "/dev/shm/prng/step2/train_history.json",
+      "/dev/shm/prng/step2/holdout_history.json",
+      "91",
+      "{\"residue_mod_1\": 13, \"residue_mod_2\": 91, \"residue_mod_3\": 908, \"max_offset\": 7, \"temporal_window_size\": 55, \"temporal_num_windows\": 5, \"min_confidence_threshold\": 0.1669105666400495, \"hidden_layers\": \"128_64\", \"dropout\": 0.36964790059184083, \"learning_rate\": 0.00045194875687706013, \"batch_size\": 32, \"sample_size\": 450, \"optuna_trial_number\": 91}",
+      "--optuna-study-name",
+      "scorer_meta_opt_1798218253",
+      "--optuna-study-db",
+      "sqlite:///./optuna_studies/scorer_meta_opt_1798218253.db",
+      "--per-study-results"
+    ],
+    "expected_output": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0091.json",
+    "timeout": 3600
+  },
+  {
+    "job_id": "scorer_trial_92",
+    "analysis_type": "script",
+    "script": "scorer_trial_worker.py",
+    "args": [
+      "/dev/shm/prng/step2/bidirectional_survivors_binary.npz",
+      "/dev/shm/prng/step2/train_history.json",
+      "/dev/shm/prng/step2/holdout_history.json",
+      "92",
+      "{\"residue_mod_1\": 13, \"residue_mod_2\": 72, \"residue_mod_3\": 980, \"max_offset\": 12, \"temporal_window_size\": 78, \"temporal_num_windows\": 8, \"min_confidence_threshold\": 0.16778701027781356, \"hidden_layers\": \"512_256_128\", \"dropout\": 0.13046087269593018, \"learning_rate\": 0.001208402473246252, \"batch_size\": 32, \"sample_size\": 450, \"optuna_trial_number\": 92}",
+      "--optuna-study-name",
+      "scorer_meta_opt_1798218253",
+      "--optuna-study-db",
+      "sqlite:///./optuna_studies/scorer_meta_opt_1798218253.db",
+      "--per-study-results"
+    ],
+    "expected_output": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0092.json",
+    "timeout": 3600
+  },
+  {
+    "job_id": "scorer_trial_93",
+    "analysis_type": "script",
+    "script": "scorer_trial_worker.py",
+    "args": [
+      "/dev/shm/prng/step2/bidirectional_survivors_binary.npz",
+      "/dev/shm/prng/step2/train_history.json",
+      "/dev/shm/prng/step2/holdout_history.json",
+      "93",
+      "{\"residue_mod_1\": 9, \"residue_mod_2\": 132, \"residue_mod_3\": 1235, \"max_offset\": 13, \"temporal_window_size\": 59, \"temporal_num_windows\": 8, \"min_confidence_threshold\": 0.14159762997179481, \"hidden_layers\": \"128_64\", \"dropout\": 0.32225027447078025, \"learning_rate\": 0.006611160213172734, \"batch_size\": 32, \"sample_size\": 450, \"optuna_trial_number\": 93}",
+      "--optuna-study-name",
+      "scorer_meta_opt_1798218253",
+      "--optuna-study-db",
+      "sqlite:///./optuna_studies/scorer_meta_opt_1798218253.db",
+      "--per-study-results"
+    ],
+    "expected_output": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0093.json",
+    "timeout": 3600
+  },
+  {
+    "job_id": "scorer_trial_94",
+    "analysis_type": "script",
+    "script": "scorer_trial_worker.py",
+    "args": [
+      "/dev/shm/prng/step2/bidirectional_survivors_binary.npz",
+      "/dev/shm/prng/step2/train_history.json",
+      "/dev/shm/prng/step2/holdout_history.json",
+      "94",
+      "{\"residue_mod_1\": 17, \"residue_mod_2\": 117, \"residue_mod_3\": 900, \"max_offset\": 10, \"temporal_window_size\": 97, \"temporal_num_windows\": 10, \"min_confidence_threshold\": 0.21560937703263006, \"hidden_layers\": \"256_128_64\", \"dropout\": 0.10826252378696499, \"learning_rate\": 0.0002067968745079831, \"batch_size\": 128, \"sample_size\": 450, \"optuna_trial_number\": 94}",
+      "--optuna-study-name",
+      "scorer_meta_opt_1798218253",
+      "--optuna-study-db",
+      "sqlite:///./optuna_studies/scorer_meta_opt_1798218253.db",
+      "--per-study-results"
+    ],
+    "expected_output": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0094.json",
+    "timeout": 3600
+  },
+  {
+    "job_id": "scorer_trial_95",
+    "analysis_type": "script",
+    "script": "scorer_trial_worker.py",
+    "args": [
+      "/dev/shm/prng/step2/bidirectional_survivors_binary.npz",
+      "/dev/shm/prng/step2/train_history.json",
+      "/dev/shm/prng/step2/holdout_history.json",
+      "95",
+      "{\"residue_mod_1\": 15, \"residue_mod_2\": 98, \"residue_mod_3\": 1124, \"max_offset\": 14, \"temporal_window_size\": 77, \"temporal_num_windows\": 10, \"min_confidence_threshold\": 0.11769913141720437, \"hidden_layers\": \"512_256_128\", \"dropout\": 0.11181196307984256, \"learning_rate\": 0.0012513056100929107, \"batch_size\": 128, \"sample_size\": 450, \"optuna_trial_number\": 95}",
+      "--optuna-study-name",
+      "scorer_meta_opt_1798218253",
+      "--optuna-study-db",
+      "sqlite:///./optuna_studies/scorer_meta_opt_1798218253.db",
+      "--per-study-results"
+    ],
+    "expected_output": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0095.json",
+    "timeout": 3600
+  },
+  {
+    "job_id": "scorer_trial_96",
+    "analysis_type": "script",
+    "script": "scorer_trial_worker.py",
+    "args": [
+      "/dev/shm/prng/step2/bidirectional_survivors_binary.npz",
+      "/dev/shm/prng/step2/train_history.json",
+      "/dev/shm/prng/step2/holdout_history.json",
+      "96",
+      "{\"residue_mod_1\": 19, \"residue_mod_2\": 114, \"residue_mod_3\": 792, \"max_offset\": 4, \"temporal_window_size\": 91, \"temporal_num_windows\": 6, \"min_confidence_threshold\": 0.23581712712707925, \"hidden_layers\": \"512_256_128\", \"dropout\": 0.1220761768351288, \"learning_rate\": 0.007087786759576111, \"batch_size\": 32, \"sample_size\": 450, \"optuna_trial_number\": 96}",
+      "--optuna-study-name",
+      "scorer_meta_opt_1798218253",
+      "--optuna-study-db",
+      "sqlite:///./optuna_studies/scorer_meta_opt_1798218253.db",
+      "--per-study-results"
+    ],
+    "expected_output": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0096.json",
+    "timeout": 3600
+  },
+  {
+    "job_id": "scorer_trial_97",
+    "analysis_type": "script",
+    "script": "scorer_trial_worker.py",
+    "args": [
+      "/dev/shm/prng/step2/bidirectional_survivors_binary.npz",
+      "/dev/shm/prng/step2/train_history.json",
+      "/dev/shm/prng/step2/holdout_history.json",
+      "97",
+      "{\"residue_mod_1\": 20, \"residue_mod_2\": 130, \"residue_mod_3\": 836, \"max_offset\": 13, \"temporal_window_size\": 64, \"temporal_num_windows\": 9, \"min_confidence_threshold\": 0.14130666257553806, \"hidden_layers\": \"512_256_128\", \"dropout\": 0.3878340398273775, \"learning_rate\": 0.0019424856271997681, \"batch_size\": 64, \"sample_size\": 450, \"optuna_trial_number\": 97}",
+      "--optuna-study-name",
+      "scorer_meta_opt_1798218253",
+      "--optuna-study-db",
+      "sqlite:///./optuna_studies/scorer_meta_opt_1798218253.db",
+      "--per-study-results"
+    ],
+    "expected_output": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0097.json",
+    "timeout": 3600
+  },
+  {
+    "job_id": "scorer_trial_98",
+    "analysis_type": "script",
+    "script": "scorer_trial_worker.py",
+    "args": [
+      "/dev/shm/prng/step2/bidirectional_survivors_binary.npz",
+      "/dev/shm/prng/step2/train_history.json",
+      "/dev/shm/prng/step2/holdout_history.json",
+      "98",
+      "{\"residue_mod_1\": 8, \"residue_mod_2\": 131, \"residue_mod_3\": 963, \"max_offset\": 8, \"temporal_window_size\": 95, \"temporal_num_windows\": 3, \"min_confidence_threshold\": 0.2078095932475451, \"hidden_layers\": \"128_64\", \"dropout\": 0.23648443379529854, \"learning_rate\": 0.00011559291357500722, \"batch_size\": 64, \"sample_size\": 450, \"optuna_trial_number\": 98}",
+      "--optuna-study-name",
+      "scorer_meta_opt_1798218253",
+      "--optuna-study-db",
+      "sqlite:///./optuna_studies/scorer_meta_opt_1798218253.db",
+      "--per-study-results"
+    ],
+    "expected_output": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0098.json",
+    "timeout": 3600
+  },
+  {
+    "job_id": "scorer_trial_99",
+    "analysis_type": "script",
+    "script": "scorer_trial_worker.py",
+    "args": [
+      "/dev/shm/prng/step2/bidirectional_survivors_binary.npz",
+      "/dev/shm/prng/step2/train_history.json",
+      "/dev/shm/prng/step2/holdout_history.json",
+      "99",
+      "{\"residue_mod_1\": 12, \"residue_mod_2\": 64, \"residue_mod_3\": 503, \"max_offset\": 5, \"temporal_window_size\": 65, \"temporal_num_windows\": 8, \"min_confidence_threshold\": 0.06573210591133838, \"hidden_layers\": \"128_64\", \"dropout\": 0.4328782355884503, \"learning_rate\": 0.0014644023539577065, \"batch_size\": 32, \"sample_size\": 450, \"optuna_trial_number\": 99}",
+      "--optuna-study-name",
+      "scorer_meta_opt_1798218253",
+      "--optuna-study-db",
+      "sqlite:///./optuna_studies/scorer_meta_opt_1798218253.db",
+      "--per-study-results"
+    ],
+    "expected_output": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0099.json",
+    "timeout": 3600
+  }
+]

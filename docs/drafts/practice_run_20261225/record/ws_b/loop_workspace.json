@@ -1,0 +1,65 @@
+{
+  "clone_delta": [
+    {
+      "keys_added": [
+        "execution_set_nodes"
+      ],
+      "path": "agent_manifests/window_optimizer.json",
+      "sha256_after": "7e98d4ca695b410b0e6f5ae3bc83f8968f03b6702a06b74281ff1489be62e478",
+      "sha256_before": "3c4d2ba242bb39d721a708c458c6e653fcfcd5127a68770b094b1902d6e80831",
+      "why": "explicit local-only execution set (PROBE_OFFLINE_D W-3)"
+    }
+  ],
+  "clone_head": "e08f9ba644ac26539ce91c08cf7dad38e92a5394",
+  "clone_kind": "independent",
+  "created_utc": "2026-12-25T20:49:57.461379Z",
+  "execution_set_nodes": "localhost",
+  "lineage_id": "practice-lr54-skip3-L001",
+  "mode": "replay",
+  "offline_check": {
+    "declared_nodes": [
+      "localhost"
+    ],
+    "node_ids": [
+      "localhost"
+    ],
+    "offline": true,
+    "p05_targets": [
+      [
+        "localhost",
+        true
+      ]
+    ],
+    "remote": [],
+    "remote_execution": false,
+    "resolved": true,
+    "set_id": "4c865d36600f9034a55b96f0322164b22eec2894b25871cfd406f2a709578d6b"
+  },
+  "overlay_uncommitted": null,
+  "practice": {
+    "genesis_sha256": "2c57ec8feef92df136a111d96311103594a00bb0bbf9bc8bd592d9896651f193",
+    "schema": "tfm.practice_loop.v1",
+    "step2_apply": "on",
+    "total_records": 800
+  },
+  "provisioning_manifest": {
+    "nodes": 0,
+    "path": "dataset_provisioning.json",
+    "sha256": "c419d1830659370c1c631c4a7a857dcf79de15511948c8105e9d07280befebb5"
+  },
+  "publication_dir": "/home/michael/practice_first/ws_b/data/practice/lr54-skip3",
+  "schema": "tfm.loop.workspace.v1",
+  "source_head": "e08f9ba644ac26539ce91c08cf7dad38e92a5394",
+  "stream": {
+    "ledger_dir": "/home/michael/practice_first/ws_b/data/practice/lr54-skip3/predictions",
+    "stream_id": "lr54-skip3",
+    "watch_pointer": "/home/michael/practice_first/ws_b/data/practice/lr54-skip3/daily3_current.json"
+  },
+  "survivors": {
+    "name": "bidirectional_survivors_binary.npz",
+    "sha256": "d872fc5bcb05dd659673d562d2f936412580193ad0c0e9e4dc15d0ff1f1b4e4a",
+    "size_bytes": 9584
+  },
+  "watched_pointer": "/home/michael/practice_first/ws_b/data/practice/lr54-skip3/daily3_current.json",
+  "workspace": "/home/michael/practice_first/ws_b"
+}

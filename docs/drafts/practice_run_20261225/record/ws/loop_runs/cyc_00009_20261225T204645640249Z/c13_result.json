@@ -1,0 +1,215 @@
+{
+  "approval_request": null,
+  "c13_cycle_id": "cycle_20261225_204646",
+  "error": null,
+  "grading_identity": {
+    "dataset_pointer": "/home/michael/practice_first/ws/data/practice/lr54-skip3/loop_snapshot_cyc_00009_20261225T204645640249Z.json",
+    "due_target": {
+      "date": "2022-07-02",
+      "session": "evening"
+    },
+    "grading_dataset_sha256": "ccb9551c3cbc19ee68617942829e0fae2af5f1f7f477a5bf169c9b7b8c47c569",
+    "grading_version_id": "daily3-20261225T204642833442Z-ccb9551c3cbc",
+    "outcome_known_log": "/home/michael/practice_first/ws/data/practice/lr54-skip3/predictions/outcome_known.jsonl",
+    "pool_grades": "/home/michael/practice_first/ws/data/practice/lr54-skip3/predictions/pool_grades.jsonl",
+    "primary_arm": "step6_k20",
+    "primary_arm_source": "declared",
+    "sealed_ledger": "/home/michael/practice_first/ws/data/practice/lr54-skip3/predictions/sealed_pools.jsonl"
+  },
+  "inputs": {
+    "approval_requests": "audit_only",
+    "audit_request_path": "/home/michael/practice_first/ws/loop_runs/cyc_00009_20261225T204645640249Z/c13_request_audit_only.json",
+    "dataset_pointer": "/home/michael/practice_first/ws/data/practice/lr54-skip3/loop_snapshot_cyc_00009_20261225T204645640249Z.json",
+    "outcome_known_log": "/home/michael/practice_first/ws/data/practice/lr54-skip3/predictions/outcome_known.jsonl",
+    "pool_grades": "/home/michael/practice_first/ws/data/practice/lr54-skip3/predictions/pool_grades.jsonl",
+    "pool_source": "sealed",
+    "sealed_arm": "step6_k20",
+    "sealed_ledger": "/home/michael/practice_first/ws/data/practice/lr54-skip3/predictions/sealed_pools.jsonl",
+    "use_llm": false
+  },
+  "invocation": {
+    "argv": [
+      "chapter_13_orchestrator.py",
+      "--once",
+      "--json",
+      "--no-llm",
+      "--pool-source",
+      "sealed",
+      "--dataset-pointer",
+      "/home/michael/practice_first/ws/data/practice/lr54-skip3/loop_snapshot_cyc_00009_20261225T204645640249Z.json",
+      "--sealed-arm",
+      "step6_k20",
+      "--sealed-ledger",
+      "/home/michael/practice_first/ws/data/practice/lr54-skip3/predictions/sealed_pools.jsonl",
+      "--pool-grades",
+      "/home/michael/practice_first/ws/data/practice/lr54-skip3/predictions/pool_grades.jsonl",
+      "--outcome-known-log",
+      "/home/michael/practice_first/ws/data/practice/lr54-skip3/predictions/outcome_known.jsonl",
+      "--result-json",
+      "/home/michael/practice_first/ws/loop_runs/cyc_00009_20261225T204645640249Z/c13_result.json",
+      "--loop-cycle-id",
+      "cyc_00009_20261225T204645640249Z",
+      "--approval-requests",
+      "audit_only",
+      "--audit-request-path",
+      "/home/michael/practice_first/ws/loop_runs/cyc_00009_20261225T204645640249Z/c13_request_audit_only.json"
+    ],
+    "cwd": "/home/michael/practice_first/ws",
+    "pid": 55668,
+    "started_utc": "2026-12-25T20:46:46.502597+00:00"
+  },
+  "loop_cycle_id": "cyc_00009_20261225T204645640249Z",
+  "outcome": "no_action_needed",
+  "payload_sha256": "6f176b741d251ce5617cbbf43075dbe719b13a63614bec68a8e9969ff6595df8",
+  "result": {
+    "cycle_id": "cycle_20261225_204646",
+    "outcome": "no_action_needed",
+    "started_at": "2026-12-25T20:46:46.503468+00:00",
+    "steps": {
+      "diagnostics": {
+        "draw_id": "2022-07-02_evening",
+        "flags": [
+          "CONFIDENCE_DRIFT",
+          "CONSECUTIVE_MISS_LIMIT",
+          "MODEL_DEGRADED",
+          "NO_EXACT_HITS",
+          "NO_SURVIVOR_HITS",
+          "RETRAIN_RECOMMENDED",
+          "WEAK_SIGNAL"
+        ],
+        "success": true
+      },
+      "s140b": {
+        "reason": "sealed cycle: the S140b rank score is a legacy measure (near hits, unavailable grades) and is not written back",
+        "written": false
+      },
+      "triggers": {
+        "action": null,
+        "confidence": 1.0,
+        "cooldown_remaining": 3,
+        "metrics": {},
+        "reasoning": "Cooldown active: 3 runs remaining",
+        "requires_approval": false,
+        "should_trigger": false,
+        "trigger_type": null
+      }
+    }
+  },
+  "schema": "tfm.c13.once_result.v1",
+  "sealed": {
+    "counted_due": true,
+    "counted_due_new": true,
+    "dataset_pointer": "/home/michael/practice_first/ws/data/practice/lr54-skip3/loop_snapshot_cyc_00009_20261225T204645640249Z.json",
+    "due_grade": {
+      "arm_id": "step6_k20",
+      "baseline_p": 0.02,
+      "frozen_check": "exact",
+      "k_distinct": 20,
+      "ledger_line": 8,
+      "membership_hit": false,
+      "newly_written": true,
+      "reason": null,
+      "record_sha256": "8a2d1f10ba15b0afbda7c7fcf0ac10bb6e350371a3f28e57afeb7e97c082d97c",
+      "state": "GRADED_MISS"
+    },
+    "due_target": {
+      "date": "2022-07-02",
+      "session": "evening"
+    },
+    "grade_tail_closed": null,
+    "grades_written": true,
+    "grading_dataset_sha256": "ccb9551c3cbc19ee68617942829e0fae2af5f1f7f477a5bf169c9b7b8c47c569",
+    "grading_version_id": "daily3-20261225T204642833442Z-ccb9551c3cbc",
+    "ledger_open_tail": null,
+    "miss_streak": {
+      "consecutive_misses": 8,
+      "counted": 8,
+      "hits": 0,
+      "last_counted_target": {
+        "date": "2022-07-02",
+        "session": "evening"
+      }
+    },
+    "new_grades": 1,
+    "new_grades_by_state": {
+      "GRADED_MISS": 1
+    },
+    "outcome_known_log": "/home/michael/practice_first/ws/data/practice/lr54-skip3/predictions/outcome_known.jsonl",
+    "pool_grades": "/home/michael/practice_first/ws/data/practice/lr54-skip3/predictions/pool_grades.jsonl",
+    "pool_source": "sealed",
+    "primary_arm": "step6_k20",
+    "primary_arm_source": "declared",
+    "sealed_ledger": "/home/michael/practice_first/ws/data/practice/lr54-skip3/predictions/sealed_pools.jsonl",
+    "summary_arm_draw_pairs": {
+      "arms": [
+        "step6_k20"
+      ],
+      "counts": {
+        "ABSTAINED": 0,
+        "ERROR_MALFORMED": 0,
+        "ERROR_MISSING": 1,
+        "ERROR_NOT_FROZEN": 0,
+        "ERROR_SEAL_DAMAGED": 0,
+        "ERROR_SEAL_UNPROVEN": 0,
+        "ERROR_STALE": 0,
+        "ERROR_TARGET_MISMATCH": 0,
+        "ERROR_VALUE": 0,
+        "GRADED_HIT": 0,
+        "GRADED_MISS": 8,
+        "PENDING": 0,
+        "SUPERSEDED": 0
+      },
+      "expected_hits": 0.16,
+      "graded": 8,
+      "hits": 0,
+      "note": "one observation per (arm, draw) pair; not a per-draw hit rate; the counted summary is the primary arm's",
+      "seal_damaged": 0,
+      "unit": "arm-draw pairs"
+    },
+    "summary_by_arm": {
+      "step6_k20": {
+        "counts": {
+          "ABSTAINED": 0,
+          "ERROR_MALFORMED": 0,
+          "ERROR_MISSING": 1,
+          "ERROR_NOT_FROZEN": 0,
+          "ERROR_SEAL_DAMAGED": 0,
+          "ERROR_SEAL_UNPROVEN": 0,
+          "ERROR_STALE": 0,
+          "ERROR_TARGET_MISMATCH": 0,
+          "ERROR_VALUE": 0,
+          "GRADED_HIT": 0,
+          "GRADED_MISS": 8,
+          "PENDING": 0,
+          "SUPERSEDED": 0
+        },
+        "expected_hits": 0.16,
+        "graded": 8,
+        "hits": 0,
+        "seal_damaged": 0
+      }
+    },
+    "summary_current": {
+      "counts": {
+        "ABSTAINED": 0,
+        "ERROR_MALFORMED": 0,
+        "ERROR_MISSING": 1,
+        "ERROR_NOT_FROZEN": 0,
+        "ERROR_SEAL_DAMAGED": 0,
+        "ERROR_SEAL_UNPROVEN": 0,
+        "ERROR_STALE": 0,
+        "ERROR_TARGET_MISMATCH": 0,
+        "ERROR_VALUE": 0,
+        "GRADED_HIT": 0,
+        "GRADED_MISS": 8,
+        "PENDING": 0,
+        "SUPERSEDED": 0
+      },
+      "expected_hits": 0.16,
+      "graded": 8,
+      "hits": 0,
+      "seal_damaged": 0
+    },
+    "torn_grade_line": null
+  }
+}

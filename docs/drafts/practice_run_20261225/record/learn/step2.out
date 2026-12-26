@@ -1,0 +1,1508 @@
+Verifying Step 2 input binding (symlink -> current generation, sha256 = sidecar)...
+Input bound: {"artifact_sha256": "d872fc5bcb05dd659673d562d2f936412580193ad0c0e9e4dc15d0ff1f1b4e4a", "copies_checked": [], "generation_id": "gen-20261225T170407091283Z-step1_89f18bd4860c4320857a0190fd96b877", "npz_realpath": "/home/michael/practice_first/learn/.s172_accumulator/generations/gen-20261225T170407091283Z-step1_89f18bd4860c4320857a0190fd96b877--a3a6e3b826c6355d9b312bded1f303ff71e1fcee6fd982a205df3a9255235209/bidirectional_survivors_binary.npz", "row_count": 1096, "run_id": "step1_89f18bd4860c4320857a0190fd96b877", "sidecar_sha256": "a3a6e3b826c6355d9b312bded1f303ff71e1fcee6fd982a205df3a9255235209"}
+[INFO] TFM_RIG_PROFILE='' (unset = default) resolved to 'proxmox'; pinned for this run
+[INFO] Ramdisk preload for Step 2 (3 files)...
+[INFO] Target: /dev/shm/prng/step2
+[INFO] Standalone mode
+  → localhost
+    ✓ Preloaded (3 files)
+  → 192.168.3.122
+    ✓ Preloaded (3 files)
+  → 192.168.3.156
+    ✓ Preloaded (3 files)
+  → 192.168.3.164
+    ✓ Preloaded (3 files)
+[INFO] Ramdisk preload complete
+Localhost ramdisk copy bound to the same artifact_sha256.
+============================================
+
+=================================================
+26-GPU SCORER META-OPTIMIZATION (Step 2.5) - PULL Mode
+=================================================
+Trials: 100
+Scoring Method: VECTORIZED (GPU-accelerated)
+Study name: scorer_meta_opt_1798218253
+
+Local data files found.
+Creating local Optuna study: sqlite:///./optuna_studies/scorer_meta_opt_1798218253.db
+Generating 100 job specifications and pre-sampling parameters...
+[I 2026-12-25 09:04:14,406] A new study created in RDB with name: scorer_meta_opt_1798218253
+Pre-sampling 100 parameter sets from Optuna with MedianPruner...
+Pruner settings: startup=10, warmup=6
+Sample size: 450 seeds per trial
+✅ Generated 100 jobs with pre-sampled parameters
+   Output: scorer_jobs.json
+   Optuna study: scorer_meta_opt_1798218253 (sqlite:///./optuna_studies/scorer_meta_opt_1798218253.db)
+   Sample size: 450 seeds
+   Scoring method: VECTORIZED (batch_score_vectorized)
+
+📋 Sample job:
+{
+  "job_id": "scorer_trial_0",
+  "analysis_type": "script",
+  "script": "scorer_trial_worker.py",
+  "args": [
+    "/dev/shm/prng/step2/bidirectional_survivors_binary.npz",
+    "/dev/shm/prng/step2/train_history.json",
+    "/dev/shm/prng/step2/holdout_history.json",
+    "0",
+    "{\"residue_mod_1\": 9, \"residue_mod_2\": 132, \"residue_mod_3\": 670, \"max_offset\": 3, \"temporal_window_size\": 58, \"temporal_num_windows\": 7, \"min_confidence_threshold\": 0.07726984554021142, \"hidden_layers\": \"128_64\", \"dropout\": 0.33623502402983596, \"learning_rate\": 0.0001076148393228852, \"batch_size\": 64, \"sample_size\": 450, \"optuna_trial_number\": 0}",
+    "--optuna-study-name",
+    "scorer_meta_opt_1798218253",
+    "--optuna-study-db",
+    "sqlite:///./optuna_studies/scorer_meta_opt_1798218253.db"
+  ],
+  "expected_output": "scorer_trial_results/trial_0000.json",
+  "timeout": 3600
+}
+Generated scorer_jobs.json with 100 pre-sampled jobs
+
+
+Pushing latest survivor_scorer.py and reinforcement_engine.py to all remote nodes...
+Execution set: profile=proxmox endpoints=localhost->localhost,192.168.3.120->192.168.3.122,192.168.3.154->192.168.3.156,192.168.3.162->192.168.3.164
+  → 192.168.3.122
+    Updated on 192.168.3.122
+  → 192.168.3.156
+    Updated on 192.168.3.156
+  → 192.168.3.164
+    Updated on 192.168.3.164
+Latest code pushed to all 26 GPUs
+[INFO] [s109f ramdisk re-check] Step 2: re-reading the sha256 of 3 copies in /dev/shm/prng/step2 on:  localhost 192.168.3.122 192.168.3.156 192.168.3.164
+  ✓ [s109f ramdisk re-check] Step 2: localhost: 3 copies match the source files
+  ✓ [s109f ramdisk re-check] Step 2: 192.168.3.122: 3 copies match the source files
+  ✓ [s109f ramdisk re-check] Step 2: 192.168.3.156: 3 copies match the source files
+  ✓ [s109f ramdisk re-check] Step 2: 192.168.3.164: 3 copies match the source files
+[INFO] [s109f ramdisk re-check] Step 2: dispatch nodes: localhost 192.168.3.122 192.168.3.156 192.168.3.164
+Launching jobs via scripts_coordinator.py...
+WARNING: ⚠️  --preserve-paths enabled: Coordinator will NOT rewrite output paths. Worker is responsible for path uniqueness.
+============================================================
+SCRIPTS COORDINATOR v1.4.0 - Universal ML Orchestrator
+============================================================
+  Run ID: scorer_trial_results_20261225_090428_fba5eaa8
+  Output: scorer_trial_results
+  Preserve Paths: True
+  Local tree: launch (job base: /home/michael/distributed_prng_analysis)
+    node localhost: tree /home/michael/practice_first/learn
+    node 192.168.3.122 (config 192.168.3.120): tree /home/michael/distributed_prng_analysis ROCm
+    node 192.168.3.156 (config 192.168.3.154): tree /home/michael/distributed_prng_analysis ROCm
+    node 192.168.3.164 (config 192.168.3.162): tree /home/michael/distributed_prng_analysis ROCm
+  Execution set: execution set a247b4331814 backend=legacy profile=proxmox full nodes=['localhost', 'rrig6600', 'rrig6600b', 'rrig6600c'] gpus=25 remote=True
+  Nodes: 4
+  Total GPUs: 25
+  Jobs: 100
+============================================================
+  Creating base output directory: scorer_trial_results
+Job Distribution:
+  localhost (1 GPUs): 25 jobs
+  192.168.3.122 (8 GPUs): 25 jobs
+  192.168.3.156 (8 GPUs): 25 jobs
+  192.168.3.164 (8 GPUs): 25 jobs
+------------------------------------------------------------
+[PRE-FLIGHT] HIP cache clear for run_id=scorer_trial_results_20261225_090428_fba5eaa8
+[PRE-FLIGHT] Clearing HIP cache (once per run) on: 192.168.3.122, 192.168.3.156, 192.168.3.164
+[PRE-FLIGHT] 192.168.3.122: cleared (ok)
+[PRE-FLIGHT] 192.168.3.156: cleared (ok)
+[PRE-FLIGHT] 192.168.3.164: cleared (ok)
+[PRE-FLIGHT] ROCm warm-up barrier for run_id=scorer_trial_results_20261225_090428_fba5eaa8
+[PRE-FLIGHT] Warming GPUs sequentially on: 192.168.3.122, 192.168.3.156, 192.168.3.164
+[PRE-FLIGHT] 192.168.3.122: warmup ok
+[PRE-FLIGHT] 192.168.3.156: warmup ok
+[PRE-FLIGHT] 192.168.3.164: warmup ok
+Executing jobs...
+------------------------------------------------------------
+  [BATCH MODE] 100 jobs → 5 batches of ≤20
+  [STEP-AWARE] Detected: Step 2.5/Other (step2.5)
+  [STEP-AWARE] Limits: max_per_node=6, cooldown=5.0s
+  [BATCH MODE] 100 jobs → 7 batches (max 6/node)
+
+  ==================================================
+  [BATCH 1/7] 20 jobs
+  ==================================================
+  🔀 PARALLEL: localhost | 1 GPU workers | 6 jobs | distribution: {0: 6}
+  🔀 PARALLEL: 192.168.3.122 | 6 GPU workers | 6 jobs | distribution: {0: 1, 1: 1, 2: 1, 3: 1, 4: 1, 5: 1}
+  🔀 PARALLEL: 192.168.3.156 | 6 GPU workers | 6 jobs | distribution: {0: 1, 1: 1, 2: 1, 3: 1, 4: 1, 5: 1}
+  🔀 PARALLEL: 192.168.3.164 | 2 GPU workers | 2 jobs | distribution: {0: 1, 1: 1}
+  ✓ scorer_trial_0 → localhost:GPU0 (3.0s)
+  ✓ scorer_trial_3 → 192.168.3.164:GPU0 (6.3s)
+  ✓ scorer_trial_1 → 192.168.3.122:GPU0 (6.3s)
+  ✓ scorer_trial_2 → 192.168.3.156:GPU0 (6.4s)
+  ✓ scorer_trial_7 → 192.168.3.164:GPU1 (5.4s)
+  ✓ scorer_trial_5 → 192.168.3.122:GPU1 (6.0s)
+  ✓ scorer_trial_6 → 192.168.3.156:GPU1 (6.2s)
+  ✓ scorer_trial_4 → localhost:GPU0 (3.0s)
+  ✓ scorer_trial_9 → 192.168.3.122:GPU2 (6.1s)
+  ✓ scorer_trial_10 → 192.168.3.156:GPU2 (6.7s)
+  ✓ scorer_trial_13 → 192.168.3.122:GPU3 (6.1s)
+  ✓ scorer_trial_14 → 192.168.3.156:GPU3 (6.6s)
+  ✓ scorer_trial_17 → 192.168.3.122:GPU4 (5.4s)
+  ✓ scorer_trial_18 → 192.168.3.156:GPU4 (6.0s)
+  ✓ scorer_trial_21 → 192.168.3.122:GPU5 (4.6s)
+  ✓ scorer_trial_8 → localhost:GPU0 (3.0s)
+  ✓ scorer_trial_22 → 192.168.3.156:GPU5 (5.1s)
+  ✓ scorer_trial_12 → localhost:GPU0 (3.1s)
+  ✓ scorer_trial_16 → localhost:GPU0 (3.2s)
+  ✓ scorer_trial_20 → localhost:GPU0 (3.3s)
+  [BATCH 1] Complete: 20/20 successful
+
+  ==================================================
+  [BATCH 2/7] 20 jobs
+  ==================================================
+  Resetting allocator state on ROCm nodes...
+  Allocator reset complete
+  Cooling down 5.0s...
+  🔀 PARALLEL: localhost | 1 GPU workers | 6 jobs | distribution: {0: 6}
+  🔀 PARALLEL: 192.168.3.122 | 6 GPU workers | 6 jobs | distribution: {0: 1, 1: 1, 2: 1, 3: 1, 4: 1, 5: 1}
+  🔀 PARALLEL: 192.168.3.156 | 6 GPU workers | 6 jobs | distribution: {0: 1, 1: 1, 2: 1, 3: 1, 4: 1, 5: 1}
+  🔀 PARALLEL: 192.168.3.164 | 2 GPU workers | 2 jobs | distribution: {0: 1, 1: 1}
+  ✓ scorer_trial_24 → localhost:GPU0 (2.9s)
+  ✓ scorer_trial_25 → 192.168.3.122:GPU0 (4.6s)
+  ✓ scorer_trial_26 → 192.168.3.156:GPU0 (4.9s)
+  ✓ scorer_trial_11 → 192.168.3.164:GPU0 (5.1s)
+  ✓ scorer_trial_29 → 192.168.3.122:GPU1 (4.9s)
+  ✓ scorer_trial_15 → 192.168.3.164:GPU1 (4.9s)
+  ✓ scorer_trial_30 → 192.168.3.156:GPU1 (5.4s)
+  ✓ scorer_trial_28 → localhost:GPU0 (3.0s)
+  ✓ scorer_trial_33 → 192.168.3.122:GPU2 (5.1s)
+  ✓ scorer_trial_34 → 192.168.3.156:GPU2 (5.7s)
+  ✓ scorer_trial_37 → 192.168.3.122:GPU3 (5.2s)
+  ✓ scorer_trial_38 → 192.168.3.156:GPU3 (6.1s)
+  ✓ scorer_trial_41 → 192.168.3.122:GPU4 (5.0s)
+  ✓ scorer_trial_42 → 192.168.3.156:GPU4 (5.5s)
+  ✓ scorer_trial_45 → 192.168.3.122:GPU5 (4.4s)
+  ✓ scorer_trial_32 → localhost:GPU0 (2.9s)
+  ✓ scorer_trial_46 → 192.168.3.156:GPU5 (4.8s)
+  ✓ scorer_trial_36 → localhost:GPU0 (3.0s)
+  ✓ scorer_trial_40 → localhost:GPU0 (2.9s)
+  ✓ scorer_trial_44 → localhost:GPU0 (3.0s)
+  [BATCH 2] Complete: 20/20 successful
+
+  ==================================================
+  [BATCH 3/7] 20 jobs
+  ==================================================
+  Resetting allocator state on ROCm nodes...
+  Allocator reset complete
+  Cooling down 5.0s...
+  🔀 PARALLEL: localhost | 1 GPU workers | 6 jobs | distribution: {0: 6}
+  🔀 PARALLEL: 192.168.3.122 | 6 GPU workers | 6 jobs | distribution: {0: 1, 1: 1, 2: 1, 3: 1, 4: 1, 5: 1}
+  🔀 PARALLEL: 192.168.3.156 | 6 GPU workers | 6 jobs | distribution: {0: 1, 1: 1, 2: 1, 3: 1, 4: 1, 5: 1}
+  🔀 PARALLEL: 192.168.3.164 | 2 GPU workers | 2 jobs | distribution: {0: 1, 1: 1}
+  ✓ scorer_trial_48 → localhost:GPU0 (3.3s)
+  ✓ scorer_trial_49 → 192.168.3.122:GPU0 (4.5s)
+  ✓ scorer_trial_50 → 192.168.3.156:GPU0 (5.0s)
+  ✓ scorer_trial_19 → 192.168.3.164:GPU0 (5.0s)
+  ✓ scorer_trial_23 → 192.168.3.164:GPU1 (4.8s)
+  ✓ scorer_trial_53 → 192.168.3.122:GPU1 (5.0s)
+  ✓ scorer_trial_54 → 192.168.3.156:GPU1 (5.5s)
+  ✓ scorer_trial_57 → 192.168.3.122:GPU2 (5.2s)
+  ✓ scorer_trial_52 → localhost:GPU0 (3.1s)
+  ✓ scorer_trial_58 → 192.168.3.156:GPU2 (5.7s)
+  ✓ scorer_trial_61 → 192.168.3.122:GPU3 (5.2s)
+  ✓ scorer_trial_62 → 192.168.3.156:GPU3 (6.0s)
+  ✓ scorer_trial_65 → 192.168.3.122:GPU4 (5.1s)
+  ✓ scorer_trial_66 → 192.168.3.156:GPU4 (5.4s)
+  ✓ scorer_trial_69 → 192.168.3.122:GPU5 (4.4s)
+  ✓ scorer_trial_70 → 192.168.3.156:GPU5 (4.8s)
+  ✓ scorer_trial_56 → localhost:GPU0 (2.9s)
+  ✓ scorer_trial_60 → localhost:GPU0 (3.0s)
+  ✓ scorer_trial_64 → localhost:GPU0 (2.9s)
+  ✓ scorer_trial_68 → localhost:GPU0 (2.9s)
+  [BATCH 3] Complete: 20/20 successful
+
+  ==================================================
+  [BATCH 4/7] 20 jobs
+  ==================================================
+  Resetting allocator state on ROCm nodes...
+  Allocator reset complete
+  Cooling down 5.0s...
+  🔀 PARALLEL: localhost | 1 GPU workers | 6 jobs | distribution: {0: 6}
+  🔀 PARALLEL: 192.168.3.122 | 6 GPU workers | 6 jobs | distribution: {0: 1, 1: 1, 2: 1, 3: 1, 4: 1, 5: 1}
+  🔀 PARALLEL: 192.168.3.156 | 6 GPU workers | 6 jobs | distribution: {0: 1, 1: 1, 2: 1, 3: 1, 4: 1, 5: 1}
+  🔀 PARALLEL: 192.168.3.164 | 2 GPU workers | 2 jobs | distribution: {0: 1, 1: 1}
+  ✓ scorer_trial_72 → localhost:GPU0 (3.0s)
+  ✓ scorer_trial_73 → 192.168.3.122:GPU0 (4.5s)
+  ✓ scorer_trial_27 → 192.168.3.164:GPU0 (5.0s)
+  ✓ scorer_trial_74 → 192.168.3.156:GPU0 (5.1s)
+  ✓ scorer_trial_31 → 192.168.3.164:GPU1 (4.9s)
+  ✓ scorer_trial_77 → 192.168.3.122:GPU1 (5.0s)
+  ✓ scorer_trial_78 → 192.168.3.156:GPU1 (5.5s)
+  ✓ scorer_trial_76 → localhost:GPU0 (2.9s)
+  ✓ scorer_trial_81 → 192.168.3.122:GPU2 (5.2s)
+  ✓ scorer_trial_82 → 192.168.3.156:GPU2 (5.8s)
+  ✓ scorer_trial_85 → 192.168.3.122:GPU3 (5.3s)
+  ✓ scorer_trial_86 → 192.168.3.156:GPU3 (6.0s)
+  ✓ scorer_trial_89 → 192.168.3.122:GPU4 (5.1s)
+  ✓ scorer_trial_90 → 192.168.3.156:GPU4 (5.5s)
+  ✓ scorer_trial_93 → 192.168.3.122:GPU5 (4.4s)
+  ✓ scorer_trial_94 → 192.168.3.156:GPU5 (4.8s)
+  ✓ scorer_trial_80 → localhost:GPU0 (3.3s)
+  ✓ scorer_trial_84 → localhost:GPU0 (3.2s)
+  ✓ scorer_trial_88 → localhost:GPU0 (3.2s)
+  ✓ scorer_trial_92 → localhost:GPU0 (3.3s)
+  [BATCH 4] Complete: 20/20 successful
+
+  ==================================================
+  [BATCH 5/7] 9 jobs
+  ==================================================
+  Resetting allocator state on ROCm nodes...
+  Allocator reset complete
+  Cooling down 5.0s...
+  🔀 PARALLEL: localhost | 1 GPU workers | 1 jobs | distribution: {0: 1}
+  🔀 PARALLEL: 192.168.3.122 | 1 GPU workers | 1 jobs | distribution: {0: 1}
+  🔀 PARALLEL: 192.168.3.156 | 1 GPU workers | 1 jobs | distribution: {0: 1}
+  🔀 PARALLEL: 192.168.3.164 | 6 GPU workers | 6 jobs | distribution: {0: 1, 1: 1, 2: 1, 3: 1, 4: 1, 5: 1}
+  ✓ scorer_trial_96 → localhost:GPU0 (3.0s)
+  ✓ scorer_trial_97 → 192.168.3.122:GPU0 (3.9s)
+  ✓ scorer_trial_98 → 192.168.3.156:GPU0 (4.4s)
+  ✓ scorer_trial_35 → 192.168.3.164:GPU0 (5.2s)
+  ✓ scorer_trial_39 → 192.168.3.164:GPU1 (5.8s)
+  ✓ scorer_trial_43 → 192.168.3.164:GPU2 (6.5s)
+  ✓ scorer_trial_47 → 192.168.3.164:GPU3 (6.5s)
+  ✓ scorer_trial_51 → 192.168.3.164:GPU4 (5.9s)
+  ✓ scorer_trial_55 → 192.168.3.164:GPU5 (5.3s)
+  [BATCH 5] Complete: 9/9 successful
+
+  ==================================================
+  [BATCH 6/7] 6 jobs
+  ==================================================
+  Resetting allocator state on ROCm nodes...
+  Allocator reset complete
+  Cooling down 5.0s...
+  🔀 PARALLEL: 192.168.3.164 | 6 GPU workers | 6 jobs | distribution: {0: 1, 1: 1, 2: 1, 3: 1, 4: 1, 5: 1}
+  ✓ scorer_trial_59 → 192.168.3.164:GPU0 (5.5s)
+  ✓ scorer_trial_63 → 192.168.3.164:GPU1 (5.8s)
+  ✓ scorer_trial_67 → 192.168.3.164:GPU2 (6.1s)
+  ✓ scorer_trial_71 → 192.168.3.164:GPU3 (6.2s)
+  ✓ scorer_trial_75 → 192.168.3.164:GPU4 (5.8s)
+  ✓ scorer_trial_79 → 192.168.3.164:GPU5 (5.2s)
+  [BATCH 6] Complete: 6/6 successful
+
+  ==================================================
+  [BATCH 7/7] 5 jobs
+  ==================================================
+  Resetting allocator state on ROCm nodes...
+  Allocator reset complete
+  Cooling down 5.0s...
+  🔀 PARALLEL: 192.168.3.164 | 5 GPU workers | 5 jobs | distribution: {0: 1, 1: 1, 2: 1, 3: 1, 4: 1}
+  ✓ scorer_trial_83 → 192.168.3.164:GPU0 (5.4s)
+  ✓ scorer_trial_87 → 192.168.3.164:GPU1 (5.8s)
+  ✓ scorer_trial_91 → 192.168.3.164:GPU2 (6.2s)
+  ✓ scorer_trial_95 → 192.168.3.164:GPU3 (5.7s)
+  ✓ scorer_trial_99 → 192.168.3.164:GPU4 (5.1s)
+  [BATCH 7] Complete: 5/5 successful
+============================================================
+EXECUTION COMPLETE
+============================================================
+  Run ID: scorer_trial_results_20261225_090428_fba5eaa8
+  Total jobs: 100
+  Successful: 100
+  Failed: 0
+  Runtime: 288.1s
+  Output: scorer_trial_results
+============================================================
+
+Results JSON:
+{
+  "status": "complete",
+  "run_id": "scorer_trial_results_20261225_090428_fba5eaa8",
+  "total_jobs": 100,
+  "successful": 100,
+  "failed": 0,
+  "runtime_seconds": 288.1,
+  "timestamp": "2026-12-25T09:09:16.521573",
+  "output_dir": "scorer_trial_results",
+  "preserve_paths": true,
+  "nodes": {
+    "localhost": {
+      "jobs": 25,
+      "successful": 25,
+      "failed": 0,
+      "gpu_count": 1,
+      "gpu_type": "RTX 3080 Ti"
+    },
+    "192.168.3.122": {
+      "jobs": 25,
+      "successful": 25,
+      "failed": 0,
+      "gpu_count": 8,
+      "gpu_type": "RX 6600"
+    },
+    "192.168.3.156": {
+      "jobs": 25,
+      "successful": 25,
+      "failed": 0,
+      "gpu_count": 8,
+      "gpu_type": "RX 6600"
+    },
+    "192.168.3.164": {
+      "jobs": 25,
+      "successful": 25,
+      "failed": 0,
+      "gpu_count": 8,
+      "gpu_type": "RX 6600"
+    }
+  },
+  "jobs": [
+    {
+      "job_id": "scorer_trial_0",
+      "success": true,
+      "node": "localhost",
+      "gpu_id": 0,
+      "runtime": 2.955873966217041,
+      "output_file": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0000.json",
+      "error": null,
+      "failure_mode": null,
+      "timestamp": "2026-12-25T09:05:36.615171"
+    },
+    {
+      "job_id": "scorer_trial_3",
+      "success": true,
+      "node": "192.168.3.164",
+      "gpu_id": 0,
+      "runtime": 6.278748035430908,
+      "output_file": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0003.json",
+      "error": null,
+      "failure_mode": null,
+      "timestamp": "2026-12-25T09:05:40.123734"
+    },
+    {
+      "job_id": "scorer_trial_1",
+      "success": true,
+      "node": "192.168.3.122",
+      "gpu_id": 0,
+      "runtime": 6.347895383834839,
+      "output_file": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0001.json",
+      "error": null,
+      "failure_mode": null,
+      "timestamp": "2026-12-25T09:05:40.185761"
+    },
+    {
+      "job_id": "scorer_trial_2",
+      "success": true,
+      "node": "192.168.3.156",
+      "gpu_id": 0,
+      "runtime": 6.421543836593628,
+      "output_file": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0002.json",
+      "error": null,
+      "failure_mode": null,
+      "timestamp": "2026-12-25T09:05:40.328237"
+    },
+    {
+      "job_id": "scorer_trial_7",
+      "success": true,
+      "node": "192.168.3.164",
+      "gpu_id": 1,
+      "runtime": 5.37941837310791,
+      "output_file": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0007.json",
+      "error": null,
+      "failure_mode": null,
+      "timestamp": "2026-12-25T09:05:41.216248"
+    },
+    {
+      "job_id": "scorer_trial_5",
+      "success": true,
+      "node": "192.168.3.122",
+      "gpu_id": 1,
+      "runtime": 5.973054647445679,
+      "output_file": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0005.json",
+      "error": null,
+      "failure_mode": null,
+      "timestamp": "2026-12-25T09:05:41.800717"
+    },
+    {
+      "job_id": "scorer_trial_6",
+      "success": true,
+      "node": "192.168.3.156",
+      "gpu_id": 1,
+      "runtime": 6.203897714614868,
+      "output_file": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0006.json",
+      "error": null,
+      "failure_mode": null,
+      "timestamp": "2026-12-25T09:05:42.063362"
+    },
+    {
+      "job_id": "scorer_trial_4",
+      "success": true,
+      "node": "localhost",
+      "gpu_id": 0,
+      "runtime": 2.991039752960205,
+      "output_file": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0004.json",
+      "error": null,
+      "failure_mode": null,
+      "timestamp": "2026-12-25T09:05:42.609751"
+    },
+    {
+      "job_id": "scorer_trial_9",
+      "success": true,
+      "node": "192.168.3.122",
+      "gpu_id": 2,
+      "runtime": 6.090556621551514,
+      "output_file": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0009.json",
+      "error": null,
+      "failure_mode": null,
+      "timestamp": "2026-12-25T09:05:43.942694"
+    },
+    {
+      "job_id": "scorer_trial_10",
+      "success": true,
+      "node": "192.168.3.156",
+      "gpu_id": 2,
+      "runtime": 6.662415504455566,
+      "output_file": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0010.json",
+      "error": null,
+      "failure_mode": null,
+      "timestamp": "2026-12-25T09:05:44.510249"
+    },
+    {
+      "job_id": "scorer_trial_13",
+      "success": true,
+      "node": "192.168.3.122",
+      "gpu_id": 3,
+      "runtime": 6.119711875915527,
+      "output_file": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0013.json",
+      "error": null,
+      "failure_mode": null,
+      "timestamp": "2026-12-25T09:05:45.953727"
+    },
+    {
+      "job_id": "scorer_trial_14",
+      "success": true,
+      "node": "192.168.3.156",
+      "gpu_id": 3,
+      "runtime": 6.564363241195679,
+      "output_file": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0014.json",
+      "error": null,
+      "failure_mode": null,
+      "timestamp": "2026-12-25T09:05:46.416223"
+    },
+    {
+      "job_id": "scorer_trial_17",
+      "success": true,
+      "node": "192.168.3.122",
+      "gpu_id": 4,
+      "runtime": 5.434671640396118,
+      "output_file": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0017.json",
+      "error": null,
+      "failure_mode": null,
+      "timestamp": "2026-12-25T09:05:47.274709"
+    },
+    {
+      "job_id": "scorer_trial_18",
+      "success": true,
+      "node": "192.168.3.156",
+      "gpu_id": 4,
+      "runtime": 5.97418737411499,
+      "output_file": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0018.json",
+      "error": null,
+      "failure_mode": null,
+      "timestamp": "2026-12-25T09:05:47.810965"
+    },
+    {
+      "job_id": "scorer_trial_21",
+      "success": true,
+      "node": "192.168.3.122",
+      "gpu_id": 5,
+      "runtime": 4.576064348220825,
+      "output_file": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0021.json",
+      "error": null,
+      "failure_mode": null,
+      "timestamp": "2026-12-25T09:05:48.418879"
+    },
+    {
+      "job_id": "scorer_trial_8",
+      "success": true,
+      "node": "localhost",
+      "gpu_id": 0,
+      "runtime": 2.973201274871826,
+      "output_file": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0008.json",
+      "error": null,
+      "failure_mode": null,
+      "timestamp": "2026-12-25T09:05:48.586425"
+    },
+    {
+      "job_id": "scorer_trial_22",
+      "success": true,
+      "node": "192.168.3.156",
+      "gpu_id": 5,
+      "runtime": 5.056249141693115,
+      "output_file": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0022.json",
+      "error": null,
+      "failure_mode": null,
+      "timestamp": "2026-12-25T09:05:48.911476"
+    },
+    {
+      "job_id": "scorer_trial_12",
+      "success": true,
+      "node": "localhost",
+      "gpu_id": 0,
+      "runtime": 3.103492498397827,
+      "output_file": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0012.json",
+      "error": null,
+      "failure_mode": null,
+      "timestamp": "2026-12-25T09:05:54.693406"
+    },
+    {
+      "job_id": "scorer_trial_16",
+      "success": true,
+      "node": "localhost",
+      "gpu_id": 0,
+      "runtime": 3.165785074234009,
+      "output_file": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0016.json",
+      "error": null,
+      "failure_mode": null,
+      "timestamp": "2026-12-25T09:06:00.862647"
+    },
+    {
+      "job_id": "scorer_trial_20",
+      "success": true,
+      "node": "localhost",
+      "gpu_id": 0,
+      "runtime": 3.2624666690826416,
+      "output_file": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0020.json",
+      "error": null,
+      "failure_mode": null,
+      "timestamp": "2026-12-25T09:06:07.128578"
+    },
+    {
+      "job_id": "scorer_trial_24",
+      "success": true,
+      "node": "localhost",
+      "gpu_id": 0,
+      "runtime": 2.9089531898498535,
+      "output_file": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0024.json",
+      "error": null,
+      "failure_mode": null,
+      "timestamp": "2026-12-25T09:06:17.730814"
+    },
+    {
+      "job_id": "scorer_trial_25",
+      "success": true,
+      "node": "192.168.3.122",
+      "gpu_id": 0,
+      "runtime": 4.620677471160889,
+      "output_file": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0025.json",
+      "error": null,
+      "failure_mode": null,
+      "timestamp": "2026-12-25T09:06:19.608005"
+    },
+    {
+      "job_id": "scorer_trial_26",
+      "success": true,
+      "node": "192.168.3.156",
+      "gpu_id": 0,
+      "runtime": 4.945135831832886,
+      "output_file": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0026.json",
+      "error": null,
+      "failure_mode": null,
+      "timestamp": "2026-12-25T09:06:19.943202"
+    },
+    {
+      "job_id": "scorer_trial_11",
+      "success": true,
+      "node": "192.168.3.164",
+      "gpu_id": 0,
+      "runtime": 5.052208185195923,
+      "output_file": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0011.json",
+      "error": null,
+      "failure_mode": null,
+      "timestamp": "2026-12-25T09:06:20.057306"
+    },
+    {
+      "job_id": "scorer_trial_29",
+      "success": true,
+      "node": "192.168.3.122",
+      "gpu_id": 1,
+      "runtime": 4.88942813873291,
+      "output_file": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0029.json",
+      "error": null,
+      "failure_mode": null,
+      "timestamp": "2026-12-25T09:06:21.882634"
+    },
+    {
+      "job_id": "scorer_trial_15",
+      "success": true,
+      "node": "192.168.3.164",
+      "gpu_id": 1,
+      "runtime": 4.908056259155273,
+      "output_file": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0015.json",
+      "error": null,
+      "failure_mode": null,
+      "timestamp": "2026-12-25T09:06:21.910169"
+    },
+    {
+      "job_id": "scorer_trial_30",
+      "success": true,
+      "node": "192.168.3.156",
+      "gpu_id": 1,
+      "runtime": 5.36120867729187,
+      "output_file": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0030.json",
+      "error": null,
+      "failure_mode": null,
+      "timestamp": "2026-12-25T09:06:22.361055"
+    },
+    {
+      "job_id": "scorer_trial_28",
+      "success": true,
+      "node": "localhost",
+      "gpu_id": 0,
+      "runtime": 2.969769239425659,
+      "output_file": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0028.json",
+      "error": null,
+      "failure_mode": null,
+      "timestamp": "2026-12-25T09:06:23.704039"
+    },
+    {
+      "job_id": "scorer_trial_33",
+      "success": true,
+      "node": "192.168.3.122",
+      "gpu_id": 2,
+      "runtime": 5.108245611190796,
+      "output_file": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0033.json",
+      "error": null,
+      "failure_mode": null,
+      "timestamp": "2026-12-25T09:06:24.108765"
+    },
+    {
+      "job_id": "scorer_trial_34",
+      "success": true,
+      "node": "192.168.3.156",
+      "gpu_id": 2,
+      "runtime": 5.7227888107299805,
+      "output_file": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0034.json",
+      "error": null,
+      "failure_mode": null,
+      "timestamp": "2026-12-25T09:06:24.731292"
+    },
+    {
+      "job_id": "scorer_trial_37",
+      "success": true,
+      "node": "192.168.3.122",
+      "gpu_id": 3,
+      "runtime": 5.1646599769592285,
+      "output_file": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0037.json",
+      "error": null,
+      "failure_mode": null,
+      "timestamp": "2026-12-25T09:06:26.164021"
+    },
+    {
+      "job_id": "scorer_trial_38",
+      "success": true,
+      "node": "192.168.3.156",
+      "gpu_id": 3,
+      "runtime": 6.111978054046631,
+      "output_file": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0038.json",
+      "error": null,
+      "failure_mode": null,
+      "timestamp": "2026-12-25T09:06:27.118171"
+    },
+    {
+      "job_id": "scorer_trial_41",
+      "success": true,
+      "node": "192.168.3.122",
+      "gpu_id": 4,
+      "runtime": 4.981809377670288,
+      "output_file": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0041.json",
+      "error": null,
+      "failure_mode": null,
+      "timestamp": "2026-12-25T09:06:27.977697"
+    },
+    {
+      "job_id": "scorer_trial_42",
+      "success": true,
+      "node": "192.168.3.156",
+      "gpu_id": 4,
+      "runtime": 5.529071569442749,
+      "output_file": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0042.json",
+      "error": null,
+      "failure_mode": null,
+      "timestamp": "2026-12-25T09:06:28.546093"
+    },
+    {
+      "job_id": "scorer_trial_45",
+      "success": true,
+      "node": "192.168.3.122",
+      "gpu_id": 5,
+      "runtime": 4.409789323806763,
+      "output_file": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0045.json",
+      "error": null,
+      "failure_mode": null,
+      "timestamp": "2026-12-25T09:06:29.419862"
+    },
+    {
+      "job_id": "scorer_trial_32",
+      "success": true,
+      "node": "localhost",
+      "gpu_id": 0,
+      "runtime": 2.9433085918426514,
+      "output_file": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0032.json",
+      "error": null,
+      "failure_mode": null,
+      "timestamp": "2026-12-25T09:06:29.650901"
+    },
+    {
+      "job_id": "scorer_trial_46",
+      "success": true,
+      "node": "192.168.3.156",
+      "gpu_id": 5,
+      "runtime": 4.828920841217041,
+      "output_file": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0046.json",
+      "error": null,
+      "failure_mode": null,
+      "timestamp": "2026-12-25T09:06:29.847340"
+    },
+    {
+      "job_id": "scorer_trial_36",
+      "success": true,
+      "node": "localhost",
+      "gpu_id": 0,
+      "runtime": 2.95843768119812,
+      "output_file": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0036.json",
+      "error": null,
+      "failure_mode": null,
+      "timestamp": "2026-12-25T09:06:35.612798"
+    },
+    {
+      "job_id": "scorer_trial_40",
+      "success": true,
+      "node": "localhost",
+      "gpu_id": 0,
+      "runtime": 2.9396920204162598,
+      "output_file": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0040.json",
+      "error": null,
+      "failure_mode": null,
+      "timestamp": "2026-12-25T09:06:41.555969"
+    },
+    {
+      "job_id": "scorer_trial_44",
+      "success": true,
+      "node": "localhost",
+      "gpu_id": 0,
+      "runtime": 3.040764808654785,
+      "output_file": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0044.json",
+      "error": null,
+      "failure_mode": null,
+      "timestamp": "2026-12-25T09:06:47.600210"
+    },
+    {
+      "job_id": "scorer_trial_48",
+      "success": true,
+      "node": "localhost",
+      "gpu_id": 0,
+      "runtime": 3.2591161727905273,
+      "output_file": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0048.json",
+      "error": null,
+      "failure_mode": null,
+      "timestamp": "2026-12-25T09:06:58.418135"
+    },
+    {
+      "job_id": "scorer_trial_49",
+      "success": true,
+      "node": "192.168.3.122",
+      "gpu_id": 0,
+      "runtime": 4.54576563835144,
+      "output_file": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0049.json",
+      "error": null,
+      "failure_mode": null,
+      "timestamp": "2026-12-25T09:06:59.900885"
+    },
+    {
+      "job_id": "scorer_trial_50",
+      "success": true,
+      "node": "192.168.3.156",
+      "gpu_id": 0,
+      "runtime": 5.000304222106934,
+      "output_file": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0050.json",
+      "error": null,
+      "failure_mode": null,
+      "timestamp": "2026-12-25T09:07:00.339395"
+    },
+    {
+      "job_id": "scorer_trial_19",
+      "success": true,
+      "node": "192.168.3.164",
+      "gpu_id": 0,
+      "runtime": 5.010754823684692,
+      "output_file": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0019.json",
+      "error": null,
+      "failure_mode": null,
+      "timestamp": "2026-12-25T09:07:00.348348"
+    },
+    {
+      "job_id": "scorer_trial_23",
+      "success": true,
+      "node": "192.168.3.164",
+      "gpu_id": 1,
+      "runtime": 4.808658123016357,
+      "output_file": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0023.json",
+      "error": null,
+      "failure_mode": null,
+      "timestamp": "2026-12-25T09:07:02.155227"
+    },
+    {
+      "job_id": "scorer_trial_53",
+      "success": true,
+      "node": "192.168.3.122",
+      "gpu_id": 1,
+      "runtime": 5.0012476444244385,
+      "output_file": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0053.json",
+      "error": null,
+      "failure_mode": null,
+      "timestamp": "2026-12-25T09:07:02.332752"
+    },
+    {
+      "job_id": "scorer_trial_54",
+      "success": true,
+      "node": "192.168.3.156",
+      "gpu_id": 1,
+      "runtime": 5.500822305679321,
+      "output_file": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0054.json",
+      "error": null,
+      "failure_mode": null,
+      "timestamp": "2026-12-25T09:07:02.835610"
+    },
+    {
+      "job_id": "scorer_trial_57",
+      "success": true,
+      "node": "192.168.3.122",
+      "gpu_id": 2,
+      "runtime": 5.1626222133636475,
+      "output_file": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0057.json",
+      "error": null,
+      "failure_mode": null,
+      "timestamp": "2026-12-25T09:07:04.500846"
+    },
+    {
+      "job_id": "scorer_trial_52",
+      "success": true,
+      "node": "localhost",
+      "gpu_id": 0,
+      "runtime": 3.085278034210205,
+      "output_file": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0052.json",
+      "error": null,
+      "failure_mode": null,
+      "timestamp": "2026-12-25T09:07:04.506873"
+    },
+    {
+      "job_id": "scorer_trial_58",
+      "success": true,
+      "node": "192.168.3.156",
+      "gpu_id": 2,
+      "runtime": 5.653879165649414,
+      "output_file": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0058.json",
+      "error": null,
+      "failure_mode": null,
+      "timestamp": "2026-12-25T09:07:04.990340"
+    },
+    {
+      "job_id": "scorer_trial_61",
+      "success": true,
+      "node": "192.168.3.122",
+      "gpu_id": 3,
+      "runtime": 5.1715428829193115,
+      "output_file": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0061.json",
+      "error": null,
+      "failure_mode": null,
+      "timestamp": "2026-12-25T09:07:06.501983"
+    },
+    {
+      "job_id": "scorer_trial_62",
+      "success": true,
+      "node": "192.168.3.156",
+      "gpu_id": 3,
+      "runtime": 5.974350929260254,
+      "output_file": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0062.json",
+      "error": null,
+      "failure_mode": null,
+      "timestamp": "2026-12-25T09:07:07.321038"
+    },
+    {
+      "job_id": "scorer_trial_65",
+      "success": true,
+      "node": "192.168.3.122",
+      "gpu_id": 4,
+      "runtime": 5.07297420501709,
+      "output_file": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0065.json",
+      "error": null,
+      "failure_mode": null,
+      "timestamp": "2026-12-25T09:07:08.411644"
+    },
+    {
+      "job_id": "scorer_trial_66",
+      "success": true,
+      "node": "192.168.3.156",
+      "gpu_id": 4,
+      "runtime": 5.414798736572266,
+      "output_file": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0066.json",
+      "error": null,
+      "failure_mode": null,
+      "timestamp": "2026-12-25T09:07:08.753956"
+    },
+    {
+      "job_id": "scorer_trial_69",
+      "success": true,
+      "node": "192.168.3.122",
+      "gpu_id": 5,
+      "runtime": 4.436257362365723,
+      "output_file": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0069.json",
+      "error": null,
+      "failure_mode": null,
+      "timestamp": "2026-12-25T09:07:09.784359"
+    },
+    {
+      "job_id": "scorer_trial_70",
+      "success": true,
+      "node": "192.168.3.156",
+      "gpu_id": 5,
+      "runtime": 4.8081793785095215,
+      "output_file": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0070.json",
+      "error": null,
+      "failure_mode": null,
+      "timestamp": "2026-12-25T09:07:10.154359"
+    },
+    {
+      "job_id": "scorer_trial_56",
+      "success": true,
+      "node": "localhost",
+      "gpu_id": 0,
+      "runtime": 2.9422409534454346,
+      "output_file": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0056.json",
+      "error": null,
+      "failure_mode": null,
+      "timestamp": "2026-12-25T09:07:10.452591"
+    },
+    {
+      "job_id": "scorer_trial_60",
+      "success": true,
+      "node": "localhost",
+      "gpu_id": 0,
+      "runtime": 2.969501495361328,
+      "output_file": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0060.json",
+      "error": null,
+      "failure_mode": null,
+      "timestamp": "2026-12-25T09:07:16.425567"
+    },
+    {
+      "job_id": "scorer_trial_64",
+      "success": true,
+      "node": "localhost",
+      "gpu_id": 0,
+      "runtime": 2.8984789848327637,
+      "output_file": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0064.json",
+      "error": null,
+      "failure_mode": null,
+      "timestamp": "2026-12-25T09:07:22.327517"
+    },
+    {
+      "job_id": "scorer_trial_68",
+      "success": true,
+      "node": "localhost",
+      "gpu_id": 0,
+      "runtime": 2.9444386959075928,
+      "output_file": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0068.json",
+      "error": null,
+      "failure_mode": null,
+      "timestamp": "2026-12-25T09:07:28.275457"
+    },
+    {
+      "job_id": "scorer_trial_72",
+      "success": true,
+      "node": "localhost",
+      "gpu_id": 0,
+      "runtime": 2.951988697052002,
+      "output_file": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0072.json",
+      "error": null,
+      "failure_mode": null,
+      "timestamp": "2026-12-25T09:07:38.807740"
+    },
+    {
+      "job_id": "scorer_trial_73",
+      "success": true,
+      "node": "192.168.3.122",
+      "gpu_id": 0,
+      "runtime": 4.485389471054077,
+      "output_file": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0073.json",
+      "error": null,
+      "failure_mode": null,
+      "timestamp": "2026-12-25T09:07:40.536860"
+    },
+    {
+      "job_id": "scorer_trial_27",
+      "success": true,
+      "node": "192.168.3.164",
+      "gpu_id": 0,
+      "runtime": 5.026917934417725,
+      "output_file": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0027.json",
+      "error": null,
+      "failure_mode": null,
+      "timestamp": "2026-12-25T09:07:41.063355"
+    },
+    {
+      "job_id": "scorer_trial_74",
+      "success": true,
+      "node": "192.168.3.156",
+      "gpu_id": 0,
+      "runtime": 5.055238962173462,
+      "output_file": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0074.json",
+      "error": null,
+      "failure_mode": null,
+      "timestamp": "2026-12-25T09:07:41.089497"
+    },
+    {
+      "job_id": "scorer_trial_31",
+      "success": true,
+      "node": "192.168.3.164",
+      "gpu_id": 1,
+      "runtime": 4.851420164108276,
+      "output_file": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0031.json",
+      "error": null,
+      "failure_mode": null,
+      "timestamp": "2026-12-25T09:07:42.889258"
+    },
+    {
+      "job_id": "scorer_trial_77",
+      "success": true,
+      "node": "192.168.3.122",
+      "gpu_id": 1,
+      "runtime": 4.969048261642456,
+      "output_file": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0077.json",
+      "error": null,
+      "failure_mode": null,
+      "timestamp": "2026-12-25T09:07:42.991559"
+    },
+    {
+      "job_id": "scorer_trial_78",
+      "success": true,
+      "node": "192.168.3.156",
+      "gpu_id": 1,
+      "runtime": 5.465781927108765,
+      "output_file": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0078.json",
+      "error": null,
+      "failure_mode": null,
+      "timestamp": "2026-12-25T09:07:43.498956"
+    },
+    {
+      "job_id": "scorer_trial_76",
+      "success": true,
+      "node": "localhost",
+      "gpu_id": 0,
+      "runtime": 2.946519613265991,
+      "output_file": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0076.json",
+      "error": null,
+      "failure_mode": null,
+      "timestamp": "2026-12-25T09:07:44.757703"
+    },
+    {
+      "job_id": "scorer_trial_81",
+      "success": true,
+      "node": "192.168.3.122",
+      "gpu_id": 2,
+      "runtime": 5.155144691467285,
+      "output_file": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0081.json",
+      "error": null,
+      "failure_mode": null,
+      "timestamp": "2026-12-25T09:07:45.191975"
+    },
+    {
+      "job_id": "scorer_trial_82",
+      "success": true,
+      "node": "192.168.3.156",
+      "gpu_id": 2,
+      "runtime": 5.808229923248291,
+      "output_file": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0082.json",
+      "error": null,
+      "failure_mode": null,
+      "timestamp": "2026-12-25T09:07:45.844421"
+    },
+    {
+      "job_id": "scorer_trial_85",
+      "success": true,
+      "node": "192.168.3.122",
+      "gpu_id": 3,
+      "runtime": 5.278395175933838,
+      "output_file": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0085.json",
+      "error": null,
+      "failure_mode": null,
+      "timestamp": "2026-12-25T09:07:47.308986"
+    },
+    {
+      "job_id": "scorer_trial_86",
+      "success": true,
+      "node": "192.168.3.156",
+      "gpu_id": 3,
+      "runtime": 5.977104425430298,
+      "output_file": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0086.json",
+      "error": null,
+      "failure_mode": null,
+      "timestamp": "2026-12-25T09:07:48.027176"
+    },
+    {
+      "job_id": "scorer_trial_89",
+      "success": true,
+      "node": "192.168.3.122",
+      "gpu_id": 4,
+      "runtime": 5.0979835987091064,
+      "output_file": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0089.json",
+      "error": null,
+      "failure_mode": null,
+      "timestamp": "2026-12-25T09:07:49.131633"
+    },
+    {
+      "job_id": "scorer_trial_90",
+      "success": true,
+      "node": "192.168.3.156",
+      "gpu_id": 4,
+      "runtime": 5.456603288650513,
+      "output_file": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0090.json",
+      "error": null,
+      "failure_mode": null,
+      "timestamp": "2026-12-25T09:07:49.491188"
+    },
+    {
+      "job_id": "scorer_trial_93",
+      "success": true,
+      "node": "192.168.3.122",
+      "gpu_id": 5,
+      "runtime": 4.380714654922485,
+      "output_file": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0093.json",
+      "error": null,
+      "failure_mode": null,
+      "timestamp": "2026-12-25T09:07:50.413774"
+    },
+    {
+      "job_id": "scorer_trial_94",
+      "success": true,
+      "node": "192.168.3.156",
+      "gpu_id": 5,
+      "runtime": 4.833025217056274,
+      "output_file": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0094.json",
+      "error": null,
+      "failure_mode": null,
+      "timestamp": "2026-12-25T09:07:50.877323"
+    },
+    {
+      "job_id": "scorer_trial_80",
+      "success": true,
+      "node": "localhost",
+      "gpu_id": 0,
+      "runtime": 3.2550179958343506,
+      "output_file": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0080.json",
+      "error": null,
+      "failure_mode": null,
+      "timestamp": "2026-12-25T09:07:51.016210"
+    },
+    {
+      "job_id": "scorer_trial_84",
+      "success": true,
+      "node": "localhost",
+      "gpu_id": 0,
+      "runtime": 3.2076542377471924,
+      "output_file": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0084.json",
+      "error": null,
+      "failure_mode": null,
+      "timestamp": "2026-12-25T09:07:57.227342"
+    },
+    {
+      "job_id": "scorer_trial_88",
+      "success": true,
+      "node": "localhost",
+      "gpu_id": 0,
+      "runtime": 3.161820650100708,
+      "output_file": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0088.json",
+      "error": null,
+      "failure_mode": null,
+      "timestamp": "2026-12-25T09:08:03.392626"
+    },
+    {
+      "job_id": "scorer_trial_92",
+      "success": true,
+      "node": "localhost",
+      "gpu_id": 0,
+      "runtime": 3.2585718631744385,
+      "output_file": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0092.json",
+      "error": null,
+      "failure_mode": null,
+      "timestamp": "2026-12-25T09:08:09.654743"
+    },
+    {
+      "job_id": "scorer_trial_96",
+      "success": true,
+      "node": "localhost",
+      "gpu_id": 0,
+      "runtime": 2.9598941802978516,
+      "output_file": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0096.json",
+      "error": null,
+      "failure_mode": null,
+      "timestamp": "2026-12-25T09:08:20.172853"
+    },
+    {
+      "job_id": "scorer_trial_97",
+      "success": true,
+      "node": "192.168.3.122",
+      "gpu_id": 0,
+      "runtime": 3.912189483642578,
+      "output_file": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0097.json",
+      "error": null,
+      "failure_mode": null,
+      "timestamp": "2026-12-25T09:08:21.293021"
+    },
+    {
+      "job_id": "scorer_trial_98",
+      "success": true,
+      "node": "192.168.3.156",
+      "gpu_id": 0,
+      "runtime": 4.371052026748657,
+      "output_file": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0098.json",
+      "error": null,
+      "failure_mode": null,
+      "timestamp": "2026-12-25T09:08:21.763170"
+    },
+    {
+      "job_id": "scorer_trial_35",
+      "success": true,
+      "node": "192.168.3.164",
+      "gpu_id": 0,
+      "runtime": 5.226696014404297,
+      "output_file": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0035.json",
+      "error": null,
+      "failure_mode": null,
+      "timestamp": "2026-12-25T09:08:22.624489"
+    },
+    {
+      "job_id": "scorer_trial_39",
+      "success": true,
+      "node": "192.168.3.164",
+      "gpu_id": 1,
+      "runtime": 5.784742593765259,
+      "output_file": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0039.json",
+      "error": null,
+      "failure_mode": null,
+      "timestamp": "2026-12-25T09:08:25.179280"
+    },
+    {
+      "job_id": "scorer_trial_43",
+      "success": true,
+      "node": "192.168.3.164",
+      "gpu_id": 2,
+      "runtime": 6.50443172454834,
+      "output_file": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0043.json",
+      "error": null,
+      "failure_mode": null,
+      "timestamp": "2026-12-25T09:08:27.936670"
+    },
+    {
+      "job_id": "scorer_trial_47",
+      "success": true,
+      "node": "192.168.3.164",
+      "gpu_id": 3,
+      "runtime": 6.455770254135132,
+      "output_file": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0047.json",
+      "error": null,
+      "failure_mode": null,
+      "timestamp": "2026-12-25T09:08:29.863270"
+    },
+    {
+      "job_id": "scorer_trial_51",
+      "success": true,
+      "node": "192.168.3.164",
+      "gpu_id": 4,
+      "runtime": 5.890194892883301,
+      "output_file": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0051.json",
+      "error": null,
+      "failure_mode": null,
+      "timestamp": "2026-12-25T09:08:31.284184"
+    },
+    {
+      "job_id": "scorer_trial_55",
+      "success": true,
+      "node": "192.168.3.164",
+      "gpu_id": 5,
+      "runtime": 5.28606390953064,
+      "output_file": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0055.json",
+      "error": null,
+      "failure_mode": null,
+      "timestamp": "2026-12-25T09:08:32.687519"
+    },
+    {
+      "job_id": "scorer_trial_59",
+      "success": true,
+      "node": "192.168.3.164",
+      "gpu_id": 0,
+      "runtime": 5.510564088821411,
+      "output_file": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0059.json",
+      "error": null,
+      "failure_mode": null,
+      "timestamp": "2026-12-25T09:08:45.984384"
+    },
+    {
+      "job_id": "scorer_trial_63",
+      "success": true,
+      "node": "192.168.3.164",
+      "gpu_id": 1,
+      "runtime": 5.808845520019531,
+      "output_file": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0063.json",
+      "error": null,
+      "failure_mode": null,
+      "timestamp": "2026-12-25T09:08:48.281384"
+    },
+    {
+      "job_id": "scorer_trial_67",
+      "success": true,
+      "node": "192.168.3.164",
+      "gpu_id": 2,
+      "runtime": 6.061769723892212,
+      "output_file": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0067.json",
+      "error": null,
+      "failure_mode": null,
+      "timestamp": "2026-12-25T09:08:50.541737"
+    },
+    {
+      "job_id": "scorer_trial_71",
+      "success": true,
+      "node": "192.168.3.164",
+      "gpu_id": 3,
+      "runtime": 6.204636812210083,
+      "output_file": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0071.json",
+      "error": null,
+      "failure_mode": null,
+      "timestamp": "2026-12-25T09:08:52.683374"
+    },
+    {
+      "job_id": "scorer_trial_75",
+      "success": true,
+      "node": "192.168.3.164",
+      "gpu_id": 4,
+      "runtime": 5.823184490203857,
+      "output_file": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0075.json",
+      "error": null,
+      "failure_mode": null,
+      "timestamp": "2026-12-25T09:08:54.304322"
+    },
+    {
+      "job_id": "scorer_trial_79",
+      "success": true,
+      "node": "192.168.3.164",
+      "gpu_id": 5,
+      "runtime": 5.170207977294922,
+      "output_file": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0079.json",
+      "error": null,
+      "failure_mode": null,
+      "timestamp": "2026-12-25T09:08:55.648356"
+    },
+    {
+      "job_id": "scorer_trial_83",
+      "success": true,
+      "node": "192.168.3.164",
+      "gpu_id": 0,
+      "runtime": 5.414474964141846,
+      "output_file": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0083.json",
+      "error": null,
+      "failure_mode": null,
+      "timestamp": "2026-12-25T09:09:08.812402"
+    },
+    {
+      "job_id": "scorer_trial_87",
+      "success": true,
+      "node": "192.168.3.164",
+      "gpu_id": 1,
+      "runtime": 5.786913633346558,
+      "output_file": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0087.json",
+      "error": null,
+      "failure_mode": null,
+      "timestamp": "2026-12-25T09:09:11.184545"
+    },
+    {
+      "job_id": "scorer_trial_91",
+      "success": true,
+      "node": "192.168.3.164",
+      "gpu_id": 2,
+      "runtime": 6.16132116317749,
+      "output_file": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0091.json",
+      "error": null,
+      "failure_mode": null,
+      "timestamp": "2026-12-25T09:09:13.562204"
+    },
+    {
+      "job_id": "scorer_trial_95",
+      "success": true,
+      "node": "192.168.3.164",
+      "gpu_id": 3,
+      "runtime": 5.709851503372192,
+      "output_file": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0095.json",
+      "error": null,
+      "failure_mode": null,
+      "timestamp": "2026-12-25T09:09:15.111233"
+    },
+    {
+      "job_id": "scorer_trial_99",
+      "success": true,
+      "node": "192.168.3.164",
+      "gpu_id": 4,
+      "runtime": 5.1119701862335205,
+      "output_file": "scorer_trial_results/scorer_meta_opt_1798218253/trial_0099.json",
+      "error": null,
+      "failure_mode": null,
+      "timestamp": "2026-12-25T09:09:16.521232"
+    }
+  ]
+}
+
+==========================================
+COLLECTING SCORER RESULTS FROM ALL NODES
+==========================================
+Pulling results from remote nodes...
+2026-12-25 09:09:16,905 - execution_set - INFO - [EXEC-SET] MultiGPUCoordinator: node rrig6600 re-pointed 192.168.3.120 -> 192.168.3.122 (profile=proxmox)
+2026-12-25 09:09:16,905 - execution_set - INFO - [EXEC-SET] MultiGPUCoordinator: node rrig6600b re-pointed 192.168.3.154 -> 192.168.3.156 (profile=proxmox)
+2026-12-25 09:09:16,905 - execution_set - INFO - [EXEC-SET] MultiGPUCoordinator: node rrig6600c re-pointed 192.168.3.162 -> 192.168.3.164 (profile=proxmox)
+2026-12-25 09:09:16,905 - MultiGPUCoordinator - INFO - Node localhost: max_concurrent_script_jobs=2
+2026-12-25 09:09:16,905 - MultiGPUCoordinator - INFO - Node 192.168.3.122: max_concurrent_script_jobs=8
+2026-12-25 09:09:16,905 - MultiGPUCoordinator - INFO - Node 192.168.3.156: max_concurrent_script_jobs=8
+2026-12-25 09:09:16,905 - MultiGPUCoordinator - INFO - Node 192.168.3.164: max_concurrent_script_jobs=8
+2026-12-25 09:09:16,905 - MultiGPUCoordinator - INFO - --- Collecting Scorer Trial Results from 4 nodes ---
+2026-12-25 09:09:16,905 - MultiGPUCoordinator - INFO - Querying node: 192.168.3.156
+2026-12-25 09:09:17,235 - MultiGPUCoordinator - INFO -   [192.168.3.156] Found 25 files. Pulling...
+2026-12-25 09:09:17,401 - MultiGPUCoordinator - INFO -   [192.168.3.156] Successfully pulled and cleaned 25 results.
+2026-12-25 09:09:17,401 - MultiGPUCoordinator - INFO - Querying node: 192.168.3.122
+2026-12-25 09:09:17,758 - MultiGPUCoordinator - INFO -   [192.168.3.122] Found 25 files. Pulling...
+2026-12-25 09:09:17,947 - MultiGPUCoordinator - INFO -   [192.168.3.122] Successfully pulled and cleaned 25 results.
+2026-12-25 09:09:17,948 - MultiGPUCoordinator - INFO - Querying node: localhost
+2026-12-25 09:09:17,948 - MultiGPUCoordinator - INFO -   [localhost] Found 25 result files locally.
+2026-12-25 09:09:17,954 - MultiGPUCoordinator - INFO - Querying node: 192.168.3.164
+2026-12-25 09:09:18,288 - MultiGPUCoordinator - INFO -   [192.168.3.164] Found 25 files. Pulling...
+2026-12-25 09:09:18,482 - MultiGPUCoordinator - INFO -   [192.168.3.164] Successfully pulled and cleaned 25 results.
+2026-12-25 09:09:18,482 - MultiGPUCoordinator - INFO - --- Collection Complete: Found 100 / 100 results ---
+Configured node localhost: 2x RTX 3080 Ti
+Configured node 192.168.3.122: 8x RX 6600
+Configured node 192.168.3.156: 8x RX 6600
+Configured node 192.168.3.164: 8x RX 6600
+Collected 100 trial results from all nodes
+Reported 100 / 100 accepted trials to Optuna (foreign 0, duplicate 0)
+Collection: 100 of 100 trials accepted (minimum 100); missing 0; foreign 0; duplicate 0; finite 100
+Collection accepted: 100 of 100 trials (minimum 100); 100 with a finite value.
+
+Finding best trial...
+Best trial:
+{
+  "trial_number": 47,
+  "accuracy": 0.199999999,
+  "params": {
+    "residue_mod_1": 14,
+    "residue_mod_2": 144,
+    "residue_mod_3": 1365,
+    "max_offset": 13,
+    "temporal_window_size": 87,
+    "temporal_num_windows": 3,
+    "min_confidence_threshold": 0.18429195868019638,
+    "hidden_layers": "256_128_64",
+    "dropout": 0.10391176729813126,
+    "learning_rate": 0.00010282256919692584,
+    "batch_size": 128
+  }
+}
+
+SUCCESS: Best parameters saved to optimal_scorer_config.json
+Pin: optimal_scorer_config.pin.json digest 42d4fd2b7c914220fd92dd635d0beb26b020ad7e4cef6ea1e80f8fb53d786514
+
+==========================================
+SCORER META-OPTIMIZATION COMPLETE
+==========================================
+Best config: optimal_scorer_config.json
+Study DB: sqlite:///./optuna_studies/scorer_meta_opt_1798218253.db

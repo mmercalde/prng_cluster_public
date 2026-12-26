@@ -90,7 +90,7 @@ IP: ${IP}
 Time: ${TS}
 ${GPU_STATUS}"
 
-curl -sS --connect-timeout 5 --max-time 8 \
+tg_send() { curl "$@" || { echo "cluster_boot_notify: no Telegram message sent, curl gave up after its last try (exit $?)" >&2; exit 1; }; }; tg_send -sS --connect-timeout 5 --max-time 8 --retry 25 --retry-delay 5 --retry-max-time 100 --retry-all-errors \
   -X POST "https://api.telegram.org/bot${BOT_TOKEN}/sendMessage" \
   -d "chat_id=${CHAT_ID}" \
   --data-urlencode "text=${MSG}" \

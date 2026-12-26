@@ -1,0 +1,99 @@
+{
+  "provenance_schema_version": 1,
+  "phase": "6-P0.5",
+  "run_label": "watcher_step5",
+  "recorded_utc": "2026-12-25T19:59:22.604808Z",
+  "recorded_on_node": "zeus-ubuntu-vm",
+  "frozen_dataset": {
+    "dataset_logical_name": "daily3",
+    "path": "/home/michael/practice_first/ws/data/practice/lr54-skip3/daily3-20261225T195719506343Z-888003b1b28a.json",
+    "filename": "daily3-20261225T195719506343Z-888003b1b28a.json",
+    "sha256": "888003b1b28aea1706d89dc7cb2bcaf785a950004f28d277915e5d386d011238",
+    "size_bytes": 41567,
+    "record_count": 793,
+    "resolution_source": "pointer",
+    "version_id": "daily3-20261225T195719506343Z-888003b1b28a",
+    "dataset_lineage_id": "practice-lr54-skip3-L001",
+    "published_utc": "2026-12-25T19:57:19.506343Z",
+    "predecessor_sha256": "beb0d2a079293eac04620f7233ef8e3e66c0572555a34e98f94bab77c9762cec",
+    "manifest_path": "/home/michael/practice_first/ws/data/practice/lr54-skip3/loop_snapshot_cyc_00008_20261225T195719837450Z.json",
+    "manifest_sha256": "b5da4052dbb6a63c82c1f71f4831ad696636e158570776811f776ada726b190b",
+    "first_draw": {
+      "date": "2021-06-01",
+      "session": "midday"
+    },
+    "last_draw": {
+      "date": "2022-07-02",
+      "session": "midday"
+    },
+    "frozen_utc": "2026-12-25T19:59:01.619902Z",
+    "frozen_on_node": "zeus-ubuntu-vm"
+  },
+  "fleet_status": "PASS",
+  "fleet": [
+    {
+      "node_id": "localhost",
+      "ssh_address": "localhost",
+      "dataset_path": "/home/michael/practice_first/ws/data/practice/lr54-skip3/daily3-20261225T195719506343Z-888003b1b28a.json",
+      "status": "PASS",
+      "digest": "888003b1b28aea1706d89dc7cb2bcaf785a950004f28d277915e5d386d011238",
+      "size_bytes": 41567,
+      "expected_digest": "888003b1b28aea1706d89dc7cb2bcaf785a950004f28d277915e5d386d011238",
+      "expected_size_bytes": 41567,
+      "message": "node localhost: /home/michael/practice_first/ws/data/practice/lr54-skip3/daily3-20261225T195719506343Z-888003b1b28a.json verified on target \u2014 sha256=888003b1b28aea1706d89dc7cb2bcaf785a950004f28d277915e5d386d011238 (41567 bytes)",
+      "provisioned": false
+    }
+  ],
+  "execution_set": {
+    "execution_set_schema_version": 1,
+    "set_id": "149d2a7a1289dedad63a545caa871be442316f0e2f7f423188570fa09b62ccac",
+    "resolver_version": 1,
+    "backend": "miner",
+    "rig_profile": "proxmox",
+    "remote_execution": false,
+    "requested_admission_count": 8,
+    "admission_count": 1,
+    "admission_clamped": true,
+    "worker_identity_count": 1,
+    "partial": true,
+    "declared_nodes": [
+      "localhost"
+    ],
+    "invoked_by": "watcher_agent.run_step",
+    "resolved_utc": "2026-12-25T19:59:01.630277Z",
+    "resolved_on": "zeus-ubuntu-vm",
+    "sources": [
+      "/home/michael/practice_first/ws/rig_profiles_config.json",
+      "/home/michael/practice_first/ws/distributed_config.json",
+      "/home/michael/practice_first/ws/dataset_provisioning.json"
+    ],
+    "node_count": 1,
+    "gpu_count": 1,
+    "worker_ids": [
+      "zeus-ubuntu-vm:gpu0"
+    ],
+    "nodes": [
+      {
+        "node_id": "localhost",
+        "endpoint": "localhost",
+        "config_hostname": "localhost",
+        "worker_hostname": "zeus-ubuntu-vm",
+        "ssh_user": "michael",
+        "local": true,
+        "gpu_count": 1,
+        "gpu_type": "RTX 3080 Ti",
+        "rig_profile": "proxmox",
+        "gpu_identities": [
+          "zeus-ubuntu-vm:gpu0"
+        ]
+      }
+    ]
+  },
+  "extra": {
+    "step": 5,
+    "script": "meta_prediction_optimizer_anti_overfit.py",
+    "dataset_params": [
+      "lottery_data"
+    ]
+  }
+}

@@ -1,0 +1,32 @@
+{
+  "argv": [
+    "/home/michael/venvs/torch/bin/python3",
+    "chapter_13_orchestrator.py",
+    "--once",
+    "--json",
+    "--no-llm",
+    "--pool-source",
+    "sealed",
+    "--dataset-pointer",
+    "/home/michael/practice_first/ws/data/practice/lr54-skip3/loop_snapshot_cyc_00008_20261225T195719837450Z.json",
+    "--sealed-arm",
+    "step6_k20",
+    "--sealed-ledger",
+    "/home/michael/practice_first/ws/data/practice/lr54-skip3/predictions/sealed_pools.jsonl",
+    "--pool-grades",
+    "/home/michael/practice_first/ws/data/practice/lr54-skip3/predictions/pool_grades.jsonl",
+    "--outcome-known-log",
+    "/home/michael/practice_first/ws/data/practice/lr54-skip3/predictions/outcome_known.jsonl",
+    "--result-json",
+    "/home/michael/practice_first/ws/loop_runs/cyc_00008_20261225T195719837450Z/c13_result.json",
+    "--loop-cycle-id",
+    "cyc_00008_20261225T195719837450Z",
+    "--approval-requests",
+    "audit_only",
+    "--audit-request-path",
+    "/home/michael/practice_first/ws/loop_runs/cyc_00008_20261225T195719837450Z/c13_request_audit_only.json"
+  ],
+  "argv_sha256": "c27bd32ae1fcca502ebf17d0ded88b329e475b0ceda58ac1ded0604bfe3003d7",
+  "no_llm": true,
+  "time_utc": "2026-12-25T19:57:19.978130Z"
+}

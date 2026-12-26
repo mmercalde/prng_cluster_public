@@ -1,0 +1,11 @@
+{
+  "workspace_files": {
+    "daily3_practice.json": "b71d2213e6cf536eace7eda9b720ac67b1076b4bec25c5a0b637f1586b2965cd"
+  },
+  "truth_files": {
+    "FULL_STREAM_DO_NOT_FEED_TO_PIPELINE.json": "ed352abc2f40508dcc930818fd8b44d69333f97c46c25f1ee4e463a1f2f8a4b6",
+    "TRUTH_DO_NOT_FEED_TO_PIPELINE.json": "387661cef7e5307a556fcc1f804efc4b1ae666b4363135c7a4b50f37e75daa13"
+  },
+  "published_records": 794,
+  "held_out_records": 6
+}

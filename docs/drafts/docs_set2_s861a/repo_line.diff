@@ -1,0 +1,24 @@
+diff -ru a/scripts/install_boot_notify_amd.sh b/scripts/install_boot_notify_amd.sh
+--- a/scripts/install_boot_notify_amd.sh	2026-12-24 12:28:56.272653572 -0800
++++ b/scripts/install_boot_notify_amd.sh	2026-12-24 12:28:56.275653572 -0800
+@@ -90,7 +90,7 @@
+ Time: ${TS}
+ ${GPU_STATUS}"
+ 
+-curl -sS --connect-timeout 5 --max-time 8 \
++tg_send() { curl "$@" || { echo "cluster_boot_notify: no Telegram message sent, curl gave up after its last try (exit $?)" >&2; exit 1; }; }; tg_send -sS --connect-timeout 5 --max-time 8 --retry 25 --retry-delay 5 --retry-max-time 100 --retry-all-errors \
+   -X POST "https://api.telegram.org/bot${BOT_TOKEN}/sendMessage" \
+   -d "chat_id=${CHAT_ID}" \
+   --data-urlencode "text=${MSG}" \
+diff -ru a/scripts/update_boot_notify_v2.sh b/scripts/update_boot_notify_v2.sh
+--- a/scripts/update_boot_notify_v2.sh	2026-12-24 12:28:56.276653573 -0800
++++ b/scripts/update_boot_notify_v2.sh	2026-12-24 12:28:56.278653573 -0800
+@@ -42,7 +42,7 @@
+ Time: ${TS}
+ ${GPU_STATUS}"
+ 
+-curl -sS --connect-timeout 5 --max-time 8 \
++tg_send() { curl "$@" || { echo "cluster_boot_notify: no Telegram message sent, curl gave up after its last try (exit $?)" >&2; exit 1; }; }; tg_send -sS --connect-timeout 5 --max-time 8 --retry 25 --retry-delay 5 --retry-max-time 100 --retry-all-errors \
+   -X POST "https://api.telegram.org/bot${BOT_TOKEN}/sendMessage" \
+   -d "chat_id=${CHAT_ID}" \
+   --data-urlencode "text=${MSG}" \

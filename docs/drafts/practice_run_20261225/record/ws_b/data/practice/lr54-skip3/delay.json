@@ -1,0 +1,4 @@
+{
+  "release_delay_seconds": 0,
+  "schema": "tfm.e2e.release_delay.v1"
+}

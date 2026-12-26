@@ -1,0 +1,42 @@
+{
+  "context_sha256": "1c4417a40f9dd2e48ae49773c6d0315847b7ab9f481ad5d5ef5993e62b3038a6",
+  "cycle_id": "cyc_00009_20261225T204645640249Z",
+  "dataset": {
+    "lineage_id": "practice-lr54-skip3-L001",
+    "sha256": "ccb9551c3cbc19ee68617942829e0fae2af5f1f7f477a5bf169c9b7b8c47c569",
+    "version_id": "daily3-20261225T204642833442Z-ccb9551c3cbc"
+  },
+  "due_grade": {
+    "arm_id": "step6_k20",
+    "baseline_p": 0.02,
+    "frozen_check": "exact",
+    "k_distinct": 20,
+    "ledger_line": 8,
+    "membership_hit": false,
+    "newly_written": true,
+    "reason": null,
+    "record_sha256": "8a2d1f10ba15b0afbda7c7fcf0ac10bb6e350371a3f28e57afeb7e97c082d97c",
+    "state": "GRADED_MISS"
+  },
+  "failed": {
+    "rc": 1,
+    "step": 6
+  },
+  "graded_draw": {
+    "date": "2022-07-02",
+    "session": "evening"
+  },
+  "hand_on": null,
+  "labels": [
+    "DEVELOPMENT_DATA"
+  ],
+  "reason": "step_failed",
+  "schema": "tfm.loop.cycle.v1",
+  "state": "STOPPED",
+  "target_draw": {
+    "date": "2022-07-03",
+    "session": "midday"
+  },
+  "time_utc": "2026-12-25T20:46:54.752326Z",
+  "watched_pointer_sha256": "460fb17919b6445d15c7a7091784e4030bb99ce4fdf45c03030b7c7a4c182c5d"
+}

@@ -1,0 +1,15 @@
+{
+  "audit_request_ref": null,
+  "c13_outcome": "no_action_needed",
+  "c13_result_sha256": "601e2f80f78414fd81c442beb7696e2cc2f8825b19e1c7ee373350178c317d92",
+  "context_sha256": "1c4417a40f9dd2e48ae49773c6d0315847b7ab9f481ad5d5ef5993e62b3038a6",
+  "cycle_id": "cyc_00009_20261225T204645640249Z",
+  "decision_sha256": "aa581b46f9463d32980533a20cf57cdcb1ed795f40f9c2bab36375951d06a9b6",
+  "needs_approval": false,
+  "origin": "routine",
+  "request_id": null,
+  "schema": "tfm.loop.decision.v1",
+  "steps": [
+    6
+  ]
+}

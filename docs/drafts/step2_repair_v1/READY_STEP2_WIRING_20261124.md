@@ -264,7 +264,7 @@ Two more items are open but not shortcuts of this stage:
   - Step 5 ran its argument handling, compare-child argv and `_load_data`, with no fitting.
   - The worker ran with a stub scorer, so the real `SurvivorScorer` feature values were not exercised. They are unchanged by construction; `:344` is untouched.
 - **The JSON argument's journey over SSH to a rig** was verified by reading only.
-- **Observation, not caused here:** `/dev/shm/prng` is absent now (`ls` 10:4x). My tests never touch `/dev/shm`, because the preload is stubbed. The two Zeus power losses on 2026-11-23 (`NOTE_zeus_reboot_20261123.txt`) would clear that tmpfs.
+- **Observation, not caused here:** `/dev/shm/prng` is absent now (`ls` 10:4x). My tests never touch `/dev/shm`, because the preload is stubbed. The two Zeus restarts on 2026-11-23 (`NOTE_zeus_reboot_20261123.txt`) would clear that tmpfs.
 
 ## 7. Files (uncommitted, on branch `step2-repair` above WIP `8b18486`)
 

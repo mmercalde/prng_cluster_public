@@ -1,0 +1,162 @@
+{
+  "status": "success",
+  "predictions": [
+    804,
+    34,
+    631,
+    803,
+    457,
+    874,
+    581,
+    59,
+    145,
+    757,
+    714,
+    896,
+    964,
+    810,
+    313,
+    601,
+    648,
+    376,
+    508,
+    352
+  ],
+  "raw_scores": [
+    0.1428889036178589,
+    0.14285756647586823,
+    0.1424170732498169,
+    0.1424025595188141,
+    0.142243891954422,
+    0.14222067594528198,
+    0.14218023419380188,
+    0.1421070098876953,
+    0.14198119938373566,
+    0.14195816218852997,
+    0.14193636178970337,
+    0.14192761480808258,
+    0.14190979301929474,
+    0.14186812937259674,
+    0.14184804260730743,
+    0.14182673394680023,
+    0.1418166160583496,
+    0.14177511632442474,
+    0.14176033437252045,
+    0.1417582780122757
+  ],
+  "confidence_scores": [
+    0.9157158718188269,
+    0.9082634095976239,
+    0.7284482796976178,
+    0.7198540617097978,
+    0.6161799751294528,
+    0.5997782190493557,
+    0.5706860825742113,
+    0.5168876461139301,
+    0.4242401570535782,
+    0.4076508823282856,
+    0.39214309602045194,
+    0.3859796910922738,
+    0.3735361642661512,
+    0.3451134615587407,
+    0.33178201087403836,
+    0.3179288957309875,
+    0.31146036535838706,
+    0.28570680131298587,
+    0.2768484166575121,
+    0.2756296161992652
+  ],
+  "confidence_scores_normalized": [
+    1.0,
+    0.9997806887645071,
+    0.9966979215593685,
+    0.9965963480247181,
+    0.9954859219498114,
+    0.9953234460083478,
+    0.9950404166725761,
+    0.9945279604618238,
+    0.9936474826866137,
+    0.9934862581644682,
+    0.993333689292606,
+    0.9932724740309634,
+    0.9931477492389285,
+    0.9928561685378167,
+    0.9927155924344194,
+    0.9925664649656819,
+    0.9924956554892674,
+    0.9922052219225305,
+    0.9921017712589028,
+    0.9920873799367449
+  ],
+  "metadata": {
+    "method": "scored_rows",
+    "pool_size": 20,
+    "k": 20,
+    "forward_count": 1096,
+    "reverse_count": 0,
+    "intersection_count": 1096,
+    "prng_type": "java_lcg",
+    "mod": 1000,
+    "default_skip": 0,
+    "dual_sieve": true,
+    "gpu_available": true,
+    "model_type": "neural_net",
+    "feature_count": 89,
+    "timestamp": "2026-12-25T12:51:07.275294",
+    "score_stats": {
+      "raw_min": 0.1417582780122757,
+      "raw_max": 0.1428889036178589,
+      "raw_mean": 0.14208421483635902,
+      "raw_std": 0.0003373232199381115,
+      "raw_unique": 20
+    },
+    "version": "6.0",
+    "survivor_source": "scored"
+  },
+  "agent_metadata": {
+    "inputs": [
+      {
+        "file": "/home/michael/practice_first/ws_b/loop_runs/checkpoint_import/best_model.pth",
+        "required": true
+      },
+      {
+        "file": "survivors_with_scores.json",
+        "required": true
+      },
+      {
+        "file": "loop_runs/checkpoint_import/survivors_with_scores.json",
+        "hash": "sha256:217a4239bd2e275017a40a1de8ec2d0aabc1ee2b4cd62b3ae74684f046b205be",
+        "required": true,
+        "role": "scored_survivors"
+      },
+      {
+        "file": "data/practice/lr54-skip3/daily3-20261225T205058327006Z-c44a41f3d810.json",
+        "hash": "sha256:c44a41f3d81002d2360052f8b7d2b31330800d1a807b5ac0cc5143fb87d3df87",
+        "required": true,
+        "role": "lottery_history"
+      },
+      {
+        "file": "loop_runs/checkpoint_import/best_model.meta.json",
+        "hash": "sha256:9e7ad2f516321eaccbf3ab475e5249498dbef7fd9ac9ed694037dbe0ec5dc3d1",
+        "required": true,
+        "role": "model_sidecar"
+      },
+      {
+        "file": "loop_runs/checkpoint_import/best_model.pth",
+        "hash": "sha256:675bcd375e4069b5f5f5af0e4b9030e46ba3cd84cc1e84630fe4b696f9a0b80a",
+        "required": true,
+        "role": "model_checkpoint"
+      }
+    ],
+    "outputs": [
+      "predictions/next_draw_prediction.json"
+    ],
+    "parent_run_id": "step5_20261225_115927",
+    "pipeline_step": 6,
+    "pipeline_step_name": "prediction",
+    "follow_up_agent": null,
+    "confidence": 0.48519165520717367,
+    "reasoning": "Generated 20 predictions with avg confidence 0.4852",
+    "timestamp_injected": "2026-12-25T20:51:07.276000+00:00"
+  }
+}

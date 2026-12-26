@@ -1,0 +1,78 @@
+2026-12-25 12:46:46 [INFO] Chapter13TriggerManager initialized
+2026-12-25 12:46:46 [INFO] Chapter13AcceptanceEngine initialized
+2026-12-25 12:46:46 [INFO] Chapter13Orchestrator initialized
+2026-12-25 12:46:46 [INFO]   LLM: disabled
+2026-12-25 12:46:46 [INFO]   Policies: watcher_policies.json
+2026-12-25 12:46:46 [INFO] 
+============================================================
+2026-12-25 12:46:46 [INFO] CHAPTER 13 CYCLE â€” cycle_20261225_204646
+2026-12-25 12:46:46 [INFO] ============================================================
+2026-12-25 12:46:46 [INFO] 
+ðŸ“Š Step 1: Generating diagnostics...
+2026-12-25 12:46:46 [INFO] [S140b] downstream write-back skipped (sealed cycle)
+2026-12-25 12:46:46 [INFO] 
+ðŸ” Step 2: Evaluating triggers...
+2026-12-25 12:46:46 [INFO] âœ… No triggers fired - system healthy
+
+============================================================
+CHAPTER 13 DIAGNOSTICS — chapter13_20261225_204646
+============================================================
+
+📂 Loading inputs...
+   ✅ Sealed pools: 1 new grade(s); due {'date': '2022-07-02', 'session': 'evening'} -> GRADED_MISS
+   ✅ Predictions: 20 loaded
+   ✅ Confidence map: 0 entries
+   ✅ Actual draw: [9, 5, 5] (ID: 2022-07-02_evening)
+   ✅ Model meta: unknown
+   ✅ Survivors: 1096 loaded
+   ✅ Policies: loaded
+   ⚠️  Learning telemetry: not available (selfplay not run)
+   ✅ Previous diagnostics: chapter13_20261225_195720
+
+📊 Computing metrics...
+   ✅ Prediction validation: 0 hits
+   ✅ Confidence calibration: mean=0.0
+   ✅ Survivor performance: 0 hits
+   ✅ Feature diagnostics: turnover=0.0
+   ✅ Pipeline health: degraded
+
+🚩 Generating flags...
+   Flags: ['CONFIDENCE_DRIFT', 'CONSECUTIVE_MISS_LIMIT', 'MODEL_DEGRADED', 'NO_EXACT_HITS', 'NO_SURVIVOR_HITS', 'RETRAIN_RECOMMENDED', 'WEAK_SIGNAL']
+   Actions: retrain=True, step3=True, step1=False
+
+💾 Saved: post_draw_diagnostics.json
+📦 Archived: diagnostics_history/20261225_204646_diagnostics.json
+{
+  "cycle_id": "cycle_20261225_204646",
+  "started_at": "2026-12-25T20:46:46.503468+00:00",
+  "steps": {
+    "diagnostics": {
+      "success": true,
+      "draw_id": "2022-07-02_evening",
+      "flags": [
+        "CONFIDENCE_DRIFT",
+        "CONSECUTIVE_MISS_LIMIT",
+        "MODEL_DEGRADED",
+        "NO_EXACT_HITS",
+        "NO_SURVIVOR_HITS",
+        "RETRAIN_RECOMMENDED",
+        "WEAK_SIGNAL"
+      ]
+    },
+    "s140b": {
+      "written": false,
+      "reason": "sealed cycle: the S140b rank score is a legacy measure (near hits, unavailable grades) and is not written back"
+    },
+    "triggers": {
+      "should_trigger": false,
+      "trigger_type": null,
+      "action": null,
+      "confidence": 1.0,
+      "reasoning": "Cooldown active: 3 runs remaining",
+      "metrics": {},
+      "requires_approval": false,
+      "cooldown_remaining": 3
+    }
+  },
+  "outcome": "no_action_needed"
+}

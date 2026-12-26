@@ -1,0 +1,97 @@
+{
+  "_mapping_info": {
+    "version": "1.0.0",
+    "created": "2025-11-03",
+    "purpose": "Maps internal field names to display names across different output formats",
+    "usage": "Used by output_formatter to convert schema fields to human-readable labels"
+  },
+
+  "display_names": {
+    "_description": "Human-readable labels for each field",
+    "run_metadata": {
+      "run_id": "Run ID",
+      "analysis_type": "Analysis Type",
+      "timestamp_start": "Started",
+      "timestamp_end": "Completed",
+      "execution_time_seconds": "Execution Time",
+      "hostname": "Host",
+      "python_version": "Python Version",
+      "schema_version": "Schema Version"
+    },
+    "analysis_parameters": {
+      "prng_type": "PRNG Algorithm",
+      "seed_start": "Seed Start",
+      "seed_end": "Seed End",
+      "total_seeds_tested": "Seeds Tested",
+      "window_size": "Window Size",
+      "window_offset": "Window Offset",
+      "skip_min": "Min Skip",
+      "skip_max": "Max Skip",
+      "threshold": "Threshold",
+      "dataset_file": "Dataset",
+      "sessions_analyzed": "Sessions",
+      "gpu_devices": "GPU Devices",
+      "batch_size": "Batch Size"
+    },
+    "results_summary": {
+      "total_survivors": "Total Survivors",
+      "survival_rate": "Survival Rate",
+      "forward_survivors": "Forward Survivors",
+      "reverse_survivors": "Reverse Survivors",
+      "bidirectional_survivors": "Bidirectional Survivors",
+      "best_match_count": "Best Match Count",
+      "best_match_rate": "Best Match Rate",
+      "best_seed": "Best Seed",
+      "analysis_complete": "Status",
+      "error_message": "Error"
+    },
+    "survivor_details": {
+      "seed": "Seed",
+      "matches": "Matches",
+      "total_draws": "Total Draws",
+      "match_rate": "Match Rate",
+      "skip_length": "Skip Length",
+      "direction": "Direction",
+      "confidence_score": "Confidence"
+    },
+    "performance_metrics": {
+      "seeds_per_second": "Seeds/Second",
+      "gpu_utilization_avg": "GPU Utilization",
+      "memory_peak_gb": "Peak Memory",
+      "cpu_utilization_avg": "CPU Utilization",
+      "temperature_max_celsius": "Max Temperature",
+      "batches_processed": "Batches Processed",
+      "batches_failed": "Batches Failed"
+    }
+  },
+
+  "csv_headers": {
+    "_description": "Column names for CSV export",
+    "survivor_details": {
+      "seed": "Seed",
+      "matches": "Matches",
+      "total_draws": "Total_Draws",
+      "match_rate": "Match_Rate",
+      "skip_length": "Skip_Length",
+      "direction": "Direction",
+      "confidence_score": "Confidence_Score"
+    }
+  },
+
+  "formatting_preferences": {
+    "_description": "Default formatting preferences by output type",
+    "text_summary": {
+      "column_width": 80,
+      "label_width": 25,
+      "value_alignment": "left"
+    },
+    "csv": {
+      "delimiter": ",",
+      "quote_char": "\""
+    },
+    "json": {
+      "indent": 2,
+      "sort_keys": false
+    }
+  }
+}

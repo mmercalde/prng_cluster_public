@@ -1,0 +1,4 @@
+2026-12-25 11:55:37 [INFO] Dispatch methods bound to WatcherAgent: dispatch_selfplay, dispatch_learning_loop, process_chapter_13_request, _scan_watcher_requests, _validate_selfplay_request, _evaluate_step_via_bundle, _archive_request, _log_dispatch_decision
+{"imported": "/home/michael/practice_first/ws/loop_runs/training_checkpoint.json", "scored_sha256": "6efcec4c6c9c97ddce88ca92f112e8b2ca88ece9c16bf5c510f65584dff0faf6", "rows": 1096, "model_sha256": "7f86ceafee14a82738802dd3768090ba0a8c0d85fb57e701a4758b9140780baf"}
+{"published": "daily3-20261225T195543492482Z-01593bd80b54", "record_count": 786, "predecessor_sha256": null, "new_draws": 786, "outcome_known": {"known_utc": "2026-12-25T19:55:43.449716Z", "keys_written": 786, "run_id": "intake-20261225T195543449716Z-14143-101c88ec973f"}}
+{"created": "/home/michael/practice_first/ws", "clone_head": "e08f9ba644ac26539ce91c08cf7dad38e92a5394", "offline": true, "clone_delta": ["agent_manifests/window_optimizer.json"]}

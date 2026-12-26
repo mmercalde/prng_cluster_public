@@ -1,0 +1,18 @@
+{
+  "detail": null,
+  "due_grade": {
+    "arm_id": "step6_k20",
+    "baseline_p": 0.02,
+    "frozen_check": "exact",
+    "k_distinct": 20,
+    "ledger_line": 7,
+    "membership_hit": false,
+    "newly_written": true,
+    "reason": null,
+    "record_sha256": "6d2157c027a10ec1e3cd849ae0784865cd006d16e23b7f8c5247154ac54c21c1",
+    "state": "GRADED_MISS"
+  },
+  "ok": true,
+  "outcome": "pending_approval",
+  "reason": null
+}

@@ -1,0 +1,72 @@
+2026-12-25 11:55:59 [INFO] Chapter13TriggerManager initialized
+2026-12-25 11:55:59 [INFO] Chapter13AcceptanceEngine initialized
+2026-12-25 11:55:59 [INFO] Chapter13Orchestrator initialized
+2026-12-25 11:55:59 [INFO]   LLM: disabled
+2026-12-25 11:55:59 [INFO]   Policies: watcher_policies.json
+2026-12-25 11:55:59 [INFO] 
+============================================================
+2026-12-25 11:55:59 [INFO] CHAPTER 13 CYCLE â€” cycle_20261225_195559
+2026-12-25 11:55:59 [INFO] ============================================================
+2026-12-25 11:55:59 [INFO] 
+ðŸ“Š Step 1: Generating diagnostics...
+2026-12-25 11:55:59 [INFO] [S140b] downstream write-back skipped (sealed cycle)
+2026-12-25 11:55:59 [INFO] Triggers not evaluated: no counted sealed grade this cycle (due state ERROR_MISSING)
+
+============================================================
+CHAPTER 13 DIAGNOSTICS — chapter13_20261225_195559
+============================================================
+
+📂 Loading inputs...
+   ✅ Sealed pools: 1 new grade(s); due {'date': '2022-06-28', 'session': 'evening'} -> ERROR_MISSING
+   ✅ Predictions: 0 loaded
+   ✅ Confidence map: 0 entries
+   ✅ Actual draw: [4, 2, 8] (ID: 2022-06-28_evening)
+   ✅ Model meta: unknown
+   ✅ Survivors: 0 loaded
+   ✅ Policies: loaded
+   ⚠️  Learning telemetry: not available (selfplay not run)
+   ⚠️  No previous diagnostics to compare with (.previous_diagnostics.json is missing or empty): a first run, or the file was removed
+
+📊 Computing metrics...
+   ✅ Prediction validation: 0 hits
+   ✅ Confidence calibration: mean=0.0
+   ✅ Survivor performance: 0 hits
+   ✅ Feature diagnostics: turnover=0.0
+   ✅ Pipeline health: stable
+
+🚩 Generating flags...
+   Flags: ['CONFIDENCE_DRIFT', 'LOW_POOL_COVERAGE', 'NO_EXACT_HITS', 'NO_SURVIVOR_HITS', 'RETRAIN_RECOMMENDED', 'WEAK_SIGNAL']
+   Actions: retrain=True, step3=True, step1=False
+
+💾 Saved: post_draw_diagnostics.json
+📦 Archived: diagnostics_history/20261225_195559_diagnostics.json
+{
+  "cycle_id": "cycle_20261225_195559",
+  "started_at": "2026-12-25T19:55:59.868505+00:00",
+  "steps": {
+    "diagnostics": {
+      "success": true,
+      "draw_id": "2022-06-28_evening",
+      "flags": [
+        "CONFIDENCE_DRIFT",
+        "LOW_POOL_COVERAGE",
+        "NO_EXACT_HITS",
+        "NO_SURVIVOR_HITS",
+        "RETRAIN_RECOMMENDED",
+        "WEAK_SIGNAL"
+      ]
+    },
+    "s140b": {
+      "written": false,
+      "reason": "sealed cycle: the S140b rank score is a legacy measure (near hits, unavailable grades) and is not written back"
+    },
+    "triggers": {
+      "skipped": true,
+      "should_trigger": false,
+      "reason": "sealed cycle without a counted grade written this cycle for the primary arm",
+      "due_state": "ERROR_MISSING",
+      "primary_arm": "step6_k20"
+    }
+  },
+  "outcome": "no_counted_grade"
+}

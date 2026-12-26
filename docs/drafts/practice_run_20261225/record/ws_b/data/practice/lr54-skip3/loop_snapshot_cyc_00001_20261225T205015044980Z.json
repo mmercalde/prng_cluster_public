@@ -1,0 +1,20 @@
+{
+  "dataset_lineage_id": "practice-lr54-skip3-L001",
+  "filename": "daily3-20261225T204959674495Z-2c57ec8feef9.json",
+  "first_draw": {
+    "date": "2021-06-01",
+    "session": "midday"
+  },
+  "last_draw": {
+    "date": "2022-07-02",
+    "session": "evening"
+  },
+  "manifest_schema_version": 1,
+  "notes": "loop replay workspace publication (scripts/make_loop_workspace.py publish)",
+  "predecessor_sha256": null,
+  "published_utc": "2026-12-25T20:49:59.674495Z",
+  "record_count": 794,
+  "sha256": "2c57ec8feef92df136a111d96311103594a00bb0bbf9bc8bd592d9896651f193",
+  "size_bytes": 46383,
+  "version_id": "daily3-20261225T204959674495Z-2c57ec8feef9"
+}

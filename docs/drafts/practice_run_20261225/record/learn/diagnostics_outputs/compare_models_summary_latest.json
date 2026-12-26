@@ -1,0 +1,80 @@
+{
+  "compare_k_folds": {
+    "effective_by_model": {
+      "catboost": 5,
+      "lightgbm": 5,
+      "neural_net": 5,
+      "xgboost": 5
+    },
+    "effective_reason_by_model": {},
+    "forward_enabled": false,
+    "passed": null,
+    "requested": 20
+  },
+  "diagnostics_run_id": "s5-20261225T171017Z-b57dc96f",
+  "diagnostics_run_started_at": "2026-12-25T17:10:17.790549+00:00",
+  "models": {
+    "catboost": {
+      "archived_artifacts": {
+        "best_model.cbm": true,
+        "best_model.json": true,
+        "best_model.meta.json": true,
+        "best_model.pt": false,
+        "best_model.pth": true,
+        "best_model.txt": true
+      },
+      "returncode": 0,
+      "score_best_effort": 0.00011068111578271811,
+      "sidecar_sha256": "2e718fdd06e248c3ef297f7ce7d9ccaace3509bcaae5a593de1656339a52763b"
+    },
+    "lightgbm": {
+      "archived_artifacts": {
+        "best_model.cbm": false,
+        "best_model.json": false,
+        "best_model.meta.json": true,
+        "best_model.pt": false,
+        "best_model.pth": true,
+        "best_model.txt": true
+      },
+      "returncode": 0,
+      "score_best_effort": -0.012272108303881701,
+      "sidecar_sha256": "f201fea7bb5a87a1f9f0cbebb6c2649501bb8f4b876813202ce1c5d02aec32dd"
+    },
+    "neural_net": {
+      "archived_artifacts": {
+        "best_model.cbm": false,
+        "best_model.json": false,
+        "best_model.meta.json": true,
+        "best_model.pt": false,
+        "best_model.pth": true,
+        "best_model.txt": true
+      },
+      "returncode": 0,
+      "score_best_effort": -0.004743695259094238,
+      "sidecar_sha256": "eb2ad20f01c900a7abab0905cf6f6473364d7cb275fd0a8c44dac86172e06588"
+    },
+    "xgboost": {
+      "archived_artifacts": {
+        "best_model.cbm": false,
+        "best_model.json": true,
+        "best_model.meta.json": true,
+        "best_model.pt": false,
+        "best_model.pth": true,
+        "best_model.txt": true
+      },
+      "returncode": 0,
+      "score_best_effort": -0.02753126621246338,
+      "sidecar_sha256": "cb8118b933ac242a5b522a80e7ac090c10b6b71709270e3501d4a06839bbf3f8"
+    }
+  },
+  "note": "S88 hotfix: --compare-models now runs Optuna trials per model by invoking single-model path per model.",
+  "run_id": "S88_20261225_171017",
+  "schema_version": "1.0.0",
+  "timestamp_utc": "20261225_171017",
+  "total_expected_trials": 80,
+  "trials_per_model": 20,
+  "winner_best_effort": {
+    "model_type": "catboost",
+    "score": 0.00011068111578271811
+  }
+}

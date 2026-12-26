@@ -1,0 +1,47 @@
+2026-12-25 12:46:40 [INFO] Dispatch methods bound to WatcherAgent: dispatch_selfplay, dispatch_learning_loop, process_chapter_13_request, _scan_watcher_requests, _validate_selfplay_request, _evaluate_step_via_bundle, _archive_request, _log_dispatch_decision
+[stage] staged 2022-07-02 evening as candidate daily3-20261225T204642833442Z-ccb9551c3cbc (known_utc 2026-12-25T20:46:42.800084Z); grade it with --dataset-pointer /home/michael/practice_first/ws/data/practice/lr54-skip3/daily3_candidate.json
+[release] released daily3-20261225T204642833442Z-ccb9551c3cbc: 2022-07-02 evening (1 grade line(s) against it)
+2026-12-25 12:46:47 [INFO] Dispatch methods bound to WatcherAgent: dispatch_selfplay, dispatch_learning_loop, process_chapter_13_request, _scan_watcher_requests, _validate_selfplay_request, _evaluate_step_via_bundle, _archive_request, _log_dispatch_decision
+2026-12-25 12:46:48 [INFO] LLMLifecycleManager initialized: port=8080, ctx_size=32768, idle_timeout=0s
+2026-12-25 12:46:48 [INFO] LLM lifecycle manager initialized
+2026-12-25 12:46:48 [INFO] WatcherAgent v2.0.0 initialized with config: {'auto_proceed_threshold': 0.7, 'escalate_threshold': 0.5, 'max_retries_per_step': 3, 'max_total_retries': 10, 'poll_interval_seconds': 30, 'step_timeout_minutes': 120, 'step_timeout_overrides': None, 'use_llm': False, 'use_grammar': True, 'pid_file': 'watcher_daemon.pid', 'daemon_state_file': 'daemon_state.json'}
+2026-12-25 12:46:51 [WARNING] [EXEC-SET] ADMISSION CLAMPED: requested 8, but the resolved set contains 1 worker identity (localhost:1) — this run admits 1. The clamp is recorded in provenance (requested_admission_count/admission_count) and in set_id.
+2026-12-25 12:46:54 [ERROR] Step 6 failed with code 1
+2026-12-25 12:46:54 [ERROR] stderr: 
+2026-12-25 12:46:54 [ERROR] Step 6 reason: STEP 6 REFUSED: the earlier predictions/next_draw_prediction.json was moved to predictions/history/retired_after_refusal_20261225_124654_335432_next_draw_prediction.json; it is not this run's output
+2026-12-25 12:46:54 [ERROR] Step 6 reason: STEP 6 REFUSED: model checkpoint (models/reinforcement/best_model.pth) could not be loaded (RuntimeError: No CUDA GPUs are available)
+
+======================================================================
+PREFLIGHT CHECK - Step 6
+======================================================================
+Preflight Check: ✅ PASSED
+Checks: 3/3 passed
+Duration: 0.0s
+======================================================================
+
+[FORCE-STEP] Bypassing freshness check for step 6 (--force-step)
+Warning: Could not load config: [Errno 2] No such file or directory: 'reinforcement_engine_config.json'
+2026-12-25 12:46:54,123 - __main__ - INFO - === Prediction Generator v6.1 Started ===
+2026-12-25 12:46:54,123 - __main__ - INFO - [W2] survivor_source scored: --survivors-forward/--survivors-reverse are not read
+2026-12-25 12:46:54,257 - __main__ - INFO - Loaded 1096 forward survivors
+2026-12-25 12:46:54,257 - __main__ - INFO - Loaded 794 lottery draws
+2026-12-25 12:46:54,262 - __main__ - INFO - PredictionGenerator initialized (v6.1)
+2026-12-25 12:46:54,262 - __main__ - INFO -   PRNG: java_lcg, mod=1000
+2026-12-25 12:46:54,262 - __main__ - INFO -   Pool size: 20, Top-K: 20
+2026-12-25 12:46:54,262 - __main__ - INFO -   Dual-sieve: True
+2026-12-25 12:46:54,262 - __main__ - INFO -   GPU: True
+2026-12-25 12:46:54,262 - __main__ - INFO -   Feature schema required: True
+2026-12-25 12:46:54,262 - __main__ - INFO -   Sidecar loaded: /home/michael/practice_first/ws/models/reinforcement/best_model.meta.json
+2026-12-25 12:46:54,262 - __main__ - INFO -   Parent run ID: step5_20261225_115927
+2026-12-25 12:46:54,262 - __main__ - INFO -   Signal quality: weak
+2026-12-25 12:46:54,262 - __main__ - INFO -   Prediction allowed: True
+2026-12-25 12:46:54,264 - models.model_factory - INFO - Loading model: neural_net from /home/michael/practice_first/ws/.step6-checkpoint-8ugan25o/best_model.pth
+/home/michael/practice_first/ws/models/wrappers/neural_net_wrapper.py:402: FutureWarning: You are using `torch.load` with `weights_only=False` (the current default value), which uses the default pickle module implicitly. It is possible to construct malicious pickle data which will execute arbitrary code during unpickling (See https://github.com/pytorch/pytorch/blob/main/SECURITY.md#untrusted-models for more details). In a future release, the default value for `weights_only` will be flipped to `True`. This limits the functions that could be executed during unpickling. Arbitrary objects will no longer be allowed to be loaded via this mode unless they are explicitly allowlisted by the user via `torch.serialization.add_safe_globals`. We recommend you start setting `weights_only=True` for any use case where you don't have full control of the loaded file. Please open an issue on GitHub for any issues related to this experimental feature.
+checkpoint = torch.load(path, map_location='cpu')
+2026-12-25 12:46:54,268 - models.wrappers.neural_net_wrapper - INFO - NeuralNetWrapper initialized on cuda
+2026-12-25 12:46:54,335 - __main__ - ERROR - STEP 6 REFUSED: the earlier predictions/next_draw_prediction.json was moved to predictions/history/retired_after_refusal_20261225_124654_335432_next_draw_prediction.json; it is not this run's output
+2026-12-25 12:46:54,335 - __main__ - ERROR - STEP 6 REFUSED: model checkpoint (models/reinforcement/best_model.pth) could not be loaded (RuntimeError: No CUDA GPUs are available)
+STEP 6 REFUSED: model checkpoint (models/reinforcement/best_model.pth) could not be loaded (RuntimeError: No CUDA GPUs are available)
+[LOOP] cyc_00009_20261225T204645640249Z STOPPED step_failed
+[practice] REFUSED practice learn exited with status 1
+[practice] released: GRADED_MISS

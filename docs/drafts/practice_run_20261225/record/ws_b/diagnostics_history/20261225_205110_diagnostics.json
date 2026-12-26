@@ -1,0 +1,210 @@
+{
+  "schema_version": "1.0.0",
+  "run_id": "chapter13_20261225_205110",
+  "draw_id": "2022-07-05_midday",
+  "draw_timestamp": "2026-12-25T20:51:10.469286+00:00",
+  "draw_source": "dataset_pointer",
+  "data_fingerprint": "06a935f1",
+  "generated_at": "2026-12-25T20:51:10.378859+00:00",
+  "prediction_validation": {
+    "pool_size": 20,
+    "exact_hits": 0,
+    "near_hits_within_threshold": 1,
+    "near_threshold": 5,
+    "best_rank": 17,
+    "median_rank": 17,
+    "pool_coverage": 0.02,
+    "hit_values": [],
+    "near_hit_values": [
+      648
+    ],
+    "actual_value": 651,
+    "grade_state": "GRADED_MISS",
+    "membership_hit": false,
+    "k_distinct": 20,
+    "baseline_p": 0.02,
+    "grade_new": true,
+    "sealed_consecutive_misses": 5,
+    "sealed_counted_hit_rate": 0.0
+  },
+  "confidence_calibration": {
+    "mean_confidence": 0.0,
+    "max_confidence": 0.0,
+    "min_confidence": 0.0,
+    "confidence_spread": 0.0,
+    "predicted_vs_actual_correlation": 0.0,
+    "overconfidence_detected": false,
+    "underconfidence_detected": false,
+    "hit_mean_confidence": null,
+    "miss_mean_confidence": 0.0
+  },
+  "survivor_performance": {
+    "hit_survivors": [],
+    "hit_count": 0,
+    "top_10_hit_rate": 0.0,
+    "decay_candidates": [],
+    "reinforce_candidates": [],
+    "total_survivors_checked": 0
+  },
+  "feature_diagnostics": {
+    "dominant_feature_shift": false,
+    "entropy": 0.0,
+    "entropy_change": 0.0,
+    "top_feature_turnover": 0.0,
+    "schema_hash_match": true,
+    "current_hash": null,
+    "top_features": {}
+  },
+  "pipeline_health": {
+    "current_hit_rate": 0.0,
+    "window_decay": 0.0,
+    "survivor_churn": 0.0,
+    "survivor_count": 0,
+    "model_stability": "degraded",
+    "consecutive_misses": 5
+  },
+  "summary_flags": [
+    "CONFIDENCE_DRIFT",
+    "CONSECUTIVE_MISS_LIMIT",
+    "MODEL_DEGRADED",
+    "NO_EXACT_HITS",
+    "NO_SURVIVOR_HITS",
+    "RETRAIN_RECOMMENDED",
+    "WEAK_SIGNAL"
+  ],
+  "recommended_actions": {
+    "retrain_step_5": true,
+    "rerun_step_3": true,
+    "rerun_step_1": false,
+    "human_review_required": true,
+    "parameter_adjustments": {
+      "pool_size": "+10"
+    }
+  },
+  "selfplay_health": {
+    "available": false,
+    "models_trained_total": 0,
+    "models_trained_last_hour": 0,
+    "fitness_best": 0.0,
+    "policy_entropy": null,
+    "last_promotion_days_ago": null,
+    "health_warnings": [],
+    "current_best_policy": null
+  },
+  "sealed_grading": {
+    "pool_source": "sealed",
+    "dataset_pointer": "/home/michael/practice_first/ws_b/data/practice/lr54-skip3/loop_snapshot_cyc_00006_20261225T205109913795Z.json",
+    "grading_version_id": "daily3-20261225T205109579933Z-d4b235e36696",
+    "grading_dataset_sha256": "d4b235e36696b1752f479ef7b0bd9d186013ecab997c5b42557b53acfc6f9bc1",
+    "sealed_ledger": "/home/michael/practice_first/ws_b/data/practice/lr54-skip3/predictions/sealed_pools.jsonl",
+    "pool_grades": "/home/michael/practice_first/ws_b/data/practice/lr54-skip3/predictions/pool_grades.jsonl",
+    "due_target": {
+      "date": "2022-07-05",
+      "session": "midday"
+    },
+    "due_grade": {
+      "state": "GRADED_MISS",
+      "reason": null,
+      "arm_id": "step6_k20",
+      "record_sha256": "4b58a262b7919d06b1cb361c0d58db58cb6861a8514bc74bd000792ac4dbbe77",
+      "ledger_line": 5,
+      "k_distinct": 20,
+      "baseline_p": 0.02,
+      "membership_hit": false,
+      "frozen_check": "exact",
+      "newly_written": true
+    },
+    "new_grades": 1,
+    "grades_written": true,
+    "torn_grade_line": null,
+    "grade_tail_closed": null,
+    "new_grades_by_state": {
+      "GRADED_MISS": 1
+    },
+    "primary_arm": "step6_k20",
+    "primary_arm_source": "declared",
+    "summary_current": {
+      "counts": {
+        "GRADED_HIT": 0,
+        "GRADED_MISS": 5,
+        "PENDING": 0,
+        "ABSTAINED": 0,
+        "ERROR_MISSING": 1,
+        "ERROR_MALFORMED": 0,
+        "ERROR_VALUE": 0,
+        "ERROR_STALE": 0,
+        "ERROR_NOT_FROZEN": 0,
+        "SUPERSEDED": 0,
+        "ERROR_SEAL_UNPROVEN": 0,
+        "ERROR_TARGET_MISMATCH": 0,
+        "ERROR_SEAL_DAMAGED": 0
+      },
+      "graded": 5,
+      "hits": 0,
+      "expected_hits": 0.1,
+      "seal_damaged": 0
+    },
+    "summary_by_arm": {
+      "step6_k20": {
+        "counts": {
+          "GRADED_HIT": 0,
+          "GRADED_MISS": 5,
+          "PENDING": 0,
+          "ABSTAINED": 0,
+          "ERROR_MISSING": 1,
+          "ERROR_MALFORMED": 0,
+          "ERROR_VALUE": 0,
+          "ERROR_STALE": 0,
+          "ERROR_NOT_FROZEN": 0,
+          "SUPERSEDED": 0,
+          "ERROR_SEAL_UNPROVEN": 0,
+          "ERROR_TARGET_MISMATCH": 0,
+          "ERROR_SEAL_DAMAGED": 0
+        },
+        "graded": 5,
+        "hits": 0,
+        "expected_hits": 0.1,
+        "seal_damaged": 0
+      }
+    },
+    "summary_arm_draw_pairs": {
+      "counts": {
+        "GRADED_HIT": 0,
+        "GRADED_MISS": 5,
+        "PENDING": 0,
+        "ABSTAINED": 0,
+        "ERROR_MISSING": 1,
+        "ERROR_MALFORMED": 0,
+        "ERROR_VALUE": 0,
+        "ERROR_STALE": 0,
+        "ERROR_NOT_FROZEN": 0,
+        "SUPERSEDED": 0,
+        "ERROR_SEAL_UNPROVEN": 0,
+        "ERROR_TARGET_MISMATCH": 0,
+        "ERROR_SEAL_DAMAGED": 0
+      },
+      "graded": 5,
+      "hits": 0,
+      "expected_hits": 0.1,
+      "seal_damaged": 0,
+      "unit": "arm-draw pairs",
+      "arms": [
+        "step6_k20"
+      ],
+      "note": "one observation per (arm, draw) pair; not a per-draw hit rate; the counted summary is the primary arm's"
+    },
+    "counted_due": true,
+    "counted_due_new": true,
+    "miss_streak": {
+      "consecutive_misses": 5,
+      "counted": 5,
+      "hits": 0,
+      "last_counted_target": {
+        "date": "2022-07-05",
+        "session": "midday"
+      }
+    },
+    "ledger_open_tail": null,
+    "outcome_known_log": "/home/michael/practice_first/ws_b/data/practice/lr54-skip3/predictions/outcome_known.jsonl"
+  }
+}

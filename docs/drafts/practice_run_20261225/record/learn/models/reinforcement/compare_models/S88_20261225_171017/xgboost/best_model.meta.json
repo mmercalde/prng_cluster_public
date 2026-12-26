@@ -1,0 +1,259 @@
+{
+  "schema_version": "3.4.0",
+  "model_type": "xgboost",
+  "checkpoint_path": "models/reinforcement/best_model.json",
+  "checkpoint_format": "json",
+  "feature_schema": {
+    "source_file": "/home/michael/practice_first/learn/survivors_with_scores.json",
+    "feature_count": 89,
+    "feature_names": [
+      "actual_mean",
+      "actual_std",
+      "batt_ac_decay_rate",
+      "batt_ac_lag_01",
+      "batt_ac_lag_02",
+      "batt_ac_lag_03",
+      "batt_ac_lag_04",
+      "batt_ac_lag_05",
+      "batt_ac_lag_06",
+      "batt_ac_lag_07",
+      "batt_ac_lag_08",
+      "batt_ac_lag_09",
+      "batt_ac_lag_10",
+      "batt_ac_sig_lag_count",
+      "batt_bf_hamming_mean",
+      "batt_bf_hamming_std",
+      "batt_bf_popcount_bias",
+      "batt_cs_max_excursion",
+      "batt_cs_mean_excursion",
+      "batt_cs_zero_crossings",
+      "batt_fft_diff_conc",
+      "batt_fft_diff_peak",
+      "batt_fft_peak_mag",
+      "batt_fft_secondary_peak",
+      "batt_fft_spectral_conc",
+      "best_offset",
+      "bidirectional_count",
+      "bidirectional_selectivity",
+      "exact_matches",
+      "expected_digit_match_count",
+      "forward_count",
+      "forward_only_count",
+      "global_frequency_bias_ratio",
+      "global_high_variance_count",
+      "global_marker_390_variance",
+      "global_marker_575_variance",
+      "global_marker_804_variance",
+      "global_power_of_two_bias",
+      "global_regime_age",
+      "global_regime_change_detected",
+      "global_reseed_probability",
+      "global_residue_1000_entropy",
+      "global_residue_125_entropy",
+      "global_residue_8_entropy",
+      "global_suspicious_gap_percentage",
+      "global_temporal_stability",
+      "hundreds_digit_agreement",
+      "intersection_count",
+      "intersection_ratio",
+      "intersection_weight",
+      "lane_agreement_125",
+      "lane_agreement_8",
+      "lane_consistency",
+      "ones_digit_agreement",
+      "pred_max",
+      "pred_mean",
+      "pred_min",
+      "pred_std",
+      "residual_abs_mean",
+      "residual_max_abs",
+      "residual_mean",
+      "residual_std",
+      "residue_1365_coherence",
+      "residue_1365_kl_divergence",
+      "residue_1365_match_rate",
+      "residue_144_coherence",
+      "residue_144_kl_divergence",
+      "residue_144_match_rate",
+      "residue_14_coherence",
+      "residue_14_kl_divergence",
+      "residue_14_match_rate",
+      "reverse_count",
+      "reverse_only_count",
+      "skip_entropy",
+      "skip_max",
+      "skip_mean",
+      "skip_min",
+      "skip_range",
+      "skip_std",
+      "survivor_overlap_ratio",
+      "survivor_velocity",
+      "temporal_stability_max",
+      "temporal_stability_mean",
+      "temporal_stability_min",
+      "temporal_stability_std",
+      "temporal_stability_trend",
+      "tens_digit_agreement",
+      "total_predictions",
+      "velocity_acceleration"
+    ],
+    "ordering": "lexicographic_by_key",
+    "feature_schema_hash": "b77934dc842a86eb",
+    "excluded_features": [
+      "score",
+      "confidence",
+      "holdout_hits",
+      "holdout_quality"
+    ]
+  },
+  "signal_quality": {
+    "target_name": "holdout_quality",
+    "signal_status": "weak",
+    "signal_confidence": 0.4,
+    "prediction_allowed": true,
+    "unique_target_values": 1096,
+    "target_variance": 3.16441e-05,
+    "target_mean": 0.141509,
+    "target_std": 0.005625,
+    "nonzero_count": 1096,
+    "nonzero_ratio": 1.0,
+    "sample_size": 1096
+  },
+  "data_context": {
+    "fingerprint_hash": "15c7bad8",
+    "fingerprint_version": "v2_data_only",
+    "training_window": {
+      "start_draw": 1,
+      "end_draw": 628,
+      "draw_count": 628
+    },
+    "holdout_window": {
+      "start_draw": 629,
+      "end_draw": 786,
+      "draw_count": 158
+    },
+    "survivor_source": {
+      "file": "survivors_with_scores.json",
+      "file_path": "/home/michael/practice_first/learn/survivors_with_scores.json",
+      "survivor_count": 1096
+    },
+    "prng_hypothesis": {
+      "prng_type": "java_lcg",
+      "mod": 1000
+    },
+    "derived_by": "step5_anti_overfit",
+    "timestamp": "2026-12-25T09:18:11.202402",
+    "step2": {
+      "step2_apply": "on",
+      "config_sha256": "524ce177e9a6fbf9871b9c9ffcea58fd57021b22cd61bcd268992cec0882ce84",
+      "pin_digest": "42d4fd2b7c914220fd92dd635d0beb26b020ad7e4cef6ea1e80f8fb53d786514",
+      "study_name": "scorer_meta_opt_1798218253",
+      "best_trial_number": 47,
+      "survivors_npz_sha256": "d872fc5bcb05dd659673d562d2f936412580193ad0c0e9e4dc15d0ff1f1b4e4a",
+      "params": {
+        "batch_size": 128,
+        "dropout": 0.10391176729813126,
+        "hidden_layers": "256_128_64",
+        "learning_rate": 0.00010282256919692584,
+        "max_offset": 13,
+        "min_confidence_threshold": 0.18429195868019638,
+        "residue_mod_1": 14,
+        "residue_mod_2": 144,
+        "residue_mod_3": 1365,
+        "temporal_num_windows": 3,
+        "temporal_window_size": 87
+      },
+      "scorer_keys_applied_in_step3": [
+        "residue_mod_1",
+        "residue_mod_2",
+        "residue_mod_3",
+        "temporal_window_size",
+        "temporal_num_windows",
+        "min_confidence_threshold"
+      ],
+      "scorer_keys_inactive": [
+        "max_offset"
+      ],
+      "nn_keys_applied_in_step5": [],
+      "search_space_matches_current": true,
+      "rows_pin_digest": "42d4fd2b7c914220fd92dd635d0beb26b020ad7e4cef6ea1e80f8fb53d786514",
+      "rows_bound_chunks": 2,
+      "rows_train_history_sha256": "0b7e7843d8a55430dfa8f4c5118c3c6d12c9bea3c470fbec4971923b647170b6",
+      "rows_holdout_history_sha256": "bc8a6cb7cb52618c989c1c6d641bc4b67e168081e37696da883438c2cf2008b6",
+      "step3_aggregate_sha256": "6efcec4c6c9c97ddce88ca92f112e8b2ca88ece9c16bf5c510f65584dff0faf6",
+      "step3_binding_record": "survivors_with_scores.step2_binding.json"
+    },
+    "training_input": {
+      "schema": "tfm.step5.training_input.v1",
+      "file": "survivors_with_scores.json",
+      "file_sha256": "6efcec4c6c9c97ddce88ca92f112e8b2ca88ece9c16bf5c510f65584dff0faf6",
+      "rows": 1096
+    },
+    "lottery_data": {
+      "file": "train_history.json",
+      "file_sha256": "0b7e7843d8a55430dfa8f4c5118c3c6d12c9bea3c470fbec4971923b647170b6"
+    },
+    "holdout_data": {
+      "file": "holdout_history.json",
+      "file_sha256": "bc8a6cb7cb52618c989c1c6d641bc4b67e168081e37696da883438c2cf2008b6",
+      "draw_count": 158
+    },
+    "compare_k_folds": {
+      "forward_enabled": false,
+      "requested": 20,
+      "passed": null,
+      "effective": 5
+    }
+  },
+  "training_metrics": {
+    "r2": -0.02753126621246338,
+    "train_mae": 0.003774579092433107,
+    "val_mae": 0.006129055826847604,
+    "test_mae": 0.0,
+    "overfit_ratio": 1.0
+  },
+  "hyperparameters": {
+    "n_estimators": 196,
+    "max_depth": 5,
+    "learning_rate": 0.010157305759096562,
+    "subsample": 0.9209652366033921,
+    "colsample_bytree": 0.9020148628201681
+  },
+  "hardware": {
+    "device_requested": "cuda:0",
+    "cuda_available": true
+  },
+  "training_info": {
+    "started_at": "2026-12-25T09:18:11.203492",
+    "completed_at": "2026-12-25T09:19:02.977296",
+    "duration_seconds": 51.755222
+  },
+  "agent_metadata": {
+    "pipeline_step": 5,
+    "pipeline_step_name": "anti_overfit_training",
+    "run_id": "step5_20261225_091811",
+    "parent_run_id": null
+  },
+  "provenance": {
+    "run_id": "step5_20261225_091811",
+    "started_at": "2026-12-25T09:18:11.203492",
+    "duration_seconds": 51.755222,
+    "survivors_file": "/home/michael/practice_first/learn/survivors_with_scores.json",
+    "n_survivors": 1096,
+    "model_type": "xgboost",
+    "compare_models_used": false
+  },
+  "step5_split": {
+    "seed": 42,
+    "seed_source": "default",
+    "generator": "numpy.random.RandomState(seed).permutation",
+    "n_total": 1096,
+    "n_test": 219,
+    "permutation_sha256": "5e63d81973938fbbf37599aa3bc456a671f3ba91d874ada9cc2466837df5e3bd"
+  },
+  "optuna_study_reuse": {
+    "reopened_study": null,
+    "reused": null
+  },
+  "step5_study_marker": "_r22"
+}

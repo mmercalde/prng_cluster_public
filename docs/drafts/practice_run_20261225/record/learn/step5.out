@@ -1,0 +1,1243 @@
+[item 4] step2_apply on: 1096 rows scored under Step 2 config 524ce177e9a6fbf9871b9c9ffcea58fd57021b22cd61bcd268992cec0882ce84 (pin digest 42d4fd2b7c914220fd92dd635d0beb26b020ad7e4cef6ea1e80f8fb53d786514; rows bound to it from 2 chunks)
+[item 4] step2_apply on: 1096 rows scored under Step 2 config 524ce177e9a6fbf9871b9c9ffcea58fd57021b22cd61bcd268992cec0882ce84 (pin digest 42d4fd2b7c914220fd92dd635d0beb26b020ad7e4cef6ea1e80f8fb53d786514; rows bound to it from 2 chunks)
+2026-12-25 09:10:19,839 - __main__ - INFO - Loading survivors with features...
+2026-12-25 09:10:20,335 - __main__ - INFO - Loaded 1096 survivors with 89 features
+2026-12-25 09:10:20,335 - __main__ - INFO - Feature schema hash: b77934dc842a86eb
+2026-12-25 09:10:20,336 - __main__ - INFO - Signal quality: weak (confidence=0.40)
+2026-12-25 09:10:20,336 - __main__ - INFO - Data context fingerprint: 15c7bad8
+2026-12-25 09:10:20,337 - __main__ - INFO - [S115] split seed 42 (default), permutation sha256 5e63d81973938fbb
+2026-12-25 09:10:20,337 - __main__ - INFO - ======================================================================
+2026-12-25 09:10:20,337 - __main__ - INFO - DATA SPLITS (Anti-Overfitting)
+2026-12-25 09:10:20,337 - __main__ - INFO - ======================================================================
+2026-12-25 09:10:20,337 - __main__ - INFO - Train+Val: 877 survivors
+2026-12-25 09:10:20,337 - __main__ - INFO - Test (HOLDOUT): 219 survivors
+2026-12-25 09:10:20,337 - __main__ - INFO - K-Fold CV: 5 folds
+2026-12-25 09:10:20,337 - __main__ - INFO - ======================================================================
+2026-12-25 09:10:20,355 - __main__ - INFO - MODE: OPTUNA OPTIMIZATION
+2026-12-25 09:10:20,355 - __main__ - INFO - 
+2026-12-25 09:10:20,355 - __main__ - INFO - ======================================================================
+2026-12-25 09:10:20,355 - __main__ - INFO - OPTUNA MODE: ENABLED
+2026-12-25 09:10:20,355 - __main__ - INFO - ======================================================================
+2026-12-25 09:10:20,355 - __main__ - INFO -   Model type: neural_net
+2026-12-25 09:10:20,355 - __main__ - INFO -   Trials: 20
+2026-12-25 09:10:20,372 - __main__ - INFO -   Study: step5_neural_net_b77934dc84_15c7bad8_catb22_r22
+2026-12-25 09:10:20,372 - __main__ - INFO -   Parallel GPU Optuna: n_jobs=1
+2026-12-25 09:10:20,372 - __main__ - INFO -   Storage: sqlite:///optuna_studies/step5_neural_net_b77934dc84_15c7bad8_catb22_r22.db
+2026-12-25 09:10:20,372 - __main__ - INFO - ======================================================================
+[I 2026-12-25 09:10:20,894] A new study created in RDB with name: step5_neural_net_b77934dc84_15c7bad8_catb22_r22
+2026-12-25 09:10:20,896 - __main__ - INFO - 
+Running 20 Optuna trials...
+2026-12-25 09:10:20,963 - __main__ - INFO - 
+TRIAL 0
+2026-12-25 09:10:20,966 - __main__ - INFO - [CAT-B 2.1] Exported split to NPZ: models/reinforcement/tmp/step5_nn_fk7vgeth/split_t0_f0_89dc27839d44.npz
+2026-12-25 09:10:20,966 - __main__ - INFO - [CAT-B 2.1]   X_train: (701, 89), X_val: (176, 89)
+2026-12-25 09:10:25,305 - __main__ - INFO - [CAT-B 2.1] Exported split to NPZ: models/reinforcement/tmp/step5_nn_6hm1jp47/split_t0_f1_7c9b557b543e.npz
+2026-12-25 09:10:25,305 - __main__ - INFO - [CAT-B 2.1]   X_train: (701, 89), X_val: (176, 89)
+2026-12-25 09:10:29,387 - __main__ - INFO - [CAT-B 2.1] Exported split to NPZ: models/reinforcement/tmp/step5_nn_uy2nzndg/split_t0_f2_24493cc0032d.npz
+2026-12-25 09:10:29,387 - __main__ - INFO - [CAT-B 2.1]   X_train: (702, 89), X_val: (175, 89)
+2026-12-25 09:10:33,488 - __main__ - INFO - [CAT-B 2.1] Exported split to NPZ: models/reinforcement/tmp/step5_nn_vjx6g4gp/split_t0_f3_cc71b1a43262.npz
+2026-12-25 09:10:33,488 - __main__ - INFO - [CAT-B 2.1]   X_train: (702, 89), X_val: (175, 89)
+2026-12-25 09:10:38,094 - __main__ - INFO - [CAT-B 2.1] Exported split to NPZ: models/reinforcement/tmp/step5_nn_aoaz3z27/split_t0_f4_59b86a3df8dc.npz
+2026-12-25 09:10:38,094 - __main__ - INFO - [CAT-B 2.1]   X_train: (702, 89), X_val: (175, 89)
+2026-12-25 09:10:42,733 - __main__ - INFO -   R² (CV): -0.001422
+[I 2026-12-25 09:10:42,755] Trial 0 finished with value: -0.0014216303825378418 and parameters: {'n_layers': 3, 'layer_0': 247, 'layer_1': 190, 'layer_2': 127, 'dropout': 0.2624074561769746, 'learning_rate': 2.9375384576328295e-05, 'batch_size': 512, 'epochs': 156, 'patience': 10}. Best is trial 0 with value: -0.0014216303825378418.
+2026-12-25 09:10:42,815 - __main__ - INFO - 
+TRIAL 1
+2026-12-25 09:10:42,817 - __main__ - INFO - [CAT-B 2.1] Exported split to NPZ: models/reinforcement/tmp/step5_nn_m1lnyofu/split_t1_f0_144ce9168c4b.npz
+2026-12-25 09:10:42,817 - __main__ - INFO - [CAT-B 2.1]   X_train: (701, 89), X_val: (176, 89)
+2026-12-25 09:10:47,399 - __main__ - INFO - [CAT-B 2.1] Exported split to NPZ: models/reinforcement/tmp/step5_nn_wsoir_2b/split_t1_f1_c0977d0c8724.npz
+2026-12-25 09:10:47,399 - __main__ - INFO - [CAT-B 2.1]   X_train: (701, 89), X_val: (176, 89)
+2026-12-25 09:10:52,051 - __main__ - INFO - [CAT-B 2.1] Exported split to NPZ: models/reinforcement/tmp/step5_nn_4so4_p0t/split_t1_f2_7c80edf693bd.npz
+2026-12-25 09:10:52,051 - __main__ - INFO - [CAT-B 2.1]   X_train: (702, 89), X_val: (175, 89)
+2026-12-25 09:10:56,253 - __main__ - INFO - [CAT-B 2.1] Exported split to NPZ: models/reinforcement/tmp/step5_nn_can3cvgc/split_t1_f3_31c7d4f6dce1.npz
+2026-12-25 09:10:56,253 - __main__ - INFO - [CAT-B 2.1]   X_train: (702, 89), X_val: (175, 89)
+2026-12-25 09:11:00,819 - __main__ - INFO - [CAT-B 2.1] Exported split to NPZ: models/reinforcement/tmp/step5_nn_t6elc9ns/split_t1_f4_a639b9b2d8aa.npz
+2026-12-25 09:11:00,819 - __main__ - INFO - [CAT-B 2.1]   X_train: (702, 89), X_val: (175, 89)
+2026-12-25 09:11:05,598 - __main__ - INFO -   R² (CV): -0.000629
+[I 2026-12-25 09:11:05,615] Trial 1 finished with value: -0.000629258155822754 and parameters: {'n_layers': 4, 'layer_0': 224, 'layer_1': 72, 'layer_2': 39, 'layer_3': 33, 'dropout': 0.3216968971838151, 'learning_rate': 0.00037520558551242813, 'batch_size': 1024, 'epochs': 71, 'patience': 16}. Best is trial 1 with value: -0.000629258155822754.
+2026-12-25 09:11:05,669 - __main__ - INFO - 
+TRIAL 2
+2026-12-25 09:11:05,671 - __main__ - INFO - [CAT-B 2.1] Exported split to NPZ: models/reinforcement/tmp/step5_nn_rqgx3_aj/split_t2_f0_ac3a664236dc.npz
+2026-12-25 09:11:05,671 - __main__ - INFO - [CAT-B 2.1]   X_train: (701, 89), X_val: (176, 89)
+2026-12-25 09:11:10,158 - __main__ - INFO - [CAT-B 2.1] Exported split to NPZ: models/reinforcement/tmp/step5_nn_kz0kxn_t/split_t2_f1_d4a75b2262e2.npz
+2026-12-25 09:11:10,158 - __main__ - INFO - [CAT-B 2.1]   X_train: (701, 89), X_val: (176, 89)
+2026-12-25 09:11:14,351 - __main__ - INFO - [CAT-B 2.1] Exported split to NPZ: models/reinforcement/tmp/step5_nn_7tjwz997/split_t2_f2_beb3f4ba4372.npz
+2026-12-25 09:11:14,351 - __main__ - INFO - [CAT-B 2.1]   X_train: (702, 89), X_val: (175, 89)
+2026-12-25 09:11:18,530 - __main__ - INFO - [CAT-B 2.1] Exported split to NPZ: models/reinforcement/tmp/step5_nn_3_a9h70f/split_t2_f3_9ed4f8851314.npz
+2026-12-25 09:11:18,530 - __main__ - INFO - [CAT-B 2.1]   X_train: (702, 89), X_val: (175, 89)
+2026-12-25 09:11:22,663 - __main__ - INFO - [CAT-B 2.1] Exported split to NPZ: models/reinforcement/tmp/step5_nn_gbwu7o6c/split_t2_f4_6b889868d54b.npz
+2026-12-25 09:11:22,663 - __main__ - INFO - [CAT-B 2.1]   X_train: (702, 89), X_val: (175, 89)
+2026-12-25 09:11:26,801 - __main__ - INFO -   R² (CV): -0.002796
+[I 2026-12-25 09:11:26,818] Trial 2 finished with value: -0.0027956724166870116 and parameters: {'n_layers': 3, 'layer_0': 152, 'layer_1': 127, 'layer_2': 51, 'dropout': 0.4056937753654446, 'learning_rate': 0.0005987474910461401, 'batch_size': 512, 'epochs': 59, 'patience': 29}. Best is trial 1 with value: -0.000629258155822754.
+2026-12-25 09:11:26,876 - __main__ - INFO - 
+TRIAL 3
+2026-12-25 09:11:26,878 - __main__ - INFO - [CAT-B 2.1] Exported split to NPZ: models/reinforcement/tmp/step5_nn_oumwspx1/split_t3_f0_23ff46415286.npz
+2026-12-25 09:11:26,878 - __main__ - INFO - [CAT-B 2.1]   X_train: (701, 89), X_val: (176, 89)
+2026-12-25 09:11:31,043 - __main__ - INFO - [CAT-B 2.1] Exported split to NPZ: models/reinforcement/tmp/step5_nn_utpdyg09/split_t3_f1_13580ee2bdee.npz
+2026-12-25 09:11:31,043 - __main__ - INFO - [CAT-B 2.1]   X_train: (701, 89), X_val: (176, 89)
+2026-12-25 09:11:35,521 - __main__ - INFO - [CAT-B 2.1] Exported split to NPZ: models/reinforcement/tmp/step5_nn_pli20nqm/split_t3_f2_9243640eacc7.npz
+2026-12-25 09:11:35,521 - __main__ - INFO - [CAT-B 2.1]   X_train: (702, 89), X_val: (175, 89)
+2026-12-25 09:11:39,978 - __main__ - INFO - [CAT-B 2.1] Exported split to NPZ: models/reinforcement/tmp/step5_nn_rfin36mo/split_t3_f3_2cecd765be97.npz
+2026-12-25 09:11:39,978 - __main__ - INFO - [CAT-B 2.1]   X_train: (702, 89), X_val: (175, 89)
+2026-12-25 09:11:44,113 - __main__ - INFO - [CAT-B 2.1] Exported split to NPZ: models/reinforcement/tmp/step5_nn_opuzt1l3/split_t3_f4_42735ae64a78.npz
+2026-12-25 09:11:44,114 - __main__ - INFO - [CAT-B 2.1]   X_train: (702, 89), X_val: (175, 89)
+2026-12-25 09:11:48,214 - __main__ - INFO -   R² (CV): -0.001342
+[I 2026-12-25 09:11:48,232] Trial 3 finished with value: -0.001341867446899414 and parameters: {'n_layers': 4, 'layer_0': 220, 'layer_1': 89, 'layer_2': 37, 'layer_3': 36, 'dropout': 0.37606099749584054, 'learning_rate': 2.32335035153901e-05, 'batch_size': 1024, 'epochs': 89, 'patience': 23}. Best is trial 1 with value: -0.000629258155822754.
+2026-12-25 09:11:48,286 - __main__ - INFO - 
+TRIAL 4
+2026-12-25 09:11:48,288 - __main__ - INFO - [CAT-B 2.1] Exported split to NPZ: models/reinforcement/tmp/step5_nn_nq7v368f/split_t4_f0_9b287b2d7684.npz
+2026-12-25 09:11:48,288 - __main__ - INFO - [CAT-B 2.1]   X_train: (701, 89), X_val: (176, 89)
+2026-12-25 09:11:52,387 - __main__ - INFO - [CAT-B 2.1] Exported split to NPZ: models/reinforcement/tmp/step5_nn_f69wlicp/split_t4_f1_230ed0e200ce.npz
+2026-12-25 09:11:52,387 - __main__ - INFO - [CAT-B 2.1]   X_train: (701, 89), X_val: (176, 89)
+2026-12-25 09:11:56,477 - __main__ - INFO - [CAT-B 2.1] Exported split to NPZ: models/reinforcement/tmp/step5_nn_b2z2wg9_/split_t4_f2_b7d1ee9f9e89.npz
+2026-12-25 09:11:56,477 - __main__ - INFO - [CAT-B 2.1]   X_train: (702, 89), X_val: (175, 89)
+2026-12-25 09:12:00,579 - __main__ - INFO - [CAT-B 2.1] Exported split to NPZ: models/reinforcement/tmp/step5_nn_iyntog7t/split_t4_f3_e0e2eba1eb32.npz
+2026-12-25 09:12:00,579 - __main__ - INFO - [CAT-B 2.1]   X_train: (702, 89), X_val: (175, 89)
+2026-12-25 09:12:04,687 - __main__ - INFO - [CAT-B 2.1] Exported split to NPZ: models/reinforcement/tmp/step5_nn_4utm63o6/split_t4_f4_128cfd5e95c8.npz
+2026-12-25 09:12:04,687 - __main__ - INFO - [CAT-B 2.1]   X_train: (702, 89), X_val: (175, 89)
+2026-12-25 09:12:08,840 - __main__ - INFO -   R² (CV): 0.012250
+[I 2026-12-25 09:12:08,856] Trial 4 finished with value: 0.012249588966369629 and parameters: {'n_layers': 2, 'layer_0': 164, 'layer_1': 104, 'dropout': 0.2739417822102108, 'learning_rate': 0.008105016126411584, 'batch_size': 512, 'epochs': 140, 'patience': 29}. Best is trial 4 with value: 0.012249588966369629.
+2026-12-25 09:12:08,909 - __main__ - INFO - 
+TRIAL 5
+2026-12-25 09:12:08,911 - __main__ - INFO - [CAT-B 2.1] Exported split to NPZ: models/reinforcement/tmp/step5_nn_ebth9zb8/split_t5_f0_00a492364d7b.npz
+2026-12-25 09:12:08,911 - __main__ - INFO - [CAT-B 2.1]   X_train: (701, 89), X_val: (176, 89)
+2026-12-25 09:12:12,984 - __main__ - INFO - [CAT-B 2.1] Exported split to NPZ: models/reinforcement/tmp/step5_nn_limyeicc/split_t5_f1_97f7a2d18266.npz
+2026-12-25 09:12:12,984 - __main__ - INFO - [CAT-B 2.1]   X_train: (701, 89), X_val: (176, 89)
+2026-12-25 09:12:17,117 - __main__ - INFO - [CAT-B 2.1] Exported split to NPZ: models/reinforcement/tmp/step5_nn_zfw_8wzy/split_t5_f2_a11b7075e46e.npz
+2026-12-25 09:12:17,117 - __main__ - INFO - [CAT-B 2.1]   X_train: (702, 89), X_val: (175, 89)
+2026-12-25 09:12:21,289 - __main__ - INFO - [CAT-B 2.1] Exported split to NPZ: models/reinforcement/tmp/step5_nn_wew198wd/split_t5_f3_95b6bc5df55c.npz
+2026-12-25 09:12:21,289 - __main__ - INFO - [CAT-B 2.1]   X_train: (702, 89), X_val: (175, 89)
+2026-12-25 09:12:25,558 - __main__ - INFO - [CAT-B 2.1] Exported split to NPZ: models/reinforcement/tmp/step5_nn_guush0qb/split_t5_f4_af5f56e124a6.npz
+2026-12-25 09:12:25,558 - __main__ - INFO - [CAT-B 2.1]   X_train: (702, 89), X_val: (175, 89)
+2026-12-25 09:12:29,678 - __main__ - INFO -   R² (CV): -0.024704
+[I 2026-12-25 09:12:29,695] Trial 5 finished with value: -0.02470381259918213 and parameters: {'n_layers': 2, 'layer_0': 101, 'layer_1': 35, 'dropout': 0.33013213230530575, 'learning_rate': 0.00014656553886225324, 'batch_size': 512, 'epochs': 92, 'patience': 21}. Best is trial 4 with value: 0.012249588966369629.
+2026-12-25 09:12:29,745 - __main__ - INFO - 
+TRIAL 6
+2026-12-25 09:12:29,747 - __main__ - INFO - [CAT-B 2.1] Exported split to NPZ: models/reinforcement/tmp/step5_nn_y9th86ub/split_t6_f0_1fe73c09e26b.npz
+2026-12-25 09:12:29,747 - __main__ - INFO - [CAT-B 2.1]   X_train: (701, 89), X_val: (176, 89)
+2026-12-25 09:12:33,960 - __main__ - INFO - [CAT-B 2.1] Exported split to NPZ: models/reinforcement/tmp/step5_nn_li3vrbvy/split_t6_f1_cc9dd9ac195e.npz
+2026-12-25 09:12:33,960 - __main__ - INFO - [CAT-B 2.1]   X_train: (701, 89), X_val: (176, 89)
+2026-12-25 09:12:38,197 - __main__ - INFO - [CAT-B 2.1] Exported split to NPZ: models/reinforcement/tmp/step5_nn_etdzrh01/split_t6_f2_16b1e7c94c13.npz
+2026-12-25 09:12:38,197 - __main__ - INFO - [CAT-B 2.1]   X_train: (702, 89), X_val: (175, 89)
+2026-12-25 09:12:42,503 - __main__ - INFO - [CAT-B 2.1] Exported split to NPZ: models/reinforcement/tmp/step5_nn_fw3z5t3y/split_t6_f3_3abe419637a9.npz
+2026-12-25 09:12:42,503 - __main__ - INFO - [CAT-B 2.1]   X_train: (702, 89), X_val: (175, 89)
+2026-12-25 09:12:47,008 - __main__ - INFO - [CAT-B 2.1] Exported split to NPZ: models/reinforcement/tmp/step5_nn_ray4_hjv/split_t6_f4_880fd539133e.npz
+2026-12-25 09:12:47,008 - __main__ - INFO - [CAT-B 2.1]   X_train: (702, 89), X_val: (175, 89)
+2026-12-25 09:12:51,752 - __main__ - INFO -   R² (CV): 0.000585
+[I 2026-12-25 09:12:51,769] Trial 6 finished with value: 0.0005847930908203125 and parameters: {'n_layers': 2, 'layer_0': 218, 'layer_1': 45, 'dropout': 0.5947547746402069, 'learning_rate': 0.0020736445177905022, 'batch_size': 1024, 'epochs': 156, 'patience': 25}. Best is trial 4 with value: 0.012249588966369629.
+2026-12-25 09:12:51,826 - __main__ - INFO - 
+TRIAL 7
+2026-12-25 09:12:51,828 - __main__ - INFO - [CAT-B 2.1] Exported split to NPZ: models/reinforcement/tmp/step5_nn_dpipzsvj/split_t7_f0_d8f3d1468571.npz
+2026-12-25 09:12:51,828 - __main__ - INFO - [CAT-B 2.1]   X_train: (701, 89), X_val: (176, 89)
+2026-12-25 09:12:56,337 - __main__ - INFO - [CAT-B 2.1] Exported split to NPZ: models/reinforcement/tmp/step5_nn_ymebdfdk/split_t7_f1_2801004cc81a.npz
+2026-12-25 09:12:56,337 - __main__ - INFO - [CAT-B 2.1]   X_train: (701, 89), X_val: (176, 89)
+2026-12-25 09:13:00,771 - __main__ - INFO - [CAT-B 2.1] Exported split to NPZ: models/reinforcement/tmp/step5_nn_bmx91j99/split_t7_f2_1853f7568b40.npz
+2026-12-25 09:13:00,771 - __main__ - INFO - [CAT-B 2.1]   X_train: (702, 89), X_val: (175, 89)
+2026-12-25 09:13:05,456 - __main__ - INFO - [CAT-B 2.1] Exported split to NPZ: models/reinforcement/tmp/step5_nn_jtuytbdl/split_t7_f3_ab48ee9841af.npz
+2026-12-25 09:13:05,456 - __main__ - INFO - [CAT-B 2.1]   X_train: (702, 89), X_val: (175, 89)
+2026-12-25 09:13:10,002 - __main__ - INFO - [CAT-B 2.1] Exported split to NPZ: models/reinforcement/tmp/step5_nn_tmc46dt9/split_t7_f4_f83fa63964fe.npz
+2026-12-25 09:13:10,002 - __main__ - INFO - [CAT-B 2.1]   X_train: (702, 89), X_val: (175, 89)
+2026-12-25 09:13:14,619 - __main__ - INFO -   R² (CV): 0.000155
+[I 2026-12-25 09:13:14,636] Trial 7 finished with value: 0.00015511512756347657 and parameters: {'n_layers': 4, 'layer_0': 78, 'layer_1': 48, 'layer_2': 33, 'layer_3': 33, 'dropout': 0.4493192507310232, 'learning_rate': 9.833181933644887e-05, 'batch_size': 1024, 'epochs': 160, 'patience': 23}. Best is trial 4 with value: 0.012249588966369629.
+2026-12-25 09:13:14,693 - __main__ - INFO - 
+TRIAL 8
+2026-12-25 09:13:14,695 - __main__ - INFO - [CAT-B 2.1] Exported split to NPZ: models/reinforcement/tmp/step5_nn_44hi9x6g/split_t8_f0_604d77b11f71.npz
+2026-12-25 09:13:14,695 - __main__ - INFO - [CAT-B 2.1]   X_train: (701, 89), X_val: (176, 89)
+2026-12-25 09:13:19,462 - __main__ - INFO - [CAT-B 2.1] Exported split to NPZ: models/reinforcement/tmp/step5_nn_lvhl88jp/split_t8_f1_1be71b0c59ed.npz
+2026-12-25 09:13:19,462 - __main__ - INFO - [CAT-B 2.1]   X_train: (701, 89), X_val: (176, 89)
+2026-12-25 09:13:23,858 - __main__ - INFO - [CAT-B 2.1] Exported split to NPZ: models/reinforcement/tmp/step5_nn_z47jupv5/split_t8_f2_775bd85ea126.npz
+2026-12-25 09:13:23,858 - __main__ - INFO - [CAT-B 2.1]   X_train: (702, 89), X_val: (175, 89)
+2026-12-25 09:13:28,899 - __main__ - INFO - [CAT-B 2.1] Exported split to NPZ: models/reinforcement/tmp/step5_nn_k1qcf6ne/split_t8_f3_289a82032fd2.npz
+2026-12-25 09:13:28,899 - __main__ - INFO - [CAT-B 2.1]   X_train: (702, 89), X_val: (175, 89)
+2026-12-25 09:13:33,426 - __main__ - INFO - [CAT-B 2.1] Exported split to NPZ: models/reinforcement/tmp/step5_nn_qic9ey2f/split_t8_f4_cf3fde9ac33e.npz
+2026-12-25 09:13:33,426 - __main__ - INFO - [CAT-B 2.1]   X_train: (702, 89), X_val: (175, 89)
+2026-12-25 09:13:37,973 - __main__ - INFO -   R² (CV): 0.008826
+[I 2026-12-25 09:13:37,990] Trial 8 finished with value: 0.008826160430908203 and parameters: {'n_layers': 4, 'layer_0': 155, 'layer_1': 46, 'layer_2': 42, 'layer_3': 40, 'dropout': 0.4245108790277985, 'learning_rate': 0.002055424552015075, 'batch_size': 512, 'epochs': 53, 'patience': 12}. Best is trial 4 with value: 0.012249588966369629.
+2026-12-25 09:13:38,040 - __main__ - INFO - 
+TRIAL 9
+2026-12-25 09:13:38,043 - __main__ - INFO - [CAT-B 2.1] Exported split to NPZ: models/reinforcement/tmp/step5_nn_iri5g4yo/split_t9_f0_f7173fcef075.npz
+2026-12-25 09:13:38,043 - __main__ - INFO - [CAT-B 2.1]   X_train: (701, 89), X_val: (176, 89)
+2026-12-25 09:13:42,180 - __main__ - INFO - [CAT-B 2.1] Exported split to NPZ: models/reinforcement/tmp/step5_nn_y4ax735j/split_t9_f1_9ac0b7284991.npz
+2026-12-25 09:13:42,180 - __main__ - INFO - [CAT-B 2.1]   X_train: (701, 89), X_val: (176, 89)
+2026-12-25 09:13:46,335 - __main__ - INFO - [CAT-B 2.1] Exported split to NPZ: models/reinforcement/tmp/step5_nn_93qtbf1j/split_t9_f2_a6b1d96c174c.npz
+2026-12-25 09:13:46,335 - __main__ - INFO - [CAT-B 2.1]   X_train: (702, 89), X_val: (175, 89)
+2026-12-25 09:13:50,473 - __main__ - INFO - [CAT-B 2.1] Exported split to NPZ: models/reinforcement/tmp/step5_nn_3t_6jtpo/split_t9_f3_4512d87e73c0.npz
+2026-12-25 09:13:50,473 - __main__ - INFO - [CAT-B 2.1]   X_train: (702, 89), X_val: (175, 89)
+2026-12-25 09:13:54,593 - __main__ - INFO - [CAT-B 2.1] Exported split to NPZ: models/reinforcement/tmp/step5_nn_2sfowbzv/split_t9_f4_45b6a72ba26d.npz
+2026-12-25 09:13:54,593 - __main__ - INFO - [CAT-B 2.1]   X_train: (702, 89), X_val: (175, 89)
+2026-12-25 09:13:58,739 - __main__ - INFO -   R² (CV): 0.009240
+[I 2026-12-25 09:13:58,756] Trial 9 finished with value: 0.009240484237670899 and parameters: {'n_layers': 2, 'layer_0': 186, 'layer_1': 80, 'dropout': 0.4034282764658811, 'learning_rate': 0.005280796376895365, 'batch_size': 1024, 'epochs': 84, 'patience': 11}. Best is trial 4 with value: 0.012249588966369629.
+2026-12-25 09:13:58,851 - __main__ - INFO - 
+TRIAL 10
+2026-12-25 09:13:58,852 - __main__ - INFO - [CAT-B 2.1] Exported split to NPZ: models/reinforcement/tmp/step5_nn_rn8zkbzk/split_t10_f0_cc0c51324daf.npz
+2026-12-25 09:13:58,853 - __main__ - INFO - [CAT-B 2.1]   X_train: (701, 89), X_val: (176, 89)
+2026-12-25 09:14:03,048 - __main__ - INFO - [CAT-B 2.1] Exported split to NPZ: models/reinforcement/tmp/step5_nn_sx05vboz/split_t10_f1_3b4b66e30f9a.npz
+2026-12-25 09:14:03,048 - __main__ - INFO - [CAT-B 2.1]   X_train: (701, 89), X_val: (176, 89)
+2026-12-25 09:14:07,189 - __main__ - INFO - [CAT-B 2.1] Exported split to NPZ: models/reinforcement/tmp/step5_nn_p0msw8pf/split_t10_f2_ffa9f121b4e2.npz
+2026-12-25 09:14:07,189 - __main__ - INFO - [CAT-B 2.1]   X_train: (702, 89), X_val: (175, 89)
+2026-12-25 09:14:11,428 - __main__ - INFO - [CAT-B 2.1] Exported split to NPZ: models/reinforcement/tmp/step5_nn_0q1k45nf/split_t10_f3_5aa26046fb18.npz
+2026-12-25 09:14:11,428 - __main__ - INFO - [CAT-B 2.1]   X_train: (702, 89), X_val: (175, 89)
+2026-12-25 09:14:15,602 - __main__ - INFO - [CAT-B 2.1] Exported split to NPZ: models/reinforcement/tmp/step5_nn_1e3a3s1q/split_t10_f4_f314c0be48ce.npz
+2026-12-25 09:14:15,602 - __main__ - INFO - [CAT-B 2.1]   X_train: (702, 89), X_val: (175, 89)
+2026-12-25 09:14:19,750 - __main__ - INFO -   R² (CV): -0.007300
+[I 2026-12-25 09:14:19,767] Trial 10 finished with value: -0.007299685478210449 and parameters: {'n_layers': 2, 'layer_0': 134, 'layer_1': 114, 'dropout': 0.2071847502459278, 'learning_rate': 0.008947153396715703, 'batch_size': 256, 'epochs': 194, 'patience': 30}. Best is trial 4 with value: 0.012249588966369629.
+2026-12-25 09:14:19,863 - __main__ - INFO - 
+TRIAL 11
+2026-12-25 09:14:19,865 - __main__ - INFO - [CAT-B 2.1] Exported split to NPZ: models/reinforcement/tmp/step5_nn_tw2_kpt3/split_t11_f0_4ff270712ec0.npz
+2026-12-25 09:14:19,865 - __main__ - INFO - [CAT-B 2.1]   X_train: (701, 89), X_val: (176, 89)
+2026-12-25 09:14:23,958 - __main__ - INFO - [CAT-B 2.1] Exported split to NPZ: models/reinforcement/tmp/step5_nn_x7_mtj9x/split_t11_f1_06758e3dcc70.npz
+2026-12-25 09:14:23,958 - __main__ - INFO - [CAT-B 2.1]   X_train: (701, 89), X_val: (176, 89)
+2026-12-25 09:14:28,445 - __main__ - INFO - [CAT-B 2.1] Exported split to NPZ: models/reinforcement/tmp/step5_nn_bw57yota/split_t11_f2_83e094c9d31c.npz
+2026-12-25 09:14:28,445 - __main__ - INFO - [CAT-B 2.1]   X_train: (702, 89), X_val: (175, 89)
+2026-12-25 09:14:33,108 - __main__ - INFO - [CAT-B 2.1] Exported split to NPZ: models/reinforcement/tmp/step5_nn_t_ykrsfx/split_t11_f3_0ebb175e3cc2.npz
+2026-12-25 09:14:33,108 - __main__ - INFO - [CAT-B 2.1]   X_train: (702, 89), X_val: (175, 89)
+2026-12-25 09:14:37,770 - __main__ - INFO - [CAT-B 2.1] Exported split to NPZ: models/reinforcement/tmp/step5_nn_98eumn05/split_t11_f4_cca20d09ecab.npz
+2026-12-25 09:14:37,770 - __main__ - INFO - [CAT-B 2.1]   X_train: (702, 89), X_val: (175, 89)
+2026-12-25 09:14:42,522 - __main__ - INFO -   R² (CV): 0.005670
+[I 2026-12-25 09:14:42,543] Trial 11 finished with value: 0.005669784545898437 and parameters: {'n_layers': 2, 'layer_0': 185, 'layer_1': 142, 'dropout': 0.5045225264300139, 'learning_rate': 0.0074033545618465875, 'batch_size': 256, 'epochs': 119, 'patience': 16}. Best is trial 4 with value: 0.012249588966369629.
+2026-12-25 09:14:42,676 - __main__ - INFO - 
+TRIAL 12
+2026-12-25 09:14:42,678 - __main__ - INFO - [CAT-B 2.1] Exported split to NPZ: models/reinforcement/tmp/step5_nn__d1cx1dt/split_t12_f0_257ef599dab0.npz
+2026-12-25 09:14:42,678 - __main__ - INFO - [CAT-B 2.1]   X_train: (701, 89), X_val: (176, 89)
+2026-12-25 09:14:46,899 - __main__ - INFO - [CAT-B 2.1] Exported split to NPZ: models/reinforcement/tmp/step5_nn_uv6zkqas/split_t12_f1_f45c0a5b7e91.npz
+2026-12-25 09:14:46,899 - __main__ - INFO - [CAT-B 2.1]   X_train: (701, 89), X_val: (176, 89)
+2026-12-25 09:14:51,538 - __main__ - INFO - [CAT-B 2.1] Exported split to NPZ: models/reinforcement/tmp/step5_nn_abxhwtip/split_t12_f2_6dfa3ca7527b.npz
+2026-12-25 09:14:51,538 - __main__ - INFO - [CAT-B 2.1]   X_train: (702, 89), X_val: (175, 89)
+2026-12-25 09:14:55,808 - __main__ - INFO - [CAT-B 2.1] Exported split to NPZ: models/reinforcement/tmp/step5_nn_2bb_x723/split_t12_f3_186d426fffd4.npz
+2026-12-25 09:14:55,809 - __main__ - INFO - [CAT-B 2.1]   X_train: (702, 89), X_val: (175, 89)
+2026-12-25 09:14:59,947 - __main__ - INFO - [CAT-B 2.1] Exported split to NPZ: models/reinforcement/tmp/step5_nn_9uhp14ik/split_t12_f4_05cb72ab5ed9.npz
+2026-12-25 09:14:59,947 - __main__ - INFO - [CAT-B 2.1]   X_train: (702, 89), X_val: (175, 89)
+2026-12-25 09:15:04,179 - __main__ - INFO -   R² (CV): 0.012591
+[I 2026-12-25 09:15:04,196] Trial 12 finished with value: 0.012591218948364258 and parameters: {'n_layers': 3, 'layer_0': 185, 'layer_1': 90, 'layer_2': 75, 'dropout': 0.30531350688926145, 'learning_rate': 0.002357802341549103, 'batch_size': 1024, 'epochs': 124, 'patience': 17}. Best is trial 12 with value: 0.012591218948364258.
+2026-12-25 09:15:04,303 - __main__ - INFO - 
+TRIAL 13
+2026-12-25 09:15:04,304 - __main__ - INFO - [CAT-B 2.1] Exported split to NPZ: models/reinforcement/tmp/step5_nn_9z29kuss/split_t13_f0_6cf5db9e049a.npz
+2026-12-25 09:15:04,305 - __main__ - INFO - [CAT-B 2.1]   X_train: (701, 89), X_val: (176, 89)
+2026-12-25 09:15:08,454 - __main__ - INFO - [CAT-B 2.1] Exported split to NPZ: models/reinforcement/tmp/step5_nn_tj7zs97e/split_t13_f1_09b72d7ad3bc.npz
+2026-12-25 09:15:08,454 - __main__ - INFO - [CAT-B 2.1]   X_train: (701, 89), X_val: (176, 89)
+2026-12-25 09:15:12,646 - __main__ - INFO - [CAT-B 2.1] Exported split to NPZ: models/reinforcement/tmp/step5_nn_u8_mibzv/split_t13_f2_0d25e8249698.npz
+2026-12-25 09:15:12,646 - __main__ - INFO - [CAT-B 2.1]   X_train: (702, 89), X_val: (175, 89)
+2026-12-25 09:15:16,861 - __main__ - INFO - [CAT-B 2.1] Exported split to NPZ: models/reinforcement/tmp/step5_nn_8tt2gc8k/split_t13_f3_bbed8dd26e60.npz
+2026-12-25 09:15:16,861 - __main__ - INFO - [CAT-B 2.1]   X_train: (702, 89), X_val: (175, 89)
+2026-12-25 09:15:21,028 - __main__ - INFO - [CAT-B 2.1] Exported split to NPZ: models/reinforcement/tmp/step5_nn_xmldiofq/split_t13_f4_258ac6f50eb9.npz
+2026-12-25 09:15:21,028 - __main__ - INFO - [CAT-B 2.1]   X_train: (702, 89), X_val: (175, 89)
+2026-12-25 09:15:25,173 - __main__ - INFO -   R² (CV): 0.004803
+[I 2026-12-25 09:15:25,189] Trial 13 finished with value: 0.004803204536437988 and parameters: {'n_layers': 3, 'layer_0': 186, 'layer_1': 145, 'layer_2': 90, 'dropout': 0.2656138972673646, 'learning_rate': 0.001558597254588861, 'batch_size': 512, 'epochs': 124, 'patience': 17}. Best is trial 12 with value: 0.012591218948364258.
+2026-12-25 09:15:25,300 - __main__ - INFO - 
+TRIAL 14
+2026-12-25 09:15:25,302 - __main__ - INFO - [CAT-B 2.1] Exported split to NPZ: models/reinforcement/tmp/step5_nn_sqmxv2z4/split_t14_f0_801d2dc13c37.npz
+2026-12-25 09:15:25,302 - __main__ - INFO - [CAT-B 2.1]   X_train: (701, 89), X_val: (176, 89)
+2026-12-25 09:15:29,590 - __main__ - INFO - [CAT-B 2.1] Exported split to NPZ: models/reinforcement/tmp/step5_nn_jsjl2io2/split_t14_f1_099f6656a4b9.npz
+2026-12-25 09:15:29,590 - __main__ - INFO - [CAT-B 2.1]   X_train: (701, 89), X_val: (176, 89)
+2026-12-25 09:15:33,901 - __main__ - INFO - [CAT-B 2.1] Exported split to NPZ: models/reinforcement/tmp/step5_nn_8ur04p4f/split_t14_f2_9b97c6c84172.npz
+2026-12-25 09:15:33,901 - __main__ - INFO - [CAT-B 2.1]   X_train: (702, 89), X_val: (175, 89)
+2026-12-25 09:15:38,166 - __main__ - INFO - [CAT-B 2.1] Exported split to NPZ: models/reinforcement/tmp/step5_nn_4lhytl0l/split_t14_f3_fcb5ec8a90be.npz
+2026-12-25 09:15:38,166 - __main__ - INFO - [CAT-B 2.1]   X_train: (702, 89), X_val: (175, 89)
+2026-12-25 09:15:42,394 - __main__ - INFO - [CAT-B 2.1] Exported split to NPZ: models/reinforcement/tmp/step5_nn_1mc6pvnx/split_t14_f4_7f65b0040408.npz
+2026-12-25 09:15:42,395 - __main__ - INFO - [CAT-B 2.1]   X_train: (702, 89), X_val: (175, 89)
+2026-12-25 09:15:46,705 - __main__ - INFO -   R² (CV): 0.008648
+[I 2026-12-25 09:15:46,722] Trial 14 finished with value: 0.008647739887237549 and parameters: {'n_layers': 3, 'layer_0': 123, 'layer_1': 96, 'layer_2': 74, 'dropout': 0.21488970226588078, 'learning_rate': 0.0008274659317684488, 'batch_size': 256, 'epochs': 137, 'patience': 27}. Best is trial 12 with value: 0.012591218948364258.
+2026-12-25 09:15:46,828 - __main__ - INFO - 
+TRIAL 15
+2026-12-25 09:15:46,829 - __main__ - INFO - [CAT-B 2.1] Exported split to NPZ: models/reinforcement/tmp/step5_nn_3rdav1uk/split_t15_f0_a3f7e0595035.npz
+2026-12-25 09:15:46,830 - __main__ - INFO - [CAT-B 2.1]   X_train: (701, 89), X_val: (176, 89)
+2026-12-25 09:15:51,019 - __main__ - INFO - [CAT-B 2.1] Exported split to NPZ: models/reinforcement/tmp/step5_nn_m5cxwwzs/split_t15_f1_61e677032dc6.npz
+2026-12-25 09:15:51,020 - __main__ - INFO - [CAT-B 2.1]   X_train: (701, 89), X_val: (176, 89)
+2026-12-25 09:15:55,319 - __main__ - INFO - [CAT-B 2.1] Exported split to NPZ: models/reinforcement/tmp/step5_nn_gujpa3gt/split_t15_f2_ca2067cfd67b.npz
+2026-12-25 09:15:55,319 - __main__ - INFO - [CAT-B 2.1]   X_train: (702, 89), X_val: (175, 89)
+2026-12-25 09:15:59,529 - __main__ - INFO - [CAT-B 2.1] Exported split to NPZ: models/reinforcement/tmp/step5_nn_4oft1yam/split_t15_f3_388cae5c72e7.npz
+2026-12-25 09:15:59,529 - __main__ - INFO - [CAT-B 2.1]   X_train: (702, 89), X_val: (175, 89)
+2026-12-25 09:16:03,777 - __main__ - INFO - [CAT-B 2.1] Exported split to NPZ: models/reinforcement/tmp/step5_nn_56iaex9v/split_t15_f4_22c831e2956d.npz
+2026-12-25 09:16:03,777 - __main__ - INFO - [CAT-B 2.1]   X_train: (702, 89), X_val: (175, 89)
+2026-12-25 09:16:08,004 - __main__ - INFO -   R² (CV): 0.011709
+[I 2026-12-25 09:16:08,021] Trial 15 finished with value: 0.011709141731262206 and parameters: {'n_layers': 3, 'layer_0': 186, 'layer_1': 110, 'layer_2': 84, 'dropout': 0.31516371978602564, 'learning_rate': 0.0038124442128483686, 'batch_size': 512, 'epochs': 114, 'patience': 19}. Best is trial 12 with value: 0.012591218948364258.
+2026-12-25 09:16:08,118 - __main__ - INFO - 
+TRIAL 16
+2026-12-25 09:16:08,120 - __main__ - INFO - [CAT-B 2.1] Exported split to NPZ: models/reinforcement/tmp/step5_nn_4exfczo2/split_t16_f0_d2bf21974841.npz
+2026-12-25 09:16:08,120 - __main__ - INFO - [CAT-B 2.1]   X_train: (701, 89), X_val: (176, 89)
+2026-12-25 09:16:12,283 - __main__ - INFO - [CAT-B 2.1] Exported split to NPZ: models/reinforcement/tmp/step5_nn_mygmp6zv/split_t16_f1_b6570c2c951d.npz
+2026-12-25 09:16:12,283 - __main__ - INFO - [CAT-B 2.1]   X_train: (701, 89), X_val: (176, 89)
+2026-12-25 09:16:16,405 - __main__ - INFO - [CAT-B 2.1] Exported split to NPZ: models/reinforcement/tmp/step5_nn_41kzmd9x/split_t16_f2_fd214a82699d.npz
+2026-12-25 09:16:16,405 - __main__ - INFO - [CAT-B 2.1]   X_train: (702, 89), X_val: (175, 89)
+2026-12-25 09:16:20,496 - __main__ - INFO - [CAT-B 2.1] Exported split to NPZ: models/reinforcement/tmp/step5_nn_a61h0da0/split_t16_f3_ca1b3684cf74.npz
+2026-12-25 09:16:20,496 - __main__ - INFO - [CAT-B 2.1]   X_train: (702, 89), X_val: (175, 89)
+2026-12-25 09:16:24,639 - __main__ - INFO - [CAT-B 2.1] Exported split to NPZ: models/reinforcement/tmp/step5_nn_nz1ybjzi/split_t16_f4_ecce1ba1e535.npz
+2026-12-25 09:16:24,639 - __main__ - INFO - [CAT-B 2.1]   X_train: (702, 89), X_val: (175, 89)
+2026-12-25 09:16:28,780 - __main__ - INFO -   R² (CV): 0.006762
+[I 2026-12-25 09:16:28,797] Trial 16 finished with value: 0.006761610507965088 and parameters: {'n_layers': 2, 'layer_0': 164, 'layer_1': 72, 'dropout': 0.2631664846680407, 'learning_rate': 0.0033007893429195735, 'batch_size': 1024, 'epochs': 184, 'patience': 14}. Best is trial 12 with value: 0.012591218948364258.
+2026-12-25 09:16:28,904 - __main__ - INFO - 
+TRIAL 17
+2026-12-25 09:16:28,906 - __main__ - INFO - [CAT-B 2.1] Exported split to NPZ: models/reinforcement/tmp/step5_nn_mk6j8bpg/split_t17_f0_63d3fafe7deb.npz
+2026-12-25 09:16:28,906 - __main__ - INFO - [CAT-B 2.1]   X_train: (701, 89), X_val: (176, 89)
+2026-12-25 09:16:33,175 - __main__ - INFO - [CAT-B 2.1] Exported split to NPZ: models/reinforcement/tmp/step5_nn_q17qo7oo/split_t17_f1_ddc89558de6f.npz
+2026-12-25 09:16:33,175 - __main__ - INFO - [CAT-B 2.1]   X_train: (701, 89), X_val: (176, 89)
+2026-12-25 09:16:37,428 - __main__ - INFO - [CAT-B 2.1] Exported split to NPZ: models/reinforcement/tmp/step5_nn_0z0cqwfz/split_t17_f2_60c252b31693.npz
+2026-12-25 09:16:37,428 - __main__ - INFO - [CAT-B 2.1]   X_train: (702, 89), X_val: (175, 89)
+2026-12-25 09:16:41,754 - __main__ - INFO - [CAT-B 2.1] Exported split to NPZ: models/reinforcement/tmp/step5_nn_or2c9whd/split_t17_f3_a047f61fa423.npz
+2026-12-25 09:16:41,754 - __main__ - INFO - [CAT-B 2.1]   X_train: (702, 89), X_val: (175, 89)
+2026-12-25 09:16:45,969 - __main__ - INFO - [CAT-B 2.1] Exported split to NPZ: models/reinforcement/tmp/step5_nn_itgzr56t/split_t17_f4_1e7f9f6d781f.npz
+2026-12-25 09:16:45,969 - __main__ - INFO - [CAT-B 2.1]   X_train: (702, 89), X_val: (175, 89)
+2026-12-25 09:16:50,387 - __main__ - INFO -   R² (CV): 0.003247
+[I 2026-12-25 09:16:50,403] Trial 17 finished with value: 0.0032465577125549315 and parameters: {'n_layers': 3, 'layer_0': 118, 'layer_1': 94, 'layer_2': 62, 'dropout': 0.3547888159612497, 'learning_rate': 0.001080730570377609, 'batch_size': 1024, 'epochs': 141, 'patience': 19}. Best is trial 12 with value: 0.012591218948364258.
+2026-12-25 09:16:50,499 - __main__ - INFO - 
+TRIAL 18
+2026-12-25 09:16:50,500 - __main__ - INFO - [CAT-B 2.1] Exported split to NPZ: models/reinforcement/tmp/step5_nn_vlq7r1tx/split_t18_f0_4ad3136125e4.npz
+2026-12-25 09:16:50,501 - __main__ - INFO - [CAT-B 2.1]   X_train: (701, 89), X_val: (176, 89)
+2026-12-25 09:16:54,734 - __main__ - INFO - [CAT-B 2.1] Exported split to NPZ: models/reinforcement/tmp/step5_nn_5xfs361m/split_t18_f1_c4e4337dfa1d.npz
+2026-12-25 09:16:54,734 - __main__ - INFO - [CAT-B 2.1]   X_train: (701, 89), X_val: (176, 89)
+2026-12-25 09:16:58,992 - __main__ - INFO - [CAT-B 2.1] Exported split to NPZ: models/reinforcement/tmp/step5_nn_dyowgzod/split_t18_f2_bc263fda7953.npz
+2026-12-25 09:16:58,992 - __main__ - INFO - [CAT-B 2.1]   X_train: (702, 89), X_val: (175, 89)
+2026-12-25 09:17:03,267 - __main__ - INFO - [CAT-B 2.1] Exported split to NPZ: models/reinforcement/tmp/step5_nn_nczbdm2y/split_t18_f3_7213bd12ad03.npz
+2026-12-25 09:17:03,268 - __main__ - INFO - [CAT-B 2.1]   X_train: (702, 89), X_val: (175, 89)
+2026-12-25 09:17:07,477 - __main__ - INFO - [CAT-B 2.1] Exported split to NPZ: models/reinforcement/tmp/step5_nn_msa6_2qa/split_t18_f4_f78dfe63034d.npz
+2026-12-25 09:17:07,477 - __main__ - INFO - [CAT-B 2.1]   X_train: (702, 89), X_val: (175, 89)
+2026-12-25 09:17:11,612 - __main__ - INFO -   R² (CV): -0.010951
+[I 2026-12-25 09:17:11,629] Trial 18 finished with value: -0.01095050573348999 and parameters: {'n_layers': 2, 'layer_0': 206, 'layer_1': 171, 'dropout': 0.28767120734269314, 'learning_rate': 0.00022501825800521323, 'batch_size': 512, 'epochs': 104, 'patience': 27}. Best is trial 12 with value: 0.012591218948364258.
+2026-12-25 09:17:11,741 - __main__ - INFO - 
+TRIAL 19
+2026-12-25 09:17:11,743 - __main__ - INFO - [CAT-B 2.1] Exported split to NPZ: models/reinforcement/tmp/step5_nn_hxw4a3o7/split_t19_f0_4688da1beb55.npz
+2026-12-25 09:17:11,743 - __main__ - INFO - [CAT-B 2.1]   X_train: (701, 89), X_val: (176, 89)
+2026-12-25 09:17:16,313 - __main__ - INFO - [CAT-B 2.1] Exported split to NPZ: models/reinforcement/tmp/step5_nn_f3b0krtc/split_t19_f1_536bda28e32e.npz
+2026-12-25 09:17:16,313 - __main__ - INFO - [CAT-B 2.1]   X_train: (701, 89), X_val: (176, 89)
+2026-12-25 09:17:20,964 - __main__ - INFO - [CAT-B 2.1] Exported split to NPZ: models/reinforcement/tmp/step5_nn_wz0q9i9j/split_t19_f2_8f6c824cab15.npz
+2026-12-25 09:17:20,964 - __main__ - INFO - [CAT-B 2.1]   X_train: (702, 89), X_val: (175, 89)
+2026-12-25 09:17:25,654 - __main__ - INFO - [CAT-B 2.1] Exported split to NPZ: models/reinforcement/tmp/step5_nn_8ih92rxd/split_t19_f3_2e08bbc0e8cc.npz
+2026-12-25 09:17:25,654 - __main__ - INFO - [CAT-B 2.1]   X_train: (702, 89), X_val: (175, 89)
+2026-12-25 09:17:30,258 - __main__ - INFO - [CAT-B 2.1] Exported split to NPZ: models/reinforcement/tmp/step5_nn_b0cp1qic/split_t19_f4_58cbd3c25653.npz
+2026-12-25 09:17:30,258 - __main__ - INFO - [CAT-B 2.1]   X_train: (702, 89), X_val: (175, 89)
+2026-12-25 09:17:34,903 - __main__ - INFO -   R² (CV): -0.001021
+[I 2026-12-25 09:17:34,924] Trial 19 finished with value: -0.0010210275650024414 and parameters: {'n_layers': 3, 'layer_0': 245, 'layer_1': 160, 'layer_2': 117, 'dropout': 0.4725947984564898, 'learning_rate': 1.0883479244730683e-05, 'batch_size': 256, 'epochs': 178, 'patience': 21}. Best is trial 12 with value: 0.012591218948364258.
+2026-12-25 09:17:34,924 - __main__ - INFO - 
+======================================================================
+2026-12-25 09:17:34,924 - __main__ - INFO - OPTUNA COMPLETE
+2026-12-25 09:17:34,924 - __main__ - INFO - ======================================================================
+2026-12-25 09:17:34,930 - __main__ - INFO -   Best trial: 12
+2026-12-25 09:17:34,936 - __main__ - INFO -   Best R²: 0.012591
+2026-12-25 09:17:34,936 - __main__ - INFO - ======================================================================
+2026-12-25 09:17:34,942 - __main__ - INFO - 
+Training final model with best hyperparameters...
+2026-12-25 09:17:34,944 - __main__ - INFO - [CAT-B 2.1] Exported split to NPZ: models/reinforcement/tmp/step5_nn_cohhinsa/split_tNA_fNA_17665a19f7e2.npz
+2026-12-25 09:17:34,944 - __main__ - INFO - [CAT-B 2.1]   X_train: (702, 89), X_val: (175, 89)
+2026-12-25 09:17:34,944 - __main__ - INFO - [CAT-B 2.1] Routing NN through train_single_trial.py subprocess
+2026-12-25 09:17:34,944 - __main__ - INFO - [CAT-B 2.1] cmd: /home/michael/venvs/torch/bin/python3 train_single_trial.py --model-type neural_net --data-path models/reinforcement/tmp/step5_nn_cohhinsa/split_tNA_fNA_17665a19f7e2.npz --save-model --model-output-dir models/reinforcement --normalize-features --use-leaky-relu --batch-mode auto --verbose --nan-fill train_mean --params {"n_layers": 3, "layer_0": 185, "layer_1": 90, "layer_2": 75, "dropout": 0.30531350688926145, "learning_rate": 0.002357802341549103, "batch_size": 1024, "epochs": 124, "patience": 17, "hidden_layers": [185, 90, 75], "early_stopping_patience": 17} --enable-diagnostics --diagnostics-level full --diagnostics-run-id s5-20261225T171017Z-b57dc96f --diagnostics-run-started-at 2026-12-25T17:10:17.790549+00:00 --dead-unit-definition linear_zero
+2026-12-25 09:17:34,944 - __main__ - INFO - [CAT-B 2.1] Subprocess CUDA_VISIBLE_DEVICES=<unset>
+2026-12-25 09:17:39,588 - __main__ - INFO - [CAT-B 2.1] Metrics from subprocess: R²=-0.004744, val_mse=0.00003673
+2026-12-25 09:17:39,588 - __main__ - INFO - [CAT-B 2.1] Scaler validated: 89 features
+2026-12-25 09:17:39,588 - __main__ - INFO - [CAT-B 2.1] Renamed models/reinforcement/neural_net_trial-1.pth → models/reinforcement/best_model.pth
+2026-12-25 09:17:39,588 - __main__ - INFO - [CAT-B 2.1] NN subprocess complete: R²=-0.0047
+2026-12-25 09:17:39,588 - __main__ - INFO - [CAT-B 2.1] normalize_features=True, use_leaky_relu=True
+2026-12-25 09:17:39,588 - __main__ - INFO - [R-22] final neural_net fit uses the best trial's settings: {'hidden_layers': [185, 90, 75], 'dropout': 0.30531350688926145, 'learning_rate': 0.002357802341549103, 'batch_size': 1024, 'epochs': 124, 'early_stopping_patience': 17}
+2026-12-25 09:17:39,599 - __main__ - INFO - ✅ Final model: R²=-0.0047
+2026-12-25 09:17:39,600 - __main__ - INFO - 
+2026-12-25 09:17:39,600 - __main__ - INFO - ======================================================================
+2026-12-25 09:17:39,600 - __main__ - INFO - SUBPROCESS WINNER SIDECAR SAVED (Existing Checkpoint)
+2026-12-25 09:17:39,600 - __main__ - INFO - ======================================================================
+2026-12-25 09:17:39,601 - __main__ - INFO -   Model type: neural_net
+2026-12-25 09:17:39,601 - __main__ - INFO -   Checkpoint: models/reinforcement/best_model.pth
+2026-12-25 09:17:39,601 - __main__ - INFO -   R² score: -0.0047
+2026-12-25 09:17:39,601 - __main__ - INFO -   Signal status: weak
+2026-12-25 09:17:39,601 - __main__ - INFO -   Data fingerprint: 15c7bad8
+2026-12-25 09:17:39,601 - __main__ - INFO - ======================================================================
+⚡ Mode: Single Model (neural_net) (Subprocess Isolation)
+   GPU initialization DEFERRED to subprocess
+======================================================================
+ANTI-OVERFIT META-PREDICTION OPTIMIZER v3.3
+======================================================================
+✅ CUDA initialized: False
+✅ Model type: neural_net
+✅ Compare models: False
+======================================================================
+
+======================================================================
+FINAL RESULTS
+======================================================================
+Best Model Type: neural_net
+R² Score: -0.0047
+
+✅ Model generalizes well to test set!
+
+Signal Quality: weak
+Data Fingerprint: 15c7bad8
+======================================================================
+[item 4] step2_apply on: 1096 rows scored under Step 2 config 524ce177e9a6fbf9871b9c9ffcea58fd57021b22cd61bcd268992cec0882ce84 (pin digest 42d4fd2b7c914220fd92dd635d0beb26b020ad7e4cef6ea1e80f8fb53d786514; rows bound to it from 2 chunks)
+2026-12-25 09:17:44,111 - __main__ - INFO - Loading survivors with features...
+2026-12-25 09:17:44,613 - __main__ - INFO - Loaded 1096 survivors with 89 features
+2026-12-25 09:17:44,613 - __main__ - INFO - Feature schema hash: b77934dc842a86eb
+2026-12-25 09:17:44,613 - __main__ - INFO - Signal quality: weak (confidence=0.40)
+2026-12-25 09:17:44,613 - __main__ - INFO - Data context fingerprint: 15c7bad8
+2026-12-25 09:17:44,614 - __main__ - INFO - [S115] split seed 42 (default), permutation sha256 5e63d81973938fbb
+2026-12-25 09:17:44,614 - __main__ - INFO - ======================================================================
+2026-12-25 09:17:44,614 - __main__ - INFO - DATA SPLITS (Anti-Overfitting)
+2026-12-25 09:17:44,614 - __main__ - INFO - ======================================================================
+2026-12-25 09:17:44,614 - __main__ - INFO - Train+Val: 877 survivors
+2026-12-25 09:17:44,614 - __main__ - INFO - Test (HOLDOUT): 219 survivors
+2026-12-25 09:17:44,614 - __main__ - INFO - K-Fold CV: 5 folds
+2026-12-25 09:17:44,614 - __main__ - INFO - ======================================================================
+2026-12-25 09:17:44,632 - __main__ - INFO - MODE: OPTUNA OPTIMIZATION
+2026-12-25 09:17:44,632 - __main__ - INFO - 
+2026-12-25 09:17:44,632 - __main__ - INFO - ======================================================================
+2026-12-25 09:17:44,632 - __main__ - INFO - OPTUNA MODE: ENABLED
+2026-12-25 09:17:44,632 - __main__ - INFO - ======================================================================
+2026-12-25 09:17:44,632 - __main__ - INFO -   Model type: lightgbm
+2026-12-25 09:17:44,632 - __main__ - INFO -   Trials: 20
+2026-12-25 09:17:44,632 - __main__ - INFO -   Study: step5_lightgbm_b77934dc84_15c7bad8_r22
+2026-12-25 09:17:44,632 - __main__ - INFO -   Parallel GPU Optuna: n_jobs=1
+2026-12-25 09:17:44,632 - __main__ - INFO -   Storage: sqlite:///optuna_studies/step5_lightgbm_b77934dc84_15c7bad8_r22.db
+2026-12-25 09:17:44,632 - __main__ - INFO - ======================================================================
+[I 2026-12-25 09:17:45,194] A new study created in RDB with name: step5_lightgbm_b77934dc84_15c7bad8_r22
+2026-12-25 09:17:45,196 - __main__ - INFO - 
+Running 20 Optuna trials...
+2026-12-25 09:17:45,248 - __main__ - INFO - 
+TRIAL 0
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+2026-12-25 09:17:47,323 - __main__ - INFO -   R² (CV): -0.119880
+[I 2026-12-25 09:17:47,346] Trial 0 finished with value: -0.11987954359516925 and parameters: {'n_estimators': 250, 'max_depth': 12, 'learning_rate': 0.1205712628744377, 'subsample': 0.8394633936788146, 'colsample_bytree': 0.6624074561769746}. Best is trial 0 with value: -0.11987954359516925.
+2026-12-25 09:17:47,388 - __main__ - INFO - 
+TRIAL 1
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+2026-12-25 09:17:47,647 - __main__ - INFO -   R² (CV): -0.184367
+[I 2026-12-25 09:17:47,663] Trial 1 finished with value: -0.18436701177145637 and parameters: {'n_estimators': 162, 'max_depth': 3, 'learning_rate': 0.19030368381735815, 'subsample': 0.8404460046972835, 'colsample_bytree': 0.8832290311184181}. Best is trial 0 with value: -0.11987954359516925.
+2026-12-25 09:17:47,703 - __main__ - INFO - 
+TRIAL 2
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+2026-12-25 09:17:48,130 - __main__ - INFO -   R² (CV): -0.151606
+[I 2026-12-25 09:17:48,147] Trial 2 finished with value: -0.15160551206670642 and parameters: {'n_estimators': 108, 'max_depth': 12, 'learning_rate': 0.16967533607196555, 'subsample': 0.6849356442713105, 'colsample_bytree': 0.6727299868828402}. Best is trial 0 with value: -0.11987954359516925.
+2026-12-25 09:17:48,186 - __main__ - INFO - 
+TRIAL 3
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+2026-12-25 09:17:48,776 - __main__ - INFO -   R² (CV): -0.092106
+[I 2026-12-25 09:17:48,792] Trial 3 finished with value: -0.09210584211139858 and parameters: {'n_estimators': 173, 'max_depth': 6, 'learning_rate': 0.05958389350068958, 'subsample': 0.7727780074568463, 'colsample_bytree': 0.7164916560792167}. Best is trial 3 with value: -0.09210584211139858.
+2026-12-25 09:17:48,831 - __main__ - INFO - 
+TRIAL 4
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+2026-12-25 09:17:49,605 - __main__ - INFO -   R² (CV): -0.064919
+[I 2026-12-25 09:17:49,623] Trial 4 finished with value: -0.06491924575918966 and parameters: {'n_estimators': 345, 'max_depth': 4, 'learning_rate': 0.027010527749605478, 'subsample': 0.7465447373174767, 'colsample_bytree': 0.7824279936868144}. Best is trial 4 with value: -0.06491924575918966.
+2026-12-25 09:17:49,662 - __main__ - INFO - 
+TRIAL 5
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+2026-12-25 09:17:50,597 - __main__ - INFO -   R² (CV): -0.123200
+[I 2026-12-25 09:17:50,614] Trial 5 finished with value: -0.12319965188218548 and parameters: {'n_estimators': 414, 'max_depth': 4, 'learning_rate': 0.05748924681991978, 'subsample': 0.836965827544817, 'colsample_bytree': 0.6185801650879991}. Best is trial 4 with value: -0.06491924575918966.
+2026-12-25 09:17:50,654 - __main__ - INFO - 
+TRIAL 6
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+2026-12-25 09:17:51,353 - __main__ - INFO -   R² (CV): -0.038120
+[I 2026-12-25 09:17:51,370] Trial 6 finished with value: -0.038120161993197385 and parameters: {'n_estimators': 343, 'max_depth': 4, 'learning_rate': 0.012476394272569451, 'subsample': 0.9795542149013333, 'colsample_bytree': 0.9862528132298237}. Best is trial 6 with value: -0.038120161993197385.
+2026-12-25 09:17:51,408 - __main__ - INFO - 
+TRIAL 7
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+2026-12-25 09:17:52,712 - __main__ - INFO -   R² (CV): -0.057689
+[I 2026-12-25 09:17:52,732] Trial 7 finished with value: -0.0576894937379067 and parameters: {'n_estimators': 424, 'max_depth': 6, 'learning_rate': 0.013940346079873234, 'subsample': 0.8736932106048627, 'colsample_bytree': 0.7760609974958406}. Best is trial 6 with value: -0.038120161993197385.
+2026-12-25 09:17:52,775 - __main__ - INFO - 
+TRIAL 8
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+2026-12-25 09:17:53,347 - __main__ - INFO -   R² (CV): -0.018133
+[I 2026-12-25 09:17:53,364] Trial 8 finished with value: -0.018132986981352774 and parameters: {'n_estimators': 148, 'max_depth': 7, 'learning_rate': 0.011240768803005551, 'subsample': 0.9637281608315128, 'colsample_bytree': 0.7035119926400067}. Best is trial 8 with value: -0.018132986981352774.
+2026-12-25 09:17:53,402 - __main__ - INFO - 
+TRIAL 9
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+2026-12-25 09:17:54,523 - __main__ - INFO -   R² (CV): -0.122051
+[I 2026-12-25 09:17:54,540] Trial 9 finished with value: -0.12205071033127832 and parameters: {'n_estimators': 365, 'max_depth': 6, 'learning_rate': 0.05864129169696527, 'subsample': 0.8186841117373118, 'colsample_bytree': 0.6739417822102108}. Best is trial 8 with value: -0.018132986981352774.
+2026-12-25 09:17:54,611 - __main__ - INFO - 
+TRIAL 10
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+2026-12-25 09:17:55,834 - __main__ - INFO -   R² (CV): -0.071695
+[I 2026-12-25 09:17:55,851] Trial 10 finished with value: -0.07169504413311553 and parameters: {'n_estimators': 250, 'max_depth': 9, 'learning_rate': 0.023955920588449944, 'subsample': 0.9819874935199754, 'colsample_bytree': 0.8607466203112714}. Best is trial 8 with value: -0.018132986981352774.
+2026-12-25 09:17:55,921 - __main__ - INFO - 
+TRIAL 11
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+2026-12-25 09:17:57,128 - __main__ - INFO -   R² (CV): -0.037969
+[I 2026-12-25 09:17:57,145] Trial 11 finished with value: -0.037968681279291074 and parameters: {'n_estimators': 280, 'max_depth': 9, 'learning_rate': 0.010377777587847947, 'subsample': 0.9926237162646117, 'colsample_bytree': 0.9926743653872057}. Best is trial 8 with value: -0.018132986981352774.
+2026-12-25 09:17:57,217 - __main__ - INFO - 
+TRIAL 12
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+2026-12-25 09:17:59,308 - __main__ - INFO -   R² (CV): -0.062876
+[I 2026-12-25 09:17:59,325] Trial 12 finished with value: -0.06287630977149554 and parameters: {'n_estimators': 487, 'max_depth': 9, 'learning_rate': 0.010830173052314082, 'subsample': 0.9294860584624939, 'colsample_bytree': 0.9831678887356791}. Best is trial 8 with value: -0.018132986981352774.
+2026-12-25 09:17:59,396 - __main__ - INFO - 
+TRIAL 13
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+2026-12-25 09:18:00,445 - __main__ - INFO -   R² (CV): -0.068088
+[I 2026-12-25 09:18:00,462] Trial 13 finished with value: -0.06808795666165587 and parameters: {'n_estimators': 240, 'max_depth': 9, 'learning_rate': 0.02304141023104323, 'subsample': 0.9289856202403852, 'colsample_bytree': 0.8948350948313387}. Best is trial 8 with value: -0.018132986981352774.
+2026-12-25 09:18:00,533 - __main__ - INFO - 
+TRIAL 14
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+2026-12-25 09:18:01,419 - __main__ - INFO -   R² (CV): -0.041649
+[I 2026-12-25 09:18:01,436] Trial 14 finished with value: -0.04164933421354704 and parameters: {'n_estimators': 189, 'max_depth': 8, 'learning_rate': 0.01615538446070597, 'subsample': 0.9157908265277859, 'colsample_bytree': 0.7390533721986331}. Best is trial 8 with value: -0.018132986981352774.
+2026-12-25 09:18:01,508 - __main__ - INFO - 
+TRIAL 15
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+2026-12-25 09:18:02,033 - __main__ - INFO -   R² (CV): -0.055132
+[I 2026-12-25 09:18:02,050] Trial 15 finished with value: -0.05513221137360267 and parameters: {'n_estimators': 113, 'max_depth': 10, 'learning_rate': 0.03726238089055776, 'subsample': 0.9961984869857878, 'colsample_bytree': 0.9265712611107789}. Best is trial 8 with value: -0.018132986981352774.
+2026-12-25 09:18:02,121 - __main__ - INFO - 
+TRIAL 16
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+2026-12-25 09:18:03,085 - __main__ - INFO -   R² (CV): -0.047037
+[I 2026-12-25 09:18:03,106] Trial 16 finished with value: -0.047036891068653455 and parameters: {'n_estimators': 295, 'max_depth': 7, 'learning_rate': 0.016878140054631285, 'subsample': 0.8944946197389947, 'colsample_bytree': 0.8438948113338528}. Best is trial 8 with value: -0.018132986981352774.
+2026-12-25 09:18:03,180 - __main__ - INFO - 
+TRIAL 17
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+2026-12-25 09:18:03,961 - __main__ - INFO -   R² (CV): -0.019821
+[I 2026-12-25 09:18:03,978] Trial 17 finished with value: -0.019820638843601524 and parameters: {'n_estimators': 211, 'max_depth': 11, 'learning_rate': 0.01023375760823136, 'subsample': 0.655525135021035, 'colsample_bytree': 0.8282460599148197}. Best is trial 8 with value: -0.018132986981352774.
+2026-12-25 09:18:04,048 - __main__ - INFO - 
+TRIAL 18
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+2026-12-25 09:18:04,774 - __main__ - INFO -   R² (CV): -0.119088
+[I 2026-12-25 09:18:04,790] Trial 18 finished with value: -0.11908848911921917 and parameters: {'n_estimators': 202, 'max_depth': 11, 'learning_rate': 0.08905510314141954, 'subsample': 0.6482344277668574, 'colsample_bytree': 0.8201129305357906}. Best is trial 8 with value: -0.018132986981352774.
+2026-12-25 09:18:04,862 - __main__ - INFO - 
+TRIAL 19
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+2026-12-25 09:18:05,331 - __main__ - INFO -   R² (CV): -0.382903
+[I 2026-12-25 09:18:05,347] Trial 19 finished with value: -0.38290319716768784 and parameters: {'n_estimators': 147, 'max_depth': 7, 'learning_rate': 0.27022722412410344, 'subsample': 0.6043956756975085, 'colsample_bytree': 0.7406086632532847}. Best is trial 8 with value: -0.018132986981352774.
+2026-12-25 09:18:05,347 - __main__ - INFO - 
+======================================================================
+2026-12-25 09:18:05,347 - __main__ - INFO - OPTUNA COMPLETE
+2026-12-25 09:18:05,347 - __main__ - INFO - ======================================================================
+2026-12-25 09:18:05,352 - __main__ - INFO -   Best trial: 8
+2026-12-25 09:18:05,357 - __main__ - INFO -   Best R²: -0.018133
+2026-12-25 09:18:05,357 - __main__ - INFO - ======================================================================
+2026-12-25 09:18:05,362 - __main__ - INFO - 
+Training final model with best hyperparameters...
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+/home/michael/venvs/torch/lib/python3.10/site-packages/sklearn/utils/validation.py:2749: UserWarning: X does not have valid feature names, but LGBMRegressor was fitted with feature names
+  warnings.warn(
+2026-12-25 09:18:05,475 - training_diagnostics - INFO - lightgbm diagnostics attached (post-training collection)
+2026-12-25 09:18:05,550 - training_diagnostics - INFO - Diagnostics saved to diagnostics_outputs/lightgbm_diagnostics.json
+2026-12-25 09:18:05,550 - __main__ - INFO - [CH14-DIAG] inline lightgbm diagnostics saved: diagnostics_outputs/lightgbm_diagnostics.json
+2026-12-25 09:18:05,550 - __main__ - INFO - [R-22] final lightgbm fit uses the best trial's settings: {'n_estimators': 148, 'max_depth': 7, 'learning_rate': 0.011240768803005551, 'subsample': 0.9637281608315128, 'colsample_bytree': 0.7035119926400067}
+2026-12-25 09:18:05,563 - __main__ - INFO - ✅ Final model: R²=-0.0123
+2026-12-25 09:18:05,565 - __main__ - INFO - Model saved: models/reinforcement/best_model.txt
+2026-12-25 09:18:05,565 - __main__ - INFO - Sidecar saved: /home/michael/practice_first/learn/models/reinforcement/compare_models/S88_20261225_171017/lightgbm/best_model.meta.json
+2026-12-25 09:18:05,565 - __main__ - INFO - 
+======================================================================
+2026-12-25 09:18:05,565 - __main__ - INFO - MODEL SAVED WITH SIDECAR
+2026-12-25 09:18:05,565 - __main__ - INFO - ======================================================================
+2026-12-25 09:18:05,565 - __main__ - INFO -   Model type: lightgbm
+2026-12-25 09:18:05,565 - __main__ - INFO -   R² score: -0.0123
+2026-12-25 09:18:05,565 - __main__ - INFO -   Signal status: weak
+2026-12-25 09:18:05,565 - __main__ - INFO -   Data fingerprint: 15c7bad8
+2026-12-25 09:18:05,565 - __main__ - INFO -   Schema hash: b77934dc842a86eb
+2026-12-25 09:18:05,565 - __main__ - INFO - ======================================================================
+⚡ Mode: Single Model (lightgbm)
+======================================================================
+ANTI-OVERFIT META-PREDICTION OPTIMIZER v3.3
+======================================================================
+✅ CUDA initialized: True
+✅ Model type: lightgbm
+✅ Compare models: False
+======================================================================
+
+======================================================================
+FINAL RESULTS
+======================================================================
+Best Model Type: lightgbm
+R² Score: -0.0123
+
+✅ Model generalizes well to test set!
+
+Signal Quality: weak
+Data Fingerprint: 15c7bad8
+======================================================================
+[item 4] step2_apply on: 1096 rows scored under Step 2 config 524ce177e9a6fbf9871b9c9ffcea58fd57021b22cd61bcd268992cec0882ce84 (pin digest 42d4fd2b7c914220fd92dd635d0beb26b020ad7e4cef6ea1e80f8fb53d786514; rows bound to it from 2 chunks)
+2026-12-25 09:18:10,705 - __main__ - INFO - Loading survivors with features...
+2026-12-25 09:18:11,201 - __main__ - INFO - Loaded 1096 survivors with 89 features
+2026-12-25 09:18:11,201 - __main__ - INFO - Feature schema hash: b77934dc842a86eb
+2026-12-25 09:18:11,202 - __main__ - INFO - Signal quality: weak (confidence=0.40)
+2026-12-25 09:18:11,202 - __main__ - INFO - Data context fingerprint: 15c7bad8
+2026-12-25 09:18:11,203 - __main__ - INFO - [S115] split seed 42 (default), permutation sha256 5e63d81973938fbb
+2026-12-25 09:18:11,203 - __main__ - INFO - ======================================================================
+2026-12-25 09:18:11,203 - __main__ - INFO - DATA SPLITS (Anti-Overfitting)
+2026-12-25 09:18:11,203 - __main__ - INFO - ======================================================================
+2026-12-25 09:18:11,203 - __main__ - INFO - Train+Val: 877 survivors
+2026-12-25 09:18:11,203 - __main__ - INFO - Test (HOLDOUT): 219 survivors
+2026-12-25 09:18:11,203 - __main__ - INFO - K-Fold CV: 5 folds
+2026-12-25 09:18:11,203 - __main__ - INFO - ======================================================================
+2026-12-25 09:18:11,221 - __main__ - INFO - MODE: OPTUNA OPTIMIZATION
+2026-12-25 09:18:11,221 - __main__ - INFO - 
+2026-12-25 09:18:11,221 - __main__ - INFO - ======================================================================
+2026-12-25 09:18:11,221 - __main__ - INFO - OPTUNA MODE: ENABLED
+2026-12-25 09:18:11,221 - __main__ - INFO - ======================================================================
+2026-12-25 09:18:11,221 - __main__ - INFO -   Model type: xgboost
+2026-12-25 09:18:11,221 - __main__ - INFO -   Trials: 20
+2026-12-25 09:18:11,221 - __main__ - INFO -   Study: step5_xgboost_b77934dc84_15c7bad8_r22
+2026-12-25 09:18:11,221 - __main__ - INFO -   Parallel GPU Optuna: n_jobs=1
+2026-12-25 09:18:11,221 - __main__ - INFO -   Storage: sqlite:///optuna_studies/step5_xgboost_b77934dc84_15c7bad8_r22.db
+2026-12-25 09:18:11,221 - __main__ - INFO - ======================================================================
+[I 2026-12-25 09:18:11,782] A new study created in RDB with name: step5_xgboost_b77934dc84_15c7bad8_r22
+2026-12-25 09:18:11,784 - __main__ - INFO - 
+Running 20 Optuna trials...
+2026-12-25 09:18:11,836 - __main__ - INFO - 
+TRIAL 0
+/home/michael/venvs/torch/lib/python3.10/site-packages/xgboost/core.py:729: UserWarning: [09:18:12] WARNING: /workspace/src/common/error_msg.cc:58: Falling back to prediction using DMatrix due to mismatched devices. This might lead to higher memory usage and slower performance. XGBoost is running on: cuda:0, while the input data is on: cpu.
+Potential solutions:
+- Use a data structure that matches the device ordinal in the booster.
+- Set the device for booster before call to inplace_predict.
+
+This warning will only be shown once.
+
+  return func(**kwargs)
+2026-12-25 09:18:13,884 - __main__ - INFO -   R² (CV): -0.102018
+[I 2026-12-25 09:18:13,910] Trial 0 finished with value: -0.10201835632324219 and parameters: {'n_estimators': 250, 'max_depth': 12, 'learning_rate': 0.1205712628744377, 'subsample': 0.8394633936788146, 'colsample_bytree': 0.6624074561769746}. Best is trial 0 with value: -0.10201835632324219.
+2026-12-25 09:18:13,954 - __main__ - INFO - 
+TRIAL 1
+2026-12-25 09:18:14,938 - __main__ - INFO -   R² (CV): -0.150139
+[I 2026-12-25 09:18:14,958] Trial 1 finished with value: -0.15013861656188965 and parameters: {'n_estimators': 162, 'max_depth': 3, 'learning_rate': 0.19030368381735815, 'subsample': 0.8404460046972835, 'colsample_bytree': 0.8832290311184181}. Best is trial 0 with value: -0.10201835632324219.
+2026-12-25 09:18:15,000 - __main__ - INFO - 
+TRIAL 2
+2026-12-25 09:18:16,178 - __main__ - INFO -   R² (CV): -0.136904
+[I 2026-12-25 09:18:16,198] Trial 2 finished with value: -0.13690412044525146 and parameters: {'n_estimators': 108, 'max_depth': 12, 'learning_rate': 0.16967533607196555, 'subsample': 0.6849356442713105, 'colsample_bytree': 0.6727299868828402}. Best is trial 0 with value: -0.10201835632324219.
+2026-12-25 09:18:16,242 - __main__ - INFO - 
+TRIAL 3
+2026-12-25 09:18:17,918 - __main__ - INFO -   R² (CV): -0.064707
+[I 2026-12-25 09:18:17,937] Trial 3 finished with value: -0.06470723152160644 and parameters: {'n_estimators': 173, 'max_depth': 6, 'learning_rate': 0.05958389350068958, 'subsample': 0.7727780074568463, 'colsample_bytree': 0.7164916560792167}. Best is trial 3 with value: -0.06470723152160644.
+2026-12-25 09:18:17,980 - __main__ - INFO - 
+TRIAL 4
+2026-12-25 09:18:20,323 - __main__ - INFO -   R² (CV): -0.061431
+[I 2026-12-25 09:18:20,343] Trial 4 finished with value: -0.061431384086608885 and parameters: {'n_estimators': 345, 'max_depth': 4, 'learning_rate': 0.027010527749605478, 'subsample': 0.7465447373174767, 'colsample_bytree': 0.7824279936868144}. Best is trial 4 with value: -0.061431384086608885.
+2026-12-25 09:18:20,385 - __main__ - INFO - 
+TRIAL 5
+2026-12-25 09:18:23,098 - __main__ - INFO -   R² (CV): -0.081196
+[I 2026-12-25 09:18:23,116] Trial 5 finished with value: -0.0811960220336914 and parameters: {'n_estimators': 414, 'max_depth': 4, 'learning_rate': 0.05748924681991978, 'subsample': 0.836965827544817, 'colsample_bytree': 0.6185801650879991}. Best is trial 4 with value: -0.061431384086608885.
+2026-12-25 09:18:23,155 - __main__ - INFO - 
+TRIAL 6
+2026-12-25 09:18:25,540 - __main__ - INFO -   R² (CV): -0.029789
+[I 2026-12-25 09:18:25,560] Trial 6 finished with value: -0.029788756370544435 and parameters: {'n_estimators': 343, 'max_depth': 4, 'learning_rate': 0.012476394272569451, 'subsample': 0.9795542149013333, 'colsample_bytree': 0.9862528132298237}. Best is trial 6 with value: -0.029788756370544435.
+2026-12-25 09:18:25,604 - __main__ - INFO - 
+TRIAL 7
+2026-12-25 09:18:29,711 - __main__ - INFO -   R² (CV): -0.032822
+[I 2026-12-25 09:18:29,731] Trial 7 finished with value: -0.03282212018966675 and parameters: {'n_estimators': 424, 'max_depth': 6, 'learning_rate': 0.013940346079873234, 'subsample': 0.8736932106048627, 'colsample_bytree': 0.7760609974958406}. Best is trial 6 with value: -0.029788756370544435.
+2026-12-25 09:18:29,771 - __main__ - INFO - 
+TRIAL 8
+2026-12-25 09:18:31,576 - __main__ - INFO -   R² (CV): -0.013323
+[I 2026-12-25 09:18:31,596] Trial 8 finished with value: -0.013323426246643066 and parameters: {'n_estimators': 148, 'max_depth': 7, 'learning_rate': 0.011240768803005551, 'subsample': 0.9637281608315128, 'colsample_bytree': 0.7035119926400067}. Best is trial 8 with value: -0.013323426246643066.
+2026-12-25 09:18:31,639 - __main__ - INFO - 
+TRIAL 9
+2026-12-25 09:18:34,355 - __main__ - INFO -   R² (CV): -0.051625
+[I 2026-12-25 09:18:34,373] Trial 9 finished with value: -0.05162479877471924 and parameters: {'n_estimators': 365, 'max_depth': 6, 'learning_rate': 0.05864129169696527, 'subsample': 0.8186841117373118, 'colsample_bytree': 0.6739417822102108}. Best is trial 8 with value: -0.013323426246643066.
+2026-12-25 09:18:34,445 - __main__ - INFO - 
+TRIAL 10
+2026-12-25 09:18:38,148 - __main__ - INFO -   R² (CV): -0.060414
+[I 2026-12-25 09:18:38,169] Trial 10 finished with value: -0.06041433811187744 and parameters: {'n_estimators': 250, 'max_depth': 9, 'learning_rate': 0.023955920588449944, 'subsample': 0.9819874935199754, 'colsample_bytree': 0.8607466203112714}. Best is trial 8 with value: -0.013323426246643066.
+2026-12-25 09:18:38,243 - __main__ - INFO - 
+TRIAL 11
+2026-12-25 09:18:42,966 - __main__ - INFO -   R² (CV): -0.061562
+[I 2026-12-25 09:18:42,986] Trial 11 finished with value: -0.06156201362609863 and parameters: {'n_estimators': 280, 'max_depth': 9, 'learning_rate': 0.010377777587847947, 'subsample': 0.9926237162646117, 'colsample_bytree': 0.9926743653872057}. Best is trial 8 with value: -0.013323426246643066.
+2026-12-25 09:18:43,061 - __main__ - INFO - 
+TRIAL 12
+2026-12-25 09:18:48,237 - __main__ - INFO -   R² (CV): -0.041315
+[I 2026-12-25 09:18:48,256] Trial 12 finished with value: -0.04131529331207275 and parameters: {'n_estimators': 487, 'max_depth': 8, 'learning_rate': 0.021084811574483536, 'subsample': 0.9385769530699708, 'colsample_bytree': 0.9976023236378931}. Best is trial 8 with value: -0.013323426246643066.
+2026-12-25 09:18:48,330 - __main__ - INFO - 
+TRIAL 13
+2026-12-25 09:18:50,011 - __main__ - INFO -   R² (CV): -0.010578
+[I 2026-12-25 09:18:50,029] Trial 13 finished with value: -0.0105782151222229 and parameters: {'n_estimators': 196, 'max_depth': 5, 'learning_rate': 0.010157305759096562, 'subsample': 0.9209652366033921, 'colsample_bytree': 0.9020148628201681}. Best is trial 13 with value: -0.0105782151222229.
+2026-12-25 09:18:50,099 - __main__ - INFO - 
+TRIAL 14
+2026-12-25 09:18:52,358 - __main__ - INFO -   R² (CV): -0.023749
+[I 2026-12-25 09:18:52,375] Trial 14 finished with value: -0.023749065399169923 and parameters: {'n_estimators': 189, 'max_depth': 7, 'learning_rate': 0.03773623764893519, 'subsample': 0.9157908265277859, 'colsample_bytree': 0.8981202627306478}. Best is trial 13 with value: -0.0105782151222229.
+2026-12-25 09:18:52,447 - __main__ - INFO - 
+TRIAL 15
+2026-12-25 09:18:54,769 - __main__ - INFO -   R² (CV): -0.024751
+[I 2026-12-25 09:18:54,789] Trial 15 finished with value: -0.024750936031341552 and parameters: {'n_estimators': 113, 'max_depth': 10, 'learning_rate': 0.016562966729997502, 'subsample': 0.9087466671535526, 'colsample_bytree': 0.8376262140627658}. Best is trial 13 with value: -0.0105782151222229.
+2026-12-25 09:18:54,864 - __main__ - INFO - 
+TRIAL 16
+2026-12-25 09:18:56,447 - __main__ - INFO -   R² (CV): -0.038268
+[I 2026-12-25 09:18:56,464] Trial 16 finished with value: -0.03826817274093628 and parameters: {'n_estimators': 199, 'max_depth': 5, 'learning_rate': 0.0357078043234375, 'subsample': 0.9343711331489154, 'colsample_bytree': 0.9238315673412458}. Best is trial 13 with value: -0.0105782151222229.
+2026-12-25 09:18:56,536 - __main__ - INFO - 
+TRIAL 17
+2026-12-25 09:18:59,124 - __main__ - INFO -   R² (CV): -0.016746
+[I 2026-12-25 09:18:59,143] Trial 17 finished with value: -0.016746342182159424 and parameters: {'n_estimators': 224, 'max_depth': 7, 'learning_rate': 0.010229055988752496, 'subsample': 0.655525135021035, 'colsample_bytree': 0.7429404502440919}. Best is trial 13 with value: -0.0105782151222229.
+2026-12-25 09:18:59,218 - __main__ - INFO - 
+TRIAL 18
+2026-12-25 09:19:00,608 - __main__ - INFO -   R² (CV): -0.045612
+[I 2026-12-25 09:19:00,628] Trial 18 finished with value: -0.04561195373535156 and parameters: {'n_estimators': 141, 'max_depth': 8, 'learning_rate': 0.08905510314141954, 'subsample': 0.8807481842892487, 'colsample_bytree': 0.8201129305357906}. Best is trial 13 with value: -0.0105782151222229.
+2026-12-25 09:19:00,703 - __main__ - INFO - 
+TRIAL 19
+2026-12-25 09:19:02,359 - __main__ - INFO -   R² (CV): -0.267124
+[I 2026-12-25 09:19:02,378] Trial 19 finished with value: -0.2671238660812378 and parameters: {'n_estimators': 293, 'max_depth': 5, 'learning_rate': 0.27022722412410344, 'subsample': 0.6043956756975085, 'colsample_bytree': 0.9258360514720573}. Best is trial 13 with value: -0.0105782151222229.
+2026-12-25 09:19:02,378 - __main__ - INFO - 
+======================================================================
+2026-12-25 09:19:02,378 - __main__ - INFO - OPTUNA COMPLETE
+2026-12-25 09:19:02,378 - __main__ - INFO - ======================================================================
+2026-12-25 09:19:02,384 - __main__ - INFO -   Best trial: 13
+2026-12-25 09:19:02,390 - __main__ - INFO -   Best R²: -0.010578
+2026-12-25 09:19:02,390 - __main__ - INFO - ======================================================================
+2026-12-25 09:19:02,396 - __main__ - INFO - 
+Training final model with best hyperparameters...
+2026-12-25 09:19:02,756 - training_diagnostics - INFO - xgboost diagnostics attached (post-training collection)
+2026-12-25 09:19:02,946 - training_diagnostics - INFO - Diagnostics saved to diagnostics_outputs/xgboost_diagnostics.json
+2026-12-25 09:19:02,946 - __main__ - INFO - [CH14-DIAG] inline xgboost diagnostics saved: diagnostics_outputs/xgboost_diagnostics.json
+2026-12-25 09:19:02,958 - __main__ - INFO - ✅ Final model: R²=-0.0275
+2026-12-25 09:19:02,978 - __main__ - INFO - Model saved: models/reinforcement/best_model.json
+2026-12-25 09:19:02,978 - __main__ - INFO - Sidecar saved: /home/michael/practice_first/learn/models/reinforcement/compare_models/S88_20261225_171017/xgboost/best_model.meta.json
+2026-12-25 09:19:02,978 - __main__ - INFO - 
+======================================================================
+2026-12-25 09:19:02,978 - __main__ - INFO - MODEL SAVED WITH SIDECAR
+2026-12-25 09:19:02,978 - __main__ - INFO - ======================================================================
+2026-12-25 09:19:02,978 - __main__ - INFO -   Model type: xgboost
+2026-12-25 09:19:02,978 - __main__ - INFO -   R² score: -0.0275
+2026-12-25 09:19:02,978 - __main__ - INFO -   Signal status: weak
+2026-12-25 09:19:02,978 - __main__ - INFO -   Data fingerprint: 15c7bad8
+2026-12-25 09:19:02,978 - __main__ - INFO -   Schema hash: b77934dc842a86eb
+2026-12-25 09:19:02,978 - __main__ - INFO - ======================================================================
+⚡ Mode: Single Model (xgboost)
+======================================================================
+ANTI-OVERFIT META-PREDICTION OPTIMIZER v3.3
+======================================================================
+✅ CUDA initialized: True
+✅ Model type: xgboost
+✅ Compare models: False
+======================================================================
+
+======================================================================
+FINAL RESULTS
+======================================================================
+Best Model Type: xgboost
+R² Score: -0.0275
+
+✅ Model generalizes well to test set!
+
+Signal Quality: weak
+Data Fingerprint: 15c7bad8
+======================================================================
+[item 4] step2_apply on: 1096 rows scored under Step 2 config 524ce177e9a6fbf9871b9c9ffcea58fd57021b22cd61bcd268992cec0882ce84 (pin digest 42d4fd2b7c914220fd92dd635d0beb26b020ad7e4cef6ea1e80f8fb53d786514; rows bound to it from 2 chunks)
+2026-12-25 09:19:08,027 - __main__ - INFO - Loading survivors with features...
+2026-12-25 09:19:08,523 - __main__ - INFO - Loaded 1096 survivors with 89 features
+2026-12-25 09:19:08,523 - __main__ - INFO - Feature schema hash: b77934dc842a86eb
+2026-12-25 09:19:08,523 - __main__ - INFO - Signal quality: weak (confidence=0.40)
+2026-12-25 09:19:08,524 - __main__ - INFO - Data context fingerprint: 15c7bad8
+2026-12-25 09:19:08,524 - __main__ - INFO - [S115] split seed 42 (default), permutation sha256 5e63d81973938fbb
+2026-12-25 09:19:08,524 - __main__ - INFO - ======================================================================
+2026-12-25 09:19:08,524 - __main__ - INFO - DATA SPLITS (Anti-Overfitting)
+2026-12-25 09:19:08,524 - __main__ - INFO - ======================================================================
+2026-12-25 09:19:08,524 - __main__ - INFO - Train+Val: 877 survivors
+2026-12-25 09:19:08,524 - __main__ - INFO - Test (HOLDOUT): 219 survivors
+2026-12-25 09:19:08,524 - __main__ - INFO - K-Fold CV: 5 folds
+2026-12-25 09:19:08,524 - __main__ - INFO - ======================================================================
+2026-12-25 09:19:08,542 - __main__ - INFO - MODE: OPTUNA OPTIMIZATION
+2026-12-25 09:19:08,542 - __main__ - INFO - 
+2026-12-25 09:19:08,542 - __main__ - INFO - ======================================================================
+2026-12-25 09:19:08,542 - __main__ - INFO - OPTUNA MODE: ENABLED
+2026-12-25 09:19:08,542 - __main__ - INFO - ======================================================================
+2026-12-25 09:19:08,542 - __main__ - INFO -   Model type: catboost
+2026-12-25 09:19:08,542 - __main__ - INFO -   Trials: 20
+2026-12-25 09:19:08,542 - __main__ - INFO -   Study: step5_catboost_b77934dc84_15c7bad8_r22
+2026-12-25 09:19:08,542 - __main__ - INFO -   Parallel GPU Optuna: n_jobs=1
+2026-12-25 09:19:08,542 - __main__ - INFO -   Storage: sqlite:///optuna_studies/step5_catboost_b77934dc84_15c7bad8_r22.db
+2026-12-25 09:19:08,543 - __main__ - INFO - ======================================================================
+[I 2026-12-25 09:19:09,105] A new study created in RDB with name: step5_catboost_b77934dc84_15c7bad8_r22
+2026-12-25 09:19:09,107 - __main__ - INFO - 
+Running 20 Optuna trials...
+2026-12-25 09:19:09,151 - __main__ - INFO - 
+TRIAL 0
+2026-12-25 09:19:22,811 - __main__ - INFO -   R² (CV): 0.006248
+[I 2026-12-25 09:19:22,837] Trial 0 finished with value: 0.006247675668798048 and parameters: {'iterations': 425, 'depth': 10, 'learning_rate': 0.1205712628744377}. Best is trial 0 with value: 0.006247675668798048.
+2026-12-25 09:19:22,873 - __main__ - INFO - 
+TRIAL 1
+2026-12-25 09:19:36,049 - __main__ - INFO -   R² (CV): 0.011475
+[I 2026-12-25 09:19:36,066] Trial 1 finished with value: 0.011474780823805753 and parameters: {'iterations': 559, 'depth': 4, 'learning_rate': 0.01699897838270077}. Best is trial 1 with value: 0.011474780823805753.
+2026-12-25 09:19:36,097 - __main__ - INFO - 
+TRIAL 2
+2026-12-25 09:19:42,040 - __main__ - INFO -   R² (CV): 0.009219
+[I 2026-12-25 09:19:42,056] Trial 2 finished with value: 0.009218908634985534 and parameters: {'iterations': 234, 'depth': 9, 'learning_rate': 0.07725378389307355}. Best is trial 1 with value: 0.011474780823805753.
+2026-12-25 09:19:42,087 - __main__ - INFO - 
+TRIAL 3
+2026-12-25 09:19:55,236 - __main__ - INFO -   R² (CV): 0.006219
+[I 2026-12-25 09:19:55,255] Trial 3 finished with value: 0.006219177269627818 and parameters: {'iterations': 625, 'depth': 3, 'learning_rate': 0.2708160864249968}. Best is trial 1 with value: 0.011474780823805753.
+2026-12-25 09:19:55,288 - __main__ - INFO - 
+TRIAL 4
+2026-12-25 09:20:11,552 - __main__ - INFO -   R² (CV): 0.011615
+[I 2026-12-25 09:20:11,570] Trial 4 finished with value: 0.01161513971684236 and parameters: {'iterations': 700, 'depth': 4, 'learning_rate': 0.01855998084649059}. Best is trial 4 with value: 0.01161513971684236.
+2026-12-25 09:20:11,601 - __main__ - INFO - 
+TRIAL 5
+2026-12-25 09:20:15,695 - __main__ - INFO -   R² (CV): 0.004669
+[I 2026-12-25 09:20:15,713] Trial 5 finished with value: 0.004669429183736429 and parameters: {'iterations': 310, 'depth': 5, 'learning_rate': 0.05958389350068958}. Best is trial 4 with value: 0.01161513971684236.
+2026-12-25 09:20:15,744 - __main__ - INFO - 
+TRIAL 6
+2026-12-25 09:20:20,929 - __main__ - INFO -   R² (CV): 0.006491
+[I 2026-12-25 09:20:20,948] Trial 6 finished with value: 0.0064906274327747315 and parameters: {'iterations': 459, 'depth': 5, 'learning_rate': 0.08012737503998542}. Best is trial 4 with value: 0.01161513971684236.
+2026-12-25 09:20:20,983 - __main__ - INFO - 
+TRIAL 7
+2026-12-25 09:20:24,672 - __main__ - INFO -   R² (CV): 0.005029
+[I 2026-12-25 09:20:24,689] Trial 7 finished with value: 0.005028553815852743 and parameters: {'iterations': 283, 'depth': 5, 'learning_rate': 0.03476649150592621}. Best is trial 4 with value: 0.01161513971684236.
+2026-12-25 09:20:24,721 - __main__ - INFO - 
+TRIAL 8
+2026-12-25 09:20:35,308 - __main__ - INFO -   R² (CV): 0.006713
+[I 2026-12-25 09:20:35,324] Trial 8 finished with value: 0.006713422153455206 and parameters: {'iterations': 474, 'depth': 9, 'learning_rate': 0.019721610970574007}. Best is trial 4 with value: 0.01161513971684236.
+2026-12-25 09:20:35,464 - __main__ - INFO - 
+TRIAL 9
+2026-12-25 09:20:58,902 - __main__ - INFO -   R² (CV): 0.006656
+[I 2026-12-25 09:20:58,921] Trial 9 finished with value: 0.006655502915991573 and parameters: {'iterations': 509, 'depth': 7, 'learning_rate': 0.011711509955524094}. Best is trial 4 with value: 0.01161513971684236.
+2026-12-25 09:20:58,976 - __main__ - INFO - 
+TRIAL 10
+2026-12-25 09:21:35,253 - __main__ - INFO -   R² (CV): 0.006898
+[I 2026-12-25 09:21:35,270] Trial 10 finished with value: 0.0068981530779334225 and parameters: {'iterations': 787, 'depth': 7, 'learning_rate': 0.028758880048192027}. Best is trial 4 with value: 0.01161513971684236.
+2026-12-25 09:21:35,321 - __main__ - INFO - 
+TRIAL 11
+2026-12-25 09:21:49,966 - __main__ - INFO -   R² (CV): 0.009955
+[I 2026-12-25 09:21:49,985] Trial 11 finished with value: 0.009954963228804648 and parameters: {'iterations': 698, 'depth': 3, 'learning_rate': 0.011407797829608154}. Best is trial 4 with value: 0.01161513971684236.
+2026-12-25 09:21:50,037 - __main__ - INFO - 
+TRIAL 12
+2026-12-25 09:22:04,537 - __main__ - INFO -   R² (CV): 0.011414
+[I 2026-12-25 09:22:04,557] Trial 12 finished with value: 0.01141368950044903 and parameters: {'iterations': 606, 'depth': 4, 'learning_rate': 0.018178455267325335}. Best is trial 4 with value: 0.01161513971684236.
+2026-12-25 09:22:04,612 - __main__ - INFO - 
+TRIAL 13
+2026-12-25 09:22:31,523 - __main__ - INFO -   R² (CV): 0.005994
+[I 2026-12-25 09:22:31,543] Trial 13 finished with value: 0.005993886083782063 and parameters: {'iterations': 798, 'depth': 6, 'learning_rate': 0.0335729817675125}. Best is trial 4 with value: 0.01161513971684236.
+2026-12-25 09:22:31,598 - __main__ - INFO - 
+TRIAL 14
+2026-12-25 09:22:45,576 - __main__ - INFO -   R² (CV): 0.012513
+[I 2026-12-25 09:22:45,592] Trial 14 finished with value: 0.012512843913755511 and parameters: {'iterations': 596, 'depth': 4, 'learning_rate': 0.019678116123103155}. Best is trial 14 with value: 0.012512843913755511.
+2026-12-25 09:22:45,643 - __main__ - INFO - 
+TRIAL 15
+2026-12-25 09:23:01,908 - __main__ - INFO -   R² (CV): 0.012093
+[I 2026-12-25 09:23:01,927] Trial 15 finished with value: 0.0120934851742877 and parameters: {'iterations': 689, 'depth': 4, 'learning_rate': 0.024872993855078667}. Best is trial 14 with value: 0.012512843913755511.
+2026-12-25 09:23:01,981 - __main__ - INFO - 
+TRIAL 16
+2026-12-25 09:23:25,844 - __main__ - INFO -   R² (CV): 0.004666
+[I 2026-12-25 09:23:25,864] Trial 16 finished with value: 0.004666223460399288 and parameters: {'iterations': 694, 'depth': 6, 'learning_rate': 0.03856199872912612}. Best is trial 14 with value: 0.012512843913755511.
+2026-12-25 09:23:25,919 - __main__ - INFO - 
+TRIAL 17
+2026-12-25 09:23:29,566 - __main__ - INFO -   R² (CV): 0.006959
+[I 2026-12-25 09:23:29,585] Trial 17 finished with value: 0.006958995254435041 and parameters: {'iterations': 379, 'depth': 3, 'learning_rate': 0.02543592806767532}. Best is trial 14 with value: 0.012512843913755511.
+2026-12-25 09:23:29,640 - __main__ - INFO - 
+TRIAL 18
+2026-12-25 09:23:44,286 - __main__ - INFO -   R² (CV): 0.014255
+[I 2026-12-25 09:23:44,305] Trial 18 finished with value: 0.014255083781066524 and parameters: {'iterations': 622, 'depth': 4, 'learning_rate': 0.05139507008377674}. Best is trial 18 with value: 0.014255083781066524.
+2026-12-25 09:23:44,361 - __main__ - INFO - 
+TRIAL 19
+2026-12-25 09:24:22,177 - __main__ - INFO -   R² (CV): 0.006560
+[I 2026-12-25 09:24:22,193] Trial 19 finished with value: 0.006559932744875785 and parameters: {'iterations': 532, 'depth': 8, 'learning_rate': 0.13623807056250944}. Best is trial 18 with value: 0.014255083781066524.
+2026-12-25 09:24:22,193 - __main__ - INFO - 
+======================================================================
+2026-12-25 09:24:22,193 - __main__ - INFO - OPTUNA COMPLETE
+2026-12-25 09:24:22,193 - __main__ - INFO - ======================================================================
+2026-12-25 09:24:22,198 - __main__ - INFO -   Best trial: 18
+2026-12-25 09:24:22,203 - __main__ - INFO -   Best R²: 0.014255
+2026-12-25 09:24:22,203 - __main__ - INFO - ======================================================================
+2026-12-25 09:24:22,208 - __main__ - INFO - 
+Training final model with best hyperparameters...
+2026-12-25 09:24:25,126 - training_diagnostics - INFO - catboost diagnostics attached (post-training collection)
+2026-12-25 09:24:25,131 - training_diagnostics - INFO - Diagnostics saved to diagnostics_outputs/catboost_diagnostics.json
+2026-12-25 09:24:25,131 - __main__ - INFO - [CH14-DIAG] inline catboost diagnostics saved: diagnostics_outputs/catboost_diagnostics.json
+2026-12-25 09:24:25,131 - __main__ - INFO - [R-22] final catboost fit uses the best trial's settings: {'iterations': 622, 'depth': 4, 'learning_rate': 0.05139507008377674}
+2026-12-25 09:24:25,144 - __main__ - INFO - ✅ Final model: R²=0.0001
+2026-12-25 09:24:25,146 - __main__ - INFO - Model saved: models/reinforcement/best_model.cbm
+2026-12-25 09:24:25,146 - __main__ - INFO - Sidecar saved: /home/michael/practice_first/learn/models/reinforcement/compare_models/S88_20261225_171017/catboost/best_model.meta.json
+2026-12-25 09:24:25,146 - __main__ - INFO - 
+======================================================================
+2026-12-25 09:24:25,146 - __main__ - INFO - MODEL SAVED WITH SIDECAR
+2026-12-25 09:24:25,146 - __main__ - INFO - ======================================================================
+2026-12-25 09:24:25,146 - __main__ - INFO -   Model type: catboost
+2026-12-25 09:24:25,146 - __main__ - INFO -   R² score: 0.0001
+2026-12-25 09:24:25,146 - __main__ - INFO -   Signal status: weak
+2026-12-25 09:24:25,146 - __main__ - INFO -   Data fingerprint: 15c7bad8
+2026-12-25 09:24:25,146 - __main__ - INFO -   Schema hash: b77934dc842a86eb
+2026-12-25 09:24:25,146 - __main__ - INFO - ======================================================================
+⚡ Mode: Single Model (catboost)
+======================================================================
+ANTI-OVERFIT META-PREDICTION OPTIMIZER v3.3
+======================================================================
+✅ CUDA initialized: True
+✅ Model type: catboost
+✅ Compare models: False
+======================================================================
+
+======================================================================
+FINAL RESULTS
+======================================================================
+Best Model Type: catboost
+R² Score: 0.0001
+
+✅ Model generalizes well to test set!
+
+Signal Quality: weak
+Data Fingerprint: 15c7bad8
+======================================================================
+[CAT-B] Option A: forcing normalize+leaky for NN
+[S88][COMPARE] Running neural_net with 20 trials via single-model Optuna path...
+[S88][COMPARE] Running lightgbm with 20 trials via single-model Optuna path...
+[S88][COMPARE] Running xgboost with 20 trials via single-model Optuna path...
+[S88][COMPARE] Running catboost with 20 trials via single-model Optuna path...
+[S88][COMPARE] Restored winner artifacts to models/reinforcement/: catboost
+[S88][COMPARE] Summary written: diagnostics_outputs/compare_models_summary_S88_20261225_171017.json
+[CH14-DIAG] Winner pointer written: diagnostics_outputs/compare_models_summary_latest.json
+[S88][COMPARE] Artifacts archived under: models/reinforcement/compare_models/S88_20261225_171017

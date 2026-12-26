@@ -1,0 +1,15 @@
+{
+  "context_sha256": "55db3c1fda2a636e19dc5953dd357f2e7ddd15ede263d8e6bfa1517fd36290cb",
+  "created_utc": "2026-12-25T19:57:25.500885Z",
+  "cycle_id": "cyc_00008_20261225T195719837450Z",
+  "decision_sha256": "958904b5bc243dfab47a728bb8abf71bbea5ef9b9e372fc1b110e7be598e4b81",
+  "origin": "replay_fixture",
+  "request_id": "lr54-r1",
+  "request_sha256": "26b20914c245585da269a322c65f50385af302b39e667dfcb95aaee39b85c97b",
+  "schema": "tfm.loop.pending.v1",
+  "steps": [
+    3,
+    5,
+    6
+  ]
+}

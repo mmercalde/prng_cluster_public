@@ -1,0 +1,15 @@
+{
+  "checkpoint_file": "best_model.pth",
+  "checkpoint_sha256": "675bcd375e4069b5f5f5af0e4b9030e46ba3cd84cc1e84630fe4b696f9a0b80a",
+  "model_id": "cmp-neural_net",
+  "model_type": "neural_net",
+  "published_at": "2026-12-25T20:28:19.376816Z",
+  "recorded_at": "2026-12-25T20:28:19.146062Z",
+  "report_checkpoint_sha256": "675bcd375e4069b5f5f5af0e4b9030e46ba3cd84cc1e84630fe4b696f9a0b80a",
+  "report_file": "neural_net_diagnostics.json",
+  "report_sha256": "332fa24e4961df1c767834274081da6039945ae3cfbd91e862bb821fa4e6554f",
+  "run_id": "s5-20261225T195922Z-dafca873",
+  "run_started_at": "2026-12-25T19:59:22.582629+00:00",
+  "schema": "w3/1",
+  "stage_dir": "/home/michael/practice_first/ws/diagnostics_outputs/s5-20261225T195922Z-dafca873/cmp-neural_net"
+}

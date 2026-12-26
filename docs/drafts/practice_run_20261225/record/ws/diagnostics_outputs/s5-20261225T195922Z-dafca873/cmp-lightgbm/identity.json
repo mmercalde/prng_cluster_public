@@ -1,0 +1,15 @@
+{
+  "checkpoint_file": "best_model.txt",
+  "checkpoint_sha256": "5cc25c3a0505eb4335178dda25b19c5394a7c235a89c28ccd4d5dbe9a6d4859f",
+  "model_id": "cmp-lightgbm",
+  "model_type": "lightgbm",
+  "published_at": "2026-12-25T20:29:35.146682Z",
+  "recorded_at": "2026-12-25T20:29:34.437663Z",
+  "report_checkpoint_sha256": null,
+  "report_file": "lightgbm_diagnostics.json",
+  "report_sha256": "21ff5a68c0b55a3517dac393968d753fe2487971148426fcaa09668929549e5d",
+  "run_id": "s5-20261225T195922Z-dafca873",
+  "run_started_at": "2026-12-25T19:59:22.582629+00:00",
+  "schema": "w3/1",
+  "stage_dir": "/home/michael/practice_first/ws/diagnostics_outputs/s5-20261225T195922Z-dafca873/cmp-lightgbm"
+}

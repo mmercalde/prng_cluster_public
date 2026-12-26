@@ -2,6 +2,7 @@
 
 **Status: STUB, RECONSTRUCTED — not yet executed end to end against a live rig.**
 **Created 2026-08-28.** Written so power-on day is paste-and-go rather than rediscovery.
+**2026-12-24, M1 item 62 (done by the owner's hand, 3:01 PM): arming by hand after a boot is no longer the ordinary way.** Each host arms netconsole itself at boot: one `post-up` line in the `vmbr0` stanza of `/etc/network/interfaces` loads the module once `vmbr0` is up, and the early load in `/etc/modules-load.d/netconsole.conf` is commented out. To see that it did: on the host, `journalctl -b -k | grep -i -e netconsole -e netpoll` shows no `vmbr0 doesn't exist, aborting` line, and §3's `NCPROOF` check gives one line per host. Seen working on `pve-rig6600` (`.121`) only so far. If a boot does not arm it, use §2 by hand. This replaces the first point of §5 and the paragraph "Persistence across reboot" in §2.
 
 **Provenance of every command below.** There is no `install_netconsole_zeus.sh` in the tree and no
 `modprobe netconsole` line recorded anywhere in `docs/`. The receiver half is read from committed
@@ -152,6 +153,7 @@ implied boot time. This is what resolved L-3's residual question — it is worth
 - [ ] §2 executed against a live host; **correct the `[RECONSTRUCTED]` commands in place** to
       whatever actually worked, and drop the marker.
 - [ ] Record whether arming survived a reboot; if not, decide persistence deliberately.
+      [2026-12-24: done by M1 item 62: each host arms netconsole itself at boot, seen on `pve-rig6600` so far.]
 - [ ] Confirm `.155` behaves like `.121`/`.163` (it shut down 41 min earlier on 2026-08-22 —
       almost certainly operator ordering, but unverified).
 - [ ] Promote this stub to a full runbook and cross-reference it from the skill.

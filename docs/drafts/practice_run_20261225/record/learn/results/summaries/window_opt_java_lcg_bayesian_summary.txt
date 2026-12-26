@@ -1,0 +1,40 @@
+================================================================================
+PRNG ANALYSIS RESULTS
+================================================================================
+
+
+RUN INFORMATION
+---------------
+Run Id                        : window_opt_java_lcg_bayesian
+Analysis Type                 : bidirectional_sieve
+Timestamp Start               : 2026-12-25T09:04:07.437500
+Schema Version                : 1.0.3
+Hostname                      : zeus-ubuntu-vm
+Python Version                : 3.10.12
+
+ANALYSIS PARAMETERS
+-------------------
+Prng Type                     : java_lcg
+Seed Start                    : 0
+Seed End                      : 16,777,216
+Total Seeds Tested            : 16,777,216
+Window Size                   : 12
+Window Offset                 : 25
+Skip Min                      : 0
+Skip Max                      : 16
+Threshold                     : 0.00
+Dataset File                  : /home/michael/practice_first/learn/data/practice_lr54/prefix/daily3_practice.json
+Sessions Analyzed             : midday
+
+RESULTS SUMMARY
+---------------
+Total Survivors               : 0
+Survival Rate                 : 0.0000%
+Analysis Complete             : True
+Bidirectional Survivors       : 0
+Forward Survivors             : 0
+Reverse Survivors             : 0
+
+================================================================================
+Generated: 2026-12-25 09:04:07
+================================================================================

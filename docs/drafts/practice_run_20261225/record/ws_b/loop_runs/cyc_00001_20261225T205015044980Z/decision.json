@@ -1,0 +1,15 @@
+{
+  "audit_request_ref": null,
+  "c13_outcome": "no_counted_grade",
+  "c13_result_sha256": "f3ea83f9baf5705c096176a910cfff070e52aa3102bca27bcce76a6b4e2f21cf",
+  "context_sha256": "26a519c3806fc94405782a246d19d1230eae5aac593346b18551af175ec69212",
+  "cycle_id": "cyc_00001_20261225T205015044980Z",
+  "decision_sha256": "6ea4d7b00154e4e25e308cc959a29583af89136c30645e2c9a04345420ec1a0e",
+  "needs_approval": false,
+  "origin": "routine",
+  "request_id": null,
+  "schema": "tfm.loop.decision.v1",
+  "steps": [
+    6
+  ]
+}

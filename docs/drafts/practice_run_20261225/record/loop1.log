@@ -1,0 +1,532 @@
+2026-12-25 11:55:51 [INFO] Dispatch methods bound to WatcherAgent: dispatch_selfplay, dispatch_learning_loop, process_chapter_13_request, _scan_watcher_requests, _validate_selfplay_request, _evaluate_step_via_bundle, _archive_request, _log_dispatch_decision
+2026-12-25 11:55:54 [INFO] Dispatch methods bound to WatcherAgent: dispatch_selfplay, dispatch_learning_loop, process_chapter_13_request, _scan_watcher_requests, _validate_selfplay_request, _evaluate_step_via_bundle, _archive_request, _log_dispatch_decision
+2026-12-25 11:55:56 [INFO] LLMLifecycleManager initialized: port=8080, ctx_size=32768, idle_timeout=0s
+2026-12-25 11:55:56 [INFO] LLM lifecycle manager initialized
+2026-12-25 11:55:56 [INFO] WatcherAgent v2.0.0 initialized with config: {'auto_proceed_threshold': 0.7, 'escalate_threshold': 0.5, 'max_retries_per_step': 3, 'max_total_retries': 10, 'poll_interval_seconds': 30, 'step_timeout_minutes': 120, 'step_timeout_overrides': None, 'use_llm': False, 'use_grammar': True, 'pid_file': 'watcher_daemon.pid', 'daemon_state_file': 'daemon_state.json'}
+2026-12-25 11:55:59 [WARNING] [EXEC-SET] ADMISSION CLAMPED: requested 8, but the resolved set contains 1 worker identity (localhost:1) — this run admits 1. The clamp is recorded in provenance (requested_admission_count/admission_count) and in set_id.
+
+======================================================================
+PREFLIGHT CHECK - Step 6
+======================================================================
+Preflight Check: ✅ PASSED
+Checks: 3/3 passed
+Duration: 0.0s
+======================================================================
+
+[FORCE-STEP] Bypassing freshness check for step 6 (--force-step)
+Warning: Could not load config: [Errno 2] No such file or directory: 'reinforcement_engine_config.json'
+2026-12-25 11:56:02,616 - __main__ - INFO - === Prediction Generator v6.1 Started ===
+2026-12-25 11:56:02,616 - __main__ - INFO - [W2] survivor_source scored: --survivors-forward/--survivors-reverse are not read
+2026-12-25 11:56:02,748 - __main__ - INFO - Loaded 1096 forward survivors
+2026-12-25 11:56:02,748 - __main__ - INFO - Loaded 786 lottery draws
+2026-12-25 11:56:02,753 - __main__ - INFO - PredictionGenerator initialized (v6.1)
+2026-12-25 11:56:02,753 - __main__ - INFO -   PRNG: java_lcg, mod=1000
+2026-12-25 11:56:02,753 - __main__ - INFO -   Pool size: 20, Top-K: 20
+2026-12-25 11:56:02,753 - __main__ - INFO -   Dual-sieve: True
+2026-12-25 11:56:02,753 - __main__ - INFO -   GPU: True
+2026-12-25 11:56:02,753 - __main__ - INFO -   Feature schema required: True
+2026-12-25 11:56:02,753 - __main__ - INFO -   Sidecar loaded: /home/michael/practice_first/ws/loop_runs/checkpoint_import/best_model.meta.json
+2026-12-25 11:56:02,753 - __main__ - INFO -   Parent run ID: step5_20261225_091908
+2026-12-25 11:56:02,753 - __main__ - INFO -   Signal quality: weak
+2026-12-25 11:56:02,753 - __main__ - INFO -   Prediction allowed: True
+2026-12-25 11:56:02,758 - models.model_factory - INFO - Loading model: catboost from /home/michael/practice_first/ws/.step6-checkpoint-n5al_hgg/best_model.cbm
+2026-12-25 11:56:03,387 - models.wrappers.catboost_wrapper - INFO - CatBoost initialized: use_gpu=True, devices=0:1
+2026-12-25 11:56:03,392 - models.wrappers.catboost_wrapper - INFO - CatBoost model loaded from /home/michael/practice_first/ws/.step6-checkpoint-n5al_hgg/best_model.cbm
+2026-12-25 11:56:03,392 - models.model_factory - INFO - Loaded catboost from /home/michael/practice_first/ws/.step6-checkpoint-n5al_hgg/best_model.cbm
+2026-12-25 11:56:03,392 - __main__ - INFO -   Model loaded: catboost from /home/michael/practice_first/ws/loop_runs/checkpoint_import/best_model.cbm
+2026-12-25 11:56:03,392 - __main__ - INFO -   Feature schema: 89 features
+2026-12-25 11:56:03,392 - __main__ - INFO - Signal quality gate PASSED: weak
+2026-12-25 11:56:03,392 - __main__ - INFO -   Confidence: 0.4
+2026-12-25 11:56:03,392 - __main__ - INFO -   Non-zero ratio: 1.0
+2026-12-25 11:56:03,392 - __main__ - INFO - Generating 20 predictions from 1096 survivors
+2026-12-25 11:56:03,392 - __main__ - INFO - Survivor source: scored (1096 rows, no intersection)
+2026-12-25 11:56:03,392 - __main__ - INFO - Building prediction pool...
+2026-12-25 11:56:03,434 - __main__ - DEBUG - Feature matrix shape: (1096, 89)
+2026-12-25 11:56:03,455 - __main__ - INFO - Pool generated 20 predictions
+2026-12-25 11:56:03,456 - __main__ - INFO - Saved predictions to predictions/next_draw_prediction.json
+2026-12-25 11:56:03,456 - __main__ - DEBUG - Archived to predictions/history/predictions_20261225_115603.json
+2026-12-25 11:56:03,534 - __main__ - WARNING - [B161] step1_generation none: no upstream config was read ('optimal_window_config.json')
+[B161] step1_generation none: no upstream config was read ('optimal_window_config.json')
+2026-12-25 11:56:03,538 - __main__ - INFO - [grading link] sealed 1 record(s) to /home/michael/practice_first/ws/data/practice/lr54-skip3/predictions/sealed_pools.jsonl for (2022-06-29, midday)
+2026-12-25 11:56:03,538 - __main__ - INFO - === PREDICTIONS ===
+2026-12-25 11:56:03,538 - __main__ - INFO - 1. 230 (confidence: 0.8409)
+2026-12-25 11:56:03,538 - __main__ - INFO - 2. 105 (confidence: 0.7475)
+2026-12-25 11:56:03,538 - __main__ - INFO - 3. 579 (confidence: 0.7475)
+2026-12-25 11:56:03,538 - __main__ - INFO - 4. 387 (confidence: 0.7475)
+2026-12-25 11:56:03,538 - __main__ - INFO - 5. 263 (confidence: 0.6615)
+2026-12-25 11:56:03,538 - __main__ - INFO - 6. 233 (confidence: 0.6615)
+2026-12-25 11:56:03,538 - __main__ - INFO - 7. 191 (confidence: 0.6615)
+2026-12-25 11:56:03,538 - __main__ - INFO - 8. 920 (confidence: 0.6615)
+2026-12-25 11:56:03,538 - __main__ - INFO - 9. 776 (confidence: 0.6289)
+2026-12-25 11:56:03,538 - __main__ - INFO - 10. 981 (confidence: 0.4252)
+2026-12-25 11:56:03,538 - __main__ - INFO - 11. 740 (confidence: 0.4239)
+2026-12-25 11:56:03,538 - __main__ - INFO - 12. 626 (confidence: 0.4239)
+2026-12-25 11:56:03,538 - __main__ - INFO - 13. 309 (confidence: 0.4239)
+2026-12-25 11:56:03,538 - __main__ - INFO - 14. 986 (confidence: 0.4239)
+2026-12-25 11:56:03,538 - __main__ - INFO - 15. 658 (confidence: 0.4239)
+2026-12-25 11:56:03,538 - __main__ - INFO - 16. 002 (confidence: 0.4239)
+2026-12-25 11:56:03,538 - __main__ - INFO - 17. 889 (confidence: 0.3465)
+2026-12-25 11:56:03,538 - __main__ - INFO - 18. 363 (confidence: 0.1502)
+2026-12-25 11:56:03,538 - __main__ - INFO - 19. 151 (confidence: 0.1502)
+2026-12-25 11:56:03,538 - __main__ - INFO - 20. 035 (confidence: 0.1318)
+2026-12-25 11:56:03,538 - __main__ - INFO - === Complete ===
+[LOOP] cyc_00001_20261225T195558978987Z COMPLETE sealed
+[stage] staged 2022-06-29 midday as candidate daily3-20261225T195605922539Z-29dd9fbbbfaf (known_utc 2026-12-25T19:56:05.889281Z); grade it with --dataset-pointer /home/michael/practice_first/ws/data/practice/lr54-skip3/daily3_candidate.json
+[release] released daily3-20261225T195605922539Z-29dd9fbbbfaf: 2022-06-29 midday (1 grade line(s) against it)
+2026-12-25 11:56:10 [INFO] Dispatch methods bound to WatcherAgent: dispatch_selfplay, dispatch_learning_loop, process_chapter_13_request, _scan_watcher_requests, _validate_selfplay_request, _evaluate_step_via_bundle, _archive_request, _log_dispatch_decision
+2026-12-25 11:56:11 [INFO] LLMLifecycleManager initialized: port=8080, ctx_size=32768, idle_timeout=0s
+2026-12-25 11:56:11 [INFO] LLM lifecycle manager initialized
+2026-12-25 11:56:11 [INFO] WatcherAgent v2.0.0 initialized with config: {'auto_proceed_threshold': 0.7, 'escalate_threshold': 0.5, 'max_retries_per_step': 3, 'max_total_retries': 10, 'poll_interval_seconds': 30, 'step_timeout_minutes': 120, 'step_timeout_overrides': None, 'use_llm': False, 'use_grammar': True, 'pid_file': 'watcher_daemon.pid', 'daemon_state_file': 'daemon_state.json'}
+2026-12-25 11:56:14 [WARNING] [EXEC-SET] ADMISSION CLAMPED: requested 8, but the resolved set contains 1 worker identity (localhost:1) — this run admits 1. The clamp is recorded in provenance (requested_admission_count/admission_count) and in set_id.
+
+======================================================================
+PREFLIGHT CHECK - Step 6
+======================================================================
+Preflight Check: ✅ PASSED
+Checks: 3/3 passed
+Duration: 0.0s
+======================================================================
+
+[FORCE-STEP] Bypassing freshness check for step 6 (--force-step)
+Warning: Could not load config: [Errno 2] No such file or directory: 'reinforcement_engine_config.json'
+2026-12-25 11:56:17,106 - __main__ - INFO - === Prediction Generator v6.1 Started ===
+2026-12-25 11:56:17,106 - __main__ - INFO - [W2] survivor_source scored: --survivors-forward/--survivors-reverse are not read
+2026-12-25 11:56:17,239 - __main__ - INFO - Loaded 1096 forward survivors
+2026-12-25 11:56:17,239 - __main__ - INFO - Loaded 787 lottery draws
+2026-12-25 11:56:17,243 - __main__ - INFO - PredictionGenerator initialized (v6.1)
+2026-12-25 11:56:17,243 - __main__ - INFO -   PRNG: java_lcg, mod=1000
+2026-12-25 11:56:17,244 - __main__ - INFO -   Pool size: 20, Top-K: 20
+2026-12-25 11:56:17,244 - __main__ - INFO -   Dual-sieve: True
+2026-12-25 11:56:17,244 - __main__ - INFO -   GPU: True
+2026-12-25 11:56:17,244 - __main__ - INFO -   Feature schema required: True
+2026-12-25 11:56:17,244 - __main__ - INFO -   Sidecar loaded: /home/michael/practice_first/ws/loop_runs/checkpoint_import/best_model.meta.json
+2026-12-25 11:56:17,244 - __main__ - INFO -   Parent run ID: step5_20261225_091908
+2026-12-25 11:56:17,244 - __main__ - INFO -   Signal quality: weak
+2026-12-25 11:56:17,244 - __main__ - INFO -   Prediction allowed: True
+2026-12-25 11:56:17,248 - models.model_factory - INFO - Loading model: catboost from /home/michael/practice_first/ws/.step6-checkpoint-rjdeukkq/best_model.cbm
+2026-12-25 11:56:17,774 - models.wrappers.catboost_wrapper - INFO - CatBoost initialized: use_gpu=True, devices=0:1
+2026-12-25 11:56:17,776 - models.wrappers.catboost_wrapper - INFO - CatBoost model loaded from /home/michael/practice_first/ws/.step6-checkpoint-rjdeukkq/best_model.cbm
+2026-12-25 11:56:17,776 - models.model_factory - INFO - Loaded catboost from /home/michael/practice_first/ws/.step6-checkpoint-rjdeukkq/best_model.cbm
+2026-12-25 11:56:17,776 - __main__ - INFO -   Model loaded: catboost from /home/michael/practice_first/ws/loop_runs/checkpoint_import/best_model.cbm
+2026-12-25 11:56:17,777 - __main__ - INFO -   Feature schema: 89 features
+2026-12-25 11:56:17,777 - __main__ - INFO - Signal quality gate PASSED: weak
+2026-12-25 11:56:17,777 - __main__ - INFO -   Confidence: 0.4
+2026-12-25 11:56:17,777 - __main__ - INFO -   Non-zero ratio: 1.0
+2026-12-25 11:56:17,777 - __main__ - INFO - Generating 20 predictions from 1096 survivors
+2026-12-25 11:56:17,777 - __main__ - INFO - Survivor source: scored (1096 rows, no intersection)
+2026-12-25 11:56:17,777 - __main__ - INFO - Building prediction pool...
+2026-12-25 11:56:17,818 - __main__ - DEBUG - Feature matrix shape: (1096, 89)
+2026-12-25 11:56:17,837 - __main__ - INFO - Pool generated 20 predictions
+2026-12-25 11:56:17,838 - __main__ - INFO - Saved predictions to predictions/next_draw_prediction.json
+2026-12-25 11:56:17,839 - __main__ - DEBUG - Archived to predictions/history/predictions_20261225_115617.json
+2026-12-25 11:56:17,847 - __main__ - WARNING - [B161] step1_generation none: no upstream config was read ('optimal_window_config.json')
+[B161] step1_generation none: no upstream config was read ('optimal_window_config.json')
+2026-12-25 11:56:17,849 - __main__ - INFO - [grading link] sealed 1 record(s) to /home/michael/practice_first/ws/data/practice/lr54-skip3/predictions/sealed_pools.jsonl for (2022-06-29, evening)
+2026-12-25 11:56:17,849 - __main__ - INFO - === PREDICTIONS ===
+2026-12-25 11:56:17,849 - __main__ - INFO - 1. 508 (confidence: 0.8409)
+2026-12-25 11:56:17,849 - __main__ - INFO - 2. 323 (confidence: 0.7475)
+2026-12-25 11:56:17,850 - __main__ - INFO - 3. 131 (confidence: 0.7475)
+2026-12-25 11:56:17,850 - __main__ - INFO - 4. 072 (confidence: 0.7475)
+2026-12-25 11:56:17,850 - __main__ - INFO - 5. 576 (confidence: 0.6615)
+2026-12-25 11:56:17,850 - __main__ - INFO - 6. 242 (confidence: 0.6615)
+2026-12-25 11:56:17,850 - __main__ - INFO - 7. 336 (confidence: 0.6615)
+2026-12-25 11:56:17,850 - __main__ - INFO - 8. 153 (confidence: 0.6615)
+2026-12-25 11:56:17,850 - __main__ - INFO - 9. 362 (confidence: 0.6289)
+2026-12-25 11:56:17,850 - __main__ - INFO - 10. 689 (confidence: 0.4252)
+2026-12-25 11:56:17,850 - __main__ - INFO - 11. 067 (confidence: 0.4239)
+2026-12-25 11:56:17,850 - __main__ - INFO - 12. 574 (confidence: 0.4239)
+2026-12-25 11:56:17,850 - __main__ - INFO - 13. 640 (confidence: 0.4239)
+2026-12-25 11:56:17,850 - __main__ - INFO - 14. 766 (confidence: 0.4239)
+2026-12-25 11:56:17,850 - __main__ - INFO - 15. 997 (confidence: 0.4239)
+2026-12-25 11:56:17,850 - __main__ - INFO - 16. 400 (confidence: 0.4239)
+2026-12-25 11:56:17,850 - __main__ - INFO - 17. 076 (confidence: 0.3465)
+2026-12-25 11:56:17,850 - __main__ - INFO - 18. 943 (confidence: 0.1502)
+2026-12-25 11:56:17,850 - __main__ - INFO - 19. 598 (confidence: 0.1502)
+2026-12-25 11:56:17,850 - __main__ - INFO - 20. 075 (confidence: 0.1318)
+2026-12-25 11:56:17,850 - __main__ - INFO - === Complete ===
+[LOOP] cyc_00002_20261225T195608774493Z COMPLETE sealed
+[practice] released: GRADED_MISS
+[stage] staged 2022-06-29 evening as candidate daily3-20261225T195620131647Z-1f4bc43cc53b (known_utc 2026-12-25T19:56:20.098095Z); grade it with --dataset-pointer /home/michael/practice_first/ws/data/practice/lr54-skip3/daily3_candidate.json
+[release] released daily3-20261225T195620131647Z-1f4bc43cc53b: 2022-06-29 evening (1 grade line(s) against it)
+2026-12-25 11:56:21 [INFO] Dispatch methods bound to WatcherAgent: dispatch_selfplay, dispatch_learning_loop, process_chapter_13_request, _scan_watcher_requests, _validate_selfplay_request, _evaluate_step_via_bundle, _archive_request, _log_dispatch_decision
+2026-12-25 11:56:22 [INFO] LLMLifecycleManager initialized: port=8080, ctx_size=32768, idle_timeout=0s
+2026-12-25 11:56:22 [INFO] LLM lifecycle manager initialized
+2026-12-25 11:56:22 [INFO] WatcherAgent v2.0.0 initialized with config: {'auto_proceed_threshold': 0.7, 'escalate_threshold': 0.5, 'max_retries_per_step': 3, 'max_total_retries': 10, 'poll_interval_seconds': 30, 'step_timeout_minutes': 120, 'step_timeout_overrides': None, 'use_llm': False, 'use_grammar': True, 'pid_file': 'watcher_daemon.pid', 'daemon_state_file': 'daemon_state.json'}
+2026-12-25 11:56:25 [WARNING] [EXEC-SET] ADMISSION CLAMPED: requested 8, but the resolved set contains 1 worker identity (localhost:1) — this run admits 1. The clamp is recorded in provenance (requested_admission_count/admission_count) and in set_id.
+
+======================================================================
+PREFLIGHT CHECK - Step 6
+======================================================================
+Preflight Check: ✅ PASSED
+Checks: 3/3 passed
+Duration: 0.0s
+======================================================================
+
+[FORCE-STEP] Bypassing freshness check for step 6 (--force-step)
+Warning: Could not load config: [Errno 2] No such file or directory: 'reinforcement_engine_config.json'
+2026-12-25 11:56:28,320 - __main__ - INFO - === Prediction Generator v6.1 Started ===
+2026-12-25 11:56:28,320 - __main__ - INFO - [W2] survivor_source scored: --survivors-forward/--survivors-reverse are not read
+2026-12-25 11:56:28,454 - __main__ - INFO - Loaded 1096 forward survivors
+2026-12-25 11:56:28,454 - __main__ - INFO - Loaded 788 lottery draws
+2026-12-25 11:56:28,458 - __main__ - INFO - PredictionGenerator initialized (v6.1)
+2026-12-25 11:56:28,458 - __main__ - INFO -   PRNG: java_lcg, mod=1000
+2026-12-25 11:56:28,458 - __main__ - INFO -   Pool size: 20, Top-K: 20
+2026-12-25 11:56:28,458 - __main__ - INFO -   Dual-sieve: True
+2026-12-25 11:56:28,458 - __main__ - INFO -   GPU: True
+2026-12-25 11:56:28,458 - __main__ - INFO -   Feature schema required: True
+2026-12-25 11:56:28,458 - __main__ - INFO -   Sidecar loaded: /home/michael/practice_first/ws/loop_runs/checkpoint_import/best_model.meta.json
+2026-12-25 11:56:28,458 - __main__ - INFO -   Parent run ID: step5_20261225_091908
+2026-12-25 11:56:28,458 - __main__ - INFO -   Signal quality: weak
+2026-12-25 11:56:28,458 - __main__ - INFO -   Prediction allowed: True
+2026-12-25 11:56:28,463 - models.model_factory - INFO - Loading model: catboost from /home/michael/practice_first/ws/.step6-checkpoint-oajv5z0o/best_model.cbm
+2026-12-25 11:56:28,990 - models.wrappers.catboost_wrapper - INFO - CatBoost initialized: use_gpu=True, devices=0:1
+2026-12-25 11:56:28,991 - models.wrappers.catboost_wrapper - INFO - CatBoost model loaded from /home/michael/practice_first/ws/.step6-checkpoint-oajv5z0o/best_model.cbm
+2026-12-25 11:56:28,992 - models.model_factory - INFO - Loaded catboost from /home/michael/practice_first/ws/.step6-checkpoint-oajv5z0o/best_model.cbm
+2026-12-25 11:56:28,992 - __main__ - INFO -   Model loaded: catboost from /home/michael/practice_first/ws/loop_runs/checkpoint_import/best_model.cbm
+2026-12-25 11:56:28,992 - __main__ - INFO -   Feature schema: 89 features
+2026-12-25 11:56:28,992 - __main__ - INFO - Signal quality gate PASSED: weak
+2026-12-25 11:56:28,992 - __main__ - INFO -   Confidence: 0.4
+2026-12-25 11:56:28,992 - __main__ - INFO -   Non-zero ratio: 1.0
+2026-12-25 11:56:28,992 - __main__ - INFO - Generating 20 predictions from 1096 survivors
+2026-12-25 11:56:28,992 - __main__ - INFO - Survivor source: scored (1096 rows, no intersection)
+2026-12-25 11:56:28,992 - __main__ - INFO - Building prediction pool...
+2026-12-25 11:56:29,034 - __main__ - DEBUG - Feature matrix shape: (1096, 89)
+2026-12-25 11:56:29,052 - __main__ - INFO - Pool generated 20 predictions
+2026-12-25 11:56:29,053 - __main__ - INFO - Saved predictions to predictions/next_draw_prediction.json
+2026-12-25 11:56:29,054 - __main__ - DEBUG - Archived to predictions/history/predictions_20261225_115629.json
+2026-12-25 11:56:29,062 - __main__ - WARNING - [B161] step1_generation none: no upstream config was read ('optimal_window_config.json')
+[B161] step1_generation none: no upstream config was read ('optimal_window_config.json')
+2026-12-25 11:56:29,065 - __main__ - INFO - [grading link] sealed 1 record(s) to /home/michael/practice_first/ws/data/practice/lr54-skip3/predictions/sealed_pools.jsonl for (2022-06-30, midday)
+2026-12-25 11:56:29,065 - __main__ - INFO - === PREDICTIONS ===
+2026-12-25 11:56:29,065 - __main__ - INFO - 1. 647 (confidence: 0.8409)
+2026-12-25 11:56:29,065 - __main__ - INFO - 2. 342 (confidence: 0.7475)
+2026-12-25 11:56:29,065 - __main__ - INFO - 3. 176 (confidence: 0.7475)
+2026-12-25 11:56:29,065 - __main__ - INFO - 4. 192 (confidence: 0.7475)
+2026-12-25 11:56:29,065 - __main__ - INFO - 5. 766 (confidence: 0.6615)
+2026-12-25 11:56:29,065 - __main__ - INFO - 6. 913 (confidence: 0.6615)
+2026-12-25 11:56:29,065 - __main__ - INFO - 7. 095 (confidence: 0.6615)
+2026-12-25 11:56:29,065 - __main__ - INFO - 8. 494 (confidence: 0.6615)
+2026-12-25 11:56:29,065 - __main__ - INFO - 9. 648 (confidence: 0.6289)
+2026-12-25 11:56:29,065 - __main__ - INFO - 10. 194 (confidence: 0.4252)
+2026-12-25 11:56:29,065 - __main__ - INFO - 11. 313 (confidence: 0.4239)
+2026-12-25 11:56:29,065 - __main__ - INFO - 12. 459 (confidence: 0.4239)
+2026-12-25 11:56:29,065 - __main__ - INFO - 13. 380 (confidence: 0.4239)
+2026-12-25 11:56:29,065 - __main__ - INFO - 14. 019 (confidence: 0.4239)
+2026-12-25 11:56:29,065 - __main__ - INFO - 15. 258 (confidence: 0.4239)
+2026-12-25 11:56:29,065 - __main__ - INFO - 16. 472 (confidence: 0.4239)
+2026-12-25 11:56:29,065 - __main__ - INFO - 17. 824 (confidence: 0.3465)
+2026-12-25 11:56:29,065 - __main__ - INFO - 18. 262 (confidence: 0.1502)
+2026-12-25 11:56:29,065 - __main__ - INFO - 19. 198 (confidence: 0.1502)
+2026-12-25 11:56:29,065 - __main__ - INFO - 20. 980 (confidence: 0.1318)
+2026-12-25 11:56:29,065 - __main__ - INFO - === Complete ===
+[LOOP] cyc_00003_20261225T195620458420Z COMPLETE sealed
+[practice] released: GRADED_MISS
+[stage] staged 2022-06-30 midday as candidate daily3-20261225T195631352636Z-7adf65b75216 (known_utc 2026-12-25T19:56:31.319649Z); grade it with --dataset-pointer /home/michael/practice_first/ws/data/practice/lr54-skip3/daily3_candidate.json
+[release] released daily3-20261225T195631352636Z-7adf65b75216: 2022-06-30 midday (1 grade line(s) against it)
+2026-12-25 11:56:32 [INFO] Dispatch methods bound to WatcherAgent: dispatch_selfplay, dispatch_learning_loop, process_chapter_13_request, _scan_watcher_requests, _validate_selfplay_request, _evaluate_step_via_bundle, _archive_request, _log_dispatch_decision
+2026-12-25 11:56:34 [INFO] LLMLifecycleManager initialized: port=8080, ctx_size=32768, idle_timeout=0s
+2026-12-25 11:56:34 [INFO] LLM lifecycle manager initialized
+2026-12-25 11:56:34 [INFO] WatcherAgent v2.0.0 initialized with config: {'auto_proceed_threshold': 0.7, 'escalate_threshold': 0.5, 'max_retries_per_step': 3, 'max_total_retries': 10, 'poll_interval_seconds': 30, 'step_timeout_minutes': 120, 'step_timeout_overrides': None, 'use_llm': False, 'use_grammar': True, 'pid_file': 'watcher_daemon.pid', 'daemon_state_file': 'daemon_state.json'}
+2026-12-25 11:56:37 [WARNING] [EXEC-SET] ADMISSION CLAMPED: requested 8, but the resolved set contains 1 worker identity (localhost:1) — this run admits 1. The clamp is recorded in provenance (requested_admission_count/admission_count) and in set_id.
+
+======================================================================
+PREFLIGHT CHECK - Step 6
+======================================================================
+Preflight Check: ✅ PASSED
+Checks: 3/3 passed
+Duration: 0.0s
+======================================================================
+
+[FORCE-STEP] Bypassing freshness check for step 6 (--force-step)
+Warning: Could not load config: [Errno 2] No such file or directory: 'reinforcement_engine_config.json'
+2026-12-25 11:56:40,423 - __main__ - INFO - === Prediction Generator v6.1 Started ===
+2026-12-25 11:56:40,423 - __main__ - INFO - [W2] survivor_source scored: --survivors-forward/--survivors-reverse are not read
+2026-12-25 11:56:40,556 - __main__ - INFO - Loaded 1096 forward survivors
+2026-12-25 11:56:40,556 - __main__ - INFO - Loaded 789 lottery draws
+2026-12-25 11:56:40,560 - __main__ - INFO - PredictionGenerator initialized (v6.1)
+2026-12-25 11:56:40,560 - __main__ - INFO -   PRNG: java_lcg, mod=1000
+2026-12-25 11:56:40,560 - __main__ - INFO -   Pool size: 20, Top-K: 20
+2026-12-25 11:56:40,560 - __main__ - INFO -   Dual-sieve: True
+2026-12-25 11:56:40,560 - __main__ - INFO -   GPU: True
+2026-12-25 11:56:40,560 - __main__ - INFO -   Feature schema required: True
+2026-12-25 11:56:40,560 - __main__ - INFO -   Sidecar loaded: /home/michael/practice_first/ws/loop_runs/checkpoint_import/best_model.meta.json
+2026-12-25 11:56:40,560 - __main__ - INFO -   Parent run ID: step5_20261225_091908
+2026-12-25 11:56:40,560 - __main__ - INFO -   Signal quality: weak
+2026-12-25 11:56:40,561 - __main__ - INFO -   Prediction allowed: True
+2026-12-25 11:56:40,565 - models.model_factory - INFO - Loading model: catboost from /home/michael/practice_first/ws/.step6-checkpoint-gbjh0t4q/best_model.cbm
+2026-12-25 11:56:41,090 - models.wrappers.catboost_wrapper - INFO - CatBoost initialized: use_gpu=True, devices=0:1
+2026-12-25 11:56:41,092 - models.wrappers.catboost_wrapper - INFO - CatBoost model loaded from /home/michael/practice_first/ws/.step6-checkpoint-gbjh0t4q/best_model.cbm
+2026-12-25 11:56:41,092 - models.model_factory - INFO - Loaded catboost from /home/michael/practice_first/ws/.step6-checkpoint-gbjh0t4q/best_model.cbm
+2026-12-25 11:56:41,092 - __main__ - INFO -   Model loaded: catboost from /home/michael/practice_first/ws/loop_runs/checkpoint_import/best_model.cbm
+2026-12-25 11:56:41,092 - __main__ - INFO -   Feature schema: 89 features
+2026-12-25 11:56:41,092 - __main__ - INFO - Signal quality gate PASSED: weak
+2026-12-25 11:56:41,092 - __main__ - INFO -   Confidence: 0.4
+2026-12-25 11:56:41,092 - __main__ - INFO -   Non-zero ratio: 1.0
+2026-12-25 11:56:41,092 - __main__ - INFO - Generating 20 predictions from 1096 survivors
+2026-12-25 11:56:41,092 - __main__ - INFO - Survivor source: scored (1096 rows, no intersection)
+2026-12-25 11:56:41,093 - __main__ - INFO - Building prediction pool...
+2026-12-25 11:56:41,134 - __main__ - DEBUG - Feature matrix shape: (1096, 89)
+2026-12-25 11:56:41,153 - __main__ - INFO - Pool generated 20 predictions
+2026-12-25 11:56:41,154 - __main__ - INFO - Saved predictions to predictions/next_draw_prediction.json
+2026-12-25 11:56:41,155 - __main__ - DEBUG - Archived to predictions/history/predictions_20261225_115641.json
+2026-12-25 11:56:41,163 - __main__ - WARNING - [B161] step1_generation none: no upstream config was read ('optimal_window_config.json')
+[B161] step1_generation none: no upstream config was read ('optimal_window_config.json')
+2026-12-25 11:56:41,166 - __main__ - INFO - [grading link] sealed 1 record(s) to /home/michael/practice_first/ws/data/practice/lr54-skip3/predictions/sealed_pools.jsonl for (2022-06-30, evening)
+2026-12-25 11:56:41,166 - __main__ - INFO - === PREDICTIONS ===
+2026-12-25 11:56:41,166 - __main__ - INFO - 1. 533 (confidence: 0.8409)
+2026-12-25 11:56:41,166 - __main__ - INFO - 2. 942 (confidence: 0.7475)
+2026-12-25 11:56:41,166 - __main__ - INFO - 3. 378 (confidence: 0.7475)
+2026-12-25 11:56:41,166 - __main__ - INFO - 4. 204 (confidence: 0.7475)
+2026-12-25 11:56:41,166 - __main__ - INFO - 5. 855 (confidence: 0.6615)
+2026-12-25 11:56:41,166 - __main__ - INFO - 6. 108 (confidence: 0.6615)
+2026-12-25 11:56:41,166 - __main__ - INFO - 7. 354 (confidence: 0.6615)
+2026-12-25 11:56:41,166 - __main__ - INFO - 8. 502 (confidence: 0.6615)
+2026-12-25 11:56:41,166 - __main__ - INFO - 9. 434 (confidence: 0.6289)
+2026-12-25 11:56:41,166 - __main__ - INFO - 10. 326 (confidence: 0.4252)
+2026-12-25 11:56:41,166 - __main__ - INFO - 11. 050 (confidence: 0.4239)
+2026-12-25 11:56:41,166 - __main__ - INFO - 12. 944 (confidence: 0.4239)
+2026-12-25 11:56:41,166 - __main__ - INFO - 13. 596 (confidence: 0.4239)
+2026-12-25 11:56:41,166 - __main__ - INFO - 14. 627 (confidence: 0.4239)
+2026-12-25 11:56:41,166 - __main__ - INFO - 15. 825 (confidence: 0.4239)
+2026-12-25 11:56:41,166 - __main__ - INFO - 16. 103 (confidence: 0.4239)
+2026-12-25 11:56:41,166 - __main__ - INFO - 17. 063 (confidence: 0.3465)
+2026-12-25 11:56:41,166 - __main__ - INFO - 18. 705 (confidence: 0.1502)
+2026-12-25 11:56:41,166 - __main__ - INFO - 19. 417 (confidence: 0.1502)
+2026-12-25 11:56:41,166 - __main__ - INFO - 20. 190 (confidence: 0.1318)
+2026-12-25 11:56:41,166 - __main__ - INFO - === Complete ===
+[LOOP] cyc_00004_20261225T195631679090Z COMPLETE sealed
+[practice] released: GRADED_MISS
+[stage] staged 2022-06-30 evening as candidate daily3-20261225T195643475530Z-8f4098505275 (known_utc 2026-12-25T19:56:43.442339Z); grade it with --dataset-pointer /home/michael/practice_first/ws/data/practice/lr54-skip3/daily3_candidate.json
+[release] released daily3-20261225T195643475530Z-8f4098505275: 2022-06-30 evening (1 grade line(s) against it)
+2026-12-25 11:56:44 [INFO] Dispatch methods bound to WatcherAgent: dispatch_selfplay, dispatch_learning_loop, process_chapter_13_request, _scan_watcher_requests, _validate_selfplay_request, _evaluate_step_via_bundle, _archive_request, _log_dispatch_decision
+2026-12-25 11:56:46 [INFO] LLMLifecycleManager initialized: port=8080, ctx_size=32768, idle_timeout=0s
+2026-12-25 11:56:46 [INFO] LLM lifecycle manager initialized
+2026-12-25 11:56:46 [INFO] WatcherAgent v2.0.0 initialized with config: {'auto_proceed_threshold': 0.7, 'escalate_threshold': 0.5, 'max_retries_per_step': 3, 'max_total_retries': 10, 'poll_interval_seconds': 30, 'step_timeout_minutes': 120, 'step_timeout_overrides': None, 'use_llm': False, 'use_grammar': True, 'pid_file': 'watcher_daemon.pid', 'daemon_state_file': 'daemon_state.json'}
+2026-12-25 11:56:49 [WARNING] [EXEC-SET] ADMISSION CLAMPED: requested 8, but the resolved set contains 1 worker identity (localhost:1) — this run admits 1. The clamp is recorded in provenance (requested_admission_count/admission_count) and in set_id.
+
+======================================================================
+PREFLIGHT CHECK - Step 6
+======================================================================
+Preflight Check: ✅ PASSED
+Checks: 3/3 passed
+Duration: 0.0s
+======================================================================
+
+[FORCE-STEP] Bypassing freshness check for step 6 (--force-step)
+Warning: Could not load config: [Errno 2] No such file or directory: 'reinforcement_engine_config.json'
+2026-12-25 11:56:51,960 - __main__ - INFO - === Prediction Generator v6.1 Started ===
+2026-12-25 11:56:51,960 - __main__ - INFO - [W2] survivor_source scored: --survivors-forward/--survivors-reverse are not read
+2026-12-25 11:56:52,093 - __main__ - INFO - Loaded 1096 forward survivors
+2026-12-25 11:56:52,093 - __main__ - INFO - Loaded 790 lottery draws
+2026-12-25 11:56:52,097 - __main__ - INFO - PredictionGenerator initialized (v6.1)
+2026-12-25 11:56:52,097 - __main__ - INFO -   PRNG: java_lcg, mod=1000
+2026-12-25 11:56:52,097 - __main__ - INFO -   Pool size: 20, Top-K: 20
+2026-12-25 11:56:52,097 - __main__ - INFO -   Dual-sieve: True
+2026-12-25 11:56:52,097 - __main__ - INFO -   GPU: True
+2026-12-25 11:56:52,097 - __main__ - INFO -   Feature schema required: True
+2026-12-25 11:56:52,097 - __main__ - INFO -   Sidecar loaded: /home/michael/practice_first/ws/loop_runs/checkpoint_import/best_model.meta.json
+2026-12-25 11:56:52,097 - __main__ - INFO -   Parent run ID: step5_20261225_091908
+2026-12-25 11:56:52,097 - __main__ - INFO -   Signal quality: weak
+2026-12-25 11:56:52,097 - __main__ - INFO -   Prediction allowed: True
+2026-12-25 11:56:52,102 - models.model_factory - INFO - Loading model: catboost from /home/michael/practice_first/ws/.step6-checkpoint-7_6edbkj/best_model.cbm
+2026-12-25 11:56:52,627 - models.wrappers.catboost_wrapper - INFO - CatBoost initialized: use_gpu=True, devices=0:1
+2026-12-25 11:56:52,629 - models.wrappers.catboost_wrapper - INFO - CatBoost model loaded from /home/michael/practice_first/ws/.step6-checkpoint-7_6edbkj/best_model.cbm
+2026-12-25 11:56:52,629 - models.model_factory - INFO - Loaded catboost from /home/michael/practice_first/ws/.step6-checkpoint-7_6edbkj/best_model.cbm
+2026-12-25 11:56:52,629 - __main__ - INFO -   Model loaded: catboost from /home/michael/practice_first/ws/loop_runs/checkpoint_import/best_model.cbm
+2026-12-25 11:56:52,629 - __main__ - INFO -   Feature schema: 89 features
+2026-12-25 11:56:52,629 - __main__ - INFO - Signal quality gate PASSED: weak
+2026-12-25 11:56:52,629 - __main__ - INFO -   Confidence: 0.4
+2026-12-25 11:56:52,629 - __main__ - INFO -   Non-zero ratio: 1.0
+2026-12-25 11:56:52,629 - __main__ - INFO - Generating 20 predictions from 1096 survivors
+2026-12-25 11:56:52,629 - __main__ - INFO - Survivor source: scored (1096 rows, no intersection)
+2026-12-25 11:56:52,629 - __main__ - INFO - Building prediction pool...
+2026-12-25 11:56:52,671 - __main__ - DEBUG - Feature matrix shape: (1096, 89)
+2026-12-25 11:56:52,689 - __main__ - INFO - Pool generated 20 predictions
+2026-12-25 11:56:52,690 - __main__ - INFO - Saved predictions to predictions/next_draw_prediction.json
+2026-12-25 11:56:52,691 - __main__ - DEBUG - Archived to predictions/history/predictions_20261225_115652.json
+2026-12-25 11:56:52,699 - __main__ - WARNING - [B161] step1_generation none: no upstream config was read ('optimal_window_config.json')
+[B161] step1_generation none: no upstream config was read ('optimal_window_config.json')
+2026-12-25 11:56:52,701 - __main__ - INFO - [grading link] sealed 1 record(s) to /home/michael/practice_first/ws/data/practice/lr54-skip3/predictions/sealed_pools.jsonl for (2022-07-01, midday)
+2026-12-25 11:56:52,702 - __main__ - INFO - === PREDICTIONS ===
+2026-12-25 11:56:52,702 - __main__ - INFO - 1. 643 (confidence: 0.8409)
+2026-12-25 11:56:52,702 - __main__ - INFO - 2. 470 (confidence: 0.7475)
+2026-12-25 11:56:52,702 - __main__ - INFO - 3. 880 (confidence: 0.7475)
+2026-12-25 11:56:52,702 - __main__ - INFO - 4. 619 (confidence: 0.7475)
+2026-12-25 11:56:52,702 - __main__ - INFO - 5. 545 (confidence: 0.6615)
+2026-12-25 11:56:52,702 - __main__ - INFO - 6. 361 (confidence: 0.6615)
+2026-12-25 11:56:52,702 - __main__ - INFO - 7. 383 (confidence: 0.6615)
+2026-12-25 11:56:52,702 - __main__ - INFO - 8. 560 (confidence: 0.6615)
+2026-12-25 11:56:52,702 - __main__ - INFO - 9. 405 (confidence: 0.6289)
+2026-12-25 11:56:52,702 - __main__ - INFO - 10. 394 (confidence: 0.4252)
+2026-12-25 11:56:52,702 - __main__ - INFO - 11. 649 (confidence: 0.4239)
+2026-12-25 11:56:52,702 - __main__ - INFO - 12. 021 (confidence: 0.4239)
+2026-12-25 11:56:52,702 - __main__ - INFO - 13. 417 (confidence: 0.4239)
+2026-12-25 11:56:52,702 - __main__ - INFO - 14. 692 (confidence: 0.4239)
+2026-12-25 11:56:52,702 - __main__ - INFO - 15. 895 (confidence: 0.4239)
+2026-12-25 11:56:52,702 - __main__ - INFO - 16. 955 (confidence: 0.4239)
+2026-12-25 11:56:52,702 - __main__ - INFO - 17. 451 (confidence: 0.3465)
+2026-12-25 11:56:52,702 - __main__ - INFO - 18. 829 (confidence: 0.1502)
+2026-12-25 11:56:52,702 - __main__ - INFO - 19. 085 (confidence: 0.1502)
+2026-12-25 11:56:52,702 - __main__ - INFO - 20. 536 (confidence: 0.1318)
+2026-12-25 11:56:52,702 - __main__ - INFO - === Complete ===
+[LOOP] cyc_00005_20261225T195643806929Z COMPLETE sealed
+[practice] released: GRADED_MISS
+[stage] staged 2022-07-01 midday as candidate daily3-20261225T195654992872Z-9726d8bb979d (known_utc 2026-12-25T19:56:54.959521Z); grade it with --dataset-pointer /home/michael/practice_first/ws/data/practice/lr54-skip3/daily3_candidate.json
+[release] released daily3-20261225T195654992872Z-9726d8bb979d: 2022-07-01 midday (1 grade line(s) against it)
+2026-12-25 11:56:56 [INFO] Dispatch methods bound to WatcherAgent: dispatch_selfplay, dispatch_learning_loop, process_chapter_13_request, _scan_watcher_requests, _validate_selfplay_request, _evaluate_step_via_bundle, _archive_request, _log_dispatch_decision
+2026-12-25 11:56:57 [INFO] LLMLifecycleManager initialized: port=8080, ctx_size=32768, idle_timeout=0s
+2026-12-25 11:56:57 [INFO] LLM lifecycle manager initialized
+2026-12-25 11:56:57 [INFO] WatcherAgent v2.0.0 initialized with config: {'auto_proceed_threshold': 0.7, 'escalate_threshold': 0.5, 'max_retries_per_step': 3, 'max_total_retries': 10, 'poll_interval_seconds': 30, 'step_timeout_minutes': 120, 'step_timeout_overrides': None, 'use_llm': False, 'use_grammar': True, 'pid_file': 'watcher_daemon.pid', 'daemon_state_file': 'daemon_state.json'}
+2026-12-25 11:57:00 [WARNING] [EXEC-SET] ADMISSION CLAMPED: requested 8, but the resolved set contains 1 worker identity (localhost:1) — this run admits 1. The clamp is recorded in provenance (requested_admission_count/admission_count) and in set_id.
+
+======================================================================
+PREFLIGHT CHECK - Step 6
+======================================================================
+Preflight Check: ✅ PASSED
+Checks: 3/3 passed
+Duration: 0.0s
+======================================================================
+
+[FORCE-STEP] Bypassing freshness check for step 6 (--force-step)
+Warning: Could not load config: [Errno 2] No such file or directory: 'reinforcement_engine_config.json'
+2026-12-25 11:57:03,968 - __main__ - INFO - === Prediction Generator v6.1 Started ===
+2026-12-25 11:57:03,968 - __main__ - INFO - [W2] survivor_source scored: --survivors-forward/--survivors-reverse are not read
+2026-12-25 11:57:04,138 - __main__ - INFO - Loaded 1096 forward survivors
+2026-12-25 11:57:04,138 - __main__ - INFO - Loaded 791 lottery draws
+2026-12-25 11:57:04,143 - __main__ - INFO - PredictionGenerator initialized (v6.1)
+2026-12-25 11:57:04,143 - __main__ - INFO -   PRNG: java_lcg, mod=1000
+2026-12-25 11:57:04,143 - __main__ - INFO -   Pool size: 20, Top-K: 20
+2026-12-25 11:57:04,143 - __main__ - INFO -   Dual-sieve: True
+2026-12-25 11:57:04,143 - __main__ - INFO -   GPU: True
+2026-12-25 11:57:04,143 - __main__ - INFO -   Feature schema required: True
+2026-12-25 11:57:04,143 - __main__ - INFO -   Sidecar loaded: /home/michael/practice_first/ws/loop_runs/checkpoint_import/best_model.meta.json
+2026-12-25 11:57:04,143 - __main__ - INFO -   Parent run ID: step5_20261225_091908
+2026-12-25 11:57:04,143 - __main__ - INFO -   Signal quality: weak
+2026-12-25 11:57:04,143 - __main__ - INFO -   Prediction allowed: True
+2026-12-25 11:57:04,149 - models.model_factory - INFO - Loading model: catboost from /home/michael/practice_first/ws/.step6-checkpoint-csuut2d3/best_model.cbm
+2026-12-25 11:57:04,790 - models.wrappers.catboost_wrapper - INFO - CatBoost initialized: use_gpu=True, devices=0:1
+2026-12-25 11:57:04,793 - models.wrappers.catboost_wrapper - INFO - CatBoost model loaded from /home/michael/practice_first/ws/.step6-checkpoint-csuut2d3/best_model.cbm
+2026-12-25 11:57:04,793 - models.model_factory - INFO - Loaded catboost from /home/michael/practice_first/ws/.step6-checkpoint-csuut2d3/best_model.cbm
+2026-12-25 11:57:04,793 - __main__ - INFO -   Model loaded: catboost from /home/michael/practice_first/ws/loop_runs/checkpoint_import/best_model.cbm
+2026-12-25 11:57:04,793 - __main__ - INFO -   Feature schema: 89 features
+2026-12-25 11:57:04,793 - __main__ - INFO - Signal quality gate PASSED: weak
+2026-12-25 11:57:04,793 - __main__ - INFO -   Confidence: 0.4
+2026-12-25 11:57:04,793 - __main__ - INFO -   Non-zero ratio: 1.0
+2026-12-25 11:57:04,793 - __main__ - INFO - Generating 20 predictions from 1096 survivors
+2026-12-25 11:57:04,793 - __main__ - INFO - Survivor source: scored (1096 rows, no intersection)
+2026-12-25 11:57:04,793 - __main__ - INFO - Building prediction pool...
+2026-12-25 11:57:04,846 - __main__ - DEBUG - Feature matrix shape: (1096, 89)
+2026-12-25 11:57:04,869 - __main__ - INFO - Pool generated 20 predictions
+2026-12-25 11:57:04,870 - __main__ - INFO - Saved predictions to predictions/next_draw_prediction.json
+2026-12-25 11:57:04,871 - __main__ - DEBUG - Archived to predictions/history/predictions_20261225_115704.json
+2026-12-25 11:57:04,880 - __main__ - WARNING - [B161] step1_generation none: no upstream config was read ('optimal_window_config.json')
+[B161] step1_generation none: no upstream config was read ('optimal_window_config.json')
+2026-12-25 11:57:04,883 - __main__ - INFO - [grading link] sealed 1 record(s) to /home/michael/practice_first/ws/data/practice/lr54-skip3/predictions/sealed_pools.jsonl for (2022-07-01, evening)
+2026-12-25 11:57:04,883 - __main__ - INFO - === PREDICTIONS ===
+2026-12-25 11:57:04,883 - __main__ - INFO - 1. 927 (confidence: 0.8409)
+2026-12-25 11:57:04,883 - __main__ - INFO - 2. 124 (confidence: 0.7475)
+2026-12-25 11:57:04,883 - __main__ - INFO - 3. 744 (confidence: 0.7475)
+2026-12-25 11:57:04,883 - __main__ - INFO - 4. 444 (confidence: 0.7475)
+2026-12-25 11:57:04,883 - __main__ - INFO - 5. 959 (confidence: 0.6615)
+2026-12-25 11:57:04,883 - __main__ - INFO - 6. 116 (confidence: 0.6615)
+2026-12-25 11:57:04,883 - __main__ - INFO - 7. 393 (confidence: 0.6615)
+2026-12-25 11:57:04,883 - __main__ - INFO - 8. 637 (confidence: 0.6615)
+2026-12-25 11:57:04,883 - __main__ - INFO - 9. 826 (confidence: 0.6289)
+2026-12-25 11:57:04,883 - __main__ - INFO - 10. 351 (confidence: 0.4252)
+2026-12-25 11:57:04,883 - __main__ - INFO - 11. 100 (confidence: 0.4239)
+2026-12-25 11:57:04,883 - __main__ - INFO - 12. 307 (confidence: 0.4239)
+2026-12-25 11:57:04,883 - __main__ - INFO - 13. 520 (confidence: 0.4239)
+2026-12-25 11:57:04,883 - __main__ - INFO - 14. 807 (confidence: 0.4239)
+2026-12-25 11:57:04,883 - __main__ - INFO - 15. 911 (confidence: 0.4239)
+2026-12-25 11:57:04,883 - __main__ - INFO - 16. 437 (confidence: 0.4239)
+2026-12-25 11:57:04,883 - __main__ - INFO - 17. 431 (confidence: 0.3465)
+2026-12-25 11:57:04,883 - __main__ - INFO - 18. 604 (confidence: 0.1502)
+2026-12-25 11:57:04,883 - __main__ - INFO - 19. 043 (confidence: 0.1502)
+2026-12-25 11:57:04,883 - __main__ - INFO - 20. 508 (confidence: 0.1318)
+2026-12-25 11:57:04,883 - __main__ - INFO - === Complete ===
+[LOOP] cyc_00006_20261225T195655322793Z COMPLETE sealed
+[practice] released: GRADED_MISS
+[stage] staged 2022-07-01 evening as candidate daily3-20261225T195707210157Z-beb0d2a07929 (known_utc 2026-12-25T19:57:07.176619Z); grade it with --dataset-pointer /home/michael/practice_first/ws/data/practice/lr54-skip3/daily3_candidate.json
+[release] released daily3-20261225T195707210157Z-beb0d2a07929: 2022-07-01 evening (1 grade line(s) against it)
+2026-12-25 11:57:08 [INFO] Dispatch methods bound to WatcherAgent: dispatch_selfplay, dispatch_learning_loop, process_chapter_13_request, _scan_watcher_requests, _validate_selfplay_request, _evaluate_step_via_bundle, _archive_request, _log_dispatch_decision
+2026-12-25 11:57:10 [INFO] LLMLifecycleManager initialized: port=8080, ctx_size=32768, idle_timeout=0s
+2026-12-25 11:57:10 [INFO] LLM lifecycle manager initialized
+2026-12-25 11:57:10 [INFO] WatcherAgent v2.0.0 initialized with config: {'auto_proceed_threshold': 0.7, 'escalate_threshold': 0.5, 'max_retries_per_step': 3, 'max_total_retries': 10, 'poll_interval_seconds': 30, 'step_timeout_minutes': 120, 'step_timeout_overrides': None, 'use_llm': False, 'use_grammar': True, 'pid_file': 'watcher_daemon.pid', 'daemon_state_file': 'daemon_state.json'}
+2026-12-25 11:57:13 [WARNING] [EXEC-SET] ADMISSION CLAMPED: requested 8, but the resolved set contains 1 worker identity (localhost:1) — this run admits 1. The clamp is recorded in provenance (requested_admission_count/admission_count) and in set_id.
+
+======================================================================
+PREFLIGHT CHECK - Step 6
+======================================================================
+Preflight Check: ✅ PASSED
+Checks: 3/3 passed
+Duration: 0.0s
+======================================================================
+
+[FORCE-STEP] Bypassing freshness check for step 6 (--force-step)
+Warning: Could not load config: [Errno 2] No such file or directory: 'reinforcement_engine_config.json'
+2026-12-25 11:57:16,459 - __main__ - INFO - === Prediction Generator v6.1 Started ===
+2026-12-25 11:57:16,459 - __main__ - INFO - [W2] survivor_source scored: --survivors-forward/--survivors-reverse are not read
+2026-12-25 11:57:16,593 - __main__ - INFO - Loaded 1096 forward survivors
+2026-12-25 11:57:16,593 - __main__ - INFO - Loaded 792 lottery draws
+2026-12-25 11:57:16,597 - __main__ - INFO - PredictionGenerator initialized (v6.1)
+2026-12-25 11:57:16,597 - __main__ - INFO -   PRNG: java_lcg, mod=1000
+2026-12-25 11:57:16,597 - __main__ - INFO -   Pool size: 20, Top-K: 20
+2026-12-25 11:57:16,597 - __main__ - INFO -   Dual-sieve: True
+2026-12-25 11:57:16,597 - __main__ - INFO -   GPU: True
+2026-12-25 11:57:16,597 - __main__ - INFO -   Feature schema required: True
+2026-12-25 11:57:16,597 - __main__ - INFO -   Sidecar loaded: /home/michael/practice_first/ws/loop_runs/checkpoint_import/best_model.meta.json
+2026-12-25 11:57:16,597 - __main__ - INFO -   Parent run ID: step5_20261225_091908
+2026-12-25 11:57:16,597 - __main__ - INFO -   Signal quality: weak
+2026-12-25 11:57:16,597 - __main__ - INFO -   Prediction allowed: True
+2026-12-25 11:57:16,602 - models.model_factory - INFO - Loading model: catboost from /home/michael/practice_first/ws/.step6-checkpoint-be_m8x2h/best_model.cbm
+2026-12-25 11:57:17,127 - models.wrappers.catboost_wrapper - INFO - CatBoost initialized: use_gpu=True, devices=0:1
+2026-12-25 11:57:17,129 - models.wrappers.catboost_wrapper - INFO - CatBoost model loaded from /home/michael/practice_first/ws/.step6-checkpoint-be_m8x2h/best_model.cbm
+2026-12-25 11:57:17,129 - models.model_factory - INFO - Loaded catboost from /home/michael/practice_first/ws/.step6-checkpoint-be_m8x2h/best_model.cbm
+2026-12-25 11:57:17,129 - __main__ - INFO -   Model loaded: catboost from /home/michael/practice_first/ws/loop_runs/checkpoint_import/best_model.cbm
+2026-12-25 11:57:17,129 - __main__ - INFO -   Feature schema: 89 features
+2026-12-25 11:57:17,129 - __main__ - INFO - Signal quality gate PASSED: weak
+2026-12-25 11:57:17,129 - __main__ - INFO -   Confidence: 0.4
+2026-12-25 11:57:17,129 - __main__ - INFO -   Non-zero ratio: 1.0
+2026-12-25 11:57:17,129 - __main__ - INFO - Generating 20 predictions from 1096 survivors
+2026-12-25 11:57:17,129 - __main__ - INFO - Survivor source: scored (1096 rows, no intersection)
+2026-12-25 11:57:17,129 - __main__ - INFO - Building prediction pool...
+2026-12-25 11:57:17,171 - __main__ - DEBUG - Feature matrix shape: (1096, 89)
+2026-12-25 11:57:17,189 - __main__ - INFO - Pool generated 20 predictions
+2026-12-25 11:57:17,190 - __main__ - INFO - Saved predictions to predictions/next_draw_prediction.json
+2026-12-25 11:57:17,191 - __main__ - DEBUG - Archived to predictions/history/predictions_20261225_115717.json
+2026-12-25 11:57:17,199 - __main__ - WARNING - [B161] step1_generation none: no upstream config was read ('optimal_window_config.json')
+[B161] step1_generation none: no upstream config was read ('optimal_window_config.json')
+2026-12-25 11:57:17,201 - __main__ - INFO - [grading link] sealed 1 record(s) to /home/michael/practice_first/ws/data/practice/lr54-skip3/predictions/sealed_pools.jsonl for (2022-07-02, midday)
+2026-12-25 11:57:17,201 - __main__ - INFO - === PREDICTIONS ===
+2026-12-25 11:57:17,201 - __main__ - INFO - 1. 322 (confidence: 0.8409)
+2026-12-25 11:57:17,201 - __main__ - INFO - 2. 998 (confidence: 0.7475)
+2026-12-25 11:57:17,202 - __main__ - INFO - 3. 348 (confidence: 0.7475)
+2026-12-25 11:57:17,202 - __main__ - INFO - 4. 741 (confidence: 0.7475)
+2026-12-25 11:57:17,202 - __main__ - INFO - 5. 304 (confidence: 0.6615)
+2026-12-25 11:57:17,202 - __main__ - INFO - 6. 385 (confidence: 0.6615)
+2026-12-25 11:57:17,202 - __main__ - INFO - 7. 066 (confidence: 0.6615)
+2026-12-25 11:57:17,202 - __main__ - INFO - 8. 353 (confidence: 0.6615)
+2026-12-25 11:57:17,202 - __main__ - INFO - 9. 303 (confidence: 0.6289)
+2026-12-25 11:57:17,202 - __main__ - INFO - 10. 280 (confidence: 0.4252)
+2026-12-25 11:57:17,202 - __main__ - INFO - 11. 240 (confidence: 0.4239)
+2026-12-25 11:57:17,202 - __main__ - INFO - 12. 078 (confidence: 0.4239)
+2026-12-25 11:57:17,202 - __main__ - INFO - 13. 052 (confidence: 0.4239)
+2026-12-25 11:57:17,202 - __main__ - INFO - 14. 816 (confidence: 0.4239)
+2026-12-25 11:57:17,202 - __main__ - INFO - 15. 633 (confidence: 0.4239)
+2026-12-25 11:57:17,202 - __main__ - INFO - 16. 851 (confidence: 0.4239)
+2026-12-25 11:57:17,202 - __main__ - INFO - 17. 319 (confidence: 0.3465)
+2026-12-25 11:57:17,202 - __main__ - INFO - 18. 124 (confidence: 0.1502)
+2026-12-25 11:57:17,202 - __main__ - INFO - 19. 120 (confidence: 0.1502)
+2026-12-25 11:57:17,202 - __main__ - INFO - 20. 742 (confidence: 0.1318)
+2026-12-25 11:57:17,202 - __main__ - INFO - === Complete ===
+[LOOP] cyc_00007_20261225T195707543371Z COMPLETE sealed
+[practice] released: GRADED_MISS
+[stage] staged 2022-07-02 midday as candidate daily3-20261225T195719506343Z-888003b1b28a (known_utc 2026-12-25T19:57:19.472643Z); grade it with --dataset-pointer /home/michael/practice_first/ws/data/practice/lr54-skip3/daily3_candidate.json
+[release] released daily3-20261225T195719506343Z-888003b1b28a: 2022-07-02 midday (1 grade line(s) against it)
+2026-12-25 11:57:20 [INFO] Dispatch methods bound to WatcherAgent: dispatch_selfplay, dispatch_learning_loop, process_chapter_13_request, _scan_watcher_requests, _validate_selfplay_request, _evaluate_step_via_bundle, _archive_request, _log_dispatch_decision
+2026-12-25 11:57:22 [INFO] LLMLifecycleManager initialized: port=8080, ctx_size=32768, idle_timeout=0s
+2026-12-25 11:57:22 [INFO] LLM lifecycle manager initialized
+2026-12-25 11:57:22 [INFO] WatcherAgent v2.0.0 initialized with config: {'auto_proceed_threshold': 0.7, 'escalate_threshold': 0.5, 'max_retries_per_step': 3, 'max_total_retries': 10, 'poll_interval_seconds': 30, 'step_timeout_minutes': 120, 'step_timeout_overrides': None, 'use_llm': False, 'use_grammar': True, 'pid_file': 'watcher_daemon.pid', 'daemon_state_file': 'daemon_state.json'}
+[LOOP] cyc_00008_20261225T195719837450Z WAITING_APPROVAL request lr54-r1 steps [3, 5, 6]
+[practice] released: GRADED_MISS
+[practice] waiting for approval: cyc_00008_20261225T195719837450Z request lr54-r1
