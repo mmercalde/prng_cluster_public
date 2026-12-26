@@ -1,0 +1,12 @@
+docs/TODO_CONSOLIDATED.md
+docs/drafts/docs_set3_s880a/REPORT_s880a.md
+docs/drafts/docs_set3_s880a/SHA256SUMS
+docs/drafts/docs_set3_s880a/commit_message.txt
+docs/drafts/docs_set3_s880a/fill_run_end.py
+docs/drafts/docs_set3_s880a/landing_list.txt
+docs/drafts/docs_set3_s880a/landing_paths.txt
+docs/drafts/docs_set3_s880a/page_with_marks.md
+docs/drafts/docs_set3_s880a/todo_edit_docs3.py
+docs/drafts/practice_run_20261225/SECOND_RUN_RECORD_20261225.md
+docs/drafts/docs_set3_s880a/PROOF_RECORD.md
+docs/exchange/from_beta/CHAT_BETA_MESSAGES_20261224.md

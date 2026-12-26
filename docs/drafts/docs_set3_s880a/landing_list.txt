@@ -1,0 +1,15 @@
+# Documents set 3 (s880a), sha256 after the commit, on c6ed5ce. 12 paths with the finisher record and Beta messages 30 to 42, documents only. From the repository's root: sha256sum -c <this file>
+# By the owner's hand: none; .gitignore names none of the paths.
+# How to stage, after the run's end and a last console import:
+#   1. python3 -I fill_run_end.py --run <the import's practice_second> --log <the final practice_second.out> --end-line 142 --out <staging>/docs/drafts/practice_run_20261225/SECOND_RUN_RECORD_20261225.md
+#   2. python3 -I todo_edit_docs3.py <main's to-do list> <new file> --prev <landing before this one> --date <YYYY-MM-DD> --console <hash, or waiting> --curves "<state at Beta>" --final
+#   3. scripts/todo_landing_check.py --include-untracked
+# docs/TODO_CONSOLIDATED.md and SECOND_RUN_RECORD_20261225.md: made by the two scripts at the landing, so no sum here
+# landing_list.txt and SHA256SUMS of this folder: no sum of themselves here
+96d8514a8a2139554616ee90a8ca3971a6e9e0f5950aa41e08bc0823b858cbb5  docs/drafts/docs_set3_s880a/REPORT_s880a.md
+ae3bc532c3c4714300c784a39c58d50b65edcd7bc99fc16d29784f0eccc9f1ff  docs/drafts/docs_set3_s880a/commit_message.txt
+4dd8f4361815fcdddfaa7efb94af3c3f4d5d3f4f222f1dc2c4077175cf110e24  docs/drafts/docs_set3_s880a/fill_run_end.py
+96255989ca3c89bb8e63f4bfbe3a363e9fdfb2616ef24e7574987486b8089145  docs/drafts/docs_set3_s880a/landing_paths.txt
+fbabab54e028f05cdaf5e8effa8233e70b9426af7a74f64c98d57706618cb09d  docs/drafts/docs_set3_s880a/page_with_marks.md
+2299f31d4dc10a749ed7dc4827ecb408e5d221ff4b3820c4e61e9072aea0a3f6  docs/drafts/docs_set3_s880a/todo_edit_docs3.py
+136fbe2d00eba2d498cafea0e1463d6afa4a91aa42c7df09daf09831a28f5e0f  docs/exchange/from_beta/CHAT_BETA_MESSAGES_20261224.md

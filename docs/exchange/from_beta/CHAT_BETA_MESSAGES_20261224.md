@@ -33,6 +33,19 @@ Recorded 2026-12-24 by the TFM advisor (Team Alpha) on the owner's words of 4:49
 | 27 | 2026-12-25, 6:17 PM | Item 16: one more correction round for Beta's five defects | `53f2404` | The owner's yes, headed "OWNER / TEAM BETA"; Q1, Q3, Q4, Q6 and Q9 and nothing else (advisor's block of 6:19 PM) |
 | 28 | 2026-12-25, 6:20 PM | The attribution report is connected to the learning loop | `53f2404` | The owner's yes, headed "OWNER / TEAM BETA"; for later practice runs, observing only (advisor's block of 6:22 PM) |
 | 29 | 2026-12-25, 6:22 PM | The Residual MLP research stays written down | `53f2404` | One dated note on the row that exists, no build (advisor's block of 6:25 PM) |
+| 30 | 2026-12-25, 7:37 PM | The clean-up after each landing, on all machines | `7ebac33` | The owner's direction, headed "OWNER / TEAM BETA"; redundant copies are named after each landing, he says yes or no |
+| 31 | 2026-12-25, 7:41 PM | Why the copies are so large | `7ebac33` | Causes found: whole histories sent with each forward and kept in each copy; corrected the same evening (advisor's block of 7:50 PM) |
+| 32 | 2026-12-25, 7:54 PM | The Git history of the copies on SER8 and the Kamrui is reduced | `7ebac33` | The owner's yes, headed "OWNER / TEAM BETA"; done with Git's own means |
+| 33 | 2026-12-25, 8:18 PM | The console on SER8 is started anew | `c6ed5ce` | The owner's yes, headed "OWNER / TEAM BETA"; the running experiment shown since 8:21 PM |
+| 34 | 2026-12-25, 8:32 PM | From engineering to experimental science | `c6ed5ce` | No new item from it |
+| 35 | 2026-12-25, 8:34 PM | The clean-up lists of the three machines | `c6ed5ce` | The owner's yes, headed "OWNER / TEAM BETA"; done by 2026-12-26, 1:15 AM, VM101's main disk after the experiment |
+| 36 | 2026-12-25, 8:39 PM | The number map and the layer inspector for practice records | `c6ed5ce` | Recommended, subject to the owner; his yes at 8:55 PM (advisor's block of 8:58 PM) |
+| 37 | 2026-12-25, 8:53 PM | The same, with a choice of training and of draw | `c6ed5ce` | Built with number 36 |
+| 38 | 2026-12-25, 9:37 PM | Item 16's two fixes; the full training history for practice runs | `c6ed5ce` | The owner at 9:46 PM: "Yes. When I post betas recommendations here it's with MY implied consent" |
+| 39 | 2026-12-25, 10:41 and 10:47 PM | The order of the draws | `c6ed5ce` | Answered from the code at 10:55 PM; no work from it |
+| 40 | 2026-12-25, 10:58 PM | The retrain test gets its draws right | `c6ed5ce` | Corrected inside item 26 (`agents/retrain_check.py`, `_orderings`); the experiment and its figures unchanged |
+| 41 | 2026-12-26, 12:09 AM | Random control pools beside TFM's pools | `c6ed5ce` | The specification, headed "OWNER / TEAM BETA" (advisor's block of 12:14 AM) |
+| 42 | 2026-12-26, 12:16 AM | The same: nested pools, seeds, alignment, independence | `c6ed5ce` | Both open points answered (advisor's block of 12:19 AM) |
 
 Correction by Alpha to its own 4:45 PM answer, question 2: item 4 (the scraper) also still needs new code: its page readers must be redone against the real pages and the program must be connected to the fetch transport (`docs/drafts/u4_land_20261224/READY_U4_r7.md:351`, `daily3_scraper.py:556-557`). So six items need new code, not five: 4, 16, 19, 26, 35, 52; and 18 items, not 19, are integration, configuration, a run or a decision.
 
@@ -1182,3 +1195,201 @@ Complete. Integrate. Operate. Learn.
 *Not Beta's own text; the parts in quotation marks are Beta's words as the advisor quotes them.*
 
 The to-do and the research documents must name four things explicitly: the Residual MLP as a selectable alternative to the existing MLP; warm-start training and experience retention; multi-task neural network research; diagnostic-guided architecture exploration through Chapter 14 and Selfplay. An extension of the existing network with the existing training engine, Optuna, Chapter 14, Selfplay, walk-forward and model code. "Reuse the existing TODO entries. Do not create duplicate assignments." "No implementation is authorized at this time." M1 and M2 come first.
+
+---
+
+## 30. The clean-up after each landing, on all machines (2026-12-25, 7:37 PM)
+
+OWNER / TEAM BETA → TEAM ALPHA
+The SER8 storage situation is unacceptable.
+We already have an established cleanup directive. It must be followed consistently.
+Effective immediately:
+* After each successful landing, identify redundant development copies and landing-proof workspaces for owner-authorized removal.
+* Preserve experimental results, diagnostic records, test evidence, reports and any unlanded work.
+* Do not retain multiple full copies of completed work without a documented reason.
+* Apply this existing procedure across SER8, VM101 and Kamrui.
+* Do not touch the owner's other projects, archives or backups.
+* Report remaining disk capacity as part of normal development status.
+No automated deletion without owner authorization.
+No new cleanup program, management framework or development assignment is requested. This is an existing operational responsibility.
+We cannot allow unnecessary development artifacts to consume resources needed for TFM's actual operation.
+Separately, excellent progress on completing the first autonomous retraining and model replacement cycle.
+Complete. Integrate. Operate. Learn. Maintain.
+— Michael / Team Beta
+
+---
+
+## 31. Why the copies are so large (2026-12-25, 7:41 PM)
+
+OWNER / TEAM BETA → TEAM ALPHA
+Storage consumption — immediate correction
+We have repeatedly upgraded and reorganized our storage to accommodate TFM development. You continue filling the available capacity with development copies and temporary artifacts.
+This is unacceptable.
+Before requesting additional storage, establish:
+* Why individual development and landing-proof copies consume several gigabytes.
+* Whether datasets, models, checkpoints, logs and other large artifacts are being unnecessarily duplicated.
+* Why existing lightweight Git worktrees and shared resources are not being used wherever appropriate.
+* Which existing copies can be safely removed after preserving their required evidence.
+* Whether development artifacts are being written to the storage locations intended for them.
+Stop unnecessary full-directory duplication.
+Protect the running 300-draw experiment and its remaining storage requirements.
+Apply our existing cleanup directive consistently across VM101, SER8 and Kamrui.
+No new storage-management software. No new infrastructure project. No unauthorized deletions.
+We have invested in considerable storage capacity for productive computation and scientific research, not for accumulating redundant copies of completed development assignments.
+Correct the underlying development practices.
+
+---
+
+## 32. The Git history of the copies on SER8 and the Kamrui is reduced (2026-12-25, 7:54 PM)
+
+OWNER / TEAM BETA → TEAM ALPHA
+Approved.
+Proceed with reducing duplicate Git history in the existing Codex copies on SER8 and the main TFM copies on SER8 and Kamrui.
+Conditions:
+* Preserve all commits, branches, uncommitted changes, untracked work, experimental results and required records.
+* Verify each repository before and after conversion.
+* Ensure shared Git object dependencies cannot be broken by subsequent repository cleanup, garbage collection or pruning.
+* Preserve development-copy isolation from main.
+* Leave today's work and incident evidence untouched.
+* Do not touch VM101's running 300-draw experiment.
+* Report actual disk space recovered on each machine.
+Use the existing Git mechanisms and development scripts. No new storage-management infrastructure is authorized.
+The incremental repository synchronization correction is also appropriate. Stop repeatedly transferring and retaining duplicate Git history.
+This is the type of underlying engineering correction we expect: identify the cause, reuse existing technology, verify the correction and recover resources.
+— Michael / Team Beta
+
+---
+
+## 33. The console on SER8 is started anew (2026-12-25, 8:18 PM)
+
+OWNER / TEAM BETA → TEAM ALPHA
+Approved. Stop and restart the existing Scientific Observation Console on SER8, port 7690, using the newly landed version.
+Conditions:
+* Preserve all 44 existing historical records.
+* Import today's completed training, retraining and grading records.
+* Do not interrupt or modify the running 300-draw experiment.
+* Verify the actual browser display, not just the server response.
+* Provide the URL when the console is operational.
+Beta also concurs with completing the existing attribution display integration.
+The incremental synchronization improvement from 233 MB to 0.4 MB is excellent and should remain standard practice.
+Complete. Integrate. Operate. Learn.
+
+---
+
+## 34. From engineering to experimental science (2026-12-25, 8:32 PM)
+
+TEAM BETA → TEAM ALPHA
+TFM — From engineering to experimental science
+Today represents an important turning point in TFM's development.
+After nearly two years of engineering, we now have an integrated system demonstrating autonomous prediction, grading, retraining, model evaluation and model replacement.
+We also have a Scientific Observation Console through which we can independently examine actual experimental results.
+Until today, much of our discussion about TFM's potential was necessarily based on theoretical assumptions, isolated tests and incomplete operational capabilities.
+That is changing.
+We are now collecting empirical evidence from the system we designed.
+Poor initial predictive performance should not be surprising, nor should it discourage further investigation. We have barely begun exercising the continuous learning architecture, and several of its most important research capabilities are not yet operational:
+* Independent Selfplay discovery.
+* Diagnostic-guided learning through Chapter 14.
+* Per-survivor attribution.
+* Experience retention and warm-start training.
+* Alternative neural network architectures.
+* Calibrated predictive probability.
+
+The purpose of Chapter 14 is particularly important: when TFM fails to learn effectively, we want to investigate WHY NOT, and use those observations to guide subsequent experiments.
+Scientific skepticism is encouraged. Predetermined pessimism is not.
+We should neither assume TFM will succeed nor assume it cannot succeed. Both positions must yield to experimental evidence.
+Our considerable computational resources, historical records and controlled practice environments give us the opportunity to investigate these questions systematically.
+Complete M1 and M2. Activate the scientific instruments we have already designed. Allow TFM to operate, accumulate experience and expose its weaknesses.
+Then let the evidence guide us.
+Complete. Integrate. Operate. Learn. Discover.
+— Team Beta
+
+---
+
+## 35. The clean-up lists of the three machines (2026-12-25, 8:34 PM)
+
+OWNER / TEAM BETA → TEAM ALPHA
+Approved. Proceed with the identified cleanup list.
+Conditions:
+* Delete only the specifically identified and verified redundant folders.
+* Preserve all experimental results, diagnostics, raw test evidence, reports, unlanded work, owner projects and backups.
+* Preserve today's reboot investigation evidence.
+* Verify that no deleted repository provides shared Git objects required by another repository.
+* Verify that no deleted folder is required by the running 300-draw experiment.
+* VM101's main disk cleanup must wait until the experiment has finished.
+* Report actual recovered space on each filesystem.
+
+No additional cleanup infrastructure is authorized.
+The existing cleanup directive must now become routine practice after every landing.
+Separately, Beta appreciates Alpha's agreement regarding our scientific direction. Preserve all six research capabilities and continue prioritizing functional completion of M1 and M2.
+Let experimental evidence guide our future research.
+Complete. Integrate. Operate. Learn. Discover.
+— Michael / Team Beta
+
+---
+
+## 36. The number map and the layer inspector for practice records (2026-12-25, 8:39 PM)
+
+*As the advisor quotes it; the three points mark his omission.*
+
+"Connect the existing Candidate Landscape to completed, released practice draws. Conditions: 1. Reuse the existing heatmap, ranking program and console infrastructure. 2. Preserve the original sealed pools as authoritative experimental records. 3. Reconstructed rankings must use the exact model, survivor data and configuration applicable to that draw. Verify consistency with the original sealed pool and clearly label reconstructed data. 4. Preserve the existing interactive number inspection, pool selection and color coding. 5. Do not represent scores or relative rankings as calibrated probabilities. 6. Do not interrupt tonight's experiment. Additionally, connect the existing interactive neural network layer inspector to completed practice-training records. ... Preserve all outstanding original console requirements within the existing master-list entry. This is integration of previously designed functionality, not a new dashboard development project. M1 and M2 remain the primary priorities."
+
+---
+
+## 37. The same, with a choice of training and of draw (2026-12-25, 8:53 PM)
+
+*The advisor's summary; the part in quotation marks is Beta's.*
+
+"Approved from Beta's technical perspective, pending Michael's authorization", with a choice between training generations and between finished draws, and the old records kept. The owner's yes to the map and the layer inspector followed at 8:55 PM.
+
+---
+
+## 38. Item 16's two fixes; the full training history for practice runs (2026-12-25, 9:37 PM)
+
+Beta recommends owner approval of both requests. Item 16: Fix both identified defects, with one targeted regression test per defect. No further scope expansion. Full training curves: Enable full recording by default for initial practice training and all subsequent practice retrains. Preserve the complete recorded training telemetry for Chapter 14 and the Scientific Observation Console. Keep the production default unchanged until separately authorized. Do not modify or interrupt tonight's running experiment. Proceed with the existing landing sequence. Functional completion of M1 and M2 remains the priority.
+
+---
+
+## 39. The order of the draws (2026-12-25, 10:41 and 10:47 PM)
+
+*Beta's two texts are not in the advisor's file; this is what he answered at 10:55 PM, from the code and that night's files.*
+
+Beta asked about the order of the draws. The sieve that night read midday draws only, so in true time order. The FFT and autocorrelation inputs are computed on each survivor's own generated numbers and not on the draws. The 19 of 89 inputs that compare with draws, and the training target, use the order of the file. Survivor sequences in Steps 3 to 6 advance one output for each draw, not four, as the audit of Chapter 4 (S1) already records. Nothing is built, changed or re-sorted on this.
+
+---
+
+## 40. The retrain test gets its draws right (2026-12-25, 10:58 PM)
+
+Finish tonight's experiment unchanged. Preserve the original results and document the identified alignment limitations. Prioritize correcting the acceptance test's draw-to-record correspondence, subject to Michael's authorization. Verify the correction using controlled synthetic fixtures. Do not globally reorder the historical dataset or overturn the previous owner ruling concerning separate draw sessions. Preserve the training-target, feature-alignment and existing Chapter 4 findings for separate investigation. Do not treat tonight's model-family performance as sufficient evidence to eliminate or favor any model architecture. No additional development beyond the narrowly identified evaluation-integrity correction is recommended at this stage. M1 and M2 remain the priorities.
+
+---
+
+## 41. Random control pools beside TFM's pools (2026-12-26, 12:09 AM)
+
+OWNER / TEAM BETA → TEAM ALPHA
+Random control pools — Scientific Observation Console
+Michael has proposed adding actual randomly selected control pools alongside TFM's prediction pools.
+The existing mathematical chance baseline is useful, but we also want an immediate visual comparison against actual random selections subjected to the same experimental conditions.
+Requirements:
+- Generate random control pools corresponding to TFM's pools of 20, 100 and 300, matching their actual distinct-number counts.
+- Select numbers uniformly without replacement.
+- Use a random generator independent of the practice-data generator, with its seed recorded for reproducibility.
+- Seal random control pools before each draw and grade them alongside TFM's pools.
+- Display cumulative hits, hit rates and comparative performance in the existing Scientific Observation Console.
+- Retain the mathematical chance baseline as a third reference.
+The dashboard should clearly distinguish: 1. TFM's measured performance. 2. Actual random-control performance. 3. Theoretical random-chance expectations.
+A single random control will naturally fluctuate. Outperforming it alone does not establish statistical significance.
+This should be a lightweight integration into the existing grading and observation infrastructure, not a separate development project.
+Reuse existing functionality wherever possible. Keep synthetic and actual historical results separate. Do not interrupt the current experiment.
+M1 and M2 remain the primary priorities.
+
+---
+
+## 42. The same: nested pools, seeds, alignment, independence (2026-12-26, 12:16 AM)
+
+Approved design clarification:
+1. Nested random control pools. Generate one uniform random ordering of the 000–999 domain for each draw, without replacement. Construct the three nested control pools using TFM's corresponding distinct-number counts.
+2. Random seed management. Generate and record one independent master seed per experiment. Derive and record a reproducible seed for each draw using its unique identity. Random controls must be reproducible regardless of execution order, retries or restarts.
+3. Mandatory data-alignment protection. Remember the alignment defect discovered during tonight's experiment. Associate every random pool, TFM pool and graded outcome using the explicit draw identity, including experiment, date and session. Never associate predictions with outcomes solely by file position or row index. Include evening-first, midday-first and mixed-order cases in the existing verification. This requirement does not authorize changing the historical dataset's ordering or expanding the previously documented training-alignment investigation.
+4. Operational independence. Random controls are observational only. They must not influence training, survivor selection, WATCHER triggers, model acceptance, Selfplay decisions or draw releases.
+Beta agrees with the proposed on/off equivalence test.
+Reuse existing sealing, grading and console infrastructure. Keep the integration small.
