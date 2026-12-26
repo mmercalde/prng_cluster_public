@@ -6,14 +6,15 @@ Plan v4 §6 (normal-entry harness) with the owner decisions of 2026-11-30 govern
   * no manual approval as the normal path: every cycle runs [6] (predict, seal, grade);
   * Q12 = yes: the loop's Chapter 13 calls carry --approval-requests audit_only and
     --audit-request-path, so a retrain/regime request is RECORD-ONLY;
-  * the regime route (Steps [0..6]/[1..6]) waits for item 7: L09 and L28 report NOT_BUILT unless
-    its default-off switches exist (NOT_BUILT is never a pass).
+  * E09 exercises item 27's replay proposal and approval boundary with synthetic inputs.
+    E28 retains the legacy Step 0 dispatch probe.
 Beta R3 LIVE points owned here (required gates): Q1 (E43G, E44), Q2 (E42, E25), Q3 (E25, E20A),
 Q4 (E41 precondition of every normal-entry leg). R3 finding 2: E31.
 
-What is real: WATCHER (argv, manifest filter, execution set, preflight, P0.5, freshness, Step 1
+In the legacy dispatch gates, WATCHER (argv, manifest filter, execution set, preflight, P0.5, freshness, Step 1
 selection), Step 6 (prediction_generator.py), Chapter 13, K1 (pool_contract.outcome_known_intake ->
-append_outcome_known, called by the replay publisher itself since fix s27a). Stubbed in the clone only: Step 0-5 child scripts (L09/L28 legs).
+append_outcome_known, called by the replay publisher itself since fix s27a) run in the scratch clone.
+E09 uses the real WATCHER entry and Chapter 13 with a sealing fixture and a recording step stub.
 Observers (decide nothing): ssh/scp/rsync shims, per-process audit log (tests/fixtures/loop_replay/
 observer). Offline precondition (Beta R3 Q4): P0.5 records verified on [localhost] with a
 local-only set, zero shim calls, zero non-loopback connects, and the leg's dispatch or refusal.
@@ -23,9 +24,12 @@ Run:  CUDA_VISIBLE_DEVICES= LOOP_TEST_DIR=<big disk> python3 -u tests/test_loop_
 Expected today (no loop code at 2eb65de): every E gate FAIL INTERFACE (argparse has no --loop).
 Synthetic draws only. A test never prints a draw value.
 """
+import hashlib
 import json
 import os
+import shlex
 import signal
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -552,47 +556,229 @@ def _open_search_on(case, ws, version_file_ptr):
     return next((x.split()[1] for x in p.stdout.splitlines() if x.startswith("STEP1_SEARCH_")), None)
 
 
-def test_E09_regime_step1_selection():
-    """L09 (normal entry, real Step 1 selection), regime route behind its default-off switches:
-    three legs through --loop + the fixture request + --approve-loop (test hook): (a) open search on
-    THIS cycle's pinned version -> Step 1 (stub) dispatched with that search id; (b) no open search
-    -> STEP1_NO_OPEN_SEARCH, STOPPED, no new seal; (c) open search on the PREVIOUS version -> refusal
-    naming both versions, STOPPED, no new seal. Offline precondition on every leg."""
-    _regime_flags()
-    out = {}
-    for leg in ("pinned", "none", "previous"):
-        case = H.WORK / f"E09_{leg}"
-        ws, hist = setup_ws(case)
-        H.install_stubs(ws, [1, 2, 3, 4, 5])
-        prev_ptr = case / "prev_pointer.json"
-        import shutil
-        shutil.copy(ws / "loop_pub" / "daily3_current.json", prev_ptr)
-        shutil.copy(ws / "loop_pub" / json.loads(prev_ptr.read_text())["filename"], case)
-        if leg == "previous":
-            H.publish(case, ws, hist[:N0 + 1], known_log=ws / "loop_ledger" / "outcome_known.jsonl")
-        sid = {}
+def _printed(text):
+    """The command lines the loop printed, whole."""
+    return [ln for ln in text.splitlines() if "agents/watcher_agent.py" in ln]
 
-        def opener():
-            if leg == "pinned":
-                c = last_cycle(ws)
-                sid["id"] = _open_search_on(case, ws, Path(find(c["context"], "snapshot_pointer")))
-            elif leg == "previous":
-                sid["id"] = _open_search_on(case, ws, prev_ptr)
-        n_seal = len([r for r in ledger_records(ws) if r[1]])
-        c, pa = _regime_cycle(case, ws, [1, 2, 3, 4, 5, 6], step0=False, open_search=opener)
-        calls = [x for x in H.stub_calls(ws) if x["ev"] == "start" and x["step"] == 1]
-        sealed = len([r for r in ledger_records(ws) if r[1]]) - n_seal
-        txt = pa.stdout + pa.stderr + reason_of(c)
-        if leg == "pinned":
-            check(calls and sid.get("id") and sid["id"] in " ".join(calls[0]["argv"]), "E09",
-                  f"pinned: Step 1 not dispatched with search id {sid}")
-        elif leg == "none":
-            check("STEP1_NO_OPEN_SEARCH" in txt and not calls and sealed == 0, "E09", f"none: {txt[-300:]}")
-        else:
-            check(not calls and sealed == 0 and "STOPPED" in state_of(c), "E09", f"previous: {txt[-300:]}")
-        H.assert_offline("E09", case, ws, need_p05=True)
-        out[leg] = state_of(c)
-    return out
+
+def _want_printed(cycle_id, request_id):
+    return [f"PYTHONPATH=. {shlex.quote(str(H.PY))} agents/watcher_agent.py --{a}-loop {cycle_id} "
+            f"--request-id {request_id}" for a in ("reject", "approve")]
+
+
+def _paste(ws, line):
+    """Run one printed line as copied into a clean shell in the workspace. A real workspace is a
+    whole code tree; this made-up one borrows the code (no data file) for the length of the call."""
+    links = [ws / e.name for e in H.CODE.iterdir() if not (ws / e.name).exists()
+             and (e.suffix == ".py" or (e.is_dir() and any(e.glob("*.py"))))]
+    for ln in links:
+        ln.symlink_to(H.CODE / ln.name)
+    try:
+        return subprocess.run(["bash", "--noprofile", "--norc", "-c", line], cwd=ws, text=True,
+                              capture_output=True, timeout=120,
+                              env={"HOME": str(ws), "PATH": "/usr/bin:/bin", "CUDA_VISIBLE_DEVICES": "",
+                                   "PYTHONDONTWRITEBYTECODE": "1"})
+    finally:
+        for ln in links:
+            ln.unlink()
+
+
+def test_E09_counted_regime_review():
+    """Real CLI and Chapter 13 cover regime proposal, G4/G5, B1, B2, switch off, and stale handoff."""
+    case = H.WORK / "E09"
+    ws = case / "ws"
+    case_env = H.case_env(case, {
+        "PYTHONPATH": os.pathsep.join(map(str, (H.OBSERVER, H.CODE, H.CODE / "tests"))),
+        "WL_SELFTEST_DIR": str(case)})
+    boot = """
+import inspect
+import os
+from pathlib import Path
+from agents import watcher_loop as W
+from test_watcher_loop_lane_a import FakeWatcher, make_ws, publish_next
+f = make_ws("ws", n_rows=60)
+root = f["root"]
+for name in ("chapter_13_orchestrator.py", "watcher_policies.json", "distributed_config.json"):
+    (root / name).write_bytes((Path.cwd() / name).read_bytes())
+os.chdir(root)
+watcher = FakeWatcher(root)
+inspect.signature(watcher.run_step).bind(6, {}, _loop=None)
+loop = W.LoopRunner(watcher, W.load_workspace(), primary_k=20)
+assert loop.run() == 0
+publish_next(f)
+"""
+    first = H.run([H.PY, "-c", boot], H.CODE, case_env)
+    c1 = last_cycle(ws)
+    check(first.returncode == 0 and c1 and state_of(c1) == "COMPLETE", "E09",
+          f"synthetic genesis failed: {first.returncode} {first.stderr[-500:]}")
+    marker = H.marker(ws)
+    led = Path(marker["stream"]["ledger_dir"]) / "sealed_pools.jsonl"
+    rec1, = [json.loads(line) for line in led.read_text().splitlines()]
+    ln1 = 1
+    cli = """
+import inspect, os
+from pathlib import Path
+from agents import watcher_agent as W
+def step_stub(self, step, params, _loop=None):
+    if step == 6 and os.environ.get("E09_ALLOW_STEP6") == "1":
+        from test_watcher_loop_lane_a import FakeWatcher
+        return FakeWatcher(Path.cwd()).run_step(step, params, _loop=_loop)
+    with open("unexpected_steps.jsonl", "a") as out:
+        out.write(f"{step}\\n")
+    return {"success": False, "return_code": 71}
+inspect.signature(W.WatcherAgent.run_step).bind(None, 6, {}, _loop=None)
+W.WatcherAgent.run_step = step_stub
+W.main()
+"""
+    cmd = [H.PY, "-c", cli]
+    policy_file = ws / "watcher_policies.json"
+    policies = json.loads(policy_file.read_text())
+    policies["regime_shift_triggers"].update(window_decay_threshold=-1, survivor_churn_threshold=-1)
+    policies["loop_regime_search"] = {"mode": "replay"}
+    policy_file.write_text(json.dumps(policies))
+    p = H.run(cmd + ["--loop", "--loop-primary-k", "20", "--loop-histories", "pinned"],
+              ws, case_env)
+    c = last_cycle(ws)
+    res = cyc_file(c, "c13_result.json") or {}
+    trigger = res["result"]["steps"]["triggers"]
+    grade = res["sealed"]["due_grade"]
+    check(trigger["trigger_type"] == "regime_shift" and trigger["action"] == "full_pipeline"
+          and grade["newly_written"] is True and grade["ledger_line"] == ln1
+          and grade["record_sha256"] == rec1["record_sha256"], "E09",
+          "the production grader did not produce a newly counted primary regime")
+    dec = cyc_file(c, "decision.json") or {}
+    pend = cyc_file(c, "pending.json") or {}
+    req1 = pend["request_id"]
+    check(p.returncode == 0 and dec.get("steps") == [1, 2, 3, 4, 5, 6]
+          and pend.get("origin") == "chapter13_regime"
+          and _printed(p.stdout) == _want_printed(c["dir"].name, req1), "E09",
+          f"regime did not reach review with G4 hint: {p.returncode}, steps {dec.get('steps')}")
+    audit_path = c["dir"] / "c13_request_audit_only.json"
+    check(dec["audit_request_ref"]["sha256"] == H.sha256_file(audit_path), "E09",
+          "decision lost its audit digest")
+    pending_path = c["dir"] / "pending.json"
+    result_path = c["dir"] / "c13_result.json"
+    result_bytes = result_path.read_bytes()
+    pending_path.unlink()
+    resumed = H.run(cmd + ["--loop", "--loop-primary-k", "20"], ws, case_env)
+    pending = json.loads(pending_path.read_text())
+    check(resumed.returncode == 0 and pending["decision_sha256"] == pend["decision_sha256"]
+          and pending["request_id"] == req1 and result_path.read_bytes() == result_bytes,
+          "E09", "resuming after decision did not recreate the same pending request")
+    waiting = H.run(cmd + ["--loop", "--loop-primary-k", "20"], ws, case_env)
+    check(waiting.returncode == 2 and "WAITING_APPROVAL" in waiting.stdout
+          and _printed(waiting.stdout) == _want_printed(c["dir"].name, req1),
+          "E09", "waiting refusal lacked G4 hint")
+    approve = cmd + ["--approve-loop", c["dir"].name, "--request-id", req1]
+    approved = H.run(approve, ws, case_env)
+    check(approved.returncode == 2 and "REGIME_DISPATCH_UNAVAILABLE" in approved.stdout
+          and _printed(approved.stdout) == _want_printed(c["dir"].name, req1), "E09",
+          "approval did not stop on clean ws with G4 command hint")
+    for field, value, code in (("newly_written", False, "grade_not_counted"),
+                               ("arm_id", "other_arm", "identity_mismatch"),
+                               ("state", "ABSTAINED", "grade_not_counted")):
+        old_grade = json.loads(result_bytes)
+        old_grade["sealed"]["due_grade"][field] = value
+        old_grade.pop("payload_sha256")
+        payload = json.dumps(old_grade, sort_keys=True, separators=(",", ":"), default=str)
+        old_grade["payload_sha256"] = hashlib.sha256(payload.encode("utf-8")).hexdigest()
+        result_path.write_text(json.dumps(old_grade))
+        refused = H.run(approve, ws, case_env)
+        check(refused.returncode == 2 and code in refused.stdout, "E09",
+              f"altered grade {field} did not reach {code}")
+    result_path.write_bytes(result_bytes)
+    audit_bytes = audit_path.read_bytes()
+    audit_path.write_bytes(audit_bytes + b"\n")
+    refused = H.run(approve, ws, case_env)
+    check(refused.returncode == 2 and "REGIME_AUDIT_UNBOUND" in refused.stdout, "E09",
+          "an audit edit was not detected on approval")
+    check(len(led.read_text().splitlines()) == 1
+          and not (ws / "unexpected_steps.jsonl").exists()
+          and cyc_file(c, "approval.json") is None, "E09", "review dispatched work")
+    audit_path.write_bytes(audit_bytes)
+
+    # B1: switch off while waiting -> approve refused, reject succeeds, --loop seals [6]
+    policies["loop_regime_search"] = {"mode": "off"}
+    policy_file.write_text(json.dumps(policies))
+    revoked = H.run(approve, ws, case_env)
+    check(revoked.returncode == 2 and "REGIME_POLICY_CHANGED" in revoked.stdout, "E09",
+          "switched-off approval was not refused")
+    rejected = _paste(ws, _printed(p.stdout)[0])
+    check(rejected.returncode == 0 and (cyc_file(c, "approval.json") or {}).get("state") == "REJECTED",
+          "E09", f"the printed rejection under mode=off failed: {rejected.stderr[-300:]}")
+    env_s6 = dict(case_env, E09_ALLOW_STEP6="1")
+    sealed_rej = H.run(cmd + ["--loop", "--loop-primary-k", "20"], ws, env_s6)
+    c_rej = last_cycle(ws)
+    check(sealed_rej.returncode == 0 and c_rej and state_of(c_rej) == "COMPLETE"
+          and (cyc_file(c_rej, "cycle.json") or {}).get("approval") == "REJECTED"
+          and len(led.read_text().splitlines()) == 2,
+          "E09", "B1 Step 6 after reject under mode=off did not seal COMPLETE")
+
+    # G5 + stale: next regime proposal links previous_rejected, then becomes APPROVAL_STALE
+    def _pub(n_cur):
+        src = (f"from pathlib import Path\n"
+               f"from test_watcher_loop_lane_a import make_rows, publish_next\n"
+               f"root = Path.cwd()\n"
+               f"publish_next({{'pub': root / 'pub', 'led': root / 'ledger', "
+               f"'rows': make_rows(70), 'n': {n_cur}}})\n")
+        assert H.run([H.PY, "-c", src], ws, case_env).returncode == 0
+
+    _pub(61)
+    policies["loop_regime_search"] = {"mode": "replay"}
+    policy_file.write_text(json.dumps(policies))
+    p2 = H.run(cmd + ["--loop", "--loop-primary-k", "20", "--loop-histories", "pinned"],
+               ws, case_env)
+    c2 = last_cycle(ws)
+    d2 = cyc_file(c2, "decision.json") or {}
+    p2_rec = cyc_file(c2, "pending.json") or {}
+    want_prev = {"cycle_id": c["dir"].name, "request_id": req1}
+    check(p2.returncode == 0 and d2.get("regime_search", {}).get("previous_rejected") == want_prev
+          and p2_rec.get("previous_rejected") == want_prev
+          and f"replaces rejected {c['dir'].name} {req1}" in p2.stdout,
+          "E09", "G5 previous_rejected link missing")
+    _pub(62)
+    stale = _paste(ws, _printed(p2.stdout)[1])
+    disposition = cyc_file(c2, "approval.json") or {}
+    check(stale.returncode == 0 and disposition.get("state") == "APPROVAL_STALE"
+          and len(led.read_text().splitlines()) == 2 and not (ws / "unexpected_steps.jsonl").exists(),
+          "E09", "approval after publication movement did not take the stale handoff")
+
+    # The stale handoff leaves the new draw unread. Nothing was sealed for it, so that day has no
+    # counted grade and no regime: it runs [6] before the next draw is published
+    mid = H.run(cmd + ["--loop", "--loop-primary-k", "20"], ws, env_s6)
+    check(mid.returncode == 0 and state_of(last_cycle(ws)) == "COMPLETE"
+          and len(led.read_text().splitlines()) == 3, "E09", f"day after stale: {mid.stdout[-300:]}")
+
+    # B2: regime day with histories=step1 prints start notice, records reason, seals [6]
+    _pub(63)
+    p_b2 = H.run(cmd + ["--loop", "--loop-primary-k", "20"], ws, env_s6)
+    c_b2 = last_cycle(ws)
+    d_b2 = cyc_file(c_b2, "decision.json") or {}
+    check(p_b2.returncode == 0 and c_b2 and state_of(c_b2) == "COMPLETE"
+          and d_b2.get("regime_not_proposed", {}).get("reason") == "REGIME_HISTORIES_REQUIRED"
+          and "[LOOP] loop_regime_search: --loop-histories pinned is missing" in p_b2.stdout
+          and "REGIME_NOT_PROPOSED REGIME_HISTORIES_REQUIRED" in p_b2.stdout
+          and len(led.read_text().splitlines()) == 4,
+          "E09", f"B2 step1 fallback failed: {p_b2.returncode} {p_b2.stdout[-300:]}")
+
+    # Switch-off regime day seals routine [6]
+    _pub(64)
+    policies["loop_regime_search"] = {"mode": "off"}
+    policy_file.write_text(json.dumps(policies))
+    p_off = H.run(cmd + ["--loop", "--loop-primary-k", "20", "--loop-histories", "pinned"],
+                  ws, env_s6)
+    c_off = last_cycle(ws)
+    check(p_off.returncode == 0 and c_off and state_of(c_off) == "COMPLETE"
+          and (cyc_file(c_off, "decision.json") or {}).get("origin") == "routine"
+          and len(led.read_text().splitlines()) == 5,
+          "E09", "switch-off regime day did not run routine [6]")
+
+    H.assert_offline("E09", case, ws, need_p05=False)
+    calls = [e["argv"][:2] for e in H.obs_events(case) if e.get("ev") == "popen"]
+    check(len(H.graders(case)) == 6 and not (ws / "unexpected_steps.jsonl").exists() and all(
+        argv in ([H.PY, "chapter_13_orchestrator.py"], ["git", "rev-parse"], ["sleep", "0"])
+        for argv in calls), "E09", "replay launched an unexpected subprocess or regraded")
+    return {"grade": grade["state"], "origin": pend["origin"]}
 
 
 def test_E28_step0_dispatch_and_handoff():
@@ -645,7 +831,7 @@ GATES = {
     "E44": (test_E44_one_claim_per_workspace, "lane A (§3.7a)"),
     "E31": (test_E31_cut_inside_first_seal_row, "lane A (§3.7c open tail)"),
     "E20A": (test_E20A_stale_request_refused, "lane A"),
-    "E09": (test_E09_regime_step1_selection, "NOT_BUILT until the regime route (item 7)"),
+    "E09": (test_E09_counted_regime_review, "item 27 replay review"),
     "E28": (test_E28_step0_dispatch_and_handoff, "NOT_BUILT until the regime route (item 7)"),
 }
 

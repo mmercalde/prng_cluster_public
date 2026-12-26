@@ -1,0 +1,33 @@
+# M1 item 27 landing set behind the join (s858a, 2026-12-25). Base c6ed5ce (main) + the console's set (l220a) + item 26 (l225a) + the join (s881a).
+# 22 repository paths in ONE commit, the ordinary way (scripts/owner_land.py --worktree): none is in HAND_LANDED_FILES or
+#   HAND_LANDED_DIRS (scripts/owner_land.py:86-87) or GOVERNED_FILES (scripts/gate12_parity_gate.py:174-185).
+# sha256 and line count (newlines) = the file after the package; "was" = its sha256 on the base above (first 8).
+# A PROOF_RECORD.md added by the finisher is one path more.
+#
+modify  cbe038bd45e6370d37672ac7819321250fdb9f8f0c4ac02cb680208154d2ea8c   3228  was 92dcebd1  agents/watcher_loop.py
+modify  dbfd2464870d060cfd4fdbe0e41ca01f105addd2223555f60ceb16c940656739   1011  was 47c980ac  tests/test_b140_loop_staged_name.py
+modify  5708548c02d72cbffb82688128b94b73ca518ad702953f79738b5fff2d69e393    854  was 7701314d  tests/test_loop_entry_replay.py
+modify  d4a8a25bd836752122283273c8813bf72813b8752b4cdd179a3c254bdaced976   2142  was a0a57207  tests/test_practice_loop_item54.py
+modify  02e1b02cbf5326fcaad9f1deb24ff3aa7c9ffeb1b6115a7e85f08fc5e0abf475   1237  was 366642a7  tests/test_practice_streams.py
+modify  815590e87ccbfa7ea752021452930fc2fcfc98cd17a6d0806cfcfb40559eab30   3452  was 0746fe0b  tests/test_watcher_loop_lane_a.py
+modify  a5b45d225da6eebd7f7b616dc6fa8825271a0cf88d884ab5d666119e345ff03b    237  was a749325e  watcher_policies.json
+#
+# The to-do list: made at the landing by the script of this folder
+modify  at landing  docs/TODO_CONSOLIDATED.md
+#
+# This folder (sums in SHA256SUMS)
+new     in SHA256SUMS  docs/drafts/m1_item27_landing_set_s858a/PROOF_LIST_i27.md
+new     in SHA256SUMS  docs/drafts/m1_item27_landing_set_s858a/READY_i27_land.md
+new     in SHA256SUMS  docs/drafts/m1_item27_landing_set_s858a/REPORT_s858a.md
+new     in SHA256SUMS  docs/drafts/m1_item27_landing_set_s858a/SHA256SUMS
+new     in SHA256SUMS  docs/drafts/m1_item27_landing_set_s858a/landing_list.txt
+new     in SHA256SUMS  docs/drafts/m1_item27_landing_set_s858a/landing_paths.txt
+new     in SHA256SUMS  docs/drafts/m1_item27_landing_set_s858a/package_i27_land.diff
+new     in SHA256SUMS  docs/drafts/m1_item27_landing_set_s858a/records/ATTACK_l146a.md
+new     in SHA256SUMS  docs/drafts/m1_item27_landing_set_s858a/records/PLUS_MINUS_PROOF.txt
+new     in SHA256SUMS  docs/drafts/m1_item27_landing_set_s858a/records/READY_i27_s819a.md
+new     in SHA256SUMS  docs/drafts/m1_item27_landing_set_s858a/records/READY_l180a.md
+new     in SHA256SUMS  docs/drafts/m1_item27_landing_set_s858a/records/REFIT_s858a.txt
+new     in SHA256SUMS  docs/drafts/m1_item27_landing_set_s858a/records/delta_since_i27_land.diff
+new     in SHA256SUMS  docs/drafts/m1_item27_landing_set_s858a/todo_edit_i27.py
+new FINISHER - docs/drafts/m1_item27_landing_set_s858a/PROOF_RECORD.md

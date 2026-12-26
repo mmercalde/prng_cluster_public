@@ -1,0 +1,206 @@
+M1 item 27 landing set (s828a, 2026-12-24): proof that the added and removed lines are those of s819a
+================================================================================================
+
+Inputs: s819a's package = ~/s828a_inputs/i27/pkg/package_i27_ans2.diff, sha256 63a7e5aa97bac6d8e5524dc2fb7f35f8565a711e8c85cebda945672022d6e051
+        item 54's package = ~/s828a_inputs/i27/i54/package_i54_land.diff, sha256 15534e7483e87f421501877935e728e7678fac92269576f43cd7c9fe4d686dda
+Trees: git archive 7ce344e (HEAD of this job) in /var/tmp, outside every repository, then git init; removed at the end.
+
+1. Base (a) = 7ce344e. package_i27_on_head.diff
+------------------------------------------------
+package_i27_on_head.diff is package_i27_ans2.diff byte for byte (cmp: equal).
+git apply --check -v --whitespace=error-all on a fresh 7ce344e tree: no offset, no fuzz, no warning; then git apply. sha256 after:
+0ec82def59e8adfeb14df1e52aaebadfbd21a05d422677b73219a7a70fb3298c  agents/watcher_loop.py
+0ce6131b6ea892d63cd76fb7e920aa2a4007d0d3fb495bf6986904655cd5167c  tests/test_watcher_loop_lane_a.py
+e03e6e3744025c45ea709e4368f3f6c78adfa742a7ce3b7e7eb847d7c1866c6e  tests/test_b140_loop_staged_name.py
+5708548c02d72cbffb82688128b94b73ca518ad702953f79738b5fff2d69e393  tests/test_loop_entry_replay.py
+70db205118f4eadce14aa11cfcbc773827f9edb9e0477878a0d4f5fbf840ef33  watcher_policies.json
+These five equal the 'sha256 after' column of READY_i27_s819a.md, 5 of 5. The five files on 7ce344e also equal its 'sha256 before'
+column, 5 of 5: main gained nothing in these files since s819a's base 7569cf9.
+
+2. Base (b) = 7ce344e + package_i54_land.diff. package_i27_land.diff
+--------------------------------------------------------------------
+Made with: git merge-file -p <HEAD+i54 file> <HEAD file> <HEAD+i27 file>, one file at a time.
+  tests/test_watcher_loop_lane_a.py, tests/test_b140_loop_staged_name.py: merged with no conflict.
+  tests/test_loop_entry_replay.py, watcher_policies.json: item 54 does not change them; the result is s819a's file.
+  agents/watcher_loop.py: 3 conflict blocks. In each the base text (diff3 form) is empty or one unchanged line:
+    block 1 (before def decision_unbound): item 54 inserts PRACTICE_SCHEMA ... practice_pregrade above the def;
+            item 27 changes the def line to 'def decision_unbound(ctx, dec, marker, *, allow_full=False):'.
+            Taken: item 54's insertion, then item 27's def line.
+    block 2 (in pin, after ctx["gate"] = ...): item 54 inserts the 4 practice_request lines; item 27 inserts the
+            3 regime_policy lines. Taken: item 54's, then item 27's. Neither reads what the other writes;
+            _ctx_digest hashes the dict (sha256_obj), and practice_pregrade raises before regime_policy is set.
+    block 3 (after the Chapter 13 child's end, before check_and_decide): item 54 inserts grade_practice_candidate;
+            item 27 inserts _prior_rejected_regime ... (its regime helpers). Taken: item 54's, then item 27's,
+            with one blank line between the two methods (git merge-file had dropped it).
+  No block is a real conflict: no line is changed by both items. Nothing was left to the lead.
+
+git apply --check -v --whitespace=error-all package_i27_land.diff on a fresh 7ce344e tree after git apply package_i54_land.diff:
+no offset, no fuzz, no warning; then git apply. sha256 and line count after:
+3d4b1a5fed1f34edfe9dddc69790b2856e8c9567c8b368b3985862478e82222d  agents/watcher_loop.py
+815590e87ccbfa7ea752021452930fc2fcfc98cd17a6d0806cfcfb40559eab30  tests/test_watcher_loop_lane_a.py
+1a17171554fe1ce36e4cf91d6640997824f25b23be45b78c193353bca33310ed  tests/test_b140_loop_staged_name.py
+5708548c02d72cbffb82688128b94b73ca518ad702953f79738b5fff2d69e393  tests/test_loop_entry_replay.py
+70db205118f4eadce14aa11cfcbc773827f9edb9e0477878a0d4f5fbf840ef33  watcher_policies.json
+  3075  agents/watcher_loop.py
+  3452  tests/test_watcher_loop_lane_a.py
+  1006  tests/test_b140_loop_staged_name.py
+   854  tests/test_loop_entry_replay.py
+   223  watcher_policies.json
+
+3. Added and removed lines, file by file (own script: the + and - lines of each diff, compared as multisets)
+------------------------------------------------------------------------------------------------------------
+### package_i27_land.diff against package_i27_ans2.diff
+file | s819a +/- (hunks) | this diff +/- (hunks) | added lines equal | removed lines equal | lines that differ
+agents/watcher_loop.py | +496/-44 (25) | +496/-44 (25) | True | True | 0
+tests/test_b140_loop_staged_name.py | +91/-4 (6) | +91/-4 (6) | True | True | 0
+tests/test_loop_entry_replay.py | +232/-46 (4) | +232/-46 (4) | True | True | 0
+tests/test_watcher_loop_lane_a.py | +1342/-9 (9) | +1342/-9 (9) | True | True | 0
+watcher_policies.json | +4/-0 (1) | +4/-0 (1) | True | True | 0
+files only in one diff: []
+TOTAL lines that differ: 0
+
+### package_i27_on_head.diff against package_i27_ans2.diff
+file | s819a +/- (hunks) | this diff +/- (hunks) | added lines equal | removed lines equal | lines that differ
+agents/watcher_loop.py | +496/-44 (25) | +496/-44 (25) | True | True | 0
+tests/test_b140_loop_staged_name.py | +91/-4 (6) | +91/-4 (6) | True | True | 0
+tests/test_loop_entry_replay.py | +232/-46 (4) | +232/-46 (4) | True | True | 0
+tests/test_watcher_loop_lane_a.py | +1342/-9 (9) | +1342/-9 (9) | True | True | 0
+watcher_policies.json | +4/-0 (1) | +4/-0 (1) | True | True | 0
+files only in one diff: []
+TOTAL lines that differ: 0
+
+The same check on whole files: (base->final) minus (base->item 27) and (base->final) minus (base->item 54), with difflib:
+  agents/watcher_loop.py
+    over item 54: s819a +497 -45 ; on base(b) +497 -45 
+    over item 27: s819a +267 -18 ; on base(b) +267 -18 
+  tests/test_watcher_loop_lane_a.py
+    over item 54: s819a +1342 -9 ; on base(b) +1342 -9 
+    over item 27: s819a +1 -1 ; on base(b) +1 -1 
+  tests/test_b140_loop_staged_name.py
+    over item 54: s819a +91 -4 ; on base(b) +91 -4 
+    over item 27: s819a +14 -1 ; on base(b) +14 -1 
+  tests/test_loop_entry_replay.py
+    over item 54: s819a +232 -46 ; on base(b) +232 -46 
+    over item 27: s819a +0 -0 ; on base(b) +0 -0 
+  watcher_policies.json
+    over item 54: s819a +4 -0 ; on base(b) +4 -0 
+    over item 27: s819a +0 -0 ; on base(b) +0 -0 
+  (difflib counts one more +/- line in watcher_loop.py than git's numstat 496/44; git and difflib pair lines differently.)
+
+4. Every line of the diff that differs from s819a's
+---------------------------------------------------
+Added lines that differ: 0. Removed lines that differ: 0. Count in an inventory that differs: 0.
+What differs are the line numbers of the hunk headers and 7 context lines (7 on each side below), all item 54's neighbouring lines; package_i27_on_head.diff differs in nothing.
+Hunk headers that differ (left s819a, right this diff):
+5,26c5,26
+< @@ -364,7 +376,7 @@
+< @@ -391,7 +403,7 @@
+< @@ -912,7 +924,8 @@
+< @@ -945,7 +958,7 @@
+< @@ -1177,15 +1190,15 @@
+< @@ -1198,12 +1211,21 @@
+< @@ -1240,6 +1262,100 @@
+< @@ -1447,23 +1563,38 @@
+< @@ -1479,11 +1610,33 @@
+< @@ -1493,20 +1646,48 @@
+< @@ -1519,10 +1700,58 @@
+< @@ -1615,9 +1844,15 @@
+< @@ -1730,6 +1965,9 @@
+< @@ -1793,18 +2031,192 @@
+< @@ -1822,24 +2234,42 @@
+< @@ -2105,6 +2535,9 @@
+< @@ -2152,11 +2585,11 @@
+< @@ -2201,7 +2634,17 @@
+< @@ -2233,8 +2676,13 @@
+< @@ -2247,7 +2695,7 @@
+< @@ -2257,7 +2705,7 @@
+< @@ -2271,7 +2719,11 @@
+---
+> @@ -425,7 +437,7 @@
+> @@ -452,7 +464,7 @@
+> @@ -973,7 +985,8 @@
+> @@ -1006,7 +1019,7 @@
+> @@ -1247,15 +1260,15 @@
+> @@ -1268,12 +1281,21 @@
+> @@ -1310,6 +1332,100 @@
+> @@ -1565,23 +1681,38 @@
+> @@ -1597,11 +1728,33 @@
+> @@ -1611,20 +1764,48 @@
+> @@ -1644,10 +1825,58 @@
+> @@ -1747,9 +1976,15 @@
+> @@ -1866,6 +2101,9 @@
+> @@ -1973,18 +2211,192 @@
+> @@ -2002,24 +2414,42 @@
+> @@ -2340,6 +2770,9 @@
+> @@ -2392,11 +2825,11 @@
+> @@ -2441,7 +2874,17 @@
+> @@ -2476,8 +2919,13 @@
+> @@ -2490,7 +2938,7 @@
+> @@ -2500,7 +2948,7 @@
+> @@ -2514,7 +2962,11 @@
+29,33c29,33
+< @@ -768,6 +823,12 @@
+< @@ -791,7 +852,6 @@
+< @@ -800,19 +860,35 @@
+< @@ -847,7 +923,8 @@
+< @@ -880,6 +957,16 @@
+---
+> @@ -772,6 +827,12 @@
+> @@ -804,7 +865,6 @@
+> @@ -813,19 +873,35 @@
+> @@ -860,7 +936,8 @@
+> @@ -893,6 +970,16 @@
+
+Context lines that differ (left s819a, right this diff; cut at 150 characters):
+24c24
+<      return f"Step 5 argv lacks --diagnostics-level {LOOP_DIAGNOSTICS_LEVEL}"
+---
+>      return None
+133,135c133,135
+<                 "c13_interface": self.c13_iface, "labels": labels}
+<          if gate_out is not None:
+<              ctx["gate"] = self._gate_ctx(gate_out)
+---
+>              ctx["practice_request"] = self.practice_request
+>              if candidate is None and prev is not None and practice_pregrade(ctx, self.ws) is None:
+>                  raise LoopRefusal("PRACTICE_RELEASE_UNSETTLED", "prior grade or release is unproven")
+139,140c139,140
+<              return "c13_rc", {"rc": rc}
+<          return None
+---
+>          finally:
+>              self.claim.release()
+204c204
+<              sc, why = self.readback(cdir, ctx, frc)
+---
+>              sc, why = self.readback(cdir, ctx, frc, steps=dec["steps"])
+
+5. Item 17's count map in tests/test_b140_loop_staged_name.py (own recount, the test's own rule written again, the test not run)
+-------------------------------------------------------------------------------------------------------------------
+Each tree: the (function, code) sites of every LoopRefusal, print and self.out in agents/watcher_loop.py, against
+COVERED + NO_VERSION_VALUE read from the test file with ast.literal_eval; the other raises against CAUGHT_VALUE_ERRORS + RECORD_REFUSED.
+  7ce344e:              COVERED 16 NO_VERSION_VALUE 40 overlap set() others equal: True sites 66 keys 56 
+  + item 54:            COVERED 20 NO_VERSION_VALUE 48 overlap set() others equal: True sites 83 keys 68 
+  + item 27:            COVERED 20 NO_VERSION_VALUE 49 overlap set() others equal: True sites 86 keys 69 
+  + item 54 + item 27:  COVERED 24 NO_VERSION_VALUE 57 overlap set() others equal: True sites 103 keys 81 
+  No DIFF line: every count in the merged map equals the code. 66 + 17 (item 54) + 20 (item 27) = 103.
+  Merged entries both items touch: none. Item 54 adds (run_steps, self.out) 1 and its PRACTICE_* entries, and
+  (checkpoint_from_step5, CHECKPOINT_MISMATCH) 1 -> 2; item 27 moves (reconcile, WAITING_APPROVAL) and
+  (write_pending, self.out) to COVERED at 2, (run, self.out) 2 -> 3, and adds its own entries.
+
+6. Lane A's planted faults (they change the first match of a text)
+------------------------------------------------------------------
+MA24 found_final True count a/b/f [1, 1, 1] func a/b/f ['reconcile', 'reconcile', 'reconcile']
+MA25 found_final True count a/b/f [1, 1, 1] func a/b/f ['_approval_preamble', '_approval_preamble', '_approval_preamble']
+MA57 found_final False count a/b/f [0, 0, 0] func a/b/f [None, None, None]
+MA88 found_final True count a/b/f [1, 0, 1] func a/b/f ['_reconcile_seal', None, '_reconcile_seal']
+mutants on watcher_loop: 76 pairs 78 first-hit context changed 4
+  The first match of 74 of 78 texts has the same 300 characters around it as on one of the two one-item trees.
+  MA24, MA25, MA88: their text occurs once, in the same function; only item 54's neighbouring lines differ.
+  MA57: no text on any tree, also on main (READY limit 14). l146a N3 (MA67, MA75, MA76, MA77): still the first match.
+
+7. Item 59 (before/package_i59_land.diff)
+-----------------------------------------
+  Shares one file with item 27: watcher_policies.json (item 59 :14, +4 lines; item 27 :198, +4 lines). On 7ce344e +
+  item 59, package_i27_on_head.diff checks clean but with 'Hunk #1 succeeded at 202 (offset 4 lines)' in watcher_policies.json.
+  Item 59 does not apply on 7ce344e + item 54 (tests/test_why_report_flags.py:1870), as item 54's REFIT_BEHIND_59.md expects.

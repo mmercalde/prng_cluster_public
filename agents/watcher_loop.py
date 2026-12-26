@@ -7,7 +7,7 @@ histories, checkpoint, cycle, decision, restart, workspace claim, child liveness
 seal_k; lane B: the bound approval route). Owner rulings 2026-11-30 govern over the plan:
   - no manual approval as the normal path (OWNER_RULING_no_manual_approval_20261130.txt): the loop
     runs [6] every cycle (predict, seal, grade). --approve-loop / --reject-loop are kept only as a
-    test hook and emergency override, and a request reaches them only from a bound replay fixture.
+    test hook and emergency override for bound replay requests.
   - Q12 = yes: Chapter 13 requests written during the loop are RECORD-ONLY (Chapter 13
     --approval-requests audit_only --audit-request-path, lane G). Fallback when those flags are
     absent: the loop refuses to start while an actionable request is pending, and a cycle whose
@@ -16,7 +16,8 @@ seal_k; lane B: the bound approval route). Owner rulings 2026-11-30 govern over 
     allow the learning loop to pass retraining requests to the existing approval system." Chapter 13
     still writes a record. With trigger_approver.retrain = watcher a practice cycle hands it to
     WATCHER's approver (_watcher_retrain); at person nothing changes. Real draws need the owner's separate word.
-  - the regime route (Steps 1-6) waits for item 7: a v1 step list holds only 3, 5 and 6.
+  - Item 27 can record a full-rerun request for review in replay. Dispatch requires the
+    Step 1 child dataset and Step 2 pin contracts.
 Beta X-ITEM6-PLAN R3 required gates are closed here: one claim at a fixed path (Q1), the
 Chapter 13 child journaled like step children (Q1), grade-call recovery by pinned identity (Q1),
 terminal and approval records before generic rows (Q1), the selected grade read from Chapter 13's
@@ -30,6 +31,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 import time
@@ -61,8 +63,18 @@ COOLDOWN_NAME = ".chapter13_cooldown_state.json"  # c13t:56
 
 # The loop-scoped list encoding (plan §3.1a): only these keys, only with run_step(_loop=...).
 LOOP_LIST_KEYS = frozenset({"seal_k"})
-# v1 step lists (owner 2026-11-30: regime route waits for item 7)
+# Legacy step lists and the exact full-rerun proposal available in opted-in replay.
 V1_ALLOWED_STEPS = (3, 5, 6)
+FULL_REPLAY_STEPS = (1, 2, 3, 4, 5, 6)
+REGIME_ORIGIN = "chapter13_regime"
+REGIME_POLICY = "loop_regime_search"
+REGIME_DISPATCH_UNAVAILABLE = "REGIME_DISPATCH_UNAVAILABLE"
+# Why a regime day is graded and sealed with [6] and no proposal is made.
+REGIME_HOLDS = {
+    "REGIME_POLICY_CHANGED": "watcher_policies.json changed after this cycle started",
+    "REGIME_EXECUTION_SET": "the workspace names another node; a full rerun requires localhost",
+    "REGIME_HISTORIES_REQUIRED": "pinned histories are missing (--loop-histories pinned)"}
+REGIME_PREV_UNKNOWN = "unknown"     # the link to an earlier rejection could not be worked out
 # Step 5 report level the loop always passes (owner ruling 2026-11-30 evening, item 1,
 # logs/e2e_session/OWNER_RULING_evening_diagnostics_frontier_20261130.txt; closes the 2026-11-23
 # ruling "full diagnostics by default", OWNER_RULING_defaults_20261123.txt item 3). WATCHER drops it
@@ -370,8 +382,12 @@ def step5_argv_problem(argv):
 
 PRACTICE_SCHEMA = "tfm.practice_loop.v1"
 PRACTICE_GRADE_RECOVERY = (
-    "Start a new practice workspace with made-up draws and leave the old workspace as it is."
+    "Start a new practice workspace with made-up draws and leave the old workspace as it is. "
+    "Command: python3 scripts/practice/run_practice_loop.py setup, with new folders for --workspace "
+    "and --private and the other options as in the first setup."
 )
+PRACTICE_RECOVERY_REASONS = ("grade_without_decision", "step_failed", "interrupted", "partial_seal",
+                             "readback_mismatch")
 
 
 def practice_stop_path(root):
@@ -440,7 +456,7 @@ def practice_pregrade(ctx, ws):
     return None
 
 
-def decision_unbound(ctx, dec, marker):
+def decision_unbound(ctx, dec, marker, *, allow_full=False):
     """Attack s26e R1, N-b, N-c (ii): the one check that a saved decision may become steps. Used by
     _advance (resume 'run', run6_after_reject), write_pending, and _pending_unbound (reconcile with
     a pending.json, approve, reject). Returns {} when bound, else {check: detail}; the key
@@ -467,7 +483,7 @@ def decision_unbound(ctx, dec, marker):
         bad["decision_cycle_id"] = (dec.get("cycle_id"), ctx.get("cycle_id"))
     steps = dec.get("steps")
     try:
-        validate_steps(steps if isinstance(steps, list) else [])
+        validate_steps(steps if isinstance(steps, list) else [], allow_full=allow_full)
         if dec.get("needs_approval") is not True and steps != [6] and \
                 not gate_rebuild_bound(ctx, dec):
             bad["step_rule"] = {"steps": steps, "needs_approval": dec.get("needs_approval"),
@@ -988,7 +1004,8 @@ def seal_class(ws, ctx, boundary):
     line and nothing unexplained after the pre-seal boundary (and no open tail at all when Step 6
     was never dispatched). PARTIAL_SEAL: anything else (a line without receipt, some arms only, two
     lines for one arm, an open tail, a torn or malformed line after the boundary, a changed prefix).
-    FOREIGN_SEAL: a record for this target after the boundary carrying another dataset identity."""
+    FOREIGN_SEAL: a record for this target after the boundary carrying another dataset identity;
+    anywhere in the ledger when the boundary is gone, so that no draw is sealed twice (limit 36)."""
     import pool_contract as PC
     entries = PC.read_ledger(ws.ledger)
     rc = PC.read_receipts(ws.receipts)
@@ -1021,7 +1038,7 @@ def seal_class(ws, ctx, boundary):
                 "receipt": (lineno, lsha) in rc, "abstain": bool(obj.get("abstain")),
                 "w2_input": obj.get("w2_input"), "dataset_version_id": obj.get("dataset_version_id"),
                 "dataset_sha256": obj.get("dataset_sha256"), "arm_id": obj["arm_id"]})
-        elif after is not None and lineno > after:
+        elif lineno > after if after is not None else same_target:     # no boundary: any such line
             if same_target and not same_ds:
                 foreign.append({"ledger_line": lineno, "arm_id": obj.get("arm_id"),
                                 "dataset_sha256": obj.get("dataset_sha256"),
@@ -1262,17 +1279,17 @@ def check_grade(ctx, res, ws, workspace_pending=False):
     return None
 
 
-def decide(ctx, res, fixture_req, result_sha256=None):
-    """Pure (plan §3.2 step 3; owner 2026-11-30): [6] every cycle; a bound replay fixture request
-    is the only route to a longer list, and it needs approval. Under BOOTSTRAP a Chapter 13
-    request is audit-only and never changes the list; since the owner's amendment of 2026-12-25,
-    1:21 PM, _watcher_retrain may hand it to WATCHER's approver before this [6] runs.
-    [ITEM7 U3] The one other longer list: a
-    context whose gate block says rebuild runs (3, 5, 6) with no approval (origin gate_rebuild);
-    check_and_decide stops the cycle when a fixture request meets a gate rebuild."""
+def decide(ctx, res, fixture_req, result_sha256=None, *, regime=None,
+           regime_not_proposed=None, regime_conflict=None):
+    """Build the cycle decision from its verified replay request or gate context. Since the owner's
+    amendment of 2026-12-25, 1:21 PM, _watcher_retrain may hand a Chapter 13 request to WATCHER's
+    approver before a [6] runs; the list itself stays as decided here."""
     steps, needs, origin = [6], False, "routine"
     gate = ctx.get("gate") if isinstance(ctx.get("gate"), dict) else None
-    if fixture_req is not None:
+    if regime is not None:
+        steps, needs, origin = list(FULL_REPLAY_STEPS), True, regime["origin"]
+        fixture_req = {"request_id": regime["request_id"]}
+    elif fixture_req is not None:
         steps, needs, origin = list(fixture_req["steps"]), True, "replay_fixture"
     elif gate is not None and gate.get("rebuild") is True:      # [ITEM7 U3] gate-applied rebuild
         steps, needs, origin = list(GATE_REBUILD_STEPS), False, GATE_ORIGIN
@@ -1285,12 +1302,21 @@ def decide(ctx, res, fixture_req, result_sha256=None):
          "request_id": fixture_req.get("request_id") if fixture_req else None,
          "c13_outcome": res.get("outcome"), "c13_result_sha256": result_sha256,
          "audit_request_ref": audit, "context_sha256": ctx["context_sha256"]}
+    if regime is not None:
+        d["regime_search"] = regime
+    if regime_not_proposed is not None:
+        d["regime_not_proposed"] = regime_not_proposed
+    if regime_conflict is not None:
+        d["regime_conflict"] = regime_conflict
     d["decision_sha256"] = sha256_obj(d)
     return d
 
 
-def validate_steps(steps):
+def validate_steps(steps, *, allow_full=False):
     s = list(steps)
+    if (allow_full and isinstance(steps, list) and tuple(s) == FULL_REPLAY_STEPS
+            and all(type(step) is int for step in s)):
+        return s
     if not s or any(isinstance(x, bool) or x not in V1_ALLOWED_STEPS for x in s) or \
             s != sorted(set(s)) or s[-1] != 6:
         raise LoopRefusal("STEPS_NOT_ALLOWED_V1",
@@ -1325,6 +1351,100 @@ def fixture_request(pinned_fixture_path, graded_draw):
             validate_steps(r.get("steps") or [])
             return r
     return None
+
+
+def read_owned_json(path, *, strict=False):
+    """Read and hash the same bytes from a named workspace file. strict: an error of the reading
+    (not a missing file, not a malformed one) is raised."""
+    if _real(path) != path:
+        return None, None
+    try:
+        raw = Path(path).read_bytes()
+        obj = json.loads(raw)
+    except (OSError, ValueError) as e:
+        if strict and isinstance(e, OSError) and not isinstance(e, (FileNotFoundError, IsADirectoryError)):
+            raise
+        return None, None
+    return (obj, sha256_bytes(raw)) if isinstance(obj, dict) else (None, None)
+
+
+def replay_regime_policy(ws):
+    if ws.marker.get("mode") != "replay":
+        return None
+    policy, digest = read_owned_json(os.path.join(ws.root, "watcher_policies.json"))
+    section = (policy or {}).get(REGIME_POLICY)
+    if isinstance(section, dict) and section.get("mode") == "replay":
+        return {"sha256": digest}
+    return None
+
+
+def regime_grade_eligible(ctx, res):
+    """Additional eligibility for a full replay after the ordinary grade check."""
+    sealed = res.get("sealed") or {}
+    grade = sealed.get("due_grade") or {}
+    return (ctx["expected_seal"]["kind"] == "record" and sealed.get("grades_written") is True
+            and sealed.get("counted_due_new") is True and grade.get("newly_written") is True
+            and grade.get("arm_id") == ctx["primary_arm"]
+            and grade.get("state") in ("GRADED_HIT", "GRADED_MISS"))
+
+
+def regime_trigger(ctx, res):
+    """Return the producer's typed trigger only for a newly counted primary grade."""
+    if res.get("outcome") not in C13_REQUEST_OUTCOMES or not regime_grade_eligible(ctx, res):
+        return None
+    result = res.get("result")
+    steps = result.get("steps") if isinstance(result, dict) else None
+    trigger = steps.get("triggers") if isinstance(steps, dict) else None
+    if (isinstance(trigger, dict) and trigger.get("should_trigger") is True
+            and trigger.get("trigger_type") == "regime_shift"
+            and trigger.get("action") == "full_pipeline"):
+        return trigger
+
+
+def regime_audit(ws, cdir, ctx, res, trigger):
+    """Bind the audit bytes to the successful journaled invocation and its durable grade."""
+    path = os.path.join(cdir, "c13_request_audit_only.json")
+    audit, digest = read_owned_json(path)
+    ref = res.get("approval_request")
+    invocation = res.get("invocation")
+    if not isinstance(ref, dict) or not audit or not isinstance(invocation, dict):
+        raise LoopRefusal("REGIME_AUDIT_UNBOUND", "missing audit or invocation evidence")
+    request = audit.get("request_id")
+    pid = invocation.get("pid")
+    if (not isinstance(request, str) or not request or type(pid) is not int or pid < 1
+            or ref != {"path": path, "sha256": digest, "request_id": request,
+                       "status": C13_AUDIT_STATUS, "mode": C13_AUDIT_STATUS}
+            or audit.get("schema") != "tfm.c13.audit_only_request.v1"
+            or audit.get("status") != C13_AUDIT_STATUS or audit.get("record_only") is not True
+            or audit.get("audit_context") != {"loop_cycle_id": ctx["cycle_id"]}
+            or audit.get("action_requested") != "full_pipeline"
+            or audit.get("evaluation") != trigger or audit.get("pid") != pid
+            or invocation.get("cwd") != ws.root):
+        raise LoopRefusal("REGIME_AUDIT_UNBOUND", "audit identity does not match the result")
+    call, _ = read_owned_json(os.path.join(cdir, "grade_call.json"))
+    call_argv = (call or {}).get("argv")
+    argv = invocation.get("argv")
+    tail = grade_argv(ctx, cdir, [])
+    children = child_states(os.path.join(cdir, "children.jsonl"))
+    matches = [e for e in children.values() if e.get("kind") == "c13"
+               and e.get("step") == "grade" and e.get("state") == "ended"
+               and e.get("rc") == 0 and e.get("pid") == pid and e.get("argv") == call_argv]
+    if (not isinstance(call_argv, list) or call_argv[-len(tail):] != tail
+            or not isinstance(argv, list) or argv[-len(tail):] != tail
+            or argv != call_argv[-len(argv):]
+            or call.get("argv_sha256") != sha256_obj(call_argv) or len(matches) != 1):
+        raise LoopRefusal("REGIME_AUDIT_UNBOUND", "grading invocation does not match the journal")
+    grade = res["sealed"]["due_grade"]
+    keys = set(grade) - {"newly_written"}
+    durable = [g for g in find_durable_grade(ctx, ws.grades)
+               if isinstance(g.get("target"), dict)
+               and all(g["target"].get(k) == v for k, v in ctx["graded_draw"].items())
+               and g.get("in_hit_rate") is True
+               and g.get("line_sha256") == ctx["expected_seal"]["line_sha256"]
+               and all(g.get(k) == grade[k] for k in keys)]
+    if len(durable) != 1:
+        raise LoopRefusal("REGIME_AUDIT_UNBOUND", "the audited primary grade is not unique")
+    return request
 
 
 # --------------------------------------------------------------------------- histories ----
@@ -1571,7 +1691,7 @@ class LoopRunner:
             if st in HANDING_STATES or st == ABANDONED_BEFORE_GRADE:
                 return "new", None
             reason = cy.get("reason")
-            advice = (PRACTICE_GRADE_RECOVERY if self.practice_request and reason in ("grade_without_decision", "step_failed", "interrupted")
+            advice = (PRACTICE_GRADE_RECOVERY if self.practice_request and reason in PRACTICE_RECOVERY_REASONS
                       else "operator decides")
             raise LoopRefusal("LATEST_CYCLE_STOPPED",
                               f"{os.path.basename(cdir)} STOPPED {reason}; {advice}")
@@ -1582,23 +1702,38 @@ class LoopRunner:
         if ctx is None:
             self._terminal(cdir, None, ABANDONED_BEFORE_GRADE, "no context")
             return "new", None
+        dec = self._read_or_refuse(cdir, "decision.json")
         ap, _ = read_json(os.path.join(cdir, "approval.json"))
         if ap is not None:
-            return self._reconcile_approval(cdir, ctx, ap)
+            return self._reconcile_approval(cdir, ctx, ap, dec)
         pend, perr = read_json(os.path.join(cdir, "pending.json"))
-        dec, _ = read_json(os.path.join(cdir, "decision.json"))
         if pend is not None or perr not in ("missing",):
-            bad = self._pending_unbound(cdir, ctx, dec, pend)
+            try:
+                bad = self._pending_unbound(cdir, ctx, dec, pend, check_policy=False)
+            except LoopRefusal as e:
+                if e.code == "CYCLE_RECORD_UNREADABLE":
+                    raise
+                self._terminal(cdir, ctx, STOPPED, e.code, detail=e.detail)
+                return "stop", e.code
             if bad:
                 self._terminal(cdir, ctx, STOPPED, "binding_mismatch", detail=bad)
                 return "stop", "binding_mismatch"
+            if isinstance(dec, dict) and dec.get("regime_search"):
+                raise LoopRefusal("WAITING_APPROVAL",
+                                  self._regime_waiting_msg(os.path.basename(cdir),
+                                                           pend.get("request_id"), dec))
             raise LoopRefusal("WAITING_APPROVAL", f"{os.path.basename(cdir)} request "
                                                   f"{pend.get('request_id')}")
         if dec is not None:
             if dec.get("needs_approval"):
                 return "resume", "pending"
+            if ctx.get("regime_policy") and self._decision_refused(cdir, ctx, dec):
+                return "stop", "binding_mismatch"
             return self._reconcile_seal(cdir, ctx, dec)
-        res, rerr = read_json(os.path.join(cdir, "c13_result.json"))
+        sealed = self._seal_without_decision(cdir, ctx)
+        if sealed:
+            return "stop", sealed
+        res = self._read_or_refuse(cdir, "c13_result.json")
         if res is not None:
             return "resume", "decide"
         if os.path.isfile(os.path.join(cdir, "grade_call.json")):
@@ -1614,11 +1749,33 @@ class LoopRunner:
         self._terminal(cdir, ctx, ABANDONED_BEFORE_GRADE, "pinned only")
         return "new", None
 
+    def _read_or_refuse(self, cdir, name):
+        """One read of a cycle record, parsed from the same bytes. None when it is missing or
+        malformed; an error of the reading is refused, not "lost" (Beta X-M1-ITEM27 R1, finding 2)."""
+        p = Path(cdir, name)
+        try:
+            return json.loads(p.read_bytes().decode("utf-8")) if p.is_file() else None
+        except ValueError:
+            return None
+        except OSError as e:
+            raise self._record_refused(cdir, p, e)
+
+    def _c13_or_refuse(self, cdir):
+        """read_owned_json of c13_result.json, with the refusal of _read_or_refuse (limit 35)."""
+        p = os.path.join(cdir, "c13_result.json")
+        try:
+            return read_owned_json(p, strict=True)
+        except OSError as e:
+            raise self._record_refused(cdir, p, e)
+
     def _audit_ref(self, cdir):
         p = os.path.join(cdir, "c13_request_audit_only.json")
-        return {"path": p, "sha256": sha256_file(p)} if os.path.isfile(p) else None
+        try:
+            return {"path": p, "sha256": sha256_file(p)} if os.path.isfile(p) else None
+        except OSError as e:                    # before the terminal record (finding 4)
+            raise self._record_refused(cdir, p, e)
 
-    def _pending_unbound(self, cdir, ctx, dec, pend):
+    def _pending_unbound(self, cdir, ctx, dec, pend, *, check_policy=False):
         if pend is None:
             return {"pending": "unreadable"}
         want = {"cycle_id": ctx["cycle_id"], "context_sha256": ctx["context_sha256"],
@@ -1628,20 +1785,48 @@ class LoopRunner:
         body = {k: v for k, v in pend.items() if k != "request_sha256"}
         if pend.get("request_sha256") != sha256_obj(body):
             bad["request_sha256"] = (pend.get("request_sha256"), sha256_obj(body))
-        bad.update(decision_unbound(ctx, dec, self.ws.marker))    # attack s26e R1: one check
+        if (dec or {}).get("regime_search") is not None:
+            for k in ("origin", "request_id"):
+                if pend.get(k) != (dec or {}).get(k):
+                    bad[k] = (pend.get(k), (dec or {}).get(k))
+            if pend.get("schema") != SCHEMA_PENDING:
+                bad["schema"] = "pending schema mismatch"
+        bad.update(self._decision_binding(cdir, ctx, dec, check_policy=check_policy))
         return bad
+
+    def _decision_binding(self, cdir, ctx, dec, *, check_policy=False):
+        # The legacy rule still applies if the cycle never opted into regime replay.
+        allow_full = isinstance(ctx, dict) and bool(ctx.get("regime_policy"))
+        bad = decision_unbound(ctx, dec, self.ws.marker, allow_full=allow_full)
+        if (allow_full and isinstance(dec, dict) and dec.get("steps") == list(FULL_REPLAY_STEPS)
+                and dec.get("needs_approval") is not True):
+            bad["regime_source"] = "full replay requires person approval"
+        if bad or not allow_full:
+            return bad
+        res, digest = self._c13_or_refuse(cdir)
+        if res is None:
+            return {"regime_source": "grading result unreadable"}
+        bound = self._replay_decision(cdir, ctx, res, digest, saved=dec,
+                                      check_policy=check_policy, emit_notice=False)
+        return {} if bound == dec else {"regime_source": "saved decision differs from its source"}
 
     def _decision_refused(self, cdir, ctx, dec):
         """Attack s26e R1: before a saved decision becomes steps or a pending.json. Refused =
         cycle STOPPED with the code as reason; no step, no pending.json. Returns 1 or None."""
-        bad = decision_unbound(ctx, dec, self.ws.marker)
+        try:
+            bad = self._decision_binding(cdir, ctx, dec, check_policy=False)
+        except LoopRefusal as e:
+            if e.code == "CYCLE_RECORD_UNREADABLE":
+                raise
+            self._terminal(cdir, ctx, STOPPED, e.code, detail=e.detail)
+            return 1
         if not bad:
             return None
         self._terminal(cdir, ctx, STOPPED, unbound_code(bad), detail=bad)
         return 1
 
     def _reconcile_seal(self, cdir, ctx, dec):
-        bnd, _ = read_json(os.path.join(cdir, "pre_seal.json"))
+        bnd = self._read_or_refuse(cdir, "pre_seal.json")
         sc = seal_class(self.ws, ctx, bnd)
         if sc["class"] == UNSEALED:
             return "resume", "run"
@@ -1661,10 +1846,64 @@ class LoopRunner:
                        else "readback_mismatch", seal=sc)
         return "stop", "partial_seal"
 
-    def _reconcile_approval(self, cdir, ctx, ap):
+    def _seal_without_decision(self, cdir, ctx):
+        """decision.json is lost: ask seal_class before the decision is made again, so that no draw is
+        sealed twice (attack s776a B2), also when pre_seal.json is lost (read s792a B1). Returns None
+        when nothing was sealed (the restart goes on as before), else the reason of the stop."""
+        bad, bnd = os.path.join(cdir, "pre_seal.json"), None
+        try:
+            if os.path.lexists(bad):
+                bnd, berr = read_json(bad)
+                if not bnd:
+                    raise ValueError(berr or "is empty")
+            sc = seal_class(self.ws, ctx, bnd)
+            if sc["class"] == UNSEALED:
+                grown = _ledger_stats(self.ws.receipts)["bytes"] - bnd["receipts"]["bytes"] if bnd else 0
+                if grown:
+                    bad = self.ws.ledger if grown > 0 else self.ws.receipts
+                    raise ValueError("the receipts file changed after Step 6 was started, but the "
+                                     "ledger shows no seal")
+                return None
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+            raise self._record_refused(cdir, getattr(e, "filename", None) or bad, e)
+        reason, what = {
+            PARTIAL_SEAL: ("partial_seal", "the ledger does not show one clean seal for this cycle"),
+            FOREIGN_SEAL: ("readback_mismatch",
+                           "the ledger holds a seal for this draw from another dataset version"),
+        }.get(sc["class"], ("grade_without_decision",
+                            "the ledger already holds this cycle's finished seal"))
+        self._terminal(cdir, ctx, STOPPED, reason, seal=sc,
+                       audit_request_ref=self._audit_ref(cdir))
+        go_on = (PRACTICE_GRADE_RECOVERY if self.practice_request else
+                 "The loop can go on only in a new workspace (scripts/make_loop_workspace.py).")
+        self.out(f"decision.json is missing or cannot be read, and {what}.\n"
+                 "Step 6 was not run again, and the cycle was not completed on a guess.\n"
+                 "This workspace is stopped for good: every later start is refused, and no command "
+                 "clears it.\n"
+                 "Delete and edit nothing in it. Show the operator this cycle's cycle.json. "
+                 + go_on)
+        return reason
+
+    def _record_refused(self, cdir, path, e):
+        """The refusal for a record that must be put right first; names the file. Nothing is written."""
+        again, otherwise = "start --loop again", ""
+        if self.practice_request:                 # --loop refuses a practice workspace
+            again = "run scripts/practice/run_practice_loop.py run again"
+            otherwise = f"\nIf the file cannot be put right: {PRACTICE_GRADE_RECOVERY}"
+        return LoopRefusal(
+            "CYCLE_RECORD_UNREADABLE",
+            f"{os.path.basename(cdir)}: {path}: {type(e).__name__}: {e}\n"
+            "The loop needs this file to go on with this draw. After this error no step was run and "
+            "nothing was written.\n"
+            "First: if decision.json and pre_seal.json were there before, they must both be whole. A "
+            "start that finds a seal but no whole decision.json can stop this workspace for good. "
+            "Do not delete either file.\n"
+            f"Then: Put {path} back exactly as it was, or make it readable again, and {again} "
+            f"with the same options as before. Until then every start is refused.{otherwise}")
+
+    def _reconcile_approval(self, cdir, ctx, ap, dec):
         st = ap.get("state")
-        bnd, _ = read_json(os.path.join(cdir, "pre_seal.json"))
-        dec, _ = read_json(os.path.join(cdir, "decision.json"))
+        bnd = self._read_or_refuse(cdir, "pre_seal.json")
         if st == A_RUNNING:
             if pid_alive(ap.get("pid"), ap.get("pid_start")):
                 raise LoopRefusal("APPROVAL_STILL_RUNNING", f"pid {ap.get('pid')}")
@@ -1764,9 +2003,15 @@ class LoopRunner:
         refs = seal_refs(sc)
         prim = refs[ctx["primary_arm"]]
         hand = dict(prim, arm=ctx["primary_arm"], target=ctx["target_draw"])
+        extra = {}
+        if isinstance(dec, dict):
+            for k in ("regime_not_proposed", "regime_conflict"):
+                if dec.get(k) is not None:
+                    extra[k] = dec[k]
         return self._terminal(cdir, ctx, state, "sealed", seal_refs=refs, hand_on=hand,
                               decision_sha256=(dec or {}).get("decision_sha256"),
-                              audit_request_ref=(dec or {}).get("audit_request_ref"), **kw)
+                              audit_request_ref=(dec or {}).get("audit_request_ref"),
+                              **extra, **kw)
 
     # ----------------------------------------------------------- pin ----
     def _new_cycle_dir(self):
@@ -1883,6 +2128,9 @@ class LoopRunner:
             ctx["practice_request"] = self.practice_request
             if candidate is None and prev is not None and practice_pregrade(ctx, self.ws) is None:
                 raise LoopRefusal("PRACTICE_RELEASE_UNSETTLED", "prior grade or release is unproven")
+        regime_policy = replay_regime_policy(self.ws)
+        if regime_policy is not None:
+            ctx["regime_policy"] = regime_policy
         ctx["params"] = self._params(ctx)
         ctx["context_sha256"] = _ctx_digest(ctx)
         if self._binding_new:
@@ -1957,7 +2205,7 @@ class LoopRunner:
             latest = self.latest()
             what, phase = self.reconcile(latest)
             if what == "stop":
-                advice = PRACTICE_GRADE_RECOVERY if phase == "grade_without_decision" else "operator decides"
+                advice = PRACTICE_GRADE_RECOVERY if phase in PRACTICE_RECOVERY_REASONS else "operator decides"
                 raise LoopRefusal("PRACTICE_GRADE_INTERRUPTED", f"{latest}: {phase}; {advice}")
             if what == "resume":
                 ctx, _ = read_json(Path(latest) / "context.json")
@@ -1990,18 +2238,192 @@ class LoopRunner:
         finally:
             self.claim.release()
 
+    def _prior_rejected_regime(self, cdir):
+        """The newest earlier regime request, if a person rejected it. A note for a person, worked
+        out once, when the proposal is written. REGIME_PREV_UNKNOWN when an older cycle folder that
+        could answer is missing or damaged."""
+        here = os.path.basename(cdir)
+        want = int(here.split("_")[1])
+        for d in reversed(_cycle_dirs(self.ws)):
+            if d.name >= here:
+                continue
+            want -= 1
+            cy, _ = read_json(d / "cycle.json")
+            if not d.name.startswith(f"cyc_{want:05d}_") or not isinstance(cy, dict):
+                return REGIME_PREV_UNKNOWN
+            if cy.get("state") == ABANDONED_BEFORE_GRADE:
+                continue
+            dec, _ = read_json(d / "decision.json")
+            if not isinstance(dec, dict) or dec.get("decision_sha256") != sha256_obj(
+                    {k: v for k, v in dec.items() if k != "decision_sha256"}):
+                return REGIME_PREV_UNKNOWN
+            if dec.get("regime_search") is None:
+                continue
+            ap, _ = read_json(d / "approval.json")
+            state = ap.get("state") if isinstance(ap, dict) else None
+            if state == A_REJECTED:
+                return {"cycle_id": d.name, "request_id": dec.get("request_id")}
+            return None if state == A_STALE else REGIME_PREV_UNKNOWN
+        return None if want == 1 else REGIME_PREV_UNKNOWN
+
+    def _regime_result_audit_conflict(self, cdir, res):
+        audit_path = os.path.join(cdir, "c13_request_audit_only.json")
+        audit, digest = read_owned_json(audit_path)
+        if not isinstance(audit, dict):
+            return None
+        trig = audit.get("evaluation") if isinstance(audit.get("evaluation"), dict) else {}
+        audit_regime = (audit.get("action_requested") == "full_pipeline"
+                        or audit.get("steps_requested") == list(FULL_REPLAY_STEPS)
+                        or trig.get("trigger_type") == "regime_shift")
+        if not audit_regime:
+            return None
+        res_steps = res.get("result", {}).get("steps") if isinstance(res.get("result"), dict) else None
+        res_trig = res_steps.get("triggers") if isinstance(res_steps, dict) else None
+        return {
+            "reason": "REGIME_RESULT_AUDIT_CONFLICT",
+            "audit_request_id": audit.get("request_id"),
+            "audit_sha256": digest,
+            "audit_action": audit.get("action_requested"),
+            "audit_trigger_type": trig.get("trigger_type"),
+            "result_outcome": res.get("outcome"),
+            "result_trigger_type": res_trig.get("trigger_type") if isinstance(res_trig, dict) else None,
+            "result_action": res_trig.get("action") if isinstance(res_trig, dict) else None,
+        }
+
+    @staticmethod
+    def _regime_action_hint(cycle_id, request_id):
+        """Two commands, each one whole line that runs as copied in the workspace folder."""
+        cmd = f"PYTHONPATH=. {shlex.quote(sys.executable)} agents/watcher_agent.py"
+        return ("A rejection can stop the loop for good: if the next draw is out before the seal of "
+                "a rejected request is finished, every new start is refused.\n"
+                "Do not reject while the loop is stopped by a stop switch, or when the seal cannot be "
+                "finished before the next draw is out. Leave the request waiting.\n"
+                "To reject the request, run this line in the workspace folder, then start --loop "
+                "again with the same options as before:\n"
+                f"{cmd} --reject-loop {cycle_id} --request-id {request_id}\n"
+                "The loop must print this cycle as COMPLETE before the next draw is out. If it does "
+                "not, start nothing and show the cycle to the operator.\n"
+                "Once the next draw is out, do not use the reject line. If the request still waits, "
+                "use this line. It marks the request stale; that draw is not counted:\n"
+                f"{cmd} --approve-loop {cycle_id} --request-id {request_id}\n"
+                "Then start --loop again with the same options as before.\n"
+                "If this line is refused because watcher_policies.json changed or was switched off, "
+                "put the file back exactly as it was and run this line again. Not the reject line.\n"
+                "If it is refused because of a stop switch, leave the request waiting. Who may lift "
+                "a stop stands in docs/WATCHER_HALT_RUNBOOK.md.")
+
+    @staticmethod
+    def _regime_prev_tag(dec):
+        reg = dec.get("regime_search") if isinstance(dec, dict) else None
+        prev = reg.get("previous_rejected") if isinstance(reg, dict) else None
+        if isinstance(prev, dict):
+            return f" (replaces rejected {prev.get('cycle_id')} {prev.get('request_id')})"
+        if prev is not None:
+            return (" (an earlier rejected request: unknown, an older cycle folder is missing "
+                    "or damaged)")
+        return ""
+
+    def _regime_waiting_msg(self, cycle_id, request_id, dec=None, *, steps=None):
+        head = (f"[LOOP] {cycle_id} WAITING_APPROVAL request {request_id} steps {steps}"
+                if steps is not None else f"{cycle_id} request {request_id}")
+        return f"{head}{self._regime_prev_tag(dec)}\n{self._regime_action_hint(cycle_id, request_id)}"
+
+    def _regime_hold(self, policy):
+        """Why no proposal can be made at this moment, or None."""
+        if replay_regime_policy(self.ws) != policy:
+            return "REGIME_POLICY_CHANGED"
+        if self.ws.marker.get("execution_set_nodes") not in ("localhost", ["localhost"]):
+            return "REGIME_EXECUTION_SET"
+        return None
+
+    def _replay_decision(self, cdir, ctx, res, result_sha, *, saved=None, check_policy=True,
+                         emit_notice=False):
+        """The enabled replay decision from its cycle-owned evidence. `saved` is the decision being
+        checked again: what was true only at the moment of decision (the hold, the link to an
+        earlier rejection) is then taken from it and not looked up a second time."""
+        bad = check_grade(ctx, res, self.ws, workspace_pending=bool(self._pending_in_workspace()))
+        if bad:
+            raise LoopRefusal(bad[0], "Chapter 13 evidence does not match the replay cycle")
+        trigger = regime_trigger(ctx, res)
+        fx = ctx.get("fixture")
+        req = fixture_request(fx["pinned_path"] if fx else None, ctx["graded_draw"])
+        if fx and sha256_file(fx["pinned_path"]) != fx["sha256"]:
+            raise LoopRefusal("fixture_changed")
+
+        rebuild = (ctx.get("gate") or {}).get("rebuild")
+        if trigger and (req is not None or rebuild):
+            raise LoopRefusal("REGIME_REQUEST_CONFLICT", "a gate or fixture request also matched")
+        if req is not None and rebuild:
+            raise LoopRefusal("gate_rebuild_fixture_conflict")
+        if not trigger:
+            conflict = self._regime_result_audit_conflict(cdir, res)
+            if conflict is not None and emit_notice:
+                self.out(f"[LOOP] {ctx['cycle_id']} {conflict['reason']}: "
+                         "result and audit disagree on regime; continuing")
+            return decide(ctx, res, req, result_sha, regime_conflict=conflict)
+
+        if not regime_grade_eligible(ctx, res):
+            raise LoopRefusal("REGIME_GRADE_REQUIRED", "full replay needs a newly counted primary grade")
+        policy = ctx["regime_policy"]
+        hold = self._regime_hold(policy) if check_policy else None
+        if saved is not None:
+            if hold:
+                raise LoopRefusal(hold, REGIME_HOLDS[hold])
+            old = saved.get("regime_not_proposed")
+            old = old.get("reason") if isinstance(old, dict) else None
+            hold = old if old in ("REGIME_POLICY_CHANGED", "REGIME_EXECUTION_SET") else None
+        source_id = regime_audit(self.ws, cdir, ctx, res, trigger)
+        histories = ctx.get("histories") or {}
+        if hold is None and histories.get("mode") != "pinned":
+            hold = "REGIME_HISTORIES_REQUIRED"
+        if hold:
+            note = {"reason": hold, "detail": REGIME_HOLDS[hold],
+                    "source_request_id": source_id,
+                    "trigger_type": trigger.get("trigger_type"),
+                    "action": trigger.get("action")}
+            if emit_notice:
+                self.out(f"[LOOP] {ctx['cycle_id']} REGIME_NOT_PROPOSED {hold}: "
+                         f"{REGIME_HOLDS[hold]}; sealing [6]")
+            return decide(ctx, res, req, result_sha, regime_not_proposed=note)
+        for name in ("train", "holdout"):
+            h = histories.get(name) or {}
+            path = os.path.join(cdir, f"{name}_history.json")
+            try:
+                valid = h.get("path") == path and _real(path) == path and \
+                    sha256_file(path) == h.get("sha256")
+            except OSError:
+                valid = False
+            if not valid:
+                raise LoopRefusal("REGIME_HISTORIES_CHANGED", "a pinned replay history changed")
+        request_id = sha256_obj({"cycle_id": ctx["cycle_id"], "audit_request_id": source_id})
+        intent = {"origin": REGIME_ORIGIN, "source_request_id": source_id, "request_id": request_id,
+                  "opened_by_ref": canonical({"cycle_id": ctx["cycle_id"], "request_id": request_id}),
+                  "approver": "person", "policy_sha256": policy["sha256"]}
+        old = {"previous_rejected": self._prior_rejected_regime(cdir)} if saved is None \
+            else saved.get("regime_search")
+        if isinstance(old, dict) and old.get("previous_rejected") is not None:
+            intent["previous_rejected"] = old["previous_rejected"]
+        return decide(ctx, res, req, result_sha, regime=intent)
+
     def check_and_decide(self, cdir, ctx):
         rp = os.path.join(cdir, "c13_result.json")
+        if ctx.get("regime_policy"):
+            res, res_sha = self._c13_or_refuse(cdir)
+            try:
+                dec = self._replay_decision(cdir, ctx, res, res_sha,
+                                            check_policy=True, emit_notice=True)
+            except LoopRefusal as e:
+                self._write_grade_check(cdir, res, (e.code, e.detail))
+                return self._terminal(cdir, ctx, STOPPED, e.code, detail=e.detail)
+            self._write_grade_check(cdir, res, None)
+            write_json_atomic(os.path.join(cdir, "decision.json"), dec)
+            return None
         res, err = read_json(rp)
         if res is None:
             return self._terminal(cdir, ctx, STOPPED, "c13_result_malformed", error=err)
         res_sha = sha256_file(rp)
         bad = check_grade(ctx, res, self.ws, workspace_pending=bool(self._pending_in_workspace()))
-        sg = res.get("sealed") if isinstance(res.get("sealed"), dict) else {}
-        write_json_atomic(os.path.join(cdir, "grade_check.json"),
-                          {"ok": bad is None, "reason": bad[0] if bad else None,
-                           "detail": bad[1] if bad else None, "outcome": res.get("outcome"),
-                           "due_grade": sg.get("due_grade")})
+        self._write_grade_check(cdir, res, bad)
         if bad:
             return self._terminal(cdir, ctx, STOPPED, bad[0], detail=bad[1])
         fx = ctx.get("fixture")
@@ -2019,24 +2441,42 @@ class LoopRunner:
         write_json_atomic(os.path.join(cdir, "decision.json"), dec)
         return None
 
+    def _write_grade_check(self, cdir, res, bad):
+        res = res if isinstance(res, dict) else {}
+        sg = res.get("sealed") if isinstance(res.get("sealed"), dict) else {}
+        write_json_atomic(os.path.join(cdir, "grade_check.json"),
+                          {"ok": bad is None, "reason": bad[0] if bad else None,
+                           "detail": bad[1] if bad else None, "outcome": res.get("outcome"),
+                           "due_grade": sg.get("due_grade")})
+
     def write_pending(self, cdir, ctx):
-        dec, _ = read_json(os.path.join(cdir, "decision.json"))
+        dec = self._read_or_refuse(cdir, "decision.json")
         if self._decision_refused(cdir, ctx, dec):         # attack s26e R1 (resume 'pending')
             return None
         body = {"schema": SCHEMA_PENDING, "request_id": dec["request_id"],
                 "cycle_id": ctx["cycle_id"], "steps": dec["steps"],
                 "context_sha256": ctx["context_sha256"],
-                "decision_sha256": dec["decision_sha256"], "origin": "replay_fixture",
+                "decision_sha256": dec["decision_sha256"],
+                "origin": dec["origin"] if dec.get("regime_search") else "replay_fixture",
                 "created_utc": utc_now()}
+        reg = dec.get("regime_search")
+        if isinstance(reg, dict) and reg.get("previous_rejected") is not None:
+            body["previous_rejected"] = reg["previous_rejected"]
         body["request_sha256"] = sha256_obj(body)
         write_json_atomic(os.path.join(cdir, "pending.json"), body)
-        self.out(f"[LOOP] {ctx['cycle_id']} WAITING_APPROVAL request {body['request_id']} "
-                 f"steps {body['steps']}")
+        if dec.get("regime_search"):
+            self.out(self._regime_waiting_msg(ctx["cycle_id"], body["request_id"], dec,
+                                              steps=body["steps"]))
+        else:
+            self.out(f"[LOOP] {ctx['cycle_id']} WAITING_APPROVAL request {body['request_id']} "
+                     f"steps {body['steps']}")
         return body
 
     def run_steps(self, cdir, ctx, steps, approval=False):
         """run_step(step, ctx.params, _loop=hook) for each step; force_steps covers the list (no
         freshness skip, plan §3.3). Returns (ok, failed_step, rc); rc is Step 6's code when the list ran through."""
+        if tuple(validate_steps(steps, allow_full=True)) == FULL_REPLAY_STEPS:
+            return False, 1, REGIME_DISPATCH_UNAVAILABLE
         if self.gate is not None and isinstance(ctx.get("gate"), dict):
             return self._run_steps_gate(cdir, ctx, steps, approval)
         hook = StepHook(ChildJournal(os.path.join(cdir, "children.jsonl")), ws=self.ws)
@@ -2483,6 +2923,9 @@ class LoopRunner:
                 from agents import walk_forward_gate_io as _GIO
                 self._gate_claim_note = _GIO.note_workspace_claim()
                 self._gate_claim_note.__enter__()
+            if replay_regime_policy(self.ws) is not None and self.histories != "pinned":
+                self.out(f"[LOOP] {REGIME_POLICY}: --loop-histories pinned is missing; "
+                         "regime days seal [6] without a full-rerun proposal")
             done = 0
             while done < self.max_cycles:
                 if self._halted():
@@ -2535,11 +2978,11 @@ class LoopRunner:
         if phase == "decide":
             if self.check_and_decide(cdir, ctx) is not None:
                 return 1
-            dec, _ = read_json(os.path.join(cdir, "decision.json"))
+            dec = self._read_or_refuse(cdir, "decision.json")
             phase = "pending" if dec["needs_approval"] else "run"
         if phase == "pending":
             return 0 if self.write_pending(cdir, ctx) is not None else 1
-        dec, _ = read_json(os.path.join(cdir, "decision.json"))
+        dec = self._read_or_refuse(cdir, "decision.json")
         if self._decision_refused(cdir, ctx, dec):         # attack s26e R1 (resume 'run', reject)
             return 1
         steps = [6] if phase == "run6_after_reject" else dec["steps"]
@@ -2584,7 +3027,17 @@ class LoopRunner:
             raise LoopRefusal("NOT_WAITING_APPROVAL", f"{cycle_id}: pending.json {perr}")
         if _real(os.getcwd()) != ctx["workspace"]:
             self._approval_refusal(cdir, "WORKSPACE_MISMATCH", {"cwd": _real(os.getcwd())})
-        bad = self._pending_unbound(cdir, ctx, dec, pend)
+        is_approve = role == "approve"
+        try:
+            bad = self._pending_unbound(
+                cdir, ctx, dec, pend,
+                check_policy=is_approve and isinstance(dec, dict) and bool(dec.get("regime_search")))
+            if is_approve and isinstance(dec, dict) and dec.get("regime_search") and self._halted():
+                raise LoopRefusal("STOP_PRESENT", "replay is halted")
+        except LoopRefusal as e:
+            if e.code == "CYCLE_RECORD_UNREADABLE":
+                raise
+            self._approval_refusal(cdir, e.code, e.detail)
         if pend.get("request_id") != request_id:
             bad["request_id"] = (pend.get("request_id"), request_id)
         if bad:
@@ -2619,8 +3072,13 @@ class LoopRunner:
                 write_json_atomic(os.path.join(cdir, "approval.json"),
                                   {"schema": SCHEMA_APPROVAL, "state": A_STALE,
                                    "request_id": request_id, "time_utc": utc_now()})
-                self._reconcile_approval(cdir, ctx, {"state": A_STALE})
+                self._reconcile_approval(cdir, ctx, {"state": A_STALE}, dec)
                 return 0
+            if dec.get("regime_search"):
+                self.out(self._regime_action_hint(cycle_id, request_id))
+                self._approval_refusal(cdir, REGIME_DISPATCH_UNAVAILABLE,
+                                       "a full rerun cannot be started yet; the request still "
+                                       "waits, see the commands printed above")
             ap = {"schema": SCHEMA_APPROVAL, "state": A_RUNNING, "request_id": request_id,
                   "request_sha256": pend["request_sha256"], "steps": dec["steps"],
                   "pid": os.getpid(), "pid_start": proc_start_time(os.getpid()),
@@ -2633,7 +3091,7 @@ class LoopRunner:
             if not ok:
                 ap.update(state=A_FAILED, failed={"step": fstep, "rc": frc}, time_utc=utc_now())
                 write_json_atomic(os.path.join(cdir, "approval.json"), ap)
-                self._reconcile_approval(cdir, ctx, ap)
+                self._reconcile_approval(cdir, ctx, ap, dec)
                 return 1
             sc, why = self.readback(cdir, ctx, frc, steps=dec["steps"])
             if why:
@@ -2643,7 +3101,7 @@ class LoopRunner:
                 return 1
             ap.update(state=A_APPROVED_COMPLETE, time_utc=utc_now())
             write_json_atomic(os.path.join(cdir, "approval.json"), ap)
-            self._reconcile_approval(cdir, ctx, ap)
+            self._reconcile_approval(cdir, ctx, ap, dec)
             return 0
         finally:
             if self.claim:
@@ -2657,7 +3115,11 @@ class LoopRunner:
                               {"schema": SCHEMA_APPROVAL, "state": A_REJECTED,
                                "request_id": request_id, "reason": str(reason or "")[:500],
                                "time_utc": utc_now()})
-            self.out(f"[LOOP] {cycle_id} REJECTED; the next --loop start seals [6] once")
+            self.out(f"[LOOP] {cycle_id} REJECTED; " + (
+                "the next --loop start seals [6] once" if not dec.get("regime_search") else
+                "start --loop again with the same options as before.\n"
+                "The loop must print this cycle as COMPLETE before the next draw is out. If it does "
+                "not, start nothing and show the cycle to the operator."))
             return 0
         finally:
             if self.claim:

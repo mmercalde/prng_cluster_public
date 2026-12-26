@@ -462,6 +462,61 @@ class TestOtherMessages(Base):
                         self.hidden(lines[:1], s.secrets(s.cand))
                         self.assertEqual(lines, [hidden, whole if left is None else hidden])
 
+    def record_refused(self, W):
+        """[item 27] The ledger folder is named after the staged version and its ledger may not be
+        read: the refusal prints the path twice and the error's text once."""
+        s = self.stream(W)
+        cdir, ctx = s.context(s.cand)
+        ctx.update(seal_k=[20], target_draw={"date": "2040-01-03", "session": "midday"})
+        (Path(cdir) / "context.json").write_text(json.dumps(ctx))
+        folder = s.root / s.cand["version_id"]
+        folder.mkdir()
+        s.ws.ledger_dir = str(folder)
+        ledger = Path(s.ws.ledger)
+        ledger.write_bytes(b"")
+        ledger.chmod(0)
+        text, e = printed(W, s, lambda r: r.reconcile(cdir))
+        self.assertEqual(e.code, "CYCLE_RECORD_UNREADABLE")
+        self.assertEqual(e.detail.count(s.cand["version_id"]), 3, e.detail)
+        self.hidden((text,), s.secrets(s.cand))
+        self.assertEqual(text.count(f"staged-{STAMPS[1]}/{ledger.name}"), 3, text)
+
+    def test_item27_the_record_that_must_be_put_right(self):
+        self.record_refused(WL)
+
+    def request_lines(self, W):
+        """[item 27] The three places that print a regime request: the Python's path and the link to
+        an earlier request hold the staged version's name."""
+        s = self.stream(W)
+        cdir, ctx = s.context(s.cand)
+        ctx["context_sha256"] = "c"
+        ctx["watched_pointer"] = {"sha256": W.sha256_file(s.ws.watch_pointer)}
+        dec = {"request_id": "req-1", "steps": [6], "decision_sha256": "d", "origin": "made up",
+               "needs_approval": True, "regime_search": {
+                   "previous_rejected": {"cycle_id": "cyc_00000", "request_id": s.cand["filename"]}}}
+        (Path(cdir) / "decision.json").write_text(json.dumps(dec))
+        lines, label = [], f"staged-{STAMPS[1]}"
+        runner = s.runner(out=lines.append)
+        with mock.patch.object(sys, "executable", f"/x/{s.cand['version_id']}/python3"), \
+                mock.patch.object(W.LoopRunner, "_decision_refused", return_value=None), \
+                mock.patch.object(W.LoopRunner, "_pending_unbound", return_value={}), \
+                mock.patch.object(W.LoopRunner, "_approval_preamble",
+                                  return_value=(cdir, ctx, dec, {})), \
+                mock.patch.object(W, "require_step5_diagnostics_declared"):
+            runner.write_pending(cdir, ctx)
+            with self.assertRaises(W.LoopRefusal) as refused:
+                runner.approve("cyc_00001", "req-1")
+            text, e = printed(W, s, lambda r: r.reconcile(cdir))
+        self.assertEqual((refused.exception.code, e.code),
+                         ("REGIME_DISPATCH_UNAVAILABLE", "WAITING_APPROVAL"))
+        self.assertEqual(len(lines), 2, lines)
+        for shown, names in ((lines[0], 3), (lines[1], 2), (text, 3)):
+            self.hidden((shown,), s.secrets(s.cand))
+            self.assertEqual(shown.count(label), names, shown)
+
+    def test_item27_the_lines_of_a_regime_request(self):
+        self.request_lines(WL)
+
     def test_stray_process_and_a_context_nested_too_deep(self):
         """json.loads raises RecursionError on it; any other error of that read is no different. The
         refusal comes in every mode; a replay workspace does not even read the file, as before item 17."""
@@ -773,6 +828,12 @@ COVERED = {
     ("_approval_refusal", "code"): 1,
     ("_halted", "self.out"): 1,
     ("main_entry", "print"): 1,
+    # item 27: a path and an error's text; the request's lines (the path of the Python, and a link to
+    # an earlier request read from a saved record)
+    ("_record_refused", "CYCLE_RECORD_UNREADABLE"): 1,
+    ("reconcile", "WAITING_APPROVAL"): 2,       # one of them item 6's: cycle and request id only
+    ("write_pending", "self.out"): 2,           # one of them item 6's: the same and the steps
+    ("approve", "self.out"): 1,
 }
 NO_VERSION_VALUE = {
     ("load_workspace", "NOT_A_LOOP_WORKSPACE"): 2,
@@ -806,7 +867,6 @@ NO_VERSION_VALUE = {
     ("_gate_open", "GATE_STATE_ROOT_MISMATCH"): 1,
     ("reconcile", "LATEST_CYCLE_STOPPED"): 1,
     ("reconcile", "CYCLE_RECORD_UNREADABLE"): 1,
-    ("reconcile", "WAITING_APPROVAL"): 1,
     ("_reconcile_approval", "APPROVAL_STILL_RUNNING"): 1,
     ("_reconcile_approval", "APPROVAL_RECORD_UNKNOWN"): 1,
     ("_terminal", "self.out"): 1,
@@ -815,19 +875,35 @@ NO_VERSION_VALUE = {
     ("pin", "EXPECTED_SEAL_TARGET"): 1,
     ("run", "ACTIONABLE_REQUEST_PENDING"): 1,
     ("run", "C13_RESULT_INTERFACE_MISSING"): 1,
-    ("run", "self.out"): 2,
+    ("run", "self.out"): 3,
     ("_approval_preamble", "NOT_LATEST_CYCLE"): 1,
     ("_approval_preamble", "NOT_WAITING_APPROVAL"): 2,
     ("reject", "self.out"): 1,
-    ("write_pending", "self.out"): 1,
     ("main_entry", "LOOP_MODE"): 1,
     ("main_entry", "DRY_RUN"): 1,
     ("main_entry", "PRIMARY_K_REQUIRED"): 1,
     ("main_entry", "GATE_LOOP_ONLY"): 1,
     ("main_entry", "REQUEST_ID_REQUIRED"): 1,
+    # item 27; reasons in docs/drafts/m1_item27_answer2_s819a/READY_i27_s819a.md
+    ("regime_audit", "REGIME_AUDIT_UNBOUND"): 4,
+    ("_seal_without_decision", "self.out"): 1,
+    ("_replay_decision", "bad[0]"): 1,
+    ("_replay_decision", "fixture_changed"): 1,
+    ("_replay_decision", "REGIME_REQUEST_CONFLICT"): 1,
+    ("_replay_decision", "gate_rebuild_fixture_conflict"): 1,
+    ("_replay_decision", "REGIME_GRADE_REQUIRED"): 1,
+    ("_replay_decision", "hold"): 1,
+    ("_replay_decision", "REGIME_HISTORIES_CHANGED"): 1,
+    ("_replay_decision", "self.out"): 2,
+    ("_approval_preamble", "STOP_PRESENT"): 1,
 }
 # raised and caught inside load_checkpoint; the text goes out as CHECKPOINT_MISMATCH
 CAUGHT_VALUE_ERRORS = 6
+# item 27: _record_refused returns the LoopRefusal that is listed above; the two ValueErrors are caught
+# in _seal_without_decision and go out through it
+RECORD_REFUSED = [("_read_or_refuse", "self._record_refused"), ("_c13_or_refuse", "self._record_refused"),
+                  ("_audit_ref", "self._record_refused"), *[("_seal_without_decision", "ValueError")] * 2,
+                  ("_seal_without_decision", "self._record_refused")]
 
 
 def message_sites(source):
@@ -865,7 +941,8 @@ class TestEverySite(unittest.TestCase):
         # The three of a practice retrain are caught in _watcher_retrain, which says them once.
         self.assertEqual(sorted(others), sorted(
             [("load_checkpoint", "ValueError")] * CAUGHT_VALUE_ERRORS
-            + [(name, "ValueError") for name in ("_watcher_retrain", "_retrain_request", "_adopt_live_model")]))
+            + [(name, "ValueError") for name in ("_watcher_retrain", "_retrain_request", "_adopt_live_model")]
+            + RECORD_REFUSED))
 
     def test_7_a_new_site_is_noticed(self):
         for extra in ('raise LoopRefusal("NEW_CODE", x)', 'raise LoopRefusal("SNAPSHOT_CHANGED", x)',
@@ -897,6 +974,16 @@ class TestMutants(Base):
                                    "f\"resolved version {fr.path}\""))
         self.red(self.unreleased, ("snapshot_changed_text(self.ws, fr, ctx[\"dataset\"]))",
                                    "f\"{fr.version_id} != {ctx['dataset']}\")"))
+
+    def test_8_item27_the_last_check_taken_away(self):
+        printed_whole = ("print(shown_text(ws, f\"[LOOP] REFUSED {e.code}: {e.detail}\"), flush=True)",
+                         "print(f\"[LOOP] REFUSED {e.code}: {e.detail}\", flush=True)")
+        check = TestOtherMessages()
+        self.addCleanup(check.doCleanups)
+        self.red(check.record_refused, printed_whole)
+        self.red(check.request_lines, printed_whole)
+        self.red(check.request_lines, ("self.out = lambda text: out(shown_text(ws, text))",
+                                       "self.out = out"))
 
     def test_8_name_shown_when_the_state_is_unknown(self):
         old = "release_status(sha256, root=os.path.dirname(ws.watch_pointer)).released is True"

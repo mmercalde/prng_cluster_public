@@ -28,6 +28,7 @@ import hashlib
 import json
 import os
 import random
+import shlex
 import shutil
 import signal
 import subprocess
@@ -78,7 +79,7 @@ MUTANTS = {
              "G04", "a durable grade with no seal line (expected kind none) is not matched"),
     "MA05": ("agents/watcher_loop.py",
              [("        ap, _ = read_json(os.path.join(cdir, \"approval.json\"))\n        if ap is not None:\n"
-               "            return self._reconcile_approval(cdir, ctx, ap)\n",
+               "            return self._reconcile_approval(cdir, ctx, ap, dec)\n",
                "        ap, _ = read_json(os.path.join(cdir, \"approval.json\"))\n")],
              "G05", "approval records do not take precedence over generic rows"),
     "MA06": ("agents/watcher_loop.py",
@@ -186,7 +187,7 @@ MUTANTS = {
                "            return r")],
              "G41", "B1: the pinned fixture's step list is not checked when the decision reads it"),
     "MA43": ("agents/watcher_loop.py",
-             [("        bad.update(decision_unbound(ctx, dec, self.ws.marker))    # attack s26e R1: one check\n", "")],
+             [("        bad.update(self._decision_binding(cdir, ctx, dec, check_policy=check_policy))\n", "")],
              "G42", "B1/R1: approve() (via _pending_unbound) runs the decision's list without checking it"),
     "MA44": ("agents/watcher_loop.py",
              [("    require_execution_set(marker)\n    return Workspace(root, marker)",
@@ -222,7 +223,7 @@ MUTANTS = {
              [("        bad[\"decision_cycle_id\"] = ", "        _x = ")],
              "G45", "R1: the decision need not name this cycle"),
     "MA56": ("agents/watcher_loop.py",
-             [("        validate_steps(steps if isinstance(steps, list) else [])\n", "")],
+             [("        validate_steps(steps if isinstance(steps, list) else [], allow_full=allow_full)\n", "")],
              "G45", "R1: the saved list is not validated"),
     "MA57": ("agents/watcher_loop.py",
              [("        if dec.get(\"needs_approval\") is not True and steps != [6]:", "        if False:")],
@@ -243,6 +244,132 @@ MUTANTS = {
     "MA62": ("agents/watcher_loop.py",
              [("                why = step5_argv_problem(argv)\n", "                why = None\n")],
              "G47", "N-c (i): the step hook does not check Step 5's argv"),
+    # [ITEM27 B2] attack s776a: decision.json lost after Step 6 sealed
+    "MA63": ("agents/watcher_loop.py",
+             [("        sealed = self._seal_without_decision(cdir, ctx)\n", "        sealed = None\n")],
+             "G50", "B2: a lost decision is made again without looking for a seal"),
+    "MA64": ("agents/watcher_loop.py",
+             [("                    raise ValueError(berr or \"is empty\")\n", "                    return None\n")],
+             "G50", "B2: an unreadable pre_seal.json is taken as 'nothing sealed'"),
+    "MA65": ("agents/watcher_loop.py", [("                if grown:\n", "                if False:\n")],
+             "G50", "B2: a first day's ledger that is gone is taken as 'nothing sealed'"),
+    # [ITEM27 last piece] read s792a: B1, G1, G3 and its faults R01, R03, R06, R07, R08
+    "MA66": ("agents/watcher_loop.py",
+             [("                    raise ValueError(berr or \"is empty\")\n",
+               "                    raise ValueError(berr or \"is empty\")\n            else:\n                return None\n")],
+             "G50", "B1: without pre_seal.json the ledger is not asked"),
+    "MA67": ("agents/watcher_loop.py",
+             [("        dec = self._read_or_refuse(cdir, \"decision.json\")\n",
+               "        dec, _ = read_json(os.path.join(cdir, \"decision.json\"))\n")],
+             "G50", "G1: a decision.json that may not be read is taken as lost"),
+    "MA68": ("agents/watcher_loop.py",
+             [("getattr(e, \"filename\", None) or bad, e)", "\"the named file\", e)")],
+             "G50", "G3: the refusal does not name the file"),
+    "MA69": ("agents/watcher_loop.py",
+             [("        sealed = self._seal_without_decision(cdir, ctx)\n",
+               "        sealed = (os.path.isfile(os.path.join(cdir, \"c13_result.json\"))\n"
+               "                  and self._seal_without_decision(cdir, ctx))\n")],
+             "G50", "R01: the check runs only while c13_result.json is there"),
+    "MA70": ("agents/watcher_loop.py",
+             [("        except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:\n"
+               "            raise self._record_refused(",
+               "        except (ValueError, KeyError, TypeError, AttributeError) as e:\n"
+               "            raise self._record_refused(")],
+             "G50", "R03: a ledger that may not be read is a crash, not a refusal"),
+    "MA71": ("agents/watcher_loop.py",
+             [("                if grown:\n", "                if grown > 0:\n")],
+             "G50", "R06: a shorter receipts file is not noticed"),
+    "MA72": ("agents/watcher_loop.py",
+             [("        self._terminal(cdir, ctx, STOPPED, reason, seal=sc,\n"
+               "                       audit_request_ref=self._audit_ref(cdir))\n",
+               "        self._terminal(cdir, ctx, STOPPED, reason, seal=sc)\n")],
+             "G50", "R07: cycle.json of the stop loses the audit link"),
+    "MA73": ("agents/watcher_loop.py",
+             [("Do not delete either file.", "Delete pre_seal.json and start again.")],
+             "G50", "R08: the refusal tells a person to delete pre_seal.json"),
+    # [ITEM27 s805a] read s802a: its faults F3, F4, F5
+    "MA74": ("agents/watcher_loop.py",
+             [("            if os.path.lexists(bad):\n", "            if os.path.isfile(bad):\n")],
+             "G50", "F3: a pre_seal.json that is a folder or a dead link is taken as missing"),
+    "MA75": ("agents/watcher_loop.py",
+             [("        dec = self._read_or_refuse(cdir, \"decision.json\")\n",
+               "        dec = (self._read_or_refuse(cdir, \"decision.json\")\n"
+               "               if not Path(cdir, \"pending.json\").exists() else\n"
+               "               read_json(os.path.join(cdir, \"decision.json\"))[0])\n")],
+             "G50", "F4: a decision.json that may not be read is not noticed on a waiting day"),
+    "MA76": ("agents/watcher_loop.py",
+             [("        dec = self._read_or_refuse(cdir, \"decision.json\")\n",
+               "        dec = (self._read_or_refuse(cdir, \"decision.json\")\n"
+               "               if not Path(cdir, \"approval.json\").exists() else\n"
+               "               read_json(os.path.join(cdir, \"decision.json\"))[0])\n")],
+             "G51", "F5: one error reading decision.json is not noticed on an answered day"),
+    # [ITEM27 s812a] the answer to Beta X-M1-ITEM27 R1, one fault for each point
+    "MA77": ("agents/watcher_loop.py",
+             [("        dec = self._read_or_refuse(cdir, \"decision.json\")\n",
+               "        self._read_or_refuse(cdir, \"decision.json\")\n"
+               "        dec, _ = read_json(os.path.join(cdir, \"decision.json\"))\n")],
+             "G51", "finding 2: decision.json is read twice, and the second error counts as lost"),
+    "MA78": ("agents/watcher_loop.py",
+             [("        bnd = self._read_or_refuse(cdir, \"pre_seal.json\")\n        if st == A_RUNNING:\n",
+               "        bnd, _ = read_json(os.path.join(cdir, \"pre_seal.json\"))\n        if st == A_RUNNING:\n")],
+             "G51", "finding 2, answered day: an error reading pre_seal.json counts as missing"),
+    "MA79": ("agents/watcher_loop.py",
+             [("        except OSError as e:                    # before the terminal record (finding 4)\n"
+               "            raise self._record_refused(cdir, p, e)\n",
+               "        except OSError:\n            return None\n")],
+             "G52", "finding 4: a stop is written without the audit that may not be read"),
+    "MA80": ("agents/watcher_loop.py",
+             [("Do not reject while the loop is stopped by a stop switch, or when",
+               "Do not reject when")],
+             "G53", "finding 3: the words do not say that a stopped loop is no time to reject"),
+    "MA81": ("agents/watcher_loop.py",
+             [("        elif lineno > after if after is not None else same_target: ",
+               "        elif after is not None and lineno > after: ")],
+             "G54", "Q1: both records gone, a seal of another version is not looked for"),
+    # [ITEM27 s819a] limits 35 to 37, at least one fault for each
+    "MA82": ("agents/watcher_loop.py",
+             [("        if strict and isinstance(e, OSError)", "        if False and isinstance(e, OSError)")],
+             "G55", "limit 35: an error reading c13_result.json counts as an unreadable result"),
+    "MA83": ("agents/watcher_loop.py",
+             [("            if e.code == \"CYCLE_RECORD_UNREADABLE\":\n                raise\n"
+               "            self._terminal(cdir, ctx, STOPPED, e.code, detail=e.detail)\n            return 1\n",
+               "            self._terminal(cdir, ctx, STOPPED, e.code, detail=e.detail)\n            return 1\n")],
+             "G55", "limit 35: the refusal is caught and written as a stop"),
+    "MA84": ("agents/watcher_loop.py",
+             [("                if e.code == \"CYCLE_RECORD_UNREADABLE\":\n                    raise\n", "")],
+             "G55", "limit 35: the same on a waiting day"),
+    "MA85": ("agents/watcher_loop.py",
+             [("            if e.code == \"CYCLE_RECORD_UNREADABLE\":\n                raise\n"
+               "            self._approval_refusal(", "            self._approval_refusal(")],
+             "G55", "limit 35: the commands write a refusal line and cut the text"),
+    "MA86": ("agents/watcher_loop.py",
+             [("        res = self._read_or_refuse(cdir, \"c13_result.json\")\n",
+               "        res, _ = read_json(os.path.join(cdir, \"c13_result.json\"))\n")],
+             "G55", "limit 35: without a decision yet, the error counts as no result"),
+    "MA87": ("agents/watcher_loop.py",
+             [("            res, res_sha = self._c13_or_refuse(cdir)\n",
+               "            res, res_sha = read_owned_json(rp)\n")],
+             "G55", "limit 35: the error at the decision itself is written as a stop"),
+    "MA88": ("agents/watcher_loop.py",
+             [("        bnd = self._read_or_refuse(cdir, \"pre_seal.json\")\n        sc = seal_class(",
+               "        bnd, _ = read_json(os.path.join(cdir, \"pre_seal.json\"))\n        sc = seal_class(")],
+             "G56", "limit 36: an error reading pre_seal.json counts as missing"),
+    "MA89": ("agents/watcher_loop.py",
+             [("        elif lineno > after if after is not None else same_target: ",
+               "        elif after is not None and lineno > after: ")],
+             "G56", "limit 36: without pre_seal.json a seal of another version is not looked for"),
+    "MA90": ("agents/watcher_loop.py",
+             [("        dec = self._read_or_refuse(cdir, \"decision.json\")\n"
+               "        if self._decision_refused(cdir, ctx, dec):         # attack s26e R1 (resume 'run', reject)\n",
+               "        dec, _ = read_json(os.path.join(cdir, \"decision.json\"))\n"
+               "        if self._decision_refused(cdir, ctx, dec):         # attack s26e R1 (resume 'run', reject)\n")],
+             "G57", "limit 37: the second read just before Step 6 counts an error as no decision"),
+    "MA91": ("agents/watcher_loop.py",
+             [("        dec = self._read_or_refuse(cdir, \"decision.json\")\n"
+               "        if self._decision_refused(cdir, ctx, dec):         # attack s26e R1 (resume 'pending')\n",
+               "        dec, _ = read_json(os.path.join(cdir, \"decision.json\"))\n"
+               "        if self._decision_refused(cdir, ctx, dec):         # attack s26e R1 (resume 'pending')\n")],
+             "G57", "limit 37: the same before pending.json"),
 }
 
 
@@ -1904,6 +2031,1174 @@ def g47_step5_checked_before_it_runs():
     return out
 
 
+def run_loop_day(f):
+    """One new draw without a regime: True when its [6] sealed."""
+    publish_next(f)
+    rc, w = run_loop(f)
+    return rc == 0 and [s for s, _ in w.calls] == [6] and \
+        jread(last_cycle(f) / "cycle.json")["state"] == "COMPLETE"
+
+
+def g48_regime_replay_review():
+    """Regime proposals, B1 reject/Step-6 resilience, B2 step1 fallback, G4/G5/G6 and cuts."""
+    import inspect
+
+    W = WL()
+    full = list(W.FULL_REPLAY_STEPS)
+    inspect.signature(W.validate_steps).bind(full)
+    check(not hasattr(W, "validate_regime_plan") and not hasattr(W, "check_regime_preflight"),
+          "G48", "cut helpers are still exported")
+    check("allow_full" not in inspect.signature(W.load_fixture).parameters, "G48",
+          "load_fixture still accepts allow_full")
+
+    # Validation & cut fixture contracts
+    f_fix = make_ws("g48_fix")
+    for bad_steps in (full, [1, 6], [0, *full], [True, *full[1:]], [1.0, *full[1:]],
+                      [1, 3, 2, 4, 5, 6], [1, 2, 3, 4, 5, 5, 6], "6", {"6": 1}):
+        try:
+            W.validate_steps(bad_steps)
+        except W.LoopRefusal as exc:
+            check(exc.code == "STEPS_NOT_ALLOWED_V1", "G48", f"bad steps {bad_steps}: {exc.code}")
+        else:
+            check(False, "G48", f"admitted {bad_steps}")
+        if isinstance(bad_steps, list):
+            try:
+                W.load_fixture(fixture_file(f_fix, bad_steps))
+            except W.LoopRefusal as exc:
+                check(exc.code == "STEPS_NOT_ALLOWED_V1", "G48", f"fixture {bad_steps}: {exc.code}")
+            else:
+                check(False, "G48", f"fixture admitted {bad_steps}")
+    check(W.validate_steps(full, allow_full=True) == full, "G48", "allow_full failed")
+    for legacy in ([6], [3, 6], [5, 6], [3, 5, 6]):
+        check(W.validate_steps(legacy) == legacy, "G48", f"legacy list refused: {legacy}")
+
+    # Legacy [3, 5, 6] fixture works with mode=replay and seals [6] after reject + switch off
+    pol_fix = f_fix["root"] / "watcher_policies.json"
+    pol_fix.write_text(json.dumps({"loop_regime_search": {"mode": "replay"}}))
+    check(run_loop(f_fix)[0] == 0, "G48", "fix genesis failed")
+    publish_next(f_fix)
+    rc, w = run_loop(f_fix, fixture=fixture_file(f_fix, [3, 5, 6]), histories="pinned")
+    c_fix = last_cycle(f_fix)
+    check(rc == 0 and not w.calls and jread(c_fix / "decision.json")["steps"] == [3, 5, 6],
+          "G48", "legacy fixture under mode=replay failed")
+    check(reject(f_fix, c_fix.name, "req-1") == 0, "G48", "legacy fixture reject failed")
+    pol_fix.write_text(json.dumps({"loop_regime_search": {"mode": "off"}}))
+    rc, w = run_loop(f_fix)
+    check(rc == 0 and [s for s, _ in w.calls] == [6], "G48", "legacy fixture reject->[6] failed")
+
+    # B2: switch on with histories=step1 prints start notice, grades & records regime, seals [6]
+    f_b2 = make_ws("g48_b2")
+    (f_b2["root"] / "watcher_policies.json").write_text(
+        json.dumps({"loop_regime_search": {"mode": "replay"}}))
+    check(run_loop(f_b2)[0] == 0, "G48", "B2 genesis failed")
+    publish_next(f_b2)
+    msgs_b2 = []
+    with Env(STUB_REGIME_AUDIT="1"):
+        rc, w = run_loop(f_b2, histories="step1", out=msgs_b2.append)
+    c_b2 = last_cycle(f_b2)
+    dec_b2, cy_b2 = jread(c_b2 / "decision.json"), jread(c_b2 / "cycle.json")
+    check(rc == 0 and [s for s, _ in w.calls] == [6]
+          and any(m.startswith("[LOOP] loop_regime_search: --loop-histories pinned is missing")
+                  for m in msgs_b2)
+          and any("REGIME_NOT_PROPOSED REGIME_HISTORIES_REQUIRED" in m for m in msgs_b2),
+          "G48", f"B2 start/notice/step6 wrong: rc={rc}, calls={w.calls}, msgs={msgs_b2}")
+    check(dec_b2["steps"] == [6] and dec_b2["needs_approval"] is False and dec_b2["origin"] == "routine"
+          and dec_b2["regime_not_proposed"]["reason"] == "REGIME_HISTORIES_REQUIRED"
+          and cy_b2["state"] == "COMPLETE"
+          and cy_b2["regime_not_proposed"]["reason"] == "REGIME_HISTORIES_REQUIRED"
+          and not (c_b2 / "pending.json").exists(),
+          "G48", "B2 decision/cycle record wrong")
+    publish_next(f_b2)
+    rc, w = run_loop(f_b2)
+    check(rc == 0 and [s for s, _ in w.calls] == [6]
+          and "regime_not_proposed" not in jread(last_cycle(f_b2) / "decision.json"),
+          "G48", "B2 next ordinary start was affected")
+
+    # Main regime ws: proposal, G4, dispatch refusal, all B1 rows, G5, G6
+    f = make_ws("g48")
+    f["rows"] = make_rows(110)     # this gate publishes more draws than make_ws holds
+    root = f["root"]
+    config = root / "distributed_config.json"
+    shutil.copy(CODE / config.name, config)
+    policies = root / "watcher_policies.json"
+    policy_replay = {"loop_regime_search": {"mode": "replay"}}
+    policies.write_text(json.dumps(policy_replay))
+    rc, w = run_loop(f)
+    check(rc == 0 and [s for s, _ in w.calls] == [6], "G48", "synthetic genesis failed")
+
+    def _commands(text):
+        return [ln for ln in text.splitlines() if "watcher_agent.py" in ln]
+
+    def _want_commands(cid, rq):
+        cmd = f"PYTHONPATH=. {shlex.quote(sys.executable)} agents/watcher_agent.py"
+        return [f"{cmd} --{a}-loop {cid} --request-id {rq}" for a in ("reject", "approve")]
+
+    def _propose(prev=None):
+        publish_next(f)
+        msgs = []
+        with Env(STUB_REGIME_AUDIT="1"):
+            rc_p, w_p = run_loop(f, histories="pinned", out=msgs.append)
+        cd = last_cycle(f)
+        d = jread(cd / "decision.json")
+        p = jread(cd / "pending.json")
+        rq = p["request_id"]
+        check(rc_p == 0 and not w_p.calls and d["steps"] == full and d["needs_approval"] is True
+              and d["origin"] == p["origin"] == "chapter13_regime"
+              and p.get("previous_rejected") == prev
+              and d["regime_search"].get("previous_rejected") == prev,
+              "G48", f"proposal mismatch on {cd.name}: origin={d.get('origin')}/{p.get('origin')}")
+        wlines = [m for m in msgs if "WAITING_APPROVAL" in m]
+        check(len(wlines) == 1 and _commands(wlines[0]) == _want_commands(cd.name, rq)
+              and "Once the next draw is out, do not use the reject line." in wlines[0]
+              and "It marks the request stale; that draw is not counted" in wlines[0]
+              and "put the file back exactly as it was" in wlines[0]
+              and "later" not in wlines[0].split(_want_commands(cd.name, rq)[0])[0],
+              "G48", f"G4 waiting text lacks the two whole commands: {wlines}")
+        if prev is not None:
+            tag = "(an earlier rejected request: unknown," if prev == "unknown" else \
+                f"(replaces rejected {prev['cycle_id']} {prev['request_id']})"
+            check(tag in wlines[0], "G48", f"G5 waiting line missing tag {tag}: {wlines[0]}")
+        cwd = os.getcwd()
+        os.chdir(root)
+        try:
+            try:
+                runner(f).run()
+            except W.LoopRefusal as exc:
+                check(exc.code == "WAITING_APPROVAL"
+                      and _commands(exc.detail) == _want_commands(cd.name, rq),
+                      "G48", f"G4 resume waiting detail wrong: {exc.detail}")
+                if prev is not None:
+                    check(tag in exc.detail,
+                          "G48", f"G5 resume detail wrong: {exc.detail}")
+            else:
+                check(False, "G48", "resume did not refuse WAITING_APPROVAL")
+        finally:
+            os.chdir(cwd)
+        return cd, d, p, rq
+
+    c1, dec1, pend1, req1 = _propose(None)
+    cwd = os.getcwd()
+    os.chdir(root)
+    try:
+        w_ap = FakeWatcher(root)
+        msgs_ap = []
+        try:
+            runner(f, w_ap, out=msgs_ap.append).approve(c1.name, req1)
+        except W.LoopRefusal as exc:
+            check(exc.code == "REGIME_DISPATCH_UNAVAILABLE" and not w_ap.calls
+                  and len(exc.detail) < 400
+                  and _commands("\n".join(msgs_ap)) == _want_commands(c1.name, req1),
+                  "G48", f"G4 approve refusal wrong: {exc.code} {exc.detail} {msgs_ap}")
+        else:
+            check(False, "G48", "approve did not refuse")
+    finally:
+        os.chdir(cwd)
+
+    # F29: forged needs_approval=False refused BINDING_MISMATCH
+    forged = dict(dec1, needs_approval=False)
+    forged.pop("decision_sha256")
+    forged["decision_sha256"] = W.sha256_obj(forged)
+    forged_p = dict(pend1, decision_sha256=forged["decision_sha256"])
+    forged_p.pop("request_sha256")
+    forged_p["request_sha256"] = W.sha256_obj(forged_p)
+    (c1 / "decision.json").write_text(json.dumps(forged))
+    (c1 / "pending.json").write_text(json.dumps(forged_p))
+    check(approve(f, c1.name, req1) == "BINDING_MISMATCH", "G48", "F29 needs_approval=False passed")
+    (c1 / "decision.json").write_text(json.dumps(dec1))
+    (c1 / "pending.json").write_text(json.dumps(pend1))
+
+    # B1 row: switch off while waiting -> WAITING_APPROVAL, approve refused, reject ok, loop seals [6]
+    policies.write_text(json.dumps({"loop_regime_search": {"mode": "off"}}))
+    check(run_loop(f)[0] == "WAITING_APPROVAL", "G48", "B1 wait stopped on switch off")
+    check(approve(f, c1.name, req1) == "REGIME_POLICY_CHANGED", "G48", "F06 switch off approved")
+    check(reject(f, c1.name, req1) == 0, "G48", "B1 reject blocked on switch off")
+    rc, w = run_loop(f)
+    check(rc == 0 and [s for s, _ in w.calls] == [6]
+          and jread(c1 / "cycle.json")["approval"] == "REJECTED",
+          "G48", f"B1 off reject->[6] failed: rc={rc}")
+
+    # B1 row + G5: +1 byte to policy while waiting -> approve refused, reject ok, loop seals [6]
+    policies.write_text(json.dumps(policy_replay))
+    c2, _d2, _p2, req2 = _propose({"cycle_id": c1.name, "request_id": req1})
+    policies.write_bytes(policies.read_bytes() + b"\n")
+    check(run_loop(f)[0] == "WAITING_APPROVAL", "G48", "B1 wait stopped on +1B policy")
+    check(approve(f, c2.name, req2) == "REGIME_POLICY_CHANGED", "G48", "F06 +1B policy approved")
+    check(reject(f, c2.name, req2) == 0, "G48", "B1 reject blocked on +1B policy")
+    rc, w = run_loop(f)
+    check(rc == 0 and [s for s, _ in w.calls] == [6], "G48", f"B1 +1B policy reject->[6]: {rc}")
+
+    # B1 row: +1 byte to distributed_config.json while waiting -> reject ok, loop seals [6]
+    policies.write_text(json.dumps(policy_replay))
+    c3, _d3, _p3, req3 = _propose({"cycle_id": c2.name, "request_id": req2})
+    cfg_bytes = config.read_bytes()
+    config.write_bytes(cfg_bytes + b"\n")
+    check(run_loop(f)[0] == "WAITING_APPROVAL", "G48", "B1 wait stopped on +1B config")
+    check(reject(f, c3.name, req3) == 0, "G48", "B1 reject blocked on +1B config")
+    rc, w = run_loop(f)
+    check(rc == 0 and [s for s, _ in w.calls] == [6], "G48", f"B1 +1B config reject->[6]: {rc}")
+    config.write_bytes(cfg_bytes)
+
+    # B1 row: HALT set while waiting -> approve STOP_PRESENT, reject ok, loop pauses halt, then seals [6]
+    c4, _d4, _p4, req4 = _propose({"cycle_id": c3.name, "request_id": req3})
+    halt = Path(FakeWatcher(root).config.halt_file)
+    halt.touch()
+    check(approve(f, c4.name, req4) == "STOP_PRESENT", "G48", "F07 halt approved")
+    check(reject(f, c4.name, req4) == 0, "G48", "B1 reject blocked on HALT")
+    msgs_h = []
+    rc, w = run_loop(f, out=msgs_h.append)
+    check(rc == 0 and not w.calls and any("[LOOP] halt" in m for m in msgs_h)
+          and not (c4 / "cycle.json").exists(),
+          "G48", f"B1 halt after reject did not pause like main: rc={rc}, msgs={msgs_h}")
+    halt.unlink()
+    rc, w = run_loop(f)
+    check(rc == 0 and [s for s, _ in w.calls] == [6], "G48", f"B1 post-unhalt reject->[6]: {rc}")
+
+    # B1 rows: reject first while clean, then switch off + 1B policy before --loop
+    c5, _d5, _p5, req5 = _propose({"cycle_id": c4.name, "request_id": req4})
+    check(reject(f, c5.name, req5) == 0, "G48", "B1 pre-change reject failed")
+    check(reject(f, c5.name, req5) == "NOT_WAITING_APPROVAL", "G48", "rejected twice")
+    policies.write_text(json.dumps({"loop_regime_search": {"mode": "off"}}) + "\n")
+    rc, w = run_loop(f)
+    check(rc == 0 and [s for s, _ in w.calls] == [6], "G48", f"B1 reject->off+1B->[6]: {rc}")
+
+    # G4 stale handoff after new draw
+    policies.write_text(json.dumps(policy_replay))
+    c6, _d6, _p6, req6 = _propose({"cycle_id": c5.name, "request_id": req5})
+    publish_next(f)
+    check(approve(f, c6.name, req6) == 0 and jread(c6 / "cycle.json")["state"] == "APPROVAL_STALE",
+          "G48", "stale handoff on new draw failed")
+
+    # The stale handoff leaves the new draw unread: that day runs [6]
+    check(run_loop(f)[0] == 0 and jread(last_cycle(f) / "cycle.json")["state"] == "COMPLETE",
+          "G48", "day after stale")
+
+    # The link: none after a stale request; it is a note, so an older folder that is moved away or
+    # a changed copy in pending.json refuses nothing, before and after the rejection
+    c7, _d7, _p7, req7 = _propose(None)
+    check(reject(f, c7.name, req7) == 0 and run_loop(f)[0] == 0, "G48", "reject after stale failed")
+    link7 = {"cycle_id": c7.name, "request_id": req7}
+    away = root / "moved_away"
+    for when in ("waiting", "rejected"):
+        c8, _d8, p8, req8 = _propose(link7)
+        if when == "waiting":
+            c7.rename(away)
+            p8 = dict(p8, previous_rejected={"cycle_id": "other", "request_id": "other"})
+            p8.pop("request_sha256")
+            p8["request_sha256"] = W.sha256_obj(p8)
+            (c8 / "pending.json").write_text(json.dumps(p8))
+            check(run_loop(f)[0] == "WAITING_APPROVAL", "G48", "older folder moved: stopped waiting")
+        check(reject(f, c8.name, req8) == 0, "G48", f"older folder moved ({when}): reject refused")
+        if when == "rejected":
+            c7.rename(away)
+        rc, w = run_loop(f)
+        check(rc == 0 and [s for s, _ in w.calls] == [6], "G48",
+              f"older folder moved ({when}): promised [6] dropped: {rc}")
+        away.rename(c7)
+        link7 = {"cycle_id": c8.name, "request_id": req8}
+        c7 = c8
+
+    # ... and an older folder that is damaged or missing before the proposal gives "unknown" (it is
+    # put back afterwards, so each case stands alone)
+    for name, text in (("decision.json", "{"), ("decision.json", "{}"), ("approval.json", "{"),
+                       ("cycle.json", "{"), ("folder", None)):
+        older = last_cycle(f)
+        good = None if text is None else (older / name).read_bytes()
+        if name in ("cycle.json", "folder"):       # the newest cycle must stay readable
+            check(run_loop_day(f), "G48", "ordinary day between failed")
+        if text is None:
+            older.rename(away)
+        else:
+            (older / name).write_text(text)
+        c9, _d9, _p9, req9 = _propose("unknown")
+        if text is None:
+            away.rename(older)
+        else:
+            (older / name).write_bytes(good)
+        check(reject(f, c9.name, req9) == 0 and run_loop(f)[0] == 0, "G48",
+              f"reject with an unknown link failed ({name})")
+
+    # G6: result vs audit disagree -> [6] seals COMPLETE with regime_conflict + notice; each of the
+    # audit's three signs of a regime (action, step list, trigger type) is enough alone
+    other = {"should_trigger": True, "trigger_type": "consecutive_misses", "action": "learning_loop"}
+    for sign, cfg in (("all", {}),
+                      ("steps", {"audit_trigger": other, "steps_requested": full}),
+                      ("type", {"audit_trigger": dict(other, trigger_type="regime_shift")})):
+        publish_next(f)
+        msgs_g6 = []
+        with Env(STUB_REGIME_AUDIT=json.dumps({"outcome": "no_action_needed", "omit_trigger": True, **cfg})):
+            rc, w = run_loop(f, histories="pinned", out=msgs_g6.append)
+        cg6 = last_cycle(f)
+        dec_g6, cy_g6 = jread(cg6 / "decision.json"), jread(cg6 / "cycle.json")
+        check(rc == 0 and [s for s, _ in w.calls] == [6]
+              and (dec_g6.get("regime_conflict") or {}).get("reason") == "REGIME_RESULT_AUDIT_CONFLICT"
+              and (cy_g6.get("regime_conflict") or {}).get("reason") == "REGIME_RESULT_AUDIT_CONFLICT"
+              and any("REGIME_RESULT_AUDIT_CONFLICT" in m for m in msgs_g6),
+              "G48", f"G6 conflict not recorded/logged ({sign}): rc={rc}, dec={dec_g6.get('regime_conflict')}")
+
+    # A regime day on which nothing can be proposed: graded, noted, [6] sealed, next start ordinary.
+    # The policy file changes while Chapter 13 runs, or after a kill between grading and decision;
+    # a kill after the decision does not ask the policy again; the workspace names another node.
+    marker = root / "loop_workspace.json"
+    marker_bytes = marker.read_bytes()
+    pol_bytes = json.dumps(policy_replay).encode()
+    off_bytes = json.dumps({"loop_regime_search": {"mode": "off"}}).encode()
+    real_grade, real_decide, real_run = W.LoopRunner.grade, W.LoopRunner.check_and_decide, \
+        W.LoopRunner.run_steps
+
+    def _killed(*_a, **_k):
+        raise SimKill("G48")
+
+    for case, new_policy, hist, reason in (
+            ("during grading", pol_bytes + b"\n", "pinned", "REGIME_POLICY_CHANGED"),
+            ("during grading", pol_bytes + b"\n", "step1", "REGIME_POLICY_CHANGED"),
+            ("during grading", off_bytes, "pinned", "REGIME_POLICY_CHANGED"),
+            ("kill before decision", pol_bytes + b"\n", "pinned", "REGIME_POLICY_CHANGED"),
+            ("kill before decision", off_bytes, "step1", "REGIME_POLICY_CHANGED"),
+            ("kill after decision", pol_bytes + b"\n", "pinned", "REGIME_POLICY_CHANGED"),
+            ("other node", pol_bytes, "pinned", "REGIME_EXECUTION_SET"),
+            ("other node", pol_bytes, "step1", "REGIME_EXECUTION_SET")):
+        tag = f"{case}, {hist}, {reason}"
+        policies.write_bytes(pol_bytes)
+        if case == "other node":
+            marker.write_text(json.dumps(dict(json.loads(marker_bytes),
+                                              execution_set_nodes="localhost,rig1")))
+        publish_next(f)
+        msgs_h = []
+
+        def _grade(self, cdir, ctx):
+            r = real_grade(self, cdir, ctx)
+            if not case.startswith("kill before"):
+                policies.write_bytes(new_policy)
+            return r
+
+        W.LoopRunner.grade = _grade
+        if case == "kill before decision":
+            W.LoopRunner.check_and_decide = _killed
+        elif case == "kill after decision":
+            W.LoopRunner.run_steps = _killed
+        try:
+            with Env(STUB_REGIME_AUDIT="1"):
+                rc, w = run_loop(f, histories=hist, out=msgs_h.append)
+        finally:
+            W.LoopRunner.grade, W.LoopRunner.check_and_decide, W.LoopRunner.run_steps = \
+                real_grade, real_decide, real_run
+        if case.startswith("kill"):
+            check(rc == "KILLED" and not w.calls, "G48", f"{tag}: setup kill: {rc}")
+            policies.write_bytes(new_policy if case == "kill before decision" else pol_bytes)
+            rc, w = run_loop(f, histories=hist, out=msgs_h.append)
+        ch = last_cycle(f)
+        dec_h = jread(ch / "decision.json")
+        cy_h = jread(ch / "cycle.json") if (ch / "cycle.json").exists() else {}
+        check(rc == 0 and [s for s, _ in w.calls] == [6] and dec_h["steps"] == [6]
+              and str(cy_h.get("state")).startswith("COMPLETE") and not (ch / "pending.json").exists()
+              and (dec_h.get("regime_not_proposed") or {}).get("reason") == reason
+              and cy_h.get("regime_not_proposed") == dec_h["regime_not_proposed"]
+              and sum(f"REGIME_NOT_PROPOSED {reason}" in m for m in msgs_h) == 1,
+              "G48", f"{tag}: rc={rc} {cy_h.get('state')}/{cy_h.get('reason')} {msgs_h}")
+        marker.write_bytes(marker_bytes)
+        check(run_loop_day(f), "G48", f"{tag}: the next start is not ordinary")
+    return "regime proposal, B1/B2, G4/G5/G6 and cuts verified"
+
+
+def g49_regime_fault_guards():
+    """Unit and integration guards for switch-off regime day and all un-cut planted faults."""
+    W = WL()
+    full = list(W.FULL_REPLAY_STEPS)
+
+    # F28 + switch-off regime day: seals [6], never reads mode=off as on
+    f_off = make_ws("g49_off")
+    (f_off["root"] / "watcher_policies.json").write_text(
+        json.dumps({"loop_regime_search": {"mode": "off"}}))
+    check(run_loop(f_off)[0] == 0, "G49", "off genesis failed")
+    publish_next(f_off)
+    with Env(STUB_REGIME_AUDIT="1"):
+        rc, w = run_loop(f_off, histories="pinned")
+    c_off = last_cycle(f_off)
+    check(rc == 0 and [s for s, _ in w.calls] == [6]
+          and jread(c_off / "decision.json")["origin"] == "routine"
+          and jread(c_off / "cycle.json")["state"] == "COMPLETE"
+          and not (c_off / "approval.json").exists(),
+          "G49", "F28: regime day with switch off did not run routine [6]")
+
+    # F27: allow_full stays False when regime_policy is unset
+    ctx_off = jread(c_off / "context.json")
+    forged_full = dict(jread(c_off / "decision.json"), steps=full, needs_approval=True,
+                       request_id="req-off")
+    forged_full.pop("decision_sha256")
+    forged_full["decision_sha256"] = W.sha256_obj(forged_full)
+    cwd = os.getcwd()
+    os.chdir(f_off["root"])
+    try:
+        bad = runner(f_off)._decision_binding(str(c_off), ctx_off, forged_full)
+        check(W.unbound_code(bad) == "STEPS_NOT_ALLOWED_V1", "G49",
+              f"F27: allow_full leaked into off mode: {bad}")
+    finally:
+        os.chdir(cwd)
+
+    # F31: resumed [6] under regime_policy refuses tampered decision even after SEALED
+    f_f31 = make_ws("g49_f31")
+    (f_f31["root"] / "watcher_policies.json").write_text(
+        json.dumps({"loop_regime_search": {"mode": "replay"}}))
+    check(run_loop(f_f31)[0] == 0, "G49", "f31 genesis failed")
+    publish_next(f_f31)
+    rc, _ = run_loop(f_f31, FakeWatcher(f_f31["root"], {6: "ok_then_kill"}))
+    check(rc == "KILLED", "G49", f"F31 setup kill expected KILLED, got {rc}")
+    c31 = last_cycle(f_f31)
+    d31 = jread(c31 / "decision.json")
+    d31_bad = dict(d31, c13_outcome="tampered")
+    d31_bad.pop("decision_sha256")
+    d31_bad["decision_sha256"] = W.sha256_obj(d31_bad)
+    (c31 / "decision.json").write_text(json.dumps(d31_bad))
+    rc, _ = run_loop(f_f31)
+    check(rc == 1 and jread(c31 / "cycle.json")["state"] == "STOPPED", "G49",
+          f"F31: resumed sealed [6] did not stop on tampered decision: rc={rc}")
+
+    # Retained trigger/audit/history/binding guards on a live waiting cycle
+    f = make_ws("g49")
+    root = f["root"]
+    (root / "watcher_policies.json").write_text(
+        json.dumps({"loop_regime_search": {"mode": "replay"}}))
+    check(run_loop(f)[0] == 0, "G49", "reg genesis failed")
+    publish_next(f)
+    with Env(STUB_REGIME_AUDIT="1"):
+        rc, _ = run_loop(f, histories="pinned")
+    check(rc == 0, "G49", "reg proposal failed")
+    cd = last_cycle(f)
+    ctx = jread(cd / "context.json")
+    res_bytes = (cd / "c13_result.json").read_bytes()
+    res = json.loads(res_bytes)
+    res_sha = sha256_bytes(res_bytes)
+    dec_bytes = (cd / "decision.json").read_bytes()
+    dec = json.loads(dec_bytes)
+    pend_bytes = (cd / "pending.json").read_bytes()
+    pend = json.loads(pend_bytes)
+    req = pend["request_id"]
+    audit_bytes = (cd / "c13_request_audit_only.json").read_bytes()
+    audit = json.loads(audit_bytes)
+    trig = res["result"]["steps"]["triggers"]
+
+    def _rehash_res(obj):
+        c = dict(obj)
+        c.pop("payload_sha256")
+        c["payload_sha256"] = W.c13_payload_sha256(c)
+        return c
+
+    # F32: direct eligibility arm mismatch
+    res_arm = _rehash_res({**res, "sealed": {**res["sealed"],
+                           "due_grade": {**res["sealed"]["due_grade"], "arm_id": "other_arm"}}})
+    check(W.regime_grade_eligible(ctx, res_arm) is False, "G49",
+          "F32: regime_grade_eligible ignored arm mismatch")
+
+    os.chdir(root)
+    try:
+        r = runner(f, FakeWatcher(root))
+        # F01: run_steps refuses FULL_REPLAY_STEPS
+        ok_f01, st_f01, rc_f01 = r.run_steps(str(cd), ctx, list(full), approval=True)
+        check(not ok_f01 and st_f01 == 1 and rc_f01 == "REGIME_DISPATCH_UNAVAILABLE"
+              and not r.watcher.calls,
+              "G49", f"F01: run_steps did not refuse full list: {(ok_f01, st_f01, rc_f01)}")
+
+        # F14: wrong trigger_type must stay [6]
+        res_f14 = _rehash_res({**res, "result": {"steps": {"triggers": {
+            "should_trigger": True, "trigger_type": "consecutive_misses", "action": "full_pipeline"}}}})
+        d_f14 = r._replay_decision(str(cd), ctx, res_f14, W.sha256_obj(res_f14))
+        check(d_f14["steps"] == [6] and d_f14["needs_approval"] is False, "G49",
+              f"F14: wrong trigger_type produced {d_f14['steps']}")
+
+        # F15: wrong action must stay [6]
+        res_f15 = _rehash_res({**res, "result": {"steps": {"triggers": {
+            "should_trigger": True, "trigger_type": "regime_shift", "action": "learning_loop"}}}})
+        d_f15 = r._replay_decision(str(cd), ctx, res_f15, W.sha256_obj(res_f15))
+        check(d_f15["steps"] == [6] and d_f15["regime_conflict"]["reason"] == "REGIME_RESULT_AUDIT_CONFLICT",
+              "G49", f"F15: wrong action produced {d_f15['steps']}")
+
+        # F22: real trigger conflicts with matching [3, 5, 6] fixture AND gate rebuild
+        fx_path = fixture_file(f, [3, 5, 6])
+        ctx_fx = dict(ctx, fixture={"pinned_path": fx_path,
+                                    "sha256": sha256_bytes(Path(fx_path).read_bytes())})
+        for tag_c, bad_ctx in (("fixture", ctx_fx), ("rebuild", dict(ctx, gate={"rebuild": True}))):
+            try:
+                r._replay_decision(str(cd), bad_ctx, res, res_sha)
+            except W.LoopRefusal as exc:
+                check(exc.code == "REGIME_REQUEST_CONFLICT", "G49", f"F22 {tag_c}: {exc.code}")
+            else:
+                check(False, "G49", f"F22 {tag_c} did not conflict with real trigger")
+
+        # F16: a remote execution set is never proposed ([6], noted), and refused on approval
+        old_esn = r.ws.marker["execution_set_nodes"]
+        r.ws.marker["execution_set_nodes"] = ["rig2"]
+        try:
+            d_f16 = r._replay_decision(str(cd), ctx, res, res_sha)
+            check(d_f16["steps"] == [6] and d_f16["needs_approval"] is False
+                  and d_f16["regime_not_proposed"]["reason"] == "REGIME_EXECUTION_SET",
+                  "G49", f"F16: remote execution set proposed {d_f16['steps']}")
+            try:
+                r._replay_decision(str(cd), ctx, res, res_sha, saved=dec, check_policy=True)
+            except W.LoopRefusal as exc:
+                check(exc.code == "REGIME_EXECUTION_SET", "G49", f"F16: {exc.code}")
+            else:
+                check(False, "G49", "F16: remote execution set accepted on approval")
+        finally:
+            r.ws.marker["execution_set_nodes"] = old_esn
+
+        # F17: _replay_decision without pinned histories must fall back to [6] REGIME_HISTORIES_REQUIRED
+        d_f17 = r._replay_decision(str(cd), dict(ctx, histories={"mode": "step1"}), res, res_sha)
+        check(d_f17["steps"] == [6] and d_f17["regime_not_proposed"]["reason"] == "REGIME_HISTORIES_REQUIRED",
+              "G49", "F17: unpinned histories did not record REGIME_HISTORIES_REQUIRED")
+        # ... and such a day still checks its audit evidence
+        res_m15 = _rehash_res({**res, "approval_request": {**res["approval_request"], "sha256": "0" * 64}})
+        try:
+            r._replay_decision(str(cd), dict(ctx, histories={"mode": "step1"}), res_m15, res_sha)
+        except W.LoopRefusal as exc:
+            check(exc.code == "REGIME_AUDIT_UNBOUND", "G49", f"step1 day, audit digest: {exc.code}")
+        else:
+            check(False, "G49", "step1 day did not check its audit")
+    finally:
+        os.chdir(cwd)
+
+    # F18: changed pinned history refused
+    tr_path = cd / "train_history.json"
+    tr_bytes = tr_path.read_bytes()
+    tr_path.write_bytes(tr_bytes + b"\n")
+    check(approve(f, cd.name, req) == "REGIME_HISTORIES_CHANGED", "G49",
+          "F18: changed pinned history accepted")
+    tr_path.write_bytes(tr_bytes)
+
+    # F08: audit digest mismatch refused
+    ap_path = cd / "c13_request_audit_only.json"
+    ap_path.write_bytes(audit_bytes + b"\n")
+    check(approve(f, cd.name, req) == "REGIME_AUDIT_UNBOUND", "G49", "F08: audit digest unchecked")
+    ap_path.write_bytes(audit_bytes)
+
+    # F09, F10, F11: audit context / pid / evaluation mismatches (recomputing approval_request sha)
+    for tag_a, mut in (
+        ("F09", {"audit_context": {"loop_cycle_id": "cyc_other"}}),
+        ("F10", {"pid": audit["pid"] + 1}),
+        ("F11", {"evaluation": {**trig, "window_decay": 999}}),
+    ):
+        a_mod = dict(audit, **mut)
+        ap_path.write_text(json.dumps(a_mod))
+        r_mod = _rehash_res({**res, "approval_request": {
+            **res["approval_request"], "sha256": sha256_bytes(ap_path.read_bytes())}})
+        (cd / "c13_result.json").write_text(json.dumps(r_mod))
+        check(approve(f, cd.name, req) == "REGIME_AUDIT_UNBOUND", "G49",
+              f"{tag_a}: mismatched audit field accepted")
+    ap_path.write_bytes(audit_bytes)
+    (cd / "c13_result.json").write_bytes(res_bytes)
+
+    # F13: child journal match required
+    ch_path = cd / "children.jsonl"
+    ch_bytes = ch_path.read_bytes()
+    lines = [json.loads(ln) for ln in ch_bytes.decode("utf-8").splitlines() if ln.strip()]
+    for e in lines:
+        if e.get("event") == "started" and isinstance(e.get("pid"), int):
+            e["pid"] = e["pid"] + 99
+    ch_path.write_text("\n".join(json.dumps(e) for e in lines) + "\n")
+    check(approve(f, cd.name, req) == "REGIME_AUDIT_UNBOUND", "G49",
+          "F13: missing child journal match accepted")
+    ch_path.write_bytes(ch_bytes)
+
+    # F12: durable grade required
+    pg_path = f["led"] / "pool_grades.jsonl"
+    pg_bytes = pg_path.read_bytes()
+    pg_path.write_text("")
+    check(approve(f, cd.name, req) == "REGIME_AUDIT_UNBOUND", "G49",
+          "F12: missing durable grade accepted")
+    pg_path.write_bytes(pg_bytes)
+
+    # F26: pending origin or schema mismatch refused (even with valid request_sha256)
+    for field in ("origin", "schema"):
+        p_f26 = dict(pend, **{field: "replay_fixture"})
+        p_f26.pop("request_sha256")
+        p_f26["request_sha256"] = W.sha256_obj(p_f26)
+        (cd / "pending.json").write_text(json.dumps(p_f26))
+        check(approve(f, cd.name, req) == "BINDING_MISMATCH", "G49",
+              f"F26: pending {field} mismatch passed")
+    (cd / "pending.json").write_bytes(pend_bytes)
+
+    # F24: rehashed saved [3, 5, 6] decision differs from its [1..6] source
+    d_f24 = dict(dec, steps=[3, 5, 6])
+    d_f24.pop("decision_sha256")
+    d_f24["decision_sha256"] = W.sha256_obj(d_f24)
+    p_f24 = dict(pend, steps=[3, 5, 6], decision_sha256=d_f24["decision_sha256"])
+    p_f24.pop("request_sha256")
+    p_f24["request_sha256"] = W.sha256_obj(p_f24)
+    (cd / "decision.json").write_text(json.dumps(d_f24))
+    (cd / "pending.json").write_text(json.dumps(p_f24))
+    check(approve(f, cd.name, req) == "BINDING_MISMATCH", "G49",
+          "F24: forged [3, 5, 6] decision passed without source match")
+    (cd / "decision.json").write_bytes(dec_bytes)
+    (cd / "pending.json").write_bytes(pend_bytes)
+    return "switch off and all retained planted faults guarded"
+
+
+def g50_seal_without_decision():
+    """Attack s776a B2: decision.json damaged or missing after Step 6 started. A finished, partial or
+    foreign seal is never followed by another Step 6; nothing sealed goes on as before.
+    Read s792a: also without pre_seal.json; a refusal names the file that must be put back."""
+    class ForeignKill(FakeWatcher):
+        def _step6(self, params, mode):
+            super()._step6(params, "foreign")
+            raise SimKill("after a foreign seal")
+
+    def _lost(name, mode, how, regime=None, also=()):
+        """One finished day, then a day killed in Step 6 whose decision.json is lost."""
+        f = make_ws(f"g50_{name}")
+        if regime:
+            (f["root"] / "watcher_policies.json").write_text(
+                json.dumps({"loop_regime_search": {"mode": regime}}))
+        if name != "first_day":
+            check(run_loop(f)[0] == 0, "G50", f"{name}: first day")
+            publish_next(f)
+        w = (ForeignKill(f["root"]) if mode == "foreign" else FakeWatcher(f["root"], {6: mode}))
+        with Env(**({"STUB_REGIME_AUDIT": "1"} if regime else {})):
+            check(run_loop(f, w)[0] == "KILLED", "G50", f"{name}: fixture")
+        c = last_cycle(f)
+        check((c / "pre_seal.json").is_file() and not (c / "cycle.json").exists(), "G50",
+              f"{name}: fixture records")
+        if how == "missing":
+            (c / "decision.json").unlink()
+        elif how == "damaged":
+            (c / "decision.json").write_text("{")
+        for p in also:
+            (f["led"] / p if p == "pool_grades.jsonl" else c / p).unlink()
+        return f, c, f["led"] / "sealed_pools.jsonl"
+
+    def _refused(name, f, path):
+        """One start: refused, the file named, no Step 6, nothing written."""
+        def _tree():
+            return {str(p): (p.stat().st_mtime_ns, p.stat().st_size) for p in f["root"].rglob("*")
+                    if p.is_file() and p.name != ".loop_workspace.claim"}
+        before, w, cwd, text = _tree(), FakeWatcher(f["root"]), os.getcwd(), "not refused"
+        os.chdir(f["root"])
+        try:
+            runner(f, w).run()
+        except WL().LoopRefusal as e:
+            text = f"{e.code} {e.detail}"
+        except OSError as e:
+            text = f"a crash, not a refusal: {e}"
+        finally:
+            os.chdir(cwd)
+        check(text.startswith("CYCLE_RECORD_UNREADABLE") and not w.calls and _tree() == before,
+              "G50", f"{name}: {text} {w.calls}")
+        check(f"Put {path} back exactly as it was" in text and "must both be whole" in text
+              and "Do not delete either file." in text and text.index("workspace for good")
+              < text.index("start --loop again"), "G50", f"{name}: words: {text}")
+
+    def _stops(name, mode, how, reason, regime=None, also=()):
+        f, c, led = _lost(name, mode, how, regime, also)
+        before, msgs = led.read_bytes(), []
+        rc, w = run_loop(f, out=msgs.append)
+        cy, text = cycle_state(f), "\n".join(msgs)
+        check(rc == 1 and not w.calls and led.read_bytes() == before, "G50",
+              f"{name}: Step 6 ran again or the ledger changed: {rc} {w.calls}")
+        check(cy["state"] == "STOPPED" and cy["reason"] == reason and cy["hand_on"] is None
+              and cy["seal"]["arms"], "G50", f"{name}: {cy['state']} {cy['reason']}")
+        audit = c / "c13_request_audit_only.json"
+        check(cy.get("audit_request_ref") == ({"path": str(audit), "sha256": sha256_bytes(
+            audit.read_bytes())} if regime else None), "G50",
+              f"{name}: audit link {cy.get('audit_request_ref')}")
+        check("Step 6 was not run again" in text and "stopped for good" in text
+              and "new workspace" in text and "watcher_agent.py" not in text, "G50",
+              f"{name}: printed {text}")
+        rc, w = run_loop(f)
+        check(rc == "LATEST_CYCLE_STOPPED" and not w.calls and led.read_bytes() == before, "G50",
+              f"{name}: later start {rc}")
+        return before
+
+    for name, how, regime in (("damaged", "damaged", None), ("missing", "missing", None),
+                              ("first_day", "missing", None), ("regime_on", "missing", "replay"),
+                              ("regime_off", "damaged", "off")):
+        raw = _stops(name, "ok_then_kill", how, "grade_without_decision", regime)
+        rows = [json.loads(x) for x in raw.splitlines()]
+        keys = [json.dumps(r["target"], sort_keys=True) + r["arm_id"] for r in rows]
+        check(len(keys) == len(set(keys)) == (1 if name == "first_day" else 2), "G50",
+              f"{name}: not one ledger line per draw")
+    _stops("abstained", "abstain_then_kill", "missing", "grade_without_decision")
+    _stops("partial", "ledger_no_receipts", "missing", "partial_seal")
+    _stops("foreign", "foreign", "missing", "readback_mismatch")
+    # B1: pre_seal.json lost as well. R01: the result and the grade lost as well
+    for name, mode, reason, also in (
+            ("no_pre_seal", "ok_then_kill", "grade_without_decision", ("pre_seal.json",)),
+            ("first_day", "ok_then_kill", "grade_without_decision", ("pre_seal.json",)),
+            ("no_pre_seal_abstained", "abstain_then_kill", "grade_without_decision",
+             ("pre_seal.json",)),
+            ("no_pre_seal_partial", "ledger_no_receipts", "partial_seal", ("pre_seal.json",)),
+            ("no_result", "ok_then_kill", "grade_without_decision",
+             ("c13_result.json", "pool_grades.jsonl"))):
+        _stops(name, mode, "missing", reason, also=also)
+
+    # Step 6 had not sealed: the decision is made again and [6] seals once, as before
+    for also in ((), ("pre_seal.json",)):
+        f, c, led = _lost("unsealed", "killed_unsealed", "missing", also=also)
+        rc, w = run_loop(f)
+        check(rc == 0 and [s for s, _ in w.calls] == [6] and cycle_state(f)["state"] == "COMPLETE"
+              and len(led.read_bytes().splitlines()) == 2, "G50", f"unsealed: {rc} {w.calls}")
+
+    # no pre_seal.json: Step 6 never started; as before
+    f = make_ws("g50_no_boundary")
+    real = WL().write_pre_seal_boundary
+
+    def _kill(*_a):
+        raise SimKill("before the boundary")
+    WL().write_pre_seal_boundary = _kill
+    try:
+        check(run_loop(f)[0] == "KILLED", "G50", "no boundary: fixture")
+    finally:
+        WL().write_pre_seal_boundary = real
+    (last_cycle(f) / "decision.json").unlink()
+    rc, w = run_loop(f)
+    check(rc == 0 and [s for s, _ in w.calls] == [6] and cycle_state(f)["state"] == "COMPLETE",
+          "G50", f"no boundary: {rc} {w.calls}")
+
+    # unreadable records: refused, nothing written; readable again: the seal is found
+    f, c, led = _lost("unreadable", "ok_then_kill", "missing")
+    bnd = (c / "pre_seal.json").read_bytes()
+    for bad in (b"{", b"null", b"{}", b"[1]", b'{"ledger": {}}'):
+        (c / "pre_seal.json").write_bytes(bad)
+        _refused(f"pre_seal.json {bad}", f, c / "pre_seal.json")
+    # F3: a folder or a dead link in its place is not "missing"
+    (c / "pre_seal.json").unlink()
+    (c / "pre_seal.json").mkdir()
+    _refused("pre_seal.json is a folder", f, c / "pre_seal.json")
+    (c / "pre_seal.json").rmdir()
+    (c / "pre_seal.json").symlink_to(c / "nowhere.json")
+    _refused("pre_seal.json is a dead link", f, c / "pre_seal.json")
+    (c / "pre_seal.json").unlink()
+    (c / "pre_seal.json").write_bytes(bnd)
+    led.chmod(0)
+    _refused("ledger may not be read", f, led)
+    led.chmod(0o644)
+    check(run_loop(f)[0] == 1 and cycle_state(f)["reason"] == "grade_without_decision", "G50",
+          "pre_seal.json put back: the seal was not found")
+    f, c, led = _lost("first_day", "ok_then_kill", "missing")
+    raw = led.read_bytes()
+    led.unlink()
+    _refused("first day's ledger gone", f, led)
+    led.write_bytes(raw)
+    check(run_loop(f)[0] == 1 and cycle_state(f)["reason"] == "grade_without_decision", "G50",
+          "ledger put back: the seal was not found")
+    f, c, led = _lost("unsealed", "killed_unsealed", "missing")
+    rcp = Path(PC().receipts_path(str(led)))
+    rcp.write_bytes(rcp.read_bytes()[:-5])
+    _refused("receipts file cut", f, rcp)
+
+    # G1: decision.json is there but may not be read: refused; readable again: the cycle goes on
+    for mode, steps in (("ok_then_kill", []), ("killed_unsealed", [6])):
+        f, c, led = _lost("no_right", mode, "whole")
+        (c / "decision.json").chmod(0)
+        _refused(f"decision.json may not be read, {mode}", f, c / "decision.json")
+        (c / "decision.json").chmod(0o644)
+        rc, w = run_loop(f)
+        check(rc == 0 and [s for s, _ in w.calls] == steps
+              and cycle_state(f)["state"].startswith("COMPLETE") and cycle_state(f)["decision_sha256"]
+              and len(led.read_bytes().splitlines()) == 2 and run_loop_day(f), "G50",
+              f"decision.json readable again, {mode}: {rc} {w.calls}")
+
+    # F4, F5: the same on a day that waits for a person, and on a day a person has rejected
+    for answered in (False, True):
+        name = "rejected day" if answered else "waiting day"
+        f = make_ws(f"g50_no_right_{'rejected' if answered else 'waiting'}")
+        (f["root"] / "watcher_policies.json").write_text(
+            json.dumps({"loop_regime_search": {"mode": "replay"}}))
+        check(run_loop(f, histories="pinned")[0] == 0, "G50", f"{name}: first day")
+        publish_next(f)
+        with Env(STUB_REGIME_AUDIT="1"):
+            rc, w = run_loop(f, histories="pinned")
+        c = last_cycle(f)
+        check((c / "pending.json").is_file() and not w.calls, "G50", f"{name}: fixture {rc}")
+        if answered:
+            check(reject(f, c.name, jread(c / "pending.json")["request_id"]) == 0, "G50",
+                  f"{name}: fixture reject")
+        (c / "decision.json").chmod(0)
+        _refused(f"decision.json may not be read, {name}", f, c / "decision.json")
+        (c / "decision.json").chmod(0o644)
+        rc, w = run_loop(f, histories="pinned")
+        good = ((rc == 0 and [s for s, _ in w.calls] == [6] and cycle_state(f)["state"] == "COMPLETE")
+                if answered else
+                (rc == "WAITING_APPROVAL" and not w.calls and not (c / "cycle.json").exists()))
+        check(good, "G50", f"decision.json readable again, {name}: {rc} {w.calls}")
+    return "one seal per draw, also without pre_seal.json; unsealed goes on as before"
+
+
+def _answered_day(name, mode, regime=True):
+    """One finished day, then a day killed in Step 6. regime: a rejected request."""
+    f = make_ws(name)
+    if regime:
+        (f["root"] / "watcher_policies.json").write_text(
+            json.dumps({"loop_regime_search": {"mode": "replay"}}))
+    check(run_loop(f, histories="pinned")[0] == 0, name, "first day")
+    publish_next(f)
+    if regime:
+        with Env(STUB_REGIME_AUDIT="1"):
+            run_loop(f, histories="pinned")
+        c = last_cycle(f)
+        check(reject(f, c.name, jread(c / "pending.json")["request_id"]) == 0, name, "reject")
+    w = FakeWatcher(f["root"], {6: mode})
+    check(run_loop(f, w, histories="pinned")[0] == "KILLED", name, "fixture kill")
+    return f, last_cycle(f), f["led"] / "sealed_pools.jsonl"
+
+
+def _files(f):
+    return {str(p): (p.stat().st_mtime_ns, p.stat().st_size) for p in f["root"].rglob("*")
+            if p.is_file() and p.name != ".loop_workspace.claim"}
+
+
+def g51_one_read_error_is_not_a_lost_record():
+    """Beta X-M1-ITEM27 R1, finding 2: one error at each read of a whole decision.json (and of
+    pre_seal.json on an answered day) at a sealed cycle; the next clean start completes the cycle."""
+    real, seen = Path.read_bytes, []
+    for regime, names in ((False, ("decision.json",)), (True, ("decision.json", "pre_seal.json"))):
+        for name in names:
+            nth = 0
+            while True:
+                nth += 1
+                tag = f"{'answered' if regime else 'ordinary'} day, {name}, read {nth}"
+                f, c, led = _answered_day("g51", "ok_then_kill", regime)
+                before, n = _files(f), {"reads": 0}
+
+                def _read(p):
+                    if p == c / name:
+                        n["reads"] += 1
+                        if n["reads"] == nth:
+                            raise OSError(5, "Input/output error", str(p))
+                    return real(p)
+                Path.read_bytes = _read
+                try:
+                    rc, w = run_loop(f, histories="pinned")
+                finally:
+                    Path.read_bytes = real
+                if n["reads"] < nth:
+                    break
+                check(rc == "CYCLE_RECORD_UNREADABLE" and not w.calls and _files(f) == before,
+                      "G51", f"{tag}: {rc} {(cycle_state(f) or {}).get('reason')}")
+                rc, w = run_loop(f, histories="pinned")
+                cy = cycle_state(f)
+                rows = [json.loads(x) for x in led.read_bytes().splitlines()]
+                check(rc == 0 and not w.calls and cy["state"] == "COMPLETE_RECOVERED"
+                      and cy["decision_sha256"] == jread(c / "decision.json")["decision_sha256"]
+                      and sum(r["target"]["date"] == cy["target_draw"]["date"] and r["target"]["session"]
+                              == cy["target_draw"]["session"] for r in rows) == 1 and run_loop_day(f),
+                      "G51", f"{tag}, clean start: {rc} {cy}")
+                seen.append(tag)
+            check(nth == 2, "G51", f"{name} was read {nth - 1} times, not once")
+    # missing and malformed stay as they are
+    for text in (None, "{", "\xff"):
+        f, c, led = _answered_day("g51", "ok_then_kill", False)
+        (c / "decision.json").unlink() if text is None else \
+            (c / "decision.json").write_bytes(text.encode("latin-1"))
+        check(run_loop(f)[0] == 1 and cycle_state(f)["reason"] == "grade_without_decision", "G51",
+              f"decision.json {text!r}")
+    return f"{len(seen)} read errors, each refused and then recovered"
+
+
+def g52_audit_that_may_not_be_read():
+    """Beta X-M1-ITEM27 R1, finding 4: a seal without a decision, and the audit may not be read."""
+    f = make_ws("g52")
+    check(run_loop(f)[0] == 0, "G52", "first day")
+    publish_next(f)
+    with Env(STUB_REGIME_AUDIT="1"):
+        check(run_loop(f, FakeWatcher(f["root"], {6: "ok_then_kill"}))[0] == "KILLED", "G52", "kill")
+    c = last_cycle(f)
+    (c / "decision.json").unlink()
+    audit = c / "c13_request_audit_only.json"
+    before, cwd, w, text = _files(f), os.getcwd(), FakeWatcher(f["root"]), "not refused"
+    audit.chmod(0)
+    os.chdir(f["root"])
+    try:
+        runner(f, w).run()
+    except WL().LoopRefusal as e:
+        text = f"{e.code} {e.detail}"
+    except OSError as e:
+        text = f"a crash, not a refusal: {e}"
+    finally:
+        os.chdir(cwd)
+    check(text.startswith("CYCLE_RECORD_UNREADABLE") and f"Put {audit} back" in text
+          and not w.calls and _files(f) == before, "G52", f"{text} {w.calls}")
+    audit.chmod(0o644)
+    rc, w = run_loop(f)
+    cy = cycle_state(f)
+    check(rc == 1 and not w.calls and cy["reason"] == "grade_without_decision"
+          and cy["audit_request_ref"]["sha256"] == sha256_bytes(audit.read_bytes()), "G52", f"{rc} {cy}")
+    return "refused and named; readable again: the stop is written with the audit"
+
+
+def g53_words_in_betas_sequence():
+    """Beta X-M1-ITEM27 R1, finding 3: halt, rejection, the draw is out, the halt is lifted. The
+    printed words are held against what the loop then does."""
+    def _waiting_day(name):
+        f = make_ws(name)
+        (f["root"] / "watcher_policies.json").write_text(
+            json.dumps({"loop_regime_search": {"mode": "replay"}}))
+        check(run_loop(f, histories="pinned")[0] == 0, "G53", "first day")
+        publish_next(f)
+        msgs = []
+        with Env(STUB_REGIME_AUDIT="1"):
+            run_loop(f, histories="pinned", out=msgs.append)
+        c = last_cycle(f)
+        halt = Path(FakeWatcher(f["root"]).config.halt_file)
+        halt.touch()
+        return f, c, jread(c / "pending.json")["request_id"], halt, "\n".join(msgs)
+
+    f, c, req, halt, text = _waiting_day("g53_left_waiting")
+    order = ["A rejection can stop the loop for good", "every new start is refused",
+             "Do not reject while the loop is stopped by a stop switch",
+             "when the seal cannot be finished before the next draw is out", "Leave the request waiting",
+             "again with the same options as before", "--reject-loop",
+             "must print this cycle as COMPLETE before the next draw is out",
+             "start nothing and show the cycle to the operator", "do not use the reject line",
+             "--approve-loop", "Then start --loop again with the same options as before",
+             "put the file back exactly as it was", "docs/WATCHER_HALT_RUNBOOK.md"]
+    flat, at = text.replace("\n", " "), -1
+    for words in order:
+        new = flat.find(words, at + 1)
+        check(new > at, "G53", f"missing or out of order: {words!r} in {text}")
+        at = new
+    check("take the stop switch away" not in flat and (CODE / order[-1]).is_file(), "G53", text)
+    # as the words say: left waiting, stale once the draw is out, then the loop goes on
+    check(approve(f, c.name, req) == "STOP_PRESENT", "G53", "halt: not refused")
+    publish_next(f)
+    halt.unlink()
+    check(approve(f, c.name, req) == 0 and cycle_state(f)["state"] == "APPROVAL_STALE", "G53", "stale")
+    rc, w = run_loop(f, histories="pinned")
+    check(rc == 0 and [s for s, _ in w.calls] == [6] and cycle_state(f)["state"] == "COMPLETE",
+          "G53", f"the day after a stale request: {rc}")
+    # against the words: rejected during the halt
+    f, c, req, halt, _text = _waiting_day("g53_rejected")
+    msgs, cwd = [], os.getcwd()
+    os.chdir(f["root"])
+    try:
+        check(runner(f, out=msgs.append).reject(c.name, req, "selftest") == 0, "G53", "reject")
+    finally:
+        os.chdir(cwd)
+    said = msgs[-1].replace("\n", " ")
+    check("same options as before" in said and order[7] in said and order[8] in said
+          and "seals [6] once" not in said, "G53", f"after the rejection: {msgs}")
+    msgs = []
+    rc, w = run_loop(f, histories="pinned", out=msgs.append)
+    check(rc == 0 and not w.calls and not any("COMPLETE" in m for m in msgs), "G53", f"halt: {msgs}")
+    publish_next(f)
+    halt.unlink()
+    check(approve(f, c.name, req) == "NOT_WAITING_APPROVAL", "G53", "a rejected request was marked")
+    got = []
+    for _ in range(3):              # what "start nothing" keeps a person from
+        rc, w = run_loop(f, histories="pinned")
+        got.append((rc, (cycle_state(f) or {}).get("reason")))
+    check(got == [(0, "sealed"), (1, "grade_not_counted"), ("LATEST_CYCLE_STOPPED",
+                                                              "grade_not_counted")], "G53", str(got))
+    return "left waiting: goes on; rejected during a halt: stops for good, as the words say"
+
+
+def g54_both_records_lost():
+    """Beta X-M1-ITEM27 R1, Q1: decision.json and pre_seal.json gone, and the ledger holds this draw
+    from another dataset version: no Step 6, the stop a whole pre_seal.json gives too. A line of an
+    earlier draw stops nothing."""
+    f = make_ws("g54")
+    check(run_loop(f)[0] == 0, "G54", "first day")
+    publish_next(f)
+
+    class ForeignKill(FakeWatcher):
+        def _step6(self, params, mode):
+            super()._step6(params, mode)
+            raise SimKill("after the seal")
+    check(run_loop(f, ForeignKill(f["root"], {6: "foreign"}))[0] == "KILLED", "G54", "fixture")
+    c = last_cycle(f)
+    kept = ("decision.json", "pre_seal.json")
+    for n in kept:
+        (c / n).unlink()
+    rc, w = run_loop(f)
+    rows = (f["led"] / "sealed_pools.jsonl").read_bytes().splitlines()
+    check(rc == 1 and not w.calls and cycle_state(f)["reason"] == "readback_mismatch"
+          and len(rows) == 2, "G54", f"{rc} {w.calls} {len(rows)} lines")
+    # nothing sealed: an ordinary restart, also behind the seals of two other draws
+    f = make_ws("g54_unsealed")
+    check(run_loop(f)[0] == 0 and run_loop_day(f), "G54", "two days")
+    publish_next(f)
+    check(run_loop(f, FakeWatcher(f["root"], {6: "killed_unsealed"}))[0] == "KILLED", "G54", "kill")
+    for n in kept:
+        (last_cycle(f) / n).unlink()
+    rc, w = run_loop(f)
+    check(rc == 0 and [s for s, _ in w.calls] == [6] and cycle_state(f)["state"] == "COMPLETE"
+          and len((f["led"] / "sealed_pools.jsonl").read_bytes().splitlines()) == 3, "G54", f"{rc}")
+    return "another version's seal is never followed by a second; nothing sealed goes on as before"
+
+
+def _with_read_error(path, nth, start):
+    """start() with one EIO at the nth read of path. (its result, reads seen)"""
+    real, n = Path.read_bytes, {"reads": 0}
+
+    def _read(p):
+        if str(p) == str(path):
+            n["reads"] += 1
+            if n["reads"] == nth:
+                raise OSError(5, "Input/output error", str(p))
+        return real(p)
+    Path.read_bytes = _read
+    try:
+        return start(), n["reads"]
+    finally:
+        Path.read_bytes = real
+
+
+def _each_read_refused(tag, make, name, reads, last, wrote=None):
+    """One read error at each read of cycle record `name`: refused, nothing written, no Step 6; the next
+    clean start does what it does without the error. make() -> f; last = (rc, steps, state). wrote =
+    (read, files): what the same start had already written before the error at that read."""
+    for nth in range(1, reads + 2):
+        f = make()
+        c, before = last_cycle(f), _files(f)
+        (rc, w), n = _with_read_error(c / name, nth, lambda: run_loop(f, histories="pinned"))
+        if n < nth:
+            break
+        new = {k for k, v in _files(f).items() if before.get(k) != v} | (set(before) - set(_files(f)))
+        check(rc == "CYCLE_RECORD_UNREADABLE" and not w.calls
+              and {Path(k).name for k in new} == set(wrote[1] if wrote and wrote[0] == nth else ()), tag,
+              f"{name}, read {nth}: {rc} {w.calls} {(cycle_state(f) or {}).get('reason')} {new}")
+        rc, w = run_loop(f, histories="pinned")
+        cy = cycle_state(f) or {}
+        check((rc, [s for s, _ in w.calls], cy.get("state")) == last, tag,
+              f"{name}, read {nth}, clean start: {rc} {w.calls} {cy}")
+        rows = [json.loads(x)["target"] for x in
+                (f["led"] / "sealed_pools.jsonl").read_bytes().splitlines()]
+        check(all(rows.count(t) == 1 for t in rows), tag, f"{name}, read {nth}: two lines")
+    check(nth == reads + 1, tag, f"{name} was read {nth - 1} times, not {reads}")
+    return reads
+
+
+def _foreign_day(name, regime=False):
+    """Like _answered_day, but Step 6 sealed the draw from another dataset version."""
+    real = FakeWatcher._step6
+
+    def _step6(self, params, mode):
+        rc = real(self, params, mode)
+        if mode == "foreign":
+            raise SimKill("after a foreign seal")
+        return rc
+    FakeWatcher._step6 = _step6
+    try:
+        return _answered_day(name, "foreign", regime)
+    finally:
+        FakeWatcher._step6 = real
+
+
+def _switch_on_day(name, mode, regime_day=False):
+    """The switch is on. One finished day, then a day killed: a name = just before that record is
+    written, else a Step 6 mode. regime_day: that day proposes a full rerun (mode None: it waits)."""
+    f = make_ws(name)
+    (f["root"] / "watcher_policies.json").write_text(
+        json.dumps({"loop_regime_search": {"mode": "replay"}}))
+    check(run_loop(f, histories="pinned")[0] == 0, name, "first day")
+    publish_next(f)
+    W, w = WL(), FakeWatcher(f["root"], {6: mode or "ok"})
+    real = W.write_json_atomic
+
+    def _write(p, o):
+        if os.path.basename(str(p)) == mode:
+            raise SimKill(mode)
+        return real(p, o)
+    W.write_json_atomic = _write
+    try:
+        with Env(**({"STUB_REGIME_AUDIT": "1"} if regime_day else {})):
+            rc = run_loop(f, w, histories="pinned")[0]
+    finally:
+        W.write_json_atomic = real
+    check(rc == ("KILLED" if mode else 0) and cycle_state(f) is None, name, f"fixture: {rc}")
+    return f
+
+
+def g55_result_read_error():
+    """Limit 35: with the switch on, an error reading c13_result.json is refused at each of its reads."""
+    sealed, runs = (0, [], "COMPLETE_RECOVERED"), (0, [6], "COMPLETE")
+    waits, n = ("WAITING_APPROVAL", [], None), 0
+    for make, reads, last, *wrote in (
+            (lambda: _switch_on_day("g55", "ok_then_kill"), 1, sealed),
+            (lambda: _switch_on_day("g55", "killed_unsealed"), 2, runs),
+            (lambda: _switch_on_day("g55", "decision.json"), 3, runs,
+             (3, ("decision.json", "grade_check.json"))),
+            (lambda: _answered_day("g55", "killed_unsealed")[0], 1, runs),
+            (lambda: _switch_on_day("g55", "pending.json", True), 1, (0, [], None)),
+            (lambda: _switch_on_day("g55", None, True), 1, waits)):
+        n += _each_read_refused("G55", make, "c13_result.json", reads, last, *wrote)
+    # the two commands: refused by name, no refusal line written, and the request still waits
+    for command in (approve, reject):
+        f = _switch_on_day("g55", None, True)
+        c = last_cycle(f)
+        req, before = jread(c / "pending.json")["request_id"], _files(f)
+        rc, _n = _with_read_error(c / "c13_result.json", 1, lambda: command(f, c.name, req))
+        check(rc == "CYCLE_RECORD_UNREADABLE" and _files(f) == before, "G55", f"{command}: {rc}")
+        check(run_loop(f, histories="pinned")[0] == "WAITING_APPROVAL", "G55", "no longer waits")
+    # missing and malformed stay as they are
+    for text in (None, "{"):
+        f = _switch_on_day("g55", "ok_then_kill")
+        p = last_cycle(f) / "c13_result.json"
+        p.unlink() if text is None else p.write_text(text)
+        check(run_loop(f, histories="pinned")[0] == 1
+              and cycle_state(f)["reason"] == "BINDING_MISMATCH", "G55", f"c13_result.json {text!r}")
+    return f"{n} read errors, each refused and then settled"
+
+
+def g56_no_second_seal_without_boundary():
+    """Limit 36: decision.json whole. An error reading pre_seal.json is refused; missing or malformed,
+    a seal of another version is found all the same; nothing sealed goes on as before."""
+    n = 0
+    for mode, last in (("ok_then_kill", (0, [], "COMPLETE_RECOVERED")),
+                       ("foreign", (1, [], "STOPPED")), ("killed_unsealed", (0, [6], "COMPLETE"))):
+        def make():
+            return (_foreign_day("g56") if mode == "foreign" else _answered_day("g56", mode, False))[0]
+        if mode != "killed_unsealed":
+            n += _each_read_refused("G56", make, "pre_seal.json", 1, last)
+        else:                       # the second read is the readback after Step 6, in the same start
+            f = make()
+            before = _files(f)
+            (rc, w), _n = _with_read_error(last_cycle(f) / "pre_seal.json", 1, lambda: run_loop(f))
+            check(rc == "CYCLE_RECORD_UNREADABLE" and not w.calls and _files(f) == before, "G56",
+                  f"{mode}: {rc} {w.calls}")
+        for regime in (False, True):
+            for text in (None, "{"):
+                f, c, led = (_foreign_day("g56", regime) if mode == "foreign"
+                             else _answered_day("g56", mode, regime))
+                p = c / "pre_seal.json"
+                p.unlink() if text is None else p.write_text(text)
+                rc, w = run_loop(f, histories="pinned")
+                cy = cycle_state(f)
+                check((rc, [s for s, _ in w.calls], cy["state"]) == last and len(
+                    led.read_bytes().splitlines()) == 2 and (mode != "foreign" or cy["reason"]
+                                                             == "readback_mismatch"), "G56",
+                      f"{mode}, regime {regime}, pre_seal.json {text!r}: {rc} {w.calls} {cy['reason']}")
+    return "one line per draw in every case"
+
+
+def g57_second_decision_read():
+    """Limit 37: an error at any read of decision.json when nothing was sealed yet, also at its second
+    read just before Step 6 or before pending.json, is refused; the next clean start goes on."""
+    runs, n = (0, [6], "COMPLETE"), 0
+    for make, last in ((lambda: _answered_day("g57", "killed_unsealed", False)[0], runs),
+                       (lambda: _answered_day("g57", "killed_unsealed")[0], runs),
+                       (lambda: _switch_on_day("g57", "pending.json", True), (0, [], None))):
+        n += _each_read_refused("G57", make, "decision.json", 2, last)
+    # a fresh day: the two reads after the decision was written in the same start
+    for nth in (1, 2):
+        f = make_ws("g57")
+        real, seen = Path.read_bytes, {"n": 0}
+
+        def _read(p):
+            if p.name == "decision.json":
+                seen["n"] += 1
+                if seen["n"] == nth:
+                    raise OSError(5, "Input/output error", str(p))
+            return real(p)
+        Path.read_bytes = _read
+        try:
+            rc, w = run_loop(f)
+        finally:
+            Path.read_bytes = real
+        check(rc == "CYCLE_RECORD_UNREADABLE" and not w.calls and cycle_state(f) is None, "G57",
+              f"fresh day, read {nth}: {rc} {w.calls}")
+        rc, w = run_loop(f)
+        check((rc, [s for s, _ in w.calls], cycle_state(f)["state"]) == runs, "G57", f"then {rc}")
+    return f"{n + 2} read errors, each refused and then sealed once"
+
+
 GATES = [g01_claim_fixed_path, g02_claim_not_inherited, g03_c13_child_journaled,
          g04_grade_call_recovery_none, g05_approval_precedence, g06_abstain_refs,
          g07_stopped_disposition, g08_fixture_pinned, g09_genesis_exact_missing,
@@ -1913,7 +3208,11 @@ GATES = [g01_claim_fixed_path, g02_claim_not_inherited, g03_c13_child_journaled,
          g22_journal_at_popen, g40_step5_diagnostics_level_full,
          g41_fixture_steps_every_cycle, g42_approve_checks_steps, g43_execution_set_required,
          g44_step5_diagnostics_declared, g45_decision_bound_on_every_route,
-         g46_step1_manifest_declares_set, g47_step5_checked_before_it_runs]
+         g46_step1_manifest_declares_set, g47_step5_checked_before_it_runs,
+         g48_regime_replay_review, g49_regime_fault_guards, g50_seal_without_decision,
+         g51_one_read_error_is_not_a_lost_record, g52_audit_that_may_not_be_read,
+         g53_words_in_betas_sequence, g54_both_records_lost, g55_result_read_error,
+         g56_no_second_seal_without_boundary, g57_second_decision_read]
 
 
 # ===================================================================== child modes =========
@@ -1950,15 +3249,49 @@ def c13_stub(argv):
         return int(os.environ["STUB_RC"])
     if os.environ.get("STUB_DUE_OVERRIDE") and sg.get("due_grade") is not None:
         sg["due_grade"].update(json.loads(os.environ["STUB_DUE_OVERRIDE"]))
-    outcome = os.environ.get("STUB_OUTCOME") or ("no_action_needed" if sg.get("counted_due_new")
-                                                 else "no_counted_grade")
+    reg_raw = os.environ.get("STUB_REGIME_AUDIT")
+    reg_cfg = (json.loads(reg_raw) if reg_raw.startswith("{") else {}) if reg_raw else None
+    reg_active = reg_cfg is not None and (sg.get("counted_due_new") or reg_cfg.get("even_uncounted"))
+    outcome = os.environ.get("STUB_OUTCOME") or (
+        reg_cfg.get("outcome", "pending_approval") if reg_active
+        else ("no_action_needed" if sg.get("counted_due_new") else "no_counted_grade"))
     ident = {k: sg.get(k) for k in ("dataset_pointer", "grading_version_id", "grading_dataset_sha256",
                                     "due_target", "primary_arm", "primary_arm_source", "sealed_ledger",
                                     "pool_grades", "outcome_known_log")}
     if os.environ.get("STUB_IDENT_OVERRIDE"):
         ident.update(json.loads(os.environ["STUB_IDENT_OVERRIDE"]))
     req = None
-    if outcome in ("pending_approval", "escalated"):
+    inv = {"pid": os.getpid()}
+    result_body = {}
+    if reg_active:
+        cyc = os.environ.get("STUB_CYCLE_ID") or a.get("--loop-cycle-id")
+        trig = reg_cfg.get("trigger", {"should_trigger": True, "trigger_type": "regime_shift",
+                                        "action": reg_cfg.get("action", "full_pipeline")})
+        audit_trig = reg_cfg.get("audit_trigger", {"should_trigger": True, "trigger_type": "regime_shift",
+                                                   "action": reg_cfg.get("audit_action", "full_pipeline")})
+        req_id = reg_cfg.get("request_id", f"ch13_stub_{cyc}")
+        if not reg_cfg.get("omit_trigger"):
+            result_body = {"steps": {"triggers": trig}}
+        inv = {"pid": os.getpid(), "cwd": os.path.realpath(os.getcwd()), "argv": C13_STUB + argv}
+        if reg_cfg.get("write_audit", True) and a.get("--audit-request-path"):
+            audit_act = reg_cfg.get("audit_action", audit_trig.get("action", "full_pipeline"))
+            audit_body = {
+                "schema": "tfm.c13.audit_only_request.v1",
+                "request_id": req_id,
+                "status": "audit_only",
+                "record_only": True,
+                "audit_context": {"loop_cycle_id": cyc},
+                "action_requested": audit_act,
+                "steps_requested": reg_cfg.get(
+                    "steps_requested", [1, 2, 3, 4, 5, 6] if audit_act == "full_pipeline" else [3, 5, 6]),
+                "evaluation": audit_trig,
+                "pid": os.getpid(),
+            }
+            ap = Path(a["--audit-request-path"])
+            ap.write_text(json.dumps(audit_body))
+            req = {"path": str(ap), "sha256": sha256_bytes(ap.read_bytes()), "request_id": req_id,
+                   "status": "audit_only", "mode": "audit_only"}
+    elif outcome in ("pending_approval", "escalated"):
         if os.environ.get("STUB_AUDIT") and a.get("--audit-request-path"):
             Path(a["--audit-request-path"]).write_text(json.dumps({"status": "audit_only", "record_only": True}))
             req = {"mode": "audit_only", "path": a["--audit-request-path"], "status": "audit_only",
@@ -1969,10 +3302,10 @@ def c13_stub(argv):
     payload = {"schema": "tfm.c13.once_result.v1",
                "loop_cycle_id": os.environ.get("STUB_CYCLE_ID") or a.get("--loop-cycle-id"),
                "c13_cycle_id": "cycle_stub", "outcome": outcome, "error": None,
-               "invocation": {"pid": os.getpid()},
+               "invocation": inv,
                "inputs": {"outcome_known_log": a.get("--outcome-known-log"), "use_llm": False,
                           "approval_requests": a.get("--approval-requests", "actionable")},
-               "sealed": sg, "grading_identity": ident, "approval_request": req, "result": {}}
+               "sealed": sg, "grading_identity": ident, "approval_request": req, "result": result_body}
     payload["payload_sha256"] = sha256_bytes(json.dumps(payload, sort_keys=True, separators=(",", ":"),
                                                         default=str).encode("utf-8"))
     if os.environ.get("STUB_NO_RESULT"):

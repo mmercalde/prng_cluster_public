@@ -1142,7 +1142,7 @@ def test_F01_practice_stop_between_steps(tmp_path, monkeypatch, synthetic_halt_p
                                   practice_request="synthetic")
     monkeypatch.setattr(loop, "_freeze", lambda ctx: None)
     with pytest.raises(runner.loop.LoopRefusal, match=str(stop)):
-        loop.run_steps(str(tmp_path), {"params": {}}, [3, 5])
+        loop.run_steps(str(tmp_path), {"params": {}}, [3, 5, 6])
     assert calls == [3]
 
 
@@ -1217,7 +1217,19 @@ def test_practice_step5_accepts_step3_row_stamps(tmp_path, monkeypatch):
     monkeypatch.setattr(runner.loop, "_ledger_stats", lambda path: {"ends_newline": True})
     monkeypatch.setattr(runner.loop, "write_pre_seal_boundary", lambda *a: None)
     loop.ws.ledger = str(tmp_path / "synthetic-ledger.jsonl")
-    assert loop.run_steps(str(tmp_path), {"params": {"step2_apply": "on"}}, [3, 5, 4, 6])[0]
+    context = {"params": {"step2_apply": "on"}}
+    assert loop.run_steps(str(tmp_path), context, [3, 5, 6])[0]
+    assert list(sightings) == [3, 5, 6]
+    for step in (3, 6):
+        assert "step2_config" not in sightings[step]
+    assert "step2_apply" not in sightings[6]
+    # No v1 list holds Step 4. The list rule is widened here only, to keep the check that a step
+    # other than 3 and 5 gets neither setting.
+    sightings.clear()
+    rows.clear()
+    monkeypatch.setattr(runner.loop, "V1_ALLOWED_STEPS", (3, 4, 5, 6))
+    assert loop.run_steps(str(tmp_path), context, [3, 4, 5, 6])[0]
+    assert list(sightings) == [3, 4, 5, 6]
     for step in (3, 4, 6):
         assert "step2_config" not in sightings[step]
     for step in (4, 6):
@@ -1226,11 +1238,15 @@ def test_practice_step5_accepts_step3_row_stamps(tmp_path, monkeypatch):
 
 def test_practice_interrupted_grade_advice_repeats(tmp_path, monkeypatch):
     runner = entry()
-    loop = runner.loop.LoopRunner(None, SimpleNamespace(root=str(tmp_path), grades="synthetic"),
-                                  practice_request="synthetic")
+    ws = SimpleNamespace(root=str(tmp_path), grades="synthetic",
+                         ledger=str(tmp_path / "ledger.jsonl"),
+                         receipts=str(tmp_path / "receipts.jsonl"))
+    loop = runner.loop.LoopRunner(None, ws, practice_request="synthetic")
     cycle = tmp_path / "cyc_synthetic"
     cycle.mkdir()
-    (cycle / "context.json").write_text("{}")
+    (cycle / "context.json").write_text(json.dumps({
+        "seal_k": [20], "target_draw": {"date": "2020-01-02", "session": "midday"},
+        "dataset": {"sha256": "synthetic", "version_id": "synthetic"}}))
     (cycle / "grade_call.json").write_text("{}")
     loop.claim = SimpleNamespace(release=lambda: None)
     monkeypatch.setattr(loop, "start", lambda role: None)
@@ -1245,6 +1261,33 @@ def test_practice_interrupted_grade_advice_repeats(tmp_path, monkeypatch):
         assert refusal.value.code == code
         assert ("Start a new practice workspace with made-up draws and leave the old workspace as it is."
                 in refusal.value.detail)
+        assert "scripts/practice/run_practice_loop.py setup" in refusal.value.detail
+    # A grading record that cannot be read: each start names the file and the practice commands.
+    (cycle / "cycle.json").unlink()
+    (cycle / "pre_seal.json").write_text("")
+    before = sorted(p.name for p in cycle.iterdir())
+    for _ in range(2):
+        with pytest.raises(runner.loop.LoopRefusal) as refusal:
+            loop.grade_practice_candidate(tmp_path / "synthetic")
+        assert refusal.value.code == "CYCLE_RECORD_UNREADABLE"
+        assert str(cycle / "pre_seal.json") in refusal.value.detail
+        assert "scripts/practice/run_practice_loop.py run again" in refusal.value.detail
+        assert "scripts/practice/run_practice_loop.py setup" in refusal.value.detail
+        assert "--loop again" not in refusal.value.detail
+        assert sorted(p.name for p in cycle.iterdir()) == before
+    # A half-written seal in the ledger stops the cycle: the same advice, both times.
+    (cycle / "pre_seal.json").unlink()
+    Path(ws.ledger).write_text("{")
+    said = []
+    monkeypatch.setattr(loop, "out", said.append)
+    monkeypatch.setattr(loop, "_terminal", lambda cdir, ctx, state, reason, **kw: (
+        cycle / "cycle.json").write_text(json.dumps({"state": state, "reason": reason})))
+    for code in ("PRACTICE_GRADE_INTERRUPTED", "LATEST_CYCLE_STOPPED"):
+        with pytest.raises(runner.loop.LoopRefusal) as refusal:
+            loop.grade_practice_candidate(tmp_path / "synthetic")
+        assert refusal.value.code == code and "partial_seal" in refusal.value.detail
+        assert "scripts/practice/run_practice_loop.py setup" in refusal.value.detail
+    assert "run_practice_loop.py setup" in said[0] and "make_loop_workspace" not in said[0]
 
 
 @pytest.mark.parametrize("action", ["approve", "learn"])

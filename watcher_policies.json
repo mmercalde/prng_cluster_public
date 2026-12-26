@@ -212,6 +212,10 @@
     "info_on_complete": false
   },
   "approval_route": "orchestrator",
+  "loop_regime_search": {
+    "description": "Item 27 replay review. Mode replay records person-review requests for Chapter 13 regime proposals in replay workspaces with pinned histories. Dispatch is held pending the child dataset and Step 2 pin contracts.",
+    "mode": "off"
+  },
   "trigger_approver": {
     "retrain": "person"
   },

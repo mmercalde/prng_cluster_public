@@ -1,0 +1,31 @@
+s858a: the refitted package against s853a's
+
+1. Added and removed lines of the two diffs, file by file, as multisets
+agents/watcher_loop.py: old +509/-47, new +511/-49
+   only old  +     """Build the cycle decision from its verified replay request or gate context."""
+   only new  +     """Build the cycle decision from its verified replay request or gate context. Since the owner's
+   only new  +     amendment of 2026-12-25, 1:21 PM, _watcher_retrain may hand a Chapter 13 request to WATCHER's
+   only new  +     approver before a [6] runs; the list itself stays as decided here."""
+   only old  -     request is audit-only and never changes the list. [ITEM7 U3] The one other longer list: a
+   only new  -     request is audit-only and never changes the list; since the owner's amendment of 2026-12-25,
+   only new  -     1:21 PM, _watcher_retrain may hand it to WATCHER's approver before this [6] runs.
+   only new  -     [ITEM7 U3] The one other longer list: a
+tests/test_b140_loop_staged_name.py: old +91/-4, new +91/-4
+   only old  +         self.assertEqual(others, [("load_checkpoint", "ValueError")] * CAUGHT_VALUE_ERRORS
+   only old  +                          + RECORD_REFUSED)
+   only new  +             + [(name, "ValueError") for name in ("_watcher_retrain", "_retrain_request", "_adopt_live_model")]
+   only new  +             + RECORD_REFUSED))
+   only old  -         self.assertEqual(others, [("load_checkpoint", "ValueError")] * CAUGHT_VALUE_ERRORS)
+   only new  -             + [(name, "ValueError") for name in ("_watcher_retrain", "_retrain_request", "_adopt_live_model")]))
+tests/test_loop_entry_replay.py: old +232/-46, new +232/-46
+tests/test_practice_loop_item54.py: old +48/-5, new +48/-5
+tests/test_watcher_loop_lane_a.py: old +1342/-9, new +1342/-9
+watcher_policies.json: old +4/-0, new +4/-0
+
+2. agents/watcher_loop.py as programs, descriptions left out (Python ast), function by function:
+   main 7e81968; old = main + s853a's package; join = main + the three diffs; new = join + this package
+changed by item 27: 40  by the join: ['LoopRunner._adopt_live_model', 'LoopRunner._retrain_request', 'LoopRunner._watcher_retrain', 'LoopRunner.run_steps', 'is_practice_workspace']
+by both: ['LoopRunner.run_steps']
+item 27 functions equal to old set, not touched by join: 39 of 39
+join functions equal to join, not touched by 27: 4 of 4
+others unlike main: []

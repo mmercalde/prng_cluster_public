@@ -833,7 +833,7 @@ def test_opt_in_no_importer():
              ":!tests/test_stage_release_k3.py",
              ":!data", ":!logs", ":!inputs_launcher")
     A(p.returncode in (0, 1), "A-OPTIN", p.stderr)
-    A(p.stdout.split() == ["agents/watcher_agent.py", runner],
+    A(p.stdout.split() == ["agents/watcher_agent.py", "agents/watcher_loop.py", runner],
       "A-OPTIN", f"named by: {p.stdout.split()}")
     tree = ast.parse((REPO / runner).read_text())
     for node in ast.walk(tree):
