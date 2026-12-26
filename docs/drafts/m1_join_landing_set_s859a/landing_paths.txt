@@ -1,0 +1,46 @@
+# The join of loop and approver, landing set (s859a, 2026-12-25; made again by s886a, sums by s888a and s890a, 2026-12-26). Base: main c6ed5ce, then item 26 (l225a).
+# 29 repository paths in one commit, 0 by hand (HAND_LANDING_join.md).
+# NOT COUNTED: PROOF_RECORD.md (the finisher). With it: 30.
+# Columns: new|modify, sha256 and line count (newlines) of the file AFTER the landing, path.
+# FINISHER = the file still changes or is made last; its sum is taken then. PROOF_LIST_join.md: its sum here is with the last column as s890a left it; take it again when the rest is filled in.
+#
+# Package (9)
+modify  5677ad3f1b311bc0a9fb4e00664eac068cf315a222c9527c89920480b154bd95   1560  agents/watcher_dispatch.py
+modify  92dcebd121c7297848bb7c85a3ba7c78ee8b0beddc0c8857ca86ca0a8df3195b   2766  agents/watcher_loop.py
+modify  8d2f6a21427df6d2f72c12f1c9c3ba5a259bd9317bd5643093165226fb770d40   1176  agents/watcher_trigger_approval.py
+modify  bf1e46f408c9eec0f2149a60309617047c5ab35b882fd0ab8fadd1c04cd13605   1343  chapter_13_triggers.py
+modify  18cbf73d78737a9ab554c37205457088ec6e06df21033ad76e980fc36e03186c    266  docs/WATCHER_POLICIES_REFERENCE.md
+modify  93dab6c55bbbe4c45d0b7fd842e43c5d826ef8c94c79e9dcd8a6e64c6be9eb52    736  scripts/practice/run_practice_loop.py
+modify  47c980ace548e8652160545f2cefd725c3217f3f1367291299fd25ce50f7e229    924  tests/test_b140_loop_staged_name.py
+modify  a0a57207c4bcb6cfbb4e5d073bd51fc3461325c495186355b1765c49ff4eec84   2099  tests/test_practice_loop_item54.py
+modify  298f021312a743675859bf723ec262ab5210cc2178ebcb083f1f310f49263de6    683  tests/test_watcher_safety_repairs.py
+#
+# To-do list (1): todo_edit_join.py
+modify  FINISHER                                                              -  docs/TODO_CONSOLIDATED.md
+#
+# This folder (19)
+new     02add36cf722cc3fda627c111ccef798d0b9b3ca60362bef745afbb35933ecd0     25  docs/drafts/m1_join_landing_set_s859a/HAND_LANDING_join.md
+new cd8a3a557a448d0579677406e6ada998c232242f8f6ae232a7f4ba1f661a0e0f 89 docs/drafts/m1_join_landing_set_s859a/PROOF_LIST_join.md
+new     FINISHER                                                              -  docs/drafts/m1_join_landing_set_s859a/READY_join_land.md
+new     1253668144b92f303b83d33dec7e1fb2d206d787fcfce39e4057c41e01f000aa     34  docs/drafts/m1_join_landing_set_s859a/REPORT_s859a.md
+new     FINISHER                                                              -  docs/drafts/m1_join_landing_set_s859a/SHA256SUMS
+new     265db8e60939b9d029fc411a3a169c6131aedf91d11fcf65b3584e36d3379bbd      1  docs/drafts/m1_join_landing_set_s859a/commit_message.txt
+new     FINISHER                                                              -  docs/drafts/m1_join_landing_set_s859a/landing_list.txt
+new     FINISHER                                                              -  docs/drafts/m1_join_landing_set_s859a/landing_paths.txt
+new     eebeba531260bbb4a605c8c46ac4640ed78b81586b6d12e6a82fc4beb49e6da7   1206  docs/drafts/m1_join_landing_set_s859a/package_join_land.diff
+new     a44ea383be4ccafae1222935d84e0e769baf0d9748ff4fd5246cd1c7598bd333    190  docs/drafts/m1_join_landing_set_s859a/records/ATTACK_l185a.md
+new     4717ac7f0da8a78c8e7f473212d8108fc7cfc403aa9b091dc6b9bddaa8168c7a     14  docs/drafts/m1_join_landing_set_s859a/records/OWNER_WORDS_121PM.txt
+new     ad33d35d71315371284ee354dcef8752f8f2a62960c01df7e043e7ea2d962198     20  docs/drafts/m1_join_landing_set_s859a/records/OWNER_WORDS_144PM.txt
+new     7897fff011daf481320bed182bd01549f97e360b32622fb7e5f8cc208f09bbd7    149  docs/drafts/m1_join_landing_set_s859a/records/READY_l178a.md
+new     d4e5f7cdce775c126b197ce7b1c3061a1c56119c1809b8cec2d384b5ca9c02bc    108  docs/drafts/m1_join_landing_set_s859a/records/READY_l181a.md
+new     f49af8d4122aeb0e6a611f010b8f3c862af13109f563dbb586f83c3bf84deace     67  docs/drafts/m1_join_landing_set_s859a/records/READY_s881a.md
+new     0a1b146fde4c51b83ab9814a0f3b71133f6b7be1b7c5a31c0bf07fcf84e690dc     46  docs/drafts/m1_join_landing_set_s859a/records/READ_s883a.md
+new     44195983374a56387793d6553942837ac885a36de761e174e5758d042b46350b     55  docs/drafts/m1_join_landing_set_s859a/records/REPORT_s857a.md
+new     a14ad600a6a2c0ad6443d0c93de49a4c2921dc5b3b528c5f550ddac715c36760    116  docs/drafts/m1_join_landing_set_s859a/records/ROUTE_loop_approver.md
+new     bc5810ce7ee21b11b81c795aa505a6f777777d776410f23759e536b88d109ff6    186  docs/drafts/m1_join_landing_set_s859a/todo_edit_join.py
+new FINISHER - docs/drafts/m1_join_landing_set_s859a/PROOF_RECORD.md
+#
+# Beta (3): NOT COUNTED, they land before by their own exchange commit. Only if they do not, add:
+# new     docs/exchange/to_beta/X-M1-JOIN_R1_ALPHA_REVIEW_REQUEST_loop_to_approver.md
+# new     docs/exchange/from_beta/X-M1-JOIN_R1_BETA_REVIEW.md
+# modify  docs/exchange/LEDGER.md (one line)

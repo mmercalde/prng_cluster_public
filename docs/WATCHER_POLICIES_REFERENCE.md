@@ -134,7 +134,9 @@ An accepted production proposal routed to either consumer uses the selected appr
   human review produces a WATCHER refusal. If proposal validation could not
   run, the request stays pending with a recorded notice and requires a fresh
   cycle with a completed check to become eligible. With `--no-llm`, WATCHER
-  cannot approve these retrain requests. Full search and Step 6-only triggers retain their
+  cannot approve these retrain requests. The one exception is the owner's of
+  2026-12-25, 1:44 PM: in synthetic practice runs only, WATCHER may act on the
+  loop's own request (`loop_trigger`) without a language model's check. Full search and Step 6-only triggers retain their
   existing human approval route.
 - Unavailable grade authority, a stop, or a busy runner before approval leaves
   a pending decision. The next scan checks the same request against the

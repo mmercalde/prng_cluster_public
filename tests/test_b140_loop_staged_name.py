@@ -753,6 +753,7 @@ class TestOtherMessages(Base):
 # print or LoopRunner.out, and both go through shown_text.
 COVERED = {
     ("run_steps", "self.out"): 1,
+    ("_watcher_retrain", "self.out"): 1,         # a retrain's outcome, with the error it may have had
     ("grade_practice_candidate", "PRACTICE_GRADE_FAILED"): 1,
     ("grade_practice_candidate", "PRACTICE_GRADE_STATE"): 2,
     ("require_practice_running", "PRACTICE_STOP"): 1,
@@ -794,6 +795,7 @@ NO_VERSION_VALUE = {
     ("start", "PRACTICE_BINDING"): 3,
     ("start", "PRACTICE_CANDIDATE_PENDING"): 1,
     ("_freeze", "PRACTICE_BINDING"): 1,
+    ("_watcher_retrain", "PROMOTED_MODEL_NOT_COPIED"): 1,       # the cycle, and a model file's own fault
     ("pin", "PRACTICE_RELEASE_UNSETTLED"): 1,
     ("grade_practice_candidate", "PRACTICE_GRADE_INTERRUPTED"): 2,
     ("grade_practice_candidate", "PRACTICE_AUDIT_REQUIRED"): 1,
@@ -860,7 +862,10 @@ class TestEverySite(unittest.TestCase):
         sites, others = message_sites(SOURCE)
         self.assertEqual(dict(sites), {**COVERED, **NO_VERSION_VALUE})
         self.assertFalse(set(COVERED) & set(NO_VERSION_VALUE))
-        self.assertEqual(others, [("load_checkpoint", "ValueError")] * CAUGHT_VALUE_ERRORS)
+        # The three of a practice retrain are caught in _watcher_retrain, which says them once.
+        self.assertEqual(sorted(others), sorted(
+            [("load_checkpoint", "ValueError")] * CAUGHT_VALUE_ERRORS
+            + [(name, "ValueError") for name in ("_watcher_retrain", "_retrain_request", "_adopt_live_model")]))
 
     def test_7_a_new_site_is_noticed(self):
         for extra in ('raise LoopRefusal("NEW_CODE", x)', 'raise LoopRefusal("SNAPSHOT_CHANGED", x)',

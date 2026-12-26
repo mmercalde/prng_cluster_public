@@ -20,10 +20,11 @@ if str(REPO) not in sys.path:
 from agents import watcher_loop as loop
 import pool_contract as PC
 from scripts import make_loop_workspace as workspace, stage_release as k3
-from utils.step2_config import Step2ConfigError, load_pinned, pin_path_for
+from utils.step2_config import Step2ConfigError, load_pinned, pin_path_for, sidecar_path_for
 
 READY = workspace.MARKER
 PHASE = "practice_phase.json"
+STEP5_RECORD = "step5_record.json"      # private: the first model's record as Step 5 wrote it
 CLAIM = ".practice_runner.claim"
 ACCEPTED = {PC.GRADED_HIT, PC.GRADED_MISS, PC.ABSTAINED}
 
@@ -157,6 +158,57 @@ def vault_path(private, stream_id):
     return private / "data" / "practice_vault" / f"{stream_id}_CONTAINS_UNSEEN.json"
 
 
+def install_live_model(out, private, ws):
+    """The first model, its rows, their binding and Step 5's own record of it, byte for byte, where a
+    retrain looks for the live model. The loop's own copy names its model by a full path; this one must not."""
+    live, rows = Path("models/reinforcement"), out / "survivors_with_scores.json"
+    first = {role: Path(loop.load_checkpoint(ws)[role]["path"]) for role in ("model", "scored", "sidecar")}
+    binding, model = private / "checkpoint" / sidecar_path_for(first["scored"]).name, live / first["model"].name
+    (out / live).mkdir(parents=True, exist_ok=True)
+    k3._replace_file(out / model, first["model"].read_bytes())
+    k3._replace_file(rows, first["scored"].read_bytes())
+    if os.path.lexists(binding):
+        k3._replace_file(sidecar_path_for(rows), checked_path(binding).read_bytes())
+    k3._replace_file(out / live / "best_model.meta.json",
+                     checked_path(private / "checkpoint" / STEP5_RECORD).read_bytes())
+
+
+def prepare_retrains(out, private, ws, paths):
+    """Before the first draw, when WATCHER approves the retrains: install the live model and name what
+    every retrain would miss. At person nothing is written: Chapter 13 would count the rows."""
+    from agents import retrain_check, retrain_swap, watcher_trigger_approval as approval
+
+    policy = approval.load_policy(out / approval.POLICY)
+    if approval.selected(policy) != "watcher":
+        return
+    install_live_model(out, private, ws)
+    score, fit = (read(out / "agent_manifests" / f"{name}.json")["default_params"]
+                  for name in ("full_scoring", "reinforcement"))
+    config, missing = Path(loop.LoopRunner(None, ws)._step6_config_path()), []
+
+    def pin():
+        return load_pinned(out / score["config"], expect_npz=out / score["survivors"])
+
+    def live_model():       # what item 26 asks of the live model before it votes, with its own functions
+        rows = PC.load_rows(current_pointer(paths, ws).path)
+        recipe = retrain_swap.recipe_of(out, pin().step5_record(), {"step2_apply": "on"})
+        # Not here: whether it has seen some of the held-back draws. They move; each request asks.
+        retrain_check._live_seen(out, fit, rows, len(rows), recipe)
+        names, _ = retrain_check._names(out, fit.get("output_dir") or "models/reinforcement",
+                                        fit.get("survivors") or "survivors_with_scores.json")
+        retrain_swap.verify_bundle(out, names, {role: workspace.sha256_file(out / name)
+                                                for role, name in names.items()}, lambda _: True)
+
+    for name, look in ((config.name, config.read_bytes), ("Step 2 pin", pin),
+                       ("a first model that can be compared", live_model)):
+        try:
+            look()
+        except (Step2ConfigError, OSError, ValueError, KeyError, TypeError) as exc:
+            missing.append(f"{name} ({exc})")
+    if missing:
+        raise Refused("WATCHER approves the retrains of this practice, and they need: " + "; ".join(missing))
+
+
 def setup(a):
     out = checked_path(a.workspace, missing=True)
     private = checked_path(a.private, missing=True)
@@ -190,6 +242,10 @@ def setup(a):
             if workspace.sha256_file(copied) != proof[role + "_sha256"]:
                 raise Refused(f"checkpoint input changed: {role}")
             checkpoint[role] = str(copied)
+        scored_binding = sidecar_path_for(Path(a.scored).absolute())
+        if os.path.lexists(scored_binding):                   # kept for prepare_retrains
+            k3._write_new_file(copies / scored_binding.name, checked_path(scored_binding).read_bytes())
+        k3._write_new_file(copies / STEP5_RECORD, Path(checkpoint["sidecar"]).read_bytes())
         source_side = read(checkpoint["sidecar"])
         # The imported copy must never open a path declared by the source sidecar.
         if source_side.get("checkpoint_path") != checkpoint["model"]:
@@ -307,6 +363,8 @@ def current_pointer(paths, ws, name="current"):
 def launch_learner(a, out, request):
     cmd = [sys.executable, "-m", "scripts.practice.run_practice_loop", "_learn",
            "--workspace", str(out), "--request", request, "--primary-k", str(a.primary_k)]
+    if a.seal_k:
+        cmd += ["--seal-k", *map(str, a.seal_k)]
     if a.loop_replay_approval_fixture:
         cmd += ["--loop-replay-approval-fixture", str(checked_path(a.loop_replay_approval_fixture))]
     env = {"PATH": os.environ.get("PATH", os.defpath), "PYTHONDONTWRITEBYTECODE": "1"}
@@ -336,7 +394,7 @@ def learner(a):
     from agents.watcher_agent import WatcherAgent, WatcherConfig
     with cwd(out):
         watcher = WatcherAgent(loop.configure_practice_watcher(WatcherConfig(), out))
-        return loop.LoopRunner(watcher, ws, primary_k=a.primary_k, seal_k=[a.primary_k],
+        return loop.LoopRunner(watcher, ws, primary_k=a.primary_k, seal_k=a.seal_k or [a.primary_k],
                                practice_request=a.request, histories="pinned",
                                fixture=a.loop_replay_approval_fixture).run()
 
@@ -489,7 +547,8 @@ def recover_stage_link(out, private, ws, paths, links, arm):
 def grade_candidate(out, ws, paths, arm, options):
     with cwd(out):
         request = workspace.sha256_file(paths["candidate"])
-        grader = loop.LoopRunner(None, ws, primary_k=options.primary_k, seal_k=[options.primary_k],
+        grader = loop.LoopRunner(None, ws, primary_k=options.primary_k,
+                                 seal_k=options.seal_k or [options.primary_k],
                                  practice_request=request, histories="pinned",
                                  fixture=options.loop_replay_approval_fixture)
         directory, context = grader.grade_practice_candidate(paths["candidate"])
@@ -630,6 +689,8 @@ def run(a):
             recover_stage_link(out, private, ws, paths, stage_links, f"step6_k{a.primary_k}")
         if (out / PHASE).exists() and read(out / PHASE)["state"] == "stopped":
             raise Refused("previous practice release was not settled for further learning")
+        if not (out / PHASE).exists():
+            prepare_retrains(out, private, ws, paths)
         while True:
             loop.require_practice_running(out)
             status = advance(a, out, private, ws, paths)
@@ -651,11 +712,13 @@ def main(argv=None):
     execute.add_argument("--workspace", required=True)
     execute.add_argument("--private", required=True)
     execute.add_argument("--primary-k", type=int, required=True)
+    execute.add_argument("--seal-k", type=int, nargs="+")
     execute.add_argument("--loop-replay-approval-fixture")
     internal = commands.add_parser("_learn")
     internal.add_argument("--workspace", required=True)
     internal.add_argument("--request", required=True)
     internal.add_argument("--primary-k", type=int, required=True)
+    internal.add_argument("--seal-k", type=int, nargs="+")
     internal.add_argument("--loop-replay-approval-fixture")
     old_umask = os.umask(0o077)
     try:

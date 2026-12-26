@@ -1,0 +1,1206 @@
+diff --git a/agents/watcher_dispatch.py b/agents/watcher_dispatch.py
+--- a/agents/watcher_dispatch.py
++++ b/agents/watcher_dispatch.py
+@@ -917,7 +917,9 @@
+     return Path(os.path.abspath(__file__)).parent / ".."
+ 
+ 
+-def _trigger_approval(self, request_path=None):
++def _trigger_approval(self, request_path=None, *, practice=None):
++    """`practice` comes from the practice loop only: it says why no retrain may start, or None."""
++    from agents.watcher_loop import LoopRefusal, require_practice_running
+     from chapter_13_triggers import read_trigger_policy, select_trigger_approver
+ 
+     policy_path = _project_root().resolve() / "watcher_policies.json"
+@@ -935,18 +937,31 @@
+         return 0
+ 
+     pending = getattr(self.config, "pending_approval_file", None) or "pending_approval.json"
++    root = Path.cwd()       # a retrain works in its clone meanwhile
++
++    def halted():
++        if practice is not None:        # the run's STOP and the main stop, as between the loop's own steps
++            try:
++                require_practice_running(root)
++            except LoopRefusal as exc:
++                return exc.detail
++        return _halt_requested(self)
+ 
+     def launch(hook):
++        why = practice() if practice is not None else None
++        if why:
++            hook.retrain_refusal = (why, False)
++            return False, None
+         ok = dispatch_learning_loop(self, scope=approval.SCOPE, _approval_hook=hook)
+         recorder = getattr(self, "_n1_record", None)
+         return ok, getattr(recorder, "run_id", None)
+ 
+     return approval.process(Path.cwd(), pending, request_path=request_path, policy_path=policy_path,
+-                            halted=lambda: _halt_requested(self),
++                            halted=halted,
+                             busy=lambda: getattr(self, "_pipeline_running", False),
+                             launch=launch,
+                             recover=lambda root, directory, state: retrain_check.recover(
+-                                self, root, directory, state, lambda: _halt_requested(self)))
++                                self, root, directory, state, halted))
+ 
+ 
+ def process_chapter_13_request(self, request_path: str,
+diff --git a/agents/watcher_loop.py b/agents/watcher_loop.py
+--- a/agents/watcher_loop.py
++++ b/agents/watcher_loop.py
+@@ -12,6 +12,10 @@
+     --approval-requests audit_only --audit-request-path, lane G). Fallback when those flags are
+     absent: the loop refuses to start while an actionable request is pending, and a cycle whose
+     Chapter 13 call wrote an actionable request stops before Step 6.
++  - AMENDED by the owner, 2026-12-25, 1:21 PM: "The November 30 record-only restriction is amended to
++    allow the learning loop to pass retraining requests to the existing approval system." Chapter 13
++    still writes a record. With trigger_approver.retrain = watcher a practice cycle hands it to
++    WATCHER's approver (_watcher_retrain); at person nothing changes. Real draws need the owner's separate word.
+   - the regime route (Steps 1-6) waits for item 7: a v1 step list holds only 3, 5 and 6.
+ Beta X-ITEM6-PLAN R3 required gates are closed here: one claim at a fixed path (Q1), the
+ Chapter 13 child journaled like step children (Q1), grade-call recovery by pinned identity (Q1),
+@@ -389,6 +393,17 @@
+     return config
+ 
+ 
++def is_practice_workspace(root, evidence):
++    """True when root is a synthetic practice workspace and the graded draws are its made-up stream's."""
++    try:
++        ws = load_workspace(root)
++        stream = Path(ws.root) / "data" / "practice" / ws.stream_id
++        return (ws.marker["mode"] == "replay" and ws.marker["practice"]["schema"] == PRACTICE_SCHEMA
++                and Path(ws.watch_pointer).parent == stream == Path(evidence["dataset_pointer"]).parent)
++    except (LoopRefusal, OSError, ValueError, KeyError, TypeError):
++        return False
++
++
+ def practice_pregrade(ctx, ws):
+     """Return the checked grade already written against this released practice version."""
+     import pool_contract as PC
+@@ -1250,7 +1265,9 @@
+ def decide(ctx, res, fixture_req, result_sha256=None):
+     """Pure (plan §3.2 step 3; owner 2026-11-30): [6] every cycle; a bound replay fixture request
+     is the only route to a longer list, and it needs approval. Under BOOTSTRAP a Chapter 13
+-    request is audit-only and never changes the list. [ITEM7 U3] The one other longer list: a
++    request is audit-only and never changes the list; since the owner's amendment of 2026-12-25,
++    1:21 PM, _watcher_retrain may hand it to WATCHER's approver before this [6] runs.
++    [ITEM7 U3] The one other longer list: a
+     context whose gate block says rebuild runs (3, 5, 6) with no approval (origin gate_rebuild);
+     check_and_decide stops the cycle when a fixture request meets a gate rebuild."""
+     steps, needs, origin = [6], False, "routine"
+@@ -2031,6 +2048,8 @@
+         cfg.force_steps = set(cfg.force_steps or set()) | set(steps)
+         self._freeze(ctx)
+         params = dict(ctx["params"])
++        if self.practice_request and not approval and list(steps) == [6]:
++            params.update(self._watcher_retrain(cdir, ctx))
+         rc6 = None
+         for step in steps:
+             try:
+@@ -2099,6 +2118,130 @@
+                               models_dir=os.path.dirname(ck["sidecar"]["path"]))
+         return True, None, rc6
+ 
++    def _watcher_retrain(self, cdir, ctx):
++        """Before a practice cycle's own Step 6: hand Chapter 13's retrain request to WATCHER's
++        approver, which checks, trains and puts live (item 26). Returns the params for the model that is
++        live now. Refused or failed: the cycle goes on with the old model, the reason in retrain.json.
++        Live, but not copied: the cycle stays unsealed, and the next start copies again, without a training."""
++        from agents import watcher_dispatch as WD, watcher_trigger_approval as WA
++        from miner import dataset_authority as DA
++        root = Path(self.ws.root)
++        store = root / WA.DIRECTORY
++        by_watcher = WA.selected(WA.load_policy(root / WA.POLICY)) == "watcher"
++        dec, _ = read_json(os.path.join(cdir, "decision.json"))
++        if dec["steps"] != [6] or not (by_watcher or store.exists()):
++            return {}
++        note = {}
++        try:
++            # WATCHER keeps the first set it resolves: this machine only, for Steps 3, 5 and 6.
++            blocked = self.watcher._ensure_execution_set(ctx["params"])
++            if isinstance(blocked, dict):
++                raise ValueError(blocked.get("error"))
++            path = self._retrain_request(cdir, ctx, dec, store) if by_watcher else None
++            DA.clear_frozen_dataset()       # a Step 6 still owed may belong to an earlier version
++            # without a request too: it finishes what a kill cut
++            WD._trigger_approval(self.watcher, practice=lambda: self._no_live_counterpart(cdir, store))
++            if path is not None:
++                row = next((d for d in WA._state(store)["decisions"].values()
++                            if d.get("request_path") == str(path)), {})
++                note = dict(row.get("launch") or {"outcome": row.get("outcome"), "reason": row.get("reason")},
++                            request_path=str(path), request_sha256=sha256_file(path))
++        except Exception as exc:  # noqa: BLE001 - no fault of a retrain stops the predictions
++            note.update(error=f"{type(exc).__name__}: {exc}")
++        finally:
++            self._freeze(ctx)
++        try:
++            note.update(self._adopt_live_model(cdir, ctx, store))
++        except Exception as exc:  # noqa: BLE001 - never the old model's seal behind a promotion
++            raise LoopRefusal("PROMOTED_MODEL_NOT_COPIED",
++                              f"a new model went live, but the loop could not take it over ({type(exc).__name__}: "
++                              f"{exc}). {ctx['cycle_id']} is not sealed. Repair what is named here and start the same "
++                              "command again: it copies again and trains nothing") from exc
++        if note:
++            write_json_atomic(os.path.join(cdir, "retrain.json"), dict(note, time_utc=utc_now()))
++            self.out(f"[LOOP] {ctx['cycle_id']} retrain: the {'new' if 'model' in note else 'old'} model seals "
++                     f"({note.get('error') or note.get('reason') or note.get('outcome')})")
++        return self._params(dict(ctx, training_checkpoint=load_checkpoint(self.ws)))
++
++    def _retrain_request(self, cdir, ctx, dec, store):
++        """This cycle's one bound request, or None when Chapter 13 asked for no retrain."""
++        from agents import watcher_trigger_approval as WA
++        for old in (store / "requests").glob("*.json"):
++            if ((read_json(old)[0] or {}).get("evidence") or {}).get("cycle_id") == ctx["cycle_id"]:
++                return old
++        if dec["c13_outcome"] != "pending_approval":
++            return None
++        ref, result = dec["audit_request_ref"], os.path.join(cdir, "c13_result.json")
++        if sha256_file(ref["path"]) != ref["sha256"] or sha256_file(result) != dec["c13_result_sha256"]:
++            raise ValueError("Chapter 13's record changed after the decision")
++        ask, ds = read_json(ref["path"])[0], ctx["dataset"]
++        if ask["steps_requested"] != WA.STEPS:
++            return None
++        request = {"created_at": WA.now(), "status": "pending", "evaluation": ask["evaluation"],
++                   "action_required": ask["action_requested"], "steps_to_run": ask["steps_requested"],
++                   "retrain_grade": {"snapshot_pointer": ctx["snapshot_pointer"],
++                                     "version_id": ds["version_id"], "dataset_sha256": ds["sha256"],
++                                     "target": ctx["graded_draw"]}}
++        evidence = WA.grade_reference(ctx["cycle_id"], read_json(result)[0]["sealed"])
++        return WA.write_bound(store.parent, request, {"provenance": "loop_trigger", "evidence": evidence},
++                              WA.load_policy(store.parent / WA.POLICY))[0]
++
++    def _promotion_to_copy(self, cdir, store):
++        """(copy folder, files) of a retrain that went live and that the loop does not have yet, or None."""
++        had = {Path(load_checkpoint(self.ws)["sidecar"]["path"]).parent.name,
++               *(old.name for old in Path(self.ws.runs_dir).glob("*/swap-*") if old.parent != Path(cdir))}
++        went = {row["files"][-1][1]: (Path(cdir) / journal.stem, row["files"]) for journal in store.glob("swap-*.jsonl")
++                for row in read_jsonl(journal) if row.get("event") == "PROMOTED"}
++        owed = [(copy, files) for copy, files in went.values() if copy.name not in had]
++        if not owed:
++            return None
++        now = sha256_file(Path(self.ws.root) / "models" / "reinforcement" / "best_model.meta.json")
++        last = went.get(now, owed[0])       # not among them: the copy's own look at the sums says so
++        return last if last in owed else None
++
++    def _no_live_counterpart(self, cdir, store):
++        """Why a new model could not be compared with the model that seals, or None. An empty live folder
++        is no first deployment here: the loop always has a model."""
++        root = Path(self.ws.root)
++        live = root / "models" / "reinforcement"
++        try:
++            owed = self._promotion_to_copy(cdir, store)
++            if owed and owed[1][-1][1] == sha256_file(live / "best_model.meta.json"):
++                return None         # live, and the loop takes it over before this cycle's seal
++            ck = load_checkpoint(self.ws)
++            seals, record = (json.loads(Path(path).read_bytes()) for path in (
++                ck["sidecar"]["path"], live / "best_model.meta.json"))
++            model = live / os.path.basename(record["checkpoint_path"])
++            if (dict(record, checkpoint_path=None) == dict(seals, checkpoint_path=None)
++                    and sha256_file(model) == ck["model"]["sha256"]
++                    and sha256_file(root / "survivors_with_scores.json") == ck["scored"]["sha256"]):
++                return None
++            why = "another model stands there"
++        except Exception as exc:  # noqa: BLE001 - what cannot be verified is refused
++            why = f"{type(exc).__name__}: {exc}"
++        return (f"the model that seals does not stand in the live folder ({why}), so a new model could not be "
++                "compared with it. Nothing was trained; the present model goes on sealing")
++
++    def _adopt_live_model(self, cdir, ctx, store):
++        """The loop seals from its own copy, which a later going live cannot change under it."""
++        root, owed = Path(self.ws.root), self._promotion_to_copy(cdir, store)
++        if owed is None:
++            return {}
++        copy, files = owed
++        copy.mkdir(exist_ok=True)
++        for name, want in files:
++            data = (root / name).read_bytes()
++            if sha256_bytes(data) != want:
++                raise ValueError(f"{name} is not the file that went live")
++            if name == files[-1][0]:
++                model = copy / os.path.basename(files[0][0])
++                data = json.dumps(dict(json.loads(data), checkpoint_path=str(model)), indent=2).encode()
++            write_bytes_atomic(copy / os.path.basename(name), data)
++        record_cooldown(self.ws, ctx["cycle_id"])       # first: a kill here repeats both
++        ck = checkpoint_from_step5(self.ws, ctx["cycle_id"], copy / os.path.basename(files[-2][0]),
++                                   str(copy), practice=True)
++        return dict(model=ck["model"], sidecar=ck["sidecar"], live_record_sha256=files[-1][1])
++
+     def _run_steps_gate(self, cdir, ctx, steps, approval=False):
+         """[ITEM7 U3] run_steps in gate mode (--loop-gate-settings). Differences from run_steps:
+           - per-step params overlay from the context's gate block (Step 3 config/step2_apply, Step 5
+diff --git a/agents/watcher_trigger_approval.py b/agents/watcher_trigger_approval.py
+--- a/agents/watcher_trigger_approval.py
++++ b/agents/watcher_trigger_approval.py
+@@ -10,7 +10,8 @@
+ from stat import S_ISREG
+ from uuid import uuid4
+ 
+-from agents.watcher_loop import ChildJournal, StepHook, child_states, fsync_dir, write_json_atomic
++from agents.watcher_loop import (ChildJournal, StepHook, child_states, fsync_dir, is_practice_workspace,
++                                 write_json_atomic)
+ 
+ from chapter_13_triggers import (
+     APPROVAL_REQUEST_FILE, TRIGGER_HISTORY_FILE,
+@@ -703,7 +704,9 @@
+         return "PROPOSAL_" + provenance.upper()
+     if provenance in ("human_check_unavailable", "trigger_only"):
+         return "HUMAN_CHECK_UNAVAILABLE"
+-    if provenance != "accepted":
++    # Owner, 2026-12-25, 1:44 PM: no language-model check in synthetic practice runs, and only there.
++    if provenance != "accepted" and not (provenance == "loop_trigger" and is_practice_workspace(
++            directory.parent, request.get("evidence"))):
+         return "UNVERIFIED_PROPOSAL"
+     if (not isinstance(request.get("request_id"), str) or not request["request_id"]
+             or request.get("bound_schema") != 1 or steps != STEPS
+diff --git a/chapter_13_triggers.py b/chapter_13_triggers.py
+--- a/chapter_13_triggers.py
++++ b/chapter_13_triggers.py
+@@ -698,8 +698,9 @@
+             "created_at": now.isoformat(),
+             "status": AUDIT_ONLY_STATUS,
+             "record_only": True,
+-            "record_only_reason": ("--approval-requests audit_only: Chapter 13 records the request; "
+-                                   "nothing acts on it (owner Q12, 2026-11-30)"),
++            # owner Q12, 2026-11-30, amended 2026-12-25; the words are Beta's (X-M1-JOIN R1, Q7)
++            "record_only_reason": ("Chapter 13 records this request only. In authorized synthetic practice "
++                                   "the loop may submit a separate bound retrain request to WATCHER."),
+             "evaluation": evaluation.to_dict(),
+             "diagnostics_file": self.diagnostics_path,
+             "action_requested": evaluation.action.value if evaluation.action else None,
+diff --git a/docs/WATCHER_POLICIES_REFERENCE.md b/docs/WATCHER_POLICIES_REFERENCE.md
+--- a/docs/WATCHER_POLICIES_REFERENCE.md
++++ b/docs/WATCHER_POLICIES_REFERENCE.md
+@@ -134,7 +134,9 @@
+   human review produces a WATCHER refusal. If proposal validation could not
+   run, the request stays pending with a recorded notice and requires a fresh
+   cycle with a completed check to become eligible. With `--no-llm`, WATCHER
+-  cannot approve these retrain requests. Full search and Step 6-only triggers retain their
++  cannot approve these retrain requests. The one exception is the owner's of
++  2026-12-25, 1:44 PM: in synthetic practice runs only, WATCHER may act on the
++  loop's own request (`loop_trigger`) without a language model's check. Full search and Step 6-only triggers retain their
+   existing human approval route.
+ - Unavailable grade authority, a stop, or a busy runner before approval leaves
+   a pending decision. The next scan checks the same request against the
+diff --git a/scripts/practice/run_practice_loop.py b/scripts/practice/run_practice_loop.py
+--- a/scripts/practice/run_practice_loop.py
++++ b/scripts/practice/run_practice_loop.py
+@@ -20,10 +20,11 @@
+ from agents import watcher_loop as loop
+ import pool_contract as PC
+ from scripts import make_loop_workspace as workspace, stage_release as k3
+-from utils.step2_config import Step2ConfigError, load_pinned, pin_path_for
++from utils.step2_config import Step2ConfigError, load_pinned, pin_path_for, sidecar_path_for
+ 
+ READY = workspace.MARKER
+ PHASE = "practice_phase.json"
++STEP5_RECORD = "step5_record.json"      # private: the first model's record as Step 5 wrote it
+ CLAIM = ".practice_runner.claim"
+ ACCEPTED = {PC.GRADED_HIT, PC.GRADED_MISS, PC.ABSTAINED}
+ 
+@@ -157,6 +158,57 @@
+     return private / "data" / "practice_vault" / f"{stream_id}_CONTAINS_UNSEEN.json"
+ 
+ 
++def install_live_model(out, private, ws):
++    """The first model, its rows, their binding and Step 5's own record of it, byte for byte, where a
++    retrain looks for the live model. The loop's own copy names its model by a full path; this one must not."""
++    live, rows = Path("models/reinforcement"), out / "survivors_with_scores.json"
++    first = {role: Path(loop.load_checkpoint(ws)[role]["path"]) for role in ("model", "scored", "sidecar")}
++    binding, model = private / "checkpoint" / sidecar_path_for(first["scored"]).name, live / first["model"].name
++    (out / live).mkdir(parents=True, exist_ok=True)
++    k3._replace_file(out / model, first["model"].read_bytes())
++    k3._replace_file(rows, first["scored"].read_bytes())
++    if os.path.lexists(binding):
++        k3._replace_file(sidecar_path_for(rows), checked_path(binding).read_bytes())
++    k3._replace_file(out / live / "best_model.meta.json",
++                     checked_path(private / "checkpoint" / STEP5_RECORD).read_bytes())
++
++
++def prepare_retrains(out, private, ws, paths):
++    """Before the first draw, when WATCHER approves the retrains: install the live model and name what
++    every retrain would miss. At person nothing is written: Chapter 13 would count the rows."""
++    from agents import retrain_check, retrain_swap, watcher_trigger_approval as approval
++
++    policy = approval.load_policy(out / approval.POLICY)
++    if approval.selected(policy) != "watcher":
++        return
++    install_live_model(out, private, ws)
++    score, fit = (read(out / "agent_manifests" / f"{name}.json")["default_params"]
++                  for name in ("full_scoring", "reinforcement"))
++    config, missing = Path(loop.LoopRunner(None, ws)._step6_config_path()), []
++
++    def pin():
++        return load_pinned(out / score["config"], expect_npz=out / score["survivors"])
++
++    def live_model():       # what item 26 asks of the live model before it votes, with its own functions
++        rows = PC.load_rows(current_pointer(paths, ws).path)
++        recipe = retrain_swap.recipe_of(out, pin().step5_record(), {"step2_apply": "on"})
++        # Not here: whether it has seen some of the held-back draws. They move; each request asks.
++        retrain_check._live_seen(out, fit, rows, len(rows), recipe)
++        names, _ = retrain_check._names(out, fit.get("output_dir") or "models/reinforcement",
++                                        fit.get("survivors") or "survivors_with_scores.json")
++        retrain_swap.verify_bundle(out, names, {role: workspace.sha256_file(out / name)
++                                                for role, name in names.items()}, lambda _: True)
++
++    for name, look in ((config.name, config.read_bytes), ("Step 2 pin", pin),
++                       ("a first model that can be compared", live_model)):
++        try:
++            look()
++        except (Step2ConfigError, OSError, ValueError, KeyError, TypeError) as exc:
++            missing.append(f"{name} ({exc})")
++    if missing:
++        raise Refused("WATCHER approves the retrains of this practice, and they need: " + "; ".join(missing))
++
++
+ def setup(a):
+     out = checked_path(a.workspace, missing=True)
+     private = checked_path(a.private, missing=True)
+@@ -190,6 +242,10 @@
+             if workspace.sha256_file(copied) != proof[role + "_sha256"]:
+                 raise Refused(f"checkpoint input changed: {role}")
+             checkpoint[role] = str(copied)
++        scored_binding = sidecar_path_for(Path(a.scored).absolute())
++        if os.path.lexists(scored_binding):                   # kept for prepare_retrains
++            k3._write_new_file(copies / scored_binding.name, checked_path(scored_binding).read_bytes())
++        k3._write_new_file(copies / STEP5_RECORD, Path(checkpoint["sidecar"]).read_bytes())
+         source_side = read(checkpoint["sidecar"])
+         # The imported copy must never open a path declared by the source sidecar.
+         if source_side.get("checkpoint_path") != checkpoint["model"]:
+@@ -307,6 +363,8 @@
+ def launch_learner(a, out, request):
+     cmd = [sys.executable, "-m", "scripts.practice.run_practice_loop", "_learn",
+            "--workspace", str(out), "--request", request, "--primary-k", str(a.primary_k)]
++    if a.seal_k:
++        cmd += ["--seal-k", *map(str, a.seal_k)]
+     if a.loop_replay_approval_fixture:
+         cmd += ["--loop-replay-approval-fixture", str(checked_path(a.loop_replay_approval_fixture))]
+     env = {"PATH": os.environ.get("PATH", os.defpath), "PYTHONDONTWRITEBYTECODE": "1"}
+@@ -336,7 +394,7 @@
+     from agents.watcher_agent import WatcherAgent, WatcherConfig
+     with cwd(out):
+         watcher = WatcherAgent(loop.configure_practice_watcher(WatcherConfig(), out))
+-        return loop.LoopRunner(watcher, ws, primary_k=a.primary_k, seal_k=[a.primary_k],
++        return loop.LoopRunner(watcher, ws, primary_k=a.primary_k, seal_k=a.seal_k or [a.primary_k],
+                                practice_request=a.request, histories="pinned",
+                                fixture=a.loop_replay_approval_fixture).run()
+ 
+@@ -489,7 +547,8 @@
+ def grade_candidate(out, ws, paths, arm, options):
+     with cwd(out):
+         request = workspace.sha256_file(paths["candidate"])
+-        grader = loop.LoopRunner(None, ws, primary_k=options.primary_k, seal_k=[options.primary_k],
++        grader = loop.LoopRunner(None, ws, primary_k=options.primary_k,
++                                 seal_k=options.seal_k or [options.primary_k],
+                                  practice_request=request, histories="pinned",
+                                  fixture=options.loop_replay_approval_fixture)
+         directory, context = grader.grade_practice_candidate(paths["candidate"])
+@@ -630,6 +689,8 @@
+             recover_stage_link(out, private, ws, paths, stage_links, f"step6_k{a.primary_k}")
+         if (out / PHASE).exists() and read(out / PHASE)["state"] == "stopped":
+             raise Refused("previous practice release was not settled for further learning")
++        if not (out / PHASE).exists():
++            prepare_retrains(out, private, ws, paths)
+         while True:
+             loop.require_practice_running(out)
+             status = advance(a, out, private, ws, paths)
+@@ -651,11 +712,13 @@
+     execute.add_argument("--workspace", required=True)
+     execute.add_argument("--private", required=True)
+     execute.add_argument("--primary-k", type=int, required=True)
++    execute.add_argument("--seal-k", type=int, nargs="+")
+     execute.add_argument("--loop-replay-approval-fixture")
+     internal = commands.add_parser("_learn")
+     internal.add_argument("--workspace", required=True)
+     internal.add_argument("--request", required=True)
+     internal.add_argument("--primary-k", type=int, required=True)
++    internal.add_argument("--seal-k", type=int, nargs="+")
+     internal.add_argument("--loop-replay-approval-fixture")
+     old_umask = os.umask(0o077)
+     try:
+diff --git a/tests/test_b140_loop_staged_name.py b/tests/test_b140_loop_staged_name.py
+--- a/tests/test_b140_loop_staged_name.py
++++ b/tests/test_b140_loop_staged_name.py
+@@ -753,6 +753,7 @@
+ # print or LoopRunner.out, and both go through shown_text.
+ COVERED = {
+     ("run_steps", "self.out"): 1,
++    ("_watcher_retrain", "self.out"): 1,         # a retrain's outcome, with the error it may have had
+     ("grade_practice_candidate", "PRACTICE_GRADE_FAILED"): 1,
+     ("grade_practice_candidate", "PRACTICE_GRADE_STATE"): 2,
+     ("require_practice_running", "PRACTICE_STOP"): 1,
+@@ -794,6 +795,7 @@
+     ("start", "PRACTICE_BINDING"): 3,
+     ("start", "PRACTICE_CANDIDATE_PENDING"): 1,
+     ("_freeze", "PRACTICE_BINDING"): 1,
++    ("_watcher_retrain", "PROMOTED_MODEL_NOT_COPIED"): 1,       # the cycle, and a model file's own fault
+     ("pin", "PRACTICE_RELEASE_UNSETTLED"): 1,
+     ("grade_practice_candidate", "PRACTICE_GRADE_INTERRUPTED"): 2,
+     ("grade_practice_candidate", "PRACTICE_AUDIT_REQUIRED"): 1,
+@@ -860,7 +862,10 @@
+         sites, others = message_sites(SOURCE)
+         self.assertEqual(dict(sites), {**COVERED, **NO_VERSION_VALUE})
+         self.assertFalse(set(COVERED) & set(NO_VERSION_VALUE))
+-        self.assertEqual(others, [("load_checkpoint", "ValueError")] * CAUGHT_VALUE_ERRORS)
++        # The three of a practice retrain are caught in _watcher_retrain, which says them once.
++        self.assertEqual(sorted(others), sorted(
++            [("load_checkpoint", "ValueError")] * CAUGHT_VALUE_ERRORS
++            + [(name, "ValueError") for name in ("_watcher_retrain", "_retrain_request", "_adopt_live_model")]))
+ 
+     def test_7_a_new_site_is_noticed(self):
+         for extra in ('raise LoopRefusal("NEW_CODE", x)', 'raise LoopRefusal("SNAPSHOT_CHANGED", x)',
+diff --git a/tests/test_practice_loop_item54.py b/tests/test_practice_loop_item54.py
+--- a/tests/test_practice_loop_item54.py
++++ b/tests/test_practice_loop_item54.py
+@@ -157,7 +157,8 @@
+ 
+ 
+ @contextmanager
+-def practice_setup(runner, tmp_path, monkeypatch, expected_setup=0, holdout=3, survivors=None):
++def practice_setup(runner, tmp_path, monkeypatch, expected_setup=0, holdout=3, survivors=None,
++                   calendar=None, first_model=None):
+     from scripts.practice import practice_streams as generator
+ 
+     set_synthetic_halt_paths(tmp_path, monkeypatch)
+@@ -169,7 +170,7 @@
+         target = Path(arguments[-1])
+         tracked = runner.subprocess.check_output(["git", "ls-files", "-z"], cwd=runner.REPO)
+         configs = {"distributed_config.json", "rig_profiles_config.json",
+-                   "optimal_scorer_config.json"}
++                   "optimal_scorer_config.json", "models/feature_manifest.json"}
+         packages = {"agents", "miner", "models", "scripts", "utils"}
+         for name in filter(None, tracked.decode().split("\0")):
+             rel = Path(name)
+@@ -196,7 +197,7 @@
+     with tempfile.TemporaryDirectory(dir=tmp_path, prefix="lb54_test_") as storage:
+         private = Path(storage) / "private"
+         out = tmp_path / "learner"
+-        spec = {"calendar": {"n_days": 23}}
++        spec = {"calendar": calendar or {"n_days": 23}}
+         spec_path = tmp_path / "spec.json"
+         spec_path.write_text(json.dumps(spec))
+         rows, _ = generator.build_practice(spec)
+@@ -209,6 +210,8 @@
+         sidecar.write_text(json.dumps({"checkpoint_path": str(model), "data_context": {
+             "training_input": {"schema": "tfm.step5.training_input.v1", "rows": 1,
+                                "file_sha256": runner.workspace.sha256_file(scored)}}}))
++        if first_model is not None:
++            first_model(scored, model, sidecar, prefix)
+         proof = tmp_path / "proof.json"
+         proof.write_text(json.dumps({"prefix_sha256": hashlib.sha256(
+             generator._dumps_daily3(prefix)).hexdigest(), **{
+@@ -1397,3 +1400,700 @@
+         assert installed.pin == pin
+         assert Path(installed.config_path).read_bytes() == config.read_bytes()
+         assert Path(installed.pin_path).read_bytes() == step2_config.pin_path_for(config).read_bytes()
++
++
++# ------------------------------------------------ M1 items 25 and 31: the loop's retrain and WATCHER's approver
++LIVE_RECORD = "models/reinforcement/best_model.meta.json"
++LIVE_MODEL = "models/reinforcement/best_model.cbm"
++ROWS, ROWS_BINDING = "survivors_with_scores.json", "survivors_with_scores.step2_binding.json"
++
++
++FAMILIES = ("neural_net", "xgboost", "lightgbm", "catboost")
++REPORTS = ("compare_models_summary_S88_made_up.json", "compare_models_summary_latest.json",
++           "training_diagnostics.json", *(f"{family}_diagnostics.json" for family in FAMILIES))
++
++
++class Played:
++    """A practice workspace of 1,506 made-up draws before the first played one. The runner, the loop,
++    Chapter 13, WATCHER with its run_step, the approver and item 26's check are the real ones.
++    Stand-ins: the programs of Steps 3, 5 and 6 and of the votes, and the maker of the clone."""
++
++    def __init__(self, runner, out, args):
++        self.runner, self.out, self.args = runner, out, args
++        self.ws, self.paths = runner.receivers(out)
++        self.started, self.step5_code, self.after_seal = [], 0, {}
++        self.hits, self.live_hits = 75, 75          # of the new and of the live model, on the 300 draws
++        self.votes = out.parent / "votes.log"
++
++    def run(self, *more):
++        return self.runner.main(self.args + list(more))
++
++    def steps(self):
++        return [(row["step"], "live" if row["cwd"] == str(self.out) else "clone") for row in self.started]
++
++    def policy(self, **blocks):
++        path = self.out / "watcher_policies.json"
++        settings = json.loads(path.read_text())
++        for name, values in blocks.items():
++            settings.setdefault(name, {}).update(values)
++        path.write_text(json.dumps(settings))
++
++    def cycles(self):
++        return [Path(d) for d in W._cycle_dirs(self.ws) if (Path(d) / "cycle.json").exists()]
++
++    def record(self, cycle):
++        path = cycle / "retrain.json"
++        return json.loads(path.read_text()) if path.exists() else None
++
++    def sealed(self):
++        """The record sum of the model that each seal names, in the order of the seals."""
++        return [row["w2_input"]["sidecar_sha256"] for _, _, row, error in
++                self.runner.PC.read_ledger(self.ws.ledger) if not error and row["arm_id"] == "step6_k20"]
++
++    def decisions(self):
++        path = self.out / "watcher_trigger_approvals" / "state.json"
++        return list(json.loads(path.read_text())["decisions"].values()) if path.exists() else []
++
++    def whole(self):
++        record = json.loads((self.out / LIVE_RECORD).read_text())
++        digest = self.runner.workspace.sha256_file
++        assert record["checkpoint_path"] == LIVE_MODEL      # a full path cannot be compared
++        assert record["step5_identity"]["checkpoint_sha256"] == digest(self.out / LIVE_MODEL)
++        assert record["data_context"]["training_input"]["file_sha256"] == digest(self.out / ROWS)
++        assert json.loads((self.out / ROWS_BINDING).read_text())["scored"] == digest(self.out / ROWS)
++        assert not list(self.out.parent.glob("learner_retrain_*"))
++        W.load_checkpoint(self.ws)
++
++    def once(self, draws):
++        """Every played draw is sealed, graded and released exactly once."""
++        PC = self.runner.PC
++        seals = [PC.draw_key(row["target"]) for _, _, row, error in PC.read_ledger(self.ws.ledger) if not error]
++        grades = [PC.draw_key(g["target"]) for g in PC._read_grades(self.ws.grades) if g["state"].startswith("GRADED")]
++        releases = [r for r in self.runner.k3._release_lines(self.paths["release"]) if r["phase"] == "released"]
++        assert len(seals) == len(set(seals)) == len(releases) == draws and seals == grades
++
++
++@contextmanager
++def played(tmp_path, monkeypatch, holdout, approver="watcher", pause=50, seen_more=0):
++    """`pause`: the agreed 50 draws in both places. `seen_more`: draws of the 300 that the first model has seen. The cap stays 3, the 300 held-back draws and the
++    floor of 75 stay as shipped."""
++    import execution_set
++    from agents import retrain_check, retrain_swap, watcher_agent, watcher_dispatch
++    from miner import dataset_authority
++    from test_item54_inputs import write_survivors
++    from test_retrain_histories import VOTES
++    from utils import dataset_histories, step2_config
++
++    runner = entry()
++    digest = runner.workspace.sha256_file
++    survivors, config = tmp_path / "finished.npz", tmp_path / "optimal_scorer_config.json"
++    write_survivors(survivors)
++    params = {"residue_mod_1": 7, "residue_mod_2": 75, "residue_mod_3": 777, "max_offset": 3,
++              "temporal_window_size": 52, "temporal_num_windows": 4, "min_confidence_threshold": 0.1,
++              "hidden_layers": "128_64", "dropout": 0.2, "learning_rate": 0.001, "batch_size": 32}
++    monkeypatch.setattr(step2_config, "declared_search_space", lambda: {
++        key: {"type": "categorical", "choices": [value]} for key, value in params.items()})
++    step2_config.write_config_and_pin(params, config, producer={"study_name": "synthetic"},
++                                      inputs={"survivors_npz": step2_config.file_identity(survivors)})
++    pin = step2_config.load_pinned(config)
++
++    def score(scored, label):
++        """What Step 3 leaves: rows and their binding."""
++        scored.write_text(json.dumps([{"seed": seed, "score": 0.5, "features": {}, "label": label}
++                                      for seed in range(60)]))
++        scored.with_name(scored.stem + ".step2_binding.json").write_text(json.dumps({"scored": digest(scored)}))
++
++    def train(scored, model, sidecar, root, train_history, holdout_history):
++        """What Step 5 leaves: a model and its record."""
++        model.write_text("model of " + digest(scored))
++        split, held = (len(json.loads(Path(path).read_text())) for path in (train_history, holdout_history))
++        recipe = retrain_swap.recipe_of(root, pin.step5_record(), {"step2_apply": "on"})
++        assert recipe
++        sidecar.write_text(json.dumps({"model_type": "catboost", "feature_schema": {}, "checkpoint_path": LIVE_MODEL,
++                                       "step5_identity": {"checkpoint_sha256": digest(model)}, "data_context": {
++            "retrain_recipe": recipe,
++            "training_window": {"start_draw": 1, "end_draw": split},
++            "holdout_window": {"start_draw": split + 1, "end_draw": split + held},
++            "lottery_data": {"file_sha256": digest(train_history)},
++            "holdout_data": {"file_sha256": digest(holdout_history)}, "training_input": {
++                "schema": "tfm.step5.training_input.v1", "rows": 60, "file_sha256": digest(scored)}}}))
++
++    def first_model(scored, model, sidecar, prefix):
++        """Made as the practice run's page says: from histories without the last 300 draws of the prefix."""
++        draws = tmp_path / "prefix.json"
++        draws.write_text(json.dumps(prefix))
++        left_out, _ = retrain_check.held_back(prefix, 300)
++        dataset_histories.build_histories(str(draws), digest(draws), str(tmp_path),
++                                          leave_out_last=left_out - seen_more)
++        score(scored, "first")
++        train(scored, model, sidecar, runner.REPO, tmp_path / "train_history.json", tmp_path / "holdout_history.json")
++
++    with practice_setup(runner, tmp_path, monkeypatch, holdout=holdout, survivors=survivors, calendar={
++            "start_date": "2021-06-01", "n_days": (1507 + holdout) // 2}, first_model=first_model) as args:
++        game = Played(runner, tmp_path / "learner", args)
++        out = game.out
++        shutil.copy2(runner.REPO / "watcher_policies.json", out)
++        game.policy(trigger_approver={"retrain": approver}, retrain_histories={"mode": "on"},
++                    acceptance_rules={"cooldown_runs": pause},
++                    trigger_approval_limits={"cooldown_graded_draws": pause})
++        (out / "reinforcement_engine_config.json").write_text('{"prediction": {"pool_size": 300}}')
++
++        def make_clone(source, clone):
++            assert source == out
++            shutil.copytree(source / "agent_manifests", clone / "agent_manifests")
++            for path in {p for pattern in retrain_swap.PROGRAMS for p in source.glob(pattern)}:
++                (clone / path.relative_to(source)).parent.mkdir(parents=True, exist_ok=True)
++                shutil.copyfile(path, clone / path.relative_to(source))
++            harness = clone / "scripts/diagnostics/e2e_vote_harness.py"
++            harness.parent.mkdir(parents=True)
++            harness.write_text(VOTES)
++            (clone / "plan.json").write_text(json.dumps({
++                "hits": game.hits, "voted": 700, "live_hits": game.live_hits, "live_voted": 700,
++                "live_model": digest(out / LIVE_MODEL), "log": str(game.votes),
++                "dataset_sha256": dataset_authority.get_frozen_dataset().sha256}))
++
++        popen = runner.subprocess.Popen
++
++        def start(cmd, *more, **options):
++            """In the place of the three step programs; every other program is started as it is."""
++            name = " ".join(map(str, cmd))
++            step = next((number for number, program in (
++                (3, "run_step3_full_scoring.sh"), (5, "meta_prediction_optimizer_anti_overfit.py"),
++                (6, "prediction_generator.py")) if program in name), None)
++            if step is None or "e2e_vote_harness" in name:
++                return popen(cmd, *more, **options)
++            here = Path.cwd()
++            game.started.append({"step": step, "cmd": list(map(str, cmd)), "env": dict(options["env"]),
++                                 "cwd": str(here), "nodes": execution_set._peek_execution_set().node_ids()})
++            flag = lambda key: cmd[cmd.index("--" + key) + 1]
++            code = game.step5_code if step == 5 else 0
++            if step == 5:       # under the names the real Step 5 gives them (compare mode, level full)
++                (here / "diagnostics_outputs").mkdir(exist_ok=True)
++                for report in REPORTS:
++                    (here / "diagnostics_outputs" / report).write_text(json.dumps({"models": {
++                        family: {"score_best_effort": 0.5} for family in FAMILIES}}))
++            if step == 3:
++                score(here / ROWS, digest(flag("train-history")) + digest(flag("holdout-history")))
++            elif step == 5 and not code:
++                (here / "models/reinforcement").mkdir(parents=True, exist_ok=True)
++                train(here / ROWS, here / LIVE_MODEL, here / LIVE_RECORD, here,
++                      flag("lottery-data"), flag("holdout-history"))
++            elif step == 6 and "--seal-pool-ledger" in cmd:
++                sizes = cmd[cmd.index("--seal-k") + 1:]
++                sizes = [int(k) for k in sizes[:next((i for i, k in enumerate(sizes) if k.startswith("--")), None)]]
++                runner.PC.append_sealed(flag("seal-pool-ledger"), lane.FakeWatcher(out)._records({
++                    "seal_k": sizes, **{key.replace("-", "_"): flag(key) for key in (
++                        "lottery-history", "models-dir", "survivors-scored", "target-date", "target-session")}}))
++                game.after_seal.pop(len(game.sealed()), lambda: None)()
++            elif step == 6:
++                (here / "predictions").mkdir(exist_ok=True)
++                (here / "predictions/next_draw_prediction.json").write_text(json.dumps(
++                    {"predictions": [7] * 20, "made_up": "x" * 600}))
++            return popen(["sh", "-c", f"echo step {step}; exit {code}"], *more, **options)
++
++        def learn(cmd, *more, **options):
++            if "_learn" not in cmd:
++                return real_run(cmd, *more, **options)
++            execution_set.clear_execution_set()         # each learner is a process of its own
++            dataset_authority.clear_frozen_dataset()
++            return SimpleNamespace(returncode=runner.main(cmd[3:]))
++
++        real_run, resolve = runner.subprocess.run, execution_set.resolve_execution_set
++        monkeypatch.setattr(runner.subprocess, "run", learn)
++        monkeypatch.setattr(runner.subprocess, "Popen", start)
++        monkeypatch.setattr(execution_set, "resolve_execution_set",
++                            lambda **asked: resolve(**dict(asked, repo_root=str(out))))
++        for name, value in (("_run_preflight_check", (True, "")), ("_run_post_step_cleanup", None)):
++            monkeypatch.setattr(watcher_agent.WatcherAgent, name, lambda *a, value=value, **k: value)
++        monkeypatch.setattr(watcher_agent, "notify_telegram", lambda *a: None)
++        monkeypatch.setattr(dataset_authority, "write_run_provenance", lambda *a, **k: None)
++        monkeypatch.setattr(dataset_authority, "default_provisioning_manifest_path",
++                            lambda: str(out / "dataset_provisioning.json"))
++        monkeypatch.setattr(watcher_dispatch, "_project_root", lambda: out)      # the learner runs its own copy
++        monkeypatch.setattr(retrain_check, "_make_clone", make_clone)
++        monkeypatch.setattr(retrain_swap, "verify_step6_bundle", lambda where, names, sums, timeout:
++                            retrain_swap.verify_bundle(where, names, sums, lambda paths: True))
++        monkeypatch.setattr(retrain_swap, "ordering_from_value_scores", lambda votes, _, size,
++                            real=retrain_swap.ordering_from_value_scores: real(votes, 5000, size))
++        try:
++            yield game
++        finally:
++            execution_set.clear_execution_set()
++            dataset_authority.clear_frozen_dataset()
++
++
++FULL_RETRAIN = [(3, "clone"), (5, "clone"), (6, "live")]        # one training for each retrain
++
++
++def test_three_retrains_in_the_loop(tmp_path, monkeypatch, pause=50):
++    """Three draws, then a retrain each time the pause of 50 is over. Each one meets a live model that has
++    not seen the 300 draws: the first model, then the two that went live."""
++    from agents import retrain_check
++
++    monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "the-card")
++    real_seen, asked = retrain_check._live_seen, []
++
++    def live_seen(root, fit, rows, first, recipe):
++        end = real_seen(root, fit, rows, first, recipe)
++        asked.append((len(rows), first, end))
++        return end
++
++    monkeypatch.setattr(retrain_check, "_live_seen", live_seen)
++    played_draws = 2 * pause + 8
++    with played(tmp_path, monkeypatch, played_draws, pause=pause) as game:
++        first = json.loads(Path(game.ws.checkpoint_path).read_text())
++        given = json.loads((tmp_path / "proof.json").read_text())["sidecar_sha256"]
++
++        # Chapter 13's own pause is near its end, so that it asks after the third graded draw only.
++        (game.out / W.COOLDOWN_NAME).write_text(json.dumps(
++            {"last_retrain_at": "2021-06-01T00:00:00+00:00", "runs_since_retrain": pause - 2}))
++
++        def first_model_stands():
++            game.whole()        # with Step 5's own record, byte for byte
++            assert game.runner.workspace.sha256_file(game.out / LIVE_RECORD) == given
++        game.after_seal[3] = first_model_stands
++        assert game.run() == 0
++        game.once(played_draws)
++        game.whole()
++        cycles = game.cycles()
++        retrained = [i for i, cycle in enumerate(cycles) if "model" in (game.record(cycle) or {})]
++        assert retrained == [3, pause + 4, 2 * pause + 5]       # 50 draws lie between
++        for i in retrained:                         # the same cycle's seal names the model that went live
++            record = game.record(cycles[i])
++            assert record["outcome"] == "completed" and record["check"]["verdict"] == "not refused"
++            assert game.sealed()[i] == record["sidecar"]["sha256"] != game.sealed()[i - 1]
++            assert record["model"]["sha256"] == dict(record["promoted"]["files"])[LIVE_MODEL]
++        assert len(set(game.sealed())) == 4 and game.sealed()[0] == first["sidecar"]["sha256"]
++        assert game.steps() == ([(6, "live")] * 3 + (FULL_RETRAIN + [(6, "live")] * (pause + 1)) * 2 + FULL_RETRAIN
++                                + [(6, "live")] * 3)
++
++        # Compared with the live model each time: the first one, then the one the retrain before put live.
++        checks = [game.record(cycles[i])["check"] for i in retrained]
++        assert len(asked) == 4                      # once more before the first draw, by the runner
++        for check, (rows, start, end) in zip(checks, asked[1:]):
++            assert check["live_model"]["made_with_draws"] == end <= start == check["new_model"]["made_with_draws"]
++            assert rows - start in (300, 301) and check["held_back_draws"] == 300
++            assert check["totals"]["100"]["incumbent_hits"] == 75
++        assert checks[0]["live_model"]["files"]["sidecar"] == given
++        for before, after in zip(checks, checks[1:]):
++            assert after["live_model"]["files"] == before["new_model"]["files"]
++            assert after["live_model"]["made_with_draws"] == before["new_model"]["made_with_draws"]
++        assert [json.loads(line)[0] for line in game.votes.read_text().splitlines()] == ["live", "new"] * 3
++
++        # No step on a rig: the set, the commands and what each step's program is handed.
++        own = {key: value for key, value in game.started[0]["env"].items()}
++        for row in game.started:
++            assert list(row["nodes"]) == ["localhost"]
++            assert not any("192.168." in part or "rrig" in part for part in row["cmd"])
++            handed = {key: row["env"].pop(key, None) for key in (
++                "TFM_RIG_PROFILE", "TFM_RIG_SET_ID", "TFM_EXECUTION_SET_NODES")}
++            assert row["env"] == own and own["CUDA_VISIBLE_DEVICES"] == "the-card"
++            if row["step"] == 3:
++                assert handed["TFM_EXECUTION_SET_NODES"] == "localhost" and handed["TFM_RIG_SET_ID"]
++            else:
++                assert not any(handed.values())
++
++
++@pytest.mark.parametrize("fault", ["check", "training"])
++def test_refused_retrain_goes_on_with_the_old_model(tmp_path, monkeypatch, fault):
++    with played(tmp_path, monkeypatch, 4) as game:
++        game.policy(acceptance_rules={"cooldown_runs": 1})      # Chapter 13 asks again at once
++        old = {}
++        game.after_seal[1] = lambda: old.update({name: (game.out / name).read_bytes() for name in (
++            LIVE_RECORD, LIVE_MODEL, ROWS, ROWS_BINDING)})
++        game.hits, game.step5_code = (74, 0) if fault == "check" else (75, 1)
++        assert game.run() == 0
++        game.once(4)
++        game.whole()
++        assert {name: (game.out / name).read_bytes() for name in old} == old != {}
++        assert len(set(game.sealed())) == 1
++        assert game.steps() == [(6, "live"), (3, "clone"), (5, "clone")] + [(6, "live")] * 3
++        none, first, *later = [game.record(cycle) for cycle in game.cycles()]
++        assert none is None and first["outcome"] == "failed" and first["reason"].startswith("RETRAIN_REFUSED")
++        assert ("refused: broken" if fault == "check" else "a training in the clone failed") in first["reason"]
++        assert [record["reason"] for record in later] == ["COOLDOWN"] * 2
++
++
++def test_every_answer_once_through_the_loop(tmp_path, monkeypatch):
++    """Not comparable, passed, broken, worse. After each the same cycle seals with the right model."""
++    with played(tmp_path, monkeypatch, 7, pause=1) as game:
++        live = game.out / LIVE_RECORD
++        kept = {}
++
++        def full_path():
++            kept["record"] = live.read_bytes()
++            given = json.loads((tmp_path / "proof.json").read_text())["sidecar_sha256"]
++            assert hashlib.sha256(kept["record"]).hexdigest() == given      # Step 5's own record, byte for byte
++            live.write_text(json.dumps(dict(json.loads(kept["record"]), checkpoint_path=str(game.out / LIVE_MODEL))))
++
++        def set_hits(new, old):
++            game.hits, game.live_hits = new, old
++
++        game.after_seal = {1: full_path, 2: lambda: (live.write_bytes(kept["record"]), set_hits(80, 90)),
++                           3: lambda: set_hits(74, 74), 5: lambda: set_hits(79, 90)}
++        assert game.run() == 0
++        game.once(7)
++        game.whole()
++        records = [game.record(cycle) for cycle in game.cycles()]
++        store = game.out / "watcher_trigger_approvals"
++        told = [record and (record.get("check", {}).get("verdict"), record["outcome"]) for record in records]
++        # Nothing trained: asked again at the next draw. Live: Chapter 13 pauses for its one draw. The cap is 3.
++        assert told == [None, (None, "prevented"), ("not refused", "completed"), None, ("refused: broken", "failed"),
++                        ("refused: worse", "failed"), (None, "refused")]
++        assert "No comparison at 100 numbers was possible: the record names its model as" in records[1]["reason"]
++        assert "Nothing was trained; the live model stays" in records[1]["reason"]
++        assert "74 of 300, floor 75" in records[4]["reason"]
++        assert "pool 79, live model 90, at most 10 fewer" in records[5]["reason"]
++        assert records[6]["reason"] == "CAP_REACHED"
++
++        # The seal of the same cycle: only the accepted model changes it, and it goes on to the end.
++        seals = game.sealed()
++        assert seals[0] == seals[1] != seals[2] == records[2]["sidecar"]["sha256"] and set(seals[2:]) == {seals[2]}
++        assert game.steps() == ([(6, "live")] * 2 + FULL_RETRAIN + [(6, "live")] * 2
++                                + [(3, "clone"), (5, "clone"), (6, "live")] * 2 + [(6, "live")])
++
++        # What is kept of each: the loop's file, WATCHER's decision and the check's journal say the same.
++        by_request = {row["request_path"]: row for row in game.decisions()}
++        for record, hits in zip(records, (None, None, (90, 80), None, (74, 74), (90, 79), None)):
++            if record is None:
++                continue
++            row = by_request[record["request_path"]]
++            launch = row.get("launch") or row
++            assert (launch["outcome"], launch["reason"]) == (record["outcome"], record["reason"])
++            assert launch.get("check") == record.get("check")
++            training = store / f"training-{row['approval_id']}"
++            assert training.exists() == (hits is not None)
++            if hits is None:
++                continue
++            journal = [json.loads(line) for line in (store / f"swap-{row['approval_id']}.jsonl").read_text().splitlines()]
++            check, = (line for line in journal if line["event"] == "CHECK")
++            assert record["check"] == {key: value for key, value in check.items() if key != "event"}
++            assert {k: (n["incumbent_hits"], n["challenger_hits"]) for k, n in check["totals"].items()} == (
++                dict.fromkeys(("20", "100", "300"), hits))
++            assert check["live_model"]["made_with_draws"] <= check["new_model"]["made_with_draws"]
++            assert record["outcome"] == "completed" or check["reason"] in record["reason"]
++            assert check["training_reports"] == training.name
++            assert sorted(path.name for path in training.iterdir()) == sorted(REPORTS)
++            families = json.loads((training / REPORTS[0]).read_text())["models"]
++            assert {name: family["score_best_effort"] for name, family in families.items()} == dict.fromkeys(FAMILIES, 0.5)
++
++
++def test_three_refused_retrains_reach_the_cap(tmp_path, monkeypatch):
++    with played(tmp_path, monkeypatch, 6, pause=1) as game:
++        game.hits = 74
++        assert game.run() == 0
++        game.once(6)
++        reasons = [(game.record(cycle) or {}).get("reason", "") for cycle in game.cycles()]
++        assert [reason[:15] for reason in reasons] == ["", *["RETRAIN_REFUSED"] * 3, *["CAP_REACHED"] * 2]
++        assert [step for step, _ in game.steps()].count(5) == 3
++
++
++@pytest.mark.parametrize("at", ["check", "training", "going live", "before the checkpoint", "after the checkpoint"])
++def test_kill_in_a_retrain_and_the_same_command(tmp_path, monkeypatch, at):
++    import signal
++
++    from agents import retrain_check
++
++    def die(*args, **kwargs):
++        os.kill(os.getpid(), signal.SIGKILL)
++
++    with played(tmp_path, monkeypatch, 4) as game:
++        first = json.loads(Path(game.ws.checkpoint_path).read_text())["model"]["sha256"]
++        with monkeypatch.context() as child:
++            if at in ("check", "training"):
++                part = "step:vote_harness:" if at == "check" else "step:5:"
++                child.setattr(W.StepHook, "ended", lambda self, key, rc, real=W.StepHook.ended:
++                              die() if key.startswith(part) else real(self, key, rc))
++            elif at == "going live":
++                def one_file_then_die(root, files, old):
++                    os.replace(retrain_check._beside(root, files[0][0], "promote"), Path(root) / files[0][0])
++                    die()
++                child.setattr(retrain_check, "_promote", one_file_then_die)
++            else:
++                child.setattr(W, "checkpoint_from_step5", lambda *a, real=W.checkpoint_from_step5, **k:
++                              (at.startswith("after") and real(*a, **k), die()))
++            pid = os.fork()
++            if pid == 0:
++                try:
++                    game.run()
++                finally:
++                    os._exit(99)                    # an error in the child must not go on with the tests
++            assert os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]) == -signal.SIGKILL
++        assert len(game.sealed()) == 1 and len(game.cycles()) == 1
++        assert game.run() == 0                      # the same command
++        game.once(4)
++        game.whole()
++        launches = [row["launch"] for row in game.decisions() if row.get("launch")]
++        assert len(launches) == 1                   # never started a second time
++        went_live = at not in ("check", "training")
++        assert (game.runner.workspace.sha256_file(game.out / LIVE_MODEL) != first) == went_live
++        assert not any(step in (3, 5) for step, _ in game.steps())
++        one, two, *rest = game.sealed()
++        assert (two != one) == went_live and set(rest) == {two}
++        if not went_live:
++            assert "cut off" in launches[0]["reason"]
++
++
++def test_main_stop_during_the_new_models_vote(tmp_path, monkeypatch, synthetic_halt_paths):
++    """X-M1-JOIN R1, Q3: only the main stop is set while the candidate votes. Nothing goes live behind it.
++    Without the practice loop's word the approver asks what it asked before."""
++    from agents import retrain_check, watcher_dispatch, watcher_trigger_approval as approval
++
++    real = retrain_check._orderings
++
++    def vote(*args, **kwargs):
++        result = real(*args, **kwargs)
++        if args[-1] == "new":
++            synthetic_halt_paths.write_text("synthetic")
++        return result
++
++    with played(tmp_path, monkeypatch, 3) as game:
++        monkeypatch.setattr(retrain_check, "_orderings", vote)
++        first = json.loads((tmp_path / "proof.json").read_text())["sidecar_sha256"]
++        assert game.run() == 2                                  # the loop stops too, and this draw is not sealed
++        assert synthetic_halt_paths.exists() and not (game.out / "STOP").exists()
++        assert game.runner.workspace.sha256_file(game.out / LIVE_RECORD) == first
++        events = [json.loads(line)["event"] for path in (game.out / approval.DIRECTORY).glob("swap-*.jsonl")
++                  for line in path.read_text().splitlines()]
++        assert "CHECK" in events and not {"PROMOTING", "PROMOTED"} & set(events)
++        assert game.steps() == [(6, "live"), (3, "clone"), (5, "clone")] and len(game.sealed()) == 1
++
++        asked = {}      # the daemon and a real workspace: the workspace's own stop file only, as before
++        with monkeypatch.context() as scoped:
++            scoped.setattr(approval, "process", lambda *a, **callbacks: asked.update(callbacks) or 0)
++            scoped.chdir(game.out)
++            watcher = SimpleNamespace(config=game.runner.loop.configure_practice_watcher(
++                SimpleNamespace(), game.out))
++            watcher_dispatch._trigger_approval(watcher)
++            assert asked["halted"]() is None
++            (game.out / "STOP").write_text("synthetic")
++            assert asked["halted"]() == str(game.out / "STOP")
++            (game.out / "STOP").unlink()
++            watcher_dispatch._trigger_approval(watcher, practice=lambda: None)
++            assert str(synthetic_halt_paths) in asked["halted"]()
++
++        synthetic_halt_paths.unlink()
++        assert game.run() == 0
++        game.once(3)
++        game.whole()
++        assert len(set(game.sealed())) == 1 and [step for step, _ in game.steps()].count(5) == 1
++
++
++def test_promoted_model_is_never_left_behind(tmp_path, monkeypatch, capsys):
++    """X-M1-JOIN R1, Q4: the model is live and its copy fails, twice. No seal until the loop has it."""
++    real, broken, tried = W.write_bytes_atomic, [True], []
++
++    def write(path, data):
++        if broken[0] and Path(path).parent.name.startswith("swap-") and Path(path).name == ROWS:
++            tried.append(path)
++            raise OSError("made-up disk fault")
++        return real(path, data)
++
++    monkeypatch.setattr(W, "write_bytes_atomic", write)
++    with played(tmp_path, monkeypatch, 4) as game:
++        for turn in (1, 2):
++            assert game.run() == 2
++            said = capsys.readouterr().err
++            assert "PROMOTED_MODEL_NOT_COPIED" in said and "made-up disk fault" in said
++            assert len(tried) == turn                           # one try for each start, no circle
++            assert len(game.sealed()) == len(game.cycles()) == 1
++        broken[0] = False
++        live = (game.out / LIVE_RECORD).read_bytes()
++        (game.out / LIVE_RECORD).write_text("{}")               # replaced before the loop had its copy
++        assert game.run() == 2 and "is not the file that went live" in capsys.readouterr().err
++        assert len(game.sealed()) == len(game.cycles()) == 1
++        (game.out / LIVE_RECORD).write_bytes(live)
++        assert game.run() == 0                                  # the same command
++        game.once(4)
++        game.whole()
++        seals, record = game.sealed(), game.record(game.cycles()[1])
++        assert record["outcome"] == "completed" and seals[1] == record["sidecar"]["sha256"] != seals[0]
++        assert set(seals[1:]) == {seals[1]}
++        assert game.steps() == [(6, "live")] + FULL_RETRAIN + [(6, "live")] * 3     # one training
++
++
++@pytest.mark.parametrize("live", ["empty", "another model", "another model file", "other rows"])
++def test_switch_set_after_the_first_seal(tmp_path, monkeypatch, live):
++    """X-M1-JOIN R1, Q6: the live folder does not hold the model that seals. Every retrain is refused with
++    the reason, that model goes on, and the first model is not laid there."""
++    with played(tmp_path, monkeypatch, 4, approver="person", pause=1) as game:
++        def switch():
++            game.policy(trigger_approver={"retrain": "watcher"})
++            if live == "another model":
++                (game.out / LIVE_MODEL).parent.mkdir(parents=True, exist_ok=True)
++                (game.out / LIVE_MODEL).write_text("another")
++                (game.out / LIVE_RECORD).write_text(json.dumps({"checkpoint_path": LIVE_MODEL}))
++            elif live != "empty":       # the model that seals, but one of its files has a newline more
++                sealing = {part: Path(row["path"]).read_text() for part, row in W.load_checkpoint(game.ws).items()
++                           if part in ("sidecar", "model", "scored")}
++                (game.out / LIVE_MODEL).parent.mkdir(parents=True, exist_ok=True)
++                (game.out / LIVE_RECORD).write_text(json.dumps(dict(json.loads(sealing["sidecar"]), checkpoint_path=LIVE_MODEL)))
++                (game.out / LIVE_MODEL).write_text(sealing["model"] + "\n" * (live == "another model file"))
++                (game.out / ROWS).write_text(sealing["scored"] + "\n" * (live == "other rows"))
++        game.after_seal[1] = switch
++        assert game.run() == 0
++        game.once(4)
++        assert len(set(game.sealed())) == 1 and game.steps() == [(6, "live")] * 4
++        none, *records = [game.record(cycle) for cycle in game.cycles()]
++        assert none is None and [record["outcome"] for record in records] == ["prevented"] * 3
++        why = "FileNotFoundError" if live == "empty" else "another model stands there"
++        for record in records:
++            assert record["reason"].startswith("RETRAIN_REFUSED: the model that seals does not stand in the live")
++            assert why in record["reason"] and "Nothing was trained" in record["reason"]
++        notices = json.loads((game.out / "watcher_trigger_approvals/state.json").read_text())["notices"]
++        assert [notice["code"] for notice in notices] == ["RETRAIN_REFUSED"] * 3
++        assert (game.out / LIVE_MODEL).exists() == (live != "empty")
++
++
++def test_first_model_that_saw_some_of_the_draws_waits_for_the_window(tmp_path, monkeypatch):
++    """X-M1-JOIN R1, Q6: no start condition. The check at each request refuses until the 300 have moved on."""
++    with played(tmp_path, monkeypatch, 6, pause=1, seen_more=3) as game:
++        assert game.run() == 0
++        game.once(6)
++        game.whole()
++        told = [(record["outcome"], "so it has seen" in (record["reason"] or ""))
++                for record in map(game.record, game.cycles()) if record]
++        early = told.index(("completed", False))
++        assert early > 0 and told[:early] == [("prevented", True)] * early
++
++
++def masked(game):
++    """Every file the learner has and what each step was given, without times, ids, sums and process numbers."""
++    import re
++
++    def mask(text):
++        text = text.replace(str(game.out.parent), "TMP")
++        for pattern, word in ((r"cyc_(\d{5})_\w+Z", r"cyc_\1"), (r"\d{8}T\d{6,}Z", "TIME"), (r"(?<!\d)20\d{6}_\d{6}(?!\d)", "TIME"),
++                              (r"\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d[.,\d]*(Z|\+00:00)?", "TIME"),
++                              (r"\b[0-9a-f]{64}\b|\b[0-9a-f]{12}\b|\b[0-9a-f]{32}\b", "SUM"),
++                              (r"intake-TIME-\d+", "intake"), (r"lb54_test_\w+", "PRIVATE"),
++                              (r":\d{19}:\d+", ":KEY"), (r"^pid \d+", "PROCESS"),
++                              (r'"(pid|pgid|start|parent_pid|duration_seconds|elapsed_seconds|timestamp)": ?"?[-\d.e]+"?',
++                               "PROCESS")):
++            text = re.sub(pattern, word, text)
++        return text
++
++    files = {}
++    for path in sorted(game.out.rglob("*")):
++        if path.is_file() and "__pycache__" not in path.parts:
++            files[mask(str(path.relative_to(game.out)))] = mask(path.read_bytes().decode("latin-1"))
++    steps = [(row["step"], mask(json.dumps(row["cmd"])), {k: mask(v) for k, v in row["env"].items()})
++             for row in game.started]
++    return files, steps
++
++
++def test_at_person_the_cycle_is_as_before(tmp_path, monkeypatch):
++    """At `person` the hand-over does nothing: with it and without it the runs leave the same files,
++    ledger, commands and environments."""
++    from agents import watcher_dispatch
++
++    monkeypatch.setattr(watcher_dispatch, "_trigger_approval", lambda *a: pytest.fail("asked at person"))
++    seen, results = [], []
++    real = W.LoopRunner._watcher_retrain
++    for folder_name, call in (("with", lambda self, *a: seen.append(real(self, *a)) or seen[-1]),
++                              ("without", lambda self, *a: {})):
++        folder = tmp_path / folder_name
++        folder.mkdir()
++        with monkeypatch.context() as scoped:
++            scoped.setattr(W.LoopRunner, "_watcher_retrain", call)
++            with played(folder, scoped, 3, approver="person") as game:
++                assert game.run() == 0
++                game.once(3)
++                for name in ("watcher_trigger_approvals", LIVE_MODEL, LIVE_RECORD, ROWS, ROWS_BINDING):
++                    assert not (game.out / name).exists()    # no first model's rows for Chapter 13 to count
++                results.append(masked(game))
++    assert seen == [{}] * 3
++    (files, steps), (old_files, old_steps) = results
++    assert sorted(files) == sorted(old_files)
++    assert [name for name in files if files[name] != old_files[name]] == []
++    assert steps == old_steps
++
++
++def test_loop_trigger_counts_in_a_practice_workspace_only(tmp_path, monkeypatch):
++    from agents import watcher_trigger_approval as approval
++
++    with played(tmp_path, monkeypatch, 2) as game:
++        assert game.run() == 0
++        store = game.out / approval.DIRECTORY
++        path, = (store / "requests").glob("*.json")
++        raw, marker = path.read_bytes(), game.out / W.MARKER_NAME
++        policies, kept = json.loads((game.out / approval.POLICY).read_text()), json.loads(marker.read_text())
++        refusal = lambda **change: approval._request_refusal(
++            store, dict(json.loads(raw), **change), hashlib.sha256(raw).hexdigest(), policies)
++        assert json.loads(raw)["provenance"] == "loop_trigger" and refusal() is None
++        for word in ("human_check_unavailable", "trigger_only"):
++            assert refusal(provenance=word) == "HUMAN_CHECK_UNAVAILABLE"
++        other = dict(json.loads(raw)["evidence"], dataset_pointer=str(game.out / "daily3_current.json"))
++        assert refusal(evidence=other) == refusal(evidence=None) == refusal(evidence="x") == "UNVERIFIED_PROPOSAL"
++        for change in ({"practice": None}, {"practice": {"schema": "other"}}, {"mode": "real"},
++                       {"workspace": str(tmp_path)}, {"stream": dict(kept["stream"], stream_id="real")}):
++            marker.write_text(json.dumps(dict(kept, **change)))
++            assert refusal() == "UNVERIFIED_PROPOSAL", change
++        marker.unlink()
++        assert refusal() == "UNVERIFIED_PROPOSAL"
++
++
++@pytest.mark.parametrize("missing, said_as", [
++    ("reinforcement_engine_config.json",) * 2, ("Step 2 pin",) * 2, ("recipe", "the live model's recipe is not kept"),
++    ("full path", "the record names its model as "), ("other draws", "are not the beginning of today's file"),
++    ("identity", "step5_identity")])
++def test_missing_retrain_input_is_named_before_the_first_draw(tmp_path, monkeypatch, capsys, missing, said_as):
++    with played(tmp_path, monkeypatch, 1) as game:
++        kept = Path(game.args[game.args.index("--private") + 1]) / "checkpoint" / game.runner.STEP5_RECORD
++        record = json.loads(kept.read_text())
++        data = record["data_context"]
++        if missing == "recipe":
++            del data["retrain_recipe"]
++        elif missing == "full path":
++            record["checkpoint_path"] = str(game.out / LIVE_MODEL)
++        elif missing == "other draws":
++            data["holdout_window"]["end_draw"] += 300
++        elif missing == "identity":
++            del record["step5_identity"]
++        else:
++            (game.out / (missing if missing.endswith(".json") else "optimal_scorer_config.pin.json")).unlink()
++        kept.write_text(json.dumps(record))
++        assert game.run() == 2
++        said = capsys.readouterr().err
++        assert "WATCHER approves the retrains" in said and said_as in said
++        assert not game.started and not game.sealed() and not (game.out / game.runner.PHASE).exists()
++        game.policy(trigger_approver={"retrain": "person"})     # nothing of this is asked at person
++        assert game.run() == 0
++        game.once(1)
++
++
++def test_three_pool_sizes_in_one_run(tmp_path, monkeypatch):
++    results = []
++    for name, more in (("one", []), ("three", ["--seal-k", "20", "100", "300"])):
++        folder = tmp_path / name
++        folder.mkdir()
++        with monkeypatch.context() as scoped, played(folder, scoped, 3, approver="person") as game:
++            assert game.run(*more) == 0
++            PC = game.runner.PC
++            rows = [row for _, _, row, error in PC.read_ledger(game.ws.ledger) if not error]
++            pools = {arm: [row["pool"] for row in rows if row["arm_id"] == arm] for arm in {r["arm_id"] for r in rows}}
++            grades = {arm: [g["state"] for g in PC._read_grades(game.ws.grades) if g.get("arm_id") == arm
++                            and g["state"].startswith("GRADED")] for arm in pools}
++            released = [r for r in game.runner.k3._release_lines(game.paths["release"]) if r["phase"] == "released"]
++            assert len(released) == 3
++            results.append((pools, grades, [row["cmd"] for row in game.started]))
++    (alone, _, alone_cmd), (three, grades, _) = results
++    assert set(alone) == {"step6_k20"} and set(three) == {"step6_k20", "step6_k100", "step6_k300"}
++    assert all(cmd[cmd.index("--seal-k") + 1:][:2] in (["20"], ["20", cmd[cmd.index("--seal-k") + 2]])
++               for cmd in alone_cmd)
++    assert json.dumps(three["step6_k20"]).encode() == json.dumps(alone["step6_k20"]).encode()
++    assert {arm: len(states) for arm, states in grades.items()} == dict.fromkeys(three, 3)
++
++
++def test_replaced_live_record_after_two_retrains_stops_nothing(tmp_path, monkeypatch):
++    """X-M1-JOIN R1, Q4, the other side: the loop has both new models, so nothing is left to copy. The next
++    retrain is refused and the second new model goes on sealing."""
++    with played(tmp_path, monkeypatch, 6, pause=1) as game:
++        game.after_seal[4] = lambda: (game.out / LIVE_RECORD).write_text("{}")
++        assert game.run() == 0
++        game.once(6)
++        records = [game.record(cycle) or {} for cycle in game.cycles()]
++        assert ["model" in record for record in records] == [False, True, False, True, False, False]
++        assert "does not stand in the live folder" in records[5]["reason"]
++        seals = game.sealed()
++        assert len(set(seals)) == 3 and set(seals[3:]) == {records[3]["sidecar"]["sha256"]}
+diff --git a/tests/test_watcher_safety_repairs.py b/tests/test_watcher_safety_repairs.py
+index d0780fc..d655ba6 100644
+--- a/tests/test_watcher_safety_repairs.py
++++ b/tests/test_watcher_safety_repairs.py
+@@ -619,7 +619,8 @@
+     # Item 59 checks it before person-approved retrain dispatch, when preparation
+     # refuses, and before each step that uses the verified retrain histories.
+     # Item 26 checks it before the Step 6 that follows a promotion finished after a kill.
+-    ok = bool(occ) and not outside and not other_literals and len(calls) == 8
++    # The join gives the approval's two places one function, `halted`, so one call fewer; both still ask.
++    ok = bool(occ) and not outside and not other_literals and len(calls) == 7
+     return ok, (f"'watcher_halt.flag' on lines {occ}, helper spans {lo}-{hi}, outside={outside}; "
+                 f"other halt literals={other_literals}; helper call sites={calls}")
+ 

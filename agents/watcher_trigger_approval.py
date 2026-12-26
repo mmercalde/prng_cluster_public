@@ -10,7 +10,8 @@ from pathlib import Path
 from stat import S_ISREG
 from uuid import uuid4
 
-from agents.watcher_loop import ChildJournal, StepHook, child_states, fsync_dir, write_json_atomic
+from agents.watcher_loop import (ChildJournal, StepHook, child_states, fsync_dir, is_practice_workspace,
+                                 write_json_atomic)
 
 from chapter_13_triggers import (
     APPROVAL_REQUEST_FILE, TRIGGER_HISTORY_FILE,
@@ -703,7 +704,9 @@ def _request_refusal(directory, request, raw_sha, policies):
         return "PROPOSAL_" + provenance.upper()
     if provenance in ("human_check_unavailable", "trigger_only"):
         return "HUMAN_CHECK_UNAVAILABLE"
-    if provenance != "accepted":
+    # Owner, 2026-12-25, 1:44 PM: no language-model check in synthetic practice runs, and only there.
+    if provenance != "accepted" and not (provenance == "loop_trigger" and is_practice_workspace(
+            directory.parent, request.get("evidence"))):
         return "UNVERIFIED_PROPOSAL"
     if (not isinstance(request.get("request_id"), str) or not request["request_id"]
             or request.get("bound_schema") != 1 or steps != STEPS

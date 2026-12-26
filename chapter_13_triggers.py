@@ -698,8 +698,9 @@ class Chapter13TriggerManager:
             "created_at": now.isoformat(),
             "status": AUDIT_ONLY_STATUS,
             "record_only": True,
-            "record_only_reason": ("--approval-requests audit_only: Chapter 13 records the request; "
-                                   "nothing acts on it (owner Q12, 2026-11-30)"),
+            # owner Q12, 2026-11-30, amended 2026-12-25; the words are Beta's (X-M1-JOIN R1, Q7)
+            "record_only_reason": ("Chapter 13 records this request only. In authorized synthetic practice "
+                                   "the loop may submit a separate bound retrain request to WATCHER."),
             "evaluation": evaluation.to_dict(),
             "diagnostics_file": self.diagnostics_path,
             "action_requested": evaluation.action.value if evaluation.action else None,

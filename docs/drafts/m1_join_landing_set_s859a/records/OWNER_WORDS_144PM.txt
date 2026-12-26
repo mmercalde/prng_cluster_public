@@ -1,0 +1,20 @@
+
+---- begin owner words of 2026-12-25, 1:44 PM (item 26, model comparison; WATCHER approval in practice runs), as passed on by the advisor, part 2, 1:50 PM ----
+OWNER AUTHORIZATION - TEAM ALPHA
+Both corrections are approved, subject to the following conditions.
+1. Item 26 - Model comparison
+- Compare the candidate against the actual incumbent model using identical evaluation data and conditions.
+- Ensure the final model entering operation satisfies the approved safeguards. Passing a trial model of the same family is not sufficient by itself.
+- Where no incumbent exists, apply the existing absolute minimum threshold.
+- If comparison cannot be completed reliably, retain the incumbent.
+Reuse the existing evaluation and training mechanisms. No new evaluation framework.
+2. WATCHER approval
+- Permit WATCHER to act directly on Chapter 13 retraining requests without LLM approval in synthetic practice runs only.
+- Preserve the agreed 50-draw cooldown, three-approval limit and existing model acceptance safeguards.
+- Real-draw approval requirements remain unchanged.
+- Autonomous operation still requires separate owner authorization.
+Correct the existing functionality with the smallest reliable implementation.
+No additional architecture or scope expansion.
+Complete. Integrate. Operate. Learn.
+---- end owner words of 2026-12-25, 1:44 PM ----
+

@@ -12,6 +12,10 @@ seal_k; lane B: the bound approval route). Owner rulings 2026-11-30 govern over 
     --approval-requests audit_only --audit-request-path, lane G). Fallback when those flags are
     absent: the loop refuses to start while an actionable request is pending, and a cycle whose
     Chapter 13 call wrote an actionable request stops before Step 6.
+  - AMENDED by the owner, 2026-12-25, 1:21 PM: "The November 30 record-only restriction is amended to
+    allow the learning loop to pass retraining requests to the existing approval system." Chapter 13
+    still writes a record. With trigger_approver.retrain = watcher a practice cycle hands it to
+    WATCHER's approver (_watcher_retrain); at person nothing changes. Real draws need the owner's separate word.
   - the regime route (Steps 1-6) waits for item 7: a v1 step list holds only 3, 5 and 6.
 Beta X-ITEM6-PLAN R3 required gates are closed here: one claim at a fixed path (Q1), the
 Chapter 13 child journaled like step children (Q1), grade-call recovery by pinned identity (Q1),
@@ -387,6 +391,17 @@ def configure_practice_watcher(config, root):
     config.use_llm = False
     config.halt_file = practice_stop_path(root)
     return config
+
+
+def is_practice_workspace(root, evidence):
+    """True when root is a synthetic practice workspace and the graded draws are its made-up stream's."""
+    try:
+        ws = load_workspace(root)
+        stream = Path(ws.root) / "data" / "practice" / ws.stream_id
+        return (ws.marker["mode"] == "replay" and ws.marker["practice"]["schema"] == PRACTICE_SCHEMA
+                and Path(ws.watch_pointer).parent == stream == Path(evidence["dataset_pointer"]).parent)
+    except (LoopRefusal, OSError, ValueError, KeyError, TypeError):
+        return False
 
 
 def practice_pregrade(ctx, ws):
@@ -1250,7 +1265,9 @@ def check_grade(ctx, res, ws, workspace_pending=False):
 def decide(ctx, res, fixture_req, result_sha256=None):
     """Pure (plan §3.2 step 3; owner 2026-11-30): [6] every cycle; a bound replay fixture request
     is the only route to a longer list, and it needs approval. Under BOOTSTRAP a Chapter 13
-    request is audit-only and never changes the list. [ITEM7 U3] The one other longer list: a
+    request is audit-only and never changes the list; since the owner's amendment of 2026-12-25,
+    1:21 PM, _watcher_retrain may hand it to WATCHER's approver before this [6] runs.
+    [ITEM7 U3] The one other longer list: a
     context whose gate block says rebuild runs (3, 5, 6) with no approval (origin gate_rebuild);
     check_and_decide stops the cycle when a fixture request meets a gate rebuild."""
     steps, needs, origin = [6], False, "routine"
@@ -2031,6 +2048,8 @@ class LoopRunner:
         cfg.force_steps = set(cfg.force_steps or set()) | set(steps)
         self._freeze(ctx)
         params = dict(ctx["params"])
+        if self.practice_request and not approval and list(steps) == [6]:
+            params.update(self._watcher_retrain(cdir, ctx))
         rc6 = None
         for step in steps:
             try:
@@ -2098,6 +2117,130 @@ class LoopRunner:
                 params.update(survivors_scored=ck["scored"]["path"],
                               models_dir=os.path.dirname(ck["sidecar"]["path"]))
         return True, None, rc6
+
+    def _watcher_retrain(self, cdir, ctx):
+        """Before a practice cycle's own Step 6: hand Chapter 13's retrain request to WATCHER's
+        approver, which checks, trains and puts live (item 26). Returns the params for the model that is
+        live now. Refused or failed: the cycle goes on with the old model, the reason in retrain.json.
+        Live, but not copied: the cycle stays unsealed, and the next start copies again, without a training."""
+        from agents import watcher_dispatch as WD, watcher_trigger_approval as WA
+        from miner import dataset_authority as DA
+        root = Path(self.ws.root)
+        store = root / WA.DIRECTORY
+        by_watcher = WA.selected(WA.load_policy(root / WA.POLICY)) == "watcher"
+        dec, _ = read_json(os.path.join(cdir, "decision.json"))
+        if dec["steps"] != [6] or not (by_watcher or store.exists()):
+            return {}
+        note = {}
+        try:
+            # WATCHER keeps the first set it resolves: this machine only, for Steps 3, 5 and 6.
+            blocked = self.watcher._ensure_execution_set(ctx["params"])
+            if isinstance(blocked, dict):
+                raise ValueError(blocked.get("error"))
+            path = self._retrain_request(cdir, ctx, dec, store) if by_watcher else None
+            DA.clear_frozen_dataset()       # a Step 6 still owed may belong to an earlier version
+            # without a request too: it finishes what a kill cut
+            WD._trigger_approval(self.watcher, practice=lambda: self._no_live_counterpart(cdir, store))
+            if path is not None:
+                row = next((d for d in WA._state(store)["decisions"].values()
+                            if d.get("request_path") == str(path)), {})
+                note = dict(row.get("launch") or {"outcome": row.get("outcome"), "reason": row.get("reason")},
+                            request_path=str(path), request_sha256=sha256_file(path))
+        except Exception as exc:  # noqa: BLE001 - no fault of a retrain stops the predictions
+            note.update(error=f"{type(exc).__name__}: {exc}")
+        finally:
+            self._freeze(ctx)
+        try:
+            note.update(self._adopt_live_model(cdir, ctx, store))
+        except Exception as exc:  # noqa: BLE001 - never the old model's seal behind a promotion
+            raise LoopRefusal("PROMOTED_MODEL_NOT_COPIED",
+                              f"a new model went live, but the loop could not take it over ({type(exc).__name__}: "
+                              f"{exc}). {ctx['cycle_id']} is not sealed. Repair what is named here and start the same "
+                              "command again: it copies again and trains nothing") from exc
+        if note:
+            write_json_atomic(os.path.join(cdir, "retrain.json"), dict(note, time_utc=utc_now()))
+            self.out(f"[LOOP] {ctx['cycle_id']} retrain: the {'new' if 'model' in note else 'old'} model seals "
+                     f"({note.get('error') or note.get('reason') or note.get('outcome')})")
+        return self._params(dict(ctx, training_checkpoint=load_checkpoint(self.ws)))
+
+    def _retrain_request(self, cdir, ctx, dec, store):
+        """This cycle's one bound request, or None when Chapter 13 asked for no retrain."""
+        from agents import watcher_trigger_approval as WA
+        for old in (store / "requests").glob("*.json"):
+            if ((read_json(old)[0] or {}).get("evidence") or {}).get("cycle_id") == ctx["cycle_id"]:
+                return old
+        if dec["c13_outcome"] != "pending_approval":
+            return None
+        ref, result = dec["audit_request_ref"], os.path.join(cdir, "c13_result.json")
+        if sha256_file(ref["path"]) != ref["sha256"] or sha256_file(result) != dec["c13_result_sha256"]:
+            raise ValueError("Chapter 13's record changed after the decision")
+        ask, ds = read_json(ref["path"])[0], ctx["dataset"]
+        if ask["steps_requested"] != WA.STEPS:
+            return None
+        request = {"created_at": WA.now(), "status": "pending", "evaluation": ask["evaluation"],
+                   "action_required": ask["action_requested"], "steps_to_run": ask["steps_requested"],
+                   "retrain_grade": {"snapshot_pointer": ctx["snapshot_pointer"],
+                                     "version_id": ds["version_id"], "dataset_sha256": ds["sha256"],
+                                     "target": ctx["graded_draw"]}}
+        evidence = WA.grade_reference(ctx["cycle_id"], read_json(result)[0]["sealed"])
+        return WA.write_bound(store.parent, request, {"provenance": "loop_trigger", "evidence": evidence},
+                              WA.load_policy(store.parent / WA.POLICY))[0]
+
+    def _promotion_to_copy(self, cdir, store):
+        """(copy folder, files) of a retrain that went live and that the loop does not have yet, or None."""
+        had = {Path(load_checkpoint(self.ws)["sidecar"]["path"]).parent.name,
+               *(old.name for old in Path(self.ws.runs_dir).glob("*/swap-*") if old.parent != Path(cdir))}
+        went = {row["files"][-1][1]: (Path(cdir) / journal.stem, row["files"]) for journal in store.glob("swap-*.jsonl")
+                for row in read_jsonl(journal) if row.get("event") == "PROMOTED"}
+        owed = [(copy, files) for copy, files in went.values() if copy.name not in had]
+        if not owed:
+            return None
+        now = sha256_file(Path(self.ws.root) / "models" / "reinforcement" / "best_model.meta.json")
+        last = went.get(now, owed[0])       # not among them: the copy's own look at the sums says so
+        return last if last in owed else None
+
+    def _no_live_counterpart(self, cdir, store):
+        """Why a new model could not be compared with the model that seals, or None. An empty live folder
+        is no first deployment here: the loop always has a model."""
+        root = Path(self.ws.root)
+        live = root / "models" / "reinforcement"
+        try:
+            owed = self._promotion_to_copy(cdir, store)
+            if owed and owed[1][-1][1] == sha256_file(live / "best_model.meta.json"):
+                return None         # live, and the loop takes it over before this cycle's seal
+            ck = load_checkpoint(self.ws)
+            seals, record = (json.loads(Path(path).read_bytes()) for path in (
+                ck["sidecar"]["path"], live / "best_model.meta.json"))
+            model = live / os.path.basename(record["checkpoint_path"])
+            if (dict(record, checkpoint_path=None) == dict(seals, checkpoint_path=None)
+                    and sha256_file(model) == ck["model"]["sha256"]
+                    and sha256_file(root / "survivors_with_scores.json") == ck["scored"]["sha256"]):
+                return None
+            why = "another model stands there"
+        except Exception as exc:  # noqa: BLE001 - what cannot be verified is refused
+            why = f"{type(exc).__name__}: {exc}"
+        return (f"the model that seals does not stand in the live folder ({why}), so a new model could not be "
+                "compared with it. Nothing was trained; the present model goes on sealing")
+
+    def _adopt_live_model(self, cdir, ctx, store):
+        """The loop seals from its own copy, which a later going live cannot change under it."""
+        root, owed = Path(self.ws.root), self._promotion_to_copy(cdir, store)
+        if owed is None:
+            return {}
+        copy, files = owed
+        copy.mkdir(exist_ok=True)
+        for name, want in files:
+            data = (root / name).read_bytes()
+            if sha256_bytes(data) != want:
+                raise ValueError(f"{name} is not the file that went live")
+            if name == files[-1][0]:
+                model = copy / os.path.basename(files[0][0])
+                data = json.dumps(dict(json.loads(data), checkpoint_path=str(model)), indent=2).encode()
+            write_bytes_atomic(copy / os.path.basename(name), data)
+        record_cooldown(self.ws, ctx["cycle_id"])       # first: a kill here repeats both
+        ck = checkpoint_from_step5(self.ws, ctx["cycle_id"], copy / os.path.basename(files[-2][0]),
+                                   str(copy), practice=True)
+        return dict(model=ck["model"], sidecar=ck["sidecar"], live_record_sha256=files[-1][1])
 
     def _run_steps_gate(self, cdir, ctx, steps, approval=False):
         """[ITEM7 U3] run_steps in gate mode (--loop-gate-settings). Differences from run_steps:

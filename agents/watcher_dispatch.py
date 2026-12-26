@@ -917,7 +917,9 @@ def _project_root():
     return Path(os.path.abspath(__file__)).parent / ".."
 
 
-def _trigger_approval(self, request_path=None):
+def _trigger_approval(self, request_path=None, *, practice=None):
+    """`practice` comes from the practice loop only: it says why no retrain may start, or None."""
+    from agents.watcher_loop import LoopRefusal, require_practice_running
     from chapter_13_triggers import read_trigger_policy, select_trigger_approver
 
     policy_path = _project_root().resolve() / "watcher_policies.json"
@@ -935,18 +937,31 @@ def _trigger_approval(self, request_path=None):
         return 0
 
     pending = getattr(self.config, "pending_approval_file", None) or "pending_approval.json"
+    root = Path.cwd()       # a retrain works in its clone meanwhile
+
+    def halted():
+        if practice is not None:        # the run's STOP and the main stop, as between the loop's own steps
+            try:
+                require_practice_running(root)
+            except LoopRefusal as exc:
+                return exc.detail
+        return _halt_requested(self)
 
     def launch(hook):
+        why = practice() if practice is not None else None
+        if why:
+            hook.retrain_refusal = (why, False)
+            return False, None
         ok = dispatch_learning_loop(self, scope=approval.SCOPE, _approval_hook=hook)
         recorder = getattr(self, "_n1_record", None)
         return ok, getattr(recorder, "run_id", None)
 
     return approval.process(Path.cwd(), pending, request_path=request_path, policy_path=policy_path,
-                            halted=lambda: _halt_requested(self),
+                            halted=halted,
                             busy=lambda: getattr(self, "_pipeline_running", False),
                             launch=launch,
                             recover=lambda root, directory, state: retrain_check.recover(
-                                self, root, directory, state, lambda: _halt_requested(self)))
+                                self, root, directory, state, halted))
 
 
 def process_chapter_13_request(self, request_path: str,
