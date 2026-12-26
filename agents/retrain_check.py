@@ -13,6 +13,7 @@ import json
 import logging
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -175,6 +176,47 @@ def _put_back(root, files, old):
         fsync_dir(live.parent)
 
 
+def _copy_whole(source, target):
+    """A live report is replaced whole or stays as it was; no file is left cut off."""
+    part = Path(f"{target}.part")
+    try:
+        shutil.copy2(source, part)
+        os.replace(part, target)
+    except OSError:
+        part.unlink(missing_ok=True)
+        raise
+    return target
+
+
+def _cause(exc):
+    """The error with its number in front: the folder names in it may be longer than what is kept."""
+    numbers = dict.fromkeys(re.findall(r"\[Errno \d+\][^:'\"]*", str(exc)))
+    return "; ".join([*numbers, f"{type(exc).__name__}: {exc}"])[:400]
+
+
+def _same(one, other):
+    """True when both can be read and hold the same bytes; a report that cannot be read never stops a retrain."""
+    try:
+        return sha256_file(one) == sha256_file(other)
+    except OSError:
+        return False
+
+
+def _set_aside(reports, live, approval_id):
+    """The files that Chapter 14's readers open in the live folder are this training's or not there: one of an earlier
+    training gets a name beside it that no reader opens, with its bytes. {name: new name, or why it is still there}."""
+    out = {}
+    for path in [*sorted(live.glob("*_diagnostics.json")), live / "compare_models_summary_latest.json"]:
+        if path.is_file() and not _same(path, reports / path.name):
+            aside = path.with_name(f".{path.name}.before-{approval_id}")
+            try:
+                os.replace(path, aside)
+                out[path.name] = aside.name
+            except OSError as exc:
+                out[path.name] = f"STILL THERE, not this model's: {_cause(exc)}"
+    return out
+
+
 def _finish(root, directory, approval_id, row):
     """From the PROMOTING line to PROMOTED. CheckRefused: closed, nothing of this retrain is live.
     Unfinished: still open; its words say what stands in the live folder."""
@@ -224,9 +266,27 @@ def _finish(root, directory, approval_id, row):
         close(f"{exc}; the live model stays")
     try:
         reports = clone / "diagnostics_outputs"      # Chapter 14 reads this training's reports
-        if reports.is_dir():
-            shutil.copytree(reports, Path(root) / reports.name, dirs_exist_ok=True,
-                            ignore=shutil.ignore_patterns("why_report_flags.jsonl"))
+        live, lost = Path(root) / reports.name, None
+        if not reports.is_dir():
+            lost = "this training left no reports"
+        else:
+            try:
+                shutil.copytree(reports, live, dirs_exist_ok=True, copy_function=_copy_whole,
+                                ignore=shutil.ignore_patterns("why_report_flags.jsonl"))
+            except OSError as exc:      # Neither Step 6 nor the next retrain reads them: the new model goes on.
+                lost = _cause(exc)
+        try:                        # also behind a whole copy: a family without a report leaves its earlier one there
+            aside, missing = _set_aside(reports, live, approval_id), []
+            if lost:
+                missing = [str(path.relative_to(reports)) for path in sorted(reports.rglob("*")) if path.is_file()
+                           and path.name != "why_report_flags.jsonl" and not _same(path, live / path.relative_to(reports))]
+        except OSError as exc:
+            aside, missing = {}, [f"not known: {_cause(exc)}"]
+        if lost or aside or missing:
+            lost = lost or "this training left no such reports"
+            row = dict(row, live_reports_missing=missing, live_reports_error=lost, live_reports_set_aside=aside)
+            logger.warning("[item 26] the new model is live, but these reports of its training are not in the live "
+                           "folder: %s (%s); earlier reports set aside: %s", ", ".join(missing) or "all", lost, aside)
         append_jsonl(journal, dict(row, event="PROMOTED"))
     except OSError as exc:
         raise Unfinished(f"{exc}; the new model stands whole in the live folder, but going live is not finished: "
@@ -585,8 +645,14 @@ def run(watcher, hook, frozen, steps, *, manifest_defaults, step_params):
         with _working_in(watcher, root, clone):
             done = steps([3, 5], step_params(clone), verify)
         kept = directory / f"training-{approval_id}"
+        lost = None
         if reports.is_dir():        # the four families' scores and Chapter 14's files outlive the clone
-            shutil.copytree(reports, kept, dirs_exist_ok=True)
+            try:
+                shutil.copytree(reports, kept, dirs_exist_ok=True)
+            except OSError as exc:  # The vote reads none of them, so the retrain goes on without this copy.
+                lost = f"the training's reports could not be kept: {_cause(exc)}"
+                logger.warning("[item 26] %s; the check goes on", lost)
+                shutil.rmtree(kept, ignore_errors=True)     # half a copy would take the room of the model's files
         if not done:
             if hook.prevented:
                 return False
@@ -621,7 +687,9 @@ def run(watcher, hook, frozen, steps, *, manifest_defaults, step_params):
                  "new_model": {"files": sums, "made_with_draws": first, "votes_sha256": votes_sha},
                  "live_model": {"files": old_sums, "made_with_draws": seen, "votes_sha256": old_votes_sha}
                  if live else None,
-                 "training_reports": kept.name if kept.is_dir() else None}
+                 "training_reports": kept.name if kept.is_dir() and not lost else None}
+        if lost:
+            check["training_reports_lost"] = lost
         append_jsonl(journal, dict(check, event="CHECK"))
         text = f"check: trained without the last {left_out} draws | {why} | verdict: {check['verdict']}"
         logger.info("[item 26] %s", text)

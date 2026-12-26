@@ -461,7 +461,7 @@ def _step_defaults(watcher):
     return found
 
 
-def _request_step_params(watcher, frozen, folder):
+def _request_step_params(watcher, frozen, folder, practice=False):
     from agents.watcher_agent import STEP_MANIFESTS
     from utils.step2_config import load_pinned
 
@@ -480,6 +480,8 @@ def _request_step_params(watcher, frozen, folder):
         if missing:
             manifest = Path(watcher.config.manifests_dir) / STEP_MANIFESTS[step]
             raise Refused(f"Step {step} {manifest} lacks {', '.join(sorted(missing))}")
+    if practice:        # [B128 c] the whole training history, in made-up draws only
+        params[5]["training_curves"] = True
     score_defaults, fit_defaults = defaults_by_step[3], defaults_by_step[5]
     for field in ("config", "survivors"):
         if not isinstance(score_defaults.get(field), str) or not score_defaults[field]:
@@ -495,6 +497,12 @@ def _request_step_params(watcher, frozen, folder):
     if fit_pin.digest != score_pin.digest:
         raise Refused("Step 5 step2_config pin differs from Step 3 config")
     return params
+
+
+def _is_practice_request(request):
+    from agents.watcher_loop import is_practice_workspace
+
+    return is_practice_workspace(Path.cwd(), request.get("evidence"))
 
 
 def _verify_request_histories(folder, frozen, built):
@@ -521,6 +529,7 @@ def _dispatch_checked_request(watcher, request, scope, run_id, build_context, ho
     defaults = {5: {}}
     try:
         frozen = _request_dataset(request, Path.cwd())
+        practice = _is_practice_request(request)        # asked here: the training runs in a clone
         check_range(step1_holdout_split_point(frozen.record_count), frozen.record_count,
                     purpose="step1_split", dataset_path=frozen.path, dataset_sha256=frozen.sha256)
         try:
@@ -536,7 +545,8 @@ def _dispatch_checked_request(watcher, request, scope, run_id, build_context, ho
                                             verify=verify, _approval_hook=hook)
 
         return retrain_check.run(watcher, hook, frozen, steps, manifest_defaults=defaults,
-                                 step_params=lambda folder: _request_step_params(watcher, frozen, folder))
+                                 step_params=lambda folder: _request_step_params(
+                                     watcher, frozen, folder, practice))
     except _retrain_refusals() as exc:
         if not hook.first:
             raise retrain_check.CheckRefused(f"{exc}; the live model stays") from exc
@@ -577,7 +587,7 @@ def _dispatch_bound_request(watcher, request, steps, scope, run_id, build_contex
         built = histories.build_from_frozen(frozen, str(folder))
         try:
             _verify_request_histories(folder, frozen, built)
-            params = _request_step_params(watcher, frozen, folder)
+            params = _request_step_params(watcher, frozen, folder, _is_practice_request(request))
             previous_force = getattr(watcher.config, "force_steps", None)
             previous_freeze = DA.get_frozen_dataset()
             DA.freeze_run_dataset(frozen, run_label=run_id)

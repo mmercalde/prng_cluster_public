@@ -180,12 +180,26 @@ def family_record(src, exp_id, folder, family, entry, run_id, archive):
         return out
     out["report"] = x5.status(src.used[where]["sha256"], "recorded", source=where)
     out["measurements"] = x5.measurements(exp_id, family, diag, where, sidecar, side_src)
+    history = x5.training_history(family, diag, where)          # None: this training ran without that switch
+    if history is not None:
+        out["training_history"] = history
     total = x5._as_dict(diag.get("training_summary")).get("rounds_captured")
     stride = x5._as_dict(diag.get("training_summary")).get("round_stride")
     out["curve"] = {"saved": len(x5._as_list(diag.get("round_data_sample"))),
                     "stride": stride if o2v.is_int(stride) else 1,
                     "of": total if o2v.is_int(total) else None}
     return out
+
+
+def fitted(body):
+    """The record within the size limit: the largest training history goes first, with the reason in its place."""
+    held = [f for f in body["training"]["families"] if x5._as_dict(f.get("training_history")).get("status") == "recorded"]
+    for f in sorted(held, key=lambda f: len(x5.canonical(f["training_history"])), reverse=True):
+        if len(x5.canonical(body)) > o2v.RECORD_MAX_BYTES - 1024:       # the fields that give() adds need some room
+            f["training_history"] = x5.status(
+                None, "invalid", source=f["training_history"]["source"],
+                reason="with it this record of four families does not stay under the record limit of %d bytes" % o2v.RECORD_MAX_BYTES)
+    return body
 
 
 def training(src, exp_id, folder, archive_root=None):
@@ -782,7 +796,7 @@ def experiment(exp, listed, room=(o2v.CACHE_MAX_BYTES, MAX_FILES), with_rankings
         if not first:
             raise LeftOut("the experiment's description names no first training")
         t = training(src, eid, first, exp.get("archive"))
-        give("first.json", {"kind": "first", "training": t, "sources": src.take()})
+        give("first.json", fitted({"kind": "first", "training": t, "sources": src.take()}))
     except LeftOut as exc:
         leave("first training", exc)
     progress = {"kind": "progress", "label": exp["label"], "imported_at": x5.now_iso(), "root": src.root, "workspace": ws,
@@ -817,7 +831,7 @@ def experiment(exp, listed, room=(o2v.CACHE_MAX_BYTES, MAX_FILES), with_rankings
             if not o2v.NAME_RE.fullmatch(name[:-5]):
                 raise LeftOut("its name is not a plain name")
             body = make(src, eid, ws, what)
-            give(name, dict(body, kind="retrain", id=rid, sources=src.take()))
+            give(name, fitted(dict(body, kind="retrain", id=rid, sources=src.take())))
         except LeftOut as exc:
             leave("retrain %s" % rid, exc)
     for path, data in listed.items():               # an earlier record stays, also when its source is gone

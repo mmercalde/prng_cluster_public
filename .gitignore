@@ -143,6 +143,7 @@ diagnostics_outputs/why_report_notified.jsonl
 diagnostics_outputs/why_report_attempts.jsonl
 # [BENCHING R1 F1] skip registry temp file (write then os.replace); exists only if a write was killed
 diagnostics_outputs/.model_skip_registry.json.*.tmp
+diagnostics_outputs/.*.before-*
 
 # --- Runtime data files (regenerated each run) ---
 acceptance_decisions.jsonl

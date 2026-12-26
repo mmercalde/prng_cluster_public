@@ -206,7 +206,8 @@
     "step2_apply": null,
     "step2_config": null,
     "step3_binding": null,
-    "diagnostics_level": "full"
+    "diagnostics_level": "full",
+    "training_curves": false
   },
   "changelog": [
     "v1.9.0: Renamed batch_size_nn->enable_vmap (bool). Clarifies it is a feature flag not a batch dimension."

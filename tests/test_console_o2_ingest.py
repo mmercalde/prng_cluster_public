@@ -740,6 +740,146 @@ class WeightHistograms(ExtractorCase):
         self.assertEqual(topo["layers"][1]["weights"]["status"], "not_recorded")
 
 
+def curves_block(rounds=500, layers=4):
+    """The block training_diagnostics.py writes, made up at its full size (tests/test_training_curves.py)."""
+    import test_training_curves as tc
+    return tc.made_up_curves(rounds, layers=layers).block()
+
+
+@unittest.skipIf(np is None, "needs numpy")
+class TrainingHistory(ExtractorCase):
+    """Row B128 c: the full training curves of a report that has them."""
+    def build(self, **blocks):
+        t = Tree(self.src)
+        base = "%s/repo/%s" % (t.folder, STAGE)
+        for fam, block in blocks.items():
+            S = "%s/cmp-%s" % (base, fam)
+            with open(os.path.join(self.src, S.lstrip("/"), fam + "_diagnostics.json"), "rb") as fh:
+                d = json.loads(fh.read())
+            with open(os.path.join(self.src, S.lstrip("/"), "identity.json"), "rb") as fh:
+                ident = json.loads(fh.read())
+            d["training_curves"] = block
+            data = json.dumps(d, indent=2).encode()
+            ident["report_sha256"] = hashlib.sha256(data).hexdigest()
+            t.put(S + "/%s_diagnostics.json" % fam, data)
+            t.put(S + "/identity.json", json.dumps(ident).encode())
+        self.assertEqual(self.extract(t.manifest(self.man)), 0, self.log)
+
+    def tree_block(self):
+        import training_diagnostics as td
+        c = td.TrainingCurves()
+        c.tree_rounds({"rounds": range(30), "train": [None] + [0.5] * 29, "val": [0.6] * 30, "rounds_run": 30, "stride": 1})
+        return c.block()
+
+    def test_500_epochs_of_four_layers_go_through_whole_and_under_2_mib(self):
+        block = curves_block()
+        self.build(neural_net=block, xgboost=self.tree_block())
+        r = self.rec("neural_net")
+        h = r["training_history"]
+        self.assertEqual({k: v for k, v in h.items() if k not in ("status", "source")}, block)
+        self.assertEqual((h["status"], len(h["val_loss"])), ("recorded", 500))
+        path = os.path.join(self.out, "records", EXP, "neural_net.json")
+        self.assertLessEqual(os.path.getsize(path), o2v.RECORD_MAX_BYTES)
+        self.assertEqual({m["name"] for m in r["missing"]} & set(o2v.HISTORY_MISSING), set())
+        tree = self.rec("xgboost")
+        self.assertEqual(tree["training_history"]["train_loss"], {"values": [0.5] * 29, "gap_rounds": [0]})
+        self.assertNotIn("full_round_history", {m["name"] for m in tree["missing"]})
+        self.assertEqual({m["status"] for m in tree["missing"] if m["name"] == "gradient_history"}, {"not_applicable"})
+        self.assertNotIn("training_history", self.rec("catboost"))              # a report without the block
+        for fam in ("neural_net", "xgboost"):
+            with open(os.path.join(self.out, "records", EXP, fam + ".json"), "rb") as fh:
+                self.assertEqual(o2v.record_problems(o2v.strict_json(fh.read()), EXP, fam), [])
+
+    def test_gaps_are_named_and_a_block_that_cannot_be_used_is_invalid(self):
+        block = curves_block(5, 1)
+        block["layers"]["network.0"]["output_grad_l2"][2] = None
+        block["weight_histograms"]["counts"]["network.0"]["bias"][4] = None
+        block["states"]["restored_best"] = None
+        self.build(neural_net=block, xgboost={"schema": block["schema"], "every_round": False, "faults": {}})
+        h = self.rec("neural_net")["training_history"]
+        self.assertEqual(h["layers"]["network.0"]["output_grad_l2"]["gap_rounds"], [2])
+        self.assertEqual(h["weight_histograms"]["counts"]["network.0"]["bias"]["gap_rounds"], [4])
+        self.assertEqual(h["states"]["restored_best"]["status"], "not_recorded")
+        x = self.rec("xgboost")
+        self.assertEqual(x["training_history"]["status"], "invalid")
+        self.assertIn("full_round_history", {m["name"] for m in x["missing"]})
+
+    def test_a_history_that_is_too_large_costs_only_itself(self):
+        block = curves_block(5, 1)
+        self.build(xgboost=self.tree_block())
+        whole = os.path.getsize(os.path.join(self.out, "records", EXP, "neural_net.json"))      # without a history
+        with mock.patch.object(o2v, "RECORD_MAX_BYTES", whole + 1000):
+            self.build(neural_net=block, xgboost=self.tree_block())
+        r = self.rec("neural_net")
+        self.assertEqual(r["training_history"]["status"], "invalid")
+        self.assertIn("over the record limit of %d" % (whole + 1000), r["training_history"]["reason"])
+        self.assertEqual(o2v.record_problems(r, EXP, "neural_net"), [])
+        self.assertTrue(r["measurements"])
+        why = {m["name"]: m["reason"] for m in r["missing"] if m["name"] in o2v.HISTORY_MISSING}
+        self.assertEqual(set(why), set(o2v.HISTORY_MISSING))
+        for reason in why.values():                 # not "only the last 10 rows were written" or "no activation capture"
+            self.assertIn("not taken: with it the record has", reason)
+        self.assertEqual(self.rec("xgboost")["training_history"]["status"], "recorded")
+
+    def test_a_history_without_the_parameters_gradients_says_so_and_is_recorded(self):
+        block = curves_block(1000)
+        self.build(neural_net=block)
+        with open(os.path.join(self.out, "records", EXP, "neural_net.json"), "rb") as fh:
+            r = o2v.strict_json(fh.read())
+        h = r["training_history"]
+        self.assertEqual((h["status"], h["layer_stride"], len(h["layers"]["network.0"]["output_grad_l2"])), ("recorded", 1, 1000))
+        self.assertEqual(h["layer_figures_left_out"], block["layer_figures_left_out"])
+        self.assertEqual(o2v.record_problems(r, EXP, "neural_net"), [])
+        for why, change in {
+                "missing without a word": lambda b: b.pop("layer_figures_left_out"),
+                "other figures named": lambda b: b["layer_figures_left_out"].update(figures=["output_grad_l2"]),
+                "no reason": lambda b: b["layer_figures_left_out"].update(reason=""),
+                "not an object": lambda b: b.update(layer_figures_left_out="x"),
+                "held all the same": lambda b: b["layers"]["network.0"].update(weight_grad_l2=[0.1] * 1000),
+                "output gradients missing": lambda b: b["layers"]["network.0"].pop("output_grad_l2")}.items():
+            with self.subTest(why):
+                bad = json.loads(json.dumps(h))
+                change(bad)
+                self.assertTrue(o2v.history_problems(bad, "neural_net"))
+
+    def test_a_text_where_the_histograms_belong_is_an_invalid_history(self):
+        block = curves_block(5, 1)
+        block["weight_histograms"] = "abc"
+        h = ex.training_history("neural_net", {"training_curves": block}, "r.json")
+        self.assertEqual(h["status"], "invalid")
+        self.assertIn("ValueError", h["reason"])
+
+    def test_the_validator_refuses_what_the_recorder_cannot_have_written(self):
+        block = curves_block(5, 2)
+        good = ex.training_history("neural_net", {"training_curves": block}, "r.json")
+        self.assertEqual(good["status"], "recorded")
+
+        def layer(h):
+            return h["layers"]["network.0"]
+        for why, change in {
+                "an unknown figure": lambda h: layer(h).update(hit_probability=[0.1] * 5),
+                "a missing figure": lambda h: layer(h).pop("weight_l2"),
+                "a negative norm": lambda h: layer(h)["output_grad_l2"].__setitem__(1, -1.0),
+                "a share above 1": lambda h: layer(h)["train_output_zero_fraction"].__setitem__(1, 1.5),
+                "a short series": lambda h: layer(h)["bias_std"].pop(),
+                "a null": lambda h: layer(h)["bias_std"].__setitem__(0, None),
+                "a short loss": lambda h: h["val_loss"].pop(),
+                "a histogram that does not add up": lambda h: h["weight_histograms"]["counts"]["network.0"]["weight"]
+                .__setitem__(0, " ".join(["1"] * 32)),
+                "31 bins": lambda h: h["weight_histograms"]["counts"]["network.0"]["weight"].__setitem__(
+                    0, " ".join(["1"] * 31)),
+                "every_round": lambda h: h.update(rounds_run=9),
+                "a state that is off by one": lambda h: h["states"]["terminal"].update(epoch_number=4),
+                "batch sizes": lambda h: h["batches"][0].update(count=9),
+                "an unknown key": lambda h: h.update(seeds=[1, 2]),
+                "another schema": lambda h: h.update(schema="x")}.items():
+            with self.subTest(why):
+                bad = json.loads(json.dumps(good))
+                change(bad)
+                self.assertTrue(o2v.history_problems(bad, "neural_net"))
+        self.assertTrue(o2v.history_problems(good, "xgboost"))
+
+
 class SizeLimit(ExtractorCase):
     def test_record_over_limit_not_written(self):
         t = Tree(self.src)

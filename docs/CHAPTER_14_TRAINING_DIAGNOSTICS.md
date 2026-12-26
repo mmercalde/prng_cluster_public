@@ -3966,3 +3966,72 @@ long sample-code listings were compared line by line (§18), and two `[UNVERIFIE
 
 **Files changed by this pass:** `docs/CHAPTER_14_TRAINING_DIAGNOSTICS.md`, and an appended
 addendum in `docs/CHAPTER_14_AUDIT.md`.
+
+---
+
+## 20. The report levels and the full training curves (added 2026-12-25, row B128 c)
+
+What the Chapter 14 report of a training holds is set by three Step 5 settings:
+
+| Setting | Values | What it does |
+|---|---|---|
+| `enable_diagnostics` | off / on | writes a report at all |
+| `diagnostics_level` | `legacy` / `full` | `full` adds named features, the neural net's input-gradient probe, tree curves and importances, column classes |
+| `training_curves` | off (default) / on | at level `full` only: every round instead of the last ten, and the neural net's inner history |
+
+The settings are `default_params` of `agent_manifests/reinforcement.json`, so WATCHER's own retrains carry them. They
+act on the final fit of each family, not on the search trials. The training is the same at every value.
+
+**On in practice, off for real draws.** The manifest keeps `training_curves` off. For a retrain request of a practice
+workspace WATCHER adds the switch to that one Step 5 command (`agents/watcher_dispatch.py`, `agents/watcher_loop.py`).
+The first training of a practice workspace is started by hand, before the workspace exists; give its Step 5 command
+`--enable-diagnostics --diagnostics-level full --training-curves`. Each retrain's reports stay in
+`watcher_trigger_approvals/training-<approval>/`; if that copy did not fit on the disk, the retrain's CHECK record says so
+(`training_reports_lost`). When a retrain goes live, its reports are copied into `diagnostics_outputs/`. If they do not
+all fit, the model goes live all the same: what fits is there, `live_reports_missing` and `live_reports_error` in the
+PROMOTED record name the rest, and an earlier training's compare pointer or `*_diagnostics.json` that would stand in its
+place is renamed to `.<name>.before-<approval>` in the same folder (`live_reports_set_aside`). The health check then
+finds no report, instead of grading an old one. A name that could not be renamed is told there as still in place.
+The same holds when every copy worked but the training left no report of that name, for example for a family whose fit
+failed: `live_reports_error` then says that this training left no such reports.
+
+With `training_curves` on, the report has one more block, `training_curves`; every older field stays as it was
+(`round_data_sample` is still the last ten rounds).
+
+- **All families:** `round`, `train_loss`, `val_loss`, one entry for each round; `rounds_run`, `rounds_recorded`,
+  `every_round`. The neural net also has `learning_rate`. The limit is 5,000 rounds: above it a tree family records
+  evenly spaced rounds (`round_stride`), the neural net the first 5,000.
+- **Neural net, `layers`:** for each linear layer and epoch the figures below; `layer_figures` defines each one in the
+  record itself. They have six significant digits, the losses all of theirs.
+
+| Figures | What | Over what |
+|---|---|---|
+| `output_grad_l2`, `_mean_abs`, `_batch_max_abs` | loss gradient at the layer's output: how much signal flows back | mean over the epoch's training batches; the last one is the mean of batch maxima |
+| `weight_grad_...`, `bias_grad_...`, the same three | gradient of the weights and of the bias, after backward and before the step: what the optimizer gets | the same |
+| `train_output_mean`, `_std`, `_zero_fraction` | the layer's output in the training passes | the same |
+| `dead_unit_pct` | percent of units whose activation input is <= 0 on every row | the validation pass |
+| `weight_mean`, `_std`, `_min`, `_max`, `_l2`, and `bias_...` | the parameters themselves | end of the epoch |
+
+- **Neural net, `weight_histograms`:** for each layer and epoch 32 counts, as one text, over equal bins from that epoch's
+  smallest to its largest value. The weights themselves are not kept.
+- **Neural net, `batches`, `loss`:** how many batches and of which sizes, the short last one included
+  (`sizes` is `[size, times]`; a new entry only when it changes), and the loss function with its reduction.
+- **Neural net, `states`:** the last epoch run and the epoch whose weights the saved model has. `round` counts from 0,
+  `epoch_number` from 1, as `best_epoch` in the saved model.
+- **Size:** the block stays under 1.85 MiB, so that report and console record stay under 2 MiB. If it does not fit, this gives
+  way, in this order: the histograms keep only every n-th epoch (`stride`); `weight_grad_...` and `bias_grad_...` are left
+  out, and `layer_figures_left_out` names them and says why; the other layer figures, the output gradients among them, keep
+  only every n-th epoch (`layer_stride`). The best and the last epoch are always kept, and the losses are never thinned.
+- **`gaps`:** a figure that is missing or not a finite number in one batch is `null` for that epoch and counted here.
+- **`faults`:** empty when all went well. A fault in the recording is told here and never ends a training.
+- **No block although the switch is on:** the disk had no room for it. The report is then the one of the switch off,
+  and the log says so.
+
+**In the console record (O2)** the block is `training_history`, optional; records without it are read as before. A series
+with gaps is `{"values", "gap_rounds"}` there, because a record holds no `null`. The records of a practice run have it for
+each family of a training. If a record would pass 2 MiB, the largest history is left out of it, with the reason in its place.
+
+**Layout for the console.** Draw one chart of `train_loss` and `val_loss` against `round`, for as many rounds as the
+lists have, with a mark at the best round. For the neural net put one small chart for each figure of `layers` under it,
+one line for each layer, against `layer_rounds`, and a slider over `weight_histograms.rounds`. A gap is a gap, not a
+zero. If `every_round` is false, or `gaps` or `faults` is not empty, say so above the charts.

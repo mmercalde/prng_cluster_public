@@ -154,7 +154,7 @@ STATUS_KEYS = (("value", "status"), ("source", "reason", "reference", "null_keys
 KEYS = {
     "record": (("schema_version", "classification", "experiment_id", "family", "source_identity", "data_identity",
                 "time", "provenance", "configuration", "topology", "measurements", "missing"),
-               ("available_not_ingested", "sample")),
+               ("available_not_ingested", "sample", "training_history")),
     "source_identity": (("run", "code_commit", "code_label", "checkpoint_file", "fit", "trial", "split_seed"),
                         ("experiment_folder", "code_commit_full", "code_label_source", "checkpoint_sha256",
                          "step5_run_id", "model_id")),
@@ -193,6 +193,22 @@ KEYS = {
     "label": (("severity", "issues", "suggested_fixes"), ()),
     "missing": (("name", "status", "reason"), ("reference",)),
     "available_not_ingested": (("name", "path", "reason"), ()),
+    # training_history: the report's full training curves (row B128 c); only a run with that switch on has one.
+    "history": (("status", "source", "schema", "rounds_run", "rounds_recorded", "rounds_limit", "round_stride",
+                 "every_round", "round", "train_loss", "val_loss", "faults"), ()),
+    "history_layered": (("status", "source", "schema", "rounds_run", "rounds_recorded", "rounds_limit",
+                         "round_stride", "every_round", "round", "train_loss", "val_loss", "faults", "learning_rate",
+                         "loss", "batches", "states", "layer_figures", "layer_figure_digits", "layer_stride",
+                         "layer_rounds", "layers", "weight_histograms", "gaps"), ("layer_figures_left_out",)),
+    "history_left_out": (("figures", "reason"), ()),
+    "history_gaps": (("values", "gap_rounds"), ()),
+    "history_loss": (("function", "reduction"), ()),
+    "history_batches": (("from_round", "count", "sizes"), ()),
+    "history_states": (("terminal", "restored_best"), ()),
+    "history_state": (("round", "epoch_number"), ()),
+    "history_histograms": (("bins", "stride", "rounds", "edges", "elements", "counts"), ()),
+    "history_fault": (("count", "first_error"), ()),
+    "history_gap": (("count", "first_round"), ()),
     # contract_version is required too; its absence is reported by version_problem, with its own label.
     "cache_manifest": (("schema_version", "built_at", "builder", "records", "source_manifest"),
                        ("contract_version", "builder_script_sha256")),
@@ -420,6 +436,20 @@ MEASUREMENT_RULES = {
     "feature_attribution_top_10": (None, _NN), "feature_importance_top_10": (None, _TREES),
     "feature_column_classes": (None, None), "chapter14_diagnosis": (None, None),
 }
+
+
+# training_history: the figures of one layer (training_diagnostics.py NN_LAYER_FIGURES). Closed like MEASUREMENTS.
+HISTORY_SCHEMA = "tfm.training_curves.v2"
+HISTORY_FIGURES = dict(
+    {"%s_grad_%s" % (what, k): _not_negative for what in ("output", "weight", "bias")
+     for k in ("l2", "mean_abs", "batch_max_abs")},
+    train_output_mean=_number, train_output_std=_not_negative, train_output_zero_fraction=_share, dead_unit_pct=_percent,
+    **{"%s_%s" % (part, k): rule for part in ("weight", "bias")
+       for k, rule in (("mean", _number), ("std", _not_negative), ("min", _number), ("max", _number), ("l2", _not_negative))})
+# missing[] names that a recorded training_history answers, per kind of model.
+HISTORY_MISSING = ("full_round_history", "gradient_history", "activation_history", "weight_snapshots")
+HISTORY_LEFT_OUT = tuple(k for k in HISTORY_FIGURES if k.startswith(("weight_grad_", "bias_grad_")))   # for want of room
+HISTORY_OPTIONAL = ("dead_unit_pct",) + tuple(k for k in HISTORY_FIGURES if k.startswith("bias_"))
 
 
 def settings_problems(v, family, where):
@@ -1270,6 +1300,130 @@ def _configuration(cfg, family):
     return probs
 
 
+def _history_series(v, rounds, where, rule):
+    """One value for each round. With gaps: {"values", "gap_rounds"}, so that no null and no invented value is held."""
+    gaps = []
+    if isinstance(v, dict):
+        probs = _closed(v, "history_gaps", where)
+        if probs:
+            return probs
+        v, gaps = v["values"], v["gap_rounds"]
+        if not (isinstance(gaps, list) and gaps and all(is_int(g) for g in gaps) and gaps == sorted(set(gaps))
+                and set(gaps) <= set(rounds)):
+            return ["%s.gap_rounds is not an increasing list of this history's rounds" % where]
+    if not isinstance(v, list) or len(v) + len(gaps) != len(rounds):
+        return ["%s does not hold one value or one gap for each of the %d rounds" % (where, len(rounds))]
+    return [p for i, x in enumerate(v) for p in rule(x, "%s[%d]" % (where, i))][:5]
+
+
+def history_problems(h, family, where="training_history"):
+    """The full training curves of one final fit (row B128 c)."""
+    if not isinstance(h, dict):
+        return ["%s is not an object" % where]
+    if h.get("status") != "recorded":
+        return _block(h, where, statuses=NOT_RECORDED_STATUSES)
+    layered = family in LAYERED_FAMILIES
+    probs = _closed(h, "history_layered" if layered else "history", where)
+    if probs:
+        return probs
+    if h["schema"] != HISTORY_SCHEMA:
+        probs.append("%s.schema %r is not %s" % (where, h["schema"], HISTORY_SCHEMA))
+    probs.extend(_c_text(h["source"], where + ".source"))
+    for k in ("rounds_run", "rounds_recorded", "rounds_limit", "round_stride"):
+        probs.extend(_positive(h[k], "%s.%s" % (where, k)))
+
+    def rounds_of(v, w):
+        ok = isinstance(v, list) and v and all(is_int(r) and r >= 0 for r in v) and all(a < b for a, b in zip(v, v[1:]))
+        if not ok:
+            probs.append("%s is not an increasing list of rounds" % w)
+        return v if ok else []
+    rounds = rounds_of(h["round"], where + ".round")
+    if len(rounds) != h["rounds_recorded"]:
+        probs.append("%s.rounds_recorded is not the number of rounds held" % where)
+    if h["every_round"] is not (h["rounds_recorded"] == h["rounds_run"]):
+        probs.append("%s.every_round contradicts rounds_recorded and rounds_run" % where)
+    for k in ("train_loss", "val_loss") + (("learning_rate",) if layered else ()):
+        probs.extend(_history_series(h[k], rounds, "%s.%s" % (where, k), _not_negative))
+    for k, form in (("faults", "history_fault"), ("gaps", "history_gap")):
+        for name, entry in (h.get(k, {}).items() if isinstance(h.get(k, {}), dict) else [(k, None)]):
+            probs.extend(_closed(entry, form, "%s.%s.%s" % (where, k, name)))
+    if probs or not layered:
+        return probs
+    probs.extend(_closed(h["loss"], "history_loss", where + ".loss"))
+    batches = h["batches"] if isinstance(h["batches"], list) and h["batches"] else [None]
+    for i, b in enumerate(batches):
+        w = "%s.batches[%d]" % (where, i)
+        bad = _closed(b, "history_batches", w)
+        if not bad and not (b["from_round"] in rounds and is_int(b["count"]) and isinstance(b["sizes"], list) and all(
+                isinstance(s, list) and len(s) == 2 and all(is_int(x) and x > 0 for x in s) for s in b["sizes"])
+                and sum(s[1] for s in b["sizes"]) == b["count"]):
+            bad = ["%s: its sizes do not add up to its count" % w]
+        probs.extend(bad)
+    states = h["states"]
+    probs.extend(_closed(states, "history_states", where + ".states"))
+    for k in ("terminal", "restored_best") if not probs else ():
+        w = "%s.states.%s" % (where, k)
+        if k == "restored_best" and isinstance(states[k], dict) and "status" in states[k]:
+            probs.extend(_block(states[k], w, statuses=("not_recorded",)))
+            continue
+        bad = _closed(states[k], "history_state", w)      # rounds count from 0, epoch numbers from 1
+        if not bad and not (is_int(states[k]["round"]) and 0 <= states[k]["round"] < h["rounds_run"]
+                            and states[k]["epoch_number"] == states[k]["round"] + 1):
+            bad = ["%s is not one of the rounds run" % w]
+        probs.extend(bad)
+    if not (isinstance(h["layer_figures"], dict) and set(h["layer_figures"]) == set(HISTORY_FIGURES)
+            and all(_text(x) for x in h["layer_figures"].values())):
+        probs.append("%s.layer_figures does not define this history's figures" % where)
+    for k in ("layer_figure_digits", "layer_stride"):
+        probs.extend(_positive(h[k], "%s.%s" % (where, k)))
+    gone = h.get("layer_figures_left_out")
+    if gone is not None:                    # all gradients of the parameters or none; the record says why
+        probs.extend(_closed(gone, "history_left_out", where + ".layer_figures_left_out"))
+        if not probs and not (gone["figures"] == list(HISTORY_LEFT_OUT) and _text(gone["reason"])):
+            probs.append("%s.layer_figures_left_out does not name the parameters' gradients and a reason" % where)
+    at = rounds_of(h["layer_rounds"], where + ".layer_rounds")
+    hist, w = h["weight_histograms"], where + ".weight_histograms"
+    probs.extend(_closed(hist, "history_histograms", w))
+    if probs:
+        return probs
+    hist_at = rounds_of(hist["rounds"], w + ".rounds")
+    if not (set(at) <= set(rounds) and set(hist_at) <= set(rounds)):
+        probs.append("%s: layer figures or histograms of a round that is not held" % where)
+    if not (hist["bins"] == WEIGHT_BINS and is_int(hist["stride"]) and hist["stride"] >= 1 and _text(hist["edges"])):
+        probs.append("%s: not %d equal bins with a stated stride" % (w, WEIGHT_BINS))
+    layers, elements, counts = h["layers"], hist["elements"], hist["counts"]
+    if not (all(isinstance(x, dict) for x in (layers, elements, counts)) and layers
+            and set(layers) == set(elements) == set(counts)):
+        return probs + ["%s: figures, elements and histograms do not name the same layers" % where]
+    for name in layers:
+        lw = "%s.layers.%s" % (where, name)
+        if not _is(SETTING_NAME_RE, name) or not isinstance(layers[name], dict):
+            probs.append("%s is not a layer" % lw)
+            continue
+        probs.extend("%s.%s missing" % (lw, k) for k in HISTORY_FIGURES
+                     if k not in layers[name] and k not in HISTORY_OPTIONAL and not (gone and k in HISTORY_LEFT_OUT))
+        probs.extend("%s.%s is held and also named as left out" % (lw, k) for k in HISTORY_LEFT_OUT
+                     if gone and k in layers[name])
+        for k, v in layers[name].items():
+            if k in HISTORY_FIGURES:
+                probs.extend(_history_series(v, at, "%s.%s" % (lw, k), HISTORY_FIGURES[k]))
+            else:
+                probs.append(_coded("contract_rule5", "%s.%s: %s" % (lw, k, RULE5_TEXT)))
+        parts = {"weight", "bias"} if any(k.startswith("bias_") for k in layers[name]) else {"weight"}
+        hw = "%s.%s" % (w, name)
+        if not (isinstance(elements[name], dict) and isinstance(counts[name], dict)
+                and set(elements[name]) == set(counts[name]) == parts):
+            probs.append("%s does not hold the histograms of %s" % (hw, sorted(parts)))
+            continue
+        for part in parts:
+            def bins(v, w2, n=elements[name][part]):
+                ok = isinstance(v, str) and re.fullmatch(r"\d{1,12}( \d{1,12}){%d}" % (WEIGHT_BINS - 1), v, re.A)
+                return [] if ok and sum(map(int, v.split())) == n else [
+                    "%s is not %d counts that add up to the %s values" % (w2, WEIGHT_BINS, n)]
+            probs.extend(_history_series(counts[name][part], hist_at, "%s.%s" % (hw, part), bins))
+    return probs
+
+
 def _own_fit(rec):
     """A record of one search trial or fold holds that trial's numbers only. A record of the final fit may list
     numbers of other phases beside its own; each carries its own label (contract rule 4). A record that names a trial
@@ -1331,9 +1485,12 @@ def _cross_section(rec):
         probs.append("source_identity.split_seed and data_identity.split seed differ")
     saved = {m["name"] for m in rec["measurements"] if m["status"] == "recorded"}
     names = [m["name"] for m in rec["missing"]]
+    unrecorded = {m["name"] for m in rec["missing"] if m["status"] == "not_recorded"}
     for n, times in sorted(collections.Counter(names).items()):
         if times > 1:
             probs.append("missing lists %r more than once" % n)
+        if n in unrecorded and n in HISTORY_MISSING and _status(rec.get("training_history")) == "recorded":
+            probs.append("%r is listed as missing and also recorded in training_history" % n)
         if n in saved:
             probs.append("%r is listed as missing and also recorded in measurements" % n)
     return probs
@@ -1387,6 +1544,8 @@ def record_problems(rec, experiment_id=None, family=None):
     probs.extend(_configuration(rec["configuration"], rec["family"]))
     probs.extend((_nn_topology if rec["family"] in LAYERED_FAMILIES else _tree_topology)(rec["topology"]))
     probs.extend(_measurements(rec["measurements"], rec))
+    if "training_history" in rec:
+        probs.extend(history_problems(rec["training_history"], rec["family"]))
     return probs or _cross_section(rec)
 
 

@@ -741,6 +741,8 @@ def train_neural_net(X_train, y_train, X_val, y_val, params: dict, save_path: st
             preds = model(X_train_t)
             loss = criterion(preds, y_train_t)
             loss.backward()
+            if _nn_diag is not None:
+                _nn_diag.on_backward_end()  # [B128 c] reads only
             optimizer.step()
             _epoch_train_loss = loss.item()
             _epoch_batches = 1
@@ -753,6 +755,8 @@ def train_neural_net(X_train, y_train, X_val, y_val, params: dict, save_path: st
                 preds = model(batch_X)
                 loss = criterion(preds, batch_y)
                 loss.backward()
+                if _nn_diag is not None:
+                    _nn_diag.on_backward_end()  # [B128 c] reads only
                 optimizer.step()
                 _epoch_train_loss += loss.item()
                 _epoch_batches += 1
@@ -1061,6 +1065,9 @@ def main():
     parser.add_argument('--gradient-probe-rows', type=int, default=512,
                         help='[CH14-DIAG CD-03] rows of the fixed training slice for the NN '
                              'eval-mode input-gradient probe (level full; 0 = no probe)')
+    parser.add_argument('--training-curves', action='store_true',
+                        help='[B128 c] record every round in the Chapter 14 report: losses, neural net gradient and '
+                             'activation figures and weight statistics for each layer and epoch (level full; default off)')
     # [CH14-DIAG wave 2] level full only (same names as meta_prediction_optimizer_anti_overfit.py)
     parser.add_argument('--diagnostics-run-id', type=str, default=None,
                         help='[CH14-DIAG CD-07] run id stamped into the report')
@@ -1171,6 +1178,8 @@ def main():
             'unused_gradient_epsilon': args.unused_gradient_epsilon,
             'feature_manifest': args.feature_manifest,
         }
+        if args.training_curves:  # [B128 c]
+            _diag_opts['training_curves'] = True
 
     # [W3] binding request: final NN model only; absent = the call below is exactly as before
     _w3_kw = {}

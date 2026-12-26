@@ -1,0 +1,3 @@
+Training history (row B128 c): a practice retrain records every round of all four families and each layer of the neural net, and the console's import takes it in; on in practice, off for real draws; a failed report copy stops no retrain, and an earlier run's report is not read as the new model's (Claude l206a, l214a, l219a, s876a, s882a, s884a, s889a; attack l211a; Beta X-B128C-CURVES R1, Q1 and Q3 LIVE, corrected; read s885a BREAK 0; owner 2026-12-19 and 2026-12-25 9:46 PM; rows B111, B128 noted; record docs/drafts/b128c_landing_set_s889a)
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>

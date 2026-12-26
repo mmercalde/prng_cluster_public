@@ -2545,6 +2545,8 @@ class LoopRunner:
                         step_params["step2_config"] = os.path.join(self.ws.root, config)
                     elif step not in (3, 5):
                         step_params.pop("step2_apply", None)
+                    if step == 5:                       # [B128 c] the whole training history
+                        step_params["training_curves"] = True
                 res = self.watcher.run_step(step, step_params, _loop=hook)
             except LoopRefusal:
                 if hook.refusal is None:

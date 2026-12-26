@@ -444,7 +444,8 @@ def test_keep_other_manifests_have_no_bool_flag_args_and_apply_off():
                 now = now.replace(entry, b"")
         if fn == "reinforcement.json":   # [B119] its two entries out first, each there exactly once, word for word
             # [M1 item 54] and the holdout file Step 5 of the loop is given
-            for entry in (*B119_MANIFEST_ENTRIES, b'    "holdout_history": null,\n'):
+            for entry in (*B119_MANIFEST_ENTRIES, b'    "holdout_history": null,\n',
+                          b',\n    "training_curves": false'):  # [B128 c]
                 assert now.count(entry) == 1, entry
                 now = now.replace(entry, b"")
         base = subprocess.run(["git", "-C", str(ROOT), "show", f"ffdec6d:agent_manifests/{fn}"],

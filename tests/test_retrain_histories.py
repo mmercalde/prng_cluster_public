@@ -2,7 +2,9 @@
 
 import hashlib
 import json
+import os
 from pathlib import Path
+import shutil
 from types import SimpleNamespace
 
 import pytest
@@ -1386,6 +1388,173 @@ def test_checked_retrain_goes_live_by_itself(checked, capsys):
     assert checked.steps() == FULL
 
 
+@pytest.mark.parametrize("hits,verdict", [(80, "not refused"), (74, "refused: broken")])
+def test_reports_that_do_not_fit_on_the_live_disk_cost_no_retrain(checked, monkeypatch, caplog, hits, verdict):
+    """[B128 c] The kept copy of the reports breaks off half way; the vote alone decides, and the record tells it."""
+    real = shutil.copytree
+
+    def copytree(source, target, *args, **more):
+        if Path(target).name.startswith("training-"):
+            Path(target).mkdir(parents=True)
+            (Path(target) / "half.json").write_text("{")
+            raise shutil.Error([("a report", "its copy", "[Errno 28] No space left on device")])  # the reason is cut
+        return real(source, target, *args, **more)
+
+    monkeypatch.setattr("agents.retrain_check.shutil.copytree", copytree)
+    checked.plan["hits"] = hits
+    launch = look(checked)
+    check = launch["check"]
+    assert check["verdict"] == verdict
+    assert (launch["outcome"] == "completed") == (checked.live() != checked.old) == (verdict == "not refused")
+    assert checked.steps() == (FULL if verdict == "not refused" else TRAINED)
+    assert check["training_reports"] is None and "[Errno 28]" in check["training_reports_lost"]
+    assert "reports could not be kept" in caplog.text
+    assert not list(Path("watcher_trigger_approvals").glob("training-*")) and not checked.clones()
+
+
+def test_reports_that_do_not_fit_in_the_live_folder_do_not_stop_the_new_model(checked, monkeypatch, caplog):
+    """[B128 c] The kernel itself cuts the large report off, in the copy into the live folder only."""
+    import resource
+
+    live, real = Path.cwd() / "diagnostics_outputs", shutil.copytree
+    live.mkdir()
+    (live / "neural_net_diagnostics.json").write_text('{"of": "an earlier training"}')
+
+    def leave_reports(_context):
+        write("diagnostics_outputs/neural_net_diagnostics.json", {"long": "x" * 200_000})
+        Path("diagnostics_outputs/run").mkdir()
+        write("diagnostics_outputs/run/large.json", {"long": "y" * 200_000})
+
+    def copytree(source, target, *args, **more):
+        soft, hard = resource.getrlimit(resource.RLIMIT_FSIZE)
+        if Path(target) == live:
+            resource.setrlimit(resource.RLIMIT_FSIZE, (100_000, hard))
+        try:
+            return real(source, target, *args, **more)
+        finally:
+            resource.setrlimit(resource.RLIMIT_FSIZE, (soft, hard))
+
+    checked.step5_fault = leave_reports
+    monkeypatch.setattr("agents.retrain_check.shutil.copytree", copytree)
+    launch = look(checked)
+    assert launch["outcome"] == "completed" and checked.steps() == FULL         # live, and the next prediction made
+    assert checked.live() != checked.old and not checked.clones()
+    assert_whole(checked)
+    aside = launch["promoted"]["live_reports_set_aside"]["neural_net_diagnostics.json"]
+    assert json.loads((live / aside).read_text()) == {"of": "an earlier training"}
+    assert sorted(str(path.relative_to(live)) for path in live.rglob("*") if path.is_file()) == [
+        aside, "compare_models_summary_latest.json"]    # what fits is there; nothing cut off, nothing old in its place
+    assert launch["promoted"]["live_reports_missing"] == ["neural_net_diagnostics.json", "run/large.json"]
+    assert "run/large.json" in caplog.text
+    assert launch["promoted"]["live_reports_error"].startswith("[Errno 27] File too large; ")   # in front of folder names
+    kept, = Path("watcher_trigger_approvals").glob("training-*")
+    assert len(json.loads((kept / "neural_net_diagnostics.json").read_text())["long"]) == 200_000
+
+
+POINTER, WINNER, CANONICAL = "compare_models_summary_latest.json", "catboost_diagnostics.json", "training_diagnostics.json"
+
+
+def reports_of(run):
+    """The three files of one training that Chapter 14's readers open in diagnostics_outputs/."""
+    report = {"model_type": "catboost", "diagnostics_run_id": run, "diagnosis": {"severity": "critical", "issues": [run]},
+              "training_summary": {"rounds_captured": 100, "best_val_round": 1, "final_train_loss": 0.1, "final_val_loss": 0.9}}
+    return {POINTER: {"run_id": run, "diagnostics_run_id": run, "models": {"catboost": {}},
+                      "winner_best_effort": {"model_type": "catboost"}}, WINNER: report, CANONICAL: report}
+
+
+@pytest.mark.parametrize("lost", [(POINTER, WINNER, CANONICAL), (WINNER, CANONICAL), (POINTER,), (POINTER, CANONICAL), None])
+@pytest.mark.parametrize("rename_works", [True, False])
+def test_an_earlier_report_is_not_read_as_the_new_models(checked, monkeypatch, lost, rename_works):
+    """X-B128C-CURVES R1 Q3: all old; new pointer and old report; the reverse; a training that left no reports (None).
+    In every case the new model goes live and Step 6 runs once."""
+    from agents import retrain_check
+    from diagnostics_llm_analyzer import build_diagnostics_prompt
+    from training_health_check import check_training_health
+
+    live = Path.cwd() / "diagnostics_outputs"
+    live.mkdir()
+    for name, body in reports_of("run-A").items():
+        write(live / name, body)
+    before = {name: (live / name).read_bytes() for name in reports_of("run-A")}
+
+    def leave_reports(_context):
+        for name, body in reports_of("run-B").items():
+            write(f"diagnostics_outputs/{name}", body)
+        if lost is None:
+            shutil.rmtree("diagnostics_outputs")
+    checked.step5_fault = leave_reports
+    whole, rename = retrain_check._copy_whole, os.replace
+
+    def copy_whole(source, target):
+        if Path(target).name in (lost or ()):
+            raise OSError(28, "No space left on device", str(target))
+        return whole(source, target)
+
+    def replace(source, target):
+        if ".before-" in Path(target).name and Path(target).parent == live and not rename_works:
+            raise OSError(5, "Input/output error", str(target))
+        return rename(source, target)
+    monkeypatch.setattr(retrain_check, "_copy_whole", copy_whole)
+    monkeypatch.setattr(retrain_check.os, "replace", replace)
+    launch = look(checked)
+    assert launch["outcome"] == "completed" and checked.steps() == FULL and checked.live() != checked.old
+    gone, row = lost or tuple(before), launch["promoted"]
+    assert set(row["live_reports_set_aside"]) == set(gone) and row["live_reports_missing"] == sorted(lost or ())
+    assert row["live_reports_error"].startswith("[Errno 28] No space left on device; " if lost else "this training left no")
+    if not rename_works:                    # then the record says which old names are still there, and nothing else changes
+        assert all("STILL THERE" in why and "[Errno 5]" in why for why in row["live_reports_set_aside"].values())
+        return
+    for name in gone:                       # moved, with its bytes
+        assert (live / row["live_reports_set_aside"][name]).read_bytes() == before[name] and not (live / name).exists()
+    canonical = str(live / CANONICAL)
+    for ask in ({}, {"binding_run_id": "run-B"}, {"expected_run_id": "run-B"}):    # the command line; WATCHER; a named run
+        health = check_training_health(canonical, grading_rules="fixed", **ask)
+        assert "run-A" not in json.dumps(health), ask
+        assert health["severity"] == "absent" or health["freshness"]["report_run_id"] == "run-B"
+    assert "run-A" not in build_diagnostics_prompt(canonical, prompt_fields="report")
+
+
+@pytest.mark.parametrize("left_out", [("xgboost_diagnostics.json",), (WINNER,), (POINTER, WINNER, CANONICAL), ()])
+def test_a_report_that_the_training_did_not_leave_is_not_read_from_the_earlier_run(checked, left_out):
+    """[B128 c, s885a GAP 1] Every copy works, but the training left no report for one family; none for the pointer's
+    winner; only a compare summary. The last case left them all: then the record says nothing."""
+    from diagnostics_llm_analyzer import build_diagnostics_prompt
+    from training_health_check import check_training_health
+
+    def of(run):
+        files = reports_of(run)
+        files[POINTER]["models"]["xgboost"] = {}
+        return dict(files, **{"xgboost_diagnostics.json": dict(files[WINNER], model_type="xgboost")})
+    live = Path.cwd() / "diagnostics_outputs"
+    live.mkdir()
+    for name, body in of("run-A").items():
+        write(live / name, body)
+    before = {name: (live / name).read_bytes() for name in left_out}
+
+    def leave_reports(_context):
+        Path("diagnostics_outputs", POINTER).unlink()
+        write("diagnostics_outputs/compare_models_summary_S88_2.json", {})
+        for name, body in of("run-B").items():
+            if name not in left_out and len(left_out) < 3:
+                write(f"diagnostics_outputs/{name}", body)
+    checked.step5_fault = leave_reports
+    launch = look(checked)
+    assert launch["outcome"] == "completed" and checked.steps() == FULL and checked.live() != checked.old
+    canonical = str(live / CANONICAL)
+    for ask in ({}, {"binding_run_id": "run-B"}, {"expected_run_id": "run-B"}):
+        assert "run-A" not in json.dumps(check_training_health(canonical, grading_rules="fixed", **ask)), ask
+    assert "run-A" not in build_diagnostics_prompt(canonical, prompt_fields="report")
+    row = launch["promoted"]
+    if not left_out:
+        assert not [key for key in row if key.startswith("live_reports")]
+        return
+    aside = row["live_reports_set_aside"]
+    assert set(aside) >= set(left_out) and row["live_reports_missing"] == []
+    assert row["live_reports_error"] == "this training left no such reports"
+    for name in left_out:
+        assert (live / aside[name]).read_bytes() == before[name] and not (live / name).exists()
+
+
 @pytest.mark.parametrize("hits,voted,words", [(74, 700, "refused: broken"), (80, 299, "Only 299")])
 def test_refused_or_undecided_keeps_live(checked, hits, voted, words):
     checked.plan.update(hits=hits, voted=voted)
@@ -2226,6 +2395,7 @@ def test_real_vote_harness_votes_as_step6_does(tmp_path, monkeypatch, file_order
     write(clone / SCORED, survivors)
     models, model = "models/reinforcement", "models/reinforcement/best_model.pth"
     (clone / models).mkdir(parents=True)
+    torch.manual_seed(0)       # some random nets give every survivor one score; then both models vote alike
     net = SurvivorQualityNet(input_size=1, hidden_layers=[4], dropout=0.0)
     torch.save({"state_dict": net.state_dict(), "feature_count": 1, "hidden_layers": [4], "dropout": 0.0,
                 "normalize_features": True, "scaler_mean": [0.0], "scaler_scale": [1.0], "y_mean": 0.0,

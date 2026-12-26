@@ -1,0 +1,2369 @@
+diff --git a/.gitignore b/.gitignore
+index 61c9e31..770cb5c 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -143,6 +143,7 @@ diagnostics_outputs/why_report_notified.jsonl
+ diagnostics_outputs/why_report_attempts.jsonl
+ # [BENCHING R1 F1] skip registry temp file (write then os.replace); exists only if a write was killed
+ diagnostics_outputs/.model_skip_registry.json.*.tmp
++diagnostics_outputs/.*.before-*
+ 
+ # --- Runtime data files (regenerated each run) ---
+ acceptance_decisions.jsonl
+diff --git a/agent_manifests/reinforcement.json b/agent_manifests/reinforcement.json
+index 5b955d4..8f45363 100644
+--- a/agent_manifests/reinforcement.json
++++ b/agent_manifests/reinforcement.json
+@@ -206,7 +206,8 @@
+     "step2_apply": null,
+     "step2_config": null,
+     "step3_binding": null,
+-    "diagnostics_level": "full"
++    "diagnostics_level": "full",
++    "training_curves": false
+   },
+   "changelog": [
+     "v1.9.0: Renamed batch_size_nn->enable_vmap (bool). Clarifies it is a feature flag not a batch dimension."
+diff --git a/agents/registry/parameter_registry.py b/agents/registry/parameter_registry.py
+index af64d0e..a37a632 100644
+--- a/agents/registry/parameter_registry.py
++++ b/agents/registry/parameter_registry.py
+@@ -446,6 +446,16 @@ PARAMETER_REGISTRIES: Dict[str, ScriptParameterRegistry] = {
+                 choices=['legacy', 'full'],
+                 default='legacy',
+             ),
++            # [B128 c] owner 2026-12-09 8:46 AM: "as a switch, default off". Default equals the argparse call.
++            ParameterSpec(
++                name='training_curves',
++                cli_flag='--training-curves',
++                param_type=ParamType.BOOL,
++                description='[B128 c] Chapter 14 report of the final fit records every round (all four families), and '
++                            'for the neural net the gradient and activation figures and the weight statistics of each '
++                            'layer and epoch. Needs diagnostics_level full; the training is the same on and off',
++                default=False,
++            ),
+             # [B150 r2 s475a] owner ruling 2026-12-20 (12:00 PM block) Q1 (b): "It sits behind a registered setting,
+             # default on." Type, choices and default equal the argparse call (meta_prediction_optimizer_anti_overfit.py
+             # --nn-nan-fill). neural_net only; the tree families are unchanged at both values.
+diff --git a/agents/retrain_check.py b/agents/retrain_check.py
+index b9918cd..9df5089 100644
+--- a/agents/retrain_check.py
++++ b/agents/retrain_check.py
+@@ -13,6 +13,7 @@ import json
+ import logging
+ import os
+ from pathlib import Path
++import re
+ import shutil
+ import subprocess
+ import sys
+@@ -175,6 +176,47 @@ def _put_back(root, files, old):
+         fsync_dir(live.parent)
+ 
+ 
++def _copy_whole(source, target):
++    """A live report is replaced whole or stays as it was; no file is left cut off."""
++    part = Path(f"{target}.part")
++    try:
++        shutil.copy2(source, part)
++        os.replace(part, target)
++    except OSError:
++        part.unlink(missing_ok=True)
++        raise
++    return target
++
++
++def _cause(exc):
++    """The error with its number in front: the folder names in it may be longer than what is kept."""
++    numbers = dict.fromkeys(re.findall(r"\[Errno \d+\][^:'\"]*", str(exc)))
++    return "; ".join([*numbers, f"{type(exc).__name__}: {exc}"])[:400]
++
++
++def _same(one, other):
++    """True when both can be read and hold the same bytes; a report that cannot be read never stops a retrain."""
++    try:
++        return sha256_file(one) == sha256_file(other)
++    except OSError:
++        return False
++
++
++def _set_aside(reports, live, approval_id):
++    """The files that Chapter 14's readers open in the live folder are this training's or not there: one of an earlier
++    training gets a name beside it that no reader opens, with its bytes. {name: new name, or why it is still there}."""
++    out = {}
++    for path in [*sorted(live.glob("*_diagnostics.json")), live / "compare_models_summary_latest.json"]:
++        if path.is_file() and not _same(path, reports / path.name):
++            aside = path.with_name(f".{path.name}.before-{approval_id}")
++            try:
++                os.replace(path, aside)
++                out[path.name] = aside.name
++            except OSError as exc:
++                out[path.name] = f"STILL THERE, not this model's: {_cause(exc)}"
++    return out
++
++
+ def _finish(root, directory, approval_id, row):
+     """From the PROMOTING line to PROMOTED. CheckRefused: closed, nothing of this retrain is live.
+     Unfinished: still open; its words say what stands in the live folder."""
+@@ -224,9 +266,27 @@ def _finish(root, directory, approval_id, row):
+         close(f"{exc}; the live model stays")
+     try:
+         reports = clone / "diagnostics_outputs"      # Chapter 14 reads this training's reports
+-        if reports.is_dir():
+-            shutil.copytree(reports, Path(root) / reports.name, dirs_exist_ok=True,
+-                            ignore=shutil.ignore_patterns("why_report_flags.jsonl"))
++        live, lost = Path(root) / reports.name, None
++        if not reports.is_dir():
++            lost = "this training left no reports"
++        else:
++            try:
++                shutil.copytree(reports, live, dirs_exist_ok=True, copy_function=_copy_whole,
++                                ignore=shutil.ignore_patterns("why_report_flags.jsonl"))
++            except OSError as exc:      # Neither Step 6 nor the next retrain reads them: the new model goes on.
++                lost = _cause(exc)
++        try:                        # also behind a whole copy: a family without a report leaves its earlier one there
++            aside, missing = _set_aside(reports, live, approval_id), []
++            if lost:
++                missing = [str(path.relative_to(reports)) for path in sorted(reports.rglob("*")) if path.is_file()
++                           and path.name != "why_report_flags.jsonl" and not _same(path, live / path.relative_to(reports))]
++        except OSError as exc:
++            aside, missing = {}, [f"not known: {_cause(exc)}"]
++        if lost or aside or missing:
++            lost = lost or "this training left no such reports"
++            row = dict(row, live_reports_missing=missing, live_reports_error=lost, live_reports_set_aside=aside)
++            logger.warning("[item 26] the new model is live, but these reports of its training are not in the live "
++                           "folder: %s (%s); earlier reports set aside: %s", ", ".join(missing) or "all", lost, aside)
+         append_jsonl(journal, dict(row, event="PROMOTED"))
+     except OSError as exc:
+         raise Unfinished(f"{exc}; the new model stands whole in the live folder, but going live is not finished: "
+@@ -585,8 +645,14 @@ def run(watcher, hook, frozen, steps, *, manifest_defaults, step_params):
+         with _working_in(watcher, root, clone):
+             done = steps([3, 5], step_params(clone), verify)
+         kept = directory / f"training-{approval_id}"
++        lost = None
+         if reports.is_dir():        # the four families' scores and Chapter 14's files outlive the clone
+-            shutil.copytree(reports, kept, dirs_exist_ok=True)
++            try:
++                shutil.copytree(reports, kept, dirs_exist_ok=True)
++            except OSError as exc:  # The vote reads none of them, so the retrain goes on without this copy.
++                lost = f"the training's reports could not be kept: {_cause(exc)}"
++                logger.warning("[item 26] %s; the check goes on", lost)
++                shutil.rmtree(kept, ignore_errors=True)     # half a copy would take the room of the model's files
+         if not done:
+             if hook.prevented:
+                 return False
+@@ -621,7 +687,9 @@ def run(watcher, hook, frozen, steps, *, manifest_defaults, step_params):
+                  "new_model": {"files": sums, "made_with_draws": first, "votes_sha256": votes_sha},
+                  "live_model": {"files": old_sums, "made_with_draws": seen, "votes_sha256": old_votes_sha}
+                  if live else None,
+-                 "training_reports": kept.name if kept.is_dir() else None}
++                 "training_reports": kept.name if kept.is_dir() and not lost else None}
++        if lost:
++            check["training_reports_lost"] = lost
+         append_jsonl(journal, dict(check, event="CHECK"))
+         text = f"check: trained without the last {left_out} draws | {why} | verdict: {check['verdict']}"
+         logger.info("[item 26] %s", text)
+diff --git a/agents/retrain_swap.py b/agents/retrain_swap.py
+index 0d5df9e..9673fe9 100644
+--- a/agents/retrain_swap.py
++++ b/agents/retrain_swap.py
+@@ -37,7 +37,8 @@ def _digest(value):
+ RUN_ONLY = {"survivors", "lottery_data", "lottery_file", "train_history", "holdout_history", "config",
+             "jobs_file", "output_file", "output_dir", "step2_config", "step3_binding",
+             "binding_run_id", "binding_run_started_at", "binding_model_id", "parent_run_id",
+-            "diagnostics_run_id", "diagnostics_run_started_at", "study_name", "storage", "device"}
++            "diagnostics_run_id", "diagnostics_run_started_at", "study_name", "storage", "device",
++            "training_curves"}  # what Chapter 14 writes down; the model is the same (row B128 c)
+ PROGRAMS = ("run_step3_full_scoring.sh", "generate_step3_scoring_jobs.py", "scripts_coordinator.py",
+             "full_scoring_worker.py", "utils/step3_results.py", "holdout_quality.py",
+             "survivor_scorer.py", "prng_registry.py", "models/global_state_tracker.py",
+diff --git a/agents/watcher_applied_types.py b/agents/watcher_applied_types.py
+index e024fd0..611a636 100644
+--- a/agents/watcher_applied_types.py
++++ b/agents/watcher_applied_types.py
+@@ -131,6 +131,7 @@ REGISTRY = {
+     5: {
+         "survivors": P, "lottery_data": P, "compare_models": B, "trials": _i(1, 100000), "output_dir": P,
+         "enable_diagnostics": B, "diagnostics_level": _e("legacy", "full"),
++        "training_curves": B,  # [B128 c] acts at diagnostics_level full
+         "nn_nan_fill": _e("on", "off"),  # [B150 r2 s475a] registered setting, default on (owner 2026-12-20)
+         "nn_nan_fill_warn_fraction": _f(0.0, 1.0),  # [B150 r2 s481a] Beta condition 3, default 0.5
+         "model_type": _e("neural_net", "xgboost", "lightgbm", "catboost", "random_forest"),
+diff --git a/agents/watcher_dispatch.py b/agents/watcher_dispatch.py
+index 7648178..3a9bdb4 100644
+--- a/agents/watcher_dispatch.py
++++ b/agents/watcher_dispatch.py
+@@ -461,7 +461,7 @@ def _step_defaults(watcher):
+     return found
+ 
+ 
+-def _request_step_params(watcher, frozen, folder):
++def _request_step_params(watcher, frozen, folder, practice=False):
+     from agents.watcher_agent import STEP_MANIFESTS
+     from utils.step2_config import load_pinned
+ 
+@@ -480,6 +480,8 @@ def _request_step_params(watcher, frozen, folder):
+         if missing:
+             manifest = Path(watcher.config.manifests_dir) / STEP_MANIFESTS[step]
+             raise Refused(f"Step {step} {manifest} lacks {', '.join(sorted(missing))}")
++    if practice:        # [B128 c] the whole training history, in made-up draws only
++        params[5]["training_curves"] = True
+     score_defaults, fit_defaults = defaults_by_step[3], defaults_by_step[5]
+     for field in ("config", "survivors"):
+         if not isinstance(score_defaults.get(field), str) or not score_defaults[field]:
+@@ -497,6 +499,12 @@ def _request_step_params(watcher, frozen, folder):
+     return params
+ 
+ 
++def _is_practice_request(request):
++    from agents.watcher_loop import is_practice_workspace
++
++    return is_practice_workspace(Path.cwd(), request.get("evidence"))
++
++
+ def _verify_request_histories(folder, frozen, built):
+     from miner.dataset_authority import sha256_file
+ 
+@@ -521,6 +529,7 @@ def _dispatch_checked_request(watcher, request, scope, run_id, build_context, ho
+     defaults = {5: {}}
+     try:
+         frozen = _request_dataset(request, Path.cwd())
++        practice = _is_practice_request(request)        # asked here: the training runs in a clone
+         check_range(step1_holdout_split_point(frozen.record_count), frozen.record_count,
+                     purpose="step1_split", dataset_path=frozen.path, dataset_sha256=frozen.sha256)
+         try:
+@@ -536,7 +545,8 @@ def _dispatch_checked_request(watcher, request, scope, run_id, build_context, ho
+                                             verify=verify, _approval_hook=hook)
+ 
+         return retrain_check.run(watcher, hook, frozen, steps, manifest_defaults=defaults,
+-                                 step_params=lambda folder: _request_step_params(watcher, frozen, folder))
++                                 step_params=lambda folder: _request_step_params(
++                                     watcher, frozen, folder, practice))
+     except _retrain_refusals() as exc:
+         if not hook.first:
+             raise retrain_check.CheckRefused(f"{exc}; the live model stays") from exc
+@@ -577,7 +587,7 @@ def _dispatch_bound_request(watcher, request, steps, scope, run_id, build_contex
+         built = histories.build_from_frozen(frozen, str(folder))
+         try:
+             _verify_request_histories(folder, frozen, built)
+-            params = _request_step_params(watcher, frozen, folder)
++            params = _request_step_params(watcher, frozen, folder, _is_practice_request(request))
+             previous_force = getattr(watcher.config, "force_steps", None)
+             previous_freeze = DA.get_frozen_dataset()
+             DA.freeze_run_dataset(frozen, run_label=run_id)
+diff --git a/agents/watcher_loop.py b/agents/watcher_loop.py
+index 488646a..2584ef8 100644
+--- a/agents/watcher_loop.py
++++ b/agents/watcher_loop.py
+@@ -2545,6 +2545,8 @@ class LoopRunner:
+                         step_params["step2_config"] = os.path.join(self.ws.root, config)
+                     elif step not in (3, 5):
+                         step_params.pop("step2_apply", None)
++                    if step == 5:                       # [B128 c] the whole training history
++                        step_params["training_curves"] = True
+                 res = self.watcher.run_step(step, step_params, _loop=hook)
+             except LoopRefusal:
+                 if hook.refusal is None:
+diff --git a/docs/CHAPTER_14_TRAINING_DIAGNOSTICS.md b/docs/CHAPTER_14_TRAINING_DIAGNOSTICS.md
+index a35e8ca..5d415dc 100644
+--- a/docs/CHAPTER_14_TRAINING_DIAGNOSTICS.md
++++ b/docs/CHAPTER_14_TRAINING_DIAGNOSTICS.md
+@@ -3966,3 +3966,72 @@ long sample-code listings were compared line by line (§18), and two `[UNVERIFIE
+ 
+ **Files changed by this pass:** `docs/CHAPTER_14_TRAINING_DIAGNOSTICS.md`, and an appended
+ addendum in `docs/CHAPTER_14_AUDIT.md`.
++
++---
++
++## 20. The report levels and the full training curves (added 2026-12-25, row B128 c)
++
++What the Chapter 14 report of a training holds is set by three Step 5 settings:
++
++| Setting | Values | What it does |
++|---|---|---|
++| `enable_diagnostics` | off / on | writes a report at all |
++| `diagnostics_level` | `legacy` / `full` | `full` adds named features, the neural net's input-gradient probe, tree curves and importances, column classes |
++| `training_curves` | off (default) / on | at level `full` only: every round instead of the last ten, and the neural net's inner history |
++
++The settings are `default_params` of `agent_manifests/reinforcement.json`, so WATCHER's own retrains carry them. They
++act on the final fit of each family, not on the search trials. The training is the same at every value.
++
++**On in practice, off for real draws.** The manifest keeps `training_curves` off. For a retrain request of a practice
++workspace WATCHER adds the switch to that one Step 5 command (`agents/watcher_dispatch.py`, `agents/watcher_loop.py`).
++The first training of a practice workspace is started by hand, before the workspace exists; give its Step 5 command
++`--enable-diagnostics --diagnostics-level full --training-curves`. Each retrain's reports stay in
++`watcher_trigger_approvals/training-<approval>/`; if that copy did not fit on the disk, the retrain's CHECK record says so
++(`training_reports_lost`). When a retrain goes live, its reports are copied into `diagnostics_outputs/`. If they do not
++all fit, the model goes live all the same: what fits is there, `live_reports_missing` and `live_reports_error` in the
++PROMOTED record name the rest, and an earlier training's compare pointer or `*_diagnostics.json` that would stand in its
++place is renamed to `.<name>.before-<approval>` in the same folder (`live_reports_set_aside`). The health check then
++finds no report, instead of grading an old one. A name that could not be renamed is told there as still in place.
++The same holds when every copy worked but the training left no report of that name, for example for a family whose fit
++failed: `live_reports_error` then says that this training left no such reports.
++
++With `training_curves` on, the report has one more block, `training_curves`; every older field stays as it was
++(`round_data_sample` is still the last ten rounds).
++
++- **All families:** `round`, `train_loss`, `val_loss`, one entry for each round; `rounds_run`, `rounds_recorded`,
++  `every_round`. The neural net also has `learning_rate`. The limit is 5,000 rounds: above it a tree family records
++  evenly spaced rounds (`round_stride`), the neural net the first 5,000.
++- **Neural net, `layers`:** for each linear layer and epoch the figures below; `layer_figures` defines each one in the
++  record itself. They have six significant digits, the losses all of theirs.
++
++| Figures | What | Over what |
++|---|---|---|
++| `output_grad_l2`, `_mean_abs`, `_batch_max_abs` | loss gradient at the layer's output: how much signal flows back | mean over the epoch's training batches; the last one is the mean of batch maxima |
++| `weight_grad_...`, `bias_grad_...`, the same three | gradient of the weights and of the bias, after backward and before the step: what the optimizer gets | the same |
++| `train_output_mean`, `_std`, `_zero_fraction` | the layer's output in the training passes | the same |
++| `dead_unit_pct` | percent of units whose activation input is <= 0 on every row | the validation pass |
++| `weight_mean`, `_std`, `_min`, `_max`, `_l2`, and `bias_...` | the parameters themselves | end of the epoch |
++
++- **Neural net, `weight_histograms`:** for each layer and epoch 32 counts, as one text, over equal bins from that epoch's
++  smallest to its largest value. The weights themselves are not kept.
++- **Neural net, `batches`, `loss`:** how many batches and of which sizes, the short last one included
++  (`sizes` is `[size, times]`; a new entry only when it changes), and the loss function with its reduction.
++- **Neural net, `states`:** the last epoch run and the epoch whose weights the saved model has. `round` counts from 0,
++  `epoch_number` from 1, as `best_epoch` in the saved model.
++- **Size:** the block stays under 1.85 MiB, so that report and console record stay under 2 MiB. If it does not fit, this gives
++  way, in this order: the histograms keep only every n-th epoch (`stride`); `weight_grad_...` and `bias_grad_...` are left
++  out, and `layer_figures_left_out` names them and says why; the other layer figures, the output gradients among them, keep
++  only every n-th epoch (`layer_stride`). The best and the last epoch are always kept, and the losses are never thinned.
++- **`gaps`:** a figure that is missing or not a finite number in one batch is `null` for that epoch and counted here.
++- **`faults`:** empty when all went well. A fault in the recording is told here and never ends a training.
++- **No block although the switch is on:** the disk had no room for it. The report is then the one of the switch off,
++  and the log says so.
++
++**In the console record (O2)** the block is `training_history`, optional; records without it are read as before. A series
++with gaps is `{"values", "gap_rounds"}` there, because a record holds no `null`. The records of a practice run have it for
++each family of a training. If a record would pass 2 MiB, the largest history is left out of it, with the reason in its place.
++
++**Layout for the console.** Draw one chart of `train_loss` and `val_loss` against `round`, for as many rounds as the
++lists have, with a mark at the best round. For the neural net put one small chart for each figure of `layers` under it,
++one line for each layer, against `layer_rounds`, and a slider over `weight_histograms.rounds`. A gap is a gap, not a
++zero. If `every_round` is false, or `gaps` or `faults` is not empty, say so above the charts.
+diff --git a/meta_prediction_optimizer_anti_overfit.py b/meta_prediction_optimizer_anti_overfit.py
+index cf48c92..567bdff 100644
+--- a/meta_prediction_optimizer_anti_overfit.py
++++ b/meta_prediction_optimizer_anti_overfit.py
+@@ -4893,6 +4893,9 @@ def main():
+     parser.add_argument('--gradient-probe-rows', type=int, default=None,
+                        help='[CH14-DIAG CD-03] NN probe rows passed to train_single_trial.py '
+                             '(default: its own default; level full only)')
++    parser.add_argument('--training-curves', action='store_true',
++                       help='[B128 c] record every round in the Chapter 14 report: losses, neural net gradient and '
++                            'activation figures and weight statistics for each layer and epoch (level full; default off)')
+     # [CH14-DIAG wave 2] level full only; at legacy none of these is read
+     parser.add_argument('--diagnostics-run-id', type=str, default=None,
+                        help='[CH14-DIAG CD-07] run id stamped into every report and the pointer '
+diff --git a/observation_console/ingest/extract_step5.py b/observation_console/ingest/extract_step5.py
+index 936396d..b780d86 100644
+--- a/observation_console/ingest/extract_step5.py
++++ b/observation_console/ingest/extract_step5.py
+@@ -764,6 +764,37 @@ def measurements(exp_id, family, diag, diag_src, sidecar, sidecar_src):
+     return out
+ 
+ 
++def training_history(family, diag, diag_src):
++    """The report's full training curves (row B128 c), or None when the run did not have that switch on. The block is
++    carried over; only a null becomes a named gap round (null rule). A block that cannot be used is 'invalid', with the
++    reason, and the record is still written."""
++    block = _as_dict(diag).get("training_curves")
++    if block is None:
++        return None
++    src = diag_src + ":training_curves"
++
++    def series(v, rounds):
++        gaps = [r for r, x in zip(rounds, v) if x is None]
++        return {"values": [x for x in v if x is not None], "gap_rounds": gaps} if gaps else v
++    try:
++        h = dict({"status": "recorded", "source": src}, **block)
++        for k in ("train_loss", "val_loss", "learning_rate"):
++            if k in h:
++                h[k] = series(h[k], h["round"])
++        if "layers" in h:
++            h["layers"] = {n: {k: series(v, h["layer_rounds"]) for k, v in layer.items()}
++                           for n, layer in h["layers"].items()}
++            hist = h["weight_histograms"] = dict(h["weight_histograms"])
++            hist["counts"] = {n: {k: series(v, hist["rounds"]) for k, v in parts.items()}
++                              for n, parts in hist["counts"].items()}
++            if h["states"]["restored_best"] is None:
++                h["states"] = dict(h["states"], restored_best=nr("no epoch had a finite validation loss"))
++        probs = o2v.history_problems(h, family)
++    except (AttributeError, KeyError, TypeError, ValueError) as exc:
++        probs = ["%s: %s" % (type(exc).__name__, exc)]
++    return h if not probs else status(None, "invalid", source=src, reason="; ".join(probs[:3]))
++
++
+ def missing_items(family, code_label, has_history_copy):
+     out = [{"name": "full_round_history", "status": "not_recorded",
+             "reason": "only the last 10 rows of the per-%s history were written (%s)"
+@@ -1181,6 +1212,23 @@ def build_record(exp, family, src, source_root, extractor, extracted_at):
+         rec["available_not_ingested"] = [{"name": "chapter14_health_check_history",
+                                           "path": base + "/diagnostics_outputs/history/",
+                                           "reason": "present for this run; not read by extractor v1"}]
++    history = training_history(family, diag, rel(s_diag))
++    if history is not None:
++        missing = rec["missing"]
++        rec["training_history"] = history
++        if history["status"] == "recorded":
++            rec["missing"] = [m for m in rec["missing"] if m["status"] != "not_recorded"
++                              or m["name"] not in o2v.HISTORY_MISSING]
++        size = len(canonical(rec))
++        if size > o2v.RECORD_MAX_BYTES:         # the history goes, the rest of the record stays
++            rec["missing"] = missing
++            rec["training_history"] = status(
++                None, "invalid", source=rel(s_diag) + ":training_curves",
++                reason="with it the record has %d bytes, over the record limit of %d" % (size, o2v.RECORD_MAX_BYTES))
++        if rec["training_history"]["status"] != "recorded":     # the usual reasons speak of a run without the switch
++            why = "the report holds a training history, but it is not taken: " + rec["training_history"]["reason"]
++            rec["missing"] = [{"name": m["name"], "status": m["status"], "reason": why}
++                              if m["name"] in o2v.HISTORY_MISSING and m["status"] == "not_recorded" else m for m in missing]
+     return rec
+ 
+ 
+diff --git a/observation_console/ingest/import_practice.py b/observation_console/ingest/import_practice.py
+index 3eb52ae..f54c694 100644
+--- a/observation_console/ingest/import_practice.py
++++ b/observation_console/ingest/import_practice.py
+@@ -180,6 +180,9 @@ def family_record(src, exp_id, folder, family, entry, run_id, archive):
+         return out
+     out["report"] = x5.status(src.used[where]["sha256"], "recorded", source=where)
+     out["measurements"] = x5.measurements(exp_id, family, diag, where, sidecar, side_src)
++    history = x5.training_history(family, diag, where)          # None: this training ran without that switch
++    if history is not None:
++        out["training_history"] = history
+     total = x5._as_dict(diag.get("training_summary")).get("rounds_captured")
+     stride = x5._as_dict(diag.get("training_summary")).get("round_stride")
+     out["curve"] = {"saved": len(x5._as_list(diag.get("round_data_sample"))),
+@@ -188,6 +191,17 @@ def family_record(src, exp_id, folder, family, entry, run_id, archive):
+     return out
+ 
+ 
++def fitted(body):
++    """The record within the size limit: the largest training history goes first, with the reason in its place."""
++    held = [f for f in body["training"]["families"] if x5._as_dict(f.get("training_history")).get("status") == "recorded"]
++    for f in sorted(held, key=lambda f: len(x5.canonical(f["training_history"])), reverse=True):
++        if len(x5.canonical(body)) > o2v.RECORD_MAX_BYTES - 1024:       # the fields that give() adds need some room
++            f["training_history"] = x5.status(
++                None, "invalid", source=f["training_history"]["source"],
++                reason="with it this record of four families does not stay under the record limit of %d bytes" % o2v.RECORD_MAX_BYTES)
++    return body
++
++
+ def training(src, exp_id, folder, archive_root=None):
+     """The four families of one finished training, from its compare summary. LeftOut while it is not finished."""
+     found = [p for p in src.there(glob.escape(folder), "compare_models_summary_*.json") if not p.endswith("_latest.json")]
+@@ -782,7 +796,7 @@ def experiment(exp, listed, room=(o2v.CACHE_MAX_BYTES, MAX_FILES), with_rankings
+         if not first:
+             raise LeftOut("the experiment's description names no first training")
+         t = training(src, eid, first, exp.get("archive"))
+-        give("first.json", {"kind": "first", "training": t, "sources": src.take()})
++        give("first.json", fitted({"kind": "first", "training": t, "sources": src.take()}))
+     except LeftOut as exc:
+         leave("first training", exc)
+     progress = {"kind": "progress", "label": exp["label"], "imported_at": x5.now_iso(), "root": src.root, "workspace": ws,
+@@ -817,7 +831,7 @@ def experiment(exp, listed, room=(o2v.CACHE_MAX_BYTES, MAX_FILES), with_rankings
+             if not o2v.NAME_RE.fullmatch(name[:-5]):
+                 raise LeftOut("its name is not a plain name")
+             body = make(src, eid, ws, what)
+-            give(name, dict(body, kind="retrain", id=rid, sources=src.take()))
++            give(name, fitted(dict(body, kind="retrain", id=rid, sources=src.take())))
+         except LeftOut as exc:
+             leave("retrain %s" % rid, exc)
+     for path, data in listed.items():               # an earlier record stays, also when its source is gone
+diff --git a/observation_console/o2_validate.py b/observation_console/o2_validate.py
+index c37b680..dd29d6e 100644
+--- a/observation_console/o2_validate.py
++++ b/observation_console/o2_validate.py
+@@ -154,7 +154,7 @@ STATUS_KEYS = (("value", "status"), ("source", "reason", "reference", "null_keys
+ KEYS = {
+     "record": (("schema_version", "classification", "experiment_id", "family", "source_identity", "data_identity",
+                 "time", "provenance", "configuration", "topology", "measurements", "missing"),
+-               ("available_not_ingested", "sample")),
++               ("available_not_ingested", "sample", "training_history")),
+     "source_identity": (("run", "code_commit", "code_label", "checkpoint_file", "fit", "trial", "split_seed"),
+                         ("experiment_folder", "code_commit_full", "code_label_source", "checkpoint_sha256",
+                          "step5_run_id", "model_id")),
+@@ -193,6 +193,22 @@ KEYS = {
+     "label": (("severity", "issues", "suggested_fixes"), ()),
+     "missing": (("name", "status", "reason"), ("reference",)),
+     "available_not_ingested": (("name", "path", "reason"), ()),
++    # training_history: the report's full training curves (row B128 c); only a run with that switch on has one.
++    "history": (("status", "source", "schema", "rounds_run", "rounds_recorded", "rounds_limit", "round_stride",
++                 "every_round", "round", "train_loss", "val_loss", "faults"), ()),
++    "history_layered": (("status", "source", "schema", "rounds_run", "rounds_recorded", "rounds_limit",
++                         "round_stride", "every_round", "round", "train_loss", "val_loss", "faults", "learning_rate",
++                         "loss", "batches", "states", "layer_figures", "layer_figure_digits", "layer_stride",
++                         "layer_rounds", "layers", "weight_histograms", "gaps"), ("layer_figures_left_out",)),
++    "history_left_out": (("figures", "reason"), ()),
++    "history_gaps": (("values", "gap_rounds"), ()),
++    "history_loss": (("function", "reduction"), ()),
++    "history_batches": (("from_round", "count", "sizes"), ()),
++    "history_states": (("terminal", "restored_best"), ()),
++    "history_state": (("round", "epoch_number"), ()),
++    "history_histograms": (("bins", "stride", "rounds", "edges", "elements", "counts"), ()),
++    "history_fault": (("count", "first_error"), ()),
++    "history_gap": (("count", "first_round"), ()),
+     # contract_version is required too; its absence is reported by version_problem, with its own label.
+     "cache_manifest": (("schema_version", "built_at", "builder", "records", "source_manifest"),
+                        ("contract_version", "builder_script_sha256")),
+@@ -422,6 +438,20 @@ MEASUREMENT_RULES = {
+ }
+ 
+ 
++# training_history: the figures of one layer (training_diagnostics.py NN_LAYER_FIGURES). Closed like MEASUREMENTS.
++HISTORY_SCHEMA = "tfm.training_curves.v2"
++HISTORY_FIGURES = dict(
++    {"%s_grad_%s" % (what, k): _not_negative for what in ("output", "weight", "bias")
++     for k in ("l2", "mean_abs", "batch_max_abs")},
++    train_output_mean=_number, train_output_std=_not_negative, train_output_zero_fraction=_share, dead_unit_pct=_percent,
++    **{"%s_%s" % (part, k): rule for part in ("weight", "bias")
++       for k, rule in (("mean", _number), ("std", _not_negative), ("min", _number), ("max", _number), ("l2", _not_negative))})
++# missing[] names that a recorded training_history answers, per kind of model.
++HISTORY_MISSING = ("full_round_history", "gradient_history", "activation_history", "weight_snapshots")
++HISTORY_LEFT_OUT = tuple(k for k in HISTORY_FIGURES if k.startswith(("weight_grad_", "bias_grad_")))   # for want of room
++HISTORY_OPTIONAL = ("dead_unit_pct",) + tuple(k for k in HISTORY_FIGURES if k.startswith("bias_"))
++
++
+ def settings_problems(v, family, where):
+     """A settings object against the family's closed list. An unknown name carries the code contract_rule5."""
+     if not (isinstance(v, dict) and v):
+@@ -1270,6 +1300,130 @@ def _configuration(cfg, family):
+     return probs
+ 
+ 
++def _history_series(v, rounds, where, rule):
++    """One value for each round. With gaps: {"values", "gap_rounds"}, so that no null and no invented value is held."""
++    gaps = []
++    if isinstance(v, dict):
++        probs = _closed(v, "history_gaps", where)
++        if probs:
++            return probs
++        v, gaps = v["values"], v["gap_rounds"]
++        if not (isinstance(gaps, list) and gaps and all(is_int(g) for g in gaps) and gaps == sorted(set(gaps))
++                and set(gaps) <= set(rounds)):
++            return ["%s.gap_rounds is not an increasing list of this history's rounds" % where]
++    if not isinstance(v, list) or len(v) + len(gaps) != len(rounds):
++        return ["%s does not hold one value or one gap for each of the %d rounds" % (where, len(rounds))]
++    return [p for i, x in enumerate(v) for p in rule(x, "%s[%d]" % (where, i))][:5]
++
++
++def history_problems(h, family, where="training_history"):
++    """The full training curves of one final fit (row B128 c)."""
++    if not isinstance(h, dict):
++        return ["%s is not an object" % where]
++    if h.get("status") != "recorded":
++        return _block(h, where, statuses=NOT_RECORDED_STATUSES)
++    layered = family in LAYERED_FAMILIES
++    probs = _closed(h, "history_layered" if layered else "history", where)
++    if probs:
++        return probs
++    if h["schema"] != HISTORY_SCHEMA:
++        probs.append("%s.schema %r is not %s" % (where, h["schema"], HISTORY_SCHEMA))
++    probs.extend(_c_text(h["source"], where + ".source"))
++    for k in ("rounds_run", "rounds_recorded", "rounds_limit", "round_stride"):
++        probs.extend(_positive(h[k], "%s.%s" % (where, k)))
++
++    def rounds_of(v, w):
++        ok = isinstance(v, list) and v and all(is_int(r) and r >= 0 for r in v) and all(a < b for a, b in zip(v, v[1:]))
++        if not ok:
++            probs.append("%s is not an increasing list of rounds" % w)
++        return v if ok else []
++    rounds = rounds_of(h["round"], where + ".round")
++    if len(rounds) != h["rounds_recorded"]:
++        probs.append("%s.rounds_recorded is not the number of rounds held" % where)
++    if h["every_round"] is not (h["rounds_recorded"] == h["rounds_run"]):
++        probs.append("%s.every_round contradicts rounds_recorded and rounds_run" % where)
++    for k in ("train_loss", "val_loss") + (("learning_rate",) if layered else ()):
++        probs.extend(_history_series(h[k], rounds, "%s.%s" % (where, k), _not_negative))
++    for k, form in (("faults", "history_fault"), ("gaps", "history_gap")):
++        for name, entry in (h.get(k, {}).items() if isinstance(h.get(k, {}), dict) else [(k, None)]):
++            probs.extend(_closed(entry, form, "%s.%s.%s" % (where, k, name)))
++    if probs or not layered:
++        return probs
++    probs.extend(_closed(h["loss"], "history_loss", where + ".loss"))
++    batches = h["batches"] if isinstance(h["batches"], list) and h["batches"] else [None]
++    for i, b in enumerate(batches):
++        w = "%s.batches[%d]" % (where, i)
++        bad = _closed(b, "history_batches", w)
++        if not bad and not (b["from_round"] in rounds and is_int(b["count"]) and isinstance(b["sizes"], list) and all(
++                isinstance(s, list) and len(s) == 2 and all(is_int(x) and x > 0 for x in s) for s in b["sizes"])
++                and sum(s[1] for s in b["sizes"]) == b["count"]):
++            bad = ["%s: its sizes do not add up to its count" % w]
++        probs.extend(bad)
++    states = h["states"]
++    probs.extend(_closed(states, "history_states", where + ".states"))
++    for k in ("terminal", "restored_best") if not probs else ():
++        w = "%s.states.%s" % (where, k)
++        if k == "restored_best" and isinstance(states[k], dict) and "status" in states[k]:
++            probs.extend(_block(states[k], w, statuses=("not_recorded",)))
++            continue
++        bad = _closed(states[k], "history_state", w)      # rounds count from 0, epoch numbers from 1
++        if not bad and not (is_int(states[k]["round"]) and 0 <= states[k]["round"] < h["rounds_run"]
++                            and states[k]["epoch_number"] == states[k]["round"] + 1):
++            bad = ["%s is not one of the rounds run" % w]
++        probs.extend(bad)
++    if not (isinstance(h["layer_figures"], dict) and set(h["layer_figures"]) == set(HISTORY_FIGURES)
++            and all(_text(x) for x in h["layer_figures"].values())):
++        probs.append("%s.layer_figures does not define this history's figures" % where)
++    for k in ("layer_figure_digits", "layer_stride"):
++        probs.extend(_positive(h[k], "%s.%s" % (where, k)))
++    gone = h.get("layer_figures_left_out")
++    if gone is not None:                    # all gradients of the parameters or none; the record says why
++        probs.extend(_closed(gone, "history_left_out", where + ".layer_figures_left_out"))
++        if not probs and not (gone["figures"] == list(HISTORY_LEFT_OUT) and _text(gone["reason"])):
++            probs.append("%s.layer_figures_left_out does not name the parameters' gradients and a reason" % where)
++    at = rounds_of(h["layer_rounds"], where + ".layer_rounds")
++    hist, w = h["weight_histograms"], where + ".weight_histograms"
++    probs.extend(_closed(hist, "history_histograms", w))
++    if probs:
++        return probs
++    hist_at = rounds_of(hist["rounds"], w + ".rounds")
++    if not (set(at) <= set(rounds) and set(hist_at) <= set(rounds)):
++        probs.append("%s: layer figures or histograms of a round that is not held" % where)
++    if not (hist["bins"] == WEIGHT_BINS and is_int(hist["stride"]) and hist["stride"] >= 1 and _text(hist["edges"])):
++        probs.append("%s: not %d equal bins with a stated stride" % (w, WEIGHT_BINS))
++    layers, elements, counts = h["layers"], hist["elements"], hist["counts"]
++    if not (all(isinstance(x, dict) for x in (layers, elements, counts)) and layers
++            and set(layers) == set(elements) == set(counts)):
++        return probs + ["%s: figures, elements and histograms do not name the same layers" % where]
++    for name in layers:
++        lw = "%s.layers.%s" % (where, name)
++        if not _is(SETTING_NAME_RE, name) or not isinstance(layers[name], dict):
++            probs.append("%s is not a layer" % lw)
++            continue
++        probs.extend("%s.%s missing" % (lw, k) for k in HISTORY_FIGURES
++                     if k not in layers[name] and k not in HISTORY_OPTIONAL and not (gone and k in HISTORY_LEFT_OUT))
++        probs.extend("%s.%s is held and also named as left out" % (lw, k) for k in HISTORY_LEFT_OUT
++                     if gone and k in layers[name])
++        for k, v in layers[name].items():
++            if k in HISTORY_FIGURES:
++                probs.extend(_history_series(v, at, "%s.%s" % (lw, k), HISTORY_FIGURES[k]))
++            else:
++                probs.append(_coded("contract_rule5", "%s.%s: %s" % (lw, k, RULE5_TEXT)))
++        parts = {"weight", "bias"} if any(k.startswith("bias_") for k in layers[name]) else {"weight"}
++        hw = "%s.%s" % (w, name)
++        if not (isinstance(elements[name], dict) and isinstance(counts[name], dict)
++                and set(elements[name]) == set(counts[name]) == parts):
++            probs.append("%s does not hold the histograms of %s" % (hw, sorted(parts)))
++            continue
++        for part in parts:
++            def bins(v, w2, n=elements[name][part]):
++                ok = isinstance(v, str) and re.fullmatch(r"\d{1,12}( \d{1,12}){%d}" % (WEIGHT_BINS - 1), v, re.A)
++                return [] if ok and sum(map(int, v.split())) == n else [
++                    "%s is not %d counts that add up to the %s values" % (w2, WEIGHT_BINS, n)]
++            probs.extend(_history_series(counts[name][part], hist_at, "%s.%s" % (hw, part), bins))
++    return probs
++
++
+ def _own_fit(rec):
+     """A record of one search trial or fold holds that trial's numbers only. A record of the final fit may list
+     numbers of other phases beside its own; each carries its own label (contract rule 4). A record that names a trial
+@@ -1331,9 +1485,12 @@ def _cross_section(rec):
+         probs.append("source_identity.split_seed and data_identity.split seed differ")
+     saved = {m["name"] for m in rec["measurements"] if m["status"] == "recorded"}
+     names = [m["name"] for m in rec["missing"]]
++    unrecorded = {m["name"] for m in rec["missing"] if m["status"] == "not_recorded"}
+     for n, times in sorted(collections.Counter(names).items()):
+         if times > 1:
+             probs.append("missing lists %r more than once" % n)
++        if n in unrecorded and n in HISTORY_MISSING and _status(rec.get("training_history")) == "recorded":
++            probs.append("%r is listed as missing and also recorded in training_history" % n)
+         if n in saved:
+             probs.append("%r is listed as missing and also recorded in measurements" % n)
+     return probs
+@@ -1387,6 +1544,8 @@ def record_problems(rec, experiment_id=None, family=None):
+     probs.extend(_configuration(rec["configuration"], rec["family"]))
+     probs.extend((_nn_topology if rec["family"] in LAYERED_FAMILIES else _tree_topology)(rec["topology"]))
+     probs.extend(_measurements(rec["measurements"], rec))
++    if "training_history" in rec:
++        probs.extend(history_problems(rec["training_history"], rec["family"]))
+     return probs or _cross_section(rec)
+ 
+ 
+diff --git a/tests/test_b35_step2_pin_default.py b/tests/test_b35_step2_pin_default.py
+index e2c1b96..e14d5f2 100644
+--- a/tests/test_b35_step2_pin_default.py
++++ b/tests/test_b35_step2_pin_default.py
+@@ -444,7 +444,8 @@ def test_keep_other_manifests_have_no_bool_flag_args_and_apply_off():
+                 now = now.replace(entry, b"")
+         if fn == "reinforcement.json":   # [B119] its two entries out first, each there exactly once, word for word
+             # [M1 item 54] and the holdout file Step 5 of the loop is given
+-            for entry in (*B119_MANIFEST_ENTRIES, b'    "holdout_history": null,\n'):
++            for entry in (*B119_MANIFEST_ENTRIES, b'    "holdout_history": null,\n',
++                          b',\n    "training_curves": false'):  # [B128 c]
+                 assert now.count(entry) == 1, entry
+                 now = now.replace(entry, b"")
+         base = subprocess.run(["git", "-C", str(ROOT), "show", f"ffdec6d:agent_manifests/{fn}"],
+diff --git a/tests/test_console_o2_ingest.py b/tests/test_console_o2_ingest.py
+index 1565970..839d513 100644
+--- a/tests/test_console_o2_ingest.py
++++ b/tests/test_console_o2_ingest.py
+@@ -740,6 +740,146 @@ class WeightHistograms(ExtractorCase):
+         self.assertEqual(topo["layers"][1]["weights"]["status"], "not_recorded")
+ 
+ 
++def curves_block(rounds=500, layers=4):
++    """The block training_diagnostics.py writes, made up at its full size (tests/test_training_curves.py)."""
++    import test_training_curves as tc
++    return tc.made_up_curves(rounds, layers=layers).block()
++
++
++@unittest.skipIf(np is None, "needs numpy")
++class TrainingHistory(ExtractorCase):
++    """Row B128 c: the full training curves of a report that has them."""
++    def build(self, **blocks):
++        t = Tree(self.src)
++        base = "%s/repo/%s" % (t.folder, STAGE)
++        for fam, block in blocks.items():
++            S = "%s/cmp-%s" % (base, fam)
++            with open(os.path.join(self.src, S.lstrip("/"), fam + "_diagnostics.json"), "rb") as fh:
++                d = json.loads(fh.read())
++            with open(os.path.join(self.src, S.lstrip("/"), "identity.json"), "rb") as fh:
++                ident = json.loads(fh.read())
++            d["training_curves"] = block
++            data = json.dumps(d, indent=2).encode()
++            ident["report_sha256"] = hashlib.sha256(data).hexdigest()
++            t.put(S + "/%s_diagnostics.json" % fam, data)
++            t.put(S + "/identity.json", json.dumps(ident).encode())
++        self.assertEqual(self.extract(t.manifest(self.man)), 0, self.log)
++
++    def tree_block(self):
++        import training_diagnostics as td
++        c = td.TrainingCurves()
++        c.tree_rounds({"rounds": range(30), "train": [None] + [0.5] * 29, "val": [0.6] * 30, "rounds_run": 30, "stride": 1})
++        return c.block()
++
++    def test_500_epochs_of_four_layers_go_through_whole_and_under_2_mib(self):
++        block = curves_block()
++        self.build(neural_net=block, xgboost=self.tree_block())
++        r = self.rec("neural_net")
++        h = r["training_history"]
++        self.assertEqual({k: v for k, v in h.items() if k not in ("status", "source")}, block)
++        self.assertEqual((h["status"], len(h["val_loss"])), ("recorded", 500))
++        path = os.path.join(self.out, "records", EXP, "neural_net.json")
++        self.assertLessEqual(os.path.getsize(path), o2v.RECORD_MAX_BYTES)
++        self.assertEqual({m["name"] for m in r["missing"]} & set(o2v.HISTORY_MISSING), set())
++        tree = self.rec("xgboost")
++        self.assertEqual(tree["training_history"]["train_loss"], {"values": [0.5] * 29, "gap_rounds": [0]})
++        self.assertNotIn("full_round_history", {m["name"] for m in tree["missing"]})
++        self.assertEqual({m["status"] for m in tree["missing"] if m["name"] == "gradient_history"}, {"not_applicable"})
++        self.assertNotIn("training_history", self.rec("catboost"))              # a report without the block
++        for fam in ("neural_net", "xgboost"):
++            with open(os.path.join(self.out, "records", EXP, fam + ".json"), "rb") as fh:
++                self.assertEqual(o2v.record_problems(o2v.strict_json(fh.read()), EXP, fam), [])
++
++    def test_gaps_are_named_and_a_block_that_cannot_be_used_is_invalid(self):
++        block = curves_block(5, 1)
++        block["layers"]["network.0"]["output_grad_l2"][2] = None
++        block["weight_histograms"]["counts"]["network.0"]["bias"][4] = None
++        block["states"]["restored_best"] = None
++        self.build(neural_net=block, xgboost={"schema": block["schema"], "every_round": False, "faults": {}})
++        h = self.rec("neural_net")["training_history"]
++        self.assertEqual(h["layers"]["network.0"]["output_grad_l2"]["gap_rounds"], [2])
++        self.assertEqual(h["weight_histograms"]["counts"]["network.0"]["bias"]["gap_rounds"], [4])
++        self.assertEqual(h["states"]["restored_best"]["status"], "not_recorded")
++        x = self.rec("xgboost")
++        self.assertEqual(x["training_history"]["status"], "invalid")
++        self.assertIn("full_round_history", {m["name"] for m in x["missing"]})
++
++    def test_a_history_that_is_too_large_costs_only_itself(self):
++        block = curves_block(5, 1)
++        self.build(xgboost=self.tree_block())
++        whole = os.path.getsize(os.path.join(self.out, "records", EXP, "neural_net.json"))      # without a history
++        with mock.patch.object(o2v, "RECORD_MAX_BYTES", whole + 1000):
++            self.build(neural_net=block, xgboost=self.tree_block())
++        r = self.rec("neural_net")
++        self.assertEqual(r["training_history"]["status"], "invalid")
++        self.assertIn("over the record limit of %d" % (whole + 1000), r["training_history"]["reason"])
++        self.assertEqual(o2v.record_problems(r, EXP, "neural_net"), [])
++        self.assertTrue(r["measurements"])
++        why = {m["name"]: m["reason"] for m in r["missing"] if m["name"] in o2v.HISTORY_MISSING}
++        self.assertEqual(set(why), set(o2v.HISTORY_MISSING))
++        for reason in why.values():                 # not "only the last 10 rows were written" or "no activation capture"
++            self.assertIn("not taken: with it the record has", reason)
++        self.assertEqual(self.rec("xgboost")["training_history"]["status"], "recorded")
++
++    def test_a_history_without_the_parameters_gradients_says_so_and_is_recorded(self):
++        block = curves_block(1000)
++        self.build(neural_net=block)
++        with open(os.path.join(self.out, "records", EXP, "neural_net.json"), "rb") as fh:
++            r = o2v.strict_json(fh.read())
++        h = r["training_history"]
++        self.assertEqual((h["status"], h["layer_stride"], len(h["layers"]["network.0"]["output_grad_l2"])), ("recorded", 1, 1000))
++        self.assertEqual(h["layer_figures_left_out"], block["layer_figures_left_out"])
++        self.assertEqual(o2v.record_problems(r, EXP, "neural_net"), [])
++        for why, change in {
++                "missing without a word": lambda b: b.pop("layer_figures_left_out"),
++                "other figures named": lambda b: b["layer_figures_left_out"].update(figures=["output_grad_l2"]),
++                "no reason": lambda b: b["layer_figures_left_out"].update(reason=""),
++                "not an object": lambda b: b.update(layer_figures_left_out="x"),
++                "held all the same": lambda b: b["layers"]["network.0"].update(weight_grad_l2=[0.1] * 1000),
++                "output gradients missing": lambda b: b["layers"]["network.0"].pop("output_grad_l2")}.items():
++            with self.subTest(why):
++                bad = json.loads(json.dumps(h))
++                change(bad)
++                self.assertTrue(o2v.history_problems(bad, "neural_net"))
++
++    def test_a_text_where_the_histograms_belong_is_an_invalid_history(self):
++        block = curves_block(5, 1)
++        block["weight_histograms"] = "abc"
++        h = ex.training_history("neural_net", {"training_curves": block}, "r.json")
++        self.assertEqual(h["status"], "invalid")
++        self.assertIn("ValueError", h["reason"])
++
++    def test_the_validator_refuses_what_the_recorder_cannot_have_written(self):
++        block = curves_block(5, 2)
++        good = ex.training_history("neural_net", {"training_curves": block}, "r.json")
++        self.assertEqual(good["status"], "recorded")
++
++        def layer(h):
++            return h["layers"]["network.0"]
++        for why, change in {
++                "an unknown figure": lambda h: layer(h).update(hit_probability=[0.1] * 5),
++                "a missing figure": lambda h: layer(h).pop("weight_l2"),
++                "a negative norm": lambda h: layer(h)["output_grad_l2"].__setitem__(1, -1.0),
++                "a share above 1": lambda h: layer(h)["train_output_zero_fraction"].__setitem__(1, 1.5),
++                "a short series": lambda h: layer(h)["bias_std"].pop(),
++                "a null": lambda h: layer(h)["bias_std"].__setitem__(0, None),
++                "a short loss": lambda h: h["val_loss"].pop(),
++                "a histogram that does not add up": lambda h: h["weight_histograms"]["counts"]["network.0"]["weight"]
++                .__setitem__(0, " ".join(["1"] * 32)),
++                "31 bins": lambda h: h["weight_histograms"]["counts"]["network.0"]["weight"].__setitem__(
++                    0, " ".join(["1"] * 31)),
++                "every_round": lambda h: h.update(rounds_run=9),
++                "a state that is off by one": lambda h: h["states"]["terminal"].update(epoch_number=4),
++                "batch sizes": lambda h: h["batches"][0].update(count=9),
++                "an unknown key": lambda h: h.update(seeds=[1, 2]),
++                "another schema": lambda h: h.update(schema="x")}.items():
++            with self.subTest(why):
++                bad = json.loads(json.dumps(good))
++                change(bad)
++                self.assertTrue(o2v.history_problems(bad, "neural_net"))
++        self.assertTrue(o2v.history_problems(good, "xgboost"))
++
++
+ class SizeLimit(ExtractorCase):
+     def test_record_over_limit_not_written(self):
+         t = Tree(self.src)
+diff --git a/tests/test_console_o2_practice.py b/tests/test_console_o2_practice.py
+index 51811c0..03cb868 100644
+--- a/tests/test_console_o2_practice.py
++++ b/tests/test_console_o2_practice.py
+@@ -191,6 +191,66 @@ class Import(Base):
+         self.assertEqual(fam["xgboost"]["curve"], {"saved": 10, "stride": 1, "of": 20})
+         self.assertEqual(fam["xgboost"]["checkpoint"]["status"], "not_recorded")
+ 
++    def with_history(self, folder, rounds=20):
++        """The reports of all four families of one training get their full history, as training_diagnostics.py writes it."""
++        import test_training_curves as tc
++        for f in FAMILIES:
++            if f == "neural_net":
++                block = tc.made_up_curves(rounds).block()
++            else:
++                curves = tc.td.TrainingCurves()
++                curves.tree_rounds({"rounds": range(20), "train": [0.5] * 20, "val": [0.6] * 20, "rounds_run": 20, "stride": 1})
++                block = curves.block()
++            self.put("%s/%s_diagnostics.json" % (folder, f), report(f, training_curves=block))
++
++    def histories(self, name):
++        with open(os.path.join(self.out, "practice", "made_up", name), "rb") as fh:
++            data = fh.read()
++        self.assertLessEqual(len(data), ip.o2v.RECORD_MAX_BYTES)
++        return {f["family"]: f.get("training_history") for f in json.loads(data)["training"]["families"]}
++
++    def test_the_full_history_is_in_both_records(self):
++        """X-B128C-CURVES R1 Q1: the first training and the retrain."""
++        self.retrain("a1", 2)
++        self.with_history("learn")
++        self.with_history("ws/%s/training-a1" % ip.STORE)
++        self.put("learn/xgboost_diagnostics.json", report("xgboost", diagnostics_run_id="another", training_curves={}))
++        self.state()
++        self.run_import()
++        for name in ("first.json", "retrain-a1.json"):
++            for family, h in self.histories(name).items():
++                if (name, family) == ("first.json", "xgboost"):
++                    self.assertIsNone(h)                        # another run's report gives no history either
++                    continue
++                self.assertEqual((h["status"], h["round"], h["every_round"]), ("recorded", list(range(20)), True))
++                self.assertEqual("layers" in h, family == "neural_net")
++        self.assertEqual(len(self.view()["retrains"]), 1)
++
++    def test_a_history_that_is_too_large_costs_only_itself(self):
++        self.retrain("a1", 2)
++        self.with_history("ws/%s/training-a1" % ip.STORE, rounds=60)
++        self.state()
++        self.run_import()
++        whole = os.path.getsize(os.path.join(self.out, "practice", "made_up", "retrain-a1.json"))
++        shutil.rmtree(self.out)
++        old, ip.o2v.RECORD_MAX_BYTES = ip.o2v.RECORD_MAX_BYTES, whole - 1
++        self.addCleanup(setattr, ip.o2v, "RECORD_MAX_BYTES", old)
++        self.run_import()
++        h = self.histories("retrain-a1.json")
++        self.assertEqual(h["neural_net"]["status"], "invalid")
++        self.assertIn("does not stay under the record limit of %d bytes" % (whole - 1), h["neural_net"]["reason"])
++        self.assertEqual({h[f]["status"] for f in FAMILIES if f != "neural_net"}, {"recorded"})
++        fam = self.view()["retrains"][0]["training"]["families"]
++        self.assertTrue(all(f["measurements"] for f in fam))
++
++    def test_a_record_imported_without_a_history_stays_as_it_is(self):
++        self.run_import()
++        path = os.path.join(self.out, "practice", "made_up", "first.json")
++        before = open(path, "rb").read()
++        self.with_history("learn")
++        self.assertIn("first.json: kept as first imported", self.run_import())
++        self.assertEqual(open(path, "rb").read(), before)
++
+     def test_a_retrain_that_is_still_open_is_left_out(self):
+         for change, words in (({"outcome": "intent"}, "says intent"), ({"outcome": "interrupted", "reason": "CHILDREN_RECONCILED"}, "RECONCILED")):
+             self.retrain("a1", 2, **change)
+diff --git a/tests/test_practice_loop_item54.py b/tests/test_practice_loop_item54.py
+index 322dca6..2640eff 100644
+--- a/tests/test_practice_loop_item54.py
++++ b/tests/test_practice_loop_item54.py
+@@ -826,6 +826,7 @@ def test_approved_retrain_receives_pinned_histories(tmp_path, monkeypatch):
+         assert train and holdout
+         train_path = cycle / "train_history.json"
+         holdout_path = cycle / "holdout_history.json"
++        assert [params.get("training_curves") for _, params in watcher.calls] == [None, None, True, None]  # [B128 c]
+         for _, params in watcher.calls[1:3]:
+             assert params.get("train_history") == str(train_path)
+             assert params.get("holdout_history") == str(holdout_path)
+@@ -1615,7 +1616,7 @@ def played(tmp_path, monkeypatch, holdout, approver="watcher", pause=50, seen_mo
+                 (here / "diagnostics_outputs").mkdir(exist_ok=True)
+                 for report in REPORTS:
+                     (here / "diagnostics_outputs" / report).write_text(json.dumps({"models": {
+-                        family: {"score_best_effort": 0.5} for family in FAMILIES}}))
++                        family: {"score_best_effort": 0.5} for family in FAMILIES}, "start": len(game.started)}))
+             if step == 3:
+                 score(here / ROWS, digest(flag("train-history")) + digest(flag("holdout-history")))
+             elif step == 5 and not code:
+@@ -1738,6 +1739,44 @@ def test_three_retrains_in_the_loop(tmp_path, monkeypatch, pause=50):
+                 assert not any(handed.values())
+ 
+ 
++def test_training_history_is_on_in_practice_and_off_for_real_draws(tmp_path, monkeypatch):
++    """[B128 c] The commands that the real run_step builds from the shipped manifest. After the practice retrains
++    the last request is given twice more in the same folder, on the road without item 26's check: as it is, then for
++    other draws than the made-up stream's. The reports of every practice training stay as they were written."""
++    from agents import watcher_agent, watcher_dispatch
++    from miner import dataset_authority
++
++    def reports():
++        return {str(path.relative_to(store)): path.read_bytes() for path in store.glob("training-*/*")}
++
++    def switches():
++        return ["--training-curves" in row["cmd"] for row in game.started if row["step"] == 5]
++
++    with played(tmp_path, monkeypatch, 5, pause=1) as game:
++        store, seen = game.out / "watcher_trigger_approvals", {}
++        game.after_seal = {n: lambda n=n: seen.update({n: reports()}) for n in range(1, 6)}
++        assert game.run() == 0
++        assert switches() == [True, True]
++        assert not any("--training-curves" in row["cmd"] for row in game.started if row["step"] != 5)
++        kept = reports()
++        assert len(kept) == 2 * len(REPORTS) and len(set(kept.values())) == 2      # one text for each training
++        assert [len(files) for files in seen.values()] == sorted(len(files) for files in seen.values())
++        assert len(REPORTS) in map(len, seen.values())                              # seen between the two
++        for files in seen.values():
++            assert files.items() <= kept.items()
++
++        request = json.loads(sorted((store / "requests").glob("*.json"))[-1].read_text())
++        for pointer in (request["evidence"]["dataset_pointer"], str(game.out / "daily3_current.json")):
++            request["evidence"]["dataset_pointer"] = pointer
++            with game.runner.cwd(game.out):
++                watcher = watcher_agent.WatcherAgent(W.configure_practice_watcher(
++                    watcher_agent.WatcherConfig(), game.out))
++                dataset_authority.clear_frozen_dataset()        # a program of its own, as in learn()
++                watcher_dispatch.dispatch_learning_loop(watcher, request=request)
++        assert switches() == [True, True, True, False]
++        assert reports() == kept
++
++
+ @pytest.mark.parametrize("fault", ["check", "training"])
+ def test_refused_retrain_goes_on_with_the_old_model(tmp_path, monkeypatch, fault):
+     with played(tmp_path, monkeypatch, 4) as game:
+diff --git a/tests/test_retrain_histories.py b/tests/test_retrain_histories.py
+index 2a7eda1..e0a093f 100644
+--- a/tests/test_retrain_histories.py
++++ b/tests/test_retrain_histories.py
+@@ -2,7 +2,9 @@
+ 
+ import hashlib
+ import json
++import os
+ from pathlib import Path
++import shutil
+ from types import SimpleNamespace
+ 
+ import pytest
+@@ -1386,6 +1388,173 @@ def test_checked_retrain_goes_live_by_itself(checked, capsys):
+     assert checked.steps() == FULL
+ 
+ 
++@pytest.mark.parametrize("hits,verdict", [(80, "not refused"), (74, "refused: broken")])
++def test_reports_that_do_not_fit_on_the_live_disk_cost_no_retrain(checked, monkeypatch, caplog, hits, verdict):
++    """[B128 c] The kept copy of the reports breaks off half way; the vote alone decides, and the record tells it."""
++    real = shutil.copytree
++
++    def copytree(source, target, *args, **more):
++        if Path(target).name.startswith("training-"):
++            Path(target).mkdir(parents=True)
++            (Path(target) / "half.json").write_text("{")
++            raise shutil.Error([("a report", "its copy", "[Errno 28] No space left on device")])  # the reason is cut
++        return real(source, target, *args, **more)
++
++    monkeypatch.setattr("agents.retrain_check.shutil.copytree", copytree)
++    checked.plan["hits"] = hits
++    launch = look(checked)
++    check = launch["check"]
++    assert check["verdict"] == verdict
++    assert (launch["outcome"] == "completed") == (checked.live() != checked.old) == (verdict == "not refused")
++    assert checked.steps() == (FULL if verdict == "not refused" else TRAINED)
++    assert check["training_reports"] is None and "[Errno 28]" in check["training_reports_lost"]
++    assert "reports could not be kept" in caplog.text
++    assert not list(Path("watcher_trigger_approvals").glob("training-*")) and not checked.clones()
++
++
++def test_reports_that_do_not_fit_in_the_live_folder_do_not_stop_the_new_model(checked, monkeypatch, caplog):
++    """[B128 c] The kernel itself cuts the large report off, in the copy into the live folder only."""
++    import resource
++
++    live, real = Path.cwd() / "diagnostics_outputs", shutil.copytree
++    live.mkdir()
++    (live / "neural_net_diagnostics.json").write_text('{"of": "an earlier training"}')
++
++    def leave_reports(_context):
++        write("diagnostics_outputs/neural_net_diagnostics.json", {"long": "x" * 200_000})
++        Path("diagnostics_outputs/run").mkdir()
++        write("diagnostics_outputs/run/large.json", {"long": "y" * 200_000})
++
++    def copytree(source, target, *args, **more):
++        soft, hard = resource.getrlimit(resource.RLIMIT_FSIZE)
++        if Path(target) == live:
++            resource.setrlimit(resource.RLIMIT_FSIZE, (100_000, hard))
++        try:
++            return real(source, target, *args, **more)
++        finally:
++            resource.setrlimit(resource.RLIMIT_FSIZE, (soft, hard))
++
++    checked.step5_fault = leave_reports
++    monkeypatch.setattr("agents.retrain_check.shutil.copytree", copytree)
++    launch = look(checked)
++    assert launch["outcome"] == "completed" and checked.steps() == FULL         # live, and the next prediction made
++    assert checked.live() != checked.old and not checked.clones()
++    assert_whole(checked)
++    aside = launch["promoted"]["live_reports_set_aside"]["neural_net_diagnostics.json"]
++    assert json.loads((live / aside).read_text()) == {"of": "an earlier training"}
++    assert sorted(str(path.relative_to(live)) for path in live.rglob("*") if path.is_file()) == [
++        aside, "compare_models_summary_latest.json"]    # what fits is there; nothing cut off, nothing old in its place
++    assert launch["promoted"]["live_reports_missing"] == ["neural_net_diagnostics.json", "run/large.json"]
++    assert "run/large.json" in caplog.text
++    assert launch["promoted"]["live_reports_error"].startswith("[Errno 27] File too large; ")   # in front of folder names
++    kept, = Path("watcher_trigger_approvals").glob("training-*")
++    assert len(json.loads((kept / "neural_net_diagnostics.json").read_text())["long"]) == 200_000
++
++
++POINTER, WINNER, CANONICAL = "compare_models_summary_latest.json", "catboost_diagnostics.json", "training_diagnostics.json"
++
++
++def reports_of(run):
++    """The three files of one training that Chapter 14's readers open in diagnostics_outputs/."""
++    report = {"model_type": "catboost", "diagnostics_run_id": run, "diagnosis": {"severity": "critical", "issues": [run]},
++              "training_summary": {"rounds_captured": 100, "best_val_round": 1, "final_train_loss": 0.1, "final_val_loss": 0.9}}
++    return {POINTER: {"run_id": run, "diagnostics_run_id": run, "models": {"catboost": {}},
++                      "winner_best_effort": {"model_type": "catboost"}}, WINNER: report, CANONICAL: report}
++
++
++@pytest.mark.parametrize("lost", [(POINTER, WINNER, CANONICAL), (WINNER, CANONICAL), (POINTER,), (POINTER, CANONICAL), None])
++@pytest.mark.parametrize("rename_works", [True, False])
++def test_an_earlier_report_is_not_read_as_the_new_models(checked, monkeypatch, lost, rename_works):
++    """X-B128C-CURVES R1 Q3: all old; new pointer and old report; the reverse; a training that left no reports (None).
++    In every case the new model goes live and Step 6 runs once."""
++    from agents import retrain_check
++    from diagnostics_llm_analyzer import build_diagnostics_prompt
++    from training_health_check import check_training_health
++
++    live = Path.cwd() / "diagnostics_outputs"
++    live.mkdir()
++    for name, body in reports_of("run-A").items():
++        write(live / name, body)
++    before = {name: (live / name).read_bytes() for name in reports_of("run-A")}
++
++    def leave_reports(_context):
++        for name, body in reports_of("run-B").items():
++            write(f"diagnostics_outputs/{name}", body)
++        if lost is None:
++            shutil.rmtree("diagnostics_outputs")
++    checked.step5_fault = leave_reports
++    whole, rename = retrain_check._copy_whole, os.replace
++
++    def copy_whole(source, target):
++        if Path(target).name in (lost or ()):
++            raise OSError(28, "No space left on device", str(target))
++        return whole(source, target)
++
++    def replace(source, target):
++        if ".before-" in Path(target).name and Path(target).parent == live and not rename_works:
++            raise OSError(5, "Input/output error", str(target))
++        return rename(source, target)
++    monkeypatch.setattr(retrain_check, "_copy_whole", copy_whole)
++    monkeypatch.setattr(retrain_check.os, "replace", replace)
++    launch = look(checked)
++    assert launch["outcome"] == "completed" and checked.steps() == FULL and checked.live() != checked.old
++    gone, row = lost or tuple(before), launch["promoted"]
++    assert set(row["live_reports_set_aside"]) == set(gone) and row["live_reports_missing"] == sorted(lost or ())
++    assert row["live_reports_error"].startswith("[Errno 28] No space left on device; " if lost else "this training left no")
++    if not rename_works:                    # then the record says which old names are still there, and nothing else changes
++        assert all("STILL THERE" in why and "[Errno 5]" in why for why in row["live_reports_set_aside"].values())
++        return
++    for name in gone:                       # moved, with its bytes
++        assert (live / row["live_reports_set_aside"][name]).read_bytes() == before[name] and not (live / name).exists()
++    canonical = str(live / CANONICAL)
++    for ask in ({}, {"binding_run_id": "run-B"}, {"expected_run_id": "run-B"}):    # the command line; WATCHER; a named run
++        health = check_training_health(canonical, grading_rules="fixed", **ask)
++        assert "run-A" not in json.dumps(health), ask
++        assert health["severity"] == "absent" or health["freshness"]["report_run_id"] == "run-B"
++    assert "run-A" not in build_diagnostics_prompt(canonical, prompt_fields="report")
++
++
++@pytest.mark.parametrize("left_out", [("xgboost_diagnostics.json",), (WINNER,), (POINTER, WINNER, CANONICAL), ()])
++def test_a_report_that_the_training_did_not_leave_is_not_read_from_the_earlier_run(checked, left_out):
++    """[B128 c, s885a GAP 1] Every copy works, but the training left no report for one family; none for the pointer's
++    winner; only a compare summary. The last case left them all: then the record says nothing."""
++    from diagnostics_llm_analyzer import build_diagnostics_prompt
++    from training_health_check import check_training_health
++
++    def of(run):
++        files = reports_of(run)
++        files[POINTER]["models"]["xgboost"] = {}
++        return dict(files, **{"xgboost_diagnostics.json": dict(files[WINNER], model_type="xgboost")})
++    live = Path.cwd() / "diagnostics_outputs"
++    live.mkdir()
++    for name, body in of("run-A").items():
++        write(live / name, body)
++    before = {name: (live / name).read_bytes() for name in left_out}
++
++    def leave_reports(_context):
++        Path("diagnostics_outputs", POINTER).unlink()
++        write("diagnostics_outputs/compare_models_summary_S88_2.json", {})
++        for name, body in of("run-B").items():
++            if name not in left_out and len(left_out) < 3:
++                write(f"diagnostics_outputs/{name}", body)
++    checked.step5_fault = leave_reports
++    launch = look(checked)
++    assert launch["outcome"] == "completed" and checked.steps() == FULL and checked.live() != checked.old
++    canonical = str(live / CANONICAL)
++    for ask in ({}, {"binding_run_id": "run-B"}, {"expected_run_id": "run-B"}):
++        assert "run-A" not in json.dumps(check_training_health(canonical, grading_rules="fixed", **ask)), ask
++    assert "run-A" not in build_diagnostics_prompt(canonical, prompt_fields="report")
++    row = launch["promoted"]
++    if not left_out:
++        assert not [key for key in row if key.startswith("live_reports")]
++        return
++    aside = row["live_reports_set_aside"]
++    assert set(aside) >= set(left_out) and row["live_reports_missing"] == []
++    assert row["live_reports_error"] == "this training left no such reports"
++    for name in left_out:
++        assert (live / aside[name]).read_bytes() == before[name] and not (live / name).exists()
++
++
+ @pytest.mark.parametrize("hits,voted,words", [(74, 700, "refused: broken"), (80, 299, "Only 299")])
+ def test_refused_or_undecided_keeps_live(checked, hits, voted, words):
+     checked.plan.update(hits=hits, voted=voted)
+@@ -2226,6 +2395,7 @@ def test_real_vote_harness_votes_as_step6_does(tmp_path, monkeypatch, file_order
+     write(clone / SCORED, survivors)
+     models, model = "models/reinforcement", "models/reinforcement/best_model.pth"
+     (clone / models).mkdir(parents=True)
++    torch.manual_seed(0)       # some random nets give every survivor one score; then both models vote alike
+     net = SurvivorQualityNet(input_size=1, hidden_layers=[4], dropout=0.0)
+     torch.save({"state_dict": net.state_dict(), "feature_count": 1, "hidden_layers": [4], "dropout": 0.0,
+                 "normalize_features": True, "scaler_mean": [0.0], "scaler_scale": [1.0], "y_mean": 0.0,
+diff --git a/tests/test_training_curves.py b/tests/test_training_curves.py
+new file mode 100644
+index 0000000..d4ed237
+--- /dev/null
++++ b/tests/test_training_curves.py
+@@ -0,0 +1,594 @@
++"""[B128 c] Full training curves: a switch, off by default (training_diagnostics.py TrainingCurves).
++
++Made-up data only, in the folder pytest makes. The test_fit_* tests do small CPU trainings:
++    CUDA_VISIBLE_DEVICES= python3 -m pytest -q tests/test_training_curves.py
++Without any training: add  -k "not fit"
++"""
++import ast
++import json
++import os
++import shutil
++import subprocess
++import sys
++import types
++from pathlib import Path
++
++import numpy as np
++import pytest
++
++REPO = Path(__file__).resolve().parents[1]
++sys.path.insert(0, str(REPO))
++import training_diagnostics as td  # noqa: E402
++
++FAMILIES = {"neural_net": ".pth", "xgboost": ".json", "lightgbm": ".txt", "catboost": ".cbm"}
++STEP5 = "meta_prediction_optimizer_anti_overfit.py"
++# LightGBM and CatBoost train on several threads, LightGBM on any OpenCL card it finds (CUDA_VISIBLE_DEVICES does not
++# hide that), and then differ from run to run with the switch off too.
++ONE_THREAD = {
++    "lightgbm": "import lightgbm\ntrain = lightgbm.train\n"
++                "lightgbm.train = lambda params, *a, **k: train({**params, 'device': 'cpu', 'num_threads': 1, 'force_row_wise': True}, *a, **k)\n",
++    "catboost": "import catboost, functools\n"
++                "catboost.CatBoostRegressor = functools.partial(catboost.CatBoostRegressor, thread_count=1)\n"}
++SEEDED = ("import hashlib, runpy, sys\nimport numpy as np, torch\n"
++          "np.random.seed(7); torch.manual_seed(7)\nsys.path.insert(0, sys.argv[1])\nsys.argv = sys.argv[2:]\n"
++          "try:\n    runpy.run_path(sys.argv[0], run_name='__main__')\n"
++          "finally:\n    s = np.random.get_state()\n"
++          "    print('RNG', hashlib.sha256(torch.get_rng_state().numpy().tobytes() + s[1].tobytes() "
++          "+ str(s[2:]).encode()).hexdigest())\n")
++
++
++def args(**kw):
++    return types.SimpleNamespace(**{"enable_diagnostics": True, "diagnostics_level": "full",
++                                    "diagnostics_run_id": "r1", "diagnostics_run_started_at": "t", **kw})
++
++
++# ---- the switch on its way ----------------------------------------------------------------------
++def test_switch_travels_in_the_options_and_off_adds_nothing(caplog):
++    plain, off, on = (td.diagnostics_options_from_args(a) for a in
++                      (args(), args(training_curves=False), args(training_curves=True)))
++    assert plain == off and "training_curves" not in off and on == {**off, "training_curves": True}
++    assert td.diagnostics_child_flags(on) == td.diagnostics_child_flags(off) + ["--training-curves"]
++    caplog.clear()
++    assert td.diagnostics_options_from_args(args(training_curves=True, diagnostics_level="legacy")) is None
++    assert "not recorded" in caplog.text
++
++
++def _store_true(script):
++    for node in ast.walk(ast.parse((REPO / script).read_text())):
++        if isinstance(node, ast.Call) and getattr(node.func, "attr", "") == "add_argument" and node.args and \
++                getattr(node.args[0], "value", None) == "--training-curves":
++            return next(k.value.value for k in node.keywords if k.arg == "action")
++
++
++def test_manifest_registry_allowlist_and_both_programs_know_the_switch():
++    from agents.registry.parameter_registry import ParamType, get_registry_for_agent
++    from agents.watcher_applied_types import spec_for
++    manifest = json.loads((REPO / "agent_manifests/reinforcement.json").read_text())
++    assert manifest["default_params"]["training_curves"] is False
++    assert _store_true(STEP5) == _store_true("train_single_trial.py") == "store_true"
++    spec = get_registry_for_agent("reinforcement_agent").get_param("training_curves")
++    assert (spec.cli_flag, spec.param_type, spec.default) == ("--training-curves", ParamType.BOOL, False)
++    assert spec_for(5, "training_curves") == spec_for(5, "enable_diagnostics")
++    assert spec_for(3, "training_curves") is None
++
++
++# ---- the recorder, without a training -------------------------------------------------------------
++def small_net(bias=True):
++    import torch
++    torch.manual_seed(1)
++    return torch.nn.Sequential(torch.nn.Linear(3, 4, bias=bias), torch.nn.ReLU(), torch.nn.Linear(4, 1))
++
++
++def nn_with_curves(net=None):
++    diag = td.NNDiagnostics(diagnostics_level="full", training_curves=True)
++    diag.attach(net or small_net())
++    return diag
++
++
++def one_epoch(diag, net, epoch, batches, val_loss=1.0):
++    """The training loop of train_single_trial.py without an optimiser step."""
++    import torch
++    net.train()
++    for X, y in batches:
++        net.zero_grad()
++        torch.nn.functional.mse_loss(net(X).squeeze(-1), y).backward()
++        diag.on_backward_end()
++    net.eval()
++    with torch.no_grad():
++        net(torch.full((2, batches[0][0].shape[1]), 3.0))       # the validation pass
++    diag.on_round_end(epoch, 1.0, val_loss, learning_rate=0.1)
++
++
++def test_beta_example_the_epoch_is_the_mean_over_batches_not_the_last_one():
++    """X-DESIGN-1219 R1, Q2 (a): output norms 1 and 0 give 0.5; both parameter gradients are zero."""
++    import torch
++    net = torch.nn.Linear(1, 1)
++    torch.nn.init.zeros_(net.weight), torch.nn.init.zeros_(net.bias)
++    wrapped = torch.nn.Sequential(net)
++    diag = nn_with_curves(wrapped)
++    one_epoch(diag, wrapped, 0, [(torch.ones(4, 1), torch.tensor([1.0, -1, 1, -1])), (torch.ones(2, 1), torch.zeros(2))])
++    layer = diag._curves.layers["0"]
++    assert layer["output_grad_l2"] == [0.5] and layer["output_grad_batch_max_abs"] == [0.25]
++    assert layer["weight_grad_l2"] == layer["bias_grad_l2"] == [0.0]
++    assert diag._curves.batches == [{"from_round": 0, "count": 2, "sizes": [[4, 1], [2, 1]]}]
++    assert layer["train_output_mean"] == [0.0] and layer["train_output_zero_fraction"] == [1.0]
++    assert diag._round_data[0]["layers"]["0"]["norm"] == 0.0            # the old field is still the last batch
++
++
++def test_every_figure_equals_an_independent_calculation():
++    """Uneven batches; the validation pass and the CD-03 probe are not counted in."""
++    import torch
++    net = small_net()
++    diag = nn_with_curves(net)
++    diag.set_gradient_probe(torch.rand(5, 3), torch.zeros(5), torch.nn.MSELoss())
++    batches = [(torch.rand(n, 3) - 0.5, torch.rand(n)) for n in (8, 8, 3)]
++    want = {name: [] for name in ("0", "2")}
++    for X, y in batches:
++        net.zero_grad()
++        hidden = net[0](X)
++        out = net[2](net[1](hidden))
++        hidden.retain_grad(), out.retain_grad()
++        torch.nn.functional.mse_loss(out.squeeze(-1), y).backward()
++        for name, value in (("0", hidden), ("2", out)):
++            grads = [value.grad, net[int(name)].weight.grad, net[int(name)].bias.grad]
++            want[name].append([f(g) for g in grads for f in (torch.norm, lambda g: g.abs().mean(), lambda g: g.abs().max())]
++                              + [value.mean(), value.std(), (value == 0).float().mean()])
++    diag._curves._sums, diag._curves._sizes = {}, []                     # the passes above went through the hooks
++    for epoch in range(2):
++        one_epoch(diag, net, epoch, batches, val_loss=2.0 - epoch)
++    keys = [f"{q}_grad_{k}" for q in ("output", "weight", "bias") for k in ("l2", "mean_abs", "batch_max_abs")] + [
++        "train_output_mean", "train_output_std", "train_output_zero_fraction"]
++    block = diag._curves.block()
++    for name, rows in want.items():
++        for at, key in enumerate(keys):
++            value = float(sum(float(row[at]) for row in rows) / len(rows))
++            assert block["layers"][name][key] == pytest.approx([value, value], rel=1e-5, abs=1e-9), (name, key)
++        weight = net[int(name)].weight.detach().double().numpy()
++        for key, value in (("mean", weight.mean()), ("std", weight.std()), ("min", weight.min()), ("max", weight.max()),
++                           ("l2", np.linalg.norm(weight))):
++            assert block["layers"][name][f"weight_{key}"] == pytest.approx([value] * 2, rel=1e-5)
++        counts = [int(c) for c in block["weight_histograms"]["counts"][name]["weight"][1].split()]
++        assert counts == np.histogram(weight, bins=32)[0].tolist()
++        assert sum(counts) == block["weight_histograms"]["elements"][name]["weight"] == weight.size
++    assert "dead_unit_pct" in block["layers"]["0"] and "dead_unit_pct" not in block["layers"]["2"]
++    assert block["batches"] == [{"from_round": 0, "count": 3, "sizes": [[8, 2], [3, 1]]}]      # the same in both epochs
++    assert block["states"] == {"terminal": {"round": 1, "epoch_number": 2}, "restored_best": {"round": 1, "epoch_number": 2}}
++    assert not block["gaps"] and not block["faults"] and set(block["layers"]["0"]) == set(td.NN_LAYER_FIGURES)
++
++
++def test_a_missing_or_nonfinite_batch_is_a_gap_and_is_counted(tmp_path):
++    import torch
++    net = small_net(bias=False)
++    diag = nn_with_curves(net)
++    good = (torch.rand(4, 3), torch.rand(4))
++    one_epoch(diag, net, 0, [good, (torch.full((4, 3), float("nan")), torch.rand(4))], val_loss=float("nan"))
++    one_epoch(diag, net, 1, [good, good])
++    net.train()
++    net(good[0])                                                         # a batch without a backward pass
++    one_epoch(diag, net, 2, [good])
++    report = json.loads(Path(diag.save(str(tmp_path / "r.json"))).read_text())
++    block, first = report["training_curves"], report["training_curves"]["layers"]["0"]
++    assert [v is None for v in first["output_grad_l2"]] == [v is None for v in first["weight_grad_l2"]] == [True, False, True]
++    assert [v is None for v in first["train_output_zero_fraction"]] == [True, False, False]
++    assert first["dead_unit_pct"][0] is None and None not in first["weight_l2"]
++    assert block["val_loss"] == [None, 1.0, 1.0] and block["states"]["restored_best"]["round"] == 1
++    assert block["gaps"]["0.output_grad_l2"] == {"count": 2, "first_round": 0} and block["gaps"]["val_loss"]["count"] == 1
++    assert not any(k.startswith("bias_") for k in first) and "bias_grad_l2" in block["layers"]["2"]
++
++
++def test_weights_that_have_no_histogram_still_have_their_figures():
++    import torch
++    net = small_net()
++    with torch.no_grad():
++        net[0].weight.fill_(1e30)
++        net[0].weight[0, 0] = float(np.nextafter(np.float32(1e30), np.float32(2e30)))
++        net[2].weight.fill_(1e30)                                        # numpy cannot part value +- 0.5 into 32 bins
++    diag = nn_with_curves(net)
++    diag.on_round_end(0, 1.0, 1.0)
++    block = diag._curves.block()
++    assert block["layers"]["2"]["weight_max"] == [1e30]
++    assert block["weight_histograms"]["counts"]["2"]["weight"] == [None] and block["gaps"]["2.weight_histogram"]["count"] == 1
++    assert block["faults"]["weight_histograms"]["count"] >= 1 and "weight_statistics" not in block["faults"]
++
++
++def made_up_curves(rounds, elements=99999, layers=4):
++    """A record as large as they get: long numbers, full histograms."""
++    curves, rng = td.TrainingCurves(), np.random.RandomState(0)
++    curves.columns = {"round": list(range(rounds)), "learning_rate": [0.0012345678901234567] * rounds,
++                      "train_loss": rng.rand(rounds).tolist(), "val_loss": rng.rand(rounds).tolist()}
++    curves.rounds_run, curves._last, curves._best = rounds, rounds - 1, rounds // 2 + 1
++    curves.loss = {"function": "MSELoss", "reduction": "mean"}
++    curves.batches = [{"from_round": 0, "count": 4, "sizes": [[64, 3], [48, 1]]}]
++    text = " ".join([str(elements // 32)] * 31 + [str(elements - 31 * (elements // 32))])
++    for at in range(layers):
++        name = f"network.{4 * at}"
++        curves.layers[name] = {k: [float(f"{v:.6g}") for v in rng.rand(rounds) / 1000] for k in td.NN_LAYER_FIGURES}
++        curves.histograms[name] = {part: [text] * rounds for part in ("weight", "bias")}
++        curves.elements[name] = {"weight": elements, "bias": elements}
++    return curves
++
++
++@pytest.mark.parametrize("rounds", [500, 5000])
++def test_the_record_stays_in_its_limit_and_the_losses_are_never_thinned(rounds):
++    block = made_up_curves(rounds).block()
++    assert len(json.dumps({"training_curves": block}, indent=2)) <= td.TRAINING_CURVES_MAX_BYTES < 2 * 1024 * 1024
++    assert len(block["round"]) == len(block["train_loss"]) == len(block["val_loss"]) == rounds and block["every_round"]
++    hist = block["weight_histograms"]
++    assert block["layer_stride"] == 1 if rounds == 500 else block["layer_stride"] > 1          # the histograms go first
++    for stride, held in ((hist["stride"], hist["rounds"]), (block["layer_stride"], block["layer_rounds"])):
++        assert held == [r for r in range(rounds) if r % stride == 0 or r in (rounds // 2 + 1, rounds - 1)]
++    assert all(len(v) == len(block["layer_rounds"]) for layer in block["layers"].values() for v in layer.values())
++    assert all(len(v) == len(hist["rounds"]) for layer in hist["counts"].values() for v in layer.values())
++
++
++def test_the_output_gradients_go_last():
++    """Owner 2026-12-19, X-B128C-CURVES R1 Q1: the histograms give way first, then the parameters' gradients, and only
++    then the output gradients. Beta's case: 1,000 rounds, four layers."""
++    seen = {}
++    for rounds in (700, 1000, 5000):
++        block = made_up_curves(rounds).block()
++        assert len(json.dumps({"training_curves": block}, indent=2)) <= td.TRAINING_CURVES_MAX_BYTES
++        for layer in block["layers"].values():
++            assert len(layer["output_grad_l2"]) == len(block["layer_rounds"])
++            held = [k for k in layer if k.startswith(("weight_grad_", "bias_grad_"))]
++            assert held == ([] if "layer_figures_left_out" in block else td.PARAMETER_GRADIENTS)
++        seen[rounds] = ("layer_figures_left_out" in block, block["layer_stride"] > 1, block["weight_histograms"]["stride"] > 1)
++        if rounds == 1000:
++            assert block["layer_rounds"] == list(range(1000))                       # every output observation
++            told = block["layer_figures_left_out"]
++            assert told["figures"] == td.PARAMETER_GRADIENTS and "over its limit" in told["reason"]
++    assert seen == {700: (False, False, True), 1000: (True, False, True), 5000: (True, True, True)}
++
++
++def test_a_fault_is_told_in_the_record_and_the_losses_are_still_there(tmp_path, monkeypatch):
++    diag = nn_with_curves()
++    monkeypatch.setattr(diag._curves, "_parameters", lambda *a: 1 / 0)
++    monkeypatch.setattr(diag._curves, "parameter_gradients", lambda: 1 / 0)
++    diag.on_backward_end()
++    for epoch in range(12):
++        diag.on_round_end(epoch, 1.0 / (epoch + 1), 2.0, learning_rate=0.1)
++    report = json.loads(Path(diag.save(str(tmp_path / "r.json"))).read_text())
++    block = report["training_curves"]
++    assert block["round"] == list(range(12)) and block["every_round"]
++    assert block["learning_rate"] == [0.1] * 12 and block["layers"]["0"]["weight_l2"] == [None] * 12
++    assert block["faults"]["weight_statistics"]["count"] == 24 and block["faults"]["parameter_gradients"]["count"] == 1
++    assert report["round_data_sample"] == [
++        {"round": r, "train_loss": 1.0 / (r + 1), "val_loss": 2.0, "learning_rate": 0.1} for r in range(2, 12)]
++
++
++def test_an_epoch_that_breaks_off_is_in_no_list_and_the_others_are_whole(monkeypatch):
++    diag = nn_with_curves()
++    figures = dict(td.NN_LAYER_FIGURES)
++
++    class BreaksHalfWay(dict):
++        def __iter__(self):
++            for at, key in enumerate(figures):
++                if at == 5:
++                    raise RuntimeError("half an epoch")
++                yield key
++    for epoch in range(3):
++        with monkeypatch.context() as patch:
++            if epoch == 1:
++                patch.setattr(td, "NN_LAYER_FIGURES", BreaksHalfWay(figures))
++                diag._curves._sizes = [4]           # a batch size that only the broken epoch has
++            diag.on_round_end(epoch, 1.0, 2.0 - epoch, learning_rate=0.1)
++    block = diag._curves.block()
++    assert block["round"] == block["layer_rounds"] == [0, 2] and block["rounds_run"] == 3 and not block["every_round"]
++    assert block["batches"] == [{"from_round": 0, "count": 0, "sizes": []}]
++    assert all(len(block[key]) == 2 for key in ("train_loss", "val_loss", "learning_rate"))
++    assert all(len(v) == 2 for layer in block["layers"].values() for v in layer.values())
++    assert all(len(v) == 2 for layer in block["weight_histograms"]["counts"].values() for v in layer.values())
++    assert block["gaps"]["0.output_grad_l2"] == {"count": 2, "first_round": 0}       # the lists' own gaps, no others
++    assert block["faults"]["curves"] == {"count": 1, "first_error": "RuntimeError: half an epoch"}
++
++
++def test_an_error_in_a_layer_hook_is_told_in_faults(monkeypatch):
++    import torch
++    net = small_net()
++    diag = nn_with_curves(net)
++    monkeypatch.setattr(diag._curves, "batch", lambda *a, **k: 1 / 0)
++    one_epoch(diag, net, 0, [(torch.rand(4, 3), torch.rand(4))])
++    faults = diag._curves.block()["faults"]
++    assert {k: v["count"] for k, v in faults.items()} == {"forward_hook": 2, "backward_hook": 2}
++    assert faults["forward_hook"]["first_error"].startswith("ZeroDivisionError")
++
++
++def test_both_batch_paths_call_the_gradient_reader_between_backward_and_step():
++    lines = [line.split("#")[0].strip() for line in (REPO / "train_single_trial.py").read_text().splitlines()]
++    at = [i for i, line in enumerate(lines) if line == "loss.backward()"]
++    assert len(at) == 2                                                  # the whole batch, and small batches
++    for i in at:
++        assert lines[i + 1:i + 4] == ["if _nn_diag is not None:", "_nn_diag.on_backward_end()", "optimizer.step()"]
++
++
++class Refuses(dict):
++    def __setitem__(self, key, value):
++        raise RuntimeError("hook broke")
++
++
++@pytest.mark.parametrize("broken", [False, True])
++def test_the_hooks_change_nothing_and_a_broken_one_does_not_reach_the_net(broken):
++    """One backward pass, no optimiser step."""
++    import torch
++    from models.wrappers.neural_net_wrapper import SurvivorQualityNet
++    torch.manual_seed(1)
++    model, X = SurvivorQualityNet(5, [6, 4], 0.3), torch.rand(20, 5)
++    with torch.no_grad():
++        model.network[0].weight[2] = 0.0                                    # unit 2 of the first layer is dead
++        model.network[0].bias[2] = 0.0
++    diag = td.NNDiagnostics(diagnostics_level="full", training_curves=True)
++    diag.set_gradient_probe(X[:8], torch.zeros(8), torch.nn.MSELoss())
++    if broken:
++        diag._curves.dead_units = Refuses()
++    diag.attach(model)
++    model.train()
++    model(X).pow(2).mean().backward()
++    before = [p.grad.clone() for p in model.parameters()]
++    diag.on_backward_end()
++    assert not diag._curves.dead_units and not diag._curves.faults       # only the validation pass counts
++    grads = before
++    state = {k: v.clone() for k, v in model.state_dict().items()}
++    for training in (False, True):
++        model.eval()
++        model(X)
++        model.train(training)
++        rng = torch.get_rng_state()
++        diag.on_round_end(0, 1.0, 1.0)
++        assert torch.equal(rng, torch.get_rng_state()) and model.training is training
++    assert all(torch.equal(g, p.grad) for g, p in zip(grads, model.parameters()))
++    assert all(torch.equal(v, model.state_dict()[k]) for k, v in state.items())
++    first = diag._curves.layers["network.0"]
++    assert first["weight_grad_l2"][0] == pytest.approx(float(grads[0].norm()), rel=1e-5)
++    assert first["weight_grad_l2"][1] is None                            # no training batch in the second round
++    if broken:
++        assert "hook broke" in diag._curves.faults["dead_units"]["first_error"]
++        assert first["dead_unit_pct"] == [None, None]
++    else:
++        assert not diag._curves.faults and first["dead_unit_pct"][0] >= 100 / 6 - 1e-3
++    diag.detach()
++    assert not any(m._forward_hooks or m._backward_hooks for m in model.modules())
++
++
++def small_disk(folder, room):
++    """open() for a disk with `room` bytes under `folder`: what does not fit is cut off with an error."""
++    def opener(path, mode="r", *a, **k):
++        f = open(path, mode, *a, **k)
++        real = f.write
++
++        class File:
++            __enter__, __exit__ = (lambda s: s), (lambda s, *x: f.close())
++
++            def __getattr__(self, name):
++                return getattr(f, name)
++
++            def write(self, data):
++                f.flush()
++                free = max(0, room - sum(p.stat().st_size for p in folder.rglob("*") if p.is_file()))
++                real(data[:free])
++                if len(data) > free:
++                    raise OSError(28, "No space left on device")
++        return File() if "w" in mode else f
++    return opener
++
++
++@pytest.mark.parametrize("bound", [False, True])
++def test_on_a_small_disk_every_copy_of_the_report_is_whole(tmp_path, monkeypatch, bound):
++    outcomes = set()
++    off = td.NNDiagnostics(diagnostics_level="full")
++    off._layer_names = ["0", "2"]
++    off.save(str(tmp_path / "off.json"))
++    for room in range(6_000, 90_000, 4_000):
++        folder = tmp_path / str(room)
++        (folder / "s").mkdir(parents=True)
++        diag = nn_with_curves()
++        diag._curves.columns["round"] = list(range(1500))
++        with monkeypatch.context() as patch:
++            patch.setattr(td, "open", small_disk(folder, room), raising=False)
++            if bound:
++                diag.save_bound(str(folder / "s/r.json"), [str(folder / "a.json"), str(folder / "b.json")], {})
++            else:
++                diag.save(str(folder / "a.json"))
++                shutil.copyfile(folder / "a.json", folder / "b.json")         # the worker's canonical copy
++        files = [p for p in folder.rglob("*") if p.is_file()]
++        assert sum(p.stat().st_size for p in files) <= room and {p.suffix for p in files} == {".json"}
++        texts = {p.read_text() for p in files}
++        assert len(texts) == 1
++        report = json.loads(texts.pop())
++        if "training_curves" not in report:                      # the report of the switch off, nothing more
++            main = json.loads((tmp_path / "off.json").read_text())
++            assert {**report, "generated_at": 0} == {**main, "generated_at": 0}
++        outcomes.add("training_curves" in report)
++    assert outcomes == {True, False}
++
++
++@pytest.mark.parametrize("rounds, whole", [(30, True), (800, True), (6000, False)])
++def test_trees_above_500_rounds_are_whole_and_the_old_fields_stay(monkeypatch, rounds, whole):
++    def curves(model, kind, *data, max_points=500, lgb_val_record=None):
++        points, stride = td._stage_points(rounds, max_points)
++        loss = [1.0 / p for p in points]
++        return {"rounds": [p - 1 for p in points], "train": loss, "val": loss, "used_rounds": rounds,
++                "rounds_run": rounds, "stride": stride, "source": "made up"}
++    monkeypatch.setattr(td, "tree_curves", curves)
++    monkeypatch.setattr(td, "tree_importance", lambda *a: (np.zeros(2), "gain"))
++    X, y = np.random.RandomState(0).rand(6, 2), np.zeros(6)
++    off, on = (td.build_tree_diagnostics_full(object(), "catboost", X, y, X, y, options=o)
++               for o in ({}, {"training_curves": True}))
++    old, new = off.get_report(), on.get_report()
++    assert new["diagnostics_settings"].pop("training_curves") is True
++    assert old == new
++    block = on._curves.block()
++    assert (block["every_round"], block["rounds_run"]) == (whole, rounds)
++    assert block["round"] == list(range(rounds)) if whole else block["round_stride"] == 2
++
++
++def test_a_fault_in_the_tree_curves_leaves_the_report(monkeypatch, tmp_path):
++    diag = td.TrainingDiagnostics.create("xgboost", diagnostics_level="full", training_curves=True)
++    monkeypatch.setattr(diag._curves, "block", lambda: 1 / 0)
++    report = json.loads(Path(diag.save(str(tmp_path / "r.json"))).read_text())
++    assert report["status"] == "partial" and "ZeroDivisionError" in str(report["training_curves"]["faults"])
++
++
++# ---- off, the output gradients alone, both (owner 2026-12-19, X-DESIGN-1219 R1 Q2) ------------------
++def small_loop(mode, sizes):
++    """A loop of its own with dropout, Adam, early stopping and the best epoch put back: all that it computed, as bytes.
++    `output`: the reader of the parameters' gradients is passed by, here in the test only; there is no switch for it."""
++    import io
++    import torch
++    torch.manual_seed(5)
++    X, y = torch.rand(6, 3), torch.rand(6)
++    net = torch.nn.Sequential(torch.nn.Linear(3, 8), torch.nn.ReLU(), torch.nn.Dropout(0.3), torch.nn.Linear(8, 1))
++    step, loss_of = torch.optim.Adam(net.parameters(), lr=0.05), torch.nn.MSELoss()
++    diag = td.NNDiagnostics(diagnostics_level="full", training_curves=mode != "off")
++    diag.attach(net)
++    if mode == "output":
++        diag._curves.parameter_gradients = lambda: None
++    seen, best, kept, waited = [], float("inf"), None, 0
++
++    def state():
++        out = io.BytesIO()
++        torch.save([net.state_dict(), step.state_dict(), torch.get_rng_state()], out)
++        return out.getvalue()
++    for epoch in range(40):
++        net.train()
++        for rows in torch.randperm(6).split(sizes):
++            step.zero_grad()
++            loss = loss_of(net(X[rows]).squeeze(-1), y[rows])
++            loss.backward()
++            diag.on_backward_end()
++            step.step()
++            seen.append(loss.item())
++        net.eval()
++        with torch.no_grad():
++            val = loss_of(net(X).squeeze(-1), 1 - y).item()          # gets worse as the net learns y: an early stop
++        diag.on_round_end(epoch, loss.item(), val, learning_rate=0.05)
++        seen += [val, state()]
++        if val < best:
++            best, waited, kept = val, 0, (epoch, {k: v.clone() for k, v in net.state_dict().items()})
++        else:
++            waited += 1
++        if waited == 3:
++            break
++    diag.detach()
++    net.load_state_dict(kept[1])
++    with torch.no_grad():
++        seen += [kept[0], epoch, state(), net(X).numpy().tobytes()]
++    assert epoch < 39 and not any(m._forward_hooks or m._backward_hooks for m in net.modules())
++    return seen, diag._curves and diag._curves.block()
++
++
++def three_ways(blocks):
++    """What the two recorders hold: the output gradients both, the parameters' gradients only the last one."""
++    output, both = blocks
++    for name, layer in both["layers"].items():
++        assert layer["output_grad_l2"] == output["layers"][name]["output_grad_l2"] and None not in layer["output_grad_l2"]
++        assert None not in layer["weight_grad_l2"] and set(output["layers"][name]["weight_grad_l2"]) == {None}
++
++
++@pytest.mark.parametrize("sizes", [6, 4])
++def test_off_output_alone_and_both_compute_the_same_in_a_small_loop(sizes):
++    """The whole batch, and small batches with a short tail (4 + 2)."""
++    off, output, both = (small_loop(mode, sizes) for mode in ("off", "output", "both"))
++    assert off[0] == output[0] == both[0] and off[1] is None
++    three_ways((output[1], both[1]))
++
++
++# ---- small trainings (not run on the Kamrui) --------------------------------------------------------
++def made_up(folder):
++    rng = np.random.RandomState(3)
++    X = rng.rand(300, 12).astype(np.float32)
++    X[:, 11] = 1.0
++    y = (X[:, 0] + 0.3 * X[:, 1] ** 2 + 0.05 * rng.rand(300)).astype(np.float32)
++    path = Path(folder) / "made_up.npz"
++    np.savez(path, X_train=X[:240], y_train=y[:240], X_val=X[240:], y_val=y[240:],
++             feature_names=np.array([f"made_up_{i}" for i in range(12)]))
++    return path
++
++
++def model_bytes(path, family):
++    """The model file. CatBoost stamps an id and the finish time (whose length varies) into every file; both are
++    given one fixed value."""
++    if family == "catboost":
++        import catboost
++        model = catboost.CatBoostRegressor().load_model(str(path))
++        for key in ("model_guid", "train_finish_time"):
++            assert model.get_metadata()[key]
++            model.get_metadata()[key] = "-"
++        path = Path(path).with_suffix(".same_stamps.cbm")
++        model.save_model(str(path))
++    return Path(path).read_bytes()
++
++
++def fit(code, folder, family, data, *extra, rounds=30, before=""):
++    """`before`: lines that run in front of the program. train_single_trial.py of `code` with fixed seeds. (model bytes, report without times, RNG state, seconds)"""
++    folder = Path(folder)
++    folder.mkdir(parents=True)
++    params = {"epochs": rounds, "n_estimators": rounds, "hidden_layers": [32, 16], "batch_size": 64,
++              "early_stopping_patience": rounds}
++    env = dict(os.environ, CUDA_VISIBLE_DEVICES="", OMP_NUM_THREADS="2", MKL_NUM_THREADS="2",
++               OPENBLAS_NUM_THREADS="2")
++    done = subprocess.run(
++        [sys.executable, "-B", "-c", before + ONE_THREAD.get(family, "") + SEEDED, str(code), str(Path(code) / "train_single_trial.py"),
++         "--model-type", family, "--data-path", str(data), "--params", json.dumps(params), "--save-model",
++         "--model-output-dir", "out", "--enable-diagnostics", "--diagnostics-level", "full",
++         "--diagnostics-run-id", "r1", "--diagnostics-run-started-at", "t", *extra],
++        cwd=folder, env=env, capture_output=True, text=True, timeout=300)
++    assert done.returncode == 0, done.stderr[-2000:]
++    lines = done.stdout.strip().splitlines()
++    result = json.loads(next(x for x in lines if x.startswith("{")))
++    report = json.loads((folder / f"diagnostics_outputs/{family}_diagnostics.json").read_text())
++    report.pop("generated_at")
++    return (model_bytes(folder / result["checkpoint_path"], family), report,
++            next(x for x in lines if x.startswith("RNG")), result["duration"])
++
++
++NN = ("--normalize-features", "--use-leaky-relu", "--batch-mode")
++
++
++OUTPUT_ALONE = ("import sys\nsys.path.insert(0, sys.argv[1])\nimport training_diagnostics\n"
++                "training_diagnostics.TrainingCurves.parameter_gradients = lambda self: None\n")
++
++
++@pytest.mark.parametrize("batch", ["full", "mini"])
++def test_fit_is_the_same_off_output_alone_and_both(tmp_path, batch):
++    """The three-way comparison on the real program of Step 5's neural net."""
++    data, on = made_up(tmp_path), "--training-curves"
++    off, output, both = (fit(REPO, tmp_path / name, "neural_net", data, *NN, batch, *more, before=before) for name, more, before in (
++        ("off", (), ""), ("output", (on,), OUTPUT_ALONE), ("both", (on,), "")))
++    blocks = [run[1].pop("training_curves") for run in (output, both)]
++    for run in (output, both):
++        assert run[1]["diagnostics_settings"].pop("training_curves") is True
++        assert run[:3] == off[:3]                                    # model file, the whole old report, random state
++    assert blocks[0]["val_loss"] == blocks[1]["val_loss"] and blocks[0]["states"] == blocks[1]["states"]
++    three_ways(blocks)
++
++
++@pytest.mark.parametrize("family, extra", [("neural_net", (*NN, "full")), ("neural_net", (*NN, "mini")),
++                                           ("xgboost", ()), ("lightgbm", ()), ("catboost", ())])
++def test_fit_is_the_same_on_and_off(tmp_path, family, extra):
++    data = made_up(tmp_path)
++    model, off, rng, _ = fit(REPO, tmp_path / "off", family, data, *extra)
++    model_on, on, rng_on, _ = fit(REPO, tmp_path / "on", family, data, *extra, "--training-curves")
++    assert model_on == model and rng_on == rng
++    block = on.pop("training_curves")
++    assert on["diagnostics_settings"].pop("training_curves") is True
++    assert on == off                                                 # every old field, the ten-round sample too
++    assert block["every_round"] and not block["faults"]
++    assert block["val_loss"][-10:] == [r["val_loss"] for r in off["round_data_sample"]]
++    if family == "neural_net":
++        assert not block["gaps"] and block["layer_stride"] == block["weight_histograms"]["stride"] == 1
++        assert all(len(v) == block["rounds_run"] for layer in block["layers"].values() for v in layer.values())
++        assert block["loss"] == {"function": "MSELoss", "reduction": "mean"}
++        sizes = [[240, 1]] if extra[-1] == "full" else [[64, 3], [48, 1]]
++        assert block["batches"] == [{"from_round": 0, "count": sum(n for _, n in sizes), "sizes": sizes}]
++        import io
++        import torch
++        kept = torch.load(io.BytesIO(model), weights_only=False, map_location="cpu")
++        best = block["states"]["restored_best"]
++        assert best == {"round": off["training_summary"]["best_val_round"], "epoch_number": kept["best_epoch"]}
++        assert block["states"]["terminal"]["round"] == block["rounds_run"] - 1
++        for name, layer in block["layers"].items():                       # the saved model is the best epoch
++            weight = kept["state_dict"][f"{name}.weight"].double().numpy()
++            assert layer["weight_l2"][best["round"]] == pytest.approx(np.linalg.norm(weight), rel=1e-5)
++            assert block["weight_histograms"]["counts"][name]["weight"][best["round"]] == " ".join(
++                str(c) for c in np.histogram(weight, bins=32)[0])
++            assert len(set(layer["weight_l2"])) > 1 and all(v > 0 for v in layer["weight_grad_l2"])
+diff --git a/tests/test_watcher_loop_lane_a.py b/tests/test_watcher_loop_lane_a.py
+index 146a75a..ef80b5a 100644
+--- a/tests/test_watcher_loop_lane_a.py
++++ b/tests/test_watcher_loop_lane_a.py
+@@ -2028,6 +2028,7 @@ def g47_step5_checked_before_it_runs():
+     w = FakeWatcher(f["root"])
+     rc = approve(f, cdir.name, "req-1", watcher=w)
+     check(rc == 0 and [s for s, _ in w.calls] == [3, 5, 6], "FIX", f"control: {rc} {w.calls and [s for s, _ in w.calls]}")
++    check(not any("training_curves" in p for _, p in w.calls), "G47", "[B128 c] a real replay got the practice switch")
+     return out
+ 
+ 
+diff --git a/train_single_trial.py b/train_single_trial.py
+index 123d359..3f88b60 100644
+--- a/train_single_trial.py
++++ b/train_single_trial.py
+@@ -741,6 +741,8 @@ def train_neural_net(X_train, y_train, X_val, y_val, params: dict, save_path: st
+             preds = model(X_train_t)
+             loss = criterion(preds, y_train_t)
+             loss.backward()
++            if _nn_diag is not None:
++                _nn_diag.on_backward_end()  # [B128 c] reads only
+             optimizer.step()
+             _epoch_train_loss = loss.item()
+             _epoch_batches = 1
+@@ -753,6 +755,8 @@ def train_neural_net(X_train, y_train, X_val, y_val, params: dict, save_path: st
+                 preds = model(batch_X)
+                 loss = criterion(preds, batch_y)
+                 loss.backward()
++                if _nn_diag is not None:
++                    _nn_diag.on_backward_end()  # [B128 c] reads only
+                 optimizer.step()
+                 _epoch_train_loss += loss.item()
+                 _epoch_batches += 1
+@@ -1061,6 +1065,9 @@ def main():
+     parser.add_argument('--gradient-probe-rows', type=int, default=512,
+                         help='[CH14-DIAG CD-03] rows of the fixed training slice for the NN '
+                              'eval-mode input-gradient probe (level full; 0 = no probe)')
++    parser.add_argument('--training-curves', action='store_true',
++                        help='[B128 c] record every round in the Chapter 14 report: losses, neural net gradient and '
++                             'activation figures and weight statistics for each layer and epoch (level full; default off)')
+     # [CH14-DIAG wave 2] level full only (same names as meta_prediction_optimizer_anti_overfit.py)
+     parser.add_argument('--diagnostics-run-id', type=str, default=None,
+                         help='[CH14-DIAG CD-07] run id stamped into the report')
+@@ -1171,6 +1178,8 @@ def main():
+             'unused_gradient_epsilon': args.unused_gradient_epsilon,
+             'feature_manifest': args.feature_manifest,
+         }
++        if args.training_curves:  # [B128 c]
++            _diag_opts['training_curves'] = True
+ 
+     # [W3] binding request: final NN model only; absent = the call below is exactly as before
+     _w3_kw = {}
+diff --git a/training_diagnostics.py b/training_diagnostics.py
+index 1d75c96..d4a6cb4 100644
+--- a/training_diagnostics.py
++++ b/training_diagnostics.py
+@@ -291,6 +291,266 @@ def w3_sidecar_block(rec: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+                                     "checkpoint_file", "checkpoint_sha256", "report_file", "report_sha256")}
+ 
+ 
++# =============================================================================
++# [B128 c] Full training curves (owner 2026-12-09 8:46 AM: a switch, default off). Acts at level 'full' only.
++# What the neural net's part holds: design of 2026-12-19, docs/exchange/*/X-DESIGN-1219_R1_*, section Q2.
++# Off: nothing below runs and the report is unchanged. On: the report gains the block 'training_curves'.
++# It only reads: no random number, no gradient or weight changed. A fault is told in the block's 'faults'.
++# =============================================================================
++TRAINING_CURVES_SCHEMA = "tfm.training_curves.v2"
++TRAINING_CURVES_MAX_ROUNDS = 5000
++# The console refuses a record above 2 MiB; the rest of the report and of the record needs the difference.
++TRAINING_CURVES_MAX_BYTES = 2 * 1024 * 1024 - 160 * 1024
++FIGURE_DIGITS = 6                             # significant digits of layer figures; losses are never rounded
++WEIGHT_HISTOGRAM_BINS = 32
++REPORT_COPIES = 3                             # staged, family and canonical file: all hold the same text
++_OUT = "the loss gradient at the layer's output"
++_EACH = "; mean over the epoch's training batches, each batch counts the same"
++NN_LAYER_FIGURES = {
++    "output_grad_l2": f"L2 norm of {_OUT}{_EACH}",
++    "output_grad_mean_abs": f"mean absolute value of {_OUT}{_EACH}",
++    "output_grad_batch_max_abs": f"mean of batch maxima: largest absolute value of {_OUT}{_EACH}",
++    **{f"{part}_grad_{key}": f"{words} of the loss gradient of the layer's {part}, after backward and before the "
++                             f"optimizer step{_EACH}"
++       for part in ("weight", "bias")
++       for key, words in (("l2", "L2 norm"), ("mean_abs", "mean absolute value"),
++                          ("batch_max_abs", "mean of batch maxima: largest absolute value"))},
++    "train_output_mean": f"mean of the layer's output in the training passes{_EACH}",
++    "train_output_std": f"standard deviation (n - 1) of the layer's output in the training passes{_EACH}",
++    "train_output_zero_fraction": f"share, 0 to 1, of the layer's output that is exactly 0 in the training passes{_EACH}",
++    "dead_unit_pct": "percent of units whose activation input is <= 0 on every row of the validation pass; "
++                     "left out for a layer that no activation follows",
++    **{f"{part}_{key}": f"{words} of the layer's {part} at the end of the epoch"
++       for part in ("weight", "bias")
++       for key, words in (("mean", "mean"), ("std", "standard deviation (n)"), ("min", "smallest value"),
++                          ("max", "largest value"), ("l2", "L2 norm"))},
++}
++
++PARAMETER_GRADIENTS = [key for key in NN_LAYER_FIGURES if key.startswith(("weight_grad_", "bias_grad_"))]
++
++
++class TrainingCurves:
++    """Every round of one training; for the neural net also every layer's figures of each epoch. No tensor is kept."""
++
++    def __init__(self, max_rounds: int = TRAINING_CURVES_MAX_ROUNDS, max_bytes: int = TRAINING_CURVES_MAX_BYTES):
++        self.max_rounds = max_rounds
++        self.max_bytes = max_bytes
++        self.columns: Dict[str, List[Any]] = {"round": [], "train_loss": [], "val_loss": []}
++        self.layers: Dict[str, Dict[str, List[Any]]] = {}
++        self.histograms: Dict[str, Dict[str, List[Any]]] = {}
++        self.elements: Dict[str, Dict[str, int]] = {}
++        self.batches: List[Dict[str, Any]] = []
++        self.loss: Dict[str, Any] = {}
++        self.dead_units: Dict[str, float] = {}     # filled by the activation hooks, read once an epoch
++        self.no_activation: List[str] = []
++        self.rounds_run = 0
++        self.round_stride = 1
++        self.gaps: Dict[str, Dict[str, int]] = {}
++        self.faults: Dict[str, Dict[str, Any]] = {}
++        self._modules: List[Tuple[str, Any]] = []
++        self._best_loss = float("inf")
++        self._best = self._last = None
++        self._sizes: List[int] = []                # this epoch's training batches
++        self._sums: Dict[Tuple[str, str], List[float]] = {}   # this epoch: (layer, figure) -> [sum, batches]
++        self._param_sum = None
++        self._param_batches = 0
++
++    def fault(self, where: str, error: Exception) -> None:
++        entry = self.faults.setdefault(
++            where, {"count": 0, "first_error": f"{type(error).__name__}: {error}"[:300]})
++        entry["count"] += 1
++
++    def attach(self, diag: "NNDiagnostics", modules: List[Tuple[str, Any]]) -> None:
++        self._modules = modules
++        self.no_activation = list(diag._dead_unit_no_activation)
++
++    def batch(self, layer: str, figures: Dict[str, float], rows: Optional[int] = None) -> None:
++        """One training batch, numbers the hooks have already reduced. `rows`: the first layer tells the batch size."""
++        if rows is not None:
++            self._sizes.append(int(rows))
++        for key, value in figures.items():
++            held = self._sums.setdefault((layer, key), [0.0, 0])
++            held[0] += value
++            held[1] += 1
++
++    def parameter_gradients(self) -> None:
++        """After backward, before the step. Reduced and summed on the device, brought over once an epoch."""
++        import torch
++        row = []
++        for _, module in self._modules:
++            for part in ("weight", "bias"):
++                grad = getattr(getattr(module, part), "grad", None)
++                if grad is None:
++                    row.extend([torch.full((), float("nan"), device=module.weight.device)] * 3)
++                else:
++                    size = grad.detach().abs()
++                    row.extend([grad.detach().norm(), size.mean(), size.max()])
++        row = torch.stack(row).double()
++        self._param_sum = row if self._param_sum is None else self._param_sum + row
++        self._param_batches += 1
++
++    def _parameters(self, name: str, module: Any) -> Tuple[Dict[str, float], Dict[str, str]]:
++        """One layer's weight and bias at the end of the epoch: figures, and the histograms as text."""
++        figures, histograms = {}, {}
++        for part in ("weight", "bias"):
++            tensor = getattr(module, part)
++            if tensor is None:
++                continue
++            a = tensor.detach().cpu().double().numpy().ravel()
++            self.elements.setdefault(name, {})[part] = int(a.size)
++            if not np.isfinite(a).all():
++                continue
++            low, high = float(a.min()), float(a.max())
++            figures.update({f"{part}_mean": float(a.mean()), f"{part}_std": float(a.std()), f"{part}_min": low,
++                            f"{part}_max": high, f"{part}_l2": float(np.sqrt(np.dot(a, a)))})
++            try:
++                counts = np.histogram(a, bins=WEIGHT_HISTOGRAM_BINS, range=(low, high))[0]
++                histograms[part] = " ".join(str(int(c)) for c in counts)
++            except Exception as e:                 # a range too narrow or too wide for 32 bins
++                self.fault("weight_histograms", e)
++        return figures, histograms
++
++    def _gap(self, what: str, round_num: int) -> None:
++        self.gaps.setdefault(what, {"count": 0, "first_round": round_num})["count"] += 1
++
++    def nn_round(self, diag: "NNDiagnostics", snapshot: Dict[str, Any]) -> None:
++        """One epoch. A figure missing in one batch, or not a finite number, is a gap (null) and is counted.
++        The epoch goes into the lists at the end, whole: an error on the way leaves it out of all of them."""
++        epoch, val_loss = snapshot["round"], snapshot["val_loss"]
++        self.rounds_run += 1
++        self._last = epoch
++        if val_loss < self._best_loss:             # the training loop's own rule
++            self._best_loss, self._best = val_loss, epoch
++        sizes, sums, param_sum, param_batches = self._sizes, self._sums, self._param_sum, self._param_batches
++        self._sizes, self._sums, self._param_sum, self._param_batches = [], {}, None, 0
++        dead = dict(self.dead_units) if np.isfinite(val_loss) else {}
++        self.dead_units.clear()
++        if len(self.columns["round"]) >= self.max_rounds:
++            return
++        gaps: List[str] = []
++        new: List[Tuple[Dict[str, Any], Tuple[str, ...], Any]] = [(self.columns, ("round",), epoch)]
++
++        def finite(what, value, digits=None):
++            if value is None or not np.isfinite(value):
++                gaps.append(what)
++                return None
++            return float(value) if digits is None else float(f"{value:.{digits}g}")
++        for key in ("train_loss", "val_loss", "learning_rate"):
++            new.append((self.columns, (key,), finite(key, snapshot.get(key))))
++        runs: List[List[int]] = []                 # [size, how many times in a row]
++        for size in sizes:
++            if runs and runs[-1][0] == size:
++                runs[-1][1] += 1
++            else:
++                runs.append([size, 1])
++        params: List[float] = []
++        try:
++            if param_sum is not None and param_batches == len(sizes):
++                params = (param_sum / param_batches).cpu().tolist()
++        except Exception as e:
++            self.fault("parameter_gradients", e)
++        for at, (name, module) in enumerate(self._modules):
++            row: Dict[str, Any] = {key: total / count for (layer, key), (total, count) in sums.items()
++                                   if layer == name and count == len(sizes)}
++            row.update(zip([f"{part}_grad_{key}" for part in ("weight", "bias")
++                            for key in ("l2", "mean_abs", "batch_max_abs")], params[6 * at:6 * at + 6]))
++            row["dead_unit_pct"] = dead.get(name)
++            histograms: Dict[str, str] = {}
++            try:
++                figures, histograms = self._parameters(name, module)
++                row.update(figures)
++            except Exception as e:
++                self.fault("weight_statistics", e)
++            for key in NN_LAYER_FIGURES:
++                if (key == "dead_unit_pct" and name in self.no_activation) or \
++                        (key.startswith("bias_") and module.bias is None):
++                    continue
++                new.append((self.layers, (name, key), finite(f"{name}.{key}", row.get(key), FIGURE_DIGITS)))
++            for part in ("weight", "bias"):
++                if getattr(module, part) is not None:
++                    if part not in histograms:
++                        gaps.append(f"{name}.{part}_histogram")
++                    new.append((self.histograms, (name, part), histograms.get(part)))
++        for held, (*names, key), value in new:
++            for name in names:
++                held = held.setdefault(name, {})
++            held.setdefault(key, []).append(value)
++        for what in gaps:
++            self._gap(what, epoch)
++        if not self.batches or self.batches[-1]["sizes"] != runs:
++            self.batches.append({"from_round": epoch, "count": len(sizes), "sizes": runs})
++
++    def tree_rounds(self, curve: Dict[str, Any]) -> None:
++        """The curves of tree_curves()."""
++        self.columns = {"round": [int(r) for r in curve["rounds"]],
++                        "train_loss": [None if v is None else float(v) for v in curve["train"]],
++                        "val_loss": [float(v) for v in curve["val"]]}
++        self.rounds_run = int(curve["rounds_run"])
++        self.round_stride = int(curve["stride"])
++
++    def _layout(self, histogram_stride: int, layer_stride: int, without: Tuple[str, ...] = ()) -> Dict[str, Any]:
++        """The block, with every n-th epoch's histograms and layer figures; the best and the last always.
++        `without`: layer figures that are left out, which the block then says."""
++        rounds = self.columns["round"]
++        out = {"schema": TRAINING_CURVES_SCHEMA, "rounds_run": self.rounds_run, "rounds_recorded": len(rounds),
++               "rounds_limit": self.max_rounds, "round_stride": self.round_stride,
++               "every_round": len(rounds) == self.rounds_run and bool(rounds), **self.columns}
++        if self.layers:
++            def every(n):
++                return [i for i, r in enumerate(rounds) if i % n == 0 or r in (self._best, self._last)]
++
++            def pick(held, at):
++                return {name: {key: [v[i] for i in at] for key, v in keys.items() if key not in without}
++                        for name, keys in held.items()}
++            at, hist_at = every(layer_stride), every(histogram_stride)
++            out.update(
++                loss=self.loss, batches=self.batches,
++                states={"terminal": {"round": self._last, "epoch_number": self._last + 1},
++                        "restored_best": None if self._best is None else
++                        {"round": self._best, "epoch_number": self._best + 1}},
++                layer_figures=dict(NN_LAYER_FIGURES), layer_figure_digits=FIGURE_DIGITS, layer_stride=layer_stride,
++                layer_rounds=[rounds[i] for i in at], layers=pick(self.layers, at),
++                weight_histograms={
++                    "bins": WEIGHT_HISTOGRAM_BINS, "stride": histogram_stride, "rounds": [rounds[i] for i in hist_at],
++                    "edges": "equal bins from that epoch's weight_min to weight_max (bias_min to bias_max); "
++                             "value - 0.5 to value + 0.5 when both are equal",
++                    "elements": self.elements, "counts": pick(self.histograms, hist_at)},
++                gaps=self.gaps)
++            if without:
++                out["layer_figures_left_out"] = {
++                    "figures": list(without), "reason": "recorded, but left out here: with them the block is over its "
++                                                        f"limit of {self.max_bytes} bytes; the output gradients go first"}
++        out["faults"] = self.faults
++        return out
++
++    def block(self) -> Dict[str, Any]:
++        """The block within max_bytes. What gives way, in this order: the histograms get a stride; the gradients of the
++        parameters are left out (the histograms then take the room that is left); the other layer figures, the output
++        gradients among them, get a stride. The losses never (owner 2026-12-19: the output gradients come first)."""
++        def size(*strides):
++            return len(json.dumps({"training_curves": self._layout(*strides, without)}, indent=2))
++        rounds = max(1, len(self.columns["round"]))
++        strides, without = [1, 1], ()
++        for which in (0, None, 0, 1) if self.layers else ():
++            if which is None:
++                if size(*strides) > self.max_bytes:
++                    strides, without = [1, 1], tuple(PARAMETER_GRADIENTS)
++                continue
++            whole = size(*strides)
++            if whole <= self.max_bytes:
++                break
++            fewest = list(strides)
++            fewest[which] = rounds                 # the first, the best and the last epoch only
++            least = size(*fewest)
++            if least >= self.max_bytes:
++                strides = fewest
++                continue
++            strides[which] = max(2, -(-(whole - least) // (self.max_bytes - least)))
++            while strides[which] < rounds and size(*strides) > self.max_bytes:
++                strides[which] += 1
++        return self._layout(*strides, without)
++
++
+ def diagnostics_options_from_args(args) -> Optional[Dict[str, Any]]:
+     """
+     One bundle of report options from a parsed Step 5 / trial-worker namespace.
+@@ -299,13 +559,16 @@ def diagnostics_options_from_args(args) -> Optional[Dict[str, Any]]:
+     """
+     if not getattr(args, "enable_diagnostics", False) or \
+             validate_diagnostics_level(getattr(args, "diagnostics_level", None)) != "full":
++        if getattr(args, "training_curves", False):
++            logger.warning("[B128 c] training curves are asked for but not recorded: they need "
++                           "--enable-diagnostics and --diagnostics-level full")
+         return None
+     run_id = getattr(args, "diagnostics_run_id", None)
+     started = getattr(args, "diagnostics_run_started_at", None)
+     if not run_id:
+         run_id, gen_started = new_run_id()
+         started = started or gen_started
+-    return {
++    opts = {
+         "level": "full",
+         "gradient_probe_rows": getattr(args, "gradient_probe_rows", None),
+         "run_id": run_id,
+@@ -314,6 +577,9 @@ def diagnostics_options_from_args(args) -> Optional[Dict[str, Any]]:
+         "unused_gradient_epsilon": getattr(args, "unused_gradient_epsilon", None),
+         "feature_manifest": getattr(args, "feature_manifest", None),
+     }
++    if getattr(args, "training_curves", False):
++        opts["training_curves"] = True
++    return opts
+ 
+ 
+ def diagnostics_child_flags(opts: Optional[Dict[str, Any]]) -> List[str]:
+@@ -330,6 +596,8 @@ def diagnostics_child_flags(opts: Optional[Dict[str, Any]]) -> List[str]:
+     for key, flag, cast in pairs:
+         if opts.get(key) is not None:
+             flags.extend([flag, str(cast(opts[key]))])
++    if opts.get("training_curves"):
++        flags.append("--training-curves")
+     return flags
+ 
+ 
+@@ -395,6 +663,7 @@ class TrainingDiagnostics(ABC):
+         run_id: Optional[str] = None,
+         run_started_at: Optional[str] = None,
+         unused_gradient_epsilon: Optional[float] = None,
++        training_curves: bool = False,
+     ):
+         """
+         Args:
+@@ -406,6 +675,7 @@ class TrainingDiagnostics(ABC):
+             column_classes: output of classify_columns() for the training matrix (CD-13).
+             run_id, run_started_at: CD-07 stamp (level 'full'), from diagnostics_options_from_args.
+             unused_gradient_epsilon: CD-08 NN threshold (level 'full').
++            training_curves: [B128 c] record every round, not only the last ten (level 'full').
+         """
+         self.feature_names = feature_names or []
+         self.capture_every_n = capture_every_n
+@@ -415,6 +685,7 @@ class TrainingDiagnostics(ABC):
+         self.column_classes = column_classes
+         self.run_id = run_id
+         self.run_started_at = run_started_at
++        self._curves = TrainingCurves() if training_curves and self.diagnostics_level == "full" else None
+         self.unused_gradient_epsilon = (DEFAULT_UNUSED_GRADIENT_EPSILON if unused_gradient_epsilon is None
+                                         else float(unused_gradient_epsilon))
+         
+@@ -598,10 +869,40 @@ class TrainingDiagnostics(ABC):
+ 
+     def _settings_record(self) -> Dict[str, Any]:
+         src = (self.column_classes or {}).get("run_level_names_source") or {}
+-        return {"diagnostics_level": self.diagnostics_level,
+-                "unused_gradient_epsilon": self.unused_gradient_epsilon,
+-                "feature_manifest": src.get("path"),
+-                "feature_manifest_sha256": src.get("sha256")}
++        rec = {"diagnostics_level": self.diagnostics_level,
++               "unused_gradient_epsilon": self.unused_gradient_epsilon,
++               "feature_manifest": src.get("path"),
++               "feature_manifest_sha256": src.get("sha256")}
++        if self._curves is not None:
++            rec["training_curves"] = True
++        return rec
++
++    def _add_curves(self, report: Dict[str, Any], report_path: str) -> None:
++        """[B128 c] the curves block. Never raises."""
++        if self._curves is None:
++            return
++        try:
++            block = self._curves.block()
++            json.dumps(block)
++            report["training_curves"] = block
++        except Exception as e:
++            self._curves.fault("curves", e)
++            report["training_curves"] = {"schema": TRAINING_CURVES_SCHEMA, "every_round": False,
++                                         "faults": self._curves.faults}
++        # A disk without room for every copy of the report with the block gets the report without it. This is
++        # tried in a file beside the report, so that no copy of the report itself is cut off.
++        spare = f"{report_path}.{os.getpid()}.tmp"
++        try:
++            try:
++                with open(spare, "w") as f:
++                    f.write(json.dumps(report, indent=2, default=str) * REPORT_COPIES)
++            finally:
++                if os.path.exists(spare):
++                    os.unlink(spare)
++        except Exception as e:
++            del report["training_curves"]          # what is left is the report of the switch off, byte for byte
++            report.get("diagnostics_settings", {}).pop("training_curves", None)
++            logger.error(f"[B128 c] the report is written without the training curves: {e}")
+ 
+     def _add_full_report_fields(self, report: Dict[str, Any]) -> None:
+         """Additive report fields for level 'full': names source, column classes, class tags."""
+@@ -674,6 +975,7 @@ class TrainingDiagnostics(ABC):
+         report["model_type"] = self.model_type
+         report["generated_at"] = datetime.now().isoformat()
+         report["schema_version"] = SCHEMA_VERSION
++        self._add_curves(report, path)
+         
+         try:
+             with open(path, 'w') as f:
+@@ -695,8 +997,9 @@ class TrainingDiagnostics(ABC):
+         report["generated_at"] = datetime.now().isoformat()
+         report["schema_version"] = SCHEMA_VERSION
+         report.update(identity)
+-        data = json.dumps(report, indent=2, default=str)
+         os.makedirs(os.path.dirname(stage_path) or ".", exist_ok=True)
++        self._add_curves(report, stage_path)
++        data = json.dumps(report, indent=2, default=str)
+         with open(stage_path, "w") as f:
+             f.write(data)
+         for p in public_paths:
+@@ -768,9 +1071,11 @@ class NNDiagnostics(TrainingDiagnostics):
+     _ACTIVATION_TYPES = ("ReLU", "LeakyReLU", "ReLU6", "PReLU", "RReLU", "ELU", "SELU", "CELU",
+                          "GELU", "SiLU")
+ 
+-    def _preact_hooks(self, store: Dict[str, Any]) -> list:
++    def _preact_hooks(self, store: Dict[str, Any], fault=None) -> list:
+         """CD-23: temporary probe-only hooks on the first activation module after each Linear.
+-        Records, per unit, whether its pre-activation is <= 0 on every probe row."""
++        Records, per unit, whether its pre-activation is <= 0 on every probe row.
++        [B128 c] with `fault` the hooks stay for the whole training: they look at the validation pass
++        only, and an error goes to `fault` instead of into the forward pass."""
+         import torch.nn as nn
+         handles, last_linear, seen = [], None, set()
+         self._dead_unit_no_activation = []
+@@ -783,8 +1088,15 @@ class NNDiagnostics(TrainingDiagnostics):
+                     and last_linear not in seen:
+                 seen.add(last_linear)
+                 def hook(mod, inp, out, _layer=last_linear):
+-                    x = inp[0].detach()
+-                    store[_layer] = float((x <= 0).all(dim=0).float().mean().item() * 100)
++                    if fault is not None and (mod.training or self._probing):
++                        return
++                    try:
++                        x = inp[0].detach()
++                        store[_layer] = float((x <= 0).all(dim=0).float().mean().item() * 100)
++                    except Exception as e:
++                        if fault is None:
++                            raise
++                        fault("dead_units", e)
+                 handles.append(module.register_forward_hook(hook))
+         if last_linear is not None and last_linear not in seen:
+             self._dead_unit_no_activation.append(last_linear)
+@@ -861,6 +1173,13 @@ class NNDiagnostics(TrainingDiagnostics):
+                     bh = module.register_full_backward_hook(self._make_backward_hook(name))
+                     self._backward_hooks.append(bh)
+             
++            if self._curves is not None:
++                try:
++                    self._forward_hooks.extend(self._preact_hooks(self._curves.dead_units, self._curves.fault))
++                except Exception as e:
++                    self._curves.fault("dead_units", e)
++                self._curves.attach(self, [(n, m) for n, m in model.named_modules() if n in self._layer_names])
++
+             self._attached = True
+             logger.info(f"NNDiagnostics attached to {len(self._layer_names)} layers: {self._layer_names}")
+             
+@@ -901,8 +1220,16 @@ class NNDiagnostics(TrainingDiagnostics):
+                     "dead_pct": float((output == 0).float().mean().item() * 100),
+                     "neuron_count": output.shape[-1] if len(output.shape) > 1 else 1,
+                 }
++                if self._curves is not None and module.training:   # the validation pass is not counted in
++                    act = self._activations[layer_name]
++                    self._curves.batch(layer_name, {
++                        "train_output_mean": act["mean"], "train_output_std": act["std"],
++                        "train_output_zero_fraction": act["dead_pct"] / 100 if np.isfinite(act["mean"]) else float("nan")},
++                        rows=output.shape[0] if layer_name == self._layer_names[0] else None)
+             except Exception as e:
+                 logger.debug(f"Forward hook error for {layer_name}: {e}")
++                if self._curves is not None:
++                    self._curves.fault("forward_hook", e)
+         return hook
+     
+     def _make_backward_hook(self, layer_name: str):
+@@ -918,14 +1245,29 @@ class NNDiagnostics(TrainingDiagnostics):
+                         "mean": float(grad.abs().mean().item()),
+                         "max": float(grad.abs().max().item()),
+                     }
++                    if self._curves is not None:
++                        got = self._gradients[layer_name]
++                        self._curves.batch(layer_name, {
++                            "output_grad_l2": got["norm"], "output_grad_mean_abs": got["mean"],
++                            "output_grad_batch_max_abs": got["max"]})
+                 
+                 # Capture input gradients for feature attribution (first layer only)
+                 if layer_name == self._layer_names[0] and grad_input[0] is not None:
+                     self._input_gradients = grad_input[0].detach()
+             except Exception as e:
+                 logger.debug(f"Backward hook error for {layer_name}: {e}")
++                if self._curves is not None:
++                    self._curves.fault("backward_hook", e)
+         return hook
+     
++    def on_backward_end(self) -> None:
++        """[B128 c] The training loop calls this after backward() and before optimizer.step(). Never raises."""
++        if self._curves is not None:
++            try:
++                self._curves.parameter_gradients()
++            except Exception as e:
++                self._curves.fault("parameter_gradients", e)
++
+     def on_round_end(
+         self,
+         round_num: int,
+@@ -947,6 +1289,12 @@ class NNDiagnostics(TrainingDiagnostics):
+             
+             if learning_rate is not None:
+                 snapshot["learning_rate"] = float(learning_rate)
++
++            if self._curves is not None:
++                try:   # before the probe below, which runs its own pass
++                    self._curves.nn_round(self, snapshot)
++                except Exception as e:
++                    self._curves.fault("curves", e)
+             
+             if capture_detail and self._activations:
+                 snapshot["layers"] = {}
+@@ -1752,7 +2100,8 @@ def classify_from_options(X, feature_names: Optional[List[str]],
+ def _stamp_kwargs(options: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+     opts = options or {}
+     return {"run_id": opts.get("run_id"), "run_started_at": opts.get("run_started_at"),
+-            "unused_gradient_epsilon": opts.get("unused_gradient_epsilon")}
++            "unused_gradient_epsilon": opts.get("unused_gradient_epsilon"),
++            "training_curves": bool(opts.get("training_curves"))}
+ 
+ 
+ def make_nn_diagnostics_full(options: Dict[str, Any], X_train, X_probe=None, y_probe=None,
+@@ -1768,6 +2117,8 @@ def make_nn_diagnostics_full(options: Dict[str, Any], X_train, X_probe=None, y_p
+     rows = DEFAULT_GRADIENT_PROBE_ROWS if rows is None else int(rows)
+     if rows > 0 and X_probe is not None:
+         diag.set_gradient_probe(X_probe[:rows], y_probe[:rows], loss_fn)
++    if diag._curves is not None:
++        diag._curves.loss = {"function": type(loss_fn).__name__, "reduction": str(getattr(loss_fn, "reduction", None))}
+     return diag
+ 
+ 
+@@ -1793,6 +2144,13 @@ def build_tree_diagnostics_full(
+                       max_points=max_points or diag.max_rounds, lgb_val_record=lgb_val_record)
+     diag.load_curves(cur["rounds"], cur["train"], cur["val"], used_rounds=cur["used_rounds"],
+                      curve_source=cur["source"], rounds_run=cur["rounds_run"], round_stride=cur["stride"])
++    if diag._curves is not None:
++        try:   # above max_points rounds `cur` holds only every n-th; ask again for all of them
++            diag._curves.tree_rounds(cur if cur["stride"] == 1 else tree_curves(
++                model, model_type, X_train, y_train, X_val, y_val,
++                max_points=diag._curves.max_rounds, lgb_val_record=lgb_val_record))
++        except Exception as e:
++            diag._curves.fault("curves", e)
+     vec, kind = tree_importance(model, model_type, n_features)
+     diag.set_importance_vector(vec, kind)
+     bi = tree_best_iteration(model, model_type)

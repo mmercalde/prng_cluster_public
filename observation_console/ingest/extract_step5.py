@@ -764,6 +764,37 @@ def measurements(exp_id, family, diag, diag_src, sidecar, sidecar_src):
     return out
 
 
+def training_history(family, diag, diag_src):
+    """The report's full training curves (row B128 c), or None when the run did not have that switch on. The block is
+    carried over; only a null becomes a named gap round (null rule). A block that cannot be used is 'invalid', with the
+    reason, and the record is still written."""
+    block = _as_dict(diag).get("training_curves")
+    if block is None:
+        return None
+    src = diag_src + ":training_curves"
+
+    def series(v, rounds):
+        gaps = [r for r, x in zip(rounds, v) if x is None]
+        return {"values": [x for x in v if x is not None], "gap_rounds": gaps} if gaps else v
+    try:
+        h = dict({"status": "recorded", "source": src}, **block)
+        for k in ("train_loss", "val_loss", "learning_rate"):
+            if k in h:
+                h[k] = series(h[k], h["round"])
+        if "layers" in h:
+            h["layers"] = {n: {k: series(v, h["layer_rounds"]) for k, v in layer.items()}
+                           for n, layer in h["layers"].items()}
+            hist = h["weight_histograms"] = dict(h["weight_histograms"])
+            hist["counts"] = {n: {k: series(v, hist["rounds"]) for k, v in parts.items()}
+                              for n, parts in hist["counts"].items()}
+            if h["states"]["restored_best"] is None:
+                h["states"] = dict(h["states"], restored_best=nr("no epoch had a finite validation loss"))
+        probs = o2v.history_problems(h, family)
+    except (AttributeError, KeyError, TypeError, ValueError) as exc:
+        probs = ["%s: %s" % (type(exc).__name__, exc)]
+    return h if not probs else status(None, "invalid", source=src, reason="; ".join(probs[:3]))
+
+
 def missing_items(family, code_label, has_history_copy):
     out = [{"name": "full_round_history", "status": "not_recorded",
             "reason": "only the last 10 rows of the per-%s history were written (%s)"
@@ -1181,6 +1212,23 @@ def build_record(exp, family, src, source_root, extractor, extracted_at):
         rec["available_not_ingested"] = [{"name": "chapter14_health_check_history",
                                           "path": base + "/diagnostics_outputs/history/",
                                           "reason": "present for this run; not read by extractor v1"}]
+    history = training_history(family, diag, rel(s_diag))
+    if history is not None:
+        missing = rec["missing"]
+        rec["training_history"] = history
+        if history["status"] == "recorded":
+            rec["missing"] = [m for m in rec["missing"] if m["status"] != "not_recorded"
+                              or m["name"] not in o2v.HISTORY_MISSING]
+        size = len(canonical(rec))
+        if size > o2v.RECORD_MAX_BYTES:         # the history goes, the rest of the record stays
+            rec["missing"] = missing
+            rec["training_history"] = status(
+                None, "invalid", source=rel(s_diag) + ":training_curves",
+                reason="with it the record has %d bytes, over the record limit of %d" % (size, o2v.RECORD_MAX_BYTES))
+        if rec["training_history"]["status"] != "recorded":     # the usual reasons speak of a run without the switch
+            why = "the report holds a training history, but it is not taken: " + rec["training_history"]["reason"]
+            rec["missing"] = [{"name": m["name"], "status": m["status"], "reason": why}
+                              if m["name"] in o2v.HISTORY_MISSING and m["status"] == "not_recorded" else m for m in missing]
     return rec
 
 

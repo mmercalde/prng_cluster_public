@@ -2028,6 +2028,7 @@ def g47_step5_checked_before_it_runs():
     w = FakeWatcher(f["root"])
     rc = approve(f, cdir.name, "req-1", watcher=w)
     check(rc == 0 and [s for s, _ in w.calls] == [3, 5, 6], "FIX", f"control: {rc} {w.calls and [s for s, _ in w.calls]}")
+    check(not any("training_curves" in p for _, p in w.calls), "G47", "[B128 c] a real replay got the practice switch")
     return out
 
 

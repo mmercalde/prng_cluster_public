@@ -37,7 +37,8 @@ def _digest(value):
 RUN_ONLY = {"survivors", "lottery_data", "lottery_file", "train_history", "holdout_history", "config",
             "jobs_file", "output_file", "output_dir", "step2_config", "step3_binding",
             "binding_run_id", "binding_run_started_at", "binding_model_id", "parent_run_id",
-            "diagnostics_run_id", "diagnostics_run_started_at", "study_name", "storage", "device"}
+            "diagnostics_run_id", "diagnostics_run_started_at", "study_name", "storage", "device",
+            "training_curves"}  # what Chapter 14 writes down; the model is the same (row B128 c)
 PROGRAMS = ("run_step3_full_scoring.sh", "generate_step3_scoring_jobs.py", "scripts_coordinator.py",
             "full_scoring_worker.py", "utils/step3_results.py", "holdout_quality.py",
             "survivor_scorer.py", "prng_registry.py", "models/global_state_tracker.py",

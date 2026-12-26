@@ -191,6 +191,66 @@ class Import(Base):
         self.assertEqual(fam["xgboost"]["curve"], {"saved": 10, "stride": 1, "of": 20})
         self.assertEqual(fam["xgboost"]["checkpoint"]["status"], "not_recorded")
 
+    def with_history(self, folder, rounds=20):
+        """The reports of all four families of one training get their full history, as training_diagnostics.py writes it."""
+        import test_training_curves as tc
+        for f in FAMILIES:
+            if f == "neural_net":
+                block = tc.made_up_curves(rounds).block()
+            else:
+                curves = tc.td.TrainingCurves()
+                curves.tree_rounds({"rounds": range(20), "train": [0.5] * 20, "val": [0.6] * 20, "rounds_run": 20, "stride": 1})
+                block = curves.block()
+            self.put("%s/%s_diagnostics.json" % (folder, f), report(f, training_curves=block))
+
+    def histories(self, name):
+        with open(os.path.join(self.out, "practice", "made_up", name), "rb") as fh:
+            data = fh.read()
+        self.assertLessEqual(len(data), ip.o2v.RECORD_MAX_BYTES)
+        return {f["family"]: f.get("training_history") for f in json.loads(data)["training"]["families"]}
+
+    def test_the_full_history_is_in_both_records(self):
+        """X-B128C-CURVES R1 Q1: the first training and the retrain."""
+        self.retrain("a1", 2)
+        self.with_history("learn")
+        self.with_history("ws/%s/training-a1" % ip.STORE)
+        self.put("learn/xgboost_diagnostics.json", report("xgboost", diagnostics_run_id="another", training_curves={}))
+        self.state()
+        self.run_import()
+        for name in ("first.json", "retrain-a1.json"):
+            for family, h in self.histories(name).items():
+                if (name, family) == ("first.json", "xgboost"):
+                    self.assertIsNone(h)                        # another run's report gives no history either
+                    continue
+                self.assertEqual((h["status"], h["round"], h["every_round"]), ("recorded", list(range(20)), True))
+                self.assertEqual("layers" in h, family == "neural_net")
+        self.assertEqual(len(self.view()["retrains"]), 1)
+
+    def test_a_history_that_is_too_large_costs_only_itself(self):
+        self.retrain("a1", 2)
+        self.with_history("ws/%s/training-a1" % ip.STORE, rounds=60)
+        self.state()
+        self.run_import()
+        whole = os.path.getsize(os.path.join(self.out, "practice", "made_up", "retrain-a1.json"))
+        shutil.rmtree(self.out)
+        old, ip.o2v.RECORD_MAX_BYTES = ip.o2v.RECORD_MAX_BYTES, whole - 1
+        self.addCleanup(setattr, ip.o2v, "RECORD_MAX_BYTES", old)
+        self.run_import()
+        h = self.histories("retrain-a1.json")
+        self.assertEqual(h["neural_net"]["status"], "invalid")
+        self.assertIn("does not stay under the record limit of %d bytes" % (whole - 1), h["neural_net"]["reason"])
+        self.assertEqual({h[f]["status"] for f in FAMILIES if f != "neural_net"}, {"recorded"})
+        fam = self.view()["retrains"][0]["training"]["families"]
+        self.assertTrue(all(f["measurements"] for f in fam))
+
+    def test_a_record_imported_without_a_history_stays_as_it_is(self):
+        self.run_import()
+        path = os.path.join(self.out, "practice", "made_up", "first.json")
+        before = open(path, "rb").read()
+        self.with_history("learn")
+        self.assertIn("first.json: kept as first imported", self.run_import())
+        self.assertEqual(open(path, "rb").read(), before)
+
     def test_a_retrain_that_is_still_open_is_left_out(self):
         for change, words in (({"outcome": "intent"}, "says intent"), ({"outcome": "interrupted", "reason": "CHILDREN_RECONCILED"}, "RECONCILED")):
             self.retrain("a1", 2, **change)

@@ -291,6 +291,266 @@ def w3_sidecar_block(rec: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
                                     "checkpoint_file", "checkpoint_sha256", "report_file", "report_sha256")}
 
 
+# =============================================================================
+# [B128 c] Full training curves (owner 2026-12-09 8:46 AM: a switch, default off). Acts at level 'full' only.
+# What the neural net's part holds: design of 2026-12-19, docs/exchange/*/X-DESIGN-1219_R1_*, section Q2.
+# Off: nothing below runs and the report is unchanged. On: the report gains the block 'training_curves'.
+# It only reads: no random number, no gradient or weight changed. A fault is told in the block's 'faults'.
+# =============================================================================
+TRAINING_CURVES_SCHEMA = "tfm.training_curves.v2"
+TRAINING_CURVES_MAX_ROUNDS = 5000
+# The console refuses a record above 2 MiB; the rest of the report and of the record needs the difference.
+TRAINING_CURVES_MAX_BYTES = 2 * 1024 * 1024 - 160 * 1024
+FIGURE_DIGITS = 6                             # significant digits of layer figures; losses are never rounded
+WEIGHT_HISTOGRAM_BINS = 32
+REPORT_COPIES = 3                             # staged, family and canonical file: all hold the same text
+_OUT = "the loss gradient at the layer's output"
+_EACH = "; mean over the epoch's training batches, each batch counts the same"
+NN_LAYER_FIGURES = {
+    "output_grad_l2": f"L2 norm of {_OUT}{_EACH}",
+    "output_grad_mean_abs": f"mean absolute value of {_OUT}{_EACH}",
+    "output_grad_batch_max_abs": f"mean of batch maxima: largest absolute value of {_OUT}{_EACH}",
+    **{f"{part}_grad_{key}": f"{words} of the loss gradient of the layer's {part}, after backward and before the "
+                             f"optimizer step{_EACH}"
+       for part in ("weight", "bias")
+       for key, words in (("l2", "L2 norm"), ("mean_abs", "mean absolute value"),
+                          ("batch_max_abs", "mean of batch maxima: largest absolute value"))},
+    "train_output_mean": f"mean of the layer's output in the training passes{_EACH}",
+    "train_output_std": f"standard deviation (n - 1) of the layer's output in the training passes{_EACH}",
+    "train_output_zero_fraction": f"share, 0 to 1, of the layer's output that is exactly 0 in the training passes{_EACH}",
+    "dead_unit_pct": "percent of units whose activation input is <= 0 on every row of the validation pass; "
+                     "left out for a layer that no activation follows",
+    **{f"{part}_{key}": f"{words} of the layer's {part} at the end of the epoch"
+       for part in ("weight", "bias")
+       for key, words in (("mean", "mean"), ("std", "standard deviation (n)"), ("min", "smallest value"),
+                          ("max", "largest value"), ("l2", "L2 norm"))},
+}
+
+PARAMETER_GRADIENTS = [key for key in NN_LAYER_FIGURES if key.startswith(("weight_grad_", "bias_grad_"))]
+
+
+class TrainingCurves:
+    """Every round of one training; for the neural net also every layer's figures of each epoch. No tensor is kept."""
+
+    def __init__(self, max_rounds: int = TRAINING_CURVES_MAX_ROUNDS, max_bytes: int = TRAINING_CURVES_MAX_BYTES):
+        self.max_rounds = max_rounds
+        self.max_bytes = max_bytes
+        self.columns: Dict[str, List[Any]] = {"round": [], "train_loss": [], "val_loss": []}
+        self.layers: Dict[str, Dict[str, List[Any]]] = {}
+        self.histograms: Dict[str, Dict[str, List[Any]]] = {}
+        self.elements: Dict[str, Dict[str, int]] = {}
+        self.batches: List[Dict[str, Any]] = []
+        self.loss: Dict[str, Any] = {}
+        self.dead_units: Dict[str, float] = {}     # filled by the activation hooks, read once an epoch
+        self.no_activation: List[str] = []
+        self.rounds_run = 0
+        self.round_stride = 1
+        self.gaps: Dict[str, Dict[str, int]] = {}
+        self.faults: Dict[str, Dict[str, Any]] = {}
+        self._modules: List[Tuple[str, Any]] = []
+        self._best_loss = float("inf")
+        self._best = self._last = None
+        self._sizes: List[int] = []                # this epoch's training batches
+        self._sums: Dict[Tuple[str, str], List[float]] = {}   # this epoch: (layer, figure) -> [sum, batches]
+        self._param_sum = None
+        self._param_batches = 0
+
+    def fault(self, where: str, error: Exception) -> None:
+        entry = self.faults.setdefault(
+            where, {"count": 0, "first_error": f"{type(error).__name__}: {error}"[:300]})
+        entry["count"] += 1
+
+    def attach(self, diag: "NNDiagnostics", modules: List[Tuple[str, Any]]) -> None:
+        self._modules = modules
+        self.no_activation = list(diag._dead_unit_no_activation)
+
+    def batch(self, layer: str, figures: Dict[str, float], rows: Optional[int] = None) -> None:
+        """One training batch, numbers the hooks have already reduced. `rows`: the first layer tells the batch size."""
+        if rows is not None:
+            self._sizes.append(int(rows))
+        for key, value in figures.items():
+            held = self._sums.setdefault((layer, key), [0.0, 0])
+            held[0] += value
+            held[1] += 1
+
+    def parameter_gradients(self) -> None:
+        """After backward, before the step. Reduced and summed on the device, brought over once an epoch."""
+        import torch
+        row = []
+        for _, module in self._modules:
+            for part in ("weight", "bias"):
+                grad = getattr(getattr(module, part), "grad", None)
+                if grad is None:
+                    row.extend([torch.full((), float("nan"), device=module.weight.device)] * 3)
+                else:
+                    size = grad.detach().abs()
+                    row.extend([grad.detach().norm(), size.mean(), size.max()])
+        row = torch.stack(row).double()
+        self._param_sum = row if self._param_sum is None else self._param_sum + row
+        self._param_batches += 1
+
+    def _parameters(self, name: str, module: Any) -> Tuple[Dict[str, float], Dict[str, str]]:
+        """One layer's weight and bias at the end of the epoch: figures, and the histograms as text."""
+        figures, histograms = {}, {}
+        for part in ("weight", "bias"):
+            tensor = getattr(module, part)
+            if tensor is None:
+                continue
+            a = tensor.detach().cpu().double().numpy().ravel()
+            self.elements.setdefault(name, {})[part] = int(a.size)
+            if not np.isfinite(a).all():
+                continue
+            low, high = float(a.min()), float(a.max())
+            figures.update({f"{part}_mean": float(a.mean()), f"{part}_std": float(a.std()), f"{part}_min": low,
+                            f"{part}_max": high, f"{part}_l2": float(np.sqrt(np.dot(a, a)))})
+            try:
+                counts = np.histogram(a, bins=WEIGHT_HISTOGRAM_BINS, range=(low, high))[0]
+                histograms[part] = " ".join(str(int(c)) for c in counts)
+            except Exception as e:                 # a range too narrow or too wide for 32 bins
+                self.fault("weight_histograms", e)
+        return figures, histograms
+
+    def _gap(self, what: str, round_num: int) -> None:
+        self.gaps.setdefault(what, {"count": 0, "first_round": round_num})["count"] += 1
+
+    def nn_round(self, diag: "NNDiagnostics", snapshot: Dict[str, Any]) -> None:
+        """One epoch. A figure missing in one batch, or not a finite number, is a gap (null) and is counted.
+        The epoch goes into the lists at the end, whole: an error on the way leaves it out of all of them."""
+        epoch, val_loss = snapshot["round"], snapshot["val_loss"]
+        self.rounds_run += 1
+        self._last = epoch
+        if val_loss < self._best_loss:             # the training loop's own rule
+            self._best_loss, self._best = val_loss, epoch
+        sizes, sums, param_sum, param_batches = self._sizes, self._sums, self._param_sum, self._param_batches
+        self._sizes, self._sums, self._param_sum, self._param_batches = [], {}, None, 0
+        dead = dict(self.dead_units) if np.isfinite(val_loss) else {}
+        self.dead_units.clear()
+        if len(self.columns["round"]) >= self.max_rounds:
+            return
+        gaps: List[str] = []
+        new: List[Tuple[Dict[str, Any], Tuple[str, ...], Any]] = [(self.columns, ("round",), epoch)]
+
+        def finite(what, value, digits=None):
+            if value is None or not np.isfinite(value):
+                gaps.append(what)
+                return None
+            return float(value) if digits is None else float(f"{value:.{digits}g}")
+        for key in ("train_loss", "val_loss", "learning_rate"):
+            new.append((self.columns, (key,), finite(key, snapshot.get(key))))
+        runs: List[List[int]] = []                 # [size, how many times in a row]
+        for size in sizes:
+            if runs and runs[-1][0] == size:
+                runs[-1][1] += 1
+            else:
+                runs.append([size, 1])
+        params: List[float] = []
+        try:
+            if param_sum is not None and param_batches == len(sizes):
+                params = (param_sum / param_batches).cpu().tolist()
+        except Exception as e:
+            self.fault("parameter_gradients", e)
+        for at, (name, module) in enumerate(self._modules):
+            row: Dict[str, Any] = {key: total / count for (layer, key), (total, count) in sums.items()
+                                   if layer == name and count == len(sizes)}
+            row.update(zip([f"{part}_grad_{key}" for part in ("weight", "bias")
+                            for key in ("l2", "mean_abs", "batch_max_abs")], params[6 * at:6 * at + 6]))
+            row["dead_unit_pct"] = dead.get(name)
+            histograms: Dict[str, str] = {}
+            try:
+                figures, histograms = self._parameters(name, module)
+                row.update(figures)
+            except Exception as e:
+                self.fault("weight_statistics", e)
+            for key in NN_LAYER_FIGURES:
+                if (key == "dead_unit_pct" and name in self.no_activation) or \
+                        (key.startswith("bias_") and module.bias is None):
+                    continue
+                new.append((self.layers, (name, key), finite(f"{name}.{key}", row.get(key), FIGURE_DIGITS)))
+            for part in ("weight", "bias"):
+                if getattr(module, part) is not None:
+                    if part not in histograms:
+                        gaps.append(f"{name}.{part}_histogram")
+                    new.append((self.histograms, (name, part), histograms.get(part)))
+        for held, (*names, key), value in new:
+            for name in names:
+                held = held.setdefault(name, {})
+            held.setdefault(key, []).append(value)
+        for what in gaps:
+            self._gap(what, epoch)
+        if not self.batches or self.batches[-1]["sizes"] != runs:
+            self.batches.append({"from_round": epoch, "count": len(sizes), "sizes": runs})
+
+    def tree_rounds(self, curve: Dict[str, Any]) -> None:
+        """The curves of tree_curves()."""
+        self.columns = {"round": [int(r) for r in curve["rounds"]],
+                        "train_loss": [None if v is None else float(v) for v in curve["train"]],
+                        "val_loss": [float(v) for v in curve["val"]]}
+        self.rounds_run = int(curve["rounds_run"])
+        self.round_stride = int(curve["stride"])
+
+    def _layout(self, histogram_stride: int, layer_stride: int, without: Tuple[str, ...] = ()) -> Dict[str, Any]:
+        """The block, with every n-th epoch's histograms and layer figures; the best and the last always.
+        `without`: layer figures that are left out, which the block then says."""
+        rounds = self.columns["round"]
+        out = {"schema": TRAINING_CURVES_SCHEMA, "rounds_run": self.rounds_run, "rounds_recorded": len(rounds),
+               "rounds_limit": self.max_rounds, "round_stride": self.round_stride,
+               "every_round": len(rounds) == self.rounds_run and bool(rounds), **self.columns}
+        if self.layers:
+            def every(n):
+                return [i for i, r in enumerate(rounds) if i % n == 0 or r in (self._best, self._last)]
+
+            def pick(held, at):
+                return {name: {key: [v[i] for i in at] for key, v in keys.items() if key not in without}
+                        for name, keys in held.items()}
+            at, hist_at = every(layer_stride), every(histogram_stride)
+            out.update(
+                loss=self.loss, batches=self.batches,
+                states={"terminal": {"round": self._last, "epoch_number": self._last + 1},
+                        "restored_best": None if self._best is None else
+                        {"round": self._best, "epoch_number": self._best + 1}},
+                layer_figures=dict(NN_LAYER_FIGURES), layer_figure_digits=FIGURE_DIGITS, layer_stride=layer_stride,
+                layer_rounds=[rounds[i] for i in at], layers=pick(self.layers, at),
+                weight_histograms={
+                    "bins": WEIGHT_HISTOGRAM_BINS, "stride": histogram_stride, "rounds": [rounds[i] for i in hist_at],
+                    "edges": "equal bins from that epoch's weight_min to weight_max (bias_min to bias_max); "
+                             "value - 0.5 to value + 0.5 when both are equal",
+                    "elements": self.elements, "counts": pick(self.histograms, hist_at)},
+                gaps=self.gaps)
+            if without:
+                out["layer_figures_left_out"] = {
+                    "figures": list(without), "reason": "recorded, but left out here: with them the block is over its "
+                                                        f"limit of {self.max_bytes} bytes; the output gradients go first"}
+        out["faults"] = self.faults
+        return out
+
+    def block(self) -> Dict[str, Any]:
+        """The block within max_bytes. What gives way, in this order: the histograms get a stride; the gradients of the
+        parameters are left out (the histograms then take the room that is left); the other layer figures, the output
+        gradients among them, get a stride. The losses never (owner 2026-12-19: the output gradients come first)."""
+        def size(*strides):
+            return len(json.dumps({"training_curves": self._layout(*strides, without)}, indent=2))
+        rounds = max(1, len(self.columns["round"]))
+        strides, without = [1, 1], ()
+        for which in (0, None, 0, 1) if self.layers else ():
+            if which is None:
+                if size(*strides) > self.max_bytes:
+                    strides, without = [1, 1], tuple(PARAMETER_GRADIENTS)
+                continue
+            whole = size(*strides)
+            if whole <= self.max_bytes:
+                break
+            fewest = list(strides)
+            fewest[which] = rounds                 # the first, the best and the last epoch only
+            least = size(*fewest)
+            if least >= self.max_bytes:
+                strides = fewest
+                continue
+            strides[which] = max(2, -(-(whole - least) // (self.max_bytes - least)))
+            while strides[which] < rounds and size(*strides) > self.max_bytes:
+                strides[which] += 1
+        return self._layout(*strides, without)
+
+
 def diagnostics_options_from_args(args) -> Optional[Dict[str, Any]]:
     """
     One bundle of report options from a parsed Step 5 / trial-worker namespace.
@@ -299,13 +559,16 @@ def diagnostics_options_from_args(args) -> Optional[Dict[str, Any]]:
     """
     if not getattr(args, "enable_diagnostics", False) or \
             validate_diagnostics_level(getattr(args, "diagnostics_level", None)) != "full":
+        if getattr(args, "training_curves", False):
+            logger.warning("[B128 c] training curves are asked for but not recorded: they need "
+                           "--enable-diagnostics and --diagnostics-level full")
         return None
     run_id = getattr(args, "diagnostics_run_id", None)
     started = getattr(args, "diagnostics_run_started_at", None)
     if not run_id:
         run_id, gen_started = new_run_id()
         started = started or gen_started
-    return {
+    opts = {
         "level": "full",
         "gradient_probe_rows": getattr(args, "gradient_probe_rows", None),
         "run_id": run_id,
@@ -314,6 +577,9 @@ def diagnostics_options_from_args(args) -> Optional[Dict[str, Any]]:
         "unused_gradient_epsilon": getattr(args, "unused_gradient_epsilon", None),
         "feature_manifest": getattr(args, "feature_manifest", None),
     }
+    if getattr(args, "training_curves", False):
+        opts["training_curves"] = True
+    return opts
 
 
 def diagnostics_child_flags(opts: Optional[Dict[str, Any]]) -> List[str]:
@@ -330,6 +596,8 @@ def diagnostics_child_flags(opts: Optional[Dict[str, Any]]) -> List[str]:
     for key, flag, cast in pairs:
         if opts.get(key) is not None:
             flags.extend([flag, str(cast(opts[key]))])
+    if opts.get("training_curves"):
+        flags.append("--training-curves")
     return flags
 
 
@@ -395,6 +663,7 @@ class TrainingDiagnostics(ABC):
         run_id: Optional[str] = None,
         run_started_at: Optional[str] = None,
         unused_gradient_epsilon: Optional[float] = None,
+        training_curves: bool = False,
     ):
         """
         Args:
@@ -406,6 +675,7 @@ class TrainingDiagnostics(ABC):
             column_classes: output of classify_columns() for the training matrix (CD-13).
             run_id, run_started_at: CD-07 stamp (level 'full'), from diagnostics_options_from_args.
             unused_gradient_epsilon: CD-08 NN threshold (level 'full').
+            training_curves: [B128 c] record every round, not only the last ten (level 'full').
         """
         self.feature_names = feature_names or []
         self.capture_every_n = capture_every_n
@@ -415,6 +685,7 @@ class TrainingDiagnostics(ABC):
         self.column_classes = column_classes
         self.run_id = run_id
         self.run_started_at = run_started_at
+        self._curves = TrainingCurves() if training_curves and self.diagnostics_level == "full" else None
         self.unused_gradient_epsilon = (DEFAULT_UNUSED_GRADIENT_EPSILON if unused_gradient_epsilon is None
                                         else float(unused_gradient_epsilon))
         
@@ -598,10 +869,40 @@ class TrainingDiagnostics(ABC):
 
     def _settings_record(self) -> Dict[str, Any]:
         src = (self.column_classes or {}).get("run_level_names_source") or {}
-        return {"diagnostics_level": self.diagnostics_level,
-                "unused_gradient_epsilon": self.unused_gradient_epsilon,
-                "feature_manifest": src.get("path"),
-                "feature_manifest_sha256": src.get("sha256")}
+        rec = {"diagnostics_level": self.diagnostics_level,
+               "unused_gradient_epsilon": self.unused_gradient_epsilon,
+               "feature_manifest": src.get("path"),
+               "feature_manifest_sha256": src.get("sha256")}
+        if self._curves is not None:
+            rec["training_curves"] = True
+        return rec
+
+    def _add_curves(self, report: Dict[str, Any], report_path: str) -> None:
+        """[B128 c] the curves block. Never raises."""
+        if self._curves is None:
+            return
+        try:
+            block = self._curves.block()
+            json.dumps(block)
+            report["training_curves"] = block
+        except Exception as e:
+            self._curves.fault("curves", e)
+            report["training_curves"] = {"schema": TRAINING_CURVES_SCHEMA, "every_round": False,
+                                         "faults": self._curves.faults}
+        # A disk without room for every copy of the report with the block gets the report without it. This is
+        # tried in a file beside the report, so that no copy of the report itself is cut off.
+        spare = f"{report_path}.{os.getpid()}.tmp"
+        try:
+            try:
+                with open(spare, "w") as f:
+                    f.write(json.dumps(report, indent=2, default=str) * REPORT_COPIES)
+            finally:
+                if os.path.exists(spare):
+                    os.unlink(spare)
+        except Exception as e:
+            del report["training_curves"]          # what is left is the report of the switch off, byte for byte
+            report.get("diagnostics_settings", {}).pop("training_curves", None)
+            logger.error(f"[B128 c] the report is written without the training curves: {e}")
 
     def _add_full_report_fields(self, report: Dict[str, Any]) -> None:
         """Additive report fields for level 'full': names source, column classes, class tags."""
@@ -674,6 +975,7 @@ class TrainingDiagnostics(ABC):
         report["model_type"] = self.model_type
         report["generated_at"] = datetime.now().isoformat()
         report["schema_version"] = SCHEMA_VERSION
+        self._add_curves(report, path)
         
         try:
             with open(path, 'w') as f:
@@ -695,8 +997,9 @@ class TrainingDiagnostics(ABC):
         report["generated_at"] = datetime.now().isoformat()
         report["schema_version"] = SCHEMA_VERSION
         report.update(identity)
-        data = json.dumps(report, indent=2, default=str)
         os.makedirs(os.path.dirname(stage_path) or ".", exist_ok=True)
+        self._add_curves(report, stage_path)
+        data = json.dumps(report, indent=2, default=str)
         with open(stage_path, "w") as f:
             f.write(data)
         for p in public_paths:
@@ -768,9 +1071,11 @@ class NNDiagnostics(TrainingDiagnostics):
     _ACTIVATION_TYPES = ("ReLU", "LeakyReLU", "ReLU6", "PReLU", "RReLU", "ELU", "SELU", "CELU",
                          "GELU", "SiLU")
 
-    def _preact_hooks(self, store: Dict[str, Any]) -> list:
+    def _preact_hooks(self, store: Dict[str, Any], fault=None) -> list:
         """CD-23: temporary probe-only hooks on the first activation module after each Linear.
-        Records, per unit, whether its pre-activation is <= 0 on every probe row."""
+        Records, per unit, whether its pre-activation is <= 0 on every probe row.
+        [B128 c] with `fault` the hooks stay for the whole training: they look at the validation pass
+        only, and an error goes to `fault` instead of into the forward pass."""
         import torch.nn as nn
         handles, last_linear, seen = [], None, set()
         self._dead_unit_no_activation = []
@@ -783,8 +1088,15 @@ class NNDiagnostics(TrainingDiagnostics):
                     and last_linear not in seen:
                 seen.add(last_linear)
                 def hook(mod, inp, out, _layer=last_linear):
-                    x = inp[0].detach()
-                    store[_layer] = float((x <= 0).all(dim=0).float().mean().item() * 100)
+                    if fault is not None and (mod.training or self._probing):
+                        return
+                    try:
+                        x = inp[0].detach()
+                        store[_layer] = float((x <= 0).all(dim=0).float().mean().item() * 100)
+                    except Exception as e:
+                        if fault is None:
+                            raise
+                        fault("dead_units", e)
                 handles.append(module.register_forward_hook(hook))
         if last_linear is not None and last_linear not in seen:
             self._dead_unit_no_activation.append(last_linear)
@@ -861,6 +1173,13 @@ class NNDiagnostics(TrainingDiagnostics):
                     bh = module.register_full_backward_hook(self._make_backward_hook(name))
                     self._backward_hooks.append(bh)
             
+            if self._curves is not None:
+                try:
+                    self._forward_hooks.extend(self._preact_hooks(self._curves.dead_units, self._curves.fault))
+                except Exception as e:
+                    self._curves.fault("dead_units", e)
+                self._curves.attach(self, [(n, m) for n, m in model.named_modules() if n in self._layer_names])
+
             self._attached = True
             logger.info(f"NNDiagnostics attached to {len(self._layer_names)} layers: {self._layer_names}")
             
@@ -901,8 +1220,16 @@ class NNDiagnostics(TrainingDiagnostics):
                     "dead_pct": float((output == 0).float().mean().item() * 100),
                     "neuron_count": output.shape[-1] if len(output.shape) > 1 else 1,
                 }
+                if self._curves is not None and module.training:   # the validation pass is not counted in
+                    act = self._activations[layer_name]
+                    self._curves.batch(layer_name, {
+                        "train_output_mean": act["mean"], "train_output_std": act["std"],
+                        "train_output_zero_fraction": act["dead_pct"] / 100 if np.isfinite(act["mean"]) else float("nan")},
+                        rows=output.shape[0] if layer_name == self._layer_names[0] else None)
             except Exception as e:
                 logger.debug(f"Forward hook error for {layer_name}: {e}")
+                if self._curves is not None:
+                    self._curves.fault("forward_hook", e)
         return hook
     
     def _make_backward_hook(self, layer_name: str):
@@ -918,14 +1245,29 @@ class NNDiagnostics(TrainingDiagnostics):
                         "mean": float(grad.abs().mean().item()),
                         "max": float(grad.abs().max().item()),
                     }
+                    if self._curves is not None:
+                        got = self._gradients[layer_name]
+                        self._curves.batch(layer_name, {
+                            "output_grad_l2": got["norm"], "output_grad_mean_abs": got["mean"],
+                            "output_grad_batch_max_abs": got["max"]})
                 
                 # Capture input gradients for feature attribution (first layer only)
                 if layer_name == self._layer_names[0] and grad_input[0] is not None:
                     self._input_gradients = grad_input[0].detach()
             except Exception as e:
                 logger.debug(f"Backward hook error for {layer_name}: {e}")
+                if self._curves is not None:
+                    self._curves.fault("backward_hook", e)
         return hook
     
+    def on_backward_end(self) -> None:
+        """[B128 c] The training loop calls this after backward() and before optimizer.step(). Never raises."""
+        if self._curves is not None:
+            try:
+                self._curves.parameter_gradients()
+            except Exception as e:
+                self._curves.fault("parameter_gradients", e)
+
     def on_round_end(
         self,
         round_num: int,
@@ -947,6 +1289,12 @@ class NNDiagnostics(TrainingDiagnostics):
             
             if learning_rate is not None:
                 snapshot["learning_rate"] = float(learning_rate)
+
+            if self._curves is not None:
+                try:   # before the probe below, which runs its own pass
+                    self._curves.nn_round(self, snapshot)
+                except Exception as e:
+                    self._curves.fault("curves", e)
             
             if capture_detail and self._activations:
                 snapshot["layers"] = {}
@@ -1752,7 +2100,8 @@ def classify_from_options(X, feature_names: Optional[List[str]],
 def _stamp_kwargs(options: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     opts = options or {}
     return {"run_id": opts.get("run_id"), "run_started_at": opts.get("run_started_at"),
-            "unused_gradient_epsilon": opts.get("unused_gradient_epsilon")}
+            "unused_gradient_epsilon": opts.get("unused_gradient_epsilon"),
+            "training_curves": bool(opts.get("training_curves"))}
 
 
 def make_nn_diagnostics_full(options: Dict[str, Any], X_train, X_probe=None, y_probe=None,
@@ -1768,6 +2117,8 @@ def make_nn_diagnostics_full(options: Dict[str, Any], X_train, X_probe=None, y_p
     rows = DEFAULT_GRADIENT_PROBE_ROWS if rows is None else int(rows)
     if rows > 0 and X_probe is not None:
         diag.set_gradient_probe(X_probe[:rows], y_probe[:rows], loss_fn)
+    if diag._curves is not None:
+        diag._curves.loss = {"function": type(loss_fn).__name__, "reduction": str(getattr(loss_fn, "reduction", None))}
     return diag
 
 
@@ -1793,6 +2144,13 @@ def build_tree_diagnostics_full(
                       max_points=max_points or diag.max_rounds, lgb_val_record=lgb_val_record)
     diag.load_curves(cur["rounds"], cur["train"], cur["val"], used_rounds=cur["used_rounds"],
                      curve_source=cur["source"], rounds_run=cur["rounds_run"], round_stride=cur["stride"])
+    if diag._curves is not None:
+        try:   # above max_points rounds `cur` holds only every n-th; ask again for all of them
+            diag._curves.tree_rounds(cur if cur["stride"] == 1 else tree_curves(
+                model, model_type, X_train, y_train, X_val, y_val,
+                max_points=diag._curves.max_rounds, lgb_val_record=lgb_val_record))
+        except Exception as e:
+            diag._curves.fault("curves", e)
     vec, kind = tree_importance(model, model_type, n_features)
     diag.set_importance_vector(vec, kind)
     bi = tree_best_iteration(model, model_type)

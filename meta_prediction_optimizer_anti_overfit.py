@@ -4893,6 +4893,9 @@ def main():
     parser.add_argument('--gradient-probe-rows', type=int, default=None,
                        help='[CH14-DIAG CD-03] NN probe rows passed to train_single_trial.py '
                             '(default: its own default; level full only)')
+    parser.add_argument('--training-curves', action='store_true',
+                       help='[B128 c] record every round in the Chapter 14 report: losses, neural net gradient and '
+                            'activation figures and weight statistics for each layer and epoch (level full; default off)')
     # [CH14-DIAG wave 2] level full only; at legacy none of these is read
     parser.add_argument('--diagnostics-run-id', type=str, default=None,
                        help='[CH14-DIAG CD-07] run id stamped into every report and the pointer '

@@ -131,6 +131,7 @@ REGISTRY = {
     5: {
         "survivors": P, "lottery_data": P, "compare_models": B, "trials": _i(1, 100000), "output_dir": P,
         "enable_diagnostics": B, "diagnostics_level": _e("legacy", "full"),
+        "training_curves": B,  # [B128 c] acts at diagnostics_level full
         "nn_nan_fill": _e("on", "off"),  # [B150 r2 s475a] registered setting, default on (owner 2026-12-20)
         "nn_nan_fill_warn_fraction": _f(0.0, 1.0),  # [B150 r2 s481a] Beta condition 3, default 0.5
         "model_type": _e("neural_net", "xgboost", "lightgbm", "catboost", "random_forest"),

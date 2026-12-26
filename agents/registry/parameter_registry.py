@@ -446,6 +446,16 @@ PARAMETER_REGISTRIES: Dict[str, ScriptParameterRegistry] = {
                 choices=['legacy', 'full'],
                 default='legacy',
             ),
+            # [B128 c] owner 2026-12-09 8:46 AM: "as a switch, default off". Default equals the argparse call.
+            ParameterSpec(
+                name='training_curves',
+                cli_flag='--training-curves',
+                param_type=ParamType.BOOL,
+                description='[B128 c] Chapter 14 report of the final fit records every round (all four families), and '
+                            'for the neural net the gradient and activation figures and the weight statistics of each '
+                            'layer and epoch. Needs diagnostics_level full; the training is the same on and off',
+                default=False,
+            ),
             # [B150 r2 s475a] owner ruling 2026-12-20 (12:00 PM block) Q1 (b): "It sits behind a registered setting,
             # default on." Type, choices and default equal the argparse call (meta_prediction_optimizer_anti_overfit.py
             # --nn-nan-fill). neural_net only; the tree families are unchanged at both values.

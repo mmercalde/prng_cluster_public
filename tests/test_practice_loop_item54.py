@@ -826,6 +826,7 @@ def test_approved_retrain_receives_pinned_histories(tmp_path, monkeypatch):
         assert train and holdout
         train_path = cycle / "train_history.json"
         holdout_path = cycle / "holdout_history.json"
+        assert [params.get("training_curves") for _, params in watcher.calls] == [None, None, True, None]  # [B128 c]
         for _, params in watcher.calls[1:3]:
             assert params.get("train_history") == str(train_path)
             assert params.get("holdout_history") == str(holdout_path)
@@ -1615,7 +1616,7 @@ def played(tmp_path, monkeypatch, holdout, approver="watcher", pause=50, seen_mo
                 (here / "diagnostics_outputs").mkdir(exist_ok=True)
                 for report in REPORTS:
                     (here / "diagnostics_outputs" / report).write_text(json.dumps({"models": {
-                        family: {"score_best_effort": 0.5} for family in FAMILIES}}))
+                        family: {"score_best_effort": 0.5} for family in FAMILIES}, "start": len(game.started)}))
             if step == 3:
                 score(here / ROWS, digest(flag("train-history")) + digest(flag("holdout-history")))
             elif step == 5 and not code:
@@ -1736,6 +1737,44 @@ def test_three_retrains_in_the_loop(tmp_path, monkeypatch, pause=50):
                 assert handed["TFM_EXECUTION_SET_NODES"] == "localhost" and handed["TFM_RIG_SET_ID"]
             else:
                 assert not any(handed.values())
+
+
+def test_training_history_is_on_in_practice_and_off_for_real_draws(tmp_path, monkeypatch):
+    """[B128 c] The commands that the real run_step builds from the shipped manifest. After the practice retrains
+    the last request is given twice more in the same folder, on the road without item 26's check: as it is, then for
+    other draws than the made-up stream's. The reports of every practice training stay as they were written."""
+    from agents import watcher_agent, watcher_dispatch
+    from miner import dataset_authority
+
+    def reports():
+        return {str(path.relative_to(store)): path.read_bytes() for path in store.glob("training-*/*")}
+
+    def switches():
+        return ["--training-curves" in row["cmd"] for row in game.started if row["step"] == 5]
+
+    with played(tmp_path, monkeypatch, 5, pause=1) as game:
+        store, seen = game.out / "watcher_trigger_approvals", {}
+        game.after_seal = {n: lambda n=n: seen.update({n: reports()}) for n in range(1, 6)}
+        assert game.run() == 0
+        assert switches() == [True, True]
+        assert not any("--training-curves" in row["cmd"] for row in game.started if row["step"] != 5)
+        kept = reports()
+        assert len(kept) == 2 * len(REPORTS) and len(set(kept.values())) == 2      # one text for each training
+        assert [len(files) for files in seen.values()] == sorted(len(files) for files in seen.values())
+        assert len(REPORTS) in map(len, seen.values())                              # seen between the two
+        for files in seen.values():
+            assert files.items() <= kept.items()
+
+        request = json.loads(sorted((store / "requests").glob("*.json"))[-1].read_text())
+        for pointer in (request["evidence"]["dataset_pointer"], str(game.out / "daily3_current.json")):
+            request["evidence"]["dataset_pointer"] = pointer
+            with game.runner.cwd(game.out):
+                watcher = watcher_agent.WatcherAgent(W.configure_practice_watcher(
+                    watcher_agent.WatcherConfig(), game.out))
+                dataset_authority.clear_frozen_dataset()        # a program of its own, as in learn()
+                watcher_dispatch.dispatch_learning_loop(watcher, request=request)
+        assert switches() == [True, True, True, False]
+        assert reports() == kept
 
 
 @pytest.mark.parametrize("fault", ["check", "training"])
