@@ -47,6 +47,7 @@ import sys
 import time
 import subprocess
 import signal
+import sqlite3
 import atexit
 import errno
 import fnmatch
@@ -154,7 +155,8 @@ def notify_telegram(message: str):
             stderr=subprocess.DEVNULL,
         )
     except Exception:
-        pass  # best-effort, never block
+        return False  # best-effort, never block
+    return True
 
 
 # [R1-4 2026-12-05] Telegram text that a reader can place (owner 20:20: "totally out of context").
@@ -484,6 +486,7 @@ class WatcherConfig:
     force_steps: set = None  # [S152] steps to bypass freshness check
     # [ITEM6 lane A] progress path; the loop sets <workspace>/loop_runs/cluster_progress.json
     progress_file: str = "/tmp/cluster_progress.json"
+    step1_manifest_pin: bool = False
 
     def to_dict(self) -> Dict[str, Any]:
         """Convert to dict."""
@@ -910,9 +913,9 @@ def _step1_cli_final_params(watcher, params, pin_bundle):
     return final
 
 
-def step1_search_cli(watcher, args):
-    """S2: open / close / status. The ONLY opener in the codebase. Returns an exit code.
-    Opening writes the record and exits; it runs no step."""
+def step1_search_cli(watcher, args, *, replaces_reason=None):
+    """S2: open / close / status. Opening runs no step.
+    CLI calls return an exit code. A loop-back open returns its committed search on success."""
     from database_system import DistributedPRNGDatabase as _DBM
     from utils import step1_search_ledger as _l
     ordinary = None
@@ -954,7 +957,12 @@ def step1_search_cli(watcher, args):
             print("ERROR: --step1-search-open needs --search-reason")
             return 2
         try:
-            frozen = p05_freeze_dataset(run_label="watcher_step1_search_open")
+            if replaces_reason is None:
+                frozen = p05_freeze_dataset(run_label="watcher_step1_search_open")
+            else:
+                from miner import dataset_authority as authority
+                # Resolve the release for the successor without changing the running search's freeze.
+                frozen = authority.resolve_dataset_path(str(Path(REPO_ROOT) / authority.LEGACY_ALIAS_NAME))
         except Exception as e:
             print(f"ERROR: the current frozen dataset cannot be resolved ({e}); a search is "
                   f"not opened without its dataset identity")
@@ -969,14 +977,22 @@ def step1_search_cli(watcher, args):
                                     capture_output=True, text=True, timeout=30).stdout.strip()
         except Exception:
             commit = ""
+        automatic = replaces_reason is not None
+        if automatic:
+            _loopback_check_after_db_wait(watcher, ledger)
+            watcher._loopback_refuse_if_stopped()
         rec, created = ledger.open_search(
             configuration=presented, range_start=args.search_range_start,
             range_end_exclusive=args.search_range_end, dataset=dataset,
-            opened_reason="operator",
-            opened_by_ref=f"watcher_cli:{_os_module.getpid()}:"
-                          f"{datetime.now().isoformat(timespec='seconds')}",
+            opened_reason=LOOPBACK_OPEN_REASON if automatic else "operator",
+            opened_by_ref=f"{LOCKED_LOOPBACK_REF if automatic else 'watcher_cli:'}"
+                          f"{_os_module.getpid()}:{datetime.now().isoformat(timespec='seconds')}",
             repository_commit=commit or "unknown",
-            repeat_of=args.search_repeat_of)
+            repeat_of=args.search_repeat_of,
+            replaces=args.search_repeat_of if automatic else None,
+            replaces_reason=replaces_reason or "")
+        if automatic:
+            return rec
         print(f"STEP1_SEARCH_{'OPENED' if created else 'ALREADY_OPEN'} {rec.search_id} "
               f"range=[{rec.range_start}, {rec.range_end_exclusive}) "
               f"dataset={rec.dataset_version_id} trials_per_chunk={rec.trials_per_chunk} "
@@ -990,7 +1006,7 @@ def step1_search_cli(watcher, args):
 # ============================================================================
 # [B109] Loop-back: a failing window gets a new window search (CLAUDE.md learning loop, item 5).
 # Owner: 2026-12-07 12:42 and 19:44, 2026-12-08 17:07. Master list row B109.
-# Switch: watcher_policies.json -> step1_loopback.mode, "off" (default) | "on". Off: nothing
+# Switch: watcher_policies.json -> step1_loopback.mode, "off" | "on". Off: nothing
 # below runs. A bad value is logged at ERROR and read as off.
 # ============================================================================
 LOOPBACK_POLICY_SECTION = "step1_loopback"
@@ -998,6 +1014,8 @@ LOOPBACK_POLICY_SECTION = "step1_loopback"
 #: utils/step1_search_ledger.OPEN_REASONS must list it, or the loop-back refuses (and escalates)
 #: before it closes anything.
 LOOPBACK_OPEN_REASON = "watcher_loopback"
+LOCKED_LOOPBACK_REF = "watcher_loopback:manifest_pin:"
+LOOPBACK_RANGE_USED_UP = "search_range_used_up"  # the trigger that follows no failed window: it counts for none
 #: Belong to the failed search, so never carried into the new one. (The seven pins cannot be in
 #: ordinary params; the new search runs with no pin bundle.)
 LOOPBACK_DROPPED_PARAMS = frozenset({
@@ -1012,6 +1030,16 @@ class LoopbackError(RuntimeError):
 
 class LoopbackStopped(LoopbackError):
     """A halt file, the stop switch or SIGTERM: nothing is closed, opened or launched."""
+
+
+def _loopback_db_busy(error):
+    while error is not None and not isinstance(error, sqlite3.OperationalError):
+        error = error.__cause__
+    code = getattr(error, "sqlite_errorcode", None)
+    return (isinstance(error, sqlite3.OperationalError)
+            and ((code is not None and (code & 0xff) in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED))
+                 or str(error).startswith(("database is locked", "database table is locked",
+                                           "database schema is locked"))))
 
 
 def _loopback_hashed_read(path) -> Tuple[bytes, Dict[str, str]]:
@@ -1042,15 +1070,16 @@ def loopbacks_used(log_file, ledger, search_id) -> Tuple[int, Optional[Dict[str,
     if os.path.lexists(log_file):
         raw, ref = _loopback_hashed_read(log_file)
         for line in raw.splitlines():
-            if b'"loopback_' not in line:
+            if b'"loopback_' not in line and b'"window_settled"' not in line:
                 continue
             try:
                 rec = json.loads(line)
-                if rec["action"] not in ("loopback_to_step1", "loopback_run_passed"):
+                settled = rec["action"] == "window_settled" and rec["step"] == 5  # a pass with the switch off
+                if not settled and rec["action"] not in ("loopback_to_step1", "loopback_run_passed"):
                     continue
                 if rec["record_sha256"] != _loopback_record_sha256(rec):
                     raise ValueError("record_sha256 does not match the record")
-                recorded[rec["new_search_id"]] = rec["loopbacks_used"]
+                recorded[rec["search_id" if settled else "new_search_id"]] = 0 if settled else rec["loopbacks_used"]
             except Exception as e:
                 logger.error("[B109] a loop-back record in %s is not used, the search ledger is "
                              "counted instead: %s: %s", log_file, type(e).__name__, e)
@@ -1059,8 +1088,28 @@ def loopbacks_used(log_file, ledger, search_id) -> Tuple[int, Optional[Dict[str,
         rec = ledger.get_search(sid)
         if rec is None or rec.opened_reason != LOOPBACK_OPEN_REASON:
             return used, ref
-        used, sid = used + 1, rec.repeat_of
+        # the search that followed a used-up range replaced no failed window: "loop-back 0/n"
+        after_pass = any("B109 loop-back 0/" in event["reason"] for event in ledger.events(sid))
+        used, sid = used + (not after_pass), rec.repeat_of
     return used + recorded[sid], ref
+
+
+def _loopback_last_window_passed(log_file, search_id) -> bool:
+    """Is the last record on a window of this search its pass at Step 5?"""
+    if not os.path.lexists(log_file):
+        return False
+    for line in reversed(_loopback_hashed_read(log_file)[0].splitlines()):
+        try:
+            rec = json.loads(line)
+            action = rec["action"]
+            if action == "loopback_run_passed" and rec["new_search_id"] == search_id:
+                return rec["record_sha256"] == _loopback_record_sha256(rec)
+            if action in ("window_started", "window_failed", "window_settled") and rec["search_id"] == search_id:
+                return (action == "window_settled" and rec["step"] == 5
+                        and rec["record_sha256"] == _loopback_record_sha256(rec))
+        except (ValueError, KeyError, TypeError):
+            continue  # a torn line, or one of another kind
+    return False
 
 
 def unfinished_loopback(log_file, search_id) -> Optional[Dict[str, Any]]:
@@ -1076,8 +1125,10 @@ def unfinished_loopback(log_file, search_id) -> Optional[Dict[str, Any]]:
     `window_failed` is written before a failing window is dealt with. A loop-back replaces the search;
     otherwise only the window's own refusal and the halt of that same process settle it. `handler` is
     the process that deals with it, until that process has stopped or halted.
+    A recorded pass of any run on the same search settles it too. `step5_passed`: Step 5 proceeded after
+    it in a run that names no writer (switch off); the next start from Step 1 then counts again.
     `passed_steps`: the steps up to which Steps 2, 3, ... have proceeded in this order since the note,
-    in runs of its owner or in runs that name no writer (switch off)."""
+    in runs of its owner or in runs that name no writer (switch off). `search_id`: the window's search."""
     found, refused = None, None  # refused: the process that refused this window its loop-back
     proceeds: Dict[int, int] = {}  # step: the line of its last proceed for this window
     if not os.path.lexists(log_file):
@@ -1096,6 +1147,8 @@ def unfinished_loopback(log_file, search_id) -> Optional[Dict[str, Any]]:
             here = rec.get("search_id") == search_id
             if action == "proceed" and last_step and ("watcher" not in rec or (own and here)):
                 proceeds[rec["step"]] = number
+            if action == "proceed" and found and not last_step and rec["step"] == 5 and "watcher" not in rec:
+                found["step5_passed"] = True
             if not here and action != "loopback_run_passed":
                 continue  # a run on another search, or one that has no window
             if action in ("halt_written", "loopback_skipped_stop") and found:
@@ -1106,7 +1159,7 @@ def unfinished_loopback(log_file, search_id) -> Optional[Dict[str, Any]]:
             elif action == "halt_written":
                 found = None if own and not rec["window_kept"] else found
             elif action == "loopback_run_passed":
-                if (last_step and own and rec["new_search_id"] == search_id
+                if ((own or not last_step) and rec["new_search_id"] == search_id
                         and rec["record_sha256"] == _loopback_record_sha256(rec)):
                     found = None
             elif action == "proceed":
@@ -1132,6 +1185,8 @@ def unfinished_loopback(log_file, search_id) -> Optional[Dict[str, Any]]:
             if proceeds.get(step, -1) <= proceeds.get(step - 1, -1) or step not in proceeds:
                 break
             found["passed_steps"].append(step)
+    if found:
+        found["search_id"] = search_id
     return found
 
 
@@ -1220,6 +1275,13 @@ def _step5_sidecar() -> Path:
     return Path(json.loads(manifest.read_bytes())["primary_output"])
 
 
+def _run_meant_as_single(start_step, end_step, test_run) -> bool:
+    """THE one place that decides it: this run opens no next search. Nothing else changes: the refusal beside another
+    WATCHER, the window's note and the search's own dataset version are as in any run. A start from Step 0 or 1
+    that ends before Step 5 cannot say whether its window passes; the poll's test mode is a test."""
+    return test_run or (start_step <= 1 and end_step < 5)
+
+
 def step5_model_hashes() -> Optional[Dict[str, str]]:
     """{file name: sha256} of the model files and sidecar in Step 5's model folder, or None."""
     try:
@@ -1259,7 +1321,10 @@ def read_loopback_policy(policies_path: str = "watcher_policies.json") -> Option
         if mode != "on":
             raise ValueError(f"mode must be 'off' or 'on', got {mode!r}")
         default_min = FILE_VALIDATION_CONFIG["json_array_minimums"]["survivors_with_scores*.json"]
-        out = {"policy_file": ref}
+        manifest_pin = sec.get("step1_manifest_pin", False)
+        if type(manifest_pin) is not bool:
+            raise ValueError(f"step1_manifest_pin must be a boolean, got {manifest_pin!r}")
+        out = {"policy_file": ref, "step1_manifest_pin": manifest_pin}
         for key, null_value in (("max_loopbacks", None), ("min_own_survivors", default_min),
                                 ("window_trials", None),
                                 ("step5_all_families_failed_exit_code", None)):
@@ -1294,22 +1359,35 @@ def read_current_generation() -> Optional[Dict[str, Any]]:
     return {"sidecar": json.loads(raw), "ref": ref, "npz": gen_dir / BINARY_NPZ_NAME}
 
 
-def count_own_survivors(step: int, before_generation_id: Optional[str]) -> Dict[str, Any]:
+def count_own_survivors(step: int, before_generation_id: Optional[str], search_id: Optional[str],
+                        window_seed: Optional[int], any_chunk: bool = False) -> Dict[str, Any]:
     """This run's OWN survivors (owner 2026-12-08 17:07), never the cumulative file's rows.
 
     Step 1: `l2_winner_count` of the generation this run published: the distinct seeds its own
     sieve kept, before the merge with earlier rows. The generation must be the direct child of
-    the one that was current before this run's Step 1; anything else raises.
+    the one that was current before this run's Step 1, and the search database must link it to this
+    window's search, at the seed this window's Step 1 started from; anything else raises. `any_chunk`: a
+    run that has no Step 1 of its own asks for the link to the search only.
     Step 3: the same number, less every seed of this run's interval that has no scored row."""
     gen = read_current_generation()
     if gen is None:
         raise LoopbackError("no survivor generation is published")
     side = gen["sidecar"]
-    if (side["generation_id"] == before_generation_id
+    if not any_chunk and (
+            side["generation_id"] == before_generation_id
             or side["parent_generation_id"] != before_generation_id):
         raise LoopbackError(
             f"current generation {side['generation_id']} (parent {side['parent_generation_id']}) is "
             f"not the one this run's Step 1 published on top of {before_generation_id}")
+    from database_system import DistributedPRNGDatabase
+    link = DistributedPRNGDatabase().step1_search_ledger().generation_link(side["generation_id"], search_id)
+    if (link is None or link["search_id"] != search_id or link["seed_start"] != side["seed_start"]
+            or (not any_chunk and link["seed_start"] != window_seed)):
+        raise LoopbackError(
+            f"current generation {side['generation_id']} (seeds from {side['seed_start']}) is linked to "
+            + (f"search {link['search_id']}, seeds from {link['seed_start']}" if link else "no search")
+            + f"; this window is search {search_id}"
+            + ("" if any_chunk else f", seeds from {window_seed}"))
     own, evidence = side["l2_winner_count"], [gen["ref"]]
     if type(own) is not int or own < 0:
         raise LoopbackError(f"l2_winner_count is {own!r}")
@@ -1332,8 +1410,9 @@ def count_own_survivors(step: int, before_generation_id: Optional[str]) -> Dict[
 
 
 def own_seeds_scored() -> Tuple[bool, List[Dict[str, str]]]:
-    """Does Step 3's file hold any seed of the current generation's own interval, and the files read.
-    None: Step 3 has not run for this generation. (Which search a scored row belongs to is not known.)"""
+    """Does Step 3's file hold every seed of the current generation's own interval, and the files read.
+    Step 3 scores all or fails, so if one is missing the file is an older one: Step 3 has not run for this
+    generation. (Which search a scored row belongs to is not known.)"""
     import io
     import numpy as np
     gen = read_current_generation()
@@ -1344,7 +1423,7 @@ def own_seeds_scored() -> Tuple[bool, List[Dict[str, str]]]:
     with np.load(io.BytesIO(raw)) as npz:
         own = {int(x) for x in npz["seeds"] if side["seed_start"] <= x < side["seed_end_exclusive"]}
     raw, scored_ref = _loopback_hashed_read("survivors_with_scores.json")
-    return (any(int(row["seed"]) in own for row in json.loads(raw)), [gen["ref"], ref, scored_ref])
+    return (own <= {int(row["seed"]) for row in json.loads(raw)}, [gen["ref"], ref, scored_ref])
 
 
 def loopback_work_text(work) -> str:
@@ -1365,10 +1444,42 @@ def loopback_valid_starts(window) -> str:
     return "" if last < 2 else "2" if last == 2 else f"2 to {last}"
 
 
-def open_loopback_search(watcher, params, failed_search_id, seed_start, why) -> Dict[str, Any]:
+def _locked_followup_params(record, window_trials=None):
+    from utils.rule_a_cap import RULE_A_CAP_SEARCH_KEY
+    from utils.window_anchor_domain import ANCHOR_DOMAIN_SEARCH_KEY, anchor_domain_tag
+
+    modes, space = set(record.required_modes), record.search_space
+    anchor = space.get(ANCHOR_DOMAIN_SEARCH_KEY)
+    return {
+        "prng_type": record.prng_base + ("_hybrid" if modes == {"variable"} else ""),
+        "test_both_modes": modes == {"constant", "variable"},
+        "window_trials": record.trials_per_chunk if window_trials is None else window_trials,
+        "max_seeds": record.chunk_seeds,
+        "strategy": record.sampler["strategy"],
+        "n_parallel": record.sampler["n_parallel"],
+        "enable_pruning": record.pruning,
+        "rule_a_cap": space.get(RULE_A_CAP_SEARCH_KEY, "on"),
+        "deliver_skip_range": space.get("constant_skip_delivery") == "trial_range",
+        "derived_anchor_domain": anchor is not None,
+        "anchor_holdout_guard": anchor == anchor_domain_tag(True, True),
+    }
+
+
+def _loopback_check_after_db_wait(watcher, ledger):
+    state_of = ledger._search_state
+
+    def look_again(conn, search_id):  # open_search asks this first once it has the database (up to 30 s)
+        watcher._loopback_refuse_if_stopped()
+        return state_of(conn, search_id)
+    ledger._search_state = look_again  # on this one object, used for this one search only
+
+
+def open_loopback_search(watcher, params, failed_search_id, seed_start, why, *,
+                         automatic=False, window_trials=None) -> Dict[str, Any]:
     """Close the failed Step 1 search and open a new one with no pins, over the seeds of the
     failing run and the rest of the failed search's declared range, in one ledger transaction:
-    both happen or neither does. The new record names the failed one in `repeat_of`."""
+    both happen or neither does. The new record names the failed one in `repeat_of`.
+    With the dataset pin enabled, use the CLI opener for the replacement and its fresh release."""
     from database_system import DistributedPRNGDatabase as _DBM
     final = _step1_cli_final_params(watcher, params, None)
     db = _DBM()
@@ -1379,10 +1490,53 @@ def open_loopback_search(watcher, params, failed_search_id, seed_start, why) -> 
         raise LoopbackError(f"the selected Step 1 search is "
                             f"{None if sel.search is None else sel.search.search_id}, not the one "
                             f"this run used ({failed_search_id}); nothing was closed or opened")
+    if getattr(watcher.config, "step1_manifest_pin", False):
+        import shlex
+
+        ended = sel.search
+        followup = _locked_followup_params(ended, window_trials)
+        command = shlex.join([
+            "python3", "-m", "agents.watcher_agent", "--step1-search-open",
+            "--search-range-start", str(seed_start),
+            "--search-range-end", str(ended.range_end_exclusive),
+            "--search-reason", "B109 failed window", "--search-repeat-of", ended.search_id,
+            "--params", json.dumps(followup),
+        ])
+        omitted = (
+            "The opener uses current search bounds, anchor bounds, session options, "
+            "session filter and generator phase. It starts without warm-start pins or study state."
+        )
+        message = (
+            f"Step 1 search {failed_search_id} ended. {why}. {omitted} "
+            "For a manual open, run the command below. In the separate run, pass "
+            "--step1-manifest-pin and merge these --params into the original run settings, "
+            "including use_persistent_workers, use_range_miner and miner_stripe_size.\n"
+            f"{command}"
+        )
+        if not automatic:
+            watcher._loopback_refuse_if_stopped()
+            with contextlib.closing(ledger._connect()) as conn, conn:
+                conn.execute("BEGIN IMMEDIATE")
+                watcher._loopback_refuse_if_stopped()
+                ledger.close_search(failed_search_id, f"STEP1_SEARCH_ENDED: {message}", conn=conn)
+            return {"failed_search_id": failed_search_id, "ended_message": message}
+
+        rec = step1_search_cli(watcher, argparse.Namespace(
+            params=json.dumps(followup), step1_search_close=None, step1_search_status=False,
+            search_range_start=seed_start, search_range_end=ended.range_end_exclusive,
+            search_reason=why, search_repeat_of=ended.search_id,
+        ), replaces_reason=f"STEP1_SEARCH_ENDED: {why}. {omitted}")
+        if isinstance(rec, int):
+            raise LoopbackError(f"the Step 1 opener refused the successor (exit {rec})")
+        return {"failed_search_id": failed_search_id, "new_search_id": rec.search_id,
+                "new_search_range": [rec.range_start, rec.range_end_exclusive],
+                "new_dataset_version_id": rec.dataset_version_id,
+                "followup_params": followup, "omitted_settings": omitted}
     frozen = p05_freeze_dataset(run_label="watcher_loopback")
     presented = step1_presented_configuration(final, None)
     commit = subprocess.run(["git", "-C", str(REPO_ROOT), "rev-parse", "HEAD"],
                             capture_output=True, text=True, timeout=30).stdout.strip()
+    _loopback_check_after_db_wait(watcher, ledger)
     watcher._loopback_refuse_if_stopped()
     try:
         rec, _ = ledger.open_search(
@@ -1397,6 +1551,8 @@ def open_loopback_search(watcher, params, failed_search_id, seed_start, why) -> 
                           f"{datetime.now().isoformat(timespec='seconds')}",
             repository_commit=commit or "unknown", repeat_of=failed_search_id,
             replaces=failed_search_id, replaces_reason=why)
+    except LoopbackStopped:
+        raise
     except Exception as e:
         raise LoopbackError(f"the ledger refused to replace search {failed_search_id}, nothing was "
                             f"closed or opened: {type(e).__name__}: {e}") from e
@@ -1422,6 +1578,196 @@ def p05_freeze_dataset(run_label: str = "watcher"):
         return existing
     alias = _os_module.path.join(REPO_ROOT, _dsauth.LEGACY_ALIAS_NAME)
     return _dsauth.freeze_for_run(alias, run_label=run_label)
+
+
+def _step1_search_before_freeze(final_params, *, closed_notice=False):
+    """Read the open record or the last loop-back close notice without writing."""
+    from contextlib import closing
+    import sqlite3
+    from utils import step1_search_ledger as ledger
+    from utils.seed_coverage_ledger import canonical_coverage_identity
+
+    db = Path("prng_analysis.db").resolve()
+    try:
+        db.stat()
+    except FileNotFoundError:
+        return None
+    family, modes = canonical_coverage_identity(
+        final_params.get("prng_type", "java_lcg"),
+        test_both_modes=bool(final_params.get("test_both_modes", False)),
+    )
+    with closing(sqlite3.connect(f"{db.as_uri()}?mode=ro", uri=True)) as conn:
+        conn.row_factory = sqlite3.Row
+        conn.execute("BEGIN")
+        tables = {row[0] for row in conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table'")}
+        if not tables.intersection(ledger.ALL_TABLES):
+            return None
+        ledger.Step1SearchLedger._assert_schema_exact(conn)
+        selector = ledger.selector_key(family, sorted(modes))
+        ids = ledger.Step1SearchLedger._open_ids(conn, selector)
+        if closed_notice:
+            if ids:
+                return None
+            event = conn.execute(
+                f"SELECT search_id, event_type, reason FROM {ledger.T_EVENT} "
+                "WHERE selector_key=? ORDER BY seq DESC LIMIT 1", (selector,),
+            ).fetchone()
+            marker = "STEP1_SEARCH_ENDED: "
+            if (event is not None and event["event_type"] == ledger.EV_CLOSED
+                    and event["reason"].startswith(marker)):
+                return event["search_id"], event["reason"][len(marker):]
+            return None
+        if not ids:
+            return None
+        if len(ids) != 1:
+            raise ledger.Step1SearchLookupError(f"multiple open searches for {family}: {ids}")
+        row = conn.execute(f"SELECT * FROM {ledger.T_SEARCH} WHERE search_id=?", ids).fetchone()
+        if row is None:
+            raise ledger.Step1SearchLookupError(f"open search {ids[0]} has no record")
+        return ledger.Step1SearchLedger._row_to_record(row)
+
+
+def _freeze_step1_search_dataset(record):
+    """Prove the recorded version's bytes before making it the run's P0.5 freeze."""
+    from miner import dataset_authority as authority
+    from trse_context_io import dataset_identity_from_bytes
+
+    def refuse(reason):
+        return authority.DatasetIdentityError(f"STEP1_SEARCH_{reason}")
+
+    if not record.dataset_version_id:
+        raise refuse("VERSION_UNRECORDED")
+    if not re.fullmatch(r"[0-9a-f]{64}", record.dataset_sha256 or ""):
+        raise refuse("DIGEST_UNRECORDED")
+    filename = f"{record.dataset_version_id}.json"
+    if Path(filename).name != filename:
+        raise refuse("VERSION_OUTSIDE_DATASET_FOLDER")
+    if authority.VERSION_FILENAME_RE.fullmatch(filename) is None:
+        raise refuse("VERSION_NAME_INVALID")
+    folder = Path(REPO_ROOT).resolve()
+    path = folder / filename
+    pointer = str(folder / authority.POINTER_MANIFEST_NAME)
+    try:
+        if path.resolve().parent != folder:
+            raise refuse("VERSION_OUTSIDE_DATASET_FOLDER")
+    except (OSError, RuntimeError) as exc:
+        raise refuse("VERSION_OUTSIDE_DATASET_FOLDER") from exc
+    try:
+        with authority._open_named_version(str(path), pointer) as dataset:
+            identity = dataset_identity_from_bytes(dataset.read(), str(path))
+    except FileNotFoundError as exc:
+        raise refuse("VERSION_MISSING") from exc
+    except (OSError, ValueError, RecursionError, authority.DatasetIdentityError) as exc:
+        raise refuse("VERSION_DAMAGED") from exc
+    if identity["sha256"] != record.dataset_sha256:
+        raise refuse("DIGEST_MISMATCH")
+    if not re.fullmatch(r"[0-9a-f]{64}", record.input_manifest_sha256 or ""):
+        raise refuse("MANIFEST_UNRECORDED")
+    frozen = authority.FrozenDataset(
+        dataset_logical_name="daily3",
+        filename=filename,
+        resolution_source="explicit_version",
+        dataset_lineage_id=record.dataset_lineage_id,
+        manifest_path=pointer,
+        manifest_sha256=record.input_manifest_sha256,
+        frozen_utc=authority._utc_now_iso(),
+        frozen_on_node=authority.local_node_identity(),
+        **identity,
+    )
+    return authority.freeze_run_dataset(frozen, run_label="watcher_step1")
+
+
+def _step1_runs_own_version(authority, search_id, lineage, own, *, needed=False):
+    """The run's version: `own`, or else the newest now; None while it cannot be read, unless `needed`. Refused
+    when its draw history is not the search's but a corrected one."""
+    if own is None:
+        try:
+            own = authority.resolve_dataset_path(str(Path(REPO_ROOT) / authority.LEGACY_ALIAS_NAME))
+        except Exception as exc:
+            if needed:
+                raise authority.DatasetIdentityError(f"the newest dataset version cannot be read: {exc}") from exc
+            logger.warning("[P0.5] the newest dataset version cannot be read now; it is compared with Step 1 search "
+                           "%s before a later step: %s", search_id, exc)
+            return None
+    if own.dataset_lineage_id != lineage:
+        authority.clear_frozen_dataset()
+        raise authority.DatasetIdentityError(
+            "STEP1_SEARCH_VERSION_CORRECTED: draw history corrected: --step1-search-status (the ID), "
+            "--step1-search-close ID --search-reason WHY, --step1-search-open, then start at Step 1. "
+            f"Search {search_id}")
+    return own
+
+
+def _step_to_start_after_halt(watcher, step, reasoning=""):
+    """The step that a halt's text names: the halted one, but Step 1 when only a start there compares the draw
+    history: it was corrected, or this run prepared a search and could not compare its version yet."""
+    for_search, own, _ = getattr(watcher, "_step1_freeze", None) or (None, None, None)
+    not_compared = step > 1 and for_search is not None and own is None
+    return 1 if not_compared or "STEP1_SEARCH_VERSION_CORRECTED" in reasoning else step
+
+
+def _prepare_step1_dataset_freeze(watcher, params, pin_bundle, *, step=1, run_ended=False):
+    """Freeze the selected open search's own dataset version, for Steps 0 and 1 only. The run's version (the
+    newest when Step 0 or 1 begins) is set aside and is the freeze again from Step 2 on."""
+    if not getattr(watcher.config, "step1_manifest_pin", False):
+        return None
+    from miner import dataset_authority as authority
+
+    frozen = authority.get_frozen_dataset()
+    for_search, own, search_id = getattr(watcher, "_step1_freeze", None) or (None, None, None)
+    in_use = frozen is not None and frozen is for_search
+    if in_use and step <= 1:
+        return None
+    if in_use:
+        authority.clear_frozen_dataset()
+        frozen = None
+    if run_ended or step <= 1:
+        watcher._step1_freeze = None
+    final = params or {}
+    try:
+        if step > 1:
+            if for_search is not None and own is None and not run_ended:  # it could not be read at Step 1
+                own = _step1_runs_own_version(authority, search_id, for_search.dataset_lineage_id, frozen,
+                                              needed=step == 6)
+                watcher._step1_freeze = (for_search, own, search_id)
+                in_use = frozen is None
+            if in_use and own is not None:
+                authority.freeze_run_dataset(own, run_label="watcher_run")
+            return None
+        try:
+            final = _step1_cli_final_params(watcher, params, pin_bundle)
+        except (FileNotFoundError, json.JSONDecodeError):
+            if step == 1:
+                # The existing Step 1 and loop-back paths report settings failures.
+                return None
+            raise
+        if step != 1 or any(key in final for key in _P05_DATASET_PARAM_KEYS):
+            record = _step1_search_before_freeze(final)
+            if record is not None:
+                authority.clear_frozen_dataset()
+                for_search = _freeze_step1_search_dataset(record)
+                own = _step1_runs_own_version(authority, record.search_id, record.dataset_lineage_id, frozen)
+                watcher._step1_freeze = (for_search, own, record.search_id)
+                if own is not None and own.version_id != record.dataset_version_id:
+                    logger.warning("[P0.5] Step 1 search %s keeps its own dataset version %s, older than this "
+                                   "run's %s; Steps 2 to 5 read the search's draws, Step 6 this run's", record.search_id,
+                                   record.dataset_version_id, own.version_id)
+    except authority.DatasetAuthorityError as exc:
+        message = f"DATASET_AUTHORITY_P0_5: {exc}"
+        logger.error("Step %d blocked before dispatch: %s", step, message)
+        print(f"❌ {message}")
+        return {"success": False, "error": message, "blocked_by": "dataset_authority_p0_5"}
+    except Exception as exc:
+        message = (f"STEP1_SEARCH_LOOKUP_FAILED: the Step 1 search for "
+                   f"{final.get('prng_type', 'java_lcg')} could not be "
+                   f"resolved: {type(exc).__name__}: {exc}. Step 1 is BLOCKED; there is "
+                   f"no fallback to seed_start=0 and no default search.")
+        logger.error("Step %d blocked before dispatch: %s", step, message)
+        print(f"❌ {message}")
+        return {"success": False, "error": message, "blocked_by": "step1_search_lookup_failed",
+                STEP1_SEARCH_RESULT_KEY: _s1_result_lookup_failed()}
+    return None
 
 
 def p05_resolve_dataset_path(p: str) -> str:
@@ -1551,7 +1897,8 @@ class Step0InvocationError(Exception):
 
 
 def resolve_step0_invocation(params: Optional[Dict[str, Any]] = None,
-                             manifest_path: Optional[str] = None) -> Dict[str, Any]:
+                             manifest_path: Optional[str] = None, *,
+                             use_search_version: bool = False) -> Dict[str, Any]:
     """[fix pass 3, Beta R2 findings 2 and 3] Step 0's effective invocation, resolved ONCE.
 
     Both the Step 0 freshness check and the Step 0 command take their dataset, output
@@ -1595,9 +1942,19 @@ def resolve_step0_invocation(params: Optional[Dict[str, Any]] = None,
 
     try:
         frozen = p05_freeze_dataset(run_label="watcher_step0")
+        from miner import dataset_authority as authority
+
         for key in _P05_DATASET_PARAM_KEYS:
             if key in final:
-                final[key] = p05_resolve_dataset_path(resolve_repo_path(str(final[key])))
+                path = resolve_repo_path(str(final[key]))
+                if (use_search_version and frozen.resolution_source == "explicit_version"
+                        and authority.VERSION_FILENAME_RE.fullmatch(Path(path).name)):
+                    if path != frozen.path:
+                        logger.info("[P0.5] Step 0 uses locked version %s in place of %s",
+                                    frozen.path, path)
+                    final[key] = frozen.path
+                else:
+                    final[key] = p05_resolve_dataset_path(path)
         required = [p05_resolve_dataset_path(resolve_repo_path(p)) for p in required_inputs]
     except Exception as e:                       # every dataset-authority failure, P0.5
         raise Step0InvocationError(f"{type(e).__name__}: {e}", p05=True)
@@ -2391,6 +2748,7 @@ class WatcherAgent:
         _extra = []
         if 'return_code' in _res:
             _extra.append(f"Exit code: {_res.get('return_code')}")
+        _from = _step_to_start_after_halt(self, step, decision.reasoning)
         notify_telegram(safe_text(lambda: build_step_message(
             "CRITICAL][ACTION REQUIRED", step, _why,
             changed=("no setting changed by WATCHER on a halt; retries used for this step: "
@@ -2398,10 +2756,10 @@ class WatcherAgent:
             next_action=(
                 f"{halt_status}. After review, log the clear and run "
                 "python3 -m agents.watcher_agent --clear-halt alone. "
-                f"Then, in a separate command: --run-pipeline --start-step {step}."
+                f"Then, in a separate command: --run-pipeline --start-step {_from}."
                 if shared_halt else
                 "pipeline HALTED (halt file written). Human review required; to resume after "
-                f"review: watcher_agent.py --clear-halt --run-pipeline --start-step {step}"
+                f"review: watcher_agent.py --clear-halt --run-pipeline --start-step {_from}"
             ),
             extra=_extra)))
 
@@ -2456,6 +2814,7 @@ class WatcherAgent:
         if decision.warnings:
             print(f"Warnings: {decision.warnings}")
         print("-" * 60)
+        step = _step_to_start_after_halt(self, step, decision.reasoning)
         print("To resume after review:")
         if configured_halt():
             print("  Log the clear in logs/e2e_session/, then run python3 -m agents.watcher_agent --clear-halt alone.")
@@ -2660,6 +3019,9 @@ class WatcherAgent:
                 return self.run_step(step, params, _pin_bundle=_pin_bundle, _loop=_loop)
             finally:
                 self._loop_ctx = _prev_loop_ctx
+        refused = _prepare_step1_dataset_freeze(self, params, _pin_bundle, step=step)
+        if refused is not None:
+            return refused
         _n1 = getattr(self, '_n1_record', None)  # [N1 item 6 lane N] applied-values record; absent when off
         if _n1 is not None and not _n1.in_dispatch:  # [N1] one dispatch wrapper records what the step applies
             return _n1.dispatch(type(self).run_step, self, step, params, _pin_bundle=_pin_bundle, _loop=_loop)  # [N1] [ITEM6 sync] _loop passed through
@@ -2754,7 +3116,8 @@ class WatcherAgent:
             try:
                 _step0_inv = resolve_step0_invocation(
                     params, manifest_path=os.path.join(self.config.manifests_dir,
-                                                       STEP_MANIFESTS[0]))
+                                                       STEP_MANIFESTS[0]),
+                    use_search_version=getattr(self.config, "step1_manifest_pin", False))
             except Step0InvocationError as _s0e:
                 if _s0e.p05:
                     _msg = f"DATASET_AUTHORITY_P0_5: {_s0e}"
@@ -2977,7 +3340,8 @@ class WatcherAgent:
                     f"watcher_step{step}", _p05_frozen, _p05_records,
                     fleet_status=_p05_fleet_status,
                     extra={"step": step, "script": script,
-                           "dataset_params": _p05_dataset_keys},
+                           "dataset_params": _p05_dataset_keys,
+                           "dataset_files": {k: final_params[k] for k in _p05_dataset_keys}},  # as given to the step
                 )
             except (_dsauth.DatasetAuthorityError, _P05ProvErr) as _p05_err:
                 _msg = f"DATASET_AUTHORITY_P0_5: {_p05_err}"
@@ -3283,6 +3647,17 @@ class WatcherAgent:
                 STEP1_PIN_SOURCE_MARKER, ",".join(sorted(_step1_pin)),
             )
 
+        streaming_kwargs = {}
+        if step == 1 and getattr(self.config, "step1_manifest_pin", False):
+            if final_params.get("lottery_file") != _p05_frozen.path:
+                message = "STEP1_MANIFEST_PIN_INVALID: lottery_file must equal the frozen dataset path."
+                logger.error("Step %d blocked before dispatch: %s", step, message)
+                print(f"❌ {message}")
+                return {"success": False, "error": message,
+                        "blocked_by": "step1_manifest_pin_invalid"}
+            cmd.append("--require-parent-manifest")
+            streaming_kwargs["parent_frozen_dataset"] = _p05_frozen
+
         if _n1 is not None:  # [N1] point A: resolve offers and non-default keys against the built argv
             _n1.build_rows(step, default_params, final_params, params, cmd, manifest_data, _step1_pin)  # [N1]
         # [STEP1-SEARCH S6] A Step 1 run reached through WATCHER without its search id
@@ -3320,6 +3695,22 @@ class WatcherAgent:
                 logger.error("Step %d blocked before dispatch: %s (argv %s)", step, _msg, cmd)  # [B35 B8/P1]
                 print(f"❌ {_msg}")  # [B35 B8/P1]
                 return {"success": False, "error": _msg, "blocked_by": "step2_pin_not_routed"}  # [B35 B8/P1]
+        if step == 2 and _b35_pin_before is None:  # [B210] only a pin that is truly absent counts as "no old pin"
+            from utils.step2_config import pin_path_for
+            _b210_pin = pin_path_for(_b35.CONFIG_FILE)
+            try:
+                _b210_err = _b210_pin.is_file() and "it is there, but its sha256 could not be taken"
+                if not _b210_err:
+                    with contextlib.suppress(FileNotFoundError):
+                        os.stat(_b210_pin)
+            except OSError as _b210_e:
+                _b210_err = f"{type(_b210_e).__name__}: {_b210_e}"
+            if _b210_err:
+                _msg = (f"STEP2_OLD_PIN_UNREADABLE: the old Step 2 pin {_b210_pin} cannot be read ({_b210_err}), so a "
+                        "new one could not be told from it; refused before dispatch.")
+                logger.error("Step %d blocked before dispatch: %s", step, _msg)
+                print(f"❌ {_msg}")
+                return {"success": False, "error": _msg, "blocked_by": "step2_old_pin_unreadable"}
         if step == 5: self._step5_output_dir = final_params.get("output_dir")  # [W2 2026-11-27] for the why-report flag
         logger.info(f"EXEC CMD: {' '.join(cmd)}")
         try:
@@ -3329,7 +3720,8 @@ class WatcherAgent:
             result = self._run_step_streaming(
                 cmd,
                 step,
-                _timeout_min * 60
+                _timeout_min * 60,
+                **streaming_kwargs,
             )
             if result.returncode != 0:
                 logger.error(f"Step {step} failed with code {result.returncode}")
@@ -3910,7 +4302,7 @@ class WatcherAgent:
                     env.get("TFM_RIG_SET_ID", "<none>"), xs.set_id())
         return xs.rig_profile
 
-    def _run_step_streaming(self, cmd, step, timeout_seconds):
+    def _run_step_streaming(self, cmd, step, timeout_seconds, *, parent_frozen_dataset=None):
         """
         Run command with live output streaming.
         Adapted from complete_whitepaper_workflow_with_meta_optimizer.py
@@ -3926,6 +4318,9 @@ class WatcherAgent:
         # Environment with unbuffered Python output
         env = os.environ.copy()
         env["PYTHONUNBUFFERED"] = "1"
+        if parent_frozen_dataset is not None:
+            env["TFM_STEP1_PARENT_MANIFEST_SHA256"] = parent_frozen_dataset.manifest_sha256
+            env["TFM_STEP1_PARENT_FROZEN_DATASET"] = json.dumps(parent_frozen_dataset.to_provenance())
         if step in (2, 3):  # [s42a O-6] hand the frozen set's rig profile down to Steps 2-3
             self._hand_down_rig_profile(env, step)
         
@@ -4152,7 +4547,8 @@ class WatcherAgent:
         self._log_window("window_started", 1, None, {
             **window, "why": f"left open by a run that went on with it: {why}",
             "watcher": f"{self._lb_writer}:left open", "taken_over_from": window["watcher"],
-            "step3_counted": step3_counted or window.get("step3_counted", False)})
+            "step3_counted": step3_counted or window.get("step3_counted", False),
+            "step3_skipped": False})  # of this run only
         self._step1_search_id = None
 
     def _loopback_note_failed(self, window):
@@ -4165,8 +4561,10 @@ class WatcherAgent:
         from types import SimpleNamespace
         for step in steps:
             trigger = self._loopback_trigger(
-                step, {}, SimpleNamespace(recommended_action="proceed"),
-                {"policy": policy, "before_generation_id": window["before_generation_id"]})
+                step, {"skipped": window.get("step3_skipped")}, SimpleNamespace(recommended_action="proceed"),
+                {"policy": policy, "search_id": window["search_id"], "window_seed": window.get("window_seed"),
+                 "any_chunk": window.get("any_chunk", False),
+                 "before_generation_id": window["before_generation_id"]})
             if trigger:
                 return trigger
         return None
@@ -4215,11 +4613,12 @@ class WatcherAgent:
                 return None
             gen = read_current_generation()
             unpublished = window["before_generation_id"] == (gen and gen["sidecar"]["generation_id"])
-            step3 = start_step > 3 and 3 in window["passed_steps"]
             short = None if unpublished else self._loopback_why_short(
                 window, (1, 3) if start_step > 3 else (1,), policy)
             if short:
                 self._step1_search_id = sel.search.search_id
+                # a Step 3 that was skipped proceeded too: only a file with every own seed is this window's
+                step3 = start_step > 3 and 3 in window["passed_steps"] and own_seeds_scored()[0]
                 self._loopback_leave_open(window, short, step3)
                 return None
             self._step1_search_id = sel.search.search_id
@@ -4243,8 +4642,76 @@ class WatcherAgent:
             return window
         short = self._loopback_why_short(window, (1, 3) if step >= 3 else (1,), policy)
         if short:
-            self._loopback_leave_open(window, short, step >= 3)
+            self._loopback_leave_open(window, short, step >= 3 and not window.get("step3_skipped"))
         return None if short else window
+
+    def _loopback_settled_by_hand(self, window, policy) -> bool:
+        """A failed window after which Step 5 passed with the switch off: settled here if the search's current
+        generation has enough own survivors, all counted now. If not, it stays a failed window."""
+        if not window.pop("step5_passed", False):
+            return False
+        short = self._loopback_why_short({"search_id": window["search_id"], "before_generation_id": None,
+                                          "any_chunk": True}, (3,), policy)
+        if short:
+            logger.warning("[B109] Step 5 passed after the window of search %s failed, but that does not "
+                           "settle it: %s", window["search_id"], short)
+            return False
+        self._log_window("window_settled", 5, None, {
+            "why": f"Step 5 passed after this window failed ({window['why']}), in a run that names no writer "
+                   "(switch off), and the search's current generation has enough own survivors"})
+        return True
+
+    def _loopback_late_start(self) -> Dict[str, Any]:
+        """For a run that starts after Step 1: the survivors it works on, to judge its Step 5 pass by."""
+        try:
+            gen = read_current_generation()
+            return {"generation_id": gen and gen["sidecar"]["generation_id"], "model_before": None}
+        except Exception as e:
+            logger.error("[B109] current generation unreadable, a pass of this run is not recorded: %s", e)
+            return {"generation_id": None, "model_before": None}
+
+    def _loopback_late_pass(self, step, results, decision, params, policy, late):
+        """Step 5 passed in a run that started after Step 1: the same record as in a run from Step 1, if the
+        run worked on survivors of the selected search, enough of them its own, and no other running WATCHER
+        has the window. Otherwise nothing is recorded and the run goes on."""
+        search_id = None
+        try:
+            sel = self._loopback_selected(params)
+            search_id = sel.search and sel.search.search_id
+            window = search_id and unfinished_loopback(self.config.log_file, search_id)
+            gen = read_current_generation()
+            now = gen and gen["sidecar"]["generation_id"]
+            if not search_id or now is None:
+                why = "there is no search or no survivor generation"
+            elif window and self._loopback_claim(window, None)[0]:
+                why = "another running WATCHER has the window"
+            elif now != late["generation_id"] or (window and window.get("before_generation_id") == now):
+                why = "it worked on older survivors than the window's"
+            else:
+                why = self._loopback_why_short({"search_id": search_id, "before_generation_id": None,
+                                                "any_chunk": True}, (3,), policy)
+        except Exception as e:
+            why = f"{type(e).__name__}: {e}"
+        if why:
+            logger.info("[B109] this Step 5 pass is not recorded for search %s: %s", search_id, why)
+        else:
+            self._loopback_record_pass(step, results, decision, late["model_before"], search_id)
+
+    def _loopback_record_pass(self, step, results, decision, model_before, search_id, *, verify_scores=False):
+        """This window passed: a new count (the rule of loopbacks_used), if Step 5 wrote a model."""
+        if step == 5 and decision.recommended_action == "proceed" and not results.get("skipped"):
+            if verify_scores:
+                try:
+                    if not own_seeds_scored()[0]:
+                        return
+                except Exception as exc:
+                    logger.warning("[B109] this Step 5 pass is not recorded for %s: %s", search_id, exc)
+                    return
+            wrote, hashes = step5_model_written(model_before)
+            passed = {"action": "loopback_run_passed" if wrote else "loopback_pass_not_counted",
+                      "new_search_id": search_id, "watcher": self._lb_writer,
+                      **({"loopbacks_used": 0} if wrote else {}), **hashes}
+            self._log_decision({**passed, "record_sha256": _loopback_record_sha256(passed)})
 
     def _loopback_refuse_start(self, owner, window, work=None, start_step=None, asked=None,
                                unread=None) -> Dict[str, Any]:
@@ -4282,6 +4749,30 @@ class WatcherAgent:
             "window is judged now)"
             + (f", or the same with --start-step {starts} (the run goes on with it). " if starts else ". ") +
             f"Never do that while process {pid} is working"))
+
+    def _loopback_db_stayed_busy(self, why, work) -> Dict[str, Any]:
+        """The search database stayed busy: told and answered as a refused start. The window is kept."""
+        done = loopback_work_text(work)
+        return self._loopback_refused(
+            f"the search database stayed busy. {why}" + (f". Before this refusal this run did work: {done}" if done else ""),
+            done, work, "start again from Step 1 when no other program holds prng_analysis.db. A window that was not "
+            "judged is kept and is taken up then")
+
+    def _loopback_range_taken(self, lb) -> Optional[Dict[str, Any]]:
+        """Another start opened the search that follows this used-up range: the answer of a refused start.
+        None if the used-up search is still the selected one, or that cannot be looked up."""
+        try:
+            now = self._loopback_selected(lb["params"]).search
+        except Exception as e:
+            logger.error("[B109] the search that follows the used-up range was not looked up: %s", e)
+            return None
+        if now is None or now.search_id == self._step1_search_id:
+            return None
+        done = loopback_work_text(lb["work"])
+        return self._loopback_refused(
+            f"Step 1 search {self._step1_search_id[:16]} used up its seed range, and another start has already opened "
+            f"the next one, {now.search_id[:16]}" + (f". Before this refusal this run did work: {done}" if done else ""),
+            done, lb["work"], "none: the other start goes on with the new search. If it has ended, start again")
 
     def _loopback_refused(self, why, done, work, next_action) -> Dict[str, Any]:
         """The text, the log line and the answer of a refused start."""
@@ -4350,6 +4841,9 @@ class WatcherAgent:
         """Before Step 1: step results standing for a window that an earlier start left unsettled, so
         it is dealt with now and the failed search is not run again. Otherwise None, after noting that
         the window Step 1 is about to make will have to be judged."""
+        refused = _prepare_step1_dataset_freeze(self, lb["params"], lb.get("pins"))
+        if refused is not None:
+            return refused
         running = None
         try:
             from utils.step1_search_ledger import SEL_SEARCH_COMPLETE
@@ -4357,7 +4851,9 @@ class WatcherAgent:
             if sel.search is None:
                 return None
             self._step1_search_id = sel.search.search_id
+            lb["search_id"], lb["window_seed"] = self._step1_search_id, sel.next_seed_start
             complete = sel.state == SEL_SEARCH_COMPLETE
+            self._loopback_replay_notices(sel.search)
             window = unfinished_loopback(self.config.log_file, self._step1_search_id)
             asked, lb["take_over"] = lb["take_over"], None  # only for the window found at the start
             if window and "end_step" in window:
@@ -4371,23 +4867,53 @@ class WatcherAgent:
                 started, window = window, self._loopback_judge_started(window, complete, lb)
                 if window:
                     self._loopback_take_over(started)
+                    if lb.get("single") and "trigger" in window:
+                        self._loopback_note_failed(window)
             elif window:  # it failed: refused only while another WATCHER is dealing with it
                 window.pop("handler", None)
-                self._loopback_note_failed(window)
+                if self._loopback_settled_by_hand(window, lb["policy"]):
+                    window = None
+                else:
+                    self._loopback_note_failed(window)
+            if lb.get("single") and not running and window and "trigger" in window:
+                window, lb["left"] = None, True  # its note stays for a run that may open the next search
+            used_up = None
+            if complete and not running and not window:
+                used_up = f"Step 1 search {self._step1_search_id[:16]} used up its seed range and its last window "
+                passed = _loopback_last_window_passed(self.config.log_file, self._step1_search_id)
+                if passed and not lb.get("single"):
+                    window = {"trigger": LOOPBACK_RANGE_USED_UP, "seed_start": sel.search.range_start,
+                              "why": f"{used_up}passed"}
             stop = None if running or window else self._loopback_stop()
             if stop:  # its owner may have halted since the first look: Step 1 does not run beside a halt file
                 return {"success": False, "error": f"Step 1 was not started: {stop}", "loopback_stopped": True}
-            if not window and not complete:
+            if not window and not complete and not lb.get("left"):  # a new note would replace the failed window's
                 self._log_window("window_started", 1, None, {
                     "why": "Step 1 is about to run", "end_step": lb["end_step"],
-                    "before_generation_id": lb["before_generation_id"],
+                    "before_generation_id": lb["before_generation_id"], "window_seed": lb["window_seed"],
                     "watcher": self._lb_writer})
                 lb["noted"] = self._step1_search_id
         except Exception as e:  # Step 1 does not run un-noted; an earlier note stays unsettled
+            if _loopback_db_busy(e):
+                stop = self._loopback_stop()
+                if stop:
+                    return {"success": False, "error": f"Step 1 was not started: {stop}", "loopback_stopped": True}
+                return self._loopback_db_stayed_busy(f"Step 1 was not started: {type(e).__name__}: {e}", lb["work"])
             return {"success": False, "error": "STEP1_SEARCH_LOOKUP_FAILED: before Step 1 the search or "
                                                f"the window's note failed: {type(e).__name__}: {e}"}
         if running:
             return self._loopback_refuse_start(running, window, lb["work"], asked=asked)
+        if not window and used_up:  # Step 1 stops cleanly below; never without a text
+            by_run = passed or lb.get("left")
+            why = (used_up + ("passed" if passed else "failed" if by_run else "has no recorded pass at Step 5")
+                   + (". This is a single run, which opens no next search" if by_run else
+                      ". No next search is opened by itself"))
+            logger.warning("[B109] %s", why)
+            notify_telegram(safe_text(lambda: build_step_message(
+                "SEARCH USED UP][ACTION REQUIRED", 1, why,
+                changed="nothing: no search closed or opened, no halt file written",
+                next_action="start Steps 1 to 6: that run deals with the next search" if by_run else
+                "open the next search by hand (watcher_agent.py --step1-search-open), then start again")))
         if not window:
             return None
         logger.warning("[B109] unfinished window of search %s: %s", self._step1_search_id, window["why"])
@@ -4414,20 +4940,22 @@ class WatcherAgent:
                     if scored:
                         trigger = self._loopback_short(window, steps[1:], lb["policy"])
                     else:  # Step 1 published after those steps ran: they passed on older survivors
-                        logger.warning("[B109] Step 3 has scored none of this window's own seeds: %s", files)
+                        logger.warning("[B109] Step 3 has not scored all of this window's own seeds: %s", files)
                         passed = False
                 if trigger:
                     return {**trigger, "resumed_from": window["resumed_from"]}
                 if passed:
-                    counted = count_own_survivors(steps[-1], window["before_generation_id"])
+                    counted = count_own_survivors(steps[-1], window["before_generation_id"],
+                                                  window["search_id"], window.get("window_seed"))
                     self._log_window("window_settled", last, None, {
                         **window, **counted, "why": f"Steps 2 to {last} passed after the note, in a run "
                                                     "that names no writer (switch off)"})
                     return None
+                start = _step_to_start_after_halt(self, 2)
                 why = ("Step 1 kept enough own survivors, the later steps have no recorded result. To judge it: "
                        + ("log the clear, run python3 -m agents.watcher_agent --clear-halt alone, "
-                          "then run --run-pipeline --start-step 2 separately" if configured_halt() else
-                          "--clear-halt --run-pipeline --start-step 2"))
+                          f"then run --run-pipeline --start-step {start} separately" if configured_halt() else
+                          f"--clear-halt --run-pipeline --start-step {start}"))
             except Exception as e:
                 why = f"its own survivors could not be counted: {type(e).__name__}: {e}"
         return {"why": f"an earlier WATCHER ended before it judged this window: {why}",
@@ -4455,19 +4983,28 @@ class WatcherAgent:
             code = lb["policy"]["step5_all_families_failed_exit_code"]
             if failed and results.get("return_code") == code:
                 return {"trigger": "step5_all_families_failed", "return_code": code,
-                        "seed_start": lb["seed_start"], "evidence": [],
+                        "seed_start": lb["seed_start"], "evidence": lb["evidence"],
                         "why": f"Step 5 exited {code}: every model family failed"}
             return None
         # Step 1 is counted only when it passed; Step 3 also when its own file check failed (that
-        # is today's too-few halt). A step that itself reported failure escalates as before.
-        if failed or not (step == 3 or (step == 1 and decision.recommended_action == "proceed")):
+        # is today's too-few halt). A step that itself reported failure escalates as before. A skipped
+        # Step 3 scored nothing for this window: its file is not counted.
+        skipped = step == 3 and isinstance(results, dict) and results.get("skipped")
+        if failed or skipped or not (step == 3 or (step == 1 and decision.recommended_action == "proceed")):
             return None
-        counted = count_own_survivors(step, lb["before_generation_id"])
-        lb["seed_start"] = counted["seed_start"]
+        counted = count_own_survivors(step, lb["before_generation_id"], lb["search_id"], lb["window_seed"],
+                                      lb.get("any_chunk", False))
+        lb["seed_start"], lb["evidence"] = counted["seed_start"], counted["evidence"]
         minimum = lb["policy"]["min_own_survivors"]
         logger.info("[B109] Step %d: own survivors %d (minimum %d), cumulative file %d",
                     step, counted["own_survivors"], minimum, counted["cumulative_rows"])
         if counted["own_survivors"] >= minimum:
+            self._log_decision({  # rule 9: the files that decided it
+                "step": step, "step_name": STEP_NAMES[step], "action": "own_survivors_enough",
+                "reasoning": f"Step {step}: own survivors {counted['own_survivors']} >= {minimum}",
+                "search_id": lb["search_id"], "min_own_survivors": minimum, **counted})
+            if step == 3:
+                lb["step3_counted"] = True
             return None
         return {"trigger": "too_few_own_survivors", "min_own_survivors": minimum, **counted,
                 "why": f"Step {step}: this run's own survivors {counted['own_survivors']} < "
@@ -4478,19 +5015,23 @@ class WatcherAgent:
         stop, which ends the run there (if it was cleared meanwhile, the unfinished window is taken
         up again). Otherwise (False, decision), where a failing window is an escalation."""
         trigger, used, count_file = None, None, None
+        if lb.get("left"):
+            return False, decision  # a single run that left its failed window open judges nothing more
         try:
+            if step == 3:
+                lb["step3_counted"] = False
             trigger = self._loopback_trigger(step, results, decision, lb)
             if trigger is None:
-                if step == 5 and decision.recommended_action == "proceed" and not results.get("skipped"):
-                    # this window passed: a new count (the rule above), if Step 5 wrote a model
-                    wrote, hashes = step5_model_written(lb["model_before"])
-                    passed = {"action": "loopback_run_passed" if wrote else "loopback_pass_not_counted",
-                              "new_search_id": self._step1_search_id, "watcher": self._lb_writer,
-                              **({"loopbacks_used": 0} if wrote else {}), **hashes}
-                    self._log_decision({**passed, "record_sha256": _loopback_record_sha256(passed)})
+                self._loopback_record_pass(step, results, decision, lb["model_before"], self._step1_search_id,
+                                           verify_scores=not lb.get("step3_counted"))
                 return False, decision
             if not results.get("unfinished_loopback"):
                 self._log_window("window_failed", step, context, trigger)
+            if lb.get("single"):
+                lb["left"] = True
+                logger.warning("[B109] %s. A single run opens no next search: the next start of Steps 1 to 5 or 6 "
+                               "takes this window up", trigger["why"])
+                return False, decision
             self._loopback_refuse_if_stopped()
             from database_system import DistributedPRNGDatabase
             ledger = DistributedPRNGDatabase().step1_search_ledger()
@@ -4498,21 +5039,41 @@ class WatcherAgent:
             used, count_file = loopbacks_used(self.config.log_file, ledger, self._step1_search_id)
             if used >= limit:
                 raise LoopbackError(f"{used} of {limit} loop-backs used")
-            attempt = used + 1
+            attempt = used + (trigger.get("trigger") != LOOPBACK_RANGE_USED_UP)
             params = {k: v for k, v in (lb["params"] or {}).items()
                       if k not in LOOPBACK_DROPPED_PARAMS}
             if lb["policy"]["window_trials"] is not None:
                 params["window_trials"] = lb["policy"]["window_trials"]
+            else:  # as many as the search it replaces
+                params["window_trials"] = ledger.get_search(self._step1_search_id).trials_per_chunk
+            open_kwargs = {}
+            if getattr(self.config, "step1_manifest_pin", False):
+                open_kwargs = {"automatic": True, "window_trials": lb["policy"]["window_trials"]}
             search = open_loopback_search(
                 self, params, self._step1_search_id, trigger["seed_start"],
-                f"B109 loop-back {attempt}/{limit}: {trigger['why']}")
+                f"B109 loop-back {attempt}/{limit}: {trigger['why']}", **open_kwargs)
         except Exception as e:
+            if lb.get("single") and trigger is None:  # it goes on, as with the switch off; its proceed line ends the window
+                lb["left"] = True
+                logger.warning("[B109] Step %d: a single run, this window is not judged: %s: %s", step, type(e).__name__, e)
+                return False, decision
+            if (trigger or {}).get("trigger") == LOOPBACK_RANGE_USED_UP and not isinstance(e, LoopbackStopped):
+                lb["refused"] = self._loopback_range_taken(lb)
+                if lb["refused"]:
+                    return True, decision
+                del lb["refused"]
+            busy = _loopback_db_busy(e)
+            if busy:
+                try:
+                    self._loopback_refuse_if_stopped()
+                except LoopbackStopped as stop:
+                    e = stop
             why = (f"{trigger['why']}; no loop-back: {e}" if trigger else
                    str(e) if results.get("unfinished_loopback") else
                    f"B109: Step {step} own survivors could not be counted: "
                    f"{type(e).__name__}: {e}")
             stopped = isinstance(e, LoopbackStopped)
-            if trigger is None:
+            if trigger is None and not busy:
                 self._log_window("window_failed", step, context, {"why": why})
                 stop = self._loopback_stop()
                 stopped, why = bool(stop), f"{why}; {stop}" if stop else why
@@ -4530,12 +5091,27 @@ class WatcherAgent:
                         window_kept=True)
                 self.current_step = 1
                 return True, decision
+            if busy:
+                lb["refused"] = self._loopback_db_stayed_busy(why, lb["work"])
+                return True, decision
             if (trigger is None and decision.recommended_action == "escalate"
                     and not results.get("unfinished_loopback")):
                 return False, decision  # already halting, for its own reason
             return False, AgentDecision(
                 success_condition_met=False, confidence=0.0, reasoning=why[:500],
                 recommended_action="escalate", parse_method="step1_loopback")
+        if "ended_message" in search:
+            message = search["ended_message"]
+            self._report_ended_search(step, context.run_number, search["failed_search_id"], message)
+            lb["ended_message"] = message
+            self._pipeline_running = False
+            return True, decision
+        followup = search.pop("followup_params", None)
+        omitted = search.pop("omitted_settings", None)
+        if followup is not None:
+            from miner import dataset_authority as authority
+            authority.clear_frozen_dataset()
+            params.update(followup)
         lb["params"], lb["pins"] = params, None
         lb["work"]["searches_replaced"].append([search["failed_search_id"], search["new_search_id"]])
         record = {"step": step, "step_name": STEP_NAMES.get(step, "Unknown"),
@@ -4548,13 +5124,61 @@ class WatcherAgent:
         self._log_decision(record)
         logger.warning("[B109] LOOP-BACK %d/%d to Step 1: %s. Search %s -> %s", attempt, limit,
                        trigger["why"], search["failed_search_id"], search["new_search_id"])
-        notify_telegram(safe_text(lambda: build_step_message(
-            "LOOP-BACK", step, trigger["why"],
-            changed=(f"pins off; Step 1 search {search['failed_search_id'][:16]} replaced by "
-                     f"{search['new_search_id'][:16]}"),
-            next_action=f"new window search at Step 1 (loop-back {attempt} of {limit})")))
+        message = f"{trigger['why']}. loop-back {attempt} of {limit}."
+        if omitted:
+            message += f" {omitted}"
+        self._report_ended_search(step, context.run_number, search["failed_search_id"], message,
+                                  search["new_search_id"], pinned=followup is not None)
         self.current_step = 1
         return True, decision
+
+    def _loopback_replay_notices(self, successor):
+        if successor.opened_reason != LOOPBACK_OPEN_REASON:
+            return
+        from database_system import DistributedPRNGDatabase
+        from utils.step1_search_ledger import EV_CLOSED, EV_OPENED
+
+        ledger = DistributedPRNGDatabase().step1_search_ledger()
+        while successor and successor.opened_reason == LOOPBACK_OPEN_REASON and successor.repeat_of:
+            predecessor = successor.repeat_of
+            reason = next((event["reason"] for event in reversed(ledger.events(predecessor))
+                           if event["event_type"] == EV_CLOSED), "")
+            if not reason.startswith(("STEP1_SEARCH_ENDED: ", "B109 loop-back ")):
+                reason = next((event["reason"] for event in ledger.events(successor.search_id)
+                               if event["event_type"] == EV_OPENED), "")
+            match = re.search(r"(?:^|[.:] )B109 loop-back (\d+)/(\d+): (.*)", reason)
+            if match:
+                attempt, limit, why = match.groups()
+                why = why.split(" For a manual open,", 1)[0]
+                self._report_ended_search(1, 1, predecessor, f"{why} (loop-back {attempt} of {limit})",
+                                          successor.search_id,
+                                          pinned=successor.opened_by_ref.startswith(LOCKED_LOOPBACK_REF))
+            successor = ledger.get_search(predecessor)
+
+    def _report_ended_search(self, step, run_number, search_id, message, successor_id=None, *, pinned=True):
+        if os.path.lexists(self.config.log_file):
+            raw, _ = _loopback_hashed_read(self.config.log_file)
+            for line in raw.splitlines():
+                try:
+                    entry = json.loads(line)
+                except (ValueError, UnicodeError):
+                    continue  # a torn line is no proof of a notice
+                if (isinstance(entry, dict) and entry.get("action") == "step1_search_ended"
+                        and entry.get("search_id") == search_id):
+                    return
+        changed = f"Step 1 search {search_id} ended"
+        next_action = "Open the next search before starting the run."
+        if successor_id is not None:
+            changed += f". Step 1 search {successor_id} began"
+            next_action = "WATCHER goes on by itself from Step 1 when it can run."
+        if pinned:
+            print(message)
+        if notify_telegram(safe_text(lambda: build_step_message(
+                "SEARCH ENDED" if pinned else "LOOP-BACK", step, message,
+                changed=changed, next_action=next_action))):
+            self._log_decision({"step": step, "step_name": STEP_NAMES.get(step, "Unknown"),
+                                "run_number": run_number, "action": "step1_search_ended",
+                                "search_id": search_id, "reasoning": message})
 
     def run_pipeline(self, start_step: int = 1, end_step: int = 6, params: Dict[str, Any] = None,
                      *, _operator_pin_params: Dict[str, Any] = None, _operator_take_over: Optional[str] = None):
@@ -4652,15 +5276,25 @@ class WatcherAgent:
         # such a run has survivors of its own to count. Invocation-local, as the pin bundle is.
         # With the switch on every run, also one that starts later, writes its name on its log lines.
         _lb_on = read_loopback_policy()
+        _lb_single = bool(_lb_on) and _run_meant_as_single(start_step, end_step, getattr(self, "_test_run", False))
+        if _lb_single:
+            logger.info("[B109] Steps %d to %d%s: a single run, no next search is opened", start_step, end_step,
+                        " in test mode" if getattr(self, "_test_run", False) else "")
+        if _lb_on and TRAINING_HEALTH_CHECK_AVAILABLE and self._get_max_training_retries() != 0:
+            logger.error("[B109] the loop-back stays OFF: training health retries are %r, not 0. A retry reruns "
+                         "a Step 5 that was already recorded as a pass", self._get_max_training_retries())
+            _lb_on = None
         self._lb_writer = _lb_on and _loopback_process(os.getpid())
         _lb_policy = _lb_on if start_step <= 1 <= end_step else None
         _lb = _lb_policy and {"policy": _lb_policy, "params": params, "pins": _pin_bundle,
                               "before_generation_id": None, "seed_start": None,
                               "end_step": end_step, "model_before": None, "noted": None,
-                              "take_over": _operator_take_over,
+                              "evidence": [], "search_id": None, "window_seed": None,
+                              "take_over": _operator_take_over, "single": _lb_single,
                               "work": {"steps": [], "searches_replaced": []}}
         _lb_lock = self._lb_writer and _loopback_run_start(self.config.log_file, self._lb_writer)
         _lb_hand, _lb_refused = None, None  # the window this run took over; the answer of a refused start
+        _lb_late = self._loopback_late_start() if _lb_on and start_step > 1 else None
         if _lb_on and start_step > 1:
             _lb_hand = self._loopback_continue(start_step, params, _lb_on, _operator_take_over)
             if _lb_hand and _lb_hand.get("loopback_start_refused"):  # before any step
@@ -4675,6 +5309,12 @@ class WatcherAgent:
             progress = WatcherProgress()
             progress.__enter__()
 
+        policy_pin = bool(_lb_policy and _lb_policy.get("step1_manifest_pin"))
+        if policy_pin:
+            from miner import dataset_authority as authority
+            authority.clear_frozen_dataset()  # a new run: the newest version now, not an earlier run's
+            prior_pin = self.config.step1_manifest_pin
+            self.config.step1_manifest_pin = True
         try:
             while self._pipeline_running and self.current_step <= end_step:
                 # Safety check
@@ -4699,7 +5339,41 @@ class WatcherAgent:
                 logger.info(f"STEP {step}: {STEP_NAMES.get(step, 'Unknown')} (run #{run_number})")
                 logger.info(f"{'='*60}")
 
+                if step == 1 and getattr(getattr(self, "config", None), "step1_manifest_pin", False):
+                    try:
+                        final = _step1_cli_final_params(self, params, _pin_bundle)
+                        closed = _step1_search_before_freeze(final, closed_notice=True)
+                    except Exception:
+                        # The regular Step 1 lookup handles settings and ledger failures.
+                        final = closed = None
+                    if closed is not None:
+                        search_id, message = closed
+                        self._report_ended_search(step, run_number, search_id, message)
+                        outcome.update(failed_step=step, error=message)
+                        break
+                    if _lb and final is not None:
+                        try:
+                            successor = _step1_search_before_freeze(final)
+                        except Exception:
+                            successor = None  # Step 1 handles lookup failures
+                        if successor is not None and successor.opened_by_ref.startswith(LOCKED_LOOPBACK_REF):
+                            from miner import dataset_authority as authority
+                            params = {**{k: v for k, v in (params or {}).items()
+                                         if k not in LOOPBACK_DROPPED_PARAMS},
+                                      **_locked_followup_params(successor)}
+                            from database_system import DistributedPRNGDatabase
+                            ledger = DistributedPRNGDatabase().step1_search_ledger()
+                            previous, earlier = successor, set()  # the versions back to the operator's own search
+                            while previous is not None and previous.opened_reason == LOOPBACK_OPEN_REASON:
+                                previous = ledger.get_search(previous.repeat_of)
+                                earlier.add(previous and f"{previous.dataset_version_id}.json")
+                            for key in _P05_DATASET_PARAM_KEYS:
+                                if key in params and Path(str(params[key])).name in earlier:
+                                    params[key] = authority.LEGACY_ALIAS_NAME
+                            _lb["params"], _lb["pins"], _pin_bundle = params, None, None
+
                 if _lb and step == 1:  # [B109] the generation this Step 1 will build on
+                    _lb["step3_counted"] = False
                     try:
                         _lb_gen = read_current_generation()
                         _lb["before_generation_id"] = _lb_gen and _lb_gen["sidecar"]["generation_id"]
@@ -4709,6 +5383,8 @@ class WatcherAgent:
 
                 if _lb and step == 5:  # [B109] a pass needs a model that this Step 5 wrote
                     _lb["model_before"] = step5_model_hashes()
+                if _lb_late and step == 5:
+                    _lb_late["model_before"] = step5_model_hashes()
 
                 # Run the step ([B109] or first settle the window an earlier stop or kill left)
                 step_started = True
@@ -4772,11 +5448,23 @@ class WatcherAgent:
                 decision, context = self.evaluate_results(step, results, run_number)
 
                 if _lb_hand and decision.recommended_action == "proceed":  # [B109] before its proceed line
+                    if step == 3 and results.get("skipped"):
+                        _lb_hand["step3_skipped"] = True
                     _lb_hand = self._loopback_hand_check(step, _lb_hand, _lb_on)
+
+                if (_lb_late and step == 5 and not results.get("skipped")
+                        and decision.recommended_action == "proceed"):  # [B109] before its proceed line
+                    self._loopback_late_pass(step, results, decision, params, _lb_on, _lb_late)
 
                 if _lb:  # [B109] a failing window: back to Step 1 with a new search and no pins
                     _lb_looped, decision = self._try_loopback(step, results, decision, context, _lb)
                     if _lb_looped:
+                        if "refused" in _lb:
+                            _lb_refused = _lb["refused"]
+                            break
+                        if "ended_message" in _lb:
+                            outcome.update(failed_step=step, error=_lb["ended_message"])
+                            break
                         params, _pin_bundle, training_health_retries = _lb["params"], _lb["pins"], 0
                         if progress:
                             progress.complete_step(step, success=False, score=0.0)
@@ -4919,6 +5607,10 @@ class WatcherAgent:
             raise
 
         finally:
+            if policy_pin:
+                # an older search's version ends with its run
+                _prepare_step1_dataset_freeze(self, None, None, step=2, run_ended=True)
+                self.config.step1_manifest_pin = prior_pin
             # Clean up progress display
             if progress:
                 progress.__exit__(None, None, None)
@@ -5339,6 +6031,7 @@ class WatcherAgent:
                 % (request_id, steps_to_run)
             )
 
+            self._test_run = True  # [B109] see _run_meant_as_single
             try:
                 from agents.watcher_dispatch import run_pending
 
@@ -5346,6 +6039,8 @@ class WatcherAgent:
             except Exception:
                 logger.exception("[WATCHER][APPROVAL] Pipeline raised for %s", request_id)
                 result = {"success": False}
+            finally:
+                self._test_run = False
 
             refused_after_work = isinstance(result, dict) and result.get("work_done")  # [B109]
             if (isinstance(result, dict) and result.get("loopback_start_refused")  # [B109]
@@ -5615,6 +6310,8 @@ def main(*, legacy_clear=False):
                              "window, or without a name. Does nothing while step1_loopback.mode is off")
     parser.add_argument("--approve", action="store_true",
                         help="Approve pending Chapter 13 request and execute pipeline")
+    parser.add_argument("--step1-manifest-pin", action="store_true",
+                        help="Require the Step 1 child to verify and use WATCHER's frozen dataset.")
     # [STEP1-SEARCH stage 1 — S2] The operator's ONLY route to open, close or read a Step
     # 1 search. Opening writes the record and exits; it runs no step. The configuration
     # (including the seven pins, via the existing --params route) is the one a run would
@@ -5679,6 +6376,7 @@ def main(*, legacy_clear=False):
         auto_proceed_threshold=args.threshold,
         use_llm=not args.no_llm,
         use_grammar=not args.no_grammar,
+        step1_manifest_pin=args.step1_manifest_pin,
         force_steps=set(args.force_steps) if args.force_steps else set(),  # [S152]
         # [S95] Step 5 NN Optuna needs more time (20 trials × ~35min × 2 GPUs)
         # [S121] Step 0 TRSE is fast (~5s) — explicit override prevents default 120min wait

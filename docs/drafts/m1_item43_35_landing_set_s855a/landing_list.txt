@@ -1,0 +1,43 @@
+# M1 items 43 and 35 (s855a, 2026-12-25; s863a, s866a, l210a, l218a, l221a). Base c6ed5ce with 26, the join, 27, 19 and 4 beneath. 39 paths in ONE commit, by the owner's hand (HAND_LANDING_i43_35.md).
+# kind, sha256 after the commit, lines, path, source. The sums hold in this order; make them anew if another landing changed the file.
+# PROOF_RECORD.md comes in with the finisher. exchange/ and records/ do not land in this folder.
+modify  1bfbdd7e38351f9e4e8904de54b821d49fdfb1e4b6141942222ed0b78ce2e8de  6764  agents/watcher_agent.py  <- package_i43_35_land.diff (BY HAND ONLY, owner_land.py:86)
+modify  70ec57e5bc873486807b4183abc01e46b63f2481e2c06ccb7c79d70cd56ef36e  250  tests/test_attack_s467a_b143_b144.py  <- package_i43_35_land.diff
+new     10a5802cba84841391ffd37951419521575cbc338d2cfd2e5670c584dfec3d1e  1677  tests/test_b175_step1_child_manifest.py  <- package_i43_35_land.diff
+modify  6d33fe707006f84103d479705d569a1d07e053af46519bf2fbc293de2264c923  2792  tests/test_discovery_boundary.py  <- package_i43_35_land.diff
+modify  c9befa4e27554d40082c11e20cf5d4b5a56810a59705589ddbc76e2a704847b1  1446  tests/test_s172_run4_routing_patch.py  <- package_i43_35_land.diff
+modify  01a6f329f04b6a5874491486674b89a7216a1e274f4ee8278d88ff73c773601a  2963  tests/test_step1_random_screen.py  <- package_i43_35_land.diff
+modify  98c08db56f78b63181282764fa64d9bcdaf6afd487a988d49819870ce95b03d1  2516  tests/test_watcher_b109_loopback.py  <- package_i43_35_land.diff
+modify  e8a901cce9e0cdccfa11bc83d15a48e7d595ef67c1d440f1b7074744ae161d9c  1463  tests/test_watcher_b109_round_a.py  <- package_i43_35_land.diff
+new     995cbd59529048d31ada6c3a082ce77a6c05af3f6e136c3b2c27c3c8c77d2631  1485  tests/test_watcher_b109_round_b.py  <- package_i43_35_land.diff
+modify  18a22bf134d1d083322dcdf7b4eb4a628a235e9c3154a26713493339884fab7c  4175  tests/test_why_report_flags.py  <- package_i43_35_land.diff
+modify  44b1362293b732928e6122bebd4e654596d5c7e5439342dc9e6742e64b575d7e  1215  utils/step1_search_ledger.py  <- package_i43_35_land.diff
+modify  39a9c7a7298180189b283ac8a189f612e35100278c622cbe1e22d39d5d36f410  237  watcher_policies.json  <- package_i43_35_land.diff
+modify  9d5e260e0611a918553068e778581a7e87703aa5ebdf2525f21883095ed20854  2953  window_optimizer.py  <- package_i43_35_land.diff
+modify  at-landing  -  docs/TODO_CONSOLIDATED.md  <- todo_edit_i43_35.py
+modify  at-landing  -  docs/exchange/GEMINI_LEDGER.md  <- exchange/ledger_line_i4335.txt, one line at the end
+new     3bdb498689f9072a3c7ea1e580f33371a8691fb63e3f97b8c6ccae1e5d6d7d35  146  docs/exchange/to_gemini/X-M1-ITEM43_R1_ALPHA_REVIEW_REQUEST_the_next_search.md  <- exchange/to_gemini/X-M1-ITEM43_R1_ALPHA_REVIEW_REQUEST_the_next_search.md
+new     4c6cb4c4b2f7cc66590caa4cb904bc354fb441a3c55bd3f8a387b8bd9aa9fae0  149  docs/exchange/from_gemini/X-M1-ITEM43_R1_GEMINI_REVIEW.md  <- exchange/from_gemini/X-M1-ITEM43_R1_GEMINI_REVIEW.md
+new     3156f0e9cc5f06048b41f6980165ec6d8d5e8d046699e46b49e024606cef8ce0  244  docs/drafts/item4335_gemini_r1_20261225/ATTACK_l157a.md  <- records/item4335_gemini_r1_20261225/ATTACK_l157a.md
+new     683b4c0b3ed36e43bbf17696d65813e4d5e15af90db549d5837e3772fa435ed2  240  docs/drafts/item4335_gemini_r1_20261225/ATTACK_l165a.md  <- records/item4335_gemini_r1_20261225/ATTACK_l165a.md
+new     6c08581307ff274b891d12451121f304062032eb2c2dfc91a27cc29fb59d3075  136  docs/drafts/item4335_gemini_r1_20261225/READY_l161a.md  <- records/item4335_gemini_r1_20261225/READY_l161a.md
+new     f235869503bac2db81ab33379087c13c03df6bf42aa6e0c0065b021f56e9183b  115  docs/drafts/item4335_gemini_r1_20261225/READY_l168a.md  <- records/item4335_gemini_r1_20261225/READY_l168a.md
+new     6e3f166397a43161fad1f688045132a1e841fc19221602e6953ae02e39515c0a  867  docs/drafts/item4335_gemini_r1_20261225/delta_since_l165a.diff  <- records/item4335_gemini_r1_20261225/delta_since_l165a.diff
+new     28121050e2caeba3186f6ec3c1d82c7bfba794e5c7e62a37d19a924f8f306823  6572  docs/drafts/item4335_gemini_r1_20261225/package_l168a.diff  <- records/item4335_gemini_r1_20261225/package_l168a.diff
+new     f49631010cd38221d4d7145decb04b9cc4bf937cb6997ebf734605ece8be371e  1458  docs/drafts/item4335_gemini_r1_20261225/package_programs.diff  <- records/item4335_gemini_r1_20261225/package_programs.diff
+new     f35afb02115267e7b685bd44912f68c8189681cc043297f992e22cb410cc4a54  5114  docs/drafts/item4335_gemini_r1_20261225/package_tests.diff  <- records/item4335_gemini_r1_20261225/package_tests.diff
+new     5e86c901ce86d5de2152a6c55dfe8936d06255ff7b524051d58f3e8e7bd3b395  133  docs/drafts/m1_item43_35_fix3_l179a/READY_l179a.md  <- records/m1_item43_35_fix3_l179a/READY_l179a.md
+new     705c2c6015ef51518fa231851b2b59151968d61222f40344d3cb0c98b6366f17  145  docs/drafts/m1_read_43_35_l184a/READ_l184a.md  <- records/m1_read_43_35_l184a/READ_l184a.md
+new     42ada2db4f21bdfae5f4afe9b86275314d68136c94f1679806dee5c4d1d11784  122  docs/drafts/m1_read_43_35_l201a/READ_l201a.md  <- records/m1_read_43_35_l201a/READ_l201a.md
+new     30ed51e928aaa4f241f07f37f87c4cf1c2506fc03b07cbb1778f0b8c03273114  124  docs/drafts/m1_i4335_read_l218a/READ_l218a.md  <- records/m1_i4335_read_l218a/READ_l218a.md
+new     see-SHA256SUMS  -  docs/drafts/m1_item43_35_landing_set_s855a/COMMIT_MESSAGE.txt  <- this folder
+new     see-SHA256SUMS  -  docs/drafts/m1_item43_35_landing_set_s855a/HAND_LANDING_i43_35.md  <- this folder
+new     see-SHA256SUMS  -  docs/drafts/m1_item43_35_landing_set_s855a/PROOF_LIST_i43_35.md  <- this folder
+new     see-SHA256SUMS  -  docs/drafts/m1_item43_35_landing_set_s855a/READY_i43_35_land.md  <- this folder
+new     see-SHA256SUMS  -  docs/drafts/m1_item43_35_landing_set_s855a/REPORT_s855a.md  <- this folder
+new     see-SHA256SUMS  -  docs/drafts/m1_item43_35_landing_set_s855a/SHA256SUMS  <- this folder
+new     see-SHA256SUMS  -  docs/drafts/m1_item43_35_landing_set_s855a/landing_list.txt  <- this folder
+new     see-SHA256SUMS  -  docs/drafts/m1_item43_35_landing_set_s855a/landing_paths.txt  <- this folder
+new     see-SHA256SUMS  -  docs/drafts/m1_item43_35_landing_set_s855a/package_i43_35_land.diff  <- this folder
+new     see-SHA256SUMS  -  docs/drafts/m1_item43_35_landing_set_s855a/todo_edit_i43_35.py  <- this folder
+new FINISHER - docs/drafts/m1_item43_35_landing_set_s855a/PROOF_RECORD.md

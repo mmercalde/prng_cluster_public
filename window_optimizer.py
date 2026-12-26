@@ -28,6 +28,7 @@ import json
 import os
 from datetime import datetime
 import inspect
+import re
 import sys
 import argparse
 import random
@@ -2036,6 +2037,92 @@ def run_with_config(
     }
 
 
+def _locked_step1_dataset(parser, dataset_path):
+    """Verify the named version against the record handed down by WATCHER."""
+    from miner import dataset_authority as authority
+
+    def refuse(reason):
+        parser.error(f"DATASET_AUTHORITY_P0_5: STEP1_MANIFEST_{reason}")
+
+    record = os.environ.get("TFM_STEP1_PARENT_FROZEN_DATASET")
+    if not record:
+        refuse("PIN_INVALID missing_lock")
+    manifest_digest = os.environ.get("TFM_STEP1_PARENT_MANIFEST_SHA256", "")
+    if not re.fullmatch(r"[0-9a-f]{64}", manifest_digest):
+        refuse("PIN_INVALID digest")
+    try:
+        locked = authority.FrozenDataset(**json.loads(record))
+    except (TypeError, ValueError, RecursionError):
+        refuse("PIN_INVALID malformed_lock")
+    if locked.manifest_sha256 != manifest_digest:
+        refuse("MISMATCH manifest_digest")
+
+    path = Path(os.path.abspath(dataset_path))
+    if authority.VERSION_FILENAME_RE.fullmatch(path.name) is None:
+        refuse("PIN_INVALID dataset_name")
+    dataset_folder = Path(__file__).resolve().parent
+    try:
+        if path.parent.resolve() != dataset_folder or path.resolve().parent != dataset_folder:
+            refuse("PIN_INVALID dataset_folder")
+    except (OSError, RuntimeError):
+        refuse("PIN_INVALID dataset_folder")
+    if str(path) != locked.path:
+        refuse("PIN_INVALID dataset_path")
+    if (locked.filename != path.name or locked.version_id != path.stem
+            or locked.dataset_logical_name != "daily3"
+            or locked.manifest_path != str(path.parent / authority.POINTER_MANIFEST_NAME)):
+        refuse("MISMATCH dataset_labels")
+    try:
+        with authority._open_named_version(str(path), locked.manifest_path) as dataset:
+            raw = dataset.read()
+    except FileNotFoundError:
+        refuse("VERSION_MISSING")
+    except (OSError, authority.DatasetIdentityError):
+        refuse("VERSION_DAMAGED")
+    try:
+        draws = json.loads(raw)
+    except (ValueError, RecursionError):
+        refuse("VERSION_DAMAGED")
+    if hashlib.sha256(raw).hexdigest() != locked.sha256:
+        refuse("MISMATCH dataset_digest")
+    if not isinstance(draws, list):
+        refuse("VERSION_DAMAGED")
+    if (type(locked.size_bytes) is not int or locked.size_bytes != len(raw)
+            or type(locked.record_count) is not int or locked.record_count != len(draws)):
+        refuse("MISMATCH dataset_size_or_count")
+    return locked
+
+
+def _verify_locked_step1_fleet(locked, *, run_label, execution_set, miner_backed, require_fleet):
+    """Run the P0.5 fleet and provenance checks for an already verified version."""
+    from miner import dataset_authority as authority
+
+    frozen = authority.freeze_run_dataset(locked, run_label=run_label)
+    nodes = authority.load_provisioning_nodes()
+    if nodes or not execution_set.remote_execution:
+        records = authority.fleet_preflight(frozen, execution_set.dataset_verification_targets())
+        status = authority.FLEET_STATUS_PASS
+    else:
+        records = []
+        manifest_path = authority.default_provisioning_manifest_path()
+        status = authority.resolve_absent_fleet_status(
+            nodes,
+            manifest_path=manifest_path,
+            miner_backed=miner_backed,
+            remote_execution=execution_set.remote_execution,
+            require_fleet=require_fleet,
+            context=run_label,
+        )
+        authority.logger.warning(
+            "[P0.5] provisioning manifest %s at %s — per-node dataset "
+            "verification did NOT run for %s. Recorded as %s.",
+            "missing" if nodes is None else "declares no nodes",
+            manifest_path, frozen.dataset_logical_name, status,
+        )
+    authority.write_run_provenance(run_label, frozen, records, fleet_status=status)
+    return frozen
+
+
 def main():
     parser = argparse.ArgumentParser(
         description='Window Optimizer - WITH VARIABLE SKIP SUPPORT (V2.0)'
@@ -2057,6 +2144,8 @@ def main():
     # Common parameters
     parser.add_argument('--lottery-file', type=str, required=True,
                        help='Path to lottery data JSON file')
+    parser.add_argument('--require-parent-manifest', action='store_true',
+                        help='Internal, set by WATCHER.')
 
     # Bayesian mode parameters
     parser.add_argument('--trials', type=int, default=50,
@@ -2329,6 +2418,14 @@ def main():
                              'runtime-only one). Default 16 GiB.')
 
     args = parser.parse_args()
+    require_parent_manifest = getattr(args, "require_parent_manifest", False)
+    if require_parent_manifest and any(
+            "--require-parent-manifest".startswith(option)
+            for option in sys.argv[1:]
+            if option.startswith("--") and option not in ("--", "--require-parent-manifest")):
+        parser.error("--require-parent-manifest must be spelled in full")
+    locked_dataset = (_locked_step1_dataset(parser, args.lottery_file)
+                      if require_parent_manifest else None)
 
     # ========================================================================
     # [S178 P0-1] DEAD DIMENSION D-4 — the threshold override flags fail closed
@@ -2627,19 +2724,38 @@ def main():
     # refuses if it fails.
     _p05_label = (f"window_opt_{args.prng_type}_"
                   f"{args.strategy or 'config'}_{os.getpid()}")
+    # A marked child already has WATCHER's verified identity. The ordinary
+    # resolver also examines the live pointer for explicit paths, so use the
+    # same P0.5 fleet checks directly on the locked record.
+    miner_backed = bool(getattr(args, 'use_range_miner', False))
+    require_fleet = bool(getattr(args, 'use_persistent_workers', False))
     try:
-        _p05_frozen = _dsauth.run_start_dataset_gate(
-            args.lottery_file,
-            run_label=_p05_label,
-            miner_backed=bool(getattr(args, 'use_range_miner', False)),
-            remote_execution=_xset.remote_execution,
-            execution_set=_xset,
-            # [PWC-STAGE3] PWC fails closed on a missing provisioning manifest, as the
-            # miner does; for every other route this is the function's own default
-            require_fleet=bool(getattr(args, 'use_persistent_workers', False)),
-        )
+        if locked_dataset is not None:
+            _p05_frozen = _verify_locked_step1_fleet(
+                locked_dataset,
+                run_label=_p05_label,
+                execution_set=_xset,
+                miner_backed=miner_backed,
+                require_fleet=require_fleet,
+            )
+        else:
+            _p05_frozen = _dsauth.run_start_dataset_gate(
+                args.lottery_file,
+                run_label=_p05_label,
+                miner_backed=bool(getattr(args, 'use_range_miner', False)),
+                remote_execution=_xset.remote_execution,
+                execution_set=_xset,
+                # [PWC-STAGE3] PWC also fails closed without a provisioning manifest.
+                require_fleet=bool(getattr(args, 'use_persistent_workers', False)),
+            )
     except (_dsauth.DatasetAuthorityError, _DatasetProvErr) as _p05_err:
+        if require_parent_manifest and isinstance(_p05_err, _dsauth.DatasetAuthorityError):
+            parser.error(f"DATASET_AUTHORITY_P0_5: STEP1_MANIFEST_UNVERIFIED gate_error: {_p05_err}")
         parser.error(f"DATASET_AUTHORITY_P0_5: {_p05_err}")
+    except (OSError, ValueError) as _p05_err:
+        if not require_parent_manifest:
+            raise
+        parser.error(f"DATASET_AUTHORITY_P0_5: STEP1_MANIFEST_UNVERIFIED gate_error: {_p05_err}")
 
     if _p05_frozen.path != os.path.abspath(args.lottery_file):
         print(f"📌 [P0.5] dataset pointer resolved: {args.lottery_file} → "

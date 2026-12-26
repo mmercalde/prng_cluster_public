@@ -1,0 +1,867 @@
+diff --git a/agents/watcher_agent.py b/agents/watcher_agent.py
+index 8092827..c35be14 100644
+--- a/agents/watcher_agent.py
++++ b/agents/watcher_agent.py
+@@ -1275,8 +1275,9 @@ def _step5_sidecar() -> Path:
+ 
+ 
+ def _run_meant_as_single(start_step, end_step, test_run) -> bool:
+-    """THE one place that decides it: this run opens no next search and behaves as with the switch off. A start
+-    from Step 0 or 1 that ends before Step 5 cannot say whether its window passes; the poll's test mode is a test."""
++    """THE one place that decides it: this run opens no next search. Nothing else changes: the refusal beside another
++    WATCHER, the window's note and the search's own dataset version are as in any run. A start from Step 0 or 1
++    that ends before Step 5 cannot say whether its window passes; the poll's test mode is a test."""
+     return test_run or (start_step <= 1 and end_step < 5)
+ 
+ 
+@@ -4798,17 +4799,23 @@ class WatcherAgent:
+                 started, window = window, self._loopback_judge_started(window, complete, lb)
+                 if window:
+                     self._loopback_take_over(started)
++                    if lb.get("single") and "trigger" in window:
++                        self._loopback_note_failed(window)
+             elif window:  # it failed: refused only while another WATCHER is dealing with it
+                 window.pop("handler", None)
+                 if self._loopback_settled_by_hand(window, lb["policy"]):
+                     window = None
+                 else:
+                     self._loopback_note_failed(window)
+-            if complete and not running and not window and _loopback_last_window_passed(
+-                    self.config.log_file, self._step1_search_id):
+-                window = {"trigger": LOOPBACK_RANGE_USED_UP, "seed_start": sel.search.range_start,
+-                          "why": f"Step 1 search {self._step1_search_id[:16]} used up its seed range and its last "
+-                                 "window passed"}
++            if lb.get("single") and not running and window and "trigger" in window:
++                window, lb["left"] = None, True  # its note stays for a run that may open the next search
++            used_up = None
++            if complete and not running and not window:
++                used_up = f"Step 1 search {self._step1_search_id[:16]} used up its seed range and its last window "
++                passed = _loopback_last_window_passed(self.config.log_file, self._step1_search_id)
++                if passed and not lb.get("single"):
++                    window = {"trigger": LOOPBACK_RANGE_USED_UP, "seed_start": sel.search.range_start,
++                              "why": f"{used_up}passed"}
+             stop = None if running or window else self._loopback_stop()
+             if stop:  # its owner may have halted since the first look: Step 1 does not run beside a halt file
+                 return {"success": False, "error": f"Step 1 was not started: {stop}", "loopback_stopped": True}
+@@ -4828,6 +4835,17 @@ class WatcherAgent:
+                                                f"the window's note failed: {type(e).__name__}: {e}"}
+         if running:
+             return self._loopback_refuse_start(running, window, lb["work"], asked=asked)
++        if not window and used_up:  # Step 1 stops cleanly below; never without a text
++            by_run = passed or lb.get("left")
++            why = (used_up + ("passed" if passed else "failed" if by_run else "has no recorded pass at Step 5")
++                   + (". This is a single run, which opens no next search" if by_run else
++                      ". No next search is opened by itself"))
++            logger.warning("[B109] %s", why)
++            notify_telegram(safe_text(lambda: build_step_message(
++                "SEARCH USED UP][ACTION REQUIRED", 1, why,
++                changed="nothing: no search closed or opened, no halt file written",
++                next_action="start Steps 1 to 6: that run deals with the next search" if by_run else
++                "open the next search by hand (watcher_agent.py --step1-search-open), then start again")))
+         if not window:
+             return None
+         logger.warning("[B109] unfinished window of search %s: %s", self._step1_search_id, window["why"])
+@@ -4928,6 +4946,8 @@ class WatcherAgent:
+         stop, which ends the run there (if it was cleared meanwhile, the unfinished window is taken
+         up again). Otherwise (False, decision), where a failing window is an escalation."""
+         trigger, used, count_file = None, None, None
++        if lb.get("left"):
++            return False, decision  # a single run that left its failed window open judges nothing more
+         try:
+             if step == 3:
+                 lb["step3_counted"] = False
+@@ -4938,6 +4958,11 @@ class WatcherAgent:
+                 return False, decision
+             if not results.get("unfinished_loopback"):
+                 self._log_window("window_failed", step, context, trigger)
++            if lb.get("single"):
++                lb["left"] = True
++                logger.warning("[B109] %s. A single run opens no next search: the next start of Steps 1 to 5 or 6 "
++                               "takes this window up", trigger["why"])
++                return False, decision
+             self._loopback_refuse_if_stopped()
+             from database_system import DistributedPRNGDatabase
+             ledger = DistributedPRNGDatabase().step1_search_ledger()
+@@ -4959,6 +4984,10 @@ class WatcherAgent:
+                 self, params, self._step1_search_id, trigger["seed_start"],
+                 f"B109 loop-back {attempt}/{limit}: {trigger['why']}", **open_kwargs)
+         except Exception as e:
++            if lb.get("single") and trigger is None:  # it goes on, as with the switch off; its proceed line ends the window
++                lb["left"] = True
++                logger.warning("[B109] Step %d: a single run, this window is not judged: %s: %s", step, type(e).__name__, e)
++                return False, decision
+             busy = _loopback_db_busy(e)
+             if busy:
+                 try:
+@@ -5173,10 +5202,10 @@ class WatcherAgent:
+         # such a run has survivors of its own to count. Invocation-local, as the pin bundle is.
+         # With the switch on every run, also one that starts later, writes its name on its log lines.
+         _lb_on = read_loopback_policy()
+-        if _lb_on and _run_meant_as_single(start_step, end_step, getattr(self, "_test_run", False)):
++        _lb_single = bool(_lb_on) and _run_meant_as_single(start_step, end_step, getattr(self, "_test_run", False))
++        if _lb_single:
+             logger.info("[B109] Steps %d to %d%s: a single run, no next search is opened", start_step, end_step,
+                         " in test mode" if getattr(self, "_test_run", False) else "")
+-            _lb_on = None
+         if _lb_on and TRAINING_HEALTH_CHECK_AVAILABLE and self._get_max_training_retries() != 0:
+             logger.error("[B109] the loop-back stays OFF: training health retries are %r, not 0. A retry reruns "
+                          "a Step 5 that was already recorded as a pass", self._get_max_training_retries())
+@@ -5187,7 +5216,7 @@ class WatcherAgent:
+                               "before_generation_id": None, "seed_start": None,
+                               "end_step": end_step, "model_before": None, "noted": None,
+                               "evidence": [], "search_id": None, "window_seed": None,
+-                              "take_over": _operator_take_over,
++                              "take_over": _operator_take_over, "single": _lb_single,
+                               "work": {"steps": [], "searches_replaced": []}}
+         _lb_lock = self._lb_writer and _loopback_run_start(self.config.log_file, self._lb_writer)
+         _lb_hand, _lb_refused = None, None  # the window this run took over; the answer of a refused start
+@@ -5504,6 +5533,7 @@ class WatcherAgent:
+ 
+         finally:
+             if policy_pin:
++                _prepare_step1_dataset_freeze(self, None, None, step=2)  # an older search's version ends with its run
+                 self.config.step1_manifest_pin = prior_pin
+             # Clean up progress display
+             if progress:
+diff --git a/tests/test_watcher_b109_loopback.py b/tests/test_watcher_b109_loopback.py
+index 19c414b..1d35e34 100644
+--- a/tests/test_watcher_b109_loopback.py
++++ b/tests/test_watcher_b109_loopback.py
+@@ -77,8 +77,10 @@ class Rig:
+         mp.setattr(W, "TRAINING_HEALTH_CHECK_AVAILABLE", False)
+         mp.setattr(W, "PROGRESS_DISPLAY_AVAILABLE", False)
+         # These gates drive the loop with short runs (mostly Steps 1 to 3) and with the poll's test mode. The rule
+-        # that such a run is a single one has its own tests (tests/test_watcher_b109_round_b.py), unpatched.
+-        mp.setattr(W, "_run_meant_as_single", lambda *a: False, raising=False)
++        # that such a run opens no next search has its own tests (tests/test_watcher_b109_round_b.py). The tests of
++        # a second start call real_rule() first and keep it.
++        if not getattr(W, "_rig_real_rule", False):
++            mp.setattr(W, "_run_meant_as_single", lambda *a: False, raising=False)
+         def send(message):
+             self.texts.append(message)
+             return True
+@@ -215,6 +217,11 @@ class Rig:
+         return [r for r in self.log if r["action"] == "loopback_to_step1"]
+ 
+ 
++def real_rule(W, mp):
++    """Before the first Rig of a test: the rule for a single run stays as shipped."""
++    mp.setattr(W, "_rig_real_rule", True, raising=False)
++
++
+ def on(**kw):
+     return {"mode": "on", "max_loopbacks": 2, "min_own_survivors": 50,
+             "step5_all_families_failed_exit_code": EXIT, **kw}
+@@ -1277,6 +1284,7 @@ def g_note_after_a_cut_line(W, tmp, mp):
+ def g_start_beside_a_live_watcher(W, tmp, mp):
+     """The WATCHER that has the window still exists: the second start runs no step, writes no halt file
+     and no note, and sends one text. Once that process is gone the window is judged."""
++    real_rule(W, mp)
+     for how in ("hung", "suspended", "idle"):
+         for done in (True, False):
+             d = tmp / f"{how}{done}"
+@@ -1288,8 +1296,10 @@ def g_start_beside_a_live_watcher(W, tmp, mp):
+             try:
+                 resync(r, [60])
+                 notes = lines(r).count("window_started")
+-                r.restart().run(end=5)
+-                assert r.steps == [] and not r.halted and not r.chain(), (how, done, r.steps)
++                for last in (1, 2, 3, 4, 5):
++                    r.texts.clear()
++                    r.restart().run(end=last)
++                    assert r.steps == [] and not r.halted and not r.chain(), (how, done, last, r.steps)
+                 assert len(r.texts) == 1 and "START REFUSED" in r.texts[0] and str(p.pid) in r.texts[0], r.texts
+                 assert lines(r)[-1] == "start_refused" and lines(r).count("window_started") == notes
+                 with mp.context() as m:       # the log cannot be written either: still the text, still no halt
+@@ -1306,6 +1316,7 @@ def g_start_beside_a_live_watcher(W, tmp, mp):
+ 
+ def g_zombie_is_dead(W, tmp, mp):
+     """A killed WATCHER whose parent has not collected it yet is not running: its window is judged."""
++    real_rule(W, mp)
+     r = Rig(W, tmp, mp, own=[60, 60], policy=on(), pins=None)
+     p = left_in_step3(r, "zombie")
+     run_still_lasts(r)      # [B109 round A] by the process state alone
+@@ -1319,6 +1330,7 @@ def g_zombie_is_dead(W, tmp, mp):
+ 
+ def g_pid_of_another_program(W, tmp, mp):
+     """The dead WATCHER's pid now belongs to another live program: the start time says so."""
++    real_rule(W, mp)
+     r = Rig(W, tmp, mp, own=[60, 60], policy=on(), pins=None)
+     killed_in(r, 3, 5, done=True)
+     r.restart()
+@@ -1408,6 +1420,7 @@ def g_continued_by_hand(W, tmp, mp):
+ def g_hand_run_does_not_need_the_take_over(W, tmp, mp):
+     """The window is not taken over if its WATCHER still lives, or if the search lookup fails: the hand
+     run goes on as before, and the window stays for the next start from Step 1."""
++    real_rule(W, mp)
+     from database_system import DistributedPRNGDatabase as DB
+     d = tmp / "live"
+     d.mkdir()
+@@ -1479,8 +1492,9 @@ def g_killed_before_the_halt_file(W, tmp, mp):
+         r.restart().run(end=5)
+         assert r.halted and any("CRITICAL" in t for t in r.texts) and len(r.chain()) == chain, (name, lines(r))
+         n = len(r.texts)
+-        r.restart().run(end=5)                      # told once: not again
+-        assert not r.halted and len(r.texts) == n and r.steps == [], (name, r.steps)
++        r.restart().run(end=5)                      # told once: no second halt, but the start says why it ends
++        assert not r.halted and len(r.texts) == n + 1 and r.steps == [], (name, r.steps)
++        assert "SEARCH USED UP" in r.texts[-1] and "used up its seed range" in r.texts[-1]
+ 
+ 
+ def g_dead_watchers_window_halts_once(W, tmp, mp):
+@@ -1683,6 +1697,7 @@ def g_hand_run_on_older_survivors(W, tmp, mp):
+     """WATCHER was killed while Step 1 still ran. A hand run passes on the older generation; only then that
+     Step 1 publishes, with 0 own survivors. The window is not lost. While the hand run lives, a start
+     from Step 1 is refused: it would change the files under it."""
++    real_rule(W, mp)
+     import multiprocessing
+     r = Rig(W, tmp, mp, own=[0, 60], policy=on(), pins=None, step5=[0, 0])
+     r.publish(60, 100)
+@@ -1784,6 +1799,7 @@ def g_two_searches_in_one_process(W, tmp, mp):
+ def g_second_start_during_a_loop_back(W, tmp, mp):
+     """A has noted a failed window and is opening the new search when B starts from Step 1, whether A found
+     the failure itself or took it up from a dead WATCHER. B is refused and writes no halt file."""
++    real_rule(W, mp)
+     import multiprocessing
+     ctx = multiprocessing.get_context("fork")
+     for taken_up in (False, True):
+@@ -1823,6 +1839,7 @@ def g_second_start_during_a_loop_back(W, tmp, mp):
+ def g_stopped_loop_back_does_not_refuse(W, tmp, mp):
+     """A process that lives on after a person stopped it at a failed window is not dealing with it any
+     more: the next start loops back and is not refused."""
++    real_rule(W, mp)
+     import multiprocessing
+     ctx = multiprocessing.get_context("fork")
+     r = Rig(W, tmp, mp, own=[0, 60], policy=on(), pins=None, step5=[0])
+@@ -1849,6 +1866,7 @@ def g_stopped_loop_back_does_not_refuse(W, tmp, mp):
+ def g_refused_start_is_not_a_run(W, tmp, mp):
+     """No step ran, so the approved request is not archived: it stays pending, is told once and waits for
+     --approve. The command line says NOT RUN and ends with exit code 3."""
++    real_rule(W, mp)
+     r = Rig(W, tmp, mp, own=[60, 60], policy=on(), pins=None, step5=[0])
+     p = left_in_step3(r, "hung")
+     request = tmp / "pending_approval.json"
+@@ -1881,6 +1899,7 @@ def g_refused_start_is_not_a_run(W, tmp, mp):
+ def g_take_over_names_its_note(W, tmp, mp):
+     """A hand run read a dead WATCHER's note. Before it writes its own, another start notes a new window and
+     is killed in it. The hand run's note is about the old one, so its pass does not settle the new one."""
++    real_rule(W, mp)
+     r = Rig(W, tmp, mp, own=[60, 0, 60], policy=on(), pins=None, step5=[0, 0])
+     killed_in(r, 1, 5, when="before")
+     r.restart()
+@@ -1919,6 +1938,7 @@ def g_block_lifted_by_hand(W, tmp, mp):
+     """A hung WATCHER blocks every start from Step 1, and the text says how a person lifts that. A run
+     without the person's word does not lift it. With it the run has the window, the block is gone while
+     that process still lives, and nothing the old process writes later settles the window."""
++    real_rule(W, mp)
+     for start in (1, 3):
+         r = Rig(W, sub(tmp, str(start)), mp, own=[60, 60], policy=on(), pins=None, step5=[0, 0])
+         p = left_in_step3(r, "hung", done=False)
+@@ -1959,6 +1979,7 @@ def g_block_lifted_by_hand(W, tmp, mp):
+ def g_failed_window_lifted_by_hand(W, tmp, mp):
+     """A process hangs while it deals with a failed window. Starts are refused; a person's start from
+     Step 1 takes the window and loops back, a person's hand run lifts the block for the next start."""
++    real_rule(W, mp)
+     import multiprocessing
+     ctx = multiprocessing.get_context("fork")
+     for start in (1, 3):
+@@ -2187,6 +2208,7 @@ def g_lookup_failure_at_a_retry(W, tmp, mp):
+ def g_retry_after_a_take_over(W, tmp, mp):
+     """While WATCHER's Step 1 ran, a person's run in another process took the window. WATCHER wants to run
+     Step 1 again (retry): the window is not its own any more, so it runs no further step."""
++    real_rule(W, mp)
+     r = Rig(W, tmp, mp, own=[60, 60], policy=on(), pins=None)
+     real, n = W.WatcherAgent.evaluate_results, []
+ 
+@@ -2348,7 +2370,7 @@ MUTANTS = [
+     ("g_retry_after_a_take_over", NOTE_IS_OURS, 'if lb["noted"] == self._step1_search_id:'),
+     # fix round 5: a second start while a failed window is dealt with; a refused start is not a run
+     ("g_second_start_during_a_loop_back", 'found["handler"] = rec["watcher"]', "pass"),
+-    ("g_second_start_during_a_loop_back", "                else:\n                    self._loopback_note_failed(window)\n            if complete", "            if complete"),
++    ("g_second_start_during_a_loop_back", "                else:\n                    self._loopback_note_failed(window)\n            if lb.get", "            if lb.get"),
+     ("g_stopped_loop_back_does_not_refuse", 'found.pop("handler", None)', "pass"),
+     ("g_refused_start_is_not_a_run", "_lb_refused = results\n", "pass\n"),
+     ("g_refused_start_is_not_a_run", 'if request_id in getattr(self, "_lb_refused_requests", ()):', "if False:"),
+diff --git a/tests/test_watcher_b109_round_b.py b/tests/test_watcher_b109_round_b.py
+index 285e08e..8c26cd0 100644
+--- a/tests/test_watcher_b109_round_b.py
++++ b/tests/test_watcher_b109_round_b.py
+@@ -868,7 +868,123 @@ def test_a_single_run_opens_no_next_search(route, end, loops, shipped, tmp_path,
+     assert len(r.chain()) == (3 if loops else 0) and r.halted == loops, r.steps
+     assert r.steps == ([1] * 4 if loops else list(range(1, end + 1)))
+     assert loops or r.ledger.search_state(r.first.search_id) == "open"
+-    assert loops or not any("watcher" in x for x in r.log)      # the lines of a run with the switch off
++    # what it left: the failed window is noted, and the next full start opens the next search for it
++    assert loops or [x["action"] for x in r.log if "window" in x["action"]] == ["window_started", "window_failed"]
++    if route == "run" and not loops:
++        f = again(r, end=5)
++        assert f.new == 3 and f.children == [1] * 3 and f.halted     # it goes on from the noted window: 3 of 3 used
++
++
++def test_a_single_run_that_cannot_count_goes_on(shipped):
++    r = shipped([60, 60])
++    r.break_parent = True                   # not the child of the generation before it: not countable
++    r.run(end=3)
++    assert r.steps == [1, 2, 3] and not r.halted and not r.chain()
++    r.break_parent = False
++    f = again(r, end=5)                     # and it leaves nothing that would stop the next full run
++    assert f.children == [1, 2, 3, 4, 5] and not f.halted and not f.new
++
++
++def test_a_run_after_a_test_mode_request_may_loop(shipped):
++    r = shipped([10, 10, 60], params={}, test_mode=True, auto_approve_in_test_mode=True)
++    A.ask(r, [1, 1])
++    r.agent._poll_pending_approval()        # test mode: a single run
++    assert r.steps == [1] and not r.chain()
++    r.agent.run_pipeline(1, 5, {})          # the same process, not a test
++    assert len(r.chain()) == 2 and r.steps == [1, 1, 1, 2, 3, 4, 5] and not r.halted
++
++
++def test_the_pin_and_the_older_version_end_with_their_run(shipped, tmp_path):
++    from miner import dataset_authority as da
++    r = shipped([60])
++    v2 = release(tmp_path, 2, 51)
++    r.run(end=1)                            # a short run too does Step 1 on the search's version
++    assert value_of(r.argv[0][1], "--lottery-file") == r.v1 and not r.halted
++    assert not [t for t in r.texts if "REFUSED" in t or "CRITICAL" in t]
++    assert r.agent.config.step1_manifest_pin is False
++    assert da.get_frozen_dataset().version_id == v2
++    r.run(start=2, end=6)
++    assert value_of(r.argv[-1][1], "--lottery-history") == v2
++
++
++@pytest.mark.parametrize("last", [1, 2, 3, 4])
++@pytest.mark.parametrize("at", [1, 2, 3, 4, 5])
++def test_a_short_start_beside_a_run_at_work_is_refused(at, last, shipped, tmp_path):
++    """While Step `at` of Steps 1 to 5 runs, another process starts Steps 1 to `last`."""
++    r, ran = shipped([60] * 3), tmp_path / "second"
++    ran.write_text("")
++    child = r.child
++
++    def second():
++        r.child = lambda cmd, step: (ran.write_text(f"{ran.read_text()}{step} "), child(cmd, step))[1]
++        again(r, end=last)
++        os._exit(0 if "START REFUSED" in r.texts[-1] else 1)
++
++    def beside(cmd, step):
++        if step == at:
++            p = A.CTX.Process(target=second)
++            p.start()
++            p.join(60)
++            assert p.exitcode == 0, "not refused"
++        return child(cmd, step)
++    r.child = beside
++    r.run(end=5)
++    assert ran.read_text() == "" and r.steps == [1, 2, 3, 4, 5] and not r.halted and not r.chain()
++    assert len(passes(r)) == 1
++
++
++def test_a_full_start_beside_a_short_run_is_refused(shipped):
++    r = shipped([10, 60])                   # its window fails at Step 1: refused also while that note is its own
++    child, codes = r.child, []
++
++    def second():
++        again(r, end=5)
++        os._exit(0 if "START REFUSED" in r.texts[-1] else 1)
++
++    def beside(cmd, step):
++        p = A.CTX.Process(target=second)
++        p.start()
++        p.join(60)
++        codes.append(p.exitcode)
++        return child(cmd, step)
++    r.child = beside
++    r.run(end=3)
++    assert codes == [0, 0, 0] and r.steps == [1, 2, 3] and not r.halted and not r.chain()
++
++
++@pytest.mark.parametrize("last", [3, 5])
++def test_a_used_up_range_is_left_to_the_watcher_at_work_on_it(last, shipped):
++    r = shipped([60] * 2, seeds=(5000, 6000))
++    r.run(end=5)                            # it passed; now another WATCHER works on the range's last window
++    p = T.left_in_step3(r, "hung")
++    try:
++        resync(r, [60])
++        f = again(r, end=last)
++        assert not f.children and not f.new and not f.halted and "is still running and has the window" in f.texts[-1]
++    finally:
++        end(p)
++
++
++@pytest.mark.parametrize("what", ["settled at Step 3", "pass of another search", "his halt cleared", "short run"])
++def test_a_used_up_range_without_a_pass_is_told(what, shipped):
++    """No next search, but never silent: a text at each start, no step and no halt."""
++    r = shipped([10] * 4 if what == "his halt cleared" else [60], seeds=(5000, 6000))
++    r.run(end=3 if what in ("settled at Step 3", "pass of another search") else 5)
++    if what == "his halt cleared":
++        assert r.halted and len(r.chain()) == 3
++        r.first = r.ledger.get_search(r.chain()[0])
++    complete(r)
++    r.agent._step1_search_id, r.agent._lb_writer = r.first.search_id, "1:1"
++    if what == "settled at Step 3":
++        r.agent._log_window("window_settled", 3, None, {"why": "Steps 2 to 3 passed"})
++    elif what == "pass of another search":
++        rec = {"action": "loopback_run_passed", "new_search_id": "another", "loopbacks_used": 0, "watcher": "1:1"}
++        r.agent._log_decision({**rec, "record_sha256": LIVE._loopback_record_sha256(rec)})
++    for _ in range(2):
++        f = again(r, end=3 if what == "short run" else 6)
++        assert not f.children and not f.new and not f.halted
++        assert len(f.texts) == 1 and "SEARCH USED UP" in f.texts[0] and "used up its seed range" in f.texts[0]
++        assert ("Steps 1 to 6" if what == "short run" else "--step1-search-open") in f.texts[0]
+ 
+ 
+ @pytest.mark.parametrize("passed", [True, False])
+diff --git a/tests/test_watcher_b143_b144.py b/tests/test_watcher_b143_b144.py
+index b2a886c..b5e56db 100644
+--- a/tests/test_watcher_b143_b144.py
++++ b/tests/test_watcher_b143_b144.py
+@@ -102,7 +102,7 @@ def test_pipeline_preserves_the_loopback_refusal(pipeline, monkeypatch):
+     monkeypatch.setattr(wa, "read_current_generation", lambda: None)
+     pipeline._loopback_resume = lambda state: refusal
+     pipeline.run_step = lambda *args, **kwargs: pytest.fail("refused before dispatch")
+-    assert pipeline.run_pipeline(1, 5) is refusal     # [l161a] a run that ends before Step 5 is a single one
++    assert pipeline.run_pipeline(1, 1) is refusal
+ 
+ 
+ @pytest.mark.parametrize("outcome,code", [
+diff --git a/tests/test_why_report_flags.py b/tests/test_why_report_flags.py
+index 441a0c5..b8df754 100644
+--- a/tests/test_why_report_flags.py
++++ b/tests/test_why_report_flags.py
+@@ -2338,20 +2338,21 @@ B109_ROUND_B_HUNKS = [
+     '     return found',
+     ' ',
+     ' ',
+-    '@@ -1235,6 +1274,12 @@',
++    '@@ -1235,6 +1274,13 @@',
+     '     return Path(json.loads(manifest.read_bytes())["primary_output"])',
+     ' ',
+     ' ',
+     '+def _run_meant_as_single(start_step, end_step, test_run) -> bool:',
+-    '+    """THE one place that decides it: this run opens no next search and behaves as with the switch off. A start',
+-    '+    from Step 0 or 1 that ends before Step 5 cannot say whether its window passes; the poll\'s test mode is a test."""',
++    '+    """THE one place that decides it: this run opens no next search. Nothing else changes: the refusal beside another',
++    "+    WATCHER, the window's note and the search's own dataset version are as in any run. A start from Step 0 or 1",
++    '+    that ends before Step 5 cannot say whether its window passes; the poll\'s test mode is a test."""',
+     '+    return test_run or (start_step <= 1 and end_step < 5)',
+     '+',
+     '+',
+     ' def step5_model_hashes() -> Optional[Dict[str, str]]:',
+     '     """{file name: sha256} of the model files and sidecar in Step 5\'s model folder, or None."""',
+     '     try:',
+-    '@@ -1274,7 +1319,10 @@',
++    '@@ -1274,7 +1320,10 @@',
+     '         if mode != "on":',
+     '             raise ValueError(f"mode must be \'off\' or \'on\', got {mode!r}")',
+     '         default_min = FILE_VALIDATION_CONFIG["json_array_minimums"]["survivors_with_scores*.json"]',
+@@ -2363,7 +2364,7 @@ B109_ROUND_B_HUNKS = [
+     '         for key, null_value in (("max_loopbacks", None), ("min_own_survivors", default_min),',
+     '                                 ("window_trials", None),',
+     '                                 ("step5_all_families_failed_exit_code", None)):',
+-    '@@ -1309,22 +1357,35 @@',
++    '@@ -1309,22 +1358,35 @@',
+     '     return {"sidecar": json.loads(raw), "ref": ref, "npz": gen_dir / BINARY_NPZ_NAME}',
+     ' ',
+     ' ',
+@@ -2402,7 +2403,7 @@ B109_ROUND_B_HUNKS = [
+     '     own, evidence = side["l2_winner_count"], [gen["ref"]]',
+     '     if type(own) is not int or own < 0:',
+     '         raise LoopbackError(f"l2_winner_count is {own!r}")',
+-    '@@ -1347,8 +1408,9 @@',
++    '@@ -1347,8 +1409,9 @@',
+     ' ',
+     ' ',
+     ' def own_seeds_scored() -> Tuple[bool, List[Dict[str, str]]]:',
+@@ -2414,7 +2415,7 @@ B109_ROUND_B_HUNKS = [
+     '     import io',
+     '     import numpy as np',
+     '     gen = read_current_generation()',
+-    '@@ -1359,7 +1421,7 @@',
++    '@@ -1359,7 +1422,7 @@',
+     '     with np.load(io.BytesIO(raw)) as npz:',
+     '         own = {int(x) for x in npz["seeds"] if side["seed_start"] <= x < side["seed_end_exclusive"]}',
+     '     raw, scored_ref = _loopback_hashed_read("survivors_with_scores.json")',
+@@ -2423,7 +2424,7 @@ B109_ROUND_B_HUNKS = [
+     ' ',
+     ' ',
+     ' def loopback_work_text(work) -> str:',
+-    '@@ -1399,6 +1461,15 @@',
++    '@@ -1399,6 +1462,15 @@',
+     '         "derived_anchor_domain": anchor is not None,',
+     '         "anchor_holdout_guard": anchor == anchor_domain_tag(True, True),',
+     '     }',
+@@ -2439,7 +2440,7 @@ B109_ROUND_B_HUNKS = [
+     ' ',
+     ' ',
+     ' def open_loopback_search(watcher, params, failed_search_id, seed_start, why, *,',
+-    '@@ -1442,14 +1513,17 @@',
++    '@@ -1442,14 +1514,17 @@',
+     '         )',
+     '         if not automatic:',
+     '             watcher._loopback_refuse_if_stopped()',
+@@ -2459,7 +2460,7 @@ B109_ROUND_B_HUNKS = [
+     '         if isinstance(rec, int):',
+     '             raise LoopbackError(f"the Step 1 opener refused the successor (exit {rec})")',
+     '         return {"failed_search_id": failed_search_id, "new_search_id": rec.search_id,',
+-    '@@ -1460,6 +1534,7 @@',
++    '@@ -1460,6 +1535,7 @@',
+     '     presented = step1_presented_configuration(final, None)',
+     '     commit = subprocess.run(["git", "-C", str(REPO_ROOT), "rev-parse", "HEAD"],',
+     '                             capture_output=True, text=True, timeout=30).stdout.strip()',
+@@ -2467,7 +2468,7 @@ B109_ROUND_B_HUNKS = [
+     '     watcher._loopback_refuse_if_stopped()',
+     '     try:',
+     '         rec, _ = ledger.open_search(',
+-    '@@ -1474,6 +1549,8 @@',
++    '@@ -1474,6 +1550,8 @@',
+     '                           f"{datetime.now().isoformat(timespec=\'seconds\')}",',
+     '             repository_commit=commit or "unknown", repeat_of=failed_search_id,',
+     '             replaces=failed_search_id, replaces_reason=why)',
+@@ -2476,7 +2477,7 @@ B109_ROUND_B_HUNKS = [
+     '     except Exception as e:',
+     '         raise LoopbackError(f"the ledger refused to replace search {failed_search_id}, nothing was "',
+     '                             f"closed or opened: {type(e).__name__}: {e}") from e',
+-    '@@ -1600,12 +1677,22 @@',
++    '@@ -1600,12 +1678,22 @@',
+     ' ',
+     ' ',
+     ' def _prepare_step1_dataset_freeze(watcher, params, pin_bundle, *, step=1):',
+@@ -2501,7 +2502,7 @@ B109_ROUND_B_HUNKS = [
+     '         return None',
+     '     final = params or {}',
+     '     try:',
+-    '@@ -1619,9 +1706,19 @@',
++    '@@ -1619,9 +1707,19 @@',
+     '         if step != 1 or any(key in final for key in _P05_DATASET_PARAM_KEYS):',
+     '             record = _step1_search_before_freeze(final)',
+     '             if record is not None:',
+@@ -2524,7 +2525,7 @@ B109_ROUND_B_HUNKS = [
+     '     except authority.DatasetAuthorityError as exc:',
+     '         message = f"DATASET_AUTHORITY_P0_5: {exc}"',
+     '         logger.error("Step %d blocked before dispatch: %s", step, message)',
+-    '@@ -2885,10 +2982,9 @@',
++    '@@ -2885,10 +2983,9 @@',
+     '                 return self.run_step(step, params, _pin_bundle=_pin_bundle, _loop=_loop)',
+     '             finally:',
+     '                 self._loop_ctx = _prev_loop_ctx',
+@@ -2538,7 +2539,7 @@ B109_ROUND_B_HUNKS = [
+     "         _n1 = getattr(self, '_n1_record', None)  # [N1 item 6 lane N] applied-values record; absent when off",
+     '         if _n1 is not None and not _n1.in_dispatch:  # [N1] one dispatch wrapper records what the step applies',
+     '             return _n1.dispatch(type(self).run_step, self, step, params, _pin_bundle=_pin_bundle, _loop=_loop)  # [N1] [ITEM6 sync] _loop passed through',
+-    '@@ -2985,15 +3081,6 @@',
++    '@@ -2985,15 +3082,6 @@',
+     '                 else:',
+     '                     logger.debug(f"Skipping param \'{key}\' - not declared in step {step} manifest")',
+     ' ',
+@@ -2554,7 +2555,7 @@ B109_ROUND_B_HUNKS = [
+     '         # FRESHNESS CHECK (Phase 1 Patch v1.1.2)',
+     '         # [S152] --force-step bypass: treat output as stale for forced steps',
+     "         _force_steps = getattr(self.config, 'force_steps', None) or set()",
+-    '@@ -3130,10 +3217,6 @@',
++    '@@ -3130,10 +3218,6 @@',
+     '         #      (requirement 5).',
+     '         _p05_dataset_keys = [k for k in _P05_DATASET_PARAM_KEYS if k in final_params]',
+     '         if _p05_dataset_keys:',
+@@ -2565,7 +2566,7 @@ B109_ROUND_B_HUNKS = [
+     '             from miner import dataset_authority as _dsauth',
+     '             from miner.range_miner_worker import (',
+     '                 DatasetProvisioningError as _P05ProvErr,',
+-    '@@ -3142,14 +3225,7 @@',
++    '@@ -3142,14 +3226,7 @@',
+     '                 _p05_frozen = p05_freeze_dataset(run_label=f"watcher_step{step}")',
+     '                 for _k in _p05_dataset_keys:',
+     '                     _p05_before = final_params[_k]',
+@@ -2581,7 +2582,7 @@ B109_ROUND_B_HUNKS = [
+     '                     if final_params[_k] != _p05_before:',
+     '                         logger.info(',
+     '                             "[P0.5] step %d param %s: %s -> %s",',
+-    '@@ -4397,7 +4473,8 @@',
++    '@@ -4397,7 +4474,8 @@',
+     '         self._log_window("window_started", 1, None, {',
+     '             **window, "why": f"left open by a run that went on with it: {why}",',
+     '             "watcher": f"{self._lb_writer}:left open", "taken_over_from": window["watcher"],',
+@@ -2591,7 +2592,7 @@ B109_ROUND_B_HUNKS = [
+     '         self._step1_search_id = None',
+     ' ',
+     '     def _loopback_note_failed(self, window):',
+-    '@@ -4410,8 +4487,10 @@',
++    '@@ -4410,8 +4488,10 @@',
+     '         from types import SimpleNamespace',
+     '         for step in steps:',
+     '             trigger = self._loopback_trigger(',
+@@ -2604,7 +2605,7 @@ B109_ROUND_B_HUNKS = [
+     '             if trigger:',
+     '                 return trigger',
+     '         return None',
+-    '@@ -4460,11 +4539,12 @@',
++    '@@ -4460,11 +4540,12 @@',
+     '                 return None',
+     '             gen = read_current_generation()',
+     '             unpublished = window["before_generation_id"] == (gen and gen["sidecar"]["generation_id"])',
+@@ -2618,7 +2619,7 @@ B109_ROUND_B_HUNKS = [
+     '                 self._loopback_leave_open(window, short, step3)',
+     '                 return None',
+     '             self._step1_search_id = sel.search.search_id',
+-    '@@ -4488,8 +4568,76 @@',
++    '@@ -4488,8 +4569,76 @@',
+     '             return window',
+     '         short = self._loopback_why_short(window, (1, 3) if step >= 3 else (1,), policy)',
+     '         if short:',
+@@ -2696,7 +2697,7 @@ B109_ROUND_B_HUNKS = [
+     ' ',
+     '     def _loopback_refuse_start(self, owner, window, work=None, start_step=None, asked=None,',
+     '                                unread=None) -> Dict[str, Any]:',
+-    '@@ -4528,6 +4676,14 @@',
++    '@@ -4528,6 +4677,14 @@',
+     '             + (f", or the same with --start-step {starts} (the run goes on with it). " if starts else ". ") +',
+     '             f"Never do that while process {pid} is working"))',
+     ' ',
+@@ -2711,7 +2712,7 @@ B109_ROUND_B_HUNKS = [
+     '     def _loopback_refused(self, why, done, work, next_action) -> Dict[str, Any]:',
+     '         """The text, the log line and the answer of a refused start."""',
+     '         logger.error("[B109] start refused: %s", why)',
+-    '@@ -4605,7 +4761,9 @@',
++    '@@ -4605,7 +4762,9 @@',
+     '             if sel.search is None:',
+     '                 return None',
+     '             self._step1_search_id = sel.search.search_id',
+@@ -2721,8 +2722,12 @@ B109_ROUND_B_HUNKS = [
+     '             window = unfinished_loopback(self.config.log_file, self._step1_search_id)',
+     '             asked, lb["take_over"] = lb["take_over"], None  # only for the window found at the start',
+     '             if window and "end_step" in window:',
+-    '@@ -4621,17 +4779,30 @@',
++    '@@ -4619,23 +4778,53 @@',
++    '                 started, window = window, self._loopback_judge_started(window, complete, lb)',
++    '                 if window:',
+     '                     self._loopback_take_over(started)',
++    '+                    if lb.get("single") and "trigger" in window:',
++    '+                        self._loopback_note_failed(window)',
+     '             elif window:  # it failed: refused only while another WATCHER is dealing with it',
+     '                 window.pop("handler", None)',
+     '-                self._loopback_note_failed(window)',
+@@ -2730,11 +2735,15 @@ B109_ROUND_B_HUNKS = [
+     '+                    window = None',
+     '+                else:',
+     '+                    self._loopback_note_failed(window)',
+-    '+            if complete and not running and not window and _loopback_last_window_passed(',
+-    '+                    self.config.log_file, self._step1_search_id):',
+-    '+                window = {"trigger": LOOPBACK_RANGE_USED_UP, "seed_start": sel.search.range_start,',
+-    '+                          "why": f"Step 1 search {self._step1_search_id[:16]} used up its seed range and its last "',
+-    '+                                 "window passed"}',
++    '+            if lb.get("single") and not running and window and "trigger" in window:',
++    '+                window, lb["left"] = None, True  # its note stays for a run that may open the next search',
++    '+            used_up = None',
++    '+            if complete and not running and not window:',
++    '+                used_up = f"Step 1 search {self._step1_search_id[:16]} used up its seed range and its last window "',
++    '+                passed = _loopback_last_window_passed(self.config.log_file, self._step1_search_id)',
++    '+                if passed and not lb.get("single"):',
++    '+                    window = {"trigger": LOOPBACK_RANGE_USED_UP, "seed_start": sel.search.range_start,',
++    '+                              "why": f"{used_up}passed"}',
+     '             stop = None if running or window else self._loopback_stop()',
+     '             if stop:  # its owner may have halted since the first look: Step 1 does not run beside a halt file',
+     '                 return {"success": False, "error": f"Step 1 was not started: {stop}", "loopback_stopped": True}',
+@@ -2754,7 +2763,22 @@ B109_ROUND_B_HUNKS = [
+     '             return {"success": False, "error": "STEP1_SEARCH_LOOKUP_FAILED: before Step 1 the search or "',
+     '                                                f"the window\'s note failed: {type(e).__name__}: {e}"}',
+     '         if running:',
+-    '@@ -4662,12 +4833,13 @@',
++    '             return self._loopback_refuse_start(running, window, lb["work"], asked=asked)',
++    '+        if not window and used_up:  # Step 1 stops cleanly below; never without a text',
++    '+            by_run = passed or lb.get("left")',
++    '+            why = (used_up + ("passed" if passed else "failed" if by_run else "has no recorded pass at Step 5")',
++    '+                   + (". This is a single run, which opens no next search" if by_run else',
++    '+                      ". No next search is opened by itself"))',
++    '+            logger.warning("[B109] %s", why)',
++    '+            notify_telegram(safe_text(lambda: build_step_message(',
++    '+                "SEARCH USED UP][ACTION REQUIRED", 1, why,',
++    '+                changed="nothing: no search closed or opened, no halt file written",',
++    '+                next_action="start Steps 1 to 6: that run deals with the next search" if by_run else',
++    '+                "open the next search by hand (watcher_agent.py --step1-search-open), then start again")))',
++    '         if not window:',
++    '             return None',
++    '         logger.warning("[B109] unfinished window of search %s: %s", self._step1_search_id, window["why"])',
++    '@@ -4662,12 +4851,13 @@',
+     '                     if scored:',
+     '                         trigger = self._loopback_short(window, steps[1:], lb["policy"])',
+     '                     else:  # Step 1 published after those steps ran: they passed on older survivors',
+@@ -2770,7 +2794,7 @@ B109_ROUND_B_HUNKS = [
+     '                     self._log_window("window_settled", last, None, {',
+     '                         **window, **counted, "why": f"Steps 2 to {last} passed after the note, in a run "',
+     '                                                     "that names no writer (switch off)"})',
+-    '@@ -4703,19 +4875,28 @@',
++    '@@ -4703,19 +4893,28 @@',
+     '             code = lb["policy"]["step5_all_families_failed_exit_code"]',
+     '             if failed and results.get("return_code") == code:',
+     '                 return {"trigger": "step5_all_families_failed", "return_code": code,',
+@@ -2804,9 +2828,12 @@ B109_ROUND_B_HUNKS = [
+     '             return None',
+     '         return {"trigger": "too_few_own_survivors", "min_own_survivors": minimum, **counted,',
+     '                 "why": f"Step {step}: this run\'s own survivors {counted[\'own_survivors\']} < "',
+-    '@@ -4727,15 +4908,12 @@',
++    '@@ -4726,19 +4925,23 @@',
++    '         stop, which ends the run there (if it was cleared meanwhile, the unfinished window is taken',
+     '         up again). Otherwise (False, decision), where a failing window is an escalation."""',
+     '         trigger, used, count_file = None, None, None',
++    '+        if lb.get("left"):',
++    '+            return False, decision  # a single run that left its failed window open judges nothing more',
+     '         try:',
+     '+            if step == 3:',
+     '+                lb["step3_counted"] = False',
+@@ -2824,7 +2851,15 @@ B109_ROUND_B_HUNKS = [
+     '                 return False, decision',
+     '             if not results.get("unfinished_loopback"):',
+     '                 self._log_window("window_failed", step, context, trigger)',
+-    '@@ -4746,11 +4924,13 @@',
++    '+            if lb.get("single"):',
++    '+                lb["left"] = True',
++    '+                logger.warning("[B109] %s. A single run opens no next search: the next start of Steps 1 to 5 or 6 "',
++    '+                               "takes this window up", trigger["why"])',
++    '+                return False, decision',
++    '             self._loopback_refuse_if_stopped()',
++    '             from database_system import DistributedPRNGDatabase',
++    '             ledger = DistributedPRNGDatabase().step1_search_ledger()',
++    '@@ -4746,11 +4949,13 @@',
+     '             used, count_file = loopbacks_used(self.config.log_file, ledger, self._step1_search_id)',
+     '             if used >= limit:',
+     '                 raise LoopbackError(f"{used} of {limit} loop-backs used")',
+@@ -2839,10 +2874,14 @@ B109_ROUND_B_HUNKS = [
+     '             open_kwargs = {}',
+     '             if getattr(self.config, "step1_manifest_pin", False):',
+     '                 open_kwargs = {"automatic": True, "window_trials": lb["policy"]["window_trials"]}',
+-    '@@ -4758,12 +4938,18 @@',
++    '@@ -4758,12 +4963,22 @@',
+     '                 self, params, self._step1_search_id, trigger["seed_start"],',
+     '                 f"B109 loop-back {attempt}/{limit}: {trigger[\'why\']}", **open_kwargs)',
+     '         except Exception as e:',
++    '+            if lb.get("single") and trigger is None:  # it goes on, as with the switch off; its proceed line ends the window',
++    '+                lb["left"] = True',
++    '+                logger.warning("[B109] Step %d: a single run, this window is not judged: %s: %s", step, type(e).__name__, e)',
++    '+                return False, decision',
+     '+            busy = _loopback_db_busy(e)',
+     '+            if busy:',
+     '+                try:',
+@@ -2859,7 +2898,7 @@ B109_ROUND_B_HUNKS = [
+     '                 self._log_window("window_failed", step, context, {"why": why})',
+     '                 stop = self._loopback_stop()',
+     '                 stopped, why = bool(stop), f"{why}; {stop}" if stop else why',
+-    '@@ -4780,6 +4966,9 @@',
++    '@@ -4780,6 +4995,9 @@',
+     '                         recommended_action="escalate", parse_method="step1_loopback"), context,',
+     '                         window_kept=True)',
+     '                 self.current_step = 1',
+@@ -2869,7 +2908,7 @@ B109_ROUND_B_HUNKS = [
+     '                 return True, decision',
+     '             if (trigger is None and decision.recommended_action == "escalate"',
+     '                     and not results.get("unfinished_loopback")):',
+-    '@@ -4811,20 +5000,38 @@',
++    '@@ -4811,20 +5029,38 @@',
+     '         self._log_decision(record)',
+     '         logger.warning("[B109] LOOP-BACK %d/%d to Step 1: %s. Search %s -> %s", attempt, limit,',
+     '                        trigger["why"], search["failed_search_id"], search["new_search_id"])',
+@@ -2919,7 +2958,7 @@ B109_ROUND_B_HUNKS = [
+     '         if os.path.lexists(self.config.log_file):',
+     '             raw, _ = _loopback_hashed_read(self.config.log_file)',
+     '             for line in raw.splitlines():',
+-    '@@ -4839,10 +5046,12 @@',
++    '@@ -4839,10 +5075,12 @@',
+     '         next_action = "Open the next search before starting the run."',
+     '         if successor_id is not None:',
+     '             changed += f". Step 1 search {successor_id} began"',
+@@ -2935,14 +2974,14 @@ B109_ROUND_B_HUNKS = [
+     '             self._log_decision({"step": step, "step_name": STEP_NAMES.get(step, "Unknown"),',
+     '                                 "run_number": run_number, "action": "step1_search_ended",',
+     '                                 "search_id": search_id, "reasoning": message})',
+-    '@@ -4943,15 +5152,25 @@',
++    '@@ -4943,15 +5181,25 @@',
+     '         # such a run has survivors of its own to count. Invocation-local, as the pin bundle is.',
+     '         # With the switch on every run, also one that starts later, writes its name on its log lines.',
+     '         _lb_on = read_loopback_policy()',
+-    '+        if _lb_on and _run_meant_as_single(start_step, end_step, getattr(self, "_test_run", False)):',
++    '+        _lb_single = bool(_lb_on) and _run_meant_as_single(start_step, end_step, getattr(self, "_test_run", False))',
++    '+        if _lb_single:',
+     '+            logger.info("[B109] Steps %d to %d%s: a single run, no next search is opened", start_step, end_step,',
+     '+                        " in test mode" if getattr(self, "_test_run", False) else "")',
+-    '+            _lb_on = None',
+     '+        if _lb_on and TRAINING_HEALTH_CHECK_AVAILABLE and self._get_max_training_retries() != 0:',
+     '+            logger.error("[B109] the loop-back stays OFF: training health retries are %r, not 0. A retry reruns "',
+     '+                         "a Step 5 that was already recorded as a pass", self._get_max_training_retries())',
+@@ -2952,8 +2991,9 @@ B109_ROUND_B_HUNKS = [
+     '         _lb = _lb_policy and {"policy": _lb_policy, "params": params, "pins": _pin_bundle,',
+     '                               "before_generation_id": None, "seed_start": None,',
+     '                               "end_step": end_step, "model_before": None, "noted": None,',
++    '-                              "take_over": _operator_take_over,',
+     '+                              "evidence": [], "search_id": None, "window_seed": None,',
+-    '                               "take_over": _operator_take_over,',
++    '+                              "take_over": _operator_take_over, "single": _lb_single,',
+     '                               "work": {"steps": [], "searches_replaced": []}}',
+     '         _lb_lock = self._lb_writer and _loopback_run_start(self.config.log_file, self._lb_writer)',
+     '         _lb_hand, _lb_refused = None, None  # the window this run took over; the answer of a refused start',
+@@ -2961,7 +3001,7 @@ B109_ROUND_B_HUNKS = [
+     '         if _lb_on and start_step > 1:',
+     '             _lb_hand = self._loopback_continue(start_step, params, _lb_on, _operator_take_over)',
+     '             if _lb_hand and _lb_hand.get("loopback_start_refused"):  # before any step',
+-    '@@ -4966,6 +5185,12 @@',
++    '@@ -4966,6 +5214,12 @@',
+     '             progress = WatcherProgress()',
+     '             progress.__enter__()',
+     ' ',
+@@ -2974,7 +3014,7 @@ B109_ROUND_B_HUNKS = [
+     '         try:',
+     '             while self._pipeline_running and self.current_step <= end_step:',
+     '                 # Safety check',
+-    '@@ -5021,17 +5246,9 @@',
++    '@@ -5021,17 +5275,9 @@',
+     '                                     if key in params and Path(str(params[key])).name == previous_name:',
+     '                                         params[key] = authority.LEGACY_ALIAS_NAME',
+     '                             _lb["params"], _lb["pins"], _pin_bundle = params, None, None',
+@@ -2993,7 +3033,7 @@ B109_ROUND_B_HUNKS = [
+     '                     try:',
+     '                         _lb_gen = read_current_generation()',
+     '                         _lb["before_generation_id"] = _lb_gen and _lb_gen["sidecar"]["generation_id"]',
+-    '@@ -5041,6 +5258,8 @@',
++    '@@ -5041,6 +5287,8 @@',
+     ' ',
+     '                 if _lb and step == 5:  # [B109] a pass needs a model that this Step 5 wrote',
+     '                     _lb["model_before"] = step5_model_hashes()',
+@@ -3002,7 +3042,7 @@ B109_ROUND_B_HUNKS = [
+     ' ',
+     '                 # Run the step ([B109] or first settle the window an earlier stop or kill left)',
+     '                 step_started = True',
+-    '@@ -5104,11 +5323,20 @@',
++    '@@ -5104,11 +5352,20 @@',
+     '                 decision, context = self.evaluate_results(step, results, run_number)',
+     ' ',
+     '                 if _lb_hand and decision.recommended_action == "proceed":  # [B109] before its proceed line',
+@@ -3023,16 +3063,17 @@ B109_ROUND_B_HUNKS = [
+     '                         if "ended_message" in _lb:',
+     '                             outcome.update(failed_step=step, error=_lb["ended_message"])',
+     '                             break',
+-    '@@ -5254,6 +5482,8 @@',
++    '@@ -5254,6 +5511,9 @@',
+     '             raise',
+     ' ',
+     '         finally:',
+     '+            if policy_pin:',
++    "+                _prepare_step1_dataset_freeze(self, None, None, step=2)  # an older search's version ends with its run",
+     '+                self.config.step1_manifest_pin = prior_pin',
+     '             # Clean up progress display',
+     '             if progress:',
+     '                 progress.__exit__(None, None, None)',
+-    '@@ -5677,11 +5907,14 @@',
++    '@@ -5677,11 +5937,14 @@',
+     '             # Dispatch via existing run_pipeline()',
+     '             start_step = min(steps_to_run)',
+     '             end_step = max(steps_to_run)',
+@@ -3516,8 +3557,10 @@ def _lp54_undo(watcher_source):
+ def test_argv_builders_unchanged(W, W_base, tmp_path):
+     """Audit live argv builder source and allow only the recorded WATCHER edits."""
+     watcher_source = (CODE_ROOT / "agents" / "watcher_agent.py").read_text()
+-    watcher_source = _b175_undo(_b109_round_b_undo(_lp54_undo(watcher_source)))
+-    watcher_source = _b109_round_a_undo(watcher_source)
++    if "PRACTICE_WORKSPACE_PROGRAM" in watcher_source:  # [item 54] not in the scratch copy that test_why_report_auto makes
++        watcher_source = _lp54_undo(watcher_source)
++    watcher_source = _b175_undo(_b109_round_b_undo(watcher_source))   # [M1 items 43 and 35] on top of round A
++    watcher_source = _b109_round_a_undo(watcher_source)   # [B109 round A] on top of the others: out first
+     lines = watcher_source.splitlines(keepends=True)
+     if B119_RUN_STEP_LINES[0] in lines:
+         assert lines.count(B119_RUN_STEP_LINES[0]) == 1

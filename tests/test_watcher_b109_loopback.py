@@ -62,7 +62,7 @@ class Rig:
     def __init__(self, W, tmp, mp, own, policy, step5=(0,), reason=True, drop_scored=0, pins=PINS):
         self.W, self.tmp, self.own, self.step5 = W, tmp, list(own), list(step5)
         self.drop_scored, self.argv, self.rows, self.gen, self.n = drop_scored, [], 0, None, 0
-        self.texts, self.break_parent = [], False
+        self.texts, self.break_parent, self.link_to = [], False, None
         mp.chdir(tmp)
         (tmp / "results").mkdir()
         launcher = "run_scorer_meta_optimizer.sh"      # [B35] WATCHER reads it for the pin flag; never run here
@@ -76,7 +76,16 @@ class Rig:
         mp.setattr(W, "check_output_freshness", lambda step: (False, "stub: stale", False))
         mp.setattr(W, "TRAINING_HEALTH_CHECK_AVAILABLE", False)
         mp.setattr(W, "PROGRESS_DISPLAY_AVAILABLE", False)
-        mp.setattr(W, "notify_telegram", self.texts.append)
+        # These gates drive the loop with short runs (mostly Steps 1 to 3) and with the poll's test mode. The rule
+        # that such a run opens no next search has its own tests (tests/test_watcher_b109_round_b.py). The tests of
+        # a second start call real_rule() first and keep it.
+        if not getattr(W, "_rig_real_rule", False):
+            mp.setattr(W, "_run_meant_as_single", lambda *a: False, raising=False)
+        def send(message):
+            self.texts.append(message)
+            return True
+
+        mp.setattr(W, "notify_telegram", send)
         mp.setattr(W, "check_safety", lambda: not (tmp / "halt").exists())
         mp.setattr(W.time, "sleep", lambda s: None)
         mp.setattr(dsauth, "fleet_preflight", lambda *a, **k: [])
@@ -88,12 +97,23 @@ class Rig:
         mp.setattr(W.WatcherAgent, "_ensure_execution_set", lambda self, params=None: object())
         mp.setattr(W.WatcherAgent, "_run_preflight_check", lambda self, step: (True, "stub"))
         mp.setattr(W.WatcherAgent, "_run_post_step_cleanup", lambda self, step: None)
-        if list(inspect.signature(W.WatcherAgent._run_step_streaming).parameters) != [
-                "self", "cmd", "step", "timeout_seconds"]:
+        streaming_params = inspect.signature(W.WatcherAgent._run_step_streaming).parameters
+        expected = ["self", "cmd", "step", "timeout_seconds"]
+        has_parent_dataset = "parent_frozen_dataset" in streaming_params
+        if has_parent_dataset:
+            expected.append("parent_frozen_dataset")
+        if list(streaming_params) != expected:
             raise RuntimeError("harness: _run_step_streaming changed its signature")
+        for name in expected[:4]:
+            parameter = streaming_params[name]
+            assert parameter.kind is inspect.Parameter.POSITIONAL_OR_KEYWORD
+            assert parameter.default is inspect.Parameter.empty
+        if has_parent_dataset:
+            parent_dataset = streaming_params["parent_frozen_dataset"]
+            assert parent_dataset.kind is inspect.Parameter.KEYWORD_ONLY and parent_dataset.default is None
         rig = self
         mp.setattr(W.WatcherAgent, "_run_step_streaming",
-                   lambda self, cmd, step, timeout_seconds: rig.child(cmd, step))
+                   lambda self, cmd, step, timeout_seconds, *, parent_frozen_dataset=None: rig.child(cmd, step))
         self.agent = W.WatcherAgent(W.WatcherConfig(
             use_llm=False, manifests_dir=str(REPO / "agent_manifests"), halt_file=str(tmp / "halt")))
         self.pins = pins
@@ -112,6 +132,7 @@ class Rig:
         self.argv.append((step, list(cmd)))
         rc = 0
         if step == 1:
+            self.link_to = cmd[cmd.index("--step1-search-id") + 1]
             self.publish(self.own.pop(0), int(cmd[cmd.index("--seed-start") + 1]))
             Path("optimal_window_config.json").write_text(json.dumps(
                 {"window_size": 1, "offset": 2, "pad": "x" * 60}))
@@ -152,6 +173,18 @@ class Rig:
         cur.unlink(missing_ok=True)
         cur.symlink_to(Path("generations") / final.name)
         self.gen = gid
+        self.link(gid, seed_start)
+
+    def link(self, gid, seed_start, search_id=None):
+        """[B129 round B] What Step 1 records last: the generation's link to its search and chunk. None for
+        an earlier generation, whose seeds are outside the search's range."""
+        sid, self.link_to = search_id or self.link_to or self.first.search_id, None
+        rec, iv = self.ledger.get_search(sid), (seed_start, seed_start + 1000)
+        if rec.range_start <= iv[0] and iv[1] <= rec.range_end_exclusive:
+            self.ledger._insert_idempotent(ledger_mod.T_LINK, "coverage_id", self.ledger._link_row(
+                search_id=sid, chunk_id=self.ledger.chunk_id_for(sid, *iv), coverage_id=f"cov-{gid}",
+                prng_base=rec.prng_base, modes=rec.required_modes, iv=iv, generation_id=gid,
+                counts={"complete": 1, "pruned": 0, "fail": 0, "other": 0}))
 
     # -- run and read back -------------------------------------------------
     def run(self, start=1, end=3):
@@ -182,6 +215,11 @@ class Rig:
 
     def loops(self):
         return [r for r in self.log if r["action"] == "loopback_to_step1"]
+
+
+def real_rule(W, mp):
+    """Before the first Rig of a test: the rule for a single run stays as shipped."""
+    mp.setattr(W, "_rig_real_rule", True, raising=False)
 
 
 def on(**kw):
@@ -851,7 +889,8 @@ def g_unjudged_window_is_settled(W, tmp, mp):
             r = Rig(W, d, mp, policy=on(), pins=None, **kw)
             own = kw["own"][0]
             killed_in(r, at, 5, done=done)
-            assert [x["action"] for x in r.log] == ["window_started"] + ["proceed"] * (at - 1)
+            assert [x["action"] for x in r.log if x["action"] != "own_survivors_enough"] == [
+                "window_started"] + ["proceed"] * (at - 1)
             r.restart().run(end=5)
             if own == 0:                        # too few own survivors at Step 1: judged, looped back
                 assert len(r.chain()) == 1 and r.steps == [1, 2, 3, 4, 5] and not r.halted, (done, at, r.steps)
@@ -1245,6 +1284,7 @@ def g_note_after_a_cut_line(W, tmp, mp):
 def g_start_beside_a_live_watcher(W, tmp, mp):
     """The WATCHER that has the window still exists: the second start runs no step, writes no halt file
     and no note, and sends one text. Once that process is gone the window is judged."""
+    real_rule(W, mp)
     for how in ("hung", "suspended", "idle"):
         for done in (True, False):
             d = tmp / f"{how}{done}"
@@ -1256,8 +1296,10 @@ def g_start_beside_a_live_watcher(W, tmp, mp):
             try:
                 resync(r, [60])
                 notes = lines(r).count("window_started")
-                r.restart().run(end=5)
-                assert r.steps == [] and not r.halted and not r.chain(), (how, done, r.steps)
+                for last in (1, 2, 3, 4, 5):
+                    r.texts.clear()
+                    r.restart().run(end=last)
+                    assert r.steps == [] and not r.halted and not r.chain(), (how, done, last, r.steps)
                 assert len(r.texts) == 1 and "START REFUSED" in r.texts[0] and str(p.pid) in r.texts[0], r.texts
                 assert lines(r)[-1] == "start_refused" and lines(r).count("window_started") == notes
                 with mp.context() as m:       # the log cannot be written either: still the text, still no halt
@@ -1274,6 +1316,7 @@ def g_start_beside_a_live_watcher(W, tmp, mp):
 
 def g_zombie_is_dead(W, tmp, mp):
     """A killed WATCHER whose parent has not collected it yet is not running: its window is judged."""
+    real_rule(W, mp)
     r = Rig(W, tmp, mp, own=[60, 60], policy=on(), pins=None)
     p = left_in_step3(r, "zombie")
     run_still_lasts(r)      # [B109 round A] by the process state alone
@@ -1287,6 +1330,7 @@ def g_zombie_is_dead(W, tmp, mp):
 
 def g_pid_of_another_program(W, tmp, mp):
     """The dead WATCHER's pid now belongs to another live program: the start time says so."""
+    real_rule(W, mp)
     r = Rig(W, tmp, mp, own=[60, 60], policy=on(), pins=None)
     killed_in(r, 3, 5, done=True)
     r.restart()
@@ -1340,7 +1384,7 @@ def g_note_settled_only_by_its_writer(W, tmp, mp):
     assert lines(r)[-3:] == ["window_started", "loopback_run_passed", "proceed"], lines(r)
     resync(r, [60])
     r.restart().run(end=5)
-    assert len(r.chain()) == 1 and r.loops()[0]["own_survivors"] == 0 and not r.halted
+    assert len(r.chain()) == 1 and r.loops()[0].get("own_survivors") == 0 and not r.halted
 
 
 def g_continued_by_hand(W, tmp, mp):
@@ -1376,6 +1420,7 @@ def g_continued_by_hand(W, tmp, mp):
 def g_hand_run_does_not_need_the_take_over(W, tmp, mp):
     """The window is not taken over if its WATCHER still lives, or if the search lookup fails: the hand
     run goes on as before, and the window stays for the next start from Step 1."""
+    real_rule(W, mp)
     from database_system import DistributedPRNGDatabase as DB
     d = tmp / "live"
     d.mkdir()
@@ -1447,8 +1492,9 @@ def g_killed_before_the_halt_file(W, tmp, mp):
         r.restart().run(end=5)
         assert r.halted and any("CRITICAL" in t for t in r.texts) and len(r.chain()) == chain, (name, lines(r))
         n = len(r.texts)
-        r.restart().run(end=5)                      # told once: not again
-        assert not r.halted and len(r.texts) == n and r.steps == [], (name, r.steps)
+        r.restart().run(end=5)                      # told once: no second halt, but the start says why it ends
+        assert not r.halted and len(r.texts) == n + 1 and r.steps == [], (name, r.steps)
+        assert "SEARCH USED UP" in r.texts[-1] and "used up its seed range" in r.texts[-1]
 
 
 def g_dead_watchers_window_halts_once(W, tmp, mp):
@@ -1609,7 +1655,7 @@ def g_hand_run_leaves_a_short_window_open(W, tmp, mp):
         assert r.halted == (how == "halt") and not r.chain(), (start, how)
         r.child = types.MethodType(Rig.child, r)
         r.restart().run(end=5)
-        assert len(r.chain()) == 1 and r.loops()[0]["own_survivors"] == 0 and not r.halted, (start, done, how)
+        assert len(r.chain()) == 1 and r.loops()[0].get("own_survivors") == 0 and not r.halted, (start, done, how)
 
 
 def g_hand_run_counts_step3(W, tmp, mp):
@@ -1651,6 +1697,7 @@ def g_hand_run_on_older_survivors(W, tmp, mp):
     """WATCHER was killed while Step 1 still ran. A hand run passes on the older generation; only then that
     Step 1 publishes, with 0 own survivors. The window is not lost. While the hand run lives, a start
     from Step 1 is refused: it would change the files under it."""
+    real_rule(W, mp)
     import multiprocessing
     r = Rig(W, tmp, mp, own=[0, 60], policy=on(), pins=None, step5=[0, 0])
     r.publish(60, 100)
@@ -1683,7 +1730,7 @@ def g_hand_run_on_older_survivors(W, tmp, mp):
     complete(r)
     resync(r, [60])
     r.restart().run(end=5)
-    assert len(r.chain()) == 1 and r.loops()[0]["own_survivors"] == 0 and not r.halted, lines(r)
+    assert len(r.chain()) == 1 and r.loops()[0].get("own_survivors") == 0 and not r.halted, lines(r)
 
 
 def g_halt_of_another_run(W, tmp, mp):
@@ -1752,6 +1799,7 @@ def g_two_searches_in_one_process(W, tmp, mp):
 def g_second_start_during_a_loop_back(W, tmp, mp):
     """A has noted a failed window and is opening the new search when B starts from Step 1, whether A found
     the failure itself or took it up from a dead WATCHER. B is refused and writes no halt file."""
+    real_rule(W, mp)
     import multiprocessing
     ctx = multiprocessing.get_context("fork")
     for taken_up in (False, True):
@@ -1791,6 +1839,7 @@ def g_second_start_during_a_loop_back(W, tmp, mp):
 def g_stopped_loop_back_does_not_refuse(W, tmp, mp):
     """A process that lives on after a person stopped it at a failed window is not dealing with it any
     more: the next start loops back and is not refused."""
+    real_rule(W, mp)
     import multiprocessing
     ctx = multiprocessing.get_context("fork")
     r = Rig(W, tmp, mp, own=[0, 60], policy=on(), pins=None, step5=[0])
@@ -1817,6 +1866,7 @@ def g_stopped_loop_back_does_not_refuse(W, tmp, mp):
 def g_refused_start_is_not_a_run(W, tmp, mp):
     """No step ran, so the approved request is not archived: it stays pending, is told once and waits for
     --approve. The command line says NOT RUN and ends with exit code 3."""
+    real_rule(W, mp)
     r = Rig(W, tmp, mp, own=[60, 60], policy=on(), pins=None, step5=[0])
     p = left_in_step3(r, "hung")
     request = tmp / "pending_approval.json"
@@ -1849,6 +1899,7 @@ def g_refused_start_is_not_a_run(W, tmp, mp):
 def g_take_over_names_its_note(W, tmp, mp):
     """A hand run read a dead WATCHER's note. Before it writes its own, another start notes a new window and
     is killed in it. The hand run's note is about the old one, so its pass does not settle the new one."""
+    real_rule(W, mp)
     r = Rig(W, tmp, mp, own=[60, 0, 60], policy=on(), pins=None, step5=[0, 0])
     killed_in(r, 1, 5, when="before")
     r.restart()
@@ -1887,6 +1938,7 @@ def g_block_lifted_by_hand(W, tmp, mp):
     """A hung WATCHER blocks every start from Step 1, and the text says how a person lifts that. A run
     without the person's word does not lift it. With it the run has the window, the block is gone while
     that process still lives, and nothing the old process writes later settles the window."""
+    real_rule(W, mp)
     for start in (1, 3):
         r = Rig(W, sub(tmp, str(start)), mp, own=[60, 60], policy=on(), pins=None, step5=[0, 0])
         p = left_in_step3(r, "hung", done=False)
@@ -1927,6 +1979,7 @@ def g_block_lifted_by_hand(W, tmp, mp):
 def g_failed_window_lifted_by_hand(W, tmp, mp):
     """A process hangs while it deals with a failed window. Starts are refused; a person's start from
     Step 1 takes the window and loops back, a person's hand run lifts the block for the next start."""
+    real_rule(W, mp)
     import multiprocessing
     ctx = multiprocessing.get_context("fork")
     for start in (1, 3):
@@ -2064,7 +2117,8 @@ def g_passed_by_hand_with_the_switch_off(W, tmp, mp):
     The next start accepts them only if Steps 2 to 5 followed each other after the note and the window's
     own survivors are enough at Steps 1 and 3. It then records that and does not halt."""
     cases = {"passed": ([(3, 5)], 0, "go"), "in_pieces": ([(3, 3), (4, 5)], 0, "go"),
-             "short_at_step3": ([(3, 5)], 20, "loop"), "step5_missing": ([(3, 4)], 0, "halt"),
+             "short_at_step3": ([(3, 5)], 20, "halt"),   # [B129 round B] the real Step 3 scores all: an older file
+             "step5_missing": ([(3, 4)], 0, "halt"),
              "steps_skipped": ([(5, 5)], 0, "halt"), "step3_again_last": ([(3, 5), (3, 3)], 0, "halt")}
     for name, (pieces, drop, want) in cases.items():
         r = Rig(W, sub(tmp, name), mp, own=[60, 60], policy=on(), pins=None, step5=[0] * 3)
@@ -2096,10 +2150,14 @@ def g_passed_by_hand_with_the_switch_off(W, tmp, mp):
     switch(r.tmp, "off")
     r.restart().run(start=3, end=5)
     switch(r.tmp, "on")
-    r.restart().run(end=5)
+    with mp.context() as m:                             # settled, and WATCHER ends before the next search opens
+        m.setattr(W, "_loopback_last_window_passed", lambda *a: False, raising=False)
+        r.restart().run(end=5)
     r.publish(60, 7000)
+    r.own, r.step5 = [60], [0]
     r.restart().run(end=5)
     assert not r.halted and lines(r).count("window_settled") == 1, lines(r)
+    assert len(r.chain()) == 1 and r.loops()[0]["trigger"] == "search_range_used_up"
 
 
 def g_lines_before_the_note_do_not_count(W, tmp, mp):
@@ -2150,6 +2208,7 @@ def g_lookup_failure_at_a_retry(W, tmp, mp):
 def g_retry_after_a_take_over(W, tmp, mp):
     """While WATCHER's Step 1 ran, a person's run in another process took the window. WATCHER wants to run
     Step 1 again (retry): the window is not its own any more, so it runs no further step."""
+    real_rule(W, mp)
     r = Rig(W, tmp, mp, own=[60, 60], policy=on(), pins=None)
     real, n = W.WatcherAgent.evaluate_results, []
 
@@ -2176,7 +2235,7 @@ HASH = 'if rec["record_sha256"] != _loopback_record_sha256(rec):'
 RECORDED = ('\n                    raise ValueError("record_sha256 does not match the record")'
             '\n                recorded[')
 FOUND = RECORDED.replace("recorded[", 'root = rec["window"]')
-NOTED = "if not window and not complete:"
+NOTED = "if not window and not complete and not lb.get(\"left\"):"
 LIVE = 'and window["watcher"] == _loopback_process(pid) else None'
 SAFE = "if LOOPBACK_SAFETY_STOP in why:"
 PASSED = ('if step == 5 and decision.recommended_action == "proceed" and not results.get("skipped"):')
@@ -2207,10 +2266,12 @@ MUTANTS = [
     ("g_persons_stop_sends_no_alarm", SAFE, "if True:"),
     ("g_safety_stop_is_told", SAFE, "if False:"),
     ("g_safety_stop_is_told", "return None if check_safety() else LOOPBACK_SAFETY_STOP", "return None"),
-    ("g_stop_before_close", "    watcher._loopback_refuse_if_stopped()\n", ""),
+    # [B129 round B] there are two looks now, before and after the wait for the database: both gone here,
+    # each alone in tests/test_watcher_b109_round_b.py
+    ("g_stop_before_close", "        stop = self._loopback_stop()\n        if stop:\n            raise", "        stop = None\n        if stop:\n            raise"),
     ("g_stop_keeps_operators_halt_text", "stopped, why = bool(stop),", "stopped, why = False,"),
     ("g_restart_keeps_count", "return used + recorded[sid], ref", "return used, ref"),
-    ("g_killed_before_record", "used, sid = used + 1, rec.repeat_of", "return 0, ref"),
+    ("g_killed_before_record", "used, sid = used + (not after_pass), rec.repeat_of", "return 0, ref"),
     ("g_edited_record_not_trusted", HASH + RECORDED, HASH.replace("!=", "is") + RECORDED),
     ("g_edited_window_not_used", HASH + FOUND, HASH.replace("!=", "is") + FOUND),
     ("g_second_watcher_sees_count", "used, count_file = loopbacks_used(self.config.log_file, ledger, self._step1_search_id)", "used = lb['n'] = lb.get('n', -1) + 1; count_file = None"),
@@ -2282,7 +2343,7 @@ MUTANTS = [
     ("g_halt_that_keeps_the_window", "window_kept=True)", "window_kept=False)"),
     # the search id on the line now covers the case of round 4; a retried Step 1 still needs this
     ("g_lookup_failure_at_a_retry", 'window_kept or "STEP1_SEARCH_LOOKUP_FAILED" in decision.reasoning', "window_kept"),
-    ("g_recorded_pass_settles", 'if (last_step and own and rec["new_search_id"]', 'if (False and own and rec["new_search_id"]'),
+    ("g_recorded_pass_settles", 'if ((own or not last_step) and rec["new_search_id"]', 'if (False and rec["new_search_id"]'),
     ("g_recorded_pass_settles", '== search_id\n                        and rec["record_sha256"] == _loopback_record_sha256(rec)):', "== search_id):"),
     # fix round 4: files that cannot be written
     ("g_unwritable_files_are_told", "if self._lb_writer:  # [B109] a full disk", "if False:  # [B109] a full disk"),
@@ -2309,7 +2370,7 @@ MUTANTS = [
     ("g_retry_after_a_take_over", NOTE_IS_OURS, 'if lb["noted"] == self._step1_search_id:'),
     # fix round 5: a second start while a failed window is dealt with; a refused start is not a run
     ("g_second_start_during_a_loop_back", 'found["handler"] = rec["watcher"]', "pass"),
-    ("g_second_start_during_a_loop_back", "window.pop(\"handler\", None)\n                self._loopback_note_failed(window)", "pass"),
+    ("g_second_start_during_a_loop_back", "                else:\n                    self._loopback_note_failed(window)\n            if lb.get", "            if lb.get"),
     ("g_stopped_loop_back_does_not_refuse", 'found.pop("handler", None)', "pass"),
     ("g_refused_start_is_not_a_run", "_lb_refused = results\n", "pass\n"),
     ("g_refused_start_is_not_a_run", 'if request_id in getattr(self, "_lb_refused_requests", ()):', "if False:"),
@@ -2431,19 +2492,22 @@ def test_two_processes_one_winner(tmp_path, monkeypatch):
         assert "cannot be replaced" in got["refused"]
 
 
-def test_shipped_policy_is_off_and_valid():
-    section = json.loads((REPO / "watcher_policies.json").read_text())["step1_loopback"]
-    assert section["mode"] == "off"
-    assert WA.read_loopback_policy(str(REPO / "watcher_policies.json")) is None
+def test_shipped_policy_is_on_and_valid():
+    path = REPO / "watcher_policies.json"
+    section = json.loads(path.read_text())["step1_loopback"]
+    assert section["mode"] == "on"
     assert section["step5_all_families_failed_exit_code"] == EXIT
-
-
-def test_shipped_policy_turns_on(tmp_path):
-    pol = json.loads((REPO / "watcher_policies.json").read_text())
-    pol["step1_loopback"]["mode"] = "on"
-    (tmp_path / "p.json").write_text(json.dumps(pol))
-    got = WA.read_loopback_policy(str(tmp_path / "p.json"))
+    got = WA.read_loopback_policy(str(path))
+    assert got["step1_manifest_pin"] is True
     assert got["min_own_survivors"] == 50 and got["max_loopbacks"] == 3 and got["window_trials"] is None
+
+
+def test_shipped_policy_turns_off(tmp_path):
+    pol = json.loads((REPO / "watcher_policies.json").read_text())
+    pol["step1_loopback"]["mode"] = "off"
+    path = tmp_path / "p.json"
+    path.write_text(json.dumps(pol))
+    assert WA.read_loopback_policy(str(path)) is None
 
 
 def test_open_reasons_pinned():

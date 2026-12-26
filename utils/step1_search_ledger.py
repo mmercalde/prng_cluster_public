@@ -658,6 +658,14 @@ class Step1SearchLedger:
                 f"SELECT seed_start, seed_end_exclusive FROM {T_LINK} WHERE search_id=? "
                 f"ORDER BY seed_start", (search_id,))]
 
+    def generation_link(self, generation_id: str, search_id: str) -> Optional[Dict[str, Any]]:
+        """[B109] The link of a published generation: this search's if it has one, else another's, else
+        None. Read only."""
+        with closing(self._connect()) as conn:
+            r = conn.execute(f"SELECT * FROM {T_LINK} WHERE generation_id=? ORDER BY search_id<>?, seed_start",
+                             (generation_id, search_id)).fetchone()
+        return None if r is None else dict(r)
+
     def cursor(self, record: SearchRecord) -> CursorResult:
         """THE search cursor: the first gap among this search's credited chunks inside its
         declared range — `first_uncovered_seed`, imported, not re-implemented."""
@@ -820,7 +828,9 @@ class Step1SearchLedger:
                      None,  # bound by the search's first chunk-open (S9; see chunk_open)
                      cfg["trials_per_chunk"], cfg["chunk_seeds"], opened_reason,
                      opened_by_ref, repeat_of, _utc_now(), repository_commit))
-                self._append_event(search_id, sel, EV_OPENED, f"opened: {opened_reason}",
+                # A completed predecessor has no closing event to carry the replacement reason.
+                open_reason = replaces_reason if replaces is not None and state == EV_COMPLETED else ""
+                self._append_event(search_id, sel, EV_OPENED, open_reason or f"opened: {opened_reason}",
                                    deterministic=True, conn=conn)
                 conn.execute("COMMIT")
             except BaseException:

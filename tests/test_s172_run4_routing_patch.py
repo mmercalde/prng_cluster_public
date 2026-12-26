@@ -24,6 +24,7 @@ import itertools
 import json
 import math
 import os
+import shutil
 import sys
 import types
 
@@ -48,6 +49,10 @@ from fixtures import run4_routing_search_control as FXS         # noqa: E402
 import tempfile as _tempfile                                    # noqa: E402
 from fixtures import run4_search_fixture as _S_FIX              # noqa: E402
 _S_FIX._SCRATCH = _tempfile.gettempdir()
+# With the loop-back switch on, run_pipeline uses the decision log's folder and the database in the
+# working directory: _drive_pipeline runs in this folder, with a copy of the shipped switch file.
+_LOG_DIR = _tempfile.TemporaryDirectory(prefix="run4_routing_log_")
+shutil.copy(os.path.join(ROOT, "watcher_policies.json"), _LOG_DIR.name)
 
 import agents.watcher_agent as W                               # noqa: E402
 
@@ -492,10 +497,13 @@ def _drive_pipeline(agent, params, operator_pin=None):
     # False -> `should_continue` is false -> the loop breaks after ONE step.
     # Exactly one dispatch per invocation is what this gate needs.
     agent.execute_decision = lambda *a, **k: False
+    cwd = os.getcwd()
+    os.chdir(_LOG_DIR.name)
     try:
         seen["returned"] = W.WatcherAgent.run_pipeline(
             agent, 1, 1, params, _operator_pin_params=operator_pin)
     finally:
+        os.chdir(cwd)
         W.WatcherAgent.run_step = real
         for n, v in saved.items():
             setattr(W, n, v)
@@ -508,6 +516,7 @@ def g_invocation_isolation():
     agent.config = types.SimpleNamespace(
         manifests_dir=os.path.join(ROOT, "agent_manifests"),
         force_steps=set(), get_step_timeout_minutes=lambda s: 600,
+        log_file=os.path.join(_LOG_DIR.name, "watcher_decisions.jsonl"), step1_manifest_pin=False,
         daemon_state_file=os.path.join(ROOT, "daemon_state.json"))
     agent.retry_counts = {}
     agent.current_step = 1
@@ -578,6 +587,7 @@ def g_origin():
         a.config = types.SimpleNamespace(
             manifests_dir=os.path.join(ROOT, "agent_manifests"),
             force_steps=set(), get_step_timeout_minutes=lambda s: 600,
+            log_file=os.path.join(_LOG_DIR.name, "watcher_decisions.jsonl"), step1_manifest_pin=False,
             daemon_state_file=os.path.join(ROOT, "daemon_state.json"))
         a.retry_counts = {}
         a.current_step = 1

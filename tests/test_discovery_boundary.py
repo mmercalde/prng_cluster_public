@@ -111,6 +111,7 @@ Gates
                    plain CLI run never calls the entry admission (sabotaged) and hands P0.5 and
                    hop 2 the path as before; the screen capture's strategy carries the tag seam
                    [s616a] B161's one line in window_optimizer_bayesian.py is registered by text
+                   [l161a] items 43 and 35: their lines in window_optimizer.py are registered by text
   E1 is asserted in G-OW-BAYES / G-OW-RANDOM ({tag}-record): the saved results carry
                    step1_screen.discovery_boundary (end_exclusive, settings and dataset sha256)
 """
@@ -1231,6 +1232,8 @@ def gate_nonscreen():
         if rel != "window_optimizer_integration_final.py":
             # [s95f] the entry admission and the resume check: every new line sits in a block
             # whose guard is a screen objective or the screen study tag (absent off a screen)
+            if rel == "window_optimizer.py":
+                live = _strip_item43(live)             # [l161a] registered: items 43 and 35
             stripped, guards = _strip_s95f(live)
             if rel == "window_optimizer.py":
                 stripped = _strip_item7_u4(stripped)   # [s99f] registered: item 7 U4 split check
@@ -1873,6 +1876,214 @@ def _strip_b161(src):
     return src.replace("\n" + before + line + after, "\n" + before + after)
 
 
+# [l161a] M1 items 43 and 35: a Step 1 child that WATCHER started checks the dataset record it was handed.
+# Registered by text, as B161 is: it lands in the same commit as this registration. Each pair is (the lines
+# before the package, the package's lines), with two unchanged lines around them, exactly once in the file.
+_ITEM43_HUNKS = [
+    (
+     'from datetime import datetime\n'
+     'import inspect\n'
+     'import sys\n'
+     'import argparse\n',
+     'from datetime import datetime\n'
+     'import inspect\n'
+     'import re\n'
+     'import sys\n'
+     'import argparse\n',
+    ),
+    (
+     '\n'
+     '\n'
+     'def main():\n'
+     '    parser = argparse.ArgumentParser(\n',
+     '\n'
+     '\n'
+     'def _locked_step1_dataset(parser, dataset_path):\n'
+     '    """Verify the named version against the record handed down by WATCHER."""\n'
+     '    from miner import dataset_authority as authority\n'
+     '\n'
+     '    def refuse(reason):\n'
+     '        parser.error(f"DATASET_AUTHORITY_P0_5: STEP1_MANIFEST_{reason}")\n'
+     '\n'
+     '    record = os.environ.get("TFM_STEP1_PARENT_FROZEN_DATASET")\n'
+     '    if not record:\n'
+     '        refuse("PIN_INVALID missing_lock")\n'
+     '    manifest_digest = os.environ.get("TFM_STEP1_PARENT_MANIFEST_SHA256", "")\n'
+     '    if not re.fullmatch(r"[0-9a-f]{64}", manifest_digest):\n'
+     '        refuse("PIN_INVALID digest")\n'
+     '    try:\n'
+     '        locked = authority.FrozenDataset(**json.loads(record))\n'
+     '    except (TypeError, ValueError, RecursionError):\n'
+     '        refuse("PIN_INVALID malformed_lock")\n'
+     '    if locked.manifest_sha256 != manifest_digest:\n'
+     '        refuse("MISMATCH manifest_digest")\n'
+     '\n'
+     '    path = Path(os.path.abspath(dataset_path))\n'
+     '    if authority.VERSION_FILENAME_RE.fullmatch(path.name) is None:\n'
+     '        refuse("PIN_INVALID dataset_name")\n'
+     '    dataset_folder = Path(__file__).resolve().parent\n'
+     '    try:\n'
+     '        if path.parent.resolve() != dataset_folder or path.resolve().parent != dataset_folder:\n'
+     '            refuse("PIN_INVALID dataset_folder")\n'
+     '    except (OSError, RuntimeError):\n'
+     '        refuse("PIN_INVALID dataset_folder")\n'
+     '    if str(path) != locked.path:\n'
+     '        refuse("PIN_INVALID dataset_path")\n'
+     '    if (locked.filename != path.name or locked.version_id != path.stem\n'
+     '            or locked.dataset_logical_name != "daily3"\n'
+     '            or locked.manifest_path != str(path.parent / authority.POINTER_MANIFEST_NAME)):\n'
+     '        refuse("MISMATCH dataset_labels")\n'
+     '    try:\n'
+     '        with authority._open_named_version(str(path), locked.manifest_path) as dataset:\n'
+     '            raw = dataset.read()\n'
+     '    except FileNotFoundError:\n'
+     '        refuse("VERSION_MISSING")\n'
+     '    except (OSError, authority.DatasetIdentityError):\n'
+     '        refuse("VERSION_DAMAGED")\n'
+     '    try:\n'
+     '        draws = json.loads(raw)\n'
+     '    except (ValueError, RecursionError):\n'
+     '        refuse("VERSION_DAMAGED")\n'
+     '    if hashlib.sha256(raw).hexdigest() != locked.sha256:\n'
+     '        refuse("MISMATCH dataset_digest")\n'
+     '    if not isinstance(draws, list):\n'
+     '        refuse("VERSION_DAMAGED")\n'
+     '    if (type(locked.size_bytes) is not int or locked.size_bytes != len(raw)\n'
+     '            or type(locked.record_count) is not int or locked.record_count != len(draws)):\n'
+     '        refuse("MISMATCH dataset_size_or_count")\n'
+     '    return locked\n'
+     '\n'
+     '\n'
+     'def _verify_locked_step1_fleet(locked, *, run_label, execution_set, miner_backed, require_fleet):\n'
+     '    """Run the P0.5 fleet and provenance checks for an already verified version."""\n'
+     '    from miner import dataset_authority as authority\n'
+     '\n'
+     '    frozen = authority.freeze_run_dataset(locked, run_label=run_label)\n'
+     '    nodes = authority.load_provisioning_nodes()\n'
+     '    if nodes or not execution_set.remote_execution:\n'
+     '        records = authority.fleet_preflight(frozen, execution_set.dataset_verification_targets())\n'
+     '        status = authority.FLEET_STATUS_PASS\n'
+     '    else:\n'
+     '        records = []\n'
+     '        manifest_path = authority.default_provisioning_manifest_path()\n'
+     '        status = authority.resolve_absent_fleet_status(\n'
+     '            nodes,\n'
+     '            manifest_path=manifest_path,\n'
+     '            miner_backed=miner_backed,\n'
+     '            remote_execution=execution_set.remote_execution,\n'
+     '            require_fleet=require_fleet,\n'
+     '            context=run_label,\n'
+     '        )\n'
+     '        authority.logger.warning(\n'
+     '            "[P0.5] provisioning manifest %s at %s — per-node dataset "\n'
+     '            "verification did NOT run for %s. Recorded as %s.",\n'
+     '            "missing" if nodes is None else "declares no nodes",\n'
+     '            manifest_path, frozen.dataset_logical_name, status,\n'
+     '        )\n'
+     '    authority.write_run_provenance(run_label, frozen, records, fleet_status=status)\n'
+     '    return frozen\n'
+     '\n'
+     '\n'
+     'def main():\n'
+     '    parser = argparse.ArgumentParser(\n',
+    ),
+    (
+     "    parser.add_argument('--lottery-file', type=str, required=True,\n"
+     "                       help='Path to lottery data JSON file')\n"
+     '\n'
+     '    # Bayesian mode parameters\n',
+     "    parser.add_argument('--lottery-file', type=str, required=True,\n"
+     "                       help='Path to lottery data JSON file')\n"
+     "    parser.add_argument('--require-parent-manifest', action='store_true',\n"
+     "                        help='Internal, set by WATCHER.')\n"
+     '\n'
+     '    # Bayesian mode parameters\n',
+    ),
+    (
+     '\n'
+     '    args = parser.parse_args()\n'
+     '\n'
+     '    # ========================================================================\n',
+     '\n'
+     '    args = parser.parse_args()\n'
+     '    require_parent_manifest = getattr(args, "require_parent_manifest", False)\n'
+     '    if require_parent_manifest and any(\n'
+     '            "--require-parent-manifest".startswith(option)\n'
+     '            for option in sys.argv[1:]\n'
+     '            if option.startswith("--") and option not in ("--", "--require-parent-manifest")):\n'
+     '        parser.error("--require-parent-manifest must be spelled in full")\n'
+     '    locked_dataset = (_locked_step1_dataset(parser, args.lottery_file)\n'
+     '                      if require_parent_manifest else None)\n'
+     '\n'
+     '    # ========================================================================\n',
+    ),
+    (
+     '    _p05_label = (f"window_opt_{args.prng_type}_"\n'
+     '                  f"{args.strategy or \'config\'}_{os.getpid()}")\n'
+     '    try:\n'
+     '        _p05_frozen = _dsauth.run_start_dataset_gate(\n'
+     '            args.lottery_file,\n'
+     '            run_label=_p05_label,\n'
+     "            miner_backed=bool(getattr(args, 'use_range_miner', False)),\n"
+     '            remote_execution=_xset.remote_execution,\n'
+     '            execution_set=_xset,\n'
+     '            # [PWC-STAGE3] PWC fails closed on a missing provisioning manifest, as the\n'
+     "            # miner does; for every other route this is the function's own default\n"
+     "            require_fleet=bool(getattr(args, 'use_persistent_workers', False)),\n"
+     '        )\n'
+     '    except (_dsauth.DatasetAuthorityError, _DatasetProvErr) as _p05_err:\n'
+     '        parser.error(f"DATASET_AUTHORITY_P0_5: {_p05_err}")\n'
+     '\n'
+     '    if _p05_frozen.path != os.path.abspath(args.lottery_file):\n',
+     '    _p05_label = (f"window_opt_{args.prng_type}_"\n'
+     '                  f"{args.strategy or \'config\'}_{os.getpid()}")\n'
+     "    # A marked child already has WATCHER's verified identity. The ordinary\n"
+     '    # resolver also examines the live pointer for explicit paths, so use the\n'
+     '    # same P0.5 fleet checks directly on the locked record.\n'
+     "    miner_backed = bool(getattr(args, 'use_range_miner', False))\n"
+     "    require_fleet = bool(getattr(args, 'use_persistent_workers', False))\n"
+     '    try:\n'
+     '        if locked_dataset is not None:\n'
+     '            _p05_frozen = _verify_locked_step1_fleet(\n'
+     '                locked_dataset,\n'
+     '                run_label=_p05_label,\n'
+     '                execution_set=_xset,\n'
+     '                miner_backed=miner_backed,\n'
+     '                require_fleet=require_fleet,\n'
+     '            )\n'
+     '        else:\n'
+     '            _p05_frozen = _dsauth.run_start_dataset_gate(\n'
+     '                args.lottery_file,\n'
+     '                run_label=_p05_label,\n'
+     "                miner_backed=bool(getattr(args, 'use_range_miner', False)),\n"
+     '                remote_execution=_xset.remote_execution,\n'
+     '                execution_set=_xset,\n'
+     '                # [PWC-STAGE3] PWC also fails closed without a provisioning manifest.\n'
+     "                require_fleet=bool(getattr(args, 'use_persistent_workers', False)),\n"
+     '            )\n'
+     '    except (_dsauth.DatasetAuthorityError, _DatasetProvErr) as _p05_err:\n'
+     '        if require_parent_manifest and isinstance(_p05_err, _dsauth.DatasetAuthorityError):\n'
+     '            parser.error(f"DATASET_AUTHORITY_P0_5: STEP1_MANIFEST_UNVERIFIED gate_error: {_p05_err}")\n'
+     '        parser.error(f"DATASET_AUTHORITY_P0_5: {_p05_err}")\n'
+     '    except (OSError, ValueError) as _p05_err:\n'
+     '        if not require_parent_manifest:\n'
+     '            raise\n'
+     '        parser.error(f"DATASET_AUTHORITY_P0_5: STEP1_MANIFEST_UNVERIFIED gate_error: {_p05_err}")\n'
+     '\n'
+     '    if _p05_frozen.path != os.path.abspath(args.lottery_file):\n',
+    ),
+]
+
+
+def _strip_item43(src):
+    for before, after in reversed(_ITEM43_HUNKS):
+        n = src.count(after)
+        check(n == 1, "NS-text", f"window_optimizer.py: a registered item 43 hunk is there {n} times, not once: "
+              f"{after[:120]!r}")
+        src = src.replace(after, before)
+    return src
+
+
 def _nonscreen_live(rel):
     """[s616a] The text the gate compares: the file on disk, or the mutated source when the
     mutant being run is credited to NS-text on this file. Every other mutant leaves the text
@@ -2130,6 +2341,8 @@ def _register_nonscreen_hunks(src, rel, commit, hunks):
     if commit == _D4_THIS_COMMIT:
         with open(os.path.join(ROOT, rel), "rb") as fh:
             landed = fh.read()
+        if rel == "window_optimizer.py":     # [l161a] its offsets are those of the file before items 43 and 35
+            landed = _strip_item43(landed.decode()).encode()
     else:
         landed = subprocess.check_output(["git", "-C", ROOT, "show", f"{commit}:{rel}"])
     landed_lines = landed.decode().splitlines(keepends=True)
@@ -2354,6 +2567,9 @@ MUTANTS = {
             "        if False and (_p05_frozen.path != _dba_rec['admitted_path']"),
     "Q2e": ("window_optimizer.py", "G-NONSCREEN", "NS-cli-not-called", "\n".join(ADM_BLOCK.split("\n")[:2]),
             "    if True:\n" + ADM_BLOCK.split("\n")[1]),
+    # [l161a] the registration of items 43 and 35 accepts their lines and nothing else
+    "L4": ("window_optimizer.py", "G-NONSCREEN", "NS-text",    # one character changed
+           'refuse("MISMATCH manifest_digest")', 'refuse("MISMATCH manifest_digesT")'),
     # [s616a] the B161 registration accepts B161's line and nothing else
     "L1": ("window_optimizer_bayesian.py", "G-NONSCREEN", "NS-text",   # one character changed
            _B161_LINES[1], _B161_LINES[1].replace('"run_id": sc', '"run_iD": sc')),

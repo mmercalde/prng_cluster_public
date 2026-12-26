@@ -1,0 +1,16 @@
+M1 items 43 and 35: a search that ends is followed by the next one by itself, switched on
+
+When a window fails or a search has used up its range, WATCHER opens the next
+search on the newest draws and goes on from Step 1, at most 3 times in a chain,
+then halts with a text. The Step 1 child uses exactly the dataset version that
+WATCHER froze; a corrected draw history stops the search, an ordinary new draw
+does not. An old Step 2 pin that cannot be read refuses Step 2 (row B210).
+A halt names Step 1 when only a start there compares the draw history.
+On with step1_loopback.mode in watcher_policies.json; "off" switches it off.
+
+Hand-landed. Built by Codex (up to lu43), corrected by Claude (l161a, l168a,
+l179a, s866a, l208a, l210a, l221a); Claude attacks l157a and l165a; Gemini X-M1-ITEM43 R1 in the place of
+Beta; reads l184a, l201a, l218a: BREAK 0 each. Rows B109, B129, B175, B210. Record
+docs/drafts/m1_item43_35_landing_set_s855a
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>

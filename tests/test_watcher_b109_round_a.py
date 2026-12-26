@@ -137,11 +137,12 @@ def refused_after_a_loop_back(W, r, mp, start, params=PARAMS, at=1):
     ps, real, agent_class, seen = [], W.notify_telegram, W.WatcherAgent, []
 
     def notify(t):
-        real(t)
+        sent = real(t)
         seen.extend(["x"] if "[LOOP-BACK]" in t else [])
         if "[LOOP-BACK]" in t and len(seen) == at:
             def c(ready):
                 W.WatcherAgent = agent_class          # cli() has a stand-in there
+                W.notify_telegram = real               # this start has its own sender
 
                 def child(cmd, step):
                     ready.set()
@@ -149,6 +150,7 @@ def refused_after_a_loop_back(W, r, mp, start, params=PARAMS, at=1):
                 r.child = child
                 r.restart().agent.run_pipeline(1, 5, params and dict(params))
             ps.append(other(c))
+        return sent
     with mp.context() as m:
         m.setattr(W, "notify_telegram", notify)
         try:
@@ -319,20 +321,24 @@ def g_unscored_window_is_not_replaced(W, tmp, mp):
 
 
 def g_scored_or_short_window_still_loops(W, tmp, mp):
-    """Controls: some own seeds scored but too few, or too few at Step 1 already: a loop-back as before."""
-    r = rig(W, sub(tmp, "scored"), mp, [60, 60], step5=[0] * 3)
-    earlier_files(r)
-    T.stop_in_step(r, 3, "halt_file")
-    r.run(end=5)
-    complete(r)
-    r.child = types.MethodType(Rig.child, r)
-    switch(r.tmp, "off")
-    r.drop_scored = 59                          # one own seed has a scored row
-    r.restart().run(start=3, end=5)
-    switch(r.tmp, "on")
-    r.drop_scored = 0
-    f = again(r)
-    assert f.new == 1 and r.loops()[0]["reasoning"].startswith("Step 3:") and r.loops()[0]["own_survivors"] == 1
+    """Controls. All own seeds scored: settled. Too few at Step 1 already: a loop-back as before. [B129 round B,
+    limit L1] Only one own seed has a scored row: the real Step 3 scores all or fails, so that is an older
+    file. A halt, no loop-back (it was one before round B)."""
+    for drop in (0, 59):
+        r = rig(W, sub(tmp, f"dropped{drop}"), mp, [60, 60], step5=[0] * 3)
+        earlier_files(r)
+        T.stop_in_step(r, 3, "halt_file")
+        r.run(end=5)
+        r.child = types.MethodType(Rig.child, r)
+        switch(r.tmp, "off")
+        r.drop_scored = drop
+        r.restart().run(start=3, end=5)
+        switch(r.tmp, "on")
+        r.drop_scored = 0
+        f = again(r)
+        assert not f.new and not r.loops() and f.halted == bool(drop), (drop, f)
+        assert lines(r).count("window_settled") == (not drop)
+        assert not drop or "the later steps have no recorded result" in r.log[-1]["reasoning"]
     r = rig(W, sub(tmp, "short"), mp, [60], step5=[0, 0])
     r.publish(60, 100)
     killed_in(r, 1, 5, when="before")
@@ -1054,7 +1060,7 @@ def g_name_is_for_the_first_window_only(W, tmp, mp):
     name, real = W._loopback_process(p.pid), W.notify_telegram
 
     def notify(t):
-        real(t)
+        sent = real(t)
         if "[LOOP-BACK]" in t:
             w = W.WatcherAgent(r.agent.config)
             w._lb_writer, w._step1_search_id = name, r.chain()[0]
@@ -1062,6 +1068,7 @@ def g_name_is_for_the_first_window_only(W, tmp, mp):
             w._log_window("window_started", 1, None, {
                 "why": "Step 1 is about to run", "end_step": 5, "watcher": name,
                 "before_generation_id": gen and gen["sidecar"]["generation_id"]})
+        return sent
     try:
         with mp.context() as m:
             m.setattr(W, "notify_telegram", notify)
@@ -1333,7 +1340,8 @@ OFF = {"off": json.dumps({"step1_loopback": on(mode="off"), "test_mode": True, "
 def round_a_undone():
     """The WATCHER this round started from: the recorded lines taken out (tests/test_why_report_flags.py)."""
     import test_why_report_flags as F
-    return module(F._b109_round_a_undo(WATCHER.read_text()), "agents.watcher_agent_before_round_a")
+    source = F._b175_undo(F._b109_round_b_undo(F._lp54_undo(WATCHER.read_text())))
+    return module(F._b109_round_a_undo(source), "agents.watcher_agent_before_round_a")
 
 
 @pytest.mark.skipif("ROUND_A_SRC" in os.environ, reason="compares the live file with the one before it")
@@ -1368,7 +1376,7 @@ MUTANTS = [
     ("g_partial_refusal_exit_and_request", 'if isinstance(result, dict) and result.get("work_done"):  # [B109] exits', "if False:  # [B109] exits"),
     ("g_refusal_before_work_as_before", '"return_code": None} if done else {})}', '"return_code": None})}'),
     ("g_unscored_window_is_not_replaced", 'if window.get("step3_counted") else own_seeds_scored()', "if True else None"),
-    ("g_scored_or_short_window_still_loops", "return (any(int(row[\"seed\"]) in own", "return (all(int(row[\"seed\"]) in own"),
+    ("g_scored_or_short_window_still_loops", "return (own <= {int(row[\"seed\"]) for row in json.loads(raw)}", "return (bool(own & {int(row[\"seed\"]) for row in json.loads(raw)})"),
     ("g_scored_or_short_window_still_loops", 'trigger = self._loopback_short(window, steps[:1], lb["policy"])', "trigger = None"),
     ("g_no_ownership_check_before_step0", "                # Run the step ([B109] or first settle",
      "                if _lb and step == 0 and self._loopback_resume(_lb): return {}\n                # Run the step ([B109] or first settle"),

@@ -1163,9 +1163,10 @@ def gate_abbrev():
     check(not lost, "ABBREV-kept", f"{len(lost)} base abbreviations changed: "
           f"{dict(list(lost.items())[:8])}")
     new = sorted(set(cur["opts"]) - set(head["opts"]))
-    check(new == ["--optuna-sampler", "--optuna-sampler-seed"]
+    check(new == ["--optuna-sampler", "--optuna-sampler-seed", "--require-parent-manifest"]
           and cur["res"]["--optuna-sampler"] == "step1_sampler"
-          and cur["res"]["--optuna-sampler-seed"] == "step1_sampler_seed", "ABBREV-new-options",
+          and cur["res"]["--optuna-sampler-seed"] == "step1_sampler_seed"
+          and cur["res"]["--require-parent-manifest"] == "require_parent_manifest", "ABBREV-new-options",
           f"{new}")
 
 
