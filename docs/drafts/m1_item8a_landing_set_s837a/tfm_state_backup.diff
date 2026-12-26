@@ -1,0 +1,296 @@
+--- tfm_state_backup.sh
++++ tfm_state_backup.sh
+@@ -66,7 +66,7 @@
+ # status line; this outer timeout is the hard stop a few seconds later.
+ export TFM_SB_MAX_SECONDS="$MAX_SECONDS" TFM_SB_TRIGGER="$TRIGGER"
+ timeout -k 3 $((MAX_SECONDS + 5)) /usr/bin/python3 -I - "${ARGS[@]}" 9>&- <<'PY'
+-import argparse, datetime, hashlib, json, os, re, shutil, sqlite3, stat, subprocess, sys, tempfile, time
++import argparse, datetime, fcntl, hashlib, json, os, re, shutil, sqlite3, stat, subprocess, sys, tempfile, time
+ 
+ T0 = time.monotonic()
+ HOME = os.path.expanduser("~")
+@@ -85,6 +85,10 @@
+ CONFIG_MAX = 256 * 1024       # main-tree ignored config/state files
+ RECENT_DAYS = 7
+ KEEP_DAYS = 14
++DEFER_NOTICE_AFTER_HOURS = 6
++DEFER_NOTICE_REPEAT_HOURS = 24
++STAGE_LOCK_WAIT_SECONDS = 2
++STAGE_STATUS_TIMEOUT_SECONDS = 5
+ SNAP_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{6}Z$")
+ 
+ ap = argparse.ArgumentParser(prog="tfm_state_backup.sh")
+@@ -118,7 +122,6 @@
+     COPY1 = None
+     BARE = None
+ STAGES = os.path.join(WORK, "stages")
+-os.makedirs(STAGES, exist_ok=True)
+ 
+ GENV = dict(os.environ, GIT_OPTIONAL_LOCKS="0", GIT_TERMINAL_PROMPT="0", LC_ALL="C")
+ 
+@@ -238,6 +241,187 @@
+     NEW_CACHE[key] = hits
+     return hits
+ 
++# Resolve the installed stream under its existing flock. Keep the descriptor here so the
++# lock spans both the read-only project probe and the last read of live backup sources.
++STAGE_LOCK = "predictions/stage_release.lock"  # stage_release.STAGE_LOCK_REL + pool_contract.lock_path
++STAGE_CANDIDATE = "daily3_candidate.json"
++
++def present(path):
++    try:
++        os.lstat(path)
++        return True
++    except FileNotFoundError:
++        return False
++
++def acquire_stage_lock():
++    fd = os.open(os.path.join(MAIN, STAGE_LOCK), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
++    try:
++        if not stat.S_ISREG(os.fstat(fd).st_mode):
++            raise OSError("invalid stage lock")
++        end = min(time.monotonic() + STAGE_LOCK_WAIT_SECONDS, DEADLINE - 2)
++        while True:
++            try:
++                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
++                return fd
++            except BlockingIOError:
++                remaining = end - time.monotonic()
++                if remaining <= 0:
++                    raise
++                time.sleep(min(0.05, remaining))
++    except BaseException:
++        os.close(fd)
++        raise
++
++# Use the project's read-only interfaces in a bounded, isolated Python child. Only a fixed
++# outcome crosses back, even when the project reader reports a version in an exception.
++STAGE_STATUS_CODE = r"""
++import re
++import sys
++import types
++sys.path.insert(0, sys.argv[1])
++# The package file of utils loads numpy, which the system Python need not have; only its modules are used here.
++utils = types.ModuleType("utils")
++utils.__path__ = [sys.argv[1] + "/utils"]
++sys.modules["utils"] = utils
++import scripts.stage_release as stage
++from utils.dataset_release import _read_release_record
++
++p = stage.stream_paths(sys.argv[1])
++pc = stage.PC
++for key in ("current", "candidate", "known", "release"):
++    stage._isolated_file(p[key], required=(key == "current"))
++status = stage.candidate_status(p["root"])
++if status["pending"]:
++    print("draw-pending")
++    sys.exit(0)
++
++# The project's own strict reader of the release record: every kind of line it knows, a closed torn line skipped.
++if _read_release_record(p["release"])[1]:
++    raise ValueError("invalid release record")
++raw = p["known"].read_bytes().split(b"\n") if p["known"].exists() else []
++for number, _, record, error in pc.read_ledger(p["known"]):
++    if error:
++        if error != pc.OPEN_TAIL and raw[number - 1].endswith(pc.TORN_CLOSER.rstrip(b"\n")):
++            continue  # a cut-off write that the next append closed; every reader of the log skips it
++        raise ValueError("unreadable stream record")
++    schema = record.get("schema")
++    if schema == pc.SCHEMA_OUTCOME_KNOWN:
++        if not pc.valid_target(record.get("date"), record.get("session")) or not pc.parse_utc(record.get("known_utc")):
++            raise ValueError("invalid known outcome")
++    elif schema == pc.SCHEMA_OUTCOME_KNOWN_INTENT:
++        if not isinstance(record.get("run_id"), str) or not pc.parse_utc(record.get("t_req")):
++            raise ValueError("invalid intake intent")
++    elif schema == pc.SCHEMA_OUTCOME_KNOWN_DONE:
++        resolves = record.get("resolves")
++        if not isinstance(resolves, list) or not all(isinstance(r, str) for r in resolves):
++            raise ValueError("invalid intake completion")
++    else:
++        raise ValueError("invalid intake record")
++
++# A stage writes its version before the candidate pointer. Check the timestamp
++# in its filename even when its known-outcome record is missing.
++version_pattern = stage.VERSION_FILENAME_RE
++released = version_pattern.fullmatch(status["current"]["version_id"] + ".json")
++for path in p["root"].iterdir():
++    name = path.name
++    part = re.fullmatch(r"\.(.+)\.[0-9]+\.part", name)
++    version = version_pattern.fullmatch(part[1] if part else name)
++    if version and version["stamp"] > released["stamp"]:
++        print("stage-incomplete")
++        sys.exit(0)
++print("clear")
++"""
++
++def stage_status():
++    budget = min(STAGE_STATUS_TIMEOUT_SECONDS, DEADLINE - time.monotonic() - 2)
++    if budget <= 0:
++        return "status-unavailable"
++    try:
++        reply = run([sys.executable, "-IB", "-c", STAGE_STATUS_CODE, MAIN], timeout=budget,
++                    env=dict(GENV, CUDA_VISIBLE_DEVICES=""))
++    except (OSError, subprocess.TimeoutExpired):
++        return "status-unavailable"
++    answers = {b"clear\n": None, b"draw-pending\n": "draw-pending",
++               b"stage-incomplete\n": "stage-incomplete"}
++    if reply.returncode == 0:
++        return answers.get(reply.stdout, "status-unavailable")
++    return "status-unavailable"
++
++def defer_history():
++    """(first deferred run, last notice) of the wait that goes on now. A run that was not deferred ends it, also one
++    whose copies failed; a run that did not start or died before its answer says nothing about it."""
++    first_deferred = last_notice = None
++    try:
++        with open(STATUS, encoding="utf-8", errors="replace") as history:
++            for entry in history:
++                match = re.match(r"(\S+) trigger=\S+ size=\S+ copy1=(.*?) copy2=(.*?) skipped_files=", entry)
++                if not match or match[2].startswith(("skipped(locked)", "fail(script ")):
++                    continue
++                try:
++                    stamp = datetime.datetime.strptime(match[1], "%Y-%m-%dT%H:%M:%SZ").replace(
++                        tzinfo=datetime.timezone.utc)
++                except ValueError:
++                    continue
++                if not match[2] == match[3] == "deferred":
++                    first_deferred = last_notice = None
++                else:
++                    first_deferred = first_deferred or stamp
++                    if entry.rstrip().split(" DRYRUN=", 1)[0].endswith(" notice=sent"):
++                        last_notice = stamp
++    except FileNotFoundError:
++        pass
++    return first_deferred, last_notice
++
++def defer(reason):
++    line = "%s trigger=%s size=- copy1=deferred copy2=deferred skipped_files=0 note=%s" % (
++        NOW.strftime("%Y-%m-%dT%H:%M:%SZ"), a.trigger, reason)
++    first_deferred, last_notice = defer_history()
++    elapsed = NOW - (first_deferred or NOW)
++    # Every 24 hours for as long as it waits; ten minutes of play, because the timer can come a little early.
++    notice_due = last_notice is None or (
++        NOW - last_notice >= datetime.timedelta(hours=DEFER_NOTICE_REPEAT_HOURS, minutes=-10))
++    if (elapsed >= datetime.timedelta(hours=DEFER_NOTICE_AFTER_HOURS) and notice_due
++            and (not a.dry_run or os.environ.get("TFM_SB_NOTIFY_TEST") == "1")):
++        budget = min(8 if a.trigger == "shutdown" else 20, DEADLINE - time.monotonic() - 2)
++        if budget > 0:
++            try:
++                notice = run([NOTIFY, "TFM state backup deferred for at least %d hours (%s). "
++                              "See ~/tfm_state_backup.status." % (elapsed.total_seconds() // 3600, reason)],
++                             timeout=budget)
++                if notice.returncode == 0:
++                    line += " notice=sent"
++            except (OSError, subprocess.TimeoutExpired):
++                pass
++    if a.dry_run:
++        line += " DRYRUN=" + DRY
++    with open(STATUS, "a") as history:
++        print(line, file=history)
++    print(line)
++    sys.exit(0)
++
++stage_fd = None
++try:
++    stage_fd = acquire_stage_lock()
++except FileNotFoundError:
++    # The released pointer can predate stage setup.
++    try:
++        stage_exists = present(os.path.join(MAIN, STAGE_CANDIDATE))
++    except OSError:
++        defer("status-unavailable")
++    if stage_exists:
++        defer("stage-lock-missing")
++except BlockingIOError:
++    defer("stage-lock-busy")
++except OSError:
++    defer("status-unavailable")
++else:
++    reason = stage_status()
++    if reason:
++        os.close(stage_fd)
++        defer(reason)
++
++os.makedirs(STAGES, exist_ok=True)
++
+ # ---------------------------------------------------------------- collection
+ PH = {}
+ _t = time.monotonic()
+@@ -848,10 +1032,13 @@
+     with open(dst, "wb") as fh:
+         fh.write(data)
+ 
++ledger_stamp = None
++
+ def copy_ledger(src, dst):
+     """Consistent copy without touching ~/miner_staging: read db (+ -wal) bytes into a temp dir,
+     open only the copy, integrity-check it, write a self-contained db. Reuse the previous copy
+     when db and wal are unchanged."""
++    global ledger_stamp
+     srcs = [src, src + "-wal"]
+     stamp = "|".join("%s:%d:%d" % (p, os.stat(p).st_size, os.stat(p).st_mtime_ns) for p in srcs if os.path.exists(p))
+     stamp_f = os.path.join(WORK, "ledger_stamp")
+@@ -877,7 +1064,10 @@
+                 out.close()
+                 c.close()
+                 os.replace(dst + ".tmp", dst)
+-                open(stamp_f, "w").write(stamp)
++                if stage_fd is None:
++                    ledger_stamp = stamp
++                else:
++                    open(stamp_f, "w").write(stamp)
+                 return "ok"
+             c.close()
+         except Exception as e:
+@@ -923,12 +1113,6 @@
+             EXCLUDED.append((dest, st.st_size, "content scan flagged (%s): copy 1 only, not in git" % ",".join(hits)))
+     INCLUDED.append((dest, st.st_size, copies, src))
+ 
+-try:
+-    json.dump({"key": SCAN_VERSION + LIT_STAMP, "entries": NEW_CACHE}, open(CACHE_F + ".tmp", "w"))
+-    os.replace(CACHE_F + ".tmp", CACHE_F)
+-except OSError:
+-    pass
+-
+ def esc(s):
+     return str(s).encode("utf-8", "backslashreplace").decode("utf-8").replace("\t", "\\t").replace("\n", "\\n")
+ 
+@@ -960,6 +1144,29 @@
+ big = [d for d, s, c, src in INCLUDED if s > GIT_MAX]
+ flagged = [d for d, s, c, src in INCLUDED if c == "copy1" and s <= GIT_MAX]
+ 
++if stage_fd is not None:
++    os.close(stage_fd)
++else:
++    # Recheck after the last live read. A first stage may have started during collection.
++    try:
++        reason = ("stage-started-during-collection"
++                  if any(present(os.path.join(MAIN, name)) for name in (STAGE_CANDIDATE, STAGE_LOCK))
++                  else None)
++    except OSError:
++        reason = "status-unavailable"
++    if reason:
++        shutil.rmtree(STAGE)
++        defer(reason)
++    if ledger_stamp is not None:
++        with open(os.path.join(WORK, "ledger_stamp"), "w") as stamp_file:
++            stamp_file.write(ledger_stamp)
++
++try:
++    json.dump({"key": SCAN_VERSION + LIT_STAMP, "entries": NEW_CACHE}, open(CACHE_F + ".tmp", "w"))
++    os.replace(CACHE_F + ".tmp", CACHE_F)
++except OSError:
++    pass
++
+ # ---------------------------------------------------------------- copy 1
+ def copy1():
+     dest = COPY1
+@@ -1158,6 +1365,8 @@
+ if flagged:
+     line += " secret_scan_copy1_only=" + ",".join(flagged)
+ line += " ledger=%s secs=%d(%s)" % (ledger_state, int(time.monotonic() - T0), ",".join("%s:%d" % kv for kv in PH.items()))
++if c1.startswith("ok") and c2.startswith("ok") and defer_history()[0] is not None:
++    line += " resumed"
+ if a.dry_run:
+     line += " DRYRUN=" + DRY
+ with open(STATUS, "a") as fh:

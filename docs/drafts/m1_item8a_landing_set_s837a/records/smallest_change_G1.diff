@@ -1,0 +1,23 @@
+--- a.sh	2026-12-25 08:04:03.729688890 -0800
++++ fixed.sh	2026-12-25 08:04:43.346572150 -0800
+@@ -296,8 +296,10 @@
+     sys.exit(0)
+ 
+ # The project's own strict reader of the release record: every kind of line it knows, a closed torn line skipped.
+-if _read_release_record(p["release"])[1]:
++record, error = _read_release_record(p["release"])
++if error:
+     raise ValueError("invalid release record")
++refused = {sha[:12] for sha in (record.withdrawn | (record.pending_root - record.released)) - {status["current"]["sha256"]}}
+ raw = p["known"].read_bytes().split(b"\n") if p["known"].exists() else []
+ for number, _, record, error in pc.read_ledger(p["known"]):
+     if error:
+@@ -326,7 +328,7 @@
+     name = path.name
+     part = re.fullmatch(r"\.(.+)\.[0-9]+\.part", name)
+     version = version_pattern.fullmatch(part[1] if part else name)
+-    if version and version["stamp"] > released["stamp"]:
++    if version and (version["stamp"] > released["stamp"] or version["digest12"] in refused):
+         print("stage-incomplete")
+         sys.exit(0)
+ print("clear")

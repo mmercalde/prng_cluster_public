@@ -1,0 +1,22 @@
+# M1 item 8 part A landing set (s837a, 2026-12-25; s863a). Base 53f2404 with 26, the join, 27, 19, 4 and 43 + 35 beneath. 18 repository paths in one commit; none by hand
+# (scripts/owner_land.py:86-87 and GOVERNED_FILES, scripts/gate12_parity_gate.py:174-185: no path is in them).
+new     a3a1c08dc371246df8762a48578f979c7a54a9bf03a29669b70ef65804bfb167  tests/test_state_backup_defer.py  <- tests/  (with the three lines of the report, taken by the lead 2026-12-25)
+modify  at landing  docs/TODO_CONSOLIDATED.md  <- todo_edit_i8a.py (--date, --prev, --final)
+modify  6b43b97dce99c1c5ade0b1612d073bb090201154262508c5167d6ecf1129d216  docs/exchange/GEMINI_LEDGER.md  <- ledger_line_i8a.txt, put last (sum in this order only, 27 lines)
+new     cdb24b7569bfc8682dc20c6924c879f2e2a503bead3eeb258c0f08f57958f618  docs/exchange/to_gemini/X-M1-ITEM8A_R1_ALPHA_REVIEW_REQUEST_backup_waits.md  <- exchange/to_gemini/
+new     bc6333ac695c7d75e51d9dcef6594ba1f2c0add681920f8fc9004fdc672e10b4  docs/exchange/from_gemini/X-M1-ITEM8A_R1_GEMINI_REVIEW.md  <- exchange/from_gemini/
+# This folder (sums in its SHA256SUMS; tests/ and exchange/ are copied to their places, not landed here)
+new     in SHA256SUMS  docs/drafts/m1_item8a_landing_set_s837a/PROOF_LIST_i8a.md
+new     in SHA256SUMS  docs/drafts/m1_item8a_landing_set_s837a/READY_i8a_land.md
+new     in SHA256SUMS  docs/drafts/m1_item8a_landing_set_s837a/REPORT_s837a.md
+new     in SHA256SUMS  docs/drafts/m1_item8a_landing_set_s837a/SHA256SUMS
+new     in SHA256SUMS  docs/drafts/m1_item8a_landing_set_s837a/landing_list.txt
+new     in SHA256SUMS  docs/drafts/m1_item8a_landing_set_s837a/landing_paths.txt
+new     in SHA256SUMS  docs/drafts/m1_item8a_landing_set_s837a/ledger_line_i8a.txt
+new     in SHA256SUMS  docs/drafts/m1_item8a_landing_set_s837a/records/ATTACK_l153a.md
+new     in SHA256SUMS  docs/drafts/m1_item8a_landing_set_s837a/records/READ_i8a_s830a.md
+new     in SHA256SUMS  docs/drafts/m1_item8a_landing_set_s837a/records/item8a_backup.sh
+new     in SHA256SUMS  docs/drafts/m1_item8a_landing_set_s837a/records/smallest_change_G1.diff
+new     in SHA256SUMS  docs/drafts/m1_item8a_landing_set_s837a/tfm_state_backup.diff
+new     in SHA256SUMS  docs/drafts/m1_item8a_landing_set_s837a/todo_edit_i8a.py
+new FINISHER - docs/drafts/m1_item8a_landing_set_s837a/PROOF_RECORD.md
