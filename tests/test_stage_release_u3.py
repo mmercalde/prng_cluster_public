@@ -1108,7 +1108,7 @@ def test_i6_nothing_leaves_before_the_release(world, tmp_path, monkeypatch, capf
     world.first_release_args = world.approve()
     checks = sr._release_checks
 
-    def refuses(a, p, cur, cand):
+    def refuses(a, p, cur, cand, **_):
         raise sr.NotReady(f"{cand.path} {cand.sha256} {cur.version_id}")
     monkeypatch.setattr(sr, "_release_checks", refuses)
     assert world.release(*world.first_release_args) == sr.EXIT_NOT_READY
@@ -1243,7 +1243,8 @@ def test_i6_fix1_a_kill_between_the_two_names_shuts_nothing(tmp_path, monkeypatc
 
 
 @pytest.mark.parametrize("fault", ["another name", "another folder", "another version's name", "a third name",
-                                   "a like name on another file", "no number", "on the pointer", "no version name"])
+                                   "a like name on another file", "no number", "on the pointer", "no version name",
+                                   "on the publication record"])
 def test_i6_fix1_any_other_second_name_is_refused(world, capsys, fault):
     world.first_release()
     version = world.root / world.pointer()["filename"]
@@ -1264,6 +1265,10 @@ def test_i6_fix1_any_other_second_name_is_refused(world, capsys, fault):
         more = [world.root / f".{version.name}.x.part"]
     elif fault == "on the pointer":
         version = world.root / sr.CANDIDATE_POINTER_NAME
+        more = [world.root / f".{version.name}.123.part"]
+    elif fault == "on the publication record":                           # item 24's file, a stream file too
+        version = world.root / sr.RP.PUBLICATION_NAME
+        version.write_text("{}")
         more = [world.root / f".{version.name}.123.part"]
     elif fault == "no version name":
         old = version.read_bytes()
@@ -1458,7 +1463,7 @@ def test_i6_fix1_the_pointers_digest_is_hidden_too(world, capsys):              
     raw = (world.root / sr.CANDIDATE_POINTER_NAME).read_bytes()
     sha = hashlib.sha256(raw).hexdigest()
 
-    def shows(*a):
+    def shows(*a, **_):
         raise sr.NotReady(f"pointer {sha}")
     world.mp.setattr(sr, "_release_checks", shows)
     capsys.readouterr()
@@ -2016,3 +2021,279 @@ def test_i6_fix2_a_release_takes_nothing_away_when_the_config_is_gone(world, cap
     capsys.readouterr()
     refused(world, capsys, "REAL_DISABLED")
     assert part.exists()
+
+
+# ---- item 24 on the real stream: told after 24 hours, released as not counted after 48 ----
+
+WAIT = {"schema": sr.SCHEMA_WAIT, "enabled": True, "notice_after_seconds": 86400,
+        "release_after_seconds": 172800}
+
+
+def waiting_world(world, **change):
+    """The first release is done, the switch is on, and a graded-route candidate waits from noon."""
+    world.write("release_wait", {**WAIT, **change})
+    world.first_release()
+    world.start = "2026-01-05T13:00"
+    assert world.stage(LATER_ROWS).status == "STAGED"
+    return world
+
+
+def told(world):
+    path = world.root / sr.OWNER_NOTICES_REL
+    return [json.loads(x) for x in path.read_text().splitlines()] if path.exists() else []
+
+
+def test_i24_a_real_draw_is_told_and_then_released_as_not_counted(world, capsys):
+    world.write("release_wait", WAIT)
+    world.first_release()
+    assert not (world.root / sr.RP.PUBLICATION_NAME).exists()            # the owner's own release is not timed
+    world.start = "2026-01-05T13:00"
+    assert world.stage(LATER_ROWS).status == "STAGED"
+    cand = world.pointer(True)
+    assert cand["notes"]["release_wait"] is True and cand["notes"]["release_wait_arm"] == ARM
+    receipts = json.loads((world.root / sr.RP.PUBLICATION_NAME).read_text())["receipts"]
+    keys = [(r["date"], r["session"]) for r in LATER_ROWS]
+    assert sorted(receipts) == sorted("/".join(k) for k in keys)
+    before = world.pointer()
+    for start, notices in (("2026-01-06T12:59", 0), ("2026-01-06T13:01", 2), ("2026-01-07T12:59", 2)):
+        world.start = start
+        capsys.readouterr()
+        assert world.release() == sr.EXIT_NOT_READY
+        out, err = capsys.readouterr()
+        hidden(world, out + err)
+        assert err.startswith("NOT READY: grade still waiting for ") and not out
+        assert (len(told(world)), world.pointer(), len(world.lines())) == (notices, before, 3)
+    for notice in told(world):
+        hidden(world, json.dumps(notice))
+        assert (notice["code"], notice["wait_reason"]) == ("RELEASE_WAITING", "NO_GRADE_LINE")
+        assert notice["staged_label"] == staged_label(cand["version_id"])
+    assert world.stage(LATER_ROWS + day("2026-01-04")).status == "WAITS"
+    world.start = "2026-01-07T13:01"
+    assert world.release() == sr.EXIT_OK
+    assert world.pointer() == cand and len(told(world)) == 2
+    ing, ed = world.lines()[-2:]
+    for line, phase in ((ing, "releasing"), (ed, "released")):
+        assert (line["phase"], line["route"]) == (phase, "graded")
+        assert [(x["date"], x["session"], x["state"]) for x in line["not_counted"]] == [
+            (*k, "WAIT_TIMEOUT") for k in sorted(keys, key=sr.PC.time_order_key)]
+    held, error = sr.PC.released_not_counted(world.root / sr.RELEASE_RECORD_REL)
+    assert held == {(ARM, *k) for k in keys} and error is None           # the grader holds them for good
+    assert release_status(cand["sha256"], root=world.root).state == "released"
+    world.start = "2026-01-07T14:00"
+    assert world.stage(day("2026-01-04")).status == "STAGED"             # and TFM carries on
+
+
+@pytest.mark.parametrize("state", ["GRADED_HIT", "GRADED_MISS"])
+def test_i24_a_real_grade_in_time_is_counted(world, state):
+    waiting_world(world)
+    world.grade(state, rows=LATER_ROWS)
+    world.start = "2026-01-09T13:00"
+    assert world.release() == sr.EXIT_OK
+    line = world.lines()[-1]
+    assert "not_counted" not in line and "wait_policy_sha256" not in line and len(line["grade_refs"]) == 2
+    assert not told(world)
+
+
+def test_i24_off_leaves_a_real_draw_as_item_6_has_it(world):
+    waiting_world(world, enabled=False)
+    assert "release_wait" not in world.pointer(True)["notes"]
+    world.start = "2026-01-20T13:00"
+    before = world.files()
+    assert world.release() == sr.EXIT_NOT_READY
+    assert world.files() == before and not told(world)
+
+
+@pytest.mark.parametrize("damage", ["pointer cut", "version gone", "version changed"])
+def test_i24_a_real_candidate_that_cannot_be_read_is_told(world, capsys, damage):
+    waiting_world(world)
+    path = world.root / (sr.CANDIDATE_POINTER_NAME if damage == "pointer cut" else world.pointer(True)["filename"])
+    if damage == "version gone":
+        path.unlink()
+    else:
+        path.write_bytes(path.read_bytes()[:-9])
+    before = world.pointer()
+    for start, codes in (("2026-01-05T14:00", {"RELEASE_EVIDENCE_FAULT"}),
+                         ("2026-01-06T13:01", {"RELEASE_EVIDENCE_FAULT", "RELEASE_WAITING"}),
+                         ("2026-01-09T13:00", {"RELEASE_EVIDENCE_FAULT", "RELEASE_WAITING"})):
+        world.start = start
+        capsys.readouterr()
+        assert world.release() == sr.EXIT_REFUSED
+        out, err = capsys.readouterr()
+        hidden(world, out + err)
+        assert {x["code"] for x in told(world)} == codes and world.pointer() == before
+    assert len(told(world)) == 4                                         # each once for each draw
+    hidden(world, json.dumps(told(world)))
+
+
+def test_i24_a_real_timeout_crash_after_every_write(tmp_path, monkeypatch):
+    """Dead after any durable write of the timeout release: the next call ends it, once."""
+    n = 0
+    while True:
+        n += 1
+        with monkeypatch.context() as mp:
+            w = waiting_world(World(tmp_path / str(n), mp))
+            cand, w.start = w.pointer(True), "2026-01-07T13:01"
+            with mp.context() as inner:
+                seen = crash_after(inner, n)
+                try:
+                    done = w.release() == sr.EXIT_OK
+                except Crash:
+                    done = False
+            if done:
+                break
+            assert w.release() == sr.EXIT_OK
+            assert w.pointer() == cand
+            assert [x["phase"] for x in w.lines()[-2:]] == ["releasing", "released"] and len(w.lines()) == 5
+            assert len(w.lines()[-1]["not_counted"]) == 2
+    assert n > 3 and seen
+
+
+def test_i24_a_real_stage_crash_after_every_write(tmp_path, monkeypatch):
+    """Dead after any durable write of a timed stage: staged again, it is timed from its publication."""
+    n = 0
+    while True:
+        n += 1
+        with monkeypatch.context() as mp:
+            w = World(tmp_path / str(n), mp)
+            w.write("release_wait", WAIT)
+            w.first_release()
+            w.start = "2026-01-05T13:00"
+            req = w.request(LATER_ROWS)
+            with mp.context() as inner:
+                crash_after(inner, n)
+                try:
+                    done = sr.RealStager().stage(req).status == "STAGED"
+                except Crash:
+                    done = False
+            if done:
+                break
+            assert sr.RealStager().stage(req).status in ("STAGED", "NO_CHANGE")
+            w.start = "2026-01-07T12:59"
+            assert w.release() == sr.EXIT_NOT_READY
+            w.start = "2026-01-07T13:01"
+            assert w.release() == sr.EXIT_OK
+            assert len(w.lines()[-1]["not_counted"]) == 2
+    assert n > 3
+
+
+def test_i24_a_backlog_release_does_not_wait_and_no_option_changes_the_times(world, capsys):
+    waiting_world(world)
+    config = world.repo / "configs/release_wait.json"
+    capsys.readouterr()
+    refused(world, capsys, "REAL_BINDING_MISMATCH", "--release-wait-config", str(config))
+    (world.root / sr.POOL_GRADES_REL).write_text('{"torn')                # no grade is asked, so none can stop it
+    assert world.release("--backlog") == sr.EXIT_OK
+    assert world.lines()[-1]["route"] == "backlog" and "not_counted" not in world.lines()[-1]
+
+
+@pytest.mark.parametrize("lost", [None, "receipt", "record"])
+@pytest.mark.parametrize("gap", ["2026-01-05T19:00", "2026-01-07T14:00"])
+def test_i24_a_version_a_kill_left_waits_from_its_pointer(world, gap, lost):
+    """Killed behind the version file, staged again hours later (and perhaps killed again behind the
+    pointer, or the publication record is lost): the 48 hours start when the pointer is written."""
+    world.write("release_wait", WAIT)
+    world.first_release()
+    world.start = "2026-01-05T13:00"
+    req = world.request(LATER_ROWS)
+    with world.mp.context() as inner:
+        crash_after(inner, 2)                                            # the record, the version file
+        with pytest.raises(Crash):
+            sr.RealStager().stage(req)
+    assert len(world.versions()) == 3 and world.pointer(True)["sha256"] == world.pointer()["sha256"]
+    world.start = gap
+    with world.mp.context() as inner:
+        if lost == "receipt":
+            crash_after(inner, 1)
+            with pytest.raises(Crash):
+                sr.RealStager().stage(req)
+        else:
+            assert sr.RealStager().stage(req).status == "STAGED"
+    assert len(world.versions()) == 3 and world.pointer(True)["published_utc"].startswith("2026-01-05T13:00")
+    if lost == "record":
+        (world.root / sr.RP.PUBLICATION_NAME).unlink()
+    day_of = int(gap[8:10])
+    for start, code, waits in ((f"2026-01-{day_of + 1:02d}{gap[10:]}", sr.EXIT_NOT_READY, 0),
+                               (f"2026-01-{day_of + 2:02d}{gap[10:13]}:00", sr.EXIT_NOT_READY, 2),
+                               (f"2026-01-{day_of + 2:02d}{gap[10:13]}:01", sr.EXIT_OK, 2)):
+        hour = f"{int(gap[11:13]) - 1:02d}:59"
+        world.start = start if code == sr.EXIT_OK else start[:11] + hour
+        assert world.release() == code
+        assert sum(x["code"] == "RELEASE_WAITING" for x in told(world)) == waits
+    assert len(world.lines()[-1]["not_counted"]) == 2
+    assert lost or {x["code"] for x in told(world)} == {"RELEASE_WAITING"}  # the record stands: no fault is told
+
+
+@pytest.mark.parametrize("value", ["2026-01-05T12:59:00Z", "x", None])
+def test_i24_a_start_that_cannot_be_is_refused(world, capsys, value):
+    waiting_world(world)
+    path = world.root / sr.CANDIDATE_POINTER_NAME
+    cand = world.pointer(True)
+    cand["notes"]["release_wait_from"] = value
+    path.write_text(json.dumps(cand))
+    world.start = "2026-01-09T13:00"
+    capsys.readouterr()
+    refused(world, capsys, "CANDIDATE_PUBLICATION_TIME_INVALID")
+
+
+@pytest.mark.parametrize("on", [True, False])
+@pytest.mark.parametrize("graded", [2, 1])
+def test_i24_a_torn_last_grade_line_holds_only_a_draw_without_a_grade(world, capsys, on, graded):
+    waiting_world(world, enabled=on)
+    world.grade("GRADED_HIT", rows=LATER_ROWS[:graded])
+    with open(world.root / sr.POOL_GRADES_REL, "a") as f:
+        f.write('{"half')
+    capsys.readouterr()
+    if graded == 2:
+        assert world.release() == sr.EXIT_OK and not told(world)
+        assert "not_counted" not in world.lines()[-1] and len(world.lines()[-1]["grade_refs"]) == 2
+    elif on:
+        world.start = "2026-01-09T13:00"
+        refused(world, capsys, "GRADE_FILE_INVALID")                     # one fixed word, not a sentence
+        assert {x["code"] for x in told(world)} == {"RELEASE_EVIDENCE_FAULT", "RELEASE_WAITING"}
+    else:
+        assert world.release() == sr.EXIT_NOT_READY and not told(world)
+
+
+@pytest.mark.parametrize(("damage", "code"), [
+    ("intake", "INTAKE_RECEIPT_MISSING"), ("delay", "RELEASE_DELAY_INVALID"),
+    ("long delay", "RELEASE_DELAY_EXCEEDS_TIMEOUT"), ("switch", "TIMEOUT_POLICY_DISABLED")])
+def test_i24_a_real_refusal_that_was_told_prints_its_reason_code(world, capsys, damage, code):
+    waiting_world(world)
+    if damage == "intake":
+        (world.root / sr.OUTCOME_KNOWN_REL).unlink()
+    elif damage == "switch":
+        world.start = "2026-01-07T13:01"
+        with world.mp.context() as inner:
+            crash_after(inner, 1)
+            with pytest.raises(Crash):
+                world.release()
+        world.write("release_wait", {**WAIT, "enabled": False})
+    else:
+        world.write("delay", {"schema": sr.SCHEMA_DELAY, "release_delay_seconds": 200000} if damage == "long delay" else {})
+    capsys.readouterr()
+    refused(world, capsys, code)
+    assert code in {x.get("reason_code") for x in told(world)}
+
+
+def test_i24_a_clock_fault_at_the_real_stage_is_told(world):                                      # F3
+    world.write("release_wait", WAIT)
+    world.first_release()
+    world.start = "2026-01-05T13:00"
+    with world.mp.context() as inner:
+        inner.setattr(sr.PC, "_fsync_file_strict", lambda path: (_ for _ in ()).throw(OSError("no disk")))
+        assert sr.RealStager().stage(world.request(LATER_ROWS)).status == "REFUSED"
+    assert [x["reason_code"] for x in told(world)] == ["CANDIDATE_POINTER_UNREADABLE"]
+
+
+def test_i24_damage_is_not_told_once_the_config_has_changed(world):                               # F5
+    waiting_world(world)
+    path, load = world.root / sr.CANDIDATE_POINTER_NAME, sr._load_wait_policy
+    path.write_bytes(path.read_bytes()[:-9])
+
+    def then_changed(a):
+        world.write("real_stream", {**world.config, "primary_arm": "arm_b"})
+        return load(a)
+    with world.mp.context() as inner:
+        inner.setattr(sr, "_load_wait_policy", then_changed)
+        assert world.release() == sr.EXIT_REFUSED
+    assert not told(world)

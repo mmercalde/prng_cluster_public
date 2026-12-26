@@ -207,7 +207,8 @@ MUTANTS = {
              "    if False:\n", "SD24", "owner answer 5: --release runs with no --primary-arm"),
     "MB39": (PCF, "    if dmg and (not first or dmg[-1] > first[-1]):",
              "    if dmg:", "SD16", "a good seal that took the slot after the seal-damaged grade never governs"),
-    "MB40": (PCF, "        locked, release_record_error, err_bound = _read_release_record(rrp, rr_disproved)",
+    "MB40": (PCF, "        locked, release_record_error, err_bound = _read_release_record(\n"
+                  "            rrp, rr_disproved, timed_out=timed_out, confirmed=confirmed)",
              "        locked, release_record_error, err_bound = set(), None, None", "SD16",
              "owner answer 3: the release record's not-counted keys are not held"),
     "MB41": (PCF, "        if release_record_error:\n            err_keys =", "        if False:\n            err_keys =",
@@ -245,7 +246,7 @@ MUTANTS = {
              "    dmg_wins = {k for k, i in dmg_t.items() if k not in first_t or (kept[i].get(\"graded_at_utc\") or \"\")"
              " >= (kept[first_t[k]].get(\"graded_at_utc\") or \"\")}", "SD29",
              "item 8: counted_view orders by graded_at_utc (round 1), not file position"),
-    "MB52": (SRF, "        g = PC.governing_grade(PC.key_grade_lines(grades, k[0], k[1], a.primary_arm,\n                                                  cand.version_id, cand.sha256))",
+    "MB52": (SRF, "        g = PC.governing_grade(lines)",
              "        g = PC.governing_grade([x for x in grades if (x.get(\"target\") or {}).get(\"date\") == k[0] and "
              "(x.get(\"target\") or {}).get(\"session\") == k[1] and x.get(\"arm_id\") == a.primary_arm])",
              "SD33", "item 8: K3 hands governing_grade another list than Chapter 13 (every grading version)"),
@@ -317,11 +318,11 @@ MUTANTS = {
              "        if False:\n", "SD45",
              "F5: the unsettled flag is not carried into prediction_validation (grade_state, membership_hit)"),
     # ---- B133 fix round 5 (s487a; owner 2026-12-20 3:16 PM block, item 3; Beta R2 Q1, Q6, Q10)
-    "MB75": (PCF, "        if release_record_error:\n            err_keys = {_grade_target_key(g) for g in existing} - locked - {None}\n",
-             "        if False:\n            err_keys = {_grade_target_key(g) for g in existing} - locked - {None}\n", "SD46",
+    "MB75": (PCF, "        if release_record_error:\n            err_keys = {_grade_target_key(g) for g in existing} - locked - confirmed - {None}\n",
+             "        if False:\n            err_keys = {_grade_target_key(g) for g in existing} - locked - confirmed - {None}\n", "SD46",
              "Q1: the read-error unsettled rule removed (round 4 had it for damaged keys only; here none)"),
-    "MB76": (PCF, "            err_keys = {_grade_target_key(g) for g in existing} - locked - {None}\n",
-             "            err_keys = {_grade_target_key(g) for g in existing if _is_target_damage(g)} - locked - {None}\n",
+    "MB76": (PCF, "            err_keys = {_grade_target_key(g) for g in existing} - locked - confirmed - {None}\n",
+             "            err_keys = {_grade_target_key(g) for g in existing if _is_target_damage(g)} - locked - confirmed - {None}\n",
              "SD47", "Q1: unsettled only for damaged keys (round 4): a possible missing release is not covered"),
     "MB77": (PCF, "                      else g for g in existing_v]\n",
              "                      else g for g in existing_v][:0] + list(existing_v)\n", "SD46",
@@ -340,13 +341,13 @@ MUTANTS = {
     "MB82": ("chapter_13_diagnostics.py", '            prediction_validation["membership_hit"] = None\n',
              '            prediction_validation["membership_hit"] = False\n', "SD45",
              "Q10: membership not null while unsettled"),
-    "MB83": (SRF, '        _append_line(p["release"], dict(base, phase="releasing", at_utc=PC.utc_now_z()))\n',
-             '        _append_line(p["release"], dict({k: v for k, v in base.items() if k != "not_counted"}, '
-             'phase="releasing", at_utc=PC.utc_now_z()))\n', "SD49",
+    "MB83": (SRF, '            _append_line(p["release"], dict(decision, phase="releasing"))\n',
+             '            _append_line(p["release"], dict({k: v for k, v in decision.items() if k != "not_counted"}, '
+             'phase="releasing"))\n', "SD49",
              "Q10 (Beta's surviving mutation): not_counted removed from the first phase only"),
     "MB84": (SRF, "        grade_lock.close()          # fix round 3 (Q10): the 'releasing' line is durable; the hold is on disk\n"
-             "        _replace_file(p[\"current\"], cand_bytes)\n",
-             "        _replace_file(p[\"current\"], cand_bytes)\n        grade_lock.close()\n", "SD41",
+             "        _move_release(a, p, cand, cand_bytes, decision if observations else base, real)\n",
+             "        _move_release(a, p, cand, cand_bytes, decision if observations else base, real)\n        grade_lock.close()\n", "SD41",
              "Q10 (Beta's surviving mutation, N12): the grade lock kept through the pointer move"),
     "MB85": (SRF, "        raise NotReady(f\"no grade line made against candidate {cand.version_id} for \"",
              "        raise Refused(f\"no grade line made against candidate {cand.version_id} for \"", "A07",

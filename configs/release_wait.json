@@ -1,0 +1,6 @@
+{
+  "schema": "tfm.e2e.release_wait.v1",
+  "enabled": true,
+  "notice_after_seconds": 86400,
+  "release_after_seconds": 172800
+}

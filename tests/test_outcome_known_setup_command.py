@@ -175,7 +175,8 @@ def stream(tmp_path):
 def _stage(stream):
     from scripts import stage_release
 
-    return stage_release.main(stream.args + ["--stage", "--source", f"vault:{stream.vault}"])
+    return stage_release.main(stream.args + ["--stage", "--source", f"vault:{stream.vault}", "--primary-arm",
+                                             "k4-synthetic", "--delay-config", str(stream.delay)])
 
 
 def _seal(stream):

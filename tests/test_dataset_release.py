@@ -1599,7 +1599,8 @@ class TestRecordKinds(unittest.TestCase):
             _append_release_line(fx["record_path"], line)
             _append_release_line(fx["record_path"], self._line(old_sha, phase="released"))
             argv = ["--root", str(fx["root"]), "--stream-id", "synthetic", "--stage", "--source", f"vault:{vault}"]
-            with contextlib.redirect_stdout(io.StringIO()):
+            # item 24: the stage step reads configs/release_wait.json of its repository; here that is the made-up folder
+            with mock.patch.object(SR, "_REPO", Path(td)), contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual(_sealed(SR.main, argv), 0)
             # M1 item 6: the step copies a releasing line only. The copy main made before is made by hand
             self.assertEqual(len(fx["record_path"].read_text(encoding="ascii").splitlines()), 2)

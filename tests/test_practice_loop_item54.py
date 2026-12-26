@@ -297,7 +297,8 @@ def test_failed_step_stops_before_vault(tmp_path, monkeypatch):
         assert paths["known"].read_bytes() == old_known
         assert not paths["candidate"].exists()
         private = Path(args[args.index("--private") + 1])
-        runner.k3.do_stage(SimpleNamespace(root=paths["root"], stream_id=ws.stream_id,
+        runner.k3.do_stage(SimpleNamespace(root=paths["root"], stream_id=ws.stream_id, primary_arm="step6_k20",
+                                           delay_config=paths["root"] / "delay.json",
                                            source=f"vault:{runner.vault_path(private, ws.stream_id)}"))
         foreign = paths["candidate"].read_bytes()
         assert runner.main(args) == 2

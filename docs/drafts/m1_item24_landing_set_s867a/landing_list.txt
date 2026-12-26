@@ -1,0 +1,33 @@
+# M1 item 24, switch on: sha256 after the commit, behind 26, the join, 27, 19, 4, 43 + 35, 8 and M2. From the repository's root: sha256sum -c <this file>
+# Package files, in this order: 1. package_i24_land.diff; 2. beside_item19_tests.diff, in force only behind item 19 (tests/test_outcome_known_setup.py, tests/test_outcome_known_setup_command.py)
+# BY FORCE, git add -f: configs/release_wait.json (.gitignore:41). By the owner's hand: none.
+# docs/TODO_CONSOLIDATED.md: made by todo_edit_i24.py at the landing (needs --date and --prev), so no sum here
+# landing_list.txt and SHA256SUMS of this folder: no sum of themselves here
+# commit_message.txt changes when <ROW> is filled in: make this list and SHA256SUMS anew then
+# Landed on 53f2404 alone instead: tests/test_practice_loop_item54.py is a48a55ef5767dada584b9735a7635671bd568478c85015b6a10919d6f48cad4e, and
+# tests/test_outcome_known_setup.py and tests/test_outcome_known_setup_command.py are not in the commit
+ebf8a025896997a4f67e2c02b57abd4389dacf25324d4624e0ec349ce9d0445b  configs/release_wait.json
+defaa2d575db975cbcf2f5b5d39f890b7c7eb2dae9a080680266c17c662cf316  pool_contract.py
+cffe60a8ef9ff7ccc04a8ff2a1e4bbdfa39b8a5224e5777eff46bac848ef80ee  scripts/stage_release.py
+83ccf2ac19af8effa383eeb2479eb46e85daa8953696eb6af6fe7b812b4bade5  tests/test_dataset_release.py
+000e7fce9cda2fe4171523cfd893b4783675fdbf819ac292f6645b7bd174881e  tests/test_item24_release_wait.py
+61b1a82cd949df1e7912eb02c9932032c220b589c31ea7c2783e4a8059bb85ca  tests/test_outcome_known_setup.py
+02d3185ce322f4336405f3ff232227a0be3cedb38dd9b81dc2d85ec6cd96dea3  tests/test_outcome_known_setup_command.py
+f6c54018aaf4fcf04c2c349555d4dcf1772ab722d386c29cbd92e8a969a1a2f8  tests/test_practice_loop_item54.py
+d69aeb46284018b8725d911f6bdf7cd687c04220fb838a684566cd25d42c1798  tests/test_seal_damaged_b133.py
+be53f217d32d9d1fc6b3622c254c02406aa822529af181d4f400e5d8f7a581ff  tests/test_stage_release_k3.py
+af5c7f14baacdf6b0f4bded5c3cbc0ba5b47d0ad29c674279cab589ba9d5cd40  tests/test_stage_release_u3.py
+d6ecc52ced4b8cefa01688505312ad49a545951dfdf25f9dce6d47ec46b8a0fb  utils/release_publication.py
+1411a939df3f60023bcd42ed14a193e696e7fcf3fd214b79049126ee11fa325f  docs/drafts/m1_item24_landing_set_s867a/PROOF_LIST_i24.md
+cac14ccdab1a06f95fa700885219c496bfa5a7151ba5598f3719b7e290f664bf  docs/drafts/m1_item24_landing_set_s867a/READY_i24_land.md
+aa21c6d0ab38d40b484aa95b87372beac475fb1ddf3cd85393b8c5537167a6d9  docs/drafts/m1_item24_landing_set_s867a/REPORT_s867a.md
+6aa10fb2f9f77bee0c7b13c4f4ebf26f746f32666c8030a09b6eff7d9d5b41f9  docs/drafts/m1_item24_landing_set_s867a/beside_item19_tests.diff
+511fcc001948d86813b2161fb97e61c1843baa0ec6f4c08155087ea8c7fb51eb  docs/drafts/m1_item24_landing_set_s867a/commit_message.txt
+5f53aba3246625644a124b6b315d995e7d5501d09d702e2c71ccea140d6fad00  docs/drafts/m1_item24_landing_set_s867a/landing_paths.txt
+a09363c47bd2a58af79628be02e6d619b1c87de81077f4a3fa2220f6eecb0687  docs/drafts/m1_item24_landing_set_s867a/package_i24_land.diff
+56051449c2cf353591351f20642be95ec97ffa4d8bab417af19c4b77706cd6c9  docs/drafts/m1_item24_landing_set_s867a/records/ATTACK_l190a.md
+d45d9e7628984a201fee8502ea72565ff5af508bef6b3d7354bfa3fa15ca159c  docs/drafts/m1_item24_landing_set_s867a/records/READY_l188a.md
+28326d41b42683700c1e5afa19cfc8584af7704864ef130fbdc4101948bd53aa  docs/drafts/m1_item24_landing_set_s867a/records/READY_l193a.md
+a1a840212f5f8934af53b8d90fb9932edc0655b1bc8230b02b84bc274ca30eb7  docs/drafts/m1_item24_landing_set_s867a/records/READ_l196a.md
+75abab9f9c8820d8480451f2240ffc6f25809fc542aa843e61db18eefbc3282b  docs/drafts/m1_item24_landing_set_s867a/todo_edit_i24.py
+8c7cb637b1f1be6ed17b0be8c2438230ce93cd4a8e71cffbc5766c5e5937f38c  docs/drafts/m1_item24_landing_set_s867a/PROOF_RECORD.md

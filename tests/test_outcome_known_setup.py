@@ -327,7 +327,8 @@ def test_practice_order_against_stage_and_release(root, tmp_path, capsys, setup_
         receipt, = PC.append_sealed(ledger, [record], _now=lambda: sealed_at)
         assert receipt["ledger_line"] == 2
 
-    assert stage_release.main(args + ["--stage", "--source", f"vault:{vault}"]) == 0
+    assert stage_release.main(args + ["--stage", "--source", f"vault:{vault}", "--primary-arm", "k4-synthetic",
+                                      "--delay-config", str(delay)]) == 0
     assert PC.OutcomeKnown(known).known((NEXT, "midday")) is not None
     release_args = args + ["--release", "--primary-arm", "k4-synthetic",
                            "--delay-config", str(delay)]

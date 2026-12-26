@@ -1,0 +1,2832 @@
+diff --git a/configs/release_wait.json b/configs/release_wait.json
+new file mode 100644
+index 0000000..9114e80
+--- /dev/null
++++ b/configs/release_wait.json
+@@ -0,0 +1,6 @@
++{
++  "schema": "tfm.e2e.release_wait.v1",
++  "enabled": true,
++  "notice_after_seconds": 86400,
++  "release_after_seconds": 172800
++}
+diff --git a/pool_contract.py b/pool_contract.py
+index dd47a70..18c7984 100644
+--- a/pool_contract.py
++++ b/pool_contract.py
+@@ -84,11 +84,13 @@ No draw value is printed or written by this module; grade lines carry membership
+ import contextlib
+ import fcntl
+ import hashlib
++import importlib.util
+ import json
+ import os
+ import re
+ import sys
+ from datetime import datetime, timezone
++from functools import lru_cache
+ from pathlib import Path
+ 
+ SCHEMA_POOL = "tfm.e2e.pool.v1"
+@@ -584,18 +586,54 @@ def read_owner_notice_keys(path):
+     return keys
+ 
+ 
+-def append_owner_notice(path, notice):
++@lru_cache(maxsize=None)
++def _release_helper(name):
++    """Load the stdlib-only release utilities without the survivor loader in utils.__init__."""
++    path = Path(__file__).with_name("utils") / f"{name}.py"
++    spec = importlib.util.spec_from_file_location(name, path)
++    module = importlib.util.module_from_spec(spec)
++    spec.loader.exec_module(module)
++    return module
++
++
++def append_owner_notice(path, notice, *, strict=False, require_existing=False):
+     """row B133: append one notice line, fsynced, unless a line with its notice_key is already on
+     disk. Under <path>.lock. A record, not a sender: mail or another channel is not built here.
+-    Returns True if a line was written."""
++    Returns True if a line was written. Strict callers use a verifiable, durable identity."""
+     p = Path(path)
+     with file_lock(p):
+-        if notice["notice_key"] in read_owner_notice_keys(p):
++        if strict and p.exists() and not p.is_file():
++            raise OSError("owner notice destination is not a regular file")
++        found = notice["notice_key"] in read_owner_notice_keys(p)
++        if strict:
++            close_open_tail(p)
++            closed, _tail = _jsonl_closed_lines(p)
++            matches = []
++            for _n, line in closed:
++                try:
++                    obj = json.loads(line)
++                except (ValueError, RecursionError):
++                    continue
++                if isinstance(obj, dict) and obj.get("notice_key") == notice["notice_key"]:
++                    matches.append(obj)
++            fields = ("code", "stream_id", "dataset_lineage_id", "target", "schema", "reason_code", "file_role")
++            if found != bool(matches) or len(matches) > 1 or any(
++                    any(obj.get(f) != notice.get(f) for f in fields)
++                    or parse_utc(obj.get("noted_at_utc")) is None for obj in matches):
++                raise OSError("owner notice log has conflicting notice evidence")
++        if found:
++            if strict:
++                _fsync_file_strict(p)
++                _fsync_dir_strict(p)
+             return False
++        if require_existing:
++            raise FileNotFoundError(2, "required owner notice is missing", str(p))
+         close_open_tail(p)
+         new = not p.exists()
+         append_records(p, [notice])
+-        if new:
++        if strict:
++            _fsync_dir_strict(p)
++        elif new:
+             _fsync_dir(p)
+     return True
+ 
+@@ -1843,7 +1881,9 @@ def grade_sealed_ledger(ledger_path, grades_path, grading_identity, grading_rows
+         # unsettled, below); a line that gives the error gives its good holds but no evidence; a
+         # file that cannot be read gives neither
+         rr_disproved = {}
+-        locked, release_record_error, err_bound = _read_release_record(rrp, rr_disproved)
++        timed_out, confirmed = set(), set()
++        locked, release_record_error, err_bound = _read_release_record(
++            rrp, rr_disproved, timed_out=timed_out, confirmed=confirmed)
+         # fix round 3 (owner 2026-12-20 8:19 AM; Beta R1 Q2, owner rule 2026-12-19 3:31 PM "released
+         # as not counted is never counted later"): the hold applies to the grades ALREADY in the
+         # file too, on every grading version, not only to this run's new lines. A counted line grade
+@@ -1888,7 +1928,7 @@ def grade_sealed_ledger(ledger_path, grades_path, grading_identity, grading_rows
+         # draw) is graded as usual
+         err_held = set()
+         if release_record_error:
+-            err_keys = {_grade_target_key(g) for g in existing} - locked - {None}
++            err_keys = {_grade_target_key(g) for g in existing} - locked - confirmed - {None}
+             err_held = {k for k in err_keys
+                         if _could_be_named(k, existing, err_bound)}
+         # fix round 5 (Q1): the counted grades already in the file of an unsettled key are returned
+@@ -2007,7 +2047,8 @@ def grade_sealed_ledger(ledger_path, grades_path, grading_identity, grading_rows
+                     and _grade_target_key(g) in locked:
+                 g["recorded_only"] = True      # kept as evidence; governs nothing, counts nothing
+                 g["in_hit_rate"] = False
+-                g["recorded_only_why"] = "released as seal damaged, not counted"
++                g["recorded_only_why"] = (HELD_WHY_EXISTING if _grade_target_key(g) in timed_out
++                                          else "released as seal damaged, not counted")
+         new, notices_written, notice_failures = [], [], []
+         tail_closed = None
+         stamp = utc_now_z()
+@@ -2138,7 +2179,7 @@ def _release_line_stamp(o):
+     return max(ts) if ts else None
+ 
+ 
+-def _read_release_record(path, evidence=None):
++def _read_release_record(path, evidence=None, *, timed_out=None, confirmed=None):
+     """B133 fix round 1 (owner 2026-12-19 answer 3): ({(arm_id, date, session)} the release record
+     names as seal_damaged_not_counted, error or None). A missing file is no release (empty, no
+     error); a file that cannot be read gives the error text. Bad lines and the open tail are
+@@ -2221,6 +2262,14 @@ def _read_release_record(path, evidence=None):
+                     line_bad = True
+                     continue
+                 out.add(k)
++                if timed_out is not None and field == "not_counted" and x.get("state") == "WAIT_TIMEOUT":
++                    timed_out.add(k)
++        if confirmed is not None and not line_bad and o.get("wait_policy_sha256"):
++            # A readable timeout transaction also records the dispositions that stood.
++            arm, keys = o.get("primary_arm"), o.get("keys")
++            if isinstance(arm, str) and isinstance(keys, list):
++                confirmed.update((arm, k["date"], k["session"]) for k in keys
++                                 if isinstance(k, dict) and valid_target(k.get("date"), k.get("session")))
+         if evidence is not None and not line_bad:
+             for ek, ev in _release_line_evidence(o).items():
+                 evidence.setdefault(ek, ev)
+diff --git a/scripts/stage_release.py b/scripts/stage_release.py
+index 3c7901d..718b5cb 100644
+--- a/scripts/stage_release.py
++++ b/scripts/stage_release.py
+@@ -52,6 +52,11 @@ Modes (one at a time; --dry-run is the default):
+                 (PC.missing_disproved) is released on this call as seal damaged, not counted: the
+                 owner notice is written first, and the release lines name it and the checked grade.
+                 No grade call is needed before it; the grader writes the matching grade later.
++                Item 24 (owner 2026-12-19 12:06 and 12:14 PM; configs/release_wait.json, shipped on):
++                with the switch on, a draw that waits for its grade is told in the owner notices once
++                notice_after_seconds (24 h) have passed since its first publication, and released as
++                not counted (WAIT_TIMEOUT) after release_after_seconds (48 h). Both happen in a
++                --release call; nothing here calls it by itself. A checked result is never timed out.
+ 
+ Writes are for practice streams only: --source vault:<path> (the vault outside the root), a stream
+ lineage 'practice-<stream_id>-L<nnn>', and a root that holds no legacy alias daily3.json and is
+@@ -68,6 +73,8 @@ answers REAL_DISABLED before any stream file is opened. The owner lands that fil
+                         the owner's approval file from data/dataset_staging/approvals/;
+                         --backlog releases without grades. The delay and the arm come from the
+                         config, never from the command line.
++                        Item 24 acts here too, from the second release on; its settings come from
++                        configs/release_wait.json only.
+     RealStager.stage    the real stage, called in process by the scraper only. --real --stage on the
+                         command line stays REAL_WRITES_DISABLED.
+ In real mode every printed line passes _LastCheck: no version name or digest of an unreleased
+@@ -91,8 +98,11 @@ import sys
+ from dataclasses import dataclass, field
+ from datetime import datetime, timezone
+ from pathlib import Path
++from time import monotonic
++from types import SimpleNamespace
+ 
+ SCHEMA_DELAY = "tfm.e2e.release_delay.v1"
++SCHEMA_WAIT = "tfm.e2e.release_wait.v1"
+ EXIT_OK, EXIT_REFUSED, EXIT_NOT_READY = 0, 2, 3
+ REAL_CONFIG_REL = "configs/real_stream.json"           # landed by the owner by hand
+ 
+@@ -115,8 +125,10 @@ def build_parser():
+     ap.add_argument("--source", default=None, help="vault:<path> (--stage)")
+     ap.add_argument("--delay-config", default=None, help=f"JSON {{schema: {SCHEMA_DELAY}, "
+                     "release_delay_seconds}} (--release, and --dry-run readiness)")
+-    ap.add_argument("--primary-arm", default=None, help="the declared primary arm whose grade "
+-                    "must exist (required by --release; row B133 fix round 1)")
++    ap.add_argument("--release-wait-config", help=f"JSON policy ({SCHEMA_WAIT}): enabled, "
++                    "notice_after_seconds and release_after_seconds; defaults to configs/release_wait.json")
++    ap.add_argument("--primary-arm", default=None, help="the declared primary arm (required by "
++                    "--release and when activating release wait)")
+     return ap
+ 
+ 
+@@ -137,8 +149,10 @@ if str(_REPO) not in sys.path:
+ import pool_contract as PC                                     # noqa: E402
+ from miner.dataset_authority import (                          # noqa: E402
+     POINTER_MANIFEST_NAME, LEGACY_ALIAS_NAME, VERSION_FILENAME_RE, resolve_pointer,
+-    DatasetAuthorityError, _read_pointer_manifest_once, _frozen_from_pointer_manifest,
+-    _validate_pointer_document)
++    DatasetAuthorityError, PointerValidationError, _read_pointer_manifest_once,
++    _frozen_from_pointer_manifest, _validate_pointer_document, read_pointer_manifest)
++RP = PC._release_helper("release_publication")
++staged_label = PC._release_helper("staged_label").staged_label
+ 
+ CANDIDATE_POINTER_NAME = "daily3_candidate.json"
+ OUTCOME_KNOWN_REL = "predictions/outcome_known.jsonl"
+@@ -166,6 +180,27 @@ class NotReady(Exception):
+     """The step cannot run yet (exit 3)."""
+ 
+ 
++class EvidenceFault(Refused):
++    told = False                               # True once the owner notice of it was asked for
++
++    def __init__(self, reason_code, file_role, message):
++        super().__init__(message)
++        self.reason_code = reason_code
++        self.file_role = file_role
++
++
++class ClockFault(EvidenceFault):
++    """A stored timestamp is ahead of the observed clock."""
++
++
++@contextlib.contextmanager
++def _file_evidence(reason, role):
++    try:
++        yield
++    except (OSError, RP.EvidenceError) as exc:
++        raise EvidenceFault(reason, role, str(exc)) from exc
++
++
+ @dataclass(frozen=True)
+ class RealReleaseSettings:
+     """What a real release or stage needs besides the binding (load_real_binding fills it)."""
+@@ -344,7 +379,8 @@ def stream_paths(root):
+     return {"root": r, "current": r / POINTER_MANIFEST_NAME, "candidate": r / CANDIDATE_POINTER_NAME,
+             "known": r / OUTCOME_KNOWN_REL, "grades": r / POOL_GRADES_REL,
+             "release": r / RELEASE_RECORD_REL, "lock": r / STAGE_LOCK_REL,
+-            "notices": r / OWNER_NOTICES_REL}
++            "notices": r / OWNER_NOTICES_REL, "publication": r / RP.PUBLICATION_NAME,
++            "ledger": r / "predictions/sealed_pools.jsonl"}
+ 
+ 
+ def guard_root(root, stream_id):
+@@ -400,7 +436,7 @@ def _own_part(path):
+ 
+ def _check_stream_files(p, *, parts, real=False):
+     """`parts`, a list, takes the names that _own_part finds."""
+-    paths = [path for key, path in p.items() if key != "root"]
++    paths = [path for key, path in p.items() if key not in ("root", "ledger")]
+     paths += [PC.lock_path(p[key]) for key in ("lock", "known", "grades", "notices")]
+     paths.append(PC.lock_path(PC.intake_lock_path(p["known"])))
+     for path in paths:
+@@ -421,15 +457,25 @@ def _lineage_ok(lineage, stream_id):
+ def read_pointer(path, stream_id):
+     """Check the practice lineage in the same manifest snapshot used to verify the target."""
+     path = Path(path).absolute()
++    role = "candidate" if path.name == CANDIDATE_POINTER_NAME else "release"
++    try:
++        manifest, digest = _read_pointer_manifest_once(str(path))
++    except (DatasetAuthorityError, ValueError, OSError) as exc:
++        raise EvidenceFault(f"{role.upper()}_POINTER_INVALID", f"{role} pointer",
++                            f"pointer {path.name} does not resolve: {exc}") from exc
++    lineage = manifest.get("dataset_lineage_id")
++    if not _lineage_ok(lineage, stream_id):
++        raise EvidenceFault(f"{role.upper()}_POINTER_INVALID", f"{role} pointer",
++                            f"pointer {path.name}: lineage {lineage!r} is not "
++                            f"practice-{stream_id}-L<nnn>; v1 runs practice streams only")
+     try:
+-        manifest, manifest_sha = _read_pointer_manifest_once(str(path))
+-        lineage = manifest.get("dataset_lineage_id")
+-        if not _lineage_ok(lineage, stream_id):
+-            raise Refused(f"pointer {path.name}: lineage {lineage!r} is not "
+-                          f"practice-{stream_id}-L<nnn>; v1 runs practice streams only")
+-        return _frozen_from_pointer_manifest(str(path), manifest, manifest_sha, verify_record_count=True)
+-    except DatasetAuthorityError as e:
+-        raise Refused(f"pointer {path.name} does not resolve: {e}")
++        return _frozen_from_pointer_manifest(str(path), manifest, digest, verify_record_count=True)
++    except PointerValidationError as exc:
++        raise EvidenceFault(f"{role.upper()}_POINTER_INVALID", f"{role} pointer",
++                            f"pointer {path.name} does not resolve: {exc}") from exc
++    except (DatasetAuthorityError, ValueError, TypeError, KeyError) as exc:
++        raise EvidenceFault(f"{role.upper()}_VERSION_INVALID", f"{role} version file",
++                            f"pointer {path.name} does not resolve: {exc}") from exc
+ 
+ 
+ def _unique_pointer_fields(pairs):
+@@ -817,14 +863,29 @@ def do_dry_run(a):
+     say(f"[dry-run] stream {a.stream_id}: released version {cur.version_id}, "
+         f"{len(ckeys)} draws, frontier {_key_txt(last) if last else '-'}")
+     if not p["candidate"].exists():
+-        say("[dry-run] no candidate pointer; --stage would intake the next draw after the frontier")
++        try:
++            pending = _load_wait_policy(a) and _waiting_receipts(a, p, cur)
++        except (ValueError, OSError, Refused):
++            pending = None
++        if pending:
++            say("[dry-run] candidate pointer is missing for a waiting draw; --stage would intake it again")
++        else:
++            say("[dry-run] no candidate pointer; --stage would intake the next draw after the frontier")
+         return EXIT_OK
+     cand = read_pointer(p["candidate"], a.stream_id)
+     if cand.sha256 == cur.sha256:
+         say("[dry-run] candidate equals the release; --stage would intake the next draw")
+         return EXIT_OK
+     try:
+-        info = _release_checks(a, p, cur, cand)
++        policy = _load_wait_policy(a)
++        _policy_delay(a, policy)
++        publication = _publication_state(a, p, cur, policy, cand=cand)
++        clock = _publication_clock(a, p, cur, cand, *publication, write=False) if publication else None
++        info = _release_checks(a, p, cur, cand, policy=policy if clock else None, clock=clock)
++        if info["hard"]:
++            raise Refused("release blocked by grade or seal evidence")
++        if set(info["waiting"]) != set(info["timeouts"]):
++            raise NotReady("grade still waiting")
+         say(f"[dry-run] candidate {cand.version_id} is ready: --release would release "
+             f"{len(info['keys'])} draw(s): {', '.join(_key_txt(k) for k in info['keys'])}"
+             + (f"; {len(info['seal_damaged'])} seal-damaged key(s) as not counted, with the owner "
+@@ -862,17 +923,25 @@ def _write_candidate(p, cur, filename, body, count, first, last, published, note
+ def do_stage(a):
+     p = guard_root(a.root, a.stream_id)
+     vault = _vault_path(a.source, p["root"])
+-    read_pointer(p["current"], a.stream_id)        # refuse before the lock file is created
++    policy = _release_context(a, p)
++    cur = None
++    try:
++        cur = read_pointer(p["current"], a.stream_id)
++    except EvidenceFault as fault:
++        if policy:
++            _fault_notice(a, p, cur, fault, policy=policy)
++        raise
+     with PC.file_lock(p["lock"]):
+         cur = read_pointer(p["current"], a.stream_id)
+-        if p["candidate"].exists():
+-            cand = read_pointer(p["candidate"], a.stream_id)
+-            if cand.sha256 != cur.sha256:
+-                raise NotReady(f"candidate {cand.version_id} is not released yet; grade it and run "
+-                               "--release before staging the next draw")
+-        # Beta X-ITEM6 R1 Finding 3: finish the released pointer's own release record before
+-        # this stage replaces the candidate (after that, --release can no longer see it)
++        # Finish an already-moved release even if the delay cannot be loaded for this intake.
+         reconciled = _reconcile_release_record(p, cur)
++        try:
++            _policy_delay(a, policy, stage=True)
++            publication = _prepare_stage(a, p, cur, policy)
++        except EvidenceFault as fault:
++            if policy:
++                _fault_notice(a, p, cur, fault, policy=policy)
++            raise
+         rows, ckeys = _keys_of(cur.path)
+         last = max(ckeys, key=PC.time_order_key) if ckeys else None
+         # write-ahead: t_req, intent, vault read, known line, fsync -- all inside the intake
+@@ -894,15 +963,18 @@ def do_stage(a):
+                           "value-bearing was written")
+         stamp, published = _stamp(pub_t)
+         body, sha, version_id, filename = _version_of(rows + [row], stamp)
+-        _write_new_file(p["root"] / filename, body)
++        version_path = p["root"] / filename
++        if not (publication and version_path.is_file() and version_path.read_bytes() == body):
++            _write_new_file(version_path, body)
+         keys_all = ckeys + [key]
+         first = min(keys_all, key=PC.time_order_key)
+         _write_candidate(p, cur, filename, body, len(rows) + 1, first, key, published,
+                          {"k3_stage_run_id": info["run_id"], "source": f"practice:{a.stream_id}",
+-                          "outcome_known_utc": info["known_utc"]})
++                          "outcome_known_utc": info["known_utc"], **_wait_marks(publication)})
+         chk = read_pointer(p["candidate"], a.stream_id)
+         if chk.sha256 != sha:
+             raise Refused("the candidate pointer does not resolve to the version just written")
++        _start_clock(a, p, cur, chk, policy, publication)
+     if reconciled:
+         say(f"[stage] recovered the release record of {cur.version_id} before staging")
+     say(f"[stage] staged {_key_txt(key)} as candidate {version_id} (known_utc {info['known_utc']}"
+@@ -911,6 +983,41 @@ def do_stage(a):
+     return EXIT_OK
+ 
+ 
++def _prepare_stage(a, p, cur, policy):
++    if p["candidate"].exists():
++        cand = read_pointer(p["candidate"], a.stream_id)
++        if cand.sha256 != cur.sha256:
++            publication = _publication_state(a, p, cur, policy, cand=cand)
++            if publication:
++                _publication_clock(a, p, cur, cand, *publication, write=True)
++            raise NotReady(f"candidate {cand.version_id} is not released yet; grade it and run "
++                           "--release before staging the next draw")
++    return _open_publication(a, p, cur, policy)
++
++
++def _open_publication(a, p, cur, policy):
++    """The publication record of a stream whose next stage runs under the wait policy, or None."""
++    publication = _publication_state(a, p, cur, policy)
++    if publication and publication[1] and not publication[2]:
++        _save_publication(p, publication[0])
++    return publication
++
++
++def _wait_marks(publication):
++    """What a candidate pointer carries when its wait is timed."""
++    return {"release_wait": True, "release_wait_arm": publication[0]["primary_arm"]} if publication else {}
++
++
++def _start_clock(a, p, cur, cand, policy, publication):
++    """The first publication receipt of the candidate just written (caller holds the stage lock)."""
++    if publication:
++        try:
++            _publication_clock(a, p, cur, cand, *publication, write=True)
++        except EvidenceFault as fault:
++            _fault_notice(a, p, cur, fault, policy=policy, cand=cand)
++            raise
++
++
+ class _Waits(NotReady):
+     """The real stage cannot run now; nothing was written."""
+ 
+@@ -1013,15 +1120,24 @@ class RealStager:
+                 raise Refused("LABEL_IN_USE")          # row B201
+             if req.image_look() != CLEAR:
+                 raise _Waits("IMAGE_RUNNING_OR_NOT_KNOWN")
++            # item 24: from the second release on, a waiting real draw is timed. The first is the owner's
++            wait = SimpleNamespace(stream_id=binding.stream_id, primary_arm=binding.settings.primary_arm)
++            policy = _release_context(wait, p, cur) if _has_released(p) else None
++            publication = _open_publication(wait, p, cur, policy)
+             if left is None:
+                 _write_new_file(p["root"] / filename, body)
++            marks = _wait_marks(publication)
++            if marks and left is not None:      # nobody could grade it before this pointer is there
++                marks["release_wait_from"] = PC.utc_now_z()
+             _write_candidate(p, cur, filename, body, len(rows) + len(new), PC.draw_key(rows[0]),
+                              PC.draw_key(new[-1]), published,
+                              {"source": f"fetch:{req.run_id}", "outcome_known_utc": known_text,
+                               "stage_report_sha256": req.stage_report_sha256,
+-                              "stage_report_path": report})
+-            if read(p["candidate"])[0].sha256 != sha:
++                              "stage_report_path": report, **marks})
++            chk = read(p["candidate"])[0]
++            if chk.sha256 != sha:
+                 raise Refused("REAL_STATUS_INVALID")
++            _start_clock(wait, p, cur, chk, policy, publication)
+         return "STAGED", version_id
+ 
+     @staticmethod
+@@ -1042,19 +1158,344 @@ class RealStager:
+         return None
+ 
+ 
+-def _load_delay(path):
++def _load_delay(path, *, stage=False):
++    role = "delay settings file"
+     if not path:
+-        raise Refused("--release needs --delay-config <file> (the stream's committed delay)")
++        option = "--stage with release wait enabled" if stage else "--release"
++        raise EvidenceFault("RELEASE_DELAY_INVALID", role,
++                            f"{option} needs --delay-config <file> (the stream's committed delay)")
+     raw = Path(path).read_bytes()
+     try:
+         o = json.loads(raw.decode("ascii"))
+-    except (ValueError, UnicodeDecodeError) as e:
+-        raise Refused(f"delay config {path}: not JSON ({e})")
+-    s = o.get("release_delay_seconds") if isinstance(o, dict) else None
+-    if not isinstance(o, dict) or o.get("schema") != SCHEMA_DELAY or not PC._is_int(s) or s < 0:
+-        raise Refused(f"delay config {path}: needs schema {SCHEMA_DELAY} and an int "
+-                      "release_delay_seconds >= 0")
+-    return s, PC.sha256_bytes(raw)
++    except ValueError as exc:
++        raise EvidenceFault("RELEASE_DELAY_INVALID", role, f"delay config {path}: not JSON ({exc})") from exc
++    seconds = o.get("release_delay_seconds") if isinstance(o, dict) else None
++    if not PC._is_int(seconds) or seconds < 0 or o.get("schema") != SCHEMA_DELAY:
++        raise EvidenceFault("RELEASE_DELAY_INVALID", role,
++                            f"delay config {path}: needs schema {SCHEMA_DELAY} and an int "
++                            "release_delay_seconds >= 0")
++    return seconds, PC.sha256_bytes(raw)
++
++
++def _load_wait_policy(a):
++    explicit = getattr(a, "release_wait_config", None)
++    path = Path(explicit or _REPO / "configs/release_wait.json")
++    if not RP.regular_file(path):
++        if explicit:
++            raise EvidenceFault("RELEASE_WAIT_SETTINGS_MISSING", "release-wait settings file",
++                                f"release wait policy {path.name} does not exist")
++        return None
++    raw = path.read_bytes()
++    try:
++        o = json.loads(raw)
++    except ValueError:
++        raise Refused(f"release wait policy {path.name} is not readable JSON") from None
++    if not isinstance(o, dict) or o.get("schema") != SCHEMA_WAIT or type(o.get("enabled")) is not bool:
++        raise Refused(f"release wait policy {path.name} has an invalid schema or enabled switch")
++    if not o["enabled"]:
++        return None
++    notice, release = o.get("notice_after_seconds"), o.get("release_after_seconds")
++    if not PC._is_int(notice) or not PC._is_int(release) or not 0 < notice < release:
++        raise Refused(f"release wait policy {path.name} requires positive seconds, with notice before timeout")
++    return {"notice": notice, "timeout": release, "sha256": PC.sha256_bytes(raw)}
++
++
++def _policy_delay(a, policy, *, stage=False):
++    if policy:
++        role = "delay settings file"
++        try:
++            delay, _ = _load_delay(a.delay_config, stage=stage)
++        except OSError as exc:
++            raise EvidenceFault("RELEASE_DELAY_INVALID", role, f"{type(exc).__name__}: {exc}") from exc
++        if delay > policy["timeout"]:
++            raise EvidenceFault("RELEASE_DELAY_EXCEEDS_TIMEOUT", "delay settings file",
++                                "ordinary release delay exceeds the release wait timeout")
++
++
++def _known_clock_records(path):
++    if not RP.regular_file(path):
++        return
++    closed, _tail = PC._jsonl_closed_lines(path)
++    for _, line in closed:
++        try:
++            row = json.loads(line)
++        except (ValueError, RecursionError):
++            continue
++        if isinstance(row, dict):
++            yield row
++
++
++def _waiting_receipts(a, p, cur):
++    doc = RP.read_publications(p["publication"], a.stream_id, cur.dataset_lineage_id)
++    released = set(_keys_of(cur.path)[1])
++    return {tuple(k.split("/")): receipt for k, receipt in doc["receipts"].items()
++            if tuple(k.split("/")) not in released}
++
++
++def _fault_notice(a, p, cur, fault, *, policy=None, cand=None, key=None):
++    fault.told = True
++    lineage = cur.dataset_lineage_id if cur else None
++    pending = {}
++    if cur:
++        try:
++            pending = _waiting_receipts(a, p, cur)
++        except (ValueError, OSError, Refused):
++            pass
++    targets = {k: r["version_id"] for k, r in pending.items()}
++    try:
++        ptr = read_pointer_manifest(str(p["candidate"]))
++        if not cur or ptr["sha256"] != cur.sha256:
++            date, session = PC.draw_key(ptr["last_draw"])
++            if PC.valid_target(date, session):
++                targets[(date, session)] = ptr["version_id"]
++            if not lineage and _lineage_ok(ptr.get("dataset_lineage_id"), a.stream_id):
++                lineage = ptr["dataset_lineage_id"]
++    except (DatasetAuthorityError, ValueError, OSError, TypeError, KeyError, AttributeError):
++        pass
++    if cand is not None and key is not None:
++        targets[key] = cand.version_id
++    code = "RELEASE_CLOCK_FAULT" if isinstance(fault, ClockFault) else "RELEASE_EVIDENCE_FAULT"
++    for target in ([key] if key is not None else sorted(targets) or [None]):
++        try:
++            label = staged_label(targets.get(target))
++        except ValueError:
++            label = None
++        RP.write_notice(p["notices"], code, stream=a.stream_id, lineage=lineage, now=PC.utc_now_z(),
++                        key=target, reason_code=fault.reason_code, file_role=fault.file_role,
++                        staged_label=label)
++    if pending and policy and fault.file_role != "owner notice log":
++        _tell_hard_hold(a, p, cur, pending, policy, fault.reason_code)
++
++
++def _release_context(a, p, cur=None):
++    try:
++        return _load_wait_policy(a)
++    except (ValueError, OSError, RecursionError, Refused) as exc:
++        if cur is None:
++            try:
++                cur = read_pointer(p["current"], a.stream_id)
++            except Refused:
++                pass
++        fault = exc if isinstance(exc, EvidenceFault) else EvidenceFault(
++            "RELEASE_WAIT_SETTINGS_INVALID", "release-wait settings file", str(exc))
++        _fault_notice(a, p, cur, fault)
++        if isinstance(exc, EvidenceFault):
++            raise
++        return None
++
++
++def _publication_state(a, p, cur, policy, *, cand=None):
++    if not policy:
++        return None
++    path = p["publication"]
++    empty = dict(schema=RP.PUBLICATION_SCHEMA, active=False, stream_id=a.stream_id,
++                 dataset_lineage_id=cur.dataset_lineage_id, receipts={})
++    try:
++        exists = RP.regular_file(path)
++        doc = RP.read_publications(path, a.stream_id, cur.dataset_lineage_id) if exists else empty
++        damaged = False
++    except (RP.EvidenceError, OSError):
++        exists, doc, damaged = False, empty, True
++    notes = {}
++    if cand:
++        notes = json.loads(_verified_candidate_bytes(p, cand)).get("notes")
++        notes = notes if isinstance(notes, dict) else {}
++        marked = notes.get("release_wait") is True
++        released = {"/".join(k) for k in _keys_of(cur.path)[1]}
++        pending = bool(doc["receipts"].keys() - released)
++        if not marked and notes.get("k3_stage_run_id") and not pending:
++            return None  # This candidate was staged with the switch off.
++        earlier = not pending and _earlier_version(p, cur, cand)
++        if not doc["active"] and not (marked or damaged or earlier):
++            return None  # First activation with an outstanding legacy candidate.
++        recover = not pending and (not exists or marked or earlier)
++    else:
++        recover = not exists and any(
++            VERSION_FILENAME_RE.fullmatch(x.name) and x.name[7:28] > cur.version_id[7:28]
++            for x in p["root"].iterdir())
++    activate = not doc["active"]
++    if activate:
++        arm = notes.get("release_wait_arm", a.primary_arm)
++        if not isinstance(arm, str) or not arm.strip():
++            raise Refused("activating release wait needs the declared --primary-arm")
++        doc.update(active=True, primary_arm=arm)
++    return doc, activate, recover, damaged
++
++
++def _earlier_version(p, cur, cand):
++    return any(VERSION_FILENAME_RE.fullmatch(path.name) and
++               cur.version_id[7:28] < path.name[7:28] < cand.version_id[7:28]
++               for path in p["root"].iterdir())
++
++
++def _save_publication(p, doc):
++    try:
++        if not p["publication"].is_dir():
++            _replace_file(p["publication"], (PC.canonical_json(doc) + "\n").encode("ascii"))
++            return True
++    except OSError as exc:
++        raise EvidenceFault("PUBLICATION_WRITE_FAILED", "publication record", str(exc)) from exc
++    return False
++
++
++def _verified_candidate_bytes(p, cand):
++    with _file_evidence("CANDIDATE_POINTER_INVALID", "candidate pointer"):
++        data = p["candidate"].read_bytes()
++    if PC.sha256_bytes(data) != cand.manifest_sha256:
++        raise EvidenceFault("CANDIDATE_POINTER_CHANGED", "candidate pointer",
++                            "candidate pointer changed after verification")
++    return data
++
++
++def _publication_clock(a, p, cur, cand, doc, activate, recover, damaged, *, write):
++    keys = _candidate_keys(cur, cand)
++    pub = PC.parse_utc(cand.published_utc)
++    notes = json.loads(_verified_candidate_bytes(p, cand)).get("notes")
++    # a version file that a kill left behind is older than its pointer: the pointer says from when
++    start = PC.parse_utc(notes.get("release_wait_from", cand.published_utc)) if isinstance(notes, dict) else pub
++    if (pub is None or not cand.version_id.startswith("daily3-" + _stamp(pub)[0] + "Z-")
++            or start is None or start < pub):
++        raise EvidenceFault("CANDIDATE_PUBLICATION_TIME_INVALID", "candidate pointer",
++                            "candidate publication time does not match its version stamp")
++    released = set(_keys_of(cur.path)[1])
++    pending = {tuple(k.split("/")) for k in doc["receipts"]} - released
++    if pending and pending != set(keys):
++        raise EvidenceFault("CANDIDATE_KEYS_CHANGED", "candidate version file",
++                            "replacement changes the keys in the first publication receipt")
++    originals = {}
++    replacement_rows = None
++
++    def verify_replacement(first, key):
++        nonlocal replacement_rows
++        version = first["version_id"]
++        if version not in originals:
++            try:
++                old_file = p["root"] / (version + ".json")
++                if old_file.resolve().parent != p["root"] or not RP.regular_file(old_file):
++                    raise ValueError
++                first_pub = RP.version_time(version)
++                if first_pub > pub:
++                    raise ValueError
++                raw = old_file.read_bytes()
++                if PC.sha256_bytes(raw) != first["dataset_sha256"]:
++                    raise ValueError
++                originals[version] = {PC.draw_key(row): row for row in json.loads(raw)}
++            except (OSError, ValueError, TypeError, KeyError, AttributeError, RuntimeError):
++                raise EvidenceFault("FIRST_PUBLICATION_CONFLICT", "publication record",
++                                    "replacement cannot verify the first publication") from None
++        if replacement_rows is None:
++            replacement_rows = {PC.draw_key(r): r for r in PC.load_rows(cand.path)}
++        if originals[version].get(key) != replacement_rows[key]:
++            raise EvidenceFault("CANDIDATE_DRAW_CHANGED", "candidate version file",
++                                "replacement changes the draw in the first publication receipt")
++
++    known = PC.OutcomeKnown(p["known"]) if recover else None
++    clock, recovered = {}, {}
++    for key in keys:
++        receipt = {"published_utc": cand.published_utc, "version_id": cand.version_id,
++                   "dataset_sha256": cand.sha256}
++        if start > pub:
++            receipt.update(published_utc=_stamp(start)[1], clock_source="pointer")
++        if recover:
++            intake = known.known(key)
++            if intake is None:
++                at = PC.parse_utc(PC.utc_now_z())
++                source = "loss"
++            else:
++                at, source = intake, "intake"
++            # Intake is recorded before publication. A loss can never make the clock older
++            # than the publication we can still verify, including an outside replacement.
++            receipt.update(published_utc=_stamp(max(start, at))[1], clock_source=source)
++            recovered[key] = source
++        with _file_evidence("PUBLICATION_RECEIPT_INVALID", "publication record"):
++            clock[key] = RP.record_publication(doc, key, receipt, verify_replacement)
++    if write:
++        with _file_evidence("CANDIDATE_POINTER_UNREADABLE", "candidate pointer"):
++            PC._fsync_file_strict(p["candidate"])
++            PC._fsync_dir_strict(p["candidate"])
++        for key, source in recovered.items():
++            reason = "PUBLICATION_RECOVERED_FROM_INTAKE" if source == "intake" else "PUBLICATION_CLOCK_RESTARTED"
++            _fault_notice(a, p, cur, EvidenceFault(reason, "publication record", ""), cand=cand, key=key)
++            if source == "loss":
++                _fault_notice(a, p, cur, EvidenceFault("INTAKE_RECEIPT_MISSING", "intake log", ""),
++                              cand=cand, key=key)
++        if damaged and not recover:
++            _fault_notice(a, p, cur, EvidenceFault(
++                "PUBLICATION_RECORD_DAMAGED", "publication record", ""), cand=cand)
++        if activate or not pending:
++            if not _save_publication(p, doc) and "loss" in recovered.values():
++                # A restarted clock must survive this call before it can expire.
++                raise EvidenceFault("PUBLICATION_WRITE_FAILED", "publication record",
++                                    "cannot save the restarted publication clock")
++        else:
++            with _file_evidence("PUBLICATION_READ_FAILED", "publication record"):
++                PC._fsync_file_strict(p["publication"])
++                PC._fsync_dir_strict(p["publication"])
++    return clock
++
++
++def _candidate_keys(cur, cand):
++    if cand.dataset_lineage_id != cur.dataset_lineage_id or cand.predecessor_sha256 != cur.sha256:
++        raise EvidenceFault("CANDIDATE_SUCCESSOR_INVALID", "candidate pointer",
++                            f"candidate {cand.version_id} is not the same-lineage successor of the "
++                            f"release {cur.version_id}")
++    crow, ckeys = _keys_of(cur.path)
++    nrow, nkeys = _keys_of(cand.path)
++    by = {PC.draw_key(r): r for r in nrow}
++    if len(by) != len(nrow) or any(by.get(PC.draw_key(r)) != r for r in crow):
++        raise EvidenceFault("CANDIDATE_HISTORY_CHANGED", "candidate version file",
++                            f"candidate {cand.version_id} does not keep every released row unchanged")
++    new = sorted(set(nkeys) - set(ckeys), key=PC.time_order_key)
++    if not new:
++        raise EvidenceFault("CANDIDATE_ADDS_NO_DRAW", "candidate version file",
++                            f"candidate {cand.version_id} adds no draw")
++    return new
++
++
++def _check_clock(p, now, cand, clock, entries, receipts):
++    stamps = {
++        ("CLOCK_BEHIND_CANDIDATE", "candidate version file"): [PC.parse_utc(cand.published_utc)],
++        ("CLOCK_BEHIND_PUBLICATION", "publication record"): [
++            PC.parse_utc(r["published_utc"]) for r in clock.values()],
++        ("CLOCK_BEHIND_SEAL_RECEIPTS", "seal receipts"): [PC.parse_utc(t) for t in receipts.values()],
++        ("CLOCK_BEHIND_LEDGER", "ledger"): [
++            PC.parse_utc(entry[2].get("generated_at_utc")) for entry in entries if entry[2] is not None],
++        ("CLOCK_BEHIND_INTAKE", "intake log"): [],
++        ("CLOCK_BEHIND_RELEASE", "release record"): [
++            PC._release_line_stamp(row) for row in _release_lines(p["release"])],
++    }
++    try:
++        for row in _known_clock_records(p["known"]):
++            field = {PC.SCHEMA_OUTCOME_KNOWN: "known_utc",
++                     PC.SCHEMA_OUTCOME_KNOWN_INTENT: "t_req"}.get(row.get("schema"))
++            if field:
++                stamps[("CLOCK_BEHIND_INTAKE", "intake log")].append(PC.parse_utc(row.get(field)))
++    except (OSError, RP.EvidenceError):
++        if not all(r.get("clock_source") == "loss" for r in clock.values()):
++            raise EvidenceFault("INTAKE_LOG_UNREADABLE", "intake log", "outcome-known log cannot be read")
++    for (reason, role), times in stamps.items():
++        if any(t is not None and now < t for t in times):
++            raise ClockFault(reason, role, f"UTC is earlier than a timestamp in the {role}")
++
++
++def _wait_notice(a, p, cur, receipt, key, reason, *, require_existing=False):
++    try:
++        return RP.write_notice(
++            p["notices"], "RELEASE_WAITING", stream=a.stream_id, lineage=cur.dataset_lineage_id,
++            now=PC.utc_now_z(), key=key, require_existing=require_existing, wait_reason=reason,
++            first_published_utc=receipt["published_utc"], staged_label=staged_label(receipt["version_id"]),
++            message="The candidate draw is still waiting for release.")
++    except FileNotFoundError:
++        raise  # Pending recovery may not recreate its original notice.
++    except OSError as exc:
++        raise EvidenceFault("WAITING_NOTICE_INVALID", "owner notice log", str(exc)) from exc
++
++
++def _tell_hard_hold(a, p, cur, clock, policy, reason):
++    now = PC.parse_utc(PC.utc_now_z())
++    for key, receipt in clock.items():
++        if (now - PC.parse_utc(receipt["published_utc"])).total_seconds() >= policy["notice"]:
++            _wait_notice(a, p, cur, receipt, key, reason)
+ 
+ 
+ # row B133: which governing grade states let a key be released. Owner 2026-12-10 19:33 (seal
+@@ -1067,19 +1508,22 @@ RELEASE_WITH_NOTICE = (PC.ERROR_SEAL_DAMAGED, PC.ERROR_MALFORMED)
+ 
+ 
+ 
+-def _require_known(p, new):
+-    """Every new key has an outcome-known line. Returns the times."""
++def _require_known(p, new, can_restart=frozenset()):
++    """Every new key has an outcome-known line. Returns the times. A key of `can_restart` (item 24:
++    its receipts were lost and its clock was started again) may have none: its time is None."""
+     known = PC.OutcomeKnown(p["known"])
+-    if known.error:
+-        raise Refused(f"outcome-known log cannot be read ({known.error[:120]})")
+-    nk = [k for k in new if known.known(k) is None]
++    if known.error and can_restart != set(new):
++        raise EvidenceFault("INTAKE_LOG_UNREADABLE", "intake log",
++                            f"outcome-known log cannot be read ({known.error[:120]})")
++    nk = [k for k in new if known.known(k) is None and k not in can_restart]
+     if nk:
+-        raise Refused(f"no outcome-known line for {', '.join(_key_txt(k) for k in nk)} "
+-                      "(the intake order cannot be shown)")
++        raise EvidenceFault("INTAKE_RECEIPT_MISSING", "intake log",
++                            f"no outcome-known line for {', '.join(_key_txt(k) for k in nk)} "
++                            "(the intake order cannot be shown)")
+     return [known.known(k) for k in new]
+ 
+ 
+-def _release_checks(a, p, cur, cand):
++def _release_checks(a, p, cur, cand, *, policy=None, clock=None):
+     """Every check of --release; raises Refused or NotReady; returns the release facts."""
+     if not (a.primary_arm or "").strip():
+         # B133 fix round 2 (owner 2026-12-19 10:41 PM item 12, attack s443a A8): an arm that is
+@@ -1090,23 +1534,27 @@ def _release_checks(a, p, cur, cand):
+         raise Refused("--release needs --primary-arm <arm> (the arm Chapter 13 grades with "
+                       "--sealed-arm): without it another arm's grade lines, which Chapter 13 does "
+                       "not settle, would hold the release for ever (row B133, owner 2026-12-19)")
+-    if cand.dataset_lineage_id != cur.dataset_lineage_id or cand.predecessor_sha256 != cur.sha256:
+-        raise Refused(f"candidate {cand.version_id} is not the same-lineage successor of the "
+-                      f"release {cur.version_id}")
+-    crow, ckeys = _keys_of(cur.path)
+-    nrow, nkeys = _keys_of(cand.path)
+-    by = {PC.draw_key(r): r for r in nrow}
+-    if len(by) != len(nrow) or any(by.get(PC.draw_key(r)) != r for r in crow):
+-        raise Refused(f"candidate {cand.version_id} does not keep every released row unchanged")
+-    new = sorted(set(nkeys) - set(ckeys), key=PC.time_order_key)
+-    if not new:
+-        raise Refused(f"candidate {cand.version_id} adds no draw")
+-    _require_known(p, new)
+-    grades, _torn = PC._read_grades_ex(p["grades"], warn=False)
++    new = _candidate_keys(cur, cand)
++    can_restart = {k for k in new if clock and clock[k].get("clock_source") == "loss"}
++    known = _require_known(p, new, can_restart)
++    try:
++        if policy:
++            RP.regular_file(p["grades"])
++        grades, torn = PC._read_grades_ex(p["grades"], warn=False)
++    except (ValueError, OSError, TypeError) as exc:
++        if policy:
++            raise EvidenceFault("GRADE_FILE_UNREADABLE", "grade file",
++                                f"grade evidence cannot be read ({type(exc).__name__})") from None
++        raise
++    if policy and any(not isinstance(g, dict) for g in grades):
++        raise EvidenceFault("GRADE_FILE_INVALID", "grade file", "grade evidence is torn or invalid")
+     # row B193 fix round 1 (item 2): the grader's loss-seen evidence lines are not grades
+     grades = [x for x in grades if not PC.is_loss_seen_line(x)]
++    if policy:
++        grades = [g for g in grades if isinstance(g.get("target"), dict)]
+     # M1 item 6: --real --release --backlog releases without grades (REV9 5.5), and only that does.
+-    # Item 24's wait for a missing grade belongs to the graded route: here, where `missing` is asked.
++    # Item 24's wait for a missing grade belongs to the graded route: do_release hands no policy here
++    # for a backlog release.
+     to_grade = [] if getattr(a, "backlog", False) else new
+     refs, missing = [], []
+     for k in to_grade:
+@@ -1120,18 +1568,32 @@ def _release_checks(a, p, cur, cand):
+         else:
+             refs += [{"grade_key": x.get("grade_key"), "state": x.get("state"), "arm_id": x.get("arm_id")}
+                      for x in g]
+-    if missing:
++    if missing and not policy:
+         raise NotReady(f"no grade line made against candidate {cand.version_id} for "
+                        f"{', '.join(_key_txt(k) for k in missing)}"
+                        f"{' (arm ' + a.primary_arm + ')' if a.primary_arm else ''}; grade before release")
+     # row B133: the governing grade per new key and arm decides (RELEASE_STATES)
+     damaged, unsettled, not_counted, disproved = [], [], [], []
++    waiting, hard = {}, {}
+     for k in to_grade:
+         # fix round 2 (owner 2026-12-19 10:41 PM item 8): the same list Chapter 13 hands
+         # governing_grade (every grade line, file order, for the key and the primary arm on the
+         # candidate's grading version)
+-        g = PC.governing_grade(PC.key_grade_lines(grades, k[0], k[1], a.primary_arm,
+-                                                  cand.version_id, cand.sha256))
++        lines = PC.key_grade_lines(grades, k[0], k[1], a.primary_arm, cand.version_id, cand.sha256)
++        if policy:
++            allowed = RELEASE_WITH_NOTICE + RELEASE_STATES + RP.WAIT_STATES + (PC.SUPERSEDED,)
++            if any(line.get("schema") != PC.SCHEMA_GRADE or line.get("state") not in allowed
++                   or line.get("state") is None
++                   or (line.get("ledger_line") is not None and not PC._is_int(line["ledger_line"]))
++                   for line in lines):
++                hard[k] = "UNKNOWN_STATE"
++                continue
++            if any(line.get("grading_version_id") == cand.version_id
++                   and line.get("grading_dataset_sha256") != cand.sha256
++                   and PC._grade_target_key(line) == (a.primary_arm, *k) for line in grades):
++                hard[k] = "CONFLICTING_GRADE_VERSION"
++                continue
++        g = PC.governing_grade(lines)
+         st = g.get("state") if g else None
+         if st == PC.ERROR_MISSING:
+             # row B193: 'missing' is disproved once a checked grade of another version shows the
+@@ -1153,12 +1615,22 @@ def _release_checks(a, p, cur, cand):
+             damaged.append(g)
+         elif st not in RELEASE_STATES:
+             unsettled.append(f"{_key_txt(k)} arm {a.primary_arm}: {st or 'no governing grade'}")
++            if policy:
++                if any(PC._grade_target_key(line) == (a.primary_arm, *k)
++                       and PC.grade_shows_checked_seal(line) for line in grades):
++                    hard[k] = "CHECKED_FINAL_GRADE"
++                elif st in RP.WAIT_STATES:
++                    waiting[k] = st or "NO_GRADE_LINE"
++                else:
++                    hard[k] = "UNKNOWN_STATE"
+         if g is not None and st not in PC.IN_HIT_RATE and (st in RELEASE_WITH_NOTICE or st in RELEASE_STATES):
+             # fix round 3 (Beta R1 Q2; owner 2026-12-20 8:19 AM): every key released as not
+             # counted (its governing state is not GRADED_*), ERROR_MISSING included, whatever its
+             # notice eligibility: the release record's not_counted field holds it for good
+             not_counted.append({"arm_id": g.get("arm_id"), "date": k[0], "session": k[1], "state": st})
+-    if unsettled:
++    if policy and torn and (unsettled or hard):     # the cut line may be the grade that is missing
++        raise EvidenceFault("GRADE_FILE_INVALID", "grade file", "grade evidence is torn or invalid")
++    if unsettled and not policy:
+         raise NotReady(f"grade state not settled against candidate {cand.version_id} "
+                        f"({'; '.join(unsettled)}); grade the same candidate again once it is final")
+     rr_err = None
+@@ -1188,10 +1660,42 @@ def _release_checks(a, p, cur, cand):
+     if pub is None:
+         raise Refused(f"candidate {cand.version_id} has no usable published_utc")
+     wait = delay - (now - pub).total_seconds()
+-    if wait > 0:
++    eligible = wait <= 0
++    timeouts = {}
++    if policy and (waiting or hard):
++        waiting_targets = {(a.primary_arm, *k) for k in waiting}
++        relevant = [g for g in grades if PC._grade_target_key(g) in waiting_targets]
++        entries, receipts, damage = PC._read_seal_files(p["ledger"], PC.receipts_path(p["ledger"]), relevant)
++        _check_clock(p, now, cand, clock, entries, receipts)
++        for k in waiting:
++            if _seal_needs_grading(entries, receipts, damage, grades, (a.primary_arm, *k)):
++                hard[k] = "SEAL_EVIDENCE_NEEDS_GRADING"
++            elif eligible and (now - PC.parse_utc(clock[k]["published_utc"])).total_seconds() >= policy["timeout"]:
++                timeouts[k] = waiting[k]
++    if any(at is None and k not in waiting for k, at in zip(new, known)):
++        raise EvidenceFault("INTAKE_RECEIPT_MISSING", "intake log",
++                            "a graded release needs the outcome-known line")
++    if not eligible and not (waiting or hard):
+         raise NotReady(f"release delay {delay} s not passed ({wait:.0f} s left)")
+     return {"keys": new, "grade_refs": refs, "delay": delay, "delay_sha": delay_sha, "now": now,
+-            "seal_damaged": damaged, "not_counted": not_counted, "release_record_error": rr_err}
++            "seal_damaged": damaged, "not_counted": not_counted, "release_record_error": rr_err,
++            "waiting": waiting, "hard": hard, "timeouts": timeouts}
++
++
++def _seal_needs_grading(entries, receipts, damage, grades, key):
++    targets = {line: PC._line_key(record) for line, _, record, error in entries if not error}
++    graded_targets = {g.get("ledger_line"): PC._grade_target_key(g) for g in grades}
++    for finding in damage:
++        line = finding.get("ledger_line")
++        if finding["code"] == PC.DMG_RECEIPTS_LOST:
++            continue  # Unreceipted records are checked by target below.
++        if line is None or graded_targets.get(line, targets.get(line)) in (None, key):
++            reason = finding["code"]
++            role = "seal receipts" if reason == PC.DMG_RECEIPTS_UNREADABLE else "ledger"
++            raise EvidenceFault(reason, role, f"{role} evidence needs grading")
++    return any(not error and targets[line] == key
++               and ((line, digest) not in receipts or PC._check_shape(record, "live"))
++               for line, digest, record, error in entries)
+ 
+ 
+ def _reconcile_release_record(p, cur):
+@@ -1212,6 +1716,10 @@ def _reconcile_release_record(p, cur):
+     return True
+ 
+ 
++def _has_released(p):
++    return any(r.get("phase") == "released" and "kind" not in r for r in _release_lines(p["release"]))
++
++
+ class _RealRelease:
+     """What the release of the real stream does besides do_release's own steps."""
+ 
+@@ -1233,6 +1741,26 @@ class _RealRelease:
+                 self.successor(p, cur, cand)
+         return p
+ 
++    def tell_damage(self):
++        """Item 24 on a real stream: a refused release whose candidate cannot be read is told, at
++        once and after 24 hours. Off, or with a readable candidate: nothing."""
++        p = stream_paths(self.binding.root)
++        with contextlib.suppress(Refused, DatasetAuthorityError, OSError, ValueError):
++            policy = _load_wait_policy(self.a)
++            self.same_config()
++            self.binding.verify_root()
++            for name in ("lock", "notices", "publication"):
++                _isolated_file(p[name])
++            cur = self.read(p["current"])
++            if not policy or not os.path.lexists(p["candidate"]):
++                return
++            try:
++                self.read(p["candidate"])
++            except (Refused, DatasetAuthorityError, OSError, ValueError):
++                with PC.file_lock(p["lock"]):
++                    _fault_notice(self.a, p, cur, EvidenceFault(
++                        "CANDIDATE_INVALID", "candidate pointer or version file", ""), policy=policy)
++
+     def same_config(self):
+         if self.a.config_was_read:             # a binding handed in by Python has no file
+             _same_config(self.binding, _REPO)
+@@ -1268,9 +1796,9 @@ class _RealRelease:
+     def authorise(self, p, cur, cand):
+         """Caller holds the stage lock. The first release is the owner's: a backlog release with his
+         approval of exactly this candidate and its stage report. A later one takes no approval."""
+-        a, lines = self.a, _release_lines(p["release"])
++        a = self.a
+         given = a.owner_approval is not None or a.owner_approval_sha256 is not None
+-        self.first = not any(r.get("phase") == "released" and "kind" not in r for r in lines)
++        self.first = not _has_released(p)
+         self.facts = {"route": "backlog" if a.backlog else "graded",
+                       "real_stream_config_sha256": self.settings.real_config_sha256}
+         if self.first:
+@@ -1332,6 +1860,115 @@ class _RealRelease:
+         return lines[-1] if same else None
+ 
+ 
++def _move_release(a, p, cand, cand_bytes, decision, real=None):
++    _replace_file(p["current"], cand_bytes)
++    chk = (read_pointer if real is None else real.read)(p["current"], a.stream_id)
++    if chk.sha256 != cand.sha256 or chk.manifest_sha256 != cand.manifest_sha256:
++        raise Refused("the release pointer does not resolve to the candidate after the move")
++    _append_line(p["release"], dict(decision, phase="released", released_utc=PC.utc_now_z()))
++    if real is not None:
++        real.check.open_name(cand)
++
++
++def _pending_timeout(a, p, cur, cand, records):
++    """Resume the exact decision that made it to the release record."""
++    mine = [r for r in records if r.get("predecessor_sha256") == cur.sha256
++            and r.get("wait_policy_sha256")]
++    if not mine:
++        return None
++    if len(mine) != 1 or mine[0]["phase"] != "releasing":
++        raise RP.EvidenceError("timeout release has conflicting transactions")
++    decision = {k: v for k, v in mine[0].items() if k not in {"phase", "released_utc", "recovered"}}
++    keys = _candidate_keys(cur, cand)
++    if (decision["stream_id"] != a.stream_id or decision["primary_arm"] != a.primary_arm
++            or decision["dataset_lineage_id"] != cand.dataset_lineage_id
++            or decision["version_id"] != cand.version_id or decision["sha256"] != cand.sha256
++            or decision["published_utc"] != cand.published_utc
++            or decision["candidate_pointer_sha256"] != cand.manifest_sha256
++            or decision["keys"] != [dict(zip(("date", "session"), k)) for k in keys]):
++        raise RP.EvidenceError("pending timeout release does not match the candidate or the primary arm")
++    with _file_evidence("PUBLICATION_RECEIPT_INVALID", "publication record"):
++        doc = RP.read_publications(p["publication"], a.stream_id, cur.dataset_lineage_id)
++        if not all(f"{date}/{session}" in doc["receipts"] for date, session in keys):
++            raise RP.EvidenceError("pending timeout release is missing its first publication evidence")
++    clock = _publication_clock(a, p, cur, cand, doc, False, False, False, write=True)
++    entries = PC.read_ledger(p["ledger"])
++    _check_clock(p, PC.parse_utc(PC.utc_now_z()), cand, clock, entries,
++                 PC.read_receipts(PC.receipts_path(p["ledger"])))
++    timed_out = {(x["arm_id"], x["date"], x["session"]) for x in decision.get("not_counted", [])
++                 if x.get("state") == RP.WAIT_TIMEOUT}
++    observations = decision.get("wait_observations", [])
++    try:
++        observed_keys = {(decision["primary_arm"], o["date"], o["session"]) for o in observations}
++    except (KeyError, TypeError):
++        raise RP.EvidenceError("pending timeout release has invalid waiting observations") from None
++    if not timed_out or observed_keys != timed_out or len(observations) != len(timed_out):
++        raise RP.EvidenceError("pending timeout release has inconsistent waiting observations")
++    for obs in observations:
++        key = obs["date"], obs["session"]
++        notice = _wait_notice(a, p, cur, clock[key], key, obs["wait_reason"], require_existing=True)
++        if notice != obs["notice_key"]:
++            raise RP.EvidenceError("pending timeout release has an inconsistent notice reference")
++    for disposition in decision.get("seal_damaged_not_counted", []):
++        PC.append_owner_notice(p["notices"], {
++            "notice_key": disposition["notice_key"], "schema": PC.SCHEMA_OWNER_NOTICE,
++            "code": PC.NOTICE_SEAL_DAMAGED,
++            "target": {"date": disposition["date"], "session": disposition["session"]},
++        }, strict=True, require_existing=True)
++    PC._fsync_file_strict(p["release"])
++    PC._fsync_dir_strict(p["release"])
++    return decision
++
++
++def _timeout_history(p, cur, policy):
++    try:
++        records = _release_lines(p["release"])
++    except OSError:
++        return []
++    pending = [r for r in records if r.get("predecessor_sha256") == cur.sha256
++               and r.get("wait_policy_sha256")]
++    if pending and not policy:
++        raise EvidenceFault("TIMEOUT_POLICY_DISABLED", "release-wait settings file",
++                            f"{p['release'].name} contains a pending timeout decision; "
++                            "enable its policy to recover it")
++    if pending:
++        with _file_evidence("RELEASE_RECORD_INVALID", "release record"):
++            RP.regular_file(p["release"])
++            _, error, _ = PC._read_release_record(p["release"])
++            if error:
++                raise RP.EvidenceError(f"{p['release'].name}: {error}")
++        return records
++    return []
++
++
++def _release_without_move(a, p, cur, cand, real=None):
++    if (cand or real is None) and _reconcile_release_record(p, cur):   # real, no candidate: the stage does it
++        if real is not None:
++            real.check.open_name(cur)
++        say(f"[release] recovered the release record of {cur.version_id}")
++        return EXIT_OK
++    if cand:
++        say("[release] the candidate is already released; nothing to release")
++        return EXIT_OK
++    policy = _release_context(a, p, cur)
++    records = _timeout_history(p, cur, policy)
++    if policy:
++        try:
++            with _file_evidence("PUBLICATION_RECORD_INVALID", "publication record"):
++                pending = _waiting_receipts(a, p, cur)
++            if pending or records:
++                raise EvidenceFault("CANDIDATE_POINTER_MISSING", "candidate pointer",
++                                    f"{p['candidate'].name} is missing; retry --stage")
++            publication = _publication_state(a, p, cur, policy)
++            if publication[1] and not publication[2]:
++                _save_publication(p, publication[0])
++        except EvidenceFault as fault:
++            _fault_notice(a, p, cur, fault, policy=policy)
++            raise
++    say("[release] no candidate pointer; nothing to release")
++    return EXIT_OK
++
++
+ def do_release(a, real=None):
+     """One way through for both kinds of stream; `real` (a _RealRelease) swaps the pointer reader
+     and adds the real stream's own checks and record fields."""
+@@ -1340,38 +1977,100 @@ def do_release(a, real=None):
+     else:
+         p, read = real.admit(), real.read
+     read(p["current"], a.stream_id)        # refuse before the lock file is created
+-    with PC.file_lock(p["lock"]), contextlib.ExitStack() as grade_lock:
+-        if real is not None:
+-            real.same_config()
+-            _settle_real_paths(real.binding)
+-        cur = read(p["current"], a.stream_id)
+-        if not p["candidate"].exists():
+-            say("[release] no candidate pointer; nothing to release")
+-            return EXIT_OK
+-        cand = read(p["candidate"], a.stream_id)
+-        if real is not None and cand.sha256 != cur.sha256:
+-            real.successor(p, cur, cand)
+-            real.authorise(p, cur, cand)
+-        if cand.sha256 == cur.sha256:
+-            if _reconcile_release_record(p, cur):
+-                if real is not None:
+-                    real.check.open_name(cur)
+-                say(f"[release] recovered the release record of {cur.version_id}")
+-            else:
+-                say("[release] the candidate is already released; nothing to release")
+-            return EXIT_OK
+-        # fix round 3 (Beta R1 Q10; owner 2026-12-20 8:19 AM): the grade file's lock (the one the
+-        # grader holds while it reads the release record, grades and appends) is held from the
+-        # grade read in _release_checks through the durable 'releasing' line. A grade run either
+-        # finishes before that read (this release sees its grade) or starts after the 'releasing'
+-        # line (it sees the hold: its line grade of a key released as not counted is recorded only)
++    with PC.file_lock(p["lock"]):
++        cur = policy = None
++        try:
++            if real is not None:
++                real.same_config()
++                _settle_real_paths(real.binding)
++            cur = read(p["current"], a.stream_id)
++            if not p["candidate"].exists():
++                return _release_without_move(a, p, cur, None, real)
++            cand = read(p["candidate"], a.stream_id)
++            if cand.sha256 == cur.sha256:
++                return _release_without_move(a, p, cur, cand, real)
++            if real is not None:
++                real.successor(p, cur, cand)
++                real.authorise(p, cur, cand)
++            policy = _release_context(a, p, cur)
++            records = _timeout_history(p, cur, policy)
++            publication = None
++            if not getattr(a, "backlog", False):       # a backlog release waits for no grade
++                _policy_delay(a, policy)
++                publication = _publication_state(a, p, cur, policy, cand=cand)
++            return _release_candidate(a, p, cur, cand, policy if publication else None,
++                                      publication, records, real)
++        except EvidenceFault as fault:
++            if policy or fault.reason_code == "TIMEOUT_POLICY_DISABLED":
++                _fault_notice(a, p, cur, fault, policy=policy)
++            elif fault.file_role in ("release pointer", "release version file",
++                                     "candidate pointer", "candidate version file"):
++                policy = _release_context(a, p, cur)
++                if policy:
++                    _fault_notice(a, p, cur, fault, policy=policy)
++            raise
++        except (Refused, OSError, ValueError) as exc:
++            # Recovery requires its original waiting notice. Leave a lost notice log absent.
++            missing_notice = isinstance(exc, FileNotFoundError) and exc.filename == str(p["notices"])
++            if policy and not missing_notice:
++                _fault_notice(a, p, cur, EvidenceFault(
++                    "RELEASE_RECORD_OR_TRANSACTION_INVALID", "release record", str(exc)))
++            raise
++
++
++def _candidate_bytes(p, cand, real):
++    return _verified_candidate_bytes(p, cand) if real is None else real.pointer_bytes(p, cand)
++
++
++def _release_candidate(a, p, cur, cand, policy, publication, records, real=None):
++    with contextlib.ExitStack() as grade_lock:
++        # Grade rechecks, notices and the durable hold share the grader's serialization.
++        # fix round 3 (Beta R1 Q10; owner 2026-12-20 8:19 AM): a grade run either finishes before the
++        # grade read in _release_checks (this release sees its grade) or starts after the durable
++        # 'releasing' line (it sees the hold: its line grade of a key released as not counted is
++        # recorded only)
+         grade_lock.enter_context(PC.file_lock(p["grades"]))
+         if real is not None:
+             # this lock is waited for too: what was read before the wait is read again
+             real.same_config()
+             real.successor(p, cur, cand)
+             real.authorise(p, cur, cand)
+-        info = _release_checks(a, p, cur, cand)
++        if policy or records:
++            grade_lock.enter_context(PC.file_lock(p["known"]))
++            grade_lock.enter_context(PC.file_lock(p["ledger"]))
++            decision = _pending_timeout(a, p, cur, cand, records)
++            if decision is not None:
++                cand_bytes = _candidate_bytes(p, cand, real)
++                grade_lock.close()
++                _move_release(a, p, cand, cand_bytes, decision, real)
++                say(f"[release] recovered the pending timeout release of {cand.version_id}")
++                return EXIT_OK
++        clock = None
++        checked_at = monotonic()
++        if policy:
++            if a.primary_arm != publication[0]["primary_arm"]:
++                raise EvidenceFault("PRIMARY_ARM_MISMATCH", "publication record",
++                                    "--primary-arm does not match the arm declared when release wait was activated")
++            clock = _publication_clock(a, p, cur, cand, *publication, write=True)
++        info = _release_checks(a, p, cur, cand, policy=policy, clock=clock)
++        observations = []
++        for key, reason in (info["waiting"] | info["hard"]).items():
++            reason = info["hard"].get(key, reason)
++            if (info["now"] - PC.parse_utc(clock[key]["published_utc"])).total_seconds() >= policy["notice"]:
++                notice_key = _wait_notice(a, p, cur, clock[key], key, reason)
++                if key in info["timeouts"]:
++                    observations.append({"date": key[0], "session": key[1], "wait_reason": reason,
++                                         "first_published_utc": clock[key]["published_utc"],
++                                         "notice_key": notice_key})
++        for reason in info["hard"].values():
++            if reason in ("UNKNOWN_STATE", "CONFLICTING_GRADE_VERSION"):
++                raise EvidenceFault(reason, "grade file", f"release blocked by {reason}")
++        if "CHECKED_FINAL_GRADE" in info["hard"].values():
++            raise NotReady("checked final grade exists; wait for a governing grade on the candidate")
++        if info["hard"]:
++            raise NotReady("seal needs grading first")
++        if set(info["waiting"]) != set(info["timeouts"]):
++            raise NotReady("grade still waiting for " + ", ".join(_key_txt(k) for k in info["waiting"]))
+         # row B133: the owner notice of each damaged key is on disk (fsynced) before the release
+         # moves anything; the grader normally wrote it already (same notice_key, so no second line)
+         not_counted = []
+@@ -1389,7 +2088,7 @@ def do_release(a, real=None):
+                 # row B193 fix round 1 (item 1): the checked grade that disproved 'missing' (no draw
+                 # value); the grader's next call on this version reads it and writes the matching grade
+                 not_counted[-1]["missing_disproved"] = g["missing_disproved"]
+-        cand_bytes = p["candidate"].read_bytes() if real is None else real.pointer_bytes(p, cand)
++        cand_bytes = _candidate_bytes(p, cand, real)
+         base = {"schema": SCHEMA_RELEASE, "stream_id": a.stream_id, "version_id": cand.version_id,
+                 "sha256": cand.sha256, "predecessor_sha256": cand.predecessor_sha256,
+                 "dataset_lineage_id": cand.dataset_lineage_id, "published_utc": cand.published_utc,
+@@ -1406,19 +2105,29 @@ def do_release(a, real=None):
+         if real is not None:
+             base.update(real.facts, candidate_pointer_b64=base64.b64encode(cand_bytes).decode("ascii"))
+             real.bootstrap(p, cur)
+-            standing = real.standing(p, base)
++            # a timeout decision has its own way back (_pending_timeout)
++            standing = None if observations else real.standing(p, base)
++        decision = dict(base, at_utc=PC.utc_now_z()) if standing is None else base
++        if observations:
++            # After durable notice writes, resample UTC if monotonic time advanced. A wall-clock
++            # step cannot increase the age already observed or invalidate the watermark silently.
++            if monotonic() > checked_at:
++                now = PC.parse_utc(decision["at_utc"])
++                entries = PC.read_ledger(p["ledger"])
++                _check_clock(p, now, cand, clock, entries, PC.read_receipts(PC.receipts_path(p["ledger"])))
++                if any((now - PC.parse_utc(clock[k]["published_utc"])).total_seconds() < policy["timeout"]
++                       for k in info["timeouts"]):
++                    raise NotReady("the timeout threshold no longer holds at the release decision")
++            decision.update(wait_policy_sha256=policy["sha256"], wait_observations=observations)
++            decision["not_counted"] = info["not_counted"] + [
++                {"arm_id": a.primary_arm, "date": date, "session": session,
++                 "state": RP.WAIT_TIMEOUT, "reason": "wait_timeout"} for date, session in info["timeouts"]]
+         if standing is None:
+-            _append_line(p["release"], dict(base, phase="releasing", at_utc=PC.utc_now_z()))
+-            standing = base
+-        base["run_id"] = standing["run_id"]         # the end line belongs to the line that stands
++            _append_line(p["release"], dict(decision, phase="releasing"))
++        else:
++            base["run_id"] = standing["run_id"]     # the end line belongs to the line that stands
+         grade_lock.close()          # fix round 3 (Q10): the 'releasing' line is durable; the hold is on disk
+-        _replace_file(p["current"], cand_bytes)
+-        chk = read(p["current"], a.stream_id)
+-        if chk.sha256 != cand.sha256:
+-            raise Refused("the release pointer does not resolve to the candidate after the move")
+-        _append_line(p["release"], dict(base, phase="released", released_utc=PC.utc_now_z()))
+-        if real is not None:
+-            real.check.open_name(cand)
++        _move_release(a, p, cand, cand_bytes, decision if observations else base, real)
+     say(f"[release] released {cand.version_id}: {', '.join(_key_txt(k) for k in info['keys'])} "
+         f"({len(info['grade_refs'])} grade line(s) against it)")
+     for x in not_counted:
+@@ -1444,10 +2153,16 @@ def _real_release(a, check):
+     if a.source is not None:
+         raise Refused("REAL_STATUS_SOURCE")
+     if (Path(a.root).absolute() != binding.root or a.stream_id != binding.stream_id
+-            or a.delay_config is not None or a.primary_arm is not None):
++            or a.delay_config is not None or a.primary_arm is not None
++            or a.release_wait_config is not None):
+         raise Refused("REAL_BINDING_MISMATCH")
+     a.delay_config, a.primary_arm = binding.settings.delay_config, binding.settings.primary_arm
+-    return do_release(a, _RealRelease(a, check))
++    real = _RealRelease(a, check)
++    try:
++        return do_release(a, real)
++    except (Refused, DatasetAuthorityError, OSError, ValueError):
++        real.tell_damage()
++        raise
+ 
+ 
+ def _run_real(a, real_binding):
+@@ -1456,8 +2171,8 @@ def _run_real(a, real_binding):
+             a.config_was_read = real_binding is None
+             a.real_binding = real_binding if real_binding is not None else load_real_binding(_REPO)
+             return _real_release(a, check) if a.release else _real_status(a)
+-        except Refused as e:
+-            print(f"REFUSED: {e}", file=sys.stderr, flush=True)
++        except Refused as e:                   # a fault that was told is one fixed word here
++            print(f"REFUSED: {e.reason_code if getattr(e, 'told', False) else e}", file=sys.stderr, flush=True)
+         except NotReady as e:
+             print(f"NOT READY: {e}", file=sys.stderr, flush=True)
+             return EXIT_NOT_READY
+diff --git a/tests/test_dataset_release.py b/tests/test_dataset_release.py
+index ee8f320..6d31cca 100644
+--- a/tests/test_dataset_release.py
++++ b/tests/test_dataset_release.py
+@@ -1599,7 +1599,8 @@ class TestRecordKinds(unittest.TestCase):
+             _append_release_line(fx["record_path"], line)
+             _append_release_line(fx["record_path"], self._line(old_sha, phase="released"))
+             argv = ["--root", str(fx["root"]), "--stream-id", "synthetic", "--stage", "--source", f"vault:{vault}"]
+-            with contextlib.redirect_stdout(io.StringIO()):
++            # item 24: the stage step reads configs/release_wait.json of its repository; here that is the made-up folder
++            with mock.patch.object(SR, "_REPO", Path(td)), contextlib.redirect_stdout(io.StringIO()):
+                 self.assertEqual(_sealed(SR.main, argv), 0)
+             # M1 item 6: the step copies a releasing line only. The copy main made before is made by hand
+             self.assertEqual(len(fx["record_path"].read_text(encoding="ascii").splitlines()), 2)
+diff --git a/tests/test_item24_release_wait.py b/tests/test_item24_release_wait.py
+new file mode 100644
+index 0000000..f2bd7c5
+--- /dev/null
++++ b/tests/test_item24_release_wait.py
+@@ -0,0 +1,894 @@
++"""Item 24 release gates on synthetic practice streams."""
++import json
++import tempfile
++import unittest
++from datetime import timedelta
++from pathlib import Path
++from unittest import mock
++
++import test_stage_release_k3 as k3
++
++SR = k3.SR()
++PC = k3.PC()
++START = "2000-01-14T12:00:00.000000Z"
++ARM = "step6_k20"
++
++
++class ReleaseWait(unittest.TestCase):
++    def setUp(self):
++        work = tempfile.TemporaryDirectory(prefix="item24-")
++        self.addCleanup(work.cleanup)
++        self.work = Path(work.name)
++        self.root = self.work / "stream"
++        self.prior, _ = k3.publish(self.root, k3.V1, k3.T["v1"])
++        self.paths = SR.stream_paths(self.root)
++        self.vault = self.work / "vault.json"
++        self.vault.write_text(json.dumps(k3.V2[-1:]))
++        self.delay = self.work / "delay.json"
++        self.delay.write_text(json.dumps({"schema": SR.SCHEMA_DELAY, "release_delay_seconds": 0}))
++        self.policy = self.work / "policy.json"
++        self.settings()
++        self.receipt = self.root / "release_publication.json"
++
++    def settings(self, **overrides):
++        policy = dict(schema="tfm.e2e.release_wait.v1", enabled=True,
++                      notice_after_seconds=86400, release_after_seconds=172800)
++        policy.update(overrides)
++        self.policy.write_text(json.dumps(policy))
++
++    def run_mode(self, mode, age=0, *, enabled=True, arm=ARM):
++        args = k3.base_args(self.root) + ["--delay-config", str(self.delay)]
++        if enabled:
++            args += ["--release-wait-config", str(self.policy)]
++        if arm is not None:
++            args += ["--primary-arm", arm]
++        if mode:
++            args.append("--" + mode)
++        if mode == "stage":
++            args += ["--source", f"vault:{self.vault}"]
++        now = PC.parse_utc(START) + timedelta(seconds=age)
++        with mock.patch.object(PC, "utc_now_z", return_value=SR._stamp(now)[1]):
++            return k3.run_sr(args)
++
++    def call(self, mode, age=0, expected=0, **kwargs):
++        code, out, err = self.run_mode(mode, age, **kwargs)
++        self.assertEqual(code, expected, (out, err))
++        return out + err
++
++    def lines(self, name):
++        path = self.paths[name]
++        return [json.loads(line) for line in path.read_bytes().splitlines()] if path.exists() else []
++
++    def stage(self):
++        self.call("stage")
++        self.assertTrue(self.receipt.is_file())
++        return SR.read_pointer(self.paths["candidate"], k3.STREAM)
++
++    def grade(self, state, key=k3.TARGET, arm=ARM, version=None, **extra):
++        version = version or SR.read_pointer(self.paths["candidate"], k3.STREAM)
++        self.paths["grades"].parent.mkdir(exist_ok=True)
++        PC.append_records(self.paths["grades"], [
++            dict(schema=PC.SCHEMA_GRADE, arm_id=arm, target=dict(zip(("date", "session"), key)),
++                 grading_version_id=version.version_id, grading_dataset_sha256=version.sha256,
++                 state=state, **extra)])
++
++    def assert_wait_notice(self, count=1):
++        self.assertEqual(sum(n["code"] == "RELEASE_WAITING" for n in self.lines("notices")), count)
++
++    def assert_timeout(self, key=k3.TARGET):
++        lines = self.lines("release")
++        self.assertEqual([x["phase"] for x in lines], ["releasing", "released"])
++        self.assertEqual(lines[0]["run_id"], lines[1]["run_id"])
++        for x in lines:
++            self.assertIn(dict(arm_id=ARM, date=key[0], session=key[1],
++                               state="WAIT_TIMEOUT", reason="wait_timeout"), x["not_counted"])
++            self.assertEqual(x["wait_policy_sha256"], PC.sha256_bytes(self.policy.read_bytes()))
++        self.assertEqual(self.paths["current"].read_bytes(), self.paths["candidate"].read_bytes())
++
++    def thresholds(self, state):
++        self.stage()
++        if state:
++            self.grade(state)
++        self.call("release", 86399, 3)
++        self.assert_wait_notice(0)
++        with mock.patch.object(SR, "monotonic", return_value=0):
++            self.call("release", 86400, 3)
++        self.assert_wait_notice()
++        self.call("release", 172799, 3)
++        self.assertFalse(self.paths["release"].exists())
++        self.call("release", 172800)
++        self.assert_timeout()
++        self.assert_wait_notice()
++
++    def test_missing_thresholds(self):
++        self.thresholds(None)
++
++    def test_pending_thresholds(self):
++        self.thresholds(PC.PENDING)
++
++    def test_stale_thresholds(self):
++        self.thresholds(PC.ERROR_STALE)
++
++    def test_unproven_thresholds(self):
++        self.thresholds(PC.ERROR_SEAL_UNPROVEN)
++
++    def test_default_dry_run_and_overdue_restart(self):
++        self.call("stage", enabled=False)
++        self.assertFalse(self.receipt.exists())
++        self.call("release", 180000, 3)
++        self.assert_wait_notice(0)
++        self.grade(PC.ABSTAINED)
++        self.call("release", 180000)
++        self.vault.write_text(json.dumps(k3.rows_of([k3.NEXT2])))
++        self.call("stage", 180001)
++        self.assertTrue(self.receipt.exists())
++        before = k3.tree_sha(self.work)
++        self.call("", 360000)
++        self.assertEqual(k3.tree_sha(self.work), before)
++        self.call("release", 180001 + 23 * 3600, 3)
++        self.assert_wait_notice(0)
++        self.call("release", 180001 + 49 * 3600)
++        self.assert_wait_notice()
++        self.assertEqual(self.lines("release")[-1]["not_counted"][0]["session"], k3.NEXT2[1])
++
++    def test_receipt_recovery_after_pointer_install(self):
++        replace = SR._replace_file
++
++        def fail_receipt(path, data):
++            if path == self.receipt and self.paths["candidate"].exists():
++                raise OSError("injected receipt write failure")
++            return replace(path, data)
++
++        with mock.patch.object(SR, "_replace_file", side_effect=fail_receipt):
++            self.call("stage", expected=2)
++        self.call("release", 23 * 3600, 3)
++        self.assertTrue(self.receipt.is_file())
++        self.call("release", 48 * 3600)
++        self.assert_timeout()
++
++    def test_lost_pointer_and_publication_allow_restaging(self):
++        self.stage()
++        self.receipt.unlink()
++        self.paths["candidate"].unlink()
++        self.call("stage", 1)
++        self.assertEqual(self.faults()[0]["reason_code"], "PUBLICATION_RECOVERED_FROM_INTAKE")
++        self.call("release", 172800, 3)
++        self.call("release", 172801)
++        self.assert_timeout()
++
++    def test_lost_pointer_restages_and_keeps_first_receipt(self):
++        self.stage()
++        self.paths["candidate"].unlink()
++        self.assertIn("missing for a waiting draw", self.call("", 24 * 3600))
++        self.call("release", 24 * 3600, 2)
++        self.assertFalse(self.paths["candidate"].exists())
++        self.assert_wait_notice()
++        self.call("stage", 24 * 3600)
++        self.call("release", 48 * 3600)
++        self.assert_timeout()
++
++    def test_verified_replacement_keeps_first_publication(self):
++        self.stage()
++        first = self.receipt.read_bytes()
++        when = SR._stamp(PC.parse_utc(START) + timedelta(hours=30))[1]
++        k3.publish(self.root, k3.V2, when, self.prior, pointer=SR.CANDIDATE_POINTER_NAME)
++        self.call("release", 48 * 3600)
++        self.assert_timeout()
++        self.assertEqual(self.receipt.read_bytes(), first)
++        self.assertEqual(self.lines("release")[0]["wait_observations"][0]["first_published_utc"], START)
++
++    def test_declared_primary_arm_is_required_for_timeout(self):
++        self.stage()
++        self.call("release", 172800, 2, arm="secondary")
++        self.assertFalse(self.paths["release"].exists())
++        self.call("release", 172800)
++        self.assert_timeout()
++
++    def test_torn_end_line_is_reconciled_after_move(self):
++        self.stage()
++        append = SR._append_line
++
++        def tear_end(path, record):
++            if record.get("phase") == "released":
++                with path.open("ab") as stream:
++                    stream.write(b'{"at_utc":')
++                raise OSError("injected torn release end")
++            return append(path, record)
++
++        with mock.patch.object(SR, "_append_line", side_effect=tear_end):
++            self.call("release", 172800, 2)
++        self.call("release", 172801)
++        lines = SR._release_lines(self.paths["release"])
++        self.assertEqual([x["phase"] for x in lines], ["releasing", "released"])
++        self.assertTrue(lines[-1]["recovered"])
++        self.assert_wait_notice()
++
++    def test_mismatched_stamp_refused(self):
++        self.stage()
++        doc = json.loads(self.paths["candidate"].read_bytes())
++        doc["published_utc"] = START.replace("12:00", "11:00")
++        self.paths["candidate"].write_text(json.dumps(doc))
++        self.call("release", 180000, 2)
++        self.assertFalse(self.paths["release"].exists())
++
++    def test_notice_failures_and_transaction_recovery(self):
++        self.stage()
++        replace = SR._replace_file
++        append = SR._append_line
++        with mock.patch.object(PC, "append_owner_notice", side_effect=OSError("notice append failed")):
++            self.call("release", 86400, 2)
++        self.call("release", 86400, 3)
++        with mock.patch.object(PC, "read_owner_notice_keys", side_effect=OSError("dedup read failed")):
++            self.call("release", 172800, 2)
++        self.assertFalse(self.paths["release"].exists())
++
++        def no_move(path, data):
++            if path == self.paths["current"]:
++                self.assert_wait_notice()
++                self.assertEqual(self.lines("release")[-1]["phase"], "releasing")
++                raise OSError("pointer move failed")
++            return replace(path, data)
++
++        with mock.patch.object(SR, "_replace_file", side_effect=no_move):
++            self.call("release", 172800, 2)
++
++        def no_end(path, obj):
++            if obj.get("phase") == "released":
++                raise OSError("release end write failed")
++            return append(path, obj)
++
++        with mock.patch.object(SR, "_append_line", side_effect=no_end):
++            self.call("release", 172801, 2)
++        self.call("release", 172802)
++        self.assert_wait_notice()
++        self.assert_timeout()
++
++    def test_final_grade_after_notice_wins(self):
++        self.stage()
++        self.call("release", 86400, 3)
++        self.grade(PC.GRADED_HIT, ledger_line=1, first_for_key=True)
++        self.call("release", 30 * 3600)
++        self.assert_wait_notice()
++        self.assertNotIn("not_counted", self.lines("release")[-1])
++
++    def test_late_grading_is_evidence_after_hold(self):
++        with mock.patch.object(PC, "utc_now_z", return_value=k3.T["seal"]):
++            k3.seal_now(self.root)
++            k3.seal_now(self.root, arm="secondary")
++        self.stage()
++        replace = SR._replace_file
++        late = []
++
++        def grade_after_hold(path, data):
++            if path == self.paths["current"]:
++                late.append(k3.grade_due(self.root, pointer=SR.CANDIDATE_POINTER_NAME))
++            return replace(path, data)
++
++        with mock.patch.object(SR, "_replace_file", side_effect=grade_after_hold):
++            self.call("release", 180000)
++        self.assert_timeout()
++        self.assertTrue(late)
++        grades = self.lines("grades")
++        primary_hits = [g for g in grades if g["arm_id"] == ARM and g["state"] == PC.GRADED_HIT]
++        self.assertTrue(primary_hits)
++        self.assertTrue(all(g["recorded_only"] for g in primary_hits))
++        self.assertEqual({g["recorded_only_why"] for g in primary_hits}, {PC.HELD_WHY_EXISTING})
++        self.assertFalse(PC.counted_view(primary_hits))
++        self.assertIsNone(PC.governing_grade(primary_hits))
++        k3.grade_due(self.root, arm="secondary")
++        self.assertTrue(PC.counted_view([g for g in self.lines("grades") if g["arm_id"] == "secondary"]))
++
++    def test_release_record_is_the_only_timeout_hold(self):
++        self.stage()
++        self.call("release", 180000)
++        self.assert_timeout()
++        self.assertIn((ARM, *k3.TARGET), PC.released_not_counted(self.paths["release"])[0])
++        self.assertFalse(self.paths["release"].with_suffix(".timeouts.json").exists())
++
++    def test_hard_guard_notices_never_release(self):
++        self.stage()
++        self.paths["known"].unlink()
++        self.call("release", 86399, 2)
++        self.assert_wait_notice(0)
++        self.call("release", 86400, 2)
++        self.call("release", 180000, 2)
++        self.assert_wait_notice()
++        self.assertFalse(self.paths["release"].exists())
++
++    def test_unknown_and_torn_grades_hold(self):
++        self.stage()
++        self.grade("UNRECOGNIZED_STATE")
++        self.call("release", 180000, 2)
++        self.paths["grades"].write_bytes(b'{"state":')
++        self.call("release", 180000, 2)
++        self.assert_wait_notice()
++        self.assertFalse(self.paths["release"].exists())
++
++    def test_mixed_damage_final_and_timeout(self):
++        self.call("release")  # Activate with an empty release queue.
++        keys = k3.TARGET, k3.NEXT2, k3.dkey(k3.N_DAYS + 1, "midday")
++        k3.publish(self.root, k3.V1 + k3.rows_of(keys), START, self.prior,
++                   pointer=SR.CANDIDATE_POINTER_NAME)
++        PC.append_outcome_known(self.paths["known"], keys, START,
++                                source="practice:k3t", run_id="synthetic-intake")
++        self.grade(PC.GRADED_HIT, keys[0], ledger_line=1, first_for_key=True)
++        self.grade(PC.ERROR_SEAL_DAMAGED, keys[1])
++        self.call("release", 180000)
++        self.assert_timeout(keys[2])
++        self.assertEqual({n["code"] for n in self.lines("notices")}, {"RELEASE_WAITING", "SEAL_DAMAGED"})
++        self.assertNotIn((ARM, *keys[0]), PC.released_not_counted(self.paths["release"])[0])
++        release = self.paths["release"]
++        release.write_bytes(b"{bad\n" + release.read_bytes())
++        current = SR.read_pointer(self.paths["current"], k3.STREAM)
++        identity = {"version_id": current.version_id, "sha256": current.sha256,
++                    "published_utc": current.published_utc}
++        view = PC.grade_sealed_ledger(self.paths["ledger"], self.paths["grades"],
++                                      identity, PC.load_rows(current.path), write=False,
++                                      release_record=release)
++        hits = [g for g in PC.counted_view(view["all"]) if g["state"] == PC.GRADED_HIT]
++        self.assertEqual([PC.draw_key(g["target"]) for g in hits], [keys[0]])
++
++    def test_clock_uses_latest_log_timestamp_and_settings(self):
++        self.delay.write_text(json.dumps({"schema": SR.SCHEMA_DELAY, "release_delay_seconds": 172801}))
++        self.call("stage", expected=2)
++        self.delay.write_text(json.dumps({"schema": SR.SCHEMA_DELAY, "release_delay_seconds": 0}))
++        self.stage()
++        self.call("release", -1, 2)
++        future = SR._stamp(PC.parse_utc(START) + timedelta(seconds=180001))[1]
++        SR._append_line(self.paths["known"], PC.outcome_known_line(*k3.TARGET, known_utc=future))
++        self.call("release", 180000, 2)
++        self.assertFalse(self.paths["release"].exists())
++        self.assertIn("RELEASE_CLOCK_FAULT", [n["code"] for n in self.lines("notices")])
++        self.call("release", 180001)
++        self.assert_timeout()
++
++
++    def test_off_ignores_corrupt_publication(self):
++        self.stage()
++        self.receipt.write_text("{")
++        self.grade(PC.ABSTAINED)
++        with mock.patch.object(SR.RP, "read_publications", side_effect=AssertionError("off")):
++            self.call("release", 180000, enabled=False)
++            self.call("stage", 180001, enabled=False)
++
++    def test_final_on_replacement_waits_and_counts(self):
++        with mock.patch.object(PC, "utc_now_z", return_value=k3.T["seal"]):
++            k3.seal_now(self.root)
++        self.stage()
++        k3.grade_due(self.root, pointer=SR.CANDIDATE_POINTER_NAME)
++        self.replace_candidate(30 * 3600)
++        self.call("release", 180000, 3)
++        self.assert_wait_notice()
++        self.assertFalse(self.paths["release"].exists())
++        self.assertTrue(PC.counted_view(self.lines("grades")))
++
++    def replace_candidate(self, age, *, rows=None, predecessor=None):
++        when = SR._stamp(PC.parse_utc(START) + timedelta(seconds=age))[1]
++        k3.publish(self.root, k3.V2 if rows is None else rows, when,
++                   self.prior if predecessor is None else predecessor,
++                   pointer=SR.CANDIDATE_POINTER_NAME)
++
++    def test_bad_replacement_keeps_notice(self):
++        self.stage()
++        self.replace_candidate(3600, predecessor="0" * 64)
++        self.call("release", 86400, 2)
++        self.assert_wait_notice()
++
++    def test_lost_pointer_after_replacement_refuses(self):
++        self.stage()
++        self.replace_candidate(3600)
++        self.paths["candidate"].unlink()
++        self.assertIn(self.paths["candidate"].name, self.call("release", 180000, 2))
++        self.assertFalse(self.paths["candidate"].exists())
++
++    def test_stage_retries_before_and_after_version_write(self):
++        for before in (True, False):
++            with self.subTest(before=before):
++                write = SR._write_new_file
++
++                def interrupt(path, data):
++                    if not before:
++                        write(path, data)
++                    raise OSError("interrupted")
++
++                with mock.patch.object(SR, "_write_new_file", side_effect=interrupt):
++                    self.call("stage", expected=2)
++                self.call("stage", 1)
++                self.call("release", 172801)
++                self.assert_timeout()
++                if before:
++                    self.doCleanups()
++                    self.setUp()
++
++    def test_torn_notice_and_releasing_line_are_repaired(self):
++        self.stage()
++        self.paths["notices"].parent.mkdir(exist_ok=True)
++        self.paths["notices"].write_bytes(b'{bad\n{"notice_key":')
++        self.paths["release"].write_bytes(b'{"phase":"releasing"')
++        self.call("release", 180000)
++        self.assertEqual([r["phase"] for r in SR._release_lines(self.paths["release"])],
++                         ["releasing", "released"])
++        self.assertEqual(len(PC.read_owner_notice_keys(self.paths["notices"])), 1)
++        self.assertIn(PC.TORN_CLOSER, self.paths["notices"].read_bytes())
++
++    def test_old_damage_does_not_prevent_timeout(self):
++        self.stage()
++        self.paths["ledger"].parent.mkdir(exist_ok=True)
++        other = k3.dkey(k3.N_DAYS + 3, "midday")
++        with mock.patch.object(PC, "utc_now_z", return_value=k3.T["seal"]):
++            k3.seal_now(self.root)
++        ledger = self.paths["ledger"]
++        receipts = PC.receipts_path(ledger)
++        with ledger.open("ab") as stream:
++            stream.write(b"{bad\n{open")
++        with receipts.open("ab") as stream:
++            stream.write(b"{bad\n")
++        with self.paths["known"].open("ab") as stream:
++            stream.write(b"{bad\n")
++        self.grade(PC.ERROR_MALFORMED, other, arm=None)
++        self.call("release", 180000)
++        self.assert_timeout()
++
++    def test_lost_receipt_holds_until_real_damage_grade(self):
++        with mock.patch.object(PC, "utc_now_z", return_value=k3.T["seal"]):
++            k3.seal_now(self.root)
++        self.stage()
++        receipts = PC.receipts_path(self.paths["ledger"])
++        receipts.write_bytes(b"{bad\n")
++        self.call("release", 180000, 3)
++        k3.grade_due(self.root, pointer=SR.CANDIDATE_POINTER_NAME)
++        self.grade(PC.ERROR_MALFORMED, k3.NEXT2, arm=None)
++        self.call("release", 180001)
++        self.assertEqual(self.lines("release")[-1]["not_counted"][0]["state"],
++                         PC.ERROR_SEAL_DAMAGED)
++
++    def test_early_refusal_names_file_in_notice(self):
++        self.stage()
++        self.delay.unlink()
++        self.call("release", 86400, 2)
++        faults = [n for n in self.lines("notices") if n["code"] == "RELEASE_EVIDENCE_FAULT"]
++        self.assertEqual(len(faults), 1)
++        self.assertEqual(faults[0]["file_role"], "delay settings file")
++        self.assertEqual(faults[0]["target"], dict(zip(("date", "session"), k3.TARGET)))
++
++    def test_missing_explicit_policy_refuses(self):
++        self.policy.unlink()
++        self.assertIn(self.policy.name, self.call("stage", expected=2))
++        self.assertFalse(self.paths["candidate"].exists())
++
++    def test_old_decision_copy_is_ignored_by_grading_and_later_timeouts(self):
++        with mock.patch.object(PC, "utc_now_z", return_value=k3.T["seal"]):
++            k3.seal_now(self.root, arm="secondary")
++        self.stage()
++        self.call("release", 180000)
++        self.paths["release"].with_suffix(".timeouts.json").write_bytes(b"{")
++        k3.grade_due(self.root, arm="secondary")
++        self.assertTrue(PC.counted_view(self.lines("grades")))
++        self.vault.write_text(json.dumps(k3.rows_of([k3.NEXT2])))
++        self.call("stage", 180001)
++        self.call("release", 180001 + 172800)
++        self.assertIn((ARM, *k3.NEXT2), PC.released_not_counted(self.paths["release"])[0])
++        self.assertEqual(self.faults(), [])
++
++    def test_clock_checks_receipts_release_and_decision_time(self):
++        with mock.patch.object(PC, "utc_now_z", return_value=k3.T["seal"]):
++            k3.seal_now(self.root)
++        self.stage()
++        receipts = PC.receipts_path(self.paths["ledger"])
++        original = receipts.read_bytes()
++        future = SR._stamp(PC.parse_utc(START) + timedelta(seconds=180001))[1]
++        row = json.loads(original)
++        row["durable_utc"] = future
++        receipts.write_text(json.dumps(row) + "\n")
++        self.assertIn("UTC is earlier", self.call("release", 180000, 2))
++        receipts.write_bytes(original)
++        release = self.paths["release"]
++        SR._append_line(release, dict(schema=SR.SCHEMA_RELEASE, phase="released", at_utc=future))
++        self.assertIn("UTC is earlier", self.call("release", 180000, 2))
++        release.unlink()
++        stamps = [SR._stamp(PC.parse_utc(START) + timedelta(seconds=age))[1]
++                  for age in (180000, 180000, 172799)]
++        args = k3.base_args(self.root) + [
++            "--release", "--primary-arm", ARM, "--delay-config", str(self.delay),
++            "--release-wait-config", str(self.policy),
++        ]
++        with (mock.patch.object(SR, "monotonic", side_effect=[0, 1]),
++              mock.patch.object(PC, "utc_now_z", side_effect=stamps)):
++            code, out, err = k3.run_sr(args)
++        self.assertEqual(code, 3, (out, err))
++        self.assertFalse(release.exists())
++
++    def test_wrong_draw_replacement_keeps_notice_and_refuses(self):
++        self.stage()
++        rows = [dict(row) for row in k3.V2]
++        rows[-1]["draw"] = (rows[-1]["draw"] + 1) % 1000
++        self.replace_candidate(3600, rows=rows)
++        self.call("release", 180000, 2)
++        self.assert_wait_notice()
++
++    def test_conflicting_grade_version_refuses(self):
++        self.stage()
++        version = SR.read_pointer(self.paths["candidate"], k3.STREAM)
++        from dataclasses import replace
++        self.grade(PC.GRADED_HIT, version=replace(version, sha256="0" * 64))
++        self.call("release", 180000, 2)
++        self.assert_wait_notice()
++
++    def test_recovery_does_not_recreate_lost_notice_or_change_arm(self):
++        self.stage()
++        replace = SR._replace_file
++
++        def stop_move(path, data):
++            if path == self.paths["current"]:
++                raise OSError("interrupted pointer move")
++            return replace(path, data)
++
++        with mock.patch.object(SR, "_replace_file", side_effect=stop_move):
++            self.call("release", 180000, 2)
++        self.call("release", 180001, 2, arm="secondary")
++        self.paths["notices"].unlink()
++        self.call("release", 180002, 2)
++        self.assertFalse(self.paths["notices"].exists())
++        self.assertEqual([row["phase"] for row in self.lines("release")], ["releasing"])
++
++    def test_ordinary_delay_still_applies_to_replacement(self):
++        self.stage()
++        self.delay.write_text(json.dumps({"schema": SR.SCHEMA_DELAY, "release_delay_seconds": 7200}))
++        self.replace_candidate(47 * 3600)
++        self.call("release", 48 * 3600, 3)
++        self.assert_wait_notice()
++        self.call("release", 49 * 3600)
++        self.assert_timeout()
++
++    def test_notice_label_and_pointer_change_at_decision(self):
++        self.stage()
++        version = SR.read_pointer(self.paths["candidate"], k3.STREAM)
++        notice = SR._wait_notice
++
++        def change_pointer(*args, **kwargs):
++            result = notice(*args, **kwargs)
++            with self.paths["candidate"].open("ab") as stream:
++                stream.write(b" ")
++            return result
++
++        current = self.paths["current"].read_bytes()
++        with mock.patch.object(SR, "_wait_notice", side_effect=change_pointer):
++            self.call("release", 180000, 2)
++        self.assertEqual(self.paths["current"].read_bytes(), current)
++        self.assertFalse(self.paths["release"].exists())
++        record = next(n for n in self.lines("notices") if n["code"] == "RELEASE_WAITING")
++        self.assertEqual(record["staged_label"], SR.staged_label(version.version_id))
++        self.assertNotIn(version.version_id, json.dumps(record))
++
++    def test_switch_off_then_on_leaves_waiting_candidate_inactive(self):
++        self.stage()
++        self.grade(PC.ABSTAINED)
++        self.call("release", 1)
++        self.vault.write_text(json.dumps(k3.rows_of([k3.NEXT2])))
++        self.call("stage", 2, enabled=False)
++        self.call("release", 180000, 3)
++        self.assert_wait_notice(0)
++
++    def test_two_clock_faults_name_distinct_draws(self):
++        self.stage()
++        self.call("release", -1, 2)
++        self.grade(PC.ABSTAINED)
++        self.call("release", 1)
++        self.vault.write_text(json.dumps(k3.rows_of([k3.NEXT2])))
++        self.call("stage", 2)
++        self.call("release", 1, 2)
++        faults = [n for n in self.lines("notices") if n["code"] == "RELEASE_CLOCK_FAULT"]
++        self.assertEqual([PC.draw_key(n["target"]) for n in faults], [k3.TARGET, k3.NEXT2])
++
++
++    def test_torn_ordinary_release_after_timeout(self):
++        for enabled in (True, False):
++            with self.subTest(enabled=enabled):
++                self.stage()
++                self.call("release", 180000)
++                self.vault.write_text(json.dumps(k3.rows_of([k3.NEXT2])))
++                self.call("stage", 180001, enabled=enabled)
++                self.grade(PC.ABSTAINED, key=k3.NEXT2)
++                with self.paths["release"].open("ab") as stream:
++                    stream.write(b'{"phase":"releasing"')
++                self.call("release", 180002, enabled=enabled)
++                self.assertEqual([r["phase"] for r in SR._release_lines(self.paths["release"])],
++                                 ["releasing", "released", "releasing", "released"])
++                self.doCleanups()
++                self.setUp()
++
++    def test_missing_ledger_with_receipt_holds_timeout(self):
++        with mock.patch.object(PC, "utc_now_z", return_value=k3.T["seal"]):
++            k3.seal_now(self.root)
++        self.stage()
++        self.paths["ledger"].unlink()
++        self.call("release", 180000, 2)
++        self.assert_wait_notice()
++        self.assertFalse(self.paths["release"].exists())
++        PC.receipts_path(self.paths["ledger"]).unlink()
++        self.paths["ledger"].mkdir()
++        self.call("release", 180001, 2)
++        self.assertFalse(self.paths["release"].exists())
++
++    def test_lost_receipt_damage_reason_survives_release(self):
++        with mock.patch.object(PC, "utc_now_z", return_value=k3.T["seal"]):
++            k3.seal_now(self.root)
++        self.stage()
++        receipts = PC.receipts_path(self.paths["ledger"])
++        receipt_bytes = receipts.read_bytes()
++        receipts.unlink()
++        k3.grade_due(self.root, pointer=SR.CANDIDATE_POINTER_NAME)
++        self.call("release", 180000)
++        receipts.write_bytes(receipt_bytes)
++        k3.grade_due(self.root)
++        self.assertTrue(any(g.get("recorded_only_why") == "released as seal damaged, not counted"
++                            for g in self.lines("grades")))
++
++
++    def faults(self):
++        return [n for n in self.lines("notices") if n["code"].endswith("_FAULT")]
++
++    def test_cut_version_notice_has_only_safe_fields(self):
++        candidate = self.stage()
++        version = Path(candidate.path)
++        version.write_bytes(version.read_bytes()[:-5])
++        self.call("release", 5, 2)
++        fault, = self.faults()
++        self.assertEqual(fault["reason_code"], "CANDIDATE_VERSION_INVALID")
++        self.assertEqual(fault["file_role"], "candidate version file")
++        self.assertEqual(fault["target"], dict(zip(("date", "session"), k3.TARGET)))
++        self.assertEqual(fault["staged_label"], SR.staged_label(candidate.version_id))
++        self.assertEqual(set(fault), {
++            "schema", "code", "stream_id", "dataset_lineage_id", "target", "notice_key",
++            "noted_at_utc", "written_by", "reason_code", "file_role", "staged_label",
++        })
++        for secret in (candidate.version_id, candidate.sha256[:12], str(self.work)):
++            self.assertNotIn(secret, json.dumps(fault))
++
++    def test_distinct_faults_on_one_draw_are_each_told_once(self):
++        self.stage()
++        known = self.paths["known"].read_bytes()
++        self.paths["known"].unlink()
++        for age in (1, 2):
++            self.call("release", age, 2)
++        self.paths["known"].write_bytes(known)
++        self.paths["grades"].mkdir()
++        for age in (3, 4):
++            self.call("release", age, 2)
++        self.assertEqual([n["file_role"] for n in self.faults()], ["intake log", "grade file"])
++        self.assertEqual(len({n["notice_key"] for n in self.faults()}), 2)
++
++    def test_distinct_clock_sources_on_same_draw(self):
++        self.stage()
++        self.call("release", -1, 2)
++        self.call("release", -1, 2)
++        future = SR._stamp(PC.parse_utc(START) + timedelta(hours=80))[1]
++        SR._append_line(self.paths["release"], dict(
++            schema=SR.SCHEMA_RELEASE, phase="released", at_utc=future))
++        self.call("release", 180000, 2)
++        self.assertEqual([n["file_role"] for n in self.faults()],
++                         ["candidate version file", "release record"])
++
++    def test_rebuild_lost_publication_from_first_intake(self):
++        self.stage()
++        self.receipt.unlink()
++        self.call("release", 172799, 3)
++        self.assert_wait_notice()
++        self.call("release", 172800)
++        self.assert_timeout()
++        self.assertEqual(len(self.faults()), 1)
++        fault, = self.faults()
++        self.assertEqual(fault["reason_code"], "PUBLICATION_RECOVERED_FROM_INTAKE")
++        self.assertEqual(fault["file_role"], "publication record")
++
++    def test_rebuild_damaged_publication_after_unmarked_replacement(self):
++        self.stage()
++        self.replace_candidate(3600)
++        self.receipt.write_bytes(b"{")
++        self.call("release", 172799, 3)
++        self.call("release", 172800, 3)
++        self.call("release", 172800 + 3600)
++        self.assert_timeout()
++        self.assertEqual(self.faults()[0]["reason_code"], "PUBLICATION_RECOVERED_FROM_INTAKE")
++
++    def test_restart_clock_when_publication_and_intake_are_lost(self):
++        self.stage()
++        self.receipt.unlink()
++        self.paths["known"].unlink()
++        loss_seen = 180000
++        self.call("release", loss_seen, 3)
++        self.assert_wait_notice(0)
++        self.call("release", loss_seen + 172799, 3)
++        self.call("release", loss_seen + 172800)
++        self.assert_timeout()
++        self.assertEqual(self.faults()[0]["reason_code"], "PUBLICATION_CLOCK_RESTARTED")
++        self.assertEqual({n["file_role"] for n in self.faults()}, {"publication record", "intake log"})
++
++    def test_publication_damage_does_not_stop_graded_release_or_next_stage(self):
++        self.stage()
++        self.receipt.write_bytes(b"{")
++        self.grade(PC.GRADED_HIT)
++        self.call("release", 1)
++        self.receipt.write_bytes(b"{")
++        self.vault.write_text(json.dumps(k3.rows_of([k3.NEXT2])))
++        self.call("stage", 2)
++
++    def test_ordinary_pointer_line_end_loss_allows_grade_to_release(self):
++        self.stage()
++        path = self.paths["candidate"]
++        path.write_bytes(path.read_bytes().rstrip(b"\n"))
++        self.grade(PC.GRADED_HIT)
++        self.call("release", 1)
++
++    def test_damaged_settings_fall_back_to_ordinary_stage_and_release(self):
++        self.policy.write_bytes(b"{")
++        self.call("stage")
++        self.assertFalse(self.receipt.exists())
++        self.call("release", 172800, 3)
++        self.grade(PC.GRADED_HIT)
++        self.call("release", 172801)
++        self.assert_wait_notice(0)
++        self.assertEqual({n["file_role"] for n in self.faults()}, {"release-wait settings file"})
++
++    def test_damaged_enabled_settings_skip_timeout_and_allow_grade(self):
++        self.stage()
++        self.policy.write_bytes(b"")
++        self.call("release", 172800, 3)
++        self.grade(PC.GRADED_HIT)
++        self.call("release", 172801)
++        self.assert_wait_notice(0)
++        self.assertEqual({n["file_role"] for n in self.faults()}, {"release-wait settings file"})
++
++    def test_disabled_pending_timeout_is_refused_and_told(self):
++        self.stage()
++        replace = SR._replace_file
++
++        def stop_move(path, data):
++            if path == self.paths["current"]:
++                raise OSError("interrupted pointer move")
++            return replace(path, data)
++
++        with mock.patch.object(SR, "_replace_file", side_effect=stop_move):
++            self.call("release", 180000, 2)
++        self.settings(enabled=False)
++        self.call("release", 180001, 2)
++        self.assertEqual([row["phase"] for row in self.lines("release")], ["releasing"])
++        self.assertEqual(self.faults()[-1]["reason_code"], "TIMEOUT_POLICY_DISABLED")
++
++    def test_post_move_recovery_ignores_missing_delay(self):
++        for mode, expected in (("release", 0), ("stage", 2)):
++            with self.subTest(mode=mode):
++                self.stage()
++                append = SR._append_line
++
++                def stop_end(path, record):
++                    if record.get("phase") == "released":
++                        raise OSError("interrupted end line")
++                    return append(path, record)
++
++                with mock.patch.object(SR, "_append_line", side_effect=stop_end):
++                    self.call("release", 180000, 2)
++                self.delay.unlink()
++                self.call(mode, 180001, expected)
++                self.assertTrue(self.lines("release")[-1]["recovered"])
++                if mode == "release":
++                    self.doCleanups()
++                    self.setUp()
++
++    def test_early_delay_fault_also_sends_waiting_notice(self):
++        self.stage()
++        self.delay.unlink()
++        self.call("release", 86400, 2)
++        self.assert_wait_notice()
++
++    def test_lost_receipts_for_other_arm_do_not_block_timeout(self):
++        with mock.patch.object(PC, "utc_now_z", return_value=k3.T["seal"]):
++            k3.seal_now(self.root, arm="secondary")
++        self.stage()
++        PC.receipts_path(self.paths["ledger"]).unlink()
++        self.call("release", 172800)
++        self.assert_timeout()
++
++    def test_seal_wait_does_not_consume_grade_file_fault(self):
++        with mock.patch.object(PC, "utc_now_z", return_value=k3.T["seal"]):
++            k3.seal_now(self.root)
++        self.stage()
++        PC.receipts_path(self.paths["ledger"]).unlink()
++        self.call("release", 172800, 3)
++        self.assert_wait_notice()
++        self.assertEqual(self.faults(), [])
++        self.paths["grades"].write_bytes(b"{")
++        self.call("release", 180000, 2)
++        fault, = self.faults()
++        self.assertEqual(fault["file_role"], "grade file")
++
++
++    def test_retry_reuses_same_already_written_version(self):
++        install = SR._replace_file
++
++        def stop_pointer(path, body):
++            if path == self.paths["candidate"]:
++                raise OSError("interrupted candidate pointer install")
++            return install(path, body)
++
++        with mock.patch.object(SR, "_replace_file", side_effect=stop_pointer):
++            self.call("stage", expected=2)
++        self.call("stage")  # Same wall-clock stamp, so main's no-clobber write cannot retry it.
++        self.call("release", 172800)
++        self.assert_timeout()
++
++    def test_structurally_valid_publication_with_invalid_receipt_is_rebuilt(self):
++        self.stage()
++        record = json.loads(self.receipt.read_bytes())
++        receipt, = record["receipts"].values()
++        receipt["published_utc"] = START.replace("12:00", "11:00")
++        self.receipt.write_text(json.dumps(record))
++        self.call("release", 172799, 3)
++        self.call("release", 172800)
++        self.assert_timeout()
++        self.assertEqual(self.faults()[0]["reason_code"], "PUBLICATION_RECOVERED_FROM_INTAKE")
++
++    def test_stage_names_its_missing_delay_config(self):
++        args = k3.base_args(self.root) + [
++            "--stage", "--source", f"vault:{self.vault}", "--primary-arm", ARM,
++            "--release-wait-config", str(self.policy),
++        ]
++        code, _, err = k3.run_sr(args)
++        self.assertEqual(code, 2)
++        self.assertIn("--stage with release wait enabled needs --delay-config", err)
++
++    def test_unwritable_publication_record_role_does_not_stop_next_stage(self):
++        self.stage()
++        self.receipt.unlink()
++        self.receipt.mkdir()
++        self.grade(PC.GRADED_HIT)
++        self.call("release", 1)
++        self.vault.write_text(json.dumps(k3.rows_of([k3.NEXT2])))
++        self.call("stage", 2)
++        self.assertEqual({n["file_role"] for n in self.faults()}, {"publication record"})
++
++    def test_tampered_waiting_notice_refuses_and_names_the_notice_log(self):
++        self.stage()
++        self.call("release", 86400, 3)
++        waiting, = self.lines("notices")
++        waiting["target"]["session"] = "evening"
++        self.paths["notices"].write_text(json.dumps(waiting) + "\n")
++        self.call("release", 172800, 2)
++        self.assertFalse(self.paths["release"].exists())
++        self.assertEqual(self.faults()[0]["file_role"], "owner notice log")
++
++    def test_staging_reports_candidate_history_fault(self):
++        self.stage()
++        self.replace_candidate(3600, rows=k3.V2[1:])
++        self.call("stage", 86400, 2)
++        self.assertEqual(len(self.faults()), 1)
++        fault, = self.faults()
++        self.assertEqual(fault["reason_code"], "CANDIDATE_HISTORY_CHANGED")
++        self.assertEqual(fault["file_role"], "candidate version file")
++
++    def test_replacement_older_than_first_publication_is_refused(self):
++        self.stage()
++        self.replace_candidate(-1)
++        self.call("release", 172800, 2)
++        self.assertFalse(self.paths["release"].exists())
++        self.assertEqual(self.faults()[0]["reason_code"], "FIRST_PUBLICATION_CONFLICT")
++
++    def test_changed_pointer_bytes_after_move_needs_end_line_recovery(self):
++        self.stage()
++        replace = SR._replace_file
++
++        def append_after_move(path, body):
++            replace(path, body)
++            if path == self.paths["current"]:
++                with path.open("ab") as stream:
++                    stream.write(b" ")
++
++        with mock.patch.object(SR, "_replace_file", side_effect=append_after_move):
++            self.call("release", 172800, 2)
++        self.assertEqual([r["phase"] for r in self.lines("release")], ["releasing"])
++        self.call("release", 172801)
++        self.assertTrue(self.lines("release")[-1]["recovered"])
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/tests/test_practice_loop_item54.py b/tests/test_practice_loop_item54.py
+index 3504e3a..e11306d 100644
+--- a/tests/test_practice_loop_item54.py
++++ b/tests/test_practice_loop_item54.py
+@@ -297,7 +297,8 @@ def test_failed_step_stops_before_vault(tmp_path, monkeypatch):
+         assert paths["known"].read_bytes() == old_known
+         assert not paths["candidate"].exists()
+         private = Path(args[args.index("--private") + 1])
+-        runner.k3.do_stage(SimpleNamespace(root=paths["root"], stream_id=ws.stream_id,
++        runner.k3.do_stage(SimpleNamespace(root=paths["root"], stream_id=ws.stream_id, primary_arm="step6_k20",
++                                           delay_config=paths["root"] / "delay.json",
+                                            source=f"vault:{runner.vault_path(private, ws.stream_id)}"))
+         foreign = paths["candidate"].read_bytes()
+         assert runner.main(args) == 2
+diff --git a/tests/test_seal_damaged_b133.py b/tests/test_seal_damaged_b133.py
+index bc418f2..6f5cccd 100644
+--- a/tests/test_seal_damaged_b133.py
++++ b/tests/test_seal_damaged_b133.py
+@@ -207,7 +207,8 @@ MUTANTS = {
+              "    if False:\n", "SD24", "owner answer 5: --release runs with no --primary-arm"),
+     "MB39": (PCF, "    if dmg and (not first or dmg[-1] > first[-1]):",
+              "    if dmg:", "SD16", "a good seal that took the slot after the seal-damaged grade never governs"),
+-    "MB40": (PCF, "        locked, release_record_error, err_bound = _read_release_record(rrp, rr_disproved)",
++    "MB40": (PCF, "        locked, release_record_error, err_bound = _read_release_record(\n"
++                  "            rrp, rr_disproved, timed_out=timed_out, confirmed=confirmed)",
+              "        locked, release_record_error, err_bound = set(), None, None", "SD16",
+              "owner answer 3: the release record's not-counted keys are not held"),
+     "MB41": (PCF, "        if release_record_error:\n            err_keys =", "        if False:\n            err_keys =",
+@@ -245,7 +246,7 @@ MUTANTS = {
+              "    dmg_wins = {k for k, i in dmg_t.items() if k not in first_t or (kept[i].get(\"graded_at_utc\") or \"\")"
+              " >= (kept[first_t[k]].get(\"graded_at_utc\") or \"\")}", "SD29",
+              "item 8: counted_view orders by graded_at_utc (round 1), not file position"),
+-    "MB52": (SRF, "        g = PC.governing_grade(PC.key_grade_lines(grades, k[0], k[1], a.primary_arm,\n                                                  cand.version_id, cand.sha256))",
++    "MB52": (SRF, "        g = PC.governing_grade(lines)",
+              "        g = PC.governing_grade([x for x in grades if (x.get(\"target\") or {}).get(\"date\") == k[0] and "
+              "(x.get(\"target\") or {}).get(\"session\") == k[1] and x.get(\"arm_id\") == a.primary_arm])",
+              "SD33", "item 8: K3 hands governing_grade another list than Chapter 13 (every grading version)"),
+@@ -317,11 +318,11 @@ MUTANTS = {
+              "        if False:\n", "SD45",
+              "F5: the unsettled flag is not carried into prediction_validation (grade_state, membership_hit)"),
+     # ---- B133 fix round 5 (s487a; owner 2026-12-20 3:16 PM block, item 3; Beta R2 Q1, Q6, Q10)
+-    "MB75": (PCF, "        if release_record_error:\n            err_keys = {_grade_target_key(g) for g in existing} - locked - {None}\n",
+-             "        if False:\n            err_keys = {_grade_target_key(g) for g in existing} - locked - {None}\n", "SD46",
++    "MB75": (PCF, "        if release_record_error:\n            err_keys = {_grade_target_key(g) for g in existing} - locked - confirmed - {None}\n",
++             "        if False:\n            err_keys = {_grade_target_key(g) for g in existing} - locked - confirmed - {None}\n", "SD46",
+              "Q1: the read-error unsettled rule removed (round 4 had it for damaged keys only; here none)"),
+-    "MB76": (PCF, "            err_keys = {_grade_target_key(g) for g in existing} - locked - {None}\n",
+-             "            err_keys = {_grade_target_key(g) for g in existing if _is_target_damage(g)} - locked - {None}\n",
++    "MB76": (PCF, "            err_keys = {_grade_target_key(g) for g in existing} - locked - confirmed - {None}\n",
++             "            err_keys = {_grade_target_key(g) for g in existing if _is_target_damage(g)} - locked - confirmed - {None}\n",
+              "SD47", "Q1: unsettled only for damaged keys (round 4): a possible missing release is not covered"),
+     "MB77": (PCF, "                      else g for g in existing_v]\n",
+              "                      else g for g in existing_v][:0] + list(existing_v)\n", "SD46",
+@@ -340,13 +341,13 @@ MUTANTS = {
+     "MB82": ("chapter_13_diagnostics.py", '            prediction_validation["membership_hit"] = None\n',
+              '            prediction_validation["membership_hit"] = False\n', "SD45",
+              "Q10: membership not null while unsettled"),
+-    "MB83": (SRF, '        _append_line(p["release"], dict(base, phase="releasing", at_utc=PC.utc_now_z()))\n',
+-             '        _append_line(p["release"], dict({k: v for k, v in base.items() if k != "not_counted"}, '
+-             'phase="releasing", at_utc=PC.utc_now_z()))\n', "SD49",
++    "MB83": (SRF, '            _append_line(p["release"], dict(decision, phase="releasing"))\n',
++             '            _append_line(p["release"], dict({k: v for k, v in decision.items() if k != "not_counted"}, '
++             'phase="releasing"))\n', "SD49",
+              "Q10 (Beta's surviving mutation): not_counted removed from the first phase only"),
+     "MB84": (SRF, "        grade_lock.close()          # fix round 3 (Q10): the 'releasing' line is durable; the hold is on disk\n"
+-             "        _replace_file(p[\"current\"], cand_bytes)\n",
+-             "        _replace_file(p[\"current\"], cand_bytes)\n        grade_lock.close()\n", "SD41",
++             "        _move_release(a, p, cand, cand_bytes, decision if observations else base, real)\n",
++             "        _move_release(a, p, cand, cand_bytes, decision if observations else base, real)\n        grade_lock.close()\n", "SD41",
+              "Q10 (Beta's surviving mutation, N12): the grade lock kept through the pointer move"),
+     "MB85": (SRF, "        raise NotReady(f\"no grade line made against candidate {cand.version_id} for \"",
+              "        raise Refused(f\"no grade line made against candidate {cand.version_id} for \"", "A07",
+diff --git a/tests/test_stage_release_k3.py b/tests/test_stage_release_k3.py
+index 3febd43..c299ae3 100644
+--- a/tests/test_stage_release_k3.py
++++ b/tests/test_stage_release_k3.py
+@@ -119,15 +119,16 @@ MUTANTS = {
+     "MS10": (SRF, "             and x.get(\"grading_version_id\") == cand.version_id\n"
+                   "             and x.get(\"grading_dataset_sha256\") == cand.sha256\n", "",
+              "KE4", "release accepts a grade made against another version (e.g. the release pointer)"),
+-    "MS11": (SRF, "    if wait > 0:", "    if False:", "KE5", "release delay not checked"),
+-    "MS12": (SRF, "            if cand.sha256 != cur.sha256:\n                raise NotReady",
+-             "            if False:\n                raise NotReady",
++    "MS11": (SRF, "    if not eligible and not (waiting or hard):", "    if False:",
++             "KE5", "release delay not checked"),
++    "MS12": (SRF, '        if cand.sha256 != cur.sha256:\n            publication = _publication_state(a, p, cur, policy, cand=cand)',
++             '        if False:\n            publication = _publication_state(a, p, cur, policy, cand=cand)',
+              "KE5", "stage overwrites a pending unreleased candidate"),
+     "MS13": (SRF, "    if (r / LEGACY_ALIAS_NAME).exists():", "    if False:",
+              "KE5", "real-tree guard (legacy alias) removed"),
+     "MS14": (SRF, "    say(f\"[stage] staged {_key_txt(key)} as candidate", "    say(f\"[stage] staged {row} as candidate",
+              "KE3", "stage prints the staged row"),
+-    "MS15": (SRF, "        _append_line(p[\"release\"], dict(base, phase=\"releasing\", at_utc=PC.utc_now_z()))\n", "",
++    "MS15": (SRF, '            _append_line(p["release"], dict(decision, phase="releasing"))\n', "            pass\n",
+              "KE6", "release writes no 'releasing' line before the pointer move"),
+     "MS16": (SRF, "def do_dry_run(a):\n    p = guard_root(a.root, a.stream_id)",
+              "def do_dry_run(a):\n    p = guard_root(a.root, a.stream_id); PC.file_lock(p[\"lock\"]).__enter__()",
+@@ -136,28 +137,14 @@ MUTANTS = {
+              "    pending = cand is not None", "KE7", "candidate_status reports a released candidate as pending"),
+     "MS18": (SRF, "    if cand.dataset_lineage_id != cur.dataset_lineage_id or cand.predecessor_sha256 != cur.sha256:",
+              "    if False:", "KE5", "release does not check the same-lineage successor"),
+-    "MS19": (SRF, "    if nk:\n        raise Refused(f\"no outcome-known line", "    if False:\n        raise Refused(f\"no outcome-known line",
++    "MS19": (SRF, "    if nk:\n        raise EvidenceFault(\"INTAKE_RECEIPT_MISSING\", \"intake log\"", "    if False:\n        raise EvidenceFault(\"INTAKE_RECEIPT_MISSING\", \"intake log\"",
+              "KE5", "release without an outcome-known line"),
+     "MS20": (SRF, "    if vp == r or r in vp.parents:", "    if False:", "KE5", "vault inside the root accepted"),
+     "MS21": (SRF, "        reconciled = _reconcile_release_record(p, cur)\n", "        reconciled = False\n",
+              "KE6", "stage does not finish the released pointer's release record (Beta X-ITEM6 F3)"),
+-    "MS22": (SRF, "    read_pointer(p[\"current\"], a.stream_id)        # refuse before the lock file is created\n"
+-                  "    with PC.file_lock(p[\"lock\"]):\n"
+-                  "        cur = read_pointer(p[\"current\"], a.stream_id)\n"
+-                  "        if p[\"candidate\"].exists():\n"
+-                  "            cand = read_pointer(p[\"candidate\"], a.stream_id)\n"
+-                  "            if cand.sha256 != cur.sha256:\n"
+-                  "                raise NotReady(f\"candidate {cand.version_id} is not released yet; grade it and run \"\n"
+-                  "                               \"--release before staging the next draw\")\n",
+-             "    _c0 = read_pointer(p[\"current\"], a.stream_id)        # refuse before the lock file is created\n"
+-             "    _r0 = _reconcile_release_record(p, _c0)\n"
+-             "    with PC.file_lock(p[\"lock\"]):\n"
+-             "        cur = read_pointer(p[\"current\"], a.stream_id)\n"
+-             "        if p[\"candidate\"].exists():\n"
+-             "            cand = read_pointer(p[\"candidate\"], a.stream_id)\n"
+-             "            if cand.sha256 != cur.sha256:\n"
+-             "                raise NotReady(f\"candidate {cand.version_id} is not released yet; grade it and run \"\n"
+-             "                               \"--release before staging the next draw\")\n",
++    "MS22": (SRF, '    vault = _vault_path(a.source, p["root"])\n    policy = _release_context(a, p)\n',
++             '    vault = _vault_path(a.source, p["root"])\n    policy = _release_context(a, p)\n'
++             '    _reconcile_release_record(p, read_pointer(p["current"], a.stream_id))\n',
+              "KE6", "stage reconciles the release record outside the stage lock (Beta X-ITEM6 F3)"),
+ }
+ 
+@@ -648,7 +635,11 @@ def run_sr(argv):
+ 
+ 
+ def base_args(root):
+-    return ["--root", str(root), "--stream-id", STREAM]
++    """These gates check the ordinary release: item 24's wait is off here, whatever the shipped file says."""
++    off = WORK / "release_wait_off.json"
++    WORK.mkdir(parents=True, exist_ok=True)
++    off.write_text('{"schema": "tfm.e2e.release_wait.v1", "enabled": false}')
++    return ["--root", str(root), "--stream-id", STREAM, "--release-wait-config", str(off)]
+ 
+ 
+ def seal_now(root, arm="step6_k20"):
+diff --git a/tests/test_stage_release_u3.py b/tests/test_stage_release_u3.py
+index d56b6d6..8c1b4a2 100644
+--- a/tests/test_stage_release_u3.py
++++ b/tests/test_stage_release_u3.py
+@@ -1108,7 +1108,7 @@ def test_i6_nothing_leaves_before_the_release(world, tmp_path, monkeypatch, capf
+     world.first_release_args = world.approve()
+     checks = sr._release_checks
+ 
+-    def refuses(a, p, cur, cand):
++    def refuses(a, p, cur, cand, **_):
+         raise sr.NotReady(f"{cand.path} {cand.sha256} {cur.version_id}")
+     monkeypatch.setattr(sr, "_release_checks", refuses)
+     assert world.release(*world.first_release_args) == sr.EXIT_NOT_READY
+@@ -1243,7 +1243,8 @@ def test_i6_fix1_a_kill_between_the_two_names_shuts_nothing(tmp_path, monkeypatc
+ 
+ 
+ @pytest.mark.parametrize("fault", ["another name", "another folder", "another version's name", "a third name",
+-                                   "a like name on another file", "no number", "on the pointer", "no version name"])
++                                   "a like name on another file", "no number", "on the pointer", "no version name",
++                                   "on the publication record"])
+ def test_i6_fix1_any_other_second_name_is_refused(world, capsys, fault):
+     world.first_release()
+     version = world.root / world.pointer()["filename"]
+@@ -1265,6 +1266,10 @@ def test_i6_fix1_any_other_second_name_is_refused(world, capsys, fault):
+     elif fault == "on the pointer":
+         version = world.root / sr.CANDIDATE_POINTER_NAME
+         more = [world.root / f".{version.name}.123.part"]
++    elif fault == "on the publication record":                           # item 24's file, a stream file too
++        version = world.root / sr.RP.PUBLICATION_NAME
++        version.write_text("{}")
++        more = [world.root / f".{version.name}.123.part"]
+     elif fault == "no version name":
+         old = version.read_bytes()
+         version = world.root / version.name.replace("2", "\u0662", 1)
+@@ -1458,7 +1463,7 @@ def test_i6_fix1_the_pointers_digest_is_hidden_too(world, capsys):
+     raw = (world.root / sr.CANDIDATE_POINTER_NAME).read_bytes()
+     sha = hashlib.sha256(raw).hexdigest()
+ 
+-    def shows(*a):
++    def shows(*a, **_):
+         raise sr.NotReady(f"pointer {sha}")
+     world.mp.setattr(sr, "_release_checks", shows)
+     capsys.readouterr()
+@@ -2016,3 +2021,279 @@ def test_i6_fix2_a_release_takes_nothing_away_when_the_config_is_gone(world, cap
+     capsys.readouterr()
+     refused(world, capsys, "REAL_DISABLED")
+     assert part.exists()
++
++
++# ---- item 24 on the real stream: told after 24 hours, released as not counted after 48 ----
++
++WAIT = {"schema": sr.SCHEMA_WAIT, "enabled": True, "notice_after_seconds": 86400,
++        "release_after_seconds": 172800}
++
++
++def waiting_world(world, **change):
++    """The first release is done, the switch is on, and a graded-route candidate waits from noon."""
++    world.write("release_wait", {**WAIT, **change})
++    world.first_release()
++    world.start = "2026-01-05T13:00"
++    assert world.stage(LATER_ROWS).status == "STAGED"
++    return world
++
++
++def told(world):
++    path = world.root / sr.OWNER_NOTICES_REL
++    return [json.loads(x) for x in path.read_text().splitlines()] if path.exists() else []
++
++
++def test_i24_a_real_draw_is_told_and_then_released_as_not_counted(world, capsys):
++    world.write("release_wait", WAIT)
++    world.first_release()
++    assert not (world.root / sr.RP.PUBLICATION_NAME).exists()            # the owner's own release is not timed
++    world.start = "2026-01-05T13:00"
++    assert world.stage(LATER_ROWS).status == "STAGED"
++    cand = world.pointer(True)
++    assert cand["notes"]["release_wait"] is True and cand["notes"]["release_wait_arm"] == ARM
++    receipts = json.loads((world.root / sr.RP.PUBLICATION_NAME).read_text())["receipts"]
++    keys = [(r["date"], r["session"]) for r in LATER_ROWS]
++    assert sorted(receipts) == sorted("/".join(k) for k in keys)
++    before = world.pointer()
++    for start, notices in (("2026-01-06T12:59", 0), ("2026-01-06T13:01", 2), ("2026-01-07T12:59", 2)):
++        world.start = start
++        capsys.readouterr()
++        assert world.release() == sr.EXIT_NOT_READY
++        out, err = capsys.readouterr()
++        hidden(world, out + err)
++        assert err.startswith("NOT READY: grade still waiting for ") and not out
++        assert (len(told(world)), world.pointer(), len(world.lines())) == (notices, before, 3)
++    for notice in told(world):
++        hidden(world, json.dumps(notice))
++        assert (notice["code"], notice["wait_reason"]) == ("RELEASE_WAITING", "NO_GRADE_LINE")
++        assert notice["staged_label"] == staged_label(cand["version_id"])
++    assert world.stage(LATER_ROWS + day("2026-01-04")).status == "WAITS"
++    world.start = "2026-01-07T13:01"
++    assert world.release() == sr.EXIT_OK
++    assert world.pointer() == cand and len(told(world)) == 2
++    ing, ed = world.lines()[-2:]
++    for line, phase in ((ing, "releasing"), (ed, "released")):
++        assert (line["phase"], line["route"]) == (phase, "graded")
++        assert [(x["date"], x["session"], x["state"]) for x in line["not_counted"]] == [
++            (*k, "WAIT_TIMEOUT") for k in sorted(keys, key=sr.PC.time_order_key)]
++    held, error = sr.PC.released_not_counted(world.root / sr.RELEASE_RECORD_REL)
++    assert held == {(ARM, *k) for k in keys} and error is None           # the grader holds them for good
++    assert release_status(cand["sha256"], root=world.root).state == "released"
++    world.start = "2026-01-07T14:00"
++    assert world.stage(day("2026-01-04")).status == "STAGED"             # and TFM carries on
++
++
++@pytest.mark.parametrize("state", ["GRADED_HIT", "GRADED_MISS"])
++def test_i24_a_real_grade_in_time_is_counted(world, state):
++    waiting_world(world)
++    world.grade(state, rows=LATER_ROWS)
++    world.start = "2026-01-09T13:00"
++    assert world.release() == sr.EXIT_OK
++    line = world.lines()[-1]
++    assert "not_counted" not in line and "wait_policy_sha256" not in line and len(line["grade_refs"]) == 2
++    assert not told(world)
++
++
++def test_i24_off_leaves_a_real_draw_as_item_6_has_it(world):
++    waiting_world(world, enabled=False)
++    assert "release_wait" not in world.pointer(True)["notes"]
++    world.start = "2026-01-20T13:00"
++    before = world.files()
++    assert world.release() == sr.EXIT_NOT_READY
++    assert world.files() == before and not told(world)
++
++
++@pytest.mark.parametrize("damage", ["pointer cut", "version gone", "version changed"])
++def test_i24_a_real_candidate_that_cannot_be_read_is_told(world, capsys, damage):
++    waiting_world(world)
++    path = world.root / (sr.CANDIDATE_POINTER_NAME if damage == "pointer cut" else world.pointer(True)["filename"])
++    if damage == "version gone":
++        path.unlink()
++    else:
++        path.write_bytes(path.read_bytes()[:-9])
++    before = world.pointer()
++    for start, codes in (("2026-01-05T14:00", {"RELEASE_EVIDENCE_FAULT"}),
++                         ("2026-01-06T13:01", {"RELEASE_EVIDENCE_FAULT", "RELEASE_WAITING"}),
++                         ("2026-01-09T13:00", {"RELEASE_EVIDENCE_FAULT", "RELEASE_WAITING"})):
++        world.start = start
++        capsys.readouterr()
++        assert world.release() == sr.EXIT_REFUSED
++        out, err = capsys.readouterr()
++        hidden(world, out + err)
++        assert {x["code"] for x in told(world)} == codes and world.pointer() == before
++    assert len(told(world)) == 4                                         # each once for each draw
++    hidden(world, json.dumps(told(world)))
++
++
++def test_i24_a_real_timeout_crash_after_every_write(tmp_path, monkeypatch):
++    """Dead after any durable write of the timeout release: the next call ends it, once."""
++    n = 0
++    while True:
++        n += 1
++        with monkeypatch.context() as mp:
++            w = waiting_world(World(tmp_path / str(n), mp))
++            cand, w.start = w.pointer(True), "2026-01-07T13:01"
++            with mp.context() as inner:
++                seen = crash_after(inner, n)
++                try:
++                    done = w.release() == sr.EXIT_OK
++                except Crash:
++                    done = False
++            if done:
++                break
++            assert w.release() == sr.EXIT_OK
++            assert w.pointer() == cand
++            assert [x["phase"] for x in w.lines()[-2:]] == ["releasing", "released"] and len(w.lines()) == 5
++            assert len(w.lines()[-1]["not_counted"]) == 2
++    assert n > 3 and seen
++
++
++def test_i24_a_real_stage_crash_after_every_write(tmp_path, monkeypatch):
++    """Dead after any durable write of a timed stage: staged again, it is timed from its publication."""
++    n = 0
++    while True:
++        n += 1
++        with monkeypatch.context() as mp:
++            w = World(tmp_path / str(n), mp)
++            w.write("release_wait", WAIT)
++            w.first_release()
++            w.start = "2026-01-05T13:00"
++            req = w.request(LATER_ROWS)
++            with mp.context() as inner:
++                crash_after(inner, n)
++                try:
++                    done = sr.RealStager().stage(req).status == "STAGED"
++                except Crash:
++                    done = False
++            if done:
++                break
++            assert sr.RealStager().stage(req).status in ("STAGED", "NO_CHANGE")
++            w.start = "2026-01-07T12:59"
++            assert w.release() == sr.EXIT_NOT_READY
++            w.start = "2026-01-07T13:01"
++            assert w.release() == sr.EXIT_OK
++            assert len(w.lines()[-1]["not_counted"]) == 2
++    assert n > 3
++
++
++def test_i24_a_backlog_release_does_not_wait_and_no_option_changes_the_times(world, capsys):
++    waiting_world(world)
++    config = world.repo / "configs/release_wait.json"
++    capsys.readouterr()
++    refused(world, capsys, "REAL_BINDING_MISMATCH", "--release-wait-config", str(config))
++    (world.root / sr.POOL_GRADES_REL).write_text('{"torn')                # no grade is asked, so none can stop it
++    assert world.release("--backlog") == sr.EXIT_OK
++    assert world.lines()[-1]["route"] == "backlog" and "not_counted" not in world.lines()[-1]
++
++
++@pytest.mark.parametrize("lost", [None, "receipt", "record"])
++@pytest.mark.parametrize("gap", ["2026-01-05T19:00", "2026-01-07T14:00"])
++def test_i24_a_version_a_kill_left_waits_from_its_pointer(world, gap, lost):
++    """Killed behind the version file, staged again hours later (and perhaps killed again behind the
++    pointer, or the publication record is lost): the 48 hours start when the pointer is written."""
++    world.write("release_wait", WAIT)
++    world.first_release()
++    world.start = "2026-01-05T13:00"
++    req = world.request(LATER_ROWS)
++    with world.mp.context() as inner:
++        crash_after(inner, 2)                                            # the record, the version file
++        with pytest.raises(Crash):
++            sr.RealStager().stage(req)
++    assert len(world.versions()) == 3 and world.pointer(True)["sha256"] == world.pointer()["sha256"]
++    world.start = gap
++    with world.mp.context() as inner:
++        if lost == "receipt":
++            crash_after(inner, 1)
++            with pytest.raises(Crash):
++                sr.RealStager().stage(req)
++        else:
++            assert sr.RealStager().stage(req).status == "STAGED"
++    assert len(world.versions()) == 3 and world.pointer(True)["published_utc"].startswith("2026-01-05T13:00")
++    if lost == "record":
++        (world.root / sr.RP.PUBLICATION_NAME).unlink()
++    day_of = int(gap[8:10])
++    for start, code, waits in ((f"2026-01-{day_of + 1:02d}{gap[10:]}", sr.EXIT_NOT_READY, 0),
++                               (f"2026-01-{day_of + 2:02d}{gap[10:13]}:00", sr.EXIT_NOT_READY, 2),
++                               (f"2026-01-{day_of + 2:02d}{gap[10:13]}:01", sr.EXIT_OK, 2)):
++        hour = f"{int(gap[11:13]) - 1:02d}:59"
++        world.start = start if code == sr.EXIT_OK else start[:11] + hour
++        assert world.release() == code
++        assert sum(x["code"] == "RELEASE_WAITING" for x in told(world)) == waits
++    assert len(world.lines()[-1]["not_counted"]) == 2
++    assert lost or {x["code"] for x in told(world)} == {"RELEASE_WAITING"}  # the record stands: no fault is told
++
++
++@pytest.mark.parametrize("value", ["2026-01-05T12:59:00Z", "x", None])
++def test_i24_a_start_that_cannot_be_is_refused(world, capsys, value):
++    waiting_world(world)
++    path = world.root / sr.CANDIDATE_POINTER_NAME
++    cand = world.pointer(True)
++    cand["notes"]["release_wait_from"] = value
++    path.write_text(json.dumps(cand))
++    world.start = "2026-01-09T13:00"
++    capsys.readouterr()
++    refused(world, capsys, "CANDIDATE_PUBLICATION_TIME_INVALID")
++
++
++@pytest.mark.parametrize("on", [True, False])
++@pytest.mark.parametrize("graded", [2, 1])
++def test_i24_a_torn_last_grade_line_holds_only_a_draw_without_a_grade(world, capsys, on, graded):
++    waiting_world(world, enabled=on)
++    world.grade("GRADED_HIT", rows=LATER_ROWS[:graded])
++    with open(world.root / sr.POOL_GRADES_REL, "a") as f:
++        f.write('{"half')
++    capsys.readouterr()
++    if graded == 2:
++        assert world.release() == sr.EXIT_OK and not told(world)
++        assert "not_counted" not in world.lines()[-1] and len(world.lines()[-1]["grade_refs"]) == 2
++    elif on:
++        world.start = "2026-01-09T13:00"
++        refused(world, capsys, "GRADE_FILE_INVALID")                     # one fixed word, not a sentence
++        assert {x["code"] for x in told(world)} == {"RELEASE_EVIDENCE_FAULT", "RELEASE_WAITING"}
++    else:
++        assert world.release() == sr.EXIT_NOT_READY and not told(world)
++
++
++@pytest.mark.parametrize(("damage", "code"), [
++    ("intake", "INTAKE_RECEIPT_MISSING"), ("delay", "RELEASE_DELAY_INVALID"),
++    ("long delay", "RELEASE_DELAY_EXCEEDS_TIMEOUT"), ("switch", "TIMEOUT_POLICY_DISABLED")])
++def test_i24_a_real_refusal_that_was_told_prints_its_reason_code(world, capsys, damage, code):
++    waiting_world(world)
++    if damage == "intake":
++        (world.root / sr.OUTCOME_KNOWN_REL).unlink()
++    elif damage == "switch":
++        world.start = "2026-01-07T13:01"
++        with world.mp.context() as inner:
++            crash_after(inner, 1)
++            with pytest.raises(Crash):
++                world.release()
++        world.write("release_wait", {**WAIT, "enabled": False})
++    else:
++        world.write("delay", {"schema": sr.SCHEMA_DELAY, "release_delay_seconds": 200000} if damage == "long delay" else {})
++    capsys.readouterr()
++    refused(world, capsys, code)
++    assert code in {x.get("reason_code") for x in told(world)}
++
++
++def test_i24_a_clock_fault_at_the_real_stage_is_told(world):                                      # F3
++    world.write("release_wait", WAIT)
++    world.first_release()
++    world.start = "2026-01-05T13:00"
++    with world.mp.context() as inner:
++        inner.setattr(sr.PC, "_fsync_file_strict", lambda path: (_ for _ in ()).throw(OSError("no disk")))
++        assert sr.RealStager().stage(world.request(LATER_ROWS)).status == "REFUSED"
++    assert [x["reason_code"] for x in told(world)] == ["CANDIDATE_POINTER_UNREADABLE"]
++
++
++def test_i24_damage_is_not_told_once_the_config_has_changed(world):                               # F5
++    waiting_world(world)
++    path, load = world.root / sr.CANDIDATE_POINTER_NAME, sr._load_wait_policy
++    path.write_bytes(path.read_bytes()[:-9])
++
++    def then_changed(a):
++        world.write("real_stream", {**world.config, "primary_arm": "arm_b"})
++        return load(a)
++    with world.mp.context() as inner:
++        inner.setattr(sr, "_load_wait_policy", then_changed)
++        assert world.release() == sr.EXIT_REFUSED
++    assert not told(world)
+diff --git a/utils/release_publication.py b/utils/release_publication.py
+new file mode 100644
+index 0000000..9b27bbf
+--- /dev/null
++++ b/utils/release_publication.py
+@@ -0,0 +1,98 @@
++"""Runtime metadata for the release-wait clock. Call writers under the stage lock."""
++import json
++import stat
++from datetime import datetime, timezone
++
++import pool_contract as PC
++from miner.dataset_authority import VERSION_FILENAME_RE
++
++
++PUBLICATION_NAME = "release_publication.json"
++WAIT_TIMEOUT = "WAIT_TIMEOUT"
++WAIT_STATES = (None, PC.PENDING, PC.ERROR_STALE, PC.ERROR_SEAL_UNPROVEN)
++PUBLICATION_SCHEMA = "tfm.e2e.release_publication.v1"
++
++
++class EvidenceError(ValueError):
++    """Metadata could not establish a safe release."""
++
++
++def regular_file(path):
++    try:
++        mode = path.lstat().st_mode
++    except FileNotFoundError:
++        return False
++    if not stat.S_ISREG(mode):
++        raise EvidenceError(f"{path.name} is not a regular file")
++    return True
++
++
++def read_document(path, schema, **empty):
++    if not regular_file(path):
++        return dict(empty, schema=schema)
++    try:
++        doc = json.loads(path.read_bytes())
++    except (OSError, ValueError, RecursionError) as exc:
++        raise EvidenceError(f"{path.name} cannot be read ({type(exc).__name__})") from None
++    if not isinstance(doc, dict) or doc.get("schema") != schema:
++        raise EvidenceError(f"{path.name} has an invalid schema")
++    return doc
++
++
++def read_publications(path, stream, lineage):
++    doc = read_document(path, PUBLICATION_SCHEMA, active=False, stream_id=stream,
++                        dataset_lineage_id=lineage, receipts={})
++    if (doc.get("stream_id") != stream or doc.get("dataset_lineage_id") != lineage
++            or not isinstance(doc.get("active"), bool) or not isinstance(doc.get("receipts"), dict)
++            or (doc["active"] and (not isinstance(doc.get("primary_arm"), str)
++                                   or not doc["primary_arm"].strip()))):
++        raise EvidenceError(f"{path.name} has an invalid stream or lineage")
++    for key, receipt in doc["receipts"].items():
++        try:
++            parts = key.split("/")
++            published = PC.parse_utc(receipt["published_utc"])
++            version, digest = receipt["version_id"], receipt["dataset_sha256"]
++            first = version_time(version)
++            source = receipt.get("clock_source")
++            if (len(parts) != 2 or not PC.valid_target(*parts) or not PC._SHA_RE.fullmatch(digest)
++                    or not version.endswith(digest[:12]) or published is None
++                    or source not in (None, "intake", "loss", "pointer")
++                    or published < first or (source is None and published != first)):
++                raise ValueError
++        except (KeyError, TypeError, ValueError, AttributeError):
++            raise EvidenceError(f"{path.name} has an invalid receipt") from None
++        doc["receipts"][key] = {field: receipt[field] for field in
++                                ("published_utc", "version_id", "dataset_sha256", "clock_source")
++                                if field in receipt}
++    return doc
++
++
++def version_time(version):
++    match = VERSION_FILENAME_RE.fullmatch(version + ".json")
++    if match is None:
++        raise ValueError("invalid version stamp")
++    return datetime.strptime(match["stamp"], "%Y%m%dT%H%M%S%f").replace(tzinfo=timezone.utc)
++
++
++def record_publication(doc, key, receipt, verify_replacement):
++    first = doc["receipts"].setdefault("/".join(key), receipt)
++    if first["version_id"] != receipt["version_id"]:
++        verify_replacement(first, key)
++    elif first["dataset_sha256"] != receipt["dataset_sha256"]:
++        raise EvidenceError("candidate digest conflicts with its first publication")
++    return first
++
++
++def write_notice(path, code, *, stream, lineage, now, key=None, require_existing=False,
++                 reason_code=None, **details):
++    """Use the existing v1 writer and its notice lock for item 24 codes."""
++    core = {"code": code, "stream_id": stream, "dataset_lineage_id": lineage}
++    if key is not None:
++        core["target"] = dict(zip(("date", "session"), key))
++    if reason_code is not None:
++        core["reason_code"] = reason_code
++    notice = dict(core, schema=PC.SCHEMA_OWNER_NOTICE,
++                  notice_key=PC.sha256_bytes(PC.canonical_json(core).encode("ascii")),
++                  noted_at_utc=now, written_by="release", **details)
++    PC.append_owner_notice(path, notice, require_existing=require_existing, strict=True)
++    return notice["notice_key"]

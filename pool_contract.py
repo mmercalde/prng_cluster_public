@@ -84,11 +84,13 @@ No draw value is printed or written by this module; grade lines carry membership
 import contextlib
 import fcntl
 import hashlib
+import importlib.util
 import json
 import os
 import re
 import sys
 from datetime import datetime, timezone
+from functools import lru_cache
 from pathlib import Path
 
 SCHEMA_POOL = "tfm.e2e.pool.v1"
@@ -584,18 +586,54 @@ def read_owner_notice_keys(path):
     return keys
 
 
-def append_owner_notice(path, notice):
+@lru_cache(maxsize=None)
+def _release_helper(name):
+    """Load the stdlib-only release utilities without the survivor loader in utils.__init__."""
+    path = Path(__file__).with_name("utils") / f"{name}.py"
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def append_owner_notice(path, notice, *, strict=False, require_existing=False):
     """row B133: append one notice line, fsynced, unless a line with its notice_key is already on
     disk. Under <path>.lock. A record, not a sender: mail or another channel is not built here.
-    Returns True if a line was written."""
+    Returns True if a line was written. Strict callers use a verifiable, durable identity."""
     p = Path(path)
     with file_lock(p):
-        if notice["notice_key"] in read_owner_notice_keys(p):
+        if strict and p.exists() and not p.is_file():
+            raise OSError("owner notice destination is not a regular file")
+        found = notice["notice_key"] in read_owner_notice_keys(p)
+        if strict:
+            close_open_tail(p)
+            closed, _tail = _jsonl_closed_lines(p)
+            matches = []
+            for _n, line in closed:
+                try:
+                    obj = json.loads(line)
+                except (ValueError, RecursionError):
+                    continue
+                if isinstance(obj, dict) and obj.get("notice_key") == notice["notice_key"]:
+                    matches.append(obj)
+            fields = ("code", "stream_id", "dataset_lineage_id", "target", "schema", "reason_code", "file_role")
+            if found != bool(matches) or len(matches) > 1 or any(
+                    any(obj.get(f) != notice.get(f) for f in fields)
+                    or parse_utc(obj.get("noted_at_utc")) is None for obj in matches):
+                raise OSError("owner notice log has conflicting notice evidence")
+        if found:
+            if strict:
+                _fsync_file_strict(p)
+                _fsync_dir_strict(p)
             return False
+        if require_existing:
+            raise FileNotFoundError(2, "required owner notice is missing", str(p))
         close_open_tail(p)
         new = not p.exists()
         append_records(p, [notice])
-        if new:
+        if strict:
+            _fsync_dir_strict(p)
+        elif new:
             _fsync_dir(p)
     return True
 
@@ -1843,7 +1881,9 @@ def grade_sealed_ledger(ledger_path, grades_path, grading_identity, grading_rows
         # unsettled, below); a line that gives the error gives its good holds but no evidence; a
         # file that cannot be read gives neither
         rr_disproved = {}
-        locked, release_record_error, err_bound = _read_release_record(rrp, rr_disproved)
+        timed_out, confirmed = set(), set()
+        locked, release_record_error, err_bound = _read_release_record(
+            rrp, rr_disproved, timed_out=timed_out, confirmed=confirmed)
         # fix round 3 (owner 2026-12-20 8:19 AM; Beta R1 Q2, owner rule 2026-12-19 3:31 PM "released
         # as not counted is never counted later"): the hold applies to the grades ALREADY in the
         # file too, on every grading version, not only to this run's new lines. A counted line grade
@@ -1888,7 +1928,7 @@ def grade_sealed_ledger(ledger_path, grades_path, grading_identity, grading_rows
         # draw) is graded as usual
         err_held = set()
         if release_record_error:
-            err_keys = {_grade_target_key(g) for g in existing} - locked - {None}
+            err_keys = {_grade_target_key(g) for g in existing} - locked - confirmed - {None}
             err_held = {k for k in err_keys
                         if _could_be_named(k, existing, err_bound)}
         # fix round 5 (Q1): the counted grades already in the file of an unsettled key are returned
@@ -2007,7 +2047,8 @@ def grade_sealed_ledger(ledger_path, grades_path, grading_identity, grading_rows
                     and _grade_target_key(g) in locked:
                 g["recorded_only"] = True      # kept as evidence; governs nothing, counts nothing
                 g["in_hit_rate"] = False
-                g["recorded_only_why"] = "released as seal damaged, not counted"
+                g["recorded_only_why"] = (HELD_WHY_EXISTING if _grade_target_key(g) in timed_out
+                                          else "released as seal damaged, not counted")
         new, notices_written, notice_failures = [], [], []
         tail_closed = None
         stamp = utc_now_z()
@@ -2138,7 +2179,7 @@ def _release_line_stamp(o):
     return max(ts) if ts else None
 
 
-def _read_release_record(path, evidence=None):
+def _read_release_record(path, evidence=None, *, timed_out=None, confirmed=None):
     """B133 fix round 1 (owner 2026-12-19 answer 3): ({(arm_id, date, session)} the release record
     names as seal_damaged_not_counted, error or None). A missing file is no release (empty, no
     error); a file that cannot be read gives the error text. Bad lines and the open tail are
@@ -2221,6 +2262,14 @@ def _read_release_record(path, evidence=None):
                     line_bad = True
                     continue
                 out.add(k)
+                if timed_out is not None and field == "not_counted" and x.get("state") == "WAIT_TIMEOUT":
+                    timed_out.add(k)
+        if confirmed is not None and not line_bad and o.get("wait_policy_sha256"):
+            # A readable timeout transaction also records the dispositions that stood.
+            arm, keys = o.get("primary_arm"), o.get("keys")
+            if isinstance(arm, str) and isinstance(keys, list):
+                confirmed.update((arm, k["date"], k["session"]) for k in keys
+                                 if isinstance(k, dict) and valid_target(k.get("date"), k.get("session")))
         if evidence is not None and not line_bad:
             for ek, ev in _release_line_evidence(o).items():
                 evidence.setdefault(ek, ev)

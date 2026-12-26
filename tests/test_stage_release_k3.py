@@ -119,15 +119,16 @@ MUTANTS = {
     "MS10": (SRF, "             and x.get(\"grading_version_id\") == cand.version_id\n"
                   "             and x.get(\"grading_dataset_sha256\") == cand.sha256\n", "",
              "KE4", "release accepts a grade made against another version (e.g. the release pointer)"),
-    "MS11": (SRF, "    if wait > 0:", "    if False:", "KE5", "release delay not checked"),
-    "MS12": (SRF, "            if cand.sha256 != cur.sha256:\n                raise NotReady",
-             "            if False:\n                raise NotReady",
+    "MS11": (SRF, "    if not eligible and not (waiting or hard):", "    if False:",
+             "KE5", "release delay not checked"),
+    "MS12": (SRF, '        if cand.sha256 != cur.sha256:\n            publication = _publication_state(a, p, cur, policy, cand=cand)',
+             '        if False:\n            publication = _publication_state(a, p, cur, policy, cand=cand)',
              "KE5", "stage overwrites a pending unreleased candidate"),
     "MS13": (SRF, "    if (r / LEGACY_ALIAS_NAME).exists():", "    if False:",
              "KE5", "real-tree guard (legacy alias) removed"),
     "MS14": (SRF, "    say(f\"[stage] staged {_key_txt(key)} as candidate", "    say(f\"[stage] staged {row} as candidate",
              "KE3", "stage prints the staged row"),
-    "MS15": (SRF, "        _append_line(p[\"release\"], dict(base, phase=\"releasing\", at_utc=PC.utc_now_z()))\n", "",
+    "MS15": (SRF, '            _append_line(p["release"], dict(decision, phase="releasing"))\n', "            pass\n",
              "KE6", "release writes no 'releasing' line before the pointer move"),
     "MS16": (SRF, "def do_dry_run(a):\n    p = guard_root(a.root, a.stream_id)",
              "def do_dry_run(a):\n    p = guard_root(a.root, a.stream_id); PC.file_lock(p[\"lock\"]).__enter__()",
@@ -136,28 +137,14 @@ MUTANTS = {
              "    pending = cand is not None", "KE7", "candidate_status reports a released candidate as pending"),
     "MS18": (SRF, "    if cand.dataset_lineage_id != cur.dataset_lineage_id or cand.predecessor_sha256 != cur.sha256:",
              "    if False:", "KE5", "release does not check the same-lineage successor"),
-    "MS19": (SRF, "    if nk:\n        raise Refused(f\"no outcome-known line", "    if False:\n        raise Refused(f\"no outcome-known line",
+    "MS19": (SRF, "    if nk:\n        raise EvidenceFault(\"INTAKE_RECEIPT_MISSING\", \"intake log\"", "    if False:\n        raise EvidenceFault(\"INTAKE_RECEIPT_MISSING\", \"intake log\"",
              "KE5", "release without an outcome-known line"),
     "MS20": (SRF, "    if vp == r or r in vp.parents:", "    if False:", "KE5", "vault inside the root accepted"),
     "MS21": (SRF, "        reconciled = _reconcile_release_record(p, cur)\n", "        reconciled = False\n",
              "KE6", "stage does not finish the released pointer's release record (Beta X-ITEM6 F3)"),
-    "MS22": (SRF, "    read_pointer(p[\"current\"], a.stream_id)        # refuse before the lock file is created\n"
-                  "    with PC.file_lock(p[\"lock\"]):\n"
-                  "        cur = read_pointer(p[\"current\"], a.stream_id)\n"
-                  "        if p[\"candidate\"].exists():\n"
-                  "            cand = read_pointer(p[\"candidate\"], a.stream_id)\n"
-                  "            if cand.sha256 != cur.sha256:\n"
-                  "                raise NotReady(f\"candidate {cand.version_id} is not released yet; grade it and run \"\n"
-                  "                               \"--release before staging the next draw\")\n",
-             "    _c0 = read_pointer(p[\"current\"], a.stream_id)        # refuse before the lock file is created\n"
-             "    _r0 = _reconcile_release_record(p, _c0)\n"
-             "    with PC.file_lock(p[\"lock\"]):\n"
-             "        cur = read_pointer(p[\"current\"], a.stream_id)\n"
-             "        if p[\"candidate\"].exists():\n"
-             "            cand = read_pointer(p[\"candidate\"], a.stream_id)\n"
-             "            if cand.sha256 != cur.sha256:\n"
-             "                raise NotReady(f\"candidate {cand.version_id} is not released yet; grade it and run \"\n"
-             "                               \"--release before staging the next draw\")\n",
+    "MS22": (SRF, '    vault = _vault_path(a.source, p["root"])\n    policy = _release_context(a, p)\n',
+             '    vault = _vault_path(a.source, p["root"])\n    policy = _release_context(a, p)\n'
+             '    _reconcile_release_record(p, read_pointer(p["current"], a.stream_id))\n',
              "KE6", "stage reconciles the release record outside the stage lock (Beta X-ITEM6 F3)"),
 }
 
@@ -648,7 +635,11 @@ def run_sr(argv):
 
 
 def base_args(root):
-    return ["--root", str(root), "--stream-id", STREAM]
+    """These gates check the ordinary release: item 24's wait is off here, whatever the shipped file says."""
+    off = WORK / "release_wait_off.json"
+    WORK.mkdir(parents=True, exist_ok=True)
+    off.write_text('{"schema": "tfm.e2e.release_wait.v1", "enabled": false}')
+    return ["--root", str(root), "--stream-id", STREAM, "--release-wait-config", str(off)]
 
 
 def seal_now(root, arm="step6_k20"):

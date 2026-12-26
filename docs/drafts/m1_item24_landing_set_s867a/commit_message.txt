@@ -1,0 +1,3 @@
+M1 item 24, switched on: a draw that waits for its grade is told after 24 hours and leaves as not counted after 48, so that it no longer holds the next draw without end; practice streams at once, the real stream once configs/real_stream.json is there (Claude l188a, l193a, s867a; attack l190a, its BREAK 1 closed; read l196a BREAK 0; new row B237; record docs/drafts/m1_item24_landing_set_s867a)
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
