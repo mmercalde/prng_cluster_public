@@ -644,6 +644,8 @@ O2_MAX_FILES = 5000
 PRACTICE = "practice"                    # l191a: finished records of practice runs (ingest/import_practice.py)
 PRACTICE_SCHEMA = "o2.practice.v1"
 PRACTICE_KINDS = ("first", "retrain", "progress")
+# One record per cycle (l207a), released draw and training (l209a), read and checked when it is chosen: the key that names it.
+PRACTICE_CHOSEN = {"attribution": "cycle", "draw": "name", "net": "name"}
 O2_HISTORICAL_FRESHNESS = "historical - an immutable completed record; freshness applies only to live channels"
 
 
@@ -911,6 +913,70 @@ def _practice_pools(progress):
                                luck_probability=_probability(whole.get("chance")), luck_pct=whole.get("chance_pct"))
 
 
+def _practice_list():
+    """(the fingerprints of the practice records as [sha256, path], the list's own sha256). Raises Unreadable."""
+    sums = _practice_read("SHA256SUMS", O2_MANIFEST_MAX_BYTES)
+    try:
+        listed = [line.split("  ", 1) for line in sums.decode("utf-8").splitlines()]
+    except UnicodeDecodeError as exc:
+        raise Unreadable(str(exc))
+    if not listed or any(len(x) != 2 or not o2v.HEX64_RE.fullmatch(x[0]) for x in listed):
+        raise Unreadable("practice/SHA256SUMS is not a list of fingerprints")
+    if len(listed) > O2_MAX_FILES:
+        raise Unreadable("refused: more than %d practice files" % O2_MAX_FILES)
+    return listed, hashlib.sha256(sums).hexdigest()
+
+
+def _practice_landscape(rec):
+    """The 000-999 map of one released draw for the page's heatMap(): colour by rank, outline from the sealed pools."""
+    sealed = {k: list(dict.fromkeys(p["pool"])) for k, p in rec["pools"].items()}
+    ranking, largest = rec["ranking"], max(sealed, key=int)
+    full = ranking.get("status") == "recorded"
+    if full and any(ranking["order"][:len(v)] != v for v in sealed.values()):
+        raise Unreadable("the ranking of %s does not begin with its sealed pools" % rec["name"])
+    order = ranking["order"] if full else sealed[largest]
+    values = [None] * 1000 if not full else [-(len(order) + 1)] * 1000    # numbers that no survivor named share the last place
+    for place, number in enumerate(order, 1):
+        values[number] = -place
+    out = _summarise_q1_landscape({"synthetic_practice_landscape": {"values": values}})["synthetic_practice_landscape"]
+    lg, shared = out["legend"], 1000 - len(order)
+    lg.update(ticks=["rank %d" % -t for t in lg["ticks"]], unit="rank (1 is first). Not yet calibrated",
+              cell="One cell is one number from 000 to 999. A brighter cell means a better rank: a survivor higher in the model's order named it.",
+              ties="The %d numbers that no survivor named share the last place and one colour." % shared if full and shared else None,
+              not_available_text=None if full else "%d numbers are drawn blank: outside the sealed pool of %s, and no ranking of them is recorded."
+              % (shared, largest))
+    out["members"] = {k: sorted(v) for k, v in sealed.items()}
+    out["markers"] = {k: "Outlined cell: one of the %d different numbers of the sealed pool of %s." % (len(v), k) for k, v in sealed.items()}
+    return out
+
+
+def practice_record(kind, experiment, name):
+    """(status, body): one record that is read only when it is chosen, if it matches the import's list."""
+    rel = "%s/%s.json" % (experiment, name if kind != "attribution" else "attribution-" + name)
+    try:
+        if not O2_CACHE_DIR:
+            raise Unreadable("no records imported")
+        sha = {path: sha for sha, path in _practice_list()[0]}.get(rel)
+        if kind not in PRACTICE_CHOSEN or sha is None:
+            return 404, {"error": "no %s record of this name was imported" % kind, "states": [NOT_AVAILABLE]}
+        data = _practice_read(rel, o2v.RECORD_MAX_BYTES)
+        if hashlib.sha256(data).hexdigest() != sha:
+            raise Unreadable("%s does not match its fingerprint" % rel)
+        rec = _o2_strict_json(data, rel)
+        if not (isinstance(rec, dict) and rec.get("schema") == PRACTICE_SCHEMA and rec.get("class") == "synthetic" and
+                (rec.get("kind"), rec.get("experiment"), rec.get(PRACTICE_CHOSEN[kind])) == (kind, experiment, name)):
+            raise Unreadable("%s is not the %s record of this name" % (rel, kind))
+        more = {"landscape": _practice_landscape(rec)} if kind == "draw" else {}
+    except Unreadable as exc:
+        return 200, {"states": [UNREADABLE], "record": None, "error": str(exc)}
+    return 200, dict(more, states=[OK], record=rec, sha256=sha)
+
+
+def practice_attribution(experiment, cycle):
+    """(status, body): what the model of one cycle leaned on (l207a)."""
+    return practice_record("attribution", experiment, cycle)
+
+
 def practice_view():
     """Every practice record that matches the list made at its import; the others by name. Never raises for content."""
     out = {"states": [OK], "class": "synthetic", "words": "synthetic practice draws", "experiments": [], "excluded": [],
@@ -918,16 +984,16 @@ def practice_view():
     if not O2_CACHE_DIR or not os.path.isdir(os.path.join(O2_CACHE_DIR, PRACTICE)):
         return dict(out, states=[NOT_AVAILABLE], error="no records imported")
     try:
-        sums = _practice_read("SHA256SUMS", O2_MANIFEST_MAX_BYTES)
-        listed = [line.split("  ", 1) for line in sums.decode("utf-8").splitlines()]
-        if not listed or any(len(x) != 2 or not o2v.HEX64_RE.fullmatch(x[0]) for x in listed):
-            raise Unreadable("practice/SHA256SUMS is not a list of fingerprints")
-    except (Unreadable, UnicodeDecodeError) as exc:
+        listed, sums_sha = _practice_list()
+    except Unreadable as exc:
         return dict(out, states=[UNREADABLE], error=str(exc))
-    out["list"] = {"sha256": hashlib.sha256(sums).hexdigest(), "files": len(listed)}
+    out["list"] = {"sha256": sums_sha, "files": len(listed)}
     left, by_exp = o2v.CACHE_MAX_BYTES, {}
     for sha, rel in listed:
         try:
+            if rel.split("/")[-1].startswith(tuple(k + "-" for k in PRACTICE_CHOSEN)):   # only counted here (practice_record)
+                left -= os.path.getsize(os.path.join(O2_CACHE_DIR, PRACTICE, rel))
+                continue
             data = _practice_read(rel, min(left, o2v.RECORD_MAX_BYTES))
             left -= len(data)
             if hashlib.sha256(data).hexdigest() != sha:
@@ -941,7 +1007,7 @@ def practice_view():
                 raise Unreadable("%s is not a practice record of this experiment" % rel)
             if rec["kind"] == "progress":
                 _practice_pools(rec)
-        except Unreadable as exc:
+        except (Unreadable, OSError) as exc:
             out["excluded"].append({"path": rel, "reason": str(exc)})
             continue
         except (KeyError, TypeError, AttributeError, ValueError) as exc:
@@ -1016,6 +1082,14 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as exc:  # last guard: bad practice records never drop the older ones
                 return self._json(200, {"states": [UNREADABLE], "experiments": [], "excluded": [],
                                         "error": "internal error: %s: %s" % (type(exc).__name__, exc)})
+        if path.startswith("/api/o2/practice/"):         # <kind>/<experiment>/<name>
+            bits = path[len("/api/o2/practice/"):].split("/")
+            try:
+                code, body = practice_record(*bits) if len(bits) == 3 else (404, {"error": "unknown record"})
+            except Exception as exc:
+                code, body = 200, {"states": [UNREADABLE], "record": None,
+                                   "error": "internal error: %s: %s" % (type(exc).__name__, exc)}
+            return self._json(code, body)
         if path.startswith("/api/o2/record/"):
             bits = path[len("/api/o2/record/"):].split("/")
             if len(bits) != 2:

@@ -1,0 +1,3 @@
+Observation Console: on /training a person chooses a finished draw of a practice run and sees the numbers 000 to 999 by rank with the sealed pools outlined, the layers of each training's neural net, and what the model that made the pool leaned on; what a run did not record reads "not recorded"; it only reads (Claude l207a, l209a, l213a, l216a, l220a; reads l212a BREAK 0, l217a BREAK 1, fixed; owner 2026-12-25 6:20 PM and 8:55 PM; rows B111, B112 noted; record docs/drafts/console_practice_view_l216a/console_practice_view_landing_set_l216a)
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>

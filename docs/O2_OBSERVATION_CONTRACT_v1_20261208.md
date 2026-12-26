@@ -125,4 +125,13 @@ the folder `practice/`; `schema_version`, contract version, pinned manifest and 
 - A part that is not there is `not_recorded` with its reason, never 0, and does not remove the rest of the record.
 - Pool figures come from the run's own grades, per pool size, never added together. The estimated chance reads "Not
   yet calibrated" (rule 5). Practice, historical and live figures never share a chart.
-- `GET /api/o2/practice` returns them all; the page is `/training`.
+- `practice/<experiment>/draw-<date>-<session>.json` (l209a): one draw that is released and whose sealed pools all have their
+  grade. The sealed pools as they are (the authoritative record), the raw scores that Step 6 saved with them, the drawn
+  number, and the ranking of all numbers where `--rankings` made it, marked `reconstructed`: by
+  `scripts/diagnostics/e2e_vote_harness.py`, from files with the sums that the sealed record names, and kept only if its
+  first votes are the sealed pools. An open draw is only named in `progress.json`, with its reason. A part that was
+  `not_recorded` may be filled by a later import; everything else keeps its bytes.
+- `practice/<experiment>/net-first.json`, `net-retrain-<id>.json` (l209a): layers and weight statistics (contract v1.3 blocks) of
+  that training's neural net, from the model file whose sum the training's record names.
+- `GET /api/o2/practice` returns the trainings and the counts; `GET /api/o2/practice/<kind>/<experiment>/<name>` one chosen
+  record, kind `attribution`, `draw` or `net`. The page is `/training`. The production side stays totals only.

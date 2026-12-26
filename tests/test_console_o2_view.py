@@ -1021,14 +1021,18 @@ vm.runInContext(appCode, ctx);
       const insp = document.getElementById('o2-layer-inspector');
       snapshots[action.name] = insp ? insp.toHtml() : '';
     } else if (action.type === 'select_record') {
-      const sel = document.getElementById('o2-record-select');
-      if (!sel) throw new Error('missing #o2-record-select');
+      const id = action.id || 'o2-record-select';  // l207a: any select, by its id
+      const sel = document.getElementById(id);
+      if (!sel) throw new Error('missing #' + id);
       sel.value = String(action.index);
       (sel.listeners.change || []).forEach(fn => fn({currentTarget: sel}));
       for (let i = 0; i < 40; i++) await Promise.resolve();
       await new Promise(r => setTimeout(r, 15));
       const det = document.getElementById('o2-record-detail');
       snapshots[action.name] = det ? det.toHtml() : '';
+    } else if (action.type === 'click_cell') {     // l209a: a number of the 000-999 map
+      (root.querySelectorAll('.heat-cell')[action.index].listeners.click || []).forEach(fn => fn({}));
+      snapshots[action.name] = root.querySelector('.heat-readout').textContent;
     }
   }
   const o2Obs = document.getElementById('o2-observation');

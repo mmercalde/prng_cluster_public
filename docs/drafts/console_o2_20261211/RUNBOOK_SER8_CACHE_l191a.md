@@ -35,9 +35,20 @@ sha256sum < ~/tfm_observation_build/practice/SHA256SUMS | cut -d' ' -f1
 
 - The status line shows no changed file.
 - The import names how many records it has, and each thing it left out with the reason. While the first training or a retrain is still going on, "left out" is right.
+- "attribution records: 7 of 9 cycles" counts the cycles whose own record of what the model leaned on was taken; the lines after it give the reason for each of the others. About 140 KB per cycle with 1,100 survivors. When the cache's 100 MB are full, the later ones are left out and named.
+- **How to make room** (also when the import ends with "OVER THE LIMIT"): choose a run that the page need not show any more, take its entry out of `practice_experiments.json`, move its folder `~/tfm_observation_build/practice/<id>` out of `~/tfm_observation_build`, and import again. Taking out the entry alone frees nothing. The run itself is not touched.
+- "draws: 148 of 153 sealed ones, 0 with the ranking of all numbers; neural nets: 3 of 3 trainings": a draw that is not released yet is only named. About 8 KB per draw.
 - "kept as first imported; its source reads differently now" means: a finished record of the run changed afterwards. Report it.
 - The dry run writes nothing. It says `the console would show 44 records and leave out 0`. That is the older list; the practice records are checked against their own list.
 - The last two lines are the two fingerprints for part 2. The first one stays the same as long as the 44 are not rebuilt. The second is new at every import.
+
+**The ranking of all 1,000 numbers, for the map** (l209a), once, after the run has ended and after the import above. It reads the run only, is one process at the lowest priority with one thread, and uses no card. A draw that has its ranking is not made again. About 0.7 s per draw and 0.6 GB (measured on the Kamrui), so about 4 minutes for 300 draws:
+
+```
+cd ~/distributed_prng_analysis && . ~/venvs/torch/bin/activate && env -u TFM_O2_BUILD_DIR OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 python3 -B observation_console/ingest/import_practice.py --rankings
+```
+
+A ranking that does not begin with the sealed pools is refused, and the page shows the sealed pool with that reason. Afterwards take the second fingerprint again (last line above) and copy (part 2).
 
 Another experiment: add an entry to `observation_console/ingest/practice_experiments.json` (id, label, class `synthetic`, its folders).
 

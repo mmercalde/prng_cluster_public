@@ -347,6 +347,7 @@ const RENDER = {
     part(node, extra, "landscape", () => {
       node.appendChild(el("h3", null, "Synthetic practice landscape, " + na(L.domain) + " (" + na(L.quantity) + ")"));
       node.appendChild(el("div", "synthetic", na(L.label) + (L.label_note ? " - " + L.label_note : "")));
+      node.appendChild(el("div", "note", "Demonstration with invented numbers. The draws of the practice runs have their own map on /training."));
       node.appendChild(heatMap(L));
     });
   },
@@ -3880,6 +3881,205 @@ function practicePools(x) {
   box.appendChild(el("p", "note", "These are many looks at one run, so the odds only describe it; they prove nothing."));
   return box;
 }
+// ---- l207a: what a cycle's model leaned on, from the cycle's own attribution record
+const practiceShare = v => (v > 0 ? "+" : v < 0 ? "\u2212" : "") + (Math.abs(v) > 0 && Math.abs(v) < 0.0005 ? "under 0.1" :
+  (Math.abs(v) * 100).toFixed(1)) + "%";
+const practiceDraw = d => d ? String(d).replace(":", " ") : "a draw that the cycle does not name";
+// Which training shown on this page made the model, by the checksum of the model file.
+function practiceModelFrom(x, sha) {
+  const has = t => (t.families || []).some(f => f.checkpoint.status === "recorded" && f.checkpoint.value === sha);
+  if (x.first && has(x.first.training)) return "from the first training";
+  const i = x.retrains.findIndex(r => has(r.training));
+  return i < 0 ? "not found among the trainings shown on this page" : "from retrain " + (i + 1);
+}
+function practiceCompared(r) {
+  const box = el("div");
+  box.appendChild(el("h4", null, "Hits against misses"));
+  if (!Array.isArray(r.hits_and_misses)) {
+    box.appendChild(el("p", "note", practiceText(r.hits_and_misses)));
+    return box;
+  }
+  box.appendChild(el("p", "note", "Over all " + r.graded_draws + " graded draws of this model's pools, not over the chosen draw alone. On draws with a hit: " +
+    "the survivors of the pool that named the drawn number. On draws without one: all survivors that named it. The number is how far apart the " +
+    "two groups lie in what the model took from an input (the signed amount behind the share), in standard deviations between survivors. The pool holds the top ranks, so a part of the distance is there for any draw: " +
+    "the last column. An interval that includes 0 shows no difference. Shown are the largest differences of many inputs; some intervals leave out 0 by luck."));
+  r.hits_and_misses.forEach(c => {
+    const what = c.session + (c.k ? ", pool of " + c.k + ": " + c.hits + " draws with a hit, " + c.misses + " without" : "");
+    if (!c.rows) { box.appendChild(el("p", "note", what + ": " + PRACTICE_NONE + ": " + c.reason)); return; }
+    const d = el("details");
+    d.appendChild(el("summary", null, what + "; the " + c.rows.length + " largest of " + c.of + " inputs"));
+    d.appendChild(table(["input", "hits minus misses", "95% interval", "of it from the ranking alone"], c.rows.map(q =>
+      [r.features[q[0]][0], practiceNum(q[1]), practiceNum(q[2]) + " to " + practiceNum(q[3]), practiceNum(q[4])])));
+    box.appendChild(d);
+  });
+  return box;
+}
+function practiceExplained(x, r, sha) {
+  const box = el("div"), n = r.survivors.length;
+  box.appendChild(el("p", null, "Pool for " + practiceDraw(r.draw) + ". Model: " + r.model.family + ", " + practiceModelFrom(x, r.model.checkpoint_sha256) +
+    ". It ranked " + n + " survivors."));
+  box.appendChild(el("p", null, "A share is the part of a survivor's score that the model took from one input: plus raised the score, minus lowered it, " +
+    "and all of a survivor's shares together are 100% without their signs."));
+  box.appendChild(el("p", "note", "This describes how the model ranked. It does not say why a number was drawn or why a pool hit."));
+  box.appendChild(el("h4", null, "Survivors by rank, with their largest shares"));
+  [[1, 20], [21, 100], [101, 300], [301, n]].filter(b => b[0] <= n).forEach(([from, to]) => {
+    const d = el("details"), last = Math.min(to, n);
+    if (from === 1) d.setAttribute("open", "");
+    d.appendChild(el("summary", null, "ranks " + from + " to " + last));
+    d.appendChild(table(["rank", "seed", "largest shares"], r.survivors.slice(from - 1, last).map(v => {
+      const parts = [];
+      for (let i = 2; i < v.length; i += 2) parts.push(r.features[v[i]][0] + " " + practiceShare(v[i + 1]));
+      return [v[0], v[1], parts.join(", ") || "no input moved its score"];
+    })));
+    box.appendChild(d);
+  });
+  const f = el("details");
+  f.appendChild(el("summary", null, "All " + r.features.length + " inputs of this cycle, largest mean share first"));
+  f.appendChild(table(["place", "input", "mean size of its share", "mean share with its sign", "same for all survivors"], r.features.map((q, i) =>
+    [i + 1, q[0], practiceShare(q[1]).replace("+", ""), practiceShare(q[2]), q[3] ? "yes: it cannot order them" : "no"])));
+  box.appendChild(f);
+  box.appendChild(practiceCompared(r));
+  box.appendChild(o2TechDetails("cycle " + r.cycle + "\nmodel file sha256 " + r.model.checkpoint_sha256 + "\nthis record sha256 " + sha +
+    "\n" + r.sources.map(q => q.path + " " + q.sha256).join("\n")));
+  return box;
+}
+// ---- l209a: one finished draw on the 000-999 map, and one training's neural net in the layer inspector
+// A list to choose from; the chosen record is fetched, checked by the server, and drawn by `draw`.
+function practiceChoice(box, id, words, options, kind, x, draw) {
+  const sel = el("select"), out = el("div"), label = el("label", null, words);
+  sel.id = id + "-" + x.id;
+  label.htmlFor = sel.id;
+  options.forEach(([value, text]) => { const o = el("option", null, text); o.value = value; sel.appendChild(o); });
+  let asked = 0;
+  const show = async () => {
+    const mine = ++asked;
+    let node;
+    out.textContent = "";
+    out.appendChild(el("p", "note", "Loading."));
+    try {
+      const res = await fetch("/api/o2/practice/" + kind + "/" + encodeURIComponent(x.id) + "/" + encodeURIComponent(sel.value), {cache: "no-store"});
+      const d = JSON.parse(await res.text());
+      node = d.record ? draw(d) : el("p", "note", "Not shown: " + (d.error || "reply " + res.status));
+    } catch (e) {
+      node = el("p", "note", "This record could not be loaded or drawn.");
+    }
+    if (mine !== asked) return;               // another one was chosen meanwhile
+    out.textContent = "";
+    out.appendChild(node);
+  };
+  sel.addEventListener("change", show);
+  [label, sel, out].forEach(n => box.appendChild(n));
+  show();
+}
+const practiceNumber = v => String(v).padStart(3, "0");
+function practiceMap(x, d) {
+  const box = el("div"), r = d.record, L = d.landscape, full = r.ranking.status === "recorded";
+  const sizes = Object.keys(r.pools).sort((a, b) => a - b), big = sizes[sizes.length - 1], pool = r.pools[big].pool;
+  const order = full ? r.ranking.order : Array.from(new Set(pool)), drawn = r.drawn.status === "recorded" ? r.drawn.value : null;
+  box.appendChild(el("p", null, "Pool for " + practiceDraw(r.draw) + ". Model: " + r.model.family + ", " + practiceModelFrom(x, r.model.checkpoint_sha256) +
+    ". Drawn number: " + (drawn === null ? practiceText(r.drawn) : practiceNumber(drawn)) + ". " +
+    sizes.map(k => "Pool of " + k + ": " + (r.pools[k].hit ? "hit" : "miss")).join(", ") + "."));
+  box.appendChild(el("p", "note", full ? "Reconstructed: the ranking of all numbers was made again after the draw, with the model, survivors and settings of that draw. " +
+    "Its first votes equal the sealed pools, vote for vote; the sealed pools stay the record. Places after the sealed pool of " + big +
+    " have no sealed record to compare with." :
+    "Only the sealed pool is shown. The ranking of all numbers: " + practiceText(r.ranking) + "."));
+  box.appendChild(el("p", "note", "Not yet calibrated: a rank or a raw score only orders the numbers. It does not say how likely a number is."));
+  const read = i => {
+    const at = order.indexOf(i), first = pool.indexOf(i), inside = sizes.filter(k => r.pools[k].pool.includes(i));
+    const score = r.raw_scores.status !== "recorded" ? practiceText(r.raw_scores) :
+      first >= 0 && first < r.raw_scores.value.length ? practiceNum(r.raw_scores.value[first], 6) : PRACTICE_NONE + " (saved for the first " + r.raw_scores.value.length + " votes only)";
+    return ["number " + practiceNumber(i),
+      "rank " + (at >= 0 ? at + 1 : full ? order.length + 1 + ", shared by the " + (1000 - order.length) + " numbers that no survivor named" : PRACTICE_NONE) +
+        (full ? " (reconstructed)" : ""),
+      "votes " + (full ? (at >= 0 ? r.ranking.votes[at] : 0) + " of " + r.ranking.survivors + " survivors (reconstructed)" :
+        pool.filter(v => v === i).length + " in the sealed pool of " + big),
+      "raw score " + score, inside.length ? "in the sealed pool of " + inside.join(", ") : "in no sealed pool",
+      drawn === null ? "whether it was drawn: " + PRACTICE_NONE : i === drawn ? "this number was drawn" : "not drawn"].join("; ");
+  };
+  const sel = el("select"), label = el("label", null, "Outline the sealed pool of "), out = el("div");
+  sel.id = "practice-map-k-" + x.id;
+  label.htmlFor = sel.id;
+  sizes.forEach(k => { const o = el("option", null, k); o.value = k; sel.appendChild(o); });
+  const show = () => {
+    const map = heatMap(Object.assign({}, L, {practice_pool_members: L.members[sel.value],
+      legend: Object.assign({}, L.legend, {pool_marker: L.markers[sel.value]})}));
+    const say = map.querySelector(".heat-readout");
+    map.querySelector(".heat-left").style.width = "min-content";    // as wide as the map: the long line wraps, the colour key stays beside it
+    map.querySelectorAll(".heat-cell").forEach((c, i) => {
+      c.title = practiceNumber(i) + (order.includes(i) ? ": rank " + (order.indexOf(i) + 1) : "");
+      ["mouseover", "click", "focus"].forEach(e => c.addEventListener(e, () => { say.textContent = read(i); }));   // after heatMap's own words
+    });
+    out.textContent = "";
+    out.appendChild(map);
+  };
+  sel.addEventListener("change", show);
+  [label, sel, out].forEach(n => box.appendChild(n));
+  show();
+  box.appendChild(o2TechDetails("model file sha256 " + r.model.checkpoint_sha256 + "\nmodel's own record sha256 " + r.model.sidecar_sha256 +
+    "\nsurvivors sha256 " + r.model.survivors_sha256 + "\n" + sizes.map(k => "sealed pool of " + k + ": line " + r.pools[k].line + ", record sha256 " +
+    r.pools[k].record_sha256).join("\n") + "\nthis record sha256 " + d.sha256));
+  return box;
+}
+function practiceDraws(x) {
+  const box = el("div"), p = x.progress || {}, all = p.draws, there = (all || []).filter(r => r.name).reverse(), why = new Map();
+  box.appendChild(el("h3", null, "The numbers 000 to 999 for one finished draw"));
+  if (p.draws_reason || !all || !all.length) {
+    box.appendChild(el("p", "note", PRACTICE_NONE + ": " + (p.draws_reason || (all ? "this run has no sealed draw yet" :
+      "this run was imported before the page could show it; import it again"))));
+    return box;
+  }
+  if (there.length) practiceChoice(box, "practice-map", "Finished draw ", there.map(r => [r.name, practiceDraw(r.draw) + (r.reconstructed ? "" : " (sealed pool only)")]),
+    "draw", x, d => practiceMap(x, d));
+  all.filter(r => !r.name).forEach(r => why.set(r.reason, (why.get(r.reason) || []).concat([practiceDraw(r.draw)])));
+  why.forEach((draws, reason) => box.appendChild(el("p", "note", "Not shown: " + draws.join(", ") + ": " + reason + ".")));
+  all.filter(r => r.missing_pools).forEach(r => box.appendChild(el("p", "note", practiceDraw(r.draw) + ": the ledger has no sealed pool of " +
+    r.missing_pools.join(", ") + ", though a grade for it exists.")));
+  return box;
+}
+function practiceNets(x) {
+  const box = el("div"), nets = (x.progress || {}).nets, newest = (x.progress || {}).live_model;
+  const order = [x.first && "first"].concat(x.retrains.map(r => "retrain-" + r.id)).filter(Boolean);
+  const words = t => t === "first" ? "first training" : "retrain " + (x.retrains.findIndex(r => "retrain-" + r.id === t) + 1);
+  box.appendChild(el("h3", null, "Inside the neural net of each training"));
+  if (!nets || !nets.length) {
+    box.appendChild(el("p", "note", PRACTICE_NONE + ": " + (nets ? "no finished training was imported" : "this run was imported before the page could show it; import it again")));
+    return box;
+  }
+  if (newest) box.appendChild(el("p", null, "Live model, as of the pool for " + practiceDraw(newest.draw) + ": " + newest.family + ", " +
+    practiceModelFrom(x, newest.checkpoint_sha256) + "."));
+  const sorted = nets.slice().sort((a, b) => order.indexOf(a.training) - order.indexOf(b.training)), there = sorted.filter(n => n.name);
+  if (there.length) practiceChoice(box, "practice-net", "Training ", there.map(n => [n.name, words(n.training)]), "net", x, d => {
+    const out = el("div"), r = d.record, problems = [], live = newest && newest.checkpoint_sha256 === r.checkpoint_sha256;
+    out.appendChild(el("p", null, "The neural net of " + (r.name === "net-first" ? "the " : "") + words(r.name.slice(4)) + ". " + (r.winner === "neural_net" ? "It had the best score of the four families." :
+      r.winner ? "The best score had " + r.winner + ", not this net." : "Which family had the best score: " + PRACTICE_NONE + ".") +
+      (newest ? live ? " This net is the live model." : " This net is not the live model." : "")));
+    o2RenderArchitectureSnapshot(out, r, problems);
+    ["o2-effective-architecture", "o2-layer-inspector"].forEach(id => out.querySelectorAll("." + (id === "o2-layer-inspector" ? "o2-inspector-card" : "o2-section"))
+      .forEach(n => { if (n.id === id) n.id = "practice-" + id; }));      // the older records above use these ids
+    if (problems.length) out.appendChild(el("p", "note", "This record has faults: " + problems.join("; ")));
+    out.appendChild(el("p", "note", "Activations: " + PRACTICE_NONE + ". Gradients for each epoch: " + PRACTICE_NONE + ". Weights during the training: " + PRACTICE_NONE +
+      ". The run saved only the finished model file."));
+    out.appendChild(o2TechDetails("model file sha256 " + r.checkpoint_sha256 + "\nthis record sha256 " + d.sha256));
+    return out;
+  });
+  sorted.filter(n => !n.name).forEach(n => box.appendChild(el("p", "note", words(n.training) + ": " + PRACTICE_NONE + ": " + n.reason + ".")));
+  return box;
+}
+function practiceAttribution(x) {
+  const box = el("div"), all = (x.progress || {}).attribution;
+  box.appendChild(el("h3", null, "What the model leaned on, draw by draw"));
+  if (!all || !all.length) {
+    box.appendChild(el("p", "note", PRACTICE_NONE + ": " + (all ? (x.progress.workspace ? "this run has no cycle yet" : "the run's description names no workspace, so its cycles were not looked for") : "this run was imported before the page could show it; import it again")));
+    return box;
+  }
+  const there = all.filter(c => !c.reason).reverse(), why = new Map();
+  all.filter(c => c.reason).forEach(c => why.set(c.reason, (why.get(c.reason) || []).concat([practiceDraw(c.draw)])));
+  if (there.length) practiceChoice(box, "practice-draw", "Pool for the draw ", there.map(c => [c.cycle, practiceDraw(c.draw)]), "attribution", x,
+    d => practiceExplained(x, d.record, d.sha256));
+  why.forEach((draws, reason) => box.appendChild(el("p", "note", (reason.startsWith("no room left") ? "not taken into the console" : PRACTICE_NONE) + " for " + (draws.length === all.length ? "any of the " + all.length + " cycles" :
+    draws.length + " of " + all.length + " cycles") + " (pool for " + (draws.length > 3 ? draws[0] + " as the first, " + draws[draws.length - 1] + " as the last" : draws.join(", ")) + "): " + reason + ".")));
+  return box;
+}
 async function initPractice() {
   const host = document.getElementById("practice-root");
   if (!host) return;
@@ -3904,6 +4104,9 @@ async function initPractice() {
     (p.left_out || []).forEach(l => sec.appendChild(el("p", "note", "Not shown: " + l.what + ". " + l.reason)));
     part(sec, extra, "retrains", () => sec.appendChild(practiceRetrains(x)));
     part(sec, extra, "pools", () => sec.appendChild(practicePools(x)));
+    part(sec, extra, "map", () => sec.appendChild(practiceDraws(x)));
+    part(sec, extra, "neural nets", () => sec.appendChild(practiceNets(x)));
+    part(sec, extra, "attribution", () => sec.appendChild(practiceAttribution(x)));
     sec.appendChild(el("h3", null, "First training"));
     if (x.first) part(sec, extra, "first training", () => sec.appendChild(practiceTraining(x.first.training)));
     else sec.appendChild(el("p", "note", PRACTICE_NONE + ": see the reason above"));
