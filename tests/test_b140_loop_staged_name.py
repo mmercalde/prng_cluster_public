@@ -896,6 +896,7 @@ NO_VERSION_VALUE = {
     ("_replay_decision", "REGIME_HISTORIES_CHANGED"): 1,
     ("_replay_decision", "self.out"): 2,
     ("_approval_preamble", "STOP_PRESENT"): 1,
+    ("_explain", "self.out"): 1,        # practice only; the cycle's name and the report program's last line
 }
 # raised and caught inside load_checkpoint; the text goes out as CHECKPOINT_MISMATCH
 CAUGHT_VALUE_ERRORS = 6

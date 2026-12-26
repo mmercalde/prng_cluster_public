@@ -1,0 +1,24 @@
+# The attribution report, sha256 after the commit, on c6ed5ce with 26, the join, 27, 19, 4, 43 + 35, 8, M2 and 24; the console's set l216a landed before it changes no sum here. From the repository's root: sha256sum -c <this file>
+# Behind 26, the join and 27 alone only one sum differs: watcher_policies.json is
+# f87722aa1c6a3c73db4befde340bd8aa00c2096bba84d6a7dc82c72a48ad08b5
+# BY FORCE, git add -f: none (watcher_policies.json is tracked). By the owner's hand: none.
+# docs/TODO_CONSOLIDATED.md: made by todo_edit_attribution.py at the landing (needs --date and --prev), so no sum here
+# landing_list.txt and SHA256SUMS of this folder: no sum of themselves here
+cf4104b70169bd55d7d1e06d3c34e45aece047fb31b7a04aa8cfcebedfc1000b  agents/watcher_loop.py
+8492dbb84e42b4bf6f22eea885dc651350984a82183a796e57583f2422aa591f  scripts/diagnostics/loop_attribution.py
+5e5cb98bfb3d2ede877e43b20b008d3668bef8808b0367e6f114ead44132e64f  tests/test_b140_loop_staged_name.py
+f80d38f85262300d20a73275a5ddf25fd1210c1942ca8e6faf1b5f8b0ed82af2  tests/test_ll8_attribution_cycle.py
+7c1c3ef569404e4d06e0fb61f1321101bd0a01273ba0d9e0eb59e466dd3fae91  tests/test_loop_attribution.py
+113cd617f22dc36984ee1ac210e5ccfe3aa657aa647ca8b88e80316a8a332dad  watcher_policies.json
+3ce3c71eaa5858411e84613b124d522138fb7cc73543afb356d36d33642f5993  docs/drafts/ch14_attribution_landing_set_s877a/PROOF_LIST_attribution.md
+c403881da5a841822f6769558aa1e57c84fbed11b524b1369d7f90107b38db4b  docs/drafts/ch14_attribution_landing_set_s877a/READY_attribution_land.md
+acae0e3bc082d67ba6ed31502279b67494b57ed8c00096abfdfe097422d94dfd  docs/drafts/ch14_attribution_landing_set_s877a/REPORT_s870a.md
+81b1e7bae2bbb31b1a12ab43c145dcb011b426e02c7d4544df1ce9393eb5626e  docs/drafts/ch14_attribution_landing_set_s877a/REPORT_s877a.md
+8df7cb471bb8dcb7993b86328c0473d2575ca39d9f8a4c0bf910ce0ae0e3e5e4  docs/drafts/ch14_attribution_landing_set_s877a/commit_message.txt
+1c77f4c6e814e3f1c2b955f4a5f32deb023816cfa8f487035d389e0041205c1f  docs/drafts/ch14_attribution_landing_set_s877a/cut18.diff
+3486fffca1865b37391042a4cd54672474a691d04b4fb0b8e6b7b714d5202ab0  docs/drafts/ch14_attribution_landing_set_s877a/landing_paths.txt
+12ebb05d01f51d7d1cbe695ff01e4371f681e6ac97f7bac022f2bfab5379ed49  docs/drafts/ch14_attribution_landing_set_s877a/package_attribution_land.diff
+4f9794626ab6765d09a994c3c4e82980d020e999a054240fed0b02510525ba54  docs/drafts/ch14_attribution_landing_set_s877a/records/READY_l204a.md
+e8a630bd60fb468a9d0d51285496046b0bab2f5c4388fa02f9ee5efd5a584be6  docs/drafts/ch14_attribution_landing_set_s877a/records/READ_l202a.md
+257ffa3e1222582db9deda2699b55bc3accc4e1a3eef5a9c038259ec12ac7e99  docs/drafts/ch14_attribution_landing_set_s877a/todo_edit_attribution.py
+4cbd5d1ed5f4c1c22de5e427e72853ecffa7b1a3827015ddbb82fc76474cb165  docs/drafts/ch14_attribution_landing_set_s877a/PROOF_RECORD.md

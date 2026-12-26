@@ -1,0 +1,117 @@
+--- a/scripts/diagnostics/loop_attribution.py
++++ b/scripts/diagnostics/loop_attribution.py
+@@ -1,13 +1,13 @@
+ #!/usr/bin/env python3
+ """One finished loop cycle explains its own model: LL-8 on the records the cycle left. Observe-only.
+ 
+-agents/watcher_loop.py starts it after cycle.json is written. It reads the cycle's records, rebuilds the
+-survivors' votes, checks them against every pool this model sealed, calls LL-8 (attribution_cycle.py)
+-unchanged and moves the finished record into <cycle>/attribution, once:
++agents/watcher_loop.py starts it after cycle.json is written. It reads the cycle's records, checks
++the model's ranking against the sealed one, calls LL-8 (attribution_cycle.py) with an empty list of draws
++and moves the finished record into <cycle>/attribution, once:
+   record.json     the model's checkpoint sum, the generator, and the sha256 of every file read and written
+   survivors.npz   seed, rank and signed share of each feature (LL-7's signed attribution, divided by the
+                   sum of the survivor's absolute attributions), for every survivor
+-  spec.json, per_draw.jsonl, SHA256SUMS    what LL-8 was given (the votes are rebuilt, not kept)
++  spec.json, per_draw.jsonl, SHA256SUMS    what LL-8 was given (no draws, so no votes)
+   report/         LL-8's own files; their paths name the work folder data/attribution_work
+ """
+ import json
+@@ -28,7 +28,7 @@
+ 
+     ctx, end = (json.loads((cycle / name).read_text()) for name in ("context.json", "cycle.json"))
+     ck = json.loads((cycle.parent / "training_checkpoint.json").read_text())
+-    rows, draws = json.loads(Path(ck["scored"]["path"]).read_text()), PC.load_rows(ctx["dataset"]["path"])
++    rows = json.loads(Path(ck["scored"]["path"]).read_text())
+ 
+     # The pools this very model sealed from these very rows, this cycle's own among them.
+     mine = {o["record_sha256"]: o for _, _, o, _ in PC.read_ledger(ctx["stream"]["sealed_ledger"])
+@@ -45,31 +45,9 @@
+     from models.inference_bundle import load_inference_bundle
+     from scripts.diagnostics.attribution_cycle import run_attribution_cycle
+     from scripts.diagnostics.why_report_runner import ANALYSIS_DEFAULTS
+-    from survivor_scorer import SurvivorScorer
+ 
+-    if PC.sha256_file(ctx["dataset"]["path"]) != ctx["dataset"]["sha256"]:      # LL-8 checks model and rows
+-        raise SystemExit("dataset: the file is not the one the cycle used")
+-    graded = {}
+-    for g in PC.counted_view(PC._read_grades(ctx["stream"]["pool_grades"])):
+-        t = g["target"]["combined_index"]
+-        if g.get("record_sha256") in mine and g["state"] in PC.IN_HIT_RATE and t < len(draws):
+-            if PC.draw_key(draws[t]) != PC.draw_key(g["target"]):
+-                raise SystemExit(f"draw {t}: the dataset row is another draw")
+-            graded[t] = {"combined_index": t, "session": draws[t]["session"], "outcome": int(draws[t]["draw"]),
+-                         "status": "graded"}
+-
+-    # Every vote again, from the seeds; each sealed pool must be the rebuilt one.
+-    ts = sorted(graded)
+-    needed = sorted({o["target"]["combined_index"] for o in mine.values()} | set(ts))
+-    scorer = SurvivorScorer(**made_by)
+     who = [(int(r["seed"]), int(get_survivor_skip(r["features"]))) for r in rows]
+-    votes = np.array([scorer._generate_sequence(seed, needed[-1] + 1, skip=skip)[needed] for seed, skip in who])
+     at = {key: i for i, key in enumerate(who)}
+-    for o in mine.values():
+-        t = o["target"]["combined_index"]
+-        pool = [at.get(key, -1) for key in zip(o["pool_seeds"], o["pool_skips"])]
+-        if -1 in pool or votes[pool, needed.index(t)].tolist() != o["pool"]:
+-            raise SystemExit(f"draw {t}: the rebuilt votes differ from the sealed pool")
+ 
+     # Ranks: the sealed order, then the score. A sealed order the model does not give is refused.
+     bundle = load_inference_bundle(str(Path(ck["sidecar"]["path"]).parent), device="cpu")
+@@ -79,16 +57,15 @@
+     if (np.diff(score[order]) > 1e-5 * np.abs(score).max()).any():      # rounding between card and processor
+         raise SystemExit("the model's ranking is not the sealed ranking")
+ 
+-    np.savez_compressed(WORK / "votes.npz", V=votes[:, [needed.index(t) for t in ts]],
+-                        seeds=np.array([seed for seed, _ in who]), combined_index=np.array(ts, dtype=np.int64))
+-    (out / "per_draw.jsonl").write_text("".join(json.dumps(graded[t]) + "\n" for t in ts))
++    np.savez_compressed(WORK / "votes.npz", V=np.empty((len(who), 0), dtype=np.int64),
++                        seeds=np.array([seed for seed, _ in who]), combined_index=np.array([], dtype=np.int64))
++    (out / "per_draw.jsonl").write_text("")
+     (out / "SHA256SUMS").write_text(PC.sha256_file(out / "per_draw.jsonl") + "  per_draw.jsonl\n")
+     spec = dict(ANALYSIS_DEFAULTS, label="DEVELOPMENT", dataset_sha256=ctx["dataset"]["sha256"],
+                 survivors={key: ck["scored"][key] for key in ("path", "sha256")},
+                 models_dir=str(Path(ck["sidecar"]["path"]).parent), expect_checkpoint_sha256=ck["model"]["sha256"],
+                 votes={"path": str(WORK / "votes.npz"), "sha256": PC.sha256_file(WORK / "votes.npz")},
+-                grade_dirs=[str(out)], blocks={"loop": [ts[0], ts[-1] + 1] if ts else [0, 0]},
+-                sessions=sorted({row["session"] for row in draws}),
++                grade_dirs=[str(out)], blocks={"loop": [0, 0]}, sessions=[own["target"]["session"]],
+                 pool_sizes=[k for k in (20, 100, 300) if k < len(rows)] or [len(rows)])
+     (out / "spec.json").write_text(json.dumps(spec, indent=1))
+     result = run_attribution_cycle(out / "spec.json", out / "report")
+@@ -105,11 +82,11 @@
+                         signed_share=(signed / np.where(total == 0, 1, total)).astype(np.float32),
+                         feature_names=names, checkpoint_sha256=np.array(ck["model"]["sha256"]))
+     read = {name: ck[name]["path"] for name in ("scored", "model", "sidecar")}
+-    read.update(dataset=ctx["dataset"]["path"], context=cycle / "context.json", cycle=cycle / "cycle.json",
++    read.update(context=cycle / "context.json", cycle=cycle / "cycle.json",
+                 checkpoint=cycle.parent / "training_checkpoint.json", program=__file__,
+-                sealed_ledger=ctx["stream"]["sealed_ledger"], pool_grades=ctx["stream"]["pool_grades"])
++                sealed_ledger=ctx["stream"]["sealed_ledger"])
+     (out / "record.json").write_text(json.dumps({
+-        "schema": "tfm.loop.attribution.v1", "cycle_id": ctx["cycle_id"], "graded_draws": len(ts),
++        "schema": "tfm.loop.attribution.v1", "cycle_id": ctx["cycle_id"],
+         "checkpoint_sha256": ck["model"]["sha256"], "model_type": bundle.model_type, "generator": made_by,
+         "inputs": {name: {"path": str(path), "sha256": PC.sha256_file(path)} for name, path in read.items()},
+         "outputs": {str(p.relative_to(out)): PC.sha256_file(p) for p in sorted(out.rglob("*")) if p.is_file()}
+--- a/tests/test_loop_attribution.py
++++ b/tests/test_loop_attribution.py
+@@ -76,7 +76,7 @@
+     """Each cycle's own record: every survivor's seed, rank and signed shares, and the model's sum."""
+     PC = game.runner.PC
+     sealed = {row["record_sha256"]: row for _, _, row, error in PC.read_ledger(game.ws.ledger) if not error}
+-    for i, cycle in enumerate(game.cycles()):
++    for cycle in game.cycles():
+         folder = cycle / "attribution"
+         record, end = (json.loads(path.read_text()) for path in (folder / "record.json", cycle / "cycle.json"))
+         own = sealed[end["hand_on"]["record_sha256"]]
+@@ -87,7 +87,7 @@
+         assert np.allclose(np.abs(table["signed_share"]).sum(axis=1), 1) and (table["signed_share"] < 0).any()
+         assert str(table["checkpoint_sha256"]) == record["checkpoint_sha256"] == own["w2_input"]["checkpoint_sha256"]
+         assert record["generator"] == {"prng_type": "java_lcg", "mod": 1000}
+-        assert record["graded_draws"] == i and record["cycle_id"] == cycle.name
++        assert record["cycle_id"] == cycle.name
+         assert record["outputs"] == {str(p.relative_to(folder)): PC.sha256_file(p) for p in folder.rglob("*")
+                                      if p.is_file() and p.name != "record.json"}      # as it was written
+     assert not (game.out / "data/attribution_work").exists()

@@ -1076,11 +1076,18 @@ def main():
         # H3 (lead 2026-11-28, attack2 B-3): the path allowance covers naming the file only. An import of
         # attribution_cycle (import or from ... import, anywhere in the file, in-process) fails in every tracked .py,
         # the two allowed files included.
+        # LOOP (l219a): scripts/diagnostics/loop_attribution.py imports LL-8 in its own process, which agents/watcher_loop.py
+        # only starts as a child after a practice cycle has ended; so no tracked .py may import that file in-process either.
+        loop = "scripts/diagnostics/loop_attribution.py"
         named_any = subprocess.run(["git", "-C", str(REPO), "grep", "-lF", "attribution_cycle", "--", "*.py"],
                                    capture_output=True, text=True).stdout.split()
-        imp = [x for x in named_any if x not in (AC_REL, "tests/test_ll8_attribution_cycle.py")
+        imp = [x for x in named_any if x not in (AC_REL, "tests/test_ll8_attribution_cycle.py", loop)
                and ac_imports(x, (REPO / x).read_text(errors="ignore"))]
-        g = [x for x in g if x not in (AC_REL, "tests/test_ll8_attribution_cycle.py") + w1_allowed] + imp
+        named_loop = subprocess.run(["git", "-C", str(REPO), "grep", "-lF", "loop_attribution", "--", "*.py"],
+                                    capture_output=True, text=True).stdout.split()
+        imp += [x for x in named_loop if x != "tests/test_ll8_attribution_cycle.py"
+                and ac_imports(x, (REPO / x).read_text(errors="ignore"), "loop_attribution")]
+        g = [x for x in g if x not in (AC_REL, "tests/test_ll8_attribution_cycle.py", loop) + w1_allowed] + imp
         # negative control, built in: the runner's own text with an in-process import added inside a function
         # must be caught, and its text as it is must not be (no file is written)
         rt = (REPO / w1_allowed[0]).read_text(errors="ignore")
@@ -1088,13 +1095,16 @@ def main():
         neg_from = ac_imports(w1_allowed[0], rt + "\nfrom scripts.diagnostics.attribution_cycle import main as _m\n")
         # H6 (Beta R3 Q4): every in-process loader form ac_imports claims, positional and keyword, must be caught
         neg_dyn = {k: ac_imports(w1_allowed[0], rt + "\n\ndef _h6_probe():\n    " + v + "\n") for k, v in AC_LOADER_PROBES}
+        neg_dyn.update({"loop_" + k: ac_imports("x.py", v.replace("attribution_cycle", "loop_attribution"), "loop_attribution")
+                        for k, v in AC_LOADER_PROBES if "attribution_cycle" in v})
+        neg_dyn["loop_import"] = ac_imports("x.py", "from scripts.diagnostics import loop_attribution\n", "loop_attribution")
         ctl_clean = not ac_imports(w1_allowed[0], rt)
         unt = [x for x in subprocess.run(["git", "-C", str(REPO), "ls-files", "--others", "--exclude-standard", "--", "*.py"],
                                          capture_output=True, text=True).stdout.split()
-               if not x.startswith("data/") and x not in (AC_REL, "tests/test_ll8_attribution_cycle.py")
+               if not x.startswith("data/") and x not in (AC_REL, "tests/test_ll8_attribution_cycle.py", loop)
                and "attribution_cycle" in (REPO / x).read_text(errors="ignore")]
         probe = ("import sys, json; sys.path.insert(0, sys.argv[1]); import prediction_generator; "
-                 "print(json.dumps([m for m in sys.modules if 'attribution_cycle' in m]))")
+                 "print(json.dumps([m for m in sys.modules if 'attribution_cycle' in m or 'loop_attribution' in m]))")
         p = subprocess.run([sys.executable, "-B", "-c", probe, str(REPO)], capture_output=True, text=True, cwd=str(w),
                            env=dict(os.environ, CUDA_VISIBLE_DEVICES="", PYTHONDONTWRITEBYTECODE="1"))
         got = (p.stdout.strip().splitlines() or ["null"])[-1]
@@ -1179,8 +1189,8 @@ AC_LOADER_PROBES = (
 )
 
 
-def ac_imports(rel, text):
-    """H3/H6: True when the source loads a module named attribution_cycle in-process, at any depth:
+def ac_imports(rel, text, module="attribution_cycle"):
+    """H3/H6: True when the source loads a module named attribution_cycle (or `module`) in-process, at any depth:
     import x.attribution_cycle; from x import attribution_cycle; from x.attribution_cycle import y; or a call to
     one of AC_LOADERS whose module or file argument, positional or keyword, is a string literal (a constant, an
     f-string with no fields, or constants joined by +) naming it. Supported limit: a name built at run time
@@ -1191,7 +1201,7 @@ def ac_imports(rel, text):
     import ast
 
     def named(v):
-        return "attribution_cycle" in re.split(r"[./\\]", v or "")
+        return module in re.split(r"[./\\]", v or "")
 
     def lit(e):
         if isinstance(e, ast.Constant) and isinstance(e.value, str):
@@ -1209,7 +1219,7 @@ def ac_imports(rel, text):
     for n in ast.walk(tree):
         if isinstance(n, ast.Import) and any(named(a.name) for a in n.names):
             return True
-        if isinstance(n, ast.ImportFrom) and (named(n.module) or any(a.name == "attribution_cycle" for a in n.names)):
+        if isinstance(n, ast.ImportFrom) and (named(n.module) or any(a.name == module for a in n.names)):
             return True
         if isinstance(n, ast.Call):
             fn = getattr(n.func, "attr", getattr(n.func, "id", None))

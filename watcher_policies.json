@@ -216,6 +216,11 @@
     "description": "Item 27 replay review. Mode replay records person-review requests for Chapter 13 regime proposals in replay workspaces with pinned histories. Dispatch is held pending the child dataset and Step 2 pin contracts.",
     "mode": "off"
   },
+  "loop_attribution": {
+    "description": "Every finished loop cycle explains its own model (Chapter 14, LL-8): loop_runs/<cycle>/attribution. It only watches; no step, grade or decision reads it. practice: on in a practice workspace, never for other draws. off: nowhere.",
+    "mode": "practice",
+    "timeout_seconds": 120
+  },
   "trigger_approver": {
     "retrain": "person"
   },

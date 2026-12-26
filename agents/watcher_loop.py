@@ -1997,6 +1997,8 @@ class LoopRunner:
         rec.update(kw)
         write_json_atomic(os.path.join(cdir, "cycle.json"), rec)
         self.out(f"[LOOP] {rec['cycle_id']} {state} {reason}")
+        if reason == "sealed":                  # only _complete says so
+            self._explain(cdir)
         return rec
 
     def _complete(self, cdir, ctx, state, sc, dec, **kw):
@@ -2012,6 +2014,26 @@ class LoopRunner:
                               decision_sha256=(dec or {}).get("decision_sha256"),
                               audit_request_ref=(dec or {}).get("audit_request_ref"),
                               **extra, **kw)
+
+    def _explain(self, cdir):
+        """Practice only: the finished cycle explains its own model (Chapter 14, LL-8) in a separate
+        program. It only watches: whatever goes wrong is one line, never the cycle's end."""
+        if not self.practice_request:           # start() refuses one without the practice marker
+            return
+        try:
+            policy, _ = read_owned_json(os.path.join(self.ws.root, "watcher_policies.json"))
+            section = (policy or {}).get("loop_attribution") or {}
+            if section.get("mode") != "practice":
+                return
+            limit = section["timeout_seconds"]
+            p = subprocess.run([sys.executable, "-B", "scripts/diagnostics/loop_attribution.py", cdir, str(limit)],
+                               cwd=self.ws.root, timeout=limit, stdin=subprocess.DEVNULL, capture_output=True,
+                               text=True, errors="replace")
+            why = (p.stderr.strip().splitlines() or ["no message"])[-1][:200]
+            said = "written" if p.returncode == 0 else f"no report (exit {p.returncode}: {why})"
+        except Exception as e:  # noqa: BLE001 - see above
+            said = f"no report ({type(e).__name__})"
+        self.out(f"[LOOP] {os.path.basename(cdir)} attribution: {said}")
 
     # ----------------------------------------------------------- pin ----
     def _new_cycle_dir(self):

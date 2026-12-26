@@ -1,0 +1,412 @@
+--- a/agents/watcher_loop.py
++++ b/agents/watcher_loop.py
+@@ -1997,6 +1997,8 @@
+         rec.update(kw)
+         write_json_atomic(os.path.join(cdir, "cycle.json"), rec)
+         self.out(f"[LOOP] {rec['cycle_id']} {state} {reason}")
++        if reason == "sealed":                  # only _complete says so
++            self._explain(cdir)
+         return rec
+ 
+     def _complete(self, cdir, ctx, state, sc, dec, **kw):
+@@ -2013,6 +2015,26 @@
+                               audit_request_ref=(dec or {}).get("audit_request_ref"),
+                               **extra, **kw)
+ 
++    def _explain(self, cdir):
++        """Practice only: the finished cycle explains its own model (Chapter 14, LL-8) in a separate
++        program. It only watches: whatever goes wrong is one line, never the cycle's end."""
++        if not self.practice_request:           # start() refuses one without the practice marker
++            return
++        try:
++            policy, _ = read_owned_json(os.path.join(self.ws.root, "watcher_policies.json"))
++            section = (policy or {}).get("loop_attribution") or {}
++            if section.get("mode") != "practice":
++                return
++            limit = section["timeout_seconds"]
++            p = subprocess.run([sys.executable, "-B", "scripts/diagnostics/loop_attribution.py", cdir, str(limit)],
++                               cwd=self.ws.root, timeout=limit, stdin=subprocess.DEVNULL, capture_output=True,
++                               text=True, errors="replace")
++            why = (p.stderr.strip().splitlines() or ["no message"])[-1][:200]
++            said = "written" if p.returncode == 0 else f"no report (exit {p.returncode}: {why})"
++        except Exception as e:  # noqa: BLE001 - see above
++            said = f"no report ({type(e).__name__})"
++        self.out(f"[LOOP] {os.path.basename(cdir)} attribution: {said}")
++
+     # ----------------------------------------------------------- pin ----
+     def _new_cycle_dir(self):
+         ds = _cycle_dirs(self.ws)
+--- /dev/null
++++ b/scripts/diagnostics/loop_attribution.py
+@@ -0,0 +1,132 @@
++#!/usr/bin/env python3
++"""One finished loop cycle explains its own model: LL-8 on the records the cycle left. Observe-only.
++
++agents/watcher_loop.py starts it after cycle.json is written. It reads the cycle's records, rebuilds the
++survivors' votes, checks them against every pool this model sealed, calls LL-8 (attribution_cycle.py)
++unchanged and moves the finished record into <cycle>/attribution, once:
++  record.json     the model's checkpoint sum, the generator, and the sha256 of every file read and written
++  survivors.npz   seed, rank and signed share of each feature (LL-7's signed attribution, divided by the
++                  sum of the survivor's absolute attributions), for every survivor
++  spec.json, per_draw.jsonl, SHA256SUMS    what LL-8 was given (the votes are rebuilt, not kept)
++  report/         LL-8's own files; their paths name the work folder data/attribution_work
++"""
++import json
++import os
++import shutil
++import signal
++import sys
++from pathlib import Path
++
++os.environ.update(CUDA_VISIBLE_DEVICES="", HIP_VISIBLE_DEVICES="", ROCR_VISIBLE_DEVICES="")   # no card
++ROOT = Path(__file__).resolve().parents[2]
++sys.path.insert(0, str(ROOT))
++WORK = ROOT / "data" / "attribution_work"
++
++
++def explain(cycle, out):
++    import pool_contract as PC
++
++    ctx, end = (json.loads((cycle / name).read_text()) for name in ("context.json", "cycle.json"))
++    ck = json.loads((cycle.parent / "training_checkpoint.json").read_text())
++    rows, draws = json.loads(Path(ck["scored"]["path"]).read_text()), PC.load_rows(ctx["dataset"]["path"])
++
++    # The pools this very model sealed from these very rows, this cycle's own among them.
++    mine = {o["record_sha256"]: o for _, _, o, _ in PC.read_ledger(ctx["stream"]["sealed_ledger"])
++            if o and o["arm_id"] == ctx["primary_arm"] and not o["abstain"]
++            and o["settings"].get("survivors_sha256") == ck["scored"]["sha256"]
++            and (o.get("w2_input") or {}).get("checkpoint_sha256") == ck["model"]["sha256"]}
++    own = mine.get(end["hand_on"].get("record_sha256"))
++    if own is None:
++        raise SystemExit("this cycle sealed no pool, or one that does not name this model and these rows")
++    made_by = {key: own["settings"][key] for key in ("prng_type", "mod")}
++
++    import numpy as np      # the slow imports, once there is something to explain
++    from holdout_quality import get_survivor_skip
++    from models.inference_bundle import load_inference_bundle
++    from scripts.diagnostics.attribution_cycle import run_attribution_cycle
++    from scripts.diagnostics.why_report_runner import ANALYSIS_DEFAULTS
++    from survivor_scorer import SurvivorScorer
++
++    if PC.sha256_file(ctx["dataset"]["path"]) != ctx["dataset"]["sha256"]:      # LL-8 checks model and rows
++        raise SystemExit("dataset: the file is not the one the cycle used")
++    graded = {}
++    for g in PC.counted_view(PC._read_grades(ctx["stream"]["pool_grades"])):
++        t = g["target"]["combined_index"]
++        if g.get("record_sha256") in mine and g["state"] in PC.IN_HIT_RATE and t < len(draws):
++            if PC.draw_key(draws[t]) != PC.draw_key(g["target"]):
++                raise SystemExit(f"draw {t}: the dataset row is another draw")
++            graded[t] = {"combined_index": t, "session": draws[t]["session"], "outcome": int(draws[t]["draw"]),
++                         "status": "graded"}
++
++    # Every vote again, from the seeds; each sealed pool must be the rebuilt one.
++    ts = sorted(graded)
++    needed = sorted({o["target"]["combined_index"] for o in mine.values()} | set(ts))
++    scorer = SurvivorScorer(**made_by)
++    who = [(int(r["seed"]), int(get_survivor_skip(r["features"]))) for r in rows]
++    votes = np.array([scorer._generate_sequence(seed, needed[-1] + 1, skip=skip)[needed] for seed, skip in who])
++    at = {key: i for i, key in enumerate(who)}
++    for o in mine.values():
++        t = o["target"]["combined_index"]
++        pool = [at.get(key, -1) for key in zip(o["pool_seeds"], o["pool_skips"])]
++        if -1 in pool or votes[pool, needed.index(t)].tolist() != o["pool"]:
++            raise SystemExit(f"draw {t}: the rebuilt votes differ from the sealed pool")
++
++    # Ranks: the sealed order, then the score. A sealed order the model does not give is refused.
++    bundle = load_inference_bundle(str(Path(ck["sidecar"]["path"]).parent), device="cpu")
++    score = np.asarray(bundle.predict(bundle.matrix([r["features"] for r in rows])), dtype=np.float64)
++    top = [at[key] for key in zip(own["pool_seeds"], own["pool_skips"])]
++    order = np.array(top + [i for i in np.argsort(score)[::-1].tolist() if i not in set(top)])
++    if (np.diff(score[order]) > 1e-5 * np.abs(score).max()).any():      # rounding between card and processor
++        raise SystemExit("the model's ranking is not the sealed ranking")
++
++    np.savez_compressed(WORK / "votes.npz", V=votes[:, [needed.index(t) for t in ts]],
++                        seeds=np.array([seed for seed, _ in who]), combined_index=np.array(ts, dtype=np.int64))
++    (out / "per_draw.jsonl").write_text("".join(json.dumps(graded[t]) + "\n" for t in ts))
++    (out / "SHA256SUMS").write_text(PC.sha256_file(out / "per_draw.jsonl") + "  per_draw.jsonl\n")
++    spec = dict(ANALYSIS_DEFAULTS, label="DEVELOPMENT", dataset_sha256=ctx["dataset"]["sha256"],
++                survivors={key: ck["scored"][key] for key in ("path", "sha256")},
++                models_dir=str(Path(ck["sidecar"]["path"]).parent), expect_checkpoint_sha256=ck["model"]["sha256"],
++                votes={"path": str(WORK / "votes.npz"), "sha256": PC.sha256_file(WORK / "votes.npz")},
++                grade_dirs=[str(out)], blocks={"loop": [ts[0], ts[-1] + 1] if ts else [0, 0]},
++                sessions=sorted({row["session"] for row in draws}),
++                pool_sizes=[k for k in (20, 100, 300) if k < len(rows)] or [len(rows)])
++    (out / "spec.json").write_text(json.dumps(spec, indent=1))
++    result = run_attribution_cycle(out / "spec.json", out / "report")
++    if result["status"] != "ok":
++        raise SystemExit(f"LL-8 {result['status']}: {result['message']}")
++    shutil.rmtree(out / "report" / "_env")
++
++    with np.load(out / "report" / "signed_attribution.npz") as z:
++        signed, names = z["A"].astype(np.float64), z["feature_names"]
++    total = np.abs(signed).sum(axis=1, keepdims=True)
++    rank = np.empty(len(rows), dtype=np.int32)
++    rank[order] = np.arange(1, len(rows) + 1)
++    np.savez_compressed(out / "survivors.npz", seed=np.array([seed for seed, _ in who]), rank=rank,
++                        signed_share=(signed / np.where(total == 0, 1, total)).astype(np.float32),
++                        feature_names=names, checkpoint_sha256=np.array(ck["model"]["sha256"]))
++    read = {name: ck[name]["path"] for name in ("scored", "model", "sidecar")}
++    read.update(dataset=ctx["dataset"]["path"], context=cycle / "context.json", cycle=cycle / "cycle.json",
++                checkpoint=cycle.parent / "training_checkpoint.json", program=__file__,
++                sealed_ledger=ctx["stream"]["sealed_ledger"], pool_grades=ctx["stream"]["pool_grades"])
++    (out / "record.json").write_text(json.dumps({
++        "schema": "tfm.loop.attribution.v1", "cycle_id": ctx["cycle_id"], "graded_draws": len(ts),
++        "checkpoint_sha256": ck["model"]["sha256"], "model_type": bundle.model_type, "generator": made_by,
++        "inputs": {name: {"path": str(path), "sha256": PC.sha256_file(path)} for name, path in read.items()},
++        "outputs": {str(p.relative_to(out)): PC.sha256_file(p) for p in sorted(out.rglob("*")) if p.is_file()}
++    }, indent=1))
++
++
++def main():
++    cycle = Path(sys.argv[1]).resolve()
++    signal.alarm(int(sys.argv[2]))  # also when the loop that started it is gone
++    shutil.rmtree(WORK, ignore_errors=True)         # what a cut report left
++    (WORK / "attribution").mkdir(parents=True)
++    try:
++        explain(cycle, WORK / "attribution")
++        os.rename(WORK / "attribution", cycle / "attribution")      # fails if the cycle has its record
++    finally:
++        shutil.rmtree(WORK, ignore_errors=True)
++
++
++if __name__ == "__main__":
++    main()
+--- a/tests/test_b140_loop_staged_name.py
++++ b/tests/test_b140_loop_staged_name.py
+@@ -896,6 +896,7 @@
+     ("_replay_decision", "REGIME_HISTORIES_CHANGED"): 1,
+     ("_replay_decision", "self.out"): 2,
+     ("_approval_preamble", "STOP_PRESENT"): 1,
++    ("_explain", "self.out"): 1,        # practice only; the cycle's name and the report program's last line
+ }
+ # raised and caught inside load_checkpoint; the text goes out as CHECKPOINT_MISMATCH
+ CAUGHT_VALUE_ERRORS = 6
+diff --git a/tests/test_ll8_attribution_cycle.py b/tests/test_ll8_attribution_cycle.py
+index e1b9ae3..e36bd57 100644
+--- a/tests/test_ll8_attribution_cycle.py
++++ b/tests/test_ll8_attribution_cycle.py
+@@ -1076,11 +1076,18 @@ def main():
+         # H3 (lead 2026-11-28, attack2 B-3): the path allowance covers naming the file only. An import of
+         # attribution_cycle (import or from ... import, anywhere in the file, in-process) fails in every tracked .py,
+         # the two allowed files included.
++        # LOOP (l219a): scripts/diagnostics/loop_attribution.py imports LL-8 in its own process, which agents/watcher_loop.py
++        # only starts as a child after a practice cycle has ended; so no tracked .py may import that file in-process either.
++        loop = "scripts/diagnostics/loop_attribution.py"
+         named_any = subprocess.run(["git", "-C", str(REPO), "grep", "-lF", "attribution_cycle", "--", "*.py"],
+                                    capture_output=True, text=True).stdout.split()
+-        imp = [x for x in named_any if x not in (AC_REL, "tests/test_ll8_attribution_cycle.py")
++        imp = [x for x in named_any if x not in (AC_REL, "tests/test_ll8_attribution_cycle.py", loop)
+                and ac_imports(x, (REPO / x).read_text(errors="ignore"))]
+-        g = [x for x in g if x not in (AC_REL, "tests/test_ll8_attribution_cycle.py") + w1_allowed] + imp
++        named_loop = subprocess.run(["git", "-C", str(REPO), "grep", "-lF", "loop_attribution", "--", "*.py"],
++                                    capture_output=True, text=True).stdout.split()
++        imp += [x for x in named_loop if x != "tests/test_ll8_attribution_cycle.py"
++                and ac_imports(x, (REPO / x).read_text(errors="ignore"), "loop_attribution")]
++        g = [x for x in g if x not in (AC_REL, "tests/test_ll8_attribution_cycle.py", loop) + w1_allowed] + imp
+         # negative control, built in: the runner's own text with an in-process import added inside a function
+         # must be caught, and its text as it is must not be (no file is written)
+         rt = (REPO / w1_allowed[0]).read_text(errors="ignore")
+@@ -1088,13 +1095,16 @@ def main():
+         neg_from = ac_imports(w1_allowed[0], rt + "\nfrom scripts.diagnostics.attribution_cycle import main as _m\n")
+         # H6 (Beta R3 Q4): every in-process loader form ac_imports claims, positional and keyword, must be caught
+         neg_dyn = {k: ac_imports(w1_allowed[0], rt + "\n\ndef _h6_probe():\n    " + v + "\n") for k, v in AC_LOADER_PROBES}
++        neg_dyn.update({"loop_" + k: ac_imports("x.py", v.replace("attribution_cycle", "loop_attribution"), "loop_attribution")
++                        for k, v in AC_LOADER_PROBES if "attribution_cycle" in v})
++        neg_dyn["loop_import"] = ac_imports("x.py", "from scripts.diagnostics import loop_attribution\n", "loop_attribution")
+         ctl_clean = not ac_imports(w1_allowed[0], rt)
+         unt = [x for x in subprocess.run(["git", "-C", str(REPO), "ls-files", "--others", "--exclude-standard", "--", "*.py"],
+                                          capture_output=True, text=True).stdout.split()
+-               if not x.startswith("data/") and x not in (AC_REL, "tests/test_ll8_attribution_cycle.py")
++               if not x.startswith("data/") and x not in (AC_REL, "tests/test_ll8_attribution_cycle.py", loop)
+                and "attribution_cycle" in (REPO / x).read_text(errors="ignore")]
+         probe = ("import sys, json; sys.path.insert(0, sys.argv[1]); import prediction_generator; "
+-                 "print(json.dumps([m for m in sys.modules if 'attribution_cycle' in m]))")
++                 "print(json.dumps([m for m in sys.modules if 'attribution_cycle' in m or 'loop_attribution' in m]))")
+         p = subprocess.run([sys.executable, "-B", "-c", probe, str(REPO)], capture_output=True, text=True, cwd=str(w),
+                            env=dict(os.environ, CUDA_VISIBLE_DEVICES="", PYTHONDONTWRITEBYTECODE="1"))
+         got = (p.stdout.strip().splitlines() or ["null"])[-1]
+@@ -1179,8 +1189,8 @@ AC_LOADER_PROBES = (
+ )
+ 
+ 
+-def ac_imports(rel, text):
+-    """H3/H6: True when the source loads a module named attribution_cycle in-process, at any depth:
++def ac_imports(rel, text, module="attribution_cycle"):
++    """H3/H6: True when the source loads a module named attribution_cycle (or `module`) in-process, at any depth:
+     import x.attribution_cycle; from x import attribution_cycle; from x.attribution_cycle import y; or a call to
+     one of AC_LOADERS whose module or file argument, positional or keyword, is a string literal (a constant, an
+     f-string with no fields, or constants joined by +) naming it. Supported limit: a name built at run time
+@@ -1191,7 +1201,7 @@ def ac_imports(rel, text):
+     import ast
+ 
+     def named(v):
+-        return "attribution_cycle" in re.split(r"[./\\]", v or "")
++        return module in re.split(r"[./\\]", v or "")
+ 
+     def lit(e):
+         if isinstance(e, ast.Constant) and isinstance(e.value, str):
+@@ -1209,7 +1219,7 @@ def ac_imports(rel, text):
+     for n in ast.walk(tree):
+         if isinstance(n, ast.Import) and any(named(a.name) for a in n.names):
+             return True
+-        if isinstance(n, ast.ImportFrom) and (named(n.module) or any(a.name == "attribution_cycle" for a in n.names)):
++        if isinstance(n, ast.ImportFrom) and (named(n.module) or any(a.name == module for a in n.names)):
+             return True
+         if isinstance(n, ast.Call):
+             fn = getattr(n.func, "attr", getattr(n.func, "id", None))
+--- /dev/null
++++ b/tests/test_loop_attribution.py
+@@ -0,0 +1,139 @@
++"""Chapter 14 in the loop: every finished practice cycle explains its own model, and only watches."""
++import json
++import shutil
++
++import numpy as np
++
++import test_practice_loop_item54 as practice
++import test_watcher_loop_lane_a as lane
++
++W = lane.WL()
++PROGRAM = "scripts/diagnostics/loop_attribution.py"
++DRAWS, SURVIVORS = 3, 320
++RUNS = {"on": {}, "off": {"mode": "off"}, "fails": {}, "too slow": {"timeout_seconds": 1}}
++BROKEN = {"fails": "import sys; sys.exit('made up fault')", "too slow": "import time; time.sleep(60)"}
++
++
++def install_model(game):
++    """In the place of Steps 3 and 5: rows with made-up features and a net with random weights."""
++    import torch
++    from models.feature_manifest import load_manifest, schema_hash
++    from models.wrappers.neural_net_wrapper import SurvivorQualityNet
++
++    rng, folder = np.random.default_rng(7), game.out / "made_up"
++    torch.manual_seed(7)
++    folder.mkdir()
++    names = list(load_manifest()["versions"]["v1"]["trained_by_default"])
++    X = rng.normal(size=(SURVIVORS, len(names))).astype(np.float32)
++    rows = [{"seed": int(seed), "features": dict(zip(names, map(float, x)), skip_best=int(seed) % 4)}
++            for seed, x in zip(rng.choice(2**31, SURVIVORS, replace=False), X)]
++    X = np.array([[row["features"][name] for name in names] for row in rows], dtype=np.float32)
++    scored, model = folder / "survivors_with_scores.json", folder / "best_model.pth"
++    scored.write_text(json.dumps(rows))
++    net = SurvivorQualityNet(len(names), [16], 0.0)
++    torch.save({"state_dict": net.state_dict(), "feature_count": len(names), "hidden_layers": [16], "dropout": 0.0,
++                "config": {}, "normalize_features": True, "scaler_mean": X.mean(0), "scaler_scale": X.std(0) + 1e-9,
++                "y_mean": 0.2, "y_std": 0.01}, model)
++    digest = game.runner.workspace.sha256_file
++    (folder / "best_model.meta.json").write_text(json.dumps({
++        "schema_version": "3.4.0", "model_type": "neural_net", "checkpoint_path": str(model),
++        "checkpoint_format": "pth", "signal_quality": {"prediction_allowed": True},
++        "feature_schema": {"feature_count": len(names), "feature_names": names,
++                           "feature_schema_hash": schema_hash(names)},
++        "data_context": {"training_input": {"rows": SURVIVORS, "file_sha256": digest(scored)}}}))
++    W.checkpoint_from_step5(game.ws, "made_up", str(scored), str(folder), practice=True)
++
++
++def seal(watcher, params):
++    """In the place of Step 6: the votes of the survivors that the installed model ranks first."""
++    import pool_contract as PC
++    from holdout_quality import get_survivor_skip
++    from models.inference_bundle import load_inference_bundle
++    from survivor_scorer import SurvivorScorer
++
++    bundle = load_inference_bundle(params["models_dir"])
++    rows, history = json.loads(open(params["survivors_scored"]).read()), PC.load_rows(params["lottery_history"])
++    order = np.argsort(bundle.predict(bundle.matrix([row["features"] for row in rows])))[::-1]
++    scorer, records = SurvivorScorer(prng_type="java_lcg", mod=1000), []
++    scored = PC.sha256_file(params["survivors_scored"])
++    for k in params["seal_k"]:
++        top = [rows[i] for i in order[:k]]
++        skips = [get_survivor_skip(row["features"]) for row in top]
++        records.append(PC.build_pool_record(
++            arm_id=f"step6_k{k}", dataset_sha256=PC.sha256_file(params["lottery_history"]), history_rows=history,
++            settings={"survivors_sha256": scored, "prng_type": "java_lcg", "mod": 1000},
++            target_date=params["target_date"], target_session=params["target_session"], k_requested=k,
++            abstain=False, abstain_reason=None, dataset_version_id=params["lottery_history"].split("/")[-1][:-5],
++            pool=[int(scorer._generate_sequence(row["seed"], len(history) + 1, skip=skip)[-1])
++                  for row, skip in zip(top, skips)],
++            extra={"pool_seeds": [row["seed"] for row in top], "pool_skips": skips, "w2_input": {
++                "training_input_binding": {"scored_file_sha256": scored}, "checkpoint_sha256": bundle.checkpoint_hash,
++                "sidecar_sha256": PC.sha256_file(params["models_dir"] + "/best_model.meta.json")}}))
++    return records
++
++
++def check_records(game):
++    """Each cycle's own record: every survivor's seed, rank and signed shares, and the model's sum."""
++    PC = game.runner.PC
++    sealed = {row["record_sha256"]: row for _, _, row, error in PC.read_ledger(game.ws.ledger) if not error}
++    for i, cycle in enumerate(game.cycles()):
++        folder = cycle / "attribution"
++        record, end = (json.loads(path.read_text()) for path in (folder / "record.json", cycle / "cycle.json"))
++        own = sealed[end["hand_on"]["record_sha256"]]
++        table = np.load(folder / "survivors.npz")
++        assert table["seed"][np.argsort(table["rank"])][:20].tolist() == own["pool_seeds"]
++        assert sorted(table["rank"]) == list(range(1, SURVIVORS + 1))
++        assert table["signed_share"].shape == (SURVIVORS, len(table["feature_names"]))
++        assert np.allclose(np.abs(table["signed_share"]).sum(axis=1), 1) and (table["signed_share"] < 0).any()
++        assert str(table["checkpoint_sha256"]) == record["checkpoint_sha256"] == own["w2_input"]["checkpoint_sha256"]
++        assert record["generator"] == {"prng_type": "java_lcg", "mod": 1000}
++        assert record["graded_draws"] == i and record["cycle_id"] == cycle.name
++        assert record["outputs"] == {str(p.relative_to(folder)): PC.sha256_file(p) for p in folder.rglob("*")
++                                     if p.is_file() and p.name != "record.json"}      # as it was written
++    assert not (game.out / "data/attribution_work").exists()
++
++
++def test_pools_grades_and_decisions_are_the_same_on_off_and_broken(tmp_path, monkeypatch, capsys):
++    seen = {}
++    for name, setting in RUNS.items():
++        folder = tmp_path / name.replace(" ", "_")
++        folder.mkdir()
++        with monkeypatch.context() as scoped, practice.played(folder, scoped, DRAWS, approver="person") as game:
++            scoped.setattr(lane.FakeWatcher, "_records", seal)
++            install_model(game)
++            game.policy(loop_attribution=setting)                   # {}: as it is shipped
++            (game.out / PROGRAM).parent.mkdir(parents=True, exist_ok=True)
++            shutil.copyfile(game.runner.REPO / PROGRAM, game.out / PROGRAM)
++            if name in BROKEN:
++                (game.out / PROGRAM).write_text(BROKEN[name])
++            capsys.readouterr()
++            assert game.run() == 0
++            game.once(DRAWS)
++            said = [line.split("attribution: ")[1] for line in capsys.readouterr().out.splitlines()
++                    if "attribution: " in line]
++            assert said == {"on": ["written"], "off": [], "fails": ["no report (exit 1: made up fault)"],
++                            "too slow": ["no report (TimeoutExpired)"]}[name] * DRAWS
++            if name == "on":
++                check_records(game)
++                # No practice request, as in a loop on other draws: nothing is started, read or said.
++                other = W.LoopRunner(None, game.ws, out=lambda line: said.append(line))
++                other._explain(str(game.cycles()[0]))
++                assert len(said) == DRAWS
++            PC = game.runner.PC
++            files, steps = practice.masked(game)
++            files = {path: text for path, text in files.items() if "/attribution/" not in path and path != PROGRAM}
++            settings = json.loads(files["watcher_policies.json"])
++            settings.pop("loop_attribution")                        # the one part in which the runs differ
++            files["watcher_policies.json"] = settings
++            seen[name] = {
++                "pools": [json.dumps([row["target"], row["pool"], row["pool_seeds"]]).encode()
++                          for _, _, row, _ in PC.read_ledger(game.ws.ledger)],
++                "grades": [json.dumps([g["target"], g["state"], g.get("membership_hit")]).encode()
++                           for g in PC._read_grades(game.ws.grades)],
++                "decisions": [text for path, text in files.items() if path.endswith("/decision.json")],
++                "files": files, "steps": steps}
++    for name in RUNS:
++        for what in ("pools", "grades", "decisions", "steps"):
++            assert seen[name][what] == seen["off"][what] and seen[name][what], (name, what)
++        assert sorted(seen[name]["files"]) == sorted(seen["off"]["files"]), name
++        assert [p for p, text in seen[name]["files"].items() if text != seen["off"]["files"][p]] == [], name
+--- a/watcher_policies.json
++++ b/watcher_policies.json
+@@ -216,6 +216,11 @@
+     "description": "Item 27 replay review. Mode replay records person-review requests for Chapter 13 regime proposals in replay workspaces with pinned histories. Dispatch is held pending the child dataset and Step 2 pin contracts.",
+     "mode": "off"
+   },
++  "loop_attribution": {
++    "description": "Every finished loop cycle explains its own model (Chapter 14, LL-8): loop_runs/<cycle>/attribution. It only watches; no step, grade or decision reads it. practice: on in a practice workspace, never for other draws. off: nowhere.",
++    "mode": "practice",
++    "timeout_seconds": 120
++  },
+   "trigger_approver": {
+     "retrain": "person"
+   },
